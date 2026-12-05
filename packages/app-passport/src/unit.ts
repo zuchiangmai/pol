@@ -3,9 +3,11 @@ import {
   isReadingBody,
   isStandIn,
   LINK_TYPE,
+  NO_SEATS,
   parseHeld,
-  SEAT_CLAIM_TYPE,
+  SEAT_STEP_TYPES,
   type Seats,
+  seatPathOf,
   seatsOf,
   standIn,
   v02FromHeld,
@@ -29,7 +31,10 @@ import {
   cityState,
   type GovernanceRecord,
   hasRole,
+  heldAt,
   INVITE_TYPE,
+  type OfficeTerm,
+  officeTerms,
   orderChain,
   parseInviteBody,
   parseRoleBody,
@@ -37,6 +42,7 @@ import {
 } from "@pol/zu";
 
 const GARDEN_NAME = "garden/name";
+const SEAT_STEPS: ReadonlySet<string> = new Set(SEAT_STEP_TYPES);
 
 interface PassportCityCard {
   readonly name: string;
@@ -54,6 +60,7 @@ interface PassportCityFold {
   readonly card: PassportCityCard | undefined;
   readonly residents: ReadonlySet<string>;
   readonly coordinators: ReadonlySet<string>;
+  readonly terms: readonly OfficeTerm[];
   readonly waiting: ReadonlySet<string>;
   readonly stays: ReadonlyMap<string, PassportStay>;
 }
@@ -125,6 +132,7 @@ function computeCityFold(
   }
   const { chain } = orderChain(governance);
   const state = cityState(city, chain, invitations);
+  const terms = officeTerms(city, chain, invitations);
   const residents = new Set(state.residents);
   const coordinators = new Set<string>();
   for (const did of residents) {
@@ -170,7 +178,7 @@ function computeCityFold(
     }
   }
 
-  return { card, residents, coordinators, waiting, stays };
+  return { card, residents, coordinators, terms, waiting, stays };
 }
 
 function retractState(state: PassportFoldState, path: RecordPath): PassportFoldState {
@@ -208,9 +216,9 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
       { type: "site/card" },
       { type: LINK_TYPE },
       { type: GARDEN_NAME },
-      { type: SEAT_CLAIM_TYPE },
+      ...SEAT_STEP_TYPES.map((type) => ({ type })),
     ],
-    version: 4,
+    version: 5,
     localOnly: true,
     init: () => EMPTY_STATE,
     apply(state, record) {
@@ -234,7 +242,7 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
         return cityCards === state.cityCards ? state : { ...state, cityCards };
       }
       if (type === "site/card") {
-        if (key !== "card" && !(by === to && isReadingBody(record.body))) return state;
+        if (key !== "card" && seatPathOf(key)?.key !== "card" && !(by === to && isReadingBody(record.body))) return state;
         const siteCards = latest(state.siteCards, record, (r) => r);
         return siteCards === state.siteCards ? state : { ...state, siteCards };
       }
@@ -247,7 +255,7 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
         const gardenNames = latest(state.gardenNames, record, (r) => r);
         return gardenNames === state.gardenNames ? state : { ...state, gardenNames };
       }
-      if (type === SEAT_CLAIM_TYPE) {
+      if (SEAT_STEPS.has(type)) {
         const seatClaims = latest(state.seatClaims, record, (r) => r);
         return seatClaims === state.seatClaims ? state : { ...state, seatClaims };
       }
@@ -320,6 +328,18 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
         cities.set(city, computeCityFold(city, rolesByCity.get(city) ?? [], invitesByCity.get(city) ?? [], cardsByCity.get(city)));
       }
 
+      const claimsByCity = new Map<string, HeldRecord[]>();
+      for (const entry of entriesOf(state.seatClaims)) {
+        const city = entry.value.header.to;
+        if (city) claimsByCity.set(city, [...(claimsByCity.get(city) ?? []), entry.value]);
+      }
+      const seats = new Map<string, Seats>();
+      for (const [city, invites] of invitesByCity) {
+        const terms = cities.get(city)?.terms ?? [];
+        const office = (did: string, at: number): boolean => heldAt(terms, did, "coordinator", at);
+        seats.set(city, seatsOf([...invites, ...(claimsByCity.get(city) ?? [])], city, office));
+      }
+
       const siteHeldByCity = new Map<string, HeldRecord[]>();
       for (const entry of entriesOf(state.siteCards)) {
         const city = entry.value.header.to;
@@ -343,7 +363,7 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
       }
       const siteNames = new Map<string, string>();
       for (const [city, held] of siteHeldByCity) {
-        const realCards = parseHeld(held, Cards, city).filter((c) => c.key === "card");
+        const realCards = (seats.get(city) ?? NO_SEATS).with(parseHeld(held, Cards, city)).filter((c) => c.key === "card");
         const archive = v02FromHeld(held, city);
         const archivedCards = archive.of(Cards);
         const byStandIn = new Map<string, string>();
@@ -386,14 +406,6 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
       }
       const handles = new Map<string, string>();
       for (const [k, v] of bestHandle) handles.set(k, v.handle);
-
-      const claimsByCity = new Map<string, HeldRecord[]>();
-      for (const entry of entriesOf(state.seatClaims)) {
-        const city = entry.value.header.to;
-        if (city) claimsByCity.set(city, [...(claimsByCity.get(city) ?? []), entry.value]);
-      }
-      const seats = new Map<string, Seats>();
-      for (const [city, invites] of invitesByCity) seats.set(city, seatsOf([...invites, ...(claimsByCity.get(city) ?? [])], city));
 
       return {
         revision:

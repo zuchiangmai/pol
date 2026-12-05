@@ -4,7 +4,10 @@ import {
   claimCode,
   type Item,
   reservedNameOf,
+  SEAT_ASSIGN_TYPE,
   SEAT_CLAIM_TYPE,
+  SEAT_RELEASE_TYPE,
+  SEAT_WITHDRAW_TYPE,
   seatDid,
   seatInviteKey,
   seatKey,
@@ -106,4 +109,61 @@ test("an invitation without a lock, or for another city, is no reserved visa; th
   const seats = seatsOf([noLock, elsewhere, invite(200, 9999, "dan", "x4"), invite(100, 9999, "dan", "x3")], CITY);
   expect(seats.list.map((s) => s.cid)).toEqual(["x3", "x4"]);
   expect(seats.named("dan")?.cid).toBe("x3");
+});
+
+const COORD2 = "did:zu:coord2";
+const office = (did: string, at: number): boolean => did === COORD || (did === COORD2 && at >= 150);
+const assign = (by: string, at: number, did: string, cid = `assign-${by}-${at}`): V02Held =>
+  held(cid, SEAT_ASSIGN_TYPE, by, INV, at, { did });
+const withdraw = (by: string, at: number, cid = `withdraw-${by}-${at}`): V02Held => held(cid, SEAT_WITHDRAW_TYPE, by, INV, at, {});
+const release = (by: string, at: number): V02Held => held(`release-${by}-${at}`, SEAT_RELEASE_TYPE, by, INV, at, {});
+
+test("any coordinator's seat records count while they held the office; others do not", () => {
+  const seats = seatsOf([invite()], CITY, office);
+  const out = seats.with([
+    item(COORD2, seatKey(INV, "site"), 200),
+    item(COORD2, seatKey(INV, "card"), 120),
+    item(BOB, seatKey(INV, "page"), 200),
+  ]);
+  expect(out.map((i) => [i.by, i.key])).toEqual([[seatDid(INV), "site"]]);
+  expect(seatsOf([invite()], CITY).with([item(COORD2, seatKey(INV, "site"), 200)])).toEqual([]);
+});
+
+test("a coordinator's assignment binds the visa to a person; the stand-in reads as them", () => {
+  const seats = seatsOf([invite(), assign(COORD2, 300, BOB)], CITY, office);
+  const s = seats.named("alice");
+  expect(s?.claim).toEqual({ cid: `assign-${COORD2}-300`, by: BOB, at: 300, assigned: COORD2 });
+  expect(s && seatState(s, 0)).toBe("claimed");
+  expect(seats.did(seatDid(INV))).toBe(BOB);
+  expect(seats.with([item(COORD, seatKey(INV, "card"), 250), item(COORD, seatKey(INV, "site"), 350)]).map((i) => [i.by, i.key])).toEqual([
+    [seatDid(INV), "card"],
+  ]);
+});
+
+test("an assignment signed outside the office, to a stand-in, or after the visa ran out does not count", () => {
+  expect(seatsOf([invite(), assign(BOB, 300, ALICE)], CITY, office).named("alice")?.claim).toBeUndefined();
+  expect(seatsOf([invite(), assign(COORD2, 120, ALICE)], CITY, office).named("alice")?.claim).toBeUndefined();
+  expect(seatsOf([invite(), assign(COORD, 300, seatDid(INV))], CITY, office).named("alice")?.claim).toBeUndefined();
+  expect(seatsOf([invite(100, 1000), assign(COORD, 1001, ALICE)], CITY, office).named("alice")?.claim).toBeUndefined();
+  expect(seatsOf([invite(), assign(COORD, 300, ALICE)], CITY).named("alice")?.claim).toBeUndefined();
+});
+
+test("the first of a claim and an assignment wins, in any order", () => {
+  const a = seatsOf([invite(), assign(COORD, 300, BOB), claim(ALICE, 400)], CITY, office).named("alice");
+  expect(a?.claim?.by).toBe(BOB);
+  const b = seatsOf([claim(ALICE, 300), invite(), assign(COORD, 400, BOB)], CITY, office).named("alice");
+  expect(b?.claim?.by).toBe(ALICE);
+  expect(b?.claim?.assigned).toBeUndefined();
+});
+
+test("a withdrawal in office before any binding ends the visa; after one it does not", () => {
+  expect(seatsOf([invite(), withdraw(COORD2, 300)], CITY, office).list).toEqual([]);
+  expect(seatsOf([invite(), withdraw(BOB, 300)], CITY, office).list).toHaveLength(1);
+  expect(seatsOf([invite(), withdraw(COORD, 300)], CITY).list).toEqual([]);
+  expect(seatsOf([invite(), claim(ALICE, 200), withdraw(COORD2, 300)], CITY, office).named("alice")?.claim?.by).toBe(ALICE);
+});
+
+test("the person a visa went to may let its handle go; nobody else can", () => {
+  expect(seatsOf([invite(), assign(COORD, 300, BOB), release(BOB, 400)], CITY, office).named("alice")?.released).toBe(true);
+  expect(seatsOf([invite(), assign(COORD, 300, BOB), release(ALICE, 400)], CITY, office).named("alice")?.released).toBeUndefined();
 });

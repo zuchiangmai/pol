@@ -2,7 +2,17 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { claimCode, SEAT_CLAIM_TYPE, seatDid, seatInviteKey, seatKey, seatLock } from "@pol/app-kit/kinds";
+import {
+  claimCode,
+  SEAT_ASSIGN_TYPE,
+  SEAT_CLAIM_TYPE,
+  SEAT_RELEASE_TYPE,
+  SEAT_WITHDRAW_TYPE,
+  seatDid,
+  seatInviteKey,
+  seatKey,
+  seatLock,
+} from "@pol/app-kit/kinds";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { profiles } from "@pol/cli";
@@ -513,4 +523,88 @@ test("a withdrawn or expired reserved visa holds nothing", async () => {
   expect(await garden?.find("dora")).toBeUndefined();
   await take("dora");
   expect(await garden?.find("dora")).toBe(coord.did);
+});
+
+const STEP_TYPES = [...SEAT_TYPES, SEAT_ASSIGN_TYPE, SEAT_RELEASE_TYPE, SEAT_WITHDRAW_TYPE] as const;
+const seatCard = (cid: string): Promise<unknown> =>
+  granted(STEP_TYPES, (s) => s.write({ type: "site/card", key: seatKey(cid, "card"), to: city, body: { name: "x", bio: "", links: [] } }));
+const step = (type: string, cid: string, body: ValueMap = {}): Promise<unknown> =>
+  granted(STEP_TYPES, (s) => s.write({ type, key: cid, to: city, body }));
+
+async function twoCoordinators(garden: Record<string, number | string> = {}): Promise<{ first: Person; second: Person; cid: string }> {
+  await start(garden);
+  const first = await person();
+  await signIn(first);
+  await appoint(first.did);
+  const second = await person();
+  await signIn(second);
+  await appoint(second.did);
+  await signIn(first, false);
+  const cid = await visa("erin");
+  await signIn(second, false);
+  return { first, second, cid };
+}
+
+test("by default any coordinator fills, assigns and withdraws a reserved visa; someone else cannot", async () => {
+  const { second, cid } = await twoCoordinators();
+  await seatCard(cid);
+  const bob = await person();
+  await signIn(bob);
+  await expect(seatCard(cid)).rejects.toMatchObject({ word: "deny" });
+  await expect(step(SEAT_ASSIGN_TYPE, cid, { did: bob.did })).rejects.toMatchObject({ word: "deny" });
+  await expect(step(SEAT_WITHDRAW_TYPE, cid)).rejects.toMatchObject({ word: "deny" });
+  await signIn(second, false);
+  await step(SEAT_WITHDRAW_TYPE, cid);
+  expect(await device.ctx.get("garden")?.find("erin")).toBeUndefined();
+  await expect(seatCard(cid)).rejects.toMatchObject({ word: "deny" });
+});
+
+test("with seatEditors issuer only the coordinator who issued a visa fills, assigns or withdraws it", async () => {
+  const { first, cid } = await twoCoordinators({ seatEditors: "issuer" });
+  await expect(seatCard(cid)).rejects.toMatchObject({ word: "deny" });
+  await expect(step(SEAT_WITHDRAW_TYPE, cid)).rejects.toMatchObject({ word: "deny" });
+  await signIn(first, false);
+  await seatCard(cid);
+  await step(SEAT_WITHDRAW_TYPE, cid);
+  expect(await device.ctx.get("garden")?.find("erin")).toBeUndefined();
+});
+
+test("an assigned visa holds its handle for the person until they take it or let it go", async () => {
+  const { cid } = await twoCoordinators();
+  const garden = device.ctx.get("garden");
+  const bob = await person();
+  await signIn(bob);
+  await take("bobby");
+  const second = await person();
+  await signIn(second);
+  await appoint(second.did);
+  await step(SEAT_ASSIGN_TYPE, cid, { did: bob.did });
+  expect(await garden?.find("erin")).toBe(bob.did);
+  await expect(take("erin")).rejects.toMatchObject({ word: "deny" });
+  await expect(step(SEAT_CLAIM_TYPE, cid, { code: claimCode(SECRET) })).rejects.toMatchObject({ word: "deny" });
+  await expect(seatCard(cid)).rejects.toMatchObject({ word: "deny" });
+  await expect(step(SEAT_RELEASE_TYPE, cid)).rejects.toMatchObject({ word: "deny" });
+
+  await signIn(bob, false);
+  garden?.forget(bob.did);
+  expect(await garden?.of(bob.did)).toMatchObject({ name: "bobby" });
+  await step(SEAT_RELEASE_TYPE, cid);
+  expect(await garden?.find("erin")).toBeUndefined();
+  expect(await garden?.find("bobby")).toBe(bob.did);
+});
+
+test("the assignee switches to the reserved handle and frees their old one", async () => {
+  const { cid } = await twoCoordinators();
+  const garden = device.ctx.get("garden");
+  const bob = await person();
+  await signIn(bob);
+  await take("bobby");
+  const third = await person();
+  await signIn(third);
+  await appoint(third.did);
+  await step(SEAT_ASSIGN_TYPE, cid, { did: bob.did });
+  await signIn(bob, false);
+  await take("erin");
+  expect(await garden?.find("erin")).toBe(bob.did);
+  expect(await garden?.find("bobby")).toBeUndefined();
 });

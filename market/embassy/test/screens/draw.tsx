@@ -130,7 +130,6 @@ export async function draw({
     clearSocialReturn: () => void asked.push("clearSocialReturn"),
     openExternal: (url) => void went.push(url),
     decline: no,
-    seat: no,
     object: no,
     rename: no,
     rekey: no,

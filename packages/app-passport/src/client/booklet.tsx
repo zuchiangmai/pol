@@ -35,6 +35,7 @@ export interface PassportFace extends PassportBrowser {
   readonly words: PassportWords;
   readonly code: PassportModel["code"];
   readonly claim: PassportModel["claim"];
+  readonly settle: PassportModel["settle"];
   readonly ask: PassportModel["ask"];
   readonly take: PassportModel["take"];
   readonly turned: PassportModel["turned"];
@@ -100,6 +101,7 @@ export function PassportPage({
   words,
   code,
   claim,
+  settle,
   ask,
   take,
   turned,
@@ -167,7 +169,7 @@ export function PassportPage({
       key: p.city,
       name: p.name === "" ? p.city : p.name,
       old: p.kind === "past",
-      alert: p.kind === "held" || p.reserved !== undefined,
+      alert: p.kind === "held" || p.reserved !== undefined || p.assigned !== undefined,
       node: (
         <Visa
           p={p}
@@ -175,6 +177,7 @@ export function PassportPage({
           guest={guest}
           inApp={inApp}
           claim={claim}
+          settle={settle}
           ask={ask}
           onShow={() => setShown({ city: p.city })}
           t={t}
@@ -621,6 +624,7 @@ function Visa({
   guest,
   inApp,
   claim,
+  settle,
   ask,
   onShow,
   t,
@@ -631,6 +635,7 @@ function Visa({
   readonly guest: boolean;
   readonly inApp: boolean;
   readonly claim: PassportFace["claim"];
+  readonly settle: PassportFace["settle"];
   readonly ask: PassportFace["ask"];
   readonly onShow: () => void;
   readonly t: T;
@@ -645,6 +650,7 @@ function Visa({
     was.current = p.kind;
   }, [p.kind]);
   const lived = p.kind === "resident" || p.kind === "past";
+  const choose = !guest && (p.reserved !== undefined || p.assigned !== undefined);
   const role = p.coordinator ? tPassport("Coordinator") : tPassport("Resident");
   const line =
     p.kind === "held"
@@ -668,7 +674,7 @@ function Visa({
     </span>
   );
   return (
-    <div className={`pf-face pf-pg pf-${p.kind}`} style={{ "--h": p.hue } as CSSProperties}>
+    <div className={`pf-face pf-pg pf-${p.kind}${choose ? " pf-choose" : ""}`} style={{ "--h": p.hue } as CSSProperties}>
       <p className="pf-k">
         {tPassport("Visa")}
         {p.closed !== undefined ? (
@@ -686,7 +692,9 @@ function Visa({
       {lived && p.handle !== "" ? <p className="pf-hdl">@{p.handle}</p> : null}
       {lived ? <Span p={p} t={t} /> : null}
       {line !== "" ? <p className="pf-ln">{line}</p> : null}
-      {p.reserved !== undefined ? <p className="pf-ln">{t("Reserved for you: @{name} and its garden", { name: p.reserved })}</p> : null}
+      {p.reserved !== undefined || p.assigned !== undefined ? (
+        <p className="pf-ln">{t("Reserved for you: @{name} and its garden", { name: p.reserved ?? p.assigned ?? "" })}</p>
+      ) : null}
       {guest && inApp && (p.kind === "held" || p.kind === "visit") ? (
         <p className="pf-ln pf-bad">
           {t(
@@ -721,13 +729,24 @@ function Visa({
         {p.reserved !== undefined && !guest ? (
           <>
             <button type="button" className="pf-btn" disabled={p.busy} onClick={() => void claim(p.city)}>
-              {t("Claim", { $ctx: "Button: take the name and garden a reserved visa keeps" })}
+              {p.handle !== "" && p.handle !== p.reserved
+                ? t("Claim and Switch to @{name}", { name: p.reserved })
+                : t("Claim", { $ctx: "Button: take the name and garden a reserved visa keeps" })}
             </button>
             {p.handle !== "" && p.handle !== p.reserved ? (
               <button type="button" className="pf-btn pf-plain" disabled={p.busy} onClick={() => void claim(p.city, true)}>
-                {t("Claim, Keep @{name}", { name: p.handle })}
+                {t("Claim, Keep @{handle}", { handle: p.handle })}
               </button>
             ) : null}
+          </>
+        ) : p.assigned !== undefined && !guest ? (
+          <>
+            <button type="button" className="pf-btn" disabled={p.busy} onClick={() => void settle(p.city, false)}>
+              {t("Switch to @{name}", { name: p.assigned })}
+            </button>
+            <button type="button" className="pf-btn pf-plain" disabled={p.busy} onClick={() => void settle(p.city, true)}>
+              {t("Keep @{handle}", { handle: p.handle })}
+            </button>
           </>
         ) : p.kind === "resident" ? (
           <button type="button" className="pf-btn" onClick={onShow}>

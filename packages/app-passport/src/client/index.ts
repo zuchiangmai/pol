@@ -94,6 +94,7 @@ export async function apply(ctx: Context): Promise<void> {
     words,
     code: model.code,
     claim: model.claim,
+    settle: model.settle,
     ask: model.ask,
     take: model.take,
     turned: model.turned,

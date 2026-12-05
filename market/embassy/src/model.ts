@@ -421,11 +421,6 @@ export interface EmbassyModel {
 
   /** Declines a join, with a reason. */
   decline(join: EmbassyRecord, why: string): Promise<never>;
-  /**
-   * Issues a reserved visa for a person not here yet: an invitation that holds the handle `name` and its garden until
-   * `until`, its secret kept on this device as `invite` keeps one. Coordinators only.
-   */
-  seat(name: string, until: number): Promise<Opened>;
   /** Objects to a proposal, with a reason. */
   object(motion: EmbassyMotion, why: string): Promise<never>;
   /** Gives a resident another name in the city. */
@@ -455,11 +450,6 @@ interface EmbassyRolesOwner {
   readonly sub: "roles";
 }
 
-interface EmbassySeatOwner {
-  readonly seat: string;
-  readonly name: string;
-}
-
 /**
  * The places 大使馆 leaves, as dsh's SlotMap names a slot (dsh's SlotMap can be merged into only from @pol/ui, so
  * they are named here): each a list on the root's scope, with the owner props above.
@@ -469,7 +459,6 @@ export interface EmbassyPlaces {
   "embassy.apps": { kind: "list"; scope: "root"; owner: EmbassyAppsOwner };
   "embassy.channels": { kind: "list"; scope: "root"; owner: EmbassyChannelsOwner };
   "embassy.roles": { kind: "list"; scope: "root"; owner: EmbassyRolesOwner };
-  "embassy.seat": { kind: "list"; scope: "root"; owner: EmbassySeatOwner };
 }
 
 declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
@@ -478,6 +467,5 @@ declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slo
     "embassy.apps": { kind: "list"; scope: "root"; owner: EmbassyAppsOwner };
     "embassy.channels": { kind: "list"; scope: "root"; owner: EmbassyChannelsOwner };
     "embassy.roles": { kind: "list"; scope: "root"; owner: EmbassyRolesOwner };
-    "embassy.seat": { kind: "list"; scope: "root"; owner: EmbassySeatOwner };
   }
 }

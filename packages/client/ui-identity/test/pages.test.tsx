@@ -392,6 +392,7 @@ test("新建身份 asks the city whether the handle is free, makes it only then,
         usePerson={hookOf(undefined)}
         useReady={hookOf(true)}
         useReserved={hookOf("")}
+        useReservedCard={hookOf("")}
         isHandle={(name: string) => /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/.test(name)}
         check={async (name: string) => {
           asked.push(name);
@@ -479,6 +480,7 @@ test("CreatePage shows an explicit offline notice while disconnected and re-chec
       usePerson={hookOf(undefined)}
       useReady={hookOf(true)}
       useReserved={hookOf("")}
+      useReservedCard={hookOf("")}
       isHandle={(name: string) => /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/.test(name)}
       check={async (name: string) => {
         checked.push(name);
@@ -927,6 +929,37 @@ test("入城 (/new/join) adapts to held invitations, open cities, manual-review 
   expect(went.at(-1)).toBe("/new/done");
 });
 
+test("sign-up with a reserved visa says the handle is reserved for you and starts the nickname from the visa's card", async () => {
+  const madeCalls: { readonly name: string; readonly nickname: string | undefined }[] = [];
+  const box = await draw(
+    <CreatePage
+      {...standardKit({ useCity: hookOf({ did: "did:zu:city", name: "祖城", loaded: true, resident: false, roles: [] }) })}
+      {...chrome}
+      sub=""
+      usePerson={hookOf(undefined)}
+      useReady={hookOf(true)}
+      useReserved={hookOf("lin")}
+      useReservedCard={hookOf("林")}
+      isHandle={(name: string) => /^[a-z0-9]{2,32}$/.test(name)}
+      check={async () => "free"}
+      make={async (name: string, _progress?: (phase: MakePhase) => void, _adding = false, nickname?: string) => {
+        madeCalls.push({ name, nickname });
+        return "/new/key";
+      }}
+      t={t}
+    />,
+  );
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  });
+  await flush();
+  expect(box.querySelector<HTMLInputElement>("#new-handle")?.value).toBe("lin");
+  expect(box.querySelector<HTMLInputElement>("#new-nickname")?.value).toBe("林");
+  expect(box.querySelector(".jr-said")?.textContent).toBe("为你预留");
+  await submit(box);
+  expect(madeCalls).toEqual([{ name: "lin", nickname: "林" }]);
+});
+
 test("registration and login onboarding capture display nickname alongside @handle and route to /card from done", async () => {
   const madeCalls: { readonly name: string; readonly adding: boolean; readonly nickname: string | undefined }[] = [];
   const createBox = await draw(
@@ -937,6 +970,7 @@ test("registration and login onboarding capture display nickname alongside @hand
       usePerson={hookOf(undefined)}
       useReady={hookOf(true)}
       useReserved={hookOf("")}
+      useReservedCard={hookOf("")}
       isHandle={(name: string) => /^[a-z0-9]{2,32}$/.test(name)}
       check={async () => "free"}
       make={async (name: string, _progress?: (phase: MakePhase) => void, adding = false, nickname?: string) => {

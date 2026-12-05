@@ -584,26 +584,6 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       const header = await ctx.store.write({ type: INVITE_TYPE, key, to: did, body: { hash: sha256(secret) } });
       return keep(key, header, secret);
     },
-    async seat(name, until) {
-      const { did } = ctx.city.source.getSnapshot();
-      const handle = name.trim().toLowerCase();
-      if (!standing().coordinator) throw new Error("Only coordinators can issue reserved visas.");
-      if (!SITE_NAME.test(handle)) throw new Error("A name is 2 to 32 lowercase letters, numbers or hyphens.");
-      const now = ctx.clock.now();
-      if (!Number.isSafeInteger(until) || until <= now) throw new Error("Choose how long the visa is valid.");
-      const held = (await localReady(slice)).seats.find((s) => s.name === handle && !s.claim && s.until >= now);
-      if (held) throw new Error("This name is already reserved.");
-      const secret = ctx.random.bytes(32);
-      const key = seatInviteKey(handle);
-      const header = await ctx.store.write({
-        type: INVITE_TYPE,
-        key,
-        to: did,
-        body: { hash: sha256(secret), seat: seatLock(secret), until },
-        confirmed: true,
-      });
-      return keep(key, header, secret);
-    },
     async codeOf(inv) {
       const key = inviteKeyOf(inv.id);
       if (key === undefined) return undefined;

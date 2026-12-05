@@ -1,0 +1,358 @@
+.who-frame {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.who-frame > .v2bar {
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 12px;
+  flex: none;
+}
+.who-frame > .city-line {
+  margin: -12px 16px 0;
+  flex: none;
+}
+.who-frame > .who,
+.who-frame > .who-denied {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.who-denied {
+  padding: 24px 16px;
+}
+
+.who {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  border-top: 1px solid var(--line);
+}
+.who-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px 28px;
+}
+.who-detail {
+  display: none;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 16px 40px;
+}
+.who.who-picked .who-list {
+  display: none;
+}
+.who.who-picked .who-detail {
+  display: block;
+}
+
+.who-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.who-head h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  flex: 1;
+  min-width: 0;
+}
+.who-frame button,
+.who-frame .ui-button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.who-search {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.who-chips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  max-width: 100%;
+  padding-bottom: 2px;
+}
+.who-chips button {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.who-chips button.on {
+  border-color: var(--ink);
+  background: var(--soft);
+}
+
+.who-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.who-rows > li + li {
+  border-top: 1px solid var(--line);
+}
+.who-rows button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  min-width: 0;
+}
+.who-rows button:hover {
+  background: color-mix(in srgb, var(--soft) 60%, transparent);
+}
+.who-rows button.on {
+  background: var(--soft);
+}
+.who-face {
+  flex: none;
+  border-radius: 10px;
+}
+.who-who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.who-who b {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.who-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.who-sub > span:first-child:not(.who-tag) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.who-tag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.who-fig {
+  flex: none;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.who-empty,
+.who-none {
+  margin: 16px 4px;
+  color: var(--muted);
+}
+
+.who-person {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 720px;
+}
+.who-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+.who-card-id {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.who-card-id h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.who-handle {
+  margin: 0;
+  color: var(--muted);
+}
+.who-did {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: copy;
+}
+.who-did code {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font:
+    12.5px ui-monospace,
+    Menlo,
+    monospace;
+}
+
+.who-block {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px 16px;
+  min-width: 0;
+}
+.who-block h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.who-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 0;
+}
+.who-facts dt {
+  color: var(--muted);
+}
+.who-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.who-went {
+  margin: 10px 0 0;
+}
+.who-plain {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.who-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.who-danger {
+  color: var(--ui-danger);
+}
+
+.who-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.who-bar-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.who-meter {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--soft);
+  overflow: hidden;
+}
+.who-meter i {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+  border-radius: inherit;
+}
+
+.who-meta {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.who-in {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 8px;
+}
+.who-url {
+  display: block;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--soft);
+  font:
+    13px ui-monospace,
+    Menlo,
+    monospace;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.who-match {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-width: 0;
+}
+.who-pick {
+  margin-top: 4px;
+}
+
+@container app (min-width: 768px) {
+  .who {
+    grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+  }
+  .who-list {
+    border-inline-end: 1px solid var(--line);
+  }
+  .who-detail,
+  .who.who-picked .who-detail {
+    display: block;
+    padding: 20px clamp(20px, 3cqi, 36px) 48px;
+  }
+  .who.who-picked .who-list {
+    display: flex;
+  }
+}

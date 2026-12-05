@@ -4,7 +4,12 @@ import { DatabaseSync } from "node:sqlite";
 import { Readable } from "node:stream";
 import {
   reservedNameOf,
+  SEAT_ASSIGN_TYPE,
   SEAT_CLAIM_TYPE,
+  SEAT_RELEASE_TYPE,
+  SEAT_STEP_TYPES,
+  SEAT_WITHDRAW_TYPE,
+  type Seat,
   type Seats,
   seatDid,
   seatKey,
@@ -13,10 +18,10 @@ import {
   seatsOf,
   type V02Held,
 } from "@pol/app-kit/kinds";
-import { field, fields } from "@pol/boot/config";
+import { ConfigIssue, type Field, field, fields } from "@pol/boot/config";
 import { CORS, problem } from "@pol/boot/http";
 import type { PersonStore } from "@pol/host";
-import { Cid, decode, type Header, hasRole, INVITE_TYPE, isDid } from "@pol/zu";
+import { Cid, decode, type Header, hasRole, heldAt, INVITE_TYPE, isDid, ROLE_TYPE } from "@pol/zu";
 import type { Context } from "cordis";
 
 export const name = "garden";
@@ -51,12 +56,24 @@ export interface Config {
   readonly guestQuota: number;
   /** The host's own domain; with it a name is also the handle <name>.<domain>. Empty: names only. */
   readonly domain: string;
+  /**
+   * Who may fill, assign and withdraw a reserved visa no one has taken yet: any coordinator of the city now
+   * ("coordinators"), or only the coordinator who issued it ("issuer").
+   */
+  readonly seatEditors: "coordinators" | "issuer";
 }
+
+const seatEditors: Field<"coordinators" | "issuer"> = (value) => {
+  const v = value ?? "coordinators";
+  if (v !== "coordinators" && v !== "issuer") throw new ConfigIssue('must be "coordinators" or "issuer"');
+  return v;
+};
 
 export const Config = fields<Config>({
   quota: field.integer(0, 1_000_000_000_000, 200_000_000),
   guestQuota: field.integer(0, 1_000_000_000_000, 10_000_000),
   domain: field.string(""),
+  seatEditors,
 });
 
 /** A person's space, as the host answers for it. */
@@ -139,6 +156,13 @@ export function apply(ctx: Context, config: Config): void {
   };
   const nowOf = (old: string): string => read().links.get(old) ?? `${STAND_IN}${old}`;
 
+  const officeAt =
+    (c: string) =>
+    (did: string, at: number): boolean =>
+      heldAt(ctx.cities.terms(c), did, "coordinator", at);
+  const coordinatorNow = (c: string, did: string): boolean => hasRole(ctx.cities.state(c), did, "coordinator");
+  const mayEdit = (c: string, s: Seat, did: string): boolean =>
+    did === s.by || (config.seatEditors === "coordinators" && coordinatorNow(c, did));
   let seated: Seats | undefined;
   const seats = (): Seats => {
     if (seated) return seated;
@@ -150,11 +174,11 @@ export function apply(ctx: Context, config: Config): void {
         const store = storage.existing(inv.header.by);
         held.push({ cid: inv.cid, header: inv.header, body: store && bodyOf(store, inv.header) });
       }
-      for (const store of storage.holders({ type: SEAT_CLAIM_TYPE, to: c }))
-        for (const { cid, header } of store.select({ type: SEAT_CLAIM_TYPE, to: c }))
-          held.push({ cid, header, body: bodyOf(store, header) });
+      for (const type of SEAT_STEP_TYPES)
+        for (const store of storage.holders({ type, to: c }))
+          for (const { cid, header } of store.select({ type, to: c })) held.push({ cid, header, body: bodyOf(store, header) });
     }
-    seated = seatsOf(held, c ?? "");
+    seated = seatsOf(held, c ?? "", c === undefined ? undefined : officeAt(c));
     return seated;
   };
 
@@ -169,6 +193,7 @@ export function apply(ctx: Context, config: Config): void {
   const reservedFor = (n: string): string | undefined => {
     const s = seats().named(n);
     if (!s) return undefined;
+    if (s.claim?.assigned !== undefined) return s.released ? undefined : s.claim.by;
     if (s.claim) return tableName(s.claim.by) === undefined ? s.claim.by : undefined;
     return storage.now() <= s.until ? seatDid(s.cid) : undefined;
   };
@@ -217,17 +242,29 @@ export function apply(ctx: Context, config: Config): void {
       const s = seats().seat(header.key);
       return s && !s.claim && Number(header.at) <= s.until ? undefined : "deny";
     }
+    if (header.type === SEAT_ASSIGN_TYPE) {
+      const s = seats().seat(header.key);
+      return s && !s.claim && mayEdit(c, s, header.by) && coordinatorNow(c, header.by) && Number(header.at) <= s.until ? undefined : "deny";
+    }
+    if (header.type === SEAT_WITHDRAW_TYPE) {
+      const s = seats().seat(header.key);
+      return s && !s.claim && mayEdit(c, s, header.by) ? undefined : "deny";
+    }
+    if (header.type === SEAT_RELEASE_TYPE) {
+      const s = seats().seat(header.key);
+      return s?.claim?.by === header.by ? undefined : "deny";
+    }
     const path = header.type.startsWith("site/") ? seatPathOf(header.key) : undefined;
     if (!path) return undefined;
     const s = seats().seat(path.seat);
-    return s && s.by === header.by && !s.claim && storage.now() <= s.until ? undefined : "deny";
+    return s && mayEdit(c, s, header.by) && !s.claim && storage.now() <= s.until ? undefined : "deny";
   };
 
   ctx.on("records/check", (header) => {
     if (header.body === null) return undefined;
     if (header.by === city()) return undefined;
     if (used(header.by) > quotaOf(header.by)) return "full";
-    if (header.type === SEAT_CLAIM_TYPE && header.to !== city()) return "deny";
+    if (header.type.startsWith("seat/") && header.to !== city()) return "deny";
     const seat = seatCheck(header);
     if (seat !== undefined) return seat;
     if (header.type !== NAME_TYPE) return undefined;
@@ -241,7 +278,8 @@ export function apply(ctx: Context, config: Config): void {
 
   ctx.on("records/kept", (header) => {
     if ((header.type === NAME_TYPE || header.type === SITE_TYPE || header.type === LINK_TYPE) && header.by === city()) reading = undefined;
-    if ((header.type === INVITE_TYPE || header.type === SEAT_CLAIM_TYPE) && header.to === city()) seated = undefined;
+    if ((header.type === INVITE_TYPE || header.type === ROLE_TYPE || header.type.startsWith("seat/")) && header.to === city())
+      seated = undefined;
     if (header.type !== NAME_TYPE || header.to !== city() || !NAME.test(header.key)) return;
     if (header.body === null) {
       if (taken(header.key) === header.by) release(header.key);
@@ -260,10 +298,20 @@ export function apply(ctx: Context, config: Config): void {
 
   const seatIndexOf = (cid: string, c: string): Record<string, unknown> | undefined => {
     const s = seats().seat(cid);
-    const store = s && storage.existing(s.by);
-    const rec = store?.atPath(SITE_TYPE, seatKey(cid, "site")).find((r) => r.header.to === c && r.header.by === s?.by);
-    if (!store || !rec || (s?.claim && Number(rec.header.at) > s.claim.at)) return undefined;
-    return bodyOf(store, rec.header) ?? {};
+    if (!s) return undefined;
+    const key = seatKey(cid, "site");
+    const counts = officeAt(c);
+    let best: { store: PersonStore; header: Header; cid: Cid } | undefined;
+    for (const store of storage.holders({ type: SITE_TYPE, to: c, key })) {
+      for (const r of store.atPath(SITE_TYPE, key)) {
+        const at = Number(r.header.at);
+        if (r.header.to !== c || (r.header.by !== s.by && !counts(r.header.by, at)) || (s.claim && at > s.claim.at)) continue;
+        const was = best && Number(best.header.at);
+        if (was === undefined || at > was || (at === was && r.cid.compare(best?.cid ?? r.cid) > 0))
+          best = { store, header: r.header, cid: r.cid };
+      }
+    }
+    return best ? (bodyOf(best.store, best.header) ?? {}) : undefined;
   };
 
   const indexOf = (did: string): Record<string, unknown> | undefined => {

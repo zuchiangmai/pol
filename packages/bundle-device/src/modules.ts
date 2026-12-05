@@ -24,6 +24,7 @@ export const marketObjectModules = {
   "@pol-market/sola": () => import("@pol-market/sola"),
   "@pol-market/spaces": () => import("@pol-market/spaces"),
   "@pol-market/zutalk": () => import("@pol-market/zutalk"),
+  "@pol-market/who": () => import("@pol-market/who"),
 } as const satisfies ModuleTable;
 
 export const deviceModules = {

@@ -75,7 +75,6 @@ export interface EmbassyFace {
   readonly clearSocialReturn: () => void;
   readonly openExternal: (url: string) => void;
   readonly decline: EmbassyModel["decline"];
-  readonly seat: EmbassyModel["seat"];
   readonly object: EmbassyModel["object"];
   readonly rename: EmbassyModel["rename"];
   readonly rekey: EmbassyModel["rekey"];

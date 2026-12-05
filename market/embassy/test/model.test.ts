@@ -1,4 +1,4 @@
-import { claimCode, SEAT_CLAIM_TYPE, seatInviteKey, seatKey } from "@pol/app-kit";
+import { claimCode, SEAT_CLAIM_TYPE, seatInviteKey, seatKey, seatLock } from "@pol/app-kit";
 import { type FakeService, start, type TestDevice } from "@pol/app-kit/testing";
 import { base32Encode, fromHex, INVITE_TYPE, ROLE_TYPE, sha256, utf8, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
@@ -985,41 +985,42 @@ test("a coordinator groups the city's accounts into peer entities, and who may p
   );
 });
 
-test("a coordinator issues a reserved visa for a name: its link is kept here, a claim takes it, and withdrawing one also removes its garden", async () => {
+test("a reserved visa issued in who is listed here: a claim takes it, and revoking one also removes its garden", async () => {
   const device = start(embassy, { me: ADA });
   const chain = chained(device);
   chain.resident(ADA, "coordinator");
-  chain.resident(BOB, "inviter");
   const api = await apiOf(device);
   const until = device.ctx.clock.now() + 86_400_000;
+  const secret = new Uint8Array(32).fill(7);
+  const issue = (name: string): string => {
+    device.seed(ADA, {
+      type: INVITE_TYPE,
+      key: seatInviteKey(name),
+      to: CITY,
+      body: { hash: sha256(secret), seat: seatLock(secret), until },
+    });
+    const made = device.records(INVITE_TYPE).find((r) => r.header.key === seatInviteKey(name));
+    if (!made) throw new Error("no visa seeded");
+    return made.cid.toString();
+  };
 
-  await expect(api.seat("Not A Name!", until)).rejects.toThrow("A name is 2 to 32 lowercase letters, numbers or hyphens.");
-  const opened = await api.seat(" Alice ", until);
-  const [made] = device.records(INVITE_TYPE);
-  expect(made?.header).toMatchObject({ by: ADA, to: CITY, key: seatInviteKey("alice") });
-  expect(made?.body).toMatchObject({ until });
-  const inv = city(api).invites.find((i) => i.id === opened.key);
-  expect(inv?.seat).toEqual({ name: "alice", until, state: "open" });
-  expect(inv && (await api.codeOf(inv))).toBe(opened.code);
-  await expect(api.seat("alice", until)).rejects.toThrow("This name is already reserved.");
-
-  const secret = fromHex(opened.code.split(".")[1] ?? "");
-  device.tick(1000);
-  device.seed(CY, { type: SEAT_CLAIM_TYPE, key: opened.key, to: CITY, body: { code: claimCode(secret) } });
+  const alice = issue("alice");
   await apiOf(device);
-  expect(city(api).invites.find((i) => i.id === opened.key)?.seat).toMatchObject({ state: "claimed", claimer: CY });
+  expect(city(api).invites.find((i) => i.id === alice)?.seat).toEqual({ name: "alice", until, state: "open" });
 
   device.tick(1000);
-  const other = await api.seat("carol", until);
-  device.seed(ADA, { type: "site/card", key: seatKey(other.key, "card"), to: CITY, body: { name: "Carol", bio: "", links: [] } });
+  device.seed(CY, { type: SEAT_CLAIM_TYPE, key: alice, to: CITY, body: { code: claimCode(secret) } });
+  await apiOf(device);
+  expect(city(api).invites.find((i) => i.id === alice)?.seat).toMatchObject({ state: "claimed", claimer: CY });
+
+  device.tick(1000);
+  const other = issue("carol");
+  device.seed(ADA, { type: "site/card", key: seatKey(other, "card"), to: CITY, body: { name: "Carol", bio: "", links: [] } });
   device.seed(ADA, { type: "site/card", key: "card", to: CITY, body: { name: "Ada", bio: "", links: [] } });
-  const carol = city(api).invites.find((i) => i.id === other.key);
+  await apiOf(device);
+  const carol = city(api).invites.find((i) => i.id === other);
   if (!carol) throw new Error("no visa read");
   await api.revoke(carol);
-  expect(city(api).invites.find((i) => i.id === other.key)?.revoked).toBe(true);
+  expect(city(api).invites.find((i) => i.id === other)?.revoked).toBe(true);
   expect(device.records("site/card").map((r) => r.header.key)).toEqual(["card"]);
-
-  device.as(BOB, ["inviter"]);
-  const bob = await apiOf(device);
-  await expect(bob.seat("dora", until)).rejects.toThrow("Only coordinators can issue reserved visas.");
 });

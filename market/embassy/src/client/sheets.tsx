@@ -25,7 +25,6 @@ import { freeAccounts } from "./social.tsx";
 export type Open =
   | { readonly kind: "invite" }
   | { readonly kind: "link"; readonly title: string; readonly url: string; readonly key: string; readonly note?: string }
-  | { readonly kind: "seat" }
   | { readonly kind: "scan" }
   | { readonly kind: "key"; readonly key: string }
   | { readonly kind: "app"; readonly key: string }
@@ -255,10 +254,19 @@ function InviteSheet(s: SheetProps): ReactNode {
   return (
     <Frame t={t} title={t("Invite")} close={close}>
       <div className="em-pick">
-        <button type="button" data-k="visa" onClick={() => s.open({ kind: "seat" })}>
-          <b>{t("Reserved Visas")}</b>
-          <span>{t("For one named person")}</span>
-        </button>
+        {isSteward(s.c, s.me) ? (
+          <button
+            type="button"
+            data-k="visa"
+            onClick={() => {
+              close();
+              s.props.go("/who");
+            }}
+          >
+            <b>{t("Reserved Visas")}</b>
+            <span>{t("Manage in who")}</span>
+          </button>
+        ) : null}
         <button
           type="button"
           data-k="link"
@@ -315,73 +323,6 @@ function LinkSheet(
       <p className="em-sheet-meta center" data-line="">
         {inv ? terms(t, inv) : (s.note ?? t("Not used yet", { $ctx: "Invite link status: nobody has joined with it yet" }))}
       </p>
-    </Frame>
-  );
-}
-
-function SeatSheet(s: SheetProps): ReactNode {
-  const { t, close, props } = s;
-  const DAYS: readonly (readonly [number, string])[] = [
-    [30, t("{n, plural, one {# day} other {# days}}", { n: 30 })],
-    [90, t("{n, plural, one {# day} other {# days}}", { n: 90 })],
-    [365, t("1 year")],
-    [0, t("No expiry", { $ctx: "How long a pending visa lasts: valid until someone claims it or it is withdrawn" })],
-  ];
-  const [name, setName] = useState("");
-  const [days, setDays] = useState(0);
-  const { busy, err, say, yes } = useYes(close);
-  const field = useRef<HTMLInputElement>(null);
-  const go = async (): Promise<void> => {
-    if (!name.trim()) {
-      say(t("Enter a name first."));
-      field.current?.focus();
-      return;
-    }
-    let opened: { readonly key: string; readonly code: string } | undefined;
-    await yes(async () => {
-      opened = await props.seat(name.trim(), days ? Date.now() + days * 864e5 : FOREVER);
-    })();
-    if (opened)
-      s.open({
-        kind: "link",
-        title: `@${name.trim()}`,
-        url: inviteLink(props.origin(), s.c.id, opened.code, s.cityHandle),
-        key: opened.key,
-      });
-  };
-  return (
-    <Frame t={t} title={t("Issue Reserved Visa")} close={close} busy={busy} err={err}>
-      <input
-        ref={field}
-        className="em-sheet-in"
-        data-name=""
-        placeholder={t("Reserved name")}
-        maxLength={32}
-        autoComplete="off"
-        autoCapitalize="none"
-        spellCheck={false}
-        aria-label={t("Reserved name")}
-        value={name}
-        onChange={(e) => setName(e.target.value.toLowerCase())}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") void go();
-        }}
-      />
-      <p className="em-sheet-meta">{t("2 to 32 characters: lowercase letters, numbers and hyphens")}</p>
-      <p className="em-sheet-meta">{t("Valid for")}</p>
-      <div className="em-seg" data-d="">
-        {DAYS.map(([d, label]) => (
-          <button key={d} type="button" data-v={d} className={d === days ? "on" : ""} onClick={() => setDays(d)}>
-            {label}
-          </button>
-        ))}
-      </div>
-      <div className="em-sheet-acts">
-        <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={go}>
-          {t("Issue", { $ctx: "Button: complete this pending visa" })}
-        </button>
-        <Cancel t={t} close={close} />
-      </div>
     </Frame>
   );
 }
@@ -1626,8 +1567,6 @@ export function Sheets({ sheet, state, ...s }: SheetProps & { readonly sheet: Op
           {...(sheet.note !== undefined ? { note: sheet.note } : {})}
         />
       );
-    case "seat":
-      return <SeatSheet {...s} />;
     case "scan":
       return <ScanSheet {...s} />;
     case "key":

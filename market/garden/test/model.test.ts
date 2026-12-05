@@ -460,7 +460,7 @@ test("a site the city keeps from V0.2 is read from the city's readings of the si
       .map((q) => q.type)
       .filter((t): t is string => t !== undefined)
       .sort(),
-  ).toEqual(["city/invite", "garden/*", "seat/claim", "site/*", "v02/link"]);
+  ).toEqual(["city/invite", "garden/*", "seat/assign", "seat/claim", "seat/release", "seat/withdraw", "site/*", "v02/link"]);
 });
 
 test("a theme is kept as chosen and cleaned when it is signed: a retired one reads as polis, unreadable text is made readable", async () => {

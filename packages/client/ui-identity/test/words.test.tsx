@@ -274,6 +274,7 @@ test("a person who reads English gets the identity pages in English", async () =
           usePerson={hookOf(undefined)}
           useReady={hookOf(true)}
           useReserved={hookOf("")}
+          useReservedCard={hookOf("")}
           isHandle={() => true}
           check={async () => "unknown"}
           make={async () => "/new/key"}

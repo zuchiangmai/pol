@@ -13,6 +13,8 @@ export interface CreateFace extends Chrome, Net {
     readonly ready: Source<boolean>;
     /** The name a reserved visa held here keeps for the person; empty when none does. It is taken as it is. */
     readonly reserved: Source<string>;
+    /** The name on the card of the reserved visa's garden; empty when it has none. */
+    readonly reservedCard: Source<string>;
   } & NetHooks;
   /** Whether a handle has the form of one (2 to 32: lower-case letters, digits, -). */
   readonly isHandle: (name: string) => boolean;
@@ -96,6 +98,7 @@ function Form({
   useLink,
   useRegistration,
   useReserved,
+  useReservedCard,
   need,
   words,
   t,
@@ -104,8 +107,15 @@ function Form({
   const down = link === "down";
   const unregistered = useRegistration((r) => r.state === "unregistered");
   const reserved = useReserved((r) => r);
+  const reservedCard = useReservedCard((r) => r);
   const [name, setName] = useState("");
-  const [nickname, setNickname] = useState("");
+  const [nickname, setNickname] = useState(reservedCard);
+  const prefilled = useRef(reservedCard !== "");
+  useEffect(() => {
+    if (prefilled.current || reservedCard === "") return;
+    prefilled.current = true;
+    setNickname((was) => (was === "" ? reservedCard : was));
+  }, [reservedCard]);
   const [said, setSaid] = useState<Said>({ kind: "hint" });
   const [ok, setOk] = useState(false);
   const [made, setMade] = useState(held);
@@ -193,7 +203,7 @@ function Form({
   const names = stageNames(t);
   const cleanNick = nickname.trim();
   if (making) return <Making phase={making.phase} keys={making.keys} name={wanted} nickname={cleanNick} names={names} t={t} />;
-  const { text, tone } = line(said, t);
+  const { text, tone } = reserved !== "" && said.kind === "free" ? { text: t("Reserved for you"), tone: "id-ok" } : line(said, t);
   const previewName = cleanNick !== "" ? cleanNick : wanted === "" ? t("Your name") : wanted;
   const previewLine = wanted !== "" ? `@${wanted}` : t("How others see you");
   return (

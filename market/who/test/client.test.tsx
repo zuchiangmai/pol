@@ -1,0 +1,93 @@
+// @vitest-environment happy-dom
+
+import { cell } from "@pol/app-kit";
+import { guarded } from "@pol/boot/sandbox";
+import * as locale from "@pol/locale";
+import { type Framed, framed } from "@pol/page-testing";
+import * as renderer from "@pol/ui/renderer";
+import { ViewService } from "@pol/views";
+import { Context } from "cordis";
+import { afterEach, expect, test, vi } from "vitest";
+import * as client from "../src/client/index.ts";
+import type { WhoBoard, WhoModel } from "../src/model.ts";
+
+vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
+
+const CITY = "did:zu:city";
+const [ADA, BOB] = ["did:zu:ada", "did:zu:bob"] as const;
+const AT = Date.UTC(2026, 10, 18, 12, 0);
+
+let root: Context | undefined;
+afterEach(async () => {
+  await root?.fiber.dispose();
+  root = undefined;
+  document.body.replaceChildren();
+});
+
+const BOARD: WhoBoard = {
+  loaded: true,
+  cityReady: true,
+  can: true,
+  closed: 0,
+  me: ADA,
+  residents: [
+    { did: ADA, roles: ["coordinator"], since: AT, handle: "ada" },
+    { did: BOB, roles: [], since: AT, handle: "bob" },
+  ],
+  seats: [{ cid: "bafyseat", name: "lin", by: ADA, at: AT, until: 8.64e15, state: "open", pending: false }],
+  old: [],
+};
+
+function modelOf(board: WhoBoard): { model: WhoModel; asked: string[] } {
+  const asked: string[] = [];
+  const model: WhoModel = {
+    sources: { board: cell(board) },
+    issue: async (name) => {
+      asked.push(`issue ${name}`);
+      return { cid: "bafynew", code: "bafynew.00" };
+    },
+    codeOf: async () => undefined,
+    assign: async (cid, did) => void asked.push(`assign ${cid} ${did}`),
+    withdraw: async (cid) => void asked.push(`withdraw ${cid}`),
+  };
+  return { model, asked };
+}
+
+async function up(model: WhoModel): Promise<{ app: ReturnType<Context["plugin"]>; frame: Framed }> {
+  root = new Context();
+  await root.plugin(ViewService);
+  await root.plugin(renderer);
+  await root.plugin(locale);
+  const frame = await framed(root, { city: CITY, label: "本城" });
+  await root.plugin(client);
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.who", model) }, "who"));
+  await app;
+  await vi.waitFor(() => expect(root?.slots.entriesOfSlot("main").some((e) => e.options.key === "who")).toBe(true));
+  return { app, frame };
+}
+
+test("who lists open visas first and then residents, opens a person's detail, and leaves with the app", async () => {
+  const { model } = modelOf(BOARD);
+  const { app, frame } = await up(model);
+  frame.open("who");
+  await vi.waitFor(() => expect(frame.box.querySelectorAll(".who-rows li")).toHaveLength(3));
+  const names = [...frame.box.querySelectorAll(".who-rows b")].map((b) => b.textContent);
+  expect(names[0]).toBe("@lin");
+  expect(frame.box.querySelector(".who-head")?.textContent).toContain("签发待领签证");
+
+  frame.open("who", encodeURIComponent("visa:bafyseat"));
+  await vi.waitFor(() => expect(frame.box.querySelector(".who-person h2")?.textContent).toBe("@lin"));
+  expect(frame.box.querySelector(".who-acts")?.textContent).toContain("分配给已注册的人");
+  expect(frame.box.querySelector(".who-acts")?.textContent).toContain("撤回");
+
+  await app.dispose();
+  await vi.waitFor(() => expect(frame.box.querySelector(".who")).toBeNull());
+});
+
+test("someone who is not a coordinator is told only coordinators can open who", async () => {
+  const { model } = modelOf({ ...BOARD, can: false, me: BOB });
+  const { frame } = await up(model);
+  frame.open("who");
+  await vi.waitFor(() => expect(frame.box.textContent).toContain("仅协调者可打开 who。"));
+  expect(frame.box.querySelector(".who-rows")).toBeNull();
+});
