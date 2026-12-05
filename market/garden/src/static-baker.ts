@@ -859,6 +859,21 @@ function setNodePlainText(node: { children?: unknown[] }, value: string): void {
   node.children = [{ type: TEXT_NODE, value }];
 }
 
+const SCHEME_OR_ANCHOR = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#|\?)/i;
+
+function sitePathOf(src: string, subpage: boolean): string | undefined {
+  if (src === "" || SCHEME_OR_ANCHOR.test(src)) return undefined;
+  const bare = src.split(/[?#]/, 1)[0] ?? "";
+  const fromRoot = bare.startsWith("/") || !subpage ? bare : bare.startsWith("../") ? bare.slice(3) : undefined;
+  if (fromRoot === undefined) return undefined;
+  const parts = fromRoot
+    .replace(/^(?:\.\/)+/, "")
+    .replace(/^\/+/, "")
+    .split("/");
+  if (parts.some((p) => p === "" || p === "." || p === "..")) return undefined;
+  return `/${parts.join("/")}`;
+}
+
 function transformStaticPageHtml(
   rawHtml: string,
   textOverrides: Readonly<Record<string, string>>,
@@ -890,6 +905,10 @@ function transformStaticPageHtml(
         } else if (!opts.preview) {
           attrs.src = opts.subpage ? `..${mediaKey}` : `.${mediaKey}`;
         }
+      } else if (opts.preview) {
+        const path = sitePathOf(src, opts.subpage);
+        const previewDataUrl = path === undefined ? undefined : opts.mediaUrls?.[path];
+        if (previewDataUrl) attrs.src = previewDataUrl;
       }
     }
 
