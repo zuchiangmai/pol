@@ -6,7 +6,7 @@ import type {} from "@pol/ui-layout";
 import type {} from "@pol/ui-theme";
 import type { Context } from "cordis";
 import { flushSync } from "react-dom";
-import { HOME_APPS, looksOf, offersOf, widgetsOf } from "../desk.ts";
+import { choicesOf, HOME_APPS, looksOf, offersOf, widgetsOf } from "../desk.ts";
 import type { EditFace } from "./edit.tsx";
 import type { NowFeed } from "./now-rules.ts";
 import { type DeskFace, DeskPage, type Say, type Turn } from "./page.tsx";
@@ -54,9 +54,10 @@ export function apply(ctx: Context): void {
   const now = cell<NowFeed>({ ready: false, at: 0, happenings: [], blocks: [], notices: [] });
   const warn = (err: unknown): void => ctx.logger("ui-desk").warn(err);
   const looks = looksOf(ctx);
+  const offers = offersOf(ctx, warn);
 
   const face: DeskFace = {
-    hooks: { looks, widgets: widgets.source, canLogin, turns, now, offers: offersOf(ctx, warn), home: homeOf(ctx) },
+    hooks: { looks, widgets: widgets.source, canLogin, turns, now, offers, choices: choicesOf(ctx, offers), home: homeOf(ctx) },
     arrangeHome: (home, animate = true) => {
       const keep = (): void => (ctx.get("apps") as AppsService | undefined)?.arrangeHome(home);
       if (animate) moved(keep);

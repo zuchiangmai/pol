@@ -1,17 +1,38 @@
 import type { Audience } from "@pol/contract/market";
+import type { Source } from "@pol/contract/source";
 import type { DeskMark } from "@pol/ui-kit/desk-card";
 import type { ReactNode } from "react";
 import type { CardSize } from "./tiles.ts";
 
 /**
  * What the home hands a widget it draws: the size to draw at, which follows the widget's shape and the screen; its
- * app's mark and the widget's own name, which the widget's head (`DeskHead`) draws inside it. The home draws no
+ * app's mark and the widget's own name, which the widget's head (`DeskHead`) draws inside it; and `choice`, the value
+ * of the option the person chose it shows (DeskWidget `choose`), absent while they chose none. The home draws no
  * words over or under a widget.
  */
 export interface DeskWidgetOwner {
   readonly size: CardSize;
   readonly mark: DeskMark;
   readonly name: string;
+  readonly choice?: string;
+}
+
+/** One thing a widget may be set to show, as its app names it: a topic, a Season, a part of the city. */
+export interface WidgetOption {
+  readonly value: string;
+  readonly label: string;
+  /** A few words under the label: how much it holds, whom it covers. */
+  readonly note?: string;
+}
+
+/**
+ * What a widget lets the person choose it shows, as iPhone's Edit Widget does: the question 编辑小组件 asks, and the
+ * options its app has now, read from the app's own records. The first is what the widget shows while none is chosen,
+ * and what it shows again when the one chosen is gone.
+ */
+export interface WidgetChoose {
+  readonly question: () => string;
+  readonly options: Source<readonly WidgetOption[]>;
 }
 
 /**
@@ -35,6 +56,8 @@ export interface DeskWidget {
   readonly page?: HomePageId;
   /** Whom it is for, as a listing says it (forPerson); empty or absent: everyone. */
   readonly for?: readonly Audience[];
+  /** What the person may choose it shows (编辑小组件); without it, it shows one thing. */
+  readonly choose?: WidgetChoose;
 }
 
 /**
@@ -85,6 +108,8 @@ export interface WidgetOffer extends DeskWidget {
   readonly app: string;
   readonly name: string;
   readonly order: number;
+  /** Where it stands on the home: the value of the option the person chose it shows. */
+  readonly choice?: string;
 }
 
 /**

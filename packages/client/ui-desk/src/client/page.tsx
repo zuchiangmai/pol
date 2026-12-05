@@ -20,7 +20,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Look, Looks, Widget } from "../desk.ts";
+import type { Look, Looks, Widget, WidgetChoices } from "../desk.ts";
 import {
   drawnSize,
   footprints,
@@ -37,6 +37,7 @@ import {
   type ShownPage,
   screensOf,
   spotOf,
+  withChoice,
   withHidden,
   withOrder,
   withoutPage,
@@ -48,7 +49,7 @@ import {
   withWidgetAt,
 } from "../home.ts";
 import { markClass, markColors, markIcon } from "../mark.ts";
-import type { DeskEditApp, DeskWidgetOwner, WidgetOffer, WidgetShape } from "../model.ts";
+import type { DeskEditApp, DeskWidgetOwner, WidgetOffer, WidgetOption, WidgetShape } from "../model.ts";
 import {
   type CardSize,
   listedApps,
@@ -61,6 +62,7 @@ import {
   tileMarks,
   widgetsFrom,
 } from "../tiles.ts";
+import { ChoiceSheet } from "./choice-sheet.tsx";
 import type { NowFeed } from "./now-rules.ts";
 import { PageSheet } from "./page-sheet.tsx";
 import "@pol/ui-kit/kiln.css";
@@ -88,6 +90,8 @@ export interface DeskFace {
     readonly now: Source<NowFeed>;
     /** The widgets apps register into desk.widget (desk.ts offersOf). */
     readonly offers: Source<readonly WidgetOffer[]>;
+    /** What each widget that may be set offers to show, by its ID (desk.ts choicesOf). */
+    readonly choices: Source<WidgetChoices>;
     /** The home's pages as the person left them; undefined until they edit it (AppsService arrangement). */
     readonly home: Source<HomeLayout | undefined>;
   };
@@ -155,6 +159,7 @@ export function DeskFrame({
   useCanLogin,
   useTurns,
   useOffers,
+  useChoices,
   useHome,
   useNow,
   useStore,
@@ -241,6 +246,7 @@ export function DeskFrame({
         useLooks={useLooks}
         useTurns={useTurns}
         useOffers={useOffers}
+        useChoices={useChoices}
         useHome={useHome}
         useNow={useNow}
         useStore={useStore}
@@ -268,6 +274,7 @@ export type HomeProps = Pick<
   | "useLooks"
   | "useTurns"
   | "useOffers"
+  | "useChoices"
   | "useHome"
   | "useNow"
   | "useStore"
@@ -382,6 +389,8 @@ export interface HomeEdit {
   readonly addPage: () => string;
   /** Opens 编辑页面, where pages are hidden, shown again and put in order. */
   readonly editPages: () => void;
+  /** Opens 编辑小组件 for a widget that may be set (DeskWidget `choose`), where the person picks what it shows. */
+  readonly choose: (widget: WidgetOffer) => void;
   readonly removePage: (page: string) => void;
   /** The widgets of `page` in the order the person dragged them to, the pointer having drawn the change. */
   readonly order: (page: string, ids: readonly string[]) => void;
@@ -403,11 +412,12 @@ export function useHomeEdit(
     renderSlot,
     useStore,
     useLooks,
+    useChoices,
     actions,
     arrangeHome,
     words,
     t,
-  }: Pick<HomeProps, "renderSlot" | "useStore" | "useLooks" | "actions" | "arrangeHome" | "words" | "t">,
+  }: Pick<HomeProps, "renderSlot" | "useStore" | "useLooks" | "useChoices" | "actions" | "arrangeHome" | "words" | "t">,
   { home, offers, shown, pages, rows, byName }: Pick<Shown, "home" | "offers" | "shown" | "pages" | "rows" | "byName">,
   signed: boolean,
   grid: ScreenGrid,
@@ -416,6 +426,9 @@ export function useHomeEdit(
   const [asked, setAsked] = useState<WidgetOffer | undefined>(undefined);
   const [said, setSaid] = useState<Said | undefined>(undefined);
   const [paging, setPaging] = useState(false);
+  const [choosing, setChoosing] = useState<string | undefined>(undefined);
+  const options = useChoices((all) => (choosing === undefined ? NO_OPTIONS : (all[choosing] ?? NO_OPTIONS)));
+  const chosen = choosing === undefined ? undefined : pages.flatMap((page) => page.widgets).find((one) => one.id === choosing);
   const editing = useStore((state) => state.editing) && signed;
   const adding = useStore((state) => state.adding) && editing;
   const withMark = useMemo(
@@ -478,6 +491,29 @@ export function useHomeEdit(
           t={t}
         />
       ) : null}
+      <ChoiceSheet
+        widget={chosen}
+        options={options}
+        wide={wide}
+        preview={
+          chosen ? (
+            <CardPlace
+              widget={chosen}
+              page={pageOf(home, chosen.id) ?? ""}
+              appId={byName.get(chosen.app)?.id}
+              size={drawnSize(chosen.shape)}
+              useLooks={useLooks}
+              draw={(owner) => renderSlot("desk.widget", owner, { only: chosen.id })}
+            />
+          ) : null
+        }
+        close={() => setChoosing(undefined)}
+        choose={(value) => {
+          if (chosen) arrangeHome(withChoice(home, chosen.id, value), false);
+        }}
+        closeLabel={words.os("Close")}
+        t={t}
+      />
     </>
   );
   return {
@@ -492,6 +528,7 @@ export function useHomeEdit(
       return id;
     },
     editPages: () => setPaging(true),
+    choose: (widget) => setChoosing(widget.id),
     removePage: (page) => arrangeHome(withoutPage(home, page)),
     order: (page, ids) => arrangeHome(withOrder(home, page, ids), false),
     size: (id, shape, animate) => arrangeHome(withSize(home, id, shape), animate),
@@ -542,6 +579,8 @@ export function useHomeEdit(
         : null,
   };
 }
+
+const NO_OPTIONS: readonly WidgetOption[] = [];
 
 const SAID_MS = 5000;
 
@@ -629,6 +668,7 @@ function Pages({
   useTile,
   useLooks,
   useOffers,
+  useChoices,
   useHome,
   useStore,
   actions,
@@ -644,7 +684,7 @@ function Pages({
   const editingNow = useStore((state) => state.editing) && signed;
   const shownNow = useShown({ useApps, useCity, useLooks, useOffers, useHome }, signed, editingNow);
   const { shown, pages, byName } = shownNow;
-  const edit = useHomeEdit({ renderSlot, useStore, useLooks, actions, arrangeHome, words, t }, shownNow, signed, PHONE_GRID);
+  const edit = useHomeEdit({ renderSlot, useStore, useLooks, useChoices, actions, arrangeHome, words, t }, shownNow, signed, PHONE_GRID);
   const arrange = useArrange(pages, edit.editing, PHONE_GRID, edit);
   const screens = useMemo(() => screensOf(arrange.pages, PHONE_GRID, edit.editing), [arrange.pages, edit.editing]);
   const icons = useMemo(
@@ -854,7 +894,7 @@ export function CardPlace({ widget, page, appId, size, useLooks, draw, grip, rem
       }}
     >
       <div className={`card-face ${mark.ground}`} style={groundOf(look)} inert={remove ? true : undefined}>
-        {draw({ size, mark, name: widget.name })}
+        {draw({ size, mark, name: widget.name, ...(widget.choice !== undefined ? { choice: widget.choice } : {}) })}
       </div>
       {remove ? (
         <button className="card-remove" type="button" title={remove.label} aria-label={remove.label} onClick={remove.go}>
@@ -886,8 +926,8 @@ type HomeCardProps = Pick<CardPlaceProps, "widget" | "page" | "appId" | "useLook
   };
 
 /**
- * What a widget's menu offers: the sizes it may take, the one it has checked; 编辑主页; and taking it off. On a phone
- * there is none while the home is edited, where a press moves the widget.
+ * What a widget's menu offers: 编辑小组件 when it may be set; the sizes it may take, the one it has checked; 编辑主页;
+ * and taking it off. On a phone there is none while the home is edited, where a press moves the widget.
  */
 export function widgetMenu(widget: WidgetOffer, edit: HomeEdit, arrange: Arranging, t: T): readonly ContextMenuEntry[] | undefined {
   if (edit.editing && !edit.wide) return undefined;
@@ -909,7 +949,10 @@ export function widgetMenu(widget: WidgetOffer, edit: HomeEdit, arrange: Arrangi
         ]
       : [];
   const begin: readonly ContextMenuEntry[] = edit.editing ? [] : [{ kind: "action", label: t("Edit Home Screen"), onSelect: edit.begin }];
-  return [...sized, ...begin, { kind: "action", label: t("Remove Widget"), danger: true, onSelect: () => edit.takeOff(widget) }];
+  const set: readonly ContextMenuEntry[] = widget.choose
+    ? [{ kind: "action", label: t("Edit Widget"), onSelect: () => edit.choose(widget) }, { kind: "separator" }]
+    : [];
+  return [...set, ...sized, ...begin, { kind: "action", label: t("Remove Widget"), danger: true, onSelect: () => edit.takeOff(widget) }];
 }
 
 /** A widget on a page of the home, with what editing the home hands it: its menu, its grip, its −, and its corner. */

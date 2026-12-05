@@ -209,6 +209,71 @@ test("a widget whose ID or face is not a widget's is left out", async () => {
   expect(root.slots.entriesOfSlot("desk.widget")).toHaveLength(2);
 });
 
+test("a widget that may be set is drawn showing what the person chose for it; one whose choose is not a question and a source is left out, and one whose options break is drawn with none", async () => {
+  arranged = { pages: [{ id: "events", widgets: ["events/next", "events/odd", "events/broken"], choices: { "events/next": "mine" } }] };
+  const broken = {
+    getSnapshot: (): never => {
+      throw new Error("no events");
+    },
+    subscribe: (): never => {
+      throw new Error("no events");
+    },
+  };
+  root.emit("apps/changed");
+  const options = cell([
+    { value: "all", label: "全城" },
+    { value: "mine", label: "我的" },
+  ]);
+  await root.plugin({
+    name: "events-widget",
+    inject: ["slots"],
+    apply: (c: Context) => {
+      c.slots.inject("desk.widget", () =>
+        c.slots.register(
+          {
+            name: "desk.widget",
+            id: "events/next",
+            label: () => "接下来",
+            order: 0,
+            inject: () => ({ widget: { shape: "large", what: () => "", page: "events", choose: { question: () => "看哪些", options } } }),
+          },
+          ({ choice }) => <b className="said">{`choice ${choice}`}</b>,
+        ),
+      );
+      c.slots.inject("desk.widget", () =>
+        c.slots.register(
+          {
+            name: "desk.widget",
+            id: "events/odd",
+            label: () => "怪",
+            order: 1,
+            inject: () => ({ widget: { shape: "small", what: () => "", page: "events", choose: { question: "看哪些", options } } }),
+          },
+          () => <b className="odd" />,
+        ),
+      );
+      c.slots.inject("desk.widget", () =>
+        c.slots.register(
+          {
+            name: "desk.widget",
+            id: "events/broken",
+            label: () => "坏",
+            order: 2,
+            inject: () => ({
+              widget: { shape: "small", what: () => "", page: "events", choose: { question: () => "看哪些", options: broken } },
+            }),
+          },
+          () => <b className="broken" />,
+        ),
+      );
+    },
+  });
+  root.layout.go("/");
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk .said")?.textContent).toBe("choice mine"), { timeout: 5000 });
+  expect(frame.box.querySelector("#desk .odd")).toBeNull();
+  expect(frame.box.querySelector("#desk .broken")).not.toBeNull();
+});
+
 test("the home stands as the person left it on any of their devices, and the sheet of widgets to add goes with the home", async () => {
   arranged = { pages: [{ id: "mine", widgets: ["events/next"] }] };
   root.emit("apps/changed");
