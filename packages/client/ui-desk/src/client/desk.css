@@ -375,8 +375,23 @@
   border-radius: 50%;
   background: color-mix(in srgb, var(--ui-ink) 24%, transparent);
 }
-#desk .dot[aria-current]::before {
+#desk .dot[aria-current]::before,
+#desk .dot[data-current]::before {
   background: var(--ui-ink);
+}
+#desk .dots-edit {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-soft);
+  color: inherit;
+  cursor: pointer;
+}
+#desk .dots-edit:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
 }
 #desk .dot:focus-visible {
   outline: 2px solid var(--ui-focus);

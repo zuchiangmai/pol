@@ -782,6 +782,7 @@ test("on a computer the menu of a page or a widget edits the home: a bar to add 
   expect([...(box.querySelector(".edit-bar")?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual([
     "添加小组件",
     "加一页",
+    "编辑页面",
     "删掉这一页",
     "完成",
   ]);
@@ -821,6 +822,65 @@ test("on a computer the menu of a page or a widget edits the home: a bar to add 
   expect(await menuOf(box.querySelector(".shelf-empty") as Element)).toEqual(["添加小组件", "编辑主页", "加一页"]);
   await choose("添加小组件");
   expect(ui.getSnapshot()).toMatchObject({ editing: true, adding: true });
+});
+
+test("编辑页面 lists the pages with their widgets: a page turned off leaves the home and keeps its place, the last one shown stays, and the arrows move them", async () => {
+  const stored = cell<HomeLayout | undefined>({
+    pages: [
+      { id: "events", widgets: ["events/next"] },
+      { id: "share", widgets: ["plaza/moments"] },
+      { id: "mine", widgets: [] },
+    ],
+  });
+  const ui = cell<Ui>({ ...UI, editing: true });
+  const animated: (boolean | undefined)[] = [];
+  const arrangeHome = (home: HomeLayout, animate?: boolean): void => {
+    animated.push(animate);
+    stored.set(home);
+  };
+  const box = await draw({ apps: HOME_APPS, ui, stored, wide: true, arrangeHome });
+  const titles = (): (string | null)[] =>
+    [...box.querySelectorAll(".shelves > .shelf:not(.library)")].map((shelf) => shelf.getAttribute("aria-label"));
+  await act(async () =>
+    [...box.querySelectorAll<HTMLButtonElement>(".edit-bar button")].find((b) => b.textContent === "编辑页面")?.click(),
+  );
+  const rows = (): string[] =>
+    [...document.querySelectorAll(".page-sheet .page-row")].map(
+      (row) =>
+        `${row.querySelector(".page-row-name")?.textContent}|${row.querySelector(".page-row-count")?.textContent}|${row.hasAttribute("data-hidden") ? "off" : "on"}`,
+    );
+  expect(rows()).toEqual(["活动|1 个小组件|on", "分享|1 个小组件|on", "我的一页|0 个小组件|on"]);
+  const sheet = document.querySelector(".page-sheet") as HTMLElement;
+  const by = (label: string): HTMLButtonElement => sheet.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement;
+  expect(by("把「活动」往前移").disabled).toBe(true);
+  expect(by("把「我的一页」往后移").disabled).toBe(true);
+
+  await act(async () => by("显示「分享」").click());
+  expect(stored.getSnapshot()?.pages[1]).toEqual({ id: "share", widgets: ["plaza/moments"], hidden: true });
+  expect(rows()[1]).toBe("分享|1 个小组件|off");
+  expect(titles()).toEqual(["第 1 页：活动", "第 2 页：我的一页"]);
+
+  await act(async () => by("显示「我的一页」").click());
+  expect(by("显示「活动」").disabled).toBe(true);
+  expect(titles()).toEqual(["第 1 页：活动"]);
+
+  await act(async () => by("把「我的一页」往前移").click());
+  expect(stored.getSnapshot()?.pages.map((page) => page.id)).toEqual(["events", "mine", "share"]);
+  await act(async () => by("显示「分享」").click());
+  expect(stored.getSnapshot()?.pages[2]).toEqual({ id: "share", widgets: ["plaza/moments"] });
+  expect(titles()).toEqual(["第 1 页：活动", "第 2 页：分享"]);
+  expect(animated).toEqual([false, false, false, false]);
+});
+
+test("on a phone the dots become one button while the home is edited, and it opens 编辑页面", async () => {
+  const ui = cell<Ui>(UI);
+  const box = await draw({ apps: HOME_APPS, ui });
+  expect(box.querySelector(".dots-edit")).toBeNull();
+  await act(async () => ui.set({ ...UI, editing: true }));
+  expect(box.querySelectorAll(".dots > button")).toHaveLength(1);
+  await act(async () => (box.querySelector(".dots-edit") as HTMLButtonElement).click());
+  expect(document.querySelector(".page-sheet h2")?.textContent).toBe("编辑页面");
+  expect(document.querySelectorAll(".page-sheet .page-row")).toHaveLength(3);
 });
 
 test("on a computer the arrows and the keys that turn the home's page turn it, and none turns it past the first or last", async () => {

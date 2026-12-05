@@ -8,15 +8,18 @@ import {
   mineNumber,
   newPageId,
   pageOf,
+  pageRowsFor,
   pagesFor,
   roomFor,
   screensOf,
   shapesOf,
   spotOf,
+  withHidden,
   withOrder,
   withoutPage,
   withoutWidget,
   withPage,
+  withPageOrder,
   withSize,
   withWidget,
   withWidgetAt,
@@ -91,6 +94,49 @@ test("a person sees the pages in the order they left them, 管理 only as a coor
   ]);
   const moved: HomeLayout = { pages: [own.pages[1], own.pages[0]].flatMap((page) => page ?? []) };
   expect(ids(pagesFor(moved, OFFERS, RESIDENT, false))).toEqual(["share:plaza/moments", "events:events/today,events/next"]);
+});
+
+test("a page hidden is not seen, edited or not, but keeps its place and its widgets through every change; 编辑页面 lists it with the others", () => {
+  const home: HomeLayout = {
+    pages: [
+      { id: "events", widgets: ["events/next"] },
+      { id: "share", widgets: ["plaza/moments"], sizes: { "plaza/moments": "wide" } },
+      { id: "city", widgets: [] },
+      { id: "admin", widgets: ["roles/queue"] },
+    ],
+  };
+  const hid = withHidden(home, "share", true);
+  expect(hid.pages[1]).toEqual({ id: "share", widgets: ["plaza/moments"], sizes: { "plaza/moments": "wide" }, hidden: true });
+  expect(ids(pagesFor(hid, OFFERS, RESIDENT, false))).toEqual(["events:events/next"]);
+  expect(ids(pagesFor(hid, OFFERS, RESIDENT, true))).toEqual(["events:events/next", "city:"]);
+  expect(pageRowsFor(hid, OFFERS, RESIDENT)).toEqual([
+    { id: "events", widgets: 1, hidden: false },
+    { id: "share", widgets: 1, hidden: true },
+    { id: "city", widgets: 0, hidden: false },
+  ]);
+  expect(pageRowsFor(hid, OFFERS, COORDINATOR).map((row) => row.id)).toEqual(["events", "share", "city", "admin"]);
+
+  const changed = withSize(
+    withOrder(withWidget(withoutWidget(hid, "events/next"), "share", "archive/new"), "share", ["archive/new"]),
+    "plaza/moments",
+    "large",
+  );
+  expect(changed.pages[1]?.hidden).toBe(true);
+  expect(withHidden(hid, "share", false)).toEqual(home);
+});
+
+test("pages are put in the order 编辑页面 leaves them, and one this person does not see keeps its own place", () => {
+  const home: HomeLayout = {
+    pages: [
+      { id: "events", widgets: [] },
+      { id: "admin", widgets: [] },
+      { id: "share", widgets: [], hidden: true },
+      { id: "city", widgets: [] },
+    ],
+  };
+  expect(withPageOrder(home, ["city", "events", "share"]).pages.map((page) => page.id)).toEqual(["city", "admin", "events", "share"]);
+  expect(withPageOrder(home, ["city", "events", "share"]).pages[3]).toEqual({ id: "share", widgets: [], hidden: true });
+  expect(withPageOrder(home, ["nowhere"])).toEqual(home);
 });
 
 test("a stored page this version does not know, one twice, a widget no app offers now, and one not for this person are left out; a page taken off stays off", () => {
