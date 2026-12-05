@@ -146,10 +146,6 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
     await click((await sheet()).querySelector('[data-k="link"]'));
     await linkShown();
   },
-  "sheet-seat": async () => {
-    await click((await open()).querySelector(".em-head .em-b.primary"));
-    await click((await sheet()).querySelector('[data-k="visa"]'));
-  },
   "sheet-scan": async () => click((await open()).querySelector(".em-head .em-b.ghost")),
   "sheet-key": async () => click((await open({ sub: `${data.CITY}/providers` })).querySelector('[data-config-provider="soniox"]')),
   "sheet-app": async () => click((await open({ sub: `${data.CITY}/providers` })).querySelector('[data-config-provider="x"]')),

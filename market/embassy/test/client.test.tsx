@@ -60,7 +60,6 @@ function modelOf() {
     saveSocialEntity: async () => "e1",
     removeSocialEntity: done,
     decline: done as () => Promise<never>,
-    seat: done as () => Promise<never>,
     object: done as () => Promise<never>,
     rename: done as () => Promise<never>,
     rekey: done as () => Promise<never>,
