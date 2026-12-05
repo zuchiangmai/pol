@@ -18,6 +18,7 @@ const PLACES: { readonly [K in keyof EmbassyPlaces]: { readonly kind: "list"; re
   "embassy.apps": { kind: "list", scope: "root" },
   "embassy.channels": { kind: "list", scope: "root" },
   "embassy.roles": { kind: "list", scope: "root" },
+  "embassy.seat": { kind: "list", scope: "root" },
 };
 
 const SOCIAL_RETURN_KEYS = ["connected", "social_err", "platform"] as const;

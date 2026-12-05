@@ -1647,7 +1647,18 @@
   "123xyo9irql": "这个主体已不存在",
   "15jq5edwh1g": "这个账号已属于另一个主体",
   "16t3glo01jl": "大使馆",
-  "2go0ij3qt44": "未命名"
+  "2go0ij3qt44": "未命名",
+  "0dywf5st6v7": "请先填写名字",
+  "2cu997vpkto": "预留名字",
+  "0pqjbja7bdb": "2 至 32 个字符：小写字母、数字和连字符",
+  "1h02qqqkphw": "{name} 已领取",
+  "0plb9gmsise": "已领取",
+  "09exim2fi4s": "已过期",
+  "1cb67lp7w9x": "待领取",
+  "0fltbgyimah": "只有协调者可以签发待领签证。",
+  "23o7jknzgz8": "名字须为 2 至 32 个小写字母、数字或连字符。",
+  "0xx7fobzscr": "请选择签证有效期。",
+  "0ssq4m8fa39": "这个名字已被预留。"
  },
  "health": {
   "06chrc7njl4": "PhysiMind",

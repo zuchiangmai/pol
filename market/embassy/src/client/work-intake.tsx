@@ -152,7 +152,7 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
                     <Ico name="link" size={18} />
                   </span>
                   <span className="grow">
-                    <b>{t("Invite Links", { $ctx: "Title: list of invite links sent out" })}</b>
+                    <b>{x.inv.seat ? `@${x.inv.seat.name}` : t("Invite Links", { $ctx: "Title: list of invite links sent out" })}</b>
                     <span className="m">
                       {t("Created by {who}", { who: names.of(x.inv.by) })}
                       {SEP}
@@ -341,11 +341,64 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
 
 export function Invites({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, open, closed } = desk;
-  const links = c.invites;
+  const links = c.invites.filter((i) => i.seat === undefined);
+  const seats = c.invites.filter((i) => i.seat !== undefined && !i.revoked).sort((a, b) => b.at - a.at);
   return (
     <>
       <Head title={t("All Invitations")}>{closed ? null : <InviteButton t={t} onClick={() => open({ kind: "invite" })} />}</Head>
+      {seats.length ? <Seats desk={desk} seats={seats} /> : null}
       <Links desk={desk} links={links} />
+    </>
+  );
+}
+
+const seatLine = (t: T, names: Desk["names"], inv: EmbassyInvite): string => {
+  const seat = inv.seat;
+  if (seat?.state === "claimed")
+    return seat.claimer ? t("Claimed by {name}", { name: names.of(seat.claimer) }) : t("Claimed", { $ctx: "Reserved visa status" });
+  if (seat?.state === "expired") return t("Expired", { $ctx: "Reserved visa status: it ran out unclaimed" });
+  return t("Waiting to be claimed", { $ctx: "Reserved visa status" });
+};
+
+function Seats({ desk, seats }: { readonly desk: Desk; readonly seats: readonly EmbassyInvite[] }): ReactNode {
+  const { t, names, me, run, props, closed } = desk;
+  return (
+    <>
+      <h3 className="em-sec-h">{t("Reserved Visas")}</h3>
+      <div className="em-card em-flush">
+        <ul className="em-rows em-pad">
+          {seats.map((inv) => {
+            const open = inv.seat?.state === "open";
+            const mine = inv.by === me;
+            return (
+              <li key={inv.id} className={open ? "" : "done"}>
+                <span className="em-ico">
+                  <Ico name="link" size={19} />
+                </span>
+                <span className="grow">
+                  <b>{`@${inv.seat?.name ?? ""}`}</b>
+                  <span className="m">
+                    {seatLine(t, names, inv)}
+                    {SEP}
+                    {t("{date} · created by {who}", { date: when(inv.at), who: names.of(inv.by) })} <Unsent pending={inv.pending} />
+                  </span>
+                  {open && mine && !closed ? props.renderSlot("embassy.seat", { seat: inv.id, name: inv.seat?.name ?? "" }) : null}
+                </span>
+                {open ? (
+                  <button type="button" className="em-b sm" onClick={run(() => showInvite(desk, inv))}>
+                    {t("Link", { $ctx: "Button: view this invitation's link again" })}
+                  </button>
+                ) : null}
+                {mine && !closed && inv.seat?.state !== "claimed" ? (
+                  <button type="button" className="em-b sm ghost" onClick={run(() => props.revoke(inv))}>
+                    {t("Revoke", { $ctx: "Button: withdraw this invitation" })}
+                  </button>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     </>
   );
 }
