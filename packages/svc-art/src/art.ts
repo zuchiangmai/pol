@@ -2,8 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { ConfigIssue, field, fields } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/art";
 import type {} from "@pol/host";
+import type {} from "@pol/host/quota";
 import {
-  Allowance,
   asArray,
   asFailure,
   asObject,
@@ -15,6 +15,8 @@ import {
   type KeyStore,
   keyCalls,
   keyWards,
+  type Meter,
+  type MeterSpec,
   operatedCity,
   type Prober,
   type Provider,
@@ -25,8 +27,6 @@ import {
   resolveArtChain,
   SvcFailure,
   timedFetch,
-  type UsageBook,
-  usageBook,
   type Who,
   watchKey,
   whoField,
@@ -35,7 +35,7 @@ import type { Cid } from "@pol/zu";
 import type { Context } from "cordis";
 
 export const name = "art";
-export const inject = ["svc", "cities", "records"];
+export const inject = ["svc", "cities", "records", "quota"];
 
 /** The name the city's OpenRouter key is kept under (svc-kit.ts cityKeys), as the upgrade carries V0.2's. */
 export const KEY_NAME = "openrouter";
@@ -207,8 +207,8 @@ export interface ArtOptions {
   keys: KeyState;
   /** Optional unified multi-provider hub backing routed art backends (OpenRouter / OpenAI). */
   hub?: CityServiceHub;
-  /** Where the uses are counted on disk, so a quota holds across a restart (usage.ts); in memory only without one. */
-  usage?: UsageBook;
+  /** The person's and the city's pictures of the day, in the city's quota ledger. */
+  meter: Meter;
   illustrator: Illustrator;
   /** Keeps a picture as a blob the host holds and gives its CID. */
   keep(picture: Picture): Promise<Cid>;
@@ -222,11 +222,24 @@ export interface ArtOptions {
   noted?: (by: string, on: boolean) => void;
 }
 
+/** The meter of the art service: pictures a day, for a person and for the city. Its price per picture is not known. */
+export function artMeter(config: Config): MeterSpec {
+  return {
+    service: name,
+    id: "images",
+    label: "Image generation",
+    unit: "images",
+    window: "day",
+    perPerson: config.perDay,
+    perCity: config.cityPerDay,
+    carry: { book: name, name: "day" },
+  };
+}
+
 /** The art service as a provider for zu-svc. `idle()` resolves when no round is running, for tests. */
 export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void> } {
   const { config, keys, hub, illustrator, is } = opts;
   const now = opts.now ?? Date.now;
-  const day = new Allowance(86_400_000, now, opts.usage && { book: opts.usage, name: "day" });
   const jobs = new Map<string, Job>();
   const work = new Set<Promise<void>>();
   const routedTarget = () => (hub ? resolveArtChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] : undefined);
@@ -301,7 +314,7 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
         if (!(ASPECTS as readonly string[]).includes(aspect)) throw new SvcFailure("bad", `aspect is one of ${ASPECTS.join(", ")}`);
         if (runningFor(asker)) throw new SvcFailure("busy", "your last round is still being drawn; wait for it");
         if (running() >= config.running) throw new SvcFailure("busy", "this service is busy; try again shortly");
-        day.takeMany(n, [`p:${asker}`, config.perDay], ["city", config.cityPerDay]);
+        opts.meter.take(asker, n);
 
         const id = randomBytes(12).toString("hex");
         const job: Job = { asker, done: false, pictures: [], at: now() };
@@ -309,6 +322,7 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
         const user = createHash("sha256").update(`${opts.city}${asker}`).digest("hex").slice(0, 16);
         const task = round(job, { prompt, aspect, user }, n, key, usesPrimaryOpenRouter)
           .catch((err: unknown) => {
+            opts.meter.giveBack(asker, n - job.pictures.length);
             if (err instanceof ProviderError && err.status === 403) {
               job.failed = `${illustrator.provider} would not draw this prompt with this model (403)`;
               return;
@@ -349,8 +363,7 @@ export function apply(ctx: Context, config: Config): void {
     root,
     city,
   });
-  const usage = usageBook(root, city, name);
-  ctx.effect(() => () => usage.close(), "art usage");
+  const meter = ctx.quota.meter(artMeter(config));
   const drawn = ctx.records.madeBlobs("art");
   ctx.effect(() => {
     const sweep = () => {
@@ -419,7 +432,7 @@ export function apply(ctx: Context, config: Config): void {
       hub,
       illustrator: dynamicIllustrator,
       keep: async (picture) => drawn.put(picture.bytes, Date.now()),
-      usage,
+      meter,
       is: (asker, who) => isWho(ctx, city, asker, who),
       store,
       probe: () => probe.now(),

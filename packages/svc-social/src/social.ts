@@ -14,14 +14,16 @@ import {
 } from "@pol/contract/svc/social";
 import type {} from "@pol/host/cities";
 import type {} from "@pol/host/http";
+import type {} from "@pol/host/quota";
 import type {} from "@pol/host/records";
 import type {} from "@pol/host/registry";
 import {
-  Allowance,
   cityKeys,
   followKey,
   isWho,
   keyOf,
+  type Meter,
+  type MeterSpec,
   operatedCity,
   type Provider,
   ProviderError,
@@ -30,7 +32,6 @@ import {
   readKey,
   StateBroken,
   SvcFailure,
-  usageBook,
   type Who,
   ward,
   whoField,
@@ -96,7 +97,7 @@ export {
 };
 
 export const name = "social";
-export const inject = ["svc", "cities", "records", "http"];
+export const inject = ["svc", "cities", "records", "http", "quota"];
 
 export interface Config {
   readonly who: Who;
@@ -152,8 +153,6 @@ export const Config = fields<Config>({
   threadsAppSecretEnv: field.string("THREADS_APP_SECRET"),
   neynarKeyEnv: field.string("NEYNAR_API_KEY"),
 });
-
-const DAY_MS = 86_400_000;
 
 function socialFailure(platform: string, err: unknown): SvcFailure {
   if (err instanceof SvcFailure) return err;
@@ -218,9 +217,8 @@ export interface SocialProviderOptions<S extends SocialDescription = SocialDescr
   readonly queue: QueueStore;
   readonly idempotency?: SocialIdempotencyStore;
   readonly media?: SocialMediaStore;
-  readonly allowance: Allowance;
-  readonly perDay: number;
-  readonly cityPerDay: number;
+  /** The platform's posts of the day, for a person and for the city, in the city's quota ledger. */
+  readonly meter: Meter;
   readonly running: Running;
   readonly is: (asker: string | undefined, who: Who) => boolean;
   readonly who: Who;
@@ -240,9 +238,33 @@ export interface SocialProviderOptions<S extends SocialDescription = SocialDescr
   readonly noted?: (by: string, on: boolean) => void;
 }
 
+const PLATFORM_NAMES: Readonly<Record<SocialPlatform, string>> = {
+  bsky: "Bluesky",
+  farcaster: "Farcaster",
+  x: "X",
+  ins: "Instagram",
+  fb: "Facebook",
+  threads: "Threads",
+};
+
+/** The meter of one platform: posts and replies a day, for a person and for the city. The platforms charge nothing. */
+export function socialMeter(config: Config, platform: SocialPlatform): MeterSpec {
+  const x = platform === "x";
+  return {
+    service: platform,
+    id: "posts",
+    label: `${PLATFORM_NAMES[platform]} posts`,
+    unit: "posts",
+    window: "day",
+    perPerson: x ? config.xPerDay : config.perDay,
+    perCity: x ? config.xCityPerDay : config.cityPerDay,
+    carry: { book: name, name: platform },
+  };
+}
+
 /** Builds a Zu service provider for one of the five social platforms. */
 export function socialPlatformProvider<S extends SocialDescription>(opts: SocialProviderOptions<S>): Provider {
-  const { city, adapter, creds, queue, allowance, perDay, cityPerDay, running, is, who } = opts;
+  const { city, adapter, creds, queue, meter, running, is, who } = opts;
   const idempotency = opts.idempotency ?? memorySocialIdempotencyStore();
   const cityWho = opts.cityWho ?? "coordinator";
   const now = opts.now ?? Date.now;
@@ -537,11 +559,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
           if (inflight) return inflight;
         }
         const runPublish = async (): Promise<{ items: { id: string; url: string }[]; error?: string }> => {
-          const takers = [
-            [by, perDay],
-            [`city:${city}`, cityPerDay],
-          ] as const;
-          allowance.takeMany(posts.length, ...takers);
+          meter.take(by, posts.length);
           try {
             const items = await running.run(by, () =>
               using(holder, cred, (save) =>
@@ -567,10 +585,10 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
             return { items: outItems };
           } catch (err) {
             if (!(err instanceof PartialPublish)) {
-              allowance.giveBack(posts.length, ...takers);
+              meter.giveBack(by, posts.length);
               throw err;
             }
-            allowance.giveBack(posts.length - err.items.length, ...takers);
+            meter.giveBack(by, posts.length - err.items.length);
             opts.replySync?.markHot(platform, holder, cred.account.id);
             const outItems = err.items.map((x) => ({ id: x.id, url: x.url }));
             const error = socialFailure(platform, err).message;
@@ -701,11 +719,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
           if (inflight) return inflight;
         }
         const runReply = async (): Promise<{ id: string; url: string }> => {
-          const takers = [
-            [by, perDay],
-            [`city:${city}`, cityPerDay],
-          ] as const;
-          allowance.take(...takers);
+          meter.take(by);
           try {
             const sent = await running.run(by, () =>
               using(holder, cred, (save) =>
@@ -722,7 +736,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
             }
             return outItem;
           } catch (err) {
-            allowance.giveBack(1, ...takers);
+            meter.giveBack(by, 1);
             throw err;
           }
         };
@@ -819,9 +833,7 @@ export function startSocialScheduler(opts: {
   readonly creds: AccountCredStore;
   readonly media?: SocialMediaStore;
   readonly adapters: Readonly<Record<SocialPlatform, SocialAdapter>>;
-  readonly allowances: Readonly<
-    Record<SocialPlatform, { readonly allowance: Allowance; readonly perDay: number; readonly cityPerDay: number }>
-  >;
+  readonly meters: Readonly<Record<SocialPlatform, Meter>>;
   readonly mayPost?: (by: string, holder: string, platform: SocialPlatform, account: string) => boolean;
   readonly retryDelayMs?: (err: unknown, attempts: number) => number | undefined;
   readonly onPublished?: (platform: SocialPlatform, holder: string, account: string) => void;
@@ -850,14 +862,10 @@ export function startSocialScheduler(opts: {
       return;
     }
     const attempts = (job.attempts ?? 0) + 1;
-    const gate = opts.allowances[job.platform];
-    const takers = [
-      [job.by, gate.perDay],
-      [`city:${opts.city}`, gate.cityPerDay],
-    ] as const;
+    const gate = opts.meters[job.platform];
     let reserved = false;
     try {
-      gate.allowance.takeMany(job.posts.length, ...takers);
+      gate.take(job.by, job.posts.length);
       reserved = true;
       const sent = await opts.adapters[job.platform].publish(
         cred,
@@ -896,7 +904,7 @@ export function startSocialScheduler(opts: {
       const msg = err instanceof Error ? err.message.slice(0, 180) : "publish failed";
       if (signInGone(err)) markBroken(opts.creds, job.platform, holder, cred);
       if (err instanceof PartialPublish) {
-        if (reserved) gate.allowance.giveBack(job.posts.length - err.items.length, ...takers);
+        if (reserved) gate.giveBack(job.by, job.posts.length - err.items.length);
         const firstUrl = err.items[0]?.url;
         opts.queue.upsert({
           ...rest,
@@ -925,7 +933,7 @@ export function startSocialScheduler(opts: {
         opts.log?.(`scheduled ${job.platform} job ${job.id} stopped after ${err.items.length} of ${job.posts.length}: ${msg}`);
         return;
       }
-      if (reserved) gate.allowance.giveBack(job.posts.length, ...takers);
+      if (reserved) gate.giveBack(job.by, job.posts.length);
       const wait = retryIn(err, attempts);
       if (wait !== undefined) {
         opts.queue.upsert({ ...rest, status: "queued", attempts, retryAt: now() + wait, error: msg });
@@ -1134,17 +1142,9 @@ export function apply(ctx: Context, config: Config): void {
     threads: threadsAdapter(env),
   };
 
-  const usage = usageBook(root, city, name);
-  ctx.effect(() => () => usage.close(), "social usage");
-  const day = (platform: SocialPlatform): Allowance => new Allowance(DAY_MS, Date.now, { book: usage, name: platform });
-  const allowances: Record<SocialPlatform, { allowance: Allowance; perDay: number; cityPerDay: number }> = {
-    bsky: { allowance: day("bsky"), perDay: config.perDay, cityPerDay: config.cityPerDay },
-    farcaster: { allowance: day("farcaster"), perDay: config.perDay, cityPerDay: config.cityPerDay },
-    x: { allowance: day("x"), perDay: config.xPerDay, cityPerDay: config.xCityPerDay },
-    ins: { allowance: day("ins"), perDay: config.perDay, cityPerDay: config.cityPerDay },
-    fb: { allowance: day("fb"), perDay: config.perDay, cityPerDay: config.cityPerDay },
-    threads: { allowance: day("threads"), perDay: config.perDay, cityPerDay: config.cityPerDay },
-  };
+  const meters = Object.fromEntries(
+    SOCIAL_PLATFORMS.map((platform) => [platform, ctx.quota.meter(socialMeter(config, platform))]),
+  ) as Record<SocialPlatform, Meter>;
 
   const inbox = fileReplyInbox(root, city, (m) => logger.warn(m));
   const replySync = createReplySyncer({
@@ -1217,7 +1217,7 @@ export function apply(ctx: Context, config: Config): void {
     creds,
     media,
     adapters,
-    allowances,
+    meters,
     mayPost: (by, holder, platform, account) => {
       if (holder === by) return true;
       if (config.who !== "anyone" && !isWho(ctx, city, by, config.who) && !isWho(ctx, city, by, "coordinator")) return false;
@@ -1238,7 +1238,6 @@ export function apply(ctx: Context, config: Config): void {
   ctx.effect(() => () => scheduler.stop(), "social.scheduler");
 
   for (const platform of SOCIAL_PLATFORMS) {
-    const gate = allowances[platform];
     ctx.svc.provide(
       city,
       socialPlatformProvider({
@@ -1250,9 +1249,7 @@ export function apply(ctx: Context, config: Config): void {
         idempotency,
         media,
         replySync,
-        allowance: gate.allowance,
-        perDay: gate.perDay,
-        cityPerDay: gate.cityPerDay,
+        meter: meters[platform],
         running,
         is: (asker, w) => isWho(ctx, city, asker, w),
         who: config.who,

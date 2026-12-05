@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SocialGrant } from "@pol/contract/svc/social";
-import { Allowance, Running, SvcFailure, type Who } from "@pol/svc-kit";
+import { memoryQuota, Running, SvcFailure, type Who } from "@pol/svc-kit";
 import { afterEach, expect, test } from "vitest";
 import {
   type AdapterEnv,
@@ -16,6 +16,7 @@ import {
   socialPlatformProvider,
   startSocialScheduler,
 } from "../src/social.ts";
+import { dayMeter } from "./meter.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -128,16 +129,14 @@ function setup() {
   const creds = fileAccountCreds(root, CITY);
   const queue = fileQueueStore(root, CITY);
   const adapter = bskyAdapter(env);
-  const allowance = new Allowance(86_400_000, () => clock.t);
+  const allowance = memoryQuota(() => clock.t);
   const bsky = socialPlatformProvider({
     city: CITY,
     description: descriptions.bsky,
     adapter,
     creds,
     queue,
-    allowance,
-    perDay: 2,
-    cityPerDay: 20,
+    meter: dayMeter(allowance, 2, 20),
     running: new Running(4),
     is,
     who: "resident",
@@ -345,13 +344,13 @@ test("role-based delegation tracks active role and revokes both RPC and schedule
     queue: s.queue,
     creds: s.creds,
     adapters: { bsky: s.adapter, farcaster: s.adapter, x: s.adapter, ins: s.adapter, fb: s.adapter, threads: s.adapter },
-    allowances: {
-      bsky: { allowance: s.allowance, perDay: 5, cityPerDay: 20 },
-      farcaster: { allowance: s.allowance, perDay: 5, cityPerDay: 20 },
-      x: { allowance: s.allowance, perDay: 5, cityPerDay: 20 },
-      ins: { allowance: s.allowance, perDay: 5, cityPerDay: 20 },
-      fb: { allowance: s.allowance, perDay: 5, cityPerDay: 20 },
-      threads: { allowance: s.allowance, perDay: 5, cityPerDay: 20 },
+    meters: {
+      bsky: dayMeter(s.allowance, 5, 20),
+      farcaster: dayMeter(s.allowance, 5, 20),
+      x: dayMeter(s.allowance, 5, 20),
+      ins: dayMeter(s.allowance, 5, 20),
+      fb: dayMeter(s.allowance, 5, 20),
+      threads: dayMeter(s.allowance, 5, 20),
     },
     mayPost: (by, holder, platform, account) => {
       if (holder === by) return true;

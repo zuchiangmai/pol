@@ -12,6 +12,7 @@ import type { description as echo } from "./svc/echo.ts";
 import type { description as geo } from "./svc/geo.ts";
 import type { description as link } from "./svc/link.ts";
 import type { description as live } from "./svc/live.ts";
+import type { description as quota } from "./svc/quota.ts";
 import type { description as shot } from "./svc/shot.ts";
 import type { bsky, farcaster, fb, ins, threads, x } from "./svc/social.ts";
 import type { description as sola } from "./svc/sola.ts";
@@ -143,6 +144,7 @@ export interface AppServices {
   readonly "svc.fb": ServiceClient<CityServices["svc.fb"]>;
   readonly "svc.threads": ServiceClient<CityServices["svc.threads"]>;
   readonly "svc.switch": ServiceClient<CityServices["svc.switch"]>;
+  readonly "svc.quota": ServiceClient<CityServices["svc.quota"]>;
   /** Any other service, of the city's host or of another source the person chose: untyped. */
   readonly [service: `svc.${string}`]: ServiceBridge;
   /** Read-only reactive sources shared across plugins on the device tree (`domain.<name>`). */
@@ -172,6 +174,7 @@ export interface CityServices {
   readonly "svc.fb": typeof fb;
   readonly "svc.threads": typeof threads;
   readonly "svc.switch": typeof switches;
+  readonly "svc.quota": typeof quota;
 }
 
 /** One of the six social publishing services (bsky, farcaster, x, ins, fb, threads), sharing one call shape. */

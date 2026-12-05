@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@pol/boot": "*",
+    "@pol/contract": "*",
     "@pol/zu": "*",
     "cordis": "*"
   }

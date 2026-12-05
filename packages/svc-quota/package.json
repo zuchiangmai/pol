@@ -1,0 +1,17 @@
+{
+  "name": "@pol/svc-quota",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Coordinator-only host service `quota`: every person's quota of every city service, limits, grants and spending, over the meters services register on `ctx.quota`.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/contract": "*",
+    "@pol/host": "*",
+    "@pol/svc-kit": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  }
+}

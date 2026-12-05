@@ -80,7 +80,7 @@ test("the rows are off in pol-host: a city turns a service on in its patch", asy
       .get("svc")
       ?.services.of(city)
       .map((p) => p.description.name),
-  ).toEqual([]);
+  ).toEqual(["quota"]);
 });
 
 test("a statement signed as a DID the directory does not know is refused with 401, as one that does not pass", async () => {
@@ -103,7 +103,7 @@ test("ai with a key, open to anyone: listed and called through zu-svc; its state
       .get("svc")
       ?.services.of(city)
       .map((p) => p.description.name),
-  ).toEqual(["ai"]);
+  ).toEqual(["quota", "ai"]);
   expect(Object.keys((await listServices(origin)).svcs)).toEqual(["ai"]);
   await expect(callService(origin, "ai", "state", {})).rejects.toMatchObject({ err: "deny", status: 403 });
 });
@@ -235,7 +235,7 @@ test("shot: on without a browser it fails at load and says what to set; with one
       .get("svc")
       ?.services.of(city)
       .map((p) => p.description.name),
-  ).toEqual(["shot"]);
+  ).toEqual(["quota", "shot"]);
   await expect(callService(origin, "shot", "start", { url: "http://10.0.0.1/" })).rejects.toMatchObject({ status: 401 });
 });
 
@@ -267,7 +267,7 @@ test("echo: off until turned on; when enabled, registers on zu-svc and requires 
       .get("svc")
       ?.services.of(city)
       .map((p) => p.description.name),
-  ).toEqual(["echo"]);
+  ).toEqual(["quota", "echo"]);
   expect(Object.keys((await listServices(origin)).svcs)).toEqual([]);
   await expect(callService(origin, "echo", "state", {})).rejects.toMatchObject({ status: 401 });
 });
