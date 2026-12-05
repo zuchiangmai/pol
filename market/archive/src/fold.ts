@@ -259,6 +259,7 @@ export function tapesOf(
       tr: b.tr ?? "",
       trText: [...(transcript?.tr ?? [])].sort((a, c) => a.t - c.t),
       ...(take.archived === true ? { archived: true } : {}),
+      ...(b.text !== undefined ? { text: true as const } : {}),
     };
     out.set(ref, tape);
     memo?.set(ref, { from, tape });

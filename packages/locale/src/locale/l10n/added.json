@@ -644,6 +644,48 @@
     },
     {
       "s": "Download edited transcript"
+    },
+    {
+      "s": "Transcript ready."
+    },
+    {
+      "s": "Transcript imported."
+    },
+    {
+      "s": "Transcribing…"
+    },
+    {
+      "s": "Transcribe"
+    },
+    {
+      "s": "Import transcript"
+    },
+    {
+      "s": "This recording already has a transcript."
+    },
+    {
+      "s": "This recording has no audio to transcribe."
+    },
+    {
+      "s": "The audio hasn’t reached the city yet. Try again later."
+    },
+    {
+      "s": "Transcription failed. Try again."
+    },
+    {
+      "s": "Transcription took too long. Try again."
+    },
+    {
+      "s": "No speech was heard in this recording."
+    },
+    {
+      "s": "Transcription stopped."
+    },
+    {
+      "s": "This file has no timed captions. Choose an SRT or WebVTT file."
+    },
+    {
+      "s": "This recording is being transcribed. Try again when it’s done."
     }
   ],
   "card": [

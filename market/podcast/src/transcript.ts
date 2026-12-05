@@ -1,13 +1,8 @@
+import { segsOfTokens } from "@pol/app-kit";
 import { clipLength, clipStarts } from "./edit.ts";
 import type { Clip, EpisodeDraft, SttToken, TranscriptSeg } from "./model.ts";
 
 const MIN_SEG_MS = 20;
-const PAUSE_GAP_MS = 350;
-const MAX_SEG_CHARS = 24;
-const MAX_SEG_MS = 4000;
-const HARD_BREAK = /[。！？!?；;…\n]$/;
-const SOFT_BREAK = /[，,、：:]$/;
-const ONLY_PUNCT = /^[，。！？；：、,.!?;:…\s]+$/;
 
 /** Visual and timeline state of one transcript segment derived from `draft.clips` and `draft.ignoredSegs`. */
 export interface SegmentView {
@@ -51,72 +46,7 @@ export function buildTranscriptSegs(
     ];
   }
 
-  let bufText = "";
-  let bufFrom = 0;
-  let bufTo = 0;
-  let bufSpeaker = "";
-
-  const flush = (): void => {
-    const text = bufText.trim();
-    if (text) {
-      const fromMs = Math.max(0, Math.round(bufFrom));
-      const toMs = Math.max(fromMs + MIN_SEG_MS, Math.round(bufTo));
-      out.push({
-        id: newId(),
-        session,
-        fromMs,
-        toMs,
-        speaker: bufSpeaker || "1",
-        text: text.slice(0, 500),
-      });
-    }
-    bufText = "";
-    bufFrom = 0;
-    bufTo = 0;
-  };
-
-  for (const tok of tokens) {
-    const raw = tok.text;
-    if (!raw) continue;
-    const speaker = (tok.speaker ?? "").trim() || bufSpeaker || "1";
-    const tStart = Math.max(0, offsetMs + Math.round(tok.start));
-    const tEnd = Math.max(tStart + MIN_SEG_MS, offsetMs + Math.round(tok.end));
-    const isPunct = ONLY_PUNCT.test(raw);
-
-    if (bufText !== "" && !isPunct) {
-      const speakerChanged = speaker !== bufSpeaker;
-      const pauseBreak = tStart - bufTo >= PAUSE_GAP_MS;
-      const lenBreak = ([...bufText.trim()].length >= MAX_SEG_CHARS || bufTo - bufFrom >= MAX_SEG_MS) && /^[\s\u4e00-\u9fff]/.test(raw);
-      if (speakerChanged || pauseBreak || lenBreak) flush();
-    }
-
-    if (bufText === "") {
-      bufFrom = tStart;
-      bufTo = tEnd;
-      bufSpeaker = speaker;
-      bufText = raw;
-    } else {
-      bufText += raw;
-      bufTo = Math.max(bufTo, tEnd);
-    }
-
-    const trimmed = bufText.trim();
-    if (HARD_BREAK.test(trimmed)) {
-      flush();
-    } else if (SOFT_BREAK.test(trimmed) && ([...trimmed].length >= 6 || bufTo - bufFrom >= 1200)) {
-      flush();
-    }
-  }
-  flush();
-
-  for (let i = 1; i < out.length; i++) {
-    const prev = out[i - 1] as TranscriptSeg;
-    const cur = out[i] as TranscriptSeg;
-    if (cur.fromMs < prev.toMs && cur.toMs > prev.toMs + MIN_SEG_MS) {
-      out[i] = { ...cur, fromMs: prev.toMs };
-    }
-  }
-  return out;
+  return segsOfTokens(tokens, offsetMs).map((x) => ({ id: newId(), session, fromMs: x.t, toMs: x.t + x.d, speaker: x.sp, text: x.text }));
 }
 
 /** Resolves the display label for a transcript speaker key. */
