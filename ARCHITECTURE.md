@@ -2,7 +2,7 @@
 
 `pol` splits into three Cordis plugin trees over one shared Zu record protocol:
 
-1. **Host tree (`packages/host`, `packages/svc-*`)**: stateless relay, record sync, DID directory, and optional city services (`svc.*`). New business apps add no host code unless they hold third-party API secrets, proxy cross-origin fetches, or coordinate city-wide handles.
+1. **Host tree (`packages/host`, `packages/svc-*`)**: stateless relay, record sync, DID directory, and optional city services (`svc.*`). New business apps add no host code unless they hold third-party API secrets, proxy cross-origin fetches, or coordinate city-wide handles. City services count use through `ctx.quota` (`@pol/host/quota`: one ledger per city, coordinators' limits and grants).
 2. **Device tree (`packages/device`, `packages/apps`, `packages/app-*`, `market/*/src/`)**: authoritative local-first replica holding the signed record store (`ctx.store`), city governance fold (`ctx.city`), clock (`ctx.clock`), and pure projection engine (`ctx.projections`).
 3. **Page UI tree (`packages/ui`, `packages/client/ui-*`, `market/*/src/client/`)**: DeepSeek Harness (dsh) React slot renderer mounting props-only views fed by `model.<name>` services.
 

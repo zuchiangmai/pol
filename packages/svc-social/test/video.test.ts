@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Allowance, Running, type Who } from "@pol/svc-kit";
+import { memoryQuota, Running, type Who } from "@pol/svc-kit";
 import { afterEach, expect, test } from "vitest";
 import {
   type AdapterEnv,
@@ -21,6 +21,7 @@ import {
   threadsAdapter,
   xAdapter,
 } from "../src/social.ts";
+import { dayMeter } from "./meter.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -235,9 +236,11 @@ test("X chunked video upload, Instagram Reels container publish, Facebook Page v
       creds,
       queue,
       media,
-      allowance: new Allowance(86_400_000, () => clock),
-      perDay: 20,
-      cityPerDay: 200,
+      meter: dayMeter(
+        memoryQuota(() => clock),
+        20,
+        200,
+      ),
       running: new Running(4),
       now: () => clock,
       is: (asker, who: Who) => asker === ADA && who === "resident",
@@ -334,13 +337,37 @@ test("X chunked video upload, Instagram Reels container publish, Facebook Page v
     { asker: ADA, to: CITY },
   );
   clock += 61_000;
-  const allowances = {
-    bsky: { allowance: new Allowance(86_400_000, () => clock), perDay: 20, cityPerDay: 200 },
-    farcaster: { allowance: new Allowance(86_400_000, () => clock), perDay: 20, cityPerDay: 200 },
-    x: { allowance: new Allowance(86_400_000, () => clock), perDay: 20, cityPerDay: 200 },
-    ins: { allowance: new Allowance(86_400_000, () => clock), perDay: 20, cityPerDay: 200 },
-    fb: { allowance: new Allowance(86_400_000, () => clock), perDay: 20, cityPerDay: 200 },
-    threads: { allowance: new Allowance(86_400_000, () => clock), perDay: 20, cityPerDay: 200 },
+  const meters = {
+    bsky: dayMeter(
+      memoryQuota(() => clock),
+      20,
+      200,
+    ),
+    farcaster: dayMeter(
+      memoryQuota(() => clock),
+      20,
+      200,
+    ),
+    x: dayMeter(
+      memoryQuota(() => clock),
+      20,
+      200,
+    ),
+    ins: dayMeter(
+      memoryQuota(() => clock),
+      20,
+      200,
+    ),
+    fb: dayMeter(
+      memoryQuota(() => clock),
+      20,
+      200,
+    ),
+    threads: dayMeter(
+      memoryQuota(() => clock),
+      20,
+      200,
+    ),
   };
   const scheduler = startSocialScheduler({
     city: CITY,
@@ -348,7 +375,7 @@ test("X chunked video upload, Instagram Reels container publish, Facebook Page v
     creds,
     media,
     adapters,
-    allowances,
+    meters,
     tickMs: 60_000,
     now: () => clock,
   });

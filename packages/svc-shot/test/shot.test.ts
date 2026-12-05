@@ -4,8 +4,8 @@ import { connect as netConnect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { blobPath, blobSize, madeBlobs, Storage, SvcFailure } from "@pol/host";
-import type { Who } from "@pol/svc-kit";
-import { Config, checkBrowser, checkStarts, type ShotOptions, type ShotStore, shotProvider } from "@pol/svc-shot";
+import { memoryQuota, type Who } from "@pol/svc-kit";
+import { Config, checkBrowser, checkStarts, type ShotOptions, type ShotStore, shotMeter, shotProvider } from "@pol/svc-shot";
 import { Cid, RAW, type ValueMap } from "@pol/zu";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { type Browser, chrome, chromeArgs, ShotFailed, type ShotRequest, triedArgs } from "../src/shot-chrome.ts";
@@ -170,7 +170,9 @@ const is = (asker: string | undefined, who: Who) => who === "anyone" || asker ==
 
 function make(over: Partial<ShotOptions> = {}, conf: Partial<Config> = {}) {
   const store = memoryStore();
-  const p = shotProvider({ config: config(conf), browser: walker, store, is, net, ...over });
+  const c = config(conf);
+  const { meter } = memoryQuota(over.now).register(shotMeter(c));
+  const p = shotProvider({ config: c, browser: walker, store, is, net, meter, ...over });
   const as = (asker: string) => ({ asker, to: CITY });
   const start = async (input: ValueMap, asker = ANA) => (await p.call("start", input, as(asker))) as { job: string };
   const get = (job: string, asker = ANA) => p.call("get", { job }, as(asker));

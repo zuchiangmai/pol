@@ -16,6 +16,7 @@ import {
 import { field, fields } from "@pol/boot/config";
 import { CORS, problem } from "@pol/boot/http";
 import type { PersonStore } from "@pol/host";
+import type {} from "@pol/host/quota";
 import { Cid, decode, type Header, hasRole, INVITE_TYPE, isDid } from "@pol/zu";
 import type { Context } from "cordis";
 
@@ -201,7 +202,29 @@ export function apply(ctx: Context, config: Config): void {
     return c !== undefined && ctx.cities.state(c).residents.has(did);
   };
   const used = (did: string): number => ctx.records.recordBytes(did);
-  const quotaOf = (did: string): number => (resident(did) ? config.quota : config.guestQuota);
+  const quota = city() === undefined ? undefined : ctx.get("quota");
+  const meter = quota?.meter({
+    service: "garden",
+    id: "records",
+    label: "Garden storage",
+    unit: "bytes",
+    window: "total",
+    perPerson: config.quota,
+    source: {
+      used: (did) => used(did),
+      cityUsed: () => {
+        const c = city();
+        let n = 0;
+        if (c !== undefined) for (const did of ctx.cities.state(c).residents) n += used(did);
+        return n;
+      },
+      people: () => {
+        const c = city();
+        return c === undefined ? [] : [...ctx.cities.state(c).residents].filter((did) => used(did) > 0);
+      },
+    },
+  });
+  const quotaOf = (did: string): number => (resident(did) ? (meter?.limit(did) ?? config.quota) : config.guestQuota);
 
   const seatCheck = (header: Header): "bad" | "deny" | undefined => {
     const c = city();

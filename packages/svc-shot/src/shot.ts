@@ -3,17 +3,18 @@ import { accessSync, constants, statSync } from "node:fs";
 import { ConfigIssue, field, fields } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/shot";
 import type { MadeBlobs } from "@pol/host";
+import type {} from "@pol/host/quota";
 import {
   Allowance,
   checkUrl,
   isWho,
+  type Meter,
+  type MeterSpec,
   operatedCity,
   type Provider,
   provider,
   Running,
   SvcFailure,
-  type UsageBook,
-  usageBook,
   type Who,
   whoField,
 } from "@pol/svc-kit";
@@ -23,7 +24,7 @@ import { type Browser, chrome, type Format, ShotFailed, tried } from "./shot-chr
 import { checkedAddress, type GateOptions, GateRefusal, openGate } from "./shot-gate.ts";
 
 export const name = "shot";
-export const inject = ["svc", "cities", "records"];
+export const inject = ["svc", "cities", "records", "quota"];
 
 export interface Config {
   /** The browser: the path of chrome-headless-shell, or of Chrome or Chromium. Required once the row is on. */
@@ -121,8 +122,8 @@ export interface ShotOptions {
   config: Config;
   browser: Browser;
   store: ShotStore;
-  /** Where the uses are counted on disk, so a quota holds across a restart (usage.ts); in memory only without one. */
-  usage?: UsageBook;
+  /** The person's and the city's pictures of the day, in the city's quota ledger. */
+  meter: Meter;
   is(asker: string | undefined, who: Who): boolean;
   /** How the gate resolves names and connects (tests), and who hears of its refusals. */
   net?: Pick<GateOptions, "resolve" | "connect" | "onRefused">;
@@ -148,12 +149,25 @@ function dimension(v: unknown, fallback: number, min: number, max: number, what:
   return n;
 }
 
+/** The meter of the shot service: pictures of pages a day, for a person and for the city. The host takes them itself. */
+export function shotMeter(config: Config): MeterSpec {
+  return {
+    service: name,
+    id: "shots",
+    label: "Page screenshots",
+    unit: "shots",
+    window: "day",
+    perPerson: config.perDay,
+    perCity: config.cityPerDay,
+    carry: { book: name, name: "day" },
+  };
+}
+
 /** The shot service as a provider for zu-svc. `idle()` resolves when no work is running, for tests. */
 export function shotProvider(opts: ShotOptions): Provider & { idle(): Promise<void> } {
   const { config, browser, store, is } = opts;
   const now = opts.now ?? Date.now;
-  const minute = new Allowance(60_000, now, opts.usage && { book: opts.usage, name: "minute" });
-  const day = new Allowance(86_400_000, now, opts.usage && { book: opts.usage, name: "day" });
+  const minute = new Allowance(60_000, now);
   const running = new Running(config.running);
   const jobs = new Map<string, Job>();
   const cache = new Map<string, Shot>();
@@ -258,8 +272,9 @@ export function shotProvider(opts: ShotOptions): Provider & { idle(): Promise<vo
         }
         if (running.has(asker)) throw new SvcFailure("busy", "your last picture is still being taken; wait for it");
         if (running.size >= config.running) throw new SvcFailure("busy", "this service is busy; try again shortly");
+        opts.meter.check(asker);
         minute.take([`p:${asker}`, config.perMinute]);
-        day.take([`p:${asker}`, config.perDay], ["city", config.cityPerDay]);
+        opts.meter.take(asker);
 
         const job: Job = { asker, done: false, at: now() };
         const id = newJob(job);
@@ -344,8 +359,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const path = await checkStarts(config);
   const city = operatedCity(ctx, name);
   const store = ctx.records.madeBlobs("shot");
-  const usage = usageBook(ctx.records.storage.root, city, name);
-  ctx.effect(() => () => usage.close(), "shot usage");
+  const meter = ctx.quota.meter(shotMeter(config));
   store.sweep(Date.now() - config.keepMs);
   if (!config.sandbox) ctx.logger(name).warn("the browser runs without its sandbox");
   ctx.svc.provide(
@@ -354,7 +368,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       config,
       browser: chrome({ path, sandbox: config.sandbox }),
       store,
-      usage,
+      meter,
       is: (asker, who) => isWho(ctx, city, asker, who),
       log: (text) => ctx.logger(name).warn(text),
     }),
