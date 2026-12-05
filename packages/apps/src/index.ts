@@ -734,6 +734,7 @@ export class AppsService extends Service {
           id: page.id,
           widgets: [...page.widgets],
           ...(page.sizes ? { sizes: { ...page.sizes } } : {}),
+          ...(page.hidden ? { hidden: true as const } : {}),
         })),
       },
     };

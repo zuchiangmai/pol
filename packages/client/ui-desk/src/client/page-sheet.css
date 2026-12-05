@@ -1,0 +1,47 @@
+.page-sheet .page-rows {
+  display: grid;
+  gap: 2px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.page-sheet .page-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 56px;
+  padding: 6px 4px 6px 12px;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-soft);
+}
+.page-sheet .page-row-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.page-sheet .page-row-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.page-sheet .page-row-count {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+.page-sheet .page-row[data-hidden] .page-row-text {
+  opacity: 0.5;
+}
+.page-sheet .page-move {
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  padding: 0;
+}
+.page-sheet .page-move svg {
+  width: 18px;
+  height: 18px;
+}
+.page-sheet .ui-switch {
+  margin-inline-start: 8px;
+}

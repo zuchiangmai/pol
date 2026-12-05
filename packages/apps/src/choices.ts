@@ -52,12 +52,14 @@ export interface HomeLayout {
 
 /**
  * One page of the home: which page it is (as the home names its pages), its widgets' IDs in order, and the size the
- * person chose for a widget, by its ID; one with none stands at its own.
+ * person chose for a widget, by its ID; one with none stands at its own. A page the person hid (`hidden`) keeps its
+ * place and its widgets but is not shown until they show it again, as an iPhone's hidden Home Screen page is.
  */
 export interface HomePage {
   readonly id: string;
   readonly widgets: readonly string[];
   readonly sizes?: Readonly<Record<string, string>>;
+  readonly hidden?: true;
 }
 
 /** Whether arrangement `a` stands over `b`: the later one; of two made in the same millisecond, always the same one. */
@@ -129,10 +131,10 @@ function homeOf(v: unknown): HomeLayout | undefined {
   return {
     pages: pages.flatMap((page: unknown): HomePage[] => {
       if (page === null || typeof page !== "object") return [];
-      const { id, widgets, sizes } = page as { id?: unknown; widgets?: unknown; sizes?: unknown };
+      const { id, widgets, sizes, hidden } = page as { id?: unknown; widgets?: unknown; sizes?: unknown; hidden?: unknown };
       if (typeof id !== "string" || !isIds(widgets)) return [];
       const sized = sizesOf(sizes);
-      return [{ id, widgets: [...widgets], ...(sized ? { sizes: sized } : {}) }];
+      return [{ id, widgets: [...widgets], ...(sized ? { sizes: sized } : {}), ...(hidden === true ? { hidden } : {}) }];
     }),
   };
 }

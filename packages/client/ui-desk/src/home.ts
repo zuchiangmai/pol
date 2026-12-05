@@ -56,12 +56,33 @@ export interface ShownPage {
   readonly widgets: readonly WidgetOffer[];
 }
 
+interface PageFor {
+  readonly id: string;
+  readonly widgets: readonly WidgetOffer[];
+  readonly hidden: boolean;
+}
+
+function pagesHere(home: HomeLayout, offers: readonly WidgetOffer[], here: Standing | undefined): readonly PageFor[] {
+  const offered = new Map(offers.map((offer) => [offer.id, offer]));
+  const seen = new Set<string>();
+  return home.pages.flatMap((page): PageFor[] => {
+    if (seen.has(page.id) || (!isOwnPage(page.id) && mineNumber(page.id) === undefined)) return [];
+    seen.add(page.id);
+    if (page.id === "admin" && !forPerson(["coordinator"], here)) return [];
+    const widgets = page.widgets.flatMap((widget) => {
+      const offer = offered.get(widget);
+      return offer && forPerson(offer.for ?? [], here) ? [shaped(offer, page.sizes?.[widget])] : [];
+    });
+    return [{ id: page.id, widgets, hidden: page.hidden === true }];
+  });
+}
+
 /**
  * The pages this person sees, in the order the person left them: 管理 only for the city's coordinators, a page this
- * version does not know of not at all. On each page, the widgets offered here and for this person, in the order the
- * person left them, each at the shape they chose for it when it may stand at that shape. A page of the home's own with
- * no widget on it is left out, except while the home is edited, so that it can be filled again; a page the person
- * added always stands.
+ * version does not know of not at all, a page the person hid not at all. On each page, the widgets offered here and
+ * for this person, in the order the person left them, each at the shape they chose for it when it may stand at that
+ * shape. A page of the home's own with no widget on it is left out, except while the home is edited, so that it can be
+ * filled again; a page the person added always stands.
  */
 export function pagesFor(
   home: HomeLayout,
@@ -69,19 +90,39 @@ export function pagesFor(
   here: Standing | undefined,
   editing: boolean,
 ): readonly ShownPage[] {
-  const offered = new Map(offers.map((offer) => [offer.id, offer]));
-  const seen = new Set<string>();
-  return home.pages.flatMap((page): ShownPage[] => {
-    const own = isOwnPage(page.id);
-    if (seen.has(page.id) || (!own && mineNumber(page.id) === undefined)) return [];
-    seen.add(page.id);
-    if (page.id === "admin" && !forPerson(["coordinator"], here)) return [];
-    const widgets = page.widgets.flatMap((widget) => {
-      const offer = offered.get(widget);
-      return offer && forPerson(offer.for ?? [], here) ? [shaped(offer, page.sizes?.[widget])] : [];
-    });
-    return widgets.length === 0 && own && !editing ? [] : [{ id: page.id, widgets }];
-  });
+  return pagesHere(home, offers, here).flatMap((page): ShownPage[] =>
+    page.hidden || (page.widgets.length === 0 && isOwnPage(page.id) && !editing) ? [] : [{ id: page.id, widgets: page.widgets }],
+  );
+}
+
+/** A page as 编辑页面 lists it: which page, how many of its widgets this person has, and whether they hid it. */
+export interface PageRow {
+  readonly id: string;
+  readonly widgets: number;
+  readonly hidden: boolean;
+}
+
+/** Every page this person may see, hidden or not, in the order the person left them, for 编辑页面. */
+export const pageRowsFor = (home: HomeLayout, offers: readonly WidgetOffer[], here: Standing | undefined): readonly PageRow[] =>
+  pagesHere(home, offers, here).map((page) => ({ id: page.id, widgets: page.widgets.length, hidden: page.hidden }));
+
+/** The home with page `id` hidden, or shown again: its place and its widgets stay as they were. */
+export const withHidden = (home: HomeLayout, id: string, hidden: boolean): HomeLayout => ({
+  pages: home.pages.map((page) => (page.id === id ? pageWith({ id, ...(hidden ? { hidden } : {}) }, page.widgets, page.sizes) : page)),
+});
+
+/**
+ * The home with the pages `order` names standing in that order, in the places those pages held; a page it does not
+ * name (one this person does not see) keeps its own place.
+ */
+export function withPageOrder(home: HomeLayout, order: readonly string[]): HomeLayout {
+  const moving = order.filter((id) => home.pages.some((page) => page.id === id));
+  const among = new Set(moving);
+  const byId = new Map(home.pages.map((page) => [page.id, page]));
+  let next = 0;
+  return {
+    pages: home.pages.map((page) => (among.has(page.id) ? (byId.get(moving[next++] ?? page.id) ?? page) : page)),
+  };
 }
 
 /** One screen of a page of the home: which page, and the widgets that fit on this screen of it. */
@@ -172,9 +213,13 @@ export function roomFor(pages: readonly ShownPage[], first: string, widget: Widg
 /** The page widget `id` stands on, if it is on the home. */
 export const pageOf = (home: HomeLayout, id: string): string | undefined => home.pages.find((page) => page.widgets.includes(id))?.id;
 
-function pageWith(id: string, widgets: readonly string[], sizes: Readonly<Record<string, string>> | undefined): HomePage {
+function pageWith(
+  { id, hidden }: Pick<HomePage, "id" | "hidden">,
+  widgets: readonly string[],
+  sizes: Readonly<Record<string, string>> | undefined,
+): HomePage {
   const kept = Object.entries(sizes ?? {}).filter(([widget]) => widgets.includes(widget));
-  return { id, widgets, ...(kept.length > 0 ? { sizes: Object.fromEntries(kept) } : {}) };
+  return { id, widgets, ...(kept.length > 0 ? { sizes: Object.fromEntries(kept) } : {}), ...(hidden ? { hidden } : {}) };
 }
 
 /**
@@ -185,12 +230,14 @@ export function withWidget(home: HomeLayout, page: string, id: string): HomeLayo
   const size = home.pages.find((one) => one.widgets.includes(id))?.sizes?.[id];
   const pages = home.pages.map((one) =>
     pageWith(
-      one.id,
+      one,
       [...one.widgets.filter((widget) => widget !== id), ...(one.id === page ? [id] : [])],
       one.id === page && size !== undefined ? { ...one.sizes, [id]: size } : one.sizes,
     ),
   );
-  return { pages: pages.some((one) => one.id === page) ? pages : [...pages, pageWith(page, [id], size ? { [id]: size } : undefined)] };
+  return {
+    pages: pages.some((one) => one.id === page) ? pages : [...pages, pageWith({ id: page }, [id], size ? { [id]: size } : undefined)],
+  };
 }
 
 interface WidgetSpot {
@@ -220,7 +267,7 @@ export function withWidgetAt(home: HomeLayout, id: string, spot: WidgetSpot): Ho
     if (page.id !== spot.page) return page;
     const widgets = [...page.widgets];
     widgets.splice(Math.min(Math.max(0, spot.at), widgets.length), 0, id);
-    return pageWith(page.id, widgets, spot.size !== undefined ? { ...page.sizes, [id]: spot.size } : page.sizes);
+    return pageWith(page, widgets, spot.size !== undefined ? { ...page.sizes, [id]: spot.size } : page.sizes);
   });
   return { pages };
 }
@@ -229,7 +276,7 @@ export function withWidgetAt(home: HomeLayout, id: string, spot: WidgetSpot): Ho
 export const withoutWidget = (home: HomeLayout, id: string): HomeLayout => ({
   pages: home.pages.map((page) =>
     pageWith(
-      page.id,
+      page,
       page.widgets.filter((widget) => widget !== id),
       page.sizes,
     ),
@@ -248,7 +295,7 @@ export function withOrder(home: HomeLayout, page: string, order: readonly string
       const among = new Set(moving);
       let next = 0;
       return pageWith(
-        one.id,
+        one,
         one.widgets.map((id) => (among.has(id) ? (moving[next++] ?? id) : id)),
         one.sizes,
       );
@@ -258,7 +305,7 @@ export function withOrder(home: HomeLayout, page: string, order: readonly string
 
 /** The home with widget `id` given shape `shape`, on the page it stands on. */
 export const withSize = (home: HomeLayout, id: string, shape: WidgetShape): HomeLayout => ({
-  pages: home.pages.map((page) => (page.widgets.includes(id) ? pageWith(page.id, page.widgets, { ...page.sizes, [id]: shape }) : page)),
+  pages: home.pages.map((page) => (page.widgets.includes(id) ? pageWith(page, page.widgets, { ...page.sizes, [id]: shape }) : page)),
 });
 
 /** The name the next page the person adds takes: 我的一页 while the home has none, then `mine-2` and on. */

@@ -26,18 +26,22 @@ import {
   homeOf,
   mineNumber,
   newPageId,
+  type PageRow,
   type PageScreen,
   pageOf,
+  pageRowsFor,
   pagesFor,
   roomFor,
   type ScreenGrid,
   type ShownPage,
   screensOf,
   spotOf,
+  withHidden,
   withOrder,
   withoutPage,
   withoutWidget,
   withPage,
+  withPageOrder,
   withSize,
   withWidget,
   withWidgetAt,
@@ -57,6 +61,7 @@ import {
   widgetsFrom,
 } from "../tiles.ts";
 import type { NowFeed } from "./now-rules.ts";
+import { PageSheet } from "./page-sheet.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./desk.css";
 import { type Arranging, type Grip, type Sizer, type Spans, useArrange } from "./drag.ts";
@@ -87,7 +92,8 @@ export interface DeskFace {
   };
   /**
    * Keeps the home's pages as the person edited them: they go to their other devices (AppsService arrangeHome). The
-   * change is drawn by a view transition unless `animate` is false, for a change the person's pointer has drawn.
+   * change is drawn by a view transition unless `animate` is false, for a change the person's pointer has drawn or one
+   * made in a sheet, whose transition would lift the widgets over it.
    */
   readonly arrangeHome: (home: HomeLayout, animate?: boolean) => void;
   /**
@@ -294,6 +300,8 @@ export interface Shown {
   /** The home as the person left it, or the home's own until they edit it. */
   readonly home: HomeLayout;
   readonly pages: readonly ShownPage[];
+  /** Every page this person may see, hidden or not, for 编辑页面. */
+  readonly rows: readonly PageRow[];
   /** The apps shown here, by name, which a widget names its app by. */
   readonly byName: ReadonlyMap<string, AppEntry>;
 }
@@ -336,8 +344,9 @@ export function useShown(
   const home = useMemo(() => homeOf(stored, usable), [stored, usable]);
   const pages = useMemo(() => (signed ? pagesFor(home, usable, here, editing) : []), [signed, home, usable, here, editing]);
   const offers = useMemo(() => usable.filter((offer) => forPerson(offer.for ?? [], here)), [usable, here]);
+  const rows = useMemo(() => (signed ? pageRowsFor(home, usable, here) : []), [signed, home, usable, here]);
   const byName = useMemo(() => new Map(shown.map((app) => [app.name, app])), [shown]);
-  return { shown, offers, home, pages, byName };
+  return { shown, offers, home, pages, rows, byName };
 }
 
 const PAGE_TITLES: Readonly<Record<string, (t: T) => string>> = {
@@ -370,6 +379,8 @@ export interface HomeEdit {
   readonly overlays: ReactNode;
   /** Adds an empty page last, and says its name. */
   readonly addPage: () => string;
+  /** Opens 编辑页面, where pages are hidden, shown again and put in order. */
+  readonly editPages: () => void;
   readonly removePage: (page: string) => void;
   /** The widgets of `page` in the order the person dragged them to, the pointer having drawn the change. */
   readonly order: (page: string, ids: readonly string[]) => void;
@@ -387,14 +398,22 @@ export interface HomeEdit {
  * widgets to a page. On a computer (`wide`) a widget goes at once and may be put back; on a phone the person is asked.
  */
 export function useHomeEdit(
-  { renderSlot, useStore, actions, arrangeHome, t }: Pick<HomeProps, "renderSlot" | "useStore" | "actions" | "arrangeHome" | "t">,
-  { home, offers, shown, pages }: Pick<Shown, "home" | "offers" | "shown" | "pages">,
+  {
+    renderSlot,
+    useStore,
+    actions,
+    arrangeHome,
+    words,
+    t,
+  }: Pick<HomeProps, "renderSlot" | "useStore" | "actions" | "arrangeHome" | "words" | "t">,
+  { home, offers, shown, pages, rows }: Pick<Shown, "home" | "offers" | "shown" | "pages" | "rows">,
   signed: boolean,
   grid: ScreenGrid,
   wide = false,
 ): HomeEdit {
   const [asked, setAsked] = useState<WidgetOffer | undefined>(undefined);
   const [said, setSaid] = useState<Said | undefined>(undefined);
+  const [paging, setPaging] = useState(false);
   const editing = useStore((state) => state.editing) && signed;
   const adding = useStore((state) => state.adding) && editing;
   const withMark = useMemo(
@@ -445,6 +464,18 @@ export function useHomeEdit(
         />
       )}
       {said ? <HomeLine key={said.n} said={said} gone={() => setSaid(undefined)} /> : null}
+      {editing ? (
+        <PageSheet
+          open={paging}
+          close={() => setPaging(false)}
+          rows={rows}
+          title={(page) => pageTitle(page, t)}
+          hide={(page, hidden) => arrangeHome(withHidden(home, page, hidden), false)}
+          order={(ids) => arrangeHome(withPageOrder(home, ids), false)}
+          closeLabel={words.os("Close")}
+          t={t}
+        />
+      ) : null}
     </>
   );
   return {
@@ -458,6 +489,7 @@ export function useHomeEdit(
       arrangeHome(withPage(home, id));
       return id;
     },
+    editPages: () => setPaging(true),
     removePage: (page) => arrangeHome(withoutPage(home, page)),
     order: (page, ids) => arrangeHome(withOrder(home, page, ids), false),
     size: (id, shape, animate) => arrangeHome(withSize(home, id, shape), animate),
@@ -589,7 +621,7 @@ function Pages({
   const editingNow = useStore((state) => state.editing) && signed;
   const shownNow = useShown({ useApps, useCity, useLooks, useOffers, useHome }, signed, editingNow);
   const { shown, pages, byName } = shownNow;
-  const edit = useHomeEdit({ renderSlot, useStore, actions, arrangeHome, t }, shownNow, signed, PHONE_GRID);
+  const edit = useHomeEdit({ renderSlot, useStore, actions, arrangeHome, words, t }, shownNow, signed, PHONE_GRID);
   const arrange = useArrange(pages, edit.editing, PHONE_GRID, edit);
   const screens = useMemo(() => screensOf(arrange.pages, PHONE_GRID, edit.editing), [arrange.pages, edit.editing]);
   const icons = useMemo(
@@ -672,23 +704,33 @@ function Pages({
         <Library apps={shown} useLooks={useLooks} useStore={useStore} actions={actions} openApp={openApp} t={t} />
       </div>
       <nav className="dots" aria-label={t("Pages")}>
-        {numbers.map((n) => (
-          <button
-            key={n}
-            className="dot"
-            type="button"
-            aria-label={label(n)}
-            aria-current={page === n - 1 ? "page" : undefined}
-            onClick={() => turn(n - 1)}
-          />
-        ))}
-        <button
-          className="dot"
-          type="button"
-          aria-label={t("All Apps")}
-          aria-current={page === count ? "page" : undefined}
-          onClick={() => turn(count)}
-        />
+        {edit.editing ? (
+          <button className="dots-edit" type="button" aria-label={t("Edit Pages")} onClick={edit.editPages}>
+            {numbers.map((n) => (
+              <span key={n} className="dot" data-current={page === n - 1 || undefined} />
+            ))}
+          </button>
+        ) : (
+          <>
+            {numbers.map((n) => (
+              <button
+                key={n}
+                className="dot"
+                type="button"
+                aria-label={label(n)}
+                aria-current={page === n - 1 ? "page" : undefined}
+                onClick={() => turn(n - 1)}
+              />
+            ))}
+            <button
+              className="dot"
+              type="button"
+              aria-label={t("All Apps")}
+              aria-current={page === count ? "page" : undefined}
+              onClick={() => turn(count)}
+            />
+          </>
+        )}
       </nav>
       {edit.sheet(target, turnTo)}
       {edit.overlays}
