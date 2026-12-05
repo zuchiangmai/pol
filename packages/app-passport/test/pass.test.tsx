@@ -116,6 +116,7 @@ test("its widget goes into the home's desk.widget place, signs the code while th
       return `${data.CODE}-${signed.length}`;
     },
     claim: async () => {},
+    settle: async () => {},
     ask: async () => {},
     take: async () => ({ kind: "no", why: "" }),
     turned: async () => {},

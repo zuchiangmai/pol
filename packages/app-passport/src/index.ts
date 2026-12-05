@@ -6,9 +6,12 @@ import {
   LINK_TYPE,
   readSite,
   SEAT_CLAIM_TYPE,
+  SEAT_RELEASE_TYPE,
+  SEAT_STEP_TYPES,
   type Seat,
   type Source,
   sameData,
+  seatDid,
   seatState,
 } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
@@ -72,8 +75,11 @@ export const Config = fields<Config>({
 export interface HeldInvite {
   readonly city: string;
   readonly inviter: string;
-  /** What a reserved visa no one has claimed yet keeps for the person: its name, and the claim that takes it. */
-  readonly reserved?: { readonly name: string; readonly key: string; readonly code: Uint8Array };
+  /**
+   * What a reserved visa no one has claimed yet keeps for the person: its name, the name on its garden's card (empty
+   * when none), and the claim that takes it.
+   */
+  readonly reserved?: { readonly name: string; readonly card: string; readonly key: string; readonly code: Uint8Array };
 }
 
 /** Where an invitation taken by `joinWith` stands. */
@@ -331,7 +337,7 @@ export function apply(ctx: Context, config: Config): void {
         wantBg({ to: c, type: INVITE_TYPE, all: true });
         wantBg({ to: c, type: "site/card" });
         wantBg({ by: c, to: c, type: LINK_TYPE });
-        wantBg({ to: c, type: SEAT_CLAIM_TYPE });
+        for (const type of SEAT_STEP_TYPES) wantBg({ to: c, type });
       }
       if (did && !primedSync.has(`me:${c}:${did}`)) {
         if (hasCitySync) primedSync.add(`me:${c}:${did}`);
@@ -348,6 +354,11 @@ export function apply(ctx: Context, config: Config): void {
     const seat = inv ? folded.seats.get(inv.city)?.seat(inv.cid) : undefined;
     return seat && seatState(seat, Date.now()) === "open" ? seat : undefined;
   };
+
+  const assignedTo = (city: string, did: string | undefined, folded: PassportFoldView): Seat | undefined =>
+    did === undefined
+      ? undefined
+      : folded.seats.get(city)?.list.find((s) => s.claim?.assigned !== undefined && s.claim.by === did && s.released !== true);
 
   let last: Booklet = EMPTY;
 
@@ -415,6 +426,7 @@ export function apply(ctx: Context, config: Config): void {
 
       const inv = resident ? undefined : activeHeld.get(city);
       const seat = openSeat(activeHeld.get(city), folded);
+      const assigned = assignedTo(city, did, folded);
       const waiting = !resident && !inv && did !== undefined && (cityFold?.waiting.has(did) ?? false);
       const past = !resident && !inv && !waiting && stay?.from !== undefined && stay.until !== undefined;
       const invAuthor = inv ? folded.inviteAuthors.get(inv.cid) : undefined;
@@ -437,6 +449,7 @@ export function apply(ctx: Context, config: Config): void {
         ...(card?.admit ? { admit: card.admit } : {}),
         offline,
         ...(seat ? { reserved: seat.name } : {}),
+        ...(assigned && resident && handle !== "" && handle !== assigned.name ? { assigned: assigned.name } : {}),
       });
     }
 
@@ -626,7 +639,16 @@ export function apply(ctx: Context, config: Config): void {
     const inviter = invAuthor && invAuthor.city === inv.city ? (folded.siteNames.get(`${inv.city}\u0000${invAuthor.by}`) ?? "") : "";
     const seat = openSeat(inv, folded);
     return seat
-      ? { city: inv.city, inviter, reserved: { name: seat.name, key: inv.cid, code: claimCode(fromHex(inv.secret)) } }
+      ? {
+          city: inv.city,
+          inviter,
+          reserved: {
+            name: seat.name,
+            card: folded.siteNames.get(`${inv.city}\u0000${seatDid(inv.cid)}`) ?? "",
+            key: inv.cid,
+            code: claimCode(fromHex(inv.secret)),
+          },
+        }
       : { city: inv.city, inviter };
   }
 
@@ -821,6 +843,16 @@ export function apply(ctx: Context, config: Config): void {
         if (reserved === undefined) return;
         if (!keep) await ctx.store.write({ type: GARDEN_NAME, key: reserved, to: city, body: {}, confirmed: true });
         if (held.delete(city)) saveHeldInvites(config.heldKey, held);
+        await ensureReady().catch(() => undefined);
+      });
+    },
+    settle: (city, keep) => {
+      wake();
+      return pressed(city, async () => {
+        const seat = assignedTo(city, me(), activeFoldSource.getSnapshot());
+        if (!seat) return;
+        if (keep) await ctx.store.write({ type: SEAT_RELEASE_TYPE, key: seat.cid, to: city, body: {}, confirmed: true });
+        else await ctx.store.write({ type: GARDEN_NAME, key: seat.name, to: city, body: {}, confirmed: true });
         await ensureReady().catch(() => undefined);
       });
     },

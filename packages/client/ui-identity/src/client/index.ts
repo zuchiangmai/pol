@@ -99,7 +99,7 @@ function lens(box: HTMLElement, onCode: (code: string) => void): () => void {
 interface PassportService {
   standing(): Promise<Standing>;
   ask(note?: string): Promise<Standing>;
-  heldInvite?(city?: string): (HeldCityInvite & { readonly reserved?: { readonly name: string } }) | undefined;
+  heldInvite?(city?: string): (HeldCityInvite & { readonly reserved?: { readonly name: string; readonly card: string } }) | undefined;
   claimHeld?(city?: string): Promise<Standing>;
   admission?(city?: string): Promise<"open" | "manual">;
 }
@@ -143,7 +143,12 @@ function register(ctx: Context): void {
   const heldInvite = cell<HeldCityInvite | null>(null);
   const admitMode = cell<"open" | "manual">("manual");
   const reserved = cell("");
-  const readReserved = (): void => reserved.set(passport()?.heldInvite?.()?.reserved?.name ?? "");
+  const reservedCard = cell("");
+  const readReserved = (): void => {
+    const held = passport()?.heldInvite?.()?.reserved;
+    reserved.set(held?.name ?? "");
+    reservedCard.set(held?.card ?? "");
+  };
   const passport = (): PassportService | undefined => ctx.get("passport") as PassportService | undefined;
   const unmountedNewAccount = (): boolean => {
     const booted = identity.bootedDid();
@@ -309,7 +314,7 @@ function register(ctx: Context): void {
   const createFace: CreateFace = {
     ...chrome,
     ...net,
-    hooks: { person: person.person, ready: ready.new, reserved, ...netHooks },
+    hooks: { person: person.person, ready: ready.new, reserved, reservedCard, ...netHooks },
     isHandle,
     check: create.check,
     make: create.make,

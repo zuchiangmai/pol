@@ -38,6 +38,7 @@ export function props(
     words,
     code: async () => data.CODE,
     claim: async () => {},
+    settle: async () => {},
     ask: async () => {},
     take: async () => took ?? { kind: "no", why: "此码无效" },
     turned: async () => {},

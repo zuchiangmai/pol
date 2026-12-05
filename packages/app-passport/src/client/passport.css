@@ -1154,3 +1154,26 @@ body:has(.ppf) {
     transition: none;
   }
 }
+.pf-choose .pf-foot {
+  flex-wrap: wrap;
+  row-gap: calc(8 * var(--pf-u));
+}
+.ppf .pf-choose .pf-btn {
+  flex: 1 1 100%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+  line-height: calc(40 * var(--pf-u));
+  text-align: center;
+}
+.pf-choose .pf-pn {
+  position: absolute;
+  right: 0;
+  bottom: calc(-19 * var(--pf-u));
+}
+.pf-choose .pf-seal {
+  top: calc(84 * var(--pf-u));
+  bottom: auto;
+}
