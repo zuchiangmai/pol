@@ -9013,6 +9013,15 @@
     {
       "s": "Working on",
       "ctx": "Profile card: what this person has been working on lately"
+    },
+    {
+      "s": "Name on the card"
+    },
+    {
+      "s": "Import Website"
+    },
+    {
+      "s": "Website imported"
     }
   ],
   "clock": [

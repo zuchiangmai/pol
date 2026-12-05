@@ -13,6 +13,8 @@ import {
   refusal,
   SITE_NAME,
   type Space,
+  seatDid,
+  seatKey,
   type TapeQuote,
 } from "@pol/app-kit";
 import { type BlobRef, isValueMap, type ValueMap } from "@pol/zu";
@@ -1062,6 +1064,24 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         return [path, { hash: f.hash, mime: f.mime, size: f.size, ...(blob ? { blob } : {}) }];
       }),
     );
+  type SiteFileIn = { readonly path: string; readonly bytes: Uint8Array; readonly mime: string };
+  const siteOf = (list: readonly SiteFile[]): { readonly clean: SiteFileIn[]; readonly totalBytes: number } => {
+    const clean: SiteFileIn[] = [];
+    let totalBytes = 0;
+    for (const f of list) {
+      const path = normalizeSitePath(f.path);
+      if (!path) continue;
+      totalBytes += f.bytes.byteLength;
+      clean.push({ path, bytes: f.bytes, mime: mimeForFile(path, f.type) });
+    }
+    if (!clean.some((f) => f.path === "/index.html")) throw refusal("The top folder needs an index.html file.");
+    return { clean, totalBytes };
+  };
+  const keepAll = async (clean: readonly SiteFileIn[]): Promise<Record<string, FileRef>> => {
+    const listed: Record<string, FileRef> = {};
+    for (const f of clean) listed[f.path] = remember(await files.keep(f.bytes, f.mime));
+    return listed;
+  };
   const cardBody = (overrideName?: string, overrideBio?: string): CardRecord => {
     const card = plainValue(cardToSign(overrideName, overrideBio));
     const avatar = card.avatar;
@@ -1859,15 +1879,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       if (plot !== "") throw kitNotYet(NO_PLOTS);
       if (handle() === "") throw new Error(NO_NAME);
       if (publishing) return;
-      const clean: { readonly path: string; readonly bytes: Uint8Array; readonly mime: string }[] = [];
-      let totalBytes = 0;
-      for (const f of list) {
-        const path = normalizeSitePath(f.path);
-        if (!path) continue;
-        totalBytes += f.bytes.byteLength;
-        clean.push({ path, bytes: f.bytes, mime: mimeForFile(path, f.type) });
-      }
-      if (!clean.some((f) => f.path === "/index.html")) throw refusal("The top folder needs an index.html file.");
+      const { clean, totalBytes } = siteOf(list);
       const room = space();
       if (room && room.used + totalBytes > room.quota) {
         throw refusal("Not enough storage. This server gives you {mb} MB.", { mb: Math.floor(room.quota / MB) });
@@ -1875,11 +1887,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       publishing = true;
       say();
       try {
-        const listed: Record<string, FileRef> = {};
-        for (const f of clean) {
-          const keptRef = remember(await files.keep(f.bytes, f.mime));
-          listed[f.path] = keptRef;
-        }
+        const listed = await keepAll(clean);
         const city = ctx.city.now().did;
         try {
           await Indexes.put(ctx.store, {
@@ -1897,6 +1905,38 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         publishing = false;
         say();
       }
+    },
+    async seatSite(seat: string, list: readonly SiteFile[]) {
+      if (publishing) return;
+      const { clean } = siteOf(list);
+      publishing = true;
+      say();
+      try {
+        const listed = await keepAll(clean);
+        const city = ctx.city.now().did;
+        try {
+          await Indexes.put(ctx.store, { key: seatKey(seat, "site"), to: city, body: { kind: "static", files: filesBody(listed) } });
+        } catch (err) {
+          throw passOn(err);
+        }
+        await load();
+      } finally {
+        publishing = false;
+        say();
+      }
+    },
+    async seatCard(seat: string, name: string) {
+      const had = personOf(seatDid(seat)).card?.body;
+      try {
+        await Cards.put(ctx.store, {
+          key: seatKey(seat, "card"),
+          to: ctx.city.now().did,
+          body: { ...(had ?? { bio: "", links: [] }), name: name.trim().slice(0, 40) },
+        });
+      } catch (err) {
+        throw passOn(err);
+      }
+      await load();
     },
     open,
   };
