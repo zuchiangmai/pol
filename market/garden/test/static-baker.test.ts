@@ -84,6 +84,40 @@ test("bakeStaticSite renders pure clean static /index.html and /<slug>/index.htm
   expect(roundtripped?.articles.find((a) => a.id === "art-pinned")?.pinned).toBe(true);
 });
 
+test("an imported page's pictures under any folder show in the studio preview and keep their own paths when published", () => {
+  const base = defaultStudioDraft({ name: "Dr. Kim Lye", bio: "", now: Date.UTC(2026, 11, 5) });
+  const studio = {
+    ...base,
+    externalHtml: [
+      "<!doctype html><html><head><style>h1{color:red}</style></head><body>",
+      '<img src="assets/portrait.jpg" alt="">',
+      '<img src="./assets/logo.png?v=2" alt="">',
+      '<img src="/assets/wide.jpg" alt="">',
+      '<img src="assets/missing.jpg" alt="">',
+      '<img src="https://example.com/far.jpg" alt="">',
+      "<h1>Dr. Kim Lye</h1></body></html>",
+    ].join(""),
+  };
+  const mediaUrls = {
+    "/assets/portrait.jpg": "data:image/jpeg;base64,PORTRAIT",
+    "/assets/logo.png": "data:image/png;base64,LOGO",
+    "/assets/wide.jpg": "data:image/jpeg;base64,WIDE",
+  };
+
+  const preview = bakeStaticSite(studio, [], [], { preview: true, mediaUrls });
+  expect(preview.homeHtml).toContain('src="data:image/jpeg;base64,PORTRAIT"');
+  expect(preview.homeHtml).toContain('src="data:image/png;base64,LOGO"');
+  expect(preview.homeHtml).toContain('src="data:image/jpeg;base64,WIDE"');
+  expect(preview.homeHtml).toContain('src="assets/missing.jpg"');
+  expect(preview.homeHtml).toContain('src="https://example.com/far.jpg"');
+  expect(preview.homeHtml).toContain("h1{color:red}");
+
+  const published = bakeStaticSite(studio, [], [], { preview: false });
+  expect(published.homeHtml).toContain('src="assets/portrait.jpg"');
+  expect(published.homeHtml).toContain('src="./assets/logo.png?v=2"');
+  expect(published.homeHtml).not.toContain("data:image");
+});
+
 test("validateStaticHtml strips external scripts, external stylesheets, inline event handlers, and javascript: URLs while preserving inline SVG/style", () => {
   const dirty = `<!doctype html><html><head>
     <link rel="stylesheet" href="https://evil.example/a.css" />

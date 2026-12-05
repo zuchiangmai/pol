@@ -442,6 +442,7 @@
 .gh-static-snap {
   position: absolute;
   inset: 0;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;

@@ -82,6 +82,19 @@ test("the draft comes back from this device when the app opens again", async () 
   expect(firstText(reopened)).toEqual([{ text: "留在本机。" }]);
 });
 
+test("a studio edit made while the app is still opening lands on the studio kept on this device, not on the template", async () => {
+  const device = start(garden, { me: "did:zu:ada" });
+  const model = await modelOf(device);
+  await model.changeStudio((s) => ({ ...s, profile: { ...s.profile, tagline: "imported page" } }));
+  await settle();
+
+  garden.apply(device.ctx as never);
+  const reopened = device.model<GardenModel>("garden");
+  await reopened.changeStudio((s) => ({ ...s, profile: { ...s.profile, name: "Dr. Kim Lye" } }));
+  await settle();
+  expect(reopened.sources.studio.getSnapshot().profile).toMatchObject({ name: "Dr. Kim Lye", tagline: "imported page" });
+});
+
 test("a page is drafted, published, edited and published again, then taken down", async () => {
   const device = start(garden, { me: "did:zu:ada" });
   const model = await modelOf(device);
