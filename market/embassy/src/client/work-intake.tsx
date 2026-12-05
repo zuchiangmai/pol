@@ -63,7 +63,7 @@ function Admission({ desk }: { readonly desk: Desk }): ReactNode {
 const gateWord = (t: T): string => t("Joining", { $ctx: "Console section: applications, pending visas, invitation links" });
 
 export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
-  const { c, t, names, base, run, open, props, closed } = desk;
+  const { c, t, names, base, me, run, open, props, closed } = desk;
   const now = Date.now();
   const src = props.useStore((s) => s.intakeSource);
   const flow = useMemo(() => pipeline(c), [c]);
@@ -160,6 +160,9 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
                     </span>
                   </span>
                 </span>
+                {x.inv.seat?.state === "open" && x.inv.by === me && !closed
+                  ? props.renderSlot("embassy.seat", { seat: x.inv.id, name: x.inv.seat.name })
+                  : null}
                 {inviterOnly(x.inv.by) ? (
                   <span className="em-k-tags">
                     <span className="em-tag on">{t("Inviter")}</span>
@@ -180,9 +183,9 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
           ) : (
             <p className="em-quiet">{t("No invitations waiting to be claimed")}</p>
           )}
-          {ended ? (
+          {ended || c.invites.some((i) => i.seat !== undefined) ? (
             <a className="em-fold" href={`${base}/invites`}>
-              {t("All invitations · {n} ended", { n: ended })}
+              {ended ? t("All invitations · {n} ended", { n: ended }) : t("All Invitations")}
               <Ico name="right" size={16} />
             </a>
           ) : null}
