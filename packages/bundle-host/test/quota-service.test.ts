@@ -81,7 +81,7 @@ afterEach(async () => {
 
 const chain = () => host?.ctx.get("cities")?.chain(city).chain ?? [];
 
-async function send(who: Person, type: string, key: string, body: ValueMap | null, prev: Cid[]): Promise<{ stat?: string; cid: Cid }> {
+async function send(who: Person, type: string, key: string, body: ValueMap | null, prev: Cid[]): Promise<{ stat: string | undefined; cid: Cid }> {
   const header = await signRecord(
     { by: who.did, to: city, type, key, at: Date.now(), prev, body: body === null ? null : bodyCid(body) },
     who.signer,
