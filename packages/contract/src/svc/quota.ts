@@ -93,7 +93,7 @@ const PERSON = {
         },
       },
     },
-    grants: { type: "list", items: GRANT },
+    grants: { type: "list", items: GRANT, doc: "Grants to this person, active or ended in the last 30 days." },
   },
 } as const satisfies FieldShape;
 

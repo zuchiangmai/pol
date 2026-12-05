@@ -8,6 +8,7 @@ import { QUOTA_GRANT_TYPE, QUOTA_LOG_TYPE } from "@pol/contract/svc/quota";
 import {
   authorize,
   bodyCid,
+  type Cid,
   callService,
   createGenesis,
   decode,
@@ -80,19 +81,24 @@ afterEach(async () => {
 
 const chain = () => host?.ctx.get("cities")?.chain(city).chain ?? [];
 
-async function post(who: Person, type: string, body: ValueMap, prev: boolean): Promise<string | undefined> {
-  const latest = prev ? chain().at(-1)?.cid : undefined;
+async function send(who: Person, type: string, key: string, body: ValueMap | null, prev: Cid[]): Promise<{ stat?: string; cid: Cid }> {
   const header = await signRecord(
-    { by: who.did, to: city, type, key: `k${n++}`, at: Date.now(), prev: latest ? [latest] : [], body: bodyCid(body) },
+    { by: who.did, to: city, type, key, at: Date.now(), prev, body: body === null ? null : bodyCid(body) },
     who.signer,
   );
   const res = await fetch(`${origin}/.well-known/zu-recs`, {
     method: "POST",
     headers: { "content-type": "application/cbor" },
-    body: encode({ recs: [header], blocks: { [bodyCid(body).toString()]: body } }).slice(),
+    body: encode({ recs: [header], blocks: body === null ? {} : { [bodyCid(body).toString()]: body } }).slice(),
   });
   const { stat } = decode(new Uint8Array(await res.arrayBuffer())) as { stat: Record<string, string> };
-  return stat[recordCid(header).toString()];
+  const cid = recordCid(header);
+  return { stat: stat[cid.toString()], cid };
+}
+
+async function post(who: Person, type: string, body: ValueMap, prev: boolean): Promise<string | undefined> {
+  const latest = prev ? chain().at(-1)?.cid : undefined;
+  return (await send(who, type, `k${n++}`, body, latest ? [latest] : [])).stat;
 }
 
 async function call(who: Person, name: string, input: ValueMap): Promise<ValueMap> {
@@ -169,4 +175,50 @@ test("coordinators read and change every quota over zu-svc, each change city-sig
   await probe?.dispose();
   const gone = (await call(ada, "overview", {})) as { meters: { key: string }[] };
   expect(gone.meters.map((m) => m.key)).not.toContain("probe.calls");
+});
+
+test("a grant counts until it ends if its signer was a coordinator when signing, even after stepping down; removing it takes it off at once", async () => {
+  const [ada, cat, bob] = [await person(), await person(), await person()];
+  await start([ada.did, cat.did]);
+  await Promise.all([ada.publish(), cat.publish(), bob.publish()]);
+  const state = () => host?.ctx.get("cities")?.state(city);
+  const coordinator = (p: Person) => hasRole(state() as NonNullable<ReturnType<typeof state>>, p.did, "coordinator");
+  for (const p of [ada, cat]) {
+    expect(await post(p, ROLE_TYPE, { who: p.did, kind: "resident", ok: true }, true)).toBe("ok");
+    await vi.waitFor(() => expect(coordinator(p)).toBe(true));
+  }
+  expect(await post(bob, ROLE_TYPE, { who: bob.did, kind: "resident", ok: true }, true)).toBe("ok");
+  await vi.waitFor(() => expect(state()?.residents.has(bob.did)).toBe(true));
+  const probe = host?.ctx.plugin({
+    name: "probe",
+    inject: ["quota"],
+    apply(ctx) {
+      ctx.quota.meter({ service: "probe", id: "calls", label: "Probe calls", unit: "calls", window: "day", perPerson: 3 });
+    },
+  });
+  await probe;
+  const limit = async (): Promise<number | undefined> =>
+    ((await call(cat, "person", { did: bob.did })) as { meters: { key: string; limit: number }[] }).meters.find(
+      (m) => m.key === "probe.calls",
+    )?.limit;
+  const inEffect = async (): Promise<unknown> => ((await call(cat, "overview", {})) as { grants: unknown }).grants;
+
+  const until = Date.now() + 3_600_000;
+  const given = await send(ada, QUOTA_GRANT_TYPE, "g1", { to: bob.did, service: "probe", meter: "calls", amount: 4, until }, []);
+  expect(given.stat).toBe("ok");
+  expect(await limit()).toBe(7);
+  expect(await inEffect()).toBe(1);
+
+  expect(await post(ada, ROLE_TYPE, { who: ada.did, kind: "coordinator", ok: false }, true)).toBe("ok");
+  await vi.waitFor(() => expect(coordinator(ada)).toBe(false));
+  expect(await limit()).toBe(7);
+  expect((await send(ada, QUOTA_GRANT_TYPE, "g2", { to: bob.did, service: "probe", meter: "calls", amount: 2, until }, [])).stat).not.toBe(
+    "ok",
+  );
+  expect(await limit()).toBe(7);
+
+  expect((await send(ada, QUOTA_GRANT_TYPE, "g1", null, [given.cid])).stat).toBe("ok");
+  expect(await limit()).toBe(3);
+  expect(await inEffect()).toBe(0);
+  await probe?.dispose();
 });

@@ -15,6 +15,9 @@ const DAY_MS = 86_400_000;
 /** How many days of the daily rollup the ledger keeps. */
 export const QUOTA_HISTORY_DAYS = 400;
 
+/** How long an ended grant stays in a person's grant history, as ZuTalk keeps its own. */
+export const QUOTA_GRANT_HISTORY_MS = 30 * DAY_MS;
+
 /** The UTC day `ms` falls in, counted from 1970-01-01. */
 export function utcDayOf(ms: number): number {
   return Math.floor(ms / DAY_MS);
@@ -75,7 +78,7 @@ export interface MeterSource {
   people(now: number): Iterable<string>;
   /** Micro-dollars spent this UTC month, by `person` or by the whole city; absent when the service pays nothing outside. */
   spentMicros?(person: string | undefined, now: number): number;
-  /** Grants of the service's own record type, with amounts in the meter's unit. */
+  /** Grants of the service's own record type, with amounts in the meter's unit: active, or ended within `QUOTA_GRANT_HISTORY_MS`. */
   grants?(now: number): readonly QuotaGrant[];
   /** A person's limit before grants when it is not the meter's own, such as a visitor's smaller storage; coordinators' limits leave it alone. */
   baseOf?(person: string): number | undefined;
@@ -464,10 +467,16 @@ export class Quota {
 
   /** Every grant now active: pol/grant and the services' own. */
   activeGrants(now = this.now()): QuotaGrant[] {
+    return this.grantHistory(now).filter((g) => g.until > now);
+  }
+
+  /** Every grant active, or ended within `QUOTA_GRANT_HISTORY_MS`: pol/grant and the services' own. */
+  grantHistory(now = this.now()): QuotaGrant[] {
+    const since = now - QUOTA_GRANT_HISTORY_MS;
     const out = this.grantsOf(now).filter(
-      (g) => g.until > now && this.meters.get(`${g.service}.${g.meter}`)?.spec.source?.grantType === undefined,
+      (g) => g.until > since && this.meters.get(`${g.service}.${g.meter}`)?.spec.source?.grantType === undefined,
     );
-    for (const m of this.meters.values()) for (const g of m.spec.source?.grants?.(now) ?? []) if (g.until > now) out.push(g);
+    for (const m of this.meters.values()) for (const g of m.spec.source?.grants?.(now) ?? []) if (g.until > since) out.push(g);
     return out.sort((a, b) => a.until - b.until || (a.id < b.id ? -1 : 1));
   }
 
@@ -538,10 +547,11 @@ export class Quota {
     return rows.sort((a, b) => b.monthMicros - a.monthMicros || b.full.length - a.full.length || (a.did < b.did ? -1 : 1));
   }
 
-  /** One person's count of every meter, and their active grants. */
+  /** One person's count of every meter, and their grants: active, or ended within `QUOTA_GRANT_HISTORY_MS`. */
   person(did: string): { meters: PersonMeterView[]; grants: QuotaGrant[]; resident: boolean } {
     const now = this.now();
-    const grants = this.activeGrants(now).filter((g) => g.to === did);
+    const history = this.grantHistory(now).filter((g) => g.to === did);
+    const grants = history.filter((g) => g.until > now);
     const meters = this.list().map((m): PersonMeterView => {
       const used = m.spec.source ? m.spec.source.used(did, now) : this.ledger.used(m.key, did, windowOf(m.spec.window, now));
       const limit = this.limitOf(m, did, grants);
@@ -560,7 +570,7 @@ export class Quota {
         ...(micros === undefined ? {} : { monthMicros: micros }),
       };
     });
-    return { meters, grants, resident: this.residents().has(did) };
+    return { meters, grants: history, resident: this.residents().has(did) };
   }
 
   private sourceCounts(source: MeterSource, now: number): Map<string, number> {

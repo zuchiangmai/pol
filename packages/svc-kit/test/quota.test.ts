@@ -93,7 +93,7 @@ test("giving back returns room to the person and the city, and takes the spendin
   expect(quota.overview().monthMicros).toBe(160_000);
 });
 
-test("grants add to one person's limit of one meter until they expire", () => {
+test("grants add to one person's limit of one meter until they expire, and stay in their history 30 days after", () => {
   let t = 10 * DAY;
   const grants: QuotaGrant[] = [
     { id: "g1", type: "pol/grant", by: CITY, key: "k1", at: t, to: ANN, service: "ai", meter: "tokens", amount: 500, until: t + 2 * DAY },
@@ -108,6 +108,10 @@ test("grants add to one person's limit of one meter until they expire", () => {
   meter.take(ANN, 550);
   t += 3 * DAY;
   expect(meter.limit(ANN)).toBe(100);
+  expect(quota.person(ANN).meters[0]).toMatchObject({ limit: 100, granted: 0 });
+  expect(quota.person(ANN).grants.map((g) => g.id)).toEqual(["g1"]);
+  expect(quota.overview().grants).toBe(0);
+  t += 29 * DAY;
   expect(quota.person(ANN).grants).toEqual([]);
 });
 

@@ -1,4 +1,4 @@
-import type { Meter, MeterSource, MeterSpec, QuotaGrant } from "@pol/svc-kit";
+import { type Meter, type MeterSource, type MeterSpec, QUOTA_GRANT_HISTORY_MS, type QuotaGrant } from "@pol/svc-kit";
 import type { ActiveGrantPurse, CityOverviewReport, LedgerBook } from "./ledger.ts";
 import type { ZutalkMeters, ZutalkServiceConfig } from "./provider.ts";
 
@@ -49,7 +49,7 @@ export function moneySource(ledger: LedgerBook, grants: (now: number) => readonl
       return r ? r.liveMicros + r.asyncMicros : 0;
     },
     grants(now): QuotaGrant[] {
-      return grants(now).map((g) => ({
+      return grants(now - QUOTA_GRANT_HISTORY_MS).map((g) => ({
         id: g.id,
         type: TALK_GRANT_TYPE,
         by: g.by,
