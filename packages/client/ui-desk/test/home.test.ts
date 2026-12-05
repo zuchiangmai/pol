@@ -10,12 +10,14 @@ import {
   pagesFor,
   screensOf,
   shapesOf,
+  spotOf,
   withOrder,
   withoutPage,
   withoutWidget,
   withPage,
   withSize,
   withWidget,
+  withWidgetAt,
 } from "../src/home.ts";
 import type { WidgetOffer, WidgetShape } from "../src/model.ts";
 
@@ -134,6 +136,34 @@ test("a widget added goes last on its page and off every other, at its size; tak
   const gone = withoutWidget(moved, "plaza/moments");
   expect(pageOf(gone, "plaza/moments")).toBeUndefined();
   expect(gone.pages.find((page) => page.id === "city")).toEqual({ id: "city", widgets: [] });
+});
+
+test("a widget taken off goes back to where it stood at the size it had, last when its page has fewer now, and with its page when that was taken off too", () => {
+  const home: HomeLayout = {
+    pages: [
+      { id: "city", widgets: ["a/1", "a/2", "a/3"], sizes: { "a/2": "wide" } },
+      { id: "share", widgets: [] },
+    ],
+  };
+  const spot = spotOf(home, "a/2");
+  expect(spot).toEqual({ page: "city", at: 1, size: "wide" });
+  expect(spotOf(home, "a/1")).toEqual({ page: "city", at: 0 });
+  expect(spotOf(home, "b/9")).toBeUndefined();
+  if (!spot) return;
+  const gone = withoutWidget(home, "a/2");
+  expect(withWidgetAt(gone, "a/2", spot)).toEqual(home);
+  expect(withWidgetAt(withWidget(gone, "share", "a/2"), "a/2", spot)).toEqual(home);
+  expect(withWidgetAt(withoutWidget(gone, "a/3"), "a/2", { ...spot, at: 5 }).pages[0]).toEqual({
+    id: "city",
+    widgets: ["a/1", "a/2"],
+    sizes: { "a/2": "wide" },
+  });
+  expect(withWidgetAt(withoutPage(gone, "city"), "a/2", spot)).toEqual({
+    pages: [
+      { id: "share", widgets: [] },
+      { id: "city", widgets: ["a/2"], sizes: { "a/2": "wide" } },
+    ],
+  });
 });
 
 test("dragged widgets take the places of those they passed, and one this person does not see keeps its own", () => {
