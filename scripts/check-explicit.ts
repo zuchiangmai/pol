@@ -39,7 +39,16 @@ const CLIENT_ENTRY_EXPORTS: ReadonlySet<string> = new Set(["name", "inject", "Co
 const ALLOWED_SETTLED_RECEIVERS: ReadonlySet<string> = new Set(["city", "services", "cities"]);
 const INLINE_UNIT_CALLEES: ReadonlySet<string> = new Set(["sliceUnit", "allUnit"]);
 const GENERIC_UNIT_PARAMS: ReadonlySet<string> = new Set(["unit", "u", "sliceUnit", "allUnit"]);
-const AMBIENT_GLOBALS: ReadonlySet<string> = new Set(["fetch", "indexedDB", "document"]);
+const AMBIENT_GLOBALS: ReadonlySet<string> = new Set([
+  "fetch",
+  "indexedDB",
+  "document",
+  "localStorage",
+  "sessionStorage",
+  "crypto",
+  "setTimeout",
+  "setInterval",
+]);
 const GLOBAL_ROOTS: ReadonlySet<string> = new Set(["globalThis", "window", "self"]);
 const TS_EXPR_WRAPPERS: ReadonlySet<string> = new Set([
   "TSAsExpression",
@@ -51,7 +60,18 @@ const TS_EXPR_WRAPPERS: ReadonlySet<string> = new Set([
 
 /** Ambient browser capability reference caught inside a workshop object layer (`market/<app>/src/`, excluding `src/client/`). */
 export interface MarketAmbientHit {
-  readonly target: "fetch" | "indexedDB" | "document" | "navigator.storage";
+  readonly target:
+    | "fetch"
+    | "indexedDB"
+    | "document"
+    | "localStorage"
+    | "sessionStorage"
+    | "crypto"
+    | "setTimeout"
+    | "setInterval"
+    | "navigator.storage"
+    | "Date.now"
+    | "Math.random";
   readonly line: number;
   readonly col: number;
 }
@@ -361,7 +381,7 @@ function objectPatternKeyName(prop: AstNode): string | undefined {
   return staticStringValue(key);
 }
 
-/** Detect ambient `fetch`, `indexedDB`, `document`, and `navigator.storage` references via AST. */
+/** Detect ambient browser/clock/random globals in workshop object layers via AST. */
 export function findMarketAmbientAccess(text: string, path?: string): MarketAmbientHit[] {
   const ast = safeParse(text, path);
   if (!ast) return [];
@@ -385,7 +405,7 @@ export function findMarketAmbientAccess(text: string, path?: string): MarketAmbi
       if (isPatternBindingIdentifier(node, ancestors)) return;
       const shadowed = boundNamesAt(ast, ancestors, imported);
       if (shadowed.has(node.name as string)) return;
-      addHit(node.name as "fetch" | "indexedDB" | "document", node.start);
+      addHit(node.name as MarketAmbientHit["target"], node.start);
       return;
     }
     if (node.type === "MemberExpression") {
@@ -393,11 +413,28 @@ export function findMarketAmbientAccess(text: string, path?: string): MarketAmbi
       if (!prop) return;
       const shadowed = boundNamesAt(ast, ancestors, imported);
       if (AMBIENT_GLOBALS.has(prop) && isGlobalRootExpr(node.object, shadowed)) {
-        addHit(prop as "fetch" | "indexedDB" | "document", node.start);
+        addHit(prop as MarketAmbientHit["target"], node.start);
         return;
       }
       if (prop === "storage" && isNavigatorExpr(node.object, shadowed)) {
         addHit("navigator.storage", node.start);
+        return;
+      }
+      const obj = unwrapExpr(node.object);
+      if (
+        prop === "now" &&
+        ((obj?.type === "Identifier" && obj.name === "Date" && !shadowed.has("Date")) ||
+          (obj?.type === "MemberExpression" && memberPropName(obj) === "Date" && isGlobalRootExpr(obj.object, shadowed)))
+      ) {
+        addHit("Date.now", node.start);
+        return;
+      }
+      if (
+        prop === "random" &&
+        ((obj?.type === "Identifier" && obj.name === "Math" && !shadowed.has("Math")) ||
+          (obj?.type === "MemberExpression" && memberPropName(obj) === "Math" && isGlobalRootExpr(obj.object, shadowed)))
+      ) {
+        addHit("Math.random", node.start);
         return;
       }
     }
@@ -413,7 +450,7 @@ export function findMarketAmbientAccess(text: string, path?: string): MarketAmbi
         if (!prop) continue;
         const name = objectPatternKeyName(prop);
         if (fromGlobal && name && AMBIENT_GLOBALS.has(name)) {
-          addHit(name as "fetch" | "indexedDB" | "document", prop.start);
+          addHit(name as MarketAmbientHit["target"], prop.start);
         } else if (fromNav && name === "storage") {
           addHit("navigator.storage", prop.start);
         }

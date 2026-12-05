@@ -24,9 +24,9 @@ function fixtureRepo(files: Record<string, string>): string {
 }
 
 describe("check-features structured feature map gate", () => {
-  test("detects missing or drifted feature-map entries with Fix guidance and passes once synced", () => {
+  test("detects missing or drifted feature-map entries and missing main/client bundle wiring with Fix guidance", () => {
     const root = fixtureRepo({
-      "packages/bundle-page/src/modules.ts": `export const pageModules = { "@pol-market/board/client": () => import("@pol-market/board/client") };`,
+      "packages/bundle-page/src/modules.ts": `export const pageModules = { "@pol-market/board": () => import("@pol-market/board"), "@pol-market/board/client": () => import("@pol-market/board/client") };`,
       "packages/client/ui-desk/package.json": JSON.stringify({ name: "@pol/ui-desk" }),
       "packages/client/ui-desk/src/index.ts": `export function apply(ctx: any) { ctx.layout.page({ key: "home", exact: ["/"] }); ctx.slots.register({ name: "main", key: "home" }, null); }`,
       "market/board/package.json": JSON.stringify({
@@ -42,6 +42,17 @@ describe("check-features structured feature map gate", () => {
     expect(checkFeatures(root, true)).toEqual([]);
     expect(checkFeatures(root, false)).toEqual([]);
 
+    writeFileSync(
+      join(root, "packages/bundle-page/src/modules.ts"),
+      `export const pageModules = { "@pol-market/board/client": () => import("@pol-market/board/client") };`,
+    );
+    const unwiredMain = checkFeatures(root, false);
+    expect(unwiredMain.some((p) => p.includes("dual-surface app main module is not registered") && p.includes("Fix:"))).toBe(true);
+
+    writeFileSync(
+      join(root, "packages/bundle-page/src/modules.ts"),
+      `export const pageModules = { "@pol-market/board": () => import("@pol-market/board"), "@pol-market/board/client": () => import("@pol-market/board/client") };`,
+    );
     writeFileSync(
       join(root, "market/board/package.json"),
       JSON.stringify({

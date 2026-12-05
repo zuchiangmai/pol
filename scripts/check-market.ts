@@ -1,14 +1,60 @@
 import { isModel, type Model } from "@pol/app-kit";
 import { evaluateBundle } from "@pol/boot/sandbox";
+import { CATEGORIES, COLORS, RESERVED_NAMES } from "@pol/contract/market";
 import { APP_ART, APP_ICONS, AUDIENCES, MARKET_SHARED, manifestOf } from "@pol/device";
 import { type AppModule, start } from "../packages/app-kit/src/testing.ts";
 import { POL_TYPES, type TypeDecl, typeTable } from "../packages/app-kit/src/types.ts";
-import { buildAll } from "./build-market.ts";
-
-const built = await buildAll(process.argv.slice(2));
+import { type Built, buildAll } from "./build-market.ts";
 
 const TEST_CITY = "did:zu:city";
 const TEST_ME = "did:zu:me";
+const SUMMARY_MAX_CHARS = 40;
+
+/** Extract required `svc.*` service names declared outside `inject.optional`. */
+export function requiredCityServicesOf(inject: unknown): string[] {
+  const req = Array.isArray(inject)
+    ? inject
+    : inject !== null && typeof inject === "object"
+      ? "required" in inject || "optional" in inject
+        ? Array.isArray((inject as { required?: unknown }).required)
+          ? (inject as { required: unknown[] }).required
+          : []
+        : Object.entries(inject as Record<string, unknown>)
+            .filter(([, cfg]) => !(typeof cfg === "object" && cfg !== null && (cfg as { required?: unknown }).required === false))
+            .map(([name]) => name)
+      : [];
+  return req.filter((name): name is string => typeof name === "string" && name.startsWith("svc."));
+}
+
+/** Validate static workshop manifest fields and optional-only `svc.*` injection rules. */
+export function checkMarketManifest(
+  app: Pick<Built, "name" | "title" | "summary" | "category" | "icon" | "color" | "for">,
+  inject: unknown,
+): string[] {
+  const problems: string[] = [];
+  if (!/^[a-z][a-z0-9-]{0,31}$/.test(app.name)) problems.push(`"${app.name}" is not a short name`);
+  if (RESERVED_NAMES.has(app.name)) problems.push(`"${app.name}" is in RESERVED_NAMES and cannot be a workshop app short name`);
+  if (app.title === "" || app.summary === "") problems.push("package.json pol needs a title and a summary");
+  if ([...app.summary].length > SUMMARY_MAX_CHARS) {
+    problems.push(`summary has ${[...app.summary].length} chars; maximum is ${SUMMARY_MAX_CHARS}`);
+  }
+  if (!(CATEGORIES as readonly string[]).includes(app.category)) {
+    problems.push(`category "${app.category}" is not one of ${CATEGORIES.join(", ")}`);
+  }
+  if (!(COLORS as readonly string[]).includes(app.color)) {
+    problems.push(`color "${app.color}" is not one of ${COLORS.join(", ")}`);
+  }
+  if (![...APP_ICONS, ...APP_ART].includes(app.icon as (typeof APP_ICONS)[number])) {
+    problems.push(`"${app.icon}" is not one of the page's icons or pictures`);
+  }
+  const unknown = app.for.filter((kind) => !(AUDIENCES as readonly string[]).includes(kind));
+  if (unknown.length > 0) problems.push(`"for" names ${unknown.join(", ")}, not one of ${AUDIENCES.join(", ")}`);
+  const reqSvc = requiredCityServicesOf(inject);
+  if (reqSvc.length > 0) {
+    problems.push(`declares required host service(s) [${reqSvc.join(", ")}]; move svc.* to inject.optional so the app boots offline`);
+  }
+  return problems;
+}
 
 function assertModelReady(appName: string, model: Model, options: { readonly allowEmptyMe?: boolean } = {}): void {
   const entries = Object.entries(model.sources);
@@ -48,119 +94,120 @@ function assertModelReady(appName: string, model: Model, options: { readonly all
   }
 }
 
-let failed = 0;
-const whole = process.argv.length <= 2;
-const declared: Record<string, readonly TypeDecl[]> = { pol: POL_TYPES };
-for (const app of built) {
+async function runCli(): Promise<void> {
+  const built = await buildAll(process.argv.slice(2));
+  let failed = 0;
+  const whole = process.argv.length <= 2;
+  const declared: Record<string, readonly TypeDecl[]> = { pol: POL_TYPES };
+  for (const app of built) {
+    try {
+      declared[app.name] = manifestOf(app.code).types as TypeDecl[];
+    } catch {}
+  }
+  let table: ReturnType<typeof typeTable> | undefined;
   try {
-    declared[app.name] = manifestOf(app.code).types as TypeDecl[];
-  } catch {}
-}
-let table: ReturnType<typeof typeTable> | undefined;
-try {
-  table = typeTable(declared);
-} catch (err) {
-  failed += 1;
-  console.error(`BAD types: ${err instanceof Error ? err.message : String(err)}`);
-}
-
-for (const app of built) {
-  try {
-    if (!/^[a-z][a-z0-9-]{0,31}$/.test(app.name)) throw new Error(`"${app.name}" is not a short name`);
-    if (app.title === "" || app.summary === "") throw new Error("package.json pol needs a title and a summary");
-    if (![...APP_ICONS, ...APP_ART].includes(app.icon as (typeof APP_ICONS)[number])) {
-      throw new Error(`"${app.icon}" is not one of the page's icons or pictures`);
-    }
-    const unknown = app.for.filter((kind) => !(AUDIENCES as readonly string[]).includes(kind));
-    if (unknown.length > 0) throw new Error(`"for" names ${unknown.join(", ")}, not one of ${AUDIENCES.join(", ")}`);
-
-    const manifest = manifestOf(app.code);
-    const exports = evaluateBundle(app.name, app.code, { shared: MARKET_SHARED, print: () => {} }) as AppModule;
-
-    const device = start(exports, { me: TEST_ME, city: TEST_CITY, roles: ["coordinator"], offline: true, hangHost: true });
-    device.seed(TEST_CITY, {
-      type: "city/role",
-      key: "boot-coord",
-      to: TEST_CITY,
-      body: { who: TEST_ME, kind: "coordinator", ok: true },
-    });
-    device.seed(TEST_CITY, {
-      type: "city/role",
-      key: "boot-res",
-      to: TEST_CITY,
-      body: { who: TEST_ME, kind: "resident", ok: true },
-    });
-    const handed = device.allShown().find((s) => s.view === app.name);
-
-    if (handed && isModel(handed.api)) {
-      const model = handed.api;
-      await device.settle();
-      assertModelReady(app.name, model);
-      if (app.name === "archive") {
-        const arc = model as Model & {
-          newChannel(title: string): Promise<string>;
-          addItem(
-            chanId: string,
-            item: {
-              readonly kind: "image";
-              readonly picture: { readonly bytes: Uint8Array; readonly type: string; readonly w: number; readonly h: number };
-            },
-          ): Promise<string>;
-        };
-        const chanId = await arc.newChannel("Gate");
-        await arc.addItem(chanId, {
-          kind: "image",
-          picture: { bytes: new Uint8Array([137, 80, 78, 71]), type: "image/png", w: 2, h: 2 },
-        });
-        if (device.records("arc/file").length !== 1) {
-          throw new Error("archive failed to write an image arc/file across compartment boundary while offline");
-        }
-      }
-      device.online(true);
-      await device.settle();
-      assertModelReady(app.name, model);
-    } else {
-      await device.open();
-      const text = await device.text();
-      if (text === "") throw new Error("its first page is empty");
-      device.online(true);
-      await device.text();
-    }
-
-    device.dispose();
-    if (device.activeUnits() !== 0) {
-      throw new Error(`leaked ${device.activeUnits()} projection unit(s) after fiber dispose`);
-    }
-    if (device.allShown().length !== 0) {
-      throw new Error(`leaked ${device.allShown().length} shown view(s) after fiber dispose`);
-    }
-
-    const cold = start(exports, { me: "", resident: false, residents: [], cityLoaded: false, offline: true, hangHost: true });
-    await cold.settle();
-    const coldHanded = cold.allShown().find((s) => s.view === app.name);
-    if (coldHanded && isModel(coldHanded.api)) {
-      assertModelReady(app.name, coldHanded.api, { allowEmptyMe: true });
-    }
-    cold.dispose();
-    if (cold.activeUnits() !== 0 || cold.allShown().length !== 0) {
-      throw new Error("leaked projection units or views on cold-start visitor dispose");
-    }
-
-    const types = (manifest.grants as { keys?: { types?: string[] } }).keys?.types ?? [];
-    const data = (manifest.grants as { data?: { read?: string[]; write?: string[] } }).data ?? {};
-    if (whole && table) {
-      const undeclared = [...new Set([...types, ...(data.read ?? []), ...(data.write ?? [])])].filter((type) => !table?.has(type));
-      if (undeclared.length > 0) throw new Error(`is granted ${undeclared.join(", ")}, which no app declares (src/types.ts)`);
-      const wrong = [...new Set([...(data.read ?? []), ...(data.write ?? [])])].filter((type) => {
-        const reach = table?.get(type)?.reach;
-        return reach !== "device" && reach !== "self";
-      });
-      if (wrong.length > 0) throw new Error(`keeps ${wrong.join(", ")} on the device or sealed to the person, declared otherwise`);
-    }
-    console.log(`ok  ${app.name.padEnd(12)} ${app.version}`);
+    table = typeTable(declared);
   } catch (err) {
     failed += 1;
-    console.error(`BAD ${app.name}: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`BAD types: ${err instanceof Error ? err.message : String(err)}`);
   }
+
+  for (const app of built) {
+    try {
+      const manifest = manifestOf(app.code);
+      const exports = evaluateBundle(app.name, app.code, { shared: MARKET_SHARED, print: () => {} }) as AppModule & { inject?: unknown };
+      const manifestProblems = checkMarketManifest(app, exports.inject);
+      if (manifestProblems.length > 0) throw new Error(manifestProblems.join("; "));
+
+      const device = start(exports, { me: TEST_ME, city: TEST_CITY, roles: ["coordinator"], offline: true, hangHost: true });
+      device.seed(TEST_CITY, {
+        type: "city/role",
+        key: "boot-coord",
+        to: TEST_CITY,
+        body: { who: TEST_ME, kind: "coordinator", ok: true },
+      });
+      device.seed(TEST_CITY, {
+        type: "city/role",
+        key: "boot-res",
+        to: TEST_CITY,
+        body: { who: TEST_ME, kind: "resident", ok: true },
+      });
+      const handed = device.allShown().find((s) => s.view === app.name);
+
+      if (handed && isModel(handed.api)) {
+        const model = handed.api;
+        await device.settle();
+        assertModelReady(app.name, model);
+        if (app.name === "archive") {
+          const arc = model as Model & {
+            newChannel(title: string): Promise<string>;
+            addItem(
+              chanId: string,
+              item: {
+                readonly kind: "image";
+                readonly picture: { readonly bytes: Uint8Array; readonly type: string; readonly w: number; readonly h: number };
+              },
+            ): Promise<string>;
+          };
+          const chanId = await arc.newChannel("Gate");
+          await arc.addItem(chanId, {
+            kind: "image",
+            picture: { bytes: new Uint8Array([137, 80, 78, 71]), type: "image/png", w: 2, h: 2 },
+          });
+          if (device.records("arc/file").length !== 1) {
+            throw new Error("archive failed to write an image arc/file across compartment boundary while offline");
+          }
+        }
+        device.online(true);
+        await device.settle();
+        assertModelReady(app.name, model);
+      } else {
+        await device.open();
+        const text = await device.text();
+        if (text === "") throw new Error("its first page is empty");
+        device.online(true);
+        await device.text();
+      }
+
+      device.dispose();
+      if (device.activeUnits() !== 0) {
+        throw new Error(`leaked ${device.activeUnits()} projection unit(s) after fiber dispose`);
+      }
+      if (device.allShown().length !== 0) {
+        throw new Error(`leaked ${device.allShown().length} shown view(s) after fiber dispose`);
+      }
+
+      const cold = start(exports, { me: "", resident: false, residents: [], cityLoaded: false, offline: true, hangHost: true });
+      await cold.settle();
+      const coldHanded = cold.allShown().find((s) => s.view === app.name);
+      if (coldHanded && isModel(coldHanded.api)) {
+        assertModelReady(app.name, coldHanded.api, { allowEmptyMe: true });
+      }
+      cold.dispose();
+      if (cold.activeUnits() !== 0 || cold.allShown().length !== 0) {
+        throw new Error("leaked projection units or views on cold-start visitor dispose");
+      }
+
+      const types = (manifest.grants as { keys?: { types?: string[] } }).keys?.types ?? [];
+      const data = (manifest.grants as { data?: { read?: string[]; write?: string[] } }).data ?? {};
+      if (whole && table) {
+        const undeclared = [...new Set([...types, ...(data.read ?? []), ...(data.write ?? [])])].filter((type) => !table?.has(type));
+        if (undeclared.length > 0) throw new Error(`is granted ${undeclared.join(", ")}, which no app declares (src/types.ts)`);
+        const wrong = [...new Set([...(data.read ?? []), ...(data.write ?? [])])].filter((type) => {
+          const reach = table?.get(type)?.reach;
+          return reach !== "device" && reach !== "self";
+        });
+        if (wrong.length > 0) throw new Error(`keeps ${wrong.join(", ")} on the device or sealed to the person, declared otherwise`);
+      }
+      console.log(`ok  ${app.name.padEnd(12)} ${app.version}`);
+    } catch (err) {
+      failed += 1;
+      console.error(`BAD ${app.name}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  if (failed > 0) process.exit(1);
 }
-if (failed > 0) process.exit(1);
+
+if (import.meta.main) {
+  await runCli();
+}

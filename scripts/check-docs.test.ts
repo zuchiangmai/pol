@@ -44,13 +44,23 @@ test("real pol repository passes checkDocs with zero violations", () => {
   expect(checkDocs(root)).toEqual([]);
 });
 
-test("checkDocs catches diverged CLAUDE.md, broken links/anchors, dead inline paths, tombstones, and set drift", () => {
+test("checkDocs catches diverged CLAUDE.md, broken links/anchors, dead inline paths, tombstones, bad skill frontmatter, and unwired check:* scripts", () => {
   const dir = seedMinimalRepo();
   try {
     expect(checkDocs(dir)).toEqual([]);
 
     writeFileSync(join(dir, "CLAUDE.md"), "# Diverged copy\n");
-    writeFileSync(join(dir, "scripts/check-ui-exempt.json"), "[]\n");
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "fixture",
+        scripts: {
+          "verify:static": "npm run check:docs",
+          "check:docs": "node scripts/check-docs.ts",
+          "check:unwired": "node scripts/check-docs.ts",
+        },
+      }),
+    );
     writeFileSync(
       join(dir, "docs/guide.md"),
       [
@@ -79,9 +89,8 @@ test("checkDocs catches diverged CLAUDE.md, broken links/anchors, dead inline pa
     expect(hits.filter((h) => h.rule === "doc-link")).toHaveLength(2);
     expect(hits.some((h) => h.rule === "tombstone-term" && h.message.includes("UiService"))).toBe(true);
     expect(hits.some((h) => h.rule === "tombstone-term" && h.message.includes("ctx.ui."))).toBe(true);
-    expect(hits.some((h) => h.message.includes("check-ui-exempt.json") && h.file === "AGENTS.md")).toBe(true);
-    expect(hits.some((h) => h.message.includes("check-ui-exempt.json") && h.file === "CONTRIBUTING.md")).toBe(true);
-    expect(hits.some((h) => h.message.includes("unlisted-skill"))).toBe(true);
+    expect(hits.some((h) => h.message.includes("check:unwired") && h.file === "package.json")).toBe(true);
+    expect(hits.some((h) => h.file.includes("unlisted-skill") && h.message.includes("frontmatter"))).toBe(true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

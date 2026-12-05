@@ -205,19 +205,23 @@ function discoverShellFeatures(root: string): ShellFeature[] {
   return features.sort((a, b) => (a.package < b.package ? -1 : a.package > b.package ? 1 : a.source.localeCompare(b.source)));
 }
 
-function discoverBundledClients(root: string): Set<string> {
+function discoverBundledModules(root: string): { readonly main: Set<string>; readonly client: Set<string> } {
   const modPath = join(root, "packages/bundle-page/src/modules.ts");
-  const out = new Set<string>();
-  if (!statSync(modPath, { throwIfNoEntry: false })?.isFile()) return out;
+  const main = new Set<string>();
+  const client = new Set<string>();
+  if (!statSync(modPath, { throwIfNoEntry: false })?.isFile()) return { main, client };
   const ast = parseModule(readFileSync(modPath, "utf8"), "packages/bundle-page/src/modules.ts");
   walkAst(ast, (node) => {
     if (node.type !== "Property") return;
     const key = staticStringValue(node.key);
-    if (key?.startsWith("@pol-market/") && key.endsWith("/client")) {
-      out.add(key.slice("@pol-market/".length, -"/client".length));
+    if (!key?.startsWith("@pol-market/")) return;
+    if (key.endsWith("/client")) {
+      client.add(key.slice("@pol-market/".length, -"/client".length));
+    } else {
+      main.add(key.slice("@pol-market/".length));
     }
   });
-  return out;
+  return { main, client };
 }
 
 function loadEnPack(root: string): EnPack {
@@ -235,7 +239,7 @@ function resolveEnText(pack: EnPack, domain: string, src: string, ctx: string): 
 function discoverAppFeatures(root: string): AppFeature[] {
   const marketDir = join(root, "market");
   if (!statSync(marketDir, { throwIfNoEntry: false })?.isDirectory()) return [];
-  const bundled = discoverBundledClients(root);
+  const bundled = discoverBundledModules(root);
   const enPack = loadEnPack(root);
   const apps: AppFeature[] = [];
   for (const sub of readdirSync(marketDir).sort()) {
@@ -264,7 +268,7 @@ function discoverAppFeatures(root: string): AppFeature[] {
       category: CATEGORY_EN[rawCategory] ?? rawCategory,
       audience: [...(raw.pol.for ?? ["resident"])],
       defaultInstalled: raw.pol.default === true,
-      bundledClient: bundled.has(id),
+      bundledClient: bundled.client.has(id),
       offlineReady: true,
     });
   }
@@ -326,10 +330,16 @@ export function check(root: string, write = false): string[] {
     }
   }
 
+  const bundled = discoverBundledModules(root);
   const actualApps = new Map((actual.apps ?? []).map((a) => [a.id, a]));
   const expectedApps = new Map(expected.apps.map((a) => [a.id, a]));
   for (const [id, exp] of expectedApps) {
     const hasClientDir = statSync(join(root, `market/${id}/src/client/index.ts`), { throwIfNoEntry: false })?.isFile() === true;
+    if (hasClientDir && !bundled.main.has(id)) {
+      problems.push(
+        `market/${id}/src/index.ts: dual-surface app main module is not registered in packages/bundle-page/src/modules.ts — Fix: add "@pol-market/${id}" to pageModules`,
+      );
+    }
     if (hasClientDir && !exp.bundledClient) {
       problems.push(
         `market/${id}/src/client/index.ts: client plugin is not registered in packages/bundle-page/src/modules.ts — Fix: add "@pol-market/${id}/client" to pageModules`,
