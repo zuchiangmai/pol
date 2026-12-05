@@ -1,10 +1,10 @@
 import { field, fields } from "@pol/boot/config";
 import { decode } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import { LinkError, type NextStep, sentenceOf, stepOf, wordOfStatus } from "./link-error.ts";
+import { LinkError, type NextStep, SERVICE_FULL, sentenceOf, serviceSentenceOf, stepOf, wordOfStatus } from "./link-error.ts";
 import { VERSION } from "./version.ts";
 
-export { LinkError, type NextStep, sentenceOf, stepOf, wordOfStatus };
+export { LinkError, type NextStep, SERVICE_FULL, sentenceOf, serviceSentenceOf, stepOf, wordOfStatus };
 
 declare module "cordis" {
   interface Context {
