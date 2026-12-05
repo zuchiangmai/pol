@@ -900,6 +900,38 @@ test("a coordinator manages city social accounts in Embassy: one-time Connect Li
   );
 });
 
+test("a platform the host has not answered for is not read yet, and keeps the accounts it had when a later read fails", async () => {
+  let xUp = false;
+  const xAccounts = [{ id: "x-org-1", handle: "zuchiangmai", name: "ZuChiangMai", owner: "city", broken: false }];
+  const bskyAccounts = [
+    { id: "did:plc:zuchiangmai", handle: "zuchiangmai.bsky.social", name: "ZuChiangMai", owner: "city", broken: false },
+  ];
+  const svc =
+    (list: readonly ValueMap[], up: () => boolean): FakeService =>
+    async (call) => {
+      if (call !== "state") return {};
+      if (!up()) throw new Error("unreachable");
+      return { on: false, broken: false, authKind: "oauth", queued: 0, accounts: list.map((a) => ({ ...a })) };
+    };
+  const device = start(embassy, { me: ADA, services: { x: svc(xAccounts, () => xUp), bsky: svc(bskyAccounts, () => true) } });
+  chained(device).resident(ADA, "coordinator");
+  const api = await apiOf(device);
+  await settle();
+
+  expect(api.now().socialRead).toEqual(["bsky"]);
+  expect(api.now().socialAccounts?.map((a) => a.id)).toEqual(["did:plc:zuchiangmai"]);
+
+  xUp = true;
+  await api.connectSocialAccount("bsky", { secret: "app-pw" });
+  expect(api.now().socialRead).toEqual(["x", "bsky"]);
+  expect(api.now().socialAccounts?.map((a) => a.id)).toEqual(["x-org-1", "did:plc:zuchiangmai"]);
+
+  xUp = false;
+  await api.connectSocialAccount("bsky", { secret: "app-pw" });
+  expect(api.now().socialRead).toEqual(["x", "bsky"]);
+  expect(api.now().socialAccounts?.map((a) => a.id)).toEqual(["x-org-1", "did:plc:zuchiangmai"]);
+});
+
 test("a coordinator groups the city's accounts into peer entities, and who may post is set account by account, offline too", async () => {
   const accounts = [
     { id: "x-4seas", handle: "4seas", name: "4seas", owner: "city", broken: false },

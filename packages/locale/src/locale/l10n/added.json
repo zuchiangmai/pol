@@ -3155,6 +3155,15 @@
     },
     {
       "s": "This name is already reserved."
+    },
+    {
+      "s": "Loading…"
+    },
+    {
+      "s": "Instagram connects through Facebook: sign in with the Facebook account that manages the organization’s Page, then choose the Page and its Instagram professional account. Or send a one-time connect link for the account holder to authorize."
+    },
+    {
+      "s": "Open Facebook in this browser to choose the Page and its Instagram account"
     }
   ],
   "health": [

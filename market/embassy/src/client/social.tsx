@@ -8,6 +8,7 @@ import { Card, Face, Head, Ico, SOCIAL_NAMES, SOCIAL_ORDER } from "./parts.tsx";
 const NO_ACCOUNTS: NonNullable<Embassy["socialAccounts"]> = [];
 const NO_GRANTS: NonNullable<Embassy["socialGrants"]> = [];
 const NO_ENTITIES: NonNullable<Embassy["socialEntities"]> = [];
+const NO_PLATFORMS: NonNullable<Embassy["socialRead"]> = [];
 
 const EntityMark = ({ entity, size = 28 }: { readonly entity: Pick<EmbassySocialEntity, "key">; readonly size?: number }): ReactNode => (
   <Face id={`entity:${entity.key}`} size={size} />
@@ -20,6 +21,7 @@ const sameAccount = (a: { readonly platform: string; readonly account: string },
 export function SocialPage({ desk }: { readonly desk: Desk }): ReactNode {
   const { t, open, props, closed } = desk;
   const accounts = props.useEmbassy((s) => s.socialAccounts ?? NO_ACCOUNTS);
+  const read = props.useEmbassy((s) => s.socialRead ?? NO_PLATFORMS);
   const entities = props.useEmbassy((s) => s.socialEntities ?? NO_ENTITIES);
   const loose = accounts.filter((a) => !entities.some((e) => e.accounts.some((x) => sameAccount(x, a))));
   return (
@@ -80,6 +82,10 @@ export function SocialPage({ desk }: { readonly desk: Desk }): ReactNode {
                           <td key={p}>
                             {account ? (
                               <AccountCell t={t} account={account} closed={closed} open={() => open({ kind: "socialAccount", account })} />
+                            ) : ref && !read.includes(p) ? (
+                              <span className="em-matrix-none" data-social-loading="">
+                                {t("Loading…")}
+                              </span>
                             ) : ref ? (
                               <span className="em-matrix-none">
                                 {t("No longer bound", { $ctx: "The entity remembers an account that this city has unbound" })}
@@ -185,6 +191,7 @@ function AccountCell({
 function EntityAccessCard({ desk, entity }: { readonly desk: Desk; readonly entity: EmbassySocialEntity }): ReactNode {
   const { t, names, open, props, closed } = desk;
   const accounts = props.useEmbassy((s) => s.socialAccounts ?? NO_ACCOUNTS);
+  const read = props.useEmbassy((s) => s.socialRead ?? NO_PLATFORMS);
   const grants = props.useEmbassy((s) => s.socialGrants ?? NO_GRANTS);
   const rows = SOCIAL_ORDER.flatMap((platform) => {
     const ref = entity.accounts.find((a) => a.platform === platform);
@@ -215,7 +222,9 @@ function EntityAccessCard({ desk, entity }: { readonly desk: Desk; readonly enti
                       {`${SOCIAL_NAMES[ref.platform]} · `}
                       {account
                         ? `@${account.handle || account.name}`
-                        : t("No longer bound", { $ctx: "The entity remembers an account that this city has unbound" })}
+                        : read.includes(ref.platform)
+                          ? t("No longer bound", { $ctx: "The entity remembers an account that this city has unbound" })
+                          : t("Loading…")}
                     </b>
                     <span className="m em-key-facts">
                       {sharedTo.length ? t("Coordinators and {who} can publish", { who: fmt.list(sharedTo) }) : t("Coordinators only")}

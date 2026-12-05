@@ -342,6 +342,11 @@ export interface Embassy {
   readonly switches?: readonly EmbassySwitch[];
   /** Organization social accounts held by the city on its host, as read by a coordinator; optional on older bundles. */
   readonly socialAccounts?: readonly EmbassySocialAccount[];
+  /**
+   * The platforms whose city accounts the host has told this coordinator; an entity's account on any other platform is
+   * not yet known, so it does not read as unbound. Optional on older bundles.
+   */
+  readonly socialRead?: readonly SocialPlatform[];
   /** Active organization social account grants signed by coordinators (`social/grant`); optional on older bundles. */
   readonly socialGrants?: readonly EmbassySocialGrant[];
   /** The city's posting entities, oldest first, as read by a coordinator; optional on older bundles. */

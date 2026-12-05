@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { appKeyMissing } from "../src/app-keys.ts";
+import { appKeyMissing, insSignInVia } from "../src/app-keys.ts";
 import type { EmbassyAppKey } from "../src/model.ts";
 
 const key = (name: string, set: boolean): EmbassyAppKey => ({ name, set, from: set ? "city" : "" });
@@ -24,4 +24,12 @@ test("other platforms need every part, and keys not yet read never block", () =>
   expect(appKeyMissing("x", { x: [] })).toBe(true);
   expect(appKeyMissing("ins", undefined)).toBe(false);
   expect(appKeyMissing("threads", { fb: fbSet })).toBe(false);
+});
+
+test("Instagram signs in on its own page only with its own App ID and secret and no Config ID, as svc-social does", () => {
+  expect(insSignInVia({ ins: [key("configId", false), key("appId", true), key("appSecret", true)], fb: fbSet })).toBe("instagram");
+  expect(insSignInVia({ ins: insEmpty, fb: fbSet })).toBe("facebook");
+  expect(insSignInVia({ ins: [key("configId", true), key("appId", true), key("appSecret", true)], fb: fbSet })).toBe("facebook");
+  expect(insSignInVia({ fb: fbSet })).toBeUndefined();
+  expect(insSignInVia(undefined)).toBeUndefined();
 });

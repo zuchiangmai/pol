@@ -23,6 +23,7 @@ export interface Shape {
   readonly socialAccounts?: Embassy["socialAccounts"];
   readonly socialGrants?: Embassy["socialGrants"];
   readonly socialEntities?: Embassy["socialEntities"];
+  readonly socialRead?: Embassy["socialRead"];
   /** The rows being switched now. */
   readonly switching?: ReadonlySet<string>;
   /** Actions and page-side parts in place of the made-up ones. */
@@ -67,6 +68,7 @@ export async function draw({
   socialAccounts,
   socialGrants,
   socialEntities,
+  socialRead,
   switching = new Set(),
   over = {},
 }: Shape = {}): Promise<Drawn> {
@@ -166,7 +168,9 @@ export async function draw({
       return null;
     },
     sub,
-    useEmbassy: hookOf(cell(data.embassy(me, c, keys, settled, services, apps, switches, socialAccounts, socialGrants, socialEntities))),
+    useEmbassy: hookOf(
+      cell(data.embassy(me, c, keys, settled, services, apps, switches, socialAccounts, socialGrants, socialEntities, socialRead)),
+    ),
     useNames: hookOf({ of: data.nameOf, handle: data.handleOf }),
     useProbing: hookOf(new Set<string>() as ReadonlySet<string>),
     useSwitching: hookOf(switching),

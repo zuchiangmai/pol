@@ -2,7 +2,7 @@ import { fmt } from "@pol/ui/helpers";
 import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { appKeyMissing } from "../app-keys.ts";
+import { appKeyMissing, insSignInVia } from "../app-keys.ts";
 import type {
   Embassy,
   EmbassyCity,
@@ -1050,6 +1050,7 @@ function SocialConnectSheet(s: SheetProps & { readonly initialPlatform?: SocialP
   const title = SOCIAL_NAMES[platform];
   const oauth = platform === "x" || platform === "ins" || platform === "fb" || platform === "threads";
   const needsAppKey = oauth && appKeyMissing(platform, s.state.apps);
+  const viaFacebook = platform === "ins" && insSignInVia(s.state.apps) === "facebook";
 
   const startDirect = async (): Promise<void> => {
     if (busy) return;
@@ -1153,15 +1154,23 @@ function SocialConnectSheet(s: SheetProps & { readonly initialPlatform?: SocialP
               ? t(
                   "X’s API does not support X Delegate sub-accounts. If you can sign in to the primary X account, switch to it in your browser and authorize directly; otherwise, send a one-time connect link to the account holder.",
                 )
-              : t(
-                  "Sign in to the organization’s {name} account directly, or send a one-time connect link for the account holder to authorize.",
-                  { name: title },
-                )}
+              : viaFacebook
+                ? t(
+                    "Instagram connects through Facebook: sign in with the Facebook account that manages the organization’s Page, then choose the Page and its Instagram professional account. Or send a one-time connect link for the account holder to authorize.",
+                  )
+                : t(
+                    "Sign in to the organization’s {name} account directly, or send a one-time connect link for the account holder to authorize.",
+                    { name: title },
+                  )}
           </p>
           <div className="em-pick em-social-pick">
             <button type="button" data-k="direct" disabled={busy} onClick={() => void startDirect()}>
               <b>{t("Sign In Directly")}</b>
-              <span>{t("Open {name} in this browser to authorize", { name: title })}</span>
+              <span>
+                {viaFacebook
+                  ? t("Open Facebook in this browser to choose the Page and its Instagram account")
+                  : t("Open {name} in this browser to authorize", { name: title })}
+              </span>
             </button>
             <button type="button" data-k="handoff" disabled={busy} onClick={() => void makeConnectLink()}>
               <b>{t("One-Time Connect Link")}</b>
