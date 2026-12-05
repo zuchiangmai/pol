@@ -632,7 +632,7 @@ test("the home's pages as the person edits them are kept with the desktop's orde
   const home = {
     pages: [
       { id: "events", widgets: ["events/next"], sizes: { "events/next": "medium" } },
-      { id: "mine", widgets: [] },
+      { id: "mine", widgets: [], hidden: true as const },
     ],
   };
   apps.arrangeHome(home);
@@ -648,7 +648,7 @@ test("the home's pages as the person edits them are kept with the desktop's orde
   expect(apps.arrangement()).toMatchObject({ order: [b.id, a.id], home: { pages: [] } });
 });
 
-test("an arrangement read back keeps the home's pages that are pages and the sizes that are words, and has none when it was kept without", () => {
+test("an arrangement read back keeps the home's pages that are pages, the sizes that are words and a page hidden only by true, and has none when it was kept without", () => {
   expect(arrangedOf({ at: 1, order: ["a"] })).toEqual({ at: 1, order: ["a"] });
   expect(
     arrangedOf({
@@ -665,8 +665,8 @@ test("an arrangement read back keeps the home's pages that are pages and the siz
       home: {
         pages: [
           { id: "share", widgets: ["archive/latest"], sizes: { "archive/latest": "row", "plaza/moments": 2 } },
-          { id: "city", widgets: [], sizes: { x: null } },
-          { id: "events", widgets: [], sizes: ["wide"] },
+          { id: "city", widgets: [], sizes: { x: null }, hidden: true },
+          { id: "events", widgets: [], sizes: ["wide"], hidden: "yes" },
         ],
       },
     }),
@@ -676,7 +676,7 @@ test("an arrangement read back keeps the home's pages that are pages and the siz
     home: {
       pages: [
         { id: "share", widgets: ["archive/latest"], sizes: { "archive/latest": "row" } },
-        { id: "city", widgets: [] },
+        { id: "city", widgets: [], hidden: true },
         { id: "events", widgets: [] },
       ],
     },
