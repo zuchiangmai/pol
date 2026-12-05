@@ -44,6 +44,8 @@ export interface VisaPage {
   readonly closed?: number;
   /** The city cannot be reached now (its link is down): what needs its host, such as 申请加入, is not pressed. */
   readonly offline: boolean;
+  /** The name a reserved visa held for this city keeps for the person with its garden, while no one has claimed it. */
+  readonly reserved?: string;
 }
 
 export interface Holder {
@@ -102,8 +104,11 @@ export interface PassportModel {
   };
   /** A code that shows who the person is, and with `city` that they show it for that city. Signed now. */
   code(city: string | undefined): Promise<string>;
-  /** Uses the invitation held for a city: signs the join that carries it. What goes wrong is said on the city's page. */
-  claim(city: string): Promise<void>;
+  /**
+   * Uses the invitation held for a city: signs the join that carries it. A reserved visa is claimed first, and its name
+   * taken unless `keep` keeps the name the person has. What goes wrong is said on the city's page.
+   */
+  claim(city: string, keep?: boolean): Promise<void>;
   /** Asks to join a city; `invitation` is a link or a code, or empty; `note` is an optional self-introduction. */
   ask(city: string, invitation: string, note?: string): Promise<void>;
   /** Takes a scanned or pasted code: an invitation is held on its city's page, a person's code is checked. */

@@ -15,6 +15,7 @@ import { strip } from "./lib/strip.ts";
 import { buildStaticPreview, guessMime, readZip } from "./lib/zip.ts";
 import { GardenPage } from "./page.tsx";
 import { type ReadFace, ReadPage } from "./read.tsx";
+import { type SeatFace, SeatGarden } from "./seat.tsx";
 
 export const inject = ["slots", "model.garden"];
 
@@ -145,6 +146,8 @@ export function apply(ctx: Context): void {
       fillCard: model.fillCard,
       imageFrom: model.imageFrom,
       uploadSite: model.uploadSite,
+      seatSite: model.seatSite,
+      seatCard: model.seatCard,
       keep: model.keep,
       open: model.open,
       again: async (err: unknown): Promise<never> => {
@@ -463,5 +466,18 @@ export function apply(ctx: Context): void {
       },
       ReadPage,
     ),
+  );
+
+  const seatFace: SeatFace = {
+    hooks: { garden: model.sources.garden },
+    async importSite(seat) {
+      const list = await pick(".zip,.html,.htm,application/zip,text/html", false);
+      if (list.length === 0) return;
+      await said.seatSite(seat, await siteFiles(list));
+    },
+    nameCard: said.seatCard,
+  };
+  ctx.slots.inject("embassy.seat", () =>
+    ctx.slots.register({ name: "embassy.seat", id: "garden", order: 0, locale: "garden", inject: () => seatFace }, SeatGarden),
   );
 }

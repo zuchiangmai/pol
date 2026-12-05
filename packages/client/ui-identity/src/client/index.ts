@@ -99,7 +99,7 @@ function lens(box: HTMLElement, onCode: (code: string) => void): () => void {
 interface PassportService {
   standing(): Promise<Standing>;
   ask(note?: string): Promise<Standing>;
-  heldInvite?(city?: string): HeldCityInvite | undefined;
+  heldInvite?(city?: string): (HeldCityInvite & { readonly reserved?: { readonly name: string } }) | undefined;
   claimHeld?(city?: string): Promise<Standing>;
   admission?(city?: string): Promise<"open" | "manual">;
 }
@@ -142,6 +142,8 @@ function register(ctx: Context): void {
   const standing = cell<Standing>("none");
   const heldInvite = cell<HeldCityInvite | null>(null);
   const admitMode = cell<"open" | "manual">("manual");
+  const reserved = cell("");
+  const readReserved = (): void => reserved.set(passport()?.heldInvite?.()?.reserved?.name ?? "");
   const passport = (): PassportService | undefined => ctx.get("passport") as PassportService | undefined;
   const unmountedNewAccount = (): boolean => {
     const booted = identity.bootedDid();
@@ -214,8 +216,10 @@ function register(ctx: Context): void {
         const snap = person.person.getSnapshot();
         if (adding || (snap !== undefined && snap.recovery !== "unsaved")) ready.new.set(true);
         else ready.new.set(false);
+        readReserved();
         void create.opening(adding).then((lead) => {
           if (!still()) return;
+          readReserved();
           if (lead) layout.go(lead === "/new/key" ? "/new/key?join=1" : lead, { replace: true });
           else ready.new.set(true);
         });
@@ -305,7 +309,7 @@ function register(ctx: Context): void {
   const createFace: CreateFace = {
     ...chrome,
     ...net,
-    hooks: { person: person.person, ready: ready.new, ...netHooks },
+    hooks: { person: person.person, ready: ready.new, reserved, ...netHooks },
     isHandle,
     check: create.check,
     make: create.make,

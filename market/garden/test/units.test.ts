@@ -1,5 +1,5 @@
-import { checkUnit, type HeldRecord } from "@pol/app-kit";
-import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
+import { checkUnit, claimCode, type HeldRecord, SEAT_CLAIM_TYPE, seatDid, seatInviteKey, seatKey, seatLock } from "@pol/app-kit";
+import { bodyCid, type Header, INVITE_TYPE, recordCid, sha256, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import { gardenEventsUnit, gardenMaterialsUnit, gardenUnit } from "../src/units.ts";
 
@@ -75,4 +75,53 @@ test("gardenEventsUnit and gardenMaterialsUnit fold order-invariantly", () => {
   const matUnrelated: HeldRecord[] = [held({ to: "did:zu:other", type: "arc/channel", key: "ch2", at: 200, body: { title: "他城" } })];
   const matSlice = checkUnit(matUnit, matRecords, matUnrelated);
   expect(typeof matSlice.resolve).toBe("function");
+});
+
+test("gardenUnit gives a reserved visa's garden to its stand-in, then to whoever claims it", () => {
+  const unit = gardenUnit(CITY);
+  const COORD = "did:zu:coord";
+  const ALICE = "did:zu:alice";
+  const secret = new Uint8Array(32).fill(3);
+  const visa = held({
+    by: COORD,
+    to: CITY,
+    type: INVITE_TYPE,
+    key: seatInviteKey("alice"),
+    at: 100,
+    body: { hash: sha256(secret), seat: seatLock(secret), until: 10_000 },
+  });
+  const seat = visa.cid.toString();
+  const garden: HeldRecord[] = [
+    visa,
+    held({ by: COORD, to: CITY, type: "site/card", key: seatKey(seat, "card"), at: 110, body: { name: "Alice", bio: "", links: [] } }),
+    held({
+      by: COORD,
+      to: CITY,
+      type: "site/index",
+      key: seatKey(seat, "site"),
+      at: 120,
+      body: { kind: "static", root: "index.html", pages: [], cids: [], style: {}, files: {} },
+    }),
+    held({ by: COORD, to: CITY, type: "site/card", key: "card", at: 130, body: { name: "Coord", bio: "", links: [] } }),
+  ];
+  const stranger = [
+    held({ by: ADA, to: CITY, type: "site/card", key: seatKey(seat, "card"), at: 115, body: { name: "Not hers", bio: "", links: [] } }),
+  ];
+
+  const open = checkUnit(unit, garden, []);
+  expect(open.people.get(seatDid(seat))?.card?.body.name).toBe("Alice");
+  expect(open.people.get(seatDid(seat))?.indexes).toHaveLength(1);
+  expect(open.names.get(seatDid(seat))).toBe("alice");
+  expect(open.people.get(COORD)?.card?.body.name).toBe("Coord");
+  expect(checkUnit(unit, [...garden, ...stranger], []).people.get(seatDid(seat))?.card?.body.name).toBe("Alice");
+
+  const claimed = checkUnit(
+    unit,
+    [...garden, held({ by: ALICE, to: CITY, type: SEAT_CLAIM_TYPE, key: seat, at: 200, body: { code: claimCode(secret) } })],
+    [],
+  );
+  expect(claimed.people.has(seatDid(seat))).toBe(false);
+  expect(claimed.people.get(ALICE)?.card?.body.name).toBe("Alice");
+  expect(claimed.people.get(ALICE)?.indexes).toHaveLength(1);
+  expect(claimed.names.get(ALICE)).toBe("alice");
 });

@@ -1,4 +1,17 @@
-import { type AppContext, cell, derive, type KeyedService, localReady, newKey, notYet, type PAGE_SERVICES } from "@pol/app-kit";
+import {
+  type AppContext,
+  cell,
+  derive,
+  type KeyedService,
+  localReady,
+  newKey,
+  notYet,
+  type PAGE_SERVICES,
+  SITE_NAME,
+  seatInviteKey,
+  seatLock,
+  seatPathOf,
+} from "@pol/app-kit";
 import {
   grantKey,
   SOCIAL_ENTITY_NAME_MAX,
@@ -198,6 +211,8 @@ function parseConfigState(raw: Record<string, unknown>): EmbassyConfigState | un
 
 /** Where an invitation's secret is kept on the device that opened it (ctx.data), by the invitation's record key. */
 export const SECRET_TYPE = "embassy/invite";
+/** The garden types the issuer of a reserved visa writes for it, at seat keys (kinds/seat.ts). */
+export const SEAT_SITE_TYPES = ["site/card", "site/page", "site/index"] as const;
 
 const missing = (what: string): Error => notYet(`pol has no ${what} yet`);
 
@@ -295,7 +310,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       read =
         view.did === ""
           ? undefined
-          : cityOf(data.town, data.invites, view.label, ctx.clock.now(), data.card, data.keyChanges, data.elsewhere);
+          : cityOf(data.town, data.invites, view.label, ctx.clock.now(), data.card, data.keyChanges, data.elsewhere, data.seats);
       const who = view.me ?? "";
       const city = read?.city;
       const resident = city !== undefined && who !== "" && city.members.has(who);
@@ -547,6 +562,14 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     await load();
   };
 
+  const keep = async (key: string, header: Parameters<typeof recordCid>[0], secret: Uint8Array): Promise<{ key: string; code: string }> => {
+    const latestSlice = await localReady(slice);
+    const cid = [...latestSlice.keys].find(([, k]) => k === key)?.[0] ?? recordCid(header).toString();
+    await ctx.data.write(SECRET_TYPE, key, { cid, secret: toHex(secret) });
+    await load();
+    return { key: cid, code: `${cid}.${toHex(secret)}` };
+  };
+
   return {
     sources: { embassy },
 
@@ -559,12 +582,27 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       const secret = ctx.random.bytes(32);
       const key = newKey(now, who);
       const header = await ctx.store.write({ type: INVITE_TYPE, key, to: did, body: { hash: sha256(secret) } });
-      const latestSlice = await localReady(slice);
-      const cid = [...latestSlice.keys].find(([, k]) => k === key)?.[0] ?? recordCid(header).toString();
-      const code = `${cid}.${toHex(secret)}`;
-      await ctx.data.write(SECRET_TYPE, key, { cid, secret: toHex(secret) });
-      await load();
-      return { key: cid, code };
+      return keep(key, header, secret);
+    },
+    async seat(name, until) {
+      const { did } = ctx.city.source.getSnapshot();
+      const handle = name.trim().toLowerCase();
+      if (!standing().coordinator) throw new Error("Only coordinators can issue reserved visas.");
+      if (!SITE_NAME.test(handle)) throw new Error("A name is 2 to 32 lowercase letters, numbers or hyphens.");
+      const now = ctx.clock.now();
+      if (!Number.isSafeInteger(until) || until <= now) throw new Error("Choose how long the visa is valid.");
+      const held = (await localReady(slice)).seats.find((s) => s.name === handle && !s.claim && s.until >= now);
+      if (held) throw new Error("This name is already reserved.");
+      const secret = ctx.random.bytes(32);
+      const key = seatInviteKey(handle);
+      const header = await ctx.store.write({
+        type: INVITE_TYPE,
+        key,
+        to: did,
+        body: { hash: sha256(secret), seat: seatLock(secret), until },
+        confirmed: true,
+      });
+      return keep(key, header, secret);
     },
     async codeOf(inv) {
       const key = inviteKeyOf(inv.id);
@@ -578,7 +616,16 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       if (inv.by !== me()) throw new Error("Only the person who created this invitation can revoke it.");
       const key = inviteKeyOf(inv.id);
       if (key === undefined || inv.revoked) return;
-      await ctx.store.remove({ type: INVITE_TYPE, key, to: ctx.city.source.getSnapshot().did });
+      const { did } = ctx.city.source.getSnapshot();
+      if (inv.seat) {
+        for (const type of SEAT_SITE_TYPES) {
+          for (const r of await ctx.store.query({ type, by: inv.by, to: did })) {
+            if (r.header.body !== null && seatPathOf(r.header.key)?.seat === inv.id)
+              await ctx.store.remove({ type, key: r.header.key, to: did });
+          }
+        }
+      }
+      await ctx.store.remove({ type: INVITE_TYPE, key, to: did });
       await load();
     },
     admit: (join) => signed(admit(join.by)),
@@ -831,9 +878,6 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
 
     decline: async () => {
       throw missing("record for declining a join (specs/city.md): a join waits until it is admitted");
-    },
-    seat: async () => {
-      throw missing("named visa for a person not here yet: an invitation carries only the hash of its secret");
     },
     object: async () => {
       throw missing("record for objecting to a proposal");

@@ -1621,9 +1621,7 @@
   "16kxio3yih3": "複製鏈接",
   "24iincdycc0": "1 年",
   "0lj3ekxijvx": "長期",
-  "2fs2zvwivaf": "請先填寫受邀人姓名",
   "0uive00nvh3": "簽發待領簽證",
-  "1gztva2qakj": "受邀人姓名",
   "1arf5rbq565": "有效期",
   "0mv8jkcesma": "簽發",
   "1nacyljz13f": "不是申請碼",
@@ -1881,7 +1879,18 @@
   "2go0ij3qt44": "未命名",
   "0sg5gv78b5u": "居民綁定 Threads 賬號、發帖與排期",
   "203da4b5hek": "Threads 應用編號",
-  "0lue8lj3uet": "Threads 應用密鑰"
+  "0lue8lj3uet": "Threads 應用密鑰",
+  "0dywf5st6v7": "請先填寫名字",
+  "2cu997vpkto": "預留名字",
+  "0pqjbja7bdb": "2 至 32 個字符：小寫字母、數字和連字符",
+  "1h02qqqkphw": "{name} 已領取",
+  "0plb9gmsise": "已領取",
+  "09exim2fi4s": "已過期",
+  "1cb67lp7w9x": "待領取",
+  "0fltbgyimah": "只有協調者可以簽發待領簽證。",
+  "23o7jknzgz8": "名字須為 2 至 32 個小寫字母、數字或連字符。",
+  "0xx7fobzscr": "請選擇簽證有效期。",
+  "0ssq4m8fa39": "這個名字已被預留。"
  },
  "events": {
   "1r90cq4nb3q": "全部",
@@ -2915,7 +2924,10 @@
   "2fu1ukf7toe": "七成留白",
   "0ya5pnwdyat": "大尺度建築感留白與纖細分割線，乾淨鬆弛",
   "2go0ij3qt44": "未命名",
-  "0gnkrmlc2lz": "最近在做"
+  "0gnkrmlc2lz": "最近在做",
+  "24jjv76t6qc": "名片上的名字",
+  "18o99om2b56": "導入網站",
+  "10xlyp7hzgc": "網站已導入"
  },
  "hall": {
   "15c06sn9dgf": "市政廳",
@@ -7416,7 +7428,10 @@
   "2drlq25hth9": "這個碼驗不過。",
   "2e73elbs0p8": "申請已發送，等待協調者准入",
   "2en4dsqf5dk": "邀請你入城",
-  "2g9459o96b9": "入城"
+  "2g9459o96b9": "入城",
+  "1dljywh2cs4": "為你預留：@{name} 及其花園",
+  "1m5lhbg7jtt": "領取",
+  "1vwz34uc484": "領取，保留 @{name}"
  },
  "pol-said": {
   "045wmcfaq9q": "文件太大：最多 {mb} MB。",

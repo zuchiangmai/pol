@@ -1,4 +1,6 @@
+import { seatDid, seatInviteKey, seatKey, seatLock } from "@pol/app-kit";
 import { reading, start, type TestDevice } from "@pol/app-kit/testing";
+import { INVITE_TYPE, sha256 } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import * as garden from "../src/index.ts";
 import type { Draft, Garden, GardenModel, Published } from "../src/model.ts";
@@ -458,7 +460,7 @@ test("a site the city keeps from V0.2 is read from the city's readings of the si
       .map((q) => q.type)
       .filter((t): t is string => t !== undefined)
       .sort(),
-  ).toEqual(["garden/*", "site/*", "v02/link"]);
+  ).toEqual(["city/invite", "garden/*", "seat/claim", "site/*", "v02/link"]);
 });
 
 test("a theme is kept as chosen and cleaned when it is signed: a retired one reads as polis, unreadable text is made readable", async () => {
@@ -837,4 +839,33 @@ test("hostedEvents excludes events handed off via ev/hosts or imported from Soci
   await model.openStudio();
   await settle();
   expect(gardenNow(model).hostedEvents.map((e) => e.title)).toEqual(["绑到我账号的外部活动", "我自己的活动"]);
+});
+
+test("the issuer of a reserved visa names its garden's card and imports its website before anyone claims it", async () => {
+  const COORD = "did:zu:coord";
+  const device = start(garden, { me: COORD, residents: [COORD] });
+  const secret = new Uint8Array(32).fill(5);
+  device.seed(COORD, {
+    type: INVITE_TYPE,
+    key: seatInviteKey("alice"),
+    to: CITY,
+    body: { hash: sha256(secret), seat: seatLock(secret), until: device.ctx.clock.now() + 86_400_000 },
+  });
+  const model = await modelOf(device);
+  const seat = device.records(INVITE_TYPE)[0]?.cid.toString() ?? "";
+
+  await model.seatCard(seat, " Alice ");
+  expect(device.records("site/card").map((r) => [r.header.key, r.body])).toEqual([
+    [seatKey(seat, "card"), { bio: "", links: [], name: "Alice" }],
+  ]);
+  await expect(model.seatSite(seat, [{ path: "/about.html", bytes: new Uint8Array([60]), type: "text/html" }])).rejects.toThrow(
+    "The top folder needs an index.html file.",
+  );
+  await model.seatSite(seat, [{ path: "/index.html", bytes: new TextEncoder().encode("<h1>Alice</h1>"), type: "text/html" }]);
+  expect(device.records("site/index").map((r) => r.header.key)).toEqual([seatKey(seat, "site")]);
+  await settle();
+  const view = viewOf(model, seatDid(seat));
+  expect(view.card?.body.name).toBe("Alice");
+  expect(view.plots.get("")).toBe("static");
+  expect((await model.open("alice")).upload).toEqual({ src: "/.well-known/pol-garden/site/alice/", name: "Alice" });
 });

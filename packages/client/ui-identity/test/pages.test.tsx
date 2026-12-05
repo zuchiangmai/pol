@@ -391,6 +391,7 @@ test("新建身份 asks the city whether the handle is free, makes it only then,
         sub=""
         usePerson={hookOf(undefined)}
         useReady={hookOf(true)}
+        useReserved={hookOf("")}
         isHandle={(name: string) => /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/.test(name)}
         check={async (name: string) => {
           asked.push(name);
@@ -477,6 +478,7 @@ test("CreatePage shows an explicit offline notice while disconnected and re-chec
       sub=""
       usePerson={hookOf(undefined)}
       useReady={hookOf(true)}
+      useReserved={hookOf("")}
       isHandle={(name: string) => /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/.test(name)}
       check={async (name: string) => {
         checked.push(name);
@@ -934,6 +936,7 @@ test("registration and login onboarding capture display nickname alongside @hand
       sub=""
       usePerson={hookOf(undefined)}
       useReady={hookOf(true)}
+      useReserved={hookOf("")}
       isHandle={(name: string) => /^[a-z0-9]{2,32}$/.test(name)}
       check={async () => "free"}
       make={async (name: string, _progress?: (phase: MakePhase) => void, adding = false, nickname?: string) => {

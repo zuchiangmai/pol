@@ -43,7 +43,7 @@ const EXPECTED: Readonly<Record<string, readonly string[]>> = {
   curate: ["embassy", "events"],
   echo: ["events"],
   events: ["card", "curate"],
-  garden: ["garden"],
+  garden: ["embassy", "garden"],
   live: ["curate", "events"],
   plaza: ["events"],
   poap: ["events"],

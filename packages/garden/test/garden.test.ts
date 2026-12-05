@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { claimCode, SEAT_CLAIM_TYPE, seatDid, seatInviteKey, seatKey, seatLock } from "@pol/app-kit/kinds";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { profiles } from "@pol/cli";
@@ -13,10 +14,12 @@ import {
   createGenesis,
   fromHex,
   type Header,
+  INVITE_TYPE,
   RAW,
   ROLE_TYPE,
   randomRotationSecret,
   randomSecretKey,
+  recordCid,
   rotationKey,
   secretKeySigner,
   sha256,
@@ -384,4 +387,130 @@ test("garden.find and garden.of retry transient 503 failures through ctx.link wh
   } finally {
     stopIntercept();
   }
+});
+
+async function appoint(who: string): Promise<void> {
+  const keys = JSON.parse(readFileSync(join(dir, "city.json"), "utf8")) as { secret: string };
+  const cities = host.ctx.get("cities");
+  const latest = cities?.chain(city).chain.at(-1)?.cid;
+  const body: ValueMap = { who, kind: "coordinator", ok: true };
+  const cid = bodyCid(body);
+  const header = await signRecord(
+    { by: city, to: city, type: ROLE_TYPE, key: `appoint-${who.slice(-8)}`, at: Date.now(), prev: latest ? [latest] : [], body: cid },
+    secretKeySigner(fromHex(keys.secret)),
+  );
+  const stat = await host.ctx.get("records")?.deliver({ recs: [header], blocks: { [cid.toString()]: body } });
+  expect(Object.values(stat ?? {})).toEqual(["ok"]);
+}
+
+const SEAT_TYPES = [INVITE_TYPE, SEAT_CLAIM_TYPE, ...NAME, "site/index"] as const;
+const SECRET = new Uint8Array(32).fill(3);
+
+const visa = (name: string, until = Date.now() + 86_400_000): Promise<string> =>
+  granted(SEAT_TYPES, async (s) => {
+    const header = await s.write({
+      type: INVITE_TYPE,
+      key: seatInviteKey(name),
+      to: city,
+      body: { hash: sha256(SECRET), seat: seatLock(SECRET), until },
+    });
+    return recordCid(header).toString();
+  });
+const claim = (cid: string, secret = SECRET): Promise<unknown> =>
+  granted(SEAT_TYPES, (s) => s.write({ type: SEAT_CLAIM_TYPE, key: cid, to: city, body: { code: claimCode(secret) } }));
+
+test("a reserved visa holds its handle for a stand-in, whose site its issuer fills; the claimer takes both, then the issuer can no longer write", async () => {
+  await start();
+  const coord = await person();
+  await signIn(coord);
+  await appoint(coord.did);
+  const garden = device.ctx.get("garden");
+
+  const cid = await visa("alice");
+  expect(await garden?.find("alice")).toBe(seatDid(cid));
+  expect(await garden?.of(seatDid(cid))).toMatchObject({ name: "alice" });
+  await expect(take("alice")).rejects.toMatchObject({ word: "deny" });
+  await expect(visa("alice")).rejects.toMatchObject({ word: "deny" });
+
+  const html = utf8("<!doctype html><p>reserved");
+  const blob = blobCid(html);
+  const file = {
+    hash: blob.toString(),
+    mime: "text/html",
+    size: html.length,
+    blob: { $type: "blob", ref: blob, mime: "text/html", size: html.length },
+  };
+  const opts = {
+    storage: host.ctx.get("records")?.storage as HostOptions["storage"],
+    keys: host.ctx.get("did")?.resolver as HostOptions["keys"],
+    maxBlobTotalBytes: Number.MAX_SAFE_INTEGER,
+  };
+  await granted(SEAT_TYPES, (s) =>
+    s.write({ type: "site/index", key: seatKey(cid, "site"), to: city, body: { kind: "static", files: { "/index.html": file } } }),
+  );
+  await vi.waitFor(async () => expect(await putBlob(opts, blob, new Blob([html.slice()]).stream(), html.length)).toBe("stored"));
+  expect(await (await fetch(`${origin}/.well-known/pol-garden/site/alice/`)).text()).toContain("reserved");
+
+  const bob = await person();
+  await signIn(bob);
+  await expect(take("alice")).rejects.toMatchObject({ word: "deny" });
+  await expect(
+    granted(SEAT_TYPES, (s) =>
+      s.write({ type: "site/card", key: seatKey(cid, "card"), to: city, body: { name: "x", bio: "", links: [] } }),
+    ),
+  ).rejects.toMatchObject({ word: "deny" });
+  await expect(
+    granted(SEAT_TYPES, (s) =>
+      s.write({
+        type: INVITE_TYPE,
+        key: seatInviteKey("bobs"),
+        to: city,
+        body: { hash: sha256(SECRET), seat: seatLock(SECRET), until: Date.now() + 9e6 },
+      }),
+    ),
+  ).rejects.toMatchObject({ word: "deny" });
+  await claim(cid, new Uint8Array(32).fill(4));
+  garden?.forget(bob.did);
+  expect(await garden?.find("alice")).toBe(seatDid(cid));
+
+  const alice = await person();
+  await signIn(alice, false);
+  await claim(cid);
+  expect(await garden?.find("alice")).toBe(alice.did);
+  expect(await garden?.of(alice.did)).toMatchObject({ name: "alice" });
+  expect((await fetch(`${origin}/.well-known/pol-garden/site/alice/`)).status).toBe(200);
+  await take("alice");
+  expect(await garden?.find("alice")).toBe(alice.did);
+
+  await signIn(bob, false);
+  await expect(claim(cid)).rejects.toMatchObject({ word: "deny" });
+  await signIn(coord, false);
+  await expect(
+    granted(SEAT_TYPES, (s) =>
+      s.write({ type: "site/card", key: seatKey(cid, "card"), to: city, body: { name: "x", bio: "", links: [] } }),
+    ),
+  ).rejects.toMatchObject({ word: "deny" });
+
+  await signIn(alice, false);
+  await take("ally");
+  expect(await garden?.find("ally")).toBe(alice.did);
+  expect(await garden?.find("alice")).toBeUndefined();
+});
+
+test("a withdrawn or expired reserved visa holds nothing", async () => {
+  await start();
+  const coord = await person();
+  await signIn(coord);
+  await appoint(coord.did);
+  const garden = device.ctx.get("garden");
+  const cid = await visa("carol");
+  expect(await garden?.find("carol")).toBe(seatDid(cid));
+  await granted(SEAT_TYPES, (s) => s.remove({ type: INVITE_TYPE, key: seatInviteKey("carol"), to: city }));
+  expect(await garden?.find("carol")).toBeUndefined();
+  await expect(claim(cid)).rejects.toMatchObject({ word: "deny" });
+
+  await visa("dora", Date.now() - 1);
+  expect(await garden?.find("dora")).toBeUndefined();
+  await take("dora");
+  expect(await garden?.find("dora")).toBe(coord.did);
 });

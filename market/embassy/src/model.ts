@@ -42,9 +42,18 @@ export interface EmbassyInvite {
   readonly used: readonly string[];
   /** Withdrawn by its signer (its record removed). */
   readonly revoked: boolean;
+  /** For a reserved visa (a city/invite keyed `seat:<name>`): the handle it holds, until when, and whether it was claimed or ran out. */
+  readonly seat?: EmbassySeat;
   /** The removal, when withdrawn. */
   readonly revokeRec: string;
   readonly pending: boolean;
+}
+
+interface EmbassySeat {
+  readonly name: string;
+  readonly until: number;
+  readonly state: "open" | "claimed" | "expired";
+  readonly claimer?: string;
 }
 
 /** One change of an office: given (`on`) or ended, when, and who signed it. */
@@ -353,7 +362,7 @@ export interface EmbassyModel {
   invite(): Promise<Opened>;
   /** The code of an invitation the person opened on this device; undefined when its secret is not kept here. */
   codeOf(inv: EmbassyInvite): Promise<string | undefined>;
-  /** Withdraws an invitation the person signed (removes its record). */
+  /** Withdraws an invitation the person signed (removes its record); for a reserved visa, also the garden records written for it. */
   revoke(inv: EmbassyInvite): Promise<void>;
   /** A coordinator admits a waiting join. */
   admit(join: EmbassyRecord): Promise<void>;
@@ -412,8 +421,11 @@ export interface EmbassyModel {
 
   /** Declines a join, with a reason. */
   decline(join: EmbassyRecord, why: string): Promise<never>;
-  /** Issues a named visa for a person not here yet, until `until`. */
-  seat(name: string, until: number): Promise<never>;
+  /**
+   * Issues a reserved visa for a person not here yet: an invitation that holds the handle `name` and its garden until
+   * `until`, its secret kept on this device as `invite` keeps one. Coordinators only.
+   */
+  seat(name: string, until: number): Promise<Opened>;
   /** Objects to a proposal, with a reason. */
   object(motion: EmbassyMotion, why: string): Promise<never>;
   /** Gives a resident another name in the city. */
@@ -443,6 +455,11 @@ interface EmbassyRolesOwner {
   readonly sub: "roles";
 }
 
+interface EmbassySeatOwner {
+  readonly seat: string;
+  readonly name: string;
+}
+
 /**
  * The places 大使馆 leaves, as dsh's SlotMap names a slot (dsh's SlotMap can be merged into only from @pol/ui, so
  * they are named here): each a list on the root's scope, with the owner props above.
@@ -452,6 +469,7 @@ export interface EmbassyPlaces {
   "embassy.apps": { kind: "list"; scope: "root"; owner: EmbassyAppsOwner };
   "embassy.channels": { kind: "list"; scope: "root"; owner: EmbassyChannelsOwner };
   "embassy.roles": { kind: "list"; scope: "root"; owner: EmbassyRolesOwner };
+  "embassy.seat": { kind: "list"; scope: "root"; owner: EmbassySeatOwner };
 }
 
 declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
@@ -460,5 +478,6 @@ declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slo
     "embassy.apps": { kind: "list"; scope: "root"; owner: EmbassyAppsOwner };
     "embassy.channels": { kind: "list"; scope: "root"; owner: EmbassyChannelsOwner };
     "embassy.roles": { kind: "list"; scope: "root"; owner: EmbassyRolesOwner };
+    "embassy.seat": { kind: "list"; scope: "root"; owner: EmbassySeatOwner };
   }
 }

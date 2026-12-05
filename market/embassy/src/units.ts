@@ -10,8 +10,12 @@ import {
   latest,
   type Paths,
   Reviews,
+  reservedNameOf,
   retractPath,
   retractRecordsAtPath,
+  SEAT_CLAIM_TYPE,
+  type Seat,
+  seatsOf,
   type Unit,
 } from "@pol/app-kit";
 import { cardOf } from "@pol/contract/city";
@@ -63,7 +67,8 @@ interface ParsedCard {
 }
 
 type EmbassyLatestEntry =
-  | { readonly tag: "invite"; readonly invitation: Invitation }
+  | { readonly tag: "invite"; readonly invitation: Invitation; readonly record: HeldRecord }
+  | { readonly tag: "claim"; readonly record: HeldRecord }
   | { readonly tag: "card"; readonly card: ParsedCard }
   | { readonly tag: "ask"; readonly ask: Ask }
   | { readonly tag: "event"; readonly ref: string; readonly title: string }
@@ -125,6 +130,7 @@ interface EmbassySlice {
   readonly switches: ReadonlyMap<string, Switched>;
   readonly socialGrants: readonly EmbassySocialGrant[];
   readonly socialEntities: readonly EmbassySocialEntity[];
+  readonly seats: readonly Seat[];
 }
 
 interface Switched {
@@ -149,6 +155,7 @@ const APP_LISTING = "app/listing";
 function isLatestType(type: string): boolean {
   return (
     type === INVITE_TYPE ||
+    type === SEAT_CLAIM_TYPE ||
     type === CARD_TYPE ||
     type === ASK_TYPE ||
     type === Events.type ||
@@ -168,6 +175,7 @@ function isRelevant(city: string, record: HeldRecord): boolean {
   if (record.header.to !== city) return false;
   const { type, by, key } = record.header;
   if (type === ROLE_TYPE || type === INVITE_TYPE || type === ASK_TYPE || type === Reviews.type || type === Events.type) return true;
+  if (type === SEAT_CLAIM_TYPE) return true;
   if (type === APP_DEFAULT || type === APP_TAKEDOWN || type === APP_LISTING) return true;
   if (type === CARD_TYPE && by === city && key === CARD_KEY) return true;
   if (type === "pol/keys" && by === city) return true;
@@ -182,8 +190,10 @@ function decodeLatestRecord(record: HeldRecord, city: string): EmbassyLatestEntr
   switch (header.type) {
     case INVITE_TYPE: {
       const hash = body && parseInviteBody(body);
-      return hash ? { tag: "invite", invitation: { cid: record.cid, header, hash } } : undefined;
+      return hash ? { tag: "invite", invitation: { cid: record.cid, header, hash }, record } : undefined;
     }
+    case SEAT_CLAIM_TYPE:
+      return { tag: "claim", record };
     case CARD_TYPE: {
       if (header.by !== city || header.key !== CARD_KEY) return undefined;
       const cardBody = body as Record<string, unknown> | undefined;
@@ -295,6 +305,8 @@ function addInvite(
   const cid = record.cid.toString();
   const pending = record.pending === true;
   const removed = record.header.body === null || (record.body === undefined && record.header.body === undefined);
+  const name = reservedNameOf(record.header.key);
+  const until = record.body?.until;
   const prev = map.get(cid);
   if (prev !== undefined && prev.version.pending === pending && prev.version.removed === removed) return map;
   const next = draftMap(map, draft);
@@ -308,6 +320,8 @@ function addInvite(
       at: Number(record.header.at),
       removed,
       pending,
+      ...(name === undefined ? {} : { name }),
+      ...(name !== undefined && typeof until === "number" ? { until } : {}),
     },
   });
   return next;
@@ -385,6 +399,7 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
     reads: [
       { to: city, type: ROLE_TYPE, all: true },
       { to: city, type: INVITE_TYPE, all: true },
+      { to: city, type: SEAT_CLAIM_TYPE },
       { by: city, to: city, type: CARD_TYPE, key: CARD_KEY },
       { to: city, type: ASK_TYPE },
       { by: city, to: city, type: "pol/keys", all: true },
@@ -397,7 +412,7 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
       { to: city, type: APP_TAKEDOWN, all: true },
       { to: city, type: APP_LISTING },
     ],
-    version: 5,
+    version: 6,
     init: () => EMPTY_STATE,
     apply(state, record, draft) {
       if (!isRelevant(city, record)) return state;
@@ -461,6 +476,7 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
         .sort((a, b) => (a.at !== b.at ? a.at - b.at : a.rawCid.compare(b.rawCid)));
 
       const invitations: Invitation[] = [];
+      const seatHeld: HeldRecord[] = [];
       let parsedCard: ParsedCard | undefined;
       const asks: Ask[] = [];
       const titles = new Map<string, string>();
@@ -473,6 +489,10 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
         switch (value.tag) {
           case "invite":
             invitations.push(value.invitation);
+            seatHeld.push(value.record);
+            break;
+          case "claim":
+            seatHeld.push(value.record);
             break;
           case "card":
             parsedCard = value.card;
@@ -568,7 +588,19 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
 
       const socialEntities = resolveSocialEntities(entityVersions, (did) => hasRole(town.state, did, "coordinator"));
 
-      return { town, invites, keys, card, keyChanges, elsewhere: { reviews: reviewWords, apps }, switches, socialGrants, socialEntities };
+      const seats = seatsOf(seatHeld, city).list;
+      return {
+        town,
+        invites,
+        keys,
+        card,
+        keyChanges,
+        elsewhere: { reviews: reviewWords, apps },
+        switches,
+        socialGrants,
+        socialEntities,
+        seats,
+      };
     },
   };
 }

@@ -8,7 +8,12 @@ import { type Chrome, EmbeddedNote, IdentityPage, type Net, type NetHooks, needs
 const ASK_MS = 350;
 
 export interface CreateFace extends Chrome, Net {
-  readonly hooks: { readonly person: Source<Person | undefined>; readonly ready: Source<boolean> } & NetHooks;
+  readonly hooks: {
+    readonly person: Source<Person | undefined>;
+    readonly ready: Source<boolean>;
+    /** The name a reserved visa held here keeps for the person; empty when none does. It is taken as it is. */
+    readonly reserved: Source<string>;
+  } & NetHooks;
   /** Whether a handle has the form of one (2 to 32: lower-case letters, digits, -). */
   readonly isHandle: (name: string) => boolean;
   readonly check: (name: string, adding?: boolean) => Promise<NameCheck>;
@@ -90,6 +95,7 @@ function Form({
   go,
   useLink,
   useRegistration,
+  useReserved,
   need,
   words,
   t,
@@ -97,6 +103,7 @@ function Form({
   const link = useLink((l) => l);
   const down = link === "down";
   const unregistered = useRegistration((r) => r.state === "unregistered");
+  const reserved = useReserved((r) => r);
   const [name, setName] = useState("");
   const [nickname, setNickname] = useState("");
   const [said, setSaid] = useState<Said>({ kind: "hint" });
@@ -106,7 +113,7 @@ function Form({
   const [making, setMaking] = useState<{ readonly phase: MakePhase | "done"; readonly keys: boolean; readonly next?: string }>();
   const free = useRef(new Set<string>());
   const field = useRef<HTMLInputElement>(null);
-  const wanted = name.trim().toLowerCase();
+  const wanted = (reserved !== "" ? reserved : name).trim().toLowerCase();
 
   useEffect(() => {
     if (wanted === "" || !isHandle(wanted) || free.current.has(wanted)) return;
@@ -209,7 +216,8 @@ function Form({
           spellCheck={false}
           placeholder={t("For example, lin")}
           aria-label={t("Name")}
-          value={name}
+          value={reserved !== "" ? reserved : name}
+          readOnly={reserved !== ""}
           onChange={(e) => typed(e.target.value)}
         />
       </div>

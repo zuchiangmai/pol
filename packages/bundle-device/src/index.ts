@@ -88,7 +88,7 @@ export const bundle = {
         id: "app-passport",
         name: "@pol/app-passport",
         config: { city: "", label: "本城" },
-        intercept: { keys: { types: ["city/role", "pol/passport"] } },
+        intercept: { keys: { types: ["city/role", "pol/passport", "seat/claim", "garden/name"] } },
       },
     },
     {

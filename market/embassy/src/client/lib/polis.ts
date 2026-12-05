@@ -14,5 +14,6 @@ export const stewardsOf = (c: EmbassyCity): string[] => [...c.coords];
 /** Open proposals, the first to close first. */
 export const motionsOf = (c: EmbassyCity, now = Date.now()): EmbassyMotion[] =>
   c.motions.filter((m) => now <= m.until).sort((a, b) => a.until - b.until);
-/** Whether an invitation can still let someone in: one person, until it is used or withdrawn. */
-export const linkLive = (inv: EmbassyInvite): boolean => !inv.revoked && inv.used.length === 0;
+/** Whether an invitation can still let someone in: one person, until it is used or withdrawn; a reserved visa while open. */
+export const linkLive = (inv: EmbassyInvite): boolean =>
+  !inv.revoked && inv.used.length === 0 && (inv.seat === undefined || inv.seat.state === "open");

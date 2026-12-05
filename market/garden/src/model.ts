@@ -9,7 +9,13 @@ declare module "cordis" {
 declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
   interface SlotMap {
     "garden.card": { kind: "list"; scope: "root"; owner: { readonly did: string } };
+    "embassy.seat": { kind: "list"; scope: "root"; owner: EmbassySeatOwner };
   }
+}
+
+interface EmbassySeatOwner {
+  readonly seat: string;
+  readonly name: string;
 }
 
 /** A run of text with one style (V0.2 lib/garden.js). Styles are written only when true. */
@@ -481,6 +487,10 @@ export interface GardenModel {
   fillCard(id: string, url: string, again?: boolean): Promise<void>;
   imageFrom(url: string): Promise<{ readonly src: string; readonly w: number; readonly h: number }>;
   uploadSite(files: readonly SiteFile[], plot?: string): Promise<void>;
+  /** Publishes a static site to an open reserved visa's garden (`seat`: the visa's invitation CID); only its issuer may. */
+  seatSite(seat: string, files: readonly SiteFile[]): Promise<void>;
+  /** Names the card of an open reserved visa's garden; only its issuer may. */
+  seatCard(seat: string, name: string): Promise<void>;
 
   open(name: string, versionId?: string): Promise<Opened>;
 }

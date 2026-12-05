@@ -1379,9 +1379,7 @@
   "16kxio3yih3": "复制链接",
   "24iincdycc0": "1 年",
   "0lj3ekxijvx": "长期",
-  "2fs2zvwivaf": "请先填写受邀人姓名",
   "0uive00nvh3": "签发待领签证",
-  "1gztva2qakj": "受邀人姓名",
   "1arf5rbq565": "有效期",
   "0mv8jkcesma": "签发",
   "1nacyljz13f": "不是申请码",
@@ -1636,7 +1634,18 @@
   "123xyo9irql": "这个主体已不存在",
   "15jq5edwh1g": "这个账号已属于另一个主体",
   "16t3glo01jl": "大使馆",
-  "2go0ij3qt44": "未命名"
+  "2go0ij3qt44": "未命名",
+  "0dywf5st6v7": "请先填写名字",
+  "2cu997vpkto": "预留名字",
+  "0pqjbja7bdb": "2 至 32 个字符：小写字母、数字和连字符",
+  "1h02qqqkphw": "{name} 已领取",
+  "0plb9gmsise": "已领取",
+  "09exim2fi4s": "已过期",
+  "1cb67lp7w9x": "待领取",
+  "0fltbgyimah": "只有协调者可以签发待领签证。",
+  "23o7jknzgz8": "名字须为 2 至 32 个小写字母、数字或连字符。",
+  "0xx7fobzscr": "请选择签证有效期。",
+  "0ssq4m8fa39": "这个名字已被预留。"
  },
  "health": {
   "06chrc7njl4": "PhysiMind",
@@ -4826,7 +4835,10 @@
   "1p10e4jomrd": "没有身份",
   "04ubyhhrtga": "此码应由发起人扫描",
   "19gjxoeaki6": "这是旧版的邀请链接，已不能使用。请向邀请人要一个新的邀请链接。",
-  "15xjwxcrxjg": "不是邀请码"
+  "15xjwxcrxjg": "不是邀请码",
+  "1dljywh2cs4": "为你预留：@{name} 及其花园",
+  "1m5lhbg7jtt": "领取",
+  "1vwz34uc484": "领取，保留 @{name}"
  },
  "hall": {
   "1g5mx71ihrr": "身份",
@@ -6476,7 +6488,10 @@
   "2fu1ukf7toe": "七成留白",
   "0ya5pnwdyat": "大尺度建筑感留白与纤细分割线，干净松弛",
   "2go0ij3qt44": "未命名",
-  "0gnkrmlc2lz": "最近在做"
+  "0gnkrmlc2lz": "最近在做",
+  "24jjv76t6qc": "名片上的名字",
+  "18o99om2b56": "导入网站",
+  "10xlyp7hzgc": "网站已导入"
  },
  "events": {
   "0w6ysoj0kj4": "状态",
