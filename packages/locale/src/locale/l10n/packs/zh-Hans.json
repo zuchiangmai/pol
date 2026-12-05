@@ -4129,7 +4129,14 @@
   "1yax935olri": "{n} 个小组件",
   "264251mg9is": "把「{page}」往前移",
   "168tmp51kno": "把「{page}」往后移",
-  "1y76zc8053e": "显示「{page}」"
+  "1y76zc8053e": "显示「{page}」",
+  "0wiuuelrdok": "搜索小组件",
+  "2aire9opvhr": "没有找到「{query}」相关的小组件",
+  "00elp9ngmvg": "添加「{name}」",
+  "0z8qpx1jtqr": "把「{name}」移到这一页",
+  "1ayjdfytvz1": "「{name}」的大小",
+  "01ef576xku8": "全部小组件",
+  "013n6xvvsyn": "移到这一页"
  },
  "bulletin": {
   "08oko43n4uo": "仅协调者可张贴告示",

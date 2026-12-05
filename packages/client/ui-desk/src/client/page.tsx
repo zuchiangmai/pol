@@ -23,6 +23,7 @@ import {
 import type { Look, Looks, Widget } from "../desk.ts";
 import {
   drawnSize,
+  footprints,
   homeOf,
   mineNumber,
   newPageId,
@@ -401,12 +402,13 @@ export function useHomeEdit(
   {
     renderSlot,
     useStore,
+    useLooks,
     actions,
     arrangeHome,
     words,
     t,
-  }: Pick<HomeProps, "renderSlot" | "useStore" | "actions" | "arrangeHome" | "words" | "t">,
-  { home, offers, shown, pages, rows }: Pick<Shown, "home" | "offers" | "shown" | "pages" | "rows">,
+  }: Pick<HomeProps, "renderSlot" | "useStore" | "useLooks" | "actions" | "arrangeHome" | "words" | "t">,
+  { home, offers, shown, pages, rows, byName }: Pick<Shown, "home" | "offers" | "shown" | "pages" | "rows" | "byName">,
   signed: boolean,
   grid: ScreenGrid,
   wide = false,
@@ -502,15 +504,36 @@ export function useHomeEdit(
             offers,
             apps: withMark,
             placedOn: (id) => titleOf(pageOf(home, id)),
-            add: (id) => {
-              const widget = pages.flatMap((page) => page.widgets).find((one) => one.id === id) ?? offers.find((one) => one.id === id);
+            wide,
+            sizes: (id) => {
+              const offer = offers.find((one) => one.id === id);
+              return offer ? footprints(offer, grid.spans) : [];
+            },
+            preview: (id, shape) => {
+              const offer = offers.find((one) => one.id === id);
+              return offer ? (
+                <CardPlace
+                  widget={{ ...offer, shape }}
+                  page={target}
+                  appId={byName.get(offer.app)?.id}
+                  size={drawnSize(shape)}
+                  useLooks={useLooks}
+                  draw={(owner) => renderSlot("desk.widget", owner, { only: id })}
+                />
+              ) : null;
+            },
+            add: (id, shape) => {
+              const on = pages.flatMap((page) => page.widgets).find((one) => one.id === id) ?? offers.find((one) => one.id === id);
+              const widget = on ? { ...on, shape } : undefined;
               const page = widget ? (roomFor(pages, target, widget, grid) ?? newPageId(home)) : target;
               actions.setAdding(false);
               if (widget && page !== target && page === pageOf(home, id)) {
                 say({ text: t("No room on this page for “{name}”", { name: widget.name }) });
                 return;
               }
-              arrangeHome(withWidget(home, page, id));
+              const put = withWidget(home, page, id);
+              const own = offers.find((one) => one.id === id)?.shape === shape && !home.pages.some((one) => one.sizes?.[id]);
+              arrangeHome(own ? put : withSize(put, id, shape));
               if (page === target || widget === undefined) return;
               went(page);
               say({ text: t("No room on this page: “{name}” went on “{page}”", { name: widget.name, page: pageTitle(page, t) }) });
@@ -621,7 +644,7 @@ function Pages({
   const editingNow = useStore((state) => state.editing) && signed;
   const shownNow = useShown({ useApps, useCity, useLooks, useOffers, useHome }, signed, editingNow);
   const { shown, pages, byName } = shownNow;
-  const edit = useHomeEdit({ renderSlot, useStore, actions, arrangeHome, words, t }, shownNow, signed, PHONE_GRID);
+  const edit = useHomeEdit({ renderSlot, useStore, useLooks, actions, arrangeHome, words, t }, shownNow, signed, PHONE_GRID);
   const arrange = useArrange(pages, edit.editing, PHONE_GRID, edit);
   const screens = useMemo(() => screensOf(arrange.pages, PHONE_GRID, edit.editing), [arrange.pages, edit.editing]);
   const icons = useMemo(
