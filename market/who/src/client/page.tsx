@@ -80,7 +80,13 @@ function rowsOf(board: WhoBoard, people: People): Row[] {
 }
 
 const inFilter = (row: Row, filter: WhoFilter): boolean =>
-  filter === "all" || (filter === "residents" ? !!row.resident : filter === "seats" ? !!row.seat : !!row.old);
+  filter === "all"
+    ? !(row.seat && row.seat.state === "claimed")
+    : filter === "residents"
+      ? !!row.resident
+      : filter === "seats"
+        ? !!row.seat
+        : !!row.old;
 
 const matches = (row: Row, query: string): boolean => {
   const q = query.trim().toLowerCase().replace(/^@/, "");
