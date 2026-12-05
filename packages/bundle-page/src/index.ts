@@ -5,7 +5,7 @@ export const bundle = {
   patches: [
     { op: "insert", row: { id: "ui-renderer", name: "@pol/ui/renderer" } },
     { op: "insert", row: { id: "locale", name: "@pol/locale" } },
-    { op: "insert", row: { id: "ui-theme", name: "@pol/ui-theme" } },
+    { op: "insert", row: { id: "ui-theme", name: "@pol/ui-theme", config: { default: "pol.pages" } } },
     { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
     { op: "insert", row: { id: "ui-city", name: "@pol/ui-city" } },
     { op: "insert", row: { id: "app-hall-ui", name: "@pol/app-hall/client" } },
