@@ -7,7 +7,7 @@ import { type ReactNode, useState } from "react";
 import type { Ev, EvCity, EvFields } from "../model.ts";
 import { type EventsProps, evSlug, isAccountHost, resolveEv, type T } from "./kit.ts";
 import { cleanTags, clock, dayLabel, findEvents, localTz, over, partOf, shiftDay, wall, zoned } from "./lib/ev.ts";
-import { eventsIn, seasonSpan, seasonsOf } from "./season.tsx";
+import { eventsIn, seasonSpan, seasonsOf } from "./lib/season.ts";
 import "./seasons.css";
 
 interface SectionOwner {

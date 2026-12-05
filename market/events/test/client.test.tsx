@@ -276,18 +276,20 @@ function deskOf(slots: DeskPlace, ids: readonly string[], size: string): () => s
     });
 }
 
-test("its widgets 下一场 and 接下来 go into the desktop's desk.widget place, are drawn there, and leave with the app", async () => {
+test("its widgets 下一场, 接下来 and 主题季 go into the desktop's desk.widget place, are drawn there, and leave with the app", async () => {
   const { app, frame } = await up(modelOf());
-  const keys = deskOf(root?.slots as unknown as DeskPlace, ["events/featured", "events/next"], "large");
+  const keys = deskOf(root?.slots as unknown as DeskPlace, ["events/featured", "events/next", "events/seasons"], "large");
   await vi.waitFor(() =>
     expect(keys()).toEqual([
       "events/featured:Next for You:large:events:The event under way or the next one, with its poster",
       "events/next:Up Next:large:events:What is on next across the city",
+      "events/seasons:Seasons:row:events:The city's Seasons on now or coming, with their events",
     ]),
   );
   frame.open("Desk");
   await vi.waitFor(() => expect(frame.box.querySelector('[data-widget="events/next"] .dc .dc-head')).not.toBeNull(), { timeout: 5000 });
   await vi.waitFor(() => expect(frame.box.querySelector('[data-widget="events/featured"] .dc .dc-head')).not.toBeNull(), { timeout: 5000 });
+  await vi.waitFor(() => expect(frame.box.querySelector('[data-widget="events/seasons"] .dc .dc-head')).not.toBeNull(), { timeout: 5000 });
   expect(frame.box.querySelector('[data-widget="events/next"] .dc-head-title')?.textContent).toBe("events/next");
   await app.dispose();
   await vi.waitFor(() => expect(keys()).toEqual([]));

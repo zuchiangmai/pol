@@ -5,7 +5,7 @@ import { sentence, withSaid } from "@pol/ui/helpers";
 import type { DeskWidget } from "@pol/ui-desk/model";
 import type { Context } from "cordis";
 import type { Ev, EventsFormsSnap, EventsModel, Picture } from "../model.ts";
-import { EventsCard, type EventsCardFace, EventsFeatured } from "./card.tsx";
+import { EventsCard, type EventsCardFace, EventsFeatured, EventsSeasons } from "./card.tsx";
 import { CardEventFootprint, type CardFootprintFace } from "./card-footprint.tsx";
 import { type Dump, type EventsActions, type EventsDevice, type EventsFace, eventsUiStore, type NameOf } from "./kit.ts";
 import { EventsPage } from "./page.tsx";
@@ -312,6 +312,25 @@ export function apply(ctx: Context): void {
         inject: () => ({ ...cardFace, widget: next }),
       },
       EventsCard,
+    ),
+  );
+  const seasons: DeskWidget = {
+    shape: "row",
+    shapes: ["wide"],
+    page: "events",
+    what: () => sentence("events", "The city's Seasons on now or coming, with their events"),
+  };
+  ctx.slots.inject("desk.widget", () =>
+    ctx.slots.register(
+      {
+        name: "desk.widget",
+        id: "events/seasons",
+        label: () => sentence("events", "Seasons"),
+        order: 40,
+        locale: "events",
+        inject: () => ({ ...cardFace, widget: seasons }),
+      },
+      EventsSeasons,
     ),
   );
 }
