@@ -11,6 +11,7 @@ import type {
   LogEntry,
   SocialPlatform,
 } from "../../src/model.ts";
+import type { EmbassyQuota, QuotaMeter } from "../../src/quota.ts";
 
 export const NOW = Date.UTC(2026, 10, 20, 10, 0);
 const DAY = 86_400_000;
@@ -263,3 +264,101 @@ export function embassy(
     socialRead: coordinator && settled ? socialRead : [],
   };
 }
+
+const meter = (m: Partial<QuotaMeter> & Pick<QuotaMeter, "key" | "unit" | "window" | "perPerson">): QuotaMeter => {
+  const [service = "", id = ""] = m.key.split(".");
+  return {
+    service,
+    id,
+    label: m.key,
+    basePerPerson: m.perPerson,
+    ...(m.perCity === undefined ? {} : { basePerCity: m.perCity }),
+    overridden: false,
+    editable: true,
+    grantType: "pol/grant",
+    cityUsed: 0,
+    full: 0,
+    ...m,
+  };
+};
+
+/** What the host's quota service says about the made-up city. */
+export const QUOTA: EmbassyQuota = {
+  offered: true,
+  answered: true,
+  now: NOW,
+  grants: 3,
+  monthMicros: 304_200_000,
+  meters: [
+    meter({
+      key: "ai.tokens",
+      unit: "tokens",
+      window: "day",
+      perPerson: 500_000,
+      perCity: 3_000_000,
+      cityUsed: 1_642_000,
+      full: 2,
+      monthMicros: 96_400_000,
+    }),
+    meter({
+      key: "stt.audio",
+      unit: "seconds",
+      window: "day",
+      perPerson: 3_600,
+      perCity: 36_000,
+      cityUsed: 12_720,
+      monthMicros: 58_200_000,
+    }),
+    meter({
+      key: "zutalk.money",
+      unit: "usd-micros",
+      window: "month",
+      perPerson: 5_000_000,
+      cityUsed: 118_400_000,
+      full: 1,
+      monthMicros: 118_400_000,
+      grantType: "talk/grant",
+      editable: false,
+    }),
+    meter({ key: "art.images", unit: "images", window: "day", perPerson: 12, perCity: 80, cityUsed: 23, monthMicros: 31_200_000 }),
+    meter({ key: "shot.shots", unit: "shots", window: "day", perPerson: 60, perCity: 600, cityUsed: 41 }),
+    meter({ key: "x.posts", unit: "posts", window: "day", perPerson: 10, perCity: 200, cityUsed: 18 }),
+    meter({ key: "garden.records", unit: "bytes", window: "total", perPerson: 200_000_000, cityUsed: 3_100_000_000 }),
+  ],
+  people: [
+    { did: EVE, resident: true, full: ["ai.tokens"], grants: 2, monthMicros: 14_800_000 },
+    { did: ADA, resident: true, full: ["ai.tokens"], grants: 0, monthMicros: 12_350_000 },
+    { did: DEE, resident: true, full: ["zutalk.money"], grants: 0, monthMicros: 11_900_000 },
+    { did: CAL, resident: true, full: [], grants: 0, monthMicros: 9_700_000 },
+    { did: "did:zu:k3x9visitor7qa", resident: false, full: [], grants: 1, monthMicros: 4_250_000 },
+    { did: BEA, resident: true, full: [], grants: 0, monthMicros: 850_000 },
+  ],
+  person: {
+    did: EVE,
+    resident: true,
+    meters: [
+      { key: "ai.tokens", used: 600_000, limit: 600_000, granted: 100_000, full: true },
+      { key: "stt.audio", used: 2_100, limit: 3_600, granted: 0, full: false },
+      { key: "zutalk.money", used: 1_300_000, limit: 15_000_000, granted: 10_000_000, full: false },
+      { key: "art.images", used: 3, limit: 12, granted: 0, full: false },
+      { key: "shot.shots", used: 0, limit: 60, granted: 0, full: false },
+      { key: "x.posts", used: 2, limit: 10, granted: 0, full: false },
+      { key: "garden.records", used: 48_000_000, limit: 200_000_000, granted: 0, full: false },
+    ],
+    grants: [
+      { id: "g1", type: "pol/grant", by: ADA, key: "k1", to: EVE, service: "ai", meter: "tokens", amount: 100_000, until: NOW + 11 * DAY },
+      {
+        id: "g2",
+        type: "talk/grant",
+        by: BEA,
+        key: "k2",
+        to: EVE,
+        service: "zutalk",
+        meter: "money",
+        amount: 10_000_000,
+        until: NOW + 11 * DAY,
+      },
+      { id: "g3", type: "pol/grant", by: ADA, key: "k3", to: EVE, service: "stt", meter: "audio", amount: 1_800, until: NOW - 4 * DAY },
+    ],
+  },
+};

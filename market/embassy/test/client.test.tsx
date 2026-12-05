@@ -32,7 +32,7 @@ function modelOf() {
   const asked: string[] = [];
   const done = async (): Promise<void> => {};
   const model: EmbassyModel = {
-    sources: { embassy: cell(data.embassy(data.ADA)) },
+    sources: { embassy: cell(data.embassy(data.ADA)), quota: cell(data.QUOTA) },
     invite: async () => ({ key: "inv-5", code: `inv-5.${"cd".repeat(32)}` }),
     codeOf: async () => undefined,
     revoke: done,
@@ -64,6 +64,12 @@ function modelOf() {
     rename: done as () => Promise<never>,
     rekey: done as () => Promise<never>,
     visa: done as () => Promise<never>,
+    readQuota: done,
+    readQuotaPerson: done,
+    setQuotaLimit: done,
+    resetQuota: done,
+    grantQuota: done,
+    revokeQuota: done,
   };
   return { model, asked };
 }
@@ -119,7 +125,7 @@ test("城的资料 previews the search result at the public address the plugin k
   const frame = await framed(root);
   await root.plugin(client);
   const embassy = cell(data.embassy(data.ADA));
-  const model: EmbassyModel = { ...modelOf().model, sources: { embassy } };
+  const model: EmbassyModel = { ...modelOf().model, sources: { embassy, quota: cell(data.QUOTA) } };
   const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.embassy", model) }, "embassy"));
   await app;
   await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "embassy")).toBe(true));
