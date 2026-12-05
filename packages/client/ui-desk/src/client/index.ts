@@ -1,15 +1,14 @@
-import { type Cell, cell } from "@pol/app-kit/source";
-import type { AppsService, HomeLayout } from "@pol/apps";
+import { cell } from "@pol/app-kit/source";
+import type { AppsService } from "@pol/apps";
 import type { KeyService } from "@pol/device";
 import { domain } from "@pol/locale/words";
 import type {} from "@pol/ui-layout";
 import type {} from "@pol/ui-theme";
 import type { Context } from "cordis";
-import { flushSync } from "react-dom";
-import { choicesOf, HOME_APPS, looksOf, offersOf, widgetsOf } from "../desk.ts";
-import type { EditFace } from "./edit.tsx";
+import { HOME_APPS, looksOf, widgetsOf } from "../desk.ts";
+import type { DeskModel } from "../model.ts";
+import type { DeskFace, Say } from "./face.ts";
 import type { NowFeed } from "./now-rules.ts";
-import { type DeskFace, DeskPage, type Say, type Turn } from "./page.tsx";
 import { deskStore } from "./store.ts";
 import { THEMES } from "./themes.ts";
 
@@ -48,27 +47,10 @@ export function apply(ctx: Context): void {
     }, "ui-desk.login");
   });
 
-  const wide = cell(false);
-  ctx.effect(() => watchWide(wide), "ui-desk.wide");
-  const turns = cell<Turn>({ n: 0, by: 0 });
   const now = cell<NowFeed>({ ready: false, at: 0, happenings: [], blocks: [], notices: [] });
   const warn = (err: unknown): void => ctx.logger("ui-desk").warn(err);
-  const looks = looksOf(ctx);
-  const offers = offersOf(ctx, warn);
-
-  const face: DeskFace = {
-    hooks: { looks, widgets: widgets.source, canLogin, turns, now, offers, choices: choicesOf(ctx, offers), home: homeOf(ctx) },
-    arrangeHome: (home, animate = true) => {
-      const keep = (): void => (ctx.get("apps") as AppsService | undefined)?.arrangeHome(home);
-      if (animate) moved(keep);
-      else keep();
-    },
-    words: {
-      os: ctx.locale.bind("os") as Say,
-      passport: ctx.locale.bind("passport") as Say,
-      hall: ctx.locale.bind("hall") as Say,
-      kernel: ctx.locale.bind("kernel") as Say,
-    },
+  const model: DeskModel = {
+    hooks: { looks: looksOf(ctx), widgets: widgets.source, canLogin },
     openApp: (id) => {
       const apps = ctx.get("apps") as AppsService | undefined;
       const app = apps?.installed(id);
@@ -93,48 +75,19 @@ export function apply(ctx: Context): void {
     report: (err) => ctx.logger(HOME_APPS).warn(err),
     after: widgets.after,
   };
-  const store = deskStore();
-  const nowStore = deskStore();
-  const paged = {
-    name: "main",
-    key: DESK,
-    locale: "pol-shell",
-    children: { "desk.widget": { kind: "list", scope: "root" }, "desk.edit": { kind: "list", scope: "root" } },
-    store,
-    inject: () => face,
-  } as const;
-  const editFace: EditFace = { hooks: { looks }, words: { os: face.words.os } };
-  const withSheet = (home: () => () => void) => (): (() => void) => {
-    const page = home();
-    const sheet = later(
-      import("./edit.tsx"),
-      ({ WidgetSheet }) =>
-        ctx.slots.inject("desk.edit", () =>
-          ctx.slots.register({ name: "desk.edit", id: "widgets", locale: "pol-shell", inject: () => editFace }, WidgetSheet),
-        ),
-      warn,
-    );
-    return () => {
-      sheet();
-      page();
-    };
+  ctx.provide("model.desk", model);
+  const face: DeskFace = {
+    ...model,
+    hooks: { ...model.hooks, now },
+    words: {
+      os: ctx.locale.bind("os") as Say,
+      passport: ctx.locale.bind("passport") as Say,
+      hall: ctx.locale.bind("hall") as Say,
+      kernel: ctx.locale.bind("kernel") as Say,
+    },
   };
+  const nowStore = deskStore();
   const homes: Readonly<Record<string, () => () => void>> = {
-    [THEMES.pages]: withSheet(() => ctx.slots.register(paged, DeskPage)),
-    [WIDE_HOME]: withSheet(() =>
-      later(
-        import("./wide.tsx"),
-        ({ WideDeskPage, listTurns }) => {
-          const page = ctx.slots.register(paged, WideDeskPage);
-          const keys = listTurns(onDesk, turns);
-          return () => {
-            keys();
-            page();
-          };
-        },
-        warn,
-      ),
-    ),
     [THEMES.classic]: () =>
       later(
         import("./classic.tsx"),
@@ -156,31 +109,6 @@ export function apply(ctx: Context): void {
       ),
   };
 
-  ctx.effect(
-    () =>
-      ctx.theme.offer({
-        id: THEMES.pages,
-        order: 0,
-        title: () => tShell("Cards"),
-        sketch: {
-          phone: [
-            [3, 6, 24, 11],
-            [3, 19, 11, 11],
-            [16, 19, 11, 11],
-            [3, 32, 24, 12, 4, 2],
-            [13, 47, 4, 1.5],
-          ],
-          computer: [
-            [8, 5, 23, 15],
-            [33, 5, 23, 7],
-            [33, 13, 23, 7, 2, 1],
-            [29, 23, 6, 1.5],
-            [14, 31, 36, 5, 8, 1],
-          ],
-        },
-      }),
-    "ui-desk.theme-pages",
-  );
   ctx.effect(
     () =>
       ctx.theme.offer({
@@ -222,10 +150,11 @@ export function apply(ctx: Context): void {
     "ui-desk.theme-now",
   );
 
+  ctx.effect(() => layout.page({ key: DESK, exact: ["/"], title: () => undefined }), "ui-desk.address");
   let drawn = "";
   let undraw = (): void => {};
   const draw = (): void => {
-    const chosen = ctx.theme.chosen() === THEMES.pages && wide.getSnapshot() ? WIDE_HOME : ctx.theme.chosen();
+    const chosen = ctx.theme.chosen();
     const home = homes[chosen];
     const next = home ? chosen : "";
     if (next === drawn) return;
@@ -235,12 +164,7 @@ export function apply(ctx: Context): void {
       undraw = () => {};
       return;
     }
-    const unroute = layout.page({ key: DESK, exact: ["/"], title: () => undefined });
-    const unslot = ctx.slots.inject("main", home);
-    undraw = () => {
-      unslot();
-      unroute();
-    };
+    undraw = ctx.slots.inject("main", home);
   };
   ctx.effect(() => {
     draw();
@@ -251,46 +175,6 @@ export function apply(ctx: Context): void {
     };
   }, "ui-desk.home");
   ctx.on("theme/chosen", draw);
-  ctx.effect(() => wide.subscribe(draw), "ui-desk.wide-home");
-}
-
-const WIDE = "(min-width: 761px)";
-const WIDE_HOME = "pages:wide";
-
-function watchWide(wide: Cell<boolean>): () => void {
-  if (typeof matchMedia !== "function") return () => {};
-  const list = matchMedia(WIDE);
-  const read = (): void => wide.set(list.matches);
-  read();
-  list.addEventListener("change", read);
-  return () => list.removeEventListener("change", read);
-}
-
-interface Transitions {
-  readonly startViewTransition?: (change: () => void) => unknown;
-}
-
-function moved(change: () => void): void {
-  const page = document as Document & Transitions;
-  if (page.startViewTransition === undefined || matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    change();
-    return;
-  }
-  page.startViewTransition(() => flushSync(change));
-}
-
-function homeOf(ctx: Context): Cell<HomeLayout | undefined> {
-  const home = cell<HomeLayout | undefined>(undefined);
-  const read = (): void => {
-    const now = (ctx.get("apps", false) as AppsService | undefined)?.arrangement()?.home;
-    if (now !== home.getSnapshot()) home.set(now);
-  };
-  ctx.on("apps/changed", read);
-  ctx.on("internal/service", (name) => {
-    if (name === "apps") read();
-  });
-  read();
-  return home;
 }
 
 function later<T>(loading: Promise<T>, start: (loaded: T) => () => void, warn: (err: unknown) => void): () => void {

@@ -2,6 +2,7 @@ import type { HomeLayout } from "@pol/apps";
 import type { Standing } from "@pol/contract/market";
 import { forPerson } from "@pol/contract/market";
 import type { AppEntry, EntryProps, Source, SourceHook } from "@pol/ui";
+import type { DeskModel } from "@pol/ui-desk/model";
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { groundOf, type Look, type Looks, markClass, markColors, markIcon } from "@pol/ui-kit/app-look";
 import { Button } from "@pol/ui-kit/button";
@@ -21,7 +22,6 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Widget, WidgetChoices } from "../desk.ts";
 import {
   drawnSize,
   footprints,
@@ -50,10 +50,10 @@ import {
   withWidgetAt,
 } from "../home.ts";
 import type { DeskEditApp, DeskWidgetOwner, WidgetOffer, WidgetOption, WidgetShape } from "../model.ts";
+import type { WidgetChoices } from "../offers.ts";
 import { type CardSize, PAGE_COLUMNS, PAGE_ROWS, type PlaceSize, pagesOf, spansOf, tiledIds, widgetsFrom } from "../tiles.ts";
 import { AddTile, AppTile, Library, usePager } from "./app-tiles.tsx";
 import { ChoiceSheet } from "./choice-sheet.tsx";
-import type { NowFeed } from "./now-rules.ts";
 import { PageSheet } from "./page-sheet.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./desk.css";
@@ -65,22 +65,18 @@ import type { DeskStoreProps } from "./store.ts";
 /** One domain's words, as the locale binds it: a source sentence in, the person's words out. */
 export type Say = (key: string, params?: Readonly<Record<string, unknown>>) => string;
 
-/** What the desktop's registration hands its page (index.ts). */
-export interface DeskFace {
-  readonly hooks: {
-    /** How each installed app looks on its tile, by the app's ID (desk.ts looksOf). */
-    readonly looks: Source<Looks>;
-    /** What apps published by others draw into home.apps (desk.ts widgetsOf). */
-    readonly widgets: Source<readonly Widget[]>;
-    /** Whether ui-identity's row is up, whose 登录 the desktop's button leads to (index.ts). */
-    readonly canLogin: Source<boolean>;
+/**
+ * What the home of cards is handed (index.ts): the desk's model (`model.desk`: the apps' looks, what apps published by
+ * others draw, and what a press on a tile, the person's mark or 登录 does), with the widgets, the pages and the keys
+ * this plugin keeps.
+ */
+export interface DeskFace extends DeskModel {
+  readonly hooks: DeskModel["hooks"] & {
     /** The last key that turns a page of the home on a computer, counted so the same key twice is two turns. */
     readonly turns: Source<Turn>;
-    /** What 此刻 reads while it is the home: the city's calendar, the archive's newest items, the minute it is now. */
-    readonly now: Source<NowFeed>;
-    /** The widgets apps register into desk.widget (desk.ts offersOf). */
+    /** The widgets apps register into desk.widget (offers.ts offersOf). */
     readonly offers: Source<readonly WidgetOffer[]>;
-    /** What each widget that may be set offers to show, by its ID (desk.ts choicesOf). */
+    /** What each widget that may be set offers to show, by its ID (offers.ts choicesOf). */
     readonly choices: Source<WidgetChoices>;
     /** The home's pages as the person left them; undefined until they edit it (AppsService arrangement). */
     readonly home: Source<HomeLayout | undefined>;
@@ -96,22 +92,6 @@ export interface DeskFace {
    * and the kernel's (登录, as ui-identity's page is called).
    */
   readonly words: { readonly os: Say; readonly passport: Say; readonly hall: Say; readonly kernel: Say };
-  /** Opens an installed app's page, at its address on this device. */
-  readonly openApp: (id: string) => void;
-  /** Pre-fetches an installed app's bundle and client chunk on pointer hover or focus. */
-  readonly warmApp?: (id: string) => void;
-  /** Starts mounting an installed app on pointer press before navigation fires. */
-  readonly activateApp?: (id: string) => void;
-  /** Opens the sheet about the person on this device (ui-identity's). */
-  readonly openMe: () => void;
-  /** With no identity on this device: 登录 (ui-identity's page). */
-  readonly login: () => void;
-  /** With no identity on this device: 注册 (ui-identity's /new). */
-  readonly signup?: () => void;
-  /** Told what a callback of an app's tree throws. */
-  readonly report: (err: unknown) => void;
-  /** Once a callback of an app's tree has finished: the trees are drawn again. */
-  readonly after: () => void;
 }
 
 /** A key that turns the home's page: `by` -1 back, 1 on; `n` counts the keys pressed. */
@@ -151,7 +131,6 @@ export function DeskFrame({
   useOffers,
   useChoices,
   useHome,
-  useNow,
   useStore,
   actions,
   go,
@@ -238,7 +217,6 @@ export function DeskFrame({
         useOffers={useOffers}
         useChoices={useChoices}
         useHome={useHome}
-        useNow={useNow}
         useStore={useStore}
         actions={actions}
         go={go}
@@ -266,7 +244,6 @@ export type HomeProps = Pick<
   | "useOffers"
   | "useChoices"
   | "useHome"
-  | "useNow"
   | "useStore"
   | "actions"
   | "go"

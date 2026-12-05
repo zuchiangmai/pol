@@ -1,7 +1,7 @@
 import type { EntryProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
-import type {} from "@pol/ui-desk/model";
 import { DeskCard, DeskHead } from "@pol/ui-kit/desk-card";
+import type {} from "@pol/ui-widgets/model";
 import type { ReactNode } from "react";
 import type { Board, BoardNotice } from "../model.ts";
 import "./card.css";

@@ -3,7 +3,7 @@ import type { Look, Looks } from "@pol/ui-kit/app-look";
 import { AppLibrary, AddTile as PlusTile, AppTile as Tile } from "@pol/ui-kit/app-tile";
 import { type Pager, usePager as usePages } from "@pol/ui-kit/pager";
 import type { ReactNode } from "react";
-import type { DeskFace, DeskProps } from "./page.tsx";
+import type { DeskFace, DeskProps } from "./face.ts";
 
 type T = DeskProps["t"];
 

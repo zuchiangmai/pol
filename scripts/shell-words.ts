@@ -16,6 +16,7 @@ export const SOURCES = [
   "packages/client/ui-city/src",
   "packages/client/ui-identity/src",
   "packages/client/ui-desk/src",
+  "packages/client/ui-widgets/src",
   "packages/client/ui-kit/src",
   "packages/client/ui-notes/src",
   "packages/client/ui-tree/src",

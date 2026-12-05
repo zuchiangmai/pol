@@ -1,6 +1,6 @@
 import type { EntryProps, Source } from "@pol/ui";
-import type { WidgetOption } from "@pol/ui-desk/model";
 import { DeskCard, DeskCardLead, DeskHead, DeskMore } from "@pol/ui-kit/desk-card";
+import type { WidgetOption } from "@pol/ui-widgets/model";
 import { type ReactNode, useMemo } from "react";
 import type { Ev, EvCity, EventsSnap } from "../model.ts";
 import { coverOf, evSlug } from "./kit.ts";

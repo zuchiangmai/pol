@@ -2,7 +2,7 @@ import { cell, derive, type Source } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import type { NameService } from "@pol/names";
 import { sentence, withSaid } from "@pol/ui/helpers";
-import type { DeskWidget } from "@pol/ui-desk/model";
+import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
 import type { Ev, EventsFormsSnap, EventsModel, Picture } from "../model.ts";
 import { EventsCard, type EventsCardFace, EventsFeatured, EventsSeasons, nextOptions } from "./card.tsx";

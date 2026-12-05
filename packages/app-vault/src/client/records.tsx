@@ -1,8 +1,8 @@
 import { cell, derive, type Source } from "@pol/app-kit";
 import type { EntryProps } from "@pol/ui";
 import { fmt, sentence } from "@pol/ui/helpers";
-import type { DeskWidget } from "@pol/ui-desk/model";
 import { DeskCard, DeskHead } from "@pol/ui-kit/desk-card";
+import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
 import type { ReactNode } from "react";
 import { VAULT_HOME } from "../model.ts";

@@ -1,7 +1,7 @@
 import type { Source } from "@pol/app-kit";
 import type { EntryProps } from "@pol/ui";
-import type { WidgetOption } from "@pol/ui-desk/model";
 import { DeskCard, DeskHead } from "@pol/ui-kit/desk-card";
+import type { WidgetOption } from "@pol/ui-widgets/model";
 import { type ReactNode, useMemo } from "react";
 import type { Archive, Block, Chan } from "../model.ts";
 import type { Names } from "./face.ts";
