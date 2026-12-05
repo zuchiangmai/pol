@@ -1,11 +1,13 @@
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { type AstNode, lineColOf, parseModule, staticStringValue, walkAst } from "./ast.ts";
+import { type AstNode, lineColOf, memberPropName, parseModule, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
 import { localeHashId } from "./i18n-audit.ts";
+import { shellWords } from "./shell-words.ts";
 import { appWordsOf, codeFiles, localesOf, propKey, saidIn } from "./words-calls.ts";
 
 const CJK = /[　-〿㐀-鿿豈-﫿＀-￯]/;
 const LETTER = /\p{L}/u;
+const SENTENCE = /^\p{Lu}[^\n]*\s[^\n]*[.?!]$/u;
 const PLACEHOLDER = /\{\w+\}/g;
 const HANS = "packages/locale/src/locale/l10n/packs/zh-Hans.json";
 const EN = "packages/locale/src/locale/l10n/packs/en.json";
@@ -95,6 +97,127 @@ function messagesIn(ast: AstNode): AstNode[] {
   return out;
 }
 
+function fileObjectStrings(ast: AstNode): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const node of (ast.body as AstNode[] | undefined) ?? []) {
+    const decl = node.type === "ExportNamedDeclaration" ? (node.declaration as AstNode | undefined) : node;
+    if (decl?.type !== "VariableDeclaration") continue;
+    for (const d of (decl.declarations as AstNode[] | undefined) ?? []) {
+      const name = named(d.id);
+      const init = unwrapExpr(d.init);
+      if (name === undefined || init?.type !== "ObjectExpression") continue;
+      for (const raw of (init.properties as AstNode[] | undefined) ?? []) {
+        if (raw.type !== "Property") continue;
+        const k = propKey(raw);
+        const v = staticStringValue(raw.value);
+        if (k !== undefined && v !== undefined) out.set(`${name}.${k}`, v);
+      }
+    }
+  }
+  return out;
+}
+
+function refusalWrappers(ast: AstNode): Map<string, Set<number>> {
+  const out = new Map<string, Set<number>>();
+  const inspectFn = (fnName: string, fn: AstNode | undefined): void => {
+    if (!fn) return;
+    const params = ((fn.params as AstNode[] | undefined) ?? []).map((p) => {
+      if (p.type === "Identifier") return String(p.name);
+      if (p.type === "AssignmentPattern" && (p.left as AstNode | undefined)?.type === "Identifier") {
+        return String((p.left as AstNode).name);
+      }
+      return undefined;
+    });
+    const paramIndex = new Map<string, number>();
+    params.forEach((p, idx) => {
+      if (p !== undefined) paramIndex.set(p, idx);
+    });
+    if (paramIndex.size === 0) return;
+    const indices = new Set<number>();
+    if (!fn.body || typeof fn.body !== "object") return;
+    walkAst(fn.body as AstNode, (inner) => {
+      if (
+        (inner.type === "CallExpression" && calleeName(inner.callee as AstNode) === "refusal") ||
+        (inner.type === "NewExpression" && calleeName(inner.callee as AstNode) === "Error")
+      ) {
+        const firstArg = unwrapExpr((inner.arguments as AstNode[] | undefined)?.[0]);
+        if (firstArg?.type === "Identifier") {
+          const idx = paramIndex.get(String(firstArg.name));
+          if (idx !== undefined) indices.add(idx);
+        }
+      }
+    });
+    if (indices.size > 0) out.set(fnName, indices);
+  };
+  walkAst(ast, (node) => {
+    if (node.type === "FunctionDeclaration") {
+      const id = named(node.id);
+      if (id !== undefined) inspectFn(id, node);
+    } else if (node.type === "VariableDeclarator") {
+      const id = named(node.id);
+      const init = unwrapExpr(node.init);
+      if (id !== undefined && (init?.type === "ArrowFunctionExpression" || init?.type === "FunctionExpression")) {
+        inspectFn(id, init);
+      }
+    }
+  });
+  return out;
+}
+
+function collectSentenceValues(
+  expr: unknown,
+  consts: ReadonlyMap<string, string>,
+  objs: ReadonlyMap<string, string>,
+  imported: ReadonlyMap<string, string>,
+  out: string[],
+): void {
+  const node = unwrapExpr(expr);
+  if (!node) return;
+  const lit = staticStringValue(node);
+  if (lit !== undefined) {
+    if (!CJK.test(lit) && SENTENCE.test(lit)) out.push(lit);
+    return;
+  }
+  if (node.type === "Identifier") {
+    const val = consts.get(String(node.name)) ?? imported.get(String(node.name));
+    if (val !== undefined && !CJK.test(val) && SENTENCE.test(val)) out.push(val);
+    return;
+  }
+  if (node.type === "MemberExpression") {
+    const obj = unwrapExpr(node.object);
+    const prop = memberPropName(node);
+    if (obj?.type === "Identifier" && prop !== undefined) {
+      const val = objs.get(`${String(obj.name)}.${prop}`);
+      if (val !== undefined && !CJK.test(val) && SENTENCE.test(val)) out.push(val);
+    }
+    return;
+  }
+  if (node.type === "ConditionalExpression") {
+    collectSentenceValues(node.consequent, consts, objs, imported, out);
+    collectSentenceValues(node.alternate, consts, objs, imported, out);
+  }
+}
+
+function englishRefusalsIn(ast: AstNode, imported: ReadonlyMap<string, string>): { readonly node: AstNode; readonly src: string }[] {
+  const out: { readonly node: AstNode; readonly src: string }[] = [];
+  const consts = fileStrings(ast);
+  const objs = fileObjectStrings(ast);
+  const wrappers = refusalWrappers(ast);
+  walkAst(ast, (node) => {
+    const isDirect =
+      (node.type === "CallExpression" && calleeName(node.callee as AstNode) === "refusal") ||
+      (node.type === "NewExpression" && calleeName(node.callee as AstNode) === "Error");
+    const wrapperIndices = node.type === "CallExpression" ? wrappers.get(calleeName(node.callee as AstNode)) : undefined;
+    if (!isDirect && !wrapperIndices) return;
+    const args = (node.arguments as AstNode[] | undefined) ?? [];
+    const targetArgs = isDirect ? args.slice(0, 1) : [...(wrapperIndices ?? [])].map((i) => args[i]).filter(Boolean);
+    const found: string[] = [];
+    for (const arg of targetArgs) collectSentenceValues(arg, consts, objs, imported, found);
+    for (const src of found) out.push({ node, src });
+  });
+  return out;
+}
+
 const resolveRelative = (file: string, spec: string): string | undefined =>
   [spec, `${spec}.ts`, `${spec}.tsx`, `${spec}/index.ts`].map((s) => join(dirname(file), s)).find(isFile);
 
@@ -108,6 +231,10 @@ export function checkWords(root: string, exempt: readonly string[]): string[] {
   const hans = readPack(join(root, HANS));
   const english = readPack(join(root, EN));
   const known = new Set([...Object.keys(hans), ...Object.keys(english)]);
+  const saidDir = join(root, "packages/locale/src/said");
+  const saidOurs = statSync(saidDir, { throwIfNoEntry: false })?.isDirectory()
+    ? new Set(shellWords(root, ["packages/locale/src/said"]).map((s) => s.src))
+    : new Set<string>();
   const files = codeFiles(root);
   const localeOf = localesOf(root, files, (d) => known.has(d));
   const wordsOf = appWordsOf(root, files);
@@ -176,6 +303,16 @@ export function checkWords(root: string, exempt: readonly string[]): string[] {
       chinese(
         `${at(node)}: han-message: ${JSON.stringify(text.slice(node.start, Math.min(node.end, node.start + 80)))} makes a message for the person in Chinese — Fix: say it in English (refusal(s, values) from @pol/contract/refusal when it has values), then move each pack's entry for it from the Chinese id to the English one`,
       );
+    }
+    const marketApp = /^market\/([^/]+)\/src\//.exec(rel)?.[1];
+    if (marketApp !== undefined && known.has(marketApp)) {
+      for (const { node, src } of englishRefusalsIn(ast, imported)) {
+        const id = localeHashId(src, "");
+        if (hans[marketApp]?.[id] !== undefined || hans.os?.[id] !== undefined || saidOurs.has(src)) continue;
+        problems.push(
+          `${at(node)}: no-zh-Hans-refusal: ${JSON.stringify(src)} thrown in market/${marketApp} has no Simplified Chinese in domain ${JSON.stringify(marketApp)} (or "os") — Fix: add "${id}": "<Chinese>" under ${JSON.stringify(marketApp)} in ${HANS} and register the source in packages/locale/src/locale/l10n/added.json`,
+        );
+      }
     }
     walkAst(ast, (node) => {
       const key = propKey(node);

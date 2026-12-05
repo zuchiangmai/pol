@@ -25,13 +25,10 @@ export interface DocBudget {
 
 /** Standing documentation budgets enforced by `check:explicit`. */
 export const DOC_BUDGETS: readonly DocBudget[] = [
-  { path: "AGENTS.md", maxBytes: 15_000, maxLines: 160 },
-  { path: "ARCHITECTURE.md", maxBytes: 16_000, maxLines: 320 },
-  { path: "CONTRIBUTING.md", maxBytes: 10_000, maxLines: 100 },
-  { path: "docs/frontend-standards.md", maxBytes: 14_000, maxLines: 140 },
-  { path: "docs/plugin-guide.md", maxBytes: 16_000, maxLines: 280 },
-  { path: "market/README.md", maxBytes: 14_000, maxLines: 150 },
-  { path: "packages/ui/README.md", maxBytes: 20_000, maxLines: 220 },
+  { path: "AGENTS.md", maxBytes: 3_500, maxLines: 60 },
+  { path: "ARCHITECTURE.md", maxBytes: 4_000, maxLines: 65 },
+  { path: "docs/frontend-standards.md", maxBytes: 3_500, maxLines: 60 },
+  { path: "docs/plugin-guide.md", maxBytes: 4_500, maxLines: 75 },
 ];
 
 const MARKET_ENTRY_EXPORTS: ReadonlySet<string> = new Set(["name", "inject", "grants", "types", "Config", "apply"]);

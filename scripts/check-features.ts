@@ -1,5 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { APP_ART } from "@pol/contract/market";
 import { type AstNode, memberPropName, parseModule, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
 import { localeHashId } from "./i18n-audit.ts";
 
@@ -224,6 +225,104 @@ function discoverBundledModules(root: string): { readonly main: Set<string>; rea
   return { main, client };
 }
 
+const HOME_APP_MARKS: ReadonlySet<string> = new Set(["p-passport", "p-pithos"]);
+
+function discoverDeviceMarketModules(root: string): Set<string> | undefined {
+  const modPath = join(root, "packages/bundle-device/src/modules.ts");
+  if (!statSync(modPath, { throwIfNoEntry: false })?.isFile()) return undefined;
+  const out = new Set<string>();
+  const ast = parseModule(readFileSync(modPath, "utf8"), "packages/bundle-device/src/modules.ts");
+  walkAst(ast, (node) => {
+    if (node.type !== "Property") return;
+    const key = staticStringValue(node.key);
+    if (key?.startsWith("@pol-market/") && !key.endsWith("/client")) {
+      out.add(key.slice("@pol-market/".length));
+    }
+  });
+  return out;
+}
+
+function discoverShippedRoutes(root: string): Set<string> | undefined {
+  const routesPath = join(root, "packages/contract/src/routes.ts");
+  if (!statSync(routesPath, { throwIfNoEntry: false })?.isFile()) return undefined;
+  const out = new Set<string>();
+  const ast = parseModule(readFileSync(routesPath, "utf8"), "packages/contract/src/routes.ts");
+  walkAst(ast, (node) => {
+    if (node.type !== "VariableDeclarator") return;
+    const id = node.id as AstNode | undefined;
+    if (id?.type !== "Identifier" || (id.name !== "V02_APPS" && id.name !== "SHIPPED_APPS")) return;
+    const init = unwrapExpr(node.init);
+    if (init?.type !== "NewExpression") return;
+    const arg = unwrapExpr((init.arguments as unknown[] | undefined)?.[0]);
+    if (arg?.type !== "ArrayExpression") return;
+    for (const el of (arg.elements as unknown[] | undefined) ?? []) {
+      const tuple = unwrapExpr(el);
+      if (tuple?.type !== "ArrayExpression") continue;
+      const name = staticStringValue((tuple.elements as unknown[] | undefined)?.[0]);
+      if (name !== undefined) out.add(name);
+    }
+  });
+  return out;
+}
+
+function discoverUpgradeApps(root: string): Set<string> | undefined {
+  const recordsPath = join(root, "packages/upgrade/src/records.ts");
+  if (!statSync(recordsPath, { throwIfNoEntry: false })?.isFile()) return undefined;
+  const out = new Set<string>();
+  const ast = parseModule(readFileSync(recordsPath, "utf8"), "packages/upgrade/src/records.ts");
+  walkAst(ast, (node) => {
+    if (node.type !== "VariableDeclarator") return;
+    const id = node.id as AstNode | undefined;
+    if (id?.type !== "Identifier" || id.name !== "POL_APPS") return;
+    const init = unwrapExpr(node.init);
+    if (init?.type !== "ArrayExpression") return;
+    for (const el of (init.elements as unknown[] | undefined) ?? []) {
+      const name = staticStringValue(el);
+      if (name !== undefined) out.add(name);
+    }
+  });
+  return out;
+}
+
+function checkShippedIcons(root: string): string[] {
+  const marketDir = join(root, "market");
+  if (!statSync(marketDir, { throwIfNoEntry: false })?.isDirectory()) return [];
+  const artSet: ReadonlySet<string> = new Set(APP_ART);
+  const seen = new Map<string, string>();
+  const problems: string[] = [];
+  for (const sub of readdirSync(marketDir).sort()) {
+    const pkgJsonPath = join(marketDir, sub, "package.json");
+    if (!statSync(pkgJsonPath, { throwIfNoEntry: false })?.isFile()) continue;
+    const raw = JSON.parse(readFileSync(pkgJsonPath, "utf8")) as {
+      pol?: { name?: string; icon?: string };
+    };
+    if (!raw.pol || typeof raw.pol.icon !== "string") continue;
+    const id = raw.pol.name ?? sub;
+    const icon = raw.pol.icon;
+    if (HOME_APP_MARKS.has(icon)) {
+      problems.push(
+        `market/${sub}/package.json: icon "${icon}" is reserved for home built-in apps — Fix: pick an unused APP_ART picture from packages/contract/src/market.ts`,
+      );
+      continue;
+    }
+    if (!artSet.has(icon)) {
+      problems.push(
+        `market/${sub}/package.json: built-in market app icon "${icon}" is not in APP_ART — Fix: pick an unused APP_ART picture from packages/contract/src/market.ts`,
+      );
+      continue;
+    }
+    const owner = seen.get(icon);
+    if (owner !== undefined) {
+      problems.push(
+        `market/${sub}/package.json: icon "${icon}" is already used by built-in market app "${owner}" — Fix: pick an unused APP_ART picture from packages/contract/src/market.ts`,
+      );
+    } else {
+      seen.set(icon, id);
+    }
+  }
+  return problems;
+}
+
 function loadEnPack(root: string): EnPack {
   const packPath = join(root, EN_PACK_PATH);
   if (!statSync(packPath, { throwIfNoEntry: false })?.isFile()) return {};
@@ -331,6 +430,9 @@ export function check(root: string, write = false): string[] {
   }
 
   const bundled = discoverBundledModules(root);
+  const deviceBundled = discoverDeviceMarketModules(root);
+  const shippedRoutes = discoverShippedRoutes(root);
+  const upgradeApps = discoverUpgradeApps(root);
   const actualApps = new Map((actual.apps ?? []).map((a) => [a.id, a]));
   const expectedApps = new Map(expected.apps.map((a) => [a.id, a]));
   for (const [id, exp] of expectedApps) {
@@ -343,6 +445,21 @@ export function check(root: string, write = false): string[] {
     if (hasClientDir && !exp.bundledClient) {
       problems.push(
         `market/${id}/src/client/index.ts: client plugin is not registered in packages/bundle-page/src/modules.ts — Fix: add "@pol-market/${id}/client" to pageModules`,
+      );
+    }
+    if (deviceBundled !== undefined && !deviceBundled.has(id)) {
+      problems.push(
+        `market/${id}/src/index.ts: built-in market app is not registered in packages/bundle-device/src/modules.ts — Fix: add "@pol-market/${id}" to marketObjectModules and packages/bundle-device/package.json`,
+      );
+    }
+    if (shippedRoutes !== undefined && !shippedRoutes.has(id)) {
+      problems.push(
+        `market/${id}/package.json: built-in market app "${id}" is missing from SHIPPED_APPS in packages/contract/src/routes.ts — Fix: add ["${id}", "<title>"] to SHIPPED_APPS`,
+      );
+    }
+    if (upgradeApps !== undefined && !upgradeApps.has(id)) {
+      problems.push(
+        `market/${id}/package.json: built-in market app "${id}" is missing from POL_APPS in packages/upgrade/src/records.ts — Fix: add "${id}" to POL_APPS`,
       );
     }
     const act = actualApps.get(id);
@@ -365,6 +482,7 @@ export function check(root: string, write = false): string[] {
       );
     }
   }
+  problems.push(...checkShippedIcons(root));
 
   return problems;
 }

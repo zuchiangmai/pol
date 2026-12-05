@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { isModel, type Model } from "@pol/app-kit";
 import { evaluateBundle } from "@pol/boot/sandbox";
 import { CATEGORIES, COLORS, RESERVED_NAMES } from "@pol/contract/market";
@@ -56,6 +58,43 @@ export function checkMarketManifest(
   return problems;
 }
 
+const HOME_APP_MARKS: ReadonlySet<string> = new Set(["p-passport", "p-pithos"]);
+
+/** Validate that a built-in market app uses a unique `APP_ART` picture not reserved for home apps. */
+export function checkBuiltInIcon(appName: string, icon: string, allIcons: ReadonlyMap<string, string>): string[] {
+  const problems: string[] = [];
+  if (HOME_APP_MARKS.has(icon)) {
+    problems.push(`icon "${icon}" is reserved for home built-in apps; pick an unused APP_ART picture`);
+    return problems;
+  }
+  if (!(APP_ART as readonly string[]).includes(icon)) {
+    problems.push(`built-in market app icon "${icon}" is not in APP_ART; pick an unused APP_ART picture`);
+    return problems;
+  }
+  const collisions = [...allIcons.entries()]
+    .filter(([other, otherIcon]) => other !== appName && otherIcon === icon)
+    .map(([other]) => other);
+  if (collisions.length > 0) {
+    problems.push(`icon "${icon}" collides with built-in market app(s) [${collisions.join(", ")}]; pick an unused APP_ART picture`);
+  }
+  return problems;
+}
+
+function readMarketIcons(root: string): Map<string, string> {
+  const marketDir = join(root, "market");
+  const out = new Map<string, string>();
+  if (!statSync(marketDir, { throwIfNoEntry: false })?.isDirectory()) return out;
+  for (const sub of readdirSync(marketDir).sort()) {
+    const pkgPath = join(marketDir, sub, "package.json");
+    if (!statSync(pkgPath, { throwIfNoEntry: false })?.isFile()) continue;
+    const raw = JSON.parse(readFileSync(pkgPath, "utf8")) as { pol?: { name?: string; icon?: string } };
+    if (raw.pol && typeof raw.pol.icon === "string") {
+      out.set(raw.pol.name ?? sub, raw.pol.icon);
+    }
+  }
+  return out;
+}
+
 function assertModelReady(appName: string, model: Model, options: { readonly allowEmptyMe?: boolean } = {}): void {
   const entries = Object.entries(model.sources);
   for (const [key, source] of entries) {
@@ -112,11 +151,13 @@ async function runCli(): Promise<void> {
     console.error(`BAD types: ${err instanceof Error ? err.message : String(err)}`);
   }
 
+  const allIcons = readMarketIcons(join(import.meta.dirname, ".."));
+
   for (const app of built) {
     try {
       const manifest = manifestOf(app.code);
       const exports = evaluateBundle(app.name, app.code, { shared: MARKET_SHARED, print: () => {} }) as AppModule & { inject?: unknown };
-      const manifestProblems = checkMarketManifest(app, exports.inject);
+      const manifestProblems = [...checkMarketManifest(app, exports.inject), ...checkBuiltInIcon(app.name, app.icon, allIcons)];
       if (manifestProblems.length > 0) throw new Error(manifestProblems.join("; "));
 
       const device = start(exports, { me: TEST_ME, city: TEST_CITY, roles: ["coordinator"], offline: true, hangHost: true });
