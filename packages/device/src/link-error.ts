@@ -41,6 +41,14 @@ export function sentenceOf(word: string): string {
   return SENTENCES[word] ?? (SENTENCES.deny as string);
 }
 
+/** What a person reads when a city service says `full`: the allowance of the asker or of the city is used up (specs/svc.md), not their storage. */
+export const SERVICE_FULL = "This service has reached its usage limit. Try again later.";
+
+/** The sentence a person reads for a word a city service answered with. */
+export function serviceSentenceOf(word: string): string {
+  return word === "full" ? SERVICE_FULL : sentenceOf(word);
+}
+
 /** A request to the host that did not succeed. `message` is for the person; `detail` is for whoever repairs it. */
 export class LinkError extends Error {
   override name = "LinkError";
@@ -50,8 +58,8 @@ export class LinkError extends Error {
   readonly status: number;
   readonly detail: string;
 
-  constructor(word: string, status: number, detail: string) {
-    super(sentenceOf(word));
+  constructor(word: string, status: number, detail: string, message = sentenceOf(word)) {
+    super(message);
     this.word = word;
     this.step = stepOf(word);
     this.status = status;
@@ -72,7 +80,7 @@ export class ServiceError extends LinkError implements ServiceFailure {
   readonly err: string;
 
   constructor(service: string, call: string, word: string, status: number, detail: string) {
-    super(word, status, detail);
+    super(word, status, detail, serviceSentenceOf(word));
     this.service = service;
     this.call = call;
     this.err = word;

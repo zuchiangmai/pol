@@ -65,7 +65,8 @@ const STEPS: Readonly<Record<string, ServiceFailure["step"]>> = {
 
 /** A failed call as the device gives it to an app; a fake throws one to play the host saying no. */
 export function failure(word: string, detail = word, service = "", call = ""): Error & ServiceFailure {
-  const err = new Error(SENTENCES[word] ?? "The city doesn’t accept this entry.") as Error & {
+  const said = service !== "" && word === "full" ? "This service has reached its usage limit. Try again later." : SENTENCES[word];
+  const err = new Error(said ?? "The city doesn’t accept this entry.") as Error & {
     -readonly [K in keyof ServiceFailure]: ServiceFailure[K];
   };
   err.name = "ServiceError";
