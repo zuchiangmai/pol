@@ -213,7 +213,8 @@ test("its widget goes into the home's desk.widget place with the count once the 
   const label = entry?.options.label;
   expect(typeof label === "function" ? label() : label).toBe("Data Vault");
   const face = entry?.inject?.() as RecordsFaceSeen;
-  expect(face.widget).toMatchObject({ shape: "small", page: "share" });
+  expect(face.widget).toMatchObject({ shape: "small" });
+  expect(face.widget.page).toBeUndefined();
   expect(projections.units.filter((key) => key.startsWith("app-vault"))).toEqual(["app-vault.count"]);
   expect(face.hooks.count.getSnapshot()).toBeUndefined();
   projections.done();
