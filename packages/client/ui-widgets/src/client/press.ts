@@ -57,3 +57,21 @@ export function useHold(held: () => void): Held {
     },
   };
 }
+
+/**
+ * As `useHold`, for the mouse alone and only while `can` says so: a finger or pen held, and the mouse's other button,
+ * are left to the menu of what is pressed. The click a hold ends in opens nothing, whatever `can` says by then.
+ */
+export function useMouseHold(held: () => void, can: () => boolean): Omit<Held, "onContextMenu"> {
+  const hold = useHold(held);
+  return {
+    onPointerDown: (event) => {
+      if (event.pointerType === "mouse" && can()) hold.onPointerDown(event);
+    },
+    onPointerMove: hold.onPointerMove,
+    onPointerUp: hold.onPointerUp,
+    onPointerCancel: hold.onPointerCancel,
+    onPointerLeave: hold.onPointerLeave,
+    onClickCapture: hold.onClickCapture,
+  };
+}

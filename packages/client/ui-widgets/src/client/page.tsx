@@ -762,7 +762,8 @@ interface CardPlaceProps {
  * A widget's place: its app's ground, and the widget, handed its app's mark and its own name to draw in its head. No
  * words of the home's stand over or under it. Named for the page's view transition, so it moves when others go. While
  * the home is edited it is dragged by `grip`, taken off by its − and, when it may take more than one shape, resized by
- * its corner. Its menu (`menu`) opens from the mouse's other button or a finger held on it.
+ * its corner. Its menu (`menu`) opens from the mouse's other button or a finger held on it. The mouse held on it while
+ * the home is not edited goes on to the page around it, as no menu opens for the mouse held.
  */
 export function CardPlace({ widget, page, appId, size, useLooks, draw, grip, remove, resize, menu }: CardPlaceProps): ReactNode {
   const own = useLooks((looks): Look | undefined => (appId === undefined ? undefined : looks[appId]));
@@ -779,7 +780,7 @@ export function CardPlace({ widget, page, appId, size, useLooks, draw, grip, rem
       {...grip}
       onPointerDown={(event) => {
         grip?.onPointerDown(event);
-        event.stopPropagation();
+        if (remove !== undefined || event.pointerType !== "mouse") event.stopPropagation();
       }}
     >
       <div className={`card-face ${mark.ground}`} style={groundOf(look)} inert={remove ? true : undefined}>

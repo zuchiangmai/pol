@@ -387,11 +387,11 @@ test("the pages the person left stand in place of the home's own: a page too ful
   expect(cards(box)).toEqual(["events/next:large", "plaza/moments:large"]);
 });
 
-async function hold(at: Element, ms = 500): Promise<void> {
+async function hold(at: Element, ms = 500, pointerType = "mouse"): Promise<void> {
   vi.useFakeTimers();
   try {
     await act(async () => {
-      at.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 20, clientY: 20 }));
+      at.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 20, clientY: 20, pointerType }));
     });
     await act(async () => {
       vi.advanceTimersByTime(ms);
@@ -885,6 +885,34 @@ test("on a computer the home is its pages of widgets with no words over them, th
   expect([...box.querySelectorAll(".dots > .dot")].map((dot) => dot.getAttribute("aria-current"))).toEqual(["page", null, null]);
 });
 
+test("on a computer the mouse held on a page or a widget edits the home, and the click it ends in opens nothing; a finger held is left to the menu", async () => {
+  const ui = cell<Ui>(UI);
+  const box = await draw({ apps: HOME_APPS, ui, wide: true, stored: cell<HomeLayout | undefined>(DEFAULT_HOME) });
+  await hold(box.querySelector(".card-place") as Element, 300);
+  expect(ui.getSnapshot().editing).toBe(false);
+  await hold(box.querySelector(".card-place") as Element, 500, "touch");
+  expect(ui.getSnapshot().editing).toBe(false);
+
+  await hold(box.querySelector(".card-place") as Element);
+  expect(ui.getSnapshot().editing).toBe(true);
+  expect(box.querySelector(".edit-bar")).not.toBeNull();
+  await act(async () => box.querySelector(".shelf-grid")?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  expect(ui.getSnapshot().editing).toBe(true);
+  await act(async () => box.querySelector(".shelf-grid")?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  expect(ui.getSnapshot().editing).toBe(false);
+
+  await hold(box.querySelector(".shelf") as Element);
+  expect(ui.getSnapshot().editing).toBe(true);
+});
+
+test("someone with no identity holds the computer's home with the mouse and nothing changes", async () => {
+  const ui = cell<Ui>(UI);
+  const box = await draw({ me: undefined, apps: HOME_APPS, ui, wide: true });
+  await hold(box.querySelector(".shelf") as Element);
+  expect(ui.getSnapshot().editing).toBe(false);
+  expect(box.querySelector(".edit-bar")).toBeNull();
+});
+
 test("on a computer the menu of a page or a widget edits the home: a bar to add widgets, add a page, take off the page shown and finish", async () => {
   const kept: HomeLayout[] = [];
   const ui = cell<Ui>(UI);
@@ -903,8 +931,6 @@ test("on a computer the menu of a page or a widget edits the home: a bar to add 
   expect(box.querySelector(".me-slot")?.childElementCount).toBe(1);
   expect(box.querySelector(".remove-page")).toBeNull();
 
-  await hold(box.querySelector(".card-place") as Element);
-  expect(ui.getSnapshot().editing).toBe(false);
   expect(await menuOf(box.querySelector(".shelf") as Element)).toEqual(["添加小组件", "编辑主页", "加一页"]);
   await choose("编辑主页");
   expect(ui.getSnapshot().editing).toBe(true);
