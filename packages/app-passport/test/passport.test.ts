@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { claimCode, SEAT_CLAIM_TYPE, seatInviteKey, seatLock } from "@pol/app-kit";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { profiles } from "@pol/cli";
@@ -210,6 +211,45 @@ test("an invitation's link is held as 待领签证, signs nothing, asks the book
   });
   expect(await passport?.joinWith("hello")).toEqual({ error: "不是邀请码" });
   expect(await model().take("hello")).toMatchObject({ kind: "no" });
+});
+
+test("a reserved visa's link shows the name it keeps; 领取 claims it before the join and takes the name", async () => {
+  const ada = await person();
+  const bob = await person();
+  await start([ada.did]);
+  await submitOperation(directory, ada.did, ada.op);
+  await submitOperation(directory, bob.did, bob.op);
+  await coordinator(ada);
+  const secret = crypto.getRandomValues(new Uint8Array(32));
+  await granted([INVITE_TYPE], (s) =>
+    s.write({
+      type: INVITE_TYPE,
+      key: seatInviteKey("alice"),
+      to: city,
+      body: { hash: sha256(secret), seat: seatLock(secret), until: Date.now() + 86_400_000 },
+      confirmed: true,
+    }),
+  );
+  const [seat] = await store().query({ to: city, type: INVITE_TYPE, by: ada.did, key: seatInviteKey("alice") });
+  const cid = String(seat?.cid);
+
+  device.ctx.get("keys")?.load(bob);
+  const passport = device.ctx.get("passport");
+  expect(await passport?.joinWith(invitationLink(origin, { city, cid, secret: toHex(secret) }))).toEqual({ city, state: "held" });
+  await vi.waitFor(() => expect(visa()?.reserved).toBe("alice"));
+  expect(passport?.heldInvite?.(city)?.reserved).toEqual({ name: "alice", key: cid, code: claimCode(secret) });
+
+  await model().claim(city);
+  expect(visa()?.error).toBe("");
+  const [claim] = await store().query({ by: bob.did, to: city, type: SEAT_CLAIM_TYPE });
+  const [joined] = await store().query({ by: bob.did, type: ROLE_TYPE, all: true });
+  expect(claim?.header.key).toBe(cid);
+  expect(claim?.body?.code).toEqual(claimCode(secret));
+  expect(Number(claim?.header.at)).toBeLessThanOrEqual(Number(joined?.header.at));
+  expect((await store().query({ by: bob.did, to: city, type: "garden/name" })).map((r) => r.header.key)).toEqual(["alice"]);
+  await vi.waitFor(async () => expect((await readCity(store(), city)).state.residents.has(bob.did)).toBe(true));
+  await vi.waitFor(() => expect(visa()?.kind).toBe("resident"));
+  expect(visa()?.reserved).toBeUndefined();
 });
 
 test("a resident who leaves keeps the city's page in the past, with both days, and the ribbon lies after it", async () => {

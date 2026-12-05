@@ -17,7 +17,7 @@ export const bundle = {
       row: {
         id: "ui-identity",
         name: "@pol/ui-identity/client",
-        intercept: { keys: { types: ["garden/name", "site/card"] }, files: { write: ["image/*"] } },
+        intercept: { keys: { types: ["garden/name", "site/card", "seat/claim"] }, files: { write: ["image/*"] } },
       },
     },
     { op: "insert", row: { id: "ui-desk", name: "@pol/ui-desk/client" } },

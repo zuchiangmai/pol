@@ -1,4 +1,15 @@
-import { Cards, isReadingBody, isStandIn, LINK_TYPE, parseHeld, standIn, v02FromHeld } from "@pol/app-kit";
+import {
+  Cards,
+  isReadingBody,
+  isStandIn,
+  LINK_TYPE,
+  parseHeld,
+  SEAT_CLAIM_TYPE,
+  type Seats,
+  seatsOf,
+  standIn,
+  v02FromHeld,
+} from "@pol/app-kit";
 import { type CardBody, CITY_CARD_KEY, CITY_CARD_TYPE, cardOf } from "@pol/contract/city";
 import {
   compareCid,
@@ -55,6 +66,7 @@ interface PassportFoldState {
   readonly siteCards: Paths<HeldRecord>;
   readonly v02Links: Paths<HeldRecord>;
   readonly gardenNames: Paths<HeldRecord>;
+  readonly seatClaims: Paths<HeldRecord>;
 }
 
 export interface PassportFoldView {
@@ -65,6 +77,8 @@ export interface PassportFoldView {
   readonly inviteAuthors: ReadonlyMap<string, { readonly city: string; readonly by: string }>;
   readonly siteNames: ReadonlyMap<string, string>;
   readonly handles: ReadonlyMap<string, string>;
+  /** Each city's reserved visas, by the city's DID. */
+  readonly seats: ReadonlyMap<string, Seats>;
 }
 
 const EMPTY_STATE: PassportFoldState = {
@@ -75,6 +89,7 @@ const EMPTY_STATE: PassportFoldState = {
   siteCards: EMPTY_PATHS,
   v02Links: EMPTY_PATHS,
   gardenNames: EMPTY_PATHS,
+  seatClaims: EMPTY_PATHS,
 };
 
 function sameRecordStanding(prev: HeldRecord | undefined, next: HeldRecord): boolean {
@@ -166,6 +181,7 @@ function retractState(state: PassportFoldState, path: RecordPath): PassportFoldS
   const siteCards = retractPath(state.siteCards, path);
   const v02Links = retractPath(state.v02Links, path);
   const gardenNames = retractPath(state.gardenNames, path);
+  const seatClaims = retractPath(state.seatClaims, path);
   if (
     roles === state.roles &&
     invitesAll === state.invitesAll &&
@@ -173,11 +189,12 @@ function retractState(state: PassportFoldState, path: RecordPath): PassportFoldS
     cityCards === state.cityCards &&
     siteCards === state.siteCards &&
     v02Links === state.v02Links &&
-    gardenNames === state.gardenNames
+    gardenNames === state.gardenNames &&
+    seatClaims === state.seatClaims
   ) {
     return state;
   }
-  return { roles, invitesAll, invitesLatest, cityCards, siteCards, v02Links, gardenNames };
+  return { roles, invitesAll, invitesLatest, cityCards, siteCards, v02Links, gardenNames, seatClaims };
 }
 
 /** Pure order-invariant fold unit over all record families read by the passport booklet. */
@@ -191,8 +208,9 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
       { type: "site/card" },
       { type: LINK_TYPE },
       { type: GARDEN_NAME },
+      { type: SEAT_CLAIM_TYPE },
     ],
-    version: 3,
+    version: 4,
     localOnly: true,
     init: () => EMPTY_STATE,
     apply(state, record) {
@@ -228,6 +246,10 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
       if (type === GARDEN_NAME) {
         const gardenNames = latest(state.gardenNames, record, (r) => r);
         return gardenNames === state.gardenNames ? state : { ...state, gardenNames };
+      }
+      if (type === SEAT_CLAIM_TYPE) {
+        const seatClaims = latest(state.seatClaims, record, (r) => r);
+        return seatClaims === state.seatClaims ? state : { ...state, seatClaims };
       }
       return state;
     },
@@ -365,6 +387,14 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
       const handles = new Map<string, string>();
       for (const [k, v] of bestHandle) handles.set(k, v.handle);
 
+      const claimsByCity = new Map<string, HeldRecord[]>();
+      for (const entry of entriesOf(state.seatClaims)) {
+        const city = entry.value.header.to;
+        if (city) claimsByCity.set(city, [...(claimsByCity.get(city) ?? []), entry.value]);
+      }
+      const seats = new Map<string, Seats>();
+      for (const [city, invites] of invitesByCity) seats.set(city, seatsOf([...invites, ...(claimsByCity.get(city) ?? [])], city));
+
       return {
         revision:
           state.roles.size +
@@ -372,7 +402,8 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
           state.cityCards.size +
           state.siteCards.size +
           state.v02Links.size +
-          state.gardenNames.size,
+          state.gardenNames.size +
+          state.seatClaims.size,
         closed: [...state.cityCards]
           .flatMap(([, entry]) => (entry.value?.closed === undefined ? [] : [`${entry.by}@${entry.value.closed}`]))
           .sort()
@@ -382,6 +413,7 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
         inviteAuthors,
         siteNames,
         handles,
+        seats,
       };
     },
   };

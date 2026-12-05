@@ -3814,23 +3814,11 @@
     "src/apps/embassy/index.js"
    ]
   },
-  "2fs2zvwivaf": {
-   "s": "Enter the invitee’s name first.",
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
   "0uive00nvh3": {
    "s": "Issue Reserved Visa",
    "prev": [
     "15wng6txbl1"
    ],
-   "f": [
-    "src/apps/embassy/index.js"
-   ]
-  },
-  "1gztva2qakj": {
-   "s": "Invitee’s name",
    "f": [
     "src/apps/embassy/index.js"
    ]

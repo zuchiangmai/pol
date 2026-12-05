@@ -163,6 +163,7 @@ function create(
       {...chrome}
       usePerson={hookOf(over.held ? personOf(data.UNSAVED, null) : undefined)}
       useReady={hookOf(true)}
+      useReserved={hookOf("")}
       isHandle={(name: string) => /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/.test(name)}
       check={async () => over.check ?? "free"}
       make={over.make ?? (() => never())}

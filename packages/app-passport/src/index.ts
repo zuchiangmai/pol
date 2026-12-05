@@ -1,4 +1,16 @@
-import { cell, derive, keepFields, LINK_TYPE, readSite, type Source, sameData } from "@pol/app-kit";
+import {
+  cell,
+  claimCode,
+  derive,
+  keepFields,
+  LINK_TYPE,
+  readSite,
+  SEAT_CLAIM_TYPE,
+  type Seat,
+  type Source,
+  sameData,
+  seatState,
+} from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
 import { CITY_CARD_KEY, CITY_CARD_TYPE, type City, readCityCardLocal, readCityLocal } from "@pol/contract/city";
 import { didOfRef } from "@pol/contract/places";
@@ -60,6 +72,8 @@ export const Config = fields<Config>({
 export interface HeldInvite {
   readonly city: string;
   readonly inviter: string;
+  /** What a reserved visa no one has claimed yet keeps for the person: its name, and the claim that takes it. */
+  readonly reserved?: { readonly name: string; readonly key: string; readonly code: Uint8Array };
 }
 
 /** Where an invitation taken by `joinWith` stands. */
@@ -317,6 +331,7 @@ export function apply(ctx: Context, config: Config): void {
         wantBg({ to: c, type: INVITE_TYPE, all: true });
         wantBg({ to: c, type: "site/card" });
         wantBg({ by: c, to: c, type: LINK_TYPE });
+        wantBg({ to: c, type: SEAT_CLAIM_TYPE });
       }
       if (did && !primedSync.has(`me:${c}:${did}`)) {
         if (hasCitySync) primedSync.add(`me:${c}:${did}`);
@@ -328,6 +343,11 @@ export function apply(ctx: Context, config: Config): void {
 
   const labelFor = (city: string, folded: PassportFoldView, labelHere: string): string =>
     city === config.city ? labelHere : folded.cities.get(city)?.card?.name || `${city.slice(0, 12)}…`;
+
+  const openSeat = (inv: Invitation | undefined, folded: PassportFoldView): Seat | undefined => {
+    const seat = inv ? folded.seats.get(inv.city)?.seat(inv.cid) : undefined;
+    return seat && seatState(seat, Date.now()) === "open" ? seat : undefined;
+  };
 
   let last: Booklet = EMPTY;
 
@@ -347,7 +367,7 @@ export function apply(ctx: Context, config: Config): void {
     if (did) {
       let droppedHeld = false;
       for (const c of [...activeHeld.keys()]) {
-        if (!ui.asking.has(c) && folded.cities.get(c)?.residents.has(did)) {
+        if (!ui.asking.has(c) && folded.cities.get(c)?.residents.has(did) && !openSeat(activeHeld.get(c), folded)) {
           activeHeld.delete(c);
           held.delete(c);
           droppedHeld = true;
@@ -394,6 +414,7 @@ export function apply(ctx: Context, config: Config): void {
       }
 
       const inv = resident ? undefined : activeHeld.get(city);
+      const seat = openSeat(activeHeld.get(city), folded);
       const waiting = !resident && !inv && did !== undefined && (cityFold?.waiting.has(did) ?? false);
       const past = !resident && !inv && !waiting && stay?.from !== undefined && stay.until !== undefined;
       const invAuthor = inv ? folded.inviteAuthors.get(inv.cid) : undefined;
@@ -415,6 +436,7 @@ export function apply(ctx: Context, config: Config): void {
         error: ui.errors.get(city) ?? "",
         ...(card?.admit ? { admit: card.admit } : {}),
         offline,
+        ...(seat ? { reserved: seat.name } : {}),
       });
     }
 
@@ -537,13 +559,32 @@ export function apply(ctx: Context, config: Config): void {
     }
   }
 
-  async function askToJoin(city: string, inv: Invitation | undefined, note?: string): Promise<void> {
-    if (asking.has(city)) return;
+  async function claimSeat(city: string, inv: Invitation | undefined): Promise<string | undefined> {
+    const did = me();
+    const seat = openSeat(inv, activeFoldSource.getSnapshot());
+    if (!did || !inv || !seat) return undefined;
+    const mine = await localQuery({ by: did, to: city, type: SEAT_CLAIM_TYPE, key: inv.cid }).catch(() => []);
+    if (mine.length === 0) {
+      await ctx.store.write({
+        type: SEAT_CLAIM_TYPE,
+        key: inv.cid,
+        to: city,
+        body: { code: claimCode(fromHex(inv.secret)) },
+        confirmed: true,
+      });
+    }
+    return seat.name;
+  }
+
+  async function askToJoin(city: string, inv: Invitation | undefined, note?: string): Promise<string | undefined> {
+    if (asking.has(city)) return undefined;
     asking.add(city);
     syncUi();
     try {
+      const reserved = await claimSeat(city, inv);
       await join(city, inv, note);
       await waitForAdmission(city, inv);
+      return reserved;
     } finally {
       asking.delete(city);
       await ensureReady().catch(() => undefined);
@@ -583,7 +624,10 @@ export function apply(ctx: Context, config: Config): void {
     if (did && folded.cities.get(inv.city)?.residents.has(did)) return undefined;
     const invAuthor = folded.inviteAuthors.get(inv.cid);
     const inviter = invAuthor && invAuthor.city === inv.city ? (folded.siteNames.get(`${inv.city}\u0000${invAuthor.by}`) ?? "") : "";
-    return { city: inv.city, inviter };
+    const seat = openSeat(inv, folded);
+    return seat
+      ? { city: inv.city, inviter, reserved: { name: seat.name, key: inv.cid, code: claimCode(fromHex(inv.secret)) } }
+      : { city: inv.city, inviter };
   }
 
   async function claimHeld(targetCity?: string): Promise<Standing> {
@@ -770,13 +814,21 @@ export function apply(ctx: Context, config: Config): void {
   const model: PassportModel = {
     sources: { booklet, wanted },
     code,
-    claim: (city) => {
+    claim: (city, keep = false) => {
       wake();
-      return pressed(city, () => askToJoin(city, held.get(city)));
+      return pressed(city, async () => {
+        const reserved = await askToJoin(city, held.get(city));
+        if (reserved === undefined) return;
+        if (!keep) await ctx.store.write({ type: GARDEN_NAME, key: reserved, to: city, body: {}, confirmed: true });
+        if (held.delete(city)) saveHeldInvites(config.heldKey, held);
+        await ensureReady().catch(() => undefined);
+      });
     },
     ask: (city, invitation, note) => {
       wake();
-      return pressed(city, () => askToJoin(city, typed(city, invitation.trim()), note));
+      return pressed(city, async () => {
+        await askToJoin(city, typed(city, invitation.trim()), note);
+      });
     },
     take: (input) => {
       wake();

@@ -12864,6 +12864,16 @@
     },
     {
       "s": "Not an invite code"
+    },
+    {
+      "s": "Reserved for you: @{name} and its garden"
+    },
+    {
+      "s": "Claim",
+      "ctx": "Button: take the name and garden a reserved visa keeps"
+    },
+    {
+      "s": "Claim, Keep @{name}"
     }
   ],
   "local": [

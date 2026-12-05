@@ -14,6 +14,7 @@ interface Shape {
   readonly held?: Held | undefined;
   readonly write?: (record: { key: string }) => Promise<void>;
   readonly raced?: boolean;
+  readonly seat?: { readonly name: string; readonly key: string; readonly code: Uint8Array };
 }
 
 function device(shape: Shape = {}) {
@@ -59,6 +60,7 @@ function device(shape: Shape = {}) {
       if (held && record.type === CARD_TYPE && typeof record.body.name === "string") cards.set(held.did, record.body.name);
     },
     unlock: (did) => void unlocked.push(did),
+    ...(shape.seat ? { seat: () => shape.seat } : {}),
     city: CITY,
     config: { directory: "https://directory.test", dev: false, host: "https://city.test" },
     wait: async () => {},
@@ -104,6 +106,20 @@ test("a new identity: made, sent to the directory, kept here, unlocked, its name
   expect(written).toEqual([{ type: NAME_TYPE, key: "lin", to: CITY, body: {}, confirmed: true }]);
   expect(person.person.getSnapshot()).toMatchObject({ did: me?.did, name: "lin", recovery: "unsaved" });
   expect(await model.opening()).toBe("/new/key");
+});
+
+test("a reserved visa held here keeps its name: it is free to its holder, and its claim is signed before the name is taken", async () => {
+  vi.stubGlobal("fetch", async () => new Response("", { status: 200 }));
+  const code = new Uint8Array(32).fill(4);
+  const { model, written } = device({ names: new Map([["alice", "did:seat:bafyseat"]]), seat: { name: "alice", key: "bafyseat", code } });
+  expect(await model.check("alice")).toBe("free");
+  expect(await model.check("bob")).toBe("free");
+  expect(await model.make("alice")).toBe("/new/key");
+  expect(written.map((w) => [w.type, w.key])).toEqual([
+    ["seat/claim", "bafyseat"],
+    [NAME_TYPE, "alice"],
+  ]);
+  expect(written[0]?.body).toEqual({ code });
 });
 
 test("offline: the directory cannot be reached, so nothing is kept here, and nothing is half made", async () => {
