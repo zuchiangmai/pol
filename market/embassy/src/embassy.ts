@@ -72,6 +72,7 @@ const NO_BROWSER =
 const NOT_STARTED = "This service couldn’t start on this server. The server’s operator needs to fix this before it can be turned on.";
 const DID_REF = /^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/;
 const HANDOFF_RETURN = "/.well-known/pol-social/handoff";
+type CitySocial = { readonly accounts: readonly EmbassySocialAccount[]; readonly read: readonly SocialPlatform[] };
 type Optional = (typeof CITY_SERVICES)[number] | (typeof SOCIAL_SERVICES)[number] | typeof SWITCH_SERVICE | typeof CONFIG_SERVICE;
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "random" | "data", Optional>;
 
@@ -254,6 +255,7 @@ const EMPTY: Embassy = {
   services: [],
   switches: [],
   socialAccounts: [],
+  socialRead: [],
   socialGrants: [],
   socialEntities: [],
 };
@@ -275,6 +277,7 @@ function kept(was: Embassy, next: Embassy): Embassy {
     ...(next.services !== undefined ? { services: keep(was.services ?? [], next.services) } : {}),
     ...(next.switches !== undefined ? { switches: keep(was.switches ?? [], next.switches) } : {}),
     ...(next.socialAccounts !== undefined ? { socialAccounts: keep(was.socialAccounts ?? [], next.socialAccounts) } : {}),
+    ...(next.socialRead !== undefined ? { socialRead: keep(was.socialRead ?? [], next.socialRead) } : {}),
     ...(next.socialGrants !== undefined ? { socialGrants: keep(was.socialGrants ?? [], next.socialGrants) } : {}),
     ...(next.socialEntities !== undefined ? { socialEntities: keep(was.socialEntities ?? [], next.socialEntities) } : {}),
     ...(next.config !== undefined ? { config: was.config ? keep(was.config, next.config) : next.config } : {}),
@@ -288,7 +291,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
   const keysCell = cell<Record<string, EmbassyKey>>({});
   const appsCell = cell<Record<string, readonly EmbassyAppKey[]>>({});
   const switchCell = cell<readonly EmbassySwitch[]>([]);
-  const socialAccountsCell = cell<readonly EmbassySocialAccount[]>([]);
+  const socialAccountsCell = cell<CitySocial>({ accounts: [], read: [] });
   const configCell = cell<EmbassyConfigState | undefined>(undefined);
   let keysAsked = false;
 
@@ -328,7 +331,8 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
         apps: coordinator ? appInfo : {},
         services: coordinator ? present : [],
         switches: coordinator ? switchesNow(told, data.switches) : [],
-        socialAccounts: coordinator ? citySocial : [],
+        socialAccounts: coordinator ? citySocial.accounts : [],
+        socialRead: coordinator ? citySocial.read : [],
         socialGrants: coordinator ? data.socialGrants : [],
         socialEntities: coordinator ? data.socialEntities : [],
         ...(coordinator && cfg ? { config: cfg } : {}),
@@ -406,7 +410,8 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
 
   const readSocialAccounts = async (): Promise<void> => {
     if (!standing().coordinator) return;
-    const out: EmbassySocialAccount[] = [];
+    const read = new Set<SocialPlatform>();
+    const fresh: EmbassySocialAccount[] = [];
     await Promise.all(
       SOCIAL_PLATFORMS.map(async (platform) => {
         const bridge = ctx[SOCIAL_BRIDGES[platform]];
@@ -416,7 +421,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
           if (!Array.isArray(got.accounts)) return;
           for (const a of got.accounts) {
             if (a.owner !== "city") continue;
-            out.push({
+            fresh.push({
               platform,
               id: a.id,
               handle: a.handle,
@@ -425,16 +430,19 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
               broken: Boolean(a.broken),
             });
           }
+          read.add(platform);
         } catch {}
       }),
     );
+    const was = socialAccountsCell.getSnapshot();
+    const out = [...fresh, ...was.accounts.filter((a) => !read.has(a.platform))];
     out.sort(
       (a, b) =>
         SOCIAL_PLATFORMS.indexOf(a.platform) - SOCIAL_PLATFORMS.indexOf(b.platform) ||
         a.handle.localeCompare(b.handle) ||
         a.id.localeCompare(b.id),
     );
-    socialAccountsCell.set(out);
+    socialAccountsCell.set({ accounts: out, read: SOCIAL_PLATFORMS.filter((p) => read.has(p) || was.read.includes(p)) });
   };
 
   const syncKeysFromConfig = (cfg: EmbassyConfigState | undefined, force: boolean): void => {
@@ -519,7 +527,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     for (const r of rawRoles) {
       if ((SOCIAL_GRANT_ROLES as readonly string[]).includes(r) && !roles.includes(r as SocialGrantRole)) roles.push(r as SocialGrantRole);
     }
-    const known = socialAccountsCell.getSnapshot().find((a) => a.platform === target.platform && a.id === target.account);
+    const known = socialAccountsCell.getSnapshot().accounts.find((a) => a.platform === target.platform && a.id === target.account);
     const handle = target.handle ?? known?.handle;
     const name = target.name ?? known?.name;
     await ctx.store.write({

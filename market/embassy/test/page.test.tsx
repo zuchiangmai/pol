@@ -729,6 +729,55 @@ test("社交账号 binds the city's accounts to peer entities and sets who may p
   expect(asked).toContain("disconnectSocialAccount x x-org-1");
 });
 
+test("社交账号: an entity's account on a platform not yet read says it is loading; only a read platform calls it unbound", async () => {
+  const { box } = await draw({
+    sub: "social",
+    services: [...data.SERVICES, "social"],
+    socialAccounts: [],
+    socialRead: ["bsky"],
+    socialEntities: [
+      {
+        key: "e-archive",
+        name: "Archive",
+        since: data.NOW,
+        accounts: [
+          { platform: "x", account: "x-org-1" },
+          { platform: "bsky", account: "did:plc:zuchiangmai" },
+        ],
+        by: data.ADA,
+        at: data.NOW,
+        pending: false,
+      },
+    ],
+  });
+  const row = box.querySelector('[data-social-matrix] tr[data-entity="e-archive"]') as HTMLElement;
+  const cells = [...row.querySelectorAll("td")].map((c) => c.textContent);
+  expect(cells[0]).toBe("正在加载…");
+  expect(cells[4]).toBe("已不在本城");
+  const grants = box.querySelector('[data-entity-grant="e-archive"]') as HTMLElement;
+  expect(grants.querySelector('[data-account-grant="x:x-org-1"]')?.textContent).toContain("正在加载…");
+  expect(grants.querySelector('[data-account-grant="bsky:did:plc:zuchiangmai"]')?.textContent).toContain("已不在本城");
+});
+
+test("binding Instagram says it goes through Facebook, and to which Page and account, when Facebook's keys are the ones in use", async () => {
+  const key = (name: string, set: boolean) => ({ name, set, from: set ? ("city" as const) : ("" as const) });
+  const insOwn = (own: boolean) => [key("configId", false), key("appId", own), key("appSecret", own)];
+  const fb = [key("appId", true), key("appSecret", true)];
+  for (const [own, facebook] of [
+    [false, true],
+    [true, false],
+  ] as const) {
+    const { box } = await draw({ sub: "social", services: [...data.SERVICES, "social"], apps: { ins: insOwn(own), fb } });
+    await click(box.querySelector("[data-social-add]"));
+    const openSheet = await sheet();
+    await click(openSheet.querySelector('[data-pl="ins"]'));
+    const said = openSheet.textContent ?? "";
+    expect(said.includes("选择主页及其 Instagram 账号")).toBe(facebook);
+    expect(said.includes("在当前浏览器跳转到 Instagram 官方页面授权")).toBe(!facebook);
+    await click(openSheet.querySelector(".ui-sheet-close"));
+  }
+});
+
 test("外部通道 no longer lists the city's social accounts", async () => {
   const { box } = await draw({
     sub: "channels",

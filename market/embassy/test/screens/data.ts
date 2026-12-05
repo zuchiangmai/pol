@@ -1,3 +1,4 @@
+import { SOCIAL_PLATFORMS } from "@pol/contract/svc/social";
 import type {
   Embassy,
   EmbassyCity,
@@ -8,6 +9,7 @@ import type {
   EmbassySocialEntity,
   EmbassySocialGrant,
   LogEntry,
+  SocialPlatform,
 } from "../../src/model.ts";
 
 export const NOW = Date.UTC(2026, 10, 20, 10, 0);
@@ -240,6 +242,7 @@ export function embassy(
   socialAccounts: readonly EmbassySocialAccount[] = [],
   socialGrants: readonly EmbassySocialGrant[] = [],
   socialEntities: readonly EmbassySocialEntity[] = [],
+  socialRead: readonly SocialPlatform[] = SOCIAL_PLATFORMS,
 ): Embassy {
   const coordinator = !!c?.coords.has(me);
   const resident = !!c?.members.has(me);
@@ -257,5 +260,6 @@ export function embassy(
     socialAccounts: coordinator && settled ? socialAccounts : [],
     socialGrants: coordinator && settled ? socialGrants : [],
     socialEntities: coordinator && settled ? socialEntities : [],
+    socialRead: coordinator && settled ? socialRead : [],
   };
 }
