@@ -26,6 +26,7 @@ npm run verify                      # all static gates + full test suite
 - [docs/plugin-guide.md](docs/plugin-guide.md) — local-first projections, authority, workshop app surfaces
 - [docs/frontend-standards.md](docs/frontend-standards.md) — dsh React UI, slots, stores, i18n, CSS layers
 - Vendor patches: [vendor/cordis/README.md](vendor/cordis/README.md), [vendor/cordis-loader/README.md](vendor/cordis-loader/README.md)
+- Team workflow skills: [pol-issue](.agents/skills/pol-issue/SKILL.md), [pol-pr](.agents/skills/pol-pr/SKILL.md), [pol-merge](.agents/skills/pol-merge/SKILL.md), [pol-release](.agents/skills/pol-release/SKILL.md)
 
 ## Policy Notes
 
