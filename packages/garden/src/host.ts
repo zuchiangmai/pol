@@ -222,9 +222,10 @@ export function apply(ctx: Context, config: Config): void {
         const c = city();
         return c === undefined ? [] : [...ctx.cities.state(c).residents].filter((did) => used(did) > 0);
       },
+      baseOf: (did) => (resident(did) ? undefined : config.guestQuota),
     },
   });
-  const quotaOf = (did: string): number => (resident(did) ? (meter?.limit(did) ?? config.quota) : config.guestQuota);
+  const quotaOf = (did: string): number => meter?.limit(did) ?? (resident(did) ? config.quota : config.guestQuota);
 
   const seatCheck = (header: Header): "bad" | "deny" | undefined => {
     const c = city();
