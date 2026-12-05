@@ -1,11 +1,9 @@
 import type { AppEntry, MainProps, SourceHook } from "@pol/ui";
+import { forSome, hasTile, type Look, type Looks, markClass, markColors, markIcon, tileFor, tileMarks } from "@pol/ui-kit/app-look";
 import { Button } from "@pol/ui-kit/button";
 import { Icon, PersonAvatar } from "@pol/ui-kit/figures";
 import { TreeView } from "@pol/ui-kit/tree";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
-import type { Look, Looks } from "../desk.ts";
-import { markClass, markColors, markIcon } from "../mark.ts";
-import { forSome, hasTile, tileFor, tileMarks } from "../tiles.ts";
 import "@pol/ui-kit/kiln.css";
 import "./classic.css";
 import type { DeskFace } from "./page.tsx";

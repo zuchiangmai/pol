@@ -3,26 +3,12 @@ import type { AppsService } from "@pol/apps";
 import { audienceOf } from "@pol/contract/market";
 import type { View } from "@pol/contract/view";
 import { checkView } from "@pol/contract/view";
-import type { Audience, ServiceTable } from "@pol/device";
+import type { ServiceTable } from "@pol/device";
+import type { Look, Looks } from "@pol/ui-kit/app-look";
 import type { ViewService } from "@pol/views";
 import type { Context } from "cordis";
 import { HOME_PAGES } from "./home.ts";
 import type { DeskWidget, HomePageId, WidgetChoose, WidgetOffer, WidgetOption, WidgetShape } from "./model.ts";
-
-/** How an installed app looks on its tile, besides its name (useApps): its mark, whether it came up, whom it is for. */
-export interface Look {
-  readonly icon: string;
-  readonly color: string;
-  /** What went wrong when it last loaded; undefined when it runs. */
-  readonly error: string | undefined;
-  /** Whom it is for, as its listing says; empty: everyone. */
-  readonly for: readonly Audience[];
-  /** False when its listing says it has no tile. */
-  readonly desk: boolean;
-}
-
-/** Each installed app's look, by the app's ID. */
-export type Looks = Readonly<Record<string, Look>>;
 
 const sameLook = (a: Look, b: Look): boolean =>
   a.icon === b.icon &&
