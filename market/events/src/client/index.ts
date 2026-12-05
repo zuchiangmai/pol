@@ -1,11 +1,11 @@
-import { cell, type Source } from "@pol/app-kit";
+import { cell, derive, type Source } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import type { NameService } from "@pol/names";
 import { sentence, withSaid } from "@pol/ui/helpers";
 import type { DeskWidget } from "@pol/ui-desk/model";
 import type { Context } from "cordis";
 import type { Ev, EventsFormsSnap, EventsModel, Picture } from "../model.ts";
-import { EventsCard, type EventsCardFace, EventsFeatured, EventsSeasons } from "./card.tsx";
+import { EventsCard, type EventsCardFace, EventsFeatured, EventsSeasons, nextOptions } from "./card.tsx";
 import { CardEventFootprint, type CardFootprintFace } from "./card-footprint.tsx";
 import { type Dump, type EventsActions, type EventsDevice, type EventsFace, eventsUiStore, type NameOf } from "./kit.ts";
 import { EventsPage } from "./page.tsx";
@@ -295,11 +295,17 @@ export function apply(ctx: Context): void {
       EventsFeatured,
     ),
   );
+  const words = cell(0);
+  ctx.on("locale/change", (revision) => words.set(revision));
   const next: DeskWidget = {
     shape: "large",
     shapes: ["medium"],
     page: "events",
     what: () => sentence("events", "What is on next across the city"),
+    choose: {
+      question: () => sentence("events", "Which events?"),
+      options: derive([model.sources.events, clock, words], (snap, now) => nextOptions(snap, now, (s) => sentence("events", s))),
+    },
   };
   ctx.slots.inject("desk.widget", () =>
     ctx.slots.register(

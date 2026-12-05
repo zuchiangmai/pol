@@ -52,13 +52,16 @@ export interface HomeLayout {
 
 /**
  * One page of the home: which page it is (as the home names its pages), its widgets' IDs in order, and the size the
- * person chose for a widget, by its ID; one with none stands at its own. A page the person hid (`hidden`) keeps its
- * place and its widgets but is not shown until they show it again, as an iPhone's hidden Home Screen page is.
+ * person chose for a widget, by its ID; one with none stands at its own. `choices` keeps what the person chose a
+ * widget shows, by its ID, as iPhone's Edit Widget does (a topic, a Season); one with none shows what its app shows
+ * first. A page the person hid (`hidden`) keeps its place and its widgets but is not shown until they show it again,
+ * as an iPhone's hidden Home Screen page is.
  */
 export interface HomePage {
   readonly id: string;
   readonly widgets: readonly string[];
   readonly sizes?: Readonly<Record<string, string>>;
+  readonly choices?: Readonly<Record<string, string>>;
   readonly hidden?: true;
 }
 
@@ -118,7 +121,7 @@ export function arrangedOf(v: unknown): Arranged | undefined {
 
 const isIds = (v: unknown): v is readonly string[] => Array.isArray(v) && v.every((id) => typeof id === "string");
 
-function sizesOf(v: unknown): Record<string, string> | undefined {
+function wordsOf(v: unknown): Record<string, string> | undefined {
   if (v === null || typeof v !== "object" || Array.isArray(v)) return undefined;
   const out = Object.fromEntries(Object.entries(v).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
   return Object.keys(out).length > 0 ? out : undefined;
@@ -131,10 +134,25 @@ function homeOf(v: unknown): HomeLayout | undefined {
   return {
     pages: pages.flatMap((page: unknown): HomePage[] => {
       if (page === null || typeof page !== "object") return [];
-      const { id, widgets, sizes, hidden } = page as { id?: unknown; widgets?: unknown; sizes?: unknown; hidden?: unknown };
+      const { id, widgets, sizes, choices, hidden } = page as {
+        id?: unknown;
+        widgets?: unknown;
+        sizes?: unknown;
+        choices?: unknown;
+        hidden?: unknown;
+      };
       if (typeof id !== "string" || !isIds(widgets)) return [];
-      const sized = sizesOf(sizes);
-      return [{ id, widgets: [...widgets], ...(sized ? { sizes: sized } : {}), ...(hidden === true ? { hidden } : {}) }];
+      const sized = wordsOf(sizes);
+      const chosen = wordsOf(choices);
+      return [
+        {
+          id,
+          widgets: [...widgets],
+          ...(sized ? { sizes: sized } : {}),
+          ...(chosen ? { choices: chosen } : {}),
+          ...(hidden === true ? { hidden } : {}),
+        },
+      ];
     }),
   };
 }

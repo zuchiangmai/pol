@@ -1,7 +1,7 @@
 import type { Source } from "@pol/app-kit";
 import type { EntryProps } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
-import type {} from "@pol/ui-desk/model";
+import type { WidgetOption } from "@pol/ui-desk/model";
 import { DeskCard, DeskHead, DeskMore } from "@pol/ui-kit/desk-card";
 import { PersonAvatar } from "@pol/ui-kit/figures";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
@@ -17,6 +17,36 @@ type Props = EntryProps<"desk.widget", GardenCardFace, never, "garden">;
 
 /** How many pages the widget shows: a grid of two by two. */
 export const CARD_PAGES = 4;
+
+/** The value of 全城, what the widget shows while the person chose nothing else (编辑小组件). */
+export const WHOLE_CITY = "all";
+
+/** The value of the residents' pages alone. */
+export const RESIDENTS = "residents";
+
+/** The value of the pages the city's office holders featured. */
+export const FEATURED = "featured";
+
+/** The pages the widget is set to show: the residents', the featured, or everyone's (全城, and a value it does not know). */
+export function shownPages(exhibits: readonly Exhibit[], choice: string | undefined): readonly Exhibit[] {
+  if (choice === RESIDENTS) return exhibits.filter((ex) => ex.resident);
+  if (choice === FEATURED) return exhibits.filter((ex) => ex.featured === true);
+  return exhibits;
+}
+
+/** What 编辑小组件 offers for the widget: the whole city, the residents and the featured, each with how many people. */
+export function pageOptions(
+  exhibits: readonly Exhibit[],
+  say: (s: string, values?: Readonly<Record<string, number>>) => string,
+): readonly WidgetOption[] {
+  const people = (choice: string): string =>
+    say("{n, plural, one {# person} other {# people}}", { n: shownPages(exhibits, choice).length });
+  return [
+    { value: WHOLE_CITY, label: say("Whole City"), note: people(WHOLE_CITY) },
+    { value: RESIDENTS, label: say("Residents"), note: people(RESIDENTS) },
+    { value: FEATURED, label: say("Featured"), note: people(FEATURED) },
+  ];
+}
 
 /** The pages updated most recently in the city, the latest first; `n` at most. */
 export function recentPages(exhibits: readonly Exhibit[], n = CARD_PAGES): readonly Exhibit[] {
@@ -86,14 +116,20 @@ function Tile({
 }
 
 /** The garden's widget: the four pages updated most recently in the city, and the way to everyone's. */
-export function GardenCard({ mark, name, useGarden, useNow, useFile, t }: Props): ReactNode {
+export function GardenCard({ mark, name, choice, useGarden, useNow, useFile, t }: Props): ReactNode {
   const exhibits = useGarden((g) => g.exhibits);
   const read = useGarden((g) => g.read);
   const now = useNow((n) => n);
-  const pages = useMemo(() => recentPages(exhibits), [exhibits]);
+  const pages = useMemo(() => recentPages(shownPages(exhibits, choice)), [exhibits, choice]);
+  const aside =
+    choice === RESIDENTS
+      ? t("Residents · Recently updated")
+      : choice === FEATURED
+        ? t("Featured · Recently updated")
+        : t("Whole city · Recently updated");
   return (
     <DeskCard>
-      <DeskHead mark={mark} name={name} href="/garden" aside={t("Whole city · Recently updated")} />
+      <DeskHead mark={mark} name={name} href="/garden" aside={aside} />
       {pages.length > 0 ? (
         <div className="gd-w-grid">
           {pages.map((ex) => (

@@ -11,7 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import type { NowFeed } from "../src/client/now-rules.ts";
 import type { Turn } from "../src/client/page.tsx";
-import type { Looks, Widget } from "../src/desk.ts";
+import type { Looks, Widget, WidgetChoices } from "../src/desk.ts";
 import type { WidgetOffer } from "../src/model.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
@@ -69,6 +69,7 @@ interface Setup {
   readonly now?: NowFeed | Cell<NowFeed>;
   readonly home?: "now";
   readonly offers?: readonly WidgetOffer[];
+  readonly choices?: WidgetChoices;
   readonly stored?: Cell<HomeLayout | undefined>;
   readonly arrangeHome?: (home: HomeLayout, animate?: boolean) => void;
 }
@@ -140,6 +141,7 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
         sub=""
         useLooks={looks}
         useOffers={hookOf(setup.offers ?? OFFERS)}
+        useChoices={hookOf(setup.choices ?? {})}
         useHome={hookOf(setup.stored ?? cell<HomeLayout | undefined>(undefined))}
         arrangeHome={setup.arrangeHome ?? (() => {})}
         useWidgets={hookOf(setup.widgets ?? [])}
@@ -588,6 +590,52 @@ test("a widget's menu, held or clicked with the other button, gives its sizes an
   await choose("编辑主页");
   expect(ui.getSnapshot().editing).toBe(true);
   expect(await opensMenu(place("events/next"))).toBe(false);
+});
+
+test("a widget that may be set opens 编辑小组件 from its menu: itself as it stands, its app's question and options, the one it shows checked; a pick is kept at once and drawn", async () => {
+  const kept: [HomeLayout, boolean | undefined][] = [];
+  const options = [
+    { value: "all", label: "全城", note: "12 件" },
+    { value: "topic-1", label: "共享厨房" },
+  ];
+  const offers = [
+    { ...offer("archive/latest", "最新分享的素材", "large", "share"), choose: { question: () => "放哪个专题", options: cell(options) } },
+    offer("events/next", "接下来", "large", "events"),
+  ];
+  const stored = cell<HomeLayout | undefined>(undefined);
+  const arrangeHome = (home: HomeLayout, animate?: boolean): void => {
+    kept.push([home, animate]);
+    stored.set(home);
+  };
+  const box = await draw({ apps: HOME_APPS, offers, choices: { "archive/latest": options }, stored, arrangeHome });
+  const place = (id: string): Element => box.querySelector(`.card-place[data-id="${id}"]`) as Element;
+  const ownerOf = (at: Element | null | undefined): unknown =>
+    JSON.parse(at?.querySelector("[data-owner]")?.getAttribute("data-owner") ?? "{}");
+  const sheetOf = (): Element | null => document.querySelector(".choice-sheet");
+  const radios = (): [string, boolean][] =>
+    [...(sheetOf()?.querySelectorAll<HTMLInputElement>('input[type="radio"]') ?? [])].map((one) => [one.value, one.checked]);
+
+  expect(await menuOf(place("archive/latest"))).toEqual(["编辑小组件", "编辑主页", "移除小组件"]);
+  await choose("编辑小组件");
+  expect(sheetOf()?.querySelector("h2")?.textContent).toBe("最新分享的素材");
+  expect(sheetOf()?.querySelector(".choice-preview [data-card]")?.getAttribute("data-card")).toBe("archive/latest");
+  expect(sheetOf()?.querySelector("legend")?.textContent).toBe("放哪个专题");
+  expect([...(sheetOf()?.querySelectorAll(".choice-row") ?? [])].map((row) => row.textContent)).toEqual(["全城12 件", "共享厨房"]);
+  expect(radios()).toEqual([
+    ["all", true],
+    ["topic-1", false],
+  ]);
+
+  await act(async () => sheetOf()?.querySelector<HTMLInputElement>('input[value="topic-1"]')?.click());
+  expect(kept.at(-1)?.[0].pages.find((page) => page.id === "share")?.choices).toEqual({ "archive/latest": "topic-1" });
+  expect(kept.at(-1)?.[1]).toBe(false);
+  expect(radios()).toEqual([
+    ["all", false],
+    ["topic-1", true],
+  ]);
+  expect(ownerOf(sheetOf()?.querySelector(".choice-preview"))).toMatchObject({ choice: "topic-1" });
+  expect(ownerOf(place("archive/latest"))).toMatchObject({ choice: "topic-1" });
+  expect(ownerOf(place("events/next"))).not.toHaveProperty("choice");
 });
 
 test("on a computer a widget's menu gives its sizes, and takes it off at once with 撤销 to put it back where it stood", async () => {

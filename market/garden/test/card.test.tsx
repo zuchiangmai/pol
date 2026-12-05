@@ -12,7 +12,9 @@ import { gardenOf } from "./screens/draw.tsx";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["en"])));
 
-const { GardenCard, pageTitle, recentPages, stripColor } = await import("../src/client/card.tsx");
+const { FEATURED, GardenCard, pageOptions, pageTitle, RESIDENTS, recentPages, shownPages, stripColor, WHOLE_CITY } = await import(
+  "../src/client/card.tsx"
+);
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -56,7 +58,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function draw(garden: Garden): HTMLElement {
+function draw(garden: Garden, choice?: string): HTMLElement {
   const box = document.createElement("div");
   document.body.append(box);
   root = createRoot(box);
@@ -66,6 +68,7 @@ function draw(garden: Garden): HTMLElement {
       <GardenCard
         {...kit}
         size="large"
+        {...(choice !== undefined ? { choice } : {})}
         mark={MARK}
         name="Everyone's Pages"
         useGarden={hookOf(cell(garden))}
@@ -118,4 +121,25 @@ test("with no page published the widget says so, and offers no way to everyone's
   expect(box.querySelector(".gd-w-none")?.textContent).toBe("No pages yet");
   expect(box.querySelector(".gd-w-tile")).toBeNull();
   expect(box.querySelector(".dc-more")).toBeNull();
+});
+
+test("set by 编辑小组件, the widget shows the residents' pages or the featured and says which in its head; 编辑小组件 says how many people each has", () => {
+  const visitor = exhibit("vi", NOW - 2 * HOUR, { resident: false });
+  const all = [ed, cy, ada, di, bo, visitor];
+  expect(shownPages(all, RESIDENTS).map((x) => x.handle)).toEqual(["ed", "cy", "ada", "di", "bo"]);
+  expect(shownPages(all, FEATURED).map((x) => x.handle)).toEqual(["ed"]);
+  expect(shownPages(all, "gone")).toBe(all);
+  expect(pageOptions(all, (s, values) => s.replace("{n, plural, one {# person} other {# people}}", `${values?.n} people`))).toEqual([
+    { value: WHOLE_CITY, label: "Whole City", note: "6 people" },
+    { value: RESIDENTS, label: "Residents", note: "5 people" },
+    { value: FEATURED, label: "Featured", note: "1 people" },
+  ]);
+
+  const box = draw(gardenOf({ exhibits: all }), FEATURED);
+  expect(box.querySelector(".dc-head-aside")?.textContent).toBe("Featured · Recently updated");
+  expect([...box.querySelectorAll(".gd-w-tile")].map((a) => a.getAttribute("href"))).toEqual(["/@ed"]);
+  act(() => root?.unmount());
+  const residents = draw(gardenOf({ exhibits: all }), RESIDENTS);
+  expect(residents.querySelector(".dc-head-aside")?.textContent).toBe("Residents · Recently updated");
+  expect([...residents.querySelectorAll(".gd-w-tile")].map((a) => a.getAttribute("href"))).toEqual(["/@ada", "/@bo", "/@cy", "/@di"]);
 });

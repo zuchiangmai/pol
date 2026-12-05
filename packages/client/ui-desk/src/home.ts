@@ -86,7 +86,10 @@ function pagesHere(home: HomeLayout, offers: readonly WidgetOffer[], here: Stand
     if (page.id === "admin" && !forPerson(["coordinator"], here)) return [];
     const widgets = page.widgets.flatMap((widget) => {
       const offer = offered.get(widget);
-      return offer && forPerson(offer.for ?? [], here) ? [shaped(offer, page.sizes?.[widget])] : [];
+      if (!offer || !forPerson(offer.for ?? [], here)) return [];
+      const one = shaped(offer, page.sizes?.[widget]);
+      const choice = page.choices?.[widget];
+      return [choice === undefined ? one : { ...one, choice }];
     });
     return [{ id: page.id, widgets, hidden: page.hidden === true }];
   });
@@ -123,7 +126,7 @@ export const pageRowsFor = (home: HomeLayout, offers: readonly WidgetOffer[], he
 
 /** The home with page `id` hidden, or shown again: its place and its widgets stay as they were. */
 export const withHidden = (home: HomeLayout, id: string, hidden: boolean): HomeLayout => ({
-  pages: home.pages.map((page) => (page.id === id ? pageWith({ id, ...(hidden ? { hidden } : {}) }, page.widgets, page.sizes) : page)),
+  pages: home.pages.map((page) => (page.id === id ? pageWith({ id, ...(hidden ? { hidden } : {}) }, page.widgets, page) : page)),
 });
 
 /**
@@ -228,52 +231,78 @@ export function roomFor(pages: readonly ShownPage[], first: string, widget: Widg
 /** The page widget `id` stands on, if it is on the home. */
 export const pageOf = (home: HomeLayout, id: string): string | undefined => home.pages.find((page) => page.widgets.includes(id))?.id;
 
-function pageWith(
-  { id, hidden }: Pick<HomePage, "id" | "hidden">,
-  widgets: readonly string[],
-  sizes: Readonly<Record<string, string>> | undefined,
-): HomePage {
-  const kept = Object.entries(sizes ?? {}).filter(([widget]) => widgets.includes(widget));
-  return { id, widgets, ...(kept.length > 0 ? { sizes: Object.fromEntries(kept) } : {}), ...(hidden ? { hidden } : {}) };
+type Words = Readonly<Record<string, string>>;
+
+interface Kept {
+  readonly sizes?: Words | undefined;
+  readonly choices?: Words | undefined;
 }
 
+interface Own {
+  readonly size?: string | undefined;
+  readonly choice?: string | undefined;
+}
+
+function only(words: Words | undefined, widgets: readonly string[]): Words | undefined {
+  const kept = Object.entries(words ?? {}).filter(([widget]) => widgets.includes(widget));
+  return kept.length > 0 ? Object.fromEntries(kept) : undefined;
+}
+
+function pageWith({ id, hidden }: Pick<HomePage, "id" | "hidden">, widgets: readonly string[], { sizes, choices }: Kept): HomePage {
+  const sized = only(sizes, widgets);
+  const chosen = only(choices, widgets);
+  return { id, widgets, ...(sized ? { sizes: sized } : {}), ...(chosen ? { choices: chosen } : {}), ...(hidden ? { hidden } : {}) };
+}
+
+const ownOf = (page: Kept | undefined, id: string): Own => ({ size: page?.sizes?.[id], choice: page?.choices?.[id] });
+
+const keptWith = (page: Kept, id: string, { size, choice }: Own): Kept => ({
+  sizes: size === undefined ? page.sizes : { ...page.sizes, [id]: size },
+  choices: choice === undefined ? page.choices : { ...page.choices, [id]: choice },
+});
+
 /**
- * The home with widget `id` last on page `page` (and on no other), at the size it had where it stood; the page added
- * last when the home has none of it.
+ * The home with widget `id` last on page `page` (and on no other), at the size it had and showing what was chosen for
+ * it where it stood; the page added last when the home has none of it.
  */
 export function withWidget(home: HomeLayout, page: string, id: string): HomeLayout {
-  const size = home.pages.find((one) => one.widgets.includes(id))?.sizes?.[id];
+  const own = ownOf(
+    home.pages.find((one) => one.widgets.includes(id)),
+    id,
+  );
   const pages = home.pages.map((one) =>
     pageWith(
       one,
       [...one.widgets.filter((widget) => widget !== id), ...(one.id === page ? [id] : [])],
-      one.id === page && size !== undefined ? { ...one.sizes, [id]: size } : one.sizes,
+      one.id === page ? keptWith(one, id, own) : one,
     ),
   );
   return {
-    pages: pages.some((one) => one.id === page) ? pages : [...pages, pageWith({ id: page }, [id], size ? { [id]: size } : undefined)],
+    pages: pages.some((one) => one.id === page) ? pages : [...pages, pageWith({ id: page }, [id], keptWith({}, id, own))],
   };
 }
 
-interface WidgetSpot {
+interface WidgetSpot extends Own {
   readonly page: string;
   readonly at: number;
-  readonly size?: string;
 }
 
-/** Where widget `id` stands on the home, if it is on it: its page, its place among the page's widgets, and the size the person gave it. */
+/**
+ * Where widget `id` stands on the home, if it is on it: its page, its place among the page's widgets, and the size and
+ * the choice the person gave it.
+ */
 export function spotOf(home: HomeLayout, id: string): WidgetSpot | undefined {
   for (const page of home.pages) {
     const at = page.widgets.indexOf(id);
-    const size = page.sizes?.[id];
-    if (at >= 0) return { page: page.id, at, ...(size !== undefined ? { size } : {}) };
+    if (at >= 0) return { page: page.id, at, ...ownOf(page, id) };
   }
   return undefined;
 }
 
 /**
  * The home with widget `id` back where it stood (`spot`), and on no other page: at its place on its page, or last when
- * the page has fewer widgets now, at the size it had; its page added last when the home no longer has it.
+ * the page has fewer widgets now, at the size and with the choice it had; its page added last when the home no longer
+ * has it.
  */
 export function withWidgetAt(home: HomeLayout, id: string, spot: WidgetSpot): HomeLayout {
   const gone = withoutWidget(home, id);
@@ -282,18 +311,18 @@ export function withWidgetAt(home: HomeLayout, id: string, spot: WidgetSpot): Ho
     if (page.id !== spot.page) return page;
     const widgets = [...page.widgets];
     widgets.splice(Math.min(Math.max(0, spot.at), widgets.length), 0, id);
-    return pageWith(page, widgets, spot.size !== undefined ? { ...page.sizes, [id]: spot.size } : page.sizes);
+    return pageWith(page, widgets, keptWith(page, id, spot));
   });
   return { pages };
 }
 
-/** The home with widget `id`, and the size it was given, taken off. */
+/** The home with widget `id`, and the size and the choice it was given, taken off. */
 export const withoutWidget = (home: HomeLayout, id: string): HomeLayout => ({
   pages: home.pages.map((page) =>
     pageWith(
       page,
       page.widgets.filter((widget) => widget !== id),
-      page.sizes,
+      page,
     ),
   ),
 });
@@ -312,7 +341,7 @@ export function withOrder(home: HomeLayout, page: string, order: readonly string
       return pageWith(
         one,
         one.widgets.map((id) => (among.has(id) ? (moving[next++] ?? id) : id)),
-        one.sizes,
+        one,
       );
     }),
   };
@@ -320,7 +349,12 @@ export function withOrder(home: HomeLayout, page: string, order: readonly string
 
 /** The home with widget `id` given shape `shape`, on the page it stands on. */
 export const withSize = (home: HomeLayout, id: string, shape: WidgetShape): HomeLayout => ({
-  pages: home.pages.map((page) => (page.widgets.includes(id) ? pageWith(page, page.widgets, { ...page.sizes, [id]: shape }) : page)),
+  pages: home.pages.map((page) => (page.widgets.includes(id) ? pageWith(page, page.widgets, keptWith(page, id, { size: shape })) : page)),
+});
+
+/** The home with widget `id` showing `choice`, one of the options its app gives it, on the page it stands on. */
+export const withChoice = (home: HomeLayout, id: string, choice: string): HomeLayout => ({
+  pages: home.pages.map((page) => (page.widgets.includes(id) ? pageWith(page, page.widgets, keptWith(page, id, { choice })) : page)),
 });
 
 /** The name the next page the person adds takes: 我的一页 while the home has none, then `mine-2` and on. */

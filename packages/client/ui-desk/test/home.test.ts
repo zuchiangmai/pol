@@ -14,6 +14,7 @@ import {
   screensOf,
   shapesOf,
   spotOf,
+  withChoice,
   withHidden,
   withOrder,
   withoutPage,
@@ -184,6 +185,37 @@ test("a widget added goes last on its page and off every other, at its size; tak
   const gone = withoutWidget(moved, "plaza/moments");
   expect(pageOf(gone, "plaza/moments")).toBeUndefined();
   expect(gone.pages.find((page) => page.id === "city")).toEqual({ id: "city", widgets: [] });
+});
+
+test("what the person chose a widget shows stands on its page, goes with it to another, off with it, and back with it", () => {
+  const home: HomeLayout = {
+    pages: [
+      { id: "city", widgets: ["a/1", "a/2"], sizes: { "a/2": "wide" } },
+      { id: "share", widgets: [] },
+    ],
+  };
+  const chosen = withChoice(home, "a/2", "topic-1");
+  expect(chosen.pages[0]).toEqual({ id: "city", widgets: ["a/1", "a/2"], sizes: { "a/2": "wide" }, choices: { "a/2": "topic-1" } });
+  expect(withChoice(chosen, "a/2", "all").pages[0]?.choices).toEqual({ "a/2": "all" });
+  expect(withChoice(home, "b/9", "all")).toEqual(home);
+  expect(pagesFor(chosen, [offer("a/1"), offer("a/2", { shapes: ["wide"] })], RESIDENT, false)[0]?.widgets.map((w) => w.choice)).toEqual([
+    undefined,
+    "topic-1",
+  ]);
+
+  const moved = withWidget(chosen, "share", "a/2");
+  expect(moved.pages).toEqual([
+    { id: "city", widgets: ["a/1"] },
+    { id: "share", widgets: ["a/2"], sizes: { "a/2": "wide" }, choices: { "a/2": "topic-1" } },
+  ]);
+  expect(withOrder(moved, "share", ["a/2"])).toEqual(moved);
+  expect(withSize(moved, "a/2", "row").pages[1]?.choices).toEqual({ "a/2": "topic-1" });
+
+  const spot = spotOf(chosen, "a/2");
+  expect(spot).toEqual({ page: "city", at: 1, size: "wide", choice: "topic-1" });
+  const gone = withoutWidget(chosen, "a/2");
+  expect(gone.pages[0]).toEqual({ id: "city", widgets: ["a/1"] });
+  if (spot) expect(withWidgetAt(gone, "a/2", spot)).toEqual(chosen);
 });
 
 test("a widget taken off goes back to where it stood at the size it had, last when its page has fewer now, and with its page when that was taken off too", () => {

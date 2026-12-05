@@ -1,0 +1,103 @@
+.choice-sheet {
+  --cw: 148px;
+  --ch: 148px;
+  --gap: 16px;
+}
+.choice-sheet-wide {
+  --cw: 240px;
+  --ch: 150px;
+  --gap: 24px;
+}
+.choice-sheet .choice-preview {
+  display: flex;
+  width: var(--cw);
+  height: var(--ch);
+  margin: 8px auto 20px;
+}
+.choice-sheet .choice-preview:is([data-shape="medium"], [data-shape="wide"], [data-shape="row"]) {
+  width: calc(var(--cw) * 2 + var(--gap));
+}
+.choice-sheet .choice-preview[data-shape="large"] {
+  width: calc(var(--cw) * 2 + var(--gap));
+  height: calc(var(--ch) * 2 + var(--gap));
+}
+.choice-sheet-wide .choice-preview {
+  zoom: 0.72;
+}
+.choice-sheet-wide .choice-preview[data-shape="wide"] {
+  width: calc(var(--cw) * 3 + var(--gap) * 2);
+  zoom: 0.6;
+}
+.choice-sheet-wide .choice-preview[data-shape="row"] {
+  width: calc(var(--cw) * 4 + var(--gap) * 3);
+  zoom: 0.5;
+}
+.choice-sheet .card-place {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  color: var(--ui-ink);
+}
+.choice-sheet .card-face {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 22px;
+  background: var(--ui-raised);
+  box-shadow: var(--ui-shadow-1);
+  container-type: size;
+}
+.choice-sheet .choice-rows {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.choice-sheet .choice-rows legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+.choice-sheet .choice-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 12px;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-soft);
+  cursor: pointer;
+}
+.choice-sheet .choice-row input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ui-accent);
+}
+.choice-sheet .choice-row:has(input:focus-visible) {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 1px;
+}
+.choice-sheet .choice-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.choice-sheet .choice-label {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.choice-sheet .choice-note {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+.choice-sheet .choice-none {
+  margin: 16px 0;
+  color: var(--ui-muted);
+}

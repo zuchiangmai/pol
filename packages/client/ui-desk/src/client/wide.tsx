@@ -39,6 +39,7 @@ function Shelves({
   useLooks,
   useTurns,
   useOffers,
+  useChoices,
   useHome,
   useStore,
   actions,
@@ -54,7 +55,13 @@ function Shelves({
   const editingNow = useStore((state) => state.editing) && signed;
   const shownNow = useShown({ useApps, useCity, useLooks, useOffers, useHome }, signed, editingNow);
   const { shown, pages, byName } = shownNow;
-  const edit = useHomeEdit({ renderSlot, useStore, useLooks, actions, arrangeHome, words, t }, shownNow, signed, SHELF_GRID, true);
+  const edit = useHomeEdit(
+    { renderSlot, useStore, useLooks, useChoices, actions, arrangeHome, words, t },
+    shownNow,
+    signed,
+    SHELF_GRID,
+    true,
+  );
   const arrange = useArrange(pages, edit.editing, SHELF_GRID, edit);
   const screens = useMemo(() => screensOf(arrange.pages, SHELF_GRID, edit.editing), [arrange.pages, edit.editing]);
   const { page, hold, turned, turn, box } = usePager({ useStore, actions });

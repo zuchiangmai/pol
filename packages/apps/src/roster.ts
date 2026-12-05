@@ -117,6 +117,7 @@ function deskValue(desk: Desk): ValueMap {
                 id: page.id,
                 widgets: [...page.widgets],
                 ...(page.sizes ? { sizes: { ...page.sizes } } : {}),
+                ...(page.choices ? { choices: { ...page.choices } } : {}),
                 ...(page.hidden ? { hidden: true as const } : {}),
               })),
             },

@@ -1,4 +1,4 @@
-import { cell, refusal, type Source } from "@pol/app-kit";
+import { cell, derive, refusal, type Source } from "@pol/app-kit";
 import type { FileService } from "@pol/device";
 import { qr as qrSvg } from "@pol/qr";
 import { sentence, withSaid } from "@pol/ui/helpers";
@@ -6,7 +6,7 @@ import type { DeskWidget } from "@pol/ui-desk/model";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type { Draft, FileRef, SiteFile, StudioDraft } from "../model.ts";
-import { GardenCard, type GardenCardFace } from "./card.tsx";
+import { GardenCard, type GardenCardFace, pageOptions } from "./card.tsx";
 import { type GardenFace, gardenUiStore, type Imported, type SvgNode } from "./face.ts";
 import { dataUrlBytes, importHtml } from "./lib/file.ts";
 import { detectPortraitFocal } from "./lib/focal.ts";
@@ -454,11 +454,17 @@ export function apply(ctx: Context): void {
   );
 
   const cardFace: GardenCardFace = { hooks: { garden: model.sources.garden, now: minute(ctx) } };
+  const words = cell(0);
+  ctx.on("locale/change", (revision) => words.set(revision));
   const widget: DeskWidget = {
     shape: "large",
     shapes: ["medium"],
     page: "share",
     what: () => sentence("garden", "The pages people in the city updated lately"),
+    choose: {
+      question: () => sentence("garden", "Whose pages?"),
+      options: derive([model.sources.garden, words], (g) => pageOptions(g.exhibits, (s, values) => sentence("garden", s, values))),
+    },
   };
   ctx.slots.inject("desk.widget", () =>
     ctx.slots.register(
