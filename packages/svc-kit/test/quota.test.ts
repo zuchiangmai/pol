@@ -208,7 +208,12 @@ test("a source meter shows the counts its service keeps, and the registry neithe
 });
 
 test("a source may give one person a base limit of their own, which a coordinator’s limit for everyone leaves alone", () => {
-  const quota = memoryQuota(() => DAY, () => [{ id: "g1", type: "pol/grant", by: CITY, key: "k", at: 0, to: BO, service: "garden", meter: "records", amount: 50, until: 2 * DAY }]);
+  const quota = memoryQuota(
+    () => DAY,
+    () => [
+      { id: "g1", type: "pol/grant", by: CITY, key: "k", at: 0, to: BO, service: "garden", meter: "records", amount: 50, until: 2 * DAY },
+    ],
+  );
   const { meter } = quota.register({
     service: "garden",
     id: "records",
