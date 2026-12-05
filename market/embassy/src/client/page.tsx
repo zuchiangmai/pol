@@ -10,6 +10,7 @@ import type { Desk, EmbassyProps, T } from "./face.ts";
 import { InviterHome } from "./inviter.tsx";
 import { isSteward } from "./lib/polis.ts";
 import { Card, CityMark, Head, Ico, type IconName, SOCIAL_NAMES } from "./parts.tsx";
+import { QuotaPage } from "./quota.tsx";
 import { type Open, roleOf, Sheets } from "./sheets.tsx";
 import { SocialPage } from "./social.tsx";
 import { Grants, Invites, Log, myMotions, People, Pipeline, Profile, Review, Today } from "./work.tsx";
@@ -94,6 +95,11 @@ const GROUPS = (t: T): readonly Group[] => [
           $ctx: "Embassy settings: third-party provider credentials and custom endpoints, managed by category",
         }),
       },
+      {
+        key: "quota",
+        icon: "gauge",
+        label: t("Quota", { $ctx: "Embassy settings: how much of each city service each person may use, and what it cost" }),
+      },
       { key: "channels", icon: "link", label: t("External Channels", { $ctx: "Embassy settings: channels for syncing outside events" }) },
     ],
   },
@@ -112,6 +118,7 @@ const SIDE = new Set([
   "social",
   "capabilities",
   "providers",
+  "quota",
   "channels",
   "foundations",
   "charter",
@@ -288,6 +295,8 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
         <ProvidersPage desk={desk} />
       ) : nav === "social" ? (
         <SocialPage desk={desk} />
+      ) : nav === "quota" ? (
+        <QuotaPage desk={desk} item={item} />
       ) : nav === "channels" ? (
         <ChannelsPage desk={desk} />
       ) : (

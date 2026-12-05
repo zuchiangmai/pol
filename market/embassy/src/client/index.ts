@@ -72,6 +72,12 @@ export function apply(ctx: Context): void {
       rename: model.rename,
       rekey: model.rekey,
       visa: model.visa,
+      readQuota: model.readQuota,
+      readQuotaPerson: model.readQuotaPerson,
+      setQuotaLimit: model.setQuotaLimit,
+      resetQuota: model.resetQuota,
+      grantQuota: model.grantQuota,
+      revokeQuota: model.revokeQuota,
       shrink: (file: File): Promise<string> => squareLogo(file),
     },
     "embassy",
@@ -128,7 +134,7 @@ export function apply(ctx: Context): void {
     globalThis.history.replaceState(globalThis.history.state, "", url.pathname + url.search + url.hash);
   };
   const face: EmbassyFace = {
-    hooks: { embassy: model.sources.embassy, names, probing, switching, socialReturn },
+    hooks: { embassy: model.sources.embassy, names, probing, switching, socialReturn, quota: model.sources.quota },
     ...actions,
     startSocialAuth: (platform) => actions.startSocialAuth(platform, globalThis.location?.pathname || "/embassy"),
     createSocialConnectLink: (platform) => actions.createSocialConnectLink(platform, publicOrigin()),

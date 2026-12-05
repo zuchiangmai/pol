@@ -37,6 +37,7 @@ import type {
   EmbassySocialAccount,
   EmbassySwitch,
 } from "./model.ts";
+import { QUOTA_SERVICE, quotaOf } from "./quota.ts";
 import { type Act, admit, appoint, mayInvite, readTown, resign, type Town, vote } from "./town.ts";
 import { embassyUnit } from "./units.ts";
 
@@ -72,7 +73,12 @@ const NO_BROWSER =
 const NOT_STARTED = "This service couldn’t start on this server. The server’s operator needs to fix this before it can be turned on.";
 const DID_REF = /^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/;
 const HANDOFF_RETURN = "/.well-known/pol-social/handoff";
-type Optional = (typeof CITY_SERVICES)[number] | (typeof SOCIAL_SERVICES)[number] | typeof SWITCH_SERVICE | typeof CONFIG_SERVICE;
+type Optional =
+  | (typeof CITY_SERVICES)[number]
+  | (typeof SOCIAL_SERVICES)[number]
+  | typeof SWITCH_SERVICE
+  | typeof CONFIG_SERVICE
+  | typeof QUOTA_SERVICE;
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "random" | "data", Optional>;
 
 const WORDS: ReadonlySet<string> = new Set(["ok", "missing", "invalid", "empty", "unknown", "unreachable"]);
@@ -346,6 +352,12 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     return { resident: city.members.has(who), coordinator: city.coords.has(who), inviter: city.inviters.has(who) };
   };
   const inviteKeyOf = (id: string): string | undefined => slice.getSnapshot().keys.get(id);
+  const quota = quotaOf(
+    ctx,
+    () => ctx.city.source.getSnapshot().did,
+    me,
+    () => standing().coordinator,
+  );
 
   const bridgeOf = (kind: string): KeyedService => {
     const service = KINDS[kind as keyof typeof KINDS];
@@ -498,6 +510,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     if (socialNames.has(name)) void readSocialAccounts().catch(() => undefined);
     if (name === SWITCH_SERVICE.slice(4)) void readSwitches().catch(() => undefined);
     if (name === CONFIG_SERVICE.slice(4)) void readConfig().catch(() => undefined);
+    if (name === QUOTA_SERVICE.slice(4)) void quota.read().catch(() => undefined);
   });
   if (stopHearing) ctx.effect(() => stopHearing, "embassy.services");
   const stopKeys = embassy.subscribe(maybeReadKeys);
@@ -571,7 +584,13 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
   };
 
   return {
-    sources: { embassy },
+    sources: { embassy, quota: quota.source },
+    readQuota: quota.read,
+    readQuotaPerson: quota.readPerson,
+    setQuotaLimit: quota.setLimit,
+    resetQuota: quota.reset,
+    grantQuota: quota.grant,
+    revokeQuota: quota.revoke,
 
     async invite() {
       const { did } = ctx.city.source.getSnapshot();

@@ -79,6 +79,11 @@ const PATHS = {
       <path d="m6 9 6 6 6-6" />
     </>
   ),
+  left: (
+    <>
+      <path d="m15 6-6 6 6 6" />
+    </>
+  ),
   right: (
     <>
       <path d="m9 6 6 6-6 6" />
@@ -168,6 +173,13 @@ const PATHS = {
     <>
       <rect x="4" y="4" width="16" height="16" rx="4" />
       <path d="M9 12h6" />
+    </>
+  ),
+  gauge: (
+    <>
+      <path d="M4.2 17.5a8.5 8.5 0 1 1 15.6 0" />
+      <path d="m12 14 4-5" />
+      <circle cx="12" cy="14" r="1.2" />
     </>
   ),
   sliders: (

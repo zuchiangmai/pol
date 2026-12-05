@@ -112,6 +112,19 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "foundations-none": () => page({ sub: `${data.CITY}/providers`, keys: {} }),
   "foundations-fixed": () => page({ sub: `${data.CITY}/capabilities`, switches: [] }),
   log: () => page({ sub: `${data.CITY}/log` }),
+  quota: () => page({ sub: `${data.CITY}/quota` }),
+  "quota-people": () => page({ sub: `${data.CITY}/quota/people` }, (box) => click(box.querySelector(".em-qpeople button"))),
+  "quota-none": () => page({ sub: `${data.CITY}/quota`, quota: { ...data.QUOTA, offered: false, meters: [], people: [] } }),
+  "quota-trouble": () =>
+    page({
+      sub: `${data.CITY}/quota`,
+      quota: { ...data.QUOTA, answered: false },
+      over: {
+        readQuota: async () => {
+          throw new Error("You’re offline.");
+        },
+      },
+    }),
   inviter: () => page({ me: data.CAL }),
   "inviter-charter": () => page({ me: data.CAL, sub: `${data.CITY}/charter` }),
   resident: () => page({ me: data.EVE }),
@@ -189,6 +202,13 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
     await click((await sheet()).querySelector(`[data-who="${data.EVE}"]`));
   },
   "sheet-rekey-for": async () => click(button(await open({ sub: `${data.CITY}/people/${data.EVE}` }), ".em-actions button", "更换身份")),
+  "sheet-quota-limit": async () =>
+    click((await open({ sub: `${data.CITY}/quota` })).querySelector('table [data-meter="ai.tokens"] button')),
+  "sheet-quota-grant": async () => {
+    const box = await open({ sub: `${data.CITY}/quota/people` });
+    await click(box.querySelector(".em-qpeople button"));
+    await click(box.querySelector(".em-qacts .em-b.primary"));
+  },
   "sheet-show-invite": async () => {
     const box = await open({ sub: `${data.CITY}/invites` });
     const row = [...box.querySelectorAll(".em-rows li")].find((li) => li.textContent?.includes(data.NAMES[data.ADA] ?? ""));

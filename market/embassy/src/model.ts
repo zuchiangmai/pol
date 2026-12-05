@@ -1,6 +1,7 @@
 import type { Source } from "@pol/app-kit/source";
 import type { ResolvedSocialEntity, SocialEntityAccount, SocialGrantRole, SocialPlatform } from "@pol/contract/svc/social";
 import type { CityRoutes, ModelTarget } from "@pol/svc-kit/catalog";
+import type { EmbassyQuota, QuotaGrant, QuotaGrantIn } from "./quota.ts";
 
 export type { SocialGrantRole, SocialPlatform };
 
@@ -356,7 +357,20 @@ interface Opened {
 }
 
 export interface EmbassyModel {
-  readonly sources: { readonly embassy: Source<Embassy> };
+  readonly sources: { readonly embassy: Source<Embassy>; readonly quota: Source<EmbassyQuota> };
+
+  /** Reads every quota of the city's services and who used them, from the host's quota service; coordinators only. */
+  readQuota(): Promise<void>;
+  /** Reads one person's count of every quota, and their grants; takes anyone's DID. */
+  readQuotaPerson(did: string): Promise<void>;
+  /** Changes a quota's limits; a limit left out goes back to the server's. */
+  setQuotaLimit(meter: string, perPerson?: number, perCity?: number): Promise<void>;
+  /** Clears one person's count of the current period. */
+  resetQuota(did: string): Promise<void>;
+  /** Signs a grant of extra quota to one person until a time. */
+  grantQuota(input: QuotaGrantIn): Promise<void>;
+  /** Removes a grant this coordinator signed. */
+  revokeQuota(grant: QuotaGrant): Promise<void>;
 
   /** Opens an invitation for one person: signs the hash of a fresh secret, and keeps the secret on this device to show again. */
   invite(): Promise<Opened>;

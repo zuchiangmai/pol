@@ -9,6 +9,7 @@ import type { EmbassyFace, EmbassyProps } from "../../src/client/face.ts";
 import { EmbassyPage } from "../../src/client/page.tsx";
 import { embassyStore } from "../../src/client/store.ts";
 import type { Embassy, EmbassyCity } from "../../src/model.ts";
+import type { EmbassyQuota } from "../../src/quota.ts";
 import * as data from "./data.ts";
 
 export interface Shape {
@@ -25,6 +26,8 @@ export interface Shape {
   readonly socialEntities?: Embassy["socialEntities"];
   /** The rows being switched now. */
   readonly switching?: ReadonlySet<string>;
+  /** What the host said about the city's quotas. */
+  readonly quota?: EmbassyQuota;
   /** Actions and page-side parts in place of the made-up ones. */
   readonly over?: Partial<EmbassyProps>;
 }
@@ -68,6 +71,7 @@ export async function draw({
   socialGrants,
   socialEntities,
   switching = new Set(),
+  quota = data.QUOTA,
   over = {},
 }: Shape = {}): Promise<Drawn> {
   vi.useFakeTimers({ toFake: ["Date"], now: data.NOW });
@@ -134,6 +138,12 @@ export async function draw({
     rename: no,
     rekey: no,
     visa: no,
+    readQuota: async () => {},
+    readQuotaPerson: note("readQuotaPerson"),
+    setQuotaLimit: note("setQuotaLimit"),
+    resetQuota: note("resetQuota"),
+    grantQuota: async (input) => void asked.push(`grantQuota ${JSON.stringify(input)}`),
+    revokeQuota: note("revokeQuota"),
     shrink: async () => "",
     origin: () => location.origin,
     host: () => location.host,
@@ -170,6 +180,7 @@ export async function draw({
     useProbing: hookOf(new Set<string>() as ReadonlySet<string>),
     useSwitching: hookOf(switching),
     useSocialReturn: hookOf(null),
+    useQuota: hookOf(quota),
     useStore: hookOf(store),
     actions: store.actions,
     ...side,

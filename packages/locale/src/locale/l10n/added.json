@@ -3139,6 +3139,317 @@
     },
     {
       "s": "Manage in who"
+    },
+    {
+      "s": "AI Chat & Translation",
+      "ctx": "Quota: the city's AI service, counted in tokens"
+    },
+    {
+      "s": "Transcription",
+      "ctx": "Quota: speech-to-text, counted in minutes of audio"
+    },
+    {
+      "s": "Image Generation",
+      "ctx": "Quota: pictures made by the image service"
+    },
+    {
+      "s": "Web Screenshots",
+      "ctx": "Quota: screenshots of web pages taken by the server"
+    },
+    {
+      "s": "Storage",
+      "ctx": "Quota: what a person keeps on the city's server, in bytes"
+    },
+    {
+      "s": "ZuTalk Captions",
+      "ctx": "Quota: what ZuTalk's live captions and transcription cost a person a month"
+    },
+    {
+      "s": "ZuTalk Caption Sessions",
+      "ctx": "Quota: live caption sessions ZuTalk starts for a person a day"
+    },
+    {
+      "s": "ZuTalk AI",
+      "ctx": "Quota: AI calls ZuTalk makes for a person a day"
+    },
+    {
+      "s": "{name} Posts",
+      "ctx": "Quota: posts to a social platform"
+    },
+    {
+      "s": "Daily",
+      "ctx": "Quota period: the count starts again every day"
+    },
+    {
+      "s": "Monthly",
+      "ctx": "Quota period: the count starts again every month"
+    },
+    {
+      "s": "Total",
+      "ctx": "Quota period: the count never starts again"
+    },
+    {
+      "s": "Today",
+      "ctx": "Quota: the count of today"
+    },
+    {
+      "s": "This Month",
+      "ctx": "Quota: the count of this month"
+    },
+    {
+      "s": "Services",
+      "ctx": "Quota view: one row per metered service"
+    },
+    {
+      "s": "Daily quotas start again at {time}"
+    },
+    {
+      "s": "This server doesn’t count quotas."
+    },
+    {
+      "s": "Spent This Month",
+      "ctx": "Quota: what the city's services cost this month"
+    },
+    {
+      "s": "No service has cost anything this month."
+    },
+    {
+      "s": "At Limit Today",
+      "ctx": "Quota: people who used up a quota"
+    },
+    {
+      "s": "{n, plural, one {# person} other {# people}}"
+    },
+    {
+      "s": "Extra Quota in Effect",
+      "ctx": "Quota: grants coordinators gave that have not ended"
+    },
+    {
+      "s": "{n, plural, one {# grant} other {# grants}}"
+    },
+    {
+      "s": "{residents, plural, one {# resident} other {# residents}} · {visitors, plural, one {# visitor} other {# visitors}}"
+    },
+    {
+      "s": "Service",
+      "ctx": "Quota table column: the metered service"
+    },
+    {
+      "s": "Period",
+      "ctx": "Quota table column: daily, monthly or total"
+    },
+    {
+      "s": "Per Person",
+      "ctx": "Quota table column: what one person may use"
+    },
+    {
+      "s": "City Use",
+      "ctx": "Quota table column: what the whole city used, against the city's limit"
+    },
+    {
+      "s": "At Limit",
+      "ctx": "Quota table column: people who used up this quota"
+    },
+    {
+      "s": "This Month",
+      "ctx": "Quota table column: what this service cost this month"
+    },
+    {
+      "s": "Unit: {unit}"
+    },
+    {
+      "s": "No limit",
+      "ctx": "Quota: the city as a whole has no limit"
+    },
+    {
+      "s": "Change Limit",
+      "ctx": "Button: change a quota's limits"
+    },
+    {
+      "s": "{amount} each"
+    },
+    {
+      "s": "City {used} / {limit}"
+    },
+    {
+      "s": "{n, plural, one {# person at limit} other {# people at limit}}"
+    },
+    {
+      "s": "ZuTalk shows and gives the same ZuTalk quotas; both read the same counts."
+    },
+    {
+      "s": "Resident"
+    },
+    {
+      "s": "Visitor",
+      "ctx": "Quota: someone with a count who is not a resident"
+    },
+    {
+      "s": "At Limit",
+      "ctx": "Quota filter: people who used up a quota"
+    },
+    {
+      "s": "With Extra Quota",
+      "ctx": "Quota filter: people with a grant in effect"
+    },
+    {
+      "s": "Search by name or DID"
+    },
+    {
+      "s": "No one matches."
+    },
+    {
+      "s": "Choose someone to see their quota."
+    },
+    {
+      "s": "Quota of {name}"
+    },
+    {
+      "s": "Spent this month {amount}"
+    },
+    {
+      "s": "Give Extra Quota",
+      "ctx": "Button: give a person more of a quota for a while"
+    },
+    {
+      "s": "Today’s use was cleared."
+    },
+    {
+      "s": "Clear Today’s Use",
+      "ctx": "Button: set a person's count of the current period back to zero"
+    },
+    {
+      "s": "Extra Quota",
+      "ctx": "Quota: grants a person holds"
+    },
+    {
+      "s": "Until {date}"
+    },
+    {
+      "s": "Given by {name}"
+    },
+    {
+      "s": "Revoke",
+      "ctx": "Button: take back extra quota a coordinator gave"
+    },
+    {
+      "s": "Enter a number of zero or more."
+    },
+    {
+      "s": "Per person",
+      "ctx": "Quota limit field: what one person may use"
+    },
+    {
+      "s": "Whole city (leave empty for no limit)",
+      "ctx": "Quota limit field: what the whole city may use"
+    },
+    {
+      "s": "Save",
+      "ctx": "Button: keep the new quota limits"
+    },
+    {
+      "s": "Use the Server’s Limits",
+      "ctx": "Button: drop the coordinators' change and go back to the limits the server sets"
+    },
+    {
+      "s": "Server default: {person} per person, {city} for the city. The change takes effect at once and is written to the city log."
+    },
+    {
+      "s": "Enter an amount above zero."
+    },
+    {
+      "s": "Choose a date after today."
+    },
+    {
+      "s": "To {name}"
+    },
+    {
+      "s": "Quota",
+      "ctx": "Grant field: which quota to add to"
+    },
+    {
+      "s": "Amount, in {unit}"
+    },
+    {
+      "s": "Until",
+      "ctx": "Grant field: the last day the extra quota counts"
+    },
+    {
+      "s": "Give",
+      "ctx": "Button: sign the grant of extra quota"
+    },
+    {
+      "s": "You sign the grant; only you can revoke it. It adds to every period until the day ends."
+    },
+    {
+      "s": "tokens",
+      "ctx": "Quota unit: tokens of an AI model"
+    },
+    {
+      "s": "minutes",
+      "ctx": "Quota unit: minutes of audio"
+    },
+    {
+      "s": "images",
+      "ctx": "Quota unit: generated pictures"
+    },
+    {
+      "s": "posts",
+      "ctx": "Quota unit: posts to a social platform"
+    },
+    {
+      "s": "screenshots",
+      "ctx": "Quota unit: screenshots of web pages"
+    },
+    {
+      "s": "calls",
+      "ctx": "Quota unit: calls to a service"
+    },
+    {
+      "s": "US dollars",
+      "ctx": "Quota unit: money, in US dollars"
+    },
+    {
+      "s": "{n} tokens"
+    },
+    {
+      "s": "{n} min",
+      "ctx": "Quota amount: minutes of audio"
+    },
+    {
+      "s": "{n, plural, one {# image} other {# images}}"
+    },
+    {
+      "s": "{n, plural, one {# post} other {# posts}}"
+    },
+    {
+      "s": "{n, plural, one {# screenshot} other {# screenshots}}"
+    },
+    {
+      "s": "{n, plural, one {# call} other {# calls}}"
+    },
+    {
+      "s": "Quota",
+      "ctx": "Embassy settings: how much of each city service each person may use, and what it cost"
+    },
+    {
+      "s": "Only coordinators can change quotas."
+    },
+    {
+      "s": "This quota is no longer counted."
+    },
+    {
+      "s": "This isn’t a DID."
+    },
+    {
+      "s": "Only the coordinator who gave this can take it back."
+    },
+    {
+      "s": "Ended {date}",
+      "ctx": "Quota: the day extra quota stopped counting"
+    },
+    {
+      "s": "Try Again"
     }
   ],
   "health": [
@@ -5818,6 +6129,9 @@
     },
     {
       "s": "This time slot is already booked."
+    },
+    {
+      "s": "Quota"
     }
   ],
   "echo": [
