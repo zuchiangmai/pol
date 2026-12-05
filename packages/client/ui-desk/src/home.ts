@@ -155,6 +155,20 @@ export function screensOf(pages: readonly ShownPage[], grid: ScreenGrid, editing
   });
 }
 
+/** Whether `widgets` go on one screen of `grid` with none left over for another: a page of the home is one screen. */
+export const fitsOn = (widgets: readonly WidgetOffer[], grid: ScreenGrid): boolean => placed(widgets, grid).length <= 1;
+
+/**
+ * The page a widget added goes on: `first`, the page shown, when it has room for it after its own widgets, else the
+ * first of `pages` in their order that has; undefined when none has, for a page to be added for it.
+ */
+export function roomFor(pages: readonly ShownPage[], first: string, widget: WidgetOffer, grid: ScreenGrid): string | undefined {
+  const room = (page: ShownPage): boolean => fitsOn([...page.widgets.filter((one) => one.id !== widget.id), widget], grid);
+  const shown = pages.find((page) => page.id === first);
+  if (shown === undefined || room(shown)) return first;
+  return pages.find(room)?.id;
+}
+
 /** The page widget `id` stands on, if it is on the home. */
 export const pageOf = (home: HomeLayout, id: string): string | undefined => home.pages.find((page) => page.widgets.includes(id))?.id;
 
@@ -179,14 +193,13 @@ export function withWidget(home: HomeLayout, page: string, id: string): HomeLayo
   return { pages: pages.some((one) => one.id === page) ? pages : [...pages, pageWith(page, [id], size ? { [id]: size } : undefined)] };
 }
 
-/** Where a widget stood on the home: its page, its place among the page's widgets, and the size the person gave it. */
-export interface WidgetSpot {
+interface WidgetSpot {
   readonly page: string;
   readonly at: number;
   readonly size?: string;
 }
 
-/** Where widget `id` stands on the home, if it is on it. */
+/** Where widget `id` stands on the home, if it is on it: its page, its place among the page's widgets, and the size the person gave it. */
 export function spotOf(home: HomeLayout, id: string): WidgetSpot | undefined {
   for (const page of home.pages) {
     const at = page.widgets.indexOf(id);

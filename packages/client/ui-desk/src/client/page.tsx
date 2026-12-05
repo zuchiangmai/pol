@@ -29,11 +29,11 @@ import {
   type PageScreen,
   pageOf,
   pagesFor,
+  roomFor,
   type ScreenGrid,
   type ShownPage,
   screensOf,
   spotOf,
-  type WidgetSpot,
   withOrder,
   withoutPage,
   withoutWidget,
@@ -366,7 +366,7 @@ export interface HomeEdit {
    * iPhone asks; on a computer at once, with 撤销 to put it back, as a Mac does.
    */
   readonly takeOff: (widget: WidgetOffer) => void;
-  /** The dialog that asks before a widget is taken off, and the line with 撤销 after one was. */
+  /** The dialog that asks before a widget is taken off, and the line at the top: 撤销 after one was, or where one added went. */
   readonly overlays: ReactNode;
   /** Adds an empty page last, and says its name. */
   readonly addPage: () => string;
@@ -374,15 +374,12 @@ export interface HomeEdit {
   /** The widgets of `page` in the order the person dragged them to, the pointer having drawn the change. */
   readonly order: (page: string, ids: readonly string[]) => void;
   readonly size: (id: string, shape: WidgetShape, animate: boolean) => void;
-  /** The sheet of widgets to add (desk.edit), adding to page `target`, while the home is edited. */
-  readonly sheet: (target: string) => ReactNode;
-}
-
-interface TakenOff {
-  readonly id: string;
-  readonly name: string;
-  readonly spot: WidgetSpot;
-  readonly n: number;
+  /**
+   * The sheet of widgets to add (desk.edit) while the home is edited. A widget added goes on page `target`, the page
+   * shown, when it has room for it, else on the first page that has, else on a page added for it; `went` is told the
+   * page when it is not `target`, and the line at the top says so.
+   */
+  readonly sheet: (target: string, went: (page: string) => void) => ReactNode;
 }
 
 /**
@@ -391,12 +388,13 @@ interface TakenOff {
  */
 export function useHomeEdit(
   { renderSlot, useStore, actions, arrangeHome, t }: Pick<HomeProps, "renderSlot" | "useStore" | "actions" | "arrangeHome" | "t">,
-  { home, offers, shown }: Pick<Shown, "home" | "offers" | "shown">,
+  { home, offers, shown, pages }: Pick<Shown, "home" | "offers" | "shown" | "pages">,
   signed: boolean,
+  grid: ScreenGrid,
   wide = false,
 ): HomeEdit {
   const [asked, setAsked] = useState<WidgetOffer | undefined>(undefined);
-  const [taken, setTaken] = useState<TakenOff | undefined>(undefined);
+  const [said, setSaid] = useState<Said | undefined>(undefined);
   const editing = useStore((state) => state.editing) && signed;
   const adding = useStore((state) => state.adding) && editing;
   const withMark = useMemo(
@@ -410,6 +408,7 @@ export function useHomeEdit(
     [shown, offers],
   );
   const titleOf = (page: string | undefined): string | undefined => (page === undefined ? undefined : pageTitle(page, t));
+  const say = (line: Omit<Said, "n"> | undefined): void => setSaid(line ? { ...line, n: (said?.n ?? 0) + 1 } : undefined);
   const takeOff = (widget: WidgetOffer): void => {
     if (!wide) {
       setAsked(widget);
@@ -417,7 +416,14 @@ export function useHomeEdit(
     }
     const spot = spotOf(home, widget.id);
     arrangeHome(withoutWidget(home, widget.id));
-    setTaken(spot ? { id: widget.id, name: widget.name, spot, n: (taken?.n ?? 0) + 1 } : undefined);
+    say(
+      spot
+        ? {
+            text: t("Removed “{name}”", { name: widget.name }),
+            act: { label: t("Undo"), run: () => arrangeHome(withWidgetAt(home, widget.id, spot)) },
+          }
+        : undefined,
+    );
   };
   const overlays = (
     <>
@@ -438,18 +444,7 @@ export function useHomeEdit(
           }}
         />
       )}
-      {taken ? (
-        <TakenOffLine
-          key={taken.n}
-          said={t("Removed “{name}”", { name: taken.name })}
-          undo={t("Undo")}
-          put={() => {
-            arrangeHome(withWidgetAt(home, taken.id, taken.spot));
-            setTaken(undefined);
-          }}
-          gone={() => setTaken(undefined)}
-        />
-      ) : null}
+      {said ? <HomeLine key={said.n} said={said} gone={() => setSaid(undefined)} /> : null}
     </>
   );
   return {
@@ -466,7 +461,7 @@ export function useHomeEdit(
     removePage: (page) => arrangeHome(withoutPage(home, page)),
     order: (page, ids) => arrangeHome(withOrder(home, page, ids), false),
     size: (id, shape, animate) => arrangeHome(withSize(home, id, shape), animate),
-    sheet: (target) =>
+    sheet: (target, went) =>
       editing
         ? renderSlot("desk.edit", {
             open: adding,
@@ -476,29 +471,53 @@ export function useHomeEdit(
             apps: withMark,
             placedOn: (id) => titleOf(pageOf(home, id)),
             add: (id) => {
-              arrangeHome(withWidget(home, target, id));
+              const widget = pages.flatMap((page) => page.widgets).find((one) => one.id === id) ?? offers.find((one) => one.id === id);
+              const page = widget ? (roomFor(pages, target, widget, grid) ?? newPageId(home)) : target;
               actions.setAdding(false);
+              if (widget && page !== target && page === pageOf(home, id)) {
+                say({ text: t("No room on this page for “{name}”", { name: widget.name }) });
+                return;
+              }
+              arrangeHome(withWidget(home, page, id));
+              if (page === target || widget === undefined) return;
+              went(page);
+              say({ text: t("No room on this page: “{name}” went on “{page}”", { name: widget.name, page: pageTitle(page, t) }) });
             },
           })
         : null,
   };
 }
 
-const TAKEN_OFF_MS = 5000;
+const SAID_MS = 5000;
 
-function TakenOffLine({ said, undo, put, gone }: { said: string; undo: string; put: () => void; gone: () => void }): ReactNode {
+interface Said {
+  readonly text: string;
+  readonly act?: { readonly label: string; readonly run: () => void };
+  readonly n: number;
+}
+
+function HomeLine({ said, gone }: { said: Said; gone: () => void }): ReactNode {
   const leave = useRef(gone);
   leave.current = gone;
   useEffect(() => {
-    const timer = setTimeout(() => leave.current(), TAKEN_OFF_MS);
+    const timer = setTimeout(() => leave.current(), SAID_MS);
     return () => clearTimeout(timer);
   }, []);
+  const act = said.act;
   return (
-    <div className="taken-off" role="status">
-      <span>{said}</span>
-      <button type="button" onClick={put}>
-        {undo}
-      </button>
+    <div className="home-line" role="status">
+      <span>{said.text}</span>
+      {act ? (
+        <button
+          type="button"
+          onClick={() => {
+            act.run();
+            gone();
+          }}
+        >
+          {act.label}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -570,8 +589,8 @@ function Pages({
   const editingNow = useStore((state) => state.editing) && signed;
   const shownNow = useShown({ useApps, useCity, useLooks, useOffers, useHome }, signed, editingNow);
   const { shown, pages, byName } = shownNow;
-  const edit = useHomeEdit({ renderSlot, useStore, actions, arrangeHome, t }, shownNow, signed);
-  const arrange = useArrange(pages, edit.editing, PHONE_SPANS, edit);
+  const edit = useHomeEdit({ renderSlot, useStore, actions, arrangeHome, t }, shownNow, signed, PHONE_GRID);
+  const arrange = useArrange(pages, edit.editing, PHONE_GRID, edit);
   const screens = useMemo(() => screensOf(arrange.pages, PHONE_GRID, edit.editing), [arrange.pages, edit.editing]);
   const icons = useMemo(
     () => pagesOf([PASSPORT, ...shown.map((app): Place => ({ key: app.id, size: "icon", app })), ADD], PER_PAGE),
@@ -671,7 +690,7 @@ function Pages({
           onClick={() => turn(count)}
         />
       </nav>
-      {edit.sheet(target)}
+      {edit.sheet(target, turnTo)}
       {edit.overlays}
     </>
   );
