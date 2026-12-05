@@ -13,11 +13,8 @@ declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slo
   }
 }
 
-/** What 大使馆 gives an entry in embassy.seat: an open reserved visa its viewer issued. */
 interface EmbassySeatOwner {
-  /** The visa's invitation CID. */
   readonly seat: string;
-  /** The handle it reserves. */
   readonly name: string;
 }
 

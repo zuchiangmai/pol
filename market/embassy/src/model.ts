@@ -42,21 +42,17 @@ export interface EmbassyInvite {
   readonly used: readonly string[];
   /** Withdrawn by its signer (its record removed). */
   readonly revoked: boolean;
-  /** For a reserved visa: the handle it holds and where it stands. */
+  /** For a reserved visa (a city/invite keyed `seat:<name>`): the handle it holds, until when, and whether it was claimed or ran out. */
   readonly seat?: EmbassySeat;
   /** The removal, when withdrawn. */
   readonly revokeRec: string;
   readonly pending: boolean;
 }
 
-/** What a reserved visa holds (a city/invite keyed `seat:<name>`): a handle and a garden for one person not here yet. */
-export interface EmbassySeat {
+interface EmbassySeat {
   readonly name: string;
-  /** When it ends unclaimed, in milliseconds. */
   readonly until: number;
-  /** open: waiting to be claimed; claimed; expired: it ran out unclaimed. */
   readonly state: "open" | "claimed" | "expired";
-  /** Who claimed it. */
   readonly claimer?: string;
 }
 
@@ -459,9 +455,7 @@ interface EmbassyRolesOwner {
   readonly sub: "roles";
 }
 
-/** What 大使馆's page gives an entry in embassy.seat: an open reserved visa its viewer issued. */
-export interface EmbassySeatOwner {
-  /** The visa's invitation CID. */
+interface EmbassySeatOwner {
   readonly seat: string;
   readonly name: string;
 }

@@ -130,7 +130,6 @@ interface EmbassySlice {
   readonly switches: ReadonlyMap<string, Switched>;
   readonly socialGrants: readonly EmbassySocialGrant[];
   readonly socialEntities: readonly EmbassySocialEntity[];
-  /** The reserved visas, oldest first. */
   readonly seats: readonly Seat[];
 }
 

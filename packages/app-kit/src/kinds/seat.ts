@@ -5,7 +5,6 @@ import type { V02Held } from "./v02.ts";
 
 /** A claim of a reserved visa: its signer takes the visa's handle and garden. Key: the visa's invitation CID; body `{ code }`. */
 export const SEAT_CLAIM_TYPE = "seat/claim";
-/** A handle: 2 to 32 of a-z, 0-9 and "-", starting and ending with a letter or a digit (garden's NAME). */
 const NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
 const SEAT_DID = "did:seat:";
 const INVITE_KEY = /^seat:([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9]))$/;
