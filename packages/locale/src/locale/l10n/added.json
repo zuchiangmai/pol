@@ -4460,9 +4460,6 @@
       "s": "The Android app asks GitHub for the latest version only when you tap Check for Updates, and sends nothing about you."
     },
     {
-      "s": "Nothing else is sent."
-    },
-    {
       "s": "Deleted"
     },
     {
@@ -4733,6 +4730,51 @@
     },
     {
       "s": "Private windows and some browsers can’t keep data on this device. Open PhysiMind in a regular window of a current browser."
+    },
+    {
+      "s": "Privacy and Statistics"
+    },
+    {
+      "s": "Anonymous usage count"
+    },
+    {
+      "s": "Anonymous Usage Count"
+    },
+    {
+      "s": "Once a day, sends a count with no identifying information, so we know how many people use PhysiMind. It includes no health data."
+    },
+    {
+      "s": "Your browser asks sites not to share your data (Global Privacy Control), so this is off until you turn it on."
+    },
+    {
+      "s": "What Was Sent"
+    },
+    {
+      "s": "The last count, exactly as it was sent:"
+    },
+    {
+      "s": "date: the day PhysiMind was used. new: whether it was this device’s first count. month: whether it was the first this month. age: how long since the first count. platform: phone or computer, app or browser. v: the PhysiMind version."
+    },
+    {
+      "s": "Nothing has been sent yet."
+    },
+    {
+      "s": "Apart from the anonymous usage count below, nothing else is sent."
+    },
+    {
+      "s": "On"
+    },
+    {
+      "s": "So we know how many people use PhysiMind, each device sends one count on each day it’s used. It’s on unless you turn it off in More → Privacy and Statistics, or your browser sends Global Privacy Control."
+    },
+    {
+      "s": "The count holds only the date, whether it’s this device’s first count or first this month, how long since its first count (in bands such as 1 to 7 days), a coarse platform (iPhone, Android or computer; app or browser) and the PhysiMind version."
+    },
+    {
+      "s": "It holds no health data, no account, no device ID and nothing that identifies you. The server doesn’t record your IP address for it and keeps only daily totals, so a count can’t be traced back to you or deleted afterwards."
+    },
+    {
+      "s": "This device keeps the dates it counted for up to 31 days, and days it couldn’t send yet for up to 30 days, only to avoid counting a day twice. Clearing data deletes them. You can see the last count sent in More → Privacy and Statistics."
     }
   ],
   "hall": [

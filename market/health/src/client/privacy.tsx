@@ -87,7 +87,24 @@ export function Privacy({ back }: { back: () => void }) {
           "After you connect WHOOP, synced data passes through the server and isn’t kept. On a phone, after you sign in, a page on this site takes you back to the app.",
         ),
         t("The Android app asks GitHub for the latest version only when you tap Check for Updates, and sends nothing about you."),
-        t("Nothing else is sent."),
+        t("Apart from the anonymous usage count below, nothing else is sent."),
+      ],
+    ],
+    [
+      t("Anonymous Usage Count"),
+      [
+        t(
+          "So we know how many people use PhysiMind, each device sends one count on each day it’s used. It’s on unless you turn it off in More → Privacy and Statistics, or your browser sends Global Privacy Control.",
+        ),
+        t(
+          "The count holds only the date, whether it’s this device’s first count or first this month, how long since its first count (in bands such as 1 to 7 days), a coarse platform (iPhone, Android or computer; app or browser) and the PhysiMind version.",
+        ),
+        t(
+          "It holds no health data, no account, no device ID and nothing that identifies you. The server doesn’t record your IP address for it and keeps only daily totals, so a count can’t be traced back to you or deleted afterwards.",
+        ),
+        t(
+          "This device keeps the dates it counted for up to 31 days, and days it couldn’t send yet for up to 30 days, only to avoid counting a day twice. Clearing data deletes them. You can see the last count sent in More → Privacy and Statistics.",
+        ),
       ],
     ],
   ];

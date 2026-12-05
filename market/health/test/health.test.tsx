@@ -584,7 +584,8 @@ test("隐私说明 says where the data lives and to back it up, and goes back to
   expect(page.textContent).toContain("WHOOP");
   expect(page.textContent).not.toContain("后续会推出");
   expect(page.textContent).toContain("这些数据不会用于广告或出售，只按本页写的方式共享。");
-  expect(page.textContent).toContain("除此之外，不会发送任何数据。");
+  expect(page.textContent).toContain("除了下面的匿名用户量统计，不发送其他任何内容。");
+  expect(page.textContent).toContain("不包含任何健康数据、账号、设备 ID 或能识别你的信息");
   act(() => (page.querySelector(".h-top .h-back") as HTMLButtonElement).click());
   expect(went).toContain("health/more");
 });
@@ -1028,4 +1029,26 @@ test("a damaged database offers 清空后导入备份, which opens 清空数据 
   expect(went).toContain("health/more");
   const sheet = document.querySelector('[role="dialog"]') as HTMLElement;
   expect(sheet.textContent).toContain("此操作无法撤销");
+});
+
+test("Privacy and Statistics in More shows the anonymous count on by default; its page turns it off, says nothing was sent, and links to the privacy page", async () => {
+  const { deps, went } = await openDeps();
+  const more = mount(<App deps={deps} sub="more" />);
+  await settle(5);
+  const row = [...more.querySelectorAll("button")].find((b) => b.textContent?.includes("匿名统计用户量")) as HTMLButtonElement;
+  expect(row.textContent).toContain("已开启");
+  act(() => row.click());
+  expect(went).toContain("health/stats");
+  const page = mount(<App deps={deps} sub="stats" />);
+  await settle(5);
+  expect(page.textContent).toContain("每天发送一次不含任何身份信息的计数");
+  expect(page.textContent).toContain("还没有发送过任何内容。");
+  const sw = page.querySelector('[role="switch"]') as HTMLButtonElement;
+  expect(sw.getAttribute("aria-checked")).toBe("true");
+  act(() => sw.click());
+  await settle(3);
+  expect(sw.getAttribute("aria-checked")).toBe("false");
+  expect((await deps.count.state()).enabled).toBe(false);
+  act(() => ([...page.querySelectorAll("button")].find((b) => b.textContent?.includes("隐私说明")) as HTMLButtonElement).click());
+  expect(went).toContain("health/privacy");
 });

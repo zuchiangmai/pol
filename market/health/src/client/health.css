@@ -191,6 +191,7 @@
   .h-sync-peer { padding: 12px 18px; display: flex; flex-direction: column; gap: 4px; }
   .h-sync-peer p { margin: 0; }
   .h-sync-name { font-size: 15px; color: var(--h-ink); overflow-wrap: anywhere; }
+  .h-stats-sent { margin: 0 18px; padding: 10px 12px; overflow-x: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.5; color: var(--h-ink); background: var(--h-inset); border-radius: 10px; }
   .h-sync-ask { display: flex; flex-direction: column; gap: 8px; padding: 8px 18px; }
   .h-sync-ask p { margin: 0; font-size: 14px; color: var(--h-ink); }
   .h-lic-texts pre { margin: 0; padding: 0 18px 16px; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--h-muted); }

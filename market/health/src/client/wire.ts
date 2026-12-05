@@ -46,7 +46,13 @@ export async function wire(o: {
   const { sinks } = o;
   const store = o.store ?? createPageStore({ kv: typeof indexedDB === "undefined" ? mapKv() : idbKv(), locks: pageLocks() });
   if (await store.fresh()) await (o.clearOld ?? clearOldDatabases)();
-  const deps = createDeps(o.shell, store, { scan: sinks.scan, apple: sinks.apple, chat: sinks.chat });
+  const deps = createDeps(
+    o.shell,
+    store,
+    { scan: sinks.scan, apple: sinks.apple, chat: sinks.chat },
+    undefined,
+    !o.store && typeof indexedDB !== "undefined",
+  );
   if (o.reload) deps.reload = o.reload;
   const offs: (() => void)[] = [];
   const mirror = <T>(read: () => T, subscribe: (fn: () => void) => () => void, into: Cell<T>): void => {
@@ -59,6 +65,7 @@ export async function wire(o: {
   mirror(handoff.state, handoff.subscribe, sinks.take);
   mirror(deps.lan.live, deps.lan.subscribe, sinks.lan);
   offs.push(deps.runLan());
+  offs.push(deps.runCount());
   const stop = () => {
     deps.chat.close();
     deps.ai.client.close();

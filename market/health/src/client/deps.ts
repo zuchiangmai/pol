@@ -7,6 +7,7 @@ import { type AiService, createAiService } from "./ai-flow.ts";
 import type { AppleState } from "./apple-state.ts";
 import { type BikeSelf, createBikeSelf, type LiveHandlers, openLive } from "./bike-flow.ts";
 import { type ChatRun, type ChatRuns, createChatRuns } from "./chat-run.ts";
+import { COUNT_HOSTS, COUNT_LIVE, type Counter, createCounter, platformOf } from "./count.ts";
 import { createDbClient, type DbClient } from "./db/client.ts";
 import type { Channel } from "./db/handoff.ts";
 import { createFdSelf, type FdSelf } from "./fd-self-flow.ts";
@@ -32,6 +33,7 @@ import type { ScanAsk } from "./scan-sheet.tsx";
 import { spaceScratch } from "./scratch.ts";
 import { createSecaSelf, type SecaSelf } from "./seca-self-flow.ts";
 import { createSyncStore, type SyncStore } from "./sync-store.ts";
+import { VERSION } from "./version.ts";
 import { clearOpfsHealth, isWipeMsg, type WipeMsg, type WipeResult, wipe } from "./wipe.ts";
 
 /** What the page asks of the shell: moving to an address, saying a line; with the health space's own members. */
@@ -125,6 +127,10 @@ export interface Deps {
   onWipe(fn: (m: WipeMsg) => void): () => void;
   /** Loads the page again */
   reload(): void;
+  /** pol: anonymous counting of devices in use (count.ts); sends nothing but on the production page */
+  count: Counter;
+  /** pol: checks in once the page is idle, and again when it comes back online or into view; returns the stop */
+  runCount(): () => void;
 }
 
 function lanName(): string {
@@ -150,6 +156,7 @@ export function createDeps(
     chat: Pick<Cell<ChatRun | null>, "getSnapshot" | "set">;
   },
   backend: Net = backendNet(),
+  lasting = false,
 ): Deps {
   void dropOldModels();
   const box = boxOf(() => model.secret());
@@ -263,7 +270,37 @@ export function createDeps(
     now: () => Date.now(),
   });
   let held: File | null = null;
+  const nav = typeof navigator === "undefined" ? undefined : navigator;
+  const standalone =
+    (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches) ||
+    (nav as { standalone?: boolean } | undefined)?.standalone === true;
+  const count = createCounter({
+    kept: own,
+    net: backend,
+    live: COUNT_LIVE && lasting && typeof location !== "undefined" && COUNT_HOSTS.includes(location.hostname),
+    locks: nav?.locks,
+    now: () => Date.now(),
+    gpc: (nav as { globalPrivacyControl?: boolean } | undefined)?.globalPrivacyControl === true,
+    platform: platformOf(nav?.userAgent ?? "", standalone, nav?.maxTouchPoints ?? 0),
+    version: VERSION,
+    jitter: () => new Promise((r) => setTimeout(r, Math.random() * 60_000)),
+  });
   return {
+    count,
+    runCount() {
+      const go = () => void count.checkIn();
+      const idle = typeof requestIdleCallback === "function" ? requestIdleCallback(go, { timeout: 10_000 }) : undefined;
+      const later = idle === undefined ? setTimeout(go, 3_000) : undefined;
+      const seen = () => document.visibilityState === "visible" && go();
+      addEventListener("online", go);
+      document.addEventListener("visibilitychange", seen);
+      return () => {
+        if (idle !== undefined) cancelIdleCallback(idle);
+        clearTimeout(later);
+        removeEventListener("online", go);
+        document.removeEventListener("visibilitychange", seen);
+      };
+    },
     shell: os,
     db,
     chat: createChatRuns(sinks.chat, () => Date.now()),
