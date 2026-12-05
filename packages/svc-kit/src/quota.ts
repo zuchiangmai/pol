@@ -77,6 +77,8 @@ export interface MeterSource {
   spentMicros?(person: string | undefined, now: number): number;
   /** Grants of the service's own record type, with amounts in the meter's unit. */
   grants?(now: number): readonly QuotaGrant[];
+  /** A person's limit before grants when it is not the meter's own, such as a visitor's smaller storage; coordinators' limits leave it alone. */
+  baseOf?(person: string): number | undefined;
   /** The record type the service's own grants are written as. */
   readonly grantType?: string;
 }
@@ -579,7 +581,7 @@ export class Quota {
 
   private limitOf(m: Meter, person: string, grants: readonly QuotaGrant[]): number {
     return (
-      (this.override(m.key).perPerson ?? m.spec.perPerson) +
+      (m.spec.source?.baseOf?.(person) ?? this.override(m.key).perPerson ?? m.spec.perPerson) +
       this.grantedOf(
         m,
         grants.filter((g) => g.to === person),

@@ -207,6 +207,25 @@ test("a source meter shows the counts its service keeps, and the registry neithe
   expect(quota.overview().meters[0]?.resetsAt).toBeUndefined();
 });
 
+test("a source may give one person a base limit of their own, which a coordinator’s limit for everyone leaves alone", () => {
+  const quota = memoryQuota(() => DAY, () => [{ id: "g1", type: "pol/grant", by: CITY, key: "k", at: 0, to: BO, service: "garden", meter: "records", amount: 50, until: 2 * DAY }]);
+  const { meter } = quota.register({
+    service: "garden",
+    id: "records",
+    label: "Garden storage",
+    unit: "bytes",
+    window: "total",
+    perPerson: 1_000,
+    source: { used: (p) => (p === BO ? 90 : 0), cityUsed: () => 90, people: () => [BO], baseOf: (p) => (p === BO ? 100 : undefined) },
+  });
+  expect(meter.limit(ANN)).toBe(1_000);
+  expect(meter.limit(BO)).toBe(150);
+  expect(quota.person(BO).meters[0]).toMatchObject({ used: 90, limit: 150, granted: 50, full: false });
+  quota.setLimit("garden.records", { perPerson: 2_000 });
+  expect(meter.limit(ANN)).toBe(2_000);
+  expect(meter.limit(BO)).toBe(150);
+});
+
 test("a meter disposed leaves the list, and its key may be registered again", () => {
   const quota = memoryQuota(() => DAY);
   const spec = { service: "test", id: "probe", label: "Probe", unit: "calls", window: "day", perPerson: 1 } as const;
