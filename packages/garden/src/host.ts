@@ -21,7 +21,7 @@ import { Cid, decode, type Header, hasRole, INVITE_TYPE, isDid } from "@pol/zu";
 import type { Context } from "cordis";
 
 export const name = "garden";
-export const inject = ["http", "records", "cities", "did"];
+export const inject = ["http", "records", "cities", "did", "quota"];
 
 export const NAME_TYPE = "garden/name";
 /** A name: 2 to 32 of a-z, 0-9 and "-", starting and ending with a letter or a digit, so it is one label of a handle. */
@@ -202,8 +202,7 @@ export function apply(ctx: Context, config: Config): void {
     return c !== undefined && ctx.cities.state(c).residents.has(did);
   };
   const used = (did: string): number => ctx.records.recordBytes(did);
-  const quota = city() === undefined ? undefined : ctx.get("quota");
-  const meter = quota?.meter({
+  const meter = city() === undefined ? undefined : ctx.quota.meter({
     service: "garden",
     id: "records",
     label: "Garden storage",
