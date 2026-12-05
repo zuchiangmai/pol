@@ -30,6 +30,7 @@
     "@pol-market/role": "*",
     "@pol-market/sola": "*",
     "@pol-market/spaces": "*",
+    "@pol-market/who": "*",
     "@pol-market/zutalk": "*",
     "@pol/app-vault": "*",
     "@pol/apps": "*",

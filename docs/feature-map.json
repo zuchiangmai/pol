@@ -341,6 +341,18 @@
       "offlineReady": true
     },
     {
+      "id": "who",
+      "package": "@pol-market/who",
+      "route": "/who",
+      "title": "who",
+      "summary": "Everyone in the city, reserved visas and hosted data",
+      "category": "Spaces",
+      "audience": ["coordinator"],
+      "defaultInstalled": true,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
       "id": "zutalk",
       "package": "@pol-market/zutalk",
       "route": "/zutalk",

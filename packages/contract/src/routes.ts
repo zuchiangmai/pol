@@ -258,6 +258,7 @@ export const SHIPPED_APPS: ReadonlyMap<string, string> = new Map([
   ["post", "发布"],
   ["role", "身份组"],
   ["spaces", "空间"],
+  ["who", "who"],
   ["zutalk", "ZuTalk"],
 ]);
 
@@ -283,6 +284,7 @@ export const V02_DEFAULTS: ReadonlySet<string> = new Set([
   "plaza",
   "role",
   "spaces",
+  "who",
 ]);
 
 /** V0.2's pages whose content pol cannot read. */
