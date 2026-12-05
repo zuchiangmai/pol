@@ -1,0 +1,33 @@
+{
+  "name": "@pol-market/who",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Everyone in the city for its coordinators: residents, reserved visas and V0.2 people, with what the city hosts for each.",
+  "pol": {
+    "name": "who",
+    "title": "who",
+    "summary": "本城每个人、待领签证与托管数据",
+    "category": "空间",
+    "icon": "p-kline",
+    "color": "ink",
+    "default": true,
+    "for": [
+      "coordinator"
+    ]
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts"
+  },
+  "devDependencies": {
+    "@pol/app-kit": "*",
+    "@pol/contract": "*",
+    "@pol/names": "*",
+    "@pol/ui": "*",
+    "@pol/ui-kit": "*",
+    "@pol/zu": "*",
+    "cordis": "*",
+    "react": "19.3.0"
+  }
+}
