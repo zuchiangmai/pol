@@ -41,12 +41,14 @@ beforeEach(async () => {
   await applyLanguages(["zh-Hans"]);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(data.NOW);
+  vi.stubGlobal("IntersectionObserver", undefined);
 });
 
 afterEach(async () => {
   await unmount();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   document.body.replaceChildren();
 });
 

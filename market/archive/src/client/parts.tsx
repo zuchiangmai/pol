@@ -71,19 +71,21 @@ export const PersonMark = ({ did, size }: { readonly did: string; readonly size:
 /**
  * A block's picture by its CID; `fallback` (nothing unless given) while the device has no address for it, and when
  * its bytes cannot be drawn. A picture whose file neither this device nor the city's host has (one V0.2 did not keep)
- * never gets an address.
+ * never gets an address. Until `near`, the file is not asked for at all and `fallback` shows.
  */
 export function Pic({
   useFile,
   b,
   fallback = null,
+  near = true,
   ...rest
 }: {
   readonly useFile: ArchiveProps["useFile"];
   readonly b: { readonly pic: string; readonly picType: string };
   readonly fallback?: ReactNode;
+  readonly near?: boolean;
 } & Omit<ImgHTMLAttributes<HTMLImageElement>, "onError">): ReactNode {
-  const url = useFile(b.pic, b.picType || "application/octet-stream");
+  const url = useFile(near ? b.pic : "", b.picType || "application/octet-stream");
   const [bad, setBad] = useState("");
   if (!b.pic || url === undefined || url === "" || url === bad) return fallback;
   // biome-ignore lint/a11y/useAltText: the caller gives alt with the other attributes

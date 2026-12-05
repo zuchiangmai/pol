@@ -1,12 +1,13 @@
 import { fmt } from "@pol/ui/helpers";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { Layers } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, Block, Chan } from "../model.ts";
 import { sharerName } from "./block.tsx";
 import type { ArchiveProps, Names, T } from "./face.ts";
 import { KindIcon, kindsName, nameOf, PlayIcon, Wave } from "./home.tsx";
 import { linkParts } from "./lib/link.ts";
+import { type Near, nearWatch } from "./lib/near.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf } from "./lib/routes.ts";
 import { clock as lengthOf } from "./lib/tape.ts";
 import type { WallCell, WallCount, WallView } from "./lib/wall.ts";
@@ -39,13 +40,14 @@ const restOf = (b: Block): string => {
   return title && body.startsWith(title) ? body.slice(title.length).trim() : body;
 };
 
-/** What a cell shows, by kind. */
+/** What a cell shows, by kind; its picture is asked for once `near`. */
 export function Face({
   cell,
   c,
   tapes,
   reports,
   useFile,
+  near = true,
   t,
 }: {
   readonly cell: WallCell;
@@ -53,6 +55,7 @@ export function Face({
   readonly tapes: Archive["tapes"];
   readonly reports?: Archive["reports"];
   readonly useFile: UseFile;
+  readonly near?: boolean;
   readonly t: T;
 }): ReactNode {
   const { b } = cell;
@@ -61,7 +64,7 @@ export function Face({
       return (
         <span className={`ar-wc-box sl${b.pic ? " pic" : ""}`}>
           <span className="ar-wc-sltop">
-            <Pic useFile={useFile} b={b} alt="" loading="lazy" draggable={false} fallback={<b>{nameOf(b, c, t)}</b>} />
+            <Pic useFile={useFile} b={b} near={near} alt="" loading="lazy" draggable={false} fallback={<b>{nameOf(b, c, t)}</b>} />
           </span>
           <span className="ar-wc-bd quiet">
             <Layers size={11} aria-hidden="true" />
@@ -111,6 +114,7 @@ export function Face({
           <Pic
             useFile={useFile}
             b={b}
+            near={near}
             alt=""
             loading="lazy"
             draggable={false}
@@ -133,6 +137,7 @@ export function Face({
           <Pic
             useFile={useFile}
             b={b}
+            near={near}
             alt=""
             loading="lazy"
             draggable={false}
@@ -151,7 +156,7 @@ export function Face({
         <span className={`ar-wc-box lk${b.pic ? " pic" : ""}`}>
           {b.pic ? (
             <span className="ar-wc-lkpic">
-              <Pic useFile={useFile} b={b} alt="" loading="lazy" draggable={false} />
+              <Pic useFile={useFile} b={b} near={near} alt="" loading="lazy" draggable={false} />
             </span>
           ) : null}
           <span className="ar-wc-lkw">
@@ -170,7 +175,7 @@ export function Face({
         .join(" · ");
       return (
         <span className={`ar-wc-box dk${b.pic ? " pic" : ""}`}>
-          <Pic useFile={useFile} b={b} alt="" loading="lazy" draggable={false} fallback={<b>{nameOf(b, c, t)}</b>} />
+          <Pic useFile={useFile} b={b} near={near} alt="" loading="lazy" draggable={false} fallback={<b>{nameOf(b, c, t)}</b>} />
           <span className="ar-wc-bd">{badge}</span>
         </span>
       );
@@ -194,6 +199,7 @@ function Cell({
   names,
   useFile,
   lifted,
+  track,
   t,
 }: {
   readonly w: Archive;
@@ -209,9 +215,17 @@ function Cell({
   readonly names: Names;
   readonly useFile: UseFile;
   readonly lifted: boolean;
+  readonly track: Near["track"];
   readonly t: T;
 }): ReactNode {
   const { b } = cell;
+  const box = useRef<HTMLDivElement | null>(null);
+  const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    const el = box.current;
+    if (near || !el) return undefined;
+    return track(el, () => setNear(true));
+  }, [near, track]);
   const on = !!sel?.has(b.id);
   const picking = pick !== undefined;
   const self = useRef<HTMLElement | null>(null);
@@ -236,7 +250,7 @@ function Cell({
   const name = nameOf(b, c, t);
   const inner = (
     <>
-      <Face cell={cell} c={c} tapes={tapes} reports={reports} useFile={useFile} t={t} />
+      <Face cell={cell} c={c} tapes={tapes} reports={reports} useFile={useFile} near={near} t={t} />
       <span className="ar-wc-cap">
         {cell.kind === "text" ? null : <b className="ar-wc-t">{name}</b>}
         {tags.length ? (
@@ -271,7 +285,7 @@ function Cell({
     </>
   );
   return (
-    <div className={cls} data-block={b.id}>
+    <div ref={box} className={cls} data-block={b.id}>
       {pick ? (
         <button
           ref={hold}
@@ -359,6 +373,8 @@ export function Wall({
   const byId = useMemo(() => new Map(cells.map((x) => [x.b.id, x])), [cells]);
   const ids = useMemo(() => cells.map((x) => x.b.id), [cells]);
   const s = useSort(ids, sort);
+  const [near] = useState(nearWatch);
+  useEffect(() => () => near.stop(), [near]);
   if (!cells.length) return null;
   const drawn = s.ids.flatMap((id) => {
     const x = byId.get(id);
@@ -387,6 +403,7 @@ export function Wall({
             names={names}
             useFile={useFile}
             lifted={s.lifted === cell.b.id}
+            track={near.track}
             t={t}
           />
         ))}
