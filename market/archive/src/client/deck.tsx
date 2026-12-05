@@ -44,6 +44,7 @@ import {
   trLines,
 } from "./lib/flip.ts";
 import { clock, locate, speaker, transcriptFileName } from "./lib/tape.ts";
+import { TakeText } from "./take-text.tsx";
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 const sizeOf = (n: number): string =>
@@ -253,7 +254,12 @@ export function DeckRead({
   readonly w: Archive;
   readonly title?: string;
   readonly face: Pick<ArchiveFace, "openDeck" | "saveFlips" | "translateTake" | "at"> &
-    Partial<Pick<ArchiveFace, "design" | "saveArticle" | "saveText" | "saveRecording" | "online" | "missing">> &
+    Partial<
+      Pick<
+        ArchiveFace,
+        "design" | "saveArticle" | "saveText" | "saveRecording" | "online" | "missing" | "transcribeTake" | "importTranscript"
+      >
+    > &
     TrPref;
   readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
@@ -797,6 +803,7 @@ export function DeckRead({
                 </button>
               </fieldset>
             ) : null}
+            {tp ? <TakeText w={w} tp={tp} face={face} toast={toast} t={t} /> : null}
             {tp ? (
               <TranslateBar w={w} tp={tp} lang={trLang} onLang={setTrLang} translateTake={face.translateTake} toast={toast} t={t} />
             ) : null}

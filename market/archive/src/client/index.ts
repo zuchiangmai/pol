@@ -335,6 +335,7 @@ export function apply(ctx: Context): void {
     return run;
   };
 
+  const importTranscript = model.importTranscript;
   const said = withSaid(
     {
       setPref: model.setPref,
@@ -353,6 +354,8 @@ export function apply(ctx: Context): void {
       ...(model.saveFlips ? { saveFlips: model.saveFlips } : {}),
       ...(model.saveArticle ? { saveArticle: model.saveArticle } : {}),
       ...(model.translateTake ? { translateTake: model.translateTake } : {}),
+      ...(model.transcribeTake ? { transcribeTake: model.transcribeTake } : {}),
+      ...(importTranscript ? { importTranscript: async (takeId: string, file: File) => importTranscript(takeId, await file.text()) } : {}),
       addText: (chanId: string, title: string, body: string, from: readonly string[], priv: boolean) =>
         model.addItem(chanId, { kind: "text", title, body, from }, priv),
       addCanvas: async (chanId: string, canvas: HTMLCanvasElement, title: string, from: readonly string[], priv: boolean) => {

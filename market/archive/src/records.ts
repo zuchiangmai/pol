@@ -95,7 +95,14 @@ export const Articles = record("arc/article", ArtBody);
 
 export const Prefs = local(
   "arc/pref",
-  s.object({ space: s.optional(s.oneOf("me", "city")), tidy: s.optional(s.boolean()), tr: s.optional(s.string(35)) }),
+  s.object({
+    space: s.optional(s.oneOf("me", "city")),
+    tidy: s.optional(s.boolean()),
+    tr: s.optional(s.string(35)),
+    stt: s.optional(s.array(s.object({ take: s.string(600), n: s.int(), job: s.string(200) }), 2000)),
+  }),
 );
+/** Under the key "stt": the city's transcriptions this device started and has not kept yet, a job for each part of a take. */
+export const STT_KEY = "stt";
 
 export const Comments = record("arc/comment", s.object({ item: s.string(600), text: s.text(2000) }));

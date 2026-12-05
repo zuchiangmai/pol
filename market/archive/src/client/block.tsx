@@ -21,6 +21,7 @@ import { ArrowIcon, ago, Editable, Kv, LinkIcon, Mine, PersonMark, Pic, Say } fr
 import { docLabel, videoLabel } from "./sections.tsx";
 import { SharerName, SharerPick } from "./sharer.tsx";
 import type { Ask } from "./sheets.tsx";
+import { TakeText } from "./take-text.tsx";
 
 const TEXT_MAX = 200000;
 export const visOf = (c: Chan): string => (c.kind === "channel" ? c.status : c.kind);
@@ -114,6 +115,8 @@ interface BlockProps {
     | "saveFlips"
     | "saveArticle"
     | "translateTake"
+    | "transcribeTake"
+    | "importTranscript"
     | "design"
     | "saveText"
     | "saveRecording"
@@ -707,6 +710,7 @@ function Player({
                 {t("Download transcript")}
               </button>
             ) : null}
+            <TakeText w={w} tp={tp} face={face} toast={toast} t={t} />
           </div>
         </div>
       ) : null}
