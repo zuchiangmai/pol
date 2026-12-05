@@ -84,7 +84,7 @@ Shared: single origin for web app and host; immutable `/assets/` caching with `n
 | Rollback | `install.sh switch` / Actions | `rollback.sh` (previous V0.3 release) or `rollback.sh --to-v02` |
 | Backups | Daily `pol-backup.timer` on VM | Pre-cutover `backup.sh` of V0.2 + daily `pol-backup.timer` (`/srv/pol-snapshots`) with optional `BACKUP_OFFSITE` |
 | systemd hardening | Standard unit | Strict sandboxing (`ReadWritePaths=/srv/pol-data`, `UMask=0077`, etc.) on `pol` and `pol-iroh-relay` |
-| Host services | `ai`, `stt`, `art`, `link`, `geo` off by default | `ai`, `stt`, `art`, `link`, `geo` enabled in `layer.json`; provider keys stored per-city (imported from V0.2 or set in Embassy) |
+| Host services | `ai`, `stt`, `art`, `link`, `geo` off by default | `ai`, `stt`, `art`, `link`, `geo` enabled in `layer.json`; `ai` allows 100 calls a person and 600 for the city a day (default 30 / 200); provider keys stored per-city (imported from V0.2 or set in Embassy) |
 | Same-network transfer | `near` + `pol-iroh-relay` downloaded from GitHub | `near` + `pol-iroh-relay` (copies V0.2's `1.3.0` binary via `IROH_RELAY_BIN` when available) |
 
 ## Operator Values

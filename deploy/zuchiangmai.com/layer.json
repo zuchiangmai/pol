@@ -87,6 +87,14 @@
       "disabled": false
     },
     {
+      "op": "config",
+      "id": "ai",
+      "config": {
+        "perDay": 100,
+        "cityPerDay": 600
+      }
+    },
+    {
       "op": "disabled",
       "id": "stt",
       "disabled": false
