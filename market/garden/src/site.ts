@@ -1001,7 +1001,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     local.set(local.getSnapshot() + 1);
   }
 
-  const opening = (async () => {
+  const loaded = (async () => {
     try {
       const [drafted, studioSaved, localSaved] = await Promise.all([ctx.data.read(DRAFT), ctx.data.read(STUDIO), ctx.data.read(LOCAL)]);
       const stored = draftFrom(drafted.find((d) => d.key === "draft")?.value);
@@ -1022,6 +1022,10 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       guided();
     } catch {}
     opened = true;
+  })();
+
+  const opening = (async () => {
+    await loaded;
     askSpace(true);
     await syncWaiting().catch(() => undefined);
     say();
@@ -1245,6 +1249,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     bytes: Uint8Array,
     mime: string,
   ): Promise<{ readonly path: string; readonly cid: string; readonly size: number }> => {
+    await loaded;
     const cleanMime = mime || "image/png";
     const keptRef = remember(await files.keep(bytes, cleanMime));
     const ext = mediaExtForMime(cleanMime);
@@ -1264,6 +1269,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   };
 
   const generateStudioSite = async (input: StudioGenerateInput): Promise<void> => {
+    await loaded;
     const prompt = input.prompt.trim();
     if (!prompt && !input.inspireDna) return;
     const now = ctx.clock.now();
@@ -1381,6 +1387,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   const publishStudioSite = async (): Promise<PublishResult> => {
     if (publishing) return { status: "refused", reason: "busy" };
     if (handle() === "") throw new Error(NO_NAME);
+    await loaded;
     await ensureStudioSlices();
     follow(reads.getSnapshot());
     publishing = true;
@@ -1503,6 +1510,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   };
 
   const importStudioFiles = async (list: readonly SiteFile[]): Promise<void> => {
+    await loaded;
     const clean: { readonly path: string; readonly bytes: Uint8Array; readonly mime: string }[] = [];
     for (const f of list) {
       const path = normalizeSitePath(f.path);
@@ -1778,6 +1786,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       say();
     },
     async changeStudio(fn, key) {
+      await loaded;
       applyStudioUpdate(fn, key);
     },
     studioUndo,

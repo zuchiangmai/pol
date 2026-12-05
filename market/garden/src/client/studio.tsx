@@ -143,7 +143,8 @@ export function Studio({
   const htmlInputRef = useRef<HTMLInputElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
-  const mountedRef = useRef<{ sig: string; srcDoc: string }>({ sig: "", srcDoc: "" });
+  const mountedRef = useRef<{ sig: string; srcDoc: string; gen: number }>({ sig: "", srcDoc: "", gen: 0 });
+  const loadedGenRef = useRef(-1);
   const latestHtmlRef = useRef<string>("");
 
   useEffect(() => {
@@ -186,12 +187,14 @@ export function Studio({
   const styleSignature = `${studio.styleId}\0${studio.bg}\0${studio.ink}\0${studio.homeTemplate}\0${studio.externalHtml ?? ""}`;
   latestHtmlRef.current = bakedPreview.homeHtml;
   if (mountedRef.current.sig !== styleSignature) {
-    mountedRef.current = { sig: styleSignature, srcDoc: injectIdiomorphBridge(bakedPreview.homeHtml) };
+    mountedRef.current = { sig: styleSignature, srcDoc: injectIdiomorphBridge(bakedPreview.homeHtml), gen: mountedRef.current.gen + 1 };
   }
+  const previewGen = mountedRef.current.gen;
 
   useEffect(() => {
+    if (loadedGenRef.current !== previewGen) return;
     iframeRef.current?.contentWindow?.postMessage({ type: "garden:morph", html: bakedPreview.homeHtml }, "*");
-  }, [bakedPreview.homeHtml]);
+  }, [bakedPreview.homeHtml, previewGen]);
 
   useEffect(() => {
     return face.onPreviewMessage((data) => {
@@ -1503,6 +1506,7 @@ export function Studio({
 
             <div className={`gs-canvas-paper${!activeArticle && phonePreview ? " phone" : ""}`}>
               <iframe
+                key={previewGen}
                 ref={iframeRef}
                 id="gs-site-iframe"
                 className="gs-site-iframe"
@@ -1511,6 +1515,7 @@ export function Studio({
                 referrerPolicy="no-referrer"
                 srcDoc={mountedRef.current.srcDoc}
                 onLoad={() => {
+                  loadedGenRef.current = previewGen;
                   iframeRef.current?.contentWindow?.postMessage({ type: "garden:morph", html: latestHtmlRef.current }, "*");
                 }}
               />
