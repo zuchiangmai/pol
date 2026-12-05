@@ -78,6 +78,10 @@ export interface ArchiveFace {
     onProgress?: (done: number, total: number) => void,
     stop?: AbortSignal,
   ) => Promise<{ readonly done: number; readonly total: number }>;
+  /** Has the city transcribe a recording of the person's own with no transcript; resolves once the transcript is kept. */
+  transcribeTake?: (takeId: string) => Promise<void>;
+  /** Keeps an SRT or WebVTT file as the transcript of a recording of the person's own, replacing any earlier one; how many lines. */
+  importTranscript?: (takeId: string, file: File) => Promise<number>;
   /** Adds a text made on the page (minutes), from the blocks it was made of. */
   addText(chanId: string, title: string, body: string, from: readonly string[], priv: boolean): Promise<string>;
   /** Adds what a canvas shows (a poster) as a picture, from the blocks it was made of. */

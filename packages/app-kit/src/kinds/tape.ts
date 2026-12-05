@@ -161,6 +161,73 @@ export function readTranscript(bytes: Uint8Array): TranscriptFile | undefined {
   return tr.length > 0 ? { segs, tr } : { segs };
 }
 
+/** One piece of a transcription, as the city's svc.stt hands it back: its text, start and end in ms, and who spoke. */
+export interface SpeechToken {
+  readonly text: string;
+  readonly start: number;
+  readonly end: number;
+  readonly speaker?: string;
+}
+
+const MIN_SEG_MS = 20;
+const PAUSE_GAP_MS = 350;
+const MAX_SEG_CHARS = 24;
+const MAX_SEG_MS = 4000;
+const HARD_BREAK = /[。！？!?；;…\n]$/;
+const SOFT_BREAK = /[，,、：:]$/;
+const ONLY_PUNCT = /^[，。！？；：、,.!?;:…\s]+$/;
+
+/**
+ * Transcription tokens grouped into short sentences, `offset` ms later than the tokens say: a new sentence on a new
+ * speaker, a pause, a sentence's end, or once one runs long, never inside a word; an unnamed speaker is "1".
+ */
+export function segsOfTokens(tokens: readonly SpeechToken[], offset = 0): TranscriptSeg[] {
+  const out: TranscriptSeg[] = [];
+  let text = "";
+  let from = 0;
+  let to = 0;
+  let sp = "";
+  const flush = (): void => {
+    const said = text.trim();
+    if (said !== "") {
+      const t = Math.max(0, Math.round(from));
+      out.push({ t, d: Math.max(MIN_SEG_MS, Math.round(to) - t), sp: sp || "1", text: said.slice(0, 500) });
+    }
+    text = "";
+  };
+  for (const tok of tokens) {
+    const raw = tok.text;
+    if (!raw) continue;
+    const who = (tok.speaker ?? "").trim() || sp || "1";
+    const start = Math.max(0, offset + Math.round(tok.start));
+    const end = Math.max(start + MIN_SEG_MS, offset + Math.round(tok.end));
+    if (text !== "" && !ONLY_PUNCT.test(raw)) {
+      const long = ([...text.trim()].length >= MAX_SEG_CHARS || to - from >= MAX_SEG_MS) && /^[\s\u4e00-\u9fff]/.test(raw);
+      if (who !== sp || start - to >= PAUSE_GAP_MS || long) flush();
+    }
+    if (text === "") {
+      from = start;
+      to = end;
+      sp = who;
+      text = raw;
+    } else {
+      text += raw;
+      to = Math.max(to, end);
+    }
+    const said = text.trim();
+    if (HARD_BREAK.test(said) || (SOFT_BREAK.test(said) && ([...said].length >= 6 || to - from >= 1200))) flush();
+  }
+  flush();
+  for (let i = 1; i < out.length; i++) {
+    const prev = out[i - 1] as TranscriptSeg;
+    const cur = out[i] as TranscriptSeg;
+    const prevEnd = prev.t + prev.d;
+    const curEnd = cur.t + cur.d;
+    if (cur.t < prevEnd && curEnd > prevEnd + MIN_SEG_MS) out[i] = { ...cur, t: prevEnd, d: curEnd - prevEnd };
+  }
+  return out;
+}
+
 /** A translation's file, made the same way every time (transcriptBytes). */
 export function translationBytes(file: TranslationFile): Uint8Array {
   const segs = file.segs.map((x) => (x.of === undefined ? { t: x.t, text: x.text } : { t: x.t, text: x.text, of: x.of }));

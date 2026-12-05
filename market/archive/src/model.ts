@@ -330,6 +330,8 @@ export interface ArcTape {
   readonly trText: readonly { readonly t: number; readonly text: string }[];
   /** Kept by the city from V0.2 for a recorder who has not upgraded yet: nobody fixes, names or transcribes it. */
   readonly archived?: boolean;
+  /** The take names a transcript file, read or not. */
+  readonly text?: true;
 }
 
 /** A sealed Live discussion report projected onto its event channel, with optional loaded `LivePackFile`. */
@@ -435,6 +437,10 @@ export interface Archive {
   readonly ai: string;
   /** Whether the city gives link cards (it runs svc.link). */
   readonly cards: boolean;
+  /** Whether the city transcribes recordings for the person (it runs svc.stt, and they live there). */
+  readonly transcribe?: boolean;
+  /** The person's recordings being transcribed on this device, by take ref: "" while it runs, else why it failed. */
+  readonly stt?: ReadonlyMap<string, string>;
 }
 
 /** What this device remembers of how the person looks at the archive. */
@@ -474,6 +480,13 @@ export interface ArchiveModel {
     onProgress?: (done: number, total: number) => void,
     stop?: AbortSignal,
   ): Promise<{ readonly done: number; readonly total: number }>;
+  /**
+   * Has the city transcribe a recording of the person's own that has no transcript, and keeps the transcript as the
+   * take's; resolves once it is kept. Started again on this device after the page closes, while the city keeps the work.
+   */
+  transcribeTake?(takeId: string): Promise<void>;
+  /** Keeps an SRT or WebVTT file's captions as the transcript of a recording of the person's own, replacing any earlier one; how many lines. */
+  importTranscript?(takeId: string, captions: string): Promise<number>;
   /** Places a block or a channel into a channel (`on`), or takes it out. */
   connect(chanId: string, targetId: string, on: boolean): Promise<void>;
   /** Sets what a topic collects by itself: the events (by channel id) and the event tags; none of either turns it off. */
