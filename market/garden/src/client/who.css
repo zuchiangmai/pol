@@ -1,0 +1,45 @@
+.gd-who {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.gd-who-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 0;
+}
+.gd-who-facts dt {
+  color: var(--ui-muted);
+}
+.gd-who-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gd-who-link {
+  align-self: flex-start;
+  color: var(--ui-ink);
+  font-weight: 600;
+}
+.gd-who-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.gd-who-edit .ui-button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.gd-who-name {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.gd-who-m {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 13px;
+}

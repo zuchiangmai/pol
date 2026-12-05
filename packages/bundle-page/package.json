@@ -31,6 +31,7 @@
     "@pol-market/role": "*",
     "@pol-market/sola": "*",
     "@pol-market/spaces": "*",
+    "@pol-market/who": "*",
     "@pol-market/zutalk": "*",
     "@pol/app-hall": "*",
     "@pol/app-log": "*",
@@ -45,12 +46,12 @@
     "@pol/ui": "*",
     "@pol/ui-city": "*",
     "@pol/ui-desk": "*",
-    "@pol/ui-widgets": "*",
     "@pol/ui-identity": "*",
     "@pol/ui-layout": "*",
     "@pol/ui-notes": "*",
     "@pol/ui-theme": "*",
     "@pol/ui-tree": "*",
+    "@pol/ui-widgets": "*",
     "@pol/upgrade": "*",
     "@pol/views": "*"
   }

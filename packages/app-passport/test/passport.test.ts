@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { claimCode, SEAT_CLAIM_TYPE, seatInviteKey, seatLock } from "@pol/app-kit";
+import { claimCode, SEAT_ASSIGN_TYPE, SEAT_CLAIM_TYPE, SEAT_RELEASE_TYPE, seatInviteKey, seatLock } from "@pol/app-kit";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { profiles } from "@pol/cli";
@@ -237,7 +237,7 @@ test("a reserved visa's link shows the name it keeps; 领取 claims it before th
   const passport = device.ctx.get("passport");
   expect(await passport?.joinWith(invitationLink(origin, { city, cid, secret: toHex(secret) }))).toEqual({ city, state: "held" });
   await vi.waitFor(() => expect(visa()?.reserved).toBe("alice"));
-  expect(passport?.heldInvite?.(city)?.reserved).toEqual({ name: "alice", key: cid, code: claimCode(secret) });
+  expect(passport?.heldInvite?.(city)?.reserved).toEqual({ name: "alice", card: "", key: cid, code: claimCode(secret) });
 
   await model().claim(city);
   expect(visa()?.error).toBe("");
@@ -250,6 +250,47 @@ test("a reserved visa's link shows the name it keeps; 领取 claims it before th
   await vi.waitFor(async () => expect((await readCity(store(), city)).state.residents.has(bob.did)).toBe(true));
   await vi.waitFor(() => expect(visa()?.kind).toBe("resident"));
   expect(visa()?.reserved).toBeUndefined();
+});
+
+test("a visa a coordinator assigned to a resident with a handle asks them to switch or keep theirs; keeping lets the reserved name go", async () => {
+  const ada = await person();
+  const bob = await person();
+  await start([ada.did]);
+  await submitOperation(directory, ada.did, ada.op);
+  await submitOperation(directory, bob.did, bob.op);
+  await coordinator(ada);
+  const { link } = await invitation(ada);
+  device.ctx.get("keys")?.load(bob);
+  await model().take(link);
+  await model().claim(city);
+  await vi.waitFor(() => expect(visa()?.kind).toBe("resident"));
+  await granted(["garden/name"], (s) => s.write({ type: "garden/name", key: "bob", to: city, body: {}, confirmed: true }));
+
+  device.ctx.get("keys")?.load(ada);
+  const secret = crypto.getRandomValues(new Uint8Array(32));
+  await granted([INVITE_TYPE], (s) =>
+    s.write({
+      type: INVITE_TYPE,
+      key: seatInviteKey("alice"),
+      to: city,
+      body: { hash: sha256(secret), seat: seatLock(secret), until: Date.now() + 86_400_000 },
+      confirmed: true,
+    }),
+  );
+  const [seat] = await store().query({ to: city, type: INVITE_TYPE, by: ada.did, key: seatInviteKey("alice") });
+  const cid = String(seat?.cid);
+  await granted([SEAT_ASSIGN_TYPE], (s) =>
+    s.write({ type: SEAT_ASSIGN_TYPE, key: cid, to: city, body: { did: bob.did }, confirmed: true }),
+  );
+
+  device.ctx.get("keys")?.load(bob);
+  await vi.waitFor(() => expect(visa()).toMatchObject({ kind: "resident", handle: "bob", assigned: "alice" }), { timeout: 5000 });
+  await model().settle(city, true);
+  expect(visa()?.error).toBe("");
+  const [released] = await store().query({ by: bob.did, to: city, type: SEAT_RELEASE_TYPE });
+  expect(released?.header.key).toBe(cid);
+  await vi.waitFor(() => expect(visa()?.assigned).toBeUndefined());
+  expect(visa()?.handle).toBe("bob");
 });
 
 test("a resident who leaves keeps the city's page in the past, with both days, and the ribbon lies after it", async () => {

@@ -3145,9 +3145,6 @@
       "ctx": "Reserved visa status"
     },
     {
-      "s": "Only coordinators can issue reserved visas."
-    },
-    {
       "s": "A name is 2 to 32 lowercase letters, numbers or hyphens."
     },
     {
@@ -3164,6 +3161,9 @@
     },
     {
       "s": "Open Facebook in this browser to choose the Page and its Instagram account"
+    },
+    {
+      "s": "Manage in who"
     }
   ],
   "health": [
@@ -9027,10 +9027,29 @@
       "s": "Name on the card"
     },
     {
-      "s": "Import Website"
+      "s": "Deploy Personal Page"
     },
     {
-      "s": "Website imported"
+      "s": "Last updated"
+    },
+    {
+      "s": "No personal page hosted"
+    },
+    {
+      "s": "No"
+    },
+    {
+      "s": "Yes"
+    },
+    {
+      "s": "Published",
+      "ctx": "Row name: whether this person's personal page is published"
+    },
+    {
+      "s": "Site files"
+    },
+    {
+      "s": "{n, plural, one {# file} other {# files}} · {size}"
     }
   ],
   "clock": [
@@ -10122,6 +10141,9 @@
     },
     {
       "s": "I don't have a device that's signed in"
+    },
+    {
+      "s": "Reserved for you"
     }
   ],
   "pol-services": [
@@ -12882,7 +12904,16 @@
       "ctx": "Button: take the name and garden a reserved visa keeps"
     },
     {
-      "s": "Claim, Keep @{name}"
+      "s": "Claim and Switch to @{name}"
+    },
+    {
+      "s": "Claim, Keep @{handle}"
+    },
+    {
+      "s": "Keep @{handle}"
+    },
+    {
+      "s": "Switch to @{name}"
     }
   ],
   "local": [
@@ -16669,5 +16700,189 @@
     }
   ],
   "identity": [],
-  "near": []
+  "near": [],
+  "who": [
+    {
+      "s": "本城每个人、待领签证与托管数据",
+      "ctx": "manifest.about",
+      "en": "Everyone in the city, reserved visas and hosted data"
+    },
+    {
+      "s": "1 year"
+    },
+    {
+      "s": "2 to 32 characters: lowercase letters, numbers and hyphens"
+    },
+    {
+      "s": "@{name} and its garden become theirs. They can keep their own handle or switch to it."
+    },
+    {
+      "s": "A name is 2 to 32 lowercase letters, numbers or hyphens."
+    },
+    {
+      "s": "All",
+      "ctx": "Filter: every person in the city"
+    },
+    {
+      "s": "Assign to Someone Registered"
+    },
+    {
+      "s": "Assign",
+      "ctx": "Button: give this reserved visa to the person chosen"
+    },
+    {
+      "s": "Assigned to {name}"
+    },
+    {
+      "s": "Assigned",
+      "ctx": "Reserved visa status: a coordinator gave it to someone already registered"
+    },
+    {
+      "s": "Cancel"
+    },
+    {
+      "s": "Choose how long the visa is valid."
+    },
+    {
+      "s": "Choose someone on the left."
+    },
+    {
+      "s": "Claimed by {name}"
+    },
+    {
+      "s": "Claimed",
+      "ctx": "Reserved visa status"
+    },
+    {
+      "s": "Copy Link"
+    },
+    {
+      "s": "Details"
+    },
+    {
+      "s": "Enter a name first."
+    },
+    {
+      "s": "Expired",
+      "ctx": "Reserved visa status: it ran out unclaimed"
+    },
+    {
+      "s": "Hosted Data"
+    },
+    {
+      "s": "Inviter"
+    },
+    {
+      "s": "Issue Reserved Visa"
+    },
+    {
+      "s": "Issue",
+      "ctx": "Button: complete this pending visa"
+    },
+    {
+      "s": "Issued by"
+    },
+    {
+      "s": "Issued on"
+    },
+    {
+      "s": "Link",
+      "ctx": "Button: view this invitation's link again"
+    },
+    {
+      "s": "No expiry",
+      "ctx": "How long a pending visa lasts: valid until someone claims it or it is withdrawn"
+    },
+    {
+      "s": "No one here"
+    },
+    {
+      "s": "Only coordinators can manage reserved visas."
+    },
+    {
+      "s": "Only coordinators can open who."
+    },
+    {
+      "s": "People"
+    },
+    {
+      "s": "Personal Page"
+    },
+    {
+      "s": "Reserved Visas"
+    },
+    {
+      "s": "Reserved name"
+    },
+    {
+      "s": "Resident since"
+    },
+    {
+      "s": "Residents"
+    },
+    {
+      "s": "Role"
+    },
+    {
+      "s": "Search by name, @handle or DID"
+    },
+    {
+      "s": "Search people or paste a DID"
+    },
+    {
+      "s": "Show"
+    },
+    {
+      "s": "Storage"
+    },
+    {
+      "s": "The visa, the reservation of @{name} and the page hosted for it will be removed. This can’t be undone."
+    },
+    {
+      "s": "This is not someone's identity."
+    },
+    {
+      "s": "This link isn’t saved on this device."
+    },
+    {
+      "s": "This name is already reserved."
+    },
+    {
+      "s": "This reserved visa is no longer open."
+    },
+    {
+      "s": "Unclaimed (V0.2)",
+      "ctx": "Someone from the old city software who has not taken their identity over yet"
+    },
+    {
+      "s": "Valid for"
+    },
+    {
+      "s": "Valid until"
+    },
+    {
+      "s": "View",
+      "ctx": "Button: open this person's details"
+    },
+    {
+      "s": "Waiting to be claimed",
+      "ctx": "Reserved visa status"
+    },
+    {
+      "s": "Whoever opens this link joins the city and takes the reserved name and its garden."
+    },
+    {
+      "s": "Withdraw @{name}?"
+    },
+    {
+      "s": "Withdraw",
+      "ctx": "Button: withdraw this reserved visa"
+    },
+    {
+      "s": "{n, plural, one {# day} other {# days}}"
+    },
+    {
+      "s": "{used} of {quota}"
+    }
+  ]
 }

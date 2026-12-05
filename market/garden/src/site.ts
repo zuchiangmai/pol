@@ -15,6 +15,7 @@ import {
   type Space,
   seatDid,
   seatKey,
+  seatOffice,
   type TapeQuote,
 } from "@pol/app-kit";
 import { type BlobRef, isValueMap, type ValueMap } from "@pol/zu";
@@ -47,6 +48,7 @@ import type {
   GardenView,
   GuideMode,
   HostedEventItem,
+  HostedSite,
   Named,
   Opened,
   Page,
@@ -105,7 +107,7 @@ import {
   styleById,
   validateStaticHtml,
 } from "./static-baker.ts";
-import { gardenEventsUnit, gardenMaterialsUnit, gardenUnit, type Person } from "./units.ts";
+import { type GardenSlice, gardenEventsUnit, gardenMaterialsUnit, gardenSlice, gardenUnit, type Person } from "./units.ts";
 
 enablePatches();
 
@@ -325,7 +327,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   let generation = 0;
 
   const askSpace = (force = false): void => {
-    void localReady(slice)
+    void ready()
       .then(async (data) => {
         const view = ctx.city.source.getSnapshot();
         const named = view.me === undefined ? "" : (data.names.get(view.me) ?? "");
@@ -344,7 +346,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
 
   const syncWaiting = async (): Promise<void> => {
     const run = ++generation;
-    const data = await localReady(slice);
+    const data = await ready();
     const view = ctx.city.source.getSnapshot();
     const mine = view.me === undefined ? [] : [...(data.filesOf.get(view.me) ?? [])];
     const states = await Promise.all(mine.map(async (cid) => [cid, await files.state(cid).catch(() => "absent")] as const));
@@ -643,6 +645,11 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     }
     return { kind: head.body.kind ?? "garden", off: false, hidden: null };
   };
+  const hostedOf = (index: Item<IndexRecord>): HostedSite => {
+    const listed = Object.entries(listedOf(index));
+    const pages = index.body.kind === "static" ? listed.filter(([path]) => /\.html?$/.test(path)).length : (index.body.pages?.length ?? 0);
+    return { at: index.at, pages, files: listed.length, bytes: listed.reduce((n, [, f]) => n + f.size, 0) };
+  };
   const viewOf = (owner: string, shown: Shown): GardenView => {
     const p = personOf(owner);
     const head = headOf(p);
@@ -650,12 +657,15 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     const profile = p.card ? { name: p.card.body.name, bio: p.card.body.bio } : {};
     const plots = new Map<string, "garden" | "static">(head && !head.body.off ? [["", head.body.kind ?? "garden"]] : []);
     const status = read === undefined ? "loading" : "ok";
+    const on = head && !head.body.off ? head : undefined;
+    const hosted = on ? hostedOf(on) : undefined;
+    const more = hosted ? { hosted } : {};
     if (owner === me()) {
       const hidden = shown.hidden;
       const site = hidden?.body.kind === "garden" ? mySite(hidden.id) : mySite();
-      return { status, owner, site, card, profile, plots, hidden };
+      return { status, owner, site, card, profile, plots, hidden, ...more };
     }
-    return { status, owner, site: head ? versionOf(p, owner, head) : null, card, profile, plots };
+    return { status, owner, site: head ? versionOf(p, owner, head) : null, card, profile, plots, ...more };
   };
   const versionsNow = (): Version[] =>
     personOf(me())
@@ -910,7 +920,18 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   };
 
   const cityDid = ctx.city.now().did;
-  const slice = ctx.projections.register(gardenUnit(cityDid));
+  const records = ctx.projections.register(gardenUnit(cityDid));
+  let built: { readonly from: unknown; readonly terms: unknown; readonly holders: unknown; readonly slice: GardenSlice } | undefined;
+  const slice = derive([records, ctx.city.source], (from, view): GardenSlice => {
+    if (built && built.from === from && built.terms === view.terms && built.holders === view.holders.coordinator) return built.slice;
+    const next = { from, terms: view.terms, holders: view.holders.coordinator, slice: gardenSlice(from, cityDid, seatOffice(view)) };
+    built = next;
+    return next.slice;
+  });
+  const ready = async (): Promise<GardenSlice> => {
+    await localReady(records);
+    return slice.getSnapshot();
+  };
   interface StudioWorld {
     readonly eventRecords: readonly import("@pol/app-kit").HeldRecord[];
     readonly matFolded: import("@pol/app-kit").ArchiveMaterialsFolded | undefined;
@@ -954,7 +975,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   void ctx.city.refresh().catch(() => undefined);
 
   const reads = derive(
-    [slice, slice.status, studioWorldCell, ctx.city.source, spaceCell, waitingCell],
+    [slice, records.status, studioWorldCell, ctx.city.source, spaceCell, waitingCell],
     (data, status, studioWorld, view, sp, waiting): Read | undefined => {
       if (!status.ready) return read;
       for (const [cid, type] of data.types) typed(cid, type);
@@ -1702,7 +1723,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   };
 
   const waitForLocalRead = async (): Promise<void> => {
-    await localReady(slice);
+    await localReady(records);
     follow(reads.getSnapshot());
   };
 

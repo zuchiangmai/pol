@@ -1,0 +1,145 @@
+import { claimCode, SEAT_ASSIGN_TYPE, SEAT_CLAIM_TYPE, SEAT_WITHDRAW_TYPE, seatDid, seatInviteKey, seatKey, seatLock } from "@pol/app-kit";
+import { start, type TestDevice } from "@pol/app-kit/testing";
+import { fromHex, INVITE_TYPE, ROLE_TYPE, sha256 } from "@pol/zu";
+import { expect, test } from "vitest";
+import * as who from "../src/index.ts";
+import type { WhoBoard, WhoModel } from "../src/model.ts";
+
+const CITY = "did:zu:city";
+const [ADA, BOB, CY] = ["did:zu:ada", "did:zu:bob", "did:zu:cy"] as const;
+const DAY = 86_400_000;
+
+async function modelOf(device: TestDevice): Promise<WhoModel & { board(): WhoBoard }> {
+  const model = device.model<WhoModel>("who");
+  await device.settle();
+  return { ...model, board: () => model.sources.board.getSnapshot() };
+}
+
+test("a coordinator issues a reserved visa: it heads the list as open, its link is kept here, and a name is reserved once", async () => {
+  const device = start(who, { me: ADA, roles: ["coordinator"], residents: [ADA, BOB] });
+  const api = await modelOf(device);
+  const until = device.ctx.clock.now() + 30 * DAY;
+
+  await expect(api.issue("Not A Name!", until)).rejects.toThrow("A name is 2 to 32 lowercase letters, numbers or hyphens.");
+  await expect(api.issue("lin", device.ctx.clock.now() - 1)).rejects.toThrow("Choose how long the visa is valid.");
+  const opened = await api.issue(" Lin ", until);
+  const [made] = device.records(INVITE_TYPE);
+  expect(made?.header).toMatchObject({ by: ADA, to: CITY, key: seatInviteKey("lin") });
+  expect(made?.body).toMatchObject({ until });
+  expect(await api.codeOf(opened.cid)).toBe(opened.code);
+  await expect(api.issue("lin", until)).rejects.toThrow("This name is already reserved.");
+
+  await device.settle();
+  expect(api.board()).toMatchObject({ loaded: true, can: true, me: ADA });
+  expect(api.board().seats).toEqual([
+    { cid: opened.cid, name: "lin", by: ADA, at: device.ctx.clock.now(), until, state: "open", pending: false },
+  ]);
+  expect(api.board().residents.map((r) => r.did)).toEqual([ADA, BOB]);
+  expect(api.board().residents[0]?.roles).toEqual(["coordinator"]);
+});
+
+test("someone who is not a coordinator cannot issue, assign or withdraw a reserved visa", async () => {
+  const device = start(who, { me: ADA, roles: ["coordinator"], residents: [ADA, BOB] });
+  const opened = await (await modelOf(device)).issue("lin", device.ctx.clock.now() + DAY);
+  device.as(BOB, ["inviter"]);
+  const bob = await modelOf(device);
+  expect(bob.board().can).toBe(false);
+  const refused = "Only coordinators can manage reserved visas.";
+  await expect(bob.issue("dora", device.ctx.clock.now() + DAY)).rejects.toThrow(refused);
+  await expect(bob.assign(opened.cid, CY)).rejects.toThrow(refused);
+  await expect(bob.withdraw(opened.cid)).rejects.toThrow(refused);
+  expect(device.records(SEAT_ASSIGN_TYPE)).toEqual([]);
+  expect(device.records(SEAT_WITHDRAW_TYPE)).toEqual([]);
+});
+
+test("a coordinator assigns an open visa to someone registered: the row says so, and a visa bound once is not assigned again", async () => {
+  const device = start(who, { me: ADA, roles: ["coordinator"], residents: [ADA, BOB] });
+  const api = await modelOf(device);
+  const opened = await api.issue("lin", device.ctx.clock.now() + DAY);
+  await expect(api.assign(opened.cid, seatDid(opened.cid))).rejects.toThrow("This is not someone's identity.");
+  await expect(api.assign(opened.cid, "lin")).rejects.toThrow("This is not someone's identity.");
+  device.tick(1000);
+  await api.assign(opened.cid, BOB);
+  const [assigned] = device.records(SEAT_ASSIGN_TYPE);
+  expect(assigned?.header).toMatchObject({ by: ADA, to: CITY, key: opened.cid });
+  expect(assigned?.body).toEqual({ did: BOB });
+  await device.settle();
+  expect(api.board().seats[0]).toMatchObject({ state: "claimed", claim: { by: BOB, assigned: ADA } });
+  await expect(api.assign(opened.cid, CY)).rejects.toThrow("This reserved visa is no longer open.");
+});
+
+test("a self-claim shows as claimed, not assigned", async () => {
+  const device = start(who, { me: ADA, roles: ["coordinator"], residents: [ADA, BOB] });
+  const api = await modelOf(device);
+  const opened = await api.issue("lin", device.ctx.clock.now() + DAY);
+  device.tick(1000);
+  device.seed(CY, {
+    type: SEAT_CLAIM_TYPE,
+    key: opened.cid,
+    to: CITY,
+    body: { code: claimCode(fromHex(opened.code.split(".")[1] ?? "")) },
+  });
+  await device.settle();
+  const seat = api.board().seats[0];
+  expect(seat).toMatchObject({ state: "claimed", claim: { by: CY } });
+  expect(seat?.claim?.assigned).toBeUndefined();
+});
+
+test("withdrawing a visa signs it off, removes the page the withdrawer kept for it, and its invitation when they issued it", async () => {
+  const device = start(who, { me: ADA, roles: ["coordinator"], residents: [ADA, BOB] });
+  const api = await modelOf(device);
+  const opened = await api.issue("lin", device.ctx.clock.now() + DAY);
+  device.seed(ADA, { type: "site/card", key: seatKey(opened.cid, "card"), to: CITY, body: { name: "Lin", bio: "", links: [] } });
+  device.seed(ADA, { type: "site/card", key: "card", to: CITY, body: { name: "Ada", bio: "", links: [] } });
+  device.tick(1000);
+  await api.withdraw(opened.cid);
+  expect(device.records(SEAT_WITHDRAW_TYPE).map((r) => r.header)).toMatchObject([{ by: ADA, to: CITY, key: opened.cid }]);
+  expect(device.records("site/card").map((r) => r.header.key)).toEqual(["card"]);
+  expect(device.records(INVITE_TYPE)).toEqual([]);
+  expect(await api.codeOf(opened.cid)).toBeUndefined();
+  await device.settle();
+  expect(api.board().seats).toEqual([]);
+});
+
+test("a second coordinator withdraws another's visa: the visa ends though its invitation stays with its issuer", async () => {
+  const device = start(who, { me: ADA, roles: ["coordinator"], residents: [ADA, BOB] });
+  device.office("coordinator", [BOB]);
+  const opened = await (await modelOf(device)).issue("lin", device.ctx.clock.now() + DAY);
+  device.as(BOB, ["coordinator"]);
+  device.office("coordinator", [ADA]);
+  const bob = await modelOf(device);
+  device.tick(1000);
+  await bob.withdraw(opened.cid);
+  expect(device.records(INVITE_TYPE)).toHaveLength(1);
+  await device.settle();
+  expect(bob.board().seats).toEqual([]);
+});
+
+test("the link of a visa 大使馆 issued before who is read from where 大使馆 kept it", async () => {
+  const device = start(who, { me: ADA, roles: ["coordinator"], residents: [ADA] });
+  const secret = new Uint8Array(32).fill(9);
+  device.seed(ADA, {
+    type: INVITE_TYPE,
+    key: seatInviteKey("old"),
+    to: CITY,
+    body: { hash: sha256(secret), seat: seatLock(secret), until: device.ctx.clock.now() + DAY },
+  });
+  const cid = device.records(INVITE_TYPE)[0]?.cid.toString() ?? "";
+  await device.ctx.data.write("embassy/invite", seatInviteKey("old"), { cid, secret: "09".repeat(32) });
+  const api = await modelOf(device);
+  expect(await api.codeOf(cid)).toBe(`${cid}.${"09".repeat(32)}`);
+  expect(await api.codeOf("bafyunknown")).toBeUndefined();
+});
+
+test("residents carry the day the city first admitted them, and V0.2 people with a handle are listed apart", async () => {
+  const device = start(who, { me: ADA, roles: ["coordinator"], residents: [ADA, BOB] });
+  device.seed(BOB, { type: ROLE_TYPE, key: "j", to: CITY, body: { who: BOB, kind: "resident", ok: true } });
+  device.tick(5000);
+  const admittedAt = device.ctx.clock.now();
+  device.seed(CITY, { type: ROLE_TYPE, key: "a", to: CITY, body: { who: BOB, kind: "resident", ok: true } });
+  const old = `did:v02:${"ab".repeat(32)}`;
+  device.seed(old, { type: "garden/name", key: "elder", to: CITY, body: {} });
+  const api = await modelOf(device);
+  expect(api.board().residents.find((r) => r.did === BOB)?.since).toBe(admittedAt);
+  expect(api.board().old).toEqual([{ did: old, handle: "elder" }]);
+});

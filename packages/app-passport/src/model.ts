@@ -46,6 +46,11 @@ export interface VisaPage {
   readonly offline: boolean;
   /** The name a reserved visa held for this city keeps for the person with its garden, while no one has claimed it. */
   readonly reserved?: string;
+  /**
+   * The name of a reserved visa a coordinator assigned to the person here, while they have a handle of their own and
+   * have not chosen between them.
+   */
+  readonly assigned?: string;
 }
 
 export interface Holder {
@@ -109,6 +114,11 @@ export interface PassportModel {
    * taken unless `keep` keeps the name the person has. What goes wrong is said on the city's page.
    */
   claim(city: string, keep?: boolean): Promise<void>;
+  /**
+   * Settles the reserved visa a coordinator assigned to the person in a city: takes its name as their handle, or with
+   * `keep` keeps the handle they have and lets the reserved name go.
+   */
+  settle(city: string, keep: boolean): Promise<void>;
   /** Asks to join a city; `invitation` is a link or a code, or empty; `note` is an optional self-introduction. */
   ask(city: string, invitation: string, note?: string): Promise<void>;
   /** Takes a scanned or pasted code: an invitation is held on its city's page, a person's code is checked. */

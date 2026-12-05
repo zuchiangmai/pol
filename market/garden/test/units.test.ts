@@ -1,7 +1,17 @@
-import { checkUnit, claimCode, type HeldRecord, SEAT_CLAIM_TYPE, seatDid, seatInviteKey, seatKey, seatLock } from "@pol/app-kit";
+import {
+  checkUnit,
+  claimCode,
+  type HeldRecord,
+  SEAT_ASSIGN_TYPE,
+  SEAT_CLAIM_TYPE,
+  seatDid,
+  seatInviteKey,
+  seatKey,
+  seatLock,
+} from "@pol/app-kit";
 import { bodyCid, type Header, INVITE_TYPE, recordCid, sha256, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
-import { gardenEventsUnit, gardenMaterialsUnit, gardenUnit } from "../src/units.ts";
+import { gardenEventsUnit, gardenMaterialsUnit, gardenSlice, gardenUnit } from "../src/units.ts";
 
 const CITY = "did:zu:city";
 const ADA = "did:zu:ada";
@@ -46,7 +56,7 @@ test("gardenUnit folds cards, versions, and names order-invariantly and ignores 
     held({ to: CITY, type: "ev/event", key: "e1", at: 300, body: { title: "活动" } }),
   ];
 
-  const slice = checkUnit(unit, records, unrelated);
+  const slice = gardenSlice(checkUnit(unit, records, unrelated), CITY, () => false);
   expect(slice.people.get(ADA)?.card?.body.bio).toBe("新");
   expect(slice.people.get(ADA)?.indexes).toHaveLength(1);
   expect(slice.people.get(ADA)?.curations.get("c1")?.body.title).toBe("阅读单");
@@ -80,6 +90,7 @@ test("gardenEventsUnit and gardenMaterialsUnit fold order-invariantly", () => {
 test("gardenUnit gives a reserved visa's garden to its stand-in, then to whoever claims it", () => {
   const unit = gardenUnit(CITY);
   const COORD = "did:zu:coord";
+  const COORD2 = "did:zu:coord2";
   const ALICE = "did:zu:alice";
   const secret = new Uint8Array(32).fill(3);
   const visa = held({
@@ -108,20 +119,40 @@ test("gardenUnit gives a reserved visa's garden to its stand-in, then to whoever
     held({ by: ADA, to: CITY, type: "site/card", key: seatKey(seat, "card"), at: 115, body: { name: "Not hers", bio: "", links: [] } }),
   ];
 
-  const open = checkUnit(unit, garden, []);
+  const office = (did: string): boolean => did === COORD || did === COORD2;
+  const read = (records: HeldRecord[]) => gardenSlice(checkUnit(unit, records, []), CITY, office);
+  const open = read(garden);
   expect(open.people.get(seatDid(seat))?.card?.body.name).toBe("Alice");
   expect(open.people.get(seatDid(seat))?.indexes).toHaveLength(1);
   expect(open.names.get(seatDid(seat))).toBe("alice");
   expect(open.people.get(COORD)?.card?.body.name).toBe("Coord");
-  expect(checkUnit(unit, [...garden, ...stranger], []).people.get(seatDid(seat))?.card?.body.name).toBe("Alice");
+  expect(read([...garden, ...stranger]).people.get(seatDid(seat))?.card?.body.name).toBe("Alice");
+  const renamed = held({
+    by: COORD2,
+    to: CITY,
+    type: "site/card",
+    key: seatKey(seat, "card"),
+    at: 140,
+    body: { name: "Alice B", bio: "", links: [] },
+  });
+  expect(read([...garden, renamed]).people.get(seatDid(seat))?.card?.body.name).toBe("Alice B");
+  expect(
+    gardenSlice(checkUnit(unit, [...garden, renamed], []), CITY, (did) => did === COORD).people.get(seatDid(seat))?.card?.body.name,
+  ).toBe("Alice");
 
-  const claimed = checkUnit(
-    unit,
-    [...garden, held({ by: ALICE, to: CITY, type: SEAT_CLAIM_TYPE, key: seat, at: 200, body: { code: claimCode(secret) } })],
-    [],
-  );
+  const claimed = read([
+    ...garden,
+    held({ by: ALICE, to: CITY, type: SEAT_CLAIM_TYPE, key: seat, at: 200, body: { code: claimCode(secret) } }),
+  ]);
   expect(claimed.people.has(seatDid(seat))).toBe(false);
   expect(claimed.people.get(ALICE)?.card?.body.name).toBe("Alice");
   expect(claimed.people.get(ALICE)?.indexes).toHaveLength(1);
   expect(claimed.names.get(ALICE)).toBe("alice");
+
+  const BOB = "did:zu:bob";
+  const assigned = read([...garden, held({ by: COORD2, to: CITY, type: SEAT_ASSIGN_TYPE, key: seat, at: 200, body: { did: BOB } })]);
+  expect(assigned.people.has(seatDid(seat))).toBe(false);
+  expect(assigned.people.get(BOB)?.card?.body.name).toBe("Alice");
+  const strangerAssign = read([...garden, held({ by: ADA, to: CITY, type: SEAT_ASSIGN_TYPE, key: seat, at: 200, body: { did: BOB } })]);
+  expect(strangerAssign.people.has(BOB)).toBe(false);
 });

@@ -219,7 +219,6 @@
   "1b4l6kvdd5n": "Found a city, invite and admit residents, appoint coordinators and curators",
   "0xu2j5bzczw": "Only coordinators can open this",
   "0q8cy9wwxwk": "Design assistant, group naming, machine translation, Echo’s judging",
-  "11nb8iiqe23": "For one named person",
   "0zrrbjt07gg": "Design assistant, group naming, machine translation, Echo’s judging",
   "1vgrfpa516m": "Appoint {name} as coordinator?",
   "0vo1ereipze": "Have {name} step down?",
@@ -986,5 +985,8 @@
   "1h7jwvpth5d": "Role Groups",
   "1nw67w4w9ra": "Issue city badges and compose reusable cohorts",
   "03eprowaien": "Role Groups"
+ },
+ "who": {
+  "0oy2uhg6a4c": "Everyone in the city, reserved visas and hosted data"
  }
 }

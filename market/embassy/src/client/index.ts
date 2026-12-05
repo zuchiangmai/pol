@@ -18,7 +18,6 @@ const PLACES: { readonly [K in keyof EmbassyPlaces]: { readonly kind: "list"; re
   "embassy.apps": { kind: "list", scope: "root" },
   "embassy.channels": { kind: "list", scope: "root" },
   "embassy.roles": { kind: "list", scope: "root" },
-  "embassy.seat": { kind: "list", scope: "root" },
 };
 
 const SOCIAL_RETURN_KEYS = ["connected", "social_err", "platform"] as const;
@@ -69,7 +68,6 @@ export function apply(ctx: Context): void {
       saveSocialEntity: model.saveSocialEntity,
       removeSocialEntity: model.removeSocialEntity,
       decline: model.decline,
-      seat: model.seat,
       object: model.object,
       rename: model.rename,
       rekey: model.rekey,

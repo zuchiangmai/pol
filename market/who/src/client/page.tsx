@@ -1,0 +1,648 @@
+import { type CardAvatar, type Source, seatDid } from "@pol/app-kit";
+import type { EntryProps } from "@pol/ui";
+import { fmt } from "@pol/ui/helpers";
+import { Button } from "@pol/ui-kit/button";
+import { PersonAvatar, Sigil } from "@pol/ui-kit/figures";
+import { PageBar } from "@pol/ui-kit/page-bar";
+import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
+import { Sheet } from "@pol/ui-kit/sheet";
+import { Unsent } from "@pol/ui-kit/unsent";
+import { type ReactNode, useState } from "react";
+import type { WhoBoard, WhoModel, WhoOld, WhoResident, WhoRole, WhoSeat } from "../model.ts";
+import "./who.css";
+import type { WhoFilter, WhoStoreProps } from "./store.ts";
+
+/** How much a person keeps on the city's host, as it says. */
+export interface Space {
+  readonly used: number;
+  readonly quota: number;
+}
+
+/** What the page knows people by: their name and their card's picture, as this device knows them. */
+export interface People {
+  of(did: string): string;
+  avatar(did: string): CardAvatar | undefined;
+}
+
+/** What who's registration hands its page (index.ts). */
+export interface WhoFace {
+  readonly hooks: {
+    readonly board: Source<WhoBoard>;
+    readonly names: Source<People>;
+    readonly spaces: Source<ReadonlyMap<string, Space>>;
+  };
+  readonly issue: WhoModel["issue"];
+  readonly codeOf: WhoModel["codeOf"];
+  readonly assign: WhoModel["assign"];
+  readonly withdraw: WhoModel["withdraw"];
+  /** The origin links to this city start with. */
+  readonly origin: () => string;
+  /** Copies text to the clipboard: true once copied. */
+  readonly copy: (text: string) => Promise<boolean>;
+}
+
+type WhoProps = EntryProps<"main", WhoFace, "who.page" | "who.hosted", "who"> & WhoStoreProps;
+type T = WhoProps["t"];
+
+const FOREVER = 8.64e15;
+const DAY = 86_400_000;
+const SPLIT = 768;
+
+interface Row {
+  readonly id: string;
+  readonly did: string;
+  readonly name: string;
+  readonly handle: string;
+  readonly resident?: WhoResident;
+  readonly seat?: WhoSeat;
+  readonly old?: WhoOld;
+}
+
+type Open =
+  | { readonly kind: "issue" }
+  | { readonly kind: "link"; readonly title: string; readonly url: string }
+  | { readonly kind: "assign"; readonly seat: WhoSeat }
+  | { readonly kind: "withdraw"; readonly seat: WhoSeat };
+
+const seatId = (cid: string): string => `visa:${cid}`;
+
+function rowsOf(board: WhoBoard, people: People): Row[] {
+  const byName = (a: Row, b: Row): number => a.name.localeCompare(b.name) || a.did.localeCompare(b.did);
+  const open = board.seats.filter((s) => s.state === "open");
+  const done = board.seats.filter((s) => s.state !== "open");
+  const seat = (s: WhoSeat): Row => ({ id: seatId(s.cid), did: seatDid(s.cid), name: `@${s.name}`, handle: s.name, seat: s });
+  return [
+    ...open.map(seat),
+    ...board.residents.map((r): Row => ({ id: r.did, did: r.did, name: people.of(r.did), handle: r.handle, resident: r })).sort(byName),
+    ...done.map(seat),
+    ...board.old.map((o): Row => ({ id: o.did, did: o.did, name: people.of(o.did), handle: o.handle, old: o })),
+  ];
+}
+
+const inFilter = (row: Row, filter: WhoFilter): boolean =>
+  filter === "all"
+    ? !(row.seat && row.seat.state === "claimed")
+    : filter === "residents"
+      ? !!row.resident
+      : filter === "seats"
+        ? !!row.seat
+        : !!row.old;
+
+const matches = (row: Row, query: string): boolean => {
+  const q = query.trim().toLowerCase().replace(/^@/, "");
+  return q === "" || row.name.toLowerCase().includes(q) || row.handle.includes(q) || row.did.toLowerCase().includes(q);
+};
+
+const roleWord = (t: T, role: WhoRole): string =>
+  role === "coordinator" ? t("Coordinator") : role === "curator" ? t("Curator") : t("Inviter");
+
+const seatWord = (t: T, s: WhoSeat): string =>
+  s.state === "open"
+    ? t("Waiting to be claimed", { $ctx: "Reserved visa status" })
+    : s.state === "expired"
+      ? t("Expired", { $ctx: "Reserved visa status: it ran out unclaimed" })
+      : s.claim?.assigned
+        ? t("Assigned", { $ctx: "Reserved visa status: a coordinator gave it to someone already registered" })
+        : t("Claimed", { $ctx: "Reserved visa status" });
+
+function tagsOf(t: T, row: Row): string[] {
+  if (row.seat) return [seatWord(t, row.seat)];
+  if (row.old) return [t("Unclaimed (V0.2)", { $ctx: "Someone from the old city software who has not taken their identity over yet" })];
+  return (row.resident?.roles ?? []).map((r) => roleWord(t, r));
+}
+
+const inviteLink = (origin: string, city: string, code: string, handle?: string): string => {
+  const ref = handle !== undefined && handle.includes(".") ? handle.toLowerCase() : encodeURIComponent(city);
+  return `${origin}/join/${ref}#${code}`;
+};
+
+const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+export function WhoPage(props: WhoProps): ReactNode {
+  const { useBoard, useCity, renderFactorySlot, go, sub, t } = props;
+  const loaded = useBoard((b) => b.loaded);
+  const cityReady = useBoard((b) => b.cityReady);
+  const can = useBoard((b) => b.can);
+  const [sheet, setSheet] = useState<Open | null>(null);
+  const cityDid = useCity((c) => c.did);
+  const cityHandle = useCity((c) => c.handle);
+  const selected = decodeURIComponent(sub ?? "");
+  const title = "who";
+  const back = { label: t("Home"), go: () => go("/") };
+  const plain = <PageBar title={title} picture={null} back={back} />;
+  const bar = renderFactorySlot(
+    "city.bar",
+    { title, picture: { app: { icon: "p-kline", color: "ink" } }, ...(selected ? { goBack: "/who", splitAt: SPLIT } : {}) },
+    { fallback: plain },
+  );
+  const line = renderFactorySlot("city.line", {});
+  const denied = loaded && cityReady && !can;
+  const showLink = async (title: string, cid: string): Promise<void> => {
+    const code = await props.codeOf(cid);
+    if (!code) return props.toast(t("This link isn’t saved on this device."), true);
+    setSheet({ kind: "link", title, url: inviteLink(props.origin(), cityDid, code, cityHandle) });
+  };
+  const tools: Tools = { ...props, open: setSheet, showLink };
+  return (
+    <div className="frame who-frame">
+      {bar}
+      {line}
+      {denied ? (
+        <div className="who-denied">
+          <EmptyState title={t("Only coordinators can open who.")} />
+        </div>
+      ) : (
+        <div className={`who${selected ? " who-picked" : ""}`}>
+          <List tools={tools} selected={selected} />
+          <section className="who-detail" aria-label={t("Details")}>
+            {loaded ? <Detail tools={tools} selected={selected} /> : <SectionSkeleton variant="reader" label={title} />}
+          </section>
+        </div>
+      )}
+      <Sheets tools={tools} sheet={sheet} close={() => setSheet(null)} />
+    </div>
+  );
+}
+
+interface Tools extends WhoProps {
+  readonly open: (sheet: Open) => void;
+  readonly showLink: (title: string, cid: string) => Promise<void>;
+}
+
+const FILTERS: readonly WhoFilter[] = ["all", "residents", "seats", "old"];
+
+function filterWord(t: T, f: WhoFilter): string {
+  if (f === "all") return t("All", { $ctx: "Filter: every person in the city" });
+  if (f === "residents") return t("Residents");
+  if (f === "seats") return t("Reserved Visas");
+  return t("Unclaimed (V0.2)", { $ctx: "Someone from the old city software who has not taken their identity over yet" });
+}
+
+function List({ tools, selected }: { readonly tools: Tools; readonly selected: string }): ReactNode {
+  const { useBoard, useNames, useSpaces, useStore, actions, useFile, go, open, t } = tools;
+  const board = useBoard((b) => b);
+  const people = useNames((n) => n);
+  const spaces = useSpaces((s) => s);
+  const filter = useStore((s) => s.filter);
+  const query = useStore((s) => s.query);
+  const rows = rowsOf(board, people).filter((r) => inFilter(r, filter) && matches(r, query));
+  const writable = board.can && board.closed === 0;
+  return (
+    <section className="who-list" aria-label={t("People")}>
+      <header className="who-head">
+        <h2>who</h2>
+        {writable ? (
+          <Button variant="primary" className="who-issue" onClick={() => open({ kind: "issue" })}>
+            {t("Issue Reserved Visa")}
+          </Button>
+        ) : null}
+      </header>
+      <input
+        className="ui-field-box who-search"
+        type="search"
+        aria-label={t("Search by name, @handle or DID")}
+        placeholder={t("Search by name, @handle or DID")}
+        value={query}
+        onChange={(e) => actions.setQuery(e.target.value)}
+      />
+      <div className="who-chips" role="tablist" aria-label={t("Show")}>
+        {FILTERS.map((f) => (
+          <button
+            key={f}
+            type="button"
+            role="tab"
+            aria-selected={filter === f}
+            className={filter === f ? "on" : ""}
+            onClick={() => actions.setFilter(f)}
+          >
+            {filterWord(t, f)}
+          </button>
+        ))}
+      </div>
+      {!board.loaded ? (
+        <SectionSkeleton variant="rows" rows={6} label={t("People")} />
+      ) : rows.length === 0 ? (
+        <p className="who-empty">{t("No one here")}</p>
+      ) : (
+        <ul className="who-rows">
+          {rows.map((row) => {
+            const used = spaces.get(row.did)?.used;
+            return (
+              <li key={row.id}>
+                <button
+                  type="button"
+                  className={row.id === selected ? "on" : ""}
+                  aria-current={row.id === selected ? "true" : undefined}
+                  onClick={() => go(`/who/${encodeURIComponent(row.id)}`)}
+                >
+                  <Face row={row} people={people} useFile={useFile} size={36} />
+                  <span className="who-who">
+                    <b>{row.name}</b>
+                    <span className="who-sub">
+                      {row.handle && !row.seat ? <span>@{row.handle}</span> : null}
+                      {tagsOf(t, row).map((tag) => (
+                        <span key={tag} className="who-tag">
+                          {tag}
+                        </span>
+                      ))}
+                      {row.seat ? <Unsent pending={row.seat.pending} /> : null}
+                    </span>
+                  </span>
+                  {used !== undefined ? <span className="who-fig">{fmt.bytes(used)}</span> : null}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Face({
+  row,
+  people,
+  useFile,
+  size,
+}: {
+  readonly row: Pick<Row, "did" | "seat">;
+  readonly people: People;
+  readonly useFile: WhoProps["useFile"];
+  readonly size: number;
+}): ReactNode {
+  if (row.seat) return <Sigil value={row.did} size={size} className="who-face" />;
+  return <PersonAvatar did={row.did} avatar={people.avatar(row.did)} useFile={useFile} size={size} className="who-face" />;
+}
+
+function Detail({ tools, selected }: { readonly tools: Tools; readonly selected: string }): ReactNode {
+  const { useBoard, useNames, t } = tools;
+  const board = useBoard((b) => b);
+  const people = useNames((n) => n);
+  const row = rowsOf(board, people).find((r) => r.id === selected);
+  if (!row) return <p className="who-none">{selected ? t("No one here") : t("Choose someone on the left.")}</p>;
+  return <Person tools={tools} row={row} board={board} people={people} />;
+}
+
+function Person({
+  tools,
+  row,
+  board,
+  people,
+}: {
+  readonly tools: Tools;
+  readonly row: Row;
+  readonly board: WhoBoard;
+  readonly people: People;
+}): ReactNode {
+  const { useSpaces, useFile, renderSlot, copy, toast, go, t } = tools;
+  const space = useSpaces((s) => s.get(row.did));
+  const seat = row.seat;
+  const writable = board.can && board.closed === 0;
+  const garden = seat?.claim ? seat.claim.by : row.did;
+  const handle = row.handle;
+  const fill = seat && seat.state === "open" && writable ? { seat: seat.cid } : {};
+  const copyDid = async (): Promise<void> => {
+    if (await copy(row.did)) toast(t("Copied"));
+    else toast(t("Couldn’t copy."), true);
+  };
+  return (
+    <article className="who-person">
+      <header className="who-card">
+        <Face row={row} people={people} useFile={useFile} size={64} />
+        <div className="who-card-id">
+          <h2>{row.name}</h2>
+          {handle && !seat ? <p className="who-handle">@{handle}</p> : null}
+          <button type="button" className="who-did" title={row.did} onClick={copyDid}>
+            <code>{row.did}</code>
+          </button>
+          <p className="who-sub">
+            {tagsOf(t, row).map((tag) => (
+              <span key={tag} className="who-tag">
+                {tag}
+              </span>
+            ))}
+          </p>
+        </div>
+      </header>
+
+      <section className="who-block">
+        <h3>{t("Role")}</h3>
+        <dl className="who-facts">
+          {row.resident ? (
+            <>
+              <dt>{t("Role")}</dt>
+              <dd>{row.resident.roles.length ? fmt.list(row.resident.roles.map((r) => roleWord(t, r))) : t("Resident")}</dd>
+              <dt>{t("Resident since")}</dt>
+              <dd>{row.resident.since === undefined ? "—" : fmt.date(row.resident.since)}</dd>
+            </>
+          ) : null}
+          {seat ? (
+            <>
+              <dt>{t("Issued by")}</dt>
+              <dd>{people.of(seat.by)}</dd>
+              <dt>{t("Issued on")}</dt>
+              <dd>{fmt.date(seat.at)}</dd>
+              <dt>{t("Valid until")}</dt>
+              <dd>
+                {seat.until >= FOREVER
+                  ? t("No expiry", { $ctx: "How long a pending visa lasts: valid until someone claims it or it is withdrawn" })
+                  : fmt.date(seat.until)}
+              </dd>
+            </>
+          ) : null}
+          {row.old ? (
+            <>
+              <dt>{t("Role")}</dt>
+              <dd>{t("Unclaimed (V0.2)", { $ctx: "Someone from the old city software who has not taken their identity over yet" })}</dd>
+            </>
+          ) : null}
+        </dl>
+        {seat?.claim ? (
+          <p className="who-went">
+            {seat.claim.assigned
+              ? t("Assigned to {name}", { name: people.of(seat.claim.by) })
+              : t("Claimed by {name}", { name: people.of(seat.claim.by) })}{" "}
+            <button type="button" className="who-plain" onClick={() => go(`/who/${encodeURIComponent(seat.claim?.by ?? "")}`)}>
+              {t("View", { $ctx: "Button: open this person's details" })}
+            </button>
+          </p>
+        ) : null}
+        {seat && seat.state === "open" && writable ? (
+          <div className="who-acts">
+            <Button onClick={() => void tools.showLink(`@${seat.name}`, seat.cid)}>
+              {t("Link", { $ctx: "Button: view this invitation's link again" })}
+            </Button>
+            <Button onClick={() => tools.open({ kind: "assign", seat })}>{t("Assign to Someone Registered")}</Button>
+            <Button className="who-danger" onClick={() => tools.open({ kind: "withdraw", seat })}>
+              {t("Withdraw", { $ctx: "Button: withdraw this reserved visa" })}
+            </Button>
+          </div>
+        ) : null}
+      </section>
+
+      <section className="who-block">
+        <h3>{t("Personal Page")}</h3>
+        {renderSlot("who.page", { did: seat && !seat.claim ? row.did : garden, handle, ...fill })}
+      </section>
+
+      <section className="who-block">
+        <h3>{t("Hosted Data")}</h3>
+        {space && !seat ? (
+          <div className="who-bar">
+            <div className="who-bar-head">
+              <span>{t("Storage")}</span>
+              <span className="who-fig">{t("{used} of {quota}", { used: fmt.bytes(space.used), quota: fmt.bytes(space.quota) })}</span>
+            </div>
+            <div className="who-meter" aria-hidden="true">
+              <i style={{ width: `${Math.min(100, space.quota > 0 ? (space.used / space.quota) * 100 : 0)}%` }} />
+            </div>
+          </div>
+        ) : null}
+        {renderSlot("who.hosted", { did: seat && !seat.claim ? row.did : garden, handle })}
+      </section>
+    </article>
+  );
+}
+
+function Sheets({ tools, sheet, close }: { readonly tools: Tools; readonly sheet: Open | null; readonly close: () => void }): ReactNode {
+  if (!sheet) return null;
+  if (sheet.kind === "issue") return <IssueSheet tools={tools} close={close} />;
+  if (sheet.kind === "link") return <LinkSheet tools={tools} title={sheet.title} url={sheet.url} close={close} />;
+  if (sheet.kind === "assign") return <AssignSheet tools={tools} seat={sheet.seat} close={close} />;
+  return <WithdrawSheet tools={tools} seat={sheet.seat} close={close} />;
+}
+
+function useRun(close: () => void): {
+  readonly busy: boolean;
+  readonly err: string;
+  readonly setErr: (e: string) => void;
+  run(fn: () => Promise<void>): Promise<void>;
+} {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  return {
+    busy,
+    err,
+    setErr,
+    async run(fn) {
+      setBusy(true);
+      setErr("");
+      try {
+        await fn();
+      } catch (e) {
+        setErr(said(e));
+        return;
+      } finally {
+        setBusy(false);
+      }
+      close();
+    },
+  };
+}
+
+function IssueSheet({ tools, close }: { readonly tools: Tools; readonly close: () => void }): ReactNode {
+  const { t, issue, go } = tools;
+  const DAYS: readonly (readonly [number, string])[] = [
+    [30, t("{n, plural, one {# day} other {# days}}", { n: 30 })],
+    [90, t("{n, plural, one {# day} other {# days}}", { n: 90 })],
+    [365, t("1 year")],
+    [0, t("No expiry", { $ctx: "How long a pending visa lasts: valid until someone claims it or it is withdrawn" })],
+  ];
+  const [name, setName] = useState("");
+  const [days, setDays] = useState(0);
+  const { busy, err, setErr, run } = useRun(() => undefined);
+  const yes = (): void => {
+    if (!name.trim()) {
+      setErr(t("Enter a name first."));
+      return;
+    }
+    void run(async () => {
+      const opened = await issue(name.trim(), days ? Date.now() + days * DAY : FOREVER);
+      go(`/who/${encodeURIComponent(seatId(opened.cid))}`);
+      await tools.showLink(`@${name.trim()}`, opened.cid);
+    });
+  };
+  return (
+    <Sheet
+      open
+      onOpenChange={(on) => (on ? undefined : close())}
+      title={t("Issue Reserved Visa")}
+      closeLabel={t("Close")}
+      error={err}
+      actions={
+        <>
+          <Button onClick={close}>{t("Cancel")}</Button>
+          <Button variant="primary" disabled={busy} onClick={yes}>
+            {t("Issue", { $ctx: "Button: complete this pending visa" })}
+          </Button>
+        </>
+      }
+    >
+      <input
+        className="ui-field-box who-in"
+        placeholder={t("Reserved name")}
+        aria-label={t("Reserved name")}
+        maxLength={32}
+        autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        value={name}
+        onChange={(e) => setName(e.target.value.toLowerCase())}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") yes();
+        }}
+      />
+      <p className="who-meta">{t("2 to 32 characters: lowercase letters, numbers and hyphens")}</p>
+      <p className="who-meta">{t("Valid for")}</p>
+      <div className="who-chips">
+        {DAYS.map(([d, label]) => (
+          <button key={d} type="button" className={d === days ? "on" : ""} aria-pressed={d === days} onClick={() => setDays(d)}>
+            {label}
+          </button>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
+
+function LinkSheet({
+  tools,
+  title,
+  url,
+  close,
+}: {
+  readonly tools: Tools;
+  readonly title: string;
+  readonly url: string;
+  readonly close: () => void;
+}): ReactNode {
+  const { t, copy, toast } = tools;
+  return (
+    <Sheet
+      open
+      onOpenChange={(on) => (on ? undefined : close())}
+      title={title}
+      closeLabel={t("Close")}
+      actions={
+        <Button
+          variant="primary"
+          onClick={async () => {
+            if (await copy(url)) toast(t("Copied"));
+            else toast(t("Couldn’t copy."), true);
+          }}
+        >
+          {t("Copy Link")}
+        </Button>
+      }
+    >
+      <p className="who-meta">{t("Whoever opens this link joins the city and takes the reserved name and its garden.")}</p>
+      <code className="who-url">{url}</code>
+    </Sheet>
+  );
+}
+
+function AssignSheet({ tools, seat, close }: { readonly tools: Tools; readonly seat: WhoSeat; readonly close: () => void }): ReactNode {
+  const { t, useBoard, useNames, useFile, assign } = tools;
+  const residents = useBoard((b) => b.residents);
+  const people = useNames((n) => n);
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState("");
+  const { busy, err, run } = useRun(close);
+  const q = query.trim();
+  const typed = q.startsWith("did:") ? q : "";
+  const found =
+    q === "" ? [] : residents.filter((r) => matches({ id: r.did, did: r.did, name: people.of(r.did), handle: r.handle }, q)).slice(0, 6);
+  const target = picked || typed;
+  const handleOf = (did: string): string => residents.find((r) => r.did === did)?.handle ?? "";
+  return (
+    <Sheet
+      open
+      onOpenChange={(on) => (on ? undefined : close())}
+      title={t("Assign to Someone Registered")}
+      closeLabel={t("Close")}
+      error={err}
+      actions={
+        <>
+          <Button onClick={close}>{t("Cancel")}</Button>
+          <Button variant="primary" disabled={busy || target === ""} onClick={() => void run(() => assign(seat.cid, target))}>
+            {t("Assign", { $ctx: "Button: give this reserved visa to the person chosen" })}
+          </Button>
+        </>
+      }
+    >
+      <p className="who-meta">
+        {t("@{name} and its garden become theirs. They can keep their own handle or switch to it.", { name: seat.name })}
+      </p>
+      <input
+        className="ui-field-box who-in"
+        type="search"
+        aria-label={t("Search people or paste a DID")}
+        placeholder={t("Search people or paste a DID")}
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setPicked("");
+        }}
+      />
+      {target ? (
+        <div className="who-match">
+          <PersonAvatar did={target} avatar={people.avatar(target)} useFile={useFile} size={40} className="who-face" />
+          <span className="who-who">
+            <b>{people.of(target)}</b>
+            <span className="who-sub">{handleOf(target) ? `@${handleOf(target)}` : <code>{target}</code>}</span>
+          </span>
+        </div>
+      ) : null}
+      {!picked && !typed && found.length ? (
+        <ul className="who-rows who-pick">
+          {found.map((r) => (
+            <li key={r.did}>
+              <button type="button" onClick={() => setPicked(r.did)}>
+                <PersonAvatar did={r.did} avatar={people.avatar(r.did)} useFile={useFile} size={32} className="who-face" />
+                <span className="who-who">
+                  <b>{people.of(r.did)}</b>
+                  {r.handle ? <span className="who-sub">@{r.handle}</span> : null}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </Sheet>
+  );
+}
+
+function WithdrawSheet({ tools, seat, close }: { readonly tools: Tools; readonly seat: WhoSeat; readonly close: () => void }): ReactNode {
+  const { t, withdraw, go } = tools;
+  const { busy, err, run } = useRun(close);
+  return (
+    <Sheet
+      open
+      onOpenChange={(on) => (on ? undefined : close())}
+      title={t("Withdraw @{name}?", { name: seat.name })}
+      closeLabel={t("Close")}
+      error={err}
+      actions={
+        <>
+          <Button onClick={close}>{t("Cancel")}</Button>
+          <Button
+            variant="danger"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                await withdraw(seat.cid);
+                go("/who");
+              })
+            }
+          >
+            {t("Withdraw", { $ctx: "Button: withdraw this reserved visa" })}
+          </Button>
+        </>
+      }
+    >
+      <p className="who-meta">
+        {t("The visa, the reservation of @{name} and the page hosted for it will be removed. This can’t be undone.", { name: seat.name })}
+      </p>
+    </Sheet>
+  );
+}

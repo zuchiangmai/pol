@@ -2,7 +2,7 @@ import type { Source } from "@pol/app-kit";
 import type { RenderSlotOf } from "@pol/ui";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Garden, GardenModel, Opened, Published } from "../model.ts";
 import type { T } from "./face.ts";
 import { pageOf } from "./lib/blocks.ts";
@@ -25,7 +25,7 @@ export interface ReadFace {
   readonly replace?: (address: string) => void;
 }
 
-type ReadGarden = Pick<Garden, "exhibits" | "me" | "read">;
+type ReadGarden = Pick<Garden, "exhibits" | "me" | "read" | "people">;
 
 function leadOf(did: string, g: ReadGarden): string | null | undefined {
   if (!g.read) return undefined;
@@ -50,7 +50,8 @@ interface ReadProps {
   readonly t: T;
 }
 
-const useNoGarden = <R,>(selector: (g: ReadGarden) => R): R => selector({ exhibits: [], me: "", read: true });
+const NO_PEOPLE: Garden["people"] = new Map();
+const useNoGarden = <R,>(selector: (g: ReadGarden) => R): R => selector({ exhibits: [], me: "", read: true, people: NO_PEOPLE });
 const useNoStroll = <R,>(selector: (on: boolean) => R): R => selector(false);
 const useNoPanelInfo = <R,>(selector: (info: { readonly from?: string | undefined }) => R): R => selector({ from: undefined });
 
@@ -95,6 +96,26 @@ export function ReadPage({
   }, [exhibits, name, versionId, byDid]);
 
   const [got, setGot] = useState<{ readonly key: string; readonly data: Opened & { readonly error?: string } } | null>(null);
+  const empty = got?.key === reqKey && got.data.site === null && got.data.upload === undefined && got.data.error === undefined;
+  const people = useGarden((g) => g.people);
+  const emptyNow = useRef(empty);
+  emptyNow.current = empty;
+  const seenPeople = useRef(people);
+  useEffect(() => {
+    if (seenPeople.current === people) return;
+    seenPeople.current = people;
+    if (!emptyNow.current) return;
+    let alive = true;
+    open(name, versionId || undefined).then(
+      (x) => {
+        if (alive) setGot({ key: reqKey, data: x });
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [people, open, name, versionId, reqKey]);
   useEffect(() => {
     let alive = true;
     open(name, versionId || undefined).then(
