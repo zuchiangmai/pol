@@ -281,7 +281,7 @@ test("its widgets 下一场 and 接下来 go into the desktop's desk.widget plac
   const keys = deskOf(root?.slots as unknown as DeskPlace, ["events/featured", "events/next"], "large");
   await vi.waitFor(() =>
     expect(keys()).toEqual([
-      "events/featured:Next for You:large:events:Your next event and its ticket",
+      "events/featured:Next for You:large:events:The event under way or the next one, with its poster",
       "events/next:Up Next:large:events:What is on next across the city",
     ]),
   );

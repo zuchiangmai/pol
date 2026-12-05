@@ -198,3 +198,25 @@ test("a page's widgets go on over as many screens as the grid needs to place the
   ]);
   expect((["small", "medium", "large", "wide", "row"] as const).map(drawnSize)).toEqual(["small", "medium", "large", "medium", "medium"]);
 });
+
+test("the home's own 活动 and 分享 pages each fill one computer screen, as the canvas draws them", () => {
+  const canvas = [
+    offer("events/featured", { shape: "large", page: "events" }),
+    offer("events/next", { shape: "large", page: "events", order: 1 }),
+    offer("plaza/flash", { shape: "wide", page: "events", order: 1 }),
+    offer("passport/pass", { page: "events", order: 30 }),
+    offer("plaza/moments", { shape: "large", page: "share" }),
+    offer("garden/pages", { shape: "large", page: "share", order: 10 }),
+    offer("archive/latest", { shape: "row", page: "share", order: 20 }),
+    offer("vault/records", { order: 30 }),
+  ];
+  const byId = new Map(canvas.map((o) => [o.id, o]));
+  const pages = homeOf(undefined, canvas)
+    .pages.filter((page) => page.id === "events" || page.id === "share")
+    .map((page) => ({ id: page.id, widgets: page.widgets.flatMap((id) => byId.get(id) ?? []) }));
+  const computer = { columns: 4, rows: 3, dense: true, spans: (shape: WidgetShape): readonly [number, number] => WIDE[shape] };
+  expect(screensOf(pages, computer).map((screen) => `${screen.key}=${screen.widgets.map((w) => w.id).join(",")}`)).toEqual([
+    "events:0=events/featured,events/next,plaza/flash,passport/pass",
+    "share:0=plaza/moments,garden/pages,archive/latest",
+  ]);
+});

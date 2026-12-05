@@ -43,7 +43,6 @@ export function records(ctx: Context): () => void {
   const widget: DeskWidget = {
     shape: "small",
     shapes: ["medium"],
-    page: "share",
     what: () => sentence("pol-vault", "How many records this device keeps"),
   };
   const face: VaultRecordsFace = { hooks: { count } };
