@@ -1,5 +1,5 @@
 <!--
-Read CONTRIBUTING.md before opening a PR.
+Read AGENTS.md before opening a PR.
 - Keep one focused problem per PR.
 - Use an English Conventional Commit PR title (e.g. "fix(host): reject expired auth nonce").
   PRs are merged with a merge commit, not squashed: the PR title becomes the merge commit's subject, and every

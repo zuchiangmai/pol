@@ -40,7 +40,7 @@ Check hard prerequisites:
 - Target base is `main`, PR is open, not a draft, and `mergeable` (no conflicts). Merge a branch that merely lags `main` as-is; rebase only on conflict (section 3).
 - PR title is a clean English Conventional Commit (it becomes the merge commit subject on `main`), and every commit on the branch has a standalone English message.
 - CI `Verify` (`npm run verify`) is green on the exact `headRefOid`.
-- Complies with [CONTRIBUTING.md](../../../CONTRIBUTING.md): single focused problem, concrete verification evidence, regression/offline tests where applicable, no package `version` or `CHANGELOG.md` modified, and no grown `scripts/check-*-exempt.json`.
+- Complies with [AGENTS.md](../../../AGENTS.md): single focused problem, concrete verification evidence, regression/offline tests where applicable, no package `version` or `CHANGELOG.md` modified, and no grown `scripts/check-*-exempt.json`.
 
 ## 2. Output merge-risk assessment
 

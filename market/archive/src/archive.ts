@@ -654,7 +654,7 @@ export function archiveOf(
   const wait = async (ms: number): Promise<void> => {
     for (let left = ms; left > 0 && !stopped; left -= 1000) {
       if (ctx.clock.pause) await ctx.clock.pause(Math.min(1000, left));
-      else await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      else await new Promise<void>((resolve) => queueMicrotask(resolve));
     }
     if (stopped) throw new Error(STT.stopped);
   };

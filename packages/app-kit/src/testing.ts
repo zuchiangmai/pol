@@ -759,7 +759,12 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       settled: async () => view(),
       source: cityCell,
     },
-    clock: { now: () => now, zone: () => options.zone ?? 0, day: dayCell },
+    clock: {
+      now: () => now,
+      zone: () => options.zone ?? 0,
+      day: dayCell,
+      pause: () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
+    },
     projections: {
       register: <S, V = S>(unit: Unit<S, V>): ProjectionSource<V> => {
         const prev = units.get(unit.key);

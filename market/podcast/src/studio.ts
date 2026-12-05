@@ -460,7 +460,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       }
       return !disposed && !run.cancelled;
     }
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
     return !disposed && !run.cancelled;
   };
 

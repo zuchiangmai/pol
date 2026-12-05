@@ -139,6 +139,21 @@ test("a file not yet moved to English may still say Chinese, and leaves the list
   ]);
 });
 
+test("a workshop refusal or Error sentence needs Simplified Chinese in its domain or os, even through a local wrapper", () => {
+  const model = [
+    `const deny = (why: string) => { throw refusal(why); };`,
+    `const MSGS = { vote: "Only residents can vote." };`,
+    `export const a = () => { throw refusal("Only coordinators can create polls."); };`,
+    `export const b = () => deny(MSGS.vote);`,
+    `export const c = () => { throw refusal("Already translated."); };`,
+  ].join("\n");
+  const hans = { board: { [localeHashId("Already translated.")]: "已翻译。" } };
+  expect(checkWords(repo({ "market/board/src/board.ts": model }, hans), [])).toEqual([
+    expect.stringMatching(/^market\/board\/src\/board\.ts:3: no-zh-Hans-refusal: "Only coordinators can create polls\." .*Fix: /),
+    expect.stringMatching(/^market\/board\/src\/board\.ts:4: no-zh-Hans-refusal: "Only residents can vote\." .*Fix: /),
+  ]);
+});
+
 test("the repository says no Chinese outside the files listed as not yet moved", () => {
   root = mkdtempSync(join(tmpdir(), "check-words-"));
   const exempt = JSON.parse(readFileSync(join(here, "scripts/check-words-exempt.json"), "utf8")) as string[];
