@@ -5,8 +5,9 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import type { CSSProperties, ReactNode } from "react";
 import type { Look, Looks } from "../desk.ts";
 import { markClass, markColors, markIcon } from "../mark.ts";
-import type { DeskEditApp, WidgetOffer, WidgetShape } from "../model.ts";
+import type { DeskEditApp, WidgetOffer } from "../model.ts";
 import type { Say } from "./page.tsx";
+import { shapeWord } from "./shape-words.ts";
 import "./edit.css";
 
 /** What the desktop's registration hands its sheet of widgets (index.ts): how each app looks, and the shared words. */
@@ -16,16 +17,6 @@ export interface EditFace {
 }
 
 type EditProps = EntryProps<"desk.edit", EditFace, never, "pol-shell">;
-type T = EditProps["t"];
-
-const SHAPE_WORDS: Readonly<Record<WidgetShape, (t: T) => string>> = {
-  small: (t) => t("Small"),
-  medium: (t) => t("Medium"),
-  large: (t) => t("Large"),
-  wide: (t) => t("Wide"),
-  row: (t) => t("Full Row"),
-};
-
 const byOrder = (a: WidgetOffer, b: WidgetOffer): number => a.order - b.order || a.id.localeCompare(b.id);
 
 /**
@@ -90,7 +81,7 @@ function WidgetApp({ app, own, target, placedOn, add, useLooks, t }: WidgetAppPr
                 <span className="widget-about">
                   <b>{offer.name}</b>
                   <span className="widget-what">
-                    {SHAPE_WORDS[offer.shape](t)} · {offer.what()}
+                    {shapeWord(offer.shape, t)} · {offer.what()}
                   </span>
                 </span>
                 {on === target ? (

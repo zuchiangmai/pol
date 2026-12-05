@@ -1,4 +1,5 @@
 import { Button } from "@pol/ui-kit/button";
+import { ContextMenu, type ContextMenuEntry } from "@pol/ui-kit/context-menu";
 import { Icon } from "@pol/ui-kit/figures";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { screensOf } from "../home.ts";
@@ -17,7 +18,6 @@ import {
   useShown,
   useTurnToPage,
 } from "./page.tsx";
-import { useHold } from "./press.ts";
 import { DOCK_APPS, SHELF_GRID, wideSpansOf } from "./wide-shelves.ts";
 import "./wide.css";
 
@@ -54,7 +54,7 @@ function Shelves({
   const editingNow = useStore((state) => state.editing) && signed;
   const shownNow = useShown({ useApps, useCity, useLooks, useOffers, useHome }, signed, editingNow);
   const { shown, pages, byName } = shownNow;
-  const edit = useHomeEdit({ renderSlot, useStore, actions, arrangeHome, t }, shownNow, signed);
+  const edit = useHomeEdit({ renderSlot, useStore, actions, arrangeHome, t }, shownNow, signed, true);
   const arrange = useArrange(pages, edit.editing, wideSpansOf, edit);
   const screens = useMemo(() => screensOf(arrange.pages, SHELF_GRID, edit.editing), [arrange.pages, edit.editing]);
   const { page, hold, turned, turn, box } = usePager({ useStore, actions });
@@ -79,9 +79,19 @@ function Shelves({
     <AppTile key={app.id} app={app} useLooks={useLooks} useTile={useTile} openApp={openApp} warmApp={warmApp} activateApp={activateApp} />
   );
   const target = screens[at]?.page ?? "city";
-  const held = useHold(() => {
-    if (signed) actions.setEditing(true);
-  });
+  const pageMenu: readonly ContextMenuEntry[] = [
+    {
+      kind: "action",
+      label: t("Add Widget"),
+      onSelect: () => {
+        actions.setEditing(true);
+        actions.setAdding(true);
+      },
+    },
+    ...(edit.editing ? [] : [{ kind: "action", label: t("Edit Home Screen"), onSelect: edit.begin } satisfies ContextMenuEntry]),
+    { kind: "separator" },
+    { kind: "action", label: t("Add Page"), onSelect: () => turnTo(edit.addPage()) },
+  ];
   return (
     <div className="shelves-home">
       {edit.editing ? (
@@ -101,31 +111,35 @@ function Shelves({
       ) : null}
       <div className="shelves" ref={hold} onScroll={turned}>
         {screens.map((screen, n) => (
-          <section key={screen.key} className="shelf" aria-label={named(n + 1, pageTitle(screen.page, t))} {...held}>
-            {screen.widgets.length > 0 ? (
-              <div className="shelf-grid">
-                {screen.widgets.map((widget) => (
-                  <HomeCard
-                    key={widget.id}
-                    widget={widget}
-                    page={screen.page}
-                    appId={byName.get(widget.app)?.id}
-                    useLooks={useLooks}
-                    renderSlot={renderSlot}
-                    edit={edit}
-                    arrange={arrange}
-                    t={t}
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="shelf-empty">
-                <p>{t("This page is empty")}</p>
-                <p>{edit.editing ? t("Click “Add Widget” above to put here what you want to see") : t("Press and hold to add widgets")}</p>
-              </div>
-            )}
-            {n === 0 ? tail : null}
-          </section>
+          <ContextMenu key={screen.key} entries={pageMenu} disabled={!signed}>
+            <section className="shelf" aria-label={named(n + 1, pageTitle(screen.page, t))}>
+              {screen.widgets.length > 0 ? (
+                <div className="shelf-grid">
+                  {screen.widgets.map((widget) => (
+                    <HomeCard
+                      key={widget.id}
+                      widget={widget}
+                      page={screen.page}
+                      appId={byName.get(widget.app)?.id}
+                      useLooks={useLooks}
+                      renderSlot={renderSlot}
+                      edit={edit}
+                      arrange={arrange}
+                      t={t}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="shelf-empty">
+                  <p>{t("This page is empty")}</p>
+                  <p>
+                    {edit.editing ? t("Click “Add Widget” above to put here what you want to see") : t("Right-click here to add widgets")}
+                  </p>
+                </div>
+              )}
+              {n === 0 ? tail : null}
+            </section>
+          </ContextMenu>
         ))}
         <Library
           kind="shelf"
@@ -187,6 +201,7 @@ function Shelves({
         </button>
       </nav>
       {edit.sheet(target)}
+      {edit.overlays}
     </div>
   );
 }

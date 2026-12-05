@@ -179,6 +179,39 @@ export function withWidget(home: HomeLayout, page: string, id: string): HomeLayo
   return { pages: pages.some((one) => one.id === page) ? pages : [...pages, pageWith(page, [id], size ? { [id]: size } : undefined)] };
 }
 
+/** Where a widget stood on the home: its page, its place among the page's widgets, and the size the person gave it. */
+export interface WidgetSpot {
+  readonly page: string;
+  readonly at: number;
+  readonly size?: string;
+}
+
+/** Where widget `id` stands on the home, if it is on it. */
+export function spotOf(home: HomeLayout, id: string): WidgetSpot | undefined {
+  for (const page of home.pages) {
+    const at = page.widgets.indexOf(id);
+    const size = page.sizes?.[id];
+    if (at >= 0) return { page: page.id, at, ...(size !== undefined ? { size } : {}) };
+  }
+  return undefined;
+}
+
+/**
+ * The home with widget `id` back where it stood (`spot`), and on no other page: at its place on its page, or last when
+ * the page has fewer widgets now, at the size it had; its page added last when the home no longer has it.
+ */
+export function withWidgetAt(home: HomeLayout, id: string, spot: WidgetSpot): HomeLayout {
+  const gone = withoutWidget(home, id);
+  const has = gone.pages.some((page) => page.id === spot.page);
+  const pages = (has ? gone.pages : [...gone.pages, { id: spot.page, widgets: [] }]).map((page) => {
+    if (page.id !== spot.page) return page;
+    const widgets = [...page.widgets];
+    widgets.splice(Math.min(Math.max(0, spot.at), widgets.length), 0, id);
+    return pageWith(page.id, widgets, spot.size !== undefined ? { ...page.sizes, [id]: spot.size } : page.sizes);
+  });
+  return { pages };
+}
+
 /** The home with widget `id`, and the size it was given, taken off. */
 export const withoutWidget = (home: HomeLayout, id: string): HomeLayout => ({
   pages: home.pages.map((page) =>

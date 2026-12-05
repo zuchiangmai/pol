@@ -2,7 +2,9 @@ import type { HomeLayout } from "@pol/apps";
 import type { Standing } from "@pol/contract/market";
 import { forPerson } from "@pol/contract/market";
 import type { AppEntry, EntryProps, Source, SourceHook } from "@pol/ui";
+import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";
+import { ContextMenu, type ContextMenuEntry } from "@pol/ui-kit/context-menu";
 import type { DeskMark } from "@pol/ui-kit/desk-card";
 import { Icon, PersonAvatar } from "@pol/ui-kit/figures";
 import { TreeView } from "@pol/ui-kit/tree";
@@ -12,9 +14,11 @@ import {
   type ReactNode,
   type RefObject,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import type { Look, Looks, Widget } from "../desk.ts";
 import {
@@ -28,12 +32,15 @@ import {
   type ScreenGrid,
   type ShownPage,
   screensOf,
+  spotOf,
+  type WidgetSpot,
   withOrder,
   withoutPage,
   withoutWidget,
   withPage,
   withSize,
   withWidget,
+  withWidgetAt,
 } from "../home.ts";
 import { markClass, markColors, markIcon } from "../mark.ts";
 import type { DeskEditApp, DeskWidgetOwner, WidgetOffer, WidgetShape } from "../model.ts";
@@ -54,6 +61,7 @@ import "@pol/ui-kit/kiln.css";
 import "./desk.css";
 import { type Arranging, type Grip, type Sizer, type Spans, useArrange } from "./drag.ts";
 import { useHold } from "./press.ts";
+import { shapeWord } from "./shape-words.ts";
 import type { DeskStoreProps } from "./store.ts";
 
 /** One domain's words, as the locale binds it: a source sentence in, the person's words out. */
@@ -349,7 +357,17 @@ export const pageTitle = (page: string, t: T): string => {
 /** What editing the home gives a home of pages: whether it is edited, and its changes, each kept at once. */
 export interface HomeEdit {
   readonly editing: boolean;
-  readonly remove: (id: string) => void;
+  /** On a computer: a widget's menu stays while the home is edited, and a widget taken off may be put back. */
+  readonly wide: boolean;
+  /** Starts editing the home, as 编辑主页 does. */
+  readonly begin: () => void;
+  /**
+   * Takes a widget off the home as the person asked: on a phone once they say so in the dialog it opens, as an
+   * iPhone asks; on a computer at once, with 撤销 to put it back, as a Mac does.
+   */
+  readonly takeOff: (widget: WidgetOffer) => void;
+  /** The dialog that asks before a widget is taken off, and the line with 撤销 after one was. */
+  readonly overlays: ReactNode;
   /** Adds an empty page last, and says its name. */
   readonly addPage: () => string;
   readonly removePage: (page: string) => void;
@@ -360,12 +378,25 @@ export interface HomeEdit {
   readonly sheet: (target: string) => ReactNode;
 }
 
-/** Editing the home: taking a widget off, moving and resizing one, adding or taking off a page, and the sheet that adds widgets to a page. */
+interface TakenOff {
+  readonly id: string;
+  readonly name: string;
+  readonly spot: WidgetSpot;
+  readonly n: number;
+}
+
+/**
+ * Editing the home: taking a widget off, moving and resizing one, adding or taking off a page, and the sheet that adds
+ * widgets to a page. On a computer (`wide`) a widget goes at once and may be put back; on a phone the person is asked.
+ */
 export function useHomeEdit(
   { renderSlot, useStore, actions, arrangeHome, t }: Pick<HomeProps, "renderSlot" | "useStore" | "actions" | "arrangeHome" | "t">,
   { home, offers, shown }: Pick<Shown, "home" | "offers" | "shown">,
   signed: boolean,
+  wide = false,
 ): HomeEdit {
+  const [asked, setAsked] = useState<WidgetOffer | undefined>(undefined);
+  const [taken, setTaken] = useState<TakenOff | undefined>(undefined);
   const editing = useStore((state) => state.editing) && signed;
   const adding = useStore((state) => state.adding) && editing;
   const withMark = useMemo(
@@ -379,9 +410,54 @@ export function useHomeEdit(
     [shown, offers],
   );
   const titleOf = (page: string | undefined): string | undefined => (page === undefined ? undefined : pageTitle(page, t));
+  const takeOff = (widget: WidgetOffer): void => {
+    if (!wide) {
+      setAsked(widget);
+      return;
+    }
+    const spot = spotOf(home, widget.id);
+    arrangeHome(withoutWidget(home, widget.id));
+    setTaken(spot ? { id: widget.id, name: widget.name, spot, n: (taken?.n ?? 0) + 1 } : undefined);
+  };
+  const overlays = (
+    <>
+      {wide ? null : (
+        <AlertDialog
+          open={asked !== undefined}
+          onOpenChange={(open) => {
+            if (!open) setAsked(undefined);
+          }}
+          title={t("Remove “{name}”?", { name: asked?.name ?? "" })}
+          description={t("You can add it again from Add Widget.")}
+          cancelLabel={t("Cancel")}
+          actionLabel={t("Remove")}
+          danger
+          onAction={() => {
+            if (asked) arrangeHome(withoutWidget(home, asked.id));
+            setAsked(undefined);
+          }}
+        />
+      )}
+      {taken ? (
+        <TakenOffLine
+          key={taken.n}
+          said={t("Removed “{name}”", { name: taken.name })}
+          undo={t("Undo")}
+          put={() => {
+            arrangeHome(withWidgetAt(home, taken.id, taken.spot));
+            setTaken(undefined);
+          }}
+          gone={() => setTaken(undefined)}
+        />
+      ) : null}
+    </>
+  );
   return {
     editing,
-    remove: (id) => arrangeHome(withoutWidget(home, id)),
+    wide,
+    begin: () => actions.setEditing(true),
+    takeOff,
+    overlays,
     addPage: () => {
       const id = newPageId(home);
       arrangeHome(withPage(home, id));
@@ -406,6 +482,25 @@ export function useHomeEdit(
           })
         : null,
   };
+}
+
+const TAKEN_OFF_MS = 5000;
+
+function TakenOffLine({ said, undo, put, gone }: { said: string; undo: string; put: () => void; gone: () => void }): ReactNode {
+  const leave = useRef(gone);
+  leave.current = gone;
+  useEffect(() => {
+    const timer = setTimeout(() => leave.current(), TAKEN_OFF_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div className="taken-off" role="status">
+      <span>{said}</span>
+      <button type="button" onClick={put}>
+        {undo}
+      </button>
+    </div>
+  );
 }
 
 /** Turns to the first screen of a page once it is drawn: for a page just added. */
@@ -577,6 +672,7 @@ function Pages({
         />
       </nav>
       {edit.sheet(target)}
+      {edit.overlays}
     </>
   );
 }
@@ -646,21 +742,33 @@ interface CardPlaceProps {
   readonly grip?: Grip;
   readonly remove?: { readonly label: string; readonly go: () => void };
   readonly resize?: { readonly label: string; readonly sizer: Sizer };
+  readonly menu?: readonly ContextMenuEntry[];
 }
 
 /**
  * A widget's place: its app's ground, and the widget, handed its app's mark and its own name to draw in its head. No
  * words of the home's stand over or under it. Named for the page's view transition, so it moves when others go. While
  * the home is edited it is dragged by `grip`, taken off by its − and, when it may take more than one shape, resized by
- * its corner.
+ * its corner. Its menu (`menu`) opens from the mouse's other button or a finger held on it.
  */
-export function CardPlace({ widget, page, appId, size, useLooks, draw, grip, remove, resize }: CardPlaceProps): ReactNode {
+export function CardPlace({ widget, page, appId, size, useLooks, draw, grip, remove, resize, menu }: CardPlaceProps): ReactNode {
   const own = useLooks((looks): Look | undefined => (appId === undefined ? undefined : looks[appId]));
   const look = own ?? BUILT_IN[widget.app];
   if (look === undefined) return null;
   const mark: DeskMark = { icon: markIcon(look), ground: markClass(look), colors: markColors(look) };
-  return (
-    <div className="card-place" data-id={widget.id} data-page={page} data-size={size} data-shape={widget.shape} {...grip}>
+  const place = (
+    <div
+      className="card-place"
+      data-id={widget.id}
+      data-page={page}
+      data-size={size}
+      data-shape={widget.shape}
+      {...grip}
+      onPointerDown={(event) => {
+        grip?.onPointerDown(event);
+        event.stopPropagation();
+      }}
+    >
       <div className={`card-face ${mark.ground}`} style={groundOf(look)} inert={remove ? true : undefined}>
         {draw({ size, mark, name: widget.name })}
       </div>
@@ -676,6 +784,11 @@ export function CardPlace({ widget, page, appId, size, useLooks, draw, grip, rem
       ) : null}
     </div>
   );
+  return (
+    <ContextMenu entries={menu ?? []} disabled={menu === undefined}>
+      {place}
+    </ContextMenu>
+  );
 }
 
 const PHONE_SPANS: Spans = (shape) => spansOf(drawnSize(shape));
@@ -688,9 +801,37 @@ type HomeCardProps = Pick<CardPlaceProps, "widget" | "page" | "appId" | "useLook
     readonly t: T;
   };
 
-/** A widget on a page of the home, with what editing the home hands it: its grip, its −, and its corner. */
+/**
+ * What a widget's menu offers: the sizes it may take, the one it has checked; 编辑主页; and taking it off. On a phone
+ * there is none while the home is edited, where a press moves the widget.
+ */
+export function widgetMenu(widget: WidgetOffer, edit: HomeEdit, arrange: Arranging, t: T): readonly ContextMenuEntry[] | undefined {
+  if (edit.editing && !edit.wide) return undefined;
+  const sizes = arrange.sizes(widget);
+  const sized: readonly ContextMenuEntry[] =
+    sizes.length > 1
+      ? [
+          {
+            kind: "choice",
+            label: t("Size"),
+            value: widget.shape,
+            options: sizes.map((shape) => ({ value: shape, label: shapeWord(shape, t) })),
+            onChange: (value) => {
+              const shape = sizes.find((one) => one === value);
+              if (shape) edit.size(widget.id, shape, true);
+            },
+          },
+          { kind: "separator" },
+        ]
+      : [];
+  const begin: readonly ContextMenuEntry[] = edit.editing ? [] : [{ kind: "action", label: t("Edit Home Screen"), onSelect: edit.begin }];
+  return [...sized, ...begin, { kind: "action", label: t("Remove Widget"), danger: true, onSelect: () => edit.takeOff(widget) }];
+}
+
+/** A widget on a page of the home, with what editing the home hands it: its menu, its grip, its −, and its corner. */
 export function HomeCard({ widget, page, appId, useLooks, renderSlot, edit, arrange, t }: HomeCardProps): ReactNode {
   const editing = edit.editing;
+  const menu = widgetMenu(widget, edit, arrange, t);
   return (
     <CardPlace
       widget={widget}
@@ -702,9 +843,10 @@ export function HomeCard({ widget, page, appId, useLooks, renderSlot, edit, arra
       {...(editing
         ? {
             grip: arrange.grip(page, widget.id),
-            remove: { label: t("Remove {name}", { name: widget.name }), go: () => edit.remove(widget.id) },
+            remove: { label: t("Remove {name}", { name: widget.name }), go: () => edit.takeOff(widget) },
           }
         : {})}
+      {...(menu ? { menu } : {})}
       {...(editing && arrange.sizes(widget).length > 1
         ? { resize: { label: t("Resize {name}", { name: widget.name }), sizer: arrange.sizer(widget) } }
         : {})}

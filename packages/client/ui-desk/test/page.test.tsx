@@ -405,6 +405,30 @@ async function hold(at: Element, ms = 500): Promise<void> {
   }
 }
 
+const MENU_ITEMS = '[role="menuitem"], [role="menuitemradio"]';
+
+async function menuOf(at: Element): Promise<string[]> {
+  await act(async () => at.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 30, clientY: 30 })));
+  await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
+  return [...document.querySelectorAll(MENU_ITEMS)].map((item) => item.textContent ?? "");
+}
+
+async function opensMenu(at: Element): Promise<boolean> {
+  await act(async () => at.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 30, clientY: 30 })));
+  await act(() => new Promise((done) => setTimeout(done, 20)));
+  return document.querySelector('[role="menu"]') !== null;
+}
+
+async function choose(label: string): Promise<void> {
+  const item = [...document.querySelectorAll<HTMLElement>(MENU_ITEMS)].find((one) => one.textContent?.endsWith(label));
+  expect(item, label).toBeDefined();
+  await act(async () => item?.click());
+  await act(async () => new Promise((done) => setTimeout(done, 0)));
+}
+
+const dialogButton = (label: string): HTMLButtonElement | undefined =>
+  [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find((button) => button.textContent === label);
+
 const DEFAULT_HOME: HomeLayout = {
   pages: [
     { id: "events", widgets: ["events/next"] },
@@ -438,6 +462,9 @@ test("holding the home edits it: 完成 and ＋ stand in the top, a widget is ta
   expect(box.querySelectorAll(".pages > .page")[2]?.querySelector(".page-empty")?.textContent).toBe("这一页还空着");
 
   await act(async () => (box.querySelector('[aria-label="移除接下来"]') as HTMLButtonElement).click());
+  expect(kept).toEqual([]);
+  expect(document.querySelector('[role="alertdialog"] h2')?.textContent).toBe("移除「接下来」？");
+  await act(async () => dialogButton("移除")?.click());
   expect(kept).toEqual([
     {
       pages: [
@@ -534,6 +561,68 @@ test("a widget that may take more than one shape has a corner while the home is 
   expect(box.querySelector(".card-size")).toBeNull();
 });
 
+test("a widget's menu, held or clicked with the other button, gives its sizes and edits the home; taking it off asks first; while the home is edited it has none", async () => {
+  const kept: [HomeLayout, boolean | undefined][] = [];
+  const offers = [
+    { ...offer("plaza/moments", "时刻", "large", "share"), shapes: ["wide" as const] },
+    offer("events/next", "接下来", "large", "events"),
+  ];
+  const ui = cell<Ui>(UI);
+  const box = await draw({ apps: HOME_APPS, offers, ui, arrangeHome: (home, animate) => void kept.push([home, animate]) });
+  const place = (id: string): Element => box.querySelector(`.card-place[data-id="${id}"]`) as Element;
+
+  expect(await menuOf(place("events/next"))).toEqual(["编辑主页", "移除小组件"]);
+  await choose("移除小组件");
+  expect(document.querySelector('[role="alertdialog"] h2')?.textContent).toBe("移除「接下来」？");
+  await act(async () => dialogButton("取消")?.click());
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  expect(kept).toEqual([]);
+
+  expect(await menuOf(place("plaza/moments"))).toEqual(["✓大", "宽", "编辑主页", "移除小组件"]);
+  await choose("宽");
+  expect(kept[0]?.[0].pages[1]).toEqual({ id: "share", widgets: ["plaza/moments"], sizes: { "plaza/moments": "wide" } });
+  expect(kept[0]?.[1]).toBe(true);
+  expect(ui.getSnapshot().editing).toBe(false);
+
+  await menuOf(place("events/next"));
+  await choose("编辑主页");
+  expect(ui.getSnapshot().editing).toBe(true);
+  expect(await opensMenu(place("events/next"))).toBe(false);
+});
+
+test("on a computer a widget's menu gives its sizes, and takes it off at once with 撤销 to put it back where it stood", async () => {
+  const kept: HomeLayout[] = [];
+  const offers = [
+    { ...offer("plaza/moments", "时刻", "large", "share"), shapes: ["wide" as const] },
+    offer("events/next", "接下来", "large", "events"),
+  ];
+  const stored = cell<HomeLayout | undefined>(undefined);
+  const arrangeHome = (home: HomeLayout): void => {
+    kept.push(home);
+    stored.set(home);
+  };
+  const box = await draw({ wide: true, apps: HOME_APPS, offers, stored, arrangeHome });
+  const place = (id: string): Element | null => box.querySelector(`.card-place[data-id="${id}"]`);
+
+  expect(await menuOf(place("plaza/moments") as Element)).toEqual(["✓大", "宽", "编辑主页", "移除小组件"]);
+  await choose("宽");
+  expect(kept.at(-1)?.pages[1]).toEqual({ id: "share", widgets: ["plaza/moments"], sizes: { "plaza/moments": "wide" } });
+
+  await menuOf(place("plaza/moments") as Element);
+  await choose("移除小组件");
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  expect(kept.at(-1)?.pages[1]).toEqual({ id: "share", widgets: [] });
+  expect(place("plaza/moments")).toBeNull();
+  const line = box.querySelector(".taken-off");
+  expect(line?.getAttribute("role")).toBe("status");
+  expect(line?.textContent).toBe("已移除「时刻」撤销");
+
+  await act(async () => line?.querySelector("button")?.click());
+  expect(kept.at(-1)?.pages[1]).toEqual({ id: "share", widgets: ["plaza/moments"], sizes: { "plaza/moments": "wide" } });
+  expect(place("plaza/moments")).not.toBeNull();
+  expect(box.querySelector(".taken-off")).toBeNull();
+});
+
 test("＋ lists the passport's and 数据舱's widgets under their own names and marks", async () => {
   const ui = cell<Ui>({ ...UI, editing: true });
   const offers = [offer("passport/pass", "护照", "small", "events"), offer("vault/records", "数据舱", "small", "share")];
@@ -612,7 +701,7 @@ test("on a computer the home is its pages of widgets with no words over them, th
   expect([...box.querySelectorAll(".dots > .dot")].map((dot) => dot.getAttribute("aria-current"))).toEqual(["page", null, null]);
 });
 
-test("on a computer a long press on a widget or a page edits the home: a bar to add widgets, add a page, take off the page shown and finish", async () => {
+test("on a computer the menu of a page or a widget edits the home: a bar to add widgets, add a page, take off the page shown and finish", async () => {
   const kept: HomeLayout[] = [];
   const ui = cell<Ui>(UI);
   const stored = cell<HomeLayout | undefined>({
@@ -625,16 +714,18 @@ test("on a computer a long press on a widget or a page edits the home: a bar to 
   const titles = (): (string | null)[] =>
     [...box.querySelectorAll(".shelves > .shelf:not(.library)")].map((shelf) => shelf.getAttribute("aria-label"));
   expect(titles()).toEqual(["第 1 页：活动", "第 2 页：我的一页"]);
-  expect(box.querySelector(".shelf-empty")?.textContent).toBe("这一页还空着长按这里，添加小组件");
+  expect(box.querySelector(".shelf-empty")?.textContent).toBe("这一页还空着在这里按右键，添加小组件");
   expect(box.querySelector(".edit-bar")).toBeNull();
   expect(box.querySelector(".me-slot")?.childElementCount).toBe(1);
   expect(box.querySelector(".remove-page")).toBeNull();
 
   await hold(box.querySelector(".card-place") as Element);
+  expect(ui.getSnapshot().editing).toBe(false);
+  expect(await menuOf(box.querySelector(".shelf") as Element)).toEqual(["添加小组件", "编辑主页", "加一页"]);
+  await choose("编辑主页");
   expect(ui.getSnapshot().editing).toBe(true);
-  const ended = new MouseEvent("click", { bubbles: true, cancelable: true });
-  await act(async () => box.querySelector(".card-place")?.dispatchEvent(ended));
-  expect(ended.defaultPrevented).toBe(true);
+  const clicked = new MouseEvent("click", { bubbles: true, cancelable: true });
+  await act(async () => box.querySelector(".card-place")?.dispatchEvent(clicked));
   expect(ui.getSnapshot().editing).toBe(true);
   expect(box.querySelector(".edit-bar .edit-hint")?.textContent).toBe("拖动换位置 · 拖右下角改大小 · 点 − 拿掉");
   expect([...(box.querySelector(".edit-bar")?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual([
@@ -666,9 +757,8 @@ test("on a computer a long press on a widget or a page edits the home: a bar to 
   await act(async () => [...box.querySelectorAll<HTMLButtonElement>(".edit-bar button")].at(-1)?.click());
   expect(ui.getSnapshot().editing).toBe(false);
 
-  await act(async () =>
-    box.querySelector(".card-place")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
-  );
+  expect(await menuOf(box.querySelector(".card-place") as Element)).toEqual(["编辑主页", "移除小组件"]);
+  await choose("编辑主页");
   expect(ui.getSnapshot().editing).toBe(true);
   await act(async () => box.querySelector(".shelf-grid")?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
   expect(ui.getSnapshot().editing).toBe(false);
@@ -676,8 +766,10 @@ test("on a computer a long press on a widget or a page edits the home: a bar to 
   await act(async () => box.querySelector(".card-remove")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   expect(ui.getSnapshot().editing).toBe(false);
 
-  await hold(box.querySelector(".shelf-empty") as Element);
-  expect(ui.getSnapshot().editing).toBe(true);
+  await act(async () => ui.set({ ...UI, page: 1 }));
+  expect(await menuOf(box.querySelector(".shelf-empty") as Element)).toEqual(["添加小组件", "编辑主页", "加一页"]);
+  await choose("添加小组件");
+  expect(ui.getSnapshot()).toMatchObject({ editing: true, adding: true });
 });
 
 test("on a computer the arrows and the keys that turn the home's page turn it, and none turns it past the first or last", async () => {
