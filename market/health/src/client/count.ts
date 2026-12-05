@@ -7,8 +7,8 @@ export const COUNT_ON_BY_DEFAULT = true;
 /** The page origins that send counts. Preview, local and test pages reach the same backend and never send */
 export const COUNT_HOSTS: readonly string[] = ["zuchiangmai.com", "www.zuchiangmai.com"];
 
-/** Off until the backend confirms its count endpoint keeps no access log and no address (spec, privacy rule 3) */
-export const COUNT_LIVE = false;
+/** On: the backend confirmed its count endpoint writes no log line and keeps no address (spec, privacy rule 3) */
+export const COUNT_LIVE = true;
 
 type Platform = "ios-pwa" | "ios-web" | "android-pwa" | "android-web" | "desktop";
 type Age = "0" | "1-7" | "8-30" | "31-90" | "91+";
