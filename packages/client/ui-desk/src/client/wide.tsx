@@ -18,7 +18,7 @@ import {
   useShown,
   useTurnToPage,
 } from "./page.tsx";
-import { DOCK_APPS, SHELF_GRID, wideSpansOf } from "./wide-shelves.ts";
+import { DOCK_APPS, SHELF_GRID } from "./wide-shelves.ts";
 import "./wide.css";
 
 export { listTurns } from "./wide-keys.ts";
@@ -54,8 +54,8 @@ function Shelves({
   const editingNow = useStore((state) => state.editing) && signed;
   const shownNow = useShown({ useApps, useCity, useLooks, useOffers, useHome }, signed, editingNow);
   const { shown, pages, byName } = shownNow;
-  const edit = useHomeEdit({ renderSlot, useStore, actions, arrangeHome, t }, shownNow, signed, true);
-  const arrange = useArrange(pages, edit.editing, wideSpansOf, edit);
+  const edit = useHomeEdit({ renderSlot, useStore, actions, arrangeHome, t }, shownNow, signed, SHELF_GRID, true);
+  const arrange = useArrange(pages, edit.editing, SHELF_GRID, edit);
   const screens = useMemo(() => screensOf(arrange.pages, SHELF_GRID, edit.editing), [arrange.pages, edit.editing]);
   const { page, hold, turned, turn, box } = usePager({ useStore, actions });
   const turnTo = useTurnToPage(screens, turn);
@@ -200,7 +200,7 @@ function Shelves({
           <span className="tile-name">{t("All Apps")}</span>
         </button>
       </nav>
-      {edit.sheet(target)}
+      {edit.sheet(target, turnTo)}
       {edit.overlays}
     </div>
   );

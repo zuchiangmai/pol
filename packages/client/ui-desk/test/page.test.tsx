@@ -613,14 +613,14 @@ test("on a computer a widget's menu gives its sizes, and takes it off at once wi
   expect(document.querySelector('[role="alertdialog"]')).toBeNull();
   expect(kept.at(-1)?.pages[1]).toEqual({ id: "share", widgets: [] });
   expect(place("plaza/moments")).toBeNull();
-  const line = box.querySelector(".taken-off");
+  const line = box.querySelector(".home-line");
   expect(line?.getAttribute("role")).toBe("status");
   expect(line?.textContent).toBe("已移除「时刻」撤销");
 
   await act(async () => line?.querySelector("button")?.click());
   expect(kept.at(-1)?.pages[1]).toEqual({ id: "share", widgets: ["plaza/moments"], sizes: { "plaza/moments": "wide" } });
   expect(place("plaza/moments")).not.toBeNull();
-  expect(box.querySelector(".taken-off")).toBeNull();
+  expect(box.querySelector(".home-line")).toBeNull();
 });
 
 test("＋ lists the passport's and 数据舱's widgets under their own names and marks", async () => {
@@ -675,6 +675,57 @@ test("＋ lists each app's widgets with their size and what they show; one there
     },
   ]);
   expect(ui.getSnapshot()).toMatchObject({ editing: true, adding: false });
+});
+
+test("a page of the home is one screen: a widget added where there is no room goes on the first page that has, which is turned to and said; a size the page has no room for is not offered", async () => {
+  const kept: HomeLayout[] = [];
+  const turned: Element[] = [];
+  const spy = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
+    turned.push(this);
+  });
+  const offers = [
+    offer("events/next", "接下来", "large", "events"),
+    offer("events/big", "大事", "large", "events"),
+    offer("events/row", "一行", "row", "events"),
+    offer("events/today", "今天", "small"),
+    { ...offer("plaza/moments", "时刻", "small", "share"), shapes: ["row" as const] },
+  ];
+  const stored = cell<HomeLayout | undefined>({
+    pages: [
+      { id: "events", widgets: ["events/next", "events/big", "events/row"] },
+      { id: "share", widgets: ["plaza/moments"] },
+    ],
+  });
+  const ui = cell<Ui>({ ...UI, editing: true });
+  const arrangeHome = (home: HomeLayout): void => {
+    kept.push(home);
+    stored.set(home);
+  };
+  const box = await draw({ wide: true, apps: HOME_APPS, offers, stored, ui, arrangeHome });
+  const bar = (label: string): HTMLButtonElement | undefined =>
+    [...box.querySelectorAll<HTMLButtonElement>(".edit-bar button")].find((button) => button.textContent === label);
+  await act(async () => bar("添加小组件")?.click());
+  const today = [...document.querySelectorAll(".widget-item")].find((item) => item.textContent?.includes("今天"));
+  await act(async () => today?.querySelector<HTMLButtonElement>("button")?.click());
+  expect(kept.at(-1)?.pages).toEqual([
+    { id: "events", widgets: ["events/next", "events/big", "events/row"] },
+    { id: "share", widgets: ["plaza/moments", "events/today"] },
+  ]);
+  expect(box.querySelector(".home-line")?.textContent).toBe("这一页放不下，「今天」放到了「分享」");
+  expect(turned.at(-1)?.getAttribute("aria-label")).toBe("第 2 页：分享");
+
+  const before = kept.length;
+  await act(async () => bar("添加小组件")?.click());
+  const moments = [...document.querySelectorAll(".widget-item")].find((item) => item.textContent?.includes("时刻"));
+  await act(async () => moments?.querySelector<HTMLButtonElement>("button")?.click());
+  expect(kept.length).toBe(before);
+  expect(box.querySelector(".home-line")?.textContent).toBe("这一页放不下「时刻」");
+
+  await act(async () => ui.set({ ...UI }));
+  stored.set({ pages: [{ id: "events", widgets: ["events/next", "events/big", "events/today", "plaza/moments"] }] });
+  await act(async () => {});
+  expect(await menuOf(box.querySelector('.card-place[data-id="plaza/moments"]') as Element)).toEqual(["编辑主页", "移除小组件"]);
+  spy.mockRestore();
 });
 
 test("on a computer the home is its pages of widgets with no words over them, then the library with the plus after its apps; the Dock holds the passport, eight apps and 全部应用", async () => {

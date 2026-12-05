@@ -1,5 +1,5 @@
 import { type MouseEvent, type PointerEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type ShownPage, shapesOf } from "../home.ts";
+import { fitsOn, type ScreenGrid, type ShownPage, shapesOf } from "../home.ts";
 import type { WidgetOffer, WidgetShape } from "../model.ts";
 
 /** How many columns and rows of a page a widget of this shape covers, where the home is drawn. */
@@ -109,9 +109,11 @@ function distinct(shapes: readonly WidgetShape[], current: WidgetShape, spans: S
  * pointer, and the others of its page make room as it passes them, sliding to their new places; let go, it settles in
  * its place and the page's order is kept (`to.order`). A widget's corner dragged gives it, as it goes, the shape whose
  * size is nearest the pointer's, kept when let go; clicked, it gives the next shape, which the page's view transition
- * draws (`to.size`).
+ * draws (`to.size`). A page of the home is one screen of `grid`: a widget is offered only the shapes its page has room
+ * for.
  */
-export function useArrange(pages: readonly ShownPage[], editing: boolean, spans: Spans, to: ArrangeTo): Arranging {
+export function useArrange(pages: readonly ShownPage[], editing: boolean, grid: ScreenGrid, to: ArrangeTo): Arranging {
+  const spans = grid.spans;
   const [order, setOrder] = useState<Order | undefined>(undefined);
   const [sized, setSized] = useState<Sized | undefined>(undefined);
   const orderNow = useRef(order);
@@ -200,7 +202,16 @@ export function useArrange(pages: readonly ShownPage[], editing: boolean, spans:
     reorder(undefined);
   };
 
-  const sizes = (widget: WidgetOffer): readonly WidgetShape[] => distinct(shapesOf(widget), widget.shape, spans);
+  const sizes = (widget: WidgetOffer): readonly WidgetShape[] => {
+    const on = pages.find((page) => page.widgets.some((one) => one.id === widget.id))?.widgets ?? [widget];
+    const room = (shape: WidgetShape): boolean =>
+      shape === widget.shape ||
+      fitsOn(
+        on.map((one) => (one.id === widget.id ? { ...one, shape } : one)),
+        grid,
+      );
+    return distinct(shapesOf(widget), widget.shape, spans).filter(room);
+  };
 
   const nearest = (s: Sizing, width: number, height: number): WidgetShape => {
     const [columns, rows] = spans(s.widget.shape);

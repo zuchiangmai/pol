@@ -2,12 +2,14 @@ import type { HomeLayout } from "@pol/apps";
 import { expect, test } from "vitest";
 import {
   drawnSize,
+  fitsOn,
   homeOf,
   MY_PAGE,
   mineNumber,
   newPageId,
   pageOf,
   pagesFor,
+  roomFor,
   screensOf,
   shapesOf,
   spotOf,
@@ -185,6 +187,28 @@ test("pages are added as 我的一页, then mine-2 and on, filling a gap; any pa
   expect(newPageId(withoutPage(two, MY_PAGE))).toBe(MY_PAGE);
   expect(withoutPage(two, "events").pages.map((page) => page.id)).toEqual(["share", "city", "admin", MY_PAGE, "mine-2"]);
   expect([MY_PAGE, "mine-2", "mine-10", "mine-0", "events", "mine-x"].map(mineNumber)).toEqual([1, 2, 10, undefined, undefined, undefined]);
+});
+
+test("a page is one screen: a widget added goes on the page shown when it has room, else on the first page that has, else on none", () => {
+  const grid = { columns: 4, rows: 3, dense: true, spans: (shape: WidgetShape): readonly [number, number] => WIDE[shape] };
+  const big = offer("a/big", { shape: "large" });
+  const full = { id: "events", widgets: [big, offer("a/big2", { shape: "large" }), offer("a/row", { shape: "row" })] };
+  const roomy = { id: "share", widgets: [offer("a/s1")] };
+  const tight = {
+    id: "city",
+    widgets: [offer("a/w1", { shape: "wide" }), offer("a/w2", { shape: "wide" }), offer("a/w3", { shape: "wide" })],
+  };
+  expect(fitsOn(full.widgets, grid)).toBe(true);
+  expect(fitsOn([...full.widgets, offer("a/s9")], grid)).toBe(false);
+  expect(fitsOn([], grid)).toBe(true);
+
+  const today = offer("a/today");
+  expect(roomFor([full, roomy], "share", today, grid)).toBe("share");
+  expect(roomFor([full, tight, roomy], "events", today, grid)).toBe("city");
+  expect(roomFor([full, roomy], "events", offer("a/row2", { shape: "row" }), grid)).toBe("share");
+  expect(roomFor([full], "events", today, grid)).toBeUndefined();
+  expect(roomFor([full], "events", big, grid)).toBe("events");
+  expect(roomFor([full], "mine", today, grid)).toBe("mine");
 });
 
 test("a page's widgets go on over as many screens as the grid needs to place them, and a page with none has one screen; wide and row are drawn at the medium size", () => {
