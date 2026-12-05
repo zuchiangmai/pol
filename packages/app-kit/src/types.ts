@@ -52,6 +52,7 @@ export function typeTable(apps: Readonly<Record<string, readonly TypeDecl[]>>): 
 export const POL_TYPES: readonly TypeDecl[] = declareTypes([
   { type: "city/role", word: "Cities", reach: "public", growth: "event", key: "its own; a step of the city's chain" },
   { type: "city/invite", word: "Cities", reach: "public", growth: "event", sign: "office" },
+  { type: "seat/claim", word: "Cities", reach: "public", growth: "state", key: "the reserved visa's invitation CID" },
   { type: "pol/city", word: "Cities", reach: "public", growth: "state", sign: "city", key: "city" },
   { type: "pol/card", word: "Cities", reach: "public", growth: "state", sign: "office", key: "card" },
   { type: "pol/svc", word: "Cities", reach: "public", growth: "state", sign: "city", key: "the host row's id, such as social" },
