@@ -1,3 +1,4 @@
+import { claimCode, SEAT_CLAIM_TYPE, seatInviteKey, seatKey } from "@pol/app-kit";
 import { type FakeService, start, type TestDevice } from "@pol/app-kit/testing";
 import { base32Encode, fromHex, INVITE_TYPE, ROLE_TYPE, sha256, utf8, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
@@ -163,7 +164,6 @@ test("what pol lacks throws an error that names it", async () => {
   const [join] = city(api).pending;
   const before = device.records(ROLE_TYPE).length;
   await expect(api.decline(join as never, "")).rejects.toThrow(/^pol has no record for declining a join/);
-  await expect(api.seat("a guest", 0)).rejects.toThrow(/^pol has no named visa/);
   await expect(api.setKey("deepseek", "x")).rejects.toThrow("This server doesn’t offer this service.");
   expect(device.records(ROLE_TYPE)).toHaveLength(before);
 });
@@ -983,4 +983,43 @@ test("a coordinator groups the city's accounts into peer entities, and who may p
   await expect(other.setSocialGrant({ platform: "x", account: "x-4seas", members: [BOB], roles: [] })).rejects.toThrow(
     "Only coordinators can manage city social accounts.",
   );
+});
+
+test("a coordinator issues a reserved visa for a name: its link is kept here, a claim takes it, and withdrawing one also removes its garden", async () => {
+  const device = start(embassy, { me: ADA });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB, "inviter");
+  const api = await apiOf(device);
+  const until = device.ctx.clock.now() + 86_400_000;
+
+  await expect(api.seat("Not A Name!", until)).rejects.toThrow("A name is 2 to 32 lowercase letters, numbers or hyphens.");
+  const opened = await api.seat(" Alice ", until);
+  const [made] = device.records(INVITE_TYPE);
+  expect(made?.header).toMatchObject({ by: ADA, to: CITY, key: seatInviteKey("alice") });
+  expect(made?.body).toMatchObject({ until });
+  const inv = city(api).invites.find((i) => i.id === opened.key);
+  expect(inv?.seat).toEqual({ name: "alice", until, state: "open" });
+  expect(inv && (await api.codeOf(inv))).toBe(opened.code);
+  await expect(api.seat("alice", until)).rejects.toThrow("This name is already reserved.");
+
+  const secret = fromHex(opened.code.split(".")[1] ?? "");
+  device.tick(1000);
+  device.seed(CY, { type: SEAT_CLAIM_TYPE, key: opened.key, to: CITY, body: { code: claimCode(secret) } });
+  await apiOf(device);
+  expect(city(api).invites.find((i) => i.id === opened.key)?.seat).toMatchObject({ state: "claimed", claimer: CY });
+
+  device.tick(1000);
+  const other = await api.seat("carol", until);
+  device.seed(ADA, { type: "site/card", key: seatKey(other.key, "card"), to: CITY, body: { name: "Carol", bio: "", links: [] } });
+  device.seed(ADA, { type: "site/card", key: "card", to: CITY, body: { name: "Ada", bio: "", links: [] } });
+  const carol = city(api).invites.find((i) => i.id === other.key);
+  if (!carol) throw new Error("no visa read");
+  await api.revoke(carol);
+  expect(city(api).invites.find((i) => i.id === other.key)?.revoked).toBe(true);
+  expect(device.records("site/card").map((r) => r.header.key)).toEqual(["card"]);
+
+  device.as(BOB, ["inviter"]);
+  const bob = await apiOf(device);
+  await expect(bob.seat("dora", until)).rejects.toThrow("Only coordinators can issue reserved visas.");
 });

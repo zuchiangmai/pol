@@ -345,6 +345,12 @@ export class UiIdentityService extends Service {
       },
       postRecords,
       bootedDid: () => this.m.bootDid,
+      seat: () =>
+        (
+          ctx.get("passport") as
+            | { heldInvite?(city?: string): { readonly reserved?: { name: string; key: string; code: Uint8Array } } | undefined }
+            | undefined
+        )?.heldInvite?.(city.did)?.reserved,
       unlock,
       city: city.did,
       config: this.config,

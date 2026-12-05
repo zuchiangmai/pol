@@ -1,4 +1,4 @@
-import { SITE_NAME } from "@pol/app-kit";
+import { SEAT_CLAIM_TYPE, SITE_NAME } from "@pol/app-kit";
 import { identityOf } from "@pol/contract/identity";
 import { domain } from "@pol/locale/words";
 import {
@@ -62,6 +62,8 @@ export interface CreateEnv {
   readonly postRecords?: (body: Uint8Array) => Promise<Uint8Array>;
   /** The DID this page's stores were booted for; when another identity is made, its name goes via `postRecords`. */
   readonly bootedDid?: () => string | undefined;
+  /** The reserved visa held on this device for the city, while no one has claimed it: its name and its claim's key and code. */
+  readonly seat?: () => { readonly name: string; readonly key: string; readonly code: Uint8Array } | undefined;
   /** Unlocks an identity in the kernel's keys. */
   readonly unlock: (did: string, secret: Uint8Array, vault?: Uint8Array, recoveryAge?: string) => void;
   /** The city the name is written to. */
@@ -119,10 +121,34 @@ export function createModel(env: CreateEnv): CreateModel {
     return named?.name ? undefined : held;
   }
 
+  const seatFor = (name: string): { readonly key: string; readonly code: Uint8Array } | undefined => {
+    const seat = env.seat?.();
+    return seat?.name === name ? seat : undefined;
+  };
+
+  async function post(recs: Awaited<ReturnType<typeof signRecord>>[], blocks: Record<string, ValueMap>): Promise<string | undefined> {
+    const send = env.postRecords;
+    if (!send) throw new Error(tId("Couldn’t claim this name"));
+    const first = recs[0];
+    const cid = first ? recordCid(first).toString() : "";
+    const answer = decode(await send(encode({ recs, blocks }).slice()));
+    const stat = isValueMap(answer) && isValueMap(answer.stat) ? answer.stat[cid] : undefined;
+    return stat === "ok" || stat === "want" ? undefined : typeof stat === "string" ? stat : "";
+  }
+
   async function deliverDirect(me: Held, name: string, nick: string): Promise<void> {
-    const post = env.postRecords;
-    if (!post) throw new Error(tId("Couldn’t claim this name"));
+    if (!env.postRecords) throw new Error(tId("Couldn’t claim this name"));
     const signer = secretKeySigner(me.secret);
+    const seat = seatFor(name);
+    if (seat) {
+      const claim: ValueMap = { code: seat.code };
+      const claimCid = bodyCid(claim);
+      const header = await signRecord(
+        { by: me.did, to: env.city, type: SEAT_CLAIM_TYPE, key: seat.key, at: Date.now(), body: claimCid },
+        signer,
+      );
+      await post([header], { [claimCid.toString()]: claim });
+    }
     const empty: ValueMap = {};
     const nameBodyCid = bodyCid(empty);
     const at = Date.now();
@@ -139,14 +165,8 @@ export function createModel(env: CreateEnv): CreateModel {
       recs.push(cardHeader);
       blocks[cardBodyCid.toString()] = cardBody;
     }
-    const cid = recordCid(nameHeader).toString();
-    const raw = await post(encode({ recs, blocks }).slice());
-    const answer = decode(raw);
-    const stat = isValueMap(answer) && isValueMap(answer.stat) ? answer.stat[cid] : undefined;
-    if (stat !== "ok" && stat !== "want") {
-      const word = typeof stat === "string" ? stat : undefined;
-      throw Object.assign(new Error(word ?? tId("Couldn’t claim this name")), word ? { word } : {});
-    }
+    const word = await post(recs, blocks);
+    if (word !== undefined) throw Object.assign(new Error(word || tId("Couldn’t claim this name")), word ? { word } : {});
   }
 
   async function nameHeld(name: string, did: string): Promise<void> {
@@ -180,6 +200,7 @@ export function createModel(env: CreateEnv): CreateModel {
 
     async check(name, adding = false) {
       if (!SITE_NAME.test(name)) return "bad";
+      if (seatFor(name)) return "free";
       const holder = await env
         .garden()
         ?.find(name)
@@ -247,6 +268,12 @@ export function createModel(env: CreateEnv): CreateModel {
         } else {
           const write = env.write();
           if (!write) throw new Error(tId("Couldn’t claim this name"));
+          const seat = seatFor(name);
+          if (seat) {
+            await write({ type: SEAT_CLAIM_TYPE, key: seat.key, to: env.city, body: { code: seat.code }, confirmed: true }).catch(
+              () => undefined,
+            );
+          }
           await write({ type: NAME_TYPE, key: name, to: env.city, body: {}, confirmed: true });
           if (nick !== "") {
             await write({

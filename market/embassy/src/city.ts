@@ -1,3 +1,4 @@
+import { type Seat, seatState } from "@pol/app-kit";
 import { heldAt, type OfficeTerm, officeTerms, PROPOSAL_MS, type Role } from "@pol/zu";
 import { type CardRead, cardNow, type KeyChange } from "./card.ts";
 import type { Elsewhere } from "./elsewhere.ts";
@@ -15,6 +16,10 @@ export interface InviteVersion {
   /** A removal: the invitation was withdrawn. */
   readonly removed: boolean;
   readonly pending: boolean;
+  /** The handle a reserved visa holds (its key `seat:<name>`). */
+  readonly name?: string;
+  /** When a reserved visa ends unclaimed. */
+  readonly until?: number;
 }
 
 const NOTHING_ELSEWHERE: Elsewhere = { reviews: [], apps: [] };
@@ -34,6 +39,7 @@ export function cityOf(
   card?: CardRead,
   keyChanges: readonly KeyChange[] = [],
   elsewhere: Elsewhere = NOTHING_ELSEWHERE,
+  seats: readonly Seat[] = [],
 ): Read {
   const did = town.did;
   const history = historyOf(did, town.chain, town.invitations, town.state);
@@ -90,6 +96,8 @@ export function cityOf(
     if (!signed) continue;
     const removal = last.removed ? last : undefined;
     if (removal) withdrawn.set(signed.cid, removal.at);
+    const held = signed.name === undefined ? undefined : seats.find((s) => s.cid === signed.cid);
+    const until = held?.until ?? signed.until ?? 0;
     inviteList.push({
       id: signed.cid,
       key: signed.cid,
@@ -99,6 +107,16 @@ export function cityOf(
       revoked: removal !== undefined,
       revokeRec: removal?.cid ?? "",
       pending: (removal ?? signed).pending,
+      ...(signed.name === undefined
+        ? {}
+        : {
+            seat: {
+              name: signed.name,
+              until,
+              state: held ? seatState(held, now) : now > until ? "expired" : "open",
+              ...(held?.claim ? { claimer: held.claim.by } : {}),
+            },
+          }),
     });
   }
   inviteList.sort((a, b) => b.at - a.at);

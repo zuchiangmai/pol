@@ -14,10 +14,14 @@ import {
   parseHeld,
   retractPath,
   retractRecordsAtPath,
+  SEAT_CLAIM_TYPE,
+  seatDid,
+  seatOfDid,
+  seatsOf,
   type Unit,
   v02FromHeld,
 } from "@pol/app-kit";
-import type { BlobRef } from "@pol/zu";
+import { type BlobRef, INVITE_TYPE } from "@pol/zu";
 import {
   type CardRecord,
   Cards,
@@ -60,7 +64,7 @@ const EMPTY_STATE: GardenState = { latest: EMPTY_PATHS, versions: new Map() };
 function isRelevant(city: string, record: HeldRecord): boolean {
   const { to, type, by } = record.header;
   if (to !== city) return false;
-  if (type.startsWith("site/") || type.startsWith("garden/")) return true;
+  if (type.startsWith("site/") || type.startsWith("garden/") || type === INVITE_TYPE || type === SEAT_CLAIM_TYPE) return true;
   return type === "v02/link" && by === city;
 }
 
@@ -87,8 +91,10 @@ export function gardenUnit(city: string): Unit<GardenState, GardenSlice> {
       { to: city, type: "site/*", all: true },
       { to: city, type: "garden/*" },
       { to: city, by: city, type: "v02/link" },
+      { to: city, type: INVITE_TYPE },
+      { to: city, type: SEAT_CLAIM_TYPE },
     ],
-    version: 2,
+    version: 3,
     init: () => EMPTY_STATE,
     apply(state, record, draft) {
       if (!isRelevant(city, record)) return state;
@@ -109,19 +115,20 @@ export function gardenUnit(city: string): Unit<GardenState, GardenSlice> {
         .sort(byAtCid);
       const every = [...state.versions.values()].sort(byAtCid);
       const v02 = v02FromHeld(held, city);
+      const seats = seatsOf(held, city);
       const cards = v02
         .with(
           Cards,
-          parseHeld(held, Cards, city).filter((c) => c.key === "card"),
+          seats.with(parseHeld(held, Cards, city)).filter((c) => c.key === "card"),
         )
         .filter((c) => c.key === "card");
       const indexes = v02
         .with(
           Indexes,
-          parseHeld(every, Indexes, city).filter((i) => i.key === "site"),
+          seats.with(parseHeld(every, Indexes, city)).filter((i) => i.key === "site"),
         )
         .filter((i) => i.key === "site");
-      const pages = v02.with(Pages, parseHeld(every, Pages, city));
+      const pages = v02.with(Pages, seats.with(parseHeld(every, Pages, city)));
       const curations = parseHeld(held, Curations, city);
       const featuredRecords = parseHeld(held, Featured, city).filter((f) => f.key === "_config");
 
@@ -133,17 +140,22 @@ export function gardenUnit(city: string): Unit<GardenState, GardenSlice> {
       };
       const people = new Map<string, Building>();
       const of = (signer: string): Building => {
-        const did = v02.links.did(signer);
+        const did = seats.did(v02.links.did(signer));
         const had = people.get(did);
         if (had) return had;
         const made: Building = { card: undefined, indexes: [], pages: new Map(), curations: new Map() };
         people.set(did, made);
         return made;
       };
-      for (const c of cards) if (of(c.by).card === undefined) of(c.by).card = c;
+      const seated = (by: string): boolean => seatOfDid(by) !== undefined;
+      const ownFirst = <T extends Item<unknown>>(a: T, b: T): number => Number(seated(a.by)) - Number(seated(b.by));
+      for (const c of [...cards].sort(ownFirst)) if (of(c.by).card === undefined) of(c.by).card = c;
       const oldest = <T extends Item<unknown>>(a: T, b: T): number => a.at - b.at;
-      for (const i of [...indexes].sort(oldest)) of(i.by).indexes.push(i);
+      const ownSite = new Set(indexes.filter((i) => !seated(i.by)).map((i) => seats.did(v02.links.did(i.by))));
+      const counts = (by: string): boolean => !seated(by) || !ownSite.has(seats.did(by));
+      for (const i of [...indexes].sort(oldest)) if (counts(i.by)) of(i.by).indexes.push(i);
       for (const p of [...pages].sort(oldest)) {
+        if (!counts(p.by)) continue;
         const person = of(p.by);
         person.pages.set(p.key, [...(person.pages.get(p.key) ?? []), p]);
       }
@@ -160,6 +172,10 @@ export function gardenUnit(city: string): Unit<GardenState, GardenSlice> {
         if (had !== undefined && had >= n.at) continue;
         namedAt.set(did, n.at);
         names.set(did, n.key);
+      }
+      for (const seat of seats.list) {
+        const did = seats.did(seatDid(seat.cid));
+        if (!names.has(did) && ![...names.values()].includes(seat.name)) names.set(did, seat.name);
       }
       for (const did of people.keys()) {
         if (!names.has(did) && /^did:v02:[0-9a-f]{64}$/.test(did)) {

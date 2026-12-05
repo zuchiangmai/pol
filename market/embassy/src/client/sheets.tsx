@@ -333,11 +333,21 @@ function SeatSheet(s: SheetProps): ReactNode {
   const field = useRef<HTMLInputElement>(null);
   const go = async (): Promise<void> => {
     if (!name.trim()) {
-      say(t("Enter the invitee’s name first."));
+      say(t("Enter a name first."));
       field.current?.focus();
       return;
     }
-    await yes(() => props.seat(name.trim(), days ? Date.now() + days * 864e5 : FOREVER))();
+    let opened: { readonly key: string; readonly code: string } | undefined;
+    await yes(async () => {
+      opened = await props.seat(name.trim(), days ? Date.now() + days * 864e5 : FOREVER);
+    })();
+    if (opened)
+      s.open({
+        kind: "link",
+        title: `@${name.trim()}`,
+        url: inviteLink(props.origin(), s.c.id, opened.code, s.cityHandle),
+        key: opened.key,
+      });
   };
   return (
     <Frame t={t} title={t("Issue Reserved Visa")} close={close} busy={busy} err={err}>
@@ -345,16 +355,19 @@ function SeatSheet(s: SheetProps): ReactNode {
         ref={field}
         className="em-sheet-in"
         data-name=""
-        placeholder={t("Invitee’s name")}
-        maxLength={40}
+        placeholder={t("Reserved name")}
+        maxLength={32}
         autoComplete="off"
-        aria-label={t("Invitee’s name")}
+        autoCapitalize="none"
+        spellCheck={false}
+        aria-label={t("Reserved name")}
         value={name}
-        onChange={(e) => setName(e.target.value)}
+        onChange={(e) => setName(e.target.value.toLowerCase())}
         onKeyDown={(e) => {
           if (e.key === "Enter") void go();
         }}
       />
+      <p className="em-sheet-meta">{t("2 to 32 characters: lowercase letters, numbers and hyphens")}</p>
       <p className="em-sheet-meta">{t("Valid for")}</p>
       <div className="em-seg" data-d="">
         {DAYS.map(([d, label]) => (

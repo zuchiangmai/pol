@@ -2,10 +2,21 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Readable } from "node:stream";
+import {
+  reservedNameOf,
+  SEAT_CLAIM_TYPE,
+  type Seats,
+  seatDid,
+  seatKey,
+  seatOfDid,
+  seatPathOf,
+  seatsOf,
+  type V02Held,
+} from "@pol/app-kit/kinds";
 import { field, fields } from "@pol/boot/config";
 import { CORS, problem } from "@pol/boot/http";
 import type { PersonStore } from "@pol/host";
-import { Cid, decode, type Header, isDid } from "@pol/zu";
+import { Cid, decode, type Header, hasRole, INVITE_TYPE, isDid } from "@pol/zu";
 import type { Context } from "cordis";
 
 export const name = "garden";
@@ -128,22 +139,54 @@ export function apply(ctx: Context, config: Config): void {
   };
   const nowOf = (old: string): string => read().links.get(old) ?? `${STAND_IN}${old}`;
 
+  let seated: Seats | undefined;
+  const seats = (): Seats => {
+    if (seated) return seated;
+    const c = city();
+    const held: V02Held[] = [];
+    if (c !== undefined) {
+      for (const inv of ctx.cities.invitations(c)) {
+        if (reservedNameOf(inv.header.key) === undefined) continue;
+        const store = storage.existing(inv.header.by);
+        held.push({ cid: inv.cid, header: inv.header, body: store && bodyOf(store, inv.header) });
+      }
+      for (const store of storage.holders({ type: SEAT_CLAIM_TYPE, to: c }))
+        for (const { cid, header } of store.select({ type: SEAT_CLAIM_TYPE, to: c }))
+          held.push({ cid, header, body: bodyOf(store, header) });
+    }
+    seated = seatsOf(held, c ?? "");
+    return seated;
+  };
+
   const taken = (n: string): string | undefined => {
     const row = db.prepare("select did from names where name = ?").get(n);
     return row ? String(row.did) : undefined;
+  };
+  const tableName = (did: string): string | undefined => {
+    const row = db.prepare("select name from names where did = ?").get(did);
+    return row ? String(row.name) : undefined;
+  };
+  const reservedFor = (n: string): string | undefined => {
+    const s = seats().named(n);
+    if (!s) return undefined;
+    if (s.claim) return tableName(s.claim.by) === undefined ? s.claim.by : undefined;
+    return storage.now() <= s.until ? seatDid(s.cid) : undefined;
   };
   const holder = (n: string): string | undefined => {
     const had = taken(n);
     if (had !== undefined) return had;
     const old = v02Of(n);
-    return old === undefined ? undefined : nowOf(old);
+    return old === undefined ? reservedFor(n) : nowOf(old);
   };
   const nameOf = (did: string): string | undefined => {
-    const row = db.prepare("select name from names where did = ?").get(did);
-    if (row) return String(row.name);
+    const row = tableName(did);
+    if (row !== undefined) return row;
     const old = oldIdOf(did);
-    if (old === undefined) return undefined;
-    for (const [n, o] of read().names) if (o === old && taken(n) === undefined) return n;
+    if (old !== undefined) {
+      for (const [n, o] of read().names) if (o === old && taken(n) === undefined) return n;
+      return undefined;
+    }
+    for (const s of seats().list) if (taken(s.name) === undefined && reservedFor(s.name) === did) return s.name;
     return undefined;
   };
   const handle = (n: string): string | undefined => (config.domain === "" ? undefined : `${n}.${config.domain}`);
@@ -160,10 +203,33 @@ export function apply(ctx: Context, config: Config): void {
   const used = (did: string): number => ctx.records.recordBytes(did);
   const quotaOf = (did: string): number => (resident(did) ? config.quota : config.guestQuota);
 
+  const seatCheck = (header: Header): "bad" | "deny" | undefined => {
+    const c = city();
+    if (c === undefined || header.to !== c) return undefined;
+    if (header.type === INVITE_TYPE) {
+      const n = reservedNameOf(header.key);
+      if (n === undefined) return header.key.startsWith("seat:") ? "bad" : undefined;
+      if (RESERVED.has(n)) return "bad";
+      if (!hasRole(ctx.cities.state(c), header.by, "coordinator")) return "deny";
+      return holder(n) === undefined ? undefined : "deny";
+    }
+    if (header.type === SEAT_CLAIM_TYPE) {
+      const s = seats().seat(header.key);
+      return s && !s.claim && Number(header.at) <= s.until ? undefined : "deny";
+    }
+    const path = header.type.startsWith("site/") ? seatPathOf(header.key) : undefined;
+    if (!path) return undefined;
+    const s = seats().seat(path.seat);
+    return s && s.by === header.by && !s.claim && storage.now() <= s.until ? undefined : "deny";
+  };
+
   ctx.on("records/check", (header) => {
     if (header.body === null) return undefined;
     if (header.by === city()) return undefined;
     if (used(header.by) > quotaOf(header.by)) return "full";
+    if (header.type === SEAT_CLAIM_TYPE && header.to !== city()) return "deny";
+    const seat = seatCheck(header);
+    if (seat !== undefined) return seat;
     if (header.type !== NAME_TYPE) return undefined;
     if (header.to !== city()) return "deny";
     if (!NAME.test(header.key) || RESERVED.has(header.key)) return "bad";
@@ -175,6 +241,7 @@ export function apply(ctx: Context, config: Config): void {
 
   ctx.on("records/kept", (header) => {
     if ((header.type === NAME_TYPE || header.type === SITE_TYPE || header.type === LINK_TYPE) && header.by === city()) reading = undefined;
+    if ((header.type === INVITE_TYPE || header.type === SEAT_CLAIM_TYPE) && header.to === city()) seated = undefined;
     if (header.type !== NAME_TYPE || header.to !== city() || !NAME.test(header.key)) return;
     if (header.body === null) {
       if (taken(header.key) === header.by) release(header.key);
@@ -191,13 +258,28 @@ export function apply(ctx: Context, config: Config): void {
     if (h) ctx.did.handles.set(h, header.by);
   });
 
+  const seatIndexOf = (cid: string, c: string): Record<string, unknown> | undefined => {
+    const s = seats().seat(cid);
+    const store = s && storage.existing(s.by);
+    const rec = store?.atPath(SITE_TYPE, seatKey(cid, "site")).find((r) => r.header.to === c && r.header.by === s?.by);
+    if (!store || !rec || (s?.claim && Number(rec.header.at) > s.claim.at)) return undefined;
+    return bodyOf(store, rec.header) ?? {};
+  };
+
   const indexOf = (did: string): Record<string, unknown> | undefined => {
     const c = city();
     if (c === undefined) return undefined;
+    const seat = seatOfDid(did);
+    if (seat !== undefined) return seatIndexOf(seat, c);
     if (!did.startsWith(STAND_IN)) {
       const store = storage.existing(did);
       const own = store?.atPath("site/index", "site").find((r) => r.header.to === c && r.header.by === did);
       if (store && own) return bodyOf(store, own.header) ?? {};
+      for (const s of seats().list) {
+        if (s.claim?.by !== did) continue;
+        const got = seatIndexOf(s.cid, c);
+        if (got) return got;
+      }
     }
     const old = oldIdOf(did);
     return old === undefined ? undefined : read().sites.get(old);

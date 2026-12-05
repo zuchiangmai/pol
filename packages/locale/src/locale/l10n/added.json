@@ -3119,6 +3119,42 @@
     },
     {
       "s": "No name"
+    },
+    {
+      "s": "Enter a name first."
+    },
+    {
+      "s": "Reserved name"
+    },
+    {
+      "s": "2 to 32 characters: lowercase letters, numbers and hyphens"
+    },
+    {
+      "s": "Claimed by {name}"
+    },
+    {
+      "s": "Claimed",
+      "ctx": "Reserved visa status"
+    },
+    {
+      "s": "Expired",
+      "ctx": "Reserved visa status: it ran out unclaimed"
+    },
+    {
+      "s": "Waiting to be claimed",
+      "ctx": "Reserved visa status"
+    },
+    {
+      "s": "Only coordinators can issue reserved visas."
+    },
+    {
+      "s": "A name is 2 to 32 lowercase letters, numbers or hyphens."
+    },
+    {
+      "s": "Choose how long the visa is valid."
+    },
+    {
+      "s": "This name is already reserved."
     }
   ],
   "health": [
@@ -8977,6 +9013,15 @@
     {
       "s": "Working on",
       "ctx": "Profile card: what this person has been working on lately"
+    },
+    {
+      "s": "Name on the card"
+    },
+    {
+      "s": "Import Website"
+    },
+    {
+      "s": "Website imported"
     }
   ],
   "clock": [
@@ -12819,6 +12864,16 @@
     },
     {
       "s": "Not an invite code"
+    },
+    {
+      "s": "Reserved for you: @{name} and its garden"
+    },
+    {
+      "s": "Claim",
+      "ctx": "Button: take the name and garden a reserved visa keeps"
+    },
+    {
+      "s": "Claim, Keep @{name}"
     }
   ],
   "local": [

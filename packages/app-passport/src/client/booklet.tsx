@@ -176,7 +176,7 @@ export function PassportPage({
       key: p.city,
       name: p.name === "" ? p.city : p.name,
       old: p.kind === "past",
-      alert: p.kind === "held",
+      alert: p.kind === "held" || p.reserved !== undefined,
       node: (
         <Visa
           p={p}
@@ -708,6 +708,7 @@ function Visa({
       {lived && p.handle !== "" ? <p className="pf-hdl">@{p.handle}</p> : null}
       {lived ? <Span p={p} t={t} /> : null}
       {line !== "" ? <p className="pf-ln">{line}</p> : null}
+      {p.reserved !== undefined ? <p className="pf-ln">{t("Reserved for you: @{name} and its garden", { name: p.reserved })}</p> : null}
       {guest && inApp && (p.kind === "held" || p.kind === "visit") ? (
         <p className="pf-ln pf-bad">
           {t(
@@ -739,7 +740,18 @@ function Visa({
         </>
       ) : null}
       <div className="pf-foot">
-        {p.kind === "resident" ? (
+        {p.reserved !== undefined && !guest ? (
+          <>
+            <button type="button" className="pf-btn" disabled={p.busy} onClick={() => void claim(p.city)}>
+              {t("Claim", { $ctx: "Button: take the name and garden a reserved visa keeps" })}
+            </button>
+            {p.handle !== "" && p.handle !== p.reserved ? (
+              <button type="button" className="pf-btn pf-plain" disabled={p.busy} onClick={() => void claim(p.city, true)}>
+                {t("Claim, Keep @{name}", { name: p.handle })}
+              </button>
+            ) : null}
+          </>
+        ) : p.kind === "resident" ? (
           <button type="button" className="pf-btn" onClick={onShow}>
             {QR}
             {t("Show")}
