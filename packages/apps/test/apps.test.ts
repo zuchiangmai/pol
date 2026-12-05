@@ -631,7 +631,7 @@ test("the home's pages as the person edits them are kept with the desktop's orde
   const said = chosen();
   const home = {
     pages: [
-      { id: "events", widgets: ["events/next"], sizes: { "events/next": "medium" } },
+      { id: "events", widgets: ["events/next"], sizes: { "events/next": "medium" }, choices: { "events/next": "mine" } },
       { id: "mine", widgets: [], hidden: true as const },
     ],
   };
@@ -648,7 +648,7 @@ test("the home's pages as the person edits them are kept with the desktop's orde
   expect(apps.arrangement()).toMatchObject({ order: [b.id, a.id], home: { pages: [] } });
 });
 
-test("an arrangement read back keeps the home's pages that are pages, the sizes that are words and a page hidden only by true, and has none when it was kept without", () => {
+test("an arrangement read back keeps the home's pages that are pages, the sizes and choices that are words and a page hidden only by true, and has none when it was kept without", () => {
   expect(arrangedOf({ at: 1, order: ["a"] })).toEqual({ at: 1, order: ["a"] });
   expect(
     arrangedOf({
@@ -664,8 +664,13 @@ test("an arrangement read back keeps the home's pages that are pages, the sizes 
       order: [],
       home: {
         pages: [
-          { id: "share", widgets: ["archive/latest"], sizes: { "archive/latest": "row", "plaza/moments": 2 } },
-          { id: "city", widgets: [], sizes: { x: null }, hidden: true },
+          {
+            id: "share",
+            widgets: ["archive/latest"],
+            sizes: { "archive/latest": "row", "plaza/moments": 2 },
+            choices: { "archive/latest": "topic-1", "plaza/moments": false },
+          },
+          { id: "city", widgets: [], sizes: { x: null }, choices: "all", hidden: true },
           { id: "events", widgets: [], sizes: ["wide"], hidden: "yes" },
         ],
       },
@@ -675,7 +680,7 @@ test("an arrangement read back keeps the home's pages that are pages, the sizes 
     order: [],
     home: {
       pages: [
-        { id: "share", widgets: ["archive/latest"], sizes: { "archive/latest": "row" } },
+        { id: "share", widgets: ["archive/latest"], sizes: { "archive/latest": "row" }, choices: { "archive/latest": "topic-1" } },
         { id: "city", widgets: [], hidden: true },
         { id: "events", widgets: [] },
       ],

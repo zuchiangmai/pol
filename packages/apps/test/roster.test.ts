@@ -218,7 +218,7 @@ test("the home's pages as the person edited them go to their other devices with 
   const home = {
     pages: [
       { id: "share", widgets: ["plaza/moments"], sizes: { "plaza/moments": "wide" } },
-      { id: "mine", widgets: ["events/next"], hidden: true as const },
+      { id: "mine", widgets: ["events/next"], choices: { "events/next": "mine" }, hidden: true as const },
     ],
   };
   phone.arrange({ at: T + 1, order: [NOTES], home });
