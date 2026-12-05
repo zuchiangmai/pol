@@ -1,3 +1,5 @@
+import type { PolLoader } from "@pol/boot";
+import { field, fields } from "@pol/boot/config";
 import type { Context } from "cordis";
 import "./tokens.css";
 import { ART_SPRITE, ART_STYLE } from "./art.ts";
@@ -24,7 +26,7 @@ export interface ThemeSnapshot {
 export interface Theme {
   /** What the device keeps; the same across versions. */
   readonly id: string;
-  /** Where it stands among the themes offered: lower first. The first offered is the one in use until one is picked. */
+  /** Where it stands among the themes offered: lower first. With none picked and no default offered, the first offered is in use. */
   readonly order: number;
   /** What it is called, in the person's words now: a word or two, which `sketch` shows rather than explains. */
   readonly title: () => string;
@@ -48,7 +50,12 @@ export interface ThemeService {
   offer(theme: Theme): () => void;
   /** The themes offered, in their order; `theme/themes` says when one is offered or taken back. */
   themes(): readonly Theme[];
-  /** The ID of the theme in use: the one picked on this device while it is offered, else the first offered; "" with none; `theme/chosen` says when it turns. */
+  /**
+   * The ID of the theme in use: the one picked on this device, else the page's default (Config `default`). While the
+   * page's rows start it is that one even before its row offers it, so each row draws, or does not, what the page will
+   * show and no other theme is drawn and taken back meanwhile. Once they have started, it is that one while it is
+   * offered, else the first offered; "" with none. `theme/chosen` says when it turns.
+   */
   chosen(): string;
   /** Picks the theme in use on this device and keeps the pick; false, and nothing changes, for one not offered. */
   choose(id: string): boolean;
@@ -90,7 +97,14 @@ function elementOf(markup: string): Element {
   return document.adoptNode(parsed);
 }
 
-export function apply(ctx: Context): void {
+export interface ThemeConfig {
+  /** The theme in use on a device where none was picked, by its ID; empty: the first offered. */
+  readonly default: string;
+}
+
+export const Config = fields<ThemeConfig>({ default: field.string("") });
+
+export function apply(ctx: Context, config: ThemeConfig = { default: "" }): void {
   const page = typeof document === "undefined" ? undefined : document.documentElement;
   const media = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : undefined;
   const preferenceOf = (): ThemeSnapshot["preference"] => {
@@ -143,7 +157,14 @@ export function apply(ctx: Context): void {
     }
   })();
   let offered: readonly Theme[] = [];
-  const inUse = (): string => (offered.some((one) => one.id === picked) ? picked : (offered[0]?.id ?? ""));
+  const loader = ctx.get("loader") as PolLoader | undefined;
+  let started = loader === undefined;
+  const inUse = (): string => {
+    const wanted = picked || config.default;
+    if (!started && wanted !== "") return wanted;
+    if (offered.some((one) => one.id === wanted)) return wanted;
+    return offered[0]?.id ?? "";
+  };
   let using = inUse();
   const settle = (): void => {
     const next = inUse();
@@ -151,6 +172,18 @@ export function apply(ctx: Context): void {
     using = next;
     ctx.emit("theme/chosen", using);
   };
+
+  ctx.effect(() => {
+    let gone = false;
+    void loader?.await().then(() => {
+      if (gone) return;
+      started = true;
+      settle();
+    });
+    return () => {
+      gone = true;
+    };
+  }, "ui-theme.started");
 
   ctx.provide("theme", {
     getTheme: () => snapshot,

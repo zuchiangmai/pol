@@ -127,3 +127,89 @@ test("a theme picked earlier on this device is in use as soon as it is offered",
   await root.fiber.dispose();
   localStorage.removeItem(theme.PICKED);
 });
+
+function starting(): { root: Context; start: () => void } {
+  const root = new Context();
+  let start = (): void => {};
+  const started = new Promise<void>((resolve) => {
+    start = resolve;
+  });
+  root.provide("loader");
+  root.set("loader", { await: () => started });
+  return { root, start };
+}
+
+async function watched(config: theme.ThemeConfig) {
+  const { root, start } = starting();
+  const row = root.plugin(theme, config);
+  await row;
+  const service = root.get("theme");
+  const chosen: string[] = [];
+  root.on("theme/chosen", (id) => void chosen.push(id));
+  return { root, row, start, service, chosen };
+}
+
+test("while the page's rows start, the default is in use before its row offers it, so a theme offered sooner is not drawn meanwhile", async () => {
+  systemScheme(false);
+  localStorage.removeItem(theme.PICKED);
+  const { root, start, service, chosen } = await watched({ default: "cards" });
+  expect(service?.chosen()).toBe("cards");
+  service?.offer(offered("classic", 10));
+  expect(service?.chosen()).toBe("cards");
+  service?.offer(offered("cards", 0));
+  start();
+  await settled();
+  expect(service?.chosen()).toBe("cards");
+  expect(chosen).toEqual([]);
+  await root.fiber.dispose();
+});
+
+test("a theme picked on this device is in use from the start, before its row offers it", async () => {
+  systemScheme(false);
+  localStorage.setItem(theme.PICKED, "now");
+  const { root, start, service, chosen } = await watched({ default: "cards" });
+  expect(service?.chosen()).toBe("now");
+  service?.offer(offered("cards", 0));
+  service?.offer(offered("now", 20));
+  start();
+  await settled();
+  expect(service?.chosen()).toBe("now");
+  expect(chosen).toEqual([]);
+  await root.fiber.dispose();
+  localStorage.removeItem(theme.PICKED);
+});
+
+test("once the rows have started, a pick no row offered gives way to the default, and a default none offered to the first offered", async () => {
+  systemScheme(false);
+  localStorage.setItem(theme.PICKED, "gone");
+  const picked = await watched({ default: "cards" });
+  picked.service?.offer(offered("classic", 10));
+  picked.service?.offer(offered("cards", 0));
+  expect(picked.service?.chosen()).toBe("gone");
+  picked.start();
+  await settled();
+  expect(picked.chosen).toEqual(["cards"]);
+  await picked.root.fiber.dispose();
+
+  localStorage.removeItem(theme.PICKED);
+  const missing = await watched({ default: "elsewhere" });
+  missing.service?.offer(offered("now", 20));
+  missing.service?.offer(offered("classic", 10));
+  missing.start();
+  await settled();
+  expect(missing.chosen).toEqual(["classic"]);
+  await missing.root.fiber.dispose();
+});
+
+test("with no default the first offered is in use as before, and a row that goes before the rows have started says nothing after", async () => {
+  systemScheme(false);
+  localStorage.removeItem(theme.PICKED);
+  const { root, row, start, service, chosen } = await watched({ default: "" });
+  service?.offer(offered("classic", 10));
+  expect(service?.chosen()).toBe("classic");
+  await row.dispose();
+  start();
+  await settled();
+  expect(chosen).toEqual(["classic"]);
+  await root.fiber.dispose();
+});
