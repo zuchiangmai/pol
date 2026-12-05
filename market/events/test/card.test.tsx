@@ -11,7 +11,9 @@ import { person, rec } from "./screens/data.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
-const { EventsCard, EventsFeatured, featuredEvent, nextEvents, rowState } = await import("../src/client/card.tsx");
+const { EventsCard, EventsFeatured, EventsSeasons, featuredEvent, nextEvents, rowState, SEASON_TILES, shownSeasons } = await import(
+  "../src/client/card.tsx"
+);
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -320,4 +322,44 @@ test("with no event to come 下一场 still draws, says so, and leads to all eve
   act(() => root?.unmount());
   const unread = draw(EventsFeatured, snapOf([], { loaded: false }));
   expect(text(unread, ".ev-w-none")).toBe("");
+});
+
+const DAY = 24 * HOUR;
+const season = (key: string, title: string, start: number, days: number, over: Partial<Ev> = {}): Ev =>
+  ev(key, title, start, { kind: "season", end: start + days * DAY, ...over });
+
+test("主题季 shows the city's Seasons that are not over, the first to start before the others, four at most", () => {
+  const on = season("on", "Opening", NOW - 20 * DAY, 50);
+  const later = ["a", "b", "c", "d"].map((k, i) => season(k, k, NOW + (i + 1) * 10 * DAY, 30));
+  const world = worldOf([
+    ...later.toReversed(),
+    on,
+    season("done", "Done", NOW - 60 * DAY, 30),
+    season("off", "Off", NOW + DAY, 30, { state: "cancelled" }),
+    season("else", "Else", NOW + DAY, 30, { polis: "did:zu:else" }),
+    ev("plain", "Plain", NOW + HOUR),
+  ]);
+  expect(shownSeasons(world, city, NOW).map((e) => e.title)).toEqual(["Opening", "a", "b", "c"]);
+  expect(shownSeasons(world, city, NOW)).toHaveLength(SEASON_TILES);
+});
+
+test("主题季 draws each Season's cover, name, days and events, marks the one on now, and leads to its page", () => {
+  const on = season("on", "ETHChiangmai Opening", NOW - 20 * DAY, 50, { cover: "bafy", coverType: "image/jpeg" });
+  const next = season("next", "Longevity Month", NOW + 10 * DAY, 30);
+  const box = draw(
+    EventsSeasons,
+    snapOf([on, next, ev("talk", "Talk", NOW + HOUR, { season: on.id }), ev("walk", "Walk", NOW + 2 * HOUR, { season: on.id })]),
+    { bafy: "blob:season" },
+  );
+  expect(texts(box, ".ev-w-name")).toEqual(["ETHChiangmai Opening", "Longevity Month"]);
+  const meta = texts(box, ".ev-w-meta");
+  expect(meta[0]).toMatch(new RegExp(`${t("{n, plural, one {# event} other {# events}}", { n: 2 })}$`));
+  expect(meta[1]).toMatch(new RegExp(`${t("{n, plural, one {# event} other {# events}}", { n: 0 })}$`));
+  expect(box.querySelector(".ev-w-season .ev-w-img")?.getAttribute("src")).toBe("blob:season");
+  expect(texts(box, ".ev-w-season-on")).toEqual([t("Happening now")]);
+  const links = [...box.querySelectorAll(".ev-w-season")].map((a) => a.getAttribute("href"));
+  expect(links.every((href) => href?.startsWith("/events/"))).toBe(true);
+  act(() => root?.unmount());
+  const none = draw(EventsSeasons, snapOf([ev("plain", "Plain", NOW + HOUR)]));
+  expect(text(none, ".ev-w-none")).toBe(t("No Seasons on now or coming"));
 });

@@ -5,6 +5,7 @@ import { type ReactNode, useMemo } from "react";
 import type { Ev, EvCity, EventsSnap } from "../model.ts";
 import { coverOf, evSlug } from "./kit.ts";
 import { clock, dayLabel, inCity, isHost, over, phase, tally, wall, wallFmt, weekday } from "./lib/ev.ts";
+import { eventsIn, seasonSpan, seasonsOf } from "./lib/season.ts";
 import "./card.css";
 
 /** What the events' widgets on the home read: the events this device knows of and the minute. */
@@ -152,6 +153,56 @@ function Cover({ e, useFile }: { readonly e: Ev; readonly useFile: Props["useFil
   const c = coverOf(e);
   if (c && "cid" in c) return <KeptCover cid={c.cid} type={c.type} useFile={useFile} />;
   return <CoverImage src={c && "url" in c ? c.url : ""} />;
+}
+
+/** How many Seasons 主题季 shows at most; a narrower card shows fewer. */
+export const SEASON_TILES = 4;
+
+/** The Seasons 主题季 shows: the city's that are not over, the one starting first before the others, four at most. */
+export function shownSeasons(world: ReadonlyMap<string, Ev>, city: EvCity | null, now: number): readonly Ev[] {
+  return seasonsOf({ world, city })
+    .filter((e) => !over(e, now))
+    .slice(0, SEASON_TILES);
+}
+
+export function EventsSeasons({ mark, name, useEvents, useClock, useFile, t }: Props): ReactNode {
+  const world = useEvents((snap) => snap.world);
+  const city = useEvents((snap) => snap.city);
+  const loaded = useEvents((snap) => snap.loaded);
+  const now = useClock((n) => n);
+  const list = useMemo(() => shownSeasons(world, city, now), [world, city, now]);
+  const head = <DeskHead mark={mark} name={name} href="/events" />;
+  if (list.length === 0) {
+    return (
+      <DeskCard>
+        {head}
+        <p className="ev-w-none">{loaded ? t("No Seasons on now or coming") : null}</p>
+      </DeskCard>
+    );
+  }
+  return (
+    <DeskCard>
+      {head}
+      <div className="ev-w-seasons">
+        {list.map((e) => {
+          const on = phase(e, now);
+          const count = t("{n, plural, one {# event} other {# events}}", { n: eventsIn({ world, city }, e.id).length });
+          return (
+            <a key={e.id} className="ev-w-season" href={`/events/${evSlug({ world }, e)}`}>
+              <span className="ev-w-season-cover">
+                <Cover e={e} useFile={useFile} />
+                {on === "live" || on === "due" ? <span className="ev-w-season-on">{t("Happening now")}</span> : null}
+              </span>
+              <span className="ev-w-what">
+                <span className="ev-w-name">{e.title || t("No name")}</span>
+                <span className="ev-w-meta">{`${seasonSpan(e)} · ${count}`}</span>
+              </span>
+            </a>
+          );
+        })}
+      </div>
+    </DeskCard>
+  );
 }
 
 function Stat({ label, n, due = false }: { readonly label: string; readonly n: number; readonly due?: boolean }): ReactNode {
