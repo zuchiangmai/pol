@@ -1,5 +1,5 @@
 import type { ArcAuto, Archive, Chan } from "../../model.ts";
-import { wall, zoneOk } from "./ev.ts";
+import { byDay, zoneOk } from "./ev.ts";
 import { onShelf } from "./shelf.ts";
 
 type Seen = Pick<Archive, "chans" | "here">;
@@ -17,18 +17,7 @@ export function autoEventsOf(w: Seen, chosen: ReadonlySet<string>, typed: string
 }
 
 /** The listed events by the day they start on (`YYYY-MM-DD` in each event's own zone), each day's in the order they start. */
-export function autoDaysOf(list: readonly Chan[]): Map<string, Chan[]> {
-  const days = new Map<string, Chan[]>();
-  for (const c of list) {
-    if (!c.ev) continue;
-    const key = wall(c.ev.start, c.ev.tz).key;
-    const day = days.get(key);
-    if (day) day.push(c);
-    else days.set(key, [c]);
-  }
-  for (const day of days.values()) day.sort((a, b) => (a.ev?.start ?? 0) - (b.ev?.start ?? 0) || (a.id < b.id ? -1 : 1));
-  return days;
-}
+export const autoDaysOf = (list: readonly Chan[]): Map<string, Chan[]> => byDay(list, (c) => c.ev);
 
 /** The zone the sheet's calendar is drawn in: the first listed event's, when Intl knows it. */
 export const autoZoneOf = (list: readonly Chan[]): string | undefined => list.map((c) => c.ev?.tz).find(zoneOk);

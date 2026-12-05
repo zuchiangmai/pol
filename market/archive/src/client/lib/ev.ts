@@ -85,3 +85,25 @@ export function openDay(days: Iterable<string>, today: string): string | undefin
   }
   return past ?? next;
 }
+
+type Start = { readonly start: number; readonly tz?: string | undefined };
+
+/** What starts, by the day it starts on (`YYYY-MM-DD` in its own zone), each day's in the order they start; those with no start are left out. */
+export function byDay<X extends { readonly id: string }>(list: readonly X[], when: (x: X) => Start | undefined): Map<string, X[]> {
+  const days = new Map<string, { x: X; at: number }[]>();
+  for (const x of list) {
+    const w = when(x);
+    if (!w) continue;
+    const key = wall(w.start, w.tz).key;
+    const day = days.get(key);
+    if (day) day.push({ x, at: w.start });
+    else days.set(key, [{ x, at: w.start }]);
+  }
+  const out = new Map<string, X[]>();
+  for (const [key, day] of days)
+    out.set(
+      key,
+      day.sort((a, b) => a.at - b.at || (a.x.id < b.x.id ? -1 : 1)).map((d) => d.x),
+    );
+  return out;
+}

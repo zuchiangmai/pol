@@ -1,13 +1,11 @@
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
-import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@pol/ui-kit/select";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Switch } from "@pol/ui-kit/switch";
 import { FileText, Film, ImageIcon, Link as LinkIcon, Paperclip, Type, X } from "lucide-react";
 import {
   type ClipboardEvent,
   type DragEvent,
-  Fragment,
   type KeyboardEvent,
   type ReactNode,
   useCallback,
@@ -18,6 +16,7 @@ import {
   useState,
 } from "react";
 import type { ArcDest } from "../model.ts";
+import { DestPick } from "./dest-pick.tsx";
 import type { DeckBuildInput, T } from "./face.ts";
 import {
   addable,
@@ -105,13 +104,6 @@ const groupName = (k: GroupKey, t: T): string =>
     text: t("Text", { $ctx: "Add items: group title in the tray" }),
     dup: t("Already in the Archive", { $ctx: "Add items: group title in the tray" }),
   })[k];
-const dayOf = (at: number, tz?: string): string => {
-  try {
-    return fmt.dateTime(at, { month: "short", day: "numeric", ...(tz ? { timeZone: tz } : {}) });
-  } catch {
-    return fmt.dateTime(at, { month: "short", day: "numeric" });
-  }
-};
 const fileLine = (f?: File): string => {
   if (!f) return "";
   const ext = (f.name.match(/\.([^.]+)$/)?.[1] || "").toUpperCase();
@@ -508,33 +500,19 @@ export function AddSheet({
             <span className="aa-dest-l" id="aa-dest-l">
               {t("Add to")}
             </span>
-            <Select
+            <DestPick
+              ref={destBox}
+              options={options}
               value={dest}
-              onValueChange={(v) => {
+              onPick={(v) => {
                 setDest(v);
                 setWarn(false);
               }}
               disabled={!!run}
-            >
-              <SelectTrigger ref={destBox} className="aa-sel" aria-labelledby="aa-dest-l" aria-invalid={warn && !dest ? true : undefined}>
-                <SelectValue placeholder={t("Choose an event or collection")} />
-              </SelectTrigger>
-              <SelectContent>
-                {options.map((o, i) => (
-                  <Fragment key={o.id}>
-                    {i && o.kind === "topic" && options[i - 1]?.kind === "event" ? <SelectSeparator /> : null}
-                    <SelectItem
-                      value={o.id}
-                      hint={
-                        o.kind === "event" && o.start ? dayOf(o.start, o.tz) : t("Collection", { $ctx: "Kind: this one is a collection" })
-                      }
-                    >
-                      {o.title || t("No name")}
-                    </SelectItem>
-                  </Fragment>
-                ))}
-              </SelectContent>
-            </Select>
+              invalid={warn && !dest}
+              labelledBy="aa-dest-l"
+              t={t}
+            />
             {warn && !dest ? (
               <span className="aa-warn" role="alert">
                 {t("Choose an event or collection first.")}
