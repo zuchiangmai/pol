@@ -1,6 +1,5 @@
 import type { TranscriptSeg } from "@pol/app-kit";
 
-/** A captions file read as a transcript: its sentences, and the speakers named in it by their `sp`. */
 interface ReadCaptions {
   readonly segs: readonly TranscriptSeg[];
   readonly speakers: readonly { readonly sp: string; readonly name: string }[];
