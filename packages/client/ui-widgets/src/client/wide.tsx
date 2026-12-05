@@ -6,6 +6,7 @@ import { screensOf } from "../home.ts";
 import { AddTile, AppTile, Library, usePager } from "./app-tiles.tsx";
 import { useArrange } from "./drag.ts";
 import { DeskFrame, type DeskProps, HomeCard, type HomeProps, pageTitle, useHomeEdit, useShown, useTurnToPage } from "./page.tsx";
+import { useMouseHold } from "./press.ts";
 import { DOCK_APPS, SHELF_GRID } from "./wide-shelves.ts";
 import "./wide.css";
 
@@ -73,6 +74,7 @@ function Shelves({
   const tile = (app: HomeApp): ReactNode => (
     <AppTile key={app.id} app={app} useLooks={useLooks} useTile={useTile} openApp={openApp} warmApp={warmApp} activateApp={activateApp} />
   );
+  const held = useMouseHold(edit.begin, () => signed && !edit.editing);
   const target = screens[at]?.page ?? "city";
   const pageMenu: readonly ContextMenuEntry[] = [
     {
@@ -108,7 +110,7 @@ function Shelves({
       <div className="shelves" ref={hold} onScroll={turned}>
         {screens.map((screen, n) => (
           <ContextMenu key={screen.key} entries={pageMenu} disabled={!signed}>
-            <section className="shelf" aria-label={named(n + 1, pageTitle(screen.page, t))}>
+            <section className="shelf" aria-label={named(n + 1, pageTitle(screen.page, t))} {...held}>
               {screen.widgets.length > 0 ? (
                 <div className="shelf-grid">
                   {screen.widgets.map((widget) => (
