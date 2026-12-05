@@ -17,7 +17,7 @@ import { strip } from "./lib/strip.ts";
 import { buildStaticPreview, guessMime, readZip } from "./lib/zip.ts";
 import { GardenPage } from "./page.tsx";
 import { type ReadFace, ReadPage } from "./read.tsx";
-import { type SeatFace, SeatGarden } from "./seat.tsx";
+import { type WhoGardenFace, WhoGardenHosted, WhoGardenPage } from "./who.tsx";
 
 export const inject = ["slots", "model.garden"];
 
@@ -479,7 +479,7 @@ export function apply(ctx: Context): void {
     ),
   );
 
-  const seatFace: SeatFace = {
+  const whoFace: WhoGardenFace = {
     hooks: { garden: model.sources.garden },
     async importSite(seat) {
       const list = await pick(".zip,.html,.htm,application/zip,text/html", false);
@@ -488,8 +488,11 @@ export function apply(ctx: Context): void {
     },
     nameCard: said.seatCard,
   };
-  ctx.slots.inject("embassy.seat", () =>
-    ctx.slots.register({ name: "embassy.seat", id: "garden", order: 0, locale: "garden", inject: () => seatFace }, SeatGarden),
+  ctx.slots.inject("who.page", () =>
+    ctx.slots.register({ name: "who.page", id: "garden", order: 0, locale: "garden", inject: () => whoFace }, WhoGardenPage),
+  );
+  ctx.slots.inject("who.hosted", () =>
+    ctx.slots.register({ name: "who.hosted", id: "garden", order: 0, locale: "garden", inject: () => whoFace }, WhoGardenHosted),
   );
 
   const cardFace: GardenCardFace = { hooks: { garden: model.sources.garden, now: minute(ctx) } };

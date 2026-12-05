@@ -1,24 +1,26 @@
-import { seatDid } from "@pol/app-kit";
 import type { EntryProps, Source } from "@pol/ui";
+import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useState } from "react";
 import type { Garden } from "../model.ts";
-import "./seat.css";
+import "./who.css";
 
-/** What 花园 gives its entry in 大使馆's reserved visa rows. */
-export interface SeatFace {
+/** What 花园 gives its entries in who's person detail. */
+export interface WhoGardenFace {
   readonly hooks: { readonly garden: Source<Garden> };
-  /** Asks for a .zip or an .html file and publishes it as the visa's garden site. */
+  /** Asks for a .zip or an .html file and deploys it as an open reserved visa's personal page. */
   importSite(seat: string): Promise<void>;
   nameCard(seat: string, name: string): Promise<void>;
 }
 
-type Props = EntryProps<"embassy.seat", SeatFace, never, "garden">;
+type PageProps = EntryProps<"who.page", WhoGardenFace, never, "garden">;
+type HostedProps = EntryProps<"who.hosted", WhoGardenFace, never, "garden">;
 
-/** The garden of an open reserved visa, as its issuer fills it before anyone claims it: the card's name and a website. */
-export function SeatGarden({ seat, name, useGarden, importSite, nameCard, t }: Props): ReactNode {
-  const view = useGarden((g) => g.people.get(seatDid(seat)));
+/** A person's personal page as who shows it; for an open visa the viewer may fill, its card name and deploy button. */
+export function WhoGardenPage({ did, handle, seat, useGarden, importSite, nameCard, t }: PageProps): ReactNode {
+  const view = useGarden((g) => g.people.get(did));
   const kept = view?.card?.body.name ?? "";
+  const hosted = view?.hosted;
   const [typed, setTyped] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -34,38 +36,75 @@ export function SeatGarden({ seat, name, useGarden, importSite, nameCard, t }: P
       setBusy(false);
     }
   };
-  const hasSite = view?.plots.get("") === "static";
   return (
-    <span className="gd-seat">
-      <input
-        className="ui-field-box gd-seat-name"
-        aria-label={t("Name on the card")}
-        placeholder={name}
-        maxLength={40}
-        value={shown}
-        disabled={busy}
-        onChange={(e) => setTyped(e.target.value)}
-      />
-      {typed !== null && typed.trim() !== "" && typed.trim() !== kept ? (
-        <Button
-          disabled={busy}
-          onClick={run(async () => {
-            await nameCard(seat, typed);
-            setTyped(null);
-          })}
-        >
-          {t("Save")}
-        </Button>
+    <div className="gd-who">
+      <dl className="gd-who-facts">
+        {seat === undefined ? (
+          <>
+            <dt>{t("Name on the card")}</dt>
+            <dd>{kept || "—"}</dd>
+          </>
+        ) : null}
+        <dt>{t("Published", { $ctx: "Row name: whether this person's personal page is published" })}</dt>
+        <dd>{hosted ? t("Yes") : t("No")}</dd>
+        {hosted ? (
+          <>
+            <dt>{t("Pages")}</dt>
+            <dd>{fmt.number(hosted.pages)}</dd>
+            <dt>{t("Last updated")}</dt>
+            <dd>{fmt.date(hosted.at)}</dd>
+          </>
+        ) : null}
+      </dl>
+      {handle ? (
+        <a className="gd-who-link" href={`/@${handle}`} target="_blank" rel="noopener">
+          /@{handle}
+        </a>
       ) : null}
-      <Button disabled={busy} onClick={run(() => importSite(seat))}>
-        {t("Import Website")}
-      </Button>
-      {hasSite ? <span className="gd-seat-m">{t("Website imported")}</span> : null}
-      {err ? (
-        <span className="gd-seat-m" role="alert">
-          {err}
-        </span>
-      ) : null}
-    </span>
+      {seat === undefined ? null : (
+        <div className="gd-who-edit">
+          <input
+            className="ui-field-box gd-who-name"
+            aria-label={t("Name on the card")}
+            placeholder={t("Name on the card")}
+            maxLength={40}
+            value={shown}
+            disabled={busy}
+            onChange={(e) => setTyped(e.target.value)}
+          />
+          {typed !== null && typed.trim() !== "" && typed.trim() !== kept ? (
+            <Button
+              disabled={busy}
+              onClick={run(async () => {
+                await nameCard(seat, typed);
+                setTyped(null);
+              })}
+            >
+              {t("Save")}
+            </Button>
+          ) : null}
+          <Button disabled={busy} onClick={run(() => importSite(seat))}>
+            {t("Deploy Personal Page")}
+          </Button>
+          {err ? (
+            <span className="gd-who-m" role="alert">
+              {err}
+            </span>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What the city hosts of a person's personal page: its files and their size. */
+export function WhoGardenHosted({ did, useGarden, t }: HostedProps): ReactNode {
+  const hosted = useGarden((g) => g.people.get(did)?.hosted);
+  if (!hosted) return <p className="gd-who-m">{t("No personal page hosted")}</p>;
+  return (
+    <dl className="gd-who-facts">
+      <dt>{t("Site files")}</dt>
+      <dd>{t("{n, plural, one {# file} other {# files}} · {size}", { n: hosted.files, size: fmt.bytes(hosted.bytes) })}</dd>
+    </dl>
   );
 }

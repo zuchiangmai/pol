@@ -15,7 +15,7 @@ import * as client from "../src/client/index.ts";
 import { ReadPage } from "../src/client/read.tsx";
 import { SitePage } from "../src/client/site.tsx";
 import * as garden from "../src/index.ts";
-import type { Draft, GardenModel, Opened, Published } from "../src/model.ts";
+import type { Draft, Garden, GardenModel, Opened, Published } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 import { faceOf } from "./screens/draw.tsx";
 
@@ -294,7 +294,7 @@ test("ReadPage renders an exhibit from local projection immediately without flas
         sub="ada"
         open={() => never}
         useFile={(cid) => (cid ? `blob:${cid}` : undefined)}
-        useGarden={(sel) => sel({ exhibits: [EXHIBIT], me: data.ME, read: true })}
+        useGarden={(sel) => sel({ exhibits: [EXHIBIT], me: data.ME, read: true, people: new Map() })}
         t={(s) => s}
       />,
     ),
@@ -304,5 +304,32 @@ test("ReadPage renders an exhibit from local projection immediately without flas
   expect(host.querySelector(".dr-read-page .dr-article")?.textContent).toContain("种豆子");
   expect(host.querySelector('.dr-cover img[src*="blob:"]')).not.toBeNull();
 
+  act(() => reactRoot.unmount());
+});
+
+test("ReadPage opens the garden again once the city's records arrive, instead of staying empty", async () => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const reactRoot = createRoot(host);
+  const site = data.SITE;
+  const open = vi.fn(async (): Promise<Opened> => ({ owner: "did:zu:ada", site: null }));
+  let people: Garden["people"] = new Map();
+  const draw = (): void =>
+    reactRoot.render(
+      <ReadPage
+        sub="ada"
+        open={open}
+        useFile={() => undefined}
+        useGarden={(sel) => sel({ exhibits: [], me: "", read: true, people })}
+        t={(s) => s}
+      />,
+    );
+  await act(async () => draw());
+  expect(host.textContent).toContain("Nothing in this garden yet");
+  open.mockImplementation(async () => ({ owner: "did:zu:ada", site }));
+  people = new Map(people);
+  await act(async () => draw());
+  expect(open).toHaveBeenCalledTimes(2);
+  expect(host.textContent).not.toContain("Nothing in this garden yet");
   act(() => reactRoot.unmount());
 });

@@ -9,13 +9,15 @@ declare module "cordis" {
 declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
   interface SlotMap {
     "garden.card": { kind: "list"; scope: "root"; owner: { readonly did: string } };
-    "embassy.seat": { kind: "list"; scope: "root"; owner: EmbassySeatOwner };
+    "who.page": { kind: "list"; scope: "root"; owner: WhoGardenOwner };
+    "who.hosted": { kind: "list"; scope: "root"; owner: WhoGardenOwner };
   }
 }
 
-interface EmbassySeatOwner {
-  readonly seat: string;
-  readonly name: string;
+interface WhoGardenOwner {
+  readonly did: string;
+  readonly handle: string;
+  readonly seat?: string;
 }
 
 /** A run of text with one style (V0.2 lib/garden.js). Styles are written only when true. */
@@ -363,6 +365,16 @@ export interface GardenView {
   /** Plots (sites) under the person and the kind of each; "" is the garden itself. */
   readonly plots: ReadonlyMap<string, "garden" | "static">;
   readonly hidden?: Tree | null;
+  /** What the city hosts of the published site: when it was published, its pages, and its files and their bytes. */
+  readonly hosted?: HostedSite;
+}
+
+/** The figures of a published site, as its index says. */
+export interface HostedSite {
+  readonly at: number;
+  readonly pages: number;
+  readonly files: number;
+  readonly bytes: number;
 }
 
 /** Who a name in /@name is. */
@@ -487,9 +499,9 @@ export interface GardenModel {
   fillCard(id: string, url: string, again?: boolean): Promise<void>;
   imageFrom(url: string): Promise<{ readonly src: string; readonly w: number; readonly h: number }>;
   uploadSite(files: readonly SiteFile[], plot?: string): Promise<void>;
-  /** Publishes a static site to an open reserved visa's garden (`seat`: the visa's invitation CID); only its issuer may. */
+  /** Publishes a static site to an open reserved visa's garden (`seat`: the visa's invitation CID); its issuer, or a coordinator when the host lets coordinators. */
   seatSite(seat: string, files: readonly SiteFile[]): Promise<void>;
-  /** Names the card of an open reserved visa's garden; only its issuer may. */
+  /** Names the card of an open reserved visa's garden; its issuer, or a coordinator when the host lets coordinators. */
   seatCard(seat: string, name: string): Promise<void>;
 
   open(name: string, versionId?: string): Promise<Opened>;
