@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Allowance, Running, type Who } from "@pol/svc-kit";
+import { memoryQuota, Running, type Who } from "@pol/svc-kit";
 import { afterEach, expect, test } from "vitest";
 import {
   type AdapterEnv,
@@ -20,6 +20,7 @@ import {
   threadsAdapter,
   xAdapter,
 } from "../src/social.ts";
+import { dayMeter } from "./meter.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -123,9 +124,11 @@ test("host inbox caches replies, deduplicates concurrent fetches, tracks X since
     creds,
     queue,
     replySync,
-    allowance: new Allowance(86_400_000, () => clock),
-    perDay: 50,
-    cityPerDay: 500,
+    meter: dayMeter(
+      memoryQuota(() => clock),
+      50,
+      500,
+    ),
     running: new Running(4),
     is,
     who: "resident",
@@ -262,9 +265,11 @@ test("429 rate-limit backoff and unreachable host preserve cached replies and su
     creds,
     queue,
     replySync,
-    allowance: new Allowance(86_400_000, () => clock),
-    perDay: 50,
-    cityPerDay: 500,
+    meter: dayMeter(
+      memoryQuota(() => clock),
+      50,
+      500,
+    ),
     running: new Running(4),
     is: (asker) => asker === ADA,
     who: "resident",

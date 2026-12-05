@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { descriptions } from "@pol/contract/svc/social";
-import { Allowance, Running } from "@pol/svc-kit";
+import { memoryQuota, Running } from "@pol/svc-kit";
 import { afterEach, expect, test } from "vitest";
 import {
   type AdapterEnv,
@@ -17,6 +17,7 @@ import {
   socialPlatformProvider,
   xAdapter,
 } from "../src/social.ts";
+import { dayMeter } from "./meter.ts";
 
 const CITY = "did:zu:city";
 const COORD = "did:zu:coord";
@@ -77,9 +78,11 @@ test("coordinator generates a one-time X Connect Link, link previews do not burn
     adapter: x,
     creds,
     queue,
-    allowance: new Allowance(86_400_000, () => clock),
-    perDay: 10,
-    cityPerDay: 100,
+    meter: dayMeter(
+      memoryQuota(() => clock),
+      10,
+      100,
+    ),
     running: new Running(4),
     is: (asker, who) => (who === "coordinator" ? asker === COORD : asker === COORD || asker === RESIDENT),
     who: "resident",
@@ -192,9 +195,11 @@ test("Bluesky one-time Connect Link accepts form POST once and binds under city 
     adapter: bsky,
     creds,
     queue,
-    allowance: new Allowance(86_400_000, () => clock),
-    perDay: 10,
-    cityPerDay: 100,
+    meter: dayMeter(
+      memoryQuota(() => clock),
+      10,
+      100,
+    ),
     running: new Running(4),
     is: (asker, who) => (who === "coordinator" ? asker === COORD : true),
     who: "resident",

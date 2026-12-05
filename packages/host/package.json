@@ -11,6 +11,7 @@
     "./cities": "./src/plugins/cities.ts",
     "./did": "./src/plugins/did.ts",
     "./http": "./src/plugins/http.ts",
+    "./quota": "./src/plugins/quota.ts",
     "./records": "./src/plugins/records.ts",
     "./registry": "./src/plugins/registry.ts",
     "./sync": "./src/plugins/sync.ts"

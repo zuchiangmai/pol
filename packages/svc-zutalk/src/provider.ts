@@ -3,22 +3,23 @@ import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readSync, 
 import { join } from "node:path";
 import type { Storage } from "@pol/host";
 import {
-  Allowance,
   asArray,
   asFailure,
   asObject,
   type CityServiceHub,
   type KeyState,
+  type Meter,
+  memoryQuota,
   type Provider,
   provider,
   Running,
   SvcFailure,
-  type UsageBook,
   type Who,
 } from "@pol/svc-kit";
 import { Cid, decode, resolvePath, type Value, type ValueMap } from "@pol/zu";
 import { description } from "./contract.ts";
 import { type ActiveGrantPurse, LedgerBook, nextUtcMidnightMs, nextUtcMonthMs } from "./ledger.ts";
+import { registerZutalkMeters } from "./meters.ts";
 import {
   generateTitlesWithAi,
   mintSonioxKeys,
@@ -87,7 +88,10 @@ export interface ZutalkProviderOptions {
   readonly sttKeys: KeyState;
   readonly aiKeys: KeyState;
   readonly hub?: CityServiceHub;
-  readonly usage?: UsageBook;
+  /** The money ledger; one in `<root>/zutalk/` when absent. */
+  readonly ledger?: LedgerBook;
+  /** ZuTalk's meters in the city's quota ledger: its month of money, and its live captions and AI calls a day; in memory when absent. */
+  readonly meters?: ZutalkMeters;
   is(asker: string | undefined, who: Who): boolean;
   maySignGrant(by: string, at: number): boolean;
   readonly now?: () => number;
@@ -245,6 +249,29 @@ function safeKey(city: string): string {
   return encodeURIComponent(city);
 }
 
+/** ZuTalk's meters: `money` is kept by its own ledger (an adapter), `soniox` and `ai` count in the city's ledger. */
+export interface ZutalkMeters {
+  readonly money: Meter;
+  readonly soniox: Meter;
+  readonly ai: Meter;
+}
+
+/** ZuTalk's money ledger of `city` in `<root>/zutalk/<city>-ledger.json`. */
+export function zutalkLedger(
+  storage: Storage,
+  city: string,
+  config: Pick<ZutalkServiceConfig, "microsPerSecond" | "maxOpenLanes">,
+  now: () => number = Date.now,
+  warn?: (message: string) => void,
+): LedgerBook {
+  return new LedgerBook(join(storage.root, "zutalk", `${safeKey(city)}-ledger.json`), {
+    microsPerSecond: config.microsPerSecond,
+    maxOpenLanes: config.maxOpenLanes,
+    now,
+    ...(warn ? { warn } : {}),
+  });
+}
+
 /** Builds the `zutalk` provider for `zu-svc`, exposing `idle()` for deterministic test draining. */
 export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle(): Promise<void> } {
   const { config, storage, city, sttKeys, aiKeys, is } = opts;
@@ -252,44 +279,16 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
   const fetcher = opts.fetcher ?? fetch;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
 
-  const ledgerPath = join(storage.root, "zutalk", `${safeKey(city)}-ledger.json`);
   const tmpDir = join(storage.root, "zutalk-tmp");
-  const ledger = new LedgerBook(ledgerPath, {
-    microsPerSecond: config.microsPerSecond,
-    maxOpenLanes: config.maxOpenLanes,
-    now,
-    ...(opts.warn ? { warn: opts.warn } : {}),
-  });
+  const ledger = opts.ledger ?? zutalkLedger(storage, city, config, now, opts.warn);
+  const meters =
+    opts.meters ??
+    registerZutalkMeters({ meter: (spec) => memoryQuota(now).register(spec).meter }, config, ledger, (t) =>
+      collectActiveGrants(storage, city, opts.maySignGrant, t),
+    );
 
-  const sonioxDay = new Allowance(86_400_000, now, opts.usage && { book: opts.usage, name: "soniox-day" });
-  const aiDay = new Allowance(86_400_000, now, opts.usage && { book: opts.usage, name: "ai-day" });
-  const memSonioxUsed = new Map<string, { win: number; count: number }>();
-  const memAiUsed = new Map<string, { win: number; count: number }>();
   const mintGate = new Running(config.maxMintConcurrency);
   const aiGate = new Running(config.maxAiRunning);
-
-  const noteUsed = (map: Map<string, { win: number; count: number }>, asker: string, nowMs: number) => {
-    const win = Math.floor(nowMs / 86_400_000);
-    const prev = map.get(asker);
-    map.set(asker, { win, count: prev && prev.win === win ? prev.count + 1 : 1 });
-  };
-
-  const giveBackUsed = (map: Map<string, { win: number; count: number }>, asker: string, nowMs: number) => {
-    const win = Math.floor(nowMs / 86_400_000);
-    const prev = map.get(asker);
-    if (prev && prev.win === win && prev.count > 0) {
-      map.set(asker, { win, count: prev.count - 1 });
-    }
-  };
-
-  const readUsed = (bookName: string, map: Map<string, { win: number; count: number }>, asker: string, nowMs: number): number => {
-    const win = Math.floor(nowMs / 86_400_000);
-    if (opts.usage) {
-      return opts.usage.load(bookName, win).get(`p:${asker}`) ?? 0;
-    }
-    const prev = map.get(asker);
-    return prev && prev.win === win ? prev.count : 0;
-  };
 
   const jobs = new Map<string, UploadJob>();
   const work = new Set<Promise<void>>();
@@ -340,17 +339,17 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
         asker,
         isResident,
         grants,
-        residentMonthlyMicros: config.residentMonthlyMicros,
+        residentMonthlyMicros: meters.money.perPerson(),
         nowMs,
       }),
     };
   };
 
   const dailyReport = (asker: string, nowMs: number) => ({
-    sonioxUsed: readUsed("soniox-day", memSonioxUsed, asker, nowMs),
-    sonioxLimit: config.sonioxPerDay,
-    aiUsed: readUsed("ai-day", memAiUsed, asker, nowMs),
-    aiLimit: config.aiPerDay,
+    sonioxUsed: meters.soniox.used(asker),
+    sonioxLimit: meters.soniox.limit(asker),
+    aiUsed: meters.ai.used(asker),
+    aiLimit: meters.ai.limit(asker),
     resetsAt: nextUtcMidnightMs(nowMs),
   });
 
@@ -391,13 +390,13 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
         const allActiveGrants = collectActiveGrants(storage, city, opts.maySignGrant, nowMs);
         const snap = ledger.overview({
           allActiveGrants,
-          residentMonthlyMicros: config.residentMonthlyMicros,
+          residentMonthlyMicros: meters.money.perPerson(),
           nowMs,
         });
         return {
           sttReady: hasStt(),
           aiReady: hasAi(),
-          residentMonthlyMicros: config.residentMonthlyMicros,
+          residentMonthlyMicros: meters.money.perPerson(),
           microsPerSecond: config.microsPerSecond,
           asyncMicrosPerSecond: config.asyncMicrosPerSecond,
           monthResetsAt: snap.monthResetsAt,
@@ -425,10 +424,9 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
         const isResident = is(asker, "resident");
         const grants = collectActiveGrants(storage, city, opts.maySignGrant, nowMs, asker);
 
-        const sonioxTakers = [[`p:${asker}`, config.sonioxPerDay] as const, ["city", config.citySonioxPerDay] as const];
         if (sessionArg === undefined) {
           try {
-            sonioxDay.check(1, ...sonioxTakers);
+            meters.soniox.check(asker);
           } catch {
             throw new SvcFailure("quota", "daily live caption limit reached");
           }
@@ -442,7 +440,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
                   asker,
                   isResident,
                   grants,
-                  residentMonthlyMicros: config.residentMonthlyMicros,
+                  residentMonthlyMicros: meters.money.perPerson(),
                   lanes,
                   count,
                   warm,
@@ -453,7 +451,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
                   sessionId: sessionArg,
                   isResident,
                   grants,
-                  residentMonthlyMicros: config.residentMonthlyMicros,
+                  residentMonthlyMicros: meters.money.perPerson(),
                   count,
                   nowMs,
                 });
@@ -480,8 +478,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
           }
 
           if (sessionArg === undefined) {
-            sonioxDay.take(...sonioxTakers);
-            noteUsed(memSonioxUsed, asker, nowMs);
+            meters.soniox.take(asker);
           }
 
           return {
@@ -505,9 +502,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
         const res = ledger.settleSession(asker, sessionId, usedSeconds, nowMs);
         if (!res.ok) throw new SvcFailure("gone");
         if (res.refundDailyCount && Math.floor(nowMs / 86_400_000) === res.sessionDay) {
-          const sonioxTakers = [[`p:${asker}`, config.sonioxPerDay] as const, ["city", config.citySonioxPerDay] as const];
-          sonioxDay.giveBack(1, ...sonioxTakers);
-          giveBackUsed(memSonioxUsed, asker, nowMs);
+          meters.soniox.giveBack(asker, 1);
         }
         const bal = balanceOf(asker, nowMs);
         return {
@@ -526,7 +521,6 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
         if (!chunk) throw new SvcFailure("bad", "missing audio chunk");
         if (chunk.byteLength > MAX_UPLOAD_CHUNK_BYTES) throw new SvcFailure("big", "upload chunk exceeds limit");
 
-        const sonioxTakers = [[`p:${asker}`, config.sonioxPerDay] as const, ["city", config.citySonioxPerDay] as const];
         const jobIdArg = typeof input.job === "string" && input.job.trim() !== "" ? input.job.trim() : undefined;
         let job: UploadJob;
 
@@ -534,7 +528,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
           if (runningAsyncFor(asker)) throw new SvcFailure("busy", "another transcription of yours is still running");
           if (runningAsyncCount() >= config.maxAsyncRunning) throw new SvcFailure("busy", "transcription service is busy");
           try {
-            sonioxDay.check(1, ...sonioxTakers);
+            meters.soniox.check(asker);
           } catch {
             throw new SvcFailure("quota", "daily transcription limit reached");
           }
@@ -575,7 +569,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
             throw new SvcFailure("bad", "recording audio is empty");
           }
           try {
-            sonioxDay.check(1, ...sonioxTakers);
+            meters.soniox.check(asker);
           } catch {
             rmSync(job.wavPath, { force: true });
             jobs.delete(job.id);
@@ -585,7 +579,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
           const isResident = is(asker, "resident");
           const grants = collectActiveGrants(storage, city, opts.maySignGrant, nowMs, asker);
           const receipt = ledger.chargeAsync(
-            { asker, isResident, grants, residentMonthlyMicros: config.residentMonthlyMicros, nowMs },
+            { asker, isResident, grants, residentMonthlyMicros: meters.money.perPerson(), nowMs },
             audioSeconds,
             config.asyncMicrosPerSecond,
           );
@@ -594,8 +588,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
             jobs.delete(job.id);
             throw new SvcFailure("quota", "no quota remains for transcription");
           }
-          sonioxDay.take(...sonioxTakers);
-          noteUsed(memSonioxUsed, asker, nowMs);
+          meters.soniox.take(asker);
 
           job.started = true;
           const model =
@@ -632,8 +625,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
                 ledger.refundAsync(asker, receipt);
                 const failNow = now();
                 if (Math.floor(failNow / 86_400_000) === startedDay) {
-                  sonioxDay.giveBack(1, ...sonioxTakers);
-                  giveBackUsed(memSonioxUsed, asker, failNow);
+                  meters.soniox.giveBack(asker, 1);
                 }
                 target.failed = asFailure(err, sttKeys).message;
               },
@@ -673,9 +665,8 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
         const maxMs = Number(input.maxMs ?? 0);
         if (!Number.isFinite(maxMs) || maxMs < 0) throw new SvcFailure("bad", "invalid maxMs");
 
-        const takers = [[`p:${asker}`, config.aiPerDay] as const, ["city", config.cityAiPerDay] as const];
         try {
-          aiDay.check(1, ...takers);
+          meters.ai.check(asker);
         } catch {
           throw new SvcFailure("quota", "daily AI title limit reached");
         }
@@ -699,8 +690,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
               },
             );
             const doneMs = now();
-            aiDay.take(...takers);
-            noteUsed(memAiUsed, asker, doneMs);
+            meters.ai.take(asker);
             ledger.noteAiCall(asker, doneMs);
             return out;
           } catch (err) {
@@ -762,9 +752,8 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
           }
         }
 
-        const takers = [[`p:${asker}`, config.aiPerDay] as const, ["city", config.cityAiPerDay] as const];
         try {
-          aiDay.check(1, ...takers);
+          meters.ai.check(asker);
         } catch {
           throw new SvcFailure("quota", "daily translation limit reached");
         }
@@ -792,8 +781,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
               },
             );
             const doneMs = now();
-            aiDay.take(...takers);
-            noteUsed(memAiUsed, asker, doneMs);
+            meters.ai.take(asker);
             ledger.noteAiCall(asker, doneMs);
             return out;
           } catch (err) {

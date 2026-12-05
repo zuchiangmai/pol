@@ -3,8 +3,9 @@ import { join } from "node:path";
 import { ConfigIssue, field, fields } from "@pol/boot/config";
 import type { Storage } from "@pol/host";
 import type {} from "@pol/host/cities";
+import type {} from "@pol/host/quota";
 import type {} from "@pol/host/records";
-import { CityServiceHub, cityKeys, followKey, isWho, KeyState, operatedCity, readKey, usageBook, whoField } from "@pol/svc-kit";
+import { CityServiceHub, cityKeys, followKey, isWho, KeyState, operatedCity, readKey, whoField } from "@pol/svc-kit";
 import { Cid, decode, hasRole, heldAt, type Json, resolvePath, toJson, type Value, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { description } from "./contract.ts";
@@ -19,11 +20,14 @@ import {
   nextUtcMonthMs,
   type RecipientUsageView,
 } from "./ledger.ts";
+import { moneySource, registerZutalkMeters, TALK_GRANT_TYPE } from "./meters.ts";
 import {
   activeGrantMicrosFor,
   collectActiveGrants,
+  type ZutalkMeters,
   type ZutalkProviderOptions,
   type ZutalkServiceConfig,
+  zutalkLedger,
   zutalkProvider,
 } from "./provider.ts";
 
@@ -34,15 +38,27 @@ export type {
   CityOverviewReport,
   GrantBalanceView,
   RecipientUsageView,
+  ZutalkMeters,
   ZutalkProviderOptions,
   ZutalkServiceConfig,
 };
-export { activeGrantMicrosFor, collectActiveGrants, description, LedgerBook, nextUtcMidnightMs, nextUtcMonthMs, zutalkProvider };
+export {
+  activeGrantMicrosFor,
+  collectActiveGrants,
+  description,
+  LedgerBook,
+  moneySource,
+  nextUtcMidnightMs,
+  nextUtcMonthMs,
+  registerZutalkMeters,
+  zutalkLedger,
+  zutalkProvider,
+};
 
 export const name = "zutalk";
-export const inject = ["svc", "cities", "records"];
+export const inject = ["svc", "cities", "records", "quota"];
 
-export const GRANT_TYPE = "talk/grant";
+export const GRANT_TYPE = TALK_GRANT_TYPE;
 
 /** Configuration schema for `@pol/svc-zutalk`. */
 export type Config = ZutalkServiceConfig;
@@ -368,8 +384,6 @@ export function apply(ctx: Context, config: Config): void {
   const { storage } = ctx.records;
   const root = storage.root;
   const logger = ctx.logger(name);
-  const usage = usageBook(root, city, name);
-  ctx.effect(() => () => usage.close(), "zutalk.usage");
 
   const store = cityKeys(root, city);
   const sttKeys = bindCityKey(ctx, store, "stt", config.sonioxKeyEnv);
@@ -396,6 +410,9 @@ export function apply(ctx: Context, config: Config): void {
     return heldAt(ctx.cities.terms(city), by, "coordinator", at);
   };
 
+  const ledger = zutalkLedger(storage, city, config, Date.now, (msg) => logger.warn(msg));
+  const meters = registerZutalkMeters(ctx.quota, config, ledger, (now) => collectActiveGrants(storage, city, maySignGrant, now));
+
   ctx.svc.provide(
     city,
     zutalkProvider({
@@ -405,7 +422,8 @@ export function apply(ctx: Context, config: Config): void {
       sttKeys,
       aiKeys,
       hub,
-      usage,
+      ledger,
+      meters,
       is: (asker, who) => isWho(ctx, city, asker, who),
       maySignGrant,
       warn: (msg) => logger.warn(msg),

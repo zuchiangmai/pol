@@ -4,8 +4,8 @@ import { Readable } from "node:stream";
 import { field, fields } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/stt";
 import type {} from "@pol/host";
+import type {} from "@pol/host/quota";
 import {
-  Allowance,
   asArray,
   asFailure,
   asObject,
@@ -17,6 +17,8 @@ import {
   type KeyStore,
   keyCalls,
   keyWards,
+  type Meter,
+  type MeterSpec,
   operatedCity,
   type Prober,
   type Provider,
@@ -27,8 +29,6 @@ import {
   resolveSttChain,
   SvcFailure,
   timedFetch,
-  type UsageBook,
-  usageBook,
   type Who,
   watchKey,
   whoField,
@@ -37,7 +37,7 @@ import { Cid, RAW } from "@pol/zu";
 import type { Context } from "cordis";
 
 export const name = "stt";
-export const inject = ["svc", "cities", "records"];
+export const inject = ["svc", "cities", "records", "quota"];
 
 export interface Config {
   readonly base: string;
@@ -46,8 +46,14 @@ export interface Config {
   readonly who: Who;
   /** The languages the provider listens for when a call names none. */
   readonly langs: readonly string[];
-  readonly perDay: number;
-  readonly cityPerDay: number;
+  /** Seconds of audio a person may have transcribed a UTC day before grants; a coordinator may change it in 额度. */
+  readonly secondsPerDay: number;
+  /** Seconds of audio the whole city may have transcribed a UTC day. */
+  readonly citySecondsPerDay: number;
+  /** What a second of audio costs at the provider, in micro-dollars: Soniox's async list price. */
+  readonly microsPerSecond: number;
+  /** Seconds counted for a recording whose provider gave no times. */
+  readonly untimedSeconds: number;
   /** Recordings being transcribed at once for the whole city. */
   readonly running: number;
   /** The largest recording, in bytes. */
@@ -67,8 +73,10 @@ export const Config = fields<Config>({
   keyEnv: field.string("SONIOX_API_KEY"),
   who: whoField("resident"),
   langs: field.strings(["zh", "en"]),
-  perDay: field.integer(0, 100_000, 40),
-  cityPerDay: field.integer(0, 1_000_000, 200),
+  secondsPerDay: field.integer(0, 100_000_000, 3_600),
+  citySecondsPerDay: field.integer(0, 1_000_000_000, 36_000),
+  microsPerSecond: field.integer(0, 1_000_000, 28),
+  untimedSeconds: field.integer(1, 86_400, 60),
   running: field.integer(1, 100, 4),
   maxBytes: field.integer(1, 2_000_000_000, 100 * 1024 * 1024),
   waitMs: field.integer(1_000, 86_400_000, 1_800_000),
@@ -380,8 +388,8 @@ export interface SttOptions {
   transcriber: Transcriber;
   /** A blob the host holds, opened and not read yet; undefined when it holds none. */
   open(cid: Cid): Promise<HeldAudio | undefined>;
-  /** Where the uses are counted on disk, so a quota holds across a restart (svc-kit usage.ts); in memory only without one. */
-  usage?: UsageBook;
+  /** The person's and the city's seconds of the day, in the city's quota ledger. */
+  meter: Meter;
   is(asker: string | undefined, who: Who): boolean;
   now?: () => number;
   /** Where the city's own key is kept; without one, the `key` call is refused. */
@@ -390,6 +398,27 @@ export interface SttOptions {
   probe?: () => Promise<void>;
   /** Says who changed the city's key, for the city's log. */
   noted?: (by: string, on: boolean) => void;
+}
+
+/** Seconds of audio a transcript covers: the end of its last token, rounded up; `untimed` when the provider gave no times. */
+export function secondsOf(tokens: readonly Token[], untimed: number): number {
+  let end = 0;
+  for (const t of tokens) end = Math.max(end, t.end);
+  return end > 0 ? Math.ceil(end / 1000) : untimed;
+}
+
+/** The meter of the stt service: seconds of audio a day, for a person and for the city. */
+export function sttMeter(config: Config): MeterSpec {
+  return {
+    service: name,
+    id: "audio",
+    label: "Transcription",
+    unit: "seconds",
+    window: "day",
+    perPerson: config.secondsPerDay,
+    perCity: config.citySecondsPerDay,
+    costMicrosPerUnit: config.microsPerSecond,
+  };
 }
 
 /** The text of a list of tokens: the pieces joined, as the provider spaced them. */
@@ -404,7 +433,6 @@ export function textOf(tokens: readonly Token[]): string {
 export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void> } {
   const { config, keys, hub, transcriber, is } = opts;
   const now = opts.now ?? Date.now;
-  const day = new Allowance(86_400_000, now, opts.usage && { book: opts.usage, name: "day" });
   const jobs = new Map<string, Job>();
   const work = new Set<Promise<void>>();
   const routedTarget = () => (hub ? resolveSttChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] : undefined);
@@ -455,8 +483,7 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
         if (bytes !== undefined && bytes.length > config.maxBytes) throw big();
         if (runningFor(asker)) throw new SvcFailure("busy", "your last recording is still being transcribed; wait for it");
         if (running() >= config.running) throw new SvcFailure("busy", "this service is busy; try again shortly");
-        const takers = [[`p:${asker}`, config.perDay] as const, ["city", config.cityPerDay] as const];
-        day.check(1, ...takers);
+        opts.meter.check(asker, 1);
 
         const id = randomBytes(12).toString("hex");
         const job: Job = { asker, done: false, at: now() };
@@ -467,7 +494,6 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
           if (!audio) throw new SvcFailure("gone");
           if (audio.size === 0) throw new SvcFailure("bad", "the recording is empty");
           if (audio.size > config.maxBytes) throw big();
-          day.take(...takers);
         } catch (err) {
           jobs.delete(id);
           await audio?.close();
@@ -482,6 +508,7 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
             (tokens) => {
               if (usesPrimarySoniox) keys.worked();
               job.tokens = tokens;
+              opts.meter.add(asker, secondsOf(tokens, config.untimedSeconds));
             },
             (err: unknown) => {
               job.failed = asFailure(err, usesPrimarySoniox ? keys : undefined).message;
@@ -511,8 +538,7 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
 export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
   const root = ctx.records.storage.root;
-  const usage = usageBook(root, city, name);
-  ctx.effect(() => () => usage.close(), "stt usage");
+  const meter = ctx.quota.meter(sttMeter(config));
   const { keys, store, probe } = watchKey(ctx, name, {
     keyEnv: config.keyEnv,
     probeMs: config.probeMs,
@@ -561,7 +587,7 @@ export function apply(ctx: Context, config: Config): void {
         const held = await ctx.records.openBlob(cid);
         return held && fileAudio(held);
       },
-      usage,
+      meter,
       is: (asker, who) => isWho(ctx, city, asker, who),
       store,
       probe: () => probe.now(),
