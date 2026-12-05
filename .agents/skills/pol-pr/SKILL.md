@@ -1,11 +1,11 @@
 ---
 name: pol-pr
-description: Prepare, verify, and open a pull request for pol following CONTRIBUTING.md, then hand straight on to pol-merge. Use when a task's change is finished and verified, when asked to create or open a PR, submit changes, or check whether a branch is PR-ready.
+description: Prepare, verify, and open a pull request for pol following AGENTS.md, then hand straight on to pol-merge. Use when a task's change is finished and verified, when asked to create or open a PR, submit changes, or check whether a branch is PR-ready.
 ---
 
 # Open a pull request (`pol-pr`)
 
-Follow [CONTRIBUTING.md](../../../CONTRIBUTING.md) as the authoritative policy, and its section "From Change to Preview" for the end-to-end workflow. Once your change is finished and `npm run verify` passes locally, open the PR without asking, then proceed immediately to [pol-merge](../pol-merge/SKILL.md) to wait for CI and merge it yourself (owner policy, 2026-11-26). Never push directly to `main`.
+Follow [AGENTS.md](../../../AGENTS.md) as the authoritative policy. Once your change is finished and `npm run verify` passes locally, open the PR without asking, then proceed immediately to [pol-merge](../pol-merge/SKILL.md) to wait for CI and merge it yourself (owner policy, 2026-11-26). Never push directly to `main`.
 
 ## 1. Preflight checks
 
@@ -16,15 +16,12 @@ Run these checks before drafting the PR:
    - Run `git status -sb` and `git diff --stat origin/main...HEAD`.
    - Confirm you are on a feature branch (not `main`) and the working tree is clean (or ready to commit).
    - Confirm the branch solves **one focused problem**. Flag unrelated refactors or undiscussed kernel/architecture changes (`packages/zu`, `packages/boot`, `packages/contract`, sandbox/grant rules).
-2. **Package versions & changelogs**:
-   - Confirm the branch changes no package's `version` and no `CHANGELOG.md` under `apps/*`, `packages/*`, or `market/*` (`git diff --stat origin/main...HEAD -- '*CHANGELOG.md'` prints nothing). Parallel PRs that edit them conflict with each other, and the workshop detects new app versions by bundle CID rather than semver.
-   - The repo owner bumps versions and writes changelog entries at release time; branch commits and the merge commit on `main` record each change.
-3. **Ratchet & commit hygiene**:
+2. **Release hygiene & ratchet**:
+   - `npm run check:commits` mechanically enforces English-only commit messages and rejects edits to existing package `version` fields or `CHANGELOG.md` files (the repo owner handles versions and changelogs at release time).
    - Confirm none of `scripts/check-*-exempt.json` grew.
-   - Confirm every commit ahead of `origin/main` has an English-only commit message.
-4. **Full regression gate**:
+3. **Full regression gate**:
    - Run `npm run verify` and confirm exit code `0`. Fix any failure before proceeding; never bypass or weaken checks.
-5. **Evidence check**:
+4. **Evidence check**:
    - Verify regression tests cover the change (including an offline/local-first case for new user-facing writes or flows).
    - If UI changed, inspect it in a real browser and document what you observed in `Verification` (widths, light and dark themes, routes, timings). Attach before/after screenshots on GitHub when possible; if your environment cannot upload media, note that in the PR—it does not block merging. Never commit PR-only screenshots into git.
 

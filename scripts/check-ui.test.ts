@@ -324,12 +324,14 @@ test("bare-han and untranslated-en enforce wrapped JSX strings and English pack 
   ).toEqual([]);
 });
 
-const SAMPLE_TOKENS = `:root {
-  --ui-bg: #f7f6f2;
-  --ui-raised: #ffffff;
-  --ui-ink: #14202b;
-  --ui-muted: #5f6b75;
-  --ui-accent: #2e6fa6;
+const SAMPLE_TOKENS = `@layer tokens {
+  :root {
+    --ui-bg: #f7f6f2;
+    --ui-raised: #ffffff;
+    --ui-ink: #14202b;
+    --ui-muted: #5f6b75;
+    --ui-accent: #2e6fa6;
+  }
 }`;
 
 test("undefined-ui-var flags undefined --ui-* tokens across client CSS while allowing tokens.css, local declarations, comments, and health", () => {
@@ -638,4 +640,24 @@ test("auditEnglishPack enforces English webmanifests and Service.about coverage 
       [],
     ),
   ).toEqual([]);
+});
+
+test("enforces @layer on canonical shared stylesheets and unlayered CSS in workshop apps", () => {
+  expect(
+    check(
+      repo(
+        {
+          "packages/client/ui-theme/src/tokens.css": ":root { --ui-ink: #14202b; }",
+          "packages/client/ui-kit/src/kiln.css": ".kiln { color: var(--ui-ink); }",
+          "market/board/src/client/board.css": "@layer parts { .board { color: var(--ui-ink); } }",
+        },
+        [],
+      ),
+      [],
+    ),
+  ).toEqual([
+    expect.stringMatching(/^packages\/client\/ui-theme\/src\/tokens\.css: unlayered-shared-css \(standard 28\)/),
+    expect.stringMatching(/^packages\/client\/ui-kit\/src\/kiln\.css: unlayered-shared-css \(standard 28\)/),
+    expect.stringMatching(/^market\/board\/src\/client\/board\.css: layered-app-css \(standard 28\)/),
+  ]);
 });

@@ -368,8 +368,30 @@ export function auditCssTokens(root: string, before: readonly CssExempt[] | unde
   const globalDefined = loadGlobalTokens(root);
   const actualCounts = new Map<string, number>();
 
+  const SHARED_LAYERED_SHEETS = [
+    TOKENS_FILE,
+    "packages/client/ui-kit/src/kiln.css",
+    "packages/client/ui-layout/src/client/base.css",
+    "packages/client/ui-layout/src/client/shell.css",
+  ];
+  for (const shared of SHARED_LAYERED_SHEETS) {
+    const abs = join(root, shared);
+    if (!statSync(abs, { throwIfNoEntry: false })?.isFile()) continue;
+    const text = readFileSync(abs, "utf8");
+    if (!/@layer\b/.test(text)) {
+      problems.push(
+        `${shared}: unlayered-shared-css (standard 28): canonical shared stylesheet must declare @layer so package styles override deterministically — Fix: declare '@layer tokens, base, v02, parts;' and wrap shared rules in a layer`,
+      );
+    }
+  }
+
   for (const file of clientCssFiles(root)) {
     const text = readFileSync(join(root, file), "utf8");
+    if (/^market\/[^/]+\/src\/client\//.test(file) && /@layer\b/.test(text)) {
+      problems.push(
+        `${file}: layered-app-css (standard 28): workshop app stylesheet must stay unlayered so it overrides shared layers deterministically — Fix: remove @layer from ${file}`,
+      );
+    }
     const checks: readonly (readonly [CssRuleId, readonly CssHit[]])[] = [
       ["undefined-ui-var", findUndefinedUiVars(text, globalDefined)],
       ...(file === TOKENS_FILE ? [] : ([["raw-css-color", findRawCssColors(text)]] as const)),

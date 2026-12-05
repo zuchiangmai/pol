@@ -295,42 +295,6 @@ export function checkDocs(root: string): DocProblem[] {
     }
   }
 
-  const agentsPath = join(root, "AGENTS.md");
-  const contributingPath = join(root, "CONTRIBUTING.md");
-  const archPath = join(root, "ARCHITECTURE.md");
-  const pkgPath = join(root, "package.json");
-  const agentsText = statSync(agentsPath, { throwIfNoEntry: false })?.isFile() ? readFileSync(agentsPath, "utf8") : "";
-  const contributingText = statSync(contributingPath, { throwIfNoEntry: false })?.isFile() ? readFileSync(contributingPath, "utf8") : "";
-  const archText = statSync(archPath, { throwIfNoEntry: false })?.isFile() ? readFileSync(archPath, "utf8") : "";
-
-  const scriptsDir = join(root, "scripts");
-  if (statSync(scriptsDir, { throwIfNoEntry: false })?.isDirectory()) {
-    for (const name of readdirSync(scriptsDir).sort()) {
-      if (!/^check-.*-exempt\.json$/.test(name)) continue;
-      const rel = `scripts/${name}`;
-      if (agentsText !== "" && !agentsText.includes(rel)) {
-        problems.push({
-          rule: "doc-set-sync",
-          file: "AGENTS.md",
-          line: 1,
-          col: 1,
-          message: `exemption ratchet '${rel}' is missing from AGENTS.md`,
-          fix: `List '${rel}' among the monotonic exemption files in AGENTS.md.`,
-        });
-      }
-      if (contributingText !== "" && !contributingText.includes(rel)) {
-        problems.push({
-          rule: "doc-set-sync",
-          file: "CONTRIBUTING.md",
-          line: 1,
-          col: 1,
-          message: `exemption ratchet '${rel}' is missing from CONTRIBUTING.md`,
-          fix: `List '${rel}' among the monotonic exemption files in CONTRIBUTING.md.`,
-        });
-      }
-    }
-  }
-
   const skillsDir = join(root, ".agents/skills");
   if (statSync(skillsDir, { throwIfNoEntry: false })?.isDirectory()) {
     for (const dirName of readdirSync(skillsDir).sort()) {
@@ -371,19 +335,10 @@ export function checkDocs(root: string): DocProblem[] {
           });
         }
       }
-      if (contributingText !== "" && !contributingText.includes(dirName)) {
-        problems.push({
-          rule: "doc-set-sync",
-          file: "CONTRIBUTING.md",
-          line: 1,
-          col: 1,
-          message: `workflow skill '${dirName}' is not listed in CONTRIBUTING.md`,
-          fix: `Add '${dirName}' (.agents/skills/${dirName}/SKILL.md) to the Agent skills section of CONTRIBUTING.md.`,
-        });
-      }
     }
   }
 
+  const pkgPath = join(root, "package.json");
   if (statSync(pkgPath, { throwIfNoEntry: false })?.isFile()) {
     const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { scripts?: Readonly<Record<string, string>> };
     const scripts = pkg.scripts ?? {};
@@ -398,16 +353,6 @@ export function checkDocs(root: string): DocProblem[] {
           col: 1,
           message: `gate script '${key}' is not wired into 'verify:static'`,
           fix: `Add '&& npm run ${key}' to 'verify:static' in package.json.`,
-        });
-      }
-      if (archText !== "" && !archText.includes(`npm run ${key}`)) {
-        problems.push({
-          rule: "doc-set-sync",
-          file: "ARCHITECTURE.md",
-          line: 1,
-          col: 1,
-          message: `gate script 'npm run ${key}' is missing from ARCHITECTURE.md Automated gates`,
-          fix: `Add a row for 'npm run ${key}' to the Automated gates table in ARCHITECTURE.md.`,
         });
       }
     }

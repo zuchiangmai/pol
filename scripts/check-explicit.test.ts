@@ -97,17 +97,24 @@ describe("explicitness matchers", () => {
     expect(isUnitCheckedInTests("const x = demoUnit(); checkUnit(otherUnit(), []);", "demoUnit")).toBe(false);
   });
 
-  test("detects ambient fetch, indexedDB, document, and navigator.storage while ignoring types, properties, and local bindings", () => {
+  test("detects ambient browser/clock/random globals while ignoring types, properties, and local bindings", () => {
     const violations = findMarketAmbientAccess(`
       export async function bad() {
         await fetch("https://evil.example");
         indexedDB.open("pol");
         const title = document.title;
         await navigator.storage.getDirectory();
+        localStorage.getItem("k");
+        sessionStorage.setItem("k", "v");
+        crypto.randomUUID();
+        setTimeout(() => {}, 10);
+        setInterval(() => {}, 10);
+        const now = Date.now();
+        const r = Math.random();
         const f = globalThis["fetch"];
-        const { indexedDB: idb } = window;
+        const { indexedDB: idb, localStorage: ls } = window;
         const { storage } = globalThis.navigator;
-        return [title, f, idb, storage];
+        return [title, now, r, f, idb, ls, storage];
       }
     `);
     expect(violations.map((v) => v.target)).toEqual([
@@ -115,18 +122,26 @@ describe("explicitness matchers", () => {
       "indexedDB",
       "document",
       "navigator.storage",
+      "localStorage",
+      "sessionStorage",
+      "crypto",
+      "setTimeout",
+      "setInterval",
+      "Date.now",
+      "Math.random",
       "fetch",
       "indexedDB",
+      "localStorage",
       "navigator.storage",
     ]);
 
     const clean = findMarketAmbientAccess(`
       export type FetchFn = typeof fetch;
-      export function ok(fetch: () => void, api: { fetch(): void; document: string }) {
-        const meta = { document: "allowed", indexedDB: false };
+      export function ok(fetch: () => void, api: { fetch(): void; document: string; now(): number }) {
+        const meta = { document: "allowed", indexedDB: false, localStorage: false };
         fetch();
         api.fetch();
-        return [meta, api.document, "fetch indexedDB document navigator.storage"];
+        return [meta, api.document, api.now(), "fetch indexedDB document localStorage Date.now Math.random"];
       }
     `);
     expect(clean).toEqual([]);

@@ -1,6 +1,6 @@
 # `@pol/app-log`: Signed Record Log
 
-`pol`'s record log plugin (migrated from V0.2): inspects, re-verifies, exports, and imports every signed record held on this device. Shipped as a dual-surface core plugin (`packages/ui/README.md`): the object layer (`src/index.ts`, `src/book.ts`) provides `model.log` (`src/model.ts`: `book` source plus verify, export, import, and nearby transfer actions) directly over `ctx.store`, while the UI plugin (`src/client/`, row `app-log-ui` in `pol-page`) mounts into `main` under key `app-log` at `/settings/log` and `/settings/log/<CID>` (reached via Settings → Data → Records). Browser file picking, downloads, clipboard copy, and sheets (`@pol/ui-kit` `Sheet`) are wired in `src/client/browser.ts`.
+`pol`'s record log plugin (migrated from V0.2): inspects, re-verifies, exports, and imports every signed record held on this device. Shipped as a dual-surface core plugin (`docs/frontend-standards.md`): the object layer (`src/index.ts`, `src/book.ts`) provides `model.log` (`src/model.ts`: `book` source plus verify, export, import, and nearby transfer actions) directly over `ctx.store`, while the UI plugin (`src/client/`, row `app-log-ui` in `pol-page`) mounts into `main` under key `app-log` at `/settings/log` and `/settings/log/<CID>` (reached via Settings → Data → Records). Browser file picking, downloads, clipboard copy, and sheets (`@pol/ui-kit` `Sheet`) are wired in `src/client/browser.ts`.
 
 | Capability | Behavior |
 |---|---|

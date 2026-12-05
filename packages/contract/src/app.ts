@@ -123,7 +123,7 @@ export interface AppServices {
     mine(): Promise<Space | undefined>;
   };
   /**
-   * The city's services that come with pol (packages/host/SERVICES.md), typed by their descriptions: a call or a
+   * The city's services that come with pol (packages/contract/src/services.ts), typed by their descriptions: a call or a
    * field the description does not have does not compile. `call` answers with the output map, or rejects with a
    * ServiceFailure.
    */
