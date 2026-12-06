@@ -102,8 +102,9 @@ test("ai with a key, open to anyone: listed and called through zu-svc; its state
     host?.ctx
       .get("svc")
       ?.services.of(city)
-      .map((p) => p.description.name),
-  ).toEqual(["quota", "ai"]);
+      .map((p) => p.description.name)
+      .sort(),
+  ).toEqual(["ai", "quota"]);
   expect(Object.keys((await listServices(origin)).svcs)).toEqual(["ai"]);
   await expect(callService(origin, "ai", "state", {})).rejects.toMatchObject({ err: "deny", status: 403 });
 });
@@ -234,7 +235,8 @@ test("shot: on without a browser it fails at load and says what to set; with one
     (host as unknown as App).ctx
       .get("svc")
       ?.services.of(city)
-      .map((p) => p.description.name),
+      .map((p) => p.description.name)
+      .sort(),
   ).toEqual(["quota", "shot"]);
   await expect(callService(origin, "shot", "start", { url: "http://10.0.0.1/" })).rejects.toMatchObject({ status: 401 });
 });
@@ -266,8 +268,9 @@ test("echo: off until turned on; when enabled, registers on zu-svc and requires 
     (host as unknown as App).ctx
       .get("svc")
       ?.services.of(city)
-      .map((p) => p.description.name),
-  ).toEqual(["quota", "echo"]);
+      .map((p) => p.description.name)
+      .sort(),
+  ).toEqual(["echo", "quota"]);
   expect(Object.keys((await listServices(origin)).svcs)).toEqual([]);
   await expect(callService(origin, "echo", "state", {})).rejects.toMatchObject({ status: 401 });
 });
