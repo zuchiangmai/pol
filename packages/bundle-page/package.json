@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./modules": "./src/modules.ts",
+    "./preview-modules": "./src/preview-modules.ts",
     "./health-modules": "./src/health-modules.ts"
   },
   "dependencies": {

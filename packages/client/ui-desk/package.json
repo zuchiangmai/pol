@@ -11,6 +11,7 @@
   "dependencies": {
     "@pol/app-kit": "*",
     "@pol/apps": "*",
+    "@pol/boot": "*",
     "@pol/contract": "*",
     "@pol/device": "*",
     "@pol/locale": "*",

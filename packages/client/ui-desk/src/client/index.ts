@@ -1,5 +1,6 @@
 import { cell } from "@pol/app-kit/source";
 import type { AppsService } from "@pol/apps";
+import { field, fields } from "@pol/boot/config";
 import type { KeyService } from "@pol/device";
 import { domain } from "@pol/locale/words";
 import type {} from "@pol/ui-layout";
@@ -25,7 +26,13 @@ interface IdentityNow {
   signup?(): void;
 }
 
-export function apply(ctx: Context): void {
+export interface DeskConfig {
+  readonly now: boolean;
+}
+
+export const Config = fields<DeskConfig>({ now: field.boolean(false) });
+
+export function apply(ctx: Context, config: DeskConfig = { now: false }): void {
   const layout = ctx.layout;
   const did = (): string | undefined => (ctx.get("keys", false) as KeyService | undefined)?.did();
   const signedIn = (): boolean => did() !== undefined;
@@ -94,19 +101,26 @@ export function apply(ctx: Context): void {
         ({ ClassicPage }) => ctx.slots.register({ name: "main", key: DESK, locale: "pol-shell", inject: () => face }, ClassicPage),
         warn,
       ),
-    [THEMES.now]: () =>
-      later(
-        import("./now.tsx"),
-        ({ NowPage, feedNow }) => {
-          const feed = feedNow(ctx, now);
-          const page = ctx.slots.register({ name: "main", key: DESK, locale: "pol-shell", store: nowStore, inject: () => face }, NowPage);
-          return () => {
-            page();
-            feed();
-          };
-        },
-        warn,
-      ),
+    ...(config.now
+      ? {
+          [THEMES.now]: () =>
+            later(
+              import("./now.tsx"),
+              ({ NowPage, feedNow }) => {
+                const feed = feedNow(ctx, now);
+                const page = ctx.slots.register(
+                  { name: "main", key: DESK, locale: "pol-shell", store: nowStore, inject: () => face },
+                  NowPage,
+                );
+                return () => {
+                  page();
+                  feed();
+                };
+              },
+              warn,
+            ),
+        }
+      : {}),
   };
 
   ctx.effect(
@@ -119,36 +133,38 @@ export function apply(ctx: Context): void {
       }),
     "ui-desk.theme-classic",
   );
-  ctx.effect(
-    () =>
-      ctx.theme.offer({
-        id: THEMES.now,
-        order: 20,
-        title: () => tShell("Now"),
-        sketch: {
-          phone: [
-            [3, 6, 24, 12],
-            [3, 20, 11, 9],
-            [16, 20, 11, 9],
-            [3, 31, 24, 4],
-            [3, 37, 24, 4],
-            [3, 44, 24, 5, 4, 1],
-          ],
-          computer: [
-            [6, 5, 24, 14],
-            [32, 5, 12, 6],
-            [32, 13, 12, 6],
-            [6, 21, 11, 9],
-            [19, 21, 11, 9],
-            [32, 21, 12, 9],
-            [6, 32, 11, 4],
-            [19, 32, 11, 4],
-            [47, 5, 11, 12, 3, 3],
-          ],
-        },
-      }),
-    "ui-desk.theme-now",
-  );
+  if (config.now) {
+    ctx.effect(
+      () =>
+        ctx.theme.offer({
+          id: THEMES.now,
+          order: 20,
+          title: () => tShell("Now"),
+          sketch: {
+            phone: [
+              [3, 6, 24, 12],
+              [3, 20, 11, 9],
+              [16, 20, 11, 9],
+              [3, 31, 24, 4],
+              [3, 37, 24, 4],
+              [3, 44, 24, 5, 4, 1],
+            ],
+            computer: [
+              [6, 5, 24, 14],
+              [32, 5, 12, 6],
+              [32, 13, 12, 6],
+              [6, 21, 11, 9],
+              [19, 21, 11, 9],
+              [32, 21, 12, 9],
+              [6, 32, 11, 4],
+              [19, 32, 11, 4],
+              [47, 5, 11, 12, 3, 3],
+            ],
+          },
+        }),
+      "ui-desk.theme-now",
+    );
+  }
 
   ctx.effect(() => layout.page({ key: DESK, exact: ["/"], title: () => undefined }), "ui-desk.address");
   let drawn = "";

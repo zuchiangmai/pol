@@ -96,7 +96,7 @@ const tShell = domain("pol-shell");
 
 test("the page is one tree: the frame on the root, the desktop in main, the line at its foot over it, and the loading page told", async () => {
   const { app } = await open("/");
-  await vi.waitFor(() => expect(app.querySelector(".pol-page #desk .tile.add")).not.toBeNull(), { timeout: 5000 });
+  await vi.waitFor(() => expect(app.querySelector(".pol-page #desk-classic .tile.add")).not.toBeNull(), { timeout: 5000 });
   expect(app.querySelector(".welcome")).toBeNull();
   expect(document.querySelector(".ui-sheet")).toBeNull();
   expect(app.querySelector("#route-announcer")).not.toBeNull();
@@ -109,12 +109,12 @@ test("the page is one tree: the frame on the root, the desktop in main, the line
 
 test("a move names the page in the tab, says it, moves focus to it; going back scrolls to where the page was left", async () => {
   const { ctx, app } = await open("/");
-  await vi.waitFor(() => expect(app.querySelector("#desk")).not.toBeNull(), { timeout: 5000 });
+  await vi.waitFor(() => expect(app.querySelector("#desk-classic")).not.toBeNull(), { timeout: 5000 });
   window.scrollTo(0, 240);
 
   ctx.layout.go("/nothing-here");
   await vi.waitFor(() => expect(app.querySelector(".pol-page .v2page")).not.toBeNull());
-  expect(app.querySelector("#desk")).toBeNull();
+  expect(app.querySelector("#desk-classic")).toBeNull();
   const title = tShell("找不到这一页");
   await vi.waitFor(() => expect(document.title).toContain(title));
   expect(window.scrollY).toBe(0);
@@ -124,7 +124,7 @@ test("a move names the page in the tab, says it, moves focus to it; going back s
   const back = new Promise<void>((resolve) => addEventListener("popstate", () => resolve(), { once: true }));
   history.back();
   await back;
-  await vi.waitFor(() => expect(app.querySelector("#desk")).not.toBeNull());
+  await vi.waitFor(() => expect(app.querySelector("#desk-classic")).not.toBeNull());
   await vi.waitFor(() => expect(window.scrollY).toBe(240));
   expect(document.title).not.toContain(title);
 });
@@ -141,7 +141,7 @@ test("a head the host filled names the city: the tab holds that name from the fi
   watch.observe(document.head, { subtree: true, childList: true, characterData: true });
   try {
     const { ctx, app } = await open("/");
-    await vi.waitFor(() => expect(app.querySelector("#desk")).not.toBeNull(), { timeout: 5000 });
+    await vi.waitFor(() => expect(app.querySelector("#desk-classic")).not.toBeNull(), { timeout: 5000 });
     await vi.waitFor(() => expect(document.documentElement.dataset.polReady).toBe("1"));
     expect(seen).toEqual(["测试城邦"]);
     ctx.layout.go("/nothing-here");
@@ -171,7 +171,7 @@ test("a head with the city's tagline: the home page holds the name and tagline f
   watch.observe(document.head, { subtree: true, childList: true, characterData: true });
   try {
     const { ctx, app } = await open("/");
-    await vi.waitFor(() => expect(app.querySelector("#desk")).not.toBeNull(), { timeout: 5000 });
+    await vi.waitFor(() => expect(app.querySelector("#desk-classic")).not.toBeNull(), { timeout: 5000 });
     await vi.waitFor(() => expect(document.documentElement.dataset.polReady).toBe("1"));
     expect(seen).toEqual([home]);
     ctx.layout.go("/nothing-here");
@@ -186,11 +186,11 @@ test("a head with the city's tagline: the home page holds the name and tagline f
 
 test("a new language draws the page in new words and keeps the tree; the desktop keeps its nodes when the apps change", async () => {
   const { ctx, app } = await open("/");
-  const passport = (): string | null | undefined => app.querySelector("#desk .tile-mark.p-passport + .tile-name")?.textContent;
+  const passport = (): string | null | undefined => app.querySelector("#desk-classic .tile.p-passport > span")?.textContent;
   await vi.waitFor(() => expect(passport()).toBe("护照"), { timeout: 5000 });
   const frame = app.querySelector(".pol-page");
   const announcer = app.querySelector("#route-announcer");
-  const desk = app.querySelector("#desk");
+  const desk = app.querySelector("#desk-classic");
   try {
     await applyLanguages(["en"]);
     const english = domain("passport")("护照");
@@ -198,27 +198,27 @@ test("a new language draws the page in new words and keeps the tree; the desktop
     await vi.waitFor(() => expect(passport()).toBe(english));
     expect(app.querySelector(".pol-page")).toBe(frame);
     expect(app.querySelector("#route-announcer")).toBe(announcer);
-    expect(app.querySelector("#desk")).toBe(desk);
+    expect(app.querySelector("#desk-classic")).toBe(desk);
   } finally {
     await applyLanguages(["zh-Hans"]);
   }
   await vi.waitFor(() => expect(passport()).toBe("护照"));
 
-  const grid = app.querySelector("#desk .pages");
+  const grid = app.querySelector("#desk-classic .grid");
   const toast = app.querySelector("#toast");
   ctx.emit("apps/changed");
   await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(app.querySelector("#desk .pages")).toBe(grid);
+  expect(app.querySelector("#desk-classic .grid")).toBe(grid);
   expect(app.querySelector(".pol-page")).toBe(frame);
   expect(app.querySelector("#toast")).toBe(toast);
   ctx.emit("store/batch", []);
   await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(app.querySelector("#desk")).toBe(desk);
+  expect(app.querySelector("#desk-classic")).toBe(desk);
 });
 
 test("nobody here: a write the person starts asks them for an identity over the page, and is refused once they answer; one the page makes alone asks no one", async () => {
   const { ctx, app } = await open("/");
-  await vi.waitFor(() => expect(app.querySelector("#desk")).not.toBeNull(), { timeout: 5000 });
+  await vi.waitFor(() => expect(app.querySelector("#desk-classic")).not.toBeNull(), { timeout: 5000 });
   const note = (): Promise<unknown> => ctx.store.write({ type: "pol/note", key: "k", body: { text: "你好" } }).catch((err: unknown) => err);
   const sheet = (): Element | null => document.querySelector(".ui-sheet");
   const press = (selector: string): void => {

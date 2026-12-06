@@ -9,7 +9,6 @@ export const pageModules = {
   "@pol/ui-city": async () => (await import("@pol/ui-city")).UiCityService,
   "@pol/ui-identity/client": () => import("@pol/ui-identity/client"),
   "@pol/ui-desk/client": () => import("@pol/ui-desk/client"),
-  "@pol/ui-widgets/client": () => import("@pol/ui-widgets/client"),
   "@pol/ui-notes": () => import("@pol/ui-notes"),
   "@pol/app-hall/client": () => import("@pol/app-hall/client"),
   "@pol/app-services/client": () => import("@pol/app-services/client"),
