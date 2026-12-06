@@ -2814,7 +2814,12 @@
   "22qsgndzikr": "待确认",
   "23ihmi6ozik": "没能复制",
   "2a3gr4ywr3x": "存放位置",
-  "2cufb5ivsk6": "上传报告"
+  "2cufb5ivsk6": "上传报告",
+  "0rcxl9j5elw": "从第一次记录到现在已经 {days, number} 天没有备份了，期间新增了 {n, number} 次记录。数据只存在这台设备上，建议现在备份。",
+  "1dj0592nojq": "稍后",
+  "1dnr9cbmn6s": "去备份",
+  "1nxdaj6v186": "建议备份数据",
+  "1s9i5t7qlu1": "你已经 {days, number} 天没有备份了，期间新增了 {n, number} 次记录。数据只存在这台设备上，建议现在备份。"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",

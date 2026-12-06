@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AiSettings } from "./ai-settings.tsx";
 import { AiTrust } from "./ai-trust.tsx";
 import { AppleRow } from "./apple-import.tsx";
+import { BackupAsk } from "./backup-ask.tsx";
 import type { BikeRide } from "./bike-model.ts";
 import { BikeReport } from "./bike-report.tsx";
 import { Chat } from "./chat.tsx";
@@ -66,6 +67,8 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const [appleSheet, setAppleSheet] = useState(false);
   const [editing, setEditing] = useState<LatestRow | null>(null);
   const [wipeAsk, setWipeAsk] = useState(0);
+  const [flash, setFlash] = useState(0);
+  const unflash = useCallback(() => setFlash(0), []);
   useEffect(() => {
     if (ready) setWipeAsk(0);
   }, [ready]);
@@ -318,7 +321,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (sub === "bike") page = <BikeReport rides={ready ? rides : null} series={bikeSeries} back={up} />;
   else if (sub === "more") {
     at = "more";
-    page = <More deps={deps} changed={refresh} stamp={version} dbReady={ready} />;
+    page = <More deps={deps} changed={refresh} stamp={version} dbReady={ready} flash={flash} onFlashed={unflash} />;
   } else {
     at = "home";
     page = (
@@ -385,6 +388,14 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           {scanAsk ? <ScanSheet key={scanAsk.title} ask={scanAsk} close={deps.closeScan} /> : null}
           {at && (ready || at !== "home") ? <Tabs at={at} go={go} /> : null}
           {shown ? <Progress step={shown.step} index={inbox.index} total={inbox.total} /> : null}
+          <BackupAsk
+            deps={deps}
+            ready={ready}
+            toBackup={() => {
+              setFlash((n) => n + 1);
+              toMore();
+            }}
+          />
         </TakeCtx.Provider>
       </SheetHost.Provider>
     </div>

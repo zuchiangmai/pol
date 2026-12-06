@@ -1052,3 +1052,92 @@ test("Privacy and Statistics in More shows the anonymous count on by default; it
   act(() => ([...page.querySelectorAll("button")].find((b) => b.textContent?.includes("隐私说明")) as HTMLButtonElement).click());
   expect(went).toContain("health/privacy");
 });
+
+test("a device with records and no backup for days asks to back up; 去备份 opens 更多 with 备份与换设备 flashing, and a backup starts the count again", async () => {
+  const { deps, went } = await openDeps();
+  const DAY = 86_400_000;
+  for (let i = 0; i < 4; i++)
+    await deps.db.rpc.enterManual({
+      entries: [{ metric: "loinc:29463-7", value: 80 + i, unit: "kg", at: { ms: Date.now() - i * 60_000, tz_min: 480 } }],
+    });
+  const later = Date.now() + 10 * DAY;
+  deps.now = () => later;
+  const saved: string[] = [];
+  deps.save = (name) => void saved.push(name);
+  deps.db.longOp = async <T,>() => new Blob(["backup"]) as T;
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  roots.push(root);
+  act(() => root.render(<App deps={deps} sub="" />));
+  await settle(5);
+  const ask = () => document.querySelector('[role="alertdialog"]') as HTMLElement | null;
+  const button = (at: Element, text: string) => [...at.querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement;
+  expect(ask()?.textContent).toContain("从第一次记录到现在已经 10 天没有备份了，期间新增了 4 次记录");
+  act(() => button(ask() as HTMLElement, "去备份").click());
+  await settle(2);
+  expect(went.at(-1)).toBe("health/more");
+  act(() => root.render(<App deps={deps} sub="more" />));
+  await settle(3);
+  expect(box.querySelector(".h-flash")?.hasAttribute("data-on")).toBe(true);
+  expect(box.querySelector(".h-flash")?.textContent).toBe("备份与换设备");
+
+  act(() => button(box, "备份与换设备").click());
+  await settle(2);
+  expect(box.querySelector(".h-flash")?.hasAttribute("data-on")).toBe(false);
+  const sheet = () => document.querySelector('[role="dialog"]') as HTMLElement;
+  act(() => button(sheet(), "导出备份").click());
+  await settle(2);
+  const type = (input: HTMLInputElement, v: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, v);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const [pw, pw2] = [...sheet().querySelectorAll('input[type="password"]')] as HTMLInputElement[];
+  type(pw as HTMLInputElement, "a long password");
+  type(pw2 as HTMLInputElement, "a long password");
+  act(() => button(sheet(), "导出").click());
+  await settle(10);
+  expect(sheet().textContent).toContain("已导出");
+  expect(saved).toHaveLength(1);
+  expect(await deps.backups.read()).toEqual({ at: later, records: 4, later: null });
+
+  act(() => root.render(<App deps={deps} sub="more" />));
+  await settle(3);
+  expect(box.querySelector(".h-flash")?.hasAttribute("data-on")).toBe(false);
+});
+
+test("稍后 closes the reminder and keeps it away for a day; with nothing recorded there is no reminder", async () => {
+  const empty = await openDeps();
+  empty.deps.now = () => Date.now() + 100 * 86_400_000;
+  mount(<App deps={empty.deps} sub="" />);
+  await settle(5);
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  document.body.replaceChildren();
+
+  const { deps } = await openDeps();
+  for (let i = 0; i < 4; i++)
+    await deps.db.rpc.enterManual({
+      entries: [{ metric: "loinc:29463-7", value: 80 + i, unit: "kg", at: { ms: Date.now() - i * 60_000, tz_min: 480 } }],
+    });
+  let now = Date.now() + 6 * 86_400_000;
+  deps.now = () => now;
+  mount(<App deps={deps} sub="" />);
+  await settle(5);
+  const ask = document.querySelector('[role="alertdialog"]') as HTMLElement;
+  expect(ask.textContent).toContain("6 天");
+  act(() => ([...ask.querySelectorAll("button")].find((b) => b.textContent === "稍后") as HTMLButtonElement).click());
+  await settle(2);
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  expect((await deps.backups.read()).later).toBe(now);
+  document.body.replaceChildren();
+  now += 86_400_000 - 1;
+  mount(<App deps={deps} sub="" />);
+  await settle(5);
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  document.body.replaceChildren();
+  now += 1;
+  mount(<App deps={deps} sub="" />);
+  await settle(5);
+  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("7 天");
+});

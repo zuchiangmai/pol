@@ -5173,6 +5173,21 @@
     },
     {
       "s": "Upload report"
+    },
+    {
+      "s": "You haven’t backed up in the {days, plural, one {# day} other {# days}} since your first record, and {n, plural, one {# record was} other {# records were}} added. Your data is only on this device, so back it up now."
+    },
+    {
+      "s": "Later"
+    },
+    {
+      "s": "Back Up Now"
+    },
+    {
+      "s": "Back up your data"
+    },
+    {
+      "s": "It’s been {days, plural, one {# day} other {# days}} since your last backup, and {n, plural, one {# record was} other {# records were}} added since. Your data is only on this device, so back it up now."
     }
   ],
   "hall": [
