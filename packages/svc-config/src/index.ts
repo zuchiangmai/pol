@@ -1,5 +1,5 @@
 import type { PolLoader } from "@pol/boot";
-import { ConfigIssue, fields } from "@pol/boot/config";
+import { ConfigIssue, field, fields, type Volatile } from "@pol/boot/config";
 import type {} from "@pol/host/cities";
 import type {} from "@pol/host/records";
 import type {} from "@pol/host/registry";
@@ -30,7 +30,7 @@ export const name = "config";
 export const inject = ["svc", "cities", "records"];
 
 export interface Config {
-  readonly probeMs: number;
+  readonly probeMs: Volatile<number>;
   readonly always: boolean;
 }
 
@@ -43,7 +43,7 @@ function boolField(fallback: boolean) {
 }
 
 export const Config = fields<Config>({
-  probeMs: probeMsField(),
+  probeMs: field.volatile(probeMsField()),
   always: boolField(false),
 });
 

@@ -11,7 +11,7 @@ const ANA = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const BEN = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
 const COORD = "did:zu:dddddddddddddddddddddddd";
 
-const config = (over: Partial<Config> = {}): Config => {
+const config = (over: Record<string, unknown> = {}): Config => {
   const read = Config["~standard"].validate(over);
   if ("issues" in read && read.issues) throw new Error(String(read.issues[0]?.message));
   return (read as { value: Config }).value;
@@ -34,7 +34,7 @@ function fake(answer: (key: string) => Promise<void> | void = () => {}): Complet
   };
 }
 
-function provider(over: Partial<AiOptions> = {}, conf: Partial<Config> = {}, now: () => number = Date.now) {
+function provider(over: Partial<AiOptions> = {}, conf: Record<string, unknown> = {}, now: () => number = Date.now) {
   const c = config(conf);
   const { meter } = memoryQuota(now).register(aiMeter(c));
   return aiProvider({ config: c, city: CITY, keys: new KeyState("sk-test"), completer: fake(), is, meter, ...over });
@@ -153,7 +153,7 @@ test("DeepSeek: the request V0.2 sent, the answer read back, a refused key marke
 
 test("the config's defaults are V0.2's provider and model", () => {
   const c = config();
-  expect([c.base, c.model, c.keyEnv, c.who, c.tokensPerDay, c.cityTokensPerDay]).toEqual([
+  expect([c.base, c.model.get(), c.keyEnv, c.who.get(), c.tokensPerDay.get(), c.cityTokensPerDay.get()]).toEqual([
     "https://api.deepseek.com",
     "deepseek-flash",
     "DEEPSEEK_API_KEY",

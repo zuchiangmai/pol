@@ -1,4 +1,4 @@
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/geo";
 import type {} from "@pol/host";
 import {
@@ -23,22 +23,22 @@ export const inject = ["svc", "cities"];
 
 export interface Config {
   readonly base: string;
-  readonly who: Who;
-  readonly perMinute: number;
-  readonly anonymousPerMinute: number;
-  readonly limit: number;
-  readonly timeoutMs: number;
-  readonly cacheMs: number;
+  readonly who: Volatile<Who>;
+  readonly perMinute: Volatile<number>;
+  readonly anonymousPerMinute: Volatile<number>;
+  readonly limit: Volatile<number>;
+  readonly timeoutMs: Volatile<number>;
+  readonly cacheMs: Volatile<number>;
 }
 
 export const Config = fields<Config>({
   base: field.string("https://photon.komoot.io/api/"),
-  who: whoField("anyone"),
-  perMinute: field.integer(0, 100_000, 60),
-  anonymousPerMinute: field.integer(0, 1_000_000, 600),
-  limit: field.integer(1, 50, 6),
-  timeoutMs: field.integer(500, 60_000, 3_000),
-  cacheMs: field.integer(0, 86_400_000, 600_000),
+  who: field.volatile(whoField("anyone")),
+  perMinute: field.volatile(field.integer(0, 100_000, 60)),
+  anonymousPerMinute: field.volatile(field.integer(0, 1_000_000, 600)),
+  limit: field.volatile(field.integer(1, 50, 6)),
+  timeoutMs: field.volatile(field.integer(500, 60_000, 3_000)),
+  cacheMs: field.volatile(field.integer(0, 86_400_000, 600_000)),
 });
 
 export interface Place {
@@ -72,7 +72,7 @@ export function placesOf(answer: unknown): Place[] {
   return out;
 }
 
-export function photon(base: string, timeoutMs: number, fetcher: typeof fetch = fetch): Finder {
+export function photon(base: string, timeoutMs: Live<number>, fetcher: typeof fetch = fetch): Finder {
   return async (q, lang, limit) => {
     const url = new URL(base);
     url.searchParams.set("q", q);
@@ -83,14 +83,14 @@ export function photon(base: string, timeoutMs: number, fetcher: typeof fetch = 
       fetcher,
       url.toString(),
       { headers: { "user-agent": UA, accept: "application/json" } },
-      timeoutMs,
+      readLive(timeoutMs),
     );
     return placesOf(await providerJson("Photon", res));
   };
 }
 
 export interface GeoOptions {
-  config: Config;
+  config: LiveFields<Config>;
   finder: Finder;
   is(asker: string | undefined, who: Who): boolean;
   now?: () => number;
@@ -112,11 +112,11 @@ export function geoProvider(opts: GeoOptions): Provider {
         const lang = typeof input.lang === "string" && LANGS.has(input.lang) ? input.lang : undefined;
         const key = `${q.toLowerCase()}\n${lang ?? ""}`;
         const hit = cache.get(key);
-        if (hit && now() - hit.at < config.cacheMs) return { items: hit.items };
+        if (hit && now() - hit.at < readLive(config.cacheMs)) return { items: hit.items };
         minute.take(ctx.asker === undefined ? ["anonymous", config.anonymousPerMinute] : [`p:${ctx.asker}`, config.perMinute]);
         let items: Place[];
         try {
-          items = await finder(q, lang, config.limit);
+          items = await finder(q, lang, readLive(config.limit));
         } catch (err) {
           throw asFailure(err);
         }
@@ -125,7 +125,7 @@ export function geoProvider(opts: GeoOptions): Provider {
         return { items };
       },
     },
-    (asker) => is(asker, config.who),
+    (asker) => is(asker, readLive(config.who)),
   );
 }
 

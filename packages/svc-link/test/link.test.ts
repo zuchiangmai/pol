@@ -18,7 +18,7 @@ const CITY = "did:zu:cccccccccccccccccccccccc";
 const ANA = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const BEN = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
 
-const config = (over: Partial<Config> = {}): Config => {
+const config = (over: Record<string, unknown> = {}): Config => {
   const read = Config["~standard"].validate(over);
   if ("issues" in read && read.issues) throw new Error(String(read.issues[0]?.message));
   return (read as { value: Config }).value;
@@ -88,7 +88,7 @@ test("the fetch refuses a private host before it connects", async () => {
   expect(await words(fetchPublic("file:///etc/passwd", opts))).toBe("bad");
 });
 
-function provider(fetcher: Fetcher, over: Partial<LinkOptions> = {}, conf: Partial<Config> = {}) {
+function provider(fetcher: Fetcher, over: Partial<LinkOptions> = {}, conf: Record<string, unknown> = {}) {
   return linkProvider({ config: config(conf), fetcher, is, ...over });
 }
 

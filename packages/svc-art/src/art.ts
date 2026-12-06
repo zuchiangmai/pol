@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { ConfigIssue, field, fields } from "@pol/boot/config";
+import { ConfigIssue, field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/art";
 import type {} from "@pol/host";
 import type {} from "@pol/host/quota";
@@ -44,19 +44,19 @@ const RESOLUTIONS = ["512", "768", "1K", "1.5K", "2K"] as const;
 
 export interface Config {
   readonly base: string;
-  readonly model: string;
+  readonly model: Volatile<string>;
   readonly keyEnv: string;
-  readonly who: Who;
-  readonly perDay: number;
-  readonly cityPerDay: number;
-  readonly maxPictures: number;
-  readonly running: number;
-  readonly maxChars: number;
-  readonly maxBytes: number;
-  readonly resolution: string;
-  readonly timeoutMs: number;
-  readonly keepMs: number;
-  readonly probeMs: number;
+  readonly who: Volatile<Who>;
+  readonly perDay: Volatile<number>;
+  readonly cityPerDay: Volatile<number>;
+  readonly maxPictures: Volatile<number>;
+  readonly running: Volatile<number>;
+  readonly maxChars: Volatile<number>;
+  readonly maxBytes: Volatile<number>;
+  readonly resolution: Volatile<string>;
+  readonly timeoutMs: Volatile<number>;
+  readonly keepMs: Volatile<number>;
+  readonly probeMs: Volatile<number>;
 }
 
 function oneOf<T extends string>(list: readonly T[], fallback: T): (value: unknown) => T {
@@ -70,19 +70,19 @@ function oneOf<T extends string>(list: readonly T[], fallback: T): (value: unkno
 
 export const Config = fields<Config>({
   base: field.string("https://openrouter.ai/api/v1"),
-  model: field.string("google/gemini-2.5-flash-image"),
+  model: field.volatile(field.string("google/gemini-2.5-flash-image")),
   keyEnv: field.string("OPENROUTER_API_KEY"),
-  who: whoField("resident"),
-  perDay: field.integer(0, 10_000, 12),
-  cityPerDay: field.integer(0, 100_000, 80),
-  maxPictures: field.integer(1, 10, 4),
-  running: field.integer(1, 100, 2),
-  maxChars: field.integer(1, 20_000, 1_000),
-  maxBytes: field.integer(1_024, 50 * 1024 * 1024, 8 * 1024 * 1024),
-  resolution: oneOf(RESOLUTIONS, "1K"),
-  timeoutMs: field.integer(1_000, 1_800_000, 120_000),
-  keepMs: field.integer(60_000, 30 * 86_400_000, 86_400_000),
-  probeMs: probeMsField(),
+  who: field.volatile(whoField("resident")),
+  perDay: field.volatile(field.integer(0, 10_000, 12)),
+  cityPerDay: field.volatile(field.integer(0, 100_000, 80)),
+  maxPictures: field.volatile(field.integer(1, 10, 4)),
+  running: field.volatile(field.integer(1, 100, 2)),
+  maxChars: field.volatile(field.integer(1, 20_000, 1_000)),
+  maxBytes: field.volatile(field.integer(1_024, 50 * 1024 * 1024, 8 * 1024 * 1024)),
+  resolution: field.volatile(oneOf(RESOLUTIONS, "1K")),
+  timeoutMs: field.volatile(field.integer(1_000, 1_800_000, 120_000)),
+  keepMs: field.volatile(field.integer(60_000, 30 * 86_400_000, 86_400_000)),
+  probeMs: field.volatile(probeMsField()),
 });
 
 export interface Picture {
@@ -112,15 +112,19 @@ export function imageType(bytes: Uint8Array): string | undefined {
 
 export function openrouter(
   base: string,
-  model: string,
-  opts: { resolution: string; timeoutMs: number; maxBytes: number; fetcher?: typeof fetch },
+  model: Live<string>,
+  opts: { resolution: Live<string>; timeoutMs: Live<number>; maxBytes: Live<number>; fetcher?: typeof fetch },
 ): Illustrator {
   const provider = "OpenRouter";
   const fetcher = opts.fetcher ?? fetch;
   return {
     provider,
-    model,
+    get model() {
+      return readLive(model);
+    },
     async draw(req, key) {
+      const currentModel = readLive(model);
+      const maxBytes = readLive(opts.maxBytes);
       const res = await timedFetch(
         provider,
         fetcher,
@@ -129,27 +133,26 @@ export function openrouter(
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
           body: JSON.stringify({
-            model,
+            model: currentModel,
             prompt: req.prompt,
             n: 1,
             aspect_ratio: req.aspect,
-            resolution: opts.resolution,
+            resolution: readLive(opts.resolution),
             response_format: "b64_json",
             user: req.user,
           }),
         },
-        opts.timeoutMs,
+        readLive(opts.timeoutMs),
       );
       const declared = Number(res.headers.get("content-length") ?? "0");
-      if (declared > opts.maxBytes * 1.4 + 65_536) {
+      if (declared > maxBytes * 1.4 + 65_536) {
         await res.body?.cancel().catch(() => undefined);
         throw new ProviderError(provider, 502, "the picture is larger than the host keeps");
       }
       const first = asObject(asArray(asObject(await providerJson(provider, res))?.data)?.[0]);
       const b64 = typeof first?.b64_json === "string" ? first.b64_json : "";
       if (b64 === "") throw new ProviderError(provider, 502, "the answer has no picture");
-      if (b64.length > Math.ceil(opts.maxBytes / 3) * 4 + 4)
-        throw new ProviderError(provider, 502, "the picture is larger than the host keeps");
+      if (b64.length > Math.ceil(maxBytes / 3) * 4 + 4) throw new ProviderError(provider, 502, "the picture is larger than the host keeps");
       const bytes = new Uint8Array(Buffer.from(b64, "base64"));
       const mime = imageType(bytes);
       if (!mime) throw new ProviderError(provider, 502, "the answer is not a PNG, JPEG or WebP picture");
@@ -183,7 +186,7 @@ interface Job {
 }
 
 export interface ArtOptions {
-  config: Config;
+  config: LiveFields<Config>;
   city: string;
   keys: KeyState;
   hub?: CityServiceHub;
@@ -197,7 +200,7 @@ export interface ArtOptions {
   noted?: (by: string, on: boolean) => void;
 }
 
-export function artMeter(config: Config): MeterSpec {
+export function artMeter(config: LiveFields<Config>): MeterSpec {
   return {
     service: name,
     id: "images",
@@ -219,7 +222,8 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
   const hasArtKey = (): boolean => keys.key !== undefined || routedTarget() !== undefined;
 
   const prune = () => {
-    for (const [id, job] of jobs) if (job.done && now() - job.at > config.keepMs) jobs.delete(id);
+    const keepMs = readLive(config.keepMs);
+    for (const [id, job] of jobs) if (job.done && now() - job.at > keepMs) jobs.delete(id);
   };
   const runningFor = (asker: string) => [...jobs.values()].some((j) => j.asker === asker && !j.done);
   const running = () => [...jobs.values()].filter((j) => !j.done).length;
@@ -227,7 +231,7 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
   const round = async (job: Job, req: DrawRequest, n: number, key: string, trackOpenRouterKey: boolean): Promise<void> => {
     for (let i = 0; i < n; i++) {
       const picture = await illustrator.draw(req, key);
-      if (picture.bytes.length > config.maxBytes) throw new ProviderError(illustrator.provider, 502, "the picture is too large");
+      if (picture.bytes.length > readLive(config.maxBytes)) throw new ProviderError(illustrator.provider, 502, "the picture is too large");
       const mime = imageType(picture.bytes);
       if (!mime) throw new ProviderError(illustrator.provider, 502, "not a PNG, JPEG or WebP picture");
       if (trackOpenRouterKey) keys.worked();
@@ -242,8 +246,10 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
         service: KEY_NAME,
         keys,
         store: opts.store,
-        provider: illustrator.provider,
-        model: illustrator.model,
+        get provider() {
+          return illustrator.provider;
+        },
+        model: () => illustrator.model,
         is,
         ...(opts.probe ? { probe: opts.probe } : {}),
         ...(opts.noted ? { noted: opts.noted } : {}),
@@ -279,14 +285,16 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
           }
         }
         const prompt = input.prompt.trim();
+        const maxChars = readLive(config.maxChars);
+        const maxPictures = readLive(config.maxPictures);
         if (prompt === "") throw new SvcFailure("bad", "say what to draw");
-        if (prompt.length > config.maxChars) throw new SvcFailure("big", `a prompt has at most ${config.maxChars} characters`);
+        if (prompt.length > maxChars) throw new SvcFailure("big", `a prompt has at most ${maxChars} characters`);
         const n = input.n === undefined ? 1 : Number(input.n);
-        if (!Number.isInteger(n) || n < 1 || n > config.maxPictures) throw new SvcFailure("bad", `n is from 1 to ${config.maxPictures}`);
+        if (!Number.isInteger(n) || n < 1 || n > maxPictures) throw new SvcFailure("bad", `n is from 1 to ${maxPictures}`);
         const aspect = input.aspect === undefined || input.aspect === "" ? "1:1" : input.aspect;
         if (!(ASPECTS as readonly string[]).includes(aspect)) throw new SvcFailure("bad", `aspect is one of ${ASPECTS.join(", ")}`);
         if (runningFor(asker)) throw new SvcFailure("busy", "your last round is still being drawn; wait for it");
-        if (running() >= config.running) throw new SvcFailure("busy", "this service is busy; try again shortly");
+        if (running() >= readLive(config.running)) throw new SvcFailure("busy", "this service is busy; try again shortly");
         opts.meter.take(asker, n);
 
         const id = randomBytes(12).toString("hex");
@@ -311,7 +319,7 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
         return { job: id };
       },
     },
-    (asker) => (!hasArtKey() ? is(asker, "coordinator") : is(asker, config.who)),
+    (asker) => (!hasArtKey() ? is(asker, "coordinator") : is(asker, readLive(config.who))),
     keyWards(is),
   );
   return {
@@ -341,7 +349,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.effect(() => {
     const sweep = () => {
       try {
-        drawn.sweep(Date.now() - config.keepMs);
+        drawn.sweep(Date.now() - readLive(config.keepMs));
       } catch (err) {
         ctx.logger(name).warn("could not discard old pictures: %s", err instanceof Error ? err.message : String(err));
       }
@@ -360,7 +368,7 @@ export function apply(ctx: Context, config: Config): void {
     },
     get model() {
       const target = resolveArtChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] ?? hub.routes().art;
-      return target.model || config.model;
+      return target.model || readLive(config.model);
     },
     async draw(req, fallbackKey) {
       const target = resolveArtChain(hub.routes(), (p) => hub.hasUsableKey(p))[0];
@@ -376,7 +384,7 @@ export function apply(ctx: Context, config: Config): void {
               headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
               body: JSON.stringify({ model: target.model, prompt: req.prompt, n: 1, response_format: "b64_json", user: req.user }),
             },
-            config.timeoutMs,
+            readLive(config.timeoutMs),
           );
           const first = asObject(asArray(asObject(await providerJson("OpenAI", res))?.data)?.[0]);
           const b64 = typeof first?.b64_json === "string" ? first.b64_json : "";

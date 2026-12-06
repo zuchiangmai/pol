@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
 import { Readable } from "node:stream";
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/stt";
 import type {} from "@pol/host";
 import type {} from "@pol/host/quota";
@@ -41,38 +41,38 @@ export const inject = ["svc", "cities", "records", "quota"];
 
 export interface Config {
   readonly base: string;
-  readonly model: string;
+  readonly model: Volatile<string>;
   readonly keyEnv: string;
-  readonly who: Who;
-  readonly langs: readonly string[];
-  readonly secondsPerDay: number;
-  readonly citySecondsPerDay: number;
-  readonly microsPerSecond: number;
-  readonly untimedSeconds: number;
-  readonly running: number;
-  readonly maxBytes: number;
-  readonly waitMs: number;
-  readonly pollMs: number;
-  readonly keepMs: number;
-  readonly probeMs: number;
+  readonly who: Volatile<Who>;
+  readonly langs: Volatile<readonly string[]>;
+  readonly secondsPerDay: Volatile<number>;
+  readonly citySecondsPerDay: Volatile<number>;
+  readonly microsPerSecond: Volatile<number>;
+  readonly untimedSeconds: Volatile<number>;
+  readonly running: Volatile<number>;
+  readonly maxBytes: Volatile<number>;
+  readonly waitMs: Volatile<number>;
+  readonly pollMs: Volatile<number>;
+  readonly keepMs: Volatile<number>;
+  readonly probeMs: Volatile<number>;
 }
 
 export const Config = fields<Config>({
   base: field.string("https://api.soniox.com"),
-  model: field.string("stt-async-v5"),
+  model: field.volatile(field.string("stt-async-v5")),
   keyEnv: field.string("SONIOX_API_KEY"),
-  who: whoField("resident"),
-  langs: field.strings(["zh", "en"]),
-  secondsPerDay: field.integer(0, 100_000_000, 3_600),
-  citySecondsPerDay: field.integer(0, 1_000_000_000, 36_000),
-  microsPerSecond: field.integer(0, 1_000_000, 28),
-  untimedSeconds: field.integer(1, 86_400, 60),
-  running: field.integer(1, 100, 4),
-  maxBytes: field.integer(1, 2_000_000_000, 100 * 1024 * 1024),
-  waitMs: field.integer(1_000, 86_400_000, 1_800_000),
-  pollMs: field.integer(10, 60_000, 3_000),
-  keepMs: field.integer(1_000, 7 * 86_400_000, 6 * 3_600_000),
-  probeMs: probeMsField(),
+  who: field.volatile(whoField("resident")),
+  langs: field.volatile(field.strings(["zh", "en"])),
+  secondsPerDay: field.volatile(field.integer(0, 100_000_000, 3_600)),
+  citySecondsPerDay: field.volatile(field.integer(0, 1_000_000_000, 36_000)),
+  microsPerSecond: field.volatile(field.integer(0, 1_000_000, 28)),
+  untimedSeconds: field.volatile(field.integer(1, 86_400, 60)),
+  running: field.volatile(field.integer(1, 100, 4)),
+  maxBytes: field.volatile(field.integer(1, 2_000_000_000, 100 * 1024 * 1024)),
+  waitMs: field.volatile(field.integer(1_000, 86_400_000, 1_800_000)),
+  pollMs: field.volatile(field.integer(10, 60_000, 3_000)),
+  keepMs: field.volatile(field.integer(1_000, 7 * 86_400_000, 6 * 3_600_000)),
+  probeMs: field.volatile(probeMsField()),
 });
 
 export interface Token {
@@ -150,8 +150,8 @@ const MAX_TOKENS = 60_000;
 
 export function soniox(
   base: string,
-  model: string,
-  opts: { waitMs: number; pollMs: number; fetcher?: typeof fetch; sleep?: (ms: number) => Promise<void> },
+  model: Live<string>,
+  opts: { waitMs: Live<number>; pollMs: Live<number>; fetcher?: typeof fetch; sleep?: (ms: number) => Promise<void> },
 ): Transcriber {
   const provider = "Soniox";
   const fetcher = opts.fetcher ?? fetch;
@@ -160,7 +160,9 @@ export function soniox(
   const auth = (key: string) => ({ authorization: `Bearer ${key}` });
   return {
     provider,
-    model,
+    get model() {
+      return readLive(model);
+    },
     async transcribe(audio, mime, langs, key) {
       const form = multipartFile(audio, mime);
       const upload: RequestInit & { duplex: "half" } = {
@@ -184,7 +186,12 @@ export function soniox(
               {
                 method: "POST",
                 headers: { ...auth(key), "content-type": "application/json" },
-                body: JSON.stringify({ model, file_id: fileId, language_hints: langs, enable_speaker_diarization: true }),
+                body: JSON.stringify({
+                  model: readLive(model),
+                  file_id: fileId,
+                  language_hints: langs,
+                  enable_speaker_diarization: true,
+                }),
               },
               30_000,
             ),
@@ -192,7 +199,7 @@ export function soniox(
         );
         jobId = String(created?.id ?? "");
         if (!jobId) throw new ProviderError(provider, 502, "no transcription id");
-        const until = Date.now() + opts.waitMs;
+        const started = Date.now();
         for (;;) {
           const job = asObject(
             await providerJson(
@@ -202,8 +209,8 @@ export function soniox(
           );
           if (job?.status === "completed") break;
           if (job?.status === "error") throw new ProviderError(provider, 502, String(job.error_message ?? "the transcription failed"));
-          if (Date.now() > until) throw new ProviderError(provider, 504, "the transcription took too long");
-          await sleep(opts.pollMs);
+          if (Date.now() - started > readLive(opts.waitMs)) throw new ProviderError(provider, 504, "the transcription took too long");
+          await sleep(readLive(opts.pollMs));
         }
         const transcript = asObject(
           await providerJson(
@@ -294,16 +301,24 @@ function multipartWhisper(
   return { body, type: `multipart/form-data; boundary=${boundary}`, length: head.length + audio.size + tail.length };
 }
 
-export function whisper(providerName: string, base: string, model: string, opts: { waitMs: number; fetcher?: typeof fetch }): Transcriber {
+export function whisper(
+  providerName: string,
+  base: string,
+  model: Live<string>,
+  opts: { waitMs: Live<number>; fetcher?: typeof fetch },
+): Transcriber {
   const fetcher = opts.fetcher ?? fetch;
   const endpoint = `${base.replace(/\/$/, "")}/audio/transcriptions`;
-  const wantsVerbose = model.startsWith("whisper-");
   return {
     provider: providerName,
-    model,
+    get model() {
+      return readLive(model);
+    },
     async transcribe(audio, mime, langs, key) {
+      const currentModel = readLive(model);
+      const wantsVerbose = currentModel.startsWith("whisper-");
       const fields: Record<string, string> = {
-        model,
+        model: currentModel,
         response_format: wantsVerbose ? "verbose_json" : "json",
         ...(langs.length === 1 && langs[0] && /^[a-z]{2,3}$/i.test(langs[0]) ? { language: langs[0].toLowerCase() } : {}),
       };
@@ -318,7 +333,9 @@ export function whisper(providerName: string, base: string, model: string, opts:
         body: form.body,
         duplex: "half",
       };
-      const answer = asObject(await providerJson(providerName, await timedFetch(providerName, fetcher, endpoint, req, opts.waitMs)));
+      const answer = asObject(
+        await providerJson(providerName, await timedFetch(providerName, fetcher, endpoint, req, readLive(opts.waitMs))),
+      );
       const rawSegments = asArray(answer?.segments);
       if (rawSegments && rawSegments.length > 0) {
         const tokens: Token[] = [];
@@ -356,7 +373,7 @@ interface Job {
 }
 
 export interface SttOptions {
-  config: Config;
+  config: LiveFields<Config>;
   keys: KeyState;
   hub?: CityServiceHub;
   transcriber: Transcriber;
@@ -375,7 +392,7 @@ export function secondsOf(tokens: readonly Token[], untimed: number): number {
   return end > 0 ? Math.ceil(end / 1000) : untimed;
 }
 
-export function sttMeter(config: Config): MeterSpec {
+export function sttMeter(config: LiveFields<Config>): MeterSpec {
   return {
     service: name,
     id: "audio",
@@ -404,7 +421,8 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
   const hasSttKey = (): boolean => keys.key !== undefined || routedTarget() !== undefined;
 
   const prune = () => {
-    for (const [id, job] of jobs) if (job.done && now() - job.at > config.keepMs) jobs.delete(id);
+    const keepMs = readLive(config.keepMs);
+    for (const [id, job] of jobs) if (job.done && now() - job.at > keepMs) jobs.delete(id);
   };
   const runningFor = (asker: string) => [...jobs.values()].some((j) => j.asker === asker && !j.done);
   const running = () => [...jobs.values()].filter((j) => !j.done).length;
@@ -416,8 +434,10 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
         service: "stt",
         keys,
         store: opts.store,
-        provider: transcriber.provider,
-        model: transcriber.model,
+        get provider() {
+          return transcriber.provider;
+        },
+        model: () => transcriber.model,
         is,
         ...(opts.probe ? { probe: opts.probe } : {}),
         ...(opts.noted ? { noted: opts.noted } : {}),
@@ -443,11 +463,12 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
         const bytes = ref === undefined && input.audio instanceof Uint8Array ? input.audio : undefined;
         if (ref === undefined && bytes === undefined) throw new SvcFailure("bad", "give ref or audio");
         if (ref !== undefined && ref.codec !== RAW) throw new SvcFailure("bad", "ref is the CID of a blob");
-        const big = (): SvcFailure => new SvcFailure("big", `a recording is at most ${config.maxBytes} bytes`);
+        const maxBytes = readLive(config.maxBytes);
+        const big = (): SvcFailure => new SvcFailure("big", `a recording is at most ${maxBytes} bytes`);
         if (bytes !== undefined && bytes.length === 0) throw new SvcFailure("bad", "the recording is empty");
-        if (bytes !== undefined && bytes.length > config.maxBytes) throw big();
+        if (bytes !== undefined && bytes.length > maxBytes) throw big();
         if (runningFor(asker)) throw new SvcFailure("busy", "your last recording is still being transcribed; wait for it");
-        if (running() >= config.running) throw new SvcFailure("busy", "this service is busy; try again shortly");
+        if (running() >= readLive(config.running)) throw new SvcFailure("busy", "this service is busy; try again shortly");
         opts.meter.check(asker, 1);
 
         const id = randomBytes(12).toString("hex");
@@ -458,14 +479,14 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
           audio = bytes !== undefined ? audioOf(bytes) : ref !== undefined ? await opts.open(ref) : undefined;
           if (!audio) throw new SvcFailure("gone");
           if (audio.size === 0) throw new SvcFailure("bad", "the recording is empty");
-          if (audio.size > config.maxBytes) throw big();
+          if (audio.size > maxBytes) throw big();
         } catch (err) {
           jobs.delete(id);
           await audio?.close();
           throw err;
         }
         const sent = audio;
-        const langs = typeof input.lang === "string" && input.lang !== "" ? [input.lang] : config.langs;
+        const langs = typeof input.lang === "string" && input.lang !== "" ? [input.lang] : readLive(config.langs);
         const mime = typeof input.mime === "string" && input.mime !== "" ? input.mime : "application/octet-stream";
         const task = transcriber
           .transcribe(sent, mime, langs, key)
@@ -473,7 +494,7 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
             (tokens) => {
               if (usesPrimarySoniox) keys.worked();
               job.tokens = tokens;
-              opts.meter.add(asker, secondsOf(tokens, config.untimedSeconds));
+              opts.meter.add(asker, secondsOf(tokens, readLive(config.untimedSeconds)));
             },
             (err: unknown) => {
               job.failed = asFailure(err, usesPrimarySoniox ? keys : undefined).message;
@@ -489,7 +510,7 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
         return { job: id };
       },
     },
-    (asker) => (!hasSttKey() ? is(asker, "coordinator") : is(asker, config.who)),
+    (asker) => (!hasSttKey() ? is(asker, "coordinator") : is(asker, readLive(config.who))),
     keyWards(is),
   );
   return {
@@ -520,7 +541,7 @@ export function apply(ctx: Context, config: Config): void {
     },
     get model() {
       const target = resolveSttChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] ?? hub.routes().stt;
-      return target.model || config.model;
+      return target.model || readLive(config.model);
     },
     async transcribe(audio, mime, langs, fallbackKey) {
       const target = resolveSttChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] ?? hub.routes().stt;

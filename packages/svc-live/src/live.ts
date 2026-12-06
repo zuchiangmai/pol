@@ -15,7 +15,7 @@ import {
   reviewersOf,
   Trash,
 } from "@pol/app-kit/kinds";
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, type Volatile } from "@pol/boot/config";
 import type { HeldRecord } from "@pol/contract/records";
 import { description } from "@pol/contract/svc/live";
 import type { Stat, Storage } from "@pol/host";
@@ -45,15 +45,15 @@ const EVENT_MAX = 600;
 const THOUGHT_MAX = 600;
 
 export interface Config {
-  readonly sayPerMinute: number;
-  readonly likePerMinute: number;
-  readonly issuePerMinute: number;
+  readonly sayPerMinute: Volatile<number>;
+  readonly likePerMinute: Volatile<number>;
+  readonly issuePerMinute: Volatile<number>;
 }
 
 export const Config = fields<Config>({
-  sayPerMinute: field.integer(1, 10_000, 20),
-  likePerMinute: field.integer(1, 10_000, 120),
-  issuePerMinute: field.integer(1, 100_000, 300),
+  sayPerMinute: field.volatile(field.integer(1, 10_000, 20)),
+  likePerMinute: field.volatile(field.integer(1, 10_000, 120)),
+  issuePerMinute: field.volatile(field.integer(1, 100_000, 300)),
 });
 
 interface LivePassState {
@@ -183,7 +183,7 @@ export function eventLiveInStorage(storage: Storage, city: string, eventRef: str
 
 export interface LiveServiceOptions {
   readonly city: string;
-  readonly config: Config;
+  readonly config: LiveFields<Config>;
   readonly store: BlindPassStore;
   readonly isResident: (asker: string | undefined) => boolean;
   readonly isClosed: () => boolean;

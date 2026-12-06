@@ -1,6 +1,23 @@
-import { type Component, createVolatile, type Volatile, type VolatileSnapshot, volatileEntries } from "cordis";
+import { type Component, createVolatile, isVolatile, type Volatile, type VolatileSnapshot, volatileEntries } from "cordis";
 
 export type { Volatile, VolatileSnapshot };
+export { isVolatile };
+
+/** A plain value or a hot-updatable `Volatile` box holding it. */
+export type Live<T> = T | Volatile<T>;
+
+/** Accepts either plain values or `Volatile` boxes for each volatile field of `T`. */
+export type LiveFields<T> = {
+  readonly [K in keyof T]: T[K] extends Volatile<infer U> ? Live<U> : T[K];
+};
+
+/** Reads the current value from either a plain value or a `Volatile` box. */
+export function readLive<T extends string | number | boolean | bigint | symbol | null | undefined>(value: Live<T>): T;
+export function readLive<T>(value: Volatile<T>): VolatileSnapshot<T>;
+export function readLive<T>(value: Live<T>): T | VolatileSnapshot<T>;
+export function readLive(value: unknown): unknown {
+  return isVolatile(value) ? value.get() : value;
+}
 
 export type Schema<T> = NonNullable<Component.Base<T>["Config"]>;
 

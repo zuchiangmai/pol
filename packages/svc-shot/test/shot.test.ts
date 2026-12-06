@@ -24,7 +24,7 @@ const JPEG = (n: number) => {
   return b;
 };
 
-const config = (over: Partial<Config> = {}): Config => {
+const config = (over: Record<string, unknown> = {}): Config => {
   const read = Config["~standard"].validate(over);
   if ("issues" in read && read.issues) throw new Error(String(read.issues[0]?.message));
   return (read as { value: Config }).value;
@@ -168,7 +168,7 @@ const memoryStore = (): ShotStore & { held: Map<string, number> } => {
 
 const is = (asker: string | undefined, who: Who) => who === "anyone" || asker === ANA || asker === BEN;
 
-function make(over: Partial<ShotOptions> = {}, conf: Partial<Config> = {}) {
+function make(over: Partial<ShotOptions> = {}, conf: Record<string, unknown> = {}) {
   const store = memoryStore();
   const c = config(conf);
   const { meter } = memoryQuota(over.now).register(shotMeter(c));
@@ -186,7 +186,15 @@ function make(over: Partial<ShotOptions> = {}, conf: Partial<Config> = {}) {
 
 test("the row's config: defaults, and a wrong format or an unknown field fails at load", () => {
   const c = config();
-  expect(c).toMatchObject({ browser: "", sandbox: true, who: "resident", running: 2, width: 1280, height: 800, format: "jpeg" });
+  expect({
+    browser: c.browser,
+    sandbox: c.sandbox,
+    who: c.who.get(),
+    running: c.running.get(),
+    width: c.width.get(),
+    height: c.height.get(),
+    format: c.format.get(),
+  }).toMatchObject({ browser: "", sandbox: true, who: "resident", running: 2, width: 1280, height: 800, format: "jpeg" });
   expect(() => config({ format: "gif" as never })).toThrow(/jpeg, png, webp/);
   expect(() => config({ unknown: 1 } as never)).toThrow(/unknown field/);
   expect(() => config({ timeoutMs: 500 })).toThrow(/integer/);

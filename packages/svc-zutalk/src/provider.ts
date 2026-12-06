@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import type { Storage } from "@pol/host";
 import {
   asArray,
@@ -53,34 +54,34 @@ interface UploadJob {
 
 export interface ZutalkServiceConfig {
   readonly server: string;
-  readonly retryMs: number;
-  readonly timeoutMs: number;
-  readonly who: Who;
+  readonly retryMs: Volatile<number>;
+  readonly timeoutMs: Volatile<number>;
+  readonly who: Volatile<Who>;
   readonly sonioxBase: string;
   readonly sonioxKeyEnv: string;
-  readonly asyncModel: string;
+  readonly asyncModel: Volatile<string>;
   readonly aiBase: string;
-  readonly aiModel: string;
+  readonly aiModel: Volatile<string>;
   readonly aiKeyEnv: string;
-  readonly microsPerSecond: number;
-  readonly residentMonthlyMicros: number;
-  readonly asyncMicrosPerSecond: number;
-  readonly sonioxPerDay: number;
-  readonly citySonioxPerDay: number;
-  readonly aiPerDay: number;
-  readonly cityAiPerDay: number;
-  readonly maxOpenLanes: number;
-  readonly maxMintConcurrency: number;
-  readonly maxAsyncRunning: number;
-  readonly maxAiRunning: number;
-  readonly maxAudioBytes: number;
-  readonly waitMs: number;
-  readonly pollMs: number;
-  readonly keepMs: number;
+  readonly microsPerSecond: Volatile<number>;
+  readonly residentMonthlyMicros: Volatile<number>;
+  readonly asyncMicrosPerSecond: Volatile<number>;
+  readonly sonioxPerDay: Volatile<number>;
+  readonly citySonioxPerDay: Volatile<number>;
+  readonly aiPerDay: Volatile<number>;
+  readonly cityAiPerDay: Volatile<number>;
+  readonly maxOpenLanes: Volatile<number>;
+  readonly maxMintConcurrency: Volatile<number>;
+  readonly maxAsyncRunning: Volatile<number>;
+  readonly maxAiRunning: Volatile<number>;
+  readonly maxAudioBytes: Volatile<number>;
+  readonly waitMs: Volatile<number>;
+  readonly pollMs: Volatile<number>;
+  readonly keepMs: Volatile<number>;
 }
 
 export interface ZutalkProviderOptions {
-  readonly config: ZutalkServiceConfig;
+  readonly config: LiveFields<ZutalkServiceConfig>;
   readonly storage: Storage;
   readonly city: string;
   readonly sttKeys: KeyState;
@@ -252,7 +253,7 @@ export interface ZutalkMeters {
 export function zutalkLedger(
   storage: Storage,
   city: string,
-  config: Pick<ZutalkServiceConfig, "microsPerSecond" | "maxOpenLanes">,
+  config: Pick<LiveFields<ZutalkServiceConfig>, "microsPerSecond" | "maxOpenLanes">,
   now: () => number = Date.now,
   warn?: (message: string) => void,
 ): LedgerBook {
@@ -285,11 +286,12 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
   const work = new Set<Promise<void>>();
 
   const sweepTmp = (nowMs: number) => {
+    const keepMs = readLive(config.keepMs);
     for (const [id, job] of jobs) {
       if (!job.started && nowMs - job.updatedAt > UPLOAD_IDLE_TTL_MS) {
         rmSync(job.wavPath, { force: true });
         jobs.delete(id);
-      } else if (job.done && nowMs - job.updatedAt > config.keepMs) {
+      } else if (job.done && nowMs - job.updatedAt > keepMs) {
         jobs.delete(id);
       }
     }
@@ -317,7 +319,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
 
   const hasAccess = (asker: string | undefined): boolean => {
     if (asker === undefined) return false;
-    if (is(asker, config.who) || is(asker, "coordinator")) return true;
+    if (is(asker, readLive(config.who)) || is(asker, "coordinator")) return true;
     return collectActiveGrants(storage, city, opts.maySignGrant, now(), asker).length > 0;
   };
 
@@ -357,8 +359,8 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
         return {
           left: bal.left,
           isResident: bal.isResident,
-          microsPerSecond: config.microsPerSecond,
-          asyncMicrosPerSecond: config.asyncMicrosPerSecond,
+          microsPerSecond: readLive(config.microsPerSecond),
+          asyncMicrosPerSecond: readLive(config.asyncMicrosPerSecond),
           monthlyLimit: bal.residentLimit,
           monthlyUsed: bal.residentUsed,
           monthlyLeft: bal.residentFree,
@@ -388,8 +390,8 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
           sttReady: hasStt(),
           aiReady: hasAi(),
           residentMonthlyMicros: meters.money.perPerson(),
-          microsPerSecond: config.microsPerSecond,
-          asyncMicrosPerSecond: config.asyncMicrosPerSecond,
+          microsPerSecond: readLive(config.microsPerSecond),
+          asyncMicrosPerSecond: readLive(config.asyncMicrosPerSecond),
           monthResetsAt: snap.monthResetsAt,
           monthLiveSeconds: snap.monthLiveSeconds,
           monthLiveMicros: snap.monthLiveMicros,
@@ -398,7 +400,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
           monthAiCalls: snap.monthAiCalls,
           monthActiveUsers: snap.monthActiveUsers,
           openLanes: snap.openLanes,
-          maxOpenLanes: config.maxOpenLanes,
+          maxOpenLanes: readLive(config.maxOpenLanes),
           recipientUsage: snap.recipientUsage.map((r) => ({ ...r })),
         };
       },
@@ -459,7 +461,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
               sessionId: claimed.session,
               sessionCapS: claimed.sessionCapS,
               count,
-              timeoutMs: config.timeoutMs,
+              timeoutMs: readLive(config.timeoutMs),
               fetcher,
             });
             sttKeys.worked();
@@ -517,14 +519,14 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
 
         if (jobIdArg === undefined) {
           if (runningAsyncFor(asker)) throw new SvcFailure("busy", "another transcription of yours is still running");
-          if (runningAsyncCount() >= config.maxAsyncRunning) throw new SvcFailure("busy", "transcription service is busy");
+          if (runningAsyncCount() >= readLive(config.maxAsyncRunning)) throw new SvcFailure("busy", "transcription service is busy");
           try {
             meters.soniox.check(asker);
           } catch {
             throw new SvcFailure("quota", "daily transcription limit reached");
           }
           const bal = balanceOf(asker, nowMs);
-          if (bal.left < config.asyncMicrosPerSecond) {
+          if (bal.left < readLive(config.asyncMicrosPerSecond)) {
             throw new SvcFailure("quota", "no quota remains for transcription");
           }
           const id = randomBytes(12).toString("hex");
@@ -541,10 +543,11 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
           job = existing;
         }
 
-        if (job.size + chunk.byteLength > config.maxAudioBytes) {
+        const maxAudioBytes = readLive(config.maxAudioBytes);
+        if (job.size + chunk.byteLength > maxAudioBytes) {
           rmSync(job.wavPath, { force: true });
           jobs.delete(job.id);
-          throw new SvcFailure("big", `recording exceeds ${config.maxAudioBytes} bytes`);
+          throw new SvcFailure("big", `recording exceeds ${maxAudioBytes} bytes`);
         }
 
         if (chunk.byteLength > 0) {
@@ -572,7 +575,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
           const receipt = ledger.chargeAsync(
             { asker, isResident, grants, residentMonthlyMicros: meters.money.perPerson(), nowMs },
             audioSeconds,
-            config.asyncMicrosPerSecond,
+            readLive(config.asyncMicrosPerSecond),
           );
           if (!receipt) {
             rmSync(job.wavPath, { force: true });
@@ -583,7 +586,9 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
 
           job.started = true;
           const model =
-            typeof input.model === "string" && input.model.startsWith("stt-async-") ? input.model.slice(0, 32) : config.asyncModel;
+            typeof input.model === "string" && input.model.startsWith("stt-async-")
+              ? input.model.slice(0, 32)
+              : readLive(config.asyncModel);
           const context: TranscribeContext = {
             model,
             spoken: asStrings(input.spoken, 12, 16),
@@ -601,8 +606,8 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
             wavPath: target.wavPath,
             jobName: `zutalk-${target.id}`,
             context,
-            waitMs: config.waitMs,
-            pollMs: config.pollMs,
+            waitMs: readLive(config.waitMs),
+            pollMs: readLive(config.pollMs),
             fetcher,
             sleep,
           })
@@ -673,10 +678,10 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
               },
               {
                 aiBase: config.aiBase,
-                aiModel: config.aiModel,
+                aiModel: readLive(config.aiModel),
                 aiKeys,
                 ...(opts.hub ? { hub: opts.hub } : {}),
-                timeoutMs: Math.max(config.timeoutMs, 30_000),
+                timeoutMs: Math.max(readLive(config.timeoutMs), 30_000),
                 fetcher,
               },
             );
@@ -764,10 +769,10 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
               },
               {
                 aiBase: config.aiBase,
-                aiModel: config.aiModel,
+                aiModel: readLive(config.aiModel),
                 aiKeys,
                 ...(opts.hub ? { hub: opts.hub } : {}),
-                timeoutMs: Math.max(config.timeoutMs, 60_000),
+                timeoutMs: Math.max(readLive(config.timeoutMs), 60_000),
                 fetcher,
               },
             );

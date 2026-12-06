@@ -1,3 +1,4 @@
+import { type Live, readLive } from "@pol/boot/config";
 import type { Args, CallName, Description, Ret, TypedDescription, ValueMap } from "@pol/zu";
 
 /** A failure with a word: one of svc.md's common words, or one of the call's own `errs`. */
@@ -38,14 +39,18 @@ export type CallWards<S extends TypedDescription> = {
 /** Declares a role-based call ward using a service's `is(asker, role)` predicate. */
 export function ward<R extends string>(
   is: (asker: string | undefined, role: R) => boolean,
-  roles: readonly [R, ...R[]],
+  roles: readonly [Live<R>, ...Live<R>[]],
   reason?: string,
 ): CallWard {
-  const unique = [...new Set(roles)];
+  const current = (): R[] => [...new Set(roles.map((r) => readLive(r)))];
   return {
-    roles: unique,
-    allows: (asker) => unique.some((r) => is(asker, r)),
-    reason: reason ?? `only ${unique.join(" and ")}s may do this`,
+    get roles() {
+      return current();
+    },
+    allows: (asker) => current().some((r) => is(asker, r)),
+    get reason() {
+      return reason ?? `only ${current().join(" and ")}s may do this`;
+    },
   };
 }
 

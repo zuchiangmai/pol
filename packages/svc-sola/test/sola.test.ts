@@ -27,7 +27,7 @@ const CURATOR = "did:zu:eeeeeeeeeeeeeeeeeeeeeeee";
 const COORD = "did:zu:dddddddddddddddddddddddd";
 const START = Date.UTC(2026, 11, 1, 10, 0, 0);
 
-const config = (over: Partial<Config> = {}): Config => {
+const config = (over: Record<string, unknown> = {}): Config => {
   const read = Config["~standard"].validate(over);
   if ("issues" in read && read.issues) throw new Error(String(read.issues[0]?.message));
   return (read as { value: Config }).value;

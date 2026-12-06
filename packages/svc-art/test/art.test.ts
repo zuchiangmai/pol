@@ -28,7 +28,7 @@ const is = (asker: string | undefined, who: Who) => who === "anyone" || (asker !
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
 const png = (i: number) => new Uint8Array([...PNG, i]);
 
-const config = (over: Partial<Config> = {}): Config => {
+const config = (over: Record<string, unknown> = {}): Config => {
   const read = Config["~standard"].validate(over);
   if ("issues" in read && read.issues) throw new Error(String(read.issues[0]?.message));
   return (read as { value: Config }).value;
@@ -55,7 +55,7 @@ function fake(draw: (i: number, key: string) => Promise<Picture> | Picture = (i)
   return illustrator;
 }
 
-function provider(over: Partial<ArtOptions> = {}, conf: Partial<Config> = {}) {
+function provider(over: Partial<ArtOptions> = {}, conf: Record<string, unknown> = {}) {
   const kept: Uint8Array[] = [];
   const c = config(conf);
   const { meter } = memoryQuota(over.now).register(artMeter(c));
@@ -252,7 +252,18 @@ test("state and key: the standard shape, for coordinators; the city's key is kep
 
 test("the config's defaults; a resolution OpenRouter does not name fails at load", () => {
   const c = config();
-  expect([c.base, c.model, c.keyEnv, c.who, c.perDay, c.cityPerDay, c.maxPictures, c.running, c.resolution, c.keepMs]).toEqual([
+  expect([
+    c.base,
+    c.model.get(),
+    c.keyEnv,
+    c.who.get(),
+    c.perDay.get(),
+    c.cityPerDay.get(),
+    c.maxPictures.get(),
+    c.running.get(),
+    c.resolution.get(),
+    c.keepMs.get(),
+  ]).toEqual([
     "https://openrouter.ai/api/v1",
     "google/gemini-2.5-flash-image",
     "OPENROUTER_API_KEY",
