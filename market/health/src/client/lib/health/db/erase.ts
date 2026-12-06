@@ -65,6 +65,15 @@ export function erase(db: Db, importId: number, opts: { now?: number; later?: bo
   });
 }
 
+export function withoutKeyChecks<T>(db: Db, fn: () => T): T {
+  db.exec("PRAGMA foreign_keys = OFF");
+  try {
+    return fn();
+  } finally {
+    db.exec("PRAGMA foreign_keys = ON");
+  }
+}
+
 export function referenced(db: Db, sha: string): boolean {
   if (db.all("SELECT 1 FROM import WHERE blob = ?", [sha]).length) return true;
   return (
