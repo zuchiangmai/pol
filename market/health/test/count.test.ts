@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   ageOf,
+  COUNT_HOSTS,
   COUNT_ON_BY_DEFAULT,
   type CounterDeps,
   type CountState,
@@ -230,4 +231,9 @@ test("the shared vectors: each case's state and day plan to exactly its items", 
     const s: CountState = { ...emptyCount(), ...(c.state as Partial<CountState>) };
     expect(planCount(s, c.today, "desktop", "0.1.45").items, c.name).toEqual(c.items);
   }
+});
+
+test("production and the preview site count; local pages never do", () => {
+  expect([...COUNT_HOSTS].sort()).toEqual(["polis.exe.xyz", "www.zuchiangmai.com", "zuchiangmai.com"]);
+  expect(COUNT_HOSTS).not.toContain("localhost");
 });
