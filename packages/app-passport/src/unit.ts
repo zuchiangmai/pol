@@ -138,18 +138,11 @@ function computeCityFold(
   for (const did of residents) {
     if (hasRole(state, did, "coordinator")) coordinators.add(did);
   }
-  const askedBy = new Map<string, boolean>();
   const candidates = new Set<string>();
-  for (const { header, body } of chain) {
-    if (body?.kind === "resident") {
-      candidates.add(body.who);
-      if (header.by === body.who) askedBy.set(body.who, body.ok);
-    }
+  for (const { body } of chain) {
+    if (body?.kind === "resident") candidates.add(body.who);
   }
-  const waiting = new Set<string>();
-  for (const [did, asked] of askedBy) {
-    if (asked && !residents.has(did)) waiting.add(did);
-  }
+  const waiting = new Set(state.waiting.keys());
 
   const stays = new Map<string, PassportStay>();
   if (candidates.size > 0) {
