@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { isModel, type Model } from "@pol/app-kit";
+import { checkCommandSchemas, checkCommandsOffline, isModel, type Model } from "@pol/app-kit";
 import { evaluateBundle } from "@pol/boot/sandbox";
 import { CATEGORIES, COLORS, RESERVED_NAMES } from "@pol/contract/market";
 import { APP_ART, APP_ICONS, AUDIENCES, MARKET_SHARED, manifestOf } from "@pol/device";
@@ -176,6 +176,18 @@ export async function checkAllMarket(only: readonly string[] = []): Promise<numb
         const model = handed.api;
         await device.settle();
         assertModelReady(app.name, model);
+        if (model.commands !== undefined) {
+          const schemaProblems = checkCommandSchemas(app.name, model.commands);
+          if (schemaProblems.length > 0) throw new Error(schemaProblems.join("\n"));
+          const offlineProblems = await checkCommandsOffline(app.name, model.commands);
+          if (offlineProblems.length > 0) throw new Error(offlineProblems.join("\n"));
+        } else if (
+          statSync(join(import.meta.dirname, "..", "market", app.name, "src", "commands.ts"), { throwIfNoEntry: false })?.isFile()
+        ) {
+          throw new Error(
+            `[command-schema-valid] market/${app.name}/src/commands.ts exists, but model.${app.name} omits commands\n  Fix: attach commands to ctx.provide('model.${app.name}', { sources, commands })`,
+          );
+        }
         if (app.name === "archive") {
           const arc = model as Model & {
             newChannel(title: string): Promise<string>;
