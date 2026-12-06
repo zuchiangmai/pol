@@ -1,3 +1,4 @@
+import * as contractRoot from "@pol/contract";
 import {
   MARKET_SHARED as BASE_MARKET_SHARED,
   manifestOf as baseManifestOf,
@@ -6,6 +7,8 @@ import {
   manifestOfInWorker,
   optionalOfInWorker,
 } from "@pol/contract/market";
+import * as contractOutcome from "@pol/contract/outcome";
+import * as appKitCommands from "./commands.ts";
 import * as appKit from "./index.ts";
 import * as appKitKinds from "./kinds/index.ts";
 import * as appKitProjection from "./projection.ts";
@@ -19,7 +22,10 @@ export { manifestOfInWorker, optionalOfInWorker };
 /** Full platform module table (`PLATFORM_MODULES`) injected into workshop dsh factories at runtime. */
 export const PLATFORM_MODULES: Readonly<Record<string, unknown>> = Object.freeze({
   ...BASE_MARKET_SHARED,
+  "@pol/contract": Object.freeze({ ...contractRoot }),
+  "@pol/contract/outcome": Object.freeze({ ...contractOutcome }),
   "@pol/app-kit": Object.freeze({ ...appKit }),
+  "@pol/app-kit/commands": Object.freeze({ ...appKitCommands }),
   "@pol/app-kit/kinds": Object.freeze({ ...appKitKinds }),
   "@pol/app-kit/projection": Object.freeze({ ...appKitProjection }),
   "@pol/app-kit/source": Object.freeze({ ...appKitSource }),

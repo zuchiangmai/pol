@@ -29,6 +29,17 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
     return Object.freeze({ bytes: copy, [CID_SYM]: true, toString: () => text, toJSON: () => ({ $link: text }) });
   };
   const isCid = (v) => v !== null && typeof v === "object" && v.bytes instanceof Uint8Array && (v[CID_SYM] === true || v.constructor?.name === "Cid");
+  const isPlainMap = (v) => {
+    if (v === null || typeof v !== "object" || isCid(v)) return false;
+    const proto = Object.getPrototypeOf(v);
+    return proto === Object.prototype || proto === null;
+  };
+  const isWirePlainMap = (v) => {
+    if (v === null || typeof v !== "object" || isCid(v)) return false;
+    const proto = Object.getPrototypeOf(v);
+    if (proto === Object.prototype || proto === null) return true;
+    return typeof proto === "object" && Object.getPrototypeOf(proto) === null && proto.constructor?.name === "Object";
+  };
   const toWire = (v) => {
     if (v === null || v === undefined || typeof v !== "object") return v;
     if (isCid(v)) return { $cid: new Uint8Array(v.bytes) };
@@ -47,6 +58,7 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
     if (v instanceof Set) return new Set([...v.values()].map(fromWire));
     if (Array.isArray(v)) return v.map(fromWire);
     if (v.$cid && ArrayBuffer.isView(v.$cid) && Object.keys(v).length === 1) return makeCid(v.$cid);
+    if (!isWirePlainMap(v)) return v;
     const o = {};
     for (const [k, x] of Object.entries(v)) o[k] = fromWire(x);
     return o;
@@ -63,7 +75,10 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
     }
   };
   const isSource = (v) => v !== null && typeof v === "object" && typeof v.getSnapshot === "function" && typeof v.subscribe === "function";
-  const isModel = (v) => v !== null && typeof v === "object" && v.sources !== null && typeof v.sources === "object" && Object.values(v.sources).every(isSource);
+  const isMapField = (v) => isPlainMap(v) && v.type === "map";
+  const isCommandSpec = (v) => isPlainMap(v) && typeof v.doc === "string" && (v.effect === "read" || v.effect === "write") && isMapField(v.args) && (v.ret === undefined || isMapField(v.ret)) && typeof v.run === "function";
+  const isCommandMap = (v) => isPlainMap(v) && Object.values(v).every(isCommandSpec);
+  const isModel = (v) => isPlainMap(v) && isPlainMap(v.sources) && Object.values(v.sources).every(isSource) && (v.tile === undefined || isSource(v.tile)) && (v.commands === undefined || isCommandMap(v.commands));
   const cell = (init) => {
     let cur = init;
     const subs = new Set();
@@ -196,17 +211,185 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
     for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
     return t + "-" + (h >>> 0).toString(36);
   };
+  const makeSchema = (is, field) => (field !== undefined ? { is, field } : { is });
+  const s = Object.freeze({
+    string: (max = 20000) => makeSchema((x) => typeof x === "string" && x.length <= max, { type: "string" }),
+    text: (max = 20000) => makeSchema((x) => typeof x === "string" && x.trim() !== "" && x.length <= max, { type: "string" }),
+    number: () => makeSchema((x) => typeof x === "number" && Number.isFinite(x), { type: "any" }),
+    int: () => makeSchema((x) => typeof x === "number" && Number.isSafeInteger(x), { type: "integer" }),
+    boolean: () => makeSchema((x) => typeof x === "boolean", { type: "boolean" }),
+    bytes: (max = 10000000) => makeSchema((x) => x instanceof Uint8Array && x.byteLength <= max, { type: "bytes" }),
+    oneOf: (...values) => makeSchema((x) => typeof x === "string" && values.includes(x), { type: "string" }),
+    array: (item, max = 1000) => makeSchema((x) => Array.isArray(x) && x.length <= max && x.every((i) => item.is(i)), item.field ? { type: "list", items: item.field } : { type: "list" }),
+    optional: (inner) => makeSchema((x) => x === undefined || inner.is(x), inner.field),
+    record: (item) => makeSchema((x) => isPlainMap(x) && Object.values(x).every((v) => item.is(v)), { type: "map" }),
+    object: (shape) => {
+      const fields = {};
+      const req = [];
+      for (const [k, prop] of Object.entries(shape)) {
+        fields[k] = prop.field ?? { type: "any" };
+        if (!prop.is(undefined)) req.push(k);
+      }
+      const field = { type: "map", ...(Object.keys(fields).length > 0 ? { fields } : {}), ...(req.length > 0 ? { req } : {}) };
+      return {
+        is: (x) => {
+          if (!isPlainMap(x)) return false;
+          return Object.entries(shape).every(([k, prop]) => prop.is(x[k]));
+        },
+        field,
+        shape
+      };
+    },
+    doc: (schema, doc) => ({ ...schema, field: { ...(schema.field ?? { type: "any" }), doc } })
+  });
+  const MALFORMED_MSG = "The content isn\u2019t in the right format.";
+  const NOT_YET_MSG = "This action isn\u2019t supported yet.";
+  const BROKEN_MSG = "Something went wrong here.";
+  const SERVICE_FULL_MSG = "This service has reached its usage limit. Try again later.";
+  const SAID = Object.freeze({
+    offline: "You\u2019re offline.",
+    timeout: "The city\u2019s server didn\u2019t respond in time.",
+    busy: "The city\u2019s server is busy. It will try again automatically.",
+    stale: "The city\u2019s records just changed. Try again.",
+    full: "You\u2019ve used up your storage in this city.",
+    big: "This is too large for the city to accept.",
+    auth: "Sign in first.",
+    unregistered: "This identity isn\u2019t registered. Register it again first.",
+    registering: "Registering with PLC. Try again in a moment.",
+    bad: "This entry isn\u2019t valid, so the city won\u2019t accept it.",
+    deny: "The city doesn\u2019t accept this entry.",
+    closed: "This city is closed and can only be viewed.",
+    none: "The city doesn\u2019t offer this.",
+    broken: BROKEN_MSG,
+    needs_approval: "This action needs confirmation.",
+    outcome_unknown: "The city\u2019s server didn\u2019t respond in time."
+  });
+  const WORD_CODE = Object.freeze({
+    offline: "offline",
+    timeout: "offline",
+    busy: "unavailable",
+    registering: "unavailable",
+    stale: "conflict",
+    full: "unavailable",
+    big: "invalid",
+    bad: "invalid",
+    none: "not_found",
+    broken: "unavailable",
+    needs_approval: "needs_approval",
+    outcome_unknown: "outcome_unknown"
+  });
+  const RETRYABLE_WORDS = new Set(["offline", "timeout", "busy", "stale", "registering"]);
+  const fillWords = (str, values = {}) =>
+    String(str).replace(/\{(\w+)\}/g, (m, k) => (Object.hasOwn(values, k) ? String(values[k]) : m));
+  const refusal = (str, values = {}) => Object.assign(new Error(fillWords(str, values)), { words: { s: str, values } });
+  const notYet = (detail) => Object.assign(new Error(detail), { words: { s: NOT_YET_MSG } });
+  const malformed = (detail) => Object.assign(new Error(detail), { words: { s: MALFORMED_MSG } });
+  const refused = (code, messageKey, field, nextStep) => ({
+    ok: false,
+    error: { code, retryable: false, messageKey, ...(field === undefined ? {} : { field }), ...(nextStep === undefined ? {} : { nextStep }) }
+  });
+  const guestActionError = (err) => {
+    if (err && typeof err === "object") {
+      const nextStep = typeof err.nextStep === "string" && err.nextStep !== "" ? err.nextStep : undefined;
+      if (typeof err.word === "string" && err.word !== "") {
+        const word = err.word;
+        const messageKey = word === "full" && typeof err.service === "string" ? SERVICE_FULL_MSG : (SAID[word] ?? SAID.deny);
+        return {
+          code: WORD_CODE[word] ?? "forbidden",
+          retryable: RETRYABLE_WORDS.has(word),
+          messageKey,
+          ...(nextStep !== undefined ? { nextStep } : {})
+        };
+      }
+      if (err.words && typeof err.words === "object" && typeof err.words.s === "string" && err.words.s !== "") {
+        const vals = err.words.values;
+        const hasVals = vals && typeof vals === "object" && Object.keys(vals).length > 0;
+        return {
+          code: "conflict",
+          retryable: false,
+          messageKey: err.words.s,
+          ...(hasVals ? { messageValues: vals } : {}),
+          ...(nextStep !== undefined ? { nextStep } : {})
+        };
+      }
+    }
+    return { code: "unavailable", retryable: true, messageKey: BROKEN_MSG };
+  };
+  const defineCommands = (defs) => {
+    const out = {};
+    for (const [name, def] of Object.entries(defs)) {
+      const argsSchema = def.args;
+      const argsField = argsSchema ? argsSchema.field : { type: "map" };
+      const retField = def.ret ? ("is" in def.ret ? def.ret.field : def.ret) : undefined;
+      out[name] = Object.freeze({
+        doc: String(def.doc ?? ""),
+        effect: def.effect,
+        args: argsField,
+        ...(retField ? { ret: retField } : {}),
+        ...(def.errs ? { errs: { ...def.errs } } : {}),
+        ...(def.confirm !== undefined ? { confirm: def.confirm } : {}),
+        async run(rawArgs, env) {
+          const cand = rawArgs === undefined ? {} : rawArgs;
+          if (!isPlainMap(cand)) {
+            return refused("invalid", MALFORMED_MSG, undefined, "Pass an arguments object matching the command schema.");
+          }
+          for (const reqKey of argsField.req ?? []) {
+            if (cand[reqKey] === undefined) {
+              return refused("invalid", MALFORMED_MSG, reqKey, 'Pass a valid "' + reqKey + '" argument.');
+            }
+          }
+          if (argsSchema && !argsSchema.is(cand)) {
+            let badField;
+            if (argsSchema.shape) {
+              for (const [fk, prop] of Object.entries(argsSchema.shape)) {
+                if (!prop.is(cand[fk])) { badField = fk; break; }
+              }
+            }
+            return refused("invalid", MALFORMED_MSG, badField, badField ? 'Pass a valid "' + badField + '" argument.' : "Pass arguments matching the command schema.");
+          }
+          try {
+            return await def.run(cand, env);
+          } catch (err) {
+            return { ok: false, error: guestActionError(err) };
+          }
+        }
+      });
+    }
+    return Object.freeze(out);
+  };
+  const extractCommandDescriptors = (cmds) => {
+    if (!cmds || typeof cmds !== "object" || Array.isArray(cmds)) return {};
+    const out = {};
+    for (const [k, spec] of Object.entries(cmds)) {
+      if (!spec || typeof spec !== "object" || Array.isArray(spec)) continue;
+      if (typeof spec.doc !== "string" || (spec.effect !== "read" && spec.effect !== "write") || !isMapField(spec.args)) continue;
+      out[k] = {
+        doc: spec.doc,
+        effect: spec.effect,
+        args: JSON.parse(JSON.stringify(spec.args)),
+        ...(isMapField(spec.ret) ? { ret: JSON.parse(JSON.stringify(spec.ret)) } : {}),
+        ...(spec.errs && typeof spec.errs === "object" && !Array.isArray(spec.errs) ? { errs: JSON.parse(JSON.stringify(spec.errs)) } : {}),
+        ...(spec.confirm ? { confirm: true } : {})
+      };
+    }
+    return out;
+  };
   const sourceMod = Object.freeze({ batch, cell, derive, isModel, isSource });
+  const commandsMod = Object.freeze({ actionErrorOf: guestActionError, defineCommands, isCommandMap, isCommandSpec, refusal, refused });
+  const refusalMod = Object.freeze({ MALFORMED: MALFORMED_MSG, NOT_YET: NOT_YET_MSG, fillWords, malformed, notYet, refusal });
   const treeMod = Object.freeze({ definePage, ui, v });
   const SHARED = Object.freeze({
     "@pol/contract/source": sourceMod,
+    "@pol/contract/refusal": refusalMod,
     "@pol/app-kit/source": sourceMod,
+    "@pol/app-kit/commands": commandsMod,
+    "@pol/app-kit/refusal": refusalMod,
     "@pol/view": Object.freeze({ v }),
     "@pol/app-kit/tree": treeMod,
-    "@pol/app-kit": Object.freeze({ PAGE_SERVICES, batch, cell, derive, isModel, isSource, definePage, ui, v, declareTypes, newKey })
+    "@pol/app-kit": Object.freeze({ PAGE_SERVICES, MALFORMED: MALFORMED_MSG, NOT_YET: NOT_YET_MSG, actionErrorOf: guestActionError, batch, cell, derive, fillWords, isModel, isSource, isCommandMap, isCommandSpec, malformed, notYet, refusal, refused, s, defineCommands, definePage, ui, v, declareTypes, newKey })
   });
   let pluginName = "app", plugin, rpcSeq = 1, cbSeq = 1, currentRoutePath = "";
-  const pending = new Map(), domainEntries = new Map(), slotCbs = new Map(), registeredFns = new Map(), pendingSlots = [], liveUnits = new Set(), cleanups = [], serviceListeners = new Set(), fileListeners = new Set();
+  const pending = new Map(), domainEntries = new Map(), slotCbs = new Map(), registeredFns = new Map(), commandTable = new Map(), pendingSlots = [], liveUnits = new Set(), cleanups = [], serviceListeners = new Set(), fileListeners = new Set();
   let availableSvc = new Set();
   let cityCell = cell(EMPTY_CITY), clockOffsetMs = 0, zoneOffsetMin = 0, dayCell = cell([0, 86400000]);
   const CB_PROPS = new Set(["onClick", "onInput", "onToggle", "onFile"]);
@@ -327,13 +510,21 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
         const grantsValid = rawGrants === undefined || (rawGrants !== null && typeof rawGrants === "object" && !Array.isArray(rawGrants));
         const rawTypes = plugin.types;
         const typesValid = rawTypes === undefined || Array.isArray(rawTypes);
+        let staticCommands = {};
+        if (plugin.commands !== null && typeof plugin.commands === "object" && !Array.isArray(plugin.commands)) {
+          staticCommands = extractCommandDescriptors(plugin.commands);
+          for (const [ck, cspec] of Object.entries(plugin.commands)) {
+            if (isCommandSpec(cspec)) commandTable.set(ck, cspec);
+          }
+        }
         send({
           kind: "hello",
           inject: sanitizeInject(plugin.inject),
           grants: grantsValid && rawGrants ? JSON.parse(JSON.stringify(rawGrants)) : {},
           grantsValid,
           types: typesValid && Array.isArray(rawTypes) ? JSON.parse(JSON.stringify(rawTypes)) : [],
-          typesValid
+          typesValid,
+          ...(Object.keys(staticCommands).length > 0 ? { commands: staticCommands } : {})
         });
       } catch (err) { fail("eval", err); }
     } else if (msg.kind === "reply") {
@@ -341,7 +532,14 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
       if (!hit) return;
       pending.delete(msg.id);
       if (msg.ok) hit.resolve(fromWire(msg.value));
-      else { const e = new Error(msg.message); e.name = msg.name || "Error"; hit.reject(e); }
+      else {
+        const e = new Error(msg.message);
+        e.name = msg.name || "Error";
+        if (typeof msg.word === "string") e.word = msg.word;
+        if (typeof msg.nextStep === "string") e.nextStep = msg.nextStep;
+        if (typeof msg.service === "string") e.service = msg.service;
+        hit.reject(e);
+      }
     } else if (msg.kind === "source") {
       try {
         const entry = domainEntries.get(msg.name);
@@ -382,6 +580,18 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
       } catch (err) {
         send({ kind: "cb.reply", id: msg.id, ok: false, name: err && typeof err.name === "string" ? err.name : "Error", message: err && typeof err.message === "string" ? err.message : String(err) });
       }
+    } else if (msg.kind === "cmd") {
+      try {
+        const spec = commandTable.get(String(msg.command));
+        if (!spec) {
+          send({ kind: "cmd.reply", id: msg.id, ok: true, value: toWire(refused("not_found", "The city doesn\u2019t offer this.", undefined, 'Unknown command "' + String(msg.command) + '".')) });
+        } else {
+          const out = await spec.run(fromWire(msg.args ?? {}));
+          send({ kind: "cmd.reply", id: msg.id, ok: true, value: toWire(out) });
+        }
+      } catch (err) {
+        send({ kind: "cmd.reply", id: msg.id, ok: false, name: err && typeof err.name === "string" ? err.name : "Error", message: err && typeof err.message === "string" ? err.message : String(err) });
+      }
     } else if (msg.kind === "dispose") {
       for (const stop of cleanups.splice(0)) { try { stop(); } catch {} }
       send({ kind: "disposed" });
@@ -410,7 +620,18 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
         const declaredSvc = new Set(Array.isArray(msg.declaredServices) ? msg.declaredServices : []);
         const optionalSvc = new Set(Array.isArray(msg.optionalServices) ? msg.optionalServices : []);
         availableSvc = new Set(Array.isArray(msg.availableServices) ? msg.availableServices : []);
+        const registerCommands = (cmds) => {
+          if (!cmds || typeof cmds !== "object" || Array.isArray(cmds)) throw new SandboxError("commands.register expects a CommandMap");
+          for (const [ck, cspec] of Object.entries(cmds)) {
+            if (!isCommandSpec(cspec)) throw new SandboxError("invalid command spec " + ck);
+            commandTable.set(ck, cspec);
+          }
+          const p = rpc("commands.register", { commands: extractCommandDescriptors(cmds) });
+          pendingSlots.push(p);
+          return () => { for (const ck of Object.keys(cmds)) commandTable.delete(ck); };
+        };
         const services = {
+          commands: Object.freeze({ register: registerCommands }),
           data: Object.freeze({ read: (type) => rpc("data.read", { type }), write: (type, key, value) => rpc("data.write", { type, key, value }), remove: (type, key) => rpc("data.remove", { type, key }) }),
           keys: Object.freeze({ sign: (input, body) => rpc("keys.sign", { input, body }) }),
           store: Object.freeze({ query: (q) => rpc("store.query", { q }), localQuery: (q) => rpc("store.localQuery", { q }), write: (input) => rpc("store.write", { input }), remove: (input) => rpc("store.remove", { input }), verify: (header) => rpc("store.verify", { header }) }),
@@ -507,6 +728,9 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
           ownKeys: () => []
         });
         await (typeof plugin === "function" ? plugin : plugin.apply.bind(plugin))(ctx, {});
+        if (typeof plugin.commands === "function") {
+          registerCommands(await plugin.commands(ctx));
+        }
         await Promise.all(pendingSlots.splice(0));
         send({ kind: "ready" });
       } catch (err) { fail("apply", err); }

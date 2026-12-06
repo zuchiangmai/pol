@@ -1,7 +1,16 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import { type AstNode, collectImportedBindings, memberPropName, parseModule, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
+import {
+  type AstNode,
+  collectImportedBindings,
+  lineColOf,
+  memberPropName,
+  parseModule,
+  staticStringValue,
+  unwrapExpr,
+  walkAst,
+} from "./ast.ts";
 import { auditCssTokens, CSS_EXEMPT_FILE, type CssExempt, listCssAt, scanCssBaseline } from "./css-audit.ts";
 import { auditEnglishPack, hasBareHanInComponent } from "./i18n-audit.ts";
 
@@ -1158,6 +1167,455 @@ const RULES: readonly Rule[] = [
 ];
 
 const SKIP = new Set(["node_modules", "dist", "test", "l10n", "vendor"]);
+const FORBIDDEN_CLIENT_SERVICES: ReadonlySet<string> = new Set(["store", "files", "keys", "data", "pod", "garden"]);
+const FORBIDDEN_CLIENT_IMPORT_PKGS: ReadonlySet<string> = new Set(["@pol/device", "@pol/pod", "@pol/garden"]);
+const UI_TS_WRAPPERS: ReadonlySet<string> = new Set([
+  "TSAsExpression",
+  "TSTypeAssertion",
+  "TSNonNullExpression",
+  "TSSatisfiesExpression",
+  "TSInstantiationExpression",
+]);
+
+function isForbiddenClientService(name: string): boolean {
+  return FORBIDDEN_CLIENT_SERVICES.has(name) || name.startsWith("svc.");
+}
+
+function commandPkgOf(path: string): string | undefined {
+  return /^(market\/[^/]+|packages\/(?:app-[^/]+|[^/]+))\/src\//.exec(path)?.[1];
+}
+
+function isInUiTypePosition(node: AstNode, ancestors: readonly AstNode[]): boolean {
+  for (const anc of ancestors) {
+    if (anc.type === "ImportDeclaration" && anc.importKind === "type") return true;
+    if (anc.type === "ImportSpecifier" && anc.importKind === "type") return true;
+    if (!anc.type.startsWith("TS")) continue;
+    if (!UI_TS_WRAPPERS.has(anc.type)) return true;
+    const ann = anc.typeAnnotation as AstNode | undefined;
+    const targs = anc.typeArguments as AstNode | undefined;
+    if (ann && node.start >= ann.start && node.end <= ann.end) return true;
+    if (targs && node.start >= targs.start && node.end <= targs.end) return true;
+  }
+  return false;
+}
+
+function isContextTypeAnnotation(annWrapper: unknown): boolean {
+  const wrapper = annWrapper as AstNode | undefined;
+  const ann = wrapper?.type === "TSTypeAnnotation" ? (wrapper.typeAnnotation as AstNode | undefined) : wrapper;
+  if (ann?.type !== "TSTypeReference") return false;
+  const typeName = ann.typeName as AstNode | undefined;
+  if (typeName?.type === "Identifier") return typeName.name === "Context" || typeName.name === "AppContext";
+  if (typeName?.type === "TSQualifiedName") {
+    const right = typeName.right as AstNode | undefined;
+    return right?.type === "Identifier" && (right.name === "Context" || right.name === "AppContext");
+  }
+  return false;
+}
+
+export interface ClientServiceHit {
+  readonly target: string;
+  readonly line: number;
+  readonly col: number;
+}
+
+export function findClientServiceCalls(source: Source): ClientServiceHit[] {
+  const ast = astOf(source);
+  if (!ast) return [];
+  const hits: ClientServiceHit[] = [];
+  const seen = new Set<string>();
+  const recordHit = (target: string, offset: number): void => {
+    const { line, col } = lineColOf(source.text, offset);
+    const key = `${line}:${col}:${target}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    hits.push({ target, line, col });
+  };
+
+  const scanServiceList = (arr: AstNode): void => {
+    for (const raw of (arr.elements as unknown[] | undefined) ?? []) {
+      const el = unwrapExpr(raw);
+      if (!el) continue;
+      const val = staticStringValue(el);
+      if (val && isForbiddenClientService(val)) recordHit(val, el.start);
+    }
+  };
+
+  const scanInjectExpr = (expr: AstNode | undefined): void => {
+    if (!expr) return;
+    if (expr.type === "ArrayExpression") {
+      scanServiceList(expr);
+      return;
+    }
+    if (expr.type === "ObjectExpression") {
+      for (const raw of (expr.properties as unknown[] | undefined) ?? []) {
+        const prop = raw as AstNode | undefined;
+        if (prop?.type !== "Property") continue;
+        const keyName = propKeyName(prop);
+        if (keyName === "required" || keyName === "optional") {
+          const val = unwrapExpr(prop.value);
+          if (val?.type === "ArrayExpression") scanServiceList(val);
+        } else if (keyName && isForbiddenClientService(keyName)) {
+          recordHit(keyName, (prop.key as AstNode | undefined)?.start ?? prop.start);
+        }
+      }
+    }
+  };
+
+  for (const raw of (ast.body as unknown[] | undefined) ?? []) {
+    const stmt = raw as AstNode | undefined;
+    if (!stmt) continue;
+    if (stmt.type === "ImportDeclaration" && stmt.importKind !== "type") {
+      const spec = staticStringValue(stmt.source);
+      if (!spec) continue;
+      const specs = (stmt.specifiers as unknown[] | undefined) ?? [];
+      const hasValueImport =
+        specs.length === 0 ||
+        specs.some((s) => {
+          const sp = s as AstNode | undefined;
+          return sp?.importKind !== "type";
+        });
+      if (hasValueImport && [...FORBIDDEN_CLIENT_IMPORT_PKGS].some((pkg) => spec === pkg || spec.startsWith(`${pkg}/`))) {
+        recordHit(spec, stmt.start);
+      }
+    }
+    const decl = stmt.type === "ExportNamedDeclaration" ? (stmt.declaration as AstNode | undefined) : stmt;
+    if (decl?.type === "VariableDeclaration") {
+      for (const d of (decl.declarations as unknown[] | undefined) ?? []) {
+        const declarator = d as AstNode | undefined;
+        const id = declarator?.id as AstNode | undefined;
+        if (id?.type === "Identifier" && id.name === "inject") {
+          scanInjectExpr(unwrapExpr(declarator?.init));
+        }
+      }
+    }
+  }
+
+  const ctxBindings = new Set<string>(["ctx"]);
+  const nonCtxShadowed = new Set<string>();
+
+  const checkDestructuredCtx = (pattern: AstNode | undefined): void => {
+    if (pattern?.type !== "ObjectPattern") return;
+    for (const raw of (pattern.properties as unknown[] | undefined) ?? []) {
+      const prop = raw as AstNode | undefined;
+      if (prop?.type !== "Property") continue;
+      const keyName = propKeyName(prop);
+      if (keyName && isForbiddenClientService(keyName)) {
+        recordHit(keyName, (prop.key as AstNode | undefined)?.start ?? prop.start);
+      }
+    }
+  };
+
+  walkAst(ast, (node) => {
+    if (node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression") {
+      const fnId = (node.id as AstNode | undefined)?.name;
+      const params = (node.params as unknown[] | undefined) ?? [];
+      for (let i = 0; i < params.length; i++) {
+        const param = params[i] as AstNode | undefined;
+        if (!param) continue;
+        const isApplyCtx = i === 0 && fnId === "apply";
+        const isTypedCtx = isContextTypeAnnotation(param.typeAnnotation);
+        if (isApplyCtx || isTypedCtx) {
+          if (param.type === "Identifier" && typeof param.name === "string") ctxBindings.add(param.name);
+          else if (param.type === "ObjectPattern") checkDestructuredCtx(param);
+        }
+      }
+    } else if (node.type === "ExportDefaultDeclaration") {
+      const decl = unwrapExpr(node.declaration);
+      if (decl?.type === "FunctionDeclaration" || decl?.type === "FunctionExpression" || decl?.type === "ArrowFunctionExpression") {
+        const first = (decl.params as AstNode[] | undefined)?.[0];
+        if (first?.type === "Identifier" && typeof first.name === "string") ctxBindings.add(first.name);
+        else if (first?.type === "ObjectPattern") checkDestructuredCtx(first);
+      }
+    } else if (node.type === "Property" || node.type === "MethodDefinition") {
+      const key = node.key as AstNode | undefined;
+      const keyName = !node.computed && key?.type === "Identifier" ? key.name : staticStringValue(key);
+      if (keyName === "inject" && node.type === "Property") {
+        scanInjectExpr(unwrapExpr(node.value));
+      }
+      if (keyName === "apply") {
+        const fn = unwrapExpr(node.value);
+        const first = (fn?.params as AstNode[] | undefined)?.[0];
+        if (first?.type === "Identifier" && typeof first.name === "string") ctxBindings.add(first.name);
+        else if (first?.type === "ObjectPattern") checkDestructuredCtx(first);
+      }
+    } else if (node.type === "CallExpression") {
+      const callee = unwrapExpr(node.callee);
+      if (callee?.type === "MemberExpression" && memberPropName(callee) === "inject") {
+        const args = (node.arguments as unknown[] | undefined) ?? [];
+        const first = unwrapExpr(args[0]);
+        if (first?.type === "ArrayExpression") scanServiceList(first);
+        else {
+          const single = staticStringValue(first);
+          if (single && isForbiddenClientService(single) && first) recordHit(single, first.start);
+        }
+        const cb = unwrapExpr(args[1]);
+        if (cb?.type === "ArrowFunctionExpression" || cb?.type === "FunctionExpression") {
+          const subParam = (cb.params as AstNode[] | undefined)?.[0];
+          if (subParam?.type === "Identifier" && typeof subParam.name === "string") ctxBindings.add(subParam.name);
+          else if (subParam?.type === "ObjectPattern") checkDestructuredCtx(subParam);
+        }
+      }
+    } else if (node.type === "VariableDeclarator") {
+      const id = node.id as AstNode | undefined;
+      const init = unwrapExpr(node.init);
+      if (id?.type === "Identifier" && typeof id.name === "string") {
+        if (id.name === "apply" && (init?.type === "ArrowFunctionExpression" || init?.type === "FunctionExpression")) {
+          const first = (init.params as AstNode[] | undefined)?.[0];
+          if (first?.type === "Identifier" && typeof first.name === "string") ctxBindings.add(first.name);
+          else if (first?.type === "ObjectPattern") checkDestructuredCtx(first);
+        }
+        if (init?.type === "Identifier" && ctxBindings.has(init.name as string)) {
+          ctxBindings.add(id.name);
+        } else if (id.name === "ctx" && init) {
+          nonCtxShadowed.add("ctx");
+        }
+      }
+    }
+  });
+
+  const isCtxRef = (node: unknown): boolean => {
+    const inner = unwrapExpr(node);
+    if (!inner) return false;
+    if (inner.type === "Identifier" && typeof inner.name === "string") {
+      if (inner.name === "ctx" && nonCtxShadowed.has("ctx") && ctxBindings.size === 1) return false;
+      return ctxBindings.has(inner.name);
+    }
+    if (inner.type === "MemberExpression" && memberPropName(inner) === "ctx" && unwrapExpr(inner.object)?.type === "ThisExpression") {
+      return true;
+    }
+    return false;
+  };
+
+  walkAst(ast, (node, ancestors) => {
+    if (isInUiTypePosition(node, ancestors)) return;
+    if (node.type === "VariableDeclarator") {
+      const id = node.id as AstNode | undefined;
+      if (id?.type === "ObjectPattern" && isCtxRef(node.init)) {
+        checkDestructuredCtx(id);
+      }
+      return;
+    }
+    if (node.type === "MemberExpression" && isCtxRef(node.object)) {
+      const prop = memberPropName(node);
+      if (prop && isForbiddenClientService(prop)) {
+        recordHit(prop, node.start);
+      }
+      return;
+    }
+    if (node.type === "CallExpression") {
+      const callee = unwrapExpr(node.callee);
+      if (callee?.type === "MemberExpression" && memberPropName(callee) === "get" && isCtxRef(callee.object)) {
+        const arg0 = unwrapExpr((node.arguments as unknown[] | undefined)?.[0]);
+        const svcName = staticStringValue(arg0);
+        if (svcName && isForbiddenClientService(svcName)) {
+          recordHit(svcName, arg0?.start ?? node.start);
+        }
+      }
+    }
+  });
+
+  return hits;
+}
+
+export interface SlotOwnerCallbackHit {
+  readonly path: string;
+  readonly prop: string;
+  readonly line: number;
+  readonly col: number;
+}
+
+function tsMemberKeyName(member: AstNode): string | undefined {
+  const key = member.key as AstNode | undefined;
+  if (!key) return undefined;
+  if (!member.computed && key.type === "Identifier" && typeof key.name === "string") return key.name;
+  return staticStringValue(key);
+}
+
+function unwrapTypeAnn(node: unknown): AstNode | undefined {
+  let cur = node as AstNode | undefined;
+  while (cur) {
+    if (cur.type === "TSTypeAnnotation" || cur.type === "TSParenthesizedType") {
+      cur = cur.typeAnnotation as AstNode | undefined;
+      continue;
+    }
+    return cur;
+  }
+  return undefined;
+}
+
+export function findSlotOwnerCallbacks(pkgSources: readonly Source[]): SlotOwnerCallbackHit[] {
+  const typeMap = new Map<string, { readonly source: Source; readonly node: AstNode }[]>();
+  const roots: { readonly source: Source; readonly typeNode: AstNode }[] = [];
+
+  for (const source of pkgSources) {
+    if (source.style) continue;
+    const ast = astOf(source);
+    if (!ast) continue;
+    walkAst(ast, (node) => {
+      if (node.type === "TSInterfaceDeclaration" || node.type === "TSTypeAliasDeclaration") {
+        const id = node.id as AstNode | undefined;
+        const name = id?.type === "Identifier" && typeof id.name === "string" ? id.name : undefined;
+        if (!name) return;
+        typeMap.set(name, [...(typeMap.get(name) ?? []), { source, node }]);
+
+        if (node.type === "TSInterfaceDeclaration" && name === "SlotMap") {
+          const body = (node.body as AstNode | undefined)?.body as AstNode[] | undefined;
+          for (const member of body ?? []) {
+            if (member.type !== "TSPropertySignature") continue;
+            const slotSpec = unwrapTypeAnn(member.typeAnnotation);
+            if (slotSpec?.type !== "TSTypeLiteral") continue;
+            for (const sub of (slotSpec.members as AstNode[] | undefined) ?? []) {
+              if (sub.type === "TSPropertySignature" && tsMemberKeyName(sub) === "owner") {
+                const ownerType = unwrapTypeAnn(sub.typeAnnotation);
+                if (ownerType) roots.push({ source, typeNode: ownerType });
+              }
+            }
+          }
+        } else if (name.endsWith("Places")) {
+          const members: AstNode[] =
+            node.type === "TSInterfaceDeclaration"
+              ? (((node.body as AstNode | undefined)?.body as AstNode[] | undefined) ?? [])
+              : unwrapTypeAnn(node.typeAnnotation)?.type === "TSTypeLiteral"
+                ? ((unwrapTypeAnn(node.typeAnnotation)?.members as AstNode[] | undefined) ?? [])
+                : [];
+          for (const member of members) {
+            if (member.type !== "TSPropertySignature") continue;
+            const propName = tsMemberKeyName(member);
+            if (!propName?.includes(".")) continue;
+            const propType = unwrapTypeAnn(member.typeAnnotation);
+            if (!propType) continue;
+            if (propType.type === "TSTypeLiteral") {
+              const innerMembers = (propType.members as AstNode[] | undefined) ?? [];
+              const ownerSub = innerMembers.find((m) => m.type === "TSPropertySignature" && tsMemberKeyName(m) === "owner");
+              const hasKind = innerMembers.some((m) => m.type === "TSPropertySignature" && tsMemberKeyName(m) === "kind");
+              if (hasKind && ownerSub) {
+                const ownerType = unwrapTypeAnn(ownerSub.typeAnnotation);
+                if (ownerType) roots.push({ source, typeNode: ownerType });
+                continue;
+              }
+            }
+            roots.push({ source, typeNode: propType });
+          }
+        }
+      }
+    });
+  }
+
+  const hits: SlotOwnerCallbackHit[] = [];
+  const recorded = new Set<string>();
+  const addHit = (source: Source, prop: string, offset: number): void => {
+    const { line, col } = lineColOf(source.text, offset);
+    const key = `${source.path}:${line}:${col}:${prop}`;
+    if (recorded.has(key)) return;
+    recorded.add(key);
+    hits.push({ path: source.path, prop, line, col });
+  };
+
+  const containsFnType = (raw: unknown, seenAliases: Set<string>): boolean => {
+    const t = unwrapTypeAnn(raw);
+    if (!t) return false;
+    if (t.type === "TSFunctionType" || t.type === "TSConstructorType") return true;
+    if (t.type === "TSUnionType" || t.type === "TSIntersectionType") {
+      return ((t.types as unknown[] | undefined) ?? []).some((item) => containsFnType(item, seenAliases));
+    }
+    if (t.type === "TSTypeReference") {
+      const typeName = t.typeName as AstNode | undefined;
+      const name = typeName?.type === "Identifier" && typeof typeName.name === "string" ? typeName.name : undefined;
+      if (name === "Function") return true;
+      if (name && !seenAliases.has(name)) {
+        seenAliases.add(name);
+        for (const decl of typeMap.get(name) ?? []) {
+          if (decl.node.type === "TSTypeAliasDeclaration" && containsFnType(decl.node.typeAnnotation, seenAliases)) {
+            return true;
+          }
+          if (decl.node.type === "TSInterfaceDeclaration") {
+            const body = ((decl.node.body as AstNode | undefined)?.body as AstNode[] | undefined) ?? [];
+            if (body.some((m) => m.type === "TSCallSignatureDeclaration")) return true;
+          }
+        }
+      }
+    }
+    return false;
+  };
+
+  const inspectMembers = (source: Source, members: readonly AstNode[]): void => {
+    for (const m of members) {
+      if (m.type === "TSMethodSignature") {
+        addHit(source, tsMemberKeyName(m) ?? "<method>", m.start);
+      } else if (m.type === "TSCallSignatureDeclaration") {
+        addHit(source, "<call>", m.start);
+      } else if (m.type === "TSPropertySignature" && containsFnType(m.typeAnnotation, new Set())) {
+        addHit(source, tsMemberKeyName(m) ?? "<callback>", m.start);
+      }
+    }
+  };
+
+  const visitOwnerType = (source: Source, raw: unknown, visited: Set<string>): void => {
+    const t = unwrapTypeAnn(raw);
+    if (!t) return;
+    if (t.type === "TSTypeLiteral") {
+      inspectMembers(source, (t.members as AstNode[] | undefined) ?? []);
+      return;
+    }
+    if (t.type === "TSIntersectionType" || t.type === "TSUnionType") {
+      for (const sub of (t.types as unknown[] | undefined) ?? []) visitOwnerType(source, sub, visited);
+      return;
+    }
+    if (t.type === "TSTypeReference") {
+      const targs = ((t.typeArguments as AstNode | undefined)?.params as unknown[] | undefined) ?? [];
+      for (const arg of targs) visitOwnerType(source, arg, visited);
+      const typeName = t.typeName as AstNode | undefined;
+      const name = typeName?.type === "Identifier" && typeof typeName.name === "string" ? typeName.name : undefined;
+      if (!name) return;
+      for (const decl of typeMap.get(name) ?? []) {
+        const key = `${decl.source.path}:${decl.node.start}:${name}`;
+        if (visited.has(key)) continue;
+        visited.add(key);
+        if (decl.node.type === "TSInterfaceDeclaration") {
+          inspectMembers(decl.source, ((decl.node.body as AstNode | undefined)?.body as AstNode[] | undefined) ?? []);
+          for (const ext of (decl.node.extends as AstNode[] | undefined) ?? []) {
+            const expr = ext.expression as AstNode | undefined;
+            if (expr?.type === "Identifier" && typeof expr.name === "string") {
+              visitOwnerType(decl.source, { type: "TSTypeReference", typeName: expr, start: ext.start, end: ext.end }, visited);
+            }
+          }
+        } else if (decl.node.type === "TSTypeAliasDeclaration") {
+          visitOwnerType(decl.source, decl.node.typeAnnotation, visited);
+        }
+      }
+      return;
+    }
+    if (t.type === "TSIndexedAccessType") {
+      const objType = unwrapTypeAnn(t.objectType);
+      const idxType = unwrapTypeAnn(t.indexType);
+      const objName =
+        objType?.type === "TSTypeReference" && (objType.typeName as AstNode | undefined)?.type === "Identifier"
+          ? ((objType.typeName as AstNode).name as string)
+          : undefined;
+      const idxKey = idxType?.type === "TSLiteralType" ? staticStringValue(idxType.literal) : undefined;
+      if (!objName) return;
+      for (const decl of typeMap.get(objName) ?? []) {
+        const members: AstNode[] =
+          decl.node.type === "TSInterfaceDeclaration"
+            ? (((decl.node.body as AstNode | undefined)?.body as AstNode[] | undefined) ?? [])
+            : unwrapTypeAnn(decl.node.typeAnnotation)?.type === "TSTypeLiteral"
+              ? ((unwrapTypeAnn(decl.node.typeAnnotation)?.members as AstNode[] | undefined) ?? [])
+              : [];
+        for (const member of members) {
+          if (member.type !== "TSPropertySignature") continue;
+          if (idxKey !== undefined && tsMemberKeyName(member) !== idxKey) continue;
+          visitOwnerType(decl.source, member.typeAnnotation, visited);
+        }
+      }
+    }
+  };
+
+  for (const root of roots) {
+    visitOwnerType(root.source, root.typeNode, new Set());
+  }
+
+  return hits;
+}
 
 function sources(root: string, dir: string, out: Source[] = []): Source[] {
   for (const name of readdirSync(join(root, dir))) {
@@ -1215,6 +1673,36 @@ export function check(root: string, before: readonly Exempt[] | undefined, befor
       const entry = exempt.find((e) => e.rule === rule.id && e.file === source.path) ?? exempt.find((e) => covers(e, source.path, rule.id));
       if (entry) used.add(entry);
       else problems.push(`${source.path}: ${rule.id} (standard ${rule.item}): ${rule.says} — Fix: ${rule.fix}`);
+    }
+  }
+
+  const commandPkgs = new Set<string>();
+  for (const source of files) {
+    if (source.style || !source.path.endsWith("/src/commands.ts")) continue;
+    const pkg = commandPkgOf(source.path);
+    if (pkg && source.path === `${pkg}/src/commands.ts`) commandPkgs.add(pkg);
+  }
+
+  for (const pkg of [...commandPkgs].sort()) {
+    const pkgSources = files.filter((f) => !f.style && f.path.startsWith(`${pkg}/src/`));
+    for (const source of pkgSources) {
+      if (source.path === `${pkg}/src/client/face.ts` || source.path === `${pkg}/src/client/face.tsx`) {
+        problems.push(
+          `[no-client-thick-module] ${source.path}:1:1 — thick client module '${source.path}' is forbidden in packages with src/commands.ts\n  Fix: delete ${source.path}, move business logic into ${pkg}/src/commands.ts, and bind commands in ${pkg}/src/client/index.ts via bindCommands(model.commands, '<domain>')`,
+        );
+      }
+      if (source.path.startsWith(`${pkg}/src/client/`)) {
+        for (const hit of findClientServiceCalls(source)) {
+          problems.push(
+            `[no-client-service-call] ${source.path}:${hit.line}:${hit.col} — client UI accesses kernel/host service '${hit.target}' directly instead of going through model.commands\n  Fix: move '${hit.target}' reads/writes into ${pkg}/src/commands.ts (defineCommands) and call them from src/client/ via bindCommands(model.commands, '<domain>')`,
+          );
+        }
+      }
+    }
+    for (const hit of findSlotOwnerCallbacks(pkgSources)) {
+      problems.push(
+        `[no-slot-owner-callback] ${hit.path}:${hit.line}:${hit.col} — slot owner type declares callback/method '${hit.prop}' instead of plain serializable data\n  Fix: pass only plain serializable IDs/fields in SlotMap/*Places owner props and expose cross-plugin actions via ctx.provide('domain.<name>', ...) or ${pkg}/src/commands.ts`,
+      );
     }
   }
   for (const entry of exempt) {

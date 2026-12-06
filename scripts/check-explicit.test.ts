@@ -323,4 +323,25 @@ describe("check ratchet and plugin gates", () => {
     const problems = check(root, []);
     expect(problems.some((p) => p.startsWith("[optional-svc-inject]") && p.includes("svc.ai"))).toBe(true);
   });
+
+  test("enforces [command-boundary-types] on src/commands.ts against DOM types and Promise<boolean>", () => {
+    const root = fixture(
+      {
+        "market/demo/package.json": JSON.stringify({ name: "@pol-market/demo" }),
+        "market/demo/src/commands.ts": `
+          export interface LegacyApi {
+            save(id: string): Promise<boolean>;
+            fn: (id: string) => Promise<boolean>;
+          }
+          export async function upload(file: File, blob: Blob, el: HTMLElement, ev: Event): Promise<boolean> {
+            return Boolean(file && blob && el && ev);
+          }
+        `,
+      },
+      [],
+    );
+    const problems = check(root, []).filter((p) => p.startsWith("[command-boundary-types]"));
+    expect(problems).toHaveLength(7);
+    expect(problems.every((p) => p.includes("Fix:"))).toBe(true);
+  });
 });

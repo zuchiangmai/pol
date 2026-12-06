@@ -1,5 +1,5 @@
 import { Cid, type Header, type RecordInput, type ValueMap } from "@pol/zu";
-import type { Component, Context } from "cordis";
+import { type Component, Context, Fiber, Service } from "cordis";
 import { grantedSlots } from "../grant.ts";
 import { SandboxError } from "./facade.ts";
 import { buildOpaqueSandboxHtml, GUEST_RUNTIME } from "./worker-guest.ts";
@@ -17,6 +17,16 @@ export interface WorkerSandboxOptions {
   readonly onTypes?: (types: unknown) => void;
 }
 
+/** Static command descriptor extracted from an isolated Worker plugin. */
+export interface WorkerCommandDescriptor {
+  readonly doc: string;
+  readonly effect: "read" | "write";
+  readonly args: Record<string, unknown>;
+  readonly ret?: Record<string, unknown>;
+  readonly errs?: Readonly<Record<string, string>>;
+  readonly confirm?: boolean;
+}
+
 /** Raw manifest metadata extracted from an untrusted bundle inside an isolated Worker without running `apply(ctx)`. */
 export interface InspectedBundle {
   readonly inject: unknown;
@@ -24,6 +34,7 @@ export interface InspectedBundle {
   readonly grantsValid: boolean;
   readonly types: unknown[];
   readonly typesValid: boolean;
+  readonly commands?: Record<string, WorkerCommandDescriptor>;
 }
 
 /** Two-stage prepared third-party Worker plugin with explicit Cordis `inject` and early teardown hook. */
@@ -31,6 +42,8 @@ export interface PreparedWorkerPlugin {
   readonly plugin: Component.Object;
   readonly inject: unknown;
   readonly types: unknown[];
+  readonly commands: () => Readonly<Record<string, WorkerCommandDescriptor>>;
+  invokeCommand(command: string, args?: unknown): Promise<unknown>;
   dispose(): Promise<void>;
 }
 
@@ -135,6 +148,134 @@ function isHostSource(v: unknown): v is HostSource {
     typeof (v as Partial<HostSource>).getSnapshot === "function" &&
     typeof (v as Partial<HostSource>).subscribe === "function"
   );
+}
+
+function checkNoCapability(value: unknown, label: string): void {
+  if (value instanceof Context) throw new SandboxError(`${label} may not receive a Context`);
+  if (value instanceof Fiber) throw new SandboxError(`${label} may not receive a Fiber`);
+  if (value instanceof Service) throw new SandboxError(`${label} may not receive a Service`);
+  if (typeof value === "function" && value.prototype instanceof Service) {
+    throw new SandboxError(`${label} may not receive a Service`);
+  }
+  if (typeof CryptoKey !== "undefined" && value instanceof CryptoKey) {
+    throw new SandboxError(`${label} may not receive a CryptoKey`);
+  }
+}
+
+function validateCommandArgs(value: unknown, label: string, active = new Set<object>()): void {
+  checkNoCapability(value, label);
+  if (
+    value === null ||
+    value === undefined ||
+    typeof value === "boolean" ||
+    typeof value === "number" ||
+    typeof value === "bigint" ||
+    typeof value === "string"
+  ) {
+    return;
+  }
+  if (typeof value !== "object") {
+    throw new SandboxError(`${label} arguments must be plain DRISL values`);
+  }
+  if (active.has(value)) {
+    throw new SandboxError(`${label} arguments must not contain circular references`);
+  }
+  if (Cid.isCid(value)) {
+    let keys: (string | symbol)[];
+    try {
+      keys = Reflect.ownKeys(value);
+    } catch {
+      throw new SandboxError(`${label} arguments exposed a revoked or trapping Proxy`);
+    }
+    active.add(value);
+    for (const key of keys) {
+      if (key === "toString" || key === "toJSON" || key === Symbol.for("pol.zu.cid")) continue;
+      const desc = Object.getOwnPropertyDescriptor(value, key);
+      if (!desc || desc.get !== undefined || desc.set !== undefined) {
+        throw new SandboxError(`${label} arguments must not contain accessor properties`);
+      }
+      if (key === "bytes" && desc.value instanceof Uint8Array) continue;
+      validateCommandArgs(desc.value, label, active);
+    }
+    active.delete(value);
+    return;
+  }
+  if (value instanceof Uint8Array) {
+    if (Object.getPrototypeOf(value) !== Uint8Array.prototype) {
+      throw new SandboxError(`${label} arguments must use plain Uint8Array bytes`);
+    }
+    const len = value.length;
+    for (const sym of Object.getOwnPropertySymbols(value)) {
+      const desc = Object.getOwnPropertyDescriptor(value, sym);
+      if (desc?.value !== undefined) checkNoCapability(desc.value, label);
+      throw new SandboxError(`${label} arguments must not contain symbol properties`);
+    }
+    for (const key of Object.getOwnPropertyNames(value)) {
+      const idx = Number(key);
+      if (Number.isInteger(idx) && idx >= 0 && idx < len && String(idx) === key) continue;
+      const desc = Object.getOwnPropertyDescriptor(value, key);
+      if (!desc || desc.get !== undefined || desc.set !== undefined) {
+        throw new SandboxError(`${label} arguments must not contain accessor properties`);
+      }
+      validateCommandArgs(desc.value, label, active);
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Array.prototype) {
+      throw new SandboxError(`${label} arguments must use plain Array lists`);
+    }
+    let keys: (string | symbol)[];
+    try {
+      keys = Reflect.ownKeys(value);
+    } catch {
+      throw new SandboxError(`${label} arguments exposed a revoked or trapping Proxy`);
+    }
+    active.add(value);
+    for (const key of keys) {
+      if (key === "length") continue;
+      if (typeof key !== "string") {
+        const symDesc = Object.getOwnPropertyDescriptor(value, key);
+        if (symDesc?.value !== undefined) checkNoCapability(symDesc.value, label);
+        throw new SandboxError(`${label} arguments must not contain symbol properties`);
+      }
+      const desc = Object.getOwnPropertyDescriptor(value, key);
+      if (!desc || desc.get !== undefined || desc.set !== undefined) {
+        throw new SandboxError(`${label} arguments must not contain accessor properties`);
+      }
+      validateCommandArgs(desc.value, label, active);
+    }
+    active.delete(value);
+    return;
+  }
+  let proto: unknown;
+  let keys: (string | symbol)[];
+  try {
+    proto = Object.getPrototypeOf(value);
+    keys = Reflect.ownKeys(value);
+  } catch {
+    throw new SandboxError(`${label} arguments exposed a revoked or trapping Proxy`);
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new SandboxError(`${label} arguments must be plain DRISL objects`);
+  }
+  active.add(value);
+  for (const key of keys) {
+    if (typeof key !== "string") {
+      const symDesc = Object.getOwnPropertyDescriptor(value, key);
+      if (symDesc?.value !== undefined) checkNoCapability(symDesc.value, label);
+      throw new SandboxError(`${label} arguments must not contain symbol properties`);
+    }
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if (!desc || desc.get !== undefined || desc.set !== undefined) {
+      throw new SandboxError(`${label} arguments must not contain accessor properties`);
+    }
+    validateCommandArgs(desc.value, label, active);
+    if (!desc.enumerable) {
+      throw new SandboxError(`${label} arguments must not contain non-enumerable properties`);
+    }
+  }
+  active.delete(value);
 }
 
 function encodeWire(v: unknown): unknown {
@@ -285,6 +426,33 @@ function serializeDomain(
   return undefined;
 }
 
+function parseWorkerCommands(raw: unknown): Record<string, WorkerCommandDescriptor> | undefined {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out: Record<string, WorkerCommandDescriptor> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (v === null || typeof v !== "object" || Array.isArray(v)) continue;
+    const item = v as Record<string, unknown>;
+    if (
+      typeof item.doc !== "string" ||
+      (item.effect !== "read" && item.effect !== "write") ||
+      item.args === null ||
+      typeof item.args !== "object" ||
+      Array.isArray(item.args)
+    ) {
+      continue;
+    }
+    out[k] = {
+      doc: item.doc,
+      effect: item.effect,
+      args: item.args as Record<string, unknown>,
+      ...(item.ret && typeof item.ret === "object" && !Array.isArray(item.ret) ? { ret: item.ret as Record<string, unknown> } : {}),
+      ...(item.errs && typeof item.errs === "object" && !Array.isArray(item.errs) ? { errs: item.errs as Record<string, string> } : {}),
+      ...(item.confirm === true ? { confirm: true } : {}),
+    };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 /** Evaluates a bundle inside a short-lived isolated Worker to extract its manifest without main-thread execution. */
 export async function inspectBundleInWorker(
   source: string,
@@ -308,6 +476,7 @@ export async function inspectBundleInWorker(
           transport.port.postMessage({ kind: "eval", name: "manifest", source });
         } else if (msg.kind === "hello") {
           clearTimeout(watchdog);
+          const commands = parseWorkerCommands(msg.commands);
           resolve({
             inject: msg.inject,
             grants: (msg.grants && typeof msg.grants === "object" && !Array.isArray(msg.grants) ? msg.grants : {}) as Record<
@@ -317,6 +486,7 @@ export async function inspectBundleInWorker(
             grantsValid: msg.grantsValid !== false,
             types: Array.isArray(msg.types) ? msg.types : [],
             typesValid: msg.typesValid !== false,
+            ...(commands ? { commands } : {}),
           });
         } else if (msg.kind === "error") {
           clearTimeout(watchdog);
@@ -344,6 +514,11 @@ export class WorkerSandbox {
     number,
     { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
   >();
+  private readonly pendingCmds = new Map<
+    number,
+    { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
+  >();
+  private readonly registeredCommands = new Map<string, WorkerCommandDescriptor>();
   private readonly pendingAcks = new Map<number, ReturnType<typeof setTimeout>>();
   private helloInfo: InspectedBundle | undefined;
   private seq = 1;
@@ -391,6 +566,10 @@ export class WorkerSandbox {
           try {
             options.validateInject?.(msg.inject);
             options.onTypes?.(msg.types);
+            const commands = parseWorkerCommands(msg.commands);
+            if (commands) {
+              for (const [ck, cdesc] of Object.entries(commands)) box.registeredCommands.set(ck, cdesc);
+            }
             box.helloInfo = {
               inject: msg.inject,
               grants: (msg.grants && typeof msg.grants === "object" && !Array.isArray(msg.grants) ? msg.grants : {}) as Record<
@@ -400,6 +579,7 @@ export class WorkerSandbox {
               grantsValid: msg.grantsValid !== false,
               types: Array.isArray(msg.types) ? msg.types : [],
               typesValid: msg.typesValid !== false,
+              ...(commands ? { commands } : {}),
             };
             settle(resolve);
           } catch (err) {
@@ -417,6 +597,11 @@ export class WorkerSandbox {
 
   get inspected(): InspectedBundle | undefined {
     return this.helloInfo;
+  }
+
+  /** Command descriptors exposed by this Worker plugin statically or during `activate(ctx)`. */
+  get commands(): Readonly<Record<string, WorkerCommandDescriptor>> {
+    return Object.freeze(Object.fromEntries(this.registeredCommands));
   }
 
   /** Stage 2: binds a live Cordis `Context`, streams declared services/sources, and runs the plugin's `apply(ctx)`. */
@@ -544,6 +729,13 @@ export class WorkerSandbox {
           this.pendingCbs.delete(Number(msg.id));
           if (msg.ok) entry.resolve(decodeWire(msg.value));
           else entry.reject(reconstructError(msg.name, msg.message));
+        } else if (msg.kind === "cmd.reply") {
+          const entry = this.pendingCmds.get(Number(msg.id));
+          if (!entry) return;
+          clearTimeout(entry.timer);
+          this.pendingCmds.delete(Number(msg.id));
+          if (msg.ok) entry.resolve(decodeWire(msg.value));
+          else entry.reject(reconstructError(msg.name, msg.message));
         }
       };
       this.transport.port.postMessage({
@@ -596,6 +788,28 @@ export class WorkerSandbox {
     });
   }
 
+  /** Invokes a registered Worker command over MessagePort with preemptive watchdog enforcement. */
+  invokeCommand(command: string, args: unknown = {}): Promise<unknown> {
+    if (this.dead) return Promise.reject(new SandboxError(`${this.name} is terminated`));
+    let encodedArgs: unknown;
+    try {
+      validateCommandArgs(args, `${this.name}.commands.${command}`);
+      encodedArgs = encodeWire(args);
+    } catch (err) {
+      return Promise.reject(err instanceof SandboxError ? err : new SandboxError(err instanceof Error ? err.message : String(err)));
+    }
+    const id = this.seq++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pendingCmds.delete(id);
+        const err = new SandboxError(`${this.name} command ${command} timed out after ${this.timeoutMs}ms`);
+        void this.terminate(err).then(() => reject(err));
+      }, this.timeoutMs);
+      this.pendingCmds.set(id, { resolve, reject, timer });
+      this.transport.port.postMessage({ kind: "cmd", id, command, args: encodedArgs });
+    });
+  }
+
   private svc<T>(name: string): T {
     const found = this.ctx?.get(name, false) as T | undefined;
     if (!found) throw new SandboxError(`service ${name} is not available`);
@@ -610,7 +824,18 @@ export class WorkerSandbox {
     } catch (err) {
       if (!this.dead) {
         const e = err instanceof Error ? err : new Error(String(err));
-        this.transport.port.postMessage({ kind: "reply", id, ok: false, name: e.name, message: e.message });
+        const meta =
+          typeof err === "object" && err !== null ? (err as { word?: unknown; nextStep?: unknown; service?: unknown }) : undefined;
+        this.transport.port.postMessage({
+          kind: "reply",
+          id,
+          ok: false,
+          name: e.name,
+          message: e.message,
+          ...(typeof meta?.word === "string" ? { word: meta.word } : {}),
+          ...(typeof meta?.nextStep === "string" ? { nextStep: meta.nextStep } : {}),
+          ...(typeof meta?.service === "string" ? { service: meta.service } : {}),
+        });
       }
     }
   }
@@ -722,6 +947,13 @@ export class WorkerSandbox {
       case "views.refresh":
         (ctx.get("views", false) as HostViews | undefined)?.refresh();
         return null;
+      case "commands.register": {
+        const parsed = parseWorkerCommands(payload.commands);
+        if (parsed) {
+          for (const [ck, cdesc] of Object.entries(parsed)) this.registeredCommands.set(ck, cdesc);
+        }
+        return null;
+      }
       default:
         throw new SandboxError(`unsupported worker operation ${op}`);
     }
@@ -739,20 +971,28 @@ export class WorkerSandbox {
       pending.reject(err);
     }
     this.pendingCbs.clear();
+    for (const pending of this.pendingCmds.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(err);
+    }
+    this.pendingCmds.clear();
     for (const cleanup of this.cleanups.splice(0)) cleanup();
     this.killing = this.transport.terminate();
     return this.killing;
   }
 }
 
+const GUEST_BUILTINS: ReadonlySet<string> = new Set(["commands", "random"]);
+
 /** Prepares a two-stage third-party Worker plugin so Cordis receives its declared `inject` before `apply(ctx)` runs. */
 export async function prepareWorkerPlugin(name: string, source: string, options: WorkerSandboxOptions = {}): Promise<PreparedWorkerPlugin> {
   const box = await WorkerSandbox.evaluate(name, source, options);
   const inspected = box.inspected;
   const { required } = splitInject(inspected?.inject, options.inject ?? []);
+  const hostRequired = required.filter((svc) => !GUEST_BUILTINS.has(svc));
   const plugin: Component.Object = {
     name,
-    ...(required.length > 0 ? { inject: required } : {}),
+    ...(hostRequired.length > 0 ? { inject: hostRequired } : {}),
     async apply(ctx: Context) {
       await box.activate(ctx, options.inject ?? []);
       ctx.effect(
@@ -767,6 +1007,8 @@ export async function prepareWorkerPlugin(name: string, source: string, options:
     plugin,
     inject: inspected?.inject,
     types: inspected?.types ?? [],
+    commands: () => box.commands,
+    invokeCommand: (command: string, args: unknown = {}) => box.invokeCommand(command, args),
     dispose: () => box.terminate(),
   };
 }

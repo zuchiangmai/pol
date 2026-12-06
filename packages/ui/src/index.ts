@@ -23,5 +23,12 @@ export interface ShellKit {}
 
 // biome-ignore lint/suspicious/noEmptyInterface: the page's plugins add to it
 export interface ShellFactories {}
+export {
+  type BindCommandsOptions,
+  type BoundCallOptions,
+  type BoundCommand,
+  type BoundCommands,
+  bindCommands,
+} from "./helpers.ts";
 export { sourceOf } from "./standard.ts";
 export { tilesOf } from "./tile.ts";

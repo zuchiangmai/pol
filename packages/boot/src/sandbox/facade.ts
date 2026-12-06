@@ -1,3 +1,4 @@
+import { Cid } from "@pol/zu";
 import { type Component, Context, Fiber, Service } from "cordis";
 
 /** The members of a service that app plugins may use. */
@@ -97,7 +98,7 @@ export function facade(
               throw new SandboxError(`${modelName} provides ${name} already`);
             }
             providedModels.add(name);
-            const dispose = ctx.provide(name, surface);
+            const dispose = ctx.provide(name, wrapModelSurface(name, surface));
             const clear = ctx.effect(
               () => () => {
                 providedModels.delete(name);
@@ -197,12 +198,257 @@ function isSourceLike(value: unknown): boolean {
   return typeof candidate.getSnapshot === "function" && typeof candidate.subscribe === "function";
 }
 
+function isMapFieldLike(value: unknown): boolean {
+  return value !== null && typeof value === "object" && !Array.isArray(value) && (value as { type?: unknown }).type === "map";
+}
+
+function isCommandSpecLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const spec = value as {
+    doc?: unknown;
+    effect?: unknown;
+    args?: unknown;
+    ret?: unknown;
+    errs?: unknown;
+    confirm?: unknown;
+    run?: unknown;
+  };
+  if (typeof spec.doc !== "string") return false;
+  if (spec.effect !== "read" && spec.effect !== "write") return false;
+  if (!isMapFieldLike(spec.args)) return false;
+  if (spec.ret !== undefined && !isMapFieldLike(spec.ret)) return false;
+  if (
+    spec.errs !== undefined &&
+    (spec.errs === null ||
+      typeof spec.errs !== "object" ||
+      Array.isArray(spec.errs) ||
+      !Object.values(spec.errs).every((v) => typeof v === "string"))
+  ) {
+    return false;
+  }
+  if (spec.confirm !== undefined && typeof spec.confirm !== "boolean" && typeof spec.confirm !== "function") return false;
+  return typeof spec.run === "function";
+}
+
+function isCommandMapSurface(value: unknown): boolean {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  return Object.values(value).every(isCommandSpecLike);
+}
+
 function isModelSurface(value: unknown): boolean {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
   checked(value, "model");
-  const { sources, tile } = value as { sources?: unknown; tile?: unknown };
+  const { sources, tile, commands } = value as { sources?: unknown; tile?: unknown; commands?: unknown };
   if (sources === null || typeof sources !== "object" || Array.isArray(sources)) return false;
-  return Object.values(sources).every(isSourceLike) && (tile === undefined || isSourceLike(tile));
+  return (
+    Object.values(sources).every(isSourceLike) &&
+    (tile === undefined || isSourceLike(tile)) &&
+    (commands === undefined || isCommandMapSurface(commands))
+  );
+}
+
+const NATIVE_ERROR_STACK = Object.getOwnPropertyDescriptor(new Error(), "stack");
+const NATIVE_STACK_GET = NATIVE_ERROR_STACK?.get;
+const NATIVE_STACK_SET = NATIVE_ERROR_STACK?.set;
+const NATIVE_SIGNAL_SYMBOLS: ReadonlySet<symbol> = new Set(
+  typeof AbortController !== "undefined" ? Object.getOwnPropertySymbols(new AbortController().signal) : [],
+);
+
+const ALLOWED_PROTOTYPES: ReadonlySet<object> = new Set(
+  [
+    Object.prototype,
+    Array.prototype,
+    Error.prototype,
+    TypeError.prototype,
+    RangeError.prototype,
+    ReferenceError.prototype,
+    SyntaxError.prototype,
+    URIError.prototype,
+    EvalError.prototype,
+    AggregateError.prototype,
+    SandboxError.prototype,
+    Uint8Array.prototype,
+    Cid.prototype,
+    typeof AbortSignal !== "undefined" ? AbortSignal.prototype : undefined,
+    typeof DOMException !== "undefined" ? DOMException.prototype : undefined,
+  ].filter((p): p is object => typeof p === "object" && p !== null),
+);
+
+function checkedDeep(value: unknown, name: string, seen = new WeakSet<object>()): unknown {
+  checked(value, name);
+  if (value === null || (typeof value !== "object" && typeof value !== "function")) return value;
+  if (seen.has(value)) return value;
+  seen.add(value);
+  if (value instanceof WeakMap || value instanceof WeakSet) {
+    throw new SandboxError(`service ${name} exposed a WeakMap or WeakSet`);
+  }
+  if (typeof value === "function") {
+    let fnKeys: (string | symbol)[];
+    try {
+      fnKeys = Reflect.ownKeys(value);
+    } catch {
+      throw new SandboxError(`service ${name} exposed a revoked or trapping Proxy`);
+    }
+    for (const key of fnKeys) {
+      if (key === "arguments" || key === "caller") continue;
+      let desc: PropertyDescriptor | undefined;
+      try {
+        desc = Object.getOwnPropertyDescriptor(value, key);
+      } catch {
+        throw new SandboxError(`service ${name} exposed a revoked or trapping Proxy`);
+      }
+      if (!desc) continue;
+      if (desc.get !== undefined || desc.set !== undefined) {
+        throw new SandboxError(`service ${name} exposed an accessor property ${String(key)}`);
+      }
+      checkedDeep(desc.value, name, seen);
+    }
+    let fnProto: unknown;
+    try {
+      fnProto = Object.getPrototypeOf(value);
+    } catch {
+      throw new SandboxError(`service ${name} exposed a revoked or trapping Proxy`);
+    }
+    if (fnProto !== null && fnProto !== Function.prototype && !ALLOWED_PROTOTYPES.has(fnProto as object)) {
+      checkedDeep(fnProto, name, seen);
+    }
+    return value;
+  }
+  const isSignal = typeof AbortSignal !== "undefined" && value instanceof AbortSignal;
+  if (isSignal) {
+    checkedDeep(value.reason, name, seen);
+  }
+  if (value instanceof Map) {
+    for (const [k, v] of value) {
+      checkedDeep(k, name, seen);
+      checkedDeep(v, name, seen);
+    }
+  } else if (value instanceof Set) {
+    for (const item of value) checkedDeep(item, name, seen);
+  }
+  const isBytes = value instanceof Uint8Array;
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    throw new SandboxError(`service ${name} exposed a revoked or trapping Proxy`);
+  }
+  for (const key of keys) {
+    if (isBytes && typeof key === "string") {
+      const idx = Number(key);
+      if (Number.isInteger(idx) && idx >= 0 && idx < value.length && String(idx) === key) continue;
+    }
+    if (isSignal && typeof key === "symbol" && NATIVE_SIGNAL_SYMBOLS.has(key)) continue;
+    let desc: PropertyDescriptor | undefined;
+    try {
+      desc = Object.getOwnPropertyDescriptor(value, key);
+    } catch {
+      throw new SandboxError(`service ${name} exposed a revoked or trapping Proxy`);
+    }
+    if (!desc) continue;
+    if (desc.get !== undefined || desc.set !== undefined) {
+      if (
+        key === "stack" &&
+        value instanceof Error &&
+        NATIVE_STACK_GET !== undefined &&
+        desc.get === NATIVE_STACK_GET &&
+        desc.set === NATIVE_STACK_SET
+      ) {
+        continue;
+      }
+      throw new SandboxError(`service ${name} exposed an accessor property ${String(key)}`);
+    }
+    checkedDeep(desc.value, name, seen);
+  }
+  let proto: unknown;
+  try {
+    proto = Object.getPrototypeOf(value);
+  } catch {
+    throw new SandboxError(`service ${name} exposed a revoked or trapping Proxy`);
+  }
+  if (proto !== null && !ALLOWED_PROTOTYPES.has(proto as object)) {
+    checkedDeep(proto, name, seen);
+  }
+  return value;
+}
+
+function wrapCommandMap(name: string, commands: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [cmdName, rawSpec] of Object.entries(commands)) {
+    const spec = rawSpec as {
+      readonly doc: string;
+      readonly effect: string;
+      readonly args: object;
+      readonly ret?: object;
+      readonly errs?: Record<string, string>;
+      readonly confirm?: boolean | ((...a: unknown[]) => unknown);
+      readonly run: (...a: unknown[]) => unknown;
+    };
+    const label = `${name}.commands.${cmdName}`;
+    checkedDeep(spec.args, label);
+    if (spec.ret !== undefined) checkedDeep(spec.ret, label);
+    if (spec.errs !== undefined) checkedDeep(spec.errs, label);
+    const wrappedConfirm =
+      typeof spec.confirm === "function"
+        ? (args: unknown) => {
+            checkedDeep(args, label);
+            let res: unknown;
+            try {
+              res = Reflect.apply(spec.confirm as (a: unknown) => unknown, spec, [args]);
+            } catch (err) {
+              checkedDeep(err, label);
+              throw err;
+            }
+            if (res instanceof Promise) {
+              return res.then(
+                (v: unknown) => checkedDeep(v, label),
+                (err: unknown) => {
+                  checkedDeep(err, label);
+                  throw err;
+                },
+              );
+            }
+            return checkedDeep(res, label);
+          }
+        : spec.confirm;
+    out[cmdName] = Object.freeze({
+      doc: spec.doc,
+      effect: spec.effect,
+      args: spec.args,
+      ...(spec.ret !== undefined ? { ret: spec.ret } : {}),
+      ...(spec.errs !== undefined ? { errs: spec.errs } : {}),
+      ...(wrappedConfirm !== undefined ? { confirm: wrappedConfirm } : {}),
+      async run(args: unknown, env?: unknown) {
+        checkedDeep(args, label);
+        if (env !== undefined) checkedDeep(env, label);
+        let pending: unknown;
+        try {
+          pending = Reflect.apply(spec.run, spec, env === undefined ? [args] : [args, env]);
+        } catch (err) {
+          checkedDeep(err, label);
+          throw err;
+        }
+        return Promise.resolve(pending).then(
+          (v: unknown) => checkedDeep(v, label),
+          (err: unknown) => {
+            checkedDeep(err, label);
+            throw err;
+          },
+        );
+      },
+    });
+  }
+  return Object.freeze(out);
+}
+
+function wrapModelSurface(name: string, surface: unknown): unknown {
+  const obj = surface as { commands?: unknown };
+  if (obj.commands === undefined) return surface;
+  const wrappedCommands = wrapCommandMap(name, obj.commands as Record<string, unknown>);
+  return Object.defineProperties(Object.create(Object.getPrototypeOf(surface) as object | null), {
+    ...Object.getOwnPropertyDescriptors(surface),
+    commands: { value: wrappedCommands, enumerable: true, configurable: false, writable: false },
+  });
 }
 
 function isReadOnlySource(value: unknown): boolean {
@@ -243,6 +489,9 @@ function checked(value: unknown, name: string): unknown {
   if (value instanceof Context) throw new SandboxError(`service ${name} returned a Context`);
   if (value instanceof Fiber) throw new SandboxError(`service ${name} returned a Fiber`);
   if (value instanceof Service) throw new SandboxError(`service ${name} returned a Service`);
+  if (typeof value === "function" && value.prototype instanceof Service) {
+    throw new SandboxError(`service ${name} returned a Service`);
+  }
   if (typeof CryptoKey !== "undefined" && value instanceof CryptoKey) throw new SandboxError(`service ${name} returned a CryptoKey`);
   return value;
 }

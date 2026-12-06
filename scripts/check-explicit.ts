@@ -29,7 +29,110 @@ export const DOC_BUDGETS: readonly DocBudget[] = [
   { path: "docs/plugin-guide.md", maxBytes: 4_500, maxLines: 75 },
 ];
 
-const MARKET_ENTRY_EXPORTS: ReadonlySet<string> = new Set(["name", "inject", "grants", "types", "Config", "apply"]);
+const MARKET_ENTRY_EXPORTS: ReadonlySet<string> = new Set(["name", "inject", "grants", "types", "Config", "apply", "commands"]);
+const DOM_COMMAND_TYPES: ReadonlySet<string> = new Set([
+  "File",
+  "Blob",
+  "FileList",
+  "FormData",
+  "HTMLElement",
+  "Element",
+  "Node",
+  "Event",
+  "CustomEvent",
+  "MouseEvent",
+  "KeyboardEvent",
+  "InputEvent",
+  "FocusEvent",
+  "PointerEvent",
+]);
+
+export interface CommandBoundaryHit {
+  readonly kind: "dom-type" | "promise-boolean";
+  readonly target: string;
+  readonly line: number;
+  readonly col: number;
+}
+
+function isDomCommandTypeName(name: string): boolean {
+  return DOM_COMMAND_TYPES.has(name) || /^HTML[A-Za-z0-9]*Element$/.test(name);
+}
+
+function isPromiseOfBoolean(annWrapper: unknown): boolean {
+  const wrapper = annWrapper as AstNode | undefined;
+  const ann = wrapper?.type === "TSTypeAnnotation" ? (wrapper.typeAnnotation as AstNode | undefined) : wrapper;
+  if (ann?.type !== "TSTypeReference") return false;
+  const typeName = ann.typeName as AstNode | undefined;
+  if (typeName?.type !== "Identifier" || (typeName.name !== "Promise" && typeName.name !== "PromiseLike")) return false;
+  const targs = ann.typeArguments as AstNode | undefined;
+  const first = ((targs?.params as AstNode[] | undefined) ?? [])[0];
+  return first?.type === "TSBooleanKeyword";
+}
+
+export function findCommandBoundaryViolations(text: string, path?: string): CommandBoundaryHit[] {
+  const ast = safeParse(text, path);
+  if (!ast) return [];
+  const imports = collectImportedBindings(ast);
+  const localTypes = new Set<string>();
+  for (const raw of (ast.body as unknown[] | undefined) ?? []) {
+    const stmt = raw as AstNode | undefined;
+    const decl = stmt?.type === "ExportNamedDeclaration" ? (stmt.declaration as AstNode | undefined) : stmt;
+    if (decl?.type === "TSInterfaceDeclaration" || decl?.type === "TSTypeAliasDeclaration" || decl?.type === "ClassDeclaration") {
+      const id = decl.id as AstNode | undefined;
+      if (id?.type === "Identifier" && typeof id.name === "string") localTypes.add(id.name);
+    }
+  }
+
+  const hits: CommandBoundaryHit[] = [];
+  const seen = new Set<string>();
+  const record = (kind: CommandBoundaryHit["kind"], target: string, offset: number): void => {
+    const { line, col } = lineColOf(text, offset);
+    const key = `${line}:${col}:${kind}:${target}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    hits.push({ kind, target, line, col });
+  };
+
+  walkAst(ast, (node) => {
+    if (node.type === "TSTypeReference") {
+      const typeName = node.typeName as AstNode | undefined;
+      if (typeName?.type === "Identifier" && typeof typeName.name === "string") {
+        const name = typeName.name;
+        if (!imports.has(name) && !localTypes.has(name) && isDomCommandTypeName(name)) {
+          record("dom-type", name, node.start);
+        }
+      } else if (typeName?.type === "TSQualifiedName") {
+        const left = typeName.left as AstNode | undefined;
+        const right = typeName.right as AstNode | undefined;
+        if (
+          left?.type === "Identifier" &&
+          GLOBAL_ROOTS.has(left.name as string) &&
+          right?.type === "Identifier" &&
+          typeof right.name === "string" &&
+          isDomCommandTypeName(right.name)
+        ) {
+          record("dom-type", right.name, node.start);
+        }
+      }
+    } else if (node.type === "BinaryExpression" && node.operator === "instanceof") {
+      const right = unwrapExpr(node.right);
+      if (right?.type === "Identifier" && typeof right.name === "string" && !imports.has(right.name) && isDomCommandTypeName(right.name)) {
+        record("dom-type", right.name, right.start);
+      }
+    } else if (node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression") {
+      if (isPromiseOfBoolean(node.returnType)) {
+        record("promise-boolean", "Promise<boolean>", (node.returnType as AstNode).start);
+      }
+    } else if (node.type === "TSMethodSignature" || node.type === "TSFunctionType" || node.type === "TSCallSignatureDeclaration") {
+      const ret = node.returnType ?? node.typeAnnotation;
+      if (isPromiseOfBoolean(ret)) {
+        record("promise-boolean", "Promise<boolean>", (ret as AstNode).start);
+      }
+    }
+  });
+
+  return hits;
+}
 const CLIENT_ENTRY_EXPORTS: ReadonlySet<string> = new Set(["name", "inject", "Config", "apply"]);
 const ALLOWED_SETTLED_RECEIVERS: ReadonlySet<string> = new Set(["city", "services", "cities"]);
 const INLINE_UNIT_CALLEES: ReadonlySet<string> = new Set(["sliceUnit", "allUnit"]);
@@ -874,6 +977,19 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
         problems.push(
           `${file.path}: entry-exports: exports [${extra.join(", ")}]; client entry may only export name, inject, Config, apply — Fix: move internal UI helpers to sibling modules under src/client/`,
         );
+      }
+    }
+    if (file.path.endsWith("/src/commands.ts")) {
+      for (const hit of findCommandBoundaryViolations(file.text, file.path)) {
+        if (hit.kind === "dom-type") {
+          problems.push(
+            `[command-boundary-types] ${file.path}:${hit.line}:${hit.col} — command boundary uses browser DOM type '${hit.target}'\n  Fix: accept serializable scalars, @handle, short codes, or Uint8Array (s.bytes()) in src/commands.ts instead of '${hit.target}'`,
+          );
+        } else {
+          problems.push(
+            `[command-boundary-types] ${file.path}:${hit.line}:${hit.col} — command declares 'Promise<boolean>' return annotation instead of structured ActionOutcome\n  Fix: return Promise<ActionOutcome<T>> via defineCommands(...) so callers receive { ok: true, data } or { ok: false, error }`,
+          );
+        }
       }
     }
     if (
