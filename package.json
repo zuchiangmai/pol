@@ -13,7 +13,8 @@
     "node": "^24.22.3 || >=26.13.1"
   },
   "scripts": {
-    "test": "vitest run",
+    "test": "node scripts/test-local.ts",
+    "test:all": "vitest run",
     "test:affected": "node scripts/test-affected.ts",
     "typecheck": "tsc -p tsconfig.json",
     "check": "biome check .",

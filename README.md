@@ -64,7 +64,8 @@ Requires Node.js `^24.22.3 || >=26.13.1` (the range DeepSeek Harness supports).
 ```sh
 npm install
 npm run dev       # local directory + host (--profile dev)
-npm test          # unit and integration tests
+npm test          # unit and integration tests whose exact inputs have not already passed on this machine
+npm run test:all  # every test, whatever passed before
 npm run verify    # biome, tsc, entrypoints, UI rules, dep graph, commits, market compartments, tests
 ```
 
