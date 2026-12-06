@@ -23,7 +23,7 @@ import {
   writeKey,
 } from "../lib/health/db/chat.ts";
 import type { Db } from "../lib/health/db/engine.ts";
-import { erase, recoverCrashed } from "../lib/health/db/erase.ts";
+import { erase, recoverCrashed, withoutKeyChecks } from "../lib/health/db/erase.ts";
 import { type IngestOutcome, ingestResult, type ResultCandidates } from "../lib/health/db/ingest.ts";
 import { editManual, enterManual, type ManualEntry, type ManualKey, removeManual } from "../lib/health/db/manual.ts";
 import { exportPlain, type MergeReport, mergeFrom, upgradeForMerge } from "../lib/health/db/merge.ts";
@@ -591,28 +591,30 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       noOverwrite?: boolean;
       keep?: number[];
     }) {
-      return db.tx(() => {
-        if (a.newMetrics?.length) createMetrics(db, a.newMetrics);
-        const rows = a.rows.map((r) => {
-          if (!r.unit || !r.metric.startsWith("x:ocr/")) return r;
-          const have = db.all<{ unit: string }>("SELECT unit FROM metric WHERE code = ?", [r.metric])[0]?.unit;
-          return have && have !== r.unit && sameUnit(have, r.unit) ? { ...r, unit: have } : r;
-        });
-        const rest = a.keep ? splitOcrReview(db, a.importId, a.keep) : null;
-        const kept = a.noOverwrite ? besideOthers(db, a.importId, rows) : rows;
-        const res = confirmReview(db, a.importId, kept, a.text, { now: now() });
-        if (a.strict && Object.keys(res.rejected).length) throw new HealthDbError("rejected", JSON.stringify(res.rejected));
-        if (a.aliases?.length) learnAliases(db, a.aliases);
-        if (rows.length && !res.written) erase(db, res.importId, { now: now() });
-        return { importId: res.importId, written: res.written, rest };
-      });
+      return withoutKeyChecks(db, () =>
+        db.tx(() => {
+          if (a.newMetrics?.length) createMetrics(db, a.newMetrics);
+          const rows = a.rows.map((r) => {
+            if (!r.unit || !r.metric.startsWith("x:ocr/")) return r;
+            const have = db.all<{ unit: string }>("SELECT unit FROM metric WHERE code = ?", [r.metric])[0]?.unit;
+            return have && have !== r.unit && sameUnit(have, r.unit) ? { ...r, unit: have } : r;
+          });
+          const rest = a.keep ? splitOcrReview(db, a.importId, a.keep) : null;
+          const kept = a.noOverwrite ? besideOthers(db, a.importId, rows) : rows;
+          const res = confirmReview(db, a.importId, kept, a.text, { now: now() });
+          if (a.strict && Object.keys(res.rejected).length) throw new HealthDbError("rejected", JSON.stringify(res.rejected));
+          if (a.aliases?.length) learnAliases(db, a.aliases);
+          if (rows.length && !res.written) erase(db, res.importId, { now: now() });
+          return { importId: res.importId, written: res.written, rest };
+        }),
+      );
     },
 
     discardReview(a: { importId: number }) {
       const imp = db.all<{ status: string }>("SELECT status FROM import WHERE id = ?", [a.importId])[0];
       if (!imp) throw new HealthDbError("no_import", String(a.importId));
       if (imp.status !== "review") throw new HealthDbError("import_state", imp.status);
-      erase(db, a.importId, { now: now() });
+      withoutKeyChecks(db, () => erase(db, a.importId, { now: now() }));
       return {};
     },
 
@@ -629,11 +631,11 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
     },
 
     eraseBatch(a: { importId: number }) {
-      return eraseBatch(db, a.importId, { now: now() });
+      return withoutKeyChecks(db, () => eraseBatch(db, a.importId, { now: now() }));
     },
 
     eraseSource(a: { connector: string }) {
-      return eraseConnector(db, a.connector, { now: now() });
+      return withoutKeyChecks(db, () => eraseConnector(db, a.connector, { now: now() }));
     },
 
     counts(): Counts {

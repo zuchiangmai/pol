@@ -108,6 +108,37 @@ describe("saving the settled rows of a report and leaving the rest for review", 
   });
 });
 
+describe("renumbering a report as it is saved or dropped", () => {
+  it("does not check every reading against the report, and turns key checks back on", () => {
+    const { h, db } = device();
+    const keys = () => Number(db.all<{ foreign_keys: number }>("PRAGMA foreign_keys")[0]?.foreign_keys);
+    const during: number[] = [];
+    const exec = db.exec;
+    db.exec = (sql, params) => {
+      if (/^UPDATE import SET status = '(running|erased)'/.test(sql)) during.push(keys());
+      exec(sql, params);
+    };
+    const id = ingest(h, sha("a"), [
+      { name: "葡萄糖", v: 97, unit: "mg/dL", named: "loinc:2345-7" },
+      { name: "某项", v: 1, unit: "U/L" },
+    ]);
+    const res = h.confirmReview({
+      importId: id,
+      rows: [{ metric: "loinc:2345-7", start_ms: NOON, tz_min: 480, value: 97, unit: "mg/dL" }],
+      strict: true,
+      noOverwrite: true,
+      keep: [0],
+    });
+    h.discardReview({ importId: res.rest as number });
+    expect(during).toEqual([0, 0]);
+    expect(keys()).toBe(1);
+    expect(db.all("PRAGMA foreign_key_check")).toEqual([]);
+    expect(shownValue(h, "loinc:2345-7")).toBe(97);
+    expect(() => h.confirmReview({ importId: res.importId, rows: [] })).toThrow(/import_state/);
+    expect(keys()).toBe(1);
+  });
+});
+
 describe("the indicator a row starts with", () => {
   it("takes the model's lean over the lexicon's own match when they differ, still for the person to confirm", () => {
     const { h } = device();

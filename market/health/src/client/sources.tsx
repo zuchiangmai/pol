@@ -281,9 +281,18 @@ export function SourcePage({
         {...(err === undefined ? {} : { error: err })}
         actions={
           wholeOnly ? undefined : (
-            <Button variant="danger" disabled={busy || !preview} onClick={() => setAsk("one")}>
-              {t("Delete This Batch")}
-            </Button>
+            <>
+              <Button variant="danger" disabled={busy || !preview} onClick={() => setAsk("one")}>
+                {t("Delete This Batch")}
+              </Button>
+              <TwiceConfirm
+                open={ask === "one"}
+                title={t("Delete this batch of data?")}
+                description={t("{n, plural, one {# record} other {# records}} will be deleted.", { n: preview?.rows ?? 0 })}
+                onCancel={() => setAsk(null)}
+                onConfirm={() => void eraseOne()}
+              />
+            </>
           )
         }
       >
@@ -311,13 +320,6 @@ export function SourcePage({
         ) : null}
       </Sheet>
 
-      <TwiceConfirm
-        open={ask === "one"}
-        title={t("Delete this batch of data?")}
-        description={t("{n, plural, one {# record} other {# records}} will be deleted.", { n: preview?.rows ?? 0 })}
-        onCancel={() => setAsk(null)}
-        onConfirm={() => void eraseOne()}
-      />
       <TwiceConfirm
         open={ask === "all"}
         title={t("Delete all data from {name}?", { name })}

@@ -90,6 +90,29 @@ describe("数据来源", () => {
     expect(h.sources()).toEqual([]);
   });
 
+  it("renumbers a deleted batch without checking every reading against it, and turns key checks back on", () => {
+    const { db, h } = rig();
+    enter(h, 70, AT);
+    enter(h, 71, AT + 24 * HOUR);
+    h.importWhoop({ userId: "w-1", rows: [{ metric: HR, start_ms: AT, tz_min: TZ, value: 60 }] });
+    h.importWhoop({ userId: "w-1", rows: [{ metric: HR, start_ms: AT + HOUR, tz_min: TZ, value: 62 }] });
+    const keys = () => Number(db.all<{ foreign_keys: number }>("PRAGMA foreign_keys")[0]?.foreign_keys);
+    const during: number[] = [];
+    const exec = db.exec;
+    db.exec = (sql, params) => {
+      if (sql.startsWith("UPDATE import SET status = 'erased'")) during.push(keys());
+      exec(sql, params);
+    };
+    const [newer] = h.batches({ connector: "manual" });
+    h.eraseBatch({ importId: newer!.importId });
+    h.eraseSource({ connector: "whoop" });
+    expect(during).toEqual([0, 0, 0]);
+    expect(keys()).toBe(1);
+    expect(db.all("PRAGMA foreign_key_check")).toEqual([]);
+    expect(() => h.eraseBatch({ importId: newer!.importId })).toThrow(/no_import|import_state/);
+    expect(keys()).toBe(1);
+  });
+
   it("counts what a batch holds now: a row a newer batch delivered again is the newer batch's", () => {
     const { h } = rig();
     h.importWhoop({ userId: "w-1", rows: [{ metric: HR, start_ms: AT, tz_min: TZ, value: 60 }] });

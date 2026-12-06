@@ -690,6 +690,43 @@ test("数据来源: each time data came in is listed under its source, opens wit
   expect((await deps.db.rpc.latest()).find((r) => r.code === "loinc:29463-7")?.value).toBe(70);
 });
 
+test("deleting one batch with real taps keeps its sheet open until the delete runs, and leaves the page usable", async () => {
+  const { deps } = await openDeps();
+  await deps.db.rpc.enterManual({
+    entries: [{ metric: "loinc:29463-7", value: 70, unit: "kg", at: { ms: Date.UTC(2026, 10, 17, 4), tz_min: 480 } }],
+  });
+  await deps.db.rpc.enterManual({
+    entries: [{ metric: "loinc:29463-7", value: 71, unit: "kg", at: { ms: Date.UTC(2026, 10, 18, 4), tz_min: 480 } }],
+  });
+  const tap = (el: HTMLElement) =>
+    act(() => {
+      el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerType: "mouse", button: 0 }));
+      el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+      el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerType: "mouse", button: 0 }));
+      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0 }));
+      el.click();
+    });
+  const button = (root: Element | null, text: string) =>
+    [...(root?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text) as HTMLButtonElement;
+  const sheet = () => document.querySelector('[role="dialog"]');
+  const ask = () => document.querySelector('[role="alertdialog"]');
+
+  const page = mount(<App deps={deps} sub="sources/manual" />);
+  await settle(5);
+  tap(page.querySelector(".h-rows .h-rowbtn") as HTMLButtonElement);
+  await settle(5);
+  tap(button(sheet(), "删除这一次"));
+  await settle(3);
+  tap(button(ask(), "删除"));
+  await settle(3);
+  expect(sheet()).not.toBeNull();
+  tap(button(ask(), "确定删除"));
+  await settle(5);
+  expect((await deps.db.rpc.batches({ connector: "manual" })).length).toBe(1);
+  expect(document.body.style.pointerEvents).not.toBe("none");
+  expect(sheet()).toBeNull();
+});
+
 test("数据来源: WHOOP has no delete for one sync, and deleting it all disconnects it", async () => {
   const { deps, went } = await openDeps();
   await deps.db.rpc.importWhoop({
