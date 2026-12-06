@@ -453,9 +453,13 @@ test("under open admission, a person voted out is not admitted again on their ow
 
   await join_(ana);
   await vi.waitFor(() => expect(hasRole(state(), ana.did, "coordinator")).toBe(true));
-  await join_(ben);
-  await join_(cai);
-  await vi.waitFor(() => expect(state().residents.has(ben.did) && state().residents.has(cai.did)).toBe(true));
+  await host?.ctx.get("cities")?.settled();
+  expect((await join_(ben)).word).toBe("ok");
+  await vi.waitFor(() => expect(state().residents.has(ben.did)).toBe(true));
+  await host?.ctx.get("cities")?.settled();
+  expect((await join_(cai)).word).toBe("ok");
+  await vi.waitFor(() => expect(state().residents.has(cai.did)).toBe(true));
+  await host?.ctx.get("cities")?.settled();
 
   expect((await role(ana, { who: ben.did, kind: "resident", ok: false })).word).toBe("ok");
   expect(state().residents.has(ben.did)).toBe(false);
@@ -465,12 +469,14 @@ test("under open admission, a person voted out is not admitted again on their ow
 
   const again = await join_(ben);
   expect(again.word).toBe("ok");
-  await join_(cai);
+  await host?.ctx.get("cities")?.settled();
+  expect((await join_(cai)).word).toBe("ok");
   await vi.waitFor(() => expect(state().residents.has(cai.did)).toBe(true));
   await new Promise((r) => setTimeout(r, 150));
   expect(state().residents.has(ben.did)).toBe(false);
   expect(state().waiting.get(ben.did)?.equals(recordCid(again.header))).toBe(true);
 
+  await host?.ctx.get("cities")?.settled();
   expect((await role(ana, { who: ben.did, kind: "resident", ok: true }, [recordCid(again.header)])).word).toBe("ok");
   expect(state().residents.has(ben.did)).toBe(true);
 });
