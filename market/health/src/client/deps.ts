@@ -5,6 +5,7 @@ import { accountKeyStore } from "./account-keys.ts";
 import { createAiClient } from "./ai-client.ts";
 import { type AiService, createAiService } from "./ai-flow.ts";
 import type { AppleState } from "./apple-state.ts";
+import { type BackupNotes, backupNotes } from "./backup-reminder.ts";
 import { type BikeSelf, createBikeSelf, type LiveHandlers, openLive } from "./bike-flow.ts";
 import { type ChatRun, type ChatRuns, createChatRuns } from "./chat-run.ts";
 import { COUNT_HOSTS, COUNT_LIVE, type Counter, createCounter, platformOf } from "./count.ts";
@@ -124,6 +125,8 @@ export interface Deps {
   onLanSynced(fn: () => void): () => void;
   /** 用系统分享面板发一个文件。必须在用户点击的当下调（iPhone）；不支持分享文件返回 unsupported，用户取消返回 cancelled */
   shareFile(file: File): Promise<"shared" | "cancelled" | "unsupported" | "failed">;
+  /** What this device keeps about its backups, for the reminder to back up (backup-reminder.ts) */
+  backups: BackupNotes;
   /** pol: 「清空数据」 (wipe.ts): deletes everything Health keeps on this device; the page then loads again */
   wipe(): Promise<WipeResult>;
   /** pol: word from another tab that it is clearing this device's data (wipe.ts) */
@@ -290,6 +293,7 @@ export function createDeps(
   });
   return {
     count,
+    backups: backupNotes(own),
     runCount() {
       const go = () => void count.checkIn();
       const idle = typeof requestIdleCallback === "function" ? requestIdleCallback(go, { timeout: 10_000 }) : undefined;

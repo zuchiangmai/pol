@@ -6,6 +6,7 @@ import { ChartColumn, DatabaseBackup, FileSpreadsheet, History, Info, QrCode, Sc
 import { type ChangeEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { AiRow } from "./ai-row.tsx";
 import { AppleRow } from "./apple-import.tsx";
+import { tallyOf } from "./backup-reminder.ts";
 import { countOn } from "./count.ts";
 import type { Deps } from "./deps.ts";
 import { backupName, makeBackup, passwordProblem, restoreBackup } from "./export-flow.ts";
@@ -32,21 +33,41 @@ const backupFail = (code: string): string => {
 };
 
 type Form = null | "export" | "import" | "wipe";
+const FLASH_MS = 3_000;
 function BackupRow({
   deps,
   changed,
   dbReady = true,
   ask = 0,
   asked,
+  flash = 0,
+  flashed,
 }: {
   deps: Deps;
   changed: () => void;
   dbReady?: boolean;
   ask?: number;
   asked?: (() => void) | undefined;
+  flash?: number;
+  flashed?: (() => void) | undefined;
 }) {
   const host = useSheetHost();
   const [open, setOpen] = useState(false);
+  const [lit, setLit] = useState(false);
+  const spot = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!flash) return;
+    setLit(true);
+    spot.current?.scrollIntoView({ block: "center" });
+    const row = spot.current?.firstElementChild;
+    if (row instanceof HTMLElement) row.focus({ preventScroll: true });
+    flashed?.();
+  }, [flash, flashed]);
+  useEffect(() => {
+    if (!lit) return;
+    const off = setTimeout(() => setLit(false), FLASH_MS);
+    return () => clearTimeout(off);
+  }, [lit]);
   const [form, setForm] = useState<Form>(null);
   useEffect(() => {
     if (!ask) return;
@@ -79,8 +100,13 @@ function BackupRow({
     setBusy(true);
     setMsg(null);
     try {
+      const kept = await deps.db.rpc.sources().then(tallyOf, () => null);
       const blob = await makeBackup(deps.db, pw, deps.now());
       deps.save(backupName(deps.now()), blob);
+      const at = deps.now();
+      void (kept ? Promise.resolve(kept) : deps.db.rpc.sources().then(tallyOf))
+        .then((tally) => deps.backups.backedUp(at, tally))
+        .catch(() => {});
       close();
       setMsg({ bad: false, text: t("Exported. Keep the file and password safe.") });
     } catch {
@@ -93,9 +119,14 @@ function BackupRow({
     if (!file || !pw || busy) return;
     setBusy(true);
     setMsg(null);
+    const before = await deps.db.rpc.sources().then(tallyOf, () => null);
     const r = await restoreBackup(deps.db, file, pw);
     setBusy(false);
     if (!r.ok) return setMsg({ bad: true, text: backupFail(r.code) });
+    if (before?.records === 0)
+      void Promise.all([deps.backups.read(), deps.db.rpc.sources()])
+        .then(([note, list]) => (note.at === null ? deps.backups.backedUp(deps.now(), tallyOf(list)) : undefined))
+        .catch(() => {});
     close();
     changed();
     const done = t("Imported. Added {n, number} new batches.", { n: r.report.addedImports });
@@ -148,7 +179,16 @@ function BackupRow({
 
   return (
     <>
-      <RowButton icon={<DatabaseBackup />} label={t("Backup and Switching Devices")} onClick={() => setOpen(true)} />
+      <div ref={spot} className="h-flash" data-on={lit ? "" : undefined}>
+        <RowButton
+          icon={<DatabaseBackup />}
+          label={t("Backup and Switching Devices")}
+          onClick={() => {
+            setLit(false);
+            setOpen(true);
+          }}
+        />
+      </div>
       <Sheet
         open={open}
         onOpenChange={shut}
@@ -305,6 +345,8 @@ export function More({
   dbReady = true,
   wipeAsk = 0,
   onWipeAsked,
+  flash = 0,
+  onFlashed,
 }: {
   deps: Deps;
   changed: () => void;
@@ -313,6 +355,8 @@ export function More({
   dbReady?: boolean;
   wipeAsk?: number;
   onWipeAsked?: () => void;
+  flash?: number;
+  onFlashed?: () => void;
 }) {
   const [past, setPast] = useState(0);
   const [last, setLast] = useState<Record<string, number | null> | null>(null);
@@ -392,7 +436,7 @@ export function More({
       </h2>
       <ul className="h-rows" aria-labelledby="h-more-out">
         <li>
-          <BackupRow deps={deps} changed={changed} dbReady={dbReady} ask={wipeAsk} asked={onWipeAsked} />
+          <BackupRow deps={deps} changed={changed} dbReady={dbReady} ask={wipeAsk} asked={onWipeAsked} flash={flash} flashed={onFlashed} />
         </li>
         <li>
           <RowButton icon={<FileSpreadsheet />} label={t("Export Spreadsheet")} value="CSV" onClick={() => deps.shell.go("health/share")} />
