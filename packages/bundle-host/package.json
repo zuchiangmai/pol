@@ -11,6 +11,7 @@
     "@pol/boot": "*",
     "@pol/city-head": "*",
     "@pol/host": "*",
+    "@pol/svc-agent": "*",
     "@pol/svc-ai": "*",
     "@pol/svc-art": "*",
     "@pol/svc-config": "*",

@@ -13,7 +13,8 @@
     "@pol/bundle-dev": "*",
     "@pol/bundle-device": "*",
     "@pol/bundle-host": "*",
-    "@pol/bundle-page": "*"
+    "@pol/bundle-page": "*",
+    "@pol/zu": "*"
   },
   "devDependencies": {
     "@pol/app-kit": "*",

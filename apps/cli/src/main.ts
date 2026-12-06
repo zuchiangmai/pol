@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { BootError, boot, ConfigError, compose, dump, type Layer, parseLayer } from "@pol/boot";
+import { runAgentCli } from "./agent.ts";
 import { isProfileName, profiles } from "./profiles.ts";
 
-const USAGE = `usage: pol --profile <${Object.keys(profiles).join("|")}> [--patch <layer.json>]... [--dump]`;
+const USAGE = `usage: pol --profile <${Object.keys(profiles).join("|")}> [--patch <layer.json>]... [--dump]
+       pol agent <start|get|watch|approve|say|stop|list> --host <url> ...`;
 
 function readLayer(path: string): Layer {
   let value: unknown;
@@ -16,6 +18,9 @@ function readLayer(path: string): Layer {
 }
 
 async function main(): Promise<number> {
+  if (process.argv[2] === "agent") {
+    return runAgentCli(process.argv.slice(3));
+  }
   const { values } = parseArgs({
     options: { profile: { type: "string" }, patch: { type: "string", multiple: true }, dump: { type: "boolean" } },
     strict: true,
