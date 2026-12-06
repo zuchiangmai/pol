@@ -3475,6 +3475,47 @@
     },
     {
       "s": "Try Again"
+    },
+    {
+      "s": "Removal · vote open",
+      "ctx": "Resident tag: coordinators are voting on removing this person from the city"
+    },
+    {
+      "s": "Remove from City",
+      "ctx": "Button: a coordinator proposes or confirms that this resident leave the city"
+    },
+    {
+      "s": "Remove {name} from this city?"
+    },
+    {
+      "s": "Propose removing {name} from this city?"
+    },
+    {
+      "s": "{name} will no longer be a resident. Their offices end and their handle is released. They can apply to join again."
+    },
+    {
+      "s": "Remove",
+      "ctx": "Button: confirm removing this resident from the city"
+    },
+    {
+      "s": "Propose Removal",
+      "ctx": "Button: open a vote among coordinators to remove this resident from the city"
+    },
+    {
+      "s": "{who} is removed from this city",
+      "ctx": "Motion title: have this resident leave the city"
+    },
+    {
+      "s": "agreed to remove {who} from this city",
+      "ctx": "City log: the signer agreed that this resident be removed from the city"
+    },
+    {
+      "s": "proposed removing {who} from this city",
+      "ctx": "City log: the signer proposed removing this resident from the city, still awaiting votes"
+    },
+    {
+      "s": "proposed removing {who} from this city · in effect",
+      "ctx": "City log: the signer proposed removing this resident from the city, enough votes, now removed"
     }
   ],
   "health": [

@@ -229,7 +229,13 @@ test("a person who leaves the city lets go of their name; someone else may take 
   expect(await garden?.find("ada")).toBe(ada.did);
   await granted([ROLE_TYPE], async (s) => {
     const latest = (await readCity(s, city)).chain.at(-1)?.cid;
-    return s.write({ type: ROLE_TYPE, key: "leave", to: city, body: { who: ada.did, kind: "resident", ok: false }, prev: latest ? [latest] : [] });
+    return s.write({
+      type: ROLE_TYPE,
+      key: "leave",
+      to: city,
+      body: { who: ada.did, kind: "resident", ok: false },
+      prev: latest ? [latest] : [],
+    });
   });
   await vi.waitFor(() => expect(host.ctx.get("did")?.handles.get("ada.city.test")).toBeUndefined());
   expect(await garden?.find("ada")).toBeUndefined();

@@ -20,7 +20,6 @@ interface Changed {
 
 interface Counted {
   readonly id: string;
-  /** "coordinator": a vote about `who`'s office (rule 5); "resident": that `who` leave the city (rule 7). */
   readonly kind: "coordinator" | "resident";
   readonly by: string;
   readonly at: number;

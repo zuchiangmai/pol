@@ -66,7 +66,6 @@ const NO_CARDS: Cardbook = {
 
 const NAMED_BY = ["site/card", LINK_TYPE, "garden/name", ROLE_TYPE, INVITE_TYPE];
 
-/** When each person last left the city, from its governance records here: a handle claimed before that is let go. */
 function departures(held: readonly HeldRecord[], city: string): ReadonlyMap<string, Departure> {
   const governance: GovernanceRecord[] = [];
   const invitations: Invitation[] = [];

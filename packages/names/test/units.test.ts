@@ -7,15 +7,7 @@ import { namesUnit } from "../src/index.ts";
 const CITY = "did:zu:city";
 const ADA = "did:zu:ada";
 
-function held(opts: {
-  by?: string;
-  to?: string;
-  type: string;
-  key: string;
-  at: number;
-  body?: ValueMap;
-  prev?: HeldRecord[];
-}): HeldRecord {
+function held(opts: { by?: string; to?: string; type: string; key: string; at: number; body?: ValueMap; prev?: HeldRecord[] }): HeldRecord {
   const header: Header = {
     $type: "record",
     v: 1,

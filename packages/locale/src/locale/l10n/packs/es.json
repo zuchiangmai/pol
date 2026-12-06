@@ -1250,7 +1250,18 @@
   "16otg615thz": "Esto no es un DID.",
   "1r6vjnpnov6": "Solo el coordinador que la concedió puede retirarla.",
   "0kj9jw54mhx": "Terminó el {date}",
-  "149bitjuv60": "Reintentar"
+  "149bitjuv60": "Reintentar",
+  "1nm4xn2lpe0": "Expulsión · votación abierta",
+  "074zji19gls": "Expulsar de la ciudad",
+  "20dl9p9ovz0": "¿Expulsar a {name} de esta ciudad?",
+  "0fh0vekc5qj": "¿Proponer expulsar a {name} de esta ciudad?",
+  "0hsdj3ipnnr": "{name} dejará de ser residente. Sus cargos terminan y su identificador queda libre. Puede volver a solicitar unirse.",
+  "1m9vnc9gvhj": "Expulsar",
+  "0r7nv2im9t7": "Proponer expulsión",
+  "1ztly2n7p7q": "{who} queda expulsado de esta ciudad",
+  "0br6v94nich": "aprobó expulsar a {who} de esta ciudad",
+  "0y3wzx08czz": "propuso expulsar a {who} de esta ciudad",
+  "1wb8ikx3eih": "propuso expulsar a {who} de esta ciudad · en vigor"
  },
  "events": {
   "0xloqerr5le": "Descripción",

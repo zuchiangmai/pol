@@ -331,10 +331,12 @@ export const viaTag = (t: T, k: string): string =>
     ? t("Link", { $ctx: "How a resident joined: through an invitation link" })
     : t("Applied", { $ctx: "How a resident joined: admitted after applying" });
 
-export const motionTitle = (t: T, names: Names, m: Pick<EmbassyMotion, "who" | "on">): string =>
-  m.on
-    ? t("appointed {who} coordinator", { who: names.of(m.who) })
-    : t("{who} steps down as coordinator", { who: names.of(m.who), $ctx: "Motion title: have this coordinator step down" });
+export const motionTitle = (t: T, names: Names, m: Pick<EmbassyMotion, "kind" | "who" | "on">): string =>
+  m.kind === "remove"
+    ? t("{who} is removed from this city", { who: names.of(m.who), $ctx: "Motion title: have this resident leave the city" })
+    : m.on
+      ? t("appointed {who} coordinator", { who: names.of(m.who) })
+      : t("{who} steps down as coordinator", { who: names.of(m.who), $ctx: "Motion title: have this coordinator step down" });
 
 export function logText(t: T, names: Names, e: LogEntry): string {
   const who = names.of(e.who ?? "");
@@ -435,6 +437,21 @@ export function logText(t: T, names: Names, e: LogEntry): string {
                   who,
                   $ctx: "City log: the signer proposed that this coordinator step down, enough votes, now stepped down",
                 });
+    case "polis/remove":
+      return e.approve
+        ? t("agreed to remove {who} from this city", {
+            who,
+            $ctx: "City log: the signer agreed that this resident be removed from the city",
+          })
+        : e.pending
+          ? t("proposed removing {who} from this city", {
+              who,
+              $ctx: "City log: the signer proposed removing this resident from the city, still awaiting votes",
+            })
+          : t("proposed removing {who} from this city · in effect", {
+              who,
+              $ctx: "City log: the signer proposed removing this resident from the city, enough votes, now removed",
+            });
     case "polis/curator":
       return e.on
         ? t("appointed {who} curator", { who })

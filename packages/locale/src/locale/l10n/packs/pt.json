@@ -1250,7 +1250,18 @@
   "16otg615thz": "Isto não é um DID.",
   "1r6vjnpnov6": "Somente o coordenador que concedeu pode retirá-la.",
   "0kj9jw54mhx": "Terminou em {date}",
-  "149bitjuv60": "Tentar novamente"
+  "149bitjuv60": "Tentar novamente",
+  "1nm4xn2lpe0": "Remoção · votação aberta",
+  "074zji19gls": "Remover da cidade",
+  "20dl9p9ovz0": "Remover {name} desta cidade?",
+  "0fh0vekc5qj": "Propor remover {name} desta cidade?",
+  "0hsdj3ipnnr": "{name} deixará de ser residente. Os cargos terminam e o identificador é liberado. Pode pedir para entrar de novo.",
+  "1m9vnc9gvhj": "Remover",
+  "0r7nv2im9t7": "Propor remoção",
+  "1ztly2n7p7q": "{who} é removido desta cidade",
+  "0br6v94nich": "concordou em remover {who} desta cidade",
+  "0y3wzx08czz": "propôs remover {who} desta cidade",
+  "1wb8ikx3eih": "propôs remover {who} desta cidade · em vigor"
  },
  "events": {
   "0xloqerr5le": "Descrição",

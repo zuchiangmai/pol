@@ -357,7 +357,6 @@ async function cases(): Promise<Case[]> {
     c.fact("e", "resident", third.header.at as number, true);
   }
 
-
   {
     const c = make(
       "a proposal closes after 14 days",
