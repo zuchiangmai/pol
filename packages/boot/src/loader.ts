@@ -335,7 +335,11 @@ export class PolLoader implements SpecHost {
     const entry = this.resolve(id);
     const base = entry.spec.config;
     const next: SpecConfig = { name: base.name, ...(base.id !== undefined ? { id: base.id } : {}) };
-    const configVal = "config" in options ? options.config : base.config;
+    const rawConfigVal = "config" in options ? options.config : base.config;
+    const configVal =
+      isGroupName(base.name) && Array.isArray(rawConfigVal)
+        ? { __rawValue: rawConfigVal.map((child) => toSpecConfig(child as CreateRowInput & { readonly id: string })) }
+        : rawConfigVal;
     if (configVal !== undefined && configVal !== null) next.config = configVal;
     const disabledVal = "disabled" in options ? options.disabled : base.disabled;
     if (disabledVal !== undefined && disabledVal !== null) next.disabled = disabledVal;

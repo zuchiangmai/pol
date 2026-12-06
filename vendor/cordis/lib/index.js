@@ -5,3 +5,4 @@ export * from './logger.js';
 export * from './registry.js';
 export * from './service.js';
 export * from './utils.js';
+export { createVolatile, deepEqual, isVolatile, updateVolatile, volatileEntries, } from './cosmokit.js';

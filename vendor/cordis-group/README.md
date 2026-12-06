@@ -13,7 +13,7 @@ Declarative child-list reconciliation (`Group`) over `@cordisjs/spec` for `pol`,
 
 ## Local Patches
 
-- **Inline minimal dependencies（内联最小运行时与类型依赖）**: Upstream depends on `cosmokit` and `@standard-schema/spec`. `src/cosmokit.ts` extracts verbatim `deepEqual` (and its `isNullable` helper) from `cosmokit` 1.8.1's published `lib/`, and `src/standard-schema.ts` is the verbatim `dist/index.d.ts` from `@standard-schema/spec` 1.1.0. Source imports in `src/index.ts` point to those local files; nothing else is modified. Retirement condition: permanent under zumind 0109.
+- **Inline minimal dependencies & strict declaration diff（内联最小依赖与严格声明比较）**: Upstream depends on `cosmokit` and `@standard-schema/spec`. `src/cosmokit.ts` re-exports `deepEqual` from vendored `cordis`, `src/standard-schema.ts` is the verbatim `dist/index.d.ts` from `@standard-schema/spec` 1.1.0, and `Group._update` in `src/index.ts` passes `strict = true` to `deepEqual` so `undefined` vs `null` changes inside child `SpecConfig` entries propagate cleanly to `Spec`. Retirement condition: permanent under zumind 0109.
 
 ## Building
 

@@ -1,1 +1,1 @@
-export declare function deepEqual(a: any, b: any, strict?: boolean): boolean;
+export { deepEqual } from 'cordis';

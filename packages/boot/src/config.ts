@@ -1,43 +1,104 @@
-import type { Component } from "cordis";
+import { type Component, createVolatile, type Volatile, type VolatileSnapshot, volatileEntries } from "cordis";
+
+export type { Volatile, VolatileSnapshot };
 
 export type Schema<T> = NonNullable<Component.Base<T>["Config"]>;
 
 /** Reads one field from the raw config; throws ConfigIssue when the value is wrong. */
 export type Field<T> = (value: unknown) => T;
 
-export class ConfigIssue extends Error {
-  override name = "ConfigIssue";
-}
-
 type Issue = { message: string; path?: PropertyKey[] };
 
-/** A schema for a config object with exactly these fields. A missing config is `{}`. */
-export function fields<T extends object>(shape: { [K in keyof T]-?: Field<T[K]> }): Schema<T> {
-  return {
+export class ConfigIssue extends Error {
+  override name = "ConfigIssue";
+  readonly issues: readonly Issue[];
+
+  constructor(message: string, issues?: readonly Issue[]) {
+    super(message);
+    this.issues = issues ?? [{ message }];
+  }
+}
+
+export interface ConfigNodeMeta {
+  readonly kind: "volatile" | "object";
+  readonly hasVolatile: boolean;
+  readonly fields?: Readonly<Record<string, ConfigNodeMeta>>;
+  readonly defaultValue?: Readonly<Record<string, unknown>>;
+}
+
+const kConfigMeta = Symbol.for("pol.config.meta");
+
+function getMeta(target: object): ConfigNodeMeta | undefined {
+  return Reflect.get(target, kConfigMeta) as ConfigNodeMeta | undefined;
+}
+
+function attachMeta<F extends object>(target: F, meta: ConfigNodeMeta): F {
+  Object.defineProperty(target, kConfigMeta, { value: meta, enumerable: false });
+  return target;
+}
+
+function validateWith<T>(read: Field<T>, input: unknown): { value: T } | { issues: readonly Issue[] } {
+  try {
+    return { value: read(input) };
+  } catch (err) {
+    if (!(err instanceof ConfigIssue)) throw err;
+    return { issues: err.issues };
+  }
+}
+
+function attachStandard<T, F extends Field<T>>(read: F): F & Schema<T> {
+  return Object.assign(read, {
     "~standard": {
-      version: 1,
+      version: 1 as const,
       vendor: "pol",
-      validate(input: unknown) {
-        const raw = input ?? {};
-        if (typeof raw !== "object" || Array.isArray(raw)) return { issues: [{ message: "config must be an object" }] };
-        const issues: Issue[] = [];
-        const out: Record<string, unknown> = {};
-        for (const key of Object.keys(raw)) {
-          if (!Object.hasOwn(shape, key)) issues.push({ message: `unknown field ${key}`, path: [key] });
-        }
-        for (const [key, read] of Object.entries(shape) as [string, Field<unknown>][]) {
-          try {
-            const value = read((raw as Record<string, unknown>)[key]);
-            if (value !== undefined) out[key] = value;
-          } catch (err) {
-            if (!(err instanceof ConfigIssue)) throw err;
-            issues.push({ message: err.message, path: [key] });
-          }
-        }
-        return issues.length ? { issues } : { value: out as T };
-      },
+      validate: (input: unknown) => validateWith(read, input),
     },
-  } as Schema<T>;
+  });
+}
+
+/** A schema for a config object with exactly these fields. A missing config is `{}`. */
+export function fields<T extends object>(shape: { [K in keyof T]-?: Field<T[K]> }): Schema<T> & Field<T> {
+  const fieldMetas: Record<string, ConfigNodeMeta> = {};
+  let hasVolatile = false;
+  for (const [key, child] of Object.entries(shape) as [string, Field<unknown>][]) {
+    const meta = getMeta(child);
+    if (meta) {
+      fieldMetas[key] = meta;
+      if (meta.hasVolatile) hasVolatile = true;
+    }
+  }
+  const read: Field<T> = (input: unknown) => {
+    const raw = input ?? {};
+    if (typeof raw !== "object" || Array.isArray(raw)) throw new ConfigIssue("config must be an object");
+    const issues: Issue[] = [];
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(raw)) {
+      if (!Object.hasOwn(shape, key)) issues.push({ message: `unknown field ${key}`, path: [key] });
+    }
+    for (const [key, child] of Object.entries(shape) as [string, Field<unknown>][]) {
+      try {
+        const value = child((raw as Record<string, unknown>)[key]);
+        if (!getMeta(child) && volatileEntries(value).length > 0) {
+          issues.push({ message: "volatile field is only allowed at fixed object paths", path: [key] });
+          continue;
+        }
+        if (value !== undefined) out[key] = value;
+      } catch (err) {
+        if (!(err instanceof ConfigIssue)) throw err;
+        for (const issue of err.issues) {
+          issues.push({ message: issue.message, path: [key, ...(issue.path ?? [])] });
+        }
+      }
+    }
+    if (issues.length) throw new ConfigIssue(issues[0]?.message ?? "invalid config", issues);
+    return out as T;
+  };
+  return attachMeta(attachStandard(read), {
+    kind: "object",
+    hasVolatile,
+    fields: fieldMetas,
+    defaultValue: {},
+  });
 }
 
 function required<T>(value: unknown, fallback: T | undefined): unknown {
@@ -81,7 +142,50 @@ export const field = {
     };
   },
 
+  list<T>(item: Field<T>, fallback?: readonly T[]): Field<T[]> {
+    if (getMeta(item)?.hasVolatile) throw new ConfigIssue("volatile field is only allowed at fixed object paths");
+    return (value) => {
+      const v = required(value, fallback);
+      if (!Array.isArray(v)) throw new ConfigIssue("must be a list");
+      return v.map((raw, i) => {
+        try {
+          const parsed = item(raw);
+          if (volatileEntries(parsed).length > 0) {
+            throw new ConfigIssue("volatile field is only allowed at fixed object paths");
+          }
+          return parsed;
+        } catch (err) {
+          if (!(err instanceof ConfigIssue)) throw err;
+          const issues = err.issues.map((issue) => ({ message: issue.message, path: [i, ...(issue.path ?? [])] }));
+          throw new ConfigIssue(issues[0]?.message ?? err.message, issues);
+        }
+      });
+    };
+  },
+
   optional<T>(read: Field<T>): Field<T | undefined> {
+    if (getMeta(read)?.hasVolatile) {
+      throw new ConfigIssue("volatile field cannot be wrapped in field.optional; wrap field.optional inside field.volatile");
+    }
     return (value) => (value === undefined ? undefined : read(value));
+  },
+
+  volatile<T>(read: Field<T>): Field<Volatile<T>> & Schema<Volatile<T>> {
+    const meta = getMeta(read);
+    if (meta?.kind === "volatile") throw new ConfigIssue("field is already volatile");
+    if (meta?.hasVolatile) throw new ConfigIssue("nested volatile field is not allowed");
+    const wrapped: Field<Volatile<T>> = (value) => {
+      const parsed = read(value);
+      if (volatileEntries(parsed).length > 0) {
+        throw new ConfigIssue("nested volatile field is not allowed");
+      }
+      try {
+        return createVolatile(parsed);
+      } catch (err) {
+        if (err instanceof TypeError) throw new ConfigIssue(err.message);
+        throw err;
+      }
+    };
+    return attachMeta(attachStandard(wrapped), { kind: "volatile", hasVolatile: true });
   },
 };

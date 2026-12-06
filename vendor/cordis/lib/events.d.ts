@@ -58,4 +58,5 @@ export interface Events {
     'internal/set'(ctx: Context, name: string, value: any, error: Error, next: () => boolean): boolean;
     'internal/listener'(this: Context, name: string, listener: any, options: EventOptions): void | Disposable<void>;
     'internal/dispatch'(mode: DispatchMode, name: string | symbol, args: any[], thisArg: any): void;
+    'loader/volatile-update'(paths: string[][]): void;
 }

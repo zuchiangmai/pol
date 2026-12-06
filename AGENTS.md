@@ -19,7 +19,8 @@ node scripts/check-deps.ts --write  # sync package.json dependencies from import
 npm run verify                      # all static gates + full test suite
 ```
 
-## Ops Skills & Vendor Patches
+## Ops Skills & Docs
 
-- Workflow skills: [pol-issue](.agents/skills/pol-issue/SKILL.md), [pol-pr](.agents/skills/pol-pr/SKILL.md), [pol-merge](.agents/skills/pol-merge/SKILL.md), [pol-release](.agents/skills/pol-release/SKILL.md)
-- Vendor patches: [vendor/cordis/README.md](vendor/cordis/README.md), [vendor/cordis-spec/README.md](vendor/cordis-spec/README.md), [vendor/cordis-group/README.md](vendor/cordis-group/README.md)
+- Architecture: [ARCHITECTURE.md](ARCHITECTURE.md)
+- Skills: [pol-issue](.agents/skills/pol-issue/SKILL.md), [pol-pr](.agents/skills/pol-pr/SKILL.md), [pol-merge](.agents/skills/pol-merge/SKILL.md), [pol-release](.agents/skills/pol-release/SKILL.md)
+- Vendor: [vendor/cordis](vendor/cordis/README.md), [vendor/cordis-spec](vendor/cordis-spec/README.md), [vendor/cordis-group](vendor/cordis-group/README.md)

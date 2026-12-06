@@ -1,7 +1,8 @@
 import { Context, Fiber, Inject } from 'cordis';
 import type { StandardSchemaV1 } from './standard-schema.ts';
 import { Dict } from './cosmokit.ts';
-import { JsExpr, SourceLocation } from './expression.ts';
+import { JsExpr } from './expression.ts';
+export { equalExceptVolatile } from './diff.ts';
 export * from './expression.ts';
 export { getImporter, setImporter, unwrapExports } from './import.ts';
 export type { Importer } from './import.ts';
@@ -26,8 +27,6 @@ export interface SpecHost {
     ctx: Context;
     /** Resolve and load a component module for this tree; falls back to `importModule` when omitted. */
     import?(name: string, baseUrl?: string, getStack?: () => string[]): Promise<unknown>;
-    /** Locate a value (or an offset inside a JS expression) of the declaration of `spec` in its source. */
-    locate?(spec: Spec, path: PropertyKey[], offset?: number): SourceLocation | undefined;
     /** Report a lifecycle step of the inner fiber of `spec`. */
     report?(type: 'apply' | 'reload' | 'unload', fiber: Fiber, spec: Spec): void;
     /**
@@ -70,7 +69,6 @@ export declare class Spec {
     private _outerFiber?;
     private _innerFiber?;
     private _failure?;
-    private _locate?;
     constructor(ctx: Context, config: SpecConfig);
     /** The outer dependency fiber of this declaration, when `inject` is non-empty. */
     get outerFiber(): Fiber | undefined;

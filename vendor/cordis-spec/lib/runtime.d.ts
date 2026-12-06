@@ -24,10 +24,9 @@ export declare class SpecRuntime {
     private _failure?;
     constructor(ctx: Context);
     update(next: SpecConfig): void;
+    private _commitVolatile;
     dispose(): Promise<any> | undefined;
     private _getFiber;
-    private _traceValidation;
-    private _traceImport;
     private _report;
     private _commit;
     private _pending;
