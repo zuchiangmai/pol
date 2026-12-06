@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   claimCode,
+  GARDEN_REVOKE_TYPE,
   SEAT_ASSIGN_TYPE,
   SEAT_CLAIM_TYPE,
   SEAT_RELEASE_TYPE,
@@ -639,4 +640,86 @@ test("the assignee switches to the reserved handle and frees their old one", asy
   await take("erin");
   expect(await garden?.find("erin")).toBe(bob.did);
   expect(await garden?.find("bobby")).toBeUndefined();
+});
+
+test("garden storage quota counts non-resident guests in people() and cityUsed", async () => {
+  await start();
+  const res = await person();
+  await signIn(res);
+  await take("res");
+
+  const guest = await person();
+  await signIn(guest, false);
+  await take("guest");
+  await granted(NAME, (s) => s.write({ type: "site/page", key: "a", to: city, body: { title: "a", text: "hello" } }));
+
+  const quota = host.ctx.get("quota")?.city;
+  expect(quota).toBeDefined();
+  const people = quota?.people() ?? [];
+  expect(people.find((p) => p.did === guest.did)).toMatchObject({ did: guest.did, resident: false });
+  const meter = quota?.overview().meters.find((m) => m.key === "garden.records");
+  expect(meter?.cityUsed).toBeGreaterThanOrEqual(
+    (host.ctx.get("records")?.recordBytes(res.did) ?? 0) + (host.ctx.get("records")?.recordBytes(guest.did) ?? 0),
+  );
+});
+
+test("a coordinator revoking a guest garden releases their handle, hides their site, and blocks re-claiming", async () => {
+  await start({ domain: "city.test" });
+  const coord = await person();
+  await signIn(coord);
+  await appoint(coord.did);
+
+  const guest = await person();
+  await signIn(guest, false);
+  await take("lye");
+  const html = utf8("<h1>Guest Page</h1>");
+  const blob = blobCid(html);
+  const file = {
+    hash: blob.toString(),
+    mime: "text/html",
+    size: html.length,
+    blob: { $type: "blob", ref: blob, mime: "text/html", size: html.length },
+  };
+  await granted([...NAME, "site/index"], (s) =>
+    s.write({
+      type: "site/index",
+      key: "site",
+      to: city,
+      body: { kind: "static", files: { "/index.html": file } },
+    }),
+  );
+  const opts: HostOptions = {
+    storage: host.ctx.get("records")?.storage as HostOptions["storage"],
+    keys: host.ctx.get("did")?.resolver as HostOptions["keys"],
+    maxBlobTotalBytes: Number.MAX_SAFE_INTEGER,
+  };
+  await vi.waitFor(async () => expect(await putBlob(opts, blob, new Blob([html.slice()]).stream(), html.length)).toBe("stored"));
+  const garden = device.ctx.get("garden");
+  expect(await garden?.find("lye")).toBe(guest.did);
+  expect(host.ctx.get("did")?.handles.get("lye.city.test")).toBe(guest.did);
+  expect((await fetch(`${origin}/.well-known/pol-garden/site/lye/`)).status).toBe(200);
+
+  await expect(
+    granted([GARDEN_REVOKE_TYPE], (s) => s.write({ type: GARDEN_REVOKE_TYPE, key: guest.did, to: city, body: {} })),
+  ).rejects.toMatchObject({ word: "deny" });
+
+  await signIn(coord, false);
+  await expect(
+    granted([GARDEN_REVOKE_TYPE], (s) => s.write({ type: GARDEN_REVOKE_TYPE, key: coord.did, to: city, body: {} })),
+  ).rejects.toMatchObject({ word: "deny" });
+
+  await granted([GARDEN_REVOKE_TYPE], (s) =>
+    s.write({ type: GARDEN_REVOKE_TYPE, key: guest.did, to: city, body: { reason: "duplicate test account" } }),
+  );
+  await vi.waitFor(() => expect(host.ctx.get("did")?.handles.get("lye.city.test")).toBeUndefined());
+  expect(await garden?.find("lye")).toBeUndefined();
+  expect((await fetch(`${origin}/.well-known/pol-garden/site/lye/`)).status).toBe(404);
+
+  await signIn(guest, false);
+  await expect(take("lye")).rejects.toMatchObject({ word: "deny" });
+
+  const other = await person();
+  await signIn(other);
+  await take("lye");
+  expect(await garden?.find("lye")).toBe(other.did);
 });

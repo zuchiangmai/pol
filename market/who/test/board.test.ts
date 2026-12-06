@@ -1,4 +1,14 @@
-import { claimCode, SEAT_ASSIGN_TYPE, SEAT_CLAIM_TYPE, SEAT_WITHDRAW_TYPE, seatDid, seatInviteKey, seatKey, seatLock } from "@pol/app-kit";
+import {
+  claimCode,
+  GARDEN_REVOKE_TYPE,
+  SEAT_ASSIGN_TYPE,
+  SEAT_CLAIM_TYPE,
+  SEAT_WITHDRAW_TYPE,
+  seatDid,
+  seatInviteKey,
+  seatKey,
+  seatLock,
+} from "@pol/app-kit";
 import { start, type TestDevice } from "@pol/app-kit/testing";
 import { fromHex, INVITE_TYPE, ROLE_TYPE, sha256 } from "@pol/zu";
 import { expect, test } from "vitest";
@@ -142,4 +152,34 @@ test("residents carry the day the city first admitted them, and V0.2 people with
   const api = await modelOf(device);
   expect(api.board().residents.find((r) => r.did === BOB)?.since).toBe(admittedAt);
   expect(api.board().old).toEqual([{ did: old, handle: "elder" }]);
+});
+
+test("non-resident guests with gardens or grants appear offline, and revoking removes their garden and handle", async () => {
+  const GUEST = "did:zu:guest1";
+  const SVC_GUEST = "did:zu:guest2";
+  const device = start(who, { me: ADA, roles: ["coordinator"], residents: [ADA, BOB] });
+  device.seed(GUEST, { type: "garden/name", key: "lye", to: CITY, body: {} });
+  device.seed(GUEST, { type: "site/card", key: "card", to: CITY, body: { name: "Dr. Kim Lye", bio: "", links: [] } });
+  device.seed(GUEST, { type: "site/index", key: "site", to: CITY, body: { kind: "garden", root: "home" } });
+  device.seed(ADA, {
+    type: "pol/grant",
+    key: "g1",
+    to: CITY,
+    body: { to: SVC_GUEST, service: "ai", meter: "tokens", amount: 1000, until: device.ctx.clock.now() + DAY },
+  });
+
+  const api = await modelOf(device);
+  expect(api.board().guests).toMatchObject([
+    { did: GUEST, handle: "lye", garden: true, services: ["garden", "storage"] },
+    { did: SVC_GUEST, handle: "", garden: false, services: ["ai"] },
+  ]);
+
+  await expect(api.revokeGarden(BOB)).rejects.toThrow("Residents cannot be revoked here; remove them from the city in Embassy.");
+  device.tick(1000);
+  await api.revokeGarden(GUEST, "duplicate");
+  expect(device.records(GARDEN_REVOKE_TYPE).map((r) => ({ key: r.header.key, body: r.body }))).toEqual([
+    { key: GUEST, body: { reason: "duplicate" } },
+  ]);
+  await device.settle();
+  expect(api.board().guests.find((g) => g.did === GUEST)).toBeUndefined();
 });

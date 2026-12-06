@@ -8,7 +8,7 @@ import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useState } from "react";
-import type { WhoBoard, WhoModel, WhoOld, WhoResident, WhoRole, WhoSeat } from "../model.ts";
+import type { WhoBoard, WhoGuest, WhoModel, WhoOld, WhoResident, WhoRole, WhoSeat } from "../model.ts";
 import "./who.css";
 import type { WhoFilter, WhoStoreProps } from "./store.ts";
 
@@ -32,6 +32,7 @@ export interface WhoFace {
   readonly codeOf: WhoModel["codeOf"];
   readonly assign: WhoModel["assign"];
   readonly withdraw: WhoModel["withdraw"];
+  readonly revokeGarden: WhoModel["revokeGarden"];
   readonly origin: () => string;
   readonly copy: (text: string) => Promise<boolean>;
 }
@@ -49,6 +50,7 @@ interface Row {
   readonly name: string;
   readonly handle: string;
   readonly resident?: WhoResident;
+  readonly guest?: WhoGuest;
   readonly seat?: WhoSeat;
   readonly old?: WhoOld;
 }
@@ -57,7 +59,8 @@ type Open =
   | { readonly kind: "issue" }
   | { readonly kind: "link"; readonly title: string; readonly url: string }
   | { readonly kind: "assign"; readonly seat: WhoSeat }
-  | { readonly kind: "withdraw"; readonly seat: WhoSeat };
+  | { readonly kind: "withdraw"; readonly seat: WhoSeat }
+  | { readonly kind: "revokeGarden"; readonly did: string; readonly name: string; readonly handle: string };
 
 const seatId = (cid: string): string => `visa:${cid}`;
 
@@ -66,9 +69,11 @@ function rowsOf(board: WhoBoard, people: People): Row[] {
   const open = board.seats.filter((s) => s.state === "open");
   const done = board.seats.filter((s) => s.state !== "open");
   const seat = (s: WhoSeat): Row => ({ id: seatId(s.cid), did: seatDid(s.cid), name: `@${s.name}`, handle: s.name, seat: s });
+  const guests = board.guests.map((g): Row => ({ id: g.did, did: g.did, name: people.of(g.did), handle: g.handle, guest: g }));
   return [
     ...open.map(seat),
     ...board.residents.map((r): Row => ({ id: r.did, did: r.did, name: people.of(r.did), handle: r.handle, resident: r })).sort(byName),
+    ...guests,
     ...done.map(seat),
     ...board.old.map((o): Row => ({ id: o.did, did: o.did, name: people.of(o.did), handle: o.handle, old: o })),
   ];
@@ -79,9 +84,11 @@ const inFilter = (row: Row, filter: WhoFilter): boolean =>
     ? !(row.seat && row.seat.state === "claimed")
     : filter === "residents"
       ? !!row.resident
-      : filter === "seats"
-        ? !!row.seat
-        : !!row.old;
+      : filter === "guests"
+        ? !!row.guest
+        : filter === "seats"
+          ? !!row.seat
+          : !!row.old;
 
 const matches = (row: Row, query: string): boolean => {
   const q = query.trim().toLowerCase().replace(/^@/, "");
@@ -90,6 +97,27 @@ const matches = (row: Row, query: string): boolean => {
 
 const roleWord = (t: T, role: WhoRole): string =>
   role === "coordinator" ? t("Coordinator") : role === "curator" ? t("Curator") : t("Inviter");
+
+const serviceWord = (t: T, svc: string): string => {
+  switch (svc) {
+    case "garden":
+      return t("Garden");
+    case "storage":
+      return t("Storage", { $ctx: "Quota: what a person keeps on the city's server, in bytes" });
+    case "ai":
+      return t("AI Chat & Translation", { $ctx: "Quota: the city's AI service, counted in tokens" });
+    case "stt":
+      return t("Transcription", { $ctx: "Quota: speech-to-text, counted in minutes of audio" });
+    case "art":
+      return t("Image Generation", { $ctx: "Quota: pictures made by the image service" });
+    case "shot":
+      return t("Web Screenshots", { $ctx: "Quota: screenshots of web pages taken by the server" });
+    case "zutalk":
+      return "ZuTalk";
+    default:
+      return t("City Services");
+  }
+};
 
 const seatWord = (t: T, s: WhoSeat): string =>
   s.state === "open"
@@ -100,10 +128,22 @@ const seatWord = (t: T, s: WhoSeat): string =>
         ? t("Assigned", { $ctx: "Reserved visa status: a coordinator gave it to someone already registered" })
         : t("Claimed", { $ctx: "Reserved visa status" });
 
-function tagsOf(t: T, row: Row): string[] {
-  if (row.seat) return [seatWord(t, row.seat)];
-  if (row.old) return [t("Unclaimed (V0.2)", { $ctx: "Someone from the old city software who has not taken their identity over yet" })];
-  return (row.resident?.roles ?? []).map((r) => roleWord(t, r));
+interface TagBadge {
+  readonly label: string;
+  readonly tone?: "guest";
+}
+
+function tagsOf(t: T, row: Row): TagBadge[] {
+  if (row.seat) return [{ label: seatWord(t, row.seat) }];
+  if (row.old)
+    return [{ label: t("Unclaimed (V0.2)", { $ctx: "Someone from the old city software who has not taken their identity over yet" }) }];
+  if (row.guest) {
+    const out: TagBadge[] = [{ label: t("Visitor", { $ctx: "Quota: someone with a count who is not a resident" }), tone: "guest" }];
+    if (row.guest.garden) out.push({ label: t("Has Garden") });
+    if (row.guest.full.length > 0) out.push({ label: t("At Limit", { $ctx: "Quota filter: people who used up a quota" }) });
+    return out;
+  }
+  return (row.resident?.roles ?? []).map((r) => ({ label: roleWord(t, r) }));
 }
 
 const inviteLink = (origin: string, city: string, code: string, handle?: string): string => {
@@ -164,11 +204,12 @@ interface Tools extends WhoProps {
   readonly showLink: (title: string, cid: string) => Promise<void>;
 }
 
-const FILTERS: readonly WhoFilter[] = ["all", "residents", "seats", "old"];
+const FILTERS: readonly WhoFilter[] = ["all", "residents", "guests", "seats", "old"];
 
 function filterWord(t: T, f: WhoFilter): string {
   if (f === "all") return t("All", { $ctx: "Filter: every person in the city" });
   if (f === "residents") return t("Residents");
+  if (f === "guests") return t("Visitors", { $ctx: "Filter: non-resident visitors associated with city services or gardens" });
   if (f === "seats") return t("Reserved Visas");
   return t("Unclaimed (V0.2)", { $ctx: "Someone from the old city software who has not taken their identity over yet" });
 }
@@ -236,8 +277,8 @@ function List({ tools, selected }: { readonly tools: Tools; readonly selected: s
                     <span className="who-sub">
                       {row.handle && !row.seat ? <span>@{row.handle}</span> : null}
                       {tagsOf(t, row).map((tag) => (
-                        <span key={tag} className="who-tag">
-                          {tag}
+                        <span key={tag.label} className={tag.tone === "guest" ? "who-tag who-tag-guest" : "who-tag"}>
+                          {tag.label}
                         </span>
                       ))}
                       {row.seat ? <Unsent pending={row.seat.pending} /> : null}
@@ -312,8 +353,8 @@ function Person({
           </button>
           <p className="who-sub">
             {tagsOf(t, row).map((tag) => (
-              <span key={tag} className="who-tag">
-                {tag}
+              <span key={tag.label} className={tag.tone === "guest" ? "who-tag who-tag-guest" : "who-tag"}>
+                {tag.label}
               </span>
             ))}
           </p>
@@ -321,7 +362,7 @@ function Person({
       </header>
 
       <section className="who-block">
-        <h3>{t("Role")}</h3>
+        <h3>{row.guest ? t("Role & Connected Services") : t("Role")}</h3>
         <dl className="who-facts">
           {row.resident ? (
             <>
@@ -329,6 +370,14 @@ function Person({
               <dd>{row.resident.roles.length ? fmt.list(row.resident.roles.map((r) => roleWord(t, r))) : t("Resident")}</dd>
               <dt>{t("Resident since")}</dt>
               <dd>{row.resident.since === undefined ? "—" : fmt.date(row.resident.since)}</dd>
+            </>
+          ) : null}
+          {row.guest ? (
+            <>
+              <dt>{t("Role")}</dt>
+              <dd>{t("Visitor (not a resident)")}</dd>
+              <dt>{t("Connected services")}</dt>
+              <dd>{row.guest.services.length ? fmt.list(row.guest.services.map((s) => serviceWord(t, s))) : "—"}</dd>
             </>
           ) : null}
           {seat ? (
@@ -361,6 +410,26 @@ function Person({
               {t("View", { $ctx: "Button: open this person's details" })}
             </button>
           </p>
+        ) : null}
+        {row.resident ? (
+          <div className="who-acts">
+            <Button onClick={() => go(`/embassy/people/${encodeURIComponent(row.did)}`)}>{t("View in Embassy")}</Button>
+            <Button onClick={() => go(`/embassy/quota/people/${encodeURIComponent(row.did)}`)}>{t("View Quota")}</Button>
+          </div>
+        ) : null}
+        {row.guest ? (
+          <div className="who-acts">
+            <Button onClick={() => go(`/embassy/people/${encodeURIComponent(row.did)}`)}>{t("View in Embassy")}</Button>
+            <Button onClick={() => go(`/embassy/quota/people/${encodeURIComponent(row.did)}`)}>{t("View Quota")}</Button>
+            {writable && (row.guest.garden || row.handle) ? (
+              <Button
+                className="who-danger"
+                onClick={() => tools.open({ kind: "revokeGarden", did: row.did, name: row.name, handle: row.handle })}
+              >
+                {t("Take Down Garden")}
+              </Button>
+            ) : null}
+          </div>
         ) : null}
         {seat && seat.state === "open" && writable ? (
           <div className="who-acts">
@@ -404,6 +473,7 @@ function Sheets({ tools, sheet, close }: { readonly tools: Tools; readonly sheet
   if (sheet.kind === "issue") return <IssueSheet tools={tools} close={close} />;
   if (sheet.kind === "link") return <LinkSheet tools={tools} title={sheet.title} url={sheet.url} close={close} />;
   if (sheet.kind === "assign") return <AssignSheet tools={tools} seat={sheet.seat} close={close} />;
+  if (sheet.kind === "revokeGarden") return <RevokeGardenSheet tools={tools} target={sheet} close={close} />;
   return <WithdrawSheet tools={tools} seat={sheet.seat} close={close} />;
 }
 
@@ -539,16 +609,21 @@ function LinkSheet({
 function AssignSheet({ tools, seat, close }: { readonly tools: Tools; readonly seat: WhoSeat; readonly close: () => void }): ReactNode {
   const { t, useBoard, useNames, useFile, assign } = tools;
   const residents = useBoard((b) => b.residents);
+  const guests = useBoard((b) => b.guests);
   const people = useNames((n) => n);
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState("");
   const { busy, err, run } = useRun(close);
   const q = query.trim();
   const typed = q.startsWith("did:") ? q : "";
+  const candidates = [
+    ...residents.map((r) => ({ did: r.did, handle: r.handle, guest: false })),
+    ...guests.map((g) => ({ did: g.did, handle: g.handle, guest: true })),
+  ];
   const found =
-    q === "" ? [] : residents.filter((r) => matches({ id: r.did, did: r.did, name: people.of(r.did), handle: r.handle }, q)).slice(0, 6);
+    q === "" ? [] : candidates.filter((r) => matches({ id: r.did, did: r.did, name: people.of(r.did), handle: r.handle }, q)).slice(0, 6);
   const target = picked || typed;
-  const handleOf = (did: string): string => residents.find((r) => r.did === did)?.handle ?? "";
+  const handleOf = (did: string): string => candidates.find((r) => r.did === did)?.handle ?? "";
   return (
     <Sheet
       open
@@ -596,13 +671,75 @@ function AssignSheet({ tools, seat, close }: { readonly tools: Tools; readonly s
                 <PersonAvatar did={r.did} avatar={people.avatar(r.did)} useFile={useFile} size={32} className="who-face" />
                 <span className="who-who">
                   <b>{people.of(r.did)}</b>
-                  {r.handle ? <span className="who-sub">@{r.handle}</span> : null}
+                  <span className="who-sub">
+                    {r.handle ? <span>@{r.handle}</span> : null}
+                    {r.guest ? (
+                      <span className="who-tag who-tag-guest">
+                        {t("Visitor", { $ctx: "Quota: someone with a count who is not a resident" })}
+                      </span>
+                    ) : null}
+                  </span>
                 </span>
               </button>
             </li>
           ))}
         </ul>
       ) : null}
+    </Sheet>
+  );
+}
+
+function RevokeGardenSheet({
+  tools,
+  target,
+  close,
+}: {
+  readonly tools: Tools;
+  readonly target: { readonly did: string; readonly name: string; readonly handle: string };
+  readonly close: () => void;
+}): ReactNode {
+  const { t, revokeGarden, toast } = tools;
+  const [reason, setReason] = useState("");
+  const { busy, err, run } = useRun(close);
+  return (
+    <Sheet
+      open
+      onOpenChange={(on) => (on ? undefined : close())}
+      title={t("Take down {name}’s garden?", { name: target.handle ? `@${target.handle}` : target.name })}
+      closeLabel={t("Close")}
+      error={err}
+      actions={
+        <>
+          <Button onClick={close}>{t("Cancel")}</Button>
+          <Button
+            variant="danger"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                await revokeGarden(target.did, reason);
+                toast(t("Garden taken down and handle released."));
+              })
+            }
+          >
+            {t("Take Down Garden")}
+          </Button>
+        </>
+      }
+    >
+      <p className="who-meta">
+        {target.handle
+          ? t("The public garden page will be removed from the city and @{handle} will be released.", { handle: target.handle })
+          : t("The public garden page will be removed from the city.")}
+      </p>
+      <input
+        className="ui-field-box who-in"
+        type="text"
+        maxLength={160}
+        aria-label={t("Reason (optional)")}
+        placeholder={t("Reason (optional)")}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+      />
     </Sheet>
   );
 }

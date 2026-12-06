@@ -7,7 +7,7 @@ import { amountIn, nativeOf, shownIn, unitWord } from "./lib/quota.ts";
 import { acct, Face, Head, Ico, SOCIAL_NAMES } from "./parts.tsx";
 
 const SHADES = 6;
-const FILTERS = ["all", "full", "granted"] as const;
+const FILTERS = ["all", "full", "granted", "visitors"] as const;
 type Filter = (typeof FILTERS)[number];
 const DID = /^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/;
 
@@ -97,7 +97,15 @@ function Seg({ desk, people }: { readonly desk: Desk; readonly people: boolean }
   );
 }
 
-export function QuotaPage({ desk, item }: { readonly desk: Desk; readonly item: string }): ReactNode {
+export function QuotaPage({
+  desk,
+  item,
+  personDid = "",
+}: {
+  readonly desk: Desk;
+  readonly item: string;
+  readonly personDid?: string;
+}): ReactNode {
   const { t, props } = desk;
   const q = props.useQuota((s) => s);
   const read = props.readQuota;
@@ -131,7 +139,7 @@ export function QuotaPage({ desk, item }: { readonly desk: Desk; readonly item: 
       ) : !q.offered ? (
         <p className="em-quiet">{t("This server doesn’t count quotas.")}</p>
       ) : people ? (
-        <PeopleView desk={desk} q={q} />
+        <PeopleView desk={desk} q={q} initialDid={personDid} />
       ) : (
         <ServicesView desk={desk} q={q} />
       )}
@@ -298,11 +306,22 @@ const whoWord = (t: T, desk: Desk, did: string, resident: boolean): string =>
       ? t("Resident")
       : t("Visitor", { $ctx: "Quota: someone with a count who is not a resident" });
 
-function PeopleView({ desk, q }: { readonly desk: Desk; readonly q: EmbassyQuota }): ReactNode {
+function PeopleView({
+  desk,
+  q,
+  initialDid = "",
+}: {
+  readonly desk: Desk;
+  readonly q: EmbassyQuota;
+  readonly initialDid?: string;
+}): ReactNode {
   const { t, names, props } = desk;
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
-  const [picked, setPicked] = useState("");
+  const [picked, setPicked] = useState(initialDid);
+  useEffect(() => {
+    if (initialDid) setPicked(initialDid);
+  }, [initialDid]);
   const readPerson = props.readQuotaPerson;
   useEffect(() => {
     if (picked) void readPerson(picked).catch((err: unknown) => props.toast(err instanceof Error ? err.message : String(err), true));
@@ -311,7 +330,7 @@ function PeopleView({ desk, q }: { readonly desk: Desk; readonly q: EmbassyQuota
   const byMeter = new Map(q.meters.map((m) => [m.key, m]));
   const shown = q.people.filter(
     (p) =>
-      (filter === "all" || (filter === "full" ? p.full.length > 0 : p.grants > 0)) &&
+      (filter === "all" || (filter === "full" ? p.full.length > 0 : filter === "granted" ? p.grants > 0 : !p.resident)) &&
       (!needle || p.did.toLowerCase().includes(needle) || names.of(p.did).toLowerCase().includes(needle)),
   );
   const pasted = DID.test(query.trim()) && !q.people.some((p) => p.did === query.trim()) ? query.trim() : "";
@@ -319,6 +338,7 @@ function PeopleView({ desk, q }: { readonly desk: Desk; readonly q: EmbassyQuota
     ["all", t("All")],
     ["full", t("At Limit", { $ctx: "Quota filter: people who used up a quota" })],
     ["granted", t("With Extra Quota", { $ctx: "Quota filter: people with a grant in effect" })],
+    ["visitors", t("Visitors", { $ctx: "Filter: non-resident visitors associated with city services or gardens" })],
   ];
   const person = q.person?.did === picked ? q.person : undefined;
   return (
@@ -490,6 +510,9 @@ function PersonDetail({
             })}
           >
             {t("Clear Today’s Use", { $ctx: "Button: set a person's count of the current period back to zero" })}
+          </button>
+          <button type="button" className="em-b ghost" onClick={() => props.go(`/who/${encodeURIComponent(did)}`)}>
+            {t("Manage in who")}
           </button>
         </div>
       )}

@@ -44,7 +44,7 @@ function spacesOf(ctx: Context, board: Source<WhoBoard>): Source<ReadonlyMap<str
   };
   const ask = (): void => {
     const b = board.getSnapshot();
-    for (const did of [...b.residents.map((r) => r.did), ...b.old.map((o) => o.did)]) {
+    for (const did of [...b.residents.map((r) => r.did), ...b.guests.map((g) => g.did), ...b.old.map((o) => o.did)]) {
       if (asked.has(did)) continue;
       asked.add(did);
       waiting.push(did);
@@ -58,7 +58,10 @@ function spacesOf(ctx: Context, board: Source<WhoBoard>): Source<ReadonlyMap<str
 
 export function apply(ctx: Context): void {
   const model: WhoModel = ctx["model.who"];
-  const actions = withSaid({ issue: model.issue, codeOf: model.codeOf, assign: model.assign, withdraw: model.withdraw }, "who");
+  const actions = withSaid(
+    { issue: model.issue, codeOf: model.codeOf, assign: model.assign, withdraw: model.withdraw, revokeGarden: model.revokeGarden },
+    "who",
+  );
   const nameService = (): NameService | undefined => ctx.get("names", false) as NameService | undefined;
   const namesNow = (): People => ({
     of: (did) => nameService()?.of(did) ?? shortName(did),

@@ -1,4 +1,4 @@
-import { checkUnit, decodePathsSnapshot, encodePathsSnapshot } from "@pol/app-kit";
+import { checkUnit, decodePathsSnapshot, encodePathsSnapshot, GARDEN_REVOKE_TYPE } from "@pol/app-kit";
 import { grantKey, SOCIAL_GRANT_TYPE } from "@pol/contract/svc/social";
 import { Cid, INVITE_TYPE, ROLE_TYPE, sha256, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
@@ -160,4 +160,23 @@ test("embassyUnit folds coordinator-signed city social/grant records order-invar
       roles: ["curator"],
     }),
   ]);
+});
+
+test("embassyUnit folds associated visitor accounts and drops revoked visitor gardens", () => {
+  const unit = embassyUnit(CITY);
+  const GUEST = "did:zu:guest";
+  const joinAlice = rec(0, ALICE, ROLE_TYPE, "r0", { who: ALICE, kind: "resident", ok: true });
+  const admitAlice = rec(1, CITY, ROLE_TYPE, "r1", { who: ALICE, kind: "resident", ok: true }, CITY, [joinAlice.cid]);
+  const coordAlice = rec(2, CITY, ROLE_TYPE, "r2", { who: ALICE, kind: "coordinator", ok: true }, CITY, [admitAlice.cid]);
+  const guestName = rec(3, GUEST, "garden/name", "lye", {});
+  const guestCard = rec(4, GUEST, "site/card", "card", { name: "Dr. Kim Lye" });
+  const guestGrant = rec(5, ALICE, "pol/grant", `${GUEST}~ai`, { to: GUEST, service: "ai", add: 500000 });
+  const before = checkUnit(unit, [joinAlice, admitAlice, coordAlice, guestName, guestCard, guestGrant], []);
+  expect(before.visitors).toEqual([
+    expect.objectContaining({ id: GUEST, handle: "lye", garden: true, services: ["ai", "garden", "storage"] }),
+  ]);
+
+  const revoke = rec(6, ALICE, GARDEN_REVOKE_TYPE, GUEST, { who: GUEST, reason: "duplicate" });
+  const after = checkUnit(unit, [joinAlice, admitAlice, coordAlice, guestName, guestCard, guestGrant, revoke], []);
+  expect(after.visitors).toEqual([expect.objectContaining({ id: GUEST, handle: "", garden: false, services: ["ai"] })]);
 });

@@ -15,6 +15,7 @@ import {
   parseHeld,
   retractPath,
   retractRecordsAtPath,
+  revokedAtOf,
   SEAT_STEP_TYPES,
   type SeatOffice,
   seatDid,
@@ -125,20 +126,27 @@ export function gardenUnit(city: string): Unit<GardenState, GardenHeld> {
 export function gardenSlice({ held, every }: GardenHeld, city: string, office: SeatOffice): GardenSlice {
   const v02 = v02FromHeld(held, city);
   const seats = seatsOf(held, city, office);
+  const revoked = revokedAtOf(held, city, office);
+  const seated = (by: string): boolean => seatOfDid(by) !== undefined;
+  const active = <T>(item: Item<T>): boolean => {
+    if (seated(item.by)) return true;
+    const rev = revoked.get(seats.did(v02.links.did(item.by)));
+    return rev === undefined || item.at > rev;
+  };
   const cards = v02
     .with(
       Cards,
       seats.with(parseHeld(held, Cards, city)).filter((c) => c.key === "card"),
     )
-    .filter((c) => c.key === "card");
+    .filter((c) => c.key === "card" && active(c));
   const indexes = v02
     .with(
       Indexes,
       seats.with(parseHeld(every, Indexes, city)).filter((i) => i.key === "site"),
     )
-    .filter((i) => i.key === "site");
-  const pages = v02.with(Pages, seats.with(parseHeld(every, Pages, city)));
-  const curations = parseHeld(held, Curations, city);
+    .filter((i) => i.key === "site" && active(i));
+  const pages = v02.with(Pages, seats.with(parseHeld(every, Pages, city))).filter(active);
+  const curations = parseHeld(held, Curations, city).filter(active);
   const featuredRecords = parseHeld(held, Featured, city).filter((f) => f.key === "_config");
 
   type Building = {
@@ -156,7 +164,6 @@ export function gardenSlice({ held, every }: GardenHeld, city: string, office: S
     people.set(did, made);
     return made;
   };
-  const seated = (by: string): boolean => seatOfDid(by) !== undefined;
   const ownFirst = <T extends Item<unknown>>(a: T, b: T): number => Number(seated(a.by)) - Number(seated(b.by));
   const newestSeated = <T extends Item<unknown>>(a: T, b: T): number => (seated(a.by) && seated(b.by) ? b.at - a.at : 0);
   for (const c of [...cards].sort((a, b) => ownFirst(a, b) || newestSeated(a, b))) if (of(c.by).card === undefined) of(c.by).card = c;
@@ -173,7 +180,7 @@ export function gardenSlice({ held, every }: GardenHeld, city: string, office: S
     of(cur.by).curations.set(cur.key, cur);
   }
 
-  const names = handlesOf(held, city, seats);
+  const names = handlesOf(held, city, seats, office);
   for (const did of people.keys()) {
     if (!names.has(did) && /^did:v02:[0-9a-f]{64}$/.test(did)) {
       names.set(did, did.slice(8, 24));

@@ -3516,6 +3516,51 @@
     {
       "s": "proposed removing {who} from this city · in effect",
       "ctx": "City log: the signer proposed removing this resident from the city, enough votes, now removed"
+    },
+    {
+      "s": "Visitors"
+    },
+    {
+      "s": "Garden taken down and handle released."
+    },
+    {
+      "s": "Take down {name}’s garden?"
+    },
+    {
+      "s": "Take Down Garden"
+    },
+    {
+      "s": "The public garden page will be removed from the city and @{handle} will be released."
+    },
+    {
+      "s": "The public garden page will be removed from the city."
+    },
+    {
+      "s": "City Services"
+    },
+    {
+      "s": "View Quota"
+    },
+    {
+      "s": "Visitor (not a resident)"
+    },
+    {
+      "s": "Connected services"
+    },
+    {
+      "s": "Last active"
+    },
+    {
+      "s": "Approve"
+    },
+    {
+      "s": "Only coordinators can take down a visitor’s garden."
+    },
+    {
+      "s": "This is not someone's identity."
+    },
+    {
+      "s": "Residents cannot be revoked here; remove them from the city instead."
     }
   ],
   "health": [
@@ -17295,6 +17340,69 @@
     },
     {
       "s": "{used} of {quota}"
+    },
+    {
+      "s": "Residents cannot be revoked here; remove them from the city in Embassy."
+    },
+    {
+      "s": "AI Chat & Translation"
+    },
+    {
+      "s": "Transcription"
+    },
+    {
+      "s": "Image Generation"
+    },
+    {
+      "s": "Web Screenshots"
+    },
+    {
+      "s": "City Services"
+    },
+    {
+      "s": "Visitor"
+    },
+    {
+      "s": "Has Garden"
+    },
+    {
+      "s": "At Limit"
+    },
+    {
+      "s": "Visitors"
+    },
+    {
+      "s": "Role & Connected Services"
+    },
+    {
+      "s": "Visitor (not a resident)"
+    },
+    {
+      "s": "Connected services"
+    },
+    {
+      "s": "View in Embassy"
+    },
+    {
+      "s": "View Quota"
+    },
+    {
+      "s": "Take Down Garden"
+    },
+    {
+      "s": "Take down {name}’s garden?"
+    },
+    {
+      "s": "Garden taken down and handle released."
+    },
+    {
+      "s": "The public garden page will be removed from the city and @{handle} will be released."
+    },
+    {
+      "s": "The public garden page will be removed from the city."
+    },
+    {
+      "s": "Reason (optional)"
     }
   ]
 }

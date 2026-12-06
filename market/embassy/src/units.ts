@@ -1,11 +1,14 @@
 import {
+  assignable,
   compareCid,
   draftMap,
   EMPTY_PATHS,
   Events,
   entriesOf,
   type FoldDraft,
+  GARDEN_REVOKE_TYPE,
   type HeldRecord,
+  handlesOf,
   isReading,
   latest,
   type Paths,
@@ -13,12 +16,14 @@ import {
   reservedNameOf,
   retractPath,
   retractRecordsAtPath,
+  revokedAtOf,
   SEAT_CLAIM_TYPE,
   type Seat,
   seatsOf,
   type Unit,
 } from "@pol/app-kit";
 import { cardOf } from "@pol/contract/city";
+import { QUOTA_GRANT_TYPE } from "@pol/contract/svc/quota";
 import {
   grantKey,
   parseSocialEntity,
@@ -46,7 +51,7 @@ import {
 import { ASK_TYPE, type Ask, CARD_KEY, CARD_TYPE, type CardRead, changeOf, type KeyChange, KIND_OF, text } from "./card.ts";
 import type { InviteVersion } from "./city.ts";
 import { APP_TYPES, type AppWord, appIdOf, type Elsewhere, type ReviewWord } from "./elsewhere.ts";
-import type { EmbassySocialEntity, EmbassySocialGrant } from "./model.ts";
+import type { EmbassySocialEntity, EmbassySocialGrant, EmbassyVisitor } from "./model.ts";
 import { noteOfRole, type Town } from "./town.ts";
 
 interface PathHeader {
@@ -75,7 +80,8 @@ type EmbassyLatestEntry =
   | { readonly tag: "listing"; readonly id: string; readonly title: string }
   | { readonly tag: "switch"; readonly key: string; readonly switched: Switched }
   | { readonly tag: "grant"; readonly rawCid: Cid; readonly entry: EmbassySocialGrant }
-  | { readonly tag: "entity"; readonly version: SocialEntityVersion };
+  | { readonly tag: "entity"; readonly version: SocialEntityVersion }
+  | { readonly tag: "visitor"; readonly record: HeldRecord };
 
 interface RoleEntry {
   readonly header: Header;
@@ -131,6 +137,7 @@ interface EmbassySlice {
   readonly socialGrants: readonly EmbassySocialGrant[];
   readonly socialEntities: readonly EmbassySocialEntity[];
   readonly seats: readonly Seat[];
+  readonly visitors: readonly EmbassyVisitor[];
 }
 
 interface Switched {
@@ -151,6 +158,15 @@ const EMPTY_STATE: EmbassyState = {
 const APP_DEFAULT = APP_TYPES.default;
 const APP_TAKEDOWN = APP_TYPES.takedown;
 const APP_LISTING = "app/listing";
+const TALK_GRANT_TYPE = "talk/grant";
+const VISITOR_TYPES: ReadonlySet<string> = new Set([
+  "garden/name",
+  GARDEN_REVOKE_TYPE,
+  "site/card",
+  "site/index",
+  QUOTA_GRANT_TYPE,
+  TALK_GRANT_TYPE,
+]);
 
 function isLatestType(type: string): boolean {
   return (
@@ -162,7 +178,8 @@ function isLatestType(type: string): boolean {
     type === APP_LISTING ||
     type === SWITCH_TYPE ||
     type === SOCIAL_GRANT_TYPE ||
-    type === SOCIAL_ENTITY_TYPE
+    type === SOCIAL_ENTITY_TYPE ||
+    VISITOR_TYPES.has(type)
   );
 }
 
@@ -175,7 +192,7 @@ function isRelevant(city: string, record: HeldRecord): boolean {
   if (record.header.to !== city) return false;
   const { type, by, key } = record.header;
   if (type === ROLE_TYPE || type === INVITE_TYPE || type === ASK_TYPE || type === Reviews.type || type === Events.type) return true;
-  if (type === SEAT_CLAIM_TYPE) return true;
+  if (type === SEAT_CLAIM_TYPE || VISITOR_TYPES.has(type)) return true;
   if (type === APP_DEFAULT || type === APP_TAKEDOWN || type === APP_LISTING) return true;
   if (type === CARD_TYPE && by === city && key === CARD_KEY) return true;
   if (type === "pol/keys" && by === city) return true;
@@ -274,7 +291,7 @@ function decodeLatestRecord(record: HeldRecord, city: string): EmbassyLatestEntr
       };
     }
     default:
-      return undefined;
+      return VISITOR_TYPES.has(header.type) ? { tag: "visitor", record } : undefined;
   }
 }
 
@@ -410,8 +427,14 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
       { to: city, type: APP_DEFAULT, all: true },
       { to: city, type: APP_TAKEDOWN, all: true },
       { to: city, type: APP_LISTING },
+      { to: city, type: "garden/name" },
+      { to: city, type: GARDEN_REVOKE_TYPE },
+      { to: city, type: "site/card" },
+      { to: city, type: "site/index" },
+      { to: city, type: QUOTA_GRANT_TYPE },
+      { to: city, type: TALK_GRANT_TYPE },
     ],
-    version: 6,
+    version: 7,
     init: () => EMPTY_STATE,
     apply(state, record, draft) {
       if (!isRelevant(city, record)) return state;
@@ -483,6 +506,7 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
       const switches = new Map<string, Switched>();
       const rawGrants: { readonly rawCid: Cid; readonly entry: EmbassySocialGrant }[] = [];
       const entityVersions: SocialEntityVersion[] = [];
+      const visitorHeld: HeldRecord[] = [];
 
       for (const { value } of sortedLatest) {
         switch (value.tag) {
@@ -513,6 +537,9 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
             break;
           case "entity":
             entityVersions.push(value.version);
+            break;
+          case "visitor":
+            visitorHeld.push(value.record);
             break;
         }
       }
@@ -587,7 +614,52 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
 
       const socialEntities = resolveSocialEntities(entityVersions, (did) => hasRole(town.state, did, "coordinator"));
 
-      const seats = seatsOf(seatHeld, city).list;
+      const office = (did: string): boolean => hasRole(town.state, did, "coordinator");
+      const seatsObj = seatsOf(seatHeld, city, office);
+      const seats = seatsObj.list;
+      const handles = handlesOf(visitorHeld, city, seatsObj, office);
+      const revoked = revokedAtOf(visitorHeld, city, office);
+      const visitorMap = new Map<string, { garden: boolean; services: Set<string>; at: number }>();
+      const touchVisitor = (did: string, at: number) => {
+        const had = visitorMap.get(did);
+        if (had) {
+          if (at > had.at) had.at = at;
+          return had;
+        }
+        const made = { garden: false, services: new Set<string>(), at };
+        visitorMap.set(did, made);
+        return made;
+      };
+      for (const r of visitorHeld) {
+        const { type, by, key, body } = r.header;
+        if (body === null) continue;
+        const at = Number(r.header.at);
+        if (type === "garden/name" || (type === "site/card" && key === "card") || (type === "site/index" && key === "site")) {
+          if (!assignable(by) || by === city || town.state.residents.has(by)) continue;
+          const rev = revoked.get(by);
+          if (rev !== undefined && at <= rev) continue;
+          const v = touchVisitor(by, at);
+          v.services.add("garden");
+          v.services.add("storage");
+          if (type === "garden/name" || (type === "site/index" && r.body?.off !== true)) v.garden = true;
+        } else if (type === QUOTA_GRANT_TYPE || type === TALK_GRANT_TYPE) {
+          const target = r.body?.to;
+          if (typeof target !== "string" || !assignable(target) || target === city || town.state.residents.has(target)) continue;
+          const v = touchVisitor(target, at);
+          v.services.add(type === TALK_GRANT_TYPE ? "zutalk" : typeof r.body?.service === "string" ? r.body.service : "quota");
+        }
+      }
+      const visitors: EmbassyVisitor[] = [...visitorMap.entries()]
+        .map(
+          ([id, v]): EmbassyVisitor => ({
+            id,
+            handle: handles.get(id) ?? "",
+            garden: v.garden,
+            services: [...v.services].sort(),
+            at: v.at,
+          }),
+        )
+        .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
       return {
         town,
         invites,
@@ -599,6 +671,7 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
         socialGrants,
         socialEntities,
         seats,
+        visitors,
       };
     },
   };

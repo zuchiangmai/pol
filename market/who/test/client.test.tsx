@@ -34,6 +34,7 @@ const BOARD: WhoBoard = {
     { did: ADA, roles: ["coordinator"], since: AT, handle: "ada" },
     { did: BOB, roles: [], since: AT, handle: "bob" },
   ],
+  guests: [],
   seats: [{ cid: "bafyseat", name: "lin", by: ADA, at: AT, until: 8.64e15, state: "open", pending: false }],
   old: [],
 };
@@ -49,6 +50,7 @@ function modelOf(board: WhoBoard): { model: WhoModel; asked: string[] } {
     codeOf: async () => undefined,
     assign: async (cid, did) => void asked.push(`assign ${cid} ${did}`),
     withdraw: async (cid) => void asked.push(`withdraw ${cid}`),
+    revokeGarden: async (did, reason) => void asked.push(`revoke ${did} ${reason ?? ""}`.trim()),
   };
   return { model, asked };
 }
@@ -90,4 +92,20 @@ test("someone who is not a coordinator is told only coordinators can open who", 
   frame.open("who");
   await vi.waitFor(() => expect(frame.box.textContent).toContain("仅协调者可打开 who。"));
   expect(frame.box.querySelector(".who-rows")).toBeNull();
+});
+
+test("who lists associated visitors, filters them, and shows visitor actions", async () => {
+  const GUEST = "did:zu:hblpxlg6tulswmv624zrestl";
+  const { model } = modelOf({
+    ...BOARD,
+    guests: [{ did: GUEST, handle: "lye", garden: true, services: ["garden", "storage"], full: [], monthMicros: 0, at: AT }],
+  });
+  const { frame } = await up(model);
+  frame.open("who");
+  await vi.waitFor(() => expect(frame.box.querySelectorAll(".who-rows li")).toHaveLength(4));
+  expect(frame.box.querySelector(".who-rows")?.textContent).toContain("@lye");
+
+  frame.open("who", encodeURIComponent(GUEST));
+  await vi.waitFor(() => expect(frame.box.querySelector(".who-person")?.textContent).toContain("@lye"));
+  expect(frame.box.querySelector(".who-acts")?.textContent).toContain("下架花园");
 });

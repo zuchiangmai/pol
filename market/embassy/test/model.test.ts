@@ -1102,3 +1102,29 @@ test("a reserved visa issued in who is listed here: a claim takes it, and revoki
   expect(city(api).invites.find((i) => i.id === other)?.revoked).toBe(true);
   expect(device.records("site/card").map((r) => r.header.key)).toEqual(["card"]);
 });
+
+test("embassy lists associated visitors and lets a coordinator take down a visitor garden while refusing residents and non-coordinators", async () => {
+  const device = start(embassy, { me: ADA });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB);
+  const GUEST = "did:zu:hblpxlg6tulswmv624zrestl";
+  device.seed(GUEST, { type: "garden/name", key: "lye", to: CITY, body: {} });
+  device.seed(GUEST, { type: "site/card", key: "card", to: CITY, body: { name: "Dr. Kim Lye" } });
+
+  const api = await apiOf(device);
+  expect(api.now().visitors).toEqual([
+    expect.objectContaining({ id: GUEST, handle: "lye", garden: true, services: ["garden", "storage"] }),
+  ]);
+
+  await expect(api.revokeGarden?.(BOB)).rejects.toThrow("Residents cannot be revoked here; remove them from the city instead.");
+
+  device.tick(1000);
+  await api.revokeGarden?.(GUEST, "duplicate account");
+  expect(api.now().visitors).toEqual([]);
+  expect(device.records("garden/revoke")).toHaveLength(1);
+
+  device.as(BOB, []);
+  const member = await apiOf(device);
+  await expect(member.revokeGarden?.(GUEST)).rejects.toThrow("Only coordinators can take down a visitor’s garden.");
+});

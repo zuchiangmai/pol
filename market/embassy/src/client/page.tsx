@@ -152,6 +152,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   const cid = isLegacyCity ? first : "";
   const section = (isLegacyCity ? parts[1] : parts[0]) ?? "";
   const item = (isLegacyCity ? parts[2] : parts[1]) ?? "";
+  const subItem = (isLegacyCity ? parts[3] : parts[2]) ?? "";
   const all: readonly EmbassyCity[] = runs && city ? [city] : [];
   const c = all.find((x) => x.id === cid) ?? (!cid ? (all.find((x) => x.id === here) ?? all[0]) : undefined) ?? null;
   const differ = !c && (cid ? theirs === cid : theirs !== "");
@@ -296,7 +297,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
       ) : nav === "social" ? (
         <SocialPage desk={desk} />
       ) : nav === "quota" ? (
-        <QuotaPage desk={desk} item={item} />
+        <QuotaPage desk={desk} item={item} personDid={subItem ? decodeURIComponent(subItem) : ""} />
       ) : nav === "channels" ? (
         <ChannelsPage desk={desk} />
       ) : (

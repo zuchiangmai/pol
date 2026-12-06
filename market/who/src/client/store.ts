@@ -1,7 +1,7 @@
 import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 
-export type WhoFilter = "all" | "residents" | "seats" | "old";
+export type WhoFilter = "all" | "residents" | "guests" | "seats" | "old";
 
 interface WhoUiState {
   filter: WhoFilter;
