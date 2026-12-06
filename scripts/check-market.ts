@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { checkCommandSchemas, checkCommandsOffline, isModel, type Model } from "@pol/app-kit";
+import { isModel, type Model } from "@pol/app-kit";
 import { evaluateBundle } from "@pol/boot/sandbox";
 import { CATEGORIES, COLORS, RESERVED_NAMES } from "@pol/contract/market";
 import { APP_ART, APP_ICONS, AUDIENCES, MARKET_SHARED, manifestOf } from "@pol/device";
-import { type AppModule, start } from "../packages/app-kit/src/testing.ts";
+import { type AppModule, checkCommandSchemas, checkCommandsOffline, start } from "../packages/app-kit/src/testing.ts";
 import { POL_TYPES, type TypeDecl, typeTable } from "../packages/app-kit/src/types.ts";
 import { type Built, buildAll } from "./build-market.ts";
 

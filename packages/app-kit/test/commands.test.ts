@@ -5,8 +5,6 @@ import { describe, expect, test } from "vitest";
 import {
   type CommandMap,
   cell,
-  checkCommandSchemas,
-  checkCommandsOffline,
   commandToolsJsonSchema,
   defineCommands,
   isModel,
@@ -17,7 +15,7 @@ import {
   toJsonSchema,
 } from "../src/index.ts";
 import { MARKET_SHARED } from "../src/platform.ts";
-import { failure } from "../src/testing.ts";
+import { checkCommandSchemas, checkCommandsOffline, failure } from "../src/testing.ts";
 
 describe("s.* schema FieldDescription metadata and defineCommands", () => {
   test("derives descriptionProblem-clean FieldDescriptions from every s.* combinator", () => {
@@ -311,9 +309,11 @@ describe("s.* schema FieldDescription metadata and defineCommands", () => {
 
   test("standalone Node CLI waits out hung offline read commands without premature exit", () => {
     const appKitUrl = new URL("../src/index.ts", import.meta.url).href;
+    const testingUrl = new URL("../src/testing.ts", import.meta.url).href;
     const repoRoot = new URL("../../..", import.meta.url).pathname;
     const script = [
-      `import { checkCommandsOffline, defineCommands } from ${JSON.stringify(appKitUrl)};`,
+      `import { defineCommands } from ${JSON.stringify(appKitUrl)};`,
+      `import { checkCommandsOffline } from ${JSON.stringify(testingUrl)};`,
       `const commands = defineCommands({`,
       `  hangRead: { doc: "Awaits dead host.", effect: "read", run: () => new Promise(() => {}) },`,
       `});`,

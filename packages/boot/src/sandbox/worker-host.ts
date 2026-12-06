@@ -189,11 +189,12 @@ function validateCommandArgs(value: unknown, label: string, active = new Set<obj
     }
     active.add(value);
     for (const key of keys) {
-      if (key === "bytes" || key === "toString" || key === "toJSON" || key === Symbol.for("pol.zu.cid")) continue;
+      if (key === "toString" || key === "toJSON" || key === Symbol.for("pol.zu.cid")) continue;
       const desc = Object.getOwnPropertyDescriptor(value, key);
       if (!desc || desc.get !== undefined || desc.set !== undefined) {
         throw new SandboxError(`${label} arguments must not contain accessor properties`);
       }
+      if (key === "bytes" && desc.value instanceof Uint8Array) continue;
       validateCommandArgs(desc.value, label, active);
     }
     active.delete(value);

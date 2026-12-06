@@ -387,6 +387,7 @@ function wrapCommandMap(name: string, commands: Record<string, unknown>): Record
     const label = `${name}.commands.${cmdName}`;
     checkedDeep(spec.args, label);
     if (spec.ret !== undefined) checkedDeep(spec.ret, label);
+    if (spec.errs !== undefined) checkedDeep(spec.errs, label);
     const wrappedConfirm =
       typeof spec.confirm === "function"
         ? (args: unknown) => {
