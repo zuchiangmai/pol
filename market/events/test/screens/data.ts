@@ -14,7 +14,6 @@ export const GUEST = "did:zu:gst5h8vm1zp3qk7wn2rx4cj0";
 export const WALK = "did:zu:wlk2q9xn5vb7mz3pk8rt4hc1";
 const OLD_HOST = `did:v02:${"a".repeat(64)}`;
 
-/** What each person is called on this device. */
 export const NAMES: Readonly<Record<string, string>> = {
   [ME]: "林一",
   [ANN]: "安娜",
@@ -23,7 +22,6 @@ export const NAMES: Readonly<Record<string, string>> = {
   [WALK]: "路人",
 };
 
-/** Who lives in the city. */
 export const RESIDENTS: readonly string[] = [ME, ANN, BEN, GUEST, WALK];
 
 export const rec = (type: string, by: string, at: number): OsRecord => ({
@@ -39,7 +37,6 @@ export const rec = (type: string, by: string, at: number): OsRecord => ({
   pending: false,
 });
 
-/** Someone on an event's list, as the app's fold gives them. */
 export function person(who: string, status: string, at: number, over: Partial<Person> = {}): Person {
   const log: PersonLog[] = [{ k: "join", at, by: who }];
   return {
@@ -62,7 +59,6 @@ export function person(who: string, status: string, at: number, over: Partial<Pe
   };
 }
 
-/** One event as the app's fold gives it. */
 export function ev(id: string, host: string, title: string, start: number, over: Partial<Ev> = {}): Ev {
   return {
     id,

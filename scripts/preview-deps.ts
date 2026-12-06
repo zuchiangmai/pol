@@ -66,13 +66,11 @@ function findNodeModulesDirs(root: string, current = root, out: string[] = []): 
   return out.sort();
 }
 
-/** Cache key for a release's runtime dependencies: SHA-256 of `package-lock.json` and the Node.js version. */
 export function depsKey(releaseDir: string, nodeVersion = process.version): string {
   const lock = readFileSync(join(releaseDir, LOCK_FILE));
   return createHash("sha256").update(lock).update("\n").update(nodeVersion).digest("hex");
 }
 
-/** Stores every `node_modules` tree of `releaseDir` in `<releasesDir>/.deps/<key>` via hardlinks. */
 export function storeDeps(releasesDir: string, releaseDir: string, nodeVersion = process.version): string {
   const key = depsKey(releaseDir, nodeVersion);
   const depsRoot = join(resolve(releasesDir), DEPS_DIR);
@@ -103,7 +101,6 @@ export function storeDeps(releasesDir: string, releaseDir: string, nodeVersion =
   return key;
 }
 
-/** Restores cached `node_modules` trees into `targetDir` via hardlinks while preserving relative workspace symlinks. */
 export function restoreDeps(releasesDir: string, targetDir: string, nodeVersion = process.version): boolean {
   const key = depsKey(targetDir, nodeVersion);
   const entryDir = join(resolve(releasesDir), DEPS_DIR, key);
@@ -128,7 +125,6 @@ export function restoreDeps(releasesDir: string, targetDir: string, nodeVersion 
   }
 }
 
-/** Removes `.deps` entries not referenced by any remaining release under `releasesDir`, plus stale staging dirs. */
 export function pruneDeps(releasesDir: string, nodeVersion = process.version): string[] {
   const root = resolve(releasesDir);
   const depsRoot = join(root, DEPS_DIR);

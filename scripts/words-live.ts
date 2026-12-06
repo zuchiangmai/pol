@@ -8,7 +8,6 @@ const CODE = ["apps", "packages", "market"];
 const SKIP = new Set(["node_modules", "dist", "test", "l10n", "vendor", "fixtures", ".git"]);
 const MANIFEST = new Set(["manifest.name", "manifest.about"]);
 
-/** One catalogue line: a source sentence and how it is said. */
 export interface Entry {
   readonly s: string;
   readonly ctx?: string;
@@ -16,14 +15,12 @@ export interface Entry {
   readonly [more: string]: unknown;
 }
 
-/** One line of added.json: a sentence pol added after V0.2, with its English. */
 export interface Added {
   readonly s: string;
   readonly ctx?: string;
   readonly [more: string]: unknown;
 }
 
-/** Per domain: the critical ids, and each id's earlier ids whose translations still serve while it has none. */
 export interface MetaDomain {
   readonly key?: readonly string[];
   readonly prev?: Readonly<Record<string, readonly string[]>>;
@@ -31,7 +28,6 @@ export interface MetaDomain {
 
 type Pack = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
-/** The language files under l10n: catalogue, added sentences, meta and every built-in pack by locale. */
 export interface Book {
   readonly catalog: Readonly<Record<string, Readonly<Record<string, Entry>>>>;
   readonly added: Readonly<Record<string, readonly Added[]>>;
@@ -39,7 +35,6 @@ export interface Book {
   readonly packs: Readonly<Record<string, Pack>>;
 }
 
-/** What the code says: every string it writes, and each sentence said with a context as `ctx\u0004sentence`. */
 export interface Live {
   readonly said: ReadonlySet<string>;
   readonly pairs: ReadonlySet<string>;
@@ -47,7 +42,6 @@ export interface Live {
 
 const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, "utf8")) as T;
 
-/** Reads the language files of the repository at `root`. */
 export function readBook(root: string): Book {
   const dir = join(root, L10N);
   const packs: Record<string, Pack> = {};
@@ -137,7 +131,6 @@ function saidIn(ast: AstNode, said: Set<string>, pairs: Set<string>): void {
   });
 }
 
-/** Every string literal and JSON string value under apps, packages and market (tests and l10n left out), and each sentence a call says with a context. */
 export function liveOf(root: string): Live {
   const said = new Set<string>();
   const pairs = new Set<string>();
@@ -159,11 +152,6 @@ export function liveOf(root: string): Live {
 
 const entries = (o: Readonly<Record<string, unknown>>): number => Object.keys(o).length;
 
-/**
- * The book without the sentences the code no longer says, or no longer says in their context: their catalogue and
- * added.json lines, their meta, and every pack entry no live sentence (nor a live sentence's earlier wording) owns.
- * An app's name and summary stay (`manifest.*` contexts): records written before keep naming apps by them.
- */
 export function pruned(book: Book, live: Live, hash: (s: string, ctx?: string) => string = localeHashId) {
   const keep = (s: string, ctx = ""): boolean => MANIFEST.has(ctx) || (live.said.has(s) && (ctx === "" || live.said.has(ctx)));
   const ids = new Set<string>();

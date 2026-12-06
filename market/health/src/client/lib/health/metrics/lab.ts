@@ -49,7 +49,6 @@ const NAMED: readonly CatalogRow[] = [
 
 export const LAB_METRICS: readonly CatalogRow[] = [...NAMED, ...COMMON_LABS];
 
-/** Codes generated from LOINC's common lab results rather than chosen by hand: a report row takes one only when no chosen code fits. */
 export const COMMON_CODES: ReadonlySet<string> = new Set(COMMON_LABS.map((r) => r[0]));
 
 export const LAB_CODES: ReadonlySet<string> = new Set(LAB_METRICS.map((r) => r[0]));

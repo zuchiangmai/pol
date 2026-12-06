@@ -5,7 +5,6 @@ import type { T } from "./face.ts";
 
 const RETRY_AFTER_MS = 3000;
 
-/** 要扫什么：纸的标题、一句提示，和收到一张码以后做什么（true 收下并关纸，一句话写在框下面） */
 export interface ScanAsk {
   readonly title: string;
   readonly hint: string;

@@ -8,7 +8,6 @@ const t = domain("health");
 
 type State = { s: "working" } | { s: "ok"; svg: string } | { s: "fail"; code: string };
 
-/** 失败码 → 一句话 */
 export const failText = (code: string): string => {
   switch (code) {
     case "network":

@@ -4,12 +4,10 @@ import type { Person } from "../model.ts";
 import type { Words } from "./page.tsx";
 import "./identity.css";
 
-/** The desktop's key in `main` (packages/client/ui-desk). */
 export const HOME = "shell.home";
 
 export interface SaveCardFace {
   readonly hooks: { readonly person: Source<Person | undefined> };
-  /** Opens 保存恢复密钥 (/new/key). */
   readonly save: () => void;
   readonly words: Words;
 }

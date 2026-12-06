@@ -38,10 +38,6 @@ interface CapabilityListProps {
   readonly unsent?: (id: CapabilityId) => boolean;
 }
 
-/**
- * Check-in, then each capability on its own line, then the toolbox the apps put under them. One the device has is a
- * switch; one it has not offers to go and install its app, and is never switched on for the person.
- */
 export function CapabilityList({
   t,
   rows,

@@ -3,7 +3,6 @@ import type { Db } from "./engine.ts";
 export interface Scope {
   metricId: number;
   sourceId: number;
-  /** 变动行的 start_ms 范围（含）；interval、level 不看它 */
   from: number;
   to: number;
 }
@@ -19,7 +18,6 @@ const dayStart = (day: string): number => Date.parse(`${day}T00:00:00Z`);
 
 const NOT_CENSORED = "(detail IS NULL OR NOT json_valid(detail) OR json_extract(detail, '$.comparator') IS NULL)";
 
-/** 一个导入写过的行所在的 (指标, 来源) 与范围，来自 import.meta.span。 */
 export function scopesOfImport(db: Db, importId: number): Scope[] {
   const imp = db.all<{ source_id: number; meta: string | null }>("SELECT source_id, meta FROM import WHERE id = ?", [importId])[0];
   const span = imp?.meta ? (JSON.parse(imp.meta).span as Record<string, [number, number]> | undefined) : undefined;
@@ -45,7 +43,6 @@ export function rebuildDaily(db: Db, scopes: readonly Scope[], opts: { now?: num
   });
 }
 
-/** 全部 daily 重建（合并后用）。 */
 export function rebuildAllDaily(db: Db, opts: { now?: number } = {}): void {
   db.exec("DELETE FROM daily");
   const pairs = db.all<{ metric_id: number; source_id: number; lo: number; hi: number }>(

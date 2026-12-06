@@ -345,7 +345,6 @@ export function drawTraffic(g: CanvasRenderingContext2D, sc: Scene, P: Palette, 
   g.globalAlpha = 1;
 }
 
-/** Draws the twelve plaza altars that light up with a golden beam as boot progresses. */
 export function drawAltars(g: CanvasRenderingContext2D, sc: Scene, P: Palette, lit: readonly number[], now: number): void {
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * TAU - Math.PI / 2;
@@ -588,7 +587,6 @@ function drawCivicBuilding(g: CanvasRenderingContext2D, b: Building, P: Palette)
   }
 }
 
-/** Draws the descending person wearing a spinning bamboo-copter, trailing scarf, and glowing key. */
 export function drawFlyer(
   g: CanvasRenderingContext2D,
   x: number,

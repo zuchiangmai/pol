@@ -10,7 +10,6 @@ import emblem from "./zuzalu.png";
 const ROLE = { $ctx: "Row name: this person's role in the city (resident, coordinator, curator)" };
 const BETWEEN = { $ctx: "between the sentences of one message" };
 
-/** What a person is in the city, in the words the product has for it: the highest office they hold, else a resident. */
 export function roleWord(roles: readonly Role[], words: Pick<UpgradeWords, "os" | "embassy">): string {
   if (roles.includes("coordinator")) return words.os("Coordinator");
   if (roles.includes("curator")) return words.os("Curator");
@@ -18,7 +17,6 @@ export function roleWord(roles: readonly Role[], words: Pick<UpgradeWords, "os" 
   return words.os("Resident");
 }
 
-/** Zuzalu's emblem, as it is. */
 export function Crest({ className = "upg-crest" }: { readonly className?: string }): ReactNode {
   return (
     <div className={className}>

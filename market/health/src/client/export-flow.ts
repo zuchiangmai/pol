@@ -14,7 +14,6 @@ export function backupName(now: number): string {
   return `health-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.${BACKUP_EXT}`;
 }
 
-/** 设置密码：至少 8 个字符，两次输入一致 */
 export function passwordProblem(a: string, b: string): "short" | "mismatch" | null {
   if ([...a].length < MIN_PASSWORD) return "short";
   return a === b ? null : "mismatch";

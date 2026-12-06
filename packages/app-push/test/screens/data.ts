@@ -5,9 +5,7 @@ const DAY = 86_400_000;
 
 export const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 export const ME = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
-/** The name on the person's own card in the city. */
 export const MY_NAME = "林夏";
-/** Where the page is served: the host an app's address starts with. */
 export const HOST = "pol.test";
 
 export const bundle = (inject: string[], grants: object): string =>
@@ -90,5 +88,4 @@ export const QUIZ_APP = app("takenDown", [
 ]);
 export const APPS: readonly PublishedApp[] = [MINUTES_APP, QUIZ_APP, TAPE_APP];
 
-/** The city's services as the service table lists them: llm is loaded here, image is not. */
 export const SERVICES = [{ name: "llm", sources: [], chosen: undefined, active: "llm-host" }];

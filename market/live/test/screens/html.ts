@@ -25,7 +25,6 @@ function tidy(node: Node): void {
   }
 }
 
-/** The HTML `box` holds, in the kept form. */
 export function kept(box: Element): string {
   const copy = box.cloneNode(true) as Element;
   copy.normalize();
@@ -36,11 +35,6 @@ export function kept(box: Element): string {
 const said = (el: Element): string =>
   (el.textContent ?? "").replace(/\s+/g, " ").trim() || el.getAttribute("aria-label") || el.getAttribute("placeholder") || "";
 
-/**
- * A sheet as kept: its words without spaces on the first line, then each control (button, link, field) on a line of
- * its own, in order, with what it says and whether it is off or ticked; `close` is the selector of the sheet's own
- * close button, which is left out.
- */
 export function sheetOf(sheet: Element, close: string): string {
   const copy = sheet.cloneNode(true) as Element;
   for (const x of copy.querySelectorAll(close)) x.remove();

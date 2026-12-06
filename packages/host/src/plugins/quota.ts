@@ -16,7 +16,6 @@ function isMap(value: Value | undefined): value is ValueMap {
   return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Uint8Array) && !Cid.isCid(value);
 }
 
-/** The pol/grant records addressed to `city` whose signer was a coordinator when they signed it, current at their path. */
 export function collectQuotaGrants(storage: Storage, city: string, maySign: (by: string, at: number) => boolean): QuotaGrant[] {
   const out: QuotaGrant[] = [];
   for (const store of storage.holders({ type: QUOTA_GRANT_TYPE, to: city })) {
@@ -55,10 +54,6 @@ export function collectQuotaGrants(storage: Storage, city: string, maySign: (by:
   return out;
 }
 
-/**
- * The city's quota registry (`ctx.quota`): a service registers a meter in its `apply()` and counts through it; the
- * `quota` service shows every meter to coordinators. One ledger per city in `<data>/quota/<city>.sqlite`.
- */
 export default class QuotaService extends Service {
   static readonly inject = ["records", "cities"];
   private opened: Quota | undefined;
@@ -85,7 +80,6 @@ export default class QuotaService extends Service {
     );
   }
 
-  /** The city's quota; the host must operate a city. */
   get city(): Quota {
     if (this.opened) return this.opened;
     const ctx = this.home;
@@ -110,7 +104,6 @@ export default class QuotaService extends Service {
     return this.opened;
   }
 
-  /** Registers a meter for as long as the calling plugin stays loaded. */
   meter(spec: MeterSpec): Meter {
     const { meter, dispose } = this.city.register(spec);
     this.ctx.effect(() => dispose, `quota.meter(${meter.key})`);

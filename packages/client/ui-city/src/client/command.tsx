@@ -20,17 +20,14 @@ const WORKSHOP_PICTURE: BarPicture = { art: "stoa", ground: "kiln" };
 const VAULT_PICTURE: BarPicture = { art: "pithos" };
 const LOG_PICTURE: BarPicture = { art: "stele" };
 
-/** Detect whether the host OS uses Command (`⌘`) as its primary shortcut modifier. */
 export function isAppleShortcutPlatform(platform: string, userAgent: string): boolean {
   return /Mac|iPhone|iPad|iPod/i.test(platform) || /Mac OS X|Macintosh|iPhone|iPad|iPod/i.test(userAgent);
 }
 
-/** Human-readable keyboard shortcut label for the quick-jump command palette. */
 export function shortcutHint(apple: boolean): string {
   return apple ? "⌘K" : "Ctrl+K";
 }
 
-/** Match cross-platform `⌘K` (Apple) and `Ctrl+K` (Windows/Linux/ChromeOS) without hijacking IME or Emacs input editing. */
 export function matchesCommandShortcut(
   event: {
     readonly key: string;
@@ -58,7 +55,6 @@ export function matchesCommandShortcut(
   return false;
 }
 
-/** Check whether the current route `path` belongs to `itemPath`. */
 export function isSwitchItemCurrent(path: string, itemPath: string): boolean {
   if (itemPath === "/") return path === "/";
   if (itemPath === "/settings") {
@@ -67,7 +63,6 @@ export function isSwitchItemCurrent(path: string, itemPath: string): boolean {
   return path === itemPath || path.startsWith(`${itemPath}/`);
 }
 
-/** Build visible app switcher entries filtered by city standing, optionally appending core shell destinations. */
 export function buildSwitchItems(
   installed: readonly SwitchApp[],
   loaded: boolean,
@@ -173,7 +168,6 @@ interface PaletteChoice {
   readonly terms: string;
 }
 
-/** Global keyboard command palette (`⌘K` / `Ctrl+K`) for instant navigation to the city desktop, installed apps, or shell pages. */
 export function CommandPaletteView({
   useCommandOpen,
   useSwitchApps,

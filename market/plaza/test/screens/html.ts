@@ -25,7 +25,6 @@ function tidy(node: Node): void {
   }
 }
 
-/** The HTML `box` holds, in the kept form. */
 export function kept(box: Element): string {
   const copy = box.cloneNode(true) as Element;
   copy.normalize();

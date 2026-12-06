@@ -1,4 +1,3 @@
-/** Inline content of an answer. Only these kinds exist: nothing here can load a remote resource. */
 export type Inline =
   | { k: "t"; text: string }
   | { k: "b"; inl: Inline[] }
@@ -6,7 +5,6 @@ export type Inline =
   | { k: "link"; text: string; url: string }
   | { k: "cite"; id: string };
 
-/** A block of an answer. */
 export type Node =
   | { k: "p"; inl: Inline[] }
   | { k: "h"; inl: Inline[] }
@@ -69,7 +67,6 @@ const cells = (line: string) =>
     .split("|")
     .map((c) => c.trim());
 
-/** Turns an answer's markdown into the nodes the page draws; raw HTML is never interpreted, only shown as text. */
 export function render(md: string, cites: ReadonlySet<string> = new Set()): Node[] {
   const lines = md.replace(/\r\n?/g, "\n").split("\n");
   const out: Node[] = [];

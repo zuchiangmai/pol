@@ -32,7 +32,6 @@ const whoopFail = (code: WhoopCode): string => {
   }
 };
 
-/** 带着授权回来、却没换成 token 就走了（按了返回）：要说的话。用户在 Whoop 页上点了拒绝的，说已取消 */
 export const abandonedText = (q: URLSearchParams): { bad: boolean; text: string } | null =>
   q.get("error") === "access_denied"
     ? { bad: true, text: whoopFail("denied") }
@@ -47,7 +46,6 @@ const syncedText = (r: SyncResult): { bad: boolean; text: string } | null =>
       ? null
       : { bad: false, text: t("Synced {n, number} {n, plural, one {record} other {records}} from WHOOP", { n: r.written }) };
 
-/** stamp：应用里的数据变了就会变（app.tsx 的 version）。WHOOP 授权在别处完成时，行上的状态跟着重读 */
 export function WhoopRow({
   deps,
   changed,
@@ -233,8 +231,6 @@ export function WhoopRow({
   );
 }
 
-/** Whoop 授权完跳回 /health/whoop?code=…&state=…：库开好后取出查询串（同时从地址栏拿掉），换 token、同步一次，回到「更多」。
-    没有查询串（比如从「更多」按返回回到这里）就直接回去，不提示 */
 export function WhoopReturn({
   deps,
   ready,

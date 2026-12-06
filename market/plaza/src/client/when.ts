@@ -70,7 +70,6 @@ export const under = (e: PlazaEvent, now: number): boolean => {
   return phase === "live" || phase === "due";
 };
 
-/** Upcoming/live events within `SOON_AHEAD`; when `dedup` is true, recurring series show only their soonest session. */
 export function soonOf(coming: readonly PlazaEvent[], now: number, dedup = true): PlazaEvent[] {
   const seenSeries = new Set<string>();
   const out: PlazaEvent[] = [];

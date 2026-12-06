@@ -9,7 +9,6 @@ import type { Say } from "./page.tsx";
 import { shapeWord } from "./shape-words.ts";
 import "./edit.css";
 
-/** What the desktop's registration hands its sheet of widgets (index.ts): how each app looks, and the shared words. */
 export interface EditFace {
   readonly hooks: { readonly looks: Source<Looks> };
   readonly words: { readonly os: Say };
@@ -38,13 +37,6 @@ const found = (groups: readonly Group[], query: string): readonly WidgetOffer[] 
   );
 };
 
-/**
- * 添加小组件, the gallery of widgets: every app's widgets, each drawn as it will stand on the home, found by a search of
- * their names, what they show and their apps. On a phone, as iOS's gallery does, the apps are listed and one chosen
- * shows its widgets one size at a time, swiped through; on a computer, as macOS's does, the apps are listed beside
- * the widgets of the one chosen, each with its sizes. One already on the page it adds to says so; one on another page
- * says which, and is moved here if chosen.
- */
 export function WidgetSheet({ open, close, wide, words, t, ...gallery }: EditProps): ReactNode {
   return (
     <Sheet

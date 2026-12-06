@@ -17,7 +17,6 @@ type DocumentChanges = Partial<Pick<PlcOperation, "alsoKnownAs" | "services">>;
 
 const DIRECTORY_TIMEOUT_MS = 10_000;
 
-/** The directory could not answer now (unreachable, too slow, 5xx, or not JSON): worth asking again later. */
 export class DirectoryBusy extends Error {
   override name = "DirectoryBusy";
 }
@@ -26,7 +25,6 @@ class DocumentRefused extends Error {
   override name = "DocumentRefused";
 }
 
-/** What an update must change so that `op` says what the config says; undefined when it already does. */
 export function documentChanges(op: PlcOperation, wish: CityDocumentWish): DocumentChanges | undefined {
   const changes: DocumentChanges = {};
   const pol = op.services.pol;
@@ -74,13 +72,6 @@ async function latestOperation(directory: string, did: string, stop: AbortSignal
   return op;
 }
 
-/**
- * Brings the city's DID document in line with the config: reads the latest
- * operation and, when it differs, signs one update with `rotation` and sends
- * it. Answers the update sent, or undefined when the document already said so.
- * Throws DirectoryBusy when the directory could not answer now, and
- * DocumentRefused when its answer stands.
- */
 export async function alignCityDocument(o: {
   directory: string;
   did: string;

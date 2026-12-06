@@ -4,18 +4,15 @@ import { cleanColors, FONTS, RETIRED, THEME } from "./themes.ts";
 export { colorsOf, FONTS, RETIRED, THEME, THEMES } from "./themes.ts";
 
 type Obj = Record<string, any>;
-/** What a page tree is: the home page and the pages by id (a draft, or a published version). */
 export interface Tree {
   readonly root: string;
   readonly pages: Readonly<Record<string, Page>>;
 }
-/** A change to a page's blocks, and where the caret goes after it. */
 export interface Step {
   readonly blocks: readonly Block[];
   readonly focus: { readonly id: string; readonly at: number } | { readonly title: true } | null;
 }
 
-/** A block's props, as the kind it is has them. */
 export const propsOf = (b: Block | undefined): Obj => (b?.props ?? {}) as Obj;
 
 export const TEXT = ["paragraph", "heading", "bulletListItem", "numberedListItem", "checkListItem", "quote", "toggle", "codeBlock"];

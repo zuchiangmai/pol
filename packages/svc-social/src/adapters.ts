@@ -19,10 +19,6 @@ export interface PublishedOut {
   readonly url: string;
 }
 
-/**
- * A thread that stopped midway: `items` are the posts that went out before `cause`. Sending the thread again would
- * post those a second time, so whoever catches this keeps them instead of trying again.
- */
 export class PartialPublish extends Error {
   readonly items: readonly PublishedOut[];
   override readonly cause: unknown;
@@ -35,7 +31,6 @@ export class PartialPublish extends Error {
   }
 }
 
-/** Upstream 429 response carrying the parsed wait duration before retrying. */
 export class SocialRateLimitError extends ProviderError {
   readonly retryAfterMs: number | undefined;
 
@@ -1811,7 +1806,6 @@ export function fbAdapter(env: AdapterEnv): SocialAdapter {
   };
 }
 
-/** Longest Threads post text, in characters. */
 export const THREADS_TEXT_LIMIT = 500;
 const THREADS_CAROUSEL_MAX = 10;
 

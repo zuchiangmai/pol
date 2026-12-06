@@ -285,7 +285,6 @@ function decodeArchiveRecord(record: HeldRecord, city: string): ArchiveEntry | u
   }
 }
 
-/** Pure order-invariant fold unit for archive's city records. */
 export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlice> {
   return {
     key: "archive.records",

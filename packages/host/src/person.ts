@@ -4,34 +4,27 @@ import { join } from "node:path";
 import { Cid, decodeHeader, type Header, type Held, type Lookup } from "@pol/zu";
 import { Catalog } from "./catalog.ts";
 
-/** `actors/<first two hex digits of sha256(did)>/<did>`, the legacy atproto PDS actor folder path. */
 export function personDir(root: string, did: string): string {
   const prefix = createHash("sha256").update(did).digest("hex").slice(0, 2);
   return join(root, "actors", prefix, did);
 }
 
-/** Criteria that narrow a record selection or sync comparison. */
 export interface Filter {
   by?: string;
   to?: string;
-  /** A type, or a class with a star such as `ev/*`. */
   type?: string;
   key?: string;
   since?: number | bigint;
   until?: number | bigint;
-  /** Whether private `me/*` records are visible to an authenticated owner request. */
   includePrivate?: boolean;
-  /** Whether a comparison or scan restricts each path to its causal frontier. */
   frontier?: boolean;
 }
 
-/** How far a person's headers in `heads` extend: largest `rowid` and total header count. */
 export interface Extent {
   readonly top: number;
   readonly n: number;
 }
 
-/** A header kept for a person, paired with its `rowid` arrival sequence in `heads`. */
 export interface KeptRow {
   readonly seq: number;
   readonly cid: Cid;
@@ -39,7 +32,6 @@ export interface KeptRow {
   readonly header: Header;
 }
 
-/** Shared `Storage` coordination surface backing a zero-FD `PersonStore` view over `host.sqlite`. */
 export interface StoreRoom {
   readonly catalog: Catalog;
   readonly isClosed: boolean;

@@ -14,7 +14,6 @@ interface PodcastUiState {
   kitSlot: "intro" | "outro";
 }
 
-/** Creates a per-registration dsh store for PodcastPage. */
 export const podcastStore = () =>
   defineStore({
     init: (): PodcastUiState => ({
@@ -52,7 +51,6 @@ export const podcastStore = () =>
     },
   });
 
-/** Store props injected into PodcastPage by `ctx.slots.register`. */
 export interface PodcastStoreProps {
   readonly useStore: SourceHook<PodcastUiState>;
   readonly actions: {

@@ -598,8 +598,6 @@ export function SecaReport({
   );
 }
 
-/** 首页顶上的身体成分卡：最新一次的日期和三个值，点进报告页 */
-/** 首页身体组成卡里的一行：最近一次身体成分测量，点进报告。体重在卡上已经有了，这里只列体脂率、骨骼肌量 */
 export function SecaReportRow({ scan, go }: { scan: BodyScan; go: (path: string) => void }) {
   const v = (code: string, unit: string, digits: number) => {
     const x = numOf(scan, code);

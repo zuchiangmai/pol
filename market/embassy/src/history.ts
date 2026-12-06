@@ -30,15 +30,12 @@ interface Counted {
 }
 
 export interface History {
-  /** The walk ended where cityState did. */
   readonly agrees: boolean;
   readonly joins: readonly GovernanceRecord[];
   readonly admitted: readonly Admitted[];
   readonly changed: readonly Changed[];
   readonly counted: readonly Counted[];
-  /** Proposals that passed, by the CID of the vote that opened them. */
   readonly passed: ReadonlySet<string>;
-  /** Residents who left, on their own or voted out (`voted`): [record, who, at]. */
   readonly left: readonly { readonly id: string; readonly who: string; readonly at: number; readonly voted: boolean }[];
 }
 

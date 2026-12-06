@@ -1,10 +1,5 @@
 import { readFileSync } from "node:fs";
 
-/**
- * Where each command install.sh runs through sudo is on the machine (Ubuntu,
- * merged /usr): the path sudo finds through its secure_path. sudo compares
- * the file itself, so /bin/mv and /usr/bin/mv are one command there.
- */
 export const COMMANDS: Readonly<Record<string, string>> = {
   "apt-get": "/usr/bin/apt-get",
   apparmor_parser: "/usr/sbin/apparmor_parser",
@@ -20,7 +15,6 @@ export const COMMANDS: Readonly<Record<string, string>> = {
   tar: "/usr/bin/tar",
 };
 
-/** The name the file gives the set of command lines. */
 export const ALIAS = "POL_INSTALL";
 
 const ACCOUNT = /^[a-z_][a-z0-9_-]*$/;
@@ -44,7 +38,6 @@ function command(line: string): string {
   return args.length === 0 ? `${path} ""` : [path, ...args.map(literal)].join(" ");
 }
 
-/** The sudoers file that lets `account` run `lines` as root, without a password, and nothing else. */
 export function sudoers(account: string, lines: readonly string[], madeFrom?: string): string {
   if (!ACCOUNT.test(account)) throw new Error(`"${account}" is not an account name sudoers.d takes`);
   if (lines.length === 0) throw new Error("no command lines: nothing to allow");

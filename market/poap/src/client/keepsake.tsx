@@ -8,7 +8,6 @@ interface DateFace {
   readonly h: number;
 }
 
-/** Deterministic hue computed from a string identifier. */
 export function poapHue(id: string): number {
   if (/^[0-9a-f]{4}/.test(id)) return Number.parseInt(id.slice(0, 4), 16) % 360;
   let h = 0;
@@ -16,7 +15,6 @@ export function poapHue(id: string): number {
   return h % 360;
 }
 
-/** Formats a UTC timestamp into `YYYY.MM.DD` and `M.D` stamp labels. */
 export function stampDate(ts: number): { readonly full: string; readonly short: string } {
   const d = new Date(ts || Date.now());
   const y = d.getUTCFullYear();
@@ -28,7 +26,6 @@ export function stampDate(ts: number): { readonly full: string; readonly short: 
   };
 }
 
-/** Renders a POAP keepsake in stamp, silhouette badge, or typographic date-stamp style. */
 export function Keepsake({
   frame = "stamp",
   src = "",

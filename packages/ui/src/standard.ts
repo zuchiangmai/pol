@@ -65,7 +65,6 @@ export function sourceOf<T>(
   };
 }
 
-/** The three fixed sources of the standard kit this layer gives. */
 export function standardSources(ctx: Context): {
   readonly me: Source<Me>;
   readonly apps: Source<readonly AppEntry[]>;
@@ -101,10 +100,6 @@ interface NameEntry {
   listeners: number;
 }
 
-/**
- * `useName(did)`: what a person is called (ctx.names), else the end of their DID. One source for each person asked
- * for while mounted, refreshed on commit and when `names/changed` fires, and evicted once the last subscriber leaves.
- */
 export function namesOf(ctx: Context, maxIdle = MAX_IDLE_NAMES): (did: string) => Source<string> {
   const limit = Math.max(1, maxIdle);
   const display = (did: string): string => (ctx.get("names", false) as NameFace | undefined)?.of(did) ?? shortName(did);
@@ -175,7 +170,6 @@ interface AvatarEntry {
   listeners: number;
 }
 
-/** `useAvatar(did)`: a person's card avatar (`ctx.names.avatar`), refreshed on `names/changed`. */
 export function avatarsOf(ctx: Context, maxIdle = MAX_IDLE_NAMES): (did: string) => Source<CardAvatar | undefined> {
   const limit = Math.max(1, maxIdle);
   const current = (did: string): CardAvatar | undefined => (ctx.get("names", false) as NameFace | undefined)?.avatar?.(did);
@@ -246,12 +240,6 @@ export function avatarsOf(ctx: Context, maxIdle = MAX_IDLE_NAMES): (did: string)
 const FILE_IDLE_MS = 15_000;
 const FILE_IDLE_MAX = 64;
 
-/**
- * `useFile(cid, type)`: an address for a file, made from the bytes on this device (fetched from the host first when
- * they are not here: ctx.files.show). The address is made when a component first listens and kept briefly after the
- * last one stops so route transitions reuse the same object URL without flashing; a file that could not be had is
- * asked for again when ctx.files says it changed.
- */
 export function filesOf(
   ctx: Context,
   idleMs = FILE_IDLE_MS,

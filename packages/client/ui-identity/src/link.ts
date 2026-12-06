@@ -3,7 +3,6 @@ import { keyMessage, type LoginCode, readKeyMessage, readLoginCode, sealKey, uns
 import { checkNumber, epkOf, spaced } from "./link-check.ts";
 import type { Giving, Receiving } from "./model.ts";
 
-/** How long a code lasts: the relay forgets a room 5 minutes after the first request for it (login.md "The Relay"). */
 export const CODE_MS = 5 * 60_000;
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -18,15 +17,10 @@ interface ReceiveEnv {
 
 export interface Receiver {
   readonly receiving: Source<Receiving>;
-  /** What went wrong, said under the page; empty while nothing did. */
   readonly said: Source<string>;
-  /** Begins a visit with a new code; what it returns ends it. */
   start(): () => void;
-  /** A new code, after the last one expired or was refused. */
   again(): void;
-  /** 一致: takes the key. True once taken; false when what arrived does not check out (the page says so). */
   yes(): Promise<boolean>;
-  /** 不一致: nothing is taken. */
   no(): void;
 }
 
@@ -114,39 +108,25 @@ export function receiver(env: ReceiveEnv): Receiver {
 }
 
 export interface GiveEnv {
-  /** The identity to hand over (with optional `homeCity` and `vault`); undefined when this browser holds none. */
   readonly held: () => Promise<
     { readonly did: string; readonly secret: Uint8Array; readonly homeCity?: string; readonly vault?: Uint8Array } | undefined
   >;
   readonly post: (roomUrl: string, sealed: Uint8Array) => Promise<void>;
-  /** Synchronous local snapshot of the person's name when already in memory. */
   readonly cachedName?: () => string | undefined;
-  /** Synchronous local snapshot of the city's name for `origin` when already in memory. */
   readonly cachedCityOf?: (origin: string) => string | undefined;
-  /** The person's name in the city, when it can be read. */
   readonly name: () => Promise<string | undefined>;
-  /** The name of the city a site belongs to, said with the site the key goes to (did.md "Login"). */
   readonly cityOf: (origin: string) => Promise<string | undefined>;
 }
 
 export interface Giver {
   readonly giving: Source<Giving>;
-  /** What went wrong after the viewfinder read a code, said under it; empty while nothing did. */
   readonly said: Source<string>;
-  /** Begins a visit: at /give with the viewfinder (no code), at /link with the code a phone's camera read. */
   start(code?: string): () => void;
-  /** A code the viewfinder read: true once one is taken (the viewfinder closes); false for what is not a code. */
   take(code: string): boolean;
-  /** 允许: the sealed key goes to the new device's room. */
   allow(): Promise<void>;
-  /** 取消, or the person left: the sealed key is dropped. */
   cancel(): void;
 }
 
-/**
- * Normalises a scanned or pasted login code: either the raw `/.well-known/zu-relay/<room>#<pk>` URL, or the
- * `/link?room=<room>#<pk>` page URL a browser redirected to when opened by a phone camera.
- */
 export function normalizeLoginCode(input: string): string | undefined {
   const trimmed = input.trim();
   try {
@@ -177,10 +157,6 @@ function parseRetryAfterMs(header: string | null): number | undefined {
   return undefined;
 }
 
-/**
- * Posts a sealed login envelope to `roomUrl`, automatically retrying transient 408/429/5xx
- * relay rate-limit or network blips with bounded backoff before failing.
- */
 export async function postSealedWithRetry(
   roomUrl: string,
   sealed: Uint8Array,

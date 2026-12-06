@@ -4,10 +4,8 @@ import { discardBlobs } from "./blobs.ts";
 import { BadRequest, type HostOptions } from "./deliver.ts";
 import { drisl, type Endpoint, type HandlerOptions, problem, readLimited } from "./respond.ts";
 
-/** Largest DRISL-encoded `StateCell` accepted in one `zu-cells` delivery (1 MiB). */
 export const DEFAULT_MAX_CELL_BYTES = 1024 * 1024;
 
-/** Per-cell delivery status returned by `POST /.well-known/zu-cells`. */
 export type CellStat = "ok" | "dominated" | "invalid" | "big" | "busy";
 
 const NON_NEG_INTEGER = /^(0|[1-9][0-9]*)$/;
@@ -40,7 +38,6 @@ function parseCellQuery(params: URLSearchParams): CellQuery {
   return slot === null ? { by, after } : { by, after, slot };
 }
 
-/** Verifies and stores a batch of DRISL-encoded `StateCell`s using per-slot antichain replacement. */
 export async function deliverCells(opts: HostOptions, request: Value): Promise<Record<string, CellStat>> {
   if (!isValueMap(request) || !Array.isArray(request.cells) || !request.cells.every((c) => c instanceof Uint8Array)) {
     throw new BadRequest("cells request must be a map with a list of cell bytes");
@@ -85,7 +82,6 @@ export async function deliverCells(opts: HostOptions, request: Value): Promise<R
   return stat;
 }
 
-/** `/.well-known/zu-cells` endpoint for authenticated delta reads and signed `StateCell` deliveries. */
 export const cells: Endpoint<
   Pick<HandlerOptions, "storage" | "keys" | "nonces" | "origins" | "live" | "dev" | "maxBodyBytes" | "maxRequestBytes">
 > = {

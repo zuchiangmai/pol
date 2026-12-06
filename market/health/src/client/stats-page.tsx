@@ -11,7 +11,6 @@ const t = domain("health");
 const gpcOf = (): boolean =>
   typeof navigator !== "undefined" && (navigator as { globalPrivacyControl?: boolean }).globalPrivacyControl === true;
 
-/** Privacy and Statistics: the anonymous count's switch, what it last sent, and the way to the privacy page */
 export function StatsPage({ deps, back, gpc = gpcOf() }: { deps: Deps; back: () => void; gpc?: boolean }) {
   const id = useId();
   const [st, setSt] = useState<CountState | null>(null);

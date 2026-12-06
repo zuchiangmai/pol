@@ -22,10 +22,6 @@ export class HandleTable {
       .run(normalizeHandle(handle), did);
   }
 
-  /**
-   * Answers `did` for `handle`, before the file, until the returned function is
-   * called. One holder per handle: a second hold of the same handle throws.
-   */
   hold(handle: string, did: string): () => void {
     if (!isHandle(handle)) throw new Error(`not a handle: ${handle}`);
     if (!isDid(did)) throw new Error(`not a DID: ${did}`);

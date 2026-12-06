@@ -5,10 +5,8 @@ import { type ReactNode, useState } from "react";
 import type { Garden } from "../model.ts";
 import "./who.css";
 
-/** What 花园 gives its entries in who's person detail. */
 export interface WhoGardenFace {
   readonly hooks: { readonly garden: Source<Garden> };
-  /** Asks for a .zip or an .html file and deploys it as an open reserved visa's personal page. */
   importSite(seat: string): Promise<void>;
   nameCard(seat: string, name: string): Promise<void>;
 }
@@ -16,7 +14,6 @@ export interface WhoGardenFace {
 type PageProps = EntryProps<"who.page", WhoGardenFace, never, "garden">;
 type HostedProps = EntryProps<"who.hosted", WhoGardenFace, never, "garden">;
 
-/** A person's personal page as who shows it; for an open visa the viewer may fill, its card name and deploy button. */
 export function WhoGardenPage({ did, handle, seat, useGarden, importSite, nameCard, t }: PageProps): ReactNode {
   const view = useGarden((g) => g.people.get(did));
   const kept = view?.card?.body.name ?? "";
@@ -97,7 +94,6 @@ export function WhoGardenPage({ did, handle, seat, useGarden, importSite, nameCa
   );
 }
 
-/** What the city hosts of a person's personal page: its files and their size. */
 export function WhoGardenHosted({ did, useGarden, t }: HostedProps): ReactNode {
   const hosted = useGarden((g) => g.people.get(did)?.hosted);
   if (!hosted) return <p className="gd-who-m">{t("No personal page hosted")}</p>;

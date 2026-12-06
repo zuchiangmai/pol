@@ -6,11 +6,6 @@ import type { Ev } from "../../model.ts";
 import type { Kit } from "../kit.ts";
 import { useManageOwner } from "./ui.tsx";
 
-/**
- * 更多工具: the tools other apps add to the day, a popover on a wide page and a bottom sheet on a narrow one. The
- * tabs already lead to the roster, settings and editing, so it lists none of them, and it is not drawn when no app
- * adds a tool: a hidden copy of the toolbox tells the page's styles whether there is one.
- */
 export function MoreTools({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactNode {
   const { t } = k;
   const owner = useManageOwner(k, e, "live");

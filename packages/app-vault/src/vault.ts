@@ -326,7 +326,6 @@ function valueMapRows(map: ValueMap | undefined): { label: string; value: string
   return rows;
 }
 
-/** Portable sync filter per owner decision: only records signed by `me` with no `to` or `to === currentCityDid`. */
 export function isPortableForCity(header: Header, me: string, cityDid: string): boolean {
   if (me === "" || header.by !== me) return false;
   return header.to === undefined || (cityDid !== "" && header.to === cityDid);
@@ -527,7 +526,6 @@ function keepItemsByKey<T extends object>(was: readonly T[], next: readonly T[],
   return stabilized.length === was.length && stabilized.every((item, i) => item === was[i]) ? was : stabilized;
 }
 
-/** Builds the reactive `model.vault` object layer over local projections, narrow async side cells, and `derive`. */
 export function vaultModel(ctx: Context): VaultModel {
   const store: RecordClient = ctx.store;
   const pod: PodService = ctx.pod;

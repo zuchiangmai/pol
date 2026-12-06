@@ -12,17 +12,12 @@ import "./identity.css";
 
 export interface VerifyFace {
   readonly hooks: { readonly person: Source<Person | undefined> };
-  /** The recovery key this device keeps. */
   readonly recoveryKey: () => string | undefined;
   readonly confirm: (typed: string) => Promise<RecoveryCheck>;
-  /** 稍后再说: a week from now, once. */
   readonly later: () => Promise<void>;
   readonly copy: (text: string) => Promise<boolean>;
-  /** What the clipboard holds; undefined when the browser does not say. */
   readonly paste: () => Promise<string | undefined>;
-  /** The 恢复单: made, kept and read back. */
   readonly sheet: SheetTools;
-  /** This site's host (zuchiangmai.com), for a name's address when the city issues no handles. */
   readonly site: string;
   readonly words: Words;
 }

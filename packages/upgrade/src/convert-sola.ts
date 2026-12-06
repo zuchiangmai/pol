@@ -2,7 +2,6 @@ import type { ValueMap } from "@pol/zu";
 import type { ConvertContext } from "./convert.ts";
 import { bodyOf, byTime, type Corpus, type Kept, linkOf, ofType } from "./corpus.ts";
 
-/** The V0.2 types read here. */
 export const SOLA_CONVERTED: readonly string[] = [
   "polis/sola",
   "sola/follow",
@@ -13,30 +12,16 @@ export const SOLA_CONVERTED: readonly string[] = [
   "polis/account",
 ];
 
-/** The V0.3 types written here: the device's upgrade row is granted them. */
 export const SOLA_WRITES = ["sola/auto", "sola/follow", "sola/rule", "sola/bind", "sola/pick", "sola/skip", "sola/account"] as const;
 
-/**
- * The settings that count only from someone who could review the city's events when signing them (zumind 0152;
- * app-kit newestByReviewers, by which market/sola and the host's sola-intake.ts read them): a grant and the follow it
- * rests on. One signed again before its signer is a curator or coordinator again would never count, so the device
- * signs these only once its person holds such an office in the city (device.ts).
- */
 export const BY_OFFICE: ReadonlySet<string> = new Set(["sola/auto", "sola/follow"]);
 
-/** A record at a setting's path to the city, as the upgrade weighs it. */
 export interface AtPath {
   readonly by: string;
   readonly at: number;
-  /** Its body names the V0.2 record it stands for (`v02`): an upgrade signed it again, nobody chose it in V0.3. */
   readonly v02: boolean;
 }
 
-/**
- * Whether the records at a setting's path leave `me`'s V0.2 one unsigned: a word made in V0.3, anyone's, or one `me`
- * signed already. For a type in BY_OFFICE, one `me` signed again from V0.2 stands only if it counts (`counts`: its
- * signer was a curator or coordinator when signing it); one that does not is signed again.
- */
 export function settled(type: string, me: string, recs: readonly AtPath[], counts: (by: string, at: number) => boolean): boolean {
   return recs.some((r) => !r.v02 || (r.by === me && (!BY_OFFICE.has(type) || counts(r.by, r.at))));
 }
@@ -106,7 +91,6 @@ function deciding(list: readonly Kept[], counted: ReadonlySet<string> | undefine
   return [...last.values()];
 }
 
-/** Converts the Social Layer setup of the city in `ctx`; `s` is convert()'s, so `only` and the order hold as for the rest. */
 export function convertSola(corpus: Corpus, ctx: ConvertContext, s: SolaSteps): void {
   if (ctx.reading) return;
   const toCity = (r: Kept): boolean => linkOf(r, 0) === ctx.city;
@@ -240,14 +224,6 @@ interface CitySkip {
   readonly why: SkipWhy;
 }
 
-/**
- * The Social Layer events V0.2's reviewers deleted or skipped, for the city to sign one sola/skip each: the deleted
- * are the city's events in `trashed` (the roster's, V0.2's own verdict; without it, those whose newest polis/trash
- * says on) that came from Social Layer; the skipped are the ids of the skips that count (`sola`, else every skip to
- * the city: leaning to not taking in). A deletion that said "the rest of the series too" (polis/trash `series`)
- * carries the series in `series`, which the intake honours from the city as from a reviewer. Ordered by key, the same
- * for the same data.
- */
 export function citySkips(
   corpus: Corpus,
   o: { readonly city: string; readonly trashed?: ReadonlySet<string>; readonly sola?: ReadonlySet<string> },

@@ -11,7 +11,6 @@ export const grants: Grants = {
   files: { write: ["image/*"] },
 };
 
-/** Installs the POAP domain model into the app compartment. */
 export function apply(ctx: PoapCtx): void {
   ctx.provide("model.poap", poapOf(ctx));
 }

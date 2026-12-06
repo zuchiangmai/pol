@@ -15,10 +15,6 @@ interface Selecting {
 
 const QUIET = ".ui-sheet, input, textarea, select, [contenteditable]";
 
-/**
- * The selection of a wall whose cells stand in `order`; `setPicking` tells the page whether a selection is on. It ends
- * when a click lets the last selected cell go, and on Escape outside a field or a sheet.
- */
 export function useSelecting(
   order: readonly string[],
   wide: boolean,
@@ -71,7 +67,6 @@ export function useSelecting(
   };
 }
 
-/** 「选择」, and 「全选」 in its place while selecting. */
 export function SelectButton({ s, t }: { readonly s: Selecting; readonly t: T }): ReactNode {
   return s.sel ? (
     <button type="button" className="btn ar-sel-b" onClick={s.all}>
@@ -84,7 +79,6 @@ export function SelectButton({ s, t }: { readonly s: Selecting; readonly t: T })
   );
 }
 
-/** The bar at the bottom while selecting: 「添加到…」 when there is somewhere to add to, `children`, 「取消」. */
 export function SelectBar({
   n,
   addTo,

@@ -10,20 +10,11 @@ interface BookOptions {
 }
 
 export interface Book {
-  /** How many leaves are turned over; 0 is the closed cover. */
   turned(): number;
-  /** The most leaves that can be turned. */
   last(): number;
-  /** Turns to `target` leaves turned. With a small `gap` the leaves go almost together, as a booklet opened at its ribbon. */
   go(target: number, gap?: number): void;
-  /**
-   * Lifts the free edge of the leaf a turn onward (`dir` 1) or back (-1) would move, or with `on` false lays it
-   * down again: a pointer rests on what turns it. The cover is stiff and does not lift.
-   */
   peek(dir: 1 | -1, on: boolean): void;
-  /** Sets where the booklet is with no turning, as after its pages were drawn again. */
   set(turned: number): void;
-  /** React drew the leaves again: read them and lay them as they were. */
   sync(): void;
   destroy(): void;
 }
@@ -343,12 +334,6 @@ export function createBook(root: HTMLElement, options: BookOptions): Book {
   };
 }
 
-/**
- * Whether a leaf let go of mid-turn goes on to the other side or falls back.
- * `progress` is how far it was dragged (0 to 1), `velocity` the finger's speed
- * in pixels per millisecond (negative moving left), `dir` the way the drag
- * began (1 onward, -1 back).
- */
 export function settles(progress: number, velocity: number, dir: number): boolean {
   const flick = Math.abs(velocity) > 0.45 && velocity < 0 === dir > 0;
   return progress > 0.32 || flick;

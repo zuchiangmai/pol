@@ -16,12 +16,10 @@ const FRESH_MS = 30_000;
 
 type T = MainProps<object, "pol-passport">["t"];
 
-/** What wraps an SVG so that it takes no room of its own (as V0.2's Raw did): the SVG still gets .sigil and the like. */
 export function Contents({ children }: { readonly children: ReactNode }): ReactNode {
   return <span style={{ display: "contents" }}>{children}</span>;
 }
 
-/** 出示: the code for the page it was pressed on, signed again every REDO_MS; the line under it runs out as it ages. */
 export function CodeSheet({
   code,
   did,
@@ -96,7 +94,6 @@ export function CodeSheet({
   );
 }
 
-/** 相遇: the person whose code was just checked, as their own page; 本人 while the code is fresh. */
 export function MetSheet({
   met,
   frame,
@@ -160,10 +157,6 @@ export function MetSheet({
   );
 }
 
-/**
- * 扫码: the camera when there is one (the plugin's lens, opened as V0.2's opens it), and a field to paste a code
- * into. `onCode` answers true when the code was taken (the sheet closes), or what to say under the field.
- */
 export function ScanSheet({
   lens,
   onCode,

@@ -71,7 +71,6 @@ function sameCityState(a: City | undefined, b: City | undefined): boolean {
   return a.did === b.did && sameData(a.state.residents, b.state.residents) && sameData(a.state.roles, b.state.roles);
 }
 
-/** Builds the reactive `model.push` object layer over local projections and `derive`. */
 export function pushOf(ctx: Context, config: PushConfig): PushInside {
   const city = config.city;
   let live = true;

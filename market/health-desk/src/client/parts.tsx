@@ -52,7 +52,6 @@ export function Bar({ title, p, t }: { readonly title: string; readonly p: DeskP
   return <Header title={title} p={p} t={t} />;
 }
 
-/** 一行：左边名字和说明，右边一个动作 */
 export function Row({
   name,
   meta,
@@ -84,7 +83,6 @@ export function Group({ title, children }: { readonly title: string; readonly ch
   );
 }
 
-/** 底部的三个页签：看板、待认领、设备码。红色的数只给等着处理的待认领 */
 export function Tabs({
   at,
   pending,
@@ -111,7 +109,6 @@ export function Tabs({
   );
 }
 
-/** 一行说明（灰） */
 export const Note = ({ children, strong }: { readonly children: ReactNode; readonly strong?: boolean }): ReactNode => (
   <p className={strong ? "dk-note dk-notice" : "dk-note"}>{children}</p>
 );

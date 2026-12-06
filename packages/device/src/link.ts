@@ -19,17 +19,11 @@ declare module "cordis" {
 export type LinkState = "up" | "retrying" | "down";
 
 export interface LinkConfig {
-  /** The origin of the city's host, such as https://zuchiangmai.com. */
   readonly origin: string;
-  /** How long one request may take, in milliseconds, tries included. */
   readonly deadlineMs: number;
-  /** How long requests may fail before the link says it is down. */
   readonly downAfterMs: number;
-  /** The first wait before trying again; each later wait is twice as long. */
   readonly retryBaseMs: number;
-  /** The longest wait before trying again. */
   readonly retryMaxMs: number;
-  /** What the probe asks for while the link is not up: a path every host answers. */
   readonly probe: string;
 }
 
@@ -73,9 +67,7 @@ export class LinkService extends Service {
     woken: boolean;
     stopped: boolean;
     naps: Set<Nap>;
-    /** The host's clock minus this device's, from the Date of the host's latest answer; undefined before one. */
     ahead: number | undefined;
-    /** Runs out when requests have failed for `downAfterMs`: then the link is down, whether or not anyone asked meanwhile. */
     patience: ReturnType<typeof setTimeout> | undefined;
   };
 

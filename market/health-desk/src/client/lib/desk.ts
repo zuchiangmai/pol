@@ -2,33 +2,24 @@ import type { Signed } from "../../model.ts";
 
 export interface Session {
   session: string;
-  /** 设备场次有 device，房间场次有 room */
   device?: string;
   room?: string;
   uid: string;
   from: number;
   until: number;
-  /** 房间没有短码 */
   code?: string;
 }
 export interface BoardLine {
   id: string;
   name: string;
-  /** 佔着它的场次，空闲时没有 */
   open?: Session;
-  /** 是否开放自助 */
   self?: boolean;
-  /** pol: the device's kind (forcedecks …); older backends don't send it */
   kind?: string;
-  /** pol: a ForceDecks device as its Windows side last said (ForceDecks system document v1.0 §8.2) */
   fd?: FdLine;
 }
-/** pol: a ForceDecks device on the board: its state, what its screen shows, and who holds it */
 export interface FdLine {
   state: "available" | "in_use" | "unavailable";
-  /** Why, in the Windows side's words (idle, recording_view, dialog …); for staff only */
   detail: string | null;
-  /** Since when it's been so; null when the backend never heard from it */
   since: number | null;
   lease?: { label: string; state: "opening" | "open" | "closed" | "failed"; since: number };
 }
@@ -48,18 +39,15 @@ export interface Who {
   history: { device: string; day: string }[];
   open: Session[];
 }
-/** 名单上的一个人：服务台账户号，和管理员加他时填的名字（管理员来自后端配置，名字可能是空的） */
 export interface Person {
   id: string;
   name: string;
 }
-/** 管理员和授权使用者 */
 export interface Staff {
   admins: Person[];
   staff: Person[];
 }
 
-/** 后端的错误码（协议 0）加上本地的：network（没连上）、server（回应不是协议里的形状）、denied（签不了名）、toobig（密文太大） */
 export type Code =
   | "bad"
   | "auth"
@@ -75,14 +63,11 @@ export type Code =
   | "toobig";
 const SERVER_CODES: ReadonlySet<string> = new Set(["bad", "auth", "unknown", "busy", "gone", "clock", "slow", "upstream"]);
 
-/** signed：网络出错时这份签好的请求，原样重发（后端按指纹 5 分钟内回第一次的回应） */
 export type Result<T> = { ok: true; body: T } | { ok: false; code: Code; status?: number; signed?: Signed };
 
 export interface Net {
   fetch: typeof fetch;
-  /** 后端地址，不带末尾斜线 */
   base: string;
-  /** 后端自己的域名，签进 body.aud */
   aud: string;
 }
 
@@ -168,7 +153,6 @@ const attOf = (x: unknown): { att: string } | null => (isObj(x) && str(x.att) ? 
 const empty = (x: unknown): Record<string, never> | null => (isObj(x) && !Object.keys(x).length ? {} : null);
 
 export interface Retry {
-  /** 上次网络错误时返回的 signed：原样重发，不重签 */
   signed?: Signed;
 }
 

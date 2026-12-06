@@ -11,18 +11,14 @@ export interface ExportRow {
   tz_min: number;
   value: number | string | null;
   corrected: boolean;
-  /** 来源类型（source.connector）：lab、staff、manual、ocr、whoop、room…… */
   source: string;
   cmp?: "<" | ">" | "<=" | ">=";
-  /** 化验单上印的参考范围、高低标记 */
   ref?: string;
   flag?: "H" | "L";
-  /** 手动录入时只填了日期（detail.precision = day）：不写时刻 */
   dayOnly?: boolean;
 }
 
 export interface CsvLabels {
-  /** 12 列的表头 */
   head: readonly string[];
   group(g: GroupKey): string;
   name(code: string, name: string): string;

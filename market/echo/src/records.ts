@@ -203,7 +203,6 @@ const SHA256_K = [
 
 const rotr = (x: number, n: number): number => ((x >>> n) | (x << (32 - n))) >>> 0;
 
-/** Pure-JS SHA-256 returning the first 20 hex chars, matching `node:crypto` in `@pol/svc-echo`. */
 export function sha256Hex20(text: string): string {
   const msg = utf8(text);
   const bitLen = msg.length * 8;
@@ -314,7 +313,6 @@ interface ParsedLocalUrl {
   readonly pf: string;
 }
 
-/** Parses and canonicalizes an external URL (or share text containing an HTTP(S) URL) inside the compartment. */
 export function parseUrlLocally(rawUrl: string): ParsedLocalUrl | undefined {
   const trimmed = rawUrl.trim();
   const extracted = /^https?:\/\//i.test(trimmed)

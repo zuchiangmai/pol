@@ -1,14 +1,9 @@
 import type { Net } from "./lib/health/proto/request.ts";
 
-/** Whether anonymous counting is on where the person never chose: the data collection spec's recommended answer to
-    its open question 1 (on, with a switch to turn it off), pending the owner's confirmation */
 export const COUNT_ON_BY_DEFAULT = true;
 
-/** The page origins that send counts: production and the preview site. Local and test pages reach the same backend and
-    never send */
 export const COUNT_HOSTS: readonly string[] = ["zuchiangmai.com", "www.zuchiangmai.com", "polis.exe.xyz"];
 
-/** On: the backend confirmed its count endpoint writes no log line and keeps no address (spec, privacy rule 3) */
 export const COUNT_LIVE = true;
 
 type Platform = "ios-pwa" | "ios-web" | "android-pwa" | "android-web" | "desktop";
@@ -23,19 +18,12 @@ interface CountItem {
   v: string;
 }
 
-/** What this device keeps about counting, in its own page storage: never in the database, a backup or sync */
 export interface CountState {
-  /** The person's choice; null when they never chose */
   enabled: boolean | null;
-  /** The date of this device's first check-in that reached the server */
   first: string | null;
-  /** The month of the latest check-in that reached the server, YYYY-MM */
   month: string | null;
-  /** Dates checked in, the last 31 days */
   reported: string[];
-  /** Dates used but not yet sent, at most 30 days old */
   pending: string[];
-  /** The body last sent, as sent, shown to the person as what was sent */
   last: string | null;
 }
 
@@ -48,23 +36,19 @@ const KEEP_PENDING = 30;
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 
-/** The local calendar date of a moment, YYYY-MM-DD */
 export const dayOf = (ms: number): string => {
   const d = new Date(ms);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 
-/** Whole days from date a to date b (b − a) */
 export const daysBetween = (a: string, b: string): number =>
   Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS);
 
-/** The band of days since the first check-in */
 export const ageOf = (first: string, date: string): Age => {
   const n = daysBetween(first, date);
   return n <= 0 ? "0" : n <= 7 ? "1-7" : n <= 30 ? "8-30" : n <= 90 ? "31-90" : "91+";
 };
 
-/** The coarse platform, told on the device. iPadOS asks for desktop pages but has touch */
 export const platformOf = (ua: string, standalone: boolean, touchPoints = 0): Platform => {
   const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1);
   if (ios) return standalone ? "ios-pwa" : "ios-web";
@@ -72,10 +56,8 @@ export const platformOf = (ua: string, standalone: boolean, touchPoints = 0): Pl
   return "desktop";
 };
 
-/** Whether counting is on: the person's choice, else off under Global Privacy Control, else the default */
 export const countOn = (s: CountState, gpc: boolean): boolean => s.enabled ?? (COUNT_ON_BY_DEFAULT && !gpc);
 
-/** Reads what was kept, dropping anything malformed */
 export const readCount = (x: unknown): CountState => {
   const o = x && typeof x === "object" ? (x as Record<string, unknown>) : {};
   const dates = (v: unknown): string[] => (Array.isArray(v) ? v.filter((d): d is string => typeof d === "string" && DATE.test(d)) : []);
@@ -95,7 +77,6 @@ interface CountPlan {
   sent: CountState;
 }
 
-/** Plans today's check-in with any days that waited, oldest first. Days more than 30 days old are dropped, not sent */
 export function planCount(s: CountState, today: string, platform: Platform, v: string): CountPlan {
   const fresh = (d: string) => daysBetween(d, today) <= KEEP_PENDING && daysBetween(d, today) >= 0;
   const dates = [...new Set([...s.pending, today])].filter((d) => fresh(d) && !s.reported.includes(d)).sort();
@@ -130,10 +111,8 @@ interface Locks {
 }
 
 export interface Counter {
-  /** Checks in for today if it hasn't, with any days that waited; never throws, never tells the person */
   checkIn(): Promise<void>;
   state(): Promise<CountState>;
-  /** The person turns counting on or off; off forgets the days waiting */
   setEnabled(on: boolean): Promise<void>;
 }
 
@@ -141,18 +120,15 @@ const KEY = "count";
 const LOCK = "physimind:count";
 const SEND_MS = 10_000;
 
-/** What the counter needs: where to keep its state, where to send, and the device's facts */
 export interface CounterDeps {
   kept: Kept;
   net: Pick<Net, "base" | "fetch">;
-  /** Sends at all: the production page, the switch on, a store that lasts past this page load */
   live: boolean;
   locks?: Locks | undefined;
   now(): number;
   gpc: boolean;
   platform: Platform;
   version: string;
-  /** Waits before sending days that waited, so a recovered server isn't hit by every device at once */
   jitter?: () => Promise<void>;
 }
 

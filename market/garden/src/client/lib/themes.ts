@@ -57,7 +57,6 @@ export const THEMES: readonly Theme[] = [
 ];
 export const THEME: Readonly<Record<string, Theme>> = Object.fromEntries(THEMES.map((x) => [x.id, x]));
 export const RETIRED: ReadonlySet<unknown> = new Set(["poster", "terminal", "brutalist", "zine", "neon", "slides"]);
-/** The heading fonts, each by its name in source words (their context: 标题字体). */
 export const FONTS: Readonly<Record<string, string>> = { hei: "Sans", song: "Serif", kai: "Brush", mono: "Mono" };
 
 const isHex = (c: unknown): c is string => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c);

@@ -40,13 +40,11 @@ function isAccountAuxDb(dbName: string, did: string): boolean {
   return dbName === `pol-files:${did}` || dbName === `pol-data:${did}` || dbName.startsWith(`pol-data:${did}:`);
 }
 
-/** Directory handle shape used when enumerating and removing OPFS subdirectories during account purge. */
 export interface OpfsPurgeDirHandle {
   removeEntry(name: string, options: { recursive: boolean }): Promise<void>;
   entries?(): AsyncIterable<[string, unknown]>;
 }
 
-/** The parts of the browser the OPFS removal uses, given by a test. */
 export interface OpfsPurgeEnv {
   readonly locks?:
     | {
@@ -58,17 +56,9 @@ export interface OpfsPurgeEnv {
         getDirectoryHandle(name: string): Promise<OpfsPurgeDirHandle>;
       }>)
     | undefined;
-  /** How long to wait for a page that has the account's records open to let them go. */
   readonly waitMs?: number;
 }
 
-/**
- * Deletes the account's OPFS record directory. The page that has the database open holds its files through a worker
- * and the lock `pol-opfs-lock:pol-records:<did>` (device opfs-db.ts), and the browser refuses to delete files a worker
- * holds: this waits for that lock (the device closes the database when it hears the account was removed), up to
- * `waitMs`, and deletes while holding it, so that no page opens the database meanwhile. Still held then, it tries
- * anyway.
- */
 export async function purgeOpfsAccountRecords(did: string, env: OpfsPurgeEnv = {}): Promise<void> {
   const storage = globalThis.navigator?.storage;
   const getDir = env.getDirectory ?? (typeof storage?.getDirectory === "function" ? () => storage.getDirectory() : undefined);
@@ -104,10 +94,8 @@ const HEALTH_MIGRATED = "pol.health.device-migrated";
 const KEYRING_HINT = "pol.keyring.hint";
 const KEYRING_DID = "pol.keyring.did";
 
-/** Cached keyring presence hint stored in `localStorage` so signed-out and fresh visits skip opening the OPFS keyring worker. */
 export type KeyringHint = "active" | "signed-out" | "empty";
 
-/** Synchronous pre-boot account resolution result (`resolved: false` means OPFS keyring probe is required). */
 export interface BootAccountResult {
   readonly resolved: boolean;
   readonly did: string | undefined;
@@ -119,7 +107,6 @@ function isValidDidHint(value: string | null | undefined): value is string {
   return trimmed.startsWith("did:") && trimmed.length > 4 && !/\s/.test(trimmed);
 }
 
-/** Reads the cached non-sensitive active account DID hint (`pol.keyring.did`) from `localStorage`. */
 export function readActiveKeyringDid(storage: WebStorage | undefined): string | undefined {
   if (!storage) return undefined;
   try {
@@ -130,7 +117,6 @@ export function readActiveKeyringDid(storage: WebStorage | undefined): string | 
   }
 }
 
-/** Persists or clears the cached non-sensitive active account DID hint (`pol.keyring.did`) in `localStorage`. */
 export function writeActiveKeyringDid(storage: WebStorage | undefined, did: string | undefined): void {
   if (!storage) return;
   try {
@@ -158,13 +144,11 @@ const V03_ACCOUNT_KEY_PREFIXES = [`${POD_ANCHOR_PREFIX}did:`, "pol.apps:did:", "
 
 type MaybeDegradedKv = KeyringKv & { readonly degraded?: () => boolean };
 
-/** True when `kv` is currently operating on a transient fallback store instead of authoritative OPFS storage. */
 export function isDegradedKv(kv: KeyringKv | undefined): boolean {
   const candidate: MaybeDegradedKv | undefined = kv;
   return typeof candidate?.degraded === "function" && candidate.degraded() === true;
 }
 
-/** Reads only an explicitly persisted keyring hint (`pol.keyring.hint`), returning `undefined` when unset or invalid. */
 export function readExplicitKeyringHint(storage: WebStorage | undefined): KeyringHint | undefined {
   if (!storage) return undefined;
   try {
@@ -185,7 +169,6 @@ export function readExplicitKeyringHint(storage: WebStorage | undefined): Keyrin
   }
 }
 
-/** Reads the cached keyring hint; returns `"empty"` for fresh browser storage with no account keys, or `undefined` when unknown. */
 export function readKeyringHint(storage: WebStorage | undefined): KeyringHint | undefined {
   if (!storage) return undefined;
   try {
@@ -206,7 +189,6 @@ export function readKeyringHint(storage: WebStorage | undefined): KeyringHint | 
   }
 }
 
-/** Updates the cached keyring presence hint (and active DID hint when applicable) in `localStorage`. */
 export function writeKeyringHint(storage: WebStorage | undefined, hint: KeyringHint, did?: string): void {
   if (!storage) return;
   try {
@@ -219,7 +201,6 @@ export function writeKeyringHint(storage: WebStorage | undefined, hint: KeyringH
   } catch {}
 }
 
-/** Marks `pol.keyring.hint` to probe and reconcile OPFS on the next boot after a degraded empty-keyring write. */
 export function writeKeyringReconcileHint(storage: WebStorage | undefined): void {
   if (!storage) return;
   try {
@@ -228,11 +209,6 @@ export function writeKeyringReconcileHint(storage: WebStorage | undefined): void
   } catch {}
 }
 
-/**
- * Resolves the boot account DID synchronously from `localStorage` hints without opening OPFS/WASM SQLite.
- * Returns `{ resolved: false, did: undefined }` whenever legacy, poisoned, degraded-reconcile, or uncached active
- * state requires probing the authoritative keyring before `boot()`.
- */
 export function readBootAccount(storage: WebStorage | undefined): BootAccountResult {
   const hint = readKeyringHint(storage);
   if (hint === "empty" || hint === "signed-out") {
@@ -249,27 +225,19 @@ export function readBootAccount(storage: WebStorage | undefined): BootAccountRes
   return { resolved: false, did: undefined };
 }
 
-/** Device-scoped IndexedDB prefix for standalone spaces (`health`) isolated outside `@pol/pod`. */
 export const DEVICE_DATA = POD_DEVICE_DATA;
 export { readPodAnchor, writePodAnchor };
 
-/**
- * One-shot sessionStorage flag read by `apps/web/index.html` and `apps/web/src/landing.ts`
- * so an in-tab reload for account switch, sign-out, or onboarding skips the sky splash animation.
- */
 export const QUIET_BOOT = "pol:quiet-boot";
 
-/** Same-tab onboarding return path preserved across full-page account-scope reloads. */
 export const RETURN_TO = "pol:return-to";
 
-/** Marks the next same-tab reload to boot quietly without replaying the landing descent animation. */
 export function markQuietBoot(): void {
   try {
     globalThis.sessionStorage?.setItem(QUIET_BOOT, "1");
   } catch {}
 }
 
-/** Saves a shell address to return to once creating or signing into an identity finishes across a reload. */
 export function saveReturnTo(address: string): void {
   if (!address.startsWith("/")) return;
   try {
@@ -278,7 +246,6 @@ export function saveReturnTo(address: string): void {
   } catch {}
 }
 
-/** Reads any saved onboarding return address without clearing it yet. */
 export function readReturnTo(): string | undefined {
   try {
     const val = globalThis.sessionStorage?.getItem(RETURN_TO);
@@ -288,7 +255,6 @@ export function readReturnTo(): string | undefined {
   }
 }
 
-/** Reads and clears the saved onboarding return address. */
 export function consumeReturnTo(): string | undefined {
   const val = readReturnTo();
   try {
@@ -297,21 +263,14 @@ export function consumeReturnTo(): string | undefined {
   return val;
 }
 
-/** True when the User-Agent belongs to an in-app WebView (such as WeChat) isolated from the system browser. */
 export function isEmbeddedBrowser(ua: string = globalThis.navigator?.userAgent ?? ""): boolean {
   return /MicroMessenger|Weibo|\bQQ\/|DingTalk|LarkLocale|Feishu|BytedanceWebview|FBAN|FBAV|Instagram|\bLine\//i.test(ua);
 }
 
-/** The Personal Pod storage partition for `did`, or an ephemeral visitor view with read-only per-city public cache when signed out. */
 export function accountScope(did: string | undefined, city: string, otherCity: boolean): AccountScope {
   return podScope(did, city, otherCity);
 }
 
-/**
- * Moves unscoped single-account localStorage entries (`pol.apps`, `pol.apps.<city>`, `pol.places`) to `did`'s
- * namespace once, then deletes the unscoped keys so signing out never sees them again. Visitor state is never
- * copied into newly created accounts so every account starts with a clean, isolated Personal Pod.
- */
 export function migrateAccountStorage(did: string, storage: WebStorage | undefined): void {
   if (!storage) return;
   try {
@@ -406,10 +365,6 @@ async function copyOpfsHealthDir(fromSubdir: string): Promise<void> {
   } catch {}
 }
 
-/**
- * One-time migration from legacy DID-scoped `pol-data:<did>:health` + OPFS `/health/<did.slice(0,16)>` into the
- * device-scoped `pol-data:device:health` + OPFS `/health/device` so existing residents lose no keys or scans.
- */
 export async function migrateHealthToDevice(
   preferredDid: string | undefined,
   options: { readonly storage?: WebStorage | undefined; readonly idb?: IDBFactory | undefined } = {},
@@ -537,7 +492,6 @@ async function purgeOpfsAccountAux(did: string, env: OpfsPurgeEnv = {}): Promise
   );
 }
 
-/** Reads the active account's DID before `boot`, migrating any single-account keyring and storage in place. */
 export async function activeAccount(
   options: { readonly storage?: WebStorage | undefined; readonly idb?: IDBFactory | undefined; readonly kv?: KeyringKv | undefined } = {},
 ): Promise<string | undefined> {
@@ -585,10 +539,6 @@ export async function activeAccount(
   return held?.did;
 }
 
-/**
- * Safely disconnects any live disk directory handle (`pod-fs:<did>`) and deletes every browser-sandboxed store owned by `did`
- * when the account is removed from this device, leaving OS disk files (`did_zu_<id>/`) and standalone `health` untouched.
- */
 export async function purgeAccountStorage(
   did: string,
   options: {

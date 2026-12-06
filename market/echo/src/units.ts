@@ -101,7 +101,6 @@ function isRelevant(type: string): boolean {
   );
 }
 
-/** Pure order-invariant fold unit for echo's city records and cross-app backlinks. */
 export function echoUnit(city: string): Unit<Paths<HeldRecord>, EchoSlice> {
   return {
     key: "echo.records",

@@ -9,7 +9,6 @@ import { fromSource, isSource, SOURCE } from "./import.ts";
 import { markup } from "./markup.ts";
 import { RETIRED } from "./themes.ts";
 
-/** 超过这么大，导出前提示「文件较大」 */
 export const BIG = 50 * 1024 * 1024;
 const V = 2;
 type Problem = "not-garden" | "too-new" | "broken";
@@ -51,7 +50,6 @@ function pages(site: Drawn, ctx: SiteCtx, href: (p: string) => string): string {
     .join('<hr class="dr-page-break">');
 }
 
-/** 草稿 → 一个 .html。导出草稿还是已发布版由调用的人拼好草稿再传；proofs 是证明块里画什么（编辑器里看到的那一份） */
 export async function gardenFile(draft: Draft, { proofs, t }: { readonly proofs: Proofs; readonly t: T }): Promise<string> {
   const urls: Record<string, string> = {};
   const { rev: _rev, pubRev: _pubRev, based: _based, meta, ...rest } = draft;
@@ -152,7 +150,6 @@ function toDraft(x: unknown, now: { readonly profile: { readonly name: string; r
   });
 }
 
-/** 一个 .html（新的）或 .json（以前的源文件）→ 草稿和它的文件。图片按内容重算指纹，对不上的丢掉，用它的那几块也去掉 */
 export async function importHtml(file: Blob, now: Parameters<typeof toDraft>[1]): Promise<Imported | { problem: Problem }> {
   const text = sourceText(await file.text());
   if (text == null) return { problem: "not-garden" };

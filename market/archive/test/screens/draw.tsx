@@ -14,7 +14,6 @@ import * as data from "./data.ts";
 
 let root: Root | undefined;
 let drawn: ArchiveProps | undefined;
-/** Takes away what was drawn last. */
 export async function unmount(): Promise<void> {
   await act(async () => root?.unmount());
   root = undefined;
@@ -23,7 +22,6 @@ export async function unmount(): Promise<void> {
 
 type Face = Omit<ArchiveProps, keyof ReturnType<typeof standardKit> | "sub" | "t">;
 
-/** What the plugin hands the page, over the made-up archive; the actions are made-up, and say what they were asked. */
 export function faceOf(shape: Shape & { readonly pref?: ArchivePref }, asked: unknown[][] = []): Face {
   const store = archiveStore().create();
   const note =
@@ -90,7 +88,6 @@ export const kit = () =>
     renderFactorySlot: fallbackOf,
   });
 
-/** Lets what the page does a little later be done. */
 export const settle = async (): Promise<void> => {
   for (let i = 0; i < 3; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 25)));
 };
@@ -116,7 +113,6 @@ export async function page(
   return box;
 }
 
-/** Draws the page drawn last again at another address, as the shell does when the address changes: nothing is mounted afresh but what the page itself draws anew. */
 export async function moveTo(sub: string): Promise<void> {
   if (!drawn) throw new Error("nothing drawn to move");
   const props: ArchiveProps = { ...drawn, sub };
@@ -125,7 +121,6 @@ export async function moveTo(sub: string): Promise<void> {
   await settle();
 }
 
-/** Draws archive's way in on an event's page (活动's strip, or its recap after the event), as 活动 hands its places to it. */
 export async function materials(
   sub: string,
   shape: Shape & { readonly pref?: ArchivePref; readonly owner?: Partial<EventSlotOwner> } = {},
@@ -158,7 +153,6 @@ export async function materials(
 
 export const click = (box: ParentNode, selector: string): void => (box.querySelector(selector) as HTMLElement).click();
 
-/** Opens a block's 「…」 menu, as a key on it does (the parts library's menu, on the body), and gives its items. */
 export async function openMenu(box: ParentNode): Promise<HTMLElement[]> {
   const more = box.querySelector(".ar-bmore") as HTMLElement;
   await act(async () => {
@@ -168,14 +162,12 @@ export async function openMenu(box: ParentNode): Promise<HTMLElement[]> {
   return [...document.querySelectorAll<HTMLElement>(".ui-menu-item")];
 }
 
-/** A menu item's own words: its label, without what its mark says to a screen reader. */
 export const labelOf = (item: Element): string =>
   [...item.childNodes]
     .filter((n) => n.nodeType === 3)
     .map((n) => n.textContent)
     .join("");
 
-/** Chooses an item of an open menu by its words, and waits for what it does (the menu runs it once it has closed). */
 export async function choose(items: readonly HTMLElement[], label: string): Promise<void> {
   const item = items.find((x) => labelOf(x) === label);
   if (!item) throw new Error(`no item ${label}`);

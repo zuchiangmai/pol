@@ -19,7 +19,6 @@ export function Plus(): ReactNode {
     </svg>
   );
 }
-/** The triangle of a part that opens (a toggle block, a page in the contents). */
 export function Twist(): ReactNode {
   return (
     <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">

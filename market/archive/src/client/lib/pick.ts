@@ -1,10 +1,8 @@
 import type { Archive, Block, Chan } from "../../model.ts";
 
-/** Whether 选择 is offered: something is on the wall, and the person may add to this page or has some place to add to. */
 export const canSelect = (o: { readonly cells: number; readonly add: boolean; readonly dests: number }): boolean =>
   o.cells > 0 && (o.add || o.dests > 0);
 
-/** The ids from `from` to `to` as `order` has them, both included; just `to` when `from` is not in it, none when `to` is not. */
 export function rangeOf(order: readonly string[], from: string | null, to: string): string[] {
   const b = order.indexOf(to);
   if (b < 0) return [];
@@ -13,10 +11,6 @@ export function rangeOf(order: readonly string[], from: string | null, to: strin
   return order.slice(Math.min(a, b), Math.max(a, b) + 1);
 }
 
-/**
- * The selection after a click on `id`: a range click selects the cells from the one clicked last to this one, in the
- * wall's order; any other click selects it, or lets it go when it was selected.
- */
 export function picked(
   sel: ReadonlySet<string>,
   order: readonly string[],
@@ -40,7 +34,6 @@ interface Places {
   readonly others: readonly Chan[];
 }
 
-/** Where the person may add (`dests`), whose title holds what was typed, in the sheet's three groups. */
 export function placesOf(w: Pick<Archive, "dests" | "chans" | "me">, typed: string): Places {
   const q = typed.trim().toLowerCase();
   const all = w.dests.map((d) => w.chans.get(d.id)).filter((c): c is Chan => !!c && (q === "" || c.title.toLowerCase().includes(q)));
@@ -51,23 +44,13 @@ export function placesOf(w: Pick<Archive, "dests" | "chans" | "me">, typed: stri
   };
 }
 
-/** How a place's checkbox stands for the blocks being added. */
 export interface Mark {
-  /** Every block is there, some are, or none is. */
   readonly on: "true" | "mixed" | "false";
-  /** The blocks not there yet: ticking adds these. */
   readonly add: readonly string[];
-  /** The blocks there that the person may take out: unticking takes these out, and leaves the others. */
   readonly out: readonly string[];
-  /** Every block is there and none can be taken out (its own event, or placed there by someone else): it stays ticked. */
   readonly locked: boolean;
 }
 
-/**
- * The checkbox of place `c` for `blocks`. A block may be taken out by the one who placed it, the channel's owner (an
- * event's host) and, in a topic only coordinators add to, a coordinator (archive.ts connect); never out of the event it
- * came from (its `event`).
- */
 export function markOf(blocks: readonly Block[], c: Chan, me: string): Mark {
   const add: string[] = [];
   const out: string[] = [];

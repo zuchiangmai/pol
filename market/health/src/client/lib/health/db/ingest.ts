@@ -23,7 +23,6 @@ export interface IngestOutcome {
 const SRC = /^(lab|staff|room):([a-z0-9-]{1,64})$/;
 const isObj = (x: unknown): x is Record<string, any> => !!x && typeof x === "object" && !Array.isArray(x);
 
-/** 待审的候选（import.meta.candidates）的形状：界面逐行让用户指定指标和单位 */
 export interface ResultCandidates {
   kind: "result";
   src: string;

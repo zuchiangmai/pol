@@ -10,14 +10,12 @@ import { SHORT_ID, shortlist, twins } from "./lib/people.ts";
 import { snapOfKit } from "./manage/ui.tsx";
 import { Mark } from "./parts.tsx";
 
-/** The style of a poster: its ground (a key of TINTS, "" for the id's) and its pattern. */
 export interface Style {
   readonly tint: string;
   readonly motif: string;
 }
 type CoverPick = { readonly file: File } | { readonly file?: undefined; readonly id: string };
 
-/** Which sheet is open, with what it is about. */
 export type SheetSpec =
   | { readonly kind: "invite"; readonly e: Ev }
   | { readonly kind: "checkin-qr"; readonly e: Ev }
@@ -29,7 +27,6 @@ export type SheetSpec =
   | { readonly kind: "speaker"; readonly e: Ev; readonly i: number }
   | { readonly kind: "dump"; readonly dump: Dump };
 
-/** The sheet open now, if one is. */
 export function Sheets({ k, spec, close }: { readonly k: Kit; readonly spec: SheetSpec | null; readonly close: () => void }): ReactNode {
   if (!spec) return null;
   const p = { k, close };

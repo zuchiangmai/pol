@@ -9,14 +9,12 @@ import type { PostEvents } from "../model.ts";
 import { eventDraftAddress } from "./route.ts";
 import "@pol/ui-kit/kiln.css";
 
-/** What 发布 hands 活动's places: the events it can write about. */
 export interface PostEventFace {
   readonly hooks: { readonly events: Source<PostEvents> };
 }
 
 type PostEventProps = MainProps<PostEventFace, "post"> & EventSlotOwner;
 
-/** In 活动's 宣发与分享 sheet before and on the day, for its hosts: write a warm-up post from the event. */
 export function PostPromote({ sub, phase, surface, role, from, useEvents, useCity, t }: PostEventProps): ReactNode {
   const row = useEvents((x) => (x.loaded ? x.rows.get(sub) : undefined));
   const closed = useCity((c) => c.closed !== undefined);
@@ -33,7 +31,6 @@ export function PostPromote({ sub, phase, surface, role, from, useEvents, useCit
   );
 }
 
-/** On 活动's recap, for its hosts: a recap thread drafted from the materials anyone in the city may read. */
 export function PostNext({ sub, phase, surface, role, from, useEvents, useCity, t }: PostEventProps): ReactNode {
   const row = useEvents((x) => (x.loaded ? x.rows.get(sub) : undefined));
   const closed = useCity((c) => c.closed !== undefined);

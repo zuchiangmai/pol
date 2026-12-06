@@ -110,10 +110,6 @@ function CitySwitcher({
   return <div className="city-switch-wrap">{trigger}</div>;
 }
 
-/**
- * The app switcher a page puts in its own bar (city.switcher), and after it the line a closed city shows (ClosedNote):
- * every page that does not draw city.bar draws this, so the shell says it once on every page.
- */
 export function CitySwitcherPart(props: FactoryProps<"city.switcher">): ReactNode {
   return (
     <>
@@ -123,12 +119,6 @@ export function CitySwitcherPart(props: FactoryProps<"city.switcher">): ReactNod
   );
 }
 
-/**
- * Unified top bar (`city.bar`):
- * - `flow: true`: focused step-by-step PageBar without the app switcher capsule.
- * - Default root view: Morphing Split Capsule `[⌂ Home | App Icon + Title ▾]`.
- * - Sub-route (`goBack` provided): Morphing Split Capsule `[← Back | App Icon ▾] + Sub-page Title`.
- */
 export function CityBar(props: FactoryProps<"city.bar">): ReactNode {
   const {
     title,

@@ -20,7 +20,6 @@ const stepText = (s: VerifyStep): string =>
 const stepName = (s: VerifyStep): string =>
   s === "channel" ? t("Verify the AI service") : s === "call" ? t("Probe request") : t("Receipt check");
 
-/** What the private AI's data privacy rests on, as both the AI settings and the privacy notice say it. */
 export const aiPrivacy = (): string[] => [
   t("Your connection to the AI is end-to-end encrypted: no one but you can read what you and the AI exchange."),
   t("This privacy design rests on one assumption: that Intel's and NVIDIA's certificates are secure."),
@@ -33,7 +32,6 @@ export const aiPrivacy = (): string[] => [
   t("PhysiMind's servers cannot see reports, questions or answers."),
 ];
 
-/** The private AI settings: the key (verified before it is saved) and how data stays private. */
 export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: () => void }) {
   const [has, setHas] = useState<{ model: string } | null | undefined>(undefined);
   const [shared, setShared] = useState(false);

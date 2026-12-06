@@ -25,13 +25,6 @@ export interface SvcBridge {
   call(call: string, input: ValueMap): Promise<ValueMap>;
 }
 
-/**
- * A call through a source that has its description, checked against it on both sides (specs/svc.md "A Call"): an
- * input that does not follow `args` fails with `bad` before anything is sent, and an output that does not follow
- * `ret` fails with `broken`, since the source is wrong. So what reaches an app has the shape the description states,
- * whichever source answered, and the types an app is written against (app-kit CityServices) hold. A source without
- * its description, or a call the description does not have, is passed on as it is: the source answers for it.
- */
 export async function checkedCall(service: string, bridge: SvcBridge, call: string, input: ValueMap): Promise<ValueMap> {
   const d = bridge.description;
   const known = d !== undefined && Object.hasOwn(d.calls, call);
@@ -68,14 +61,6 @@ export interface ServiceStatus {
   active: string | undefined;
 }
 
-/**
- * Which source should provide a service, given the sources offering it now and
- * the person's choice. A choice holds: when the chosen source is not offering
- * the service, nothing provides it, the plugins that need it stop and report the
- * error (0127), and they start again when that source comes back. Without a
- * choice the city's source is used (0122); when the city has none and exactly
- * one source offers it, that one.
- */
 export function pick(sources: readonly Source[], chosen: string | undefined): string | undefined {
   if (chosen !== undefined) return sources.some((s) => s.id === chosen) ? chosen : undefined;
   const city = sources.find((s) => s.kind === "city");

@@ -2,7 +2,6 @@ import type { ProfileSetting, Stamp } from "./lib/health/db/sync.ts";
 import { BIRTH, ETHNICITIES, type Ethnicity } from "./lib/health/profile-values.ts";
 
 export interface Profile {
-  /** YYYY-MM */
   birth?: string;
   gender?: "Male" | "Female";
   ethnicity?: Ethnicity;
@@ -10,12 +9,8 @@ export interface Profile {
 
 export interface ProfileStore {
   get(): Promise<Profile>;
-  /** 合并进现有的；格式不对抛错 */
   set(patch: Profile): Promise<void>;
-  /** pol: the profile as LAN sync sends it (lan-sync §8), with its stamp; one set before sync existed travels at
-      set_at "0" and set_by "". Undefined when nothing was ever set */
   synced(): Promise<ProfileSetting | undefined>;
-  /** pol: takes the profile another device set later (sync's applySettings decided), whole, with its stamp */
   take(p: ProfileSetting): Promise<void>;
 }
 
@@ -23,7 +18,6 @@ const K = "profile";
 
 export const isComplete = (p: Profile): p is Required<Profile> => !!p.birth && !!p.gender && !!p.ethnicity;
 
-/** 按月算的周岁：生日那个月起就算过了 */
 export function ageOf(birth: string, now: number): number {
   const [y, m] = birth.split("-").map(Number);
   const d = new Date(now);

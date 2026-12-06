@@ -1,13 +1,11 @@
 import type { DbClient } from "./client.ts";
 
-/** BroadcastChannel 用到的部分；测试给一对假的 */
 export interface Channel {
   postMessage(m: unknown): void;
   onmessage: ((e: { data: unknown }) => void) | null;
   close(): void;
 }
 
-/** asking：问了，在等；waiting：对方在跑长事务，跑完会让；silent：没有回音 */
 export type TakeState = "idle" | "asking" | "waiting" | "silent";
 
 const SILENT_MS = 5_000;
@@ -18,7 +16,6 @@ const isMsg = (x: unknown): x is Msg =>
   !!x && typeof x === "object" && ["ask", "wait", "gone"].includes((x as { t?: unknown }).t as string);
 
 export interface Handoff {
-  /** 在这里使用：库没人占就直接开；占着就请对方让 */
   take(): Promise<void>;
   state(): TakeState;
   subscribe(fn: () => void): () => void;

@@ -29,10 +29,6 @@ function fourCC(view: DataView, offset: number): string {
   return ASCII.decode(new Uint8Array(view.buffer, view.byteOffset + offset, 4));
 }
 
-/**
- * Reads a RIFF WAV file directly (mono sum), with the markers a recorder wrote
- * into its `cue ` and `LIST/adtl/labl` chunks (Zoom, Tascam, TP-7 and others).
- */
 export function parseWavBytes(bytes: Uint8Array): DecodedSound | undefined {
   if (bytes.byteLength < 44) return undefined;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -110,7 +106,6 @@ export function parseWavBytes(bytes: Uint8Array): DecodedSound | undefined {
   return { sampleRate, samples: mono, durationMs: Math.round((frames / sampleRate) * 1000), peaks: computePeaks(mono, 240), cues };
 }
 
-/** `bins` peak values from 0 to 100. */
 export function computePeaks(samples: Float32Array, bins = 240): number[] {
   if (samples.length === 0 || bins <= 0) return [];
   const count = Math.min(bins, samples.length);
@@ -129,7 +124,6 @@ export function computePeaks(samples: Float32Array, bins = 240): number[] {
   return out;
 }
 
-/** Decodes a whole file at once with the browser's own decoder, as mono: for a browser without WebCodecs. */
 export async function decodeWithBrowser(bytes: Uint8Array): Promise<DecodedSound> {
   const Ctor = globalThis.AudioContext;
   if (typeof Ctor !== "function") throw new Error("This browser can’t read this type of audio.");
@@ -156,7 +150,6 @@ export async function decodeWithBrowser(bytes: Uint8Array): Promise<DecodedSound
   }
 }
 
-/** Linear resampling of mono sound. */
 export function resampleMono(samples: Float32Array, from: number, to: number): Float32Array {
   if (from === to || samples.length === 0) return samples;
   const ratio = from / to;
@@ -171,10 +164,6 @@ export function resampleMono(samples: Float32Array, from: number, to: number): F
   return out;
 }
 
-/**
- * How far `target` starts after `reference`, in ms, from the cross-correlation
- * of their 5 ms energy envelopes over the first two minutes (within ±10 s).
- */
 export function alignOffsetMs(reference: DecodedSound, target: DecodedSound, maxLagMs = 10_000): number {
   const rate = 200;
   const envelope = (x: DecodedSound): Float32Array => {
@@ -262,7 +251,6 @@ function filter(input: Float32Array, f: Biquad): Float32Array {
   return out;
 }
 
-/** Gated integrated loudness of mono sound in LUFS; -70 for silence. */
 export function integratedLufs(samples: Float32Array, rate: number): number {
   const [shelf, high] = kWeighting(rate);
   const k = filter(filter(samples, shelf), high);
@@ -292,7 +280,6 @@ export function integratedLufs(samples: Float32Array, rate: number): number {
   return loud(gated.reduce((a, b) => a + b, 0) / Math.max(1, gated.length));
 }
 
-/** The highest true peak in dBTP, estimated by 4× oversampling (BS.1770-4 annex 2). */
 export function truePeakDb(samples: Float32Array): number {
   const taps = 8;
   const phases = 4;
@@ -322,10 +309,6 @@ export function truePeakDb(samples: Float32Array): number {
   return peak <= 1e-9 ? -120 : 20 * Math.log10(peak);
 }
 
-/**
- * Brings sound to `targetLufs` and keeps its peaks under `ceilingDb` with a
- * look-ahead limiter. Works in place; returns what it measured before.
- */
 export function master(samples: Float32Array, rate: number, targetLufs: number, ceilingDb = -1): { before: number } {
   const before = integratedLufs(samples, rate);
   if (before <= -69) return { before };
@@ -360,10 +343,8 @@ export function master(samples: Float32Array, rate: number, targetLufs: number, 
   return { before };
 }
 
-/** The bitrate an MP3 or M4A episode is encoded at: speech in mono needs less than the same sound on two channels. */
 export const bitrateOf = (stereo: boolean): number => (stereo ? 128_000 : 96_000);
 
-/** What an exported file says about itself: its title, its cover, its chapters. */
 export interface FileTags {
   readonly title?: string;
   readonly cover?: { readonly bytes: Uint8Array; readonly mime: string };
@@ -401,10 +382,6 @@ function pictureFrame(cover: { readonly bytes: Uint8Array; readonly mime: string
   return frameOf("APIC", body);
 }
 
-/**
- * An ID3v2.3 tag as podcast players read it: `TIT2`, `APIC`, and a `CTOC` with one `CHAP` per chapter. Empty when
- * there is nothing to say.
- */
 export function id3Tag(tags: FileTags): Uint8Array {
   const frames: Uint8Array[] = [];
   if (tags.title) frames.push(textFrame("TIT2", tags.title));
@@ -455,7 +432,6 @@ export function id3Tag(tags: FileTags): Uint8Array {
   return tag;
 }
 
-/** 16-bit PCM WAV, mono or the same sound on both channels, with an optional `id3 ` chunk. */
 export function encodeWav(
   samples: Float32Array,
   rate: number,
@@ -509,11 +485,6 @@ export async function listInputs(): Promise<readonly AudioInputInfo[]> {
   }
 }
 
-/**
- * Records one track from a microphone, with the browser's echo cancelling,
- * noise suppression and gain control off (they colour speech), and the screen
- * kept on while it records.
- */
 export function createRecorder() {
   const state = cell<LiveRecorderState>({ active: false, elapsedMs: 0, levelDb: -60, marks: [] });
   let media: MediaRecorder | null = null;

@@ -4,7 +4,6 @@ import { compareCid, EMPTY_PATHS, entriesOf, latest, type Paths, type Unit } fro
 import type { RecordClient } from "@pol/device";
 import { type Header, randomKey, type ValueMap } from "@pol/zu";
 
-/** A demonstration type, until record types are designed: the one type this row signs. */
 export const NOTE_TYPE = "pol/note";
 
 interface Note {
@@ -16,7 +15,6 @@ interface Note {
 
 type Store = Pick<RecordClient, "query" | "write" | "refused" | "bodyOf">;
 
-/** Signs a note from `text` to the city; false, and nothing signed, when there is nothing but space. Throws as the store does. */
 export async function writeNote(store: Pick<Store, "write">, type: string, city: string, text: string): Promise<boolean> {
   const content = text.trim();
   if (content === "") return false;
@@ -24,7 +22,6 @@ export async function writeNote(store: Pick<Store, "write">, type: string, city:
   return true;
 }
 
-/** Every note `did` signed that this device holds, newest first. */
 export async function readNotes(store: Pick<Store, "query" | "refused" | "bodyOf">, type: string, did: string): Promise<Note[]> {
   const kept = await store.query({ by: did, type });
   const unkept = await Promise.all(
@@ -38,31 +35,22 @@ export async function readNotes(store: Pick<Store, "query" | "refused" | "bodyOf
   );
 }
 
-/** One note as the page lists it. */
 export interface NoteRow {
-  /** The record's key, which names the row. */
   readonly key: string;
-  /** What it says; undefined for a note with no text. */
   readonly text: string | undefined;
-  /** When it was signed, in milliseconds. */
   readonly at: number;
   readonly pending: boolean;
   readonly unkept: boolean;
 }
 
-/** 日志 as the page shows it. */
 export interface Notes {
-  /** The person whose notes these are; undefined with no identity on this device (or no store), and then there is no page. */
   readonly by: string | undefined;
-  /** False until this device's notes have been read for `by`. */
   readonly ready: boolean;
-  /** The person's notes, newest first. */
   readonly list: readonly NoteRow[];
 }
 
 export interface NotesModel {
   readonly sources: { readonly notes: Source<Notes> };
-  /** Signs a note to the city from `text`; false, and nothing signed, when there is nothing but space. Throws as the store does. */
   write(text: string): Promise<boolean>;
 }
 
@@ -94,7 +82,6 @@ interface FoldedNote extends NoteRow {
   readonly cid: string;
 }
 
-/** Pure order-invariant fold unit for local notes of `type`, newest first. */
 export function notesUnit(type = NOTE_TYPE): Unit<Paths<FoldedNote>, readonly FoldedNote[]> {
   return {
     key: "ui-notes.notes",
@@ -122,7 +109,6 @@ export function notesUnit(type = NOTE_TYPE): Unit<Paths<FoldedNote>, readonly Fo
   };
 }
 
-/** 日志's model, driven by `notesUnit` until `stop`. */
 export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
   const { store } = env;
   const notes = cell<Notes>({ by: store ? env.who() : undefined, ready: false, list: [] });

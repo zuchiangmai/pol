@@ -12,7 +12,6 @@ import { NotesPage } from "../src/notes-page.tsx";
 
 export const words: Words = { os: domain("os"), log: domain("log") };
 
-/** Where the page is, as the layout says it: the desktop's address unless `over` says. */
 export function at(over: Partial<PanelInfo> = {}): PanelInfo {
   return {
     activePanelId: null,
@@ -30,10 +29,8 @@ export function at(over: Partial<PanelInfo> = {}): PanelInfo {
   };
 }
 
-/** A page drawn into a box in the body; `root` unmounts it. */
 export interface Drawn {
   readonly box: HTMLElement;
-  /** Where it moved (`go`), and how many times its way back was pressed. */
   readonly went: string[];
   readonly factories: [string, unknown][];
   readonly backs: () => number;
@@ -70,7 +67,6 @@ export interface NotesShape {
   readonly info?: PanelInfo;
 }
 
-/** 日志's page with made-up notes, the store's draft in a cell its actions write. */
 export function drawNotes({ notes, write = async () => true, draft = cell({ draft: "" }), info = at() }: NotesShape): Drawn {
   return mount((went, back, factories) => (
     <NotesPage
@@ -94,7 +90,6 @@ export function drawNotes({ notes, write = async () => true, draft = cell({ draf
   ));
 }
 
-/** The page for an address that leads nowhere, at `info`, with the wait as `wait` says. */
 export function drawMissing(info: PanelInfo, wait: ReturnType<typeof cell<AppWait>> | AppWait): Drawn {
   return mount((went, back, factories) => (
     <MissingPage

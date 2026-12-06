@@ -39,11 +39,8 @@ import {
 
 export interface Person {
   readonly card: Item<CardRecord> | undefined;
-  /** Every version of the site/index, oldest first. */
   readonly indexes: Item<IndexRecord>[];
-  /** Every version of every page, by key. */
   readonly pages: Map<string, Item<PageRecord>[]>;
-  /** Latest personal curations by key. */
   readonly curations: Map<string, Item<CurationRecord>>;
 }
 
@@ -90,7 +87,6 @@ interface GardenHeld {
   readonly every: readonly HeldRecord[];
 }
 
-/** Pure order-invariant fold unit for the city's gardens, curations, and featured records; `gardenSlice` reads its view. */
 export function gardenUnit(city: string): Unit<GardenState, GardenHeld> {
   return {
     key: "garden.records",
@@ -126,10 +122,6 @@ export function gardenUnit(city: string): Unit<GardenState, GardenHeld> {
   };
 }
 
-/**
- * The city's gardens from what `gardenUnit` read (pure): `office` says who was a coordinator when, so a reserved
- * visa's garden counts what any coordinator wrote for it.
- */
 export function gardenSlice({ held, every }: GardenHeld, city: string, office: SeatOffice): GardenSlice {
   const v02 = v02FromHeld(held, city);
   const seats = seatsOf(held, city, office);
@@ -209,12 +201,10 @@ export function gardenSlice({ held, every }: GardenHeld, city: string, office: S
   return { people, names, featuredRecords, types, blobs, filesOf };
 }
 
-/** Pure order-invariant fold unit of city event records (`ev/*`) for Garden Studio hosted-event projection. */
 export function gardenEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
   return eventHeldUnit(city, "garden.events");
 }
 
-/** Pure order-invariant fold unit of public and private Archive materials (`arc/*`, `tape/take`) for Garden Studio. */
 export function gardenMaterialsUnit(city: string): Unit<Paths<HeldRecord>, ArchiveMaterialsFolded> {
   return archiveMaterialsUnit(city, "garden.materials");
 }

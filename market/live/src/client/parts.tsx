@@ -10,17 +10,14 @@ import { hemicycle, slotClass } from "./lib/seats.ts";
 
 type Run = (act: () => Promise<unknown>) => () => void;
 
-/** Makes the way to run an action: what it throws (in the person's words already) is said at the foot of the page. */
 export const runner =
   (toast: LiveProps["toast"]): Run =>
   (act) =>
   () =>
     void act().catch((x: unknown) => toast(x instanceof Error ? x.message : String(x), true));
 
-/** `at` on the event's clock; "" for a time that cannot be shown. */
 export const clockOf = (e: LiveEvent, at: number): string => (Number.isNaN(new Date(at).getTime()) ? "" : fmt.clock(at, e.tz));
 
-/** The seats as one dot a person, each block in its view's colour; `ring` circles the person's own seat. */
 export function SeatsSvg({
   placed,
   ring = false,
@@ -52,7 +49,6 @@ export function SeatsSvg({
   );
 }
 
-/** The small strip: how many lean to each view, and how many to none, now. */
 export function Mini({ placed }: { readonly placed: Placed }): ReactNode {
   return (
     <span style={{ display: "contents" }}>
@@ -73,11 +69,8 @@ interface Thread {
   readonly onQuote?: (() => void) | undefined;
 }
 
-/** The thought `a` answers among `shown` (the room's open thoughts by id): undefined when it answers none, null when that one is not shown. */
-/** Whether the person on this device wrote `a`, under their name or their blind seat in the room. */
 export const mineOf = (a: Thought, me: string): boolean => a.mine === true || (me !== "" && a.by === me);
 
-/** The name `a` is shown under: 匿名 when it came through a blind pass. */
 export function useWho(a: Thought | null, useName: LiveProps["useName"], t: T): string {
   const name = useName(a && !a.anon ? a.by : "");
   return a?.anon ? t("Anonymous") : (name ?? "");
@@ -86,7 +79,6 @@ export function useWho(a: Thought | null, useName: LiveProps["useName"], t: T): 
 export const quoteOf = (shown: ReadonlyMap<string, Thought>, a: Thought): Thought | null | undefined =>
   a.re === undefined ? undefined : (shown.get(a.re) ?? null);
 
-/** The thought another one answers, quoted above it: who wrote it and its first words; `onGo` takes the person to it. One no longer shown says so. */
 export function Quote({
   of,
   onGo,
@@ -120,7 +112,6 @@ export function Quote({
   );
 }
 
-/** The small marks beside a thought's writer: 发起人 on a host's, 你 on the person's own (`mine`), and 无关 or 重复 where those who moderate marked it. */
 export function Tags({ a, mine, t }: { readonly a: Thought; readonly mine: boolean; readonly t: T }): ReactNode {
   return (
     <>
@@ -137,7 +128,6 @@ export function Tags({ a, mine, t }: { readonly a: Thought; readonly mine: boole
   );
 }
 
-/** A thought's likes: the count, pressed to like it and again to take the like back; only the count on the person's own, and for one who may not like now (`still`). */
 export function Like({
   a,
   me,
@@ -171,7 +161,6 @@ export function Like({
   );
 }
 
-/** The menu of what those who moderate may do to a thought. */
 export function More({ items, t }: { readonly items: readonly MenuItem[]; readonly t: T }): ReactNode {
   return (
     <Menu
@@ -186,14 +175,12 @@ export function More({ items, t }: { readonly items: readonly MenuItem[]; readon
   );
 }
 
-/** What those who moderate do to thoughts from their menus: `pick` is the thought whose original they are picking ("" when not), `marksOf` a thought's menu, `pickOf` the way to choose a thought as that original. */
 export interface Marking {
   readonly pick: string;
   readonly marksOf: (a: Thought) => MenuItem[];
   readonly pickOf: (a: Thought) => (() => void) | undefined;
 }
 
-/** The marking of event `e`'s room for one who may mark now (`marking`), while they pick the original of `picking`. */
 export function markingOf(
   { e, mark, unmark, actions, t }: Pick<RoomProps, "e" | "mark" | "unmark" | "actions" | "t">,
   marking: boolean,
@@ -222,7 +209,6 @@ export function markingOf(
   };
 }
 
-/** Said while those who moderate pick the thought a repeat repeats, with the way to stop. */
 export function Picking({ onCancel, t }: { readonly onCancel: () => void; readonly t: T }): ReactNode {
   return (
     <div className="lv-picking" role="status">
@@ -234,15 +220,6 @@ export function Picking({ onCancel, t }: { readonly onCancel: () => void; readon
   );
 }
 
-/**
- * One thought as a post on the room's timeline: the writer's sigil, their name (with 发起人 for a host and 你 for the
- * person's own), the time it was written when `time` is given, the thought it answers, the words, and a row of actions
- * under them. The like is the count; pressed again it is taken back. The person's own carries only the count, as does
- * every thought for one who may not like now (`still`); who may like has 我有不同看法 on others' thoughts, to answer
- * them; those who moderate it have 隐藏 and the menu `marks`. A thought marked off the point
- * or a repeat says so in a quiet tag, a repeat quoting the thought it repeats (`same`). While those who moderate pick
- * what a repeat repeats, `onPick` chooses this one. `children` (the box to answer it) go under it all.
- */
 export function Slip({
   a,
   me,
@@ -354,10 +331,6 @@ const arcPath = (from: number, to: number): string => `M ${arcX(from)} ${arcY(fr
 
 const nameOf = (view: ViewDoc | null): Map<number, string> => new Map((view ? view.views : []).map((v) => [v.id, v.name]));
 
-/**
- * The room as a half ring: one band a view, as wide as the people who lean to it, the undecided in grey at the end, the
- * person's own band marked by a dot on its rim, and in the middle how many are placed.
- */
 export function Arc({ placed, view, t }: { readonly placed: Placed; readonly view: ViewDoc | null; readonly t: T }): ReactNode {
   const total = placed.total;
   if (!total) return null;
@@ -398,7 +371,6 @@ export function Arc({ placed, view, t }: { readonly placed: Placed; readonly vie
   );
 }
 
-/** The key under the half ring: each view's colour, name and how many lean to it (none too), the undecided last, the person's own marked 你. */
 export function Legend({ placed, view, t }: { readonly placed: Placed; readonly view: ViewDoc | null; readonly t: T }): ReactNode {
   const name = nameOf(view);
   const shown = placed.seats.filter((b) => b.n > 0 && b.key !== UNDECIDED);
@@ -423,10 +395,6 @@ export function Legend({ placed, view, t }: { readonly placed: Placed; readonly 
   );
 }
 
-/**
- * The city's line when it makes no summary of the room: said to those who live in the event's city; for one who sets
- * its keys, with the way to them, where the city's host runs the AI service that takes the key (`ai`).
- */
 export function Off({
   e,
   city,

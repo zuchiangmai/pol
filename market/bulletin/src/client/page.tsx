@@ -10,7 +10,6 @@ import "./bulletin.css";
 import type { BulletinStoreProps } from "./store.ts";
 import { startsAt } from "./time.ts";
 
-/** What 布告栏's registration hands its page (index.ts): the board, and the two actions. */
 export interface BulletinFace {
   readonly hooks: { readonly board: Source<Board> };
   readonly post: BulletinModel["post"];

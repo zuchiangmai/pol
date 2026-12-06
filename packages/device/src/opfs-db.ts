@@ -38,7 +38,6 @@ export interface OpfsLockManagerLike {
   ): Promise<unknown>;
 }
 
-/** Where the page hears that it is hidden into, frozen, or shown/resumed from lifecycle suspension. */
 export interface OpfsPageLike {
   readonly hidden?: boolean;
   addEventListener(
@@ -51,7 +50,6 @@ export interface OpfsPageLike {
   ): void;
 }
 
-/** Cross-tab coordination primitives shared by OPFS storage and per-city sync leader election. */
 export interface MultiTabCoordEnv {
   readonly dbName: string;
   readonly locks: OpfsLockManagerLike | undefined;
@@ -64,20 +62,12 @@ export interface OpfsEnv {
   readonly createWorker?: (() => OpfsWorkerLike) | undefined;
   readonly createChannel?: ((name: string) => OpfsChannelLike | undefined) | undefined;
   readonly page?: OpfsPageLike | undefined;
-  /** How long opening may go without a word of progress before it counts as failed. */
   readonly startMs?: number | undefined;
-  /** How long a follower waits for an initial `hello` reply before treating the lock holder as unresponsive. */
   readonly helloMs?: number | undefined;
-  /** How long a follower's request waits for a leader to answer it. */
   readonly rpcMs?: number | undefined;
-  /** Days the worker keeps IndexedDB after the move (idb-migrate.ts). */
   readonly keepIndexedDbDays?: number | undefined;
 }
 
-/**
- * Whether this page might keep records in OPFS SQLite. Only a dedicated worker can tell for sure
- * (`createSyncAccessHandle` is exposed there alone), so this says only that trying is worth it.
- */
 export function mayKeepOpfs(): boolean {
   return (
     typeof Worker === "function" &&
@@ -87,7 +77,6 @@ export function mayKeepOpfs(): boolean {
   );
 }
 
-/** Wraps browser `window` (`pagehide`/`pageshow`) and `document` (`freeze`/`resume`) into `OpfsPageLike`. */
 export function browserOpfsPage(): OpfsPageLike | undefined {
   if (typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined;
   const doc = typeof document !== "undefined" && typeof document.addEventListener === "function" ? document : undefined;
@@ -156,9 +145,7 @@ export class OpfsRecordDb implements PagedRecordDb {
   private readonly rpcMs: number;
   private readonly keepIndexedDbDays: number;
   private readonly leadsCell: Cell<boolean> = cell(false);
-  /** Reactive source reporting whether this tab currently owns the OPFS Leader Worker. */
   readonly leadsSource: Source<boolean> = this.leadsCell;
-  /** Cross-tab locks, channels, and lifecycle surface shared with per-city sync coordination. */
   readonly coordEnv: MultiTabCoordEnv;
 
   private phase: Phase = "electing";
@@ -246,12 +233,10 @@ export class OpfsRecordDb implements PagedRecordDb {
     this.started.catch(() => undefined);
   }
 
-  /** Resolves once requests are answered here (leader) or by a leader (follower); rejects when neither can be. */
   ready(): Promise<void> {
     return this.started;
   }
 
-  /** Whether this page's own worker has the database open now. */
   leads(): boolean {
     return this.leaderWorker !== undefined;
   }
@@ -970,7 +955,6 @@ export class OpfsRecordDb implements PagedRecordDb {
     });
   }
 
-  /** Gracefully flushes and closes the Worker VFS before releasing the cross-tab Web Lock. */
   closeAsync(): Promise<void> {
     if (this.closingWorker) return this.closingWorker;
     this.phase = "closed";

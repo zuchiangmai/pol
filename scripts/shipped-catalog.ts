@@ -73,7 +73,6 @@ async function readShippedApp(dir: string, cacheBust?: string): Promise<ShippedE
   };
 }
 
-/** Reads every built-in app under `market/` into deterministic precompiled `ShippedEntry` metadata. */
 export async function readShippedCatalog(marketRoot = DEFAULT_ROOT, cacheBust?: string): Promise<readonly ShippedEntry[]> {
   const entries = await readdir(marketRoot, { withFileTypes: true });
   const dirs = entries

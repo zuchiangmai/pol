@@ -12,7 +12,6 @@ interface ClaimEnv {
 
 type Claimed = "claimed" | "same" | "none" | "no-key";
 
-/** The alsoKnownAs with `handle` first: other handles under its domain (the old name) dropped, the rest kept after it. */
 export function claimed(alsoKnownAs: readonly string[], handle: string): string[] {
   const uri = `zu://${handle}`;
   const domain = handle.slice(handle.indexOf(".") + 1);
@@ -20,7 +19,6 @@ export function claimed(alsoKnownAs: readonly string[], handle: string): string[
   return [uri, ...alsoKnownAs.filter((aka) => aka !== uri && !ours(aka))];
 }
 
-/** Claims the person's handle in this city in their DID document, when this device can sign for it. */
 export async function claimHandle(env: ClaimEnv): Promise<Claimed> {
   const held = await env.load();
   if (!held?.rotation) return "no-key";

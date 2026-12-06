@@ -35,12 +35,10 @@ export const bundle = {
 const HEALTH_STANDALONE_PATH = /^\/health(?:\/|$)/;
 const CITY_KEPT_KEY = "pol.city";
 
-/** Whether `pathname` boots the standalone `profiles.health` fast-path without SES or city device kernel. */
 export function isHealthStandalonePath(pathname: string): boolean {
   return HEALTH_STANDALONE_PATH.test(pathname);
 }
 
-/** Reads the last seen city display name from storage without touching the network. */
 export function cachedCityLabel(storage: Pick<Storage, "getItem"> | undefined): string {
   try {
     const raw = storage?.getItem(CITY_KEPT_KEY);
@@ -53,7 +51,6 @@ export function cachedCityLabel(storage: Pick<Storage, "getItem"> | undefined): 
   }
 }
 
-/** Standalone page layer for `/health` without city device kernel, `ui-city`, or workshop compartments. */
 export const healthBundle = {
   source: "pol-health-page",
   patches: [

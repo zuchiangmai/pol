@@ -14,7 +14,6 @@ import {
 } from "./sqlite-aux.ts";
 import { isPermanentOpfsError } from "./wasm-sqlite.ts";
 
-/** One item as it is kept: only the type and key are in the clear. */
 export interface Sealed {
   readonly type: string;
   readonly key: string;
@@ -23,9 +22,7 @@ export interface Sealed {
 }
 
 export interface DataDb {
-  /** The space's key: the one kept, or `make`'s, which is then kept. */
   key(make: () => Promise<CryptoKey>): Promise<CryptoKey>;
-  /** Every item of the space. */
   load(): Promise<Sealed[]>;
   put(item: Sealed): Promise<void>;
   remove(type: string, key: string): Promise<void>;
@@ -84,7 +81,6 @@ interface DataKeyInfo {
   readonly keyFp: string;
 }
 
-/** IndexedDB, one database per space. A CryptoKey is kept there as the browser's own object: its bytes never reach the page. */
 export class IndexedDataDb implements DataDb {
   private readonly idb: IDBFactory;
   private readonly dbName: string;
@@ -199,7 +195,6 @@ export class IndexedDataDb implements DataDb {
     await finished(tx);
   }
 
-  /** Mirrors one OPFS `put` into IndexedDB (seeding `meta.key` + `key_fp`) unless `idb_dirty` marks newer degraded writes. */
   async mirrorPut(item: Sealed, keyInfo: DataKeyInfo): Promise<{ readonly dirty: boolean }> {
     const db = await this.getDb();
     const tx = db.transaction([META, ITEMS], "readwrite");
@@ -219,7 +214,6 @@ export class IndexedDataDb implements DataDb {
     return { dirty: false };
   }
 
-  /** Mirrors one OPFS `remove` into IndexedDB if it exists and `idb_dirty` is unset. */
   async mirrorRemove(type: string, key: string): Promise<{ readonly dirty: boolean }> {
     const db = await this.getExistingDb();
     if (!db) return { dirty: false };
@@ -235,7 +229,6 @@ export class IndexedDataDb implements DataDb {
     return { dirty: false };
   }
 
-  /** Drains and reconciles dirty degraded IndexedDB writes into OPFS before running stale-leader operations. */
   async takeDirtyIfPresent(
     space: string,
     getKeyInfo: () => Promise<DataKeyInfo>,
@@ -315,7 +308,6 @@ export class IndexedDataDb implements DataDb {
   }
 }
 
-/** OPFS WASM SQLite Worker-backed `DataDb` importing its 256-bit AES-GCM key as non-extractable `CryptoKey`. */
 export class OpfsDataDb implements DataDb {
   private readonly client: OpfsAuxClient;
   private keptKeyInfo: Promise<DataKeyInfo> | undefined;
@@ -339,7 +331,6 @@ export class OpfsDataDb implements DataDb {
     return this.client.leads();
   }
 
-  /** Imports and caches the Worker's 256-bit AES-GCM key alongside its SHA-256 fingerprint. */
   keyInfo(): Promise<DataKeyInfo> {
     this.keptKeyInfo ??= this.client
       .call<Uint8Array>("data.key")
@@ -375,7 +366,6 @@ export class OpfsDataDb implements DataDb {
     return this.client.call("data.remove", type, key);
   }
 
-  /** Atomically replaces all OPFS encrypted items during degraded-write reconciliation. */
   replace(items: readonly Sealed[]): Promise<void> {
     return this.client.call(
       "data.replace",
@@ -397,7 +387,6 @@ export class OpfsDataDb implements DataDb {
   }
 }
 
-/** Options for `openDataDb`, carrying the `DataService` AAD `space` and optional test overrides. */
 export interface OpenDataDbOptions {
   readonly space?: string | undefined;
   readonly opfs?: OpfsAuxEnv | undefined;
@@ -405,7 +394,6 @@ export interface OpenDataDbOptions {
   readonly indexedDb?: ((name: string) => DataDb) | undefined;
 }
 
-/** Opens the `DataDb` for `keep` ("auto", "opfs", "indexeddb", or "memory"), preferring OPFS SQLite on "auto". */
 export function openDataDb(
   keep: string,
   name: string,

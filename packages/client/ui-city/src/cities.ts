@@ -2,13 +2,9 @@ import type { FoundCity } from "./model.ts";
 
 export type { FoundCity };
 
-/** A city's site, as this device remembers it. */
 export interface KnownCity {
-  /** Its site, such as https://zuchiangmai.com. */
   readonly origin: string;
-  /** Its DID, as its host's pol-city says it. */
   readonly did: string;
-  /** Its name, as its host's pol-city says it; the site's host name while it says none. */
   readonly name: string;
 }
 
@@ -23,7 +19,6 @@ const isKnown = (x: unknown): x is KnownCity =>
   typeof (x as KnownCity).did === "string" &&
   typeof (x as KnownCity).name === "string";
 
-/** The cities this device remembers for this site, newest first. */
 export function knownCities(storage: Storage | undefined): KnownCity[] {
   try {
     const parsed: unknown = JSON.parse(storage?.getItem(KEPT) ?? "[]");
@@ -33,10 +28,6 @@ export function knownCities(storage: Storage | undefined): KnownCity[] {
   }
 }
 
-/**
- * The site an address a person typed names: `zuchiangmai.com`, `https://zuchiangmai.com/events`, `localhost:8993`.
- * Undefined when it names none. A bare host is https, except on this computer.
- */
 export function originOf(address: string): string | undefined {
   const text = address.trim();
   if (text === "" || /\s/.test(text)) return undefined;
@@ -51,7 +42,6 @@ export function originOf(address: string): string | undefined {
   }
 }
 
-/** What a site's host says of its city (pol-city): undefined when it answers no city in time. */
 export async function cityAtSite(origin: string, fetcher: typeof fetch = fetch): Promise<KnownCity | undefined> {
   const res = await fetcher(`${origin}/.well-known/pol-city`, { signal: AbortSignal.timeout(4000) }).catch(() => undefined);
   const body = res?.ok ? ((await res.json().catch(() => undefined)) as { did?: unknown; name?: unknown } | undefined) : undefined;
@@ -77,10 +67,6 @@ function foundOf(x: unknown): FoundCity | undefined {
   };
 }
 
-/**
- * The cities the city index finds for what a person typed, best first: undefined when it does not answer in time,
- * answers no list, or cannot be reached (offline). An answer that names no DID or no site of its own is dropped.
- */
 export async function searchCities(index: string, q: string, fetcher: typeof fetch = fetch): Promise<FoundCity[] | undefined> {
   try {
     const res = await fetcher(`${index}?q=${encodeURIComponent(q)}&limit=20`, { signal: AbortSignal.timeout(4000) });
@@ -94,7 +80,6 @@ export async function searchCities(index: string, q: string, fetcher: typeof fet
   }
 }
 
-/** The site a person came from, when the address says one (`?from=`); undefined otherwise. */
 export function cameFrom(search: string): string | undefined {
   const from = new URLSearchParams(search).get("from");
   return from ? originOf(from) : undefined;

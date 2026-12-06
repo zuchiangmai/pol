@@ -11,14 +11,11 @@ import { CATEGORY_ORDER, categoryOf, categoryTitle, serviceTitle, summaryOf, tit
 
 type Act = "install" | "open" | "view" | "blocked" | "none";
 
-/** One row of the list. */
 export interface Entry {
-  /** Its app's page, as address.ts's inWorkshop gives it. */
   readonly path: string;
   readonly id: string;
   readonly app: { readonly icon: string; readonly color: string };
   readonly name: string;
-  /** The line under the name; `tone` says it in the warning or error colour. */
   readonly sub: string;
   readonly tone?: "warn" | "err";
   readonly act: Act;
@@ -31,7 +28,6 @@ interface Entries {
 
 const flat = (sections: Entries["sections"]): Entries => ({ sections, all: sections.flatMap((s) => s.entries) });
 
-/** The rows of the tab shown, found by `search`: 浏览's in its sections, 已装's in one with no title. */
 export function useEntries(parts: Parts, tab: "browse" | "installed", search: string): Entries {
   const browse = useBrowseEntries(parts, tab === "browse" ? search : "");
   const installed = useInstalledEntries(parts, tab === "installed" ? search : "");
@@ -106,7 +102,6 @@ function useInstalledEntries({ useMarket, useDevice, useCities, say, t }: Parts,
   return flat([{ title: "", entries: shown.map(entry) }]);
 }
 
-/** The search over the list and the two tabs under it. 已装 counts the rows its list shows, not the apps it hides. */
 export function ListHead({
   tab,
   search,
@@ -154,7 +149,6 @@ export function ListHead({
   );
 }
 
-/** The rows of the tab shown, in their sections; what to say when there are none. */
 export function List({
   tab,
   entries,

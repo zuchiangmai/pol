@@ -88,14 +88,11 @@ import {
 import { hasControls } from "./select.ts";
 import { eventFormsUnit, eventsProofUnit, eventsUnit } from "./units.ts";
 
-/** The city's services 活动 can do without: link cards, place suggestions, Social Layer. */
 export const OPTIONAL = ["svc.link", "svc.geo", "svc.sola"] as const;
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "pod" | "data" | "files" | "keys", (typeof OPTIONAL)[number]>;
 
-/** Where this device keeps the page's choices and what the person has seen (`ctx.pod` device tables). */
 export const PREF = "events/pref";
 export const MARKS = "events/marks";
-/** Where this device keeps a form's draft while the person installs an app in the workshop. */
 export const DRAFT = "events/draft";
 
 const PrefTable = defineTable({
@@ -224,10 +221,6 @@ function resolveSpace(body: EventBody, fields: EvFields, base: EventBody | undef
   return next;
 }
 
-/**
- * The record body for these fields over `base` (the event as it is now, or nothing for a new one). `file` is the
- * picture `fields.cover` names, when it is a file pol keeps: it is written as the cover file; another id is V0.2's.
- */
 export function bodyFor(fields: EvFields, base: EventBody | undefined, now: number, file?: FileRef): EventBody {
   const start = fields.start ?? base?.start ?? now;
   const title = clip((fields.title ?? base?.title ?? "").trim(), TITLE_MAX);
@@ -510,7 +503,6 @@ function changedRules(e: Ev, rules: Rules): EvFields {
 const liveRecordFor = (e: Ev, on: boolean): boolean =>
   e.capabilities.live.enabled !== on || (on && e.capabilities.live.source !== "record");
 
-/** Builds both the `EventsModel` and the shared read-only `domain.events` calendar source from one projection slice. */
 export function eventsBundleOf(ctx: Ctx): {
   readonly model: EventsModel;
   readonly calendar: Source<DomainCalendarSnap>;

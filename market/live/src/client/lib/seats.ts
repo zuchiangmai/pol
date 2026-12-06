@@ -9,7 +9,6 @@ interface Hemicycle {
   readonly seats: readonly { readonly x: number; readonly y: number }[];
 }
 
-/** `n` seats in rows of a half circle. */
 export function hemicycle(n: number): Hemicycle {
   const N = Math.max(0, Math.floor(n));
   const cx = W / 2;
@@ -45,5 +44,4 @@ export function hemicycle(n: number): Hemicycle {
   return { w: W, h: H, r: tight * 0.39, seats: seats.map((s) => ({ x: s.x, y: s.y })) };
 }
 
-/** The class of a block of seats or of a view: its colour slot (live.css s0…s4), else undecided. */
 export const slotClass = (slot: number): string => (slot >= 0 && slot <= 4 ? `s${slot}` : "u");

@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-/** A box that takes no room, around an icon or a sigil. */
 export function Raw({ children }: { readonly children: ReactNode }): ReactNode {
   return <span style={{ display: "contents" }}>{children}</span>;
 }

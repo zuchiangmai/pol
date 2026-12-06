@@ -10,19 +10,13 @@ export interface ShotRequest {
   url: string;
   width: number;
   height: number;
-  /** The whole page, down to `fullMax` pixels, instead of the viewport. */
   full: boolean;
   fullMax: number;
   format: Format;
-  /** 1 to 100, for jpeg and webp. */
   quality: number;
-  /** The gate, `127.0.0.1:<port>`: the browser's only way out. */
   proxy: string;
-  /** How long to wait for the page's load event before the picture is taken anyway. */
   loadMs: number;
-  /** How long to wait after the load event, for late pictures and fonts. */
   settleMs: number;
-  /** Aborted when the shot runs out of time: the browser is killed. */
   signal: AbortSignal;
 }
 
@@ -34,15 +28,12 @@ interface Picture {
   url: string;
 }
 
-/** Who takes the picture. Throws ShotFailed when the page cannot be shown. */
 export interface Browser {
   shoot(req: ShotRequest): Promise<Picture>;
 }
 
-/** The page could not be shown: it failed to load, answered an error, or the browser failed. */
 export class ShotFailed extends Error {
   override name = "ShotFailed";
-  /** The browser itself failed (did not start, stopped, gave nothing), not the page. */
   readonly broken: boolean;
   constructor(text: string, broken = false) {
     super(text);
@@ -54,7 +45,6 @@ const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l
 
 const MIME: Record<Format, string> = { jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
 
-/** The browser's command line for one shot. */
 export function chromeArgs(opts: { profile: string; proxy: string; width: number; height: number; sandbox: boolean }): string[] {
   return [
     "--headless",
@@ -204,7 +194,6 @@ function kill(child: ChildProcess): void {
   }
 }
 
-/** The command line of the start check (`tried`): about:blank printed and the browser gone, with no way out. */
 export function triedArgs(opts: { profile: string; sandbox: boolean }): string[] {
   return [
     "--headless",
@@ -224,11 +213,6 @@ export function triedArgs(opts: { profile: string; sandbox: boolean }): string[]
   ];
 }
 
-/**
- * Starts the browser at `path` once, as a shot starts it (its sandbox as the row says, the same bare environment),
- * and has it print about:blank: resolves when it did, rejects with a sentence that says why it did not (a library
- * missing, no user namespaces for the sandbox, not a browser) when it does not within `timeoutMs`.
- */
 export async function tried(opts: { path: string; sandbox: boolean; timeoutMs: number }): Promise<void> {
   const profile = mkdtempSync(join(tmpdir(), "pol-shot-try-"));
   try {
@@ -270,7 +254,6 @@ export async function tried(opts: { path: string; sandbox: boolean; timeoutMs: n
   }
 }
 
-/** A Browser that starts `path` for each shot. */
 export function chrome(opts: { path: string; sandbox: boolean }): Browser {
   return {
     async shoot(req) {

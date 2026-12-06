@@ -361,7 +361,6 @@ function isRelevant(type: string): boolean {
   return RELEVANT.has(type) || type.startsWith("ev/") || type.startsWith("arc/") || type.startsWith("tape/") || type.startsWith("site/");
 }
 
-/** Pure order-invariant fold unit for plaza's city records. */
 export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Paths<HeldRecord>, PlazaSlice> {
   return {
     key: "plaza.records",

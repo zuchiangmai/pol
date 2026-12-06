@@ -13,7 +13,6 @@ export const THEME: Readonly<Record<string, Theme>> = {
   polis: { bg: "#f2efe8", ink: "#14202b", accent: "#c8643c", font: "song" },
 };
 
-/** Themes taken out (V0.2 #218): a draft or version that used one reads as polis. */
 export const RETIRED: ReadonlySet<string> = new Set(["poster", "terminal", "brutalist", "zine", "neon", "slides"]);
 export const FONTS: ReadonlySet<string> = new Set(["hei", "song", "kai", "mono"]);
 
@@ -32,7 +31,6 @@ const readable = (bg: string): string => (contrast(bg, "#000000") >= contrast(bg
 
 const themeOf = (id: string): Theme => THEME[id] ?? (THEME.paper as Theme);
 
-/** The person's colours, cleaned: bad ones dropped, unreadable text made black or white, those equal to the theme's left out. */
 export function cleanColors(colors: unknown, themeId: string): Record<string, string> | null {
   if (!colors || typeof colors !== "object") return null;
   const given = colors as Record<string, unknown>;

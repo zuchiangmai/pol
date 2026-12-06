@@ -77,7 +77,6 @@ import { VERSION } from "./version.ts";
 
 export { type HeldRecord, parseRecordCursor, type RecordQuery, recordCursor, type WriteInput } from "@pol/contract/records";
 
-/** Kernel-only read-only diagnostic snapshot of `RecordClient` (contains zero secrets or record bodies). */
 export interface RecordClientInspect {
   readonly dbName: string;
   readonly backend: Backend | "opening";
@@ -110,29 +109,16 @@ declare module "cordis" {
 }
 
 export interface RecordsConfig {
-  /** The did:zu directory, for checking signatures. */
   readonly directory: string;
   readonly dev: boolean;
-  /**
-   * Where records are kept between visits: "auto" (SQLite on OPFS in a worker where the browser has it, else
-   * IndexedDB, else memory: record-db.ts `chooseRecordDb`), "opfs", "indexeddb" or "memory".
-   */
   readonly keep: string;
-  /** The name of the database on this device. */
   readonly name: string;
-  /** How long the device's DID resolver uses what it read (did-cache.ts); the row's Config fills it in. */
   readonly did?: DidCacheConfig;
-  /** How long SQLite on OPFS may take to open, without a word of progress, before IndexedDB is used instead (ms). */
   readonly opfsStartMs?: number;
-  /** Days IndexedDB is kept after its records were moved to SQLite on OPFS (idb-migrate.ts); 0 keeps it. */
   readonly keepIndexedDbDays?: number;
-  /** How many bodies are held in memory at most; the others are read from the database again when asked for. */
   readonly bodiesHeld?: number;
-  /** How many workers check the signatures of records that arrive; 0 checks them on the page's thread. */
   readonly verifyWorkers?: number;
-  /** Days a set may go unread on this device before it is no longer kept in line with the host; 0 keeps every set. */
   readonly idleSetDays?: number;
-  /** Days the public copy of a city a visitor's page showed (`pol-records:pub:<city>`) is kept unopened; 0 keeps it. */
   readonly publicCacheDays?: number;
 }
 
@@ -146,30 +132,19 @@ const TUNED = {
 } as const;
 type Tuned = { readonly [K in keyof typeof TUNED]: number };
 
-/** Whether what is written on this device and not on the host yet may be lost (RecordClient `keeping`). */
 export interface Keeping {
-  /** Whether the browser says it keeps this origin's storage (`navigator.storage.persisted()`); undefined where it cannot say. */
   readonly persisted: boolean | undefined;
-  /** Records written here that the host does not have yet. */
   readonly unsentRecords: number;
-  /** Files kept here that the host does not have yet. */
   readonly unsentFiles: number;
-  /** Something waits for the host, and the browser does not say it keeps the storage: it may clear it, and that with it. */
   readonly atRisk: boolean;
-  /** Where the records are kept. */
   readonly backend: Backend | undefined;
 }
 
-/** A record that came from somewhere else, with its body when that came along. */
 export interface Arrival {
   readonly header: Header;
   readonly body?: ValueMap;
 }
 
-/**
- * What became of an arrival: "kept" when it is new here, "held" when it was here already, "bad" when it does not
- * check, "later" when its signer's keys cannot be read now, so that it has to be asked for again.
- */
 export type Taken = "kept" | "held" | "bad" | "later";
 
 export class RecordError extends Error {
@@ -188,11 +163,6 @@ export class RecordError extends Error {
   }
 }
 
-/**
- * One held record, as the store keeps it in memory: what its header says, as the database keeps it beside the
- * header's bytes, so that it is matched and ordered without reading them. The header and the CID are read when
- * they are first asked for.
- */
 export class Entry {
   readonly id: string;
   readonly by: string;
@@ -200,7 +170,6 @@ export class Entry {
   readonly key: string;
   readonly to: string | undefined;
   readonly at: number | bigint;
-  /** The CID of its body as a string; undefined for a removal. */
   readonly bodyId: string | undefined;
   delivery: string | undefined;
   queued: number | undefined;
@@ -223,12 +192,10 @@ export class Entry {
     this.named = cid;
   }
 
-  /** A record as the database kept it. */
   static kept(row: StoredRecord): Entry {
     return new Entry(row, undefined, undefined);
   }
 
-  /** A record that has just been checked or signed here. */
   static fresh(cid: Cid, header: Header, delivery: string | undefined, queued: number | undefined): Entry {
     const row = { cid: cid.toString(), header: EMPTY, ...columnsOf(header), ...(delivery === undefined ? {} : { delivery }) };
     return new Entry(queued === undefined ? row : { ...row, queued }, header, cid);
@@ -247,7 +214,6 @@ export class Entry {
     return this.named;
   }
 
-  /** As the database keeps it. */
   stored(): StoredRecord {
     this.bytes ??= encode(this.header);
     return {

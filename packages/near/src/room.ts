@@ -144,20 +144,10 @@ function format6(groups: readonly number[]): string {
   return `${hex.slice(0, best).join(":")}::${hex.slice(best + bestLength).join(":")}`;
 }
 
-/** Whether an address is the machine's own: only the relay on this machine may ask `_access`. */
 export function isLoopback(address: string): boolean {
   return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
 }
 
-/**
- * Which network a request came from, as a fingerprint (V0.2's `net_of`):
- * private, loopback and link-local addresses are all one network ("lan");
- * an IPv6 address counts by its first `v6` bits; an IPv4 address by itself.
- * X-Forwarded-For is believed only when the direct peer is loopback or
- * private, that is a proxy on this machine or its network, and then only its
- * last entry, the one the proxy wrote: the entries before it are the
- * client's to write. Undefined when the address cannot be read.
- */
 export function netOf(direct: string, forwarded: string, v6 = 64): string | undefined {
   const peer = parseAddress(direct);
   const viaProxy = peer !== undefined && isPrivate(peer);
@@ -178,7 +168,6 @@ export function netOf(direct: string, forwarded: string, v6 = 64): string | unde
 
 const B32 = "0123456789bcdefghjkmnpqrstuvwxyz";
 
-/** A geohash cell: 7 characters, about 150 metres a side. */
 export const CELL = /^[0-9b-hjkmnp-z]{7}$/;
 
 function cellBox(cell: string): { lat: [number, number]; lng: [number, number] } {
@@ -224,7 +213,6 @@ function cellOf(lat: number, lng: number, length: number): string {
   return out;
 }
 
-/** A cell and the 8 around it; none past a pole, and around the date line the other side. */
 export function cellsAround(cell: string): Set<string> {
   const box = cellBox(cell);
   const lat = (box.lat[0] + box.lat[1]) / 2;
@@ -243,9 +231,7 @@ export function cellsAround(cell: string): Set<string> {
   return out;
 }
 
-/** The type of a card's record. */
 export const NEAR_CARD_TYPE = "near/card";
-/** How far a card's `at` may be from the host's clock: a card is made when its device opens the room. */
 export const NEAR_CARD_SKEW_MS = 10 * 60_000;
 const VERIFIED_MS = 60_000;
 
@@ -256,7 +242,6 @@ export function isEndpoint(value: unknown): value is string {
   return typeof value === "string" && HEX64.test(value);
 }
 
-/** What a card says: the iroh endpoint this device listens on now, what it opened the room for, and a name to show. */
 export interface NearCardBody {
   readonly endpoint: string;
   readonly role: "take" | "give";
@@ -264,7 +249,6 @@ export interface NearCardBody {
   readonly name: string;
 }
 
-/** A card as devices post it and the room hands it on: the record's header in DRISL, base64url, and its body. */
 export interface NearCard {
   readonly header: string;
   readonly body: NearCardBody;
@@ -272,7 +256,6 @@ export interface NearCard {
 
 export class CardError extends Error {
   override name = "CardError";
-  /** "bad": the card is wrong; "busy": the signer's keys could not be read now. */
   readonly word: "bad" | "busy";
   constructor(word: "bad" | "busy", message: string) {
     super(message);
@@ -303,23 +286,13 @@ function readBody(value: unknown): NearCardBody {
 }
 
 export interface CardCheckOptions {
-  /** The city this host operates: a card is addressed to it. */
   readonly city: string;
-  /** Whose keys are whose: the host's DID resolver. */
   readonly keys: Pick<KeyResolver, "isKeyOf">;
-  /** Accept did:web:localhost, for tests and development. */
   readonly dev?: boolean;
-  /** Most cards remembered as verified. */
   readonly maxRemembered?: number;
   readonly now?: () => number;
 }
 
-/**
- * Verifies a card as specs/record.md verifies a record, and what makes it a
- * card for this room: type near/card, addressed to this city, keyed by the
- * endpoint its body names, the body the one the header names, and signed
- * within NEAR_CARD_SKEW_MS of now. A card is never kept as a record.
- */
 export class CardCheck {
   private readonly verified = new Map<string, number>();
   private readonly options: CardCheckOptions;
@@ -330,7 +303,6 @@ export class CardCheck {
     this.now = options.now ?? Date.now;
   }
 
-  /** The card, and the CID of its record; throws CardError. */
   async check(value: unknown): Promise<{ card: NearCard; id: string }> {
     if (!plain(value) || !hasOnly(value, ["header", "body"]) || typeof value.header !== "string") {
       throw new CardError("bad", "a card is { header, body }");
@@ -386,59 +358,38 @@ export class CardCheck {
 
 export type How = "net" | "geo";
 
-/** A word passed from one device to another to open a WebRTC data channel: { from, offer | answer | ice }. */
 export type NearMail = Record<string, unknown>;
 
-/** A device another sees, as the room hands it on. */
 export interface NearPeerOut {
   readonly card: NearCard;
   readonly how: How;
 }
 
 export interface NearList {
-  /** False when the endpoint asked about is not held: post the card again. */
   readonly here: boolean;
-  /** The list's fingerprint; asking with it waits until the list changes. */
   readonly v: string;
   readonly peers: readonly NearPeerOut[];
-  /** Taken: each word is answered once. */
   readonly msgs: readonly NearMail[];
 }
 
-/** What changed in what one device sees, since the `v` it asked with. */
 export interface NearChanges {
-  /** False when the endpoint asked about is not held: post the card again. */
   readonly here: boolean;
-  /** Up to which change this answer tells: the next ask names it. */
   readonly v: string;
-  /** The list starts over: what was listed before goes, and `add` begins the new one. */
   readonly full?: true;
-  /** Devices newly seen, or seen with a new card or in another way. */
   readonly add: readonly NearPeerOut[];
-  /** Devices no longer seen. */
   readonly gone: readonly string[];
-  /** More changes wait: ask again at once. */
   readonly more?: true;
-  /** Taken: each word is answered once. */
   readonly msgs: readonly NearMail[];
 }
 
 export interface NearLimits {
-  /** An endpoint not asked about for this long is gone. */
   readonly ttlMs: number;
-  /** How long a list waits for a change. */
   readonly waitMs: number;
-  /** Most endpoints held at once. */
   readonly maxEndpoints: number;
-  /** Most words waiting for one endpoint; the oldest go first. */
   readonly mailPerEndpoint: number;
-  /** Most bytes of words waiting for all endpoints together. */
   readonly maxMailTotalBytes: number;
-  /** Most devices with one topic and code on one network, who all see one another; beyond, a new card is refused. Default 256. */
   readonly maxPerNet?: number;
-  /** Most devices one answer of changes carries; the rest follow at once. Default 64. */
   readonly pagePeers?: number;
-  /** Most bytes of cards one answer carries, a card at least. Default 256 KiB. */
   readonly maxAnswerBytes?: number;
 }
 
@@ -488,7 +439,6 @@ function index(map: Map<string, Set<string>>, key: string, endpoint: string, add
   }
 }
 
-/** Who sees whom, and the mailbox; in memory only. */
 export class NearRoom {
   private readonly held = new Map<string, Held>();
   private readonly seenOrder = new Map<string, number>();
@@ -508,21 +458,15 @@ export class NearRoom {
     this.now = now;
   }
 
-  /** The endpoints held now. */
   get size(): number {
     return this.held.size;
   }
 
-  /** Whether an endpoint is held now. */
   has(endpoint: string): boolean {
     this.sweep();
     return this.held.has(endpoint);
   }
 
-  /**
-   * Holds a verified card, or changes the code and cell it is held with; "full" when no more endpoints may be held,
-   * "crowded" when as many devices as may see one another on that network already do.
-   */
   hold(card: NearCard, id: string, net: string, code: string, cell: string): "ok" | "full" | "crowded" {
     this.sweep();
     const endpoint = card.body.endpoint;
@@ -550,12 +494,10 @@ export class NearRoom {
     return "ok";
   }
 
-  /** The device left: its card and its mail go. */
   bye(endpoint: string): void {
     if (this.held.has(endpoint)) this.drop(endpoint);
   }
 
-  /** Puts a word in `to`'s mailbox: "ok"; "none" when the two do not see each other; "full" when the room holds too much mail. */
   send(to: string, msg: NearMail, size: number): "ok" | "none" | "full" {
     this.sweep();
     const from = this.held.get(String(msg.from));
@@ -572,12 +514,6 @@ export class NearRoom {
     return "ok";
   }
 
-  /**
-   * The whole list `me` sees and the words waiting for it, as devices asked before there were changes (`changes`).
-   * Asking renews `me` and records the network it asks from now. With `since` the fingerprint of the list as it is
-   * now and no mail, it waits up to `waitMs` for either to change. Undefined when `signal` says nobody is waiting
-   * for the answer any more; the mail then stays for the next ask.
-   */
   async list(me: string, since: string, net: string, signal?: AbortSignal): Promise<NearList | undefined> {
     const absent: NearList = { here: false, v: "", peers: [], msgs: [] };
     return this.ask(me, net, signal, absent, (mine, last) => {
@@ -598,11 +534,6 @@ export class NearRoom {
     });
   }
 
-  /**
-   * What changed in the list `me` sees since `since` (the `v` of the last answer it took), and the words waiting
-   * for it. Asking renews `me` and records the network it asks from now. With nothing changed and no mail, it waits
-   * up to `waitMs`. Undefined when `signal` says nobody is waiting for the answer any more; the mail then stays.
-   */
   async changes(me: string, since: string, net: string, signal?: AbortSignal): Promise<NearChanges | undefined> {
     let full = false;
     let first = true;
@@ -656,7 +587,6 @@ export class NearRoom {
     });
   }
 
-  /** Drops the endpoints not asked about for `ttlMs`; one with a list waiting counts as asking. */
   sweep(): void {
     const now = this.now();
     for (const [endpoint, seen] of this.seenOrder) {
@@ -666,7 +596,6 @@ export class NearRoom {
     }
   }
 
-  /** Every waiting list answers now; used when the plugin unloads. */
   close(): void {
     this.closed = true;
     for (const set of [...this.waiting.values()]) for (const w of [...set]) w.wake();

@@ -5,19 +5,15 @@ import { TreeView } from "../../src/tree/index.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-/** A page with an app's tree drawn on it. */
 export interface Page {
   readonly box: HTMLElement;
-  /** Does what the person does, then waits for what it set going: the callback, and the redraw after it. */
   act(fn: () => unknown): Promise<void>;
-  /** The app asks to be drawn again (slots.refresh): the shell draws its tree anew. */
   redraw(): Promise<void>;
   close(): void;
 }
 
 export interface Renderer {
   readonly name: string;
-  /** Draws `tree()` into a box on the page, and again after each callback; what a callback throws goes to `report`. */
   open(tree: () => View, report?: (err: unknown) => void): Promise<Page>;
 }
 
@@ -59,7 +55,6 @@ export const react: Renderer = {
 
 export const RENDERERS: readonly Renderer[] = [react];
 
-/** What TreeView draws for a tree (see `shown`); what it throws as it renders is thrown here. */
 export async function shownByReact(view: View): Promise<string> {
   const box = document.createElement("div");
   document.body.append(box);
@@ -81,10 +76,6 @@ const fields = (box: Element): (HTMLInputElement | HTMLTextAreaElement | HTMLSel
   ...box.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input, textarea, select"),
 ];
 
-/**
- * What a box shows, the same however it was drawn: its HTML with each element's attributes in one order (the DOM
- * renderer sets them in the app's order, React in its own), and the state of each field, which is not markup.
- */
 export function shown(box: Element): string {
   const copy = box.cloneNode(true) as Element;
   for (const el of [copy, ...copy.querySelectorAll("*")]) {

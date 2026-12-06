@@ -20,7 +20,6 @@ export class RandomService extends Service implements AppFacing, AppRandom {
     super(ctx, "random");
   }
 
-  /** `count` bytes from the platform's generator, 1 to 64. */
   bytes(count: number): Uint8Array {
     if (!Number.isInteger(count) || count < 1 || count > MAX) throw new RangeError(`random.bytes takes 1 to ${MAX}`);
     return crypto.getRandomValues(new Uint8Array(count));

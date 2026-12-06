@@ -5,30 +5,22 @@ import type { StoredFile } from "./file-db.ts";
 import { opfsRecordSubdir, purgeOpfsRecordDb } from "./idb-migrate.ts";
 import type { SqlDriver, SqlStatement } from "./sqlite-core.ts";
 
-/** Root OPFS directory holding auxiliary WASM SQLite databases (`files`, `data`, `did`, `keys`). */
 export const OPFS_AUX_ROOT = "pol-sqlite";
 
-/** Default database name for the device's OPFS SQLite multi-account keyring. */
 export const KEYRING_DB = "pol-keys";
 
-/** Legacy IndexedDB database name holding the `"keys"` object store. */
 export const LEGACY_KEYRING_IDB = "pol";
 
-/** Key in the IndexedDB `"keys"` fallback store marking un-reconciled degraded writes (`"1"`). */
 export const IDB_DIRTY_KEY = "idb_dirty";
 
-/** Key in the IndexedDB `"meta"` store holding the SHA-256 fingerprint of the OPFS `DataDb` AES-GCM raw key. */
 export const IDB_DATA_KEY_FP = "key_fp";
 
-/** Sentinel `cid` record key in the IndexedDB `"files"` store marking un-reconciled degraded file mutations. */
 export const IDB_FILE_DIRTY_CID = "__idb_dirty__";
 
-/** Maps an OPFS keyring `dbName` to its sibling IndexedDB fallback/mirror database name. */
 export function idbKeyringName(dbName: string): string {
   return dbName === KEYRING_DB ? LEGACY_KEYRING_IDB : `${LEGACY_KEYRING_IDB}:${dbName}`;
 }
 
-/** Retention window in milliseconds before stale cached DID resolutions are pruned on open. */
 export const DID_DROP_AFTER_MS = 30 * 24 * 60 * 60_000;
 
 const MOVED_KEY = "idb_moved";
@@ -36,17 +28,14 @@ const MOVED_TEXT = "1";
 const MOVED_BLOB = Uint8Array.of(49);
 const FILE_LOT = 250;
 
-/** Auxiliary database store kind managed by the shared OPFS SQLite Worker engine. */
 export type AuxKind = "files" | "data" | "did" | "keys";
 
-/** Initialization parameters sent to the auxiliary OPFS SQLite Worker. */
 export interface AuxInit {
   readonly kind: AuxKind;
   readonly dbName: string;
   readonly space?: string | undefined;
 }
 
-/** RPC operation names supported by the auxiliary OPFS SQLite Worker. */
 export type AuxOp =
   | "files.load"
   | "files.put"
@@ -69,7 +58,6 @@ export type AuxOp =
   | "keys.batch"
   | "keys.replace";
 
-/** One IndexedDB file entry and optional blob bytes reconciled into `SqliteFilesCore`. */
 export interface ReconcileFileInput {
   readonly file: StoredFile;
   readonly bytes?: Uint8Array | undefined;
@@ -89,13 +77,11 @@ function asOptionalBytes(val: unknown): Uint8Array | undefined {
   return undefined;
 }
 
-/** Decodes a collision-free OPFS subdirectory name produced by `opfsRecordSubdir` back into its `dbName`. */
 export function decodeOpfsSubdir(subdir: string): string {
   if (subdir === "default") return "";
   return subdir.replace(/_([0-9a-f]{2})/gi, (_m, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
 }
 
-/** True when `dbName` is an account-scoped Pod store owned by `did` (excluding standalone `health` spaces). */
 export function belongsToAccount(dbName: string, did: string): boolean {
   if (did === "" || dbName === `pol-data:${did}:health` || dbName.startsWith("pol-data:device:")) return false;
   return (
@@ -106,7 +92,6 @@ export function belongsToAccount(dbName: string, did: string): boolean {
   );
 }
 
-/** Extracts the owning account DID from an account-scoped `dbName`, or `undefined` for device/public stores. */
 export function accountOwnerOfDb(dbName: string): string | undefined {
   if (dbName.startsWith("pol-files:did:")) return dbName.slice("pol-files:".length);
   if (dbName.startsWith("pol-records:did:")) return dbName.slice("pol-records:".length);
@@ -117,7 +102,6 @@ export function accountOwnerOfDb(dbName: string): string | undefined {
   return undefined;
 }
 
-/** Deletes `/pol-sqlite/<subdir>` for `dbName` when the caller already holds `pol-opfs-lock:<dbName>`. */
 export async function removeOpfsAuxDir(dbName: string): Promise<void> {
   const getDir = globalThis.navigator?.storage?.getDirectory;
   if (typeof getDir !== "function") return;
@@ -128,7 +112,6 @@ export async function removeOpfsAuxDir(dbName: string): Promise<void> {
   } catch {}
 }
 
-/** Acquires `pol-opfs-lock:<dbName>` (up to `waitMs`) and deletes `/pol-sqlite/<subdir>` for `dbName`. */
 export async function purgeOpfsAuxDb(dbName: string, waitMs = 5_000): Promise<void> {
   if (typeof globalThis.navigator?.storage?.getDirectory !== "function") return;
   const remove = (): Promise<void> => removeOpfsAuxDir(dbName);
@@ -145,7 +128,6 @@ export async function purgeOpfsAuxDb(dbName: string, waitMs = 5_000): Promise<vo
   }
 }
 
-/** Deletes all OPFS directories (`/pol-records` and `/pol-sqlite`) belonging to `did`, leaving `health` untouched. */
 export async function purgeOpfsAccountStores(did: string, waitMs = 5_000): Promise<void> {
   if (did === "") return;
   await purgeOpfsRecordDb(`pol-records:${did}`, waitMs);
@@ -203,7 +185,6 @@ class StmtCache {
   }
 }
 
-/** SQLite storage core backing `OpfsFileDb` (`meta` + `files` tables). */
 export class SqliteFilesCore {
   private readonly sql: StmtCache;
 
@@ -292,7 +273,6 @@ export class SqliteFilesCore {
 
 const dataItemId = (type: string, key: string): string => `${type}\u0000${key}`;
 
-/** SQLite storage core backing `OpfsDataDb` (`meta` + `items` tables). */
 export class SqliteDataCore {
   private readonly sql: StmtCache;
 
@@ -392,7 +372,6 @@ export class SqliteDataCore {
   }
 }
 
-/** SQLite storage core backing `OpfsDidStore` (`meta` + `dids` tables + `dids_fetched_at` index). */
 export class SqliteDidCore {
   private readonly sql: StmtCache;
 
@@ -461,7 +440,6 @@ export class SqliteDidCore {
   }
 }
 
-/** SQLite storage core backing `OpfsKeyringKv` (`meta` + `kv` tables). */
 export class SqliteKeysCore {
   private readonly sql: StmtCache;
 
@@ -546,14 +524,12 @@ export class SqliteKeysCore {
   }
 }
 
-/** Discriminated union of opened auxiliary SQLite cores. */
 export type SqliteAuxStore =
   | { readonly kind: "files"; readonly core: SqliteFilesCore }
   | { readonly kind: "data"; readonly core: SqliteDataCore }
   | { readonly kind: "did"; readonly core: SqliteDidCore }
   | { readonly kind: "keys"; readonly core: SqliteKeysCore };
 
-/** Instantiates the matching `SqliteAuxStore` over `driver` for `kind`. */
 export function openSqliteAuxStore(driver: SqlDriver, kind: AuxKind): SqliteAuxStore {
   switch (kind) {
     case "files":
@@ -567,7 +543,6 @@ export function openSqliteAuxStore(driver: SqlDriver, kind: AuxKind): SqliteAuxS
   }
 }
 
-/** Dispatches a typed Worker RPC against an open `SqliteAuxStore`. */
 export function executeAuxRpc(store: SqliteAuxStore, op: AuxOp, args: readonly unknown[]): unknown {
   switch (op) {
     case "files.load":
@@ -644,7 +619,6 @@ export function executeAuxRpc(store: SqliteAuxStore, op: AuxOp, args: readonly u
   }
 }
 
-/** Collects standalone `ArrayBuffer`s on Worker replies for zero-copy `postMessage` transfer. */
 export function collectAuxTransfers(value: unknown): ArrayBuffer[] {
   const seen = new Set<ArrayBuffer>();
   const addBytes = (candidate: unknown): void => {
@@ -702,7 +676,6 @@ function idbDelete(factory: IDBFactory, name: string): Promise<boolean> {
   });
 }
 
-/** Opens an existing IndexedDB database containing `requiredStore`, or returns `undefined` without leaving an empty database. */
 export async function openExistingIdb(idb: IDBFactory, name: string, requiredStore: string): Promise<IDBDatabase | undefined> {
   if (typeof idb.databases === "function") {
     try {
@@ -738,7 +711,6 @@ export async function openExistingIdb(idb: IDBFactory, name: string, requiredSto
   return db;
 }
 
-/** Encodes a legacy IndexedDB keyring value (`string`, `Held`, or bytes) into canonical OPFS bytes. */
 export function encodeLegacyKeyringValue(key: string, val: unknown): Uint8Array | undefined {
   if (key === IDB_DIRTY_KEY) return undefined;
   const bytes = asOptionalBytes(val);
@@ -753,7 +725,6 @@ export function encodeLegacyKeyringValue(key: string, val: unknown): Uint8Array 
   return undefined;
 }
 
-/** Decodes canonical OPFS keyring bytes into legacy IndexedDB representation when lossless, otherwise keeps raw bytes. */
 export function decodeForLegacyIdb(key: string, value: Uint8Array): unknown {
   if (key === "current") {
     try {
@@ -770,7 +741,6 @@ export function decodeForLegacyIdb(key: string, value: Uint8Array): unknown {
   return new Uint8Array(value);
 }
 
-/** Normalizes raw IndexedDB `"keys"` entries (including legacy `"me"` and passthrough bytes) into sorted OPFS entries. */
 export function normalizeIdbKeyringEntries(
   rawKeys: readonly IDBValidKey[],
   rawValues: readonly unknown[],
@@ -889,7 +859,6 @@ async function reconcileKeyringIdb(
   return copied;
 }
 
-/** Normalizes an untrusted IndexedDB record into a `StoredFile` or `undefined`. */
 export function normalizeStoredFile(raw: unknown): StoredFile | undefined {
   if (raw === null || typeof raw !== "object") return undefined;
   const obj = raw as Record<string, unknown>;
@@ -907,7 +876,6 @@ export function normalizeStoredFile(raw: unknown): StoredFile | undefined {
   };
 }
 
-/** True when two normalized `StoredFile` records have identical fields and arrays. */
 export function storedFilesEqual(a: StoredFile, b: StoredFile): boolean {
   const sa = a.sentOrigins ?? [];
   const sb = b.sentOrigins ?? [];
@@ -977,33 +945,27 @@ function mergeStoredFile(existing: StoredFile, incoming: StoredFile): StoredFile
   };
 }
 
-/** True when a `"files"` store entry represents the degraded dirty marker. */
 export function isFileDirtyEntry(val: unknown): boolean {
   return val === "1" || (val !== null && typeof val === "object" && (val as { cid?: unknown }).cid === IDB_FILE_DIRTY_CID);
 }
 
-/** True when a `"meta"` store value marks un-reconciled degraded writes (`"1"`). */
 export function isDataDirtyFlag(val: unknown): boolean {
   return val === "1";
 }
 
-/** Resolves the AAD `space` name for a `DataDb` database name. */
 export function resolveDataSpace(dbName: string, space?: string): string {
   return space ?? (dbName.includes(":") ? dbName.slice(dbName.lastIndexOf(":") + 1) : dbName);
 }
 
-/** Imports a 32-byte raw AES-GCM key as a non-extractable `CryptoKey`. */
 export async function importDataCryptoKey(rawKey: Uint8Array): Promise<CryptoKey> {
   return globalThis.crypto.subtle.importKey("raw", rawKey.slice(), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
 }
 
-/** Computes a stable SHA-256 hex fingerprint of a raw AES-GCM key for mirror/dirty key matching. */
 export async function aesKeyFingerprint(rawKey: Uint8Array): Promise<string> {
   const digest = await globalThis.crypto.subtle.digest("SHA-256", rawKey.slice());
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Decrypts `items` under `fromKey` and re-encrypts them under `toKey` for `space`. */
 export async function reencryptDataItems(items: readonly Sealed[], space: string, fromKey: CryptoKey, toKey: CryptoKey): Promise<Sealed[]> {
   const out: Sealed[] = [];
   for (const item of items) {
@@ -1020,7 +982,6 @@ export async function reencryptDataItems(items: readonly Sealed[], space: string
   return out;
 }
 
-/** True when two `Sealed` item lists carry identical ciphertexts and metadata in any order. */
 export function sealedListsEqual(a: readonly Sealed[], b: readonly Sealed[]): boolean {
   if (a.length !== b.length) return false;
   const byId = new Map<string, Sealed>();
@@ -1032,7 +993,6 @@ export function sealedListsEqual(a: readonly Sealed[], b: readonly Sealed[]): bo
   return true;
 }
 
-/** Normalizes an untrusted IndexedDB entry into a `Sealed` record or `undefined`. */
 export function normalizeSealed(raw: unknown): Sealed | undefined {
   if (raw === null || typeof raw !== "object") return undefined;
   const obj = raw as Record<string, unknown>;
@@ -1042,7 +1002,6 @@ export function normalizeSealed(raw: unknown): Sealed | undefined {
   return { type: obj.type, key: obj.key, iv, ciphertext };
 }
 
-/** Reconciles degraded/legacy file records and blobs from an open IndexedDB `files` database and cleans reconciled rows. */
 export async function reconcileFilesFromIdbDb(
   db: IDBDatabase,
   apply: (batch: readonly ReconcileFileInput[]) => Promise<readonly string[]> | readonly string[],
@@ -1145,7 +1104,6 @@ function normalizeKeptDid(raw: unknown, cutoff: number): KeptDid | undefined {
   };
 }
 
-/** Options passed to `moveAuxIndexedDb` for one-time `files`/`data`/`did` migration and ongoing `keys` reconciliation. */
 export interface AuxMoveOptions {
   readonly idb: IDBFactory | undefined;
   readonly now: number;
@@ -1326,7 +1284,6 @@ async function reconcileDataIdb(
   }
 }
 
-/** Migrates legacy IndexedDB `files`, `data`, and `did` stores once, and reconciles `keys` with its IndexedDB mirror/fallback. */
 export async function moveAuxIndexedDb(store: SqliteAuxStore, init: AuxInit, options: AuxMoveOptions): Promise<number> {
   if (store.kind === "files") {
     const alreadyMoved = store.core.getMeta(MOVED_KEY) === MOVED_TEXT;

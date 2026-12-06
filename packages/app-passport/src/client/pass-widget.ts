@@ -8,10 +8,6 @@ import { type PassFace, PassportPass } from "./pass.tsx";
 
 const HOME = "shell.home";
 
-/**
- * Puts 护照's widget on the home. While the home is on screen the person's code is signed again every REDO_MS, as
- * the booklet's 出示 does, so the code shown is fresh. Returns the way to take it off.
- */
 export function pass(ctx: Context): () => void {
   const model = ctx["model.passport"];
   const booklet = model.sources.booklet;

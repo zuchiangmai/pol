@@ -4,10 +4,6 @@ export async function readFileBytes(file: File): Promise<{ readonly bytes: Uint8
   return { bytes: new Uint8Array(await file.arrayBuffer()), mime: file.type || "application/octet-stream", name: file.name };
 }
 
-/**
- * Saves bytes as a file: through the system's share sheet where the browser
- * offers one for files (phones: Save to Files, AirDrop), else as a download.
- */
 export async function saveFile(name: string, bytes: Uint8Array, mime: string): Promise<void> {
   const blob = new Blob([bytes.slice().buffer], { type: mime });
   const nav = globalThis.navigator as Navigator & { canShare?: (data: { files: File[] }) => boolean };
@@ -30,7 +26,6 @@ export async function saveFile(name: string, bytes: Uint8Array, mime: string): P
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** Saves plain text or caption markup as a UTF-8 file download/share sheet. */
 export async function saveTextFile(name: string, text: string, mime = "text/plain;charset=utf-8"): Promise<void> {
   await saveFile(name, utf8(text), mime);
 }

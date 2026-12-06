@@ -44,10 +44,6 @@ async function verifyJwt(jwt: string, keys: readonly { kid?: string; x5c?: strin
   return claims;
 }
 
-/**
- * Judges NRAS's verified verdict for up-5: the platform token must pass for this nonce and list at least one GPU, and
- * every GPU it lists must have its own passing token whose digest the platform token carries.
- */
 export function gpuVerdict(plat: Claims, gpus: Readonly<Record<string, { jwt: string; claims: Claims }>>, nonce: string): Check[] {
   const out: Check[] = [];
   const add = (ok: boolean, detail: string) => out.push({ id: "up-5", status: ok ? "pass" : "fail", detail });
@@ -71,11 +67,6 @@ export function gpuVerdict(plat: Claims, gpus: Readonly<Record<string, { jwt: st
   return out;
 }
 
-/**
- * up-5: the node's NVIDIA GPU evidence, judged by NVIDIA NRAS through the backend's forwarding proxy. The proxy only
- * carries bytes; the JWTs are verified here, so it can't forge a verdict. When the proxy or NRAS can't be reached the
- * step is a skip, never a pass, and a failure already found stays a failure.
- */
 export async function verifyGpu(nvidiaPayload: string, nonce: string, fetchImpl: Fetch = fetch, now = Date.now()): Promise<Check[]> {
   const out: Check[] = [];
   const add = (ok: boolean, detail: string) => out.push({ id: "up-5", status: ok ? "pass" : "fail", detail });

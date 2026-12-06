@@ -6,7 +6,6 @@ import { isAbsolute, join, resolve } from "node:path";
 import type { Layer } from "@pol/boot";
 import { createServer as createViteServer, type ViteDevServer } from "vite";
 
-/** CLI options controlling `scripts/fuzz-ui.ts` and the underlying `bombadil browser test` invocation. */
 export interface FuzzUiOptions {
   readonly url: string | undefined;
   readonly timeLimit: string;
@@ -17,14 +16,12 @@ export interface FuzzUiOptions {
   readonly extraArgs: readonly string[];
 }
 
-/** Loopback ports bound by an ephemeral `pol --profile dev` + Vite fuzzing session. */
 export interface DevFuzzPorts {
   readonly hostPort: number;
   readonly dirPort: number;
   readonly webPort: number;
 }
 
-/** Parse `fuzz:ui` CLI flags and environment overrides into normalized `FuzzUiOptions`. */
 export function parseFuzzUiArgs(argv: readonly string[], envUrl?: string): FuzzUiOptions {
   let url = envUrl && envUrl.trim().length > 0 ? envUrl.trim() : undefined;
   let timeLimit = "30s";
@@ -69,7 +66,6 @@ export function parseFuzzUiArgs(argv: readonly string[], envUrl?: string): FuzzU
   return { url, timeLimit, specFile, headless, exitOnViolation, outputPath, extraArgs };
 }
 
-/** Build an isolated `--patch` layer redirecting `dev` profile ports and storage into `dataDir`. */
 export function buildDevPatchLayer(dataDir: string, ports: DevFuzzPorts): Layer {
   const dirUrl = `http://127.0.0.1:${ports.dirPort}`;
   const webOrigin = `http://localhost:${ports.webPort}`;
@@ -94,7 +90,6 @@ export function buildDevPatchLayer(dataDir: string, ports: DevFuzzPorts): Layer 
   };
 }
 
-/** Assemble the `bombadil browser test` CLI argument vector for `origin` and `options`. */
 export function buildBombadilArgs(rootDir: string, origin: string, options: FuzzUiOptions): string[] {
   const args = ["browser", "test"];
   if (options.headless) args.push("--headless");

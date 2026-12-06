@@ -45,7 +45,6 @@ import {
 import { Accounts, Autos, Binds, Follows, Picks, Rules, Sent, Skips } from "./records.ts";
 import { solaLayerUnit } from "./units.ts";
 
-/** The city's Social Layer service; the app does without it. */
 export const OPTIONAL = ["svc.sola"] as const;
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number], (typeof OPTIONAL)[number]>;
 type City = Awaited<ReturnType<Ctx["city"]["refresh"]>>;

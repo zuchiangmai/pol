@@ -34,7 +34,6 @@ function renderHighlighted(text: string, needle: string): ReactNode {
   return out;
 }
 
-/** Interactive transcript panel with search, speaker renaming, non-destructive edits, and TXT/SRT/VTT export. */
 export function TranscriptPanel(props: TranscriptProps): ReactNode {
   const { draft, snap, t, toast, edit, play, seek, usePlayer, transcribeEpisode, resumeTranscript, cancelTranscript, exportTranscript } =
     props;

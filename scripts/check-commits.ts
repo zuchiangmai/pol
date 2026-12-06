@@ -6,7 +6,6 @@ const NOT_ENGLISH = /[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00
 const WORKSPACE_CHANGELOG = /^(?:apps|packages|market)\/.+\/CHANGELOG\.md$/;
 const WORKSPACE_PKG_JSON = /^(?:apps|packages|market)\/.+\/package\.json$/;
 
-/** What is wrong with each message: its first line and the first character that is not English. */
 export function check(messages: readonly { readonly id: string; readonly text: string }[]): string[] {
   return messages.flatMap(({ id, text }) => {
     const found = text.match(NOT_ENGLISH);
@@ -14,7 +13,6 @@ export function check(messages: readonly { readonly id: string; readonly text: s
   });
 }
 
-/** The messages of the commits `ref` has that `base` does not; none when `base` is not known here. */
 export function messagesSince(root: string, base: string, ref = "HEAD"): { id: string; text: string }[] {
   let out: string;
   try {
@@ -45,7 +43,6 @@ function jsonVersion(text: string | undefined): string | undefined {
   }
 }
 
-/** Reject PR edits to existing package `version` fields or `CHANGELOG.md` files (bypassed only with `POL_RELEASE=1`). */
 export function checkReleaseHygiene(
   changes: readonly { readonly path: string; readonly before: string | undefined; readonly after: string | undefined }[],
 ): string[] {
@@ -74,7 +71,6 @@ export function checkReleaseHygiene(
   return problems;
 }
 
-/** Collect tracked file changes (committed + working tree) against `base` for release hygiene checks. */
 export function releaseChangesSince(
   root: string,
   base: string,

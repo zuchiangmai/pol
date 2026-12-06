@@ -112,7 +112,6 @@ type HealthSlotPageProps = HealthProps & {
   readonly retryDelayMs?: number;
 };
 
-/** Renders `HealthPage` inside a shell-skeleton `Suspense` boundary with single-retry and manual error reset. */
 export function HealthSlotPage(p: HealthSlotPageProps): ReactNode {
   const { loader = loadDefaultHealthPage, retryDelayMs = 350 } = p;
   const [attempt, setAttempt] = useState(0);

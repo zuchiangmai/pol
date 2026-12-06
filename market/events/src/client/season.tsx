@@ -14,7 +14,6 @@ const NONE = "none";
 
 const countOf = (t: T, n: number): string => t("{n, plural, one {# event} other {# events}}", { n });
 
-/** The city's Seasons that are on or coming, on the calendar's head. */
 export function SeasonStrip({ k }: { readonly k: Kit }): ReactNode {
   const { t } = k;
   const list = seasonsOf(k).filter((e) => !over(e, k.now));
@@ -35,7 +34,6 @@ export function SeasonStrip({ k }: { readonly k: Kit }): ReactNode {
   );
 }
 
-/** The Season an event is in, as a link on its page. */
 export function SeasonLink({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactNode {
   const s = e.season ? k.world.get(e.season) : undefined;
   if (!s) return null;
@@ -49,7 +47,6 @@ export function SeasonLink({ k, e }: { readonly k: Kit; readonly e: Ev }): React
   );
 }
 
-/** A Season's page: its days and words, and the events in it. */
 export function SeasonPage({ k, e }: PageProps): ReactNode {
   const { t } = k;
   const runs = hostsEvent(partOf(e, k.me, k.city));
@@ -116,7 +113,6 @@ export function SeasonPage({ k, e }: PageProps): ReactNode {
   );
 }
 
-/** The settings row that puts an event into a Season or takes it out. */
 export function SeasonPick({ k, e, run }: PageProps): ReactNode {
   const { t } = k;
   const options = seasonsOf(k).filter((s) => s.id === e.season || !over(s, k.now));

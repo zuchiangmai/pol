@@ -70,24 +70,13 @@ export const name = "upgrade";
 export const inject = ["http", "records", "cities", "did"];
 
 export interface Config {
-  /** V0.2's KEEP folder, read only. */
   readonly from: string;
-  /** The V0.2 city's id (64 hex digits). */
   readonly city: string;
-  /** The roster snapshot exported by V0.2's own code (see README.md). */
   readonly roster: string;
-  /** The city's key file: the one the cities row operates the city with. */
   readonly keyFile: string;
-  /** V0.2's cities/<city id>.json, the city's own provider keys, to carry into the host's (carry.ts); empty: not carried. */
   readonly keys: string;
-  /** V0.2's sola/<city id>.cred.json, the city's Social Layer login, to carry into the host's (carry.ts); empty: not carried. */
   readonly sola: string;
-  /** The folder of V0.2's prepared gardens (its SIBIAN_PREPARED_GARDENS, prepared.ts); empty: there were none. */
   readonly prepared: string;
-  /**
-   * How long after a link, a join, a role or a grant arrives the city looks again (admissions, roles given back, the
-   * report's people), so that a burst of them is looked at once; in milliseconds.
-   */
   readonly settleMs: number;
 }
 

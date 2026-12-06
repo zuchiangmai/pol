@@ -24,13 +24,10 @@ import {
 export const name = "city-head";
 export const inject = ["http", "cities"];
 
-/** Where the endpoints are, after /.well-known/. */
 export const PREFIX = "pol-head/";
 
 export interface Config {
-  /** The built page (apps/web's index.html), relative to the host's working directory, the release. Absent: nothing is mounted. */
   readonly page: string | undefined;
-  /** Off search engines whatever the card says: a preview or a test city. */
   readonly noindex: boolean;
 }
 

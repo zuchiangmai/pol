@@ -392,7 +392,6 @@ function addAppWord(map: ReadonlyMap<string, AppWordEntry>, record: HeldRecord, 
   return next;
 }
 
-/** Pure order-invariant fold unit for embassy's city governance, card, and activity records. */
 export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
   return {
     key: "embassy.records",

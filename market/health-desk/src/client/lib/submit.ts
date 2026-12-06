@@ -32,7 +32,6 @@ export interface ManualObs {
 }
 
 type EntryError = "metric" | "value" | "unit";
-/** 表单里的一行：metric 是目录里的一条，value 是打的字，unit 是选的单位（多单位的指标不选就是空） */
 export interface Entry {
   metric: CatalogRow | null;
   value: string;
@@ -41,7 +40,6 @@ export interface Entry {
 
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
-/** 这个指标可选的单位，规范单位在最前；只有一个就不用选 */
 export const unitsOf = (m: CatalogRow): string[] => allowedUnits({ code: m[0], unit: m[2] });
 
 function entryToObs(e: Entry): { ok: true; obs: ManualObs } | { ok: false; code: EntryError } {
@@ -66,7 +64,6 @@ function entryToObs(e: Entry): { ok: true; obs: ManualObs } | { ok: false; code:
   return { ok: true, obs: { code, v, ...(unit ? { u: unit } : {}) } };
 }
 
-/** 整张表单：每一行都对，指标不重复（同一份里 (code, t, s) 不得重复，协议 2.1）。 */
 export function entriesToObs(
   rows: readonly Entry[],
 ): { ok: true; obs: ManualObs[] } | { ok: false; code: EntryError | "empty" | "dup" | "many"; row?: number } {
@@ -82,7 +79,6 @@ export function entriesToObs(
   return { ok: true, obs };
 }
 
-/** 在目录里按名字或代码找，最多 limit 条；名字靠前的排在前面 */
 export function findMetrics(query: string, limit = 40, all: readonly CatalogRow[] = CATALOG): CatalogRow[] {
   const rows = all.filter((r) => r[3] !== "interval" && r[3] !== "level");
   const q = query.trim().toLowerCase();
@@ -98,7 +94,6 @@ export function findMetrics(query: string, limit = 40, all: readonly CatalogRow[
 }
 
 type SubmitFailure = "qr" | "empty" | "toobig" | Code;
-/** ct：b64url(enc（32 字节）‖ AES-GCM 的密文) */
 export type Built = { ok: true; id: string; ct: string; bytes: number; uid: string } | { ok: false; code: SubmitFailure };
 
 interface BuildOptions {
@@ -110,7 +105,6 @@ interface BuildOptions {
   readonly max?: number;
 }
 
-/** 组文件、要附签、封给 qr 上的公钥。超过上限返回 toobig，此时没有发任何请求；附签没要到返回请求的错误码。 */
 export async function buildSubmission(
   attest: (h: string) => Promise<{ ok: true; body: { att: string } } | { ok: false; code: Code }>,
   o: BuildOptions,

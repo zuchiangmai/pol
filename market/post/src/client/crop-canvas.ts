@@ -117,7 +117,6 @@ async function renderOnce(
   return encodeViaHtmlCanvas(img, state, width, height, mime, quality);
 }
 
-/** Exports a rotated and cropped region using `OffscreenCanvas` (or `<canvas>` fallback) as JPEG or WebP bytes. */
 export async function exportCroppedImage(
   source: HTMLImageElement | string,
   state: CropState,

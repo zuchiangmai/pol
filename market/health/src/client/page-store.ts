@@ -1,11 +1,9 @@
 import type { HealthModel } from "../model.ts";
 
-/** The little of IndexedDB used here; tests give a map */
 export interface Kv {
   get(key: string): Promise<unknown>;
   put(key: string, value: unknown): Promise<void>;
   delete(key: string): Promise<void>;
-  /** Removes every value */
   clear(): Promise<void>;
 }
 
@@ -14,9 +12,7 @@ interface Locks {
 }
 
 export interface PageStore extends Pick<HealthModel, "secret" | "scratch"> {
-  /** True when the store's key was made by this page load: nothing was kept here before */
   fresh(): Promise<boolean>;
-  /** Forgets everything kept here, the key too (「清空数据」): the next page load starts a new store */
   clear(): Promise<void>;
 }
 
@@ -109,7 +105,6 @@ export function createPageStore({ kv, locks, crypto: c = crypto }: { kv: Kv; loc
   };
 }
 
-/** A Kv over a map: where the page has no IndexedDB (some private modes, tests). Nothing stays past this page load */
 export function mapKv(m = new Map<string, unknown>()): Kv {
   return {
     get: async (key) => m.get(key),
@@ -119,7 +114,6 @@ export function mapKv(m = new Map<string, unknown>()): Kv {
   };
 }
 
-/** The page's IndexedDB as a Kv: one database `zu-health`, one object store `kv` */
 export function idbKv(idb: IDBFactory = indexedDB, name = "zu-health"): Kv {
   let dbP: Promise<IDBDatabase> | null = null;
   const db = (): Promise<IDBDatabase> => {
@@ -154,7 +148,6 @@ export function idbKv(idb: IDBFactory = indexedDB, name = "zu-health"): Kv {
   };
 }
 
-/** The browser's Web Locks, when it has them */
 export const pageLocks = (): Locks | undefined => {
   const l = typeof navigator !== "undefined" ? navigator.locks : undefined;
   return l ? { request: (name, fn) => l.request(name, () => fn()) } : undefined;

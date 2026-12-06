@@ -6,7 +6,6 @@ import type { PlazaFace } from "./page.tsx";
 import "./plaza.css";
 import { rulesOf } from "./rules.ts";
 
-/** Where one event stands on the city's plaza, as the sheet tells its host. */
 export type Exposure =
   | { readonly key: "pinned"; readonly event: ShowcaseEvent }
   | { readonly key: "shown"; readonly event: ShowcaseEvent; readonly by: "curator" | "rule" | "media"; readonly rule: string }
@@ -15,7 +14,6 @@ export type Exposure =
   | { readonly key: "coming" }
   | { readonly key: "none" };
 
-/** Where event `id` stands on `p`: pinned, shown and why, hidden by a curator, a candidate not picked, coming soon, or not there. */
 export function exposureOf(
   p: Pick<Plaza, "events" | "coming" | "config"> & { readonly hidden?: Plaza["hidden"] | undefined },
   id: string,
@@ -35,10 +33,8 @@ export function exposureOf(
   return { key: "none" };
 }
 
-/** What 广场's line in 活动's 宣发与分享 sheet is given. */
 export type ShowcaseProps = EntryProps<"events.promote", PlazaFace, never, "plaza">;
 
-/** The event's line on the city's plaza in its 宣发与分享 sheet: shown or pinned and why, with a curator's usual actions. */
 export function EventShowcase({ sub, surface, usePlaza, useCity, show, pin, toast, t }: ShowcaseProps): ReactNode {
   const loaded = usePlaza((x) => x.loaded);
   const city = usePlaza((x) => x.city?.id ?? "");

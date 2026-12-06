@@ -207,17 +207,11 @@ async function migrateLegacyOnDb(db: IDBDatabase, stamp: () => number): Promise<
   await writeDone;
 }
 
-/** Where the person's keys are kept on this device. */
 export interface Keys {
-  /** The active account's keys; undefined while signed out or with no identity here. */
   load(): Promise<Held | undefined>;
-  /** A specific account's keys on this device, if held. */
   get(did: string): Promise<Held | undefined>;
-  /** Every account held on this device, active and most recently used first. */
   list(): Promise<Held[]>;
-  /** Saves an account's keys under its DID; makes it the active account unless `activate` is false. */
   save(held: Held, activate?: boolean): Promise<void>;
-  /** Updates cached display metadata or `VaultKeyring` bytes for a held account without changing who is active. */
   note(
     did: string,
     info: {
@@ -229,15 +223,11 @@ export interface Keys {
       readonly recoveryAge?: string | null;
     },
   ): Promise<void>;
-  /** Makes a held account the active one; false when `did` is not held on this device. */
   activate(did: string): Promise<boolean>;
-  /** Signs out of the active account while keeping every held account on this device. */
   deactivate(): Promise<void>;
-  /** Permanently removes an account's keys from this device (the active one when `did` is omitted). */
   forget(did?: string): Promise<void>;
 }
 
-/** The keys in an OPFS `KeyringKv`, in IndexedDB where the page has it, or in memory while the page is open. */
 export function keysHere(backend: IDBFactory | KeyringKv | undefined = typeof indexedDB === "undefined" ? undefined : indexedDB): Keys {
   let lastUsed = 0;
   const stamp = (): number => {

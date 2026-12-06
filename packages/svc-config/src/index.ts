@@ -123,7 +123,6 @@ function buildStatePayload(hub: CityServiceHub) {
   };
 }
 
-/** Builds the coordinator-only `config` provider for `zu-svc`. */
 export function configProvider(opts: ConfigProviderOptions): Provider {
   const { hub, is, ctx, noted } = opts;
   const coord = ward(is, ["coordinator"], "only coordinators configure the city's services and keys");

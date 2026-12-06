@@ -25,33 +25,16 @@ interface PersonEnv {
 }
 
 export interface PersonModel {
-  /** The active person on this device; undefined while signed out or with no identity here. */
   readonly person: Source<Person | undefined>;
-  /** Every account kept in this device's keyring, active and most recently used first. */
   readonly accounts: Source<readonly AccountItem[]>;
-  /** Reads the keys again, then the name: after a sign-in, a save, or when a page that shows them opens. */
   refresh(): Promise<void>;
-  /** Reads the keys again; resolves once they are read, and the name follows when the city says it. */
   readKeys(): Promise<void>;
-  /** The recovery key as the person saves it; while this device keeps it. */
   recoveryKey(): string | undefined;
-  /**
-   * Checks the whole key filled back from the password manager, pasted or typed (spaces and line breaks ignored);
-   * a part of it does not confirm. On a match the key is saved; this device keeps its copy and notes when.
-   */
   confirm(typed: string): Promise<RecoveryCheck>;
-  /** 稍后再说 on being asked to fill the key back: asked again a week from now, and only once until it is filled back. */
   later(): Promise<void>;
-  /** Signs out to a brand-new visitor view while keeping the account in this device's keyring; never refused. */
   signOut(): Promise<undefined>;
-  /** Switches the active account to another one held in this device's keyring; false when `did` is not held here. */
   switchAccount(did: string): Promise<boolean>;
-  /** Why removing an account from this device is warned against now (`unsaved` recovery key); undefined otherwise. */
   removeRefusal(did?: string): string | undefined;
-  /**
-   * Permanently removes an account (the active one when `did` is omitted) and its local stores from this device.
-   * Returns a refusal sentence only when `force` is false and the account's recovery key has never been saved.
-   */
   removeAccount(did?: string, force?: boolean): Promise<string | undefined>;
 }
 

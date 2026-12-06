@@ -3,19 +3,15 @@ import { createGenesis, type PlcOperation, randomRotationSecret, rotationKey, ty
 import { FROM_TYPE } from "./records.ts";
 import { identityOf } from "./v02.ts";
 
-/** One identity in V0.2's keyring (src/kernel/keyring.js), as far as the upgrade reads it. */
 export interface OldIdentity {
   readonly id: string;
   readonly v?: number;
-  /** Version 1: the key whose seed is the recovery secret S, the inception key K₀. */
   readonly privateKey?: unknown;
-  /** Version 2: the signing key Kⱼ. */
   readonly sign?: { readonly privateKey?: unknown };
 }
 
 const enc = new TextEncoder();
 
-/** The 32-byte seed of a V0.2 private key: a CryptoKey, or `{ type: "seed", seed }` where there was no WebCrypto Ed25519. */
 export async function seedOf(key: unknown): Promise<Uint8Array> {
   if (key !== null && typeof key === "object" && "seed" in key && key.seed instanceof Uint8Array) return key.seed.slice();
   if (typeof CryptoKey !== "undefined" && key instanceof CryptoKey) {
@@ -34,12 +30,6 @@ async function firstSigningSeed(secret: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(bits);
 }
 
-/**
- * The keys an old identity gives: the one its statement is signed with
- * (K₀ for a keyring of version 1, whose identity number comes from it; Kⱼ for
- * version 2) and the seed its did:zu signs with (Kⱼ, or K₁ derived from S,
- * as the shell's upgrade.ts has always done, so S is never a Zu key).
- */
 export async function keysOf(old: OldIdentity): Promise<{ statement: Signer; zuSeed: Uint8Array }> {
   if (old.v === 2) {
     const seed = await seedOf(old.sign?.privateKey);
@@ -51,26 +41,17 @@ export async function keysOf(old: OldIdentity): Promise<{ statement: Signer; zuS
   return { statement, zuSeed: await firstSigningSeed(s) };
 }
 
-/** The Zu key an old identity signs with in its did:zu. */
 export async function zuPubOf(old: OldIdentity): Promise<string> {
   return secretKeySigner((await keysOf(old)).zuSeed).pub;
 }
 
-/** What continuing as an old identity makes on this device. */
 export interface Continued {
   readonly did: string;
-  /** The Zu signing key's seed: the person's key on this device. */
   readonly secret: Uint8Array;
-  /** The new rotation key: the person saves it (zumind 0033). Undefined when an existing DID was taken. */
   readonly rotation?: { readonly curve: "p256"; readonly secret: Uint8Array };
-  /** The genesis to give the directory, before any record goes out. Undefined when the DID existed. */
   readonly genesis?: PlcOperation;
 }
 
-/**
- * Continues as an old identity: the did:zu a v02/from already names for it
- * with this same key, or a new one from a genesis made here. Needs no network.
- */
 export async function continueAs(old: OldIdentity, known: readonly HeldRecord[] = []): Promise<Continued> {
   const { zuSeed } = await keysOf(old);
   const pub = secretKeySigner(zuSeed).pub;

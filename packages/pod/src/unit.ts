@@ -14,7 +14,6 @@ export interface PodFoldItem {
   readonly pending: boolean;
   readonly bytes: number;
   readonly blobs: readonly PodBlobRef[];
-  /** Old V0.2 author ID when carried over by a city (`body.v02.by` or `body.v02`). */
   readonly v02Author: string | undefined;
 }
 
@@ -24,11 +23,9 @@ export interface PodFoldState {
 
 export interface PodFoldView {
   readonly items: readonly PodFoldItem[];
-  /** Old V0.2 identity IDs claimed by each DID via `v02/from` (`by -> Set<oldId>`). */
   readonly v02Claims: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
-/** Walks a DRISL value tree to collect every Zu `$type: "blob"` reference. */
 export function collectPodBlobs(value: Value | undefined, out: Map<string, PodBlobRef> = new Map()): Map<string, PodBlobRef> {
   if (value === undefined || value === null || typeof value !== "object") return out;
   if (value instanceof Uint8Array || value instanceof Cid) return out;

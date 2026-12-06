@@ -17,15 +17,10 @@ declare module "cordis" {
 }
 
 export interface HostLinkConfig {
-  /** The host's origin, such as https://zuchiangmai.com. */
   origin: string;
-  /** The city's DID, for a host that runs several cities. */
   city?: string;
-  /** The city's display label, such as "Chiang Mai City"; defaults to the host name. */
   label?: string;
-  /** For tests and for hosts reached another way; defaults to the global fetch. */
   fetch?: typeof fetch;
-  /** Backoff delays in ms when background refresh fails; empty disables retry. */
   retryMs?: readonly number[];
 }
 
@@ -103,10 +98,6 @@ export class HostLink extends Service {
     }
   }
 
-  /**
-   * Reads zu-svc again and brings the city's offers in the service table in
-   * line with it. One reading at a time: a second waits for the first.
-   */
   refresh(): Promise<void> {
     const next = this.s.reading.then(
       () => this.read(),
@@ -116,7 +107,6 @@ export class HostLink extends Service {
     return next;
   }
 
-  /** The services the city offers now, by name. */
   get names(): string[] {
     return [...this.offered.keys()];
   }

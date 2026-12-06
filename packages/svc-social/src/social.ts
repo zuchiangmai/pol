@@ -101,14 +101,9 @@ export const inject = ["svc", "cities", "records", "http", "quota"];
 
 export interface Config {
   readonly who: Who;
-  /** Who may post from the accounts the city holds. Connecting and disconnecting them is always the coordinators'. */
   readonly cityWho: Who;
   readonly timeoutMs: number;
   readonly tickMs: number;
-  /**
-   * How long after a job came due the host may still send it when the service starts: a restart is not the service
-   * being off. A job older than that when the service starts came due while it was off, and is marked failed.
-   */
   readonly lateMs: number;
   readonly perDay: number;
   readonly cityPerDay: number;
@@ -217,24 +212,17 @@ export interface SocialProviderOptions<S extends SocialDescription = SocialDescr
   readonly queue: QueueStore;
   readonly idempotency?: SocialIdempotencyStore;
   readonly media?: SocialMediaStore;
-  /** The platform's posts of the day, for a person and for the city, in the city's quota ledger. */
   readonly meter: Meter;
   readonly running: Running;
   readonly is: (asker: string | undefined, who: Who) => boolean;
   readonly who: Who;
-  /** Who may post from the city's accounts; coordinators when left out. */
   readonly cityWho?: Who;
   readonly onScheduled?: () => void;
   readonly now?: () => number;
-  /** Optional reader returning active validated team/city sharing grants across accounts. */
   readonly readGrants?: () => readonly SocialGrant[];
-  /** Optional audit hook called whenever a caller acts on an account held by someone else. */
   readonly onAudit?: (entry: SocialAuditEntry) => void;
-  /** Optional host-side reply syncer backed by disk cache and background polling. */
   readonly replySync?: ReplySyncer;
-  /** The city's application credentials (app-keys.ts); without them `key` says the host keeps none. */
   readonly appKeys?: SocialAppKeys;
-  /** Says who changed the platform's credentials, and whether the city has any of its own now, for the city's log. */
   readonly noted?: (by: string, on: boolean) => void;
 }
 
@@ -247,7 +235,6 @@ const PLATFORM_NAMES: Readonly<Record<SocialPlatform, string>> = {
   threads: "Threads",
 };
 
-/** The meter of one platform: posts and replies a day, for a person and for the city. The platforms charge nothing. */
 export function socialMeter(config: Config, platform: SocialPlatform): MeterSpec {
   const x = platform === "x";
   return {
@@ -262,7 +249,6 @@ export function socialMeter(config: Config, platform: SocialPlatform): MeterSpec
   };
 }
 
-/** Builds a Zu service provider for one of the five social platforms. */
 export function socialPlatformProvider<S extends SocialDescription>(opts: SocialProviderOptions<S>): Provider {
   const { city, adapter, creds, queue, meter, running, is, who } = opts;
   const idempotency = opts.idempotency ?? memorySocialIdempotencyStore();
@@ -795,12 +781,6 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
   };
 }
 
-/**
- * How long the scheduler waits before it tries a failed job again, in milliseconds, or undefined to give up and mark
- * the job failed. `err` is what the attempt threw: a ProviderError carries the platform's HTTP status (0 when the
- * platform could not be reached), a SvcFailure a word such as `full` (the day's allowance is used up) or `bad`.
- * `attempts` counts the tries so far, this one included. A thread that stopped midway never comes here.
- */
 export function retryDelayMs(err: unknown, attempts: number): number | undefined {
   if (!(err instanceof ProviderError)) return undefined;
   if (err.status !== 0 && err.status < 500) return undefined;
@@ -809,14 +789,8 @@ export function retryDelayMs(err: unknown, attempts: number): number | undefined
 
 const RETRY_WAITS_MS: readonly number[] = [60_000, 5 * 60_000, 15 * 60_000];
 
-/** What a job that came due while the service was off says, instead of going out late. */
 export const MISSED_WHILE_OFF = "the city's social service was off when this post came due; it was not sent";
 
-/**
- * Marks failed every waiting job whose time (or time to try again) passed more than `lateMs` before `now`, the moment
- * the service starts (zumind 0182): it came due while the service was off, and a post sent hours late is worse than one
- * the person sees as failed and sends again. Answers how many it marked.
- */
 export function failMissed(queue: QueueStore, now: number, lateMs: number): number {
   const missed = queue.due(now - lateMs);
   for (const job of missed) {
@@ -826,7 +800,6 @@ export function failMissed(queue: QueueStore, now: number, lateMs: number): numb
   return missed.length;
 }
 
-/** Background runner that dispatches due scheduled posts across all four platforms. */
 export function startSocialScheduler(opts: {
   readonly city: string;
   readonly queue: QueueStore;
@@ -1016,7 +989,6 @@ function servedMediaMime(bytes: Uint8Array, extHint: string): string | undefined
   return undefined;
 }
 
-/** Serves a staged or city-stored social media file (`GET`, `HEAD`, and `Range` byte slices for external crawlers). */
 export function serveSocialMedia(req: Request, fileName: string, readBytes: (cid: string) => Uint8Array | undefined): Response {
   const extMatch = /\.(jpg|jpeg|png|mp4|mov)$/i.exec(fileName);
   const extHint = (extMatch?.[1] ?? "").toLowerCase();

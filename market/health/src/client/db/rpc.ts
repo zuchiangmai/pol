@@ -6,7 +6,6 @@ export interface Wire {
 
 export type Reply = { id: number; ok: true; value: unknown } | { id: number; ok: false; code: string; detail?: string };
 
-/** fail 的 code：busy 另一个标签页已打开；nostore 没有 OPFS 或打不开（Safari 无痕）；open 开库失败（钥匙不对、文件坏了） */
 export type FailCode = "busy" | "nostore" | "open" | "damaged";
 export type WorkerEvent =
   | { evt: "ready"; ms?: Record<string, number> }
@@ -29,7 +28,6 @@ function errorCode(e: unknown): { code: string; detail?: string } {
 
 export type HandlerMap = Record<string, (args: any) => unknown>;
 
-/** worker 端：照 op 找处理函数，把结果或错误包成回应。同步和异步的处理函数都行 */
 export async function dispatch(handlers: HandlerMap, msg: Wire): Promise<Reply> {
   const fn = Object.hasOwn(handlers, msg.op) ? handlers[msg.op] : undefined;
   if (!fn) return { id: msg.id, ok: false, code: "no_op" };
@@ -40,7 +38,6 @@ export async function dispatch(handlers: HandlerMap, msg: Wire): Promise<Reply> 
   }
 }
 
-/** 值里的二进制（Uint8Array 的 buffer）转移而不是复制：导出的库可能很大。只看第一层和第二层 */
 export function transfersOf(v: unknown): ArrayBuffer[] {
   const out: ArrayBuffer[] = [];
   const see = (x: unknown) => {
@@ -67,7 +64,6 @@ interface Caller {
   pending(): number;
 }
 
-/** 主线程端：给每个请求一个 id，回应来了按 id 找回 Promise */
 export function createCaller(post: (m: Wire, transfer?: Transferable[]) => void): Caller {
   let next = 1;
   const waiting = new Map<number, { ok: (v: unknown) => void; no: (e: RpcError) => void }>();
@@ -101,14 +97,12 @@ export function createCaller(post: (m: Wire, transfer?: Transferable[]) => void)
   };
 }
 
-/** 按处理函数的签名生成带类型的客户端：client.latest() 等于 call("latest") */
 export type Client<H extends Record<string, (a: any) => any>> = {
   [K in keyof H]: Parameters<H[K]> extends []
     ? () => Promise<Awaited<ReturnType<H[K]>>>
     : (a: Parameters<H[K]>[0]) => Promise<Awaited<ReturnType<H[K]>>>;
 };
 
-/** 参数里的二进制是转移过去的，调用方之后不能再用 */
 export function clientOf<H extends Record<string, (a: any) => any>>(caller: Pick<Caller, "call">): Client<H> {
   return new Proxy({} as Client<H>, {
     get: (_, op) => (typeof op === "string" ? (args?: unknown) => caller.call(op, args, transfersOf(args)) : undefined),

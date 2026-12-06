@@ -7,7 +7,6 @@ declare module "@pol/ui" {
   }
 }
 
-/** Why no page answers an address. */
 export type Missing =
   | { readonly kind: "app"; readonly name: string; readonly title: string; readonly id?: string }
   | { readonly kind: "gone" }

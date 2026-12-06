@@ -8,7 +8,6 @@ const barePath = (address: string): string => {
   return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
 };
 
-/** True when `candidate` is `current` itself or a deeper sub-path under `current` ("/a/b" under "/a"). */
 export function isChildOrSamePath(candidate: string, current: string): boolean {
   const cand = barePath(candidate);
   const here = barePath(current);
@@ -16,10 +15,6 @@ export function isChildOrSamePath(candidate: string, current: string): boolean {
   return cand === here || cand.startsWith(`${here}/`);
 }
 
-/**
- * Steps up from `here` toward `fallback`: pops browser history when opened from a non-descendant shell page, or
- * replaces the current entry with `fallback` on cold deep-links and child-pushed entries.
- */
 export function stepUp(
   here: string,
   fallback: string,

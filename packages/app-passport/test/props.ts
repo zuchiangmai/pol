@@ -20,7 +20,6 @@ const words = {
   kernel: domain("kernel"),
 };
 
-/** The booklet's props over `shape`; `over` for the members a test looks at. */
 export function props(
   { cities = data.CITIES, guest = false, name = data.HOLDER.name, took, wide = false, wanted = null }: Shape,
   over: Partial<PassportProps> = {},

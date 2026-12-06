@@ -19,7 +19,6 @@ import type { GrantBody } from "./records.ts";
 
 const DID_RE = /^did:(?:zu|web):[A-Za-z0-9._:%-]+$/;
 
-/** Checks whether `value` is a syntactically valid `did:zu:` or `did:web:` recipient DID. */
 export function isGrantDid(value: string): boolean {
   return value.length <= 256 && DID_RE.test(value);
 }
@@ -35,7 +34,6 @@ function isValidGrantBody(body: GrantBody): boolean {
   );
 }
 
-/** Pure order-invariant fold unit for a city's `talk/grant` records. */
 export function zutalkUnit(city: string, Grants: RecordType<GrantBody>): Unit<Paths<HeldRecord>, readonly Item<GrantBody>[]> {
   return {
     key: `zutalk.grants:${city}`,
@@ -66,7 +64,6 @@ interface ZutalkEventsSlice {
   readonly v02: ReturnType<typeof v02FromHeld>;
 }
 
-/** Pure order-invariant fold unit for the city's event records (`ev/*`), Social Layer account links, and V0.2 links. */
 export function zutalkEventsUnit(city: string): Unit<Paths<HeldRecord>, ZutalkEventsSlice> {
   return {
     key: `zutalk.events:${city}`,
@@ -89,7 +86,6 @@ export function zutalkEventsUnit(city: string): Unit<Paths<HeldRecord>, ZutalkEv
   };
 }
 
-/** Each of the city's events, by ref, read against `view`: its hosts. */
 export function zutalkEvents(slice: ZutalkEventsSlice, view: CityView): ReadonlyMap<string, ZutalkEvent> {
   const out = new Map<string, ZutalkEvent>();
   for (const e of calendarFromHeld(slice.all, view, slice.v02)) out.set(e.ref, { hosts: e.hosts ?? [e.host] });

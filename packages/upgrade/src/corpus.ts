@@ -7,7 +7,6 @@ export interface Line {
   readonly raw: string;
 }
 
-/** A verified record, with every tag it was kept under, sorted. */
 export interface Kept extends Signed {
   readonly tags: readonly string[];
 }
@@ -15,27 +14,20 @@ export interface Kept extends Signed {
 export interface Refused {
   readonly tag: string;
   readonly verdict: Exclude<Verdict, "ok">;
-  /** The first characters of the line, to find it again. */
   readonly start: string;
 }
 
 export interface Corpus {
-  /** By id. */
   readonly records: ReadonlyMap<string, Kept>;
   readonly refused: readonly Refused[];
 }
 
-/** Reads every line: verifies, drops what does not hold, keeps each record once. */
 export function collect(lines: Iterable<Line>): Corpus {
   const c = collector();
   for (const line of lines) c.add(line);
   return c.done();
 }
 
-/**
- * The same as collect, giving the event loop a turn every `sliceMs` or so: a host that imports a whole city at
- * start goes on answering meanwhile (verifying every line of a city takes seconds).
- */
 export async function collectSliced(lines: Iterable<Line>, sliceMs = 50): Promise<Corpus> {
   const c = collector();
   let since = performance.now();
@@ -84,14 +76,12 @@ function sorted(found: Map<string, { best: Signed; tags: Set<string> }>, refused
   return { records, refused };
 }
 
-/** Records of one type, in V0.2's replay order for equal causes: by time, then id. */
 export function ofType(corpus: Corpus, type: string): Kept[] {
   return [...corpus.records.values()].filter((r) => r.rec.e.type === type).sort(byTime);
 }
 
 export const byTime = (a: Kept, b: Kept): number => a.rec.e.at - b.rec.e.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-/** The body as an object, or an empty one. */
 export function bodyOf(r: Kept): Record<string, unknown> {
   const b = r.rec.e.body;
   return b !== null && typeof b === "object" && !Array.isArray(b) ? (b as Record<string, unknown>) : {};
@@ -102,11 +92,6 @@ export const linkOf = (r: Kept, i: number): string | undefined => {
   return isId(x) ? x : undefined;
 };
 
-/**
- * Why V0.2 did not give a record to everyone, or might not have:
- * "undecided" is an archive item someone other than its author marked to
- * drop, when V0.2's own verdict on it was not exported (see roster snapshot in README.md).
- */
 export type Withheld = "self" | "held" | "private" | "dropped" | "undecided";
 
 const SELF_TYPES: ReadonlySet<string> = new Set([
@@ -126,16 +111,6 @@ const SELF_TYPES: ReadonlySet<string> = new Set([
 const SHOWN_FROM_SELF: ReadonlySet<string> = new Set(["id/handle"]);
 const CORE = ["ev/", "polis/", "id/", "os/"];
 
-/**
- * The records the archive leaves out, and why. `items` is V0.2's own verdict
- * on each archive item (src/lib/arc.js, exported with the roster): whether it
- * was dropped or is private. Without it, only the author's own marks are
- * judged here (V0.2 always lets an author mark their item); a drop by anyone
- * else depends on offices V0.2 judged at the time, and is "undecided": left
- * out, leaning to withholding. `dropped` is the ids V0.2 kept of what it
- * deleted (KEEP/dropped.jsonl): such a record is left out, and so is what
- * follows an archive item that is.
- */
 export function withheld(
   corpus: Corpus,
   items?: ReadonlyMap<string, ItemVerdict>,

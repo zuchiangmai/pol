@@ -20,27 +20,15 @@ import { dirname, join, resolve, sep } from "node:path";
 import { DatabaseSync, backup as sqliteBackup } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 
-/** The status file's name under the backup root. */
 export const STATUS_FILE = "last.json";
-/** How many snapshots a backup root keeps: a week of daily ones. */
 export const KEEP = 7;
 
-/**
- * What <backup root>/last.json holds after every run. Anyone on the machine may read it; the snapshots themselves
- * are for the account that made them only.
- */
 export interface BackupStatus {
-  /** When the last run ended, ISO 8601 in UTC. */
   readonly at: string;
-  /** Whether the last run made a snapshot. */
   readonly ok: boolean;
-  /** Why the last run made none; null when it made one. */
   readonly error: string | null;
-  /** The newest complete snapshot under the root after the run (its directory's name), null when there is none. */
   readonly snapshot: string | null;
-  /** When that snapshot was started, ISO 8601 in UTC; null when there is none. */
   readonly snapshotAt: string | null;
-  /** How many complete snapshots the root holds after the run. */
   readonly kept: number;
 }
 
@@ -105,24 +93,16 @@ function linkDirectBlob(fromRoot: string, toRoot: string, path: string): { hash:
   return { hash: hashFile(target), seen };
 }
 
-/**
- * The databases in the order they are taken: the city-wide catalog first. It is worked out from the person stores
- * (packages/host/src/storage.ts), so stores taken after it hold all it took in, and a host started on the copy only
- * takes in what came after; taken last, it could name records the copied stores lack, and those people would be
- * read again whole.
- */
 export function catalogFirst(paths: readonly string[]): string[] {
   const rank = (path: string): number => (path === "host.sqlite" || path === "catalog.sqlite" ? 0 : 1);
   return [...paths].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
 }
 
-/** The snapshots to remove so that the newest `keep` remain, oldest first. Names sort by their time. */
 export function expired(names: readonly string[], keep: number): string[] {
   const oldestFirst = [...names].sort();
   return oldestFirst.slice(0, Math.max(0, oldestFirst.length - keep));
 }
 
-/** Whether a disk with `free` bytes has room for a snapshot that copies `need` bytes: the bytes and a tenth to spare. */
 export function roomFor(need: number, free: number): boolean {
   return free > need + need / 10;
 }
@@ -395,10 +375,6 @@ async function snapshot(data: string, root: string, now: Date, free: (dir: strin
   for (const old of expired(snapshots(root), KEEP)) rmSync(join(root, old), { recursive: true });
 }
 
-/**
- * Makes a snapshot of the data directory under the backup root, and writes what happened to the root's status file
- * whether it worked or not. Resolves with what it wrote. `free` says how many bytes the disk of a directory has left.
- */
 export async function backup(
   data: string,
   root: string,
@@ -434,10 +410,6 @@ export async function backup(
   return status;
 }
 
-/**
- * Throws unless the snapshot is what its manifest lists. With `data`, also unless the data directory still says what
- * the snapshot says: the same files with the same content, and the same rows in each database.
- */
 export function verify(snapshotDir: string, data?: string): void {
   const copy = join(resolve(snapshotDir), "data");
   const manifest = readManifest(join(resolve(snapshotDir), MANIFEST));
@@ -465,7 +437,6 @@ export function verify(snapshotDir: string, data?: string): void {
   }
 }
 
-/** Copies a snapshot into an empty directory, checked before and after. Throws when the snapshot is damaged or the directory is not empty. */
 export function restore(snapshotDir: string, target: string): void {
   const from = join(resolve(snapshotDir), "data");
   const manifest = readManifest(join(resolve(snapshotDir), MANIFEST));
@@ -479,12 +450,6 @@ export function restore(snapshotDir: string, target: string): void {
   checkAgainst(manifest, target);
 }
 
-/**
- * A working copy of data a host is running on, for another host to start on (the smoke check of a release): each
- * database through SQLite's backup, the catalog first; each file under blobs/ linked to the same file, since a blob is
- * never written in place (packages/host/src/blobs.ts: written aside and renamed in, or removed); any other file
- * copied, since a host may write it in place. `target` must be empty or absent. Returns what it did, for the log.
- */
 export async function copyData(data: string, target: string): Promise<{ databases: number; linked: number; copied: number }> {
   data = resolve(data);
   target = resolve(target);
@@ -520,25 +485,15 @@ export async function copyData(data: string, target: string): Promise<{ database
   return done;
 }
 
-/** What <backup root>/pushed.json says after every push. */
 export interface PushStatus {
-  /** When the push ended, ISO 8601 in UTC. */
   readonly at: string;
-  /** Where the snapshots went; null when no destination is set (they stay on this machine only). */
   readonly to: string | null;
   readonly ok: boolean;
   readonly error: string | null;
 }
 
-/** An rsync destination as the values file may give it: [user@]host:path, with nothing a shell or rsync reads as more. */
 export const DESTINATION = /^(?:[A-Za-z0-9._-]+@)?[A-Za-z0-9.-]+:[A-Za-z0-9._/~+-]*$/;
 
-/**
- * Mirrors the snapshots under a backup root to another machine with rsync over SSH, links between snapshots kept
- * as links, so the other side holds the same week in about the same room. With no destination, nothing is sent: the
- * snapshots stay on this machine only. The account that runs it needs SSH access to the destination, its host key
- * already known (the unit cannot answer a question).
- */
 export function push(
   root: string,
   to: string | undefined,

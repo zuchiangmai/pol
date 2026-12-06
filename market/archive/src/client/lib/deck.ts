@@ -1,14 +1,11 @@
 import type { PdfAnswer, PdfAsk, PdfHello } from "./pdf.worker.ts";
 
-/** One deck, opened: how many pages, each page's height over its width, a page drawn into a canvas (PDF) or a frame (PPTX). */
 export interface Deck {
   readonly kind: "pdf" | "pptx";
   readonly count: number;
   ratio(i: number): number;
   draw(i: number, el: HTMLCanvasElement | HTMLIFrameElement, width: number): Promise<void> | void;
-  /** The words on a page. */
   text(i: number): Promise<string>;
-  /** The first page drawn as a picture (a deck's cover); null for a PPTX, which is drawn in a frame. */
   cover(width?: number): Promise<Blob | null>;
   close(): void;
 }

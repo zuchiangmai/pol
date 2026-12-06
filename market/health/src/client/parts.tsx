@@ -27,7 +27,6 @@ import { codesNamed, type MetricTerm, metricName, termLine, termTag } from "./na
 const t = domain("health");
 
 export const SheetHost = createContext<HTMLElement | null>(null);
-/** The hooks the page was given (face.ts Live), for the parts below it: page.tsx provides them */
 export const LiveCtx = createContext<Live | null>(null);
 export function useLive(): Live {
   const live = useContext(LiveCtx);
@@ -36,12 +35,10 @@ export function useLive(): Live {
 }
 export const useSheetHost = () => useContext(SheetHost);
 
-/** 健康里的确认框：和纸一样挂在应用根上，沿用健康的配色 */
 export function Confirm(props: Omit<AlertDialogProps, "container">) {
   return <AlertDialog {...props} container={useSheetHost()} />;
 }
 
-/** 顶栏。back：desk 回桌面（看板），page 返回上一层（onBack）；不给就不放（记录、更多是底部导航的一页，用导航走） */
 export function TopBar({
   title,
   sub,
@@ -98,8 +95,6 @@ export function TopBar({
   );
 }
 
-/** 分组列表里的一行（放在 <ul className="h-rows"> 的 <li> 里）：左边图标和名字，右边当前状态，点了进下一层。
-    tone 给状态上色：ok 强调色、warn 提醒色 */
 export function RowButton({
   icon,
   label,
@@ -170,7 +165,6 @@ const NAV: { id: At; path: string; icon: ReactNode }[] = [
 ];
 const navLabel = (id: At) => (id === "home" ? t("Dashboard") : id === "chat" ? t("Assistant") : t("More"));
 
-/** 手机：浮在内容下方的圆角胶囊（宽屏由 CSS 隐藏，改用侧栏） */
 export function Tabs({ at, go }: { at: At | null; go: (path: string) => void }) {
   return (
     <div className="h-tabs">
@@ -188,8 +182,6 @@ export function Tabs({ at, go }: { at: At | null; go: (path: string) => void }) 
 
 type Here = At | "seca" | "fd" | "bike" | "sync" | "link" | "id" | null;
 
-/** 宽屏（≥720px）：浮动的左侧栏（负责人 2026-11-26 选的桌面方案 1），手机由 CSS 隐藏。顶上是城的应用切换（没有时是回桌面键和
-    「健康」），然后三个页、「报告」（有了才列）、「其他设备」，最下面扫码检测和身份码 */
 export function SideNav({
   here,
   go,
@@ -294,7 +286,6 @@ export function MetricPicker({ db, onPick, label }: { db: Deps["db"]; onPick: (m
   );
 }
 
-/** 单位的几个选项：多单位的指标不预选，没选不能保存 */
 export function UnitChoice({
   units,
   value,
@@ -321,7 +312,6 @@ export function UnitChoice({
 const QR_SVG =
   /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 (\d+) \1" shape-rendering="crispEdges"><path fill="(#[0-9A-Fa-f]{6})" d="([MmHhVvZz0-9. ]+)"\/><path stroke="(#[0-9A-Fa-f]{6})" d="([MmHhVvZz0-9. ]*)"\/><\/svg>\s*$/;
 
-/** A QR code from V0.2's SVG text (deps.qr), drawn as React elements in a box of `className`. */
 export function QrBox({ svg, label, className = "h-qr" }: { svg: string; label: string; className?: string }) {
   const m = QR_SVG.exec(svg);
   return (
@@ -336,7 +326,6 @@ export function QrBox({ svg, label, className = "h-qr" }: { svg: string; label: 
   );
 }
 
-/** A metric's local name followed by its international name; the tag copies every name on one line */
 export function MetricName({ term, copy }: { term: MetricTerm; copy?: ((line: string) => void) | undefined }) {
   const tag = termTag(term);
   const full = [term.en && term.en !== tag ? term.en : null, term.loinc ? `LOINC ${term.loinc}` : null].filter(Boolean).join(" · ") || tag;
@@ -365,7 +354,6 @@ export function MetricName({ term, copy }: { term: MetricTerm; copy?: ((line: st
   );
 }
 
-/** Copies a line of names and says what was copied */
 export const copier =
   (deps: Pick<Deps, "copy" | "shell">) =>
   (line: string): void =>

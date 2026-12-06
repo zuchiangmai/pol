@@ -2,10 +2,8 @@ import type { CardAvatar, CardLink, CardSectionOwner, ContactKind, EventPersonOw
 
 export type { CardAvatar, CardLink, ContactKind, ResolvedContact };
 
-/** Role badge shown on a person's Namecard in this city. */
 export type CardRoleBadge = "coordinator" | "curator" | "resident" | "visitor";
 
-/** Enriched person Namecard profile combining `site/card`, `garden/name`, `site/index`, and city standing. */
 export interface PersonCardProfile {
   readonly did: string;
   readonly name: string;
@@ -20,7 +18,6 @@ export interface PersonCardProfile {
   readonly role: CardRoleBadge;
 }
 
-/** Reactive snapshot exposed by `CardModel.sources.cards`. */
 export interface CardSnap {
   readonly me: string;
   readonly city: string | null;
@@ -35,13 +32,11 @@ interface SaveCardContactInput {
   readonly label?: string;
 }
 
-/** Uploaded avatar bytes passed to `CardModel.saveCard`. */
 export interface SaveCardAvatarInput {
   readonly bytes: Uint8Array;
   readonly mime: string;
 }
 
-/** Payload passed to `CardModel.saveCard`. */
 export interface SaveCardInput {
   readonly name: string;
   readonly bio: string;
@@ -49,7 +44,6 @@ export interface SaveCardInput {
   readonly avatar?: SaveCardAvatarInput | "keep" | "clear";
 }
 
-/** Object-layer model exposed by `@pol-market/card`. */
 export interface CardModel extends Model {
   readonly sources: {
     readonly cards: Source<CardSnap>;

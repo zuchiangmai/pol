@@ -14,7 +14,6 @@ export interface R2BucketConfig {
   readonly secretAccessKey: string;
   readonly publicBaseUrl: string;
   readonly encryptVault: boolean;
-  /** 64-hex (256-bit) master key kept exclusively in encrypted device-local `ctx.data`. */
   readonly vaultKeyHex: string;
   readonly lastSyncedAt?: number;
 }

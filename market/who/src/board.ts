@@ -25,11 +25,8 @@ import { type WhoHeld, whoUnit } from "./units.ts";
 
 export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "random">;
 
-/** Where this device keeps the secret of each reserved visa it issued, by the visa's invitation CID. */
 export const SECRET_TYPE = "who/seat";
-/** Where 大使馆 kept the secrets of the reserved visas it issued before who did, keyed by the visa's invitation key. */
 export const EMBASSY_SECRET_TYPE = "embassy/invite";
-/** What a reserved visa writes and removes: its garden's records. */
 export const SEAT_SITE_TYPES = ["site/card", "site/page", "site/index"] as const;
 
 const EMPTY: WhoBoard = { loaded: false, cityReady: false, can: false, closed: 0, me: "", residents: [], seats: [], old: [] };
@@ -50,7 +47,6 @@ function seatOf(s: Seat, now: number, pending: ReadonlySet<string>): WhoSeat {
   };
 }
 
-/** The board and the actions of who, read from the records on this device. */
 export function whoOf(ctx: Ctx): WhoModel {
   const city = ctx.city.now().did;
   const slice = ctx.projections.register(whoUnit(city));

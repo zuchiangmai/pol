@@ -45,7 +45,6 @@ export interface UiCityConfig {
   readonly index: string;
 }
 
-/** Where the page keeps its own city between starts (apps/web main.ts reads it as it starts). */
 export const CITY_KEPT = "pol.city";
 
 const storage = (): Storage | undefined => {
@@ -73,11 +72,8 @@ export class UiCityService extends Service {
     version: VERSION,
   };
 
-  /** The city the page shows; empty for none. */
   readonly did: string;
-  /** The city's model: what its mark, the line under a page's bar and its sheet say, and what the sheet does. */
   readonly model: CityModel;
-  /** The city as components read it (useCity). */
   readonly city: Source<CityNow>;
 
   constructor(ctx: Context, config: UiCityConfig) {
@@ -86,7 +82,6 @@ export class UiCityService extends Service {
     this.did = city;
     const m: {
       shown: string;
-      /** Undefined until the city's signed card is read here (CityNow's tagline). */
       tagline: string | undefined;
       about: string;
       admit: "open" | "manual" | undefined;

@@ -65,7 +65,6 @@ const BLOCKED_DOMAINS: readonly string[] = [
   "s.weibo.com",
 ];
 
-/** Whether a URL belongs to a known aggregator/SERP domain that should not count as an organic mention. */
 export function isBlockedDomain(rawUrl: string): boolean {
   const parsed = checkUrl(rawUrl);
   if (!parsed) return true;
@@ -73,7 +72,6 @@ export function isBlockedDomain(rawUrl: string): boolean {
   return BLOCKED_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`));
 }
 
-/** Decodes an embedded Unix timestamp (ms) from a Xiaohongshu 24-hex ObjectId when within [2020..2035]. */
 export function xhsTimeFromId(noteId: string): number | undefined {
   if (!/^[0-9a-f]{24}$/i.test(noteId)) return undefined;
   const sec = Number.parseInt(noteId.slice(0, 8), 16);
@@ -81,7 +79,6 @@ export function xhsTimeFromId(noteId: string): number | undefined {
   return ms >= 1_577_836_800_000 && ms <= 2_051_222_400_000 ? ms : undefined;
 }
 
-/** Decodes a Twitter/X snowflake ID to Unix epoch milliseconds. */
 export function xSnowflakeTime(tweetId: string): number | undefined {
   if (!/^\d{15,20}$/.test(tweetId)) return undefined;
   try {
@@ -100,7 +97,6 @@ export interface ParsedTarget {
   readonly inferredAt?: number;
 }
 
-/** Canonicalizes an external HTTP(S) URL and extracts its platform identifier and deterministic mention key. */
 export function parseExternalUrl(raw: string): ParsedTarget | undefined {
   const checked = checkUrl(raw.trim());
   if (!checked) return undefined;
@@ -251,7 +247,6 @@ export function urlDigestKey(pf: string, canonicalUrl: string): string {
   return `${pf}:${hex}`;
 }
 
-/** Parses human metric strings such as `10万+`, `1.2w`, `3.4k`, `"52"` into an integer and lower-bound flag. */
 export function parseMetricCount(raw: unknown): { readonly count: number; readonly floor: boolean } | undefined {
   if (typeof raw === "number") {
     if (!Number.isFinite(raw) || raw < 0) return undefined;
@@ -309,7 +304,6 @@ export function hamming64(a: bigint, b: bigint): number {
   return count;
 }
 
-/** Deduplicates candidates by canonical key and 64-bit SimHash near-duplicate text (Hamming <= 3). */
 export function deduplicateCandidates(items: readonly NormalizedCandidate[]): NormalizedCandidate[] {
   const byKey = new Map<string, NormalizedCandidate>();
   for (const it of items) {
@@ -358,7 +352,6 @@ export interface DraftViewpoint {
   readonly desc?: string;
 }
 
-/** Verifies that `quote` appears verbatim (ignoring consecutive whitespace differences) in `sourceText`. */
 export function verifyVerbatimQuote(sourceText: string, quote: string | undefined): string | undefined {
   if (!quote) return undefined;
   const trimmed = quote.trim();
@@ -370,7 +363,6 @@ export function verifyVerbatimQuote(sourceText: string, quote: string | undefine
   return undefined;
 }
 
-/** Splits a query/term by whitespace so multi-token queries match when all tokens appear anywhere in text (fixing V0.2's bug). */
 export function matchesAllTokens(haystackLower: string, phrase: string): boolean {
   const parts = phrase
     .toLowerCase()
@@ -417,10 +409,6 @@ function urlHostMatchesDomain(rawUrl: string, domains: readonly string[]): boole
   });
 }
 
-/**
- * Deterministic evidence-grid judge supporting both `event` and `creator` watches,
- * with upfront negative `exclude` filtering before any AI call.
- */
 export function evaluateCandidateEvidence(item: NormalizedCandidate, ev: EventContextForJudge): NormalizedCandidate {
   const DAY = 86_400_000;
   const full = [item.title ?? "", item.text ?? ""].filter(Boolean).join(" — ").trim();
@@ -556,7 +544,6 @@ const DEFAULT_VP_TITLES: Readonly<Record<CandidateStance, { readonly title: stri
   question: { title: "具体细节求证与实操追问", desc: "围绕具体做法、材料经验或后续落地提出问题。" },
 };
 
-/** Builds a deterministic initial draft of event process steps and distinct viewpoints from confirmed mentions. */
 export function buildDeterministicEventDraft(
   items: readonly NormalizedCandidate[],
   fallbackStartMs: number,
@@ -637,7 +624,6 @@ export function buildDeterministicEventDraft(
   return { steps, viewpoints, items: enriched };
 }
 
-/** Links external creator mentions to the closest preceding `own` creator post within 30 days when unlinked. */
 export function assignCreatorReplies(items: readonly NormalizedCandidate[]): readonly NormalizedCandidate[] {
   const DAY = 86_400_000;
   const owns = items.filter((it) => it.role === "own").sort((a, b) => (a.at ?? 0) - (b.at ?? 0));

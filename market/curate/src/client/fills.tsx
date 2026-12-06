@@ -11,7 +11,6 @@ import { type BannerProps, cityEvents, type DutyProps, type FillProps, reviewed 
 import { over } from "./lib/ev.ts";
 import "./curate.css";
 
-/** The review line of an event's role bar, for those who review it: where it stands, and approve or decline in place. */
 export function CurateBanner({ useCurate, useCity, sub, surface, phase, from, reviewEvent, toast, t }: BannerProps): ReactNode {
   const world = useCurate((s) => s.world);
   const e = world.get(sub);
@@ -89,7 +88,6 @@ export function CurateBanner({ useCurate, useCity, sub, surface, phase, from, re
   );
 }
 
-/** The reviewer's row on the events home: how many events wait for review. */
 export function CurateDuty({ useCurate, t }: DutyProps): ReactNode {
   const count = useCurate((s) => eventDutyOf(s)?.count ?? 0);
   const target = useCurate((s) => eventDutyOf(s)?.target ?? "");

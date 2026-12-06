@@ -1,39 +1,26 @@
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import "pdfjs-dist/legacy/build/pdf.worker.mjs";
 
-/**
- * What the page asks of the PDF worker. Running pdf.js inside a dedicated worker keeps PDF parsing and rasterization
- * off the main UI thread in its own realm. Only bytes, numbers, strings, blobs and bitmaps cross, by structured clone,
- * so no object of the worker's realm reaches the page. Pages are drawn on OffscreenCanvas, which pdf.js takes at run
- * time though its types name only HTMLCanvasElement; glyphs are drawn as paths (`disableFontFace`), since FontFace
- * needs a document, and fonts are never compiled with eval (`isEvalSupported: false`). pdf.js's parser is bundled into
- * this worker, so a PDF already on the device opens with no further fetch: offline, and whatever MIME types a host
- * gives its files.
- */
 export type PdfAsk =
   | { readonly id: number; readonly op: "open"; readonly bytes: Uint8Array }
   | {
       readonly id: number;
       readonly op: "draw";
       readonly page: number;
-      /** Device pixels. */
       readonly width: number;
     }
   | { readonly id: number; readonly op: "text"; readonly page: number }
   | {
       readonly id: number;
       readonly op: "cover";
-      /** Pixels; the first page comes back as a WebP, or what the browser encodes instead. */
       readonly width: number;
     };
 
-/** What the PDF worker answers, by the ask's `id`. */
 export type PdfAnswer =
   | {
       readonly id: number;
       readonly kind: "opened";
       readonly count: number;
-      /** The first page at scale 1, in PDF points. */
       readonly width: number;
       readonly height: number;
     }
@@ -42,10 +29,6 @@ export type PdfAnswer =
   | { readonly id: number; readonly kind: "cover"; readonly blob: Blob | null }
   | { readonly id: number; readonly kind: "failed"; readonly message: string };
 
-/**
- * The first message to the worker: the end of a channel the worker answers on. The worker's global carries pdf.js's
- * own messages too, since pdf.js, finding no window, runs its parsing half in this same thread and binds it there.
- */
 export interface PdfHello {
   readonly port: MessagePort;
 }

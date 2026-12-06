@@ -1,16 +1,13 @@
 import { cityInPath, didOfRef, type FoundPlace, findCity, type KeptCity, readPlaces } from "@pol/contract/places";
 
-/** Where the page keeps its cities, in this site's localStorage (PlacesService's `key`). */
 export const PLACES_KEY = "pol.places";
 
-/** Another city the page shows: its DID, its host, what it is called, and the start of its pages' addresses. */
 export interface ShownCity {
   readonly did: string;
   readonly host: string;
   readonly name?: string;
   readonly about?: string;
   readonly handle?: string;
-  /** The first part of its pages' addresses, as the address wrote it: "/zuchiangmai.com". */
   readonly prefix: string;
 }
 
@@ -21,7 +18,6 @@ export interface WhereOptions {
   readonly placesKey?: string;
   readonly fetch?: typeof fetch;
   readonly timeoutMs?: number;
-  /** Called when a kept city used immediately at boot turns out to have moved its host in the directory. */
   readonly onMoved?: (fresh: ShownCity) => void;
 }
 
@@ -45,11 +41,6 @@ function updateKeptPlace(storage: Pick<Storage, "getItem" | "setItem"> | undefin
   } catch {}
 }
 
-/**
- * The city the address names, when it is another than the page's own and can be found: immediately from what this
- * device kept last (refreshing from the directory in the background), or from the directory on first visit.
- * Undefined: the page shows its own city (the address names none, names the page's own, or names one that cannot be found).
- */
 export async function shownCity(path: string, own: string, options: WhereOptions): Promise<ShownCity | undefined> {
   const named = cityInPath(path);
   if (!named) return undefined;
@@ -118,14 +109,12 @@ export async function shownCity(path: string, own: string, options: WhereOptions
   };
 }
 
-/** A path as the shell's pages read it: without the shown city's prefix. */
 export function pathIn(prefix: string, pathname: string): string {
   if (prefix === "" || !pathname.startsWith(prefix)) return pathname;
   const rest = pathname.slice(prefix.length);
   return rest === "" ? "/" : rest;
 }
 
-/** A path of the shown city's pages as the address writes it: with its prefix. */
 export function pathOut(prefix: string, path: string): string {
   if (prefix === "" || !path.startsWith("/") || path.startsWith(`${prefix}/`) || path === prefix) return path;
   return `${prefix}${path}`;

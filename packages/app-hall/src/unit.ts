@@ -19,7 +19,6 @@ export interface HallFoldView {
   readonly byCity: ReadonlyMap<string, number>;
   readonly byAuthorCount: ReadonlyMap<string, number>;
   readonly blobCids: ReadonlySet<string>;
-  /** The newest `limit` records `did` signed, newest first (`at` descending, then binary CID descending). */
   signed(did: string, limit: number): HallSigned[];
 }
 
@@ -77,12 +76,10 @@ function viewOf(state: HallFoldState): HallFoldView {
   return { total, pending, byCity, byAuthorCount, blobCids, signed: (did, limit) => newestBy(state, did, limit) };
 }
 
-/** Extracts the newest `limit` signed entries authored by `did` from a folded hall view. */
 export function signedBy(view: HallFoldView, did: string, limit: number): HallSigned[] {
   return view.signed(did, limit);
 }
 
-/** Pure order-invariant fold unit over all local records held on this device. */
 export function hallRecordsUnit(): Unit<HallFoldState, HallFoldView> {
   return {
     key: "app-hall.records",
@@ -114,7 +111,6 @@ export function hallRecordsUnit(): Unit<HallFoldState, HallFoldView> {
   };
 }
 
-/** Folds a batch of local records directly through `hallRecordsUnit()` (fallback when projections is absent). */
 export function foldHallRecords(records: readonly HeldRecord[]): HallFoldView {
   const unit = hallRecordsUnit();
   const draft = foldDraft();

@@ -13,7 +13,6 @@ interface LibrarySearchResult {
   readonly matchedPhotos: readonly MaterialPhotoHit[];
 }
 
-/** True when an event has genuine Archive records (photos, slide decks, recordings, documents, notes, or links). */
 export function inClientMaterialLibrary(e: ShowcaseEvent): boolean {
   return (
     (e.realPhotos ?? 0) > 0 ||
@@ -23,7 +22,6 @@ export function inClientMaterialLibrary(e: ShowcaseEvent): boolean {
   );
 }
 
-/** True when a rule-matched event actually carries Archive materials or rich media for presentation. */
 export function isRulePresentable(e: ShowcaseEvent, includePosters: boolean): boolean {
   const rich = e.photos.length > 0 || (e.materials ?? []).some((m) => m.kind === "audio" || m.kind === "deck");
   return rich && (includePosters || inClientMaterialLibrary(e));
@@ -35,17 +33,10 @@ function isArchiveScenePhoto(p: ShowcasePhoto): boolean {
   return p.cid !== "" && !p.id.endsWith("#cover");
 }
 
-/** Scene photos belonging to one event for inline cover switching. */
 export function scenePhotosOf(e: ShowcaseEvent): ShowcasePhoto[] {
   return e.photos.filter(isArchiveScenePhoto);
 }
 
-/**
- * Searches across events and their Archive materials (recordings, speakers, slide decks,
- * notes, and scene photos). Co-occurring Archive scene photos of matched events are surfaced
- * so operators can pick a speaker/scene photo (e.g. "Vitalik") even when the camera JPEG
- * itself has an untitled filename.
- */
 export function searchPlazaLibrary(events: readonly ShowcaseEvent[], rawQuery: string, photoLimit = 12): LibrarySearchResult {
   const tokens = rawQuery
     .trim()

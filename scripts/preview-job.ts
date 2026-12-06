@@ -32,7 +32,6 @@ export interface VerifiedRun {
   readonly commit: string;
 }
 
-/** Pending GitHub runs can replace one another in CI completion order. Use commit ancestry instead. */
 export function latestVerified(trigger: VerifiedRun, runs: readonly VerifiedRun[], history: History): VerifiedRun {
   if (!history.onMain(trigger.commit)) throw new Error("The CI commit is no longer on main");
   return runs.reduce(

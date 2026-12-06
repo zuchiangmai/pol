@@ -21,7 +21,6 @@ interface CurateUiState {
   feedbackQuery: string;
 }
 
-/** Creates a per-registration dsh store for CuratePage. */
 export const curateStore = () =>
   defineStore({
     init: (): CurateUiState => ({
@@ -70,7 +69,6 @@ export const curateStore = () =>
     },
   });
 
-/** Store props injected into CuratePage by `ctx.slots.register`. */
 export interface CurateStoreProps {
   readonly useStore: SourceHook<CurateUiState>;
   readonly actions: {

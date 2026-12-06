@@ -7,7 +7,6 @@ import type { Market, WorkshopModel } from "../model.ts";
 import { type Say, summaryOf, titleOf } from "./words.tsx";
 import "./city-apps.css";
 
-/** What the workshop's entry in embassy.apps is handed (index.ts). */
 export interface CityAppsFace {
   readonly hooks: { readonly market: Source<Market> };
   readonly say: Say;
@@ -16,11 +15,6 @@ export interface CityAppsFace {
   readonly setDown: WorkshopModel["setDown"];
 }
 
-/**
- * What the entry is given. 大使馆's interface plugin declares embassy.apps when it registers (market/embassy
- * client/index.ts, the owner's props `EmbassyAppsOwner` in its model.ts); dsh's SlotMap is merged into only from
- * @pol/ui, so the place is not named there and these props are written out here. The owner gives `sub` ("apps").
- */
 export interface CityAppsProps extends Omit<CityAppsFace, "hooks"> {
   readonly sub: string;
   readonly useCity: SourceHook<CityNow>;

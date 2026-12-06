@@ -5,15 +5,10 @@ import { type Chrome, cityName, EmbeddedNote, IdentityPage, type Words } from ".
 
 export interface GiveFace extends Chrome {
   readonly hooks: { readonly giving: Source<Giving>; readonly said: Source<string>; readonly ready: Source<boolean> };
-  /** A code the viewfinder read: true once one is taken; false for what is not a code. */
   readonly take: (code: string) => boolean;
-  /** 允许: the sealed key goes to the new device's room. */
   readonly allow: () => Promise<void>;
-  /** 取消: nothing is handed over. */
   readonly cancel: () => void;
-  /** The camera's viewfinder in `box`, reading codes; what it returns closes it. */
   readonly lens: (box: HTMLElement, onCode: (code: string) => void) => () => void;
-  /** What the city is called on a home screen (the page's apple-mobile-web-app-title); undefined when it says nothing. */
   readonly appName: () => string | undefined;
 }
 
@@ -244,7 +239,6 @@ function Give({ useGiving, useSaid, useCity, embedded, appName, take, allow, can
   );
 }
 
-/** /link: the same question as the viewfinder's; without an identity here, where it is. */
 export function LinkPage(props: GiveProps): ReactNode {
   const { useGiving, useCity, usePanelInfo, renderFactorySlot, back, embedded, allow, cancel, appName, go, words, t } = props;
   const at = useGiving((g) => g);

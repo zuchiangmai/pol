@@ -1,15 +1,12 @@
 import type { OldIdentity } from "./identity.ts";
 
-/** An identity of V0.2's keyring, with what the page shows of it. */
 export interface OldEntry extends OldIdentity {
-  /** The name the person gave it in V0.2, if any. */
   readonly name?: string;
   readonly created?: number;
 }
 
 const KEYRING = "sibian-os-keys";
 
-/** Orders the keyring's identities for a picker: the one V0.2 had open first, then the oldest first. */
 export function ordered(entries: readonly OldEntry[], current: string | undefined): OldEntry[] {
   return [...entries].sort((a, b) => {
     if (a.id === current) return -1;
@@ -18,10 +15,8 @@ export function ordered(entries: readonly OldEntry[], current: string | undefine
   });
 }
 
-/** A short label for an identity: its V0.2 name, else the start of its number. */
 export const labelOf = (old: OldEntry): string => (old.name?.trim() ? old.name.trim() : `${old.id.slice(0, 8)}…`);
 
-/** Every identity in V0.2's keyring on this origin; none when V0.2 left no keyring. */
 export async function listOld(idb: IDBFactory = indexedDB): Promise<OldEntry[]> {
   const names = (await idb.databases?.()) ?? [];
   if (!names.some((d) => d.name === KEYRING)) return [];

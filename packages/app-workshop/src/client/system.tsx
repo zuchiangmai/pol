@@ -7,7 +7,6 @@ import { AppIcon, Err, type Parts } from "./parts.tsx";
 import { Rows } from "./rows.tsx";
 import { partSummary, pluginName } from "./words.tsx";
 
-/** The list of the parts that came with pol, each leading to its page. */
 export function SystemList(parts: Parts): ReactNode {
   const { useDevice, say } = parts;
   const shipped = useDevice((d) => d.shipped);
@@ -42,7 +41,6 @@ function PartRow({ p, say, t }: Parts & { readonly p: Shipped }): ReactNode {
   );
 }
 
-/** The page of one plugin that came with pol: what it is, what it uses and may sign. To read only. */
 export function PartPage({ p, say, t }: Parts & { readonly p: Shipped }): ReactNode {
   const types = (p.grants as { keys?: { types?: readonly string[] } }).keys?.types ?? [];
   const tKiln = say("kiln");

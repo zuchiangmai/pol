@@ -6,7 +6,6 @@ import type { AccountItem, Person } from "../model.ts";
 import type { NetHooks, Words } from "./page.tsx";
 import "./identity.css";
 
-/** Props injected into `MeSheet` (`shell.overlay` `identity.me`). */
 export interface MeFace {
   readonly hooks: {
     readonly person: Source<Person | undefined>;
@@ -19,7 +18,6 @@ export interface MeFace {
   readonly words: Words;
 }
 
-/** Composed component props for `MeSheet`. */
 export type MeProps = EntryProps<"shell.overlay", MeFace, never, "pol-identity">;
 
 function AccountSwitchRow({
@@ -50,7 +48,6 @@ function AccountSwitchRow({
   );
 }
 
-/** Renders the active identity sheet opened from the desktop's top-right avatar button. */
 export function MeSheet({
   usePerson,
   useAccounts,

@@ -65,7 +65,6 @@ import { liveUnit } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "files" | "data" | "random", "svc.ai" | "svc.live">;
 
-/** What the room rejects with: its source words, which the page says in the person's language (withSaid). */
 export const REFUSED = {
   writer: "Check in to write thoughts.",
   liker: "Check in to like thoughts.",
@@ -328,10 +327,6 @@ function fold(
   });
 }
 
-/**
- * One event's room as the page draws it: its thoughts (all of them, hidden or not), the summary, the person, and what
- * the city's AI is doing for it. Pure: the same give the same room.
- */
 export function roomFrom(
   e: LiveEvent,
   thoughts: readonly Thought[],

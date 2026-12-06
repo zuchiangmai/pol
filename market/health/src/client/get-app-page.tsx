@@ -7,10 +7,6 @@ import { ANDROID_PAGE, IOS_URL } from "./get-app.ts";
 
 const t = domain("health");
 
-/**
- * The app's download page (`app`): both stores up front, the app's home screen behind them, and a way back to the web
- * page it came from; ticking "don't show again" before going back calls `stay`
- */
 export function GetApp({
   os,
   web,

@@ -56,7 +56,6 @@ import "@pol/ui-kit/kiln.css";
 import "@pol/ui-kit/form-renderer.css";
 import "./spaces.css";
 
-/** Optional browser helpers injected by `src/client/index.ts`. */
 export interface SpacesDevice {
   readImage?(file: File): Promise<SpacePictureInput>;
   copyText?(text: string): Promise<boolean>;

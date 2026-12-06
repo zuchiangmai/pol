@@ -35,7 +35,6 @@ type SheetProps = PodcastProps & {
 
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-/** Builds localized labels for the shared `MaterialPicker` in `@pol-market/podcast`. */
 export function podcastPickerLabels(t: T): MaterialPickerLabels {
   return {
     sourcesAria: t("Item sources"),

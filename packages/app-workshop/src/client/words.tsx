@@ -4,17 +4,11 @@ import { fmt } from "@pol/ui/helpers";
 import type { ReactNode } from "react";
 import { POL } from "../model.ts";
 
-/** A domain's words: the person's for its sentences. */
 export type Say = (domain: string) => T;
 
 const PLUGIN = { $ctx: "Name: a system component shipped with pol" };
 const ABOUT = { $ctx: "Description: what a system component shipped with pol does" };
 
-/**
- * How long ago, in words: within a minute (or ahead of this device's clock) 刚刚, otherwise as V0.2 said it
- * (fmt.ago: 5 分钟前, 昨天, 3 个月前, in the person's language). An app that came with pol has no time of its
- * own (at 0): no words.
- */
 export function ago(say: Say, at: number, now: number = Date.now()): string {
   if (at <= 0) return "";
   if (now - at < 60_000) return say("pol-workshop")("Just now");
@@ -26,34 +20,22 @@ const LATIN = String.raw`\p{Script=Latin}\p{Nd}`;
 const LATIN_CJK = new RegExp(`([${LATIN}])(?=[${CJK}])`, "gu");
 const CJK_LATIN = new RegExp(`([${CJK}])(?=[${LATIN}])`, "gu");
 
-/**
- * A sentence that names a city, with a space where a name in Latin letters or digits meets Chinese: the words of a
- * Chinese sentence run on with no space between them, which a Latin name does not (Zuzalu ChiangMai 工坊, not
- * Zuzalu ChiangMai工坊). A sentence in a language that spaces its words is left as it is.
- */
 export function spaced(text: string): string {
   return text.replace(LATIN_CJK, "$1 ").replace(CJK_LATIN, "$1 ");
 }
 
-/** A DID cut short for a city with no name here. */
 export function short(did: string): string {
   return did.length > 20 ? `${did.slice(0, 12)}…${did.slice(-4)}` : did;
 }
 
-/** An app's name: one that came with pol in the person's language (V0.2's name for it); a resident's as they wrote it. */
 export function titleOf(say: Say, app: { readonly publisher: string; readonly name: string; readonly title: string }): string {
   return app.publisher === POL ? say(app.name)(app.title, { $ctx: "manifest.name" }) : app.title;
 }
 
-/**
- * What an app does: one that came with pol in the person's language where V0.2 translated that very sentence
- * (its manifest's about, in the app's domain); otherwise, and always for a resident's listing, as written.
- */
 export function summaryOf(say: Say, l: { readonly publisher: string; readonly name: string; readonly summary: string }): string {
   return l.publisher === POL ? say(l.name)(l.summary, { $ctx: "manifest.about" }) : l.summary;
 }
 
-/** A city service's name as people say it, as 设置's 服务 says it, in its words; another service keeps its own name. */
 export function serviceTitle(say: Say, name: string): string {
   const t = say("pol-services");
   switch (name) {
@@ -80,7 +62,6 @@ export function serviceTitle(say: Say, name: string): string {
   }
 }
 
-/** What a plugin that came with pol is called: the name it gave itself in the person's words, or, with no name of its own, its package's, as code. */
 export function pluginName(say: Say, p: Shipped): ReactNode {
   return (
     partTitle(say, p.id) ??
@@ -127,10 +108,6 @@ function partTitle(say: Say, id: string): string | undefined {
   }
 }
 
-/**
- * What a part that came with pol does, in the person's words, by its row in pol's tree. A part's own summary is
- * written for whoever reads the code; this is what 已装 says to the person. One not listed here says its own.
- */
 export function partSummary(say: Say, p: Shipped): string {
   const tW = say("pol-workshop");
   switch (p.id) {
@@ -288,14 +265,11 @@ function pluginTitle(say: Say, title: string): string | undefined {
   }
 }
 
-/** The workshop's categories in the order the list shows them (zumind 0187); a listing names one of them. */
 export const CATEGORY_ORDER = ["活动", "空间", "记录", "工具", "AI"] as const;
 
-/** Which of the workshop's categories a listing is in: one it does not name is a tool, as a listing reads it. */
 export const categoryOf = (l: { readonly category: string }): (typeof CATEGORY_ORDER)[number] =>
   CATEGORY_ORDER.find((c) => c === l.category) ?? "工具";
 
-/** A category's name in the person's words, as the list heads a section with it and an app's page says it. */
 export function categoryTitle(say: Say, category: (typeof CATEGORY_ORDER)[number]): string {
   const tW = say("pol-workshop");
   switch (category) {
@@ -314,7 +288,6 @@ export function categoryTitle(say: Say, category: (typeof CATEGORY_ORDER)[number
 
 const FILE = { $ctx: "App page: a type of file the app stores" };
 
-/** The kinds of files an app keeps, in words, each once, from the media types it may write (image/*, audio/ogg …). */
 export function fileKinds(say: Say, types: readonly string[]): string[] {
   const tW = say("pol-workshop");
   const kinds = new Set(types.map((type) => (/^(image|audio|video)\//.exec(type)?.[1] ?? "data") as "image" | "audio" | "video" | "data"));

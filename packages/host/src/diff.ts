@@ -8,18 +8,12 @@ import type { DiffSets } from "./sets.ts";
 import type { Storage } from "./storage.ts";
 
 export interface DiffOptions {
-  /**
-   * The largest answer, in bytes: Negentropy's frameSizeLimit, 0 for none or at least 4096.
-   * Past it the rest of the set is answered with one fingerprint and compared in later rounds. Default 512 KiB.
-   */
   diffFrameSizeLimit?: number;
-  /** The sets kept between comparisons; without them each request reads its set from SQLite. */
   diffSets?: DiffSets;
 }
 
 const NOT_A_SET = ["key", "from", "n"];
 
-/** The filter of a comparison: `by`, `to`, `type`, and optional `[since, until)`, checked as in a query (specs/query.md). */
 export function parseDiffFilter(params: URLSearchParams): Filter {
   for (const name of NOT_A_SET) if (params.has(name)) throw new BadRequest(`${name} does not name a set to compare`);
   const modes = params.getAll("mode");
@@ -45,10 +39,6 @@ export function parseDiffFilter(params: URLSearchParams): Filter {
   };
 }
 
-/**
- * The host's side of a comparison: every record it holds that matches (or causal frontier items when `filter.frontier`
- * is set), including held-back arrivals (specs/sync.md "The Set").
- */
 export function diffSet(storage: Storage, filter: Filter): NegentropyStorage {
   return NegentropyStorage.of(filter.frontier ? storage.catalog.frontierItems(filter) : storage.catalog.items(filter));
 }

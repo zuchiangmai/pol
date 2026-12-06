@@ -9,21 +9,15 @@ export { clockOf };
 const tShell = domain("pol-shell");
 const tPassport = domain("passport");
 
-/** The way to the city as the page says it: the link's own states, and `back` for a way that came back and is not believed yet. */
 export type Way = SyncStatus["link"] | "back";
 
 type Said<K extends keyof SyncStatus> = Omit<Pick<SyncStatus, K>, "link"> & { readonly link: Way };
 
-/** What wordOf says: the word, and its tone; `bad` for something only the person can put right. */
 export interface StatusWord {
   readonly text: string;
   readonly tone: "quiet" | "busy" | "bad";
 }
 
-/**
- * The word beside the city's mark; undefined when there is nothing a person needs to know.
- * `waited`: the records on their way have been so for a moment (most are gone before anyone could read a word).
- */
 export function wordOf(status: Said<"link" | "pending"> & Partial<Pick<SyncStatus, "held">>, waited: boolean): StatusWord | undefined {
   if (status.link === "down") return { text: tPassport("Offline"), tone: "quiet" };
   if (status.link === "back") return { text: tShell("Connecting…"), tone: "quiet" };
@@ -37,12 +31,6 @@ export function wordOf(status: Said<"link" | "pending"> & Partial<Pick<SyncStatu
 
 const updatedAt = (syncedAt: number, now: number): string => tShell("Updated {time}", { time: clockOf(syncedAt, now) });
 
-/**
- * What the city's sheet says about the link; undefined when all is as it should be, which is most of the time.
- * One line: 离线 with how old what is here is, 正在连接…, what has not been sent, and that only the newest records
- * are here when the city holds more of a set than one reading takes (the device's `status().cut`): its pages show
- * the newest and leave the oldest out.
- */
 export function noteOf(
   status: Said<"link" | "syncedAt" | "pending"> & Partial<Pick<SyncStatus, "held" | "cut">>,
   now: number,
@@ -56,7 +44,6 @@ export function noteOf(
   return parts.length ? parts.join(" · ") : undefined;
 }
 
-/** The line under a page's bar; undefined when the page is as new as the city and nothing is on its way. */
 export function lineOf(
   status: Said<"link" | "syncedAt" | "first"> & Partial<Pick<SyncStatus, "pending" | "held">>,
   now: number,

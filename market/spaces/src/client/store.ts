@@ -2,7 +2,6 @@ import type { SpaceCategory } from "@pol/app-kit";
 import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 
-/** Category filter on the space gallery view. */
 export type CategoryFilter = "all" | SpaceCategory;
 
 interface SpacesUiState {
@@ -10,7 +9,6 @@ interface SpacesUiState {
   filter: CategoryFilter;
 }
 
-/** Creates a per-registration dsh store for SpacesPage. */
 export const spacesStore = () =>
   defineStore({
     init: (): SpacesUiState => ({
@@ -30,7 +28,6 @@ export const spacesStore = () =>
     },
   });
 
-/** Store props injected into SpacesPage by `ctx.slots.register`. */
 export interface SpacesStoreProps {
   readonly useStore: SourceHook<SpacesUiState>;
   readonly actions: {

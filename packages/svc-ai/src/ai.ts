@@ -38,28 +38,19 @@ export const name = "ai";
 export const inject = ["svc", "cities", "records", "quota"];
 
 export interface Config {
-  /** The provider's API, OpenAI-compatible chat completions. */
   readonly base: string;
   readonly model: string;
-  /** The environment variable that holds the provider's key. */
   readonly keyEnv: string;
   readonly who: Who;
-  /** Tokens, asked and answered, a person may use a UTC day before grants; a coordinator may change it in 额度. */
   readonly tokensPerDay: number;
-  /** Tokens the whole city may use a UTC day. */
   readonly cityTokensPerDay: number;
-  /** What a million tokens cost at the provider, input and output together, in micro-dollars: its list price. */
   readonly microsPerMillionTokens: number;
-  /** The most tokens one answer may have, and the default. */
   readonly maxTokens: number;
   readonly defaultTokens: number;
-  /** The most characters all messages of one call may have together. */
   readonly maxChars: number;
   readonly maxMessages: number;
-  /** Calls running at once for the whole city. */
   readonly running: number;
   readonly timeoutMs: number;
-  /** How often the host asks DeepSeek about the key on its own; 0: only when a coordinator asks. */
   readonly probeMs: number;
 }
 
@@ -95,7 +86,6 @@ export interface ChatRequest {
   maxTokens: number;
   think: boolean;
   tools?: unknown[];
-  /** Stands for the asker at the provider, without saying who it is. */
   user: string;
 }
 
@@ -107,14 +97,12 @@ export interface ChatAnswer {
   cut: boolean;
 }
 
-/** Who does the work: one chat completion. Throws ProviderError when the provider says no. */
 export interface Completer {
   readonly provider: string;
   readonly model: string;
   chat(req: ChatRequest, key: string): Promise<ChatAnswer>;
 }
 
-/** DeepSeek's chat completions (OpenAI-compatible), as V0.2 called them. */
 export function deepseek(base: string, model: string, timeoutMs: number, fetcher: typeof fetch = fetch): Completer {
   const provider = "DeepSeek";
   const post = async (body: Record<string, unknown>, key: string): Promise<unknown> => {
@@ -166,7 +154,6 @@ export function deepseek(base: string, model: string, timeoutMs: number, fetcher
   };
 }
 
-/** DeepSeek's balance (GET <base>/user/balance): is_available false is empty; the first balance with its currency. */
 export function deepseekProber(base: string, fetcher: typeof fetch = fetch): Prober {
   return bearerProber("DeepSeek", `${base.replace(/\/$/, "")}/user/balance`, fetcher, (answer) => {
     const o = asObject(answer);
@@ -184,17 +171,11 @@ export interface AiOptions {
   city: string;
   keys: KeyState;
   completer: Completer;
-  /** Optional multi-provider router backing `chat` when configured via `@pol/svc-config`. */
   hub?: CityServiceHub;
-  /** The person's and the city's tokens of the day, in the city's quota ledger. */
   meter: Meter;
-  /** Whether the asker is `who` in the city. */
   is(asker: string | undefined, who: Who): boolean;
-  /** Where the city's own key is kept; without one, the `key` call is refused. */
   store?: KeyStore;
-  /** Asks the provider about the key in use (svc-kit.ts KeyProbe). */
   probe?: () => Promise<void>;
-  /** Says who changed the city's key, for the city's log. */
   noted?: (by: string, on: boolean) => void;
 }
 
@@ -202,14 +183,12 @@ function plain(v: unknown): unknown {
   return JSON.parse(JSON.stringify(v, (_k, x: unknown) => (typeof x === "bigint" ? Number(x) : x)));
 }
 
-/** About four characters a token, for an answer whose provider did not say how many it used. */
 export function estimateTokens(messages: readonly ChatMessage[], text: string): number {
   let chars = text.length;
   for (const m of messages) chars += m.content.length;
   return Math.max(1, Math.ceil(chars / 4));
 }
 
-/** The meter of the ai service: tokens a day, for a person and for the city. */
 export function aiMeter(config: Config): MeterSpec {
   return {
     service: name,
@@ -243,7 +222,6 @@ export function messagesOf(input: ValueMap, config: Config): ChatMessage[] {
   return out;
 }
 
-/** The ai service as a provider for zu-svc. */
 export function aiProvider(opts: AiOptions): Provider {
   const { config, city, keys, completer, hub, is } = opts;
   const running = new Running(config.running);

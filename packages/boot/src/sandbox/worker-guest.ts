@@ -1,4 +1,3 @@
-/** Self-contained guest runtime evaluated inside the isolated Worker / VM realm before untrusted plugin code. */
 export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
   const randomFill = typeof globalThis.crypto?.getRandomValues === "function"
     ? globalThis.crypto.getRandomValues.bind(globalThis.crypto)

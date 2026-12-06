@@ -27,7 +27,6 @@ const formatContact = (val: unknown): string => {
   return c.channel ? `${c.channel} · ${c.value}` : c.value;
 };
 
-/** Standalone feedback route (`/events/<id>/feedback`) accessible to both members and visitors (#4). */
 export function FeedbackPage({ k, e }: PageProps): ReactNode {
   const { t } = k;
   const baseDef = defaultEventFeedbackDef(e.id, e.title || t("No name"));
@@ -85,7 +84,6 @@ export function FeedbackPage({ k, e }: PageProps): ReactNode {
   );
 }
 
-/** Public city-level host application and background vetting route (`/events/host-apply`) (#5). */
 export function HostApplyPage({ k }: { readonly k: Kit; readonly run: Run }): ReactNode {
   const { t } = k;
   const cityId = k.city?.id ?? "";

@@ -40,7 +40,6 @@ const restOf = (b: Block): string => {
   return title && body.startsWith(title) ? body.slice(title.length).trim() : body;
 };
 
-/** What a cell shows, by kind; its picture is asked for once `near`. */
 export function Face({
   cell,
   c,
@@ -337,10 +336,6 @@ const said = (say: SortSay | null, name: (id: string) => string, t: T): string =
     : t("{name} is now at position {n} of {total}", { name: name(say.id), ...at });
 };
 
-/**
- * The wall of cells. While selecting, `pick` toggles a cell; otherwise each cell opens, and when `begin` is given its
- * round check starts the selection with that cell. With `sort`, a cell can be lifted and put in a new place (sort.ts).
- */
 export function Wall({
   w,
   cells,
@@ -417,7 +412,6 @@ export function Wall({
   );
 }
 
-/** 查看: everything, then each kind there is, with how many; the one shown is pressed. */
 export function Looks({
   total,
   counts,

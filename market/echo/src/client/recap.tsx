@@ -10,7 +10,6 @@ import "./recap.css";
 
 type EchoRecapProps = MainProps<EchoFace, "echo"> & EventSlotOwner;
 
-/** On the event's recap, for its hosts: one line of what the event set going in and out of the city, and the way to the full report. */
 export function EchoRecapLine({ sub, phase, surface, role, from, useRecap, t }: EchoRecapProps): ReactNode {
   const row = useRecap((r) => (r.loaded ? r.rows.get(sub) : undefined));
   if (phase !== "after" || surface !== "recap" || !hostsEvent(role) || !row) return null;

@@ -3,19 +3,15 @@ export const BOB = "did:zu:q4cm5j2xk7hvn3oaz6t2wbob";
 export const CAT = "did:zu:q4cm5j2xk7hvn3oaz6t2wcat";
 export const DAN = "did:zu:q4cm5j2xk7hvn3oaz6t2wdan";
 
-/** What the city calls people: 鲍勃 has a space here; Cat and Dan do not. */
 export const NAMES: Readonly<Record<string, string>> = { [BOB]: "鲍勃" };
 
-/** How a person is shown when the city has no name for them: the end of their DID (packages/device names.ts shortName). */
 export const short = (did: string): string => (did.length > 10 ? `…${did.slice(-6)}` : did);
 
-/** V0.2's os.name: the city's name for a person, else the name on their card, else the end of their DID. */
 export const nameOf = (did: string, card?: string): string => NAMES[did] ?? (card || short(did));
 
 export const BOB_AT = "bb".repeat(32);
 export const CAT_AT = "cc".repeat(32);
 
-/** The people nearby: 鲍勃 found by the place, Cat on the same network. */
 export const PEERS = [
   { who: BOB, name: "Bob", endpoint: BOB_AT, how: "geo" },
   { who: CAT, name: "Cat", endpoint: CAT_AT },
@@ -23,7 +19,6 @@ export const PEERS = [
 
 export const AT = Date.UTC(2026, 10, 18, 4);
 
-/** What this device kept of what it sent and received, newest first: three came in, one went out (which the page does not list). */
 export const HISTORY = [
   {
     id: "e4",
@@ -79,9 +74,7 @@ export const HISTORY = [
   },
 ] as const;
 
-/** A picture that comes in while the page is open: its bytes stay with the page, which shows it at this address. */
 export const PICTURE = { who: CAT, name: "Cat", file: "猫.png", type: "image/png", bytes: [137, 80, 78, 71], via: "direct" } as const;
 export const PICTURE_URL = "blob:https://pol.invalid/picture";
 
-/** Where the device is, when a test gives it a place: its geohash cell of 7 is w4rqqbr. */
 export const SPOT = { latitude: 13.7563, longitude: 100.5018 } as const;

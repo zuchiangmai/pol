@@ -50,7 +50,6 @@ export function slugRuleId(prefix: string, label: string): string {
   return `${prefix}-${clean || "rule"}`;
 }
 
-/** Auto-discovers clickable rule presets from the city's actual events so operators never have to blind-type names. */
 export function discoverPresets(
   events: readonly ShowcaseEvent[],
   coming: readonly PlazaEvent[],

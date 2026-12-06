@@ -11,7 +11,6 @@ interface PreparedFolder {
   readonly refused: number;
 }
 
-/** The prepared gardens in a folder; what V0.2 would not have read is left out, and counted. */
 export function readPrepared(dir: string): PreparedFolder {
   const gardens: Prepared[] = [];
   const files = new Map<string, string>();

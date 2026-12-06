@@ -5,7 +5,6 @@ import { PersonCardBody, PersonCardEditSheet } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./card.css";
 
-/** Standalone `/card` page for viewing and editing one's own Namecard from onboarding or Workshop. */
 export function CardPage({
   useCards,
   useNames,

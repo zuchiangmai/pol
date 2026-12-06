@@ -2,15 +2,10 @@ import { base64urlDecode, utf8, type ValueMap } from "@pol/zu";
 import { collect, type Line, withheld } from "./corpus.ts";
 import { type OldIdentity, seedOf } from "./identity.ts";
 
-/** What opening gave. */
 export interface OpenedOwn {
-  /** The records inside the person's id/sealed, as lines to read like any other. */
   readonly inner: readonly Line[];
-  /** The records of whom they know and the names they gave, as V0.2 kept them (JSON). */
   readonly people: readonly string[];
-  /** Their own records V0.2 showed to them alone, besides the sealed ones (JSON). */
   readonly own: readonly string[];
-  /** How many boxes opened, and how many did not (sealed by another key, or changed). */
   readonly opened: number;
   readonly failed: number;
 }
@@ -18,7 +13,6 @@ export interface OpenedOwn {
 const SALT = utf8("sibian-box-1");
 const PEOPLE = new Set(["link/know", "link/forget", "name/pet", "id/profile", "site/card"]);
 
-/** The AES-GCM key V0.2 sealed with for `purpose`; undefined when this identity holds neither S nor the key's bytes. */
 export async function oldBoxKey(old: OldIdentity, purpose: string): Promise<CryptoKey | undefined> {
   const legacy = (old as { legacy?: Record<string, { box?: unknown }> }).legacy?.[purpose]?.box;
   if (legacy instanceof Uint8Array) {
@@ -48,7 +42,6 @@ async function unsealV02(key: CryptoKey, box: unknown): Promise<unknown> {
   }
 }
 
-/** Opens what the person sealed for themself among `lines` (their own records only, their signatures checked). */
 export async function openOwn(old: OldIdentity, lines: readonly Line[]): Promise<OpenedOwn> {
   const corpus = collect(lines);
   const own = [...corpus.records.values()].filter((r) => r.author === old.id);

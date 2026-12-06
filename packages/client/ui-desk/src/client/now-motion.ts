@@ -19,10 +19,6 @@ interface Press {
   };
 }
 
-/**
- * Metro's tilt: a pressed tile leans away under the finger, the edge pressed going in, and comes back when let go. A
- * large tile leans less than a small one, as a larger plate would.
- */
 export function usePress(): Press {
   const [lean, setLean] = useState<CSSProperties | undefined>(undefined);
   const down = (event: PointerEvent<HTMLElement>): void => {
@@ -42,7 +38,6 @@ export function usePress(): Press {
   };
 }
 
-/** A figure that rolls from what it showed to `n` whenever `n` changes; with reduced motion it jumps. */
 export function useCount(n: number): number {
   const [shown, setShown] = useState(n);
   const last = useRef(n);
@@ -67,10 +62,6 @@ export function useCount(n: number): number {
   return shown;
 }
 
-/**
- * A live tile's turning through `count` faces, one every five seconds, from the first. It holds still while the
- * person holds it (hovers or focuses it), and with reduced motion it stays on the first.
- */
 export function useTurns(count: number): { readonly at: number; readonly hold: (held: boolean) => void } {
   const [at, setAt] = useState(0);
   const [held, setHeld] = useState(false);

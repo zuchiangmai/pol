@@ -25,7 +25,6 @@ export interface Drawn {
 }
 
 export interface ViewConfig {
-  /** The slots the shell draws, open from the start. */
   readonly open: readonly string[];
 }
 

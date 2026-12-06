@@ -24,7 +24,6 @@ const failText = (code: Fail["code"]): string => {
   }
 };
 
-/** 连接其他设备：选这台是出示码还是扫码 */
 export function LinkHub({ deps, back }: { deps: Deps; back: () => void }) {
   const [has, setHas] = useState<boolean | null>(null);
   useEffect(() => {
@@ -73,7 +72,6 @@ type JoinState =
   | { s: "done" }
   | { s: "fail"; code: Fail["code"] };
 
-/** 新设备：出示连接码 */
 export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
   const [st, setSt] = useState<JoinState>({ s: "starting" });
   const [round, setRound] = useState(0);
@@ -180,7 +178,6 @@ type GiveState =
   | { s: "sent"; check: string }
   | { s: "fail"; code: Fail["code"] };
 
-/** 已在使用的设备：扫描连接码 */
 export function LinkGive({ deps, back }: { deps: Deps; back: () => void }) {
   const [st, setSt] = useState<GiveState>({ s: "idle" });
   const scan = () =>

@@ -41,7 +41,6 @@ function parseList<T>(held: readonly HeldRecord[], kind: RecordType<T>, city: st
   return out;
 }
 
-/** Pure order-invariant fold unit for bulletin's city records. */
 export function bulletinUnit(city: string, Notices: RecordType<NoticeBody>, includeEvents = true): Unit<Paths<HeldRecord>, BulletinSlice> {
   return {
     key: "bulletin.records",

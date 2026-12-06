@@ -26,7 +26,6 @@ const KINDS = [...TEXT, "image", "video", "pageLink", "divider", "bookmark", "ta
 const obj = (x: unknown): Obj => (x !== null && typeof x === "object" && !Array.isArray(x) ? (x as Obj) : {});
 const isText = (b: { readonly type?: unknown } | undefined): boolean => typeof b?.type === "string" && TEXT.includes(b.type);
 const isHex64 = (s: unknown): boolean => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
-/** A file's name in a page: the CID the file service gave (V0.2: its SHA-256, still read). */
 export const isMedia = (s: unknown): s is string => isHex64(s) || (typeof s === "string" && /^b[a-z2-7]{40,100}$/.test(s));
 const isName = (s: unknown): s is string => typeof s === "string" && /^[0-9a-z]{1,16}$/.test(s) && !(s in Object.prototype);
 
@@ -38,7 +37,6 @@ const STYLES = ["bold", "italic", "strike", "code"] as const;
 
 export const plain = (runs: readonly Run[] | undefined): string => (runs ?? []).map((r) => r.text).join("");
 
-/** Links: http(s) and mailto out of the city; the city's own addresses; someone's /@name[/page]. */
 export function cleanHref(u: unknown): string {
   const s = String(u ?? "").trim();
   if (s.length > LIMIT.url) return "";
@@ -86,7 +84,6 @@ function cleanImage(p: unknown): Obj | null {
   return null;
 }
 
-/** A bookmark's props without its picture. */
 export const bare = (props: Obj): Obj => {
   const { src: _src, media: _media, w: _w, h: _h, ...rest } = props;
   return rest;
@@ -171,7 +168,6 @@ function order(site: { readonly root: string; readonly pages: Readonly<Record<st
   return out;
 }
 
-/** Drops the pages no longer reachable: a page whose link was deleted is no longer part of the site. */
 export function prune<D extends { readonly root: string; readonly pages: Readonly<Record<string, Page>> }>(d: D): D {
   const keep = new Set(order(d));
   if (keep.size === Object.keys(d.pages).length) return d;
@@ -184,7 +180,6 @@ export interface Snapshot {
   readonly style?: SiteStyle;
 }
 
-/** What is published of a draft: the reachable pages in order, each block cleaned; the style's chosen parts. */
 export function snapshot(d: Pick<Draft, "root" | "pages" | "style">, newId: () => string): Snapshot {
   const style = cleanStyle(d.style);
   return {
@@ -204,14 +199,8 @@ export function snapshot(d: Pick<Draft, "root" | "pages" | "style">, newId: () =
   };
 }
 
-/** The words a new site starts with. V0.2 had them translated; the logic has no language packs, so these are its source words, until the page gives them in the person's language (GardenModel.templateWords). */
 export const WORDS: TemplateWords = { doing: "最近在做", about: "关于" };
 
-/**
- * A new site (V0.2 template): the home page has no title, its name is the
- * card's; it starts with the avatar (when there is one) and the name as a
- * heading, the bio, "最近在做", and a link to a second page, "关于".
- */
 export function template(
   profile: Profile,
   newId: (n?: number) => string,
@@ -251,10 +240,8 @@ export function template(
   };
 }
 
-/** A draft not changed since it was made from the template. */
 export const untouched = (d: Draft): boolean => d.rev === 0 && d.pubRev === null && d.based === null;
 
-/** A draft as kept on the device, or one handed in (imported): undefined unless it has the shape of one. */
 export function draftFrom(x: unknown): Draft | undefined {
   const d = obj(x);
   const pages = obj(d.pages);
@@ -280,7 +267,6 @@ export function draftFrom(x: unknown): Draft | undefined {
   } as Draft;
 }
 
-/** A page's plain text: one line a block, lists and headings with their marks (V0.2 blocksText); what a reader that knows no blocks shows. */
 export function blocksText(blocks: readonly Block[], pageTitle: (id: string) => string): string {
   let num = 0;
   const line = (b: Block): string => {

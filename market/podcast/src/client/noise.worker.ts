@@ -3,7 +3,6 @@ import { DeepFilter } from "@lofcz/deepfilternet-web";
 export interface NoiseRequest {
   readonly wasmUrl: string;
   readonly samples: Float32Array;
-  /** How far the noise is pushed down at most, in dB (100: no limit). */
   readonly attenuationDb: number;
 }
 

@@ -4,12 +4,9 @@ import { bodyOf, byTime, type Corpus, type Kept, ofType } from "./corpus.ts";
 import type { Prepared } from "./prepared.ts";
 import { blobCidOf, blobRefOf, standIn } from "./records.ts";
 
-/** The V0.2 types read here, besides id/profile and site/card (convert.ts). */
 export const SITE_CONVERTED: readonly string[] = ["site/tree", "id/handle"];
-/** The V0.3 types a person signs for their site and name. */
 export const SITE_WRITES = ["site/page", "site/index", "garden/name", "pod/show", "pod/episode"] as const;
 
-/** V0.3's names (packages/garden host.ts NAME, RESERVED), and V0.2's reserved ones (server/names.py RESERVED). */
 export const NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
 const RESERVED: ReadonlySet<string> = new Set([
   ...["admin", "city", "pol", "polis", "root", "www", "zu"],
@@ -246,7 +243,6 @@ function gardenOf(
   return { pages: out, index, cut };
 }
 
-/** A card's avatar: a drawn one as it is, a picture of the person's own named by its CID with its blob reference. */
 export function avatarOf(value: unknown): ValueMap | undefined {
   if (!isMap(value)) return undefined;
   if (typeof value.style === "string" && typeof value.seed === "string" && /^[A-Za-z0-9]{1,32}$/.test(value.seed))
@@ -258,7 +254,6 @@ export function avatarOf(value: unknown): ValueMap | undefined {
   return { file: { hash: cidOf(f.hash), mime: f.mime, size, blob: blobRefOf({ hash: f.hash, mime: f.mime, size }) } };
 }
 
-/** A card's blocks, as V0.2's card keeps them (lib/card-core.ts): text { title, text } and links { title, links }. */
 export function cardBlocksOf(value: unknown, cut: Set<string>): ValueMap[] {
   const out: ValueMap[] = [];
   for (const block of Array.isArray(value) ? value : []) {
@@ -286,7 +281,6 @@ function hashOfBlobRef(ref: unknown): string | undefined {
   return [...bytes.subarray(4)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Every blob reference in a body: the files a site or a card names. */
 export function blobRefsIn(value: unknown, out: Map<string, { hash: string; size: number; mime: string }> = new Map()) {
   if (Array.isArray(value)) for (const x of value) blobRefsIn(x, out);
   else if (isMap(value)) {

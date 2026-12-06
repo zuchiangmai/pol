@@ -44,7 +44,6 @@ interface Spaces {
   of(did: string): Promise<{ readonly name: string | null }>;
 }
 
-/** The names and avatars on the city's cards and garden handles: each DID's own, V0.2 cards, and claimed `@name` handles. */
 export interface Cardbook {
   readonly own: ReadonlyMap<string, string>;
   readonly old: ReadonlyMap<string, string>;
@@ -119,7 +118,6 @@ function foldCardbook(held: readonly HeldRecord[], city: string): Cardbook {
   return { own, old, avatars, signed, handles, byHandle: taken, links: v02.links };
 }
 
-/** Pure order-invariant fold unit for the city's card names, avatars, and garden handles. */
 export function namesUnit(city: string): Unit<Paths<HeldRecord>, Cardbook> {
   return {
     key: "names.cards",
@@ -164,14 +162,12 @@ function avatarFromBook(book: Cardbook, did: string): CardAvatar | null {
   return book.avatars.get(now) ?? book.avatars.get(did) ?? null;
 }
 
-/** How a person is shown when no name is known: the last six characters of their DID. */
 export { shortName } from "@pol/contract/names";
 
 export class NameService extends Service {
   static readonly about = { title: "名字", summary: "本机知道的每个人叫什么", version: VERSION };
 
   private readonly m: {
-    /** Each DID asked for, and its name once known; null while it is looked up or when none is known. */
     readonly names: Map<string, string | null>;
     readonly nicknames: Map<string, string | null>;
     readonly avatars: Map<string, CardAvatar | null>;
@@ -186,7 +182,6 @@ export class NameService extends Service {
     cardsFor: string;
     unit: ProjectionSource<Cardbook> | undefined;
     unitCity: string;
-    /** Grows with each time every name is asked again: a lookup from before it answers nothing. */
     round: number;
     watching: boolean;
   } = {
@@ -215,11 +210,6 @@ export class NameService extends Service {
     this.home = ctx;
   }
 
-  /**
-   * The name this device knows for `did` now; undefined while it is being looked up, and when none is known. The
-   * first ask for a person looks the name up; `names/changed` says when it is known. The city signs too (an
-   * admission in an open city, its appointments): it is called by its own name.
-   */
   of(did: string): string | undefined {
     if (did !== "" && !did.startsWith("did:")) return did;
     const here = this.city();
@@ -233,7 +223,6 @@ export class NameService extends Service {
     return names.get(did) ?? undefined;
   }
 
-  /** The display nickname on `did`'s `site/card` in this city (never falling back to their `@handle`). */
   nickname(did: string): string | undefined {
     if (!did.startsWith("did:")) return undefined;
     const { nicknames } = this.m;
@@ -247,7 +236,6 @@ export class NameService extends Service {
     return nicknames.get(did) ?? undefined;
   }
 
-  /** The avatar on `did`'s `site/card` in this city, when known on this device. */
   avatar(did: string): CardAvatar | undefined {
     if (!did.startsWith("did:")) return undefined;
     const { avatars } = this.m;
@@ -261,7 +249,6 @@ export class NameService extends Service {
     return avatars.get(did) ?? undefined;
   }
 
-  /** The claimed garden handle (`name` in `/@name`) of `did` in this city, when known on this device. */
   handle(did: string): string | undefined {
     if (!did.startsWith("did:") || isStandIn(did)) return undefined;
     const { handles } = this.m;
@@ -283,7 +270,6 @@ export class NameService extends Service {
     return handles.get(did) ?? undefined;
   }
 
-  /** The canonical DID that holds `@handle` in this city, when known on this device. */
   didOfHandle(handle: string): string | undefined {
     const clean = handle.trim().replace(/^@+/, "").toLowerCase();
     if (clean === "") return undefined;
@@ -304,7 +290,6 @@ export class NameService extends Service {
     return byHandle.get(clean) ?? undefined;
   }
 
-  /** Whether the current city's local cardbook has completed at least one lookup pass. */
   settled(): boolean {
     this.watch();
     if (this.m.settledRound < 0) {
@@ -319,7 +304,6 @@ export class NameService extends Service {
     return this.m.settledRound >= 0;
   }
 
-  /** Every real DID known from cards or garden names in this city, including visitors. */
   known(): readonly string[] {
     this.watch();
     if (this.m.knownRound !== this.m.round) {

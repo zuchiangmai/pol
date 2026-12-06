@@ -3,15 +3,12 @@ import type { AppStore, CallOutput, CityServices } from "@pol/contract/app";
 import { QUOTA_GRANT_TYPE } from "@pol/contract/svc/quota";
 import type { ServiceClient } from "@pol/zu";
 
-/** The coordinators' quota service of the city's host. */
 export const QUOTA_SERVICE = "svc.quota";
-/** ZuTalk's own grant of money, which its meter of money is granted as: `{ to, cents, until }`. */
 export const TALK_GRANT_TYPE = "talk/grant";
 
 type Wire<C extends "overview" | "people" | "person"> = CallOutput<"svc.quota", C>;
 type Int = number | bigint;
 
-/** One meter a service of the city registered, as the host counts it now. */
 export interface QuotaMeter {
   readonly key: string;
   readonly service: string;
@@ -31,7 +28,6 @@ export interface QuotaMeter {
   readonly monthMicros?: number;
 }
 
-/** One person in the list of who used, spent or was granted something this month. */
 export interface QuotaPersonRow {
   readonly did: string;
   readonly resident: boolean;
@@ -40,7 +36,6 @@ export interface QuotaPersonRow {
   readonly monthMicros: number;
 }
 
-/** A grant in force, as the host read it from its record. */
 export interface QuotaGrant {
   readonly id: string;
   readonly type: string;
@@ -53,7 +48,6 @@ export interface QuotaGrant {
   readonly until: number;
 }
 
-/** One person's count of every meter, and their active grants. */
 export interface QuotaPerson {
   readonly did: string;
   readonly resident: boolean;
@@ -120,22 +114,17 @@ const rowOf = (p: Wire<"people">["people"][number]): QuotaPersonRow => ({
   monthMicros: n(p.monthMicros),
 });
 
-/** What the 额度 section shows: what the host said last, and what it could not say. */
 export interface EmbassyQuota {
-  /** Whether the host offers the quota service to this person. */
   readonly offered: boolean;
   readonly now: number;
   readonly meters: readonly QuotaMeter[];
   readonly grants: number;
   readonly monthMicros: number;
   readonly people: readonly QuotaPersonRow[];
-  /** The person opened last; absent until one is. */
   readonly person?: QuotaPerson;
-  /** Whether the overview was read at least once. */
   readonly answered: boolean;
 }
 
-/** A grant to give: `amount` in the meter's own unit, until a time in milliseconds. */
 export interface QuotaGrantIn {
   readonly to: string;
   readonly meter: string;
@@ -165,7 +154,6 @@ const EMPTY: EmbassyQuota = { offered: false, now: 0, meters: [], grants: 0, mon
 const DID = /^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/;
 const MICROS_PER_CENT = 10_000;
 
-/** The quota part of 大使馆's model: reads go to the host's quota service, grants are records this device signs. */
 export function quotaOf(ctx: QuotaCtx, city: () => string, me: () => string, coordinator: () => boolean): EmbassyQuotaModel {
   const source = cell<EmbassyQuota>(EMPTY);
   const bridge = (): Bridge => {

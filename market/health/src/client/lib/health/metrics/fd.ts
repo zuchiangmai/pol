@@ -1,6 +1,5 @@
 import type { CatalogRow } from "./catalog.data.ts";
 
-/** Each test's rows, by the test's lower-case name (the code's middle part) */
 export const FD_BY_TEST: Readonly<Record<string, readonly CatalogRow[]>> = {
   cmj: [
     ["x:fd/cmj/jump_height_imp_mom", "Jump Height (Imp-Mom)", "cm", "instant"],
@@ -21,5 +20,4 @@ export const FD_BY_TEST: Readonly<Record<string, readonly CatalogRow[]>> = {
   ],
 };
 
-/** Every ForceDecks row, all tests */
 export const FD_METRICS: readonly CatalogRow[] = Object.values(FD_BY_TEST).flat();

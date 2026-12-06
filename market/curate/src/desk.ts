@@ -73,7 +73,6 @@ function verdictOf(input: unknown): Refusal | Readonly<{ ok: true; data: Verdict
   return { ok: true, data: { city, event, body: decision.data } };
 }
 
-/** V0.2's cleanPlaces: trimmed, cut to PLACE_MAX, each once, at most PLACES_MAX. */
 export const cleanPlaces = (list: readonly string[]): string[] =>
   [...new Set(list.map((x) => x.trim().slice(0, PLACE_MAX)).filter((x) => x !== ""))].slice(0, PLACES_MAX);
 

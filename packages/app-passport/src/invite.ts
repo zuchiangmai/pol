@@ -1,12 +1,9 @@
 import { domain } from "@pol/locale/words";
 import { Cid, isHandle, normalizeHandle } from "@pol/zu";
 
-/** An invitation read from text: the city it admits to, and the code a join carries. */
 export interface Invitation {
   readonly city: string;
-  /** The invitation record's CID. */
   readonly cid: string;
-  /** The secret, 64 hex characters (32 bytes). */
   readonly secret: string;
 }
 
@@ -30,11 +27,6 @@ function readCode(code: string): { cid: string; secret: string } | undefined {
   }
 }
 
-/**
- * Reads an invitation from what a person has: a link (whole, or only its path
- * and `#`), the text of its QR, or the code pasted alone, which is for `here`
- * (the city the page is in). Pure.
- */
 export function readInvitation(text: string, here = ""): Invitation | NotInvitation {
   const s = text.trim();
   if (s === "") return { why: "kind" };
@@ -66,14 +58,12 @@ export function readInvitation(text: string, here = ""): Invitation | NotInvitat
 const tPassport = domain("passport");
 const tPol = domain("pol-passport");
 
-/** What a person reads when text is not an invitation, in the person's words (V0.2's where it had them). */
 export function whyNot(why: NotInvitation["why"]): string {
   if (why === "old") return tPol("This invite link is from the old version and no longer works. Ask your inviter for a new one.");
   if (why === "broken") return tPassport("This link is incomplete.");
   return tPol("Not an invite code");
 }
 
-/** The link an invitation travels in, preferring a confirmed city domain handle when available. */
 export const invitationLink = (origin: string, inv: Invitation, handle?: string): string => {
   const cleanHandle = handle !== undefined && handle !== "" && handle.includes(".") && isHandle(handle) ? normalizeHandle(handle) : "";
   const cityRef =

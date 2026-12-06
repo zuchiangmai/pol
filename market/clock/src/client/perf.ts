@@ -1,7 +1,6 @@
 export const VERSION = 1;
 const MARKS = ["landing", "boot", "l10n", "open", "facts", "desk", "landed", "sw"] as const;
 
-/** One kind of request, by what it is for. */
 export type Group = "script" | "style" | "lang" | "image" | "api" | "doc" | "other";
 
 const API = /^\/(\.well-known|hub|relay|near|ping|ai|log|l10n|stt|files|city|u|_node)(\/|$|\?)/;
@@ -19,7 +18,6 @@ export function groupOf(path: string): Group {
 }
 export const GROUPS: readonly Group[] = ["script", "style", "lang", "image", "api", "doc", "other"];
 
-/** What the browser has measured of this opening, read and not sent anywhere. */
 export interface Raw {
   readonly v?: number;
   readonly at: number;
@@ -63,7 +61,6 @@ export interface RawResource {
   readonly worker?: boolean;
 }
 
-/** The device and its network, as the browser tells of them, and what the page knows itself (visits, build, storage). */
 export interface Env {
   readonly lang?: string;
   readonly cores?: number;
@@ -78,7 +75,6 @@ export interface Env {
   readonly quota?: number | null;
 }
 
-/** Requests of one part of an opening: how many, how many over the network, their bytes, by group. */
 export interface Part {
   n: number;
   net: number;
@@ -95,7 +91,6 @@ export interface Check {
   readonly ok: boolean | null;
 }
 
-/** One page opening, summed up. */
 export interface Boot {
   readonly v: number;
   readonly kind: "boot";
@@ -132,7 +127,6 @@ export interface Boot {
   budget: readonly Check[];
 }
 
-/** One network test, as the clock keeps it (client/index.ts probe). */
 export interface Probe {
   readonly v: number;
   readonly kind: "probe";

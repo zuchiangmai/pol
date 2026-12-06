@@ -23,7 +23,6 @@ function compare(a: Key, b: Key): number {
   return a.length - b.length;
 }
 
-/** The browser's IDBKeyRange, as far as record-db.ts and idb-migrate.ts ask for one: a key, the keys between two, or above one. */
 export class FakeKeyRange {
   readonly lower: Key;
   readonly upper: Key | undefined;
@@ -345,23 +344,16 @@ class FakeTransaction {
 
 export class FakeIndexedDb {
   private readonly kept = new Map<string, Kept>();
-  /** Every transaction asked for, as its mode and the stores it covers. */
   readonly transactions: { mode: string; stores: string[] }[] = [];
-  /** How many rows were given out, by a store or by an index. */
   rowsRead = 0;
-  /** The next transaction that writes aborts instead of completing. */
   failNextWrite = false;
-  /** How many of the next whole-store reads fail. */
   failReads = 0;
-  /** How long a whole-store read takes to answer, to make a move from here take a while. */
   slowMs = 0;
 
-  /** The databases kept, by name and version, as `indexedDB.databases()` lists them. */
   databases(): Promise<{ name: string; version: number }[]> {
     return Promise.resolve([...this.kept].map(([name, kept]) => ({ name, version: kept.version })));
   }
 
-  /** Deletes a database; it is blocked while `blocked` names it, as while a page holds it open. */
   deleteDatabase(name: string): FakeRequest<undefined> & { onblocked: Heard } {
     const request = Object.assign(new FakeRequest<undefined>(), { onblocked: null as Heard });
     queueMicrotask(() => {
@@ -375,19 +367,12 @@ export class FakeIndexedDb {
     return request;
   }
 
-  /** Names of databases another page holds open, so that deleting them is blocked. */
   readonly blocked = new Set<string>();
 
-  /** Whether a database is kept. */
   has(name: string): boolean {
     return this.kept.has(name);
   }
 
-  /**
-   * Opens a database. With no version named, the one kept is opened at the version it is at, and one that is not
-   * kept is made at version 1. One kept at a lower version than asked for is brought up in a transaction of its
-   * own first; one kept at a higher version is refused, as a browser refuses it.
-   */
   open(name: string, version?: number): FakeRequest<unknown> {
     const request = new FakeRequest<unknown>();
     const kept: Kept = this.kept.get(name) ?? { stores: new Map(), version: 0, activeWrite: null, activeReads: 0, queue: [] };
@@ -429,13 +414,8 @@ export class FakeIndexedDb {
     return request;
   }
 
-  /** Every call to open, as the name and the version asked for (undefined when none was named). */
   readonly opened: { name: string; version: number | undefined }[] = [];
 
-  /**
-   * A database as the first shape of record-db.ts left it: headers by CID alone, no index, at version 1. For a
-   * test of what opening it at a later shape does.
-   */
   seedV1(name: string, records: readonly { cid: string; header: Uint8Array; delivery?: string; queued?: number }[]): void {
     const table = (keyPath?: string): Table => ({ rows: new Map(), keyPath, indexes: new Map() });
     const kept: Kept = {
@@ -453,13 +433,11 @@ export class FakeIndexedDb {
     this.kept.set(name, kept);
   }
 
-  /** Says a kept database is at a later version, as after a later page brought it further without taking anything away. */
   raise(name: string, version: number): void {
     const kept = this.kept.get(name);
     if (kept) kept.version = version;
   }
 
-  /** The transactions that write, asked for since the `from`-th transaction. */
   writesSince(from: number): { mode: string; stores: string[] }[] {
     return this.transactions.slice(from).filter((tx) => tx.mode === "readwrite");
   }

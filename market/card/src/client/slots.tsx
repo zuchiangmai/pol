@@ -8,7 +8,6 @@ function contactKey(c: ResolvedContact): string {
   return `${c.kind}:${c.mode === "open" ? c.href : c.mode === "email" ? c.email : c.value}`;
 }
 
-/** Single overlay host (`"shell.overlay"`) owning `"card.sections"` and rendering Namecard view & edit sheets. */
 export function CardOverlay({
   useCards,
   useNames,
@@ -66,7 +65,6 @@ export function CardOverlay({
   );
 }
 
-/** Identity settings Namecard panel (`"app-hall.card"`), showing bio and contact channels below `ProfileCard`. */
 export function HallCardPanel({ did, useCards, openCard, openEditor, t }: HallCardProps): ReactNode {
   const snap = useCards((s) => s);
   const profile = snap.people[did];
@@ -104,7 +102,6 @@ export function HallCardPanel({ did, useCards, openCard, openEditor, t }: HallCa
   );
 }
 
-/** Interactive organizer/speaker/guest trigger (`"events.person"`) opening a Namecard Sheet in place. */
 export function EventPersonItem({ did, variant, subtitle, useCards, useNames, useFile, openCard, t }: EventPersonProps): ReactNode {
   const snap = useCards((s) => s);
   const names = useNames((n) => n);
@@ -153,7 +150,6 @@ export function EventPersonItem({ did, variant, subtitle, useCards, useNames, us
   );
 }
 
-/** Optional Namecard contact bar (`"garden.card"`) rendered on `/@handle` pages when contacts exist. */
 export function GardenCardBar({ did, useCards, openCard, t }: GardenCardProps): ReactNode {
   const snap = useCards((s) => s);
   const profile = snap.people[did];

@@ -202,7 +202,6 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
   );
 }
 
-/** 首页「力量与跳跃」卡里的一行：最近一次上 ForceDecks，跳了几下、最好的一跳，点进测试记录 */
 export function FdReportRow({ session, go }: { session: FdSession; go: (path: string) => void }) {
   return (
     <button type="button" className="h-report" onClick={() => go("health/fd")}>

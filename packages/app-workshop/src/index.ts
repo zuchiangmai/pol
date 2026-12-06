@@ -11,9 +11,7 @@ export const about = { title: "Workshop", summary: "Browse and install apps in t
 export const inject = ["store", "projections", "apps", "services"];
 
 export interface Config {
-  /** The city this device lives in. */
   readonly city: string;
-  /** Its name, as people say it. */
   readonly label: string;
 }
 

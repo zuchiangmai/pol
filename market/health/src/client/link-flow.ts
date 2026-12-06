@@ -14,25 +14,21 @@ const curve = async () => (await import("@noble/curves/ed25519.js")).x25519;
 export interface LinkDeps {
   account: HealthAccount;
   net: Pick<Net, "fetch" | "base">;
-  /** This device's record of the links it took part in (link-log.ts) */
   log: Pick<LinkLog, "add">;
   random?: (n: number) => Uint8Array;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
 }
 
-/** 新设备这一次连接：二维码的文本、等它的通道和一次性私钥 */
 export interface Join {
   readonly text: string;
   readonly channel: string;
   readonly pk: Uint8Array;
   readonly sk: Uint8Array;
 }
-/** 新设备收到、还没存的账户 */
 export interface Received {
   readonly amk: Uint8Array;
   readonly account: string;
-  /** 两边都显示的核对码（4+4 位数字） */
   readonly check: string;
 }
 

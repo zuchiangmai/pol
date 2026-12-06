@@ -9,7 +9,6 @@ import { PlaceVenue, useGroup } from "./parts.tsx";
 import { Pull } from "./pull.tsx";
 import { ResidentSheet } from "./sheets.tsx";
 
-/** What 策展 hands its section's place: which section is open, where it is drawn, the city, its address, the item open. */
 export interface SectionOwner {
   readonly place: string;
   readonly city: string;

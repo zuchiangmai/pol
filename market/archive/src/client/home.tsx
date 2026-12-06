@@ -24,7 +24,6 @@ const kindName = (k: string, t: T): string =>
     link: t("Link"),
     text: t("Text"),
   })[k] || t("Text");
-/** What all the items of a kind are called, as 查看 lists the kinds to show (plural in English). */
 export const kindsName = (k: string, t: T): string =>
   ({
     deck: t("Slide Transcripts", { $ctx: "View: filter by kind, all items of this kind" }),

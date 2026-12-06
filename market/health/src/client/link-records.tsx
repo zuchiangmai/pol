@@ -16,7 +16,6 @@ function useRecords(deps: Deps): Listed | null {
   return l;
 }
 
-/** The row in 更多: how many records this device has, — when they can't be read */
 export function LinkRecordsRow({ deps }: { deps: Deps }) {
   const l = useRecords(deps);
   return (

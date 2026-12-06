@@ -55,11 +55,8 @@ export interface SentItem {
 export interface ScheduledJob {
   readonly id: string;
   readonly platform: SocialPlatform;
-  /** Who queued it: quotas count against them, and they read it back. */
   readonly by: string;
-  /** Whose account sends it: `by`, or the city. A job queued before accounts had holders has none, and means `by`. */
   readonly holder?: string;
-  /** The platform's id of the account that sends it. A job queued before a holder could keep several has none. */
   readonly account?: string;
   readonly handle?: string;
   readonly runAt: number;
@@ -67,23 +64,17 @@ export interface ScheduledJob {
   readonly channel?: string;
   readonly caption?: string;
   readonly preview: string;
-  /** `partial`: a thread stopped midway, and `items` holds what went out; it is never sent again by the host. */
   readonly status: "queued" | "sent" | "partial" | "failed";
-  /** Every post that went out, in order. */
   readonly items?: readonly SentItem[];
   readonly url?: string;
   readonly error?: string;
-  /** How many times the host has tried. */
   readonly attempts?: number;
-  /** When the host tries a job again that failed in a way worth another try; until then it stays `queued`. */
   readonly retryAt?: number;
   readonly createdAt: number;
 }
 
-/** The holder a job's account belongs to. */
 export const holderOf = (job: ScheduledJob): string => job.holder ?? job.by;
 
-/** One stored account credential with its platform and holder DID. */
 export interface AccountCredEntry {
   readonly platform: SocialPlatform;
   readonly holder: string;
@@ -91,12 +82,9 @@ export interface AccountCredEntry {
 }
 
 export interface AccountCredStore {
-  /** A holder's accounts on a platform, the one connected first leading. */
   list(platform: SocialPlatform, holder: string): SocialCred[];
-  /** Every stored account across holders for one platform, or for all platforms when omitted. */
   listAll(platform?: SocialPlatform): AccountCredEntry[];
   read(platform: SocialPlatform, holder: string, account: string): SocialCred | undefined;
-  /** Keeps `cred` under its own account id: connecting the same account again replaces it, another one is added. */
   write(platform: SocialPlatform, holder: string, cred: SocialCred): void;
   remove(platform: SocialPlatform, holder: string, account: string): void;
 }
@@ -111,11 +99,6 @@ function readCred(file: string): SocialCred | undefined {
   }
 }
 
-/**
- * Stores each account's credentials at `<root>/social/<city>/<platform>/<holder>/<account>.json`, mode 0600.
- * A file `<platform>/<holder>.json` is what 0.1.2 and earlier kept, one account for each resident: it is moved
- * to its place under the holder the first time that holder's accounts are read.
- */
 export function fileAccountCreds(root: string, city: string): AccountCredStore {
   const base = join(root, "social", safeName(city));
   const dirOf = (platform: SocialPlatform, holder: string): string => join(base, platform, safeName(holder));
@@ -204,10 +187,6 @@ export function fileAccountCreds(root: string, city: string): AccountCredStore {
   };
 }
 
-/**
- * Marks an account as needing a new sign-in, on the credential stored now: only while it still holds the token that
- * failed. A token refreshed or signed in again since is newer, and is never overwritten with the one that failed.
- */
 export function markBroken(creds: AccountCredStore, platform: SocialPlatform, holder: string, failed: SocialCred): void {
   const held = creds.read(platform, holder, failed.account.id);
   if (!held || held.token !== failed.token || held.broken) return;
@@ -217,20 +196,15 @@ export function markBroken(creds: AccountCredStore, platform: SocialPlatform, ho
 export interface QueueStore {
   list(platform: SocialPlatform, by: string): ScheduledJob[];
   countQueued(platform: SocialPlatform, by: string): number;
-  /** Keeps `job` in place of the one with its platform, asker, id and account. */
   upsert(job: ScheduledJob): void;
-  /** Takes a waiting job off the queue: the one for `account` (and optional `holder`), or with no account named, every one of that id. */
   cancel(platform: SocialPlatform, by: string, id: string, account?: string, holder?: string): void;
-  /** Takes off every waiting job an account was to send, whoever queued it. */
   cancelAccount(platform: SocialPlatform, holder: string, account: string): void;
   due(now: number): ScheduledJob[];
   referencedMedia(): Set<string>;
 }
 
-/** How many jobs one asker may have waiting at a time. */
 export const QUEUED_PER_ASKER = 100;
 
-/** How many finished jobs the host keeps for one asker, the newest first. */
 export const DONE_PER_ASKER = 2 * QUEUED_PER_ASKER;
 
 function isJob(v: unknown): v is ScheduledJob {
@@ -246,12 +220,6 @@ function isJob(v: unknown): v is ScheduledJob {
   );
 }
 
-/**
- * Persistent scheduled-job queue for a city, stored at `<root>/social/<city>/queue.json`, mode 0600, written whole
- * and at once with the one before kept as a backup (svc-kit StateFile). A queue file that cannot be read is moved
- * aside and its backup read; with no good backup the queue answers `busy` and nothing is written over the file,
- * rather than starting empty and losing every scheduled post.
- */
 export function fileQueueStore(root: string, city: string, warn?: (message: string) => void): QueueStore {
   const dir = join(root, "social", safeName(city));
   const file = new StateFile<ScheduledJob[]>(join(dir, "queue.json"), {
@@ -336,13 +304,10 @@ export function fileQueueStore(root: string, city: string, warn?: (message: stri
   };
 }
 
-/** Maximum image size accepted for staged social publishing uploads (5 MiB). */
 export const MAX_SOCIAL_MEDIA_BYTES = 5 * 1024 * 1024;
 
-/** Maximum short video size accepted for staged social publishing uploads (50 MiB). */
 export const MAX_SOCIAL_VIDEO_BYTES = 50 * 1024 * 1024;
 
-/** Maximum byte size per chunk when uploading large media over `zu-svc` (4 MiB). */
 export const MAX_SOCIAL_UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
 
 const ISO_VIDEO_ATOMS: ReadonlySet<string> = new Set(["ftyp", "moov", "mdat", "wide", "free", "skip", "pnot", "pict", "uuid", "styp"]);
@@ -367,14 +332,12 @@ function isSupportedImageBytes(bytes: Uint8Array): boolean {
   return false;
 }
 
-/** Whether `bytes` begins with an ISO BMFF / QuickTime container box header (`mp4` / `mov`). */
 export function isIsoVideoBytes(bytes: Uint8Array): boolean {
   if (bytes.byteLength < 8) return false;
   const atom = String.fromCharCode(bytes[4] ?? 0, bytes[5] ?? 0, bytes[6] ?? 0, bytes[7] ?? 0);
   return ISO_VIDEO_ATOMS.has(atom);
 }
 
-/** Whether `bytes` is a QuickTime `ftypqt  ` container rather than standard MP4. */
 export function isQuickTimeBytes(bytes: Uint8Array): boolean {
   if (!isIsoVideoBytes(bytes) || bytes.byteLength < 12) return false;
   const atom = String.fromCharCode(bytes[4] ?? 0, bytes[5] ?? 0, bytes[6] ?? 0, bytes[7] ?? 0);
@@ -401,7 +364,6 @@ function validateStagedMedia(bytes: Uint8Array, mime: string): void {
   }
 }
 
-/** Input for one chunk of a multi-part staged media upload. */
 export interface SocialMediaChunkIn {
   readonly uploadId: string;
   readonly bytes: Uint8Array;
@@ -412,7 +374,6 @@ export interface SocialMediaChunkIn {
   readonly now?: number;
 }
 
-/** Content-addressed staging store for unpublished social media blobs under `<root>/social/<city>/media/`. */
 export interface SocialMediaStore {
   put(bytes: Uint8Array, mime: string, now?: number): string;
   putChunk(input: SocialMediaChunkIn): string;
@@ -420,7 +381,6 @@ export interface SocialMediaStore {
   sweep(referenced: ReadonlySet<string>, before: number): void;
 }
 
-/** Keeps staged social media blobs at `<root>/social/<city>/media/<cid>`, mode 0600. */
 export function fileSocialMedia(root: string, city: string): SocialMediaStore {
   const dir = join(root, "social", safeName(city), "media");
   const partsDir = join(dir, "_parts");
@@ -511,7 +471,6 @@ export function fileSocialMedia(root: string, city: string): SocialMediaStore {
 
 export interface PendingOAuth {
   readonly platform: SocialPlatform;
-  /** The holder the account is being connected for: a resident, or the city. */
   readonly by: string;
   readonly verifier: string;
   readonly redirectUri: string;
@@ -540,10 +499,6 @@ function isPending(x: unknown): x is PendingOAuth {
   );
 }
 
-/**
- * Short-lived PKCE and signer challenge table bound to the holder's DID. With a `file` it is kept there (mode 0600,
- * it holds verifiers), so a sign-in started before the host restarts still completes after it.
- */
 export class PendingAuthTable {
   private readonly items = new Map<string, PendingOAuth>();
   private readonly now: () => number;
@@ -569,7 +524,6 @@ export class PendingAuthTable {
     this.save();
   }
 
-  /** The sign-in waiting under `state`, left in place. */
   peek(state: string, platform: SocialPlatform): PendingOAuth | undefined {
     this.sweep();
     const hit = this.items.get(state);
@@ -599,15 +553,12 @@ export class PendingAuthTable {
   }
 }
 
-/** Where a city's sign-ins in progress are kept: `<root>/social/<city>/pending.json`. */
 export function pendingFile(root: string, city: string): string {
   return join(root, "social", safeName(city), "pending.json");
 }
 
-/** Maximum replies cached on the host per social account. */
 export const MAX_CACHED_REPLIES = 100;
 
-/** One reply item stored in the host reply inbox cache. */
 export interface CachedReply {
   readonly id: string;
   readonly postId: string;
@@ -620,7 +571,6 @@ export interface CachedReply {
   readonly repliedAt?: number;
 }
 
-/** Per-account reply cache and sync metadata kept on disk by the host. */
 export interface ReplyInboxEntry {
   readonly items: readonly CachedReply[];
   readonly syncedAt?: number;
@@ -631,7 +581,6 @@ export interface ReplyInboxEntry {
   readonly lastReadAt?: number;
 }
 
-/** Persistent per-account reply inbox cache under `<root>/social/<city>/replies/`. */
 export interface ReplyInboxStore {
   read(platform: SocialPlatform, holder: string, account: string): ReplyInboxEntry | undefined;
   merge(
@@ -679,7 +628,6 @@ function isInboxEntry(v: unknown): v is ReplyInboxEntry {
   );
 }
 
-/** Disk-backed reply inbox store under `<root>/social/<city>/replies/<platform>/<holder>/<account>.json`, mode 0600. */
 export function fileReplyInbox(root: string, city: string, warn?: (message: string) => void): ReplyInboxStore {
   const base = join(root, "social", safeName(city), "replies");
   const files = new Map<string, StateFile<ReplyInboxEntry>>();
@@ -797,10 +745,8 @@ export function fileReplyInbox(root: string, city: string, warn?: (message: stri
   };
 }
 
-/** Audited social operation performed on behalf of another credential holder. */
 export type SocialAuditAction = "publish" | "schedule" | "scheduled_publish" | "remove" | "replies" | "reply";
 
-/** Persistent audit record written whenever an operator acts with a delegated or city social account. */
 export interface SocialAuditEntry {
   readonly at: number;
   readonly city: string;
@@ -815,13 +761,11 @@ export interface SocialAuditEntry {
   readonly postIds?: readonly string[];
 }
 
-/** Append-only audit trail for delegated social actions on a city host. */
 export interface SocialAuditLog {
   append(entry: SocialAuditEntry): void;
   read(): SocialAuditEntry[];
 }
 
-/** Stores delegated social action audit records as mode-0600 JSON lines under `<root>/social/<city>/audit.jsonl`. */
 export function fileSocialAuditLog(root: string, city: string, warn?: (msg: string) => void): SocialAuditLog {
   const dir = join(root, "social", safeName(city));
   const file = join(dir, "audit.jsonl");
@@ -858,13 +802,10 @@ export function fileSocialAuditLog(root: string, city: string, warn?: (msg: stri
   };
 }
 
-/** How long completed immediate publish and reply receipts stay valid on the host. */
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1_000;
 
-/** Maximum completed receipts retained per social platform. */
 export const IDEMPOTENCY_MAX_PER_PLATFORM = 500;
 
-/** Stored receipt for a completed or partially completed `publish` call. */
 export interface SocialPublishReceipt {
   readonly kind: "publish";
   readonly platform: SocialPlatform;
@@ -875,7 +816,6 @@ export interface SocialPublishReceipt {
   readonly at: number;
 }
 
-/** Stored receipt for a completed `reply` call. */
 export interface SocialReplyReceipt {
   readonly kind: "reply";
   readonly platform: SocialPlatform;
@@ -885,10 +825,8 @@ export interface SocialReplyReceipt {
   readonly at: number;
 }
 
-/** Stored idempotency receipt on a social host. */
 export type SocialIdempotencyReceipt = SocialPublishReceipt | SocialReplyReceipt;
 
-/** Bounded store of completed publish and reply receipts so client retries never double-post. */
 export interface SocialIdempotencyStore {
   readPublish(platform: SocialPlatform, by: string, id: string, now: number): SocialPublishReceipt | undefined;
   writePublish(receipt: SocialPublishReceipt, now: number): void;
@@ -941,7 +879,6 @@ function upsertIdempotencyReceipt(
   return pruneIdempotencyReceipts([entry, ...withoutSame], now);
 }
 
-/** In-memory idempotency receipt store for single-process providers and unit tests. */
 export function memorySocialIdempotencyStore(): SocialIdempotencyStore {
   let entries: SocialIdempotencyReceipt[] = [];
   return {
@@ -968,7 +905,6 @@ export function memorySocialIdempotencyStore(): SocialIdempotencyStore {
   };
 }
 
-/** Disk-backed idempotency receipt store at `<root>/social/<city>/idempotency.json`, mode 0600. */
 export function fileSocialIdempotencyStore(root: string, city: string, warn?: (message: string) => void): SocialIdempotencyStore {
   const dir = join(root, "social", safeName(city));
   const path = join(dir, "idempotency.json");

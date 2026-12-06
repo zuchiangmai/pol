@@ -11,14 +11,11 @@ interface KeptFile {
 type FileState = "pending" | "sent" | "refused" | "absent";
 
 export interface Files {
-  /** Keeps `bytes` (of MIME type `type`) on this device, to be delivered to the city's host with the records that refer to them. */
   keep(bytes: Uint8Array, type: string): Promise<KeptFile>;
   state(cid: string): Promise<FileState>;
-  /** Calls `changed` with a file's CID whenever how it stands changes. */
   watch(changed: (cid: string) => void): () => void;
 }
 
-/** 花园's way to the device's file service. */
 export function filesOf(service: AppServices["files"]): Files {
   return {
     async keep(bytes, type) {

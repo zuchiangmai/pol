@@ -12,7 +12,6 @@ const KEYS_PER_LANE = 256;
 const SESSION_KEY_FLOOR = 16;
 const MAX_ACTIVE_USERS_TRACKED = 10_000;
 
-/** Active coordinator-signed `talk/grant` purse resolved at its path. */
 export interface ActiveGrantPurse {
   readonly id: string;
   readonly by: string;
@@ -29,7 +28,6 @@ interface GrantSlice {
   micros: number;
 }
 
-/** Exact pool breakdown returned by `chargeAsync` so upstream failures refund the same pools. */
 export interface AsyncChargeReceipt {
   readonly month: number;
   readonly audioSeconds: number;
@@ -131,7 +129,6 @@ interface ExtendLiveInput extends BalanceQuery {
   readonly count: number;
 }
 
-/** Per-grant balance item returned in `quota` responses. */
 export interface GrantBalanceView {
   readonly id: string;
   readonly by: string;
@@ -143,7 +140,6 @@ export interface GrantBalanceView {
   readonly until: number;
 }
 
-/** Detailed balance snapshot for a single caller. */
 export interface BalanceReport {
   readonly left: number;
   readonly residentLimit: number;
@@ -155,7 +151,6 @@ export interface BalanceReport {
   readonly grants: GrantBalanceView[];
 }
 
-/** Per-recipient usage entry surfaced in coordinator `overview`. */
 export interface RecipientUsageView {
   readonly did: string;
   readonly grantTotalMicros: number;
@@ -171,7 +166,6 @@ export interface RecipientUsageView {
   readonly lastUsedAt: number;
 }
 
-/** City-wide monthly consumption snapshot surfaced in coordinator `overview`. */
 export interface CityOverviewReport {
   readonly monthResetsAt: number;
   readonly monthLiveSeconds: number;
@@ -218,12 +212,10 @@ function utcMonth(nowMs: number): number {
   return d.getUTCFullYear() * 12 + d.getUTCMonth();
 }
 
-/** Next UTC midnight epoch timestamp in milliseconds after `nowMs`. */
 export function nextUtcMidnightMs(nowMs: number): number {
   return (utcDay(nowMs) + 1) * DAY_MS;
 }
 
-/** First millisecond of the next UTC calendar month after `nowMs`. */
 export function nextUtcMonthMs(nowMs: number): number {
   const d = new Date(nowMs);
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
@@ -473,7 +465,6 @@ function commitSessionCharge(
   session.claims = [];
 }
 
-/** Persistent monthly and per-grant quota ledger backed by `@pol/svc-kit` `StateFile`. */
 export class LedgerBook {
   private readonly file: StateFile<StoredLedger>;
   private readonly microsPerSecond: number;
@@ -490,7 +481,6 @@ export class LedgerBook {
     });
   }
 
-  /** Auto-settles abandoned reservations past the 6-hour TTL and prunes expired history. */
   expireStale(nowMs: number): void {
     const state = this.file.load();
     let dirty = false;
@@ -588,7 +578,6 @@ export class LedgerBook {
     };
   }
 
-  /** Computes remaining monthly and per-grant micro-dollars available to `asker`. */
   balance(q: BalanceQuery): BalanceReport {
     this.expireStale(q.nowMs);
     const state = this.file.load();
@@ -596,7 +585,6 @@ export class LedgerBook {
     return report;
   }
 
-  /** Charges duration-based async transcription micro-dollars against monthly resident base then soonest-expiring grants. */
   chargeAsync(q: BalanceQuery, audioSeconds: number, asyncMicrosPerSecond: number): AsyncChargeReceipt | undefined {
     this.expireStale(q.nowMs);
     const state = this.file.load();
@@ -648,7 +636,6 @@ export class LedgerBook {
     };
   }
 
-  /** Refunds an `AsyncChargeReceipt` back into the exact pools from which it was drawn. */
   refundAsync(asker: string, receipt: AsyncChargeReceipt): void {
     const state = this.file.load();
     if (receipt.residentMicros > 0) {
@@ -677,7 +664,6 @@ export class LedgerBook {
     this.file.save(state);
   }
 
-  /** Records a completed AI title or translation call in the city's monthly usage stats. */
   noteAiCall(asker: string, nowMs: number): void {
     const state = this.file.load();
     const stats = ensureMonthStats(state, utcMonth(nowMs));
@@ -690,7 +676,6 @@ export class LedgerBook {
     this.file.save(state);
   }
 
-  /** Computes city-wide monthly usage and per-recipient consumption for coordinator overview. */
   overview(opts: {
     readonly allActiveGrants: readonly ActiveGrantPurse[];
     readonly residentMonthlyMicros: number;
@@ -792,7 +777,6 @@ export class LedgerBook {
     };
   }
 
-  /** Opens a new realtime session reservation and claims `count` key slots. */
   reserveLive(input: ReserveLiveInput): LiveClaimResult {
     this.expireStale(input.nowMs);
     const state = this.file.load();
@@ -865,7 +849,6 @@ export class LedgerBook {
     };
   }
 
-  /** Extends an open realtime session window and claims `count` reconnect/rollover key slots. */
   extendLive(input: ExtendLiveInput): LiveClaimResult {
     this.expireStale(input.nowMs);
     const state = this.file.load();
@@ -946,7 +929,6 @@ export class LedgerBook {
     };
   }
 
-  /** Undoes an uncommitted key claim when upstream Soniox temporary-key minting fails. */
   rollbackClaim(sessionId: string, claimToken: string): void {
     const state = this.file.load();
     const session = state.sessions[sessionId];
@@ -968,7 +950,6 @@ export class LedgerBook {
     this.file.save(state);
   }
 
-  /** Settles `sessionId` at `usedSeconds` (lane-seconds), refunding unused reservation idempotently. */
   settleSession(asker: string, sessionId: string, usedSeconds: number, nowMs: number): SettleResult {
     this.expireStale(nowMs);
     const state = this.file.load();

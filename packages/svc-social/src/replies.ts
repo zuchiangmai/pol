@@ -10,7 +10,6 @@ import {
   type SocialCred,
 } from "./store.ts";
 
-/** Per-platform polling intervals in milliseconds for idle and post-publish hot windows. */
 export const REPLY_POLL_INTERVALS_MS: Readonly<Record<SocialPlatform, { readonly idle: number; readonly hot: number }>> = {
   bsky: { idle: 30_000, hot: 15_000 },
   ins: { idle: 60_000, hot: 30_000 },
@@ -20,13 +19,10 @@ export const REPLY_POLL_INTERVALS_MS: Readonly<Record<SocialPlatform, { readonly
   x: { idle: 300_000, hot: 90_000 },
 };
 
-/** Duration after publishing during which an account polls at its hot interval. */
 export const REPLY_HOT_WINDOW_MS = 2 * 3_600_000;
 
-/** Duration after last read during which an account remains eligible for background polling. */
 export const REPLY_ACTIVE_WINDOW_MS = 24 * 3_600_000;
 
-/** Minimum wait between forced upstream refreshes for the same account. */
 export const REPLY_FORCE_COOLDOWN_MS = 15_000;
 
 const MIN_BACKOFF_MS = 15_000;
@@ -36,7 +32,6 @@ const TRANSIENT_BACKOFF_MS = 60_000;
 const DEFAULT_SYNC_LIMIT = 25;
 const POLL_CONCURRENCY = 4;
 
-/** Query accepted when reading replies from the host inbox cache. */
 export interface ReadRepliesQuery {
   readonly postId?: string;
   readonly limit?: number;
@@ -44,14 +39,12 @@ export interface ReadRepliesQuery {
   readonly force?: boolean;
 }
 
-/** Result returned to a caller reading replies for one account. */
 export interface ReadRepliesResult {
   readonly items: readonly CachedReply[];
   readonly syncedAt?: number;
   readonly error?: string;
 }
 
-/** Host-side reply sync coordinator shared by RPC handlers and the background poller. */
 export interface ReplySyncer {
   read(platform: SocialPlatform, holder: string, cred: SocialCred, query: ReadRepliesQuery): Promise<ReadRepliesResult>;
   syncAccount(
@@ -67,7 +60,6 @@ export interface ReplySyncer {
   remove(platform: SocialPlatform, holder: string, account: string): void;
 }
 
-/** Configuration for constructing a `ReplySyncer`. */
 export interface ReplySyncOptions {
   readonly inbox: ReplyInboxStore;
   readonly creds: AccountCredStore;
@@ -117,7 +109,6 @@ function isAuthGone(err: unknown): boolean {
   return root instanceof ProviderError && root.status === 401;
 }
 
-/** Creates a reply syncer that caches per-account replies on disk, coalesces concurrent refreshes, and backs off on 429. */
 export function createReplySyncer(opts: ReplySyncOptions): ReplySyncer {
   const now = opts.now ?? Date.now;
   const intervals = opts.intervals ?? REPLY_POLL_INTERVALS_MS;
@@ -272,7 +263,6 @@ export function createReplySyncer(opts: ReplySyncOptions): ReplySyncer {
   };
 }
 
-/** Background poller that periodically invokes `syncer.pollDue()` without overlapping runs. */
 export function startReplyPoller(opts: {
   readonly syncer: ReplySyncer;
   readonly tickMs: number;

@@ -5,7 +5,6 @@ import { type ReactNode, useEffect, useState } from "react";
 import { type HallCity, isSyncCandidate } from "../model.ts";
 import type { HallProps, T } from "./kit.ts";
 
-/** Sheet allowing the person to choose which open resident city carries Sync (`me/box` personal records). */
 export function SyncSheet({
   open,
   onOpenChange,

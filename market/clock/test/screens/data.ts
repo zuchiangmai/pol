@@ -1,6 +1,5 @@
 export const AT = Date.UTC(2026, 10, 18, 4);
 
-/** A page opening as the browser measured it: `desk` ms to the desktop, `net` bytes over the network for each request. */
 export function rawOpening(at: number, desk: number, net: number) {
   return {
     at,
@@ -46,7 +45,6 @@ export function rawOpening(at: number, desk: number, net: number) {
   };
 }
 
-/** A network test as the clock keeps one. */
 export function probe(at: number, rtt: number, rate: number) {
   return {
     v: 1,
@@ -61,6 +59,5 @@ export function probe(at: number, rtt: number, rate: number) {
   };
 }
 
-/** Three openings (a cold one over the network, two warm from this device) and two network tests. */
 export const OPENINGS = [rawOpening(AT - 7_200_000, 1840, 40_960), rawOpening(AT - 3_600_000, 640, 0), rawOpening(AT, 812, 0)];
 export const PROBES = [probe(AT - 1_800_000, 42, 2000), probe(AT + 60_000, 38, 512)];

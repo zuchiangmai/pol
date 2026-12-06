@@ -33,7 +33,6 @@ function tidyOne(element: Element): void {
   tidy(element);
 }
 
-/** The HTML `box` holds, in the kept form. */
 export function kept(box: Element): string {
   const copy = box.cloneNode(true) as Element;
   tidy(copy);
@@ -43,7 +42,6 @@ export function kept(box: Element): string {
     .replace(/></g, ">\n<")}\n`;
 }
 
-/** The text of a sheet: its words and its buttons, in order, without spaces (a sheet made of HTML and the parts library's Sheet are framed differently). */
 export function textOf(box: Element): string {
   return (box.textContent ?? "").replace(/\s+/g, "");
 }

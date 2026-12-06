@@ -1,7 +1,6 @@
 import type { Archive } from "../model.ts";
 import type { T } from "./face.ts";
 
-/** The city a place's requests go to: its own, else the one the person lives in; "" for none. */
 export function cityFor(w: Archive, chanId: string): string {
   const c = w.chans.get(chanId)?.city;
   if (c) return c;

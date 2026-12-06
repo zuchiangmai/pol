@@ -37,7 +37,6 @@ import type {
 import type { ArtRecord, AutoRecord, DeckRecord, Edit, FlipRecord, OrderRecord, TrRecord } from "./records.ts";
 import { sha256 } from "./sha.ts";
 
-/** A block's or a channel's id: the SHA-256 of its record's ref. */
 export const idOf = (ref: string): string => sha256(ref);
 const refOf = (item: { readonly by: string; readonly key: string }): string => `${item.by}~${item.key}`;
 
@@ -61,27 +60,17 @@ export interface Records {
   readonly decks?: readonly Item<DeckRecord>[];
   readonly flips?: readonly Item<FlipRecord>[];
   readonly trs?: readonly Item<TrRecord>[];
-  /** arc/article: a deck's edited transcript in a language; the first by a member counts, then the newest by one who may set its page turns. */
   readonly arts?: readonly Item<ArtRecord>[];
-  /** The edited transcripts' files read so far, by CID. */
   readonly articles?: ReadonlyMap<string, ArticleFile>;
   readonly connects: readonly Item<{ chan: string; to: string; off?: boolean | undefined }>[];
-  /** arc/auto: what a topic collects by itself, keyed by the topic's ref; the newest by one who may set it counts. */
   readonly autos?: readonly Item<AutoRecord>[];
-  /** arc/order: the order a collection's items stand in, keyed by its ref; the newest by one who leads it counts. */
   readonly orders?: readonly Item<OrderRecord>[];
   readonly edits: readonly Item<Edit>[];
   readonly sharers: readonly Item<{ sharer: { by?: string | undefined; who?: string | undefined; url?: string | undefined } }>[];
   readonly marks: readonly Item<{ to: ArcMarkTo }>[];
-  /** arc/hide, as the archive wrote it before marks: a hide by its signer. */
   readonly hides: readonly Item<object>[];
   readonly comments: readonly Item<{ item: string; text: string }>[];
   readonly calendar: readonly Happening[];
-  /**
-   * Takes (kinds/tape.ts): a standalone take with an event ref projects directly onto its event as an audio block;
-   * legacy takes paired with an explicit `arc/item` at `tape-<take key>` stay supported with no duplicate block.
-   * Each take is one record plus content-addressed files for its audio parts, transcript, and translations.
-   */
   readonly tapes?: {
     readonly takes: readonly Take[];
     readonly transcripts: ReadonlyMap<string, TranscriptFile>;
@@ -102,7 +91,6 @@ interface Fold {
   readonly tapes?: TapeMemo;
 }
 
-/** The recordings drawn so far, by the take's ref: what each was drawn from, and the recording. */
 export type TapeMemo = Map<string, { readonly from: string; readonly tape: ArcTape }>;
 
 type Chan = { -readonly [K in keyof ArcChan]: ArcChan[K] } & { list: ArcConn[]; in: ArcConn[] };
@@ -112,13 +100,9 @@ type Conn = { -readonly [K in keyof ArcConn]: ArcConn[K] };
 export interface World extends ArcWorld {
   readonly chans: ReadonlyMap<string, ArcChan>;
   readonly blocks: ReadonlyMap<string, ArcBlock>;
-  /** The city the archive is read in. */
   readonly city: CityNow;
-  /** Channel and block ids by their record's ref. */
   readonly byRef: ReadonlyMap<string, string>;
-  /** The recordings, by their take's ref. */
   readonly tapes: ReadonlyMap<string, ArcTape>;
-  /** Sealed Live discussion reports, by their report record's ref. */
   readonly reports: ReadonlyMap<string, ArcLiveReport>;
 }
 
@@ -126,7 +110,6 @@ const SAFE = /^https?:\/\//i;
 const safe = (u: string | undefined): string => (u !== undefined && SAFE.test(u) ? u : "");
 const HTTP = /^https?:\/\/\S+$/i;
 
-/** A sharer as written, cleaned: a person, or a name of 40 characters with an http(s) link maybe; null when neither. */
 export function cleanSharer(v: unknown): ArcSharer | null {
   if (v === null || typeof v !== "object") return null;
   const x = v as { by?: unknown; who?: unknown; url?: unknown };
@@ -142,7 +125,6 @@ const hostOf = (u: string): string => {
   return m?.[1] ? m[1].replace(/^www\./i, "") : u;
 };
 
-/** A link's title for people: its own title, else the last part of its address, else its site (V0.2's linkParts). */
 export function linkTitle(url: string, title = ""): string {
   const host = hostOf(url);
   if (title !== "" && title !== host) return title;
@@ -154,7 +136,6 @@ export function linkTitle(url: string, title = ""): string {
   return tail.replace(/[-_]+/g, " ").trim() || host;
 }
 
-/** An IANA zone for a zone `minutes` ahead of UTC, in whole hours; UTC otherwise. */
 export function zoneName(minutes: number): string {
   if (minutes === 0 || minutes % 60 !== 0) return "UTC";
   const h = minutes / 60;
@@ -163,7 +144,6 @@ export function zoneName(minutes: number): string {
 
 const byTime = <T extends { readonly at: number; readonly cid: string }>(a: T, b: T): number => a.at - b.at || compareCid(a.cid, b.cid);
 
-/** Cleans a raw list of slide turns: strictly increasing timestamps, valid pages in 0..pages, merged adjacent duplicates. */
 export function cleanFlipSet(
   raw: readonly { readonly t: number; readonly page: number }[],
   pages: number,
@@ -183,10 +163,6 @@ export function cleanFlipSet(
   return { flips: out, end, src };
 }
 
-/**
- * The recordings, by their take's ref: each take's files, marks, speakers and sentences from its record, and its
- * transcript and translations from their files as far as they have been read (none yet: no sentences yet).
- */
 export function tapesOf(
   r: Records["tapes"],
   here: (ref: string) => string,
@@ -988,19 +964,12 @@ export const canAdd = (w: World, c: ArcChan, who: string): boolean => {
   return mayPut(c, who, residents, coordinators);
 };
 
-/** Whether `who` may set what topic `c` collects by itself: its creator; for a set, a coordinator. */
 export const mayAuto = (w: World, c: ArcChan, who: string): boolean => leads(c, who, cityOf(w).coordinators);
 
-/** Whether `who` may set the order collection `c`'s items stand in: as for {@link mayAuto}. */
 export const mayOrder = mayAuto;
 
-/** Whether `who` may delete channel `c`: a topic or a set they created; never an event's. */
 export const mayDropChan = (c: ArcChan, who: string): boolean => c.kind !== "event" && c.by === who;
 
-/**
- * The channels a block belongs to: those its author placed it in, and those of the city its author lives in; never a
- * topic that only collected it by itself.
- */
 export function homes(w: World, b: ArcBlock): ArcChan[] {
   const { residents } = cityOf(w);
   const out: ArcChan[] = [];
@@ -1016,7 +985,6 @@ function steers(w: World, b: ArcBlock, who: string): boolean {
   return who !== "" && coordinators.has(who) && homes(w, b).some((c) => c.city !== "" || c.kind === "event");
 }
 
-/** Whether `who` may set the block to open, hide, drop (delete) or mine (private). */
 export function markable(w: World, b: ArcBlock, who: string, what: ArcMarkTo): boolean {
   if (who === "" || b.archived === true) return false;
   if (b.by === who) return true;
@@ -1025,14 +993,12 @@ export function markable(w: World, b: ArcBlock, who: string, what: ArcMarkTo): b
   return what !== "drop" && homes(w, b).some((c) => c.kind === "event" && hostsChan(c, who));
 }
 
-/** Whether `who` may rename block `b`: its author, or a coordinator of the city; never one the city keeps from V0.2. */
 export const mayRename = (w: World, b: ArcBlock, who: string): boolean =>
   who !== "" && b.archived !== true && (b.by === who || cityOf(w).coordinators.has(who));
 
 export const canShare = (w: World, b: ArcBlock, who: string): boolean =>
   who !== "" && b.archived !== true && (b.by === who || steers(w, b, who));
 
-/** Whether `who` may save synchronized slide turns for a deck block (author, recorder, event host, or coordinator). */
 export function canFlip(w: World, b: ArcBlock, who: string): boolean {
   if (who === "" || b.kind !== "deck" || b.archived === true) return false;
   if (b.by === who) return true;
@@ -1041,17 +1007,12 @@ export function canFlip(w: World, b: ArcBlock, who: string): boolean {
   return homes(w, b).some((c) => c.kind === "event" && hostsChan(c, who));
 }
 
-/**
- * What the person is shown: nothing deleted; private ones to the author and coordinators; hidden ones, and those waiting to
- * be taken in, to those who may open them.
- */
 export const visible = (w: World, b: ArcBlock, who: string): boolean =>
   b.state !== "drop" &&
   (!b.private || (who !== "" && (b.by === who || steers(w, b, who)))) &&
   (b.state !== "hide" || markable(w, b, who, "open")) &&
   (b.waiting !== true || markable(w, b, who, "open"));
 
-/** Who may comment on a block: the residents, and anyone who may add to a channel it was placed in. */
 export function mayTalk(w: World, b: ArcBlock, who: string): boolean {
   const { residents } = cityOf(w);
   if (who === "") return false;

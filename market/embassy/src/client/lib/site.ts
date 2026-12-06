@@ -18,10 +18,8 @@ function known(): Site | null {
   return null;
 }
 
-/** The origin links to this city are written with: invitation links, their QR codes. */
 export const publicOrigin = (): string => known()?.canonical ?? hereOrigin();
 
-/** The host as the page names it (no https://). */
 export function shownHost(): string {
   try {
     return new URL(publicOrigin()).host;

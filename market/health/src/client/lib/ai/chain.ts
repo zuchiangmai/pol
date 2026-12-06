@@ -3,10 +3,8 @@ import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
-/** An RPC could not be reached or answered with an HTTP error: the network failed, not the check. */
 export class Unreachable extends Error {}
 
-/** An `eth_call` asked of every RPC; any disagreement or failure throws, so one lying RPC can't forge an answer. */
 export async function ethCall(rpcs: readonly string[], to: string, sig: string, arg = "", fetchImpl: Fetch = fetch): Promise<string> {
   const data = `0x${bytesToHex(keccak_256(utf8ToBytes(sig))).slice(0, 8)}${arg}`;
   const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to, data }, "latest"] });

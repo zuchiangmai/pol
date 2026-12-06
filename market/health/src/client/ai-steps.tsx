@@ -85,7 +85,6 @@ function stageLabel(s: StepRow): string {
 const worst = (list: readonly Step["status"][]): Step["status"] =>
   list.includes("fail") ? "fail" : list.includes("run") ? "run" : list.includes("skip") ? "skip" : "pass";
 
-/** Collects a call's steps (chat-run.ts addStep). */
 export function useSteps(): { steps: StepRow[]; push: (s: Step) => void; reset: () => void; started: number } {
   const [steps, setSteps] = useState<StepRow[]>([]);
   const [started, setStarted] = useState(() => Date.now());
@@ -178,11 +177,6 @@ function StepLog({ steps, stopped }: { steps: readonly StepRow[]; stopped: boole
   );
 }
 
-/**
- * The verification seal shown while the AI works: four stages (the gateway's hardware, the model nodes, the encrypted
- * exchange, the signed receipt) as a bar that fills, and a log of the checks that only grows. `folded`
- * shows only its summary line, which opens to every check; the answer uses it once text arrives.
- */
 export function AiSteps({ steps, started, folded = false }: { steps: readonly StepRow[]; started: number; folded?: boolean }) {
   const running = steps.some((s) => s.status === "run");
   const failed = steps.some((s) => s.status === "fail");

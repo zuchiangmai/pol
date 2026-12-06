@@ -44,26 +44,16 @@ export interface Config {
   readonly model: string;
   readonly keyEnv: string;
   readonly who: Who;
-  /** The languages the provider listens for when a call names none. */
   readonly langs: readonly string[];
-  /** Seconds of audio a person may have transcribed a UTC day before grants; a coordinator may change it in 额度. */
   readonly secondsPerDay: number;
-  /** Seconds of audio the whole city may have transcribed a UTC day. */
   readonly citySecondsPerDay: number;
-  /** What a second of audio costs at the provider, in micro-dollars: Soniox's async list price. */
   readonly microsPerSecond: number;
-  /** Seconds counted for a recording whose provider gave no times. */
   readonly untimedSeconds: number;
-  /** Recordings being transcribed at once for the whole city. */
   readonly running: number;
-  /** The largest recording, in bytes. */
   readonly maxBytes: number;
-  /** How long one recording may take at the provider. */
   readonly waitMs: number;
   readonly pollMs: number;
-  /** How long a finished job's text is kept for `get`. */
   readonly keepMs: number;
-  /** How often the host asks Soniox about the key on its own; 0: only when a coordinator asks. */
   readonly probeMs: number;
 }
 
@@ -92,26 +82,19 @@ export interface Token {
   speaker?: string;
 }
 
-/** A recording to send: how large it is, and its bytes as a stream, read once. */
 export interface Audio {
   readonly size: number;
   stream(): ReadableStream<Uint8Array>;
 }
 
-/** A recording the host holds, opened: closed once it is sent or turned down. */
 export interface HeldAudio extends Audio {
   close(): Promise<void>;
 }
 
-/** Bytes a call carried, as a recording. */
 export function audioOf(bytes: Uint8Array): HeldAudio {
   return { size: bytes.length, stream: () => new Blob([bytes.slice()]).stream(), close: async () => {} };
 }
 
-/**
- * A blob file the host opened, as a recording: read from the start when it is sent, closed once. The open handle
- * keeps the bytes readable even if the blob is discarded meanwhile.
- */
 export function fileAudio(held: { readonly size: number; readonly file: FileHandle }): HeldAudio {
   let closed = false;
   return {
@@ -125,7 +108,6 @@ export function fileAudio(held: { readonly size: number; readonly file: FileHand
   };
 }
 
-/** Who does the work: one recording to tokens. Throws ProviderError when the provider says no. */
 export interface Transcriber {
   readonly provider: string;
   readonly model: string;
@@ -134,10 +116,6 @@ export interface Transcriber {
 
 const MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
 
-/**
- * One file as multipart/form-data, streamed: the part's head, the recording, the closing line. Its length is known
- * beforehand, so it is sent with Content-Length, as a form with a Blob is.
- */
 export function multipartFile(audio: Audio, mime: string): { body: ReadableStream<Uint8Array>; type: string; length: number } {
   const boundary = `pol-${randomBytes(12).toString("hex")}`;
   const type = MIME.test(mime) ? mime : "application/octet-stream";
@@ -170,7 +148,6 @@ export function multipartFile(audio: Audio, mime: string): { body: ReadableStrea
 
 const MAX_TOKENS = 60_000;
 
-/** Soniox's asynchronous transcription, as V0.2 used it: upload, transcribe, wait, read, delete. */
 export function soniox(
   base: string,
   model: string,
@@ -317,7 +294,6 @@ function multipartWhisper(
   return { body, type: `multipart/form-data; boundary=${boundary}`, length: head.length + audio.size + tail.length };
 }
 
-/** OpenAI/Groq-compatible synchronous Whisper `/audio/transcriptions` driver. */
 export function whisper(providerName: string, base: string, model: string, opts: { waitMs: number; fetcher?: typeof fetch }): Transcriber {
   const fetcher = opts.fetcher ?? fetch;
   const endpoint = `${base.replace(/\/$/, "")}/audio/transcriptions`;
@@ -367,7 +343,6 @@ export function whisper(providerName: string, base: string, model: string, opts:
   };
 }
 
-/** Soniox's list of models (GET <base>/v1/models): a 2xx says the key works; Soniox tells no balance there. */
 export function sonioxProber(base: string, fetcher: typeof fetch = fetch): Prober {
   return bearerProber("Soniox", `${base.replace(/\/$/, "")}/v1/models`, fetcher);
 }
@@ -383,31 +358,23 @@ interface Job {
 export interface SttOptions {
   config: Config;
   keys: KeyState;
-  /** Optional unified multi-provider hub backing routed STT backends (Soniox / OpenAI / Groq). */
   hub?: CityServiceHub;
   transcriber: Transcriber;
-  /** A blob the host holds, opened and not read yet; undefined when it holds none. */
   open(cid: Cid): Promise<HeldAudio | undefined>;
-  /** The person's and the city's seconds of the day, in the city's quota ledger. */
   meter: Meter;
   is(asker: string | undefined, who: Who): boolean;
   now?: () => number;
-  /** Where the city's own key is kept; without one, the `key` call is refused. */
   store?: KeyStore;
-  /** Asks the provider about the key in use (svc-kit.ts KeyProbe). */
   probe?: () => Promise<void>;
-  /** Says who changed the city's key, for the city's log. */
   noted?: (by: string, on: boolean) => void;
 }
 
-/** Seconds of audio a transcript covers: the end of its last token, rounded up; `untimed` when the provider gave no times. */
 export function secondsOf(tokens: readonly Token[], untimed: number): number {
   let end = 0;
   for (const t of tokens) end = Math.max(end, t.end);
   return end > 0 ? Math.ceil(end / 1000) : untimed;
 }
 
-/** The meter of the stt service: seconds of audio a day, for a person and for the city. */
 export function sttMeter(config: Config): MeterSpec {
   return {
     service: name,
@@ -421,7 +388,6 @@ export function sttMeter(config: Config): MeterSpec {
   };
 }
 
-/** The text of a list of tokens: the pieces joined, as the provider spaced them. */
 export function textOf(tokens: readonly Token[]): string {
   return tokens
     .map((t) => t.text)
@@ -429,7 +395,6 @@ export function textOf(tokens: readonly Token[]): string {
     .trim();
 }
 
-/** The stt service as a provider for zu-svc. `idle()` resolves when no work is running, for tests. */
 export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void> } {
   const { config, keys, hub, transcriber, is } = opts;
   const now = opts.now ?? Date.now;

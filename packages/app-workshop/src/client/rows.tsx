@@ -8,7 +8,6 @@ import type { ReactNode } from "react";
 import { AppIcon, type Parts, useMissing } from "./parts.tsx";
 import { type Say, serviceTitle } from "./words.tsx";
 
-/** The grants the workshop shows (an app's row's intercept): what it signs, its data on this device, the files it keeps, what it opens nearby. */
 export interface Grants {
   readonly keys?: { readonly types?: readonly string[] };
   readonly data?: { readonly read?: readonly string[]; readonly write?: readonly string[] };
@@ -32,7 +31,6 @@ function Row({ row: [ico, verb, what, who] }: { readonly row: RowOf }): ReactNod
   );
 }
 
-/** Rows of the kind above, under one another. */
 export function Rows({ rows }: { readonly rows: readonly RowOf[] }): ReactNode {
   return (
     <div className="rows">
@@ -119,7 +117,6 @@ function ServiceRows({
   ));
 }
 
-/** The newer version that waits for the person: only what more it asks for, one row each, and one button. */
 export function UpdateCard({ l, waiting, ...parts }: Parts & { readonly l: Listing; readonly waiting: Waiting }): ReactNode {
   const { useMarket, useDevice, say, t, update } = parts;
   const optional = useMarket((m) => m.optional.get(l.cid)) ?? [];

@@ -97,7 +97,6 @@ function Seg({ desk, people }: { readonly desk: Desk; readonly people: boolean }
   );
 }
 
-/** 额度: every service's quota, and every person's count of it (zumind quota center; coordinators only). */
 export function QuotaPage({ desk, item }: { readonly desk: Desk; readonly item: string }): ReactNode {
   const { t, props } = desk;
   const q = props.useQuota((s) => s);
@@ -564,7 +563,6 @@ interface QuotaSheetProps {
 
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-/** Changes a meter's limits, in the unit the page shows it in. */
 export function QuotaLimitSheet({ props, t, close, meter }: QuotaSheetProps & { readonly meter: string }): ReactNode {
   const m = props.useQuota((s) => s.meters.find((x) => x.key === meter));
   const [person, setPerson] = useState(m ? String(shownIn(m.perPerson, m.unit)) : "");
@@ -659,7 +657,6 @@ const endOfMonth = (now: number): string => {
   return `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, "0")}-${String(last.getDate()).padStart(2, "0")}`;
 };
 
-/** Gives one person more of one quota until a day. */
 export function QuotaGrantSheet({
   props,
   t,

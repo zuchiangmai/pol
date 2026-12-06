@@ -20,7 +20,6 @@ const ALL_METRICS: readonly CatalogRow[] = (() => {
 })();
 const SEED_BATCH_SIZE = 50;
 
-/** Seeds missing built-in metric definitions into `metric` and returns the number of inserted rows. */
 export function seedMetrics(db: Db): number {
   const existing = new Set(db.all<{ code: string }>("SELECT code FROM metric").map((row) => row.code));
   const missing = ALL_METRICS.filter(([code]) => !existing.has(code));

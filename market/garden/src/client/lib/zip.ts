@@ -33,14 +33,12 @@ const MIME_MAP: Readonly<Record<string, string>> = {
   webmanifest: "application/manifest+json",
 };
 
-/** Infers the content MIME type from a file path extension or falls back to `fallback`. */
 export function guessMime(path: string, fallback = ""): string {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
   if (ext && Object.hasOwn(MIME_MAP, ext)) return MIME_MAP[ext] as string;
   return fallback || "application/octet-stream";
 }
 
-/** Unpacks a ZIP archive into normalized `SiteFile` entries via `fflate`, stripping `__MACOSX`, hidden files, and a single common root folder. */
 export async function readZip(bytes: Uint8Array): Promise<SiteFile[]> {
   if (bytes.byteLength < 22) throw new Error("Can’t read this ZIP file.");
   let unpacked: Record<string, Uint8Array>;
@@ -66,7 +64,6 @@ export async function readZip(bytes: Uint8Array): Promise<SiteFile[]> {
   });
 }
 
-/** Packs normalized `SiteFile` entries into a standard downloadable `.zip` archive via `fflate`. */
 export function writeZip(files: readonly SiteFile[]): Uint8Array {
   const input: Record<string, Uint8Array> = {};
   for (const f of files) {
@@ -99,7 +96,6 @@ function rewriteCssUrls(css: string, baseDir: string, resolveBlob: (resolved: st
   });
 }
 
-/** Assembles a self-contained HTML preview document from `SiteFile` entries using `ultrahtml` AST rewriting and temporary Blob URLs. */
 export function buildStaticPreview(list: readonly SiteFile[], entryPath = "/index.html"): { readonly document: string; close(): void } {
   const byPath = new Map<string, SiteFile>();
   for (const f of list) byPath.set(f.path, f);

@@ -14,22 +14,12 @@ declare module "cordis" {
 }
 
 export interface DidConfig {
-  /** Where the handle table is kept; relative paths are from the working directory. */
   readonly data: string;
-  /** The did:zu directory. Never a development one in production. */
   readonly directory: string;
-  /** Development: did:web:localhost and plain HTTP for it, no key cache. */
   readonly dev: boolean;
-  /** How long a DID resolution is used without asking the directory again: a removed key counts for this long. */
   readonly ttlMs: number;
-  /**
-   * How old a resolution may be and still be used when the directory cannot be reached, so that deliveries of people
-   * read before go on; a key removed meanwhile counts until the directory answers again.
-   */
   readonly maxStaleMs: number;
-  /** The same for signed calls and logins (a key that must be current). */
   readonly maxStaleAuthMs: number;
-  /** How long one request to the directory may take. */
   readonly timeoutMs: number;
 }
 

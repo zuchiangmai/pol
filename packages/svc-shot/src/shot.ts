@@ -27,38 +27,25 @@ export const name = "shot";
 export const inject = ["svc", "cities", "records", "quota"];
 
 export interface Config {
-  /** The browser: the path of chrome-headless-shell, or of Chrome or Chromium. Required once the row is on. */
   readonly browser: string;
-  /** The browser's own sandbox. Off only where the machine cannot give it (no user namespaces). */
   readonly sandbox: boolean;
   readonly who: Who;
   readonly perMinute: number;
   readonly perDay: number;
   readonly cityPerDay: number;
-  /** Browsers running at once for the whole city; each person has one at a time. */
   readonly running: number;
-  /** The viewport when a call names none, in CSS pixels. */
   readonly width: number;
   readonly height: number;
-  /** The widest and the tallest viewport a call may ask for. */
   readonly maxWidth: number;
   readonly maxHeight: number;
-  /** The tallest picture of a whole page. */
   readonly fullMax: number;
   readonly format: Format;
-  /** 1 to 100, for jpeg and webp. */
   readonly quality: number;
-  /** The largest picture kept, in bytes. */
   readonly maxBytes: number;
-  /** The most a page and everything it loads may pass through the gate, in bytes. */
   readonly netBytes: number;
-  /** The whole shot, browser start to picture; the browser is killed after. */
   readonly timeoutMs: number;
-  /** How long to wait after the page's load event. */
   readonly settleMs: number;
-  /** How long the same URL is answered from the last picture. At most keepMs. */
   readonly cacheMs: number;
-  /** How long a picture no record refers to is kept, and a finished job is answered. */
   readonly keepMs: number;
 }
 
@@ -106,7 +93,6 @@ export interface Shot {
   at: number;
 }
 
-/** Where pictures are kept: as blobs, each with a note of when it was taken (blobs.ts madeBlobs). */
 export type ShotStore = MadeBlobs;
 
 interface Job {
@@ -122,13 +108,10 @@ export interface ShotOptions {
   config: Config;
   browser: Browser;
   store: ShotStore;
-  /** The person's and the city's pictures of the day, in the city's quota ledger. */
   meter: Meter;
   is(asker: string | undefined, who: Who): boolean;
-  /** How the gate resolves names and connects (tests), and who hears of its refusals. */
   net?: Pick<GateOptions, "resolve" | "connect" | "onRefused">;
   now?: () => number;
-  /** Told when the browser itself fails, for the host's log. */
   log?: (text: string) => void;
 }
 
@@ -149,7 +132,6 @@ function dimension(v: unknown, fallback: number, min: number, max: number, what:
   return n;
 }
 
-/** The meter of the shot service: pictures of pages a day, for a person and for the city. The host takes them itself. */
 export function shotMeter(config: Config): MeterSpec {
   return {
     service: name,
@@ -163,7 +145,6 @@ export function shotMeter(config: Config): MeterSpec {
   };
 }
 
-/** The shot service as a provider for zu-svc. `idle()` resolves when no work is running, for tests. */
 export function shotProvider(opts: ShotOptions): Provider & { idle(): Promise<void> } {
   const { config, browser, store, is } = opts;
   const now = opts.now ?? Date.now;
@@ -319,7 +300,6 @@ class Failure extends Error {
   }
 }
 
-/** The browser named by the row: an executable file, or an error that says what to set. */
 export function checkBrowser(path: string): string {
   if (path === "") throw new Error("shot: set browser to the path of chrome-headless-shell (or Chrome, Chromium) on this machine");
   try {
@@ -333,11 +313,6 @@ export function checkBrowser(path: string): string {
 
 const TRY_MS = 20_000;
 
-/**
- * The browser named by the row, started once as a shot starts it: the row does not start on a machine whose browser
- * is missing, is no browser, lacks a library or cannot have its sandbox (the switch turns such a row off again and
- * tells the coordinator, svc-switch).
- */
 export async function checkStarts(config: Pick<Config, "browser" | "sandbox">, timeoutMs = TRY_MS): Promise<string> {
   const path = checkBrowser(config.browser);
   try {

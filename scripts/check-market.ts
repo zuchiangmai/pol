@@ -12,7 +12,6 @@ const TEST_CITY = "did:zu:city";
 const TEST_ME = "did:zu:me";
 const SUMMARY_MAX_CHARS = 40;
 
-/** Extract required `svc.*` service names declared outside `inject.optional`. */
 export function requiredCityServicesOf(inject: unknown): string[] {
   const req = Array.isArray(inject)
     ? inject
@@ -28,7 +27,6 @@ export function requiredCityServicesOf(inject: unknown): string[] {
   return req.filter((name): name is string => typeof name === "string" && name.startsWith("svc."));
 }
 
-/** Validate static workshop manifest fields and optional-only `svc.*` injection rules. */
 export function checkMarketManifest(
   app: Pick<Built, "name" | "title" | "summary" | "category" | "icon" | "color" | "for">,
   inject: unknown,
@@ -60,7 +58,6 @@ export function checkMarketManifest(
 
 const HOME_APP_MARKS: ReadonlySet<string> = new Set(["p-passport", "p-pithos"]);
 
-/** Validate that a built-in market app uses a unique `APP_ART` picture not reserved for home apps. */
 export function checkBuiltInIcon(appName: string, icon: string, allIcons: ReadonlyMap<string, string>): string[] {
   const problems: string[] = [];
   if (HOME_APP_MARKS.has(icon)) {

@@ -289,7 +289,6 @@ async function renderFramedPhotoJpeg(opts: {
   return canvasToJpeg(canvas);
 }
 
-/** Renders a 1080×1350 (4:5) audio transcript waveform quote card matching the draft's `InsTheme`. */
 export async function renderWaveQuoteJpeg(opts: {
   readonly quote: string;
   readonly speaker: string;
@@ -349,7 +348,6 @@ export async function renderWaveQuoteJpeg(opts: {
   return canvasToJpeg(canvas);
 }
 
-/** Builds up to 10 unified 1080×1350 (4:5) JPEG slides mixing framed photos and typography cards. */
 export async function renderCarouselPack(opts: {
   readonly segments: readonly ThreadSegment[];
   readonly resolveMediaUrl?: (cid: string, mime: string) => string | undefined;

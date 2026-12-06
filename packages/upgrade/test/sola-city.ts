@@ -6,16 +6,11 @@ export const SERVER_KEY = "5".repeat(64);
 export const T0 = 1_790_000_000_000;
 
 export interface SolaCity {
-  /** As V0.2 kept them, all on one tag. */
   readonly lines: Line[];
   readonly city: string;
-  /** The V0.2 ids of the records, by name. */
   readonly ids: Record<string, string>;
-  /** The V0.2 identity of each role. */
   readonly who: Record<"a" | "b" | "c" | "r", string>;
-  /** Each role's key seed, as a V0.2 keyring of version 1 keeps it. */
   readonly seeds: Record<"a" | "b" | "c" | "r", Uint8Array>;
-  /** The roster V0.2's code would export: its trashed and the Social Layer records it counted. */
   readonly roster: Record<string, unknown>;
 }
 

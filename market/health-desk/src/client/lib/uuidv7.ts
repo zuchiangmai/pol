@@ -6,7 +6,6 @@ interface UuidDeps {
 const rand = (n: number): Uint8Array => globalThis.crypto.getRandomValues(new Uint8Array(n));
 const hex = (b: Uint8Array): string => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 
-/** A generator of UUIDv7s, each greater than the one before. */
 export function uuidv7Maker(deps: UuidDeps = {}): () => string {
   const now = deps.now ?? Date.now;
   const random = deps.random ?? rand;

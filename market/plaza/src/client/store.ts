@@ -12,7 +12,6 @@ interface PlazaUiState {
   ruleDraft: string;
 }
 
-/** Creates a per-registration dsh store for PlazaPage. */
 export const plazaStore = () =>
   defineStore({
     init: (): PlazaUiState => ({
@@ -41,7 +40,6 @@ export const plazaStore = () =>
     },
   });
 
-/** Store props injected into PlazaPage by `ctx.slots.register`. */
 export interface PlazaStoreProps {
   readonly useStore: SourceHook<PlazaUiState>;
   readonly actions: {

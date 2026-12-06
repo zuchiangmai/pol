@@ -14,7 +14,6 @@ import {
   type T,
 } from "./face.ts";
 
-/** Renders a person's uploaded `site/card` avatar image or falls back to their deterministic `Sigil`. */
 export function CardAvatarView({
   did,
   avatar,
@@ -50,7 +49,6 @@ function ChannelMark({ kind, t }: { readonly kind: ContactKind; readonly t: T })
   );
 }
 
-/** Reusable four-layer Namecard body rendered inside `PersonCardSheet` and `/card` preview. */
 export function PersonCardBody({
   did,
   snap,
@@ -234,7 +232,6 @@ export function PersonCardBody({
   );
 }
 
-/** Overlay sheet presenting a person's Namecard without leaving the current page. */
 export function PersonCardSheet({
   open,
   onOpenChange,
@@ -298,7 +295,6 @@ function initialDraftRows(links: readonly CardLink[] | undefined): DraftRow[] {
   }));
 }
 
-/** Sheet for editing the signed-in person's own Namecard (`site/card`). */
 export function PersonCardEditSheet({
   open,
   onOpenChange,

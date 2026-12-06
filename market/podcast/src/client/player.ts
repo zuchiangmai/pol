@@ -5,13 +5,10 @@ import { decodeSound } from "./media.ts";
 
 export interface PlayerState {
   readonly playing: boolean;
-  /** Episode time of the play head. */
   readonly positionMs: number;
-  /** Set while tracks are being decoded for the first play. */
   readonly loading: boolean;
 }
 
-/** Fine waveforms by file, 50 values a second from 0 to 100. */
 export type Waves = ReadonlyMap<string, readonly number[]>;
 
 export const WAVE_RATE = 50;

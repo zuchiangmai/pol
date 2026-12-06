@@ -4,29 +4,16 @@ import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { FULL_SHA, parse, readback, type Version } from "./version.ts";
 
-/** A release, and the commit its page is expected to say it is built from. */
 export interface ReleaseCommit {
-  /** Its name in /srv/pol-releases. */
   readonly name: string;
-  /** The full commit SHA; null when there is none to compare. */
   readonly commit: string | null;
 }
 
-/**
- * What is expected of a release when it is live. A release is named by the
- * commit it was shipped as, and that is the commit its page must name: the
- * stamp in its own page (`stamp`, site/version.json) is what is being checked,
- * so it is not asked. A release made before 2026-11-25 carries a short SHA and
- * a page built without a version document: there is no commit to compare, and
- * the site is expected to have no version document (versionProblem). Should
- * such a release carry a stamp, that is its commit.
- */
 export function expectedOf(name: string, stamp: Version | undefined): ReleaseCommit {
   if (FULL_SHA.test(name)) return { name, commit: name };
   return { name, commit: stamp?.commit ?? null };
 }
 
-/** What the site's /version.json answered, judged for the release that should be live: null when it is that release's. */
 export function versionProblem(release: ReleaseCommit, status: number, body: string): string | null {
   if (release.commit !== null) {
     const read = readback(status, body, release.commit);
@@ -37,85 +24,43 @@ export function versionProblem(release: ReleaseCommit, status: number, body: str
   return `built from ${answered.commit}, but ${release.name} was built without a version document: another release is answering`;
 }
 
-/** What is known when a release is about to be made live. */
 export interface Before {
-  /** The release about to be made live: its name in /srv/pol-releases. */
   readonly release: string;
-  /** The release /srv/pol points at; null when nothing is live. */
   readonly live: string | null;
-  /** The releases on the machine. */
   readonly releases: readonly string[];
 }
 
-/**
- * The release to go back to when `release` does not come up healthy; null
- * when there is none. It is the release that was live before the switch.
- * When the live release itself is activated again (a redeploy of the live
- * commit, which is what reset.sh usually does; a switch to the release that is
- * already live; a deploy stopped after its switch and run again) the release
- * live before the run is that same one: there is no way back. It stays live,
- * nothing is switched, and a failed check fails the run. An older release is
- * never made live in its place: a one-off failure of the check would otherwise
- * move the preview backwards.
- */
 export function rollbackTarget(before: Before): string | null {
   const { live } = before;
   if (live === null || live === before.release) return null;
   return before.releases.includes(live) ? live : null;
 }
 
-/** The steps of the check of a live release, in the order they are taken. */
 export type Step = "activation" | "host" | "version" | "smoke";
 
-/** The check of a release after it was made live: passed, or the first step that failed and what it said. */
 export type Check =
   | { readonly ok: true; readonly failed: null; readonly problem: null }
   | { readonly ok: false; readonly failed: Step; readonly problem: string };
 
-/**
- * Where the preview ended:
- *   live                   the release is live and passed its check
- *   rolled-back            it failed; the release that was live before is live again and passed
- *   rolled-back-unhealthy  it failed; the release that was live before is live again and failed too
- *   no-way-back            it failed and is still live: there was no earlier release, it was the live one already
- *                          before the run (a redeploy: replaced is deployed, nothing was switched), or going back
- *                          did not switch
- *   unchanged              it was never live: the activation stopped before the switch
- */
 export type State = "live" | "rolled-back" | "rolled-back-unhealthy" | "no-way-back" | "unchanged";
 
-/** What a switch did, as it is left on the machine for whoever reports it (a deploy job's run summary). */
 export interface Result {
-  /** When the switch ended: ISO 8601, UTC. */
   readonly at: string;
   readonly state: State;
-  /** The release that was to be made live. */
   readonly deployed: ReleaseCommit;
-  /** The release that was live before; null when nothing was. */
   readonly replaced: ReleaseCommit | null;
-  /** The release that is live now. */
   readonly live: ReleaseCommit | null;
-  /** The check of the deployed release. */
   readonly check: Check;
-  /** The preview was switched back to an earlier release. */
   readonly rolledBack: boolean;
-  /** The way back, when one was tried: the release, and its check. */
   readonly rollback: { readonly to: ReleaseCommit; readonly check: Check } | null;
-  /** The run was told not to go back (--no-rollback, reset.sh): a release that fails stays live. */
   readonly noRollback: boolean;
 }
 
-/** The machine a switch is made on: install.sh's activate, and the site as it answers. */
 export interface Machine {
-  /** The names of the releases on the machine. */
   releases(): readonly string[];
-  /** The release that is live; null when none is. */
   live(): string | null;
-  /** What is expected of a release when it is live. */
   expected(name: string): ReleaseCommit;
-  /** install.sh activate: whether it ran to its end. Whether it switched is read from live(). */
   activate(name: string): Promise<boolean>;
-  /** The check of the site, which should be answering from this release. */
   check(release: ReleaseCommit): Promise<Check>;
 }
 
@@ -126,11 +71,6 @@ const NOT_FINISHED: Check = {
   problem: "install.sh activate stopped after the switch: the release's nginx and systemd files, or the restart of its services",
 };
 
-/**
- * Makes `name` live, checks it, and goes back to the release that was live
- * when the check fails; that one is checked the same way. The way back is
- * chosen before the switch. Told `rollback: false`, there is none.
- */
 export async function switchTo(
   name: string,
   machine: Machine,
@@ -171,7 +111,6 @@ export async function switchTo(
 
 const why = (check: Check): string => (check.ok ? "passed" : `${check.failed}: ${check.problem}`);
 
-/** One line that says which state the preview ended in. */
 export function said(result: Result): string {
   const { deployed, live, check, rollback } = result;
   const replaced = result.replaced;
@@ -218,24 +157,15 @@ function run(command: string, args: readonly string[]): Promise<{ status: number
   });
 }
 
-/** Where a site is asked, and with what. */
 export interface Asked {
-  /** Where the preview is asked: the machine's own nginx (SITE in install.sh). */
   readonly site: string;
-  /** The did:zu directory the preview's city is in. */
   readonly directory: string;
-  /** The release smoke client: scripts/release-smoke.ts of a tree that has its dependencies. */
   readonly smoke: string;
-  /** How long the host may take to answer after its restart, in milliseconds. */
   readonly wait: number;
 }
 
 const failed = (step: Step, problem: string): Check => ({ ok: false, failed: step, problem });
 
-/**
- * The check of the site, which should be answering from `release`. With `head`, the page's head is the city's card,
- * filled by the host behind nginx (release-smoke.ts --head, zumind 0173): for a release that has the row that fills it.
- */
 export async function checkSite(release: ReleaseCommit, asked: Asked, head = false): Promise<Check> {
   const svc = `${asked.site}/.well-known/zu-svc`;
   const until = Date.now() + asked.wait;

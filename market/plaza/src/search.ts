@@ -19,10 +19,6 @@ const cleanTakeNote = (raw: string): string =>
     .replace(/^(?:recording|录音)\s*[·•:-]\s*/i, "")
     .trim();
 
-/**
- * Collects deduplicated human-readable lines from an event's Archive recordings,
- * speakers, bookmarks, presentation decks, files, notes/links, and description.
- */
 export function buildEventSearchText(
   event: Happening,
   items: readonly Item<ArchiveItem>[],

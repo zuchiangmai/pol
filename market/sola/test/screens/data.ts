@@ -9,10 +9,8 @@ export const ME = "did:zu:mememememememememe";
 export const ADA = "did:zu:adaadaadaadaadaada";
 export const BOB = "did:zu:bobbobbobbobbobbob";
 export const RESIDENTS = [ME, ADA, BOB] as const;
-/** Who may review in the city: the person (a coordinator) and Ada (a curator). */
 export const REVIEWERS = [ME, ADA] as const;
 
-/** Names the device knows; anyone else is called by the end of their DID. */
 export const NAMES: Readonly<Record<string, string>> = { [ME]: "小明", [ADA]: "阿达", [BOB]: "鲍勃" };
 export const nameOf = (did: string): string => NAMES[did] ?? `…${did.slice(-6)}`;
 
@@ -116,7 +114,6 @@ export const AUTOS: ReadonlyMap<string, SolaGrant> = new Map([
   ],
 ]);
 
-/** The Social Layer ids the city chose not to take in. */
 export const SKIPS: ReadonlySet<string> = new Set(["s5"]);
 
 export const ACCOUNTS: readonly SolaAccountRow[] = [
@@ -156,7 +153,6 @@ const GROUP = (id: number, name: string, nickname: string, over: Record<string, 
   ...over,
 });
 
-/** What api.sola.day answers to `path` (after /api/v1); undefined: it cannot be reached. */
 export function answer(path: string): unknown {
   const url = new URL(path, "https://api.sola.day");
   const q = url.searchParams;

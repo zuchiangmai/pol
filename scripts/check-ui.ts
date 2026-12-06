@@ -9,12 +9,10 @@ export type { CssExempt };
 
 const EXEMPT_FILE = "scripts/check-ui-exempt.json";
 
-/** Legacy file or folder (`/`-suffixed) exempted for a named UI standard rule. */
 export interface Exempt {
   readonly file: string;
   readonly rule: string;
   readonly why: string;
-  /** Previous file or folder path(s) on `origin/main` before a move. */
   readonly was?: string | readonly string[];
 }
 
@@ -1190,7 +1188,6 @@ function packagesIn(root: string, group: string): string[] {
     .map((name) => `${group}/${name}/src`);
 }
 
-/** Read `check-ui-exempt.json` at `ref`, or `undefined` when absent. */
 export function listAt(root: string, ref: string): Exempt[] | undefined {
   try {
     return JSON.parse(
@@ -1204,7 +1201,6 @@ export function listAt(root: string, ref: string): Exempt[] | undefined {
 const covers = (entry: Exempt, path: string, rule: string): boolean =>
   entry.rule === rule && (entry.file.endsWith("/") ? path.startsWith(entry.file) : path === entry.file);
 
-/** Check every frontend source file and ratchet `check-ui-exempt.json` and `check-ui-css-exempt.json` against `before`. */
 export function check(root: string, before: readonly Exempt[] | undefined, beforeCss?: readonly CssExempt[] | undefined): string[] {
   const problems: string[] = [];
   const exempt = JSON.parse(readFileSync(join(root, EXEMPT_FILE), "utf8")) as Exempt[];

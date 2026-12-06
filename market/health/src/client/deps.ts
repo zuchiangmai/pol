@@ -38,7 +38,6 @@ import { createSyncStore, type SyncStore } from "./sync-store.ts";
 import { VERSION } from "./version.ts";
 import { clearOpfsHealth, isWipeMsg, type WipeMsg, type WipeResult, wipe } from "./wipe.ts";
 
-/** What the page asks of the shell: moving to an address, saying a line; with the health space's own members. */
 export type HealthShell = HealthOs & {
   go(path: string): void;
   toast(text: string, bad?: boolean): void;
@@ -47,95 +46,52 @@ export type HealthShell = HealthOs & {
 export interface Deps {
   shell: HealthShell;
   db: Pick<DbClient, "rpc" | "status" | "subscribe" | "open" | "close" | "longOp" | "onProgress" | "pin" | "working" | "yieldTo">;
-  /** 和同一网址别的标签页说话（db/handoff.ts 让库用）；没有 BroadcastChannel 时 null */
   channel(): Channel | null;
   keys: Pick<KeyStore, "registeredPk" | "register" | "post" | "identityCode" | "drops">;
-  /** The person's health account on this device (lib/account.ts): made on first use, handed over by a link */
   account: HealthAccount;
-  /** Linking another device to this account (link-flow.ts, protocol 3.5) */
   link: LinkFlow;
-  /** This device's record of the links made with the account it has now (link-log.ts); read only */
   linkRecords: { list(): Promise<Listed> };
-  /** Forgets what was bound to the account this device had (its registration, seca's profile and ticket), after a link replaced it */
   forgetAccount(): Promise<void>;
   inbox: Pick<Inbox, "pollOnce" | "state" | "subscribe">;
-  /** The assistant's turn that runs (chat-run.ts), kept here so it goes on while the person is on another page */
   chat: ChatRuns;
-  /** A report the person picked on another page, held until the assistant takes it to read */
   report: { put(file: File): void; take(): File | null };
-  /** pol: when the person last asked for a new conversation on this device; the assistant tab resumes only a conversation used since */
   chatNew: { at(): Promise<number>; mark(): Promise<void> };
-  /** seca mBCA Pro 自助检测（/health/s/<设备>） */
   seca: SecaSelf;
-  /** pol: ForceDecks self-service (/health/s/<device> when the backend says it's a forcedecks one) */
   fd: FdSelf;
-  /** pol: a power bike test (/health/s/<device> when the backend says it's a bike) */
   bike: BikeSelf;
-  /** pol: listens to a bike's public stream; returns the stop */
   bikeLive(device: string, on: LiveHandlers): () => void;
-  /** 有后端地址：能登记公钥、拿自助短码 */
   canRegister: boolean;
-  /** 有检测室公钥清单：收件循环才会发请求（协议 0）。没有就不起轮询、不显示收件进度 */
   receiving: boolean;
   now(): number;
-  /** 文字 → 二维码 SVG */
   qr(text: string): Promise<string>;
-  /** 开扫码纸；onCode 返回 true 收下，返回字符串显示为错误 */
   scan(title: string, hint: string, onCode: (code: string) => true | string | Promise<true | string>): void;
-  /** 收起开着的那张扫码纸（scan-sheet.tsx 由页面画，开着的是 hooks 的 scan） */
   closeScan(): void;
-  /** The Apple Health import's state, kept with the wiring (apple-state.ts): what the 更多 row shows */
   apple: Pick<Cell<AppleState>, "getSnapshot" | "set">;
-  /** Keeps the page from following a two-finger zoom on old iOS Safari (its gesture events) while it is open; gives the way to stop */
   blockPinch(): () => void;
-  /** Whether the page is seen now, and word when it is seen again */
   visible(): boolean;
   onVisible(fn: () => void): () => void;
-  /** Word when the page is shown again from the browser's back-forward cache (the WHOOP sign-in returning) */
   onPageShow(fn: () => void): () => void;
-  /** pol: Word when the page is left, goes into the browser's back-forward cache, or is frozen in the background */
   onPageHide(fn: () => void): () => void;
-  /** 设备码的网址前缀（publicUrl("/health/d/")） */
   devicePrefix: string;
-  /** 把一个文件交给浏览器保存 */
   save(name: string, blob: Blob): void;
-  /** Private AI (Phala): this device's switches, the synced key, verified and end-to-end encrypted calls */
   ai: AiService;
-  /** WHOOP（用户自备开发者应用，经后端的 Whoop 中转） */
   whoop: Whoop;
-  /** Whoop 授权完跳回来的地址（publicUrl("/health/whoop")），用户要把它登记进自己的 Whoop 应用 */
   whoopRedirect: string;
-  /** 取出地址栏的查询串并从地址栏拿掉（Whoop 跳回来时带的 code、state 不留在历史里） */
   takeQuery(): URLSearchParams;
-  /** 整页跳到别的网站（Whoop 授权页） */
   leave(url: string): void;
-  /** 复制文字，成功返回 true */
   copy(text: string): Promise<boolean>;
-  /** The international names of a report's rows, for the report card in chat */
   reportTerms: ReportTerms;
-  /** 个人资料：出生年月、性别（个人档案里改），种族（只在 seca 页问）（profile.ts） */
   profile: ProfileStore;
-  /** pol: what LAN sync keeps on this device: its id, the sync state, the stamped settings (sync-store.ts) */
   sync: SyncStore;
-  /** pol: LAN sync with this person's other devices (lib/health/sync/lan.ts) */
   lan: Lan;
-  /** pol: runs LAN sync while the database is open, the page visible and this tab holds the lock; returns a stop */
   runLan(): () => void;
-  /** pol: a LAN sync session brought something: the page reads the database again */
   onLanSynced(fn: () => void): () => void;
-  /** 用系统分享面板发一个文件。必须在用户点击的当下调（iPhone）；不支持分享文件返回 unsupported，用户取消返回 cancelled */
   shareFile(file: File): Promise<"shared" | "cancelled" | "unsupported" | "failed">;
-  /** What this device keeps about its backups, for the reminder to back up (backup-reminder.ts) */
   backups: BackupNotes;
-  /** pol: 「清空数据」 (wipe.ts): deletes everything Health keeps on this device; the page then loads again */
   wipe(): Promise<WipeResult>;
-  /** pol: word from another tab that it is clearing this device's data (wipe.ts) */
   onWipe(fn: (m: WipeMsg) => void): () => void;
-  /** Loads the page again */
   reload(): void;
-  /** pol: anonymous counting of devices in use (count.ts); sends nothing but on the production page */
   count: Counter;
-  /** pol: checks in once the page is idle, and again when it comes back online or into view; returns the stop */
   runCount(): () => void;
 }
 
@@ -148,7 +104,6 @@ function lanName(): string {
 const DEVICE_SLOT = "device";
 const K_CHAT_NEW = "chat-new";
 
-/** Deletes the cache where earlier versions kept the on-device reading models (about 157 MB); nothing reads it now. */
 export const dropOldModels = (
   store: Pick<CacheStorage, "delete"> | undefined = typeof caches === "undefined" ? undefined : caches,
 ): Promise<boolean> => (store ? store.delete("health-models-v1").catch(() => false) : Promise.resolve(false));

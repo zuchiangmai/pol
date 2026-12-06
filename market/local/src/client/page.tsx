@@ -11,7 +11,6 @@ import "@pol/ui-kit/kiln.css";
 import "./local.css";
 import { MAX_MB, type Nearby, type Sent, type Spot } from "./nearby.ts";
 
-/** What 在地传输's registration hands its page (index.ts). */
 export interface LocalFace {
   readonly hooks: { readonly history: Source<readonly LocalEntry[]>; readonly nearby: Source<Nearby> };
   setCode(code: string): void;

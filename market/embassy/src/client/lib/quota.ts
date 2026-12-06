@@ -4,13 +4,10 @@ import type { T } from "../face.ts";
 const SCALE: Readonly<Record<string, number>> = { seconds: 60, bytes: 1_000_000, "usd-micros": 1_000_000 };
 const scale = (unit: string): number => SCALE[unit] ?? 1;
 
-/** A count in a meter's native unit, as the number a coordinator types: minutes, megabytes and dollars for the units counted finer. */
 export const shownIn = (n: number, unit: string): number => Math.round((n / scale(unit)) * 100) / 100;
 
-/** The number a coordinator typed, back in the meter's native unit. */
 export const nativeOf = (n: number, unit: string): number => Math.round(n * scale(unit));
 
-/** What a coordinator types a meter's amounts in. */
 export function unitWord(t: T, unit: string): string {
   switch (unit) {
     case "tokens":
@@ -34,7 +31,6 @@ export function unitWord(t: T, unit: string): string {
   }
 }
 
-/** A count in a meter's native unit, said for reading. */
 export function amountIn(t: T, n: number, unit: string): string {
   switch (unit) {
     case "tokens":

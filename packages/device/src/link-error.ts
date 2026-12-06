@@ -4,11 +4,6 @@ import { type NextStep, stepOf } from "@pol/contract/link";
 export type { NextStep } from "@pol/contract/link";
 export { stepOf };
 
-/**
- * The word for an answer that carries none of its own. `always` is for an
- * endpoint every host has (zu-recs, zu-diff, zu-live): there, "not found" is a
- * host that is still starting or a proxy in front of it, not a missing thing.
- */
 export function wordOfStatus(status: number, always = false): string {
   if (status === 0) return "offline";
   if (status >= 500 || status === 408 || status === 425 || status === 429) return "busy";
@@ -41,7 +36,6 @@ export function sentenceOf(word: string): string {
   return SENTENCES[word] ?? (SENTENCES.deny as string);
 }
 
-/** What a person reads when a city service says `full`: the allowance of the asker or of the city is used up (specs/svc.md), not their storage. */
 export const SERVICE_FULL = "This service has reached its usage limit. Try again later.";
 
 /** The sentence a person reads for a word a city service answered with. */
@@ -67,12 +61,6 @@ export class LinkError extends Error {
   }
 }
 
-/**
- * A call that did not succeed. `word` (also `err`, as specs/svc.md names it)
- * says why: the service's own word, or one of the link's (`offline`,
- * `timeout`, `auth` when the host wants to know who asks). `step` says what
- * happens next; `message` is for the person, `detail` for whoever repairs it.
- */
 export class ServiceError extends LinkError implements ServiceFailure {
   override name = "ServiceError";
   readonly service: string;

@@ -18,7 +18,6 @@ import {
 } from "@pol/app-kit";
 import { type ClaimBody, Claims, type DropBody, Drops, type GrantBody, Grants } from "./records.ts";
 
-/** What the POAP unit holds: the parsed drops, claims and grants, and folds of the city's events over a city view. */
 export interface PoapSlice {
   readonly drops: readonly Item<DropBody>[];
   readonly claims: readonly Item<ClaimBody>[];
@@ -46,7 +45,6 @@ function parseList<T>(held: readonly HeldRecord[], kind: RecordType<T>, city: st
   return out;
 }
 
-/** Pure order-invariant fold unit for POAP drops, claims, grants, and optional standalone linked events. */
 export function poapUnit(city: string, includeEvents = true): Unit<Paths<HeldRecord>, PoapSlice> {
   return {
     key: "poap.records",

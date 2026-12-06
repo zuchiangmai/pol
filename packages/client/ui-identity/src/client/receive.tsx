@@ -7,7 +7,6 @@ import { CityMark, DoneHead, enter, type Row, Rows, WhoCard } from "./journey.ts
 import { type Chrome, cityName, EmbeddedNote, IdentityPage, type Net, type NetHooks, needsCity, type Words } from "./page.tsx";
 
 export interface ReceiveFace extends Chrome, Net {
-  /** Whether the upgrade's page is on this device (its row shows it), and any accounts kept in the keyring. */
   readonly hooks: {
     readonly upgradable: Source<boolean>;
     readonly accounts: Source<readonly AccountItem[]>;
@@ -202,7 +201,6 @@ export function ReceivePage(props: ReceiveProps): ReactNode {
   );
 }
 
-/** 添加账户 (/receive/add): adds another identity alongside the ones already kept on this device. */
 export function AddAccountPage(props: ReceiveProps): ReactNode {
   const { useLink, usePanelInfo, renderFactorySlot, back, go, words, t } = props;
   const down = useLink((link) => link === "down");

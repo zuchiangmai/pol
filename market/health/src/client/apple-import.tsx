@@ -20,7 +20,6 @@ const failText = (code: string): string => {
   }
 };
 
-/** last：上次导入的时间（数据来源里 Apple 健康最新的一次），没在导入时写在行上；null 是没导入过，undefined 是还不知道（库没开、还没读到） */
 export function AppleRow({
   deps,
   changed,

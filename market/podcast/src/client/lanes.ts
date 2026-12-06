@@ -5,16 +5,13 @@ const LANE_COLORS = ["#2e6fa6", "#c8643c", "#7a5aa6", "#3e7b3b", "#946c08", "#1f
 
 export interface Lane {
   readonly key: string;
-  /** The n-th voice track of each session plays on lane n. */
   readonly index: number;
   readonly color: string;
-  /** The person's name for this lane's voice, when they named one of its tracks. */
   readonly speaker: string;
   readonly assets: readonly Asset[];
   readonly muted: boolean;
 }
 
-/** One lane per track position in a session: a two-person recording gives two lanes. */
 export function lanesOf(draft: EpisodeDraft): Lane[] {
   const bySession = new Map<string, Asset[]>();
   for (const a of draft.assets) {
@@ -44,7 +41,6 @@ interface Piece {
   readonly assetMs: number;
 }
 
-/** The stretches of sound a lane plays, in episode time. */
 export function piecesOf(draft: EpisodeDraft, lane: Lane): Piece[] {
   const starts = clipStarts(draft.clips);
   const out: Piece[] = [];
@@ -60,7 +56,6 @@ export function piecesOf(draft: EpisodeDraft, lane: Lane): Piece[] {
   return out;
 }
 
-/** A lane's muted stretches, in episode time. */
 export function mutesOf(draft: EpisodeDraft, lane: Lane): { id: string; fromMs: number; toMs: number }[] {
   const starts = clipStarts(draft.clips);
   const ids = new Set(lane.assets.map((a) => a.id));
@@ -80,25 +75,18 @@ export function mutesOf(draft: EpisodeDraft, lane: Lane): { id: string; fromMs: 
   return out;
 }
 
-/** Where clips meet without a cut (a split, or two recordings one after another). */
 export function seamsOf(draft: EpisodeDraft): number[] {
   const cuts = new Set(cutPoints(draft.clips).map((p) => p.index));
   const starts = clipStarts(draft.clips);
   return draft.clips.flatMap((_, i) => (i > 0 && !cuts.has(i) ? [starts[i] ?? 0] : []));
 }
 
-/** Total length the timeline shows: the voice, or the music when it runs longer. */
 export function timelineLength(draft: EpisodeDraft): number {
   let voice = 0;
   for (const c of draft.clips) voice += clipLength(c);
   return Math.max(voice, ...draft.music.map((m) => m.atMs + m.toMs - m.fromMs));
 }
 
-/**
- * Bar heights (0..100) for a lane across `width` pixels showing episode time
- * [viewFrom, viewTo], one bar every `step` pixels, from fine waveforms where the
- * player decoded a file and the coarse envelope kept with the draft otherwise.
- */
 export function barsOf(
   pieces: readonly Piece[],
   waves: ReadonlyMap<string, readonly number[]>,

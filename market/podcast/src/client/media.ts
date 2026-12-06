@@ -44,7 +44,6 @@ interface ImportedSound {
   readonly alignSamples: Float32Array;
 }
 
-/** True when a picked file is a video container whose primary audio track should be extracted. */
 export function isVideoFile(file: { readonly name: string; readonly type: string }): boolean {
   if (file.type.startsWith("audio/")) return false;
   if (file.type.startsWith("video/")) return true;
@@ -168,10 +167,6 @@ async function extractVideoSound(file: File, onProgress: (share: number) => void
   }
 }
 
-/**
- * Imports an audio file directly or extracts the primary audio track from a video container
- * using Mediabunny `BlobSource` streaming without reading the full video into memory.
- */
 export async function importSoundFile(file: File, onProgress: (share: number) => void = () => undefined): Promise<ImportedSound> {
   if (isVideoFile(file)) return extractVideoSound(file, onProgress);
   const { bytes, mime, name } = await readFileBytes(file);
@@ -190,10 +185,6 @@ export async function importSoundFile(file: File, onProgress: (share: number) =>
   };
 }
 
-/**
- * Compresses speech audio to lightweight 16 kHz 24 kbps mono MP3 chunks capped at `chunkMs`
- * (~3.6 MB per 20 minutes) so each `svc.stt` call fits within the host's request limit.
- */
 export async function compressForStt(
   samples: Float32Array,
   rate: number,
@@ -231,10 +222,6 @@ export async function compressForStt(
   return out;
 }
 
-/**
- * Mono, at the file's own rate: WAV read here, anything else decoded one piece at a time, so a stereo file never
- * sits in memory as two channels. A browser without WebCodecs decodes it whole with its own decoder.
- */
 export async function decodeSound(bytes: Uint8Array): Promise<DecodedSound> {
   const wav = parseWavBytes(bytes);
   if (wav) return wav;
@@ -278,7 +265,6 @@ export async function decodeSound(bytes: Uint8Array): Promise<DecodedSound> {
 
 const MIME: Readonly<Record<ExportFormat, string>> = { mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav" };
 
-/** An episode's file: MP3 with an ID3 tag, M4A with its title and cover, or 16-bit WAV with an `id3 ` chunk. */
 export async function encodeEpisode(
   samples: Float32Array,
   rate: number,

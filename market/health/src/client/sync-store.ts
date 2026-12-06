@@ -20,20 +20,13 @@ interface Box {
 }
 
 export interface SyncStore {
-  /** This device's id, made on first use */
   deviceId(): Promise<string>;
   state(): Promise<SyncState>;
-  /** Replaces the sync state */
   save(s: SyncState): Promise<void>;
-  /** Read, change and write the sync state, one change at a time */
   update<T>(fn: (s: SyncState) => T): Promise<T>;
-  /** The settings as the `settings` message carries them, and their inventory lines' source */
   settings(): Promise<Settings>;
-  /** The stamp for a change made here: above every HLC this device has seen */
   stamp(): Promise<Stamp>;
-  /** WHOOP stopped here (disconnected, or its data deleted): stamp the stop so other devices stop too */
   stopWhoop(): Promise<void>;
-  /** Takes the settings another device sent (untrusted; applySettings checks them) */
   apply(incoming: Settings): Promise<SettingsApplied>;
 }
 

@@ -39,11 +39,9 @@ import {
   ZU_FRAGMENT,
 } from "@pol/zu";
 
-/** What the test city is called, and how it lets people in: by hand, so that someone can be left waiting. */
 export const CITY_NAME = "测试城邦";
 const CITY_ADMIT = "manual";
 
-/** The test people: the name each takes in the city, the name on their card, and what they are there for. */
 export const PEOPLE = [
   {
     id: "coordinator",
@@ -90,7 +88,6 @@ export const PEOPLE = [
 ] as const;
 export type PersonId = (typeof PEOPLE)[number]["id"];
 
-/** The test events, all by the host; their keys are fixed, so a second run finds them. */
 export const EVENTS = [
   { key: "test-approved", title: "测试活动-已通过", about: "策展人已通过，在日历上。测试-报名者已报名。" },
   { key: "test-pending", title: "测试活动-待审核", about: "还没有人审核。用策展人或协调者身份来通过或拒绝。" },
@@ -105,14 +102,10 @@ const DECLINED_WHY = "测试数据：用来看被拒绝的活动是什么样";
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 
-/** One test identity as the identities file keeps it. */
 export interface Kept {
   readonly did: string;
-  /** The Zu signing key this script signs with, in hex. */
   readonly secret: string;
-  /** The recovery key as a person types it to sign in: p256:<base64url>. */
   readonly recovery: string;
-  /** The genesis that makes the DID, sent to the directory when it does not have it. */
   readonly op: PlcOperation;
 }
 export type Identities = Readonly<Record<PersonId, Kept>>;
@@ -159,21 +152,16 @@ export function readIdentities(file: string): Identities {
 }
 
 export interface SeedOptions {
-  /** The city's host, such as https://polis.exe.xyz. */
   readonly origin: string;
-  /** The did:zu directory the host resolves identities in. */
   readonly directory: string;
   readonly identities: Identities;
-  /** How long the city is given to make the coordinator one. Default 30 s. */
   readonly waitMs?: number;
   readonly log?: (line: string) => void;
 }
 
 export interface SeedReport {
   readonly city: string;
-  /** Records this run signed and the host kept. */
   readonly signed: number;
-  /** Operations this run sent to the directory: a genesis, or a signing key put back. */
   readonly operations: number;
 }
 
@@ -201,7 +189,6 @@ interface Write {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-/** Writes the test people and test data into the city at `origin`; what is there already is left as it is. */
 export async function seed(options: SeedOptions): Promise<SeedReport> {
   const origin = options.origin.replace(/\/$/, "");
   const directory = options.directory.replace(/\/$/, "");
@@ -467,7 +454,6 @@ export async function seed(options: SeedOptions): Promise<SeedReport> {
   return { city, signed, operations };
 }
 
-/** Who is who, each with the recovery key to sign in with: what a tester is handed. */
 export function credentials(identities: Identities, origin: string): string {
   const site = origin.replace(/\/$/, "");
   const lines = [

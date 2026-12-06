@@ -158,7 +158,6 @@ function QuoteSlip({
   );
 }
 
-/** Card face drawn on an Event Wall (`wide: true`, 2:1) or `SpaceRow` (`wide: false`, 1:1) for a `report` block. */
 export function ReportWallFace({
   b,
   c,
@@ -210,7 +209,6 @@ export function ReportWallFace({
 const VIEW_QUOTES_INITIAL = 3;
 const LOOSE_QUOTES_INITIAL = 4;
 
-/** Full clean Live discussion report drawn on the soft left stage of `BlockPage`. */
 export function LiveReportView({
   b,
   w,

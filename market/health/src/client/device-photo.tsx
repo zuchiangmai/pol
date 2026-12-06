@@ -8,7 +8,6 @@ const PHOTOS = {
   bike: { src: kickrBike, alt: "Wahoo KICKR BIKE SHIFT", width: 720, height: 481 },
 } as const;
 
-/** The device's photo, to set beside the device in front of the person */
 export function DevicePhoto({ kind }: { kind: keyof typeof PHOTOS }) {
   const p = PHOTOS[kind];
   return (

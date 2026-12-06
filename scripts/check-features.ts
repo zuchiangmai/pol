@@ -16,7 +16,6 @@ const CATEGORY_EN: Readonly<Record<string, string>> = {
 
 type EnPack = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
-/** Shell route entry in `docs/feature-map.json`. */
 export interface ShellFeature {
   readonly package: string;
   readonly source: string;
@@ -24,7 +23,6 @@ export interface ShellFeature {
   readonly slots: readonly string[];
 }
 
-/** Workshop application entry in `docs/feature-map.json`. */
 export interface AppFeature {
   readonly id: string;
   readonly package: string;
@@ -38,7 +36,6 @@ export interface AppFeature {
   readonly offlineReady: boolean;
 }
 
-/** Complete structured feature map of `pol` user-facing surfaces. */
 export interface FeatureMap {
   readonly shell: readonly ShellFeature[];
   readonly apps: readonly AppFeature[];
@@ -374,7 +371,6 @@ function discoverAppFeatures(root: string): AppFeature[] {
   return apps.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-/** Build the authoritative `FeatureMap` from `root`'s shell plugins and `market/*` manifests. */
 export function buildFeatureMap(root: string): FeatureMap {
   return {
     shell: discoverShellFeatures(root),
@@ -382,7 +378,6 @@ export function buildFeatureMap(root: string): FeatureMap {
   };
 }
 
-/** Verify `docs/feature-map.json` matches the live routes, slots, and workshop manifests in `root`. */
 export function check(root: string, write = false): string[] {
   const expected = buildFeatureMap(root);
   const mapFile = join(root, FEATURE_MAP_PATH);

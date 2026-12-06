@@ -14,7 +14,6 @@ export interface VaultFoldItem {
   readonly pending: boolean;
   readonly bytes: number;
   readonly blobs: readonly VaultBlobRef[];
-  /** Old V0.2 author ID when carried over by a city (`body.v02.by` or `body.v02`). */
   readonly v02Author: string | undefined;
 }
 
@@ -24,11 +23,9 @@ interface VaultFoldState {
 
 export interface VaultFoldView {
   readonly items: readonly VaultFoldItem[];
-  /** Old V0.2 identity IDs claimed by each DID via `v02/from` (`by -> Set<oldId>`). */
   readonly v02Claims: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
-/** Walks a DRISL value tree to collect every Zu `$type: "blob"` reference. */
 export function collectBlobs(value: Value | undefined, out: Map<string, VaultBlobRef> = new Map()): Map<string, VaultBlobRef> {
   if (value === undefined || value === null || typeof value !== "object") return out;
   if (value instanceof Uint8Array || value instanceof Cid) return out;
@@ -78,7 +75,6 @@ function toFoldItem(r: HeldRecord): VaultFoldItem {
   };
 }
 
-/** Pure order-invariant projection unit folding held device records, blob references, and V0.2 claims. */
 export function vaultRecordsUnit(settleMs = 0): Unit<VaultFoldState, VaultFoldView> {
   return {
     key: "app-vault.records",

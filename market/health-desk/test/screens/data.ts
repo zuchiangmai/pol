@@ -3,9 +3,7 @@ import type { DeskSeen } from "../../src/model.ts";
 
 export const NOW = Date.UTC(2026, 10, 18, 9);
 
-/** This device's desk account. */
 export const ME = "a".repeat(64);
-/** A customer, and the code they showed. */
 export const UID = "c".repeat(64);
 export const QR = `SBH1:${UID.toUpperCase()}:${"A".repeat(52)}`;
 
@@ -57,5 +55,4 @@ export const BOARD: Board = {
 export const NOTES: Readonly<Record<string, string>> = { [UID]: "王女士" };
 export const RECENT: readonly DeskSeen[] = [{ uid: UID, qr: QR, at: NOW - 300_000 }];
 
-/** A desk code as V0.2's QR draws it: a 2×2 figure is enough to compare the markup. */
 export const PASS = { size: 2, ground: "#FFFFFF", light: "M0 0h2v2H0z", ink: "#0A1D15", dark: "M0 0.5h1" } as const;

@@ -54,7 +54,6 @@ const ALIASES: Record<string, readonly string[]> = {
   Cel: ["°C", "C"],
 };
 
-/** 绝对温度：可以有摄氏/华氏。温差（delta）不能加 32，所以不在这里。 */
 export const ABSOLUTE_TEMPERATURE: ReadonlySet<string> = new Set([
   "loinc:8310-5",
   "x:skin_temperature",
@@ -65,7 +64,6 @@ export const ABSOLUTE_TEMPERATURE: ReadonlySet<string> = new Set([
 
 type Linear = readonly [factor: number, offset: number];
 
-/** 指标专用：unit -> 规范值 = 值 × factor + offset。 */
 export const SPECIAL: Record<string, Record<string, Linear>> = {
   "loinc:17856-6": { "mmol/mol": [0.09148, 2.152] },
   "loinc:4548-4": { "mmol/mol": [0.09148, 2.152] },
@@ -79,8 +77,6 @@ export const SPECIAL: Record<string, Record<string, Linear>> = {
   "loinc:20448-7": { "pmol/L": [1 / 6.945, 0] },
 };
 
-/** 分子量（g/mol），质量浓度与摩尔浓度互换用。来源：PubChem / IUPAC 原子量。
-    尿素氮（3094-0）按氮原子量 28.014（每个尿素分子 2 个 N），摩尔侧是尿素的 mmol/L。 */
 export const MOLAR_MASS: Record<string, number> = {
   "loinc:2339-0": 180.156,
   "loinc:2345-7": 180.156,
@@ -131,7 +127,6 @@ function linear(m: MetricUnitRef, unit: string): Linear | null {
   return null;
 }
 
-/** 该指标可选的单位，规范单位在最前。只有一个就是单单位指标。 */
 export function allowedUnits(m: MetricUnitRef): string[] {
   const out = [m.unit];
   const add = (u: string) => {
@@ -149,14 +144,12 @@ export function allowedUnits(m: MetricUnitRef): string[] {
 
 export const isMultiUnit = (m: MetricUnitRef): boolean => allowedUnits(m).length > 1;
 
-/** 换算到规范单位。未知单位返回 null；规范单位（及同值写法）原样返回。 */
 export function toCanonical(m: MetricUnitRef, value: number, unit: string): number | null {
   const l = linear(m, unit);
   if (!l) return null;
   return l[0] === 1 && l[1] === 0 ? value : value * l[0] + l[1];
 }
 
-/** 规范值换回某个单位（界面显示、往返测试用）。 */
 export function fromCanonical(m: MetricUnitRef, value: number, unit: string): number | null {
   const l = linear(m, unit);
   if (!l) return null;

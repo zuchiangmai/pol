@@ -37,7 +37,6 @@ function EventRow({
   );
 }
 
-/** The sheet in which a topic's creator (a set's coordinator) chooses the events and the tags it collects from by itself: events by their day on a calendar, or by name; saved with none, it collects nothing. */
 export function AutoSheet({
   w,
   chan,

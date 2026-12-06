@@ -102,7 +102,6 @@ export interface PostFace {
   readonly hooks: {
     readonly studio: Source<PostSnapshot>;
     readonly names: Source<PostNames>;
-    /** How a sign-in on a platform's own page came back, until the page has said so. */
     readonly signIn: Source<SignInReturn | null>;
   };
   readonly clearSignIn: () => void;
@@ -172,9 +171,7 @@ export interface PostFace {
   readonly loadTapeQuotes: (itemId: string) => Promise<readonly TapeQuote[]>;
   readonly updateMaterialPrefs: (patch: Partial<MaterialPrefs>) => Promise<void>;
   readonly createDraftFromRefs: (refs: readonly string[], eventRef?: string) => Promise<string>;
-  /** Makes the event's warm-up or recap draft on this device once; `refs` narrows a recap to some of its materials. */
   readonly createEventDraft: (event: string, mode: EventDraftMode, refs: readonly string[]) => Promise<string>;
-  /** Where the page goes back to: the safe `?from=`, else `fallback`. */
   readonly backTo: (fallback: InternalRoute) => InternalRoute;
   readonly splitTextToSegments: (title: string, text: string) => Promise<readonly string[]>;
 }

@@ -24,7 +24,6 @@ const slugOf = (l: Titled, sub: string): string => {
   return e ? recordSlug(e.id, e.title, recordCodeMap(l.events.keys())) : sub;
 };
 
-/** The day's capsule: how many thoughts the room holds, and the way in. */
 export function LiveStrip({ sub, phase, surface, from, useLive, t }: Slot): ReactNode {
   const e = useLive((l) => l.events.get(sub));
   const n = useLive((l) => l.rooms.get(sub)?.open.length ?? 0);
@@ -38,7 +37,6 @@ export function LiveStrip({ sub, phase, surface, from, useLive, t }: Slot): Reac
   );
 }
 
-/** After the event, the host's one next step: seal the discussion into the archive, then read the report. */
 export function LiveNext(props: Slot): ReactNode {
   const { sub, phase, surface, role, from, useLive, useCity, t } = props;
   const e = useLive((l) => l.events.get(sub));
@@ -83,7 +81,6 @@ export function LiveNext(props: Slot): ReactNode {
   );
 }
 
-/** What the room left: its consensus and sealed report, for everyone who may read the event, even once it is off. */
 export function LiveRecap({ sub, phase, surface, from, useLive, t }: Slot): ReactNode {
   const e = useLive((l) => l.events.get(sub));
   const room = useLive((l) => l.rooms.get(sub));

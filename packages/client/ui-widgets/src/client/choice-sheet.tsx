@@ -15,11 +15,6 @@ interface ChoiceSheetProps {
   readonly t: Say;
 }
 
-/**
- * 编辑小组件, as iPhone's Edit Widget is: the widget as it stands on the home (`preview`), drawn again as soon as the
- * person picks, and under it its app's question with one row for each of its options, the one it shows checked. One it
- * was never set to, or set to an option its app no longer has, shows the first. `choose` keeps the option picked.
- */
 export function ChoiceSheet({ widget, options, preview, wide, close, choose, closeLabel, t }: ChoiceSheetProps): ReactNode {
   const shown = options.find((one) => one.value === widget?.choice) ?? options[0];
   return (

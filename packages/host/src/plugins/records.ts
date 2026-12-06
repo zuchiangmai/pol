@@ -25,13 +25,9 @@ declare module "cordis" {
 }
 
 export interface RecordsConfig {
-  /** Where records and files are kept; relative paths are from the working directory. */
   readonly data: string;
-  /** The most person databases open at once (three files each); the least recently used close past it. */
   readonly maxOpenStores: number;
-  /** How many people the host holds nothing of yet it takes on at once; past it they are `busy`. */
   readonly newPeopleBurst: number;
-  /** How many such people an hour it takes on once those are used. */
   readonly newPeoplePerHour: number;
 }
 
@@ -98,47 +94,38 @@ export default class RecordsService extends Service {
     log.info("data in %s", root);
   }
 
-  /** Shared host nonce store for one-time authentication statements. */
   get nonces(): NonceStore {
     return this.home.get("auth")?.nonces ?? this.fallbackNonces;
   }
 
-  /** Legacy actor directory path under this host's data folder. */
   personDir(did: string): string {
     return personDir(this.storage.root, did);
   }
 
-  /** Exact bytes of headers and owned bodies kept for `did` in `host.sqlite`. */
   recordBytes(did: string): number {
     return this.storage.recordBytes(did);
   }
 
-  /** Opens a blob held under this host's data folder by CID, or undefined when absent. */
   openBlob(cid: Cid): Promise<{ size: number; file: FileHandle } | undefined> {
     return openBlob(this.storage.root, cid);
   }
 
-  /** Blobs produced by a host service, tracked with timestamps under `<data>/<marks>/`. */
   madeBlobs(marks: string): MadeBlobs {
     return madeBlobs(this.storage, marks);
   }
 
-  /** Delivers records directly into this host's storage, checking and announcing as zu-recs does. */
   deliver(request: Value, extra?: Partial<HostOptions>): Promise<Record<string, Stat>> {
     return deliver(this.hostOptions(extra), request);
   }
 
-  /** Stores a blob into this host's storage under the host's rules and limits. */
   putBlob(cid: Cid, body: ReadableStream<Uint8Array> | null, declared?: number, extra?: Partial<HostOptions>): Promise<Upload> {
     return putBlob(this.hostOptions(extra), cid, body, declared);
   }
 
-  /** The city's own provider keys kept under this host's data folder. */
   cityKeys(city: string): KeyStore {
     return cityKeys(this.storage.root, city);
   }
 
-  /** The city's Social Layer credentials kept under this host's data folder. */
   solaCredentials(city: string): CredentialStore {
     return solaCredentials(this.storage.root, city);
   }

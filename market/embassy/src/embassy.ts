@@ -64,9 +64,7 @@ const SOCIAL_BRIDGES = {
   farcaster: "svc.farcaster",
 } as const;
 export const SOCIAL_SERVICES = ["svc.x", "svc.ins", "svc.fb", "svc.threads", "svc.bsky", "svc.farcaster"] as const;
-/** The switches of the host's rows the operator hands the city (zumind 0182). */
 export const SWITCH_SERVICE = "svc.switch";
-/** Unified coordinator control-plane service for providers and capability routing. */
 export const CONFIG_SERVICE = "svc.config";
 const NO_BROWSER =
   "This server has no browser for web screenshots. The server’s operator needs to install one before this can be turned on.";
@@ -216,9 +214,7 @@ function parseConfigState(raw: Record<string, unknown>): EmbassyConfigState | un
   };
 }
 
-/** Where an invitation's secret is kept on the device that opened it (ctx.data), by the invitation's record key. */
 export const SECRET_TYPE = "embassy/invite";
-/** The garden types the issuer of a reserved visa writes for it, at seat keys (kinds/seat.ts). */
 export const SEAT_SITE_TYPES = ["site/card", "site/page", "site/index"] as const;
 
 const missing = (what: string): Error => notYet(`pol has no ${what} yet`);

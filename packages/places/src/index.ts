@@ -58,27 +58,14 @@ function writePlaces(storage: Storage | undefined, key: string, list: readonly K
 }
 
 export interface PlacesConfig {
-  /** The page's own city: the one whose host serves the page. Empty: none. */
   readonly home: string;
-  /** The city the page shows; empty: the page's own. */
   readonly current: string;
-  /** First-city sync anchor (`homeCity` DID) carrying unaddressed personal records (`me/box`). Empty: falls back to `own`. */
   readonly anchor?: string;
-  /** Where the kept cities are, in this site's localStorage. */
   readonly key: string;
-  /** The did:zu directory where a city's host is found. */
   readonly directory: string;
-  /** Accept http hosts and did:web:localhost, for development. */
   readonly dev: boolean;
-  /** Keep the cities the person lives in in line in the background, each in a group of its own. */
   readonly background: boolean;
-  /**
-   * How long what was found of a kept city is used before it is looked up again, so a city that moved is followed;
-   * each wait is spread by up to a quarter either way, so that pages do not ask together. A city whose link goes down
-   * is looked up at once, at most once in `lostMs`. 0: every kept city is looked up at the start only.
-   */
   readonly findMs: number;
-  /** How long after a city was looked up its link going down does not look it up again. */
   readonly lostMs: number;
 }
 

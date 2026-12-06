@@ -55,7 +55,6 @@ export const draftOf = (e: {
   tags: e.tags || [],
 });
 
-/** Resolves start/end timestamps of a draft, accounting for all-day mode (00:00 to 23:59 in d.tz). */
 export function draftRange(d: Draft): { readonly start: number; readonly end: number | null } {
   if (d.allDay) {
     const sDay = d.start.split("T")[0] ?? "";
@@ -169,7 +168,6 @@ export interface Hints {
   readonly spaceHolds?: readonly CityHold[];
   readonly ask?: Ask;
 }
-/** The place hints for the form; `spacesOn` false (空间 not on this device) leaves the city's spaces and their holds out. */
 export function hintsOf(list: readonly Ev[], me: string, city: City | null, ask?: Ask, spacesOn = true): Hints {
   const mine = list.filter((e) => !e.src && e.hosts.includes(me)).sort((a, b) => b.at - a.at);
   const ofCity = city ? list.filter((e) => e.polis === city.id) : [];

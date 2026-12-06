@@ -9,7 +9,6 @@ export interface LineState {
   skip: boolean;
 }
 
-/** 初始状态：认得的代码直接对上；单位按印的预选（见 pickUnit：印的对不上就留空，让用户点选） */
 export function initLines(c: ResultCandidates, known: ReadonlyMap<string, MetricHit>): LineState[] {
   return c.lines.map((l) => {
     const metric = known.get(l.code) ?? null;
@@ -19,7 +18,6 @@ export function initLines(c: ResultCandidates, known: ReadonlyMap<string, Metric
 
 const isNumeric = (m: MetricHit) => m.agg !== "none" && m.agg !== "interval";
 
-/** 选了指标之后预选的单位：数值型按 pickUnit；别的不用单位 */
 export const unitOf = (m: MetricHit, printed: string | undefined): string | null => (isNumeric(m) ? pickUnit(m.units, printed) : null);
 
 function rowOf(c: ResultCandidates, l: ResultLine, s: LineState, metric: MetricHit): ObsRow {
@@ -34,8 +32,6 @@ function rowOf(c: ResultCandidates, l: ResultLine, s: LineState, metric: MetricH
   };
 }
 
-/** 一行是否填好了：略过的算好；否则要有指标，数值型的要点定单位（无单位的指标是空串），
-   而且这一行按库的规则写得进去（数值指标要数字、时段指标要 null 和结束时刻…），免得确认时被拒 */
 export function lineReady(c: ResultCandidates, l: ResultLine, s: LineState): boolean {
   if (s.skip) return true;
   if (!s.metric) return false;
@@ -43,7 +39,6 @@ export function lineReady(c: ResultCandidates, l: ResultLine, s: LineState): boo
   return !("reject" in checkRow({ id: 0, code: s.metric.code, unit: s.metric.unit, agg: s.metric.agg }, rowOf(c, l, s, s.metric)));
 }
 
-/** 两行（没略过的）对到同一个指标的同一时刻：后写的会盖掉先写的。同一指标不同时刻（时间序列）不算。返回这些行的印刷代码 */
 export function duplicateLines(c: ResultCandidates, states: readonly LineState[]): string[] {
   const by = new Map<string, string[]>();
   c.lines.forEach((l, i) => {
@@ -55,7 +50,6 @@ export function duplicateLines(c: ResultCandidates, states: readonly LineState[]
   return [...by.values()].filter((names) => names.length > 1).flat();
 }
 
-/** 能确认：每行都填好、没有重复，且至少留一行 */
 export const reviewReady = (c: ResultCandidates, states: readonly LineState[]): boolean =>
   c.lines.every((l, i) => lineReady(c, l, states[i] as LineState)) && states.some((s) => !s.skip) && duplicateLines(c, states).length === 0;
 

@@ -5,7 +5,6 @@ interface CardUiState {
   editing: boolean;
 }
 
-/** Store props injected into `CardPage` by dsh's per-registration store. */
 export interface CardStoreProps {
   readonly useStore: SourceHook<CardUiState>;
   readonly actions: {
@@ -13,7 +12,6 @@ export interface CardStoreProps {
   };
 }
 
-/** Creates a per-registration dsh UI store for the Namecard page. */
 export const cardUiStore = () =>
   defineStore({
     init: (): CardUiState => ({

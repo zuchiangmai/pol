@@ -200,7 +200,6 @@ function decodeEventsRecord(record: HeldRecord, city: string): EventsEntry | und
   }
 }
 
-/** Pure order-invariant fold unit for events' city records. */
 export function eventsUnit(city: string): Unit<Paths<EventsEntry>, EventsSlice> {
   return {
     key: "events.records",
@@ -372,10 +371,6 @@ const PROOF_SET: ReadonlySet<string> = new Set(PROOF_TYPES);
 const byProof = (a: CapabilityProof, b: CapabilityProof): number =>
   a.capability.localeCompare(b.capability) || (a.by < b.by ? -1 : a.by > b.by ? 1 : 0) || a.at - b.at;
 
-/**
- * What the live room's records in the city prove was used for each event (D4): a thought or a report. Each path keeps its
- * newest record, so one taken back proves nothing.
- */
 export function eventsProofUnit(city: string): Unit<Paths<CapabilityProof>, ReadonlyMap<string, readonly CapabilityProof[]>> {
   return {
     key: "events.proofs",
@@ -409,7 +404,6 @@ export function eventsProofUnit(city: string): Unit<Paths<CapabilityProof>, Read
   };
 }
 
-/** Pure order-invariant fold unit over city `form/*` records consumed by `events`. */
 export function eventFormsUnit(city: string): Unit<Paths<HeldRecord>, FormsUnitView> {
   return formsUnit(city, "events.forms");
 }

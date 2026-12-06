@@ -5,23 +5,16 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useId, useState } from "react";
 import type { Words } from "./page.tsx";
 
-/** How the asking stands (registerer.ts). */
 export interface Registering {
   readonly open: boolean;
-  /** The key was given and the directory is being asked to take the identity. */
   readonly busy: boolean;
-  /** Why it was not registered, in the person's words; undefined when nothing went wrong. */
   readonly error: string | undefined;
-  /** The identity's number, the account a password manager keeps the recovery key under (client/save-card.tsx). */
   readonly did: string | undefined;
 }
 
-/** What the sheet's registration hands it (registerer.ts). */
 export interface RegisterFace {
   readonly hooks: { readonly registering: Source<Registering> };
-  /** 重新注册, with what the person typed or their password manager filled in. */
   readonly register: (text: string) => void;
-  /** 以后: closed without registering. */
   readonly later: () => void;
   readonly words: Words;
 }

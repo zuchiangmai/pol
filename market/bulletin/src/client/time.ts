@@ -43,7 +43,6 @@ function wall(ts: number, tz: string): Wall {
 
 const clock = (w: Wall): string => fmt.clock(Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi), "UTC");
 
-/** When an event starts, in its own zone, followed by (GMT…) when the device's differs at that moment. */
 export function startsAt(ts: number, tz: string | undefined): string {
   return zoneOk(tz) ? clock(wall(ts, tz)) + zoneSuffix(tz, ts) : clock(wall(ts, deviceZone()));
 }

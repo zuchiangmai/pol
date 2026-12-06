@@ -39,7 +39,6 @@ function retractAppState(state: PushAppState, path: RecordPath): PushAppState {
   return { current, history, cards };
 }
 
-/** Pure order-invariant fold unit for a city's current `app/*` records, full `app/listing` history, and `site/card` names. */
 export function pushAppsUnit(city: string): Unit<PushAppState, PushAppView> {
   return {
     key: `push.apps:${city}`,
@@ -99,7 +98,6 @@ type PushWatchState = ReadonlyMap<string, PushWatchItem>;
 
 const EMPTY_WATCH_STATE: PushWatchState = new Map();
 
-/** Local-only fold unit tracking any record change in `city` (`app/*`, `city/*`, `site/*`) to trigger governance refreshes. */
 export function pushWatchUnit(city: string): Unit<PushWatchState, number> {
   return {
     key: `push.city:${city}`,

@@ -1,9 +1,7 @@
 import { episodeTimeOf } from "./edit.ts";
 import type { Clip, EpisodeDraft, PauseRule, SessionSpan } from "./model.ts";
 
-/** The rule an episode starts with: nobody speaks for 1.5 s; shortening leaves 0.6 s. */
 export const PAUSE_RULE: PauseRule = { minMs: 1500, keepMs: 600 };
-/** What the person can choose: how long a pause must be, and how much of it to keep. */
 export const PAUSE_MIN_CHOICES = [1000, 1500, 2000, 3000] as const;
 export const PAUSE_KEEP_CHOICES = [300, 600, 1000] as const;
 
@@ -12,29 +10,14 @@ export const pauseRuleOk = (r: PauseRule): boolean =>
   (PAUSE_KEEP_CHOICES as readonly number[]).includes(r.keepMs) &&
   r.keepMs < r.minMs;
 
-/**
- * A track's level under which it is quiet, on the waveform's scale (0 to 100, the loudest sample in a frame times
- * 100): Auto-Editor's default audio threshold, 0.04 of full scale.
- */
 export const QUIET_LEVEL = 4;
 
-/** How a long pause is named in `EpisodeDraft.skippedPauses`: its session and where it starts. */
 export const pauseKey = (p: SessionSpan): string => `${p.session}@${p.fromMs}`;
 
-/**
- * Whether one moment is quiet, from the level of every track that can be heard at it (0 to 100, see QUIET_LEVEL).
- * A long pause is a run of quiet moments.
- */
 export function quietAt(levels: readonly number[]): boolean {
   return levels.every((level) => level < QUIET_LEVEL);
 }
 
-/**
- * The long pauses of every session the episode plays, in session time, from each voice track's levels (`waves`:
- * cid to one level per `frameMs`). A muted track, or a muted stretch of one, is quiet. Quiet at a session's very
- * start or end is left alone: that is the lead-in and the tail, not a pause. Undefined while a track is still being
- * read.
- */
 export function findPauses(
   draft: EpisodeDraft,
   waves: ReadonlyMap<string, readonly number[]>,
@@ -91,18 +74,11 @@ function playedMs(clips: readonly Clip[], span: SessionSpan): number {
 export interface PauseSuggestion {
   readonly key: string;
   readonly pause: SessionSpan;
-  /** What accepting it cuts. */
   readonly inner: SessionSpan;
-  /** Where the pause starts in the episode. */
   readonly atMs: number;
-  /** `open`: still to be decided; `done`: shortened (its inner part is cut, its edges still play). */
   readonly state: "open" | "done";
 }
 
-/**
- * The long pauses as suggestions, in episode order: open while the episode plays all of one and it was not skipped,
- * done once its inner part is cut and its edges still play. A pause the person cut some other way is not listed.
- */
 export function suggestionsOf(
   draft: EpisodeDraft,
   pauses: readonly SessionSpan[],

@@ -2,7 +2,6 @@ import type { MainProps, Source } from "@pol/ui";
 import type { CSSProperties, ReactNode } from "react";
 import type { Services, ServicesModel } from "../model.ts";
 
-/** What the section's registration hands it (index.ts): the table, and the actions. */
 export interface ServicesFace {
   readonly hooks: { readonly services: Source<Services> };
   readonly choose: ServicesModel["choose"];
@@ -13,7 +12,6 @@ export interface ServicesFace {
   readonly clearPersonalAi?: ServicesModel["clearPersonalAi"];
 }
 
-/** What 设置 gives each section it draws in hall.section (packages/app-hall/src/client/page.tsx). */
 export interface HallSectionOwner {
   readonly section: string;
   readonly place: string;
@@ -21,7 +19,6 @@ export interface HallSectionOwner {
   readonly home?: string;
 }
 
-/** What the section is given: the standard kit, its face's hooks and actions, `t`, and 设置's owner props. */
 export type ServicesProps = Omit<MainProps<ServicesFace, "pol-services">, "sub"> & HallSectionOwner;
 
 const CONTROL_PLANE_SERVICES = new Set(["switch", "config"]);

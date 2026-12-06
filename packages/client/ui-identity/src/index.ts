@@ -95,25 +95,15 @@ export class UiIdentityService extends Service {
     version: VERSION,
   };
 
-  /** The active person on this device, their recovery key state, and the keyring's saved accounts. */
   readonly person: PersonModel;
-  /** Profile actions for editing display nickname, avatar (`site/card`), and `@handle` (`garden/name`). */
   readonly profile: ProfileModel;
-  /** 新建身份. */
   readonly create: CreateModel;
-  /** 登录 with a device that holds the identity: this device's code. */
   readonly receiver: Receiver;
-  /** 连接新设备: the identity handed to a new device's code. */
   readonly giver: Giver;
-  /** 同机跨城交出身份 (/login). */
   readonly sameGiver: SameGiver;
-  /** 同机从已登录的其他城邦登录 (/receive/city). */
   readonly sameReceiver: SameReceiver;
-  /** 使用恢复密钥登录. */
   readonly recover: RecoverModel;
-  /** Whether 「我」's sheet is open (the desktop's avatar opens it). */
   readonly meOpen: Source<boolean>;
-  /** The config, with the page's own origin as `host`. */
   readonly config: IdentityConfig;
 
   private readonly m: {
@@ -124,13 +114,9 @@ export class UiIdentityService extends Service {
     keyringHint: KeyringHint | undefined;
     keysReady: boolean;
     disposed: boolean;
-    /** Which DID this page's stores were booted for (undefined when booted as a visitor). */
     bootDid: string | undefined;
-    /** Whether V0.2 left an identity on this origin, as last read. */
     olds: boolean;
-    /** The upgrade's table of steps, resumed once the keys are loaded in [Service.init]. */
     upgrading: UpgradeModel | undefined;
-    /** A login code scanned elsewhere (such as 护照's ScanSheet) and handed to /give. */
     handedCode?: string | undefined;
     postRecords?: ((body: Uint8Array) => Promise<Uint8Array>) | undefined;
     cityDid?: string | undefined;
@@ -692,21 +678,14 @@ export class UiIdentityService extends Service {
     }
   }
 
-  /** The active account's keys on this origin; undefined while signed out or with no identity here. */
   load(): Promise<Held | undefined> {
     return this.m.keys.load();
   }
 
-  /** Every account held in this origin's keyring, ordered with the active/most recent first. */
   listHeld(): Promise<Held[]> {
     return this.m.keys.list();
   }
 
-  /**
-   * After signing out, switching accounts, or removing the active account: closes any open sheet, moves to the
-   * desktop, and reloads the page so every store and app mounts for the new active account (or a clean new-user
-   * visitor view when signed out).
-   */
   leave(): void {
     this.m.me.set(false);
     if (typeof indexedDB !== "undefined" && globalThis.location && typeof history !== "undefined") {
@@ -718,11 +697,6 @@ export class UiIdentityService extends Service {
     globalThis.location?.reload();
   }
 
-  /**
-   * Moves to `address` after creating or signing into an identity; in a browser whose stores were booted for a
-   * different account (or as a visitor), updates the URL silently and reloads once at `address` without flashing a
-   * pre-reload SPA transition.
-   */
   enter(address = "/"): void {
     this.m.me.set(false);
     const active = this.person.person.getSnapshot()?.did;
@@ -735,12 +709,10 @@ export class UiIdentityService extends Service {
     this.ctx.layout.go(address, { replace: true });
   }
 
-  /** The account DID the page's stores were booted for (undefined when booted as a signed-out visitor). */
   bootedDid(): string | undefined {
     return this.m.bootDid;
   }
 
-  /** Saves or updates the active account's display nickname (`site/card`) in this city without dropping existing card fields. */
   async saveNickname(rawNickname: string): Promise<void> {
     const nick = cleanNickname(rawNickname);
     if (nick === "") return;
@@ -774,7 +746,6 @@ export class UiIdentityService extends Service {
     return "visitor";
   }
 
-  /** How the active keyring account stands in this city when `ctx.keys` still holds an earlier booted account. */
   async standingDirect(): Promise<"none" | "visitor" | "waiting" | "resident"> {
     const held = await this.m.keys.load();
     const store = this.ctx.get("store") as RecordClient | undefined;
@@ -787,7 +758,6 @@ export class UiIdentityService extends Service {
     }
   }
 
-  /** Signs and delivers a `city/role` join directly with the active keyring account when `ctx.store` belongs to another account. */
   async joinDirect(note?: string, admitMode: "open" | "manual" = "manual"): Promise<"none" | "visitor" | "waiting" | "resident"> {
     const held = await this.m.keys.load();
     const store = this.ctx.get("store") as RecordClient | undefined;
@@ -856,12 +826,10 @@ export class UiIdentityService extends Service {
     throw new Error("join refused");
   }
 
-  /** Takes someone to 登录 (/receive). */
   login(): void {
     this.ctx.layout.go("/receive");
   }
 
-  /** Hands a scanned or pasted login code to 连接新设备 (/give), returning false when it is not one. */
   giveCode(code: string): boolean {
     const normalized = normalizeLoginCode(code);
     if (!normalized) return false;
@@ -870,19 +838,16 @@ export class UiIdentityService extends Service {
     return true;
   }
 
-  /** Consumes any login code handed to /give by another scanner (such as 护照's ScanSheet). */
   takeHandedCode(): string | undefined {
     const code = this.m.handedCode;
     this.m.handedCode = undefined;
     return code;
   }
 
-  /** Takes someone to 注册 (/new). */
   signup(): void {
     this.ctx.layout.go("/new");
   }
 
-  /** Opens 「我」's sheet (the desktop's avatar). */
   openMe(): void {
     this.m.me.set(true);
     if (this.readHint() === "signed-out" && this.person.accounts.getSnapshot().length === 0) {
@@ -890,12 +855,10 @@ export class UiIdentityService extends Service {
     }
   }
 
-  /** Closes 「我」's sheet. */
   closeMe(): void {
     this.m.me.set(false);
   }
 
-  /** True when boot resolved an authoritative empty or signed-out keyring hint so `/` can skip opening the keyring. */
   canSkipBootKeyRead(): boolean {
     return this.m.keysReady && (this.m.keyringHint === "empty" || this.m.keyringHint === "signed-out");
   }

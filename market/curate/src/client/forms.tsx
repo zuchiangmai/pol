@@ -45,7 +45,6 @@ const emptySummary = (target: string): EventFeedbackSummary => ({
 const safeWithFrom = (path: string, from: string): string =>
   isSafeInternalRoute(path) && isSafeInternalRoute(from) ? withFrom(path, from) : path;
 
-/** Coordinator and curator directory for external hosts and standalone inquiries (`/curate/hosts`). */
 export function ApplicationsView({ k, item }: { readonly k: Kit; readonly item: string }): ReactNode {
   const { t, c, forms } = k;
   const applyOpenId = useId();
@@ -422,7 +421,6 @@ interface FeedbackRow {
   readonly summary: EventFeedbackSummary;
 }
 
-/** Curate dashboard for all city events' feedback links, QR codes, switches, and submitted ratings (`/curate/feedback`). */
 export function FeedbackView({ k, item }: { readonly k: Kit; readonly item: string }): ReactNode {
   const { t, evs, forms } = k;
   const filter = k.useStore((s) => s.feedbackFilter);

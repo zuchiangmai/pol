@@ -9,7 +9,6 @@ interface AiWorkerLike {
   listen(onData: (data: unknown) => void, onCrash: () => void): void;
 }
 
-/** A failed AI step, with the checks that failed when verification was the reason. */
 export class AiError extends Error {
   readonly code: AiFailCode;
   readonly checks: Check[];
@@ -21,19 +20,14 @@ export class AiError extends Error {
   }
 }
 
-/** The verified, encrypted model calls, run in their own worker so the page stays responsive. */
 export interface AiClient {
-  /** Verifies the service (or reuses a verification from the last day that is not near its expiry) and says what was checked. */
   channel(fresh?: boolean): Promise<ChannelInfo>;
-  /** One model call; deltas arrive unverified, the result carries the verified receipt. */
   complete(
     key: string,
     req: CallRequest,
     o?: { onDelta?: (d: Delta) => void; onStep?: (s: Step) => void; signal?: AbortSignal },
   ): Promise<{ turn: Turn; receipt: Receipt; info: ChannelInfo }>;
-  /** A page image as a JPEG data URL, its long side at most `max` pixels. */
   jpeg(img: Img, max: number): Promise<string>;
-  /** The last channel verified in this page, or null. */
   last(): ChannelInfo | null;
   close(): void;
 }

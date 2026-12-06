@@ -108,7 +108,6 @@ const sourceOf = (body: EventBody): EvSource | null =>
 const srcHostsOf = (body: EventBody): EvSrcHost[] =>
   (body.srcHosts ?? []).map((h) => ({ id: h.id, name: h.name, image: h.image, url: h.url, ...(h.own === true ? { own: true } : {}) }));
 
-/** The fold. `city` gives the offices now. */
 export function foldBefore(city: CityView, r: Records): Folded {
   const reviewers = reviewersOf(city);
   const residents = new Set(city.residents);
@@ -387,7 +386,6 @@ export function foldBefore(city: CityView, r: Records): Folded {
   return { world, gone, turns: turnsOf, records, bodies };
 }
 
-/** Folds the record types into the calendar. Pure: the same records and offices give the same calendar. */
 export function calendarBefore(
   city: CityView,
   events: readonly Item<EventBody>[],

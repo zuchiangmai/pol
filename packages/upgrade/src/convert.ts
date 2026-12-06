@@ -9,72 +9,39 @@ import type { ItemVerdict } from "./records.ts";
 import { isId } from "./v02.ts";
 
 export interface ConvertContext {
-  /** The V0.2 city's id. */
   readonly city: string;
-  /** The V0.3 city's DID: every record is written to it. */
   readonly cityDid: string;
-  /** The did:zu a V0.2 identity has become, once its two-way link holds. */
   readonly successor: (oldId: string) => string | undefined;
-  /** What V0.2 did not give to everyone: never converted. */
   readonly withheld: ReadonlyMap<string, Withheld>;
-  /** The roster's members: only their own cards are carried. None: everyone's. */
   readonly members?: ReadonlySet<string>;
-  /**
-   * V0.2's own verdict on each archive item (the roster's `items`). Without
-   * it, an item someone other than its author hid or opened is undecided:
-   * V0.2 counted such a mark only from people in office then.
-   */
   readonly items?: ReadonlyMap<string, ItemVerdict>;
-  /**
-   * The city's events V0.2 had deleted (the roster's `trashed`, V0.2's own
-   * verdict): never converted, as V0.2 showed them nowhere. Without it, an
-   * event whose latest polis/trash says on is left out whoever signed it
-   * (V0.2 counted one only from someone who could review then).
-   */
   readonly trashed?: ReadonlySet<string>;
-  /** The city's Social Layer records V0.2 counted (the roster's `sola`): convert-sola.ts. */
   readonly sola?: ReadonlySet<string>;
-  /** The city's reading of its archive (v02-<class>/<kind>): settings, which count only from a person in office, are left out. */
   readonly reading?: boolean;
-  /** The size of a file V0.2 kept (KEEP/files/<sha-256>), by its hash; without it no file is known to be kept. */
   readonly kept?: (hash: string) => number | undefined;
-  /** The roster's coordinators: V0.2 showed the transcripts they filled in of a take (lib/tape.js mayFill). */
   readonly coordinators?: ReadonlySet<string>;
-  /**
-   * The gardens V0.2's operator prepared that V0.2 showed, by owner (prepared.ts `shownPrepared`): each is its person's
-   * garden in place of their own root plot. "unknown" when the host could not be asked: no root plot is carried then.
-   * None: there were none.
-   */
   readonly prepared?: ReadonlyMap<string, Prepared> | "unknown";
 }
 
-/** A record for an old identity's new DID to sign. */
 export interface Conversion {
-  /** The V0.2 identity whose new DID signs it. */
   readonly author: string;
   readonly type: string;
   readonly key: string;
   readonly to: string;
   readonly body: ValueMap;
-  /** The V0.2 records it comes from. */
   readonly from: readonly string[];
-  /** Files the record names that come with it (a take's transcript and translations): the city's host keeps them. */
   readonly files?: readonly TapeFile[];
 }
 
-/** A record that cannot be made yet: someone it refers to has not upgraded. */
 export interface Waiting {
   readonly author: string;
   readonly type: string;
   readonly from: readonly string[];
-  /** The V0.2 identities whose new DIDs it needs. */
   readonly needs: readonly string[];
 }
 
-/** Why an archive item is left out of the conversion. */
 export type LeftOut = "hidden" | "private" | "dropped" | "undecided";
 
-/** An archive item of the author's that is not signed again, and why (the report counts them). */
 export interface Left {
   readonly author: string;
   readonly type: string;
@@ -85,11 +52,9 @@ export interface Left {
 export interface Plan {
   readonly done: readonly Conversion[];
   readonly waiting: readonly Waiting[];
-  /** Archive items left out for being hidden, private, deleted, or undecided. */
   readonly left?: readonly Left[];
 }
 
-/** The V0.2 types read by a converter. Everything else is archived only. */
 export const CONVERTED: readonly string[] = [
   "notice/post",
   "notice/off",
@@ -318,7 +283,6 @@ function eventState(r: Kept, edits: readonly Kept[]) {
   return e;
 }
 
-/** Converts everything, or only what `only` (a V0.2 identity) signs. */
 export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Plan {
   const done: Conversion[] = [];
   const waiting: Waiting[] = [];
@@ -739,7 +703,6 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
   return { done: done.sort(order), waiting: waiting.sort(order), left: left.sort(order) };
 }
 
-/** The V0.2 identities of a corpus that wrote anything public. */
 export function authors(corpus: Corpus, withheld: ReadonlyMap<string, Withheld>): string[] {
   const out = new Set<string>();
   for (const r of corpus.records.values()) if (r.author !== null && isId(r.author) && !withheld.has(r.id)) out.add(r.author);

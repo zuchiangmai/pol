@@ -16,24 +16,19 @@ export interface WorkerScopeLike {
   onmessage: ((event: MessageEvent<OpfsWorkerRequest>) => void) | null;
 }
 
-/** A database the worker opened, and the way to let its files go. */
 export interface OpenedCore {
   readonly core: SqliteCore;
   release(): void;
 }
 
-/** This browser cannot keep SQLite on OPFS (no `createSyncAccessHandle` in workers, no VFS for it). */
 export class OpfsUnsupported extends Error {
   override name = "OpfsUnsupported";
 }
 
 export interface ServeDeps {
-  /** Opens the SQLite database kept for this name. Throws OpfsUnsupported when the browser has no way to. */
   open(init: OpfsInit): Promise<OpenedCore>;
-  /** Where the move from IndexedDB reads from, in this scope, as it is when the database is opened. */
   move(): Pick<MoveOptions, "idb" | "ranges" | "locks" | "lot">;
   now(): number;
-  /** Optional BroadcastChannel factory allowing the Leader Worker to answer Follower RPCs directly. */
   createChannel?: ((name: string) => OpfsChannelLike | undefined) | undefined;
 }
 

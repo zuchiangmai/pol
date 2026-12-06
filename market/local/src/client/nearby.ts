@@ -3,46 +3,30 @@ import type { LocalArrival, LocalModel, LocalPeer, LocalSession } from "../model
 import { type Head, pack, unpack } from "./frame.ts";
 import { geohash } from "./geohash.ts";
 
-/** The most handed over at once, in MB: the channel takes 64 MB at a time, and the head needs a little. */
 export const MAX_MB = 60;
 const SAID_MS = 5000;
 
-/** Where finding the device's place stands: "" not asked, "wait" being found, "on" found, "none" not to be had. */
 export type Spot = "" | "wait" | "on" | "none";
 
-/** The page on the channel. */
 export interface Nearby {
-  /**
-   * "opening": the channel is being opened (for someone with no identity, it is not); "open"; "none": this device has no
-   * 同网; "crowded": the city's host already holds as many devices on this network as may see one another.
-   */
   readonly state: "opening" | "open" | "none" | "crowded";
   readonly peers: readonly LocalPeer[];
-  /** What is under way for a person, by endpoint: "sending", then for a few seconds the way it went ("direct", "relay"). */
   readonly busy: Readonly<Record<string, string>>;
-  /** The four digits typed; "" for none. */
   readonly code: string;
   readonly spot: Spot;
-  /** The pictures that came in while the page is open, by entry: the address each is shown from. */
   readonly thumbs: Readonly<Record<string, string>>;
 }
 
-/** How handing a thing over went: "sent"; "big", past MAX_MB; "failed"; "closed", the page is off the channel. */
 export type Sent = "sent" | "big" | "failed" | "closed";
 
 export interface NearbyHold {
   readonly source: Source<Nearby>;
-  /** The code the page says who may see it by: four digits, or "" for none. */
   setCode(code: string): void;
   sendFile(endpoint: string, file: File): Promise<Sent>;
   sendText(endpoint: string, text: string): Promise<Sent>;
-  /** Saves a file received while the page is open; false when its bytes went with an earlier page. */
   save(id: string): boolean;
-  /** Copies `text`; false when the browser would not. */
   copy(text: string): Promise<boolean>;
-  /** Opens the channel if the page is looked at and is not on it: the person may have an identity now. */
   retry(): void;
-  /** Takes the page off the channel for good. */
   dispose(): void;
 }
 
@@ -54,7 +38,6 @@ const without = (record: Readonly<Record<string, string>>, key: string): Readonl
   return rest;
 };
 
-/** The page's hold on the channel `model` opens; `me` is the person on this device, if any. */
 export function nearbyOf(model: LocalModel, me: () => string | undefined): NearbyHold {
   const now = cell<Nearby>(OFF);
   const change = (part: Partial<Nearby>): void => {

@@ -2,7 +2,6 @@ import type { HealthOs } from "../os.ts";
 
 type Rec = { jws: string };
 
-/** 后端的错误码（协议 0）加上本地才有的三种：network（没连上）、server（回应不是协议里的形状）、denied（os.detach 拒了） */
 export type Code =
   | "bad"
   | "auth"
@@ -23,22 +22,16 @@ export type Result<T = Record<string, unknown>> = { ok: true; body: T } | Failur
 
 export interface Net {
   fetch: typeof fetch;
-  /** 后端地址，不带末尾斜线 */
   base: string;
-  /** 后端自己的域名，签进 body.aud（协议 0.1 第 1 步） */
   aud: string;
 }
 
 export interface PostOptions {
-  /** 重新登记签名钥匙（keys.ts 的 registerKey）。成功才重试 */
   reregister: () => Promise<{ ok: true } | Failure>;
-  /** 收到这些码就重新登记并重试一次；默认只有 auth */
   retryOn?: readonly Code[];
-  /** 上次网络错误时返回的 signed：原样重发，不重签（后端按指纹 5 分钟内回第一次的回应，协议 0.1 第 4 步） */
   signed?: Rec;
 }
 
-/** 签一次、发一次，不重试。登记钥匙自己用它（登记失败不能再触发登记）。 */
 export async function send<T = Record<string, unknown>>(
   os: Pick<HealthOs, "detach">,
   net: Net,
@@ -68,7 +61,6 @@ export async function send<T = Record<string, unknown>>(
   return readReply<T>(res, rec);
 }
 
-/** 读后端的回应：`{err}` 是协议的错误码，`ok` 且是对象就是成功，别的都是 server。 */
 export async function readReply<T>(res: Response, signed?: Rec): Promise<Result<T>> {
   let json: unknown;
   try {

@@ -22,7 +22,6 @@ function useSyncState(deps: Deps) {
   return { st, load };
 }
 
-/** The row in 更多: how sync stands here */
 export function SyncRow({ deps }: { deps: Deps }) {
   const live = useLive().useLan((x) => x);
   const up = live.peers.filter((p) => p.state === "up_to_date").length;

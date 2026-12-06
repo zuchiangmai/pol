@@ -503,16 +503,6 @@ function Gather({ room, deck, t }: { readonly room: Room; readonly deck: Deck; r
   );
 }
 
-/**
- * 观点: what the room thinks, as the city's AI summarised it. All the views show as bubbles sized by their people (the
- * most liked words on the largest, those who lean nowhere yet as an outline, the person's own marked 我), or as a wall
- * of notes with a column a view; the event remembers which. A bubble, a column's head or a chip opens one view: its
- * claim, who leans to it, and its thoughts as notes, twenty at a time, with chips across the top to the others and back
- * to all. What the room agrees on stands first under the views; the thoughts that fit no view, and the questions and
- * chat, open from their chips. A note carries the like, 我有不同看法 with its box under the note, and for those who
- * moderate the menu to hide or mark. Before there are views it says how many more people it waits for; with one view,
- * that the room agrees; with no thought at all, the way to write the first.
- */
 export function Views(props: RoomProps): ReactNode {
   const { e, room, useLive, useCity, useName, useStore, actions, like, hide, toast, t } = props;
   const me = useLive((l) => l.me);

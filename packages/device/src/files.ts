@@ -26,23 +26,14 @@ declare module "cordis" {
 }
 
 export interface FilesConfig {
-  /** The largest file an app may keep, in bytes. */
   readonly maxBytes: number;
-  /** The largest file read from the host, in bytes. */
   readonly maxReadBytes: number;
-  /** Where files are kept between visits: "auto" (IndexedDB where the page has it), "indexeddb" or "memory". */
   readonly keep: string;
-  /** The name of the database on this device. */
   readonly name: string;
-  /** How often the queue is looked at, in milliseconds. */
   readonly tickMs: number;
-  /** How long a file the host would not take for want of a record waits before it is offered again. */
   readonly recheckMs: number;
-  /** How long one upload may take. */
   readonly uploadMs: number;
-  /** How many bytes the copies of files fetched from the host may take on this device, at most. */
   readonly cacheBytes?: number;
-  /** Days the public copy of a city a visitor's page showed (`pol-files:pub:<city>`) is kept unopened; 0 keeps it. */
   readonly publicCacheDays?: number;
 }
 
@@ -51,7 +42,6 @@ const PUBLIC_CACHE_DAYS = 30;
 const TOUCH_MS = 3_600_000;
 const MAX_RECHECK_MS = 6 * 3_600_000;
 
-/** Kernel only: an address an <img> or <audio> can show, until `release`. */
 export interface FileSource {
   readonly url: string;
   release(): void;
@@ -59,12 +49,9 @@ export interface FileSource {
 
 export class FileError extends Error {
   override name = "FileError";
-  /** Why: "deny" (no grant), "big" (too large), "bad" (not a file or not a media type). */
   readonly word: string;
   readonly step: NextStep;
-  /** For whoever repairs it; `message` is for the person. */
   readonly detail: string;
-  /** What the person reads, when the sentence has values; `message` is the sentence filled in. */
   readonly words?: Words;
   constructor(word: string, detail: string, said: string | Words = sentenceOf(word)) {
     super(typeof said === "string" ? said : fillWords(said.s, said.values));

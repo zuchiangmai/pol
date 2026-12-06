@@ -61,7 +61,6 @@ const tPol = domain("pol-passport");
 export interface Config {
   readonly city: string;
   readonly label: string;
-  /** Where held invitations are kept across same-tab reloads; empty disables storage. */
   readonly heldKey: string;
 }
 
@@ -71,27 +70,19 @@ export const Config = fields<Config>({
   heldKey: field.string("pol.passport.held"),
 });
 
-/** An unused invitation held on this device, as offered to the onboarding flow. */
 export interface HeldInvite {
   readonly city: string;
   readonly inviter: string;
-  /**
-   * What a reserved visa no one has claimed yet keeps for the person: its name, the name on its garden's card (empty
-   * when none), and the claim that takes it.
-   */
   readonly reserved?: { readonly name: string; readonly card: string; readonly key: string; readonly code: Uint8Array };
 }
 
-/** Where an invitation taken by `joinWith` stands. */
 export type Taken =
   | { readonly city: string; readonly state: "held" | "guest" }
   | { readonly city: string; readonly state: "resident" }
   | { readonly error: string };
 
-/** How the person stands in the page's city. */
 export type Standing = "none" | "visitor" | "waiting" | "resident";
 
-/** What the passport offers the shell, as `ctx.passport`. */
 export interface Passport {
   joinWith(code: string): Promise<Taken>;
   standing(): Promise<Standing>;
@@ -103,7 +94,6 @@ export interface Passport {
   stay?(city: string): Promise<{ readonly from: number; readonly until?: number } | undefined>;
 }
 
-/** Whether `did` has asked to join and is not admitted yet. */
 export function waitsIn(town: Pick<City, "chain" | "state">, did: string): boolean {
   if (town.state.residents.has(did)) return false;
   let asked = false;
@@ -119,14 +109,12 @@ declare module "cordis" {
   }
 }
 
-/** A city's hue on its visa page, derived deterministically from its DID. */
 export function hue(city: string): number {
   let h = 0;
   for (const ch of city) h = (h * 31 + ch.charCodeAt(0)) % 360;
   return h;
 }
 
-/** Orders city visa pages: past stays oldest-ended first, then resident, held, waiting, and visit, with `here` first per kind. */
 export function inBooklet(pages: readonly VisaPage[]): VisaPage[] {
   const rank = { past: 0, resident: 1, held: 2, waiting: 3, visit: 4 } as const;
   return pages
@@ -148,7 +136,6 @@ function sameRecordFields(a: object, b: object): boolean {
   return true;
 }
 
-/** Preserves unchanged `Holder`, per-city `VisaPage`, and top-level `Booklet` references without `JSON.stringify`. */
 export function keptBooklet(was: Booklet, next: Booklet): Booklet {
   const holder = sameRecordFields(was.holder, next.holder) ? was.holder : next.holder;
   const each = next.pages.map((p) => {
@@ -203,7 +190,6 @@ interface UiState {
   readonly labelHere: string;
 }
 
-/** Registers `ctx.passport` and `model.passport`, deriving the booklet reactively from local projections. */
 export function apply(ctx: Context, config: Config): void {
   const cities: string[] = config.city ? [config.city] : [];
   const errors = new Map<string, string>();

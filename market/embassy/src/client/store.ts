@@ -14,7 +14,6 @@ interface EmbassyUiState {
   providerQuery: string;
 }
 
-/** Creates a per-registration dsh store for EmbassyPage. */
 export const embassyStore = () =>
   defineStore({
     init: (): EmbassyUiState => ({
@@ -63,7 +62,6 @@ export const embassyStore = () =>
     },
   });
 
-/** Store props injected into EmbassyPage by `ctx.slots.register`. */
 export interface EmbassyStoreProps {
   readonly useStore: SourceHook<EmbassyUiState>;
   readonly actions: {

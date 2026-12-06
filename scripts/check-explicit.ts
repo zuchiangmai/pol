@@ -16,14 +16,12 @@ import { kindOf } from "./check-deps.ts";
 
 const EXEMPT_FILE = "scripts/check-explicit-exempt.json";
 
-/** Byte and line cap enforced on standing developer and architecture docs. */
 export interface DocBudget {
   readonly path: string;
   readonly maxBytes: number;
   readonly maxLines: number;
 }
 
-/** Standing documentation budgets enforced by `check:explicit`. */
 export const DOC_BUDGETS: readonly DocBudget[] = [
   { path: "AGENTS.md", maxBytes: 2_000, maxLines: 35 },
   { path: "ARCHITECTURE.md", maxBytes: 4_000, maxLines: 65 },
@@ -55,7 +53,6 @@ const TS_EXPR_WRAPPERS: ReadonlySet<string> = new Set([
   "TSInstantiationExpression",
 ]);
 
-/** Ambient browser capability reference caught inside a workshop object layer (`market/<app>/src/`, excluding `src/client/`). */
 export interface MarketAmbientHit {
   readonly target:
     | "fetch"
@@ -73,7 +70,6 @@ export interface MarketAmbientHit {
   readonly col: number;
 }
 
-/** Ratcheted exemption entry in `check-explicit-exempt.json`. */
 export interface ExplicitExempt {
   readonly file: string;
   readonly rule: "domain-watch" | "as-unknown";
@@ -151,7 +147,6 @@ function readPackageTestFiles(root: string, pkgDir: string): { path: string; tex
   return out;
 }
 
-/** Count `as unknown` and `<unknown>` casts in AST. */
 export function countAsUnknown(text: string, path?: string): number {
   const ast = safeParse(text, path);
   if (!ast) return 0;
@@ -164,7 +159,6 @@ export function countAsUnknown(text: string, path?: string): number {
   return count;
 }
 
-/** Count `as any` / `<any>` and `as never` / `<never>` unsafe casts in AST. */
 export function countUnsafeCasts(text: string, path?: string): { any: number; never: number } {
   const ast = safeParse(text, path);
   if (!ast) return { any: 0, never: 0 };
@@ -187,7 +181,6 @@ function isStoreTarget(node: unknown): boolean {
   return false;
 }
 
-/** Detect direct `store.watch(...)` or `.on("store/changed" | "store/batch", ...)` subscriptions in AST. */
 export function hasDomainWatch(text: string, path?: string): boolean {
   const ast = safeParse(text, path);
   if (!ast) return false;
@@ -209,7 +202,6 @@ export function hasDomainWatch(text: string, path?: string): boolean {
   return hit;
 }
 
-/** Detect `<projection>.settled()` calls while allowing `city.settled()`, `cities.settled()`, and `services.settled()`. */
 export function hasProjectionSettledCall(text: string, path?: string): boolean {
   const ast = safeParse(text, path);
   if (!ast) return false;
@@ -378,7 +370,6 @@ function objectPatternKeyName(prop: AstNode): string | undefined {
   return staticStringValue(key);
 }
 
-/** Detect ambient browser/clock/random globals in workshop object layers via AST. */
 export function findMarketAmbientAccess(text: string, path?: string): MarketAmbientHit[] {
   const ast = safeParse(text, path);
   if (!ast) return [];
@@ -457,7 +448,6 @@ export function findMarketAmbientAccess(text: string, path?: string): MarketAmbi
   return hits;
 }
 
-/** Detect mandatory `svc.*` declarations in a workshop entrypoint's exported `inject` value via AST. */
 export function findRequiredSvcInject(
   text: string,
   path?: string,
@@ -524,7 +514,6 @@ export function findRequiredSvcInject(
   return hits;
 }
 
-/** Detect modules that export both `default` and a named runtime `apply`. */
 export function mixesPluginExportShape(text: string, path?: string): boolean {
   const names = new Set(exportedValueNames(text, path));
   return names.has("default") && names.has("apply");
@@ -540,7 +529,6 @@ function isGlobalThisRoot(node: unknown): boolean {
   return false;
 }
 
-/** Detect mutations of properties on `globalThis` via assignment, update, `delete`, `Object.assign`, or `Reflect.set`. */
 export function writesGlobalThis(text: string, path?: string): boolean {
   const ast = safeParse(text, path);
   if (!ast) return false;
@@ -570,7 +558,6 @@ export function writesGlobalThis(text: string, path?: string): boolean {
   return hit;
 }
 
-/** Extract runtime value export names from a module AST (ignoring type-only exports). */
 export function exportedValueNames(text: string, path?: string): string[] {
   const ast = safeParse(text, path);
   if (!ast) return [];
@@ -633,7 +620,6 @@ function isUnitTypeAnnotation(annWrapper: unknown): boolean {
   return false;
 }
 
-/** Extract exported `Unit<...>` factory or constant names from a module AST. */
 export function exportedUnitNames(text: string, path?: string): string[] {
   const ast = safeParse(text, path);
   if (!ast) return [];
@@ -671,7 +657,6 @@ function isProjectionsRegisterCall(node: AstNode): boolean {
   return false;
 }
 
-/** Extract unit identifiers passed into `projections.register(<name>(...))` or `projections.register(<name>)`. */
 export function registeredUnitCalleeNames(text: string, path?: string): string[] {
   const ast = safeParse(text, path);
   if (!ast) return [];
@@ -688,7 +673,6 @@ export function registeredUnitCalleeNames(text: string, path?: string): string[]
   return [...new Set(out)];
 }
 
-/** Detect unexported inline `Unit<...>` definitions or `projections.register({ ... } | sliceUnit(...) | allUnit(...))`. */
 export function hasInlineUntestedUnit(text: string, path?: string): boolean {
   const ast = safeParse(text, path);
   if (!ast) return false;
@@ -734,7 +718,6 @@ function expressionReferencesUnit(node: unknown, targets: ReadonlySet<string>): 
   return false;
 }
 
-/** Verify via AST that `unitName` (including import aliases or local bindings) is passed into `checkUnit(...)`. */
 export function isUnitCheckedInTests(tests: string | readonly { path?: string; text: string }[], unitName: string): boolean {
   const chunks = typeof tests === "string" ? [{ text: tests }] : tests;
   for (const chunk of chunks) {
@@ -772,7 +755,6 @@ export function isUnitCheckedInTests(tests: string | readonly { path?: string; t
   return false;
 }
 
-/** Read `check-explicit-exempt.json` at `ref`, or `undefined` when absent. */
 export function listAt(root: string, ref: string): ExplicitExempt[] | undefined {
   try {
     return JSON.parse(
@@ -783,7 +765,6 @@ export function listAt(root: string, ref: string): ExplicitExempt[] | undefined 
   }
 }
 
-/** Build a fresh baseline from current `domain-watch` and `as-unknown` occurrences. */
 export function scanBaseline(root: string): ExplicitExempt[] {
   const out: ExplicitExempt[] = [];
   for (const file of allSources(root)) {
@@ -807,7 +788,6 @@ export function scanBaseline(root: string): ExplicitExempt[] {
   return out.sort((a, b) => (a.rule !== b.rule ? (a.rule < b.rule ? -1 : 1) : a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
 }
 
-/** Run all AST explicitness and doc-budget checks across `root`. */
 export function check(root: string, before: readonly ExplicitExempt[] | undefined): string[] {
   const problems: string[] = [];
 

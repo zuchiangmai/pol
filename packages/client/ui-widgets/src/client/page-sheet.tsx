@@ -18,12 +18,6 @@ interface PageSheetProps {
   readonly t: Say;
 }
 
-/**
- * 编辑页面: the home's pages in order, each with how many widgets it holds, a switch that shows or hides it and arrows
- * that move it, as an iPhone's page editor does. A page hidden keeps its place and its widgets; the last page shown
- * cannot be hidden, so that the home always has one. `hide` hides a page or shows it again; `order` puts the pages in
- * the order its ids name.
- */
 export function PageSheet({ open, close, rows, title, hide, order, closeLabel, t }: PageSheetProps): ReactNode {
   const shown = rows.filter((row) => !row.hidden).length;
   const moved = (at: number, by: number): readonly string[] => {

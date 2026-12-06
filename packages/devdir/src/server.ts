@@ -11,7 +11,6 @@ export const name = "devdir";
 export interface Config {
   readonly port: number;
   readonly hostname: string;
-  /** Where to keep the operations; none, they live only in memory. */
   readonly file: string | undefined;
 }
 

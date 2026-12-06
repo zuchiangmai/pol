@@ -4,7 +4,6 @@ import type { InboxState } from "./lib/health/inbox.ts";
 
 const t = domain("health");
 
-/** 4 步：取回密文、解密、验签、写库。返回现在在第几步（0 起），或 null 表示不显示 */
 export function progressOf(s: InboxState): { step: number } | null {
   if (s.total <= 0) return null;
   switch (s.phase) {

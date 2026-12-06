@@ -59,7 +59,6 @@ const isStageReady = (e: ShowcaseEvent): boolean =>
 const SCENES_PAGE = 24;
 const CHRONICLES_PAGE = 50;
 
-/** Splits presented events into top Bento (up to 3), rule-sorted Events grid, and text-only chronicles. */
 export function splitShowcase(
   events: readonly ShowcaseEvent[],
   rules: readonly PlazaRule[],
@@ -503,7 +502,6 @@ export function PlazaPage({
   );
 }
 
-/** The address a showcase photo is drawn from: its file on this device, else its link; "" with neither yet. */
 export function usePhotoSrc(photo: ShowcasePhoto | undefined, useFile: UseFile): string {
   const blobUrl = useFile(photo?.cid || "none", photo?.mime || "image/jpeg");
   if (!photo) return "";

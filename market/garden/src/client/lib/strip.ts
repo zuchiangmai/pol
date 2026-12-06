@@ -353,7 +353,6 @@ function stripMp4(src: Uint8Array): Uint8Array | null {
   return b;
 }
 
-/** 按类型洗；不用洗的原样回；认不出来的回 null */
 export function strip(bytes: Uint8Array, mime: string): Uint8Array | null {
   switch (mime) {
     case "image/jpeg":

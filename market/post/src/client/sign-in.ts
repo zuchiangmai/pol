@@ -1,16 +1,13 @@
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 
 export interface SignInReturn {
-  /** Absent when an older host named no platform with its error. */
   readonly platform?: SocialPlatform;
   readonly connected: boolean;
-  /** `denied`, `expired`, `missing_code`, `no_fb_page`, `no_ig_account` or `failed`; empty when connected. */
   readonly reason: string;
   readonly openConnect?: SocialPlatform;
   readonly draftId?: string;
 }
 
-/** The parameters the host's callback or deep links add, taken off the address once read. */
 export const SIGN_IN_PARAMS = ["connected", "social_err", "platform", "connect", "draft"] as const;
 
 const platformOf = (raw: string | null): SocialPlatform | undefined => SOCIAL_PLATFORMS.find((p) => p === raw);

@@ -30,9 +30,7 @@ interface PackEntry {
 export interface PackOptions {
   iter?: number;
   chunk?: number;
-  /** 测试用：写成别的格式名（验旧备份还认得） */
   format?: string;
-  /** 测试用：固定 salt / prefix */
   salt?: Bytes;
   prefix?: Bytes;
 }
@@ -138,7 +136,6 @@ async function* rechunk(src: Source<Bytes>, chunk: number): AsyncGenerator<{ dat
   buf = [];
 }
 
-/** 打包并加密。每产出一块就 yield 一次，调用方边写边存。 */
 export async function* packExport(entries: Source<PackEntry>, password: string, opts: PackOptions = {}): AsyncGenerator<Bytes> {
   const iter = opts.iter ?? DEFAULT_ITER;
   const chunk = opts.chunk ?? DEFAULT_CHUNK;
@@ -261,7 +258,6 @@ function parseHeader(bytes: Bytes): Header {
   }
 }
 
-/** 解密并解包。按文件分块 yield；任何一块认证失败就抛 PackError，之前已经 yield 的块调用方要自己丢弃。 */
 export async function* unpackExport(source: Source<Bytes>, password: string): AsyncGenerator<UnpackPiece> {
   const r = new Reader(source);
   const headerBytes = await r.line(MAX_HEADER);
@@ -363,7 +359,6 @@ export async function* unpackExport(source: Source<Bytes>, password: string): As
   }
 }
 
-/** 小工具：把 unpackExport 的结果按文件名收齐（测试和小文件用，大文件请边收边写）。 */
 export async function collect(pieces: AsyncIterable<UnpackPiece>): Promise<Map<string, Bytes>> {
   const parts = new Map<string, Bytes[]>();
   for await (const p of pieces) {

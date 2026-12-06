@@ -1,4 +1,3 @@
-/** How a person is shown while no name is known for them (@pol/contract/names). */
 export { shortName } from "@pol/contract/names";
 export type {
   AppEntry,

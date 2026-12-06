@@ -43,23 +43,15 @@ const viaField: Field<Record<string, string>> = (value) => {
 };
 
 export interface Config {
-  /** The did:zu directory it reads. */
   readonly directory: string;
   readonly port: number;
   readonly hostname: string;
-  /** Where to keep what it read; none, it reads everything again after a restart. */
   readonly file: string | undefined;
-  /** How long between two readings of the directory. */
   readonly everyMs: number;
-  /** How long after a site was asked it is asked again. */
   readonly recheckMs: number;
-  /** After a site did not answer, how long until it is asked again; doubled each time, up to recheckMs. */
   readonly retryMs: number;
-  /** How long a city whose site stops answering stays listed. */
   readonly keepMs: number;
-  /** How long one request may take. */
   readonly timeoutMs: number;
-  /** Sites to ask at another address than their own, by origin: on the preview, the city's own machine cannot reach its public address. */
   readonly via: Record<string, string>;
 }
 

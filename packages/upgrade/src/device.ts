@@ -78,41 +78,25 @@ export class UpgradeService extends Service {
   private readonly own: {
     readonly query: RecordClient["query"];
     readonly write: RecordClient["write"];
-    /** Signs many at once and keeps them here; the sync gives them to the host (RecordClient.writeAll). */
     readonly writeAll: RecordClient["writeAll"];
-    /** How many records this person wrote here that the city's host has not kept yet (RecordClient.pending). */
     readonly unsent: () => number;
     readonly did: () => string | undefined;
-    /** The Zu key that signs on this device (ctx.keys). */
     readonly pub: () => string | undefined;
-    /** GET a path of the city's host through ctx.link; undefined when there is no link row. */
     readonly get: (path: string, options?: RequestOptions) => Promise<Response> | undefined;
-    /** Whether the city's host can be reached now (ctx.link); true when there is no link row. */
     readonly online: () => boolean;
-    /** Brings a set of records in line with the host (ctx.sync), when there is a sync row. */
     readonly sync: (q: { readonly to: string; readonly type: string }) => Promise<void>;
-    /** The city this page is in (ctx.city); undefined when there is no city row. */
     readonly city: () => CityService | undefined;
-    /** This row's own data on the device (ctx.data), read and written under its grant; undefined when there is no data row. */
     readonly data: () => DataService | undefined;
     readonly debug: (err: unknown) => void;
   };
   private readonly w: {
-    /** The grants and follows (BY_OFFICE) waiting for their person to hold an office, by city, then by path. */
     readonly forOffice: Map<string, { readonly did: string; readonly list: Map<string, Conversion> }>;
-    /** Counts the governance records that arrive: a run that read the city before one came looks again. */
     roleChanges: number;
-    /** Signing what waited for an office, one city after another. */
     signing: Promise<void>;
-    /** The cities whose signing is queued and not started. */
     readonly due: Set<string>;
-    /** The table of steps and what runs it (model.ts), once the identity side has asked for it (`model`). */
     model: UpgradeModel | undefined;
-    /** What the interface reads and does (guide.ts), made with the table. */
     guide: UpgradeGuideModel | undefined;
-    /** Provides the guide as model.upgrade, once the plugin that provides it is up. */
     show: ((guide: GuideApi) => void) | undefined;
-    /** The tables of a device with no data row, for as long as the page runs. */
     readonly tables: Map<string, Table>;
   } = {
     forOffice: new Map(),
@@ -276,11 +260,6 @@ export class UpgradeService extends Service {
       .catch((err: unknown) => this.own.debug(err));
   }
 
-  /**
-   * Opens what the person sealed for themself in V0.2 among `lines` (sealed-v02.ts) and keeps it in their own sealed
-   * records (me/box), one slot for whom they know and the names they gave, one for where they had written; a slot
-   * that already holds the same is not written again. Gives what was opened, the installs inside for the roster.
-   */
   async carryOwn(old: OldIdentity, lines: readonly Line[]): Promise<OpenedOwn> {
     const got = await openOwn(old, lines);
     const keys = this.ctx.get("keys");
@@ -296,10 +275,6 @@ export class UpgradeService extends Service {
     return got;
   }
 
-  /**
-   * The person's V0.2 records the city's host keeps for them (and those they
-   * refer to), as lines to verify; none when the host cannot be reached now.
-   */
   async fromHost(oldId: string): Promise<Line[]> {
     try {
       const res = await this.own.get(`/.well-known/pol-upgrade/v02/${oldId}`);
@@ -317,11 +292,6 @@ export class UpgradeService extends Service {
     }
   }
 
-  /**
-   * The garden V0.2's operator prepared for the person that V0.2 showed (prepared.ts), by owner: none when there is
-   * none, or the host has no word on it (a host before 2026-11-21); "unknown" when the host cannot be asked now or is
-   * still reading, so that the person's own root plot is not signed over it.
-   */
   async preparedFromHost(oldId: string): Promise<ReadonlyMap<string, Prepared> | "unknown"> {
     try {
       const res = await this.own.get(`/.well-known/pol-upgrade/prepared/${oldId}`);
@@ -336,13 +306,6 @@ export class UpgradeService extends Service {
     }
   }
 
-  /**
-   * V0.2's own verdicts, as the roster the city's host reads carries them:
-   * on each archive item, and which of the city's events it had deleted.
-   * Each is undefined when the host cannot be reached or has none. Without
-   * them, items someone else marked wait (they are "undecided"), and an
-   * event anyone deleted is left out.
-   */
   async verdictsFromHost(): Promise<{ items?: Map<string, ItemVerdict>; trashed?: Set<string>; sola?: Set<string> }> {
     try {
       const res = await this.own.get("/.well-known/pol-upgrade/items");
@@ -358,7 +321,6 @@ export class UpgradeService extends Service {
     }
   }
 
-  /** Signs the two-way link: the old key's statement naming this DID, inside a v02/from this DID signs. */
   async link(old: OldIdentity, cityDid: string): Promise<boolean> {
     const did = this.me();
     const held = await this.own.query({ by: did, type: FROM_TYPE, key: old.id });
@@ -395,21 +357,11 @@ export class UpgradeService extends Service {
     }
   }
 
-  /**
-   * Whether the city's host holds this old identity as linked, to which DID and by a v02/from of which key, and why
-   * not when it refused the link (a LinkRefusal code the page shows in its own words); undefined when the host
-   * cannot be reached now.
-   */
   async linkStatus(oldId: string): Promise<LinkAnswer | undefined> {
     const word = await this.linkWord(oldId);
     return word === "absent" ? undefined : word;
   }
 
-  /**
-   * Where an old identity went, asked before any did:zu is made for it (continuity.ts `choose`): the city's own word
-   * on its link, the v02/from headers its host holds that this key signed, and those this device has checked.
-   * `reached` is false when the city could not say all of it now.
-   */
   async find(cityDid: string, oldId: string, pub: string): Promise<Found> {
     const claims: string[] = [];
     let reached = false;
@@ -443,11 +395,6 @@ export class UpgradeService extends Service {
     return { verified, reached, claims, ...(linked ? { linked } : {}) };
   }
 
-  /**
-   * What the city knows of an old identity before anything is done: the name V0.2 knew, the roster's word, how many
-   * records wait to be signed again, the old short name, and whether it is linked already. Needs no identity on this
-   * device. Undefined when the city's host cannot be reached now, or has no upgrade to ask.
-   */
   async preview(oldId: string): Promise<Preview | undefined> {
     try {
       const res = await this.own.get(`/.well-known/pol-upgrade/person/${oldId}`);
@@ -477,17 +424,12 @@ export class UpgradeService extends Service {
     }
   }
 
-  /** The person on this device and the Zu key that signs here; undefined while no identity is unlocked. */
   who(): { did: string; pub: string } | undefined {
     const did = this.own.did();
     const pub = this.own.pub();
     return did === undefined || pub === undefined ? undefined : { did, pub };
   }
 
-  /**
-   * The old identities this device holds a v02/from for, signed by the person on it and written to the city, the
-   * earliest first: the ones they continue here.
-   */
   async ownLinks(cityDid: string): Promise<string[]> {
     const did = this.own.did();
     if (did === undefined) return [];
@@ -496,7 +438,6 @@ export class UpgradeService extends Service {
     return [...new Set(held.map((r) => r.header.key))];
   }
 
-  /** How this device's own v02/from for an old identity stands: none signed, signed and not delivered yet, or delivered. */
   async ownLink(cityDid: string, oldId: string): Promise<"none" | "unsent" | "sent"> {
     const did = this.own.did();
     if (did === undefined) return "none";
@@ -530,7 +471,6 @@ export class UpgradeService extends Service {
     return { view: view?.me === me ? view : undefined, held, latest: chain.at(-1)?.cid, asked };
   }
 
-  /** How the person stands in the city, for the old identity they continue; from what this device holds when the host cannot be reached. */
   async standing(cityDid: string, oldId: string): Promise<Standing> {
     const { view, held, asked } = await this.town(cityDid);
     const resident = view?.resident === true;
@@ -549,12 +489,6 @@ export class UpgradeService extends Service {
     };
   }
 
-  /**
-   * Signs the person's application to enter the city: a city/role join by them, after the chain's latest record, just
-   * as Passport signs one. Nothing is signed for someone who lives there, whose join waits for the city, or who left:
-   * the answer says which. A governance record needs the host's word, so with no way to the city this fails
-   * (RecordError "offline") and nothing is kept.
-   */
   async join(cityDid: string): Promise<"signed" | "resident" | "waiting" | "left"> {
     const me = this.me();
     for (let attempt = 0; ; attempt++) {
@@ -576,7 +510,6 @@ export class UpgradeService extends Service {
     }
   }
 
-  /** The name the person holds in the city by a garden/name of their own that the host has kept; undefined when they have none. */
   async nameOf(cityDid: string): Promise<string | undefined> {
     const did = this.own.did();
     if (did === undefined) return undefined;
@@ -584,11 +517,6 @@ export class UpgradeService extends Service {
     return mine.sort((a, b) => Number(BigInt(b.header.at) - BigInt(a.header.at)))[0]?.header.key;
   }
 
-  /**
-   * Who holds a name in the city now, as its host says (packages/garden host.ts, `pol-garden/name/<name>`): a DID,
-   * the stand-in `did:v02:<V0.2 id>` while the city keeps a V0.2 short name for someone it has not said continues
-   * them, or undefined when the name is free. Fails when the host cannot be reached.
-   */
   async holderOf(name: string): Promise<string | undefined> {
     try {
       const res = await this.own.get(`/.well-known/pol-garden/name/${encodeURIComponent(name)}`);
@@ -600,12 +528,6 @@ export class UpgradeService extends Service {
     }
   }
 
-  /**
-   * Takes a name in the city for the person: a garden/name at the name, with the V0.2 claim it comes from when it is
-   * their old short name (the body `carryOver` would sign). The host decides, first come first served, so its word is
-   * waited for: taken by someone else is "deny", a name it does not take is "bad", no way to the city is "offline"
-   * (RecordError), and nothing is kept then. False when the name is theirs already.
-   */
   async takeName(cityDid: string, name: string, from?: { readonly id: string; readonly at: number }): Promise<boolean> {
     const held = await this.own.query({ by: this.me(), type: NAME_TYPE, key: name });
     if (held.some((r) => r.header.to === cityDid && r.body !== undefined && !r.pending)) return false;
@@ -614,22 +536,14 @@ export class UpgradeService extends Service {
     return true;
   }
 
-  /** Every identity in V0.2's keyring on this origin; none when V0.2 left no keyring. */
   listOld(idb?: IDBFactory): Promise<OldEntry[]> {
     return listOld(idb);
   }
 
-  /** Reads the person's V0.2 app installs and removals out of their own V0.2 records. */
   oldApps(lines: Iterable<Line>, oldId: string): OldApps {
     return oldApps(lines, oldId);
   }
 
-  /**
-   * The table of steps of this device's upgrade in a city, and what runs it (model.ts): one for the service, made
-   * when the identity side first asks. The table is kept with ctx.data under this row's grant, so a reload goes on
-   * from where it stopped; with no data row it lasts as long as the page. With the table the row makes its guide
-   * (guide.ts) and provides it as model.upgrade, which its interface plugin draws the upgrade's page with (src/client).
-   */
   model(side: ModelSide): UpgradeModel {
     const w = this.w;
     if (w.model) {
@@ -697,34 +611,18 @@ export class UpgradeService extends Service {
     return w.model;
   }
 
-  /**
-   * The V0.2 city: this row's config, else the key of the v02/roster the
-   * city signed for itself. Undefined when there is neither, as for a city
-   * that was not upgraded from V0.2 (or whose roster this device has not read).
-   */
   async v02CityOf(cityDid: string): Promise<string | undefined> {
     if (this.config.v02City !== "") return this.config.v02City;
     const rosters = await this.own.query({ by: cityDid, type: ROSTER_TYPE });
     return rosters.find((r) => r.header.to === cityDid)?.header.key;
   }
 
-  /**
-   * Converts and signs the person's own V0.2 records among `lines`. Each line
-   * is verified first; records of others are read only to know what the
-   * person's refer to. Run again when more people have upgraded: what waited
-   * for them is written then, and what was written before is left alone. A
-   * grant or a follow waits for the person's office in the city (`forOffice`),
-   * and one an earlier run signed while they held none is signed again. With
-   * `names` false their name in the city (garden/name, from V0.2's id/handle)
-   * is not signed here: whoever asks takes it by the city's own word (`takeName`).
-   */
   async carryOver(
     oldId: string,
     cityDid: string,
     lines: readonly Line[],
     options: {
       readonly names?: boolean;
-      /** Told how many are signed of how many, as it goes: at the start, after each one waited for, after each batch. */
       readonly progress?: (signed: number, total: number) => void;
     } = {},
   ): Promise<Carried> {

@@ -23,7 +23,6 @@ export interface PageProps {
   readonly role: string;
   readonly run: Run;
   readonly owner: { readonly sub: string };
-  /** The event's public page for the person on this device, read from everything this device holds. */
   readonly view: PublicEventView | undefined;
 }
 

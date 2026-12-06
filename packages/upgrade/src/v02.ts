@@ -12,7 +12,6 @@ import {
   verify,
 } from "@pol/zu";
 
-/** The entry of a V0.2 record: what is signed. */
 export interface Entry {
   readonly v: number;
   readonly type: string;
@@ -33,19 +32,16 @@ export interface Proof {
   readonly proofValue?: unknown;
 }
 
-/** A V0.2 record as parsed from JSON. */
 export interface Rec {
   readonly e: Entry;
   readonly s?: string;
   readonly proof?: readonly Proof[];
 }
 
-/** V0.2's verdicts (src/lib/record.js `intrinsic`), and "unparseable" for text that is not JSON. */
 export type Verdict = "ok" | "malformed" | "badkey" | "signature" | "unparseable";
 
 export const INCEPTION = "id/inception";
 export const PRESENT = "id/present";
-/** Nesting V0.2 allows in one record (src/lib/record.js RECORD_DEPTH). */
 export const RECORD_DEPTH = 399;
 const MAX_DEPTH = 400;
 const B58_MAX = 128;
@@ -57,11 +53,6 @@ const ED25519_PREFIX = "did:key:z";
 
 export const isId = (text: unknown): text is string => typeof text === "string" && HEX64.test(text);
 
-/**
- * RFC 8785 as V0.2 writes it (src/lib/sign.js `jcs`): keys in UTF-16 code
- * unit order, which is what sort() does; numbers and strings as
- * JSON.stringify writes them; undefined members left out.
- */
 export function jcs(value: unknown): string {
   const canon = (v: unknown, depth: number): string => {
     if (depth > MAX_DEPTH) throw new RangeError(`jcs: nested deeper than ${MAX_DEPTH}`);
@@ -79,17 +70,14 @@ export function jcs(value: unknown): string {
   return canon(value, 0);
 }
 
-/** The id of a V0.2 entry: SHA-256 of its JCS bytes, as hex. */
 export function fingerprint(entry: unknown): string {
   return toHex(sha256(utf8(jcs(entry))));
 }
 
-/** The identity number that `key` (a did:key) has in V0.2: the id of its canonical inception record. */
 export function identityOf(key: string): string {
   return fingerprint({ v: 2, type: INCEPTION, by: null, key, deps: [], links: [], body: {}, at: 0 });
 }
 
-/** The 32 bytes of an Ed25519 did:key, or undefined when it is not one (src/lib/did.js `keyBytes`). */
 export function keyBytes(key: unknown): Uint8Array | undefined {
   if (typeof key !== "string" || !key.startsWith(ED25519_PREFIX) || key.length - ED25519_PREFIX.length > B58_MAX) return undefined;
   try {
@@ -112,7 +100,6 @@ function deeper(value: unknown, max: number): boolean {
   return false;
 }
 
-/** Parses one line of text; undefined when it is not JSON. */
 export function parse(text: string): unknown {
   try {
     const parsed: unknown = JSON.parse(text);
@@ -124,7 +111,6 @@ export function parse(text: string): unknown {
 
 const strs = (x: unknown): x is string[] => Array.isArray(x) && x.every((s) => typeof s === "string" && s.length <= 128);
 
-/** Version 3: the author's Data Integrity proof, whose verificationMethod ends in the entry's key (src/lib/sign.js `authorProof`). */
 export function authorProof(rec: Rec): Proof | undefined {
   const { e, proof } = rec;
   if (e?.v !== 3 || !Array.isArray(proof) || typeof e.key !== "string" || !e.key.startsWith("did:key:")) return undefined;
@@ -161,7 +147,6 @@ function opened(rec: Rec): boolean {
   }
 }
 
-/** V0.2's checks of one record by itself: its shape, its key and its signature (src/lib/record.js `intrinsic`). */
 export function intrinsic(value: unknown): Verdict {
   if (value === null || typeof value !== "object" || deeper(value, RECORD_DEPTH)) return "malformed";
   const rec = value as Rec;
@@ -206,7 +191,6 @@ export function intrinsic(value: unknown): Verdict {
   return "ok";
 }
 
-/** The canonical inception: time 0, no deps, no links, an empty body (src/lib/record.js `canonicalInception`). */
 export function canonicalInception(e: Entry): boolean {
   return (
     e.type === INCEPTION &&
@@ -221,20 +205,14 @@ export function canonicalInception(e: Entry): boolean {
   );
 }
 
-/** One verified V0.2 record, with the text it was read from. */
 export interface Signed {
-  /** The id: SHA-256 of JCS(e). */
   readonly id: string;
-  /** The record as it was kept, without the line break. */
   readonly raw: string;
   readonly rec: Rec;
-  /** The author's identity number: `by`, or for an inception the record's own id. */
   readonly author: string | null;
-  /** True when the signing key is the one the author's identity number comes from. */
   readonly ownKey: boolean;
 }
 
-/** Reads and verifies one kept line; a verdict when it does not hold. */
 export function read(raw: string): Signed | Exclude<Verdict, "ok"> {
   const value = parse(raw);
   if (value === undefined) return "unparseable";
@@ -246,13 +224,11 @@ export function read(raw: string): Signed | Exclude<Verdict, "ok"> {
   return { id, raw, rec, author, ownKey: author !== null && identityOf(rec.e.key) === author };
 }
 
-/** Signs a version 2 record, as V0.2 signs an inception or a statement made in person (src/lib/record.js `make2`). */
 export async function signV2(signer: Signer, entry: Entry): Promise<Rec> {
   const s = base64urlEncode(await signer.sign(utf8(jcs(entry))));
   return { e: entry, s };
 }
 
-/** Signs a version 3 record with a did:key verification method (src/lib/sign.js `diSeal`); for fixtures and tests. */
 export async function signV3(signer: Signer, entry: Entry): Promise<Rec> {
   const mk = signer.pub;
   const config = {

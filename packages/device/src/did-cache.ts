@@ -3,21 +3,15 @@ import { DidResolver, type DidStore, type KeptDid, RESOLVER_DEFAULTS } from "@po
 import { OpfsAuxClient, type OpfsAuxEnv } from "./opfs-aux.ts";
 import { mayKeepOpfs } from "./opfs-db.ts";
 
-/** The database that keeps this device's DID resolutions. */
 export const DID_DB = "pol-did";
 const STORE = "dids";
 const BY_TIME = "fetchedAt";
 const DROP_AFTER_MS = 30 * 24 * 60 * 60_000;
 
-/** The resolver's times, the store row's `did` field (ResolverOptions). */
 export interface DidCacheConfig {
-  /** How long a resolution is used without asking the directory again. Default 30 minutes; the hosts check at 5. */
   readonly ttlMs: number;
-  /** How old a resolution may be and still check a record's key when the directory cannot be reached. */
   readonly maxStaleMs: number;
-  /** The same, to check that a key is current (a login handed over from another device). */
   readonly maxStaleAuthMs: number;
-  /** How long one request to the directory may take. */
   readonly timeoutMs: number;
 }
 
@@ -35,7 +29,6 @@ const LIMITS: Record<keyof DidCacheConfig, readonly [min: number, max: number]> 
   timeoutMs: [100, 120_000],
 };
 
-/** Reads the `did` field: an object with any of the times, each an integer within its limits. */
 export const didCacheField: Field<DidCacheConfig> = (value) => {
   const raw = value ?? {};
   if (typeof raw !== "object" || Array.isArray(raw)) throw new ConfigIssue("must be an object");
@@ -71,10 +64,6 @@ function finished(tx: IDBTransaction): Promise<void> {
   });
 }
 
-/**
- * DID resolutions in IndexedDB, by DID. Opened when first used; what is put in one turn is written in one
- * transaction, so a page that reads a city's thousands of signers writes a few times, not thousands.
- */
 export class IndexedDidStore implements DidStore {
   private readonly name: string;
   private db: Promise<IDBDatabase> | undefined;
@@ -154,7 +143,6 @@ export class IndexedDidStore implements DidStore {
   }
 }
 
-/** OPFS WASM SQLite Worker-backed `DidStore` coalescing mutations per turn into single SQLite transactions. */
 export class OpfsDidStore implements DidStore {
   private readonly client: OpfsAuxClient;
   private readonly pending = new Map<string, KeptDid | null>();
@@ -213,13 +201,11 @@ export class OpfsDidStore implements DidStore {
   }
 }
 
-/** Options for `openDidStore`, allowing test injection of OPFS Worker and IndexedDB backends. */
 export interface OpenDidStoreOptions {
   readonly opfs?: OpfsAuxEnv | undefined;
   readonly indexedDb?: ((name: string) => DidStore & { close(): void }) | undefined;
 }
 
-/** Opens the persistent `DidStore` for `keep` ("auto", "opfs", "indexeddb", or "memory"), or `undefined` when ephemeral. */
 export function openDidStore(
   keep: string,
   name: string = DID_DB,
@@ -295,7 +281,6 @@ export function openDidStore(
   };
 }
 
-/** The device's resolver, as the store row is configured. A key not found is looked for again at once. */
 export function deviceResolver(
   config: {
     readonly directory: string;

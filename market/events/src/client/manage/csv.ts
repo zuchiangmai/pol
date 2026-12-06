@@ -36,7 +36,6 @@ function guestsCsv(t: T, e: Ev, name: (who: string) => string): string {
   return `\uFEFF${[head.map(cell), ...rows].map((row) => `${row.join(",")}\r\n`).join("")}`;
 }
 
-/** The guest list of the event at `key` as a CSV file, for its hosts alone. */
 export function exportGuests(
   t: T,
   snap: EventsSnap,

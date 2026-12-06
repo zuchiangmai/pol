@@ -51,7 +51,6 @@ interface UploadJob {
   tokens?: ZutalkToken[];
 }
 
-/** Validated runtime configuration for `@pol/svc-zutalk`. */
 export interface ZutalkServiceConfig {
   readonly server: string;
   readonly retryMs: number;
@@ -80,7 +79,6 @@ export interface ZutalkServiceConfig {
   readonly keepMs: number;
 }
 
-/** Options passed to `zutalkProvider`. */
 export interface ZutalkProviderOptions {
   readonly config: ZutalkServiceConfig;
   readonly storage: Storage;
@@ -88,9 +86,7 @@ export interface ZutalkProviderOptions {
   readonly sttKeys: KeyState;
   readonly aiKeys: KeyState;
   readonly hub?: CityServiceHub;
-  /** The money ledger; one in `<root>/zutalk/` when absent. */
   readonly ledger?: LedgerBook;
-  /** ZuTalk's meters in the city's quota ledger: its month of money, and its live captions and AI calls a day; in memory when absent. */
   readonly meters?: ZutalkMeters;
   is(asker: string | undefined, who: Who): boolean;
   maySignGrant(by: string, at: number): boolean;
@@ -104,7 +100,6 @@ function isValueMap(value: Value | undefined): value is ValueMap {
   return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Uint8Array) && !Cid.isCid(value);
 }
 
-/** Collects active `talk/grant` purses in `city` at `nowMs`, optionally filtered to `recipient`. */
 export function collectActiveGrants(
   storage: Storage,
   city: string,
@@ -158,7 +153,6 @@ export function collectActiveGrants(
   return out.sort((a, b) => a.until - b.until || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-/** Sums active `talk/grant` micro-dollars (`cents * 10_000`) granted to `recipient` in `city` at `nowMs`. */
 export function activeGrantMicrosFor(
   storage: Storage,
   city: string,
@@ -249,14 +243,12 @@ function safeKey(city: string): string {
   return encodeURIComponent(city);
 }
 
-/** ZuTalk's meters: `money` is kept by its own ledger (an adapter), `soniox` and `ai` count in the city's ledger. */
 export interface ZutalkMeters {
   readonly money: Meter;
   readonly soniox: Meter;
   readonly ai: Meter;
 }
 
-/** ZuTalk's money ledger of `city` in `<root>/zutalk/<city>-ledger.json`. */
 export function zutalkLedger(
   storage: Storage,
   city: string,
@@ -272,7 +264,6 @@ export function zutalkLedger(
   });
 }
 
-/** Builds the `zutalk` provider for `zu-svc`, exposing `idle()` for deterministic test draining. */
 export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle(): Promise<void> } {
   const { config, storage, city, sttKeys, aiKeys, is } = opts;
   const now = opts.now ?? Date.now;

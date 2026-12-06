@@ -47,7 +47,6 @@ function deviceHelpers(): PoapDevice {
   };
 }
 
-/** Registers the standalone `/poap` page, and the keepsake's parts on an event's strip, settings toolbox and guest detail. */
 export function apply(ctx: Context): void {
   const model: PoapModel = ctx["model.poap"];
   const rawDevice = deviceHelpers();

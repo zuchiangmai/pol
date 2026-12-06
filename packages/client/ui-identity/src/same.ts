@@ -17,7 +17,6 @@ const tId = domain("pol-identity");
 const DEFAULT_TIMEOUT_MS = 5000;
 const DEFAULT_POLL_MS = 300;
 
-/** Exported key material handed to another verified Pol city on the same device. */
 export interface ExportedHeld {
   readonly did: string;
   readonly secret: Uint8Array;
@@ -25,24 +24,20 @@ export interface ExportedHeld {
   readonly vault?: Uint8Array;
 }
 
-/** Minimal window opener contract used by `/login`. */
 export interface OpenerTarget {
   postMessage(message: unknown, targetOrigin: string): void;
 }
 
-/** Minimal popup window contract returned by `window.open`. */
 export interface PopupWindow extends OpenerTarget {
   readonly closed: boolean;
 }
 
-/** Incoming `MessageEvent` shape observed by same-device login state machines. */
 export interface IncomingMessage {
   readonly data: unknown;
   readonly origin: string;
   readonly source: unknown;
 }
 
-/** Subscribable window message bus. */
 export type ListenMessages = (handler: (event: IncomingMessage) => void) => () => void;
 
 interface VerifyCityEnv {
@@ -66,7 +61,6 @@ interface SameGiveEnv extends VerifyCityEnv {
   readonly exportHeld: (did: string) => Promise<ExportedHeld | undefined>;
 }
 
-/** Controller for `/login` on the city that already holds the person's identity. */
 export interface SameGiver {
   readonly asked: Source<Asked>;
   start(): () => void;
@@ -85,7 +79,6 @@ interface SameReceiveEnv extends VerifyCityEnv {
   readonly pollMs?: number;
 }
 
-/** Controller for `/receive/city` on the city where the person wants to sign in. */
 export interface SameReceiver {
   readonly state: Source<SameLogin>;
   readonly said: Source<string>;
@@ -123,7 +116,6 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Checks whether `origin` is a valid origin permitted for same-device login (`https:`, plus localhost HTTP in `dev`). */
 export function isAllowedLoginOrigin(origin: string, dev: boolean): boolean {
   let parsed: URL;
   try {
@@ -138,7 +130,6 @@ export function isAllowedLoginOrigin(origin: string, dev: boolean): boolean {
   return false;
 }
 
-/** Parses a city URL, domain, or handle entered by the person on `/receive/city`. */
 export function parseSameTarget(input: string, dev: boolean, devPort = ""): ParsedSameTarget | undefined {
   const raw = input.trim().replace(/^@+/, "");
   if (raw === "") return undefined;
@@ -167,7 +158,6 @@ export function parseSameTarget(input: string, dev: boolean, devPort = ""): Pars
   return { origin: candidate, host: normalized, hadScheme: false };
 }
 
-/** Verifies bidirectional correspondence between `${origin}/.well-known/pol-city` and PLC `#pol` (`type: "city"`). */
 export async function verifyCityAt(origin: string, env: VerifyCityEnv, signal?: AbortSignal): Promise<CityCheckResult> {
   if (!isAllowedLoginOrigin(origin, env.dev)) return { ok: false, why: "unverified" };
   const doFetch = env.fetch ?? fetch;
@@ -245,7 +235,6 @@ async function fetchLoginPageUrl(
   return { ok: false, unreachable: sawNetworkError };
 }
 
-/** State machine for `/login` when opened by another Pol city on the same device. */
 export function sameGiver(env: SameGiveEnv): SameGiver {
   const asked = cell<Asked>({ step: "opening" });
   let visit = 0;
@@ -375,7 +364,6 @@ export function sameGiver(env: SameGiveEnv): SameGiver {
   };
 }
 
-/** State machine for `/receive/city` to sign in via another Pol city already signed in on this browser. */
 export function sameReceiver(env: SameReceiveEnv): SameReceiver {
   const state = cell<SameLogin>({ step: "enter", busy: false });
   const said = cell("");

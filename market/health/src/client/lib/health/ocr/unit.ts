@@ -39,8 +39,6 @@ function unitKey(u: string): string {
 export const sameUnit = (a: string, b: string): boolean => unitKey(a) === unitKey(b);
 export const unitFits = (printed: string, units: readonly string[]): boolean => !printed.trim() || units.some((u) => sameUnit(printed, u));
 
-/** 预选的单位：印的单位和可选的对得上就用它；没印单位时只有一个可选的才用它。
-   只有一个可选单位但印的对不上（WBC 印 /µL，指标是 10*3/uL）就留空让用户点选：不换算直接存会差 1000 倍（数据流分析 2026-11-16） */
 export function pickUnit(units: readonly string[], printed: string | undefined): string | null {
   const p = (printed ?? "").trim();
   if (!p) return units.length === 1 ? (units[0] ?? null) : null;

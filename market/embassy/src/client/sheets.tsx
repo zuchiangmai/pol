@@ -22,7 +22,6 @@ import { APP_KEYS, acct, CITY_SVC, Face, KEYS, motionTitle, roles, SOCIAL_NAMES,
 import { QuotaGrantSheet, QuotaLimitSheet } from "./quota.tsx";
 import { freeAccounts } from "./social.tsx";
 
-/** A sheet the page has open, and what it is about. */
 export type Open =
   | { readonly kind: "invite" }
   | { readonly kind: "link"; readonly title: string; readonly url: string; readonly key: string; readonly note?: string }
@@ -78,7 +77,6 @@ export const terms = (t: T, inv: EmbassyInvite): string =>
       ? t("Revoked")
       : t("Not used yet", { $ctx: "Invite link status: nobody has joined with it yet" });
 
-/** An invitation opened now, its link shown at once; one at a time. */
 export async function openInvite(
   s: Pick<SheetProps, "props" | "c" | "cityHandle" | "t" | "open">,
   busy: { current: boolean },
@@ -100,14 +98,12 @@ export async function openInvite(
   }
 }
 
-/** An invitation's link again: only on the device that opened it, where its secret is kept. */
 export async function showInvite(s: Pick<SheetProps, "props" | "c" | "cityHandle" | "t" | "open">, inv: EmbassyInvite): Promise<void> {
   const code = await s.props.codeOf(inv);
   if (!code) return s.props.toast(s.t("This link isn’t saved on this device."), true);
   s.open({ kind: "link", title: s.t("Invite link"), url: inviteLink(s.props.origin(), s.c.id, code, s.cityHandle), key: inv.key });
 }
 
-/** The person's offices in a city, as the switcher and the city's sheet say them. */
 export const roleOf = (t: T, c: EmbassyCity, me: string): string =>
   fmt.list([
     ...(isSteward(c, me) ? [t("Coordinator")] : []),
@@ -208,7 +204,6 @@ const SENT = (t: T): string => t("Sent to this city · public");
 const GONE = (t: T, name: string): string =>
   t("{name} will no longer be a resident. Their offices end and their handle is released. They can apply to join again.", { name });
 
-/** A person's few facts, looked at before a nomination or an appointment: since when, how they came in, their offices, how many came in under them. */
 export function Facts({
   t,
   names,
@@ -1594,7 +1589,6 @@ function SocialEntitySheet(s: SheetProps & { readonly entityKey?: string; readon
   );
 }
 
-/** The sheet the page has open, if any. */
 export function Sheets({ sheet, state, ...s }: SheetProps & { readonly sheet: Open | null; readonly state: Embassy }): ReactNode {
   if (!sheet) return null;
   switch (sheet.kind) {

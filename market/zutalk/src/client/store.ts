@@ -12,7 +12,6 @@ export interface ZutalkUiState {
   lanes: CaptionLanes;
 }
 
-/** Creates a per-registration dsh store for ZutalkPage. */
 export const zutalkStore = () =>
   defineStore({
     init: (): ZutalkUiState => ({
@@ -49,7 +48,6 @@ export const zutalkStore = () =>
     },
   });
 
-/** Store props injected into ZutalkPage by `ctx.slots.register`. */
 export interface ZutalkStoreProps {
   readonly useStore: SourceHook<ZutalkUiState>;
   readonly actions: {

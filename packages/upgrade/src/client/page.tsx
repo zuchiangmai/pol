@@ -39,7 +39,6 @@ export function Page({ title, back, mark, renderFactorySlot, children }: PagePro
   );
 }
 
-/** The class and place of something that comes in after what is before it on its screen: the `i`-th. */
 export function enter(i: number, className = ""): { className: string; style: CSSProperties } {
   return { className: className === "" ? "upg-in" : `${className} upg-in`, style: { "--upg-i": i } as CSSProperties };
 }

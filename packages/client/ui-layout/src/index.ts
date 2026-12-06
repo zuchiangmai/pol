@@ -32,26 +32,14 @@ export interface Drawn {
 
 import { APP_PAGE, MISSING_PAGE, OPENING_PAGE } from "@pol/contract/routes";
 
-/** The entry of `main` that says no page answers an address (packages/client/ui-notes). */
-/** The entry of `main` that draws an installed app with no page of its own in `main`: its data tree (packages/ui pages). */
 export { APP_PAGE, MISSING_PAGE, OPENING_PAGE };
 
-/** A page's addresses, as the page registers them (layout.page). */
 export interface PageSpec {
-  /** The page's key: which entry of `main` it is (dsh's panel id). */
   readonly key: string;
-  /** The addresses that are this page and nothing more ("/settings"); with a slash at the end it is the same address. */
   readonly exact?: readonly string[];
-  /** The starts of the addresses that lead to this page ("/settings/"): what follows is the page's own (`rest`). */
   readonly prefixes?: readonly string[];
-  /** The page's name at a path, for the tab and for screen readers; undefined: the city's own name. */
   readonly title: (path: string) => string | undefined;
-  /** Whether the page is drawn wide. */
   readonly wide?: boolean;
-  /**
-   * Which entries of `main` draw the page at an address, the first one registered drawing it; by default the entry
-   * under the page's own key, given what follows the page's address. A page drawn by another plugin's view names it.
-   */
   readonly draws?: (at: PanelInfo) => readonly Drawn[];
 }
 
@@ -70,16 +58,12 @@ function appSub(rest: string): string {
 }
 
 export interface GoOptions {
-  /** The address takes the place of the one shown, in the same history entry: not a move, the page stays as it is drawn. */
   readonly replace?: boolean;
 }
 
 export interface LayoutConfig {
-  /** The start of the shown city's page addresses ("/zuchiangmai.com"); empty for the page's own city (place.ts shownCity). */
   readonly prefix: string;
-  /** Whether this layout runs in a standalone single-app profile where unregistered shell addresses reload into `/` (`profiles.health`). */
   readonly standalone?: boolean;
-  /** Fallback site display name for standalone profiles without `ui-city` when the page head has no `og:site_name`. */
   readonly siteName?: string;
 }
 
@@ -153,7 +137,6 @@ export class LayoutService extends Service {
   private readonly m: {
     prefix: string;
     readonly standalone: boolean;
-    /** The registered pages, in the order they came. */
     readonly pages: PageSpec[];
     readonly catalogs: Set<Source<ReadonlyMap<string, KnownListing>>>;
     readonly listeners: Set<() => void>;

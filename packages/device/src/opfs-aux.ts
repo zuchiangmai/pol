@@ -22,7 +22,6 @@ import {
 } from "./sqlite-aux.ts";
 import { isPermanentOpfsError } from "./wasm-sqlite.ts";
 
-/** Message sent from the main thread to the auxiliary OPFS SQLite Worker. */
 export type AuxWorkerRequest =
   | { readonly kind: "init"; readonly init: AuxInit }
   | { readonly kind: "rpc"; readonly id: number; readonly op: AuxOp; readonly args: readonly unknown[] }
@@ -37,7 +36,6 @@ export type AuxWorkerResponse =
   | { readonly kind: "reply"; readonly id: number; readonly ok: false; readonly message: string }
   | { readonly kind: "closed" };
 
-/** Cross-tab BroadcastChannel message coordinating leader election and follower RPCs for auxiliary OPFS stores. */
 export type AuxBusMessage =
   | {
       readonly kind: "follower-req";
@@ -65,7 +63,6 @@ export type AuxBusMessage =
   | { readonly kind: "starting" }
   | { readonly kind: "failed"; readonly message: string };
 
-/** Minimal Worker handle interface for auxiliary OPFS SQLite Workers. */
 export interface AuxWorkerLike {
   postMessage(message: AuxWorkerRequest): void;
   onmessage: ((event: MessageEvent<AuxWorkerResponse>) => void) | null;
@@ -73,19 +70,16 @@ export interface AuxWorkerLike {
   terminate(): void;
 }
 
-/** Worker global scope shape consumed by `serveAux`. */
 export interface AuxWorkerScopeLike {
   postMessage(message: AuxWorkerResponse, transfer?: Transferable[]): void;
   onmessage: ((event: MessageEvent<AuxWorkerRequest>) => void) | null;
 }
 
-/** Opened auxiliary SQLite store paired with its VFS release callback. */
 export interface OpenedAuxStore {
   readonly store: SqliteAuxStore;
   release(): void;
 }
 
-/** Dependencies injected into `serveAux` inside a dedicated Worker or test harness. */
 export interface ServeAuxDeps {
   open(init: AuxInit): Promise<OpenedAuxStore>;
   idb(): IDBFactory | undefined;
@@ -94,7 +88,6 @@ export interface ServeAuxDeps {
 
 const errorMessageOf = (err: unknown): string => (err instanceof Error ? `${err.name}: ${err.message}` : String(err));
 
-/** Attaches the auxiliary OPFS SQLite initialization, migration, RPC, and teardown loop to `scope`. */
 export function serveAux(scope: AuxWorkerScopeLike, deps: ServeAuxDeps): void {
   let opened: OpenedAuxStore | undefined;
   let started = false;
@@ -163,7 +156,6 @@ export function serveAux(scope: AuxWorkerScopeLike, deps: ServeAuxDeps): void {
   };
 }
 
-/** Browser capabilities and timing overrides injected into `OpfsAuxClient` for multi-tab and fallback testing. */
 export interface OpfsAuxEnv {
   readonly locks?: OpfsLockManagerLike | undefined;
   readonly createWorker?: (() => AuxWorkerLike) | undefined;
@@ -191,7 +183,6 @@ interface PendingAuxRpc {
 
 type Phase = "electing" | "leader" | "follower" | "suspended" | "closed";
 
-/** Multi-tab Web Locks leader-elected client driving `opfs-aux.worker.ts` with BroadcastChannel follower RPC and bfcache suspend. */
 export class OpfsAuxClient {
   private readonly init: AuxInit;
   private readonly clientId: string;
@@ -287,17 +278,14 @@ export class OpfsAuxClient {
     this.started.catch(() => undefined);
   }
 
-  /** Opens a sibling BroadcastChannel using the same environment factory as the bus channel. */
   openChannel(name: string): OpfsChannelLike | undefined {
     return this.makeChannelFn(name);
   }
 
-  /** Resolves once the leader Worker or follower bus connection is ready; rejects if neither can start. */
   ready(): Promise<void> {
     return this.started;
   }
 
-  /** True when this tab owns the active Worker for `dbName`. */
   leads(): boolean {
     return this.leaderWorker !== undefined;
   }
@@ -604,7 +592,6 @@ export class OpfsAuxClient {
     });
   }
 
-  /** Executes `op` on the leader Worker directly or via cross-tab BroadcastChannel RPC. */
   async call<T>(op: AuxOp, ...args: unknown[]): Promise<T> {
     await this.started;
     if (this.isClosed()) throw new Error(`OPFS store ${this.init.dbName} is closed`);
@@ -697,7 +684,6 @@ export class OpfsAuxClient {
     });
   }
 
-  /** Flushes and closes the Worker VFS before releasing the Web Lock. */
   closeAsync(): Promise<void> {
     if (this.closingWorker) return this.closingWorker;
     this.phase = "closed";
@@ -723,13 +709,11 @@ export class OpfsAuxClient {
     return this.closingWorker;
   }
 
-  /** Initiates asynchronous teardown of the Worker, channels, and Web Lock. */
   close(): void {
     void this.closeAsync();
   }
 }
 
-/** Ephemeral in-memory `KeyringKv` implementation. */
 export class MemoryKeyringKv implements KeyringKv {
   private readonly map = new Map<string, Uint8Array>();
 
@@ -773,12 +757,10 @@ function idbTx(tx: IDBTransaction): Promise<void> {
   });
 }
 
-/** Options configuring `IndexedKeyringKv` fallback behavior. */
 export interface IndexedKeyringOptions {
   readonly dirtyOnWrite?: boolean | undefined;
 }
 
-/** IndexedDB `KeyringKv` fallback reading and writing the legacy `"pol"` `"keys"` object store. */
 export class IndexedKeyringKv implements KeyringKv {
   private readonly idb: IDBFactory;
   private readonly dbName: string;
@@ -946,7 +928,6 @@ export class IndexedKeyringKv implements KeyringKv {
     await done;
   }
 
-  /** Atomically reads and clears dirty degraded entries from IndexedDB if `idb_dirty === "1"`, returning normalized OPFS entries. */
   async takeDirtyIfPresent(): Promise<readonly (readonly [string, Uint8Array])[] | undefined> {
     const db = await this.getExistingDb();
     if (!db) return undefined;
@@ -973,7 +954,6 @@ export class IndexedKeyringKv implements KeyringKv {
     return normalized;
   }
 
-  /** Applies an incremental OPFS mutation to the IndexedDB mirror unless `idb_dirty === "1"` marks newer degraded writes. */
   async mirrorMutation(puts: readonly (readonly [string, Uint8Array])[], deletes: readonly string[]): Promise<{ readonly dirty: boolean }> {
     if (puts.length === 0 && deletes.length === 0) return { dirty: false };
     const db = puts.length > 0 ? await this.getDb() : await this.getExistingDb();
@@ -1007,7 +987,6 @@ export class IndexedKeyringKv implements KeyringKv {
   }
 }
 
-/** OPFS WASM SQLite Worker-backed `KeyringKv` (`pol-keys`). */
 export class OpfsKeyringKv implements KeyringKv {
   private readonly client: OpfsAuxClient;
 
@@ -1047,7 +1026,6 @@ export class OpfsKeyringKv implements KeyringKv {
     );
   }
 
-  /** Atomically replaces all OPFS keyring rows with `entries`. */
   replace(entries: readonly (readonly [string, Uint8Array])[]): Promise<void> {
     return this.client.call(
       "keys.replace",
@@ -1064,7 +1042,6 @@ export class OpfsKeyringKv implements KeyringKv {
   }
 }
 
-/** Options for opening the device's `KeyringKv`. */
 export interface OpenKeyringOptions {
   readonly opfs?: OpfsAuxEnv | undefined;
   readonly idb?: IDBFactory | undefined;

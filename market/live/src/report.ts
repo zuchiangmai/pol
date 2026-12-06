@@ -7,7 +7,6 @@ const SMALL_ROOM_MIN = 8;
 
 const byRank = (a: Thought, b: Thought): number => b.ups - a.ups || a.at - b.at || (a.id < b.id ? -1 : 1);
 
-/** Compiles an event's thoughts and moderator summary into a deterministic `LivePackFile`. */
 export function buildLivePack(e: LiveEvent, thoughts: readonly Thought[], view: ViewDoc | null, archivedAt: number): LivePackFile {
   const open = thoughts.filter((x) => x.state === "open");
   const sortedQuotes: LivePackQuote[] = [...open].sort(byTime).map((x) => ({
@@ -72,7 +71,6 @@ export function buildLivePack(e: LiveEvent, thoughts: readonly Thought[], view: 
   };
 }
 
-/** Builds a `LiveReportBody` from a compiled pack and its stored CID blob reference. */
 export function reportBodyFromPack(
   pack: LivePackFile,
   title: string,
@@ -108,7 +106,6 @@ export function reportBodyFromPack(
   };
 }
 
-/** Builds a prompt asking `svc.ai` for a concise one-sentence Archive description grounded in the room's pack. */
 export function aboutPrompt(eventTitle: string, pack: LivePackFile): { readonly role: string; readonly content: string }[] {
   const quotesById = new Map(pack.quotes.map((q) => [q.id, q]));
   const lines = [`Event: ${eventTitle || "Untitled"}`, `Participation: ${pack.people} people, ${pack.says} thoughts`];
@@ -133,7 +130,6 @@ export function aboutPrompt(eventTitle: string, pack: LivePackFile): { readonly 
   ];
 }
 
-/** Normalizes a single-line description returned by `svc.ai`. */
 export function cleanAbout(raw: string): string {
   const first =
     raw
@@ -147,7 +143,6 @@ export function cleanAbout(raw: string): string {
     .slice(0, 200);
 }
 
-/** Encodes the pack with its reply and moderation metadata. */
 export function livePackBytes(pack: LivePackFile): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(pack));
 }

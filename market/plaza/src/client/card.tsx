@@ -8,7 +8,6 @@ import { rulesOf } from "./rules.ts";
 import { under, wall, wallFmt, whenOf } from "./when.ts";
 import "./card.css";
 
-/** What the plaza's widgets on the home read: the showcase and the minute. */
 export interface PlazaCardFace {
   readonly hooks: { readonly plaza: Source<Plaza>; readonly now: Source<number> };
 }
@@ -17,7 +16,6 @@ type Props = EntryProps<"desk.widget", PlazaCardFace, never, "plaza">;
 type T = Props["t"];
 type UseFile = Props["useFile"];
 
-/** One event the card says, with the picture it leads with when the showcase has one. */
 export interface CardItem {
   readonly event: PlazaEvent;
   readonly photo?: ShowcasePhoto;
@@ -29,10 +27,6 @@ const FLASH_ITEMS = 12;
 const FLASH_PHOTOS = 2;
 const FLASH_NOTES = 1;
 
-/**
- * What the card says when the showcase has no picture, first to last: the events the showcase leads with (those a
- * curator pinned first), then the events coming, soonest first; each event once, three at most.
- */
 export function cardItems(
   events: readonly ShowcaseEvent[],
   config: PlazaConfig,
@@ -48,30 +42,19 @@ export function cardItems(
   return items.slice(0, CARD_ITEMS);
 }
 
-/**
- * The slides of 时刻, first to last: the showcase's events that have a picture, those it leads with (pinned first)
- * before the rest in the plaza's order; six at most.
- */
 export function momentSlides(events: readonly ShowcaseEvent[], config: PlazaConfig, now: number): readonly ShowcaseEvent[] {
   const { heroes, scenes } = splitShowcase(events, rulesOf(config), now);
   return [...heroes, ...scenes].filter((event) => event.photos.length > 0).slice(0, MOMENT_SLIDES);
 }
 
-/** One thing 活动的瞬间 shows from an event: a photo someone took there, or a note someone left. */
 export type FlashItem = {
   readonly key: string;
   readonly event: ShowcaseEvent;
-  /** Who shared it, "" when the plaza does not know. */
   readonly who: string;
 } & ({ readonly kind: "photo"; readonly photo: ShowcasePhoto } | { readonly kind: "note"; readonly text: string });
 
 const begun = (event: ShowcaseEvent, now: number): boolean => event.start <= now || event.state === "live" || event.state === "ended";
 
-/**
- * What 活动的瞬间 shows, newest event first: from each event the plaza shows that has begun, its first two photos
- * taken there and the first note left on it, a note between the photos; twelve at most. Event and deck covers are
- * not photos taken there.
- */
 export function flashItems(events: readonly ShowcaseEvent[], now: number): readonly FlashItem[] {
   const recent = events.filter((event) => event.shown && begun(event, now)).sort((a, b) => b.start - a.start || (a.id < b.id ? -1 : 1));
   const out: FlashItem[] = [];
@@ -180,7 +163,6 @@ function Moments({
   );
 }
 
-/** 时刻: the plaza's events with their pictures, one slide at a time; with none, the events coming. */
 export function PlazaCard({ size, mark, name, usePlaza, useNow, useFile, t }: Props): ReactNode {
   const events = usePlaza((plaza) => plaza.events);
   const config = usePlaza((plaza) => plaza.config);
@@ -230,7 +212,6 @@ function FlashPhoto({ photo, useFile }: { readonly photo: ShowcasePhoto; readonl
   return <span className="pz-w-fl-pic">{src ? <img src={src} alt="" loading="lazy" draggable={false} /> : null}</span>;
 }
 
-/** 活动的瞬间: photos people took at recent events and notes they left there, side by side. */
 export function PlazaFlash({ mark, name, usePlaza, useNow, useFile, t }: Props): ReactNode {
   const events = usePlaza((plaza) => plaza.events);
   const loaded = usePlaza((plaza) => plaza.loaded !== false);

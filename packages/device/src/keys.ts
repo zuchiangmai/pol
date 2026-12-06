@@ -41,26 +41,15 @@ declare module "cordis" {
 }
 
 export interface KeyServiceConfig {
-  /** Record types that need the person's confirmation each time. */
   readonly sensitive: readonly string[];
 }
 
-/**
- * What the dialog shows for one signature: a heading, label and value rows,
- * and the word on the yes button. Without it the dialog says which plugin asks
- * for which record type.
- */
 export interface Prompt {
   readonly title: string;
   readonly rows: readonly (readonly [label: string, value: string])[];
   readonly yes: string;
 }
 
-/**
- * How one record type reads in the dialog, written once by the plugin that
- * owns the type. It is given the record about to be signed and its body, so
- * what the person reads is what they sign. It throws when it cannot say.
- */
 export type Form = (record: RecordInput, body: ValueMap | undefined) => Prompt;
 
 export interface ConfirmRequest {
@@ -74,7 +63,6 @@ export interface Confirmer {
   confirm(request: ConfirmRequest): Promise<boolean>;
 }
 
-/** One signature, as the settings page lists it. */
 export interface SignedEntry {
   readonly plugin: string;
   readonly type: string;
@@ -326,7 +314,6 @@ export class KeyService extends Service implements AppFacing, AppKeys {
   }
 }
 
-/** Creates a `KeyService` class bound to an already-opened `KeyringKv` that closes with the `keys` service fiber. */
 export function keyServiceWithKeyring(keyring: KeyringKv, onAdopted?: () => void): typeof KeyService {
   return class extends KeyService {
     constructor(ctx: Context, config: KeyServiceConfig) {

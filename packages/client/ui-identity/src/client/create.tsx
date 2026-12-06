@@ -11,17 +11,12 @@ export interface CreateFace extends Chrome, Net {
   readonly hooks: {
     readonly person: Source<Person | undefined>;
     readonly ready: Source<boolean>;
-    /** The name a reserved visa held here keeps for the person; empty when none does. It is taken as it is. */
     readonly reserved: Source<string>;
-    /** The name on the card of the reserved visa's garden; empty when it has none. */
     readonly reservedCard: Source<string>;
   } & NetHooks;
-  /** Whether a handle has the form of one (2 to 32: lower-case letters, digits, -). */
   readonly isHandle: (name: string) => boolean;
   readonly check: (name: string, adding?: boolean) => Promise<NameCheck>;
-  /** Makes the identity and takes the name; where to go next. Rejects with a MakeFailure. */
   readonly make: (name: string, progress?: (phase: MakePhase) => void, adding?: boolean, nickname?: string) => Promise<string>;
-  /** Moves into the newly created identity's space (reloading on a browser when switching accounts). */
   readonly enter?: (address: string) => void;
 }
 

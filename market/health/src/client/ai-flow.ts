@@ -7,7 +7,6 @@ import { type Check, PHALA } from "./lib/ai/trust.ts";
 import { turnImg } from "./lib/ai/turn.ts";
 import type { Img } from "./lib/health/ocr/types.ts";
 
-/** Tokens and cost spent in a month, counted on this device. */
 export interface AiUsage {
   month: string;
   prompt: number;
@@ -16,38 +15,27 @@ export interface AiUsage {
   calls: number;
 }
 
-/** Which step of verifying a key failed. */
 export type VerifyStep = "channel" | "call" | "receipt";
-/** What verifying a key found. */
 export type VerifyResult =
   | { ok: true; info: ChannelInfo }
   | { ok: false; step: VerifyStep; code: AiFailCode | "receipt"; detail: string; checks: Check[] }
   | { ok: false; step: "save"; code: "save"; detail: string; checks: Check[] };
 
-/** A page to recognize: an image, or the text of a PDF page. */
 export type ReadPage = { img: Img } | { text: string };
 
-/** AI for the page: settings, the key, verified calls. */
 export interface AiService {
   client: Pick<AiClient, "channel" | "last" | "close">;
   key(): Promise<{ key: string; model: string } | null>;
-  /** Verifies the service and the key with a real encrypted call and its receipt; saves the key only if all pass. */
   saveKey(key: string, onStep?: (s: VerifyStep) => void): Promise<VerifyResult>;
   removeKey(): Promise<void>;
-  /** The person's own key, else the shared limit this version ships, else null. */
   usable(): Promise<{ key: string; model: string; shared?: true } | null>;
-  /** Whether this version ships a shared limit. */
   hasShared(): Promise<boolean>;
-  /** One verified call; a reply whose receipt fails throws, so nothing unverified is used. */
   call(
     req: CallRequest,
     o?: { onDelta?: (d: Delta) => void; onStep?: (s: Step) => void; signal?: AbortSignal },
   ): Promise<{ turn: Turn; receipt: Receipt }>;
-  /** Reads a report's pages through the verified channel. */
   read(pages: readonly ReadPage[], o?: { signal?: AbortSignal; onSending?: () => void; onStep?: (s: Step) => void }): Promise<Extracted>;
-  /** Has the verified model name report rows from their candidates; each answer is a candidate code or null. */
   map(asks: readonly MapAsk[], report: readonly string[], o?: { signal?: AbortSignal }): Promise<(string | null)[]>;
-  /** A focused yes or no check of each proposed code against its row, through the verified call. */
   check(asks: readonly CheckAsk[], o?: { signal?: AbortSignal }): Promise<boolean[]>;
   usage(): Promise<AiUsage>;
 }

@@ -166,10 +166,6 @@ default:Boolean(f&1),desk:Boolean(f&2),for:a,services:sv,
 }));\n`;
 }
 
-/**
- * Generates `virtual:pol-shipped` directly from `market/*` sources at build and dev time so the browser boots with an
- * in-memory built-in app catalogue and zero `/market/` HTTP requests.
- */
 function shippedCatalog(): Plugin {
   let devCounter = 0;
   return {

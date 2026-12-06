@@ -84,7 +84,6 @@ export interface PassportFoldView {
   readonly inviteAuthors: ReadonlyMap<string, { readonly city: string; readonly by: string }>;
   readonly siteNames: ReadonlyMap<string, string>;
   readonly handles: ReadonlyMap<string, string>;
-  /** Each city's reserved visas, by the city's DID. */
   readonly seats: ReadonlyMap<string, Seats>;
 }
 
@@ -198,7 +197,6 @@ function retractState(state: PassportFoldState, path: RecordPath): PassportFoldS
   return { roles, invitesAll, invitesLatest, cityCards, siteCards, v02Links, gardenNames, seatClaims };
 }
 
-/** Pure order-invariant fold unit over all record families read by the passport booklet. */
 export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView> {
   return {
     key: "passport.booklet",

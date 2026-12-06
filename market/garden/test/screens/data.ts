@@ -1,4 +1,3 @@
-/** A picture of a page, as a draft keeps one before it is published: a data: URL. */
 export const PNG = "data:image/png;base64,iVBORw0KGgo=";
 export const PHOTO = `bafkrei${"a".repeat(52)}`;
 export const ORIG = `bafkrei${"b".repeat(52)}`;
@@ -8,7 +7,6 @@ export const ME = "did:zu:ada0000000000000000000000000000000";
 export const CITY = "did:zu:city000000000000000000000000000000";
 export const AT = Date.UTC(2026, 10, 18, 9, 30);
 
-/** The address a test gives every file: the same whether the view reads its bytes or the device shows it. */
 export const fileUrl = (cid: string): string => `blob:${cid}`;
 
 type Run = { text: string; bold?: true; italic?: true; strike?: true; code?: true; href?: string };
@@ -117,7 +115,6 @@ export const SITE_PAGES: Record<string, { title: string; blocks: Block[] }> = {
   farm: PAGES.farm as { title: string; blocks: Block[] },
 };
 
-/** The site as the person published it. */
 export const SITE = {
   id: "bafyreiversion0000000000000000000000000000000000000000",
   at: AT,
@@ -142,10 +139,8 @@ export const SITE = {
   pending: false,
 };
 
-/** The draft once published: the same pages, the pictures by the names the file service gave them. */
 export const PUBLISHED_DRAFT = { ...DRAFT, pages: SITE_PAGES, style: SITE_STYLE, rev: 4, pubRev: 4, based: SITE.id };
 
-/** The versions the history sheet lists, newest first. */
 export const VERSIONS = [
   { id: SITE.id, at: AT, kind: "garden" as const, off: false, title: "阿达" },
   { id: "bafyreioff00000000000000000000000000000000000000000000", at: AT - 86_400_000, kind: "garden" as const, off: true, title: "" },

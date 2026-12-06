@@ -1,6 +1,5 @@
 import type { Db } from "./engine.ts";
 
-/** A recorded value as the assistant's tools see it, with the global identity an answer cites it by. */
 export interface ObsHit {
   code: string;
   name: string;
@@ -9,13 +8,9 @@ export interface ObsHit {
   tz_min: number;
   value: number | string | null;
   corrected: boolean;
-  /** The comparator a censored result was printed with (`<0.5` is stored as 0.5) */
   cmp?: "<" | ">" | "<=" | ">=";
-  /** The reference range as the report printed it, in `ref_unit` */
   ref?: string;
-  /** The unit the report printed the value and range in, when it differs from `unit` */
   ref_unit?: string;
-  /** H or L as the report printed it */
   flag?: "H" | "L";
   connector: string;
   external_id: string;
@@ -23,7 +18,6 @@ export interface ObsHit {
   import: string;
 }
 
-/** A report whose text matches, with a short passage around the match. */
 export interface ReportHit {
   import: string;
   name: string;
@@ -32,7 +26,6 @@ export interface ReportHit {
   line: number;
 }
 
-/** Lines of a report's text, numbered from 1. */
 export interface ReportLines {
   import: string;
   name: string;
@@ -69,10 +62,6 @@ function printed(detail: unknown, unit: string, corrected: boolean): Pick<ObsHit
 const esc = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 const num = (v: unknown) => Number(v);
 
-/**
- * The metrics whose name, code or a learned alias contains one of the words, or whose code is one of `codes` (what
- * the words name in the lexicon), most recorded first; no words and no codes: the most recorded.
- */
 export function findMetrics(
   db: Db,
   words: readonly string[],
@@ -108,13 +97,6 @@ export function findMetrics(
     .map((r) => ({ ...r, n: num(r.n) }));
 }
 
-/**
- * Recorded values of the given metrics in [from, to), newest first, at most `perCode` of each metric so that one
- * metric recorded every day cannot crowd out another (the current value of each point),
- * with what the report printed beside a value: its comparator, reference range and flag. Text results (阴性, 1+) are
- * included when they are report results (LOINC or a metric made from a report); waveform pointers and other text
- * values, such as profile fields and reproductive records imported from a phone, are not.
- */
 export function observations(db: Db, codes: readonly string[], from: number, to: number, perCode = 60): ObsHit[] {
   const list = [...new Set(codes)].slice(0, 20);
   if (!list.length) return [];
@@ -141,10 +123,6 @@ function reportAt(db: Db, importId: number): number {
   return num(db.all<{ t: number | null }>("SELECT min(start_ms) AS t FROM observation WHERE import_id = ?", [importId])[0]?.t ?? 0);
 }
 
-/**
- * Reports whose text contains the phrase. Three characters or more use the trigram index; shorter (two-character
- * Chinese words such as 血糖) fall back to LIKE, since a trigram MATCH of under three characters finds nothing.
- */
 export function searchReports(db: Db, phrase: string, limit = 8): ReportHit[] {
   const q = phrase.trim().slice(0, 100);
   if (!q) return [];
@@ -184,7 +162,6 @@ export function searchReports(db: Db, phrase: string, limit = 8): ReportHit[] {
   return out;
 }
 
-/** Lines [from, from + count) of a confirmed report's text, or null when there is no such report. */
 export function readReport(db: Db, uid: string, from = 1, count = 60): ReportLines | null {
   const imp = db.all<{ id: number; name: string }>(
     "SELECT i.id, s.name FROM import i JOIN source s ON s.id = i.source_id WHERE i.uid = ? AND i.status = 'done'",
@@ -204,7 +181,6 @@ export function readReport(db: Db, uid: string, from = 1, count = 60): ReportLin
   };
 }
 
-/** Confirmed reports, newest first: what the assistant can read. */
 export function listReports(db: Db, limit = 30): { import: string; name: string; at: number; lines: number }[] {
   return db
     .all<{ id: number; uid: string; name: string; text: string }>(

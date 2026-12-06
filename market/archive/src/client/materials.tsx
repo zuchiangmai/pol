@@ -16,7 +16,6 @@ import { Pic, PlusIcon } from "./parts.tsx";
 import { type TidyApi, TidyFooter } from "./tidy.tsx";
 import "./archive.css";
 
-/** What the block's registration hands it (index.ts): the archive, preferences, names, and in-place intake actions. */
 export interface MaterialsFace {
   readonly hooks: {
     readonly archive: Source<Archive>;
@@ -32,7 +31,6 @@ export interface MaterialsFace {
   readonly firstPage: ArchiveFace["firstPage"];
 }
 
-/** What each of the event's places hands archive's parts: the face, and the event, phase, surface and role it is drawn for. */
 export type MaterialsProps = MainProps<MaterialsFace, "archive"> & EventSlotOwner;
 
 const chanOf = (w: Archive, sub: string): Chan | undefined =>
@@ -199,18 +197,12 @@ const onStrip = ({ phase, surface }: MaterialsProps): boolean =>
   (phase === "day" && (surface === "public" || surface === "live" || surface === "drawer")) ||
   (phase === "after" && (surface === "public" || surface === "drawer"));
 
-/**
- * The event's way into what was shared there, in its strip on its page and in the calendar's side preview: one capsule
- * opens 档案馆's materials narrowed to the event, and 传资料 beside it adds to it in place. Nothing for those who may not
- * add until something is shared.
- */
 export function ArchiveStrip(p: MaterialsProps): ReactNode {
   const here = useHere(p);
   if (!onStrip(p)) return null;
   return <Entry p={p} here={here} wide={false} />;
 }
 
-/** After the event, on the hosts' 复盘: the same way in, with how many of each kind. */
 export function ArchiveRecap(p: MaterialsProps): ReactNode {
   const here = useHere(p);
   if (p.phase !== "after" || p.surface !== "recap") return null;

@@ -8,19 +8,15 @@ const VIEWS_MAX = 5;
 export const SENT_MAX = 200;
 const PREV_MAX = 8;
 export const OUT_TOKENS = 2500;
-/** How many people, hosts aside, must have said something with a stance before the room is summarised. */
 export const MIN_VOICES = 4;
 const VOICES_PER_VIEW = 4;
-/** How many people must have written thoughts in a view before it stands. */
 export const AUTHORS_MIN = 2;
 const NEW_SAYS = 3;
 const WAIT_MS = 60_000;
 export const GAP_MS = 20_000;
 export const BACKOFF_MS = 60_000;
 export const CALLS_MAX = 300;
-/** Until when a room is summarised: two hours after its end. */
 export const AFTER_END = 2 * 3_600_000;
-/** How long the views stay as they are, new thoughts only sorted into them, before the whole room is regrouped. */
 export const FULL_MS = 10 * 60_000;
 const LIST_MAX = 200;
 const LARGE_ROOM = 2 * LIST_MAX;
@@ -87,10 +83,6 @@ const line = (v: unknown, n: number): string =>
     .join(" ")
     .slice(0, n);
 
-/**
- * The thoughts out in the room, in V0.2's order: by time, then id. None marked. Its likes are those who back it
- * (backers), its own writer not: a repeat's writer and likers count as likes of the thought it repeats, each person once.
- */
 export function outOf(thoughts: readonly Thought[]): Sent[] {
   const backed = backers(thoughts);
   const resolve = resolveThoughts(thoughts);
@@ -113,7 +105,6 @@ export function outOf(thoughts: readonly Thought[]): Sent[] {
     .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-/** The thoughts given to the model: past 200, half the most liked (the newer first among equals), half the newest of the rest; by time. */
 export function pick(says: readonly Sent[]): Sent[] {
   if (says.length <= SENT_MAX) return [...says];
   const cmpId = (a: Sent, b: Sent): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -126,13 +117,11 @@ export function pick(says: readonly Sent[]): Sent[] {
   return [...top, ...fresh].sort((a, b) => a.at - b.at || cmpId(a, b));
 }
 
-/** How many people, hosts aside, said something with a stance: the writers of the thoughts out, less those the summary set aside. */
 export function voicesOf(says: readonly Sent[], view: ViewDoc | null): number {
   const off = thoughtIds(resolveSent(says), view?.off ?? []);
   return new Set(says.filter((x) => !x.host && !off.has(x.id)).map((x) => x.by)).size;
 }
 
-/** The most views a room may have: one more for every four voices, up to five. */
 export function mostViews(voices: number): number {
   return Math.min(VIEWS_MAX, 1 + Math.floor(voices / VOICES_PER_VIEW));
 }
@@ -160,10 +149,6 @@ function numbered(lines: string[], head: string, sent: readonly Sent[], all: rea
 
 const titled = (title: string): string[] => (title ? [`这一场活动：${line(title, 120)}`] : []);
 
-/**
- * The messages for the model (V0.2's views_prompt): the event, the earlier view names, the thoughts numbered from 1 with
- * a code for each writer. A thought answering one out of `all` but not sent carries a short quote of it.
- */
 export function viewsPrompt(
   title: string,
   sent: readonly Sent[],
@@ -184,11 +169,6 @@ export function viewsPrompt(
   ];
 }
 
-/**
- * The messages for sorting new thoughts into the views there are: each view by its id, name and claim, with the
- * SHOWN most liked of its thoughts out as examples; then the new thoughts alone, numbered from 1, one answering a
- * thought of `says` not among them carrying a short quote of it.
- */
 export function sortPrompt(
   title: string,
   view: ViewDoc,
@@ -214,10 +194,6 @@ export function sortPrompt(
   ];
 }
 
-/**
- * The messages for learning new views: the views there are, to be kept as they are, and the thoughts fitting none,
- * numbered from 1, one answering a thought of `all` not among them carrying a short quote of it; `most` new views at most.
- */
 export function learnPrompt(
   title: string,
   view: ViewDoc,
@@ -235,7 +211,6 @@ export function learnPrompt(
   ];
 }
 
-/** The model's JSON answer (V0.2's ai_json): it may come wrapped in a ```json fence, or with words around it. */
 export function answerOf(text: string): Record<string, unknown> | undefined {
   let s = text.trim();
   if (s.startsWith("```")) {
@@ -265,11 +240,6 @@ const resolveSent = (says: readonly Sent[]) => resolveThoughts(says, (x) => (x.r
 const VIEW_AHEAD_MS = 5 * 60_000;
 const DATE_MAX = 8_640_000_000_000_000;
 
-/**
- * Whether a signed summary can be read (`at`: when it was signed): its time is a date that can be shown, not past
- * `at` by more than VIEW_AHEAD_MS; it was regrouped no later than it was made; it counts no fewer than none; it
- * allowed one to VIEWS_MAX views; and no two of its views share an id or a colour slot, each slot one of VIEWS_MAX.
- */
 export function sound(view: Pick<ViewDoc, "t" | "n" | "full" | "most" | "views">, at: number): boolean {
   const { t, n, full, most, views } = view;
   if (t < 0 || t > DATE_MAX || t > at + VIEW_AHEAD_MS) return false;
@@ -282,7 +252,6 @@ export function sound(view: Pick<ViewDoc, "t" | "n" | "full" | "most" | "views">
 }
 const isIndex = (v: unknown, below: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= below;
 
-/** The tails of the thoughts a summary rests on (its views and the agreed one) that are no longer out. */
 export function goneOf(view: ViewDoc | null, says: readonly Sent[]): string[] {
   if (!view) return [];
   const named = new Set(view.views.flatMap((v) => v.of));
@@ -291,7 +260,6 @@ export function goneOf(view: ViewDoc | null, says: readonly Sent[]): string[] {
   return [...named].filter((k) => resolve(k) === undefined);
 }
 
-/** The thoughts out that the summary has not read: in none of its views, not set aside, not left fitting none. All of them when there is no summary. */
 export function freshOf(view: ViewDoc | null, says: readonly Sent[]): Sent[] {
   if (!view) return [...says];
   const read = thoughtIds(resolveSent(says), [...view.views.flatMap((v) => v.of), ...(view.off ?? []), ...(view.loose ?? [])]);
@@ -299,25 +267,11 @@ export function freshOf(view: ViewDoc | null, says: readonly Sent[]): Sent[] {
   return says.filter((x) => !read.has(x.id) && (!through || x.at > through.at || (x.at === through.at && x.id > through.id)));
 }
 
-/** What the summary needs now: nothing, the new thoughts sorted into its views, or the whole room regrouped. */
 export type Step = "" | "sort" | "whole";
 
-/**
- * Whether the room's summary is final: one made after the event's planned `end`, or the one made once the event was
- * over (`done`, by its host or the clock) and marked last. A last one stops being final if the event is under way again.
- */
 export const settled = (view: ViewDoc | null, end: number, done: boolean): boolean =>
   view !== null && (view.t > end || (view.last === true && done));
 
-/**
- * What the summary needs now (`now` in milliseconds; `done`: the event is over, by its host or the clock). Nothing
- * before MIN_VOICES people have spoken, nor once the summary is final (settled). The whole room is regrouped for the
- * first summary, when a thought it rests on is gone, once the event is over (the last summary, even with nothing new),
- * and, once there are new thoughts to read, when it has no views, comes from before regroupings were kept, the views
- * allowed grew, a view rests on as many thoughts as it may hold, or FULL_MS passed since the last regrouping; else the
- * new thoughts are only sorted into its views. Large rooms keep sorting until their final regroup or a referenced
- * thought disappears, so an earlier sample cannot displace new batches.
- */
 export function stepOf(view: ViewDoc | null, says: readonly Sent[], now: number, end: number, done = now > end): Step {
   if (settled(view, end, done)) return "";
   const voices = voicesOf(says, view);
@@ -336,11 +290,6 @@ export function stepOf(view: ViewDoc | null, says: readonly Sent[], now: number,
   return whole ? "whole" : "sort";
 }
 
-/**
- * The thoughts to learn new views from, hosts' aside: those the summary left fitting none, once they are at least
- * LOOSE_MIN and LOOSE_SHARE of those with a stance (in a view or fitting none), by AUTHORS_MIN people, while the room
- * may take one more view than it has (`most`). Empty otherwise.
- */
 export function learnOf(view: ViewDoc | null, says: readonly Sent[], most: number): Sent[] {
   if (!view || view.views.length >= most) return [];
   const resolve = resolveSent(says);
@@ -361,13 +310,6 @@ const idOf = (v: unknown): number | undefined => {
   return typeof k === "number" && Number.isInteger(k) ? k : undefined;
 };
 
-/**
- * A sorting answer read into the next summary: each new thought (of `fresh`) put into the view the model named, set
- * aside as saying no stance, or else left fitting none; the views keep their ids, names, colours and thoughts, and the
- * agreed thought stays. A view not in the summary, a number not sent, or a thought named twice after the first is passed
- * over. Undefined when the answer has neither `views` nor `skip` to read, or puts a thought into a view already resting
- * on as many as it may hold in a small room. Large rooms keep processing batches after a list fills.
- */
 export function sortIn(
   prev: ViewDoc,
   answer: Record<string, unknown>,
@@ -415,12 +357,6 @@ export function sortIn(
   };
 }
 
-/**
- * A learning answer read into the next summary: new views (from the thoughts `loose` fitting none) added after those
- * there are, which stay as they were, up to `most` views in all; each new view rests on AUTHORS_MIN writers and is named
- * apart from the others, takes the next id and the lowest free colour slot, and its thoughts no longer fit none.
- * Undefined when no new view can be read.
- */
 export function learnIn(
   prev: ViewDoc,
   answer: Record<string, unknown>,
@@ -466,15 +402,6 @@ export function learnIn(
   };
 }
 
-/**
- * The model's answer merged into the next summary (V0.2's merge): one to `most` views, each thought in one view only,
- * each view resting on two writers at least (the thoughts of one that does not go back to no view), thoughts named by
- * the last 8 characters of their id; those the model set aside as saying no stance are kept in `off`, the others it read
- * that fit no view in `loose`, and the summary keeps when it was regrouped (`full`) and how many views it allowed. A new view that shares more than half of the smaller side
- * with one of the earlier summary keeps its id and colour slot; the others take the next id and the lowest free
- * slot. With fewer than MIN_VOICES writers, hosts aside, left with a stance once those set aside are, it keeps only
- * what was set aside, and no view. Undefined when the answer has no view that can be read.
- */
 export function merge(
   prev: ViewDoc | null,
   answer: Record<string, unknown>,

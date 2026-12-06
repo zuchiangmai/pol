@@ -12,19 +12,16 @@ import type { WhoBoard, WhoModel, WhoOld, WhoResident, WhoRole, WhoSeat } from "
 import "./who.css";
 import type { WhoFilter, WhoStoreProps } from "./store.ts";
 
-/** How much a person keeps on the city's host, as it says. */
 export interface Space {
   readonly used: number;
   readonly quota: number;
 }
 
-/** What the page knows people by: their name and their card's picture, as this device knows them. */
 export interface People {
   of(did: string): string;
   avatar(did: string): CardAvatar | undefined;
 }
 
-/** What who's registration hands its page (index.ts). */
 export interface WhoFace {
   readonly hooks: {
     readonly board: Source<WhoBoard>;
@@ -35,9 +32,7 @@ export interface WhoFace {
   readonly codeOf: WhoModel["codeOf"];
   readonly assign: WhoModel["assign"];
   readonly withdraw: WhoModel["withdraw"];
-  /** The origin links to this city start with. */
   readonly origin: () => string;
-  /** Copies text to the clipboard: true once copied. */
   readonly copy: (text: string) => Promise<boolean>;
 }
 

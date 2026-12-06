@@ -2,7 +2,6 @@ import { stillTranslates, translationLang } from "@pol/app-kit";
 import type { ArcArticle, ArcArticlePara, ArcArticleSec, ArcFlip, ArcFlipSet, ArcTape, ArcTapeSeg } from "../../model.ts";
 import { clock, speaker } from "./tape.ts";
 
-/** Supported target languages for AI transcript translation. */
 export const TR_LANGS: readonly string[] = [
   "zh-Hans",
   "zh-Hant",
@@ -44,7 +43,6 @@ interface TrLine {
   readonly state: "ok" | "none";
 }
 
-/** Groups transcript segments into slide sections according to `flip`, and reports pages never shown. */
 export function sections(
   segs: readonly ArcTapeSeg[],
   flip: ArcFlipSet | undefined,
@@ -85,10 +83,8 @@ export function sections(
 
 const TIGHT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff01-\uff60]/u;
 
-/** Space or empty string needed between two adjacent transcript fragments. */
 export const gapOf = (a: string, b: string): string => (!a || !b || TIGHT.test(a.slice(-1)) || TIGHT.test(b[0] ?? "") ? "" : " ");
 
-/** Computes join separators between consecutive transcript segments, healing mid-word splits. */
 export function joins(segs: readonly ArcTapeSeg[]): string[] {
   const count = new Map<string, number>();
   for (const s of segs) {
@@ -109,7 +105,6 @@ export function joins(segs: readonly ArcTapeSeg[]): string[] {
   });
 }
 
-/** Splits a section's segment indices into paragraphs whenever speech pauses at least `pause` ms. */
 export function paragraphs(segs: readonly ArcTapeSeg[], idx: readonly number[], pause = 2000): DeckParagraph[] {
   const out: DeckParagraph[] = [];
   let cur: DeckParagraph | null = null;
@@ -127,10 +122,6 @@ export function paragraphs(segs: readonly ArcTapeSeg[], idx: readonly number[], 
   return out;
 }
 
-/**
- * The transcript language a reader opens on: the one last chosen on this device ("" for the original) when this
- * transcript has it, else the reader's own language when the transcript is kept in it, else the original ("").
- */
 export function firstLang(kept: ReadonlyMap<string, unknown>, chosen: string | undefined, mine: string): string {
   if (chosen === "") return "";
   if (chosen !== undefined && kept.has(translationLang(chosen))) return translationLang(chosen);
@@ -138,10 +129,6 @@ export function firstLang(kept: ReadonlyMap<string, unknown>, chosen: string | u
   return kept.has(own) ? own : "";
 }
 
-/**
- * Projects a recording's transcript segments into `lang`: a line is `ok` when a translation of the sentence now said
- * at its moment is kept, `none` when there is none or the sentence has changed since (the reader sees the original).
- */
 export function trLines(tp: ArcTape, lang: string): TrLine[] {
   const map = lang ? tp.langs.get(lang) : undefined;
   return tp.segs.map((s) => {
@@ -152,7 +139,6 @@ export function trLines(tp: ArcTape, lang: string): TrLine[] {
   });
 }
 
-/** Native endonym for a BCP-47 language code (e.g. `ja` -> `日本語`). */
 export function endonym(code: string): string {
   try {
     return new Intl.DisplayNames([code], { type: "language" }).of(code) ?? code;
@@ -208,7 +194,6 @@ const dot = (a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): nu
   return s;
 };
 
-/** Suggests monotonic slide page-turn timestamps by TF-IDF DP alignment of slide text against transcript lines. */
 export function draftFlips(
   texts: readonly string[],
   segs: readonly ArcTapeSeg[],
@@ -282,7 +267,6 @@ export function draftFlips(
   return flips.length > 0 ? { flips, end } : null;
 }
 
-/** Builds an even-duration fallback page-turn schedule when slide text cannot be matched (e.g. image-only decks). */
 export function evenFlips(pages: number, totalMs: number): ArcFlipSet | undefined {
   const n = Math.max(1, Math.min(pages, 2000));
   const end = Math.max(n * 1000, Math.round(totalMs));
@@ -318,7 +302,6 @@ function sectionParas(
   return out;
 }
 
-/** The transcript as said, slide by slide in paragraphs: what the reader has before an edited transcript is kept. */
 export function plainArticle(
   tp: ArcTape | undefined,
   secs: readonly DeckSection[],
@@ -340,7 +323,6 @@ interface ArticleRequest {
   readonly sections: readonly { readonly page: number; readonly t0: number; readonly text: string }[];
 }
 
-/** Requests that edit a talk's transcript slide by slide, each at most about `max` characters so one answer can hold it. */
 export function articleRequests(secs: readonly DeckSection[], lines: readonly TrLine[], trLang: string, max = 3000): ArticleRequest[] {
   const out: ArticleRequest[] = [];
   let cur: { page: number; t0: number; text: string }[] = [];
@@ -372,10 +354,6 @@ export function articleRequests(secs: readonly DeckSection[], lines: readonly Tr
   return out;
 }
 
-/**
- * One edited transcript from the answers to `articleRequests`: each slide's section takes the edited paragraphs that
- * start within its time, and keeps its plain paragraphs where no answer covered it, so no slide's words are lost.
- */
 export function joinArticle(
   tp: ArcTape | undefined,
   secs: readonly DeckSection[],
@@ -394,7 +372,6 @@ export function joinArticle(
   return { sections };
 }
 
-/** Builds a compact AI alignment payload sampling long transcripts into at most 240 time-anchored windows. */
 export function buildAlignPayload(
   slideTexts: readonly string[],
   segs: readonly ArcTapeSeg[],
@@ -421,7 +398,6 @@ export function buildAlignPayload(
   return { mode: "align", slides, segs: sampled };
 }
 
-/** Parses and validates the JSON response returned by `design({ mode: "align" })`. */
 export function parseAlignResult(raw: unknown): readonly ArcFlip[] | null {
   if (!raw || typeof raw !== "object" || !Array.isArray((raw as { flips?: unknown }).flips)) return null;
   const out: ArcFlip[] = [];
@@ -438,7 +414,6 @@ export function parseAlignResult(raw: unknown): readonly ArcFlip[] | null {
   return out.length > 0 ? out : null;
 }
 
-/** Plain-text export of a slide transcript organized by slide section in the currently active language. */
 export function formatDeckTranscriptText(
   tp: ArcTape,
   secs: readonly DeckSection[],

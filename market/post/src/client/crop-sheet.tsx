@@ -25,10 +25,8 @@ import "./crop-sheet.css";
 import type { PostFace } from "./page.tsx";
 import type { PostTranslate } from "./rail.tsx";
 
-/** Scope applied when saving a cropped image: replace the shared attachment or one platform preview variant. */
 export type CropApplyScope = "all" | "platform";
 
-/** Input describing the image opened in `CropSheet` and whether per-platform or global crops already exist. */
 export interface CropRequest {
   readonly id: string;
   readonly sourceCid: string;
@@ -44,7 +42,6 @@ export interface CropRequest {
   readonly hasPlatformCrop: (platform: SocialPlatform) => boolean;
 }
 
-/** Encoded image bytes and target scope emitted when the operator confirms a crop. */
 export interface CropResult {
   readonly bytes: Uint8Array;
   readonly mime: string;
@@ -100,7 +97,6 @@ function presetLabel(preset: CropPreset, t: PostTranslate): string {
   }
 }
 
-/** Non-destructive image crop and rotation sheet supporting platform presets, pan/zoom, and per-platform variants. */
 export function CropSheet(props: CropSheetProps): ReactNode {
   const { request, useFile, onClose, onApply, onRestore, exportImage = exportCroppedImage, t } = props;
   const sourceSrc = useFile(request?.sourceCid ?? "", request?.sourceMime ?? "image/jpeg");

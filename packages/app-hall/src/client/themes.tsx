@@ -3,7 +3,6 @@ import type { Sketch, SketchBox } from "@pol/ui-theme";
 import type { ReactNode } from "react";
 import type { HallProps } from "./kit.ts";
 
-/** 主题: the themes the page is offered, each a sketch of its home and its name; picking one changes the page at once. */
 export function ThemesPane({ useThemes, chooseTheme, t }: HallProps): ReactNode {
   const list = useThemes((themes) => themes.list);
   const chosen = useThemes((themes) => themes.chosen);

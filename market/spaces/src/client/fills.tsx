@@ -8,17 +8,14 @@ import { spaceDutyOf } from "../duty.ts";
 import { REVIEW_WHY_MAX, type SpacesBoard, type SpacesModel } from "../model.ts";
 import "./fills.css";
 
-/** What 空间's fills on 活动's pages are handed (index.ts): the board it read and the way to judge a hold. */
 export interface FillFace {
   readonly hooks: { readonly board: Source<SpacesBoard> };
   readonly reviewHold: SpacesModel["reviewHold"];
 }
 
-/** What the banner is given: React keeps the owner's `key` to itself, so the event is `sub`. */
 export type BannerProps = EntryProps<"events.banner", FillFace, never, "spaces">;
 export type DutyProps = EntryProps<"events.duties", FillFace, never, "spaces">;
 
-/** The space line of an event's role bar: its approval for hosts and officers, and the officer's approve or decline. */
 export function SpaceBanner({ useBoard, useCity, sub, role, surface, phase, reviewHold, toast, t }: BannerProps): ReactNode {
   const loaded = useBoard((b) => b.loaded);
   const spaces = useBoard((b) => b.spaces);
@@ -92,7 +89,6 @@ export function SpaceBanner({ useBoard, useCity, sub, role, surface, phase, revi
   );
 }
 
-/** The space officer's row on the events home: how many holds wait for them. */
 export function SpaceDuty({ useBoard, t }: DutyProps): ReactNode {
   const count = useBoard((b) => spaceDutyOf(b)?.count ?? 0);
   const target = useBoard((b) => spaceDutyOf(b)?.target ?? "");

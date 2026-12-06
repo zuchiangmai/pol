@@ -4,14 +4,10 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import type { ReactNode } from "react";
 import type { Words } from "./page.tsx";
 
-/** What the ask's registration hands it (asker.ts). */
 export interface AskFace {
   readonly hooks: { readonly asking: Source<boolean> };
-  /** 新建身份: the page that makes one. */
   readonly make: () => void;
-  /** 登录: the page that takes one from another device, or from the recovery key. */
   readonly login: () => void;
-  /** Closed with neither. */
   readonly close: () => void;
   readonly words: Words;
 }

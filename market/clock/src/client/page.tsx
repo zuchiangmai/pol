@@ -9,21 +9,16 @@ import "@pol/ui-kit/kiln.css";
 import "./clock.css";
 import { type Boot, type Check, GROUPS, type Group, type Probe, spread } from "./perf.ts";
 
-/** A file to save, shown to copy instead where the page may not download (it is in a frame). */
 export interface Dump {
   readonly name: string;
   readonly text: string;
 }
 
-/** What 水钟's registration hands its page (index.ts). */
 export interface ClockFace {
   readonly hooks: { readonly log: Source<readonly ClockEntry[]>; readonly probing: Source<boolean> };
-  /** Tests the network once; rejects with what went wrong. Resolves at once, with nothing, while a test is under way. */
   probe(): Promise<void>;
-  /** Saves every measurement as a file; the file's name and text when the page may not download it. */
   exportJson(): Dump | undefined;
   exportCsv(): Dump | undefined;
-  /** Copies `text`; false when the browser would not. */
   copy(text: string): Promise<boolean>;
   clear: ClockModel["clear"];
 }

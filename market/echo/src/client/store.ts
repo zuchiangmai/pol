@@ -23,7 +23,6 @@ interface EchoUiState {
   linkDrafts: Record<string, string>;
 }
 
-/** Creates a per-registration dsh store for EchoPage. */
 export const echoStore = () =>
   defineStore({
     init: (): EchoUiState => ({
@@ -103,7 +102,6 @@ export const echoStore = () =>
     },
   });
 
-/** Store props injected into EchoPage by `ctx.slots.register`. */
 export interface EchoStoreProps {
   readonly useStore: SourceHook<EchoUiState>;
   readonly actions: {

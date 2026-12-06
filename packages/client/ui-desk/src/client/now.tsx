@@ -83,11 +83,6 @@ function useShownApps({ useApps, useLooks, useCity }: Pick<NowProps, "useApps" |
   }, [apps, looks, loaded, resident, roles]);
 }
 
-/**
- * 此刻: the home as pages that turn sideways. The first holds only what is happening, what waits for the person, what
- * comes next and what is new, as tiles of figures and pictures, ending with the city's bulletin board and the person's
- * own page, which never leave. The second holds the apps' icons; on a phone the third lists every app.
- */
 export function NowPage(props: NowProps): ReactNode {
   const { renderFactorySlot, useMe, useAvatar, useFile, useCity, useNow, useCanLogin, useLooks, useStore, actions } = props;
   const { go, openApp, openMe, login, signup, words, t } = props;

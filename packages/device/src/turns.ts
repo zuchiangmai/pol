@@ -10,10 +10,6 @@ const breathe = (): Promise<void> =>
     port2.postMessage(undefined);
   });
 
-/**
- * A stretch of work: `rest()` gives the page a turn when the stretch has run its time, and starts the next one.
- * It is called between two steps of the work, where the work may wait.
- */
 export function stretch(ms: number = STRETCH_MS): { rest(): Promise<void> | undefined } {
   let since = Date.now();
   return {

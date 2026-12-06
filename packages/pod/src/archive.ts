@@ -32,7 +32,6 @@ const SEALED_TYPE = "me/box";
 export interface PodRefusal {
   readonly id: string;
   readonly why: string;
-  /** The sentence `why` fills in, when it has values: what the person reads, in their language. */
   readonly words?: Words;
 }
 
@@ -90,7 +89,6 @@ function sortRecordsChronologically(records: readonly OutgoingRecord[]): Outgoin
   return [...records].sort((a, b) => Number(BigInt(a.header.at) - BigInt(b.header.at)) || recordCid(a.header).compare(recordCid(b.header)));
 }
 
-/** Builds DASL CAR v1 byte chunks containing manifest, signed record headers, DRISL bodies, raw blobs, and sealed spaces. */
 export function writePodCarChunks(input: {
   readonly by: string;
   readonly at: number;
@@ -344,7 +342,6 @@ export function parsePodArchive(bytes: Uint8Array): ParsedPodArchive {
   return { format: "car", exporterDid, records, blobs, spaces, refused };
 }
 
-/** Parses incremental content-addressed blocks discovered in `<did_dir>/.zu/` on local disk. */
 export function parseDiskBlocks(input: PodDiskBlocks): ParsedPodArchive {
   const records: IncomingRecord[] = [];
   const refused: PodRefusal[] = [];
@@ -465,7 +462,6 @@ function safeSegment(raw: string): string {
   return cleaned === "" || cleaned === "." || cleaned === ".." ? "item" : cleaned;
 }
 
-/** Human-readable JSON export so the person can read all records with plain tools even if Pol disappears. */
 export function writeReadableBundle(input: {
   readonly by: string;
   readonly at: number;
@@ -498,15 +494,6 @@ export function writeReadableBundle(input: {
   );
 }
 
-/**
- * Builds the canonical DID-rooted directory tree inside `<did_dir>/`:
- * - `did.json`: owner DID metadata
- * - `<class>/<kind>/<key>.json`: clean working-tree JSON of current public state
- * - `blobs/<cid>.<ext>`: content-addressed raw media files directly playable in OS file browsers
- * - `.zu/headers/<cid>.cbor`: immutable signed record headers
- * - `.zu/bodies/<cid>.cbor`: immutable canonical DRISL bodies (including `me/box`)
- * - `.zu/local/<space>.seal`: `self-key` encrypted Pod-attached local spaces (`personal`)
- */
 export function buildMirrorFileTree(input: {
   readonly by: string;
   readonly at: number;

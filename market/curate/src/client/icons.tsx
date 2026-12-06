@@ -5,7 +5,6 @@ function Raw({ children }: { readonly children: ReactNode }): ReactNode {
   return <span style={{ display: "contents" }}>{children}</span>;
 }
 
-/** Someone's sigil, a custom name's initial circle, or a city's mark in its box. */
 export function Mark({ id, size }: { readonly id: string; readonly size: number }): ReactNode {
   if (!id.startsWith("did:")) {
     return (
@@ -107,7 +106,6 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS;
 
-/** One of 策展's line icons, `size` pixels square (20 when not given). */
 export function Ico({ name, size = 20 }: { readonly name: IconName; readonly size?: number }): ReactNode {
   return (
     <Raw>
@@ -129,7 +127,6 @@ export function Ico({ name, size = 20 }: { readonly name: IconName; readonly siz
   );
 }
 
-/** A folded map: look a place up on a map. */
 export const MAP = (
   <Raw>
     <svg
@@ -149,7 +146,6 @@ export const MAP = (
   </Raw>
 );
 
-/** Out to another site. */
 export const OUT = (
   <svg
     viewBox="0 0 24 24"
@@ -166,7 +162,6 @@ export const OUT = (
   </svg>
 );
 
-/** Copy. */
 export const COPY = (
   <svg
     viewBox="0 0 24 24"
@@ -184,7 +179,6 @@ export const COPY = (
   </svg>
 );
 
-/** 策展's own small picture (a frame), on 大使馆's today; the box it is drawn in is hidden from screen readers (fills.tsx). */
 export const FRAME = (
   // biome-ignore lint/a11y/noSvgWithoutTitle: its box is aria-hidden, as V0.2 drew it
   <svg

@@ -15,9 +15,7 @@ declare module "cordis" {
 }
 
 export interface GardenConfig {
-  /** The origin of the city's host. */
   readonly origin: string;
-  /** The city and its display name: no longer read here (personal pages belong to Garden); kept while upper layers set them. */
   readonly city: string;
   readonly label: string;
 }
@@ -67,17 +65,11 @@ export default class GardenClient extends Service implements AppFacing {
     });
   }
 
-  /**
-   * Forgets what the host last said of a person's space. A name is kept on the device before the host has its
-   * word, and a question asked in between is answered from before; whoever waited for that word (such as onboarding)
-   * calls this once it came. Not for apps: they read through `mine`.
-   */
   forget(did: string): void {
     this.spaces.delete(did);
     this.failedSpaces.delete(did);
   }
 
-  /** The DID that holds a name in this city; undefined when no one does. */
   async find(name: string): Promise<string | undefined> {
     const path = `/.well-known/pol-garden/name/${encodeURIComponent(name.toLowerCase())}`;
     let res: Response;
@@ -104,7 +96,6 @@ export default class GardenClient extends Service implements AppFacing {
     return fetch(new URL(path, this.config.origin));
   }
 
-  /** A person's space on this city's host: their name, what they keep, their quota. */
   of(did: string): Promise<Space> {
     const held = this.spaces.get(did);
     if (held && Date.now() < held.until) return held.space;
@@ -124,7 +115,6 @@ export default class GardenClient extends Service implements AppFacing {
     return space;
   }
 
-  /** The space of the person on this device; undefined while no identity is unlocked. */
   async mine(): Promise<Space | undefined> {
     const did = this.ctx.get("keys")?.did();
     return did === undefined ? undefined : this.of(did);

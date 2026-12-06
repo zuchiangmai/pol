@@ -40,7 +40,6 @@ function isLayerRelevant(type: string): boolean {
   return isRelevant(type) || type.startsWith("space/");
 }
 
-/** Pure order-invariant fold unit for Social Layer's board page. */
 export function solaBoardUnit(city: string): Unit<Paths<HeldRecord>, SolaBoardSlice> {
   return {
     key: "sola.board",
@@ -94,7 +93,6 @@ interface SolaLayerSlice {
   readonly trash: ReturnType<typeof parseHeld<typeof Trash extends { parse: (r: HeldRecord) => Item<infer T> | undefined } ? T : never>>;
 }
 
-/** Pure order-invariant fold unit for Social Layer's shared layer (calendar, the city's spaces, all sola/* records). */
 export function solaLayerUnit(city: string): Unit<Paths<HeldRecord>, SolaLayerSlice> {
   return {
     key: "sola.layer",

@@ -14,7 +14,6 @@ export type GroupKey =
   | "lab_other"
   | "other";
 
-/** 页面上的顺序：普通的在前，敏感的在后 */
 export const GROUPS: readonly { key: GroupKey; sensitive: boolean }[] = [
   { key: "body", sensitive: false },
   { key: "sleep", sensitive: false },

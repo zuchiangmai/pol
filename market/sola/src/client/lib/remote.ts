@@ -142,7 +142,6 @@ async function between(groupId: string, from: string, to: string, tags: readonly
   return out;
 }
 
-/** One event, read whole: what changed there, whether it was cancelled, or that it is gone. */
 export async function event(id: string): Promise<Peeked | null> {
   if (!SID.test(id)) return null;
   try {
@@ -237,7 +236,6 @@ function eventOf(raw: unknown): SolaRemote | null {
 
 const KEEP = 5 * 60_000;
 
-/** What the parts read of Social Layer's public interface, with what was read kept by the one who asked for it. */
 export function reader(): Pick<
   SolaFace,
   "group" | "searchGroups" | "accountGroups" | "upcoming" | "between" | "month" | "peek" | "tagsOf"

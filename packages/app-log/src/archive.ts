@@ -16,13 +16,11 @@ import {
 export const FORMAT = "pol/records";
 export const VERSION = 1;
 
-/** One record as it goes into a file: its header, and its body when there is one to give. */
 export interface Outgoing {
   readonly header: Header;
   readonly body: ValueMap | undefined;
 }
 
-/** One record read from a file, its header decoded and its body checked against the CID the header names. */
 export interface Incoming {
   readonly index: number;
   readonly cid: string;
@@ -30,7 +28,6 @@ export interface Incoming {
   readonly body: ValueMap | undefined;
 }
 
-/** An entry of a file that is not a record this device could take, and why, for the person. */
 export interface Unreadable {
   readonly index: number;
   readonly id: string;
@@ -39,7 +36,6 @@ export interface Unreadable {
 
 export class ArchiveError extends Error {
   override name = "ArchiveError";
-  /** What the person reads: the sentence and the values for its placeholders. */
   readonly words: Words;
   constructor(s: string, values: WordValues = {}) {
     super(fillWords(s, values));
@@ -47,7 +43,6 @@ export class ArchiveError extends Error {
   }
 }
 
-/** Writes the file: oldest record first, so a record comes after the records its `prev` names. */
 export function writeArchive(records: readonly Outgoing[], by: string, at: Date): string {
   const sorted = [...records].sort((a, b) => Number(BigInt(a.header.at) - BigInt(b.header.at)));
   return JSON.stringify(
@@ -69,11 +64,6 @@ export function writeArchive(records: readonly Outgoing[], by: string, at: Date)
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
-/**
- * Takes a file apart. Throws when the text is not such a file at all; an
- * entry that is not a record it can take is listed in `unreadable`, and the
- * rest are read.
- */
 export function readArchive(text: string): { readonly records: Incoming[]; readonly unreadable: Unreadable[] } {
   let data: unknown;
   try {

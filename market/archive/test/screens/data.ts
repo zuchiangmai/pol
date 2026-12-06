@@ -7,11 +7,9 @@ const DAY = 24 * HOUR;
 export const CITY = { id: "did:zu:city", name: "测试城" } as const;
 export const ME = "did:zu:mememememememememe";
 export const ADA = "did:zu:adaadaadaadaadaada";
-/** An author the city keeps from V0.2, who has not upgraded yet. */
 export const OLD = `did:v02:${"7".repeat(64)}`;
 export const RESIDENTS = [ME, ADA] as const;
 
-/** Names the device knows; anyone else is called by the end of their DID. */
 export const NAMES: Readonly<Record<string, string>> = { [ME]: "小明", [ADA]: "阿达" };
 export const nameOf = (did: string): string => NAMES[did] ?? `…${did.slice(-6)}`;
 
@@ -271,7 +269,6 @@ export const TAPE: ArcTape = {
   trText: [{ t: 6000, text: "Hello everyone, today is about identity." }],
 };
 
-/** What the person may do to each block: see it, comment, set its sharer, mark it so. */
 export interface May {
   readonly see: boolean;
   readonly talk: boolean;
@@ -295,7 +292,6 @@ export const MAY: Readonly<Record<string, May>> = {
   [KEPT]: { ...others, talk: false },
   [LOOSE]: own,
 };
-/** Where the person may add, and where documents may go. */
 export const MAY_CHAN: Readonly<Record<string, Chan["may"]>> = {
   [EVENT]: { add: true, file: true },
   [QUIET]: { add: true, file: true },

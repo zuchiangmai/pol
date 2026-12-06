@@ -11,7 +11,6 @@ interface SolaUiState {
   day: string;
 }
 
-/** Creates a per-registration dsh store for Social Layer's views. */
 export const solaStore = () =>
   defineStore({
     init: (): SolaUiState => ({
@@ -39,7 +38,6 @@ export const solaStore = () =>
     },
   });
 
-/** Store props injected into Social Layer's page and section by `ctx.slots.register`. */
 export interface SolaStoreProps {
   readonly useStore: SourceHook<SolaUiState>;
   readonly actions: {

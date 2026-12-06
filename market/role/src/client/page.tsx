@@ -30,7 +30,6 @@ import type { RoleStoreProps } from "./store.ts";
 import "@pol/ui-kit/kiln.css";
 import "./role.css";
 
-/** Injected face passed to `@pol-market/role`'s standalone page and Embassy slot. */
 export interface RoleFace {
   readonly hooks: {
     readonly board: Source<RoleBoard>;
@@ -875,7 +874,6 @@ function RoleWorkbench({
   );
 }
 
-/** Embedded panel mounted inside Embassy under `人 → 身份组` (`embassy.roles`). */
 export function EmbassyRolesPanel(props: EmbassyRolesProps): ReactNode {
   const { useBoard, useCity, useName, saveBadge, removeBadge, grantBadge, revokeBadge, saveCohort, removeCohort, toast, t } = props;
   const board = useBoard((b) => b);
@@ -898,7 +896,6 @@ export function EmbassyRolesPanel(props: EmbassyRolesProps): ReactNode {
   );
 }
 
-/** Standalone `/role` page allowing delegated stewards (non-coordinators) to grant and inspect badges. */
 export function RolePage(props: RolePageProps): ReactNode {
   const {
     useBoard,

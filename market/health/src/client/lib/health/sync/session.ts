@@ -26,18 +26,14 @@ const SKEW_RETRY_MS = 3_600_000;
 const SKIP_RETRY_MS = 86_400_000;
 const MIB = 1024 * 1024;
 
-/** Bounds on what a peer may send, and how large a batch is (§6.5, §12) */
 export interface Limits {
   control: number;
   inventory: number;
   pack: number;
-  /** Rows per batch, and per part of a split import */
   batchRows: number;
-  /** This side keeps files (the web doesn't yet: lan-sync §6.4) */
   files: boolean;
 }
 
-/** The web's: packs are held in memory, so at most 256 MiB; no files kept */
 export const WEB_LIMITS: Limits = { control: 32 * MIB, inventory: 64 * MIB, pack: WEB_MAX_PACK, batchRows: 50_000, files: false };
 
 interface Part {
@@ -83,24 +79,17 @@ interface Report {
   oversize: number;
 }
 
-/** What the session reads and writes, on this device */
 export interface SessionHost {
   deviceId: string;
-  /** This device's inventory now (database lines plus the synced settings; no lacks when it keeps no files) */
   inventory(): Promise<Inventory>;
-  /** Imports done or pending here, for the join question */
   joinable(): Promise<number>;
   importStatus(uid: string): Promise<string | null>;
   hasBlob(sha: string): Promise<boolean>;
   loadState(): Promise<SyncState>;
   saveState(s: SyncState): Promise<void>;
-  /** The settings this device holds, as the `settings` message carries them */
   settings(): Promise<Settings>;
-  /** Takes the peer's settings (writing only what applies) */
   applySettings(s: Settings, now: number): Promise<SettingsApplied>;
-  /** Exports a job and wraps it (iter = 1): the pack's bytes and password, and for a part where the next starts */
   makePack(job: Job, batchRows: number, now: number): Promise<{ bytes: Uint8Array; password: string; next: Cursor | null }>;
-  /** Unwraps a pack and merges it, `check` inside the merge's transaction */
   takePack(bytes: Uint8Array, password: string, check: PackCheck, now: number): Promise<{ merge: MergeReport; restoredBlobs: number }>;
 }
 
@@ -325,7 +314,6 @@ export class Session {
     this.limits = limits;
   }
 
-  /** Starts a session with a peer. `expect`: the device id signalling authenticated, when known */
   static async start(host: SessionHost, now: number, name: string, expect: string | null, limits: Limits = WEB_LIMITS): Promise<Session> {
     const s = new Session(host, name, expect, limits);
     const st = await host.loadState();
@@ -340,25 +328,18 @@ export class Session {
   get status(): Status {
     return this.st;
   }
-  /** The peer's device id, once its hello arrived */
   get peer(): string | null {
     return this.peerId;
   }
-  /** A pack is being sent or received: the only time a session waits on the network rather than on a person (a
-      question here or at the peer). Stalls are timed only then */
   get transferring(): boolean {
     return !!this.sending || !!this.incoming || this.jobs.length > 0;
   }
-  /** Waiting for the peer's work: packs after a want (until `served`), or its `done` after this side's. Network wait,
-      timed with a longer limit than a pack in flight, since the peer may build or merge a large pack */
   get awaitingPeer(): boolean {
     return (!!this.myWant && !this.peerServed) || (this.doneSent !== null && !this.peerDone);
   }
-  /** The peer started a new session: start one here and give it the frame that ended this one */
   get restarted(): boolean {
     return this.st.state === "ended" && this.st.code === "restart";
   }
-  /** Nothing more to send or receive */
   get isFinished(): boolean {
     return this.finished && !this.out.length && !this.held.length;
   }
@@ -410,7 +391,6 @@ export class Session {
     this.st = { state: "syncing", received: 0, wanted: 0 };
   }
 
-  /** The person's answer to an `asking` status */
   answer(now: number, allow: boolean): Promise<void> {
     return this.serial(async () => {
       if (this.st.state !== "asking") throw new SyncError("not_asking", "nothing is being asked");
@@ -443,7 +423,6 @@ export class Session {
     return out;
   }
 
-  /** The next frame to send, building the next pack when the last one has gone */
   poll(now: number): Promise<Uint8Array | null> {
     return this.serial(async () => {
       const f = this.out.shift();
@@ -538,7 +517,6 @@ export class Session {
     this.sending = { bytes: made.bytes, at: 0 };
   }
 
-  /** One frame from the peer. An error ends the session (a bye goes out first) and is thrown */
   onFrame(now: number, f: Uint8Array): Promise<void> {
     return this.serial(async () => {
       if (this.finished) return;

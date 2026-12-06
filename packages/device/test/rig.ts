@@ -31,7 +31,6 @@ import {
 const ALICE_SECRET = fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
 export const alice = secretKeySigner(ALICE_SECRET);
 export const bob = secretKeySigner(fromHex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"));
-/** The city signs as a user like anyone (zumind 0158). */
 export const city = secretKeySigner(fromHex("c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7"));
 export const ALICE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 export const BOB = "did:zu:bobbobbobbobbobbobbobbob";
@@ -85,49 +84,27 @@ export interface Rig {
   readonly device: Context;
   readonly storage: Storage;
   readonly opts: HandlerOptions;
-  /** The requests that reached the host, as "GET zu-recs". */
   readonly calls: string[];
-  /** The addresses of those requests, query included. */
   readonly urls: URL[];
-  /** The requests the device tried while the network was cut, as "GET zu-recs". */
   readonly tried: string[];
-  /** The device's database, to open a second device on what the first one kept. */
   readonly db: RecordDb;
-  /** Cuts the network, or mends it. */
   online(up: boolean): void;
-  /** Gives records to the host as someone else would, without the device. */
   hostGets(...recs: Made[]): Promise<Record<string, string>>;
-  /** Runs `fn` as a plugin whose row lets it sign these types. */
   granted<T>(types: readonly string[], fn: (store: RecordClient) => Promise<T>): Promise<T>;
-  /** Starts another device on the same database and the same host, as the page opened again; the first is stopped. */
   reopen(): Promise<Context>;
-  /** Starts one more device of the same person on the same host, with a database of its own; the first goes on running. */
   another(): Promise<Context>;
   stop(): Promise<void>;
 }
 
 export interface RigOptions {
-  /** Which records the host accepts; all, by default. */
   readonly accepts?: (header: Header) => boolean;
-  /** The host's word for a record just before it is kept; undefined keeps it. */
   readonly check?: NonNullable<HandlerOptions["check"]>;
-  /** The host's clock is this far ahead of the device's; its answers say so in their Date. */
   readonly aheadMs?: number;
-  /** The host sends no bodies along with the answers to queries. */
   readonly noBlocks?: boolean;
-  /** Start with the network cut. */
   readonly offline?: boolean;
-  /** No sync service: the store alone. */
   readonly storeOnly?: boolean;
-  /** The device is in CITY: ctx.city is there. */
   readonly city?: boolean;
-  /** How long ctx.city takes its chain for in line with the host (CityConfig.freshMs); 5 seconds when left out. */
   readonly freshMs?: number;
-  /**
-   * Runs as a request reaches the host, which `answer` lets answer: a response
-   * given back is the answer, undefined lets the host answer as usual. `request`
-   * is a copy of what was sent, to read its body from.
-   */
   readonly intercept?: (
     call: string,
     url: URL,

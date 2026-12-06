@@ -28,7 +28,6 @@ function buildRecord(id: string, header: Header, pending: boolean): LogRecord {
   };
 }
 
-/** Pure order-invariant fold unit over all local records held on this device. */
 export function logRecordsUnit(settleMs: number): Unit<LogFoldState, readonly LogFoldEntry[]> {
   return {
     key: "app-log.book",

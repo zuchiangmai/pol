@@ -33,7 +33,6 @@ export class ProjectionError extends Error {
   override name = "ProjectionError";
 }
 
-/** Kernel-only read-only diagnostic snapshot of a single registered projection unit. */
 export interface ProjectionUnitInspect {
   readonly id: string;
   readonly key: string;
@@ -49,7 +48,6 @@ export interface ProjectionUnitInspect {
   readonly hasError: boolean;
 }
 
-/** Kernel-only read-only diagnostic snapshot of `ProjectionService` (contains zero secrets or record bodies). */
 export interface ProjectionServiceInspect {
   readonly settleMs: number;
   readonly snapshotDebounceMs: number;
@@ -96,11 +94,8 @@ interface UnitEntry {
 }
 
 export interface ProjectionsConfig {
-  /** A unit without its own `settleMs` folds at most once in this many ms while records keep coming, ms. */
   readonly settleMs: number;
-  /** Idle debounce window before writing dirty unit snapshots to disposable `views.db`, ms (0 disables auto-timer). */
   readonly snapshotDebounceMs?: number;
-  /** Inactive TTL after a unit's subscriber count reaches 0 before releasing its in-memory state, ms (0 disables eviction). */
   readonly evictAfterMs?: number;
 }
 
@@ -986,12 +981,6 @@ const pathOf = (h: Pick<Header, "by" | "type" | "key">): string => `${h.by}\u000
 
 const standing = (rec: HeldRecord): string => `${rec.pending === true ? "p" : "s"}${rec.body !== undefined ? "b" : "n"}`;
 
-/**
- * What one path's answer gained since a unit folded it. `before` is what the unit's state has folded at the path
- * and `after` is what its reads answer there now, each as the records' CIDs with how each stands (`standing`).
- * Returns the CIDs of the records to fold on top of the state, or undefined when folding more cannot bring the
- * state to `after`, so that the unit is folded from the start.
- */
 export function pathDelta(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): string[] | undefined {
   for (const [cid, stood] of before) if (after.get(cid) !== stood) return undefined;
   const gained: string[] = [];
@@ -1005,7 +994,6 @@ function typeCoversQuery(wide: string | undefined, narrow: string | undefined): 
   return wide === narrow || (wide.endsWith("/*") && narrow.startsWith(wide.slice(0, -1)));
 }
 
-/** Drops slice queries already covered by a broader query in the same unit (`{ to, type: "ev/*" }` covers `{ to, by, type: "ev/event" }`). */
 export function dedupLocalReads(reads: readonly RecordQuery[]): readonly RecordQuery[] {
   if (reads.length < 2) return reads;
   return reads.filter(

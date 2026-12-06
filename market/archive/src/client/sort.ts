@@ -8,7 +8,6 @@ const SPEED = 18;
 const SLIDE_MS = 200;
 const EASE = "cubic-bezier(.2, 0, 0, 1)";
 
-/** What the wall says aloud as a cell moves by keyboard: lifted, moved, put down, or put back. */
 export type SortSay =
   | { readonly kind: "lift"; readonly id: string }
   | { readonly kind: "move" | "drop"; readonly id: string; readonly n: number; readonly total: number }
@@ -79,12 +78,6 @@ const moved = (ids: readonly string[], id: string, to: number): string[] => {
   return rest;
 };
 
-/**
- * Lets the cells of a wall be put in a new order: a finger rests on a cell, or the mouse presses one and moves, and the
- * cell follows it while the others slide out of its way; letting go calls `move` with the cell and the one it now stands
- * before (null: last). On a focused cell Space lifts it, the arrow keys move it, Space puts it down and Escape puts it
- * back. With no `move`, nothing lifts.
- */
 export function useSort(ids: readonly string[], move: ((id: string, before: string | null) => Promise<void>) | undefined): Sort {
   const [held, setHeld] = useState<readonly string[] | null>(null);
   const [lifted, setLifted] = useState<string | null>(null);

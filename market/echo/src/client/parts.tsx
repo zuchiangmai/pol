@@ -76,7 +76,6 @@ export function MetricChips({ m, t }: { readonly m: EchoMentionView; readonly t:
   );
 }
 
-/** Highlights a verbatim quote substring safely using React elements. */
 export function QuoteHighlight({ text, quote }: { readonly text: string; readonly quote: string }): ReactNode {
   if (!text) return null;
   const cleanQuote = quote.trim();
@@ -95,7 +94,6 @@ export function QuoteHighlight({ text, quote }: { readonly text: string; readonl
   );
 }
 
-/** Shared-scale `D0..D+7` mini bar sparkline for cross-event comparison. */
 export function Sparkline7d({ bins, maxScale }: { readonly bins: readonly number[]; readonly maxScale: number }): ReactNode {
   const denom = Math.max(1, maxScale);
   const w = 72;
@@ -118,7 +116,6 @@ export function Sparkline7d({ bins, maxScale }: { readonly bins: readonly number
   );
 }
 
-/** Deterministic 5x5 symmetric sigil badge for creator watches. */
 export function CreatorSigil({ seed, size = 36 }: { readonly seed: string; readonly size?: number }): ReactNode {
   let h = 2166136261;
   for (let i = 0; i < seed.length; i++) {
@@ -143,7 +140,6 @@ export function CreatorSigil({ seed, size = 36 }: { readonly seed: string; reado
   );
 }
 
-/** Mini trend polyline used inside the left watch rail. */
 export function MiniTrendSvg({ values, kind }: { readonly values: readonly number[]; readonly kind: "event" | "creator" }): ReactNode {
   const safe = values.length >= 2 ? values : [0, values[0] ?? 0];
   const max = Math.max(1, ...safe);
@@ -169,7 +165,6 @@ export function MiniTrendSvg({ values, kind }: { readonly values: readonly numbe
   );
 }
 
-/** Inline link intake bar placed directly inside each specific Event or Creator post collection. */
 export function InlineLinkAdder({
   targetId,
   creatorMode,

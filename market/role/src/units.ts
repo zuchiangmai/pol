@@ -80,7 +80,6 @@ function decodeRoleEntry(rec: HeldRecord): RoleEntry | undefined {
   }
 }
 
-/** Pure projection unit folding city role, badge, cohort, and POAP records for `@pol-market/role`. */
 export const roleRecordsUnit = (city: string): Unit<Paths<RoleEntry>, RoleSlice> => ({
   key: `role.records:${city}`,
   version: 1,

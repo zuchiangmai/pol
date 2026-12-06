@@ -6,14 +6,12 @@ import { evSlug, type Kit } from "../kit.ts";
 import { PostHint } from "./redistribute.tsx";
 import { useManageOwner } from "./ui.tsx";
 
-/** Copies the address of the event's feedback form, or shows it to copy by hand. */
 export async function copyFeedbackLink(k: Kit, e: Ev): Promise<void> {
   const url = k.a.publicUrl(`/events/${evSlug(k, e)}/feedback`);
   if (await k.a.copyText(url)) k.toast(k.t("Copied"));
   else k.open({ kind: "dump", dump: { name: k.t("Feedback Link"), text: url } });
 }
 
-/** 宣发与分享: the event's link and poster code in one place, with what the city's apps offer to spread it. */
 export function PromoteSheet({ k, e, close }: { readonly k: Kit; readonly e: Ev; readonly close: () => void }): ReactNode {
   const { t } = k;
   const owner = useManageOwner(k, e, "prepare");

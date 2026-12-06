@@ -8,7 +8,6 @@ const ENTRY_MAX = 20_000;
 const Log = local("clock/log", s.object({ entries: s.array(s.string(ENTRY_MAX), CLOCK_KEEP) }));
 const KEY = "all";
 
-/** The measurement in `value`, when it is one. */
 export function entryOf(value: unknown): ClockEntry | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
   const { kind, at } = value as { kind?: unknown; at?: unknown };

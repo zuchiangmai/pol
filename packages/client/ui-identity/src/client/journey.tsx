@@ -2,14 +2,12 @@ import { Sigil } from "@pol/ui-kit/tree";
 import type { CSSProperties, ReactNode } from "react";
 import "./journey.css";
 
-/** The class and place of a part that comes in after what is before it on its screen: the `i`-th. */
 export function enter(i: number, className = ""): { className: string; style: CSSProperties } {
   return { className: className === "" ? "jr-in" : `${className} jr-in`, style: { "--jr-i": i } as CSSProperties };
 }
 
 type Say = (key: string, params?: Readonly<Record<string, unknown>>) => string;
 
-/** 注册's parts, in the person's words. */
 export function stageNames(t: Say): Readonly<Record<Stage, string>> {
   return { name: t("Name"), make: t("Create"), key: t("Recovery Key"), join: t("Join") };
 }
@@ -24,7 +22,6 @@ interface StagesProps {
   readonly label: string;
 }
 
-/** The parts of 新建身份 at the top of each of its screens: where the person is, and how many are left. */
 export function Stages({ at, part = 0.5, names, label }: StagesProps): ReactNode {
   const now = STAGES.indexOf(at);
   const fill = (i: number): number => (i < now ? 1 : i === now ? Math.max(0, Math.min(1, part)) : 0);
@@ -49,7 +46,6 @@ export function Stages({ at, part = 0.5, names, label }: StagesProps): ReactNode
   );
 }
 
-/** The city's sigil, large: the head of the first screen and of the last. */
 export function CityMark({ did, pop = false }: { readonly did: string; readonly pop?: boolean }): ReactNode {
   return (
     <div className={pop ? "jr-crest jr-pop" : "jr-crest jr-in"}>
@@ -68,7 +64,6 @@ interface WhoCardProps {
   readonly i?: number;
 }
 
-/** A person's card, as the upgrade shows the old identity: who they are, and what the city knows of them. */
 export function WhoCard({ mark, name, line, rows = [], i = 1 }: WhoCardProps): ReactNode {
   return (
     <div {...enter(i, "jr-card")}>
@@ -96,14 +91,11 @@ type RowState = "done" | "doing" | "wait" | "bad";
 export interface Row {
   readonly id: string;
   readonly label: string;
-  /** A line under the label. */
   readonly note?: string;
   readonly state: RowState;
-  /** What the row says of how it stands: 已生成, 正在登记, 等待中. */
   readonly text: string;
 }
 
-/** What is being done, one row a step: each ticks itself off. */
 export function Rows({
   rows,
   label,
@@ -183,7 +175,6 @@ function Pill({ state, text, calm = false }: { readonly state: RowState; readonl
   return <span className="jr-pill">{text}</span>;
 }
 
-/** The last screen's head: the city's mark, and a tick before the words. */
 export function DoneHead({ city, title }: { readonly city: string; readonly title: string }): ReactNode {
   return (
     <>

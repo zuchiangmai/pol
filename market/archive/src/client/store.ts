@@ -2,7 +2,6 @@ import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import type { WallView } from "./lib/wall.ts";
 
-/** What a space page shows: its topics/events (`chans`) or its materials (`blocks`), and the active kind filter. */
 export interface SpaceLook {
   readonly view: "chans" | "blocks";
   readonly kind: WallView;
@@ -15,7 +14,6 @@ interface ArchiveUiState {
   unsaid: Record<string, string>;
 }
 
-/** Creates a per-registration dsh store for ArchivePage. */
 export const archiveStore = () =>
   defineStore({
     init: (): ArchiveUiState => ({
@@ -41,7 +39,6 @@ export const archiveStore = () =>
     },
   });
 
-/** Store props injected into ArchivePage by `ctx.slots.register`. */
 export interface ArchiveStoreProps {
   readonly useStore: SourceHook<ArchiveUiState>;
   readonly actions: {

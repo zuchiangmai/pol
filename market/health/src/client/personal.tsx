@@ -65,7 +65,6 @@ function useProfileFacts(deps: Deps): [Facts | null, () => Promise<void>] {
 
 const cm = (v: number) => `${fmt.number(v, { maximumFractionDigits: 1 })} cm`;
 
-/** 「更多」里的「个人资料」一行：右边是摘要（年龄 · 性别 · 身高），点了进「个人档案」 */
 export function AboutRow({ deps }: { deps: Deps }) {
   const [f] = useProfileFacts(deps);
   const parts = f
@@ -87,7 +86,6 @@ export function AboutRow({ deps }: { deps: Deps }) {
 
 type Field = "sex" | "birth" | "height" | "weight";
 
-/** 「我的档案」：一行一项，点一行弹出纸来改 */
 export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => void; changed: () => void }) {
   const [f, reload] = useProfileFacts(deps);
   const [open, setOpen] = useState<Field | null>(null);

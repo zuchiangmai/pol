@@ -98,7 +98,6 @@ function pickSigner(type: string, rows: readonly SignerRow[]): LogSigner | undef
 
 const sameList = (a: readonly LogRecord[], b: readonly LogRecord[]): boolean => a.length === b.length && a.every((r, i) => r === b[i]);
 
-/** Builds the reactive `model.log` object layer over local projections and `derive`. */
 export function logModel(ctx: Context): LogModel {
   const store: RecordClient = ctx.store;
   const me = (): string => ctx.get("keys")?.did() ?? "";

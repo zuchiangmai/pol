@@ -10,7 +10,6 @@ export const about = { title: "应用跟着人走", summary: "本人装了、卸
 export const inject = ["apps", "store", "keys"];
 
 export interface Config {
-  /** Which part of the slot is this page's roster: the DID of the city the page shows. */
   readonly part: string;
 }
 

@@ -13,11 +13,8 @@ export interface Built {
   readonly category: string;
   readonly icon: string;
   readonly color: string;
-  /** Installed by default in a city that has not said otherwise (V0.2's manifest `default`; app/default `ok: false` undoes it). */
   readonly default: boolean;
-  /** Whom it is for (@pol/device AUDIENCES), as written; empty for everyone. check-market holds it to the list. */
   readonly for: readonly string[];
-  /** False for an app with no tile (V0.2's `desktop: false`). */
   readonly desk: boolean;
   readonly code: string;
 }
@@ -41,7 +38,6 @@ function resolvePlatformExternal(id: string, importer: string | undefined): stri
   return null;
 }
 
-/** Bundles one app's src/index.ts (its object layer, not its interface in src/client/) and wraps it as a pure dsh factory. */
 export async function buildApp(dir: string): Promise<Built> {
   const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as {
     version: string;
@@ -99,7 +95,6 @@ export async function buildApp(dir: string): Promise<Built> {
   };
 }
 
-/** Every app under market/, in the order of their folder names. */
 export async function buildAll(only: readonly string[] = []): Promise<Built[]> {
   const entries = await readdir(ROOT, { withFileTypes: true });
   const dirs = entries
@@ -360,10 +355,6 @@ function fillsIn(file: string, src: string, owners: Set<string>): void {
   });
 }
 
-/**
- * The other apps whose places an app's client registers into, read from the `slots.register` calls in every file under
- * `src/client`; throws on one it cannot read, and on `slots.register` used other than as a call.
- */
 export async function readClientFills(dir: string): Promise<readonly string[]> {
   const root = join(dir, "src", "client");
   const entry = join(root, "index.ts");
@@ -385,7 +376,6 @@ export async function readClientFills(dir: string): Promise<readonly string[]> {
   return [...owners].sort();
 }
 
-/** Returns true when an app's model declares a desktop `tile` signal. */
 export async function readHasTile(dir: string): Promise<boolean> {
   try {
     const src = await readFile(join(dir, "src", "model.ts"), "utf8");

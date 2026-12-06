@@ -13,10 +13,8 @@ import { type PostFace, type PostNames, PostPage, postUiStore } from "./page.tsx
 import { SIGN_IN_PARAMS, type SignInReturn, signInFrom } from "./sign-in.ts";
 import { isLocalVideoFile, readPostVideo } from "./video.ts";
 
-/** Cordis dependencies injected by `@pol-market/post/client`. */
 export const inject = ["slots", "model.post"];
 
-/** Registers the `@pol-market/post` client interface into `main`. */
 export function apply(ctx: Context): void {
   const model: PostModel = ctx["model.post"];
   const tSocial = domain("pol-services");

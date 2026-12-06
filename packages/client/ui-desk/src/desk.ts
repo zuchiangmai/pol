@@ -16,11 +16,6 @@ const sameLook = (a: Look, b: Look): boolean =>
   a.for.length === b.for.length &&
   a.for.every((kind, i) => b.for[i] === kind);
 
-/**
- * How the installed apps look on their tiles, read again when the apps change (installed, removed, renamed, come up
- * or not) and when the roster arrives. An app whose look did not change keeps the same object, so only its own tile
- * reads anything new.
- */
 export function looksOf(ctx: Context): Source<Looks> {
   const looks = cell<Looks>({});
   const read = (): void => {
@@ -56,17 +51,8 @@ interface Widgets {
   readonly after: () => void;
 }
 
-/** The place on the desktop apps published by others draw into (V0.2's), opened by the device's bundle. */
 export const HOME_APPS = "home.apps";
 
-/**
- * What apps draw into home.apps, while `shown` says the desktop is on the page with someone signed in: again when an
- * app registers or asks (views.watch), after each of their callbacks, when the words change and when the desktop
- * comes back. Drawn here and not in a component: an app's drawing may say its tree changed, which must not reach a
- * component while React draws another; a change said while drawing draws once more after. A tree the kernel does
- * not draw (checkView, against the page's address `base`) is drawn as what was wrong with it, as a drawing that
- * throws is (ViewService draw): one app's part does not take the desktop down.
- */
 export function widgetsOf(ctx: Context, shown: () => boolean, base: () => string): Widgets & { readonly read: () => void } {
   const views = ctx.views as ViewService;
   const drawn = cell<readonly AppTree[]>([]);

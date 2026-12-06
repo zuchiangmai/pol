@@ -9,19 +9,12 @@ import "./keeping.css";
 
 export type Way = "manager" | "sheet";
 
-/** What the page is given to make, keep and read the picture (client/index.ts, over sheet.ts and @pol/ui/qr). */
 export interface SheetTools {
-  /** The site's host, for the password manager's 网站 and the sheet. */
   readonly site: string;
-  /** The 恢复单 of the person on this device, as a PNG. */
   make(person: Person, key: string): Promise<Blob>;
-  /** The file name it is saved under. */
   fileName(person: Person): string;
-  /** Whether the system's share sheet takes it (a phone, which saves it to the photos from there). */
   canShare(blob: Blob, name: string): boolean;
-  /** Hands it to the share sheet; rejects when the person closed it. */
   share(blob: Blob, name: string): Promise<void>;
-  /** The text of the QR code in a picture the person chose; undefined when it holds none. */
   read(file: Blob): Promise<string | undefined>;
 }
 
@@ -79,7 +72,6 @@ const SCAN = (
   </svg>
 );
 
-/** The two ways, side by side and the same size: 密码管理器 first and chosen (owner 2026-11-22 / 2026-11-25), 恢复单图片 beside it. */
 export function Ways({ way, onWay, t }: { readonly way: Way; readonly onWay: (way: Way) => void; readonly t: T }): ReactNode {
   return (
     <fieldset className="kp-ways" aria-label={t("How to save it")}>
@@ -95,7 +87,6 @@ export function Ways({ way, onWay, t }: { readonly way: Way; readonly onWay: (wa
   );
 }
 
-/** The key in groups of four, its curve set apart. */
 export function KeyText({ text }: { readonly text: string }): ReactNode {
   const g = grouped(text);
   const at = g.indexOf(":");
@@ -117,7 +108,6 @@ interface ManagerProps {
   readonly t: T;
 }
 
-/** 密码管理器: the key, 复制密钥, and the three things to fill in. */
 export function Manager({ person, recoveryKey, site, copy, onCopied, words, t }: ManagerProps): ReactNode {
   const [copied, setCopied] = useState<"key" | "name" | "">("");
   const [said, setSaid] = useState("");
@@ -196,10 +186,6 @@ interface SheetSaveProps {
   readonly t: T;
 }
 
-/**
- * 恢复单图片: the picture as it will be kept, and 保存图片: a link that downloads it, or, on a phone, the system's share
- * sheet (存储图像). Drawn as a link, so the page makes no element by hand.
- */
 export function SheetSave({ person, recoveryKey, tools, onSaved, primary, bare, t }: SheetSaveProps): ReactNode {
   const { blob, url } = useSheet(person, recoveryKey, tools);
   const name = tools.fileName(person);
@@ -250,7 +236,6 @@ interface ProveProps {
   readonly children?: ReactNode;
 }
 
-/** 确认存好了: the key from where it was kept, filled back from the password manager or read from the picture. */
 export function Prove({ person, way, onWay, confirm, tools, onProved, words, t, children }: ProveProps): ReactNode {
   const field = useRef<HTMLInputElement>(null);
   const file = useRef<HTMLInputElement>(null);

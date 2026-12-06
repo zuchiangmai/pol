@@ -5,7 +5,6 @@ import { onShelf } from "./shelf.ts";
 type Seen = Pick<Archive, "chans" | "here">;
 type T = (s: string, v?: Record<string, unknown>) => string;
 
-/** The events the auto-collect sheet lists: the city's events and those already chosen, whose title holds what was typed, the latest first. */
 export function autoEventsOf(w: Seen, chosen: ReadonlySet<string>, typed: string): Chan[] {
   const q = typed.trim().toLowerCase();
   const out: Chan[] = [];
@@ -16,19 +15,15 @@ export function autoEventsOf(w: Seen, chosen: ReadonlySet<string>, typed: string
   return out.sort((a, b) => (b.ev?.start ?? 0) - (a.ev?.start ?? 0) || (a.id < b.id ? -1 : 1));
 }
 
-/** The listed events by the day they start on (`YYYY-MM-DD` in each event's own zone), each day's in the order they start. */
 export const autoDaysOf = (list: readonly Chan[]): Map<string, Chan[]> => byDay(list, (c) => c.ev);
 
-/** The zone the sheet's calendar is drawn in: the first listed event's, when Intl knows it. */
 export const autoZoneOf = (list: readonly Chan[]): string | undefined => list.map((c) => c.ev?.tz).find(zoneOk);
 
-/** How many of a day's events are chosen: none, some or all, as its 「全选当天」 box shows. */
 export function dayState(day: readonly Chan[], chosen: ReadonlySet<string>): "false" | "mixed" | "true" {
   const n = day.filter((c) => chosen.has(c.id)).length;
   return n === 0 ? "false" : n === day.length ? "true" : "mixed";
 }
 
-/** The tags the auto-collect sheet offers: those of the city's events that are not cancelled, the most used first, then any already chosen. */
 export function autoTagsOf(w: Seen, chosen: readonly string[]): string[] {
   const n = new Map<string, { readonly label: string; count: number }>();
   for (const c of w.chans.values()) {
@@ -45,18 +40,15 @@ export function autoTagsOf(w: Seen, chosen: readonly string[]): string[] {
   return [...n.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)).map((x) => x.label);
 }
 
-/** Whether `tags` holds `tag`, its case aside. */
 export const hasTag = (tags: readonly string[], tag: string): boolean => tags.some((x) => x.toLowerCase() === tag.toLowerCase());
 
 const tagsSaid = (a: ArcAuto): string | null => (a.tags.length ? a.tags.map((x) => `#${x}`).join(" ") : null);
 
-/** What a topic collects by itself, as a line under its name and in its row: 「自动收录 3 场活动 · #longevity」. */
 export const autoLine = (a: ArcAuto, t: T): readonly (string | null)[] => [
   a.events.length ? t("Auto-collects from {n, plural, one {# event} other {# events}}", { n: a.events.length }) : t("Auto-collects"),
   tagsSaid(a),
 ];
 
-/** The same, as the value of its fact 「自动收录」 on a wide page: 「活动 3 场 · #longevity」. */
 export const autoFact = (a: ArcAuto, t: T): readonly (string | null)[] => [
   a.events.length ? t("{n, plural, one {# event} other {# events}}", { n: a.events.length }) : null,
   tagsSaid(a),

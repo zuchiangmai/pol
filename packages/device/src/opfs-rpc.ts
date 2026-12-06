@@ -1,7 +1,6 @@
 import type { MutationReceipt, PagedQuery, SetFilter, Slice, StoredBatch, StoredRecord, StoredSet, UnitSnapshotRow } from "./record-db.ts";
 import type { SqliteCore } from "./sqlite-core.ts";
 
-/** BroadcastChannel subset used for cross-tab RPC bus, record delta fanout, and worker direct binding. */
 export interface OpfsChannelLike {
   postMessage(message: unknown): void;
   addEventListener(type: "message", listener: (event: MessageEvent) => void): void;
@@ -41,7 +40,6 @@ export type OpfsDbOp =
   | "deleteUnitSnapshot"
   | "recoverViews";
 
-/** What the worker is asked to open: the database, and how long it keeps IndexedDB after the move (idb-migrate.ts). */
 export interface OpfsInit {
   readonly dbName: string;
   readonly keepIndexedDbDays: number;
@@ -175,12 +173,6 @@ export function executeCoreRpc(core: SqliteCore, op: OpfsDbOp, args: readonly un
   }
 }
 
-/**
- * Collects newly allocated `ArrayBuffer`s on Worker replies (`Uint8Array` values,
- * `StoredRecord[]` headers, `Map<string, Uint8Array>` bodies, `NegentropyItem[]` digests,
- * `DeltaSinceResult`, and `MutationReceipt`) so Worker -> Main replies transfer zero-copy
- * without touching caller inputs.
- */
 export function collectReplyTransfers(value: unknown, receipt?: MutationReceipt): ArrayBuffer[] {
   const seen = new Set<ArrayBuffer>();
   const addBytes = (candidate: unknown): void => {

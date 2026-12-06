@@ -70,7 +70,6 @@ function Figure({
   );
 }
 
-/** The testing room's screen for one bike (/health/room/<device>), left on all day: the public stream only, no sign-in, no database, always in English */
 export function BikeRoom({
   device,
   live,
@@ -160,7 +159,6 @@ export function BikeRoom({
   );
 }
 
-/** Catches a crash on the room's screen, shows a calm notice, and reloads once the server answers */
 export class RoomGuard extends Component<{ children: ReactNode; restart: () => () => void }, { broken: boolean }> {
   override state = { broken: false };
   private stop: (() => void) | undefined;

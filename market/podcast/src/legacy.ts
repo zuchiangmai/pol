@@ -55,7 +55,6 @@ function kept(length: number, cuts: readonly { startMs: number; endMs: number }[
   return out.filter(([a, b]) => b - a >= 20);
 }
 
-/** Converts an old draft, or undefined when the value is not one or holds nothing worth keeping. */
 export function fromLegacy(value: unknown, now: number): EpisodeDraft | undefined {
   const old = parseOld(value);
   if (!old || isEmptySeed(old)) return undefined;

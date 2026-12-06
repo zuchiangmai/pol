@@ -18,12 +18,10 @@ const AutoBody = s.object({
   tags: s.array(s.string(AUTO_TAG_LENGTH), AUTO_TAGS),
 });
 export type AutoRecord = Infer<typeof AutoBody>;
-/** What a topic collects by itself, keyed by the topic's ref: the events (by ref), and the city's event tags; both empty for none. */
 export const AutoCollects = record("arc/auto", AutoBody);
 
 const OrderBody = s.object({ items: s.array(s.string(600), ORDER_MAX) });
 export type OrderRecord = Infer<typeof OrderBody>;
-/** The order a collection's items stand in, keyed by the collection's ref: its items (and a set's topics) by ref, first first. */
 export const Orders = record("arc/order", OrderBody);
 
 const Pic = s.object({ cid: s.string(200), type: s.string(80), size: s.int(), w: s.int(), h: s.int(), blob: s.optional(blobSchema) });
@@ -102,7 +100,6 @@ export const Prefs = local(
     stt: s.optional(s.array(s.object({ take: s.string(600), n: s.int(), job: s.string(200) }), 2000)),
   }),
 );
-/** Under the key "stt": the city's transcriptions this device started and has not kept yet, a job for each part of a take. */
 export const STT_KEY = "stt";
 
 export const Comments = record("arc/comment", s.object({ item: s.string(600), text: s.text(2000) }));

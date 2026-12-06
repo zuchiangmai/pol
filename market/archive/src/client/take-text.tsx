@@ -5,10 +5,6 @@ import type { ArchiveFace, ArchiveProps, T } from "./face.ts";
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 const CAPTIONS = ".srt,.vtt,text/vtt,application/x-subrip";
 
-/**
- * A recording's transcript actions for its recorder: Transcribe while it has none and the city transcribes, and
- * Import transcript from an SRT or WebVTT file; nothing for anyone else.
- */
 export function TakeText({
   w,
   tp,

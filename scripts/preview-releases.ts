@@ -1,22 +1,13 @@
 import { readdirSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-/** How many releases stay on the machine. */
 export const KEEP = 5;
 
-/** A release, and when it was installed. */
 export interface ReleaseLiveAt {
   readonly name: string;
-  /** Milliseconds since 1970. */
   readonly at: number;
 }
 
-/**
- * The releases to remove, oldest first. `keep` stay: the live one and the one
- * live before it whatever their age, then the ones installed most recently. Throws
- * when the live release is not among them: which one must stay is then not
- * known.
- */
 export function outdated(releases: readonly ReleaseLiveAt[], live: string, previous: string | null, keep = KEEP): string[] {
   if (!releases.some((release) => release.name === live)) {
     throw new Error("the live release is not one of the releases; nothing is removed");
@@ -35,24 +26,12 @@ export function outdated(releases: readonly ReleaseLiveAt[], live: string, previ
 
 const MB = 1024 * 1024;
 
-/**
- * The bytes that must be free on the releases' disk before a release is
- * installed or made live. Installing one takes under half of it (its
- * dependencies, 136 MB, and what npm keeps of them); the rest is for the host
- * and the daily backup, which write to the same disk.
- */
 export const ROOM = 1024 * MB;
 
-/** Whether a deploy may go ahead on a disk with `free` bytes, and the words for it either way. */
 export function room(free: number, needed = ROOM): { enough: boolean; says: string } {
   return { enough: free >= needed, says: `${Math.floor(free / MB)} MB free, ${Math.floor(needed / MB)} MB needed` };
 }
 
-/**
- * The bytes an unprivileged account may still write, from what `df -Pk
- * <directory>` printed: a line of titles, then one line whose columns end
- * "<free, in units of 1024 bytes> <used>% <where it is mounted>".
- */
 export function free(df: string): number {
   const fields = df.trim().split("\n")[1]?.trim().split(/\s+/) ?? [];
   const capacity = fields.findIndex((field) => /^\d+%$/.test(field));

@@ -50,7 +50,6 @@ function keepPeople(
   return changed ? out : was;
 }
 
-/** Creates the `@pol-market/card` object-layer model for a city compartment. */
 export function cardOf(ctx: CardCtx): CardModel {
   const initialCity = ctx.city.now();
   const slice = ctx.projections.register(cardBookUnit(initialCity.did));

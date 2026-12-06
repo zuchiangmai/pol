@@ -18,17 +18,14 @@ export const WORDS: CityWords = {
   "pol-passport": domain("pol-passport"),
   kiln: domain("kiln"),
 };
-/** The shell's own words, as the locale binds them for the parts (pol-shell, then V0.2's shared ones). */
 export const T = domain("pol-shell");
 
-/** A made-up device the model reads: change a part and call `again`. */
 export interface Device {
   status: SyncStatus;
   view: CityView | undefined;
   places: readonly Place[];
   name: string;
   waits: boolean;
-  /** What the model was asked to do, in order. */
   readonly did: string[];
   search: (q: string) => Promise<readonly FoundCity[] | undefined>;
   add: (address: string) => Promise<boolean>;
@@ -37,7 +34,6 @@ export interface Device {
   canSignIn?: boolean;
 }
 
-/** A visitor here, everything in reach. */
 export function device(over: Partial<Device> = {}): Device {
   return {
     status: data.UP,
@@ -83,7 +79,6 @@ export function modelOf(d: Device): CityState {
   return cityState(env);
 }
 
-/** What the factories and the sheet are handed besides the standard kit, from `model`. */
 export function markProps(model: CityModel) {
   return {
     useMark: hookOf(model.sources.mark),
@@ -98,7 +93,6 @@ export function markProps(model: CityModel) {
   };
 }
 
-/** The standard kit with this city in it, at an address the page was opened at from outside; `link`, the way to its host. */
 export function kit(link: LinkNow = "up", closed?: number) {
   return standardKit({
     useCity: hookOf({
@@ -113,7 +107,6 @@ export function kit(link: LinkNow = "up", closed?: number) {
   });
 }
 
-/** The sheet's props: its source, the model's actions, a store holding what is typed. */
 export function sheetProps(model: CityModel, typed = cell<CitySheetUi>({ typed: "", joinNote: "" }), link: LinkNow = "up"): CitySheetProps {
   return {
     ...kit(link),
@@ -139,7 +132,6 @@ export function sheetProps(model: CityModel, typed = cell<CitySheetUi>({ typed: 
 
 export type BarProps = CityBarProps;
 
-/** Draws `node` in a box in the document's body; what it returns takes it off again. */
 export async function draw(node: React.ReactNode): Promise<{ box: HTMLElement; off: () => void }> {
   const box = document.createElement("div");
   document.body.append(box);

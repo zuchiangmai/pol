@@ -120,7 +120,6 @@ function linear(m: MetricUnitRef, unit: string): Linear | null {
   return null;
 }
 
-/** 该指标可选的单位，规范单位在最前。只有一个就是单单位指标。 */
 export function allowedUnits(m: MetricUnitRef): string[] {
   const out = [m.unit];
   const add = (u: string) => {

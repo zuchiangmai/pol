@@ -7,7 +7,6 @@ interface RoleUiState {
   tab: RoleTabKey;
 }
 
-/** Creates a per-registration dsh store for `@pol-market/role`. */
 export const roleStore = () =>
   defineStore({
     init: (): RoleUiState => ({
@@ -20,7 +19,6 @@ export const roleStore = () =>
     },
   });
 
-/** Store props injected into `RolePage` by `ctx.slots.register`. */
 export interface RoleStoreProps {
   readonly useStore?: SourceHook<RoleUiState>;
   readonly actions?: {

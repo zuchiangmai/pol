@@ -25,7 +25,6 @@ function pack(canvas: Canvas, type: string, bytes: number): string {
   return fit("image/jpeg");
 }
 
-/** A picture made small: its long side at most `max`, its data: URL at most about `bytes`. Rejects with `unreadable` when it cannot be drawn. */
 export async function shrink(
   file: Blob,
   { max = 1200, bytes = 400000, type = "image/jpeg" }: { max?: number; bytes?: number; type?: string },

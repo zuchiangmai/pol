@@ -9,7 +9,6 @@ interface Via {
   readonly by: string;
 }
 
-/** One resident: their office, since when they live here and how they came in. */
 export interface Resident {
   readonly id: string;
   readonly role: "coord" | "";
@@ -53,7 +52,6 @@ export function residents(c: EmbassyCity): Resident[] {
   });
 }
 
-/** Who brought in whom: each resident under the one who let them in (newest first); the city's first are on top. */
 export interface Lineage {
   readonly up: ReadonlyMap<string, string>;
   readonly kids: ReadonlyMap<string, readonly Resident[]>;
@@ -72,7 +70,6 @@ export function lineage(c: EmbassyCity): Lineage {
   return { up, kids };
 }
 
-/** How many came in under a person, all the way down (each once). */
 export function branchSize(tree: Lineage, who: string): number {
   const seen = new Set([who]);
   const todo = [who];
@@ -86,7 +83,6 @@ export function branchSize(tree: Lineage, who: string): number {
   return seen.size - 1;
 }
 
-/** The way up to the city's first: [the top, …, the one just above]. */
 export function ancestors(tree: Lineage, who: string): string[] {
   const out: string[] = [];
   const seen = new Set([who]);
@@ -110,7 +106,6 @@ export function peopleOf(c: EmbassyCity, now = Date.now()): Map<string, Person> 
 }
 export const personOf = (c: EmbassyCity, who: string, now = Date.now()): Person | null => peopleOf(c, now).get(who) ?? null;
 
-/** The way in: joins waiting (oldest first), invitations open (newest first), newcomers of the last SETTLE days (newest first). */
 export function pipeline(c: EmbassyCity, now = Date.now()) {
   const review = c.pending
     .map((j) => ({ kind: "join" as const, source: "join", id: j.id, who: j.by, at: j.at, j }))
@@ -126,7 +121,6 @@ export function pipeline(c: EmbassyCity, now = Date.now()) {
   return { review, claim, settle };
 }
 
-/** The offices a coordinator gives at once: each inviter and curator, since when, by whom, and what they did. */
 export function grants(c: EmbassyCity) {
   const since = (log: EmbassyCity["inviterLog"], who: string) => (log.get(who) ?? []).filter((x) => x.on).pop() ?? null;
   const people = residents(c);
@@ -152,7 +146,6 @@ export function grants(c: EmbassyCity) {
   return { inviters, curators };
 }
 
-/** Rows as CSV that Excel and Numbers both read (a BOM first, so Chinese stays Chinese). */
 export function toCsv(rows: readonly (readonly unknown[])[]): string {
   const cell = (v: unknown): string => {
     const s = String(v ?? "");

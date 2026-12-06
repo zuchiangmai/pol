@@ -4,7 +4,6 @@ import { type AstNode, memberPropName, parseModule, staticStringValue, unwrapExp
 
 const SKIP_DIRS = new Set(["node_modules", "dist", "test", "l10n", "vendor", ".git", "public"]);
 
-/** One call that translates a sentence: the call, its first argument, the sentence and context when they are static, and the domain it reads. */
 export interface Said {
   readonly call: AstNode;
   readonly arg: AstNode;
@@ -14,7 +13,6 @@ export interface Said {
   readonly allowOs: boolean;
 }
 
-/** Reads a property's name when it is written as an identifier or a string. */
 export function propKey(prop: AstNode): string | undefined {
   if (prop.type !== "Property") return undefined;
   const key = prop.key as AstNode | undefined;
@@ -33,7 +31,6 @@ function walkTsFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** Every `.ts`/`.tsx` file under apps, packages and market, tests, l10n, vendor and public left out. */
 export const codeFiles = (root: string): string[] => [
   ...walkTsFiles(join(root, "apps")),
   ...walkTsFiles(join(root, "packages")),
@@ -50,7 +47,6 @@ function clientGroupOf(rel: string): string | undefined {
   return undefined;
 }
 
-/** Whether `rel` is a client, shell or said file whose `t(...)` calls the English audit checks. */
 export function isCheckedClientOrShellFile(rel: string): boolean {
   if (rel.startsWith("packages/locale/src/locale/")) return false;
   return (
@@ -72,10 +68,6 @@ function extractDeclaredLocaleDomain(text: string): string | undefined {
   return legacyMatch?.[1];
 }
 
-/**
- * Reads, from the slots each client folder registers, the locale domain a file's `t` speaks in: its declared
- * domain, the locale of the slot that renders it, its folder's main slot, its app, else `os`.
- */
 export function localesOf(
   root: string,
   files: readonly string[],
@@ -143,14 +135,12 @@ export function localesOf(
   };
 }
 
-/** The app a file belongs to: `market/<name>`, `packages/app-<name>`, `packages/client/<name>` or `packages/<name>`. */
 export const appOf = (rel: string): string | undefined =>
   /^market\/([^/]+)\//.exec(rel)?.[1] ??
   /^packages\/app-([^/]+)\//.exec(rel)?.[1] ??
   /^packages\/client\/([^/]+)\//.exec(rel)?.[1] ??
   /^packages\/([^/]+)\//.exec(rel)?.[1];
 
-/** A translator's domain, and whether it falls back to `os`. */
 export interface Binding {
   readonly domain: string;
   readonly allowOs: boolean;
@@ -158,16 +148,11 @@ export interface Binding {
 
 const DECLARES_TRANSLATOR = /\b(?:domain|say|v02Domain)\(\s*["'`]/;
 
-/**
- * An app's translators by name, which one file makes with `domain("d")` or `say("d")` and others receive by that name
- * (`props.tSocial`, `({ tSocial })`), and the keys of the bundles of translators it makes (`{ id: domain("pol-identity") }`).
- */
 export interface AppWords {
   readonly names: (rel: string) => ReadonlyMap<string, Binding>;
   readonly keys: (rel: string) => ReadonlyMap<string, Binding>;
 }
 
-/** Reads {@link AppWords} for every app; a name or key two files bind to different domains is left out. */
 export function appWordsOf(root: string, files: readonly string[]): AppWords {
   const byApp = new Map<string, Map<string, Binding | null>>();
   const keysByApp = new Map<string, Map<string, Binding | null>>();
@@ -258,7 +243,6 @@ function declaredTranslators(ast: AstNode, text: string): Map<string, Binding> {
 const isWords = (obj: AstNode | undefined): boolean =>
   (obj?.type === "Identifier" && obj.name === "words") || (obj?.type === "MemberExpression" && memberPropName(obj) === "words");
 
-/** Every call in `ast` that translates its first argument, with the domain `loc` (the file's) or its own binding reads. */
 export function saidIn(
   ast: AstNode,
   text: string,

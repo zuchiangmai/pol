@@ -1,7 +1,6 @@
 import type { UnitSnapshotRow } from "./record-db.ts";
 import type { SqlDriver, SqlStatement } from "./sqlite-core.ts";
 
-/** Hard ceiling for a single serialized projection snapshot in `views.db` (2 MiB). */
 export const MAX_UNIT_SNAPSHOT_BYTES = 2 * 1024 * 1024;
 
 const VIEWS_SCHEMA_VERSION = 1;
@@ -51,11 +50,6 @@ export interface SqliteViewsOptions {
   readonly unlink?: (() => void) | undefined;
 }
 
-/**
- * Manages the disposable per-account `views.db` (`ATTACH DATABASE ... AS views`) inside the record
- * worker's SAHPool VFS. Holds only disposable projection snapshots (`<= 2 MiB` each); version
- * mismatch or corruption detaches, unlinks, and recreates `views.db` without touching `records.db`.
- */
 export class SqliteViews {
   private readonly driver: SqlDriver;
   private readonly filename: string;
@@ -98,7 +92,6 @@ export class SqliteViews {
     }
   }
 
-  /** Detaches, unlinks, and recreates `views.db` without touching `records.db`. */
   recover(): void {
     this.stmts.clear();
     try {

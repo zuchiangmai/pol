@@ -16,7 +16,6 @@ interface SheetInput {
   };
 }
 
-/** The recovery key in groups of four, after its curve: p256:uSfZ qi2Y …. */
 export function grouped(key: string): string {
   const at = key.indexOf(":");
   const body = key.slice(at + 1).replace(/\s+/g, "");
@@ -44,7 +43,6 @@ function lines(g: OffscreenCanvasRenderingContext2D, text: string, width: number
   return out;
 }
 
-/** The 恢复单 as a PNG. */
 export async function sheetImage(input: SheetInput): Promise<Blob> {
   const qr = qrFigure(sheetText(input.did, input.key));
   const m = new OffscreenCanvas(1, 1).getContext("2d");
@@ -154,14 +152,12 @@ export async function sheetImage(input: SheetInput): Promise<Blob> {
   return canvas.convertToBlob({ type: "image/png" });
 }
 
-/** Whether the system can take the picture through its share sheet (a phone): there it is saved to the photos. */
 export function canShareSheet(blob: Blob, name: string): boolean {
   const nav = globalThis.navigator as Navigator & { canShare?: (data: ShareData) => boolean };
   if (!/iPhone|iPad|Android/i.test(nav.userAgent ?? "")) return false;
   return nav.canShare?.({ files: [new File([blob], name, { type: "image/png" })] }) ?? false;
 }
 
-/** Hands the picture to the system's share sheet; rejects when the person closed it. */
 export async function shareSheet(blob: Blob, name: string): Promise<void> {
   await navigator.share({ files: [new File([blob], name, { type: "image/png" })] });
 }

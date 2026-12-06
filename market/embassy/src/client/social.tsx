@@ -17,7 +17,6 @@ const EntityMark = ({ entity, size = 28 }: { readonly entity: Pick<EmbassySocial
 const sameAccount = (a: { readonly platform: string; readonly account: string }, b: EmbassySocialAccount): boolean =>
   a.platform === b.platform && a.account === b.id;
 
-/** 社交账号: which city accounts each entity posts from, and who may post as each. Nothing about what was posted. */
 export function SocialPage({ desk }: { readonly desk: Desk }): ReactNode {
   const { t, open, props, closed } = desk;
   const accounts = props.useEmbassy((s) => s.socialAccounts ?? NO_ACCOUNTS);
@@ -253,7 +252,6 @@ function EntityAccessCard({ desk, entity }: { readonly desk: Desk; readonly enti
   );
 }
 
-/** The city accounts an entity may take on `platform`: its own, and those no other entity holds. */
 export function freeAccounts(
   platform: SocialPlatform,
   accounts: readonly EmbassySocialAccount[],

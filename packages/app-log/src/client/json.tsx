@@ -35,7 +35,6 @@ function stringToken(raw: string, key: number): ReactNode {
   );
 }
 
-/** `value` as JSON, two spaces deep, each token in its class. */
 export function jsonNodes(value: unknown): ReactNode[] {
   const text = JSON.stringify(value, null, 2) ?? "undefined";
   const out: ReactNode[] = [];

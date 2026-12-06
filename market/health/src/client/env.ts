@@ -48,7 +48,6 @@ const APPS: readonly [AppKey, RegExp, boolean][] = [
 
 export const osOf = (ua: string): Os => (/iPhone|iPad|iPod/.test(ua) ? "ios" : /Android/.test(ua) ? "android" : "other");
 
-/** Whether `win` is running inside an embedded `<iframe>` rather than a top-level browsing context. */
 export function isFramed(win: { readonly self: unknown; readonly top: unknown } | undefined = globalThis.window): boolean {
   if (!win) return false;
   try {
@@ -58,7 +57,6 @@ export function isFramed(win: { readonly self: unknown; readonly top: unknown } 
   }
 }
 
-/** 打开健康的环境。standalone：加到主屏幕打开的；search：地址的查询串，带 via=escape 的是我们自己的跳转链接，不再拦 */
 export function envOf(ua: string, at: { standalone: boolean; search: string; framed?: boolean }): Env {
   if (at.framed) return { kind: "framed" };
   if (at.standalone || new URLSearchParams(at.search).get("via") === "escape") return { kind: "ok" };
@@ -68,8 +66,6 @@ export function envOf(ua: string, at: { standalone: boolean; search: string; fra
   return { kind: "ok" };
 }
 
-/** 换到浏览器的几种链接：page 带 via=escape（跳过去以后不再拦）；android 用 Chrome 打开（intent，微信不认）；
-    ios 用 Safari 打开（x-safari-https，苹果未公开、iOS 17 起可用，随时可能失效，只当附加手段）；copy 给用户贴到浏览器的原址 */
 export function escapeUrls(href: string): { page: string; android: string; ios: string; copy: string } {
   const u = new URL(href);
   u.searchParams.set("via", "escape");

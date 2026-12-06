@@ -3,7 +3,6 @@ import type { Header } from "@pol/zu";
 
 type Held = ReadonlyMap<string, { readonly header: Pick<Header, "by" | "type" | "key"> }>;
 
-/** Counts the records this device holds, each once by its CID: what the vault lists as its records. */
 export function recordCountUnit(): Unit<Held, number> {
   return {
     key: "app-vault.count",

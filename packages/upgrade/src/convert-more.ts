@@ -12,7 +12,6 @@ interface More {
   readonly provenance: (r: Kept, cut: ReadonlySet<string>) => ValueMap;
 }
 
-/** The types the records made here have, and the recordings' and archive's new ones (convert-tape.ts): the upgrade row signs them. */
 export const MORE_WRITES = [
   "arc/hide",
   "arc/deck",
@@ -24,7 +23,6 @@ export const MORE_WRITES = [
   "arc/channel",
 ] as const;
 
-/** The V0.2 types read here. */
 export const MORE_CONVERTED: readonly string[] = ["live/say", "live/ask", "live/up", "live/lean", "live/mark", "arc/channel"];
 
 const keyOf = (id: string): string => `v02-${id}`;
@@ -37,10 +35,6 @@ function text(value: unknown, max: number, field: string, cut: Set<string>): str
   return `${s.slice(0, max - 1)}…`;
 }
 
-/**
- * A JSON value as a Zu value: integers stay, any other number becomes its text (Zu has no floats), and what is not
- * a JSON value is left out. `cut` hears "numbers" when a number became text.
- */
 export function zuValue(v: unknown, cut: Set<string>): Value | undefined {
   if (v === null || typeof v === "string" || typeof v === "boolean") return v;
   if (typeof v === "number") {

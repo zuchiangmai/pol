@@ -47,13 +47,9 @@ function assertKernelCaller(caller: Context, op: string): void {
 }
 
 export interface DataConfig {
-  /** Which space this instance keeps, such as "personal" or "health". */
   readonly space: string;
-  /** Where the data is kept between visits: "auto" (IndexedDB where the page has it), "indexeddb" or "memory". */
   readonly keep: string;
-  /** The name of the database on this device; the space's name is added to it. */
   readonly name: string;
-  /** Whether this space attaches to the Personal Pod (`false` for standalone isolated spaces such as `health`). */
   readonly attachToPod?: boolean;
 }
 
