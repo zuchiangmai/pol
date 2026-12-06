@@ -1,6 +1,6 @@
 import { type Index, indexOf, type Lexicon, matchRow, type Row } from "./lib/health/ocr/loinc.ts";
 import { REPORT_METRICS } from "./lib/health/ocr/metrics.ts";
-import { type MetricTerm, metricTerm } from "./names.ts";
+import { type MetricTerm, metricTerm, withoutAbbr } from "./names.ts";
 
 const plain = (s: string): string =>
   s
@@ -10,8 +10,8 @@ const plain = (s: string): string =>
 
 /**
  * The international names of a report row, as printed under its own name: only when the lexicon's match for the row
- * is a chosen catalog metric whose analyte is the one the recognizer named, and the printed name alone does not point
- * to another metric, so a doubtful match shows no name at all
+ * is a chosen catalog metric whose analyte is the one the recognizer named, and the printed name alone matches the
+ * same metric, so a doubtful match shows no name at all
  */
 export function termOfRow(index: Index, row: Row): MetricTerm | null {
   if (!row.analyte) return null;
@@ -21,9 +21,9 @@ export function termOfRow(index: Index, row: Row): MetricTerm | null {
   const said = plain(row.analyte);
   if (said !== plain(term.component) && said !== plain(term.analyte)) return null;
   const { analyte: _, ...printed } = row;
-  const byName = matchRow(index, printed);
-  if (byName && byName !== code) return null;
-  return { ...metricTerm(code, term.name), local: row.name };
+  if (matchRow(index, printed) !== code) return null;
+  const known = metricTerm(code, term.name);
+  return { ...known, local: withoutAbbr(row.name, known.abbr, known.local) };
 }
 
 /** Names report rows, loading the LOINC lexicon the first time it is asked */

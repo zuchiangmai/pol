@@ -3,10 +3,10 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { indexOf, type Lexicon } from "../src/client/lib/health/ocr/loinc.ts";
 import lex from "../src/client/lib/health/ocr/loinc.json" with { type: "json" };
+import { indexOf, type Lexicon } from "../src/client/lib/health/ocr/loinc.ts";
 import { REPORT_METRICS } from "../src/client/lib/health/ocr/metrics.ts";
-import { metricTerm, termLine, termTag } from "../src/client/names.ts";
+import { metricTerm, termLine, termTag, withoutAbbr } from "../src/client/names.ts";
 import { MetricName } from "../src/client/parts.tsx";
 import { reportTerms, termOfRow } from "../src/client/report-terms.ts";
 
@@ -35,10 +35,10 @@ test("a mass or molar twin shares its seed's names", () => {
   expect(metricTerm("loinc:2000-8", "Calcium [Moles/volume] in Serum or Plasma")).toMatchObject({ abbr: "Ca", en: "Calcium" });
 });
 
-test("an uncurated LOINC code shows its English name without the bracketed axes, and other codes show nothing", () => {
+test("an uncurated LOINC code shows no tag, keeps its English name without the bracketed axes, and other codes show nothing", () => {
   const other = metricTerm("loinc:99999-9", "Something rare [Mass/volume] in Serum");
   expect(other).toMatchObject({ abbr: null, en: "Something rare", loinc: "99999-9" });
-  expect(termTag(other)).toBe("Something rare");
+  expect(termTag(other)).toBeNull();
   const steps = metricTerm("x:steps", "Steps");
   expect(steps).toMatchObject({ abbr: null, en: null, loinc: null });
   expect(termTag(steps)).toBeNull();
@@ -47,16 +47,30 @@ test("an uncurated LOINC code shows its English name without the bracketed axes,
 test("a report row gets the same international names as the saved metric, under its printed name", () => {
   const row = termOfRow(index, { name: "血红蛋白(HGB)", analyte: "Hemoglobin", unit: "g/L", v: 145 });
   const saved = metricTerm("loinc:718-7", "Hemoglobin");
-  expect(row).toEqual({ ...saved, local: "血红蛋白(HGB)" });
+  expect(row).toEqual(saved);
+  expect(termLine(row ?? saved)).toBe("血红蛋白 · HGB · Hemoglobin · LOINC 718-7");
+});
+
+test("an abbreviation the name already carries in brackets or after a slash is taken out of it", () => {
+  expect(withoutAbbr("血红蛋白(HGB)", "HGB")).toBe("血红蛋白");
+  expect(withoutAbbr("估算肾小球滤过率（eGFR，2021）", "eGFR")).toBe("估算肾小球滤过率（2021）");
+  expect(withoutAbbr("SGPT/ALT", "ALT")).toBe("SGPT");
+  expect(withoutAbbr("HGB", "HGB", "Hemoglobin")).toBe("Hemoglobin");
+  expect(withoutAbbr("血红蛋白(g/L)", "HGB")).toBe("血红蛋白(g/L)");
+  expect(metricTerm("loinc:98979-8", "eGFR").local).not.toContain("eGFR");
 });
 
 test("a row whose recognized analyte disagrees with the lexicon match shows only its printed name", () => {
   expect(termOfRow(index, { name: "血红蛋白", analyte: "Ferritin", unit: "g/L", v: 145 })).toBeNull();
   expect(termOfRow(index, { name: "血红蛋白", unit: "g/L", v: 145 })).toBeNull();
+  expect(termOfRow(index, { name: "XQ-77", analyte: "Hemoglobin", unit: "g/L", v: 145 })).toBeNull();
 });
 
 test("the namer loads the lexicon once and tries again after a failed load", async () => {
-  const load = vi.fn<() => Promise<Lexicon>>().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(lex as Lexicon);
+  const load = vi
+    .fn<() => Promise<Lexicon>>()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue(lex as Lexicon);
   const names = reportTerms(load);
   const rows = [{ name: "血红蛋白", analyte: "Hemoglobin", unit: "g/L", v: 145 }];
   await expect(names(rows)).rejects.toThrow("offline");
@@ -70,15 +84,15 @@ test("clicking the abbreviation copies the whole line without opening the row; w
   const opened = vi.fn();
   const host = document.createElement("div");
   document.body.append(host);
+  document.body.addEventListener("click", opened);
   const root = createRoot(host);
   const term = metricTerm("loinc:718-7", "Hemoglobin");
   act(() =>
     root.render(
-      // biome-ignore lint/a11y/useKeyWithClickEvents: test harness standing in for a row that opens on click
-      <div onClick={opened}>
+      <>
         <MetricName term={term} copy={(line) => copied.push(line)} />
         <MetricName term={term} />
-      </div>,
+      </>,
     ),
   );
   const [chip, plain] = [...host.querySelectorAll(".h-mn-x")];
@@ -89,5 +103,6 @@ test("clicking the abbreviation copies the whole line without opening the row; w
   expect(copied).toEqual(["血红蛋白 · HGB · Hemoglobin · LOINC 718-7"]);
   expect(opened).not.toHaveBeenCalled();
   expect(plain?.tagName).toBe("SPAN");
+  document.body.removeEventListener("click", opened);
   act(() => root.unmount());
 });

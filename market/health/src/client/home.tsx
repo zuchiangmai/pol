@@ -202,7 +202,6 @@ interface HomeProps {
   go(path: string): void;
   scan?(): void;
   upload?(file: File): void;
-  /** Copies a line of a metric's names */
   copy?(line: string): void;
   nameOf(id: string): string;
   open?(r: LatestRow): void;

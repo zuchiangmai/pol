@@ -173,19 +173,31 @@ export function metricTerm(code: string, name: string): MetricTerm {
   const loinc = code.startsWith("loinc:") ? code.slice(6) : null;
   const en = known ? known[1] : loinc ? englishOf(name) : null;
   const abbr = known ? known[0] : null;
-  let local = metricName(code, name);
-  if (abbr) {
-    const tail = local.match(/\s*[（(]([^()（）]+)[)）]$/u);
-    if (tail && same(tail[1] as string, abbr)) local = local.slice(0, tail.index);
-    if (same(local, abbr) && en) local = en;
-  }
-  return { local, abbr, en, loinc };
+  return { local: withoutAbbr(metricName(code, name), abbr, en), abbr, en, loinc };
 }
 
-/** The short international name shown after the local one: the abbreviation, else English when it differs */
+const SEP = /[，,、;；/\s]+/u;
+
+/** A name with the abbreviation it already carries taken out, from its brackets or a slash, so the tag shows it once */
+export function withoutAbbr(local: string, abbr: string | null, en: string | null = null): string {
+  if (!abbr) return local;
+  const left = local
+    .replace(/\s*[（(]([^()（）]*)[)）]/gu, (all, inner: string) => {
+      const parts = inner.split(SEP).filter(Boolean);
+      const kept = parts.filter((x) => !same(x, abbr));
+      if (kept.length === parts.length) return all;
+      return kept.length ? `（${kept.join("，")}）` : "";
+    })
+    .split("/")
+    .filter((x, _, all) => all.length === 1 || !same(x.trim(), abbr))
+    .join("/")
+    .trim();
+  return !left || same(left, abbr) ? (en ?? abbr) : left;
+}
+
+/** The short international name shown after the local one: the conventional abbreviation, when there is one */
 export function termTag(m: MetricTerm): string | null {
-  if (m.abbr) return m.abbr;
-  return m.en && !same(m.en, m.local) ? m.en : null;
+  return m.abbr;
 }
 
 /** One line holding every name of a metric, for copying */
