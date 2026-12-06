@@ -109,9 +109,19 @@ export const vote =
   (town, me, now) => {
     const fits = ok ? town.state.residents.has(who) && !hasRole(town.state, who, "coordinator") : hasRole(town.state, who, "coordinator");
     if (!coordinator(town, me) || who === me || !fits) return undefined;
-    const open = openProposals(town, now).find((p) => p.who === who && p.ok === ok);
+    const open = openProposals(town, now).find((p) => p.kind === "coordinator" && p.who === who && p.ok === ok);
     if (open?.votes.has(me)) return undefined;
     return { body: { who, kind: "coordinator", ok }, acts: open ? [open.cid] : [] };
+  };
+
+/** Rule 7: a coordinator's vote that another resident leave the city; it opens a proposal, or counts for the open one. */
+export const remove =
+  (who: string): Act =>
+  (town, me, now) => {
+    if (!coordinator(town, me) || who === me || !town.state.residents.has(who)) return undefined;
+    const open = openProposals(town, now).find((p) => p.kind === "resident" && p.who === who);
+    if (open?.votes.has(me)) return undefined;
+    return { body: { who, kind: "resident", ok: false }, acts: open ? [open.cid] : [] };
   };
 
 /** Rule 6: anyone gives up an office they hold. */

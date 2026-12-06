@@ -38,7 +38,7 @@ import type {
   EmbassySwitch,
 } from "./model.ts";
 import { QUOTA_SERVICE, quotaOf } from "./quota.ts";
-import { type Act, admit, appoint, mayInvite, readTown, resign, type Town, vote } from "./town.ts";
+import { type Act, admit, appoint, mayInvite, readTown, remove, resign, type Town, vote } from "./town.ts";
 import { embassyUnit } from "./units.ts";
 
 const KINDS = { deepseek: "svc.ai", soniox: "svc.stt", openrouter: "svc.art" } as const;
@@ -642,6 +642,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       if (why.trim() !== "") throw missing("reason on a vote: a city/role record carries who, kind and ok only (specs/city.md)");
       await signed(vote(who, on));
     },
+    remove: (who) => signed(remove(who)),
     resign: (kind) => signed(resign(kind)),
 
     edit: (field, value) => changeCard({ [field]: value }),

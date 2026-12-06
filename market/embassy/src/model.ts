@@ -69,9 +69,10 @@ export interface OfficeStep {
 export interface EmbassyMotion {
   /** The vote that opened it. */
   readonly id: string;
-  readonly kind: "coord";
+  /** "coord": about `who`'s coordinator office; "remove": that `who` leave the city (rule 7, `on` false). */
+  readonly kind: "coord" | "remove";
   readonly who: string;
-  /** True to appoint, false to dismiss. */
+  /** True to appoint, false to dismiss or remove. */
   readonly on: boolean;
   /** Who opened it. */
   readonly by: string;
@@ -390,6 +391,8 @@ export interface EmbassyModel {
   appoint(who: string, kind: "curator" | "inviter", on: boolean): Promise<void>;
   /** A coordinator's vote about another person's coordinator office (rule 5): opens a proposal, or joins the open one. */
   vote(who: string, on: boolean, why?: string): Promise<void>;
+  /** A coordinator's vote that another resident leave the city (rule 7): opens a proposal, or joins the open one. */
+  remove(who: string): Promise<void>;
   /** The person gives up an office they hold (rule 6). */
   resign(kind: "coordinator" | "curator" | "inviter"): Promise<void>;
 
