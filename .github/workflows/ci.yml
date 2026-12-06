@@ -116,7 +116,7 @@ jobs:
         run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Run this part of the tests
-        run: npx vitest run --shard=${{ matrix.part }}/8
+        run: node scripts/test-shard.ts "${{ matrix.part }}/8"
 
   verify:
     name: Verify
