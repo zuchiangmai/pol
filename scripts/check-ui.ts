@@ -1319,12 +1319,18 @@ export function findClientServiceCalls(source: Source): ClientServiceHit[] {
           else if (param.type === "ObjectPattern") checkDestructuredCtx(param);
         }
       }
+    } else if (node.type === "ExportDefaultDeclaration") {
+      const decl = unwrapExpr(node.declaration);
+      if (decl?.type === "FunctionDeclaration" || decl?.type === "FunctionExpression" || decl?.type === "ArrowFunctionExpression") {
+        const first = (decl.params as AstNode[] | undefined)?.[0];
+        if (first?.type === "Identifier" && typeof first.name === "string") ctxBindings.add(first.name);
+        else if (first?.type === "ObjectPattern") checkDestructuredCtx(first);
+      }
     } else if (node.type === "Property" || node.type === "MethodDefinition") {
       const key = node.key as AstNode | undefined;
       const keyName = !node.computed && key?.type === "Identifier" ? key.name : staticStringValue(key);
       if (keyName === "inject" && node.type === "Property") {
-        const val = unwrapExpr(node.value);
-        if (val?.type === "ArrayExpression") scanServiceList(val);
+        scanInjectExpr(unwrapExpr(node.value));
       }
       if (keyName === "apply") {
         const fn = unwrapExpr(node.value);
@@ -1353,6 +1359,11 @@ export function findClientServiceCalls(source: Source): ClientServiceHit[] {
       const id = node.id as AstNode | undefined;
       const init = unwrapExpr(node.init);
       if (id?.type === "Identifier" && typeof id.name === "string") {
+        if (id.name === "apply" && (init?.type === "ArrowFunctionExpression" || init?.type === "FunctionExpression")) {
+          const first = (init.params as AstNode[] | undefined)?.[0];
+          if (first?.type === "Identifier" && typeof first.name === "string") ctxBindings.add(first.name);
+          else if (first?.type === "ObjectPattern") checkDestructuredCtx(first);
+        }
         if (init?.type === "Identifier" && ctxBindings.has(init.name as string)) {
           ctxBindings.add(id.name);
         } else if (id.name === "ctx" && init) {
@@ -1551,6 +1562,8 @@ export function findSlotOwnerCallbacks(pkgSources: readonly Source[]): SlotOwner
       return;
     }
     if (t.type === "TSTypeReference") {
+      const targs = ((t.typeArguments as AstNode | undefined)?.params as unknown[] | undefined) ?? [];
+      for (const arg of targs) visitOwnerType(source, arg, visited);
       const typeName = t.typeName as AstNode | undefined;
       const name = typeName?.type === "Identifier" && typeof typeName.name === "string" ? typeName.name : undefined;
       if (!name) return;

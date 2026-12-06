@@ -674,9 +674,25 @@ test("enforces [no-client-thick-module], [no-client-service-call], and [no-slot-
           }
           export interface BoardPlaces {
             "board.host": { kind: "list"; scope: "root"; owner: BoardHostOwner };
+            "board.wrapped": Readonly<{ readonly id: string; readonly onDone: () => void }>;
           }
         `,
         "market/board/src/client/face.ts": "export const makeFace = () => ({});",
+        "market/board/src/client/extra.ts": `
+          export default {
+            inject: { optional: ["svc.stt"] },
+            apply(subCtx) {
+              const { store: s } = subCtx;
+              return s;
+            },
+          };
+        `,
+        "market/board/src/client/arrow.ts": `
+          export const apply = (appCtx) => {
+            const { keys: k } = appCtx;
+            return k;
+          };
+        `,
         "market/board/src/client/index.ts": `
           export const inject = { required: ["slots", "model.board"], optional: ["svc.ai"] };
           export function apply(appCtx) {
@@ -696,9 +712,13 @@ test("enforces [no-client-thick-module], [no-client-service-call], and [no-slot-
     true,
   );
   expect(problems.some((p) => p.startsWith("[no-client-service-call]") && p.includes("'svc.ai'") && p.includes("Fix:"))).toBe(true);
+  expect(problems.some((p) => p.startsWith("[no-client-service-call]") && p.includes("'svc.stt'") && p.includes("Fix:"))).toBe(true);
+  expect(problems.some((p) => p.startsWith("[no-client-service-call]") && p.includes("'store'") && p.includes("Fix:"))).toBe(true);
+  expect(problems.some((p) => p.startsWith("[no-client-service-call]") && p.includes("'keys'") && p.includes("Fix:"))).toBe(true);
   expect(problems.some((p) => p.startsWith("[no-client-service-call]") && p.includes("'files'") && p.includes("Fix:"))).toBe(true);
   expect(problems.some((p) => p.startsWith("[no-client-service-call]") && p.includes("'garden'") && p.includes("Fix:"))).toBe(true);
   expect(problems.some((p) => p.startsWith("[no-slot-owner-callback]") && p.includes("'onPublish'") && p.includes("Fix:"))).toBe(true);
+  expect(problems.some((p) => p.startsWith("[no-slot-owner-callback]") && p.includes("'onDone'") && p.includes("Fix:"))).toBe(true);
 
   const clean = check(
     repo(

@@ -329,6 +329,10 @@ describe("check ratchet and plugin gates", () => {
       {
         "market/demo/package.json": JSON.stringify({ name: "@pol-market/demo" }),
         "market/demo/src/commands.ts": `
+          export interface LegacyApi {
+            save(id: string): Promise<boolean>;
+            fn: (id: string) => Promise<boolean>;
+          }
           export async function upload(file: File, blob: Blob, el: HTMLElement, ev: Event): Promise<boolean> {
             return Boolean(file && blob && el && ev);
           }
@@ -337,7 +341,7 @@ describe("check ratchet and plugin gates", () => {
       [],
     );
     const problems = check(root, []).filter((p) => p.startsWith("[command-boundary-types]"));
-    expect(problems).toHaveLength(5);
+    expect(problems).toHaveLength(7);
     expect(problems.every((p) => p.includes("Fix:"))).toBe(true);
   });
 });

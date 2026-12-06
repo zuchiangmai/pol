@@ -123,9 +123,10 @@ export function findCommandBoundaryViolations(text: string, path?: string): Comm
       if (isPromiseOfBoolean(node.returnType)) {
         record("promise-boolean", "Promise<boolean>", (node.returnType as AstNode).start);
       }
-    } else if (node.type === "TSMethodSignature" || node.type === "TSFunctionType") {
-      if (isPromiseOfBoolean(node.typeAnnotation)) {
-        record("promise-boolean", "Promise<boolean>", (node.typeAnnotation as AstNode).start);
+    } else if (node.type === "TSMethodSignature" || node.type === "TSFunctionType" || node.type === "TSCallSignatureDeclaration") {
+      const ret = node.returnType ?? node.typeAnnotation;
+      if (isPromiseOfBoolean(ret)) {
+        record("promise-boolean", "Promise<boolean>", (ret as AstNode).start);
       }
     }
   });
