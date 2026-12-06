@@ -33,7 +33,7 @@ const SENTENCES: Readonly<Record<string, string>> = {
 
 /** The sentence a person reads for a word. What a developer reads is the error's `detail`. */
 export function sentenceOf(word: string): string {
-  return SENTENCES[word] ?? (SENTENCES.deny as string);
+  return (Object.hasOwn(SENTENCES, word) ? SENTENCES[word] : undefined) ?? (SENTENCES.deny as string);
 }
 
 export const SERVICE_FULL = "This service has reached its usage limit. Try again later.";
