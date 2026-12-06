@@ -18,6 +18,7 @@ export interface NodeDb extends Db {
 
 export function nodeDb(file = ":memory:"): NodeDb {
   const raw = new DatabaseSync(file);
+  if (file !== ":memory:") raw.exec("PRAGMA synchronous = OFF; PRAGMA temp_store = MEMORY;");
   raw.function("utf8_ok", { deterministic: true }, (b) => utf8Ok(b));
   const exec = (sql: string, params?: readonly SqlValue[]) => {
     if (params?.length) raw.prepare(sql).run(...bind(params));

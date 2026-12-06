@@ -437,15 +437,14 @@ cmd_activate() {
   # The relay reads its config from the live release when it starts.
   as_root relay-enable
   as_root relay-restart
-  sleep 2
+  # The relay's pass says no to an endpoint nobody holds. The host answers once its catalog is up to the stores:
+  # sub-second when warm, or up to 300 s during a full fill after a new catalog layout (packages/host/src/storage.ts).
+  for _ in $(seq 1 1200); do
+    curl -fsS -o /dev/null "$HOST_URL/.well-known/zu-svc" 2>/dev/null && break
+    sleep 0.25
+  done
   systemctl --no-pager --lines=8 status pol
   systemctl --no-pager --lines=4 status pol-iroh-relay
-  # The relay's pass says no to an endpoint nobody holds. The host answers once its catalog is up to the stores:
-  # seconds, or a full fill after a new catalog layout (packages/host/src/storage.ts).
-  for _ in $(seq 1 300); do
-    curl -fsS -o /dev/null "$HOST_URL/.well-known/zu-svc" 2>/dev/null && break
-    sleep 1
-  done
   nobody=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
   echo "relay pass for nobody: $(curl -fsS -X POST -H "X-Iroh-NodeId: $nobody" "$HOST_URL/.well-known/pol-near/_access")"
 }

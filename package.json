@@ -18,7 +18,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "check": "biome check .",
     "verify": "npm run verify:static && npm test",
-    "verify:static": "npm run check && npm run typecheck && npm run check:entrypoints && npm run check:ui && npm run check:deps && npm run check:explicit && npm run check:comments && npm run check:garden && npm run check:features && npm run check:docs && npm run check:commits && npm run check:market && npm run check:words",
+    "verify:static": "npm run check && npm run typecheck && node scripts/verify-static.ts 'npm run check:entrypoints' 'npm run check:ui' 'npm run check:deps' 'npm run check:explicit' 'npm run check:comments' 'npm run check:garden' 'npm run check:features' 'npm run check:docs' 'npm run check:commits' 'npm run check:market' 'npm run check:words'",
     "pol": "node apps/cli/src/main.ts",
     "dev": "node apps/cli/src/main.ts --profile dev",
     "browse": "node scripts/browse.ts",

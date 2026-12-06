@@ -444,8 +444,8 @@ rm -rf "$RELEASE"
 mkdir -p "$RELEASE"
 REMOTE
 
-send "source archive for $sha" "git -C $(printf %q "$root") archive --format=tar $sha | $ssh_cmd $(printf %q "$HOST") tar -x -C $(printf %q "$release")"
-send "built site assets for $sha (may take 10-25 min over VPN)" "rsync -az --delete -e '$ssh_cmd' $(printf %q "$stage/site/") $(printf %q "$HOST:$release/site/")"
+send "source archive for $sha" "git -C $(printf %q "$root") archive --format=tar.gz $sha | $ssh_cmd $(printf %q "$HOST") tar -xz -C $(printf %q "$release")"
+send "built site assets for $sha (hardlinking unchanged /srv/pol/site blobs)" "rsync -rlpgoDcz --delete --link-dest=/srv/pol/site -e '$ssh_cmd' $(printf %q "$stage/site/") $(printf %q "$HOST:$release/site/")"
 send "rendered layers and systemd units for $sha" "scp -q -o ControlMaster=no -o ControlPath=none $(printf %q "$stage/layer.rendered.json") $(printf %q "$stage/layer.smoke.json") $(printf %q "$stage/layer.create.json") $(printf %q "$stage/pol.service") $(printf %q "$stage/pol-iroh-relay.service") $(printf %q "$stage/pol-backup.service") $(printf %q "$stage/pol-backup.timer") $(printf %q "$HOST:$release/deploy/zuchiangmai.com/")"
 
 # ---- 5. set up the release ------------------------------------------------------------

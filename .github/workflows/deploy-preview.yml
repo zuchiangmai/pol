@@ -67,7 +67,7 @@ jobs:
   build:
     needs: look
     if: needs.look.outputs.build == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -85,7 +85,7 @@ jobs:
           node-version-file: source/.node-version
           cache: npm
           cache-dependency-path: source/package-lock.json
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit --no-fund
         working-directory: source
       - run: tools/deploy/polis.exe.xyz/build.sh "$RUNNER_TEMP/release" source
       - uses: actions/upload-artifact@v4

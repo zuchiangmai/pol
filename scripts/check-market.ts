@@ -130,10 +130,10 @@ function assertModelReady(appName: string, model: Model, options: { readonly all
   }
 }
 
-async function runCli(): Promise<void> {
-  const built = await buildAll(process.argv.slice(2));
+export async function checkAllMarket(only: readonly string[] = []): Promise<number> {
+  const built = await buildAll(only);
   let failed = 0;
-  const whole = process.argv.length <= 2;
+  const whole = only.length === 0;
   const declared: Record<string, readonly TypeDecl[]> = { pol: POL_TYPES };
   for (const app of built) {
     try {
@@ -243,9 +243,9 @@ async function runCli(): Promise<void> {
       console.error(`BAD ${app.name}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
-  if (failed > 0) process.exit(1);
+  return failed;
 }
 
 if (import.meta.main) {
-  await runCli();
+  if ((await checkAllMarket(process.argv.slice(2))) > 0) process.exit(1);
 }

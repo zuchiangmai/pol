@@ -109,6 +109,8 @@ test("deploy.sh and rollback.sh isolate every SSH, SCP, and rsync call from Cont
   const rsyncLines = deployLines.filter((line) => /\brsync\s+-/.test(line));
   expect(rsyncLines.length).toBe(1);
   expect(rsyncLines[0]).toContain("-e '$ssh_cmd'");
+  expect(rsyncLines[0]).toContain("--link-dest=/srv/pol/site");
+  expect(deployLines.some((line) => line.includes("archive --format=tar.gz"))).toBe(true);
 
   expect(deployLines).toContain('echo "== upload: $what"');
   const sendCalls = deployLines.filter((line) => /^\s*send\s+"/.test(line));
