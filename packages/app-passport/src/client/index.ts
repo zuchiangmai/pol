@@ -12,6 +12,12 @@ import { browser } from "./browser.ts";
 
 export const inject = ["slots", "layout", "model.passport", "passport"];
 
+declare module "@deepseek-ai/dsh-client-ui-slots" {
+  interface SlotMap {
+    "passport.garden": { kind: "list"; scope: "root"; owner: { readonly sub: string } };
+  }
+}
+
 const KEY = "app-passport";
 const HANDING = "app-passport.handing";
 
@@ -73,7 +79,9 @@ function Handing(props: EntryProps<"main", object>): ReactNode {
   return PassportFrame(props, createElement(PageSkeleton, { label: title }));
 }
 
-function PendingPassport(props: Parameters<typeof PassportPageComponent>[0] & { readonly onNeed?: () => void }): ReactNode {
+function PendingPassport(
+  props: Pick<EntryProps<"main", object>, "renderFactorySlot"> & { readonly onNeed?: (() => void) | undefined },
+): ReactNode {
   const { onNeed } = props;
   useEffect(() => {
     onNeed?.();
@@ -99,6 +107,30 @@ export async function apply(ctx: Context): Promise<void> {
     take: model.take,
     turned: model.turned,
     giveCode: (code) => ctx.get("uiIdentity")?.giveCode(code) ?? false,
+    prepareDraft: (handle) => ctx.get("uiIdentity")?.create.prepareDraft(handle) ?? Promise.resolve(undefined),
+    makePreparedCard: (draft, handle) => ctx.get("uiIdentity")?.makePreparedCard(draft, handle) ?? Promise.resolve(undefined),
+    claimWithNewPassport: async (handle, key, nick) => {
+      const id = ctx.get("uiIdentity");
+      if (!id) throw new Error(words.passport("Passport"));
+      return id.claimWithNewPassport(handle, key, nick);
+    },
+    signInWithKey: async (account, key) => {
+      const id = ctx.get("uiIdentity");
+      if (!id) throw new Error(words.kernel("Sign In"));
+      return id.signInWithKey(account, key);
+    },
+    signInWithSheet: async (file) => {
+      const id = ctx.get("uiIdentity");
+      if (!id) throw new Error(words.kernel("Sign In"));
+      return id.signInWithSheet(file);
+    },
+    enterCity: (address) => {
+      const id = ctx.get("uiIdentity");
+      if (id) id.enter(address ?? "/");
+      else layout.go(address ?? "/", { replace: true });
+    },
+    bootedDid: () => ctx.get("uiIdentity")?.bootedDid(),
+    readCityError: (city) => model.sources.booklet.getSnapshot().pages.find((p) => p.city === city)?.error ?? "",
   });
 
   const layout = ctx.layout;
@@ -126,7 +158,16 @@ export async function apply(ctx: Context): Promise<void> {
     offPage?.();
     offPage = undefined;
     offPage = loaded
-      ? ctx.slots.register({ name: "main", key: KEY, locale: "pol-passport", inject: face }, loaded)
+      ? ctx.slots.register(
+          {
+            name: "main",
+            key: KEY,
+            locale: "pol-passport",
+            children: { "passport.garden": { kind: "list", scope: "root" } },
+            inject: face,
+          },
+          loaded,
+        )
       : ctx.slots.register({ name: "main", key: KEY, locale: "pol-passport", inject: () => ({ ...face(), onNeed }) }, PendingPassport);
   };
 
@@ -138,7 +179,7 @@ export async function apply(ctx: Context): Promise<void> {
         widget = mod.pass;
         registerPage();
       })
-      .catch(() => undefined)
+      .catch((err: unknown) => ctx.logger("passport").warn(err))
       .finally(() => {
         loading = undefined;
       });
@@ -162,12 +203,18 @@ export async function apply(ctx: Context): Promise<void> {
     if (targetsPassport(at)) void ensureLoaded();
     if (handing || at.activePanelId !== KEY || !inviting(at)) return;
     handing = true;
+    let welcome = false;
     void ctx.passport
       .joinWith(`${at.path}${at.hash}`)
+      .then((taken) => {
+        if (!("error" in taken) && ctx.passport.heldInvite?.(taken.city)?.reserved !== undefined) {
+          welcome = true;
+        }
+      })
       .catch((err: unknown) => ctx.logger("passport").warn(err))
       .finally(() => {
         handing = false;
-        layout.go("/passport", { replace: true });
+        layout.go(welcome ? "/passport/welcome" : "/passport", { replace: true });
       });
   };
   ctx.effect(() => layout.panelInfo.subscribe(hand), "passport.handing");

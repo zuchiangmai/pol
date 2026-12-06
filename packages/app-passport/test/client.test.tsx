@@ -11,7 +11,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { PassportPage } from "../src/client/booklet.tsx";
 import * as client from "../src/client/index.ts";
 import type { Passport } from "../src/index.ts";
-import type { Booklet, PassportModel, Wanted } from "../src/model.ts";
+import type { Booklet, HeldVisaInvite, PassportModel, Wanted } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => {
@@ -40,7 +40,7 @@ function passport(joined: string[] = []): Passport {
 }
 
 const MODEL: PassportModel = {
-  sources: { booklet: cell(BOOKLET), wanted: cell<Wanted | null>(null) },
+  sources: { booklet: cell(BOOKLET), wanted: cell<Wanted | null>(null), held: cell<HeldVisaInvite | null>(null) },
   code: async () => data.CODE,
   claim: async () => {},
   settle: async () => {},
@@ -61,7 +61,7 @@ test("the plugin comes up with the passport's model, draws the booklet in main i
 
   const claimed: string[] = [];
   const model: PassportModel = {
-    sources: { booklet: cell(BOOKLET), wanted: cell<Wanted | null>(null) },
+    sources: { booklet: cell(BOOKLET), wanted: cell<Wanted | null>(null), held: cell<HeldVisaInvite | null>(null) },
     code: async () => data.CODE,
     claim: async (city) => void claimed.push(city),
     settle: async () => {},

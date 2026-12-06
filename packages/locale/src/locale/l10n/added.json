@@ -13374,6 +13374,108 @@
     },
     {
       "s": "Switch to @{name}"
+    },
+    {
+      "s": "Passport key is still preparing. Try again."
+    },
+    {
+      "s": "Invitation"
+    },
+    {
+      "s": "Welcome, {name}"
+    },
+    {
+      "s": "Your personal page at {site} and your resident pass for {city} are ready whenever you are."
+    },
+    {
+      "s": "Invited"
+    },
+    {
+      "s": "Bind @{handle} and its personal page in {city} to this Passport."
+    },
+    {
+      "s": "Stamping…"
+    },
+    {
+      "s": "Accept & Switch to @{name}"
+    },
+    {
+      "s": "Accept Page, Keep @{handle}"
+    },
+    {
+      "s": "Accept & Stamp Visa"
+    },
+    {
+      "s": "Use a different Passport"
+    },
+    {
+      "s": "Recovery card"
+    },
+    {
+      "s": "@handle or did:zu:…"
+    },
+    {
+      "s": "Reading card…"
+    },
+    {
+      "s": "Choose Recovery Card Image"
+    },
+    {
+      "s": "Signing in…"
+    },
+    {
+      "s": "Sign In & Stamp Visa"
+    },
+    {
+      "s": "Scan from another signed-in device"
+    },
+    {
+      "s": "Back to signed-in Passport"
+    },
+    {
+      "s": "New here? Create a Passport"
+    },
+    {
+      "s": "Passport Key"
+    },
+    {
+      "s": "Password manager"
+    },
+    {
+      "s": "Save this key once—it signs you back in on any new device."
+    },
+    {
+      "s": "Copied ✓"
+    },
+    {
+      "s": "Copy Backup Key"
+    },
+    {
+      "s": "Saved ✓"
+    },
+    {
+      "s": "Save Recovery Card"
+    },
+    {
+      "s": "Already have a Passport? Sign in"
+    },
+    {
+      "s": "This personal page is reserved for you in {city}. Accept your invitation below to bind it to your Passport."
+    },
+    {
+      "s": "A place in the city—and a personal page at @{handle}—have been prepared for you."
+    },
+    {
+      "s": "See Your Page"
+    },
+    {
+      "s": "Accept Invite"
+    },
+    {
+      "s": "Welcome home, {name}."
+    },
+    {
+      "s": "Enter {city}"
     }
   ],
   "local": [
@@ -17329,9 +17431,6 @@
       "ctx": "Reserved visa status"
     },
     {
-      "s": "Whoever opens this link joins the city and takes the reserved name and its garden."
-    },
-    {
       "s": "Withdraw @{name}?"
     },
     {
@@ -17406,6 +17505,12 @@
     },
     {
       "s": "Reason (optional)"
+    },
+    {
+      "s": "Open Invitation"
+    },
+    {
+      "s": "Share this invitation link. Opening it shows their personal invitation card, previews their Garden page, and binds it to their Zuzalu Passport."
     }
   ]
 }

@@ -570,6 +570,15 @@ function IssueSheet({ tools, close }: { readonly tools: Tools; readonly close: (
   );
 }
 
+function pathAndHashOf(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return url;
+  }
+}
+
 function LinkSheet({
   tools,
   title,
@@ -581,7 +590,7 @@ function LinkSheet({
   readonly url: string;
   readonly close: () => void;
 }): ReactNode {
-  const { t, copy, toast } = tools;
+  const { t, copy, toast, go } = tools;
   return (
     <Sheet
       open
@@ -589,18 +598,32 @@ function LinkSheet({
       title={title}
       closeLabel={t("Close")}
       actions={
-        <Button
-          variant="primary"
-          onClick={async () => {
-            if (await copy(url)) toast(t("Copied"));
-            else toast(t("Couldn’t copy."), true);
-          }}
-        >
-          {t("Copy Link")}
-        </Button>
+        <>
+          <Button
+            onClick={() => {
+              close();
+              go(pathAndHashOf(url));
+            }}
+          >
+            {t("Open Invitation")}
+          </Button>
+          <Button
+            variant="primary"
+            onClick={async () => {
+              if (await copy(url)) toast(t("Copied"));
+              else toast(t("Couldn’t copy."), true);
+            }}
+          >
+            {t("Copy Link")}
+          </Button>
+        </>
       }
     >
-      <p className="who-meta">{t("Whoever opens this link joins the city and takes the reserved name and its garden.")}</p>
+      <p className="who-meta">
+        {t(
+          "Share this invitation link. Opening it shows their personal invitation card, previews their Garden page, and binds it to their Zuzalu Passport.",
+        )}
+      </p>
       <code className="who-url">{url}</code>
     </Sheet>
   );

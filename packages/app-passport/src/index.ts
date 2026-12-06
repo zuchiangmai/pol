@@ -19,6 +19,7 @@ import { CITY_CARD_KEY, CITY_CARD_TYPE, type City, readCityCardLocal, readCityLo
 import { didOfRef } from "@pol/contract/places";
 import type { ProjectionSource, ProjectionState } from "@pol/contract/projection";
 import type { HeldRecord, RecordQuery } from "@pol/contract/records";
+import type {} from "@pol/garden/device";
 import { domain } from "@pol/locale/words";
 import {
   base64urlEncode,
@@ -39,12 +40,12 @@ import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 import { checkCode, PASSPORT_TYPE, whyNotChecked } from "./check.ts";
 import { type Invitation, readInvitation, whyNot } from "./invite.ts";
-import type { Booklet, Holder, Met, PassportModel, Took, VisaPage, Wanted } from "./model.ts";
+import type { Booklet, HeldVisaInvite, Holder, Met, PassportModel, Took, VisaPage, Wanted } from "./model.ts";
 import { type PassportFoldView, passportBookletUnit } from "./unit.ts";
 
 export { type Checked, CODE_MS, checkCode, PASSPORT_TYPE } from "./check.ts";
 export { type Invitation, invitationLink, readInvitation } from "./invite.ts";
-export { REDO_MS } from "./model.ts";
+export { type HeldVisaInvite, REDO_MS } from "./model.ts";
 
 export const name = "app-passport";
 export const about = {
@@ -333,8 +334,11 @@ export function apply(ctx: Context, config: Config): void {
     }
   };
 
-  const labelFor = (city: string, folded: PassportFoldView, labelHere: string): string =>
-    city === config.city ? labelHere : folded.cities.get(city)?.card?.name || `${city.slice(0, 12)}…`;
+  const labelFor = (city: string, folded: PassportFoldView, labelHere: string): string => {
+    const cardName = folded.cities.get(city)?.card?.name || "";
+    if (city === config.city) return cardName !== "" && config.label === "本城" ? cardName : labelHere;
+    return cardName || `${city.slice(0, 12)}…`;
+  };
 
   const openSeat = (inv: Invitation | undefined, folded: PassportFoldView): Seat | undefined => {
     const seat = inv ? folded.seats.get(inv.city)?.seat(inv.cid) : undefined;
@@ -483,6 +487,7 @@ export function apply(ctx: Context, config: Config): void {
     await refreshFallback();
     syncUi();
     rawBooklet.getSnapshot();
+    rawHeld.getSnapshot();
   };
 
   let awake = false;
@@ -509,6 +514,52 @@ export function apply(ctx: Context, config: Config): void {
     subscribe(listener) {
       wake();
       return rawBooklet.subscribe(listener);
+    },
+  };
+
+  let lastHeld: HeldVisaInvite | null = null;
+  const rawHeld = derive([activeFoldSource, uiCell], (folded, ui): HeldVisaInvite | null => {
+    const preferred = config.city !== "" ? ui.held.get(config.city) : undefined;
+    const candidates = preferred ? [preferred, ...ui.held.values()] : [...ui.held.values()];
+    for (const inv of candidates) {
+      const seat = openSeat(inv, folded);
+      if (!seat) continue;
+      const cityName = labelFor(inv.city, folded, ui.labelHere);
+      const cardName = folded.siteNames.get(`${inv.city}\u0000${seatDid(inv.cid)}`) ?? "";
+      const invAuthor = folded.inviteAuthors.get(inv.cid);
+      const inviter = invAuthor && invAuthor.city === inv.city ? (folded.siteNames.get(`${inv.city}\u0000${invAuthor.by}`) ?? "") : "";
+      const next: HeldVisaInvite = {
+        city: inv.city,
+        cityName,
+        handle: seat.name,
+        cardName,
+        inviter,
+      };
+      if (
+        lastHeld &&
+        lastHeld.city === next.city &&
+        lastHeld.cityName === next.cityName &&
+        lastHeld.handle === next.handle &&
+        lastHeld.cardName === next.cardName &&
+        lastHeld.inviter === next.inviter
+      ) {
+        return lastHeld;
+      }
+      lastHeld = next;
+      return next;
+    }
+    lastHeld = null;
+    return null;
+  });
+
+  const heldSource: Source<HeldVisaInvite | null> = {
+    getSnapshot() {
+      wake();
+      return rawHeld.getSnapshot();
+    },
+    subscribe(listener) {
+      wake();
+      return rawHeld.subscribe(listener);
     },
   };
 
@@ -560,17 +611,23 @@ export function apply(ctx: Context, config: Config): void {
 
   async function claimSeat(city: string, inv: Invitation | undefined): Promise<string | undefined> {
     const did = me();
-    const seat = openSeat(inv, activeFoldSource.getSnapshot());
-    if (!did || !inv || !seat) return undefined;
-    const mine = await localQuery({ by: did, to: city, type: SEAT_CLAIM_TYPE, key: inv.cid }).catch(() => []);
-    if (mine.length === 0) {
-      await ctx.store.write({
-        type: SEAT_CLAIM_TYPE,
-        key: inv.cid,
-        to: city,
-        body: { code: claimCode(fromHex(inv.secret)) },
-        confirmed: true,
-      });
+    if (!did || !inv) return undefined;
+    const folded = activeFoldSource.getSnapshot();
+    const open = openSeat(inv, folded);
+    const rawSeat = folded.seats.get(inv.city)?.seat(inv.cid);
+    const seat = open ?? (rawSeat?.claim?.by === did ? rawSeat : undefined);
+    if (!seat) return undefined;
+    if (open) {
+      const mine = await localQuery({ by: did, to: city, type: SEAT_CLAIM_TYPE, key: inv.cid }).catch(() => []);
+      if (mine.length === 0) {
+        await ctx.store.write({
+          type: SEAT_CLAIM_TYPE,
+          key: inv.cid,
+          to: city,
+          body: { code: claimCode(fromHex(inv.secret)) },
+          confirmed: true,
+        });
+      }
     }
     return seat.name;
   }
@@ -620,10 +677,10 @@ export function apply(ctx: Context, config: Config): void {
     wake();
     const did = me();
     const folded = activeFoldSource.getSnapshot();
-    if (did && folded.cities.get(inv.city)?.residents.has(did)) return undefined;
+    const seat = openSeat(inv, folded);
+    if (!seat && did && folded.cities.get(inv.city)?.residents.has(did)) return undefined;
     const invAuthor = folded.inviteAuthors.get(inv.cid);
     const inviter = invAuthor && invAuthor.city === inv.city ? (folded.siteNames.get(`${inv.city}\u0000${invAuthor.by}`) ?? "") : "";
-    const seat = openSeat(inv, folded);
     return seat
       ? {
           city: inv.city,
@@ -716,6 +773,22 @@ export function apply(ctx: Context, config: Config): void {
     const did = me();
     primeCitySync([inv.city], did);
     await ensureReady();
+    if (!activeFoldSource.getSnapshot().inviteAuthors.has(inv.cid)) {
+      const sync = ctx.get("places")?.syncOf(inv.city) ?? (inv.city === config.city ? ctx.get("sync") : undefined);
+      if (sync) {
+        await Promise.race([
+          Promise.all([
+            sync.now({ by: inv.city, to: inv.city, type: CITY_CARD_TYPE, key: CITY_CARD_KEY }).catch(() => undefined),
+            sync.now({ to: inv.city, type: ROLE_TYPE, all: true }).catch(() => undefined),
+            sync.now({ to: inv.city, type: INVITE_TYPE, all: true }).catch(() => undefined),
+            sync.now({ to: inv.city, type: "site/card" }).catch(() => undefined),
+            ...SEAT_STEP_TYPES.map((type) => sync.now({ to: inv.city, type }).catch(() => undefined)),
+          ]),
+          new Promise<void>((r) => setTimeout(r, 3_000)),
+        ]);
+        await ensureReady();
+      }
+    }
     const taken: Taken = !did
       ? { city: inv.city, state: "guest" }
       : held.has(inv.city)
@@ -820,14 +893,21 @@ export function apply(ctx: Context, config: Config): void {
   };
 
   const model: PassportModel = {
-    sources: { booklet, wanted },
+    sources: { booklet, wanted, held: heldSource },
     code,
     claim: (city, keep = false) => {
       wake();
       return pressed(city, async () => {
         const reserved = await askToJoin(city, held.get(city));
         if (reserved === undefined) return;
-        if (!keep) await ctx.store.write({ type: GARDEN_NAME, key: reserved, to: city, body: {}, confirmed: true });
+        const did = me();
+        if (!keep) {
+          const currentHandle = did ? activeFoldSource.getSnapshot().handles.get(`${city}\u0000${did}`) : undefined;
+          if (currentHandle !== reserved) {
+            await ctx.store.write({ type: GARDEN_NAME, key: reserved, to: city, body: {}, confirmed: true });
+          }
+          if (did) ctx.get("garden")?.forget(did);
+        }
         if (held.delete(city)) saveHeldInvites(config.heldKey, held);
         await ensureReady().catch(() => undefined);
       });
@@ -835,10 +915,14 @@ export function apply(ctx: Context, config: Config): void {
     settle: (city, keep) => {
       wake();
       return pressed(city, async () => {
-        const seat = assignedTo(city, me(), activeFoldSource.getSnapshot());
+        const did = me();
+        const seat = assignedTo(city, did, activeFoldSource.getSnapshot());
         if (!seat) return;
         if (keep) await ctx.store.write({ type: SEAT_RELEASE_TYPE, key: seat.cid, to: city, body: {}, confirmed: true });
-        else await ctx.store.write({ type: GARDEN_NAME, key: seat.name, to: city, body: {}, confirmed: true });
+        else {
+          await ctx.store.write({ type: GARDEN_NAME, key: seat.name, to: city, body: {}, confirmed: true });
+          if (did) ctx.get("garden")?.forget(did);
+        }
         await ensureReady().catch(() => undefined);
       });
     },

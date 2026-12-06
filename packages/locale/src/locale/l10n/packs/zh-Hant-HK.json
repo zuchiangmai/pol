@@ -526,6 +526,9 @@
   "23ohbgf4azg": "pol 沒有啓動起來：{why}",
   "2d43pv9b4wx": "這一頁還空着"
  },
+ "pol-passport": {
+  "0hinux811me": "@用户名 或 did:zu:…"
+ },
  "pol-said": {
   "06rxx5vpxv5": "當前設備未啓用本機空間「{space}」。",
   "0jfzfxtb9gr": "這個文件是第 {v} 版的格式，這裏只認第 {supported} 版。",

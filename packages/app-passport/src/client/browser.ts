@@ -1,4 +1,12 @@
 import type { PassportBrowser } from "./booklet.tsx";
+import { type IslandController, type IslandSceneOptions, startIslandScene } from "./invitation-scene.ts";
+
+export interface ScreenRect {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
 
 export const browser: PassportBrowser = {
   measure(box, fit) {
@@ -49,5 +57,68 @@ export const browser: PassportBrowser = {
       gone = true;
       stop?.();
     };
+  },
+  mountIsland(canvas: HTMLCanvasElement, options: IslandSceneOptions): IslandController {
+    return startIslandScene(canvas, options);
+  },
+  async copyText(text: string): Promise<boolean> {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {}
+    if (typeof document === "undefined") return false;
+    const ta = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
+    ta.setAttribute("aria-hidden", "true");
+    ta.style.cssText = "position:fixed;inset:0 auto auto 0;width:1px;height:1px;opacity:0;font-size:16px";
+    document.body.append(ta);
+    let ok = false;
+    try {
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    ta.remove();
+    return ok;
+  },
+  downloadBlob(blob: Blob, fileName: string): void {
+    if (typeof document === "undefined") return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2_000);
+  },
+  originHost(): string {
+    const here = typeof location === "undefined" ? "" : location.origin;
+    try {
+      const saved = JSON.parse(globalThis.localStorage?.getItem("sibian:site") || "null") as { at?: unknown; canonical?: unknown } | null;
+      if (saved && saved.at === here && typeof saved.canonical === "string" && /^https?:\/\/[^/?#\s]+$/.test(saved.canonical)) {
+        return new URL(saved.canonical).host;
+      }
+    } catch {}
+    return typeof location === "undefined" ? "zuzalu" : location.host || "zuzalu";
+  },
+  measureRect(el: HTMLElement): ScreenRect {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  },
+  animateFromRect(target: HTMLElement, from: ScreenRect): void {
+    if (typeof target.animate !== "function") return;
+    if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion:reduce)").matches) return;
+    const to = target.getBoundingClientRect();
+    if (to.width < 8 || to.height < 8) return;
+    const dx = from.left + from.width / 2 - (to.left + to.width / 2);
+    const dy = from.top + from.height / 2 - (to.top + to.height / 2);
+    const scale = Math.max(0.18, Math.min(0.65, from.width / Math.max(1, to.width)));
+    target.animate(
+      [
+        { transform: `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`, opacity: 0.55 },
+        { transform: "translate3d(0, 0, 0) scale(1)", opacity: 1 },
+      ],
+      { duration: 380, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "backwards" },
+    );
   },
 };

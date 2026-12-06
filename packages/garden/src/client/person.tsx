@@ -7,16 +7,24 @@ import { PageBar } from "@pol/ui-kit/page-bar";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { TreeView } from "@pol/ui-kit/tree";
 import { type ReactNode, useEffect, useState } from "react";
+import "./person.css";
 
 export function personAt(rest: string): { readonly name: string; readonly slug: string } {
   const [name = "", slug = ""] = rest.split("/").map(decodedRest);
   return { name, slug };
 }
 
+interface ReservedBanner {
+  readonly handle: string;
+  readonly host: string;
+  readonly label: string;
+}
+
 export interface PersonFace {
   readonly hooks: {
     readonly words: Source<number>;
     readonly readers: Source<boolean>;
+    readonly reserved: Source<ReservedBanner | null>;
   };
   readonly backLabel?: () => string;
   readonly none: (name: string) => View;
@@ -31,6 +39,7 @@ export function PersonPage({
   usePanelInfo,
   useWords,
   useReaders,
+  useReserved,
   renderSlot,
   renderFactorySlot,
   go,
@@ -41,6 +50,7 @@ export function PersonPage({
   const rest = usePanelInfo((value) => value.rest);
   const words = useWords((n) => n);
   const readers = useReaders((value) => value);
+  const reserved = useReserved((v) => v);
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     if (readers) return;
@@ -61,20 +71,34 @@ export function PersonPage({
       </main>
     </div>
   );
+  const inviteCapsule =
+    reserved && reserved.handle === name.toLowerCase() ? (
+      <button type="button" className="gd-invite-pill" onClick={() => go("/passport/welcome?stage=passport")}>
+        <span className="gd-invite-url">{`${reserved.host}/@${name.toLowerCase()}`}</span>
+        <span className="gd-invite-cta">{reserved.label}</span>
+      </button>
+    ) : null;
   if (readers) {
     return (
       <div className="ui-root">
         {renderSlot("garden.reader", { sub: slug === "" ? name : `${name}/${slug}` }, { fallback: readerShell })}
+        {inviteCapsule}
       </div>
     );
   }
   void words;
   if (!waited) {
-    return readerShell;
+    return (
+      <>
+        {readerShell}
+        {inviteCapsule}
+      </>
+    );
   }
   return (
     <div className="kit">
       <TreeView view={none(name.toLowerCase())} report={report} after={after} />
+      {inviteCapsule}
     </div>
   );
 }
