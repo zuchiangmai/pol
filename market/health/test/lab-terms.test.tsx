@@ -57,6 +57,10 @@ test("an abbreviation the name already carries in brackets or after a slash is t
   expect(withoutAbbr("SGPT/ALT", "ALT")).toBe("SGPT");
   expect(withoutAbbr("HGB", "HGB", "Hemoglobin")).toBe("Hemoglobin");
   expect(withoutAbbr("血红蛋白(g/L)", "HGB")).toBe("血红蛋白(g/L)");
+  expect(withoutAbbr("白蛋白/球蛋白比值(A/G)", "A/G")).toBe("白蛋白/球蛋白比值");
+  expect(withoutAbbr("25-羟基维生素D3(25(OH)D3)", "25(OH)D3")).toBe("25-羟基维生素D3");
+  expect(withoutAbbr("血红蛋白(HGB, g/L)", "HGB")).toBe("血红蛋白(g/L)");
+  expect(withoutAbbr("Creatinine (CREA, serum)", "CREA")).toBe("Creatinine (serum)");
   expect(metricTerm("loinc:98979-8", "eGFR").local).not.toContain("eGFR");
 });
 
@@ -64,6 +68,14 @@ test("a row whose recognized analyte disagrees with the lexicon match shows only
   expect(termOfRow(index, { name: "血红蛋白", analyte: "Ferritin", unit: "g/L", v: 145 })).toBeNull();
   expect(termOfRow(index, { name: "血红蛋白", unit: "g/L", v: 145 })).toBeNull();
   expect(termOfRow(index, { name: "XQ-77", analyte: "Hemoglobin", unit: "g/L", v: 145 })).toBeNull();
+});
+
+test("a row printed only as its abbreviation is named in short English, never by the catalog's long name", () => {
+  expect(termOfRow(index, { name: "CO2", analyte: "Carbon dioxide", unit: "mmol/L", v: 24 })).toMatchObject({
+    local: "Carbon dioxide",
+    abbr: "CO2",
+  });
+  expect(metricTerm("loinc:2028-9", "Carbon dioxide, total [Moles/volume] in Serum or Plasma").local).toBe("Carbon dioxide");
 });
 
 test("the namer loads the lexicon once and tries again after a failed load", async () => {

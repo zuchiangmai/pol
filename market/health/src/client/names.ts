@@ -173,25 +173,37 @@ export function metricTerm(code: string, name: string): MetricTerm {
   const loinc = code.startsWith("loinc:") ? code.slice(6) : null;
   const en = known ? known[1] : loinc ? englishOf(name) : null;
   const abbr = known ? known[0] : null;
-  return { local: withoutAbbr(metricName(code, name), abbr, en), abbr, en, loinc };
+  const local = known && !Object.hasOwn(NAMES, code) ? known[1] : metricName(code, name);
+  return { local: withoutAbbr(local, abbr, en), abbr, en, loinc };
 }
 
-const SEP = /[，,、;；/\s]+/u;
+const SEP = /\s*[，,、;；]\s*|\s+/u;
 
 /** A name with the abbreviation it already carries taken out, from its brackets or a slash, so the tag shows it once */
 export function withoutAbbr(local: string, abbr: string | null, en: string | null = null): string {
   if (!abbr) return local;
-  const left = local
-    .replace(/\s*[（(]([^()（）]*)[)）]/gu, (all, inner: string) => {
+  let left = local.trim();
+  for (const [open, close] of [
+    ["(", ")"],
+    ["（", "）"],
+  ] as const) {
+    const tail = `${open}${abbr}${close}`;
+    if (left.toLowerCase().endsWith(tail.toLowerCase())) left = left.slice(0, -tail.length).trim();
+  }
+  left = left
+    .replace(/(\s*)([（(])([^()（）]*)([)）])/gu, (all, space: string, open: string, inner: string, close: string) => {
       const parts = inner.split(SEP).filter(Boolean);
       const kept = parts.filter((x) => !same(x, abbr));
       if (kept.length === parts.length) return all;
-      return kept.length ? `（${kept.join("，")}）` : "";
+      return kept.length ? `${space}${open}${kept.join(open === "(" ? ", " : "，")}${close}` : "";
     })
-    .split("/")
-    .filter((x, _, all) => all.length === 1 || !same(x.trim(), abbr))
-    .join("/")
     .trim();
+  if (!abbr.includes("/"))
+    left = left
+      .split("/")
+      .filter((x, _, all) => all.length === 1 || !same(x.trim(), abbr))
+      .join("/")
+      .trim();
   return !left || same(left, abbr) ? (en ?? abbr) : left;
 }
 

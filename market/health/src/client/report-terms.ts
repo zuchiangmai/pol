@@ -23,7 +23,7 @@ export function termOfRow(index: Index, row: Row): MetricTerm | null {
   const { analyte: _, ...printed } = row;
   if (matchRow(index, printed) !== code) return null;
   const known = metricTerm(code, term.name);
-  return { ...known, local: withoutAbbr(row.name, known.abbr, known.local) };
+  return { ...known, local: withoutAbbr(row.name, known.abbr, known.en ?? known.local) };
 }
 
 /** Names report rows, loading the LOINC lexicon the first time it is asked */
