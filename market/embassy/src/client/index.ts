@@ -79,6 +79,7 @@ export function apply(ctx: Context): void {
       resetQuota: model.resetQuota,
       grantQuota: model.grantQuota,
       revokeQuota: model.revokeQuota,
+      ...(model.revokeGarden ? { revokeGarden: model.revokeGarden } : {}),
       shrink: (file: File): Promise<string> => squareLogo(file),
     },
     "embassy",

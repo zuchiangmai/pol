@@ -45,7 +45,7 @@ test("whoUnit folds the city's invitations, chain, handles and visa steps order-
   ];
   const unrelated = [
     held({ to: "did:zu:other", type: INVITE_TYPE, key: "x", at: 100, body: { hash: sha256(secret) } }),
-    held({ to: CITY, type: "site/card", key: "card", at: 100, body: { name: "Ada", bio: "", links: [] } }),
+    held({ to: CITY, type: "ev/event", key: "e1", at: 100, body: { title: "Hi" } }),
     held({ by: ADA, to: CITY, type: "v02/link", key: "l", at: 100, body: {} }),
   ];
   const view = checkUnit(whoUnit(CITY), records, unrelated);

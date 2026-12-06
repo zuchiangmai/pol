@@ -44,6 +44,16 @@ export interface WhoSeat {
   readonly pending: boolean;
 }
 
+export interface WhoGuest {
+  readonly did: string;
+  readonly handle: string;
+  readonly garden: boolean;
+  readonly services: readonly string[];
+  readonly full: readonly string[];
+  readonly monthMicros: number;
+  readonly at?: number;
+}
+
 export interface WhoOld {
   readonly did: string;
   readonly handle: string;
@@ -56,6 +66,7 @@ export interface WhoBoard {
   readonly closed: number;
   readonly me: string;
   readonly residents: readonly WhoResident[];
+  readonly guests: readonly WhoGuest[];
   readonly seats: readonly WhoSeat[];
   readonly old: readonly WhoOld[];
 }
@@ -66,4 +77,5 @@ export interface WhoModel {
   codeOf(cid: string): Promise<string | undefined>;
   assign(cid: string, did: string): Promise<void>;
   withdraw(cid: string): Promise<void>;
+  revokeGarden(did: string, reason?: string): Promise<void>;
 }

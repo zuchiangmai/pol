@@ -25,6 +25,7 @@ export interface Shape {
   readonly socialGrants?: Embassy["socialGrants"];
   readonly socialEntities?: Embassy["socialEntities"];
   readonly socialRead?: Embassy["socialRead"];
+  readonly visitors?: Embassy["visitors"];
   readonly switching?: ReadonlySet<string>;
   readonly quota?: EmbassyQuota;
   readonly over?: Partial<EmbassyProps>;
@@ -62,6 +63,7 @@ export async function draw({
   socialGrants,
   socialEntities,
   socialRead,
+  visitors,
   switching = new Set(),
   quota = data.QUOTA,
   over = {},
@@ -88,6 +90,7 @@ export async function draw({
     },
     codeOf: async (inv) => (inv.id === "inv-2" ? data.CODE : undefined),
     revoke: note("revoke"),
+    revokeGarden: note("revokeGarden"),
     admit: note("admit"),
     appoint: note("appoint"),
     vote: note("vote"),
@@ -169,7 +172,10 @@ export async function draw({
     },
     sub,
     useEmbassy: hookOf(
-      cell(data.embassy(me, c, keys, settled, services, apps, switches, socialAccounts, socialGrants, socialEntities, socialRead)),
+      cell({
+        ...data.embassy(me, c, keys, settled, services, apps, switches, socialAccounts, socialGrants, socialEntities, socialRead),
+        ...(visitors !== undefined ? { visitors } : {}),
+      }),
     ),
     useNames: hookOf({ of: data.nameOf, handle: data.handleOf }),
     useProbing: hookOf(new Set<string>() as ReadonlySet<string>),

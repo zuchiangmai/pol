@@ -1,6 +1,7 @@
 import {
   EMPTY_PATHS,
   entriesOf,
+  GARDEN_REVOKE_TYPE,
   type HeldRecord,
   LINK_TYPE,
   latest,
@@ -9,6 +10,7 @@ import {
   SEAT_STEP_TYPES,
   type Unit,
 } from "@pol/app-kit";
+import { QUOTA_GRANT_TYPE } from "@pol/contract/svc/quota";
 import { INVITE_TYPE, ROLE_TYPE } from "@pol/zu";
 
 export interface WhoHeld {
@@ -17,12 +19,21 @@ export interface WhoHeld {
 }
 
 const SEAT_STEPS: ReadonlySet<string> = new Set(SEAT_STEP_TYPES);
+const TALK_GRANT_TYPE = "talk/grant";
+const GUEST_TYPES: ReadonlySet<string> = new Set([
+  "garden/name",
+  GARDEN_REVOKE_TYPE,
+  "site/card",
+  "site/index",
+  QUOTA_GRANT_TYPE,
+  TALK_GRANT_TYPE,
+]);
 
 function isRelevant(city: string, record: HeldRecord): boolean {
   const { to, type, by } = record.header;
   if (to !== city) return false;
   if (type === LINK_TYPE) return by === city;
-  return type === INVITE_TYPE || type === ROLE_TYPE || type === "garden/name" || SEAT_STEPS.has(type);
+  return type === INVITE_TYPE || type === ROLE_TYPE || GUEST_TYPES.has(type) || SEAT_STEPS.has(type);
 }
 
 const byAtCid = (a: HeldRecord, b: HeldRecord): number => Number(a.header.at) - Number(b.header.at) || a.cid.compare(b.cid);
@@ -34,10 +45,15 @@ export function whoUnit(city: string): Unit<Paths<HeldRecord>, WhoHeld> {
       { to: city, type: INVITE_TYPE },
       { to: city, type: ROLE_TYPE },
       { to: city, type: "garden/name" },
+      { to: city, type: GARDEN_REVOKE_TYPE },
+      { to: city, type: "site/card" },
+      { to: city, type: "site/index" },
+      { to: city, type: QUOTA_GRANT_TYPE },
+      { to: city, type: TALK_GRANT_TYPE },
       { to: city, by: city, type: LINK_TYPE },
       ...SEAT_STEP_TYPES.map((type) => ({ to: city, type })),
     ],
-    version: 1,
+    version: 2,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
       if (!isRelevant(city, record)) return state;

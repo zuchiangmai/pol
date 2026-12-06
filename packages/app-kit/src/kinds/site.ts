@@ -5,7 +5,7 @@ import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
 import { blobSchema } from "./archive.ts";
-import { type Seats, seatDid } from "./seat.ts";
+import { assignable, type SeatOffice, type Seats, seatDid } from "./seat.ts";
 import { isStandIn, parseHeld, readV02, standIn, v02FromHeld } from "./v02.ts";
 
 /** Supported structured contact channel identifiers on `site/card`. */
@@ -77,17 +77,40 @@ export const Cards = record("site/card", CardBody);
 export const Pages = record("site/page", PageBody);
 export const Names = record("garden/name", s.object({}));
 
+/** A coordinator revokes a non-resident visitor's Garden page and releases their handle. Key: visitor DID. */
+export const GARDEN_REVOKE_TYPE = "garden/revoke";
+
+export const GardenRevokes = record(GARDEN_REVOKE_TYPE, s.object({ reason: s.optional(s.string(160)) }));
+
+/** Latest valid coordinator revocation timestamp (ms) per visitor DID in `city`. */
+export function revokedAtOf(held: readonly HeldRecord[], city: string, office?: SeatOffice): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!office) return out;
+  for (const r of held) {
+    const { header } = r;
+    if (header.type !== GARDEN_REVOKE_TYPE || header.to !== city || header.body === null) continue;
+    const at = Number(header.at);
+    if (!assignable(header.key) || !office(header.by, at)) continue;
+    const prev = out.get(header.key);
+    if (prev === undefined || at > prev) out.set(header.key, at);
+  }
+  return out;
+}
+
 /**
  * Each person's handle in a city, by DID (pure): the newest garden/name each signed, those the city keeps from V0.2
  * under their old identity or the DID that continues it, and a reserved visa's name for its stand-in, or for the
  * person it went to, while no one else is called by it.
  */
-export function handlesOf(held: readonly HeldRecord[], city: string, seats: Seats): Map<string, string> {
+export function handlesOf(held: readonly HeldRecord[], city: string, seats: Seats, office?: SeatOffice): Map<string, string> {
   const v02 = v02FromHeld(held, city);
+  const revoked = revokedAtOf(held, city, office);
   const names = new Map<string, string>();
   const namedAt = new Map<string, number>();
   for (const n of v02.with(Names, parseHeld(held, Names, city))) {
     const did = v02.links.did(n.by);
+    const rev = revoked.get(did);
+    if (rev !== undefined && n.at <= rev) continue;
     const had = namedAt.get(did);
     if (had !== undefined && had >= n.at) continue;
     namedAt.set(did, n.at);

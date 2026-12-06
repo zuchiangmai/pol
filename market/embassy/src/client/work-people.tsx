@@ -1,6 +1,7 @@
 import { fmt } from "@pol/ui/helpers";
-import { type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type Desk, personSegment, resolvePersonSegment } from "./face.ts";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { EmbassyVisitor } from "../model.ts";
+import { type Desk, personSegment, resolvePersonSegment, type T } from "./face.ts";
 import { ancestors, branchSize, DAY, type Lineage, lineage, type Resident, residents, toCsv } from "./lib/people.ts";
 import { motionsOf } from "./lib/polis.ts";
 import { acct, Editable, Face, Head, Ico, RoleTags, roles, sinceText, viaLine, viaTag, when } from "./parts.tsx";
@@ -34,13 +35,85 @@ function useWindow(ref: RefObject<HTMLElement | null>, scroller: Desk["scroller"
 
 type Shown = Resident & { readonly name: string };
 
+interface ShownVisitor extends EmbassyVisitor {
+  readonly name: string;
+}
+
+type Entry =
+  | { readonly kind: "resident"; readonly id: string; readonly name: string; readonly at: number; readonly resident: Shown }
+  | { readonly kind: "visitor"; readonly id: string; readonly name: string; readonly at: number; readonly visitor: ShownVisitor };
+
+const serviceWord = (t: T, svc: string): string => {
+  switch (svc) {
+    case "garden":
+      return t("Garden");
+    case "storage":
+      return t("Storage", { $ctx: "Quota: what a person keeps on the city's server, in bytes" });
+    case "ai":
+      return t("AI Chat & Translation", { $ctx: "Quota: the city's AI service, counted in tokens" });
+    case "stt":
+      return t("Transcription", { $ctx: "Quota: speech-to-text, counted in minutes of audio" });
+    case "art":
+      return t("Image Generation", { $ctx: "Quota: pictures made by the image service" });
+    case "shot":
+      return t("Web Screenshots", { $ctx: "Quota: screenshots of web pages taken by the server" });
+    case "zutalk":
+      return "ZuTalk";
+    default:
+      return t("City Services");
+  }
+};
+
 export function People({ desk, item }: { readonly desk: Desk; readonly item: string }): ReactNode {
   const { c, t, names, base, props } = desk;
   const q = props.useStore((s) => s.peopleQuery);
   const f = props.useStore((s) => s.peopleFilter);
   const sort = props.useStore((s) => s.peopleSort);
+  const storedVisitors = props.useEmbassy((s) => s.visitors);
+  const quotaState = props.useQuota((s) => s);
+  const readQuota = props.readQuota;
+  useEffect(() => {
+    if (desk.steward && quotaState.offered && !quotaState.answered) void readQuota().catch(() => undefined);
+  }, [desk.steward, quotaState.offered, quotaState.answered, readQuota]);
   const now = Date.now();
   const all = useMemo((): Shown[] => residents(c).map((p) => ({ ...p, name: names.of(p.id) })), [c, names]);
+  const visitors = useMemo((): ShownVisitor[] => {
+    const byId = new Map<string, { handle: string; garden: boolean; services: Set<string>; at: number }>();
+    for (const v of storedVisitors ?? []) {
+      if (c.members.has(v.id)) continue;
+      byId.set(v.id, { handle: v.handle, garden: v.garden, services: new Set(v.services), at: v.at });
+    }
+    for (const qp of quotaState.people) {
+      if (qp.resident || c.members.has(qp.did) || qp.did === c.id) continue;
+      const had = byId.get(qp.did) ?? { handle: names.handle?.(qp.did) ?? "", garden: false, services: new Set<string>(), at: 0 };
+      for (const m of qp.full) {
+        const svc = m.split(".")[0];
+        if (svc) had.services.add(svc);
+      }
+      if (qp.monthMicros > 0 || qp.grants > 0) had.services.add("services");
+      if (had.services.size === 0) had.services.add("storage");
+      byId.set(qp.did, had);
+    }
+    return [...byId.entries()]
+      .map(
+        ([id, v]): ShownVisitor => ({
+          id,
+          handle: v.handle || (names.handle?.(id) ?? ""),
+          garden: v.garden,
+          services: [...v.services].sort(),
+          at: v.at,
+          name: names.of(id),
+        }),
+      )
+      .sort((a, b) => Number(b.garden) - Number(a.garden) || b.at - a.at || a.name.localeCompare(b.name));
+  }, [c.id, c.members, names, quotaState.people, storedVisitors]);
+  const entries = useMemo(
+    (): Entry[] => [
+      ...all.map((resident): Entry => ({ kind: "resident", id: resident.id, name: resident.name, at: resident.at, resident })),
+      ...visitors.map((visitor): Entry => ({ kind: "visitor", id: visitor.id, name: visitor.name, at: visitor.at, visitor })),
+    ],
+    [all, visitors],
+  );
   const tree = useMemo(() => lineage(c), [c]);
   const settles = (p: Resident): boolean => p.via.kind !== "found" && now - p.at < 30 * DAY;
   const n = {
@@ -48,48 +121,73 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
     curator: all.filter((p) => p.curator).length,
     inviter: all.filter((p) => p.inviter).length,
     settle: all.filter(settles).length,
+    visitor: visitors.length,
   };
   const needle = q.trim().toLowerCase().replace(/\s+/g, "");
-  const shown = all
-    .filter((p) =>
-      f === "coord" ? p.role === "coord" : f === "curator" ? p.curator : f === "inviter" ? p.inviter : f === "settle" ? settles(p) : true,
-    )
-    .filter((p) => !needle || p.name.toLowerCase().includes(needle) || p.id.startsWith(needle))
+  const shown = entries
+    .filter((e) => {
+      if (f === "visitor") return e.kind === "visitor";
+      if (f === "all") return true;
+      if (e.kind !== "resident") return false;
+      const p = e.resident;
+      return f === "coord"
+        ? p.role === "coord"
+        : f === "curator"
+          ? p.curator
+          : f === "inviter"
+            ? p.inviter
+            : f === "settle"
+              ? settles(p)
+              : true;
+    })
+    .filter((e) => {
+      if (!needle) return true;
+      const handle = e.kind === "visitor" ? e.visitor.handle : (names.handle?.(e.id) ?? "");
+      return e.name.toLowerCase().includes(needle) || e.id.toLowerCase().includes(needle) || handle.toLowerCase().includes(needle);
+    })
     .sort(sort === "name" ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b.at - a.at);
   const body = useRef<HTMLDivElement>(null);
   const [from, to] = useWindow(body, desk.scroller, shown.length);
+  const allIds = useMemo(() => entries.map((e) => e.id), [entries]);
   const resolvedId = item
-    ? resolvePersonSegment(
-        item,
-        all.map((p) => p.id),
-        names,
-      )
+    ? (resolvePersonSegment(item, allIds, names) ?? (allIds.includes(decodeURIComponent(item)) ? decodeURIComponent(item) : undefined))
     : undefined;
-  const sel = (resolvedId ? all.find((p) => p.id === resolvedId) : undefined) ?? null;
+  const sel = (resolvedId ? entries.find((e) => e.id === resolvedId) : undefined) ?? null;
   const exportCsv = (): void => {
     const rows = [
       [t("Name"), t("Account"), t("Role"), t("Joined"), t("How they joined")],
-      ...shown.map((p) => [
-        p.name,
-        p.id.slice(0, 16),
-        fmt.list(roles(t, p)),
-        new Date(p.at).toISOString().slice(0, 10),
-        viaLine(t, names, p),
-      ]),
+      ...shown.map((e) =>
+        e.kind === "resident"
+          ? [
+              e.name,
+              e.id.slice(0, 16),
+              fmt.list(roles(t, e.resident)),
+              new Date(e.resident.at).toISOString().slice(0, 10),
+              viaLine(t, names, e.resident),
+            ]
+          : [
+              e.name,
+              e.id.slice(0, 16),
+              t("Visitor", { $ctx: "Quota: someone with a count who is not a resident" }),
+              e.at ? new Date(e.at).toISOString().slice(0, 10) : "",
+              fmt.list(e.visitor.services.map((s) => serviceWord(t, s))),
+            ],
+      ),
     ];
     props.download(`${c.name}.csv`, toCsv(rows), "text/csv;charset=utf-8");
   };
   const chips: readonly (readonly [string, string, number])[] = [
-    ["all", t("All"), all.length],
+    ["all", t("All"), entries.length],
     ["settle", t("Settling in", { $ctx: "Resident filter: joined within the last 30 days" }), n.settle],
     ["inviter", t("Inviter"), n.inviter],
     ["curator", t("Curator"), n.curator],
     ["coord", t("Coordinator"), n.coord],
+    ["visitor", t("Visitors", { $ctx: "Filter: non-resident visitors associated with city services or gardens" }), n.visitor],
   ];
   return (
     <div className="em-split" data-item={sel ? "1" : ""}>
       <div className="em-listcol">
-        <Head title={t("Residents")} sub={fmt.number(all.length)}>
+        <Head title={t("Residents")} sub={fmt.number(entries.length)}>
           <button type="button" className="em-b ghost" onClick={exportCsv}>
             <Ico name="download" size={18} />
             <span className="em-hide">{t("Export List")}</span>
@@ -134,44 +232,67 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
           </div>
           {shown.length ? (
             <div className="em-tbody" ref={body} style={{ height: shown.length * ROW }}>
-              {shown.slice(from, to).map((p, k) => (
-                <a
-                  key={p.id}
-                  href={`${base}/people/${personSegment(c, names, p.id)}`}
-                  className={`em-tr${sel && sel.id === p.id ? " on" : ""}`}
-                  style={{ top: (from + k) * ROW }}
-                  aria-current={sel && sel.id === p.id ? "true" : undefined}
-                >
-                  <span className="c-name">
-                    <Face id={p.id} size={32} />
-                    <span className="grow">
-                      <b>{p.name}</b>
-                      <span className="c-acct mono">{acct(p.id)}</span>
-                      <span className="c-sub">{[when(p.at), viaLine(t, names, p)].filter(Boolean).join(SEP)}</span>
+              {shown.slice(from, to).map((e, k) => {
+                const seg = e.kind === "resident" ? personSegment(c, names, e.id) : encodeURIComponent(e.id);
+                return (
+                  <a
+                    key={e.id}
+                    href={`${base}/people/${seg}`}
+                    className={`em-tr${sel && sel.id === e.id ? " on" : ""}`}
+                    style={{ top: (from + k) * ROW }}
+                    aria-current={sel && sel.id === e.id ? "true" : undefined}
+                  >
+                    <span className="c-name">
+                      <Face id={e.id} size={32} />
+                      <span className="grow">
+                        <b>{e.name}</b>
+                        <span className="c-acct mono">
+                          {e.kind === "visitor" && e.visitor.handle ? `@${e.visitor.handle}` : acct(e.id)}
+                        </span>
+                        <span className="c-sub">
+                          {e.kind === "resident"
+                            ? [when(e.resident.at), viaLine(t, names, e.resident)].filter(Boolean).join(SEP)
+                            : fmt.list(e.visitor.services.map((s) => serviceWord(t, s)))}
+                        </span>
+                      </span>
                     </span>
-                  </span>
-                  <span className="c-role">
-                    <RoleTags t={t} p={p} />
-                  </span>
-                  <span className="c-at">{when(p.at)}</span>
-                  <span className="c-by">
-                    {p.via.kind === "found" ? null : (
-                      <>
-                        <Face id={p.via.by} size={20} />
-                        <span className="grow">{names.of(p.via.by)}</span>
-                        <span className="em-tag">{viaTag(t, p.via.kind)}</span>
-                      </>
-                    )}
-                  </span>
-                </a>
-              ))}
+                    <span className="c-role">
+                      {e.kind === "resident" ? (
+                        <RoleTags t={t} p={e.resident} />
+                      ) : (
+                        <span className="em-tag guest">{t("Visitor", { $ctx: "Quota: someone with a count who is not a resident" })}</span>
+                      )}
+                    </span>
+                    <span className="c-at">{e.at ? when(e.at) : "—"}</span>
+                    <span className="c-by">
+                      {e.kind === "resident" ? (
+                        e.resident.via.kind === "found" ? null : (
+                          <>
+                            <Face id={e.resident.via.by} size={20} />
+                            <span className="grow">{names.of(e.resident.via.by)}</span>
+                            <span className="em-tag">{viaTag(t, e.resident.via.kind)}</span>
+                          </>
+                        )
+                      ) : (
+                        <span className="grow">{fmt.list(e.visitor.services.map((s) => serviceWord(t, s)))}</span>
+                      )}
+                    </span>
+                  </a>
+                );
+              })}
             </div>
           ) : (
             <p className="em-empty">{t("No results")}</p>
           )}
         </div>
       </div>
-      {sel ? <Person desk={desk} p={sel} tree={tree} /> : null}
+      {sel ? (
+        sel.kind === "resident" ? (
+          <Person desk={desk} p={sel.resident} tree={tree} />
+        ) : (
+          <VisitorDetail desk={desk} v={sel.visitor} />
+        )
+      ) : null}
     </div>
   );
 }
@@ -344,6 +465,16 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
               {t("Visa code")}
             </button>
           ) : null}
+          {steward ? (
+            <button type="button" className="em-b" onClick={() => props.go(`/who/${encodeURIComponent(p.id)}`)}>
+              {t("Manage in who")}
+            </button>
+          ) : null}
+          {steward ? (
+            <button type="button" className="em-b ghost" onClick={() => props.go(`${base}/quota/people/${encodeURIComponent(p.id)}`)}>
+              {t("View Quota")}
+            </button>
+          ) : null}
           {steward && !removal?.votes.has(desk.me) ? (
             <button type="button" className="em-b ghost" onClick={() => open({ kind: "removeResident", who: p.id })}>
               {t("Remove from City", { $ctx: "Button: a coordinator proposes or confirms that this resident leave the city" })}
@@ -356,6 +487,78 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
           ) : null}
         </div>
       )}
+    </aside>
+  );
+}
+
+function VisitorDetail({ desk, v }: { readonly desk: Desk; readonly v: ShownVisitor }): ReactNode {
+  const { c, t, base, steward, closed, props, open, run } = desk;
+  const pendingJoin = c.pending.find((j) => j.by === v.id);
+  const handle = v.handle || (desk.names.handle?.(v.id) ?? "");
+  return (
+    <aside className="em-card em-detail">
+      <div className="em-dtop">
+        <a
+          className="em-x"
+          href={`${base}/people`}
+          data-up=""
+          aria-label={t("Close")}
+          onClick={(ev) => {
+            if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+            ev.preventDefault();
+            if (props.up) props.up(`${base}/people`);
+            else props.go(`${base}/people`);
+          }}
+        >
+          <Ico name="x" size={18} />
+        </a>
+      </div>
+      <div className="em-who-big">
+        <Face id={v.id} size={64} />
+        <span>
+          <b>{v.name}</b>
+          <span className="mono">{handle ? `@${handle}` : acct(v.id)}</span>
+        </span>
+      </div>
+      <div className="em-rolelinks">
+        <span className="em-tag guest">{t("Visitor", { $ctx: "Quota: someone with a count who is not a resident" })}</span>
+      </div>
+      <dl className="em-dl">
+        <dt>{t("Role")}</dt>
+        <dd>{t("Visitor (not a resident)")}</dd>
+        <dt>{t("Connected services")}</dt>
+        <dd>{v.services.length ? fmt.list(v.services.map((s) => serviceWord(t, s))) : "—"}</dd>
+        {v.at ? (
+          <>
+            <dt>{t("Last active")}</dt>
+            <dd>{when(v.at)}</dd>
+          </>
+        ) : null}
+      </dl>
+      {handle ? (
+        <a className="em-more" href={`/@${handle}`}>
+          <Ico name="globe" size={17} />
+          {t("View Garden")}
+        </a>
+      ) : null}
+      <div className="em-actions">
+        <button type="button" className="em-b" onClick={() => props.go(`/who/${encodeURIComponent(v.id)}`)}>
+          {t("Manage in who")}
+        </button>
+        <button type="button" className="em-b ghost" onClick={() => props.go(`${base}/quota/people/${encodeURIComponent(v.id)}`)}>
+          {t("View Quota")}
+        </button>
+        {steward && !closed && pendingJoin ? (
+          <button type="button" className="em-b primary" onClick={run(() => props.admit(pendingJoin))}>
+            {t("Approve")}
+          </button>
+        ) : null}
+        {steward && !closed && props.revokeGarden && (v.garden || handle) ? (
+          <button type="button" className="em-b ghost attn" onClick={() => open({ kind: "revokeGarden", did: v.id, name: v.name, handle })}>
+            {t("Take Down Garden")}
+          </button>
+        ) : null}
+      </div>
     </aside>
   );
 }

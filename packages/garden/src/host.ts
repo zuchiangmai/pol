@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Readable } from "node:stream";
 import {
+  assignable,
+  GARDEN_REVOKE_TYPE,
   reservedNameOf,
   SEAT_ASSIGN_TYPE,
   SEAT_CLAIM_TYPE,
@@ -22,7 +24,7 @@ import { ConfigIssue, type Field, field, fields, type LiveFields, readLive, type
 import { CORS, problem } from "@pol/boot/http";
 import type { PersonStore } from "@pol/host";
 import type {} from "@pol/host/quota";
-import { Cid, decode, type Header, hasRole, heldAt, INVITE_TYPE, isDid, ROLE_TYPE } from "@pol/zu";
+import { Cid, decode, type Header, hasRole, heldAt, INVITE_TYPE, isDid, ROLE_TYPE, resolvePath } from "@pol/zu";
 import type { Context } from "cordis";
 
 export const name = "garden";
@@ -173,6 +175,32 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     return seated;
   };
 
+  let revocations: Map<string, number> | undefined;
+  const revokedMap = (): Map<string, number> => {
+    if (revocations) return revocations;
+    const out = new Map<string, number>();
+    const c = city();
+    if (c !== undefined) {
+      const counts = officeAt(c);
+      for (const store of storage.holders({ type: GARDEN_REVOKE_TYPE, to: c })) {
+        const keys = new Set<string>();
+        for (const { header } of store.select({ type: GARDEN_REVOKE_TYPE, to: c })) keys.add(header.key);
+        for (const key of keys) {
+          if (!assignable(key)) continue;
+          const top = resolvePath(store.atPath(GARDEN_REVOKE_TYPE, key), storage.lookup).current[0];
+          if (!top || top.header.to !== c || top.header.body === null) continue;
+          const at = Number(top.header.at);
+          if (!counts(store.did, at)) continue;
+          const prev = out.get(key);
+          if (prev === undefined || at > prev) out.set(key, at);
+        }
+      }
+    }
+    revocations = out;
+    return out;
+  };
+  const revokedAt = (did: string): number | undefined => revokedMap().get(did);
+
   const leftAt = (did: string): number | undefined => {
     const c = city();
     return c === undefined ? undefined : ctx.cities.state(c).left.get(did)?.at;
@@ -186,7 +214,11 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     for (const r of storage.existing(did)?.atPath(NAME_TYPE, n) ?? []) if (r.header.to === city()) at = Math.max(at, Number(r.header.at));
     return at;
   };
-  const lapsed = (did: string, n: string): boolean => before(did, claimedAt(did, n));
+  const lapsed = (did: string, n: string): boolean => {
+    const at = claimedAt(did, n);
+    const rev = revokedAt(did);
+    return before(did, at) || (rev !== undefined && at <= rev);
+  };
   const taken = (n: string): string | undefined => {
     const row = db.prepare("select did from names where name = ?").get(n);
     const did = row ? String(row.did) : undefined;
@@ -237,6 +269,11 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     return c !== undefined && ctx.cities.state(c).residents.has(did);
   };
   const used = (did: string): number => ctx.records.recordBytes(did);
+  const storedPeople = (): string[] => {
+    const c = city();
+    if (c === undefined) return [];
+    return storage.dids().filter((did) => did !== c && used(did) > 0);
+  };
   const quota = city() === undefined ? undefined : ctx.quota;
   const meter = quota?.meter({
     service: "garden",
@@ -247,16 +284,8 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     perPerson: config.quota,
     source: {
       used: (did) => used(did),
-      cityUsed: () => {
-        const c = city();
-        let n = 0;
-        if (c !== undefined) for (const did of ctx.cities.state(c).residents) n += used(did);
-        return n;
-      },
-      people: () => {
-        const c = city();
-        return c === undefined ? [] : [...ctx.cities.state(c).residents].filter((did) => used(did) > 0);
-      },
+      cityUsed: () => storedPeople().reduce((sum, did) => sum + used(did), 0),
+      people: () => storedPeople(),
       baseOf: (did) => (resident(did) ? undefined : readLive(config.guestQuota)),
     },
   });
@@ -297,10 +326,24 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   ctx.on("records/check", (header) => {
     if (header.body === null) return undefined;
     if (header.by === city()) return undefined;
+    if (header.type === GARDEN_REVOKE_TYPE) {
+      const c = city();
+      if (c === undefined || header.to !== c) return "deny";
+      if (!assignable(header.key)) return "bad";
+      if (!coordinatorNow(c, header.by) || resident(header.key)) return "deny";
+      return undefined;
+    }
     if (used(header.by) > quotaOf(header.by)) return "full";
     if (header.type.startsWith("seat/") && header.to !== city()) return "deny";
     const seat = seatCheck(header);
     if (seat !== undefined) return seat;
+    if (
+      header.to === city() &&
+      !resident(header.by) &&
+      revokedAt(header.by) !== undefined &&
+      (header.type === NAME_TYPE || (header.type.startsWith("site/") && !seatPathOf(header.key)))
+    )
+      return "deny";
     if (header.type !== NAME_TYPE) return undefined;
     if (header.to !== city()) return "deny";
     if (!NAME.test(header.key) || RESERVED.has(header.key)) return "bad";
@@ -314,7 +357,8 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     if ((header.type === NAME_TYPE || header.type === SITE_TYPE || header.type === LINK_TYPE) && header.by === city()) reading = undefined;
     if ((header.type === INVITE_TYPE || header.type === ROLE_TYPE || header.type.startsWith("seat/")) && header.to === city())
       seated = undefined;
-    if (header.type === ROLE_TYPE && header.to === city()) {
+    if ((header.type === ROLE_TYPE || header.type === GARDEN_REVOKE_TYPE) && header.to === city()) {
+      revocations = undefined;
       const rows = db.prepare("select name, did from names").all();
       for (const row of rows) if (lapsed(String(row.did), String(row.name))) release(String(row.name));
     }
@@ -359,7 +403,10 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     if (seat !== undefined) return seatIndexOf(seat, c);
     if (!did.startsWith(STAND_IN)) {
       const store = storage.existing(did);
-      const own = store?.atPath("site/index", "site").find((r) => r.header.to === c && r.header.by === did);
+      const rev = revokedAt(did);
+      const own = store
+        ?.atPath("site/index", "site")
+        .find((r) => r.header.to === c && r.header.by === did && (rev === undefined || Number(r.header.at) > rev));
       if (store && own) return bodyOf(store, own.header) ?? {};
       for (const s of seats().list) {
         if (s.claim?.by !== did) continue;

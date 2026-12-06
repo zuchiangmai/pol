@@ -2,11 +2,14 @@ import {
   type AppContext,
   assignable,
   type CityView,
+  cell,
   deriveKept,
+  GARDEN_REVOKE_TYPE,
   handlesOf,
   localReady,
   type PAGE_SERVICES,
   refusal,
+  revokedAtOf,
   SEAT_ASSIGN_TYPE,
   SEAT_WITHDRAW_TYPE,
   type Seat,
@@ -19,19 +22,30 @@ import {
   seatState,
   seatsOf,
 } from "@pol/app-kit";
+import { QUOTA_GRANT_TYPE } from "@pol/contract/svc/quota";
 import { fromHex, INVITE_TYPE, recordCid, sha256, toHex } from "@pol/zu";
-import type { WhoBoard, WhoModel, WhoOld, WhoResident, WhoRole, WhoSeat } from "./model.ts";
+import type { WhoBoard, WhoGuest, WhoModel, WhoOld, WhoResident, WhoRole, WhoSeat } from "./model.ts";
 import { type WhoHeld, whoUnit } from "./units.ts";
 
-export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "random">;
+export const QUOTA_SERVICE = "svc.quota";
+
+export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "random", typeof QUOTA_SERVICE>;
 
 export const SECRET_TYPE = "who/seat";
 export const EMBASSY_SECRET_TYPE = "embassy/invite";
 export const SEAT_SITE_TYPES = ["site/card", "site/page", "site/index"] as const;
 
-const EMPTY: WhoBoard = { loaded: false, cityReady: false, can: false, closed: 0, me: "", residents: [], seats: [], old: [] };
+const EMPTY: WhoBoard = { loaded: false, cityReady: false, can: false, closed: 0, me: "", residents: [], guests: [], seats: [], old: [] };
 const ROLES: readonly WhoRole[] = ["coordinator", "curator", "inviter"];
 const V02 = /^did:v02:[0-9a-f]{64}$/;
+const TALK_GRANT_TYPE = "talk/grant";
+
+interface QuotaVisitor {
+  readonly did: string;
+  readonly full: readonly string[];
+  readonly grants: number;
+  readonly monthMicros: number;
+}
 
 function seatOf(s: Seat, now: number, pending: ReadonlySet<string>): WhoSeat {
   const claim = s.claim ? { by: s.claim.by, at: s.claim.at, ...(s.claim.assigned ? { assigned: s.claim.assigned } : {}) } : undefined;
@@ -52,38 +66,148 @@ export function whoOf(ctx: Ctx): WhoModel {
   const slice = ctx.projections.register(whoUnit(city));
   void ctx.city.refresh().catch(() => undefined);
 
+  const quotaVisitors = cell<readonly QuotaVisitor[]>([]);
+  let quotaLoadedFor = "";
+  const loadQuota = (): void => {
+    const view = ctx.city.source.getSnapshot();
+    const bridge = ctx[QUOTA_SERVICE];
+    const me = view.me ?? "";
+    const isCoord = view.loaded && me !== "" && view.holders.coordinator.includes(me);
+    if (!isCoord || !bridge) return;
+    const key = `${view.did}:${me}`;
+    if (quotaLoadedFor === key) return;
+    quotaLoadedFor = key;
+    void bridge
+      .call("people", {})
+      .then((res) => {
+        const rows = res.people
+          .filter((p) => !p.resident && assignable(p.did) && p.did !== city)
+          .map(
+            (p): QuotaVisitor => ({
+              did: p.did,
+              full: p.full,
+              grants: Number(p.grants),
+              monthMicros: Number(p.monthMicros),
+            }),
+          );
+        quotaVisitors.set(rows);
+      })
+      .catch(() => undefined);
+  };
+  ctx.effect(() => ctx.city.source.subscribe(loadQuota), "who.quota");
+  loadQuota();
+
   const seatsNow = (from: WhoHeld, view: CityView): Seats => seatsOf(from.held, city, seatOffice(view));
 
-  const board = deriveKept(EMPTY, [slice, slice.status, ctx.city.source], (prev, from, status, view): WhoBoard => {
-    if (!status.ready) return prev;
-    const now = ctx.clock.now();
-    const seats = seatsNow(from, view);
-    const handles = handlesOf(from.held, city, seats);
-    const pending = new Set(from.held.filter((r) => r.pending && r.header.type === INVITE_TYPE).map((r) => r.cid.toString()));
-    const residents = view.residents.map((did): WhoResident => {
-      const since = from.admitted.get(did);
-      return {
-        did,
-        roles: ROLES.filter((r) => view.holders[r].includes(did)),
-        ...(since === undefined ? {} : { since }),
-        handle: handles.get(did) ?? "",
+  const board = deriveKept(
+    EMPTY,
+    [slice, slice.status, ctx.city.source, quotaVisitors],
+    (prev, from, status, view, qVisitors): WhoBoard => {
+      if (!status.ready) return prev;
+      const now = ctx.clock.now();
+      const office = seatOffice(view);
+      const seats = seatsNow(from, view);
+      const handles = handlesOf(from.held, city, seats, office);
+      const revoked = revokedAtOf(from.held, city, office);
+      const residentSet = new Set(view.residents);
+      const pending = new Set(from.held.filter((r) => r.pending && r.header.type === INVITE_TYPE).map((r) => r.cid.toString()));
+      const residents = view.residents.map((did): WhoResident => {
+        const since = from.admitted.get(did);
+        return {
+          did,
+          roles: ROLES.filter((r) => view.holders[r].includes(did)),
+          ...(since === undefined ? {} : { since }),
+          handle: handles.get(did) ?? "",
+        };
+      });
+
+      interface BuildingGuest {
+        garden: boolean;
+        services: Set<string>;
+        full: readonly string[];
+        monthMicros: number;
+        at?: number;
+      }
+      const guestMap = new Map<string, BuildingGuest>();
+      const touchGuest = (did: string, at?: number): BuildingGuest => {
+        const had = guestMap.get(did);
+        if (had) {
+          if (at !== undefined && (had.at === undefined || at > had.at)) had.at = at;
+          return had;
+        }
+        const made: BuildingGuest = { garden: false, services: new Set(), full: [], monthMicros: 0, ...(at === undefined ? {} : { at }) };
+        guestMap.set(did, made);
+        return made;
       };
-    });
-    const old: WhoOld[] = [...handles]
-      .filter(([did]) => V02.test(did))
-      .map(([did, handle]) => ({ did, handle }))
-      .sort((a, b) => a.handle.localeCompare(b.handle));
-    return {
-      loaded: true,
-      cityReady: view.loaded,
-      can: view.me !== undefined && view.holders.coordinator.includes(view.me),
-      closed: view.closed ?? 0,
-      me: view.me ?? "",
-      residents,
-      seats: seats.list.map((s) => seatOf(s, now, pending)).reverse(),
-      old,
-    };
-  });
+
+      for (const r of from.held) {
+        const { type, by, key, to } = r.header;
+        if (to !== city || r.header.body === null) continue;
+        const at = Number(r.header.at);
+        if (type === "garden/name" || (type === "site/card" && key === "card") || (type === "site/index" && key === "site")) {
+          if (!assignable(by) || by === city || residentSet.has(by)) continue;
+          const rev = revoked.get(by);
+          if (rev !== undefined && at <= rev) continue;
+          const g = touchGuest(by, at);
+          g.services.add("garden");
+          g.services.add("storage");
+          if (type === "garden/name" || (type === "site/index" && r.body?.off !== true)) g.garden = true;
+        } else if (type === QUOTA_GRANT_TYPE || type === TALK_GRANT_TYPE) {
+          const target = r.body?.to;
+          if (typeof target !== "string" || !assignable(target) || target === city || residentSet.has(target)) continue;
+          const g = touchGuest(target, at);
+          const svc = type === TALK_GRANT_TYPE ? "zutalk" : typeof r.body?.service === "string" ? r.body.service : "quota";
+          g.services.add(svc);
+        }
+      }
+
+      for (const qv of qVisitors) {
+        if (residentSet.has(qv.did) || !assignable(qv.did) || qv.did === city) continue;
+        const g = touchGuest(qv.did);
+        g.full = qv.full;
+        g.monthMicros = qv.monthMicros;
+        for (const meterKey of qv.full) {
+          const svc = meterKey.split(".")[0];
+          if (svc) g.services.add(svc);
+        }
+        if (qv.monthMicros > 0 || qv.grants > 0) g.services.add("services");
+        if (g.services.size === 0) g.services.add("storage");
+      }
+
+      const guests: WhoGuest[] = [...guestMap.entries()]
+        .map(
+          ([did, g]): WhoGuest => ({
+            did,
+            handle: handles.get(did) ?? "",
+            garden: g.garden,
+            services: [...g.services].sort(),
+            full: g.full,
+            monthMicros: g.monthMicros,
+            ...(g.at === undefined ? {} : { at: g.at }),
+          }),
+        )
+        .sort(
+          (a, b) =>
+            Number(b.garden) - Number(a.garden) || b.monthMicros - a.monthMicros || (a.handle || a.did).localeCompare(b.handle || b.did),
+        );
+
+      const old: WhoOld[] = [...handles]
+        .filter(([did]) => V02.test(did))
+        .map(([did, handle]) => ({ did, handle }))
+        .sort((a, b) => a.handle.localeCompare(b.handle));
+      return {
+        loaded: true,
+        cityReady: view.loaded,
+        can: view.me !== undefined && view.holders.coordinator.includes(view.me),
+        closed: view.closed ?? 0,
+        me: view.me ?? "",
+        residents,
+        guests,
+        seats: seats.list.map((s) => seatOf(s, now, pending)).reverse(),
+        old,
+      };
+    },
+  );
 
   const coordinator = (): string => {
     const view = ctx.city.source.getSnapshot();
@@ -149,6 +273,21 @@ export function whoOf(ctx: Ctx): WhoModel {
       }
       if (seat.by === me) await ctx.store.remove({ type: INVITE_TYPE, key: seatInviteKey(seat.name), to });
       await ctx.data.remove(SECRET_TYPE, cid);
+    },
+    async revokeGarden(did, reason) {
+      const to = coordinator();
+      const target = did.trim();
+      if (!assignable(target)) throw refusal("This is not someone's identity.");
+      if (ctx.city.source.getSnapshot().residents.includes(target))
+        throw refusal("Residents cannot be revoked here; remove them from the city in Embassy.");
+      const trimmed = (reason ?? "").trim().slice(0, 160);
+      await ctx.store.write({
+        type: GARDEN_REVOKE_TYPE,
+        key: target,
+        to,
+        body: trimmed === "" ? {} : { reason: trimmed },
+        confirmed: true,
+      });
     },
   };
 }

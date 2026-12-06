@@ -79,6 +79,7 @@ export interface EmbassyFace {
   readonly resetQuota: EmbassyModel["resetQuota"];
   readonly grantQuota: EmbassyModel["grantQuota"];
   readonly revokeQuota: EmbassyModel["revokeQuota"];
+  readonly revokeGarden?: EmbassyModel["revokeGarden"];
   probeKey(kind: string): Promise<void>;
   setService(id: string, on: boolean): Promise<void>;
 

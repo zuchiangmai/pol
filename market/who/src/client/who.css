@@ -74,8 +74,8 @@
 
 .who-chips {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  overflow-x: auto;
   max-width: 100%;
   padding-bottom: 2px;
 }
@@ -169,6 +169,10 @@
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+}
+.who-tag-guest {
+  background: var(--yellow-bg);
+  color: var(--yellow);
 }
 .who-fig {
   flex: none;

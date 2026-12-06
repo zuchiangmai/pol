@@ -149,6 +149,14 @@ export interface EmbassySocialGrant {
   readonly roles: readonly SocialGrantRole[];
 }
 
+export interface EmbassyVisitor {
+  readonly id: string;
+  readonly handle: string;
+  readonly garden: boolean;
+  readonly services: readonly string[];
+  readonly at: number;
+}
+
 export type EmbassySocialEntity = ResolvedSocialEntity;
 
 interface EmbassySocialEntityIn {
@@ -254,6 +262,7 @@ export interface Embassy {
   readonly socialGrants?: readonly EmbassySocialGrant[];
   readonly socialEntities?: readonly EmbassySocialEntity[];
   readonly config?: EmbassyConfigState;
+  readonly visitors?: readonly EmbassyVisitor[];
 }
 
 interface Opened {
@@ -270,6 +279,7 @@ export interface EmbassyModel {
   resetQuota(did: string): Promise<void>;
   grantQuota(input: QuotaGrantIn): Promise<void>;
   revokeQuota(grant: QuotaGrant): Promise<void>;
+  revokeGarden?(did: string, reason?: string): Promise<void>;
 
   invite(): Promise<Opened>;
   codeOf(inv: EmbassyInvite): Promise<string | undefined>;

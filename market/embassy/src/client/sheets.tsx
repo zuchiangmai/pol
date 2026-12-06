@@ -50,7 +50,8 @@ export type Open =
   | { readonly kind: "rekeyFor"; readonly from: string }
   | { readonly kind: "rekey"; readonly from: string; readonly join: EmbassyRecord }
   | { readonly kind: "quotaLimit"; readonly meter: string }
-  | { readonly kind: "quotaGrant"; readonly did: string };
+  | { readonly kind: "quotaGrant"; readonly did: string }
+  | { readonly kind: "revokeGarden"; readonly did: string; readonly name: string; readonly handle: string };
 
 interface SheetProps {
   readonly props: EmbassyProps;
@@ -1664,5 +1665,56 @@ export function Sheets({ sheet, state, ...s }: SheetProps & { readonly sheet: Op
       return <QuotaLimitSheet key={sheet.meter} props={s.props} t={s.t} close={s.close} meter={sheet.meter} />;
     case "quotaGrant":
       return <QuotaGrantSheet key={sheet.did} props={s.props} t={s.t} close={s.close} did={sheet.did} names={s.names} />;
+    case "revokeGarden":
+      return <RevokeGardenSheet key={sheet.did} {...s} target={sheet} />;
   }
+}
+
+function RevokeGardenSheet({
+  props,
+  t,
+  close,
+  target,
+}: SheetProps & { readonly target: { readonly did: string; readonly name: string; readonly handle: string } }): ReactNode {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const submit = async (): Promise<void> => {
+    if (!props.revokeGarden) return;
+    setBusy(true);
+    setErr("");
+    try {
+      await props.revokeGarden(target.did, reason);
+      props.toast(t("Garden taken down and handle released."));
+      close();
+    } catch (e) {
+      setErr(said(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Frame
+      t={t}
+      title={t("Take down {name}’s garden?", { name: target.handle ? `@${target.handle}` : target.name })}
+      close={close}
+      busy={busy}
+      err={err}
+    >
+      <Who who={target.did} />
+      <p className="em-sheet-say em-warn">
+        {target.handle
+          ? t("The public garden page will be removed from the city and @{handle} will be released.", { handle: target.handle })
+          : t("The public garden page will be removed from the city.")}
+      </p>
+      <Reason t={t} required={false} value={reason} set={setReason} />
+      <div className="em-sheet-acts">
+        <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={() => void submit()}>
+          {t("Take Down Garden")}
+        </button>
+        <Cancel t={t} close={close} />
+      </div>
+      <p className="em-sheet-meta">{SENT(t)}</p>
+    </Frame>
+  );
 }

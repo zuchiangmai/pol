@@ -799,3 +799,41 @@ test("外部通道 no longer lists the city's social accounts", async () => {
   expect(box.querySelector("[data-social-account]")).toBeNull();
   expect(box.textContent).not.toContain("@zuchiangmai");
 });
+
+test("居民列表 includes associated visitors, opens visitor detail with garden revocation, and deep-links quota people", async () => {
+  const GUEST = "did:zu:hblpxlg6tulswmv624zrestl";
+  const { box, asked, went } = await draw({
+    sub: `${data.CITY}/people`,
+    visitors: [{ id: GUEST, handle: "lye", garden: true, services: ["garden"], at: data.NOW }],
+  });
+  expect(box.textContent).toContain("@lye");
+  const visitorChip = button(box, ".em-chip", "访客");
+  expect(visitorChip?.textContent).toContain("2");
+  await click(visitorChip);
+  expect(box.querySelectorAll(".em-tbody .em-tr")).toHaveLength(2);
+
+  await unmount();
+  const detail = await draw({
+    sub: `${data.CITY}/people/${encodeURIComponent(GUEST)}`,
+    visitors: [{ id: GUEST, handle: "lye", garden: true, services: ["garden"], at: data.NOW }],
+  });
+  expect(detail.box.querySelector(".em-detail")?.textContent).toContain("访客（非居民）");
+  await click(button(detail.box, ".em-detail .em-b", "下架花园"));
+  const openSheet = await sheet();
+  await click(openSheet.querySelector("[data-yes]"));
+  expect(detail.asked.some((entry) => entry.startsWith(`revokeGarden ${GUEST}`))).toBe(true);
+  await click(button(detail.box, ".em-detail .em-b", "在 who 中管理"));
+  expect(detail.went).toContain(`/who/${encodeURIComponent(GUEST)}`);
+
+  await unmount();
+  const quotaView = await draw({
+    sub: `${data.CITY}/quota/people/${encodeURIComponent("did:zu:k3x9visitor7qa")}`,
+  });
+  expect(quotaView.asked).toContain("readQuotaPerson did:zu:k3x9visitor7qa");
+  const qVisitorChip = button(quotaView.box, ".em-chip", "访客");
+  expect(qVisitorChip).toBeDefined();
+  await click(qVisitorChip);
+  expect(quotaView.box.querySelectorAll(".em-qpeople li")).toHaveLength(1);
+  expect(asked).toEqual([]);
+  expect(went).toEqual([]);
+});

@@ -1,4 +1,4 @@
-import { type AppContext, type Grants, PAGE_SERVICES } from "@pol/app-kit";
+import { type AppContext, GARDEN_REVOKE_TYPE, type Grants, PAGE_SERVICES } from "@pol/app-kit";
 import { QUOTA_GRANT_TYPE } from "@pol/contract/svc/quota";
 import { SOCIAL_ENTITY_TYPE, SOCIAL_GRANT_TYPE } from "@pol/contract/svc/social";
 import { INVITE_TYPE, ROLE_TYPE } from "@pol/zu";
@@ -15,7 +15,17 @@ export const inject = {
 } as const;
 export const grants: Grants = {
   keys: {
-    types: [ROLE_TYPE, INVITE_TYPE, ASK_TYPE, SOCIAL_GRANT_TYPE, SOCIAL_ENTITY_TYPE, QUOTA_GRANT_TYPE, TALK_GRANT_TYPE, ...SEAT_SITE_TYPES],
+    types: [
+      ROLE_TYPE,
+      INVITE_TYPE,
+      ASK_TYPE,
+      GARDEN_REVOKE_TYPE,
+      SOCIAL_GRANT_TYPE,
+      SOCIAL_ENTITY_TYPE,
+      QUOTA_GRANT_TYPE,
+      TALK_GRANT_TYPE,
+      ...SEAT_SITE_TYPES,
+    ],
   },
   data: { read: [SECRET_TYPE], write: [SECRET_TYPE] },
 };

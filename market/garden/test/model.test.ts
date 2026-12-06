@@ -869,3 +869,32 @@ test("the issuer of a reserved visa names its garden's card and imports its webs
   expect(view.plots.get("")).toBe("static");
   expect((await model.open("alice")).upload).toEqual({ src: "/.well-known/pol-garden/site/alice/", name: "Alice" });
 });
+
+test("a coordinator's garden/revoke removes a guest's card, exhibit, and handle from synced clients", async () => {
+  const COORD = "did:zu:coord";
+  const GUEST = "did:zu:guest";
+  const OTHER = "did:zu:other";
+  const device = start(garden, { me: COORD, residents: [COORD, OTHER], roles: ["coordinator"] });
+  const t0 = device.ctx.clock.now();
+  device.seed(GUEST, { type: "garden/name", key: "lye", to: CITY, at: t0, body: {} });
+  device.seed(GUEST, { type: "site/card", key: "card", to: CITY, at: t0, body: { name: "Dr. Kim Lye", bio: "", links: [] } });
+  device.seed(GUEST, {
+    type: "site/index",
+    key: "site",
+    to: CITY,
+    at: t0,
+    body: { kind: "static", files: { "/index.html": { hash: "h1", mime: "text/html", size: 12 } } },
+  });
+
+  const model = await modelOf(device);
+  expect(gardenNow(model).exhibits.map((e) => e.handle)).toEqual(["lye"]);
+
+  device.seed(OTHER, { type: "garden/revoke", key: GUEST, to: CITY, at: t0 + 10, body: {} });
+  await settle();
+  expect(gardenNow(model).exhibits.map((e) => e.handle)).toEqual(["lye"]);
+
+  device.seed(COORD, { type: "garden/revoke", key: GUEST, to: CITY, at: t0 + 20, body: { reason: "cleanup" } });
+  await settle();
+  expect(gardenNow(model).exhibits).toHaveLength(0);
+  expect(await model.open("lye")).toEqual({ owner: undefined, site: null });
+});

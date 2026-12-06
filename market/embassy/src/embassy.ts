@@ -1,7 +1,9 @@
 import {
   type AppContext,
+  assignable,
   cell,
   derive,
+  GARDEN_REVOKE_TYPE,
   type KeyedService,
   localReady,
   newKey,
@@ -283,6 +285,7 @@ function kept(was: Embassy, next: Embassy): Embassy {
     ...(next.socialGrants !== undefined ? { socialGrants: keep(was.socialGrants ?? [], next.socialGrants) } : {}),
     ...(next.socialEntities !== undefined ? { socialEntities: keep(was.socialEntities ?? [], next.socialEntities) } : {}),
     ...(next.config !== undefined ? { config: was.config ? keep(was.config, next.config) : next.config } : {}),
+    ...(next.visitors !== undefined ? { visitors: keep(was.visitors ?? [], next.visitors) } : {}),
   };
   return (Object.keys(out) as (keyof Embassy)[]).every((k) => out[k] === was[k]) ? was : out;
 }
@@ -338,6 +341,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
         socialGrants: coordinator ? data.socialGrants : [],
         socialEntities: coordinator ? data.socialEntities : [],
         ...(coordinator && cfg ? { config: cfg } : {}),
+        visitors: coordinator ? data.visitors : [],
       };
       lastEmbassy = kept(lastEmbassy, next);
       return lastEmbassy;
@@ -595,6 +599,22 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     resetQuota: quota.reset,
     grantQuota: quota.grant,
     revokeQuota: quota.revoke,
+    async revokeGarden(did, reason) {
+      if (!standing().coordinator) throw new Error("Only coordinators can take down a visitor’s garden.");
+      const target = did.trim();
+      if (!assignable(target)) throw new Error("This is not someone's identity.");
+      const fresh = (await localReady(slice)).town;
+      if (fresh.state.residents.has(target)) throw new Error("Residents cannot be revoked here; remove them from the city instead.");
+      const trimmed = (reason ?? "").trim().slice(0, 160);
+      await ctx.store.write({
+        type: GARDEN_REVOKE_TYPE,
+        key: target,
+        to: ctx.city.source.getSnapshot().did,
+        body: trimmed === "" ? {} : { reason: trimmed },
+        confirmed: true,
+      });
+      await load();
+    },
 
     async invite() {
       const { did } = ctx.city.source.getSnapshot();
