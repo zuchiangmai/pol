@@ -222,6 +222,16 @@ export interface CityState {
   readonly roles: ReadonlyMap<string, ReadonlySet<Role>>;
   /** Proposals that have not passed. Whether one is still open depends on the time it is asked. */
   readonly proposals: readonly Proposal[];
+  /** Each person's join that an admission may list: made since they last left, while not a resident. */
+  readonly waiting: ReadonlyMap<string, Cid>;
+  /** When each person last stopped being a resident, and whether the coordinators voted them out (rule 7). */
+  readonly left: ReadonlyMap<string, Departure>;
+}
+
+export interface Departure {
+  /** The `at` of the record that made them leave. */
+  readonly at: number;
+  readonly voted: boolean;
 }
 
 export function hasRole(state: CityState, did: string, role: Role): boolean {
@@ -243,6 +253,8 @@ export class CityFold {
   readonly roles = new Map<string, Set<Role>>();
   private readonly proposals = new Map<string, MutableProposal>();
   private readonly joins = new Map<string, string>();
+  private readonly waiting = new Map<string, Cid>();
+  private readonly left = new Map<string, Departure>();
   private readonly used = new Set<string>();
   readonly city: string;
 
@@ -255,7 +267,13 @@ export class CityFold {
   }
 
   state(): CityState {
-    return { residents: this.residents, roles: this.roles, proposals: [...this.proposals.values()] };
+    return {
+      residents: this.residents,
+      roles: this.roles,
+      proposals: [...this.proposals.values()],
+      waiting: this.waiting,
+      left: this.left,
+    };
   }
 
   /**
@@ -273,7 +291,7 @@ export class CityFold {
 
     if (by === city) {
       if (body.kind === "resident") {
-        if (body.ok && this.listsJoinOf(prev, body.who)) this.residents.add(body.who);
+        if (body.ok && this.listsJoinOf(prev, body.who)) this.enter(body.who);
       } else if (body.ok) this.grant(body.who, body.kind);
       else this.revoke(body.who, body.kind);
       return;
@@ -282,15 +300,16 @@ export class CityFold {
     if (body.kind === "resident") {
       if (by === body.who && body.ok) {
         this.joins.set(record.cid.toString(), by);
+        if (!this.residents.has(by)) this.waiting.set(by, record.cid);
         const invitation = body.code && invitationFor(body.code, prev, invitations, this.used, city, (d, r) => this.holds(d, r));
         if (invitation) {
           this.used.add(invitation.cid.toString());
-          this.residents.add(by);
+          this.enter(by);
         }
       } else if (by === body.who) {
-        this.leave(by);
+        this.leave(by, at, false);
       } else if (body.ok && this.holds(by, "coordinator") && this.listsJoinOf(prev, body.who)) {
-        this.residents.add(body.who);
+        this.enter(body.who);
       } else if (!body.ok && this.holds(by, "coordinator") && this.residents.has(body.who)) {
         this.vote(record, "resident", body.who, false, by, at);
       }
@@ -330,15 +349,23 @@ export class CityFold {
     }
     if (proposal.votes.size < Math.floor(proposal.n / 2) + 1) return;
     this.proposals.delete(key);
-    if (kind === "resident") this.leave(who);
+    if (kind === "resident") this.leave(who, at, true);
     else if (ok) this.grant(who, "coordinator");
     else this.revoke(who, "coordinator");
   }
 
-  private leave(did: string): void {
+  private enter(did: string): void {
+    this.residents.add(did);
+    this.waiting.delete(did);
+  }
+
+  private leave(did: string, at: number, voted: boolean): void {
+    if (this.residents.has(did)) this.left.set(did, { at, voted });
     this.residents.delete(did);
     this.roles.delete(did);
+    this.waiting.delete(did);
     this.proposals.delete(proposalKey("resident", did, false));
+    for (const [id, who] of this.joins) if (who === did) this.joins.delete(id);
   }
 
   private grant(did: string, role: Role): void {
@@ -429,11 +456,13 @@ class TermsFold {
   }
 
   state(): CityState {
-    const { residents, roles, proposals } = this.fold.state();
+    const { residents, roles, proposals, waiting, left } = this.fold.state();
     return {
       residents: new Set(residents),
       roles: new Map([...roles].map(([did, held]) => [did, new Set(held)] as const)),
       proposals: proposals.map((p) => ({ ...p, votes: new Set(p.votes) })),
+      waiting: new Map(waiting),
+      left: new Map(left),
     };
   }
 }

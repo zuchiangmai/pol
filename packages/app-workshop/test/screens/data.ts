@@ -131,6 +131,8 @@ export function town(coordinator: boolean): City {
       residents: new Set([ME, AUTHOR]),
       roles: new Map(coordinator ? [[ME, new Set(["coordinator"] as const)]] : []),
       proposals: [],
+      waiting: new Map(),
+      left: new Map(),
     },
   };
 }

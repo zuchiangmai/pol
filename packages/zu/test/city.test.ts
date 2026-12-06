@@ -232,14 +232,46 @@ describe("removal", () => {
     expect(s.proposals).toMatchObject([{ kind: "resident", who: dan, votes: new Set([ben]) }]);
   });
 
-  test("a person voted out may join again with an admission", async () => {
+  test("a person voted out may join again with a new join and an admission", async () => {
     const c = await withCoordinators();
-    await c.add(ana, { who: dan, kind: "resident", ok: false });
-    expect(state(c.chain).residents.has(dan)).toBe(false);
+    const removed = await c.add(ana, { who: dan, kind: "resident", ok: false });
+    let s = state(c.chain);
+    expect(s.residents.has(dan)).toBe(false);
+    expect(s.left.get(dan)).toEqual({ at: c.chain.find((r) => r.cid.equals(removed))?.header.at, voted: true });
+    expect(s.waiting.has(dan)).toBe(false);
     const join = await c.add(dan, { who: dan, kind: "resident", ok: true });
-    expect(state(c.chain).residents.has(dan)).toBe(false);
+    s = state(c.chain);
+    expect(s.residents.has(dan)).toBe(false);
+    expect(s.waiting.get(dan)?.equals(join)).toBe(true);
     await c.add(ana, { who: dan, kind: "resident", ok: true }, [join]);
-    expect(state(c.chain).residents.has(dan)).toBe(true);
+    s = state(c.chain);
+    expect(s.residents.has(dan)).toBe(true);
+    expect(s.waiting.has(dan)).toBe(false);
+    expect(s.left.get(dan)?.voted).toBe(true);
+  });
+
+  test("a join made before the person left admits no one", async () => {
+    const c = await withCoordinators();
+    const old = c.chain.find((r) => r.header.by === dan && r.body?.kind === "resident")?.cid as Cid;
+    await c.add(ana, { who: dan, kind: "resident", ok: false });
+    await c.add(ana, { who: dan, kind: "resident", ok: true }, [old]);
+    expect(state(c.chain).residents.has(dan)).toBe(false);
+    await c.add(cai, { who: cai, kind: "resident", ok: false });
+    const oldCai = c.chain.find((r) => r.header.by === cai && r.body?.ok === true)?.cid as Cid;
+    await c.add(ana, { who: cai, kind: "resident", ok: true }, [oldCai]);
+    const s = state(c.chain);
+    expect(s.residents.has(cai)).toBe(false);
+    expect(s.left.get(cai)?.voted).toBe(false);
+  });
+
+  test("withdrawing a join before admission is not leaving", async () => {
+    const c = await withCoordinator();
+    await c.add(ben, { who: ben, kind: "resident", ok: true });
+    expect(state(c.chain).waiting.has(ben)).toBe(true);
+    await c.add(ben, { who: ben, kind: "resident", ok: false });
+    const s = state(c.chain);
+    expect(s.waiting.has(ben)).toBe(false);
+    expect(s.left.has(ben)).toBe(false);
   });
 });
 
