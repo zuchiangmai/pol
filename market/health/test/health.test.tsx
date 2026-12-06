@@ -1100,11 +1100,16 @@ test("a device with records and no backup for days asks to back up; 去备份 op
   await settle(10);
   expect(sheet().textContent).toContain("已导出");
   expect(saved).toHaveLength(1);
-  expect(await deps.backups.read()).toEqual({ at: later, records: 4, later: null });
+  expect(await deps.backups.read()).toMatchObject({ at: later, records: 4, later: null });
 
   act(() => root.render(<App deps={deps} sub="more" />));
   await settle(3);
   expect(box.querySelector(".h-flash")?.hasAttribute("data-on")).toBe(false);
+  act(() => root.unmount());
+  document.body.replaceChildren();
+  mount(<App deps={deps} sub="" />);
+  await settle(5);
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
 });
 
 test("稍后 closes the reminder and keeps it away for a day; with nothing recorded there is no reminder", async () => {
@@ -1122,6 +1127,10 @@ test("稍后 closes the reminder and keeps it away for a day; with nothing recor
     });
   let now = Date.now() + 6 * 86_400_000;
   deps.now = () => now;
+  mount(<App deps={deps} sub="more" />);
+  await settle(5);
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  document.body.replaceChildren();
   mount(<App deps={deps} sub="" />);
   await settle(5);
   const ask = document.querySelector('[role="alertdialog"]') as HTMLElement;

@@ -390,7 +390,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           {shown ? <Progress step={shown.step} index={inbox.index} total={inbox.total} /> : null}
           <BackupAsk
             deps={deps}
-            ready={ready}
+            ready={ready && at === "home" && !scanAsk}
             toBackup={() => {
               setFlash((n) => n + 1);
               toMore();

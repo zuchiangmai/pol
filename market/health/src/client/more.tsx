@@ -58,7 +58,9 @@ function BackupRow({
   useEffect(() => {
     if (!flash) return;
     setLit(true);
-    spot.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    spot.current?.scrollIntoView({ block: "center" });
+    const row = spot.current?.firstElementChild;
+    if (row instanceof HTMLElement) row.focus({ preventScroll: true });
     flashed?.();
   }, [flash, flashed]);
   useEffect(() => {
@@ -98,12 +100,10 @@ function BackupRow({
     setBusy(true);
     setMsg(null);
     try {
+      const kept = await deps.db.rpc.sources().then(tallyOf, () => null);
       const blob = await makeBackup(deps.db, pw, deps.now());
       deps.save(backupName(deps.now()), blob);
-      void deps.db.rpc
-        .sources()
-        .then((list) => deps.backups.backedUp(deps.now(), tallyOf(list).records))
-        .catch(() => {});
+      if (kept) void deps.backups.backedUp(deps.now(), kept).catch(() => {});
       close();
       setMsg({ bad: false, text: t("Exported. Keep the file and password safe.") });
     } catch {
@@ -116,9 +116,14 @@ function BackupRow({
     if (!file || !pw || busy) return;
     setBusy(true);
     setMsg(null);
+    const before = await deps.db.rpc.sources().then(tallyOf, () => null);
     const r = await restoreBackup(deps.db, file, pw);
     setBusy(false);
     if (!r.ok) return setMsg({ bad: true, text: backupFail(r.code) });
+    if (before?.records === 0)
+      void Promise.all([deps.backups.read(), deps.db.rpc.sources()])
+        .then(([note, list]) => (note.at === null ? deps.backups.backedUp(deps.now(), tallyOf(list)) : undefined))
+        .catch(() => {});
     close();
     changed();
     const done = t("Imported. Added {n, number} new batches.", { n: r.report.addedImports });
