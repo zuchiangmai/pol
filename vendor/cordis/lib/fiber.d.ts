@@ -75,6 +75,8 @@ export declare class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     private _failure;
     private _instance;
     private _revision;
+    private _configRevision;
+    private _effectiveConfig;
     private _runner;
     private _store;
     private _release;
@@ -89,6 +91,21 @@ export declare class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     leak(dispose: Disposable): boolean;
     get name(): string;
     assertActive(): void;
+    /** Raw input retained for the next activation, without evaluating expressions or validating it. */
+    get rawConfig(): unknown;
+    /** Retain raw input without changing the running config or triggering an update. */
+    set rawConfig(config: unknown);
+    /**
+     * The object passed to plugin activation or the latest successful update that retained the instance.
+     * Candidate resolution does not publish it; volatile updates retain its references.
+     * Undefined before activation and readable after unload; callers requiring a live instance check `state`.
+     */
+    get effectiveConfig(): unknown;
+    /**
+     * Evaluate and validate a candidate using this fiber's `options.config`, `internal/config` hooks, and runtime schema.
+     * Does not publish the result, replace raw input, or commit running volatile references.
+     */
+    resolveConfig(config: unknown): unknown;
     private _resolve;
     /**
      * Resolve the pending updates from the latest one. The first update that

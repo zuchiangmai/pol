@@ -56,7 +56,6 @@ export class EventsService {
             .filter(hook => hook.global || !filter || filter.call(thisArg, hook.ctx));
         return [thisArg, hooks, name];
     }
-    /** @deprecated */
     dispatch(type, args) {
         const [thisArg, hooks] = this._resolve(type, args);
         return hooks.map(hook => (...args) => {
