@@ -438,6 +438,11 @@ async function appoint(who: string): Promise<void> {
   );
   const stat = await host.ctx.get("records")?.deliver({ recs: [header], blocks: { [cid.toString()]: body } });
   expect(Object.values(stat ?? {})).toEqual(["ok"]);
+  const head = recordCid(header).toString();
+  await vi.waitFor(async () => {
+    await device.ctx.get("city")?.refresh({ force: true });
+    expect((await readCity(store(), city)).chain.at(-1)?.cid.toString()).toBe(head);
+  });
 }
 
 const SEAT_TYPES = [INVITE_TYPE, SEAT_CLAIM_TYPE, ...NAME, "site/index"] as const;
