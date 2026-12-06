@@ -9,6 +9,8 @@ export interface SourceSummary {
   batches: number;
   /** When the newest of them came in (ms), when it can be told */
   last: number | null;
+  /** When the oldest of them came in (ms), when it can be told */
+  first: number | null;
 }
 
 /** One batch of a connector, newest first. */
@@ -80,10 +82,11 @@ export function sourceSummaries(db: Db): SourceSummary[] {
   for (const r of rows) {
     const at = whenOf(r.uid, r.meta);
     const had = out.get(r.connector);
-    if (!had) out.set(r.connector, { connector: r.connector, batches: 1, last: at });
+    if (!had) out.set(r.connector, { connector: r.connector, batches: 1, last: at, first: at });
     else {
       had.batches++;
       if (at !== null && (had.last === null || at > had.last)) had.last = at;
+      if (at !== null && (had.first === null || at < had.first)) had.first = at;
     }
   }
   return [...out.values()].sort((a, b) => (b.last ?? 0) - (a.last ?? 0) || a.connector.localeCompare(b.connector));
