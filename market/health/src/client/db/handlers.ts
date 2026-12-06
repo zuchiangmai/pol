@@ -222,7 +222,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
   return {
     latest(): LatestRow[] {
       const out: LatestRow[] = [];
-      const top = db.prepare("SELECT max(start_ms) AS ms FROM v_observation WHERE metric_id = ?");
+      const top = db.prepare("SELECT start_ms AS ms FROM v_observation WHERE metric_id = ? ORDER BY start_ms DESC LIMIT 1");
       const pick = db.prepare(
         `SELECT m.code, m.name, m.unit, m.agg, o.start_ms, o.end_ms, o.tz_min, o.value, o.corrected,
                 s.connector, s.external_id, s.name AS source_name, i.meta AS import_meta, o.detail
@@ -276,14 +276,16 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         code: string;
         value: number | string | null;
       }>(
-        `SELECT o.source_id, o.start_ms, o.tz_min, s.external_id AS device, m.code, o.value
-           FROM v_observation o
-           JOIN metric m ON m.id = o.metric_id
+        `WITH k AS (
+           SELECT DISTINCT o2.source_id, o2.start_ms
+             FROM metric m2 CROSS JOIN v_observation o2 ON o2.metric_id = m2.id
+            WHERE m2.code LIKE 'x:seca/%')
+         SELECT o.source_id, o.start_ms, o.tz_min, s.external_id AS device, m.code, o.value
+           FROM k
+          CROSS JOIN metric m
+          CROSS JOIN v_observation o ON o.metric_id = m.id AND o.start_ms = k.start_ms AND o.source_id = k.source_id
            JOIN source s ON s.id = o.source_id
           WHERE s.connector = 'lab'
-            AND (o.source_id, o.start_ms) IN (
-                  SELECT o2.source_id, o2.start_ms FROM v_observation o2 JOIN metric m2 ON m2.id = o2.metric_id
-                   WHERE m2.code LIKE 'x:seca/%')
           ORDER BY o.start_ms DESC, o.source_id`,
       );
       const out: BodyScan[] = [];
@@ -312,8 +314,8 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         value: number | string | null;
       }>(
         `SELECT o.source_id, o.start_ms, o.tz_min, s.external_id AS device, m.code, o.value
-           FROM v_observation o
-           JOIN metric m ON m.id = o.metric_id
+           FROM metric m
+          CROSS JOIN v_observation o ON o.metric_id = m.id
            JOIN source s ON s.id = o.source_id
           WHERE s.connector = 'lab' AND m.code LIKE 'x:fd/%'
           ORDER BY o.start_ms DESC, o.source_id`,
@@ -348,7 +350,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         const ride = { source_id: num(r.source_id), start_ms: num(r.start_ms), end_ms: num(r.end_ms) };
         const values: Record<string, number | null> = {};
         for (const v of db.all<{ code: string; value: unknown }>(
-          `SELECT m.code, o.value FROM v_observation o JOIN metric m ON m.id = o.metric_id
+          `SELECT m.code, o.value FROM metric m CROSS JOIN v_observation o ON o.metric_id = m.id
             WHERE o.source_id = ? AND o.start_ms = ? AND m.code LIKE 'x:bike/%' AND m.code NOT LIKE '%\\_1s' ESCAPE '\\'`,
           [ride.source_id, ride.start_ms],
         ))
