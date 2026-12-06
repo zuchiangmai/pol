@@ -122,6 +122,14 @@ function unwrapGroupRows(config: unknown): unknown {
   });
 }
 
+const ignore = (): undefined => undefined;
+
+async function drainSpec(spec: Spec): Promise<void> {
+  for (let task = spec.inertia; task; task = spec.inertia) {
+    await task.then(ignore, ignore);
+  }
+}
+
 function ownGroupOf(ctx: Context | undefined): Group | undefined {
   return ctx && Object.hasOwn(ctx, Group.key) ? ctx[Group.key] : undefined;
 }
@@ -167,10 +175,7 @@ export class PolEntry {
 
   /** Pending realization promise while importing or transitioning, or `undefined` when idle. */
   get _initTask(): Promise<void> | undefined {
-    return this.spec.inertia?.then(
-      () => undefined,
-      () => undefined,
-    );
+    return this.spec.inertia?.then(ignore, ignore);
   }
 
   /** Pending work of this declaration, or `undefined` when idle. */
@@ -229,10 +234,7 @@ export class PolLoader implements SpecHost {
     if (id && this.store[id]?.spec === spec) {
       delete this.store[id];
     }
-    const tracked = task.then(
-      () => undefined,
-      () => undefined,
-    );
+    const tracked = task.then(ignore, ignore);
     this.detaching.add(tracked);
     void tracked.finally(() => this.detaching.delete(tracked));
   }
@@ -318,14 +320,7 @@ export class PolLoader implements SpecHost {
     const created = this.entryAt(id);
     if (created) {
       await created.spec.ctx.fiber;
-      if (candidate.group === true || isGroupName(candidate.name)) {
-        for (let task = created.spec.inertia; task; task = created.spec.inertia) {
-          await task.then(
-            () => undefined,
-            () => undefined,
-          );
-        }
-      }
+      if (candidate.group === true || isGroupName(candidate.name)) await drainSpec(created.spec);
     }
     return id;
   }
@@ -335,16 +330,16 @@ export class PolLoader implements SpecHost {
     const entry = this.resolve(id);
     const base = entry.spec.config;
     const next: SpecConfig = { name: base.name, ...(base.id !== undefined ? { id: base.id } : {}) };
-    const configVal = "config" in options ? options.config : base.config;
+    const rawConfigVal = "config" in options ? options.config : base.config;
+    const configVal =
+      isGroupName(base.name) && Array.isArray(rawConfigVal)
+        ? { __rawValue: rawConfigVal.map((child) => toSpecConfig(child as CreateRowInput & { readonly id: string })) }
+        : rawConfigVal;
     if (configVal !== undefined && configVal !== null) next.config = configVal;
-    const disabledVal = "disabled" in options ? options.disabled : base.disabled;
-    if (disabledVal !== undefined && disabledVal !== null) next.disabled = disabledVal;
-    const injectVal = "inject" in options ? options.inject : base.inject;
-    if (injectVal !== undefined && injectVal !== null) next.inject = injectVal;
-    const interceptVal = "intercept" in options ? options.intercept : base.intercept;
-    if (interceptVal !== undefined && interceptVal !== null) next.intercept = interceptVal as Record<string, unknown>;
-    const isolateVal = "isolate" in options ? options.isolate : base.isolate;
-    if (isolateVal !== undefined && isolateVal !== null) next.isolate = isolateVal as Record<string, true | string>;
+    for (const k of ["disabled", "inject", "intercept", "isolate"] as const) {
+      const val = k in options ? options[k] : base[k];
+      if (val !== undefined && val !== null) Reflect.set(next, k, val);
+    }
     const issues = validateSpecConfig(next);
     if (issues.length > 0) {
       throw new ConfigError(`invalid entry options:\n${issues.map((i) => `  - ${i.message}`).join("\n")}`);
@@ -357,31 +352,27 @@ export class PolLoader implements SpecHost {
       );
     }
     await entry.spec.update(next);
-    for (let task = entry.spec.inertia; task; task = entry.spec.inertia) {
-      await task.then(
-        () => undefined,
-        () => undefined,
-      );
-    }
+    await drainSpec(entry.spec);
   }
 
-  /** Removes row `id` from its owning group and begins unloading its subtree. */
+  /** Removes row `id` from its owning group and waits until its subtree finishes unloading. */
   remove(id: string): Promise<void> {
     const entry = this.resolve(id);
     const parentGroup = entry.spec.ctx.fiber.parent[Group.key];
     if (!parentGroup) throw new Error(`entry ${id} has no owning group`);
+    const inner = entry.innerFiber;
+    const outer = entry.outerFiber;
     this.unregisterSubtree(entry.spec);
-    const unload = entry.spec.ctx.fiber.then(
-      () => undefined,
-      () => undefined,
-    );
-    this.detaching.add(unload);
-    void unload.finally(() => this.detaching.delete(unload));
     const next = this.rowsOfGroup(parentGroup).filter((item) => item.id !== id);
     this.groupRows.set(parentGroup, next);
-    return this.pushGroupUpdate(parentGroup, next)
-      .then(() => unload)
-      .catch(() => undefined);
+    const unload = this.pushGroupUpdate(parentGroup, next)
+      .then(() => parentGroup.ctx.fiber.then(ignore, ignore))
+      .then(() => drainSpec(entry.spec))
+      .then(() => Promise.all([entry.spec.ctx.fiber.then(ignore, ignore), outer?.then(ignore, ignore), inner?.then(ignore, ignore)]))
+      .then(ignore, ignore);
+    this.detaching.add(unload);
+    void unload.finally(() => this.detaching.delete(unload));
+    return unload;
   }
 
   /** Waits until all pending group reconciliations, spec imports, transitions, and unloads have settled. */

@@ -1,7 +1,8 @@
-import { Component, composeError, Context, CordisError, Fiber, FiberState, ValidationError } from 'cordis'
-import { deepEqual, Dict, isNullable, noop } from './cosmokit.ts'
-import { formatIssues, formatLocation, interpolate, relocate, swap } from './expression.ts'
-import { importModule, ModuleNotFoundError, unwrapExports } from './import.ts'
+import { Component, composeError, Context, CordisError, Fiber, FiberState } from 'cordis'
+import { deepEqual, Dict, isNullable, noop, updateVolatile, volatileEntries, type Volatile } from './cosmokit.ts'
+import { equalExceptVolatile } from './diff.ts'
+import { interpolate, swap } from './expression.ts'
+import { importModule, unwrapExports } from './import.ts'
 import { Spec, SpecConfig, SpecHost } from './index.ts'
 
 export function isObject(value: unknown): value is Record<string, unknown> {
@@ -84,13 +85,54 @@ export class SpecRuntime {
     }
     if (this._importTask) return
 
-    if (deepEqual(next.config, prev.config)) return
+    if (deepEqual(next.config, prev.config, true)) return
+    const target = fiber!.ctx.fiber
+    const sameEnvelope = deepEqual(next.disabled, prev.disabled)
+      && deepEqual(next.intercept, prev.intercept)
+      && deepEqual(next.inject, prev.inject)
+      && deepEqual(next.isolate, prev.isolate)
+    if (sameEnvelope && target.state === FiberState.ACTIVE
+      && equalExceptVolatile(prev.config, next.config, target.runtime?.Config)) {
+      target.rawConfig = next.config
+      if (this._commitVolatile(target, next.config)) return
+    }
     this._report('reload', fiber!)
     fiber!.update(next.config, true).catch((error) => {
       if (!(error instanceof CordisError && error.code === 'UPDATE_SUPERSEDED')) {
         this.spec.host.ctx.logger.error(error)
       }
     })
+  }
+
+  private _commitVolatile(fiber: Fiber, raw: unknown): boolean {
+    const refs = volatileEntries(fiber.effectiveConfig)
+    if (!refs.length) return true
+    let candidate: unknown
+    try {
+      candidate = fiber.resolveConfig(raw)
+    } catch (error) {
+      this.spec.host.ctx.logger.warn('volatile config update failed for %s', this.spec.config.id ?? this.spec.config.name)
+      this.spec.host.ctx.logger.warn(error)
+      return true
+    }
+    if (!deepEqual(fiber.effectiveConfig, candidate, true)) {
+      return false
+    }
+    const paths = refs.flatMap(({ path, ref }) => {
+      const source = path.reduce<unknown>((value, key) => Reflect.get(value as object, key), candidate) as Volatile<unknown>
+      if (deepEqual(ref.get(), source.get(), true)) return []
+      updateVolatile(ref, source)
+      return [path]
+    })
+    if (!paths.length) return true
+    const self: Context = Object.create(fiber.ctx)
+    self[Context.filter] = (owner: Context) => owner.fiber === fiber
+    try {
+      fiber.ctx.emit(self, 'loader/volatile-update', paths)
+    } catch (error) {
+      this.spec.host.ctx.logger.warn(error)
+    }
+    return true
   }
 
   dispose() {
@@ -107,21 +149,6 @@ export class SpecRuntime {
   private _getFiber() {
     const fiber = this.spec['_innerFiber']
     if (fiber?.uid !== null) return fiber
-  }
-
-  private _traceValidation(error: ValidationError) {
-    const locate = this.spec['_locate']
-    const frames = this.spec['_getStack']()
-    if (!locate || !frames.length) return
-    const issues = error.issues.map(({ message, path }) => ({ message, path: ValidationError.normalizePath(path) }))
-    relocate(error, formatIssues('invalid config', issues, path => locate(['config', ...path])), frames)
-  }
-
-  private _traceImport(error: ModuleNotFoundError) {
-    const location = this.spec['_locate']?.(['name'])
-    if (!location) return
-    const [first, ...hints] = error.message.split('\n')
-    relocate(error, [`${first} (at name, ${formatLocation(location)})`, ...hints].join('\n'), this.spec['_getStack']())
   }
 
   private _report(type: 'apply' | 'reload' | 'unload', fiber: Fiber) {
@@ -154,7 +181,7 @@ export class SpecRuntime {
     const spec = this.spec
     try {
       this._disabled = !!composeError(
-        () => interpolate(this.ctx, disabled, ['disabled'], spec['_locate'], spec['_getStack']),
+        () => interpolate(this.ctx, disabled),
         spec['_getStack'],
       )
     } catch (error) {
@@ -167,7 +194,7 @@ export class SpecRuntime {
     const spec = this.spec
     try {
       const value = composeError(
-        () => interpolate(this.ctx, intercept, ['intercept'], spec['_locate'], spec['_getStack']),
+        () => interpolate(this.ctx, intercept),
         spec['_getStack'],
       )
       const target = this._intercept ?? Object.create(this.ctx[Context.intercept])
@@ -210,7 +237,6 @@ export class SpecRuntime {
         this._start(unwrapExports(exports))
       } catch (error) {
         if (cancelled()) return
-        if (error instanceof ModuleNotFoundError) this._traceImport(error)
         this._fail(error)
       } finally {
         if (this._importTask === task) this._importTask = undefined
@@ -227,14 +253,7 @@ export class SpecRuntime {
     const fiber = spec['_innerFiber'] = innerCtx.registry.use(component, this.config.config, {
       getStack: spec['_getStack'],
       config(config, resolve) {
-        const isDeclared = Object.is(config, self.config.config)
-        const locate = isDeclared ? spec['_locate'] : undefined
-        try {
-          return resolve(interpolate(evalCtx, config, ['config'], locate, spec['_getStack']))
-        } catch (error) {
-          if (isDeclared && ValidationError.is(error)) self._traceValidation(error)
-          throw error
-        }
+        return resolve(interpolate(evalCtx, config))
       },
       commit(config) {
         if (spec['_innerFiber'] !== this || this.uid === null || isLeaving(this.parent.fiber)) return

@@ -5,3 +5,4 @@ export * from './logger.ts';
 export * from './registry.ts';
 export * from './service.ts';
 export * from './utils.ts';
+export { createVolatile, deepEqual, isVolatile, updateVolatile, volatileEntries, type Volatile, type VolatileSnapshot, } from './cosmokit.ts';

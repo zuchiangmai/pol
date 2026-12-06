@@ -48,3 +48,115 @@ function tokenize(source, delimiters, delimiter) {
 export function hyphenate(source) {
     return tokenize(source, [45, 95], 45);
 }
+// Volatile config reference protocol and volatile-aware deepEqual, adapted from
+// deepseek-ai/deepseek-harness (dsh-v0.2.3-alpha.4, packages/cosmokit/src/volatile.ts & types.ts).
+// pol patch (Volatile configuration, README.md).
+const kVolatileWrite = Symbol.for('cosmokit.volatile.write');
+function isPlainRecord(value) {
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+}
+function snapshot(value, ancestors = new Set()) {
+    if (typeof value === 'function')
+        throw new TypeError('volatile config cannot contain functions');
+    if (value === null || typeof value !== 'object')
+        return value;
+    if (ancestors.has(value))
+        throw new TypeError('volatile config cannot contain cycles');
+    ancestors.add(value);
+    try {
+        if (Array.isArray(value))
+            return Object.freeze(value.map(item => snapshot(item, ancestors)));
+        if (!isPlainRecord(value))
+            throw new TypeError('volatile config objects must be plain objects or arrays');
+        return Object.freeze(Object.fromEntries(Object.entries(value).map(([k, v]) => [k, snapshot(v, ancestors)])));
+    }
+    finally {
+        ancestors.delete(value);
+    }
+}
+export function createVolatile(value) {
+    let current = snapshot(value);
+    return Object.freeze({
+        get: () => current,
+        [kVolatileWrite]: (next) => { current = next; },
+    });
+}
+export function isVolatile(value) {
+    return typeof value === 'object' && value !== null && kVolatileWrite in value;
+}
+export function volatileEntries(value) {
+    const ancestors = new Set();
+    const visit = (cur, path) => {
+        if (isVolatile(cur))
+            return [{ path, ref: cur }];
+        if (!cur || typeof cur !== 'object' || ancestors.has(cur))
+            return [];
+        if (!Array.isArray(cur) && !isPlainRecord(cur))
+            return [];
+        ancestors.add(cur);
+        try {
+            return Object.entries(cur).flatMap(([k, child]) => visit(child, [...path, k]));
+        }
+        finally {
+            ancestors.delete(cur);
+        }
+    };
+    return visit(value, []);
+}
+export function updateVolatile(target, source) {
+    ;
+    target[kVolatileWrite](source.get());
+}
+const tagOf = (v) => Object.prototype.toString.call(v).slice(8, -1);
+const isDate = (v) => v instanceof Date || tagOf(v) === 'Date';
+const isRegExp = (v) => v instanceof RegExp || tagOf(v) === 'RegExp';
+const isUrl = (v) => v instanceof URL || tagOf(v) === 'URL';
+const isBuf = (v) => {
+    const t = tagOf(v);
+    return t === 'ArrayBuffer' || t === 'SharedArrayBuffer';
+};
+export function deepEqual(a, b, strict) {
+    return _eq(a, b, strict, new Set(), new Set());
+}
+function _eq(a, b, strict, seenA, seenB) {
+    if (a === b)
+        return true;
+    if (!strict && isNullable(a) && isNullable(b))
+        return true;
+    if (typeof a !== typeof b || typeof a !== 'object' || !a || !b)
+        return false;
+    if (seenA.has(a) || seenB.has(b))
+        return false;
+    const pair = (test, cmp) => test(a) ? (test(b) ? cmp(a, b) : false) : test(b) ? false : undefined;
+    seenA.add(a);
+    seenB.add(b);
+    try {
+        return (pair(isVolatile, () => true) ??
+            pair(Array.isArray, (x, y) => {
+                if (x.length !== y.length)
+                    return false;
+                for (let i = 0; i < x.length; i++)
+                    if (!_eq(x[i], y[i], strict, seenA, seenB))
+                        return false;
+                return true;
+            }) ??
+            pair(isDate, (x, y) => x.valueOf() === y.valueOf()) ??
+            pair(isRegExp, (x, y) => x.source === y.source && x.flags === y.flags) ??
+            pair(isUrl, (x, y) => x.href === y.href) ??
+            pair(isBuf, (x, y) => {
+                if (x.byteLength !== y.byteLength)
+                    return false;
+                const va = new Uint8Array(x), vb = new Uint8Array(y);
+                for (let i = 0; i < va.length; i++)
+                    if (va[i] !== vb[i])
+                        return false;
+                return true;
+            }) ??
+            (isPlainRecord(a) && isPlainRecord(b) && Object.keys({ ...a, ...b }).every(k => _eq(a[k], b[k], strict, seenA, seenB))));
+    }
+    finally {
+        seenA.delete(a);
+        seenB.delete(b);
+    }
+}

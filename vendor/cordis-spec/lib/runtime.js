@@ -1,7 +1,8 @@
-import { composeError, Context, CordisError, ValidationError } from 'cordis';
-import { deepEqual, isNullable, noop } from './cosmokit.js';
-import { formatIssues, formatLocation, interpolate, relocate, swap } from './expression.js';
-import { importModule, ModuleNotFoundError, unwrapExports } from './import.js';
+import { composeError, Context, CordisError } from 'cordis';
+import { deepEqual, isNullable, noop, updateVolatile, volatileEntries } from './cosmokit.js';
+import { equalExceptVolatile } from './diff.js';
+import { interpolate, swap } from './expression.js';
+import { importModule, unwrapExports } from './import.js';
 import { Spec } from './index.js';
 export function isObject(value) {
     return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -71,14 +72,60 @@ export class SpecRuntime {
         }
         if (this._importTask)
             return;
-        if (deepEqual(next.config, prev.config))
+        if (deepEqual(next.config, prev.config, true))
             return;
+        const target = fiber.ctx.fiber;
+        const sameEnvelope = deepEqual(next.disabled, prev.disabled)
+            && deepEqual(next.intercept, prev.intercept)
+            && deepEqual(next.inject, prev.inject)
+            && deepEqual(next.isolate, prev.isolate);
+        if (sameEnvelope && target.state === 2 /* FiberState.ACTIVE */
+            && equalExceptVolatile(prev.config, next.config, target.runtime?.Config)) {
+            target.rawConfig = next.config;
+            if (this._commitVolatile(target, next.config))
+                return;
+        }
         this._report('reload', fiber);
         fiber.update(next.config, true).catch((error) => {
             if (!(error instanceof CordisError && error.code === 'UPDATE_SUPERSEDED')) {
                 this.spec.host.ctx.logger.error(error);
             }
         });
+    }
+    _commitVolatile(fiber, raw) {
+        const refs = volatileEntries(fiber.effectiveConfig);
+        if (!refs.length)
+            return true;
+        let candidate;
+        try {
+            candidate = fiber.resolveConfig(raw);
+        }
+        catch (error) {
+            this.spec.host.ctx.logger.warn('volatile config update failed for %s', this.spec.config.id ?? this.spec.config.name);
+            this.spec.host.ctx.logger.warn(error);
+            return true;
+        }
+        if (!deepEqual(fiber.effectiveConfig, candidate, true)) {
+            return false;
+        }
+        const paths = refs.flatMap(({ path, ref }) => {
+            const source = path.reduce((value, key) => Reflect.get(value, key), candidate);
+            if (deepEqual(ref.get(), source.get(), true))
+                return [];
+            updateVolatile(ref, source);
+            return [path];
+        });
+        if (!paths.length)
+            return true;
+        const self = Object.create(fiber.ctx);
+        self[Context.filter] = (owner) => owner.fiber === fiber;
+        try {
+            fiber.ctx.emit(self, 'loader/volatile-update', paths);
+        }
+        catch (error) {
+            this.spec.host.ctx.logger.warn(error);
+        }
+        return true;
     }
     dispose() {
         const spec = this.spec;
@@ -95,21 +142,6 @@ export class SpecRuntime {
         const fiber = this.spec['_innerFiber'];
         if (fiber?.uid !== null)
             return fiber;
-    }
-    _traceValidation(error) {
-        const locate = this.spec['_locate'];
-        const frames = this.spec['_getStack']();
-        if (!locate || !frames.length)
-            return;
-        const issues = error.issues.map(({ message, path }) => ({ message, path: ValidationError.normalizePath(path) }));
-        relocate(error, formatIssues('invalid config', issues, path => locate(['config', ...path])), frames);
-    }
-    _traceImport(error) {
-        const location = this.spec['_locate']?.(['name']);
-        if (!location)
-            return;
-        const [first, ...hints] = error.message.split('\n');
-        relocate(error, [`${first} (at name, ${formatLocation(location)})`, ...hints].join('\n'), this.spec['_getStack']());
     }
     _report(type, fiber) {
         callHost(this.spec.host, this.spec.host.report, type, fiber, this.spec);
@@ -137,7 +169,7 @@ export class SpecRuntime {
     _resolveDisabled(disabled) {
         const spec = this.spec;
         try {
-            this._disabled = !!composeError(() => interpolate(this.ctx, disabled, ['disabled'], spec['_locate'], spec['_getStack']), spec['_getStack']);
+            this._disabled = !!composeError(() => interpolate(this.ctx, disabled), spec['_getStack']);
         }
         catch (error) {
             this._fail(error);
@@ -147,7 +179,7 @@ export class SpecRuntime {
     _resolveIntercept(intercept) {
         const spec = this.spec;
         try {
-            const value = composeError(() => interpolate(this.ctx, intercept, ['intercept'], spec['_locate'], spec['_getStack']), spec['_getStack']);
+            const value = composeError(() => interpolate(this.ctx, intercept), spec['_getStack']);
             const target = this._intercept ?? Object.create(this.ctx[Context.intercept]);
             Object.setPrototypeOf(target, this.ctx[Context.intercept]);
             if (!isNullable(value) && !isObject(value)) {
@@ -191,8 +223,6 @@ export class SpecRuntime {
             catch (error) {
                 if (cancelled())
                     return;
-                if (error instanceof ModuleNotFoundError)
-                    this._traceImport(error);
                 this._fail(error);
             }
             finally {
@@ -210,16 +240,7 @@ export class SpecRuntime {
         const fiber = spec['_innerFiber'] = innerCtx.registry.use(component, this.config.config, {
             getStack: spec['_getStack'],
             config(config, resolve) {
-                const isDeclared = Object.is(config, self.config.config);
-                const locate = isDeclared ? spec['_locate'] : undefined;
-                try {
-                    return resolve(interpolate(evalCtx, config, ['config'], locate, spec['_getStack']));
-                }
-                catch (error) {
-                    if (isDeclared && ValidationError.is(error))
-                        self._traceValidation(error);
-                    throw error;
-                }
+                return resolve(interpolate(evalCtx, config));
             },
             commit(config) {
                 if (spec['_innerFiber'] !== this || this.uid === null || isLeaving(this.parent.fiber))

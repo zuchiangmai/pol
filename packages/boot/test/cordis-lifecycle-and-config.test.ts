@@ -156,6 +156,57 @@ describe("Cordis lifecycle hardening (#382 / DSH P2)", () => {
     expect(pending.state).toBe(DISPOSED);
     expect(pending.getEffects()).toEqual([]);
   });
+
+  test("PolLoader.remove awaits async innerFiber effect teardown before resolving", async () => {
+    let cleanupDone = false;
+    const gate = deferred();
+    const profile: Profile = {
+      name: "remove-await",
+      kind: "device",
+      layers: [
+        {
+          source: "test",
+          patches: [
+            ...REQUIRED.device.map((id) => ({ op: "insert" as const, row: { id, name: `mod-${id}` } })),
+            { op: "insert", row: { id: "slow-row", name: "mod-slow" } },
+          ],
+        },
+      ],
+    };
+    const modules: ModuleTable = {
+      ...Object.fromEntries(REQUIRED.device.map((id) => [`mod-${id}`, async () => ({ name: id, apply() {} })])),
+      "mod-slow": async () => ({
+        name: "slow",
+        apply(owner: Context) {
+          owner.effect(
+            () => async () => {
+              await gate.promise;
+              cleanupDone = true;
+            },
+            "slow-cleanup",
+          );
+        },
+      }),
+    };
+    const app = await boot(profile, [], { modules });
+    try {
+      const removing = app.loader.remove("slow-row");
+      let removeResolved = false;
+      void removing.then(() => {
+        removeResolved = true;
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(cleanupDone).toBe(false);
+      expect(removeResolved).toBe(false);
+      gate.resolve();
+      await removing;
+      expect(cleanupDone).toBe(true);
+      expect(removeResolved).toBe(true);
+    } finally {
+      await app.dispose();
+    }
+  });
 });
 
 describe("Cordis config accessors (DSH P7: rawConfig, effectiveConfig, resolveConfig)", () => {

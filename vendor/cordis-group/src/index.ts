@@ -78,7 +78,7 @@ export class Group {
       const fiber = this._children.get(decl.id!)
       if (!fiber) {
         this._children.set(decl.id!, this._create(decl))
-      } else if (!deepEqual(prev.get(decl.id!), decl)) {
+      } else if (!deepEqual(prev.get(decl.id!), decl, true)) {
         fiber.update(decl, true)
       }
     }

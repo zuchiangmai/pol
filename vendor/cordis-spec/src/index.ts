@@ -1,9 +1,10 @@
 import { composeError, Context, CordisError, Fiber, Inject } from 'cordis'
 import type { StandardSchemaV1 } from './standard-schema.ts'
 import { deepEqual, Dict, isNullable, noop } from './cosmokit.ts'
-import { formatLocation, interpolate, isJsExpr, isRawValue, JsExpr, SourceLocation, swap } from './expression.ts'
+import { interpolate, isJsExpr, isRawValue, JsExpr, swap } from './expression.ts'
 import { callHost, isObject, SpecRuntime } from './runtime.ts'
 
+export { equalExceptVolatile } from './diff.ts'
 export * from './expression.ts'
 export { getImporter, setImporter, unwrapExports } from './import.ts'
 export type { Importer } from './import.ts'
@@ -31,8 +32,6 @@ export interface SpecHost {
   ctx: Context
   /** Resolve and load a component module for this tree; falls back to `importModule` when omitted. */
   import?(name: string, baseUrl?: string, getStack?: () => string[]): Promise<unknown>
-  /** Locate a value (or an offset inside a JS expression) of the declaration of `spec` in its source. */
-  locate?(spec: Spec, path: PropertyKey[], offset?: number): SourceLocation | undefined
   /** Report a lifecycle step of the inner fiber of `spec`. */
   report?(type: 'apply' | 'reload' | 'unload', fiber: Fiber, spec: Spec): void
   /**
@@ -149,16 +148,12 @@ export class Spec {
   private _outerFiber?: Fiber
   private _innerFiber?: Fiber
   private _failure?: { error: unknown }
-  private _locate?: (path: PropertyKey[], offset?: number) => SourceLocation | undefined
 
   constructor(ctx: Context, public config: SpecConfig) {
     const host = ctx[Spec.hostKey]
     if (!host) throw new TypeError('spec host is not available on the context')
     this.host = host
     this._baseUrl = (host.ctx.get('std:fs') as { baseUrl?: { href?: string } } | undefined)?.baseUrl?.href
-    if (host.locate) {
-      this._locate = (path, offset) => host.locate!(this, path, offset)
-    }
 
     ctx[Spec.key] = this
     this.ctx = ctx.extend({ [Context.isolate]: Object.create(ctx[Context.isolate]) })
@@ -204,12 +199,7 @@ export class Spec {
     return this.ctx.fiber.update(options, noCommit)
   }
 
-  private _getStack = (): string[] => {
-    const location = this._locate?.([])
-    const label = this.config.id ?? this.config.name
-    const frames = location ? [`    at ${label} (${formatLocation(location)})`] : []
-    return [...frames, ...this.ctx.fiber.options.getStack?.() ?? []]
-  }
+  private _getStack = (): string[] => this.ctx.fiber.options.getStack?.() ?? []
 
   private _update(next: SpecConfig) {
     const prev = this.config
@@ -240,7 +230,7 @@ export class Spec {
     const prev = this._inject
     try {
       const value = composeError(
-        () => interpolate(this.ctx, inject, ['inject'], this._locate, this._getStack),
+        () => interpolate(this.ctx, inject),
         this._getStack,
       )
       if (!isNullable(value) && typeof value !== 'object') {

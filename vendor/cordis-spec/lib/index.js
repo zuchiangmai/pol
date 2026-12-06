@@ -1,7 +1,8 @@
 import { composeError, Context, CordisError, Inject } from 'cordis';
 import { deepEqual, isNullable, noop } from './cosmokit.js';
-import { formatLocation, interpolate, isJsExpr, isRawValue, swap } from './expression.js';
+import { interpolate, isJsExpr, isRawValue, swap } from './expression.js';
 import { callHost, isObject, SpecRuntime } from './runtime.js';
+export { equalExceptVolatile } from './diff.js';
 export * from './expression.js';
 export { getImporter, setImporter, unwrapExports } from './import.js';
 function isPlainObject(value) {
@@ -103,7 +104,6 @@ export class Spec {
     _outerFiber;
     _innerFiber;
     _failure;
-    _locate;
     constructor(ctx, config) {
         this.config = config;
         const host = ctx[Spec.hostKey];
@@ -111,9 +111,6 @@ export class Spec {
             throw new TypeError('spec host is not available on the context');
         this.host = host;
         this._baseUrl = host.ctx.get('std:fs')?.baseUrl?.href;
-        if (host.locate) {
-            this._locate = (path, offset) => host.locate(this, path, offset);
-        }
         ctx[Spec.key] = this;
         this.ctx = ctx.extend({ [Context.isolate]: Object.create(ctx[Context.isolate]) });
         callHost(host, host.attach, this);
@@ -151,12 +148,7 @@ export class Spec {
         }
         return this.ctx.fiber.update(options, noCommit);
     }
-    _getStack = () => {
-        const location = this._locate?.([]);
-        const label = this.config.id ?? this.config.name;
-        const frames = location ? [`    at ${label} (${formatLocation(location)})`] : [];
-        return [...frames, ...this.ctx.fiber.options.getStack?.() ?? []];
-    };
+    _getStack = () => this.ctx.fiber.options.getStack?.() ?? [];
     _update(next) {
         const prev = this.config;
         this.config = next;
@@ -183,7 +175,7 @@ export class Spec {
     _resolveInject(inject) {
         const prev = this._inject;
         try {
-            const value = composeError(() => interpolate(this.ctx, inject, ['inject'], this._locate, this._getStack), this._getStack);
+            const value = composeError(() => interpolate(this.ctx, inject), this._getStack);
             if (!isNullable(value) && typeof value !== 'object') {
                 throw new TypeError('inject must evaluate to an array or an object');
             }
