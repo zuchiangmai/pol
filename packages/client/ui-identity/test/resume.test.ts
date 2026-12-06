@@ -71,7 +71,7 @@ test("UiIdentityService resumes upgrade only after keys.load() unlocks ctx.keys,
   };
 
   root = new Context();
-  await root.plugin(KeyService, { sensitive: [] });
+  await root.use(KeyService, { sensitive: [] });
   for (const name of ["uiCity", "layout", "slots", "upgrade"] as const) root.provide(name);
   root.set("uiCity", { did: CITY, city: { getSnapshot: () => ({ name: "测试城" }), subscribe: () => () => {} } } as never);
   root.set("layout", { go: () => {}, panelInfo: { getSnapshot: () => ({ activePanelId: "shell.home" }) } } as never);
@@ -130,7 +130,7 @@ test("UiIdentityService resumes upgrade only after keys.load() unlocks ctx.keys,
     },
   } as never);
 
-  await root.plugin(UiIdentityService, { directory: "https://directory.test", dev: false, host: "https://city.test" });
+  await root.use(UiIdentityService, { directory: "https://directory.test", dev: false, host: "https://city.test" });
   await vi.waitFor(() => expect(resumedWithDid).toHaveLength(1));
 
   expect(resumedWithDid).toEqual([DID]);

@@ -151,7 +151,7 @@ export class ServiceTable extends Service {
       call: (call, input) => checkedCall(name, bridge, call, input),
       [appSurface]: ["call"],
     };
-    const fiber = this.home.plugin({
+    const fiber = this.home.use({
       name: `svc.${name}`,
       apply: (ctx: Context) => {
         ctx.provide(`svc.${name}`, provided);

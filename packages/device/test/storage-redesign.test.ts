@@ -233,17 +233,17 @@ describe("Part 1: Multi-tab OPFS Worker direct bus, DeltaEnvelope, freeze handov
         ctx.on("link/fetch", (req) => host.handler(req));
         ctx.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
         ctx.on("store/db", () => opfsDb);
-        await ctx.plugin(KeyService, { sensitive: [] });
+        await ctx.use(KeyService, { sensitive: [] });
         ctx.keys.load({ did: ALICE, signer: alice, self: selfKey(new Uint8Array(32).fill(7)) });
-        await ctx.plugin(LinkService, { ...LINK, origin });
-        await ctx.plugin(RecordClient, {
+        await ctx.use(LinkService, { ...LINK, origin });
+        await ctx.use(RecordClient, {
           directory: "http://dir.invalid",
           dev: true,
           keep: "memory",
           name: dbName,
           verifyWorkers: 0,
         });
-        await ctx.plugin(SyncService, {
+        await ctx.use(SyncService, {
           ...SYNC,
           city: cityDid,
           live: false,
@@ -301,7 +301,7 @@ describe("Part 1: Multi-tab OPFS Worker direct bus, DeltaEnvelope, freeze handov
       expect(tabA1.ctx.sync.inspect().leader).toBe(false);
 
       let written!: Promise<unknown>;
-      await tabA2.ctx.intercept("keys", { types: [POST] }).plugin({
+      await tabA2.ctx.intercept("keys", { types: [POST] }).use({
         name: "pwa-writer",
         inject: ["store"],
         apply(c: Context) {
@@ -392,17 +392,17 @@ describe("Part 2: Disposable views.db, zero-contract-change Unit snapshots (<= 2
     ctx.on("link/fetch", async () => new Response(null, { status: 503 }));
     ctx.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
     ctx.on("store/db", () => db);
-    await ctx.plugin(KeyService, { sensitive: [] });
+    await ctx.use(KeyService, { sensitive: [] });
     ctx.keys.load({ did: ALICE, signer: alice, self: selfKey(new Uint8Array(32).fill(7)) });
-    await ctx.plugin(LinkService, LINK);
-    await ctx.plugin(RecordClient, {
+    await ctx.use(LinkService, LINK);
+    await ctx.use(RecordClient, {
       directory: "http://dir.invalid",
       dev: true,
       keep: "memory",
       name: `pol-records:${ALICE}`,
       verifyWorkers: 0,
     });
-    await ctx.plugin(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs: 0 });
+    await ctx.use(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs: 0 });
     await ctx.store.ready();
 
     const bigPayload = "x".repeat(300_000);
@@ -442,17 +442,17 @@ describe("Part 2: Disposable views.db, zero-contract-change Unit snapshots (<= 2
       ctx.on("link/fetch", async () => new Response(null, { status: 503 }));
       ctx.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
       ctx.on("store/db", () => db);
-      await ctx.plugin(KeyService, { sensitive: [] });
+      await ctx.use(KeyService, { sensitive: [] });
       ctx.keys.load({ did: ALICE, signer: alice, self: selfKey(new Uint8Array(32).fill(7)) });
-      await ctx.plugin(LinkService, LINK);
-      await ctx.plugin(RecordClient, {
+      await ctx.use(LinkService, LINK);
+      await ctx.use(RecordClient, {
         directory: "http://dir.invalid",
         dev: true,
         keep: "memory",
         name: `pol-records:${ALICE}`,
         verifyWorkers: 0,
       });
-      await ctx.plugin(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs });
+      await ctx.use(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs });
       await ctx.store.ready();
       return ctx;
     };
@@ -525,17 +525,17 @@ describe("Part 2: Disposable views.db, zero-contract-change Unit snapshots (<= 2
     settleCtx.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
     const db3 = new SqliteRecordDb(":memory:");
     settleCtx.on("store/db", () => db3);
-    await settleCtx.plugin(KeyService, { sensitive: [] });
+    await settleCtx.use(KeyService, { sensitive: [] });
     settleCtx.keys.load({ did: ALICE, signer: alice, self: selfKey(new Uint8Array(32).fill(7)) });
-    await settleCtx.plugin(LinkService, LINK);
-    await settleCtx.plugin(RecordClient, {
+    await settleCtx.use(LinkService, LINK);
+    await settleCtx.use(RecordClient, {
       directory: "http://dir.invalid",
       dev: true,
       keep: "memory",
       name: `pol-records:${ALICE}`,
       verifyWorkers: 0,
     });
-    await settleCtx.plugin(ProjectionService, { settleMs: 80, snapshotDebounceMs: 0, evictAfterMs: 15 });
+    await settleCtx.use(ProjectionService, { settleMs: 80, snapshotDebounceMs: 0, evictAfterMs: 15 });
     await settleCtx.store.ready();
     let foldApplies = 0;
     const raceUnit = keyedUnit({

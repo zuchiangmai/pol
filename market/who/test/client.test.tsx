@@ -55,12 +55,12 @@ function modelOf(board: WhoBoard): { model: WhoModel; asked: string[] } {
 
 async function up(model: WhoModel): Promise<{ app: ReturnType<Context["plugin"]>; frame: Framed }> {
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root, { city: CITY, label: "本城" });
-  await root.plugin(client);
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.who", model) }, "who"));
+  await root.use(client);
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.who", model) }, "who"));
   await app;
   await vi.waitFor(() => expect(root?.slots.entriesOfSlot("main").some((e) => e.options.key === "who")).toBe(true));
   return { app, frame };

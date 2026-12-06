@@ -85,9 +85,9 @@ async function mountDataVisit(
     },
   });
   root.on("data/db", () => db);
-  await root.plugin(DataService, { space, keep: "auto", name });
+  await root.use(DataService, { space, keep: "auto", name });
   let app!: Context;
-  await root.intercept("data", { read: ["notes/draft", "clock/log"], write: ["notes/draft", "clock/log"] }).plugin(
+  await root.intercept("data", { read: ["notes/draft", "clock/log"], write: ["notes/draft", "clock/log"] }).use(
     guarded(
       {
         inject: ["data"],
@@ -358,7 +358,7 @@ test("OpfsKeyringKv migrates legacy 'pol' 'keys' store (including single-account
 
     const ctx = new Context();
     ctx.on("keys/keyring", () => kv2);
-    await ctx.plugin(KeyService, { sensitive: [] });
+    await ctx.use(KeyService, { sensitive: [] });
     const wired = ctx.bail("identity/keyring");
     expect(wired).toBe(kv2);
 
@@ -526,7 +526,7 @@ test("OpfsAuxClient suspends on bfcache pagehide and resumes on pageshow, and Fi
     const ctx = new Context();
     ctx.provide("link", { origin: "https://city.test", state: "down", request: async () => new Response() });
     ctx.on("files/db", () => openFileDb("memory", activePub));
-    await ctx.plugin(FileService, {
+    await ctx.use(FileService, {
       maxBytes: 1_000_000,
       maxReadBytes: 1_000_000,
       keep: "memory",
@@ -632,7 +632,7 @@ test("FileService defers opening its OPFS worker on visitor boot and opens on de
     const ctx = new Context();
     ctx.provide("link", { origin: "https://city.test", state: "down", request: async () => new Response() });
     ctx.on("files/db", () => openFileDb("auto", pubName, { opfs: countedEnv }));
-    await ctx.plugin(FileService, {
+    await ctx.use(FileService, {
       maxBytes: 1_000_000,
       maxReadBytes: 1_000_000,
       keep: "auto",

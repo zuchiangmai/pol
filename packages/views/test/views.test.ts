@@ -9,7 +9,7 @@ let root: Context;
 
 beforeEach(async () => {
   root = new Context();
-  await root.plugin(ViewService);
+  await root.use(ViewService);
   root.views.open("home.apps");
 });
 
@@ -20,7 +20,7 @@ afterEach(async () => {
 test("an app fills an open slot; the shell draws it; the registration ends with the app", async () => {
   let changes = 0;
   root.views.watch(() => changes++);
-  const app = root.plugin(
+  const app = root.use(
     guarded(
       {
         inject: ["views"],
@@ -40,7 +40,7 @@ test("an app fills an open slot; the shell draws it; the registration ends with 
 
 test("a slot neither opened nor granted cannot be filled, and retired views.show / kernel methods are blocked on appSurface", async () => {
   const errors: unknown[] = [];
-  await root.plugin(
+  await root.use(
     guarded(
       {
         inject: ["views"],
@@ -73,7 +73,7 @@ test("a slot neither opened nor granted cannot be filled, and retired views.show
 test("a granted companion slot accepts reactive fill without views.open and updates listeners cleanly", async () => {
   const viewCell = cell<View>(v("span", {}, "v1"));
   const granted = root.intercept("slots", ["events.poap"]);
-  const app = granted.plugin(
+  const app = granted.use(
     guarded(
       {
         inject: ["views"],
@@ -94,7 +94,7 @@ test("a granted companion slot accepts reactive fill without views.open and upda
 });
 
 test("a component that throws draws what it threw", async () => {
-  await root.plugin(
+  await root.use(
     guarded(
       {
         inject: ["views"],

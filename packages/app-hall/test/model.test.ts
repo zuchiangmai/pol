@@ -21,11 +21,11 @@ async function device(): Promise<{ ctx: Context; store: RecordClient; model: Hal
   const ctx = new Context();
   devices.push(ctx);
   ctx.on("store/is-key", async (by, pub) => (by === ALICE ? pub === alice.pub : pub === bob.pub));
-  await ctx.plugin(KeyService, { sensitive: [] });
+  await ctx.use(KeyService, { sensitive: [] });
   ctx.keys.load({ did: ALICE, signer: alice });
-  await ctx.plugin(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
-  await ctx.plugin(ProjectionService);
-  await ctx.plugin(hall);
+  await ctx.use(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
+  await ctx.use(ProjectionService);
+  await ctx.use(hall);
   const model = ctx.get("model.hall");
   if (!model) throw new Error("no model.hall");
   return { ctx, store: ctx.store, model };
@@ -65,7 +65,7 @@ test("数据 is not known until the records are counted once: the page says noth
     refused: () => [],
     watch: () => () => {},
   } as never);
-  await ctx.plugin(hall);
+  await ctx.use(hall);
   const model = ctx.get("model.hall") as HallModel;
   expect(now(model).settled).toBe(false);
   expect(now(model).files).toBeUndefined();
@@ -212,7 +212,7 @@ test("城 lists the page's cities with how much of each this device holds; their
       return did === "did:zu:visited00";
     },
   } as never);
-  await ctx.plugin(hall);
+  await ctx.use(hall);
   const model = ctx.get("model.hall") as HallModel;
   await vi.waitFor(() => expect(now(model).settled).toBe(true));
   expect(now(model).cities).toEqual([
@@ -252,11 +252,11 @@ test("with no network at all the model comes up and counts what is here; unloade
   devices.push(ctx);
   ctx.on("store/is-key", async (by, pub) => by === ALICE && pub === alice.pub);
   ctx.on("link/fetch", () => Promise.reject(new TypeError("Failed to fetch")));
-  await ctx.plugin(KeyService, { sensitive: [] });
+  await ctx.use(KeyService, { sensitive: [] });
   ctx.keys.load({ did: ALICE, signer: alice });
-  await ctx.plugin(RecordClient, { directory: "http://127.0.0.1:9", dev: false, keep: "memory", name: "offline" });
-  await ctx.plugin(ProjectionService);
-  const row = ctx.plugin(hall);
+  await ctx.use(RecordClient, { directory: "http://127.0.0.1:9", dev: false, keep: "memory", name: "offline" });
+  await ctx.use(ProjectionService);
+  const row = ctx.use(hall);
   await row;
   await keep(ctx.store, alice, { by: ALICE, type: "note/text", key: "a", at: T }, { text: "一" });
   const model = ctx.get("model.hall") as HallModel;
@@ -275,11 +275,11 @@ test("a closed city: how long the person lived there, its export holds its recor
   const keys: Record<string, string> = { [ALICE]: alice.pub, [BOB]: bob.pub, [SEASIDE]: seaside.pub };
   ctx.on("store/is-key", async (by, pub) => keys[by] === pub);
   ctx.on("link/fetch", () => Promise.reject(new TypeError("Failed to fetch")));
-  await ctx.plugin(KeyService, { sensitive: [] });
+  await ctx.use(KeyService, { sensitive: [] });
   ctx.keys.load({ did: ALICE, signer: alice });
-  await ctx.plugin(RecordClient, { directory: "http://127.0.0.1:9", dev: false, keep: "memory", name: "closed" });
-  await ctx.plugin(ProjectionService);
-  await ctx.plugin(PodService, { anchor: OPEN });
+  await ctx.use(RecordClient, { directory: "http://127.0.0.1:9", dev: false, keep: "memory", name: "closed" });
+  await ctx.use(ProjectionService);
+  await ctx.use(PodService, { anchor: OPEN });
   ctx.provide("places");
   ctx.set("places", {
     list: () => [
@@ -291,7 +291,7 @@ test("a closed city: how long the person lived there, its export holds its recor
   } as never);
   ctx.provide("passport");
   ctx.set("passport", { stay: async (did: string) => (did === SEASIDE ? { from: T + 10 * 86_400_000 } : undefined) } as never);
-  await ctx.plugin(hall);
+  await ctx.use(hall);
   await keep(ctx.store, seaside, { by: SEASIDE, to: SEASIDE, type: "pol/city", key: "card", at: T }, { name: "海边村", closed: CLOSED_AT });
   await keep(ctx.store, alice, { by: ALICE, to: SEASIDE, type: "note/text", key: "a1", at: T + 1 }, { text: "海边" });
   await keep(ctx.store, bob, { by: BOB, to: SEASIDE, type: "note/text", key: "b1", at: T + 2 }, { text: "鲍勃" });
@@ -353,11 +353,11 @@ test("setSyncCity allows only open resident cities, blocks closed/visitor/waitin
   const CLOSED = "did:zu:closedclosedclosedclosed";
   ctx.on("store/is-key", async (by, pub) => by === ALICE && pub === alice.pub);
   ctx.on("link/fetch", () => Promise.reject(new TypeError("Failed to fetch")));
-  await ctx.plugin(KeyService, { sensitive: [] });
+  await ctx.use(KeyService, { sensitive: [] });
   ctx.keys.load({ did: ALICE, signer: alice });
-  await ctx.plugin(RecordClient, { directory: "http://127.0.0.1:9", dev: false, keep: "memory", name: "sync-hall" });
-  await ctx.plugin(ProjectionService);
-  await ctx.plugin(PodService, { anchor: C1 });
+  await ctx.use(RecordClient, { directory: "http://127.0.0.1:9", dev: false, keep: "memory", name: "sync-hall" });
+  await ctx.use(ProjectionService);
+  await ctx.use(PodService, { anchor: C1 });
 
   let keptList = [
     { did: C1, name: "甲城", standing: "resident", own: true, shown: true, quiet: false },
@@ -383,7 +383,7 @@ test("setSyncCity allows only open resident cities, blocks closed/visitor/waitin
     },
   } as never);
 
-  await ctx.plugin(hall);
+  await ctx.use(hall);
   const model = ctx.get("model.hall") as HallModel;
   await vi.waitFor(() => expect(now(model).settled).toBe(true));
   expect(now(model).syncCity).toBe(C1);
@@ -413,11 +413,11 @@ test("removeCity on a closed Sync city asks to switch Sync first when another op
   const closedKey = secretKeySigner(fromHex("c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7"));
   ctx.on("store/is-key", async (by, pub) => (by === ALICE ? pub === alice.pub : by === CLOSED && pub === closedKey.pub));
   ctx.on("link/fetch", () => Promise.reject(new TypeError("Failed to fetch")));
-  await ctx.plugin(KeyService, { sensitive: [] });
+  await ctx.use(KeyService, { sensitive: [] });
   ctx.keys.load({ did: ALICE, signer: alice });
-  await ctx.plugin(RecordClient, { directory: "http://127.0.0.1:9", dev: false, keep: "memory", name: "closed-sync" });
-  await ctx.plugin(ProjectionService);
-  await ctx.plugin(PodService, { anchor: CLOSED });
+  await ctx.use(RecordClient, { directory: "http://127.0.0.1:9", dev: false, keep: "memory", name: "closed-sync" });
+  await ctx.use(ProjectionService);
+  await ctx.use(PodService, { anchor: CLOSED });
 
   let keptList = [
     { did: OPEN, name: "常驻城", standing: "resident", own: true, shown: true, quiet: false },
@@ -433,7 +433,7 @@ test("removeCity on a closed Sync city asks to switch Sync first when another op
     syncOf: () => undefined,
     cityOf: () => undefined,
   } as never);
-  await ctx.plugin(hall);
+  await ctx.use(hall);
   await keep(ctx.store, closedKey, { by: CLOSED, to: CLOSED, type: "pol/city", key: "card", at: T }, { name: "停服城", closed: T });
   await keep(ctx.store, alice, { by: ALICE, to: CLOSED, type: "note/text", key: "n1", at: T + 1 }, { text: "旧记录" });
   const model = ctx.get("model.hall") as HallModel;

@@ -49,8 +49,8 @@ let n = 0;
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "pol-cities-"));
   root = new Context();
-  await root.plugin(Records, { dir });
-  await root.plugin(CitiesService);
+  await root.use(Records, { dir });
+  await root.use(CitiesService);
 });
 
 afterEach(async () => {
@@ -251,8 +251,8 @@ test("future-dated governance and invitation records do not take effect in Citie
       this.storage = new Storage(localDir, { now: () => now });
     }
   }
-  await ctx.plugin(TimedRecords);
-  await ctx.plugin(CitiesService);
+  await ctx.use(TimedRecords);
+  await ctx.use(CitiesService);
   try {
     const s = ctx.get("records")?.storage as Storage;
     const cities = ctx.get("cities") as CitiesService;

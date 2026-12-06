@@ -9,9 +9,9 @@ const GRANT = { read: ["clock/log"], write: ["clock/log"] };
 async function visit(db: MemoryDataDb): Promise<{ app: Context; end: () => Promise<void> }> {
   const root = new Context();
   root.on("data/db", () => db);
-  await root.plugin(DataService, { space: "personal", keep: "memory", name: "pol-data" });
+  await root.use(DataService, { space: "personal", keep: "memory", name: "pol-data" });
   let app!: Context;
-  await root.intercept("data", GRANT).plugin(
+  await root.intercept("data", GRANT).use(
     guarded(
       {
         inject: ["data"],

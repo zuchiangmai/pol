@@ -71,7 +71,7 @@ function freePort(): Promise<number> {
 
 async function granted<T>(types: readonly string[], fn: (store: RecordClient) => Promise<T>): Promise<T> {
   let out!: Promise<T>;
-  await device.ctx.intercept("keys", { types }).plugin({
+  await device.ctx.intercept("keys", { types }).use({
     name: "tester",
     inject: ["store"],
     apply(ctx: Context) {
@@ -145,7 +145,7 @@ async function start(garden: Record<string, number | string> = {}): Promise<void
   device = await boot(profiles.device, [layer], {
     modules: { ...deviceModules, "@pol/garden/device": () => import("../src/device.ts") },
   });
-  await device.ctx.plugin(Dialog);
+  await device.ctx.use(Dialog);
 }
 
 afterEach(async () => {

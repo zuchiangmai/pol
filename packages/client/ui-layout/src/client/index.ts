@@ -159,6 +159,6 @@ export async function apply(ctx: Context, config: LayoutConfig): Promise<void> {
     const still = { getSnapshot: () => absent, subscribe: () => () => {} };
     ctx.slots.installScope("session", { current: still, bindingSource: () => still });
   }
-  await ctx.plugin(LayoutService, config);
+  await ctx.use(LayoutService, config);
   ctx.inject(["layout"], (inner) => occupy(inner, config));
 }

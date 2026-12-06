@@ -52,7 +52,7 @@ async function start(
   const { lends } = options;
   if (lends) device.on("registration/recovery-key", async () => lends);
   device.keys.load({ did: made.did, signer: alice });
-  const row = device.plugin(RegistrationService, { recheckMs: 0 });
+  const row = device.use(RegistrationService, { recheckMs: 0 });
   await row;
   return {
     r: rigged,
@@ -171,7 +171,7 @@ test("an identity that is not a did:zu, or none at all, is not the directory's t
     return "missing" as const;
   });
   r.device.keys.load({ did: "did:web:example.org", signer: alice });
-  await r.device.plugin(RegistrationService, { recheckMs: 0 });
+  await r.device.use(RegistrationService, { recheckMs: 0 });
   await r.device.registration.check();
   expect(r.device.registration.status().state).toBe("unknown");
   expect(asked).toBe(0);

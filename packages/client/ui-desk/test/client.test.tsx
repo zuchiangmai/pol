@@ -27,10 +27,10 @@ beforeEach(async () => {
   const apps = [status("events", "活动", "p-theatre"), status("archive", "档案馆", "p-shelves")];
   opened = [];
   root = new Context();
-  await root.plugin(ViewService, { open: ["home.apps"] });
-  await root.plugin(renderer);
-  await root.plugin(locale);
-  await root.plugin(theme);
+  await root.use(ViewService, { open: ["home.apps"] });
+  await root.use(renderer);
+  await root.use(locale);
+  await root.use(theme);
   root.provide("apps");
   root.set("apps", {
     list: () => apps,
@@ -41,7 +41,7 @@ beforeEach(async () => {
   root.provide("keys");
   root.set("keys", { did: () => "did:zu:ada-0000000001" });
   frame = await framed(root, { city: "did:zu:city", label: "测试城" });
-  row = root.plugin(desk);
+  row = root.use(desk);
   await row;
 });
 

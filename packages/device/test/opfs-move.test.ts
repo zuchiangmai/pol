@@ -18,8 +18,8 @@ async function storeOn(db: RecordDb): Promise<Context> {
   const ctx = new Context();
   ctx.on("store/is-key", async () => true);
   ctx.on("store/db", () => db);
-  await ctx.plugin(KeyService, { sensitive: [] });
-  await ctx.plugin(RecordClient, { ...STORE, name: NAME });
+  await ctx.use(KeyService, { sensitive: [] });
+  await ctx.use(RecordClient, { ...STORE, name: NAME });
   ctx.keys.load({ did: ALICE, signer: alice });
   await ctx.store.ready();
   return ctx;

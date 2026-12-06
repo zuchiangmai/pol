@@ -78,13 +78,13 @@ function modelOf() {
 async function up(m: SolaModel) {
   await applyLanguages(["en"]);
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   expect(hasMainEntry(root, "sola")).toBe(false);
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.sola", m) }, "sola"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.sola", m) }, "sola"));
   await app;
   await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "sola")).toBe(true));
   const [entry] = root.slots.entriesOfSlot("main").filter((e) => e.options.key === "sola");

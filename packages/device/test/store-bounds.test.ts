@@ -79,8 +79,8 @@ async function storeOn(db: RecordDb, options: StoreOptions = {}): Promise<Contex
     const made = options.verifiers;
     ctx.on("store/verifier", () => made);
   }
-  await ctx.plugin(KeyService, { sensitive: [] });
-  await ctx.plugin(RecordClient, {
+  await ctx.use(KeyService, { sensitive: [] });
+  await ctx.use(RecordClient, {
     ...STORE,
     ...(options.verifyWorkers === undefined ? {} : { verifyWorkers: options.verifyWorkers }),
     ...(options.bodiesHeld === undefined ? {} : { bodiesHeld: options.bodiesHeld }),

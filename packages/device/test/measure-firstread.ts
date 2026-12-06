@@ -166,11 +166,11 @@ if (WORKERS) device.on("store/verifier", () => nodeWorker);
 const sqlite = new SqliteRecordDb(join(root, "device.sqlite"));
 const db: RecordDb = KIND === "sqlite" ? sqlite : new Unpaged(sqlite);
 device.on("store/db", () => db);
-await device.plugin(KeyService, { sensitive: [] });
-await device.plugin(LinkService, { ...LINK, deadlineMs: 60_000 });
-await device.plugin(RecordClient, STORE);
-await device.plugin(ProjectionService);
-await device.plugin(SyncService, { ...SYNC, page: 100, tickMs: 5_000, firstReadMs: 60_000, live: false });
+await device.use(KeyService, { sensitive: [] });
+await device.use(LinkService, { ...LINK, deadlineMs: 60_000 });
+await device.use(RecordClient, STORE);
+await device.use(ProjectionService);
+await device.use(SyncService, { ...SYNC, page: 100, tickMs: 5_000, firstReadMs: 60_000, live: false });
 let batches = 0;
 device.on("store/batch", () => {
   batches++;

@@ -64,8 +64,8 @@ async function device(rows: Row[]) {
   root.set("store", store);
   root.set("city", { now: () => ({ did: CITY, label: "测试城" }) });
   root.set("garden", { of: async (did: string) => ({ name: did === D || did === X ? `garden-${did.slice(-4)}` : null }) });
-  await root.plugin(ProjectionService);
-  await root.plugin(NameService);
+  await root.use(ProjectionService);
+  await root.use(NameService);
   const changed: string[] = [];
   root.on("names/changed", (did) => void changed.push(did));
   return { store, names: root.names, changed };

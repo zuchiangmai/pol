@@ -97,11 +97,11 @@ test("DataService opens IndexedDB lazily on first operation rather than during b
   vi.stubGlobal("indexedDB", fakeIdb);
   const root = new Context();
   try {
-    await root.plugin(DataService, { space: "personal", keep: "indexeddb", name: "pol-data" });
+    await root.use(DataService, { space: "personal", keep: "indexeddb", name: "pol-data" });
     expect(fakeIdb.opened).toEqual([]);
 
     let appCtx!: Context;
-    await root.intercept("data", { read: ["notes/item"], write: ["notes/item"] }).plugin(
+    await root.intercept("data", { read: ["notes/item"], write: ["notes/item"] }).use(
       guarded(
         {
           inject: ["data"],

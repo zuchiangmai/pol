@@ -32,15 +32,15 @@ async function bootDeviceAgainst(options: {
   const device = new Context();
   device.on("link/fetch", (request) => options.fetchFn(request));
   device.on("store/db", () => db);
-  await device.plugin(KeyService, { sensitive: [] });
+  await device.use(KeyService, { sensitive: [] });
   const { secretKeySigner } = await import("@pol/zu");
   const signer = secretKeySigner(ALICE_SEED);
   device.on("store/is-key", async (by, pub) => by === ALICE && pub === signer.pub);
   device.keys.load({ did: ALICE, signer, self: selfKey(ALICE_SEED) });
-  await device.plugin(LinkService, LINK);
-  await device.plugin(RecordClient, STORE);
-  await device.plugin(SyncService, { ...SYNC, live: false });
-  await device.intercept("keys", { types: [SEALED_TYPE, "app/listing"] }).plugin({
+  await device.use(LinkService, LINK);
+  await device.use(RecordClient, STORE);
+  await device.use(SyncService, { ...SYNC, live: false });
+  await device.intercept("keys", { types: [SEALED_TYPE, "app/listing"] }).use({
     name: "test-sealer",
     inject: ["store", "keys"],
     apply(ctx: Context) {

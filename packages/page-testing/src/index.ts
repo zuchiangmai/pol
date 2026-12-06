@@ -17,8 +17,8 @@ const NO_CITY: UiCityConfig = { city: "", own: "", host: "", label: "本城", ab
  * `prefix`, the page shows another city at that prefix of the address (zumind 0157).
  */
 export async function framed(root: Context, city: Partial<UiCityConfig> = {}, prefix = ""): Promise<Framed> {
-  await root.plugin(row, { prefix });
-  await root.plugin(UiCityService, { ...NO_CITY, ...city });
+  await root.use(row, { prefix });
+  await root.use(UiCityService, { ...NO_CITY, ...city });
   let wanted: Drawn = { key: "", sub: "" };
   let moves = 0;
   root.layout.page({ key: "test.open", prefixes: ["/test.open/"], title: () => undefined, draws: () => [wanted] });

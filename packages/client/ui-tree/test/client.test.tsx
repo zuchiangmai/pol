@@ -57,12 +57,12 @@ function roster(apps: AppStatus[]) {
 async function up(apps: AppStatus[]) {
   await applyLanguages(["zh-Hans"]);
   root = new Context();
-  await root.plugin(ViewService, { open: ["app.page"] });
-  await root.plugin(roster(apps));
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService, { open: ["app.page"] });
+  await root.use(roster(apps));
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root, { city: "did:zu:city", label: "清迈" });
-  const row = root.plugin(client);
+  const row = root.use(client);
   await row;
   return { frame, row, layout: root.layout };
 }
@@ -71,7 +71,7 @@ test("an app's data tree is its page, under the bar with its name, given where i
   const notes = app();
   const { frame, layout } = await up([notes]);
   const moves: string[] = [];
-  await root.plugin({
+  await root.use({
     name: "notes",
     inject: ["views"],
     apply: (ctx: Context) => {

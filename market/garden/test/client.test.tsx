@@ -65,13 +65,13 @@ function modelOf(exhibits: readonly (typeof EXHIBIT)[] = [EXHIBIT]): { model: Ga
 
 async function up(m: GardenModel): Promise<{ app: ReturnType<Context["plugin"]>; frame: Framed }> {
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root, { city: data.CITY, label: "本城" });
-  await root.plugin(residents);
-  await root.plugin(client);
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.garden", m) }, "garden"));
+  await root.use(residents);
+  await root.use(client);
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.garden", m) }, "garden"));
   await app;
   await vi.waitFor(() => expect(root?.slots.entriesOfSlot("main").some((e) => e.options.key === "garden")).toBe(true));
   return { app, frame };

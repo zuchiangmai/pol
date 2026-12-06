@@ -183,13 +183,13 @@ const settle = async (): Promise<void> => {
 async function mount(recap: EchoRecap, state: Echo = makeEchoState()) {
   await applyLanguages(["zh-Hans"]);
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   const { model, recapCell } = modelOf(state, recap);
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.echo", model) }, "echo"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.echo", model) }, "echo"));
   await app;
   root.slots.register(
     { name: "main", key: "events", children: { "events.recap": { kind: "list", scope: "root" } }, inject: () => ({}) },

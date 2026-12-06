@@ -17,8 +17,8 @@ let tileOf: (name: string) => Source<AppSignal | undefined>;
 
 beforeEach(async () => {
   root = new Context();
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(renderer);
+  await root.use(locale);
   await framed(root);
   tileOf = tilesOf(root);
 });
@@ -51,7 +51,7 @@ test("an app whose model has a tile says on it what the model says, told to whoe
   });
   expect(tileOf("curate").getSnapshot()).toBeUndefined();
   const said = cell<Tile>({ waiting: 2, label: "2 场待审核" });
-  const app = root.plugin(guarded({ apply: (ctx: Context) => void ctx.provide("model.curate", { sources: {}, tile: said }) }, "curate"));
+  const app = root.use(guarded({ apply: (ctx: Context) => void ctx.provide("model.curate", { sources: {}, tile: said }) }, "curate"));
   await app;
   expect(tileOf("curate").getSnapshot()).toEqual({ waiting: 2, label: "2 场待审核", unread: false });
   expect(told).toBe(1);
@@ -75,7 +75,7 @@ test("an app's tile is not read until something watches it, and is let go when n
       return said.subscribe(listener);
     },
   };
-  await root.plugin(guarded({ apply: (ctx: Context) => void ctx.provide("model.events", { sources: {}, tile }) }, "events"));
+  await root.use(guarded({ apply: (ctx: Context) => void ctx.provide("model.events", { sources: {}, tile }) }, "events"));
   expect(reads).toBe(0);
 
   const stop = tileOf("events").subscribe(() => {});
@@ -95,8 +95,8 @@ test("an app's tile is not read until something watches it, and is let go when n
 test("updating one watched app tile notifies its own subscriber once without waking sibling tile subscribers", async () => {
   const saidA = cell<Tile>({ waiting: 1, label: "初值" });
   const saidB = cell<Tile>({ waiting: 2, label: "两项" });
-  await root.plugin(guarded({ apply: (ctx: Context) => void ctx.provide("model.alpha", { sources: {}, tile: saidA }) }, "alpha"));
-  await root.plugin(guarded({ apply: (ctx: Context) => void ctx.provide("model.beta", { sources: {}, tile: saidB }) }, "beta"));
+  await root.use(guarded({ apply: (ctx: Context) => void ctx.provide("model.alpha", { sources: {}, tile: saidA }) }, "alpha"));
+  await root.use(guarded({ apply: (ctx: Context) => void ctx.provide("model.beta", { sources: {}, tile: saidB }) }, "beta"));
 
   let wakesA = 0;
   let wakesB = 0;

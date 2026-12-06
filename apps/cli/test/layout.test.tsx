@@ -194,7 +194,7 @@ test("an address that names a city the page does not show loses the name as the 
 test("a page's addresses go with the plugin that registered them: the address then leads nowhere", async () => {
   const { ctx } = await start("/zz-test/inside");
   expect(where(ctx)).toMatchObject({ activePanelId: null, missing: { kind: "none" } });
-  const plugin = ctx.plugin(pages({ key: "zz", exact: ["/zz-test"], prefixes: ["/zz-test/"] }));
+  const plugin = ctx.use(pages({ key: "zz", exact: ["/zz-test"], prefixes: ["/zz-test/"] }));
   await plugin;
   expect(where(ctx)).toMatchObject({ activePanelId: "zz", rest: "inside", missing: null });
   expect(ctx.layout.pages().map((p) => p.key)).toContain("zz");
@@ -206,9 +206,9 @@ test("a page's addresses go with the plugin that registered them: the address th
 
 test("the longest prefix answers an address, whichever page registered first", async () => {
   const { ctx } = await start("/zz-test/log/one");
-  await ctx.plugin(pages({ key: "outer", prefixes: ["/zz-test/"] }));
+  await ctx.use(pages({ key: "outer", prefixes: ["/zz-test/"] }));
   expect(where(ctx)).toMatchObject({ activePanelId: "outer", rest: "log/one" });
-  const inner = ctx.plugin(pages({ key: "inner", prefixes: ["/zz-test/log/"] }));
+  const inner = ctx.use(pages({ key: "inner", prefixes: ["/zz-test/log/"] }));
   await inner;
   expect(where(ctx)).toMatchObject({ activePanelId: "inner", rest: "one" });
   ctx.layout.go("/zz-test/else");
@@ -223,7 +223,7 @@ test("the names a page's addresses take are reserved: an app of that name is at 
   const app = { id: "aaaaaaaaaaaaaaaaaaaaaaaaaa", name: "zz-test", publisher: "did:zu:someone", byDefault: false };
   expect(ctx.layout.reserved("zz-test")).toBe(false);
   expect(ctx.layout.appBase(app)).toBe("/zz-test");
-  await ctx.plugin(pages({ key: "zz", exact: ["/zz-test"] }));
+  await ctx.use(pages({ key: "zz", exact: ["/zz-test"] }));
   expect([...ctx.layout.names()]).toContain("zz-test");
   expect(ctx.layout.reserved("zz-test")).toBe(true);
   expect(ctx.layout.appBase(app)).toBe(`/app/${app.id}`);
@@ -232,13 +232,13 @@ test("the names a page's addresses take are reserved: an app of that name is at 
 
 test("an address two pages claim is refused, and so is a key registered twice", async () => {
   const { ctx } = await start("/");
-  await ctx.plugin(pages({ key: "a", exact: ["/a"] }));
-  const twice = await ctx.plugin(pages({ key: "b", exact: ["/a"] })).then(
+  await ctx.use(pages({ key: "a", exact: ["/a"] }));
+  const twice = await ctx.use(pages({ key: "b", exact: ["/a"] })).then(
     () => undefined,
     (err: unknown) => err,
   );
   expect((twice as Error | undefined)?.message).toBe("b: /a is a's already");
-  const again = await ctx.plugin(pages({ key: "shell.home", exact: ["/zz-home"] })).then(
+  const again = await ctx.use(pages({ key: "shell.home", exact: ["/zz-home"] })).then(
     () => undefined,
     (err: unknown) => err,
   );
@@ -249,7 +249,7 @@ test("an address two pages claim is refused, and so is a key registered twice", 
 
 test("the root has usePanelInfo and go: a component reads where the page is and moves it", async () => {
   const { ctx } = await start("/zz-a");
-  await ctx.plugin(pages({ key: "zz-a", exact: ["/zz-a"] }, { key: "zz-b", exact: ["/zz-b"] }));
+  await ctx.use(pages({ key: "zz-a", exact: ["/zz-a"] }, { key: "zz-b", exact: ["/zz-b"] }));
   function Where({ usePanelInfo, go }: EntryProps<"shell.overlay", object>): ReactNode {
     const path = usePanelInfo((info) => info.path);
     return (
@@ -258,7 +258,7 @@ test("the root has usePanelInfo and go: a component reads where the page is and 
       </button>
     );
   }
-  await ctx.plugin({
+  await ctx.use({
     name: "where",
     inject: ["slots"],
     apply(c: Context) {

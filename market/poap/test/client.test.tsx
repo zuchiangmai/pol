@@ -74,11 +74,11 @@ const SNAP: PoapSnap = {
 test("mounts poap page in main and cleans up when app disposes", async () => {
   await applyLanguages(["zh-Hans"]);
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   expect(hasMainEntry(root, "poap")).toBe(false);
 
   const model: PoapModel = {
@@ -93,7 +93,7 @@ test("mounts poap page in main and cleans up when app disposes", async () => {
     drawArt: async () => [],
   };
 
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.poap", model) }, "poap"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.poap", model) }, "poap"));
   await app;
   await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "poap")).toBe(true));
 
@@ -117,11 +117,11 @@ test("mounts poap page in main and cleans up when app disposes", async () => {
 test("renders real POAP tabs and SectionSkeleton while model is unhydrated", async () => {
   await applyLanguages(["zh-Hans"]);
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
 
   const model: PoapModel = {
     sources: { poap: cell({ ...SNAP, loaded: false, drops: [], events: [] }) },
@@ -134,7 +134,7 @@ test("renders real POAP tabs and SectionSkeleton while model is unhydrated", asy
     uploadImage: async () => ({ cid: "bafy1", type: "image/png", size: 4 }),
     drawArt: async () => [],
   };
-  await root.plugin(guarded({ apply: (c: Context) => void c.provide("model.poap", model) }, "poap"));
+  await root.use(guarded({ apply: (c: Context) => void c.provide("model.poap", model) }, "poap"));
   await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "poap")).toBe(true));
 
   frame.open("poap");

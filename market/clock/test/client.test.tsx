@@ -45,12 +45,12 @@ function model(entries: ClockEntry[] = []) {
 
 async function up(m: ClockModel): Promise<ClockFace> {
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   await framed(root);
-  await root.plugin(guarded({ apply: (c: Context) => void c.provide("model.clock", m) }, "clock"));
-  await root.plugin(client);
+  await root.use(guarded({ apply: (c: Context) => void c.provide("model.clock", m) }, "clock"));
+  await root.use(client);
   await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "clock")).toBe(true));
   const entry = root.slots.entriesOfSlot("main").find((e) => e.options.key === "clock");
   return entry?.inject?.() as unknown as ClockFace;
@@ -121,13 +121,13 @@ test("an export downloads a file; in a frame it is handed back to be shown", asy
 
 test("registers ClockPage with defineStore and renders city.bar and city.line in the frame", async () => {
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
   const { model: m } = model([{ kind: "probe", at: Date.UTC(2026, 10, 18), rtt: 42 }]);
-  await root.plugin(guarded({ apply: (c: Context) => void c.provide("model.clock", m) }, "clock"));
-  await root.plugin(client);
+  await root.use(guarded({ apply: (c: Context) => void c.provide("model.clock", m) }, "clock"));
+  await root.use(client);
   await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "clock")).toBe(true));
   frame.open("clock");
   await vi.waitFor(() => expect(frame.box.querySelector(".v2bar")).not.toBeNull(), { timeout: 5000 });

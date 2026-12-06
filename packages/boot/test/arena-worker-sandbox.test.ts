@@ -32,13 +32,13 @@ afterEach(async () => {
 
 async function createHostRig(): Promise<Context> {
   const root = new Context();
-  await root.plugin(KeyService, { sensitive: [] });
-  await root.plugin(DataService, { space: "personal", keep: "memory", name: "arena-data", attachToPod: false });
-  await root.plugin(RecordClient, { directory: "https://dir.test", dev: true, keep: "memory", name: "arena-records" });
-  await root.plugin(CityService, { city: CITY, label: "Zuzalu", freshMs: 5_000 });
-  await root.plugin(ClockService);
-  await root.plugin(ProjectionService);
-  await root.plugin(ViewService, { open: ["app.page", "events.poap"] });
+  await root.use(KeyService, { sensitive: [] });
+  await root.use(DataService, { space: "personal", keep: "memory", name: "arena-data", attachToPod: false });
+  await root.use(RecordClient, { directory: "https://dir.test", dev: true, keep: "memory", name: "arena-records" });
+  await root.use(CityService, { city: CITY, label: "Zuzalu", freshMs: 5_000 });
+  await root.use(ClockService);
+  await root.use(ProjectionService);
+  await root.use(ViewService, { open: ["app.page", "events.poap"] });
   root.keys.load({ did: ALICE, signer: secretKeySigner(randomSecretKey()) });
   cleanups.push(() => root.fiber.dispose());
   return root;
@@ -81,7 +81,7 @@ test("1. main realm has zero SES lockdown: intrinsics stay unfrozen, foreign-pro
     }`,
     { shared: PLATFORM_MODULES },
   );
-  await root.plugin(firstParty);
+  await root.use(firstParty);
   const shown = root.get("model.bulletin") as { sources: { count: Source<number> } } | undefined;
   expect(shown?.sources.count.getSnapshot()).toBe(7);
 });
@@ -97,7 +97,7 @@ test("2. Tier 1 domain.events Source streams over MessagePort to Tier 2 Worker -
     getSnapshot: () => eventsState.getSnapshot(),
     subscribe: (listener: () => void) => eventsState.subscribe(listener),
   });
-  await root.plugin(
+  await root.use(
     loadInCompartment(
       "events",
       `(require) => ({
@@ -139,12 +139,12 @@ test("2. Tier 1 domain.events Source streams over MessagePort to Tier 2 Worker -
     };
   }`;
 
-  await expect(root.plugin(createWorkerPlugin("poap-ungranted", workerBundle))).rejects.toThrow(/not granted slot events\.poap/);
+  await expect(root.use(createWorkerPlugin("poap-ungranted", workerBundle))).rejects.toThrow(/not granted slot events\.poap/);
   expect(root.views.draw("events.poap")).toEqual([]);
 
   const spawnStart = performance.now();
   const grantedCtx = root.intercept("slots", ["events.poap"]).intercept("data", { read: ["poap/draft"], write: ["poap/draft"] });
-  const workerFiber = grantedCtx.plugin(createWorkerPlugin("poap-drop", workerBundle));
+  const workerFiber = grantedCtx.use(createWorkerPlugin("poap-drop", workerBundle));
   await workerFiber;
   const coldSpawnMs = performance.now() - spawnStart;
 
@@ -251,7 +251,7 @@ test("3. Tier 2 resident app written with @pol/app-kit/tree definePage runs proj
 
   let navigatedTo = "";
   const scoped = root.intercept("keys", { types: ["memo/note"] });
-  const fiber = scoped.plugin(createWorkerPlugin("resident-memo", residentTreeApp));
+  const fiber = scoped.use(createWorkerPlugin("resident-memo", residentTreeApp));
   await fiber;
 
   await vi.waitFor(() => {
@@ -372,7 +372,7 @@ test("4. Tier 2 Worker globalThis escape attempt has zero access to host Context
 
   try {
     const scoped = root.intercept("data", { read: ["probe/out"], write: ["probe/out"] });
-    const fiber = scoped.plugin(createWorkerPlugin("escape-probe", escapeBundle));
+    const fiber = scoped.use(createWorkerPlugin("escape-probe", escapeBundle));
     await fiber;
     expect("sandboxPolluted" in ({} as Record<string, unknown>)).toBe(false);
     const rows = await scoped.data.read("probe/out");
@@ -459,7 +459,7 @@ test("5. Tier 2 Worker attempting ungranted ctx.keys.sign for city/role is rejec
   })`;
 
   const scoped = root.intercept("keys", { types: ["poap/claim"] }).intercept("data", { read: ["poap/result"], write: ["poap/result"] });
-  const fiber = scoped.plugin(createWorkerPlugin("sign-probe", signProbeBundle));
+  const fiber = scoped.use(createWorkerPlugin("sign-probe", signProbeBundle));
   await fiber;
 
   const [saved] = await scoped.data.read("poap/result");
@@ -493,7 +493,7 @@ test("6. rogue Worker executing while(true){} during boot, reactive update, or z
   try {
     const t0 = performance.now();
     await expect(
-      root.plugin(
+      root.use(
         createWorkerPlugin("rogue-boot", `(require) => ({ name: "rogue-boot", apply() { while (true) {} } })`, {
           timeoutMs: 50,
         }),
@@ -532,7 +532,7 @@ test("6. rogue Worker executing while(true){} during boot, reactive update, or z
   });
 
   const trigger = cell<{ readonly spin: boolean }>({ spin: false });
-  await root.plugin({
+  await root.use({
     name: "events-trigger",
     apply(ctx: Context) {
       ctx.provide("domain.trigger", {
@@ -561,7 +561,7 @@ test("6. rogue Worker executing while(true){} during boot, reactive update, or z
   }`;
 
   const granted = root.intercept("slots", ["events.poap"]);
-  const healthyFiber = granted.plugin(createWorkerPlugin("delayed-rogue", delayedRogueBundle, { timeoutMs: 75 }));
+  const healthyFiber = granted.use(createWorkerPlugin("delayed-rogue", delayedRogueBundle, { timeoutMs: 75 }));
   await healthyFiber;
   expect(JSON.stringify(root.views.draw("events.poap"))).toContain("healthy-poap-card");
 
@@ -655,10 +655,10 @@ test("7. Worker sandbox updates optional svc.* availability dynamically on servi
     };
   }`;
   const plugin = createWorkerPlugin("social-worker", workerBundle, { publisher: RESIDENT_PUB });
-  await root.intercept("slots", ["events.poap"]).plugin(plugin, {});
+  await root.intercept("slots", ["events.poap"]).use(plugin, {});
   expect(JSON.stringify(root.views.draw("events.poap"))).toContain("x:off");
 
-  const xFiber = root.plugin({
+  const xFiber = root.use({
     name: "svc.x",
     apply(ctx) {
       ctx.provide("svc.x", { call: async () => ({ ok: true }) });

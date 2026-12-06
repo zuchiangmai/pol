@@ -15,7 +15,7 @@ let device: Context;
 
 beforeEach(async () => {
   device = new Context();
-  await device.plugin(KeyService, { sensitive: ["zu.pass"] });
+  await device.use(KeyService, { sensitive: ["zu.pass"] });
   device.keys.load({ did: DID, signer });
 });
 
@@ -26,7 +26,7 @@ afterEach(async () => {
 async function asApp(name: string, types: readonly string[] | undefined, body: (ctx: Context) => Promise<unknown>): Promise<unknown> {
   let out: Promise<unknown> = Promise.resolve();
   const row = types === undefined ? device : device.intercept("keys", { types });
-  await row.plugin(
+  await row.use(
     guarded(
       {
         inject: ["keys"],
@@ -73,7 +73,7 @@ test("a sensitive type needs the person's yes; with no dialog at all, the answer
       return true;
     }
   }
-  await device.plugin(Dialog);
+  await device.use(Dialog);
   expect(await asApp("passes", ["zu.pass"], (ctx) => ctx.keys.sign(note("zu.pass")))).toMatchObject({ type: "zu.pass" });
   expect(asked).toEqual(["passes zu.pass"]);
 });
@@ -96,8 +96,8 @@ function pass(body: { to: string }): RecordInput {
 
 test("the dialog's words come from the type's form and the body being signed, whoever asks", async () => {
   const asked: ConfirmRequest[] = [];
-  await device.plugin(dialog(asked));
-  const owner = device.plugin({
+  await device.use(dialog(asked));
+  const owner = device.use({
     name: "passes",
     inject: ["keys"],
     apply(ctx: Context) {
@@ -121,7 +121,7 @@ test("the dialog's words come from the type's form and the body being signed, wh
 
 test("a body that is not the one the record names is refused before anyone is asked", async () => {
   const asked: ConfirmRequest[] = [];
-  await device.plugin(dialog(asked));
+  await device.use(dialog(asked));
   const out = await asApp("other", ["zu.pass"], (ctx) => ctx.keys.sign(pass({ to: "mallory" }), { to: "alice" }));
   expect(out).toMatchObject({ name: "KeyError", message: "other gave a body that is not the one its zu.pass record names" });
   expect(asked).toEqual([]);
@@ -130,13 +130,13 @@ test("a body that is not the one the record names is refused before anyone is as
 
 test("a type has one form, and a form that cannot read the record refuses the signature", async () => {
   const asked: ConfirmRequest[] = [];
-  await device.plugin(dialog(asked));
+  await device.use(dialog(asked));
   const form = (_record: RecordInput, body: { to?: unknown } | undefined) => {
     if (typeof body?.to !== "string") throw new Error("no one to give it to");
     return { title: body.to, rows: [], yes: "签" };
   };
   let second: unknown;
-  await device.plugin({
+  await device.use({
     name: "passes",
     inject: ["keys"],
     apply(ctx: Context) {

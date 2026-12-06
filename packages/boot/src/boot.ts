@@ -52,7 +52,7 @@ export interface BootOptions {
 export async function boot(profile: Profile, overlays: readonly Layer[] = [], options: BootOptions = {}): Promise<App> {
   const composition = compose([...profile.layers, ...overlays]);
   const ctx = new Context();
-  await ctx.plugin(PolLoader, options.modules ? { modules: options.modules } : {});
+  await ctx.use(PolLoader, options.modules ? { modules: options.modules } : {});
   const loader = ctx.get("loader");
   if (!(loader instanceof PolLoader)) throw new Error("the loader did not start");
   for (const warning of composition.warnings) ctx.logger("boot").warn(warning);

@@ -172,7 +172,7 @@ export class UpgradeService extends Service {
       "upgrade model",
     );
     const w = this.w;
-    ctx.plugin({
+    ctx.use({
       name: GUIDE,
       apply(own: Context) {
         let provided: (() => void) | undefined;

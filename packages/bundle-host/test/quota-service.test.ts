@@ -134,7 +134,7 @@ test("coordinators read and change every quota over zu-svc, each change city-sig
   expect(await post(bob, ROLE_TYPE, { who: bob.did, kind: "resident", ok: true }, true)).toBe("ok");
   await vi.waitFor(() => expect(state()?.residents.has(bob.did)).toBe(true));
 
-  const probe = host?.ctx.plugin({
+  const probe = host?.ctx.use({
     name: "probe",
     inject: ["quota"],
     apply(ctx) {
@@ -195,7 +195,7 @@ test("a grant counts until it ends if its signer was a coordinator when signing,
   }
   expect(await post(bob, ROLE_TYPE, { who: bob.did, kind: "resident", ok: true }, true)).toBe("ok");
   await vi.waitFor(() => expect(state()?.residents.has(bob.did)).toBe(true));
-  const probe = host?.ctx.plugin({
+  const probe = host?.ctx.use({
     name: "probe",
     inject: ["quota"],
     apply(ctx) {

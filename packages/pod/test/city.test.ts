@@ -24,10 +24,10 @@ async function device(): Promise<{ store: RecordClient; pod: PodService }> {
   devices.push(ctx);
   const keys: Record<string, string> = { [ALICE]: alice.pub, [BOB]: bob.pub, [SEASIDE]: city.pub };
   ctx.on("store/is-key", async (by, pub) => keys[by] === pub);
-  await ctx.plugin(KeyService, { sensitive: [] });
+  await ctx.use(KeyService, { sensitive: [] });
   ctx.keys.load({ did: ALICE, signer: alice });
-  await ctx.plugin(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
-  await ctx.plugin(PodService, { anchor: OTHER });
+  await ctx.use(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
+  await ctx.use(PodService, { anchor: OTHER });
   return { store: ctx.store, pod: ctx.pod };
 }
 

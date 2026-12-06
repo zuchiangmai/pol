@@ -71,14 +71,14 @@ class StandInIdentity extends Service {
 
 async function start() {
   root = new Context();
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root, { city: CITY, label: "测试城" });
-  await root.plugin(StandInStore);
-  await root.plugin(ProjectionService);
-  await root.plugin(StandInKeys);
-  await root.plugin(StandInIdentity);
-  const fiber = root.plugin(row);
+  await root.use(StandInStore);
+  await root.use(ProjectionService);
+  await root.use(StandInKeys);
+  await root.use(StandInIdentity);
+  const fiber = root.use(row);
   await fiber;
   return { frame, fiber, store: root.store as unknown as StandInStore };
 }

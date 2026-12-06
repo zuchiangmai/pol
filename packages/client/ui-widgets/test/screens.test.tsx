@@ -44,10 +44,10 @@ const PLACED = [
 async function screen({ me = true, apps = data.APPS, resident = true, roles = ["coordinator"], widgets = false, placed = false }: Shape) {
   const did = me ? data.ME : undefined;
   root = new Context();
-  await root.plugin(ViewService, { open: ["home.apps"] });
-  await root.plugin(renderer);
-  await root.plugin(locale);
-  await root.plugin(theme);
+  await root.use(ViewService, { open: ["home.apps"] });
+  await root.use(renderer);
+  await root.use(locale);
+  await root.use(theme);
   root.provide("apps");
   root.set("apps", { list: () => apps, installed: (id: string) => apps.find((a) => a.id === id), arrangement: () => undefined });
   root.provide("keys");
@@ -61,7 +61,7 @@ async function screen({ me = true, apps = data.APPS, resident = true, roles = ["
   const frame = await framed(root, { city: data.CITY, label: data.CITY_NAME });
   if (widgets) {
     for (const widget of data.WIDGETS) {
-      await root.plugin({
+      await root.use({
         name: widget.plugin,
         inject: ["views"],
         apply: (c: Context) => void c.views.register("home.apps", () => widget.tree),
@@ -69,7 +69,7 @@ async function screen({ me = true, apps = data.APPS, resident = true, roles = ["
     }
   }
   if (placed) {
-    await root.plugin({
+    await root.use({
       name: "placed",
       inject: ["slots"],
       apply: (c: Context) => {
@@ -83,8 +83,8 @@ async function screen({ me = true, apps = data.APPS, resident = true, roles = ["
   }
   root.provide("uiIdentity");
   root.set("uiIdentity", { openMe: () => {}, login: () => {} });
-  await root.plugin(desk);
-  await root.plugin(cards);
+  await root.use(desk);
+  await root.use(cards);
   root.layout.go("/");
   const page = (): HTMLElement | null => frame.box.querySelector('.pol-page > [data-slot="main"]');
   await vi.waitFor(() => expect(page()?.querySelector("#desk .pages")).not.toBeNull(), { timeout: 5000 });

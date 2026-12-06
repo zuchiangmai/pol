@@ -65,7 +65,7 @@ const GATE = {
 
 async function granted<T>(types: readonly string[], fn: (store: RecordClient) => Promise<T>): Promise<T> {
   let out!: Promise<T>;
-  await device.ctx.intercept("keys", { types }).plugin({
+  await device.ctx.intercept("keys", { types }).use({
     name: "tester",
     inject: ["store"],
     apply(ctx: Context) {
@@ -144,7 +144,7 @@ beforeEach(async () => {
       "@pol/garden/device": () => import("@pol/garden/device"),
     },
   });
-  await device.ctx.plugin(Dialog);
+  await device.ctx.use(Dialog);
   const signer = secretKeySigner(randomSecretKey());
   const { did, op } = await createGenesis({ rotation: rotationKey("p256", randomRotationSecret("p256")), zuKeys: [signer.pub] });
   await submitOperation(directory, did, op);

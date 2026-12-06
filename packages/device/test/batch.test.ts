@@ -282,7 +282,7 @@ async function onIndexedDb(name: string): Promise<Context> {
   const device = new Context();
   devices.push(device);
   device.on("store/is-key", async (by, pub) => KEYS[by] === pub);
-  await device.plugin(RecordClient, { ...STORE, keep: "indexeddb", name });
+  await device.use(RecordClient, { ...STORE, keep: "indexeddb", name });
   await device.store.ready();
   return device;
 }

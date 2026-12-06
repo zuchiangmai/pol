@@ -542,7 +542,7 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
     try {
       const dev = await makeDevice(CITY_A, "Chiang Mai");
       dev.ctx.provide("slots", { installLocale: () => {} });
-      await dev.ctx.plugin(localePlugin);
+      await dev.ctx.use(localePlugin);
       const unsub = dev.model.sources.vault.subscribe(() => {});
 
       await dev.personalData.write("local/history", "h1", { file: "slide.pdf", size: 1024 });

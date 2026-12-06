@@ -58,12 +58,12 @@ test("the sheet's screen is as kept: the welcome's words, 登录 and 新建身�
 
 async function page(): Promise<{ root: Context; ask: Context; asked: () => Promise<void> | undefined }> {
   const root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   await framed(root);
   let ask!: Context;
-  await root.plugin({
+  await root.use({
     name: "ask",
     inject: ["slots", "layout"],
     apply(ctx: Context) {

@@ -60,7 +60,7 @@ const offers = (...from: Source[]) => ({
 
 test("each service shows who provides it, and a choice goes to the kernel", async () => {
   const services = app.ctx.get("services");
-  await app.ctx.plugin(offers(source("city", "city"), source("ollama", "local")));
+  await app.ctx.use(offers(source("city", "city"), source("ollama", "local")));
   await services?.settled();
   let heard = 0;
   const off = model().sources.services.subscribe(() => void heard++);
@@ -83,7 +83,7 @@ test("a service that comes once the section is up is read when it is provided, w
   expect(table().rows).toEqual([]);
   let heard = 0;
   const off = model().sources.services.subscribe(() => void heard++);
-  await app.ctx.plugin(offers(source("city", "city")));
+  await app.ctx.use(offers(source("city", "city")));
   await vi.waitFor(() => expect(table().rows[0]).toMatchObject({ name: "llm", active: "city" }));
   expect(heard).toBeGreaterThan(0);
   off();
@@ -92,7 +92,7 @@ test("a service that comes once the section is up is read when it is provided, w
 test("a key is on the card of the source that may use it; one no source uses yet is listed on its own; a secret is never read back", async () => {
   const services = app.ctx.get("services");
   const env = app.ctx.get("env");
-  await app.ctx.plugin(offers(source("deepseek", "app")));
+  await app.ctx.use(offers(source("deepseek", "app")));
   await services?.settled();
   env?.set("DEEPSEEK_API_KEY", "sk-secret", { secret: true, hosts: ["api.deepseek.com"] });
   env?.grant("deepseek", ["DEEPSEEK_API_KEY"]);
@@ -116,7 +116,7 @@ test("a key is on the card of the source that may use it; one no source uses yet
 
 test("between two changes the table is the same; a change keeps the parts it did not touch", async () => {
   const services = app.ctx.get("services");
-  await app.ctx.plugin(offers(source("city", "city")));
+  await app.ctx.use(offers(source("city", "city")));
   await services?.settled();
   app.ctx.get("env")?.set("OLLAMA_MODEL", "llama3.2", { secret: false });
   const off = model().sources.services.subscribe(() => {});
@@ -134,7 +134,7 @@ test("between two changes the table is the same; a change keeps the parts it did
 });
 
 test("with no way to the city's host the table is read and written on this device, and nothing goes out", async () => {
-  await app.ctx.plugin(offers(source("ollama", "local")));
+  await app.ctx.use(offers(source("ollama", "local")));
   await app.ctx.get("services")?.settled();
   expect(table().rows[0]).toMatchObject({ name: "llm", active: "ollama" });
   await model().choose("llm", undefined);
@@ -173,7 +173,7 @@ test("personal BYOK / Ollama AI source offers svc.ai offline with host-scoped ke
     );
   });
 
-  await app.ctx.plugin({
+  await app.ctx.use({
     name: "city-ai-stub",
     inject: ["services"],
     apply(ctx: Context) {

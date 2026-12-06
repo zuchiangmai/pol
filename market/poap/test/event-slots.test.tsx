@@ -166,11 +166,11 @@ const settle = async (): Promise<void> => {
 async function mount(first: PoapSnap, set: Owners): Promise<Mounted> {
   await applyLanguages(["zh-Hans"]);
   const root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   const snap = cell(first);
   const calls: [string, ...unknown[]][] = [];
   const model: PoapModel = {
@@ -199,7 +199,7 @@ async function mount(first: PoapSnap, set: Owners): Promise<Mounted> {
     uploadImage: async () => ({ cid: "bafy", type: "image/png", size: 1 }),
     drawArt: async () => [],
   };
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.poap", model) }, "poap"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.poap", model) }, "poap"));
   await app;
   root.slots.register(
     {

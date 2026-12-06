@@ -70,13 +70,13 @@ function modelOf(state: Echo = makeEchoState()) {
 async function up(m: EchoModel) {
   await applyLanguages(["en"]);
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   expect(hasMainEntry(root, "echo")).toBe(false);
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.echo", m) }, "echo"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.echo", m) }, "echo"));
   await app;
   await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "echo")).toBe(true));
   const [entry] = root.slots.entriesOfSlot("main").filter((e) => e.options.key === "echo");

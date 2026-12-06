@@ -136,7 +136,7 @@ async function write(
   name = "tester",
 ): Promise<Header> {
   let out!: Promise<Header>;
-  await app.ctx.intercept("keys", { types: [input.type] }).plugin({
+  await app.ctx.intercept("keys", { types: [input.type] }).use({
     name,
     inject: ["store"],
     apply(ctx) {

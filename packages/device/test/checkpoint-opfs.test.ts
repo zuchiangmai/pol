@@ -453,17 +453,17 @@ describe("pre-WASM OPFS checkpoint integration", () => {
       ctx.on("link/fetch", async () => new Response(null, { status: 503 }));
       ctx.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
       ctx.on("store/db", () => db);
-      await ctx.plugin(KeyService, { sensitive: [] });
+      await ctx.use(KeyService, { sensitive: [] });
       ctx.keys.load({ did: ALICE, signer: alice, self: selfKey(new Uint8Array(32).fill(7)) });
-      await ctx.plugin(LinkService, LINK);
-      await ctx.plugin(RecordClient, {
+      await ctx.use(LinkService, LINK);
+      await ctx.use(RecordClient, {
         directory: "http://dir.invalid",
         dev: true,
         keep: "auto",
         name: dbName,
         verifyWorkers: 0,
       });
-      await ctx.plugin(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs: 0 });
+      await ctx.use(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs: 0 });
       return ctx;
     };
 
@@ -527,17 +527,17 @@ describe("pre-WASM OPFS checkpoint integration", () => {
       ctx.on("link/fetch", async () => new Response(null, { status: 503 }));
       ctx.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
       ctx.on("store/db", () => db);
-      await ctx.plugin(KeyService, { sensitive: [] });
+      await ctx.use(KeyService, { sensitive: [] });
       ctx.keys.load({ did: ALICE, signer: alice, self: selfKey(new Uint8Array(32).fill(7)) });
-      await ctx.plugin(LinkService, LINK);
-      await ctx.plugin(RecordClient, {
+      await ctx.use(LinkService, LINK);
+      await ctx.use(RecordClient, {
         directory: "http://dir.invalid",
         dev: true,
         keep: "auto",
         name: dbName,
         verifyWorkers: 0,
       });
-      await ctx.plugin(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs: 0 });
+      await ctx.use(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs: 0 });
       return ctx;
     };
 
@@ -604,17 +604,17 @@ describe("pre-WASM OPFS checkpoint integration", () => {
       ctx.on("link/fetch", async () => new Response(null, { status: 503 }));
       ctx.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
       ctx.on("store/db", () => db);
-      await ctx.plugin(KeyService, { sensitive: [] });
+      await ctx.use(KeyService, { sensitive: [] });
       ctx.keys.load({ did: ALICE, signer: alice, self: selfKey(new Uint8Array(32).fill(7)) });
-      await ctx.plugin(LinkService, LINK);
-      await ctx.plugin(RecordClient, {
+      await ctx.use(LinkService, LINK);
+      await ctx.use(RecordClient, {
         directory: "http://dir.invalid",
         dev: true,
         keep: "auto",
         name: dbName,
         verifyWorkers: 0,
       });
-      await ctx.plugin(CityService, { city: CITY, label: "Test City", freshMs: 5_000 });
+      await ctx.use(CityService, { city: CITY, label: "Test City", freshMs: 5_000 });
       return ctx;
     };
 
@@ -685,16 +685,16 @@ describe("pre-WASM OPFS checkpoint integration", () => {
 
     const memCtx = new Context();
     memCtx.on("store/db", () => new SqliteRecordDb(":memory:"));
-    await memCtx.plugin(KeyService, { sensitive: [] });
+    await memCtx.use(KeyService, { sensitive: [] });
     memCtx.keys.load({ did: ALICE, signer: alice, self: selfKey(new Uint8Array(32).fill(7)) });
-    await memCtx.plugin(RecordClient, {
+    await memCtx.use(RecordClient, {
       directory: "http://dir.invalid",
       dev: true,
       keep: "memory",
       name: storeName,
       verifyWorkers: 0,
     });
-    await memCtx.plugin(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs: 0 });
+    await memCtx.use(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs: 0 });
     await memCtx.store.ready();
     const unit = keyedUnit({
       key: "mem.only",
@@ -713,16 +713,16 @@ describe("pre-WASM OPFS checkpoint integration", () => {
     const db = new SqliteRecordDb(dbPath);
     const persistCtx = new Context();
     persistCtx.on("store/db", () => db);
-    await persistCtx.plugin(KeyService, { sensitive: [] });
+    await persistCtx.use(KeyService, { sensitive: [] });
     persistCtx.keys.load({ did: ALICE, signer: alice, self: selfKey(new Uint8Array(32).fill(7)) });
-    await persistCtx.plugin(RecordClient, {
+    await persistCtx.use(RecordClient, {
       directory: "http://dir.invalid",
       dev: true,
       keep: "auto",
       name: storeName,
       verifyWorkers: 0,
     });
-    await persistCtx.plugin(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs: 0 });
+    await persistCtx.use(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs: 0 });
     await persistCtx.store.ready();
     const pSrc = persistCtx.projections.register(unit);
     await pSrc.settled();

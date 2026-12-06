@@ -205,13 +205,13 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     });
     device.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
     device.on("store/db", () => kept);
-    await device.plugin(KeyService, { sensitive: [] });
+    await device.use(KeyService, { sensitive: [] });
     device.keys.load({ did: ALICE, signer: alice, self: selfKey(ALICE_SECRET) });
-    await device.plugin(LinkService, LINK);
-    await device.plugin(RecordClient, STORE);
-    await device.plugin(ProjectionService);
-    if (options.city) await device.plugin(CityService, { city: CITY, label: "本城", freshMs: options.freshMs ?? 5_000 });
-    if (!options.storeOnly) await device.plugin(SyncService, { ...SYNC, ...options.sync });
+    await device.use(LinkService, LINK);
+    await device.use(RecordClient, STORE);
+    await device.use(ProjectionService);
+    if (options.city) await device.use(CityService, { city: CITY, label: "本城", freshMs: options.freshMs ?? 5_000 });
+    if (!options.storeOnly) await device.use(SyncService, { ...SYNC, ...options.sync });
     return device;
   };
 
@@ -237,7 +237,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     },
     async granted(types, fn) {
       let out!: ReturnType<typeof fn>;
-      await device.intercept("keys", { types }).plugin({
+      await device.intercept("keys", { types }).use({
         name: "tester",
         inject: ["store"],
         apply(ctx: Context) {

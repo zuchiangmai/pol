@@ -76,11 +76,11 @@ const BOARD: SpacesBoard = {
 test("registers in main, says a thrown refusal in the person's words, and tears down on app unload", async () => {
   await applyLanguages(["zh-Hans"]);
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   expect(hasMainEntry(root, "spaces")).toBe(false);
 
   const model: SpacesModel = {
@@ -95,7 +95,7 @@ test("registers in main, says a thrown refusal in the person's words, and tears 
     },
   };
 
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.spaces", model) }, "spaces"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.spaces", model) }, "spaces"));
   await app;
   await vi.waitFor(() => expect(hasMainEntry(root, "spaces")).toBe(true));
 
@@ -130,11 +130,11 @@ const EmptyPage = (): null => null;
 test("空间's approval line and duty go into 活动's banner and duties once its page declares them, and leave with 空间", async () => {
   await applyLanguages(["en"]);
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   const model: SpacesModel = {
     sources: { board: cell(BOARD) },
     tile: cell({}),
@@ -144,7 +144,7 @@ test("空间's approval line and duty go into 活动's banner and duties once it
     cancelHold: async () => {},
     reviewHold: async () => ({ ok: true, data: undefined }),
   };
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.spaces", model) }, "spaces"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.spaces", model) }, "spaces"));
   await app;
   await vi.waitFor(() => expect(hasMainEntry(root, "spaces")).toBe(true));
   const slots: AnyPlace = root.slots;

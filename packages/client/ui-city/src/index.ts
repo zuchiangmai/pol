@@ -232,7 +232,7 @@ export class UiCityService extends Service {
     linked();
     ctx.on("sync/status", linked);
     ctx.effect(() => model.sources.mark.subscribe(linked), "ui-city.linked");
-    ctx.plugin(client);
+    ctx.use(client);
 
     let rolesSrc: ProjectionSource<CityRolesView> | undefined;
     const readOffices = async (): Promise<string | undefined> => {

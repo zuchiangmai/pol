@@ -563,6 +563,6 @@ function register(ctx: Context): void {
 }
 
 export async function apply(ctx: Context, config: IdentityConfig): Promise<void> {
-  await ctx.plugin(Identity, config);
+  await ctx.use(Identity, config);
   ctx.inject(["slots", "layout", "locale", "uiIdentity"], register);
 }

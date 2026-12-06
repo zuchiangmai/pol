@@ -40,15 +40,15 @@ async function bootDevice(options: {
   const device = new Context();
   device.on("link/fetch", (request) => options.fetchFn(request));
   device.on("store/db", () => db);
-  await device.plugin(KeyService, { sensitive: [] });
+  await device.use(KeyService, { sensitive: [] });
   const signer = secretKeySigner(options.secret);
   device.on("store/is-key", async (by, pub) => by === ALICE && options.allowedPubs.includes(pub));
   const ring = createVaultKeyring(VAULT_ROOT);
   device.keys.load({ did: ALICE, signer, self: vaultSelfKey(ring) });
-  await device.plugin(LinkService, LINK);
-  await device.plugin(RecordClient, STORE);
-  await device.plugin(SyncService, { ...SYNC, live: false });
-  await device.intercept("keys", { types: [SEALED_TYPE] }).plugin({
+  await device.use(LinkService, LINK);
+  await device.use(RecordClient, STORE);
+  await device.use(SyncService, { ...SYNC, live: false });
+  await device.intercept("keys", { types: [SEALED_TYPE] }).use({
     name: "test-sealer",
     inject: ["store", "keys"],
     apply(ctx: Context) {

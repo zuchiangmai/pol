@@ -32,7 +32,7 @@ let root: Context;
 
 beforeEach(async () => {
   root = new Context();
-  await root.plugin(Echo);
+  await root.use(Echo);
 });
 
 afterEach(async () => {
@@ -41,7 +41,7 @@ afterEach(async () => {
 
 async function asApp(name: string, inject: string[], body: (ctx: Context) => unknown): Promise<unknown> {
   let out: unknown;
-  await root.plugin(
+  await root.use(
     guarded(
       {
         inject,
@@ -83,7 +83,7 @@ test("of a service, an app reaches only its app surface, and never gets a Contex
 
 test("an app's effects end when it unloads", async () => {
   const log: string[] = [];
-  const fiber = root.plugin(
+  const fiber = root.use(
     guarded(
       {
         apply(ctx: Context) {
@@ -104,7 +104,7 @@ test("a service cannot be an app plugin", () => {
 
 test("ctx.effect and its cleanup never leak raw Context via this or return value", async () => {
   const seen: unknown[] = [];
-  const fiber = root.plugin(
+  const fiber = root.use(
     guarded(
       {
         apply(ctx: Context) {
@@ -134,7 +134,7 @@ test("ctx.on and ctx.once take only offered events, strip options, hide this, an
   ).toBeInstanceOf(SandboxError);
 
   const seen: unknown[] = [];
-  await root.plugin({
+  await root.use({
     name: "minutes",
     apply(real: Context) {
       const ctx = facade(real, [], new Set(["ping"]));
@@ -228,7 +228,7 @@ test("ctx.provide allows read-only domain.<name> sources, blocks kernel namespac
   ).toBeInstanceOf(SandboxError);
 
   const readOnly = { getSnapshot: () => ["townhall"], subscribe: () => () => {} };
-  const providerFiber = root.plugin(
+  const providerFiber = root.use(
     guarded(
       {
         apply(ctx: Context) {

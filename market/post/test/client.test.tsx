@@ -73,11 +73,11 @@ const SNAP: PostSnapshot = {
 test("post interface plugin registers into main when model arrives and unregisters cleanly on fiber dispose", async () => {
   await applyLanguages(["en"]);
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   expect(hasMainEntry(root, "post")).toBe(false);
 
   const replyCalls: ({ readonly force?: boolean } | undefined)[] = [];
@@ -119,7 +119,7 @@ test("post interface plugin registers into main when model arrives and unregiste
     splitTextToSegments: async (_, text) => [text],
   };
 
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.post", model) }, "post"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.post", model) }, "post"));
   await app;
   await vi.waitFor(() => expect(hasMainEntry(root, "post")).toBe(true));
   expect(replyCalls).toEqual([{ force: false }]);
@@ -185,7 +185,7 @@ test("post interface plugin registers into main when model arrives and unregiste
       }),
     },
   };
-  const appAudio = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.post", modelWithAudio) }, "post"));
+  const appAudio = root.use(guarded({ apply: (c: Context) => void c.provide("model.post", modelWithAudio) }, "post"));
   await appAudio;
   await vi.waitFor(() => expect(hasMainEntry(root, "post")).toBe(true));
   frame.open("post");

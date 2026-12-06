@@ -15,7 +15,7 @@ class Parrot extends Service implements AppFacing {
 async function probeWorker(source: string): Promise<string> {
   const root = new Context();
   try {
-    await root.plugin(createWorkerPlugin("probe", source, { timeoutMs: 500 }));
+    await root.use(createWorkerPlugin("probe", source, { timeoutMs: 500 }));
     return "loaded";
   } catch (err) {
     return err instanceof Error ? `${err.name}: ${err.message}` : String(err);
@@ -43,7 +43,7 @@ const results: Record<string, string | boolean> = {
 };
 
 const root = new Context();
-await root.plugin(Parrot);
+await root.use(Parrot);
 const app = loadInCompartment(
   "minutes",
   `(require) => ({
@@ -59,7 +59,7 @@ const app = loadInCompartment(
     },
   })`,
 );
-await root.plugin(app);
+await root.use(app);
 results.app = (root.get("parrot") as Parrot | undefined)?.heard.join("; ") ?? "no parrot";
 await root.fiber.dispose();
 

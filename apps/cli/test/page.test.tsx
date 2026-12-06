@@ -83,7 +83,7 @@ test("the page profile starts its required rows: the root's slots are dsh's regi
 test("an app cannot fill a slot no one opened; one the page opened takes it", async () => {
   const { ctx } = await start();
   const refused: unknown[] = [];
-  await ctx.plugin(
+  await ctx.use(
     guarded(
       {
         inject: ["views"],
@@ -151,7 +151,7 @@ test("an entry registered with a domain gets its words, and new ones when the pe
     given.push(t);
     return <p id="words">{t("Coordinator")}</p>;
   }
-  await ctx.plugin({
+  await ctx.use({
     name: "words",
     inject: ["slots"],
     apply(c: Context) {

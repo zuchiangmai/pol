@@ -37,11 +37,11 @@ test("the plugin comes up with the app's model, draws the desk in main, says who
   );
   await applyLanguages(["zh-Hans"]);
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   expect(hasMainEntry(root, "health-desk")).toBe(false);
 
   const model: HealthDeskModel = {
@@ -51,7 +51,7 @@ test("the plugin comes up with the app's model, draws the desk in main, says who
     addRecent: async () => {},
     dropRecent: async () => {},
   };
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.health-desk", model) }, "health-desk"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.health-desk", model) }, "health-desk"));
   await app;
   await vi.waitFor(() => expect(hasMainEntry(root, "health-desk")).toBe(true));
   const { box } = frame;

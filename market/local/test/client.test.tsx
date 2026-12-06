@@ -71,13 +71,13 @@ function modelOf({ sends = "direct" as string | Error } = {}) {
 async function up(m: LocalModel, keys: { did(): string | undefined }) {
   root = new Context();
   root.provide("keys", keys);
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   expect(hasMainEntry(root, "local")).toBe(false);
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.local", m) }, "local"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.local", m) }, "local"));
   await app;
   await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "local")).toBe(true));
   const { box } = frame;

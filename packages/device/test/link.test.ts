@@ -43,7 +43,7 @@ beforeEach(async () => {
     return Promise.resolve((next as () => Response | Promise<Response>)());
   });
   device.on("link/state", (state) => void states.push(state));
-  await device.plugin(LinkService, CONFIG);
+  await device.use(LinkService, CONFIG);
 });
 
 afterEach(async () => {
@@ -170,7 +170,7 @@ test("probe recovers even when navigator.onLine falsely reports false and wakes 
       if (!probeOk) throw new TypeError("fetch failed");
       return new Response("ok", { status: 200 });
     });
-    await ctx.plugin(LinkService, {
+    await ctx.use(LinkService, {
       origin: "http://host.test",
       deadlineMs: 200,
       downAfterMs: 10,

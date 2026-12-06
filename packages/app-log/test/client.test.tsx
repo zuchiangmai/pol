@@ -60,14 +60,14 @@ const ours = (): boolean => root.slots.entriesOfSlot("main").some((entry) => ent
 
 async function up() {
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   expect(ours()).toBe(false);
   const { model, asked } = modelOf();
-  const provider = root.plugin({ name: "app-log", apply: (ctx: Context) => void ctx.provide("model.log", model) });
+  const provider = root.use({ name: "app-log", apply: (ctx: Context) => void ctx.provide("model.log", model) });
   await provider;
   await vi.waitFor(() => expect(ours()).toBe(true));
   const entry = root.slots.entriesOfSlot("main").find((e) => e.options.key === "app-log");

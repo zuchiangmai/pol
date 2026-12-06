@@ -169,7 +169,7 @@ export class HostLink extends Service {
   private offer(name: string, spec: Cid, description: Description | undefined): Fiber {
     const { origin, label } = this.config;
     const bridge: SvcBridge = { name, spec, description, call: (call, input) => this.call(name, call, input, description) };
-    return this.home.plugin({
+    return this.home.use({
       name: `city.${name}`,
       inject: ["services"],
       apply: (ctx: Context) => {

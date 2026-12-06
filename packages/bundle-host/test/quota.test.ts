@@ -73,7 +73,7 @@ test("the services that are on register their meters; a row turned off takes its
 test("a plugin that registers a meter is all it takes to be listed, and its counts are the ledger's", async () => {
   const city = await start([]);
   const quota = host?.ctx.get("quota");
-  const fiber = host?.ctx.plugin({
+  const fiber = host?.ctx.use({
     name: "probe",
     inject: ["quota"],
     apply(ctx) {
