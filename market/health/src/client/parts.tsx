@@ -22,7 +22,7 @@ import type { MetricHit } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { Live } from "./face.ts";
 import { unitLabel } from "./model.ts";
-import { codesNamed, metricName } from "./names.ts";
+import { codesNamed, type MetricTerm, metricName, termLine, termTag } from "./names.ts";
 
 const t = domain("health");
 
@@ -335,3 +335,38 @@ export function QrBox({ svg, label, className = "h-qr" }: { svg: string; label: 
     </div>
   );
 }
+
+/** A metric's local name followed by its international name; the tag copies every name on one line */
+export function MetricName({ term, copy }: { term: MetricTerm; copy?: ((line: string) => void) | undefined }) {
+  const tag = termTag(term);
+  const full = [term.en && term.en !== tag ? term.en : null, term.loinc ? `LOINC ${term.loinc}` : null].filter(Boolean).join(" · ") || tag;
+  return (
+    <span className="h-mn">
+      {term.local}
+      {tag && copy ? (
+        <button
+          type="button"
+          className="h-mn-x"
+          data-tip={`${full}\n${t("Click to copy all its names")}`}
+          aria-label={t("{tag}: {full}. Copy all its names", { tag, full })}
+          onClick={(e) => {
+            e.stopPropagation();
+            copy(termLine(term));
+          }}
+        >
+          {tag}
+        </button>
+      ) : tag ? (
+        <span className="h-mn-x" title={full ?? undefined}>
+          {tag}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/** Copies a line of names and says what was copied */
+export const copier =
+  (deps: Pick<Deps, "copy" | "shell">) =>
+  (line: string): void =>
+    void deps.copy(line).then((ok) => deps.shell.toast(ok ? t("Copied: {line}", { line }) : t("Couldn’t copy"), !ok));

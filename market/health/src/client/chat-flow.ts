@@ -13,7 +13,7 @@ export type Block =
   | { type: "reasoning"; text: string }
   | { type: "tool_call"; name: string; args: string }
   | { type: "tool_result"; name: string; ok: boolean; rows: number; held?: true }
-  | { type: "notice"; text: string }
+  | { type: "notice"; text: string; failed?: true }
   | { type: "error"; code: string; detail?: string }
   | { type: "usage"; prompt: number; completion: number; cost?: number; calls: number }
   | { type: "verify"; status: "ok" | "failed"; receipts: string[] }
@@ -30,6 +30,8 @@ export type Block =
       confirmed?: number;
       /** Results that still wait in the review queue when only some were saved straight away */
       pending?: number;
+      /** The import the saved results came from, so the card can open it */
+      importId?: number;
       earlier?: true;
     }
   | { type: "records"; id: string; items: Proposed[] }

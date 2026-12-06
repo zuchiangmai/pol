@@ -27,8 +27,8 @@ import type { TakeState } from "./db/handoff.ts";
 import { type FdSession, withBestJump } from "./fd-model.ts";
 import { FdReportRow } from "./fd-report.tsx";
 import { type Category, type DbShut, type DbView, digits, groupLatest, type Shown, shownOf, sourceKind } from "./model.ts";
-import { metricName, resultText } from "./names.ts";
-import { Banner, RowButton, TopBar } from "./parts.tsx";
+import { metricName, metricTerm, resultText } from "./names.ts";
+import { Banner, MetricName, RowButton, TopBar } from "./parts.tsx";
 import { SecaReportRow } from "./seca.tsx";
 import { withoutScans } from "./seca-model.ts";
 
@@ -202,6 +202,7 @@ interface HomeProps {
   go(path: string): void;
   scan?(): void;
   upload?(file: File): void;
+  copy?(line: string): void;
   nameOf(id: string): string;
   open?(r: LatestRow): void;
   apple?: ReactNode;
@@ -274,8 +275,9 @@ export function Home(p: HomeProps) {
     view === "ready" && p.rows && scans[0] && !grouped.some((g) => g.category === "body")
       ? [{ category: "body" as Category, rows: [] as LatestRow[] }, ...grouped]
       : grouped;
+  const labCard = !!lab || (view === "ready" && !!p.rows && !!p.upload && withBody.length > 0);
   const groups =
-    lab && !withBody.some((g) => g.category === "lab")
+    labCard && !withBody.some((g) => g.category === "lab")
       ? [
           ...withBody.filter((g) => g.category !== "other"),
           { category: "lab" as Category, rows: [] as LatestRow[] },
@@ -381,6 +383,8 @@ export function Home(p: HomeProps) {
               fd={g.category === "force" ? latestFd : undefined}
               ride={g.category === "bike" ? latestRide : undefined}
               lab={g.category === "lab" ? (lab ?? undefined) : undefined}
+              upload={g.category === "lab" ? p.upload : undefined}
+              copy={p.copy}
               go={p.go}
               nameOf={p.nameOf}
               open={p.open}
@@ -394,6 +398,30 @@ export function Home(p: HomeProps) {
 
 const SHOWN = 4;
 
+function UploadLab({ upload }: { upload: (file: File) => void }) {
+  const fileIn = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={fileIn}
+        type="file"
+        accept="image/*,application/pdf"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) upload(file);
+        }}
+      />
+      <button type="button" className="h-up" onClick={() => fileIn.current?.click()}>
+        <ArrowUpFromLine aria-hidden="true" />
+        <span className="h-up-w">{t("Upload a lab report")}</span>
+        <span className="h-up-n">{t("Take a photo or upload a lab report")}</span>
+      </button>
+    </>
+  );
+}
+
 function CategoryCard({
   category,
   rows,
@@ -401,6 +429,8 @@ function CategoryCard({
   fd,
   ride,
   lab: upload,
+  upload: pick,
+  copy,
   go,
   nameOf,
   open,
@@ -411,6 +441,8 @@ function CategoryCard({
   fd?: FdSession | undefined;
   ride?: BikeRide | undefined;
   lab?: LastLab | undefined;
+  upload?: ((file: File) => void) | undefined;
+  copy?: ((line: string) => void) | undefined;
   go: (path: string) => void;
   nameOf: (id: string) => string;
   open?: ((r: LatestRow) => void) | undefined;
@@ -441,7 +473,11 @@ function CategoryCard({
         </span>
         <h2>{label(category)}</h2>
         <span className="h-cat-d">{newest}</span>
+        {pick ? <UploadLab upload={pick} /> : null}
       </header>
+      {pick && !top.length && !upload ? (
+        <p className="h-cat-none">{t("No lab results yet. Upload a lab report and every result is read for you.")}</p>
+      ) : null}
       {top.length ? (
         <ul className="h-vals">
           {top.map((r) => (
@@ -452,7 +488,13 @@ function CategoryCard({
                   <b>
                     <Value s={shownOf(r)} lab={lab} />
                   </b>
-                  <span className="h-val-n">{metricName(r.code, r.name)}</span>
+                  <span className="h-val-n">
+                    {category === "lab" ? (
+                      <MetricName term={metricTerm(r.code, r.name)} copy={opens(r) ? undefined : copy} />
+                    ) : (
+                      metricName(r.code, r.name)
+                    )}
+                  </span>
                   {day(when(r)) !== newest ? <small className="h-val-d">{day(when(r))}</small> : null}
                 </>,
               )}
@@ -480,7 +522,11 @@ function CategoryCard({
                 r,
                 <>
                   <span className="h-n">
-                    {metricName(r.code, r.name)}
+                    {category === "lab" ? (
+                      <MetricName term={metricTerm(r.code, r.name)} copy={opens(r) ? undefined : copy} />
+                    ) : (
+                      metricName(r.code, r.name)
+                    )}
                     {day(when(r)) !== newest ? <small className="h-val-d">{day(when(r))}</small> : null}
                   </span>
                   <span className="h-v">
