@@ -25,10 +25,10 @@ test("standalone layout keeps registered paths in-page and delegates unregistere
 
   const root = new Context();
   try {
-    await root.plugin(ViewService);
-    await root.plugin(renderer);
-    await root.plugin(locale);
-    await root.plugin(LayoutService, { prefix: "", standalone: true });
+    await root.use(ViewService);
+    await root.use(renderer);
+    await root.use(locale);
+    await root.use(LayoutService, { prefix: "", standalone: true });
 
     root.layout.page({
       key: "health",
@@ -66,10 +66,10 @@ test("Frame renders and updates document title when useCity is absent", async ()
   const host = document.createElement("div");
   document.body.append(host);
   try {
-    await root.plugin(ViewService);
-    await root.plugin(renderer);
-    await root.plugin(locale);
-    await root.plugin(layoutClient, { prefix: "", standalone: true, siteName: "ZuChiangMai" });
+    await root.use(ViewService);
+    await root.use(renderer);
+    await root.use(locale);
+    await root.use(layoutClient, { prefix: "", standalone: true, siteName: "ZuChiangMai" });
 
     root.layout.page({
       key: "health",
@@ -98,10 +98,10 @@ test("capture-phase click handler routes a[data-up] through layout.up once witho
 
   const root = new Context();
   try {
-    await root.plugin(ViewService);
-    await root.plugin(renderer);
-    await root.plugin(locale);
-    await root.plugin(LayoutService, { prefix: "" });
+    await root.use(ViewService);
+    await root.use(renderer);
+    await root.use(locale);
+    await root.use(LayoutService, { prefix: "" });
 
     let bubbleRan = 0;
     const link = document.createElement("a");
@@ -163,10 +163,10 @@ test("standalone Frame renders a pop-out gate instead of mounting main when embe
   const host = document.createElement("div");
   document.body.append(host);
   try {
-    await root.plugin(ViewService);
-    await root.plugin(renderer);
-    await root.plugin(locale);
-    await root.plugin(layoutClient, { prefix: "", standalone: true, siteName: "ZuChiangMai" });
+    await root.use(ViewService);
+    await root.use(renderer);
+    await root.use(locale);
+    await root.use(layoutClient, { prefix: "", standalone: true, siteName: "ZuChiangMai" });
     root.layout.page({
       key: "health",
       exact: ["/health"],
@@ -202,10 +202,10 @@ test("Frame holds data-pol-ready while a standalone main entry renders nothing u
   const host = document.createElement("div");
   document.body.append(host);
   try {
-    await root.plugin(ViewService);
-    await root.plugin(renderer);
-    await root.plugin(locale);
-    await root.plugin(layoutClient, { prefix: "", standalone: true, siteName: "ZuChiangMai" });
+    await root.use(ViewService);
+    await root.use(renderer);
+    await root.use(locale);
+    await root.use(layoutClient, { prefix: "", standalone: true, siteName: "ZuChiangMai" });
     root.layout.page({
       key: "health",
       exact: ["/health"],

@@ -8,7 +8,7 @@ let sent: { url: string; authorization: string | null }[];
 beforeEach(async () => {
   sent = [];
   device = new Context();
-  await device.plugin(VariableStore, {
+  await device.use(VariableStore, {
     fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
       sent.push({ url: String(input), authorization: new Headers(init?.headers).get("authorization") });
       return new Response("{}", { status: 200 });
@@ -22,7 +22,7 @@ afterEach(async () => {
 
 async function as<T>(name: string, fn: (ctx: Context) => Promise<T>): Promise<T> {
   let result!: Promise<T>;
-  await device.plugin({
+  await device.use({
     name,
     inject: ["env"],
     apply(ctx: Context) {

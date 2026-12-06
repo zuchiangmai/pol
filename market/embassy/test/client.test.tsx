@@ -82,15 +82,15 @@ function Waiting({ sub }: EmbassyTodayOwner): ReactNode {
 test("the plugin comes up with the app's model, draws its page in main, says a refusal in the person's words, and goes with the app", async () => {
   await applyLanguages(["en"]);
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   expect(hasMainEntry(root, "embassy")).toBe(false);
 
   const { model } = modelOf();
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.embassy", model) }, "embassy"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.embassy", model) }, "embassy"));
   await app;
   await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "embassy")).toBe(true));
   const { box } = frame;
@@ -120,14 +120,14 @@ test("城的资料 previews the search result at the public address the plugin k
   await applyLanguages(["en"]);
   localStorage.setItem("sibian:site", JSON.stringify({ at: location.origin, canonical: "https://city.example", aliases: [] }));
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   const embassy = cell(data.embassy(data.ADA));
   const model: EmbassyModel = { ...modelOf().model, sources: { embassy, quota: cell(data.QUOTA) } };
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.embassy", model) }, "embassy"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.embassy", model) }, "embassy"));
   await app;
   await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "embassy")).toBe(true));
   const { box } = frame;
@@ -161,13 +161,13 @@ test("城的资料 previews the search result at the public address the plugin k
 
 test("the overview draws what another app puts into embassy.today, given the city, 本城的应用 what it puts into embassy.apps, and the places go with the app", async () => {
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   const { model } = modelOf();
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.embassy", model) }, "embassy"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.embassy", model) }, "embassy"));
   await app;
   await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "embassy")).toBe(true));
   const places = root.slots as unknown as {

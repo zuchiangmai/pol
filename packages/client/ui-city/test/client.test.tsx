@@ -41,7 +41,7 @@ function Page({ renderFactorySlot }: EntryProps<"main", object>): ReactNode {
 }
 
 const mount = (box: HTMLElement): ReturnType<Context["plugin"]> =>
-  root.plugin((ctx: Context) => void ctx.effect(() => root.uiRenderer.mount(box), "test.mount"));
+  root.use((ctx: Context) => void ctx.effect(() => root.uiRenderer.mount(box), "test.mount"));
 
 async function start(page: (props: EntryProps<"main", object>) => ReactNode = Page): Promise<{
   box: HTMLElement;
@@ -50,16 +50,16 @@ async function start(page: (props: EntryProps<"main", object>) => ReactNode = Pa
   mounted: ReturnType<Context["plugin"]>;
 }> {
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   let status: SyncStatus = data.UP;
   root.provide("sync");
   root.set("sync", { status: () => status });
   root.provide("registration");
   root.set("registration", { need: () => void asked.push("need") });
-  await root.plugin(layout, { prefix: "" });
-  const city = root.plugin(UiCityService, {
+  await root.use(layout, { prefix: "" });
+  const city = root.use(UiCityService, {
     city: data.HERE.did,
     own: data.HERE.did,
     host: "",
@@ -221,13 +221,13 @@ test("city-sheet waits for UiService before mounting in shell.overlay so out-of-
   });
   try {
     root = new Context();
-    await root.plugin(ViewService);
-    await root.plugin(renderer);
-    await root.plugin(locale);
+    await root.use(ViewService);
+    await root.use(renderer);
+    await root.use(locale);
     root.provide("sync");
     root.set("sync", { status: () => data.DOWN });
-    await root.plugin(layout, { prefix: "" });
-    await root.plugin(UiCityService, {
+    await root.use(layout, { prefix: "" });
+    await root.use(UiCityService, {
       city: data.HERE.did,
       own: data.HERE.did,
       host: "",

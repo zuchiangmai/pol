@@ -164,9 +164,9 @@ function counting(): {
 
 test("its widget goes into the home's desk.widget place with the count once the device has it, and leaves with the vault", async () => {
   root = new Context();
-  await root.plugin(ViewService, { open: [] });
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService, { open: [] });
+  await root.use(renderer);
+  await root.use(locale);
   await framed(root);
   root.slots.register(
     { name: "main", key: "shell.home", children: { "desk.widget": { kind: "list", scope: "root" } }, inject: () => ({}) },
@@ -198,7 +198,7 @@ test("its widget goes into the home's desk.widget place with the count once the 
     inspectEntry: no,
     verifyAll: no,
   };
-  const app = root.plugin({
+  const app = root.use({
     name: "app-vault",
     apply: (ctx: Context) => {
       ctx.provide("model.vault", model);
@@ -206,7 +206,7 @@ test("its widget goes into the home's desk.widget place with the count once the 
     },
   });
   await app;
-  await root.plugin(vaultClient);
+  await root.use(vaultClient);
   const ctx = root;
   await vi.waitFor(() => expect(recordsPlace(ctx)).toBeDefined());
   const entry = recordsPlace(ctx);

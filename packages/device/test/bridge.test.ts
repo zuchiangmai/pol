@@ -36,14 +36,14 @@ let device: Context;
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "pol-device-"));
   host = new Context();
-  await host.plugin(SvcRegistry);
+  await host.use(SvcRegistry);
   services = host.svc.services;
   const handler = createHandler({ storage: new Storage(dir), keys: staticKeys({}), services });
   const fetchHost: typeof fetch = async (input, init) => handler(new Request(input, init));
 
   device = new Context();
-  await device.plugin(ServiceTable);
-  await device.plugin(HostLink, { origin: "http://host.test", city: CITY, fetch: fetchHost });
+  await device.use(ServiceTable);
+  await device.use(HostLink, { origin: "http://host.test", city: CITY, fetch: fetchHost });
 });
 
 afterEach(async () => {
@@ -54,7 +54,7 @@ afterEach(async () => {
 
 test("a plugin that injects svc.echo runs while the city has echo loaded, and stops when it is unloaded", async () => {
   const log: string[] = [];
-  await device.plugin({
+  await device.use({
     name: "minutes",
     inject: ["svc.echo"],
     async apply(ctx: Context) {
@@ -68,7 +68,7 @@ test("a plugin that injects svc.echo runs while the city has echo loaded, and st
   expect(device.host.names).toEqual([]);
   expect(log).toEqual([]);
 
-  const provider = host.plugin({
+  const provider = host.use({
     name: "echo-provider",
     inject: ["svc"],
     apply(ctx: Context) {
@@ -220,8 +220,8 @@ test("a failed host service refresh retries and picks up services once the host 
   };
 
   const retrying = new Context();
-  await retrying.plugin(ServiceTable);
-  await retrying.plugin(HostLink, { origin: "http://host.test", city: CITY, fetch: flakyFetch, retryMs: [20, 40] });
+  await retrying.use(ServiceTable);
+  await retrying.use(HostLink, { origin: "http://host.test", city: CITY, fetch: flakyFetch, retryMs: [20, 40] });
   try {
     await vi.waitFor(() => expect(retrying.host.names).toEqual(["echo"]), { timeout: 2000 });
     expect(attempts).toBeGreaterThanOrEqual(2);

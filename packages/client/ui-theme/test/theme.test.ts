@@ -31,7 +31,7 @@ async function start(): Promise<{ root: Context; changes: ThemeSnapshot[] }> {
   const root = new Context();
   const changes: ThemeSnapshot[] = [];
   root.on("theme/change", (snapshot) => void changes.push(snapshot));
-  await root.plugin(theme);
+  await root.use(theme);
   return { root, changes };
 }
 
@@ -141,7 +141,7 @@ function starting(): { root: Context; start: () => void } {
 
 async function watched(config: theme.ThemeConfig) {
   const { root, start } = starting();
-  const row = root.plugin(theme, config);
+  const row = root.use(theme, config);
   await row;
   const service = root.get("theme");
   const chosen: string[] = [];

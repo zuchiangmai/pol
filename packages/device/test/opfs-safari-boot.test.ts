@@ -71,7 +71,7 @@ test("keyServiceWithKeyring reuses a pre-opened KeyringKv without spawning a sec
       adopted = true;
     });
     const ctx = new Context();
-    await ctx.plugin(BoundKeys, { sensitive: [] });
+    await ctx.use(BoundKeys, { sensitive: [] });
     expect(adopted).toBe(true);
 
     const wired = ctx.bail("identity/keyring");

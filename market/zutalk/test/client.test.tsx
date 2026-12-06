@@ -71,11 +71,11 @@ const ToolHost = ({ renderSlot }: { readonly renderSlot: (name: "events.toolbox"
 test("client plugin mounts with model.zutalk, says refusals in the person's words, and unmounts cleanly on dispose", async () => {
   await applyLanguages(["en"]);
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   expect(hasMainEntry(root, "zutalk")).toBe(false);
 
   const model: ZutalkModel = {
@@ -85,7 +85,7 @@ test("client plugin mounts with model.zutalk, says refusals in the person's word
       throw new Error("Only coordinators can allocate caption quota");
     },
   };
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.zutalk", model) }, "zutalk"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.zutalk", model) }, "zutalk"));
   await app;
   await vi.waitFor(() => expect(hasMainEntry(root, "zutalk")).toBe(true));
 

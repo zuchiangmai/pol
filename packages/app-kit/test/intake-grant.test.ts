@@ -22,7 +22,7 @@ async function offline(): Promise<Context> {
   ctx.on("link/fetch", () => Promise.reject(new TypeError("fetch failed")));
   ctx.on("store/is-key", async (by, pub) => signers.get(by)?.pub === pub);
   ctx.on("store/db", () => new MemoryDb());
-  await ctx.plugin(LinkService, {
+  await ctx.use(LinkService, {
     origin: "http://host.test",
     deadlineMs: 400,
     downAfterMs: 30,
@@ -30,8 +30,8 @@ async function offline(): Promise<Context> {
     retryMaxMs: 20,
     probe: "/.well-known/zu-svc",
   });
-  await ctx.plugin(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
-  await ctx.plugin(CityService, { city: CITY, label: "本城", freshMs: 5_000 });
+  await ctx.use(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
+  await ctx.use(CityService, { city: CITY, label: "本城", freshMs: 5_000 });
   device = ctx;
   return ctx;
 }

@@ -138,7 +138,7 @@ test("signed-out visitor, signed-in visitor, pending waiting member, and officia
   const coordDevice = await startActorDevice(coordinator);
   const coordStore = coordDevice.ctx.get("store") as RecordClient;
 
-  await coordDevice.ctx.intercept("keys", { types: [ROLE_TYPE] }).plugin({
+  await coordDevice.ctx.intercept("keys", { types: [ROLE_TYPE] }).use({
     name: "coordinator-join",
     inject: ["store"],
     async apply(ctx: Context) {
@@ -160,7 +160,7 @@ test("signed-out visitor, signed-in visitor, pending waiting member, and officia
   );
 
   const eventId = `${coordinator.did}~e1`;
-  await coordDevice.ctx.intercept("keys", { types: ["ev/event"] }).plugin({
+  await coordDevice.ctx.intercept("keys", { types: ["ev/event"] }).use({
     name: "seed-event",
     inject: ["store"],
     async apply(ctx: Context) {
@@ -238,7 +238,7 @@ test("signed-out visitor, signed-in visitor, pending waiting member, and officia
     },
     { timeout: 5000 },
   );
-  await waitingDevice.ctx.intercept("keys", { types: [ROLE_TYPE] }).plugin({
+  await waitingDevice.ctx.intercept("keys", { types: [ROLE_TYPE] }).use({
     name: "join-manual",
     inject: ["store"],
     async apply(ctx: Context) {
@@ -286,7 +286,7 @@ test("signed-out visitor, signed-in visitor, pending waiting member, and officia
     },
     { timeout: 5000 },
   );
-  await residentDevice.ctx.intercept("keys", { types: [ROLE_TYPE] }).plugin({
+  await residentDevice.ctx.intercept("keys", { types: [ROLE_TYPE] }).use({
     name: "resident-join",
     inject: ["store"],
     async apply(ctx: Context) {
@@ -310,7 +310,7 @@ test("signed-out visitor, signed-in visitor, pending waiting member, and officia
     },
     { timeout: 5000 },
   );
-  await coordDevice.ctx.intercept("keys", { types: [ROLE_TYPE] }).plugin({
+  await coordDevice.ctx.intercept("keys", { types: [ROLE_TYPE] }).use({
     name: "admit-resident",
     inject: ["store"],
     async apply(ctx: Context) {

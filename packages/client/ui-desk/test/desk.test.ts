@@ -75,7 +75,7 @@ test("with no roster yet the looks are empty, and are read again when it comes a
 
 test("what apps draw into home.apps is drawn while the desktop is shown, again when an app asks, and a broken tree is said", async () => {
   root = new Context();
-  await root.plugin(ViewService, { open: [HOME_APPS] });
+  await root.use(ViewService, { open: [HOME_APPS] });
   let shown = false;
   let word = "晴";
   const widgets = widgetsOf(
@@ -83,7 +83,7 @@ test("what apps draw into home.apps is drawn while the desktop is shown, again w
     () => shown,
     () => "https://city.example/",
   );
-  await root.plugin({
+  await root.use({
     name: "weather",
     inject: ["views"],
     apply: (c: Context) => void c.views.register(HOME_APPS, () => v("p", {}, word)),
@@ -98,7 +98,7 @@ test("what apps draw into home.apps is drawn while the desktop is shown, again w
   root.views.refresh();
   expect(widgets.source.getSnapshot()).toEqual([{ key: "weather#0", plugin: "weather", view: v("p", {}, "雨") }]);
 
-  await root.plugin({
+  await root.use({
     name: "broken",
     inject: ["views"],
     apply: (c: Context) => void c.views.register(HOME_APPS, () => v("script" as "p", {}, "x")),
@@ -112,9 +112,9 @@ test("what apps draw into home.apps is drawn while the desktop is shown, again w
 
 test("a drawing that says its tree changed as it is drawn is drawn twice, not forever", async () => {
   root = new Context();
-  await root.plugin(ViewService, { open: [HOME_APPS] });
+  await root.use(ViewService, { open: [HOME_APPS] });
   let drawn = 0;
-  await root.plugin({
+  await root.use({
     name: "restless",
     inject: ["views"],
     apply: (c: Context) =>
@@ -136,8 +136,8 @@ test("a drawing that says its tree changed as it is drawn is drawn twice, not fo
 
 test("an app that draws two parts into home.apps has each drawn as its own", async () => {
   root = new Context();
-  await root.plugin(ViewService, { open: [HOME_APPS] });
-  await root.plugin({
+  await root.use(ViewService, { open: [HOME_APPS] });
+  await root.use({
     name: "weather",
     inject: ["views"],
     apply: (c: Context) => {

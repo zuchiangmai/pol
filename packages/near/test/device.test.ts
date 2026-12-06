@@ -185,12 +185,12 @@ async function device(options: { offline?: boolean; nobody?: boolean; config?: P
     loads += 1;
     return Promise.resolve(module);
   });
-  await ctx.plugin(KeyService, { sensitive: [] });
+  await ctx.use(KeyService, { sensitive: [] });
   if (!options.nobody) ctx.keys.load({ did: ALICE, signer: alice });
-  await ctx.plugin(LinkService, LINK);
-  await ctx.plugin(RecordClient, STORE);
-  await ctx.plugin(CityService, { city: CITY, label: "本城", freshMs: 5_000 });
-  const near = ctx.intercept("keys", { types: ["near/card"] }).plugin(NearService, { ...CONFIG, ...options.config });
+  await ctx.use(LinkService, LINK);
+  await ctx.use(RecordClient, STORE);
+  await ctx.use(CityService, { city: CITY, label: "本城", freshMs: 5_000 });
+  const near = ctx.intercept("keys", { types: ["near/card"] }).use(NearService, { ...CONFIG, ...options.config });
   await near;
   const r: Rig = {
     ctx,
@@ -210,7 +210,7 @@ async function device(options: { offline?: boolean; nobody?: boolean; config?: P
 async function app(ctx: Context, topics?: readonly string[]): Promise<{ near: NearService; fiber: Fiber }> {
   let near!: NearService;
   const row = topics === undefined ? ctx : ctx.intercept("near", { topics });
-  const fiber = row.plugin(
+  const fiber = row.use(
     guarded(
       {
         inject: { optional: ["near"] },
@@ -312,7 +312,7 @@ test("the card is signed and posted before the endpoint starts, on the city's re
 test("the card carries the person's own name: the name on their newest site/card in this city", async () => {
   const r = await device();
   let store!: RecordClient;
-  await r.ctx.intercept("keys", { types: ["site/card"] }).plugin({
+  await r.ctx.intercept("keys", { types: ["site/card"] }).use({
     name: "garden",
     inject: ["store"],
     apply(c: Context) {

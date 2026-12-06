@@ -133,13 +133,13 @@ const settle = async (): Promise<void> => {
 async function mount(events: PostEvents) {
   await applyLanguages(["zh-Hans"]);
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   const { model, eventsCell } = modelOf(events);
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.post", model) }, "post"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.post", model) }, "post"));
   await app;
   root.slots.register(
     {

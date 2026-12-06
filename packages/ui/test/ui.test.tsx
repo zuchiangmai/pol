@@ -21,9 +21,9 @@ let frame: Framed;
 
 beforeEach(async () => {
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   frame = await framed(root);
 });
 
@@ -36,7 +36,7 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 3; i++) await new Promise<void>((resolve) => setTimeout(resolve, 20));
 };
 
-const app = (name: string, model: object) => root.plugin(guarded({ apply: (c: Context) => void c.provide(`model.${name}`, model) }, name));
+const app = (name: string, model: object) => root.use(guarded({ apply: (c: Context) => void c.provide(`model.${name}`, model) }, name));
 
 interface BoardFace {
   readonly hooks: { readonly board: Source<readonly string[]> };
@@ -103,7 +103,7 @@ test("an app's page in main is drawn when the shell shows the app, and goes, wit
   await running;
   const { box } = frame;
   frame.open("board", "notes/1");
-  await root.plugin(client("board", BoardPage));
+  await root.use(client("board", BoardPage));
   await settle();
   expect(hasMainEntry(root, "board")).toBe(true);
   await vi.waitFor(() => expect(box.querySelector("#board")?.textContent).toBe("周五停水"));
@@ -120,7 +120,7 @@ test("an app's page in main is drawn when the shell shows the app, and goes, wit
 
 test("a page in main keeps its place across a new language and gets a new t", async () => {
   await app("board", { sources: { board: cell([]) } });
-  await root.plugin(client("board", WordsPage));
+  await root.use(client("board", WordsPage));
   await settle();
   const { box } = frame;
   frame.open("board");
@@ -159,14 +159,14 @@ class Kernel extends Service {
 test("every component gets the standard kit, and each hook follows only what it reads", async () => {
   const kernel = new Context();
   const k = new Kernel(kernel);
-  await kernel.plugin(ViewService);
-  await kernel.plugin(renderer);
-  await kernel.plugin(locale);
+  await kernel.use(ViewService);
+  await kernel.use(renderer);
+  await kernel.use(locale);
   const page = await framed(kernel, { city: "did:zu:city", label: "测试城" });
   try {
     const drawn = seen.drawn;
-    await kernel.plugin(guarded({ apply: (c: Context) => void c.provide("model.board", { sources: { board: cell([]) } }) }, "board"));
-    await kernel.plugin({
+    await kernel.use(guarded({ apply: (c: Context) => void c.provide("model.board", { sources: { board: cell([]) } }) }, "board"));
+    await kernel.use({
       name: "kit-ui",
       inject: ["slots", "model.board"],
       apply(ctx: Context) {
@@ -453,17 +453,17 @@ test("namesOf updates mounted subscribers, evicts unmounted DIDs, and bounds unc
     queried.push(did);
     return origOf(did);
   };
-  await kernel.plugin(ViewService);
-  await kernel.plugin(renderer);
-  await kernel.plugin(locale);
+  await kernel.use(ViewService);
+  await kernel.use(renderer);
+  await kernel.use(locale);
   const page = await framed(kernel, { city: "did:zu:city", label: "测试城" });
   try {
     k.named.set("did:zu:ephemeral", "旧友");
-    const running = kernel.plugin(
+    const running = kernel.use(
       guarded({ apply: (c: Context) => void c.provide("model.board", { sources: { board: cell([]) } }) }, "board"),
     );
     await running;
-    await kernel.plugin({
+    await kernel.use({
       name: "ephemeral-ui",
       inject: ["slots", "model.board"],
       apply(c: Context) {

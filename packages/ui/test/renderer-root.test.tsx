@@ -53,8 +53,8 @@ test("ui-renderer installs portals, root standard hooks, and model.<name> tile s
 
   const host = new Context();
   root = host;
-  await host.plugin(renderer);
-  await host.plugin(locale);
+  await host.use(renderer);
+  await host.use(locale);
   const frame = await framed(host, { city: "did:zu:city", label: "清迈" });
 
   expect(host.get("ui", false)).toBeUndefined();
@@ -69,7 +69,7 @@ test("ui-renderer installs portals, root standard hooks, and model.<name> tile s
   expect(frame.box.querySelector("#curate-tile")?.textContent).toBe("none");
 
   const curateSaid = cell<Tile>({ waiting: 3, label: "3 场待审核" });
-  const curateFiber = host.plugin(
+  const curateFiber = host.use(
     guarded(
       {
         apply(ctx: Context) {
@@ -82,7 +82,7 @@ test("ui-renderer installs portals, root standard hooks, and model.<name> tile s
   await curateFiber;
 
   const hallSaid = cell<Tile>({ unread: true });
-  const hallFiber = root.plugin({
+  const hallFiber = root.use({
     name: "app-hall",
     apply(ctx: Context) {
       ctx.provide("model.hall", { sources: {}, tile: hallSaid });

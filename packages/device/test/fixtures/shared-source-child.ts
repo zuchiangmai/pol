@@ -84,12 +84,12 @@ const isolationBundle = `
 const isolation = evaluateBundle("isolation", isolationBundle, { shared: MARKET_SHARED }) as IsolationReport;
 
 const root = new Context();
-await root.plugin(KeyService, { sensitive: [] });
-await root.plugin(RecordClient, { directory: "https://dir.test", dev: true, keep: "memory", name: "shared-source-test" });
-await root.plugin(CityService, { city: CITY, label: "TestCity", freshMs: 5000 });
-await root.plugin(ClockService);
-await root.plugin(ProjectionService);
-await root.plugin(ViewService);
+await root.use(KeyService, { sensitive: [] });
+await root.use(RecordClient, { directory: "https://dir.test", dev: true, keep: "memory", name: "shared-source-test" });
+await root.use(CityService, { city: CITY, label: "TestCity", freshMs: 5000 });
+await root.use(ClockService);
+await root.use(ProjectionService);
+await root.use(ViewService);
 root.keys.load({ did: ALICE, signer: secretKeySigner(randomSecretKey()) });
 
 const writer = root.intercept("keys", { types: ["notice/post"] });
@@ -140,7 +140,7 @@ const diamondBundle = `
 `;
 
 const mod = evaluateBundle("diamond", diamondBundle, { shared: MARKET_SHARED });
-await root.plugin(guarded(mod, "diamond"));
+await root.use(guarded(mod, "diamond"));
 
 interface BoardSnap {
   readonly tag: string;

@@ -63,10 +63,10 @@ const stand = {
 test("the plugin comes up with the model, draws the section in hall.section, says a refusal in the person's words, and goes with the model", async () => {
   await applyLanguages(["en"]);
   root = new Context();
-  await root.plugin(renderer);
-  await root.plugin(locale);
-  await root.plugin(stand);
-  await root.plugin(client);
+  await root.use(renderer);
+  await root.use(locale);
+  await root.use(stand);
+  await root.use(client);
   const slots = root.slots as unknown as Frame;
   expect(slots.entriesOfSlot("hall.section")).toEqual([]);
 
@@ -81,7 +81,7 @@ test("the plugin comes up with the model, draws the section in hall.section, say
     deleteKey: async (name) => void deleted.push(name),
     importEnv: async () => 0,
   };
-  const provider = root.plugin({ name: "app-services", apply: (ctx: Context) => void ctx.provide("model.services", model) });
+  const provider = root.use({ name: "app-services", apply: (ctx: Context) => void ctx.provide("model.services", model) });
   await provider;
   await vi.waitFor(() => expect(slots.entriesOfSlot("hall.section").map((e) => e.options.id)).toEqual(["services"]));
 

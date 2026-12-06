@@ -148,7 +148,7 @@ test("a database kept as headers by CID alone is given its indexes once, and wha
   vi.stubGlobal("IDBKeyRange", FakeKeyRange);
   const device = new Context();
   device.on("store/is-key", async () => true);
-  await device.plugin(RecordClient, { ...STORE, keep: "indexeddb", name: "old" });
+  await device.use(RecordClient, { ...STORE, keep: "indexeddb", name: "old" });
   const store = device.store;
   await store.ready();
   try {
@@ -168,7 +168,7 @@ test("a database kept as headers by CID alone is given its indexes once, and wha
 async function onIndexedDb(name: string): Promise<Context> {
   const device = new Context();
   device.on("store/is-key", async () => true);
-  await device.plugin(RecordClient, { ...STORE, keep: "indexeddb", name });
+  await device.use(RecordClient, { ...STORE, keep: "indexeddb", name });
   return device;
 }
 

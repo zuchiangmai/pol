@@ -361,14 +361,14 @@ export async function inspectWorkshopApp(options: InspectAppOptions): Promise<In
     const framed = pageTestingMod.framed as typeof import("@pol/page-testing").framed;
 
     const ctx = new CordisContext();
-    await ctx.plugin(ViewService);
-    await ctx.plugin(rendererMod);
-    await ctx.plugin(localeMod);
+    await ctx.use(ViewService);
+    await ctx.use(rendererMod);
+    await ctx.use(localeMod);
     const frame = await framed(ctx);
-    const modelFiber = ctx.plugin(guarded({ apply: (c: Context) => void c.provide(`model.${appId}`, handed.api) }, appId));
+    const modelFiber = ctx.use(guarded({ apply: (c: Context) => void c.provide(`model.${appId}`, handed.api) }, appId));
     await modelFiber;
     await settleRender(2);
-    const clientFiber = ctx.plugin(clientMod);
+    const clientFiber = ctx.use(clientMod);
     await clientFiber;
     frame.open(appId);
     await settleRender(10);

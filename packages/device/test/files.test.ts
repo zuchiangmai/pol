@@ -22,14 +22,14 @@ afterEach(async () => {
 
 async function withFiles(device: Context, db: MemoryFileDb, config: Partial<FilesConfig> = {}): Promise<Context> {
   device.on("files/db", () => db);
-  await device.plugin(FileService, { ...FILES, ...config });
+  await device.use(FileService, { ...FILES, ...config });
   return device;
 }
 
 async function asApp<T>(device: Context, write: readonly string[] | undefined, fn: (ctx: Context) => Promise<T>): Promise<T> {
   let out!: Promise<T>;
   const row = write === undefined ? device : device.intercept("files", { write });
-  await row.intercept("keys", { types: [PIC] }).plugin({
+  await row.intercept("keys", { types: [PIC] }).use({
     name: "pictures",
     inject: ["files", "store"],
     apply(ctx: Context) {
@@ -179,7 +179,7 @@ test("show and the queue are kernel only: an app's facade offers put, read, stat
   await start({ offline: true });
   const { guarded } = await import("@pol/boot/sandbox");
   let offered: string[] = [];
-  await r.device.intercept("files", { write: ["image/*"] }).plugin(
+  await r.device.intercept("files", { write: ["image/*"] }).use(
     guarded(
       {
         inject: ["files"],
@@ -235,18 +235,18 @@ test("PagedRecordDb settles waiting uploads via entryOf and multi-city places ro
     devPaged.on("link/fetch", (req) => fetchHost(new URL(req.url).pathname + new URL(req.url).search, req));
     devPaged.on("store/is-key", async (by, pub) => (by === ALICE ? pub === alice.pub : by === BOB ? pub === bob.pub : false));
     devPaged.on("store/db", () => sqliteDb);
-    await devPaged.plugin(KeyService, { sensitive: [] });
+    await devPaged.use(KeyService, { sensitive: [] });
     devPaged.keys.load({ did: ALICE, signer: alice });
-    await devPaged.plugin(LinkService, LINK);
-    await devPaged.plugin(RecordClient, STORE);
-    await devPaged.plugin(SyncService, { ...SYNC, settleMs: 2_000 });
+    await devPaged.use(LinkService, LINK);
+    await devPaged.use(RecordClient, STORE);
+    await devPaged.use(SyncService, { ...SYNC, settleMs: 2_000 });
     await withFiles(devPaged, new MemoryFileDb());
 
     ctxB.provide("store", devPaged.store);
     ctxB.on("link/fetch", (req) => hostBFetch(req));
     ctxB.on("link/state", (s, w, o) => devPaged.emit("link/state", s, w, o));
-    await ctxB.plugin(LinkService, { ...LINK, origin: "http://city-b.test" });
-    await ctxB.plugin(SyncService, { ...SYNC, city: CITY_B, settleMs: 2_000 });
+    await ctxB.use(LinkService, { ...LINK, origin: "http://city-b.test" });
+    await ctxB.use(SyncService, { ...SYNC, city: CITY_B, settleMs: 2_000 });
 
     const syncA = devPaged.sync;
     const syncB = ctxB.sync;

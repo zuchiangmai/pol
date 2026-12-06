@@ -76,7 +76,7 @@ async function person(): Promise<{ did: string; signer: ReturnType<typeof secret
 
 async function granted<T>(types: readonly string[], fn: (store: RecordClient) => Promise<T>): Promise<T> {
   let out!: Promise<T>;
-  await device.ctx.intercept("keys", { types }).plugin({
+  await device.ctx.intercept("keys", { types }).use({
     name: "tester",
     inject: ["store"],
     apply(ctx: Context) {
@@ -151,7 +151,7 @@ beforeEach(async () => {
   });
   Dialog.answer = true;
   Dialog.asked = [];
-  await device.ctx.plugin(Dialog);
+  await device.ctx.use(Dialog);
   me = await person();
   device.ctx.get("keys")?.load(me);
 }, 60_000);

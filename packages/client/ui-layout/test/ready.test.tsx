@@ -30,9 +30,9 @@ test("data-pol-ready waits until an installed lazy app mounts into the main slot
   history.replaceState(null, "", "/events");
   const root = new Context();
   try {
-    await root.plugin(ViewService);
-    await root.plugin(renderer);
-    await root.plugin(locale);
+    await root.use(ViewService);
+    await root.use(renderer);
+    await root.use(locale);
     root.provide("apps");
     root.set("apps", {
       list: () => [{ id: "events", name: "events", title: "活动", enabled: true }],
@@ -55,9 +55,9 @@ test("data-pol-ready lifts at the 600ms cap if an installed lazy app never mount
   history.replaceState(null, "", "/events");
   const root = new Context();
   try {
-    await root.plugin(ViewService);
-    await root.plugin(renderer);
-    await root.plugin(locale);
+    await root.use(ViewService);
+    await root.use(renderer);
+    await root.use(locale);
     root.provide("apps");
     root.set("apps", {
       list: () => [{ id: "events", name: "events", title: "活动", enabled: true }],
@@ -77,9 +77,9 @@ test("data-pol-ready marks ready immediately on arrival when the primary route a
   history.replaceState(null, "", "/events");
   const root = new Context();
   try {
-    await root.plugin(ViewService);
-    await root.plugin(renderer);
-    await root.plugin(locale);
+    await root.use(ViewService);
+    await root.use(renderer);
+    await root.use(locale);
     root.provide("apps");
     root.set("apps", {
       list: () => [{ id: "events", name: "events", title: "活动", enabled: true }],

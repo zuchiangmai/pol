@@ -166,7 +166,7 @@ test("a person continues offline; their records reach the city later and the cit
   expect((await upgrade.carryOver(resident.id, city, fromHost)).written).toBe(nameEarly ? 1 : 2);
   await vi.waitFor(() => expect(theirs()).toContain("site/index"), { timeout: 20_000, interval: 100 });
 
-  await phone.ctx.intercept("keys", { types: [ROLE_TYPE] }).plugin({
+  await phone.ctx.intercept("keys", { types: [ROLE_TYPE] }).use({
     name: "passport",
     inject: ["store"],
     async apply(ctx: Context) {

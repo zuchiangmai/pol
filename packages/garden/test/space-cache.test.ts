@@ -15,7 +15,7 @@ async function withProjections(ctx: Context): Promise<{ add(type: string, by: st
   ctx.set("store", {
     query: async () => [...held],
   });
-  await ctx.plugin(ProjectionService);
+  await ctx.use(ProjectionService);
   return {
     async add(type: string, by: string, cid: string) {
       const header = { type, by, key: "ada", at: held.length + 1 };

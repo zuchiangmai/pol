@@ -70,11 +70,11 @@ function stand() {
 async function start() {
   history.replaceState(null, "", "/");
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   return root;
 }
 
@@ -107,13 +107,13 @@ test("the plugin comes up with the model, takes /workshop, draws the page in mai
   expect(hasMainEntry(ctx, "workshop")).toBe(false);
   expect(ours(ctx)).toEqual([]);
   const { row, opened } = stand();
-  const fiber = ctx.plugin(row);
+  const fiber = ctx.use(row);
   await fiber;
   await vi.waitFor(() => expect(hasMainEntry(ctx, "workshop")).toBe(true));
   expect(ours(ctx).map((p) => [p.key, p.exact, p.prefixes])).toEqual([["workshop", ["/workshop"], ["/workshop/"]]]);
   expect(ours(ctx)[0]?.title("/workshop")).toBe("工坊");
   expect(apps(ctx)).toEqual([]);
-  await ctx.plugin(embassy);
+  await ctx.use(embassy);
   await vi.waitFor(() => expect(apps(ctx).map((e) => e.options.id)).toEqual(["workshop"]));
 
   ctx.layout.go("/workshop");
@@ -140,7 +140,7 @@ test("the way back steps back in history to the caller the page was opened from,
   try {
     const ctx = await start();
     const { row } = stand();
-    await ctx.plugin(row);
+    await ctx.use(row);
     await vi.waitFor(() => expect(hasMainEntry(ctx, "workshop")).toBe(true));
     const back = vi.spyOn(history, "back");
     ctx.layout.go("/workshop/installed");
@@ -178,7 +178,7 @@ test("the way back steps back in history to the caller the page was opened from,
 test("opened for one of V0.2's apps that is not here, the workshop goes back there once it is installed", async () => {
   const ctx = await start();
   const { row, device } = stand();
-  await ctx.plugin(row);
+  await ctx.use(row);
   await vi.waitFor(() => expect(hasMainEntry(ctx, "workshop")).toBe(true));
   const back = vi.spyOn(LayoutService.prototype, "back");
   ctx.layout.go("/clock");
@@ -197,7 +197,7 @@ test("opened for one of V0.2's apps that is not here, the workshop goes back the
 test("sent from another page with ?from= for an app not here, the workshop returns there once it is installed, and only to a page of this site", async () => {
   const ctx = await start();
   const { row, device } = stand();
-  await ctx.plugin(row);
+  await ctx.use(row);
   await vi.waitFor(() => expect(hasMainEntry(ctx, "workshop")).toBe(true));
   const back = vi.spyOn(LayoutService.prototype, "back");
   const poap = { ...(data.APPS[0] as Device["apps"][number]), name: "poap" };
@@ -223,7 +223,7 @@ test("sent from another page with ?from= for an app not here, the workshop retur
 test("the list, or another app's page, opened from an app's address waits for no app: it never jumps back there by itself", async () => {
   const ctx = await start();
   const { row, device } = stand();
-  await ctx.plugin(row);
+  await ctx.use(row);
   await vi.waitFor(() => expect(hasMainEntry(ctx, "workshop")).toBe(true));
   const back = vi.spyOn(LayoutService.prototype, "back");
   const clock = { ...(data.APPS[0] as Device["apps"][number]), name: "clock" };
@@ -256,7 +256,7 @@ test("opening an uninstalled deep link resolves it in place via workshop.opening
   model.install = async (id) => {
     installed.push(id);
   };
-  const fiber = ctx.plugin(row);
+  const fiber = ctx.use(row);
   await fiber;
   await vi.waitFor(() => expect(ctx.slots.entriesOfSlot("main").some((e) => e.options.key === "workshop.opening")).toBe(true));
 

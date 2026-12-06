@@ -317,9 +317,9 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
     };
 
     root = new Context();
-    await root.plugin(ViewService, { open: [] });
-    await root.plugin(renderer);
-    await root.plugin(locale);
+    await root.use(ViewService, { open: [] });
+    await root.use(renderer);
+    await root.use(locale);
     const frame = await framed(root, { city: SNAPSHOT.cityDid, label: SNAPSHOT.cityName });
     const slots = root.slots;
     slots.inject("main", () =>
@@ -341,7 +341,7 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
     });
     root.provide("model.vault", fakeModel);
     root.provide("pod", { createFolderController: createPodFolderController });
-    const clientFiber = root.plugin(vaultClient);
+    const clientFiber = root.use(vaultClient);
     await clientFiber;
     expect(slots.entriesOfSlot("hall.section").some((e) => e.options.id === "vault")).toBe(true);
 
@@ -447,9 +447,9 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
   it("translates Workshop sidebar group and City entry subtitle in English mode", async () => {
     await applyLanguages(["en"]);
     root = new Context();
-    await root.plugin(ViewService, { open: [] });
-    await root.plugin(renderer);
-    await root.plugin(locale);
+    await root.use(ViewService, { open: [] });
+    await root.use(renderer);
+    await root.use(locale);
     const frame = await framed(root, { city: SNAPSHOT.cityDid, label: SNAPSHOT.cityName });
 
     const enSnap: VaultSnapshot = {
@@ -527,7 +527,7 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
 
     root.provide("model.vault", model);
     root.provide("pod", { createFolderController: createPodFolderController });
-    await root.plugin(vaultClient);
+    await root.use(vaultClient);
     root.layout.go(VAULT_HOME);
 
     await vi.waitFor(() => {

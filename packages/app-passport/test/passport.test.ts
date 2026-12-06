@@ -54,7 +54,7 @@ function freePort(): Promise<number> {
 
 async function granted<T>(types: readonly string[], fn: (store: RecordClient) => Promise<T>): Promise<T> {
   let out!: Promise<T>;
-  await device.ctx.intercept("keys", { types }).plugin({
+  await device.ctx.intercept("keys", { types }).use({
     name: "tester",
     inject: ["store"],
     apply(ctx: Context) {
@@ -663,7 +663,7 @@ test("app-passport stays dormant on boot without calling store.want or registeri
       },
     });
 
-    await root.plugin(passportPlugin, { city: "did:zu:city1", label: "本城", heldKey: "" });
+    await root.use(passportPlugin, { city: "did:zu:city1", label: "本城", heldKey: "" });
     await Promise.resolve();
 
     expect(registered).toBe(0);
@@ -708,7 +708,7 @@ test("passport.ask skips signing a second city/role record when a pending join f
       verify: async () => true,
     });
 
-    await root.plugin(passportPlugin, { city: "did:zu:city1", label: "本城", heldKey: "" });
+    await root.use(passportPlugin, { city: "did:zu:city1", label: "本城", heldKey: "" });
     expect(await root.get("passport")?.ask("hello")).toBe("waiting");
     expect(writes).toBe(0);
   } finally {

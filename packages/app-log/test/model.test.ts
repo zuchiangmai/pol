@@ -43,11 +43,11 @@ async function device(keys: Record<string, string[]>): Promise<Device> {
   const ctx = new Context();
   devices.push(ctx);
   ctx.on("store/is-key", async (by, pub) => (keys[by] ?? []).includes(pub));
-  await ctx.plugin(KeyService, { sensitive: [] });
+  await ctx.use(KeyService, { sensitive: [] });
   ctx.keys.load({ did: ALICE, signer: alice });
-  await ctx.plugin(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
-  await ctx.plugin(ProjectionService);
-  await ctx.plugin(log);
+  await ctx.use(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
+  await ctx.use(ProjectionService);
+  await ctx.use(log);
   const model = ctx.get("model.log");
   if (!model) throw new Error("no model.log");
   const book = model.sources.book;
@@ -263,10 +263,10 @@ test("a person unlocked later counts the records that are theirs", async () => {
   const ctx = new Context();
   devices.push(ctx);
   ctx.on("store/is-key", async () => true);
-  await ctx.plugin(KeyService, { sensitive: [] });
-  await ctx.plugin(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
-  await ctx.plugin(ProjectionService);
-  await ctx.plugin(log);
+  await ctx.use(KeyService, { sensitive: [] });
+  await ctx.use(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
+  await ctx.use(ProjectionService);
+  await ctx.use(log);
   const model = ctx.get("model.log") as LogModel;
   model.sources.book.subscribe(() => {});
   for (const r of await three()) await ctx.store.accept(r.header, r.body);
@@ -279,9 +279,9 @@ test("a person unlocked later counts the records that are theirs", async () => {
 test("unloaded, the model is gone", async () => {
   const ctx = new Context();
   devices.push(ctx);
-  await ctx.plugin(KeyService, { sensitive: [] });
-  await ctx.plugin(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
-  const fiber = ctx.plugin(log);
+  await ctx.use(KeyService, { sensitive: [] });
+  await ctx.use(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
+  const fiber = ctx.use(log);
   await fiber;
   expect(ctx.get("model.log")).toBeDefined();
   await fiber.dispose();
@@ -292,10 +292,10 @@ test("derives the book via local fallback when ProjectionService is absent", asy
   const ctx = new Context();
   devices.push(ctx);
   ctx.on("store/is-key", async () => true);
-  await ctx.plugin(KeyService, { sensitive: [] });
+  await ctx.use(KeyService, { sensitive: [] });
   ctx.keys.load({ did: ALICE, signer: alice });
-  await ctx.plugin(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test-fallback" });
-  await ctx.plugin(log);
+  await ctx.use(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test-fallback" });
+  await ctx.use(log);
   const model = ctx.get("model.log") as LogModel;
   const recs = await three();
   for (const r of recs) await ctx.store.accept(r.header, r.body);

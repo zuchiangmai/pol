@@ -60,7 +60,7 @@ async function record(p: { did: string; signer: Signer }, key: string, at: numbe
 
 async function device(): Promise<Context> {
   const ctx = new Context();
-  await ctx.plugin(RecordClient, { directory: DIRECTORY, dev: false, keep: "indexeddb", name: "measure" });
+  await ctx.use(RecordClient, { directory: DIRECTORY, dev: false, keep: "indexeddb", name: "measure" });
   await ctx.store.ready();
   return ctx;
 }

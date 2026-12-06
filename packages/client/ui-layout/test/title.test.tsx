@@ -41,9 +41,9 @@ async function titles(
   watch.observe(document.head, { subtree: true, childList: true, characterData: true });
   const root = new Context();
   try {
-    await root.plugin(ViewService);
-    await root.plugin(renderer);
-    await root.plugin(locale);
+    await root.use(ViewService);
+    await root.use(renderer);
+    await root.use(locale);
     if (options.prefix) history.replaceState(null, "", `${options.prefix}/`);
     const card = options.card;
     if (card !== undefined) {

@@ -29,14 +29,14 @@ afterEach(async () => {
 test("third-party Worker slot.fill bridges into dsh ctx.slots via ui-tree, handles callbacks, enforces grants, and unmounts cleanly", async () => {
   await applyLanguages(["zh-Hans"]);
   root = new Context();
-  await root.plugin(ViewService, { open: ["home.apps", "app.page"] });
+  await root.use(ViewService, { open: ["home.apps", "app.page"] });
   expect("show" in root.views).toBe(false);
   expect("shown" in root.views).toBe(false);
 
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root, { city: "did:zu:city", label: "清迈" });
-  await root.plugin(uiTree);
+  await root.use(uiTree);
 
   const host = root;
   host.slots.inject("main", () =>
@@ -80,12 +80,12 @@ test("third-party Worker slot.fill bridges into dsh ctx.slots via ui-tree, handl
 
   const denied = await prepareWorkerPlugin("ungranted-badge", workerCode, { publisher: "did:zu:bob" });
   cleanups.push(() => denied.dispose());
-  await expect(root.plugin(denied.plugin)).rejects.toThrow(SandboxError);
+  await expect(root.use(denied.plugin)).rejects.toThrow(SandboxError);
 
   const allowed = await prepareWorkerPlugin("third-badge", workerCode, { publisher: "did:zu:bob" });
   cleanups.push(() => allowed.dispose());
   const grantedCtx = root.intercept("slots", ["events.out"]);
-  const workerFiber = grantedCtx.plugin(allowed.plugin);
+  const workerFiber = grantedCtx.use(allowed.plugin);
   await workerFiber;
 
   await vi.waitFor(() => expect(frame.box.querySelector(".ev-host .third-poap-card .badge-count")?.textContent).toBe("已领 0"));

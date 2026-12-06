@@ -98,7 +98,7 @@ test("a coordinator's rule comes over signed by them, their grant waits for the 
   expect(first.forOffice.map((c) => [c.type, c.key])).toEqual([["sola/auto", "g77"]]);
   expect(first.forOffice[0]?.body).toMatchObject({ on: true, key: city, since: "2026-11-02", weekly: false, tags: ["dev"] });
 
-  await phone.ctx.intercept("keys", { types: ["sola/auto"] }).plugin({
+  await phone.ctx.intercept("keys", { types: ["sola/auto"] }).use({
     name: "sola",
     inject: ["store"],
     async apply(ctx: Context) {

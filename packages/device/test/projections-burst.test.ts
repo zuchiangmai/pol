@@ -23,9 +23,9 @@ afterEach(async () => {
 async function setup(settleMs: number): Promise<Context> {
   root = new Context();
   root.on("store/is-key", async () => true);
-  await root.plugin(KeyService, { sensitive: [] });
-  await root.plugin(RecordClient, { directory: "https://dir.test", dev: true, keep: "memory", name: "burst-test" });
-  await root.plugin(ProjectionService, { settleMs });
+  await root.use(KeyService, { sensitive: [] });
+  await root.use(RecordClient, { directory: "https://dir.test", dev: true, keep: "memory", name: "burst-test" });
+  await root.use(ProjectionService, { settleMs });
   root.keys.load({ did: ALICE, signer: secretKeySigner(randomSecretKey()) });
   return root;
 }

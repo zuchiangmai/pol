@@ -37,10 +37,10 @@ beforeEach(async () => {
   viewport("phone");
   apps = [status("events", "活动", "p-theatre"), status("archive", "档案馆", "p-shelves")];
   root = new Context();
-  await root.plugin(ViewService, { open: ["home.apps"] });
-  await root.plugin(renderer);
-  await root.plugin(locale);
-  await root.plugin(theme);
+  await root.use(ViewService, { open: ["home.apps"] });
+  await root.use(renderer);
+  await root.use(locale);
+  await root.use(theme);
   root.provide("apps");
   arranged = undefined;
   kept.length = 0;
@@ -53,9 +53,9 @@ beforeEach(async () => {
   root.provide("keys");
   root.set("keys", { did: () => ME });
   frame = await framed(root, { city: "did:zu:city", label: "测试城" });
-  deskRow = root.plugin(desk);
+  deskRow = root.use(desk);
   await deskRow;
-  row = root.plugin(widgets);
+  row = root.use(widgets);
   await row;
 });
 
@@ -87,7 +87,7 @@ test("the row registers the desktop at / and its page under shell.home in main; 
 
 test("what a model says on its tile reaches its app's tile through useTile, and goes with the app", async () => {
   const said: Cell<Tile> = cell<Tile>({ waiting: 2, label: "2 人待审批" });
-  const running = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.events", { sources: {}, tile: said }) }, "events"));
+  const running = root.use(guarded({ apply: (c: Context) => void c.provide("model.events", { sources: {}, tile: said }) }, "events"));
   await running;
   root.layout.go("/");
   await vi.waitFor(() => expect(tile("活动")?.querySelector(".tile-count")?.textContent).toBe("2"), { timeout: 5000 });
@@ -110,7 +110,7 @@ test("the city's button, ui-city's Component Factory, stands in the desktop's to
 
 test("what an app draws into home.apps is drawn on the desktop, and drawn again after its callback", async () => {
   let presses = 0;
-  await root.plugin({
+  await root.use({
     name: "counter",
     inject: ["views"],
     apply: (c: Context) =>
@@ -177,7 +177,7 @@ const widgetOf = (c: Context, id: string, shape: "large" | "small", page?: "even
   );
 
 test("a widget an app registers into desk.widget is drawn on its page at its shape's size, and goes with the app", async () => {
-  const filling = root.plugin({
+  const filling = root.use({
     name: "events-widget",
     inject: ["slots"],
     apply: (c: Context) => void widgetOf(c, "events/next", "large", "events"),
@@ -197,7 +197,7 @@ test("a widget an app registers into desk.widget is drawn on its page at its sha
 });
 
 test("a widget whose ID or face is not a widget's is left out", async () => {
-  await root.plugin({
+  await root.use({
     name: "odd-widget",
     inject: ["slots"],
     apply: (c: Context) => {
@@ -230,7 +230,7 @@ test("a widget that may be set is drawn showing what the person chose for it; on
     { value: "all", label: "全城" },
     { value: "mine", label: "我的" },
   ]);
-  await root.plugin({
+  await root.use({
     name: "events-widget",
     inject: ["slots"],
     apply: (c: Context) => {
@@ -283,7 +283,7 @@ test("a widget that may be set is drawn showing what the person chose for it; on
 test("the home stands as the person left it on any of their devices, and the sheet of widgets to add goes with the home", async () => {
   arranged = { pages: [{ id: "mine", widgets: ["events/next"] }] };
   root.emit("apps/changed");
-  await root.plugin({
+  await root.use({
     name: "events-widget",
     inject: ["slots"],
     apply: (c: Context) => void widgetOf(c, "events/next", "large", "events"),
@@ -338,7 +338,7 @@ test("when the row goes the home of cards goes, and the desk draws the first the
 });
 
 test("on a computer the home is pages of widgets, and the keys left and right turn them unless something is typed", async () => {
-  await root.plugin({
+  await root.use({
     name: "events-widget",
     inject: ["slots"],
     apply: (c: Context) => void widgetOf(c, "events/next", "large", "events"),

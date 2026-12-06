@@ -32,11 +32,11 @@ const EmptyPage = (): null => null;
 test("role client mounts into main and embassy.roles, renders tabs cleanly, and tears down on unload", async () => {
   await applyLanguages(["en"]);
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
 
   const city = {
     did: CITY,
@@ -69,7 +69,7 @@ test("role client mounts into main and embassy.roles, renders tabs cleanly, and 
     removeCohort: async () => undefined,
   };
 
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.role", model) }, "role"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.role", model) }, "role"));
   await app;
   await vi.waitFor(() => expect(hasMainEntry(root, "role")).toBe(true));
 

@@ -160,7 +160,7 @@ async function startDevice(): Promise<string> {
 
 async function write(types: readonly string[], fn: (store: RecordClient) => Promise<unknown>): Promise<void> {
   let out!: Promise<unknown>;
-  await device?.ctx.intercept("keys", { types }).plugin({
+  await device?.ctx.intercept("keys", { types }).use({
     name: "tester",
     inject: ["store"],
     apply(ctx: Context) {

@@ -94,13 +94,13 @@ function modelOf(mine = true) {
 
 async function up(m: PlazaModel): Promise<{ app: ReturnType<Context["plugin"]>; frame: Framed; face: () => PlazaFace }> {
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   expect(hasMainEntry(root, "plaza")).toBe(false);
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.plaza", m) }, "plaza"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.plaza", m) }, "plaza"));
   await app;
   await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "plaza")).toBe(true));
   const face = (): PlazaFace => {

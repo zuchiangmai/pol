@@ -38,11 +38,11 @@ const BOARD: Board = {
 test("the plugin comes up with the app's model, draws its page in main, says a refusal in the person's words, and goes with the app", async () => {
   await applyLanguages(["zh-Hans"]);
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   expect(hasMainEntry(root, "bulletin")).toBe(false);
 
   const model: BulletinModel = {
@@ -52,7 +52,7 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
       throw new Error("Only coordinators can post notices.");
     },
   };
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.bulletin", model) }, "bulletin"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.bulletin", model) }, "bulletin"));
   await app;
   await vi.waitFor(() => expect(hasMainEntry(root, "bulletin")).toBe(true));
   const { box } = frame;
@@ -112,13 +112,13 @@ function deskOf(slots: DeskPlace, id: string, size: string): () => string[] {
 test("its widget 最新公告 goes into the desktop's desk.widget place, says the newest notice there, and leaves with the app", async () => {
   await applyLanguages(["zh-Hans"]);
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   const model: BulletinModel = { sources: { board: cell(BOARD) }, post: async () => true, takeDown: async () => true };
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.bulletin", model) }, "bulletin"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.bulletin", model) }, "bulletin"));
   await app;
   const keys = deskOf(root.slots as unknown as DeskPlace, "bulletin/latest", "small");
   await vi.waitFor(() => expect(keys()).toEqual(["bulletin/latest:最新公告:medium:city:最新一条和还有几条"]));

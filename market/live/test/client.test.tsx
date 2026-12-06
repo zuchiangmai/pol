@@ -62,13 +62,13 @@ async function up(m: LiveModel, language = "en") {
   vi.setSystemTime(data.NOW);
   await applyLanguages([language]);
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   expect(hasMainEntry(root, "live")).toBe(false);
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.live", m) }, "live"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.live", m) }, "live"));
   await app;
   await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "live")).toBe(true));
   const [entry] = root.slots.entriesOfSlot("main").filter((e) => e.options.key === "live");

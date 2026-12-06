@@ -67,8 +67,8 @@ afterEach(async () => {
 });
 
 async function withRoster(device: Context): Promise<Roster> {
-  await device.plugin(Roster);
-  await device.intercept("keys", { types: [SEALED_TYPE] }).plugin(roster, { part: CITY });
+  await device.use(Roster);
+  await device.intercept("keys", { types: [SEALED_TYPE] }).use(roster, { part: CITY });
   return device.get("apps") as unknown as Roster;
 }
 
@@ -180,8 +180,8 @@ test("another city's part of the record is kept as it is", async () => {
   r = await rig();
   const phone = await withRoster(r.device);
   const other = await r.another();
-  await other.plugin(Roster);
-  await other.intercept("keys", { types: [SEALED_TYPE] }).plugin(roster, { part: "did:zu:anothercityanothercityab" });
+  await other.use(Roster);
+  await other.intercept("keys", { types: [SEALED_TYPE] }).use(roster, { part: "did:zu:anothercityanothercityab" });
   const elsewhere = other.get("apps") as unknown as Roster;
 
   elsewhere.choose(NOTES, on(T));

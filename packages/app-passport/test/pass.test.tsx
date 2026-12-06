@@ -98,8 +98,8 @@ const passPlace = (ctx: Context) => ctx.slots.entriesOfSlot("desk.widget").find(
 test("its widget goes into the home's desk.widget place, signs the code while the home is on screen, and leaves with the passport", async () => {
   await applyLanguages(["en"]);
   root = new Context();
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(renderer);
+  await root.use(locale);
   await framed(root);
   root.layout.page({ key: "shell.home", exact: ["/"], title: () => undefined });
   root.slots.register(
@@ -107,7 +107,7 @@ test("its widget goes into the home's desk.widget place, signs the code while th
     ({ renderSlot }) => renderSlot("desk.widget", { size: "small", mark: MARK, name: "Passport" }, { only: "passport/pass" }),
   );
   root.layout.go("/passport");
-  await root.plugin(client);
+  await root.use(client);
   const signed: (string | undefined)[] = [];
   const model: PassportModel = {
     sources: { booklet: cell(BOOKLET), wanted: cell<Wanted | null>(null) },
@@ -127,7 +127,7 @@ test("its widget goes into the home's desk.widget place, signs the code while th
     ask: async () => "waiting",
     leave: async () => {},
   };
-  const provider = root.plugin({
+  const provider = root.use({
     name: "app-passport",
     apply: (ctx: Context) => {
       ctx.provide("model.passport", model);

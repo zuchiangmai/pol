@@ -31,12 +31,12 @@ afterEach(async () => {
 
 async function setup(): Promise<Context> {
   root = new Context();
-  await root.plugin(KeyService, { sensitive: [] });
-  await root.plugin(RecordClient, { directory: "https://dir.test", dev: true, keep: "memory", name: "proj-test" });
-  await root.plugin(CityService, { city: CITY, label: "测试城", freshMs: 5000 });
-  await root.plugin(ClockService);
-  await root.plugin(ProjectionService);
-  await root.plugin(ViewService);
+  await root.use(KeyService, { sensitive: [] });
+  await root.use(RecordClient, { directory: "https://dir.test", dev: true, keep: "memory", name: "proj-test" });
+  await root.use(CityService, { city: CITY, label: "测试城", freshMs: 5000 });
+  await root.use(ClockService);
+  await root.use(ProjectionService);
+  await root.use(ViewService);
   root.keys.load({ did: ALICE, signer: secretKeySigner(randomSecretKey()) });
   return root;
 }
@@ -64,7 +64,7 @@ test("register drives a unit from store/batch, clears removed records, and clean
   let source!: ReturnType<ProjectionService["register"]>;
   let changes = 0;
 
-  const reader = ctx.plugin({
+  const reader = ctx.use({
     name: "reader",
     inject: ["projections"],
     apply(c) {
@@ -157,7 +157,7 @@ test("a unit defined inside a real SES compartment runs through ctx.projections.
   `;
 
   const mod = evaluateBundle("demo", bundle);
-  const appFiber = ctx.plugin(guarded(mod, "demo"));
+  const appFiber = ctx.use(guarded(mod, "demo"));
   await appFiber;
 
   const model = ctx.get("model.demo") as {
@@ -595,10 +595,10 @@ test("ProjectionService hydrates from injectable OPFS checkpoint root before del
     ctx1 = new Context();
     ctx1.on("store/db", () => new SqliteRecordDb(dbPath));
     ctx1.on("store/checkpoint-root", () => async () => opfsRoot);
-    await ctx1.plugin(KeyService, { sensitive: [] });
+    await ctx1.use(KeyService, { sensitive: [] });
     ctx1.keys.load({ did: ALICE, signer });
-    await ctx1.plugin(RecordClient, { directory: "https://dir.test", dev: true, keep: "auto", name: dbName, verifyWorkers: 0 });
-    await ctx1.plugin(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs: 0 });
+    await ctx1.use(RecordClient, { directory: "https://dir.test", dev: true, keep: "auto", name: dbName, verifyWorkers: 0 });
+    await ctx1.use(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs: 0 });
     await ctx1.store.ready();
     const writer = ctx1.intercept("keys", { types: ["notice/post"] });
     await writer.store.write({ type: "notice/post", key: "k1", to: CITY, at: 1_000, body: { text: "instant" } });
@@ -629,10 +629,10 @@ test("ProjectionService hydrates from injectable OPFS checkpoint root before del
     ctx2 = new Context();
     ctx2.on("store/db", () => delayedDb);
     ctx2.on("store/checkpoint-root", () => async () => opfsRoot);
-    await ctx2.plugin(KeyService, { sensitive: [] });
+    await ctx2.use(KeyService, { sensitive: [] });
     ctx2.keys.load({ did: ALICE, signer });
-    await ctx2.plugin(RecordClient, { directory: "https://dir.test", dev: true, keep: "auto", name: dbName, verifyWorkers: 0 });
-    await ctx2.plugin(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs: 0 });
+    await ctx2.use(RecordClient, { directory: "https://dir.test", dev: true, keep: "auto", name: dbName, verifyWorkers: 0 });
+    await ctx2.use(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs: 0 });
     expect(ctx2.store.isReady()).toBe(false);
 
     const s2 = ctx2.projections.register(localNotices);

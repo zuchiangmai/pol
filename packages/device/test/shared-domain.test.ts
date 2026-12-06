@@ -17,12 +17,12 @@ const ALICE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 
 test("cross-app domain.events shares one read-only ProjectionSource across sibling plugins without duplicating projection folds", async () => {
   const root = new Context();
-  await root.plugin(KeyService, { sensitive: [] });
-  await root.plugin(RecordClient, { directory: "https://dir.test", dev: true, keep: "memory", name: "shared-domain-test" });
-  await root.plugin(CityService, { city: CITY, label: "TestCity", freshMs: 5000 });
-  await root.plugin(ClockService);
-  await root.plugin(ProjectionService);
-  await root.plugin(ViewService);
+  await root.use(KeyService, { sensitive: [] });
+  await root.use(RecordClient, { directory: "https://dir.test", dev: true, keep: "memory", name: "shared-domain-test" });
+  await root.use(CityService, { city: CITY, label: "TestCity", freshMs: 5000 });
+  await root.use(ClockService);
+  await root.use(ProjectionService);
+  await root.use(ViewService);
   root.keys.load({ did: ALICE, signer: secretKeySigner(randomSecretKey()) });
 
   const writer = root.intercept("keys", { types: ["ev/event"] });
@@ -94,9 +94,9 @@ test("cross-app domain.events shares one read-only ProjectionSource across sibli
     }
   `;
 
-  const eventsFiber = root.plugin(loadInCompartment("events", eventsBundle, { shared: MARKET_SHARED }));
+  const eventsFiber = root.use(loadInCompartment("events", eventsBundle, { shared: MARKET_SHARED }));
   await eventsFiber;
-  const digestFiber = root.plugin(loadInCompartment("plaza-digest", digestBundle, { shared: MARKET_SHARED }));
+  const digestFiber = root.use(loadInCompartment("plaza-digest", digestBundle, { shared: MARKET_SHARED }));
   await digestFiber;
 
   expect(registeredUnits).toBe(1);
@@ -138,7 +138,7 @@ test("cross-app domain.events shares one read-only ProjectionSource across sibli
   expect(digestTurns - turnsBeforeSecond).toBe(1);
 
   let spoofErr: unknown;
-  await root.plugin(
+  await root.use(
     loadInCompartment(
       "rogue",
       `(require) => ({

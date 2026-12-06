@@ -100,13 +100,13 @@ const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve,
 test("the layout's moves reach the line: bad news stays across pages until its time, an address replaced is not a move", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   const root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
   try {
-    await root.plugin(guarded({ apply: (ctx: Context) => void ctx.provide("model.bulletin", { sources: {} }) }, "bulletin"));
-    await root.plugin({
+    await root.use(guarded({ apply: (ctx: Context) => void ctx.provide("model.bulletin", { sources: {} }) }, "bulletin"));
+    await root.use({
       name: "bulletin-ui",
       inject: ["slots", "model.bulletin"],
       apply: (ctx: Context) => void ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "bulletin" }, Page)),

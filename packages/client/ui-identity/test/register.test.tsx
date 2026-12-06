@@ -95,15 +95,15 @@ class Registration extends Service {
 
 async function page(state: RegistrationState = "unregistered"): Promise<{ root: Context; row: Context; kernel: Registration }> {
   const root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   await framed(root);
-  await root.plugin(Registration);
+  await root.use(Registration);
   const kernel = root.registration as unknown as Registration;
   kernel.state = state;
   let row!: Context;
-  await root.plugin({
+  await root.use({
     name: "register",
     inject: ["slots", "registration"],
     apply(ctx: Context) {

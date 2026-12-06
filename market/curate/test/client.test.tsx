@@ -62,13 +62,13 @@ function modelOf(): CurateModel {
 async function up(m: CurateModel) {
   await applyLanguages(["en"]);
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   expect(hasMainEntry(root, "curate")).toBe(false);
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.curate", m) }, "curate"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.curate", m) }, "curate"));
   await app;
   await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "curate")).toBe(true));
   const [entry] = root.slots.entriesOfSlot("main").filter((e) => e.options.key === "curate");

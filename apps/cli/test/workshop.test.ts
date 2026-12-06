@@ -66,7 +66,7 @@ async function person(directory: string): Promise<{ did: string; signer: ReturnT
 
 async function granted<T>(types: readonly string[], fn: (store: RecordClient) => Promise<T>): Promise<T> {
   let out!: Promise<T>;
-  await device.ctx.intercept("keys", { types }).plugin({
+  await device.ctx.intercept("keys", { types }).use({
     name: "tester",
     inject: ["store"],
     apply(ctx: Context) {
@@ -113,7 +113,7 @@ beforeEach(async () => {
     ],
   });
   device = await boot(profiles.device, [deviceLayer()], { modules: deviceModules });
-  await device.ctx.plugin(Yes);
+  await device.ctx.use(Yes);
   const me = await person(directory);
   device.ctx.get("keys")?.load(me);
 

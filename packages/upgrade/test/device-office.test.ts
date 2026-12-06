@@ -190,7 +190,7 @@ async function setUp(rosterOf: (made: SolaCity) => Record<string, unknown>) {
     const upgrade = app.ctx.get("upgrade") as UpgradeService;
     expect(await upgrade.link(old, city)).toBe(true);
     let passport: RecordClient | undefined;
-    await app.ctx.intercept("keys", { types: [ROLE_TYPE] }).plugin({
+    await app.ctx.intercept("keys", { types: [ROLE_TYPE] }).use({
       name: "passport",
       inject: ["store"],
       apply(ctx: Context) {
@@ -293,7 +293,7 @@ test("a grant signed before the office came back is signed again; a follow whose
   const first = await b.carry();
   const grant = first.forOffice.find((c) => c.type === "sola/auto");
   expect(grant?.key).toBe("g77");
-  await b.app.ctx.intercept("keys", { types: ["sola/auto"] }).plugin({
+  await b.app.ctx.intercept("keys", { types: ["sola/auto"] }).use({
     name: "an-earlier-upgrade",
     inject: ["store"],
     async apply(ctx: Context) {

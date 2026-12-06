@@ -34,11 +34,11 @@ test("the plugin comes up with the app's model, draws 健康 in main once wired,
   );
   await applyLanguages(["zh-Hans"]);
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  const health = root.plugin(client);
+  const health = root.use(client);
   await health;
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "health")).toBe(true);
   expect(root.layout.addressOf("/health")).toBe("/health");
@@ -52,7 +52,7 @@ test("the plugin comes up with the app's model, draws 健康 in main once wired,
       set: async (k, json) => void (json === undefined ? kept.delete(k) : kept.set(k, json)),
     },
   };
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.health", model) }, "health"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.health", model) }, "health"));
   await app;
   await vi.waitFor(() => expect(hasMainEntry(root, "health")).toBe(true));
   const { box } = frame;
@@ -76,12 +76,12 @@ test("mounts in standalone mode without model.health or apps and registers /heal
   );
   await applyLanguages(["zh-Hans"]);
   root = new Context();
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
   const pageSpy = vi.spyOn(root.layout, "page");
 
-  const health = root.plugin(client);
+  const health = root.use(client);
   await health;
 
   expect(root.get("model.health")).toBeUndefined();
@@ -118,11 +118,11 @@ test("does not pre-wire or open storage when landing on /health inside an in-app
   history.replaceState(null, "", "/health");
   await applyLanguages(["zh-Hans"]);
   root = new Context();
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
 
-  const health = root.plugin(client);
+  const health = root.use(client);
   await health;
   root.layout.go("/health");
   await vi.waitFor(() => expect(frame.box.querySelector(".ui-root.v02")).not.toBeNull(), { timeout: 10_000 });
@@ -143,11 +143,11 @@ test("omits the city.switcher factory in standalone mode even when ui-city regis
   );
   await applyLanguages(["zh-Hans"]);
   root = new Context();
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
 
-  const health = root.plugin(client);
+  const health = root.use(client);
   await health;
   root.layout.go("/health");
   await vi.waitFor(() => expect(frame.box.querySelector(".ui-root.v02 .h-shell")).not.toBeNull(), { timeout: 10_000 });
@@ -167,11 +167,11 @@ test("does not pre-wire or open storage when /health loads inside an iframe and 
   history.replaceState(null, "", "/health/more");
   await applyLanguages(["zh-Hans"]);
   root = new Context();
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
 
-  const health = root.plugin(client);
+  const health = root.use(client);
   await health;
   root.layout.go("/health/more");
   await vi.waitFor(() => expect(frame.box.querySelector(".h-gate")).not.toBeNull(), { timeout: 10_000 });

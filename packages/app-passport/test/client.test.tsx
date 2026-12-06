@@ -52,10 +52,10 @@ const MODEL: PassportModel = {
 test("the plugin comes up with the passport's model, draws the booklet in main in the person's words, and goes with the model", async () => {
   await applyLanguages(["en"]);
   root = new Context();
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   const ours = (): boolean => root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "app-passport");
   expect(ours()).toBe(false);
 
@@ -69,7 +69,7 @@ test("the plugin comes up with the passport's model, draws the booklet in main i
     take: async () => ({ kind: "no", why: "此码无效" }),
     turned: async () => {},
   };
-  const provider = root.plugin({
+  const provider = root.use({
     name: "app-passport",
     apply: (ctx: Context) => {
       ctx.provide("model.passport", model);
@@ -97,10 +97,10 @@ test("the plugin comes up with the passport's model, draws the booklet in main i
 test("its addresses are its own: /passport and what follows it; an invitation there is handed to the passport once, and the address becomes /passport", async () => {
   await applyLanguages(["en"]);
   root = new Context();
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(renderer);
+  await root.use(locale);
   await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   const layout = root.layout;
   const missing = { key: MISSING_PAGE, sub: "" };
   const drawers = () => layout.entriesAt(layout.panelInfo.getSnapshot());
@@ -108,7 +108,7 @@ test("its addresses are its own: /passport and what follows it; an invitation th
   expect(drawers()).toEqual([missing]);
 
   const joined: string[] = [];
-  const provider = root.plugin({
+  const provider = root.use({
     name: "app-passport",
     apply: (ctx: Context) => {
       ctx.provide("model.passport", MODEL);
@@ -140,12 +140,12 @@ test("booting on / registers routes synchronously without loading booklet until 
   try {
     history.replaceState(null, "", "/");
     root = new Context();
-    await root.plugin(renderer);
-    await root.plugin(locale);
+    await root.use(renderer);
+    await root.use(locale);
     const frame = await framed(root);
     root.provide("model.passport", MODEL);
     root.provide("passport", passport());
-    await root.plugin(client);
+    await root.use(client);
 
     const entry = () => root.slots.entriesOfSlot("main").find((e) => e.options.key === "app-passport");
     expect(root.layout.pages().some((p) => p.key === "app-passport")).toBe(true);
@@ -166,12 +166,12 @@ test("booting on / registers routes synchronously without loading booklet until 
     vi.useFakeTimers();
     history.replaceState(null, "", "/passport");
     root = new Context();
-    await root.plugin(renderer);
-    await root.plugin(locale);
+    await root.use(renderer);
+    await root.use(locale);
     await framed(root);
     root.provide("model.passport", MODEL);
     root.provide("passport", passport());
-    await root.plugin(client);
+    await root.use(client);
 
     const directEntry = root.slots.entriesOfSlot("main").find((e) => e.options.key === "app-passport");
     expect(directEntry?.component).toBe(PassportPage);

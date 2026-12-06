@@ -29,10 +29,10 @@ function Reader({ sub }: { readonly sub: string }): ReactNode {
 test("/@name is the plugin's page: opening while a reader may still come, no garden to find with none, the reader with one, and nothing once the plugin goes", async () => {
   await applyLanguages(["zh-Hans"]);
   root = new Context();
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root, { city: "did:zu:city", label: "清迈" });
-  const plugin = root.plugin(client);
+  const plugin = root.use(client);
   await plugin;
   const layout = root.layout;
   const missing = { key: MISSING_PAGE, sub: "" };
@@ -50,7 +50,7 @@ test("/@name is the plugin's page: opening while a reader may still come, no gar
   await vi.waitFor(() => expect(box.querySelector(".kit")?.textContent).toContain("未找到花园"));
   expect(box.querySelector(".kit")?.textContent).toContain("@ada");
 
-  const reader = root.plugin({
+  const reader = root.use({
     name: "test.reader",
     inject: ["slots"],
     apply: (ctx: Context) => {
@@ -84,12 +84,12 @@ test("PersonPage does not unmount and remount the garden reader when locale/chan
   await applyLanguages(["zh-Hans"]);
   countingMounts = 0;
   root = new Context();
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root, { city: "did:zu:city", label: "清迈" });
-  await root.plugin(client);
+  await root.use(client);
 
-  await root.plugin({
+  await root.use({
     name: "test.counting-reader",
     inject: ["slots"],
     apply: (ctx: Context) => {

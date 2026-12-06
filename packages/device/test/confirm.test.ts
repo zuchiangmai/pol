@@ -12,7 +12,7 @@ const pass: RecordInput = { by: DID, type: "zu.pass", key: "p1", at: 17945280000
 
 test("the dialog opens modal, says who asks for what, and the person's click is the answer", async () => {
   const root = new Context();
-  await root.plugin(ConfirmService);
+  await root.use(ConfirmService);
   const asking = root.get("confirm")?.confirm({ plugin: "passes", record: pass });
   const dialog = document.querySelector("dialog.pol-confirm") as HTMLDialogElement;
   expect(dialog.open).toBe(true);
@@ -25,11 +25,11 @@ test("the dialog opens modal, says who asks for what, and the person's click is 
 
 test("a sensitive signature waits for the dialog, and pressing 不签 refuses it", async () => {
   const root = new Context();
-  await root.plugin(ConfirmService);
-  await root.plugin(KeyService, { sensitive: ["zu.pass"] });
+  await root.use(ConfirmService);
+  await root.use(KeyService, { sensitive: ["zu.pass"] });
   root.keys.load({ did: DID, signer });
   let signing: Promise<unknown> = Promise.resolve();
-  await root.intercept("keys", { types: ["zu.pass"] }).plugin({
+  await root.intercept("keys", { types: ["zu.pass"] }).use({
     name: "passes",
     inject: ["keys"],
     apply(ctx: Context) {
@@ -45,7 +45,7 @@ test("a sensitive signature waits for the dialog, and pressing 不签 refuses it
 
 test("a form's words are drawn as text, with who asks and the record type kept beneath", async () => {
   const root = new Context();
-  await root.plugin(ConfirmService);
+  await root.use(ConfirmService);
   const asking = root.get("confirm")?.confirm({
     plugin: "app-push",
     record: pass,
@@ -67,7 +67,7 @@ test("the confirmation dialog renders English sentence and buttons when English 
   await applyLanguages(["en"]);
   try {
     const root = new Context();
-    await root.plugin(ConfirmService);
+    await root.use(ConfirmService);
     const asking = root.get("confirm")?.confirm({ plugin: "passes", record: pass });
     const dialog = document.querySelector("dialog.pol-confirm") as HTMLDialogElement;
     expect(dialog.textContent).not.toMatch(/[㐀-鿿豈-﫿]/);

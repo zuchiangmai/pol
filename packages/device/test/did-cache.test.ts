@@ -59,7 +59,7 @@ async function world(n: number) {
     );
   const page = async (name: string, did: Record<string, number> = {}): Promise<Context> => {
     const ctx = new Context();
-    await ctx.plugin(RecordClient, { directory: DIR, dev: false, keep: "indexeddb", name, did: didCacheField(did) });
+    await ctx.use(RecordClient, { directory: DIR, dev: false, keep: "indexeddb", name, did: didCacheField(did) });
     await ctx.store.ready();
     return ctx;
   };

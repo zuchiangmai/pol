@@ -100,13 +100,13 @@ function modelOf(over: Partial<EventsSnap> = {}): EventsModel {
 async function up(m: EventsModel) {
   await applyLanguages(["en"]);
   root = new Context();
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
+  await root.use(client);
   expect(hasMainEntry(root, "events")).toBe(false);
-  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.events", m) }, "events"));
+  const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.events", m) }, "events"));
   await app;
   await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "events")).toBe(true));
   const [entry] = root.slots.entriesOfSlot("main").filter((e) => e.options.key === "events");
@@ -190,7 +190,7 @@ test("the duties place takes no room until an app gives a duty, and the duty lea
   expect(duties()?.querySelector('[data-slot="events.duties"]')).not.toBeNull();
   expect(takesNoRoom(duties())).toBe(true);
 
-  const quiet = root?.plugin({
+  const quiet = root?.use({
     name: "quiet-duties",
     inject: ["slots"],
     apply: (c: Context) => void c.slots.inject("events.duties", () => c.slots.register({ name: "events.duties", id: "quiet" }, NoDuty)),
@@ -199,7 +199,7 @@ test("the duties place takes no room until an app gives a duty, and the duty lea
   await vi.waitFor(() => expect(root?.slots.entriesOfSlot("events.duties").length).toBe(1));
   expect(takesNoRoom(duties())).toBe(true);
 
-  const curate = root?.plugin({
+  const curate = root?.use({
     name: "curate-duties",
     inject: ["slots"],
     apply: (c: Context) =>

@@ -51,7 +51,7 @@ beforeEach(async () => {
   seen = [];
   dir = mkdtempSync(join(tmpdir(), "pol-svc-call-"));
   host = new Context();
-  await host.plugin(SvcRegistry);
+  await host.use(SvcRegistry);
   services = host.svc.services;
   services.load(CITY, note);
   const handler = createHandler({ storage: new Storage(dir), keys: staticKeys({ [ALICE]: [alice.pub] }), services });
@@ -62,10 +62,10 @@ beforeEach(async () => {
     if (new URL(request.url).pathname.startsWith("/.well-known/zu-svc")) seen.push(request.headers.get("authorization"));
     return handler(request);
   });
-  await device.plugin(KeyService, { sensitive: [] });
-  await device.plugin(LinkService, LINK);
-  await device.plugin(ServiceTable);
-  await device.plugin(HostLink, { origin: ORIGIN, city: CITY });
+  await device.use(KeyService, { sensitive: [] });
+  await device.use(LinkService, LINK);
+  await device.use(ServiceTable);
+  await device.use(HostLink, { origin: ORIGIN, city: CITY });
 });
 
 afterEach(async () => {
@@ -81,7 +81,7 @@ function bundle(inject: string, apply: string): string {
 async function run(name: string, source: string): Promise<unknown[]> {
   const results: unknown[] = [];
   const plugin = loadInCompartment(name, source, { shared: { "test-out": (value: unknown) => results.push(value) } });
-  await device.plugin(plugin);
+  await device.use(plugin);
   return results;
 }
 

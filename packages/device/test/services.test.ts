@@ -19,7 +19,7 @@ let device: Context;
 let log: string[];
 
 function offer(s: Source) {
-  return device.plugin({
+  return device.use({
     name: `offer-${s.id}`,
     inject: ["services"],
     apply(ctx: Context) {
@@ -31,8 +31,8 @@ function offer(s: Source) {
 beforeEach(async () => {
   log = [];
   device = new Context();
-  await device.plugin(ServiceTable);
-  await device.plugin({
+  await device.use(ServiceTable);
+  await device.use({
     name: "minutes",
     inject: ["svc.llm"],
     async apply(ctx: Context) {
@@ -128,7 +128,7 @@ test("one source cannot offer the same service twice", async () => {
   const s = source("city", "city");
   await offer(s);
   const again = Promise.resolve().then(() =>
-    device.plugin({
+    device.use({
       name: "again",
       inject: ["services"],
       apply(ctx: Context) {
@@ -192,7 +192,7 @@ test("checkedCall passes on what a source without its description, or a call it 
 
 test("the table's svc.<name> checks the output of its source", async () => {
   const got: unknown[] = [];
-  await device.plugin({
+  await device.use({
     name: "offer-echo",
     inject: ["services"],
     apply(ctx: Context) {
@@ -200,7 +200,7 @@ test("the table's svc.<name> checks the output of its source", async () => {
     },
   });
   await device.services.settled();
-  await device.plugin({
+  await device.use({
     name: "uses-echo",
     inject: ["svc.echo"],
     async apply(ctx: Context) {

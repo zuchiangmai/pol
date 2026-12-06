@@ -84,12 +84,12 @@ async function up(model: HallModel) {
   await applyLanguages(["en"]);
   root = new Context();
   root.provide("keys", { did: () => data.ME });
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root);
-  await root.plugin(client);
-  const provider = root.plugin({ name: "app-hall", apply: (ctx: Context) => void ctx.provide("model.hall", model) });
+  await root.use(client);
+  const provider = root.use({ name: "app-hall", apply: (ctx: Context) => void ctx.provide("model.hall", model) });
   await provider;
   return { frame, provider };
 }
@@ -119,7 +119,7 @@ test("the plugin comes up with 设置's model, draws 设置 in main in the perso
 
 test("a section another plugin puts into hall.section is drawn in the side list and as the section shown", async () => {
   const { frame } = await up(modelOf().model);
-  const section = root.plugin(SECTION);
+  const section = root.use(SECTION);
   await section;
   const { box } = frame;
   frame.open("app-hall", "services");

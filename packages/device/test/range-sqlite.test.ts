@@ -84,7 +84,7 @@ describe("Device winning `current` range scan and SqliteRecordDb", () => {
     const dev1 = new Context();
     dev1.on("store/is-key", async () => true);
     dev1.on("store/db", () => sqlite);
-    await dev1.plugin(RecordClient, { ...STORE, name: "sqlite-test" });
+    await dev1.use(RecordClient, { ...STORE, name: "sqlite-test" });
     await dev1.store.acceptAll(arrivals([e1, e1Next, e2, delBase, delTomb]));
 
     expect(sqlite.queryCurrent({ to: CITY, type: "ev/*" }).map((r) => [r.key, r.at])).toEqual([
@@ -99,7 +99,7 @@ describe("Device winning `current` range scan and SqliteRecordDb", () => {
     const dev2 = new Context();
     dev2.on("store/is-key", async () => true);
     dev2.on("store/db", () => sqlite);
-    await dev2.plugin(RecordClient, { ...STORE, name: "sqlite-test" });
+    await dev2.use(RecordClient, { ...STORE, name: "sqlite-test" });
     try {
       expect(dev2.store.sets()).toEqual([
         { id: `|${CITY}|ev/*|100|200`, to: CITY, type: "ev/*", since: 100, until: 200, syncedAt: 999, usedAt: expect.any(Number) },
@@ -132,8 +132,8 @@ describe("Device winning `current` range scan and SqliteRecordDb", () => {
     const writer = new Context();
     writer.on("store/is-key", async () => true);
     writer.on("store/db", () => sqlite);
-    await writer.plugin(KeyService, { sensitive: [] });
-    await writer.plugin(RecordClient, { ...STORE, name: "scale" });
+    await writer.use(KeyService, { sensitive: [] });
+    await writer.use(RecordClient, { ...STORE, name: "scale" });
     writer.keys.load({ did: ALICE, signer: alice });
 
     for (let i = 0; i < seeded.length; i += 250) {
@@ -152,8 +152,8 @@ describe("Device winning `current` range scan and SqliteRecordDb", () => {
     const cold = new Context();
     cold.on("store/is-key", async () => true);
     cold.on("store/db", () => sqlite);
-    await cold.plugin(KeyService, { sensitive: [] });
-    await cold.plugin(RecordClient, { ...STORE, name: "scale" });
+    await cold.use(KeyService, { sensitive: [] });
+    await cold.use(RecordClient, { ...STORE, name: "scale" });
     cold.keys.load({ did: ALICE, signer: alice });
 
     try {
@@ -255,10 +255,10 @@ describe("Device winning `current` range scan and SqliteRecordDb", () => {
     const dev1 = new Context();
     dev1.on("store/is-key", async () => true);
     dev1.on("store/db", () => sqlite);
-    await dev1.plugin(ClockService);
+    await dev1.use(ClockService);
     const base = dev1.clock.now();
     dev1.clock.advanceTo(base);
-    await dev1.plugin(RecordClient, { ...STORE, name: "sqlite-heldback" });
+    await dev1.use(RecordClient, { ...STORE, name: "sqlite-heldback" });
 
     const future = await make(bob, { by: BOB, type: EVENT, key: "future-ev", at: base + 360_000, to: CITY }, { title: "scheduled" });
     await dev1.store.acceptAll(arrivals([future]));
@@ -268,10 +268,10 @@ describe("Device winning `current` range scan and SqliteRecordDb", () => {
     const dev2 = new Context();
     dev2.on("store/is-key", async () => true);
     dev2.on("store/db", () => sqlite);
-    await dev2.plugin(ClockService);
+    await dev2.use(ClockService);
     dev2.clock.advanceTo(base);
-    await dev2.plugin(RecordClient, { ...STORE, name: "sqlite-heldback" });
-    await dev2.plugin(ProjectionService, { settleMs: 0 });
+    await dev2.use(RecordClient, { ...STORE, name: "sqlite-heldback" });
+    await dev2.use(ProjectionService, { settleMs: 0 });
 
     try {
       const unit = keyedUnit({

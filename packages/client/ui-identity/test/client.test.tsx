@@ -78,9 +78,9 @@ async function page(over: { upgrade?: boolean; keyring?: KeyringKv; onUpgradeKee
     const kv = over.keyring;
     root.on("identity/keyring", () => kv);
   }
-  await root.plugin(ViewService);
-  await root.plugin(renderer);
-  await root.plugin(locale);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
   const frame = await framed(root, { city: CITY, label: "测试城" });
   root.layout.page({ key: "shell.home", exact: ["/"], title: () => undefined });
   root.slots.register({ name: "main", key: "shell.home" }, () => createElement("div", { id: "desk" }, "桌面"));
@@ -104,7 +104,7 @@ async function page(over: { upgrade?: boolean; keyring?: KeyringKv; onUpgradeKee
         renderSlot("hall.section", { section: "me", place: "pane", sub: "", home: "/settings/hall" }),
       )) as never,
   );
-  const row = root.plugin(client, { directory: "https://directory.test", dev: false, host: "https://city.test" });
+  const row = root.use(client, { directory: "https://directory.test", dev: false, host: "https://city.test" });
   await row;
   const activeRoot = root;
   const identity = (): UiIdentityService => activeRoot.uiIdentity;

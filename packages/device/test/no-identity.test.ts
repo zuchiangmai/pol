@@ -6,14 +6,14 @@ import { STORE } from "./rig.ts";
 async function visitor(): Promise<Context> {
   const device = new Context();
   device.on("store/db", () => new MemoryDb());
-  await device.plugin(KeyService, { sensitive: [] });
-  await device.plugin(RecordClient, STORE);
+  await device.use(KeyService, { sensitive: [] });
+  await device.use(RecordClient, STORE);
   return device;
 }
 
 async function note(device: Context): Promise<RecordError> {
   let out!: Promise<unknown>;
-  await device.intercept("keys", { types: ["note"] }).plugin({
+  await device.intercept("keys", { types: ["note"] }).use({
     name: "tester",
     inject: ["store"],
     apply(ctx: Context) {
