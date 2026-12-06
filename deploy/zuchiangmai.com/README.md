@@ -36,6 +36,8 @@ Production deployment for `pol` on https://zuchiangmai.com (VM: `sibian-os.exe.x
 
 Inspect status: `sudo cat /srv/pol-snapshots/last.json /srv/pol-snapshots/pushed.json` and `systemctl list-timers pol-backup.timer`.
 
+To enable offsite mirroring: generate an SSH key for `SERVICE_USER` (`sudo -u <SERVICE_USER> ssh-keygen -t ed25519 -N "" -f ~<SERVICE_USER>/.ssh/id_ed25519`), authorize it and populate `known_hosts` (`sudo -u <SERVICE_USER> ssh <user@host> true`), then set `BACKUP_OFFSITE=<user@host>:<path>/` in `~/.config/pol/zuchiangmai.com.env`.
+
 To restore:
 ```sh
 sudo systemctl stop pol

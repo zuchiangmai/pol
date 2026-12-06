@@ -62,3 +62,21 @@ node "$tool" restore "$snapshot" <empty-dir>
 ```
 
 Re-install `/usr/local/lib/pol-preview/data-backup.mts` from `/srv/pol/scripts/data-backup.ts` whenever `data-backup.ts` changes.
+
+## Rebuilding the Preview VM
+
+1. **Runner account & sudoers**:
+   ```sh
+   sudo useradd --system --user-group --create-home --home-dir /var/lib/pol-deploy --shell /usr/sbin/nologin pol-deploy
+   sudo install -d -o pol-deploy -g pol-deploy -m 0755 /srv/pol-releases
+   sudo install -d -o exedev -g exedev -m 0755 /srv/pol-data /srv/pol-backups
+   ```
+   From a reviewed `main` checkout on a laptop, run `deploy/polis.exe.xyz/runner-setup.sh sudoers`. Register the GitHub Actions runner under `/var/lib/pol-deploy/actions-runner` as `pol-deploy` with `--name polis --labels polis-preview --no-default-labels --replace`, then `sudo ./svc.sh install pol-deploy && sudo ./svc.sh start`.
+2. **Backup timer**:
+   ```sh
+   sudo install -d -o root -g root -m 0755 /usr/local/lib/pol-preview
+   sudo install -m 0644 /srv/pol/scripts/data-backup.ts /usr/local/lib/pol-preview/data-backup.mts
+   sudo cp /srv/pol/deploy/polis.exe.xyz/pol-backup.{service,timer} /etc/systemd/system/
+   sudo systemctl daemon-reload && sudo systemctl enable --now pol-backup.timer
+   ```
+

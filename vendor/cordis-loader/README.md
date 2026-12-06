@@ -15,7 +15,7 @@ Loader for `pol`: turns configuration rows into a live plugin tree. Vendored per
 ## Local Patches
 
 - **V1**: Upstream depends on `cosmokit`, which is not installed here. `src/cosmokit.ts` extracts the functions (`isNullable`, `isNonNullable`, `defineProperty`, `valueMap`, `deepEqual`) and two types used by the loader from `cosmokit` 1.8.1's published `lib/`. Other files under `src/` only repoint their imports to the local file.
-- **V2**: Configuration never executes code. `src/config/utils.ts` removes the `new Function` wrapper during module loading and expression stack tracing; `evaluate()` always throws, and `isJsExpr()` always returns `false`. As a result, `{ __jsExpr }` is treated as plain data and `disabled` only accepts booleans. Some layers of `pol`'s configuration come from untrusted or external sources (see `ARCHITECTURE.md`, "Boot, bundles, and profiles").
+- **V2**: Configuration never executes code. `src/config/utils.ts` removes the `new Function` wrapper during module loading and expression stack tracing; `evaluate()` always throws, and `isJsExpr()` always returns `false`. As a result, `{ __jsExpr }` is treated as plain data and `disabled` only accepts booleans, since some layers of `pol`'s configuration come from untrusted or external sources.
 - **V3**: Loading the loader itself imports no Node built-in modules, allowing it to run in the browser. `src/builtin.ts` fetches `node:module` and `node:url` at runtime via `process.getBuiltinModule`; `index.ts` checks whether `process` exists before reading it; `resolve.ts` uses dynamic `import()` only on the Node resolution path.
 
 ## How `pol` Uses It
