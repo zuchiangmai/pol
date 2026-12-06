@@ -4,7 +4,7 @@ import type { Exhibit, Garden, GardenView, HostedEventItem, Published, Shown, Tr
 import type { FeaturedRecord } from "./records.ts";
 import type { Person } from "./units.ts";
 
-export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "garden" | "data" | "random" | "files", "svc.link" | "svc.ai">;
+export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "garden" | "data" | "random" | "files", "svc.link" | "svc.ai" | "svc.agent">;
 
 export const DRAFT = "garden/draft";
 export const STUDIO = "garden/studio";

@@ -988,5 +988,9 @@
  },
  "who": {
   "0oy2uhg6a4c": "Everyone in the city, reserved visas and hosted data"
+ },
+ "agent": {
+  "1fpg1yn0lr8": "Assistant",
+  "15xqf3zcm8s": "Asynchronous cloud assistant: search city records, approve drafts, steer mid-run, and run code sandboxes"
  }
 }
