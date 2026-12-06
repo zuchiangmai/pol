@@ -41,6 +41,7 @@ function modelOf() {
       throw new Error("Only coordinators can change the city profile.");
     },
     vote: done,
+    remove: done,
     resign: done,
     edit: done,
     setAdmit: done,

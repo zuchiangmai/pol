@@ -11,6 +11,7 @@
     "@pol/app-kit": "*",
     "@pol/contract": "*",
     "@pol/device": "*",
+    "@pol/zu": "*",
     "cordis": "*"
   }
 }

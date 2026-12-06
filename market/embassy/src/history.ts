@@ -20,6 +20,7 @@ interface Changed {
 
 interface Counted {
   readonly id: string;
+  readonly kind: "coordinator" | "resident";
   readonly by: string;
   readonly at: number;
   readonly who: string;
@@ -37,8 +38,8 @@ export interface History {
   readonly counted: readonly Counted[];
   /** Proposals that passed, by the CID of the vote that opened them. */
   readonly passed: ReadonlySet<string>;
-  /** Residents who left on their own: [record, who, at]. */
-  readonly left: readonly { readonly id: string; readonly who: string; readonly at: number }[];
+  /** Residents who left, on their own or voted out (`voted`): [record, who, at]. */
+  readonly left: readonly { readonly id: string; readonly who: string; readonly at: number; readonly voted: boolean }[];
 }
 
 const ROLES: readonly Role[] = ["coordinator", "curator", "inviter"];
@@ -54,7 +55,7 @@ export function historyOf(city: string, chain: readonly GovernanceRecord[], invi
   const changed: Changed[] = [];
   const counted: Counted[] = [];
   const passed = new Set<string>();
-  const left: { id: string; who: string; at: number }[] = [];
+  const left: { id: string; who: string; at: number; voted: boolean }[] = [];
 
   const holds = (did: string, role: Role): boolean => roles.get(did)?.has(role) ?? false;
   const grant = (did: string, role: Role, id: string, by: string, at: number): void => {
@@ -73,6 +74,13 @@ export function historyOf(city: string, chain: readonly GovernanceRecord[], invi
     residents.add(who);
   };
   const coordinators = (): number => [...roles.values()].filter((held) => held.has("coordinator")).length;
+  const leave = (who: string, id: string, by: string, at: number, voted: boolean): void => {
+    if (residents.delete(who)) left.push({ id, who, at, voted });
+    for (const role of ROLES) revoke(who, role, id, by, at);
+    roles.delete(who);
+    proposals.delete(`resident\u0000${who}\u0000false`);
+    for (const [cid, did] of joinsByCid) if (did === who) joinsByCid.delete(cid);
+  };
   const invitationFor = (code: Uint8Array, prev: ReadonlySet<string>): Invitation | undefined => {
     const hash = sha256(code);
     return invitations.find((inv) => {
@@ -81,6 +89,33 @@ export function historyOf(city: string, chain: readonly GovernanceRecord[], invi
       return holds(inv.header.by, "inviter") || holds(inv.header.by, "coordinator");
     });
   };
+
+  function vote(kind: Counted["kind"], who: string, ok: boolean, id: string, by: string, at: number): void {
+    const key = `${kind}\u0000${who}\u0000${ok}`;
+    let proposal = proposals.get(key);
+    if (proposal && at > proposal.at + PROPOSAL_MS) {
+      proposals.delete(key);
+      proposal = undefined;
+    }
+    let opened = false;
+    if (!proposal) {
+      const n = coordinators() - (kind === "resident" && holds(who, "coordinator") ? 1 : 0);
+      proposal = { cid: id, by, at, n, votes: new Set([by]) };
+      proposals.set(key, proposal);
+      opened = true;
+    } else if (!proposal.votes.has(by)) {
+      proposal.votes.add(by);
+    } else {
+      return;
+    }
+    counted.push({ id, kind, by, at, who, ok, proposal: proposal.cid, opened });
+    if (proposal.votes.size < Math.floor(proposal.n / 2) + 1) return;
+    passed.add(proposal.cid);
+    proposals.delete(key);
+    if (kind === "resident") leave(who, id, proposal.by, at, true);
+    else if (ok) grant(who, "coordinator", id, proposal.by, at);
+    else revoke(who, "coordinator", id, proposal.by, at);
+  }
 
   for (const record of chain) {
     const { header, body } = record;
@@ -110,12 +145,12 @@ export function historyOf(city: string, chain: readonly GovernanceRecord[], invi
           admit(by, id, id, cid, at, cid);
         }
       } else if (by === body.who) {
-        if (residents.delete(by)) left.push({ id, who: by, at });
-        for (const role of ROLES) revoke(by, role, id, by, at);
-        roles.delete(by);
+        leave(by, id, by, at, false);
       } else if (body.ok && holds(by, "coordinator")) {
         const join = joinListed(prev, body.who);
         if (join !== undefined) admit(body.who, join, id, by, at);
+      } else if (!body.ok && holds(by, "coordinator") && residents.has(body.who)) {
+        vote("resident", body.who, false, id, by, at);
       }
       continue;
     }
@@ -132,29 +167,7 @@ export function historyOf(city: string, chain: readonly GovernanceRecord[], invi
       continue;
     }
 
-    const key = `${body.who}\u0000${body.ok}`;
-    let proposal = proposals.get(key);
-    if (proposal && at > proposal.at + PROPOSAL_MS) {
-      proposals.delete(key);
-      proposal = undefined;
-    }
-    let opened = false;
-    if (!proposal) {
-      proposal = { cid: id, by, at, n: coordinators(), votes: new Set([by]) };
-      proposals.set(key, proposal);
-      opened = true;
-    } else if (!proposal.votes.has(by)) {
-      proposal.votes.add(by);
-    } else {
-      continue;
-    }
-    counted.push({ id, by, at, who: body.who, ok: body.ok, proposal: proposal.cid, opened });
-    if (proposal.votes.size >= Math.floor(proposal.n / 2) + 1) {
-      if (body.ok) grant(body.who, "coordinator", id, proposal.by, at);
-      else revoke(body.who, "coordinator", id, proposal.by, at);
-      passed.add(proposal.cid);
-      proposals.delete(key);
-    }
+    vote("coordinator", body.who, body.ok, id, by, at);
   }
 
   const same = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a.size === b.size && [...a].every((x) => b.has(x));

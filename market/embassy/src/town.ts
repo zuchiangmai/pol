@@ -61,16 +61,10 @@ export const holders = (town: Town, role: Role): string[] => [...town.state.role
 export const mayInvite = (town: Town, did: string): boolean =>
   hasRole(town.state, did, "inviter") || hasRole(town.state, did, "coordinator");
 
-/** The latest join of each person who is not a resident: what a coordinator may admit. */
+/** The join of each person who is not a resident, made since they last left: what a coordinator may admit. */
 export function waiting(town: Town): GovernanceRecord[] {
-  const latest = new Map<string, GovernanceRecord>();
-  for (const record of town.chain) {
-    const { header, body } = record;
-    if (!body || header.to !== town.did || body.kind !== "resident" || header.by !== body.who) continue;
-    if (body.ok) latest.set(body.who, record);
-    else latest.delete(body.who);
-  }
-  return [...latest.values()].filter((record) => !town.state.residents.has(record.header.by));
+  const ids = new Set([...town.state.waiting.values()].map(String));
+  return town.chain.filter((record) => ids.has(record.cid.toString()));
 }
 
 /** Proposals that have not passed and can still be voted for at `now` (rule 5: 14 days from the first vote). */
@@ -115,9 +109,19 @@ export const vote =
   (town, me, now) => {
     const fits = ok ? town.state.residents.has(who) && !hasRole(town.state, who, "coordinator") : hasRole(town.state, who, "coordinator");
     if (!coordinator(town, me) || who === me || !fits) return undefined;
-    const open = openProposals(town, now).find((p) => p.who === who && p.ok === ok);
+    const open = openProposals(town, now).find((p) => p.kind === "coordinator" && p.who === who && p.ok === ok);
     if (open?.votes.has(me)) return undefined;
     return { body: { who, kind: "coordinator", ok }, acts: open ? [open.cid] : [] };
+  };
+
+/** Rule 7: a coordinator's vote that another resident leave the city; it opens a proposal, or counts for the open one. */
+export const remove =
+  (who: string): Act =>
+  (town, me, now) => {
+    if (!coordinator(town, me) || who === me || !town.state.residents.has(who)) return undefined;
+    const open = openProposals(town, now).find((p) => p.kind === "resident" && p.who === who);
+    if (open?.votes.has(me)) return undefined;
+    return { body: { who, kind: "resident", ok: false }, acts: open ? [open.cid] : [] };
   };
 
 /** Rule 6: anyone gives up an office they hold. */

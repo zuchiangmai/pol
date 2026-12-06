@@ -208,6 +208,7 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
   const kids = tree.kids.get(p.id) ?? [];
   const total = branchSize(tree, p.id);
   const coordMotion = motionsOf(c).find((m) => m.kind === "coord" && m.who === p.id);
+  const removal = motionsOf(c).find((m) => m.kind === "remove" && m.who === p.id);
   return (
     <aside className="em-card em-detail">
       <div className="em-dtop">
@@ -245,7 +246,7 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
           <span className="mono">{acct(p.id)}</span>
         </span>
       </div>
-      {roles(t, p).length || coordMotion ? (
+      {roles(t, p).length || coordMotion || removal ? (
         <div className="em-rolelinks">
           {p.role === "coord" ? (
             <a className="em-tag solid" href={`${base}/coords`}>
@@ -265,6 +266,11 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
           {coordMotion ? (
             <a className="em-tag seal" href={`${base}/council`}>
               {coordMotion.on ? t("Nominated as coordinator · vote open") : t("Stepping down · vote open")}
+            </a>
+          ) : null}
+          {removal ? (
+            <a className="em-tag seal" href={`${base}/council`}>
+              {t("Removal · vote open", { $ctx: "Resident tag: coordinators are voting on removing this person from the city" })}
             </a>
           ) : null}
         </div>
@@ -336,6 +342,11 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
           {p.admit ? (
             <button type="button" className="em-b" onClick={run(() => props.visa(p.id))}>
               {t("Visa code")}
+            </button>
+          ) : null}
+          {steward && !removal?.votes.has(desk.me) ? (
+            <button type="button" className="em-b ghost" onClick={() => open({ kind: "removeResident", who: p.id })}>
+              {t("Remove from City", { $ctx: "Button: a coordinator proposes or confirms that this resident leave the city" })}
             </button>
           ) : null}
           {steward ? (

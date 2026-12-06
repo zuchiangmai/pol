@@ -220,6 +220,33 @@ test("a resident takes a name; the host answers for it and refuses it to anyone 
   expect(await garden?.mine()).toMatchObject({ name: "guest", resident: false, quota: 10_000_000 });
 });
 
+test("a person who leaves the city lets go of their name; someone else may take it", async () => {
+  await start({ domain: "city.test" });
+  const ada = await person();
+  await signIn(ada);
+  await take("ada");
+  const garden = device.ctx.get("garden");
+  expect(await garden?.find("ada")).toBe(ada.did);
+  await granted([ROLE_TYPE], async (s) => {
+    const latest = (await readCity(s, city)).chain.at(-1)?.cid;
+    return s.write({
+      type: ROLE_TYPE,
+      key: "leave",
+      to: city,
+      body: { who: ada.did, kind: "resident", ok: false },
+      prev: latest ? [latest] : [],
+    });
+  });
+  await vi.waitFor(() => expect(host.ctx.get("did")?.handles.get("ada.city.test")).toBeUndefined());
+  expect(await garden?.find("ada")).toBeUndefined();
+
+  const bob = await person();
+  await signIn(bob);
+  await take("ada");
+  expect(await garden?.find("ada")).toBe(bob.did);
+  expect(host.ctx.get("did")?.handles.get("ada.city.test")).toBe(bob.did);
+});
+
 test("a person over their quota has their next record refused, and can still remove", async () => {
   await start({ quota: 1, guestQuota: 1_000_000 });
   const ada = await person();

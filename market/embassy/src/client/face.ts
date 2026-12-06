@@ -54,6 +54,7 @@ export interface EmbassyFace {
   readonly admit: EmbassyModel["admit"];
   readonly appoint: EmbassyModel["appoint"];
   readonly vote: EmbassyModel["vote"];
+  readonly remove: EmbassyModel["remove"];
   readonly resign: EmbassyModel["resign"];
   readonly edit: EmbassyModel["edit"];
   readonly setAdmit: EmbassyModel["setAdmit"];

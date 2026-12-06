@@ -124,10 +124,10 @@ export function cityOf(
   const coords = new Set(holders(town, "coordinator"));
   const openers = new Map(town.chain.map((r) => [r.cid.toString(), r.header.by]));
   const motions: EmbassyMotion[] = openProposals(town, now)
-    .filter((p) => p.ok !== coords.has(p.who))
+    .filter((p) => (p.kind === "resident" ? town.state.residents.has(p.who) : p.ok !== coords.has(p.who)))
     .map((p) => ({
       id: p.cid.toString(),
-      kind: "coord",
+      kind: p.kind === "resident" ? "remove" : "coord",
       who: p.who,
       on: p.ok,
       by: openers.get(p.cid.toString()) ?? "",
@@ -187,7 +187,7 @@ function logOf(
     if (a.invite !== undefined) out.push({ id: a.id, type: "polis/admit", at: a.at, by: a.who, kind: "gate", via: "link" });
     else out.push({ id: a.id, type: "polis/admit", at: a.at, by: a.by, kind: "gate", who: a.who });
   }
-  for (const l of history.left) out.push({ id: `${l.id}~left`, type: "polis/leave", at: l.at, by: l.who, kind: "gate" });
+  for (const l of history.left) if (!l.voted) out.push({ id: `${l.id}~left`, type: "polis/leave", at: l.at, by: l.who, kind: "gate" });
   const settledBy = new Set(history.counted.map((c) => c.id));
   for (const c of history.changed) {
     if (c.role === "coordinator" && settledBy.has(c.id)) continue;
@@ -201,18 +201,11 @@ function logOf(
   for (const v of history.counted) {
     const live = open.has(v.proposal) || history.passed.has(v.proposal);
     if (!live) continue;
+    const type = v.kind === "resident" ? "polis/remove" : "polis/coord";
+    const kind = v.kind === "resident" ? "gate" : "coord";
     const entry: LogEntry = v.opened
-      ? {
-          id: v.id,
-          type: "polis/coord",
-          at: v.at,
-          by: v.by,
-          kind: "coord",
-          who: v.who,
-          on: v.ok,
-          ...(open.has(v.proposal) ? { pending: true } : {}),
-        }
-      : { id: v.id, type: "polis/coord", at: v.at, by: v.by, kind: "coord", who: v.who, on: v.ok, approve: true };
+      ? { id: v.id, type, at: v.at, by: v.by, kind, who: v.who, on: v.ok, ...(open.has(v.proposal) ? { pending: true } : {}) }
+      : { id: v.id, type, at: v.at, by: v.by, kind, who: v.who, on: v.ok, approve: true };
     out.push(entry);
   }
   for (const inv of invites) {

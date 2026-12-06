@@ -202,6 +202,8 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
     await click((await sheet()).querySelector(`[data-who="${data.EVE}"]`));
   },
   "sheet-rekey-for": async () => click(button(await open({ sub: `${data.CITY}/people/${data.EVE}` }), ".em-actions button", "更换身份")),
+  "sheet-remove-resident": async () =>
+    click(button(await open({ sub: `${data.CITY}/people/${data.EVE}` }), ".em-actions button", "移出本城")),
   "sheet-quota-limit": async () =>
     click((await open({ sub: `${data.CITY}/quota` })).querySelector('table [data-meter="ai.tokens"] button')),
   "sheet-quota-grant": async () => {
