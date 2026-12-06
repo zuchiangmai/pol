@@ -3,6 +3,7 @@ import type { EntryProps, Source } from "@pol/ui";
 import type {} from "@pol/ui-city";
 import type { RefObject } from "react";
 import type { Embassy, EmbassyCity, EmbassyModel, EmbassyPlaces, EmbassySocialAuthOut, SocialPlatform } from "../model.ts";
+import type { EmbassyQuota } from "../quota.ts";
 import type { Open } from "./sheets.tsx";
 import type { EmbassyStoreProps } from "./store.ts";
 
@@ -43,6 +44,8 @@ export interface EmbassyFace {
     readonly switching: Source<ReadonlySet<string>>;
     /** One-time social OAuth callback state read from the URL query string. */
     readonly socialReturn: Source<EmbassySocialReturn | null>;
+    /** What the host said last about the city's quotas. */
+    readonly quota: Source<EmbassyQuota>;
   };
 
   readonly invite: EmbassyModel["invite"];
@@ -79,6 +82,12 @@ export interface EmbassyFace {
   readonly rename: EmbassyModel["rename"];
   readonly rekey: EmbassyModel["rekey"];
   readonly visa: EmbassyModel["visa"];
+  readonly readQuota: EmbassyModel["readQuota"];
+  readonly readQuotaPerson: EmbassyModel["readQuotaPerson"];
+  readonly setQuotaLimit: EmbassyModel["setQuotaLimit"];
+  readonly resetQuota: EmbassyModel["resetQuota"];
+  readonly grantQuota: EmbassyModel["grantQuota"];
+  readonly revokeQuota: EmbassyModel["revokeQuota"];
   /** Asks the host to test one of the city's keys now; `probing` holds its kind meanwhile. */
   probeKey(kind: string): Promise<void>;
   /** Turns one of the rows the operator offers on or off; `switching` holds its id meanwhile. */

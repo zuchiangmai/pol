@@ -19,6 +19,7 @@ import type { EmbassyProps, Names, T } from "./face.ts";
 import { peopleOf, personOf } from "./lib/people.ts";
 import { APPROVE_DAYS, FOREVER, isSteward, linkLive, motionsOf, need, REASON_MAX, stewardsOf } from "./lib/polis.ts";
 import { APP_KEYS, acct, CITY_SVC, Face, KEYS, roles, SOCIAL_NAMES, SOCIAL_ORDER, viaLine } from "./parts.tsx";
+import { QuotaGrantSheet, QuotaLimitSheet } from "./quota.tsx";
 import { freeAccounts } from "./social.tsx";
 
 /** A sheet the page has open, and what it is about. */
@@ -47,7 +48,9 @@ export type Open =
   | { readonly kind: "grant"; readonly role: "curator" | "inviter"; readonly who: string }
   | { readonly kind: "decline"; readonly join: EmbassyRecord; readonly reasons: readonly string[] }
   | { readonly kind: "rekeyFor"; readonly from: string }
-  | { readonly kind: "rekey"; readonly from: string; readonly join: EmbassyRecord };
+  | { readonly kind: "rekey"; readonly from: string; readonly join: EmbassyRecord }
+  | { readonly kind: "quotaLimit"; readonly meter: string }
+  | { readonly kind: "quotaGrant"; readonly did: string };
 
 interface SheetProps {
   readonly props: EmbassyProps;
@@ -1629,5 +1632,9 @@ export function Sheets({ sheet, state, ...s }: SheetProps & { readonly sheet: Op
       return <RekeyForSheet {...s} from={sheet.from} />;
     case "rekey":
       return <RekeySheet key={`${sheet.from}${sheet.join.id}`} {...s} from={sheet.from} join={sheet.join} />;
+    case "quotaLimit":
+      return <QuotaLimitSheet key={sheet.meter} props={s.props} t={s.t} close={s.close} meter={sheet.meter} />;
+    case "quotaGrant":
+      return <QuotaGrantSheet key={sheet.did} props={s.props} t={s.t} close={s.close} did={sheet.did} names={s.names} />;
   }
 }
