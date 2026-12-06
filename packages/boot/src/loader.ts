@@ -355,20 +355,24 @@ export class PolLoader implements SpecHost {
     await drainSpec(entry.spec);
   }
 
-  /** Removes row `id` from its owning group and begins unloading its subtree. */
+  /** Removes row `id` from its owning group and waits until its subtree finishes unloading. */
   remove(id: string): Promise<void> {
     const entry = this.resolve(id);
     const parentGroup = entry.spec.ctx.fiber.parent[Group.key];
     if (!parentGroup) throw new Error(`entry ${id} has no owning group`);
+    const inner = entry.innerFiber;
+    const outer = entry.outerFiber;
     this.unregisterSubtree(entry.spec);
-    const unload = entry.spec.ctx.fiber.then(ignore, ignore);
-    this.detaching.add(unload);
-    void unload.finally(() => this.detaching.delete(unload));
     const next = this.rowsOfGroup(parentGroup).filter((item) => item.id !== id);
     this.groupRows.set(parentGroup, next);
-    return this.pushGroupUpdate(parentGroup, next)
-      .then(() => unload)
-      .catch(() => undefined);
+    const unload = this.pushGroupUpdate(parentGroup, next)
+      .then(() => parentGroup.ctx.fiber.then(ignore, ignore))
+      .then(() => drainSpec(entry.spec))
+      .then(() => Promise.all([entry.spec.ctx.fiber.then(ignore, ignore), outer?.then(ignore, ignore), inner?.then(ignore, ignore)]))
+      .then(ignore, ignore);
+    this.detaching.add(unload);
+    void unload.finally(() => this.detaching.delete(unload));
+    return unload;
   }
 
   /** Waits until all pending group reconciliations, spec imports, transitions, and unloads have settled. */

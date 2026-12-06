@@ -1334,11 +1334,8 @@ export class AppsService extends Service {
     const loader = this.loader;
     if (!loader) return Promise.all(unloading).then(() => undefined);
     for (const row of [rowId(id), clientRowId(id)]) {
-      const entry = loader.store[row];
-      if (!entry) continue;
-      const fiber = entry.outerFiber ?? entry.innerFiber;
-      loader.remove(row);
-      if (fiber) unloading.push(fiber.await().catch(() => undefined));
+      if (!loader.store[row]) continue;
+      unloading.push(loader.remove(row).catch(() => undefined));
     }
     return Promise.all(unloading).then(() => undefined);
   }
