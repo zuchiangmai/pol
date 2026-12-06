@@ -22,7 +22,7 @@ Keep it in the device's own storage. It never goes into the health database, a b
 - Turning counting off forgets `pending`.
 - Checks from several tabs or windows go through one lock (`physimind:count`), so a day is sent once.
 - Before sending days that waited, wait a random 0–60 s.
-- Send only from the production app. Preview, local and test builds never send.
+- Send only from the production app and the preview site. Local and test builds never send.
 - When storage doesn't last past the session, don't send.
 
 ## What to send
