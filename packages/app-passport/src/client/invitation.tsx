@@ -393,7 +393,7 @@ export function InvitationView({
       {!wide ? <p className="inv-mobile-greet">{t("Welcome, {name}", { name: firstName })}</p> : null}
       {holder.did !== undefined && authMode !== "signin" ? (
         <>
-          <p className="pf-k">{t("Passport")}</p>
+          <p className="pf-k">{words.passport("Passport")}</p>
           <div className="inv-holder-chip">
             <span className="inv-holder-sigil">
               <Contents>
