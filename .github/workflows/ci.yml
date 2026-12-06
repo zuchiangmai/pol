@@ -20,7 +20,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# On a pull request, `Gates` and `Tests (1..6/6)` start together at second zero on 4-vCPU ARM64 runners, and `Verify`
+# On a pull request, `Gates` and `Tests (1..8/8)` start together at second zero on 4-vCPU ARM64 runners, and `Verify`
 # is the one required status check that says whether all of them passed.
 #
 # On a push to main, `Already verified` asks first (~8s) whether the commit's exact tree already passed `Verify` on its
@@ -62,23 +62,29 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          # Full history keeps origin/main available for ratchet and commit checks.
           fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-          cache: npm
+
+      - name: Cache node_modules
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: pol-nm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'packages/client/*/package.json', 'market/*/package.json', 'vendor/*/package.json') }}
 
       - name: Install dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
         run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Run the gates that need no tests
         run: npm run verify:static
 
   tests:
-    name: Tests (${{ matrix.part }}/6)
+    name: Tests (${{ matrix.part }}/8)
     needs: already
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || (needs.already.result == 'success' && needs.already.outputs.verified != 'true')) }}
     runs-on: ubuntu-24.04-arm
@@ -86,7 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6]
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -97,13 +103,20 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-          cache: npm
+
+      - name: Cache node_modules
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: pol-nm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'packages/client/*/package.json', 'market/*/package.json', 'vendor/*/package.json') }}
 
       - name: Install dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
         run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Run this part of the tests
-        run: npx vitest run --shard=${{ matrix.part }}/6
+        run: npx vitest run --shard=${{ matrix.part }}/8
 
   verify:
     name: Verify
@@ -141,10 +154,17 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-          cache: npm
+
+      - name: Cache node_modules
+        id: deps
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: pol-nm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'packages/client/*/package.json', 'market/*/package.json', 'vendor/*/package.json') }}
 
       - name: Install dependencies
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
         run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Build the preview's release
