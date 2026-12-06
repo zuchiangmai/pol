@@ -359,6 +359,57 @@ async function cases(): Promise<Case[]> {
 
   {
     const c = make(
+      "a removal by 2 of 3",
+      "Coordinators vote a resident out with kind resident and ok false; it passes as a coordinator's appointment does. A resident's vote does not count. Leaving ends every role.",
+    );
+    for (const who of ["a", "b", "d", "e", "g"] as const) await c.resident(who);
+    for (const who of ["a", "b", "d"] as const) await c.appoint("city", who, "coordinator");
+    await c.appoint("a", "g", "curator");
+    const opened = await c.appoint("a", "g", "resident", false);
+    c.fact("g", "resident", opened.header.at as number, true);
+    const byResident = await c.appoint("e", "g", "resident", false);
+    c.fact("g", "resident", byResident.header.at as number, true);
+    const passed = await c.appoint("b", "g", "resident", false);
+    c.change("g", "resident", passed, false);
+    c.change("g", "curator", passed, false);
+  }
+
+  {
+    const c = make(
+      "removing a coordinator",
+      "n does not count the person being removed: of two coordinators, one vote removes the other. A dismissal opened about them stays a separate proposal.",
+    );
+    for (const who of ["a", "b"] as const) await c.resident(who);
+    for (const who of ["a", "b"] as const) await c.appoint("city", who, "coordinator");
+    await c.resident("d");
+    await c.appoint("city", "d", "coordinator");
+    const dismissal = await c.appoint("a", "d", "coordinator", false);
+    c.fact("d", "coordinator", dismissal.header.at as number, true);
+    const removed = await c.appoint("b", "d", "resident", false);
+    c.fact("d", "resident", removed.header.at as number, true);
+    const passed = await c.appoint("a", "d", "resident", false);
+    c.change("d", "resident", passed, false);
+    c.change("d", "coordinator", passed, false);
+  }
+
+  {
+    const c = make(
+      "a removal closes when the person leaves",
+      "Leaving closes a removal about the person; after they join again, an earlier vote does not count, and a new vote opens a new proposal, left open.",
+    );
+    for (const who of ["a", "b", "d", "e"] as const) await c.resident(who);
+    for (const who of ["a", "b", "d"] as const) await c.appoint("city", who, "coordinator");
+    await c.appoint("a", "e", "resident", false);
+    const left = await c.role("e", roleBody("e", "resident", false));
+    c.change("e", "resident", left, false);
+    const back = await c.admit("a", "e", await c.join("e"));
+    c.change("e", "resident", back, true);
+    const vote = await c.appoint("b", "e", "resident", false);
+    c.fact("e", "resident", vote.header.at as number, true);
+  }
+
+  {
+    const c = make(
       "a proposal closes after 14 days",
       "A vote whose at is more than 14 days after the proposal's opens a new one instead; a vote exactly 14 days after still counts. One proposal is left open.",
     );

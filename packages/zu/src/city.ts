@@ -207,10 +207,12 @@ class ChainOrder<R extends ChainRecord> {
 export interface Proposal {
   /** The vote that opened it. */
   readonly cid: Cid;
+  /** What it is about: `who`'s coordinator role (rule 5), or `who` leaving the city (rule 7, `ok` false). */
+  readonly kind: "coordinator" | "resident";
   readonly who: string;
   readonly ok: boolean;
   readonly at: number;
-  /** Coordinators in office just before it opened. */
+  /** Coordinators in office just before it opened; for a removal, not counting `who`. */
   readonly n: number;
   readonly votes: ReadonlySet<string>;
 }
@@ -228,8 +230,10 @@ export function hasRole(state: CityState, did: string, role: Role): boolean {
 
 type MutableProposal = Omit<Proposal, "votes"> & { votes: Set<string> };
 
+const proposalKey = (kind: Proposal["kind"], who: string, ok: boolean): string => `${kind}\u0000${who}\u0000${ok}`;
+
 /**
- * A city's state worked out one governance record at a time, by the six rules
+ * A city's state worked out one governance record at a time, by the seven rules
  * of specs/city.md, in chain order. After each record it holds the state the
  * records so far produce, which is what judges the next one (rule 1); cityState
  * runs it over a whole chain. The sets it reads out change as records are applied.
@@ -284,10 +288,11 @@ export class CityFold {
           this.residents.add(by);
         }
       } else if (by === body.who) {
-        this.residents.delete(by);
-        this.roles.delete(by);
+        this.leave(by);
       } else if (body.ok && this.holds(by, "coordinator") && this.listsJoinOf(prev, body.who)) {
         this.residents.add(body.who);
+      } else if (!body.ok && this.holds(by, "coordinator") && this.residents.has(body.who)) {
+        this.vote(record, "resident", body.who, false, by, at);
       }
       return;
     }
@@ -304,25 +309,36 @@ export class CityFold {
       return;
     }
 
-    const key = `${body.who}\u0000${body.ok}`;
+    this.vote(record, "coordinator", body.who, body.ok, by, at);
+  }
+
+  private vote(record: GovernanceStep, kind: Proposal["kind"], who: string, ok: boolean, by: string, at: number): void {
+    const key = proposalKey(kind, who, ok);
     let proposal = this.proposals.get(key);
     if (proposal && at > proposal.at + PROPOSAL_MS) {
       this.proposals.delete(key);
       proposal = undefined;
     }
     if (!proposal) {
-      proposal = { cid: record.cid, who: body.who, ok: body.ok, at, n: this.coordinators(), votes: new Set([by]) };
+      const n = this.coordinators() - (kind === "resident" && this.holds(who, "coordinator") ? 1 : 0);
+      proposal = { cid: record.cid, kind, who, ok, at, n, votes: new Set([by]) };
       this.proposals.set(key, proposal);
     } else if (!proposal.votes.has(by)) {
       proposal.votes.add(by);
     } else {
       return;
     }
-    if (proposal.votes.size >= Math.floor(proposal.n / 2) + 1) {
-      if (body.ok) this.grant(body.who, "coordinator");
-      else this.revoke(body.who, "coordinator");
-      this.proposals.delete(key);
-    }
+    if (proposal.votes.size < Math.floor(proposal.n / 2) + 1) return;
+    this.proposals.delete(key);
+    if (kind === "resident") this.leave(who);
+    else if (ok) this.grant(who, "coordinator");
+    else this.revoke(who, "coordinator");
+  }
+
+  private leave(did: string): void {
+    this.residents.delete(did);
+    this.roles.delete(did);
+    this.proposals.delete(proposalKey("resident", did, false));
   }
 
   private grant(did: string, role: Role): void {
@@ -346,7 +362,7 @@ export class CityFold {
 }
 
 /**
- * Applies the six rules of specs/city.md, from the first record of the chain
+ * Applies the seven rules of specs/city.md, from the first record of the chain
  * to the last. `invitations` are the city/invite records current now; an
  * invitation counts once, for the first join that carries its secret.
  */

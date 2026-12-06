@@ -165,6 +165,84 @@ describe("roles", () => {
   });
 });
 
+async function withCoordinators(...also: string[]) {
+  const c = await withCoordinator();
+  for (const who of [ben, cai, dan]) {
+    const join = await c.add(who, { who, kind: "resident", ok: true });
+    await c.add(ana, { who, kind: "resident", ok: true }, [join]);
+  }
+  for (const who of also) await c.add(CITY, { who, kind: "coordinator", ok: true });
+  return c;
+}
+
+describe("removal", () => {
+  test("coordinators vote a resident out: 2 of 3, and leaving ends the person's roles", async () => {
+    const c = await withCoordinators(ben, cai);
+    await c.add(ana, { who: dan, kind: "curator", ok: true });
+    await c.add(ana, { who: dan, kind: "resident", ok: false });
+    let s = state(c.chain);
+    expect(s.residents.has(dan)).toBe(true);
+    expect(s.proposals).toMatchObject([{ kind: "resident", who: dan, ok: false, n: 3 }]);
+    await c.add(ben, { who: dan, kind: "resident", ok: false });
+    s = state(c.chain);
+    expect(s.residents.has(dan)).toBe(false);
+    expect(hasRole(s, dan, "curator")).toBe(false);
+    expect(s.proposals).toEqual([]);
+  });
+
+  test("removing a coordinator and dismissing them are separate proposals", async () => {
+    const c = await withCoordinators(ben, cai, dan);
+    await c.add(ana, { who: dan, kind: "coordinator", ok: false });
+    await c.add(ben, { who: dan, kind: "resident", ok: false });
+    const s = state(c.chain);
+    expect(s.residents.has(dan)).toBe(true);
+    expect(hasRole(s, dan, "coordinator")).toBe(true);
+    expect(s.proposals.map((p) => p.kind).sort()).toEqual(["coordinator", "resident"]);
+  });
+
+  test("n does not count the coordinator being removed", async () => {
+    const c = await withCoordinators(ben);
+    await c.add(ana, { who: ben, kind: "resident", ok: false });
+    const s = state(c.chain);
+    expect(s.residents.has(ben)).toBe(false);
+    expect(hasRole(s, ben, "coordinator")).toBe(false);
+  });
+
+  test("the city, a curator, or a vote about someone who is not a resident removes no one", async () => {
+    const c = await withCoordinators();
+    await c.add(ana, { who: ben, kind: "curator", ok: true });
+    await c.add(CITY, { who: dan, kind: "resident", ok: false });
+    await c.add(ben, { who: dan, kind: "resident", ok: false });
+    await c.add(ana, { who: "did:zu:ffffffffffffffffffffffff", kind: "resident", ok: false });
+    const s = state(c.chain);
+    expect(s.residents.has(dan)).toBe(true);
+    expect(s.proposals).toEqual([]);
+  });
+
+  test("a removal closes when the person leaves; an old vote does not count after they join again", async () => {
+    const c = await withCoordinators(ben, cai);
+    await c.add(ana, { who: dan, kind: "resident", ok: false });
+    await c.add(dan, { who: dan, kind: "resident", ok: false });
+    expect(state(c.chain).proposals).toEqual([]);
+    const join = await c.add(dan, { who: dan, kind: "resident", ok: true });
+    await c.add(ana, { who: dan, kind: "resident", ok: true }, [join]);
+    await c.add(ben, { who: dan, kind: "resident", ok: false });
+    const s = state(c.chain);
+    expect(s.residents.has(dan)).toBe(true);
+    expect(s.proposals).toMatchObject([{ kind: "resident", who: dan, votes: new Set([ben]) }]);
+  });
+
+  test("a person voted out may join again with an admission", async () => {
+    const c = await withCoordinators();
+    await c.add(ana, { who: dan, kind: "resident", ok: false });
+    expect(state(c.chain).residents.has(dan)).toBe(false);
+    const join = await c.add(dan, { who: dan, kind: "resident", ok: true });
+    expect(state(c.chain).residents.has(dan)).toBe(false);
+    await c.add(ana, { who: dan, kind: "resident", ok: true }, [join]);
+    expect(state(c.chain).residents.has(dan)).toBe(true);
+  });
+});
+
 describe("the chain", () => {
   test("records in any order go back into the chain; two that follow the same record are a fork", async () => {
     const c = await withCoordinator();
