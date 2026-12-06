@@ -34,7 +34,7 @@ const listing = (name: string, version: string, at: number, notes = ""): HeldRec
     at,
   );
 
-const state = { residents: new Set([ME]), roles: new Map(), proposals: [] };
+const state = { residents: new Set([ME]), roles: new Map(), proposals: [], waiting: new Map(), left: new Map() };
 
 test("the manifest is read from the code: city services from inject, grants as exported", () => {
   expect(manifestOf(`(require) => ({ inject: ["views", "svc.llm", "svc.stt"], grants: { data: { read: ["a/b"] } }, apply() {} })`)).toEqual(

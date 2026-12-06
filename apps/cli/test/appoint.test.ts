@@ -444,3 +444,33 @@ test("a closed city's host keeps nothing new written to it but the city's own, a
   expect(await polCity()).toEqual({ did: city, name: "polis", about: "Open again", listed: true });
   expect((await send(ben, "pol/note", { text: "again" })).word).toBe("ok");
 });
+
+test("under open admission, a person voted out is not admitted again on their own; one who left on their own is", async () => {
+  await setUp();
+  const [ana, ben, cai] = [await person(), await person(), await person()];
+  await start({ admit: "open", appoint: [ana.did] });
+  await Promise.all([ana.publish(), ben.publish(), cai.publish()]);
+
+  await join_(ana);
+  await vi.waitFor(() => expect(hasRole(state(), ana.did, "coordinator")).toBe(true));
+  await join_(ben);
+  await join_(cai);
+  await vi.waitFor(() => expect(state().residents.has(ben.did) && state().residents.has(cai.did)).toBe(true));
+
+  expect((await role(ana, { who: ben.did, kind: "resident", ok: false })).word).toBe("ok");
+  expect(state().residents.has(ben.did)).toBe(false);
+  expect(state().left.get(ben.did)?.voted).toBe(true);
+  expect((await role(cai, { who: cai.did, kind: "resident", ok: false })).word).toBe("ok");
+  expect(state().residents.has(cai.did)).toBe(false);
+
+  const again = await join_(ben);
+  expect(again.word).toBe("ok");
+  await join_(cai);
+  await vi.waitFor(() => expect(state().residents.has(cai.did)).toBe(true));
+  await new Promise((r) => setTimeout(r, 150));
+  expect(state().residents.has(ben.did)).toBe(false);
+  expect(state().waiting.get(ben.did)?.equals(recordCid(again.header))).toBe(true);
+
+  expect((await role(ana, { who: ben.did, kind: "resident", ok: true }, [recordCid(again.header)])).word).toBe("ok");
+  expect(state().residents.has(ben.did)).toBe(true);
+});

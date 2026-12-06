@@ -1250,7 +1250,18 @@
   "16otg615thz": "Ini bukan DID.",
   "1r6vjnpnov6": "Hanya koordinator yang memberikannya yang dapat menariknya kembali.",
   "0kj9jw54mhx": "Berakhir {date}",
-  "149bitjuv60": "Coba lagi"
+  "149bitjuv60": "Coba lagi",
+  "1nm4xn2lpe0": "Pengeluaran · pemungutan suara berlangsung",
+  "074zji19gls": "Keluarkan dari Kota",
+  "20dl9p9ovz0": "Keluarkan {name} dari kota ini?",
+  "0fh0vekc5qj": "Usulkan mengeluarkan {name} dari kota ini?",
+  "0hsdj3ipnnr": "{name} tidak lagi menjadi warga. Semua jabatan berakhir dan handle dilepas. Bisa mengajukan bergabung lagi.",
+  "1m9vnc9gvhj": "Keluarkan",
+  "0r7nv2im9t7": "Usulkan Pengeluaran",
+  "1ztly2n7p7q": "{who} dikeluarkan dari kota ini",
+  "0br6v94nich": "menyetujui mengeluarkan {who} dari kota ini",
+  "0y3wzx08czz": "mengusulkan mengeluarkan {who} dari kota ini",
+  "1wb8ikx3eih": "mengusulkan mengeluarkan {who} dari kota ini · berlaku"
  },
  "events": {
   "0xloqerr5le": "Deskripsi",

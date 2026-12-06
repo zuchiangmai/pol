@@ -1250,7 +1250,18 @@
   "16otg615thz": "Das ist keine DID.",
   "1r6vjnpnov6": "Nur der Koordinator, der dies vergeben hat, kann es zurücknehmen.",
   "0kj9jw54mhx": "Beendet am {date}",
-  "149bitjuv60": "Erneut versuchen"
+  "149bitjuv60": "Erneut versuchen",
+  "1nm4xn2lpe0": "Entfernung · Abstimmung läuft",
+  "074zji19gls": "Aus der Stadt entfernen",
+  "20dl9p9ovz0": "{name} aus dieser Stadt entfernen?",
+  "0fh0vekc5qj": "Entfernung von {name} aus dieser Stadt vorschlagen?",
+  "0hsdj3ipnnr": "{name} ist dann kein Einwohner mehr. Alle Ämter enden, und der Handle wird freigegeben. Ein neuer Beitrittsantrag ist möglich.",
+  "1m9vnc9gvhj": "Entfernen",
+  "0r7nv2im9t7": "Entfernung vorschlagen",
+  "1ztly2n7p7q": "{who} wird aus dieser Stadt entfernt",
+  "0br6v94nich": "hat der Entfernung von {who} aus dieser Stadt zugestimmt",
+  "0y3wzx08czz": "hat vorgeschlagen, {who} aus dieser Stadt zu entfernen",
+  "1wb8ikx3eih": "hat vorgeschlagen, {who} aus dieser Stadt zu entfernen · in Kraft"
  },
  "events": {
   "0xloqerr5le": "Beschreibung",

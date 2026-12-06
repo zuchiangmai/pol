@@ -1250,7 +1250,18 @@
   "16otg615thz": "Đây không phải DID.",
   "1r6vjnpnov6": "Chỉ điều phối viên đã cấp mới có thể thu hồi.",
   "0kj9jw54mhx": "Đã kết thúc {date}",
-  "149bitjuv60": "Thử lại"
+  "149bitjuv60": "Thử lại",
+  "1nm4xn2lpe0": "Loại khỏi thành phố · đang bỏ phiếu",
+  "074zji19gls": "Loại khỏi thành phố",
+  "20dl9p9ovz0": "Loại {name} khỏi thành phố này?",
+  "0fh0vekc5qj": "Đề xuất loại {name} khỏi thành phố này?",
+  "0hsdj3ipnnr": "{name} sẽ không còn là cư dân. Mọi chức vụ kết thúc và tên định danh được giải phóng. Có thể xin gia nhập lại.",
+  "1m9vnc9gvhj": "Loại",
+  "0r7nv2im9t7": "Đề xuất loại",
+  "1ztly2n7p7q": "{who} bị loại khỏi thành phố này",
+  "0br6v94nich": "đã đồng ý loại {who} khỏi thành phố này",
+  "0y3wzx08czz": "đã đề xuất loại {who} khỏi thành phố này",
+  "1wb8ikx3eih": "đã đề xuất loại {who} khỏi thành phố này · đã có hiệu lực"
  },
  "events": {
   "0xloqerr5le": "Giới thiệu",

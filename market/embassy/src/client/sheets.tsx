@@ -18,7 +18,7 @@ import { CustomProviderSheet, ProviderKeySheet, RouteSheet } from "./config-hub.
 import type { EmbassyProps, Names, T } from "./face.ts";
 import { peopleOf, personOf } from "./lib/people.ts";
 import { APPROVE_DAYS, FOREVER, isSteward, linkLive, motionsOf, need, REASON_MAX, stewardsOf } from "./lib/polis.ts";
-import { APP_KEYS, acct, CITY_SVC, Face, KEYS, roles, SOCIAL_NAMES, SOCIAL_ORDER, viaLine } from "./parts.tsx";
+import { APP_KEYS, acct, CITY_SVC, Face, KEYS, motionTitle, roles, SOCIAL_NAMES, SOCIAL_ORDER, viaLine } from "./parts.tsx";
 import { QuotaGrantSheet, QuotaLimitSheet } from "./quota.tsx";
 import { freeAccounts } from "./social.tsx";
 
@@ -43,6 +43,7 @@ export type Open =
   | { readonly kind: "pick"; readonly for: "nominate" | "curator" | "inviter" | "rekey"; readonly join?: EmbassyRecord }
   | { readonly kind: "nominate"; readonly who: string }
   | { readonly kind: "remove"; readonly who: string }
+  | { readonly kind: "removeResident"; readonly who: string }
   | { readonly kind: "approve"; readonly motion: EmbassyMotion }
   | { readonly kind: "object"; readonly motion: EmbassyMotion }
   | { readonly kind: "grant"; readonly role: "curator" | "inviter"; readonly who: string }
@@ -204,6 +205,8 @@ const Who = ({ who }: { readonly who: string }): ReactNode => (
   </div>
 );
 const SENT = (t: T): string => t("Sent to this city · public");
+const GONE = (t: T, name: string): string =>
+  t("{name} will no longer be a resident. Their offices end and their handle is released. They can apply to join again.", { name });
 
 /** A person's few facts, looked at before a nomination or an appointment: since when, how they came in, their offices, how many came in under them. */
 export function Facts({
@@ -243,8 +246,7 @@ export function Facts({
   );
 }
 
-const tallyLine = (t: T, c: EmbassyCity): string => {
-  const n = stewardsOf(c).length;
+const tallyLine = (t: T, c: EmbassyCity, n = stewardsOf(c).length): string => {
   const k = need(n);
   return k <= 1
     ? t("Takes effect when you sign")
@@ -685,13 +687,11 @@ function NominateSheet(s: SheetProps & { readonly who: string }): ReactNode {
   const { t, close, c, names, who, props } = s;
   const p = personOf(c, who);
   const alone = need(stewardsOf(c).length) <= 1;
-  const [why, setWhy] = useState("");
   const { busy, err, yes } = useYes(close);
   return (
     <Frame t={t} title={t("Nominate {name} as coordinator?", { name: names.of(who) })} close={close} busy={busy} err={err}>
       <Who who={who} />
       <Facts t={t} names={names} c={c} who={who} />
-      <Reason t={t} required={false} value={why} set={setWhy} />
       <p className="em-sheet-say em-warn">{WARN(t)}</p>
       <p className="em-sheet-meta">{tallyLine(t, c)}</p>
       {p && !p.inviter ? (
@@ -701,7 +701,7 @@ function NominateSheet(s: SheetProps & { readonly who: string }): ReactNode {
         </button>
       ) : null}
       <div className="em-sheet-acts">
-        <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={yes(() => props.vote(who, true, why))}>
+        <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={yes(() => props.vote(who, true))}>
           {alone
             ? t("Appoint", { $ctx: "Button: confirm appointing this coordinator" })
             : t("Nominate", { $ctx: "Button: propose appointing this coordinator, pending other coordinators' agreement" })}
@@ -716,23 +716,21 @@ function NominateSheet(s: SheetProps & { readonly who: string }): ReactNode {
 const approve = (props: EmbassyProps, c: EmbassyCity, me: string, id: string): Promise<void> => {
   const m = c.motions.find((x) => x.id === id);
   if (!m || m.votes.has(me)) return Promise.resolve();
-  return props.vote(m.who, m.on);
+  return m.kind === "remove" ? props.remove(m.who) : props.vote(m.who, m.on);
 };
 
 function RemoveSheet(s: SheetProps & { readonly who: string }): ReactNode {
   const { t, close, c, names, who, me, props } = s;
   const self = who === me;
-  const open = motionsOf(c).find((m) => m.who === who && !m.on);
+  const open = motionsOf(c).find((m) => m.kind === "coord" && m.who === who && !m.on);
   const immediate = self || need(stewardsOf(c).length) <= 1;
-  const [why, setWhy] = useState("");
   const { busy, err, yes } = useYes(close);
   const title = self
     ? t("Step down as coordinator?")
     : immediate
       ? t("Have {name} step down?", { name: names.of(who) })
       : t("Propose that {name} step down?", { name: names.of(who) });
-  const sign = (): Promise<void> =>
-    self ? props.resign("coordinator") : open ? approve(props, c, me, open.id) : props.vote(who, false, why);
+  const sign = (): Promise<void> => (self ? props.resign("coordinator") : open ? approve(props, c, me, open.id) : props.vote(who, false));
   return (
     <Frame t={t} title={title} close={close} busy={busy} err={err}>
       <Who who={who} />
@@ -741,7 +739,6 @@ function RemoveSheet(s: SheetProps & { readonly who: string }): ReactNode {
       ) : (
         <>
           <Facts t={t} names={names} c={c} who={who} />
-          {open ? null : <Reason t={t} required={false} value={why} set={setWhy} />}
           <p className="em-sheet-meta">
             {open ? t("The same proposal is already open. Your signature counts as agreement.") : tallyLine(t, c)}
           </p>
@@ -762,16 +759,47 @@ function RemoveSheet(s: SheetProps & { readonly who: string }): ReactNode {
   );
 }
 
-const motionText = (t: T, names: Names, m: EmbassyMotion): string =>
-  m.on
-    ? t("appointed {who} coordinator", { who: names.of(m.who) })
-    : t("{who} steps down as coordinator", { who: names.of(m.who), $ctx: "Motion title: have this coordinator step down" });
+function RemoveResidentSheet(s: SheetProps & { readonly who: string }): ReactNode {
+  const { t, close, c, names, who, me, props } = s;
+  const name = names.of(who);
+  const open = motionsOf(c).find((m) => m.kind === "remove" && m.who === who);
+  const n = stewardsOf(c).filter((d) => d !== who).length;
+  const immediate = !open && need(n) <= 1;
+  const { busy, err, yes } = useYes(close);
+  const title = immediate
+    ? t("Remove {name} from this city?", { name })
+    : open
+      ? t("Agree to “{title}”?", { title: motionTitle(t, names, open) })
+      : t("Propose removing {name} from this city?", { name });
+  const sign = (): Promise<void> => (open ? approve(props, c, me, open.id) : props.remove(who));
+  return (
+    <Frame t={t} title={title} close={close} busy={busy} err={err}>
+      <Who who={who} />
+      <Facts t={t} names={names} c={c} who={who} />
+      <p className="em-sheet-say em-warn">{GONE(t, name)}</p>
+      <p className="em-sheet-meta">
+        {open ? t("The same proposal is already open. Your signature counts as agreement.") : tallyLine(t, c, n)}
+      </p>
+      <div className="em-sheet-acts">
+        <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={yes(sign)}>
+          {immediate
+            ? t("Remove", { $ctx: "Button: confirm removing this resident from the city" })
+            : open
+              ? t("Agree", { $ctx: "Button: cast a vote for this appointment or removal proposal" })
+              : t("Propose Removal", { $ctx: "Button: open a vote among coordinators to remove this resident from the city" })}
+        </button>
+        <Cancel t={t} close={close} />
+      </div>
+      <p className="em-sheet-meta">{SENT(t)}</p>
+    </Frame>
+  );
+}
 
 function ApproveSheet(s: SheetProps & { readonly motion: EmbassyMotion }): ReactNode {
   const { t, close, c, names, me, props, motion: m } = s;
   const { busy, err, yes } = useYes(close);
   return (
-    <Frame t={t} title={t("Agree to “{title}”?", { title: motionText(t, names, m) })} close={close} busy={busy} err={err}>
+    <Frame t={t} title={t("Agree to “{title}”?", { title: motionTitle(t, names, m) })} close={close} busy={busy} err={err}>
       <p className="em-sheet-meta">{t("Proposed by {who} · {date}", { who: names.of(m.by), date: fmt.date(m.at) })}</p>
       {m.why ? (
         <p className="em-why" dir="auto">
@@ -779,7 +807,11 @@ function ApproveSheet(s: SheetProps & { readonly motion: EmbassyMotion }): React
         </p>
       ) : null}
       <Facts t={t} names={names} c={c} who={m.who} />
-      {m.on ? <p className="em-sheet-say em-warn">{WARN(t)}</p> : null}
+      {m.kind === "remove" ? (
+        <p className="em-sheet-say em-warn">{GONE(t, names.of(m.who))}</p>
+      ) : m.on ? (
+        <p className="em-sheet-say em-warn">{WARN(t)}</p>
+      ) : null}
       <p className="em-sheet-meta">{t("{have} of {need} votes so far", { have: m.votes.size, need: m.need })}</p>
       <div className="em-sheet-acts">
         <button type="button" className="em-sbtn primary" data-yes="" disabled={busy} onClick={yes(() => approve(props, c, me, m.id))}>
@@ -801,7 +833,7 @@ function ObjectSheet(s: SheetProps & { readonly motion: EmbassyMotion }): ReactN
     await props.object(m, why.trim());
   };
   return (
-    <Frame t={t} title={t("Object to “{title}”?", { title: motionText(t, names, m) })} close={close} busy={busy} err={err}>
+    <Frame t={t} title={t("Object to “{title}”?", { title: motionTitle(t, names, m) })} close={close} busy={busy} err={err}>
       {m.why ? (
         <p className="em-why" dir="auto">
           {m.why}
@@ -1611,6 +1643,8 @@ export function Sheets({ sheet, state, ...s }: SheetProps & { readonly sheet: Op
       return <NominateSheet key={sheet.who} {...s} who={sheet.who} />;
     case "remove":
       return <RemoveSheet key={sheet.who} {...s} who={sheet.who} />;
+    case "removeResident":
+      return <RemoveResidentSheet key={sheet.who} {...s} who={sheet.who} />;
     case "approve":
       return <ApproveSheet key={sheet.motion.id} {...s} motion={sheet.motion} />;
     case "object":

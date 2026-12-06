@@ -124,6 +124,17 @@ test("the council shows the open proposal with its votes, and agreeing to it is 
   expect(document.querySelector(".ui-sheet")).toBeNull();
 });
 
+test("a coordinator proposes removing a resident from the person's page, and the model signs the vote", async () => {
+  const { box, asked } = await draw({ sub: `${CITY}/people/${data.EVE}` });
+  await click(button(box, ".em-actions button", "移出本城"));
+  const s = await sheet();
+  expect(s.querySelector(".ui-sheet-title")?.textContent).toBe("提议将 叶伊 移出本城？");
+  expect(s.textContent).toContain("句柄放出");
+  expect(s.textContent).toContain("需 2 / 2 位协调者同意");
+  await click(s.querySelector("[data-yes]"));
+  expect(asked).toEqual([`remove ${data.EVE}`]);
+});
+
 test("nominating picks a resident, then asks before the vote", async () => {
   const { box, asked } = await draw({ sub: `${CITY}/coords` });
   await click(button(box, ".em-head button", "提名协调者"));
@@ -137,7 +148,7 @@ test("nominating picks a resident, then asks before the vote", async () => {
   await click((await sheet()).querySelector(`[data-who="${data.DEE}"]`));
   expect((await sheet()).querySelector(".ui-sheet-title")?.textContent).toBe("提名 邓迪 为协调者？");
   await click((await sheet()).querySelector("[data-yes]"));
-  expect(asked).toEqual([`vote ${data.DEE} true `]);
+  expect(asked).toEqual([`vote ${data.DEE} true`]);
 });
 
 test("the charter says pol's rules, with the threshold for the coordinators in office", async () => {

@@ -99,6 +99,7 @@ export async function draw({
     admit: note("admit"),
     appoint: note("appoint"),
     vote: note("vote"),
+    remove: note("remove"),
     resign: note("resign"),
     edit: note("edit"),
     setAdmit: note("setAdmit"),

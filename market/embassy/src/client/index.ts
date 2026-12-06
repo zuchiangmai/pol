@@ -44,6 +44,7 @@ export function apply(ctx: Context): void {
       admit: model.admit,
       appoint: model.appoint,
       vote: model.vote,
+      remove: model.remove,
       resign: model.resign,
       edit: model.edit,
       setAdmit: model.setAdmit,

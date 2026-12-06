@@ -207,10 +207,12 @@ class ChainOrder<R extends ChainRecord> {
 export interface Proposal {
   /** The vote that opened it. */
   readonly cid: Cid;
+  /** What it is about: `who`'s coordinator role (rule 5), or `who` leaving the city (rule 7, `ok` false). */
+  readonly kind: "coordinator" | "resident";
   readonly who: string;
   readonly ok: boolean;
   readonly at: number;
-  /** Coordinators in office just before it opened. */
+  /** Coordinators in office just before it opened; for a removal, not counting `who`. */
   readonly n: number;
   readonly votes: ReadonlySet<string>;
 }
@@ -220,6 +222,16 @@ export interface CityState {
   readonly roles: ReadonlyMap<string, ReadonlySet<Role>>;
   /** Proposals that have not passed. Whether one is still open depends on the time it is asked. */
   readonly proposals: readonly Proposal[];
+  /** Each person's join that an admission may list: made since they last left, while not a resident. */
+  readonly waiting: ReadonlyMap<string, Cid>;
+  /** When each person last stopped being a resident, and whether the coordinators voted them out (rule 7). */
+  readonly left: ReadonlyMap<string, Departure>;
+}
+
+export interface Departure {
+  /** The `at` of the record that made them leave. */
+  readonly at: number;
+  readonly voted: boolean;
 }
 
 export function hasRole(state: CityState, did: string, role: Role): boolean {
@@ -228,8 +240,10 @@ export function hasRole(state: CityState, did: string, role: Role): boolean {
 
 type MutableProposal = Omit<Proposal, "votes"> & { votes: Set<string> };
 
+const proposalKey = (kind: Proposal["kind"], who: string, ok: boolean): string => `${kind}\u0000${who}\u0000${ok}`;
+
 /**
- * A city's state worked out one governance record at a time, by the six rules
+ * A city's state worked out one governance record at a time, by the seven rules
  * of specs/city.md, in chain order. After each record it holds the state the
  * records so far produce, which is what judges the next one (rule 1); cityState
  * runs it over a whole chain. The sets it reads out change as records are applied.
@@ -239,6 +253,8 @@ export class CityFold {
   readonly roles = new Map<string, Set<Role>>();
   private readonly proposals = new Map<string, MutableProposal>();
   private readonly joins = new Map<string, string>();
+  private readonly waiting = new Map<string, Cid>();
+  private readonly left = new Map<string, Departure>();
   private readonly used = new Set<string>();
   readonly city: string;
 
@@ -251,7 +267,13 @@ export class CityFold {
   }
 
   state(): CityState {
-    return { residents: this.residents, roles: this.roles, proposals: [...this.proposals.values()] };
+    return {
+      residents: this.residents,
+      roles: this.roles,
+      proposals: [...this.proposals.values()],
+      waiting: this.waiting,
+      left: this.left,
+    };
   }
 
   /**
@@ -269,7 +291,7 @@ export class CityFold {
 
     if (by === city) {
       if (body.kind === "resident") {
-        if (body.ok && this.listsJoinOf(prev, body.who)) this.residents.add(body.who);
+        if (body.ok && this.listsJoinOf(prev, body.who)) this.enter(body.who);
       } else if (body.ok) this.grant(body.who, body.kind);
       else this.revoke(body.who, body.kind);
       return;
@@ -278,16 +300,18 @@ export class CityFold {
     if (body.kind === "resident") {
       if (by === body.who && body.ok) {
         this.joins.set(record.cid.toString(), by);
+        if (!this.residents.has(by)) this.waiting.set(by, record.cid);
         const invitation = body.code && invitationFor(body.code, prev, invitations, this.used, city, (d, r) => this.holds(d, r));
         if (invitation) {
           this.used.add(invitation.cid.toString());
-          this.residents.add(by);
+          this.enter(by);
         }
       } else if (by === body.who) {
-        this.residents.delete(by);
-        this.roles.delete(by);
+        this.leave(by, at, false);
       } else if (body.ok && this.holds(by, "coordinator") && this.listsJoinOf(prev, body.who)) {
-        this.residents.add(body.who);
+        this.enter(body.who);
+      } else if (!body.ok && this.holds(by, "coordinator") && this.residents.has(body.who)) {
+        this.vote(record, "resident", body.who, false, by, at);
       }
       return;
     }
@@ -304,25 +328,44 @@ export class CityFold {
       return;
     }
 
-    const key = `${body.who}\u0000${body.ok}`;
+    this.vote(record, "coordinator", body.who, body.ok, by, at);
+  }
+
+  private vote(record: GovernanceStep, kind: Proposal["kind"], who: string, ok: boolean, by: string, at: number): void {
+    const key = proposalKey(kind, who, ok);
     let proposal = this.proposals.get(key);
     if (proposal && at > proposal.at + PROPOSAL_MS) {
       this.proposals.delete(key);
       proposal = undefined;
     }
     if (!proposal) {
-      proposal = { cid: record.cid, who: body.who, ok: body.ok, at, n: this.coordinators(), votes: new Set([by]) };
+      const n = this.coordinators() - (kind === "resident" && this.holds(who, "coordinator") ? 1 : 0);
+      proposal = { cid: record.cid, kind, who, ok, at, n, votes: new Set([by]) };
       this.proposals.set(key, proposal);
     } else if (!proposal.votes.has(by)) {
       proposal.votes.add(by);
     } else {
       return;
     }
-    if (proposal.votes.size >= Math.floor(proposal.n / 2) + 1) {
-      if (body.ok) this.grant(body.who, "coordinator");
-      else this.revoke(body.who, "coordinator");
-      this.proposals.delete(key);
-    }
+    if (proposal.votes.size < Math.floor(proposal.n / 2) + 1) return;
+    this.proposals.delete(key);
+    if (kind === "resident") this.leave(who, at, true);
+    else if (ok) this.grant(who, "coordinator");
+    else this.revoke(who, "coordinator");
+  }
+
+  private enter(did: string): void {
+    this.residents.add(did);
+    this.waiting.delete(did);
+  }
+
+  private leave(did: string, at: number, voted: boolean): void {
+    if (this.residents.has(did)) this.left.set(did, { at, voted });
+    this.residents.delete(did);
+    this.roles.delete(did);
+    this.waiting.delete(did);
+    this.proposals.delete(proposalKey("resident", did, false));
+    for (const [id, who] of this.joins) if (who === did) this.joins.delete(id);
   }
 
   private grant(did: string, role: Role): void {
@@ -346,7 +389,7 @@ export class CityFold {
 }
 
 /**
- * Applies the six rules of specs/city.md, from the first record of the chain
+ * Applies the seven rules of specs/city.md, from the first record of the chain
  * to the last. `invitations` are the city/invite records current now; an
  * invitation counts once, for the first join that carries its secret.
  */
@@ -413,11 +456,13 @@ class TermsFold {
   }
 
   state(): CityState {
-    const { residents, roles, proposals } = this.fold.state();
+    const { residents, roles, proposals, waiting, left } = this.fold.state();
     return {
       residents: new Set(residents),
       roles: new Map([...roles].map(([did, held]) => [did, new Set(held)] as const)),
       proposals: proposals.map((p) => ({ ...p, votes: new Set(p.votes) })),
+      waiting: new Map(waiting),
+      left: new Map(left),
     };
   }
 }

@@ -233,6 +233,52 @@ test("with two coordinators a proposal waits as a motion for the second vote, th
   ]);
 });
 
+test("two coordinators remove a resident by vote: a motion, then the person and their offices are gone, and the log says so", async () => {
+  const device = start(embassy, { me: ADA });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB, "coordinator");
+  chain.resident(CY, "curator");
+  const api = await apiOf(device);
+
+  await expect(api.remove(ADA)).rejects.toThrow();
+  await api.remove(CY);
+  let c = city(api);
+  expect(c.members.has(CY)).toBe(true);
+  expect(c.motions).toHaveLength(1);
+  expect(c.motions[0]).toMatchObject({ kind: "remove", who: CY, on: false, by: ADA, n: 2, need: 2 });
+  expect(signedBy(device, ROLE_TYPE, ADA).at(-1)?.body).toEqual({ who: CY, kind: "resident", ok: false });
+  expect(api.log()[0]).toMatchObject({ type: "polis/remove", who: CY, pending: true });
+  await expect(api.remove(CY)).rejects.toThrow();
+
+  device.as(BOB, ["coordinator"]);
+  device.tick(60_000);
+  const bob = await apiOf(device);
+  await bob.remove(CY);
+  c = city(bob);
+  expect(c.members.has(CY)).toBe(false);
+  expect(c.curators.has(CY)).toBe(false);
+  expect(c.motions).toEqual([]);
+  const log = bob.log();
+  expect(log.filter((e) => e.type === "polis/remove").map((e) => [e.by, e.approve === true, e.pending === true])).toEqual([
+    [BOB, true, false],
+    [ADA, false, false],
+  ]);
+  expect(log.some((e) => e.type === "polis/leave" || (e.type === "polis/curator" && e.who === CY && e.on === false))).toBe(false);
+});
+
+test("removing one of two coordinators needs only the other's vote", async () => {
+  const device = start(embassy, { me: ADA });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB, "coordinator");
+  const api = await apiOf(device);
+  await api.remove(BOB);
+  const c = city(api);
+  expect(c.members.has(BOB)).toBe(false);
+  expect(c.coords.has(BOB)).toBe(false);
+});
+
 test("a person gives up an office, then leaves the city, and the log says so once", async () => {
   const device = start(embassy, { me: BOB });
   const chain = chained(device);

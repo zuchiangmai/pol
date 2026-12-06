@@ -1250,7 +1250,18 @@
   "16otg615thz": "Ceci n’est pas un DID.",
   "1r6vjnpnov6": "Seul le coordinateur qui l’a attribué peut le reprendre.",
   "0kj9jw54mhx": "Terminé le {date}",
-  "149bitjuv60": "Réessayer"
+  "149bitjuv60": "Réessayer",
+  "1nm4xn2lpe0": "Retrait · vote en cours",
+  "074zji19gls": "Retirer de la ville",
+  "20dl9p9ovz0": "Retirer {name} de cette ville ?",
+  "0fh0vekc5qj": "Proposer de retirer {name} de cette ville ?",
+  "0hsdj3ipnnr": "{name} ne sera plus résident. Ses fonctions prennent fin et son identifiant est libéré. Une nouvelle demande d’adhésion reste possible.",
+  "1m9vnc9gvhj": "Retirer",
+  "0r7nv2im9t7": "Proposer le retrait",
+  "1ztly2n7p7q": "{who} est retiré de cette ville",
+  "0br6v94nich": "a approuvé le retrait de {who} de cette ville",
+  "0y3wzx08czz": "a proposé de retirer {who} de cette ville",
+  "1wb8ikx3eih": "a proposé de retirer {who} de cette ville · en vigueur"
  },
  "events": {
   "0xloqerr5le": "Description",

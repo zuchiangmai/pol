@@ -489,11 +489,8 @@ export default class CitiesService extends Service {
   private async admitWaiting(): Promise<void> {
     const operated = this.operated;
     if (!operated) return;
-    for (const r of this.chain(operated.did).chain) {
-      if (r.header.by !== r.body?.who || r.body.kind !== "resident" || !r.body.ok) continue;
-      if (this.state(operated.did).residents.has(r.header.by)) continue;
-      await this.admit(r.header, r.cid);
-    }
+    const waiting = new Set([...this.state(operated.did).waiting.values()].map(String));
+    for (const r of this.chain(operated.did).chain) if (waiting.has(r.cid.toString())) await this.admit(r.header, r.cid);
   }
 
   private async admit(header: Header, cid: Cid): Promise<void> {
@@ -503,7 +500,8 @@ export default class CitiesService extends Service {
     const body = store && bodyOf(store, header);
     const role = body && parseRoleBody(body);
     if (role?.kind !== "resident" || !role.ok || role.who !== header.by) return;
-    if (this.state(operated.did).residents.has(role.who)) return;
+    const state = this.state(operated.did);
+    if (!state.waiting.get(role.who)?.equals(cid) || state.left.get(role.who)?.voted) return;
     const word = await this.sign({ who: role.who, kind: "resident", ok: true }, `admit-${cid.toString().slice(-16)}`, [cid]);
     if (word !== "ok") this.ctx.logger("cities").warn("the admission of %s was not kept: %s", role.who, word);
   }

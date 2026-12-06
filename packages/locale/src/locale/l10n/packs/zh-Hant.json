@@ -1977,7 +1977,18 @@
   "1r6vjnpnov6": "只有分配這份額度的協調者可以撤銷。",
   "0kj9jw54mhx": "已於 {date} 結束",
   "149bitjuv60": "重試",
-  "13wd9lemm83": "正在加載…"
+  "13wd9lemm83": "正在加載…",
+  "1nm4xn2lpe0": "移出 · 表決中",
+  "074zji19gls": "移出本城",
+  "20dl9p9ovz0": "將 {name} 移出本城？",
+  "0fh0vekc5qj": "提議將 {name} 移出本城？",
+  "0hsdj3ipnnr": "{name} 將不再是居民，職務全部卸下，句柄放出；之後可以重新申請入城。",
+  "1m9vnc9gvhj": "移出",
+  "0r7nv2im9t7": "提議移出",
+  "1ztly2n7p7q": "{who} 移出本城",
+  "0br6v94nich": "同意將 {who} 移出本城",
+  "0y3wzx08czz": "提議將 {who} 移出本城",
+  "1wb8ikx3eih": "提議將 {who} 移出本城 · 已生效"
  },
  "events": {
   "1r90cq4nb3q": "全部",
