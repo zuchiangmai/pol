@@ -1,17 +1,13 @@
 import type { FdTrial, LatestRow } from "./db/handlers.ts";
 
-/** Two jumps this close (same device, same test) are one time on the plates: ForceDecks saves each jump on its own */
 export const GAP_MS = 15 * 60_000;
 
-/** The figure a test's best jump is picked by, per test (the code's middle part) */
 export const KEY: Readonly<Record<string, string>> = { cmj: "x:fd/cmj/jump_height_imp_mom" };
 
 export interface FdSession {
   device: string;
   test: string;
-  /** Oldest first */
   trials: FdTrial[];
-  /** Index into trials of the best jump */
   best: number;
 }
 
@@ -20,7 +16,6 @@ const num = (t: FdTrial | undefined, code: string): number | null => {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 };
 
-/** The best jump's index: the highest key figure, the earlier one on a tie; the last jump when none has it */
 export function bestOf(trials: readonly FdTrial[], test: string): number {
   const key = KEY[test];
   let best = -1;
@@ -36,7 +31,6 @@ export function bestOf(trials: readonly FdTrial[], test: string): number {
   return best < 0 ? trials.length - 1 : best;
 }
 
-/** Jumps grouped into times on the plates, newest first */
 export function sessionsOf(trials: readonly FdTrial[], gap = GAP_MS): FdSession[] {
   const byKind = new Map<string, FdTrial[]>();
   for (const tr of trials) {
@@ -71,7 +65,6 @@ function previousOf(sessions: readonly FdSession[], i: number): FdSession | unde
   return sessions.slice(i + 1).find((p) => p.test === s.test && p.device === s.device);
 }
 
-/** This session's best against the one before's best, for one figure; null when either lacks it */
 export function deltaOf(sessions: readonly FdSession[], i: number, code: string): number | null {
   const s = sessions[i];
   const p = previousOf(sessions, i);
@@ -81,7 +74,6 @@ export function deltaOf(sessions: readonly FdSession[], i: number, code: string)
   return a === null || b === null ? null : a - b;
 }
 
-/** The best jumps' values of one figure, oldest first, up to and including session i (same test and device) */
 export function trendOf(sessions: readonly FdSession[], i: number, code: string): { v: number; at: number }[] {
   const s = sessions[i];
   if (!s) return [];
@@ -97,7 +89,6 @@ export function trendOf(sessions: readonly FdSession[], i: number, code: string)
 
 export const figureOf = num;
 
-/** The home page's rows with the latest time on the plates' best jump in place of the latest jump (same device; time too) */
 export function withBestJump(rows: readonly LatestRow[], s: FdSession | undefined): LatestRow[] {
   if (!s) return [...rows];
   const best = bestTrial(s);

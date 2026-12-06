@@ -26,7 +26,6 @@ import {
 } from "./model.ts";
 import { roleRecordsUnit } from "./units.ts";
 
-/** Context required by `@pol-market/role`. */
 export type RoleCtx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
 const EMPTY_BOARD: RoleBoard = {
@@ -61,7 +60,6 @@ function keepBoard(was: RoleBoard, next: RoleBoard): RoleBoard {
   return (Object.keys(out) as (keyof RoleBoard)[]).every((k) => out[k] === was[k]) ? was : out;
 }
 
-/** Builds the reactive `RoleModel` for `@pol-market/role`. */
 export function roleOf(ctx: RoleCtx): RoleModel {
   const cityDid = ctx.city.now().did;
   const slice = ctx.projections.register(roleRecordsUnit(cityDid));

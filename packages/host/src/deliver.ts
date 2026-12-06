@@ -48,7 +48,6 @@ function isMap(v: Value | undefined): v is ValueMap {
   return typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Uint8Array) && !(v instanceof Cid);
 }
 
-/** The request body: `recs`, a list of headers, and `blocks`, bodies under the string form of their CID. */
 export function readDelivery(value: Value): { recs: Value[]; blocks: Map<string, Uint8Array> } {
   if (!isMap(value) || !Array.isArray(value.recs)) throw new BadRequest("a delivery is a map with a list `recs`");
   const blocks = new Map<string, Uint8Array>();

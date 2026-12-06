@@ -28,11 +28,6 @@ const plain = (text: string): string =>
 
 const nameLike = (name: string): boolean => /^\p{L}/u.test(name) && name.split(/\s+/).length <= 4 && !/[!?。！？,，;；]/.test(name);
 
-/**
- * The cues of an SRT or WebVTT file as a transcript, in order of time: a cue's start and length, and its words without
- * markup. A leading `Name:` (or a WebVTT `<v Name>`) names who speaks, and a cue that names no one keeps the speaker
- * before it; speakers are numbered "1", "2", … as they first speak. Undefined when the file has no timed cue.
- */
 export function readCaptions(file: string): ReadCaptions | undefined {
   const blocks = file
     .replace(/^\uFEFF/, "")

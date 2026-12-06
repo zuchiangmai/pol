@@ -221,12 +221,6 @@ function englishRefusalsIn(ast: AstNode, imported: ReadonlyMap<string, string>):
 const resolveRelative = (file: string, spec: string): string | undefined =>
   [spec, `${spec}.ts`, `${spec}.tsx`, `${spec}/index.ts`].map((s) => join(dirname(file), s)).find(isFile);
 
-/**
- * Reports what the code says to translate in Chinese (a sentence, a `$ctx`, a `$note`) outside the files `exempt`
- * lists as not yet moved, every English sentence with no Simplified Chinese in packs/zh-Hans.json or that en.json says
- * otherwise, and every listed
- * file that no longer says Chinese. A domain no pack has is not checked: the call only looks like a translation.
- */
 export function checkWords(root: string, exempt: readonly string[]): string[] {
   const hans = readPack(join(root, HANS));
   const english = readPack(join(root, EN));

@@ -80,11 +80,6 @@ function carryLegacyMarket(from: string, to: string, cutoff: number): void {
   }
 }
 
-/**
- * A page opened before the switch still asks for the scripts of its own build.
- * The target gets the build being replaced, and whatever that one still held
- * from builds of the last 7 days; older leftovers in the target go.
- */
 export function carryAssets(from: string, to: string, now = Date.now()): void {
   const own = builtAssets(to);
   const previous = builtAssets(from);

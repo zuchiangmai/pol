@@ -24,7 +24,6 @@ import { Keepsake, poapHue, stampDate } from "./keepsake.tsx";
 import "./poap.css";
 import type { PoapStoreProps, PoapTab } from "./store.ts";
 
-/** Device and browser helpers supplied by the POAP client interface plugin. */
 export interface PoapDevice {
   publicUrl(path: string): string;
   copyText(text: string): Promise<boolean>;
@@ -32,7 +31,6 @@ export interface PoapDevice {
   query(key: string): string;
 }
 
-/** Face injected into PoapPage by `src/client/index.ts`. */
 export interface PoapFace extends PoapDevice {
   readonly hooks: { readonly poap: Source<PoapSnap> };
   readonly createDrop: PoapModel["createDrop"];
@@ -83,7 +81,6 @@ function DropVisual({
   );
 }
 
-/** Main standalone POAP workbench page at `/poap`. */
 export function PoapPage(props: PoapProps): ReactNode {
   const { sub = "", usePoap, useStore, actions, useApps, renderFactorySlot, go, t } = props;
   const snap = usePoap((s) => s);

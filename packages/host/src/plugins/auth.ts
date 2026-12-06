@@ -15,17 +15,12 @@ declare module "cordis" {
 }
 
 export interface AuthConfig {
-  /** The https URL of the login page this host names at zu-login. */
   readonly loginPage: string | undefined;
-  /** Most login relay rooms held at once. */
   readonly relayRooms: number;
-  /** Most bytes of sealed messages the relay holds at once. */
   readonly relayBytes: number;
-  /** Most unread messages one client (an address; an IPv6 /64) may have waiting in the relay. */
   readonly relayPerClient: number;
 }
 
-/** What an endpoint needs to check a statement. */
 export type StatementOptions = Pick<HandlerOptions, "keys" | "nonces" | "origins" | "dev">;
 
 export default class AuthService extends Service {

@@ -3,14 +3,6 @@ import { Cid, DRISL, RAW } from "@pol/zu";
 import { openBlob } from "./blobs.ts";
 import { CORS, type Endpoint, type HandlerOptions, problem } from "./respond.ts";
 
-/**
- * The bytes are whatever someone uploaded, so they must never be read as a page
- * of this origin: the media type is always octet-stream, never sniffed, and
- * anything a browser renders anyway is sandboxed with nothing allowed
- * (retrieval.md, "Security and Privacy Considerations"). No caching headers:
- * once the records are removed the host stops serving the file, and a long
- * cache would keep serving it.
- */
 export const SAFE_HEADERS = {
   "content-type": "application/octet-stream",
   "content-security-policy": "default-src 'none'; sandbox",

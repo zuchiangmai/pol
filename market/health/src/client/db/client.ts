@@ -12,7 +12,6 @@ export interface WorkerLike {
 }
 
 type DbFail = FailCode | "crash" | "key";
-/** away：让给了另一个标签页（handoff.ts），这里不再自动重开 */
 export type DbStatus =
   | { state: "idle" }
   | { state: "opening" }
@@ -33,20 +32,12 @@ export interface DbClient {
   rpc: Client<Handlers>;
   status(): DbStatus;
   subscribe(fn: (s: DbStatus) => void): () => void;
-  /** 开库。重复调用拿到同一次的结果；失败后再调用会重新起一个 worker（比如另一个标签页关了） */
   open(): Promise<DbStatus>;
-  /** 关库：状态马上是 idle；返回的 Promise 在 worker 关好（或等过了 closeMs 被终止）时结束。
-      now：不等，马上终止 worker（页面要进浏览器的暂存或被冻住：之后计时器、消息都不再跑，等不到它回话） */
   close(o?: { now?: boolean }): Promise<void>;
-  /** 长事务：期间挡住新版自动重载，也不让出库 */
   longOp<T>(fn: () => Promise<T>): Promise<T>;
-  /** 自助检测进行中：从开始到结果存进库，和长事务一样不让出库、挡住自动重载；返回放开（可重复调用） */
   pin(): () => void;
-  /** 有长事务在跑 */
   working(): boolean;
-  /** 让给另一个标签页：等长事务都跑完，收掉 worker（锁和文件随之放开），状态记成 away */
   yieldTo(): Promise<void>;
-  /** 长操作（导入 Apple 健康）的进度 */
   onProgress(fn: (p: { op: string; done: number; total: number }) => void): () => void;
 }
 

@@ -1,13 +1,10 @@
 import type { MediaAttachment, PostDraft, SocialPlatform } from "./model.ts";
 import { isVideoMime } from "./model.ts";
 
-/** Maximum image size allowed in social publishing uploads (5 MiB). */
 export const MAX_POST_IMAGE_BYTES = 5 * 1024 * 1024;
 
-/** Maximum short video size allowed in social publishing uploads (50 MiB). */
 export const MAX_POST_VIDEO_BYTES = 50 * 1024 * 1024;
 
-/** Chunk size used when staging large videos to `@pol/svc-social` (4 MiB). */
 export const SOCIAL_UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
 
 const ALLOWED_VIDEO_MIMES: ReadonlySet<string> = new Set(["video/mp4", "video/quicktime"]);
@@ -34,7 +31,6 @@ const defaultTranslate: VideoTranslate = (key, values) => {
   return key.replace(/\{(\w+)\}/g, (_, k: string) => (k in values ? String(values[k]) : `{${k}}`));
 };
 
-/** Formats a video duration in milliseconds as `M:SS` or `H:MM:SS`. */
 export function formatVideoDuration(ms: number): string {
   const sec = Math.max(0, Math.round(ms / 1000));
   const h = Math.floor(sec / 3600);
@@ -44,17 +40,14 @@ export function formatVideoDuration(ms: number): string {
   return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
 }
 
-/** Whether `draft` includes at least one attached video. */
 export function draftHasVideo(draft: Pick<PostDraft, "segments">): boolean {
   return draft.segments.some((s) => s.media.some((m) => isVideoMime(m.mime)));
 }
 
-/** Whether `platform` supports native direct short-video publishing through `@pol/svc-social`. */
 export function platformSupportsVideo(platform: SocialPlatform): boolean {
   return platform === "x" || platform === "ins" || platform === "fb";
 }
 
-/** Explains why a platform cannot directly publish video, or `undefined` when supported. */
 export function unsupportedVideoReason(platform: SocialPlatform, t: VideoTranslate = defaultTranslate): string | undefined {
   if (platformSupportsVideo(platform)) return undefined;
   return t("{name} does not support direct native video publishing yet. Uncheck {name} to publish.", { name: PLATFORM_LABEL[platform] });
@@ -156,7 +149,6 @@ function checkSingleVideo(video: MediaAttachment, platform: "x" | "ins" | "fb", 
   return issues;
 }
 
-/** Validates a draft's video attachments against one target platform's specs before publishing. */
 export function validateDraftVideoForPlatform(
   draft: Pick<PostDraft, "segments">,
   platform: SocialPlatform,
@@ -203,7 +195,6 @@ export function validateDraftVideoForPlatform(
   return issues;
 }
 
-/** Validates a draft's video attachments across `platforms` (defaults to unique platforms in `draft.targets`). */
 export function validateDraftVideo(
   draft: Pick<PostDraft, "segments" | "targets">,
   platforms?: readonly SocialPlatform[],

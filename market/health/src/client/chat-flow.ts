@@ -6,7 +6,6 @@ import type { Extracted } from "./lib/ai/extract.ts";
 import type { Step } from "./lib/ai/protocol.ts";
 import { type Cite, createToolbox, type Proposed, TOOLS, type ToolDb } from "./lib/ai/tools.ts";
 
-/** A block of a stored message: the vocabulary schema.sql names for chat_message.blocks. */
 export type Block =
   | { type: "text"; text: string }
   | { type: "file"; name: string; size: number }
@@ -28,21 +27,17 @@ export type Block =
       items?: number;
       matched?: number;
       confirmed?: number;
-      /** Results that still wait in the review queue when only some were saved straight away */
       pending?: number;
-      /** The import the saved results came from, so the card can open it */
       importId?: number;
       earlier?: true;
     }
   | { type: "records"; id: string; items: Proposed[] }
   | { type: "records_done"; id: string; saved: boolean; written?: number; rejected?: number };
 
-/** What the page shows while a turn runs: the blocks so far and the unverified text streaming in. */
 export interface Live {
   blocks: Block[];
   streaming: string;
   thinking: string;
-  /** The records the tools have cited so far, so a citation in the text streaming in draws as a mark */
   cites?: ReadonlyMap<string, Cite>;
 }
 
@@ -73,7 +68,6 @@ const canon = (v: unknown): unknown => {
   return typeof v === "string" ? v.trim().toLowerCase() : v;
 };
 
-/** A tool call's identity for refusing repeats: argument order, key order and letter case do not make a new call. */
 export function callKey(name: string, args: string): string {
   try {
     return `${name}\u0000${JSON.stringify(canon(JSON.parse(args || "{}")))}`;
@@ -81,7 +75,6 @@ export function callKey(name: string, args: string): string {
     return `${name}\u0000${args}`;
   }
 }
-/** A citation mark in an answer: `[rN]`, naming a record a tool returned */
 export const CITE = /\[(r\d+)\]/g;
 
 const languageOf = (lang = "en"): string =>
@@ -93,7 +86,6 @@ const languageOf = (lang = "en"): string =>
         ? "English"
         : `the language with the code ${lang}`;
 
-/** The instructions every turn starts with: the same text whatever the turn is for, so its rules have one source. */
 export function basePrompt(lang?: string): string {
   return [
     "You are the health assistant inside PhysiMind, a local-first health records app.",
@@ -109,7 +101,6 @@ export function basePrompt(lang?: string): string {
   ].join("\n");
 }
 
-/** The instructions for what this turn is for, after the base prompt: today's date and the scene's own rules. */
 export function scenePrompt(scene: Scene, now: number): string {
   const today = new Date(now - new Date(now).getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
   if (scene.kind === "ask")
@@ -141,11 +132,6 @@ type Past = { uid?: string; role: "user" | "assistant"; blocks: readonly Block[]
 
 const proposedText = (x: Proposed) => `${x.name} ${x.value}${x.unit ? ` ${x.unit}` : ""}`;
 
-/**
- * The earlier messages of a conversation as the model sees them: questions and final answers, cite marks removed. A
- * report not yet decided goes with them as data, so a follow-up can be about it; a decided one, and prepared values, say
- * what the person chose.
- */
 export function historyOf(rows: readonly Past[]): ChatMessage[] {
   const reports = new Map<string, "review" | "kept" | "part" | "earlier" | "no">();
   const records = new Map<string, boolean>();
@@ -181,11 +167,6 @@ export function historyOf(rows: readonly Past[]): ChatMessage[] {
   return out;
 }
 
-/**
- * One turn of the conversation: calls the model through the verified channel, runs its tool calls on the local
- * records, and repeats until it answers or the budget is spent. Any reply whose receipt fails ends the turn and its
- * text is dropped. Returns the blocks to store for the answer.
- */
 export async function runTurn(
   d: TurnDeps,
   history: ChatMessage[],

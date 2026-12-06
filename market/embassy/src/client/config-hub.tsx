@@ -219,7 +219,6 @@ function RouteSlot({
   );
 }
 
-/** Embassy Configuration page 1: Capabilities & Multi-Model Routing (`/embassy/capabilities`). */
 export function CapabilitiesPage({ desk }: { readonly desk: Desk }): ReactNode {
   const { t, base, props, run, open, closed } = desk;
   const config = useConfigState(props);
@@ -450,7 +449,6 @@ export function CapabilitiesPage({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-/** Embassy Configuration page 2: Categorized Third-Party Providers Hub (`/embassy/providers`). */
 export function ProvidersPage({ desk }: { readonly desk: Desk }): ReactNode {
   const { t, props, run, open, closed } = desk;
   const config = useConfigState(props);
@@ -632,7 +630,6 @@ export function ProvidersPage({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-/** Embassy Configuration page 3: External Channels (`/embassy/channels`); the city's social accounts live on `/embassy/social`. */
 export function ChannelsPage({ desk }: { readonly desk: Desk }): ReactNode {
   const { t, base, props } = desk;
   const config = useConfigState(props);
@@ -706,7 +703,6 @@ export function ChannelsPage({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-/** Unified credential drawer for any built-in single-key, multi-field OAuth, or custom provider. */
 export function ProviderKeySheet({
   t,
   props,
@@ -852,7 +848,6 @@ function modelSuggestionsFor(providerId: string, slot: "main" | "fast" | "vision
   return meta.models.main ?? [];
 }
 
-/** Multi-model routing configuration drawer (`Main + Auxiliary Auto-Chain + Fallbacks`). */
 export function RouteSheet({
   t,
   props,
@@ -1120,7 +1115,6 @@ export function RouteSheet({
   );
 }
 
-/** Drawer for adding a custom OpenAI-compatible provider endpoint (Ollama, vLLM, LiteLLM, self-hosted gateway). */
 export function CustomProviderSheet({
   t,
   props,

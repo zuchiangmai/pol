@@ -43,42 +43,25 @@ export interface Records {
   readonly seen: readonly Item<SeenBody>[];
   readonly selfCheckins?: readonly Item<SelfCheckinBody>[];
   readonly reviews: readonly Item<{ readonly ok: boolean; readonly why?: string }>[];
-  /** Takings-off by curators and coordinators (ev/trash); an event taken off is gone for every app. */
   readonly trash?: readonly Item<TrashBody>[];
-  /** Who continues which V0.2 identity (kinds/v02.ts): a stand-in on the list is counted as the person's DID. */
   readonly links?: V02Links;
-  /** Whether a real event took the place of one V0.2 listed (V02Archive.listedBefore). */
   readonly listedBefore?: (event: Item<EventBody>) => boolean;
-  /** The intake grants (IntakeGrants): what the city took in under one that holds is on without a review. */
   readonly grants?: readonly Item<{ on: boolean; key?: string }>[];
-  /** External account-to-resident mappings (`sola/account`) for imported event host attribution. */
   readonly accounts?: readonly Item<SourceAccountBody>[];
-  /** Whether visitors' events go on the calendar without waiting for a review (default true). */
   readonly allowVisitors?: boolean;
-  /** Verified external host DIDs permitted to bypass first-time review when visitors are allowed. */
   readonly verifiedHosts?: ReadonlySet<string>;
-  /** Earliest active verification timestamp per external host DID. */
   readonly verifiedHostSince?: ReadonlyMap<string, number>;
-  /** What led to the record at a ref before it took their place (V02Archive.was): old links to those lead to it. */
   readonly was?: (ref: string) => readonly string[];
-  /** The hosts' capability switches (ev/capability). */
   readonly capabilities?: readonly Item<EventCapabilityBody>[];
-  /** What other apps' records prove was used, by event (D4: an event from before ev/capability). */
   readonly proofs?: ReadonlyMap<string, readonly CapabilityProof[]>;
-  /** Events put into a Season or taken out of one (ev/season), by its reviewers or the runners of either. */
   readonly picks?: readonly Item<SeasonPickBody>[];
 }
 
 export interface Folded {
-  /** The events on show, by id. */
   readonly world: Map<string, Ev>;
-  /** The events their hosts took away, and those a curator or coordinator took off every app. */
   readonly gone: Set<string>;
-  /** Each event's host list over time, by id: actions are judged against it. */
   readonly turns: Map<string, HostTurn[]>;
-  /** The record behind each event, by id. */
   readonly records: Map<string, Item<EventBody>>;
-  /** Each event as its hosts last left it, by id: an edit starts from it. */
   readonly bodies: Map<string, EventBody>;
 }
 
@@ -152,10 +135,6 @@ const srcHostsOf = (body: EventBody, linked: ReadonlyMap<string, string>): EvSrc
 
 const NONE: readonly never[] = [];
 
-/**
- * The fold. `city` gives the offices now. The records about events are grouped by the event they are about first,
- * so each event reads only its own: the work grows with the records, not with events times records.
- */
 export function fold(city: CityView, r: Records): Folded {
   const reviewers = reviewersOf(city);
   const approvedHostSince = approvedHostSinceFromReviews(r.reviews, reviewers);

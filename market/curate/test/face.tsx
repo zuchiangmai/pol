@@ -10,26 +10,18 @@ import { CuratePage } from "../src/client/page.tsx";
 import { curateStore } from "../src/client/store.ts";
 import type { CurateCity, CurateEvent, CurateFormsSnap, CurateLog, CurateOffice, CurateSnap } from "../src/model.ts";
 
-/** What a test sets about the person, the city and the device. */
 export interface Setting {
-  /** The person on this device; "" for nobody. */
   readonly me: string;
   readonly events: readonly CurateEvent[];
   readonly forms?: CurateFormsSnap;
   readonly city?: CurateCity | null;
   readonly office?: CurateOffice;
   readonly log?: readonly CurateLog[];
-  /** False until the app has read the city once. */
   readonly loaded?: boolean;
-  /** False while something written here has not reached the host. */
   readonly online?: boolean;
-  /** What people are called; the others by the end of their DID. */
   readonly names?: Readonly<Record<string, string>>;
-  /** Optional `@handle` values known on this device. */
   readonly handles?: Readonly<Record<string, string>>;
-  /** Optional known account DIDs (residents and visitors). */
   readonly known?: readonly string[];
-  /** The page's time; the clock's now when not given. */
   readonly now?: number;
   readonly actions?: Partial<CurateActions>;
   readonly device?: Partial<CurateDevice>;
@@ -38,24 +30,18 @@ export interface Setting {
   readonly title?: string;
 }
 
-/** The page as drawn, and what reached the model and the root from it. */
 export interface Drawn {
   readonly box: HTMLElement;
-  /** Each action as it reached the model: its name, then what it was given (an event by its title). */
   readonly asked: [string, ...unknown[]][];
-  /** Where the page asked to go (go). */
   readonly went: string[];
-  /** What the page said (toast), with `!` before a bad one. */
   readonly said: string[];
   readonly snap: Cell<CurateSnap>;
-  /** Draws the page at another address, the same face. */
   at(sub: string): Promise<void>;
   unmount(): void;
 }
 
 const never = (): Promise<never> => new Promise<never>(() => {});
 
-/** The snapshot the model would hand for this setting. */
 export function snapOf(s: Setting): CurateSnap {
   return {
     loaded: s.loaded ?? true,
@@ -68,7 +54,6 @@ export function snapOf(s: Setting): CurateSnap {
   };
 }
 
-/** What another app puts into one of 策展's places: a mark naming the place and what 策展 gives it there. */
 export const renderSlot = ((name: string, owner?: object): ReactNode =>
   createElement("i", { className: "slot", "data-slot": name }, JSON.stringify(owner))) as CurateProps["renderSlot"];
 
@@ -140,7 +125,6 @@ async function mount(node: (sub: string) => ReactNode, sub: string, p: ReturnTyp
   };
 }
 
-/** Draws 策展 at `sub` with the setting given. */
 export async function draw(sub: string, s: Setting): Promise<Drawn> {
   const p = parts(s);
   const store = curateStore().create();
@@ -163,17 +147,12 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
   return mount(page, sub, p);
 }
 
-/** How the role bar is handed to 策展's banner fill: the event page's surface, phase and way back. */
 export interface BannerOwner {
   readonly surface?: "public" | "drawer";
   readonly phase?: "before" | "day" | "after" | "cancelled";
   readonly from?: `/${string}`;
 }
 
-/**
- * Draws one of 策展's fills on another app's page (`banner`: 活动's events.banner; `duty`: 活动's events.duties;
- * `today`: 大使馆's embassy.today) at `sub`.
- */
 export async function fill(which: "banner" | "duty" | "today", sub: string, s: Setting, owner: BannerOwner = {}): Promise<Drawn> {
   const p = parts(s);
   const props = (at: string) => ({

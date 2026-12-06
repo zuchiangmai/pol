@@ -115,7 +115,6 @@ export function CustomerScreen({ k, qr, who }: { readonly k: Kit; readonly qr: s
   );
 }
 
-/** 睡眠屋入住：退房时刻必填，没有预设值 */
 export function CheckInScreen({
   k,
   qr,

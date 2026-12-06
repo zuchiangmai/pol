@@ -11,7 +11,6 @@ import { shiftDay, zoned } from "./ev.ts";
 
 export { effectiveSpaceEnd, matchCitySpace };
 
-/** The time that is taken, as the form may say it: when, never whose it is or what for. */
 export interface SpaceConflictInfo {
   readonly start: number;
   readonly end: number;
@@ -39,7 +38,6 @@ export function findSpaceConflict(
   };
 }
 
-/** What choosing this space means before the event is saved: one an officer approves says so; one booked directly says nothing. */
 export function spaceRuleHint(t: SpaceTranslate, space: CitySpace | undefined): string | undefined {
   if (!space || space.rule === "direct") return undefined;
   return t("This space needs a space officer’s approval. Until then you can still save the event and share it in the city.");

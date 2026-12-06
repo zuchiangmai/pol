@@ -45,7 +45,6 @@ function Row({
   );
 }
 
-/** 添加至 in 添加素材: events picked by their day on a calendar, the day's events beside it in the order they start, collections below; typing finds events of any day and collections by name. */
 export function DestPick({ options, value, onPick, disabled, invalid, labelledBy, ref, t }: DestPickProps): ReactNode {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");

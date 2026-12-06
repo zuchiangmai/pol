@@ -7,7 +7,6 @@ import type { HostOptions } from "./deliver.ts";
 import type { PersonStore } from "./person.ts";
 import type { Storage } from "./storage.ts";
 
-/** Generous, so that the total is what limits people, as blob.md "Limits" recommends. */
 export const DEFAULT_MAX_BLOB_BYTES = 100 * 1024 * 1024;
 export const DEFAULT_MAX_BLOB_TOTAL_BYTES = 5 * 1024 * 1024 * 1024;
 
@@ -22,15 +21,9 @@ export function blobSize(root: string, cid: Cid): number | undefined {
 
 export interface Referrer {
   did: string;
-  /** The largest size their records state for the blob. */
   size: bigint;
 }
 
-/**
- * The individuals who have a record that refers to this blob and is the record
- * its path refers to (specs/blob.md, "Uploading" and "Keeping and Discarding").
- * Only bodies the host holds can be read for references.
- */
 export function referrers(storage: Storage, blob: Cid): Referrer[] {
   const out = new Map<string, bigint>();
   for (const store of storage.blobHolders(blob)) {
@@ -50,13 +43,6 @@ export function referrers(storage: Storage, blob: Cid): Referrer[] {
   return [...out].map(([did, size]) => ({ did, size }));
 }
 
-/**
- * What counts against an individual: every blob the host holds that a body of
- * theirs it still holds refers to, each in full. Bodies of replaced records
- * count too, since the host keeps them (zumind 0052); otherwise replacing a
- * record would free the allowance while the file stays. A blob that several
- * individuals refer to counts in full against each, "its own matter" (Limits).
- */
 export function usage(storage: Storage, did: string): number {
   const seen = new Set<string>();
   let total = 0;
@@ -69,10 +55,6 @@ export function usage(storage: Storage, did: string): number {
   return total;
 }
 
-/**
- * Discards each of these blobs that no current record refers to any more, once the write under way has committed:
- * a write that is undone keeps its files.
- */
 export function discardBlobs(storage: Storage, blobs: Cid[]): void {
   storage.afterWrite(() => {
     for (const blob of blobs) {
@@ -81,19 +63,12 @@ export function discardBlobs(storage: Storage, blobs: Cid[]): void {
   });
 }
 
-/**
- * After a removal: discards the bodies of these records, and with them the
- * files those bodies referred to, unless a current record refers to a file
- * (specs/record.md, "Updating and Removing"). The blobs are read before the
- * bodies go.
- */
 export function discardBodiesAndBlobs(storage: Storage, store: PersonStore, records: Cid[]): void {
   const blobs = store.blobsOf(records);
   store.discardBodies(records);
   discardBlobs(storage, blobs);
 }
 
-/** What the host did with an upload. */
 export type Upload = "stored" | "held" | "unreferred" | "mismatch" | "big" | "full";
 
 /**
@@ -161,7 +136,6 @@ export async function putBlob(opts: HostOptions, cid: Cid, body: ReadableStream<
   }
 }
 
-/** A held blob opened for reading, or undefined when the host does not hold it. */
 export async function openBlob(root: string, cid: Cid): Promise<{ size: number; file: FileHandle } | undefined> {
   let file: FileHandle;
   try {

@@ -18,36 +18,23 @@ import { Catalog, type CatalogFilter } from "./catalog.ts";
 import type { LiveBus } from "./live.ts";
 import { PersonStore, type StoreRoom } from "./person.ts";
 
-/** Legacy default cap kept in config surface for backwards compatibility (`host.sqlite` opens only 1 DB). */
 export const DEFAULT_MAX_OPEN_STORES = 4000;
-/** How many new people the host admits at once when told nothing (`newPeopleBurst`). */
 export const DEFAULT_NEW_PEOPLE_BURST = 600;
-/** How many new people per hour the host admits after burst (`newPeoplePerHour`). */
 export const DEFAULT_NEW_PEOPLE_PER_HOUR = 1200;
 
-/** Filename of the unified single-SQLite WAL database under `<root>/`. */
 export const HOST_DB_FILE = "host.sqlite";
 
 const MAX_ALARM_DELAY_MS = 2_147_483_647;
 
-/** Listener invoked when a future-dated held-back record matures at `at - HOLD_BACK_MS`. */
 export type ReleaseListener = (header: Header, cid: Cid) => void;
 
-/** Options configuring `Storage`. */
 export interface StorageOptions {
-  /** Retained for configuration compatibility; `host.sqlite` uses a single SQLite database connection. */
   readonly maxOpenStores?: number;
-  /** How many people the host holds nothing of yet it takes on at once. */
   readonly newPeopleBurst?: number;
-  /** How many such people an hour it takes on once those are used. */
   readonly newPeoplePerHour?: number;
-  /** The host's clock in milliseconds, used for hold-back release and new-person allowance. */
   readonly now?: () => number;
-  /** Told of each held-back record once the clock reaches `at - HOLD_BACK_MS`. */
   readonly onReleased?: ReleaseListener;
-  /** Told of legacy `actors/` migration progress on startup. */
   readonly log?: (line: string) => void;
-  /** Policy deciding which record types discard superseded bodies and blobs on non-delete updates. */
   readonly pruneReplaced?: (type: string) => boolean;
 }
 

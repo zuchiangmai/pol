@@ -2,14 +2,8 @@ import { Sigil } from "@pol/ui-kit/tree";
 import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { stillness } from "./motion.ts";
 
-/**
- * What an old identity's sigil is drawn from: the stand-in the city writes a V0.2 identity as until its person signs
- * with a DID of their own (@pol/app-kit kinds/v02.ts `standIn`). The mark on the card is then the one the city's
- * pages draw beside what that person wrote in V0.2.
- */
 export const markOf = (oldId: string): string => `did:v02:${oldId}`;
 
-/** Where the mark was last drawn: which place, what it was drawn from, and its box in the window. */
 export interface Flight {
   readonly slot: string;
   readonly value: string;
@@ -18,7 +12,6 @@ export interface Flight {
   readonly size: number;
 }
 
-/** Kept by the guide across its screens; each mark reads where the last one was and says where it is. */
 export type FlightRef = RefObject<Flight | undefined>;
 
 interface PersonMarkProps {

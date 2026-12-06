@@ -20,7 +20,6 @@ function unbase32(text: string, length: number): Uint8Array | null {
   return acc === 0 ? out : null;
 }
 
-/** V0.2's decodeIdentity: the UID (lower case) and the public key, or null. */
 export function decodeIdentity(text: string): { readonly uid: string; readonly pk: Uint8Array } | null {
   const m = /^SBH1:([0-9A-F]{64}):([A-Z2-7]{52})$/.exec(text);
   if (!m) return null;

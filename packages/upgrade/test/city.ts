@@ -5,9 +5,7 @@ import { type Entry, fingerprint, identityOf, type Rec, signV2, signV3 } from ".
 
 export interface OldPerson {
   readonly role: string;
-  /** The key V0.2 signed with: the inception key here, as in a keyring of version 1. */
   readonly signer: Signer;
-  /** The key's seed, as a keyring of version 1 keeps it (the recovery secret S). */
   readonly seed: Uint8Array;
   readonly id: string;
 }
@@ -15,12 +13,9 @@ export interface OldPerson {
 export interface OldCity {
   readonly city: string;
   readonly people: Record<"founder" | "curator" | "resident" | "visitor", OldPerson>;
-  /** Tag → the records kept under it, as the lines V0.2 wrote. */
   readonly tags: Map<string, string[]>;
   readonly ids: Record<string, string>;
-  /** sha-256 hex → the file's bytes. */
   readonly files: Map<string, Uint8Array>;
-  /** The files of people's sites and cards, as V0.2 kept them under KEEP/sites/<id16>/<sha-256>. */
   readonly sites: Map<string, { readonly owner: string; readonly bytes: Uint8Array }>;
   readonly roster: unknown;
 }
@@ -210,7 +205,6 @@ export async function oldCity(): Promise<OldCity> {
   return { city, people, tags, ids, files, sites, roster };
 }
 
-/** Writes the city as V0.2's KEEP folder; also a secret file the upgrade must not open. */
 export function writeKeep(dir: string, city: OldCity): void {
   mkdirSync(join(dir, "files"), { recursive: true });
   for (const [tag, lines] of city.tags) writeFileSync(join(dir, `${encodeURIComponent(tag)}.jsonl`), lines.map((l) => `${l}\n`).join(""));

@@ -48,34 +48,23 @@ declare module "cordis" {
 
 export interface Installed {
   readonly id: string;
-  /** The city whose workshop it came from. */
   readonly city: string;
   readonly publisher: string;
   readonly name: string;
   readonly title: string;
   readonly version: string;
-  /** The CID of the listing installed. */
   readonly listing: string;
   readonly code: string;
-  /** What the person agreed to: the row's intercept. */
   readonly grants: Readonly<Record<string, unknown>>;
-  /** The city services the version agreed to names; absent on what was installed before they were kept. */
   readonly services?: readonly string[];
-  /** Installed because the city sets it as a default. */
   readonly byDefault: boolean;
   readonly icon: string;
   readonly color: string;
-  /** Whom it is for, as its listing says (market.ts AUDIENCES); absent on what was installed before listings said it: everyone. */
   readonly for?: readonly Audience[];
-  /** False when it has no tile, as its listing says; absent on what was installed before listings said it: a tile. */
   readonly desk?: boolean;
-  /** Precompiled declared types from the catalogue when `code` was omitted. */
   readonly types?: readonly TypeDecl[];
-  /** Non-`main` slot owners filled by this app's client interface plugin. */
   readonly fills?: readonly string[];
-  /** Whether this app's model exposes a desktop `tile` signal. */
   readonly hasTile?: boolean;
-  /** Off: installed, not running. */
   readonly enabled: boolean;
 }
 
@@ -167,9 +156,7 @@ interface Roster {
 }
 
 export interface AppsConfig {
-  /** Where the roster is kept in localStorage. */
   readonly key: string;
-  /** Precompiled built-in app manifests shipped with this pol build. */
   readonly shipped: readonly ShippedEntry[];
 }
 

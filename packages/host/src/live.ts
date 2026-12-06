@@ -10,11 +10,8 @@ const NON_NEG_INTEGER = /^(0|[1-9][0-9]*)$/;
 export interface LiveFilter {
   by?: string;
   to?: string;
-  /** A type, or a class with a star such as `ev/*`. */
   type?: string;
-  /** Optional `heads` `rowid` watermark after which missed records are replayed on open. */
   after?: number;
-  /** Whether private `me/*` records are visible to an authenticated owner stream. */
   includePrivate?: boolean;
 }
 
@@ -26,7 +23,6 @@ function matchesLiveFilter(f: LiveFilter, h: Header): boolean {
   return true;
 }
 
-/** One record that has newly reached the host, as zu-live tells of it: each form of its event is written once, for every stream. */
 export class LiveNews {
   readonly cid: Cid;
   readonly header: Header;
@@ -45,16 +41,11 @@ export class LiveNews {
       : { cid: this.cid.toString(), by: h.by, type: h.type };
   }
 
-  /** The data of the event sync.md describes. */
   plain(): string {
     this.named ??= JSON.stringify(this.fields());
     return this.named;
   }
 
-  /**
-   * The data of the event with the record in it: its header as this host holds it, and its body when that is at
-   * most `most` bytes. The plain event when the host does not hold the header (it is not announced then).
-   */
   carried(storage: Storage, most: number): string {
     if (this.full?.most === most) return this.full.text;
     const h = this.header;
@@ -162,7 +153,6 @@ export function parseLiveFilter(params: URLSearchParams): LiveFilter {
 }
 
 export interface LiveOptions {
-  /** The largest body, in bytes, that an event carries for software that asks; 0 carries headers only. Default 4 KiB. */
   liveCarryBytes?: number;
 }
 

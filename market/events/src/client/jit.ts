@@ -11,27 +11,17 @@ interface CapabilityMeta {
   readonly city: boolean;
 }
 
-/** Every capability, in the settings order. */
 export const CAPABILITY_META: Readonly<Record<CapabilityId, CapabilityMeta>> = {
   live: { id: "live", app: "live", city: false },
 };
 
-/** Whether the app named `name` is installed and on, on this device. */
 export const hasApp = (apps: readonly AppEntry[], name: string): boolean => apps.some((a) => a.name === name && a.enabled);
 
-/**
- * Whether `id` is switched on for `e`, as the fold says. Live with no record of its own follows the event's live flag,
- * which the fold reads as proof of it; the two are kept in step by saveRules and setCapability.
- */
 export function capabilityOn(e: Ev, id: CapabilityId): boolean {
   const state = e.capabilities[id];
   return id === "live" && state.source === "default" ? state.enabled || !!e.live : state.enabled;
 }
 
-/**
- * Each capability as the create and settings pages list it: ready when its app is here; required (offered, with the
- * way to the workshop) when it is not; unavailable, and not listed, for a city's service the city does not run.
- */
 export function capabilityStatuses(apps: readonly AppEntry[], enabled: (id: CapabilityId) => boolean): readonly CapabilityStatus[] {
   return CAPABILITY_IDS.map((id) => {
     const { app, city } = CAPABILITY_META[id];
@@ -40,16 +30,13 @@ export function capabilityStatuses(apps: readonly AppEntry[], enabled: (id: Capa
   });
 }
 
-/** The workshop page of `app`, carrying the page to come back to once it is installed; an unsafe one is dropped. */
 export function installAddress(app: string, from: string): InternalRoute {
   const page: InternalRoute = `/workshop/${encodeURIComponent(app)}`;
   return isSafeInternalRoute(from) ? withFrom(page, from) : page;
 }
 
-/** Where a form's draft is kept for the trip: the new event, or a copy of `like`. */
 export const draftKeyOf = (like: string | undefined): string => (like === undefined ? "new" : `copy:${like}`);
 
-/** The create form as it was when the person went to install an app, and which capability row to come back to. */
 export interface CreateDraft {
   readonly v: 1;
   readonly form: Draft;
@@ -110,7 +97,6 @@ function agendaOf(v: unknown): DraftAgendaRow[] | undefined {
   return out;
 }
 
-/** The draft in `text`; undefined for none, another version, or anything not of its shape. Unknown capabilities are dropped. */
 export function decodeDraft(text: string): CreateDraft | undefined {
   if (text === "" || text.length > DRAFT_MAX) return undefined;
   let raw: unknown;

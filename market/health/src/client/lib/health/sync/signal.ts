@@ -7,7 +7,6 @@ const MAX_CT = 8 * 1024;
 const DAY_MS = 86_400_000;
 const enc = new TextEncoder();
 
-/** RFC 4648 base32, upper case, no padding */
 export function base32(b: Uint8Array): string {
   const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   let out = "";
@@ -26,13 +25,10 @@ export function base32(b: Uint8Array): string {
   return out;
 }
 
-/** `YYYY-MM-DD` of a UTC time */
 export function utcDay(ms: number): string {
   return new Date(Math.floor(ms / DAY_MS) * DAY_MS).toISOString().slice(0, 10);
 }
 
-/** The days whose rid this device polls and posts at `now` (§4): today, plus yesterday for 10 minutes after midnight
-    and tomorrow for 2 minutes before it. The first is the one to post to */
 export function daysAt(now: number): string[] {
   const out = [utcDay(now)];
   const into = ((now % DAY_MS) + DAY_MS) % DAY_MS;
@@ -46,12 +42,9 @@ async function derive(amk: Uint8Array<ArrayBuffer>, info: string): Promise<Uint8
   return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: SALT, info: enc.encode(info) }, k, 256));
 }
 
-/** One UTC day's signalling key and rendezvous id */
 export interface Day {
-  /** YYYY-MM-DD (UTC) */
   day: string;
   key: CryptoKey;
-  /** 16 bytes, base32 lower case without padding (26 characters) */
   rid: string;
 }
 
@@ -64,7 +57,6 @@ export async function dayOf(amk: Uint8Array, day: string): Promise<Day> {
   return { day, key, rid };
 }
 
-/** Seals a message JSON for this day's rid: base64url of nonce ‖ AES-256-GCM(json, aad = rid) */
 export async function seal(d: Day, json: Uint8Array<ArrayBuffer>, nonce: Uint8Array<ArrayBuffer>): Promise<string> {
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: enc.encode(d.rid) }, d.key, json));
   const out = new Uint8Array(12 + ct.length);
@@ -91,7 +83,6 @@ export async function open(d: Day, ct: string): Promise<Uint8Array | null> {
   }
 }
 
-/** A signalling message (§5.2) */
 export type Body =
   | { type: "hello"; name: string; proto: number[] }
   | { type: "offer"; to: string; sdp: string }
@@ -125,18 +116,14 @@ function readSignal(bytes: Uint8Array): Signal | null {
   }
 }
 
-/** The receiving side's memory: ids seen in the last 10 minutes and the offers this device sent. Owned by the LAN
-    loop that uses it */
 export class Inbox {
   private seen = new Map<string, number>();
   private offers = new Map<string, { to: string; at: number }>();
 
-  /** Remembers an offer this device sent to `to`, so its answer is recognised */
   sentOffer(id: string, to: string, now: number): void {
     this.offers.set(id, { to, at: now });
   }
 
-  /** Checks a sealed item from any of `days` (§5.3). `me` is this device's id */
   async receive(days: readonly Day[], ct: string, me: string, now: number): Promise<Signal | Ignored> {
     for (const [k, t] of this.seen) if (now - t >= SEEN_MS) this.seen.delete(k);
     for (const [k, o] of this.offers) if (now - o.at >= SEEN_MS) this.offers.delete(k);
@@ -158,7 +145,6 @@ export class Inbox {
   }
 }
 
-/** Seals a signal from `from` for the day, with a fresh id and nonce: the item to post, and the id */
 export async function sealSignal(
   d: Day,
   from: string,
@@ -177,7 +163,6 @@ function ipv4(a: string): number[] | null {
   return p.map(Number);
 }
 
-/** An address the data may travel to (§5.3, §5.4): private (RFC 1918, 169.254/16, fe80::/10, fc00::/7) or loopback */
 export function privateAddress(addr: string): boolean {
   const v4 = ipv4(addr);
   if (v4) {
@@ -191,7 +176,6 @@ export function privateAddress(addr: string): boolean {
   return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80;
 }
 
-/** The SDP with only host candidates on private addresses or mDNS `.local` names (§5.3). Line endings are kept */
 export function hostOnly(sdp: string): string {
   return (sdp.match(/[^\n]*\n|[^\n]+$/g) ?? [])
     .filter((l) => {

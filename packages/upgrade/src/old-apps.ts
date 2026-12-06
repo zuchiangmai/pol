@@ -12,13 +12,10 @@ const ADOPT: Readonly<Record<string, readonly string[]>> = {
 };
 
 export interface OldApps {
-  /** Installed by the person and not removed since, by V0.2 app id. */
   readonly kept: readonly string[];
-  /** Removed by the person and not installed again since. */
   readonly removed: readonly string[];
 }
 
-/** Reads the person's installs out of their own V0.2 records; lines that do not verify count for nothing. */
 export function oldApps(lines: Iterable<Line>, oldId: string): OldApps {
   const state = new Map<string, boolean>();
   const types = new Set<string>();

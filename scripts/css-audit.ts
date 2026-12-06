@@ -5,17 +5,14 @@ import { join } from "node:path";
 export const CSS_EXEMPT_FILE = "scripts/check-ui-css-exempt.json";
 export const TOKENS_FILE = "packages/client/ui-theme/src/tokens.css";
 
-/** Rule identifier for CSS token hygiene checks. */
 export type CssRuleId = "undefined-ui-var" | "raw-css-color";
 
-/** Per-file ratcheted ceiling of legacy CSS token violations in `check-ui-css-exempt.json`. */
 export interface CssExempt {
   readonly file: string;
   readonly rule: CssRuleId;
   readonly max: number;
 }
 
-/** Single CSS violation with 1-based source location and offending token or literal. */
 export interface CssHit {
   readonly line: number;
   readonly col: number;
@@ -233,7 +230,6 @@ function parseDeclarations(text: string): CssDeclaration[] {
   return out;
 }
 
-/** Collect all `--ui-*` custom properties declared in a CSS stylesheet. */
 export function collectDefinedUiVars(text: string): Set<string> {
   const defined = new Set<string>();
   for (const decl of parseDeclarations(text)) {
@@ -242,7 +238,6 @@ export function collectDefinedUiVars(text: string): Set<string> {
   return defined;
 }
 
-/** Find all `var(--ui-...)` references in `text` whose custom property is not in `globalDefined` or declared locally. */
 export function findUndefinedUiVars(text: string, globalDefined: ReadonlySet<string>): CssHit[] {
   const decls = parseDeclarations(text);
   const localDefined = new Set<string>();
@@ -273,7 +268,6 @@ export function findUndefinedUiVars(text: string, globalDefined: ReadonlySet<str
   return hits;
 }
 
-/** Find all raw hardcoded CSS color literals (`#hex`, `rgb(...)`, `rgba(...)`, `hsl(...)`, `hsla(...)`) in declaration values. */
 export function findRawCssColors(text: string): CssHit[] {
   const decls = parseDeclarations(text);
   const hits: CssHit[] = [];
@@ -295,7 +289,6 @@ export function findRawCssColors(text: string): CssHit[] {
   return hits;
 }
 
-/** Read `check-ui-css-exempt.json` at `ref`, or `undefined` when absent. */
 export function listCssAt(root: string, ref: string): CssExempt[] | undefined {
   try {
     return JSON.parse(
@@ -312,7 +305,6 @@ function loadGlobalTokens(root: string): Set<string> {
   return collectDefinedUiVars(readFileSync(tokensPath, "utf8"));
 }
 
-/** Scan all client CSS files in `root` and return ratcheted per-file violation counts. */
 export function scanCssBaseline(root: string): CssExempt[] {
   const globalDefined = loadGlobalTokens(root);
   const out: CssExempt[] = [];
@@ -345,7 +337,6 @@ function formatCssProblem(file: string, rule: CssRuleId, hit: CssHit, count: num
   return `${loc}: raw-css-color (standard 27): hardcoded CSS color literal '${hit.detail}' outside ${TOKENS_FILE} (${scope}) — Fix: ${RAW_COLOR_FIX}`;
 }
 
-/** Audit client CSS files for undefined `--ui-*` tokens and raw CSS color literals, ratcheting `check-ui-css-exempt.json` against `before`. */
 export function auditCssTokens(root: string, before: readonly CssExempt[] | undefined): string[] {
   const problems: string[] = [];
   const exempt = readLocalCssExempt(root);

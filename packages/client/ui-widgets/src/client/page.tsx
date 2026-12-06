@@ -62,39 +62,19 @@ import { useHold } from "./press.ts";
 import { shapeWord } from "./shape-words.ts";
 import type { DeskStoreProps } from "./store.ts";
 
-/** One domain's words, as the locale binds it: a source sentence in, the person's words out. */
 export type Say = (key: string, params?: Readonly<Record<string, unknown>>) => string;
 
-/**
- * What the home of cards is handed (index.ts): the desk's model (`model.desk`: the apps' looks, what apps published by
- * others draw, and what a press on a tile, the person's mark or 登录 does), with the widgets, the pages and the keys
- * this plugin keeps.
- */
 export interface DeskFace extends DeskModel {
   readonly hooks: DeskModel["hooks"] & {
-    /** The last key that turns a page of the home on a computer, counted so the same key twice is two turns. */
     readonly turns: Source<Turn>;
-    /** The widgets apps register into desk.widget (offers.ts offersOf). */
     readonly offers: Source<readonly WidgetOffer[]>;
-    /** What each widget that may be set offers to show, by its ID (offers.ts choicesOf). */
     readonly choices: Source<WidgetChoices>;
-    /** The home's pages as the person left them; undefined until they edit it (AppsService arrangement). */
     readonly home: Source<HomeLayout | undefined>;
   };
-  /**
-   * Keeps the home's pages as the person edited them: they go to their other devices (AppsService arrangeHome). The
-   * change is drawn by a view transition unless `animate` is false, for a change the person's pointer has drawn or one
-   * made in a sheet, whose transition would lift the widgets over it.
-   */
   readonly arrangeHome: (home: HomeLayout, animate?: boolean) => void;
-  /**
-   * The words of V0.2's shared domain (os), the passport's and 设置's (hall), which the desktop says as V0.2 said them,
-   * and the kernel's (登录, as ui-identity's page is called).
-   */
   readonly words: { readonly os: Say; readonly passport: Say; readonly hall: Say; readonly kernel: Say };
 }
 
-/** A key that turns the home's page: `by` -1 back, 1 on; `n` counts the keys pressed. */
 export interface Turn {
   readonly n: number;
   readonly by: -1 | 0 | 1;
@@ -103,16 +83,10 @@ export interface Turn {
 export type DeskProps = EntryProps<"main", DeskFace, "desk.widget" | "desk.edit", "pol-shell"> & DeskStoreProps;
 type T = DeskProps["t"];
 
-/** The desktop's home on a phone: the home's pages of widgets, then the apps' icons, the library last. */
 export function DeskPage(props: DeskProps): ReactNode {
   return <DeskFrame {...props} Home={Pages} />;
 }
 
-/**
- * The desktop's frame (the city's button, the person's mark or 登录) around a home of pages, `Home`. A long press on a
- * widget edits the home; Escape ends it. On a phone, while the home is edited, 完成 stands in the city button's place
- * and ＋ (添加小组件) in the person's; on a computer (`wide`), `Home` draws what editing it needs.
- */
 export function DeskFrame({
   Home,
   wide = false,
@@ -232,7 +206,6 @@ export function DeskFrame({
   );
 }
 
-/** What a home of pages is handed by the desktop's frame. */
 export type HomeProps = Pick<
   DeskProps,
   | "renderSlot"
@@ -267,24 +240,15 @@ const PER_PAGE = PAGE_COLUMNS * PAGE_ROWS;
 const BARE = ".page, .shelf, .shelf-grid";
 const GRID = { "--cols": PAGE_COLUMNS, "--rows": PAGE_ROWS } as CSSProperties;
 
-/** The apps with a tile for this person, and the home's pages of widgets as they see them. */
 export interface Shown {
   readonly shown: readonly AppEntry[];
-  /** The widgets this person may put on the home: those of pol's apps shown here that came up, and for them. */
   readonly offers: readonly WidgetOffer[];
-  /** The home as the person left it, or the home's own until they edit it. */
   readonly home: HomeLayout;
   readonly pages: readonly ShownPage[];
-  /** Every page this person may see, hidden or not, for 编辑页面. */
   readonly rows: readonly PageRow[];
-  /** The apps shown here, by name, which a widget names its app by. */
   readonly byName: ReadonlyMap<string, AppEntry>;
 }
 
-/**
- * The apps that have a tile for this person, and while someone is signed in the home's pages of widgets: of pol's apps
- * shown here that came up, those for this person, with every page of the home's own while it is `editing`.
- */
 export function useShown(
   { useApps, useCity, useLooks, useOffers, useHome }: Pick<DeskProps, "useApps" | "useCity" | "useLooks" | "useOffers" | "useHome">,
   signed: boolean,
@@ -331,49 +295,27 @@ const PAGE_TITLES: Readonly<Record<string, (t: T) => string>> = {
   admin: (t) => t("Manage"),
 };
 
-/** What a page of the home is called: 我的一页 and the ones added after it by their number. */
 export const pageTitle = (page: string, t: T): string => {
   const n = mineNumber(page);
   if (n !== undefined) return n === 1 ? t("My Page") : t("My Page {n}", { n });
   return PAGE_TITLES[page]?.(t) ?? page;
 };
 
-/** What editing the home gives a home of pages: whether it is edited, and its changes, each kept at once. */
 export interface HomeEdit {
   readonly editing: boolean;
-  /** On a computer: a widget's menu stays while the home is edited, and a widget taken off may be put back. */
   readonly wide: boolean;
-  /** Starts editing the home, as 编辑主页 does. */
   readonly begin: () => void;
-  /**
-   * Takes a widget off the home as the person asked: on a phone once they say so in the dialog it opens, as an
-   * iPhone asks; on a computer at once, with 撤销 to put it back, as a Mac does.
-   */
   readonly takeOff: (widget: WidgetOffer) => void;
-  /** The dialog that asks before a widget is taken off, and the line at the top: 撤销 after one was, or where one added went. */
   readonly overlays: ReactNode;
-  /** Adds an empty page last, and says its name. */
   readonly addPage: () => string;
-  /** Opens 编辑页面, where pages are hidden, shown again and put in order. */
   readonly editPages: () => void;
-  /** Opens 编辑小组件 for a widget that may be set (DeskWidget `choose`), where the person picks what it shows. */
   readonly choose: (widget: WidgetOffer) => void;
   readonly removePage: (page: string) => void;
-  /** The widgets of `page` in the order the person dragged them to, the pointer having drawn the change. */
   readonly order: (page: string, ids: readonly string[]) => void;
   readonly size: (id: string, shape: WidgetShape, animate: boolean) => void;
-  /**
-   * The sheet of widgets to add (desk.edit) while the home is edited. A widget added goes on page `target`, the page
-   * shown, when it has room for it, else on the first page that has, else on a page added for it; `went` is told the
-   * page when it is not `target`, and the line at the top says so.
-   */
   readonly sheet: (target: string, went: (page: string) => void) => ReactNode;
 }
 
-/**
- * Editing the home: taking a widget off, moving and resizing one, adding or taking off a page, and the sheet that adds
- * widgets to a page. On a computer (`wide`) a widget goes at once and may be put back; on a phone the person is asked.
- */
 export function useHomeEdit(
   {
     renderSlot,
@@ -583,7 +525,6 @@ function HomeLine({ said, gone }: { said: Said; gone: () => void }): ReactNode {
   );
 }
 
-/** Turns to the first screen of a page once it is drawn: for a page just added. */
 export function useTurnToPage(screens: readonly PageScreen[], turn: (at: number) => void): (page: string) => void {
   const wanted = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
@@ -758,13 +699,6 @@ interface CardPlaceProps {
   readonly menu?: readonly ContextMenuEntry[];
 }
 
-/**
- * A widget's place: its app's ground, and the widget, handed its app's mark and its own name to draw in its head. No
- * words of the home's stand over or under it. Named for the page's view transition, so it moves when others go. While
- * the home is edited it is dragged by `grip`, taken off by its − and, when it may take more than one shape, resized by
- * its corner. Its menu (`menu`) opens from the mouse's other button or a finger held on it. The mouse held on it while
- * the home is not edited goes on to the page around it, as no menu opens for the mouse held.
- */
 export function CardPlace({ widget, page, appId, size, useLooks, draw, grip, remove, resize, menu }: CardPlaceProps): ReactNode {
   const own = useLooks((looks): Look | undefined => (appId === undefined ? undefined : looks[appId]));
   const look = own ?? BUILT_IN[widget.app];
@@ -815,10 +749,6 @@ type HomeCardProps = Pick<CardPlaceProps, "widget" | "page" | "appId" | "useLook
     readonly t: T;
   };
 
-/**
- * What a widget's menu offers: 编辑小组件 when it may be set; the sizes it may take, the one it has checked; 编辑主页;
- * and taking it off. On a phone there is none while the home is edited, where a press moves the widget.
- */
 export function widgetMenu(widget: WidgetOffer, edit: HomeEdit, arrange: Arranging, t: T): readonly ContextMenuEntry[] | undefined {
   if (edit.editing && !edit.wide) return undefined;
   const sizes = arrange.sizes(widget);
@@ -845,7 +775,6 @@ export function widgetMenu(widget: WidgetOffer, edit: HomeEdit, arrange: Arrangi
   return [...set, ...sized, ...begin, { kind: "action", label: t("Remove Widget"), danger: true, onSelect: () => edit.takeOff(widget) }];
 }
 
-/** A widget on a page of the home, with what editing the home hands it: its menu, its grip, its −, and its corner. */
 export function HomeCard({ widget, page, appId, useLooks, renderSlot, edit, arrange, t }: HomeCardProps): ReactNode {
   const editing = edit.editing;
   const menu = widgetMenu(widget, edit, arrange, t);

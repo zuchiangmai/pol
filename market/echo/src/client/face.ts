@@ -27,7 +27,6 @@ export interface EchoFace {
   shareCard(report: EchoEventReport, ratio: ShareCardRatio): Promise<string>;
   keys(heard: (e: KeyboardEvent) => void): () => void;
   print(): void;
-  /** Where the page's back goes: the safe `?from=` it was opened with, else `fallback`. */
   backTo(fallback: InternalRoute): InternalRoute;
 }
 

@@ -178,7 +178,6 @@ export class PodTableEngine {
     for (const off of this.cleanups.splice(0)) off();
   }
 
-  /** Summary of all active materialized tables in this Pod. */
   listTables(): readonly PodTableInfo[] {
     const out: PodTableInfo[] = [];
     for (const t of this.tables.values()) {

@@ -5,11 +5,6 @@ const WATCH_MS = 5_000;
 
 type Watched = Pick<Deps, "fd" | "bike" | "seca" | "visible" | "onVisible" | "now">;
 
-/**
- * While a test at a device is in progress (a ForceDecks lease, a bike session, a seca mBCA Pro ticket), asks about it
- * every WATCH_MS while the page is visible, and at once when it becomes visible again; `taken` hears of each result
- * stored. Asks once even when nothing is in progress. Returns the stop.
- */
 export function watchTests(deps: Watched, taken: (n: number) => void): () => void {
   let stopped = false;
   let running = false;

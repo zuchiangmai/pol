@@ -1,6 +1,5 @@
 import { type DependencyList, useEffect, useRef } from "react";
 
-/** Calls `handler` for each `type` event on the document while the component is on the page. */
 export function useDocument<K extends keyof DocumentEventMap>(
   type: K,
   handler: (event: DocumentEventMap[K]) => void,
@@ -16,7 +15,6 @@ export function useDocument<K extends keyof DocumentEventMap>(
   }, [type, capture, ...deps]);
 }
 
-/** Calls `handler` for each `type` event on `el` (one React does not give: beforeinput, as the browser sends it). */
 export function useElement<K extends keyof HTMLElementEventMap>(
   el: { readonly current: HTMLElement | null },
   type: K,
@@ -33,7 +31,6 @@ export function useElement<K extends keyof HTMLElementEventMap>(
   }, [el, type]);
 }
 
-/** Calls `measure` whenever the element's size changes. */
 export function useResize(el: { readonly current: Element | null }, measure: () => void, deps: DependencyList): void {
   const latest = useRef(measure);
   latest.current = measure;
@@ -47,7 +44,6 @@ export function useResize(el: { readonly current: Element | null }, measure: () 
   }, [el, ...deps]);
 }
 
-/** Calls `onChange` as `el` enters or leaves the viewport expanded by `rootMargin` (falls back to true without IntersectionObserver). */
 export function useNear(el: { readonly current: Element | null }, rootMargin: string, onChange: (near: boolean) => void): void {
   const latest = useRef(onChange);
   latest.current = onChange;

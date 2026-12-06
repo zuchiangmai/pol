@@ -39,7 +39,6 @@ interface FlowDeps {
   onStep?: (s: Step) => void;
 }
 
-/** 一页 PDF 文字层的行 → 全文：按行排，每行里的格子用空格隔开 */
 export const pageText = (lines: readonly OcrLine[]): string =>
   groupRows(lines)
     .map((r) => r.cells.map((c) => c.text).join(" "))
@@ -183,12 +182,6 @@ async function namesFor(
   return { items, ...(failed ? { failed } : {}) };
 }
 
-/**
- * Names again the parts of a report that still wait for review after the same file was sent again: the verified model
- * picks from the fresh reading, so a report first saved while the model was out can now be confirmed. When the model
- * fails nothing is renamed, so picks already settled stay. Returns the reports
- * waiting, empty when none does.
- */
 export async function renamePending(
   d: Pick<FlowDeps, "signal"> & {
     db: { rpc: Pick<Deps["db"]["rpc"], "pendingOf" | "aliasCodes" | "renameReview"> };
@@ -212,13 +205,6 @@ export async function renamePending(
   return { ids, ...(failed ? { failed } : {}) };
 }
 
-/**
- * Files a recognized report for review. A row keeps the indicator the person confirmed for its name before; the rest go to
- * the verified model with their candidates, and its pick is taken when it passes the checks on LOINC's axes and either the
- * lexicon's own match for the row is the same hand-listed code or a second, focused question to the model confirms the
- * code's LOINC parts. Rows still open wait, preselected by that pick or the lexicon, until the person
- * confirms them; when a model call fails the report is still saved for review, and `unnamed` says why.
- */
 export async function saveReport(
   d: Pick<FlowDeps, "now" | "signal"> & {
     db: { rpc: Pick<Deps["db"]["rpc"], "blobSeen" | "aliasCodes" | "ingestOcr">; longOp: Deps["db"]["longOp"] };
@@ -249,10 +235,6 @@ export async function saveReport(
   }
 }
 
-/**
- * Reads a report file and has the verified AI recognize it, without saving anything. A file already imported is refused,
- * unless `again` is set: then it is read anyway and marked `seen`, and saving it later finds the earlier import.
- */
 export async function readReport(d: FlowDeps, file: File, onStage: (s: Stage) => void, o: { again?: boolean } = {}): Promise<Recognized> {
   if (!d.ai) return { ok: false, code: "unconfigured" };
   const stop = () => d.cancelled?.() === true;
@@ -277,7 +259,6 @@ export async function readReport(d: FlowDeps, file: File, onStage: (s: Stage) =>
   return r.ok && seen ? { ...r, seen: true } : r;
 }
 
-/** Reads a report file and sends it to the verified AI for recognition; the rows wait in review until the person confirms them. */
 export async function importReport(d: FlowDeps, file: File, onStage: (s: Stage) => void): Promise<Outcome> {
   const r = await readReport(d, file, onStage);
   if (!r.ok) return r;

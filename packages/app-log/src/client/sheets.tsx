@@ -8,7 +8,6 @@ import type { Dump, LogProps } from "./face.ts";
 
 type T = LogProps["t"];
 
-/** One record on a sheet: which one (its CID's end, or its place in the file when it is not a record), its type when known, and why. */
 export interface Line {
   readonly id: string;
   readonly why: string;
@@ -16,10 +15,8 @@ export interface Line {
   readonly index?: number;
 }
 
-/** What an item of the menu does: an export, the sheet to paste into, or handing records over in person. */
 export type Choice = LogExportKind | "paste" | "give" | "take";
 
-/** The sheet with what is used less often: the two exports, the two imports, and handing records over in person. */
 export function MenuSheet({
   onClose,
   choose,
@@ -74,7 +71,6 @@ export function MenuSheet({
   );
 }
 
-/** The text pasted to be read as a file; what goes wrong reading it is said on the sheet, which stays open. */
 export function PasteSheet({
   onClose,
   take,
@@ -121,7 +117,6 @@ export function PasteSheet({
   );
 }
 
-/** The records that did not pass, or were not kept, each with why. */
 export function LinesSheet({
   title,
   lines,
@@ -162,7 +157,6 @@ export function LinesSheet({
   );
 }
 
-/** A file the page may not download (it is in a frame), shown to copy (its words are the shared ones). */
 export function CopySheet({
   dump,
   onClose,

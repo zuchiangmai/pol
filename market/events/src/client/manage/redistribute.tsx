@@ -6,10 +6,6 @@ import { hasApp, installAddress } from "../jit.ts";
 import type { Kit } from "../kit.ts";
 import { manageHome, Panel, Row } from "./ui.tsx";
 
-/**
- * For a host while 发布 is not on this device: what it would write for the event (a warm-up post before, a recap thread
- * after), and the trip to the workshop to install it and back to this page.
- */
 export function PostHint({ k, e, owner }: { readonly k: Kit; readonly e: Ev; readonly owner: EventSlotOwner }): ReactNode {
   const { t } = k;
   const recap = owner.surface === "recap";

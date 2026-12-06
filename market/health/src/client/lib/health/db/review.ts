@@ -10,7 +10,6 @@ export function addAlias(db: Db, name: string, unit: string, metricCode: string,
   db.exec("INSERT OR REPLACE INTO metric_alias (alias, unit, metric_id) VALUES (?, ?, ?)", [alias, fold(unit), m.id]);
 }
 
-/** 先试带套组前缀的，再试不带的；名称和单位都对上才算，否则返回 null 留给用户指定。 */
 export function lookupAlias(db: Db, name: string, unit: string, panel?: string): string | null {
   const tries = panel ? [`${fold(panel)}/${fold(name)}`, fold(name)] : [fold(name)];
   for (const alias of tries) {
@@ -23,7 +22,6 @@ export function lookupAlias(db: Db, name: string, unit: string, panel?: string):
   return null;
 }
 
-/** 确认待审的导入：改号、写入观测（已换算）、写入全文、标为 done。返回新的导入 id。 */
 export function confirmReview(
   db: Db,
   importId: number,

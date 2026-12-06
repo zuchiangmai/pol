@@ -9,7 +9,6 @@ import { runner, Slip } from "./parts.tsx";
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
-/** Why the person may not write in the room now, in their words; "" when they may. */
 export function useWhy({ e, useNow, useCity, t }: RoomProps): string {
   const at = useNow((n) => stage(e, n));
   const closed = useCity((c) => c.closed !== undefined);
@@ -19,10 +18,6 @@ export function useWhy({ e, useNow, useCity, t }: RoomProps): string {
   return e.canWrite ? "" : t("Check in to write a thought.");
 }
 
-/**
- * What stands where the box to write in goes until the person first writes or likes in the room: the room's most liked
- * thoughts (Room.primer), each to like, and 开始写, which opens the box (`onStart`).
- */
 export function Primer({
   e,
   room,
@@ -65,12 +60,6 @@ export function Primer({
   );
 }
 
-/**
- * The box to write in, at the head of the room's timeline: the person's sigil beside a field that grows with what they
- * write between two and eight lines (then scrolls), the count once near the limit, and 发布. With `focus` the field
- * takes the focus as the box opens. With `re` it is the box under that thought to answer it: no sigil, the field taken
- * at once, and 取消 to close it.
- */
 export function Compose({
   e,
   say,

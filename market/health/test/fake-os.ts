@@ -18,7 +18,6 @@ function base58(bytes: Uint8Array): string {
   return s;
 }
 
-/** A gateway's key: its did:key and the seed it signs with. */
 export interface GatewayKey {
   readonly did: string;
   readonly seed: Uint8Array;
@@ -31,11 +30,9 @@ export const keyOf = async (fill: number): Promise<GatewayKey> => {
 export const signBytes = async (key: GatewayKey, bytes: Uint8Array): Promise<Uint8Array> => ed25519.sign(bytes, key.seed);
 
 export interface FakeOsOptions {
-  /** 注入的时钟 */
   now?: () => number;
 }
 
-/** What detach was given, and what it handed back. */
 export interface Detached {
   readonly jws: string;
   readonly type: string;
@@ -43,13 +40,9 @@ export interface Detached {
 }
 
 export interface FakeOs extends HealthOs {
-  /** 草稿区的底层 Map：测试直接看有哪些键 */
   store: Map<string, unknown>;
-  /** 每次 detach 交回的东西，按顺序 */
   detached: Detached[];
-  /** 设成 true：detach 抛错，签不出来 */
   denyDetach: boolean;
-  /** 各个调用的次数 */
   calls: { detach: number };
 }
 

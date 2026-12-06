@@ -33,7 +33,6 @@ function isRelevant(type: string): boolean {
   return type.startsWith("ev/") || type.startsWith("live/") || type === "sola/auto" || type === "v02/link";
 }
 
-/** Pure order-invariant fold unit for live's city records. */
 export function liveUnit(city: string): Unit<Paths<HeldRecord>, LiveSlice> {
   return {
     key: "live.records",

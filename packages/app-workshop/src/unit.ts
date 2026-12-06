@@ -13,7 +13,6 @@ import type { Header } from "@pol/zu";
 
 type WorkshopListingsState = Paths<HeldRecord>;
 
-/** Pure order-invariant fold unit for a city's current `app/*` records. */
 export function workshopListingsUnit(city: string): Unit<WorkshopListingsState, readonly HeldRecord[]> {
   return {
     key: `listings:${city}`,
@@ -42,7 +41,6 @@ type WorkshopWatchState = ReadonlyMap<string, WorkshopWatchItem>;
 
 const EMPTY_WATCH: WorkshopWatchState = new Map();
 
-/** Local-only order-invariant fold unit tracking relevant record changes (`app/*`, `city/*`, `site/*`) in `city`. */
 export function workshopWatchUnit(city: string, settleMs: number): Unit<WorkshopWatchState, number> {
   return {
     key: `workshop.watch:${city}`,

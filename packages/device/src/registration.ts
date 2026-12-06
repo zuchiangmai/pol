@@ -45,14 +45,9 @@ declare module "cordis" {
 const STRAGGLER_MS = 60_000;
 
 export interface RegistrationConfig {
-  /** The directory is not asked again because the host turned a record down sooner than this after it was last asked. */
   readonly recheckMs: number;
 }
 
-/**
- * How long until the directory is asked again after it could not be asked, or did not take a registration:
- * `tries` is how many times in a row that has happened (0 the first time).
- */
 export function againIn(tries: number): number {
   return Math.min(5_000 * 2 ** Math.min(tries, 10), 300_000);
 }
@@ -123,24 +118,14 @@ export class RegistrationService extends Service {
     if (Date.now() - this.w.askedAt >= this.config.recheckMs) void this.check();
   }
 
-  /**
-   * Something the person did needs the identity registered (for example, pressing the unregistered notice or a button
-   * that needs the city's answer): whoever can ask them for the recovery key is told. Nothing when the identity is not
-   * theirs to put back.
-   */
   need(): void {
     if (this.w.status.state === "unregistered") this.home.emit("registration/needed");
   }
 
-  /** How the identity on this device stands with the directory; the same object until it changes. */
   status(): RegistrationStatus {
     return this.w.status;
   }
 
-  /**
-   * The same as a source (the contract's Source), for an interface plugin to hand its components as it is
-   * (`inject: () => ({ hooks: { registration: ctx.registration.source } })` gives them `useRegistration`).
-   */
   readonly source: Source<RegistrationStatus> = {
     getSnapshot: () => this.w.status,
     subscribe: (listener) => {
@@ -149,11 +134,6 @@ export class RegistrationService extends Service {
     },
   };
 
-  /**
-   * Asks the directory about the identity on this device, and puts it back when it is missing and the device holds
-   * what that takes. Resolves once that is done or could not be done now; one asking at a time, and one asked for
-   * while another runs is run after it.
-   */
   check(): Promise<void> {
     this.w.again = true;
     this.w.running ??= (async () => {
@@ -171,10 +151,6 @@ export class RegistrationService extends Service {
     return this.w.running;
   }
 
-  /**
-   * Registers the identity on this device again with the recovery key the person gave. Throws a sentence for them
-   * when the key does not make this identity (NO_MATCH) or the directory did not take it (NO_PLC).
-   */
   async register(key: RecoveryKey): Promise<void> {
     const did = this.home.keys.did();
     if (did === undefined) throw refusal(NO_IDENTITY);

@@ -4,7 +4,6 @@ import { findEvents, namedHost, over, tally } from "./ev.ts";
 
 type NameLike = ((who: string) => string) & { readonly handle?: (who: string) => string | undefined };
 
-/** What the home page's selectors read: the person ("" for nobody), their city, the events on this device, the time. */
 export interface HomeScope {
   readonly me: string;
   readonly city: EvCity | null;
@@ -13,9 +12,7 @@ export interface HomeScope {
   readonly nameOf: NameLike;
 }
 
-/** Every start time a date can hold: the range of a calendar that is bounded only by its phase. */
 export const ALL_TIME: CalendarQuery["range"] = { from: -8.64e15, until: 8.64e15 };
-/** The longest search kept, in characters; the rest is cut. */
 export const QUERY_MAX = 200;
 
 type When = "upcoming" | "past";
@@ -80,13 +77,11 @@ function matchesOf(scope: HomeScope, p: Plain): Ev[] {
   return findEvents(kept, p.query, scope.nameOf).sort(orderOf(p.when));
 }
 
-/** Every event the calendar query finds, searched and filtered, in the calendar's fixed order; nothing for a bad query. */
 export function calendarMatches(scope: HomeScope, query: CalendarQuery): readonly Ev[] {
   const p = plainOf(query);
   return p ? matchesOf(scope, p) : [];
 }
 
-/** One event the person runs, and how many sign-ups in it wait for them. */
 export interface SignupDuty {
   readonly e: Ev;
   readonly n: number;
@@ -95,7 +90,6 @@ export interface SignupDuty {
 const runs = (scope: HomeScope, e: Ev, city: string): boolean =>
   namedHost(e, scope.me) && !e.archived && e.state !== "cancelled" && !over(e, scope.now) && (city === "" || e.polis === city);
 
-/** The events in `city` the person runs whose sign-ups wait for them, soonest first; "" is every city on a device with none. */
 export function signupDuties(scope: HomeScope, city: string): readonly SignupDuty[] {
   if (!scope.me || (scope.city && city !== scope.city.id)) return [];
   const out: SignupDuty[] = [];
@@ -107,7 +101,6 @@ export function signupDuties(scope: HomeScope, city: string): readonly SignupDut
   return out.sort((a, b) => a.e.start - b.e.start || byRef(a.e, b.e));
 }
 
-/** What the person is to the city on the home page, the strongest first: what `events.duties` contributors are told. */
 export function homeRole(scope: HomeScope): EventRole {
   const { me, city } = scope;
   if (!me) return "visitor";
@@ -125,5 +118,4 @@ export function homeRole(scope: HomeScope): EventRole {
 
 const DUTY_ROLES: ReadonlySet<EventRole> = new Set(["host", "steward", "curator", "space-admin"]);
 
-/** Whether the home page draws duties at all for this role: participants and visitors see none. */
 export const showsDuties = (role: EventRole): boolean => DUTY_ROLES.has(role);

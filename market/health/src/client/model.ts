@@ -136,7 +136,6 @@ export type Shown =
 
 const DURATION: Record<string, number> = { ms: 1, s: 1000, min: 60_000, h: 3_600_000 };
 
-/** 一行最近值怎么显示：数值带单位；时段（在床时长）和长的时长显示成几小时几分；文本原样；level 的「没有读数」不显示 */
 export function shownOf(r: Pick<LatestRow, "agg" | "value" | "unit" | "start_ms" | "end_ms"> & { cmp?: string }): Shown {
   if (r.agg === "interval") return r.end_ms === null ? { kind: "none" } : { kind: "duration", ms: r.end_ms - r.start_ms };
   if (r.value === null) return { kind: "none" };
@@ -146,8 +145,6 @@ export function shownOf(r: Pick<LatestRow, "agg" | "value" | "unit" | "start_ms"
   return { kind: "num", value: r.value, unit: unitLabel(r.unit), ...(r.cmp ? { cmp: r.cmp } : {}) };
 }
 
-/** 数值保留几位：100 以上取整（916.219 kcal → 916），10 以上一位小数（98.367 % → 98.4），10 以下三位（1.025、0.001 照旧）。
-    化验的值照印的位数，不取舍：尿比重 1.025 和 1.03 是两个结果 */
 export const digits = (v: number, lab = false): Intl.NumberFormatOptions =>
   lab
     ? { maximumFractionDigits: 6 }
@@ -161,10 +158,7 @@ type SourceKind = "lab" | "staff" | "manual" | "room" | "other";
 export const sourceKind = (r: Pick<LatestRow, "connector">): SourceKind =>
   r.connector === "lab" || r.connector === "staff" || r.connector === "manual" || r.connector === "room" ? r.connector : "other";
 
-/** 对话框和横幅用的开库状态 */
-/** away：库让给了另一个标签页（db/handoff.ts） */
 export type DbView = "opening" | "ready" | "busy" | "away" | "nostore" | "broken" | "damaged";
-/** 库开不了时要整页说明的那几种 */
 export type DbShut = Exclude<DbView, "opening" | "ready">;
 export function dbView(s: { state: string; code?: string }): DbView {
   if (s.state === "ready") return "ready";

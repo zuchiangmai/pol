@@ -6,7 +6,6 @@ import type { ReactNode } from "react";
 import { DEFAULT_MICROS_PER_SECOND, effectiveLeftMicros, microsToHours, type ZutalkDesk } from "../model.ts";
 import "./zutalk.css";
 
-/** What the `events.toolbox` item is handed: the desk, and whether this device is a Mac (ZuTalk's desktop app is macOS only). */
 export interface ZutalkToolFace {
   readonly hooks: { readonly desk: Source<ZutalkDesk> };
   onMac(): boolean;
@@ -14,7 +13,6 @@ export interface ZutalkToolFace {
 
 export type ZutalkToolProps = MainProps<ZutalkToolFace, "zutalk"> & EventSlotOwner;
 
-/** In the day's 更多工具 menu, for the event's hosts: live captions, with the person's quota and platform. */
 export function ZutalkTool({ sub, surface, role, from, useDesk, useCity, onMac, t }: ZutalkToolProps): ReactNode {
   const ev = useDesk((d) => d.events.get(sub));
   const me = useDesk((d) => d.me);

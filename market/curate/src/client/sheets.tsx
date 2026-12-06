@@ -9,7 +9,6 @@ import { COPY, Ico, OUT } from "./icons.tsx";
 import type { Kit } from "./kit.ts";
 import { mapLinks } from "./lib/ev.ts";
 
-/** Which sheet is open, with what it is about. */
 export type SheetSpec =
   | { readonly kind: "back"; readonly list: readonly CurateEvent[]; readonly note?: string; readonly done: (signed: boolean) => void }
   | { readonly kind: "trash"; readonly list: readonly CurateEvent[]; readonly done: (signed: boolean) => void }
@@ -25,7 +24,6 @@ export type SheetSpec =
   | { readonly kind: "host-qr"; readonly from: string }
   | { readonly kind: "comment"; readonly title: string; readonly entries: readonly FoldedFormEntry[]; readonly index: number };
 
-/** The sheet open now, if one is. */
 export function Sheets({ k, spec, close }: { readonly k: Kit; readonly spec: SheetSpec | null; readonly close: () => void }): ReactNode {
   if (!spec) return null;
   const p = { k, close };

@@ -54,7 +54,6 @@ const PERMANENT_OPFS_ERROR_NAMES: ReadonlySet<string> = new Set([
 const PERMANENT_OPFS_ERROR_TEXT =
   /\(unsupported\)|OpfsUnsupported|SecurityError|NotAllowedError|NotSupportedError|QuotaExceededError|Missing required OPFS APIs|too old for opfs-sahpool|not allowed|permission|security|insecure/i;
 
-/** True when `err` indicates a permanent OPFS capability or permission failure rather than transient lock contention. */
 export function isPermanentOpfsError(err: unknown): boolean {
   if (err instanceof OpfsUnsupported) return true;
   if (err !== null && typeof err === "object" && "name" in err && typeof err.name === "string") {
@@ -64,7 +63,6 @@ export function isPermanentOpfsError(err: unknown): boolean {
   return PERMANENT_OPFS_ERROR_TEXT.test(text);
 }
 
-/** Installs an OPFS SAHPool VFS, aborting immediately on permanent errors and retrying transient lock contention. */
 export async function installOpfsSahPool(sqlite3: WasmSqlite3Module, options: OpfsSahPoolInstallOptions): Promise<WasmOpfsPool> {
   const install = sqlite3.installOpfsSAHPoolVfs;
   if (typeof install !== "function") throw new OpfsUnsupported("this SQLite build has no OPFS SAHPool VFS");

@@ -1,9 +1,7 @@
 import { fileCid, type Happening } from "@pol/app-kit/kinds";
 
-/** A picture 此刻 draws: a file the city keeps, by its CID and media type, or the address of one taken in from elsewhere. */
 export type NowPicture = { readonly cid: string; readonly type: string } | { readonly url: string };
 
-/** One item the archive keeps, as 此刻 shows it: what it is called, who added it and when, its kind and its picture. */
 export interface NowBlock {
   readonly id: string;
   readonly title: string;
@@ -13,14 +11,12 @@ export interface NowBlock {
   readonly picture: NowPicture | undefined;
 }
 
-/** A notice on the city's bulletin board: its words and when it was put up. */
 export interface NowNotice {
   readonly id: string;
   readonly text: string;
   readonly at: number;
 }
 
-/** What 此刻 reads: the city's calendar, the archive's newest items, the board's newest notices, and the minute it is now. */
 export interface NowFeed {
   readonly ready: boolean;
   readonly at: number;
@@ -29,10 +25,8 @@ export interface NowFeed {
   readonly notices: readonly NowNotice[];
 }
 
-/** What the person is to an event: a host of it, going, waiting for a host's answer, or nobody in particular. */
 export type Relation = "host" | "going" | "pending" | "public";
 
-/** One event as 此刻 draws it. `going` counts the approved when the event asks for approval, everyone who joined otherwise. */
 export interface NowEvent {
   readonly ref: string;
   readonly title: string;
@@ -46,7 +40,6 @@ export interface NowEvent {
   readonly cover: NowPicture | undefined;
 }
 
-/** An event the person hosts whose sign-ups wait for an answer: how many wait, and the first few of them. */
 export interface NowApproval {
   readonly ref: string;
   readonly title: string;
@@ -57,7 +50,6 @@ export interface NowApproval {
   readonly cap: number | undefined;
 }
 
-/** The seats of an event with a cap: taken by the approved, the free ones, and how many waiting would not fit. */
 export interface NowSeats {
   readonly going: number;
   readonly waiting: number;
@@ -118,13 +110,6 @@ const byRelationThen =
   (a: NowEvent, b: NowEvent): number =>
     RANK[a.relation] - RANK[b.relation] || key(a) - key(b);
 
-/**
- * 此刻 for `me` at `now`; each event shows in one place only. Happening: one event under way that lasts under a day
- * (whole-day events and seasons hold no hero), the person's own first, then the one ending soonest. Approvals: events
- * the person hosts, not under way and not over, with sign-ups waiting. Reviews: events waiting for a review, counted for
- * a reviewer only. Next: the other events starting within a week, the person's own first. Fresh: the archive's items of
- * the last week, newest first.
- */
 export function nowOf(feed: NowFeed, me: string | undefined, reviewer: boolean): NowView {
   const now = feed.at;
   const live: NowEvent[] = [];
@@ -157,13 +142,11 @@ export function nowOf(feed: NowFeed, me: string | undefined, reviewer: boolean):
   return { happening: live[0], approvals, reviews, next, fresh };
 }
 
-/** The seats of an event with `cap` of them: the approved hold theirs, the waiting hold none until a host lets them in. */
 export function seatsOf(going: number, waiting: number, cap: number): NowSeats {
   const free = Math.max(0, cap - going);
   return { going, waiting: Math.min(waiting, free), free, over: Math.max(0, waiting - free) };
 }
 
-/** How far through an event `now` is, from 0 to 1. */
 export const progressOf = (e: Pick<NowEvent, "start" | "end">, now: number): number =>
   e.end <= e.start ? 1 : Math.min(1, Math.max(0, (now - e.start) / (e.end - e.start)));
 
@@ -173,10 +156,6 @@ const text = (o: object, key: string): string => {
   return typeof v === "string" ? v : "";
 };
 
-/**
- * The archive's items 此刻 may show, from what `domain.archive` holds (its `archive` source's snapshot): open, public,
- * taken in, with a title. Anything not shaped like the archive gives none.
- */
 export function blocksOf(archive: unknown): NowBlock[] {
   if (archive === null || typeof archive !== "object") return [];
   const blocks = field(archive, "blocks");
@@ -205,10 +184,6 @@ export function blocksOf(archive: unknown): NowBlock[] {
 
 const NOTICES = 3;
 
-/**
- * The bulletin board's newest notices with words, at most three, from what `model.bulletin` shows (its `board`
- * source's snapshot, newest first). A board with no notices, or anything not shaped like one, gives none.
- */
 export function noticesOf(board: unknown): NowNotice[] {
   if (board === null || typeof board !== "object") return [];
   const notices = field(board, "notices");
@@ -226,6 +201,5 @@ export function noticesOf(board: unknown): NowNotice[] {
   return out;
 }
 
-/** Whether two lists of notices say the same: the same notices, in the same order, with the same words. */
 export const sameNotices = (a: readonly NowNotice[], b: readonly NowNotice[]): boolean =>
   a.length === b.length && a.every((n, i) => n.id === b[i]?.id && n.text === b[i]?.text);

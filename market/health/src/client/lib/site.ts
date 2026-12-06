@@ -10,5 +10,4 @@ function canonical(): string {
   return here;
 }
 
-/** The full address of a path of the city's site, as written for others to open. */
 export const publicUrl = (path = "/"): string => new URL(path, `${canonical()}/`).href;

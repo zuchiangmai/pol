@@ -9,7 +9,6 @@ import { LogPage } from "../src/client/page.tsx";
 import type { LogBook, LogImport, LogRecord } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 
-/** The book the model would read from these records. */
 export function bookOf(records: readonly LogRecord[]): LogBook {
   return {
     records,
@@ -26,15 +25,11 @@ export const settle = async (): Promise<void> => {
 };
 
 export interface Options {
-  /** The page is in a frame: an export is handed back to be shown. */
   readonly framed?: boolean;
-  /** What reading a file finds, or why it cannot be read. */
   readonly imported?: LogImport | Error;
-  /** Whether the browser copies. */
   readonly copies?: boolean;
 }
 
-/** The page over `records` at `sub`; the actions are made-up, and say what they were asked. */
 export async function draw(
   records: readonly LogRecord[],
   sub = "",
@@ -105,17 +100,14 @@ export async function draw(
   return { box, asked, said, book, ui, root, scrolled };
 }
 
-/** The page's HTML, a tag to a line. */
 export const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
 
-/** The text of a sheet: the words and the buttons, in order. */
 export const textOf = (html: string): string => {
   const box = document.createElement("div");
   box.innerHTML = html;
   return (box.textContent ?? "").replace(/\s+/g, "");
 };
 
-/** The sheet open over the page. */
 export const sheet = (): HTMLElement => document.querySelector(".ui-sheet") as HTMLElement;
 
 export const click = async (el: Element | null | undefined): Promise<void> => {
@@ -123,7 +115,6 @@ export const click = async (el: Element | null | undefined): Promise<void> => {
   await settle();
 };
 
-/** Types `text` into a text box, as a person would. */
 export const type = async (area: HTMLTextAreaElement, text: string): Promise<void> => {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(area, text);

@@ -8,13 +8,11 @@ export interface OcrLineState {
   metric: MetricHit | null;
   unit: string | null;
   skip: boolean;
-  /** 用户选了「新建指标」：目录里没有这一项，确认时按印刷的名称和单位建一个 */
   fresh: NewMetric | null;
 }
 
 const isNumeric = (m: MetricHit) => m.agg !== "none" && m.agg !== "interval";
 
-/** 预选的单位：见 pickUnit。只有一个可选单位而印的对不上，也留空让用户点选（不换算直接存会差 1000 倍） */
 export function unitFor(m: MetricHit, printed: string): string | null {
   return pickUnit(m.units, printed);
 }
@@ -41,7 +39,6 @@ export function lineReady(it: OcrItem, s: OcrLineState): boolean {
 
 const targetOf = (s: OcrLineState | undefined): string | null => (s && !s.skip ? (s.fresh?.code ?? s.metric?.code ?? null) : null);
 
-/** 两行（没略过的）对到同一个指标：同一天同一个来源只有一个值，后写的会盖掉先写的，所以不让确认（审核 A2）。返回这些行的名字 */
 export function duplicateTargets(c: OcrCandidates, states: readonly OcrLineState[]): string[] {
   const by = new Map<string, string[]>();
   c.items.forEach((it, i) => {
@@ -51,8 +48,6 @@ export function duplicateTargets(c: OcrCandidates, states: readonly OcrLineState
   return [...by.values()].filter((names) => names.length > 1).flat();
 }
 
-/** 保存时用的状态：没处理完的（没选指标、单位没选好）一律当略过，不写半截的行（2026-11-18 用户定：未处理的自动略过，照样保存）。
-    count 是会保存几项，left 是没处理、不保存的几项；ok：至少保存一项，且保存的几项里没有两项对着同一个指标 */
 export function ocrSave(
   c: OcrCandidates,
   states: readonly OcrLineState[],
@@ -68,7 +63,6 @@ export function ocrSave(
   return { states: eff, count, left, ok: count > 0 && duplicateTargets(c, eff).length === 0 };
 }
 
-/** YYYY-MM-DD（本地）→ 当天中午的毫秒；写错的返回 null */
 export function dayToMs(day: string): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
   if (!m) return null;
@@ -121,23 +115,14 @@ export function ocrAliases(
   });
 }
 
-/** 用户选了「新建」的各项要建的指标（同一个代码只建一次） */
 export function ocrNewMetrics(states: readonly OcrLineState[]): NewMetric[] {
   const by = new Map<string, NewMetric>();
   for (const s of states) if (!s.skip && s.fresh) by.set(s.fresh.code, s.fresh);
   return [...by.values()];
 }
 
-/** 这一项「新建」会建的指标 */
 export const freshFor = (it: OcrItem): NewMetric => newMetricOf(it);
 
-/**
- * What confirming a report can save without anybody's look: each row whose metric and unit come from a learned alias or the
- * verified model's checked pick rather than a lexicon guess, that was not read apart from its name, that shares its metric
- * with no other row, and that is not a number printed without a unit landing on a metric that has one. `keep` are those
- * rows' places in the report and `left` how many others wait for the person. Null when the report printed no day or no row
- * qualifies. Nothing is learned from it: only the person's own confirmations become aliases.
- */
 export function autoSave(c: OcrCandidates, known: ReadonlyMap<string, MetricHit>): { rows: ObsRow[]; keep: number[]; left: number } | null {
   if (c.dated === false || !c.items.length) return null;
   const states = initOcr(c, known);

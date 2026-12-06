@@ -4,7 +4,6 @@ import type { CurateEvent } from "../../model.ts";
 
 type Say = (src: string, values?: Readonly<Record<string, unknown>>) => string;
 
-/** Who sees an event: the keys are what records hold, the names in the person's words (V0.2's os words). */
 export const SCOPES = (t: Say): Readonly<Record<string, string>> => ({
   public: t("Public", { $key: true, $ctx: "Event calendar scope: the city calendar and bulletin board" }),
   polis: t("Residents only", { $key: true, $ctx: "Event calendar scope" }),
@@ -52,7 +51,6 @@ const fmtOf = (tz: string): Intl.DateTimeFormat => {
   return f;
 };
 
-/** A wall clock: year, month, day, hour, minute, weekday (0 is Sunday), and the day as YYYY-MM-DD. */
 export interface Wall {
   readonly y: number;
   readonly mo: number;
@@ -63,7 +61,6 @@ export interface Wall {
   readonly key: string;
 }
 
-/** The wall clock in `tz` (the viewer's when none) at `ts`. */
 export function wall(ts: number, tz: string): Wall {
   const p: Record<string, string> = Object.fromEntries(
     fmtOf(zoneOf(tz))
@@ -103,7 +100,6 @@ const df = (opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat => {
   }
   return f;
 };
-/** A wall clock (with at least its year and month; no day is the 1st) as Intl's options say. */
 export const wallFmt = (w: Pick<Wall, "y" | "mo"> & { readonly d?: number }, opts: Intl.DateTimeFormatOptions): string =>
   df(opts).format(Date.UTC(w.y, w.mo - 1, w.d ?? 1));
 const cycles = new Map<string, boolean>();
@@ -120,14 +116,10 @@ const twelve = (): boolean => {
   }
   return c;
 };
-/** The time of day, as the person's language writes it. */
 export const clock = (w: Wall): string =>
   twelve() ? df({ hour: "numeric", minute: "2-digit" }).format(Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi)) : hm(w);
-/** 9月28日周一 / Mon, Sep 28 */
 export const dayLabel = (w: Wall): string => wallFmt(w, { month: "short", day: "numeric", weekday: "short" });
-/** 2026年10月 / October 2026: the heading of a month in a list grouped by month. */
 export const monthLabel = (w: Wall): string => wallFmt(w, { year: "numeric", month: "long" });
-/** The zone's offset from UTC at `ts`: GMT+7, GMT-3:30. */
 export function gmt(ts: number, tz: string): string {
   const o = Math.round(offsetOf(ts, tz) / 60000);
   const h = Math.trunc(Math.abs(o) / 60);
@@ -143,10 +135,8 @@ export function phase(e: CurateEvent, now: number): Phase {
   if (now >= e.start) return "due";
   return "upcoming";
 }
-/** Over: past its end, called off or not. */
 export const over = (e: CurateEvent, now: number): boolean => now > endOf(e);
 
-/** The events whose title, place or host's name has these letters, in any case (策展's 待审核 and 日历). */
 export function findEvents(list: readonly CurateEvent[], q: string, name: (did: string) => string): CurateEvent[] {
   const s = q.trim().toLowerCase();
   if (!s) return [...list];
@@ -166,12 +156,9 @@ const hue = (id: string): number => {
   return n % 360;
 };
 const TINTS: Readonly<Record<string, number>> = { wine: 345, brick: 12, amber: 36, olive: 75, pine: 150, teal: 185, ocean: 212, plum: 272 };
-/** The hue of an event's cover: the ground its hosts picked, else one worked out from its id. */
 export const hueOf = (e: CurateEvent): number => (e.tint && Object.hasOwn(TINTS, e.tint) ? (TINTS[e.tint] ?? 0) : hue(e.id));
 
-/** A place as it is compared: trimmed, its runs of spaces one, in any case. */
 export const placeKey = (p: string): string => p.trim().replace(/\s+/g, " ").toLowerCase();
-/** Where to look a place up on a map: it is words, not a point, so they are searched for. None for an address on the web. */
 export function mapLinks(p: string): { readonly name: string; readonly href: string }[] {
   const q = p.trim().replace(/\s+/g, " ");
   if (!q || /^[a-z][\w+.-]*:\/\//i.test(q)) return [];
@@ -181,7 +168,6 @@ export function mapLinks(p: string): { readonly name: string; readonly href: str
     { name: "Google Maps", href: `https://www.google.com/maps/search/?api=1&query=${s}` },
   ];
 }
-/** The places the hosts wrote: how often each (one place by placeKey, named as it was written most), most first; those taken in do not count. */
 export function placeCounts(list: readonly CurateEvent[]): { readonly key: string; readonly n: number; readonly name: string }[] {
   const by = new Map<string, { n: number; names: Map<string, number> }>();
   for (const e of list) {

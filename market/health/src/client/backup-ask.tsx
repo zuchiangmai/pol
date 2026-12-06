@@ -6,11 +6,6 @@ import { Confirm } from "./parts.tsx";
 
 const t = domain("health");
 
-/**
- * Asks the person to back up when it is due: checked when the board is shown with the database ready and each time the
- * page comes back to the foreground, shown at most once while the page stays open. 「去备份」 goes to 「更多」 with 「备份与换设备」 flashing;
- * 「稍后」 or closing it keeps it away for a day.
- */
 export function BackupAsk({ deps, ready, toBackup }: { deps: Deps; ready: boolean; toBackup: () => void }) {
   const [due, setDue] = useState<Due | null>(null);
   const asked = useRef(false);

@@ -2,7 +2,6 @@ export const SLOW_MS = 5 * 60_000;
 export const FAST_MS = 30_000;
 const BOOST_MS = 60 * 60_000;
 
-/** 下一次隔多久：加速期内 30 秒，否则 5 分钟 */
 export const nextDelay = (now: number, boostUntil: number): number => (now < boostUntil ? FAST_MS : SLOW_MS);
 
 interface PollerDeps {
@@ -17,7 +16,6 @@ interface PollerDeps {
 export interface Poller {
   start(): void;
   stop(): void;
-  /** 出示身份码或扫过自助码：此后 1 小时内每 30 秒 */
   boost(): void;
 }
 

@@ -19,7 +19,6 @@ import {
 import type { Context } from "cordis";
 import { SEALED_TYPE, sealedSlot } from "./sealed.ts";
 
-/** One locally held state cell entry along with its signed DRISL bytes and delivery status. */
 export interface HeldCellEntry {
   readonly cid: Cid;
   readonly id: string;
@@ -28,17 +27,11 @@ export interface HeldCellEntry {
   pending: boolean;
 }
 
-/** Read, merge, write, remove, and watch operations over one named `StateCell` slot. */
 export interface CellSlot {
-  /** Decrypted causal-maximal values in this slot (newest first), falling back to legacy `me/box` when empty. */
   read(): Promise<ValueMap[]>;
-  /** Folds concurrent siblings with `merge`, persisting a dominating merged cell when more than one sibling existed. */
   readMerged<T extends ValueMap>(merge: (a: T, b: T) => T): Promise<T | undefined>;
-  /** Pads, seals, advances `vv`, signs, and stores a new `StateCell` locally without waiting for the network. */
   write(value: ValueMap, blobs?: readonly BlobRef[]): Promise<StateCell>;
-  /** Writes a signed tombstone `StateCell` (`box: null`) dominating all known versions and tombstones any legacy `me/box`. */
   remove(): Promise<StateCell>;
-  /** Subscribes to local and synced updates for this slot while the caller remains loaded. */
   watch(changed: () => void): () => void;
 }
 
@@ -56,24 +49,20 @@ function kvOfCell(cell: StateCell): number {
   return Number.isSafeInteger(n) && n >= 1 ? n : 1;
 }
 
-/** In-memory per-slot antichain store and delta watermark tracker for device `StateCell`s. */
 export class CellStore {
   private readonly slots = new Map<string, HeldCellEntry[]>();
   private readonly byCid = new Map<string, HeldCellEntry>();
   private readonly seqs = new Map<string, number>();
   private enabled = false;
 
-  /** Marks this device as actively using state cells so `SyncService` participates in `zu-cells` delta sync. */
   activate(): void {
     this.enabled = true;
   }
 
-  /** Whether any `CellSlot` has been opened or any state cell has been stored on this device. */
   isActive(): boolean {
     return this.enabled || this.byCid.size > 0;
   }
 
-  /** Inserts `cell` into its slot antichain, replacing dominated siblings and returning whether it was newly kept. */
   put(cell: StateCell, raw: Uint8Array, pending: boolean): { kept: boolean; cid: Cid } {
     const cid = cellCid(cell);
     const id = cid.toString();
@@ -113,13 +102,11 @@ export class CellStore {
     return { kept: true, cid };
   }
 
-  /** Marks a locally queued cell as settled with the host. */
   markSettled(cid: string): void {
     const entry = this.byCid.get(cid);
     if (entry) entry.pending = false;
   }
 
-  /** Locally written cells waiting to be pushed to the host. */
   pending(by?: string): HeldCellEntry[] {
     const out: HeldCellEntry[] = [];
     for (const entry of this.byCid.values()) {
@@ -130,23 +117,19 @@ export class CellStore {
     return out;
   }
 
-  /** Current causal-maximal antichain for `(by, slot)`, newest first. */
   antichain(by: string, slot: string): StateCell[] {
     return (this.slots.get(slotKey(by, slot)) ?? []).map((e) => e.cell);
   }
 
-  /** Last host `zu-cells` watermark synced for `by`. */
   seqOf(by: string): number {
     return this.seqs.get(by) ?? 0;
   }
 
-  /** Advances the host `zu-cells` watermark for `by`. */
   setSeq(by: string, seq: number): void {
     const cur = this.seqs.get(by) ?? 0;
     if (seq > cur) this.seqs.set(by, seq);
   }
 
-  /** Drops all cached cells and watermarks for `by`. */
   forget(by: string): void {
     const prefix = `${by}\u0000`;
     for (const [k, list] of this.slots) {
@@ -157,7 +140,6 @@ export class CellStore {
     this.seqs.delete(by);
   }
 
-  /** Drops all cached cells and watermarks across every identity. */
   clear(): void {
     this.slots.clear();
     this.byCid.clear();
@@ -165,7 +147,6 @@ export class CellStore {
   }
 }
 
-/** Opens a named `StateCell` slot bound to the calling kernel context, with legacy `me/box` fallback reads. */
 export function cellSlot(ctx: Context, name: string): CellSlot {
   let cached: { did: string; slot: string; bound: Uint8Array } | undefined;
   const place = async (): Promise<{ did: string; slot: string; bound: Uint8Array } | undefined> => {

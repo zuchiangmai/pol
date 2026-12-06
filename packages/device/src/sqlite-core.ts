@@ -202,7 +202,6 @@ export class SqliteCore {
   private localSeq: number;
   private lastReceipt: MutationReceipt | undefined;
   private nextHeldBackReleaseAt: bigint | undefined;
-  /** Counter incremented per record row returned by `open()`, `slices()`, `since()`, `records()`, `queryCurrentPage()`, `queryAllPage()`. */
   rowsRead = 0;
 
   constructor(driver: SqlDriver, options: SqliteCoreOptions = {}) {
@@ -232,17 +231,14 @@ export class SqliteCore {
     this.refreshNextHeldBack();
   }
 
-  /** Persistent unique epoch identifier for this SQLite database file. */
   epoch(): string {
     return this.dbEpoch;
   }
 
-  /** Current monotonic local write sequence number. */
   seq(): number {
     return this.localSeq;
   }
 
-  /** Consumes and returns the receipt of the most recent mutating call, if any. */
   takeLastReceipt(): MutationReceipt | undefined {
     const receipt = this.lastReceipt;
     this.lastReceipt = undefined;
@@ -301,7 +297,6 @@ export class SqliteCore {
     return { seqFrom, seqTo };
   }
 
-  /** Returns all bounded change-log mutations strictly after `fromSeq`, or `gap: true` if history wrapped. */
   deltaSince(fromSeq: number): DeltaSinceResult {
     const nextHeldBackAt = this.earliestHeldBackReleaseAt();
     if (fromSeq === this.localSeq) {
@@ -452,7 +447,6 @@ export class SqliteCore {
     this.nextHeldBackReleaseAt = row && (typeof row.m === "bigint" || typeof row.m === "number") ? asIntBig(row.m) : undefined;
   }
 
-  /** Earliest epoch-ms at which a currently held-back record matures, or `undefined` when none are waiting. */
   earliestHeldBackReleaseAt(): number | undefined {
     if (this.nextHeldBackReleaseAt === undefined) return undefined;
     if (this.nextHeldBackReleaseAt <= BigInt(Number.MIN_SAFE_INTEGER)) return Number.MIN_SAFE_INTEGER;
@@ -460,7 +454,6 @@ export class SqliteCore {
     return Number(this.nextHeldBackReleaseAt);
   }
 
-  /** Releases held-back paths whose `release_at <= nowMs`, refreshing `current` and returning newly matured records. */
   releaseHeldBack(nowMs: number): HeldBackRelease {
     this.lastReceipt = undefined;
     const nowBig = BigInt(Math.trunc(nowMs));

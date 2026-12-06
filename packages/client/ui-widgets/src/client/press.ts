@@ -13,11 +13,6 @@ interface Held {
   readonly onContextMenu: (event: MouseEvent) => void;
 }
 
-/**
- * Calls `held` when a finger or the mouse's main button rests on the element for HOLD_MS without moving: the press that
- * began it then opens nothing. The menu a long press or the mouse's other button would open (contextmenu, also the
- * keyboard's menu key) calls `held` instead.
- */
 export function useHold(held: () => void): Held {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const from = useRef<{ readonly x: number; readonly y: number } | undefined>(undefined);
@@ -58,10 +53,6 @@ export function useHold(held: () => void): Held {
   };
 }
 
-/**
- * As `useHold`, for the mouse alone and only while `can` says so: a finger or pen held, and the mouse's other button,
- * are left to the menu of what is pressed. The click a hold ends in opens nothing, whatever `can` says by then.
- */
 export function useMouseHold(held: () => void, can: () => boolean): Omit<Held, "onContextMenu"> {
   const hold = useHold(held);
   return {

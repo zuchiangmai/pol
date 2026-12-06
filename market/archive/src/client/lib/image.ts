@@ -27,7 +27,6 @@ function pack(
   return fit("image/jpeg");
 }
 
-/** A picture file made small: drawn on a canvas at most `max` on its long side, packed into at most `bytes`. */
 export async function shrink(
   file: Blob,
   {
@@ -76,7 +75,6 @@ export async function shrink(
   }
 }
 
-/** A data: address's bytes and type; throws `bad` for anything else. */
 export function bytesOf(src: string, bad: string): { readonly bytes: Uint8Array; readonly type: string } {
   const m = /^data:([^;,]+)(;base64)?,(.*)$/.exec(src || "");
   if (!m) throw new Error(bad);

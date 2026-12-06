@@ -13,7 +13,6 @@ export type FormProps = Pick<PushProps, "useStore" | "actions" | "t" | "words" |
 
 const length = (text: string): number => [...text].length;
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-/** The version an app file's name carries (minutes-1.2.0.js). */
 export const versionIn = (file: string): string | undefined => /-(\d+\.\d+\.\d+[0-9a-z.-]*)\.[cm]?js$/.exec(file)?.[1];
 
 function TextField({
@@ -264,7 +263,6 @@ function usePress(fail: (error: string) => void): [busy: boolean, press: (work: 
   return [busy, press];
 }
 
-/** What a published app's form starts with: what its current version says, and for a new version a number to write. */
 export function draftOf(a: PushApp, next: boolean, code?: Code): Draft {
   const l = a.latest;
   return {
@@ -389,10 +387,6 @@ export function NewForm(props: FormProps & { readonly me: string | undefined; re
   );
 }
 
-/**
- * A published app's details, a new version of it, or both. The current version's code is kept until another file
- * is picked: the details alone are written at the current version, and a new number makes a new version.
- */
 export function EditForm(props: FormProps & { readonly app: PushApp; readonly release: PushProps["release"] }): ReactNode {
   const { useStore, actions, t, words, push, app: a, release } = props;
   const d = useStore((s) => s.draft);
@@ -491,7 +485,6 @@ export function EditForm(props: FormProps & { readonly app: PushApp; readonly re
   );
 }
 
-/** The size of an app's code as a file: its UTF-8 bytes. */
 export function bytesOf(code: string): number {
   return new TextEncoder().encode(code).length;
 }

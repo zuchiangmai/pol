@@ -118,9 +118,7 @@ const FeaturedBody = s.object({
 export type FeaturedRecord = Infer<typeof FeaturedBody>;
 export const Featured = record("garden/featured", FeaturedBody);
 
-/** A file a version lists, if it has the shape of one. */
 export const fileRef = (x: unknown): Infer<typeof FileRefBody> | undefined => (FileRefBody.is(x) ? x : undefined);
 
 export const TYPES = ["site/card", "site/page", "site/index", "site/curation", "garden/name", "garden/featured"] as const;
-/** What 花园 keeps on this device only (ctx.data): the legacy draft, the AI static studio state, and this device's settings. */
 export const LOCAL = ["garden/draft", "garden/studio", "garden/local"] as const;

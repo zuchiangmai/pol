@@ -1,11 +1,6 @@
 import type { Cell } from "@pol/app-kit/source";
 import type { Turn } from "./page.tsx";
 
-/**
- * Counts each press of the left or right key as a turn of a computer's home while `here` (the home is shown), but
- * not with a modifier held, not while typing in a field or a dialog is open, and not when something else took the key.
- * Loaded with the computer's home, so a phone never fetches it; returns the way to stop listening.
- */
 export function listTurns(here: () => boolean, turns: Cell<Turn>): () => void {
   if (typeof document === "undefined") return () => {};
   const on = (e: KeyboardEvent): void => {

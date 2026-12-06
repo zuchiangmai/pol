@@ -15,14 +15,11 @@ const IMAGE = /^https:\/\/datastore\.sola\.day\/[^\s\\"'<>]{1,474}$/;
 const HOSTS_MAX = 60;
 const STATUS_EVERY = HOUR;
 
-/** Social Layer's public listing, as Social Layer answers it. */
 export interface SolaReader {
   listRaw(query: { group: string; from?: number; to?: number; tags?: readonly string[] }): Promise<unknown[]>;
-  /** One event, whole (with its hosts); throws ProviderError 404 when there is none. */
   get(id: string): Promise<unknown>;
 }
 
-/** A record to the city as the host holds it now: what its path refers to. */
 export interface Rec {
   readonly cid: string;
   readonly by: string;
@@ -157,7 +154,6 @@ function hostsOf(x: Record<string, unknown>, web: string, fallback = ""): Source
   return cleanHosts(out, fallback);
 }
 
-/** An event as Social Layer answers it, read as the intake uses it (V0.2's event_of); undefined when it is not one. */
 export function remoteOf(v: unknown, web: string): Remote | undefined {
   const x = asObject(asObject(v)?.data ?? v);
   if (!x) return undefined;
@@ -349,10 +345,8 @@ function snapshot(x: Remote, group: { id: string; name: string }, now: number, r
 
 const takenKey = (sid: string): string => `sola-${sid}`;
 
-/** What the intake keeps in the host's data folder. */
 export interface IntakeState {
   seen: Record<string, Seen>;
-  /** The status last signed, to sign it again only when it changed or is old. */
   signed?: { ok: boolean; said: string; broken: boolean; at: number };
 }
 
@@ -361,7 +355,6 @@ export interface IntakeStore {
   write(s: IntakeState): void;
 }
 
-/** The intake's state in `<dir>/<city>.intake.json`, mode 0600, beside the city's Social Layer login. */
 export function fileIntakeStore(dir: string, city: string): IntakeStore {
   const file = join(dir, `${city.replace(/[^A-Za-z0-9._-]/g, "_")}.intake.json`);
   return {
@@ -383,24 +376,16 @@ export function fileIntakeStore(dir: string, city: string): IntakeStore {
 }
 
 export interface IntakeOptions {
-  /** The city: it signs, and the records are to it. */
   readonly city: string;
   readonly web: string;
   readonly reader: SolaReader;
-  /** The city's curators and coordinators now. */
   reviewers(): ReadonlySet<string>;
-  /** Whether `did` was a curator or coordinator once the city's governance records signed at or before `at` were applied. */
   reviewerAt(did: string, at: number): boolean;
-  /** Whether `did` was a coordinator then: a coordinator's edit of an event counts as a host's does (app-kit runsAt). */
   coordinatorAt(did: string, at: number): boolean;
-  /** The records of a type to the city, current at their paths. */
   records(type: string): readonly Rec[];
-  /** Signs a record as the city, to the city, replacing what it holds at the key. */
   sign(type: string, key: string, body: ValueMap): Promise<Stat>;
   readonly store: IntakeStore;
-  /** Whether the city's Social Layer login is broken (sola/host carries it). */
   broken(): boolean;
-  /** Whether the city keeps this V0.2 record (v02/record, the import's): an event V0.2 sent names one in its link back. */
   kept?(v02Id: string): boolean;
   readonly maxNew: number;
   readonly pullMs: number;
@@ -510,7 +495,6 @@ function currentBody(
   return best.body;
 }
 
-/** The automatic intake: `round()` does one round; `start()` runs one now and then every `pullMs`, until what it returns is called. */
 export function intake(o: IntakeOptions) {
   const now = o.now ?? Date.now;
   const log = o.log ?? (() => undefined);

@@ -9,7 +9,6 @@ export type { HandlerOptions } from "./respond.ts";
 
 export const WELL_KNOWN = "/.well-known/";
 
-/** The endpoint for a name under /.well-known/, and what follows a prefix path. */
 export function findEndpoint<E extends Pick<Endpoint, "path">>(list: Iterable<E>, name: string): { endpoint: E; rest: string } | undefined {
   for (const endpoint of list) {
     if (endpoint.path.endsWith("/") ? name.startsWith(endpoint.path) : name === endpoint.path) {
@@ -37,7 +36,6 @@ export function createHandler(opts: HandlerOptions, list: readonly Endpoint[] = 
   };
 }
 
-/** The answer to OPTIONS and to a method the endpoint does not take; undefined when the request goes on. */
 export function preflight(req: Request, methods: readonly string[]): Response | undefined {
   if (req.method === "OPTIONS") {
     return new Response(null, {
@@ -53,7 +51,6 @@ export function preflight(req: Request, methods: readonly string[]): Response | 
   return undefined;
 }
 
-/** The answer for an error an endpoint threw; an error it does not know is thrown again. */
 export function answerError(err: unknown): Response {
   if (err instanceof TooLarge) return problem(413, "request too large");
   if (err instanceof Unauthorized) return unauthorized(err);

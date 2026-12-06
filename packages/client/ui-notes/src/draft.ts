@@ -4,7 +4,6 @@ interface NotesUi {
   draft: string;
 }
 
-/** The store's declaration; made once for each registration of the page (a handle is not kept at module level). */
 export const notesStore = () =>
   defineStore({
     init: (): NotesUi => ({ draft: "" }),

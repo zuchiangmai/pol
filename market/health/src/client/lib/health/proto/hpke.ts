@@ -55,7 +55,6 @@ export interface HpkeOptions {
   aad?: Uint8Array;
 }
 
-/** `ephemeralSecret` 只供测试向量；正常调用不给，每次随机。 */
 export async function hpkeSeal(
   pkR: Uint8Array,
   plaintext: Uint8Array,
@@ -73,7 +72,6 @@ export async function hpkeSeal(
   return { enc, ct: new Uint8Array(ct) };
 }
 
-/** 任何一步不对（enc 长度、认证、钥匙）都返回 null，不抛。 */
 export async function hpkeOpen(skR: Uint8Array, enc: Uint8Array, ct: Uint8Array, o: HpkeOptions): Promise<Uint8Array | null> {
   try {
     if (enc.length !== 32) return null;

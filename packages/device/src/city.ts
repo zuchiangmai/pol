@@ -31,14 +31,8 @@ declare module "cordis" {
 }
 
 export interface CityConfig {
-  /** The DID of the city this page is in; empty when it is in none. */
   readonly city: string;
   readonly label: string;
-  /**
-   * How long, in milliseconds, the city's chain counts as in line with its host after `refresh()` brought it in
-   * line: a refresh within that time answers from what this device holds, unless a governance record or an
-   * invitation has come since, or the caller asks for the host (`force`). 0: every refresh asks the host.
-   */
   readonly freshMs: number;
 }
 
@@ -57,7 +51,6 @@ function chainComplete(roles: readonly HeldRecord[], invites: readonly HeldRecor
   );
 }
 
-/** The longest refresh() waits for the host before answering with what this device holds. */
 export const REFRESH_WAIT_MS = 2000;
 
 /**

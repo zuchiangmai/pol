@@ -17,17 +17,13 @@ export interface Sinks {
   readonly scan: Cell<ScanAsk | null>;
   readonly take: Cell<TakeState>;
   readonly apple: Cell<AppleState>;
-  /** pol: LAN sync's live rows (lib/health/sync/lan.ts) */
   readonly lan: Cell<LanLive>;
-  /** The assistant's turn that runs (chat-run.ts) */
   readonly chat: Cell<ChatRun | null>;
 }
 
 export interface Wired {
   readonly deps: Deps;
-  /** Asks another tab to let the database go. */
   take(): void;
-  /** Stops listening, closes the database and forgets the sheet that was open. */
   stop(): void;
 }
 

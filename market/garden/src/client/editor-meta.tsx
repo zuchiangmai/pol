@@ -29,11 +29,9 @@ import * as D from "./lib/blocks.ts";
 import { markup } from "./lib/markup.ts";
 import { Clip, type SiteCtx, styleProps } from "./site.tsx";
 
-/** Resolves a kept media CID to its displayable object URL through the device's file service. */
 export const useMedia = (env: Env, cid: string): string => env.useFile(cid, env.g.types.get(cid) ?? "image/png") ?? "";
 
 const EDITOR = "/garden/edit";
-/** The editor's address of one of the draft's pages. */
 export const pageAddress = (d: { readonly root: string }, id: string): string => (id === d.root ? EDITOR : `/garden/p/${id}`);
 
 export const KIND = (t: T): Record<string, string> => ({
@@ -154,21 +152,17 @@ export const PROOF_NONE = (t: T): Record<string, string> => ({
 export const composingKey = (e: KeyboardEvent): boolean => e.nativeEvent.isComposing || e.keyCode === 229;
 export const nameOf = (d: Draft, id: string, t: T): string => d.pages[id]?.title || (id === d.root ? d.profile?.name : "") || t("No name");
 export const TITLE = "title";
-/** The theme's attributes on the outermost box: data-theme, data-font, and the chosen colours as --c-* in its style. */
 export const frameProps = (style: SiteStyle | undefined): Record<string, unknown> => styleProps(style);
 export const P = D.propsOf;
 
-/** Where the caret goes after the next drawing: a block (at a character, or a stretch), or a page's title. */
 export type Want =
   | { readonly id: string; readonly at: number | "end"; readonly end?: number | "end"; readonly page?: string }
   | { readonly title: string };
-/** A menu open on a block: the slash menu, its query and the row picked. */
 export type MenuAt = { readonly id: string; readonly q: string; readonly sel: number };
 export type Picked = { readonly a: string; readonly b: string };
 export type Drag = { readonly id: string; readonly over?: string; readonly before?: boolean };
 export type ToolAt = { readonly id: string; readonly start: number; readonly end: number; readonly x: number; readonly y: number };
 
-/** Blocks as the clipboard holds them (site.tsx Clip), drawn to HTML. */
 export function clipOf(list: readonly Block[], draft: Draft, t: T): string {
   const ctx: SiteCtx = { site: draft, href: (pid) => `/garden/p/${pid}`, useImg: () => "", t };
   return clipMarkup(list, ctx);

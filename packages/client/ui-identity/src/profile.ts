@@ -34,7 +34,6 @@ interface CardProfile {
   readonly avatar: CardAvatar | null;
 }
 
-/** Actions for reading and updating a person's display nickname, avatar, and `@handle` in Settings. */
 export interface ProfileModel {
   readCard(did: string): Promise<CardProfile>;
   saveNickname(nickname: string): Promise<void>;
@@ -104,7 +103,6 @@ async function loadStoredCard(store: AppStore, city: string, did: string): Promi
   return { hasOwn: false, base: archived ? cleanBaseMap(archived.body) : {} };
 }
 
-/** Creates the identity profile model managing `site/card` (nickname + avatar) and `garden/name` (`@handle`). */
 export function profileModel(env: ProfileEnv): ProfileModel {
   const requireWriteTarget = (): { readonly store: AppStore; readonly did: string; readonly city: string } => {
     const store = env.store();

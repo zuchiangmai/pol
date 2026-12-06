@@ -11,7 +11,6 @@ import { scanTarget } from "./self-flow.ts";
 
 const t = domain("health");
 
-/** Opens the scanner for a device's code and goes to the page it names. */
 export function scanDevice(deps: Pick<Deps, "scan" | "devicePrefix" | "shell">): void {
   deps.scan(t("Scan Device Code"), t("Point the camera at the QR code next to the device."), (code) => {
     const to = scanTarget(code, deps.devicePrefix);

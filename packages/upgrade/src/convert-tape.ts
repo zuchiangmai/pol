@@ -27,7 +27,6 @@ interface Carrying {
   readonly itemEdits: ReadonlyMap<string, readonly Kept[]>;
 }
 
-/** The V0.2 types read here. */
 export const TAPE_TYPES: readonly string[] = [
   "tape/take",
   "tape/part",
@@ -81,10 +80,6 @@ function inlinePicture(body: Record<string, unknown>): { bytes: Uint8Array; type
   }
 }
 
-/**
- * The pictures V0.2 wrote into the archive's records themselves (an arc/block whose src is a data: address), by
- * SHA-256: their bytes, which the host keeps as blobs once the city's reading names them.
- */
 export function inlinePictures(corpus: Corpus, withheld: ReadonlyMap<string, unknown>): Map<string, { file: KeptFile; bytes: Uint8Array }> {
   const out = new Map<string, { file: KeptFile; bytes: Uint8Array }>();
   for (const r of ofType(corpus, "arc/block")) {
@@ -97,7 +92,6 @@ export function inlinePictures(corpus: Corpus, withheld: ReadonlyMap<string, unk
   return out;
 }
 
-/** A file a record names, with its bytes, for the city's host to keep (its transcript, a translation). */
 export interface TapeFile {
   readonly file: KeptFile;
   readonly bytes: Uint8Array;

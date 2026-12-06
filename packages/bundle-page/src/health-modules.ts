@@ -1,7 +1,6 @@
 import type { ModuleTable } from "@pol/boot";
 import { uiModules } from "@pol/ui/modules";
 
-/** Module table for the standalone `health` page profile without SES, `ui-city`, or city device kernel rows. */
 export const healthModules = {
   ...uiModules,
   "@pol/boot/log": () => import("@pol/boot/log"),

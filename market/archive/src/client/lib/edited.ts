@@ -11,10 +11,6 @@ const STYLE =
   "figcaption{margin-top:6px;font-size:13px;color:#666}p{margin:0 0 1em}" +
   "@media print{body{margin:0 auto}figure{break-inside:avoid}}";
 
-/**
- * An edited transcript as one HTML page that opens on any device and prints to PDF: the title, then for each slide its
- * picture (when `slides` has one, as a data URL) and caption, and the paragraphs said over it.
- */
 export function articleHtml(
   title: string,
   lang: string,
@@ -35,5 +31,4 @@ export function articleHtml(
   return `<!doctype html>\n<html${lang ? ` lang="${esc(lang)}"` : ""}><head>${head}</head><body>\n${body.join("\n")}\n</body></html>\n`;
 }
 
-/** The file name an edited transcript downloads as. */
 export const articleFileName = (title: string): string => `${cleanDownloadStem(title, "transcript")}.html`;

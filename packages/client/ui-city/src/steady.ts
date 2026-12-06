@@ -1,8 +1,6 @@
 import type { LinkState } from "@pol/device";
 
-/** A way that goes is said once it has been gone this long, ms. */
 export const DROP = 1500;
-/** A way that comes back is believed once it has stayed this long, ms; until then the page says 正在连接…. */
 export const HOLD = 3000;
 
 type Shown = "up" | "back" | "down";
@@ -12,7 +10,6 @@ interface Steady {
   readonly due: number | undefined;
 }
 
-/** A steady reading of the way, starting from the link as it is when the page opens. */
 export function steady(first: LinkState): Steady {
   let shown: Shown = first === "down" ? "down" : "up";
   let downSince: number | undefined;

@@ -53,7 +53,6 @@ function sources(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** Detect `new Context(...)` (including aliased imports) via AST. */
 export function instantiatesContext(text: string, path?: string): boolean {
   let ast: ReturnType<typeof parseModule>;
   try {
@@ -83,7 +82,6 @@ export function instantiatesContext(text: string, path?: string): boolean {
   return hit;
 }
 
-/** Verify that only profile runners boot `pol` across `base`. */
 export function checkEntrypoints(base: string): string[] {
   const problems: string[] = [];
   for (const dir of workspaces(base)) {

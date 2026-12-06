@@ -170,19 +170,16 @@ export const ALL_CHANNEL_IDS: readonly EchoChannelId[] = [
   "exa",
 ];
 
-/** Localized display label for an Echo social or search platform id. */
 export function platformName(pf: string, t: EchoSay = tEcho): string {
   const raw = PLATFORM_NAMES[pf];
   return raw ? t(raw) : pf;
 }
 
-/** Localized display label for an Echo engagement metric key. */
 export function metricName(key: string, t: EchoSay = tEcho): string {
   const raw = METRIC_NAMES[key];
   return raw ? t(raw) : key;
 }
 
-/** Localized watch card subtitle for object-layer summary patterns. */
 export function watchSubLabel(sub: string, t: EchoSay = tEcho): string {
   if (sub === "事件追踪") return t("Event Watch");
   if (sub === "本城活动") return t("City Event");
@@ -191,7 +188,6 @@ export function watchSubLabel(sub: string, t: EchoSay = tEcho): string {
   return sub;
 }
 
-/** Localized watch report headline for object-layer summary patterns. */
 export function watchHeadlineLabel(headline: string, t: EchoSay = tEcho): string {
   if (headline === "已建立事件追踪单，可在下方单子内直接贴入链接或发起多渠道扫描。") {
     return t("Event watch created. Paste links below or run a multi-channel scan.");
@@ -210,7 +206,6 @@ export function watchHeadlineLabel(headline: string, t: EchoSay = tEcho): string
   return headline;
 }
 
-/** Localized factual one-sentence headline for a city event Echo report. */
 export function eventHeadlineText(
   started: boolean,
   turnout: EchoTurnout,
@@ -264,30 +259,25 @@ export function eventHeadlineText(
   });
 }
 
-/** Localized creator role label when falling back to the default role. */
 export function creatorRoleText(roleLabel: string, t: EchoSay = tEcho): string {
   return roleLabel === "创作者" ? t("Creator") : roleLabel;
 }
 
 const SPIKE_LABELS: ReadonlySet<string> = new Set(["现场录音", "档案收录", "档案文件", "档案讨论", "花园长文", "发布台分发"]);
 
-/** Localized timeline spike driver label when falling back to a default city ripple kind. */
 export function spikeLabelText(label: string, t: EchoSay = tEcho): string {
   return SPIKE_LABELS.has(label) ? t(label) : label;
 }
 
-/** Localized process step date badge when falling back to the generic stage label. */
 export function stepDateText(date: string, t: EchoSay = tEcho): string {
   return date === "阶段" ? t("Stage") : date;
 }
 
-/** Localized process step title for deterministic fallback nodes. */
 export function stepTitleText(title: string, t: EchoSay = tEcho): string {
   const m = /^(\d{2}\.\d{2}) 讨论节点$/.exec(title);
   return m ? t("{date} Discussion", { date: m[1] }) : title;
 }
 
-/** Localized process step description for deterministic fallback counts. */
 export function stepDescText(desc: string, t: EchoSay = tEcho): string {
   const m1 = /^(\d{2}\.\d{2}) 共收录 (\d+) 篇讨论$/.exec(desc);
   if (m1)
@@ -316,7 +306,6 @@ const DEFAULT_VIEWPOINT_STRINGS: ReadonlySet<string> = new Set([
   "围绕具体做法、材料经验或后续协作机制提出追问。",
 ]);
 
-/** Localized viewpoint title or description when matching deterministic stance defaults. */
 export function viewpointText(text: string, t: EchoSay = tEcho): string {
   return DEFAULT_VIEWPOINT_STRINGS.has(text) ? t(text) : text;
 }

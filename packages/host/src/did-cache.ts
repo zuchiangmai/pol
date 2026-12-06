@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { DidStore, KeptDid } from "@pol/zu";
 
-/** The file's name in the host's data folder. */
 export const DID_CACHE_FILE = "did-cache.sqlite";
 const DROP_AFTER_MS = 30 * 24 * 60 * 60_000;
 

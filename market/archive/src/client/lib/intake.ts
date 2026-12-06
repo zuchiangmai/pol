@@ -120,7 +120,6 @@ const PDF = "application/pdf";
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime", "video/x-m4v"]);
 
-/** Normalized browser-playable media type for a short video file (`video/mp4`, `video/webm`, `video/quicktime`), or `""`. */
 export function videoType(f: { readonly type: string; readonly name: string }): string {
   const t = (f.type.split(";")[0] ?? "").trim().toLowerCase();
   if (VIDEO_TYPES.has(t)) return t === "video/x-m4v" ? "video/mp4" : t;

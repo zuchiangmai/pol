@@ -6,13 +6,7 @@ import { DiffSets } from "../sets.ts";
 import { mountEndpoints } from "./http.ts";
 
 export interface HostSyncConfig {
-  /**
-   * How many items of the sets compared are kept between comparisons, across all sets (72 bytes each, up to twice
-   * that while a set has room to grow); the least recently compared go first. 0 keeps none: each comparison reads its
-   * set from SQLite.
-   */
   readonly diffSetItems: number;
-  /** The largest body, in bytes, a zu-live event carries for a device that asks (live.ts); 0 carries headers only. */
   readonly liveCarryBytes: number;
 }
 

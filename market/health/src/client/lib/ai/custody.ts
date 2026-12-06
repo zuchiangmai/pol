@@ -28,16 +28,11 @@ function recover(msg: Uint8Array, sigHex: string): string {
 
 const compressed = (pub: string) => secp256k1.Point.fromHex(strip(pub)).toHex(true);
 
-/** The RTMR3 events of a replayed event log (id-4 must have passed, so the log matches the quote). */
 export function rtmr3(eventLog: string): (name: string) => string[] {
   const events = JSON.parse(eventLog) as Event[];
   return (name) => events.filter((e) => e.imr === 3 && e.event === name).map((e) => e.event_payload);
 }
 
-/**
- * id-5: the gateway's keys come from the dstack KMS pinned in the code (5a provider, 5b signature chains, 5c keyset
- * membership), and the KMS on Base still authorizes this compose hash under the expected owner (5d, 5e).
- */
 export async function custody(
   attestation: { evidence: { event_log: string; key_custody: { provider: string; keys: CustodyKey[] } }; workload_keyset: unknown },
   composeHash: string,

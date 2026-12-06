@@ -10,7 +10,6 @@ const LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|\+00:00)$/;
 const VM = /^did:key:(z[1-9A-HJ-NP-Za-km-z]+)#(z[1-9A-HJ-NP-Za-km-z]+)$/;
-/** A log is at most this many entries (server/did.py take_did). */
 export const LOG_MAX = 200;
 
 class WebvhError extends Error {}
@@ -201,11 +200,6 @@ interface Verified {
   readonly scid: string;
 }
 
-/**
- * Verifies a log, entry by entry, as V0.2's `verifyLog` does; `witness` is the
- * did-witness.json content (a list of { versionId, proof }). Throws only when
- * there is no log at all; otherwise `versions` holds the entries that hold.
- */
 export function verifyLog(log: unknown, witness: unknown, now: number = Date.now()): Verified {
   if (!Array.isArray(log) || log.length === 0) throw invalid("no log");
   const versions: Version[] = [];
@@ -332,7 +326,6 @@ function relKeys(state: unknown, rel = "assertionMethod"): Set<string> {
   return out;
 }
 
-/** The keys counted now: the last version's; none once deactivated (V0.2's `keysOf`). */
 export function keysOf(versions: readonly Version[], rel = "assertionMethod"): Set<string> {
   const last = versions.at(-1);
   return !last || last.params.deactivated ? new Set() : relKeys(last.state, rel);
@@ -353,16 +346,9 @@ function bound(versions: readonly Version[], oldId: string): boolean {
 
 const armedAt = (versions: readonly Version[]): number => versions.find((v) => v.params.nextKeyHashes.length > 0)?.time ?? Infinity;
 
-/** A log V0.2 kept for a person, with whatever witness proofs it kept for it. */
 export interface Candidate {
   readonly log: unknown;
   readonly witness?: unknown;
-  /**
-   * The did:key that signed the id/did record carrying it; none for a log
-   * V0.2's server stored by itself. Such a log counts only when this is the
-   * inception key or a key some verified version of the log lists
-   * (server/did.py take_did).
-   */
   readonly signedBy?: string;
 }
 
@@ -373,25 +359,8 @@ interface Canonical {
   readonly at: number;
 }
 
-/**
- * Why a person's did:webvh does not give their key, as a code a page can show
- * (see upgrade response codes in README.md):
- *   no-did-log        V0.2's data holds no did:webvh log for this identity
- *   did-log-invalid   it holds logs, but none verifies, is the identity's and armed pre-rotation
- *   did-log-forked    two different armed logs: V0.2 kept the first that came, which is not known here
- *   did-deactivated   the person deactivated their DID
- *   key-not-current   the key is not in the DID's current assertionMethod (replaced, or never there)
- */
 export type DidRefusal = "no-did-log" | "did-log-invalid" | "did-log-forked" | "did-deactivated" | "key-not-current";
 
-/**
- * The canonical log among the candidates (V0.2's `canonicalOf`): each verified
- * with its witness proofs, only the versions that hold; it must be the
- * identity's and have armed pre-rotation. Among several: the earliest armed,
- * then the smallest SCID; of the same DID, the one with more versions.
- * Two armed logs with different SCIDs are refused: V0.2 pinned whichever
- * reached it first, which its data does not record.
- */
 export function canonicalOf(candidates: readonly Candidate[], oldId: string, now: number = Date.now()): Canonical | DidRefusal {
   if (candidates.length === 0) return "no-did-log";
   let best: Canonical | undefined;
@@ -426,7 +395,6 @@ export function canonicalOf(candidates: readonly Candidate[], oldId: string, now
   return best;
 }
 
-/** Whether `key` (a did:key) is the identity's now, by its canonical did:webvh; the DID when so, else why not. */
 export function didKey(
   candidates: readonly Candidate[],
   oldId: string,
@@ -440,10 +408,6 @@ export function didKey(
   return { did: canon.did };
 }
 
-/**
- * Merges witness proof lists: each item kept as given (verifyLog checks every
- * proof and passes over those that do not hold), the same proof once.
- */
 export function mergeWitness(...lists: unknown[]): unknown[] {
   const out: unknown[] = [];
   const seen = new Set<string>();

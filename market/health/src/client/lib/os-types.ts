@@ -1,4 +1,3 @@
-/** A box only this person and this app can open (V0.2: BoxApi). */
 export interface BoxApi {
   seal(value: unknown): Promise<string>;
   open(sealed: string): Promise<any>;
@@ -9,7 +8,6 @@ export interface BoxApi {
 export interface OsHandle {
   me(): { id: string; name: string };
   box?: BoxApi;
-  /** A signed request to the health backend: health's own account signs it (lib/account.ts), as a compact JWS */
   detach?(type: string, body?: any): Promise<{ jws: string }>;
   scratch: { get(k: string): Promise<any>; set(k: string, v: any): Promise<unknown> } | null;
 }

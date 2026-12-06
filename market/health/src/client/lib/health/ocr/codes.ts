@@ -247,7 +247,6 @@ for (const [keys, code, kind, ctx] of ROWS)
     BY_KEY.set(f, [...(BY_KEY.get(f) ?? []), { code, kind, ...(ctx ? { ctx } : {}) }]);
   }
 
-/** Words naming a specimen other than blood or urine: stool, spinal fluid, effusions, sputum, semen. */
 export const OTHER_SPECIMEN =
   /stool|f(a)?eces|fecal|occult\s*blood\s*stool|csf|cerebrospinal|pleural|peritoneal|ascit|synovial|sputum|semen|body\s*fluid|粪|大便|便常规|脑脊液|胸水|腹水|积液|关节液|痰|精液/i;
 
@@ -267,7 +266,6 @@ function variants(name: string): string[] {
   return [...new Set(out.map(foldName).filter(Boolean))];
 }
 
-/** 印刷名称对得上的指标码（按结果的类型和标本挑），对不上返回 null */
 export function codeFor(it: Printed): string | null {
   const kind: Kind = typeof it.v === "number" ? "num" : "text";
   const where = `${it.name} ${it.panel ?? ""}`;
@@ -293,7 +291,6 @@ export function codeFor(it: Printed): string | null {
   return a !== null && a === look(parts[1] as string) ? a : null;
 }
 
-/** Every catalog code a name is listed under, whatever the kind of result or specimen: for looking up what a person asks about. */
 export function codesNamed(name: string): string[] {
   return [...new Set(variants(name).flatMap((v) => (BY_KEY.get(v) ?? []).map((e) => e.code)))];
 }

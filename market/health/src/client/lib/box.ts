@@ -60,7 +60,6 @@ async function openFile({ key }: FileKeys, bytes: Uint8Array<ArrayBuffer>): Prom
   return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(0, 12) }, key, bytes.subarray(12)));
 }
 
-/** A box over one seed: what V0.2's os.box was for health. */
 export function boxOf(seed: () => Promise<Uint8Array>): BoxApi {
   let keys: Promise<{ box: CryptoKey; files: FileKeys }> | null = null;
   const get = (): Promise<{ box: CryptoKey; files: FileKeys }> => {

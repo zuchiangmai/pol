@@ -12,7 +12,6 @@ export function episodeLength(clips: readonly Clip[]): number {
   return total;
 }
 
-/** Where each clip starts in episode time. */
 export function clipStarts(clips: readonly Clip[]): number[] {
   const out: number[] = [];
   let at = 0;
@@ -29,7 +28,6 @@ interface Place {
   readonly sessionMs: number;
 }
 
-/** The clip under an episode time; the last clip's end belongs to the last clip. */
 export function locate(clips: readonly Clip[], episodeMs: number): Place | undefined {
   let at = 0;
   for (const [index, clip] of clips.entries()) {
@@ -43,11 +41,6 @@ export function locate(clips: readonly Clip[], episodeMs: number): Place | undef
   return undefined;
 }
 
-/**
- * Where a moment of a session plays in the episode, or undefined when that
- * moment was cut. When a session's moment appears in more than one clip (a
- * stretch placed twice), the first appearance counts.
- */
 export function episodeTimeOf(clips: readonly Clip[], session: string, sessionMs: number): number | undefined {
   let at = 0;
   let atEnd: number | undefined;
@@ -79,7 +72,6 @@ export function cutPoints(clips: readonly Clip[]): CutPoint[] {
   return out;
 }
 
-/** A chapter with the episode time it plays at now, or undefined when its moment was cut. */
 export function chapterTimes(draft: Pick<EpisodeDraft, "clips" | "chapters">): { chapter: Chapter; atMs: number | undefined }[] {
   return draft.chapters
     .map((chapter) => ({ chapter, atMs: episodeTimeOf(draft.clips, chapter.session, chapter.atMs) }))
@@ -103,7 +95,6 @@ function splitAt(clips: readonly Clip[], times: readonly number[], newId: () => 
   return out;
 }
 
-/** Removes episode time [fromMs, toMs) from the voice timeline; later clips close up. */
 export function cut(clips: readonly Clip[], fromMs: number, toMs: number, newId: () => string): Clip[] {
   const from = Math.max(0, Math.min(fromMs, toMs));
   const to = Math.min(episodeLength(clips), Math.max(fromMs, toMs));
@@ -121,10 +112,6 @@ function usedRanges(clips: readonly Clip[], session: string): [number, number][]
   return clips.filter((c) => c.session === session).map((c) => [c.fromMs, c.toMs]);
 }
 
-/**
- * Puts back what was cut at the join nearest `atMs` (within `nearMs`), when the
- * missing stretch is not played anywhere else. Returns the clips unchanged otherwise.
- */
 export function restore(clips: readonly Clip[], atMs: number, nearMs = 250): Clip[] {
   const point = cutPoints(clips)
     .filter((p) => Math.abs(p.atMs - atMs) <= nearMs)
@@ -143,7 +130,6 @@ export function restore(clips: readonly Clip[], atMs: number, nearMs = 250): Cli
   return [...clips.slice(0, point.index - 1), merged, ...clips.slice(point.index + 1)];
 }
 
-/** Splits at an episode time without removing anything. */
 export function split(clips: readonly Clip[], atMs: number, newId: () => string): Clip[] {
   return splitAt(clips, [atMs], newId);
 }
@@ -157,7 +143,6 @@ function move(clips: readonly Clip[], clipId: string, to: number): Clip[] {
   return out;
 }
 
-/** Session-time stretches covered by an episode-time range, one per clip it crosses. */
 export function sessionRanges(clips: readonly Clip[], fromMs: number, toMs: number): { session: string; fromMs: number; toMs: number }[] {
   const from = Math.min(fromMs, toMs);
   const to = Math.max(fromMs, toMs);
@@ -239,7 +224,6 @@ function restoreSessionSpan(clips: readonly Clip[], session: string, fromMs: num
   return out;
 }
 
-/** Applies one edit. `newId` makes ids for new pieces; `now` is the edit's time. */
 export function applyEdit(draft: EpisodeDraft, edit: Edit, newId: () => string, now: number): EpisodeDraft {
   const touched = (next: Partial<EpisodeDraft>): EpisodeDraft => ({ ...draft, ...next, editedAt: now, updatedAt: now });
   switch (edit.op) {
@@ -420,7 +404,6 @@ function removeAsset(draft: EpisodeDraft, assetId: string): Partial<EpisodeDraft
   };
 }
 
-/** Where an asset is used: on the voice timeline (through its session) or on the music lane. */
 export function isUsed(draft: EpisodeDraft, assetId: string): boolean {
   const asset = draft.assets.find((a) => a.id === assetId);
   if (!asset) return false;

@@ -24,9 +24,7 @@ export const inject = ["svc", "cities"];
 export interface Config {
   readonly base: string;
   readonly who: Who;
-  /** Queries an asker may make a minute. */
   readonly perMinute: number;
-  /** Queries all who ask without a statement may make together a minute. */
   readonly anonymousPerMinute: number;
   readonly limit: number;
   readonly timeoutMs: number;
@@ -48,13 +46,11 @@ export interface Place {
   place: string;
 }
 
-/** Who does the work: places for a query. Throws ProviderError when the provider fails. */
 export type Finder = (q: string, lang: string | undefined, limit: number) => Promise<Place[]>;
 
 const UA = "pol geo proxy";
 const LANGS: ReadonlySet<string> = new Set(["en", "de", "fr"]);
 
-/** The places in a Photon answer (GeoJSON features), as V0.2 wrote them. */
 export function placesOf(answer: unknown): Place[] {
   const out: Place[] = [];
   const seen = new Set<string>();
@@ -76,7 +72,6 @@ export function placesOf(answer: unknown): Place[] {
   return out;
 }
 
-/** Photon's search. */
 export function photon(base: string, timeoutMs: number, fetcher: typeof fetch = fetch): Finder {
   return async (q, lang, limit) => {
     const url = new URL(base);
@@ -103,7 +98,6 @@ export interface GeoOptions {
 
 const CACHE_MAX = 2_000;
 
-/** The geo service as a provider for zu-svc. */
 export function geoProvider(opts: GeoOptions): Provider {
   const { config, finder, is } = opts;
   const now = opts.now ?? Date.now;

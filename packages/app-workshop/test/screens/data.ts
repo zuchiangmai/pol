@@ -13,7 +13,6 @@ export const ME = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 export const AUTHOR = "did:zu:a7m1n9qx3k2v5w8r4t6y0p1z";
 export const LABEL = "Zuzalu ChiangMai";
 
-/** The names on residents' cards in the city. */
 export const NAMES: Readonly<Record<string, string>> = { [AUTHOR]: "阿明" };
 
 const bundle = (inject: unknown, grants: object): string =>
@@ -60,7 +59,6 @@ const MEMO = {
   near: { topics: ["memo/hello"] },
 };
 
-/** 助手: installed at 0.1.1; its newer 0.1.2 asks for more, and waits. */
 export const AIDE_OLD = listing(AUTHOR, "aide", "助手", "0.1.1", { at: NOW - 3 * 86_400_000, notes: "第一版", category: "AI" });
 export const AIDE = listing(AUTHOR, "aide", "助手", "0.1.2", {
   grants: THREAD,
@@ -69,21 +67,18 @@ export const AIDE = listing(AUTHOR, "aide", "助手", "0.1.2", {
   category: "AI",
   types: [{ type: "aide/share", word: "助手", reach: "public", growth: "state" }],
 });
-/** 会议纪要: needs a city service this city has not loaded. */
 export const MINUTES = listing(AUTHOR, "minutes", "会议纪要", "1.0.0", {
   inject: ["views", "svc.llm"],
   services: ["llm"],
   color: "violet",
   category: "记录",
 });
-/** 笔记: uses a city service it can do without. */
 export const NOTES = listing(ME, "notes", "笔记", "1.0.0", {
   inject: { required: ["views"], optional: ["svc.llm"] },
   services: ["llm"],
   icon: "p-heroes",
   category: "记录",
 });
-/** 备忘: asks for much, one kind of it sensitive; a service it can do without, and one the city has. No tile: it opens in 活动's page. */
 export const MEMO_APP = listing(AUTHOR, "memo", "备忘", "1.0.0", {
   grants: MEMO,
   inject: { required: ["views", "svc.link"], optional: ["svc.llm"] },
@@ -92,11 +87,8 @@ export const MEMO_APP = listing(AUTHOR, "memo", "备忘", "1.0.0", {
   desk: false,
   fills: ["events"],
 });
-/** 活动: came with pol, a default of the city's. */
 export const EVENTS = listing("pol", "events", "活动", "1.0.0", { at: 0, summary: "城里的活动", icon: "a-cal", category: "活动" });
-/** 播客: taken down in this city, and installed here. */
 export const CAST = listing(AUTHOR, "cast", "播客", "1.0.0", { color: "green" });
-/** 大使馆: for the coordinators only. */
 export const EMBASSY = listing("pol", "embassy", "大使馆", "1.0.0", { at: 0, summary: "城的职务", for: ["coordinator"] });
 
 export const MARKET: Market = {
@@ -121,7 +113,6 @@ export const EMPTY_MARKET: Market = {
   down: [],
 };
 
-/** The city with the person in it, a coordinator or not. */
 export function town(coordinator: boolean): City {
   return {
     did: CITY,

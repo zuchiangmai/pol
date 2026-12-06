@@ -56,7 +56,6 @@ function appFor<Row extends { readonly title: string; readonly signs: readonly s
   return best?.row;
 }
 
-/** `next`, with each part that reads the same as in `was` kept as `was` had it; `was` itself when nothing changed. */
 export function kept(was: Hall, next: Hall): Hall {
   return keepFields(was, next);
 }
@@ -104,7 +103,6 @@ interface EnvState {
   readonly services: readonly string[];
 }
 
-/** Registers the Settings (`model.hall`) plugin over the device's record store, places, apps, and Personal Pod. */
 export function apply(ctx: Context): void {
   const store: RecordClient = ctx.store;
   const me = (): string => ctx.get("keys")?.did() ?? "";

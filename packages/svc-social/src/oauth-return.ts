@@ -20,19 +20,16 @@ export interface OAuthReturnIn {
   readonly platform: SocialPlatform;
   readonly code: string;
   readonly state: string;
-  /** The platform's `error` parameter: set when the person declined. */
   readonly error: string;
 }
 
 export interface OAuthReturnDeps {
   readonly origin: string;
   readonly pending: PendingAuthTable;
-  /** Exchanges the code and keeps the account for `by`. */
   complete(platform: SocialPlatform, by: string, code: string, state: string): Promise<void>;
   log(platform: SocialPlatform, reason: string, detail: string): void;
 }
 
-/** The address to send the browser to after a platform's callback. */
 export async function oauthReturn(input: OAuthReturnIn, deps: OAuthReturnDeps): Promise<string> {
   const { platform, code, state, error } = input;
   const entry = state ? deps.pending.peek(state, platform) : undefined;

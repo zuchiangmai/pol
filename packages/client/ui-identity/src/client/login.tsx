@@ -8,9 +8,7 @@ import { type Chrome, IdentityPage } from "./page.tsx";
 export interface LoginFace extends Chrome {
   readonly hooks: { readonly asked: Source<Asked> };
   readonly select: (did: string) => void;
-  /** 同意登录: the identity and VaultKeyring go to the verified Pol city opener, and the page closes. */
   readonly give: () => void;
-  /** 取消 / 关闭: the page closes without handing over any key. */
   readonly refuse: () => void;
 }
 

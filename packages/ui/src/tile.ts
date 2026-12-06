@@ -1,7 +1,6 @@
 import { type Cell, cell, isModel, type Source, type Tile } from "@pol/app-kit";
 import type { Context } from "cordis";
 
-/** What an app says on its desktop tile: how many things wait for the person, the tile's small line, whether something is unseen. */
 export interface AppSignal {
   readonly waiting: number;
   readonly label: string;
@@ -12,7 +11,6 @@ const WAIT_LABEL_MAX = 20;
 const MAX_IDLE_TILES = 64;
 const MODEL_PREFIX = "model.";
 
-/** An app's signal after it said `waiting(n, label)` or `unread(on)`; numbers that are not counts are 0. */
 export function signalled(
   was: AppSignal | undefined,
   said: { readonly waiting: number; readonly label?: string } | { readonly unread: boolean },
@@ -23,7 +21,6 @@ export function signalled(
   return { ...base, waiting: n, label: n > 0 ? [...String(said.label ?? "")].slice(0, WAIT_LABEL_MAX).join("") : "" };
 }
 
-/** Computes an app's desktop tile signal from its model's `Tile` in a single pass. */
 export function tileSignalOf(said: Tile): AppSignal {
   const waiting = typeof said.waiting === "number" && Number.isFinite(said.waiting) && said.waiting > 0 ? Math.floor(said.waiting) : 0;
   return {

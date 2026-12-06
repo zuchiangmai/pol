@@ -4,12 +4,10 @@ import { fromHex, toHex } from "@pol/zu";
 
 const ENCODER = new TextEncoder();
 
-/** Generates a 32-byte secp256k1 private key encoded as 64 lowercase hex characters. */
 export function generateWalletKey(): string {
   return toHex(secp256k1.keygen().secretKey);
 }
 
-/** Derives the EIP-55 mixed-case checksummed Ethereum address (`0x...`) for a hex secp256k1 private key. */
 export function walletAddress(secretHex: string): string {
   const pub = secp256k1.getPublicKey(fromHex(secretHex), false);
   const rawHex = toHex(keccak_256(pub.subarray(1)).subarray(12));
@@ -23,7 +21,6 @@ export function walletAddress(secretHex: string): string {
   return out;
 }
 
-/** Builds an EIP-4361 Sign-In with Ethereum message matching Social Layer's `/auth/verify_wallet` verifier. */
 export function buildSiweMessage(opts: {
   readonly domain: string;
   readonly origin: string;
@@ -45,7 +42,6 @@ export function buildSiweMessage(opts: {
   ].join("\n");
 }
 
-/** Signs a UTF-8 message using Ethereum EIP-191 `personal_sign` (`0x<r><s ><v>`, `v` in `27..28`). */
 export function signSiweMessage(message: string, secretHex: string): string {
   const msgBytes = ENCODER.encode(message);
   const prefix = ENCODER.encode(`\x19Ethereum Signed Message:\n${msgBytes.byteLength}`);
@@ -60,12 +56,10 @@ export function signSiweMessage(message: string, secretHex: string): string {
   return `0x${toHex(sig)}`;
 }
 
-/** Default Social Layer handle (`pol-<8hex>`) assigned when a newly created wallet account has no handle yet. */
 export function defaultWalletHandle(address: string): string {
   return `pol-${address.slice(2, 10).toLowerCase()}`;
 }
 
-/** Extracts the `exp` claim from a 3-part JWT in milliseconds since 1970, or `undefined` when absent. */
 export function jwtExpMs(token: string): number | undefined {
   const parts = token.split(".");
   if (parts.length !== 3 || !parts[1]) return undefined;

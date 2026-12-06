@@ -10,17 +10,13 @@ import "@pol/ui-kit/kiln.css";
 
 export type TreeState = { readonly kind: "loading" } | { readonly kind: "trees"; readonly views: readonly View[] };
 
-/** What a page of data trees is handed: the trees at its address, and the bar above them. */
 export interface TreeFace {
   readonly hooks: { readonly trees: Source<TreeState>; readonly words: Source<number> };
-  /** The shell's bar above the trees at an address, the city's line under it. */
   readonly head: (at: PanelInfo) => ShellFactories["city.bar"]["props"];
   readonly report: (err: unknown) => void;
-  /** Once a callback of a tree has finished: drawn again with the app's new tree. */
   readonly after: () => void;
 }
 
-/** Face handed to a bridged third-party companion slot rendered inside a dsh React host slot. */
 export interface CompanionFace {
   readonly hooks: { readonly revision: Source<number>; readonly words: Source<number> };
   readonly draw: (owner: Readonly<Record<string, unknown>>) => readonly View[];

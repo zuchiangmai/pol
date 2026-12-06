@@ -7,11 +7,9 @@ export interface WhoopData {
   recoveries?: Rec[];
   workouts?: Rec[];
   body?: Rec | null;
-  /** 身体数据记在同步当天当地 0 点用的时区（分钟）；调用方取设备当前的 UTC 偏移 */
   tz?: number;
 }
 
-/** "+07:00" / "-05:30" / "Z" → 分钟；认不出返回 null */
 export function tzMin(s: unknown): number | null {
   if (s === "Z") return 0;
   const m = typeof s === "string" ? /^([+-])(\d{2}):(\d{2})$/.exec(s) : null;

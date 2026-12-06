@@ -8,7 +8,6 @@ import { clock, dayLabel, inCity, isHost, over, phase, tally, wall, wallFmt, wee
 import { eventsIn, seasonSpan, seasonsOf } from "./lib/season.ts";
 import "./card.css";
 
-/** What the events' widgets on the home read: the events this device knows of and the minute. */
 export interface EventsCardFace {
   readonly hooks: { readonly events: Source<EventsSnap>; readonly clock: Source<number> };
 }
@@ -16,16 +15,10 @@ export interface EventsCardFace {
 type Props = EntryProps<"desk.widget", EventsCardFace, never, "events">;
 type Say = Props["t"];
 
-/** How many coming events 接下来 lists at most; a shorter card shows fewer. */
 export const NEXT_ROWS = 5;
 
 const listed = (e: Ev, city: EvCity | null): boolean => e.kind !== "season" && e.scope !== "link" && inCity(e, city);
 
-/**
- * The events 接下来 lists: those on the city's calendar that are not over and not cancelled, the one starting first
- * before the others, five at most, leaving out `shown` (the one 下一场 draws). An event reached by its link alone is not
- * on the calendar. `only`, when 接下来 is set to show some (nextOnly), says which instead of the calendar.
- */
 export function nextEvents(
   world: ReadonlyMap<string, Ev>,
   city: EvCity | null,
@@ -40,10 +33,8 @@ export function nextEvents(
     .slice(0, NEXT_ROWS);
 }
 
-/** The value of 全城, what 接下来 shows while the person chose nothing else (编辑小组件). */
 export const WHOLE_CITY = "all";
 
-/** The value of 我的活动: the events the person signed up for or hosts. */
 export const MINE = "mine";
 
 const mineOf =
@@ -51,10 +42,6 @@ const mineOf =
   (e: Ev): boolean =>
     me !== "" && (e.going.has(me) || isHost(e, me));
 
-/**
- * Which events 接下来 is set to show: the person's own (MINE), or a Season's on the city's calendar, by the Season's ID;
- * none for the whole city's calendar, and none for a Season gone.
- */
 export function nextOnly(
   world: ReadonlyMap<string, Ev>,
   city: EvCity | null,
@@ -67,7 +54,6 @@ export function nextOnly(
   return (e) => e.season === season.id && listed(e, city);
 }
 
-/** What 编辑小组件 offers for 接下来: the whole city first, the person's own, then each Season on now or coming, with its days. */
 export function nextOptions(
   { world, city }: Pick<EventsSnap, "world" | "city">,
   now: number,
@@ -82,21 +68,14 @@ export function nextOptions(
   ];
 }
 
-/** Where the person stands with an event in a row: going, kept out by a full list, or neither. */
 export type RowState = "going" | "full" | "";
 
-/** The person's state with `e`: going when on its list, full when its list reached its cap without them. */
 export function rowState(e: Pick<Ev, "going" | "cap">, me: string): RowState {
   if (me !== "" && e.going.has(me)) return "going";
   if (e.cap !== null && e.going.size >= e.cap) return "full";
   return "";
 }
 
-/**
- * The event 下一场 shows, of those on the city's calendar and those the person goes to or hosts (seasons aside), not
- * taken away, not cancelled and not over: one under way before any to come, else the one starting first. The person's
- * own comes first among those under way, and before another starting at the same time.
- */
 export function featuredEvent(world: ReadonlyMap<string, Ev>, city: EvCity | null, me: string, now: number): Ev | undefined {
   const mine = (e: Ev): number => (me !== "" && (e.going.has(me) || isHost(e, me)) ? 0 : 1);
   const on = (e: Ev): number => {
@@ -119,7 +98,6 @@ export function featuredEvent(world: ReadonlyMap<string, Ev>, city: EvCity | nul
   return best;
 }
 
-/** The day an event starts on, said from `now`: today, tomorrow, else its date and weekday. */
 export function dayWord(t: Say, e: Pick<Ev, "start" | "tz">, now: number): string {
   const at = wall(e.start, e.tz);
   if (at.key === wall(now, e.tz).key) return t("Today");
@@ -127,7 +105,6 @@ export function dayWord(t: Say, e: Pick<Ev, "start" | "tz">, now: number): strin
   return dayLabel(at);
 }
 
-/** When an event is, in one short line: under way, else its day and its time (or all day). */
 export function whenWord(t: Say, e: Ev, now: number): string {
   const p = phase(e, now);
   if (p === "live" || p === "due") return t("Happening now");
@@ -213,10 +190,8 @@ function Cover({ e, useFile }: { readonly e: Ev; readonly useFile: Props["useFil
   return <CoverImage src={c && "url" in c ? c.url : ""} />;
 }
 
-/** How many Seasons 主题季 shows at most; a narrower card shows fewer. */
 export const SEASON_TILES = 4;
 
-/** The Seasons 主题季 shows: the city's that are not over, the one starting first before the others, four at most. */
 export function shownSeasons(world: ReadonlyMap<string, Ev>, city: EvCity | null, now: number): readonly Ev[] {
   return seasonsOf({ world, city })
     .filter((e) => !over(e, now))

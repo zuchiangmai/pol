@@ -29,7 +29,6 @@ export const name = "garden";
 export const inject = ["http", "records", "cities", "did", "quota"];
 
 export const NAME_TYPE = "garden/name";
-/** A name: 2 to 32 of a-z, 0-9 and "-", starting and ending with a letter or a digit, so it is one label of a handle. */
 export const NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
 const SITE_TYPE = "site/index";
 const LINK_TYPE = "v02/link";
@@ -51,16 +50,9 @@ function bodyOf(store: PersonStore, header: Header): Record<string, unknown> | u
 const RESERVED: ReadonlySet<string> = new Set(["admin", "city", "pol", "polis", "root", "www", "zu"]);
 
 export interface Config {
-  /** Bytes of records a resident may keep on this host. */
   readonly quota: number;
-  /** Bytes of records someone who is not a resident may keep on this host. */
   readonly guestQuota: number;
-  /** The host's own domain; with it a name is also the handle <name>.<domain>. Empty: names only. */
   readonly domain: string;
-  /**
-   * Who may fill, assign and withdraw a reserved visa no one has taken yet: any coordinator of the city now
-   * ("coordinators"), or only the coordinator who issued it ("issuer").
-   */
   readonly seatEditors: "coordinators" | "issuer";
 }
 
@@ -77,11 +69,9 @@ export const Config = fields<Config>({
   seatEditors,
 });
 
-/** A person's space, as the host answers for it. */
 export interface Space {
   readonly did: string;
   readonly name: string | null;
-  /** The handle the name is, <name>.<domain>, when this host issues handles (specs/map.md); absent when it does not. */
   readonly handle?: string;
   readonly used: number;
   readonly quota: number;

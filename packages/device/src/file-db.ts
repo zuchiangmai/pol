@@ -11,35 +11,18 @@ import {
 } from "./sqlite-aux.ts";
 import { isPermanentOpfsError } from "./wasm-sqlite.ts";
 
-/** What is known of one kept file. `cid` is its key. */
 export interface StoredFile {
-  /** The CID of the bytes, with the raw codec, as a string. */
   readonly cid: string;
   readonly size: number;
-  /** The media type the app gave when it kept the file. */
   readonly type: string;
-  /**
-   * Only for a file kept on this device that the host does not have yet:
-   * "pending" until the host has it, then gone; "refused:<word>" when the host
-   * would not take it.
-   */
   readonly delivery?: string;
-  /** When it was put in the queue for the host, for the order of uploading. */
   readonly queued?: number;
-  /** Host origins that have already accepted this blob, so cross-city reuse queues upload for new cities. */
   readonly sentOrigins?: readonly string[];
-  /** Host origins that still need to receive this blob. */
   readonly targetOrigins?: readonly string[];
-  /** "copy": fetched from the host to be shown, and fetched again when it is let go. Absent: the person's own, kept. */
   readonly kept?: "copy";
-  /** When it was last kept or read on this device, in milliseconds. */
   readonly usedAt?: number;
 }
 
-/**
- * Whether a kept file is only a copy of one the host has (`kept: "copy"`). A row from before the field was kept is
- * one when it is as `fetch` wrote them: no delivery, never queued or sent, of no media type.
- */
 export function isCopy(file: StoredFile): boolean {
   if (file.delivery !== undefined) return false;
   if (file.kept === "copy") return true;
@@ -47,17 +30,12 @@ export function isCopy(file: StoredFile): boolean {
 }
 
 export interface FileDb {
-  /** What is known of every kept file. The bytes are read one by one. */
   load(): Promise<StoredFile[]>;
-  /** Keeps a file: what is known of it and its bytes, together. */
   put(file: StoredFile, bytes: Uint8Array): Promise<void>;
-  /** Changes what is known of a kept file (how its upload stands). */
   update(file: StoredFile): Promise<void>;
   file(cid: string): Promise<StoredFile | undefined>;
   bytes(cid: string): Promise<Uint8Array | undefined>;
-  /** Lets a kept file go: what is known of it and its bytes, together. */
   remove(cid: string): Promise<void>;
-  /** Tells of files that another page on this device kept or changed. Returns the way to stop. */
   watch(changed: (cid: string) => void): () => void;
   close(): void;
 }
@@ -110,16 +88,11 @@ function finished(tx: IDBTransaction): Promise<void> {
   });
 }
 
-/** Options configuring `IndexedFileDb` fallback behavior. */
 export interface IndexedFileDbOptions {
   readonly idb?: IDBFactory | undefined;
   readonly dirtyOnWrite?: boolean | undefined;
 }
 
-/**
- * IndexedDB, one database per name. Pages of the same origin share it; each
- * tells the others which file it kept or changed over a BroadcastChannel.
- */
 export class IndexedFileDb implements FileDb {
   private readonly db: Promise<IDBDatabase>;
   private readonly channel: BroadcastChannel | undefined;
@@ -211,7 +184,6 @@ export class IndexedFileDb implements FileDb {
   }
 }
 
-/** OPFS WASM SQLite Worker-backed `FileDb` sharing changes across tabs over `BroadcastChannel("pol-files:" + name)`. */
 export class OpfsFileDb implements FileDb {
   private readonly client: OpfsAuxClient;
   private readonly channel: OpfsChannelLike | undefined;
@@ -256,7 +228,6 @@ export class OpfsFileDb implements FileDb {
     this.channel?.postMessage(cid);
   }
 
-  /** Reconciles dirty degraded IndexedDB file entries and blobs into SQLite, returning changed CIDs. */
   async reconcile(entries: readonly ReconcileFileInput[]): Promise<string[]> {
     const changed = await this.client.call<string[]>(
       "files.reconcile",
@@ -290,7 +261,6 @@ export class OpfsFileDb implements FileDb {
   }
 }
 
-/** Options for `openFileDb`, allowing test injection of OPFS Worker and IndexedDB backends. */
 export interface OpenFileDbOptions {
   readonly opfs?: OpfsAuxEnv | undefined;
   readonly idb?: IDBFactory | undefined;
@@ -313,7 +283,6 @@ async function drainDirtyFilesFromIdb(idb: IDBFactory, name: string, opfs: OpfsF
   }
 }
 
-/** Opens the `FileDb` for `keep` ("auto", "opfs", "indexeddb", or "memory"), preferring OPFS SQLite on "auto". */
 export function openFileDb(
   keep: string,
   name: string,

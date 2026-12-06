@@ -1,13 +1,11 @@
 import { HEALTH_BACKEND } from "@pol/health-kit/backend";
 
-/** One verification step, as shown on the trust page: a pass, a failure, a step that could not run, or a note. */
 export interface Check {
   id: string;
   status: "pass" | "fail" | "skip" | "info";
   detail?: string;
 }
 
-/** Trust anchors and policy for the Phala gateway. Public values shipped with the code, never fetched. */
 export const PHALA = {
   root: "https://inference.phala.com",
   model: "deepseek/deepseek-v4.1-flash-1017",
@@ -32,5 +30,4 @@ export const PHALA = {
   ],
 } as const;
 
-/** Whether a gateway compose hash is on the list a person reviewed; an unreviewed hash is labeled, not refused. */
 export const reviewed = (hash: string): boolean => PHALA.reviewedGateway.some((h) => hash === h);

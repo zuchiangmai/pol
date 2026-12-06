@@ -6,22 +6,17 @@ import type { Context } from "cordis";
 import * as data from "./data.ts";
 
 export interface Shape {
-  /** The city the device lives in; "" for none. */
   readonly city?: string;
   readonly market?: Market;
-  /** The market of a city other than the device's. */
   readonly other?: Market;
   readonly coordinator?: boolean;
   readonly apps?: readonly AppStatus[];
   readonly shipped?: readonly Shipped[];
-  /** The city's listings are never read: the page waits. */
   readonly loading?: boolean;
-  /** Reading the listings fails with this. */
   readonly error?: string;
   readonly me?: string | undefined;
 }
 
-/** What the replaced readCity, marketOf and readSite answer from. */
 export interface FakeStore {
   town(did: string): City;
   site(did: string): { readonly card: { readonly body: { readonly name: string } } | undefined };
@@ -32,11 +27,8 @@ export interface FakeStore {
 export interface Fake {
   readonly ctx: Context;
   readonly store: FakeStore;
-  /** The workshop's config. */
   readonly config: { city: string; label: string };
-  /** Calls the listeners of an event, as the tree would. */
   emit(event: string, ...args: unknown[]): void;
-  /** What the plugin registered and showed. */
   readonly drawn: Map<string, (props: Readonly<Record<string, unknown>>) => unknown>;
   readonly shown: Map<string, unknown>;
   readonly provided: Map<string, unknown>;
@@ -153,5 +145,4 @@ export function fake(shape: Shape = {}): Fake {
   };
 }
 
-/** The listings a stand-in market holds, for a test that looks one up. */
 export const listingOf = (market: Market, id: string): Listing | undefined => market.listings.find((l) => l.id === id);

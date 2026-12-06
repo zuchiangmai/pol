@@ -59,10 +59,6 @@ const SCROLL_KEYS = new Set(["PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home
 
 type TrPref = Pick<ArchiveProps, "usePref"> & Pick<ArchiveFace, "setPref">;
 
-/**
- * The transcript language shown for `tp`: it opens on {@link firstLang}, and the language the reader picks is shown
- * and remembered on this device for the next transcript.
- */
 export function useTranscriptLang(tp: ArcTape | undefined, face: TrPref): readonly [string, (code: string) => void] {
   const chosen = face.usePref((p) => p.tr);
   const [picked, setPicked] = useState<{ readonly take: string; readonly code: string } | null>(null);
@@ -75,11 +71,6 @@ export function useTranscriptLang(tp: ArcTape | undefined, face: TrPref): readon
   return [shown, choose];
 }
 
-/**
- * The transcript's language menu, shared by recordings and slide transcripts: one tap shows a language already kept;
- * translating with the city's AI (into a new language, or the rest of the shown one) asks first, shows its progress and
- * can be stopped.
- */
 export function TranslateBar({
   w,
   tp,
@@ -239,7 +230,6 @@ export function TranslateBar({
   );
 }
 
-/** Synchronized slide-transcript reader (`DeckRead`) with sticky slides, editorial article view, segmented playback bar, AI translation, full downloads, and visual drop-pin calibration. */
 export function DeckRead({
   b,
   w,

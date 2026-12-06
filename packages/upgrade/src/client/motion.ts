@@ -2,15 +2,10 @@ import { useEffect, useRef, useState } from "react";
 
 const COUNT_MS = 600;
 
-/** Whether the person asked the system for less motion. */
 export function stillness(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/**
- * `target`, reached by counting from the number shown before. The first number is shown at once; a smaller one too,
- * since a count never runs backwards.
- */
 export function useCountUp(target: number): number {
   const [shown, setShown] = useState(target);
   const from = useRef(target);
@@ -36,7 +31,6 @@ export function useCountUp(target: number): number {
   return shown;
 }
 
-/** False while a screen is first drawn, true afterwards: what comes later may show that it changed. */
 export function useSettled(): boolean {
   const [settled, setSettled] = useState(false);
   useEffect(() => setSettled(true), []);

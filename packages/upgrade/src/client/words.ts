@@ -3,7 +3,6 @@ import { domain } from "@pol/locale/words";
 type Domain = ReturnType<typeof domain>;
 type Say = (...args: Parameters<Domain>) => string;
 
-/** Translation domains used across the upgrade guide screens, injected from the client plugin's apply(). */
 export interface UpgradeWords {
   readonly upgrade: Say;
   readonly id: Say;

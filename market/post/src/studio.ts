@@ -202,7 +202,6 @@ function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** A record key made from a host job id, the same on every device that reads the job back. */
 export function receiptKey(jobId: string): string {
   return `sched-${jobId.replace(/[^A-Za-z0-9._:~-]/g, "_")}`.slice(0, 200);
 }
@@ -227,11 +226,6 @@ interface WithdrawnJob {
 
 const FINISHED: ReadonlySet<string> = new Set(["sent", "partial", "failed"]);
 
-/**
- * What read-back does on one platform for a draft the person took off the queue while the host could not be told,
- * from the jobs of the draft's id that platform's host holds now: "again" takes them off the host now; "done" leaves
- * nothing there to take off, so the platform no longer keeps the draft's mark.
- */
 export function withdrawStep(jobs: readonly WithdrawnJob[]): "again" | "done" {
   return jobs.some((j) => !FINISHED.has(j.status)) ? "again" : "done";
 }

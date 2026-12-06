@@ -50,7 +50,6 @@ const ROLE_MAX = 44;
 
 const num = (v: number | undefined): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
 
-/** Normalizes legacy Zuzalu ChiangMai variants to the canonical `ZuChiangMai` brand name. */
 export function displayCityName(signedName: string | undefined, fallbackLabel: string): string {
   const chosen = (signedName ?? fallbackLabel).trim();
   if (/^zuzalu\s*chiang\s*mai$/i.test(chosen)) return "ZuChiangMai";
@@ -69,7 +68,6 @@ function seriesKeyOf(e: { readonly title: string; readonly series?: string | und
   return norm ? `title:${norm}` : "";
 }
 
-/** First clean clause/line of a bio or direction, trimmed to `ROLE_MAX` characters. */
 export function conciseRole(direction: string | undefined, bio: string): string {
   const raw = (direction?.trim() || bio.trim()).split(/\r?\n/)[0]?.trim() ?? "";
   if (!raw) return "";

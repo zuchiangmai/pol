@@ -4,14 +4,10 @@ import type { KeyStore } from "./lib/health/store/keys.ts";
 import { DEVICE } from "./self-flow.ts";
 
 export const FD_INFO = new TextEncoder().encode("zu-health-fd-1");
-/** Between polls while something moves; after errors it backs off along BACKOFF_MS */
 export const POLL_MS = 3_000;
 export const BACKOFF_MS = [3_000, 6_000, 12_000, 30_000] as const;
-/** Between asks of the device's state while a test is under way (the backend calls it unavailable 5 s after its last report) */
 export const DEVICE_POLL_MS = 3_000;
-/** After a lease ends, results may still come in for this long */
 export const GRACE_MS = 5 * 60_000;
-/** Results stay on the backend this long: a device whose last lease is older isn't asked again */
 export const KEEP_MS = 7 * 86_400_000;
 
 const K = "fd";
@@ -23,19 +19,16 @@ const LEASES = ["opening", "open", "closed", "failed"] as const;
 const PROFILES = ["creating", "ready", "failed"] as const;
 
 export interface FdProfile {
-  /** YYYY-MM */
   birth: string;
   gender: "Male" | "Female";
 }
 
-/** What the backend says a self-service device is */
 export type DeviceKind =
   | { ok: true; kind: "seca" | "lab" | "bike"; name: string }
   | { ok: true; kind: "forcedecks"; name: string; state: "available" | "in_use" | "unavailable" | null; since: number | null }
   | { ok: false; code: "gone" | "network" | "server" | "slow" };
 
 export interface FdView {
-  /** `name` is what the device's screen shows, there once the profile is made; null before */
   profile: { state: (typeof PROFILES)[number]; label: string; name: string | null; code: string | null };
   lease: { state: (typeof LEASES)[number]; since: number; code: string | null } | null;
 }
@@ -58,9 +51,7 @@ export interface FdSelfDeps {
   keys: Pick<KeyStore, "registeredPk" | "register" | "secret" | "post">;
   net: Pick<Net, "fetch" | "base">;
   ingest(doc: Record<string, unknown>): Promise<"saved" | "seen">;
-  /** The person's birth month and sex as the profile holds them (either may be missing) */
   profile(): Promise<Partial<FdProfile>>;
-  /** The person's account id, the uid a result names */
   me(): string | Promise<string>;
   now(): number;
 }
@@ -71,9 +62,7 @@ export type FetchResult =
 
 export interface FollowOptions {
   visible(): boolean;
-  /** Calls fn when the page comes back to the front; returns the unsubscribe */
   onVisible(fn: () => void): () => void;
-  /** Each fetch's outcome */
   onResult(r: FetchResult): void;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;
@@ -81,32 +70,22 @@ export interface FollowOptions {
 
 export interface DeviceFollowOptions {
   visible(): boolean;
-  /** Calls fn when the page comes back to the front; returns the unsubscribe */
   onVisible(fn: () => void): () => void;
-  /** The device's state each time it is asked and answers (null when the backend doesn't say) */
   onState(state: "available" | "in_use" | "unavailable" | null): void;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;
 }
 
 export interface FdSelf {
-  /** What the device is; a malformed id is gone without asking */
   kind(device: string): Promise<DeviceKind>;
-  /** The handle kept for this device, while the profile it was made from is the current one */
   saved(device: string): Promise<{ ext: string; feed: string; label: string } | null>;
   register(device: string, p: FdProfile): Promise<{ ok: true; label: string; state: "creating" | "ready" } | Failure>;
   start(device: string): Promise<{ ok: true } | Failure | { ok: false; code: "noprofile" }>;
-  /** Asks once: the profile's and lease's state, and takes any new results */
   check(device: string): Promise<FetchResult>;
-  /** Whether to keep asking: a profile being made, a lease opening or open, or seen ended here less than GRACE_MS ago */
   following(device: string, view: FdView): boolean;
-  /** Asks every POLL_MS while the page is visible and following(), backing off after errors and while a result couldn't be stored; returns the stop */
   follow(device: string, o: FollowOptions): () => void;
-  /** Asks the device's state every DEVICE_POLL_MS while the page is visible, backing off after errors; returns the stop */
   followDevice(device: string, o: DeviceFollowOptions): () => void;
-  /** Asks once for each device with a lease in the last KEEP_MS: the results taken, and whether any is still worth asking about */
   catchUp(): Promise<{ taken: number; following: boolean }>;
-  /** The profile changed or the account went: what was made from it isn't used again */
   forget(): Promise<void>;
 }
 

@@ -1,6 +1,5 @@
 import { parseAst } from "vite";
 
-/** Generic ESTree node produced by Vite's OXC parser with byte offsets. */
 export interface AstNode {
   readonly type: string;
   readonly start: number;
@@ -8,13 +7,11 @@ export interface AstNode {
   readonly [key: string]: unknown;
 }
 
-/** 1-based line and column location in source text. */
 export interface LineCol {
   readonly line: number;
   readonly col: number;
 }
 
-/** Imported binding tracked to its module source and original export name. */
 export interface ImportedBinding {
   readonly source: string;
   readonly imported: string;
@@ -29,7 +26,6 @@ function langForPath(path?: string): "ts" | "tsx" | "js" | "jsx" {
   return "ts";
 }
 
-/** Parse TypeScript/TSX/JS source text into an ESTree Program node. */
 export function parseModule(text: string, path?: string): AstNode {
   const clean = text.startsWith("#!") ? `//${text.slice(2)}` : text;
   const lang = langForPath(path);
@@ -45,7 +41,6 @@ export function parseModule(text: string, path?: string): AstNode {
   }
 }
 
-/** Convert a 0-based character offset to 1-based line and column numbers. */
 export function lineColOf(text: string, offset: number): LineCol {
   let line = 1;
   let lineStart = 0;
@@ -63,7 +58,6 @@ function isAstNode(value: unknown): value is AstNode {
   return typeof value === "object" && value !== null && typeof (value as { type?: unknown }).type === "string";
 }
 
-/** Walk every node in an ESTree subtree, passing the node and its ancestor stack. */
 export function walkAst(root: AstNode, visit: (node: AstNode, ancestors: readonly AstNode[]) => void): void {
   const stack: AstNode[] = [];
   const traverse = (node: AstNode): void => {
@@ -84,7 +78,6 @@ export function walkAst(root: AstNode, visit: (node: AstNode, ancestors: readonl
   traverse(root);
 }
 
-/** Strip transparent expression wrappers (chains, parens, TS type assertions). */
 export function unwrapExpr(node: unknown): AstNode | undefined {
   let cur = isAstNode(node) ? node : undefined;
   while (cur) {
@@ -105,7 +98,6 @@ export function unwrapExpr(node: unknown): AstNode | undefined {
   return undefined;
 }
 
-/** Extract a static string value from a Literal or zero-expression TemplateLiteral. */
 export function staticStringValue(node: unknown): string | undefined {
   const inner = unwrapExpr(node);
   if (!inner) return undefined;
@@ -121,7 +113,6 @@ export function staticStringValue(node: unknown): string | undefined {
   return undefined;
 }
 
-/** Resolve the property name of a MemberExpression (`a.b` or `a["b"]`). */
 export function memberPropName(node: AstNode): string | undefined {
   if (node.type !== "MemberExpression") return undefined;
   const prop = node.property as AstNode | undefined;
@@ -131,7 +122,6 @@ export function memberPropName(node: AstNode): string | undefined {
   return undefined;
 }
 
-/** Extract all bound variable names from a pattern (`Identifier`, `ObjectPattern`, `ArrayPattern`). */
 export function patternBoundNames(pattern: unknown, out: string[] = []): string[] {
   if (!isAstNode(pattern)) return out;
   if (pattern.type === "Identifier" && typeof pattern.name === "string") {
@@ -161,7 +151,6 @@ export function patternBoundNames(pattern: unknown, out: string[] = []): string[
   return out;
 }
 
-/** Map local identifier names in a module to their static import origin. */
 export function collectImportedBindings(program: AstNode): Map<string, ImportedBinding> {
   const map = new Map<string, ImportedBinding>();
   const body = (program.body as unknown[] | undefined) ?? [];

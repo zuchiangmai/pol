@@ -192,10 +192,6 @@ export type PodExportScope = "mine" | "all";
 
 export interface PodExportOptions {
   readonly scope?: PodExportScope;
-  /**
-   * Only the records written to this city, by its DID (设置 › 城 for a closed city, zumind 0184), and the files they
-   * refer to; no records of other cities, none written to no city, and no device-only spaces.
-   */
   readonly city?: string;
   readonly includeFiles?: boolean;
   readonly includeLocalData?: boolean;
@@ -235,7 +231,6 @@ export interface PodCheckResult {
 }
 
 export interface PodConfig {
-  /** Initial first-city sync anchor (`homeCity` DID) when known at boot. */
   readonly anchor?: string;
 }
 
@@ -286,7 +281,6 @@ function isOpenResidentCity(p: { readonly closed?: number; readonly standing?: s
   return p.closed === undefined && (p.standing === "coordinator" || p.standing === "curator" || p.standing === "resident");
 }
 
-/** Portable sync filter: only records signed by `me` with no `to` or `to === currentCityDid` (or `to === anchorCityDid`). */
 export function isPortableForCity(header: Header, me: string, cityDid: string): boolean {
   if (me === "" || header.by !== me) return false;
   return header.to === undefined || (cityDid !== "" && header.to === cityDid);

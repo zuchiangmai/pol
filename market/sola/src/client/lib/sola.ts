@@ -1,42 +1,33 @@
 import type { SolaDrift, SolaEvent, SolaGroupRef, SolaHost, SolaRemote } from "../../model.ts";
 import { placeKey, wall } from "./ev.ts";
 
-/** Who may post events in a group on Social Layer (can_publish_event). */
 export type Publish = "everyone" | "member" | "manager";
 
-/** A group as Social Layer's public interface describes it: its names, who may post, its venues. */
 export interface Group extends SolaGroupRef {
   readonly image: string;
   readonly publish: Publish;
   readonly approval: boolean;
-  /** How many events it has; null where it does not say. */
   readonly count: number | null;
   readonly timezone: string;
   readonly venues: readonly { readonly id: string; readonly name: string }[];
 }
 
-/** A group an account is in, and the account's role there (owner, manager, member). */
 export interface MemberGroup extends Group {
   readonly role: string;
 }
 
-/** An event read on its own: what it is now, or that it is gone from Social Layer. */
 export type Peeked = SolaRemote | { readonly id: string; readonly gone: true };
 
-/** How a followed group's event stands for the city: taken in, sent by the city, cancelled there, skipped, or open. */
 export type PullState = "taken" | "ours" | "cancelled" | "skipped" | "open";
 
-/** What a followed group's event is matched against: the events taken in (by Social Layer id), the city's own, the skipped. */
 export interface PullContext {
   readonly taken: ReadonlyMap<string, SolaEvent>;
   readonly ours: (x: SolaRemote) => boolean;
   readonly skips: ReadonlySet<string>;
 }
 
-/** The day an event on Social Layer falls on, in its own zone (YYYY-MM-DD). */
 export const dayOf = (x: { readonly start: number; readonly tz: string }): string => wall(x.start, x.tz).key;
 
-/** A month's cells (`key` is YYYY-MM) from the weekday `ws`, whole weeks; `out` marks the days of the months around it. `from`, `to`: the days to read, one more on each side. */
 export function monthCells(
   key: string,
   ws = 1,
@@ -64,14 +55,12 @@ export function monthCells(
   return { cells, from: at(start - DAY), to: at(start + weeks * 7 * DAY) };
 }
 
-/** The month `n` months from `key` (YYYY-MM). */
 export const shiftMonth = (key: string, n: number): string => {
   const [y = 0, m = 1] = key.split("-").map(Number);
   const d = new Date(Date.UTC(y, m - 1 + n, 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 };
 
-/** How a followed group's event stands for the city. */
 export function pullState(x: SolaRemote, { taken, ours, skips }: PullContext): PullState {
   if (taken.has(x.id)) return "taken";
   if (ours(x)) return "ours";
@@ -79,7 +68,6 @@ export function pullState(x: SolaRemote, { taken, ours, skips }: PullContext): P
   return skips.has(x.id) ? "skipped" : "open";
 }
 
-/** The events of `x`'s series after it that are still open; `pool` may hold one event more than once. */
 export function seriesRest(x: SolaRemote, pool: readonly SolaRemote[], ctx: PullContext): SolaRemote[] {
   if (!x.series) return [];
   const out = new Map<string, SolaRemote>();
@@ -88,11 +76,6 @@ export function seriesRest(x: SolaRemote, pool: readonly SolaRemote[], ctx: Pull
   return [...out.values()].sort((a, b) => a.start - b.start);
 }
 
-/**
- * What changed on Social Layer for an event taken in, to follow: `{ cancelled: true }` when it was cancelled there,
- * `restore` when it was cancelled after Social Layer and is on again there; null when nothing did. The hosts are
- * compared only for an event read whole (a list does not carry co-hosts).
- */
 export function drift(e: SolaEvent, x: Peeked | null | undefined): SolaDrift | null {
   if (!x) return null;
   if ("gone" in x || x.cancelled) return e.state === "cancelled" ? null : { cancelled: true };

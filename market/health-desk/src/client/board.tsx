@@ -197,7 +197,6 @@ export function BoardScreen({ k }: { readonly k: Kit }): ReactNode {
   );
 }
 
-/** 开始检测以后（或从顾客页点「查看」）：短码大字，自动结束时刻，结束检测。 */
 export function RunningScreen({ k, qr, session }: { readonly k: Kit; readonly qr?: string; readonly session: Session }): ReactNode {
   const { t, p } = k;
   const room = !session.device;
@@ -250,7 +249,6 @@ export function RunningScreen({ k, qr, session }: { readonly k: Kit; readonly qr
   );
 }
 
-/** 待认领：只看得到设备、时刻和线索，看不到检测值 */
 export function PendingScreen({ k }: { readonly k: Kit }): ReactNode {
   const { t, p } = k;
   const b = p.useBoard((x) => x.board);
@@ -325,7 +323,6 @@ export function PendingScreen({ k }: { readonly k: Kit }): ReactNode {
   );
 }
 
-/** V0.2's QR code (lib/ui.js qr), drawn from its figure. */
 export function Code({ f }: { readonly f: QrFigure }): ReactNode {
   return (
     <span style={{ display: "contents" }}>
@@ -338,7 +335,6 @@ export function Code({ f }: { readonly f: QrFigure }): ReactNode {
   );
 }
 
-/** 设备码：只列开放自助的设备，网址是城的网址（publicUrl），不写死域名 */
 export function CodesScreen({ k }: { readonly k: Kit }): ReactNode {
   const { t, p } = k;
   const b = p.useBoard((x) => x.board);

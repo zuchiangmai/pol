@@ -26,26 +26,21 @@ import { TakeText } from "./take-text.tsx";
 
 const TEXT_MAX = 200000;
 export const visOf = (c: Chan): string => (c.kind === "channel" ? c.status : c.kind);
-/** Whether the design assistant may make minutes for a place: it is on for the person, or its city says it is not. */
 export type MinutesOk = (chanId: string) => boolean;
 
-/** The name the page writes for a block's explicit creator (empty when unspecified). */
 export const sharerName = (s: Block["sharer"], names: Names): string => (!s ? "" : "by" in s ? names.of(s.by) : s.who || "");
 function peopleOf(w: Archive, b: Block, names: Names): { id: string; name: string }[] {
   const ids = [...new Set([w.me, b.by, ...(b.inCity ? w.residents : [])].filter((id) => id !== ""))];
   return named(ids, w.me, names);
 }
-/** People by name, the person first. */
 export function named(ids: readonly string[], me: string, names: Names): { id: string; name: string }[] {
   return ids
     .map((id) => ({ id, name: names.of(id) }))
     .sort((a, b) => Number(b.id === me) - Number(a.id === me) || a.name.localeCompare(b.name));
 }
 
-/** The blocks of a channel in the order its wall shows them (lib/wall.ts): what 上一件、下一件 and the arrows go through. */
 export const seqOf = (w: Archive, c: Chan | undefined): readonly string[] => (c ? wallOf(w, c).map((x) => x.b.id) : []);
 
-/** Where a block stands among a channel's (n / N) with 上一件 and 下一件; nothing when it is not there or alone. */
 export function Pager({
   at,
   total,

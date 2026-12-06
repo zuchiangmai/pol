@@ -35,10 +35,8 @@ import type { Player, PlayerState, Waves } from "./player.ts";
 import { fileOf, renderEpisode } from "./render.ts";
 import type { PodcastStoreProps } from "./store.ts";
 
-/** Long work the page shows progress for. */
 export interface Work {
   readonly kind: "" | "import" | "extract" | "transcribe" | "export";
-  /** 0 to 1. */
   readonly share: number;
 }
 
@@ -109,7 +107,6 @@ function fileName(draft: EpisodeDraft, ext: string): string {
   return `${base || "episode"}.${ext}`;
 }
 
-/** Builds the face over the model and the page's recorder, player and work state. */
 export function createFace(
   model: PodcastModel,
   actions: Pick<

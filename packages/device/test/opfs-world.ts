@@ -71,7 +71,6 @@ class Channel implements OpfsChannelLike {
 
 type PageListener = (event: { readonly persisted?: boolean }) => void;
 
-/** One page of the origin: what it hears of the back-forward cache and page lifecycle freeze/resume. */
 export class Page implements OpfsPageLike {
   hidden = false;
   private readonly listeners = new Map<string, Set<PageListener>>();
@@ -94,7 +93,6 @@ export class Page implements OpfsPageLike {
     this.hidden = false;
     for (const fn of [...(this.listeners.get("visibilitychange") ?? [])]) fn({});
   }
-  /** Into the back-forward cache (`persisted`), or closed. */
   hide(persisted: boolean): void {
     this.hidden = persisted;
     for (const fn of [...(this.listeners.get("pagehide") ?? [])]) fn({ persisted });
@@ -103,19 +101,16 @@ export class Page implements OpfsPageLike {
     this.hidden = false;
     for (const fn of [...(this.listeners.get("pageshow") ?? [])]) fn({ persisted: true });
   }
-  /** Freezes this background page so its Leader Worker releases the cross-tab Web Lock. */
   freeze(): void {
     this.hidden = true;
     for (const fn of [...(this.listeners.get("freeze") ?? [])]) fn({});
   }
-  /** Resumes this frozen page so it re-joins multi-tab coordination. */
   resume(): void {
     this.hidden = false;
     for (const fn of [...(this.listeners.get("resume") ?? [])]) fn({});
   }
 }
 
-/** Web Locks, exclusive only, with `ifAvailable` and `signal` as OpfsRecordDb and idb-migrate.ts use them. */
 export function fakeLocks(): OpfsLockManagerLike & { held(name: string): boolean } {
   const locks = new Map<string, { held: boolean; queue: { signal?: AbortSignal; grant: () => void }[] }>();
   return {
@@ -192,25 +187,15 @@ function filling(driver: SqlDriver, world: World): SqlDriver {
 export interface World {
   readonly idb: FakeIndexedDb;
   readonly locks: ReturnType<typeof fakeLocks>;
-  /** The browser's workers lack `createSyncAccessHandle`. */
   unsupported: boolean;
-  /** Statements that write before the disk is full; undefined for room enough. */
   room: number | undefined;
-  /** The worker's clock. */
   now: number;
-  /** How many workers have the database's files open now (never more than one). */
   open: number;
-  /** The SQLite file of a database, as the worker left it. */
   file(name: string): SqliteCore | undefined;
-  /** The SQLite auxiliary store of `name`, as the auxiliary worker left it. */
   auxStore(name: string): SqliteAuxStore | undefined;
-  /** Number of active auxiliary workers holding `name` (or all auxiliary stores when omitted). */
   auxOpen(name?: string): number;
-  /** What an OpfsRecordDb of a page (a new one when none is given) is made with, for `chooseRecordDb`. */
   env(page?: Page): OpfsEnv;
-  /** What an auxiliary OPFS store of a page is made with (`openFileDb`, `openDataDb`, `openDidStore`, `openKeyringKv`). */
   auxEnv(page?: Page): OpfsAuxEnv;
-  /** A page and its OpfsRecordDb. */
   tab(name: string, page?: Page): { db: OpfsRecordDb; page: Page };
   dispose(): void;
 }

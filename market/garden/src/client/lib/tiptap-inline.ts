@@ -61,7 +61,6 @@ function docToRuns(doc: JSONContent): Run[] {
   return normRuns(raw);
 }
 
-/** Attaches a headless single-paragraph Tiptap ProseMirror editor to `host` and returns its `Editor` instance. */
 export function mountInlineEditor(host: HTMLElement, runs: readonly Run[] | undefined, onUpdate: (next: Run[]) => void): Editor {
   const existing = (host as HostWithEditor)[EDITOR_SYM];
   if (existing) existing.destroy();
@@ -99,7 +98,6 @@ export function mountInlineEditor(host: HTMLElement, runs: readonly Run[] | unde
   return editor;
 }
 
-/** Destroys and detaches the headless Tiptap editor mounted on `host`, if any. */
 export function unmountInlineEditor(host: HTMLElement | null): void {
   if (!host) return;
   const ed = (host as HostWithEditor)[EDITOR_SYM];
@@ -115,7 +113,6 @@ function inlineEditorOf(el: Element | null): Editor | undefined {
   return target?.[EDITOR_SYM];
 }
 
-/** Character selection offsets `{ start, end }` inside `el`, backed by ProseMirror state when mounted. */
 export function range(el: Element | null): { start: number; end: number } | null {
   if (!el) return null;
   const ed = inlineEditorOf(el);
@@ -134,7 +131,6 @@ export function range(el: Element | null): { start: number; end: number } | null
   return null;
 }
 
-/** Focuses `el` and sets ProseMirror character selection to `start..end`. */
 export function select(el: Element, start: number, end = start): void {
   const ed = inlineEditorOf(el);
   if (ed) {
@@ -148,10 +144,8 @@ export function select(el: Element, start: number, end = start): void {
   (el as HTMLElement).focus?.();
 }
 
-/** Clears active browser selection ranges. */
 export const unselect = (): void => getSelection()?.removeAllRanges();
 
-/** Reads `Run[]` from the ProseMirror instance on `el` (with plain-text fallback for synthetic DOM mutations). */
 export function readRuns(el: Element): Run[] {
   const ed = inlineEditorOf(el);
   if (ed && el.querySelector(".ProseMirror")) {
@@ -161,7 +155,6 @@ export function readRuns(el: Element): Run[] {
   return txt ? [{ text: txt }] : [];
 }
 
-/** Synchronizes `runs` into the ProseMirror instance mounted on `el`. */
 export function showRuns(el: Element, runs: readonly Run[] | undefined): void {
   const ed = inlineEditorOf(el);
   if (ed && el.querySelector(".ProseMirror")) {
@@ -176,10 +169,8 @@ export function showRuns(el: Element, runs: readonly Run[] | undefined): void {
   markEmpty(el);
 }
 
-/** Toggles `.empty` class on `el` based on its current text content. */
 export const markEmpty = (el: Element): void => void el.classList.toggle("empty", !(el.textContent ?? ""));
 
-/** Checks via ProseMirror view geometry whether the cursor is at the first or last visual line of `el`. */
 export function edgeLine(el: Element, up: boolean): boolean {
   const ed = inlineEditorOf(el);
   if (!ed) return true;
@@ -193,7 +184,6 @@ export function edgeLine(el: Element, up: boolean): boolean {
   }
 }
 
-/** Returns the active `[data-text]` host element and selection bounding rect inside `inside` when non-collapsed. */
 export function selected(inside: Element | null): { el: Element; rect: DOMRect } | null {
   if (!inside) return null;
   const active = document.activeElement;
@@ -208,7 +198,6 @@ export function selected(inside: Element | null): { el: Element; rect: DOMRect }
   return { el: host, rect };
 }
 
-/** Parses pasted clipboard HTML into Garden `Block[]`. */
 export function pastedBlocks(html: string): Block[] {
   if (!html) return [];
   const doc = new DOMParser().parseFromString(html, "text/html").body;
@@ -222,10 +211,8 @@ export function pastedBlocks(html: string): Block[] {
   return own.length ? own : htmlBlocks(doc);
 }
 
-/** Checks whether clipboard HTML carries Garden's own serialized block payload. */
 export const ownBlocks = (html: string): boolean => /data-sibian-blocks/.test(html);
 
-/** Inserts plain single-line text into a `Plain` caption/cell element at cursor or end. */
 export function insertPlain(el: HTMLElement | null, text: string): void {
   if (!el) return;
   const clean = text.replace(/\s*\n\s*/g, " ");
@@ -233,15 +220,11 @@ export function insertPlain(el: HTMLElement | null, text: string): void {
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-/** Returns the currently focused element in `document`. */
 export const focused = (): Element | null => document.activeElement;
 
-/** Blurs the currently focused element. */
 export const blur = (): void => (document.activeElement as HTMLElement | null)?.blur();
 
-/** Finds the `[data-block]` element at viewport coordinates `(x, y)`. */
 export const blockAt = (x: number, y: number): HTMLElement | null =>
   (document.elementFromPoint(x, y)?.closest?.("[data-block]") as HTMLElement | null) ?? null;
 
-/** Checks whether the device has no hover pointer (`(hover: none)`). */
 export const touch = (): boolean => matchMedia("(hover: none)").matches;

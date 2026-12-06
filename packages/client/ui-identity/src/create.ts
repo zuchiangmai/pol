@@ -24,9 +24,7 @@ import type { Held } from "./keys.ts";
 import type { IdentityConfig, MakeFailure, NameCheck } from "./model.ts";
 import type { PersonModel } from "./person.ts";
 
-/** 新建身份 takes the person's name in the city (garden/name), a type its row is granted (packages/bundle-page). */
 export const NAME_TYPE = "garden/name";
-/** 新建身份 writes the person's initial display nickname to their city card (site/card) when filled in. */
 export const CARD_TYPE = "site/card";
 
 const MAX_NICKNAME = 40;
@@ -37,13 +35,11 @@ const tId = domain("pol-identity");
 const HELD_TRIES = 12;
 const HELD_MS = 500;
 
-/** What 新建身份 reaches: the keys, the city's names, the device's store, the kernel's keys, the directory. */
 export interface CreateEnv {
   readonly load: () => Promise<Held | undefined>;
   readonly save: (held: Held) => Promise<void>;
   readonly committed?: ((did: string) => void) | undefined;
   readonly person: Pick<PersonModel, "refresh" | "readKeys" | "person">;
-  /** The city's names (ctx.garden); undefined without the garden row. */
   readonly garden: () =>
     | {
         find(name: string): Promise<string | undefined>;
@@ -51,47 +47,27 @@ export interface CreateEnv {
         forget(did: string): void;
       }
     | undefined;
-  /** Writes a record and waits for the host's word (ctx.store); undefined without a store. */
   readonly write: () =>
     | ((record: { type: string; key: string; to: string; body: ValueMap; confirmed: true }) => Promise<unknown>)
     | undefined;
-  /**
-   * Direct HTTP delivery to the city's zu-recs when adding a second account while another account's store is mounted,
-   * so the new identity's name record never touches the previous account's local store or signing service.
-   */
   readonly postRecords?: (body: Uint8Array) => Promise<Uint8Array>;
-  /** The DID this page's stores were booted for; when another identity is made, its name goes via `postRecords`. */
   readonly bootedDid?: () => string | undefined;
-  /** The reserved visa held on this device for the city, while no one has claimed it: its name and its claim's key and code. */
   readonly seat?: () => { readonly name: string; readonly key: string; readonly code: Uint8Array } | undefined;
-  /** Unlocks an identity in the kernel's keys. */
   readonly unlock: (did: string, secret: Uint8Array, vault?: Uint8Array, recoveryAge?: string) => void;
-  /** The city the name is written to. */
   readonly city: string;
   readonly config: IdentityConfig;
   readonly fetch?: typeof fetch;
   readonly wait?: (ms: number) => Promise<void>;
 }
 
-/** How far `make` is: the keys being made here, the identity being registered in the directory, the name being taken. */
 export type MakePhase = "keys" | "directory" | "name";
 
 export interface CreateModel {
-  /**
-   * Where the page leads instead of its form, or undefined to show the form: an unfinished unsaved identity that
-   * already took its name goes straight to `/new/key` unless `adding` explicitly asks to make another account.
-   */
   opening(adding?: boolean): Promise<string | undefined>;
-  /** Whether a handle can be taken; empty is not asked. */
   check(name: string, adding?: boolean): Promise<NameCheck>;
-  /**
-   * Makes a new identity (or finishes naming an unnamed unsaved identity left here part-way), takes the name and waits
-   * for the city's word on it; returns where to go next ("/new/key" while the recovery key is unsaved, else "/").
-   */
   make(name: string, progress?: (phase: MakePhase) => void, adding?: boolean, nickname?: string): Promise<string>;
 }
 
-/** Whether a handle has the form of one: 2 to 32 lower-case letters, digits and -, not starting or ending with -. */
 export const isHandle = (name: string): boolean => SITE_NAME.test(name);
 
 const isUnsavedNew = (held: Held | undefined): held is Held =>
@@ -315,7 +291,6 @@ export function createModel(env: CreateEnv): CreateModel {
   };
 }
 
-/** The kernel's unlock of an identity, as the row gives it to 新建身份 and 找回 (identityOf). */
 export const unlockWith =
   (keys: { load(identity: ReturnType<typeof identityOf>): void } | undefined) =>
   (did: string, secret: Uint8Array, vault?: Uint8Array, recoveryAge?: string): void =>

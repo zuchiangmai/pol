@@ -10,7 +10,6 @@ const MAX_CT = 8 * 1024 * 1024;
 
 const LATER_MS = 24 * 3_600_000;
 
-/** saved：新入库；seen：这个 id 已入过库（含擦除留下的墓碑），跳过。 */
 export type Ingest = (doc: Record<string, unknown>, plain: Uint8Array) => Promise<"saved" | "seen">;
 
 interface InboxDeps {
@@ -34,7 +33,6 @@ function uidIn(plain: Uint8Array): string | null {
 }
 
 type Phase = "idle" | "fetching" | "opening" | "verifying" | "saving" | "done";
-/** index 是正在处理第几份（从 1 数），total 是这一趟已取到的共几份 */
 export interface InboxState {
   phase: Phase;
   index: number;
@@ -50,7 +48,6 @@ interface PollResult {
 }
 
 export interface Inbox {
-  /** 取一趟。同一时刻只跑一趟：重叠的调用拿到同一个结果 */
   pollOnce(): Promise<PollResult>;
   state(): InboxState;
   subscribe(fn: (s: InboxState) => void): () => void;

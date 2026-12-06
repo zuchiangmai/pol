@@ -33,7 +33,6 @@ interface Here {
 
 const KEY = "seasons";
 
-/** 策展's 主题季 section: the city's Seasons, a new one, the events in each, and many events made at once. */
 export function SeasonsSection(props: Props): ReactNode {
   const { sub, place, base, t } = props;
   const reviewer = props.useEvents((s) => s.city?.reviewer === true);

@@ -48,7 +48,6 @@ export interface ZutalkFace {
   readonly grant: ZutalkModel["grant"];
   readonly revoke: ZutalkModel["revoke"];
   readonly refresh?: (() => Promise<void>) | undefined;
-  /** Where the address says to go back to (its `?from=`, readSafeFrom): one of the city's own pages, else `fallback`. */
   backTo(fallback: InternalRoute): InternalRoute;
 }
 
@@ -59,7 +58,6 @@ const HOUR_PRESETS: readonly number[] = [10, 20, 50, 100];
 const DAY_PRESETS: readonly number[] = [30, 90, 180, 365];
 const LANE_OPTIONS: readonly CaptionLanes[] = [1, 3];
 
-/** Formats converted caption hours cleanly (`20`, `6.7`, `<0.1`, `0`). */
 export function formatHours(hours: number): string {
   if (!Number.isFinite(hours) || hours <= 0) return "0";
   if (hours < 0.1) return "<0.1";
@@ -68,7 +66,6 @@ export function formatHours(hours: number): string {
   return rounded.toFixed(1);
 }
 
-/** Formats elapsed service seconds into localized human duration (`0 分`, `45 秒`, `18 分`, `2 小时 15 分`). */
 export function formatDuration(seconds: number, t: T): string {
   const safe = Number.isFinite(seconds) ? Math.max(0, Math.round(seconds)) : 0;
   if (safe === 0) return t("0m");

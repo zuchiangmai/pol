@@ -3,7 +3,6 @@ import { Icon } from "@pol/ui-kit/figures";
 import type { ReactNode } from "react";
 import type { PushFace, Say } from "./face.ts";
 
-/** An app's icon: a picture stands on its own ground (the page's art); an icon on the listing's color. */
 export function AppIcon({ icon, color, size }: { readonly icon: string; readonly color: string; readonly size?: string }): ReactNode {
   const cls = ["ic", size, isPicture(icon) ? `pic ${icon}` : color].filter(Boolean).join(" ");
   return (
@@ -13,7 +12,6 @@ export function AppIcon({ icon, color, size }: { readonly icon: string; readonly
   );
 }
 
-/** What went wrong, in one line; nothing when nothing did. */
 export function Err({ text }: { readonly text: string | undefined }): ReactNode {
   if (!text) return null;
   return (
@@ -31,10 +29,8 @@ export function Tag({ status, t, words }: { readonly status: PublishedStatus } &
   return <span className={STATUS_CLASS[status]}>{text}</span>;
 }
 
-/** The caption over a field or a group. */
 export const Cap = ({ text }: { readonly text: string }): ReactNode => <span className="cap">{text}</span>;
 
-/** A set of choices, or rows to read, under a caption: no one input for the caption to name. */
 export function Group({ label, children }: { readonly label: string; readonly children: ReactNode }): ReactNode {
   return (
     <div className="fld">
@@ -44,7 +40,6 @@ export function Group({ label, children }: { readonly label: string; readonly ch
   );
 }
 
-/** V0.2's 无 for an empty fact. */
 export const none = (words: PushFace["words"]): string => words.embassy("None", { $ctx: "One fact entry: holds no role" });
 
 function serviceTitle(svc: string, words: PushFace["words"]): string {
@@ -68,7 +63,6 @@ function serviceTitle(svc: string, words: PushFace["words"]): string {
   }
 }
 
-/** What a new version adds to the last one: services, and record types or ways of using them. */
 export function differences(last: Listing, next: Manifest): { services: string[]; records: RecordAccess[] } {
   const services = next.services.filter((svc) => !last.services.includes(svc));
   const before = new Map(recordAccess(last.grants).map((a) => [a.type, a]));
@@ -110,11 +104,6 @@ export function ServiceRows({
 
 type Mode = "sign" | "read" | "write";
 
-/**
- * What an app does with records, as V0.2 said it (lib/perm.js, as the workshop says it): one row per sentence,
- * the record types it covers after it, small. Signing as the person comes first, the sensitive kinds marked;
- * reading and writing are of the data on this device. `added`: the rows say what a new version adds.
- */
 export function RecordRows({
   access,
   added = false,
@@ -158,7 +147,6 @@ export function RecordRows({
     ));
 }
 
-/** Services the city has not loaded: publishing goes ahead (0127), and the page says so. */
 export function MissingNote({
   services,
   active,
@@ -173,7 +161,6 @@ export function MissingNote({
   ) : null;
 }
 
-/** What an app needs, read from its file (0135): the city services, and what it does with records. */
 export function Needs({ manifest, ...words }: Words & { readonly manifest: Manifest }): ReactNode {
   const access = recordAccess(manifest.grants);
   return (

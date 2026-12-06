@@ -6,9 +6,7 @@ import { begin, finish, HealthDbError, type ObsRow, parseMeta, type WriteResult,
 export interface ManualEntry {
   metric: string;
   value: number | string;
-  /** 多单位的指标必填，必须是 allowedUnits 里的一个 */
   unit?: string;
-  /** 精确时刻，或只有日期（YYYY-MM-DD，当地日）。tz_min 是当地的 UTC 偏移（分钟） */
   at: { ms: number; end_ms?: number; tz_min: number } | { date: string; tz_min: number };
 }
 
@@ -65,7 +63,6 @@ export function enterManual(
   });
 }
 
-/** pol: one entry the person made by hand, by its measure (metric.code) and its time. */
 export interface ManualKey {
   code: string;
   start_ms: number;
@@ -102,11 +99,6 @@ function ownerOf(db: Db, key: ManualKey): { importId: number; rows: number } {
   return { importId, rows };
 }
 
-/**
- * pol: deletes an entry the person made by hand. Each manual save is an import of its own (enterManual), so the
- * entry goes by erasing that import: the import stays as a tombstone, and a backup merged later does not bring the
- * entry back (merge.ts). An import that holds other rows too is not erased (import_state), so nothing else goes.
- */
 export function removeManual(db: Db, key: ManualKey, opts: { now?: number } = {}): void {
   db.tx(() => {
     const { importId, rows } = ownerOf(db, key);
@@ -115,11 +107,6 @@ export function removeManual(db: Db, key: ManualKey, opts: { now?: number } = {}
   });
 }
 
-/**
- * pol: replaces an entry the person made by hand with `entry`, in one transaction. At the same measure and time the
- * new import takes the row over (the larger uid wins); at another time the old entry is removed as removeManual does. A value
- * the database refuses changes nothing (rejected).
- */
 export function editManual(db: Db, key: ManualKey, entry: ManualEntry, opts: { now?: number } = {}): WriteResult & { importId: number } {
   return db.tx(() => {
     ownerOf(db, key);

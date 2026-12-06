@@ -18,7 +18,6 @@ const venueName = (
   t: SolaProps["t"],
 ): string => (id ? (venues || []).find((v) => v.id === id)?.name || names[id] || id : t("Name only, no venue"));
 
-/** The city's group on Social Layer, read from its public interface: its venues and picture. Undefined while it is read. */
 export function useGroup(group: SolaFace["group"], b: SolaBind | null): Group | null | undefined {
   const [got, setGot] = useState<Group | null | undefined>(undefined);
   const id = b?.group.id;
@@ -40,7 +39,6 @@ export function useGroup(group: SolaFace["group"], b: SolaBind | null): Group | 
   return got;
 }
 
-/** What 活动's sheet for a new event hands its place: the city picked, who sees the event, whether the city reviews it. */
 export interface NewOwner {
   readonly scope?: string;
   readonly review?: boolean;
@@ -60,7 +58,6 @@ export function NewLine({ sub, scope, review, useLayer, t }: SolaProps & NewOwne
   return <p className="sl-new">{text}</p>;
 }
 
-/** What 策展 hands the places it leaves in a city's pages: the city. */
 export interface CityOwner {
   readonly city: string;
 }

@@ -2,18 +2,12 @@ import { type Meter, type MeterSource, type MeterSpec, QUOTA_GRANT_HISTORY_MS, t
 import type { ActiveGrantPurse, CityOverviewReport, LedgerBook } from "./ledger.ts";
 import type { ZutalkMeters, ZutalkServiceConfig } from "./provider.ts";
 
-/** The record type of ZuTalk's own grants: `{ to, cents, until }`, signed by a coordinator. */
 export const TALK_GRANT_TYPE = "talk/grant";
 
 interface MeterRegistry {
   meter(spec: MeterSpec): Meter;
 }
 
-/**
- * ZuTalk's month of money as a meter whose counts its own ledger keeps: used is a person's resident allowance and
- * grants spent, the city's use and spending are its live captions and transcriptions this month, and its grants are
- * the talk/grant records, in micro-dollars.
- */
 export function moneySource(ledger: LedgerBook, grants: (now: number) => readonly ActiveGrantPurse[], monthly: () => number): MeterSource {
   let at = Number.NaN;
   let last: CityOverviewReport | undefined;
@@ -65,7 +59,6 @@ export function moneySource(ledger: LedgerBook, grants: (now: number) => readonl
   };
 }
 
-/** Registers ZuTalk's three meters: its month of money, and its live captions and AI calls a day. */
 export function registerZutalkMeters(
   quota: MeterRegistry,
   config: ZutalkServiceConfig,

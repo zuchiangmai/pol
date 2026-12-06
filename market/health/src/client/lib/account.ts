@@ -7,13 +7,9 @@ export interface Scratch {
 }
 
 export interface HealthAccount {
-  /** The account, made now when there is none and `make` is true; null when there is none. */
   get(make?: boolean): Promise<Account | null>;
-  /** The AMK itself, to hand to the person's other device (link.ts); null when there is no account. */
   amk(): Promise<Uint8Array | null>;
-  /** Keeps `amk` as this device's account from now on (a link from another device). */
   adopt(amk: Uint8Array): Promise<void>;
-  /** A signed request (protocol 0.1): `type` health/key, health/self… is the JWS typ health-key, health-self… */
   detach(type: string, body: Record<string, unknown>): Promise<{ jws: string }>;
 }
 
@@ -74,7 +70,6 @@ export function createAccount(o: {
   };
 }
 
-/** The scratch of one partition: every key under `<partition>:`. */
 export function partitioned(scratch: Scratch, partition: string): Scratch {
   return {
     get: (k) => scratch.get(`${partition}:${k}`),

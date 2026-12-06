@@ -25,12 +25,6 @@ export class EnvError extends Error {
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const PLACEHOLDER = /\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}/g;
 
-/**
- * Reads the text of a .env file the way dotenv does for single-line values:
- * `KEY=value`, an optional `export `, `#` comments and blank lines, values in
- * single, double or back quotes (`\n` in double quotes is a newline), and a
- * comment after an unquoted value when a space comes before the `#`.
- */
 export function parseDotenv(text: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const raw of text.split(/\r?\n/)) {
@@ -54,7 +48,6 @@ export function parseDotenv(text: string): Map<string, string> {
 }
 
 export interface VariableStoreConfig {
-  /** For tests; defaults to the global fetch. */
   fetch?: typeof fetch;
 }
 
@@ -69,7 +62,6 @@ export class VariableStore extends Service {
     this.send = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
   }
 
-  /** Imports the text of a .env file. Every variable comes in as a secret that may go nowhere until allowed. */
   import(text: string): string[] {
     const names: string[] = [];
     for (const [name, value] of parseDotenv(text)) {
@@ -80,7 +72,6 @@ export class VariableStore extends Service {
     return names;
   }
 
-  /** Adds or replaces a variable. A replaced one keeps its hosts and plugins unless new ones are given. */
   set(name: string, value: string, options: { secret?: boolean; hosts?: string[] } = {}): void {
     if (!NAME.test(name)) throw new EnvError(`not a variable name: ${name}`);
     const was = this.vars.get(name);
@@ -92,12 +83,10 @@ export class VariableStore extends Service {
     });
   }
 
-  /** Sets the hosts a variable may be sent to. */
   allow(name: string, hosts: string[]): void {
     this.get(name).hosts = new Set(hosts);
   }
 
-  /** Lets a plugin, by name, use a variable; done when the plugin is installed. */
   grant(plugin: string, names: string[]): void {
     for (const name of names) this.get(name).plugins.add(plugin);
   }
@@ -110,17 +99,11 @@ export class VariableStore extends Service {
     return [...this.vars].map(([name, v]) => ({ name, secret: v.secret, hosts: [...v.hosts], plugins: [...v.plugins] }));
   }
 
-  /** The value of a variable that is not a secret. */
   read(name: string): string | undefined {
     const v = this.vars.get(name);
     return v && !v.secret ? v.value : undefined;
   }
 
-  /**
-   * Sends a request for the calling plugin, putting the value of each
-   * `{{NAME}}` in the headers. Fails, before anything is sent, when a variable
-   * is missing, is not granted to the caller, or may not go to this host.
-   */
   async fetch(url: string, init: RequestInit = {}): Promise<Response> {
     const caller = this.ctx.fiber.name;
     const host = new URL(url).hostname;

@@ -9,7 +9,6 @@ import { TopBar } from "./parts.tsx";
 
 const t = domain("health");
 
-/** A check's meaning in plain words. */
 export function checkLabel(id: string): string {
   switch (id) {
     case "id-1":
@@ -66,7 +65,6 @@ export function checkLabel(id: string): string {
   }
 }
 
-/** Why an AI step failed, in plain words. */
 export function failLabel(code: AiFailCode | "receipt"): string {
   switch (code) {
     case "network":
@@ -126,7 +124,6 @@ function Checks({ list }: { list: Check[] }) {
 
 const when = (ms: number) => new Date(ms).toLocaleString();
 
-/** The verification details: each check, the gateway's code and the nodes, and who is still trusted. */
 export function AiTrust({ deps, back }: { deps: Deps; back: () => void }) {
   const [info, setInfo] = useState<ChannelInfo | null>(deps.ai.client.last());
   const [busy, setBusy] = useState(false);

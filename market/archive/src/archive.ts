@@ -93,7 +93,6 @@ import {
 import { type ArchiveServices, servicesOf } from "./services.ts";
 import { type ArchiveSlice, archiveUnit } from "./units.ts";
 
-/** The services the archive cannot do without, and those a city may not run (a button each). */
 export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "files", "svc.ai" | "svc.link" | "svc.stt">;
 
 const EMPTY_WORLD: World = {
@@ -132,10 +131,6 @@ const TRANSLATE_LINES_MOST = 40;
 const TRANSLATE_REQUESTS_PER_SAVE = 4;
 const SENTENCE_END = /[.!?。！？…;；][\s"'”’」』）)]*$/;
 
-/**
- * Transcript lines in batches for translation that end where a sentence ends: a batch takes `size` lines, then goes on
- * to the end of the sentence it is in, up to `most` lines, so no sentence is translated in two halves.
- */
 export function sentenceBatches<S extends { readonly text: string }>(
   lines: readonly S[],
   size = TRANSLATE_LINES_PER_REQUEST,

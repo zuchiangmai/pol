@@ -73,7 +73,6 @@ function ScopeButton({
   );
 }
 
-/** The column on the left of 发布 that switches between all accounts, the person's own, and each entity's. */
 export function EntityRail({
   views,
   scope,

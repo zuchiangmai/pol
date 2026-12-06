@@ -21,49 +21,31 @@ declare module "cordis" {
 }
 
 export interface NearConfig {
-  /** The iroh endpoint's script (wasm-bindgen's glue, its .wasm beside it), relative to the page. Loaded when a session first opens. */
   readonly module: string;
-  /** How long a send waits for a direct channel before it goes by the relay; iroh moves over if the channel opens later. */
   readonly directMs: number;
-  /** How long to wait before asking the host again after a poll failed. */
   readonly retryMs: number;
-  /** How long one poll may take: the host answers within 25 seconds. */
   readonly pollMs: number;
 }
 
-/** One endpoint of the module: wasm/near's Near. */
 export interface NearNode {
-  /** A packet that came over the data channel from `from`. */
   datagram(from: string, data: Uint8Array): void;
-  /** The next thing handed over; rejects once the endpoint is closed. */
   next(): Promise<{ readonly from: string; readonly data: Uint8Array; readonly via: string }>;
-  /** Hands `data` to `to`; `direct` says the data channel to it is open. Resolves with the way it went. */
   send(to: string, direct: boolean, data: Uint8Array): Promise<string>;
   close(): Promise<void>;
 }
 
-/** What the module gives: wasm/near's exports, after its wasm is loaded. */
 export interface NearModule {
-  /** A new endpoint key, 32 bytes. */
   new_key(): Uint8Array;
-  /** The endpoint of a key: its public key, 64 lowercase hex. */
   id_of(secret: Uint8Array): string;
   readonly Near: {
-    /** Starts an endpoint on the relay at `relay`; `send` puts one packet on the data channel to a device. */
     start(relay: string, send: (to: string, bytes: Uint8Array) => void, secret: Uint8Array): Promise<NearNode>;
   };
 }
 
 export class NearError extends Error {
   override name = "NearError";
-  /**
-   * Why: "deny" (no grant), "bad" (a role, topic, place or data it cannot
-   * take), "auth" (no identity unlocked), "none" (no city, or no module),
-   * "gone" (that device is not listed, or the session is closed), "big".
-   */
   readonly word: string;
   readonly step: NextStep;
-  /** For whoever repairs it; `message` is for the person. */
   readonly detail: string;
   constructor(word: string, detail: string, message: string) {
     super(message);
@@ -73,7 +55,6 @@ export class NearError extends Error {
   }
 }
 
-/** The type of the card a device posts. */
 export const NEAR_CARD = "near/card";
 const CARD_FRESH_MS = 10 * 60_000;
 const CARD_RENEW_MS = CARD_FRESH_MS / 2;
@@ -119,7 +100,6 @@ export class NearService extends Service implements AppFacing, AppNear {
   private readonly s: {
     module: Promise<NearModule> | undefined;
     live: Set<NearSession>;
-    /** Card signatures that checked, by the card's header text. */
     checked: Map<string, Promise<boolean>>;
     stopped: boolean;
   };
@@ -140,12 +120,6 @@ export class NearService extends Service implements AppFacing, AppNear {
     );
   }
 
-  /**
-   * Opens a session: signs and posts this device's card, starts an endpoint,
-   * and from then on lists the devices nearby with the same topic open
-   * (`onPeers`) and hands on what they send (`onGot`). Only a topic the
-   * caller's row grants. Ends with `close`, or when the caller unloads.
-   */
   async open(role: NearRole, how: NearOpen = {}): Promise<NearSession> {
     const caller = this.ctx.fiber.name;
     const topic = how.topic ?? "";

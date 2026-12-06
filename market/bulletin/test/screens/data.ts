@@ -1,6 +1,5 @@
 export const CITY = { id: "did:zu:city", name: "测试城" } as const;
 
-/** The viewer's day. */
 export const FROM = Date.UTC(2026, 10, 18);
 export const TO = FROM + 86_400_000;
 
@@ -8,7 +7,6 @@ export const ADA = "did:zu:adaadaadaadaadaada";
 export const ME = "did:zu:mememememememememe";
 export const OLD = "did:zu:oldoldoldoldoldold";
 
-/** Names the device knows; anyone else is called by the end of their DID. */
 export const NAMES: Readonly<Record<string, string>> = { [ADA]: "阿达" };
 
 export const RESIDENTS = 12;
@@ -29,5 +27,4 @@ export const NOTICES = [
   { id: `${OLD}~0`, by: OLD, at: FROM - 40 * 86_400_000, body: { text: "旧版的告示" }, pending: false, archived: true },
 ] as const;
 
-/** New residents today. */
 export const JOINED = 2;

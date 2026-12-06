@@ -10,7 +10,6 @@ export interface CardFootprintFace {
 
 type CardFootprintProps = EntryProps<"card.sections", CardFootprintFace, never, "events">;
 
-/** Renders an organizer's event count inside their Namecard Sheet (`"card.sections"`). */
 export function CardEventFootprint({ did, useEvents, t }: CardFootprintProps): ReactNode {
   const count = useEvents((snap) => {
     let n = 0;

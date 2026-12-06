@@ -83,7 +83,6 @@ export class SqliteRecordDb implements PagedRecordDb {
     });
   }
 
-  /** Number of record rows read from SQLite, exposed for zero-scan / page-bound tests. */
   get rowsRead(): number {
     return this.core.rowsRead;
   }
@@ -92,7 +91,6 @@ export class SqliteRecordDb implements PagedRecordDb {
     this.core.rowsRead = value;
   }
 
-  /** Contiguous range scan directly on the materialized `current` table. */
   queryCurrent(q: LiveRangeQuery = {}): StoredRecord[] {
     return this.core.queryCurrentPage({ ...q, nowMs: Date.now() });
   }

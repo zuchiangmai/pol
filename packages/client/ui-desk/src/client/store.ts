@@ -6,7 +6,6 @@ interface DeskUiState {
   query: string;
 }
 
-/** Creates the store of 此刻, one per registration: the page the person is on, and what they search the library for. */
 export const deskStore = () =>
   defineStore({
     init: (): DeskUiState => ({ page: 0, query: "" }),
@@ -20,7 +19,6 @@ export const deskStore = () =>
     },
   });
 
-/** Store props injected into NowPage by `ctx.slots.register`. */
 export interface DeskStoreProps {
   readonly useStore: SourceHook<DeskUiState>;
   readonly actions: {

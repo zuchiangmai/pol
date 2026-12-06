@@ -7,7 +7,6 @@ import { MAX_SKEW_MS, metaObj, setAtOf } from "./merge.ts";
 const utf8 = new TextEncoder();
 const SHA = /^[0-9a-f]{64}$/;
 
-/** Compares two strings in UTF-8 byte order (code point order), without encoding them */
 export function utf8Cmp(a: string, b: string): number {
   const n = Math.min(a.length, b.length);
   for (let i = 0; i < n; i++) {
@@ -139,17 +138,12 @@ interface ImportLine {
 }
 
 export interface Inventory {
-  /** uid → line, for done, review and erased imports */
   imports: Map<string, ImportLine>;
-  /** Section lines, each sorted bytewise */
   corrections: string[];
   settings: string[];
   aliases: string[];
-  /** Section 5 (patch 001): erased conversations, API keys (by a hash, never the key) and conversations by content */
   chat: string[];
-  /** Files referenced here and missing here: import files and waveform pointers (section 5) */
   lacks: Set<string>;
-  /** Imports being written here: never wanted (§6.4), and not sent */
   running: Set<string>;
 }
 
@@ -165,10 +159,6 @@ const emptyInventory = (): Inventory => ({
 
 const ZERO_FP = `0:${"0".repeat(64)}`;
 
-/**
- * This device's inventory. `has` says whether a file is present here; `settings` are the lines of the synced
- * settings kept outside the database (`s profile`, `s whoop/stopped`, see settingLines).
- */
 export function inventory(db: Db, has: (sha: string) => boolean, settings: readonly string[] = []): Inventory {
   const fps = fingerprints(db);
   const inv = emptyInventory();
@@ -235,8 +225,6 @@ function chatLines(db: Db): string[] {
   return out;
 }
 
-/** The inventory text, sections in order (imports, corrections, settings, aliases, chat), each line ending in `\n`.
-    Missing files (`b` lines) are left out: they are wants, not data */
 export function inventoryText(inv: Inventory): string {
   const out: string[] = [];
   for (const [uid, l] of inv.imports) out.push(`i ${uid} ${l.status} ${l.blob ?? "-"} ${l.fp ?? "-"}\n`);
@@ -244,17 +232,14 @@ export function inventoryText(inv: Inventory): string {
   return out.join("");
 }
 
-/** SHA-256 of the text of sections 1–5 */
 export const digest = (inv: Inventory): string => hex(sha256(utf8.encode(inventoryText(inv))));
 
-/** What goes over the channel: the text, then a `b <sha>` line per missing file */
 export function wire(inv: Inventory): string {
   let out = inventoryText(inv);
   for (const b of inv.lacks) out += `b ${b}\n`;
   return out;
 }
 
-/** At most this many lines in an inventory from the other side (§6.5) */
 export const MAX_LINES = 500_000;
 
 class InventoryError extends Error {
@@ -374,10 +359,6 @@ class Cur {
 
 const SECTION: Record<string, number> = { i: 1, c: 2, s: 3, a: 4, h: 5, b: 6 };
 
-/**
- * Reads the other side's inventory (untrusted): every line by its grammar, sections in order, each sorted bytewise
- * without repeats. Text fields are read by their byte length, so a newline inside one can't forge a line.
- */
 export function parseInventory(bytes: Uint8Array): Inventory {
   const bad = (why: string) => new InventoryError("bad_inventory", why);
   const p = new Cur(bytes);
@@ -455,7 +436,6 @@ export function parseInventory(bytes: Uint8Array): Inventory {
   return inv;
 }
 
-/** What this side asks the other for (§6.4) */
 export interface Want {
   imports: string[];
   corrections: boolean;
@@ -467,7 +447,6 @@ export interface Want {
 
 const sameLines = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((l, i) => l === b[i]);
 
-/** Compares this side's inventory with the other's. `skip` holds uids a negative cache keeps out (§6.4) */
 export function wants(local: Inventory, remote: Inventory, skip: (uid: string) => boolean = () => false): Want {
   const w: Want = { imports: [], corrections: false, settings: false, aliases: false, chat: false, blobs: [] };
   for (const [uid, r] of remote.imports) {
@@ -490,7 +469,6 @@ export function wants(local: Inventory, remote: Inventory, skip: (uid: string) =
   return w;
 }
 
-/** A synced setting's clock (§8): `set_at` an HLC as a decimal string (merge-fixes G5), `set_by` a device id */
 export interface Stamp {
   set_at: string;
   set_by: string;
@@ -501,17 +479,13 @@ export interface ProfileSetting extends Stamp {
   ethnicity?: string;
 }
 export interface StoppedSetting extends Stamp {
-  /** When WHOOP stopped (ms) */
   at: number;
 }
-/** The `settings` message (§6.3) and what this device keeps of it */
 export interface Settings {
   profile?: ProfileSetting;
   whoop_stopped?: StoppedSetting;
 }
 
-/** The synced settings kept outside the database as inventory lines (section 3), field by field so Rust and JS
-    write the same bytes. Both lines are always present: an unset setting is `0`, empty text and `0` */
 export function settingLines(s: Settings): string[] {
   const p = s.profile;
   const w = s.whoop_stopped;
@@ -525,8 +499,6 @@ const SET_AT = /^(0|[1-9][0-9]{0,18})$/;
 const I64_MAX = (1n << 63n) - 1n;
 const PRINTABLE = /^[\x21-\x7e]*$/;
 
-/** The next HLC for a change on this device (the desktop's correction::next_at): above every correction and every
-    source stamp here that isn't from more than MAX_SKEW_MS ahead */
 export function nextAt(db: Db, now: number): bigint {
   const limit = BigInt(Math.max(0, Math.floor(now)) + MAX_SKEW_MS) << HLC_SHIFT;
   const row = db.all<{ m: string | null }>(
@@ -543,8 +515,6 @@ export function nextAt(db: Db, now: number): bigint {
   return wall > last ? wall : last + 1n;
 }
 
-/** The next stamp for a setting kept outside the database (the desktop's next_stamp): above `dbNext` (nextAt) and
-    above every stamp the settings here carry */
 export function nextStamp(dbNext: bigint, here: Settings): bigint {
   let top = -1n;
   for (const s of [here.profile, here.whoop_stopped]) if (s && SET_AT.test(s.set_at) && BigInt(s.set_at) > top) top = BigInt(s.set_at);
@@ -561,10 +531,6 @@ function stampOk(s: Stamp, now: number): boolean | null {
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const onlyKeys = (o: Record<string, unknown>, keys: readonly string[]) => Object.keys(o).every((k) => keys.includes(k));
 
-/**
- * The `settings` message as it arrives (untrusted): its shape, as the desktop's serde reads it (no unknown fields,
- * a null field is absent, set_at a decimal string). Throws on anything else; the values are checked by applySettings.
- */
 export function readSettings(v: unknown): Settings {
   const bad = () => new RangeError("sync_message");
   if (!isObj(v) || !onlyKeys(v, ["t", "profile", "whoop_stopped"])) throw bad();
@@ -593,8 +559,6 @@ export function readSettings(v: unknown): Settings {
   return out;
 }
 
-/** What this device holds of the synced settings, and its WHOOP connection (null: none; connectedAt absent: a
-    connection made before connectedAt was kept, or a sign-in still pending) */
 export interface SettingsHere extends Settings {
   whoop: { connectedAt?: number } | null;
 }
@@ -602,9 +566,7 @@ export interface SettingsHere extends Settings {
 export interface SettingsApplied {
   profile: boolean;
   whoop_stopped: boolean;
-  /** WHOOP was connected here before the other device stopped it: disconnect here too */
   whoop_disconnected: boolean;
-  /** A stamp from the future or a malformed value (the negative cache keeps it out) */
   refused: boolean;
 }
 
@@ -626,11 +588,6 @@ function cmpKey(a: [bigint, string, (string | number)[]], b: [bigint, string, (s
   return 0;
 }
 
-/**
- * Takes each incoming setting whose (set_at, set_by, value) is larger than the one here (§6.4), as the desktop's
- * apply_settings. Untrusted input: every field is checked, and a stamp from the future is refused. Returns the
- * settings to keep and what changed; the caller stores them and disconnects WHOOP when told to.
- */
 export function applySettings(here: SettingsHere, incoming: Settings, now: number): { next: SettingsHere; applied: SettingsApplied } {
   const next: SettingsHere = { ...here };
   const applied: SettingsApplied = { profile: false, whoop_stopped: false, whoop_disconnected: false, refused: false };
@@ -671,33 +628,24 @@ interface Peer {
   last_synced?: number;
   up_to_date: boolean;
 }
-/** Something wanted from `peer` that a merge couldn't make equal: not wanted again while both sides stay as they were */
 export interface Skip {
   peer: string;
-  /** `i <uid>`, `c`, `s`, `a` or `b <sha>` */
   what: string;
   local: string;
   remote: string;
-  /** Retried after this time (ms) */
   until?: number;
 }
 export interface SyncState {
-  /** "Sync on this network" (on by default) */
   enabled: boolean;
-  /** The person allowed this device's first sync (§10) */
   joined: boolean;
-  /** "Not now" on a large erase: no sync until the person continues */
   paused: boolean;
   peers: Record<string, Peer>;
   skip: Skip[];
-  /** Split imports received in part: uid → where the next part starts */
   resume: Record<string, { code: string; start_ms: number }>;
 }
 
 export const defaultSyncState = (): SyncState => ({ enabled: true, joined: false, paused: false, peers: {}, skip: [], resume: {} });
 
-/** The stored sync state, with defaults for fields it doesn't have yet. A damaged one (a field of the wrong shape)
-    resets whole, as the desktop's load_or_reset: it costs only a resend and asking to join again, the safe side */
 export function readSyncState(v: unknown): SyncState {
   const d = defaultSyncState();
   if (v === undefined) return d;

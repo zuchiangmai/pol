@@ -1,9 +1,5 @@
 const FENCE = /^\s*```/;
 
-/**
- * Splits an answer still being written into a stable part, whose blocks are done and will not change as more text
- * arrives, and the tail: the last block, which may. The cut is the last blank line outside an open code block.
- */
 export function splitStable(text: string): { stable: string; tail: string } {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   let open = false;
@@ -49,13 +45,6 @@ function closers(text: string): string {
   return out;
 }
 
-/**
- * What to draw of the tail while it is still being written: characters whose meaning the next words decide are held
- * back (a lone `**`, a heading, list or number mark with nothing after it, a link, citation or bracket half written, a
- * table before its rule line, a table row before its line ends), and bold or code left open in the last paragraph or
- * item is closed, so no bare markdown mark shows. Inside an open code block only a fence half typed is held: the block
- * draws as code while it grows.
- */
 export function tailView(tail: string): string {
   const lines = tail.split("\n");
   const fences = lines.filter((l) => FENCE.test(l)).length;

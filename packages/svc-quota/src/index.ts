@@ -14,7 +14,6 @@ export const inject = ["svc", "cities", "quota"];
 export interface QuotaProviderOptions {
   readonly quota: Quota;
   readonly is: (asker: string | undefined, who: Who) => boolean;
-  /** Writes what a coordinator changed into the city's log. */
   readonly logged?: (body: ValueMap) => void;
 }
 
@@ -26,7 +25,6 @@ function limitOf(v: unknown): number | undefined {
   return v;
 }
 
-/** The coordinator-only `quota` provider for `zu-svc`, over the city's meters. */
 export function quotaProvider(opts: QuotaProviderOptions): Provider {
   const { quota, is } = opts;
   const coord = ward(is, ["coordinator"], DENY);
@@ -83,7 +81,6 @@ export function quotaProvider(opts: QuotaProviderOptions): Provider {
   );
 }
 
-/** Offers the `quota` service when the host operates a city; a host with none has no quotas to show. */
 export function apply(ctx: Context): void {
   if (ctx.cities.city() === undefined) return;
   const city = operatedCity(ctx, name);

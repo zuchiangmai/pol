@@ -3,13 +3,10 @@ import { appendFileSync } from "node:fs";
 import { CHECK } from "./ci-verified.ts";
 import { FULL_SHA, parse as parseVersion } from "./version.ts";
 
-/** Supported production workflow actions. */
 export type Action = "deploy" | "rollback";
 
-/** Execution strategy resolved by the production gate. */
 export type Mode = "deploy" | "previous" | "commit";
 
-/** Inputs supplied to the production deployment gate. */
 export interface GateInput {
   readonly action: Action;
   readonly ref: string;
@@ -18,7 +15,6 @@ export interface GateInput {
   readonly prodOrigin: string;
 }
 
-/** External git, GitHub, and HTTP queries required by the production gate. */
 export interface GateDeps {
   resolveRef(ref: string): string | null;
   onMain(commit: string): boolean;
@@ -28,7 +24,6 @@ export interface GateDeps {
   siteVersion(origin: string): Promise<string | null>;
 }
 
-/** Validated deployment or rollback plan ready for approval and execution. */
 export interface ProductionPlan {
   readonly action: Action;
   readonly mode: Mode;
@@ -43,7 +38,6 @@ export interface ProductionPlan {
 const DEFAULT_PREVIEW_ORIGIN = "https://polis.exe.xyz";
 const DEFAULT_PROD_ORIGIN = "https://zuchiangmai.com";
 
-/** Validate inputs and resolve the target commit for production deployment or rollback. */
 export async function planProduction(input: GateInput, deps: GateDeps): Promise<ProductionPlan> {
   const ref = input.ref.trim();
   const [previewCommit, liveCommit] = await Promise.all([deps.siteVersion(input.previewOrigin), deps.siteVersion(input.prodOrigin)]);
@@ -114,7 +108,6 @@ export async function planProduction(input: GateInput, deps: GateDeps): Promise<
   };
 }
 
-/** Render a human-readable Markdown summary for the GitHub Actions approval view. */
 export function formatPlanSummary(plan: ProductionPlan, repo?: string): string {
   const short = (sha: string | null): string => (sha ? `\`${sha.slice(0, 12)}\`` : "_unknown_");
   const lines = [
@@ -137,7 +130,6 @@ export function formatPlanSummary(plan: ProductionPlan, repo?: string): string {
   return `${lines.join("\n")}\n`;
 }
 
-/** Format key-value pairs for GITHUB_OUTPUT. */
 export function formatOutputs(plan: ProductionPlan): string {
   return [
     `action=${plan.action}`,

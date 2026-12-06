@@ -2,13 +2,10 @@ import type { ArcDest, Archive, Block, Chan } from "../../src/model.ts";
 import * as data from "./data.ts";
 
 export interface Shape {
-  /** Who is looking. */
   readonly me?: string;
-  /** No material at all. */
   readonly empty?: boolean;
 }
 
-/** The archive the model would hand over for the made-up world; who may do what is as data.ts says. */
 export function archiveOf({ me = data.ME, empty = false }: Shape): Archive {
   const blocks = (empty ? [] : data.BLOCKS).map((b): Block => {
     const may = data.MAY[b.id] ?? { see: false, talk: false, share: false, open: false, hide: false, drop: false, mine: false };

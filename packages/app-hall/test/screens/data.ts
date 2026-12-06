@@ -1,10 +1,8 @@
 export const T = 1794528000000;
 
-/** The person on this device, and the name the city knows them by. */
 export const ME = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 export const ME_NAME = "林夏";
 
-/** The city the page is in. */
 export const CITY = "zutest";
 export const HOST = "https://city.example";
 export const APPS = 7;
@@ -62,12 +60,10 @@ export const INSTALLED_APPS = [
 ] as const;
 
 export const DATA = { records: 12, mine: 5, pending: 1, refused: 2 } as const;
-/** Nothing waits: everything reached the city. */
 export const SENT = { records: 3, mine: 3, pending: 0, refused: 0 } as const;
 export const FILES = { kept: 3, pending: 1 } as const;
 export const SPACE = { used: 88_000, quota: 200_000_000 } as const;
 
-/** The person's newest signed records: one named by the app that signs it, two by their kind. */
 export const SIGNED = [
   { type: "hack/project", at: T, app: "黑客松" },
   { type: "ev/join", at: T - 86_400_000, app: "活动", appName: "events" },
@@ -126,7 +122,6 @@ export const CITIES: readonly City[] = [
   },
 ];
 
-/** A city the person lived in for 80 days that closed on 20 November 2026 (zumind 0184), kept after the others. */
 export const CLOSED: City = {
   did: "did:zu:seasideseasideseasidesea",
   name: "海边村",
@@ -140,7 +135,6 @@ export const CLOSED: City = {
   days: 80,
 };
 
-/** The languages that can be picked, as V0.2's pick.js lists them: nothing picked, so the browser's. */
 export const CHOICES = {
   cur: "",
   list: [
@@ -161,7 +155,6 @@ interface Count {
 
 const count = (total: number, human: number, machine: number, stale: number): Count => ({ total, human, machine, stale });
 
-/** How far each built-in language is translated, as V0.2's coverage.js counts it. */
 export const COVERAGE = [
   {
     locale: "en",

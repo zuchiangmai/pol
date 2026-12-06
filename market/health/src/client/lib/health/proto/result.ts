@@ -2,17 +2,12 @@ import { verifyAtt } from "@pol/health-kit/account";
 import { bytesOf, sha256, unb64url, verify } from "../../sig.ts";
 
 export interface LabKey {
-  /** did:key:z… */
   key: string;
-  /** 这把钥匙许签哪几种 src */
   may: ("lab" | "room")[];
 }
 export interface ResultContext {
-  /** 本人的身份号 */
   me: string;
-  /** App 内建的检测室公钥清单 */
   labKeys: LabKey[];
-  /** 服务人员手工录入的：后端的附签（协议 2.1）只用 App 内建的、这个后端的附签公钥验；key 为 null 是附签「未配置」 */
   att: { key: Uint8Array | null; iss: string };
 }
 type Verdict = { ok: true; doc: Record<string, unknown> } | { ok: false; drop: string } | { ok: false; later: true };

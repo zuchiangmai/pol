@@ -180,7 +180,6 @@ interface StoredSnap {
   readonly gone?: boolean;
 }
 
-/** Merges a fresh snapshot into an existing snapshot array, keeping key milestones and capping at 8 entries. */
 export function mergeSnapshots(existing: readonly StoredSnap[], fresh: StoredSnap): ValueMap[] {
   const MIN_GAP = 10 * MINUTE;
   const list = [...existing];
@@ -254,9 +253,7 @@ export interface EchoProviderOptions {
   readonly checkHostPublic?: (hostname: string) => Promise<boolean>;
   readonly env?: NodeJS.ProcessEnv;
   readonly now?: () => number;
-  /** Optional multi-provider hub for routed AI verification and unified credential events. */
   readonly hub?: CityServiceHub;
-  /** Optional hook notified when a coordinator updates a provider key. */
   readonly onKeyChanged?: (keyName: string) => void;
 }
 

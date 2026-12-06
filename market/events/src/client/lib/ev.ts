@@ -7,19 +7,16 @@ type Say = (src: string, values?: Readonly<Record<string, unknown>>) => string;
 
 export const HOUR = 3_600_000;
 
-/** The language dates are written in: the person's, or English for the pseudo-language translators check with. */
 export const localeNow = (): string => {
   const l = lang();
   return l === "en-XA" ? "en" : l;
 };
 
-/** Who sees an event: the keys are what records hold, the names in the person's words (V0.2's os words). */
 export const SCOPES = (t: Say): Readonly<Record<string, string>> => ({
   public: t("Public", { $key: true, $ctx: "Event calendar scope: the city calendar and bulletin board" }),
   polis: t("Residents only", { $key: true, $ctx: "Event calendar scope" }),
   link: t("Unlisted", { $key: true, $ctx: "Event calendar scope: not in any list, opens only with the link" }),
 });
-/** The grey line under each in the picker, saying who sees it. */
 export const SCOPE_HINTS = (t: Say): Readonly<Record<string, string>> => ({
   public: t("On the city calendar and in Notices. Everyone can see it.", { $key: true }),
   polis: t("Only residents of this city can see it.", { $key: true }),
@@ -61,7 +58,6 @@ interface Wall {
   readonly key: string;
 }
 
-/** The wall clock in `tz` at `ts`. */
 export function wall(ts: number, tz: string): Wall {
   const p = Object.fromEntries(
     fmtOf(tz)
@@ -79,10 +75,6 @@ const offsetOf = (ts: number, tz: string): number => {
   const w = wall(ts, tz);
   return Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi) - Math.floor(ts / 60000) * 60000;
 };
-/**
- * The instant a wall clock in `tz` names (a datetime-local value). Of two instants a clock turned back names, the
- * first; a time a clock skipped (New York's 02:30 in March) is read with the offset before the change.
- */
 export function zoned(value: string, tz: string): number {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value || "");
   if (!m) return Number.NaN;
@@ -116,13 +108,10 @@ const df = (opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat => {
   }
   return f;
 };
-/** A wall clock (its day the 1st when it has none) written with Intl's options; the zone is the wall clock's already. */
 export const wallFmt = (w: Pick<Wall, "y" | "mo"> & { readonly d?: number }, opts: Intl.DateTimeFormatOptions): string =>
   df(opts).format(Date.UTC(w.y, w.mo - 1, w.d ?? 1));
-/** The name of a weekday, 0 being Sunday (2023-01-01 was one). */
 export const weekday = (wd: number, style: "short" | "long" | "narrow" = "short"): string =>
   df({ weekday: style }).format(Date.UTC(2023, 0, 1 + wd));
-/** The day a week starts on, as the language has it (Monday for Simplified Chinese, Sunday for English); Sunday when the browser cannot say. */
 export function weekStart(): number {
   try {
     const l = new Intl.Locale(localeNow()) as Intl.Locale & {
@@ -135,13 +124,9 @@ export function weekStart(): number {
     return 0;
   }
 }
-/** A time of day, written one way everywhere (fmt.clock); the wall clock is in its zone already. */
 export const clock = (w: Wall): string => fmt.clock(Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi), "UTC");
-/** 9月28日 / Sep 28 */
 export const mdLabel = (w: Wall): string => wallFmt(w, { month: "short", day: "numeric" });
-/** 9月28日周一 / Mon, Sep 28 */
 export const dayLabel = (w: Wall): string => wallFmt(w, { month: "short", day: "numeric", weekday: "short" });
-/** 2026年10月 / October 2026 */
 export const monthLabel = (w: Wall): string => wallFmt(w, { year: "numeric", month: "long" });
 export function gmt(ts: number, tz: string): string {
   const o = Math.round(offsetOf(ts, tz) / 60000);
@@ -152,7 +137,6 @@ export function gmt(ts: number, tz: string): string {
 
 export const TAGS_MAX = 3;
 export const TAG_LEN = 20;
-/** A host's tags: trimmed, at most 20 characters each, the same tag once whatever its case, at most three. */
 export function cleanTags(list: readonly string[]): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
@@ -166,7 +150,6 @@ export function cleanTags(list: readonly string[]): string[] {
   }
   return out;
 }
-/** The tags these events use, the most used first, each as it was first written. */
 export function tagCounts(list: readonly Pick<Ev, "tags">[]): string[] {
   const by = new Map<string, { name: string; n: number }>();
   for (const e of list) {
@@ -182,7 +165,6 @@ export function tagCounts(list: readonly Pick<Ev, "tags">[]): string[] {
 
 const hostsAt = (e: Ev): readonly string[] => e.hosts;
 
-/** Who it is checked in, scanned, by hand, walked in, waiting; and the rate of those going at its start who came. */
 export function tally(e: Ev): {
   checked: number;
   scan: number;
@@ -208,18 +190,15 @@ export function tally(e: Ev): {
   }
   return { checked, scan, manual, registered, walkIn, pending, rate: registered ? (checked - walkIn) / registered : null };
 }
-/** The rows of the list as a file: name, the first 16 of the DID, status, sign-up, approval and check-in times, how. By sign-up. */
 export function csvRows(e: Ev, nameOf: (who: string) => string): [string, string, string, number | "", number | "", number | "", string][] {
   return [...e.people.values()]
     .sort((a, b) => (a.joinAt ?? a.checkAt ?? 0) - (b.joinAt ?? b.checkAt ?? 0) || (a.who < b.who ? -1 : 1))
     .map((p) => [nameOf(p.who), p.who.slice(0, 16), p.status, p.joinAt ?? "", p.okAt ?? "", p.checkAt ?? "", p.kind]);
 }
 
-/** On the city's calendar: no review is needed, or it passed. */
 export const listed = (e: Ev): boolean => e.review === "" || e.review === "ok";
 const hostedIn = (c: EvCity, e: Ev): boolean =>
   !!e.src || !!e.archived || c.members.has(e.host) || c.allowVisitors !== false || e.review === "ok";
-/** It belongs to this city and is on its calendar. */
 export const inCity = (e: Ev, c: EvCity | null): boolean => !!c && e.polis === c.id && hostedIn(c, e) && listed(e);
 const endOf = (e: Pick<Ev, "start" | "end">): number => e.end ?? e.start + EVENT_SPAN_MS;
 const lastStep = (e: Ev, now: number): Ev["steps"][number] | null => {
@@ -227,7 +206,6 @@ const lastStep = (e: Ev, now: number): Ev["steps"][number] | null => {
   for (const x of e.steps) if (x.at <= now && (!cur || x.at > cur.at)) cur = x;
   return cur;
 };
-/** Where it stands: what its hosts pressed, else the clock. */
 export function phase(e: Ev, now = Date.now()): "cancelled" | "ended" | "past" | "live" | "due" | "upcoming" {
   if (e.state === "cancelled" || e.state === "ended") return e.state;
   const st = lastStep(e, now);
@@ -249,13 +227,8 @@ const checkInOpen = (e: Ev, now = Date.now()): boolean => {
   const p = phase(e, now);
   return p === "live" || p === "due" || (p === "upcoming" && e.start - now <= 2 * HOUR);
 };
-/**
- * Not held because its city closed first (zumind 0184): `closed` is when the city closed (ms), and the event was to
- * start on a later day than that one, both days read in the event's own time zone. A cancelled one is not counted.
- */
 export const unheld = (e: Ev, closed: number | undefined): boolean =>
   closed !== undefined && e.state !== "cancelled" && wall(e.start, e.tz).key > wall(closed, e.tz).key;
-/** The moment a page is laid out by: before, day, after, cancelled. */
 export function moment(e: Ev, now = Date.now()): "cancelled" | "after" | "day" | "before" {
   if (phase(e, now) === "cancelled") return "cancelled";
   if (over(e, now)) return "after";
@@ -313,14 +286,8 @@ export function ics(e: Ev, url: string, now = Date.now()): string {
   ];
   return `${lines.map(icsFold).join("\r\n")}\r\n`;
 }
-/** A host now (an event taken in from elsewhere is managed by the city's reviewers, who are not on its list). */
 export const isHost = (e: Ev, who: string): boolean => !!who && hostsAt(e).includes(who);
-/** A host named on the list: of an event taken in, only those on its list; of the city's own, every host. */
 export const namedHost = (e: Ev, who: string): boolean => !!who && (e.src ? e.hosts.includes(who) : isHost(e, who));
-/**
- * Who the person is on it: host; steward, one who runs it without being named on its list (a coordinator of the city,
- * who runs every event of it); mod; crew; or "".
- */
 export const partOf = (e: Ev, who: string, city: Pick<EvCity, "coordinators"> | null): string =>
   namedHost(e, who)
     ? "host"
@@ -336,26 +303,22 @@ export const partOf = (e: Ev, who: string, city: Pick<EvCity, "coordinators"> | 
 
 type SeenMarks = { readonly since: number; readonly ids: Readonly<Record<string, string>> };
 
-/** The reviews of the person's own events (not those taken in) not seen on this device, the newest first. */
 export const unseenReviews = (w: ReadonlyMap<string, Ev>, me: string, seen: SeenMarks): Ev[] =>
   [...w.values()]
     .filter((e) => !e.src && !!e.reviewRec && isHost(e, me) && e.reviewAt >= (seen.since || 0) && seen.ids[e.id] !== e.reviewRec)
     .sort((a, b) => b.reviewAt - a.reviewAt);
-/** Where the person's sign-up stands, when a host decided on it: let in, or not with why; `mark` is that decision. */
 export function decisionOf(e: Ev, me: string): { ok: boolean; why: string; at: number; mark: string } | null {
   const p: Person | undefined = namedHost(e, me) ? undefined : e.people.get(me);
   if (p?.status === "going" && p.okAt != null && p.okBy !== me) return { ok: true, why: "", at: p.okAt, mark: `ok:${p.okAt}` };
   if (p?.status === "rejected" && p.noAt != null && p.noBy !== me) return { ok: false, why: p.why || "", at: p.noAt, mark: `no:${p.noAt}` };
   return null;
 }
-/** The decisions on the person's sign-ups not seen on this device, the newest first. */
 export const unseenDecisions = (w: ReadonlyMap<string, Ev>, me: string, seen: SeenMarks): Ev[] =>
   [...w.values()]
     .map((e) => [e, decisionOf(e, me)] as const)
     .filter(([e, d]) => d && d.at >= (seen.since || 0) && seen.ids[e.id] !== d.mark)
     .sort((a, b) => (b[1]?.at ?? 0) - (a[1]?.at ?? 0))
     .map(([e]) => e);
-/** The events whose title, place or host's name has `q`, whatever its case. */
 export function findEvents(
   list: readonly Ev[],
   q: string,
@@ -377,14 +340,12 @@ export function findEvents(
         : (e.hosts.length ? e.hosts : [e.host]).some((id) => has(name(id)) || has(name.handle?.(id) ?? ""))),
   );
 }
-/** Whom a host may pick: anyone with an identity to sign up; for the crew, only residents and those on it already. */
 export const pickable = (
   e: Ev,
   who: string,
   { city, mine, going }: { city: EvCity | null; mine: readonly string[]; going: boolean },
 ): boolean => !isHost(e, who) && (going || !city || city.members.has(who) || mine.includes(who));
 const lastStepIn = (e: Ev, now: number): Ev["steps"][number] | null => lastStep(e, now);
-/** Which part of the run sheet it is in now: under way only. */
 export function nowIn(e: Ev, now = Date.now()): number {
   const p = phase(e, now);
   if (p !== "live" && p !== "due") return -1;
@@ -396,10 +357,6 @@ export function nowIn(e: Ev, now = Date.now()): number {
   });
   return at;
 }
-/**
- * Names typed in bulk (separated by commas, 、, semicolons, lines), matched whatever their case: those to add, and
- * those not added and why (none, many of that name, in already, full).
- */
 export function matchNames(
   text: string,
   candidates: readonly string[],
@@ -437,7 +394,6 @@ export const hue = (id: string): number => {
   for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return h % 360;
 };
-/** The poster's grounds, by the key written in tint, as hues. */
 export const TINTS: Readonly<Record<string, number>> = {
   wine: 345,
   brick: 12,
@@ -448,18 +404,14 @@ export const TINTS: Readonly<Record<string, number>> = {
   ocean: 212,
   plum: 272,
 };
-/** The poster's hue: the tint picked, else the id's. */
 export const hueOf = (e: { readonly id: string; readonly tint?: string }): number =>
   e.tint && Object.hasOwn(TINTS, e.tint) ? (TINTS[e.tint] ?? 0) : hue(e.id);
-/** The poster's patterns, by the key written in motif (drawn by events.css); rings when none. */
 export const MOTIFS: readonly string[] = ["rings", "stripes", "dots", "grid", "waves", "colonnade"];
 export const motifOf = (e: { readonly motif?: string }): string => (e.motif && MOTIFS.includes(e.motif) ? e.motif : "rings");
-/** A ground and a pattern at random. */
 export const randomStyle = (pick = Math.random): { tint: string; motif: string } => {
   const tints = Object.keys(TINTS);
   return { tint: tints[Math.floor(pick() * tints.length)] ?? "teal", motif: MOTIFS[Math.floor(pick() * MOTIFS.length)] ?? "rings" };
 };
-/** Display names for poster ground tints. */
 export const TINT_NAMES = (t: Say): Readonly<Record<string, string>> => ({
   wine: t("Wine"),
   brick: t("Brick"),
@@ -470,7 +422,6 @@ export const TINT_NAMES = (t: Say): Readonly<Record<string, string>> => ({
   ocean: t("Ocean"),
   plum: t("Plum", { $ctx: "Poster color name" }),
 });
-/** Display names for poster motif patterns. */
 export const MOTIF_NAMES = (t: Say): Readonly<Record<string, string>> => ({
   rings: t("Rings"),
   stripes: t("Stripes"),
@@ -480,7 +431,6 @@ export const MOTIF_NAMES = (t: Say): Readonly<Record<string, string>> => ({
   colonnade: t("Colonnade"),
 });
 
-/** Extracts the first https/http URL when pasting a meeting invitation (e.g. Tencent Meeting / Zoom). */
 export function extractMeetingLink(raw: string): { readonly url: string; readonly extracted: boolean } {
   const trimmed = raw.trim();
   if (!trimmed) return { url: raw, extracted: false };
@@ -490,7 +440,6 @@ export function extractMeetingLink(raw: string): { readonly url: string; readonl
   return url !== trimmed ? { url, extracted: true } : { url: raw, extracted: false };
 }
 
-/** Formats the duration between startMs and endMs cleanly (e.g. "2h", "1h 30m", "30m", "全天"). */
 export function formatDuration(t: Say, startMs: number, endMs: number, allDay = false): string {
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return "";
   if (allDay) {
@@ -506,27 +455,23 @@ export function formatDuration(t: Say, startMs: number, endMs: number, allDay = 
   return m === 0 ? t("{h} hr", { h }) : t("{h} hr {m} min", { h, m });
 }
 
-/** Shifts a YYYY-MM-DD date string by `days` calendar days in UTC. */
 export function shiftDay(day: string, days: number): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
   if (!m) return day;
   return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days)).toISOString().slice(0, 10);
 }
 
-/** Builds YYYY-MM-DD occurrence dates for a daily or weekly recurring series. */
 export function buildSeriesDates(startDay: string, mode: "daily" | "weekly", count: number): string[] {
   const step = mode === "daily" ? 1 : 7;
   const total = Math.max(2, Math.min(12, Math.round(count)));
   return Array.from({ length: total }, (_, i) => shiftDay(startDay, i * step));
 }
 
-/** A place as one: trimmed, its spaces one, whatever its case. */
 export const placeKey = (p: string): string =>
   String(p || "")
     .trim()
     .replace(/\s+/g, " ")
     .toLowerCase();
-/** Where to look a place up on a map; none for an address on the web. */
 export function mapLinks(p: string): { name: string; href: string }[] {
   const q = String(p || "")
     .trim()
@@ -538,7 +483,6 @@ export function mapLinks(p: string): { name: string; href: string }[] {
     { name: "Google Maps", href: `https://www.google.com/maps/search/?api=1&query=${s}` },
   ];
 }
-/** The places hosts wrote, each once with how often and its most written form, the most written first; none taken in. */
 export function placeCounts(list: readonly Ev[]): { key: string; n: number; name: string }[] {
   const by = new Map<string, { n: number; names: Map<string, number> }>();
   for (const e of list) {
@@ -554,7 +498,6 @@ export function placeCounts(list: readonly Ev[]): { key: string; n: number; name
     .map(([key, x]) => ({ key, n: x.n, name: [...x.names.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] ?? "" }))
     .sort((a, b) => b.n - a.n || (a.name < b.name ? -1 : 1));
 }
-/** A copy's start: the next same weekday after the event and after now, at the same wall clock in its zone. */
 export function weekOn(e: Ev, now = Date.now()): number {
   const [day = "", hhmm = ""] = inputValue(e.start, e.tz).split("T");
   const [y = 0, m = 1, d = 1] = day.split("-").map(Number);

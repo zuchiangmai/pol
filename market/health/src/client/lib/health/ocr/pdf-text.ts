@@ -1,6 +1,5 @@
 import type { OcrLine } from "./types.ts";
 
-/** A text run from a PDF page's text layer, in page pixels: x is the left edge, y the baseline, h the font height. */
 export interface TextRun {
   str: string;
   x: number;
@@ -39,10 +38,6 @@ function pieces(r: TextRun): TextRun[] {
   return out;
 }
 
-/**
- * Turns a page's text runs into OCR-shaped lines: splits a run at wide spaces, then joins runs on the same baseline
- * whose gap is narrower than a space, so a table cell that the PDF wrote in several runs becomes one box.
- */
 export function textLines(runs: readonly TextRun[]): OcrLine[] {
   const all = runs.flatMap(pieces).filter((r) => r.h > 0 && Number.isFinite(r.x) && Number.isFinite(r.y));
   all.sort((a, b) => a.y - b.y || a.x - b.x);
@@ -79,7 +74,6 @@ export function textLines(runs: readonly TextRun[]): OcrLine[] {
   return out;
 }
 
-/** Whether a page's text layer is worth reading instead of the rendered image: enough characters, few unmapped glyphs. */
 export function usable(lines: readonly OcrLine[]): boolean {
   const chars = lines.flatMap((l) => [...l.text.replace(/\s/g, "")]);
   if (chars.length < MIN_CHARS) return false;
@@ -114,11 +108,6 @@ const pairs = (m: unknown): number => (numbers(m)?.length ?? 2) / 2;
 const transforms = (list: unknown): number =>
   Array.isArray(list) ? list.reduce((n: number, x: unknown) => n + Math.abs(det((x as { transform?: unknown } | null)?.transform)), 0) : 0;
 
-/**
- * How much of a page its images cover, from the page's operator list: each image is the unit square under the current
- * transform, so its area is the transform's determinant, including the repeated and grouped draws pdf.js folds small
- * images into. Overlaps count twice; the share is capped at 1.
- */
 export function imageShare(list: { fnArray: readonly number[]; argsArray: readonly unknown[] }, op: ImageOps, pageArea: number): number {
   const stack: number[] = [];
   let scale = 1;

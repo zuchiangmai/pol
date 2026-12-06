@@ -2,7 +2,6 @@ import type { Db } from "./engine.ts";
 import { metaObj, plainSchema } from "./merge.ts";
 import { utf8Cmp } from "./sync.ts";
 
-/** Where the next part of a split import starts: after this (metric code, start_ms) */
 export interface Cursor {
   code: string;
   start_ms: number;
@@ -37,12 +36,6 @@ function intoPlain<T>(db: Db, path: string, fn: () => T): T {
 
 const ROWS = "FROM main.observation WHERE metric_id = ? AND start_ms BETWEEN ? AND ? AND import_id = ?";
 
-/**
- * Writes a plain database holding only the imports `uids` (any listed status: tombstones travel as such), the rows
- * they own now (found through their spans over the primary key, as erase finds them), their genotypes and report
- * text, plus the whole metric, alias and source tables (small; sources carry the R3 settings) and, when asked, the
- * whole correction table, and when asked the chat tables and API keys (patch 001). `path` must not exist. Not inside a transaction.
- */
 export function exportSubset(db: Db, uids: readonly string[], corrections: boolean, path: string, chat = false): void {
   intoPlain(db, path, () => {
     db.exec("DROP TABLE IF EXISTS temp.subset_uid");
@@ -66,12 +59,6 @@ export function exportSubset(db: Db, uids: readonly string[], corrections: boole
 
 const first = <T>(db: Db, sql: string, p: Array<number | string>): T | undefined => db.all<Record<string, T>>(sql, p)[0]?.v;
 
-/**
- * One part of a large done import (§6.5): a plain database like exportSubset's, holding the import and about
- * `maxRows` of its rows in (metric code, start_ms) order, starting after `after`. A part never splits one start_ms
- * of a metric, so it can hold a few more. Genotypes and report text travel in the first part only. Returns where the
- * next part starts, or null when this one is the last. `path` must not exist. Not inside a transaction.
- */
 export function exportPart(db: Db, uid: string, after: Cursor | null, maxRows: number, path: string): Cursor | null {
   const max = Math.max(1, Math.floor(maxRows));
   return intoPlain(db, path, () => {

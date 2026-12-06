@@ -8,7 +8,6 @@ const framed = (): boolean => {
   }
 };
 
-/** Downloads `text` as a JSON file named `name`; in a frame, answers it to be shown and copied instead. */
 export function save(name: string, text: string): Dump | undefined {
   if (framed()) return { name, text };
   const a = document.createElement("a");

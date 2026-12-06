@@ -78,14 +78,12 @@ export function Find({
   );
 }
 
-/** One step an event can take now: what it is called, whether it is the main one, and what it does to a list of them. */
 export interface Step {
   readonly key: string;
   readonly main?: boolean;
   readonly danger?: boolean;
   readonly icon?: boolean;
   readonly label: string;
-  /** False when it was not done (a sheet closed unsigned). */
   readonly run: (list: readonly CurateEvent[]) => Promise<unknown>;
 }
 

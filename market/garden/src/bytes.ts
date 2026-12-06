@@ -27,7 +27,6 @@ export function dataUrlBytes(src: unknown): { readonly type: string; readonly by
   return bytes === undefined ? undefined : { type: m[1] ?? "", bytes };
 }
 
-/** Encodes `bytes` and `mime` into an in-memory `data:<mime>;base64,...` URL safe for `origin="null"` sandboxed previews. */
 export function bytesToDataUrl(bytes: Uint8Array, mime: string): string {
   let out = "";
   const len = bytes.length;

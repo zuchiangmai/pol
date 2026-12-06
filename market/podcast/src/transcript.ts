@@ -4,7 +4,6 @@ import type { Clip, EpisodeDraft, SttToken, TranscriptSeg } from "./model.ts";
 
 const MIN_SEG_MS = 20;
 
-/** Visual and timeline state of one transcript segment derived from `draft.clips` and `draft.ignoredSegs`. */
 export interface SegmentView {
   readonly seg: TranscriptSeg;
   readonly state: "active" | "ignored" | "deleted";
@@ -21,7 +20,6 @@ interface ActiveCue {
   readonly text: string;
 }
 
-/** Groups STT tokens into natural phrase segments anchored in session time. */
 export function buildTranscriptSegs(
   session: string,
   offsetMs: number,
@@ -49,7 +47,6 @@ export function buildTranscriptSegs(
   return segsOfTokens(tokens, offsetMs).map((x) => ({ id: newId(), session, fromMs: x.t, toMs: x.t + x.d, speaker: x.sp, text: x.text }));
 }
 
-/** Resolves the display label for a transcript speaker key. */
 export function speakerNameOf(
   draft: Pick<EpisodeDraft, "transcript" | "assets">,
   speakerId: string,
@@ -61,7 +58,6 @@ export function speakerNameOf(
   return key ? fallback(key) : "";
 }
 
-/** Distinct speaker keys present in the draft's transcript in order of first appearance. */
 export function distinctSpeakersOf(draft: Pick<EpisodeDraft, "transcript">): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -97,7 +93,6 @@ function firstEpisodeSpan(
   return { played, fromMs, toMs };
 }
 
-/** Computes each transcript segment's live state (`active`, `ignored`, `deleted`) and episode timing. */
 export function segmentStatesOf(draft: Pick<EpisodeDraft, "transcript" | "clips" | "ignoredSegs">): SegmentView[] {
   const segs = draft.transcript?.segs ?? [];
   if (segs.length === 0) return [];
@@ -117,7 +112,6 @@ export function segmentStatesOf(draft: Pick<EpisodeDraft, "transcript" | "clips"
   });
 }
 
-/** Projects active transcript segments onto final episode playback time along `draft.clips`. */
 export function activeCuesOf(draft: Pick<EpisodeDraft, "transcript" | "clips" | "assets">): ActiveCue[] {
   const segs = draft.transcript?.segs ?? [];
   if (segs.length === 0 || draft.clips.length === 0) return [];
@@ -180,7 +174,6 @@ function subtitleTime(ms: number, decimal: "." | ","): string {
   return `${two(h)}:${two(m)}:${two(s)}${decimal}${String(milli).padStart(3, "0")}`;
 }
 
-/** Formats active episode transcript as plain text grouped by speaker turns. */
 export function exportTranscriptTxt(
   draft: Pick<EpisodeDraft, "transcript" | "clips" | "assets">,
   fallbackSpeaker: (id: string) => string,
@@ -207,7 +200,6 @@ export function exportTranscriptTxt(
     .join("\n\n")}\n`;
 }
 
-/** Formats active episode transcript as SubRip (`.srt`) captions in episode playback time. */
 export function exportTranscriptSrt(
   draft: Pick<EpisodeDraft, "transcript" | "clips" | "assets">,
   fallbackSpeaker?: (id: string) => string,
@@ -224,7 +216,6 @@ export function exportTranscriptSrt(
   return `${blocks.join("\n\n")}\n`;
 }
 
-/** Formats active episode transcript as WebVTT (`.vtt`) captions in episode playback time. */
 export function exportTranscriptVtt(
   draft: Pick<EpisodeDraft, "transcript" | "clips" | "assets">,
   fallbackSpeaker?: (id: string) => string,

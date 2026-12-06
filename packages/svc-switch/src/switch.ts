@@ -13,7 +13,6 @@ export const name = "switch";
 export const inject = ["svc", "cities", "records"];
 
 export interface Config {
-  /** The rows the city may switch, each with whether it is on while no coordinator has chosen. */
   readonly offer: Readonly<Record<string, boolean>>;
 }
 
@@ -34,14 +33,12 @@ function offerField(value: unknown): Readonly<Record<string, boolean>> {
 
 export const Config = fields<Config>({ offer: offerField });
 
-/** A coordinator's choice of one row, as the city signed it. */
 export interface Choice {
   readonly on: boolean;
   readonly by: string;
   readonly at: number;
 }
 
-/** The latest choice the city signed for `id`; undefined when there is none, or the record is not one. */
 export function choiceOf(storage: Storage, city: string, id: string): Choice | undefined {
   const store = storage.existing(city);
   if (!store) return undefined;
@@ -55,7 +52,6 @@ export function choiceOf(storage: Storage, city: string, id: string): Choice | u
   return { on, by, at: Number(top.header.at) };
 }
 
-/** Why `id` may not be offered on this host's tree, or undefined: it must be a row, and not one the host stands on. */
 export function offerProblem(loader: PolLoader, id: string): string | undefined {
   let entry: ReturnType<PolLoader["resolve"]>;
   try {
@@ -71,7 +67,6 @@ export function offerProblem(loader: PolLoader, id: string): string | undefined 
 
 const START_MS = 30_000;
 
-/** A row that was turned on and did not start here: it is off again. `reason` is the row's own (its plugin's error). */
 export class NotStarted extends Error {
   override name = "NotStarted";
   readonly id: string;
@@ -85,20 +80,14 @@ export class NotStarted extends Error {
 
 export interface SwitchOptions {
   readonly offer: Readonly<Record<string, boolean>>;
-  /** Whether the row is on now. */
   isOn(id: string): boolean;
-  /** The latest choice the city signed for the row. */
   choice(id: string): Choice | undefined;
-  /** Signs the choice as the city; false when the city could not. */
   sign(id: string, on: boolean, by: string): Promise<boolean>;
-  /** Turns the row on or off, whatever the records say; rejects with NotStarted (the row off again) when it does not start. */
   turn(id: string, on: boolean): Promise<void>;
-  /** Turns the row on or off to match the latest choice, or the default; resolves once the row has followed. */
   follow(id: string): Promise<void>;
   is(asker: string | undefined, who: Who): boolean;
 }
 
-/** The `switch` service as a provider for zu-svc. */
 export function switchProvider(o: SwitchOptions): Provider {
   const rows = () => ({
     rows: Object.keys(o.offer).map((id) => {

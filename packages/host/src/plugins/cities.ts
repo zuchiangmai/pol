@@ -55,19 +55,12 @@ declare module "cordis" {
 }
 
 export interface CitiesConfig {
-  /** Where the city's keys are kept; none, this host operates no city. */
   readonly keyFile: string | undefined;
-  /** Make the city's DID when there is no key file yet: development and the preview only. */
   readonly create: boolean;
-  /** The origin of the city's domain, for its `pol` entry. */
   readonly endpoint: string | undefined;
-  /** The city's handle, such as polis.exe.xyz, lowercase: zu://<handle> in its DID document, and answered at zu-did. */
   readonly handle: string | undefined;
-  /** "open": the city admits every join at once; "manual": coordinators admit. The card's while it says none; coordinators change it after. */
   readonly admit: string;
-  /** What the operator calls the city while it has no name; after that coordinators rename it (pol/card). Empty: no name from the config. */
   readonly name: string;
-  /** People the city makes coordinator, once each (specs/city.md rule 2): how a city gets its first one. */
   readonly appoint: readonly string[];
 }
 
@@ -83,16 +76,10 @@ function handle(): Field<string> {
 const DIRECTORY_RETRY_MS = 200;
 const DIRECTORY_RETRY_MAX_MS = 5 * 60_000;
 
-/** How the city's DID document was brought in line with the config (city-did.ts). */
 export type DocumentOutcome = "same" | "updated" | "refused" | "closed";
 
 export { CARD_ASK_TYPE, CARD_LIMITS, type CardBody, type CardChange, CITY_CARD_KEY, CITY_CARD_TYPE, cardChange } from "@pol/contract/city";
 
-/**
- * What pol-city answers: the city this host runs, the name the city last signed ("" when it has signed none), its
- * tagline and description when the card has them, whether it is on the public list (false only when the card
- * says so), and when it was closed, while it is (zumind 0184).
- */
 export interface CityCard {
   readonly did: string;
   readonly name: string;

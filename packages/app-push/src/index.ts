@@ -19,9 +19,7 @@ export const about = {
 export const inject = ["store", "projections", "services", "keys"];
 
 export interface Config {
-  /** The city this device lives in. */
   readonly city: string;
-  /** Its name, as people say it. */
   readonly label: string;
 }
 

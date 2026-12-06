@@ -42,7 +42,6 @@ function sameListingShape(a: Listing, b: Listing): boolean {
   return sameData({ ...a, code: "" }, { ...b, code: "" });
 }
 
-/** Preserves unchanged `Listing` objects, `Set`s, `Map`s, `Standing`, and top-level `Market` reference without `JSON.stringify`. */
 export function keptMarket(was: Market, next: Market): Market {
   const listings = next.listings.map((l) => {
     const prev = was.listings.find((p) => sameListingShape(p, l));
@@ -97,7 +96,6 @@ const EMPTY_SIDE: CitySide = {
   names: new Map(),
 };
 
-/** Builds the reactive `model.workshop` object layer over local projections, narrow side cells, and `derive`. */
 export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel {
   const home = config.city;
   let live = true;

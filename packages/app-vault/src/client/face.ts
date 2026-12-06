@@ -11,7 +11,6 @@ import type {
   VaultSnapshot,
 } from "../model.ts";
 
-/** How the Pod's disk mirror stands, as the page shows it. */
 export type FolderSyncSnapshot = PodFolderSnapshot;
 
 export interface VaultTextDump {

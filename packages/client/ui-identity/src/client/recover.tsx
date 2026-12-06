@@ -10,11 +10,8 @@ import { Card, Welcome } from "./receive.tsx";
 export interface RecoverFace extends Chrome, Net {
   readonly hooks: NetHooks;
   readonly check: (account: string, key: string) => RecoverCheck | undefined;
-  /** The DID the account names; undefined when none has that handle. */
   readonly find: (account: string) => Promise<string | undefined>;
-  /** Logs in with the recovery key; rejects with what went wrong. */
   readonly recover: (account: string, key: string) => Promise<void>;
-  /** The text of the QR code in a 恢复单 picture the person chose; undefined when it holds none. */
   readonly readSheet: (file: Blob) => Promise<string | undefined>;
   readonly enter?: (address?: string) => void;
   readonly saveNickname?: (nickname: string) => Promise<void>;

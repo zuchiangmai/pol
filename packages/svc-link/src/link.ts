@@ -26,14 +26,10 @@ export const inject = ["svc", "cities"];
 
 export interface Config {
   readonly who: Who;
-  /** Cards a person may ask for a minute. */
   readonly perMinute: number;
-  /** Fetches at once for the whole city. */
   readonly running: number;
-  /** The most of a page read, in bytes. */
   readonly maxBytes: number;
   readonly timeoutMs: number;
-  /** How long a card is kept and given again without fetching. */
   readonly cacheMs: number;
 }
 
@@ -55,14 +51,12 @@ export interface Card {
   image: string;
 }
 
-/** What a fetch gave: the final URL, its media type and the first bytes of its body. */
 export interface Fetched {
   url: string;
   type: string;
   bytes: Uint8Array;
 }
 
-/** Who fetches: a page on the public internet. Throws SvcFailure blocked or unreachable. */
 export type Fetcher = (url: string, opts: { maxBytes: number; timeoutMs: number }) => Promise<Fetched>;
 
 const UA = "Mozilla/5.0 (compatible; pol link preview)";
@@ -127,7 +121,6 @@ function get(url: URL, address: { address: string; family: number }, opts: { max
   });
 }
 
-/** Fetches a page on the public internet, following at most five redirects, each checked. */
 export const fetchPublic: Fetcher = async (text, opts) => {
   let url = checkUrl(text);
   if (!url) throw new SvcFailure("bad", "not an http or https URL");
@@ -181,7 +174,6 @@ function attrs(tag: string): Record<string, string> {
   return out;
 }
 
-/** The text of a page: the charset its header or its first 4 KB names, else UTF-8. */
 export function decodePage(bytes: Uint8Array, type: string): string {
   const head = new TextDecoder("latin1").decode(bytes.subarray(0, 4096));
   const charset = /charset=["']?([\w-]+)/i.exec(type)?.[1] ?? /<meta[^>]+charset=["']?([\w-]+)/i.exec(head)?.[1] ?? "utf-8";
@@ -192,7 +184,6 @@ export function decodePage(bytes: Uint8Array, type: string): string {
   }
 }
 
-/** A page's card, from its meta tags as V0.2 read them: og:, then twitter:, then the plain ones. */
 export function cardOf(html: string, url: string): Card {
   const metas = new Map<string, string>();
   for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
@@ -235,7 +226,6 @@ export function cardOf(html: string, url: string): Card {
   };
 }
 
-/** The card of what was fetched: a page's meta tags, a picture itself, or nothing for anything else. */
 export function cardOfFetched(f: Fetched): Card {
   const type = f.type.split(";")[0]?.trim().toLowerCase() ?? "";
   if (type.startsWith("image/")) return { url: f.url, kind: "image", title: "", desc: "", site: "", image: f.url };
@@ -252,7 +242,6 @@ export interface LinkOptions {
 
 const CACHE_MAX = 256;
 
-/** The link service as a provider for zu-svc. */
 export function linkProvider(opts: LinkOptions): Provider {
   const { config, fetcher, is } = opts;
   const now = opts.now ?? Date.now;

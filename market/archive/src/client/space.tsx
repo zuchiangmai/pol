@@ -124,8 +124,6 @@ function SpaceRow({
   );
 }
 
-/** A set's 「活动和专题」 (the events and topics placed into a topic only coordinators add to), after its wall, as the
-    space page's rows; nothing for any other channel, or a set with none. */
 export function SetPart({
   w,
   c,
@@ -167,17 +165,13 @@ export function SetPart({
   );
 }
 
-/** 「〈城名〉 | 我的」: which is shown, and choosing the other. */
 export interface SpaceTabs {
   readonly on: Space;
-  /** The city's name, the first choice's words. */
   readonly city: string;
-  /** What the choice is called for a screen reader: the app's name. */
   readonly label: string;
   readonly pick: (space: Space) => void;
 }
 
-/** 「〈城名〉 | 我的」, the city first: in the top bar on a wide screen (page.tsx), under it on a phone (SpacePage). */
 export function SpaceSwitch({ tabs, t }: { readonly tabs: SpaceTabs; readonly t: T }): ReactNode {
   return (
     <Seg

@@ -4,7 +4,6 @@ const QUIET = 0.8;
 const TURNS = 24;
 const NEAR = 1e-9;
 
-/** One group to draw as a bubble: `n` people in it. `quiet` is the group that leans to no view: placed last, and always drawn smaller than the largest view. */
 export interface Bubble<K> {
   readonly key: K;
   readonly n: number;
@@ -19,25 +18,17 @@ interface Spot<K> {
   readonly d: number;
 }
 
-/**
- * The bubbles laid out: the box's width over its height, and each bubble's spot, the largest view first. A spot is the
- * bubble's centre (`x` across, `y` down) in percent of the box's width and height, and its diameter `d` in percent of
- * the box's width.
- */
 export interface Cloud<K> {
   readonly ratio: number;
   readonly spots: readonly Spot<K>[];
 }
 
-/** How a cloud grows: `stretch` is how much wider than tall the cluster may spread, `most` the largest diameter as a share of the box's width. */
 export interface Shape {
   readonly stretch: number;
   readonly most: number;
 }
 
-/** The cloud on a phone: a little wider than tall, so each bubble is as large as the width allows. */
 export const NARROW: Shape = { stretch: 1.25, most: 0.42 };
-/** The cloud on a wide page: spread sideways. */
 export const WIDE: Shape = { stretch: 2.3, most: 0.28 };
 
 interface Point {
@@ -76,12 +67,6 @@ function around(placed: readonly Disc[], r: number): Point[] {
   return out;
 }
 
-/**
- * Lays bubbles out in a box, with no physics: a pure function of the counts. A bubble's area follows its count (its
- * radius never under FLOOR of the largest's, so its words can be read; the quiet one never over QUIET of it). The
- * largest view sits in the middle; each next one takes the free spot touching those placed that is nearest the middle,
- * sideways counting `shape.stretch` times less than up and down. Groups of no one are left out.
- */
 export function cloud<K>(items: readonly Bubble<K>[], shape: Shape): Cloud<K> {
   const shown = items.filter((x) => x.n > 0);
   if (!shown.length) return { ratio: 1, spots: [] };

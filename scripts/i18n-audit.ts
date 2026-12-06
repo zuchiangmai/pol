@@ -5,7 +5,6 @@ import { appWordsOf, codeFiles, isCheckedClientOrShellFile, localesOf, propKey, 
 
 const HAN = /[㐀-鿿豈-﫿]/;
 
-/** Deterministic dual-32-bit hash matching `@pol/locale`'s `hashId(src, ctx)`. */
 export function localeHashId(src: string, ctx = ""): string {
   const s = ctx ? `${ctx}\u0004${src}` : src;
   let h1 = 0xdeadbeef;
@@ -20,7 +19,6 @@ export function localeHashId(src: string, ctx = ""): string {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36).padStart(11, "0");
 }
 
-/** Check whether a component AST renders bare Chinese JSX text or bare Chinese JSX attribute literals. */
 export function hasBareHanInComponent(ast: AstNode): boolean {
   let hit = false;
   walkAst(ast, (node, ancestors) => {
@@ -65,7 +63,6 @@ function hasEntry(enPack: Pack, domain: string, src: string, ctx: string, allowO
   return false;
 }
 
-/** Audit `en.json` coverage for webmanifests, `market` manifests, `packages` `Service.about` metadata, and client/shell `t(...)` calls under `root`. */
 export function auditEnglishPack(root: string): string[] {
   const enPath = join(root, "packages/locale/src/locale/l10n/packs/en.json");
   if (!statSync(enPath, { throwIfNoEntry: false })?.isFile()) return [];

@@ -125,7 +125,6 @@ function permissionsOf(
   return { groups, rows };
 }
 
-/** 权限 and 明细 on an app's page; nothing when the app asks for nothing. */
 export function Permissions({ l, useMarket, useDevice, say, t }: Parts & { readonly l: Listing }): ReactNode {
   const optional = useMarket((m) => m.optional.get(l.cid)) ?? [];
   const active = useDevice((d) => d.services);

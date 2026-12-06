@@ -2,58 +2,44 @@ import { CARD_ASK_TYPE, type CardChange, CITY_CARD_KEY, CITY_CARD_TYPE, cardChan
 
 export const CARD_TYPE = CITY_CARD_TYPE;
 export const CARD_KEY = CITY_CARD_KEY;
-/** A coordinator's word for the city's card. */
 export const ASK_TYPE = CARD_ASK_TYPE;
 
 type Change = CardChange;
 
-/** The fields a pol/card body asks to change, as the host reads them (@pol/contract city.ts `cardChange`); undefined when none. */
 export const changeOf = cardChange;
 
-/** One pol/card to the city. */
 export interface Ask {
   readonly id: string;
   readonly by: string;
   readonly at: number;
   readonly change: Change;
-  /** Written here and not yet kept by the city's host. */
   readonly pending: boolean;
 }
 
-/** The card as the city signed it, and the words for it this device holds. */
 export interface CardRead {
   readonly name: string;
   readonly tagline: string;
   readonly about: string;
   readonly logo: string;
-  /** How joins are admitted; empty while the card says nothing. */
   readonly admit: "open" | "manual" | "";
-  /** On the public list: false only when the card says `listed: false`. */
   readonly listed: boolean;
-  /** The time of the newest pol/card the city took; 0 when it took none. */
   readonly asked: number;
-  /** When the city was closed (zumind 0184); 0 while it is open. */
   readonly closed: number;
-  /** Every pol/card to the city whose body asks for something a card takes, oldest first. */
   readonly asks: readonly Ask[];
 }
 
 export const text = (v: unknown): string => (typeof v === "string" ? v : "");
 
-/** A coordinator's change of one of the city's keys, as the city logged it (pol/keys, key: the service): never the key. */
 export interface KeyChange {
   readonly id: string;
   readonly at: number;
   readonly by: string;
-  /** V0.2's key kind: deepseek (the ai service) or soniox (stt). */
   readonly what: string;
-  /** A key is set now; false: the city went back to the host's own. */
   readonly on: boolean;
 }
 
 export const KIND_OF: Readonly<Record<string, string>> = { ai: "deepseek", stt: "soniox", art: "openrouter" };
 
-/** The card as the host will sign it once it has every word here: those by a coordinator now, after the card's `asked`. */
 export function cardNow(
   read: CardRead,
   coordinator: (did: string) => boolean,

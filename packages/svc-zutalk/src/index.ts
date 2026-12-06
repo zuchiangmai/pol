@@ -60,7 +60,6 @@ export const inject = ["svc", "cities", "records", "quota"];
 
 export const GRANT_TYPE = TALK_GRANT_TYPE;
 
-/** Configuration schema for `@pol/svc-zutalk`. */
 export type Config = ZutalkServiceConfig;
 
 function optionalServerField(fallback: string): (value: unknown) => string {
@@ -109,7 +108,6 @@ export const Config = fields<Config>({
   keepMs: field.integer(1_000, 7 * 86_400_000, 6 * 3_600_000),
 });
 
-/** Signed `talk/grant` delivery item for optional external relay. */
 export interface GrantDelivery {
   readonly cid: string;
   readonly by: string;
@@ -121,7 +119,6 @@ export interface GrantDelivery {
   };
 }
 
-/** Deduplication store for delivered `talk/grant` CIDs. */
 export interface DeliveredStore {
   read(): ReadonlySet<string>;
   add(cid: string): void;
@@ -145,11 +142,6 @@ function isGrantShape(body: ValueMap): boolean {
   );
 }
 
-/**
- * Collects the current winning `talk/grant` record (live grant or removal tombstone)
- * at each `(by, "talk/grant", key)` path addressed to `city` and signed by an
- * authorized coordinator, ordered oldest `at` first.
- */
 export function collectGrantDeliveries(
   storage: Storage,
   city: string,
@@ -214,7 +206,6 @@ function safeFileKey(city: string): string {
   return encodeURIComponent(city);
 }
 
-/** Persists delivered `talk/grant` CIDs under `<folder>/<city>.json` with `0600` mode. */
 export function fileDeliveredStore(folder: string, city: string): DeliveredStore {
   const file = join(folder, `${safeFileKey(city)}.json`);
   let cache: Set<string> | undefined;
@@ -256,10 +247,8 @@ export function fileDeliveredStore(folder: string, city: string): DeliveredStore
   };
 }
 
-/** Delivery outcome of posting one `talk/grant` record. */
 export type SendOutcome = "delivered" | "rejected" | "retry";
 
-/** Options for `createGrantRelay`. */
 export interface RelayOptions {
   readonly collect: () => readonly GrantDelivery[];
   readonly store: DeliveredStore;
@@ -268,14 +257,12 @@ export interface RelayOptions {
   readonly log?: (message: string) => void;
 }
 
-/** Background `talk/grant` relay controller. */
 export interface GrantRelay {
   flush(): Promise<number>;
   soon(): void;
   start(): () => void;
 }
 
-/** Posts one `GrantDelivery` to `${server}/grants`. */
 export async function postGrant(server: string, timeoutMs: number, delivery: GrantDelivery): Promise<SendOutcome> {
   try {
     const res = await fetch(`${server.replace(/\/+$/, "")}/grants`, {
@@ -292,7 +279,6 @@ export async function postGrant(server: string, timeoutMs: number, delivery: Gra
   }
 }
 
-/** Creates a serialized `talk/grant` relay with disk deduplication and retry timer. */
 export function createGrantRelay(options: RelayOptions): GrantRelay {
   let closed = false;
   let running: Promise<number> | undefined;
@@ -378,7 +364,6 @@ function bindCityKey(ctx: Context, store: ReturnType<typeof cityKeys>, keyName: 
   return keys;
 }
 
-/** Registers the `zutalk` service on `ctx.svc` and optionally relays `talk/grant` records when `config.server` is set. */
 export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
   const { storage } = ctx.records;

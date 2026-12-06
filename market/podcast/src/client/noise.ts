@@ -6,16 +6,9 @@ import { decodeSound } from "./media.ts";
 import type { NoiseReply, NoiseRequest } from "./noise.worker.ts";
 
 const NOISE_RATE = 48_000;
-/** How far each level pushes the noise down at most, in dB: 轻 leaves some room, 标准 takes it all. */
 export const ATTENUATION: Readonly<Record<Exclude<Denoise, "off">, number>> = { light: 12, standard: 100 };
-/**
- * DeepFilterNet3's output follows its input by this many samples at 48 kHz (30 ms: one 480-sample hop plus two
- * hops of look-ahead; measured on speech in the browser), so a cleaned track is moved back by it to stay in step
- * with the session's other tracks.
- */
 export const NOISE_DELAY = 1440;
 
-/** The cleaned sound moved back by the model's delay, the same length as what went in. */
 export function aligned(out: Float32Array, delay: number = NOISE_DELAY): Float32Array {
   const moved = new Float32Array(out.length);
   moved.set(out.subarray(Math.min(delay, out.length)));
@@ -29,7 +22,6 @@ type TrackState = "waiting" | "working" | "done" | "failed";
 
 export interface NoiseState {
   readonly model: { readonly state: ModelState; readonly share: number };
-  /** By `noiseKey(cid, level)`. */
   readonly tracks: ReadonlyMap<string, { readonly state: TrackState; readonly share: number }>;
 }
 

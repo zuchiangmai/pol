@@ -52,10 +52,8 @@ const leaveAuthLoop = actions(() =>
   uiHealth.current.pathname === "/receive" || uiHealth.current.pathname === "/upgrade/key" ? [openDesk()] : [],
 );
 
-/** Hold exploration in `Wait` while `@pol/landing` finishes cold boot so `Reload` never aborts initial module loading. */
 export const waitWhileBooting = actions(() => ["Wait"]).when(() => !uiHealth.current.ready && !uiHealth.current.bootFailed);
 
-/** Weighted interactive exploration across shell, identity, settings, and workshop surfaces once `<main id="app">` is ready. */
 export const exploreMountedPol = weighted([
   [100, clicks],
   [80, inputs],
@@ -68,10 +66,8 @@ export const exploreMountedPol = weighted([
   [1, actions(() => ["Wait"])],
 ]).when(() => uiHealth.current.ready);
 
-/** Liveness property: cold start clears `@pol/landing` and marks `<html data-pol-ready="1">` within 20 seconds. */
 export const polBootsReady = eventually(() => uiHealth.current.ready).within(20, "seconds");
 
-/** Safety invariant: `<main id="app">` stays mounted without boot failures, error overlays, or secret/stale-copy leaks. */
 export const rootStaysMountedAndHealthy = always(
   () =>
     uiHealth.current.hasApp &&

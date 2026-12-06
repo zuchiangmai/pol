@@ -747,7 +747,6 @@ function buildMultiAngleQueries(
   return [...new Set(out.map((x) => x.trim()).filter(Boolean))].slice(0, 6);
 }
 
-/** Guided creation sheet for `event` and `creator` Echo watches, including rule transparency and one-step discovery. */
 export function NewWatchSheet(props: EchoProps): ReactNode {
   const { useEcho, actions, saveWatch, addLink, listenWatch, go, toast, t } = props;
   const steward = useEcho((s) => s.steward);
@@ -1531,7 +1530,6 @@ export function NewWatchSheet(props: EchoProps): ReactNode {
   );
 }
 
-/** Reference sheet documenting Echo's admission, permission, filtering, and attribution rules. */
 export function RulesSheet(props: EchoProps): ReactNode {
   const { go, t } = props;
   const closeSheet = (): void => (props.up ? props.up("/echo") : go("/echo"));

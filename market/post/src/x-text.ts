@@ -17,7 +17,6 @@ function codePointXWeight(cp: number): number {
   return 2;
 }
 
-/** Computes exact X weighted length (280 max; URLs always count as 23). */
 export function measureXPost(text: string): XPostMetrics {
   const urls: string[] = [];
   let weighted = 0;
@@ -49,7 +48,6 @@ export function measureXPost(text: string): XPostMetrics {
   };
 }
 
-/** Splits a single over-limit block into clean sentence/clause chunks within `maxWeight` (default 268 to leave room for `1/N`). */
 export function splitIntoXThread(raw: string, maxWeight = 268): string[] {
   const trimmed = raw.trim();
   if (!trimmed) return [""];
@@ -122,7 +120,6 @@ export function splitIntoXThread(raw: string, maxWeight = 268): string[] {
   return chunks.length > 0 ? chunks.slice(0, 25) : [trimmed];
 }
 
-/** Formats segments for X publishing with optional `1/N` numbering and trailing Garden link. */
 export function formatXPosts(opts: {
   readonly texts: readonly string[];
   readonly numbered: boolean;
@@ -141,7 +138,6 @@ export function formatXPosts(opts: {
   });
 }
 
-/** Builds segment-aligned X post strings so composer meters, timeline previews, and outbound calls share identical text. */
 export function buildXSegmentTexts(
   segments: readonly { readonly text: string; readonly media: readonly unknown[] }[],
   numbered: boolean,
@@ -162,7 +158,6 @@ export function buildXSegmentTexts(
   return segments.map((_, idx) => byIdx.get(idx) ?? "");
 }
 
-/** Builds merged Instagram caption and counts `#hashtags` (Instagram max: 2,200 chars, 30 hashtags). */
 export function analyzeInsCaption(
   caption: string,
   segments: readonly string[],
@@ -195,13 +190,11 @@ export function analyzeInsCaption(
 
 const THREADS_POST_LIMIT = 500;
 
-/** Measures one Threads post against its 500-character limit. */
 export function measureThreadsPost(text: string): { readonly count: number; readonly over: boolean } {
   const count = [...text].length;
   return { count, over: count > THREADS_POST_LIMIT };
 }
 
-/** Measures Bluesky 300-grapheme post limit and extracts first external link card URL. */
 export function measureBlueskyPost(text: string): {
   readonly count: number;
   readonly over: boolean;
@@ -228,7 +221,6 @@ export function measureBlueskyPost(text: string): {
   };
 }
 
-/** Measures Farcaster Cast UTF-8 byte length (320B feed fold threshold, 1024B hard protocol cap). */
 export function measureFarcasterCast(text: string): {
   readonly bytes: number;
   readonly folded: boolean;
@@ -242,7 +234,6 @@ export function measureFarcasterCast(text: string): {
   };
 }
 
-/** Measures merged Facebook Page post length (480-char feed fold threshold, 60,000-char cap) and extracts first link URL. */
 export function measureFacebookPost(segments: readonly string[]): {
   readonly effective: string;
   readonly length: number;

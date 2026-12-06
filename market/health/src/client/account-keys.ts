@@ -16,7 +16,6 @@ interface Pair {
   pk: Uint8Array;
 }
 
-/** `os.scratch` is the partition's (account.ts partitioned): what is kept here belongs to this account. */
 export function accountKeyStore(os: Pick<HealthOs, "scratch" | "detach">, account: HealthAccount, net: Net): KeyStore {
   const pair = async (make: boolean): Promise<Pair | null> => {
     const a = await account.get(make);

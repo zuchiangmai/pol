@@ -109,7 +109,6 @@ export interface TileNow {
 /** How the way to the city's host stands (packages/device link.ts). */
 export type LinkNow = "up" | "retrying" | "down";
 
-/** A source as dsh's renderer binds one to a component's hook: a snapshot, and word that it changed (@pol/app-kit). */
 export type { Source };
 
 /** The hook a component gets for a source named in `inject().hooks`: `use<Name>(pick)`. */
@@ -144,7 +143,6 @@ export type EntryProps<
 /** What a component registered as factory `F` is given (dsh's FactoryComponentPropsOf): the caller's props, its own share, the standard kit. */
 export type FactoryProps<F extends keyof SlotFactoryMap & string> = FactoryComponentPropsOf<F>;
 
-/** What every registered component is given beside its own share: the standard kit, and the way to draw a component factory. */
 export type StandardKit = GlobalStandardProps & PropsRenderFactories;
 
 /** What a component that declared these children draws them with. */
@@ -201,7 +199,6 @@ function restoreTables(tables: readonly Table[], before: readonly (Table["__Modu
   });
 }
 
-/** Returns dsh's renderer plugin synchronously when preloaded or running in Node, or `undefined` beforehand in browsers. */
 export function peekRenderer(): typeof Client | undefined {
   if (resolvedRenderer) return resolvedRenderer;
   const proc = (globalThis as { process?: BuiltinProcess }).process;
@@ -224,7 +221,6 @@ export function peekRenderer(): typeof Client | undefined {
   return buildRenderer(taken);
 }
 
-/** Loads dsh's renderer plugin once: `apply(ctx)` provides `slots` (the registry) and `uiRenderer` on the context it is given. */
 export function loadRenderer(): Promise<typeof Client> {
   if (resolvedRenderer) return Promise.resolve(resolvedRenderer);
   if (!pendingRenderer) {

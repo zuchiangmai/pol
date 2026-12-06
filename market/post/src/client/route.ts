@@ -1,6 +1,5 @@
 import type { InternalRoute } from "@pol/contract/routes";
 
-/** Which draft an event asks 发布 for: a warm-up before it, or a recap thread after it. */
 export type EventDraftMode = "promote" | "recap";
 
 type PostRoute =
@@ -15,10 +14,6 @@ const listOf = (text: string): string[] =>
     .map((x) => x.trim())
     .filter(Boolean);
 
-/**
- * Reads `from-event/<event>|<refs,…>|<promote|recap>`, the older `from-event/<event>|<refs,…>` and
- * `from-event/<refs,…>`, and `from/<refs,…>`; undefined for anything else.
- */
 export function postRouteOf(sub: string): PostRoute | undefined {
   const raw = sub.trim();
   if (raw.startsWith("from/")) {
@@ -45,7 +40,6 @@ export function postRouteOf(sub: string): PostRoute | undefined {
   return undefined;
 }
 
-/** The address that opens 发布 on a draft for `event`; the whole tail is one path part. */
 export function eventDraftAddress(event: string, mode: EventDraftMode): InternalRoute {
   return `/post/from-event/${encodeURIComponent(`${event}||${mode}`)}`;
 }

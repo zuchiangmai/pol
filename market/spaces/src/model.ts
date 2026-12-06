@@ -45,14 +45,12 @@ interface SpacesCity {
   readonly name: string;
 }
 
-/** Raw image bytes selected in the client before storing in `ctx.files`. */
 export interface SpacePictureInput {
   readonly bytes: Uint8Array;
   readonly type: string;
   readonly caption?: string;
 }
 
-/** Editable photograph item passed to `saveSpace`. */
 export interface SpacePhotoDraft {
   readonly cid: string;
   readonly mime: string;
@@ -139,10 +137,6 @@ export interface SpacesModel {
   removeSpace(id: string): Promise<void>;
   book(input: HoldInput): Promise<string>;
   cancelHold(id: string): Promise<void>;
-  /**
-   * A space officer or delegated space steward approves a hold, or declines it with a reason, for the slot it holds now.
-   * Refused as invalid, not_found (another city, no such hold), forbidden (not an officer/steward, a closed city) or conflict.
-   */
   reviewHold(input: ReviewHoldInput): Promise<ActionOutcome>;
   uploadPhoto?(input: SpacePictureInput): Promise<SpacePhotoDraft>;
   venueQrToken?(spaceId: string): Promise<string>;

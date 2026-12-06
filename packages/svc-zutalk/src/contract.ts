@@ -65,7 +65,6 @@ const RECIPIENT_USAGE_ITEM = {
   },
 } as const;
 
-/** Typed Zu service description for the city's `zutalk` host service. */
 export const description = service({
   $type: "svc",
   v: 1,

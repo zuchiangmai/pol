@@ -90,7 +90,6 @@ interface TiptapWriterProps {
   readonly onAskUrl: (was: string) => Promise<string | null>;
 }
 
-/** Headless Tiptap (`@tiptap/react`) long-form article writer with inline photos, links, and reader preview. */
 export function TiptapArticleWriter({
   article,
   handle,

@@ -34,7 +34,6 @@ export type ResolvedDict = Map<string, Map<string, ResolvedEntry>>;
 
 /** The language of the sentences written in the code. */
 export const SOURCE = "en";
-/** Simplified Chinese: a pack like any other, and where every Chinese chain ends (it has every sentence). */
 export const HANS = "zh-Hans";
 const PREF = "pol.langs";
 const CACHE = "pol.l10n";
@@ -125,7 +124,6 @@ export function chainOf(list: readonly string[]): string[] {
 
 export const dirOf = (tag: string): "ltr" | "rtl" => (RTL.has(String(tag).split("-")[0] ?? "") ? "rtl" : "ltr");
 
-/** The interface's language when the browser names none (zumind 0185: a person who never picked one follows the browser). */
 export const DEFAULT_LANG = "en";
 
 function kept(): string[] | undefined {
@@ -146,19 +144,15 @@ function browserLangs(): string[] {
   return nav?.languages?.length ? [...nav.languages] : nav?.language ? [nav.language] : [DEFAULT_LANG];
 }
 
-/** The person's languages: the ones kept on this device, else the browser's (never picked, or picked following them). */
 export function prefs(): string[] {
   const list = kept();
   return list?.length ? list : browserLangs();
 }
 
-/** Whether the person picked a language, or picked following the browser, on this device. */
 export const chosen = (): boolean => store.get(PREF) != null || store.get(LEGACY_PREF) != null || store.get(OLD) != null;
 
-/** Whether the browser's languages are followed: never picked, or picked following them (an empty list kept). */
 export const followsBrowser = (): boolean => !kept()?.length;
 
-/** Keeps the person's languages on this device: an empty list follows the browser; undefined forgets the choice. */
 export function setPrefs(list: readonly string[] | undefined): void {
   store.del(OLD);
   store.del(LEGACY_PREF);
@@ -644,7 +638,6 @@ export function resolve(chainList: readonly string[], layers: readonly Layer[], 
   return out;
 }
 
-/** The chain's languages whose packs are read: up to Simplified Chinese or English, whichever comes first, included. */
 export function packsFor(chainList: readonly string[]): string[] {
   const stop = chainList.findIndex((loc) => loc === HANS || loc === SOURCE);
   return stop < 0 ? [...chainList] : chainList.slice(0, stop + 1);
@@ -652,7 +645,6 @@ export function packsFor(chainList: readonly string[]): string[] {
 
 const CJK = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
 
-/** The language a sentence of the code is formatted in: Chinese for one still written in Chinese (Han or full-width marks), else the source's. */
 export const sourceLang = (src: string): string => (CJK.test(src) ? HANS : SOURCE);
 
 let DICT: ResolvedDict = new Map();

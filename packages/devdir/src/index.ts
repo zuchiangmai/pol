@@ -17,10 +17,8 @@ function json(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json", ...CORS } });
 }
 
-/** The most operations one page of /export holds, as the did:plc directory caps it. */
 export const EXPORT_MAX = 1000;
 
-/** An operation as /export gives it with a numeric `after`: numbered in the order the directory took it. */
 export interface SequencedOp {
   readonly did: string;
   readonly cid: string;
@@ -36,7 +34,6 @@ export class MemoryDirectory {
   private readonly now: () => number;
   private readonly onAccept: ((entry: AuditEntry) => void) | undefined;
 
-  /** `onAccept` sees each operation the directory takes, for keeping the log elsewhere. */
   constructor(now: () => number = Date.now, onAccept?: (entry: AuditEntry) => void) {
     this.now = now;
     this.onAccept = onAccept;
@@ -46,7 +43,6 @@ export class MemoryDirectory {
     return [...(this.logs.get(did) ?? [])];
   }
 
-  /** Accepts a signed operation, or says why not. */
   submit(did: string, op: ValueMap): string | undefined {
     const problem = this.check(did, op);
     if (problem !== undefined) return problem;
@@ -62,7 +58,6 @@ export class MemoryDirectory {
     return undefined;
   }
 
-  /** Takes back an entry kept earlier, checked as when it was first sent; keeps its time. */
   replay(entry: AuditEntry): string | undefined {
     const problem = this.check(entry.did, entry.operation as ValueMap);
     if (problem === undefined) this.append(entry);
@@ -76,7 +71,6 @@ export class MemoryDirectory {
     this.taken.push(entry);
   }
 
-  /** Up to `count` operations numbered after `after`, in order, as the did:plc directory's /export gives them. */
   exportAfter(after: number, count: number): SequencedOp[] {
     return this.taken.slice(after, after + count).map((entry, i) => ({
       did: entry.did,
@@ -129,7 +123,6 @@ export class MemoryDirectory {
     return undefined;
   }
 
-  /** The directory's endpoints as a fetch-style handler. */
   readonly handler = async (req: Request): Promise<Response> => {
     const url = new URL(req.url);
     const path = url.pathname.split("/").filter(Boolean);

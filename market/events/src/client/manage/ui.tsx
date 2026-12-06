@@ -93,7 +93,6 @@ export function StatusBadge({ t, e, m }: { readonly t: T; readonly e: Ev; readon
   );
 }
 
-/** What the page knows, as the model's selectors read it. */
 export const snapOfKit = (k: Kit): EventsSnap => ({
   loaded: true,
   me: k.me,
@@ -105,7 +104,6 @@ export const snapOfKit = (k: Kit): EventsSnap => ({
   joinSeen: k.joinSeen,
 });
 
-/** The model's read in `k`, the same object until one of the fields it holds changes. */
 export function useSnap(k: Kit): EventsSnap {
   const { me, world, gone, city, pref, reviewSeen, joinSeen } = k;
   return useMemo(
@@ -114,14 +112,12 @@ export function useSnap(k: Kit): EventsSnap {
   );
 }
 
-/** One person a batch left undone, why, and whether trying again may go through. */
 export interface Undone {
   readonly who: string;
   readonly why: string;
   readonly retryable: boolean;
 }
 
-/** Who a batch left undone and each reason, so they can be tried again; a change about one person is told at once. */
 export function undone(k: Kit, out: BatchGuestsOutcome): Undone[] {
   const left = out.items.flatMap((x) =>
     x.status === "failed" ? [{ who: x.who, why: errorText(x.error), retryable: x.error.retryable }] : [],
@@ -131,10 +127,8 @@ export function undone(k: Kit, out: BatchGuestsOutcome): Undone[] {
   return left;
 }
 
-/** Where the manage page of `e` is: every way out of it comes back here. */
 export const manageHome = (k: Pick<Kit, "world" | "codes">, e: Pick<Ev, "id" | "title">): `/${string}` => `/events/${evSlug(k, e)}/manage`;
 
-/** The owner a slot on the manage page of `e` gets, on `surface`. */
 export function useManageOwner(k: Kit, e: Ev, surface: EventSurface): EventSlotOwner {
   const role = eventRole(e, k.me, k.city);
   const phase = eventPhase(e, k.now);
@@ -150,7 +144,6 @@ interface GuestMarkProps {
   readonly className?: string;
 }
 
-/** Other apps' line about one person on the manage page: one compact mark on a row or feed row, more in the detail. */
 export function GuestMark({ k, e, who, at, from, className }: GuestMarkProps): ReactNode {
   const { polis: city, id } = e;
   const owner = useMemo((): EventGuestOwner => ({ event: { city, event: id }, sub: id, who, from, at }), [city, id, who, from, at]);

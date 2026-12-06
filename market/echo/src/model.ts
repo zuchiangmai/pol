@@ -104,7 +104,6 @@ export interface EchoTurnout {
   readonly registered: number;
   readonly rate: number | null;
   readonly absent: number;
-  /** Daily cumulative pre-event sign-ups (`day` from `-14` to `0`). */
   readonly regBins: readonly { readonly day: number; readonly added: number; readonly total: number }[];
 }
 
@@ -466,7 +465,6 @@ export interface EchoPref {
   readonly intro: boolean;
 }
 
-/** A calendar event in this city that has not yet had Echo research triggered. */
 export interface EchoUntrackedEvent {
   readonly id: string;
   readonly title: string;
@@ -482,14 +480,12 @@ export interface EchoUntrackedEvent {
   readonly registered: number;
 }
 
-/** A city resident option for binding a `creator` watch to a `did:zu` identity. */
 export interface EchoResidentOption {
   readonly did: string;
   readonly handle?: string;
 }
 
 export interface Echo {
-  /** False while the local projection has not completed its first fold. */
   readonly loaded?: boolean;
   readonly city: EchoCity | null;
   readonly me: string | undefined;
@@ -497,19 +493,12 @@ export interface Echo {
   readonly steward: boolean;
   readonly aiAvailable: boolean;
   readonly echoServiceAvailable: boolean;
-  /** Started calendar events that have triggered Echo research (newest first). */
   readonly events: readonly EchoEvent[];
-  /** Triggered events hosted or joined by `me` (newest first). */
   readonly myEvents: readonly EchoEvent[];
-  /** Calendar events that have not yet triggered Echo research, available for one-step import. */
   readonly untrackedEvents: readonly EchoUntrackedEvent[];
-  /** Current city residents with optional Garden handles for binding creator watches. */
   readonly residents: readonly EchoResidentOption[];
-  /** Full per-event report map keyed by event ref (`<hostDid>~<key>`), including upcoming events for host seed setup. */
   readonly reports: ReadonlyMap<string, EchoEventReport>;
-  /** Unified flat watch summaries tagged as `event` or `creator`, sorted by recent activity. */
   readonly watches: readonly EchoWatchSummary[];
-  /** Detailed watch views keyed by watch or event ref (`<did>~<key>`). */
   readonly watchReports: ReadonlyMap<string, EchoWatchView>;
   readonly periods: Readonly<Record<EchoPeriodKey, EchoPeriodSummary>>;
   readonly categories: readonly string[];
@@ -518,7 +507,6 @@ export interface Echo {
   readonly jobs: ReadonlyMap<string, EchoJobView>;
 }
 
-/** One event's echo in a line for its recap: what the city made of it, how often it was mentioned outside, and what waits to be judged. */
 export interface EchoRecapRow {
   readonly event: string;
   readonly inCity: number;
@@ -526,7 +514,6 @@ export interface EchoRecapRow {
   readonly pending: number;
 }
 
-/** The recap lines, by event ref: only for events with echo switched on while the city runs its echo service. */
 export interface EchoRecap {
   readonly loaded: boolean;
   readonly rows: ReadonlyMap<string, EchoRecapRow>;
@@ -535,41 +522,24 @@ export interface EchoRecap {
 export interface EchoModel {
   readonly sources: { readonly echo: Source<Echo>; readonly pref: Source<EchoPref>; readonly recap: Source<EchoRecap> };
   setPref<K extends keyof EchoPref>(key: K, value: EchoPref[K]): Promise<void>;
-  /** Saves category, tags, official accounts, links, and queries for an event (host or coordinator). */
   saveSeed(event: string, seed: Partial<EchoSeed>): Promise<void>;
-  /** Creates or updates an `event` or `creator` watch (coordinator, event initiator, or bound `did:zu` creator). */
   saveWatch(input: EchoWatchInput, existingId?: string): Promise<string>;
-  /** Updates process steps and viewpoints on an event watch (coordinator or event initiator). */
   saveEventStructure(
     targetId: string,
     patch: { readonly steps?: readonly EchoProcessStep[]; readonly viewpoints?: readonly EchoViewpoint[] },
   ): Promise<void>;
-  /** Adds an external mention URL into a watch's post collection (resident for events; coordinator or bound `did:zu` creator for creators). */
   addLink(targetId: string, url: string, opts?: EchoAddLinkOptions): Promise<void>;
-  /** Confirms, rejects, marks unsure, or reassigns step/viewpoint/work for mentions of a watch (manager). */
   judge(targetId: string, keys: readonly string[], verdict: EchoVerdict, role?: EchoMentionRole, meta?: EchoJudgeMeta): Promise<void>;
-  /** Refreshes engagement snapshots for confirmed mentions of a watch via `svc.echo` (manager). */
   revisit(targetId: string): Promise<number>;
-  /** Saves confirmed external mentions into the city's `/archive` channel (manager). */
   keep(targetId: string, keys: readonly string[], hide: boolean): Promise<void>;
-  /** Saves a private recap draft on this device (manager). */
   saveNote(targetId: string, text: string): Promise<void>;
-  /** Publishes the recap note into the `/archive` channel (manager). */
   publishNote(targetId: string, title: string, text: string): Promise<void>;
-  /** Suggests multi-angle search queries via `svc.ai` (or deterministic fallback). */
   suggest(targetId: string, terms: readonly string[]): Promise<string[]>;
-  /** Starts a multi-channel discovery run for an event via `svc.echo` (coordinator). */
   listen(event: string, seed: EchoSeed, maxCalls: number): Promise<void>;
-  /** Starts a multi-channel discovery run for any `event` or `creator` watch via `svc.echo` (coordinator). */
   listenWatch(watchId: string, maxCalls: number): Promise<void>;
-  /** Cancels an active discovery run via `svc.echo` (coordinator). */
   stop(event: string): Promise<void>;
-  /** Polls active job progress for `event` from `svc.echo`. */
   pollJob(event: string): Promise<void>;
-  /** Refreshes `svc.echo` channel/provider/quota state. */
   refreshService(): Promise<void>;
-  /** Sets or clears a provider API key on `svc.echo` (coordinator). */
   setProviderKey(provider: EchoProviderId, key: string): Promise<void>;
-  /** Updates per-run and monthly call caps on `svc.echo` (coordinator). */
   saveCaps(run: number, month: number): Promise<void>;
 }

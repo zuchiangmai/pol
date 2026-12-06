@@ -5,7 +5,6 @@ interface BulletinUiState {
   draft: string;
 }
 
-/** Creates a per-registration dsh store for BulletinPage. */
 export const bulletinStore = () =>
   defineStore({
     init: (): BulletinUiState => ({ draft: "" }),
@@ -16,7 +15,6 @@ export const bulletinStore = () =>
     },
   });
 
-/** Store props injected into BulletinPage by `ctx.slots.register`. */
 export interface BulletinStoreProps {
   readonly useStore: SourceHook<BulletinUiState>;
   readonly actions: {

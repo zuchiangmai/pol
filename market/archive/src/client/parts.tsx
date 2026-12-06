@@ -54,25 +54,18 @@ export const PlusIcon = (): ReactNode => (
   </Contents>
 );
 
-/** The city's mark: its sigil (pol's cities carry no logo). */
 export const CityMark = ({ c, size }: { readonly c: ArcHere; readonly size: number }): ReactNode => (
   <Contents>
     <Sigil value={c.id} size={size} />
   </Contents>
 );
 
-/** A person's sigil, wrapped as V0.2 drew it. */
 export const PersonMark = ({ did, size }: { readonly did: string; readonly size: number }): ReactNode => (
   <Contents>
     <Sigil value={did} size={size} />
   </Contents>
 );
 
-/**
- * A block's picture by its CID; `fallback` (nothing unless given) while the device has no address for it, and when
- * its bytes cannot be drawn. A picture whose file neither this device nor the city's host has (one V0.2 did not keep)
- * never gets an address. Until `near`, the file is not asked for at all and `fallback` shows.
- */
 export function Pic({
   useFile,
   b,
@@ -92,10 +85,8 @@ export function Pic({
   return <img {...rest} src={url} onError={() => setBad(url)} />;
 }
 
-/** When, a little while ago; someone's clock a little ahead does not say 「几分钟后」. */
 export const ago = (at: number): string => fmt.ago(Math.min(at, Date.now()));
 
-/** A few facts in a row, a dot between them. The dot goes with the fact after it: a wrapped line does not end with one. */
 export function Meta({ items }: { readonly items: readonly ReactNode[] }): ReactNode {
   const shown = items.filter((x) => x !== null && x !== false && x !== undefined && x !== "").map((x, pos) => ({ pos, x }));
   return shown.map((item) => (
@@ -110,7 +101,6 @@ export function Meta({ items }: { readonly items: readonly ReactNode[] }): React
   ));
 }
 
-/** Facts, each with its name. */
 export function Kv({ rows }: { readonly rows: readonly (readonly [string, ReactNode] | null)[] }): ReactNode {
   return (
     <dl className="ar-kv">
@@ -126,7 +116,6 @@ export function Kv({ rows }: { readonly rows: readonly (readonly [string, ReactN
   );
 }
 
-/** One of a few, as 活动's 即将 / 过去 / 月历. */
 export function Seg<K extends string>({
   items,
   on,
@@ -152,7 +141,6 @@ export function Seg<K extends string>({
   );
 }
 
-/** The mark on what is not public. */
 export function Mine({ t }: { readonly t: T }): ReactNode {
   return (
     <span className="ar-mine" title={t("Private")}>
@@ -166,10 +154,6 @@ const wordsOf = (n: HTMLElement | null): string => (n?.textContent ?? "").replac
 
 type Saved = Promise<boolean | string | undefined>;
 
-/**
- * A field edited in place (V0.2's Editable): a pause in typing, Enter (one line) or leaving it saves; what came back
- * shows for a moment. The text is set from `value` when it changes elsewhere and the field is not being typed in.
- */
 export function Editable({
   as: Tag = "span",
   value,
@@ -310,10 +294,6 @@ interface Unsaid {
   readonly keep: (text: string) => void;
 }
 
-/**
- * A line to say something in: Enter sends it; a refusal shows on it for a moment. With `unsaid`, what was typed and not
- * sent is there again when the line is drawn afresh (the block page moved between the layer and a page of its own).
- */
 export function Say({
   onSay,
   unsaid,

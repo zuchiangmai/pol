@@ -33,10 +33,6 @@ function carryApps(ctx: Context, upgrade: UpgradeService, oldId: string, lines: 
   );
 }
 
-/**
- * Answers the kernel when it asks for the recovery key of the identity on this device (ctx.registration: the
- * directory lost the identity, and the two keys that made it register it again).
- */
 export function lendRecoveryKey(
   ctx: Context,
   load: () => Promise<Held | undefined>,
@@ -55,10 +51,6 @@ interface Wiring {
   readonly commit: (held: Held) => Promise<void>;
 }
 
-/**
- * The upgrade's table of steps for this page's city (packages/upgrade model.ts), given the identity side from this
- * device; undefined on a device without the upgrade's row.
- */
 export function upgradeSteps(ctx: Context, w: Wiring): UpgradeModel | undefined {
   const upgrade = ctx.get("upgrade");
   return upgrade?.model({

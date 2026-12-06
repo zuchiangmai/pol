@@ -10,7 +10,6 @@ const styled = (value: string): string =>
     .join(" ")
     .replace("flex-grow: 0; flex-shrink: 0; flex-basis: auto;", "flex: none;");
 
-/** The HTML, in the kept form. */
 export function lines(html: string): string {
   const ids = new Map<string, string>();
   const named = html

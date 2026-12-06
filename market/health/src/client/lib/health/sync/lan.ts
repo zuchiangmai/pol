@@ -26,14 +26,11 @@ export interface PeerRow {
 }
 
 export interface Live {
-  /** Why sync isn't running here: off, paused, no_account, other_tab, offline (absent: it is) */
   idle?: string;
-  /** Several messages were too far from this clock (§5.3) */
   clock_off: boolean;
   peers: PeerRow[];
 }
 
-/** The parts of RTCPeerConnection and RTCDataChannel used here (tests give stand-ins) */
 export interface Channel {
   readonly readyState: string;
   readonly bufferedAmount: number;
@@ -88,15 +85,10 @@ interface Conn {
 }
 
 export interface Lan {
-  /** Starts (again): the relay polls, hellos go out */
   start(): void;
-  /** Stops; `why` shows as the reason sync isn't running (other_tab, locked…) */
   stop(why?: string): void;
-  /** The sync settings changed (on, off, continue): starts again if it was started */
   refresh(): void;
-  /** Something changed in this device's data: idle sessions start again */
   changed(): void;
-  /** The person's answer to a device's question */
   answer(device: string, allow: boolean): Promise<void>;
   live(): Live;
   subscribe(fn: (l: Live) => void): () => void;

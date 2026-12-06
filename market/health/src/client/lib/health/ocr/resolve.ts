@@ -2,7 +2,6 @@ import { allowedUnits } from "../metrics/units.ts";
 import { dimensionless, type Index, matchRow, type Row, specimenOf, unitless } from "./loinc.ts";
 import { unitFits } from "./unit.ts";
 
-/** The catalog's LOINC terms arranged for finding a row's candidates and for checking a proposed code against the row. */
 export interface Resolver {
   index: Index;
   words: Map<string, Set<string>>;
@@ -10,7 +9,6 @@ export interface Resolver {
   family: Map<string, string[]>;
 }
 
-/** A catalog code a row may be, as a model is shown it. */
 export interface Choice {
   code: string;
   name: string;
@@ -51,7 +49,6 @@ const quantity = (property: string): string =>
 const familyKey = (t: { component: string; system: string; time: string; property: string }): string =>
   `${t.component.toLowerCase()}|${specimen(t.system)}|${t.time}|${quantity(t.property)}`;
 
-/** Builds the word index and the families of codes that measure one component in one specimen. */
 export function resolverOf(index: Index): Resolver {
   const words = new Map<string, Set<string>>();
   const family = new Map<string, string[]>();
@@ -72,10 +69,6 @@ export function resolverOf(index: Index): Resolver {
   return { index, words, idf, family };
 }
 
-/**
- * The codes a row most likely names: the lexicon's own match first, then codes sharing the rarest words of its names, those
- * the row's unit and value fit ahead of those they do not (which are kept, so the model can still name the right test).
- */
 export function candidatesFor(r: Resolver, row: Row, k = 12): string[] {
   const numeric = typeof row.v === "number";
   const score = new Map<string, number>();
@@ -95,7 +88,6 @@ export function candidatesFor(r: Resolver, row: Row, k = 12): string[] {
   return [...new Set([...(first ? [first] : []), ...ranked])].slice(0, k);
 }
 
-/** How a row's candidates are shown to a model. */
 export function choicesOf(r: Resolver, codes: readonly string[]): Choice[] {
   return codes.flatMap((code) => {
     const t = r.index.terms.get(code);
@@ -108,17 +100,6 @@ interface Settled {
   firm: boolean;
 }
 
-/**
- * The code a proposed code settles to for this row, judged on LOINC's axes rather than names: a number takes a
- * quantitative code and text an ordinal one; a code of another specimen than the row names is refused, and one of urine or
- * another body fluid for a row that names none is only a lead (not firm); a printed unit must convert to the code's
- * quantity, and a number printed with no unit takes only a code that has none; when the unit does not fit, a sibling
- * measuring the same component in the same specimen over the same time, as the same kind of quantity, by the same method
- * or with one of them naming none, is taken, and a generated code gives way to the listed sibling the unit converts to
- * when that sibling uses the same method or names none (LOINC's code for any method), or when the generated code names no
- * method and the sibling is the test's only listed code in the same LOINC class, so one test keeps one code. Null when nothing fits,
- * for the person to settle.
- */
 export function settle(r: Resolver, code: string, row: Row): Settled | null {
   const t = r.index.terms.get(code);
   if (!t) return null;

@@ -8,13 +8,11 @@ import type { LiveProps, T } from "./face.ts";
 import { slotClass } from "./lib/seats.ts";
 import { Like, More, mineOf, Quote, Tags, useWho } from "./parts.tsx";
 
-/** A view as named beside someone's words: its name and its colour slot. */
 export interface Lean {
   readonly name: string;
   readonly slot: number;
 }
 
-/** What a person does to a thought from its note: like it, answer it, and (those who moderate) the menu `items` and picking it as a repeat's original. */
 export interface NoteActs {
   readonly onLike: (on: boolean) => () => void;
   readonly onDiffer?: (() => void) | undefined;
@@ -22,7 +20,6 @@ export interface NoteActs {
   readonly items?: readonly MenuItem[];
 }
 
-/** The people `who`, as small sigils that overlap, `most` at most and then how many more. */
 export function Faces({
   who,
   most = 6,
@@ -45,10 +42,6 @@ export function Faces({
   );
 }
 
-/**
- * The foot of a note: the writer's sigil and name with their marks, then the like, 我有不同看法 (for who may answer,
- * on others' thoughts), and what those who moderate may do.
- */
 export function Foot({
   a,
   me,
@@ -137,11 +130,6 @@ function Answer({
   );
 }
 
-/**
- * One thought as a sticky note on 观点: the thought it answers when that one is not on the same wall (`quote`), its
- * words, its foot (Foot), `children` (the box to answer it), and the thoughts that answer it (`answers`), each with
- * the view its writer leans to when `leanOf` names one.
- */
 export function Note({
   a,
   quote,

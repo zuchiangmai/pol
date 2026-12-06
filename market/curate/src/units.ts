@@ -198,7 +198,6 @@ function addHistory<T>(
   return next;
 }
 
-/** Pure order-invariant `Paths` fold unit for curate's city records, eligible for OPFS pre-WASM checkpoints. */
 export function curateUnit(city: string): Unit<Paths<CurateEntry>, CurateSlice> {
   return {
     key: "curate.records",
@@ -311,7 +310,6 @@ export function curateUnit(city: string): Unit<Paths<CurateEntry>, CurateSlice> 
   };
 }
 
-/** Pure order-invariant history fold unit for curate's full review and trash audit log (`all: true`). */
 export function curateLogUnit(city: string): Unit<CurateHistoryState, CurateHistorySlice> {
   return {
     key: "curate.history",
@@ -344,7 +342,6 @@ export function curateLogUnit(city: string): Unit<CurateHistoryState, CurateHist
   };
 }
 
-/** Pure order-invariant fold unit over city `form/*` records reviewed in `curate`. */
 export function curateFormsUnit(city: string): Unit<Paths<HeldRecord>, FormsUnitView> {
   return formsUnit(city, "curate.forms");
 }

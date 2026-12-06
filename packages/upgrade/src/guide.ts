@@ -4,54 +4,30 @@ import { type NameCheck, type Preview, type Snapshot, stepOf, type UpgradeModel 
 import type { OldEntry } from "./old.ts";
 import { parseOldKey } from "./oldKey.ts";
 
-/** An old identity the person may upgrade as. */
 export interface Found {
-  /** Its V0.2 number. */
   readonly id: string;
-  /** The name V0.2 knew it by: the keyring's, else the city's. */
   readonly name?: string;
-  /** It came from an old recovery key read on this page (`readKey`), not from V0.2's keyring in this browser. */
   readonly typed?: boolean;
-  /** What the city knows of it; absent until the city has answered, and while it cannot be asked. */
   readonly preview?: Preview;
 }
 
-/** The table's snapshot, and beside it whom the person may go on as. */
 export interface GuideSnapshot extends Snapshot {
-  /**
-   * V0.2's keyring in this browser, the identity V0.2 had open first, then the one `readKey` gave; undefined until
-   * the keyring has been read.
-   */
   readonly found: readonly Found[] | undefined;
 }
 
-/**
- * What reading an old recovery key gave: the identity's number (it is in `found` from then on), or why it is not a
- * key: nothing was typed, or what was typed is not one (a character is wrong).
- */
 export type KeyRead = { readonly id: string } | { readonly refused: "empty" | "wrong" };
 
 export interface GuideApi {
-  /** The source: the same object until something changes. */
   readonly getSnapshot: () => GuideSnapshot;
   readonly subscribe: (listener: () => void) => () => void;
-  /** Reads what the person typed or pasted as their V0.2 recovery key; spaces and line breaks do not count. */
   readKey(text: string): Promise<KeyRead>;
-  /** Begins, or goes on, as one of `found` (the table's `begin`): how far it came is in the snapshot. */
   begin(id: string): Promise<void>;
-  /** Checks whether a name can be taken in the city now (the table's `checkName`). */
   checkName(name: string): Promise<NameCheck>;
-  /** Gives the name the name step asks for (the table's `setName`). */
   setName(name: string): Promise<void>;
 }
 
-/** The name the row's guide goes by: its interface plugin's key in `main` and the key of its page at /upgrade, and the plugin that provides it. */
 export const GUIDE = "upgrade";
 
-/**
- * The guide as its interface plugin is given it (src/client): the snapshot as a source, and its actions. The
- * service model.upgrade, provided by the device row while the guide is made (device.ts).
- */
 export interface GuideModel {
   readonly sources: { readonly guide: Source<GuideSnapshot> };
   readKey(text: string): Promise<KeyRead>;
@@ -66,7 +42,6 @@ declare module "cordis" {
   }
 }
 
-/** The guide in the shape its interface plugin is given. */
 export function guideModel(guide: GuideApi): GuideModel {
   return {
     sources: { guide: { getSnapshot: guide.getSnapshot, subscribe: guide.subscribe } },
@@ -83,7 +58,6 @@ interface GuideDeps {
 }
 
 export interface UpgradeGuideModel extends GuideApi {
-  /** Ends it with its row: nothing is told afterwards, and the typed key is let go. */
   stop(): void;
 }
 

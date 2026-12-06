@@ -8,50 +8,35 @@ import type { EventsActions, EventsDevice, EventsProps, NameOf } from "../src/cl
 import { EventsPage } from "../src/client/page.tsx";
 import type { Ev, EvCity, EventsFormsSnap, EventsSnap } from "../src/model.ts";
 
-/** What a test sets about the person, the city and the device. */
 export interface Setting {
-  /** The person on this device; "" for nobody. */
   readonly me: string;
   readonly events: readonly Ev[];
   readonly forms?: EventsFormsSnap;
   readonly city?: EvCity | null;
   readonly pref?: Readonly<Record<string, string>>;
-  /** What people are called; the others by the name written with them, or the end of their DID. */
   readonly names?: Readonly<Record<string, string>>;
-  /** Optional `@handle` values known on this device. */
   readonly handles?: Readonly<Record<string, string>>;
-  /** Optional known account DIDs (residents and visitors). */
   readonly known?: readonly string[];
-  /** The page's time; the clock's now when not given. */
   readonly now?: number;
   readonly actions?: Partial<EventsActions>;
   readonly device?: Partial<EventsDevice>;
   readonly useFile?: EventsProps["useFile"];
-  /** The city as the shell holds it (whether it has closed); an open city with no DID when not given. */
   readonly useCity?: EventsProps["useCity"];
   readonly renderSlot?: EventsProps["renderSlot"];
   readonly title?: string;
-  /** The apps on this device besides 活动; those pol turns on by default when not given. */
   readonly apps?: readonly string[];
 }
 
-/** The apps pol turns on by default that bring an event capability. */
 export const DEFAULT_APPS: readonly string[] = ["live", "archive", "echo"];
 const appOf = (name: string, title = name): AppEntry => ({ id: `pol/${name}`, name, title, publisher: "pol", enabled: true });
 
-/** The page as drawn, and what reached the model and the root from it. */
 export interface Drawn {
   readonly box: HTMLElement;
-  /** Each action as it reached the model: its name, then what it was given. */
   readonly asked: [string, ...unknown[]][];
-  /** Where the page asked to go (go). */
   readonly went: string[];
-  /** What the page said (toast), with `!` before a bad one. */
   readonly said: string[];
   readonly snap: Cell<EventsSnap>;
-  /** The model read an event again: the page hears of it. */
   put(e: Ev): void;
-  /** Draws the page at another address, the same face. */
   at(sub: string): Promise<void>;
   unmount(): void;
 }
@@ -59,10 +44,6 @@ export interface Drawn {
 const NO_SEEN = { since: 0, ids: {} } as const;
 const never = (): Promise<never> => new Promise<never>(() => {});
 
-/**
- * Slots as dsh draws them: each one an anchor `div[data-slot]` with `display: contents`, there even when nothing fills it,
- * so a page cannot tell an empty slot by a null.
- */
 export const anchored =
   (fill: (name: string, owner: unknown) => ReactNode): EventsProps["renderSlot"] =>
   (name: string, owner: unknown) => (
@@ -74,14 +55,9 @@ export const anchored =
 const MEDIA = "img, svg, video, audio, canvas, iframe, input, select, textarea, button";
 const drawnIn = (el: Element): boolean => !el.matches("[data-slot-error]") && (el.childNodes.length > 0 || el.matches(MEDIA));
 
-/**
- * Whether a box around other apps' places shows nothing, as events.css decides it in a browser: every child is a dsh anchor
- * holding no more than error marks and empty wrappers. happy-dom cannot evaluate that `:has` rule, so the tests ask this.
- */
 export const takesNoRoom = (el: Element | null | undefined): boolean =>
   !!el && [...el.children].every((c) => c.matches("[data-slot]") && ![...c.children].some(drawnIn));
 
-/** The snapshot the model would hand for these events. */
 export function snapOf(s: Setting): EventsSnap {
   return {
     loaded: true,
@@ -95,7 +71,6 @@ export function snapOf(s: Setting): EventsSnap {
   };
 }
 
-/** Draws 活动 at `sub` with the setting given. */
 export async function draw(sub: string, s: Setting): Promise<Drawn> {
   const box = document.createElement("div");
   document.body.append(box);

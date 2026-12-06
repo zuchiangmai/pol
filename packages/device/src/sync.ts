@@ -47,7 +47,6 @@ import { VERSION } from "./version.ts";
 
 export { covers, mayHoldRecord, type RefusedRecord, type SyncConfig, type SyncSet, type SyncStatus, setOf, setsOverlap };
 
-/** Kernel-only read-only diagnostic snapshot of a per-city SyncService instance. */
 export interface SyncInspectSnapshot {
   readonly city: string;
   readonly origin: string;

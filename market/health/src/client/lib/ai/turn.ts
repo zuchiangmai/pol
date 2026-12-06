@@ -1,6 +1,5 @@
 import type { Img } from "../health/ocr/types.ts";
 
-/** The image turned clockwise by the given number of quarter turns. */
 export function turnImg(img: Img, quarters: number): Img {
   const q = ((quarters % 4) + 4) % 4;
   if (!q) return img;

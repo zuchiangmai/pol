@@ -10,5 +10,4 @@ const SHAPE_WORDS: Readonly<Record<WidgetShape, (t: Word) => string>> = {
   row: (t) => t("Full Row"),
 };
 
-/** What a widget's shape is called where the person picks one: 小, 中, 大, 宽, 整行. */
 export const shapeWord = (shape: WidgetShape, t: Word): string => SHAPE_WORDS[shape](t);

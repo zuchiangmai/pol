@@ -24,7 +24,6 @@ function tlv(b: Uint8Array, at: number): { start: number; end: number } {
   return { start: at + 2 + n, end: at + 2 + n + len };
 }
 
-/** Parses one DER certificate; throws on anything that is not one. */
 export function parseCert(der: Uint8Array): Cert {
   const c = AsnConvert.parse(der, Certificate);
   const outer = tlv(der, 0);
@@ -52,7 +51,6 @@ export function parseCert(der: Uint8Array): Cert {
   };
 }
 
-/** PEM blocks → DER certificates, in the order written. */
 export function pemCerts(pem: string): Uint8Array[] {
   return [...pem.matchAll(/-----BEGIN CERTIFICATE-----([\s\S]+?)-----END CERTIFICATE-----/g)].map((m) =>
     Uint8Array.from(atob((m[1] ?? "").replace(/\s+/g, "")), (ch) => ch.charCodeAt(0)),
@@ -106,14 +104,12 @@ async function verifyWith(spki: Uint8Array, sigAlg: string, sig: Uint8Array, dat
   return crypto.subtle.verify({ name: "ECDSA", hash: alg.hash }, key, buf(rawEcdsa(sig, curve.size)), buf(data));
 }
 
-/** Verifies a raw (r‖s) ECDSA signature, as JWS ES384 carries it. */
 export async function verifyRawEcdsa(spki: Uint8Array, hash: string, sig: Uint8Array, data: Uint8Array): Promise<boolean> {
   const curve = curveOf(spki);
   const key = await crypto.subtle.importKey("spki", buf(spki), { name: "ECDSA", namedCurve: curve.name }, false, ["verify"]);
   return crypto.subtle.verify({ name: "ECDSA", hash }, key, buf(sig), buf(data));
 }
 
-/** Whether each certificate is signed by the next (the last by itself, or by `anchor` when given) and valid at `now`. */
 export async function chainHolds(certs: readonly Cert[], now: number, anchor?: Uint8Array): Promise<boolean> {
   if (!certs.length) return false;
   for (const [i, c] of certs.entries()) {

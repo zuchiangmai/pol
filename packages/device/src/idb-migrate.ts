@@ -7,10 +7,6 @@ const MOVED_UP_TO = "idb_moved_up_to";
 const DAY_MS = 86_400_000;
 const LOT = 2_000;
 
-/**
- * Maps an arbitrary database name (such as `pol-records:did:zu:...`) to a safe,
- * collision-free OPFS directory component containing only `[a-zA-Z0-9.-]` and `_xx` hex escapes.
- */
 export function opfsRecordSubdir(dbName: string): string {
   let out = "";
   for (let i = 0; i < dbName.length; i++) {
@@ -26,13 +22,6 @@ export function opfsRecordSubdir(dbName: string): string {
   return out === "" ? "default" : out;
 }
 
-/**
- * Deletes the OPFS directory `/pol-records/<subdir>` owned by `dbName` (used when permanently removing an account from
- * this device, and for a city's public copy no page opened for long). A worker that has the database open holds its
- * files, and the browser refuses to delete them: this waits, up to `waitMs`, for the lock its page holds
- * (`pol-opfs-lock:<name>`, opfs-db.ts), and deletes while holding it, so that no page opens it meanwhile. Best-effort
- * when OPFS is absent.
- */
 export async function purgeOpfsRecordDb(dbName: string, waitMs = 5_000): Promise<void> {
   if (typeof globalThis.navigator?.storage?.getDirectory !== "function") return;
   const remove = (): Promise<void> => removeOpfsRecordDir(dbName);
@@ -49,7 +38,6 @@ export async function purgeOpfsRecordDb(dbName: string, waitMs = 5_000): Promise
   }
 }
 
-/** Deletes the OPFS directory of `dbName`, for a caller that holds its lock already. */
 export async function removeOpfsRecordDir(dbName: string): Promise<void> {
   const getDir = globalThis.navigator?.storage?.getDirectory;
   if (typeof getDir !== "function") return;
@@ -87,7 +75,6 @@ function asBytes(val: unknown): Uint8Array | undefined {
   return undefined;
 }
 
-/** A row of IndexedDB's records as SQLite keeps it; undefined for one that does not read as a record. */
 export function normalizeLegacyRecord(raw: unknown): StoredRecord | undefined {
   if (raw === null || typeof raw !== "object") return undefined;
   const obj = raw as Record<string, unknown>;
@@ -148,36 +135,25 @@ function normalizeLegacySet(raw: unknown): StoredSet | undefined {
   };
 }
 
-/** The part of the Web Locks API the move asks of: an exclusive lock when nobody holds it. */
 export interface MoveLocks {
   request(name: string, options: { readonly ifAvailable: true }, callback: (lock: object | null) => Promise<unknown>): Promise<unknown>;
 }
 
 export interface MoveOptions {
-  /** IndexedDB in this scope; undefined where there is none, and so nothing to move. */
   readonly idb: IDBFactory | undefined;
-  /** The key ranges of that IndexedDB. */
   readonly ranges: Pick<typeof IDBKeyRange, "lowerBound"> | undefined;
   readonly locks: MoveLocks | undefined;
   readonly now: number;
-  /** Days IndexedDB is kept after the move was verified; 0 keeps it for good. */
   readonly keepDays: number;
-  /** How many records are copied in one SQLite transaction; 2,000 by default, a few MB of rows at a time. */
   readonly lot?: number | undefined;
-  /** Told how many records have been copied so far, after each lot. */
   readonly progress?: (copied: number) => void;
 }
 
 export interface Moved {
-  /** Records copied by this run of the move (zero once it was done before). */
   readonly copied: number;
-  /** Records with an unsettled delivery copied after the move, from pages that wrote to IndexedDB since. */
   readonly swept: number;
-  /** IndexedDB rows that do not read as a record: nothing reads them there either, so they are left behind. */
   readonly unread: number;
-  /** Whether the move is verified: every record of IndexedDB is in SQLite. */
   readonly done: boolean;
-  /** Whether IndexedDB was deleted by this run. */
   readonly deleted: boolean;
 }
 
@@ -229,10 +205,6 @@ async function copyMissing(core: SqliteCore, db: IDBDatabase, rows: readonly Sto
   return records.length;
 }
 
-/**
- * Moves the records of the IndexedDB database `dbName` into `core`, under the rules at the top of this file. Throws
- * when the move could not be made or verified: the caller then does not use `core`, and IndexedDB stays as it was.
- */
 export async function moveIndexedDb(core: SqliteCore, dbName: string, options: MoveOptions): Promise<Moved> {
   const movedAt = Number(core.getMeta(MOVED_AT) ?? Number.NaN);
   const { idb, ranges } = options;

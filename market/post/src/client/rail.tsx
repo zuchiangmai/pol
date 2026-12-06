@@ -36,7 +36,6 @@ const PLATFORM_LABEL: Readonly<Record<SocialPlatform, string>> = {
   farcaster: "Farcaster",
 };
 
-/** One account's state in words. */
 export function outcomeText(o: TargetOutcome, t: PostTranslate): string {
   if (o.state === "undelivered") return t("Not delivered. The schedule didn’t reach the city’s server.");
   if (o.state === "missed") return t("Time passed. The city’s server didn’t receive this schedule. Choose a new time.");

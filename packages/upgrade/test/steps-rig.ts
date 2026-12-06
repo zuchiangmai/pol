@@ -32,18 +32,14 @@ export function freePort(): Promise<number> {
 
 const HOST_ROWS = ["http", "did", "auth", "records", "sync", "blobs", "cities", "svc", "garden"];
 
-/** A device with the steps of its upgrade. */
 export interface Phone {
   readonly app: App;
   readonly store: RecordClient;
   readonly upgrade: UpgradeService;
   readonly model: UpgradeModel;
-  /** The DIDs whose genesis this device gave the directory, and the keys it was told to keep. */
   readonly submitted: string[];
   readonly kept: Held[];
-  /** The person on this device, once its keys are kept. */
   did(): string | undefined;
-  /** What the upgrade keeps on the device for itself (ctx.data), by type and key. */
   ownData(): string[];
 }
 
@@ -51,18 +47,11 @@ export interface Rig {
   readonly origin: string;
   readonly directory: string;
   readonly city: string;
-  /** Starts the city's host over the rig's data folder; `upgrade` turns the upgrade's row on. */
   host(upgrade: boolean, more?: Layer["patches"]): Promise<App>;
-  /** Boots a device. `olds` is V0.2's keyring in its browser, `lines` the V0.2 records that browser kept. */
   phone(name: string, olds?: readonly OldEntry[], lines?: readonly Line[]): Promise<Phone>;
-  /** Stops everything that was started. */
   end(): Promise<void>;
 }
 
-/**
- * The directory and the city's keys, in `dir`: KEEP (V0.2's folder), roster.json and data are the caller's to fill
- * before the host starts. `v02City` is the V0.2 city's id, for the host's upgrade row.
- */
 export async function rig(dir: string, v02City: string): Promise<Rig> {
   const apps: App[] = [];
   mkdirSync(join(dir, "data"), { recursive: true });

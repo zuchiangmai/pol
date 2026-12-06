@@ -13,7 +13,6 @@ import { linkParts } from "./lib/link.ts";
 import { cleanPoster, draftPoster, drawPoster, type Poster, posterCatalog, posterThemes } from "./lib/poster.ts";
 import { clock, speaker } from "./lib/tape.ts";
 
-/** A sheet the page is asked to open. */
 export type SheetAsk =
   | { readonly kind: "channel" }
   | { readonly kind: "addTo"; readonly ids: readonly string[] }

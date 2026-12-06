@@ -23,7 +23,6 @@ import { defaultStudioDraft } from "../../src/static-baker.ts";
 import * as data from "./data.ts";
 
 let roots: Root[] = [];
-/** Takes away what was drawn. */
 export async function unmount(): Promise<void> {
   for (const root of roots) await act(async () => root.unmount());
   roots = [];
@@ -49,7 +48,6 @@ export interface Shape {
 
 const NONE: Shown = { kind: "", off: false, hidden: null };
 
-/** The snapshot the model would hand over, over `shape`. */
 export function gardenOf(shape: Shape): Garden {
   const pub = shape.pub ?? null;
   const me: GardenView = { status: "ok", owner: data.ME, site: null, card: null, profile: {}, plots: new Map(), ...shape.mine };
@@ -90,7 +88,6 @@ export function gardenOf(shape: Shape): Garden {
   };
 }
 
-/** What the plugin hands the page, over `shape`: a model in memory, browser actions that say what they were asked. */
 export function faceOf(shape: Shape, asked: unknown[][] = []) {
   const drafts: Cell<Draft> = cell(shape.draft ?? (data.DRAFT as unknown as Draft));
   const studios: Cell<StudioDraft> = cell(shape.studio ?? defaultStudioDraft({ name: "阿达", bio: "种豆子。", now: data.AT }));
@@ -197,7 +194,6 @@ export function faceOf(shape: Shape, asked: unknown[][] = []) {
   return { face, drafts, studios, garden };
 }
 
-/** Lets what the page does a little later be done. */
 export const settle = async (): Promise<void> => {
   for (let i = 0; i < 3; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
 };
@@ -208,7 +204,6 @@ export const kit = () =>
     useFile: (cid: string) => (cid ? data.fileUrl(cid) : undefined),
   });
 
-/** 花园's page at `sub`, as its registration draws it; what the test then does to it. */
 export async function page(
   sub: string,
   shape: Shape = {},
@@ -241,7 +236,6 @@ export async function page(
   return box;
 }
 
-/** A visitor's page at /@<sub>. */
 export async function reader(sub: string, opened: Opened | Error | "never"): Promise<HTMLElement> {
   const box = document.createElement("div");
   document.body.append(box);
@@ -264,7 +258,6 @@ export const click = async (at: ParentNode, selector: string): Promise<void> => 
   await act(async () => el.click());
   await settle();
 };
-/** Clicks the button or link whose words are `text`. */
 export const press = async (at: ParentNode, text: string): Promise<void> => {
   const el = [...at.querySelectorAll<HTMLElement>("button, a")].find((x) => (x.textContent ?? "").trim() === text);
   if (!el) throw new Error(`no button ${text}`);

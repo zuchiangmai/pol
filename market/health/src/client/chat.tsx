@@ -815,8 +815,6 @@ const RESUME_MS = 12 * 3600_000;
 const msOf = (uid: string): number => Number.parseInt(uid.slice(0, 8) + uid.slice(9, 13), 16);
 const NEAR = 24;
 
-/** The AI health assistant: a conversation over the person's own records, through the verified channel. */
-
 export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: boolean; changed?: () => void }) {
   const route = sub.startsWith("chat/") ? sub.slice(5) : "";
   const listing = route === "list";

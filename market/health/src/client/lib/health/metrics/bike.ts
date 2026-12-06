@@ -1,6 +1,5 @@
 import type { CatalogRow } from "./catalog.data.ts";
 
-/** A ride on a power bike (code table v1): one session row, the ride's summary rows at its start, and one row a second */
 export const BIKE_METRICS: readonly CatalogRow[] = [
   ["x:bike/session", "Ride", "", "interval"],
   ["x:bike/distance", "Ride Distance", "m", "cumulative"],

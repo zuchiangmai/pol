@@ -4,7 +4,6 @@ import type { PublishResult } from "../model.ts";
 import type { PostTranslate } from "./rail.tsx";
 import "./results.css";
 
-/** After a send that did not reach every account: each account, whether it got the post, and why not. */
 export function SendResults({
   results,
   t,

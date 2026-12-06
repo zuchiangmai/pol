@@ -6,7 +6,6 @@ import { RowButton } from "./parts.tsx";
 
 const t = domain("health");
 
-/** The 更多 row for private AI: whether the person set a key, or the shared limit is in use. */
 export function AiRow({ deps, dbReady }: { deps: Deps; dbReady: boolean }) {
   const [state, setState] = useState<"set" | "shared" | "unset" | null>(null);
   useEffect(() => {

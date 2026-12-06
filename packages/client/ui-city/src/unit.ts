@@ -26,7 +26,6 @@ export interface CityRolesView {
 
 const EMPTY_STATE: CityRolesState = { roles: new Map(), invites: new Map(), card: undefined };
 
-/** Pure order-invariant fold unit computing a city's governance state from its local `city/role`, `city/invite`, and `pol/city` records. */
 export function cityRolesUnit(city: string, settleMs = 250): Unit<CityRolesState, CityRolesView> {
   return {
     key: "ui-city.roles",

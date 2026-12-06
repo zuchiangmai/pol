@@ -4,15 +4,10 @@ import type { Context } from "cordis";
 /** Record type for a person's self-sealed private records. */
 export const SEALED_TYPE = "me/box";
 
-/** Read, write, and watch operations over one named `me/box` slot. */
 export interface Slot {
-  /** Decrypted causal-maximal frontier versions held locally, newest first. */
   read(): Promise<ValueMap[]>;
-  /** Seals `value` (and optional encrypted `blobs`) and signs it after every known version of this slot. */
   write(value: ValueMap, blobs?: readonly BlobRef[]): Promise<void>;
-  /** Subscribes to updates affecting this slot while the caller remains loaded. */
   watch(changed: () => void): () => void;
-  /** Host refusal word for the newest local write when no newer accepted version exists. */
   refused(): Promise<string | undefined>;
 }
 
@@ -29,7 +24,6 @@ function kvOfBody(body: ValueMap | undefined): number | undefined {
   return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 1 ? raw : undefined;
 }
 
-/** Opens a named `me/box` slot bound to the calling plugin's context. */
 export function sealedSlot(ctx: Context, name: string): Slot {
   let cached: { did: string; key: string; bound: Uint8Array; legacyKey: string | undefined } | undefined;
   const place = async (): Promise<{ did: string; key: string; bound: Uint8Array; legacyKey: string | undefined } | undefined> => {

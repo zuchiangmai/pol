@@ -8,10 +8,6 @@ interface DeskUiState {
   adding: boolean;
 }
 
-/**
- * Creates the store of the home of cards, one per registration: the page the person is on, what they search the library for, and
- * whether they edit the home and have its sheet of widgets open.
- */
 export const deskStore = () =>
   defineStore({
     init: (): DeskUiState => ({ page: 0, query: "", editing: false, adding: false }),
@@ -32,7 +28,6 @@ export const deskStore = () =>
     },
   });
 
-/** Store props injected into DeskPage and WideDeskPage by `ctx.slots.register`. */
 export interface DeskStoreProps {
   readonly useStore: SourceHook<DeskUiState>;
   readonly actions: {

@@ -12,7 +12,6 @@ import "./wide.css";
 
 export { listTurns } from "./wide-keys.ts";
 
-/** The desktop's home on a computer: the home's pages of widgets, the library last, and the apps in a Dock. */
 export function WideDeskPage(props: DeskProps): ReactNode {
   return <DeskFrame {...props} Home={Shelves} wide />;
 }

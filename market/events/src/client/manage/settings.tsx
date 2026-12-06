@@ -29,7 +29,6 @@ const said = (k: Kit, out: ActionOutcome): boolean => {
   return out.ok;
 };
 
-/** The settings tab: the rules, the capabilities switched on for this event, its collaborators, copying and its lifecycle. */
 export function Settings(props: PageProps): ReactNode {
   const { k, e, m } = props;
   const { t } = k;
@@ -200,7 +199,6 @@ export function Restore({ k, e, now, run }: PageProps): ReactNode {
   );
 }
 
-/** Before the day, the host may open it now: the event turns live at once and keeps its end. */
 export function StartEarly({ k, e, m, run }: PageProps): ReactNode {
   const { t } = k;
   const [busy, go] = useBusy(run);
@@ -237,7 +235,6 @@ export function StartEarly({ k, e, m, run }: PageProps): ReactNode {
   );
 }
 
-/** On the day, the host may close it now: sign-up and check-in stop and the manage page turns to the recap. */
 export function EndEvent({ k, e, m, run }: PageProps): ReactNode {
   const { t } = k;
   const [busy, go] = useBusy(run);

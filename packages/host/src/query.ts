@@ -4,7 +4,6 @@ import { BadRequest } from "./deliver.ts";
 import type { Filter } from "./person.ts";
 import type { Storage } from "./storage.ts";
 
-/** Parsed `zu-recs` query parameters. */
 export interface Query extends Filter {
   n?: number;
   from?: string;
@@ -12,7 +11,6 @@ export interface Query extends Filter {
   frontier?: boolean;
 }
 
-/** Decoded `zu-recs` page response (`recs`, optional inline `blocks`, optional `next` cursor). */
 export interface Answer extends ValueMap {
   recs: Header[];
 }
@@ -27,7 +25,6 @@ function int(name: string, text: string): bigint {
   return n;
 }
 
-/** Parses and validates URL query parameters for `GET /.well-known/zu-recs`. */
 export function parseQuery(params: URLSearchParams): Query {
   const q: Query = {};
   const one = (name: string): string | undefined => {
@@ -83,9 +80,7 @@ function parseCursor(from: string): { at: bigint; cid: Cid } {
   }
 }
 
-/** Options bounding `query()` page size. */
 export interface QueryOptions {
-  /** The most records in one answer. Default 100. */
   maxN?: number;
 }
 
@@ -119,7 +114,6 @@ function fromCatalog(storage: Storage, q: Query, limit: number): Answer {
   return answer;
 }
 
-/** Answers `q` from `host.sqlite` in a single `LEFT JOIN bodies` range scan, opening zero extra SQLite files. */
 export function query(storage: Storage, q: Query, opts: QueryOptions = {}): Answer {
   if (q.by === undefined && q.type === undefined) throw new BadRequest("give by or type");
   storage.releaseHeldBack();

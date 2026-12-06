@@ -13,25 +13,15 @@ const CODE = /^\d{4}$/;
 const MAIL_FIELDS = ["from", "offer", "answer", "ice"];
 
 export interface Config {
-  /** An endpoint not asked about for this long is gone, in milliseconds. */
   readonly ttlMs: number;
-  /** How long a list waits for a change before it answers anyway, in milliseconds. */
   readonly waitMs: number;
-  /** Most endpoints held at once; beyond, a new card is answered 503. */
   readonly maxEndpoints: number;
-  /** Most words waiting for one endpoint; the oldest go first. */
   readonly mailPerEndpoint: number;
-  /** Most bytes of words waiting for all endpoints together; beyond, a word is answered 503. */
   readonly maxMailTotalBytes: number;
-  /** The largest card post, in bytes: a card and a code and a cell. */
   readonly maxPostBytes: number;
-  /** The largest word, in bytes. */
   readonly maxMailBytes: number;
-  /** Most devices with one topic and code on one network, who all see one another; beyond, a new card is answered 503. */
   readonly maxPerNet: number;
-  /** Most devices one answer of changes carries; the rest follow at once. */
   readonly pagePeers: number;
-  /** Most bytes of cards one answer of changes carries (a card at least). */
   readonly maxAnswerBytes: number;
 }
 
@@ -170,7 +160,6 @@ async function access(req: Request, peer: Peer, deps: NearDeps): Promise<Respons
   });
 }
 
-/** The two routes, for ctx.http. */
 export function nearRoutes(deps: NearDeps): Route[] {
   return [
     {

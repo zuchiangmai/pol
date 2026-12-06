@@ -8,12 +8,10 @@ import { createServer, type ViteDevServer } from "vite";
 import type { AppModule } from "../packages/app-kit/src/testing.ts";
 import type { FeatureMap } from "./check-features.ts";
 
-/** Minimal structural DOM container accepted by `snapshotDom` across browser and `happy-dom` nodes. */
 export interface DomRootLike {
   readonly children: Iterable<unknown>;
 }
 
-/** Interactive DOM element reference (`@e1`, `@e2`, ...) for low-token agent navigation. */
 export interface InteractiveRef {
   readonly ref: string;
   readonly tag: string;
@@ -25,7 +23,6 @@ export interface InteractiveRef {
   readonly element: HTMLElement;
 }
 
-/** Compact, token-efficient snapshot of a rendered DOM surface. */
 export interface DomSnapshot {
   readonly title: string;
   readonly headings: readonly string[];
@@ -33,7 +30,6 @@ export interface DomSnapshot {
   readonly elements: readonly InteractiveRef[];
 }
 
-/** Step command executed against an `InteractiveRef` in a `DomSnapshot`. */
 export type BrowseStep =
   | { readonly kind: "click"; readonly ref: string }
   | { readonly kind: "fill"; readonly ref: string; readonly value: string };
@@ -91,7 +87,6 @@ function labelOfElement(el: HTMLElement): string {
   return el.getAttribute("name") ?? el.className.toString().split(/\s+/)[0] ?? el.tagName.toLowerCase();
 }
 
-/** Extract a compact `@e1..@eN` snapshot from a DOM container without dumping raw HTML. */
 export function snapshotDom(container: DomRootLike, title = ""): DomSnapshot {
   const headings: string[] = [];
   const elements: InteractiveRef[] = [];
@@ -132,7 +127,6 @@ export function snapshotDom(container: DomRootLike, title = ""): DomSnapshot {
   return { title, headings, textPreview, elements };
 }
 
-/** Format a `DomSnapshot` as a compact plain-text view for agent verification logs. */
 export function formatSnapshot(snap: DomSnapshot, meta: Readonly<Record<string, string | number | boolean>> = {}): string {
   const lines: string[] = [];
   const metaPairs = Object.entries(meta).map(([k, v]) => `${k}=${String(v)}`);
@@ -157,7 +151,6 @@ export function formatSnapshot(snap: DomSnapshot, meta: Readonly<Record<string, 
   return lines.join("\n");
 }
 
-/** Execute a `click` or `fill` interaction step against a `@eN` reference in `snap`. */
 export function actOnRef(snap: DomSnapshot, step: BrowseStep): void {
   const target = snap.elements.find((e) => e.ref === step.ref);
   if (!target) {
@@ -248,7 +241,6 @@ async function settleRender(rounds = 8): Promise<void> {
   }
 }
 
-/** Options for mounting and inspecting a workshop app in headless `happy-dom`. */
 export interface InspectAppOptions {
   readonly rootDir: string;
   readonly appId: string;
@@ -258,7 +250,6 @@ export interface InspectAppOptions {
   readonly steps?: readonly BrowseStep[];
 }
 
-/** Result of inspecting a workshop app's rendered UI and disposal hygiene. */
 export interface InspectAppResult {
   readonly snapshot: DomSnapshot;
   readonly activeUnitsBeforeDispose: number;
@@ -266,7 +257,6 @@ export interface InspectAppResult {
   readonly leakedSlotsAfterDispose: number;
 }
 
-/** Mount a shipped workshop app and its React client in `happy-dom`, run optional ref steps, and return its snapshot. */
 export async function inspectWorkshopApp(options: InspectAppOptions): Promise<InspectAppResult> {
   const { rootDir, appId, role = "coordinator", offline = false, lang = "zh", steps = [] } = options;
   const appEntry = join(rootDir, `market/${appId}/src/index.ts`);

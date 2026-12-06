@@ -12,27 +12,20 @@ import { Page } from "./page.tsx";
 import { TakenScreen } from "./taken.tsx";
 import type { UpgradeWords } from "./words.ts";
 
-/** What the guide is given: the model's snapshot as a hook, its actions, a way to the shell's pages, and where it is. */
 export interface UpgradeGuideProps {
-  /** The guide's snapshot (the model's source `guide`), read through a selector. */
   readonly useGuide: SourceHook<GuideSnapshot>;
   readonly words: UpgradeWords;
   readonly readKey: GuideModel["readKey"];
   readonly begin: GuideModel["begin"];
   readonly checkName: GuideModel["checkName"];
   readonly setName: GuideModel["setName"];
-  /** Moves to one of the shell's pages, by its address. */
   readonly go: (address: string) => void;
-  /** Steps one hierarchy level up toward `fallback`. */
   readonly up?: (fallback?: string) => void;
-  /** Enters the desktop with persistent storage once the upgrade is done; falls back to `go("/")`. */
   readonly enter?: () => void;
   readonly renderFactorySlot?: MainProps<object>["renderFactorySlot"];
-  /** Where in itself the page is: "" at /upgrade, "key" at /upgrade/key. */
   readonly sub: string;
 }
 
-/** What the guide's registration hands it (index.ts): the model's source, injected translation domains, and its actions. */
 export interface GuideFace {
   readonly hooks: { readonly guide: Source<GuideSnapshot> };
   readonly words: UpgradeWords;
@@ -43,7 +36,6 @@ export interface GuideFace {
   readonly enter?: () => void;
 }
 
-/** The guide as it stands in `main`: re-renders via its registered locale without remounting on language change. */
 export function UpgradePage({
   useGuide,
   words,

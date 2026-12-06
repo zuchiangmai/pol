@@ -9,7 +9,6 @@ import { solaStore } from "../../src/client/store.ts";
 import type { SolaBoard, SolaEvent, SolaFollow, SolaLayer, SolaPicks, SolaStatus } from "../../src/model.ts";
 import * as data from "./data.ts";
 
-/** Answers a fetch of Social Layer's public interface from the made-up data; anything else cannot be reached. */
 export async function answered(url: string | URL | Request): Promise<Response> {
   const got = data.answer(String(url).replace("https://api.sola.day/api/v1", ""));
   return got === undefined
@@ -28,7 +27,6 @@ export interface Shape {
   readonly spaces?: readonly { readonly id: string; readonly name: string }[];
 }
 
-/** The layer the model would hand, over the made-up data. */
 export function layerOf(shape: Shape = {}): SolaLayer {
   const me = shape.me ?? data.ME;
   const picks = new Map<string, SolaPicks>();
@@ -55,7 +53,6 @@ export function layerOf(shape: Shape = {}): SolaLayer {
   };
 }
 
-/** The face the plugin would hand, over the made-up data; its actions note what they were asked in `asked`. */
 export function faceOf(shape: Shape = {}, board: SolaBoard = { may: true, served: true, read: null }, asked: unknown[][] = []): SolaFace {
   const note =
     (name: string, answer: unknown = undefined) =>
@@ -102,18 +99,15 @@ export function faceOf(shape: Shape = {}, board: SolaBoard = { may: true, served
 }
 
 let roots: Root[] = [];
-/** Takes away what was drawn. */
 export async function unmount(): Promise<void> {
   for (const root of roots) await act(async () => root.unmount());
   roots = [];
 }
 
-/** Lets what a part does a little later (a read of Social Layer, a sheet opened) be done. */
 export const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 25)));
 };
 
-/** Draws `C` with the standard kit, `face`'s hooks and actions and the owner's `props`, as its registration would. */
 export async function draw(
   C: FunctionComponent<never>,
   face: SolaFace,

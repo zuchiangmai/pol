@@ -4,7 +4,6 @@ import { defineStore } from "@pol/ui/helpers";
 import { useMemo, useState } from "react";
 import type { CoverFocal, Draft, FileRef, Garden, GardenModel, SiteFile, StudioDraft } from "../model.ts";
 
-/** Active left-column intent tab in the Garden Studio. */
 export type StudioTab = "home" | "write" | "style";
 
 interface GardenUiState {
@@ -113,24 +112,20 @@ export function useGardenUi(
   return { ui: local, uiActions: localActions };
 }
 
-/** A translate function, as a registration's `locale` gives one. */
 export type T = (key: string, params?: Record<string, unknown>) => string;
 
-/** A picture made small enough to keep in a page: a data: URL and its size. */
 export interface Shrunk {
   readonly src: string;
   readonly w: number;
   readonly h: number;
 }
 
-/** An SVG drawn from markup another library made (a QR code), as data React draws: a tag, its attributes, its children. */
 export interface SvgNode {
   readonly tag: string;
   readonly attrs: Readonly<Record<string, string>>;
   readonly kids: readonly SvgNode[];
 }
 
-/** What an imported file came to: the draft it holds, and what it held that 花园 could not take, by kind. */
 export interface Imported {
   readonly draft: unknown;
   readonly skipped: readonly string[];
@@ -217,7 +212,6 @@ export interface GardenFace extends Actions {
 
 export type GardenProps = MainProps<GardenFace, "garden"> & GardenStoreProps;
 
-/** A sheet or confirmation dialog the page is asked to open, and what it answers with. */
 export type SheetAsk =
   | { readonly kind: "yesNo"; readonly title: string; readonly body: string; readonly yes: string; readonly danger?: boolean }
   | { readonly kind: "card"; readonly mode?: "publish" | "share" | "static" }
@@ -228,12 +222,9 @@ export type SheetAsk =
   | { readonly kind: "video" }
   | { readonly kind: "drop"; readonly title: string; readonly below: number };
 
-/** What a sheet answers: yes or no, an address, a file, or nothing. */
 export type Answer = boolean | string | { readonly file: File } | null;
-/** Opens a sheet; resolves with its answer once it closes. */
 export type Ask = (sheet: SheetAsk) => Promise<Answer>;
 
-/** What the page's parts are given besides their own props. */
 export interface Env {
   readonly face: Omit<GardenFace, "hooks">;
   readonly g: Garden;

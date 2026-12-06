@@ -1,7 +1,6 @@
 import type { Db } from "./engine.ts";
 import { HealthDbError } from "./write.ts";
 
-/** One message of a conversation as stored: its blocks are the JSON array schema.sql describes. */
 export interface ChatRow {
   session_uid: string;
   uid: string;
@@ -9,7 +8,6 @@ export interface ChatRow {
   blocks: string;
 }
 
-/** A conversation in the list: its id, first question and when it started and last changed. */
 export interface ChatSession {
   session_uid: string;
   title: string;
@@ -18,19 +16,12 @@ export interface ChatSession {
   count: number;
 }
 
-/** Whether `schema` has the patch 001 tables (a database from before user_version 3 doesn't). */
 export const hasChat = (db: Db, schema = "main"): boolean =>
   db.all(`SELECT 1 FROM ${schema}.sqlite_schema WHERE type = 'table' AND name = 'chat_message'`).length > 0;
 
 const UUID7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const MAX_BLOCKS = 256 * 1024;
 
-/**
- * Deletes the answers that cite an erased import (its tombstone stays for good), so a report's values and passages do
- * not outlive its erasure in a conversation. A cited value whose row a newer import of the same source took over, as
- * when an entry is changed or a newer import replaces an older one, keeps its answer. Runs after erasing an import, and
- * after every merge.
- */
 export function dropCitingAnswers(db: Db): number {
   db.exec(
     `DELETE FROM chat_message WHERE role = 'assistant' AND json_valid(blocks) AND EXISTS (
@@ -46,7 +37,6 @@ export function dropCitingAnswers(db: Db): number {
 
 type Obj = Record<string, unknown>;
 
-/** A report block with its rows and text taken out, once the person has decided on it: its name, file and counts stay. */
 export function keptOnly<T extends Obj>(b: T): T {
   if (b.kept) return b;
   const got = (b.got && typeof b.got === "object" ? b.got : {}) as Obj;
@@ -64,11 +54,6 @@ const parseBlocks = (s: string): Obj[] => {
   }
 };
 
-/**
- * Takes the rows and text out of every report the person has decided on, saved or not: a saved one lives on in its
- * import, a declined one is gone. A decision names its report's message (`of`); an older one names the file (`sha`).
- * The only change ever made to a written message; runs after each write and after every merge, so devices agree.
- */
 export function dropDecidedReports(db: Db, sessionUid?: string): number {
   const where = sessionUid ? "AND session_uid = ?" : "";
   const args = sessionUid ? [sessionUid] : [];
@@ -98,7 +83,6 @@ export function dropDecidedReports(db: Db, sessionUid?: string): number {
   return changed;
 }
 
-/** Merges the attached schema's chat tables and API keys: unions, then the erasure clean-ups; the newer key wins. */
 export function mergeChat(db: Db, schema: string, maxAt: string): void {
   if (!hasChat(db, schema)) {
     dropCitingAnswers(db);
@@ -123,7 +107,6 @@ export function mergeChat(db: Db, schema: string, maxAt: string): void {
   );
 }
 
-/** Writes one message; a written message changes only when a decision takes a report's rows out of it (dropDecidedReports). */
 export function addMessage(db: Db, m: ChatRow): void {
   if (!UUID7.test(m.session_uid) || !UUID7.test(m.uid)) throw new HealthDbError("bad_uid", "chat");
   let ok = false;
@@ -141,7 +124,6 @@ export function addMessage(db: Db, m: ChatRow): void {
   });
 }
 
-/** The conversations, newest first; the title is the text of the first question. */
 export function listSessions(db: Db): ChatSession[] {
   return db
     .all<{ session_uid: string; first: string; last: string; count: number; blocks: string }>(
@@ -161,12 +143,10 @@ export function listSessions(db: Db): ChatSession[] {
     });
 }
 
-/** A conversation's messages in order. */
 export function readSession(db: Db, sessionUid: string): ChatRow[] {
   return db.all<ChatRow>("SELECT session_uid, uid, role, blocks FROM chat_message WHERE session_uid = ? ORDER BY uid", [sessionUid]);
 }
 
-/** Deletes a conversation for good: a tombstone, so a device that hasn't synced can't bring it back. */
 export function eraseSession(db: Db, sessionUid: string): void {
   if (!UUID7.test(sessionUid)) throw new HealthDbError("bad_uid", "chat");
   db.tx(() => {
@@ -175,7 +155,6 @@ export function eraseSession(db: Db, sessionUid: string): void {
   });
 }
 
-/** Deletes every conversation for good, each with a tombstone as {@link eraseSession} leaves; returns how many there were. */
 export function eraseAllSessions(db: Db): number {
   return db.tx(() => {
     const n = db.all<{ n: number }>("SELECT COUNT(DISTINCT session_uid) AS n FROM chat_message")[0]?.n ?? 0;
@@ -185,13 +164,11 @@ export function eraseAllSessions(db: Db): number {
   });
 }
 
-/** A vendor's key and model, or null when none is set (or it was removed). */
 export function readKey(db: Db, vendor: string): { key: string; model: string } | null {
   const r = db.all<{ key: string | null; model: string }>("SELECT key, model FROM api_key WHERE vendor = ?", [vendor])[0];
   return r && typeof r.key === "string" ? { key: r.key, model: r.model } : null;
 }
 
-/** Sets or removes (key null) a vendor's key at HLC `at`; a removal keeps the row as a tombstone. */
 export function writeKey(db: Db, vendor: string, key: string | null, model: string, at: bigint): void {
   if (!/^[a-z0-9-]{1,32}$/.test(vendor) || (key !== null && (!key.trim() || key.length > 512)) || model.length > 200)
     throw new HealthDbError("bad_key", vendor);

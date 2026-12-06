@@ -1,10 +1,7 @@
-/** 托盘里的一项（#489 的「添加素材」那张纸定的形状；这里按结构用，只碰下面这几样）。
- * busy、tr、ask、orig 由这里填：整理中、译的一句、要人处理、AI 换名之前的标题 */
 export type TidyItem = {
   id: string;
   kind: "image" | "video" | "file" | "link" | "text";
   title: string;
-  /** 人改过标题 */
   edited?: boolean;
   url?: string;
   site?: string;
@@ -15,7 +12,6 @@ export type TidyItem = {
   busy?: boolean;
   tr?: string;
   ask?: boolean;
-  /** 文件被 AI 换了名：原来的标题（文件名），clearTidy 换回去 */
   orig?: string;
 };
 
@@ -36,7 +32,6 @@ type TidyPayloadItem = {
 type TidyPayload = { v: 1; mode: "tidy"; polis: string; lang: string; items: TidyPayloadItem[] };
 type TidyRequest = { payload: TidyPayload; ids: Record<string, string> };
 type TidyOut = { id: string; tr?: string; generic?: true; title?: string };
-/** ids：这一次交过去的全部（有的没回什么，也算整理过了）；items：回来的 */
 export type TidyResult = { ids: string[]; items: TidyOut[] };
 
 type Sent = TidyItem & { kind: "link" | "file" };
@@ -60,7 +55,6 @@ const TIDY_KEYS = ["busy", "tr", "ask"];
 const without = <T extends object>(x: T, keys: readonly string[]): T =>
   Object.fromEntries(Object.entries(x).filter(([k]) => !keys.includes(k))) as T;
 
-/** 该交的几项：链接和文件；不交不添加的（skip）、这个去处已有的（dup）、卡片还在读取的（loading）、正在整理的（busy）、整理过的（done 里有的） */
 export function tidyTodo<T extends TidyItem>(items: readonly T[], done: ReadonlySet<string>): T[] {
   return items.filter((x) => sendable(x) && !x.skip && !x.dup && !x.loading && !x.busy && !done.has(x.id));
 }
@@ -124,8 +118,6 @@ function joinTidy(results: readonly TidyResult[]): TidyResult {
   return { ids: results.flatMap((r) => r.ids), items: results.flatMap((r) => r.items) };
 }
 
-/** 并进托盘：交过去的那几项（result.ids）先收起上一回的结果、取下「整理中」，再照这一回的填：tr 照填；generic 的标 ask
- * （人改过标题的不标）；文件换上起的名字，原来的标题记在 orig（人改过的不动）；这一回没起名的换回原来的。没交的项不动 */
 export function applyTidy<T extends TidyItem>(items: readonly T[], result: TidyResult): T[] {
   const sent = new Set(result.ids);
   const got = new Map(result.items.map((x) => [x.id, x]));
@@ -143,7 +135,6 @@ export function applyTidy<T extends TidyItem>(items: readonly T[], result: TidyR
   });
 }
 
-/** 收起来（关掉开关、按了「不公开」）：整理填的几样都去掉，AI 换过名的文件换回原来的标题（人后来改过的留着人的）。托盘回到没整理的样子 */
 export function clearTidy<T extends TidyItem>(items: readonly T[]): T[] {
   return items.map((x) => {
     if (!TIDY_KEYS.some((k) => own(x, k)) && !own(x, "orig")) return x;
@@ -152,7 +143,6 @@ export function clearTidy<T extends TidyItem>(items: readonly T[]): T[] {
   });
 }
 
-/** 标上「整理中」（交之前），或者取下（busy 是 false：没成、不交了）。别的项原样给回 */
 export function tidyBusy<T extends TidyItem>(items: readonly T[], ids: Iterable<string>, busy = true): T[] {
   const on = new Set(ids);
   return items.map((x) => (!on.has(x.id) || !!x.busy === busy ? x : busy ? { ...x, busy: true } : without(x, ["busy"])));
@@ -167,12 +157,6 @@ interface TidyAsk {
   readonly ok?: () => boolean;
 }
 
-/**
- * Hands the items to the city's design assistant, 40 at a time, a batch after another: the merged result, or null
- * when nothing came back. A batch that fails stops the ones after it. Nothing is said when it does not work: it is
- * work done in passing, not something the person pressed. pol signs no arc/ask for it (V0.2's proof): the device
- * signs who asks for the person.
- */
 export async function askTidy({ design, polis, lang, items, texts, ok = () => true }: TidyAsk): Promise<TidyResult | null> {
   try {
     const reqs = tidyPayload(items, { polis, lang, ...(texts ? { texts } : {}) });

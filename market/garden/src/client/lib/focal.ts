@@ -1,7 +1,6 @@
 import smartcrop from "smartcrop";
 import type { CoverFocal } from "../../model.ts";
 
-/** Computes a portrait-aware focal point `{ x, y }` (`0..100`) for an image `Blob` or `File` via `smartcrop`. */
 export async function detectPortraitFocal(blob: Blob): Promise<CoverFocal> {
   if (typeof Image === "undefined" || typeof URL === "undefined" || typeof document === "undefined") {
     return { x: 50, y: 38 };

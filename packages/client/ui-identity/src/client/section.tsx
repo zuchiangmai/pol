@@ -11,14 +11,11 @@ import "./section.css";
 
 const HANDLE_CHECK_MS = 300;
 
-/** Props injected into `IdentitySection` inside Settings (`hall.section`). */
 export interface SectionFace extends Net {
   readonly hooks: { readonly person: Source<Person | undefined> } & NetHooks;
   readonly recoveryKey: () => string | undefined;
   readonly confirm: (typed: string) => Promise<RecoveryCheck>;
-  /** Signs out to a clean new-user view while keeping the account in this device's keyring. */
   readonly signOut: () => Promise<string | undefined>;
-  /** Permanently removes the active account and its local stores from this device. */
   readonly removeAccount?: (force?: boolean) => Promise<string | undefined>;
   readonly copy: (text: string) => Promise<boolean>;
   readonly paste: () => Promise<string | undefined>;
@@ -31,7 +28,6 @@ export interface SectionFace extends Net {
   readonly saveHandle?: (want: string) => Promise<void>;
 }
 
-/** Slot owner passed by `app-hall` when rendering `hall.section`. */
 export interface HallSectionOwner {
   readonly section: string;
   readonly place: string;
@@ -39,14 +35,12 @@ export interface HallSectionOwner {
   readonly home?: string;
 }
 
-/** Full component props for `IdentitySection`. */
 export type SectionProps = Omit<MainProps<SectionFace, "pol-identity">, "sub" | "renderSlot"> &
   HallSectionOwner & {
     readonly renderSlot?: RenderSlotOf<"app-hall.card"> | object;
   };
 type T = SectionProps["t"];
 
-/** Renders the Identity (`身份`) section in Settings. */
 export function IdentitySection(props: SectionProps): ReactNode {
   const { usePerson, section, place, sub = "", home = "/settings/hall", t } = props;
   const person = usePerson((p) => p);

@@ -45,11 +45,8 @@ const EVENT_MAX = 600;
 const THOUGHT_MAX = 600;
 
 export interface Config {
-  /** Maximum anonymous thoughts one blind pass may submit per minute. */
   readonly sayPerMinute: number;
-  /** Maximum anonymous like toggles one blind pass may submit per minute. */
   readonly likePerMinute: number;
-  /** Maximum blind pass issuances per minute across the city. */
   readonly issuePerMinute: number;
 }
 
@@ -66,7 +63,6 @@ interface LivePassState {
   readonly issued: Record<string, string>;
 }
 
-/** Persistent store holding the city's POPRF keypair and blinded-request issuance hashes. */
 export interface BlindPassStore {
   keyPair(): { readonly secretKey: Uint8Array; readonly publicKey: Uint8Array };
   claim(event: string, resident: string, blindedDigestHex: string): "claimed" | "same" | "conflict";
@@ -90,7 +86,6 @@ function readPassState(raw: unknown): LivePassState | undefined {
   return { v: 1, sk: o.sk, pk: o.pk, issued };
 }
 
-/** Creates a file-backed `BlindPassStore` using atomic `StateFile` persistence. */
 export function fileBlindPassStore(path: string, warn?: (msg: string) => void): BlindPassStore {
   const file = new StateFile<LivePassState>(path, {
     read: readPassState,
@@ -129,7 +124,6 @@ export function fileBlindPassStore(path: string, warn?: (msg: string) => void): 
   };
 }
 
-/** Creates an in-memory `BlindPassStore` for tests. */
 export function memoryBlindPassStore(pair = blindKeyPair()): BlindPassStore {
   const issued = new Map<string, string>();
   return {
@@ -156,12 +150,6 @@ function heldOf(storage: Storage, by: string, type: string, key: string, to: str
   return { cid: top.cid, header: top.header, body: decoded as ValueMap };
 }
 
-/**
- * Whether the live room of `eventRef` is open in `city`, from the records at the event's own paths in `storage`, folded
- * by liveRoomOpen as every device folds them. `offices` gives the city's offices now and over time: the records read
- * are those of the event's creator, its named hosts, the reviewers now and everyone who was ever a coordinator, whose
- * word on an event counts when signed in office.
- */
 export function eventLiveInStorage(storage: Storage, city: string, eventRef: string, offices: Offices): boolean {
   const at = parseRef(eventRef);
   if (!at) return false;
@@ -228,7 +216,6 @@ function verifyPass(event: string, secretKey: Uint8Array, pub: Uint8Array, token
   return toMultikey(pub);
 }
 
-/** Builds the `live` blind-signature service provider for `zu-svc`. */
 export function liveProvider(opts: LiveServiceOptions): Provider {
   const now = opts.now ?? Date.now;
   const minute = new Allowance(60_000, now);

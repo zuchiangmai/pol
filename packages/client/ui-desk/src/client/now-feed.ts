@@ -11,11 +11,6 @@ const NO_NOTICES: readonly NowNotice[] = [];
 
 const EMPTY: NowFeed = { ready: false, at: 0, happenings: [], blocks: NO_BLOCKS, notices: NO_NOTICES };
 
-/**
- * Fills `feed` while 此刻 is the home drawn: the city's calendar from `domain.events`, the archive's items from
- * `domain.archive`, the newest notices from `model.bulletin`, and the minute it is now. It starts 活动, 档案馆 and 布告栏,
- * whose services these are, and keeps them started as apps come and go. Returns the stop, which leaves `feed` empty.
- */
 export function feedNow(ctx: Context, feed: Cell<NowFeed>): () => void {
   const clock = (): number => (ctx.get("clock") as { now(): number } | undefined)?.now() ?? Date.now();
   const minuteOf = (): number => Math.floor(clock() / MINUTE) * MINUTE;

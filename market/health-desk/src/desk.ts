@@ -9,7 +9,6 @@ type Ctx = AppContext<"clock" | "data" | "random">;
 const TYPS = ["health-desk", "health-pass"] as const;
 
 const bytes32: Schema<Uint8Array> = { is: (x: unknown): x is Uint8Array => x instanceof Uint8Array && x.length === 32 };
-/** The desk account's AMK, on this device only. */
 export const Accounts = local("desk/account", s.object({ amk: bytes32 }));
 const ACCOUNT_KEY = "account";
 

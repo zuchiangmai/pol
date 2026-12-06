@@ -63,7 +63,6 @@ function readStored(value: ValueMap): StoredEntry | undefined {
   return undefined;
 }
 
-/** Manages per-event POPRF blind passes encrypted in `ctx.data`, with idempotent issuance retry. */
 export class PassBox {
   private readonly data: AppData;
   private readonly random: AppRandom;
@@ -97,14 +96,12 @@ export class PassBox {
     }
   }
 
-  /** Local blind alias multikey for `(city, me, event)` if already created on this device; empty string otherwise. */
   seatOf(city: string, me: string, event: string): string {
     if (!city || !me || !event) return "";
     const entry = this.entries.get(slotKey(city, me, event));
     return entry?.ready?.seat ?? entry?.pending?.seat ?? "";
   }
 
-  /** Monotonic timestamp for anonymous like updates on `(event, thought)` so rapid toggles never collide as stale. */
   nextLikeAt(event: string, thought: string, now: number): number {
     const k = `${event}\0${thought}`;
     const prev = this.likeClocks.get(k) ?? 0;
@@ -113,7 +110,6 @@ export class PassBox {
     return next;
   }
 
-  /** Ensures a verified `ReadyPass` for `(city, me, event)` via `svc.live`, deduplicating concurrent calls. */
   async ensure(svc: LiveSvc, city: string, me: string, event: string): Promise<ReadyPass> {
     await this.hydrated;
     const slot = slotKey(city, me, event);

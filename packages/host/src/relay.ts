@@ -5,11 +5,8 @@ const ROOM_MS = 5 * 60_000;
 const MAX_MESSAGE = 64 * 1024;
 
 export interface RelayLimits {
-  /** Most rooms held at once. */
   readonly maxRooms: number;
-  /** Most bytes of messages held at once, all rooms together. */
   readonly maxBytes: number;
-  /** Most messages one client may have waiting that nobody has read yet. */
   readonly perClient: number;
 }
 
@@ -42,17 +39,14 @@ export class Relay {
     };
   }
 
-  /** The rooms held now. */
   get size(): number {
     return this.rooms.size;
   }
 
-  /** The bytes of the messages held now. */
   get bytes(): number {
     return this.held;
   }
 
-  /** Posts the room's one message: "taken" when it has one already; "full" when the host holds too much; "yours" when this client has too many unread. */
   put(id: string, message: Uint8Array, client = ""): PutResult {
     this.sweep();
     const had = this.rooms.get(id);
@@ -73,7 +67,6 @@ export class Relay {
     return "put";
   }
 
-  /** The room's message, once it is there. Asking opens the room ("A room comes into being with the first request for it"). */
   get(id: string): Uint8Array | undefined {
     this.sweep();
     const r = this.rooms.get(id) ?? this.open(id);
@@ -191,11 +184,6 @@ function clientKey(text: string): string | undefined {
     .join(":");
 }
 
-/**
- * Who a request comes from, for the relay's limits: the direct peer's address, or, when that is a proxy on this
- * machine or its network, the last address the proxies named in X-Forwarded-For that is not one of theirs. Entries
- * further left are the client's own to write, and are not read.
- */
 export function clientOf(direct: string, forwarded: string | null): string {
   const peer = clientKey(direct);
   if (peer !== "inside" || !forwarded) return peer ?? "";
@@ -220,7 +208,6 @@ function noStoreProblem(status: number, message: string): Response {
   });
 }
 
-/** zu-relay/<room>, for a request from `direct` (the address that connected to the host). */
 export async function answerRelay(req: Request, rest: string, r: Relay | undefined, direct = ""): Promise<Response> {
   if (!r || !isRoom(rest)) return noStoreProblem(404, "no such room");
   if (req.method === "GET" && openedInBrowser(req)) {
@@ -242,7 +229,6 @@ export async function answerRelay(req: Request, rest: string, r: Relay | undefin
   });
 }
 
-/** zu-relay/ as an endpoint of createHandler, which does not say who connected: every request is one client. */
 export const relay: Endpoint<Pick<HandlerOptions, "relay">> = {
   path: "zu-relay/",
   methods: ["GET", "POST"],

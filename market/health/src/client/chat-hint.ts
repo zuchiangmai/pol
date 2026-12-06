@@ -2,10 +2,6 @@ const TYPE_MS = 110;
 const HOLD_MS = 3_000;
 const GAP_MS = 500;
 
-/**
- * The example question typed into the empty compose box `ms` after it started: each line is typed a character at a
- * time, stays whole for HOLD_MS, is cleared, and after a short gap the next one starts, round and round.
- */
 export function hintAt(lines: readonly string[], ms: number): string {
   const chars = lines.map((l) => [...l]);
   const spans = chars.map((c) => c.length * TYPE_MS + HOLD_MS + GAP_MS);

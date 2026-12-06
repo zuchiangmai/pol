@@ -113,7 +113,6 @@ async function probeVideoElement(file: Blob, type: string): Promise<Omit<ReadVid
   }
 }
 
-/** Validates a short video file (<= 50 MB, MP4/MOV/WebM), checks its container header, and extracts dimensions, duration, and a poster frame when supported. */
 export async function readVideo(file: File): Promise<ReadVideo> {
   const type = videoType(file);
   if (!type) throw new Error("Only images, videos, PDF and PPTX are supported.");

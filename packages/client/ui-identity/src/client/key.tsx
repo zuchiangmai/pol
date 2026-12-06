@@ -9,22 +9,14 @@ export interface KeyFace extends Chrome {
   readonly hooks: {
     readonly person: Source<Person | undefined>;
     readonly ready: Source<boolean>;
-    /** Opened by the upgrade for the did:zu it made: the key is new, and the old version's is no longer used. */
     readonly upgraded: Source<boolean>;
-    /** Opened by 新建身份 for the identity it made: the third of its four parts, and 入城 after it. */
     readonly joining: Source<boolean>;
   };
-  /** The recovery key as the person saves it; undefined when this device does not keep it. */
   readonly recoveryKey: () => string | undefined;
-  /** Checks the key brought back; on a match it is kept (person.ts confirm). */
   readonly confirm: (typed: string) => Promise<RecoveryCheck>;
-  /** Once it is shown kept, or when there is nothing to keep: back where the person came from. */
   readonly done: () => void;
-  /** Copies `text`; false when the browser would not. */
   readonly copy: (text: string) => Promise<boolean>;
-  /** What the clipboard holds; undefined when the browser does not say. */
   readonly paste: () => Promise<string | undefined>;
-  /** The 恢复单: made, kept and read back. */
   readonly sheet: SheetTools;
 }
 

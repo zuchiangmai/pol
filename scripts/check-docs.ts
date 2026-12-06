@@ -1,7 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, normalize, relative } from "node:path";
 
-/** Structured diagnostic emitted by `checkDocs`. */
 export interface DocProblem {
   readonly rule: "claude-pointer" | "doc-link" | "doc-path" | "tombstone-term" | "doc-set-sync";
   readonly file: string;
@@ -167,7 +166,6 @@ function pathExistsInRepo(root: string, candidate: string): boolean {
   return false;
 }
 
-/** Validates documentation links, inline repo paths, retired tombstone terms, and gate/skill set parity under `root`. */
 export function checkDocs(root: string): DocProblem[] {
   const problems: DocProblem[] = [];
 

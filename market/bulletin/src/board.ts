@@ -20,10 +20,8 @@ export type { NoticeBody } from "./records.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "domain.events">;
 
-/** The viewer's day around `now`, in a zone `zone` minutes ahead of UTC. */
 export const dayOf = dayBounds;
 
-/** The text the board shows for a notice: the title, when it has one, on a line above the text. */
 export function textOf(body: NoticeBody): string {
   return [body.title ?? "", body.text].filter((part) => part.trim() !== "").join("\n");
 }

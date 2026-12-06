@@ -14,7 +14,6 @@ import { type SessionRecord, verifyUpstream } from "./upstream.ts";
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-/** Why a channel could not be set up: the network, or a named stage whose checks failed. */
 export class ChannelError extends Error {
   readonly code: "network" | "gateway" | "custody" | "upstream";
   readonly checks: Check[];
@@ -33,7 +32,6 @@ interface Pinned {
   checks: Check[];
 }
 
-/** A verified, end-to-end encrypted channel to the Phala gateway, pinned to independently verified model nodes. */
 export interface Channel {
   at: number;
   model: string;
@@ -82,10 +80,6 @@ function custodyInput(report: AttestationReport): Parameters<typeof custody>[0] 
   };
 }
 
-/**
- * Why a gateway stage did not pass: the network when its only shortfalls are checks that could not run or services
- * that could not be reached (Intel's certificate service for id-1, Base RPC for id-5d), the stage itself otherwise.
- */
 export function stageError(stage: "gateway" | "custody", checks: readonly Check[], line: string): ChannelError {
   const bad = checks.filter((c) => c.status === "fail" || c.status === "skip");
   const unreached = (c: Check) => c.status === "skip" || (c.id === "id-1" && UNREACHED.test(c.detail ?? ""));
@@ -94,7 +88,6 @@ export function stageError(stage: "gateway" | "custody", checks: readonly Check[
   return new ChannelError(stage, line, [...checks]);
 }
 
-/** The phala model nodes of one model that pass verification, and, when none do, what was found and why each was left out. */
 export async function nodesFor(
   model: string,
   fetchImpl: Fetch,
@@ -155,10 +148,6 @@ export async function nodesFor(
   return { pinned, refused, why };
 }
 
-/**
- * The first of the models, in order, with model nodes that pass verification. A model whose nodes can't be reached is
- * passed over like one whose nodes fail; the error is the network only when no model could be reached.
- */
 export async function firstModel(
   models: readonly string[],
   nodes: (model: string) => ReturnType<typeof nodesFor>,
@@ -195,12 +184,6 @@ export async function firstModel(
   return found;
 }
 
-/**
- * Sets up the channel before any personal data is sent: verifies the gateway's TDX quote, keyset binding, expiry and
- * code (id-1–4), its key custody and on-chain authorization (id-5), binds the channel to its E2EE v2.1 key (id-6), then
- * takes the first of the models, in order, with phala model nodes that pass verification on their own evidence, and pins
- * those nodes. When no model has one, the error says for each model what the session list held and why each node failed.
- */
 export async function establish(
   o: { fetch?: Fetch; now?: () => number; models?: readonly string[]; onStep?: (s: Step) => void } = {},
 ): Promise<Channel> {

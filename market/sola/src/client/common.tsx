@@ -3,7 +3,6 @@ import { type ReactNode, useState } from "react";
 import type { SolaBind, SolaEvent, SolaLayer, SolaPicks, SolaRule, SolaStatus } from "../model.ts";
 import type { T } from "./face.ts";
 
-/** Social Layer's mark: a dark square, its colour the text's (no logo of theirs). */
 export function Mark({ size = 20 }: { readonly size?: number }): ReactNode {
   return (
     <span style={{ display: "contents" }}>
@@ -16,7 +15,6 @@ export function Mark({ size = 20 }: { readonly size?: number }): ReactNode {
   );
 }
 
-/** The arrow of a link that leaves for Social Layer. */
 export function Open(): ReactNode {
   return (
     <span style={{ display: "contents" }}>
@@ -40,15 +38,12 @@ export function Open(): ReactNode {
 const NO_RULE: SolaRule = { rec: "", policy: "auto", kind: "other", venues: {}, names: {} };
 const NO_PICKS: SolaPicks = { host: null, city: null, venue: null, kind: null, pending: false };
 
-/** Whether the layer was read for the city `cid`. */
 export const here = (l: SolaLayer, cid: string | undefined): boolean => cid !== undefined && l.city !== null && l.city.id === cid;
 export const bindOf = (l: SolaLayer, cid: string | undefined): SolaBind | null => (here(l, cid) ? l.bind : null);
 export const ruleOf = (l: SolaLayer, cid: string | undefined): SolaRule => (here(l, cid) ? l.rule : NO_RULE);
 export const statusAt = (l: SolaLayer, cid: string | undefined): SolaStatus | null => (here(l, cid) ? l.status : null);
 export const picksOf = (l: SolaLayer, e: SolaEvent): SolaPicks => l.picks.get(e.id) ?? NO_PICKS;
-/** Whether the person may review in `cid`: a coordinator or a curator. */
 export const reviews = (l: SolaLayer, cid: string | undefined): boolean => here(l, cid) && l.reviewer;
-/** Whether the person is a coordinator of `cid`. */
 export const manages = (l: SolaLayer, cid: string | undefined): boolean => here(l, cid) && l.coordinator;
 function httpsOnly(url: string | undefined): string {
   if (!url) return "";
@@ -73,7 +68,6 @@ function blockedBy(e: SolaEvent, t: T): readonly string[] {
   return out;
 }
 
-/** Where an event stands on Social Layer, as a tag says it. */
 export interface Standing {
   readonly key: string;
   readonly label: string;
@@ -84,10 +78,6 @@ export interface Standing {
   readonly sent?: boolean;
 }
 
-/**
- * Where an event stands on Social Layer: what was sent says it; one not sent is worked out from the records
- * (waiting for review, the host or the city keeps it, queued). Null for one that does not go there at all.
- */
 export function statusOf(l: SolaLayer, e: SolaEvent | undefined, t: T): Standing | null {
   return standingOf(
     { bind: bindOf(l, e?.polis), status: statusAt(l, e?.polis), rule: ruleOf(l, e?.polis), picks: e ? picksOf(l, e) : NO_PICKS },
@@ -103,7 +93,6 @@ interface StandingParts {
   readonly picks: SolaPicks;
 }
 
-/** The parts statusOf reads for event `sub` in layer `l`, as selectors; each returns a reference the layer keeps while it does not change. */
 export const standingParts = {
   bind: (l: SolaLayer, sub: string): SolaBind | null => bindOf(l, l.events.get(sub)?.polis),
   status: (l: SolaLayer, sub: string): SolaStatus | null => statusAt(l, l.events.get(sub)?.polis),
@@ -111,7 +100,6 @@ export const standingParts = {
   picks: (l: SolaLayer, sub: string): SolaPicks => l.picks.get(sub) ?? NO_PICKS,
 } as const;
 
-/** statusOf over parts picked one by one (standingParts). */
 export function standingOf(parts: StandingParts, e: SolaEvent | undefined, t: T): Standing | null {
   if (!e?.polis || e.src || e.scope !== "public" || !parts.bind) return null;
   const x = parts.status?.events[e.id];
@@ -148,7 +136,6 @@ export function standingOf(parts: StandingParts, e: SolaEvent | undefined, t: T)
   return { key: "queued", label: t("Queued"), cls: "soft" };
 }
 
-/** A button's work: one at a time; what it throws is said at the foot of the page. */
 export function useRun(
   toast: (text: string, bad?: boolean) => void,
 ): readonly [(fn: () => Promise<unknown>) => () => Promise<void>, boolean] {
@@ -167,5 +154,4 @@ export function useRun(
   return [run, busy] as const;
 }
 
-/** What an action threw, as the person reads it (the plugin said it in their words). */
 export const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));

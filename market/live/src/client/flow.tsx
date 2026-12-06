@@ -14,17 +14,6 @@ const AHEAD = "0px 0px 600px 0px";
 const calm = (): boolean => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const jump = (node: HTMLElement | null): void => node?.scrollIntoView({ block: "start", behavior: calm() ? "auto" : "smooth" });
 
-/**
- * The room's timeline: everyone's thoughts newest first, or only the person's own, or (for those who moderate) the
- * hidden ones. Who may write writes at its head, once they have read the room's primer there if they have not yet
- * written or liked in it; who may not is told why there. While the person is at the head new
- * thoughts arrive on top; once they have read down, others' new ones wait, counted on a pill that shows them and takes
- * the person back up, so what they read does not move. Twenty show at first, the earlier ones twenty at a time as the
- * person nears the foot, or presses the button there. A reply quotes the thought it answers; the quote (or 观点, by the
- * store's aim) brings that thought into view, loading down to it and back on everyone's thoughts where it must. Those
- * who moderate mark a thought off the point, or a repeat of another they then pick on the timeline, from its menu; a
- * marked one keeps its place.
- */
 export function Flow(props: RoomProps): ReactNode {
   const { e, room, useLive, useNow, useCity, useName, useStore, actions, like, hide, restore, toast, t } = props;
   const me = useLive((l) => l.me);

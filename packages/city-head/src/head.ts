@@ -1,66 +1,46 @@
 import type { IconType } from "@pol/contract/logo";
 import { homeTitle } from "@pol/contract/routes";
 
-/** What of the city's card (pol/city, packages/host cities.ts) the head is made from. */
 export interface Card {
   readonly name: string;
-  /** What follows the name on the home page's title; absent or empty, nothing does. */
   readonly tagline?: string;
   readonly about?: string;
-  /** Off the public list; absent, the city is listed. */
   readonly listed?: false;
 }
 
-/** The city's logo where the host serves it. */
 export interface Logo {
-  /** Its address on the site, such as /.well-known/pol-head/logo?v=0123456789abcdef. */
   readonly path: string;
-  /** Its media type when a search engine takes it as a site's icon (@pol/contract/logo); undefined when it does not. */
   readonly icon: IconType | undefined;
 }
 
-/** Where the page is, and what this deployment says of search engines. */
 export interface Place {
-  /** The site's origin, such as https://zuchiangmai.com; undefined when the host is not told it. */
   readonly site: string | undefined;
-  /** The path the page was asked at, without its query, such as "/" or "/@logan"; undefined when nobody said. */
   readonly path: string | undefined;
-  /** The city's logo; undefined when the card has none. */
   readonly logo: Logo | undefined;
-  /** Off search engines whatever the card says. */
   readonly noindex: boolean;
 }
 
-/** What goes into the built page's head. */
 export interface Head {
-  /** The page's title; undefined leaves the built page's own. */
   readonly title: string | undefined;
-  /** Elements added to the head, each whole. */
   readonly tags: readonly string[];
-  /** Where the page's icon link points, and the picture's type; undefined leaves the built page's icon. */
   readonly icon: { readonly href: string; readonly type: IconType } | undefined;
-  /** Whether search engines may index the page. */
   readonly indexed: boolean;
 }
 
 const ESCAPES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 
-/** Text made safe for HTML or XML, in an element or in a quoted attribute. */
 export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
 }
 
-/** A JSON-LD block's text: JSON, with every "<" written as the six characters \u003c, so that nothing in it can close the script. */
 export function jsonLd(value: object): string {
   return JSON.stringify(value).replace(/</g, "\\u003c");
 }
 
-/** Whether search engines may index the site: the card is listed and the deployment does not say noindex. */
 export function isIndexed(card: Card | undefined, noindex: boolean): boolean {
   return card?.listed !== false && !noindex;
 }
 
-/** The origin of a site address (the cities row's `endpoint`), or undefined when there is none or it is no URL. */
 export function siteOf(endpoint: string | undefined): string | undefined {
   if (endpoint === undefined) return undefined;
   try {
@@ -74,22 +54,16 @@ export function siteOf(endpoint: string | undefined): string | undefined {
 const FRAMEABLE_STANDALONE_PATH = /^\/health(?:\/|$)/;
 const DOT_OR_ENCODED_SLASH = /(?:^|\/)\.\.?(?:\/|$)|%(?:2e|2f|5c)/i;
 
-/** Whether `path` omits anti-framing response headers so its standalone shell gate can offer opening in a browser tab. */
 export function allowsFraming(path: string | undefined): boolean {
   return path !== undefined && FRAMEABLE_STANDALONE_PATH.test(path) && !DOT_OR_ENCODED_SLASH.test(path);
 }
 
-/**
- * The path of the address the page was asked at, from what nginx passes (X-Original-URI, its $request_uri): up to
- * the query. Undefined when nothing was passed, or when it is not a path of printable ASCII, as a request line is.
- */
 export function pathOf(uri: string | null): string | undefined {
   if (uri === null || !/^\/[!-~]*$/.test(uri)) return undefined;
   const end = uri.search(/[?#]/);
   return end === -1 ? uri : uri.slice(0, end);
 }
 
-/** The head of the city's page, from its card and where the page is. */
 export function headOf(card: Card | undefined, place: Place): Head {
   const name = card?.name.trim() ?? "";
   const tagline = name === "" ? "" : (card?.tagline?.trim() ?? "");
@@ -150,16 +124,10 @@ function withIcon(page: string, icon: NonNullable<Head["icon"]>): string {
   return page;
 }
 
-/** Whether a page has a head to fill: the plugin refuses a page without one when it loads. */
 export function hasHead(page: string): boolean {
   return HEAD_END.test(page);
 }
 
-/**
- * The built page with its head filled: the title of the head replaced, and the tags right after it (or, with no
- * title, before </head>), each on a line of its own; with an icon, the head's icon link pointing to it. Nothing else
- * of the page changes; a page with no </head> is given back as it is.
- */
 export function fillPage(built: string, head: Head): string {
   const page = head.icon === undefined ? built : withIcon(built, head.icon);
   const end = HEAD_END.exec(page);
@@ -175,14 +143,12 @@ export function fillPage(built: string, head: Head): string {
   return page.slice(0, title.index) + element + lines + page.slice(title.index + title[0].length);
 }
 
-/** /robots.txt: everything may be fetched (a page kept from crawlers is a noindex never read), and the sitemap. */
 export function robotsTxt(site: string | undefined, indexed: boolean): string {
   const lines = ["User-agent: *", "Allow: /"];
   if (indexed && site !== undefined) lines.push("", `Sitemap: ${site}/sitemap.xml`);
   return `${lines.join("\n")}\n`;
 }
 
-/** /sitemap.xml: the city's home page, or no address at all when the site is off search engines. */
 export function sitemapXml(site: string | undefined, indexed: boolean): string {
   const urls = indexed && site !== undefined ? [`${site}/`] : [];
   return [
@@ -196,7 +162,6 @@ export function sitemapXml(site: string | undefined, indexed: boolean): string {
 
 const LOGO = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
 
-/** The picture a card's logo holds, its media type and bytes; undefined when it is not one a card takes. */
 export function logoOf(dataUrl: string): { readonly type: string; readonly bytes: Uint8Array<ArrayBuffer> } | undefined {
   const match = LOGO.exec(dataUrl);
   if (match === null || match[1] === undefined || match[2] === undefined) return undefined;

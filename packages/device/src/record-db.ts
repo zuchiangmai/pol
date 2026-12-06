@@ -2,13 +2,10 @@ import type { Source } from "@pol/contract/source";
 import { asHeader, Cid, DRISL, decode, type Header, type NegentropyItem } from "@pol/zu";
 import { type MultiTabCoordEnv, mayKeepOpfs, type OpfsEnv, OpfsRecordDb } from "./opfs-db.ts";
 
-/** Maximum inline body payload bytes carried in one cross-tab `DeltaEnvelope` or `deltaSince` batch. */
 export const DELTA_INLINE_BODY_CAP_BYTES = 256 * 1024;
 
-/** Maximum inline record count carried in one cross-tab `DeltaEnvelope` or `deltaSince` batch. */
 export const DELTA_INLINE_RECORD_CAP = 128;
 
-/** Compact cross-tab write delta carried over `watchChannel`. */
 export interface DeltaEnvelope {
   readonly kind: "delta";
   readonly dbEpoch: string;
@@ -23,7 +20,6 @@ export interface DeltaEnvelope {
   readonly truncated?: true;
 }
 
-/** Result of `deltaSince(fromSeq)` for self-healing follower sequence gaps. */
 export interface DeltaSinceResult {
   readonly dbEpoch: string;
   readonly currentSeq: number;
@@ -36,7 +32,6 @@ export interface DeltaSinceResult {
   readonly truncated?: true;
 }
 
-/** Disposable materialized projection snapshot stored in `views._unit_snapshots`. */
 export interface UnitSnapshotRow {
   readonly unitId: string;
   readonly fingerprint: string;
@@ -48,7 +43,6 @@ export interface UnitSnapshotRow {
   readonly payload: Uint8Array;
 }
 
-/** Lightweight metadata returned by the SQLite core after a mutating write. */
 export interface MutationReceipt {
   readonly dbEpoch: string;
   readonly seqFrom: number;
@@ -60,41 +54,25 @@ export interface MutationReceipt {
   readonly truncated?: true;
 }
 
-/** A record header as kept. `cid` is its key. */
 export interface StoredRecord {
   readonly cid: string;
-  /** The DRISL bytes that were signed. */
   readonly header: Uint8Array;
-  /**
-   * Only for a record written on this device: "pending" until the host has
-   * kept it, then gone; "refused:<word>" when the host would not keep it.
-   */
   readonly delivery?: string;
-  /** When it was put in the queue for the host, for the order of delivery. */
   readonly queued?: number;
-  /** What the header says, kept beside its bytes: who signed it, */
   readonly by: string;
   readonly type: string;
   readonly key: string;
-  /** the city it is written to ("" for none), */
   readonly to: string;
   readonly at: number | bigint;
-  /** and the CID of its body ("" for a removal). */
   readonly body: string;
 }
 
-/** What a header says, as it is kept beside the header's bytes. */
 export type Columns = Pick<StoredRecord, "by" | "type" | "key" | "to" | "at" | "body">;
 
 export function columnsOf(header: Header): Columns {
   return { by: header.by, type: header.type, key: header.key, to: header.to ?? "", at: header.at, body: header.body?.toString() ?? "" };
 }
 
-/**
- * A part of the records, named by what every record of one path shares (its signer, type and key), so that a part
- * holds each of its paths whole. A `type` that ends in "/*" names every type under that prefix. With nothing named
- * it is every record.
- */
 export interface Slice {
   readonly by?: string;
   readonly type?: string;
@@ -103,7 +81,6 @@ export interface Slice {
 
 const prefixOf = (type: string): string | undefined => (type.endsWith("/*") ? type.slice(0, -1) : undefined);
 
-/** Whether a kept record is in a part. */
 export function inSlice(part: Slice, row: Pick<StoredRecord, "by" | "type" | "key">): boolean {
   if (part.by !== undefined && row.by !== part.by) return false;
   if (part.key !== undefined && row.key !== part.key) return false;
@@ -112,7 +89,6 @@ export function inSlice(part: Slice, row: Pick<StoredRecord, "by" | "type" | "ke
   return prefix === undefined ? row.type === part.type : row.type.startsWith(prefix);
 }
 
-/** A set of records read from the host in full, or begun to, named as a query names it. */
 export interface StoredSet {
   readonly id: string;
   readonly by?: string;
@@ -120,32 +96,18 @@ export interface StoredSet {
   readonly type?: string;
   readonly since?: number;
   readonly until?: number;
-  /** When this device and the host last agreed on it, in milliseconds; with `from`, when its reading last kept a page. */
   readonly syncedAt: number;
-  /**
-   * A first reading that has not reached the set's end: the cursor of its
-   * next page (`next` of zu-recs). The set is not read yet; its reading goes
-   * on from here.
-   */
   readonly from?: string;
-  /** When a query on this device last read from the set, in milliseconds; absent for a set kept before it was told. */
   readonly usedAt?: number;
 }
 
-/** What keeping a batch of records changes: all of it is kept, or none of it. */
 export interface StoredBatch {
   readonly records: readonly StoredRecord[];
-  /** The bodies to keep, each under its CID. */
   readonly bodies: readonly (readonly [cid: string, bytes: Uint8Array])[];
-  /** The CIDs of the bodies to discard. */
   readonly dropped: readonly string[];
 }
 
 export interface RecordDb {
-  /**
-   * What the store reads when it opens: the CID of every record kept, every set, and the records written here
-   * whose delivery is not settled (waiting for the host, or refused by it). Not the records themselves.
-   */
   open(): Promise<{
     ids: string[];
     sets: StoredSet[];
@@ -154,36 +116,21 @@ export interface RecordDb {
     seq?: number;
     nextHeldBackAt?: number | undefined;
   }>;
-  /** The records of these parts, each read from the index that holds it together, in one reading. */
   slices(parts: readonly Slice[]): Promise<StoredRecord[]>;
-  /** The records one signer signed with an `at` not before this one: the latest of theirs, and those dated ahead. */
   since(by: string, at: number): Promise<StoredRecord[]>;
-  /** The records with these CIDs that are kept. */
   records(cids: readonly string[]): Promise<StoredRecord[]>;
-  /** For each of these bodies, the CIDs of the kept records that name it. */
   naming(bodies: readonly string[]): Promise<Map<string, string[]>>;
   putRecord(record: StoredRecord, nowMs?: number): Promise<void>;
-  /**
-   * Keeps the headers and bodies of a batch and discards the bodies it drops, as one change: it resolves once all
-   * of it is kept, and when it rejects none of it is.
-   */
   putAll(batch: StoredBatch, nowMs?: number): Promise<void>;
   deleteRecord(cid: string, nowMs?: number): Promise<void>;
-  /** One header, for a record another page of this device has just kept. */
   record(cid: string): Promise<StoredRecord | undefined>;
   putBody(cid: string, bytes: Uint8Array): Promise<void>;
   body(cid: string): Promise<Uint8Array | undefined>;
-  /** Several bodies read together in a single transaction. */
   getBodies(cids: readonly string[]): Promise<Map<string, Uint8Array>>;
-  /** Which of these bodies are kept, without reading their bytes. */
   bodiesHeld(cids: readonly string[]): Promise<Set<string>>;
   deleteBody(cid: string): Promise<void>;
   putSet(set: StoredSet): Promise<void>;
   deleteSet(id: string): Promise<void>;
-  /**
-   * Tells of records that another page on this device kept or dropped: those of one batch together, a single
-   * record alone, or a compact `DeltaEnvelope`. Returns the way to stop.
-   */
   watch(changed: (cids: readonly string[], removed?: ReadonlyMap<string, StoredRecord>, delta?: DeltaEnvelope) => void): () => void;
   close(): void;
 }
@@ -248,18 +195,11 @@ export interface PurgeForeignResult {
   readonly deletedSetIds: readonly string[];
 }
 
-/** Matured future-dated records released into `current`, plus the next remaining release timestamp if any. */
 export interface HeldBackRelease {
   readonly released: readonly StoredRecord[];
   readonly nextReleaseAt: number | undefined;
 }
 
-/**
- * A `RecordDb` (SQLite in Node or OPFS WASM SQLite in the browser) that maintains
- * its own materialized `current` B-tree and answers paginated range queries,
- * Negentropy item scans, CID existence checks, and cache eviction directly on
- * disk so `RecordClient` opens with zero full-table scans and constant heap.
- */
 export interface PagedRecordDb extends RecordDb {
   readonly paged: true;
   hasSync?(cid: string): boolean;
@@ -276,10 +216,6 @@ export interface PagedRecordDb extends RecordDb {
   nextHeldBackReleaseAt(): Promise<number | undefined>;
   releaseHeldBack(nowMs: number): Promise<HeldBackRelease>;
   purgeForeign(cityDid: string, keepAuthorDid: string, nowMs?: number): Promise<PurgeForeignResult>;
-  /**
-   * Deletes the records that are in one of the `idle` sets and in none of the `kept` ones, signed by someone other
-   * than `keepAuthorDid` and settled (no `delivery`), with the bodies no record names any more.
-   */
   forgetSets(idle: readonly SetFilter[], kept: readonly SetFilter[], keepAuthorDid: string, nowMs?: number): Promise<PurgeForeignResult>;
   deltaSince?(fromSeq: number): Promise<DeltaSinceResult>;
   lastReceipt?(): MutationReceipt | undefined;
@@ -292,7 +228,6 @@ export interface PagedRecordDb extends RecordDb {
   readonly coordEnv?: MultiTabCoordEnv;
 }
 
-/** What names a set's records (StoredSet without its bookkeeping). */
 export type SetFilter = Pick<StoredSet, "by" | "to" | "type" | "since" | "until">;
 
 export function isPagedRecordDb(db: RecordDb): db is PagedRecordDb {
@@ -393,10 +328,6 @@ const INDEXES: readonly (readonly [name: string, keyPath: string | string[]])[] 
   [BY_TIME, ["by", "at"]],
 ];
 
-/**
- * What a kept header says, read from its bytes: for a record kept before the database held it beside them. Nothing
- * for bytes that do not read as a header, or are not the bytes their CID names.
- */
 export function readColumns(cid: string, header: Uint8Array): Columns | undefined {
   try {
     const read = asHeader(decode(header));
@@ -449,13 +380,6 @@ function done<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
-/**
- * IndexedDB, one database per name. Pages of the same origin share it; each
- * tells the others which records it kept or dropped over a BroadcastChannel,
- * so that two open tabs show the same records. A single record is told as its
- * CID, the records of a batch as one list of theirs.
- */
-/** The Web Lock a page of this release holds, shared, while it keeps records in IndexedDB under `name`. */
 export const idbLockName = (name: string): string => `pol-idb:${name}`;
 
 export class IndexedDb implements RecordDb {
@@ -635,37 +559,21 @@ export class IndexedDb implements RecordDb {
   }
 }
 
-/** Where a device's records are kept: what `chooseRecordDb` settled on. */
 export type Backend = "opfs" | "indexeddb" | "memory" | "given";
 
 export interface Chosen {
   readonly db: RecordDb;
   readonly backend: Backend;
-  /** Why OPFS SQLite was not used, when it was tried and failed. */
   readonly fellBack?: string;
 }
 
 export interface ChooseOptions {
-  /** How long OPFS SQLite may take to open, without a word of progress, before IndexedDB is used instead. */
   readonly startMs: number;
-  /** Days IndexedDB is kept after its records were moved to OPFS SQLite. */
   readonly keepIndexedDbDays: number;
-  /** The browser's parts for OPFS, for a test. */
   readonly opfs?: OpfsEnv;
-  /** IndexedDB, for a test; `typeof indexedDB` decides when it is left out. */
   readonly indexedDb?: ((name: string) => RecordDb) | undefined;
 }
 
-/**
- * Opens the device's `RecordDb` for `keep`:
- * - `"memory"`: ephemeral in-memory store (visitor mode and unit tests).
- * - `"opfs"`: OPFS WASM SQLite in a worker; fails when the browser cannot keep it.
- * - `"indexeddb"`: IndexedDB.
- * - `"auto"`: OPFS SQLite where the browser's workers can keep it, else IndexedDB, else memory. Whether a worker can
- *   is known only by starting one (`createSyncAccessHandle` is not exposed to the page), so this starts it, and
- *   falls back to IndexedDB when it says it cannot, or cannot open or move the records (idb-migrate.ts), or does not
- *   answer within `startMs` of its last progress. IndexedDB still holds everything then: nothing is lost.
- */
 export async function chooseRecordDb(keep: string, name: string, options: ChooseOptions): Promise<Chosen> {
   const indexed = (): RecordDb | undefined =>
     options.indexedDb?.(name) ?? (typeof indexedDB === "undefined" ? undefined : new IndexedDb(name));

@@ -9,7 +9,6 @@ import type { PoapModel, PoapSnap } from "../model.ts";
 import { type EventBadge, eventBadgeOf, holderOf, runsEvent } from "./event.ts";
 import "./poap.css";
 
-/** What poap's contributions on an event's pages are handed: what it read, and the ways to act. */
 export interface PoapEventFace {
   readonly hooks: { readonly poap: Source<PoapSnap> };
   readonly claim: PoapModel["claim"];
@@ -139,10 +138,6 @@ function AttendeeClaim({ badge, claim, toast, t }: { readonly badge: EventBadge 
   );
 }
 
-/**
- * The keepsake in the event's strip: on the day's live page, the code and the claimed count for those who run the event;
- * on the public page from the day on, the attendee's claim or the badge they hold. Nothing when POAP is off or unset.
- */
 export function PoapStrip({ sub, role, phase, surface, usePoap, claim, toast, t }: StripProps): ReactNode {
   const badge = usePoap((s) => eventBadgeOf(s, sub));
   if (!badge) return null;
@@ -166,10 +161,6 @@ function GuestMark({ sub, who, usePoap, t }: Pick<GuestProps, "sub" | "who" | "u
   );
 }
 
-/**
- * Whether a guest holds the keepsake, for those who manage it: in the guest detail with revoking and granting; on a
- * roster row or a live feed line one read-only mark for a holder, and nothing for anyone else.
- */
 export function PoapGuest(props: GuestProps): ReactNode {
   if ((props.at ?? "detail") !== "detail") return <GuestMark sub={props.sub} who={props.who} usePoap={props.usePoap} t={props.t} />;
   return <GuestDetail {...props} />;

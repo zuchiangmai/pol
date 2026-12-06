@@ -5,7 +5,6 @@ import type { SolaPageProps } from "./face.ts";
 import { useGroup } from "./parts.tsx";
 import { GroupSheet, UnbindSheet } from "./sheets.tsx";
 
-/** Owner props passed by Embassy's `/embassy/channels` page into `embassy.channels`. */
 export interface EmbassyChannelsOwner {
   readonly city?: string;
   readonly base?: string;
@@ -15,7 +14,6 @@ type Sheet = { readonly kind: "group"; readonly account: SolaAccount | null; rea
 
 const shortAddress = (addr: string): string => (addr.length > 12 ? `${addr.slice(0, 6)}…${addr.slice(-4)}` : addr);
 
-/** Social Layer account and target group binding card rendered inside Embassy's `/embassy/channels` page. */
 export function EmbassyChannels(props: SolaPageProps & EmbassyChannelsOwner): ReactNode {
   const { sub, useLayer, useCity, group, connectWallet, copy, origin, toast, t } = props;
   const cid = props.city || sub;

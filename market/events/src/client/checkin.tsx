@@ -239,7 +239,6 @@ function Door({ k, e, run }: PageProps): ReactNode {
   );
 }
 
-/** Attendee self check-in screen opened by scanning the event's venue QR code. */
 export function SelfCheckinPage({ k, e, m, run }: PageProps): ReactNode {
   const { t } = k;
   const code = k.a.query("k");

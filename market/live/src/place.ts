@@ -2,12 +2,9 @@ import { type Placed, type SeatKey, type Thought, UNDECIDED, type View, type Vie
 
 export const tailOf = (id: string): string => id.slice(-8);
 
-/** Newest first. */
 export const byNew = (a: Thought, b: Thought): number => b.at - a.at || (a.id < b.id ? 1 : -1);
-/** Oldest first. */
 export const byTime = (a: Thought, b: Thought): number => a.at - b.at || (a.id < b.id ? -1 : 1);
 
-/** Resolves full ids and legacy aliases, using signing time and id to break collisions. */
 export function resolveThoughts<T extends { readonly id: string; readonly at: number }>(
   says: Iterable<T>,
   alias: (x: T) => string = (x) => tailOf(x.id),
@@ -35,21 +32,18 @@ export function thoughtIds(resolve: (ref: string) => { readonly id: string } | u
 
 const PRIMER = 3;
 
-/** The room's primer for `me` (Room.primer): `thoughts` are all of the room's, hidden or not; `open` those not hidden. */
 export function primerOf(thoughts: readonly Thought[], open: readonly Thought[], me: string, seat = ""): Thought[] {
   const mine = (who: string): boolean => who !== "" && (who === me || who === seat);
   if (me === "" || thoughts.some((x) => x.mine === true || mine(x.by) || [...x.likes].some(mine))) return [];
   return [...open].sort((a, b) => b.ups - a.ups || byNew(a, b)).slice(0, PRIMER);
 }
 
-/** The views from left to right on the seats: the first leftmost, the second rightmost, the rest between. */
 export function seatOrder<T extends { readonly id: number }>(views: readonly T[]): T[] {
   const v = [...views].sort((a, b) => a.id - b.id);
   const [first, second, ...rest] = v;
   return first === undefined || second === undefined ? v : [first, ...rest, second];
 }
 
-/** The open thoughts a view rests on, none marked, most liked first, then the earlier. */
 export function thoughtsOf(says: Iterable<Thought>, v: View): Thought[] {
   const resolve = resolveThoughts(says);
   return [...new Set(v.of.map(resolve))]
@@ -57,11 +51,6 @@ export function thoughtsOf(says: Iterable<Thought>, v: View): Thought[] {
     .sort((a, b) => b.ups - a.ups || a.at - b.at || (a.id < b.id ? -1 : 1));
 }
 
-/**
- * The thought the room agrees on; null when hidden, marked, missing, there is no summary, or those who back it
- * (backers) sit in fewer than two views (`of`, by person; in one view when the summary has one): what one view alone
- * backs is not what all agree on.
- */
 export function agreed(says: readonly Thought[], view: ViewDoc | null, of: ReadonlyMap<string, number>): Thought | null {
   if (!view?.agree) return null;
   const x = resolveThoughts(says)(view.agree);
@@ -78,7 +67,6 @@ const POKE_MIN = 3;
 const POKE_GAP = 20_000;
 const LOOK_GAP = 60_000;
 
-/** What the city's AI last said: off, idle, busy ("" not asked); how many thoughts it counts; how many its summary rests on; how many of those it no longer counts. */
 export interface Heard {
   readonly state: string;
   readonly seen: number | null;
@@ -86,7 +74,6 @@ export interface Heard {
   readonly gone: number;
 }
 
-/** When the city was last poked and last asked; at the last poke, how many thoughts were out and which the summary named that this device lacks. */
 export interface Asked {
   readonly post: number;
   readonly ask: number;
@@ -94,14 +81,12 @@ export interface Asked {
   readonly miss: string;
 }
 
-/** How many new thoughts wait to be summarised; only while the city says idle. */
 export function pendingOf(heard: Heard, n: number | null = heard.n): number {
   if (heard.state !== "idle" || heard.seen === null) return 0;
   if (n === null) return heard.seen >= POKE_MIN ? heard.seen : 0;
   return Math.max(0, heard.seen - n);
 }
 
-/** The thoughts a summary rests on that this device does not see, sorted. */
 export function missingOf(view: ViewDoc | null, says: Iterable<Thought>): string[] {
   if (!view) return [];
   const resolve = resolveThoughts(says);
@@ -110,7 +95,6 @@ export function missingOf(view: ViewDoc | null, says: Iterable<Thought>): string
   return [...named].filter((k) => resolve(k)?.state !== "open").sort();
 }
 
-/** Whether to poke the city's AI ("post"), only fetch ("get"), or neither (""), now. */
 export function nextAsk(
   heard: Heard,
   mine: { readonly count: number; readonly miss: string },
@@ -127,11 +111,6 @@ export function nextAsk(
   return now - asked.ask >= LOOK_GAP ? "get" : "";
 }
 
-/**
- * Who backs each thought, by its id: those who liked it or a repeat of it, and the writers of it and of its repeats
- * whose thoughts count as their own (`own`), each person once. Hidden thoughts back nothing; a repeat backs the
- * thought it repeats, not itself.
- */
 export function backers(says: Iterable<Thought>): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   for (const x of says) {
@@ -148,15 +127,6 @@ export function backers(says: Iterable<Thought>): Map<string, Set<string>> {
   return out;
 }
 
-/**
- * Which view each person leans to, how many each has, and the blocks of seats
- * from left to right. A person leans by the thoughts they wrote that count as theirs (`own`): the view most of them
- * are in, likes breaking a tie; one who wrote none in a view leans by the thoughts they liked, most wins. A tie left,
- * or none, is undecided. One marked off the point leans nowhere; a repeat leans with the
- * thought it repeats, whatever the summary said of it, and one who backs a thought and its repeats counts once for
- * it (backers). The seats are as many as were there or as took part, whichever is more. `me`: the person's keys, their
- * DID and their blind seat in this room.
- */
 export function place(
   says: Iterable<Thought>,
   view: ViewDoc | null,

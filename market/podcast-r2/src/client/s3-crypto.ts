@@ -34,10 +34,6 @@ async function importAesKey(keyHex: string): Promise<CryptoKey> {
   return globalThis.crypto.subtle.importKey("raw", copy.buffer, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
 }
 
-/**
- * Encrypts a `Uint8Array` or `Blob` in `chunkSize` (default `4 MiB`) slices so
- * multi-hundred-MB raw stems never spike mobile browser memory.
- */
 export async function encryptVaultBytes(plain: Uint8Array, keyHex: string, chunkSize = VAULT_CHUNK_BYTES): Promise<Uint8Array> {
   const key = await importAesKey(keyHex);
   const fileId = new Uint8Array(16);
@@ -82,7 +78,6 @@ export async function encryptVaultBytes(plain: Uint8Array, keyHex: string, chunk
   return out;
 }
 
-/** Decrypts a single chunk `chunkIndex` in O(1) without decrypting preceding chunks. */
 export async function decryptVaultSingleChunk(
   encrypted: Uint8Array,
   keyHex: string,
@@ -115,7 +110,6 @@ export async function decryptVaultSingleChunk(
   return new Uint8Array(plainBuf);
 }
 
-/** Decrypts a full chunked vault payload, verifying final-chunk truncation integrity. */
 export async function decryptVaultBytes(encrypted: Uint8Array, keyHex: string, plainChunkSize = VAULT_CHUNK_BYTES): Promise<Uint8Array> {
   if (encrypted.byteLength < 24 + IV_BYTES + TAG_BYTES) throw new Error("The encrypted backup is incomplete.");
   const stride = IV_BYTES + plainChunkSize + TAG_BYTES;
@@ -163,7 +157,6 @@ function encodeS3Path(objectKey: string): string {
     .join("/");
 }
 
-/** Signs an S3 / Cloudflare R2 `PUT` request using AWS Signature Version 4. */
 export async function signS3PutRequest(options: {
   readonly config: R2BucketConfig;
   readonly objectKey: string;
@@ -230,7 +223,6 @@ export async function putR2Object(options: {
   }
 }
 
-/** Notifies Podcast Index Hub (keyless GET `pubnotify`) so Apple / Xiaoyuzhou / directories refresh. */
 export async function pingPodcastIndex(feedUrl: string, fetcher: typeof fetch = globalThis.fetch): Promise<boolean> {
   try {
     const res = await fetcher(`https://api.podcastindex.org/api/1.0/hub/pubnotify?url=${encodeURIComponent(feedUrl)}`);

@@ -5,10 +5,8 @@ import { DoneHead, enter, type Row, Rows, Stages, stageNames, WhoCard } from "./
 import { type Chrome, cityName, IdentityPage } from "./page.tsx";
 import { standingWord } from "./receive.tsx";
 
-/** How the person stands in the city (the passport's word): none while it cannot be read. */
 export type Standing = "none" | "visitor" | "waiting" | "resident";
 
-/** An unused invitation held on this device for the city being joined. */
 export interface HeldCityInvite {
   readonly city: string;
   readonly inviter: string;
@@ -22,13 +20,9 @@ export interface JoinFace extends Chrome {
     readonly heldInvite: Source<HeldCityInvite | null>;
     readonly admitMode: Source<"open" | "manual">;
   };
-  /** Signs a join (the passport's 申请加入), with an optional self-introduction; resolves to how the person stands then. */
   readonly ask: (note?: string) => Promise<Standing>;
-  /** Claims a held invitation for this city, admitting the person immediately. */
   readonly claimHeld?: () => Promise<Standing>;
-  /** The page an invitation is taken on (the passport). */
   readonly invite: string;
-  /** Where 进入桌面 leads: the page 新建身份 was opened from, else the desktop. */
   readonly leave: (address?: string) => void;
 }
 
@@ -160,7 +154,6 @@ function Ask({ ask, claimHeld, invite, go, useCity, useLink, useHeldInvite, useA
   );
 }
 
-/** 欢迎: what 新建身份 came to. */
 export function DonePage(props: JoinProps): ReactNode {
   const { usePerson, useStanding, useCity, leave, usePanelInfo, renderFactorySlot, back, t } = props;
   const person = usePerson((p) => p);

@@ -12,7 +12,6 @@ import { PLOT_SANDBOX } from "./studio.tsx";
 import "./read.css";
 import "./themes.css";
 
-/** What the visitor's page is handed: who holds a name, what they published, and optional exhibition stroll state. */
 export interface ReadFace {
   readonly hooks?: {
     readonly garden: Source<Garden>;
@@ -21,7 +20,6 @@ export interface ReadFace {
   readonly open: GardenModel["open"];
   readonly leaveStroll?: () => void;
   readonly versionParam?: () => string;
-  /** Shows another address in place of this one, the same entry in history: where a person's page by their DID leads. */
   readonly replace?: (address: string) => void;
 }
 

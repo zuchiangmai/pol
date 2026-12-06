@@ -196,7 +196,6 @@ const SECTIONS_BODY = (readColor: string): string => `
     </section>
     {{/hasEvents}}`;
 
-/** Five foundational pure-static design directions for instant creation and offline style switching. */
 export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
   {
     id: "letter",
@@ -564,12 +563,10 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
   },
 ];
 
-/** Resolves a foundational style by id, defaulting to `letter`. */
 export function styleById(id: string): FoundationStyle {
   return FOUNDATION_STYLES.find((s) => s.id === id) ?? (FOUNDATION_STYLES[0] as FoundationStyle);
 }
 
-/** Normalizes an article URL slug into lowercase ASCII kebab-case. */
 export function normalizeSlug(raw: string, fallback: string): string {
   const cleaned = raw
     .toLowerCase()
@@ -579,7 +576,6 @@ export function normalizeSlug(raw: string, fallback: string): string {
   return cleaned || fallback;
 }
 
-/** Creates an initial `StudioDraft` seeded with the resident's profile name and bio. */
 export function defaultStudioDraft(seed: { readonly name?: string; readonly bio?: string; readonly now: number }): StudioDraft {
   const st = styleById("letter");
   const name = seed.name?.trim() || "我的花园";
@@ -628,7 +624,6 @@ export function defaultStudioDraft(seed: { readonly name?: string; readonly bio?
 
 const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
 
-/** Hydrates and validates a persisted `garden/studio` map from `ctx.data`, returning `null` if absent or malformed. */
 export function studioFrom(raw: unknown): StudioDraft | null {
   if (!isObj(raw) || raw.v !== 1 || typeof raw.homeTemplate !== "string" || typeof raw.postTemplate !== "string") return null;
   const st = styleById(typeof raw.styleId === "string" ? raw.styleId : "letter");
@@ -765,7 +760,6 @@ interface StaticValidation {
   readonly issues: readonly string[];
 }
 
-/** Validates and cleans static HTML via `ultrahtml`, stripping external scripts/stylesheets, unsafe schemes, and inline event attributes. */
 export function validateStaticHtml(html: string): StaticValidation {
   const issues: string[] = [];
   const ast = parse(html);
@@ -961,7 +955,6 @@ interface BakedStaticSite {
   readonly coverSnap: CoverSnap;
 }
 
-/** Bakes a `StudioDraft` + folded hosted events + links into pure static `/index.html` and `/<slug>/index.html` files. */
 export function bakeStaticSite(
   studio: StudioDraft,
   hostedEvents: readonly HostedEventItem[],
@@ -1079,7 +1072,6 @@ export function bakeStaticSite(
   return { homeHtml, articleHtmlBySlug, files, coverSnap };
 }
 
-/** Applies an inline preview text edit (`bind` or `editId`) immutably onto `StudioDraft`. */
 export function applyStudioTextEdit(
   studio: StudioDraft,
   edit: { readonly bind?: string; readonly editId?: string; readonly value: string },
@@ -1134,7 +1126,6 @@ export function applyStudioTextEdit(
   return studio;
 }
 
-/** Builds the system prompt instructing `svc.ai` to craft bespoke static Mustache templates for the author. */
 export function buildStudioAiMessages(
   studio: StudioDraft,
   input: { readonly prompt: string; readonly inspireDna?: string; readonly materialsText?: string },
@@ -1167,7 +1158,6 @@ export function buildStudioAiMessages(
   ];
 }
 
-/** Parses the JSON response from `svc.ai` (supporting fenced markdown JSON blocks) into validated static templates. */
 export function parseStudioAiResponse(rawText: string): {
   readonly styleLabel: string;
   readonly styleDna: string;

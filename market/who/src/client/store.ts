@@ -1,7 +1,6 @@
 import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 
-/** Which people the list shows. */
 export type WhoFilter = "all" | "residents" | "seats" | "old";
 
 interface WhoUiState {
@@ -9,7 +8,6 @@ interface WhoUiState {
   query: string;
 }
 
-/** Creates a per-registration dsh store for WhoPage: the filter and the search, kept while the person moves between people. */
 export const whoStore = () =>
   defineStore({
     init: (): WhoUiState => ({ filter: "all", query: "" }),
@@ -23,7 +21,6 @@ export const whoStore = () =>
     },
   });
 
-/** Store props injected into WhoPage by `ctx.slots.register`. */
 export interface WhoStoreProps {
   readonly useStore: SourceHook<WhoUiState>;
   readonly actions: {

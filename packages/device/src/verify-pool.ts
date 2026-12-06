@@ -1,20 +1,13 @@
 import { type Cid, encode, type Header, type Value, verifyRecord } from "@pol/zu";
 import { stretch } from "./turns.ts";
 
-/** What the checks before the keys found: nothing (`undefined`), or why the record fails. */
 export type PreVerdict = string | undefined;
 
-/** The checks of `verifyRecord` that come before the signer's keys are read. */
 export async function preCheck(header: Value, dev: boolean): Promise<PreVerdict> {
   const verdict = await verifyRecord(header, { isKeyOf: () => true, dev });
   return verdict.ok ? undefined : `${verdict.invalid}: ${verdict.detail}`;
 }
 
-/**
- * The checks of `verifyRecord` after the signature, in its order: `pub` is a Zu signing key of `by` at `at`, and `at`
- * is after the `at` of every record `prev` lists that is known. Undefined when they pass, else why not. Throws what
- * `isKeyOf` throws (a ResolveError when the keys cannot be read now).
- */
 export async function afterSignature(
   h: Header,
   isKeyOf: (by: string, pub: string, at: number | bigint) => boolean | Promise<boolean>,
@@ -31,13 +24,11 @@ export async function afterSignature(
 export interface VerifyRequest {
   readonly id: number;
   readonly dev: boolean;
-  /** Each header as its DRISL bytes. */
   readonly headers: readonly Uint8Array[];
 }
 
 export interface VerifyResponse {
   readonly id: number;
-  /** For each header, in order: null when it passed, else why it failed. */
   readonly verdicts: readonly (string | null)[];
 }
 
@@ -49,12 +40,9 @@ export interface VerifyWorkerLike {
 }
 
 export interface VerifyPoolOptions {
-  /** How many workers at most; 0 checks on this thread. Never more than the device's cores less one. */
   readonly size: number;
   readonly dev: boolean;
-  /** Makes one worker; the browser's by default. Throwing means none can be had. */
   readonly createWorker?: (() => VerifyWorkerLike) | undefined;
-  /** How many cores the device has, for a test; `navigator.hardwareConcurrency` by default. */
   readonly cores?: number | undefined;
 }
 
@@ -78,7 +66,6 @@ export class VerifyPool {
   private workers: Running[] | undefined;
   private inline: boolean;
   private nextId = 1;
-  /** How many records were checked in a worker, for a test and for a measurement. */
   offThread = 0;
 
   constructor(options: VerifyPoolOptions) {
@@ -89,7 +76,6 @@ export class VerifyPool {
     this.inline = this.size === 0 || (options.createWorker === undefined && typeof Worker !== "function");
   }
 
-  /** The checks before the keys, for each header in order. Never rejects for want of a worker. */
   async check(headers: readonly Header[]): Promise<PreVerdict[]> {
     if (this.inline || headers.length < SMALL) return this.here(headers);
     const bytes: (Uint8Array | undefined)[] = headers.map((h) => {

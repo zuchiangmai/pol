@@ -3,7 +3,6 @@ import type { Channel, Lan, Rtc } from "./lan.ts";
 
 const LOCK = "health-lan-sync";
 
-/** The relay (§5.1): unauthenticated, like the link relay; a rid names nothing the backend can tie to an account */
 export function relayOf(net: Pick<Net, "fetch" | "base">) {
   return {
     async post(rid: string, ct: string): Promise<void> {
@@ -57,7 +56,6 @@ function wrapChannel(dc: RTCDataChannel): Channel {
   };
 }
 
-/** Host candidates only: no STUN or TURN (§5.4) */
 export const browserRtc = (): Rtc => {
   const pc = new RTCPeerConnection({ iceServers: [] });
   return {
@@ -92,10 +90,6 @@ export const browserRtc = (): Rtc => {
   };
 };
 
-/**
- * Runs `lan` while the database is open, the page is visible and this tab holds the `health-lan-sync` Web Lock (a
- * second tab says so and waits). Returns a stop.
- */
 export function runLan(d: {
   lan: Lan;
   ready(): boolean;

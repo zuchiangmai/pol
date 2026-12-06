@@ -38,6 +38,5 @@ export const failText = (code: Failure, ai?: AiFailCode): string => {
   }
 };
 
-/** Why the model could not name a saved report's rows, which then wait for the person on the review page. */
 export const unnamedText = (ai: AiFailCode): string =>
   t("AI couldn't match the results to indicators; confirm them on the review page: {why}", { why: failLabel(ai) });

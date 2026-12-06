@@ -3,11 +3,6 @@ import type { EpisodeDraft } from "../model.ts";
 import { integratedLufs, master, resampleMono, truePeakDb } from "./audio.ts";
 import { decodeSound, encodeEpisode } from "./media.ts";
 
-/**
- * The rate the episode is mixed and written at. 32 kHz keeps an hour of two
- * tracks within a phone's memory while the whole of each file is decoded at
- * once; it becomes 44.1 kHz when files are kept and decoded in parts.
- */
 export const RATE = 32_000;
 
 const JOIN_FADE_MS = 4;
@@ -135,10 +130,6 @@ export async function renderEpisode(
   };
 }
 
-/**
- * The file for a rendered episode in the draft's format, with its title and cover when the draft asks for them and
- * its chapters when it asks and the format holds them (M4A's chapters are not written yet).
- */
 export function fileOf(
   draft: EpisodeDraft,
   r: Rendered,

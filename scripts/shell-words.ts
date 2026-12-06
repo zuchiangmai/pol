@@ -1,7 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
-/** Where the shell and the plugins that came with pol say things. */
 export const SOURCES = [
   "apps/web/src",
   "packages/app-passport/src",
@@ -46,7 +45,6 @@ function files(dir: string): string[] {
 const STRING = String.raw`"((?:[^"\\]|\\.)*)"`;
 const unquote = (s: string): string => JSON.parse(`"${s}"`) as string;
 
-/** Every sentence said through a domain's t under these folders of the repository, with its context. */
 export function shellWords(root: string, sources: readonly string[] = SOURCES): Said[] {
   const paths = sources.flatMap((dir) => files(join(root, dir)));
   const strings = new Map<string, string>();

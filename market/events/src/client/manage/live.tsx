@@ -16,10 +16,6 @@ import { GuestMark, manageHome, Panel, useManageOwner, useSnap } from "./ui.tsx"
 
 const RECENT = 5;
 
-/**
- * The day of the event: check-in progress, the venue code, the strip of what is switched on, more tools and the newest
- * arrivals; before the day it offers to start now, and on the day to end it.
- */
 export function Live(props: PageProps): ReactNode {
   const { k, e, m } = props;
   const { t } = k;

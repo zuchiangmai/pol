@@ -8,13 +8,11 @@ import { given } from "./given.ts";
 import { scopeHost } from "./host.ts";
 import { surfaceClass, type Tone } from "./tone.ts";
 
-/** What the open menu of an element is handed by `ContextMenu`. */
 export interface ContextMenuPopupProps {
   readonly at: MenuPoint;
   readonly entries: readonly ContextMenuEntry[];
   readonly className?: string | undefined;
   readonly tone?: Tone | undefined;
-  /** The element the menu belongs to, which has the focus back once the menu closes. */
   readonly owner: RefObject<HTMLElement | null>;
   readonly onClose: () => void;
 }
@@ -25,10 +23,6 @@ const later = (run: () => void): void => {
 
 const keyOf = (entry: ContextMenuEntry | undefined): string => (entry === undefined || entry.kind === "separator" ? "" : entry.label);
 
-/**
- * The open menu of an element, standing at the point `at` it was asked for: its entries, a checked choice among
- * options, and lines between groups. What is chosen runs once the menu has closed, so a dialog it opens keeps the focus.
- */
 export function ContextMenuPopup({ at, entries, className, tone, owner, onClose }: ContextMenuPopupProps): ReactNode {
   const host = scopeHost() ?? document.body;
   return (

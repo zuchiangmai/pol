@@ -21,7 +21,6 @@ const zoneOk = (tz: string): boolean => {
   }
 };
 
-/** When an event starts: its day and time in its own zone, and the zone when the device's differs then. */
 export const whenOf = (e: Pick<SolaBoardEvent, "start" | "tz">): string => {
   const tz = zoneOk(e.tz) ? e.tz : "";
   const w = wall(e.start, tz);

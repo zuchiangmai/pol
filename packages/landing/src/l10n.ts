@@ -142,17 +142,8 @@ const CHINESE: readonly (readonly [src: string, ctx: string, hans: string, hant:
 const dictOf = (lang: string, at: 2 | 3): LandingDict =>
   Object.fromEntries(CHINESE.map((row): [string, DictEntry] => [hashId(row[0], row[1]), [row[at], lang]]));
 
-/**
- * The words the landing carries itself, for a device with none cached yet (a first visit). Its sources are English,
- * said as they are to a person who never picked a language; Chinese is carried so a Chinese browser's first frame is
- * in Chinese.
- */
 export const BOOT_DICTS: BootDicts = { "zh-Hans": dictOf("zh-Hans", 2), "zh-Hant": dictOf("zh-Hant", 3) };
 
-/**
- * The city's name the page came with. The host fills the page's head from the city's card, its name in og:site_name
- * (@pol/city-head, zumind 0173); that title is the city's, so the landing leaves it. A head not filled has none.
- */
 export function siteNameOf(doc: Document): string | undefined {
   const name = doc.querySelector('meta[property="og:site_name"]')?.getAttribute("content")?.trim();
   return name ? name : undefined;

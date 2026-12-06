@@ -40,7 +40,6 @@ export function nodeDb(file = ":memory:"): NodeDb {
   };
 }
 
-/** 建好 schema 的新库。 */
 export function freshDb(file = ":memory:"): NodeDb {
   const db = nodeDb(file);
   createSchema(db);

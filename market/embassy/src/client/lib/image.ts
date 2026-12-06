@@ -1,10 +1,7 @@
-/** The sides a logo is tried at, each a multiple of 48, largest first. */
 export const LOGO_SIDES = [192, 144] as const;
 
-/** The most a logo's data: URL may take: a record is signed and synced (the card itself takes 200 000). */
 export const LOGO_BYTES = 120_000;
 
-/** Where a picture `w` by `h` goes in a square of `side`: scaled to fit whole, centred on both axes. */
 export function fitSquare(
   w: number,
   h: number,
@@ -16,7 +13,6 @@ export function fitSquare(
   return { x: Math.floor((side - fw) / 2), y: Math.floor((side - fh) / 2), w: fw, h: fh };
 }
 
-/** The logo at the first side whose data: URL keeps within `bytes`, largest first; at the smallest side when none does. */
 export function packSquare(encode: (side: number) => string, bytes: number): string {
   let src = "";
   for (const side of LOGO_SIDES) {
@@ -26,7 +22,6 @@ export function packSquare(encode: (side: number) => string, bytes: number): str
   return src;
 }
 
-/** A picture file made the city's logo: a square PNG, as a data: URL. */
 export async function squareLogo(
   file: Blob,
   { bytes = LOGO_BYTES, bad = "Couldn’t read this image." }: { bytes?: number; bad?: string } = {},

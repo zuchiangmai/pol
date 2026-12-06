@@ -93,12 +93,10 @@ export async function listEntries(read: Read, size: number): Promise<ZipEntry[]>
   return out;
 }
 
-/** 主数据文件：顶层目录下最大的 .xml（名字随系统语言变：export.xml、导出.xml……），不是 export_cda.xml */
 export function mainXml(entries: readonly ZipEntry[]): ZipEntry | undefined {
   return entries.filter((e) => /^[^/]+\/[^/]+\.xml$/i.test(e.name) && !/_cda\.xml$/i.test(e.name)).sort((a, b) => b.usize - a.usize)[0];
 }
 
-/** 一个条目解压后的内容，一块一块给（step：每次读多少压缩字节；小一点，解压出来的一块就不会太大） */
 export async function* entryChunks(read: Read, e: ZipEntry, step = 64 * 1024, onRead?: (done: number) => void): AsyncGenerator<Uint8Array> {
   const lh = await read(e.local, 30);
   if (u32(lh, 0) !== 0x04034b50) throw new ZipError("broken");

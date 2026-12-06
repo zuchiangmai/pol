@@ -2,12 +2,10 @@ export type GrantShape = Readonly<Record<string, unknown>>;
 
 const MEDIA = new Set(["files"]);
 
-/** Whether `agreed` covers everything `asked` names: a version that asks for less or the same is covered. */
 export function grantsCover(agreed: GrantShape, asked: GrantShape): boolean {
   return Object.keys(grantsBeyond(agreed, asked)).length === 0;
 }
 
-/** What `asked` names that `agreed` does not cover, in the same shape; empty when it is covered. */
 export function grantsBeyond(agreed: GrantShape, asked: GrantShape): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [service, value] of Object.entries(asked)) {
@@ -45,7 +43,6 @@ function entryCovers(agreed: string, asked: string, media: boolean): boolean {
   return have.endsWith("/*") && want.startsWith(have.slice(0, -1));
 }
 
-/** The services `asked` names that `agreed` does not. */
 export function servicesBeyond(agreed: readonly string[], asked: readonly string[]): string[] {
   return asked.filter((name) => !agreed.includes(name));
 }

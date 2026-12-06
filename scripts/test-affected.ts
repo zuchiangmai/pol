@@ -15,11 +15,8 @@ export interface WorkspaceNode {
 }
 
 export interface AffectedPlan {
-  /** True when a root config changed and the entire test suite should run. */
   readonly all: boolean;
-  /** Relative test directories / test file paths to pass to `vitest run`. */
   readonly targets: readonly string[];
-  /** Workspace package names included in the affected closure. */
   readonly packages: readonly string[];
 }
 
@@ -35,7 +32,6 @@ function collectSourceFiles(root: string, relDir: string, out: string[] = []): s
   return out;
 }
 
-/** Discovers all workspace packages and their workspace dependencies (declared + imported in `src/` and `test/`). */
 export function buildWorkspaceGraph(root: string): Map<string, WorkspaceNode> {
   const raw: { name: string; dir: string; manifest: Record<string, unknown> }[] = [];
   for (const group of GROUPS) {
@@ -74,7 +70,6 @@ export function buildWorkspaceGraph(root: string): Map<string, WorkspaceNode> {
   return nodes;
 }
 
-/** Computes which test targets are affected by `changedFiles`. */
 export function resolveAffected(
   root: string,
   graph: ReadonlyMap<string, WorkspaceNode>,

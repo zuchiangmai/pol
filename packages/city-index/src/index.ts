@@ -1,66 +1,46 @@
 import { normalizeOperation, type ValueMap } from "@pol/zu";
 
-/** A city as /cities gives it. */
 export interface IndexedCity {
   readonly did: string;
   readonly name: string;
   readonly about?: string;
-  /** The city's site: its `pol` endpoint, as an origin. */
   readonly origin: string;
-  /** The first handle the city's DID claims (`zu://` in alsoKnownAs), without the prefix. */
   readonly handle?: string;
 }
 
-/** What the index knows of one DID with a city service. */
 export interface Entry {
   did: string;
   origin: string;
   handles: string[];
-  /** What the site said last time it confirmed the DID; undefined until it has, or once it has said another DID. */
   seen: { name: string; about?: string; listed: boolean } | undefined;
-  /** When the site was last asked, and last confirmed the DID (ms). 0: never. */
   askedAt: number;
   goodAt: number;
-  /** How many times in a row the site has not answered: it is asked again sooner than `recheckMs` while it fails. */
   failures: number;
 }
 
-/** What the index keeps in its file. */
 export interface Saved {
   readonly cursor: number;
   readonly entries: readonly Entry[];
 }
 
 export interface CityIndexOptions {
-  /** The directory's origin, such as https://plc.zuzalu.ink. */
   readonly directory: string;
-  /** How long after a site was asked it is asked again. */
   readonly recheckMs: number;
-  /** After a site did not answer, how long until it is asked again; doubled each time it fails again, up to `recheckMs`. */
   readonly retryMs: number;
-  /** How long a city whose site stops answering stays listed with what it said last. */
   readonly keepMs: number;
-  /**
-   * Where to ask a site that cannot be reached at its own address from here, by its origin: the preview's index runs
-   * on the city's own machine, which cannot reach its public address. What is listed is still the site's own origin.
-   */
   readonly via?: Readonly<Record<string, string>>;
-  /** How long one request to the directory or a site may take. */
   readonly timeoutMs: number;
-  /** How many sites are asked at once. */
   readonly parallel: number;
   readonly fetcher?: typeof fetch;
   readonly now?: () => number;
 }
 
 const PAGE = 1000;
-/** The most cities one search gives, and how many it gives when the request says none. */
 export const SEARCH_MAX = 100;
 export const SEARCH_DEFAULT = 20;
 
 const CORS = { "access-control-allow-origin": "*" };
 
-/** The origin of a city's site from its `pol` endpoint: https, or http on this computer (development); undefined otherwise. */
 export function siteOrigin(endpoint: string): string | undefined {
   try {
     const url = new URL(endpoint);
@@ -89,15 +69,10 @@ export class CityIndex {
     this.now = options.now ?? Date.now;
   }
 
-  /** The number of the last directory operation read. */
   get position(): number {
     return this.cursor;
   }
 
-  /**
-   * Reads the directory's operations after the last one read, page by page, until a page is not full. Throws when
-   * the directory cannot be read; what was read before that is kept.
-   */
   async readDirectory(): Promise<number> {
     let read = 0;
     for (;;) {
@@ -143,7 +118,6 @@ export class CityIndex {
     return Math.min(this.options.recheckMs, this.options.retryMs * 2 ** Math.min(entry.failures - 1, 30));
   }
 
-  /** Asks every site that is due what city it runs, a few at once. */
   async checkSites(): Promise<void> {
     const due = [...this.entries.values()].filter((e) => e.askedAt === 0 || this.now() - e.askedAt >= this.wait(e));
     for (let i = 0; i < due.length; i += this.options.parallel) {
@@ -175,7 +149,6 @@ export class CityIndex {
     entry.goodAt = at;
   }
 
-  /** The listed cities. */
   listed(): IndexedCity[] {
     const out: IndexedCity[] = [];
     for (const e of this.entries.values()) {
@@ -191,11 +164,6 @@ export class CityIndex {
     return out;
   }
 
-  /**
-   * The listed cities that match `q`, best first: the name itself, a name that starts with it, a name that holds it,
-   * then a handle or site that holds it, then a description that does; by name within each. An empty `q` lists them
-   * all by name.
-   */
   search(q: string, limit = SEARCH_DEFAULT): IndexedCity[] {
     const needle = folded(q);
     const ranked: { city: IndexedCity; rank: number }[] = [];
@@ -222,7 +190,6 @@ export class CityIndex {
     return ranked.slice(0, Math.min(Math.max(1, Math.trunc(limit)), SEARCH_MAX)).map((r) => r.city);
   }
 
-  /** GET /cities?q=&limit=: the cities found, as JSON anyone may read. */
   readonly handler = async (req: Request): Promise<Response> => {
     const url = new URL(req.url);
     if (url.pathname.replace(/\/$/, "") !== "/cities") return Response.json({ message: "not found" }, { status: 404, headers: CORS });
@@ -235,12 +202,10 @@ export class CityIndex {
     return Response.json({ cities }, { headers: { ...CORS, "cache-control": "public, max-age=30" } });
   };
 
-  /** What to keep in the file. */
   save(): Saved {
     return { cursor: this.cursor, entries: [...this.entries.values()].map((e) => structuredClone(e)) };
   }
 
-  /** Takes back what was kept; false, and nothing taken, when it is not what save() wrote. */
   restore(saved: unknown): boolean {
     const s = saved as Partial<Saved> | null;
     if (typeof s?.cursor !== "number" || !Array.isArray(s.entries)) return false;

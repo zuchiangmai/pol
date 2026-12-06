@@ -36,13 +36,11 @@ import {
 
 const DAY = 86_400_000;
 
-/** Calendar day offset of `at` relative to `start` in a timezone `zone` minutes ahead of UTC. */
 export function dayOf(at: number, start: number, zone: number): number {
   const shift = zone * 60_000;
   return Math.floor((at + shift) / DAY) - Math.floor((start + shift) / DAY);
 }
 
-/** Turnout breakdown and `T-14d..T0` cumulative registration curve. */
 export function turnoutOf(
   start: number,
   joins: readonly { readonly by: string; readonly at: number }[],
@@ -128,7 +126,6 @@ function mentionsEventInText(text: string, eventId: string): boolean {
   return code.length >= 6 && text.includes(`/events/`) && text.toLowerCase().includes(code);
 }
 
-/** Computes all in-city cross-app ripples, timestamps, archived URL set, and cross-posted POSSE receipts for an event. */
 export function cityRipplesOf(event: EchoEvent, ctx: CityRippleContext): ComputedCityRipples {
   const timestamps: { at: number; label: string }[] = [];
 
@@ -353,7 +350,6 @@ function inferLocalStance(text: string): EchoStance {
   return "support";
 }
 
-/** Folds `echo/mention`, `echo/judge`, and optional `post/note` receipts for any `event` or `creator` watch target. */
 export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentionView[] {
   const { targetId, start, zone, managers, cityDid } = ctx;
   const ownAccounts = new Set(ctx.ownAccounts.map((a) => a.trim().toLowerCase().replace(/^@/, "")).filter(Boolean));
@@ -545,7 +541,6 @@ interface MentionFoldContext {
   readonly postReceipts: ComputedCityRipples["postReceipts"];
 }
 
-/** Folds `echo/mention`, `echo/judge`, and `post/note` receipts into deduplicated mention views with `T+7d` snapshots. */
 export function foldMentionsForEvent(ctx: MentionFoldContext): EchoMentionView[] {
   return foldMentionsForTarget({
     cityDid: ctx.cityDid,
@@ -562,7 +557,6 @@ export function foldMentionsForEvent(ctx: MentionFoldContext): EchoMentionView[]
   });
 }
 
-/** Builds unified `T-7d..T+30d` Cartesian bins and up to 3 spike driver callouts. */
 export function timelineAndSpikes(
   start: number,
   ageDays: number,
@@ -683,7 +677,6 @@ export function timelineAndSpikes(
   return { timeline, before7Count, after30Count, spikes };
 }
 
-/** Computes outward summary metrics, unique non-own authors, and `D0..D+7` sparkline counts. */
 export function outwardSummaryOf(mentions: readonly EchoMentionView[]): EchoOutwardSummary {
   const confirmed = mentions.filter((m) => m.verdict === "y");
   const external = confirmed.filter((m) => m.role !== "own");
@@ -749,7 +742,6 @@ function statOf(values: readonly number[]): EchoIntervalStat {
   };
 }
 
-/** Computes non-ranking `T+7d` interval reference bands across mature same-category (or city-wide) peer events. */
 export function categoryBandOf(
   target: { readonly id: string; readonly cat: string },
   matureReports: readonly {
@@ -791,7 +783,6 @@ interface EchoHeadlineParts {
   readonly ownMentions: number;
 }
 
-/** Extracts pure numeric headline facts without formatting or locale dependencies. */
 export function headlinePartsOf(
   started: boolean,
   turnout: EchoTurnout,
@@ -814,7 +805,6 @@ export function headlinePartsOf(
   };
 }
 
-/** Builds a factual one-sentence summary with zero fabricated scores or extrapolations. */
 export function headlineOf(started: boolean, turnout: EchoTurnout, city: EchoCityRipples, outward: EchoOutwardSummary): string {
   const p = headlinePartsOf(started, turnout, city, outward);
   if (!p.started) {
@@ -853,7 +843,6 @@ export function headlineOf(started: boolean, turnout: EchoTurnout, city: EchoCit
   return `${parts.join("；")}。`;
 }
 
-/** Computes a city-wide period pulse summary (`30d`, `90d`, or `all`). */
 export function periodSummaryOf(key: EchoPeriodKey, now: number, reports: readonly EchoEventReport[]): EchoPeriodSummary {
   const windowMs = key === "30d" ? 30 * DAY : key === "90d" ? 90 * DAY : Number.POSITIVE_INFINITY;
   const scoped = reports.filter((r) => r.event.started && (windowMs === Number.POSITIVE_INFINITY || r.event.start >= now - windowMs));
@@ -894,7 +883,6 @@ function mdLabelWithZone(ms: number, zone: number): string {
   return `${m}.${day}`;
 }
 
-/** Aggregates per-platform post counts, engagement sums, and view lower bounds. */
 export function platformStatsOf(confirmed: readonly EchoMentionView[], externalOnly: boolean): readonly EchoPlatformStat[] {
   const map = new Map<string, { pf: string; count: number; eng: number; views: number; viewsFloor: boolean }>();
   for (const m of confirmed) {
@@ -916,10 +904,6 @@ const STANCE_DEFAULTS: Readonly<Record<EchoStance, { readonly title: string; rea
   question: { title: "具体细节求证与实操追问", desc: "围绕具体做法、材料经验或后续协作机制提出追问。" },
 };
 
-/**
- * Merges manager overrides (`explicitSteps`/`explicitViewpoints`), host auto-drafts (`draft`),
- * and deterministic fallbacks so event process steps, viewpoints, and mention assignments stay consistent.
- */
 export function resolveEventStructure(
   confirmed: readonly EchoMentionView[],
   explicitSteps: readonly EchoProcessStep[] | undefined,
@@ -1001,7 +985,6 @@ export function resolveEventStructure(
   return { steps, viewpoints, confirmed: normalizedConfirmed };
 }
 
-/** Computes creator own-vs-external split, work attribution cards, and daily dual-track series. */
 export function creatorWorksAndDualOf(
   confirmed: readonly EchoMentionView[],
   zone: number,

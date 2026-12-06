@@ -91,7 +91,6 @@ function BookingEntryDetails({
   );
 }
 
-/** Modal sheet for creators on podcast Home to reserve a podcast room and inspect their bookings. */
 export function RoomBookingSheet(
   props: PodcastProps & { readonly snap: PodcastSnapshot; readonly open: boolean; readonly onOpenChange: (open: boolean) => void },
 ): ReactNode {

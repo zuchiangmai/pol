@@ -3,10 +3,8 @@ import type { Scratch } from "./lib/account.ts";
 
 export interface LinkEntry {
   readonly id: string;
-  /** gave: this device handed the account to the relay; got: this device received it and kept it */
   readonly dir: "gave" | "got";
   readonly at: number;
-  /** The check code both sides showed ("1234 5678") */
   readonly check: string;
 }
 type State = Record<string, LinkEntry[]>;
@@ -14,9 +12,7 @@ type State = Record<string, LinkEntry[]>;
 export type Listed = { ok: true; entries: LinkEntry[] } | { ok: false };
 
 export interface LinkLog {
-  /** This account's entries, newest first; `ok: false` when the stored value can't be opened */
   list(account: string): Promise<Listed>;
-  /** Throws when the stored value can't be opened, leaving it as it is */
   add(account: string, e: { dir: "gave" | "got"; check: string }): Promise<void>;
 }
 

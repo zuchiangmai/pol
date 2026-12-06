@@ -8,7 +8,6 @@ const OLD_KEY_NAMES: Readonly<Record<string, string>> = {
   justoneapi: "justoneapi",
 };
 
-/** What became of one carried thing: carried (the host holds V0.2's now), kept (the host held another), none (V0.2 had none). */
 export type Carried = "carried" | "kept" | "none";
 
 const KEY = /^\S{1,500}$/;
@@ -25,10 +24,6 @@ function readJson(path: string, what: string): unknown {
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 
-/**
- * V0.2's keys for the city, by the name the host keeps each under. A name V0.2 left out or empty is not there;
- * a value that is not a key fails here, as the row loads, naming the provider and never the value.
- */
 export function readOldKeys(path: string): { keys: Map<string, string>; unknown: string[] } {
   const v = readJson(path, "V0.2 city key file");
   if (!isObject(v)) throw new Error(`upgrade: the V0.2 city key file at ${path} is not a JSON object`);
@@ -43,7 +38,6 @@ export function readOldKeys(path: string): { keys: Map<string, string>; unknown:
   return { keys, unknown: Object.keys(v).filter((k) => !Object.hasOwn(OLD_KEY_NAMES, k)) };
 }
 
-/** Carries each key the host does not hold yet; answers, for every name the host keeps a V0.2 key under, what became of it. */
 export function carryKeys(store: KeyStore, old: ReadonlyMap<string, string>): { words: Record<string, Carried>; written: string[] } {
   const words: Record<string, Carried> = {};
   const written: string[] = [];
@@ -66,11 +60,6 @@ function msOf(at: unknown): number {
   return Math.round(at < 1e12 ? at * 1000 : at);
 }
 
-/**
- * V0.2's Social Layer login for the city, as the host's sola row keeps one (packages/host sola.ts Credentials).
- * The account's name is V0.2's name, else its nickname. V0.2's `by` (who signed in) and `host` (its Social Layer
- * address) have no place there. A file without a token or an account id fails here, as the row loads.
- */
 export function readOldSola(path: string): Credentials {
   const v = readJson(path, "V0.2 Social Layer login");
   const account = isObject(v) ? v.account : undefined;
@@ -85,7 +74,6 @@ export function readOldSola(path: string): Credentials {
   };
 }
 
-/** Carries V0.2's login when the host holds none for the city. */
 export function carrySola(store: CredentialStore, old: Credentials): Carried {
   const now = store.read();
   if (now !== undefined) return now.token === old.token ? "carried" : "kept";

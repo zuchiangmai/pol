@@ -9,7 +9,6 @@ import { chainHolds, parseCert, pemCerts } from "./x509.ts";
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-/** A session record as `/v1/aci/sessions/{id}` serves it (the fields read here). */
 export interface SessionRecord {
   session_id?: string;
   endpoint?: string;
@@ -52,12 +51,6 @@ function dataUrlBytes(data: string): Uint8Array {
   return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 }
 
-/**
- * Verifies a phala model node independently of the gateway's claims: the record hashes to its id (up-0), the node's
- * TDX quote verifies and is not a debug TD (up-1), binds its signing address, TLS key and nonce (up-2), the gateway
- * pinned that TLS key (up-3), the code measured into RTMR3 is on the list (up-4), its keys come from an allowed KMS
- * with a certificate chain bound to its app id (up-k1, up-k2), and its GPUs pass NVIDIA's attestation (up-5).
- */
 export async function verifyUpstream(
   record: SessionRecord,
   sessionId: string,

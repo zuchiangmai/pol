@@ -42,7 +42,6 @@ import { StudioBar } from "./studio-bar.tsx";
 import { TiptapArticleWriter } from "./tiptap-writer.tsx";
 import "./studio.css";
 
-/** Sandbox permissions allowed for visitor and studio static site iframes. */
 export const PLOT_SANDBOX = "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads";
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
@@ -92,7 +91,6 @@ function gardenPickerLabels(t: T): MaterialPickerLabels {
   };
 }
 
-/** Creator-first single-track Garden Studio (`/garden/studio`): Home card & modules, Tiptap writing, and bespoke Style. */
 export function Studio({
   env,
   openCard,

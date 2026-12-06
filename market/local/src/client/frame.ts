@@ -1,4 +1,3 @@
-/** What a frame says of what it carries; `name` and `type` as the sender wrote them. */
 export interface Head {
   readonly kind: "file" | "text";
   readonly name?: unknown;
@@ -14,7 +13,6 @@ export function pack(head: Head, body: Uint8Array): Uint8Array {
   return out;
 }
 
-/** The head and the bytes of a frame; throws on what is not one. */
 export function unpack(data: Uint8Array): { readonly head: Head; readonly body: Uint8Array } {
   const n = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(0);
   if (n > data.length - 4) throw new Error("not a frame: its head is longer than it");

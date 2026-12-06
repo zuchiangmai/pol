@@ -2,29 +2,19 @@ import type { Db } from "./engine.ts";
 import { erase } from "./erase.ts";
 import { HealthDbError, parseMeta } from "./write.ts";
 
-/** One connector with something in it. */
 export interface SourceSummary {
   connector: string;
-  /** Batches that hold data or wait for review */
   batches: number;
-  /** When the newest of them came in (ms), when it can be told */
   last: number | null;
-  /** When the oldest of them came in (ms), when it can be told */
   first: number | null;
 }
 
-/** One batch of a connector, newest first. */
 export interface BatchRow {
   importId: number;
-  /** When it came in (ms): the time in its UUIDv7, else the earliest time it holds */
   at: number | null;
-  /** The source it came from: a device, a lab, a person entering for someone */
   source: string;
-  /** done, or review (waiting in 待确认) */
   status: string;
-  /** How many kinds of measure it wrote */
   metrics: number;
-  /** The span of time its rows cover (ms), null when it wrote none */
   from: number | null;
   to: number | null;
 }
@@ -38,21 +28,13 @@ interface BatchItem {
 }
 
 export interface BatchPreview {
-  /** Rows it holds now */
   rows: number;
-  /** Its newest rows, at most the limit asked for */
   items: BatchItem[];
-  /** It kept a report's full text */
   text: boolean;
 }
 
 const LISTED = "('done','review')";
 
-/** The time a UUIDv7 was made, or null for any other string. */
-/**
- * pol: the time in a UUIDv7 in every form the desktop's parser (Rust uuid::Uuid::parse_str) takes: hyphenated, 32
- * hex digits, braced or urn:uuid: (that prefix in lower case only), hex digits in either case; null for anything else or another version. Variant bits are not checked.
- */
 export function uuidTimeStrict(uid: string): number | null {
   const H = "[0-9a-fA-F]";
   const g = `(${H}{8})-(${H}{4})-(${H}{4})-(${H}{4})-(${H}{12})`;
@@ -121,7 +103,6 @@ export function batchesOf(db: Db, connector: string): BatchRow[] {
     .sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || b.importId - a.importId);
 }
 
-/** What a batch holds now: found through its span, as erase() finds it. */
 export function previewBatch(db: Db, importId: number, limit = 50): BatchPreview {
   const imp = db.all<{ status: string; meta: string | null }>("SELECT status, meta FROM import WHERE id = ?", [importId])[0];
   if (!imp) throw new HealthDbError("no_import", String(importId));
@@ -150,7 +131,6 @@ export function previewBatch(db: Db, importId: number, limit = 50): BatchPreview
   return { rows, items: items.slice(0, limit).map((i) => ({ ...i, start_ms: Number(i.start_ms) })), text };
 }
 
-/** Deletes one batch. Only a listed one: one still being written, or already deleted, is not a person's to delete here. */
 export function eraseBatch(db: Db, importId: number, opts: { now?: number } = {}): { deleted: number } {
   const imp = db.all<{ status: string }>("SELECT status FROM import WHERE id = ?", [importId])[0];
   if (!imp) throw new HealthDbError("no_import", String(importId));
@@ -158,7 +138,6 @@ export function eraseBatch(db: Db, importId: number, opts: { now?: number } = {}
   return { deleted: erase(db, importId, opts).deleted };
 }
 
-/** Deletes every listed batch of a connector, in one transaction. */
 export function eraseConnector(db: Db, connector: string, opts: { now?: number } = {}): { deleted: number; batches: number } {
   return db.tx(() => {
     const ids = db

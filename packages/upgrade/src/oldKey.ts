@@ -8,15 +8,8 @@ const B58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
 const PERSON_OS = /^PC[1-9A-HJ-NP-Za-km-z]{50}$/;
 const PERSON_OS_HEAD = Uint8Array.of(0x96, 0x01);
 
-/**
- * Why a text is not an old recovery key:
- *   empty        nothing was typed
- *   not-old-key  it does not look like one (other characters, another length; a V0.3 recovery key)
- *   checksum     it looks like one and its check digits do not fit: a character is wrong
- */
 export type OldKeyRefusal = "empty" | "not-old-key" | "checksum";
 
-/** The identity an old recovery key gives: the one a keyring of version 1 holds, its seed the recovery secret. */
 export interface OldKeyIdentity extends OldIdentity {
   readonly privateKey: { readonly type: "seed"; readonly seed: Uint8Array };
 }
@@ -29,7 +22,6 @@ function identityFrom(seed: Uint8Array): OldKey {
   return { old: { id: identityOf(`did:key:${secretKeySigner(seed).pub}`), privateKey: { type: "seed", seed } } };
 }
 
-/** Reads what a person typed or pasted as their V0.2 recovery key. */
 export function parseOldKey(text: string): OldKey {
   const typed = text.replace(/\s+/g, "");
   if (typed === "") return { reason: "empty" };

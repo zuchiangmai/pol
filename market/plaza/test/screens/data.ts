@@ -3,7 +3,6 @@ import type { PlazaCity, PlazaEvent, ShowcaseEvent, ShowcasePhoto, ShowcaseResid
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-/** Wednesday 18 November 2026, noon UTC. */
 export const NOW = Date.UTC(2026, 10, 18, 12, 0);
 
 export const CITY: PlazaCity = {

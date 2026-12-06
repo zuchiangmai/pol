@@ -21,13 +21,11 @@ export interface SourceSpec {
 }
 
 export interface ObsRow {
-  /** metric.code */
   metric: string;
   start_ms: number;
   end_ms?: number | null | undefined;
   tz_min: number;
   value: number | string | null;
-  /** 值的印刷单位；缺省按规范单位。只对数值型指标有意义 */
   unit?: string | undefined;
   detail?: Record<string, unknown> | null;
 }
@@ -41,7 +39,6 @@ export interface WriteResult {
 
 export interface BeginOptions {
   uid?: string;
-  /** review：OCR 待审，行不写入，候选放 meta.candidates */
   review?: { candidates: unknown };
 }
 
@@ -61,7 +58,6 @@ interface ImportMeta {
 
 export const parseMeta = (s: string | null | undefined): ImportMeta => (s ? (JSON.parse(s) as ImportMeta) : {});
 
-/** pol (P5): an import's uid, as every device takes it */
 export const PLAIN_UID = /^[\x21-\x7e]{1,64}$/;
 
 export function sourceId(db: Db, s: SourceSpec): number {
@@ -82,7 +78,6 @@ export function sourceId(db: Db, s: SourceSpec): number {
 const V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const asBig = (uid: string): bigint => BigInt(`0x${uid.replaceAll("-", "")}`);
 
-/** A new import's uid: a UUIDv7 above every UUIDv7 uid already here, as the desktop's write::new_uid makes it */
 export function newUid(db: Db, make: () => string = uuidv7): string {
   let floor: bigint | null = null;
   for (const r of db.all<{ uid: string }>("SELECT uid FROM import WHERE length(uid) = 36 AND substr(uid, 15, 1) = '7'")) {
@@ -96,7 +91,6 @@ export function newUid(db: Db, make: () => string = uuidv7): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-/** 建导入批次，返回导入 id 与 uid。同一个文件（blob）只能导入一次。 */
 export function begin(
   db: Db,
   source: SourceSpec,
@@ -135,12 +129,9 @@ const UPSERT = `INSERT INTO observation (metric_id, start_ms, source_id, end_ms,
 
 const isInt = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n);
 
-/** The latest time a row may have, on every writer and in every merge (merge-fixes R13): 9999-12-29T00:00:00Z, so `to`
-    plus the daily padding stays inside year 9999 for SQLite's strftime and JS Date alike */
 export const MAX_TIME_MS = 253_402_041_600_000;
 const inTime = (n: unknown): n is number => isInt(n) && n >= 0 && n <= MAX_TIME_MS;
 
-/** 校验并换算一行。返回要写的值，或拒收原因。 */
 export function checkRow(m: MetricRow, r: ObsRow): { value: number | string | null } | { reject: RejectReason } {
   if (!inTime(r.start_ms) || !isInt(r.tz_min) || r.tz_min < -840 || r.tz_min > 840) return { reject: "time" };
   if (r.end_ms != null && (!inTime(r.end_ms) || r.end_ms < r.start_ms)) return { reject: "time" };
@@ -163,11 +154,9 @@ export function checkRow(m: MetricRow, r: ObsRow): { value: number | string | nu
 }
 
 export interface WriteOptions {
-  /** 把 UPSERT 预编译一次再逐行执行（导入大批量时快 3–5 倍）。默认开；false 走逐行 exec，两条路径结果字节一致（health-engine-bench 测试） */
   prepare?: boolean;
 }
 
-/** 一个事务：换算、校验、UPSERT，并把本批的 span 并入 import.meta。 */
 export function write(db: Db, importId: number, rows: readonly ObsRow[], opts: WriteOptions = {}): WriteResult {
   return db.tx(() => {
     const imp = db.all<{ source_id: number; status: string; meta: string | null }>(
@@ -220,7 +209,6 @@ export function write(db: Db, importId: number, rows: readonly ObsRow[], opts: W
   });
 }
 
-/** status = done，重建受影响的 daily。 */
 export function finish(db: Db, importId: number, opts: { now?: number } = {}): void {
   db.tx(() => {
     const imp = db.all<{ status: string }>("SELECT status FROM import WHERE id = ?", [importId])[0];

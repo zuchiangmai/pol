@@ -2,7 +2,6 @@ import { type CityView, type FileRef, fileCid, type Happening, ref } from "@pol/
 import type { PoapDrop, PoapEventOption, PoapFrame, PoapHolder, PoapImage, PoapMark, PoapMode, PoapOrigin, PoapSnap } from "./model.ts";
 import type { PoapSlice } from "./units.ts";
 
-/** Where a drop's record lives, so the model can rewrite or remove it. */
 export interface DropPath {
   readonly by: string;
   readonly key: string;
@@ -19,18 +18,11 @@ interface PoapFold {
   readonly files: readonly FileRef[];
 }
 
-/** Compares claim codes the way people type them: trimmed, case-insensitive. */
 export const normCode = (s: string): string => s.trim().toLowerCase();
 
 const imageOf = (file: FileRef | undefined): PoapImage | null =>
   file ? { cid: fileCid(file), type: file.mime, size: Number(file.size) } : null;
 
-/**
- * The drops of the city as `view.me` sees them. Pure, and linear in the records: claims and grants are grouped by
- * drop once. A check-in claim counts when its signer is checked in, or was until a host undid it; a manager's latest
- * revoke of a person outweighs any claim of theirs. A drop's code and its holders are kept only for those who manage it;
- * anyone else reads how many hold it and whether they do.
- */
 export function foldPoap(
   data: PoapSlice,
   view: CityView,

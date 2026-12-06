@@ -14,27 +14,17 @@ interface EmbeddedGate {
   readonly copy: (text: string) => Promise<boolean>;
 }
 
-/** What the layout row hands its frame (client/index.ts). */
 export interface FrameFace {
   readonly hooks: {
-    /** The keys of the entries registered in `main` now. */
     readonly pages: Source<ReadonlySet<string>>;
-    /** The move whose page has drawn (ctx.layout landing). */
     readonly landing: Source<number>;
   };
   readonly entriesAt: (info: PanelInfo) => readonly Drawn[];
   readonly titleOf: (info: PanelInfo) => string | undefined;
   readonly wideAt: (info: PanelInfo) => boolean;
-  /** The page on the page has drawn. */
   readonly landed: () => void;
-  /**
-   * The city's name and tagline the page's head came with (client/index.ts): the tab's while the city's own are not
-   * known here. A tagline of "" says the city has none; undefined, the head did not say.
-   */
   readonly site: { readonly name: string | undefined; readonly tagline: string | undefined };
-  /** Puts the page's name in the tab. */
   readonly named: (title: string) => void;
-  /** A move's page has drawn: scroll to `y`; the first time, the loading page is told the page is there. */
   readonly arrived: (y: number, pageEl: HTMLElement | null) => void;
   readonly embedded?: EmbeddedGate;
 }

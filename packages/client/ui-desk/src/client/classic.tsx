@@ -11,10 +11,6 @@ import type { DeskFace } from "./face.ts";
 type ClassicProps = MainProps<DeskFace, "pol-shell">;
 type T = ClassicProps["t"];
 
-/**
- * The home as pol first drew it: every app's tile on one screen in one grid, the passport first and 添加应用 last,
- * under the city's button and the person's mark, with what apps published by others draw below.
- */
 export function ClassicPage({
   renderFactorySlot,
   useMe,

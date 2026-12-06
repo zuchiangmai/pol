@@ -29,7 +29,6 @@ export const [ADA, BEA, CAL, DEE, EVE, NEW1, NEW2] = [
   "did:zu:newcomer00002",
 ] as const;
 
-/** What each person is called on this device. */
 export const NAMES: Readonly<Record<string, string>> = {
   [ADA]: "林安",
   [BEA]: "白蓓",
@@ -40,7 +39,6 @@ export const NAMES: Readonly<Record<string, string>> = {
   [NEW2]: "钮二",
 };
 
-/** A person's name as the page says it: their own, else the end of their DID. */
 export const nameOf = (did: string): string => NAMES[did] ?? `…${did.slice(-6)}`;
 
 export const HANDLES: Readonly<Record<string, string>> = {
@@ -85,7 +83,6 @@ const invite = (id: string, by: string, at: number, over: Partial<EmbassyInvite>
   ...over,
 });
 
-/** The city as the app hands it over. */
 export function city(): EmbassyCity {
   return {
     id: CITY,
@@ -139,46 +136,37 @@ export function city(): EmbassyCity {
   };
 }
 
-/** The same city with nothing waiting: no join, no open invitation, no proposal. */
 export function quiet(): EmbassyCity {
   const c = city();
   return { ...c, pending: [], invites: c.invites.filter((i) => i.used.length > 0), motions: [] };
 }
 
-/** The same city with no description on its card. */
 export function untold(): EmbassyCity {
   return { ...city(), about: "" };
 }
 
-/** The same city off the public list. */
 export function unlisted(): EmbassyCity {
   return { ...city(), open: false };
 }
 
-/** The city closed by a coordinator a day ago (zumind 0184): its card can be opened again. */
 export function closed(): EmbassyCity {
   return { ...city(), closed: NOW - DAY };
 }
 
-/** A city with a tagline after its name on its home page's title (zumind 0180). */
 export function taglined(): EmbassyCity {
   return { ...city(), tagline: "一座做东西的城" };
 }
 
-/** A logo kept as 大使馆 keeps one since zumind 0180: a square PNG (its start, 192 on a side, which says its shape). */
 export const SQUARE_LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAYAAAAAAAAA";
 
-/** A city with that logo: it is the site's icon too. */
 export function logoed(): EmbassyCity {
   return { ...city(), logo: SQUARE_LOGO };
 }
 
-/** A city with a logo kept as WebP, as 大使馆 kept them before zumind 0180: a search engine does not take it as an icon. */
 export function webpLogoed(): EmbassyCity {
   return { ...city(), logo: "data:image/webp;base64,UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=" };
 }
 
-/** The city's log, newest first. */
 export const LOG: readonly LogEntry[] = [
   { id: "log-1", type: "polis/coord", at: NOW - HOUR, by: BEA, kind: "coord", who: EVE, on: true, pending: true },
   { id: "log-2", type: "polis/edit", at: NOW - 2 * HOUR, by: ADA, kind: "look", fields: ["about"] },
@@ -191,7 +179,6 @@ export const LOG: readonly LogEntry[] = [
   { id: "log-9", type: "polis/default", at: NOW - 5 * DAY, by: ADA, kind: "apps", on: true, name: "布告栏" },
 ];
 
-/** What the city's host said of its keyed services: DeepSeek's key refused by the provider, Soniox's not set, OpenRouter's active with balance. */
 export const KEYS: Readonly<Record<string, EmbassyKey>> = {
   deepseek: { state: "invalid", at: NOW - 5 * HOUR, from: "city" },
   soniox: { state: "missing", at: 0, from: "" },
@@ -200,7 +187,6 @@ export const KEYS: Readonly<Record<string, EmbassyKey>> = {
 
 export const SERVICES: readonly string[] = ["ai", "stt", "art", "link", "geo"];
 
-/** The rows the machine's operator hands the city to switch, as zuchiangmai.com's layer does: shot and social off, the rest on; social turned off by ADA. */
 export const SWITCHES: NonNullable<Embassy["switches"]> = [
   { id: "ai", on: true },
   { id: "stt", on: true },
@@ -211,7 +197,6 @@ export const SWITCHES: NonNullable<Embassy["switches"]> = [
   { id: "social", on: false, by: ADA, at: NOW - DAY },
 ];
 
-/** What the city's host said of the social platforms' application credentials: X's set by the city, Instagram's and Facebook's not set, Farcaster's the host's own. */
 export const APPS: NonNullable<Embassy["apps"]> = {
   x: [
     { name: "clientId", set: true, from: "city" },
@@ -228,10 +213,8 @@ export const APPS: NonNullable<Embassy["apps"]> = {
   farcaster: [{ name: "apiKey", set: true, from: "host" }],
 };
 
-/** The code of the open invitation ADA opened on this device. */
 export const CODE = `inv-2.${"ab".repeat(32)}`;
 
-/** The model's snapshot over the made-up city, as `me` reads it. */
 export function embassy(
   me: string,
   c: EmbassyCity | null = city(),
@@ -282,7 +265,6 @@ const meter = (m: Partial<QuotaMeter> & Pick<QuotaMeter, "key" | "unit" | "windo
   };
 };
 
-/** What the host's quota service says about the made-up city. */
 export const QUOTA: EmbassyQuota = {
   offered: true,
   answered: true,

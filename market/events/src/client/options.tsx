@@ -11,7 +11,6 @@ export interface Opts {
 
 const PLAN_START = 20;
 
-/** The rules of signing up: whether a host approves each one, and how many are planned for. */
 export function Options({
   t,
   value,

@@ -33,7 +33,6 @@ const dayIn = (at: number, zone: string): string => {
   }
 };
 
-/** The event's phase at `now`: the host's state first, then the clock, the start's calendar day counting as its day. */
 export function eventPhase(e: Ev, now: number): EventPhase {
   if (e.state === "cancelled") return "cancelled";
   if (e.state === "ended") return "after";
@@ -44,7 +43,6 @@ export function eventPhase(e: Ev, now: number): EventPhase {
   return "before";
 }
 
-/** What `who` is to `e` in `city`, the strongest first; "" is a visitor. */
 export function eventRole(e: Ev, who: string, city: EvCity | null): EventRole {
   if (who === "") return "visitor";
   if (who === e.host) return "host";
@@ -56,7 +54,6 @@ export function eventRole(e: Ev, who: string, city: EvCity | null): EventRole {
   return "visitor";
 }
 
-/** The owner a new event slot hands its contributors; an unsafe `from` falls back to the events page. */
 export function slotOwnerOf(e: Ev, surface: EventSurface, role: EventRole, phase: EventPhase, from: InternalRoute): EventSlotOwner {
   return { event: { city: e.polis, event: e.id }, sub: e.id, phase, surface, role, from: isSafeInternalRoute(from) ? from : "/events" };
 }
@@ -116,10 +113,6 @@ const ownOf = <V>(all: ReadonlyMap<string, V>, me: string): ReadonlyMap<string, 
 };
 const ownIn = (all: readonly string[], me: string): readonly string[] => (me !== "" && all.includes(me) ? [me] : []);
 
-/**
- * `e` as a page for someone who does not host it may hold: their own entries only, none of the list, no review or
- * removal notes, no host history or who moved the agenda on, and the venue code only when `shown` already is it.
- */
 export function publicEvOf(e: Ev, me: string, shown = ""): Ev {
   return {
     ...e,
@@ -145,7 +138,6 @@ export function publicEvOf(e: Ev, me: string, shown = ""): Ev {
   };
 }
 
-/** The public page of the event at `key` for the person on this device; undefined when this device knows no such event. */
 export function publicEventOf(snap: Pick<EventsSnap, "world" | "me" | "city">, key: EventKey, now: number): PublicEventView | undefined {
   const e = snap.world.get(key.event);
   if (!e || e.polis !== key.city) return undefined;
@@ -168,7 +160,6 @@ export function publicEventOf(snap: Pick<EventsSnap, "world" | "me" | "city">, k
   };
 }
 
-/** Where the managed space of the event at `eventRef` stands; undefined when it holds none. */
 export function spaceStatusOf(snap: Pick<EventsSnap, "city">, eventRef: string): EventSpaceStatus | undefined {
   const city = snap.city;
   if (!city?.spaces) return undefined;
@@ -185,14 +176,12 @@ const badQuery = (field: string): ActionOutcome<never> => ({
   error: { code: "invalid", field, retryable: false, messageKey: "This search isn’t valid." },
 });
 
-/** The event at `key` when the person on this device runs it (host, co-host or coordinator): the list, the venue code and the export are theirs alone. */
 export function manageOf(snap: EventsSnap, key: EventKey): ActionOutcome<Ev> {
   const e = snap.world.get(key.event);
   if (!e || e.polis !== key.city) return NO_EVENT;
   return runsNow(eventRole(e, snap.me, snap.city), snap.me, snap.city) ? { ok: true, data: e } : HOSTS_ONLY;
 }
 
-/** The address of the venue's self check-in code, for its hosts; unavailable while self check-in is off. */
 export function venueQrOf(snap: EventsSnap, key: EventKey): ActionOutcome<Readonly<{ payload: InternalRoute }>> {
   const got = manageOf(snap, key);
   if (!got.ok) return got;
@@ -204,7 +193,6 @@ export function venueQrOf(snap: EventsSnap, key: EventKey): ActionOutcome<Readon
 
 const isWalkIn = (p: Person): boolean => p.status === "checked" && !p.start;
 
-/** The attendance numbers of `e`: the rate is the approved who came over the approved, walk-ins apart. */
 export function attendanceCounts(e: Ev): AttendanceCounts {
   let approved = 0;
   let checked = 0;
@@ -244,9 +232,7 @@ const isControl = (c: string): boolean => {
   const n = c.codePointAt(0) ?? 0;
   return n < 0x20 || (n >= 0x7f && n <= 0x9f) || n === 0x2028 || n === 0x2029;
 };
-/** `text` without control characters (C0, C1, line and paragraph separators). */
 export const withoutControls = (text: string): string => [...text].filter((c) => !isControl(c)).join("");
-/** Whether `text` holds a control character. */
 export const hasControls = (text: string): boolean => [...text].some(isControl);
 
 const timeOf = (p: Person): number => (p.status === "checked" && p.checkAt !== null ? p.checkAt : -1);
@@ -289,11 +275,6 @@ function decodedWho(text: string): string | undefined {
   return who !== "" && who.length <= WHO_MAX && !hasControls(who) && encodeURIComponent(who) === text ? who : undefined;
 }
 
-/**
- * The attendance list of the event at `q.key`, for its hosts: checked first by time, then by reference; filtered and
- * searched before it is paged. A bad filter, search, limit or cursor is refused by field; a cursor is bound to the
- * event, filter and search that made it, and one carried to another query is a bad cursor.
- */
 export function attendanceOf(snap: EventsSnap, q: AttendanceQuery, nameOf: (who: string) => string): ActionOutcome<AttendanceView> {
   const got = manageOf(snap, q.key);
   if (!got.ok) return got;
@@ -338,5 +319,4 @@ export function attendanceOf(snap: EventsSnap, q: AttendanceQuery, nameOf: (who:
   };
 }
 
-/** The key that names `e` in requests. */
 export const eventKeyOf = (e: Pick<Ev, "polis" | "id">): EventKey => ({ city: e.polis, event: e.id });

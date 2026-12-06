@@ -8,11 +8,6 @@ const plain = (s: string): string =>
     .trim()
     .toLowerCase();
 
-/**
- * The international names of a report row, as printed under its own name: only when the lexicon's match for the row
- * is a chosen catalog metric whose analyte is the one the recognizer named, and the printed name alone matches the
- * same metric, so a doubtful match shows no name at all
- */
 export function termOfRow(index: Index, row: Row): MetricTerm | null {
   if (!row.analyte) return null;
   const code = matchRow(index, row);
@@ -26,10 +21,8 @@ export function termOfRow(index: Index, row: Row): MetricTerm | null {
   return { ...known, local: withoutAbbr(row.name, known.abbr, known.en ?? known.local) };
 }
 
-/** Names report rows, loading the LOINC lexicon the first time it is asked */
 export type ReportTerms = (rows: readonly Row[]) => Promise<(MetricTerm | null)[]>;
 
-/** A namer that keeps its lexicon index once built */
 export function reportTerms(load: () => Promise<Lexicon> = async () => (await import("./lib/health/ocr/loinc.json")).default): ReportTerms {
   let index: Promise<Index> | null = null;
   return async (rows) => {

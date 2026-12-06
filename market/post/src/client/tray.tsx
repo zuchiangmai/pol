@@ -6,7 +6,6 @@ import type { PostFace, PostNames } from "./page.tsx";
 import type { PostTranslate } from "./rail.tsx";
 import "./tray.css";
 
-/** Source tabs shown inside `@pol-market/post` Material Studio. */
 export type TraySource = PickerSourceTab;
 
 interface MaterialTrayProps {
@@ -36,7 +35,6 @@ interface MaterialTrayProps {
   readonly t: PostTranslate;
 }
 
-/** Material Studio for `@pol-market/post`: imports only visible City Archive items, own private Archive items, and local files. */
 export function MaterialTray(props: MaterialTrayProps): ReactNode {
   const {
     initialSource = "archive",

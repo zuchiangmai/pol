@@ -85,12 +85,6 @@ function aboutOf(face: unknown, warn: (err: unknown) => void): DeskWidget | unde
   };
 }
 
-/**
- * The widgets apps register into desk.widget, read again when one is registered or taken back and when the words
- * change: each with its app's name (the part of its ID before the slash), its name and order, and what its face says
- * of it. One whose ID or face is not a widget's is left out, and said to `warn`; one whose options (DeskWidget
- * `choose`) cannot be read stays, with none, and that is said to `warn` once.
- */
 export function offersOf(ctx: Context, warn: (err: unknown) => void): Source<readonly WidgetOffer[]> {
   const offers = cell<readonly WidgetOffer[]>([]);
   const read = (): void => {
@@ -114,13 +108,8 @@ export function offersOf(ctx: Context, warn: (err: unknown) => void): Source<rea
   return offers;
 }
 
-/** What each widget that may be set offers now (DeskWidget `choose`), by its ID. */
 export type WidgetChoices = Readonly<Record<string, readonly WidgetOption[]>>;
 
-/**
- * The options of every widget that may be set (编辑小组件), by its ID: read again when the widgets change and when a
- * widget's app has other options, so that 编辑小组件 lists a topic or a Season as soon as its app has it.
- */
 export function choicesOf(ctx: Context, offers: Source<readonly WidgetOffer[]>): Source<WidgetChoices> {
   const choices = cell<WidgetChoices>({});
   const read = (): void => {

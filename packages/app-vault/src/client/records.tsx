@@ -15,7 +15,6 @@ interface VaultRecordsFace {
 
 type Props = EntryProps<"desk.widget", VaultRecordsFace, never, "pol-vault">;
 
-/** The way into the person's 数据舱, with how many records this device keeps once it has counted them. */
 export function VaultRecords({ mark, name, useCount, t }: Props): ReactNode {
   const count = useCount((n) => n);
   return (
@@ -34,7 +33,6 @@ export function VaultRecords({ mark, name, useCount, t }: Props): ReactNode {
   );
 }
 
-/** Puts 数据舱's widget on the home, counting the device's records while the home draws it. Returns the way to take it off. */
 export function records(ctx: Context): () => void {
   const counted = ctx.get("projections")?.register(recordCountUnit());
   const count: Source<number | undefined> = counted

@@ -16,23 +16,15 @@ import { CodeSheet, Contents, MetSheet, type PassportWords, ScanSheet } from "./
 const DAY = 86_400_000;
 const WIDE = 760;
 
-/** What the plugin reaches of the browser for the booklet (index.ts): each returns the way to stop. */
 export interface PassportBrowser {
-  /** Tells `fit` how wide `box` is and how high the window, now and whenever either changes. */
   readonly measure: (box: HTMLElement, fit: (width: number, height: number) => void) => () => void;
-  /** An arrow key pressed anywhere on the page, but in a field being typed in: which, and where the focus was. */
   readonly arrows: (turn: (key: "ArrowLeft" | "ArrowRight", from: Element | null) => void) => () => void;
-  /** A wheel turned over `row` moves it sideways when it does not fit. */
   readonly sideways: (row: HTMLElement) => () => void;
-  /** Whether the person asked for less motion. */
   readonly calm: () => boolean;
-  /** Whether the page runs inside an in-app WebView (such as WeChat) whose storage is isolated from the system browser. */
   readonly embedded?: () => boolean;
-  /** The camera's viewfinder in `box`, opened as V0.2's opens it: a code seen is handed to `onCode`. */
   readonly lens: (box: HTMLElement, onCode: (code: string) => void) => () => void;
 }
 
-/** What 护照's registration hands its page (index.ts): the booklet, the page it is asked to turn to, the actions, the browser. */
 export interface PassportFace extends PassportBrowser {
   readonly hooks: { readonly booklet: Source<Booklet>; readonly wanted: Source<Wanted | null> };
   readonly words: PassportWords;
@@ -42,7 +34,6 @@ export interface PassportFace extends PassportBrowser {
   readonly ask: PassportModel["ask"];
   readonly take: PassportModel["take"];
   readonly turned: PassportModel["turned"];
-  /** Hands a scanned device-login code to 连接新设备 (/give). */
   readonly giveCode?: (code: string) => boolean;
 }
 
@@ -76,11 +67,6 @@ interface Leaf {
 
 const RATIO = 1.4167;
 
-/**
- * How wide a page is with the booklet lying open, which grows with the window: a page is as high as the window
- * leaves beside the header and the page names, between 380 and 660, and no wider than leaves room for the arrows
- * at the booklet's sides. (The view is no higher than 880: passport.css.)
- */
 export function widePage(width: number, height: number): number {
   const high = Math.max(380, Math.min(660, Math.min(height, 880) - 240));
   return Math.floor(Math.min(high / RATIO, (width - 232) / 2));

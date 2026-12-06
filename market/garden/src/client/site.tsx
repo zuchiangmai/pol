@@ -7,7 +7,6 @@ import type { T } from "./face.ts";
 import { type Nested, nest, PROOF, pageOf, pathTo, propsOf, type Tree, videoEmbed } from "./lib/blocks.ts";
 import { brandOf, type Found, P } from "./lib/brands.ts";
 
-/** A site as it is drawn: its pages, and what its home page and its proof blocks need. */
 export interface Drawn extends Tree {
   readonly name?: string;
   readonly profile?: { readonly name?: string };
@@ -15,15 +14,11 @@ export interface Drawn extends Tree {
   readonly proofs?: Proofs;
 }
 
-/** How a site is drawn here: where each page is, and how a file of it is shown. */
 export interface SiteCtx {
   readonly site: Drawn;
-  /** The address of one of the site's pages. */
   readonly href: (pageId: string) => string;
-  /** An address for a file of the site, by its CID; "" while it cannot be had. Called as a hook, once in each picture. */
   readonly useImg: (cid: string, mime: string) => string | undefined;
   readonly mimeOf?: (cid: string) => string;
-  /** Small, as a theme's card draws the home page: no player, no original picture. */
   readonly lite?: boolean;
   readonly eventHref?: (id: string, title?: string) => string;
   readonly channelHref?: (id: string, title?: string) => string;
@@ -66,7 +61,6 @@ function Runs({ runs }: { readonly runs: readonly Run[] | undefined }): ReactNod
   });
 }
 
-/** A page of the site, as an icon. */
 export function PageIcon(): ReactNode {
   return (
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
@@ -544,7 +538,6 @@ function Kids({ nodes, ctx }: { readonly nodes: readonly Nested[]; readonly ctx:
   return out;
 }
 
-/** The theme's attributes, as React props: data-theme, data-font, data-accent, and the chosen colours as a style. */
 export function styleProps(style: SiteStyle | undefined): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const c = style?.colors || {};
@@ -725,7 +718,6 @@ export function Sign({
   );
 }
 
-/** Blocks as the clipboard holds them: what other apps read (paragraphs, headings, lists), with the blocks as they are around it. */
 export function Clip({ blocks, ctx }: { readonly blocks: readonly Block[]; readonly ctx: SiteCtx }): ReactNode {
   const shown = blocks.filter((b) => !PROOF.includes(b.type));
   return (

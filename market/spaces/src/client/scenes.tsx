@@ -104,7 +104,6 @@ function ResolvedPhotoImg({
   return <img className="sp-photo-img" src={src} alt={alt} loading="lazy" />;
 }
 
-/** Renders a space's uploaded real photo gallery or its calm architectural fallback scene. */
 export function SpaceVisual({
   space,
   useFile,

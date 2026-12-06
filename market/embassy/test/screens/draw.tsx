@@ -25,40 +25,30 @@ export interface Shape {
   readonly socialGrants?: Embassy["socialGrants"];
   readonly socialEntities?: Embassy["socialEntities"];
   readonly socialRead?: Embassy["socialRead"];
-  /** The rows being switched now. */
   readonly switching?: ReadonlySet<string>;
-  /** What the host said about the city's quotas. */
   readonly quota?: EmbassyQuota;
-  /** Actions and page-side parts in place of the made-up ones. */
   readonly over?: Partial<EmbassyProps>;
 }
 
 export interface Drawn {
   readonly box: HTMLElement;
-  /** What the actions were asked, in order. */
   readonly asked: string[];
-  /** Where the page moved to (go). */
   readonly went: string[];
-  /** What the page said at its foot (toast), with whether it was bad news. */
   readonly said: (readonly [string, boolean])[];
-  /** What the places were drawn with: their names and owner props. */
   readonly places: (readonly [string, object | undefined])[];
 }
 
 let mounted: Root | undefined;
 
-/** Lets the page's work and the sheets' settle. */
 export const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i++) await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 10)));
 };
 
-/** Unmounts the page drawn last. */
 export async function unmount(): Promise<void> {
   await act(async () => mounted?.unmount());
   mounted = undefined;
 }
 
-/** 大使馆's page over the made-up city, as `me`, at `sub`, with the clock at data.NOW. */
 export async function draw({
   me = data.ADA,
   sub = "",
@@ -200,18 +190,15 @@ export async function draw({
   return { box, asked, went, said, places };
 }
 
-/** Presses `node`, and lets what follows settle. */
 export async function click(node: Element | null | undefined): Promise<void> {
   if (!node) throw new Error("nothing to press");
   await act(async () => (node as HTMLElement).click());
   await settle();
 }
 
-/** The first of `selector` under `box` whose text starts with `starts`. */
 export const button = (box: ParentNode, selector: string, starts: string): Element | undefined =>
   [...box.querySelectorAll(selector)].find((b) => (b.textContent ?? "").startsWith(starts));
 
-/** The sheet on top, once it is open. */
 export async function sheet(): Promise<Element> {
   await vi.waitFor(() => {
     if (!document.querySelector(".ui-sheet")) throw new Error("no sheet");

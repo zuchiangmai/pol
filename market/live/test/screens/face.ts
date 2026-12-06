@@ -7,7 +7,6 @@ import * as data from "./data.ts";
 
 const AFTER_END = 2 * 3_600_000;
 
-/** What 现场's model holds for `shape`. */
 export function liveOf(shape: data.Shape = {}): Live {
   const me = shape.me ?? (shape.newcomer ? data.FAY : data.ME);
   const read = shape.read ?? true;
@@ -45,14 +44,12 @@ export function liveOf(shape: data.Shape = {}): Live {
   };
 }
 
-/** The standard kit, as the page is given it in 测试城. */
 export const kit = () =>
   standardKit({
     useApps: hookOf([{ id: "l", name: "live", title: "现场", publisher: "pol", enabled: true }]),
     useName: ((did: string) => data.nameOf(did)) as ReturnType<typeof standardKit>["useName"],
   });
 
-/** The plugin's face over `live` at `now`: made-up actions that say what they were asked. */
 export function faceOf(live: Live, asked: unknown[][] = [], now = data.NOW) {
   const store = liveStore().create();
   const note =

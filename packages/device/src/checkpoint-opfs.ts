@@ -10,7 +10,6 @@ const CITIES_DIR = "cities";
 
 type Bucket = typeof UNITS_DIR | typeof CITIES_DIR;
 
-/** Serialized city governance summary persisted in the pre-WASM OPFS checkpoint directory. */
 export interface CityCheckpoint {
   readonly did: string;
   readonly residents: readonly string[];
@@ -31,20 +30,17 @@ interface OpfsFileLike {
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 
-/** Minimal OPFS file handle contract supporting main-thread reads and optional `createWritable()`. */
 export interface OpfsFileHandleLike {
   getFile(): Promise<OpfsFileLike>;
   createWritable?(): Promise<OpfsWritableLike>;
 }
 
-/** Minimal OPFS directory handle contract for navigating, reading, writing, and removing entries. */
 export interface OpfsDirLike {
   getDirectoryHandle(name: string, options?: { readonly create?: boolean }): Promise<OpfsDirLike>;
   getFileHandle(name: string, options?: { readonly create?: boolean }): Promise<OpfsFileHandleLike>;
   removeEntry(name: string, options?: { readonly recursive?: boolean }): Promise<void>;
 }
 
-/** Minimal Dedicated Worker contract used for the Safari 15-16 `createSyncAccessHandle` write fallback. */
 export interface OpfsSyncWriteWorkerLike {
   postMessage(message: OpfsSyncWriteRequest, transfer?: Transferable[]): void;
   onmessage: ((event: MessageEvent<OpfsSyncWriteResponse>) => void) | null;
@@ -52,14 +48,12 @@ export interface OpfsSyncWriteWorkerLike {
   terminate(): void;
 }
 
-/** Message sent to the Safari `createSyncAccessHandle` write fallback worker. */
 export interface OpfsSyncWriteRequest {
   readonly id: number;
   readonly path: readonly string[];
   readonly bytes: Uint8Array<ArrayBuffer>;
 }
 
-/** Reply posted back from the Safari `createSyncAccessHandle` write fallback worker. */
 export interface OpfsSyncWriteResponse {
   readonly id: number;
   readonly ok: boolean;
@@ -70,7 +64,6 @@ interface CheckpointOpfsOptions {
   readonly createSyncWorker?: (() => OpfsSyncWriteWorkerLike | undefined) | undefined;
 }
 
-/** Maps a unit ID or city DID to a fixed-length, OS-safe DRISL checkpoint filename (`<sha256hex>.drisl`). */
 export const checkpointFileName = (key: string): string => `${toHex(sha256(utf8(key)))}.drisl`;
 
 const SYNC_WRITE_WORKER_SOURCE = `
@@ -259,12 +252,6 @@ async function defaultGetRoot(): Promise<OpfsDirLike | undefined> {
   }
 }
 
-/**
- * Pure native OPFS checkpoint store for projection unit snapshots (`<= 2 MiB`) and verified city governance
- * checkpoints stored under `/pol-records/<opfsRecordSubdir(storeName)>/checkpoints/{units,cities}/<sha256>.drisl`.
- * Reads directly on the main thread via `FileSystemFileHandle.getFile()` without waiting on `sqlite3.wasm` or
- * opening any IndexedDB database; owned and closed by `RecordClient`.
- */
 export class CheckpointOpfs {
   private readonly storeSubdir: string;
   private readonly getRootFn: () => Promise<OpfsDirLike | undefined>;

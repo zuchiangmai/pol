@@ -5,22 +5,18 @@ import { type Check, PHALA } from "./trust.ts";
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-/** An OpenAI-style chat message as sent to the model. */
 export type ChatMessage =
   | { role: "system" | "user"; content: string | ContentPart[] }
   | { role: "assistant"; content: string; tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[] }
   | { role: "tool"; tool_call_id: string; content: string };
 
-/** A part of a user message: text, or an image as a data URL. */
 export type ContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 
-/** A tool the model may call: a neutral name and a JSON-schema of its arguments. */
 export interface ToolSpec {
   type: "function";
   function: { name: string; description: string; parameters: Record<string, unknown> };
 }
 
-/** What one model call asks for. */
 export interface CallRequest {
   messages: ChatMessage[];
   tools?: ToolSpec[];
@@ -37,7 +33,6 @@ interface ToolCall {
   args: string;
 }
 
-/** What one model call returned, decrypted. */
 export interface Turn {
   content: string;
   reasoning: string;
@@ -46,20 +41,14 @@ export interface Turn {
   usage?: { prompt: number; completion: number; cost?: number };
 }
 
-/** The gateway's signed receipt for one call, verified against the channel. */
 export interface Receipt {
   id: string;
   ok: boolean;
   checks: Check[];
 }
 
-/** A piece of a streamed reply, shown before its receipt is verified. */
 export type Delta = { kind: "text"; text: string } | { kind: "reasoning"; text: string };
 
-/**
- * Why a call failed: the key was refused (Phala answers an unknown and a deactivated key alike), the key's budget or the
- * account's balance is spent, the key's rate limit is reached, the pinned node is gone, or the reply did not verify.
- */
 export class CallError extends Error {
   readonly code: "auth" | "quota" | "rate" | "session" | "http" | "network" | "e2ee" | "cancelled";
   constructor(code: CallError["code"], message: string) {
@@ -69,7 +58,6 @@ export class CallError extends Error {
   }
 }
 
-/** The error for a reply the gateway refused, by its HTTP status: 401 for an unknown or deactivated key, 402 for a spent budget or balance, 429 for a rate limit. */
 export function refusal(status: number, hint: string): CallError {
   if (status === 401 || status === 403) return new CallError("auth", hint);
   if (status === 402) return new CallError("quota", hint);
@@ -162,11 +150,6 @@ async function checkReceipt(ch: Channel, envelope: ReceiptEnvelope, plain: strin
   return checks;
 }
 
-/**
- * One model call through the channel: the request goes out under E2EE v2.1 pinned to the verified nodes, the reply is
- * decrypted as it streams (reported through `onDelta`, still unverified), then the gateway's receipt is fetched and
- * verified. A reply whose receipt fails is returned with `receipt.ok` false; the caller must not use it.
- */
 export async function complete(
   ch: Channel,
   key: string,

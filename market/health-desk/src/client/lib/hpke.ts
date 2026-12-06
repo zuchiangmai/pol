@@ -56,7 +56,6 @@ interface HpkeOptions {
   aad?: Uint8Array;
 }
 
-/** `ephemeralSecret` 只供测试向量；正常调用不给，每次随机。 */
 export async function hpkeSeal(
   pkR: Uint8Array,
   plaintext: Uint8Array,

@@ -20,9 +20,7 @@ export interface Sqlite3Like {
   oo1: { DB: new (opts: { filename: string; flags?: string; vfs?: string }) => WasmRaw };
   capi: {
     sqlite3_bind_double(stmt: number, idx: number, v: number): number;
-    /** schema 默认 main；传 attach 的名字可以导出那个库（明文库字节就是这样取的） */
     sqlite3_js_db_export(db: number | WasmRaw, schema?: string): Uint8Array;
-    /** 把字节写成某个 VFS 里的文件（Node 测试里把磁盘上的明文库放进内存文件系统） */
     sqlite3_js_vfs_create_file(vfs: string | null, filename: string, data: Uint8Array | ArrayBuffer | null, dataLen?: number): void;
     SQLITE_OK: number;
   };

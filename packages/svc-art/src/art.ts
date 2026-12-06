@@ -37,38 +37,25 @@ import type { Context } from "cordis";
 export const name = "art";
 export const inject = ["svc", "cities", "records", "quota"];
 
-/** The name the city's OpenRouter key is kept under (svc-kit.ts cityKeys), as the upgrade carries V0.2's. */
 export const KEY_NAME = "openrouter";
 
-/** The shapes a picture may take, as OpenRouter's aspect_ratio names them. */
 export const ASPECTS = ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"] as const;
 const RESOLUTIONS = ["512", "768", "1K", "1.5K", "2K"] as const;
 
 export interface Config {
-  /** OpenRouter's API. */
   readonly base: string;
   readonly model: string;
-  /** The environment variable that holds the host's own OpenRouter key. */
   readonly keyEnv: string;
   readonly who: Who;
-  /** Pictures a person may have drawn a day, and the whole city. */
   readonly perDay: number;
   readonly cityPerDay: number;
-  /** The most pictures one round may ask for. */
   readonly maxPictures: number;
-  /** Rounds being drawn at once for the whole city. */
   readonly running: number;
-  /** The most characters a prompt may have. */
   readonly maxChars: number;
-  /** The largest picture kept, in bytes. */
   readonly maxBytes: number;
-  /** The size asked of the provider, as its resolution tiers name it. */
   readonly resolution: string;
-  /** How long one picture may take at the provider. */
   readonly timeoutMs: number;
-  /** How long a finished round is kept for `get`, and a picture no record refers to. */
   readonly keepMs: number;
-  /** How often the host asks OpenRouter about the key on its own; 0: only when a coordinator asks. */
   readonly probeMs: number;
 }
 
@@ -106,18 +93,15 @@ export interface Picture {
 export interface DrawRequest {
   prompt: string;
   aspect: string;
-  /** Stands for the asker at the provider, without saying who it is. */
   user: string;
 }
 
-/** Who does the work: one picture. Throws ProviderError when the provider says no. */
 export interface Illustrator {
   readonly provider: string;
   readonly model: string;
   draw(req: DrawRequest, key: string): Promise<Picture>;
 }
 
-/** The media type of a picture by its first bytes: PNG, JPEG or WebP; undefined for anything else. */
 export function imageType(bytes: Uint8Array): string | undefined {
   const at = (i: number, ...b: number[]) => b.every((x, j) => bytes[i + j] === x);
   if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
@@ -126,7 +110,6 @@ export function imageType(bytes: Uint8Array): string | undefined {
   return undefined;
 }
 
-/** OpenRouter's image API, one picture a request. */
 export function openrouter(
   base: string,
   model: string,
@@ -175,7 +158,6 @@ export function openrouter(
   };
 }
 
-/** OpenRouter's key (GET <base>/key): limit_remaining is the key's credit left, in US dollars; 0 or less is empty. */
 export function openrouterProber(base: string, fetcher: typeof fetch = fetch): Prober {
   return bearerProber("OpenRouter", `${base.replace(/\/$/, "")}/key`, fetcher, (answer) => {
     const data = asObject(asObject(answer)?.data);
@@ -186,7 +168,6 @@ export function openrouterProber(base: string, fetcher: typeof fetch = fetch): P
   });
 }
 
-/** A picture as `get` gives it. */
 export interface Drawn {
   ref: Cid;
   mime: string;
@@ -205,24 +186,17 @@ export interface ArtOptions {
   config: Config;
   city: string;
   keys: KeyState;
-  /** Optional unified multi-provider hub backing routed art backends (OpenRouter / OpenAI). */
   hub?: CityServiceHub;
-  /** The person's and the city's pictures of the day, in the city's quota ledger. */
   meter: Meter;
   illustrator: Illustrator;
-  /** Keeps a picture as a blob the host holds and gives its CID. */
   keep(picture: Picture): Promise<Cid>;
   is(asker: string | undefined, who: Who): boolean;
   now?: () => number;
-  /** Where the city's own key is kept; without one, the `key` call is refused. */
   store?: KeyStore;
-  /** Asks the provider about the key in use (svc-kit.ts KeyProbe). */
   probe?: () => Promise<void>;
-  /** Says who changed the city's key, for the city's log. */
   noted?: (by: string, on: boolean) => void;
 }
 
-/** The meter of the art service: pictures a day, for a person and for the city. Its price per picture is not known. */
 export function artMeter(config: Config): MeterSpec {
   return {
     service: name,
@@ -236,7 +210,6 @@ export function artMeter(config: Config): MeterSpec {
   };
 }
 
-/** The art service as a provider for zu-svc. `idle()` resolves when no round is running, for tests. */
 export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void> } {
   const { config, keys, hub, illustrator, is } = opts;
   const now = opts.now ?? Date.now;

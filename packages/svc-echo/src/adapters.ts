@@ -920,7 +920,6 @@ Output valid JSON only.`;
 
 const isStance = (x: string): x is CandidateStance => x === "support" || x === "extend" || x === "critique" || x === "question";
 
-/** Synthesizes initial event process steps and distinct viewpoints via AI when configured, falling back deterministically. */
 export async function synthesizeEventDraft(
   confirmed: readonly NormalizedCandidate[],
   eventSummary: string,

@@ -10,13 +10,9 @@ export interface Address {
 }
 
 export interface GateOptions {
-  /** The most bytes passed through for one shot, both ways together. */
   maxBytes: number;
-  /** Resolves a host name to all its addresses; the system's resolver by default. */
   resolve?: (host: string) => Promise<Address[]>;
-  /** Opens a TCP connection to an address that was checked; net.connect by default. */
   connect?: (address: string, port: number) => Socket;
-  /** Told the host of each request refused, as it is refused. */
   onRefused?: (host: string) => void;
 }
 
@@ -30,7 +26,6 @@ interface Gate {
 
 export class GateRefusal extends Error {
   override name = "GateRefusal";
-  /** blocked: not on the public internet, or another port; unreachable: the name does not resolve. */
   readonly word: "blocked" | "unreachable";
   constructor(word: "blocked" | "unreachable", text: string) {
     super(text);
@@ -42,7 +37,6 @@ const PORTS: ReadonlySet<number> = new Set([80, 443]);
 
 const systemResolve = async (host: string): Promise<Address[]> => lookup(host, { all: true, verbatim: true });
 
-/** The address to connect to for a host and port: only 80 and 443, and every address the name resolves to public. */
 export async function checkedAddress(host: string, port: number, resolve: (host: string) => Promise<Address[]> = systemResolve) {
   if (!PORTS.has(port)) throw new GateRefusal("blocked", `only the ports 80 and 443, not ${port}`);
   const bare = host.replace(/^\[|\]$/g, "");
@@ -97,7 +91,6 @@ function authority(text: string): { host: string; port: number } | undefined {
   return { host: m[1], port: Number(m[2]) };
 }
 
-/** Opens a gate on 127.0.0.1 with a port of its own. */
 export async function openGate(opts: GateOptions): Promise<Gate> {
   const resolve = opts.resolve ?? systemResolve;
   const connect = opts.connect ?? ((address: string, port: number) => netConnect({ host: address, port }));

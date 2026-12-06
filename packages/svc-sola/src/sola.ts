@@ -32,18 +32,12 @@ export const name = "sola";
 export const inject = ["svc", "cities", "records"];
 
 export interface Config {
-  /** Social Layer's API. */
   readonly base: string;
-  /** Social Layer's site, for the links to an event. */
   readonly web: string;
-  /** Who may read the city's state and pull events. */
   readonly who: Who;
   readonly timeoutMs: number;
-  /** The automatic intake (sola-intake.ts): off unless the city's patch turns it on. */
   readonly auto: boolean;
-  /** How often the intake runs a round (V0.2's SIBIAN_SOLA_PULL: ten minutes). */
   readonly pullMs: number;
-  /** The most events the intake takes in a round; the rest come in the next (V0.2's MAX_NEW). */
   readonly maxNew: number;
 }
 
@@ -57,7 +51,6 @@ export const Config = fields<Config>({
   maxNew: field.integer(1, 500, 60),
 });
 
-/** The kinds of event Social Layer takes (V0.2's KINDS). */
 export const KINDS: readonly string[] = [
   "talk",
   "panel",
@@ -91,7 +84,6 @@ export interface SolaEvent {
   status?: string;
 }
 
-/** Social Layer's API as the service uses it. Each call throws ProviderError when Social Layer says no. */
 export interface SolaApi {
   requestCode(email: string): Promise<void>;
   verifyCode(email: string, code: string): Promise<{ token: string; account: Account }>;
@@ -116,7 +108,6 @@ function iso(ms: number): string {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
-/** A Social Layer event as the service gives it. */
 export function eventOf(v: unknown, web: string): SolaEvent | undefined {
   const e = asObject(v);
   if (!e) return undefined;
@@ -142,7 +133,6 @@ export function eventOf(v: unknown, web: string): SolaEvent | undefined {
   };
 }
 
-/** Social Layer's HTTP API, as V0.2's sola_api.py called it. */
 export function solaApi(base: string, web: string, timeoutMs: number, fetcher: typeof fetch = fetch): SolaApi & SolaReader {
   const P = "Social Layer";
   const call = async (method: string, path: string, body?: unknown, token?: string) => {
@@ -299,7 +289,6 @@ function failure(err: unknown, onRefusedToken?: () => void): SvcFailure {
 
 const placeKey = (name: string): string => name.trim().replace(/\s+/g, " ").toLowerCase();
 
-/** An event in Social Layer's form, from a push's input. */
 export function solaEvent(input: ValueMap, group: string | undefined, placeId?: string): Record<string, unknown> {
   const start = Number(input.start);
   const end = input.end === undefined ? start + 3 * 3_600_000 : Number(input.end);
@@ -327,7 +316,6 @@ export function solaEvent(input: ValueMap, group: string | undefined, placeId?: 
   return out;
 }
 
-/** The sola service as a provider for zu-svc. */
 export function solaProvider(opts: SolaOptions): Provider & { readonly renewIfDue: () => Promise<void> } {
   const { config, api, credentials, is } = opts;
   const now = opts.now ?? Date.now;

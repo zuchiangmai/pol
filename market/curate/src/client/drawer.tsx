@@ -16,7 +16,6 @@ const eventRoute = (path: string, from: string): string => {
   return isSafeInternalRoute(from) ? withFrom(path, from) : path;
 };
 
-/** Where 策展 left the event the drawer shows: `section` of the page, in `list`; `slots` when other apps add to it there. */
 export function Drawer({
   k,
   e,

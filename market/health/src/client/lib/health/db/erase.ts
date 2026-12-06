@@ -10,10 +10,6 @@ interface EraseResult {
   deleted: number;
 }
 
-/**
- * 擦除一个导入。已经是 erased 的什么也不做。pol: `later` means the caller deletes the answers citing it itself once its
- * rows are in place (a merge does, in mergeChat), so a row another import brings in the same merge still saves them.
- */
 export function erase(db: Db, importId: number, opts: { now?: number; later?: boolean } = {}): EraseResult {
   return db.tx(() => {
     const imp = db.all<{ source_id: number; blob: string | null; status: string; meta: string | null }>(
@@ -69,7 +65,6 @@ export function erase(db: Db, importId: number, opts: { now?: number; later?: bo
   });
 }
 
-/** 文件是否还被引用：任何导入的 blob，或 agg = none 指标的观测值（波形块指针）。 */
 export function referenced(db: Db, sha: string): boolean {
   if (db.all("SELECT 1 FROM import WHERE blob = ?", [sha]).length) return true;
   return (
@@ -78,7 +73,6 @@ export function referenced(db: Db, sha: string): boolean {
   );
 }
 
-/** 开库后清理崩溃残留：running 的导入标成 failed，再擦除，不留残行。返回要删的文件。 */
 export function recoverCrashed(db: Db, opts: { now?: number } = {}): string[] {
   return db.tx(() => {
     const out: string[] = [];

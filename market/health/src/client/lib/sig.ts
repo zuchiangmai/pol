@@ -2,7 +2,6 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 
 const enc = new TextEncoder();
 
-/** base64url without padding. */
 export const b64url = (bytes: Uint8Array): string => {
   let s = "";
   for (const b of bytes) s += String.fromCharCode(b);
@@ -12,7 +11,6 @@ export const unb64url = (s: string): Uint8Array<ArrayBuffer> =>
   Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
 
 const hex = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-/** The SHA-256 of `bytes`, in lower-case hex. */
 export const sha256 = async (bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
   hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
 
@@ -82,7 +80,6 @@ const edShape = (pub: Uint8Array, sig: Uint8Array): boolean =>
   !small(pub) &&
   !small(sig.subarray(0, 32));
 
-/** Whether `sig` is `did`'s Ed25519 signature over `bytes`. */
 export async function verify(did: string, bytes: Uint8Array, sig: Uint8Array): Promise<boolean> {
   const pub = keyOf(did);
   if (!pub || !edShape(pub, sig)) return false;

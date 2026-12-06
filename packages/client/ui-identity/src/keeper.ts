@@ -13,12 +13,6 @@ interface Keeper {
   unsent(state: Unsent): Promise<Standing>;
 }
 
-/**
- * The keys and the records live in this origin's storage, which a browser may
- * clear when space runs short. V0.2 asked to keep it when a person's keys were
- * saved on the device; pol asks when the shell first finds an identity here.
- * A browser that says no, or has no such question, changes nothing.
- */
 export function storageKeeper(storage: Pick<StorageManager, "persist" | "persisted"> | null | undefined = navigator.storage): Keeper {
   let asked = !storage;
   let askedForUnsent = !storage;

@@ -409,7 +409,6 @@ const PICTURES = {
 export type ArtName = keyof typeof PICTURES;
 export const ART_NAMES = Object.keys(PICTURES) as ArtName[];
 
-/** A tile's ground (c) and ink (l), from V0.2's app manifests, by the picture the app had. */
 export const TILE: Readonly<Record<ArtName, { readonly c: string; readonly l: string }>> = {
   heroes: { c: "#2E4A3A", l: "#EFE3C4" },
   logographos: { c: "#5A4331", l: "#F3E7CB" },
@@ -438,13 +437,10 @@ export const TILE: Readonly<Record<ArtName, { readonly c: string; readonly l: st
   tholos: { c: "#2A3B33", l: "#CFE0D2" },
   pithos: { c: "#3A2840", l: "#F6DCC6" },
 };
-/** V0.2's 工坊, where apps were installed and published: the colonnade on clay. pol's 工坊 and 出品 are its two halves. */
 export const KILN = { c: "#C8643C", l: "#FBE3D2" } as const;
 
-/** The pictures as symbols for the page's sprite, each under "p-<name>". */
 export const ART_SPRITE = `<svg width="0" height="0" style="position:absolute" aria-hidden="true">${ART_NAMES.map(
   (name) => `<symbol id="p-${name}" viewBox="0 0 96 96">${PICTURES[name]}</symbol>`,
 ).join("")}</svg>`;
 
-/** The rules that give each picture's class its tile colours: `.p-heroes` sets --c and --l. */
 export const ART_STYLE = `${ART_NAMES.map((name) => `.p-${name}{--c:${TILE[name].c};--l:${TILE[name].l}}`).join("")}.kiln{--c:${KILN.c};--l:${KILN.l}}`;

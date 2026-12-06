@@ -16,7 +16,6 @@ function tidy(node: Node): void {
   }
 }
 
-/** The HTML `box` holds, in the kept form. */
 export function kept(box: Element): string {
   const copy = box.cloneNode(true) as Element;
   copy.normalize();
@@ -24,14 +23,12 @@ export function kept(box: Element): string {
   return `${copy.innerHTML.replace(/></g, ">\n<")}\n`;
 }
 
-/** The words of a sheet and its buttons, in order, without spaces: what is typed into its fields is not among them. */
 export function textOf(box: Element): string {
   const copy = box.cloneNode(true) as Element;
   for (const field of copy.querySelectorAll("textarea, svg")) field.remove();
   return (copy.textContent ?? "").replace(/\s+/g, "");
 }
 
-/** The words on a sheet's buttons and links, in order (a button with no words, such as the sheet's close mark, is not one). */
 export function buttonsOf(box: Element): string[] {
   return [...box.querySelectorAll("button, a[href], summary")]
     .map((b) => (b.textContent ?? "").replace(/\s+/g, ""))

@@ -49,8 +49,6 @@ export interface Whoop {
   complete(q: URLSearchParams): Promise<{ ok: true } | { ok: false; code: WhoopCode }>;
   sync(o?: { force?: boolean }): Promise<SyncResult>;
   disconnect(): Promise<void>;
-  /** pol: this device's WHOOP connection for LAN sync: null when none; connectedAt absent for one connected before it
-      was kept, or a sign-in still pending */
   connection(): Promise<{ connectedAt?: number } | null>;
 }
 

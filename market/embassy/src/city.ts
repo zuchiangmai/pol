@@ -6,25 +6,20 @@ import { type History, historyOf } from "./history.ts";
 import type { EmbassyCity, EmbassyInvite, EmbassyMotion, EmbassyRecord, LogEntry, OfficeStep } from "./model.ts";
 import { holders, needed, openProposals, type Town, waiting } from "./town.ts";
 
-/** Every version of each invitation path, oldest first: what was opened, and what was withdrawn since. */
 export interface InviteVersion {
   readonly cid: string;
   readonly by: string;
   readonly key: string;
   readonly to: string | undefined;
   readonly at: number;
-  /** A removal: the invitation was withdrawn. */
   readonly removed: boolean;
   readonly pending: boolean;
-  /** The handle a reserved visa holds (its key `seat:<name>`). */
   readonly name?: string;
-  /** When a reserved visa ends unclaimed. */
   readonly until?: number;
 }
 
 const NOTHING_ELSEWHERE: Elsewhere = { reviews: [], apps: [] };
 
-/** What a reading gives the page: the city, and its log. */
 export interface Read {
   readonly city: EmbassyCity;
   readonly log: readonly LogEntry[];

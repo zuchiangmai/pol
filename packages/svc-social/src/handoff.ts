@@ -1,7 +1,6 @@
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 import type { PendingAuthTable } from "./store.ts";
 
-/** Safe internal callback destination used by one-time organization Connect Links. */
 export const SOCIAL_HANDOFF_RETURN = "/.well-known/pol-social/handoff";
 
 const MAX_FORM_BYTES = 8 * 1024;
@@ -173,12 +172,10 @@ function htmlPage(lang: HandoffLang, title: string, bodyHtml: string, status = 2
   });
 }
 
-/** Builds the relative URL path for a one-time city account Connect Link. */
 export function socialConnectPath(platform: SocialPlatform, state: string): string {
   return `/.well-known/pol-social/connect/${platform}/${encodeURIComponent(state)}`;
 }
 
-/** Form payload submitted on a Bluesky or Farcaster one-time Connect Link page. */
 export interface SocialHandoffFormInput {
   readonly state: string;
   readonly handle: string;
@@ -188,7 +185,6 @@ export interface SocialHandoffFormInput {
   readonly apiKey?: string;
 }
 
-/** Dependencies required to serve one-time Connect Link and handoff completion endpoints. */
 export interface SocialHandoffDeps {
   readonly city: string;
   readonly pending: PendingAuthTable;
@@ -213,7 +209,6 @@ async function readFormParams(req: Request): Promise<URLSearchParams | undefined
   return new URLSearchParams(merged);
 }
 
-/** Handles `/.well-known/pol-social/connect/...` and `/.well-known/pol-social/handoff` requests. */
 export async function handleSocialHandoff(req: Request, rest: string, deps: SocialHandoffDeps): Promise<Response | undefined> {
   const reqUrl = new URL(req.url);
   const origin = (deps.origin ?? reqUrl.origin).replace(/\/+$/, "");

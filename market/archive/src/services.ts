@@ -33,19 +33,12 @@ interface TranslateResult {
 }
 
 export interface ArchiveServices {
-  /** The card of a link, fetched by the city's host; null when the city has no link service or no card came. */
   card(url: string): Promise<LinkCard | null>;
-  /** The design assistant for the person in `city`: on only in the city this device is in, for a resident, while it runs. */
   policy(city: string): DesignPolicy;
-  /** Hands a request to the design assistant: { v: 1, mode: "tidy" | "poster" | "minutes", ... }; its answer, as V0.2's server checked it. */
   design(payload: unknown): Promise<unknown>;
-  /** Translates a batch of transcript lines into `payload.lang` using the city's AI service. */
   translate(payload: TranslatePayload): Promise<TranslateResult>;
-  /** Whether the city transcribes for the person. */
   transcribing(): boolean;
-  /** Starts transcribing a recording the host holds; the job to ask after. */
   transcribe(recording: BlobRef): Promise<string>;
-  /** How a transcription stands, asked once: the page asks again, as V0.2's page polled. */
   transcript(job: string): Promise<Transcript>;
 }
 
@@ -352,7 +345,6 @@ function articleClean(got: Map_, p: Map_): ArcArticle {
   return cleanArticle(got, maxPage) ?? { sections: [] };
 }
 
-/** The archive's way to the city's services. `svc` is the app's ctx, read at each use; `here` says who the person is and whether they live in the city. */
 export function servicesOf(
   svc: Partial<Pick<AppServices, "svc.ai" | "svc.link" | "svc.stt">>,
   here: () => { readonly did: string; readonly resident: boolean },

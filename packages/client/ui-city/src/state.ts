@@ -9,11 +9,9 @@ import { steady } from "./steady.ts";
 const WAIT = 1500;
 const DONE = 1200;
 const SENT = 1200;
-/** A first read is over once no set has been read for the first time for this long, ms. */
 export const SETTLE = 2500;
 const TYPING = 250;
 
-/** The city as this device works it out (ctx.city.now()); undefined when nothing on the page reads it. */
 export interface CityView {
   readonly me?: string | undefined;
   readonly loaded: boolean;
@@ -21,39 +19,24 @@ export interface CityView {
   readonly roles: readonly string[];
 }
 
-/** What the model reads and does: the kernel's services, and what touches the browser (index.ts). */
 export interface CityEnv {
-  /** The city the page shows, by its DID. */
   readonly did: string;
-  /** How the page stands with the city's host now. */
   status(): SyncStatus;
   view(): CityView | undefined;
-  /** The cities this device keeps (ctx.places); none when there is no such service. */
   places(): readonly Place[];
-  /** The city's name as the shell shows it (empty while it has none). */
   name(): string;
-  /** The person has asked to join this city and is not let in yet. */
   waits(): boolean;
-  /** Shows another city: the page loads again at its address. */
   show(did: string): void;
-  /** Goes to the city at a typed address; false when the address is no city's site. */
   add(address: string): Promise<boolean>;
-  /** The cities the city index finds for a name, best first; undefined when it cannot be reached. */
   search(q: string): Promise<readonly FoundCity[] | undefined>;
-  /** Keeps a city the index found, and shows it. */
   pick(found: FoundCity): void;
   forget(did: string): void;
-  /** Signs a join of this city; fails with what to say when it cannot be signed. */
   apply(note?: string): Promise<void>;
-  /** How joins to this city are admitted, when known. */
   admit?(): "open" | "manual" | undefined;
-  /** Opens the identity flow for someone signed out on this device. */
   signIn?(): void;
-  /** Tells whoever asks the person for their recovery key that something they pressed needs it (ctx.registration). */
   need(): void;
 }
 
-/** The model, with what its owner does with it: `again` when what it reads changed, `dispose` with the page. */
 export interface CityState extends CityModel {
   again(): void;
   dispose(): void;

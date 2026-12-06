@@ -1,6 +1,5 @@
 import type { T } from "./face.ts";
 
-/** 协议的错误码和本地码变成一句话；context 是同一个码在不同动作里的不同说法 */
 export function failText(t: T, code: string, context = ""): string {
   switch (code) {
     case "network":
@@ -35,6 +34,5 @@ export function failText(t: T, code: string, context = ""): string {
   }
 }
 
-/** 顾客的称呼：有备注用备注，没有是「顾客 ·· 后四码」 */
 export const labelOf = (t: T, notes: Readonly<Record<string, string>>, uid: string): string =>
   notes[uid]?.trim() || t("Customer ·· {tail}", { tail: uid.slice(-4) });

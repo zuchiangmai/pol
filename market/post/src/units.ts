@@ -111,7 +111,6 @@ function toPublishedNote(item: Item<NoteRecord>): PublishedNote {
   };
 }
 
-/** Pure order-invariant fold over `post/note` records in `city`. */
 export function postNotesUnit(city: string): Unit<Paths<HeldRecord>, readonly PublishedNote[]> {
   return {
     key: "post.notes",
@@ -137,11 +136,6 @@ export function postNotesUnit(city: string): Unit<Paths<HeldRecord>, readonly Pu
 
 type NoteKeyState = "live" | "removed";
 
-/**
- * Pure order-invariant fold over every `post/note` version in `city`, removals included: which keys each author
- * holds, and which they took down. A tombstone stays the winner of its path (`latest`), so read-back can tell a
- * receipt the person removed from one never written, and neither brings it back nor writes it again.
- */
 export function postNoteKeysUnit(city: string): Unit<Paths<true>, Readonly<Record<string, NoteKeyState>>> {
   return {
     key: "post.note-keys",
@@ -162,12 +156,10 @@ export function postNoteKeysUnit(city: string): Unit<Paths<true>, Readonly<Recor
   };
 }
 
-/** The name `postNoteKeysUnit` gives an author's key. */
 export function noteKeyOf(by: string, key: string): string {
   return `${by}\u0000${key}`;
 }
 
-/** Pure order-invariant fold over active `social/grant` records in `city`. */
 export function socialGrantsUnit(city: string): Unit<Paths<HeldRecord>, readonly SocialGrantEntry[]> {
   return {
     key: "post.social-grants",
@@ -209,7 +201,6 @@ export function socialGrantsUnit(city: string): Unit<Paths<HeldRecord>, readonly
   };
 }
 
-/** Pure order-invariant fold over `social/entity` records in `city`: every signed version, resolved against the city's coordinators later. */
 export function socialEntitiesUnit(city: string): Unit<Paths<HeldRecord>, readonly SocialEntityVersion[]> {
   return {
     key: "post.social-entities",
@@ -234,7 +225,6 @@ export function socialEntitiesUnit(city: string): Unit<Paths<HeldRecord>, readon
   };
 }
 
-/** Validates raw `social/grant` records against current city membership and resolves newest grant per account. */
 export function resolveSocialGrants(entries: readonly SocialGrantEntry[], city: CityView): readonly SocialGrantEntry[] {
   if (!city.did) return [];
   const winners = new Map<string, SocialGrantEntry>();
@@ -253,7 +243,6 @@ export function resolveSocialGrants(entries: readonly SocialGrantEntry[], city: 
   return [...winners.values()].filter((g) => g.shared && (g.members.length > 0 || g.roles.length > 0));
 }
 
-/** The city's event records 发布 reads its events from (calendarFromHeld), under its own key. */
 export function postEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
   return eventHeldUnit(city, "post.events");
 }

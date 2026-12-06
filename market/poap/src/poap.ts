@@ -27,7 +27,6 @@ import {
 import { Claims, type DropBody, Drops, Grants } from "./records.ts";
 import { poapUnit } from "./units.ts";
 
-/** Context required by the POAP domain plugin. */
 export type PoapCtx = AppContext<(typeof PAGE_SERVICES)[number] | "files", "svc.art" | "domain.events">;
 
 const EMPTY_POAP: PoapSnap = {
@@ -45,7 +44,6 @@ const clip = (s: string, max: number): string => [...s.trim()].slice(0, max).joi
 const ART_POLL_MAX = 60;
 const ART_POLL_MS = 1_500;
 
-/** Builds the POAP domain model over local projections, files, and optional `svc.art`. */
 export function poapOf(ctx: PoapCtx): PoapModel {
   const cityDid = ctx.city.now().did;
   const sharedCalendar = domainCalendarOf(ctx["domain.events"]);

@@ -2,7 +2,6 @@ import { type MouseEvent, type PointerEvent, useLayoutEffect, useMemo, useRef, u
 import { fitsOn, footprints, type ScreenGrid, type ShownPage } from "../home.ts";
 import type { WidgetOffer, WidgetShape } from "../model.ts";
 
-/** How many columns and rows of a page a widget of this shape covers, where the home is drawn. */
 export type Spans = (shape: WidgetShape) => readonly [columns: number, rows: number];
 
 interface ArrangeTo {
@@ -10,7 +9,6 @@ interface ArrangeTo {
   readonly size: (id: string, shape: WidgetShape, animate: boolean) => void;
 }
 
-/** What a widget's place is handed for a pointer to move it. */
 export interface Grip {
   readonly onPointerDown: (event: PointerEvent<HTMLElement>) => void;
   readonly onPointerMove: (event: PointerEvent<HTMLElement>) => void;
@@ -18,17 +16,13 @@ export interface Grip {
   readonly onPointerCancel: (event: PointerEvent<HTMLElement>) => void;
 }
 
-/** What a widget's corner is handed: dragged, it gives the widget the shape nearest the pointer; clicked, the next one. */
 export interface Sizer extends Grip {
   readonly onClick: (event: MouseEvent<HTMLElement>) => void;
 }
 
-/** The home of pages while the person arranges it. */
 export interface Arranging {
-  /** The pages as the drag or the resizing under way would leave them. */
   readonly pages: readonly ShownPage[];
   readonly grip: (page: string, id: string) => Grip;
-  /** The shapes a widget may be given here: one for each footprint, so that every step changes what is seen. */
   readonly sizes: (widget: WidgetOffer) => readonly WidgetShape[];
   readonly sizer: (widget: WidgetOffer) => Sizer;
 }
@@ -94,14 +88,6 @@ function follow(d: Moving): void {
   d.el.style.translate = `${d.shift.x}px ${d.shift.y}px`;
 }
 
-/**
- * Dragging and resizing the widgets of a home of pages while it is edited. A widget dragged past SLOP follows the
- * pointer, and the others of its page make room as it passes them, sliding to their new places; let go, it settles in
- * its place and the page's order is kept (`to.order`). A widget's corner dragged gives it, as it goes, the shape whose
- * size is nearest the pointer's, kept when let go; clicked, it gives the next shape, which the page's view transition
- * draws (`to.size`). A page of the home is one screen of `grid`: a widget is offered only the shapes its page has room
- * for.
- */
 export function useArrange(pages: readonly ShownPage[], editing: boolean, grid: ScreenGrid, to: ArrangeTo): Arranging {
   const spans = grid.spans;
   const [order, setOrder] = useState<Order | undefined>(undefined);

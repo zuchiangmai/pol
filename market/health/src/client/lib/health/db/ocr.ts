@@ -6,25 +6,18 @@ import { addAlias, lookupAlias } from "./review.ts";
 import { begin, checkRow, HealthDbError, newUid, type ObsRow, parseMeta } from "./write.ts";
 
 export interface OcrItem {
-  /** 印刷的名称 */
   name: string;
   panel?: string;
-  /** 标本：读表时认出是尿检（套组名或报告标题），给匹配用 */
   specimen?: "urine";
   v: number | string;
   cmp?: "<" | ">" | "<=" | ">=";
   unit: string;
   ref?: string;
   flag?: "H" | "L";
-  /** 这一行印的原文，给用户核对 */
   text: string;
-  /** 预选的指标（别名表对上的、名称直接对上的，或 AI 从目录里挑的）：只是预选，用户确认时仍可改 */
   code?: string;
-  /** Set when the row's page was PDF text and its value was not found there: shown first, for the person to check */
   unverified?: true;
-  /** Set when the code is only the LOINC lexicon's guess, not a learned alias or a listed name: the person confirms it first */
   guess?: true;
-  /** 旧版本地匹配排出的候选；新的识别不再给 */
   suggest?: Suggestion[];
 }
 
@@ -35,13 +28,10 @@ interface Suggestion {
 
 export interface OcrCandidates {
   kind: "ocr";
-  /** 检验日期（毫秒）：识别出的或导入的时刻，用户在确认时改 */
   at: number;
-  /** 日期是识别出来的吗；false 就是没认出来（at 只是导入的时刻），确认时要用户自己填。以前存的待确认没有这个字段，按已识别算 */
   dated?: boolean;
   tz: number;
   items: OcrItem[];
-  /** 全文，确认后存进 report_text 可检索 */
   text: string;
 }
 
@@ -55,12 +45,8 @@ const PARSER: Record<OcrSource, string> = {
 };
 
 export interface OcrInput {
-  /** 原始文件（图片或 PDF）的 SHA-256 十六进制 */
   sha: string;
-  /** Where the lines came from: recognized images, a PDF text layer, or both. Missing means images. */
   source?: OcrSource;
-  /** pre：向量匹配里够格预选的代码；别名表对上的优先 */
-  /** pre: the lexicon's guess, for the review to start from; named: the verified model's pick after it passed the checks */
   items: (Omit<OcrItem, "code"> & { pre?: string; named?: string })[];
   dated?: boolean;
   text: string;
@@ -111,10 +97,6 @@ export function ingestOcr(db: Db, a: OcrInput): { importId: number; matched: num
   });
 }
 
-/**
- * Splits a report waiting for review so the rows at `keep` can be confirmed now: the other rows move to a new import that
- * waits for review on its own, naming the same file in meta.file. Returns that import's id, or null when every row is kept.
- */
 export function splitOcrReview(db: Db, importId: number, keep: readonly number[]): number | null {
   return db.tx(() => {
     const imp = db.all<{ status: string; meta: string | null; source_id: number; parser: string; blob: string | null }>(
@@ -144,7 +126,6 @@ export function splitOcrReview(db: Db, importId: number, keep: readonly number[]
   });
 }
 
-/** Reports waiting for review that came from this file: the one holding it, or a part split off it. */
 export function pendingOf(db: Db, sha: string): number[] {
   return db
     .all<{ id: number }>(
@@ -155,7 +136,6 @@ export function pendingOf(db: Db, sha: string): number[] {
     .map((r) => Number(r.id));
 }
 
-/** Puts fresh picks on a report waiting for review: each row keeps the person's learned alias, then takes the model's checked pick. */
 export function renameOcrReview(
   db: Db,
   importId: number,
@@ -187,12 +167,6 @@ export function renameOcrReview(
 const MINUTE_MS = 60_000;
 const SLOTS = 60;
 
-/**
- * Keeps a report's rows beside what other reports from the same source already hold on that day: a row whose value is
- * already there (the same report photographed again) is dropped; one that differs moves to the next free minute after the
- * printed time, so both reports keep their value and the later one shows as the latest. A row whose metric another part of
- * the same file already holds is refused with `conflict`: one report gives a metric one value.
- */
 export function besideOthers(db: Db, importId: number, rows: readonly ObsRow[]): ObsRow[] {
   const imp = db.all<{ source_id: number; blob: string | null; meta: string | null }>(
     "SELECT source_id, blob, meta FROM import WHERE id = ?",
@@ -233,7 +207,6 @@ export function besideOthers(db: Db, importId: number, rows: readonly ObsRow[]):
   });
 }
 
-/** 用户确认的对应关系，记进别名表（印刷名 + 单位 → 指标），下次同样的字样就自动对上 */
 export function learnAliases(db: Db, list: readonly { name: string; unit: string; panel?: string; code: string }[]): number {
   let n = 0;
   for (const x of list) {
@@ -265,7 +238,6 @@ const slug = (s: string): string =>
     .replace(/^-+|-+$/g, "")
     .slice(0, 60);
 
-/** 一项对应的新指标：数字型是 instant，带印刷单位；文字型（阴性、+）是 none，没有单位 */
 export function newMetricOf(it: Pick<OcrItem, "name" | "unit" | "v">): NewMetric {
   const text = typeof it.v === "string";
   const unit = text ? "" : it.unit.normalize("NFKC").replace(/\s+/g, "").replace(/μ/g, "µ").slice(0, 24);
@@ -281,7 +253,6 @@ export function newMetricOf(it: Pick<OcrItem, "name" | "unit" | "v">): NewMetric
 
 const CODE = /^x:ocr\/[a-z0-9\u3400-\u9fff-]{1,60}(\.[a-z0-9\u3400-\u9fff-]{1,60})?$/;
 
-/** 建指标（已有的不动）。返回新建了几个；代码、名称、单位不合格抛 bad_metric */
 export function createMetrics(db: Db, list: readonly NewMetric[]): number {
   let n = 0;
   for (const m of list) {
@@ -294,6 +265,5 @@ export function createMetrics(db: Db, list: readonly NewMetric[]): number {
   return n;
 }
 
-/** 本机库里用户自建的指标（匹配时和目录一起排） */
 export const userMetrics = (db: Db): { code: string; name: string; unit: string }[] =>
   db.all<{ code: string; name: string; unit: string }>("SELECT code, name, unit FROM metric WHERE code LIKE 'x:ocr/%' ORDER BY code");

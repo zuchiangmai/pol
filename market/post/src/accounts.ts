@@ -5,27 +5,17 @@ import type { PlatformStatus, SocialAccount } from "./model.ts";
 const ACCOUNT_TYPE = "post/account";
 
 export interface AccountBody {
-  /** The city whose host holds the account's token. */
   readonly city: string;
   readonly platform: string;
-  /** The platform's id of the account. */
   readonly id: string;
   readonly handle: string;
   readonly name: string;
   readonly avatar?: string;
-  /** When it was connected, ms. */
   readonly at: number;
-  /** The person disconnected it; the host has not yet been told. */
   readonly leaving?: boolean;
-  /** The host answered without it: it needs connecting again. */
   readonly lost?: boolean;
 }
 
-/**
- * The person's own connected social accounts (pol#122): a Personal Pod `self` table, sealed to them and carried to
- * their devices. The tokens stay on the city's host. `leaving`: disconnected, the host not told yet. `lost`: the host
- * answered without it, so it needs connecting again.
- */
 export const AccountTable = defineTable({
   type: ACCOUNT_TYPE,
   reach: "self",
@@ -47,11 +37,6 @@ export const accountKey = (city: string, platform: string, id: string): string =
 const ownOf = (rows: readonly AccountBody[], city: string, platform: SocialPlatform): AccountBody[] =>
   rows.filter((r) => r.city === city && r.platform === platform).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
-/**
- * The platforms as the person sees them: their own accounts from their records first (with what the host's latest
- * reading adds: a newer handle, broken), then the city's from that reading. An account the host lists and no row holds
- * yet is shown too: its row is on its way.
- */
 export function withRecordedAccounts(platforms: readonly PlatformStatus[], rows: readonly AccountBody[], city: string): PlatformStatus[] {
   return platforms.map((p) => {
     const recorded = ownOf(rows, city, p.platform);
@@ -88,7 +73,6 @@ interface AccountPlan {
   readonly logout: readonly string[];
 }
 
-/** What a reading of the person's own accounts on one platform, from the host that answered, changes in their rows. */
 export function reconcileAccounts(
   rows: readonly AccountBody[],
   city: string,

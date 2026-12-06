@@ -8,7 +8,6 @@ const GROUPS = ["apps", "packages", "packages/client", "market"] as const;
 const SKIP = new Set(["node_modules", "dist", "l10n", "vendor", "fixtures", "vectors"]);
 const EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs"] as const;
 
-/** Ratcheted legacy dead-code exemption in `check-garden-exempt.json`. */
 export interface GardenExempt {
   readonly file: string;
   readonly rule: "orphan-file" | "unused-export";
@@ -362,7 +361,6 @@ function scanFindings(root: string): {
   return { brokenExports, orphanFiles, unusedByFile };
 }
 
-/** Read `check-garden-exempt.json` at `ref`, or `undefined` when absent. */
 export function listAt(root: string, ref: string): GardenExempt[] | undefined {
   try {
     return JSON.parse(
@@ -373,7 +371,6 @@ export function listAt(root: string, ref: string): GardenExempt[] | undefined {
   }
 }
 
-/** Build a fresh garden baseline from current orphan files and unused internal exports. */
 export function scanBaseline(root: string): GardenExempt[] {
   const { orphanFiles, unusedByFile } = scanFindings(root);
   const out: GardenExempt[] = [];
@@ -382,7 +379,6 @@ export function scanBaseline(root: string): GardenExempt[] {
   return out.sort((a, b) => (a.rule !== b.rule ? (a.rule < b.rule ? -1 : 1) : a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
 }
 
-/** Check `root` for broken package exports, orphaned `src/` files, and dead internal exports. */
 export function check(root: string, before: readonly GardenExempt[] | undefined): string[] {
   const problems: string[] = [];
   const exempt = JSON.parse(readFileSync(join(root, EXEMPT_FILE), "utf8")) as GardenExempt[];

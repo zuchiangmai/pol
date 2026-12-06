@@ -133,7 +133,6 @@ export const SlotStore = local("post/slot", SlotPrefsSchema);
 export const MaterialPrefsStore = local("post/slot", MaterialPrefsSchema);
 export const ReplyCacheStore = local("post/slot", ReplyCacheSchema);
 
-/** Converts cached reply rows back into `ReplyEntry` objects sorted newest first. */
 export function hydrateReplyCache(raw?: Infer<typeof ReplyCacheSchema>): {
   readonly items: ReplyEntry[];
   readonly syncedAt?: number;
@@ -160,7 +159,6 @@ export function hydrateReplyCache(raw?: Infer<typeof ReplyCacheSchema>): {
   return { items, ...(raw.syncedAt !== undefined ? { syncedAt: raw.syncedAt } : {}) };
 }
 
-/** Shapes `ReplyEntry` objects to fit `ReplyCacheSchema` bounds before saving to device-local storage. */
 export function storedReplyCache(items: readonly ReplyEntry[], syncedAt?: number): Infer<typeof ReplyCacheSchema> {
   return {
     kind: "reply-cache",
@@ -299,7 +297,6 @@ function storedTargets(raw: Infer<typeof DraftSchema>): DraftTarget[] {
   return cleanTargets(raw.targets.filter(isTarget).map((platform) => ({ platform, owner: "me", account: "" })));
 }
 
-/** The draft as `ctx.data` keeps it: its accounts in `to`, and its platforms in `targets` for an older app. */
 export function storedDraft(draft: PostDraft): Infer<typeof DraftSchema> {
   const { targets, outcomes, ...rest } = draft;
   return {
@@ -383,7 +380,6 @@ export function cleanDraft(draft: PostDraft, now: number): PostDraft {
   };
 }
 
-/** Deterministic offline-capable splitter using X's 280-weight / 140-Hanzi boundary rules. */
 export function splitTextDeterministic(title: string, text: string): readonly string[] {
   const cleanTitle = title.trim();
   const cleanBody = text.trim();

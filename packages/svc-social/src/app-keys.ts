@@ -2,7 +2,6 @@ import type { SocialPlatform } from "@pol/contract/svc/social";
 import { KeyState, type KeyStore } from "@pol/svc-kit";
 import type { AdapterEnv } from "./adapters.ts";
 
-/** The credentials each platform's application needs, by the name the `key` call takes. */
 export const APP_KEY_NAMES = {
   x: ["clientId", "clientSecret"],
   ins: ["configId", "appId", "appSecret"],
@@ -12,13 +11,10 @@ export const APP_KEY_NAMES = {
   bsky: [],
 } as const satisfies Readonly<Record<SocialPlatform, readonly string[]>>;
 
-/** Where one credential is kept among the city's keys. */
 export const appKeyEntry = (platform: SocialPlatform, name: string): string => `${platform}.${name}`;
 
-/** One credential as a coordinator reads it: never the value. */
 export interface AppKeyReport {
   name: string;
-  /** missing, or unknown (set; the host does not try it on its own). */
   key: string;
   from: "city" | "host" | "";
 }
@@ -27,12 +23,10 @@ export function isAppKeyName(platform: SocialPlatform, name: string): boolean {
   return (APP_KEY_NAMES[platform] as readonly string[]).includes(name);
 }
 
-/** The application credentials the city uses on each platform, as they stand now. */
 export class SocialAppKeys {
   private readonly states = new Map<string, KeyState>();
   readonly store: KeyStore | undefined;
 
-  /** `env` is the host's own value of a credential, read once, as the other keyed services read theirs. */
   constructor(store: KeyStore | undefined, env: (platform: SocialPlatform, name: string) => string | undefined) {
     this.store = store;
     for (const platform of Object.keys(APP_KEY_NAMES) as SocialPlatform[]) {
@@ -44,17 +38,14 @@ export class SocialAppKeys {
     }
   }
 
-  /** The state of one credential, by its entry (`x.clientId`); undefined for one no platform has. */
   stateOf(entry: string): KeyState | undefined {
     return this.states.get(entry);
   }
 
-  /** The value in use: the city's own, else the host's. */
   key(platform: SocialPlatform, name: string): string | undefined {
     return this.states.get(appKeyEntry(platform, name))?.key;
   }
 
-  /** Keeps the city's own value, or clears it with undefined, and uses it from now on. */
   set(platform: SocialPlatform, name: string, value: string | undefined): void {
     const state = this.states.get(appKeyEntry(platform, name));
     if (!state) throw new Error(`${platform} has no credential ${name}`);
@@ -63,7 +54,6 @@ export class SocialAppKeys {
     state.setOwn(value);
   }
 
-  /** Whether the city has set any of the platform's credentials itself. */
   cityHas(platform: SocialPlatform): boolean {
     return APP_KEY_NAMES[platform].some((name) => this.states.get(appKeyEntry(platform, name))?.from === "city");
   }
@@ -76,7 +66,6 @@ export class SocialAppKeys {
   }
 }
 
-/** The adapters' environment with each credential read from `keys` at the moment a call uses it. */
 export function liveAdapterEnv(
   base: Omit<
     AdapterEnv,

@@ -215,7 +215,6 @@ export function Ico({ name, size = 20 }: { readonly name: IconName; readonly siz
   );
 }
 
-/** A person's sigil. */
 export const Face = ({ id, size = 32 }: { readonly id: string; readonly size?: number }): ReactNode => (
   <Contents>
     <Sigil value={id} size={size} />
@@ -297,7 +296,6 @@ export const InviteButton = ({ t, onClick }: { readonly t: T; readonly onClick: 
 export const toReview = (t: T): string => t("To review", { $ctx: "Join application: waiting for coordinator review" });
 
 export const when = (at: number | undefined): string => (at ? fmt.date(at) : "");
-/** The start of a DID, in fours: what a person's account reads as. */
 export const acct = (id: string): string => id.slice(0, 16).replace(/(.{4})(?=.)/g, "$1 ");
 const DAYMS = 864e5;
 export const daysSince = (at: number, now = Date.now()): number => Math.max(0, Math.floor((now - at) / DAYMS));
@@ -479,7 +477,6 @@ export const KINDS = (t: T): readonly (readonly [string, string])[] => [
   ["server", t("Services and Keys", { $ctx: "Embassy section: AI, transcription services and their keys on this city's host" })],
 ];
 
-/** Display titles of the six social platforms supported by city social publishing. */
 export const SOCIAL_NAMES: Readonly<Record<SocialPlatform, string>> = {
   x: "X",
   ins: "Instagram",
@@ -489,10 +486,8 @@ export const SOCIAL_NAMES: Readonly<Record<SocialPlatform, string>> = {
   farcaster: "Farcaster",
 };
 
-/** Ordered list of social platforms shown in Embassy's account binding selector. */
 export const SOCIAL_ORDER: readonly SocialPlatform[] = ["x", "ins", "fb", "threads", "bsky", "farcaster"];
 
-/** The city's keyed services, by key kind: the provider's name, and what the key does for the city. */
 export const KEYS = (t: T): Readonly<Record<string, readonly [string, string]>> => ({
   deepseek: [
     "DeepSeek",
@@ -511,11 +506,6 @@ export const KEYS = (t: T): Readonly<Record<string, readonly [string, string]>> 
     }),
   ],
 });
-/**
- * The social platforms whose application credentials the city keeps (zumind 0179), by platform: the platform's name,
- * what the credentials do for the city, and each credential's name (svc-social `keys`) with how the platform's
- * console calls it. Bluesky needs none.
- */
 export const APP_KEYS = (t: T): Readonly<Record<string, readonly [string, string, readonly (readonly [string, string])[]]>> => ({
   x: [
     "X",
@@ -573,10 +563,6 @@ export const APP_KEYS = (t: T): Readonly<Record<string, readonly [string, string
     [["apiKey", t("{name} key", { name: "Neynar API" })]],
   ],
 });
-/**
- * The services a city's host may run (embassy.ts CITY_SERVICES, and the social row): each row's id, its name, what it
- * does for the city, and what stops when a coordinator turns it off (zumind 0182), said before they do.
- */
 export const CITY_SVC = (t: T): readonly (readonly [string, string, string, string])[] => [
   [
     "ai",
@@ -690,11 +676,6 @@ type Saved = Promise<boolean | string | undefined>;
 
 const blank = (n: HTMLElement): boolean => /^\n*$/.test(n.textContent ?? "");
 
-/**
- * A field edited in place (V0.2's Editable): a pause in typing, Enter (one line) or leaving it saves; what came back
- * shows for a moment. The text is set from `value` when it changes elsewhere and the field is not being typed in.
- * While it holds no text it says what goes there (`ph`, drawn by embassy.css from data-ph under data-empty).
- */
 export function Editable({
   as: Tag = "span",
   value,

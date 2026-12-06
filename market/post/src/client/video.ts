@@ -17,7 +17,6 @@ const ISO_ATOMS: ReadonlySet<string> = new Set(["ftyp", "moov", "mdat", "wide", 
 const PROBE_TIMEOUT_MS = 3500;
 const POSTER_MAX_SIDE = 640;
 
-/** Whether `file` appears to be a video file by MIME type or filename extension. */
 export function isLocalVideoFile(file: Pick<File, "type" | "name">): boolean {
   const mime = file.type.trim().toLowerCase();
   if (mime.startsWith("video/")) return true;
@@ -127,7 +126,6 @@ async function probeVideoMeta(file: Blob, mime: string): Promise<Omit<ReadPostVi
   }
 }
 
-/** Validates a local short video file (`<= 50 MB`, MP4/MOV) and extracts dimensions, duration, and a poster JPEG offline. */
 export async function readPostVideo(file: File): Promise<ReadPostVideo> {
   const mime = normalizedVideoMime(file);
   if (!mime || (mime !== "video/mp4" && mime !== "video/quicktime")) {

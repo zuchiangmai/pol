@@ -1,4 +1,3 @@
-/** The browser this page runs in, by name: Chrome, Safari, Firefox, Edge or Opera; "" when it can't tell */
 export function browserName(ua: string, brands: readonly { brand: string }[] = []): string {
   const b = brands.map((x) => x.brand);
   if (b.includes("Microsoft Edge")) return "Edge";
@@ -12,7 +11,6 @@ export function browserName(ua: string, brands: readonly { brand: string }[] = [
   return "";
 }
 
-/** The name this page sends in its hellos */
 export function webName(ua: string, brands?: readonly { brand: string }[]): string {
   const b = browserName(ua, brands);
   return b ? `Health web · ${b}` : "Health web";
@@ -22,7 +20,6 @@ type PeerKind = { kind: "desktop"; os: "Mac" | "Windows" | "Linux" } | { kind: "
 
 const OS = { mac: "Mac", macos: "Mac", windows: "Windows", linux: "Linux" } as const;
 
-/** What a peer's hello name says it is */
 export function peerKind(name: string): PeerKind {
   const desk = /^Health for (Mac|Windows|Linux)$/.exec(name);
   if (desk) return { kind: "desktop", os: desk[1] as "Mac" | "Windows" | "Linux" };

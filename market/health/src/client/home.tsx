@@ -576,7 +576,6 @@ function Wait() {
   );
 }
 
-/** 「在这里使用」（db/handoff.ts）：app.tsx 给，被占着、让出了的两页用 */
 export const TakeCtx = createContext<{ state: TakeState; take: () => void }>({ state: "idle", take: () => {} });
 
 function TakeButton() {
@@ -644,8 +643,6 @@ function RetryButton({ onRetry, trying }: { onRetry: () => void; trying?: boolea
   );
 }
 
-/** 要用数据库的页面（记录、待确认、更多……）库开不了时整页的样子，和看板上说的一样：被别的标签页占着、浏览器不让存、打不开。
-    back 不给就不放返回（记录、更多：底部导航在） */
 export function DbPage({
   view,
   onRetry,
@@ -671,7 +668,6 @@ export function DbPage({
   );
 }
 
-/** 库开不了时说的话（DbPage 和「更多」顶上共用） */
 export function DbNotice({
   view,
   onRetry,

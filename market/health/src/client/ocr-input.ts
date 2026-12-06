@@ -14,10 +14,8 @@ const MAX_BYTES = 40 * 1024 * 1024;
 type Page = { img: Img } | { lines: OcrLine[] };
 
 export interface Input {
-  /** 原始文件的 SHA-256（判断是不是导入过） */
   sha: string;
   pages: Page[];
-  /** How many pages the file has; more than were read when a PDF is longer than MAX_PAGES */
   total: number;
 }
 

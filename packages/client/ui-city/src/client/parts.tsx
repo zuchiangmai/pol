@@ -6,10 +6,6 @@ import { type CSSProperties, type ReactNode, type Ref, useRef } from "react";
 import type { BarPicture, CityLine, CityMark, CityWord, CityWords } from "../model.ts";
 import { markClass, markColors, markIcon, NO_MARK } from "./marks.ts";
 
-/**
- * The one line a page shows in a closed city (zumind 0184): when it closed, and that it can only be viewed. The
- * shell draws it once, in the bar every page draws (city.bar, city.switcher); nothing while the city is open.
- */
 export function ClosedNote({
   useCity,
   t,
@@ -26,10 +22,6 @@ export function ClosedNote({
   );
 }
 
-/**
- * The word beside the city's mark: 离线, 正在发送 2 项, or a dot for something new in another city, which says so to
- * a screen reader. Always on the page and read out as it changes; hidden while there is nothing to say.
- */
 export function Word({
   word,
   words,
@@ -46,12 +38,6 @@ export function Word({
   );
 }
 
-/**
- * The line under a page's bar: the road between this device (its start) and the city (its end, under the city's
- * mark), a hairline while there is nothing to say. Always on the page and always as tall, so that what it says never
- * moves the page under it; its words are at the device's end, and records that cannot leave wait there as dots.
- * A first read says how much of it is here, as a progress bar does.
- */
 export function Line({ line }: { readonly line: CityLine | undefined }): ReactNode {
   const text = line?.text ?? "";
   const parked = line?.parked === undefined ? undefined : String(Math.min(line.parked, 3));
@@ -76,10 +62,6 @@ export function Line({ line }: { readonly line: CityLine | undefined }): ReactNo
   );
 }
 
-/**
- * The picture at the start of a page's bar: one of the city's pictures (the parts library's Picture), or an installed
- * app's own mark, as on its tile; `title` when the picture stands for the page's name.
- */
 export function BarImage({ picture, title }: { readonly picture: BarPicture; readonly title: string | undefined }): ReactNode {
   if ("art" in picture) {
     return (
@@ -103,10 +85,6 @@ export function BarImage({ picture, title }: { readonly picture: BarPicture; rea
   );
 }
 
-/**
- * What a press on a button with the word in it does: on 身份未注册 (the word, not the rest of the button), asks the
- * person for the recovery key; else what the button does.
- */
 export function useWordPress(word: CityWord | undefined, need: () => void, open: () => void) {
   const box = useRef<HTMLSpanElement>(null);
   const press = (event: { readonly target: EventTarget }): void => {
@@ -116,11 +94,6 @@ export function useWordPress(word: CityWord | undefined, need: () => void, open:
   return { box, press };
 }
 
-/**
- * The word at the end of a page's bar: 离线, 正在发送 2 项, 身份未注册. Only the desktop switches cities, so the bar
- * has no city's mark and opens no sheet; the word is all it says of the city, and only 身份未注册 is pressed (it asks
- * for the recovery key). Something new in another city is the desktop's to say, not a page's.
- */
 export function BarWord({ useMark, need }: { readonly useMark: SourceHook<CityMark>; readonly need: () => void }): ReactNode {
   const word = useMark((m) => m.word);
   const said = word?.tone === "dot" ? undefined : word;

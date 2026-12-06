@@ -335,8 +335,6 @@ function CountRow({ deps }: { deps: Deps }) {
   );
 }
 
-/** notice：库开不了时放在最上面的说明。页照样摆出来：隐私说明、开源许可、检测室这些不用库的还能用 */
-/** dbReady：库开着没有（默认开着）。没开时要用库的行（WHOOP 同步、Apple 导入、备份）点不了，纸上说为什么 */
 export function More({
   deps,
   changed,

@@ -5,7 +5,6 @@ import type { KeyStore } from "./lib/health/store/keys.ts";
 import { DEVICE } from "./self-flow.ts";
 
 export const BIKE_INFO = new TextEncoder().encode("zu-health-bike-1");
-/** A test is warned about its heart rate strap after this long without a beat; the backend ends it at 60 s */
 export const HR_WARN_MS = 15_000;
 
 const K = "bike";
@@ -16,16 +15,13 @@ const DETAILS = ["idle", "no_bike", "no_hr", "no_heartbeat"] as const;
 const REASONS = ["user", "idle", "offline", "max", "no_hr"] as const;
 const RESULTS = ["pending", "ready", "empty"] as const;
 
-/** The bike's state on its public stream */
 export interface BikeState {
   state: (typeof STATES)[number];
   detail: (typeof DETAILS)[number] | null;
   since: number | null;
-  /** Tests under way on this bike */
   open: number;
 }
 
-/** One second on the bike's public stream; a reading the bike or strap doesn't give is null */
 export interface BikeSample {
   at: number;
   power: number | null;
@@ -37,7 +33,6 @@ export interface BikeSample {
 
 type EndReason = (typeof REASONS)[number];
 
-/** This person's test as their feed tells it */
 export interface BikeSession {
   id: string;
   state: "open" | "closed";
@@ -94,7 +89,6 @@ export function readSession(v: unknown): BikeSession | null {
   return { id, state, from, to: int(v.to), reason: oneOf(REASONS, v.reason), result: oneOf(RESULTS, v.result) };
 }
 
-/** What the page needs of EventSource: an event's data by its type ("open" and "error" carry none), and the close */
 export interface EventSourceLike {
   on(type: string, fn: (data: string | null) => void): void;
   close(): void;
@@ -111,11 +105,9 @@ const browserSource = (url: string): EventSourceLike => {
 export interface LiveHandlers {
   state(s: BikeState): void;
   sample(s: BikeSample): void;
-  /** true once connected, false while EventSource is reconnecting */
   connected(on: boolean): void;
 }
 
-/** Listens to the bike's public stream (GET /h/1/bike/<id>/live, no sign-in); returns the stop */
 export function openLive(
   net: Pick<Net, "base">,
   device: string,
@@ -195,19 +187,13 @@ interface BikeFollow {
 }
 
 export interface BikeSelf {
-  /** The test this device last started on the bike, while the account it was started with is the current one */
   saved(device: string): Promise<{ session: string; feed: string } | null>;
   start(device: string): Promise<{ ok: true; session: string } | Failure>;
   stop(device: string): Promise<{ ok: true } | Failure | { ok: false; code: "none" }>;
-  /** Asks the feed once: the test's state, and takes any new results into the database */
   check(device: string): Promise<BikeCheck>;
-  /** Whether to keep asking: the test is open, or closed with its result still being put together */
   following(s: BikeSession): boolean;
-  /** Asks every POLL_MS while the page is visible and following(), backing off after errors and while a result couldn't be stored; returns the stop */
   follow(device: string, o: BikeFollow): () => void;
-  /** Asks once for each bike with a test in the last KEEP_MS: the results taken, and whether any is still worth asking about */
   catchUp(): Promise<{ taken: number; following: boolean }>;
-  /** The account went: its tests aren't asked about again */
   forget(): Promise<void>;
 }
 

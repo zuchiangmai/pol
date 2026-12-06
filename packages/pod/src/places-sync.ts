@@ -12,7 +12,6 @@ import { isDid, isValueMap, type Value, type ValueMap } from "@pol/zu";
 export const PLACES_SLOT = "places";
 export const POD_ANCHOR_NONE = "none";
 
-/** Reads the persisted sync anchor for `did`: `"did:..."`, `""` when explicitly unanchored, or `undefined` when unset. */
 export function readSavedPodAnchor(did: string | undefined, storage?: Pick<PodWebStorage, "getItem">): string | undefined {
   if (!did) return undefined;
   try {
@@ -24,7 +23,6 @@ export function readSavedPodAnchor(did: string | undefined, storage?: Pick<PodWe
   }
 }
 
-/** Persists `anchor` (`"did:..."` or `""` for unanchored) for `did` in `localStorage`. */
 export function writeSavedPodAnchor(did: string | undefined, anchor: string | undefined, storage?: Pick<PodWebStorage, "setItem">): void {
   if (!did || anchor === undefined) return;
   if (anchor === "") {
@@ -61,7 +59,6 @@ function parseChoice(v: Value | undefined): PodPlaceChoice | undefined {
   };
 }
 
-/** Parses one decrypted `me/box` ("places") version into `{ anchor, cities }`. */
 export function parsePlacesVersion(version: ValueMap): PodPlacesState {
   const anchor = typeof version.anchor === "string" && (version.anchor === "" || isDid(version.anchor)) ? version.anchor : undefined;
   const cities: Record<string, PodPlaceChoice> = {};
@@ -78,7 +75,6 @@ export function parsePlacesVersion(version: ValueMap): PodPlacesState {
   };
 }
 
-/** Merges multiple `me/box` ("places") versions (newest first), keeping the earliest established valid anchor unless explicitly updated. */
 export function foldPlacesVersions(versions: readonly ValueMap[]): PodPlacesState {
   let cities: Record<string, PodPlaceChoice> = {};
   let anchor: string | undefined;
@@ -139,7 +135,6 @@ export function stablePlacesJson(state: PodPlacesState): string {
   return JSON.stringify({ anchor: state.anchor ?? null, cities: entries });
 }
 
-/** Converts an active `PodPlaceChoice` into a `KeptCity` suitable for `PlacesService.add`. */
 export function keptCityFromChoice(did: string, choice: PodPlaceChoice): KeptCity {
   return {
     did,

@@ -6,7 +6,6 @@ import { type AstNode, parseModule, staticStringValue, walkAst } from "./ast.ts"
 
 const EXEMPT_FILE = "scripts/check-deps-exempt.json";
 
-/** Legacy dependency rule exemption in `check-deps-exempt.json`. */
 export interface Exempt {
   readonly from: string;
   readonly to: string;
@@ -14,7 +13,6 @@ export interface Exempt {
   readonly why: string;
 }
 
-/** Five architectural package kinds governing import direction across `pol`. */
 export const KINDS = {
   base: ["@pol/zu", "@pol/boot", "@pol/contract"],
   kit: ["@pol/app-kit", "@pol/health-kit", "@pol/landing", "@pol/locale", "@pol/qr", "@pol/svc-kit", "@pol/ui-kit", "@pol/ui"],
@@ -77,10 +75,8 @@ export const KINDS = {
   ],
 } as const satisfies Record<string, readonly string[]>;
 
-/** Union of the five architectural package kinds. */
 export type Kind = keyof typeof KINDS;
 
-/** Resolve the architectural kind of a workspace package name. */
 export function kindOf(name: string): Kind | undefined {
   for (const [kind, names] of Object.entries(KINDS) as [Kind, readonly string[]][]) {
     if (names.some((n) => n === name || (n.endsWith("/*") && name.startsWith(n.slice(0, -1))))) return kind;
@@ -88,7 +84,6 @@ export function kindOf(name: string): Kind | undefined {
   return undefined;
 }
 
-/** Explain why package kind `from` may not import `to` (`code` vs type-only); `undefined` when permitted. */
 export function kindBreak(from: Kind, to: Kind, code: boolean): string | undefined {
   if (from === "compose" || to === "base") return undefined;
   if (to === "compose") return "imports a composition";
@@ -101,7 +96,6 @@ export function kindBreak(from: Kind, to: Kind, code: boolean): string | undefin
     : undefined;
 }
 
-/** Actionable remediation instruction printed alongside dependency gate failures. */
 export function fixForProblem(problem: string): string | undefined {
   if (problem.includes(": undeclared: ") || problem.includes(": unused: ")) {
     return "Fix: run 'node scripts/check-deps.ts --write' to synchronize package.json dependencies.";
@@ -162,7 +156,6 @@ function sources(root: string, dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** Resolve the npm/workspace package name of a module specifier, or `undefined` for relative/builtin/virtual paths. */
 export function packageOf(specifier: string): string | undefined {
   const bare = specifier.split("?")[0] ?? "";
   if (bare === "" || bare.startsWith(".") || bare.startsWith("/") || bare.startsWith("node:") || bare.includes(":")) return undefined;
@@ -171,7 +164,6 @@ export function packageOf(specifier: string): string | undefined {
   return BUILTIN.has(name) ? undefined : name;
 }
 
-/** Parse every static, re-exported, and dynamic module import from AST and classify whether it brings runtime code. */
 export function importsOf(text: string, path?: string): { specifier: string; code: boolean }[] {
   let ast: AstNode;
   try {
@@ -264,7 +256,6 @@ function cycleEdges(uses: readonly Use[]): Use[] {
   return uses.filter((u) => component.get(u.from) === component.get(u.to) && (size.get(component.get(u.from) ?? -1) ?? 0) > 1);
 }
 
-/** List rule IDs known by `scripts/check-deps.ts` at `ref`. */
 export function rulesAt(root: string, ref: string): string[] {
   try {
     const text = execFileSync("git", ["-C", root, "show", `${ref}:scripts/check-deps.ts`], {
@@ -277,7 +268,6 @@ export function rulesAt(root: string, ref: string): string[] {
   }
 }
 
-/** Read `check-deps-exempt.json` at `ref`, or `undefined` when absent. */
 export function listAt(root: string, ref: string): Exempt[] | undefined {
   try {
     return JSON.parse(
@@ -290,7 +280,6 @@ export function listAt(root: string, ref: string): Exempt[] | undefined {
 
 const RULES = ["undeclared", "unused", "cycle", "kind"] as const;
 
-/** Validate package manifests, cycles, and five-kind import boundaries across `root`. */
 export function check(root: string, before: readonly Exempt[] | undefined, write = false, known?: readonly string[]): string[] {
   const problems: string[] = [];
   const exempt = JSON.parse(readFileSync(join(root, EXEMPT_FILE), "utf8")) as Exempt[];

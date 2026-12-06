@@ -130,10 +130,8 @@ const LAYOUT: Readonly<Record<string, "bold" | "photo">> = {
   bento: "photo",
 };
 const layoutOf = (theme: string): "bold" | "photo" | "text" => LAYOUT[theme] ?? "text";
-/** The themes to pick from, in the person's words. */
 export const posterThemes = (t: T): { id: string; name: string; bg: string; ink: string; accent: string }[] =>
   ALL.map(({ id, name, bg, ink, accent }) => ({ id, name: name(t), bg, ink, accent }));
-/** The themes as the design assistant is told of them. */
 export const posterCatalog = (t: T): { id: string; name: string; about: string }[] =>
   ALL.map(({ id, name, about }) => ({ id, name: name(t), about: about(t) }));
 const FONTS: Readonly<Record<Theme["font"], string>> = {
@@ -147,7 +145,6 @@ const clip = (s: unknown, n: number): string =>
     .replace(/\s+$/g, "")
     .slice(0, n);
 
-/** A poster: its theme, its words, and the picture (a block's id) it shows; "" for none. */
 export interface Poster {
   readonly theme: string;
   readonly kicker: string;

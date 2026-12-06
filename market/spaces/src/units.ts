@@ -221,7 +221,6 @@ function decodeSpaceRecord(record: HeldRecord, city: string): SpacesEntry | unde
   }
 }
 
-/** Pure order-invariant fold unit for a city's spaces, policies, check-ins, cohorts, POAP facts, and schedule holds. */
 export function spacesUnit(city: string, includeEvents = true): Unit<Paths<SpacesEntry>, SpaceSlice> {
   return {
     key: "spaces.records",
@@ -426,7 +425,6 @@ export function spacesUnit(city: string, includeEvents = true): Unit<Paths<Space
   };
 }
 
-/** Pure order-invariant fold unit for screening form definitions, entries and reviews in `@pol-market/spaces`. */
 export function spaceFormsUnit(city: string): Unit<Paths<HeldRecord>, FormsUnitView> {
   return formsUnit(city, "spaces.forms");
 }

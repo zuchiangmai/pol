@@ -146,13 +146,11 @@ const NAMES: Record<string, () => string> = {
   "x:bike/hr_1s": () => t("Ride heart rate, per second"),
 };
 
-/** 指标给人看的名字：配过的按界面语言，没配的照目录原样 */
 export function metricName(code: string, name: string): string {
   const f = Object.hasOwn(NAMES, code) ? NAMES[code] : undefined;
   return f ? f() : name;
 }
 
-/** A metric's names side by side: the interface language's, the conventional abbreviation, English and its LOINC code */
 export interface MetricTerm {
   local: string;
   abbr: string | null;
@@ -167,7 +165,6 @@ const englishOf = (name: string): string => {
 
 const same = (a: string, b: string): boolean => a.localeCompare(b, "en", { sensitivity: "base" }) === 0;
 
-/** The names of a catalog metric; `name` is its catalog name */
 export function metricTerm(code: string, name: string): MetricTerm {
   const known = Object.hasOwn(LAB_TERMS, code) ? LAB_TERMS[code] : undefined;
   const loinc = code.startsWith("loinc:") ? code.slice(6) : null;
@@ -179,7 +176,6 @@ export function metricTerm(code: string, name: string): MetricTerm {
 
 const SEP = /\s*[，,、;；]\s*|\s+/u;
 
-/** A name with the abbreviation it already carries taken out, from its brackets or a slash, so the tag shows it once */
 export function withoutAbbr(local: string, abbr: string | null, en: string | null = null): string {
   if (!abbr) return local;
   let left = local.trim();
@@ -207,12 +203,10 @@ export function withoutAbbr(local: string, abbr: string | null, en: string | nul
   return !left || same(left, abbr) ? (en ?? abbr) : left;
 }
 
-/** The short international name shown after the local one: the conventional abbreviation, when there is one */
 export function termTag(m: MetricTerm): string | null {
   return m.abbr;
 }
 
-/** One line holding every name of a metric, for copying */
 export function termLine(m: MetricTerm): string {
   const parts: string[] = [];
   for (const p of [m.local, m.abbr, m.en]) if (p && !parts.some((q) => same(q, p))) parts.push(p);
@@ -220,7 +214,6 @@ export function termLine(m: MetricTerm): string {
   return parts.join(" · ");
 }
 
-/** 名字（界面语言）里有这几个字的指标代码：搜索时也认用户自己语言的名字（「体重」找得到 Body Weight） */
 export function codesNamed(q: string): string[] {
   const k = q.trim().toLowerCase();
   if (!k) return [];

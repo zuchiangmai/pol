@@ -16,16 +16,12 @@ const APP_COLORS: Readonly<Record<string, { readonly c: string; readonly l: stri
 };
 const ICON_NAME = /^[aip]-[a-z]+$/;
 
-/** The mark an app has none of its own: a sheet, on blue. */
 export const NO_MARK: Marked = { icon: "a-sheet", color: "blue" };
 
-/** The sprite an app's mark is drawn from. */
 export const markIcon = (a: Marked): string => (ICON_NAME.test(a.icon) ? a.icon : "a-sheet");
 
-/** The class of an app's mark: a picture's own name, which gives its ground; else "app". */
 export const markClass = (a: Marked): string => (isPicture(a.icon) && ICON_NAME.test(a.icon) ? a.icon : "app");
 
-/** The ground and ink of a plain icon (--c, --l); a picture has its own. */
 export function markColors(a: Marked): { readonly c: string; readonly l: string } | undefined {
   if (isPicture(a.icon)) return undefined;
   return APP_COLORS[a.color] ?? APP_COLORS.blue;

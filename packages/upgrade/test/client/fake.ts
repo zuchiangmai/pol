@@ -5,11 +5,8 @@ import type { Found, GuideApi, GuideSnapshot, KeyRead } from "../../src/guide.ts
 import type { NameCheck, Preview, Step, StepId, StepState } from "../../src/model.ts";
 
 export interface FakeGuide extends GuideApi {
-  /** What the view called, in order: "begin <id>", "checkName <name>", "setName <name>", "readKey <text>". */
   readonly calls: string[];
-  /** Changes the snapshot and tells whoever follows it. */
   set(next: Partial<GuideSnapshot>): void;
-  /** How many follow the snapshot now. */
   followers(): number;
 }
 
@@ -23,7 +20,6 @@ export interface FakeActions {
 export const OLD_ID = "a".repeat(64);
 export const OTHER_ID = "b".repeat(64);
 
-/** What the city says of an old identity: a coordinator with the short name logan and 128 records, unless said otherwise. */
 export function preview(over: Partial<Omit<Preview, "handle">> & { readonly handle?: string } = {}): Preview {
   const { handle = "logan", ...rest } = over;
   return {
@@ -39,7 +35,6 @@ export function preview(over: Partial<Omit<Preview, "handle">> & { readonly hand
   };
 }
 
-/** Logan, as V0.2's keyring and the city know them. */
 export const LOGAN: Found = { id: OLD_ID, name: "Logan", preview: preview() };
 
 export const UNDER_WAY = { id: OLD_ID, name: "Logan" } as const;
@@ -49,10 +44,6 @@ type Over<Id extends StepId> = {
   readonly detail?: Partial<Extract<Step, { readonly id: Id }>["detail"]>;
 };
 
-/**
- * The steps of an upgrade that has its identity, each done unless the test says otherwise (what it gives of a detail
- * is laid over the done one's); intake is in the list only when the test names it.
- */
 export function steps(over: { readonly [Id in StepId]?: Over<Id> } = {}): Step[] {
   const list: Step[] = [
     {
@@ -116,7 +107,6 @@ export function fakeGuide(first: Partial<GuideSnapshot> = {}, actions: FakeActio
   return fake;
 }
 
-/** What the guide's registration gives it of a guide (src/client/index.ts): the snapshot as a hook, and the actions. */
 export function propsOf(guide: GuideApi): Pick<UpgradeGuideProps, "useGuide" | "words" | "readKey" | "begin" | "checkName" | "setName"> {
   return {
     useGuide: hookOf<GuideSnapshot>(guide),

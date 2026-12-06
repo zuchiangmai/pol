@@ -3,7 +3,6 @@ import { toCanonical } from "../metrics/units.ts";
 
 export type AppleRow = ObsRow & { source: string };
 
-/** 内容不像 Apple 健康的导出（比如一行长得离谱） */
 export class AppleFormatError extends Error {
   readonly code = "not_apple";
   constructor() {

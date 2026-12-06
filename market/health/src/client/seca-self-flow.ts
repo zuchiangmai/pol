@@ -9,14 +9,12 @@ import type { Ethnicity } from "./lib/health/profile-values.ts";
 
 export { ETHNICITIES, type Ethnicity } from "./lib/health/profile-values.ts";
 export interface Profile {
-  /** YYYY-MM */
   birth: string;
   gender: "Male" | "Female";
   ethnicity: Ethnicity;
 }
 
 const RECENT_MS = 60_000;
-/** 點了開始以後輪詢多久 */
 export const WAIT_MS = 10 * 60_000;
 export const POLL_MS = 5_000;
 const KEEP_MS = 7 * 86_400_000;
@@ -42,21 +40,14 @@ type PollState =
   | { state: "ready"; at: number };
 
 export interface SecaSelf {
-  /** 存在本機的 IDP；沒填過資料是 null */
   idp(): Promise<string | null>;
-  /** 个人设置改了：丢掉存着的 IDP，下次检测前按新资料重新登记 */
   forget(): Promise<void>;
   register(p: Profile): Promise<{ ok: true; idp: string } | Failure | { ok: false; code: "server" }>;
-  /** 要不要先提醒「確認設備上沒人在量」，還有幾個人在等；問不到後端時為了安全也提醒 */
   shouldWarn(): Promise<{ warn: boolean; queue: number }>;
   start(device: string): Promise<{ ok: true } | Failure | { ok: false; code: "noprofile" | "server" }>;
-  /** 取消這次等待：告訴後端（失敗也不管），本機的票一律清掉 */
   cancel(): Promise<void>;
-  /** When the measurement still waiting for its result started; null when there is none */
   pending(): Promise<number | null>;
-  /** 用存著的票問一次結果；取到了但存不進本機（unsaved）時票留著，下次再取 */
   poll(): Promise<PollState>;
-  /** 這次測量的 PDF 地址（沒過期才給） */
   pdfFor(device: string, at: number): Promise<string | null>;
 }
 

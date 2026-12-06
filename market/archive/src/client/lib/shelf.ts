@@ -1,7 +1,6 @@
 import type { ArchivePref, Block, Chan } from "../../model.ts";
 import { listed } from "./ev.ts";
 
-/** The archive as these rows read it: its channels and blocks. */
 export interface Shelf {
   readonly chans: ReadonlyMap<string, Chan>;
   readonly blocks: ReadonlyMap<string, Block>;
@@ -9,14 +8,10 @@ export interface Shelf {
 const seen = (b: Block): boolean => b.may.see;
 type Here = { readonly id: string; readonly member?: boolean } | null;
 
-/** A row of a space page. */
 export type Row = {
   readonly chan: Chan;
-  /** A topic (plain, or a set only coordinators add to); else an event. */
   readonly topic: boolean;
-  /** When it was last updated, which the rows are sorted by: see rowOf. */
   readonly at: number;
-  /** The materials the person may see, the last put in first. */
   readonly items: readonly Block[];
 };
 
@@ -37,7 +32,6 @@ export function subsOf(w: Shelf, c: Chan): Chan[] {
   return out;
 }
 
-/** A row. An event was updated when a material the person may see was last put into it (its own `updated` when there is none); a topic when its `updated` says. */
 export function rowOf(w: Shelf, c: Chan): Row {
   const items = itemsOf(w, c);
   const topic = c.kind !== "event";
@@ -54,7 +48,6 @@ export function rowOf(w: Shelf, c: Chan): Row {
 
 const newest = (a: Row, b: Row): number => b.at - a.at || (a.chan.id < b.chan.id ? -1 : 1);
 
-/** An event the city's rows may list: of the city here, on its calendar, not reached only by its link, and for its members only when the person is one. */
 export function onShelf(c: Chan, here: Here): boolean {
   const e = c.ev;
   if (c.kind !== "event" || !e) return false;
@@ -63,7 +56,6 @@ export function onShelf(c: Chan, here: Here): boolean {
 }
 const topicHere = (c: Chan, here: Here): boolean => (c.kind === "channel" || c.kind === "set") && (!here || c.city === here.id);
 
-/** The city's rows: its events with material and its topics, together, the most recently updated first. */
 export function cityRows(w: Shelf, { here, me }: { readonly here: Here; readonly me: string }): Row[] {
   const out: Row[] = [];
   for (const c of w.chans.values()) {
@@ -78,7 +70,6 @@ export function cityRows(w: Shelf, { here, me }: { readonly here: Here; readonly
   return out.sort(newest);
 }
 
-/** A person's rows: the topics and sets they made, the most recently updated first. */
 export function personRows(w: Shelf, who: string): Row[] {
   const out: Row[] = [];
   for (const c of w.chans.values()) if ((c.kind === "channel" || c.kind === "set") && c.by === who) out.push(rowOf(w, c));
@@ -87,7 +78,6 @@ export function personRows(w: Shelf, who: string): Row[] {
 
 const latestFirst = (a: Block, b: Block): number => b.at - a.at || (a.id < b.id ? -1 : 1);
 
-/** The city's materials the person may see: those in an event or a topic the city's rows may list, and those in none (every record the archive reads is written to the city). */
 export function cityBlocks(w: Shelf, here: Here): Block[] {
   const ofCity = (id: string): boolean => {
     const c = w.chans.get(id);
@@ -97,20 +87,17 @@ export function cityBlocks(w: Shelf, here: Here): Block[] {
   return out.sort(latestFirst);
 }
 
-/** A person's materials the person may see: those attributed to them as creator, plus their unattributed uploads. */
 export function personBlocks(w: Shelf, who: string): Block[] {
   const out = [...w.blocks.values()].filter((b) => seen(b) && (b.sharer ? "by" in b.sharer && b.sharer.by === who : b.by === who));
   return out.sort(latestFirst);
 }
 
-/** The cells a row shows: up to `slots` (five on a wide screen, four on a phone); when there are more, the last is 「+N」 for the rest. */
 export function previewOf(items: readonly Block[], slots: number): { readonly cells: readonly Block[]; readonly more: number } {
   if (items.length <= slots) return { cells: items, more: 0 };
   const cells = items.slice(0, Math.max(0, slots - 1));
   return { cells, more: items.length - cells.length };
 }
 
-/** The space the home opens on: 「我的」 when that was chosen last on this device and an identity is unlocked; else the city's (in no city there is no choice). */
 export const spaceOf = (pref: ArchivePref, me: string, here: Here): "me" | "city" => (here && me && pref.space === "me" ? "me" : "city");
 
 export function restCount(w: Shelf, { here, now }: { readonly here: Here; readonly now: number }): number {

@@ -161,20 +161,16 @@ const DERIVED_SCHEMA = `
   create index if not exists held_back_release on held_back_paths(release_at);
 `;
 
-/** What can narrow a question to the catalog. */
 export interface CatalogFilter {
   by?: string;
   to?: string;
-  /** A type, or a class with a star such as `ev/*`. */
   type?: string;
   key?: string;
   since?: number | bigint;
   until?: number | bigint;
-  /** Whether private `me/*` records are visible to an authenticated owner request. */
   includePrivate?: boolean;
 }
 
-/** Row returned from a contiguous range scan over `current` or `heads`, joined with its held body when present. */
 export interface CatalogRow {
   readonly cid: Uint8Array;
   readonly by: string;
@@ -208,15 +204,9 @@ function parseHeader(bytes: Uint8Array): Header {
   return h;
 }
 
-/**
- * Unified single-SQLite WAL storage and range-index catalog (`host.sqlite`): stores `heads`, content-addressed
- * `bodies`, per-person `body_owners` and `blob_refs`, `prev_refs`, `held_back_paths`, and `0146` `current` indexes.
- */
 export class Catalog {
   private readonly db: DatabaseSync;
-  /** Whether the database was closed cleanly when it was last open. */
   readonly clean: boolean;
-  /** Whether the database was freshly created or had its derived layout rebuilt on open. */
   readonly fresh: boolean;
   private readonly versions = new Map<string, number>();
   private readonly moved = new Set<string>();
@@ -247,23 +237,19 @@ export class Catalog {
     this.refreshHeldBack();
   }
 
-  /** Whether the underlying `host.sqlite` connection is currently open. */
   get isOpen(): boolean {
     return this.db.isOpen;
   }
 
-  /** Reads metadata key `k` from `meta`, or `undefined` when absent. */
   meta(k: string): string | undefined {
     const row = this.stmt("select v from meta where k = ?").get(k);
     return row ? String(row.v) : undefined;
   }
 
-  /** Writes metadata key `k` in `meta`. */
   setMeta(k: string, v: string): void {
     this.stmt("insert into meta (k, v) values (?, ?) on conflict (k) do update set v = excluded.v").run(k, v);
   }
 
-  /** Rebuilds derived `prev_refs`, `current`, `frontier`, and `held_back_paths` tables from `heads` in one transaction. */
   rebuildDerived(nowMs = Date.now()): void {
     this.stmts.clear();
     const run = (): void => {
@@ -305,7 +291,6 @@ export class Catalog {
     this.refreshHeldBack();
   }
 
-  /** Re-reads the earliest pending hold-back release timestamp from SQLite. */
   refreshHeldBack(): void {
     const s = this.stmt("select min(release_at) as m from held_back_paths");
     s.setReadBigInts(true);
@@ -313,7 +298,6 @@ export class Catalog {
     this.nextHeldBackReleaseAt = typeof m === "bigint" ? m : typeof m === "number" ? BigInt(Math.trunc(m)) : undefined;
   }
 
-  /** Records or clears the earliest hold-back release timestamp for `(by, type, key)`. */
   setHeldBackPath(by: string, type: string, key: string, releaseAt: bigint | undefined): void {
     if (releaseAt === undefined) {
       if (this.nextHeldBackReleaseAt === undefined) return;
@@ -329,7 +313,6 @@ export class Catalog {
     this.refreshHeldBack();
   }
 
-  /** Earliest epoch-ms at which a held-back record matures, or `undefined` when none are waiting. */
   earliestHeldBackReleaseAt(): number | undefined {
     if (this.nextHeldBackReleaseAt === undefined) return undefined;
     if (this.nextHeldBackReleaseAt <= BigInt(Number.MIN_SAFE_INTEGER)) return Number.MIN_SAFE_INTEGER;
@@ -337,12 +320,10 @@ export class Catalog {
     return Number(this.nextHeldBackReleaseAt);
   }
 
-  /** Whether at least one held-back path has `release_at <= nowMs`. */
   hasMaturedHeldBack(nowMs: number): boolean {
     return this.nextHeldBackReleaseAt !== undefined && BigInt(Math.trunc(nowMs)) >= this.nextHeldBackReleaseAt;
   }
 
-  /** Held-back paths whose `release_at <= nowMs`, with the minimum held-back `at` recorded for each. */
   maturedHeldBackPaths(nowMs: number): { by: string; type: string; key: string; minAt: bigint }[] {
     const nowBig = BigInt(Math.trunc(nowMs));
     if (this.nextHeldBackReleaseAt === undefined || nowBig < this.nextHeldBackReleaseAt) return [];
@@ -356,7 +337,6 @@ export class Catalog {
     }));
   }
 
-  /** Advances the catalog stamp for `(to, type)` when a held-back record matures. */
   touchVersion(to: string | null, type: string): void {
     this.bump(to, type);
   }
@@ -379,15 +359,10 @@ export class Catalog {
     if (this.db.isTransaction) this.moved.add(k);
   }
 
-  /**
-   * A number that changes whenever a record of this type written to this city
-   * is added, or its body arrives.
-   */
   version(to: string, type: string): number {
     return this.versions.get(`${to}|${type}`) ?? 0;
   }
 
-  /** Inserts a verified header into `heads` and `prev_refs`; returns `false` when already held. */
   add(cid: Cid, bytes: Uint8Array, h: Header, isGone = false): boolean {
     const res = this.stmt(
       `insert into heads (cid, by_did, to_did, type, cls, key, at, body_cid, is_gone, header)
@@ -409,7 +384,6 @@ export class Catalog {
     return true;
   }
 
-  /** Re-evaluates `resolvePath` for `(by, type, key)` at `nowMs`, updates `current`, `frontier`, and `held_back_paths`, and returns newly replaced active CIDs whose bodies are still present. */
   syncCurrentPath(by: string, type: string, key: string, lookup: Lookup, nowMs = Date.now()): Cid[] {
     const nowInt = Math.trunc(nowMs);
     const s = this.stmt("select cid, at, is_gone, header from heads where by_did = ? and type = ? and key = ?");
@@ -483,7 +457,6 @@ export class Catalog {
     }
   }
 
-  /** Updates or deletes the single winning live row for `(by, type, key)` in `current`. */
   setCurrent(by: string, type: string, key: string, winner: CurrentWinner | undefined): void {
     const bodyCid = winner?.header.body ?? null;
     if (!winner || bodyCid === null) {
@@ -516,17 +489,14 @@ export class Catalog {
       .map((r) => ({ cid: r.cid as Uint8Array, header: r.header as Uint8Array }));
   }
 
-  /** Whether `host.sqlite` holds at least one record by `by`. */
   hasPerson(by: string): boolean {
     return this.stmt("select 1 from heads where by_did = ? limit 1").get(by) !== undefined;
   }
 
-  /** Every sorted DID for which `host.sqlite` holds at least one record. */
   dids(): string[] {
     return this.didsFrom("select distinct by_did from heads order by by_did");
   }
 
-  /** Exact total bytes of stored headers and owned bodies for `by`. */
   recordBytes(by: string): number {
     const hit = this.bytesByDid.get(by);
     if (hit !== undefined) return hit;
@@ -540,7 +510,6 @@ export class Catalog {
     return total;
   }
 
-  /** Drops everything held of `by`, cleaning unshared bodies, and returns affected downstream paths of others. */
   forget(by: string): { by: string; type: string; key: string }[] {
     const cids: Cid[] = [];
     const ownHeaders = this.stmt("select cid, to_did, type, header from heads where by_did = ?").all(by);
@@ -594,7 +563,6 @@ export class Catalog {
     }
   }
 
-  /** Returns downstream paths `(by, type, key)` whose held records follow `from` directly or transitively via `prev`. */
   dependents(from: Cid | readonly Cid[]): { by: string; type: string; key: string }[] {
     const paths = new Map<string, { by: string; type: string; key: string }>();
     const roots = from instanceof Cid ? [from.bytes] : from.map((cid) => cid.bytes);
@@ -607,38 +575,32 @@ export class Catalog {
     return [...paths.values()];
   }
 
-  /** The CIDs (bytes in hex) of every held record that follows `cid` through `prev`. */
   followers(cid: Cid): Set<string> {
     const out = new Set<string>();
     this.walkChildren([cid.bytes], (hex) => out.add(hex));
     return out;
   }
 
-  /** The header with this CID, whoever wrote it. */
   get(cid: Cid): { by: string; header: Uint8Array } | undefined {
     const row = this.stmt("select by_did, header from heads where cid = ?").get(cid.bytes);
     return row ? { by: row.by_did as string, header: row.header as Uint8Array } : undefined;
   }
 
-  /** Header bytes of `cid` written by `by`, or `undefined`. */
   headerOf(by: string, cid: Cid): Uint8Array | undefined {
     const row = this.stmt("select header from heads where cid = ? and by_did = ?").get(cid.bytes, by);
     return row ? (row.header as Uint8Array) : undefined;
   }
 
-  /** Whether record `cid` of `by` has had its body discarded after a removal. */
   isGone(by: string, cid: Cid): boolean {
     const row = this.stmt("select is_gone from heads where cid = ? and by_did = ?").get(cid.bytes, by);
     return row !== undefined && Number(row.is_gone) === 1;
   }
 
-  /** Largest `rowid` and header count for `by` in `heads`. */
   extent(by: string): { top: number; n: number } {
     const row = this.stmt("select coalesce(max(rowid), 0) as top, count(*) as n from heads where by_did = ?").get(by);
     return { top: Number(row?.top ?? 0), n: Number(row?.n ?? 0) };
   }
 
-  /** Snapshot generator of headers of `by` with `rowid > seq`, in arrival order, without holding a statement across yields. */
   *keptAfter(by: string, seq: number): Generator<{ seq: number; cid: Uint8Array; header: Uint8Array }> {
     const maxRow = Number(this.stmt("select coalesce(max(rowid), 0) as top from heads where by_did = ?").get(by)?.top ?? 0);
     let cursor = seq;
@@ -655,19 +617,16 @@ export class Catalog {
     }
   }
 
-  /** Distinct `(type, key)` paths held for `by`. */
   pathsOf(by: string): { type: string; key: string }[] {
     return this.stmt("select distinct type, key from heads where by_did = ?")
       .all(by)
       .map((row) => ({ type: row.type as string, key: row.key as string }));
   }
 
-  /** Raw `{ cid, header }` rows at `(by, type, key)`. */
   atPathRows(by: string, type: string, key: string): { cid: Uint8Array; header: Uint8Array }[] {
     return this.headRows("select cid, header from heads where by_did = ? and type = ? and key = ?", by, type, key);
   }
 
-  /** Raw `{ cid, header }` rows at `(by, type, key)` with `at` in `[minAt, maxAt]`, oldest first. */
   maturedAtPathRows(by: string, type: string, key: string, minAt: bigint, maxAt: bigint): { cid: Uint8Array; header: Uint8Array }[] {
     return this.headRows(
       "select cid, header from heads where by_did = ? and type = ? and key = ? and at >= ? and at <= ? order by at asc, cid asc",
@@ -679,18 +638,15 @@ export class Catalog {
     );
   }
 
-  /** Raw `{ cid, header }` rows of `by` matching `f`, most recent first. */
   selectByRows(by: string, f: CatalogFilter): { cid: Uint8Array; header: Uint8Array }[] {
     const { sql, args } = this.where({ ...f, by });
     return this.headRows(`select cid, header from heads where ${sql} order by at desc, cid desc`, ...args);
   }
 
-  /** Whether `by` currently owns `bodyCid`. */
   hasBody(by: string, bodyCid: Cid): boolean {
     return this.stmt("select 1 from body_owners where by_did = ? and body_cid = ?").get(by, bodyCid.bytes) !== undefined;
   }
 
-  /** Returns the bytes of `bodyCid` when owned by `by`, or `undefined`. */
   getBody(by: string, bodyCid: Cid): Uint8Array | undefined {
     const row = this.stmt(
       "select b.bytes from body_owners o join bodies b on b.cid = o.body_cid where o.by_did = ? and o.body_cid = ?",
@@ -698,7 +654,6 @@ export class Catalog {
     return row ? (row.bytes as Uint8Array) : undefined;
   }
 
-  /** Returns the bytes of `bodyCid` if owned by anyone on the host, or `undefined`. */
   anyBody(bodyCid: Cid): Uint8Array | undefined {
     const row = this.stmt("select bytes from bodies where cid = ? and exists (select 1 from body_owners where body_cid = ?)").get(
       bodyCid.bytes,
@@ -707,7 +662,6 @@ export class Catalog {
     return row ? (row.bytes as Uint8Array) : undefined;
   }
 
-  /** Stores content-addressed `bytes` for `bodyCid` under owner `by`, indexing any blob references. */
   putBody(by: string, bodyCid: Cid, bytes: Uint8Array): boolean {
     const ownerRes = this.stmt(
       "insert into body_owners (by_did, body_cid, size) values (?, ?, ?) on conflict (by_did, body_cid) do nothing",
@@ -736,13 +690,11 @@ export class Catalog {
     return true;
   }
 
-  /** Whether `by` holds a non-gone record referencing `bodyCid` without yet owning its body. */
   wantsBody(by: string, bodyCid: Cid): boolean {
     const row = this.stmt("select 1 from heads where body_cid = ? and by_did = ? and is_gone = 0 limit 1").get(bodyCid.bytes, by);
     return row !== undefined && !this.hasBody(by, bodyCid);
   }
 
-  /** Records of `by` whose held body refers to `blob`, with the stated blob size. */
   referring(by: string, blob: Cid): { cid: Cid; type: string; key: string; size: bigint }[] {
     const query = this.stmt(
       `select h.cid, h.type, h.key, b.size
@@ -759,7 +711,6 @@ export class Catalog {
     }));
   }
 
-  /** Blobs referred to by the currently held bodies of `records` written by `by`. */
   blobsOf(by: string, records: readonly Cid[]): Cid[] {
     const query = this.stmt(
       `select b.blob_cid
@@ -777,14 +728,12 @@ export class Catalog {
     return [...out.values()];
   }
 
-  /** Distinct blobs referred to by all held bodies of `by`. */
   referredBlobs(by: string): Cid[] {
     return this.stmt("select distinct blob_cid from blob_refs where by_did = ?")
       .all(by)
       .map((row) => Cid.fromBytes(row.blob_cid as Uint8Array));
   }
 
-  /** Marks `cids` of `by` as `is_gone = 1`, dropping `body_owners`, `blob_refs`, and unshared `bodies`. */
   discardBodies(by: string, cids: readonly Cid[]): void {
     const mark = this.stmt("update heads set is_gone = 1 where cid = ? and by_did = ? and body_cid is not null");
     const bodyOf = this.stmt("select body_cid from heads where cid = ? and by_did = ?");
@@ -810,12 +759,10 @@ export class Catalog {
     }
   }
 
-  /** Who wrote a record whose body is `body`. */
   bodyHolders(body: Cid): string[] {
     return this.didsFrom("select distinct by_did from heads where body_cid = ?", body.bytes);
   }
 
-  /** Who currently owns a body referring to `blob`. */
   blobHolders(blob: Cid): string[] {
     return this.didsFrom("select distinct by_did from blob_refs where blob_cid = ?", blob.bytes);
   }
@@ -864,7 +811,6 @@ export class Catalog {
     return { sql: where.length ? where.join(" and ") : "1", args };
   }
 
-  /** Who has written records that match `f`. */
   holders(f: CatalogFilter): string[] {
     const { sql, args } = this.where(f);
     return this.didsFrom(`select distinct by_did from heads where ${sql}`, ...args);
@@ -919,32 +865,19 @@ export class Catalog {
     }));
   }
 
-  /**
-   * Shadow `heads` scan (`?all`): every matching active record including replaced and
-   * removed ones, joined with its held body, most recent first (`at desc, cid desc`), at most `n`.
-   */
   recent(f: CatalogFilter, n: number, from?: { at: bigint; cid: Uint8Array }, nowMs = Date.now()): CatalogRow[] {
     const maxAt = BigInt(Math.trunc(nowMs)) + BigInt(HOLD_BACK_MS);
     return this.scanTable("heads", f, n, from, maxAt);
   }
 
-  /**
-   * Main `current` scan (without `all`): contiguous `O(n)` range scan over live
-   * winning records joined with their held bodies, most recent first (`at desc, cid desc`), at most `n`.
-   */
   recentCurrent(f: CatalogFilter, n: number, from?: { at: bigint; cid: Uint8Array }): CatalogRow[] {
     return this.scanTable("current", f, n, from);
   }
 
-  /**
-   * Causal `frontier` scan (`?frontier`): active causal-maximal records (live winners, concurrent fork tips,
-   * and latest path tombstones), joined with their held bodies, most recent first (`at desc, cid desc`), at most `n`.
-   */
   recentFrontier(f: CatalogFilter, n: number, from?: { at: bigint; cid: Uint8Array }): CatalogRow[] {
     return this.scanTable("frontier", f, n, from);
   }
 
-  /** Paths matching `filterType` that currently hold more than one un-discarded body in `heads`. */
   prunableMultiVersionPaths(filterType: (type: string) => boolean): { by: string; type: string; key: string }[] {
     return this.stmt(
       "select by_did, type, key from heads where is_gone = 0 and body_cid is not null group by by_did, type, key having count(*) > 1",
@@ -954,14 +887,12 @@ export class Catalog {
       .map((r) => ({ by: r.by_did as string, type: r.type as string, key: r.key as string }));
   }
 
-  /** How many non-negative-timestamp headers match `f` and are not held back at `nowMs`. */
   activeCount(f: CatalogFilter, nowMs = Date.now()): number {
     const { sql, args } = this.where(f);
     args.push(BigInt(Math.trunc(nowMs)) + BigInt(HOLD_BACK_MS));
     return Number(this.stmt(`select count(*) as n from heads where ${sql} and at >= 0 and at <= ?`).get(...args)?.n ?? 0);
   }
 
-  /** The Negentropy items of everything that matches `f`: `at` and the CID's SHA-256 hash (`at >= 0`). */
   items(f: CatalogFilter): { timestamp: bigint; id: Uint8Array }[] {
     const { sql, args } = this.where(f);
     const s = this.stmt(`select at, cid from heads where ${sql} and at >= 0`);
@@ -969,7 +900,6 @@ export class Catalog {
     return s.all(...args).map((r) => ({ timestamp: r.at as bigint, id: (r.cid as Uint8Array).subarray(4) }));
   }
 
-  /** The Negentropy items on the causal `frontier` matching `f`: active maximal tips, tombstones, and held-back arrivals (`at >= 0`). */
   frontierItems(f: CatalogFilter): { timestamp: bigint; id: Uint8Array }[] {
     const { sql, args } = this.where(f);
     const s = this.stmt(`select at, cid from frontier where ${sql} and at >= 0`);
@@ -977,13 +907,11 @@ export class Catalog {
     return s.all(...args).map((r) => ({ timestamp: r.at as bigint, id: (r.cid as Uint8Array).subarray(4) }));
   }
 
-  /** How many items `items(f)` gives, without reading them (`at >= 0`). */
   count(f: CatalogFilter): number {
     const { sql, args } = this.where(f);
     return Number(this.stmt(`select count(*) as n from heads where ${sql} and at >= 0`).get(...args)?.n ?? 0);
   }
 
-  /** Runs `work` in one `BEGIN IMMEDIATE` transaction. */
   batch<T>(work: () => T): T {
     this.begin();
     let out: T;
@@ -997,19 +925,16 @@ export class Catalog {
     return out;
   }
 
-  /** Begins a `BEGIN IMMEDIATE` write transaction on `host.sqlite`. */
   begin(): void {
     this.db.exec("begin immediate");
     this.moved.clear();
   }
 
-  /** Commits the active write transaction on `host.sqlite`. */
   commit(): void {
     this.db.exec("commit");
     this.moved.clear();
   }
 
-  /** Rolls back the active transaction if open, invalidates caches, and bumps moved versions. */
   rollback(): void {
     if (this.db.isTransaction) this.db.exec("rollback");
     this.bytesByDid.clear();
@@ -1019,7 +944,6 @@ export class Catalog {
     for (const k of moved) this.move(k);
   }
 
-  /** Closes `host.sqlite`, marking it cleanly closed for the next start. */
   close(): void {
     if (!this.db.isOpen) return;
     this.setMeta("state", "closed");
@@ -1027,13 +951,11 @@ export class Catalog {
     this.db.close();
   }
 
-  /** Largest `rowid` in `heads`, or `0` when empty. */
   lastAdded(): number {
     const row = this.stmt("select max(rowid) as last from heads").get();
     return Number(row?.last ?? 0);
   }
 
-  /** At most `n` headers added after `after` in `rowid` arrival order. */
   addedAfter(after: number, n: number): { row: number; by: string; to: string | undefined; type: string; at: bigint; id: Uint8Array }[] {
     const s = this.stmt("select rowid as row, by_did, to_did, type, at, cid from heads where rowid > ? order by rowid limit ?");
     s.setReadBigInts(true);
@@ -1047,7 +969,6 @@ export class Catalog {
     }));
   }
 
-  /** Decoded `{ row, cid, header }` entries added after `after` in `rowid` arrival order, at most `n`. */
   addedRecordsAfter(after: number, n: number): { row: number; cid: Cid; header: Header }[] {
     return this.stmt("select rowid as row, cid, header from heads where rowid > ? order by rowid limit ?")
       .all(after, n)
@@ -1058,12 +979,10 @@ export class Catalog {
       }));
   }
 
-  /** Whether `cells` holds at least one state cell for `by`. */
   hasCells(by: string): boolean {
     return this.stmt("select 1 from cells where by_did = ? limit 1").get(by) !== undefined;
   }
 
-  /** Inserts `cell` into the per-slot antichain, replacing any dominated rows in place and advancing `cell_seq`. */
   putCell(cell: StateCell, cid: Cid, bytes: Uint8Array): { status: "ok" | "dominated"; seq: number; kept: boolean; replacedBlobs: Cid[] } {
     const seqRow = this.stmt("select last_seq from cell_seq where by_did = ?").get(cell.by);
     const currentSeq = Number(seqRow?.last_seq ?? 0);
@@ -1137,7 +1056,6 @@ export class Catalog {
     return { status: "ok", seq: nextSeq, kept: true, replacedBlobs };
   }
 
-  /** Lists active antichain cells of `by` with `seq > after`, optionally filtered to one `slot`. */
   listCells(by: string, after = 0, slot?: string): { seq: number; cells: Uint8Array[] } {
     const seqRow = this.stmt("select last_seq from cell_seq where by_did = ?").get(by);
     const seq = Number(seqRow?.last_seq ?? 0);
@@ -1148,14 +1066,12 @@ export class Catalog {
     return { seq, cells: rows.map((r) => r.bytes as Uint8Array) };
   }
 
-  /** People whose live state cells refer to `blob`, with the largest stated size per person. */
   cellBlobReferrers(blob: Cid): { did: string; size: bigint }[] {
     const s = this.stmt("select by_did, max(size) as size from cell_blob_refs where blob_cid = ? group by by_did");
     s.setReadBigInts(true);
     return s.all(blob.bytes).map((r) => ({ did: r.by_did as string, size: r.size as bigint }));
   }
 
-  /** Distinct blob CIDs referenced by live state cells of `by`. */
   cellReferredBlobs(by: string): Cid[] {
     return this.stmt("select distinct blob_cid from cell_blob_refs where by_did = ?")
       .all(by)

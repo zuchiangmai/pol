@@ -64,7 +64,6 @@ export const HostState = record(
   }),
 );
 
-/** The types the app signs. */
 export const SIGNS = [
   "sola/bind",
   "sola/pick",

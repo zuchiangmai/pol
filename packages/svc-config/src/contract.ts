@@ -95,7 +95,6 @@ const STATE_RET = {
   },
 } as const satisfies FieldShape;
 
-/** Typed Zu service description for the coordinator-only `config` control-plane service. */
 export const description = service({
   $type: "svc",
   v: 1,

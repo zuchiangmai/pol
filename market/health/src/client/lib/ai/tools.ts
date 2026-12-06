@@ -27,7 +27,6 @@ const whenOf = (s: string, now: number): { ms: number; tz_min: number } | null =
   return { ms, tz_min: -new Date(ms).getTimezoneOffset() };
 };
 
-/** What a cite in an answer points at: a recorded value, or lines of a report. Both name their import. */
 export type Cite =
   | {
       kind: "obs";
@@ -35,7 +34,6 @@ export type Cite =
       code: string;
       name: string;
       at: number;
-      /** pol: the record's own UTC offset in minutes, so its day reads as recorded; absent in answers saved before it */
       tz_min?: number;
       value: string;
       unit: string;
@@ -43,7 +41,6 @@ export type Cite =
     }
   | { kind: "report"; import: string; name: string; at: number; lines: [number, number] };
 
-/** The local, read-only queries the tools run. */
 export interface ToolDb {
   aiFindMetrics(a: {
     words: string[];
@@ -57,7 +54,6 @@ export interface ToolDb {
   searchMetrics(a: { q: string; manual?: boolean; limit?: number }): Promise<{ code: string; name: string; units: string[] }[]>;
 }
 
-/** A value the assistant proposes to record, checked against the catalog; it is written only if the person confirms it. */
 export interface Proposed {
   metric: string;
   name: string;
@@ -79,7 +75,6 @@ const obj = (properties: Record<string, unknown>, required: string[]) => ({
   required,
 });
 
-/** The tools offered to the model. Names and descriptions say nothing about the person. */
 export const TOOLS: ToolSpec[] = [
   {
     type: "function",
@@ -176,7 +171,6 @@ const dayMs = (s: unknown, end = false): number | null => {
 };
 const fmt = (v: unknown) => (typeof v === "number" ? String(Math.round(v * 1000) / 1000) : String(v ?? "").slice(0, 200));
 
-/** Runs the model's tool calls against the local database, numbering cites across a turn. */
 export function createToolbox(db: ToolDb, now: () => number, names: NameLookup = createNameLookup()) {
   const cites = new Map<string, Cite>();
   const cite = (c: Cite) => {

@@ -11,10 +11,8 @@ import {
 } from "@pol/app-kit";
 import { INVITE_TYPE, ROLE_TYPE } from "@pol/zu";
 
-/** What who reads of a city, oldest first: invitations and what settles reserved visas, handles, V0.2 links, the chain. */
 export interface WhoHeld {
   readonly held: readonly HeldRecord[];
-  /** When the city first admitted each person, by their DID; their own join when nothing else admitted them. */
   readonly admitted: ReadonlyMap<string, number>;
 }
 
@@ -29,7 +27,6 @@ function isRelevant(city: string, record: HeldRecord): boolean {
 
 const byAtCid = (a: HeldRecord, b: HeldRecord): number => Number(a.header.at) - Number(b.header.at) || a.cid.compare(b.cid);
 
-/** Pure order-invariant fold unit of the records who reads of the city. */
 export function whoUnit(city: string): Unit<Paths<HeldRecord>, WhoHeld> {
   return {
     key: "who.records",

@@ -21,11 +21,9 @@ export interface Route {
 export interface HttpConfig {
   readonly port: number;
   readonly hostname: string;
-  /** Other origins this host answers under, for the `aud` of statements; behind a proxy, the public one. */
   readonly origins: readonly string[];
 }
 
-/** Mounts Zu endpoints with the options they read, for as long as `ctx`'s plugin stays loaded. */
 export function mountEndpoints<O extends object>(ctx: Context, list: readonly Endpoint<O>[], opts: O): void {
   for (const endpoint of list) {
     ctx.http.mount({ path: endpoint.path, methods: endpoint.methods, handle: (req, rest) => endpoint.handle(req, rest, opts) });
@@ -44,7 +42,6 @@ export default class HttpService extends Service {
   });
 
   readonly origins: readonly string[];
-  /** The port the server listens on; differs from the config when that asks for port 0. */
   port: number;
   private readonly config: HttpConfig;
   private readonly routes = new Map<string, Route>();
@@ -67,7 +64,6 @@ export default class HttpService extends Service {
     this.ctx.logger("http").info("listening on http://%s:%d", this.config.hostname, this.port);
   }
 
-  /** Mounts an endpoint for as long as the calling plugin stays loaded. One plugin per path. */
   mount(route: Route): () => void {
     return this.ctx.effect(() => {
       if (this.routes.has(route.path)) throw new HttpError(`${route.path} is already mounted`);
@@ -76,7 +72,6 @@ export default class HttpService extends Service {
     }, `http.mount(${route.path})`);
   }
 
-  /** The paths mounted now. */
   paths(): string[] {
     return [...this.routes.keys()].sort();
   }

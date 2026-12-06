@@ -11,7 +11,6 @@ import { HealthDbError, MAX_TIME_MS, PLAIN_UID, parseMeta } from "./write.ts";
 
 const NAME = /^[a-z][a-z0-9_]*$/;
 
-/** Clock skew tolerated between devices (the desktop's MAX_SKEW_MS): later corrections, uids and source edits are refused */
 export const MAX_SKEW_MS = 86_400_000;
 const NEXT_ID = "(SELECT coalesce(max(id), 0) + 1 FROM import)";
 const SHA = /^[0-9a-f]{64}$/;
@@ -61,7 +60,6 @@ const OBSERVATION_WINS = `${U_NEW} > ${U_OLD}
 const defaultPriority = (connector: string): number => (connector === "manual" ? 0 : connector === "derived" ? 1000 : 100);
 
 const I64_MAX = (1n << 63n) - 1n;
-/** meta.set_at of a source: an HLC as a decimal string that fits in i64 (G5); 0 when absent or anything else */
 export function setAtOf(meta: Record<string, unknown>): bigint {
   const v = meta.set_at;
   if (typeof v !== "string" || !/^(0|[1-9][0-9]*)$/.test(v) || v.length > 19) return 0n;
@@ -78,14 +76,6 @@ export const metaObj = (s: string | null): Record<string, unknown> => {
   }
 };
 
-/**
- * One-time upgrades for merging, each once per database (PRAGMA user_version):
- * 1. R3: a source whose priority is not its connector's default and carries no set_at gets set_at = now, so a choice
- *    made before sync is not reverted by another device's default.
- * 2. R6b: an import holding a file and no meta.file gets meta.file = its blob. R10: every import's span covers the rows
- *    it holds (rows outside it, left by an older merge, made erase fail).
- * 3. Patch 001: the chat_message, chat_erased and api_key tables, from the same DDL schema.sql gives a new database.
- */
 export function upgradeForMerge(db: Db, now: number): void {
   db.tx(() => {
     const v = Number((db.all<{ user_version: number }>("PRAGMA user_version")[0] as { user_version: number }).user_version);
@@ -174,27 +164,17 @@ function checkUtf8(db: Db, P: string): void {
 }
 
 export interface MergeReport {
-  /** 本地新增的指标、来源、导入数 */
   addedMetrics: number;
   addedSources: number;
   addedImports: number;
-  /** 本地被对端的墓碑擦除的导入数 */
   erasedImports: number;
-  /** 对端有、但 unit 或 agg 和本地同 code 的指标对不上，整个指标的行都没合并 */
   skippedMetrics: string[];
-  /** 新增导入里，对端的 blob 与本地另一个导入的 blob 相同（两台设备各自导入了同一个文件）：这个导入不带 blob */
   droppedBlobs: number;
-  /** 新增导入需要的 blob（导入的 blob 和 agg = none 的指针值），调用方对照本地文件补缺的 */
   neededBlobs: string[];
-  /** 被擦除而不再有引用的 blob，可以删文件 */
   orphanBlobs: string[];
-  /** pol: imports whose uid is not plausible (a UUIDv7 from the future, or not one on a source that isn't lab, staff or room) */
   refusedImports: number;
-  /** pol: corrections from more than MAX_SKEW_MS in the future */
   refusedCorrections: number;
-  /** pol: reviews still pending here that the other side has confirmed, now confirmed here too (R2) */
   confirmedReviews: number;
-  /** Rows skipped for a time, offset or value the writers would refuse (R13, R14), and corrections skipped for a time outside 0..=MAX_TIME_MS or a value putCorrection would refuse (R15) */
   refusedRows: number;
 }
 
@@ -210,11 +190,9 @@ const TABLES = [
   "chat_erased",
 ] as const;
 
-/** The schema's statements with every object created in schema `plain` */
 export const plainSchema = (): string =>
   SCHEMA_SQL.replace(/^PRAGMA .*$/gm, "").replace(/^CREATE (UNIQUE INDEX|INDEX|TABLE|VIEW|VIRTUAL TABLE) (\w+)/gm, "CREATE $1 plain.$2");
 
-/** 把本库导出成一份明文库文件（走 ATTACH … KEY ''，加密库上也一样）。不能在事务里调用。api_key 的行不导出：备份不带 key。 */
 export function exportPlain(db: Db, path: string): void {
   db.exec("ATTACH DATABASE ? AS plain KEY ''", [path]);
   try {
@@ -228,11 +206,6 @@ export function exportPlain(db: Db, path: string): void {
   }
 }
 
-/** 把一个明文库文件合并进来：ATTACH、合并、DETACH。不能在事务里调用。
-    pol: the file is untrusted (a backup, a sync pack), so it is checked first, as the desktop's merge_from_checked:
-    attached with trusted_schema off, quick_check passes, and its objects are exactly the schema's (by type, name
-    and definition, comments and whitespace aside), or the schema before patch 001 (a backup or pack from an older
-    version: its missing chat tables merge as empty), else backup_db */
 export function mergeFrom(db: Db, path: string, opts: MergeOptions = {}): MergeReport {
   db.exec("PRAGMA trusted_schema = OFF");
   db.exec("ATTACH DATABASE ? AS plain KEY ''", [path]);
@@ -255,7 +228,6 @@ export function mergeFrom(db: Db, path: string, opts: MergeOptions = {}): MergeR
   }
 }
 
-/** SQL without `--` comments, with whitespace collapsed (the schema has no `--` inside string literals) */
 export const definition = (sql: string): string =>
   sql
     .split("\n")

@@ -1,24 +1,18 @@
 import { spawnSync } from "node:child_process";
 
-/** The check a pull request's head must have passed: the name of the job that sums up the others in ci.yml. */
 export const CHECK = "Verify";
 
 export interface Pull {
   readonly number: number;
-  /** The head the pull request was merged at. */
   readonly head: string;
 }
 
 export interface Asked {
-  /** The merged pull requests whose merge commit is this commit. */
   pulls(commit: string): Promise<readonly Pull[]>;
-  /** Whether that head's `Verify` check ended in success. */
   passed(head: string): Promise<boolean>;
-  /** The commit's tree, or nothing when the commit is not in this checkout and cannot be fetched. */
   tree(commit: string): string | undefined;
 }
 
-/** The pull request whose verified head has this commit's tree, if there is one. */
 export async function verifiedOnPull(commit: string, asked: Asked): Promise<number | undefined> {
   const tree = asked.tree(commit);
   if (tree === undefined) return undefined;

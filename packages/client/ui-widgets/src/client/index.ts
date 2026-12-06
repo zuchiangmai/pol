@@ -19,12 +19,6 @@ const WIDE = "(min-width: 761px)";
 
 const tShell = domain("pol-shell");
 
-/**
- * The home of cards: pages of the widgets apps register into desk.widget, the apps' icons and the library, drawn at "/"
- * while it is the theme in use; on a computer the pages stand side by side with the apps in a Dock. The address "/"
- * is the desk's: this row draws the page there under its key. What the apps look like and what a press on one does
- * come from the desk (`model.desk`), so this row goes when the desk does.
- */
 export function apply(ctx: Context): void {
   const layout = ctx.layout;
   const model = ctx["model.desk"];

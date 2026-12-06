@@ -52,10 +52,8 @@ import { seedMetrics } from "../lib/health/metrics/catalog.ts";
 import { allowedUnits } from "../lib/health/metrics/units.ts";
 import { sameUnit } from "../lib/health/ocr/unit.ts";
 
-/** 明文库文件的读写：worker 里是 OPFS 的 sahpool，测试里是临时目录。path 给出 SQLite 能 ATTACH 的路径 */
 export interface PlainFiles {
   path(name: string): string;
-  /** 导出、导入前调：给文件腾出位置（sahpool 的容量是预先划好的） */
   prepare?(): void | Promise<void>;
   write(path: string, bytes: Uint8Array): void | Promise<void>;
   read(path: string): Uint8Array | Promise<Uint8Array>;
@@ -65,20 +63,16 @@ export interface PlainFiles {
 export interface HandlerEnv {
   files?: PlainFiles;
   now?: () => number;
-  /** 长操作（导入 Apple 健康）的进度：worker 转成 {evt: "progress"} 发给页面 */
   progress?: (p: { op: string; done: number; total: number }) => void;
 }
 
 export interface AppleImportResult {
-  /** 写入（含覆盖）的条数；added：库里新增的行数 */
   written: number;
   added: number;
   rejected: Partial<Record<string, number>>;
-  /** 看到的记录、不导入的、坏了的条数；来源（设备）个数 */
   records: number;
   skipped: number;
   broken: number;
-  /** Records the native client wrote into Apple Health (source PhysiMind), not imported */
   own: number;
   sources: number;
 }
@@ -96,31 +90,22 @@ export interface LatestRow {
   connector: string;
   externalId: string;
   sourceName: string;
-  /** staff: 的录入人（身份号），其余没有 */
   by?: string;
-  /** 带比较符的值（<0.5）：显示时要带上，不当成精确值 */
   cmp?: "<" | ">" | "<=" | ">=";
-  /** pol: for an entry made by hand, the value and unit as typed (detail.raw), to open it for a change */
   raw?: { value: number | string; unit?: string };
 }
 
-/** 一次身体成分测量（seca mBCA Pro）：同一检测室设备、同一时刻、带 x:seca/ 指标的那一组值 */
 export interface BodyScan {
   start_ms: number;
   tz_min: number;
-  /** 检测室设备 id */
   device: string;
-  /** 指标码 -> 值（已套用更正，规范单位） */
   values: Record<string, number | string | null>;
 }
 
-/** pol: one ForceDecks jump: the x:fd/<test>/ values one lab device saved at one moment (fd-model.ts groups them into times on the plates) */
 export interface FdTrial {
   start_ms: number;
   tz_min: number;
-  /** 检测室设备 id */
   device: string;
-  /** The test, lower case: the code's middle part (cmj) */
   test: string;
   values: Record<string, number | string | null>;
 }
@@ -130,7 +115,6 @@ export interface MetricHit {
   name: string;
   unit: string;
   agg: string;
-  /** 可选的单位，规范单位在最前；只有一个就不必选 */
   units: string[];
 }
 
@@ -153,7 +137,6 @@ export interface Counts {
   observations: number;
   reviews: number;
   imports: number;
-  /** The newest lab report saved from a photo or PDF: its import, the day it was tested, and how many indicators it gave */
   lab?: LastLab | null;
 }
 
@@ -178,8 +161,6 @@ const lastLab = (db: Db): LastLab | null => {
   return { importId: main.id, day: Math.min(...all.map(([from]) => from)), metrics: all.length };
 };
 
-/** 新库建表灌目录；已有的库补外键、补新指标，再清崩溃残留。返回要删的文件（现在没有原始文件，总是空） */
-/** SQLite's own quick check of the file's structure, before anything is written to it: the problems it names, none when it is sound. */
 export function quickCheck(db: Db): string[] {
   try {
     const rows = db.all<Record<string, unknown>>("PRAGMA quick_check(5)");
