@@ -113,7 +113,15 @@ describe("L1 frozen contracts", () => {
     expectTypeOf<SyncState>().toEqualTypeOf<"local" | "pending" | "synced" | "failed">();
     expectTypeOf<SyncView>().toEqualTypeOf<Readonly<{ state: SyncState; reason?: string }>>();
     expectTypeOf<ActionErrorCode>().toEqualTypeOf<
-      "invalid" | "forbidden" | "not_found" | "conflict" | "offline" | "unavailable" | "external_failed"
+      | "invalid"
+      | "forbidden"
+      | "not_found"
+      | "conflict"
+      | "offline"
+      | "unavailable"
+      | "external_failed"
+      | "outcome_unknown"
+      | "needs_approval"
     >();
     const outcome = {} as ActionOutcome<number>;
     if (outcome.ok) expectTypeOf(outcome.data).toEqualTypeOf<number>();

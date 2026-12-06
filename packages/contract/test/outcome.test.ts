@@ -1,6 +1,17 @@
 import { describe, expect, test } from "vitest";
-import { actionErrorOf } from "../src/outcome.ts";
-import { refusal } from "../src/refusal.ts";
+import {
+  type ActionOutcome,
+  actionErrorOf,
+  type CommandSpec,
+  cell,
+  commandDescriptorsOf,
+  commandToolsJsonSchema,
+  isCommandMap,
+  isCommandSpec,
+  isModel,
+  refusal,
+  toJsonSchema,
+} from "../src/index.ts";
 
 const worded = (word: string, message = "raw host text"): Error & { readonly word: string } => Object.assign(new Error(message), { word });
 
@@ -47,5 +58,159 @@ describe("actionErrorOf", () => {
       expect(error.code).toBe("unavailable");
     }
     expect(actionErrorOf(worded("deny", "SQLITE says no")).messageKey).toBe("The city doesn’t accept this entry.");
+  });
+
+  test("maps needs_approval, outcome_unknown, and preserves nextStep remediation hints", () => {
+    expect(actionErrorOf(Object.assign(worded("needs_approval"), { nextStep: "pol resume tok-123" }))).toEqual({
+      code: "needs_approval",
+      retryable: false,
+      messageKey: "This action needs confirmation.",
+      nextStep: "pol resume tok-123",
+    });
+    expect(actionErrorOf(worded("outcome_unknown"))).toEqual({
+      code: "outcome_unknown",
+      retryable: false,
+      messageKey: "The city’s server didn’t respond in time.",
+    });
+    expect(actionErrorOf(Object.assign(refusal("Already registered"), { nextStep: "pol events list" }))).toEqual({
+      code: "conflict",
+      retryable: false,
+      messageKey: "Already registered",
+      nextStep: "pol events list",
+    });
+  });
+});
+
+describe("CommandSpec, isModel, toJsonSchema, and commandToolsJsonSchema", () => {
+  const listSpec: CommandSpec<{ readonly limit?: number }, { readonly items: readonly string[] }> = {
+    doc: "List notices",
+    effect: "read",
+    args: { type: "map", fields: { limit: { type: "integer", doc: "Max notices" } } },
+    ret: { type: "map", fields: { items: { type: "list", items: { type: "string" } } }, req: ["items"] },
+    async run(args): Promise<ActionOutcome<{ readonly items: readonly string[] }>> {
+      return { ok: true, data: { items: args.limit === 0 ? [] : ["a"] } };
+    },
+  };
+
+  const postSpec: CommandSpec<{ readonly text: string }, { readonly id: string }> = {
+    doc: "Post notice",
+    effect: "write",
+    args: { type: "map", fields: { text: { type: "string", doc: "Body" } }, req: ["text"] },
+    errs: { forbidden: "Coordinators only" },
+    confirm: ({ text }) => ({ title: "Post?", rows: [["Body", text]], yes: "Post" }),
+    async run({ text }): Promise<ActionOutcome<{ readonly id: string }>> {
+      return { ok: true, data: { id: `n-${text.length}` } };
+    },
+  };
+
+  test("isCommandSpec, isCommandMap, and isModel validate command specs without unsafe casts", () => {
+    const commands = { list: listSpec, post: postSpec };
+    expect(isCommandSpec(listSpec)).toBe(true);
+    expect(isCommandSpec(postSpec)).toBe(true);
+    expect(isCommandMap(commands)).toBe(true);
+    expect(isModel({ sources: { count: cell(0) }, commands })).toBe(true);
+
+    expect(isCommandSpec({ ...listSpec, effect: "mutate" })).toBe(false);
+    expect(isCommandSpec({ ...listSpec, args: { type: "string" } })).toBe(false);
+    expect(isCommandSpec({ ...listSpec, run: "not-fn" })).toBe(false);
+    expect(isModel({ sources: { count: cell(0) }, commands: { bad: { doc: "x" } } })).toBe(false);
+  });
+
+  test("toJsonSchema converts all 9 Zu field types plus doc and req mechanically (Decision 0095)", () => {
+    expect(toJsonSchema({ type: "boolean", doc: "Flag" })).toEqual({ type: "boolean", description: "Flag" });
+    expect(toJsonSchema({ type: "integer" })).toEqual({ type: "integer" });
+    expect(toJsonSchema({ type: "string" })).toEqual({ type: "string" });
+    expect(toJsonSchema({ type: "bytes", doc: "Raw" })).toEqual({
+      type: "object",
+      properties: { $bytes: { type: "string" } },
+      required: ["$bytes"],
+      additionalProperties: false,
+      description: "Raw",
+    });
+    expect(toJsonSchema({ type: "link" })).toEqual({
+      type: "object",
+      properties: { $link: { type: "string" } },
+      required: ["$link"],
+      additionalProperties: false,
+    });
+    expect(toJsonSchema({ type: "blob" })).toEqual({
+      type: "object",
+      properties: {
+        $type: { const: "blob" },
+        ref: { type: "object", properties: { $link: { type: "string" } }, required: ["$link"] },
+        mime: { type: "string", minLength: 1 },
+        size: { type: "integer", minimum: 0 },
+      },
+      required: ["$type", "ref", "mime", "size"],
+    });
+    expect(toJsonSchema({ type: "list", items: { type: "integer" } })).toEqual({
+      type: "array",
+      items: { type: "integer" },
+    });
+    expect(toJsonSchema({ type: "any", doc: "Unconstrained" })).toEqual({ description: "Unconstrained" });
+    expect(
+      toJsonSchema({
+        type: "map",
+        doc: "Input",
+        fields: { a: { type: "string" }, b: { type: "boolean" } },
+        req: ["a"],
+      }),
+    ).toEqual({
+      type: "object",
+      description: "Input",
+      properties: { a: { type: "string" }, b: { type: "boolean" } },
+      required: ["a"],
+    });
+  });
+
+  test("commandDescriptorsOf and commandToolsJsonSchema work identically on runtime and precompiled descriptors", () => {
+    const commands = { list: listSpec, post: postSpec };
+    const descriptors = commandDescriptorsOf(commands);
+    expect(descriptors).toEqual({
+      list: {
+        doc: "List notices",
+        effect: "read",
+        args: { type: "map", fields: { limit: { type: "integer", doc: "Max notices" } } },
+        ret: { type: "map", fields: { items: { type: "list", items: { type: "string" } } }, req: ["items"] },
+      },
+      post: {
+        doc: "Post notice",
+        effect: "write",
+        args: { type: "map", fields: { text: { type: "string", doc: "Body" } }, req: ["text"] },
+        errs: { forbidden: "Coordinators only" },
+        confirm: true,
+      },
+    });
+
+    const liveTools = commandToolsJsonSchema("bulletin", commands);
+    const staticTools = commandToolsJsonSchema("bulletin", descriptors);
+    expect(staticTools).toEqual(liveTools);
+    expect(liveTools).toEqual([
+      {
+        name: "bulletin.list",
+        description: "List notices",
+        effect: "read",
+        inputSchema: {
+          type: "object",
+          properties: { limit: { type: "integer", description: "Max notices" } },
+        },
+        outputSchema: {
+          type: "object",
+          properties: { items: { type: "array", items: { type: "string" } } },
+          required: ["items"],
+        },
+      },
+      {
+        name: "bulletin.post",
+        description: "Post notice (Errors: forbidden: Coordinators only)",
+        effect: "write",
+        confirm: true,
+        inputSchema: {
+          type: "object",
+          properties: { text: { type: "string", description: "Body" } },
+          required: ["text"],
+        },
+      },
+    ]);
   });
 });

@@ -63,7 +63,10 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
     }
   };
   const isSource = (v) => v !== null && typeof v === "object" && typeof v.getSnapshot === "function" && typeof v.subscribe === "function";
-  const isModel = (v) => v !== null && typeof v === "object" && v.sources !== null && typeof v.sources === "object" && Object.values(v.sources).every(isSource);
+  const isMapField = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && v.type === "map";
+  const isCommandSpec = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && typeof v.doc === "string" && (v.effect === "read" || v.effect === "write") && isMapField(v.args) && (v.ret === undefined || isMapField(v.ret)) && typeof v.run === "function";
+  const isCommandMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && Object.values(v).every(isCommandSpec);
+  const isModel = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && v.sources !== null && typeof v.sources === "object" && !Array.isArray(v.sources) && Object.values(v.sources).every(isSource) && (v.tile === undefined || isSource(v.tile)) && (v.commands === undefined || isCommandMap(v.commands));
   const cell = (init) => {
     let cur = init;
     const subs = new Set();
@@ -196,17 +199,128 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
     for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
     return t + "-" + (h >>> 0).toString(36);
   };
+  const makeSchema = (is, field) => (field !== undefined ? { is, field } : { is });
+  const s = Object.freeze({
+    string: (max = 20000) => makeSchema((x) => typeof x === "string" && x.length <= max, { type: "string" }),
+    text: (max = 20000) => makeSchema((x) => typeof x === "string" && x.trim() !== "" && x.length <= max, { type: "string" }),
+    number: () => makeSchema((x) => typeof x === "number" && Number.isFinite(x), { type: "any" }),
+    int: () => makeSchema((x) => typeof x === "number" && Number.isSafeInteger(x), { type: "integer" }),
+    boolean: () => makeSchema((x) => typeof x === "boolean", { type: "boolean" }),
+    bytes: (max = 10000000) => makeSchema((x) => x instanceof Uint8Array && x.byteLength <= max, { type: "bytes" }),
+    oneOf: (...values) => makeSchema((x) => typeof x === "string" && values.includes(x), { type: "string" }),
+    array: (item, max = 1000) => makeSchema((x) => Array.isArray(x) && x.length <= max && x.every((i) => item.is(i)), item.field ? { type: "list", items: item.field } : { type: "list" }),
+    optional: (inner) => makeSchema((x) => x === undefined || inner.is(x), inner.field),
+    record: (item) => makeSchema((x) => x !== null && typeof x === "object" && !Array.isArray(x) && Object.values(x).every((v) => item.is(v)), { type: "map" }),
+    object: (shape) => {
+      const fields = {};
+      const req = [];
+      for (const [k, prop] of Object.entries(shape)) {
+        fields[k] = prop.field ?? { type: "any" };
+        if (!prop.is(undefined)) req.push(k);
+      }
+      const field = { type: "map", ...(Object.keys(fields).length > 0 ? { fields } : {}), ...(req.length > 0 ? { req } : {}) };
+      return {
+        is: (x) => {
+          if (x === null || typeof x !== "object" || Array.isArray(x)) return false;
+          return Object.entries(shape).every(([k, prop]) => prop.is(x[k]));
+        },
+        field,
+        shape
+      };
+    },
+    doc: (schema, doc) => ({ ...schema, field: { ...(schema.field ?? { type: "any" }), doc } })
+  });
+  const MALFORMED_MSG = "The content isn\u2019t in the right format.";
+  const BROKEN_MSG = "Something went wrong here.";
+  const refused = (code, messageKey, field, nextStep) => ({
+    ok: false,
+    error: { code, retryable: false, messageKey, ...(field === undefined ? {} : { field }), ...(nextStep === undefined ? {} : { nextStep }) }
+  });
+  const guestActionError = (err) => {
+    if (err && typeof err === "object") {
+      if (err.words && typeof err.words.s === "string" && err.words.s !== "") {
+        return { code: "conflict", retryable: false, messageKey: err.words.s, ...(err.words.values ? { messageValues: err.words.values } : {}) };
+      }
+      if (typeof err.word === "string" && err.word !== "") {
+        const retryable = err.word === "offline" || err.word === "timeout" || err.word === "busy" || err.word === "stale";
+        const code = err.word === "offline" || err.word === "timeout" ? "offline" : err.word === "none" ? "not_found" : err.word === "bad" || err.word === "big" ? "invalid" : err.word === "stale" ? "conflict" : err.word === "needs_approval" ? "needs_approval" : err.word === "outcome_unknown" ? "outcome_unknown" : retryable ? "unavailable" : "forbidden";
+        return { code, retryable, messageKey: BROKEN_MSG };
+      }
+    }
+    return { code: "unavailable", retryable: true, messageKey: BROKEN_MSG };
+  };
+  const defineCommands = (defs) => {
+    const out = {};
+    for (const [name, def] of Object.entries(defs)) {
+      const argsSchema = def.args;
+      const argsField = argsSchema ? argsSchema.field : { type: "map" };
+      const retField = def.ret ? ("is" in def.ret ? def.ret.field : def.ret) : undefined;
+      out[name] = Object.freeze({
+        doc: String(def.doc ?? ""),
+        effect: def.effect,
+        args: argsField,
+        ...(retField ? { ret: retField } : {}),
+        ...(def.errs ? { errs: { ...def.errs } } : {}),
+        ...(def.confirm !== undefined ? { confirm: def.confirm } : {}),
+        async run(rawArgs, env) {
+          const cand = rawArgs === undefined ? {} : rawArgs;
+          if (cand === null || typeof cand !== "object" || Array.isArray(cand)) {
+            return refused("invalid", MALFORMED_MSG, undefined, "Pass an arguments object matching the command schema.");
+          }
+          for (const reqKey of argsField.req ?? []) {
+            if (cand[reqKey] === undefined) {
+              return refused("invalid", MALFORMED_MSG, reqKey, 'Pass a valid "' + reqKey + '" argument.');
+            }
+          }
+          if (argsSchema && !argsSchema.is(cand)) {
+            let badField;
+            if (argsSchema.shape) {
+              for (const [fk, prop] of Object.entries(argsSchema.shape)) {
+                if (!prop.is(cand[fk])) { badField = fk; break; }
+              }
+            }
+            return refused("invalid", MALFORMED_MSG, badField, badField ? 'Pass a valid "' + badField + '" argument.' : "Pass arguments matching the command schema.");
+          }
+          try {
+            return await def.run(cand, env);
+          } catch (err) {
+            return { ok: false, error: guestActionError(err) };
+          }
+        }
+      });
+    }
+    return Object.freeze(out);
+  };
+  const extractCommandDescriptors = (cmds) => {
+    if (!cmds || typeof cmds !== "object" || Array.isArray(cmds)) return {};
+    const out = {};
+    for (const [k, spec] of Object.entries(cmds)) {
+      if (!spec || typeof spec !== "object" || Array.isArray(spec)) continue;
+      if (typeof spec.doc !== "string" || (spec.effect !== "read" && spec.effect !== "write") || !isMapField(spec.args)) continue;
+      out[k] = {
+        doc: spec.doc,
+        effect: spec.effect,
+        args: JSON.parse(JSON.stringify(spec.args)),
+        ...(isMapField(spec.ret) ? { ret: JSON.parse(JSON.stringify(spec.ret)) } : {}),
+        ...(spec.errs && typeof spec.errs === "object" && !Array.isArray(spec.errs) ? { errs: JSON.parse(JSON.stringify(spec.errs)) } : {}),
+        ...(spec.confirm ? { confirm: true } : {})
+      };
+    }
+    return out;
+  };
   const sourceMod = Object.freeze({ batch, cell, derive, isModel, isSource });
+  const commandsMod = Object.freeze({ defineCommands, isCommandMap, isCommandSpec, refused });
   const treeMod = Object.freeze({ definePage, ui, v });
   const SHARED = Object.freeze({
     "@pol/contract/source": sourceMod,
     "@pol/app-kit/source": sourceMod,
+    "@pol/app-kit/commands": commandsMod,
     "@pol/view": Object.freeze({ v }),
     "@pol/app-kit/tree": treeMod,
-    "@pol/app-kit": Object.freeze({ PAGE_SERVICES, batch, cell, derive, isModel, isSource, definePage, ui, v, declareTypes, newKey })
+    "@pol/app-kit": Object.freeze({ PAGE_SERVICES, batch, cell, derive, isModel, isSource, isCommandMap, isCommandSpec, s, defineCommands, refused, definePage, ui, v, declareTypes, newKey })
   });
   let pluginName = "app", plugin, rpcSeq = 1, cbSeq = 1, currentRoutePath = "";
-  const pending = new Map(), domainEntries = new Map(), slotCbs = new Map(), registeredFns = new Map(), pendingSlots = [], liveUnits = new Set(), cleanups = [], serviceListeners = new Set(), fileListeners = new Set();
+  const pending = new Map(), domainEntries = new Map(), slotCbs = new Map(), registeredFns = new Map(), commandTable = new Map(), pendingSlots = [], liveUnits = new Set(), cleanups = [], serviceListeners = new Set(), fileListeners = new Set();
   let availableSvc = new Set();
   let cityCell = cell(EMPTY_CITY), clockOffsetMs = 0, zoneOffsetMin = 0, dayCell = cell([0, 86400000]);
   const CB_PROPS = new Set(["onClick", "onInput", "onToggle", "onFile"]);
@@ -327,13 +441,21 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
         const grantsValid = rawGrants === undefined || (rawGrants !== null && typeof rawGrants === "object" && !Array.isArray(rawGrants));
         const rawTypes = plugin.types;
         const typesValid = rawTypes === undefined || Array.isArray(rawTypes);
+        let staticCommands = {};
+        if (plugin.commands !== null && typeof plugin.commands === "object" && !Array.isArray(plugin.commands)) {
+          staticCommands = extractCommandDescriptors(plugin.commands);
+          for (const [ck, cspec] of Object.entries(plugin.commands)) {
+            if (isCommandSpec(cspec)) commandTable.set(ck, cspec);
+          }
+        }
         send({
           kind: "hello",
           inject: sanitizeInject(plugin.inject),
           grants: grantsValid && rawGrants ? JSON.parse(JSON.stringify(rawGrants)) : {},
           grantsValid,
           types: typesValid && Array.isArray(rawTypes) ? JSON.parse(JSON.stringify(rawTypes)) : [],
-          typesValid
+          typesValid,
+          ...(Object.keys(staticCommands).length > 0 ? { commands: staticCommands } : {})
         });
       } catch (err) { fail("eval", err); }
     } else if (msg.kind === "reply") {
@@ -382,6 +504,18 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
       } catch (err) {
         send({ kind: "cb.reply", id: msg.id, ok: false, name: err && typeof err.name === "string" ? err.name : "Error", message: err && typeof err.message === "string" ? err.message : String(err) });
       }
+    } else if (msg.kind === "cmd") {
+      try {
+        const spec = commandTable.get(String(msg.command));
+        if (!spec) {
+          send({ kind: "cmd.reply", id: msg.id, ok: true, value: toWire(refused("not_found", "The city doesn\u2019t offer this.", undefined, 'Unknown command "' + String(msg.command) + '".')) });
+        } else {
+          const out = await spec.run(fromWire(msg.args ?? {}));
+          send({ kind: "cmd.reply", id: msg.id, ok: true, value: toWire(out) });
+        }
+      } catch (err) {
+        send({ kind: "cmd.reply", id: msg.id, ok: false, name: err && typeof err.name === "string" ? err.name : "Error", message: err && typeof err.message === "string" ? err.message : String(err) });
+      }
     } else if (msg.kind === "dispose") {
       for (const stop of cleanups.splice(0)) { try { stop(); } catch {} }
       send({ kind: "disposed" });
@@ -410,7 +544,18 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
         const declaredSvc = new Set(Array.isArray(msg.declaredServices) ? msg.declaredServices : []);
         const optionalSvc = new Set(Array.isArray(msg.optionalServices) ? msg.optionalServices : []);
         availableSvc = new Set(Array.isArray(msg.availableServices) ? msg.availableServices : []);
+        const registerCommands = (cmds) => {
+          if (!cmds || typeof cmds !== "object" || Array.isArray(cmds)) throw new SandboxError("commands.register expects a CommandMap");
+          for (const [ck, cspec] of Object.entries(cmds)) {
+            if (!isCommandSpec(cspec)) throw new SandboxError("invalid command spec " + ck);
+            commandTable.set(ck, cspec);
+          }
+          const p = rpc("commands.register", { commands: extractCommandDescriptors(cmds) });
+          pendingSlots.push(p);
+          return () => { for (const ck of Object.keys(cmds)) commandTable.delete(ck); };
+        };
         const services = {
+          commands: Object.freeze({ register: registerCommands }),
           data: Object.freeze({ read: (type) => rpc("data.read", { type }), write: (type, key, value) => rpc("data.write", { type, key, value }), remove: (type, key) => rpc("data.remove", { type, key }) }),
           keys: Object.freeze({ sign: (input, body) => rpc("keys.sign", { input, body }) }),
           store: Object.freeze({ query: (q) => rpc("store.query", { q }), localQuery: (q) => rpc("store.localQuery", { q }), write: (input) => rpc("store.write", { input }), remove: (input) => rpc("store.remove", { input }), verify: (header) => rpc("store.verify", { header }) }),
@@ -507,6 +652,9 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
           ownKeys: () => []
         });
         await (typeof plugin === "function" ? plugin : plugin.apply.bind(plugin))(ctx, {});
+        if (typeof plugin.commands === "function") {
+          registerCommands(await plugin.commands(ctx));
+        }
         await Promise.all(pendingSlots.splice(0));
         send({ kind: "ready" });
       } catch (err) { fail("apply", err); }

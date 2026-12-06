@@ -8,9 +8,20 @@ const ERR_NEED_REASON = "Give a reason for declining.";
 const ERR_REASON_LONG = "The reason is too long.";
 
 /** An action's refusal: not retried, said with `messageKey`, naming `field` only when an input is at fault. */
-export const refused = (code: ActionErrorCode, messageKey: string, field?: string): Readonly<{ ok: false; error: ActionError }> => ({
+export const refused = (
+  code: ActionErrorCode,
+  messageKey: string,
+  field?: string,
+  nextStep?: string,
+): Readonly<{ ok: false; error: ActionError }> => ({
   ok: false,
-  error: { code, retryable: false, messageKey, ...(field === undefined ? {} : { field }) },
+  error: {
+    code,
+    retryable: false,
+    messageKey,
+    ...(field === undefined ? {} : { field }),
+    ...(nextStep === undefined ? {} : { nextStep }),
+  },
 });
 
 /** One line of text as a person typed it, without control characters or line separators, trimmed. */

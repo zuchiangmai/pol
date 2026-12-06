@@ -1,3 +1,32 @@
+import {
+  type CommandConfirm,
+  type CommandDescriptor,
+  type CommandDescriptorMap,
+  type CommandEffect,
+  type CommandEnv,
+  type CommandMap,
+  type CommandMeta,
+  type CommandSpec,
+  type CommandToolJsonSchema,
+  isCommandMap,
+  type MapFieldDescription,
+  type Prompt,
+} from "./outcome.ts";
+
+export type {
+  CommandConfirm,
+  CommandDescriptor,
+  CommandDescriptorMap,
+  CommandEffect,
+  CommandEnv,
+  CommandMap,
+  CommandMeta,
+  CommandSpec,
+  CommandToolJsonSchema,
+  MapFieldDescription,
+  Prompt,
+};
+
 /** A value that changes: read it now, and hear when it changed. */
 export interface Source<T> {
   /** The value now; the same reference until it changes. */
@@ -21,11 +50,12 @@ export interface Tile {
 
 /**
  * What a model hands the page (ctx.provide("model.<name>", model)): its sources by name, which its interface plugin
- * puts into `inject().hooks`; its actions, async functions beside them; and `tile`, when its desktop tile says something.
+ * puts into `inject().hooks`; its structured `commands` map for CLI, MCP, and UI; and `tile`, when its desktop tile says something.
  */
 export interface Model {
   readonly sources: Readonly<Record<string, Source<unknown>>>;
   readonly tile?: Source<Tile>;
+  readonly commands?: CommandMap;
 }
 
 /** Whether `value` is a source. */
@@ -35,12 +65,14 @@ export function isSource(value: unknown): value is Source<unknown> {
   return typeof getSnapshot === "function" && typeof subscribe === "function";
 }
 
-/** Whether `value` is a model: its `sources` are all sources, and its `tile`, when it has one, is one too. */
+/** Whether `value` is a model: its `sources` are all sources, its `tile` when present is a source, and its `commands` when present are valid command specs. */
 export function isModel(value: unknown): value is Model {
-  if (value === null || typeof value !== "object") return false;
-  const { sources, tile } = value as { sources?: unknown; tile?: unknown };
-  if (sources === null || typeof sources !== "object") return false;
-  return Object.values(sources).every(isSource) && (tile === undefined || isSource(tile));
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const { sources, tile, commands } = value as { sources?: unknown; tile?: unknown; commands?: unknown };
+  if (sources === null || typeof sources !== "object" || Array.isArray(sources)) return false;
+  return (
+    Object.values(sources).every(isSource) && (tile === undefined || isSource(tile)) && (commands === undefined || isCommandMap(commands))
+  );
 }
 
 interface ReactionNode {

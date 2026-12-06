@@ -661,3 +661,67 @@ test("enforces @layer on canonical shared stylesheets and unlayered CSS in works
     expect.stringMatching(/^market\/board\/src\/client\/board\.css: layered-app-css \(standard 28\)/),
   ]);
 });
+
+test("enforces [no-client-thick-module], [no-client-service-call], and [no-slot-owner-callback] on packages with src/commands.ts", () => {
+  const problems = check(
+    repo(
+      {
+        "market/board/src/commands.ts": "export const commands = {};",
+        "market/board/src/model.ts": `
+          export interface BoardHostOwner {
+            readonly id: string;
+            readonly onPublish: (url: string) => Promise<void>;
+          }
+          export interface BoardPlaces {
+            "board.host": { kind: "list"; scope: "root"; owner: BoardHostOwner };
+          }
+        `,
+        "market/board/src/client/face.ts": "export const makeFace = () => ({});",
+        "market/board/src/client/index.ts": `
+          export const inject = { required: ["slots", "model.board"], optional: ["svc.ai"] };
+          export function apply(appCtx) {
+            const c = appCtx;
+            const { files: f } = c;
+            void f.read("cid");
+            void c["garden"].of("did:zu:1");
+          }
+        `,
+      },
+      [],
+    ),
+    [],
+  );
+
+  expect(problems.some((p) => p.startsWith("[no-client-thick-module] market/board/src/client/face.ts:1:1") && p.includes("Fix:"))).toBe(
+    true,
+  );
+  expect(problems.some((p) => p.startsWith("[no-client-service-call]") && p.includes("'svc.ai'") && p.includes("Fix:"))).toBe(true);
+  expect(problems.some((p) => p.startsWith("[no-client-service-call]") && p.includes("'files'") && p.includes("Fix:"))).toBe(true);
+  expect(problems.some((p) => p.startsWith("[no-client-service-call]") && p.includes("'garden'") && p.includes("Fix:"))).toBe(true);
+  expect(problems.some((p) => p.startsWith("[no-slot-owner-callback]") && p.includes("'onPublish'") && p.includes("Fix:"))).toBe(true);
+
+  const clean = check(
+    repo(
+      {
+        "packages/app-board/src/commands.ts": "export const commands = {};",
+        "packages/app-board/src/model.ts": `
+          export interface BoardPlaces {
+            "board.host": { readonly episodeId: string };
+          }
+        `,
+        "packages/app-board/src/client/index.ts": `
+          import { bindCommands } from "@pol/ui/helpers";
+          export const inject = ["slots", "model.board"];
+          export function apply(ctx) {
+            const store = makeStore();
+            const cmds = bindCommands(ctx["model.board"].commands, "board");
+            return { store, cmds };
+          }
+        `,
+      },
+      [],
+    ),
+    [],
+  );
+  expect(clean).toEqual([]);
+});

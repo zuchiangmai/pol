@@ -4,7 +4,10 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { threadId } from "node:worker_threads";
-import { manifestOf, optionalOf, PLATFORM_SPECIFIERS } from "@pol/app-kit/platform";
+import { type CommandDescriptorMap, commandDescriptorsOf, isCommandMap, isModel } from "@pol/app-kit";
+import { MARKET_SHARED, manifestOf, optionalOf, PLATFORM_SPECIFIERS } from "@pol/app-kit/platform";
+import { type AppModule, start } from "@pol/app-kit/testing";
+import { evaluateBundle } from "@pol/boot/sandbox";
 import { codeCid, SHORT_NAME } from "@pol/contract/market";
 import { build } from "vite";
 import { type AstNode, lineColOf, memberPropName, parseModule, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
@@ -433,6 +436,25 @@ export async function readHasTile(dir: string): Promise<boolean> {
   }
 }
 
+export function readBundleCommands(code: string): CommandDescriptorMap {
+  const exports = evaluateBundle("commands", code, { shared: MARKET_SHARED, print: () => {} }) as AppModule & {
+    readonly commands?: unknown;
+  };
+  if (isCommandMap(exports.commands)) {
+    return commandDescriptorsOf(exports.commands);
+  }
+  const device = start(exports, { offline: true, hangHost: true });
+  try {
+    const handed = device.shown();
+    if (handed && isModel(handed.api) && handed.api.commands) {
+      return commandDescriptorsOf(handed.api.commands);
+    }
+    return {};
+  } finally {
+    device.dispose();
+  }
+}
+
 if (import.meta.main) {
   const out = join(ROOT, "dist");
   await mkdir(out, { recursive: true });
@@ -453,6 +475,7 @@ if (import.meta.main) {
       built.map(({ app: { code, ...rest }, fills, hasTile }) => {
         const manifest = manifestOf(code);
         const optional = optionalOf(code);
+        const commands = readBundleCommands(code);
         return {
           ...rest,
           bytes: code.length,
@@ -463,6 +486,7 @@ if (import.meta.main) {
           ...(manifest.types.length > 0 ? { types: manifest.types } : {}),
           ...(fills.length > 0 ? { fills } : {}),
           ...(hasTile ? { hasTile: true } : {}),
+          ...(Object.keys(commands).length > 0 ? { commands } : {}),
         };
       }),
     )}\n`,
