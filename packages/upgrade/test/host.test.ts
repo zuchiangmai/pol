@@ -16,6 +16,7 @@ import {
   randomRotationSecret,
   randomSecretKey,
   recordCid,
+  resolvePath,
   rotationKey,
   type Signer,
   secretKeySigner,
@@ -25,7 +26,7 @@ import {
 } from "@pol/zu";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { Report } from "../src/host.ts";
-import { ARCHIVE_TYPE, FROM_TYPE, fromBody, ROSTER_TYPE, readArchive, successorStatement } from "../src/records.ts";
+import { ARCHIVE_TYPE, asKey, FROM_TYPE, fromBody, ROSTER_TYPE, readArchive, successorStatement } from "../src/records.ts";
 import { type OldCity, type OldPerson, oldCity, writeKeep } from "./city.ts";
 
 let dir: string;
@@ -319,3 +320,55 @@ test("the links are read from every holder once per link that arrives, not once 
   expect(readsOfLinks() - before).toBeLessThanOrEqual(6);
   holders.mockRestore();
 }, 60_000);
+
+test("adding a V0.2 handle and site to KEEP/dropped.jsonl tombstones their city readings and releases the handle", async () => {
+  dir = mkdtempSync(join(tmpdir(), "pol-upgrade-drop-"));
+  ports = [await freePort(), await freePort()];
+  writeKeep(join(dir, "KEEP"), old);
+  mkdirSync(join(dir, "data"), { recursive: true });
+  writeFileSync(join(dir, "roster.json"), JSON.stringify(old.roster));
+  await start();
+  const first = await report();
+  expect(first.as.stale).toBe(0);
+
+  const beforeName = await fetch(`${origin}/.well-known/pol-garden/name/resident`);
+  expect(beforeName.status).toBe(200);
+  expect(await beforeName.text()).toBe(`did:v02:${old.people.resident.id}`);
+  const beforeSite = await fetch(`${origin}/.well-known/pol-garden/site/resident/`);
+  expect(beforeSite.status).toBe(200);
+
+  const handleId = old.ids["handle-resident"] as string;
+  const siteId = old.ids["tree-static"] as string;
+  writeFileSync(join(dir, "KEEP", "dropped.jsonl"), `${handleId}\n${siteId}\n`);
+
+  await stop();
+  await start();
+  const second = await report();
+  expect(second.as.stale).toBe(0);
+  expect(second.withheld.dropped).toBe(first.withheld.dropped + 2);
+
+  expect((await fetch(`${origin}/.well-known/pol-garden/name/resident`)).status).toBe(404);
+  expect((await fetch(`${origin}/.well-known/pol-garden/site/resident/`)).status).toBe(404);
+
+  const storage = host?.ctx.get("records")?.storage;
+  const store = storage?.existing(cityDid());
+  if (!storage || !store) throw new Error("no city store");
+  const isTombstoned = (type: string, key: string): boolean => {
+    const resolved = resolvePath(store.atPath(type, key), storage.lookup);
+    return resolved.refersTo === null && resolved.current.length === 1 && resolved.current[0]?.header.body === null;
+  };
+  expect(isTombstoned(ARCHIVE_TYPE, handleId)).toBe(true);
+  expect(isTombstoned(ARCHIVE_TYPE, siteId)).toBe(true);
+  const nameKey = asKey(old.people.resident.id, "garden/name", "resident");
+  const siteKey = asKey(old.people.resident.id, "site/index", "site");
+  expect(isTombstoned("garden/name", nameKey)).toBe(true);
+  expect(isTombstoned("site/index", siteKey)).toBe(true);
+
+  const countAfterDrop = [...(store?.headers() ?? [])].length;
+  await stop();
+  await start();
+  const third = await report();
+  expect(third.as.stale).toBe(0);
+  expect(third.as.signed).toBe(0);
+  expect([...(host?.ctx.get("records")?.storage.existing(cityDid())?.headers() ?? [])].length).toBe(countAfterDrop);
+}, 90_000);

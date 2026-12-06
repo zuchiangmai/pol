@@ -510,7 +510,8 @@ export function apply(ctx: Context, config: Config): void {
     const c = await collectSliced(readKeep(from));
     corpus = c;
     keyCheck = keyCheckOf(didLogs(c, readDidFiles(from)));
-    hidden = withheld(c, roster.items, readDropped(from));
+    const dropped = readDropped(from);
+    hidden = withheld(c, roster.items, dropped);
     links = undefined;
     planned = undefined;
     const folder = readPrepared(config.prepared);
@@ -551,6 +552,13 @@ export function apply(ctx: Context, config: Config): void {
         log.warn("the V0.2 record %s was not archived: %s", items[i]?.key, w);
       }
     });
+    if (dropped.size > 0) {
+      const dropArchived = [...dropped].map((key) => ({ type: ARCHIVE_TYPE, key }));
+      const removed = await whileBusy(dropArchived, removeAsCity);
+      removed.forEach((w, i) => {
+        if (w !== "ok" && w !== "same") log.warn("the dropped V0.2 record %s was not removed: %s", dropArchived[i]?.key, w);
+      });
+    }
     const files = { stored: 0, held: 0, failed: 0, missing: 0 };
     for (const { file, bytes } of uploads.values()) {
       const stream = bytes
@@ -643,15 +651,38 @@ export function apply(ctx: Context, config: Config): void {
         as.old.carried,
         as.old.failed,
       );
+    const readingDropped = (body: ValueMap | undefined): boolean => {
+      if (!isReadingBody(body)) return false;
+      const v02 = body?.v02 as ValueMap;
+      if (typeof v02.by === "string" && dropped.has(v02.by)) return true;
+      if (typeof v02.id === "string" && dropped.has(v02.id)) return true;
+      return Array.isArray(v02.from) && v02.from.some((id) => typeof id === "string" && dropped.has(id));
+    };
     const stale = new Set<string>();
     const cityStore = storage.existing(cityDid);
     for (const { header } of cityStore?.select({}) ?? []) {
       if (header.by !== cityDid || header.to !== cityDid || kept.has(header.key) || header.type.startsWith("v02")) continue;
       if (isReadingBody(bodyAt(cityStore, header))) stale.add(`${header.type}\n${header.key}`);
     }
+    const dropReadings: { type: string; key: string }[] = [];
     for (const path of stale) {
       const [type = "", key = ""] = path.split("\n");
-      if (resolvePath(storage.existing(cityDid)?.atPath(type, key) ?? [], storage.lookup).refersTo) as.stale++;
+      const { refersTo } = resolvePath(storage.existing(cityDid)?.atPath(type, key) ?? [], storage.lookup);
+      if (!refersTo) continue;
+      if (dropped.size > 0 && readingDropped(bodyAt(storage.existing(cityDid), refersTo.header))) {
+        dropReadings.push({ type, key });
+      } else {
+        as.stale++;
+      }
+    }
+    if (dropReadings.length > 0) {
+      const removed = await whileBusy(dropReadings, removeAsCity);
+      removed.forEach((w, i) => {
+        if (w !== "ok" && w !== "same") {
+          as.stale++;
+          log.warn("the dropped reading %s (%s) was not removed: %s", dropReadings[i]?.key, dropReadings[i]?.type, w);
+        }
+      });
     }
     for (const { file, bytes } of inlinePictures(c, hidden).values()) {
       const got = await ctx.records.putBlob(blobCidOf(file.hash), new Blob([bytes.slice()]).stream(), file.size, archiveOpts);
