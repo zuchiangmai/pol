@@ -103,7 +103,10 @@ function BackupRow({
       const kept = await deps.db.rpc.sources().then(tallyOf, () => null);
       const blob = await makeBackup(deps.db, pw, deps.now());
       deps.save(backupName(deps.now()), blob);
-      if (kept) void deps.backups.backedUp(deps.now(), kept).catch(() => {});
+      const at = deps.now();
+      void (kept ? Promise.resolve(kept) : deps.db.rpc.sources().then(tallyOf))
+        .then((tally) => deps.backups.backedUp(at, tally))
+        .catch(() => {});
       close();
       setMsg({ bad: false, text: t("Exported. Keep the file and password safe.") });
     } catch {

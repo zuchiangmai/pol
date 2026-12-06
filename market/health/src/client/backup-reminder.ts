@@ -43,7 +43,7 @@ export function readNote(x: unknown): BackupNote {
   return { at: num(o.at), records: Math.max(0, num(o.records) ?? 0), newest: num(o.newest), later: num(o.later) };
 }
 
-/** The records 「管理数据」 shows, summed over its sources, and the oldest time among them */
+/** The records 「管理数据」 shows, summed over its sources, and the oldest and newest times among them */
 export function tallyOf(list: readonly SourceSummary[]): Tally {
   let first: number | null = null;
   let last: number | null = null;
@@ -80,7 +80,7 @@ interface NoteStore {
 /** Reading and changing the backup note */
 export interface BackupNotes {
   read(): Promise<BackupNote>;
-  /** A backup was exported now, with this many records */
+  /** A backup was exported now, holding the records of this tally */
   backedUp(now: number, tally: Tally): Promise<void>;
   /** 「稍后」 was chosen now */
   later(now: number): Promise<void>;

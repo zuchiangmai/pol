@@ -15,7 +15,7 @@ export function BackupAsk({ deps, ready, toBackup }: { deps: Deps; ready: boolea
   const [due, setDue] = useState<Due | null>(null);
   const asked = useRef(false);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready) return setDue(null);
     let live = true;
     const check = () => {
       if (asked.current || !deps.visible()) return;
