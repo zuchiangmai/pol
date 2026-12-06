@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
 
+import { PolLoader } from "@pol/boot";
+import type { LiveFields } from "@pol/boot/config";
+import { isVolatile } from "@pol/boot/config";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import type { ThemeSnapshot } from "../src/index.ts";
@@ -139,7 +142,7 @@ function starting(): { root: Context; start: () => void } {
   return { root, start };
 }
 
-async function watched(config: theme.ThemeConfig) {
+async function watched(config: LiveFields<theme.ThemeConfig>) {
   const { root, start } = starting();
   const row = root.use(theme, config);
   await row;
@@ -212,4 +215,30 @@ test("with no default the first offered is in use as before, and a row that goes
   await settled();
   expect(chosen).toEqual(["classic"]);
   await root.fiber.dispose();
+});
+
+test("updating default via PolLoader switches the unpicked theme in place without remounting ui-theme", async () => {
+  systemScheme(false);
+  localStorage.removeItem(theme.PICKED);
+  expect(isVolatile(theme.Config({}).default)).toBe(true);
+  const root = new Context();
+  await root.use(PolLoader, { modules: { "@pol/ui-theme": async () => theme } });
+  await root.loader.create({ id: "theme", name: "@pol/ui-theme", config: { default: "classic" } });
+  await root.loader.await();
+  try {
+    const firstService = root.get("theme");
+    firstService?.offer(offered("classic", 10));
+    firstService?.offer(offered("now", 20));
+    await settled();
+    expect(firstService?.chosen()).toBe("classic");
+    const chosen: string[] = [];
+    root.on("theme/chosen", (id) => void chosen.push(id));
+    await root.loader.update("theme", { config: { default: "now" } });
+    expect(Object.is(root.get("theme"), firstService)).toBe(true);
+    expect(firstService?.themes().map((t) => t.id)).toEqual(["classic", "now"]);
+    expect(firstService?.chosen()).toBe("now");
+    expect(chosen).toEqual(["now"]);
+  } finally {
+    await root.fiber.dispose();
+  }
 });

@@ -1,4 +1,4 @@
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, liveConfig, type UnwrappedLive, type Volatile } from "@pol/boot/config";
 import { decode } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { LinkError, type NextStep, SERVICE_FULL, sentenceOf, serviceSentenceOf, stepOf, wordOfStatus } from "./link-error.ts";
@@ -20,10 +20,10 @@ export type LinkState = "up" | "retrying" | "down";
 
 export interface LinkConfig {
   readonly origin: string;
-  readonly deadlineMs: number;
-  readonly downAfterMs: number;
-  readonly retryBaseMs: number;
-  readonly retryMaxMs: number;
+  readonly deadlineMs: Volatile<number>;
+  readonly downAfterMs: Volatile<number>;
+  readonly retryBaseMs: Volatile<number>;
+  readonly retryMaxMs: Volatile<number>;
   readonly probe: string;
 }
 
@@ -41,6 +41,8 @@ interface Nap {
   wake(): void;
 }
 
+const { integer: i, string: s, volatile: v } = field;
+
 export class LinkService extends Service {
   static readonly about = {
     title: "Connection",
@@ -49,16 +51,16 @@ export class LinkService extends Service {
   };
 
   static readonly Config = fields<LinkConfig>({
-    origin: field.string("http://127.0.0.1:4100"),
-    deadlineMs: field.integer(1, 600_000, 8_000),
-    downAfterMs: field.integer(0, 600_000, 10_000),
-    retryBaseMs: field.integer(1, 600_000, 500),
-    retryMaxMs: field.integer(1, 3_600_000, 30_000),
-    probe: field.string("/.well-known/zu-svc"),
+    origin: s("http://127.0.0.1:4100"),
+    deadlineMs: v(i(1, 600_000, 8_000)),
+    downAfterMs: v(i(0, 600_000, 10_000)),
+    retryBaseMs: v(i(1, 600_000, 500)),
+    retryMaxMs: v(i(1, 3_600_000, 30_000)),
+    probe: s("/.well-known/zu-svc"),
   });
 
   readonly origin: string;
-  private readonly config: LinkConfig;
+  private readonly config: UnwrappedLive<LinkConfig>;
   private readonly home: Context;
   private readonly s: {
     state: LinkState;
@@ -71,10 +73,10 @@ export class LinkService extends Service {
     patience: ReturnType<typeof setTimeout> | undefined;
   };
 
-  constructor(ctx: Context, config: LinkConfig) {
+  constructor(ctx: Context, config: LiveFields<LinkConfig>) {
     super(ctx, "link");
     this.home = ctx;
-    this.config = config;
+    this.config = liveConfig(config);
     this.origin = config.origin.replace(/\/$/, "");
     this.s = {
       state: browserOffline() ? "down" : "up",

@@ -1,3 +1,4 @@
+import type { Volatile } from "@pol/boot/config";
 import { ROLE_TYPE } from "@pol/zu";
 import type { IdentitySide } from "./continuity.ts";
 import type { Conversion, Plan } from "./convert.ts";
@@ -75,7 +76,7 @@ export function hostWord(err: unknown): string | undefined {
 
 export interface UpgradeConfig {
   readonly v02City: string;
-  readonly recarryMs: number;
+  readonly recarryMs: Volatile<number>;
 }
 
 export const NAME_TYPE = "garden/name";

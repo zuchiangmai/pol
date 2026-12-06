@@ -1,4 +1,4 @@
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppKeys } from "@pol/contract/app";
 import { type Identity, type KeyringKv, type SelfKey, vaultSelfKey } from "@pol/contract/identity";
@@ -41,7 +41,7 @@ declare module "cordis" {
 }
 
 export interface KeyServiceConfig {
-  readonly sensitive: readonly string[];
+  readonly sensitive: Volatile<readonly string[]>;
 }
 
 export interface Prompt {
@@ -85,14 +85,14 @@ const VAULT_LOCK = Symbol("pol.keys.vault");
 export class KeyService extends Service implements AppFacing, AppKeys {
   static readonly about = { title: "Signing", summary: "Hold the user’s keys and sign every record", version: VERSION };
 
-  static readonly Config = fields<KeyServiceConfig>({ sensitive: field.strings([]) });
+  static readonly Config = fields<KeyServiceConfig>({ sensitive: field.volatile(field.strings([])) });
 
   readonly [appSurface] = ["sign"];
-  private readonly config: KeyServiceConfig;
+  private readonly config: LiveFields<KeyServiceConfig>;
   private readonly openVault: (lock: symbol) => KeyVault;
   private keyringKv: KeyringKv | undefined;
 
-  constructor(ctx: Context, config: KeyServiceConfig, givenKeyring?: KeyringKv) {
+  constructor(ctx: Context, config: LiveFields<KeyServiceConfig>, givenKeyring?: KeyringKv) {
     super(ctx, "keys");
     this.config = config;
     this.keyringKv = givenKeyring;
@@ -170,7 +170,7 @@ export class KeyService extends Service implements AppFacing, AppKeys {
     if (body !== undefined && bodyCid(body).toString() !== input.body?.toString()) {
       throw new KeyError(`${plugin} gave a body that is not the one its ${input.type} record names`);
     }
-    if (this.config.sensitive.includes(input.type)) {
+    if (readLive(this.config.sensitive).includes(input.type)) {
       const prompt = this.read(input, body);
       const confirmer = this.ctx.get("confirm") as Confirmer | undefined;
       const yes = (await confirmer?.confirm({ plugin, record: input, ...(prompt ? { prompt } : {}) })) ?? false;
@@ -316,7 +316,7 @@ export class KeyService extends Service implements AppFacing, AppKeys {
 
 export function keyServiceWithKeyring(keyring: KeyringKv, onAdopted?: () => void): typeof KeyService {
   return class extends KeyService {
-    constructor(ctx: Context, config: KeyServiceConfig) {
+    constructor(ctx: Context, config: LiveFields<KeyServiceConfig>) {
       onAdopted?.();
       super(ctx, config, keyring);
     }

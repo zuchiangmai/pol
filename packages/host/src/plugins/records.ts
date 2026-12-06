@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { resolve } from "node:path";
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, type Volatile } from "@pol/boot/config";
 import { type CredentialStore, cityKeys, type KeyStore, solaCredentials } from "@pol/svc-kit";
 import { type Cid, type Header, NonceStore, type Value } from "@pol/zu";
 import { type Context, Service } from "cordis";
@@ -27,8 +27,8 @@ declare module "cordis" {
 export interface RecordsConfig {
   readonly data: string;
   readonly maxOpenStores: number;
-  readonly newPeopleBurst: number;
-  readonly newPeoplePerHour: number;
+  readonly newPeopleBurst: Volatile<number>;
+  readonly newPeoplePerHour: Volatile<number>;
 }
 
 export default class RecordsService extends Service {
@@ -36,8 +36,8 @@ export default class RecordsService extends Service {
   static readonly Config = fields<RecordsConfig>({
     data: field.string(".pol-data"),
     maxOpenStores: field.integer(8, 1_000_000, DEFAULT_MAX_OPEN_STORES),
-    newPeopleBurst: field.integer(1, 1_000_000, DEFAULT_NEW_PEOPLE_BURST),
-    newPeoplePerHour: field.integer(1, 1_000_000, DEFAULT_NEW_PEOPLE_PER_HOUR),
+    newPeopleBurst: field.volatile(field.integer(1, 1_000_000, DEFAULT_NEW_PEOPLE_BURST)),
+    newPeoplePerHour: field.volatile(field.integer(1, 1_000_000, DEFAULT_NEW_PEOPLE_PER_HOUR)),
   });
 
   readonly storage: Storage;
@@ -48,7 +48,7 @@ export default class RecordsService extends Service {
   private readonly home: Context;
   private readonly emitKept: (header: Header, cid: Cid) => void;
 
-  constructor(ctx: Context, config: RecordsConfig) {
+  constructor(ctx: Context, config: LiveFields<RecordsConfig>) {
     super(ctx, "records");
     this.home = ctx;
     this.emitKept = (header, cid) => ctx.emit("records/kept", header, cid);
@@ -75,22 +75,32 @@ export default class RecordsService extends Service {
       "record storage",
     );
     const recordsSvc = this;
-    const shared = {
+    mountEndpoints(ctx, [recs], {
       storage,
       keys: this.keys,
       get nonces() {
         return recordsSvc.nonces;
       },
-      origins: ctx.http.origins,
+      get origins() {
+        return ctx.http.origins;
+      },
       live: this.live,
       dev: this.dev,
-    };
-    mountEndpoints(ctx, [recs], {
-      ...shared,
       check: (header, cid) => ctx.bail("records/check", header, cid),
       kept: this.emitKept,
     });
-    mountEndpoints(ctx, [cells], shared);
+    mountEndpoints(ctx, [cells], {
+      storage,
+      keys: this.keys,
+      get nonces() {
+        return recordsSvc.nonces;
+      },
+      get origins() {
+        return ctx.http.origins;
+      },
+      live: this.live,
+      dev: this.dev,
+    });
     log.info("data in %s", root);
   }
 

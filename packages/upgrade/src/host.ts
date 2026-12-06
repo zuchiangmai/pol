@@ -1,7 +1,7 @@
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { CORS, problem } from "@pol/boot/http";
 import type { Credentials, HostOptions, Stat } from "@pol/host";
 import type CitiesService from "@pol/host/cities";
@@ -77,7 +77,7 @@ export interface Config {
   readonly keys: string;
   readonly sola: string;
   readonly prepared: string;
-  readonly settleMs: number;
+  readonly settleMs: Volatile<number>;
 }
 
 export const Config = fields<Config>({
@@ -88,7 +88,7 @@ export const Config = fields<Config>({
   keys: field.string(""),
   sola: field.string(""),
   prepared: field.string(""),
-  settleMs: field.integer(0, 600_000, 500),
+  settleMs: field.volatile(field.integer(0, 600_000, 500)),
 });
 
 const CITY_CARD_TYPE = "pol/city";
@@ -116,7 +116,7 @@ import {
 
 export { type Report, readDidFiles, readDropped, readKeep, type Word, whileBusy };
 
-export function apply(ctx: Context, config: Config): void {
+export function apply(ctx: Context, config: LiveFields<Config>): void {
   const cities = ctx.cities as CitiesService;
   const log = ctx.logger("upgrade");
   if (!isId(config.city)) throw new Error(`upgrade: city is not a V0.2 city id: ${config.city}`);
@@ -874,7 +874,7 @@ export function apply(ctx: Context, config: Config): void {
           if (asked?.admit) await admitAll();
           refreshPeople();
         }),
-      config.settleMs,
+      readLive(config.settleMs),
     );
   };
 

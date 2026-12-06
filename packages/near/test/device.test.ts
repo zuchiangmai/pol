@@ -1,3 +1,4 @@
+import type { LiveFields } from "@pol/boot/config";
 import { guarded } from "@pol/boot/sandbox";
 import { CityService, KeyService, LinkService, MemoryDb, RecordClient } from "@pol/device";
 import {
@@ -31,7 +32,7 @@ const carol = secretKeySigner(fromHex("c5aa8df43f9f837bedb7442f31dcb7b166d385350
 const CAROL = "did:zu:carolcarolcarolcarolcaro";
 const OTHER_CITY = "did:zu:otherotherotherotherothe";
 const KEYS: Record<string, string[]> = { [ALICE]: [alice.pub], [BOB]: [bob.pub], [CAROL]: [carol.pub] };
-const CONFIG: NearConfig = { module: "/near/near.js", directMs: 2_500, retryMs: 20, pollMs: 5_000 };
+const CONFIG: LiveFields<NearConfig> = { module: "/near/near.js", directMs: 2_500, retryMs: 20, pollMs: 5_000 };
 const ME = "01".repeat(32);
 const ep = (byte: string): string => byte.repeat(32);
 
@@ -155,7 +156,7 @@ afterEach(async () => {
   rigs = [];
 });
 
-async function device(options: { offline?: boolean; nobody?: boolean; config?: Partial<NearConfig> } = {}): Promise<Rig> {
+async function device(options: { offline?: boolean; nobody?: boolean; config?: Partial<LiveFields<NearConfig>> } = {}): Promise<Rig> {
   const log: string[] = [];
   const host = new FakeHost(log);
   const nodes: FakeNode[] = [];

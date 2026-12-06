@@ -1,3 +1,4 @@
+import { type Live, readLive } from "@pol/boot/config";
 import { normalizeOperation, type ValueMap } from "@pol/zu";
 
 export interface IndexedCity {
@@ -25,11 +26,11 @@ export interface Saved {
 
 export interface CityIndexOptions {
   readonly directory: string;
-  readonly recheckMs: number;
-  readonly retryMs: number;
-  readonly keepMs: number;
+  readonly recheckMs: Live<number>;
+  readonly retryMs: Live<number>;
+  readonly keepMs: Live<number>;
   readonly via?: Readonly<Record<string, string>>;
-  readonly timeoutMs: number;
+  readonly timeoutMs: Live<number>;
   readonly parallel: number;
   readonly fetcher?: typeof fetch;
   readonly now?: () => number;
@@ -77,7 +78,7 @@ export class CityIndex {
     let read = 0;
     for (;;) {
       const url = `${this.options.directory.replace(/\/$/, "")}/export?after=${this.cursor}&count=${PAGE}`;
-      const res = await this.fetcher(url, { signal: AbortSignal.timeout(this.options.timeoutMs) });
+      const res = await this.fetcher(url, { signal: AbortSignal.timeout(readLive(this.options.timeoutMs)) });
       if (!res.ok) throw new Error(`the directory answered ${res.status} for ${url}`);
       const lines = (await res.text()).split("\n").filter((line) => line.trim() !== "");
       for (const line of lines) {
@@ -114,8 +115,9 @@ export class CityIndex {
   }
 
   private wait(entry: Entry): number {
-    if (entry.failures === 0) return this.options.recheckMs;
-    return Math.min(this.options.recheckMs, this.options.retryMs * 2 ** Math.min(entry.failures - 1, 30));
+    const recheckMs = readLive(this.options.recheckMs);
+    if (entry.failures === 0) return recheckMs;
+    return Math.min(recheckMs, readLive(this.options.retryMs) * 2 ** Math.min(entry.failures - 1, 30));
   }
 
   async checkSites(): Promise<void> {
@@ -128,14 +130,14 @@ export class CityIndex {
   private async check(entry: Entry): Promise<void> {
     const base = this.options.via?.[entry.origin] ?? entry.origin;
     const res = await this.fetcher(`${base.replace(/\/$/, "")}/.well-known/pol-city`, {
-      signal: AbortSignal.timeout(this.options.timeoutMs),
+      signal: AbortSignal.timeout(readLive(this.options.timeoutMs)),
     }).catch(() => undefined);
     const body = res?.ok ? ((await res.json().catch(() => undefined)) as Record<string, unknown> | undefined) : undefined;
     const at = this.now();
     entry.askedAt = at;
     if (body === undefined || typeof body.did !== "string") {
       entry.failures++;
-      if (entry.seen && at - entry.goodAt > this.options.keepMs) entry.seen = undefined;
+      if (entry.seen && at - entry.goodAt > readLive(this.options.keepMs)) entry.seen = undefined;
       return;
     }
     entry.failures = 0;

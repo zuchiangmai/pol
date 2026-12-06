@@ -1,3 +1,4 @@
+import { type Live, readLive } from "@pol/boot/config";
 import { NegentropyIndex, type NegentropyView } from "@pol/zu";
 import type { Filter } from "./person.ts";
 import type { Storage } from "./storage.ts";
@@ -21,7 +22,7 @@ function holds(set: Kept, row: { by: string; to: string | undefined; type: strin
 
 export class DiffSets {
   private readonly storage: Storage;
-  private readonly maxItems: number;
+  private readonly maxItems: Live<number>;
   private readonly catchUpRows: number;
   private readonly kept = new Map<string, Kept>();
   private applied: number;
@@ -32,7 +33,7 @@ export class DiffSets {
    * since the last comparison, the kept sets are dropped and read again as they are asked for, rather than each
    * record added to each of them.
    */
-  constructor(storage: Storage, maxItems: number, catchUpRows = 10_000) {
+  constructor(storage: Storage, maxItems: Live<number>, catchUpRows = 10_000) {
     this.storage = storage;
     this.maxItems = maxItems;
     this.catchUpRows = catchUpRows;
@@ -63,7 +64,8 @@ export class DiffSets {
         frontier,
         index: NegentropyIndex.of(this.read({ by: filter.by, to: filter.to, type: filter.type, includePrivate, frontier })),
       };
-      if (set.index.size <= this.maxItems) {
+      const maxItems = readLive(this.maxItems);
+      if (maxItems > 0 && set.index.size <= maxItems) {
         this.kept.set(key, set);
         this.items += set.index.size;
         this.evict(key);
@@ -118,9 +120,19 @@ export class DiffSets {
     this.evict(undefined);
   }
 
+  trim(): void {
+    this.evict(undefined);
+  }
+
   private evict(keep: string | undefined): void {
+    const maxItems = readLive(this.maxItems);
+    if (maxItems <= 0) {
+      this.kept.clear();
+      this.items = 0;
+      return;
+    }
     for (const [key, set] of this.kept) {
-      if (this.items <= this.maxItems) return;
+      if (this.items <= maxItems) return;
       if (key === keep) continue;
       this.kept.delete(key);
       this.items -= set.index.size;

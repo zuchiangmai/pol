@@ -1,4 +1,4 @@
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppCity } from "@pol/contract/app";
 import {
@@ -33,7 +33,7 @@ declare module "cordis" {
 export interface CityConfig {
   readonly city: string;
   readonly label: string;
-  readonly freshMs: number;
+  readonly freshMs: Volatile<number>;
 }
 
 const NO_HOLDERS: Record<Role, readonly string[]> = { coordinator: [], curator: [], inviter: [] };
@@ -64,13 +64,13 @@ export class CityService extends Service implements AppFacing, AppCity {
   static readonly Config = fields<CityConfig>({
     city: field.string(""),
     label: field.string("本城"),
-    freshMs: field.integer(0, 3_600_000, 5_000),
+    freshMs: field.volatile(field.integer(0, 3_600_000, 5_000)),
   });
 
   readonly [appSurface] = ["now", "refresh", "settled", "source"];
   readonly source: Source<CityView>;
   private readonly stateCell: Cell<CityView>;
-  private readonly config: CityConfig;
+  private readonly config: LiveFields<CityConfig>;
   private readonly governance: Governance;
   private held: City | undefined;
   private hydrated: CityCheckpoint | undefined;
@@ -87,7 +87,7 @@ export class CityService extends Service implements AppFacing, AppCity {
 
   private readonly home: Context;
 
-  constructor(ctx: Context, config: CityConfig) {
+  constructor(ctx: Context, config: LiveFields<CityConfig>) {
     super(ctx, "city");
     this.home = ctx;
     this.config = config;
@@ -377,7 +377,7 @@ export class CityService extends Service implements AppFacing, AppCity {
   }
 
   private due(): boolean {
-    return this.alignedAt === undefined || this.moved || Date.now() - this.alignedAt >= this.config.freshMs;
+    return this.alignedAt === undefined || this.moved || Date.now() - this.alignedAt >= readLive(this.config.freshMs);
   }
 
   private fold(): Promise<void> {

@@ -1,4 +1,4 @@
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppStore } from "@pol/contract/app";
 import { CARD_ASK_TYPE, CITY_CARD_KEY, CITY_CARD_TYPE, cardOf } from "@pol/contract/city";
@@ -113,13 +113,13 @@ export interface RecordsConfig {
   readonly dev: boolean;
   readonly keep: string;
   readonly name: string;
-  readonly did?: DidCacheConfig;
+  readonly did?: Volatile<DidCacheConfig>;
   readonly opfsStartMs?: number;
   readonly keepIndexedDbDays?: number;
-  readonly bodiesHeld?: number;
+  readonly bodiesHeld?: Volatile<number>;
   readonly verifyWorkers?: number;
-  readonly idleSetDays?: number;
-  readonly publicCacheDays?: number;
+  readonly idleSetDays?: Volatile<number>;
+  readonly publicCacheDays?: Volatile<number>;
 }
 
 const TUNED = {
@@ -378,6 +378,8 @@ function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
 
 const actsAt = (e: Entry, now: number): boolean => answers(e) && !isHeldBack(e.at, now);
 
+const { boolean: b, integer: i, string: s, volatile: v } = field;
+
 export class RecordClient extends Service implements AppFacing, AppStore {
   static readonly about = {
     title: "Records",
@@ -386,17 +388,17 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   };
 
   static readonly Config = fields<RecordsConfig>({
-    directory: field.string("https://plc.zuzalu.ink"),
-    dev: field.boolean(false),
-    keep: field.string("auto"),
-    name: field.string("pol-records"),
-    did: didCacheField,
-    opfsStartMs: field.integer(1_000, 600_000, TUNED.opfsStartMs),
-    keepIndexedDbDays: field.integer(0, 3_650, TUNED.keepIndexedDbDays),
-    bodiesHeld: field.integer(16, 1_000_000, TUNED.bodiesHeld),
-    verifyWorkers: field.integer(0, 16, TUNED.verifyWorkers),
-    idleSetDays: field.integer(0, 3_650, TUNED.idleSetDays),
-    publicCacheDays: field.integer(0, 3_650, TUNED.publicCacheDays),
+    directory: s("https://plc.zuzalu.ink"),
+    dev: b(false),
+    keep: s("auto"),
+    name: s("pol-records"),
+    did: v(didCacheField),
+    opfsStartMs: i(1_000, 600_000, TUNED.opfsStartMs),
+    keepIndexedDbDays: i(0, 3_650, TUNED.keepIndexedDbDays),
+    bodiesHeld: v(i(16, 1_000_000, TUNED.bodiesHeld)),
+    verifyWorkers: i(0, 16, TUNED.verifyWorkers),
+    idleSetDays: v(i(0, 3_650, TUNED.idleSetDays)),
+    publicCacheDays: v(i(0, 3_650, TUNED.publicCacheDays)),
   });
 
   readonly [appSurface] = ["query", "write", "remove", "verify"];
@@ -453,21 +455,37 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     disposed: false,
   };
 
-  constructor(ctx: Context, config: RecordsConfig) {
+  constructor(ctx: Context, config: LiveFields<RecordsConfig>) {
     super(ctx, "store");
     this.home = ctx;
     this.dev = config.dev;
     this.directory = config.directory;
     const didStore = openDidStore(config.keep, DID_DB);
     this.resolver = deviceResolver(config, didStore);
+    const bodiesHeld = config.bodiesHeld ?? TUNED.bodiesHeld;
+    const idleSetDays = config.idleSetDays ?? TUNED.idleSetDays;
+    const publicCacheDays = config.publicCacheDays ?? TUNED.publicCacheDays;
     this.config = {
       opfsStartMs: config.opfsStartMs ?? TUNED.opfsStartMs,
       keepIndexedDbDays: config.keepIndexedDbDays ?? TUNED.keepIndexedDbDays,
-      bodiesHeld: config.bodiesHeld ?? TUNED.bodiesHeld,
       verifyWorkers: config.verifyWorkers ?? TUNED.verifyWorkers,
-      idleSetDays: config.idleSetDays ?? TUNED.idleSetDays,
-      publicCacheDays: config.publicCacheDays ?? TUNED.publicCacheDays,
+      get bodiesHeld() {
+        return readLive(bodiesHeld);
+      },
+      get idleSetDays() {
+        return readLive(idleSetDays);
+      },
+      get publicCacheDays() {
+        return readLive(publicCacheDays);
+      },
     };
+    ctx.on("loader/volatile-update", () => {
+      while (this.m.bodies.size > this.config.bodiesHeld) {
+        const oldest = this.m.bodies.keys().next().value;
+        if (oldest === undefined) break;
+        this.m.bodies.delete(oldest);
+      }
+    });
     this.dbName = config.name;
     const checkpointRoot = ctx.bail("store/checkpoint-root");
     this.checkpointStore =

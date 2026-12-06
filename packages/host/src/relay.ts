@@ -1,3 +1,4 @@
+import { type Live, readLive } from "@pol/boot/config";
 import { isRoom } from "@pol/zu";
 import { CORS, type Endpoint, type HandlerOptions, problem, readLimited } from "./respond.ts";
 
@@ -30,12 +31,21 @@ export class Relay {
   private readonly now: () => number;
   readonly limits: RelayLimits;
 
-  constructor(options: { now?: () => number } & Partial<RelayLimits> = {}) {
+  constructor(options: { now?: () => number; maxRooms?: Live<number>; maxBytes?: Live<number>; perClient?: Live<number> } = {}) {
     this.now = options.now ?? Date.now;
+    const maxRooms = options.maxRooms ?? RELAY_LIMITS.maxRooms;
+    const maxBytes = options.maxBytes ?? RELAY_LIMITS.maxBytes;
+    const perClient = options.perClient ?? RELAY_LIMITS.perClient;
     this.limits = {
-      maxRooms: options.maxRooms ?? RELAY_LIMITS.maxRooms,
-      maxBytes: options.maxBytes ?? RELAY_LIMITS.maxBytes,
-      perClient: options.perClient ?? RELAY_LIMITS.perClient,
+      get maxRooms() {
+        return readLive(maxRooms);
+      },
+      get maxBytes() {
+        return readLive(maxBytes);
+      },
+      get perClient() {
+        return readLive(perClient);
+      },
     };
   }
 

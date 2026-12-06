@@ -1,5 +1,5 @@
 import type { PolLoader } from "@pol/boot";
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, liveConfig, type UnwrappedLive, type Volatile } from "@pol/boot/config";
 import { CITY_CARD_KEY, CITY_CARD_TYPE, cardOf } from "@pol/contract/city";
 import { type CityStanding, type FoundPlace, findCity, groupId, type KeptCity, readPlaces, refOf } from "@pol/contract/places";
 import type { PodKernelBridge } from "@pol/contract/pod";
@@ -64,9 +64,9 @@ export interface PlacesConfig {
   readonly key: string;
   readonly directory: string;
   readonly dev: boolean;
-  readonly background: boolean;
-  readonly findMs: number;
-  readonly lostMs: number;
+  readonly background: Volatile<boolean>;
+  readonly findMs: Volatile<number>;
+  readonly lostMs: Volatile<number>;
 }
 
 const storage = (): Storage | undefined => {
@@ -77,22 +77,24 @@ const storage = (): Storage | undefined => {
   }
 };
 
+const { boolean: b, integer: i, string: s, volatile: v } = field;
+
 export class PlacesService extends Service {
   static readonly about = { title: "城的列表", summary: "这台设备记着哪几座城、各在哪里，后台同步住的城", version: VERSION };
 
   static readonly Config = fields<PlacesConfig>({
-    home: field.string(""),
-    current: field.string(""),
-    anchor: field.string(""),
-    key: field.string("pol.places"),
-    directory: field.string("https://plc.zuzalu.ink"),
-    dev: field.boolean(false),
-    background: field.boolean(true),
-    findMs: field.integer(0, 7 * 86_400_000, 6 * 3_600_000),
-    lostMs: field.integer(0, 86_400_000, 300_000),
+    home: s(""),
+    current: s(""),
+    anchor: s(""),
+    key: s("pol.places"),
+    directory: s("https://plc.zuzalu.ink"),
+    dev: b(false),
+    background: v(b(true)),
+    findMs: v(i(0, 7 * 86_400_000, 6 * 3_600_000)),
+    lostMs: v(i(0, 86_400_000, 300_000)),
   });
 
-  private readonly config: PlacesConfig;
+  private readonly config: UnwrappedLive<PlacesConfig>;
   private readonly home: Context;
   private readonly s = {
     anchor: "",
@@ -107,9 +109,10 @@ export class PlacesService extends Service {
     resolver: undefined as DidResolver | undefined,
   };
 
-  constructor(ctx: Context, config: PlacesConfig) {
+  constructor(ctx: Context, rawConfig: LiveFields<PlacesConfig>) {
     super(ctx, "places");
     this.home = ctx;
+    const config = liveConfig(rawConfig);
     this.config = config;
     if (config.anchor === "none") {
       this.s.unanchored = true;
@@ -138,17 +141,34 @@ export class PlacesService extends Service {
     for (const city of this.s.kept) if (this.wants(city)) await this.open(city);
     for (const city of [...this.s.kept]) void this.readCard(city.did);
     void this.findDue();
-    if (this.config.findMs > 0) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const next = (): void => {
-        timer = setTimeout(
-          () => void this.findDue().finally(() => !this.s.stopped && next()),
-          this.config.findMs * (0.75 + Math.random() / 2),
-        );
-      };
-      next();
-      yield () => clearTimeout(timer);
-    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let finding = false;
+    const next = (): void => {
+      clearTimeout(timer);
+      timer = undefined;
+      const every = this.config.findMs;
+      if (this.s.stopped || every <= 0) return;
+      timer = setTimeout(
+        () => {
+          finding = true;
+          void this.findDue().finally(() => {
+            finding = false;
+            if (!this.s.stopped) next();
+          });
+        },
+        every * (0.75 + Math.random() / 2),
+      );
+    };
+    next();
+    this.ctx.on("loader/volatile-update", () => {
+      if (this.s.stopped) return;
+      for (const city of [...this.s.kept]) {
+        if (this.wants(city)) void this.open(city);
+        else if (this.s.groups.has(city.did)) this.close(city.did);
+      }
+      if (!finding) next();
+    });
+    yield () => clearTimeout(timer);
   }
 
   /** The page's own city: its host serves the page. */
@@ -396,10 +416,11 @@ export class PlacesService extends Service {
   }
 
   private async findDue(): Promise<void> {
-    const due = Date.now() - this.config.findMs;
+    const findMs = this.config.findMs;
+    const due = Date.now() - findMs;
     for (const city of [...this.s.kept]) {
       if (this.s.stopped) return;
-      if (this.config.findMs > 0 && city.found !== undefined && city.found > due) continue;
+      if (findMs > 0 && city.found !== undefined && city.found > due) continue;
       await this.find(city.did).catch(() => undefined);
     }
   }

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { ConfigIssue, type Field, field, fields } from "@pol/boot/config";
+import { ConfigIssue, type Field, field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { CORS, problem } from "@pol/boot/http";
 import { iconTypeOf } from "@pol/contract/logo";
 import type { CardBody } from "@pol/host/cities";
@@ -28,7 +28,7 @@ export const PREFIX = "pol-head/";
 
 export interface Config {
   readonly page: string | undefined;
-  readonly noindex: boolean;
+  readonly noindex: Volatile<boolean>;
 }
 
 function path(): Field<string> {
@@ -42,7 +42,7 @@ function path(): Field<string> {
 
 export const Config = fields<Config>({
   page: field.optional(path()),
-  noindex: field.boolean(false),
+  noindex: field.volatile(field.boolean(false)),
 });
 
 export class HeadError extends Error {
@@ -59,7 +59,7 @@ function cardOf(body: CardBody | undefined): Card | undefined {
   };
 }
 
-export function apply(ctx: Context, config: Config): void {
+export function apply(ctx: Context, config: LiveFields<Config>): void {
   if (config.page === undefined) return;
   const file = resolve(config.page);
   const page = readFileSync(file, "utf8");
@@ -84,12 +84,13 @@ export function apply(ctx: Context, config: Config): void {
       const body = ctx.cities.card();
       const card = cardOf(body);
       const site = siteOf(ctx.cities.site());
-      const indexed = isIndexed(card, config.noindex);
+      const noindex = readLive(config.noindex);
+      const indexed = isIndexed(card, noindex);
       switch (rest) {
         case "page": {
           const logo = body?.logo === undefined ? undefined : look(body.logo).at;
           const reqPath = pathOf(req.headers.get("x-original-uri"));
-          const head = headOf(card, { site, path: reqPath, logo, noindex: config.noindex });
+          const head = headOf(card, { site, path: reqPath, logo, noindex });
           return text(fillPage(page, head), "text/html; charset=utf-8", {
             ...(allowsFraming(reqPath)
               ? {}

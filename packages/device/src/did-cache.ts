@@ -1,4 +1,4 @@
-import { ConfigIssue, type Field } from "@pol/boot/config";
+import { ConfigIssue, type Field, isVolatile, type Live } from "@pol/boot/config";
 import { DidResolver, type DidStore, type KeptDid, RESOLVER_DEFAULTS } from "@pol/zu";
 import { OpfsAuxClient, type OpfsAuxEnv } from "./opfs-aux.ts";
 import { mayKeepOpfs } from "./opfs-db.ts";
@@ -286,17 +286,27 @@ export function deviceResolver(
     readonly directory: string;
     readonly dev: boolean;
     readonly keep: string;
-    readonly did?: DidCacheConfig;
+    readonly did?: Live<DidCacheConfig>;
     readonly opfs?: OpfsAuxEnv;
   },
   givenStore?: DidStore,
 ): DidResolver {
   const store = givenStore ?? openDidStore(config.keep, DID_DB, { opfs: config.opfs });
+  const did = config.did;
   return new DidResolver({
     directory: config.directory,
     dev: config.dev,
     refreshMs: 0,
-    ...config.did,
+    ...(did === undefined
+      ? {}
+      : isVolatile(did)
+        ? {
+            ttlMs: { get: () => did.get().ttlMs },
+            maxStaleMs: { get: () => did.get().maxStaleMs },
+            maxStaleAuthMs: { get: () => did.get().maxStaleAuthMs },
+            timeoutMs: { get: () => did.get().timeoutMs },
+          }
+        : did),
     ...(store ? { store } : {}),
   });
 }

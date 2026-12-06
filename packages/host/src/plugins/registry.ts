@@ -8,6 +8,15 @@ export default class SvcService extends SvcRegistry {
 
   constructor(ctx: Context) {
     super(ctx);
-    mountEndpoints(ctx, [svcList, svcCall], { ...ctx.auth.statements, services: this.services });
+    const statements = ctx.auth.statements;
+    mountEndpoints(ctx, [svcList, svcCall], {
+      keys: statements.keys,
+      ...(statements.nonces !== undefined ? { nonces: statements.nonces } : {}),
+      get origins() {
+        return ctx.http.origins;
+      },
+      ...(statements.dev !== undefined ? { dev: statements.dev } : {}),
+      services: this.services,
+    });
   }
 }

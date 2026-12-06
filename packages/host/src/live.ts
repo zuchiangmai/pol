@@ -1,3 +1,4 @@
+import { type Live, readLive } from "@pol/boot/config";
 import { asksToCarry, base64urlEncode, type Cid, type Header, isDid, isHeldBack, isType } from "@pol/zu";
 import { gatePrivateStream, isPrivateType } from "./auth.ts";
 import { BadRequest } from "./deliver.ts";
@@ -153,7 +154,7 @@ export function parseLiveFilter(params: URLSearchParams): LiveFilter {
 }
 
 export interface LiveOptions {
-  liveCarryBytes?: number;
+  liveCarryBytes?: Live<number>;
 }
 
 export const live: Endpoint<
@@ -168,7 +169,7 @@ export const live: Endpoint<
     const gated = await gatePrivateStream(req, rawFilter, opts);
     const filter: LiveFilter = gated.includePrivate ? { ...rawFilter, includePrivate: true } : rawFilter;
     const storage = asksToCarry(req.headers.get("accept")) ? opts.storage : undefined;
-    const most = opts.liveCarryBytes ?? 4096;
+    const carryLimit = (): number => (opts.liveCarryBytes === undefined ? 4096 : readLive(opts.liveCarryBytes));
     const encoder = new TextEncoder();
     let stop = (): void => {};
     const body = new ReadableStream<Uint8Array>({
@@ -183,7 +184,7 @@ export const live: Endpoint<
         const unlisten = bus.listen(
           filter,
           (news) => {
-            const line = `data: ${storage ? news.carried(storage, most) : news.plain()}\n\n`;
+            const line = `data: ${storage ? news.carried(storage, carryLimit()) : news.plain()}\n\n`;
             if (isPrivateType(news.header.type)) {
               if (!opts.keys || !gated.pub) {
                 stop();
@@ -236,7 +237,7 @@ export const live: Endpoint<
               if (isHeldBack(entry.header.at, nowMs)) continue;
               if (!matchesLiveFilter(filter, entry.header)) continue;
               const news = new LiveNews(entry.cid, entry.header);
-              send(`id: ${entry.row}\ndata: ${storage ? news.carried(storage, most) : news.plain()}\n\n`);
+              send(`id: ${entry.row}\ndata: ${storage ? news.carried(storage, carryLimit()) : news.plain()}\n\n`);
             }
           }
         }
