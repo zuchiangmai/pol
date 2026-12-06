@@ -1,13 +1,24 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { computeAllTestDigests, loadPassSet } from "./test-cache.ts";
 
 const ROOTS = ["apps", "packages", "market", "scripts"] as const;
-const SKIP = new Set(["node_modules", "dist", ".git", ".worktrees", ".delta", ".claude"]);
+const SKIP = new Set(["node_modules", "dist", ".git", ".worktrees", ".delta", ".claude", ".cache"]);
 
 export interface WeightedTestFile {
   readonly path: string;
   readonly weight: number;
+}
+
+export interface ShardPlan {
+  readonly version: 1;
+  readonly shard: string;
+  readonly total: number;
+  readonly cached: number;
+  readonly uncached: number;
+  readonly assigned: readonly string[];
+  readonly vitestArgs: readonly string[];
 }
 
 function walkTests(root: string, relDir: string, out: string[]): void {
@@ -66,25 +77,91 @@ export function parseShardSpec(spec: string): { readonly index: number; readonly
   return { index, count };
 }
 
+export function buildShardPlan(root: string, spec: string, cacheFile?: string, vitestArgs: readonly string[] = []): ShardPlan {
+  const { index, count } = parseShardSpec(spec);
+  const all = discoverTestFiles(root);
+  let uncachedPaths = all;
+  if (cacheFile) {
+    const passSet = loadPassSet(cacheFile);
+    if (passSet.size > 0) {
+      const digests = computeAllTestDigests(root);
+      uncachedPaths = all.filter((p) => {
+        const d = digests.get(p);
+        return d === undefined || !passSet.has(d);
+      });
+    }
+  }
+  const weighted = uncachedPaths.map((path) => ({ path, weight: estimateTestWeight(root, path) }));
+  const shards = partitionShards(weighted, count);
+  const assigned = shards[index - 1] ?? [];
+  return {
+    version: 1,
+    shard: spec,
+    total: all.length,
+    cached: all.length - uncachedPaths.length,
+    uncached: uncachedPaths.length,
+    assigned,
+    vitestArgs,
+  };
+}
+
 if (import.meta.main) {
   const root = join(import.meta.dirname, "..");
-  const args = process.argv.slice(2);
-  const dryRun = args.includes("--dry-run");
-  const filtered = args.filter((a) => a !== "--dry-run");
-  const spec = filtered[0] ?? "";
-  const extra = filtered.slice(1);
-  const { index, count } = parseShardSpec(spec);
-  const all = discoverTestFiles(root).map((path) => ({ path, weight: estimateTestWeight(root, path) }));
-  const shards = partitionShards(all, count);
-  const assigned = shards[index - 1] ?? [];
+  const argv = process.argv.slice(2);
+  let dryRun = false;
+  let cacheFile: string | undefined;
+  let planOut: string | undefined;
+  let runPlan: string | undefined;
+  const positional: string[] = [];
 
-  if (dryRun) {
-    console.log(`shard ${index}/${count}: ${assigned.length} files (top 5: ${assigned.slice(0, 5).join(", ")})`);
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] ?? "";
+    if (arg === "--dry-run") {
+      dryRun = true;
+    } else if (arg === "--cache-file" && i + 1 < argv.length) {
+      cacheFile = argv[++i];
+    } else if (arg === "--plan-out" && i + 1 < argv.length) {
+      planOut = argv[++i];
+    } else if (arg === "--run-plan" && i + 1 < argv.length) {
+      runPlan = argv[++i];
+    } else {
+      positional.push(arg);
+    }
+  }
+
+  if (runPlan) {
+    const plan = JSON.parse(readFileSync(runPlan, "utf8")) as ShardPlan;
+    if (plan.assigned.length === 0) process.exit(0);
+    const bin = join(root, "node_modules", ".bin", "vitest");
+    const res = spawnSync(bin, ["run", ...plan.assigned, ...plan.vitestArgs], { cwd: root, stdio: "inherit" });
+    process.exit(res.status ?? 1);
+  }
+
+  const spec = positional[0] ?? "";
+  const extra = positional.slice(1);
+  const plan = buildShardPlan(root, spec, cacheFile, extra);
+  const pct = plan.total > 0 ? ((plan.cached / plan.total) * 100).toFixed(1) : "0.0";
+
+  if (planOut) {
+    mkdirSync(dirname(planOut), { recursive: true });
+    writeFileSync(planOut, `${JSON.stringify(plan)}\n`);
+    console.error(
+      `test-shard ${plan.shard}: ${plan.cached}/${plan.total} cached (${pct}%), ${plan.uncached} uncached -> running ${plan.assigned.length} file(s)`,
+    );
+    console.log(`empty=${plan.assigned.length === 0 ? "true" : "false"}`);
     process.exit(0);
   }
 
-  if (assigned.length === 0) process.exit(0);
+  if (dryRun) {
+    console.log(
+      `shard ${plan.shard}: ${plan.assigned.length} files (${plan.cached}/${plan.total} cached, top 5: ${plan.assigned.slice(0, 5).join(", ")})`,
+    );
+    process.exit(0);
+  }
+
+  console.error(`test-shard ${plan.shard}: ${plan.cached}/${plan.total} cached (${pct}%), running ${plan.assigned.length} file(s)`);
+  if (plan.assigned.length === 0) process.exit(0);
   const bin = join(root, "node_modules", ".bin", "vitest");
-  const res = spawnSync(bin, ["run", ...assigned, ...extra], { cwd: root, stdio: "inherit" });
+  const res = spawnSync(bin, ["run", ...plan.assigned, ...extra], { cwd: root, stdio: "inherit" });
   process.exit(res.status ?? 1);
 }

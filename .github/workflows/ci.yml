@@ -21,12 +21,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # On a pull request, `Gates` and `Tests (1..8/8)` start together at second zero on 4-vCPU ARM64 runners, and `Verify`
-# is the one required status check that says whether all of them passed.
+# is the one required status check that says whether all of them passed. Each test file's transitive input closure is
+# content-addressed (scripts/test-cache.ts): files whose exact input digest already passed skip re-execution, and
+# `Verify` records newly proven digests only after every gate and shard succeeds.
 #
 # On a push to main, `Already verified` asks first (~8s) whether the commit's exact tree already passed `Verify` on its
-# pull request; if so, `Gates` and `Tests` are skipped and `Verify` builds the preview archive at once. Any other push
-# to main (such as a pull request merged while behind main) runs `Gates` and `Tests` in parallel before `Verify` builds
-# the preview archive.
+# pull request; if so, `Gates` and `Tests` are skipped and `Verify` records the digests on `main` and builds the
+# preview archive at once.
 jobs:
   already:
     name: Already verified
@@ -69,6 +70,10 @@ jobs:
         with:
           node-version-file: .node-version
 
+      - name: Compute content-addressed test digests
+        if: github.event_name == 'pull_request'
+        run: node scripts/test-cache.ts --write-manifest "$RUNNER_TEMP/test-digests.json"
+
       - name: Cache node_modules
         id: deps
         uses: actions/cache@v4
@@ -88,6 +93,16 @@ jobs:
 
       - name: Run the gates that need no tests
         run: npm run verify:static
+
+      - name: Upload test digests
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pol-test-digests-${{ github.run_id }}
+          path: ${{ runner.temp }}/test-digests.json
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
 
   tests:
     name: Tests (${{ matrix.part }}/8)
@@ -110,8 +125,21 @@ jobs:
         with:
           node-version-file: .node-version
 
+      - name: Restore verified test cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/test-pass
+          key: pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: |
+            pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Plan uncached tests for this shard
+        id: plan
+        run: node scripts/test-shard.ts "${{ matrix.part }}/8" --cache-file .cache/test-pass/digests.json --plan-out "$RUNNER_TEMP/shard-plan.json" >> "$GITHUB_OUTPUT"
+
       - name: Cache node_modules
         id: deps
+        if: steps.plan.outputs.empty != 'true'
         uses: actions/cache@v4
         with:
           path: |
@@ -124,11 +152,12 @@ jobs:
           key: pol-nm-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'packages/client/*/package.json', 'market/*/package.json', 'vendor/*/package.json') }}
 
       - name: Install dependencies
-        if: steps.deps.outputs.cache-hit != 'true'
+        if: steps.plan.outputs.empty != 'true' && steps.deps.outputs.cache-hit != 'true'
         run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Run this part of the tests
-        run: node scripts/test-shard.ts "${{ matrix.part }}/8"
+        if: steps.plan.outputs.empty != 'true'
+        run: node scripts/test-shard.ts --run-plan "$RUNNER_TEMP/shard-plan.json"
 
   verify:
     name: Verify
@@ -155,6 +184,67 @@ jobs:
             [ "$GATES" = success ] && [ "$TESTS" = success ]
           fi
 
+      - name: Restore verified test cache (PR)
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/test-pass
+          key: pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}-r${{ github.run_id }}
+          restore-keys: |
+            pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Download test digests (PR)
+        if: github.event_name == 'pull_request'
+        uses: actions/download-artifact@v4
+        with:
+          name: pol-test-digests-${{ github.run_id }}
+          path: ${{ runner.temp }}/digests
+
+      - name: Merge verified test digests (PR)
+        id: merge_pr
+        if: github.event_name == 'pull_request'
+        env:
+          MANIFEST: ${{ runner.temp }}/digests/test-digests.json
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re
+          manifest = json.loads(pathlib.Path(os.environ["MANIFEST"]).read_text("utf-8"))
+          schema = manifest["schema"]
+          hex_re = re.compile(r"^[0-9a-f]{64}$")
+          incoming = [d for d in manifest["files"].values() if isinstance(d, str) and hex_re.match(d)]
+          cache_path = pathlib.Path(".cache/test-pass/digests.json")
+          existing = []
+          if cache_path.is_file():
+              try:
+                  parsed = json.loads(cache_path.read_text("utf-8"))
+                  if parsed.get("version") == 1 and parsed.get("schema") == schema and isinstance(parsed.get("digests"), list):
+                      existing = [d for d in parsed["digests"] if isinstance(d, str) and hex_re.match(d)]
+              except Exception:
+                  existing = []
+          existing_set = set(existing)
+          added = 0
+          for d in incoming:
+              if d not in existing_set:
+                  existing_set.add(d)
+                  added += 1
+          incoming_set = set(incoming)
+          dedup_incoming = list(dict.fromkeys(incoming))
+          ordered = [d for d in existing if d not in incoming_set] + dedup_incoming
+          trimmed = ordered[-12000:]
+          cache_path.parent.mkdir(parents=True, exist_ok=True)
+          cache_path.write_text(json.dumps({"version": 1, "schema": schema, "digests": trimmed}) + "\n", "utf-8")
+          print(f"test-cache: merged {len(incoming)} digest(s) ({added} new)")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"changed={'true' if added > 0 else 'false'}\n")
+          PY
+
+      - name: Save verified test cache (PR)
+        if: github.event_name == 'pull_request' && steps.merge_pr.outputs.changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/test-pass
+          key: pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}-r${{ github.run_id }}
+
       - name: Checkout
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/checkout@v4
@@ -166,6 +256,27 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
+
+      - name: Restore verified test cache (main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/test-pass
+          key: pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}-r${{ github.run_id }}
+          restore-keys: |
+            pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Record verified test digests (main)
+        id: merge_main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: node scripts/test-cache.ts --record .cache/test-pass/digests.json >> "$GITHUB_OUTPUT"
+
+      - name: Save verified test cache (main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.merge_main.outputs.changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/test-pass
+          key: pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}-r${{ github.run_id }}
 
       - name: Cache node_modules
         id: deps

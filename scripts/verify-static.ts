@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
@@ -21,6 +21,7 @@ export interface GateResult {
   readonly lines: readonly string[];
 }
 
+const PROC_GATES = new Set(["check", "typecheck"]);
 const LANE_A = new Set(["check:ui", "check:explicit", "check:entrypoints", "check:deps", "check:features"]);
 const LANE_B = new Set(["check:comments", "check:garden", "check:words", "check:docs", "check:commits"]);
 
@@ -28,8 +29,29 @@ function formatDocProblem(p: DocProblem): string {
   return `[${p.rule}] ${p.file}:${p.line}:${p.col} — ${p.message}\n  Fix: ${p.fix}`;
 }
 
+function runSpawnedGate(root: string, name: string, bin: string, args: readonly string[]): Promise<GateResult> {
+  return new Promise((resolve) => {
+    const child = spawn(bin, args, { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
+    child.once("error", (e) => resolve({ name, ok: false, lines: [String(e)] }));
+    child.once("close", (code) => {
+      const stdout = Buffer.concat(out).toString("utf8").trim();
+      const stderr = Buffer.concat(err).toString("utf8").trim();
+      const lines = [stdout, stderr].filter((s) => s !== "");
+      resolve({ name, ok: code === 0, lines });
+    });
+  });
+}
+
 export async function runBuiltinGate(root: string, name: string): Promise<GateResult> {
   switch (name) {
+    case "check":
+      return runSpawnedGate(root, name, join(root, "node_modules", ".bin", "biome"), ["check", "."]);
+    case "typecheck":
+      return runSpawnedGate(root, name, join(root, "node_modules", ".bin", "tsc"), ["-p", "tsconfig.json"]);
     case "check:entrypoints": {
       const problems = checkEntrypoints(root);
       return problems.length === 0
@@ -173,6 +195,8 @@ if (!isMainThread && parentPort) {
     requested.length > 0
       ? requested
       : [
+          "check",
+          "typecheck",
           "check:entrypoints",
           "check:ui",
           "check:deps",
@@ -186,12 +210,14 @@ if (!isMainThread && parentPort) {
           "check:words",
         ];
 
+  const proc = gates.filter((g) => PROC_GATES.has(g));
   const laneA = gates.filter((g) => LANE_A.has(g));
   const laneB = gates.filter((g) => LANE_B.has(g));
   const laneC = gates.filter((g) => g === "check:market");
-  const extra = gates.filter((g) => !LANE_A.has(g) && !LANE_B.has(g) && g !== "check:market");
+  const extra = gates.filter((g) => !PROC_GATES.has(g) && !LANE_A.has(g) && !LANE_B.has(g) && g !== "check:market");
 
-  const [resB, resC, resA, resExtra] = await Promise.all([
+  const [resProc, resB, resC, resA, resExtra] = await Promise.all([
+    Promise.all(proc.map((gate) => runBuiltinGate(root, gate))),
     runWorkerLane(root, laneB),
     runWorkerLane(root, laneC),
     (async (): Promise<GateResult[]> => {
@@ -207,7 +233,7 @@ if (!isMainThread && parentPort) {
   ]);
 
   const byName = new Map<string, GateResult>();
-  for (const r of [...resA, ...resB, ...resC, ...resExtra]) byName.set(r.name, r);
+  for (const r of [...resProc, ...resA, ...resB, ...resC, ...resExtra]) byName.set(r.name, r);
 
   let failed = false;
   for (const gate of gates) {
