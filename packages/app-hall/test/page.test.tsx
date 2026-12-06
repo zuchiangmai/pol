@@ -69,12 +69,12 @@ interface Drawn {
 
 async function draw(
   sub: string,
-  over: Partial<Omit<HallFace, "hooks">> & { readonly hall?: Hall; readonly kept?: Kept | null } = {},
+  over: Partial<Omit<HallFace, "hooks">> & { readonly hall?: Hall; readonly kept?: Kept | null; readonly themes?: Themes } = {},
 ): Promise<Drawn> {
   const calls: string[] = [];
   const said: [string, boolean][] = [];
   const places: HallSectionOwner[] = [];
-  const { hall = HALL, kept = { persisted: false, can: true }, ...actions } = over;
+  const { hall = HALL, kept = { persisted: false, can: true }, themes = THEMES, ...actions } = over;
   const face: Omit<HallFace, "hooks"> = {
     words: { os: domain("os"), kiln: domain("kiln"), "pol-services": domain("pol-services"), "pol-hall": domain("pol-hall") },
     named: (r) => r.app ?? r.type,
@@ -147,7 +147,7 @@ async function draw(
         useHall={hookOf(cell(hall))}
         useLanguages={hookOf(LANGUAGES)}
         useKept={hookOf(kept)}
-        useThemes={hookOf(THEMES)}
+        useThemes={hookOf(themes)}
         renderSlot={renderSlot}
         t={domain("hall")}
       />,
@@ -468,4 +468,18 @@ test("主题 shows each theme the page is offered as a sketch of its home and it
   expect(box.querySelector(".hl-note")?.textContent).toBe("只在这台设备上生效。");
   await act(async () => rows[1]?.click());
   expect(calls).toContain("theme pol.classic");
+});
+
+test("when at most one theme is offered, 主题 is hidden from the side nav and /settings/hall/theme falls back to 身份", async () => {
+  const single: Themes = { list: [{ id: "pol.classic", title: "经典" }], chosen: "pol.classic" };
+  const { box } = await draw("theme", { themes: single });
+  expect([...box.querySelectorAll(".hl-group > .hl-item")].map((a) => a.getAttribute("href"))).toEqual([
+    "/settings/hall/cities",
+    "/settings/hall/lang",
+    "/settings/hall/data",
+    "/settings/hall/services",
+    "/settings/hall/apps",
+  ]);
+  expect(box.querySelector(".hl-head h2")?.textContent).toBe("身份");
+  expect(box.querySelector(".hl-themes")).toBeNull();
 });

@@ -154,7 +154,9 @@ test("page profile kernel and shell modules stay in eager boot chunks while mark
     )
     .map((chunk) => chunk.fileName);
   expect(leaked).toEqual([]);
-  for (const home of ["classic.tsx", "wide.tsx", "wide-keys.ts", "wide-shelves.ts", "now.tsx", "now-feed.ts", "now-rules.ts", "edit.tsx"]) {
+  const widgetsChunks = chunks.filter((one) => one.moduleIds.some((id) => /[\\/]packages[\\/]client[\\/]ui-widgets[\\/]/.test(id)));
+  expect(widgetsChunks.map((one) => one.fileName)).toEqual([]);
+  for (const home of ["classic.tsx", "now.tsx", "now-feed.ts", "now-rules.ts"]) {
     const chunk = chunks.find((one) => one.moduleIds.some((id) => deskTheme.test(id) && id.endsWith(home)));
     expect(chunk?.fileName).toMatch(/^assets\/routes\//);
   }
@@ -228,3 +230,44 @@ test("build emits zero INEFFECTIVE_DYNAMIC_IMPORT warnings so lazy chunks stay c
     .map((w) => w.message);
   expect(ineffective).toEqual([]);
 });
+
+test("polis.exe.xyz build includes ui-widgets with its computer and edit screens deferred, while production builds exclude ui-widgets completely", async () => {
+  const polisOut = mkdtempSync(join(tmpdir(), "pol-web-polis-chunks-"));
+  const prevDir = process.env.VITE_DIRECTORY;
+  const prevCity = process.env.VITE_CITY;
+  const mode = process.env.NODE_ENV;
+  let polisChunks: Rolldown.OutputChunk[] = [];
+  process.env.NODE_ENV = "production";
+  process.env.VITE_DIRECTORY = "https://devplc.zuzalu.ink";
+  delete process.env.VITE_CITY;
+  try {
+    await build({
+      configFile: join(WEB, "vite.config.ts"),
+      logLevel: "silent",
+      build: { outDir: polisOut, emptyOutDir: true },
+      plugins: [
+        {
+          name: "test-polis-chunks",
+          writeBundle(_options, bundle) {
+            polisChunks = Object.values(bundle).filter((file): file is Rolldown.OutputChunk => file.type === "chunk");
+          },
+        },
+      ],
+    });
+    const hasWidgets = polisChunks.some((one) =>
+      one.moduleIds.some((id) => id.endsWith("/packages/client/ui-widgets/src/client/index.ts")),
+    );
+    expect(hasWidgets).toBe(true);
+    for (const home of ["wide.tsx", "wide-keys.ts", "wide-shelves.ts", "edit.tsx"]) {
+      const chunk = polisChunks.find((one) => one.moduleIds.some((id) => id.endsWith(`/packages/client/ui-widgets/src/client/${home}`)));
+      expect(chunk?.fileName).toMatch(/^assets\/routes\//);
+    }
+  } finally {
+    process.env.NODE_ENV = mode;
+    if (prevDir === undefined) delete process.env.VITE_DIRECTORY;
+    else process.env.VITE_DIRECTORY = prevDir;
+    if (prevCity === undefined) delete process.env.VITE_CITY;
+    else process.env.VITE_CITY = prevCity;
+    rmSync(polisOut, { recursive: true, force: true });
+  }
+}, 180_000);

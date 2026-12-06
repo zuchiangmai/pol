@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
 import { appSurface } from "@pol/boot/sandbox";
 import { deviceModules } from "@pol/bundle-device/modules";
+import { isPolisOrigin, previewBundle } from "@pol/bundle-page";
 import { pageModules } from "@pol/bundle-page/modules";
+import { previewModules } from "@pol/bundle-page/preview-modules";
 import { cell, type Source } from "@pol/contract/source";
 import { appId, type CityView, codeCid, type Listing, manifestOf } from "@pol/device";
 import { viewport } from "@pol/page-testing";
@@ -189,14 +191,14 @@ async function listing(name: string): Promise<Listing> {
 }
 
 const tileOf = (box: HTMLElement, name: string): HTMLButtonElement | undefined =>
-  [...box.querySelectorAll<HTMLButtonElement>("#desk .pages .tile")].find((t) => t.querySelector(".tile-name")?.textContent === name);
+  [...box.querySelectorAll<HTMLButtonElement>("#desk-classic .grid .tile")].find((t) => t.querySelector("span")?.textContent === name);
 
 test("with no network: an app installed gets its tile, what its model says follows the model and touches no other tile, and uninstalled it is gone", async () => {
   const { app, box } = await start();
   const { ctx, loader } = app;
   ctx.layout.go("/");
-  await vi.waitFor(() => expect(box.querySelector("#desk .tile.add")).not.toBeNull(), { timeout: 5000 });
-  expect([...box.querySelectorAll("#desk .pages .tile-name")].map((s) => s.textContent)).toEqual(["护照", "添加应用"]);
+  await vi.waitFor(() => expect(box.querySelector("#desk-classic .tile.add")).not.toBeNull(), { timeout: 5000 });
+  expect([...box.querySelectorAll("#desk-classic .grid .tile > span")].map((s) => s.textContent)).toEqual(["护照", "添加应用"]);
 
   const apps = ctx.get("apps");
   const bulletin = await listing("bulletin");
@@ -205,12 +207,17 @@ test("with no network: an app installed gets its tile, what its model says follo
   await loader.await();
   expect(apps?.installed(appId("pol", "count"))?.error).toBeUndefined();
   await vi.waitFor(() => expect(tileOf(box, "计数")?.querySelector(".tile-count")?.textContent).toBe("1"), { timeout: 5000 });
-  expect([...box.querySelectorAll("#desk .pages .tile-name")].map((s) => s.textContent)).toEqual(["护照", "布告栏", "计数", "添加应用"]);
+  expect([...box.querySelectorAll("#desk-classic .grid .tile > span")].map((s) => s.textContent)).toEqual([
+    "护照",
+    "布告栏",
+    "计数",
+    "添加应用",
+  ]);
   expect(tileOf(box, "计数")?.getAttribute("aria-label")).toBe("计数：1 项待办");
 
   await vi.waitFor(() => expect(box.querySelector("#route-announcer")?.textContent).not.toBe(""));
   const changed = new Set<Node>();
-  const grid = box.querySelector("#desk .pages") as HTMLElement;
+  const grid = box.querySelector("#desk-classic .grid") as HTMLElement;
   const watching = new MutationObserver((records) => {
     for (const record of records) changed.add(record.target);
   });
@@ -223,7 +230,7 @@ test("with no network: an app installed gets its tile, what its model says follo
   const count = tileOf(box, "计数") as HTMLButtonElement;
   expect(changed.size).toBeGreaterThan(0);
   expect([...changed].every((node) => node === count || count.contains(node))).toBe(true);
-  expect(box.querySelector("#desk .pages")).toBe(grid);
+  expect(box.querySelector("#desk-classic .grid")).toBe(grid);
 
   (tileOf(box, "布告栏") as HTMLButtonElement).click();
   expect(ctx.layout.panelInfo.getSnapshot()).toMatchObject({ activePanelId: "bulletin", path: "/bulletin" });
@@ -232,5 +239,26 @@ test("with no network: an app installed gets its tile, what its model says follo
 
   await apps?.uninstall(appId("pol", "count"));
   await vi.waitFor(() => expect(tileOf(box, "计数")).toBeUndefined());
-  expect([...box.querySelectorAll("#desk .pages .tile-name")].map((s) => s.textContent)).toEqual(["护照", "布告栏", "添加应用"]);
+  expect([...box.querySelectorAll("#desk-classic .grid .tile > span")].map((s) => s.textContent)).toEqual(["护照", "布告栏", "添加应用"]);
+}, 30_000);
+
+test("previewBundle mounts ui-widgets only for polis.exe.xyz and never for zuchiangmai.com", async () => {
+  expect(isPolisOrigin("zuchiangmai.com", "https://plc.zuzalu.ink", false)).toBe(false);
+  expect(isPolisOrigin("zuchiangmai.com", "https://devplc.zuzalu.ink", false)).toBe(false);
+  expect(isPolisOrigin("dev.zuchiangmai.com", "https://devplc.zuzalu.ink", false)).toBe(false);
+  expect(isPolisOrigin("polis.exe.xyz", "https://plc.zuzalu.ink", false)).toBe(false);
+  expect(isPolisOrigin("polis.exe.xyz", "https://devplc.zuzalu.ink", false)).toBe(true);
+  expect(isPolisOrigin("alice.polis.exe.xyz", "https://devplc.zuzalu.ink", false)).toBe(true);
+
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  page = await boot(profiles.page, [previewBundle, layer(await silentHost())], {
+    modules: { ...MODULES, ...previewModules },
+  });
+  const { ctx } = page;
+  ctx.get("keys")?.load({ did: ME, signer: secretKeySigner(randomSecretKey()) });
+  const box = Object.assign(document.createElement("main"), { id: "app" });
+  document.body.append(box);
+  ctx.effect(() => ctx.uiRenderer.mount(box), "test.mount");
+  ctx.layout.go("/");
+  await vi.waitFor(() => expect(box.querySelector("#desk .pages .tile.add")).not.toBeNull(), { timeout: 5000 });
 }, 30_000);

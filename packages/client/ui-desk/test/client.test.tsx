@@ -51,17 +51,27 @@ afterEach(async () => {
   localStorage.removeItem("pol.theme");
 });
 
-test("alone, the desk offers the classic home and 此刻, and draws the classic one at / as the first it offers", async () => {
+test("by default, the desk offers only the classic home; with now enabled it offers 此刻 too", async () => {
+  expect(
+    root
+      .get("theme")
+      ?.themes()
+      .map((one) => one.id),
+  ).toEqual([THEMES.classic]);
+  root.layout.go("/");
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic")).not.toBeNull(), { timeout: 5000 });
+  expect(root.slots.entriesOfSlot("main").filter((entry) => entry.options.key === "shell.home")).toHaveLength(1);
+  expect(root.get("theme")?.choose(THEMES.now)).toBe(false);
+
+  await row.dispose();
+  row = root.use(desk, { now: true });
+  await row;
   expect(
     root
       .get("theme")
       ?.themes()
       .map((one) => one.id),
   ).toEqual([THEMES.classic, THEMES.now]);
-  root.layout.go("/");
-  await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic")).not.toBeNull(), { timeout: 5000 });
-  expect(root.slots.entriesOfSlot("main").filter((entry) => entry.options.key === "shell.home")).toHaveLength(1);
-
   expect(root.get("theme")?.choose(THEMES.now)).toBe(true);
   await vi.waitFor(() => expect(frame.box.querySelector("#desk-now")).not.toBeNull(), { timeout: 5000 });
   expect(frame.box.querySelector("#desk-classic")).toBeNull();

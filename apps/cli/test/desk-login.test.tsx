@@ -73,11 +73,11 @@ test("with no network and no identity here: 登录 stands at the top's end and l
   document.body.append(box);
   ctx.effect(() => ctx.uiRenderer.mount(box), "test.mount");
   ctx.layout.go("/");
-  const login = (): HTMLButtonElement | null => box.querySelector<HTMLButtonElement>("#desk .me-slot > button.login-btn");
-  const signup = (): HTMLButtonElement | null => box.querySelector<HTMLButtonElement>("#desk .me-slot > button.signup-btn");
+  const login = (): HTMLButtonElement | null => box.querySelector<HTMLButtonElement>("#desk-classic .me-slot > button.login-btn");
+  const signup = (): HTMLButtonElement | null => box.querySelector<HTMLButtonElement>("#desk-classic .me-slot > button.signup-btn");
   await vi.waitFor(() => expect(login()?.textContent).toBe("登录"), { timeout: 5000 });
   expect(signup()?.textContent).toBe("注册");
-  expect(box.querySelector("#desk .me-btn")).toBeNull();
+  expect(box.querySelector("#desk-classic .me-btn")).toBeNull();
 
   (login() as HTMLButtonElement).click();
   expect(ctx.layout.panelInfo.getSnapshot()).toMatchObject({ path: "/receive" });
@@ -91,5 +91,5 @@ test("with no network and no identity here: 登录 stands at the top's end and l
   await loader.update("ui-identity", { disabled: true });
   await vi.waitFor(() => expect(login()).toBeNull());
   expect(signup()).toBeNull();
-  expect(box.querySelector("#desk .pages .tile")).not.toBeNull();
+  expect(box.querySelector("#desk-classic .grid .tile")).not.toBeNull();
 }, 30_000);

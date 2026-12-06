@@ -53,7 +53,7 @@ beforeEach(async () => {
   root.provide("keys");
   root.set("keys", { did: () => ME });
   frame = await framed(root, { city: "did:zu:city", label: "测试城" });
-  deskRow = root.use(desk);
+  deskRow = root.use(desk, { now: true });
   await deskRow;
   row = root.use(widgets);
   await row;

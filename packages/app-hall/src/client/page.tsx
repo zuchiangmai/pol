@@ -46,16 +46,19 @@ const GLYPH: Readonly<Record<string, ReactNode>> = {
 
 type Section = readonly [key: string, name: string, colour: string];
 
-const before = (t: T, words: Words): readonly Section[] => [
+const before = (t: T, words: Words, hasThemes: boolean): readonly Section[] => [
   ["cities", words.os("Cities"), "#3E7B3B"],
   ["lang", t("Language"), "#7B4FA3"],
-  ["theme", t("Theme"), "#1F6F6B"],
+  ...(hasThemes ? ([["theme", t("Theme"), "#1F6F6B"]] as const) : []),
   ["data", t("Data"), "#2E6FA6"],
 ];
 const after = (t: T): readonly Section[] => [["apps", t("Apps"), "#C8643C"]];
-const namesOf = (t: T, words: Words): Readonly<Record<string, string>> =>
+const namesOf = (t: T, words: Words, hasThemes: boolean): Readonly<Record<string, string>> =>
   Object.fromEntries(
-    [["me", t("Identity")], ["services", words["pol-services"]("Services")], ...before(t, words), ...after(t)].map(([k, n]) => [k, n]),
+    [["me", t("Identity")], ["services", words["pol-services"]("Services")], ...before(t, words, hasThemes), ...after(t)].map(([k, n]) => [
+      k,
+      n,
+    ]),
   );
 
 function Glyph({ k, c }: { readonly k: string; readonly c: string }): ReactNode {
@@ -83,8 +86,9 @@ function useOwners(): (key: string, make: () => HallSectionOwner) => HallSection
 const MARK = { icon: "i-gear", color: "blue" } as const;
 
 export function HallPage(props: HallProps): ReactNode {
-  const { sub, renderSlot, renderFactorySlot, go, t, words } = props;
-  const names = namesOf(t, words);
+  const { sub, renderSlot, renderFactorySlot, go, t, words, useThemes } = props;
+  const hasThemes = useThemes((themes) => themes.list.length > 1);
+  const names = namesOf(t, words, hasThemes);
   const [first = "", ...rest] = (sub || "").split("/");
   const at = names[first] ? first : "";
   const shown = at || "me";
@@ -164,7 +168,7 @@ export function HallPage(props: HallProps): ReactNode {
         {renderFactorySlot("city.line", {})}
         <div className="hl" data-at={at}>
           <aside className="hl-side">
-            <Nav {...props} shown={shown} replacePeer={at !== ""} navOwner={navOwner} />
+            <Nav {...props} shown={shown} hasThemes={hasThemes} replacePeer={at !== ""} navOwner={navOwner} />
           </aside>
           <main className="hl-main" ref={main}>
             <header className={`hl-head${inner ? " deep" : ""}`}>
@@ -191,10 +195,12 @@ function Nav({
   t,
   words,
   shown,
+  hasThemes,
   replacePeer,
   navOwner,
 }: HallProps & {
   readonly shown: string;
+  readonly hasThemes: boolean;
   readonly replacePeer: boolean;
   readonly navOwner: HallSectionOwner;
 }): ReactNode {
@@ -237,7 +243,7 @@ function Nav({
         <i className="hl-go">›</i>
       </a>
       <div className="hl-group">
-        {before(t, words).map(item)}
+        {before(t, words, hasThemes).map(item)}
         {renderSlot("hall.section", navOwner)}
         {after(t).map(item)}
       </div>

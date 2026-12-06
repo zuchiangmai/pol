@@ -1,5 +1,5 @@
 import { type App, boot } from "@pol/boot";
-import { cachedCityLabel, isHealthStandalonePath } from "@pol/bundle-page";
+import { cachedCityLabel, isHealthStandalonePath, isPolisOrigin, previewBundle } from "@pol/bundle-page";
 import { healthModules } from "@pol/bundle-page/health-modules";
 import { profiles } from "@pol/cli";
 import { setBootProgress } from "@pol/landing";
@@ -123,9 +123,11 @@ const bootCityPage = async (): Promise<App> => {
     return fetchCity();
   };
 
+  const usePolisUi = __POL_POLIS_BUILD__ && isPolisOrigin(location.hostname, DIRECTORY, DEV);
   const [
     { deviceModules },
     { pageModules },
+    previewLoaded,
     { CITY_KEPT },
     { bootCity },
     { accountScope, activeAccount, DEVICE_DATA, markQuietBoot, readBootAccount, readPodAnchor, writeKeyringHint },
@@ -134,6 +136,7 @@ const bootCityPage = async (): Promise<App> => {
   ] = await Promise.all([
     import("@pol/bundle-device/modules"),
     import("@pol/bundle-page/modules"),
+    __POL_POLIS_BUILD__ && usePolisUi ? import("@pol/bundle-page/preview-modules") : Promise.resolve(undefined),
     import("@pol/ui-city"),
     import("@pol/ui-city/start"),
     import("@pol/ui-identity/start"),
@@ -210,6 +213,7 @@ const bootCityPage = async (): Promise<App> => {
     const device = await boot(
       profiles.page,
       [
+        ...(usePolisUi ? [previewBundle] : []),
         {
           source: "page",
           patches: [
@@ -265,6 +269,7 @@ const bootCityPage = async (): Promise<App> => {
               }
             : {}),
           ...pageModules,
+          ...(previewLoaded ? previewLoaded.previewModules : {}),
           "@pol/app-services": () => import("@pol/app-services"),
           "@pol/app-log": () => import("@pol/app-log"),
           "@pol/app-vault": () => import("@pol/app-vault"),
