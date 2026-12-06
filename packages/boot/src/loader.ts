@@ -338,7 +338,7 @@ export class PolLoader implements SpecHost {
     if (configVal !== undefined && configVal !== null) next.config = configVal;
     for (const k of ["disabled", "inject", "intercept", "isolate"] as const) {
       const val = k in options ? options[k] : base[k];
-      if (val !== undefined && val !== null) (next as Record<string, unknown>)[k] = val;
+      if (val !== undefined && val !== null) Reflect.set(next, k, val);
     }
     const issues = validateSpecConfig(next);
     if (issues.length > 0) {
