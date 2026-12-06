@@ -183,17 +183,34 @@ export function apply(ctx: Context, config: Config): void {
     return seated;
   };
 
+  const leftAt = (did: string): number | undefined => {
+    const c = city();
+    return c === undefined ? undefined : ctx.cities.state(c).left.get(did)?.at;
+  };
+  const before = (did: string, at: number): boolean => {
+    const left = leftAt(did);
+    return left !== undefined && at <= left;
+  };
+  const claimedAt = (did: string, n: string): number => {
+    let at = Number.NEGATIVE_INFINITY;
+    for (const r of storage.existing(did)?.atPath(NAME_TYPE, n) ?? []) if (r.header.to === city()) at = Math.max(at, Number(r.header.at));
+    return at;
+  };
+  const lapsed = (did: string, n: string): boolean => before(did, claimedAt(did, n));
   const taken = (n: string): string | undefined => {
     const row = db.prepare("select did from names where name = ?").get(n);
-    return row ? String(row.did) : undefined;
+    const did = row ? String(row.did) : undefined;
+    return did === undefined || lapsed(did, n) ? undefined : did;
   };
   const tableName = (did: string): string | undefined => {
     const row = db.prepare("select name from names where did = ?").get(did);
-    return row ? String(row.name) : undefined;
+    const n = row ? String(row.name) : undefined;
+    return n === undefined || lapsed(did, n) ? undefined : n;
   };
   const reservedFor = (n: string): string | undefined => {
     const s = seats().named(n);
     if (!s) return undefined;
+    if (s.claim && before(s.claim.by, s.claim.at)) return undefined;
     if (s.claim?.assigned !== undefined) return s.released ? undefined : s.claim.by;
     if (s.claim) return tableName(s.claim.by) === undefined ? s.claim.by : undefined;
     return storage.now() <= s.until ? seatDid(s.cid) : undefined;
@@ -202,13 +219,16 @@ export function apply(ctx: Context, config: Config): void {
     const had = taken(n);
     if (had !== undefined) return had;
     const old = v02Of(n);
-    return old === undefined ? reservedFor(n) : nowOf(old);
+    if (old === undefined) return reservedFor(n);
+    const did = nowOf(old);
+    return leftAt(did) === undefined ? did : undefined;
   };
   const nameOf = (did: string): string | undefined => {
     const row = tableName(did);
     if (row !== undefined) return row;
     const old = oldIdOf(did);
     if (old !== undefined) {
+      if (leftAt(did) !== undefined) return undefined;
       for (const [n, o] of read().names) if (o === old && taken(n) === undefined) return n;
       return undefined;
     }
@@ -304,6 +324,10 @@ export function apply(ctx: Context, config: Config): void {
     if ((header.type === NAME_TYPE || header.type === SITE_TYPE || header.type === LINK_TYPE) && header.by === city()) reading = undefined;
     if ((header.type === INVITE_TYPE || header.type === ROLE_TYPE || header.type.startsWith("seat/")) && header.to === city())
       seated = undefined;
+    if (header.type === ROLE_TYPE && header.to === city()) {
+      const rows = db.prepare("select name, did from names").all();
+      for (const row of rows) if (lapsed(String(row.did), String(row.name))) release(String(row.name));
+    }
     if (header.type !== NAME_TYPE || header.to !== city() || !NAME.test(header.key)) return;
     if (header.body === null) {
       if (taken(header.key) === header.by) release(header.key);

@@ -17,6 +17,17 @@ import {
 import { compareCid, EMPTY_PATHS, entriesOf, latest, type Paths, type ProjectionSource, type Unit } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import type { CityService, ProjectionService, RecordClient } from "@pol/device";
+import {
+  cityState,
+  type Departure,
+  type GovernanceRecord,
+  INVITE_TYPE,
+  type Invitation,
+  orderChain,
+  parseInviteBody,
+  parseRoleBody,
+  ROLE_TYPE,
+} from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { VERSION } from "./version.ts";
 
@@ -53,7 +64,21 @@ const NO_CARDS: Cardbook = {
   links: NO_LINKS,
 };
 
-const NAMED_BY = ["site/card", LINK_TYPE, "garden/name"];
+const NAMED_BY = ["site/card", LINK_TYPE, "garden/name", ROLE_TYPE, INVITE_TYPE];
+
+/** When each person last left the city, from its governance records here: a handle claimed before that is let go. */
+function departures(held: readonly HeldRecord[], city: string): ReadonlyMap<string, Departure> {
+  const governance: GovernanceRecord[] = [];
+  const invitations: Invitation[] = [];
+  for (const r of held) {
+    if (r.header.to !== city) continue;
+    if (r.header.type === ROLE_TYPE) governance.push({ cid: r.cid, header: r.header, body: r.body && parseRoleBody(r.body) });
+    const hash = r.header.type === INVITE_TYPE && r.body ? parseInviteBody(r.body) : undefined;
+    if (hash) invitations.push({ cid: r.cid, header: r.header, hash });
+  }
+  if (governance.length === 0) return new Map();
+  return cityState(city, orderChain(governance).chain, invitations).left;
+}
 
 function foldCardbook(held: readonly HeldRecord[], city: string): Cardbook {
   const real = parseHeld(held, Cards, city).filter((c) => c.key === "card");
@@ -77,12 +102,14 @@ function foldCardbook(held: readonly HeldRecord[], city: string): Cardbook {
     }
   }
   const gardenNames = v02.with(Names, parseHeld(held, Names, city)).sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
+  const left = departures(held, city);
   const taken = new Map<string, string>();
   const handles = new Map<string, string>();
   for (const n of gardenNames) {
     const key = n.key.trim().toLowerCase();
     if (key === "") continue;
     const holder = v02.links.did(n.by);
+    if (n.at <= (left.get(holder)?.at ?? Number.NEGATIVE_INFINITY)) continue;
     const prev = taken.get(key);
     if (prev !== undefined && prev !== holder) continue;
     const before = handles.get(holder);
@@ -98,7 +125,7 @@ export function namesUnit(city: string): Unit<Paths<HeldRecord>, Cardbook> {
   return {
     key: "names.cards",
     reads: NAMED_BY.map((type) => ({ type })),
-    version: 2,
+    version: 3,
     localOnly: true,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
