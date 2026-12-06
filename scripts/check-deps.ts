@@ -47,6 +47,7 @@ export const KINDS = {
     "@pol/city-head",
     "@pol/city-index",
     "@pol/devdir",
+    "@pol/svc-agent",
     "@pol/svc-ai",
     "@pol/svc-art",
     "@pol/svc-config",

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PolLoader } from "@pol/boot";
 import { isVolatile } from "@pol/boot/config";
+import * as svcAgent from "@pol/svc-agent";
 import * as svcAi from "@pol/svc-ai";
 import * as svcArt from "@pol/svc-art";
 import * as svcConfig from "@pol/svc-config";
@@ -39,6 +40,23 @@ test("all 12 svc-* Config schemas wrap operational knobs in Volatile while keepi
     isVolatile(ai.timeoutMs),
     isVolatile(ai.probeMs),
   ]).toEqual([true, true, true, true, true]);
+
+  const agent = svcAgent.Config({});
+  expect([
+    isVolatile(agent.base),
+    isVolatile(agent.keyEnv),
+    isVolatile(agent.exeBase),
+    isVolatile(agent.exeTokenEnv),
+    isVolatile(agent.ironProxyUrl),
+  ]).toEqual([false, false, false, false, false]);
+  expect([
+    isVolatile(agent.enabled),
+    isVolatile(agent.who),
+    isVolatile(agent.maxSteps),
+    isVolatile(agent.running),
+    isVolatile(agent.sandboxEnabled),
+    isVolatile(agent.sandboxEgress),
+  ]).toEqual([true, true, true, true, true, true]);
 
   const art = svcArt.Config({});
   expect([isVolatile(art.base), isVolatile(art.keyEnv)]).toEqual([false, false]);
