@@ -215,7 +215,7 @@ const polCity = async (): Promise<unknown> => (await fetch(`${origin}/.well-know
 test("the operator's name for the city is signed by the city: a record a device reads and checks, and pol-city says the same", async () => {
   await setUp();
   await start({ name: "polis" });
-  await vi.waitFor(async () => expect(await polCity()).toEqual({ did: city, name: "polis", listed: true }));
+  await vi.waitFor(async () => expect(await polCity()).toEqual({ did: city, name: "polis", site: origin, listed: true }));
   expect(await namings()).toMatchObject([{ by: city, name: "polis" }]);
   expect(await nameOnDevice()).toBe("polis");
 });
@@ -229,7 +229,7 @@ test("a named city keeps its name when the config says another: the config only 
   await start({ name: "zutest" });
   await host?.ctx.get("cities")?.settled();
   expect((await namings()).map((r) => [r.by, r.name])).toEqual([[city, "polis"]]);
-  expect(await polCity()).toEqual({ did: city, name: "polis", listed: true });
+  expect(await polCity()).toEqual({ did: city, name: "polis", site: origin, listed: true });
 });
 
 async function card(who: Person, body: ValueMap, at = Date.now()): Promise<string> {
@@ -260,11 +260,11 @@ test("a coordinator changes the city's card in 大使馆: the city signs it agai
   expect(await card(ben, { name: "Ben's city" })).toBe("deny");
 
   expect(await card(ana, { name: " Zuzalu ChiangMai " })).toBe("ok");
-  await vi.waitFor(async () => expect(await polCity()).toEqual({ did: city, name: "Zuzalu ChiangMai", listed: true }));
+  await vi.waitFor(async () => expect(await polCity()).toEqual({ did: city, name: "Zuzalu ChiangMai", site: origin, listed: true }));
   expect(await nameOnDevice()).toBe("Zuzalu ChiangMai");
   expect(await card(ana, { about: "A city of builders", logo: LOGO })).toBe("ok");
   await vi.waitFor(() => expect(cardNow()).toMatchObject({ name: "Zuzalu ChiangMai", about: "A city of builders", logo: LOGO }));
-  expect(await polCity()).toEqual({ did: city, name: "Zuzalu ChiangMai", about: "A city of builders", listed: true });
+  expect(await polCity()).toEqual({ did: city, name: "Zuzalu ChiangMai", about: "A city of builders", site: origin, listed: true });
   expect(await card(ana, { logo: "" })).toBe("ok");
   await vi.waitFor(() => expect(cardNow()?.logo).toBeUndefined());
   expect(cardNow()).toMatchObject({ name: "Zuzalu ChiangMai", about: "A city of builders" });
@@ -275,11 +275,12 @@ test("a coordinator changes the city's card in 大使馆: the city signs it agai
     name: "Zuzalu ChiangMai",
     tagline: "A lasting hub",
     about: "A city of builders",
+    site: origin,
     listed: true,
   });
   expect(await card(ana, { tagline: "" })).toBe("ok");
   await vi.waitFor(() => expect(cardNow()?.tagline).toBeUndefined());
-  expect(await polCity()).toEqual({ did: city, name: "Zuzalu ChiangMai", about: "A city of builders", listed: true });
+  expect(await polCity()).toEqual({ did: city, name: "Zuzalu ChiangMai", about: "A city of builders", site: origin, listed: true });
   expect((await namings()).map((r) => r.name)).toEqual([
     "polis",
     "Zuzalu ChiangMai",
@@ -308,7 +309,7 @@ test("a card written before the one the city last took changes nothing, and one 
   await new Promise((r) => setTimeout(r, 50));
   await host?.ctx.get("cities")?.settled();
   expect(cardNow()?.name).toBe("Second");
-  expect(await polCity()).toEqual({ did: city, name: "Second", listed: true });
+  expect(await polCity()).toEqual({ did: city, name: "Second", site: origin, listed: true });
 });
 
 test("starting again with the same name signs nothing; with no name in the config, the signed name stands", async () => {
@@ -323,14 +324,14 @@ test("starting again with the same name signs nothing; with no name in the confi
   await host?.dispose();
 
   await start({});
-  expect(await polCity()).toEqual({ did: city, name: "polis", listed: true });
+  expect(await polCity()).toEqual({ did: city, name: "polis", site: origin, listed: true });
   expect(await namings()).toHaveLength(1);
 });
 
 test("a city no one named has no name record, and pol-city says so", async () => {
   await setUp();
   await start({});
-  expect(await polCity()).toEqual({ did: city, name: "", listed: true });
+  expect(await polCity()).toEqual({ did: city, name: "", site: origin, listed: true });
   expect(await namings()).toEqual([]);
   expect(await nameOnDevice()).toBeUndefined();
 });
@@ -371,17 +372,21 @@ test("a coordinator takes the city off the public list and puts it back: the car
   await ana.publish();
   await join_(ana);
   await vi.waitFor(() => expect(hasRole(state(), ana.did, "coordinator")).toBe(true));
-  expect(await polCity()).toEqual({ did: city, name: "polis", listed: true });
+  expect(await polCity()).toEqual({ did: city, name: "polis", site: origin, listed: true });
 
   expect(await card(ana, { listed: false })).toBe("ok");
-  await vi.waitFor(async () => expect(await polCity()).toEqual({ did: city, name: "polis", listed: false }));
+  await vi.waitFor(async () => expect(await polCity()).toEqual({ did: city, name: "polis", site: origin, listed: false }));
   expect(cardNow()).toMatchObject({ name: "polis", listed: false });
   expect((await namings()).at(-1)?.body).toMatchObject({ name: "polis", listed: false });
   expect(await card(ana, { about: "A city of builders" })).toBe("ok");
-  await vi.waitFor(async () => expect(await polCity()).toEqual({ did: city, name: "polis", about: "A city of builders", listed: false }));
+  await vi.waitFor(async () =>
+    expect(await polCity()).toEqual({ did: city, name: "polis", about: "A city of builders", site: origin, listed: false }),
+  );
 
   expect(await card(ana, { listed: true })).toBe("ok");
-  await vi.waitFor(async () => expect(await polCity()).toEqual({ did: city, name: "polis", about: "A city of builders", listed: true }));
+  await vi.waitFor(async () =>
+    expect(await polCity()).toEqual({ did: city, name: "polis", about: "A city of builders", site: origin, listed: true }),
+  );
   expect(cardNow()?.listed).toBeUndefined();
   expect((await namings()).at(-1)?.body).not.toHaveProperty("listed");
 
@@ -389,7 +394,7 @@ test("a coordinator takes the city off the public list and puts it back: the car
   await host?.ctx.get("cities")?.settled();
   await new Promise((r) => setTimeout(r, 50));
   await host?.ctx.get("cities")?.settled();
-  expect(await polCity()).toEqual({ did: city, name: "polis", about: "A city of builders", listed: true });
+  expect(await polCity()).toEqual({ did: city, name: "polis", about: "A city of builders", site: origin, listed: true });
 });
 
 async function send(who: Person, type: string, body: ValueMap, key = `r${n++}`): Promise<{ word: string; again: () => Promise<string> }> {
@@ -420,7 +425,7 @@ test("a closed city's host keeps nothing new written to it but the city's own, a
   expect(await card(ana, { closed: true })).toBe("ok");
   await vi.waitFor(() => expect(cardNow()?.closed).toBeTypeOf("number"));
   const closed = cardNow()?.closed as number;
-  expect(await polCity()).toEqual({ did: city, name: "polis", listed: true, closed });
+  expect(await polCity()).toEqual({ did: city, name: "polis", site: origin, listed: true, closed });
 
   expect((await send(ben, "pol/note", { text: "after" })).word).toBe("deny");
   expect((await join_(ben)).word).toBe("deny");
@@ -441,7 +446,7 @@ test("a closed city's host keeps nothing new written to it but the city's own, a
   expect(await card(ana, { closed: false, about: "Open again" })).toBe("ok");
   await vi.waitFor(() => expect(cardNow()).toMatchObject({ name: "polis", about: "Open again" }));
   expect(cardNow()).not.toHaveProperty("closed");
-  expect(await polCity()).toEqual({ did: city, name: "polis", about: "Open again", listed: true });
+  expect(await polCity()).toEqual({ did: city, name: "polis", about: "Open again", site: origin, listed: true });
   expect((await send(ben, "pol/note", { text: "again" })).word).toBe("ok");
 });
 

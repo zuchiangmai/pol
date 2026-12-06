@@ -73,7 +73,7 @@ test("editing a page's title reaches the model, and publishing goes through the 
   await vi.waitFor(() => expect(asked).toContainEqual(["publish"]));
   await vi.waitFor(() => expect(sheet().querySelector(".ui-sheet-title")?.textContent).toBe("已发布"));
   expect(sheet().querySelector(".dr-url-text")?.textContent).toBe("localhost:3000/@ada");
-  expect(sheet().querySelector('a[href="/@ada"]')).not.toBeNull();
+  expect(sheet().querySelector('a[href="http://localhost:3000/@ada"]')).not.toBeNull();
 });
 
 test("with no name in the city, the calling-card sheet waits for a valid free @name, claims it, then publishes", async () => {

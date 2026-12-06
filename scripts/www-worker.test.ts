@@ -18,6 +18,20 @@ test("www has its own server: /sw.js is the worker file, answered not redirected
   expect(conf).toContain("return 302 https://__DOMAIN__/@$pol_name;");
 });
 
+test("production nginx serves zuchiangmai.com and loopback directly while redirecting /@* on legacy hosts to zuchiangmai.com", () => {
+  const conf = readFileSync(join(DIR, "nginx.conf"), "utf8");
+  const split = conf.indexOf("listen 8000 default_server;");
+  expect(split).toBeGreaterThan(0);
+  const primary = conf.slice(0, split);
+  const fallback = conf.slice(split);
+  expect(primary).toContain("server_name zuchiangmai.com 127.0.0.1 localhost;");
+  expect(primary).not.toContain("return 301");
+  expect(fallback).toContain("server_name _;");
+  expect(fallback).toContain("location ^~ /@ {");
+  expect(fallback).toContain("return 301 https://zuchiangmai.com$request_uri;");
+  expect(fallback).toContain("include /srv/pol/deploy/zuchiangmai.com/locations.inc;");
+});
+
 test("the worker drops V0.2's release caches only, takes the pages, removes itself, then loads each page again", async () => {
   const steps: string[] = [];
   const handlers = new Map<string, (event: { waitUntil: (p: Promise<unknown>) => void }) => void>();

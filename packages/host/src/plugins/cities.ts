@@ -90,16 +90,27 @@ export { CARD_ASK_TYPE, CARD_LIMITS, type CardBody, type CardChange, CITY_CARD_K
 
 /**
  * What pol-city answers: the city this host runs, the name the city last signed ("" when it has signed none), its
- * tagline and description when the card has them, whether it is on the public list (false only when the card
- * says so), and when it was closed, while it is (zumind 0184).
+ * tagline and description when the card has them, its canonical site origin when `endpoint` is configured, whether it
+ * is on the public list (false only when the card says so), and when it was closed, while it is (zumind 0184).
  */
 export interface CityCard {
   readonly did: string;
   readonly name: string;
   readonly tagline?: string;
   readonly about?: string;
+  readonly site?: string;
   readonly listed: boolean;
   readonly closed?: number;
+}
+
+function originOf(endpoint: string | undefined): string | undefined {
+  if (endpoint === undefined) return undefined;
+  try {
+    const { origin } = new URL(endpoint);
+    return origin === "null" ? undefined : origin;
+  } catch {
+    return undefined;
+  }
 }
 
 interface CityKeys {
@@ -182,11 +193,13 @@ export default class CitiesService extends Service {
         methods: ["GET"],
         handle: async () => {
           const card = this.card();
+          const site = originOf(this.config.endpoint);
           const answer: CityCard = {
             did: keys.did,
             name: card?.name ?? "",
             ...(card?.tagline !== undefined ? { tagline: card.tagline } : {}),
             ...(card?.about !== undefined ? { about: card.about } : {}),
+            ...(site !== undefined ? { site } : {}),
             listed: card?.listed !== false,
             ...(card?.closed !== undefined ? { closed: card.closed } : {}),
           };

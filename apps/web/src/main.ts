@@ -150,10 +150,26 @@ const bootCityPage = async (): Promise<App> => {
     }
   };
 
+  const rememberSite = (site: unknown): void => {
+    if (typeof site !== "string" || !/^https?:\/\/[^/?#\s]+$/.test(site)) return;
+    try {
+      storage?.setItem("sibian:site", JSON.stringify({ at: HOST, canonical: site, aliases: [] }));
+    } catch {}
+  };
+
   const keepAsked = (asked: Named, started: Named): void => {
     try {
-      storage?.setItem(CITY_KEPT, JSON.stringify({ did: asked.did, name: asked.name, about: asked.about }));
+      storage?.setItem(
+        CITY_KEPT,
+        JSON.stringify({
+          did: asked.did,
+          name: asked.name,
+          about: asked.about,
+          ...(typeof asked.site === "string" ? { site: asked.site } : {}),
+        }),
+      );
     } catch {}
+    rememberSite(asked.site);
     if (asked.did !== started.did) {
       markQuietBoot();
       location.reload();
@@ -175,6 +191,7 @@ const bootCityPage = async (): Promise<App> => {
           return activeAccount({ storage, kv: bootKeyring });
         });
     const [{ running }, account] = await Promise.all([cityPromise, accountPromise]);
+    rememberSite(running.site);
     const ownCity = running.did;
     const shown = await shownCity(location.pathname, ownCity, {
       directory: DIRECTORY,
