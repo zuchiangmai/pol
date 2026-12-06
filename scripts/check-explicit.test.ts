@@ -9,6 +9,7 @@ import {
   exportedUnitNames,
   exportedValueNames,
   findMarketAmbientAccess,
+  findRequiredSvcInject,
   hasDomainWatch,
   hasProjectionSettledCall,
   isUnitCheckedInTests,
@@ -291,5 +292,35 @@ describe("check ratchet and plugin gates", () => {
     expect(ambient[0]).toContain("market/demo/src/index.ts:");
     expect(ambient[0]).toContain("Fix: inject capabilities via ctx");
     expect(problems.some((p) => p.includes("src/client/page.tsx"))).toBe(false);
+  });
+
+  test("enforces optional-svc-inject on market/*/src/index.ts while allowing inject.optional", () => {
+    expect(findRequiredSvcInject('export const inject = [...PAGE_SERVICES, "svc.ai"] as const;').map((h) => h.service)).toEqual(["svc.ai"]);
+    expect(
+      findRequiredSvcInject('export const inject = { required: ["store", "svc.link"], optional: ["svc.ai"] } as const;').map(
+        (h) => h.service,
+      ),
+    ).toEqual(["svc.link"]);
+    expect(findRequiredSvcInject('export const inject = { required: PAGE_SERVICES, optional: ["svc.ai", "svc.stt"] } as const;')).toEqual(
+      [],
+    );
+    expect(findRequiredSvcInject('export const inject = { "svc.ai": { required: false } } as const;')).toEqual([]);
+    expect(findRequiredSvcInject('export const inject = { "svc.ai": { required: true } } as const;').map((h) => h.service)).toEqual([
+      "svc.ai",
+    ]);
+
+    const root = fixture(
+      {
+        "market/demo/package.json": JSON.stringify({ name: "@pol-market/demo" }),
+        "market/demo/src/index.ts": `
+          export const name = "demo";
+          export const inject = ["store", "svc.ai"] as const;
+          export function apply() {}
+        `,
+      },
+      [],
+    );
+    const problems = check(root, []);
+    expect(problems.some((p) => p.startsWith("[optional-svc-inject]") && p.includes("svc.ai"))).toBe(true);
   });
 });
