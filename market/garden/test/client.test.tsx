@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
 import * as residents from "@pol/garden/client";
@@ -164,6 +166,31 @@ test("direct visit to /@ada shows pure personal page with zero city chrome; ente
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-stroll")).not.toBeNull(), { timeout: 5000 });
   expect(frame.box.querySelector(".dr-corner")).toBeNull();
   expect(frame.box.querySelector('.dr-stroll a[href="/"]')).not.toBeNull();
+});
+
+test("visitor page scrolls inside .ui-root even with dsh's [data-slot=garden.reader] wrapper", async () => {
+  history.replaceState(null, "", "/");
+  const style = document.createElement("style");
+  style.textContent = readFileSync(resolve(import.meta.dirname, "../src/client/read.css"), "utf8");
+  document.head.append(style);
+  try {
+    const { model } = modelOf();
+    const { frame } = await up(model);
+    act(() => root?.layout.go("/@ada"));
+    await vi.waitFor(() => expect(frame.box.querySelector(".dr-read-page.dr-read-frame")).not.toBeNull(), {
+      timeout: 5000,
+    });
+    const page = frame.box.querySelector(".dr-read-page.dr-read-frame");
+    expect(page).not.toBeNull();
+    expect(page?.closest(".ui-root")).not.toBeNull();
+    expect(page?.parentElement?.getAttribute("data-slot")).toBe("garden.reader");
+    const computed = getComputedStyle(page as Element);
+    expect(computed.overflowY).toBe("auto");
+    expect(computed.height).toBe("100%");
+    expect(computed.minHeight).toMatch(/^0(px)?$/);
+  } finally {
+    style.remove();
+  }
 });
 
 test("a person's page by their DID (档案馆's 你的花园) leads to their garden by its name, in place of that address", async () => {
