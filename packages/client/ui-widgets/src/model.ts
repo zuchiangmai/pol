@@ -80,7 +80,7 @@ export interface DeskPlaces {
   "desk.edit": { kind: "list"; scope: "root"; owner: DeskEditOwner };
 }
 
-declare module "../../../ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
+declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface SlotMap {
     "desk.widget": { kind: "list"; scope: "root"; owner: DeskWidgetOwner };
     "desk.edit": { kind: "list"; scope: "root"; owner: DeskEditOwner };

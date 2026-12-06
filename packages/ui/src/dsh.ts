@@ -11,15 +11,9 @@ import type {
   SlotFactoryMap,
   SlotMap,
 } from "@deepseek-ai/dsh-client-ui-slots";
-import * as slots from "@deepseek-ai/dsh-client-ui-slots";
 import type { CardAvatar } from "@pol/app-kit";
 import type { Source } from "@pol/app-kit/source";
-import * as cordis from "cordis";
 import type { ReactNode } from "react";
-import * as react from "react";
-import * as jsxRuntime from "react/jsx-runtime";
-import * as reactDom from "react-dom";
-import * as reactDomClient from "react-dom/client";
 import type { ShellFactories, ShellKit } from "./index.ts";
 
 export type { SlotRegistry, UiRendererService as UiRenderer } from "@deepseek-ai/dsh-client-ui-renderer/client";
@@ -154,95 +148,31 @@ export type RenderSlotOf<S extends keyof SlotMap & string> = PropsRenderSlots<S>
  */
 export type RenderSlot = (name: string, owner?: object, options?: { entryKey?: string; fallback?: ReactNode }) => ReactNode;
 
-interface Registration {
-  readonly id: string;
-  factory(require: (specifier: string) => unknown): unknown;
-}
-
-const given: Readonly<Record<string, unknown>> = {
-  react,
-  "react-dom": reactDom,
-  "react-dom/client": reactDomClient,
-  "react/jsx-runtime": jsxRuntime,
-  "@deepseek-ai/dsh-client-ui-slots": slots,
-  "@deepseek-ai/cordis": cordis,
-};
-
-type Table = { __ModuleLoader__?: { load(registration: Registration): void } };
 type BuiltinProcess = {
   getBuiltinModule?: (id: string) => { createRequire?: (url: string) => (specifier: string) => unknown } | undefined;
 };
 let resolvedRenderer: typeof Client | undefined;
 let pendingRenderer: Promise<typeof Client> | undefined;
 
-function buildRenderer(taken: Registration | undefined): typeof Client {
-  if (!taken) throw new Error("dsh's renderer did not register itself");
-  const built = taken.factory((specifier) => {
-    if (Object.hasOwn(given, specifier)) return given[specifier];
-    throw new Error(`dsh's renderer asked for ${specifier}, which pol does not give it`);
-  }) as typeof Client;
-  resolvedRenderer = built;
-  return built;
-}
-
-function captureTables(): { readonly tables: Table[]; readonly before: (Table["__ModuleLoader__"] | undefined)[] } {
-  const tables = [...new Set([globalThis as Table, (globalThis as { window?: Table }).window ?? (globalThis as Table)])];
-  const before = tables.map((table) => table.__ModuleLoader__);
-  return { tables, before };
-}
-
-function restoreTables(tables: readonly Table[], before: readonly (Table["__ModuleLoader__"] | undefined)[]): void {
-  tables.forEach((table, i) => {
-    const was = before[i];
-    if (was === undefined) delete table.__ModuleLoader__;
-    else table.__ModuleLoader__ = was;
-  });
-}
-
 export function peekRenderer(): typeof Client | undefined {
   if (resolvedRenderer) return resolvedRenderer;
   const proc = (globalThis as { process?: BuiltinProcess }).process;
   const makeRequire = typeof proc?.getBuiltinModule === "function" ? proc.getBuiltinModule("node:module")?.createRequire : undefined;
   if (typeof makeRequire !== "function") return undefined;
-  const req = makeRequire(import.meta.url);
-  const { tables, before } = captureTables();
-  let taken: Registration | undefined;
-  const stand = {
-    load(registration: Registration): void {
-      taken = registration;
-    },
-  };
-  for (const table of tables) table.__ModuleLoader__ = stand;
-  try {
-    req("@deepseek-ai/dsh-client-ui-renderer/client");
-  } finally {
-    restoreTables(tables, before);
-  }
-  return buildRenderer(taken);
+  resolvedRenderer = makeRequire(import.meta.url)("@deepseek-ai/dsh-client-ui-renderer/client") as typeof Client;
+  return resolvedRenderer;
 }
 
 export function loadRenderer(): Promise<typeof Client> {
   if (resolvedRenderer) return Promise.resolve(resolvedRenderer);
-  if (!pendingRenderer) {
-    pendingRenderer = (async () => {
-      const { tables, before } = captureTables();
-      let taken: Registration | undefined;
-      const stand = {
-        load(registration: Registration): void {
-          taken = registration;
-        },
-      };
-      for (const table of tables) table.__ModuleLoader__ = stand;
-      try {
-        await import("@deepseek-ai/dsh-client-ui-renderer/client");
-      } finally {
-        restoreTables(tables, before);
-      }
-      return buildRenderer(taken);
-    })().catch((err: unknown) => {
+  pendingRenderer ??= import("@deepseek-ai/dsh-client-ui-renderer/client")
+    .then((loaded) => {
+      resolvedRenderer = loaded;
+      return loaded;
+    })
+    .catch((err: unknown) => {
       pendingRenderer = undefined;
       throw err;
     });
-  }
   return pendingRenderer;
 }

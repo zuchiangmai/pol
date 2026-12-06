@@ -94,7 +94,7 @@ export interface EventsPlaces {
 /** The names of the places 活动 leaves. */
 export type EventsPlace = keyof EventsPlaces;
 
-declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
+declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface SlotMap {
     "events.strip": { kind: "list"; scope: "root"; owner: EventsPlaces["events.strip"] };
     "events.next": { kind: "list"; scope: "root"; owner: EventsPlaces["events.next"] };

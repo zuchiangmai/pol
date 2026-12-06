@@ -498,7 +498,7 @@ export const TRANSCRIPT_FAILED_BEFORE: Readonly<Record<string, string>> = {
   "转写任务已过期，请点击重试": TRANSCRIPT_FAILED.expired,
 };
 
-declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
+declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface SlotMap {
     "podcast.host": { kind: "list"; scope: "root"; owner: PodcastHostSlotOwner };
   }

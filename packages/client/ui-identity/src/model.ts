@@ -4,7 +4,7 @@ interface IdentityCardOwner {
   readonly did: string;
 }
 
-declare module "../../../ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
+declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface SlotMap {
     "app-hall.card": { kind: "list"; scope: "root"; owner: IdentityCardOwner };
   }

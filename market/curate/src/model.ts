@@ -23,7 +23,7 @@ interface CuratePlaces {
 
 export type CuratePlace = keyof CuratePlaces;
 
-declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
+declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface SlotMap {
     "curate.review": { kind: "list"; scope: "root"; owner: CuratePlaces["curate.review"] };
     "curate.row": { kind: "list"; scope: "root"; owner: CuratePlaces["curate.row"] };

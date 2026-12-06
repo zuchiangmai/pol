@@ -1,6 +1,6 @@
+import type { SlotMap } from "@deepseek-ai/dsh-client-ui-slots";
 import type { DutyItem as ContractDuty } from "@pol/contract/duty";
 import { describe, expect, expectTypeOf, test } from "vitest";
-import type { SlotMap } from "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js";
 import type {
   ActionError,
   ActionErrorCode,

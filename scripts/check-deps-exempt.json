@@ -1,14 +1,1 @@
-[
-  {
-    "from": "@pol/ui",
-    "to": "immer",
-    "rule": "unused",
-    "why": "长期例外：dsh 的 dsh-client-store 用它，自己的 package.json 没写，由带 dsh 进来的 @pol/ui 写"
-  },
-  {
-    "from": "@pol/ui",
-    "to": "zustand",
-    "rule": "unused",
-    "why": "长期例外：dsh 的 dsh-client-store 用它，自己的 package.json 没写，由带 dsh 进来的 @pol/ui 写"
-  }
-]
+[]
