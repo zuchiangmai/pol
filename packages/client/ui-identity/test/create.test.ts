@@ -204,3 +204,20 @@ test("when the directory stores genesis but the response drops, retrying make re
   expect(rig.held()?.did).toBe([...storedLogs.keys()][0]);
   expect(rig.written.map((w) => w.key)).toEqual(["vis01"]);
 });
+
+test("prepareDraft pre-computes deterministic DID and recovery key locally and make reuses the exact same identity", async () => {
+  vi.stubGlobal("fetch", async () => new Response("", { status: 200 }));
+  const { model, held, person } = device();
+  const draft1 = await model.prepareDraft("ray");
+  const draft2 = await model.prepareDraft("ray");
+  expect(draft1).toEqual(draft2);
+  expect(draft1.did.startsWith("did:zu:")).toBe(true);
+  expect(draft1.recoveryKey.startsWith("p256:")).toBe(true);
+  expect(held()).toBeUndefined();
+
+  await model.make("ray");
+  expect(held()?.did).toBe(draft1.did);
+  expect(person.recoveryKey()).toBe(draft1.recoveryKey);
+  expect(await person.confirm(draft1.recoveryKey)).toBe("saved");
+  expect(person.person.getSnapshot()?.recovery).toBe("kept");
+});

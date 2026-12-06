@@ -1,0 +1,55 @@
+.gd-invite-pill {
+  position: fixed;
+  right: 24px;
+  bottom: max(20px, calc(12px + env(safe-area-inset-bottom, 0px)));
+  z-index: 45;
+  min-height: 48px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-ink);
+  box-shadow: var(--ui-shadow-1);
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  font: inherit;
+  text-decoration: none;
+}
+
+.gd-invite-url {
+  font-family: var(--ui-font-mono);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ui-ink);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gd-invite-cta {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--ui-accent);
+  color: var(--ui-on-accent);
+  font-size: 13.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .gd-invite-pill {
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 28px);
+  }
+  .gd-invite-url {
+    max-width: 155px;
+  }
+}

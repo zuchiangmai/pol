@@ -47,6 +47,14 @@ export interface Wanted {
   readonly n: number;
 }
 
+export interface HeldVisaInvite {
+  readonly city: string;
+  readonly cityName: string;
+  readonly handle: string;
+  readonly cardName: string;
+  readonly inviter: string;
+}
+
 export interface Met {
   readonly who: string;
   readonly name: string;
@@ -66,6 +74,7 @@ export interface PassportModel {
   readonly sources: {
     readonly booklet: Source<Booklet>;
     readonly wanted: Source<Wanted | null>;
+    readonly held: Source<HeldVisaInvite | null>;
   };
   code(city: string | undefined): Promise<string>;
   claim(city: string, keep?: boolean): Promise<void>;

@@ -1,4 +1,4 @@
-import { cell } from "@pol/app-kit/source";
+import { cell, type Source } from "@pol/app-kit/source";
 import { domain } from "@pol/locale/words";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
@@ -23,8 +23,51 @@ export function apply(ctx: Context): void {
   ctx.effect(() => ctx.slots.subscribe("garden.reader", readersNow), "garden.readers");
   readersNow();
 
+  const tPassport = domain("pol-passport");
+  const reserved = cell<{ readonly handle: string; readonly host: string; readonly label: string } | null>(null);
+  const readHost = (): string => (typeof location === "undefined" ? "zuzalu" : location.host || "zuzalu");
+  const bindPassportHeld = (): (() => void) | undefined => {
+    const model = (ctx as { get(k: string): unknown }).get("model.passport") as
+      | { readonly sources?: { readonly held?: Source<{ readonly handle: string } | null> } }
+      | undefined;
+    const held = model?.sources?.held;
+    if (!held) return undefined;
+    const syncHeld = (): void => {
+      const snap = held.getSnapshot();
+      reserved.set(
+        snap
+          ? {
+              handle: snap.handle.toLowerCase(),
+              host: readHost(),
+              label: tPassport("Accept Invite"),
+            }
+          : null,
+      );
+    };
+    syncHeld();
+    return held.subscribe(syncHeld);
+  };
+  ctx.effect(() => {
+    let stop = bindPassportHeld();
+    const offSvc = ctx.on("internal/service", (svc) => {
+      if (svc === "model.passport") {
+        stop?.();
+        stop = bindPassportHeld();
+      }
+    });
+    const offLoc = ctx.on("locale/change", () => {
+      stop?.();
+      stop = bindPassportHeld();
+    });
+    return () => {
+      offSvc();
+      offLoc();
+      stop?.();
+    };
+  }, "garden.reserved-invite");
+
   const face: PersonFace = {
-    hooks: { words, readers },
+    hooks: { words, readers, reserved },
     backLabel: () => tOs("Back to Home"),
     none: (name) => noGarden(name, tOs("Couldn’t find this garden."), { label: tOs("Back to Home"), go: () => ctx.layout.go("/") }),
     report: (err) => ctx.logger("garden").warn(err),

@@ -36,6 +36,7 @@ import {
   waitForSealed,
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import { sheetImage } from "./client/sheet.ts";
 import { CARD_TYPE, type CreateModel, cleanNickname, createModel, unlockWith } from "./create.ts";
 import { claimHandle } from "./handle.ts";
 import { type Held, type Keys, keysHere } from "./keys.ts";
@@ -44,6 +45,7 @@ import type { IdentityConfig } from "./model.ts";
 import { type PersonModel, personModel } from "./person.ts";
 import { type ProfileModel, profileModel } from "./profile.ts";
 import { type RecoverModel, recoverModel } from "./recover.ts";
+import { readSheet } from "./recovery.ts";
 import {
   type ExportedHeld,
   type ListenMessages,
@@ -66,6 +68,7 @@ import {
 import { VERSION } from "./version.ts";
 import { lendRecoveryKey, upgradeSteps } from "./wire.ts";
 
+export type { PreparedDraft } from "./create.ts";
 export type { Held } from "./keys.ts";
 export { normalizeLoginCode } from "./link.ts";
 export type { AccountItem, Asked, IdentityConfig, LoginRefusal, Person, SameLogin, VerifiedCity } from "./model.ts";
@@ -846,6 +849,59 @@ export class UiIdentityService extends Service {
 
   signup(): void {
     this.ctx.layout.go("/new");
+  }
+
+  async makePreparedCard(
+    draft: { readonly did: string; readonly recoveryKey: string },
+    handle?: string,
+  ): Promise<{ readonly blob: Blob; readonly fileName: string }> {
+    const site = this.config.host ? new URL(this.config.host).host : "zuzalu";
+    const cityLabel = (
+      (this.ctx.get("uiCity") as { city?: Source<{ name?: string }> } | undefined)?.city?.getSnapshot().name || site
+    ).trim();
+    const tKernel = domain("kernel");
+    const blob = await sheetImage({
+      city: cityLabel,
+      site,
+      name: handle ? `@${handle.replace(/^@/, "")}` : null,
+      did: draft.did,
+      key: draft.recoveryKey,
+      date: new Date(),
+      words: {
+        title: tId("Recovery sheet"),
+        account: tId("Account"),
+        key: tKernel("Recovery key"),
+        warning: tId("Use it to get your identity back on a new device. Anyone who has it can use your identity. Never send it to anyone."),
+      },
+    });
+    const cleanHandle = handle?.replace(/^@/, "").trim();
+    const fileName = `${tId("Recovery sheet")}-${cityLabel}-${cleanHandle || draft.did.slice(-6)}.png`;
+    return { blob, fileName };
+  }
+
+  async claimWithNewPassport(name: string, recoveryKey: string, nickname?: string): Promise<string> {
+    await this.create.make(name, undefined, false, nickname);
+    await this.person.confirm(recoveryKey);
+    return this.person.person.getSnapshot()?.did ?? (await this.load())?.did ?? "";
+  }
+
+  async signInWithKey(account: string, key: string): Promise<string> {
+    const tKernel = domain("kernel");
+    const wrong = this.recover.check(account, key);
+    if (wrong === "no-key") throw new Error(tKernel("Enter your recovery key."));
+    if (wrong === "bad-key") throw new Error(tKernel("One character in the recovery key is wrong. Check it."));
+    if (wrong === "no-account") throw new Error(tKernel("Enter the account."));
+    await this.recover.recover(account, key);
+    return (await this.load())?.did ?? "";
+  }
+
+  async signInWithSheet(file: Blob): Promise<string> {
+    const { readImage } = await import("@pol/qr");
+    const raw = await readImage(file).catch(() => undefined);
+    const parsed = raw ? readSheet(raw) : undefined;
+    if (!parsed) throw new Error(tId("Couldn’t find a recovery sheet QR code in this image."));
+    await this.recover.recover(parsed.did, parsed.key);
+    return parsed.did;
   }
 
   openMe(): void {

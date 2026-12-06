@@ -44,7 +44,7 @@ interface ReadProps {
   readonly replace?: (address: string) => void;
   readonly go?: (path: string) => void;
   readonly up?: (fallback?: string) => void;
-  readonly renderSlot?: RenderSlotOf<"garden.card"> | (() => ReactNode);
+  readonly renderSlot?: RenderSlotOf<"garden.card"> | (() => ReactNode) | object;
   readonly t: T;
 }
 
@@ -408,7 +408,7 @@ function Site({
     mimeOf: (cid) => site.files[`/media/${cid}`]?.mime ?? "application/octet-stream",
     t,
   };
-  const cardBar = (renderSlot as RenderSlotOf<"garden.card"> | undefined)?.("garden.card", { did: site.by });
+  const cardBar = typeof renderSlot === "function" ? (renderSlot as RenderSlotOf<"garden.card">)("garden.card", { did: site.by }) : null;
   return (
     <div className="dr-read-page dr-read-frame" {...styleProps(site.style)}>
       <div className="dr-read">

@@ -21,6 +21,12 @@ import { type WhoGardenFace, WhoGardenHosted, WhoGardenPage } from "./who.tsx";
 
 export const inject = ["slots", "model.garden"];
 
+declare module "@deepseek-ai/dsh-client-ui-slots" {
+  interface SlotMap {
+    "passport.garden": { kind: "list"; scope: "root"; owner: { readonly sub: string } };
+  }
+}
+
 const BIG = { max: 2000, bytes: 800000 };
 const MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm"]);
 const FILE_MAX = 50 * 1048576;
@@ -473,6 +479,18 @@ export function apply(ctx: Context): void {
         order: 0,
         locale: "garden",
         children: { "garden.card": { kind: "list", scope: "root" } },
+        inject: () => read,
+      },
+      ReadPage,
+    ),
+  );
+  ctx.slots.inject("passport.garden", () =>
+    ctx.slots.register(
+      {
+        name: "passport.garden",
+        id: "garden",
+        order: 0,
+        locale: "garden",
         inject: () => read,
       },
       ReadPage,

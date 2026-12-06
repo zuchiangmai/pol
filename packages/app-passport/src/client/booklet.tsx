@@ -1,11 +1,12 @@
-import type { MainProps, Source } from "@pol/ui";
+import type { EntryProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Booklet, Met, PassportModel, VisaPage, Wanted } from "../model.ts";
+import type { Booklet, HeldVisaInvite, Met, PassportModel, VisaPage, Wanted } from "../model.ts";
 import { type Book, createBook } from "./book.ts";
+import { type InvitationBrowser, type InvitationIdentity, InvitationView } from "./invitation.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./passport.css";
 
@@ -16,7 +17,7 @@ import { CodeSheet, Contents, MetSheet, type PassportWords, ScanSheet } from "./
 const DAY = 86_400_000;
 const WIDE = 760;
 
-export interface PassportBrowser {
+export interface PassportBrowser extends InvitationBrowser {
   readonly measure: (box: HTMLElement, fit: (width: number, height: number) => void) => () => void;
   readonly arrows: (turn: (key: "ArrowLeft" | "ArrowRight", from: Element | null) => void) => () => void;
   readonly sideways: (row: HTMLElement) => () => void;
@@ -25,8 +26,12 @@ export interface PassportBrowser {
   readonly lens: (box: HTMLElement, onCode: (code: string) => void) => () => void;
 }
 
-export interface PassportFace extends PassportBrowser {
-  readonly hooks: { readonly booklet: Source<Booklet>; readonly wanted: Source<Wanted | null> };
+export interface PassportFace extends PassportBrowser, InvitationIdentity {
+  readonly hooks: {
+    readonly booklet: Source<Booklet>;
+    readonly wanted: Source<Wanted | null>;
+    readonly held: Source<HeldVisaInvite | null>;
+  };
   readonly words: PassportWords;
   readonly code: PassportModel["code"];
   readonly claim: PassportModel["claim"];
@@ -37,7 +42,7 @@ export interface PassportFace extends PassportBrowser {
   readonly giveCode?: (code: string) => boolean;
 }
 
-export type PassportProps = MainProps<PassportFace, "pol-passport">;
+export type PassportProps = EntryProps<"main", PassportFace, "passport.garden", "pol-passport">;
 type T = PassportProps["t"];
 
 const SCAN = (
@@ -84,7 +89,9 @@ export function PassportPage({
   sub,
   useBooklet,
   useWanted,
+  useHeld,
   usePanelInfo,
+  renderSlot,
   renderFactorySlot,
   go,
   words,
@@ -95,18 +102,33 @@ export function PassportPage({
   take,
   turned,
   giveCode,
+  prepareDraft,
+  makePreparedCard,
+  claimWithNewPassport,
+  signInWithKey,
+  signInWithSheet,
+  enterCity,
+  bootedDid,
+  readCityError,
   measure,
   arrows,
   sideways,
   calm,
   embedded,
   lens,
+  mountIsland,
+  copyText,
+  downloadBlob,
+  originHost,
+  measureRect,
+  animateFromRect,
   t,
 }: PassportProps): ReactNode {
   const holder = useBooklet((b) => b.holder);
   const cities = useBooklet((b) => b.pages);
   const past = useBooklet((b) => b.now);
   const wanted = useWanted((w) => w);
+  const held = useHeld((h) => h);
   const inApp = embedded?.() === true;
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
   const bookEl = useRef<HTMLDivElement>(null);
@@ -230,7 +252,14 @@ export function PassportPage({
     return measure(frame, (width, height) => setPageW(width >= WIDE ? widePage(width, height) : undefined));
   }, [frame, measure]);
 
+  const panelPath = usePanelInfo((info) => info.path);
+  const panelSearch = usePanelInfo((info) => info.search);
+  const panelFrom = usePanelInfo((info) => info.from);
+  const isWelcome = panelPath === "/passport/welcome";
+  const isSubPage = sub !== "" || panelPath.startsWith("/passport/");
+
   useLayoutEffect(() => {
+    if (isWelcome) return;
     const el = bookEl.current;
     if (!el) return;
     const open = (): void => {
@@ -258,7 +287,7 @@ export function PassportPage({
       made.destroy();
       book.current = undefined;
     };
-  }, [wide]);
+  }, [wide, isWelcome]);
 
   const order = pages.map((p) => p.key).join("\n");
   const drawn = useRef(order);
@@ -315,9 +344,6 @@ export function PassportPage({
   }, [wide, arrows]);
 
   const shownCity = shown?.city === undefined ? undefined : cities.find((c) => c.city === shown.city);
-  const panelPath = usePanelInfo((info) => info.path);
-  const panelFrom = usePanelInfo((info) => info.from);
-  const isSubPage = sub !== "" || panelPath.startsWith("/passport/");
   const passportTitle = words.passport("Passport");
   const scanAction = (
     <button type="button" className="pf-ic" aria-label={words.passport("Scan")} onClick={openScan}>
@@ -354,154 +380,191 @@ export function PassportPage({
   const line = renderFactorySlot("city.line", {});
 
   return (
-    <div className={`ppf${wide ? " pf-wide" : ""}`} ref={setFrame} style={wide ? ({ "--pf-W": `${pageW}px` } as CSSProperties) : undefined}>
+    <div
+      className={`ppf${wide ? " pf-wide" : ""}${isWelcome ? " pf-inv-mode" : ""}`}
+      ref={setFrame}
+      style={wide ? ({ "--pf-W": `${pageW}px` } as CSSProperties) : undefined}
+    >
       {bar}
       {line}
-      <div className="pf-mid">
-        {wide ? (
-          <button
-            type="button"
-            className="pf-nav"
-            aria-label={t("Previous Page")}
-            disabled={at <= 0}
-            onClick={() => book.current?.go(book.current.turned() - 1)}
-            onPointerEnter={() => book.current?.peek(-1, true)}
-            onPointerLeave={() => book.current?.peek(-1, false)}
-          >
-            <Chevron />
-          </button>
-        ) : null}
-        {/* biome-ignore lint/a11y/useSemanticElements: a booklet of leaves, not a form's fieldset */}
-        <div
-          className="pf-book"
-          ref={bookEl}
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: the booklet takes the arrow keys
-          tabIndex={0}
-          role="group"
-          aria-label={t("Passport, turn pages left or right")}
-          data-last={last}
-        >
-          {wide ? <i className="pf-ground" /> : null}
-          <div className="pf-board">{wide ? <i className="pf-emb" /> : null}</div>
-          {leaves.map((leaf, i) => (
-            <div className={i === 0 ? "pf-leaf pf-cvl" : "pf-leaf"} key={leaf.key}>
-              <div className="pf-flat pf-ff">
-                {leaf.front}
-                <i className="pf-cast" />
-              </div>
-              {leaf.back === undefined ? null : (
-                <div className="pf-flat pf-fb">
-                  {leaf.back}
-                  <i className="pf-cast" />
-                </div>
-              )}
-              <div className="pf-segs" />
-            </div>
-          ))}
-          <button
-            type="button"
-            className={`pf-ribbon ${at === now ? "pf-here" : at < now ? "pf-ahead" : "pf-behind"}`}
-            aria-label={t("Back to Now")}
-            onClick={() => book.current?.go(now, 60)}
-          />
-          <i className="pf-gutter" />
-        </div>
-        {wide ? (
-          <button
-            type="button"
-            className="pf-nav pf-next"
-            aria-label={t("Next Page")}
-            disabled={at >= last}
-            onClick={() => {
-              if (book.current) turnOn(book.current, openAt);
-            }}
-            onPointerEnter={() => book.current?.peek(1, true)}
-            onPointerLeave={() => book.current?.peek(1, false)}
-          >
-            <Chevron />
-          </button>
-        ) : null}
-      </div>
-      {wide ? (
-        <nav className={`pf-idx${spreads.length < 2 ? " pf-none" : ""}${over ? " pf-over" : ""}`} ref={namesEl}>
-          <div className="pf-row" ref={rowEl}>
-            {spreads.map((s) => [
-              s.pages[0]?.key === markAt ? <i className="pf-rb" key={`ribbon ${s.turned}`} /> : null,
-              <div
-                className={s.turned === at ? "pf-pair pf-on" : "pf-pair"}
-                key={s.turned}
-                ref={
-                  s.turned === at
-                    ? (el) => {
-                        onEl.current = el;
-                      }
-                    : undefined
-                }
-              >
-                {s.pages.map((p, j) => [
-                  j > 0 && p.key === markAt ? <i className="pf-rb" key="ribbon" /> : null,
-                  <button
-                    type="button"
-                    className={`pf-nm${p.old ? " pf-old" : ""}${p.alert ? " pf-alert" : ""}`}
-                    key={p.key}
-                    onClick={() => book.current?.go(s.turned)}
-                  >
-                    {p.name}
-                  </button>,
-                ])}
-              </div>,
-            ])}
-          </div>
-        </nav>
-      ) : (
-        <nav className="pf-dots">
-          {Array.from({ length: last }, (_, k) => {
-            const n = k + 1;
-            const cls = `pf-dot${n === at ? " pf-on" : ""}${n > 1 && n < now ? " pf-old" : ""}${pages[k]?.alert ? " pf-alert" : ""}`;
-            return [
-              n === now ? <i className="pf-rb" key="ribbon" /> : null,
-              <button type="button" className={cls} key={n} onClick={() => book.current?.go(n)}>
-                <i />
-                <span className="pf-hidden">{t("Page {n}", { n })}</span>
-              </button>,
-            ];
-          })}
-        </nav>
-      )}
-      {shown && holder.did !== undefined ? (
-        <CodeSheet
-          code={code}
-          did={holder.did}
-          name={holder.name}
-          city={shown.city}
-          label={
-            shownCity
-              ? shownCity.coordinator
-                ? words.passport("{city} · Coordinator", { city: shownCity.name })
-                : words.passport("{city} · Resident", { city: shownCity.name })
-              : ""
-          }
-          frame={frame}
-          onClose={() => {
-            setShown(undefined);
-            unask();
-          }}
+      {isWelcome ? (
+        <InvitationView
+          held={held}
+          holder={holder}
+          visa={held ? cities.find((c) => c.city === held.city) : cities[0]}
+          visasCount={cities.filter((c) => c.kind === "resident").length}
+          wide={wide}
+          search={panelSearch}
+          renderGarden={(h) => (renderSlot ? renderSlot("passport.garden", { sub: h }) : null)}
+          claim={claim}
+          go={go}
+          words={words}
           t={t}
-          words={words}
+          prepareDraft={prepareDraft}
+          makePreparedCard={makePreparedCard}
+          claimWithNewPassport={claimWithNewPassport}
+          signInWithKey={signInWithKey}
+          signInWithSheet={signInWithSheet}
+          enterCity={enterCity}
+          bootedDid={bootedDid}
+          readCityError={readCityError}
+          mountIsland={mountIsland}
+          copyText={copyText}
+          downloadBlob={downloadBlob}
+          originHost={originHost}
+          measureRect={measureRect}
+          animateFromRect={animateFromRect}
+          calm={calm}
         />
-      ) : null}
-      {met ? <MetSheet met={met} frame={frame} onClose={() => setMet(undefined)} t={t} words={words} /> : null}
-      {scanning ? (
-        <ScanSheet
-          lens={lens}
-          onCode={onCode}
-          onClose={() => {
-            setScanning(false);
-            unask();
-          }}
-          words={words}
-        />
-      ) : null}
+      ) : (
+        <>
+          <div className="pf-mid">
+            {wide ? (
+              <button
+                type="button"
+                className="pf-nav"
+                aria-label={t("Previous Page")}
+                disabled={at <= 0}
+                onClick={() => book.current?.go(book.current.turned() - 1)}
+                onPointerEnter={() => book.current?.peek(-1, true)}
+                onPointerLeave={() => book.current?.peek(-1, false)}
+              >
+                <Chevron />
+              </button>
+            ) : null}
+            {/* biome-ignore lint/a11y/useSemanticElements: a booklet of leaves, not a form's fieldset */}
+            <div
+              className="pf-book"
+              ref={bookEl}
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: the booklet takes the arrow keys
+              tabIndex={0}
+              role="group"
+              aria-label={t("Passport, turn pages left or right")}
+              data-last={last}
+            >
+              {wide ? <i className="pf-ground" /> : null}
+              <div className="pf-board">{wide ? <i className="pf-emb" /> : null}</div>
+              {leaves.map((leaf, i) => (
+                <div className={i === 0 ? "pf-leaf pf-cvl" : "pf-leaf"} key={leaf.key}>
+                  <div className="pf-flat pf-ff">
+                    {leaf.front}
+                    <i className="pf-cast" />
+                  </div>
+                  {leaf.back === undefined ? null : (
+                    <div className="pf-flat pf-fb">
+                      {leaf.back}
+                      <i className="pf-cast" />
+                    </div>
+                  )}
+                  <div className="pf-segs" />
+                </div>
+              ))}
+              <button
+                type="button"
+                className={`pf-ribbon ${at === now ? "pf-here" : at < now ? "pf-ahead" : "pf-behind"}`}
+                aria-label={t("Back to Now")}
+                onClick={() => book.current?.go(now, 60)}
+              />
+              <i className="pf-gutter" />
+            </div>
+            {wide ? (
+              <button
+                type="button"
+                className="pf-nav pf-next"
+                aria-label={t("Next Page")}
+                disabled={at >= last}
+                onClick={() => {
+                  if (book.current) turnOn(book.current, openAt);
+                }}
+                onPointerEnter={() => book.current?.peek(1, true)}
+                onPointerLeave={() => book.current?.peek(1, false)}
+              >
+                <Chevron />
+              </button>
+            ) : null}
+          </div>
+          {wide ? (
+            <nav className={`pf-idx${spreads.length < 2 ? " pf-none" : ""}${over ? " pf-over" : ""}`} ref={namesEl}>
+              <div className="pf-row" ref={rowEl}>
+                {spreads.map((s) => [
+                  s.pages[0]?.key === markAt ? <i className="pf-rb" key={`ribbon ${s.turned}`} /> : null,
+                  <div
+                    className={s.turned === at ? "pf-pair pf-on" : "pf-pair"}
+                    key={s.turned}
+                    ref={
+                      s.turned === at
+                        ? (el) => {
+                            onEl.current = el;
+                          }
+                        : undefined
+                    }
+                  >
+                    {s.pages.map((p, j) => [
+                      j > 0 && p.key === markAt ? <i className="pf-rb" key="ribbon" /> : null,
+                      <button
+                        type="button"
+                        className={`pf-nm${p.old ? " pf-old" : ""}${p.alert ? " pf-alert" : ""}`}
+                        key={p.key}
+                        onClick={() => book.current?.go(s.turned)}
+                      >
+                        {p.name}
+                      </button>,
+                    ])}
+                  </div>,
+                ])}
+              </div>
+            </nav>
+          ) : (
+            <nav className="pf-dots">
+              {Array.from({ length: last }, (_, k) => {
+                const n = k + 1;
+                const cls = `pf-dot${n === at ? " pf-on" : ""}${n > 1 && n < now ? " pf-old" : ""}${pages[k]?.alert ? " pf-alert" : ""}`;
+                return [
+                  n === now ? <i className="pf-rb" key="ribbon" /> : null,
+                  <button type="button" className={cls} key={n} onClick={() => book.current?.go(n)}>
+                    <i />
+                    <span className="pf-hidden">{t("Page {n}", { n })}</span>
+                  </button>,
+                ];
+              })}
+            </nav>
+          )}
+          {shown && holder.did !== undefined ? (
+            <CodeSheet
+              code={code}
+              did={holder.did}
+              name={holder.name}
+              city={shown.city}
+              label={
+                shownCity
+                  ? shownCity.coordinator
+                    ? words.passport("{city} · Coordinator", { city: shownCity.name })
+                    : words.passport("{city} · Resident", { city: shownCity.name })
+                  : ""
+              }
+              frame={frame}
+              onClose={() => {
+                setShown(undefined);
+                unask();
+              }}
+              t={t}
+              words={words}
+            />
+          ) : null}
+          {met ? <MetSheet met={met} frame={frame} onClose={() => setMet(undefined)} t={t} words={words} /> : null}
+          {scanning ? (
+            <ScanSheet
+              lens={lens}
+              onCode={onCode}
+              onClose={() => {
+                setScanning(false);
+                unask();
+              }}
+              words={words}
+            />
+          ) : null}
+        </>
+      )}
     </div>
   );
 }

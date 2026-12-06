@@ -13,7 +13,7 @@ import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import { PassportPass, standingOf } from "../src/client/pass.tsx";
 import type { Passport } from "../src/index.ts";
-import type { Booklet, PassportModel, Wanted } from "../src/model.ts";
+import type { Booklet, HeldVisaInvite, PassportModel, Wanted } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => {
@@ -110,7 +110,7 @@ test("its widget goes into the home's desk.widget place, signs the code while th
   await root.use(client);
   const signed: (string | undefined)[] = [];
   const model: PassportModel = {
-    sources: { booklet: cell(BOOKLET), wanted: cell<Wanted | null>(null) },
+    sources: { booklet: cell(BOOKLET), wanted: cell<Wanted | null>(null), held: cell<HeldVisaInvite | null>(null) },
     code: async (city) => {
       signed.push(city);
       return `${data.CODE}-${signed.length}`;
