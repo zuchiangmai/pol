@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, type Volatile } from "@pol/boot/config";
 import { DidResolver, RESOLVER_DEFAULTS } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { SqliteDidStore } from "../did-cache.ts";
@@ -17,10 +17,10 @@ export interface DidConfig {
   readonly data: string;
   readonly directory: string;
   readonly dev: boolean;
-  readonly ttlMs: number;
-  readonly maxStaleMs: number;
-  readonly maxStaleAuthMs: number;
-  readonly timeoutMs: number;
+  readonly ttlMs: Volatile<number>;
+  readonly maxStaleMs: Volatile<number>;
+  readonly maxStaleAuthMs: Volatile<number>;
+  readonly timeoutMs: Volatile<number>;
 }
 
 export default class DidService extends Service {
@@ -29,10 +29,10 @@ export default class DidService extends Service {
     data: field.string(".pol-data"),
     directory: field.string("https://plc.zuzalu.ink"),
     dev: field.boolean(false),
-    ttlMs: field.integer(0, 86_400_000, RESOLVER_DEFAULTS.ttlMs),
-    maxStaleMs: field.integer(0, 30 * 86_400_000, RESOLVER_DEFAULTS.maxStaleMs),
-    maxStaleAuthMs: field.integer(0, 30 * 86_400_000, RESOLVER_DEFAULTS.maxStaleAuthMs),
-    timeoutMs: field.integer(100, 120_000, RESOLVER_DEFAULTS.timeoutMs),
+    ttlMs: field.volatile(field.integer(0, 86_400_000, RESOLVER_DEFAULTS.ttlMs)),
+    maxStaleMs: field.volatile(field.integer(0, 30 * 86_400_000, RESOLVER_DEFAULTS.maxStaleMs)),
+    maxStaleAuthMs: field.volatile(field.integer(0, 30 * 86_400_000, RESOLVER_DEFAULTS.maxStaleAuthMs)),
+    timeoutMs: field.volatile(field.integer(100, 120_000, RESOLVER_DEFAULTS.timeoutMs)),
   });
 
   readonly resolver: DidResolver;
@@ -40,7 +40,7 @@ export default class DidService extends Service {
   readonly directory: string;
   readonly dev: boolean;
 
-  constructor(ctx: Context, config: DidConfig) {
+  constructor(ctx: Context, config: LiveFields<DidConfig>) {
     super(ctx, "did");
     const root = resolve(config.data);
     mkdirSync(root, { recursive: true });

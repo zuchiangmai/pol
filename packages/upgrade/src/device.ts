@@ -1,4 +1,4 @@
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, readLive } from "@pol/boot/config";
 import type { CityService, CityView, DataService, HeldRecord, LinkService, RecordClient, RequestOptions } from "@pol/device";
 import { bodyCid, type Cid, heldAt, orderChain, parseRoleBody, ROLE_TYPE, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
@@ -71,10 +71,10 @@ export class UpgradeService extends Service {
   static readonly inject = ["store", "keys"];
   static readonly Config = fields<UpgradeConfig>({
     v02City: field.string(""),
-    recarryMs: field.integer(0, 30 * 86_400_000, RECARRY_MS),
+    recarryMs: field.volatile(field.integer(0, 30 * 86_400_000, RECARRY_MS)),
   });
 
-  private readonly config: UpgradeConfig;
+  private readonly config: LiveFields<UpgradeConfig>;
   private readonly own: {
     readonly query: RecordClient["query"];
     readonly write: RecordClient["write"];
@@ -109,7 +109,7 @@ export class UpgradeService extends Service {
     tables: new Map(),
   };
 
-  constructor(ctx: Context, config: UpgradeConfig) {
+  constructor(ctx: Context, config: LiveFields<UpgradeConfig>) {
     super(ctx, "upgrade");
     this.config = config;
     this.own = {
@@ -551,6 +551,7 @@ export class UpgradeService extends Service {
       return w.model;
     }
     const own = this.own;
+    const config = this.config;
     const city = side.city;
     const browser = typeof indexedDB !== "undefined";
     w.model = upgradeModel({
@@ -600,7 +601,9 @@ export class UpgradeService extends Service {
         return () => clearTimeout(timer);
       },
       now: () => Date.now(),
-      recarryMs: this.config.recarryMs,
+      get recarryMs() {
+        return readLive(config.recarryMs);
+      },
       debug: (err) => own.debug(err),
     });
     w.guide = upgradeGuide(w.model, {

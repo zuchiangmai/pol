@@ -8,8 +8,19 @@ export type Live<T> = T | Volatile<T>;
 
 /** Accepts either plain values or `Volatile` boxes for each volatile field of `T`. */
 export type LiveFields<T> = {
-  readonly [K in keyof T]: T[K] extends Volatile<infer U> ? Live<U> : T[K];
+  readonly [K in keyof T]: Exclude<T[K], undefined> extends Volatile<infer U> ? Live<U> | Extract<T[K], undefined> : T[K];
 };
+
+export type UnwrappedLive<T> = {
+  readonly [K in keyof T]: Exclude<T[K], undefined> extends Volatile<infer U> ? VolatileSnapshot<U> | Extract<T[K], undefined> : T[K];
+};
+
+export function liveConfig<T extends object>(config: LiveFields<T>): UnwrappedLive<T>;
+export function liveConfig(config: object): object {
+  return new Proxy(config, {
+    get: (target, key, receiver) => readLive(Reflect.get(target, key, receiver)),
+  });
+}
 
 /** Reads the current value from either a plain value or a `Volatile` box. */
 export function readLive<T extends string | number | boolean | bigint | symbol | null | undefined>(value: Live<T>): T;

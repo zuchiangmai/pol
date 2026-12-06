@@ -1,4 +1,4 @@
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, liveConfig, type UnwrappedLive } from "@pol/boot/config";
 import {
   asHeader,
   Cid,
@@ -74,6 +74,8 @@ declare module "cordis" {
   }
 }
 
+const { boolean: b, integer: i, string: s, volatile: v } = field;
+
 export class SyncService extends Service {
   static readonly about = {
     title: "Sync",
@@ -84,29 +86,29 @@ export class SyncService extends Service {
   static readonly inject = ["link", "store"];
 
   static readonly Config = fields<SyncConfig>({
-    firstReadMs: field.integer(0, 600_000, 8_000),
-    settleMs: field.integer(0, 600_000, 1_500),
-    staleMs: field.integer(0, 86_400_000, 30_000),
-    tickMs: field.integer(10, 600_000, 5_000),
-    page: field.integer(1, 10_000, 100),
-    maxPages: field.integer(1, 1_000_000, 1_000),
-    fetchLimit: field.integer(0, 100_000, 64),
-    deliverLimit: field.integer(1, 10_000, 100),
-    deliverBytes: field.integer(1, 1_073_741_824, 512 * 1024),
-    live: field.boolean(true),
-    liveJitterMs: field.integer(0, 60_000, 250),
-    liveQuietMs: field.integer(100, 3_600_000, 45_000),
-    liveCarry: field.boolean(true),
-    liveRetryMs: field.integer(1, 600_000, 500),
-    liveRetryMaxMs: field.integer(1, 3_600_000, 30_000),
-    liveSpreadMs: field.integer(0, 600_000, 3_000),
-    liveResumeMs: field.integer(0, 600_000, 2_000),
-    keepSorted: field.integer(0, 100_000_000, 200_000),
-    city: field.string(""),
-    bootKickMs: field.integer(0, 60_000, 0),
+    firstReadMs: v(i(0, 600_000, 8_000)),
+    settleMs: v(i(0, 600_000, 1_500)),
+    staleMs: v(i(0, 86_400_000, 30_000)),
+    tickMs: v(i(10, 600_000, 5_000)),
+    page: v(i(1, 10_000, 100)),
+    maxPages: v(i(1, 1_000_000, 1_000)),
+    fetchLimit: v(i(0, 100_000, 64)),
+    deliverLimit: v(i(1, 10_000, 100)),
+    deliverBytes: v(i(1, 1_073_741_824, 512 * 1024)),
+    live: v(b(true)),
+    liveJitterMs: v(i(0, 60_000, 250)),
+    liveQuietMs: v(i(100, 3_600_000, 45_000)),
+    liveCarry: v(b(true)),
+    liveRetryMs: v(i(1, 600_000, 500)),
+    liveRetryMaxMs: v(i(1, 3_600_000, 30_000)),
+    liveSpreadMs: v(i(0, 600_000, 3_000)),
+    liveResumeMs: v(i(0, 600_000, 2_000)),
+    keepSorted: v(i(0, 100_000_000, 200_000)),
+    city: s(""),
+    bootKickMs: i(0, 60_000, 0),
   });
 
-  private readonly config: SyncConfig;
+  private readonly config: UnwrappedLive<SyncConfig>;
   private readonly home: Context;
   private readonly s = {
     runs: new Map<string, Run>(),
@@ -142,9 +144,10 @@ export class SyncService extends Service {
     syncCoordStop: undefined as (() => void) | undefined,
   };
 
-  constructor(ctx: Context, config: SyncConfig) {
+  constructor(ctx: Context, rawConfig: LiveFields<SyncConfig>) {
     super(ctx, "sync");
     this.home = ctx;
+    const config = liveConfig(rawConfig);
     this.config = config;
     this.s.lot = config.deliverLimit;
     ctx.on("link/state", (state, _was, origin) => {
@@ -182,8 +185,30 @@ export class SyncService extends Service {
     ctx.on("store/cell", () => {
       if (this.leads() && this.home.link.state !== "down") void this.syncCells();
     });
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const armTick = (): void => {
+      clearInterval(timer);
+      if (this.s.stopped) return;
+      timer = setInterval(() => this.kick(), config.tickMs);
+    };
+    ctx.on("loader/volatile-update", () => {
+      if (this.s.stopped) return;
+      this.s.lot = Math.min(config.deliverLimit, this.s.lot);
+      for (const [id, view] of this.s.sorted) {
+        if (this.s.sortedItems <= config.keepSorted) break;
+        this.s.sorted.delete(id);
+        this.s.sortedItems -= view.size;
+      }
+      armTick();
+      if (!config.live) {
+        for (const stream of this.s.streams.values()) stream.ctrl.abort();
+        this.s.streams.clear();
+      } else {
+        this.watch();
+      }
+    });
     ctx.effect(() => {
-      const timer = setInterval(() => this.kick(), config.tickMs);
+      armTick();
       const target = globalThis as { addEventListener?: typeof addEventListener; removeEventListener?: typeof removeEventListener };
       let resumed: ReturnType<typeof setTimeout> | undefined;
       const seen = (): void => {

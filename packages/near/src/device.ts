@@ -1,4 +1,4 @@
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, liveConfig, type UnwrappedLive, type Volatile } from "@pol/boot/config";
 import { grantedList, grantOf } from "@pol/boot/grant";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppNear } from "@pol/contract/app";
@@ -22,9 +22,9 @@ declare module "cordis" {
 
 export interface NearConfig {
   readonly module: string;
-  readonly directMs: number;
-  readonly retryMs: number;
-  readonly pollMs: number;
+  readonly directMs: Volatile<number>;
+  readonly retryMs: Volatile<number>;
+  readonly pollMs: Volatile<number>;
 }
 
 export interface NearNode {
@@ -82,20 +82,22 @@ interface Held {
   end(open: boolean): void;
 }
 
+const { integer: i, string: s, volatile: v } = field;
+
 export class NearService extends Service implements AppFacing, AppNear {
   static readonly about = { title: "同网", summary: "发现同一网络或附近的设备，端到端加密传输", version: VERSION };
 
   static readonly inject = ["link", "keys", "store", "city"];
 
   static readonly Config = fields<NearConfig>({
-    module: field.string("/near/near.js"),
-    directMs: field.integer(0, 60_000, 2_500),
-    retryMs: field.integer(1, 600_000, 1_500),
-    pollMs: field.integer(1_000, 600_000, 35_000),
+    module: s("/near/near.js"),
+    directMs: v(i(0, 60_000, 2_500)),
+    retryMs: v(i(1, 600_000, 1_500)),
+    pollMs: v(i(1_000, 600_000, 35_000)),
   });
 
   readonly [appSurface] = ["open"];
-  private readonly config: NearConfig;
+  private readonly config: UnwrappedLive<NearConfig>;
   private readonly home: Context;
   private readonly s: {
     module: Promise<NearModule> | undefined;
@@ -104,10 +106,10 @@ export class NearService extends Service implements AppFacing, AppNear {
     stopped: boolean;
   };
 
-  constructor(ctx: Context, config: NearConfig) {
+  constructor(ctx: Context, config: LiveFields<NearConfig>) {
     super(ctx, "near");
     this.home = ctx;
-    this.config = config;
+    this.config = liveConfig(config);
     this.s = { module: undefined, live: new Set(), checked: new Map(), stopped: false };
     ctx.effect(
       () => () => {

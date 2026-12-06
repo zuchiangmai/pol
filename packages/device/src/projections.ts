@@ -1,4 +1,4 @@
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, liveConfig, type UnwrappedLive, type Volatile } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppProjections } from "@pol/contract/app";
 import { type PodKernelBridge, scopePodQuery, scopePodUnitId } from "@pol/contract/pod";
@@ -94,9 +94,9 @@ interface UnitEntry {
 }
 
 export interface ProjectionsConfig {
-  readonly settleMs: number;
-  readonly snapshotDebounceMs?: number;
-  readonly evictAfterMs?: number;
+  readonly settleMs: Volatile<number>;
+  readonly snapshotDebounceMs?: Volatile<number>;
+  readonly evictAfterMs?: Volatile<number>;
 }
 
 const SNAP_ENVELOPE_PATHS = 1;
@@ -182,31 +182,29 @@ function decodeDeltaHeader(bytes: Uint8Array): Header | undefined {
   }
 }
 
+const { integer: i, volatile: v } = field;
+
 export class ProjectionService extends Service implements AppFacing, AppProjections {
   static readonly about = { title: "Projections", summary: "Fold signed records into views for apps", version: VERSION };
 
   static readonly inject = ["store"];
   static readonly Config = fields<ProjectionsConfig>({
-    settleMs: field.integer(0, 10_000, 150),
-    snapshotDebounceMs: field.integer(0, 60_000, 3_000),
-    evictAfterMs: field.integer(0, 3_600_000, 30_000),
+    settleMs: v(i(0, 10_000, 150)),
+    snapshotDebounceMs: v(i(0, 60_000, 3_000)),
+    evictAfterMs: v(i(0, 3_600_000, 30_000)),
   });
 
   readonly [appSurface] = ["register"];
   private readonly home: Context;
   private readonly units = new Map<string, UnitEntry>();
-  private readonly settleMs: number;
-  private readonly snapshotDebounceMs: number;
-  private readonly evictAfterMs: number;
+  private readonly config: Partial<UnwrappedLive<ProjectionsConfig>>;
   private cancelSnapshotTimer: (() => void) | undefined;
   private flushingSnapshots: Promise<void> = Promise.resolve();
 
-  constructor(ctx: Context, config: Partial<ProjectionsConfig> = {}) {
+  constructor(ctx: Context, config: Partial<LiveFields<ProjectionsConfig>> = {}) {
     super(ctx, "projections");
     this.home = ctx;
-    this.settleMs = config.settleMs ?? 150;
-    this.snapshotDebounceMs = config.snapshotDebounceMs ?? 3_000;
-    this.evictAfterMs = config.evictAfterMs ?? 30_000;
+    this.config = liveConfig<Partial<ProjectionsConfig>>(config);
     ctx.on("store/batch", (headers, local) => {
       for (const entry of this.units.values()) {
         if (!entry.started || entry.evicted) continue;
@@ -465,6 +463,18 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       oversizeSnapshots,
       units,
     };
+  }
+
+  private get settleMs(): number {
+    return this.config.settleMs ?? 150;
+  }
+
+  private get snapshotDebounceMs(): number {
+    return this.config.snapshotDebounceMs ?? 3_000;
+  }
+
+  private get evictAfterMs(): number {
+    return this.config.evictAfterMs ?? 30_000;
   }
 
   private armEviction(entry: UnitEntry): void {

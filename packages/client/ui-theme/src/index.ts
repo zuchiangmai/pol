@@ -1,5 +1,5 @@
 import type { PolLoader } from "@pol/boot";
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import type { Context } from "cordis";
 import "./tokens.css";
 import { ART_SPRITE, ART_STYLE } from "./art.ts";
@@ -99,12 +99,12 @@ function elementOf(markup: string): Element {
 
 export interface ThemeConfig {
   /** The theme in use on a device where none was picked, by its ID; empty: the first offered. */
-  readonly default: string;
+  readonly default: Volatile<string>;
 }
 
-export const Config = fields<ThemeConfig>({ default: field.string("") });
+export const Config = fields<ThemeConfig>({ default: field.volatile(field.string("")) });
 
-export function apply(ctx: Context, config: ThemeConfig = { default: "" }): void {
+export function apply(ctx: Context, config: LiveFields<ThemeConfig> = { default: "" }): void {
   const page = typeof document === "undefined" ? undefined : document.documentElement;
   const media = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : undefined;
   const preferenceOf = (): ThemeSnapshot["preference"] => {
@@ -160,7 +160,7 @@ export function apply(ctx: Context, config: ThemeConfig = { default: "" }): void
   const loader = ctx.get("loader") as PolLoader | undefined;
   let started = loader === undefined;
   const inUse = (): string => {
-    const wanted = picked || config.default;
+    const wanted = picked || readLive(config.default);
     if (!started && wanted !== "") return wanted;
     if (offered.some((one) => one.id === wanted)) return wanted;
     return offered[0]?.id ?? "";
@@ -172,6 +172,9 @@ export function apply(ctx: Context, config: ThemeConfig = { default: "" }): void
     using = next;
     ctx.emit("theme/chosen", using);
   };
+  ctx.on("loader/volatile-update", () => {
+    settle();
+  });
 
   ctx.effect(() => {
     let gone = false;

@@ -18,7 +18,7 @@ import {
   seatsOf,
   type V02Held,
 } from "@pol/app-kit/kinds";
-import { ConfigIssue, type Field, field, fields } from "@pol/boot/config";
+import { ConfigIssue, type Field, field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { CORS, problem } from "@pol/boot/http";
 import type { PersonStore } from "@pol/host";
 import type {} from "@pol/host/quota";
@@ -50,10 +50,10 @@ function bodyOf(store: PersonStore, header: Header): Record<string, unknown> | u
 const RESERVED: ReadonlySet<string> = new Set(["admin", "city", "pol", "polis", "root", "www", "zu"]);
 
 export interface Config {
-  readonly quota: number;
-  readonly guestQuota: number;
+  readonly quota: Volatile<number>;
+  readonly guestQuota: Volatile<number>;
   readonly domain: string;
-  readonly seatEditors: "coordinators" | "issuer";
+  readonly seatEditors: Volatile<"coordinators" | "issuer">;
 }
 
 const seatEditors: Field<"coordinators" | "issuer"> = (value) => {
@@ -63,10 +63,10 @@ const seatEditors: Field<"coordinators" | "issuer"> = (value) => {
 };
 
 export const Config = fields<Config>({
-  quota: field.integer(0, 1_000_000_000_000, 200_000_000),
-  guestQuota: field.integer(0, 1_000_000_000_000, 10_000_000),
+  quota: field.volatile(field.integer(0, 1_000_000_000_000, 200_000_000)),
+  guestQuota: field.volatile(field.integer(0, 1_000_000_000_000, 10_000_000)),
   domain: field.string(""),
-  seatEditors,
+  seatEditors: field.volatile(seatEditors),
 });
 
 export interface Space {
@@ -78,7 +78,7 @@ export interface Space {
   readonly resident: boolean;
 }
 
-export function apply(ctx: Context, config: Config): void {
+export function apply(ctx: Context, config: LiveFields<Config>): void {
   const root = ctx.records.storage.root;
   mkdirSync(root, { recursive: true });
   const db = new DatabaseSync(join(root, "garden.sqlite"));
@@ -153,7 +153,7 @@ export function apply(ctx: Context, config: Config): void {
       heldAt(ctx.cities.terms(c), did, "coordinator", at);
   const coordinatorNow = (c: string, did: string): boolean => hasRole(ctx.cities.state(c), did, "coordinator");
   const mayEdit = (c: string, s: Seat, did: string): boolean =>
-    did === s.by || (config.seatEditors === "coordinators" && coordinatorNow(c, did));
+    did === s.by || (readLive(config.seatEditors) === "coordinators" && coordinatorNow(c, did));
   let seated: Seats | undefined;
   const seats = (): Seats => {
     if (seated) return seated;
@@ -257,10 +257,10 @@ export function apply(ctx: Context, config: Config): void {
         const c = city();
         return c === undefined ? [] : [...ctx.cities.state(c).residents].filter((did) => used(did) > 0);
       },
-      baseOf: (did) => (resident(did) ? undefined : config.guestQuota),
+      baseOf: (did) => (resident(did) ? undefined : readLive(config.guestQuota)),
     },
   });
-  const quotaOf = (did: string): number => meter?.limit(did) ?? (resident(did) ? config.quota : config.guestQuota);
+  const quotaOf = (did: string): number => meter?.limit(did) ?? (resident(did) ? readLive(config.quota) : readLive(config.guestQuota));
 
   const seatCheck = (header: Header): "bad" | "deny" | undefined => {
     const c = city();

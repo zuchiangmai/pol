@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { type Live, readLive } from "@pol/boot/config";
 import {
   Cid,
   decodeHeader,
@@ -30,8 +31,8 @@ export type ReleaseListener = (header: Header, cid: Cid) => void;
 
 export interface StorageOptions {
   readonly maxOpenStores?: number;
-  readonly newPeopleBurst?: number;
-  readonly newPeoplePerHour?: number;
+  readonly newPeopleBurst?: Live<number>;
+  readonly newPeoplePerHour?: Live<number>;
   readonly now?: () => number;
   readonly onReleased?: ReleaseListener;
   readonly log?: (line: string) => void;
@@ -53,23 +54,25 @@ interface Write {
 const pathKey = (p: Path): string => `${p.by}\u0000${p.type}\u0000${p.key}`;
 
 class Allowance {
-  private readonly burst: number;
-  private readonly perHour: number;
+  private readonly burst: Live<number>;
+  private readonly perHour: Live<number>;
   private readonly now: () => number;
   private left: number;
   private at: number;
 
-  constructor(burst: number, perHour: number, now: () => number) {
+  constructor(burst: Live<number>, perHour: Live<number>, now: () => number) {
     this.burst = burst;
     this.perHour = perHour;
     this.now = now;
-    this.left = burst;
+    this.left = readLive(burst);
     this.at = now();
   }
 
   take(): boolean {
     const t = this.now();
-    this.left = Math.min(this.burst, this.left + (Math.max(0, t - this.at) * this.perHour) / 3_600_000);
+    const burst = readLive(this.burst);
+    const perHour = readLive(this.perHour);
+    this.left = Math.min(burst, this.left + (Math.max(0, t - this.at) * perHour) / 3_600_000);
     this.at = t;
     if (this.left < 1) return false;
     this.left -= 1;

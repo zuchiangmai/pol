@@ -1,4 +1,4 @@
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { type Context, Service } from "cordis";
 import { answerError, findEndpoint, listen, type Peer, preflight, WELL_KNOWN } from "../http.ts";
 import { type Endpoint, problem } from "../respond.ts";
@@ -21,7 +21,7 @@ export interface Route {
 export interface HttpConfig {
   readonly port: number;
   readonly hostname: string;
-  readonly origins: readonly string[];
+  readonly origins: Volatile<readonly string[]>;
 }
 
 export function mountEndpoints<O extends object>(ctx: Context, list: readonly Endpoint<O>[], opts: O): void {
@@ -38,19 +38,21 @@ export default class HttpService extends Service {
   static readonly Config = fields<HttpConfig>({
     port: field.integer(0, 65535, 4100),
     hostname: field.string("127.0.0.1"),
-    origins: field.strings([]),
+    origins: field.volatile(field.strings([])),
   });
 
-  readonly origins: readonly string[];
   port: number;
-  private readonly config: HttpConfig;
+  private readonly config: LiveFields<HttpConfig>;
   private readonly routes = new Map<string, Route>();
 
-  constructor(ctx: Context, config: HttpConfig) {
+  constructor(ctx: Context, config: LiveFields<HttpConfig>) {
     super(ctx, "http");
     this.config = config;
-    this.origins = config.origins;
     this.port = config.port;
+  }
+
+  get origins(): readonly string[] {
+    return readLive(this.config.origins);
   }
 
   async *[Service.init](): AsyncGenerator<() => void, void, unknown> {

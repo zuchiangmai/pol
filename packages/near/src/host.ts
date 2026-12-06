@@ -1,4 +1,4 @@
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { CORS, type Peer, problem, readLimited, TooLarge } from "@pol/boot/http";
 import type {} from "@pol/host";
 import type { Route } from "@pol/host/http";
@@ -13,33 +13,33 @@ const CODE = /^\d{4}$/;
 const MAIL_FIELDS = ["from", "offer", "answer", "ice"];
 
 export interface Config {
-  readonly ttlMs: number;
-  readonly waitMs: number;
-  readonly maxEndpoints: number;
-  readonly mailPerEndpoint: number;
-  readonly maxMailTotalBytes: number;
-  readonly maxPostBytes: number;
-  readonly maxMailBytes: number;
-  readonly maxPerNet: number;
-  readonly pagePeers: number;
-  readonly maxAnswerBytes: number;
+  readonly ttlMs: Volatile<number>;
+  readonly waitMs: Volatile<number>;
+  readonly maxEndpoints: Volatile<number>;
+  readonly mailPerEndpoint: Volatile<number>;
+  readonly maxMailTotalBytes: Volatile<number>;
+  readonly maxPostBytes: Volatile<number>;
+  readonly maxMailBytes: Volatile<number>;
+  readonly maxPerNet: Volatile<number>;
+  readonly pagePeers: Volatile<number>;
+  readonly maxAnswerBytes: Volatile<number>;
 }
 
 export const Config = fields<Config>({
-  ttlMs: field.integer(1, 3_600_000, 30_000),
-  waitMs: field.integer(1, 120_000, 25_000),
-  maxEndpoints: field.integer(1, 1_000_000, 5000),
-  mailPerEndpoint: field.integer(1, 10_000, 64),
-  maxMailTotalBytes: field.integer(1024, 1_000_000_000, 32 * 1024 * 1024),
-  maxPostBytes: field.integer(1024, 1024 * 1024, 40 * 1024),
-  maxMailBytes: field.integer(1024, 1024 * 1024, 16 * 1024),
-  maxPerNet: field.integer(2, 1_000_000, NEAR_PAGE.maxPerNet),
-  pagePeers: field.integer(1, 10_000, NEAR_PAGE.pagePeers),
-  maxAnswerBytes: field.integer(1024, 64 * 1024 * 1024, NEAR_PAGE.maxAnswerBytes),
+  ttlMs: field.volatile(field.integer(1, 3_600_000, 30_000)),
+  waitMs: field.volatile(field.integer(1, 120_000, 25_000)),
+  maxEndpoints: field.volatile(field.integer(1, 1_000_000, 5000)),
+  mailPerEndpoint: field.volatile(field.integer(1, 10_000, 64)),
+  maxMailTotalBytes: field.volatile(field.integer(1024, 1_000_000_000, 32 * 1024 * 1024)),
+  maxPostBytes: field.volatile(field.integer(1024, 1024 * 1024, 40 * 1024)),
+  maxMailBytes: field.volatile(field.integer(1024, 1024 * 1024, 16 * 1024)),
+  maxPerNet: field.volatile(field.integer(2, 1_000_000, NEAR_PAGE.maxPerNet)),
+  pagePeers: field.volatile(field.integer(1, 10_000, NEAR_PAGE.pagePeers)),
+  maxAnswerBytes: field.volatile(field.integer(1024, 64 * 1024 * 1024, NEAR_PAGE.maxAnswerBytes)),
 });
 
 export interface NearDeps {
-  readonly config: Config;
+  readonly config: LiveFields<Config>;
   readonly room: NearRoom;
   readonly cards: CardCheck;
 }
@@ -86,8 +86,9 @@ function codeAndCell(post: Record<string, unknown>): { code: string; cell: strin
 }
 
 async function hold(req: Request, peer: Peer, deps: NearDeps): Promise<Response> {
-  const read = await readObject(req, deps.config.maxPostBytes);
-  if (!read) return refuse(400, "bad", `not a JSON object of at most ${deps.config.maxPostBytes} bytes`);
+  const maxPostBytes = readLive(deps.config.maxPostBytes);
+  const read = await readObject(req, maxPostBytes);
+  if (!read) return refuse(400, "bad", `not a JSON object of at most ${maxPostBytes} bytes`);
   const post = read.value;
   if ("bye" in post) {
     if (!isEndpoint(post.bye)) return refuse(400, "bad", "bye is an endpoint: 64 lowercase hex digits");
@@ -100,7 +101,7 @@ async function hold(req: Request, peer: Peer, deps: NearDeps): Promise<Response>
   if (!where) return refuse(400, "bad", "code is empty or 4 digits; cell is empty or a 7-character geohash");
   const claimed = (post.card as { body?: { endpoint?: unknown } } | undefined)?.body?.endpoint;
   deps.room.sweep();
-  if (deps.room.size >= deps.config.maxEndpoints && !(isEndpoint(claimed) && deps.room.has(claimed))) {
+  if (deps.room.size >= readLive(deps.config.maxEndpoints) && !(isEndpoint(claimed) && deps.room.has(claimed))) {
     return refuse(503, "busy", "too many devices in the room now");
   }
   let checked: Awaited<ReturnType<CardCheck["check"]>>;
@@ -132,8 +133,9 @@ async function list(req: Request, peer: Peer, deps: NearDeps): Promise<Response>
 }
 
 async function send(req: Request, to: string, deps: NearDeps): Promise<Response> {
-  const read = await readObject(req, deps.config.maxMailBytes);
-  if (!read) return refuse(400, "bad", `not a JSON object of at most ${deps.config.maxMailBytes} bytes`);
+  const maxMailBytes = readLive(deps.config.maxMailBytes);
+  const read = await readObject(req, maxMailBytes);
+  if (!read) return refuse(400, "bad", `not a JSON object of at most ${maxMailBytes} bytes`);
   const msg = read.value;
   if (!isEndpoint(msg.from)) return refuse(400, "bad", "from is an endpoint: 64 lowercase hex digits");
   if (!Object.keys(msg).every((k) => MAIL_FIELDS.includes(k)) || !("offer" in msg || "answer" in msg || "ice" in msg)) {
@@ -149,7 +151,7 @@ async function access(req: Request, peer: Peer, deps: NearDeps): Promise<Respons
   if (!isLoopback(peer.address) || req.headers.get("x-forwarded-for")) return problem(404, "not found");
   const endpoint = (req.headers.get("x-iroh-nodeid") || req.headers.get("x-iroh-endpoint-id") || "").toLowerCase();
   try {
-    await readLimited(req, deps.config.maxMailBytes);
+    await readLimited(req, readLive(deps.config.maxMailBytes));
   } catch (err) {
     if (!(err instanceof TooLarge)) throw err;
   }
@@ -179,21 +181,38 @@ export function nearRoutes(deps: NearDeps): Route[] {
   ];
 }
 
-export function apply(ctx: Context, config: Config): void {
+export function apply(ctx: Context, config: LiveFields<Config>): void {
   const city = (() => {
     const c = ctx.cities.city();
     if (c === undefined) throw new Error(`${name}: this host operates no city (the cities row has no keyFile)`);
     return c;
   })();
   const room = new NearRoom(config);
-  const cards = new CardCheck({ city, keys: ctx.did.resolver, dev: ctx.did.dev, maxRemembered: config.maxEndpoints * 2 });
-  ctx.effect(() => {
-    const timer = setInterval(() => room.sweep(), Math.max(10, Math.floor(config.ttlMs / 3)));
+  const cards = new CardCheck({
+    city,
+    keys: ctx.did.resolver,
+    dev: ctx.did.dev,
+    maxRemembered: () => readLive(config.maxEndpoints) * 2,
+  });
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let stopped = false;
+  const arm = (): void => {
+    clearInterval(timer);
+    if (stopped) return;
+    timer = setInterval(() => room.sweep(), Math.max(10, Math.floor(readLive(config.ttlMs) / 3)));
     timer.unref();
+  };
+  ctx.effect(() => {
+    arm();
     return () => {
+      stopped = true;
       clearInterval(timer);
       room.close();
     };
   }, "near room");
+  ctx.on("loader/volatile-update", () => {
+    room.sweep();
+    arm();
+  });
   for (const route of nearRoutes({ config, room, cards })) ctx.http.mount(route);
 }

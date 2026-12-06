@@ -196,31 +196,37 @@ export const RESOLVER_DEFAULTS = {
   refreshMs: 10_000,
 } as const;
 
+export type ResolverNumber = number | { get(): number };
+
+function readResolverNumber(value: ResolverNumber): number {
+  return typeof value === "number" ? value : value.get();
+}
+
 export interface ResolverOptions {
   fetch?: typeof fetch;
   /** The did:zu directory. Default https://plc.zuzalu.ink. */
   directory?: string;
   /** How long a resolution is used without asking again. Default 5 minutes. */
-  ttlMs?: number;
+  ttlMs?: ResolverNumber;
   /**
    * How old a resolution may be and still be used when where it came from cannot be reached (no network, a timeout, an
    * answer of 5xx or 429, or one that does not check), to check a record's key. Older ones are not used. Default 24 hours.
    */
-  maxStaleMs?: number;
+  maxStaleMs?: ResolverNumber;
   /**
    * The same, to check that a key is current (isCurrentKey: signed requests, logins), where a key removed meanwhile
    * would let its holder act now. Default 1 hour.
    */
-  maxStaleAuthMs?: number;
+  maxStaleAuthMs?: ResolverNumber;
   /** How long one request may take, its answer read. Default 5 seconds. */
-  timeoutMs?: number;
+  timeoutMs?: ResolverNumber;
   /**
    * After the directory (or a did:web host) could not be reached, how long it is not asked again: what is kept from it
    * is used, and a DID with nothing usable kept fails at once. Default 15 seconds.
    */
-  retryMs?: number;
+  retryMs?: ResolverNumber;
   /** A key not found is looked up afresh once the cached answer is this old. Default 10 seconds. */
-  refreshMs?: number;
+  refreshMs?: ResolverNumber;
   /** Accept did:web:localhost over plain HTTP, for tests and development. */
   dev?: boolean;
   /** Check the signatures and links of a did:zu audit log instead of trusting the directory. Default true. */
@@ -247,12 +253,12 @@ export interface ResolverOptions {
 export class DidResolver {
   private readonly fetch: typeof fetch;
   private readonly directory: string;
-  private readonly ttl: number;
-  private readonly maxStale: number;
-  private readonly maxStaleAuth: number;
-  private readonly timeout: number;
-  private readonly retry: number;
-  private readonly refresh: number;
+  private readonly ttl: ResolverNumber;
+  private readonly maxStale: ResolverNumber;
+  private readonly maxStaleAuth: ResolverNumber;
+  private readonly timeout: ResolverNumber;
+  private readonly retry: ResolverNumber;
+  private readonly refresh: ResolverNumber;
   private readonly dev: boolean;
   private readonly checkLogs: boolean;
   private readonly now: () => number;
@@ -310,7 +316,7 @@ export class DidResolver {
   async isCurrentKey(did: string, pub: string): Promise<boolean> {
     let got: { resolution: Resolution; read: boolean };
     try {
-      got = await this.resolution(did, "held", this.maxStaleAuth);
+      got = await this.resolution(did, "held", readResolverNumber(this.maxStaleAuth));
     } catch (err) {
       if (err instanceof ResolveError && err.failure === "not-found") return false;
       throw err;
@@ -338,7 +344,7 @@ export class DidResolver {
     }
     const missed = this.m.missedAt.get(did);
     const now = this.now();
-    return missed !== undefined && now - missed >= 0 && now - missed < this.refresh;
+    return missed !== undefined && now - missed >= 0 && now - missed < readResolverNumber(this.refresh);
   }
 
   async history(did: string): Promise<KeyHistory> {
@@ -348,14 +354,15 @@ export class DidResolver {
   private async resolution(
     did: string,
     mode: "held" | "check" | "fresh",
-    maxStale: number = this.maxStale,
+    maxStale: number = readResolverNumber(this.maxStale),
   ): Promise<{ resolution: Resolution; read: boolean }> {
     if (!isDid(did)) throw new ResolveError("syntax", `not a DID: ${did}`);
     if (!isAcceptedDid(did, this.dev ? { dev: true } : {})) throw new ResolveError("method", `not a DID Zu accepts: ${did}`);
     const held = await this.recall(did);
     const now = this.now();
     const fresh = mode === "fresh";
-    if (held && mode === "held" && now - held.fetchedAt >= 0 && now - held.fetchedAt < this.ttl) return { resolution: held, read: false };
+    if (held && mode === "held" && now - held.fetchedAt >= 0 && now - held.fetchedAt < readResolverNumber(this.ttl))
+      return { resolution: held, read: false };
     const usable = held !== undefined && !fresh && Math.abs(now - held.fetchedAt) < maxStale;
     const source = this.sourceOf(did);
     if ((this.m.down.get(source) ?? 0) > now) {
@@ -504,10 +511,12 @@ export class DidResolver {
   }
 
   private async json(url: string, did: string, source: string): Promise<unknown> {
+    const timeout = readResolverNumber(this.timeout);
+    const retry = readResolverNumber(this.retry);
     const stop = new AbortController();
-    const timer = setTimeout(() => stop.abort(), this.timeout);
+    const timer = setTimeout(() => stop.abort(), timeout);
     const late = new Promise<never>((_, reject) => {
-      stop.signal.addEventListener("abort", () => reject(new Error(`no answer within ${this.timeout} ms`)), { once: true });
+      stop.signal.addEventListener("abort", () => reject(new Error(`no answer within ${timeout} ms`)), { once: true });
     });
     try {
       let res: Response;
@@ -517,23 +526,20 @@ export class DidResolver {
           late,
         ]);
       } catch (err) {
-        this.m.down.set(source, this.now() + this.retry);
+        this.m.down.set(source, this.now() + retry);
         throw new ResolveError(
           "unavailable",
-          `fetching ${url}: ${stop.signal.aborted ? `no answer within ${this.timeout} ms` : (err as Error).message}`,
+          `fetching ${url}: ${stop.signal.aborted ? `no answer within ${timeout} ms` : (err as Error).message}`,
         );
       }
-      if (res.status >= 500 || res.status === 429) this.m.down.set(source, this.now() + this.retry);
+      if (res.status >= 500 || res.status === 429) this.m.down.set(source, this.now() + retry);
       else this.m.down.delete(source);
       if (res.status === 404 || res.status === 410) throw new ResolveError("not-found", `${did}: ${res.status} from ${url}`);
       if (!res.ok) throw new ResolveError("unavailable", `${did}: ${res.status} from ${url}`);
       try {
         return await Promise.race([res.json(), late]);
       } catch {
-        throw new ResolveError(
-          "unavailable",
-          `${did}: ${url} did not answer JSON${stop.signal.aborted ? ` within ${this.timeout} ms` : ""}`,
-        );
+        throw new ResolveError("unavailable", `${did}: ${url} did not answer JSON${stop.signal.aborted ? ` within ${timeout} ms` : ""}`);
       }
     } finally {
       clearTimeout(timer);

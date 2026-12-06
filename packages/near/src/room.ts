@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { type Live, readLive } from "@pol/boot/config";
 import type { KeyResolver } from "@pol/host";
 import { base64urlDecode, bodyCid, Cid, DRISL, decodeHeader, isValueMap, isWellFormed, ResolveError, verifyRecord } from "@pol/zu";
 
@@ -289,7 +290,7 @@ export interface CardCheckOptions {
   readonly city: string;
   readonly keys: Pick<KeyResolver, "isKeyOf">;
   readonly dev?: boolean;
-  readonly maxRemembered?: number;
+  readonly maxRemembered?: Live<number> | (() => number);
   readonly now?: () => number;
 }
 
@@ -345,10 +346,12 @@ export class CardCheck {
   }
 
   private remember(id: string, now: number): void {
-    if (this.verified.size >= (this.options.maxRemembered ?? 10_000)) {
+    const rawMax = this.options.maxRemembered;
+    const maxRemembered = typeof rawMax === "function" ? rawMax() : rawMax === undefined ? 10_000 : readLive(rawMax);
+    if (this.verified.size >= maxRemembered) {
       for (const [k, until] of this.verified) if (until <= now) this.verified.delete(k);
       for (const k of this.verified.keys()) {
-        if (this.verified.size < (this.options.maxRemembered ?? 10_000)) break;
+        if (this.verified.size < maxRemembered) break;
         this.verified.delete(k);
       }
     }
@@ -392,6 +395,10 @@ export interface NearLimits {
   readonly pagePeers?: number;
   readonly maxAnswerBytes?: number;
 }
+
+export type LiveNearLimits = {
+  readonly [K in keyof NearLimits]: NearLimits[K] extends number ? Live<number> : Live<number> | undefined;
+};
 
 export const NEAR_PAGE = { maxPerNet: 256, pagePeers: 64, maxAnswerBytes: 256 * 1024 } as const;
 
@@ -453,8 +460,33 @@ export class NearRoom {
   private readonly limits: Required<NearLimits>;
   private readonly now: () => number;
 
-  constructor(limits: NearLimits, now: () => number = Date.now) {
-    this.limits = { ...NEAR_PAGE, ...limits };
+  constructor(limits: LiveNearLimits, now: () => number = Date.now) {
+    this.limits = {
+      get ttlMs() {
+        return readLive(limits.ttlMs);
+      },
+      get waitMs() {
+        return readLive(limits.waitMs);
+      },
+      get maxEndpoints() {
+        return readLive(limits.maxEndpoints);
+      },
+      get mailPerEndpoint() {
+        return readLive(limits.mailPerEndpoint);
+      },
+      get maxMailTotalBytes() {
+        return readLive(limits.maxMailTotalBytes);
+      },
+      get maxPerNet() {
+        return limits.maxPerNet === undefined ? NEAR_PAGE.maxPerNet : readLive(limits.maxPerNet);
+      },
+      get pagePeers() {
+        return limits.pagePeers === undefined ? NEAR_PAGE.pagePeers : readLive(limits.pagePeers);
+      },
+      get maxAnswerBytes() {
+        return limits.maxAnswerBytes === undefined ? NEAR_PAGE.maxAnswerBytes : readLive(limits.maxAnswerBytes);
+      },
+    };
     this.now = now;
   }
 

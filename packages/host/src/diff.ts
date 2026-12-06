@@ -9,7 +9,7 @@ import type { Storage } from "./storage.ts";
 
 export interface DiffOptions {
   diffFrameSizeLimit?: number;
-  diffSets?: DiffSets;
+  diffSets?: DiffSets | undefined;
 }
 
 const NOT_A_SET = ["key", "from", "n"];

@@ -1,26 +1,27 @@
+import type { Volatile } from "@pol/boot/config";
 import { Cid, prunesReplacedBodies, type ValueMap } from "@pol/zu";
 import type { LinkState } from "./link.ts";
 import type { RecordQuery } from "./records.ts";
 
 export interface SyncConfig {
-  readonly firstReadMs: number;
-  readonly settleMs: number;
-  readonly staleMs: number;
-  readonly tickMs: number;
-  readonly page: number;
-  readonly maxPages: number;
-  readonly fetchLimit: number;
-  readonly deliverLimit: number;
-  readonly deliverBytes: number;
-  readonly live: boolean;
-  readonly liveJitterMs: number;
-  readonly liveQuietMs: number;
-  readonly liveCarry: boolean;
-  readonly liveRetryMs: number;
-  readonly liveRetryMaxMs: number;
-  readonly liveSpreadMs: number;
-  readonly liveResumeMs: number;
-  readonly keepSorted: number;
+  readonly firstReadMs: Volatile<number>;
+  readonly settleMs: Volatile<number>;
+  readonly staleMs: Volatile<number>;
+  readonly tickMs: Volatile<number>;
+  readonly page: Volatile<number>;
+  readonly maxPages: Volatile<number>;
+  readonly fetchLimit: Volatile<number>;
+  readonly deliverLimit: Volatile<number>;
+  readonly deliverBytes: Volatile<number>;
+  readonly live: Volatile<boolean>;
+  readonly liveJitterMs: Volatile<number>;
+  readonly liveQuietMs: Volatile<number>;
+  readonly liveCarry: Volatile<boolean>;
+  readonly liveRetryMs: Volatile<number>;
+  readonly liveRetryMaxMs: Volatile<number>;
+  readonly liveSpreadMs: Volatile<number>;
+  readonly liveResumeMs: Volatile<number>;
+  readonly keepSorted: Volatile<number>;
   readonly city: string;
   readonly bootKickMs?: number;
 }

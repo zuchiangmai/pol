@@ -1,4 +1,4 @@
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { type Context, Service } from "cordis";
 import { diff } from "../diff.ts";
 import { live } from "../live.ts";
@@ -6,30 +6,50 @@ import { DiffSets } from "../sets.ts";
 import { mountEndpoints } from "./http.ts";
 
 export interface HostSyncConfig {
-  readonly diffSetItems: number;
-  readonly liveCarryBytes: number;
+  readonly diffSetItems: Volatile<number>;
+  readonly liveCarryBytes: Volatile<number>;
 }
 
 export default class SyncService extends Service {
   static readonly inject = ["http", "records"];
   static readonly Config = fields<HostSyncConfig>({
-    diffSetItems: field.integer(0, 100_000_000, 500_000),
-    liveCarryBytes: field.integer(0, 64 * 1024, 4 * 1024),
+    diffSetItems: field.volatile(field.integer(0, 100_000_000, 500_000)),
+    liveCarryBytes: field.volatile(field.integer(0, 64 * 1024, 4 * 1024)),
   });
 
-  constructor(ctx: Context, config: HostSyncConfig) {
+  constructor(ctx: Context, config: LiveFields<HostSyncConfig>) {
     super(ctx, "sync");
     const storage = ctx.records.storage;
-    const sets = config.diffSetItems > 0 ? new DiffSets(storage, config.diffSetItems) : undefined;
-    const authOpts = {
+    const sets = new DiffSets(storage, config.diffSetItems);
+    ctx.on("loader/volatile-update", () => {
+      sets.trim();
+    });
+    mountEndpoints(ctx, [diff], {
+      storage,
+      get diffSets() {
+        return readLive(config.diffSetItems) > 0 ? sets : undefined;
+      },
       keys: ctx.records.keys,
       get nonces() {
         return ctx.records.nonces;
       },
-      origins: ctx.http.origins,
+      get origins() {
+        return ctx.http.origins;
+      },
       dev: ctx.records.dev,
-    };
-    mountEndpoints(ctx, [diff], { storage, ...(sets ? { diffSets: sets } : {}), ...authOpts });
-    mountEndpoints(ctx, [live], { live: ctx.records.live, storage, liveCarryBytes: config.liveCarryBytes, ...authOpts });
+    });
+    mountEndpoints(ctx, [live], {
+      live: ctx.records.live,
+      storage,
+      liveCarryBytes: config.liveCarryBytes,
+      keys: ctx.records.keys,
+      get nonces() {
+        return ctx.records.nonces;
+      },
+      get origins() {
+        return ctx.http.origins;
+      },
+      dev: ctx.records.dev,
+    });
   }
 }

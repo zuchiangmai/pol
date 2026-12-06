@@ -355,7 +355,7 @@ test("a card whose signer's keys cannot be read now is busy, not bad; one verifi
   await expect(cards.check(await signCard(ANA, signer, CITY, endpoint()))).rejects.toMatchObject({ word: "busy" });
 });
 
-const config = (over: Partial<Config> = {}): Config => {
+const config = (over: Record<string, unknown> = {}): Config => {
   const read = Config["~standard"].validate(over);
   if ("issues" in read && read.issues) throw new Error(String(read.issues[0]?.message));
   return (read as { value: Config }).value;
@@ -403,7 +403,7 @@ function freePort(): Promise<number> {
   });
 }
 
-async function start(near: Partial<Config> = {}): Promise<void> {
+async function start(near: Record<string, number> = {}): Promise<void> {
   dir = mkdtempSync(join(tmpdir(), "pol-near-"));
   const [hostPort, dirPort] = [await freePort(), await freePort()];
   origin = `http://127.0.0.1:${hostPort}`;

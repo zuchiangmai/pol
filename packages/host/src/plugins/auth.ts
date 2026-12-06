@@ -1,4 +1,4 @@
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, type Volatile } from "@pol/boot/config";
 import { NonceStore } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { requireDid } from "../auth.ts";
@@ -16,9 +16,9 @@ declare module "cordis" {
 
 export interface AuthConfig {
   readonly loginPage: string | undefined;
-  readonly relayRooms: number;
-  readonly relayBytes: number;
-  readonly relayPerClient: number;
+  readonly relayRooms: Volatile<number>;
+  readonly relayBytes: Volatile<number>;
+  readonly relayPerClient: Volatile<number>;
 }
 
 export type StatementOptions = Pick<HandlerOptions, "keys" | "nonces" | "origins" | "dev">;
@@ -27,18 +27,25 @@ export default class AuthService extends Service {
   static readonly inject = ["http", "did"];
   static readonly Config = fields<AuthConfig>({
     loginPage: field.optional(field.string()),
-    relayRooms: field.integer(1, 1_000_000, RELAY_LIMITS.maxRooms),
-    relayBytes: field.integer(64 * 1024, 4 * 1024 * 1024 * 1024, RELAY_LIMITS.maxBytes),
-    relayPerClient: field.integer(1, 1_000_000, RELAY_LIMITS.perClient),
+    relayRooms: field.volatile(field.integer(1, 1_000_000, RELAY_LIMITS.maxRooms)),
+    relayBytes: field.volatile(field.integer(64 * 1024, 4 * 1024 * 1024 * 1024, RELAY_LIMITS.maxBytes)),
+    relayPerClient: field.volatile(field.integer(1, 1_000_000, RELAY_LIMITS.perClient)),
   });
 
   readonly nonces = new NonceStore();
   readonly statements: StatementOptions;
 
-  constructor(ctx: Context, config: AuthConfig) {
+  constructor(ctx: Context, config: LiveFields<AuthConfig>) {
     super(ctx, "auth");
     const did = ctx.did;
-    this.statements = { keys: did.resolver, nonces: this.nonces, origins: ctx.http.origins, dev: did.dev };
+    this.statements = {
+      keys: did.resolver,
+      nonces: this.nonces,
+      get origins() {
+        return ctx.http.origins;
+      },
+      dev: did.dev,
+    };
     const rooms = new Relay({ maxRooms: config.relayRooms, maxBytes: config.relayBytes, perClient: config.relayPerClient });
     ctx.http.mount({ path: relay.path, methods: relay.methods, handle: (req, rest, peer) => answerRelay(req, rest, rooms, peer.address) });
     mountEndpoints<Pick<HandlerOptions, "loginPage">>(

@@ -1,4 +1,4 @@
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { refusal } from "@pol/contract/refusal";
 import type { Source } from "@pol/contract/source";
 import { genesisOf, type PlcOperation, recordCid, rotationKey, submitOperation } from "@pol/zu";
@@ -45,7 +45,7 @@ declare module "cordis" {
 const STRAGGLER_MS = 60_000;
 
 export interface RegistrationConfig {
-  readonly recheckMs: number;
+  readonly recheckMs: Volatile<number>;
 }
 
 export function againIn(tries: number): number {
@@ -62,10 +62,10 @@ export class RegistrationService extends Service {
   static readonly inject = ["keys", "store"];
 
   static readonly Config = fields<RegistrationConfig>({
-    recheckMs: field.integer(0, 3_600_000, 30_000),
+    recheckMs: field.volatile(field.integer(0, 3_600_000, 30_000)),
   });
 
-  private readonly config: RegistrationConfig;
+  private readonly config: LiveFields<RegistrationConfig>;
   private readonly home: Context;
   private readonly w = {
     status: { state: "unknown" } as RegistrationStatus,
@@ -80,7 +80,7 @@ export class RegistrationService extends Service {
     stopped: false,
   };
 
-  constructor(ctx: Context, config: RegistrationConfig) {
+  constructor(ctx: Context, config: LiveFields<RegistrationConfig>) {
     super(ctx, "registration");
     this.home = ctx;
     this.config = config;
@@ -115,7 +115,7 @@ export class RegistrationService extends Service {
   }
 
   private doubt(): void {
-    if (Date.now() - this.w.askedAt >= this.config.recheckMs) void this.check();
+    if (Date.now() - this.w.askedAt >= readLive(this.config.recheckMs)) void this.check();
   }
 
   need(): void {

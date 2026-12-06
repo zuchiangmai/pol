@@ -1,3 +1,4 @@
+import type { LiveFields } from "@pol/boot/config";
 import { blobRef, utf8 } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -5,7 +6,7 @@ import { FileError, FileService, type FilesConfig, MemoryFileDb } from "../src/i
 import { BOB, bob, CITY, make, type Rig, rig, T } from "./rig.ts";
 
 const PIC = "test/pic";
-const FILES: FilesConfig = {
+const FILES = {
   maxBytes: 1024,
   maxReadBytes: 4096,
   keep: "memory",
@@ -13,14 +14,14 @@ const FILES: FilesConfig = {
   tickMs: 20,
   recheckMs: 60_000,
   uploadMs: 400,
-};
+} satisfies LiveFields<FilesConfig>;
 
 let r: Rig;
 afterEach(async () => {
   await r.stop();
 });
 
-async function withFiles(device: Context, db: MemoryFileDb, config: Partial<FilesConfig> = {}): Promise<Context> {
+async function withFiles(device: Context, db: MemoryFileDb, config: Partial<LiveFields<FilesConfig>> = {}): Promise<Context> {
   device.on("files/db", () => db);
   await device.use(FileService, { ...FILES, ...config });
   return device;

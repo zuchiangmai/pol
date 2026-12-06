@@ -1,4 +1,4 @@
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, liveConfig, type UnwrappedLive, type Volatile } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppFiles } from "@pol/contract/app";
 import type { FileState, KeptFile } from "@pol/contract/files";
@@ -26,15 +26,15 @@ declare module "cordis" {
 }
 
 export interface FilesConfig {
-  readonly maxBytes: number;
-  readonly maxReadBytes: number;
+  readonly maxBytes: Volatile<number>;
+  readonly maxReadBytes: Volatile<number>;
   readonly keep: string;
   readonly name: string;
-  readonly tickMs: number;
-  readonly recheckMs: number;
-  readonly uploadMs: number;
-  readonly cacheBytes?: number;
-  readonly publicCacheDays?: number;
+  readonly tickMs: Volatile<number>;
+  readonly recheckMs: Volatile<number>;
+  readonly uploadMs: Volatile<number>;
+  readonly cacheBytes?: Volatile<number>;
+  readonly publicCacheDays?: Volatile<number>;
 }
 
 const CACHE_BYTES = 256 * 1024 * 1024;
@@ -116,6 +116,8 @@ interface Shown {
   count: number;
 }
 
+const { integer: i, string: s, volatile: v } = field;
+
 export class FileService extends Service implements AppFacing, AppFiles {
   static readonly about = {
     title: "Files",
@@ -126,20 +128,19 @@ export class FileService extends Service implements AppFacing, AppFiles {
   static readonly inject = ["link"];
 
   static readonly Config = fields<FilesConfig>({
-    maxBytes: field.integer(1, 1024 * 1024 * 1024, 50 * 1024 * 1024),
-    maxReadBytes: field.integer(1, 4 * 1024 * 1024 * 1024, 100 * 1024 * 1024),
-    keep: field.string("auto"),
-    name: field.string("pol-files"),
-    tickMs: field.integer(10, 600_000, 5_000),
-    recheckMs: field.integer(10, 86_400_000, 60_000),
-    uploadMs: field.integer(1, 3_600_000, 120_000),
-    cacheBytes: field.integer(0, 64 * 1024 * 1024 * 1024, CACHE_BYTES),
-    publicCacheDays: field.integer(0, 3_650, PUBLIC_CACHE_DAYS),
+    maxBytes: v(i(1, 1024 * 1024 * 1024, 50 * 1024 * 1024)),
+    maxReadBytes: v(i(1, 4 * 1024 * 1024 * 1024, 100 * 1024 * 1024)),
+    keep: s("auto"),
+    name: s("pol-files"),
+    tickMs: v(i(10, 600_000, 5_000)),
+    recheckMs: v(i(10, 86_400_000, 60_000)),
+    uploadMs: v(i(1, 3_600_000, 120_000)),
+    cacheBytes: v(i(0, 64 * 1024 * 1024 * 1024, CACHE_BYTES)),
+    publicCacheDays: v(i(0, 3_650, PUBLIC_CACHE_DAYS)),
   });
 
   readonly [appSurface] = ["put", "read", "state", "watch"];
-  private readonly config: FilesConfig;
-  private readonly cacheBytes: number;
+  private readonly config: UnwrappedLive<FilesConfig>;
   private readonly home: Context;
   private readonly db: FileDb;
   private readonly injectedDb: boolean;
@@ -159,11 +160,11 @@ export class FileService extends Service implements AppFacing, AppFiles {
     serial: 0,
   };
 
-  constructor(ctx: Context, config: FilesConfig) {
+  constructor(ctx: Context, rawConfig: LiveFields<FilesConfig>) {
     super(ctx, "files");
     this.home = ctx;
+    const config = liveConfig(rawConfig);
     this.config = config;
-    this.cacheBytes = config.cacheBytes ?? CACHE_BYTES;
     const injected = ctx.bail("files/db", config.name);
     this.injectedDb = injected !== undefined;
     this.db = injected ?? openFileDb(config.keep, config.name);
@@ -172,8 +173,18 @@ export class FileService extends Service implements AppFacing, AppFiles {
     });
     ctx.on("store/changed", (header) => void this.recordMoved(header));
     ctx.on("store/written", (header) => void this.recordWritten(header));
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const arm = (): void => {
+      clearInterval(timer);
+      if (this.m.stopped) return;
+      timer = setInterval(() => this.drain(), config.tickMs);
+    };
+    ctx.on("loader/volatile-update", () => {
+      arm();
+      if (this.opened !== undefined) void this.trim();
+    });
     ctx.effect(() => {
-      const timer = setInterval(() => this.drain(), config.tickMs);
+      arm();
       const unwatch = this.db.watch((cid) => void this.reread(cid));
       if (this.hasPendingHint()) this.drain();
       return () => {
@@ -185,6 +196,10 @@ export class FileService extends Service implements AppFacing, AppFiles {
         this.db.close();
       };
     }, "files");
+  }
+
+  private get cacheBytes(): number {
+    return this.config.cacheBytes ?? CACHE_BYTES;
   }
 
   private pendingHintKey(): string {
