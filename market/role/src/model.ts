@@ -66,7 +66,7 @@ declare module "cordis" {
   }
 }
 
-declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
+declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface SlotMap {
     "embassy.roles": { kind: "list"; scope: "root"; owner: EmbassyRolesOwner };
   }

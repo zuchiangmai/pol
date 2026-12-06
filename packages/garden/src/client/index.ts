@@ -8,7 +8,7 @@ export const inject = ["slots", "layout"];
 
 const KEY = "garden.person";
 
-declare module "../../../ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
+declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface SlotMap {
     "garden.reader": { kind: "list"; scope: "root"; owner: { readonly sub: string } };
   }

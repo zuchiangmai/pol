@@ -193,7 +193,7 @@ function shippedCatalog(): Plugin {
 
 const L10N_DYNAMIC = /[\\/]locale[\\/]l10n[\\/](?:packs[\\/]|catalog\.json$)/;
 const BOOT_RENDERER = /[\\/]packages[\\/]ui[\\/]src[\\/](?:renderer|dsh)\.ts$/;
-const DSH_RENDERER = /[\\/]@deepseek-ai[\\/]dsh-client-ui-renderer[\\/]/;
+const DSH_RENDERER = /[\\/](?:@deepseek-ai[\\/])?dsh-client-ui-renderer[\\/]/;
 const CITY_KERNEL_PKG =
   /[\\/]packages[\\/](?:zu|device|pod|places|apps|names|near|bundle-device)[\\/]|[\\/]packages[\\/]bundle-page[\\/]src[\\/]modules\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/](?:city|pod|table)\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/]svc[\\/]|[\\/]packages[\\/]app-kit[\\/]src[\\/]kinds[\\/]/;
 const CITY_SHELL_PKG =
@@ -274,7 +274,11 @@ export default defineConfig({
             },
             {
               name: "boot-react",
-              test: (id) => !DSH_RENDERER.test(id) && /[\\/]node_modules[\\/](?:react|react-dom|scheduler|@deepseek-ai)[\\/]/.test(id),
+              test: (id) =>
+                !DSH_RENDERER.test(id) &&
+                /[\\/](?:node_modules[\\/](?:react|react-dom|scheduler|@deepseek-ai)|vendor[\\/]dsh-client-(?:store|ui-slots))[\\/]/.test(
+                  id,
+                ),
               priority: 28,
               minSize: 0,
             },

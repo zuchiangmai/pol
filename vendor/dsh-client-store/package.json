@@ -1,0 +1,36 @@
+{
+  "name": "@deepseek-ai/dsh-client-store",
+  "version": "0.2.3-alpha.4",
+  "private": true,
+  "sideEffects": false,
+  "description": "React-free observable and snapshot-store contracts with the shared Zustand/Immer engine",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/deepseek-ai/deepseek-harness.git",
+    "directory": "packages/client/store"
+  },
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "immer": "10.1.1",
+    "zustand": "4.4.7"
+  },
+  "peerDependencies": {
+    "cordis": "*"
+  }
+}

@@ -134,7 +134,7 @@ interface HallPlaces {
   readonly "hall.section": HallSectionOwner;
 }
 
-declare module "../../ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
+declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface SlotMap {
     "hall.section": { kind: "list"; scope: "root"; owner: HallPlaces["hall.section"] };
   }

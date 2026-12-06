@@ -1,6 +1,6 @@
 # Architecture
 
-`pol` runs three Cordis plugin trees (`host`, `device`, `page`) booted by [packages/boot](packages/boot/src/boot.ts) on top of vendored `cordis` ([vendor/cordis](vendor/cordis/README.md)), `@cordisjs/spec` ([vendor/cordis-spec](vendor/cordis-spec/README.md)), and `@cordisjs/group` ([vendor/cordis-group](vendor/cordis-group/README.md)).
+`pol` runs three Cordis plugin trees (`host`, `device`, `page`) booted by [packages/boot](packages/boot/src/boot.ts) on top of vendored `cordis` ([vendor/cordis](vendor/cordis/README.md)), `@cordisjs/spec` ([vendor/cordis-spec](vendor/cordis-spec/README.md)), `@cordisjs/group` ([vendor/cordis-group](vendor/cordis-group/README.md)), and the client UI slot/store/renderer layer ([vendor/dsh-client-store](vendor/dsh-client-store/README.md), [vendor/dsh-client-ui-slots](vendor/dsh-client-ui-slots/README.md), [vendor/dsh-client-ui-renderer](vendor/dsh-client-ui-renderer/README.md)).
 
 ## Runtime Invariants
 
