@@ -70,6 +70,7 @@ test("checkDocs catches diverged CLAUDE.md, broken links/anchors, dead inline pa
         "Stale inline path `packages/ghost/src/index.ts`.",
         "Retired API `ctx.views.show` and `lockdown()` in SES compartment.",
         "Retired UI shims `UiService` and `ctx.ui.register` must not return.",
+        "Stale i18n rule: keep canonical Chinese source keys verbatim.",
         "```ts",
         "const ignoredInsideCodeFence = 'packages/does-not-exist/foo.ts';",
         "```",

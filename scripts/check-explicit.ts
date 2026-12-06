@@ -25,7 +25,7 @@ export interface DocBudget {
 
 /** Standing documentation budgets enforced by `check:explicit`. */
 export const DOC_BUDGETS: readonly DocBudget[] = [
-  { path: "AGENTS.md", maxBytes: 3_500, maxLines: 60 },
+  { path: "AGENTS.md", maxBytes: 2_000, maxLines: 35 },
   { path: "ARCHITECTURE.md", maxBytes: 4_000, maxLines: 65 },
   { path: "docs/frontend-standards.md", maxBytes: 3_500, maxLines: 60 },
   { path: "docs/plugin-guide.md", maxBytes: 4_500, maxLines: 75 },

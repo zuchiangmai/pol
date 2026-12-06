@@ -68,4 +68,4 @@ npm test          # unit and integration tests
 npm run verify    # biome, tsc, entrypoints, UI rules, dep graph, commits, market compartments, tests
 ```
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/plugin-guide.md](docs/plugin-guide.md).
+See [AGENTS.md](AGENTS.md).
