@@ -1,7 +1,7 @@
 import { defineProperty, Dict, isNullable } from './cosmokit.ts'
 import { Context } from './context.ts'
 import { getTraceable, symbols, withProps } from './utils.ts'
-import { Fiber, FiberState } from './fiber.ts'
+import { Fiber } from './fiber.ts'
 
 declare module './context.ts' {
   interface Context {
@@ -48,6 +48,26 @@ function isSpecialProperty(prop: string | symbol): prop is symbol {
     || prop.startsWith('_')
 }
 
+class NamespaceHandler implements ProxyHandler<object> {
+  constructor(private ctx: Context, private prefix: string) {}
+
+  get(target: object, prop: string | symbol) {
+    if (prop === symbols.original) return target
+    if (isSpecialProperty(prop)) return Reflect.get(target, prop)
+    return Reflect.get(this.ctx, this.prefix + prop)
+  }
+
+  set(target: object, prop: string | symbol, value: any) {
+    if (isSpecialProperty(prop)) return false
+    return Reflect.set(this.ctx, this.prefix + prop, value)
+  }
+
+  has(target: object, prop: string | symbol) {
+    if (isSpecialProperty(prop)) return Reflect.has(target, prop)
+    return Reflect.has(this.ctx, this.prefix + prop)
+  }
+}
+
 export type Property = Property.Service | Property.Accessor
 
 export namespace Property {
@@ -70,7 +90,7 @@ export interface Impl {
   release?: () => void
   value?: any
   check?: () => boolean
-  // Actual isolation symbol; may differ from the provider context after a blocked move.
+  // Actual isolation symbol; may differ from the provider context after a blocked transfer.
   isolate: symbol
 }
 
@@ -193,7 +213,7 @@ export class ReflectService {
     const key = this.ctx[symbols.isolate][name]
     const impl = key && this.store[key]
     if (!impl) return
-    if (strict && impl.ctx.fiber.state !== FiberState.ACTIVE) return
+    if (strict && !Fiber['_isAvailable'](impl.ctx.fiber.state)) return
     return impl
   }
 
@@ -227,7 +247,7 @@ export class ReflectService {
       }
       this.store[key] = impl
       this.ctx.fiber.provisions.add(impl)
-      if (this.ctx.fiber.state === FiberState.ACTIVE) {
+      if (Fiber['_isAvailable'](this.ctx.fiber.state)) {
         this.notify([name])
       }
       return async () => {
@@ -256,16 +276,20 @@ export class ReflectService {
           if (!(name in fiber.inject)) continue
           if (!filter(fiber.ctx, name)) continue
           hasUpdate = true
-          fiber._checkImpl(name)
+          fiber['_checkImpl'](name)
         }
         if (!hasUpdate) continue
-        fiber._refresh()
+        fiber['_refresh']()
       }
     }
     for (const name of names) {
       const self: Context = Object.create(this.ctx)
       self[symbols.filter] = (target: Context) => filter(target, name)
-      this.ctx.events.emit(self, 'internal/service', name, this._getImpl(name, false)?.value)
+      try {
+        this.ctx.events.emit(self, 'internal/service', name, this._getImpl(name, false)?.value)
+      } catch (error) {
+        this.ctx.logger.error(error)
+      }
     }
   }
 
@@ -277,6 +301,15 @@ export class ReflectService {
       this.props[name] = { type: 'accessor', ...options }
       return () => delete this.props[name]
     }, `ctx.accessor(${JSON.stringify(name)})`)
+  }
+
+  /** Expose `name:key` as `ctx[name][key]` in the accessing context. */
+  namespace(name: string) {
+    const target = Object.freeze(Object.create(null))
+    const prefix = name + ':'
+    return this.accessor(name, {
+      get() { return new Proxy(target, new NamespaceHandler(this, prefix)) },
+    })
   }
 
   mixin(source: any, mixins: string[] | Dict<string>) {

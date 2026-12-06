@@ -13,7 +13,8 @@
     "./sandbox": "./src/sandbox/index.ts"
   },
   "dependencies": {
-    "@cordisjs/loader": "*",
+    "@cordisjs/group": "*",
+    "@cordisjs/spec": "*",
     "@pol/zu": "*",
     "cordis": "*"
   }

@@ -149,8 +149,21 @@ test("ctx.on and ctx.once take only offered events, strip options, hide this, an
   });
   (root as Context & { emit(e: string, v: unknown): void }).emit("ping", "ok");
   expect(seen).toEqual([undefined, "ok"]);
-  expect(() => (root as Context & { emit(e: string, v: unknown): void }).emit("ping", root)).toThrow(SandboxError);
-  expect(() => (root as Context & { emit(e: string, v: unknown): void }).emit("ping", root.echo)).toThrow(SandboxError);
+  const emitErr = (payload: unknown): unknown => {
+    try {
+      (root as Context & { emit(e: string, v: unknown): void }).emit("ping", payload);
+      return undefined;
+    } catch (err) {
+      return err;
+    }
+  };
+  const errCtx = emitErr(root);
+  expect(errCtx).toBeInstanceOf(AggregateError);
+  expect((errCtx as AggregateError).errors[0]).toBeInstanceOf(SandboxError);
+  const errSvc = emitErr(root.echo);
+  expect(errSvc).toBeInstanceOf(AggregateError);
+  expect((errSvc as AggregateError).errors[0]).toBeInstanceOf(SandboxError);
+  expect(seen).toEqual([undefined, "ok"]);
 });
 
 test("Proxy reflection traps on ctx and injected services never expose underlying instances or properties", async () => {

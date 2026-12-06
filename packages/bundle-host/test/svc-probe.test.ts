@@ -248,12 +248,13 @@ test("watchKey in a plugin: probes on load and when another plugin changes the k
   const store = cityKeys(dir, CITY);
   store.write("ai", "sk-city-old");
   let keys: KeyState | undefined;
-  const fiber = await root.plugin({
+  const fiber = root.plugin({
     name: "keyed",
     apply(ctx: Context) {
       keys = watchKey(ctx, "ai", { keyEnv: "POL_TEST_NO_SUCH_KEY", probeMs: 3_600_000, prober, root: dir, city: CITY }).keys;
     },
   });
+  await fiber;
   await vi.advanceTimersByTimeAsync(0);
   expect(seen).toEqual(["sk-city-old"]);
   expect(keys?.get()).toMatchObject({ key: "unreachable", from: "city" });

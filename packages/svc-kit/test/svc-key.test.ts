@@ -21,7 +21,8 @@ afterEach(async () => {
 test("a service follows the key another plugin writes for it, and stops once unloaded", async () => {
   const store = cityKeys(dir, "did:zu:cccccccccccccccccccccccc");
   const keys = new KeyState(undefined);
-  const fiber = await root.plugin({ name: "follower", apply: (ctx: Context) => followKey(ctx, "ai", keys, store) });
+  const fiber = root.plugin({ name: "follower", apply: (ctx: Context) => followKey(ctx, "ai", keys, store) });
+  await fiber;
   expect(keys.get()).toEqual({ key: "missing", at: 0, from: "", probed: 0 });
 
   store.write("stt", "sk-other");

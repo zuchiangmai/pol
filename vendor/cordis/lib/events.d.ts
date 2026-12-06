@@ -1,7 +1,6 @@
 import { Awaitable, Promisify } from './cosmokit.ts';
 import { Context } from './context.ts';
-import { Fiber, FiberState } from './fiber.ts';
-export declare function isBailed(value: any): boolean;
+import { type Disposable, Fiber, FiberState } from './fiber.ts';
 export type Parameters<F> = F extends (...args: infer P) => any ? P : never;
 export type ReturnType<F> = F extends (...args: any) => infer R ? R : never;
 export type ThisType<F> = F extends (this: infer T, ...args: any) => any ? T : never;
@@ -18,8 +17,8 @@ declare module './context.ts' {
         bail<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>;
         waterfall<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>;
         waterfall<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>;
-        on<K extends keyof Events>(name: K, listener: Events[K], options?: boolean | EventOptions): () => boolean;
-        once<K extends keyof Events>(name: K, listener: Events[K], options?: boolean | EventOptions): () => boolean;
+        on<K extends keyof Events>(name: K, listener: Events[K], options?: boolean | EventOptions): Disposable<void>;
+        once<K extends keyof Events>(name: K, listener: Events[K], options?: boolean | EventOptions): Disposable<void>;
     }
 }
 export interface EventOptions {
@@ -33,7 +32,7 @@ export interface Hook extends EventOptions {
 }
 export declare class EventsService {
     private ctx;
-    _hooks: Record<keyof any, Hook[]>;
+    private _hooks;
     constructor(ctx: Context);
     private _resolve;
     /** @deprecated */
@@ -55,10 +54,9 @@ export interface Events {
     'internal/status'(fiber: Fiber, oldValue: FiberState): void;
     'internal/service'(this: Context, name: string, value: any): void;
     'internal/update'(this: Fiber, resolvedConfig: any, next: () => Awaitable<void>): Awaitable<void>;
-    'internal/commit'(fiber: Fiber, originalConfig: any): void;
     'internal/config'(fiber: Fiber, next: () => any): any;
     'internal/get'(ctx: Context, name: string, error: Error, next: () => any): any;
     'internal/set'(ctx: Context, name: string, value: any, error: Error, next: () => boolean): boolean;
-    'internal/listener'(this: Context, name: string, listener: any, prepend: boolean): void;
+    'internal/listener'(this: Context, name: string, listener: any, options: EventOptions): void | Disposable<void>;
     'internal/dispatch'(mode: DispatchMode, name: string | symbol, args: any[], thisArg: any): void;
 }

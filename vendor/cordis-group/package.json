@@ -1,0 +1,22 @@
+{
+  "name": "@cordisjs/group",
+  "version": "1.0.1",
+  "private": true,
+  "description": "Upstream @cordisjs/group at cordiverse/cordis commit baf91e4c6cd97c405963af592c033766dfe5956f, kept in pol (zumind 0109). See README.md.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@cordisjs/spec": "*",
+    "cordis": "*"
+  }
+}

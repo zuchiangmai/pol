@@ -281,7 +281,8 @@ test("unloaded, the model is gone", async () => {
   devices.push(ctx);
   await ctx.plugin(KeyService, { sensitive: [] });
   await ctx.plugin(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
-  const fiber = await ctx.plugin(log);
+  const fiber = ctx.plugin(log);
+  await fiber;
   expect(ctx.get("model.log")).toBeDefined();
   await fiber.dispose();
   expect(ctx.get("model.log")).toBeUndefined();

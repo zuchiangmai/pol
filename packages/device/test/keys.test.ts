@@ -97,7 +97,7 @@ function pass(body: { to: string }): RecordInput {
 test("the dialog's words come from the type's form and the body being signed, whoever asks", async () => {
   const asked: ConfirmRequest[] = [];
   await device.plugin(dialog(asked));
-  const owner = await device.plugin({
+  const owner = device.plugin({
     name: "passes",
     inject: ["keys"],
     apply(ctx: Context) {
@@ -108,6 +108,7 @@ test("the dialog's words come from the type's form and the body being signed, wh
       }));
     },
   });
+  await owner;
 
   const body = { to: "alice" };
   expect(await asApp("other", ["zu.pass"], (ctx) => ctx.keys.sign(pass(body), body))).toMatchObject({ type: "zu.pass" });

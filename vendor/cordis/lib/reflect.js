@@ -1,5 +1,6 @@
 import { defineProperty, isNullable } from './cosmokit.js';
 import { getTraceable, symbols, withProps } from './utils.js';
+import { Fiber } from './fiber.js';
 // Construct the native error thrown by a failed access from its placeholder.
 // This function must be called directly in a proxy trap,
 // so that the second and third lines of the stack are this function and the trap.
@@ -26,6 +27,31 @@ function isSpecialProperty(prop) {
         || RESERVED_WORDS.includes(prop)
         || parseInt(prop).toString() === prop
         || prop.startsWith('_');
+}
+class NamespaceHandler {
+    ctx;
+    prefix;
+    constructor(ctx, prefix) {
+        this.ctx = ctx;
+        this.prefix = prefix;
+    }
+    get(target, prop) {
+        if (prop === symbols.original)
+            return target;
+        if (isSpecialProperty(prop))
+            return Reflect.get(target, prop);
+        return Reflect.get(this.ctx, this.prefix + prop);
+    }
+    set(target, prop, value) {
+        if (isSpecialProperty(prop))
+            return false;
+        return Reflect.set(this.ctx, this.prefix + prop, value);
+    }
+    has(target, prop) {
+        if (isSpecialProperty(prop))
+            return Reflect.has(target, prop);
+        return Reflect.has(this.ctx, this.prefix + prop);
+    }
 }
 // Resolve an access to service `name` from the def site `ctx` by walking up its fibers.
 // `fiber` is the fiber whose `inject` admits the access, and `impl` is the impl the access reaches.
@@ -148,7 +174,7 @@ export class ReflectService {
         const impl = key && this.store[key];
         if (!impl)
             return;
-        if (strict && impl.ctx.fiber.state !== 2 /* FiberState.ACTIVE */)
+        if (strict && !Fiber['_isAvailable'](impl.ctx.fiber.state))
             return;
         return impl;
     }
@@ -181,7 +207,7 @@ export class ReflectService {
             }
             this.store[key] = impl;
             this.ctx.fiber.provisions.add(impl);
-            if (this.ctx.fiber.state === 2 /* FiberState.ACTIVE */) {
+            if (Fiber['_isAvailable'](this.ctx.fiber.state)) {
                 this.notify([name]);
             }
             return async () => {
@@ -213,17 +239,22 @@ export class ReflectService {
                     if (!filter(fiber.ctx, name))
                         continue;
                     hasUpdate = true;
-                    fiber._checkImpl(name);
+                    fiber['_checkImpl'](name);
                 }
                 if (!hasUpdate)
                     continue;
-                fiber._refresh();
+                fiber['_refresh']();
             }
         }
         for (const name of names) {
             const self = Object.create(this.ctx);
             self[symbols.filter] = (target) => filter(target, name);
-            this.ctx.events.emit(self, 'internal/service', name, this._getImpl(name, false)?.value);
+            try {
+                this.ctx.events.emit(self, 'internal/service', name, this._getImpl(name, false)?.value);
+            }
+            catch (error) {
+                this.ctx.logger.error(error);
+            }
         }
     }
     accessor(name, options) {
@@ -234,6 +265,14 @@ export class ReflectService {
             this.props[name] = { type: 'accessor', ...options };
             return () => delete this.props[name];
         }, `ctx.accessor(${JSON.stringify(name)})`);
+    }
+    /** Expose `name:key` as `ctx[name][key]` in the accessing context. */
+    namespace(name) {
+        const target = Object.freeze(Object.create(null));
+        const prefix = name + ':';
+        return this.accessor(name, {
+            get() { return new Proxy(target, new NamespaceHandler(this, prefix)); },
+        });
     }
     mixin(source, mixins) {
         const self = this;

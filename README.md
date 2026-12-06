@@ -54,7 +54,7 @@ In a distributed system, offline availability and strict global agreement cannot
 apps/          cli (pol command and profile runner), web (browser shell and Service Worker)
 packages/      core and client packages (@pol/*): zu, boot, host, device, contract, ui, client/*, app-kit
 market/        workshop plugins (@pol-market/*), bundled for dsh platform sharing or Worker sandboxes
-vendor/        pinned upstream sources (cordis, cordis-loader)
+vendor/        pinned upstream sources (cordis, cordis-spec, cordis-group)
 vectors/       protocol and sync test vectors
 deploy/        node deployment configs
 ```

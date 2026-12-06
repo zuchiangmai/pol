@@ -341,7 +341,8 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
     });
     root.provide("model.vault", fakeModel);
     root.provide("pod", { createFolderController: createPodFolderController });
-    const clientFiber = await root.plugin(vaultClient);
+    const clientFiber = root.plugin(vaultClient);
+    await clientFiber;
     expect(slots.entriesOfSlot("hall.section").some((e) => e.options.id === "vault")).toBe(true);
 
     root.layout.go("/settings");

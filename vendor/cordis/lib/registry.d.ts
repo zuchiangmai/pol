@@ -51,12 +51,15 @@ type GetComponentParameters<P> = P extends (ctx: Context, ...args: infer R) => a
     apply(ctx: Context, ...args: infer R): any;
 } ? R : never;
 type GetComponentConfig<P> = P extends Component.Transform<infer S, any> ? S : GetComponentParameters<P>[0];
+type GetComponentInstance<P> = P extends new (...args: any) => infer I ? I : P extends {
+    apply: new (...args: any) => infer I;
+} ? I : void;
 declare module './context.ts' {
     interface Context {
-        inject(deps: Inject, callback: Component.Function<void>): Fiber & PromiseLike<Fiber>;
-        use<P extends Component>(component: P, ...args: Spread<GetComponentConfig<P>>): Fiber & PromiseLike<Fiber>;
+        inject(deps: Inject, callback: Component.Function<void>): Fiber<void>;
+        use<P extends Component>(component: P, ...args: Spread<GetComponentConfig<P>>): Fiber<GetComponentInstance<P>>;
         /** @deprecated Use `ctx.use()` instead. */
-        plugin<P extends Component>(component: P, ...args: Spread<GetComponentConfig<P>>): Fiber & PromiseLike<Fiber>;
+        plugin<P extends Component>(component: P, ...args: Spread<GetComponentConfig<P>>): Fiber<GetComponentInstance<P>>;
     }
 }
 export declare class RegistryService {
@@ -72,15 +75,15 @@ export declare class RegistryService {
     private _create;
     get(component: Component): Component.Runtime | undefined;
     has(component: Component): boolean;
-    _unregister(runtime: Component.Runtime): void;
+    private _unregister;
     replace(oldComponent: Component, newComponent: Component): Fiber[];
     keys(): MapIterator<Function>;
     values(): MapIterator<Component.Runtime>;
     entries(): MapIterator<[Function, Component.Runtime]>;
     forEach(callback: (value: Component.Runtime, key: Function) => void): void;
-    inject(inject: Inject, callback: Component.Function<void>): Fiber & PromiseLike<Fiber>;
+    inject(inject: Inject, callback: Component.Function<void>): Fiber<void>;
     /** @deprecated Use `registry.use()` instead. */
-    plugin(component: Component, config?: any, getOuterStack?: () => string[]): Fiber & PromiseLike<Fiber>;
-    use(component: Component, config?: any, getOuterStack?: () => string[]): Fiber & PromiseLike<Fiber>;
+    plugin<P extends Component>(component: P, config?: any, options?: Fiber.Options): Fiber<GetComponentInstance<P>>;
+    use<P extends Component>(component: P, config?: any, options?: Fiber.Options): Fiber<GetComponentInstance<P>>;
 }
 export {};

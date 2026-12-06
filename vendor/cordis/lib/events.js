@@ -1,9 +1,12 @@
-import { defineProperty } from './cosmokit.js';
+import { defineProperty, isNullable } from './cosmokit.js';
 import { Context } from './context.js';
 import { resolveConfig } from './fiber.js';
-import { DisposableList, symbols } from './utils.js';
-export function isBailed(value) {
-    return value !== null && value !== false && value !== undefined;
+import { DisposableList, isObject, symbols } from './utils.js';
+function aggregate(name, errors) {
+    if (!errors.length)
+        return;
+    const label = typeof name === 'symbol' ? String(name) : `"${name}"`;
+    throw new AggregateError(errors, `one or more listeners of event ${label} failed`);
 }
 export class EventsService {
     ctx;
@@ -16,7 +19,7 @@ export class EventsService {
         });
         this.on('internal/listener', function (name, listener, options) {
             if (name === 'internal/update' && !options.global) {
-                const hooks = this.fiber._hooks['internal/update'] ??= new DisposableList();
+                const hooks = this.fiber['_hooks']['internal/update'] ??= new DisposableList();
                 const method = options.prepend ? 'unshift' : 'push';
                 return this.fiber.effect(() => {
                     let removed = false;
@@ -72,17 +75,25 @@ export class EventsService {
                 return Reflect.apply(hook.callback, thisArg, args);
         }));
         const errors = results.filter((result) => result.status === 'rejected');
-        if (!errors.length)
-            return;
-        const label = typeof name === 'symbol' ? String(name) : `"${name}"`;
-        throw new AggregateError(errors.map(error => error.reason), `one or more listeners of event ${label} failed`);
+        aggregate(name, errors.map(error => error.reason));
     }
     emit(...args) {
-        const [thisArg, hooks] = this._resolve('emit', args);
+        const [thisArg, hooks, name] = this._resolve('emit', args);
+        const errors = [];
         for (const hook of hooks) {
-            if (!hook.removed)
-                Reflect.apply(hook.callback, thisArg, args);
+            if (hook.removed)
+                continue;
+            try {
+                const result = Reflect.apply(hook.callback, thisArg, args);
+                if (isObject(result)) {
+                    Promise.resolve(result).catch((error) => hook.ctx.logger.error(error));
+                }
+            }
+            catch (error) {
+                errors.push(error);
+            }
         }
+        aggregate(name, errors);
     }
     async serial(...args) {
         const [thisArg, hooks] = this._resolve('serial', args);
@@ -90,7 +101,7 @@ export class EventsService {
             if (hook.removed)
                 continue;
             const result = await Reflect.apply(hook.callback, thisArg, args);
-            if (isBailed(result))
+            if (!isNullable(result))
                 return result;
         }
     }
@@ -100,7 +111,7 @@ export class EventsService {
             if (hook.removed)
                 continue;
             const result = Reflect.apply(hook.callback, thisArg, args);
-            if (isBailed(result))
+            if (!isNullable(result))
                 return result;
         }
     }

@@ -1,8 +1,11 @@
-import { EntryTree, validateOptions } from "@cordisjs/loader";
+import { validateSpecConfig } from "@cordisjs/spec";
 
 type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
 
-/** One row of a tree, in the shape the Cordis loader takes. A group's config is its rows. */
+/** Separator forbidden inside row IDs. */
+export const ROW_ID_SEP = ":";
+
+/** One row of a tree, in the shape the Cordis spec host takes. A group's config is its rows. */
 export interface Row {
   readonly id: string;
   /** A package name; "group" for a group row. */
@@ -14,6 +17,39 @@ export interface Row {
   /** Per-service settings for this row, read by the services it calls; grants live here (zumind 0132). */
   readonly intercept?: { readonly [service: string]: Json };
   readonly isolate?: { readonly [service: string]: true | string };
+}
+
+/** Validation issue reported for a malformed row option. */
+export interface RowIssue {
+  readonly message: string;
+  readonly path: readonly PropertyKey[];
+}
+
+/** Validates one row (and its nested group rows when `deep` is true). */
+export function validateRow(options: unknown, deep = false): RowIssue[] {
+  if (!isObject(options)) return [{ message: "entry must be an object", path: [] }];
+  const issues: RowIssue[] = validateSpecConfig(options).map((issue) => ({
+    message: issue.message,
+    path: (issue.path ?? []).map((seg) => (typeof seg === "object" && seg !== null && "key" in seg ? seg.key : seg)),
+  }));
+  if (typeof options.id === "string" && options.id.includes(ROW_ID_SEP)) {
+    issues.push({ message: `id must not contain "${ROW_ID_SEP}"`, path: ["id"] });
+  }
+  if (options.group !== undefined && options.group !== null && typeof options.group !== "boolean") {
+    issues.push({ message: "group must be a boolean", path: ["group"] });
+  }
+  if (options.group === true) {
+    if (!Array.isArray(options.config)) {
+      issues.push({ message: "config must be an array", path: ["config"] });
+    } else if (deep) {
+      options.config.forEach((child, index) => {
+        for (const sub of validateRow(child, true)) {
+          issues.push({ message: sub.message, path: ["config", index, ...sub.path] });
+        }
+      });
+    }
+  }
+  return issues;
 }
 
 /** One change to the rows. A layer is a list of these, applied in order. */
@@ -87,7 +123,7 @@ export function compose(layers: readonly Layer[]): Composition {
   }
 
   for (const row of root) {
-    const issues = validateOptions(row, EntryTree.sep, true);
+    const issues = validateRow(row, true);
     if (issues.length > 0) {
       const lines = issues.map((issue) => `${row.id}.${issue.path.map(String).join(".")}: ${issue.message}`);
       throw new ConfigError(`invalid rows:\n${lines.join("\n")}`);

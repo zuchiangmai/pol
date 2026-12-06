@@ -378,7 +378,8 @@ export async function inspectWorkshopApp(options: InspectAppOptions): Promise<In
     const modelFiber = ctx.plugin(guarded({ apply: (c: Context) => void c.provide(`model.${appId}`, handed.api) }, appId));
     await modelFiber;
     await settleRender(2);
-    const clientFiber = await ctx.plugin(clientMod);
+    const clientFiber = ctx.plugin(clientMod);
+    await clientFiber;
     frame.open(appId);
     await settleRender(10);
     let snap = snapshotDom(frame.box, document.title || appId);

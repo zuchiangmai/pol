@@ -63,7 +63,8 @@ test("registers in main, opens an episode in the editor, translates a refusal, a
     storeAsset: async () => ({ cid: "bafkrei", hash: "00", mime: "image/png", size: 10, path: "a.png" }),
     readAsset: async () => undefined,
   };
-  const app = await root.plugin(guarded({ apply: (c: Context) => void c.provide("model.podcast", model) }, "podcast"));
+  const app = root.plugin(guarded({ apply: (c: Context) => void c.provide("model.podcast", model) }, "podcast"));
+  await app;
   await vi.waitFor(() => expect(hasMainEntry(root, "podcast")).toBe(true));
 
   const { box } = frame;

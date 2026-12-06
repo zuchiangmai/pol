@@ -2,7 +2,7 @@ import { defineProperty, Dict } from './cosmokit.ts'
 import { StandardSchemaV1 } from './standard-schema.ts'
 import { Context } from './context.ts'
 import { Fiber } from './fiber.ts'
-import { buildOuterStack, DisposableList, symbols, withProps } from './utils.ts'
+import { buildStack, DisposableList, symbols, withProps } from './utils.ts'
 
 function isApplicable(object: Component) {
   return object && typeof object === 'object' && typeof object.apply === 'function'
@@ -115,12 +115,20 @@ type GetComponentConfig<P> =
   ? S
   : GetComponentParameters<P>[0]
 
+// the value that an awaited fiber of the component resolves to when it is active
+type GetComponentInstance<P> =
+  | P extends new (...args: any) => infer I
+  ? I
+  : P extends { apply: new (...args: any) => infer I }
+  ? I
+  : void
+
 declare module './context.ts' {
   export interface Context {
-    inject(deps: Inject, callback: Component.Function<void>): Fiber & PromiseLike<Fiber>
-    use<P extends Component>(component: P, ...args: Spread<GetComponentConfig<P>>): Fiber & PromiseLike<Fiber>
+    inject(deps: Inject, callback: Component.Function<void>): Fiber<void>
+    use<P extends Component>(component: P, ...args: Spread<GetComponentConfig<P>>): Fiber<GetComponentInstance<P>>
     /** @deprecated Use `ctx.use()` instead. */
-    plugin<P extends Component>(component: P, ...args: Spread<GetComponentConfig<P>>): Fiber & PromiseLike<Fiber>
+    plugin<P extends Component>(component: P, ...args: Spread<GetComponentConfig<P>>): Fiber<GetComponentInstance<P>>
   }
 }
 
@@ -180,7 +188,7 @@ export class RegistryService {
     return !!key && this._internal.has(key)
   }
 
-  _unregister(runtime: Component.Runtime) {
+  private _unregister(runtime: Component.Runtime) {
     this._internal.delete(runtime.callback)
   }
 
@@ -205,7 +213,7 @@ export class RegistryService {
     target ??= this._create(key, newComponent)
 
     for (const fiber of fibers) {
-      fiber._replace(target, Inject.resolve(newComponent.inject))
+      fiber['_replace'](target, Inject.resolve(newComponent.inject))
     }
     return fibers
   }
@@ -226,16 +234,18 @@ export class RegistryService {
     return this._internal.forEach(callback)
   }
 
-  inject(inject: Inject, callback: Component.Function<void>) {
+  inject(inject: Inject, callback: Component.Function<void>): Fiber<void> {
     return this.use({ inject, apply: callback, name: callback.name })
   }
 
   /** @deprecated Use `registry.use()` instead. */
-  plugin(component: Component, config?: any, getOuterStack = buildOuterStack()) {
-    return this.use(component, config, getOuterStack)
+  plugin<P extends Component>(component: P, config?: any, options: Fiber.Options = {}): Fiber<GetComponentInstance<P>> {
+    const getStack = options.getStack ?? buildStack()
+    return this.use(component, config, { ...options, getStack })
   }
 
-  use(component: Component, config?: any, getOuterStack = buildOuterStack()) {
+  use<P extends Component>(component: P, config?: any, options: Fiber.Options = {}): Fiber<GetComponentInstance<P>> {
+    const getStack = options.getStack ?? buildStack()
     // check if it's a valid component
     const forwarded = this._forward(component)
     if (!forwarded) throw new Error('invalid component, expect function or object with an "apply" method, received ' + typeof component)
@@ -243,11 +253,6 @@ export class RegistryService {
 
     const [callback, target] = forwarded
     const runtime = this._internal.get(callback) ?? this._create(callback, target)
-    const fiber = new Fiber(this.ctx, config, Inject.resolve(target.inject), runtime, getOuterStack)
-    const wrapped = Object.create(fiber) as Fiber & PromiseLike<Fiber>
-    wrapped.then = (onFulfilled, onRejected) => {
-      return fiber.await().then(onFulfilled, onRejected)
-    }
-    return wrapped
+    return new Fiber(this.ctx, config, Inject.resolve(target.inject), runtime, { ...options, getStack })
   }
 }
