@@ -2,6 +2,7 @@ import type { ModuleTable } from "@pol/boot";
 import { deviceModules as kernelModules } from "@pol/device/modules";
 
 export const marketObjectModules = {
+  "@pol-market/agent": () => import("@pol-market/agent"),
   "@pol-market/archive": () => import("@pol-market/archive"),
   "@pol-market/bulletin": () => import("@pol-market/bulletin"),
   "@pol-market/card": () => import("@pol-market/card"),

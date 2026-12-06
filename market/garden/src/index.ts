@@ -7,7 +7,10 @@ import { type Ctx, gardenOf } from "./site.ts";
 export { types } from "./types.ts";
 
 export const name = "garden";
-export const inject = { required: [...PAGE_SERVICES, "garden", "data", "random", "files"], optional: ["svc.link", "svc.ai"] } as const;
+export const inject = {
+  required: [...PAGE_SERVICES, "garden", "data", "random", "files"],
+  optional: ["svc.link", "svc.ai", "svc.agent"],
+} as const;
 export const grants: Grants = {
   keys: { types: [...TYPES] },
   data: { read: [...LOCAL], write: [...LOCAL] },

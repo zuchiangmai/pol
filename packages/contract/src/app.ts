@@ -6,6 +6,7 @@ import type { NearOpen, NearRole, NearSession } from "./near.ts";
 import type { ProjectionSource, Unit } from "./projection.ts";
 import type { HeldRecord, RecordQuery, WriteInput } from "./records.ts";
 import type { Model, Source } from "./source.ts";
+import type { description as agent } from "./svc/agent.ts";
 import type { description as ai } from "./svc/ai.ts";
 import type { description as art } from "./svc/art.ts";
 import type { description as echo } from "./svc/echo.ts";
@@ -128,6 +129,7 @@ export interface AppServices {
    * field the description does not have does not compile. `call` answers with the output map, or rejects with a
    * ServiceFailure.
    */
+  readonly "svc.agent": ServiceClient<CityServices["svc.agent"]>;
   readonly "svc.ai": ServiceClient<CityServices["svc.ai"]>;
   readonly "svc.stt": ServiceClient<CityServices["svc.stt"]>;
   readonly "svc.link": ServiceClient<CityServices["svc.link"]>;
@@ -158,6 +160,7 @@ export interface ServiceBridge {
 
 /** The descriptions of the city's services that come with pol, by the name an app injects. */
 export interface CityServices {
+  readonly "svc.agent": typeof agent;
   readonly "svc.ai": typeof ai;
   readonly "svc.stt": typeof stt;
   readonly "svc.link": typeof link;

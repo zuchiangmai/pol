@@ -11,6 +11,7 @@
     "./health-modules": "./src/health-modules.ts"
   },
   "dependencies": {
+    "@pol-market/agent": "*",
     "@pol-market/archive": "*",
     "@pol-market/bulletin": "*",
     "@pol-market/card": "*",
