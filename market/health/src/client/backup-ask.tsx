@@ -52,11 +52,11 @@ export function BackupAsk({ deps, ready, toBackup }: { deps: Deps; ready: boolea
         due
           ? due.never
             ? t(
-                "You haven’t backed up in the {days, plural, one {# day} other {# days}} since your first record, and {n, plural, one {# record was} other {# records were}} added. Your data is only on this device, so back it up now.",
-                { days: due.days, n: due.added },
+                "You haven’t backed up yet, and you have {n, plural, one {# record} other {# records}} so far. Your data is lost if the browser’s cache is cleared, so back it up now.",
+                { n: due.added },
               )
             : t(
-                "It’s been {days, plural, one {# day} other {# days}} since your last backup, and {n, plural, one {# record was} other {# records were}} added since. Your data is only on this device, so back it up now.",
+                "It’s been {days, plural, one {# day} other {# days}} since your last backup, and {n, plural, one {# record was} other {# records were}} added since. Your data is stored only in this browser, so back it up now.",
                 { days: due.days, n: due.added },
               )
           : ""

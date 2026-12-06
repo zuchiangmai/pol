@@ -1053,7 +1053,7 @@ test("Privacy and Statistics in More shows the anonymous count on by default; it
   expect(went).toContain("health/privacy");
 });
 
-test("a device with records and no backup for days asks to back up; 去备份 opens 更多 with 备份与换设备 flashing, and a backup starts the count again", async () => {
+test("a device with records and no backup for days asks to back up; Back Up Now opens More with Backup and Switching Devices flashing, and a backup starts the count again", async () => {
   const { deps, went } = await openDeps();
   const DAY = 86_400_000;
   for (let i = 0; i < 4; i++)
@@ -1073,7 +1073,8 @@ test("a device with records and no backup for days asks to back up; 去备份 op
   await settle(5);
   const ask = () => document.querySelector('[role="alertdialog"]') as HTMLElement | null;
   const button = (at: Element, text: string) => [...at.querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement;
-  expect(ask()?.textContent).toContain("从第一次记录到现在已经 10 天没有备份了，期间新增了 4 次记录");
+  expect(ask()?.textContent).toContain("你还没有进行过备份，目前已有 4 次记录。数据会因为浏览器清空缓存而丢失，建议现在备份。");
+  expect(ask()?.textContent).not.toContain("天");
   act(() => button(ask() as HTMLElement, "去备份").click());
   await settle(2);
   expect(went.at(-1)).toBe("health/more");
@@ -1112,7 +1113,7 @@ test("a device with records and no backup for days asks to back up; 去备份 op
   expect(document.querySelector('[role="alertdialog"]')).toBeNull();
 });
 
-test("稍后 closes the reminder and keeps it away for a day; with nothing recorded there is no reminder", async () => {
+test("Later closes the reminder and keeps it away for a day; with nothing recorded, or on another page, there is no reminder", async () => {
   const empty = await openDeps();
   empty.deps.now = () => Date.now() + 100 * 86_400_000;
   mount(<App deps={empty.deps} sub="" />);
@@ -1134,7 +1135,7 @@ test("稍后 closes the reminder and keeps it away for a day; with nothing recor
   mount(<App deps={deps} sub="" />);
   await settle(5);
   const ask = document.querySelector('[role="alertdialog"]') as HTMLElement;
-  expect(ask.textContent).toContain("6 天");
+  expect(ask.textContent).toContain("你还没有进行过备份");
   act(() => ([...ask.querySelectorAll("button")].find((b) => b.textContent === "稍后") as HTMLButtonElement).click());
   await settle(2);
   expect(document.querySelector('[role="alertdialog"]')).toBeNull();
@@ -1148,5 +1149,21 @@ test("稍后 closes the reminder and keeps it away for a day; with nothing recor
   now += 1;
   mount(<App deps={deps} sub="" />);
   await settle(5);
-  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("7 天");
+  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("目前已有 4 次记录");
+});
+
+test("after an earlier backup the reminder says how many days ago it was and how many records came since", async () => {
+  const { deps } = await openDeps();
+  const DAY = 86_400_000;
+  await deps.backups.backedUp(Date.now() - DAY, { records: 0, first: null, last: null });
+  for (let i = 0; i < 4; i++)
+    await deps.db.rpc.enterManual({
+      entries: [{ metric: "loinc:29463-7", value: 80 + i, unit: "kg", at: { ms: Date.now() - i * 60_000, tz_min: 480 } }],
+    });
+  deps.now = () => Date.now() + 5 * DAY;
+  mount(<App deps={deps} sub="" />);
+  await settle(5);
+  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+    "你已经 6 天没有备份了，期间新增了 4 次记录。数据仅存储于当前浏览器中，建议现在备份。",
+  );
 });

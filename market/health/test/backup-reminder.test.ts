@@ -33,14 +33,14 @@ test("a device that never backed up counts from its first record, and every reco
   expect(dueOf(never, { records: 0, first: null, last: null }, T0 + 100 * DAY)).toBeNull();
 });
 
-test("「稍后」 keeps the reminder away for 24 hours", () => {
+test("Later keeps the reminder away for 24 hours", () => {
   const now = T0 + 40 * DAY;
   const tally = { records: 20, first: T0, last: T0 };
   expect(dueOf({ ...backed(10, 1), later: now - LATER_MS + 1 }, tally, now)).toBeNull();
   expect(dueOf({ ...backed(10, 1), later: now - LATER_MS }, tally, now)).not.toBeNull();
 });
 
-test("the tally is the sum of 「管理数据」's counts and the oldest time among them", () => {
+test("the tally is the sum of the counts Manage Data shows, with the oldest and newest times among them", () => {
   expect(
     tallyOf([
       { connector: "ocr", batches: 3, last: T0 + 9, first: T0 + 2 },
@@ -51,7 +51,7 @@ test("the tally is the sum of 「管理数据」's counts and the oldest time am
   expect(tallyOf([])).toEqual({ records: 0, first: null, last: null });
 });
 
-test("a backup starts counting again and clears 「稍后」; anything unreadable reads as never backed up", async () => {
+test("a backup starts counting again and clears Later; anything unreadable reads as never backed up", async () => {
   const kept = new Map<string, unknown>();
   const notes = backupNotes({ get: async (k) => kept.get(k), set: async (k, v) => void kept.set(k, v) });
   expect(await notes.read()).toEqual(never);
