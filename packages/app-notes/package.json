@@ -1,0 +1,22 @@
+{
+  "name": "@pol/app-notes",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Headless personal notes plugin: folds pol/note records and provides model.notes for CLI and page views.",
+  "pol": {
+    "title": "随手记",
+    "role": "boot"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/app-kit": "*",
+    "@pol/contract": "*",
+    "@pol/device": "*",
+    "@pol/ui-city": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  }
+}

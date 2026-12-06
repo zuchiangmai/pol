@@ -146,8 +146,10 @@ test("one of V0.2's apps at its old address is missing until it is installed; th
   await vi.waitFor(() => expect(app.querySelector(".pol-page [data-slot=main] > .v2page h1")?.textContent).toBe("布告栏"), {
     timeout: 5000,
   });
-  expect(app.querySelector(".v2page .ms-desc")?.textContent).toBe("未安装此应用");
-  expect(app.querySelector(".v2page .acts button")?.textContent).toBe("前往工坊");
+  await vi.waitFor(() => expect(app.querySelector(".v2page .ui-empty-title")?.textContent).toBe("工坊中没有此应用"), {
+    timeout: 5000,
+  });
+  expect([...app.querySelectorAll(".v2page .acts button")].map((b) => b.textContent)).toContain("前往工坊");
 
   const apps = ctx.get("apps");
   const bulletin = await listing("bulletin");

@@ -2,8 +2,7 @@ import { backTitle, clockOf } from "@pol/ui/helpers";
 import { PageBar, Picture, ShellPage } from "@pol/ui-kit/page-bar";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useEffect, useState } from "react";
-import type { NotesProps } from "./face.ts";
-import type { NoteRow } from "./notes.ts";
+import type { NoteRow, NotesProps } from "./face.ts";
 import "@pol/ui-kit/kiln.css";
 import "./notes.css";
 

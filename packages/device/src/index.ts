@@ -32,6 +32,7 @@ export * from "./keys.ts";
 export * from "./link.ts";
 export * from "./market.ts";
 export * from "./modules.ts";
+export type { NodeStorageConfig, NodeStorageService } from "./node-storage.ts";
 export * from "./opfs-aux.ts";
 export * from "./opfs-db.ts";
 export * from "./opfs-serve.ts";

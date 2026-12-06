@@ -67,6 +67,18 @@ export const bundle = {
     {
       op: "insert",
       row: {
+        id: "app-identity",
+        name: "@pol/app-identity",
+        intercept: {
+          keys: { types: ["garden/name", "site/card", "seat/claim"] },
+          files: { write: ["image/*"] },
+        },
+      },
+    },
+    { op: "insert", row: { id: "app-notes", name: "@pol/app-notes", intercept: { keys: { types: ["pol/note"] } } } },
+    {
+      op: "insert",
+      row: {
         id: "app-workshop",
         name: "@pol/app-workshop",
         config: { city: "", label: "本城" },

@@ -5,8 +5,8 @@ import { appId } from "@pol/device";
 import { applyLanguages } from "@pol/locale/words";
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import type { NoteRow, Notes } from "../src/face.ts";
 import type { AppWait } from "../src/missing.ts";
-import type { NoteRow, Notes } from "../src/notes.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 

@@ -1,0 +1,234 @@
+import { chmodSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { encodeHeld } from "@pol/contract/identity";
+import { EMPTY_PATHS, entriesOf, latest, type Paths, type Unit } from "@pol/contract/projection";
+import { randomSecretKey, utf8 } from "@pol/zu";
+import { Context } from "cordis";
+import { afterEach, expect, test } from "vitest";
+import {
+  CityService,
+  DataService,
+  FileService,
+  identityOf,
+  KeyService,
+  LinkService,
+  ProjectionService,
+  RecordClient,
+} from "../src/index.ts";
+import {
+  defaultPolDataDir,
+  NodeStorageService,
+  openNodeDataDb,
+  openNodeDidStore,
+  openNodeFileDb,
+  openNodeKeyringKv,
+  openNodeRecordDb,
+} from "../src/node-storage.ts";
+
+const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
+const ALICE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
+const BOB = "did:zu:bc57kuynij5us2z5llvflxqm";
+
+const tempDirs: string[] = [];
+
+function makeTempDir(): string {
+  const dir = join(tmpdir(), `pol-node-storage-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function noteCountUnit(): Unit<Paths<string>, readonly string[]> {
+  return {
+    key: "test.notes",
+    reads: [{ type: "pol/note" }],
+    version: 1,
+    localOnly: true,
+    init: () => EMPTY_PATHS,
+    apply(state, rec) {
+      if (rec.header.type !== "pol/note") return state;
+      return latest(state, rec, (r) => (typeof r.body?.text === "string" ? r.body.text : ""));
+    },
+    view(state) {
+      return entriesOf(state).map((e) => e.value);
+    },
+  };
+}
+
+async function bootNodeKernel(dir: string, secret: Uint8Array): Promise<Context> {
+  const root = new Context();
+  root.on("link/fetch", () => Promise.reject(new TypeError("offline")));
+  await root.use(NodeStorageService, { dir });
+  await root.use(KeyService, { sensitive: [] });
+  root.keys.load(identityOf(ALICE, secret));
+  await root.use(LinkService, { origin: "http://127.0.0.1:9" });
+  await root.use(CityService, { city: CITY, label: "Test City" });
+  await root.use(RecordClient, { directory: "http://127.0.0.1:9", dev: true, name: `pol-records:${ALICE}` });
+  await root.use(DataService, { space: "personal", name: `pol-data:${ALICE}` });
+  await root.use(FileService, { name: `pol-files:${ALICE}` });
+  await root.use(ProjectionService, { settleMs: 0 });
+  return root;
+}
+
+test("defaultPolDataDir honors XDG_DATA_HOME and falls back to ~/.local/share/pol", () => {
+  expect(defaultPolDataDir({ XDG_DATA_HOME: "/tmp/custom-xdg" })).toBe("/tmp/custom-xdg/pol");
+  expect(defaultPolDataDir({})).toMatch(/\.local\/share\/pol$/);
+});
+
+test("NodeStorageService enforces 0700 directory mode and 0600 SQLite/WAL/SHM/keyring permissions, persisting records, encrypted data, files, and keyrings across restarts", async () => {
+  const dir = makeTempDir();
+  mkdirSync(dir, { recursive: true, mode: 0o755 });
+  chmodSync(dir, 0o755);
+
+  const aliceSecret = randomSecretKey();
+  const bobSecret = randomSecretKey();
+  let savedCid = "";
+
+  const root1 = await bootNodeKernel(dir, aliceSecret);
+  expect(statSync(dir).mode & 0o777).toBe(0o700);
+
+  const keyring1 = root1.bail("identity/keyring");
+  expect(keyring1).toBeDefined();
+  await keyring1?.batch?.(
+    [
+      [`account:${ALICE}`, encodeHeld({ did: ALICE, secret: aliceSecret, name: "alice" })],
+      [`account:${BOB}`, encodeHeld({ did: BOB, secret: bobSecret, name: "bob" })],
+    ],
+    [],
+  );
+
+  const didStore1 = root1.nodeStorage.didStore();
+  await didStore1.put({
+    v: 1,
+    did: ALICE,
+    directory: "http://127.0.0.1:9",
+    keys: ["z6MkTest"],
+    handles: ["alice.test"],
+    services: {},
+    active: true,
+    removedAt: [],
+    fetchedAt: 1_700_000_000_000,
+  });
+
+  await root1
+    .intercept("keys", { types: ["pol/note"] })
+    .intercept("data", { read: ["draft/item"], write: ["draft/item"] })
+    .intercept("files", { write: ["text/plain"] })
+    .use({
+      name: "@app/writer",
+      inject: ["store", "data", "files"],
+      async apply(ctx: Context) {
+        await ctx.store.write({ type: "pol/note", key: "n-1", to: CITY, body: { text: "hello node sqlite" } });
+        await ctx.data.write("draft/item", "d-1", { secretNote: "encrypted-value" });
+        const kept = await ctx.files.put(utf8("file-payload-bytes"), "text/plain");
+        savedCid = kept.cid;
+      },
+    });
+
+  for (const name of readdirSync(dir)) {
+    const mode = statSync(join(dir, name)).mode & 0o777;
+    expect(mode, `${name} should be 0600`).toBe(0o600);
+  }
+
+  await root1.fiber.dispose();
+
+  const root2 = await bootNodeKernel(dir, aliceSecret);
+  const keyring2 = root2.keys.keyring();
+  const entries = await keyring2?.entries();
+  expect(entries?.map(([k]) => k)).toEqual([`account:${BOB}`, `account:${ALICE}`]);
+
+  const cachedDid = await root2.nodeStorage.didStore().get(ALICE);
+  expect(cachedDid).toMatchObject({ did: ALICE, handles: ["alice.test"] });
+
+  let readRecords: unknown[] = [];
+  let readData: unknown[] = [];
+  let readBytes: Uint8Array | undefined;
+
+  await root2
+    .intercept("keys", { types: ["pol/note"] })
+    .intercept("data", { read: ["draft/item"], write: ["draft/item"] })
+    .intercept("files", { write: ["text/plain"] })
+    .use({
+      name: "@app/writer",
+      inject: ["store", "data", "files"],
+      async apply(ctx: Context) {
+        readRecords = await ctx.store.localQuery({ by: ALICE, type: "pol/note" });
+        readData = await ctx.data.read("draft/item");
+        readBytes = await ctx.files.read(savedCid);
+      },
+    });
+
+  expect(readRecords).toMatchObject([{ body: { text: "hello node sqlite" } }]);
+  expect(readData).toEqual([{ key: "d-1", value: { secretNote: "encrypted-value" } }]);
+  expect(readBytes).toEqual(utf8("file-payload-bytes"));
+
+  await root2.fiber.dispose();
+});
+
+test("views.db unit snapshot hydrates on warm reopen with zero record-table reads and recovers cleanly", async () => {
+  const dir = makeTempDir();
+  const secret = randomSecretKey();
+
+  const root1 = await bootNodeKernel(dir, secret);
+  let initialView: readonly string[] = [];
+  await root1.intercept("keys", { types: ["pol/note"] }).use({
+    name: "notes-bench",
+    inject: ["store", "projections"],
+    async apply(ctx: Context) {
+      for (let i = 0; i < 1000; i++) {
+        await ctx.store.write({ type: "pol/note", key: `k-${i}`, to: CITY, body: { text: `note-${i}` } });
+      }
+      const src = ctx.projections.register(noteCountUnit());
+      initialView = await src.settled();
+    },
+  });
+  expect(initialView).toHaveLength(1000);
+  await root1.nodeStorage.flush();
+  await root1.fiber.dispose();
+
+  const root2 = await bootNodeKernel(dir, secret);
+  await root2.store.ready();
+  const rawRecordDb = root2.nodeStorage.recordDb(`pol-records:${ALICE}`);
+  rawRecordDb.rowsRead = 0;
+
+  let warmView: readonly string[] = [];
+  await root2.intercept("keys", { types: ["pol/note"] }).use({
+    name: "notes-bench",
+    inject: ["projections"],
+    async apply(ctx: Context) {
+      const src = ctx.projections.register(noteCountUnit());
+      warmView = await src.settled();
+    },
+  });
+  expect(warmView).toHaveLength(1000);
+  expect(rawRecordDb.rowsRead).toBe(0);
+
+  await rawRecordDb.recoverViews();
+  for (const name of readdirSync(dir)) {
+    expect(statSync(join(dir, name)).mode & 0o777, name).toBe(0o600);
+  }
+  await root2.fiber.dispose();
+
+  const standaloneDir = makeTempDir();
+  const recDb = openNodeRecordDb(join(standaloneDir, "r.sqlite"));
+  const dataDb = openNodeDataDb(join(standaloneDir, "d.sqlite"));
+  const fileDb = openNodeFileDb(join(standaloneDir, "f.sqlite"));
+  const keyKv = openNodeKeyringKv(join(standaloneDir, "k.sqlite"));
+  const didDb = openNodeDidStore(join(standaloneDir, "did.sqlite"));
+  await keyKv.put("k1", Uint8Array.of(1, 2, 3));
+  expect(await keyKv.get("k1")).toEqual(Uint8Array.of(1, 2, 3));
+  await keyKv.delete("k1");
+  expect(await keyKv.get("k1")).toBeUndefined();
+  await didDb.delete(ALICE);
+  recDb.close();
+  dataDb.close();
+  fileDb.close();
+  keyKv.close();
+  didDb.close();
+});

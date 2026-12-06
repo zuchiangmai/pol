@@ -4,8 +4,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import type { Notes } from "../src/face.ts";
 import type { AppWait } from "../src/missing.ts";
-import type { Notes } from "../src/notes.ts";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => {
