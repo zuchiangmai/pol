@@ -2,7 +2,7 @@ import { lookup } from "node:dns/promises";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP, type LookupFunction } from "node:net";
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/link";
 import type {} from "@pol/host";
 import {
@@ -25,21 +25,21 @@ export const name = "link";
 export const inject = ["svc", "cities"];
 
 export interface Config {
-  readonly who: Who;
-  readonly perMinute: number;
-  readonly running: number;
-  readonly maxBytes: number;
-  readonly timeoutMs: number;
-  readonly cacheMs: number;
+  readonly who: Volatile<Who>;
+  readonly perMinute: Volatile<number>;
+  readonly running: Volatile<number>;
+  readonly maxBytes: Volatile<number>;
+  readonly timeoutMs: Volatile<number>;
+  readonly cacheMs: Volatile<number>;
 }
 
 export const Config = fields<Config>({
-  who: whoField("resident"),
-  perMinute: field.integer(0, 100_000, 30),
-  running: field.integer(1, 100, 6),
-  maxBytes: field.integer(1_024, 16 * 1024 * 1024, 512 * 1024),
-  timeoutMs: field.integer(1_000, 120_000, 15_000),
-  cacheMs: field.integer(0, 86_400_000, 600_000),
+  who: field.volatile(whoField("resident")),
+  perMinute: field.volatile(field.integer(0, 100_000, 30)),
+  running: field.volatile(field.integer(1, 100, 6)),
+  maxBytes: field.volatile(field.integer(1_024, 16 * 1024 * 1024, 512 * 1024)),
+  timeoutMs: field.volatile(field.integer(1_000, 120_000, 15_000)),
+  cacheMs: field.volatile(field.integer(0, 86_400_000, 600_000)),
 });
 
 export interface Card {
@@ -234,7 +234,7 @@ export function cardOfFetched(f: Fetched): Card {
 }
 
 export interface LinkOptions {
-  config: Config;
+  config: LiveFields<Config>;
   fetcher: Fetcher;
   is(asker: string | undefined, who: Who): boolean;
   now?: () => number;
@@ -256,16 +256,16 @@ export function linkProvider(opts: LinkOptions): Provider {
         if (!url) throw new SvcFailure("bad", "not an http or https URL of at most 2000 characters");
         const key = url.toString();
         const hit = cache.get(key);
-        if (hit && now() - hit.at < config.cacheMs) {
+        if (hit && now() - hit.at < readLive(config.cacheMs)) {
           cache.delete(key);
           cache.set(key, hit);
           return { ...hit.card };
         }
         minute.take([`p:${ctx.asker ?? ""}`, config.perMinute]);
-        if (running >= config.running) throw new SvcFailure("busy", "this service is busy; try again shortly");
+        if (running >= readLive(config.running)) throw new SvcFailure("busy", "this service is busy; try again shortly");
         running++;
         try {
-          const card = cardOfFetched(await fetcher(key, { maxBytes: config.maxBytes, timeoutMs: config.timeoutMs }));
+          const card = cardOfFetched(await fetcher(key, { maxBytes: readLive(config.maxBytes), timeoutMs: readLive(config.timeoutMs) }));
           cache.set(key, { card, at: now() });
           if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string);
           return { ...card };
@@ -274,7 +274,7 @@ export function linkProvider(opts: LinkOptions): Provider {
         }
       },
     },
-    (asker) => is(asker, config.who),
+    (asker) => is(asker, readLive(config.who)),
   );
 }
 

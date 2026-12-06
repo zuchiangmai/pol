@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { type Live, readLive } from "@pol/boot/config";
 import { asArray, asObject, StateFile } from "@pol/svc-kit";
 
 const DAY_MS = 86_400_000;
@@ -104,8 +105,8 @@ interface StoredLedger {
 }
 
 interface LedgerOptions {
-  readonly microsPerSecond: number;
-  readonly maxOpenLanes?: number;
+  readonly microsPerSecond: Live<number>;
+  readonly maxOpenLanes?: Live<number>;
   readonly now?: () => number;
   readonly warn?: (message: string) => void;
 }
@@ -467,18 +468,26 @@ function commitSessionCharge(
 
 export class LedgerBook {
   private readonly file: StateFile<StoredLedger>;
-  private readonly microsPerSecond: number;
-  private readonly maxOpenLanes: number;
+  private readonly microsPerSecondOpt: Live<number>;
+  private readonly maxOpenLanesOpt: Live<number>;
 
   constructor(path: string, opts: LedgerOptions) {
-    this.microsPerSecond = Math.max(1, Math.trunc(opts.microsPerSecond));
-    this.maxOpenLanes = opts.maxOpenLanes ?? 32;
+    this.microsPerSecondOpt = opts.microsPerSecond;
+    this.maxOpenLanesOpt = opts.maxOpenLanes ?? 32;
     this.file = new StateFile<StoredLedger>(path, {
       empty: () => ({ grantSpent: {}, residentMonthMicros: {}, cityMonths: {}, sessions: {} }),
       read: parseLedger,
       ...(opts.warn ? { warn: opts.warn } : {}),
       ...(opts.now ? { now: opts.now } : {}),
     });
+  }
+
+  private get microsPerSecond(): number {
+    return Math.max(1, Math.trunc(readLive(this.microsPerSecondOpt)));
+  }
+
+  private get maxOpenLanes(): number {
+    return readLive(this.maxOpenLanesOpt);
   }
 
   expireStale(nowMs: number): void {

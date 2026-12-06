@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { accessSync, constants, statSync } from "node:fs";
-import { ConfigIssue, field, fields } from "@pol/boot/config";
+import { ConfigIssue, field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/shot";
 import type { MadeBlobs } from "@pol/host";
 import type {} from "@pol/host/quota";
@@ -29,24 +29,24 @@ export const inject = ["svc", "cities", "records", "quota"];
 export interface Config {
   readonly browser: string;
   readonly sandbox: boolean;
-  readonly who: Who;
-  readonly perMinute: number;
-  readonly perDay: number;
-  readonly cityPerDay: number;
-  readonly running: number;
-  readonly width: number;
-  readonly height: number;
-  readonly maxWidth: number;
-  readonly maxHeight: number;
-  readonly fullMax: number;
-  readonly format: Format;
-  readonly quality: number;
-  readonly maxBytes: number;
-  readonly netBytes: number;
-  readonly timeoutMs: number;
-  readonly settleMs: number;
-  readonly cacheMs: number;
-  readonly keepMs: number;
+  readonly who: Volatile<Who>;
+  readonly perMinute: Volatile<number>;
+  readonly perDay: Volatile<number>;
+  readonly cityPerDay: Volatile<number>;
+  readonly running: Volatile<number>;
+  readonly width: Volatile<number>;
+  readonly height: Volatile<number>;
+  readonly maxWidth: Volatile<number>;
+  readonly maxHeight: Volatile<number>;
+  readonly fullMax: Volatile<number>;
+  readonly format: Volatile<Format>;
+  readonly quality: Volatile<number>;
+  readonly maxBytes: Volatile<number>;
+  readonly netBytes: Volatile<number>;
+  readonly timeoutMs: Volatile<number>;
+  readonly settleMs: Volatile<number>;
+  readonly cacheMs: Volatile<number>;
+  readonly keepMs: Volatile<number>;
 }
 
 const FORMATS: readonly Format[] = ["jpeg", "png", "webp"];
@@ -63,24 +63,24 @@ function formatField(fallback: Format): (value: unknown) => Format {
 export const Config = fields<Config>({
   browser: field.string(""),
   sandbox: field.boolean(true),
-  who: whoField("resident"),
-  perMinute: field.integer(0, 10_000, 5),
-  perDay: field.integer(0, 100_000, 60),
-  cityPerDay: field.integer(0, 1_000_000, 600),
-  running: field.integer(1, 16, 2),
-  width: field.integer(320, 3840, 1280),
-  height: field.integer(240, 3840, 800),
-  maxWidth: field.integer(320, 3840, 1920),
-  maxHeight: field.integer(240, 3840, 1920),
-  fullMax: field.integer(240, 16_384, 8_000),
-  format: formatField("jpeg"),
-  quality: field.integer(1, 100, 80),
-  maxBytes: field.integer(16 * 1024, 32 * 1024 * 1024, 4 * 1024 * 1024),
-  netBytes: field.integer(1024 * 1024, 1024 * 1024 * 1024, 64 * 1024 * 1024),
-  timeoutMs: field.integer(2_000, 120_000, 30_000),
-  settleMs: field.integer(0, 10_000, 1_000),
-  cacheMs: field.integer(0, 7 * 86_400_000, 6 * 3_600_000),
-  keepMs: field.integer(60_000, 30 * 86_400_000, 86_400_000),
+  who: field.volatile(whoField("resident")),
+  perMinute: field.volatile(field.integer(0, 10_000, 5)),
+  perDay: field.volatile(field.integer(0, 100_000, 60)),
+  cityPerDay: field.volatile(field.integer(0, 1_000_000, 600)),
+  running: field.volatile(field.integer(1, 16, 2)),
+  width: field.volatile(field.integer(320, 3840, 1280)),
+  height: field.volatile(field.integer(240, 3840, 800)),
+  maxWidth: field.volatile(field.integer(320, 3840, 1920)),
+  maxHeight: field.volatile(field.integer(240, 3840, 1920)),
+  fullMax: field.volatile(field.integer(240, 16_384, 8_000)),
+  format: field.volatile(formatField("jpeg")),
+  quality: field.volatile(field.integer(1, 100, 80)),
+  maxBytes: field.volatile(field.integer(16 * 1024, 32 * 1024 * 1024, 4 * 1024 * 1024)),
+  netBytes: field.volatile(field.integer(1024 * 1024, 1024 * 1024 * 1024, 64 * 1024 * 1024)),
+  timeoutMs: field.volatile(field.integer(2_000, 120_000, 30_000)),
+  settleMs: field.volatile(field.integer(0, 10_000, 1_000)),
+  cacheMs: field.volatile(field.integer(0, 7 * 86_400_000, 6 * 3_600_000)),
+  keepMs: field.volatile(field.integer(60_000, 30 * 86_400_000, 86_400_000)),
 });
 
 export interface Shot {
@@ -105,7 +105,7 @@ interface Job {
 }
 
 export interface ShotOptions {
-  config: Config;
+  config: LiveFields<Config>;
   browser: Browser;
   store: ShotStore;
   meter: Meter;
@@ -132,7 +132,7 @@ function dimension(v: unknown, fallback: number, min: number, max: number, what:
   return n;
 }
 
-export function shotMeter(config: Config): MeterSpec {
+export function shotMeter(config: LiveFields<Config>): MeterSpec {
   return {
     service: name,
     id: "shots",
@@ -157,14 +157,15 @@ export function shotProvider(opts: ShotOptions): Provider & { idle(): Promise<vo
 
   const prune = () => {
     const t = now();
-    for (const [id, job] of jobs) if (job.done && t - job.at > config.keepMs) jobs.delete(id);
+    const keepMs = readLive(config.keepMs);
+    for (const [id, job] of jobs) if (job.done && t - job.at > keepMs) jobs.delete(id);
     for (const [id, job] of jobs) {
       if (jobs.size <= JOBS_MAX) break;
       if (job.done) jobs.delete(id);
     }
     if (t - swept >= SWEEP_EVERY_MS) {
       swept = t;
-      store.sweep(t - config.keepMs);
+      store.sweep(t - keepMs);
     }
   };
 
@@ -175,8 +176,11 @@ export function shotProvider(opts: ShotOptions): Provider & { idle(): Promise<vo
   };
 
   const shoot = async (url: string, width: number, height: number, full: boolean): Promise<Shot> => {
-    const gate = await openGate({ maxBytes: config.netBytes, ...opts.net });
-    const signal = AbortSignal.timeout(config.timeoutMs);
+    const netBytes = readLive(config.netBytes);
+    const timeoutMs = readLive(config.timeoutMs);
+    const maxBytes = readLive(config.maxBytes);
+    const gate = await openGate({ maxBytes: netBytes, ...opts.net });
+    const signal = AbortSignal.timeout(timeoutMs);
     try {
       let picture: Awaited<ReturnType<Browser["shoot"]>>;
       try {
@@ -185,17 +189,17 @@ export function shotProvider(opts: ShotOptions): Provider & { idle(): Promise<vo
           width,
           height,
           full,
-          fullMax: config.fullMax,
-          format: config.format,
-          quality: config.quality,
+          fullMax: readLive(config.fullMax),
+          format: readLive(config.format),
+          quality: readLive(config.quality),
           proxy: gate.proxy,
-          loadMs: Math.floor(config.timeoutMs / 2),
-          settleMs: config.settleMs,
+          loadMs: Math.floor(timeoutMs / 2),
+          settleMs: readLive(config.settleMs),
           signal,
         });
       } catch (err) {
-        if (signal.aborted) throw new Failure("slow", `the page took longer than ${config.timeoutMs} ms`);
-        if (gate.over) throw new Failure("big", `the page loads more than ${config.netBytes} bytes`);
+        if (signal.aborted) throw new Failure("slow", `the page took longer than ${timeoutMs} ms`);
+        if (gate.over) throw new Failure("big", `the page loads more than ${netBytes} bytes`);
         if (gate.refused.length > 0)
           throw new Failure("blocked", `the page leads to an address not on the public internet (${gate.refused[0]})`);
         if (err instanceof ShotFailed && !err.broken) throw new Failure("unreachable", err.message);
@@ -203,9 +207,9 @@ export function shotProvider(opts: ShotOptions): Provider & { idle(): Promise<vo
         opts.log?.(`the browser failed: ${text}`);
         throw new Failure("broken", text);
       }
-      if (signal.aborted) throw new Failure("slow", `the page took longer than ${config.timeoutMs} ms`);
+      if (signal.aborted) throw new Failure("slow", `the page took longer than ${timeoutMs} ms`);
       const { bytes, mime } = picture;
-      if (bytes.length > config.maxBytes) throw new Failure("big", `the picture is larger than ${config.maxBytes} bytes`);
+      if (bytes.length > maxBytes) throw new Failure("big", `the picture is larger than ${maxBytes} bytes`);
       if (!MAGIC[mime]?.(bytes)) throw new Failure("broken", "the browser gave something that is not a picture");
       const at = now();
       const ref = store.put(bytes, at);
@@ -232,14 +236,17 @@ export function shotProvider(opts: ShotOptions): Provider & { idle(): Promise<vo
         prune();
         const target = checkUrl(input.url);
         if (!target) throw new SvcFailure("bad", "not an http or https URL of at most 2000 characters");
-        const width = dimension(input.width, config.width, 320, config.maxWidth, "width");
-        const height = dimension(input.height, config.height, 240, config.maxHeight, "height");
+        const maxWidth = readLive(config.maxWidth);
+        const maxHeight = readLive(config.maxHeight);
+        const width = dimension(input.width, Math.min(readLive(config.width), maxWidth), 320, maxWidth, "width");
+        const height = dimension(input.height, Math.min(readLive(config.height), maxHeight), 240, maxHeight, "height");
         const full = input.full === true;
         const url = target.toString();
         const key = `${width}x${height}${full ? "f" : ""} ${url}`;
 
         const hit = cache.get(key);
-        if (hit && now() - hit.at < config.cacheMs && store.has(hit.ref)) {
+        const cacheMs = Math.min(readLive(config.cacheMs), readLive(config.keepMs));
+        if (hit && now() - hit.at < cacheMs && store.has(hit.ref)) {
           cache.delete(key);
           cache.set(key, hit);
           return { job: newJob({ asker, done: true, shot: hit, at: now() }) };
@@ -252,7 +259,7 @@ export function shotProvider(opts: ShotOptions): Provider & { idle(): Promise<vo
           throw err;
         }
         if (running.has(asker)) throw new SvcFailure("busy", "your last picture is still being taken; wait for it");
-        if (running.size >= config.running) throw new SvcFailure("busy", "this service is busy; try again shortly");
+        if (running.size >= readLive(config.running)) throw new SvcFailure("busy", "this service is busy; try again shortly");
         opts.meter.check(asker);
         minute.take([`p:${asker}`, config.perMinute]);
         opts.meter.take(asker);
@@ -281,7 +288,7 @@ export function shotProvider(opts: ShotOptions): Provider & { idle(): Promise<vo
         return { job: id };
       },
     },
-    (asker) => is(asker, config.who),
+    (asker) => is(asker, readLive(config.who)),
   );
   return {
     ...calls,
@@ -327,15 +334,16 @@ export async function checkStarts(config: Pick<Config, "browser" | "sandbox">, t
   return path;
 }
 
-export async function apply(ctx: Context, config: Config): Promise<void> {
-  if (config.cacheMs > config.keepMs) throw new Error("shot: cacheMs is at most keepMs, or a cached picture may be discarded");
-  if (config.width > config.maxWidth || config.height > config.maxHeight)
+export async function apply(ctx: Context, config: LiveFields<Config>): Promise<void> {
+  const keepMs = readLive(config.keepMs);
+  if (readLive(config.cacheMs) > keepMs) throw new Error("shot: cacheMs is at most keepMs, or a cached picture may be discarded");
+  if (readLive(config.width) > readLive(config.maxWidth) || readLive(config.height) > readLive(config.maxHeight))
     throw new Error("shot: width and height are at most maxWidth and maxHeight");
   const path = await checkStarts(config);
   const city = operatedCity(ctx, name);
   const store = ctx.records.madeBlobs("shot");
   const meter = ctx.quota.meter(shotMeter(config));
-  store.sweep(Date.now() - config.keepMs);
+  store.sweep(Date.now() - keepMs);
   if (!config.sandbox) ctx.logger(name).warn("the browser runs without its sandbox");
   ctx.svc.provide(
     city,

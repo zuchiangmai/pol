@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/ai";
 import type {} from "@pol/host";
 import type {} from "@pol/host/quota";
@@ -39,36 +39,36 @@ export const inject = ["svc", "cities", "records", "quota"];
 
 export interface Config {
   readonly base: string;
-  readonly model: string;
+  readonly model: Volatile<string>;
   readonly keyEnv: string;
-  readonly who: Who;
-  readonly tokensPerDay: number;
-  readonly cityTokensPerDay: number;
-  readonly microsPerMillionTokens: number;
-  readonly maxTokens: number;
-  readonly defaultTokens: number;
-  readonly maxChars: number;
-  readonly maxMessages: number;
-  readonly running: number;
-  readonly timeoutMs: number;
-  readonly probeMs: number;
+  readonly who: Volatile<Who>;
+  readonly tokensPerDay: Volatile<number>;
+  readonly cityTokensPerDay: Volatile<number>;
+  readonly microsPerMillionTokens: Volatile<number>;
+  readonly maxTokens: Volatile<number>;
+  readonly defaultTokens: Volatile<number>;
+  readonly maxChars: Volatile<number>;
+  readonly maxMessages: Volatile<number>;
+  readonly running: Volatile<number>;
+  readonly timeoutMs: Volatile<number>;
+  readonly probeMs: Volatile<number>;
 }
 
 export const Config = fields<Config>({
   base: field.string("https://api.deepseek.com"),
-  model: field.string("deepseek-flash"),
+  model: field.volatile(field.string("deepseek-flash")),
   keyEnv: field.string("DEEPSEEK_API_KEY"),
-  who: whoField("resident"),
-  tokensPerDay: field.integer(0, 1_000_000_000, 500_000),
-  cityTokensPerDay: field.integer(0, 10_000_000_000, 3_000_000),
-  microsPerMillionTokens: field.integer(0, 1_000_000_000, 420_000),
-  maxTokens: field.integer(1, 64_000, 16_000),
-  defaultTokens: field.integer(1, 64_000, 4_000),
-  maxChars: field.integer(1, 10_000_000, 80_000),
-  maxMessages: field.integer(1, 1_000, 60),
-  running: field.integer(1, 1_000, 4),
-  timeoutMs: field.integer(1_000, 3_600_000, 300_000),
-  probeMs: probeMsField(),
+  who: field.volatile(whoField("resident")),
+  tokensPerDay: field.volatile(field.integer(0, 1_000_000_000, 500_000)),
+  cityTokensPerDay: field.volatile(field.integer(0, 10_000_000_000, 3_000_000)),
+  microsPerMillionTokens: field.volatile(field.integer(0, 1_000_000_000, 420_000)),
+  maxTokens: field.volatile(field.integer(1, 64_000, 16_000)),
+  defaultTokens: field.volatile(field.integer(1, 64_000, 4_000)),
+  maxChars: field.volatile(field.integer(1, 10_000_000, 80_000)),
+  maxMessages: field.volatile(field.integer(1, 1_000, 60)),
+  running: field.volatile(field.integer(1, 1_000, 4)),
+  timeoutMs: field.volatile(field.integer(1_000, 3_600_000, 300_000)),
+  probeMs: field.volatile(probeMsField()),
 });
 
 const ROLES: ReadonlySet<string> = new Set(["system", "user", "assistant", "tool"]);
@@ -103,7 +103,7 @@ export interface Completer {
   chat(req: ChatRequest, key: string): Promise<ChatAnswer>;
 }
 
-export function deepseek(base: string, model: string, timeoutMs: number, fetcher: typeof fetch = fetch): Completer {
+export function deepseek(base: string, model: Live<string>, timeoutMs: Live<number>, fetcher: typeof fetch = fetch): Completer {
   const provider = "DeepSeek";
   const post = async (body: Record<string, unknown>, key: string): Promise<unknown> => {
     const res = await timedFetch(
@@ -115,16 +115,19 @@ export function deepseek(base: string, model: string, timeoutMs: number, fetcher
         headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
         body: JSON.stringify(body),
       },
-      timeoutMs,
+      readLive(timeoutMs),
     );
     return providerJson(provider, res);
   };
   return {
     provider,
-    model,
+    get model() {
+      return readLive(model);
+    },
     async chat(req, key) {
+      const currentModel = readLive(model);
       const body: Record<string, unknown> = {
-        model,
+        model: currentModel,
         messages: req.messages,
         max_tokens: req.maxTokens,
         user_id: req.user,
@@ -146,7 +149,7 @@ export function deepseek(base: string, model: string, timeoutMs: number, fetcher
       return {
         text: typeof message.content === "string" ? message.content : "",
         ...(calls ? { calls } : {}),
-        model: typeof asObject(answer)?.model === "string" ? String(asObject(answer)?.model) : model,
+        model: typeof asObject(answer)?.model === "string" ? String(asObject(answer)?.model) : currentModel,
         tokens: int(asObject(asObject(answer)?.usage)?.total_tokens),
         cut: choice?.finish_reason === "length",
       };
@@ -167,7 +170,7 @@ export function deepseekProber(base: string, fetcher: typeof fetch = fetch): Pro
 }
 
 export interface AiOptions {
-  config: Config;
+  config: LiveFields<Config>;
   city: string;
   keys: KeyState;
   completer: Completer;
@@ -189,7 +192,7 @@ export function estimateTokens(messages: readonly ChatMessage[], text: string): 
   return Math.max(1, Math.ceil(chars / 4));
 }
 
-export function aiMeter(config: Config): MeterSpec {
+export function aiMeter(config: LiveFields<Config>): MeterSpec {
   return {
     service: name,
     id: "tokens",
@@ -198,14 +201,16 @@ export function aiMeter(config: Config): MeterSpec {
     window: "day",
     perPerson: config.tokensPerDay,
     perCity: config.cityTokensPerDay,
-    costMicrosPerUnit: config.microsPerMillionTokens / 1_000_000,
+    costMicrosPerUnit: () => readLive(config.microsPerMillionTokens) / 1_000_000,
   };
 }
 
-export function messagesOf(input: ValueMap, config: Config): ChatMessage[] {
+export function messagesOf(input: ValueMap, config: LiveFields<Config>): ChatMessage[] {
   const list = input.messages as ValueMap[];
+  const maxMessages = readLive(config.maxMessages);
+  const maxChars = readLive(config.maxChars);
   if (list.length === 0) throw new SvcFailure("bad", "give at least one message");
-  if (list.length > config.maxMessages) throw new SvcFailure("big", `at most ${config.maxMessages} messages`);
+  if (list.length > maxMessages) throw new SvcFailure("big", `at most ${maxMessages} messages`);
   let chars = 0;
   const out: ChatMessage[] = [];
   for (const m of list) {
@@ -218,7 +223,7 @@ export function messagesOf(input: ValueMap, config: Config): ChatMessage[] {
     if (typeof m.tool_call_id === "string") msg.tool_call_id = m.tool_call_id;
     out.push(msg);
   }
-  if (chars > config.maxChars) throw new SvcFailure("big", `the messages have more than ${config.maxChars} characters`);
+  if (chars > maxChars) throw new SvcFailure("big", `the messages have more than ${maxChars} characters`);
   return out;
 }
 
@@ -234,7 +239,7 @@ export function aiProvider(opts: AiOptions): Provider {
         keys,
         store: opts.store,
         provider: completer.provider,
-        model: completer.model,
+        model: () => completer.model,
         is,
         ...(opts.probe ? { probe: opts.probe } : {}),
         ...(opts.noted ? { noted: opts.noted } : {}),
@@ -244,8 +249,9 @@ export function aiProvider(opts: AiOptions): Provider {
         const key = routed ? "" : keys.need(completer.provider);
         const asker = ctx.asker ?? "";
         const messages = messagesOf(input, config);
-        const max = input.max === undefined ? config.defaultTokens : Number(input.max);
-        if (max < 1 || max > config.maxTokens) throw new SvcFailure("bad", `max is from 1 to ${config.maxTokens}`);
+        const maxTokens = readLive(config.maxTokens);
+        const max = input.max === undefined ? readLive(config.defaultTokens) : Number(input.max);
+        if (max < 1 || max > maxTokens) throw new SvcFailure("bad", `max is from 1 to ${maxTokens}`);
         const tools = Array.isArray(input.tools) ? asArray(plain(input.tools)) : undefined;
         return running.run(asker, async () => {
           opts.meter.check(asker, 1);
@@ -288,7 +294,7 @@ export function aiProvider(opts: AiOptions): Provider {
         });
       },
     },
-    (asker) => (keys.key === undefined && !useHub() ? is(asker, "coordinator") : is(asker, config.who)),
+    (asker) => (keys.key === undefined && !useHub() ? is(asker, "coordinator") : is(asker, readLive(config.who))),
     keyWards(is),
   );
 }

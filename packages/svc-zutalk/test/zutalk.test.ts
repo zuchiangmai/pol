@@ -59,24 +59,34 @@ async function putSigned(
 
 test("Config validates optional http(s) relay server URLs and service defaults", () => {
   const validate = (raw: unknown) => Config["~standard"].validate(raw);
-  expect(validate({})).toMatchObject({
-    value: {
-      server: "",
-      retryMs: 60_000,
-      timeoutMs: 15_000,
-      who: "resident",
-      sonioxBase: "https://api.soniox.com",
-      asyncModel: "stt-async-v6",
-      aiBase: "https://api.deepseek.com",
-      aiModel: "deepseek-flash",
-      microsPerSecond: 50,
-      residentMonthlyMicros: 3_600_000,
-      asyncMicrosPerSecond: 28,
-    },
+  const defaults = Config({});
+  expect({
+    server: defaults.server,
+    retryMs: defaults.retryMs.get(),
+    timeoutMs: defaults.timeoutMs.get(),
+    who: defaults.who.get(),
+    sonioxBase: defaults.sonioxBase,
+    asyncModel: defaults.asyncModel.get(),
+    aiBase: defaults.aiBase,
+    aiModel: defaults.aiModel.get(),
+    microsPerSecond: defaults.microsPerSecond.get(),
+    residentMonthlyMicros: defaults.residentMonthlyMicros.get(),
+    asyncMicrosPerSecond: defaults.asyncMicrosPerSecond.get(),
+  }).toEqual({
+    server: "",
+    retryMs: 60_000,
+    timeoutMs: 15_000,
+    who: "resident",
+    sonioxBase: "https://api.soniox.com",
+    asyncModel: "stt-async-v6",
+    aiBase: "https://api.deepseek.com",
+    aiModel: "deepseek-flash",
+    microsPerSecond: 50,
+    residentMonthlyMicros: 3_600_000,
+    asyncMicrosPerSecond: 28,
   });
-  expect(validate({ server: "https://talk.example.org///" })).toMatchObject({
-    value: { server: "https://talk.example.org", retryMs: 60_000, timeoutMs: 15_000 },
-  });
+  const trimmed = Config({ server: "https://talk.example.org///" });
+  expect([trimmed.server, trimmed.retryMs.get(), trimmed.timeoutMs.get()]).toEqual(["https://talk.example.org", 60_000, 15_000]);
   expect("issues" in (validate({ server: "ftp://talk.example.org" }) as object)).toBe(true);
   expect("issues" in (validate({ server: "not-a-url" }) as object)).toBe(true);
 });

@@ -1,9 +1,12 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ConfigIssue, field } from "@pol/boot/config";
+import { ConfigIssue, field, type Live, type LiveFields, readLive } from "@pol/boot/config";
 import { type CityState, hasRole, type Role, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { type CallWard, SvcFailure, ward } from "./provider.ts";
+
+export type { Live, LiveFields };
+export { readLive };
 
 /** Narrow host face needed by `isWho` and `operatedCity` without importing `@pol/host`. */
 export interface CityHostFace {
@@ -294,18 +297,18 @@ export function probeMsField(fallback = 3_600_000): (value: unknown) => number {
 export class KeyProbe {
   private readonly keys: KeyState;
   private readonly prober: Prober;
-  private readonly probeMs: number;
-  private readonly timeoutMs: number;
+  private readonly probeMs: Live<number>;
+  private readonly timeoutMs: Live<number>;
   private readonly random: () => number;
   private readonly log: (line: string) => void;
   private running: Promise<void> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private stopped = true;
+  private active = false;
 
   constructor(
     keys: KeyState,
     prober: Prober,
-    opts: { probeMs: number; timeoutMs?: number; random?: () => number; log?: (line: string) => void },
+    opts: { probeMs: Live<number>; timeoutMs?: Live<number>; random?: () => number; log?: (line: string) => void },
   ) {
     this.keys = keys;
     this.prober = prober;
@@ -325,12 +328,10 @@ export class KeyProbe {
 
   /** Asks now and then every probeMs, a tenth either way; the answer stops it. probeMs 0 never starts. */
   start(): () => void {
-    if (this.probeMs > 0) {
-      this.stopped = false;
-      this.schedule(0);
-    }
+    this.active = true;
+    if (readLive(this.probeMs) > 0) this.schedule(0);
     return () => {
-      this.stopped = true;
+      this.active = false;
       if (this.timer !== undefined) clearTimeout(this.timer);
       this.timer = undefined;
     };
@@ -338,7 +339,23 @@ export class KeyProbe {
 
   /** Asks soon after the key changed, when it runs on its own. */
   changed(): void {
-    if (!this.stopped) this.schedule(0);
+    if (this.active && readLive(this.probeMs) > 0) this.schedule(0);
+  }
+
+  /** Re-arms or clears the periodic timer after a live `probeMs` update. */
+  reschedule(): void {
+    if (!this.active) return;
+    const ms = readLive(this.probeMs);
+    if (ms <= 0) {
+      if (this.timer !== undefined) clearTimeout(this.timer);
+      this.timer = undefined;
+      return;
+    }
+    if (this.timer === undefined && !this.running) {
+      this.schedule(0);
+      return;
+    }
+    this.schedule(Math.round(ms * (0.9 + 0.2 * this.random())));
   }
 
   private schedule(ms: number): void {
@@ -346,7 +363,10 @@ export class KeyProbe {
     this.timer = setTimeout(() => {
       this.timer = undefined;
       void this.now().finally(() => {
-        if (!this.stopped && this.timer === undefined) this.schedule(Math.round(this.probeMs * (0.9 + 0.2 * this.random())));
+        const nextMs = readLive(this.probeMs);
+        if (this.active && nextMs > 0 && this.timer === undefined) {
+          this.schedule(Math.round(nextMs * (0.9 + 0.2 * this.random())));
+        }
       });
     }, ms);
     this.timer.unref?.();
@@ -357,7 +377,7 @@ export class KeyProbe {
     if (key === undefined) return;
     this.keys.probing();
     try {
-      const answer = await this.prober.probe(key, this.timeoutMs);
+      const answer = await this.prober.probe(key, readLive(this.timeoutMs));
       if (this.keys.key !== key) return;
       this.keys.told(answer);
     } catch (err) {
@@ -384,7 +404,7 @@ export interface KeyWatch {
 export function watchKey(
   ctx: Context,
   service: string,
-  o: { keyEnv: string; probeMs: number; prober: Prober; root: string; city: string; keyName?: string },
+  o: { keyEnv: string; probeMs: Live<number>; prober: Prober; root: string; city: string; keyName?: string },
 ): KeyWatch {
   const keyName = o.keyName ?? service;
   const keys = new KeyState(readKey(o.keyEnv));
@@ -393,6 +413,7 @@ export function watchKey(
   const log = ctx.logger(service);
   const probe = new KeyProbe(keys, o.prober, { probeMs: o.probeMs, log: (line) => log.warn(line) });
   followKey(ctx, keyName, keys, store, () => probe.changed());
+  ctx.on("loader/volatile-update", () => probe.reschedule());
   ctx.effect(() => probe.start(), `${service} key probe`);
   if (keys.key === undefined) log.warn("no key in %s: only coordinators see the service, to read its state", o.keyEnv);
   return { keys, store, probe };
@@ -434,20 +455,24 @@ export function keyWards(is: (asker: string | undefined, who: Who) => boolean): 
 
 /** The `state` and `key` calls of a keyed service, answered alike by every one of them. */
 export function keyCalls(
-  k: KeyCall & { readonly provider: string; readonly model: string; is(asker: string | undefined, who: Who): boolean },
+  k: KeyCall & {
+    readonly provider: string;
+    readonly model: Live<string> | (() => string);
+    is(asker: string | undefined, who: Who): boolean;
+  },
 ): {
   state(input: ValueMap, ctx: { asker?: string }): Promise<KeyReport & { provider: string; model: string }>;
   key(input: ValueMap, ctx: { asker?: string }): Promise<KeyReport & { provider: string; model: string }>;
 } {
-  const about = { provider: k.provider, model: k.model };
+  const about = () => ({ provider: k.provider, model: typeof k.model === "function" ? k.model() : readLive(k.model) });
   return {
     async state(input, ctx) {
       if (!k.is(ctx.asker, "coordinator")) throw new SvcFailure("deny", "only coordinators see a service's key state");
       if (input.check === true) await k.probe?.();
-      return { ...k.keys.get(), ...about };
+      return { ...k.keys.get(), ...about() };
     },
     async key(input, ctx) {
-      return { ...(await setKey(k, input, ctx.asker, k.is(ctx.asker, "coordinator"))), ...about };
+      return { ...(await setKey(k, input, ctx.asker, k.is(ctx.asker, "coordinator"))), ...about() };
     },
   };
 }
@@ -484,10 +509,11 @@ export class Allowance {
   }
 
   /** Takes one use for each of `takers`, each against its limit; `full` when any is used up, and then none is taken. */
-  take(...takers: readonly (readonly [who: string, max: number])[]): void {
+  take(...takers: readonly (readonly [who: string, max: Live<number>])[]): void {
     this.turn();
     for (const [who, max] of takers) {
-      if ((this.used.get(who) ?? 0) + 1 > max) throw new SvcFailure("full", "the allowance for this period is used up; try again later");
+      if ((this.used.get(who) ?? 0) + 1 > readLive(max))
+        throw new SvcFailure("full", "the allowance for this period is used up; try again later");
     }
     for (const [who] of takers) this.used.set(who, (this.used.get(who) ?? 0) + 1);
   }
@@ -503,17 +529,17 @@ export class Allowance {
 /** Work running now, per asker and in all: one at a time for each asker, a few in all. */
 export class Running {
   private readonly askers = new Set<string>();
-  private readonly max: number;
+  private readonly max: Live<number>;
   private total = 0;
 
-  constructor(max: number) {
+  constructor(max: Live<number>) {
     this.max = max;
   }
 
   /** Runs `work` when the asker has nothing running and the host has room; `busy` otherwise. */
   async run<T>(asker: string, work: () => Promise<T>): Promise<T> {
     if (this.askers.has(asker)) throw new SvcFailure("busy", "your last request is still running; wait for it");
-    if (this.total >= this.max) throw new SvcFailure("busy", "this service is busy; try again shortly");
+    if (this.total >= readLive(this.max)) throw new SvcFailure("busy", "this service is busy; try again shortly");
     this.askers.add(asker);
     this.total++;
     try {

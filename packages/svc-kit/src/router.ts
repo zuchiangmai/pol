@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { type Live, readLive } from "@pol/boot/config";
 import type { Context } from "cordis";
 import {
   type AiSlot,
@@ -238,8 +239,8 @@ export interface CityServiceHubOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly fetcher?: typeof fetch;
   readonly now?: () => number;
-  readonly probeMs?: number;
-  readonly timeoutMs?: number;
+  readonly probeMs?: Live<number>;
+  readonly timeoutMs?: Live<number> | (() => number);
   readonly warn?: (msg: string) => void;
   readonly keyStore?: KeyStore;
 }
@@ -283,8 +284,8 @@ export class CityServiceHub {
   private readonly procEnv: NodeJS.ProcessEnv;
   private readonly fetcher: typeof fetch;
   private readonly now: () => number;
-  private readonly probeMs: number;
-  private readonly timeoutMs: number;
+  private readonly probeMs: Live<number>;
+  private readonly timeoutMs: Live<number> | (() => number);
   private readonly fieldStates = new Map<string, KeyState>();
   private readonly probes = new Map<string, KeyProbe>();
   private readonly probeStops = new Map<string, () => void>();
@@ -397,6 +398,9 @@ export class CityServiceHub {
       if (changedCity !== this.city) return;
       this.routesFile = cityRoutesStore(this.root, this.city, this.warn);
       this.reloadKeys();
+    });
+    ctx.on("loader/volatile-update", () => {
+      for (const probe of this.probes.values()) probe.reschedule();
     });
   }
 
@@ -651,6 +655,7 @@ export class CityServiceHub {
   }
 
   private async invokeTarget(target: ModelTarget, req: RoutedChatRequest, key: string): Promise<RoutedChatAnswer> {
+    const timeoutMs = typeof this.timeoutMs === "function" ? this.timeoutMs() : readLive(this.timeoutMs);
     if (target.provider.startsWith("custom:")) {
       const id = target.provider.slice(7);
       const custom = this.routes().customProviders.find((c) => c.id === id);
@@ -661,7 +666,7 @@ export class CityServiceHub {
         model: target.model,
         key,
         req,
-        timeoutMs: this.timeoutMs,
+        timeoutMs,
         fetcher: this.fetcher,
       });
     }
@@ -674,7 +679,7 @@ export class CityServiceHub {
         model: target.model,
         key,
         req,
-        timeoutMs: this.timeoutMs,
+        timeoutMs,
         fetcher: this.fetcher,
       });
     }
@@ -684,7 +689,7 @@ export class CityServiceHub {
       model: target.model,
       key,
       req,
-      timeoutMs: this.timeoutMs,
+      timeoutMs,
       fetcher: this.fetcher,
       ...(meta.id === "openrouter" && target.zdr ? { openRouterZdr: true } : {}),
     });

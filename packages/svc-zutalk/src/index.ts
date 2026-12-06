@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ConfigIssue, field, fields } from "@pol/boot/config";
+import { ConfigIssue, field, fields, type Live, readLive } from "@pol/boot/config";
 import type { Storage } from "@pol/host";
 import type {} from "@pol/host/cities";
 import type {} from "@pol/host/quota";
@@ -82,30 +82,30 @@ function optionalServerField(fallback: string): (value: unknown) => string {
 
 export const Config = fields<Config>({
   server: optionalServerField(""),
-  retryMs: field.integer(1_000, 3_600_000, 60_000),
-  timeoutMs: field.integer(500, 120_000, 15_000),
-  who: whoField("resident"),
+  retryMs: field.volatile(field.integer(1_000, 3_600_000, 60_000)),
+  timeoutMs: field.volatile(field.integer(500, 120_000, 15_000)),
+  who: field.volatile(whoField("resident")),
   sonioxBase: field.string("https://api.soniox.com"),
   sonioxKeyEnv: field.string("SONIOX_API_KEY"),
-  asyncModel: field.string("stt-async-v6"),
+  asyncModel: field.volatile(field.string("stt-async-v6")),
   aiBase: field.string("https://api.deepseek.com"),
-  aiModel: field.string("deepseek-flash"),
+  aiModel: field.volatile(field.string("deepseek-flash")),
   aiKeyEnv: field.string("DEEPSEEK_API_KEY"),
-  microsPerSecond: field.integer(1, 10_000, 50),
-  residentMonthlyMicros: field.integer(0, 500_000_000, 3_600_000),
-  asyncMicrosPerSecond: field.integer(1, 10_000, 28),
-  sonioxPerDay: field.integer(0, 100_000, 40),
-  citySonioxPerDay: field.integer(0, 1_000_000, 400),
-  aiPerDay: field.integer(0, 100_000, 60),
-  cityAiPerDay: field.integer(0, 1_000_000, 600),
-  maxOpenLanes: field.integer(1, 500, 32),
-  maxMintConcurrency: field.integer(1, 64, 8),
-  maxAsyncRunning: field.integer(1, 64, 4),
-  maxAiRunning: field.integer(1, 64, 8),
-  maxAudioBytes: field.integer(1_024, 2_000_000_000, 512 * 1024 * 1024),
-  waitMs: field.integer(1_000, 86_400_000, 3_600_000),
-  pollMs: field.integer(10, 60_000, 2_000),
-  keepMs: field.integer(1_000, 7 * 86_400_000, 6 * 3_600_000),
+  microsPerSecond: field.volatile(field.integer(1, 10_000, 50)),
+  residentMonthlyMicros: field.volatile(field.integer(0, 500_000_000, 3_600_000)),
+  asyncMicrosPerSecond: field.volatile(field.integer(1, 10_000, 28)),
+  sonioxPerDay: field.volatile(field.integer(0, 100_000, 40)),
+  citySonioxPerDay: field.volatile(field.integer(0, 1_000_000, 400)),
+  aiPerDay: field.volatile(field.integer(0, 100_000, 60)),
+  cityAiPerDay: field.volatile(field.integer(0, 1_000_000, 600)),
+  maxOpenLanes: field.volatile(field.integer(1, 500, 32)),
+  maxMintConcurrency: field.volatile(field.integer(1, 64, 8)),
+  maxAsyncRunning: field.volatile(field.integer(1, 64, 4)),
+  maxAiRunning: field.volatile(field.integer(1, 64, 8)),
+  maxAudioBytes: field.volatile(field.integer(1_024, 2_000_000_000, 512 * 1024 * 1024)),
+  waitMs: field.volatile(field.integer(1_000, 86_400_000, 3_600_000)),
+  pollMs: field.volatile(field.integer(10, 60_000, 2_000)),
+  keepMs: field.volatile(field.integer(1_000, 7 * 86_400_000, 6 * 3_600_000)),
 });
 
 export interface GrantDelivery {
@@ -253,23 +253,24 @@ export interface RelayOptions {
   readonly collect: () => readonly GrantDelivery[];
   readonly store: DeliveredStore;
   readonly send: (delivery: GrantDelivery) => Promise<SendOutcome>;
-  readonly retryMs: number;
+  readonly retryMs: Live<number>;
   readonly log?: (message: string) => void;
 }
 
 export interface GrantRelay {
   flush(): Promise<number>;
   soon(): void;
+  reschedule(): void;
   start(): () => void;
 }
 
-export async function postGrant(server: string, timeoutMs: number, delivery: GrantDelivery): Promise<SendOutcome> {
+export async function postGrant(server: string, timeoutMs: Live<number>, delivery: GrantDelivery): Promise<SendOutcome> {
   try {
     const res = await fetch(`${server.replace(/\/+$/, "")}/grants`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(delivery.payload),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.timeout(readLive(timeoutMs)),
     });
     if (res.ok) return "delivered";
     if (res.status === 400) return "rejected";
@@ -290,7 +291,7 @@ export function createGrantRelay(options: RelayOptions): GrantRelay {
     timer = setTimeout(() => {
       timer = undefined;
       if (!closed) void flush();
-    }, options.retryMs);
+    }, readLive(options.retryMs));
     timer.unref?.();
   };
 
@@ -344,6 +345,12 @@ export function createGrantRelay(options: RelayOptions): GrantRelay {
     soon() {
       if (!closed) void flush();
     },
+    reschedule() {
+      if (closed || timer === undefined) return;
+      clearTimeout(timer);
+      timer = undefined;
+      scheduleRetry();
+    },
     start() {
       void flush();
       return () => {
@@ -373,7 +380,12 @@ export function apply(ctx: Context, config: Config): void {
   const store = cityKeys(root, city);
   const sttKeys = bindCityKey(ctx, store, "stt", config.sonioxKeyEnv);
   const aiKeys = bindCityKey(ctx, store, "ai", config.aiKeyEnv);
-  const hub = new CityServiceHub({ root, city, timeoutMs: Math.max(config.timeoutMs, 60_000), warn: (msg) => logger.warn(msg) });
+  const hub = new CityServiceHub({
+    root,
+    city,
+    timeoutMs: () => Math.max(readLive(config.timeoutMs), 60_000),
+    warn: (msg) => logger.warn(msg),
+  });
   hub.bindContext(ctx);
 
   const coordinatorHolders = (): string[] => {
@@ -430,6 +442,7 @@ export function apply(ctx: Context, config: Config): void {
         relay.soon();
       }
     });
+    ctx.on("loader/volatile-update", () => relay.reschedule());
     ctx.effect(() => relay.start(), "zutalk.relay");
   }
 }

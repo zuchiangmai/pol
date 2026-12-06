@@ -1,9 +1,17 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { type Live, readLive } from "@pol/boot/config";
 import { QUOTA_GRANT_TYPE } from "@pol/contract/svc/quota";
 import { SvcFailure } from "./provider.ts";
 import { StateFile } from "./state-file.ts";
+
+/** A numeric knob that may be fixed, held in a `Volatile` box, or computed dynamically. */
+export type MeterNumber = Live<number> | (() => number);
+
+function readMeterNumber(value: MeterNumber): number {
+  return typeof value === "function" ? value() : readLive(value);
+}
 
 /** How long a meter counts before it starts again: a UTC day, a UTC month, or never. */
 export type QuotaWindow = "day" | "month" | "total";
@@ -98,11 +106,11 @@ export interface MeterSpec {
   readonly unit: string;
   readonly window: QuotaWindow;
   /** What one person may use in a window, before grants. */
-  readonly perPerson: number;
+  readonly perPerson: MeterNumber;
   /** What the whole city may use in a window; none when absent. */
-  readonly perCity?: number;
+  readonly perCity?: MeterNumber;
   /** What one unit costs outside, in micro-dollars; absent when the service pays nothing outside. */
-  readonly costMicrosPerUnit?: number;
+  readonly costMicrosPerUnit?: MeterNumber;
   /** Whether coordinators may change the limits; true when absent. */
   readonly editable?: boolean;
   readonly source?: MeterSource;
@@ -416,8 +424,11 @@ function checkSpec(spec: MeterSpec): void {
   if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(spec.id)) throw new Error(`quota: bad meter id ${spec.id}`);
   if (!QUOTA_WINDOWS.includes(spec.window)) throw new Error(`quota: bad window ${spec.window}`);
   const ok = (n: number | undefined) => n === undefined || (Number.isSafeInteger(n) && n >= 0);
-  if (!ok(spec.perPerson) || !ok(spec.perCity)) throw new Error(`quota: ${spec.service}.${spec.id} limits are whole numbers from 0`);
-  if (spec.costMicrosPerUnit !== undefined && !(spec.costMicrosPerUnit >= 0)) throw new Error("quota: a cost is not negative");
+  const perPerson = readMeterNumber(spec.perPerson);
+  const perCity = spec.perCity === undefined ? undefined : readMeterNumber(spec.perCity);
+  if (!ok(perPerson) || !ok(perCity)) throw new Error(`quota: ${spec.service}.${spec.id} limits are whole numbers from 0`);
+  if (spec.costMicrosPerUnit !== undefined && !(readMeterNumber(spec.costMicrosPerUnit) >= 0))
+    throw new Error("quota: a cost is not negative");
 }
 
 /** The city's meters: registered by services, counted in one ledger, limited by code, coordinators and grants. */
@@ -591,7 +602,7 @@ export class Quota {
 
   private limitOf(m: Meter, person: string, grants: readonly QuotaGrant[]): number {
     return (
-      (m.spec.source?.baseOf?.(person) ?? this.override(m.key).perPerson ?? m.spec.perPerson) +
+      (m.spec.source?.baseOf?.(person) ?? this.override(m.key).perPerson ?? readMeterNumber(m.spec.perPerson)) +
       this.grantedOf(
         m,
         grants.filter((g) => g.to === person),
@@ -602,7 +613,9 @@ export class Quota {
   private viewOf(m: Meter, now: number, grants: readonly QuotaGrant[]): MeterView {
     const { spec } = m;
     const o = this.override(m.key);
-    const perCity = o.perCity ?? spec.perCity;
+    const basePerPerson = readMeterNumber(spec.perPerson);
+    const basePerCity = spec.perCity === undefined ? undefined : readMeterNumber(spec.perCity);
+    const perCity = o.perCity ?? basePerCity;
     const win = windowOf(spec.window, now);
     const counts = spec.source ? this.sourceCounts(spec.source, now) : this.ledger.people(m.key, win);
     let full = 0;
@@ -620,10 +633,10 @@ export class Quota {
       label: spec.label,
       unit: spec.unit,
       window: spec.window,
-      perPerson: o.perPerson ?? spec.perPerson,
+      perPerson: o.perPerson ?? basePerPerson,
       ...(perCity === undefined ? {} : { perCity }),
-      basePerPerson: spec.perPerson,
-      ...(spec.perCity === undefined ? {} : { basePerCity: spec.perCity }),
+      basePerPerson,
+      ...(basePerCity === undefined ? {} : { basePerCity }),
       overridden: o.perPerson !== undefined || o.perCity !== undefined,
       editable: spec.editable !== false,
       grantType: spec.source?.grantType ?? QUOTA_GRANT_TYPE,
@@ -656,12 +669,13 @@ export class Quota {
       if (source) throw new Error(`quota: ${key} is counted by its service; it does not ${what}`);
     };
     const costOf = (n: number, costMicros: number | undefined): number =>
-      Math.round(costMicros ?? (spec.costMicrosPerUnit === undefined ? 0 : n * spec.costMicrosPerUnit));
-    const cityLimit = (): number | undefined => self.override(key).perCity ?? spec.perCity;
+      Math.round(costMicros ?? (spec.costMicrosPerUnit === undefined ? 0 : n * readMeterNumber(spec.costMicrosPerUnit)));
+    const cityLimit = (): number | undefined =>
+      self.override(key).perCity ?? (spec.perCity === undefined ? undefined : readMeterNumber(spec.perCity));
     const meter: Meter = {
       key,
       spec,
-      perPerson: () => self.override(key).perPerson ?? spec.perPerson,
+      perPerson: () => self.override(key).perPerson ?? readMeterNumber(spec.perPerson),
       limit: (person) =>
         self.limitOf(
           meter,

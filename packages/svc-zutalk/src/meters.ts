@@ -1,3 +1,4 @@
+import { type LiveFields, readLive } from "@pol/boot/config";
 import { type Meter, type MeterSource, type MeterSpec, QUOTA_GRANT_HISTORY_MS, type QuotaGrant } from "@pol/svc-kit";
 import type { ActiveGrantPurse, CityOverviewReport, LedgerBook } from "./ledger.ts";
 import type { ZutalkMeters, ZutalkServiceConfig } from "./provider.ts";
@@ -10,11 +11,14 @@ interface MeterRegistry {
 
 export function moneySource(ledger: LedgerBook, grants: (now: number) => readonly ActiveGrantPurse[], monthly: () => number): MeterSource {
   let at = Number.NaN;
+  let lastMonthly = Number.NaN;
   let last: CityOverviewReport | undefined;
   const report = (now: number): CityOverviewReport => {
-    if (last === undefined || at !== now) {
-      last = ledger.overview({ allActiveGrants: grants(now), residentMonthlyMicros: monthly(), nowMs: now });
+    const curMonthly = monthly();
+    if (last === undefined || at !== now || lastMonthly !== curMonthly) {
+      last = ledger.overview({ allActiveGrants: grants(now), residentMonthlyMicros: curMonthly, nowMs: now });
       at = now;
+      lastMonthly = curMonthly;
     }
     return last;
   };
@@ -61,12 +65,12 @@ export function moneySource(ledger: LedgerBook, grants: (now: number) => readonl
 
 export function registerZutalkMeters(
   quota: MeterRegistry,
-  config: ZutalkServiceConfig,
+  config: LiveFields<ZutalkServiceConfig>,
   ledger: LedgerBook,
   grants: (now: number) => readonly ActiveGrantPurse[],
 ): ZutalkMeters {
   let money: Meter | undefined;
-  const monthly = (): number => money?.perPerson() ?? config.residentMonthlyMicros;
+  const monthly = (): number => money?.perPerson() ?? readLive(config.residentMonthlyMicros);
   money = quota.meter({
     service: "zutalk",
     id: "money",

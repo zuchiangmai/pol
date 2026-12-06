@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { type Live, readLive } from "@pol/boot/config";
 import type { EchoProviderId } from "@pol/contract/svc/echo";
 import { StateFile } from "@pol/svc-kit";
 import type { NormalizedCandidate } from "./normalize.ts";
@@ -60,22 +61,27 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 export function fileEchoStateStore(
   root: string,
   city: string,
-  defaults = DEFAULT_SETTINGS,
+  defaults: { readonly perEvent: Live<number>; readonly perMonth: Live<number> } = DEFAULT_SETTINGS,
   warn?: (message: string) => void,
 ): EchoStateStore {
+  const currentDefaults = (): EchoHostSettings => ({
+    perEvent: readLive(defaults.perEvent),
+    perMonth: readLive(defaults.perMonth),
+  });
   const readState = (v: unknown): EchoCityStateData | undefined => {
     if (!isObject(v)) return undefined;
     const parsed = v as Partial<EchoCityStateData>;
+    const def = currentDefaults();
     return {
       settings: {
         perEvent:
           typeof parsed.settings?.perEvent === "number" && parsed.settings.perEvent >= 1
             ? Math.min(500, Math.round(parsed.settings.perEvent))
-            : defaults.perEvent,
+            : def.perEvent,
         perMonth:
           typeof parsed.settings?.perMonth === "number" && parsed.settings.perMonth >= 1
             ? Math.min(50_000, Math.round(parsed.settings.perMonth))
-            : defaults.perMonth,
+            : def.perMonth,
       },
       usage: parsed.usage && typeof parsed.usage === "object" ? parsed.usage : {},
       invalidProviders: parsed.invalidProviders && typeof parsed.invalidProviders === "object" ? parsed.invalidProviders : {},
@@ -84,7 +90,7 @@ export function fileEchoStateStore(
   };
   const file = new StateFile<EchoCityStateData>(join(root, "echo", safeCityFile(city)), {
     read: readState,
-    empty: () => ({ settings: defaults, usage: {}, invalidProviders: {}, jobs: {} }),
+    empty: () => ({ settings: currentDefaults(), usage: {}, invalidProviders: {}, jobs: {} }),
     ...(warn ? { warn } : {}),
   });
   const load = (): EchoCityStateData => file.load();

@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/sola";
 import type {} from "@pol/host";
 import { type Provider, provider, SvcFailure, ward } from "@pol/svc-kit";
@@ -34,21 +34,21 @@ export const inject = ["svc", "cities", "records"];
 export interface Config {
   readonly base: string;
   readonly web: string;
-  readonly who: Who;
-  readonly timeoutMs: number;
+  readonly who: Volatile<Who>;
+  readonly timeoutMs: Volatile<number>;
   readonly auto: boolean;
-  readonly pullMs: number;
-  readonly maxNew: number;
+  readonly pullMs: Volatile<number>;
+  readonly maxNew: Volatile<number>;
 }
 
 export const Config = fields<Config>({
   base: field.string("https://api.sola.day/api/v1"),
   web: field.string("https://sola.day"),
-  who: whoField("resident"),
-  timeoutMs: field.integer(1_000, 120_000, 20_000),
+  who: field.volatile(whoField("resident")),
+  timeoutMs: field.volatile(field.integer(1_000, 120_000, 20_000)),
   auto: field.boolean(false),
-  pullMs: field.integer(60_000, 86_400_000, 600_000),
-  maxNew: field.integer(1, 500, 60),
+  pullMs: field.volatile(field.integer(60_000, 86_400_000, 600_000)),
+  maxNew: field.volatile(field.integer(1, 500, 60)),
 });
 
 export const KINDS: readonly string[] = [
@@ -133,7 +133,7 @@ export function eventOf(v: unknown, web: string): SolaEvent | undefined {
   };
 }
 
-export function solaApi(base: string, web: string, timeoutMs: number, fetcher: typeof fetch = fetch): SolaApi & SolaReader {
+export function solaApi(base: string, web: string, timeoutMs: Live<number>, fetcher: typeof fetch = fetch): SolaApi & SolaReader {
   const P = "Social Layer";
   const call = async (method: string, path: string, body?: unknown, token?: string) => {
     const headers: Record<string, string> = { accept: "application/json", "user-agent": "pol (+https://github.com/zuzalu-city)" };
@@ -144,7 +144,7 @@ export function solaApi(base: string, web: string, timeoutMs: number, fetcher: t
       fetcher,
       `${base.replace(/\/$/, "")}${path}`,
       { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) },
-      timeoutMs,
+      readLive(timeoutMs),
     );
     return providerJson(P, res);
   };
@@ -255,7 +255,7 @@ const IMAGE = /^https:\/\/datastore\.sola\.day\/[^\s\\"'<>]{1,470}$/;
 const RENEW_BEFORE_MS = 5 * 86_400_000;
 
 export interface SolaOptions {
-  config: Config;
+  config: LiveFields<Config>;
   api: SolaApi;
   credentials: CredentialStore;
   is(asker: string | undefined, who: Who): boolean;
@@ -474,7 +474,7 @@ export function solaProvider(opts: SolaOptions): Provider & { readonly renewIfDu
         return { events: events.map((e) => ({ ...e })) };
       },
     },
-    (asker) => is(asker, config.who) || is(asker, "coordinator"),
+    (asker) => is(asker, readLive(config.who)) || is(asker, "coordinator"),
     {
       connect: ward(is, ["coordinator"]),
       code: ward(is, ["coordinator"]),
@@ -544,6 +544,7 @@ export function apply(ctx: Context, config: Config): void {
     log: (message) => logger.warn(message),
   });
   ctx.effect(() => job.start(), "sola intake");
+  ctx.on("loader/volatile-update", () => job.reschedule());
   ctx.on("records/kept", (header) => {
     if (
       header.to === city &&

@@ -1,3 +1,4 @@
+import { type Live, readLive } from "@pol/boot/config";
 import type { SocialPlatform } from "@pol/contract/svc/social";
 import { ProviderError, SvcFailure } from "@pol/svc-kit";
 import { PartialPublish, type SocialAdapter, SocialRateLimitError } from "./adapters.ts";
@@ -265,12 +266,13 @@ export function createReplySyncer(opts: ReplySyncOptions): ReplySyncer {
 
 export function startReplyPoller(opts: {
   readonly syncer: ReplySyncer;
-  readonly tickMs: number;
+  readonly tickMs: Live<number>;
   readonly log?: (message: string) => void;
-}): { stop: () => void; soon: () => Promise<void> } {
+}): { stop: () => void; soon: () => Promise<void>; reschedule: () => void } {
   let stopped = false;
   let busy = false;
   let rerun = false;
+  let currentMs = readLive(opts.tickMs);
 
   const sweep = async (): Promise<void> => {
     if (stopped) return;
@@ -291,7 +293,7 @@ export function startReplyPoller(opts: {
     }
   };
 
-  const timer = setInterval(() => void sweep(), opts.tickMs);
+  let timer = setInterval(() => void sweep(), currentMs);
   timer.unref?.();
 
   return {
@@ -300,5 +302,14 @@ export function startReplyPoller(opts: {
       clearInterval(timer);
     },
     soon: sweep,
+    reschedule() {
+      if (stopped) return;
+      const nextMs = readLive(opts.tickMs);
+      if (nextMs === currentMs) return;
+      currentMs = nextMs;
+      clearInterval(timer);
+      timer = setInterval(() => void sweep(), currentMs);
+      timer.unref?.();
+    },
   };
 }

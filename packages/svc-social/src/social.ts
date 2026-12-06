@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import {
   descriptions,
   grantKey,
@@ -100,16 +100,16 @@ export const name = "social";
 export const inject = ["svc", "cities", "records", "http", "quota"];
 
 export interface Config {
-  readonly who: Who;
-  readonly cityWho: Who;
-  readonly timeoutMs: number;
-  readonly tickMs: number;
-  readonly lateMs: number;
-  readonly perDay: number;
-  readonly cityPerDay: number;
-  readonly xPerDay: number;
-  readonly xCityPerDay: number;
-  readonly running: number;
+  readonly who: Volatile<Who>;
+  readonly cityWho: Volatile<Who>;
+  readonly timeoutMs: Volatile<number>;
+  readonly tickMs: Volatile<number>;
+  readonly lateMs: Volatile<number>;
+  readonly perDay: Volatile<number>;
+  readonly cityPerDay: Volatile<number>;
+  readonly xPerDay: Volatile<number>;
+  readonly xCityPerDay: Volatile<number>;
+  readonly running: Volatile<number>;
   readonly bskyPds: string;
   readonly farcasterHub: string;
   readonly xClientIdEnv: string;
@@ -125,16 +125,16 @@ export interface Config {
 }
 
 export const Config = fields<Config>({
-  who: whoField("resident"),
-  cityWho: whoField("coordinator"),
-  timeoutMs: field.integer(1_000, 120_000, 25_000),
-  tickMs: field.integer(1_000, 300_000, 15_000),
-  lateMs: field.integer(0, 3_600_000, 120_000),
-  perDay: field.integer(1, 100_000, 60),
-  cityPerDay: field.integer(1, 1_000_000, 2_000),
-  xPerDay: field.integer(1, 10_000, 10),
-  xCityPerDay: field.integer(1, 100_000, 300),
-  running: field.integer(1, 200, 8),
+  who: field.volatile(whoField("resident")),
+  cityWho: field.volatile(whoField("coordinator")),
+  timeoutMs: field.volatile(field.integer(1_000, 120_000, 25_000)),
+  tickMs: field.volatile(field.integer(1_000, 300_000, 15_000)),
+  lateMs: field.volatile(field.integer(0, 3_600_000, 120_000)),
+  perDay: field.volatile(field.integer(1, 100_000, 60)),
+  cityPerDay: field.volatile(field.integer(1, 1_000_000, 2_000)),
+  xPerDay: field.volatile(field.integer(1, 10_000, 10)),
+  xCityPerDay: field.volatile(field.integer(1, 100_000, 300)),
+  running: field.volatile(field.integer(1, 200, 8)),
   bskyPds: field.string("https://bsky.social"),
   farcasterHub: field.string("https://api.neynar.com"),
   xClientIdEnv: field.string("X_CLIENT_ID"),
@@ -215,8 +215,8 @@ export interface SocialProviderOptions<S extends SocialDescription = SocialDescr
   readonly meter: Meter;
   readonly running: Running;
   readonly is: (asker: string | undefined, who: Who) => boolean;
-  readonly who: Who;
-  readonly cityWho?: Who;
+  readonly who: Live<Who>;
+  readonly cityWho?: Live<Who>;
   readonly onScheduled?: () => void;
   readonly now?: () => number;
   readonly readGrants?: () => readonly SocialGrant[];
@@ -235,7 +235,7 @@ const PLATFORM_NAMES: Readonly<Record<SocialPlatform, string>> = {
   threads: "Threads",
 };
 
-export function socialMeter(config: Config, platform: SocialPlatform): MeterSpec {
+export function socialMeter(config: LiveFields<Config>, platform: SocialPlatform): MeterSpec {
   const x = platform === "x";
   return {
     service: platform,
@@ -326,7 +326,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
       if (holderInput && holderInput !== city) {
         throw new SvcFailure("deny", "mismatched city account holder");
       }
-      if (is(by, cityWho)) return { holder: city, cred: requireCred(city, accountInput) };
+      if (is(by, readLive(cityWho))) return { holder: city, cred: requireCred(city, accountInput) };
       const cityGrants = activeGrantsFor(by).filter((g) => g.holder === city);
       if (accountInput) {
         if (!cityGrants.some((g) => g.account === accountInput)) {
@@ -431,7 +431,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
       async state(_input, ctx) {
         const by = requireAsker(ctx.asker);
         const mine = creds.list(platform, by);
-        const cityOnes = is(by, cityWho) ? creds.list(platform, city) : [];
+        const cityOnes = is(by, readLive(cityWho)) ? creds.list(platform, city) : [];
         const cityIds = new Set(cityOnes.map((c) => c.account.id));
         const delegatedCity: SocialCred[] = [];
         const delegated: { holder: string; cred: SocialCred }[] = [];
@@ -752,7 +752,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
         return appKeysOut();
       },
     },
-    (asker) => is(asker, who) || is(asker, "coordinator"),
+    (asker) => is(asker, readLive(who)) || is(asker, "coordinator"),
     {
       state: callWard,
       auth: callWard,
@@ -811,16 +811,17 @@ export function startSocialScheduler(opts: {
   readonly retryDelayMs?: (err: unknown, attempts: number) => number | undefined;
   readonly onPublished?: (platform: SocialPlatform, holder: string, account: string) => void;
   readonly onAudit?: (entry: SocialAuditEntry) => void;
-  readonly tickMs: number;
+  readonly tickMs: Live<number>;
   readonly now?: () => number;
   readonly log?: (msg: string) => void;
-}): { stop: () => void; soon: () => Promise<void> } {
+}): { stop: () => void; soon: () => Promise<void>; reschedule: () => void } {
   const now = opts.now ?? Date.now;
   const retryIn = opts.retryDelayMs ?? retryDelayMs;
   let stopped = false;
   let busy = false;
   let rerun = false;
   let told = false;
+  let currentMs = readLive(opts.tickMs);
 
   const run = async (job: ScheduledJob): Promise<void> => {
     const holder = holderOf(job);
@@ -943,7 +944,7 @@ export function startSocialScheduler(opts: {
     }
   };
 
-  const timer = setInterval(() => void sweep(), opts.tickMs);
+  let timer = setInterval(() => void sweep(), currentMs);
   timer.unref?.();
 
   return {
@@ -952,6 +953,15 @@ export function startSocialScheduler(opts: {
       clearInterval(timer);
     },
     soon: sweep,
+    reschedule() {
+      if (stopped) return;
+      const nextMs = readLive(opts.tickMs);
+      if (nextMs === currentMs) return;
+      currentMs = nextMs;
+      clearInterval(timer);
+      timer = setInterval(() => void sweep(), currentMs);
+      timer.unref?.();
+    },
   };
 }
 
@@ -1058,7 +1068,7 @@ export function apply(ctx: Context, config: Config): void {
   const media = fileSocialMedia(root, city);
   let missed = 0;
   try {
-    missed = failMissed(queue, Date.now(), config.lateMs);
+    missed = failMissed(queue, Date.now(), readLive(config.lateMs));
   } catch (err) {
     if (!(err instanceof StateBroken)) throw err;
   }
@@ -1094,7 +1104,9 @@ export function apply(ctx: Context, config: Config): void {
   const env = liveAdapterEnv(
     {
       fetcher: fetch,
-      timeoutMs: config.timeoutMs,
+      get timeoutMs() {
+        return readLive(config.timeoutMs);
+      },
       publicOrigin,
       readBlob: (cid) => media.read(cid) ?? readRawBlob(root, cid),
       pending,
@@ -1192,8 +1204,9 @@ export function apply(ctx: Context, config: Config): void {
     meters,
     mayPost: (by, holder, platform, account) => {
       if (holder === by) return true;
-      if (config.who !== "anyone" && !isWho(ctx, city, by, config.who) && !isWho(ctx, city, by, "coordinator")) return false;
-      if (holder === city && isWho(ctx, city, by, config.cityWho)) return true;
+      const whoVal = readLive(config.who);
+      if (whoVal !== "anyone" && !isWho(ctx, city, by, whoVal) && !isWho(ctx, city, by, "coordinator")) return false;
+      if (holder === city && isWho(ctx, city, by, readLive(config.cityWho))) return true;
       return readGrants().some(
         (grant) =>
           grant.platform === platform &&
@@ -1208,6 +1221,10 @@ export function apply(ctx: Context, config: Config): void {
     log: (m) => logger.warn(m),
   });
   ctx.effect(() => () => scheduler.stop(), "social.scheduler");
+  ctx.on("loader/volatile-update", () => {
+    replyPoller.reschedule();
+    scheduler.reschedule();
+  });
 
   for (const platform of SOCIAL_PLATFORMS) {
     ctx.svc.provide(

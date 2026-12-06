@@ -1,4 +1,4 @@
-import { field, fields } from "@pol/boot/config";
+import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { description, ECHO_CHANNELS, ECHO_PROVIDERS, type EchoChannelId, type EchoProviderId } from "@pol/contract/svc/echo";
 import type { Storage } from "@pol/host";
 import type {} from "@pol/host/cities";
@@ -38,13 +38,13 @@ export const name = "echo";
 export const inject = ["svc", "cities", "records"];
 
 export interface Config {
-  readonly who: Who;
-  readonly timeoutMs: number;
-  readonly inspectPerMinute: number;
-  readonly perEvent: number;
-  readonly perMonth: number;
+  readonly who: Volatile<Who>;
+  readonly timeoutMs: Volatile<number>;
+  readonly inspectPerMinute: Volatile<number>;
+  readonly perEvent: Volatile<number>;
+  readonly perMonth: Volatile<number>;
   readonly aiBase: string;
-  readonly aiModel: string;
+  readonly aiModel: Volatile<string>;
   readonly twitterApiKeyEnv: string;
   readonly socialDataKeyEnv: string;
   readonly neynarKeyEnv: string;
@@ -61,13 +61,13 @@ export interface Config {
 }
 
 export const Config = fields<Config>({
-  who: whoField("resident"),
-  timeoutMs: field.integer(1_000, 120_000, 20_000),
-  inspectPerMinute: field.integer(1, 10_000, 30),
-  perEvent: field.integer(1, 500, 40),
-  perMonth: field.integer(1, 50_000, 400),
+  who: field.volatile(whoField("resident")),
+  timeoutMs: field.volatile(field.integer(1_000, 120_000, 20_000)),
+  inspectPerMinute: field.volatile(field.integer(1, 10_000, 30)),
+  perEvent: field.volatile(field.integer(1, 500, 40)),
+  perMonth: field.volatile(field.integer(1, 50_000, 400)),
   aiBase: field.string("https://api.deepseek.com"),
-  aiModel: field.string("deepseek-chat"),
+  aiModel: field.volatile(field.string("deepseek-chat")),
   twitterApiKeyEnv: field.string("TWITTERAPI_KEY"),
   socialDataKeyEnv: field.string("SOCIALDATA_API_KEY"),
   neynarKeyEnv: field.string("NEYNAR_API_KEY"),
@@ -94,7 +94,7 @@ function monthKey(ms: number): string {
   return new Date(ms).toISOString().slice(0, 7);
 }
 
-function envNameOf(config: Config, p: EchoProviderId): string {
+function envNameOf(config: LiveFields<Config>, p: EchoProviderId): string {
   switch (p) {
     case "twitterapi":
       return config.twitterApiKeyEnv;
@@ -242,7 +242,7 @@ function parseStoredSnaps(raw: unknown): StoredSnap[] {
 
 export interface EchoProviderOptions {
   readonly city: string;
-  readonly config: Config;
+  readonly config: LiveFields<Config>;
   readonly keyStore: KeyStore;
   readonly stateStore: EchoStateStore;
   readonly is: (asker: string | undefined, who: Who) => boolean;
@@ -295,9 +295,13 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
 
   const adapterEnv: EchoAdapterEnv = {
     fetcher,
-    timeoutMs: config.timeoutMs,
+    get timeoutMs() {
+      return readLive(config.timeoutMs);
+    },
     aiBase: config.aiBase,
-    aiModel: config.aiModel,
+    get aiModel() {
+      return readLive(config.aiModel);
+    },
     keyOf: (p) => resolveProviderKey(p).key,
     ...(opts.checkHostPublic ? { checkHostPublic: opts.checkHostPublic } : {}),
     ...(chatJson ? { chatJson } : {}),
@@ -677,7 +681,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
         return found ? { job: jobToValue(found) } : {};
       },
     },
-    (asker) => is(asker, config.who) || is(asker, "coordinator"),
+    (asker) => is(asker, readLive(config.who)) || is(asker, "coordinator"),
     {
       state: residentWard,
       inspect: residentWard,

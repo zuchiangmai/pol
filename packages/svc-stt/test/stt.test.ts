@@ -27,7 +27,7 @@ const ANA = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const BEN = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
 const COORD = "did:zu:dddddddddddddddddddddddd";
 
-const config = (over: Partial<Config> = {}): Config => {
+const config = (over: Record<string, unknown> = {}): Config => {
   const read = Config["~standard"].validate(over);
   if ("issues" in read && read.issues) throw new Error(String(read.issues[0]?.message));
   return (read as { value: Config }).value;
@@ -56,7 +56,7 @@ function fake(gate?: Promise<void>): Transcriber & { seen: { mime: string; langs
   };
 }
 
-function provider(over: Partial<SttOptions> = {}, conf: Partial<Config> = {}) {
+function provider(over: Partial<SttOptions> = {}, conf: Record<string, unknown> = {}) {
   const c = config(conf);
   return sttProvider({
     config: c,

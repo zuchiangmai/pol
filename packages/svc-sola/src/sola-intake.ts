@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { type Live, readLive } from "@pol/boot/config";
 import { compareCid } from "@pol/contract/projection";
 import type { Stat, Storage } from "@pol/host";
 import { asObject, ProviderError } from "@pol/svc-kit";
@@ -387,8 +388,8 @@ export interface IntakeOptions {
   readonly store: IntakeStore;
   broken(): boolean;
   kept?(v02Id: string): boolean;
-  readonly maxNew: number;
-  readonly pullMs: number;
+  readonly maxNew: Live<number>;
+  readonly pullMs: Live<number>;
   now?: () => number;
   log?: (message: string) => void;
 }
@@ -577,7 +578,7 @@ export function intake(o: IntakeOptions) {
               (g.weekly || !x.series),
           )
           .sort((a, b) => a.start - b.start);
-        for (const x of todo.slice(0, Math.max(0, o.maxNew - took))) {
+        for (const x of todo.slice(0, Math.max(0, readLive(o.maxNew) - took))) {
           const full = await whole(x.id);
           if (full === "gone" || full.cancelled || (full.group.id !== "" && full.group.id !== g.id)) continue;
           const resolved = resolveSpace(full.venueId, full.place, spaces);
@@ -705,7 +706,7 @@ export function intake(o: IntakeOptions) {
     if (!last || last.ok !== ok || last.said !== said || last.broken !== broken || took + fixed > 0 || at - last.at >= STATUS_EVERY) {
       const word = await o.sign("sola/host", "host", {
         broken,
-        auto: { key: o.city, at, ok, ...(said ? { said } : {}), ...(ok ? {} : { next: at + o.pullMs }) },
+        auto: { key: o.city, at, ok, ...(said ? { said } : {}), ...(ok ? {} : { next: at + readLive(o.pullMs) }) },
       });
       if (word === "ok") signed = { ok, said, broken, at };
       else log(`the city did not keep the intake's status: ${word}`);
@@ -732,7 +733,7 @@ export function intake(o: IntakeOptions) {
       void round()
         .catch((err: unknown) => log(`the intake failed: ${err instanceof Error ? err.message : String(err)}`))
         .finally(() => {
-          if (timer === undefined) schedule(o.pullMs);
+          if (timer === undefined) schedule(readLive(o.pullMs));
         });
     }, ms);
   };
@@ -750,6 +751,9 @@ export function intake(o: IntakeOptions) {
     },
     soon(): void {
       schedule(1_000);
+    },
+    reschedule(): void {
+      if (!stopped && !running) schedule(readLive(o.pullMs));
     },
   };
 }
