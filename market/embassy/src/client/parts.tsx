@@ -575,6 +575,12 @@ export const CITY_SVC = (t: T): readonly (readonly [string, string, string, stri
     }),
   ],
   [
+    "agent",
+    t("Cloud Agent"),
+    t("Asynchronous assistant tasks, approval drafts, Garden site generation, and optional code sandboxes"),
+    t("Assistant tasks and async Garden AI generation will stop."),
+  ],
+  [
     "stt",
     t("Speech to text"),
     t("Transcription", { $ctx: "City key: what the Soniox key does for this city, turning speech into text while recording" }),
