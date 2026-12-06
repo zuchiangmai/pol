@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { MARKET_SHARED, PLATFORM_SPECIFIERS } from "@pol/app-kit/platform";
 import { expect, test } from "vitest";
 import { evaluateBundle } from "../packages/boot/src/sandbox/compartment.ts";
-import { buildApp } from "./build-market.ts";
+import { buildApp, readBundleCommands } from "./build-market.ts";
 
 test("pure dsh factory evaluates minified post-decrement expressions without SES HTML-comment rewriting", () => {
   const code = "(require) => { let t = 3, n = 0, steps = 0; for (; t-->n;) steps++; return { steps }; }";
@@ -24,4 +24,44 @@ test("an app's minified code externalizes platform modules and evaluates via dsh
   expect(() => evaluateBundle("bulletin", built.code, { shared: { "@pol/view": {} } })).toThrow(/may not import @pol\/app-kit/);
   const exports = evaluateBundle("bulletin", built.code, { shared: MARKET_SHARED }) as { name?: unknown };
   expect(exports.name).toBe("bulletin");
+});
+
+test("readBundleCommands extracts precompiled command descriptors from model.commands for index.json", () => {
+  const bundle = `(require) => {
+    const { cell, defineCommands, s } = require("@pol/app-kit");
+    return {
+      name: "demo",
+      apply(ctx) {
+        const commands = defineCommands({
+          list: {
+            doc: "List items.",
+            effect: "read",
+            args: s.object({ limit: s.optional(s.doc(s.int(), "Max items")) }),
+            run: async () => ({ ok: true, data: { items: [] } }),
+          },
+          publish: {
+            doc: "Publish item.",
+            effect: "write",
+            args: s.object({ title: s.text(80) }),
+            confirm: true,
+            run: async ({ title }) => ({ ok: true, data: { id: title } }),
+          },
+        });
+        ctx.provide("model.demo", { sources: { ready: cell(true) }, commands });
+      },
+    };
+  }`;
+  expect(readBundleCommands(bundle)).toEqual({
+    list: {
+      doc: "List items.",
+      effect: "read",
+      args: { type: "map", fields: { limit: { type: "integer", doc: "Max items" } } },
+    },
+    publish: {
+      doc: "Publish item.",
+      effect: "write",
+      args: { type: "map", fields: { title: { type: "string" } }, req: ["title"] },
+      confirm: true,
+    },
+  });
 });

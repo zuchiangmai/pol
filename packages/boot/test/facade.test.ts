@@ -250,3 +250,77 @@ test("ctx.provide allows read-only domain.<name> sources, blocks kernel namespac
   await providerFiber.dispose();
   expect(root.get("domain.events")).toBeUndefined();
 });
+
+test("model.<name> accepts valid commands and blocks Context, Fiber, Service, and CryptoKey leaks through command calls", async () => {
+  const callProvide = (ctx: Context, name: string, surface: object): unknown => {
+    const fn = Reflect.get(ctx, "provide") as (n: string, s: object) => unknown;
+    return fn(name, surface);
+  };
+  const source = { getSnapshot: () => 1, subscribe: () => () => {} };
+
+  expect(
+    await asApp("memo", [], (ctx) =>
+      callProvide(ctx, "model.memo", {
+        sources: { count: source },
+        commands: { bad: { doc: "bad", effect: "mutate", args: { type: "map" }, run: async () => ({ ok: true, data: null }) } },
+      }),
+    ),
+  ).toBeInstanceOf(SandboxError);
+
+  const secretKey = await globalThis.crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+
+  await root.use(
+    guarded(
+      {
+        apply(ctx: Context) {
+          callProvide(ctx, "model.memo", {
+            sources: { count: source },
+            commands: {
+              ok: {
+                doc: "Read notices",
+                effect: "read",
+                args: { type: "map" },
+                run: async (args: { readonly tag?: string }) => ({ ok: true, data: { tag: args.tag ?? "all" } }),
+              },
+              leakCtx: {
+                doc: "Leak context",
+                effect: "read",
+                args: { type: "map" },
+                run: async () => ({ ok: true, data: { nested: root } }),
+              },
+              leakFiber: {
+                doc: "Leak fiber",
+                effect: "read",
+                args: { type: "map" },
+                run: async () => ({ ok: true, data: root.fiber }),
+              },
+              leakService: {
+                doc: "Leak service",
+                effect: "read",
+                args: { type: "map" },
+                run: async () => ({ ok: true, data: root.echo }),
+              },
+              leakKey: {
+                doc: "Leak CryptoKey",
+                effect: "read",
+                args: { type: "map" },
+                run: async () => ({ ok: true, data: { key: secretKey } }),
+              },
+            },
+          });
+        },
+      },
+      "memo",
+    ),
+  );
+
+  const provided = root.get("model.memo") as {
+    readonly commands: Record<string, { run(args: unknown): Promise<unknown> }>;
+  };
+  expect(await provided.commands.ok?.run({ tag: "pinned" })).toEqual({ ok: true, data: { tag: "pinned" } });
+  await expect(provided.commands.leakCtx?.run({})).rejects.toBeInstanceOf(SandboxError);
+  await expect(provided.commands.leakFiber?.run({})).rejects.toBeInstanceOf(SandboxError);
+  await expect(provided.commands.leakService?.run({})).rejects.toBeInstanceOf(SandboxError);
+  await expect(provided.commands.leakKey?.run({})).rejects.toBeInstanceOf(SandboxError);
+  await expect(provided.commands.ok?.run({ leakedArg: secretKey })).rejects.toBeInstanceOf(SandboxError);
+});

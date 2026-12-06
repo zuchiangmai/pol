@@ -97,7 +97,7 @@ export function facade(
               throw new SandboxError(`${modelName} provides ${name} already`);
             }
             providedModels.add(name);
-            const dispose = ctx.provide(name, surface);
+            const dispose = ctx.provide(name, wrapModelSurface(name, surface));
             const clear = ctx.effect(
               () => () => {
                 providedModels.delete(name);
@@ -197,12 +197,126 @@ function isSourceLike(value: unknown): boolean {
   return typeof candidate.getSnapshot === "function" && typeof candidate.subscribe === "function";
 }
 
+function isMapFieldLike(value: unknown): boolean {
+  return value !== null && typeof value === "object" && !Array.isArray(value) && (value as { type?: unknown }).type === "map";
+}
+
+function isCommandSpecLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const spec = value as {
+    doc?: unknown;
+    effect?: unknown;
+    args?: unknown;
+    ret?: unknown;
+    errs?: unknown;
+    confirm?: unknown;
+    run?: unknown;
+  };
+  if (typeof spec.doc !== "string") return false;
+  if (spec.effect !== "read" && spec.effect !== "write") return false;
+  if (!isMapFieldLike(spec.args)) return false;
+  if (spec.ret !== undefined && !isMapFieldLike(spec.ret)) return false;
+  if (
+    spec.errs !== undefined &&
+    (spec.errs === null ||
+      typeof spec.errs !== "object" ||
+      Array.isArray(spec.errs) ||
+      !Object.values(spec.errs).every((v) => typeof v === "string"))
+  ) {
+    return false;
+  }
+  if (spec.confirm !== undefined && typeof spec.confirm !== "boolean" && typeof spec.confirm !== "function") return false;
+  return typeof spec.run === "function";
+}
+
+function isCommandMapSurface(value: unknown): boolean {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  return Object.values(value).every(isCommandSpecLike);
+}
+
 function isModelSurface(value: unknown): boolean {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
   checked(value, "model");
-  const { sources, tile } = value as { sources?: unknown; tile?: unknown };
+  const { sources, tile, commands } = value as { sources?: unknown; tile?: unknown; commands?: unknown };
   if (sources === null || typeof sources !== "object" || Array.isArray(sources)) return false;
-  return Object.values(sources).every(isSourceLike) && (tile === undefined || isSourceLike(tile));
+  return (
+    Object.values(sources).every(isSourceLike) &&
+    (tile === undefined || isSourceLike(tile)) &&
+    (commands === undefined || isCommandMapSurface(commands))
+  );
+}
+
+function checkedDeep(value: unknown, name: string, seen = new WeakSet<object>()): unknown {
+  checked(value, name);
+  if (value === null || typeof value !== "object" || ArrayBuffer.isView(value)) return value;
+  if (seen.has(value)) return value;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (const item of value) checkedDeep(item, name, seen);
+    return value;
+  }
+  if (value instanceof Map) {
+    for (const [k, v] of value) {
+      checkedDeep(k, name, seen);
+      checkedDeep(v, name, seen);
+    }
+    return value;
+  }
+  if (value instanceof Set) {
+    for (const item of value) checkedDeep(item, name, seen);
+    return value;
+  }
+  for (const member of Object.values(value)) checkedDeep(member, name, seen);
+  return value;
+}
+
+function wrapCommandMap(name: string, commands: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [cmdName, rawSpec] of Object.entries(commands)) {
+    const spec = rawSpec as {
+      readonly doc: string;
+      readonly effect: string;
+      readonly args: object;
+      readonly ret?: object;
+      readonly errs?: Record<string, string>;
+      readonly confirm?: boolean | ((...a: unknown[]) => unknown);
+      readonly run: (...a: unknown[]) => unknown;
+    };
+    const label = `${name}.commands.${cmdName}`;
+    checkedDeep(spec.args, label);
+    if (spec.ret !== undefined) checkedDeep(spec.ret, label);
+    const wrappedConfirm =
+      typeof spec.confirm === "function"
+        ? (args: unknown) => {
+            checkedDeep(args, label);
+            return checkedDeep(Reflect.apply(spec.confirm as (a: unknown) => unknown, spec, [args]), label);
+          }
+        : spec.confirm;
+    out[cmdName] = Object.freeze({
+      doc: spec.doc,
+      effect: spec.effect,
+      args: spec.args,
+      ...(spec.ret !== undefined ? { ret: spec.ret } : {}),
+      ...(spec.errs !== undefined ? { errs: spec.errs } : {}),
+      ...(wrappedConfirm !== undefined ? { confirm: wrappedConfirm } : {}),
+      async run(args: unknown, env?: unknown) {
+        checkedDeep(args, label);
+        const res: unknown = await Reflect.apply(spec.run, spec, env === undefined ? [args] : [args, env]);
+        return checkedDeep(res, label);
+      },
+    });
+  }
+  return Object.freeze(out);
+}
+
+function wrapModelSurface(name: string, surface: unknown): unknown {
+  const obj = surface as { commands?: unknown };
+  if (obj.commands === undefined) return surface;
+  const wrappedCommands = wrapCommandMap(name, obj.commands as Record<string, unknown>);
+  return Object.defineProperties(Object.create(Object.getPrototypeOf(surface) as object | null), {
+    ...Object.getOwnPropertyDescriptors(surface),
+    commands: { value: wrappedCommands, enumerable: true, configurable: false, writable: false },
+  });
 }
 
 function isReadOnlySource(value: unknown): boolean {
