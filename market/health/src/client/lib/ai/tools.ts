@@ -283,7 +283,7 @@ export function createToolbox(db: ToolDb, now: () => number, names: NameLookup =
       const window =
         from === null && to === null
           ? "Window: all recorded data."
-          : `Window: ${from === null ? "the first record" : ymd(from)} to ${to === null ? "today" : ymd(to - 86_400_000)}, inclusive.`;
+          : `Window: ${from === null ? "the first record" : ymd(from)} to ${to === null ? "today" : ymd(to - 1)}, inclusive.`;
       if (!got.length)
         return {
           text: `${window}\nIndicators found (${metrics.map((m) => m.name).join(", ")}) but no values in that window.\n${ABSENCE}`,
