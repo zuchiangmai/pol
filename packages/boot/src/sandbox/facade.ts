@@ -1,3 +1,4 @@
+import { Cid } from "@pol/zu";
 import { type Component, Context, Fiber, Service } from "cordis";
 
 /** The members of a service that app plugins may use. */
@@ -246,27 +247,128 @@ function isModelSurface(value: unknown): boolean {
   );
 }
 
+const NATIVE_ERROR_STACK = Object.getOwnPropertyDescriptor(new Error(), "stack");
+const NATIVE_STACK_GET = NATIVE_ERROR_STACK?.get;
+const NATIVE_STACK_SET = NATIVE_ERROR_STACK?.set;
+const NATIVE_SIGNAL_SYMBOLS: ReadonlySet<symbol> = new Set(
+  typeof AbortController !== "undefined" ? Object.getOwnPropertySymbols(new AbortController().signal) : [],
+);
+
+const ALLOWED_PROTOTYPES: ReadonlySet<object> = new Set(
+  [
+    Object.prototype,
+    Array.prototype,
+    Error.prototype,
+    TypeError.prototype,
+    RangeError.prototype,
+    ReferenceError.prototype,
+    SyntaxError.prototype,
+    URIError.prototype,
+    EvalError.prototype,
+    AggregateError.prototype,
+    SandboxError.prototype,
+    Uint8Array.prototype,
+    Cid.prototype,
+    typeof AbortSignal !== "undefined" ? AbortSignal.prototype : undefined,
+    typeof DOMException !== "undefined" ? DOMException.prototype : undefined,
+  ].filter((p): p is object => typeof p === "object" && p !== null),
+);
+
 function checkedDeep(value: unknown, name: string, seen = new WeakSet<object>()): unknown {
   checked(value, name);
-  if (value === null || typeof value !== "object" || ArrayBuffer.isView(value)) return value;
+  if (value === null || (typeof value !== "object" && typeof value !== "function")) return value;
   if (seen.has(value)) return value;
   seen.add(value);
-  if (Array.isArray(value)) {
-    for (const item of value) checkedDeep(item, name, seen);
+  if (value instanceof WeakMap || value instanceof WeakSet) {
+    throw new SandboxError(`service ${name} exposed a WeakMap or WeakSet`);
+  }
+  if (typeof value === "function") {
+    let fnKeys: (string | symbol)[];
+    try {
+      fnKeys = Reflect.ownKeys(value);
+    } catch {
+      throw new SandboxError(`service ${name} exposed a revoked or trapping Proxy`);
+    }
+    for (const key of fnKeys) {
+      if (key === "arguments" || key === "caller") continue;
+      let desc: PropertyDescriptor | undefined;
+      try {
+        desc = Object.getOwnPropertyDescriptor(value, key);
+      } catch {
+        throw new SandboxError(`service ${name} exposed a revoked or trapping Proxy`);
+      }
+      if (!desc) continue;
+      if (desc.get !== undefined || desc.set !== undefined) {
+        throw new SandboxError(`service ${name} exposed an accessor property ${String(key)}`);
+      }
+      checkedDeep(desc.value, name, seen);
+    }
+    let fnProto: unknown;
+    try {
+      fnProto = Object.getPrototypeOf(value);
+    } catch {
+      throw new SandboxError(`service ${name} exposed a revoked or trapping Proxy`);
+    }
+    if (fnProto !== null && fnProto !== Function.prototype && !ALLOWED_PROTOTYPES.has(fnProto as object)) {
+      checkedDeep(fnProto, name, seen);
+    }
     return value;
+  }
+  const isSignal = typeof AbortSignal !== "undefined" && value instanceof AbortSignal;
+  if (isSignal) {
+    checkedDeep(value.reason, name, seen);
   }
   if (value instanceof Map) {
     for (const [k, v] of value) {
       checkedDeep(k, name, seen);
       checkedDeep(v, name, seen);
     }
-    return value;
-  }
-  if (value instanceof Set) {
+  } else if (value instanceof Set) {
     for (const item of value) checkedDeep(item, name, seen);
-    return value;
   }
-  for (const member of Object.values(value)) checkedDeep(member, name, seen);
+  const isBytes = value instanceof Uint8Array;
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    throw new SandboxError(`service ${name} exposed a revoked or trapping Proxy`);
+  }
+  for (const key of keys) {
+    if (isBytes && typeof key === "string") {
+      const idx = Number(key);
+      if (Number.isInteger(idx) && idx >= 0 && idx < value.length && String(idx) === key) continue;
+    }
+    if (isSignal && typeof key === "symbol" && NATIVE_SIGNAL_SYMBOLS.has(key)) continue;
+    let desc: PropertyDescriptor | undefined;
+    try {
+      desc = Object.getOwnPropertyDescriptor(value, key);
+    } catch {
+      throw new SandboxError(`service ${name} exposed a revoked or trapping Proxy`);
+    }
+    if (!desc) continue;
+    if (desc.get !== undefined || desc.set !== undefined) {
+      if (
+        key === "stack" &&
+        value instanceof Error &&
+        NATIVE_STACK_GET !== undefined &&
+        desc.get === NATIVE_STACK_GET &&
+        desc.set === NATIVE_STACK_SET
+      ) {
+        continue;
+      }
+      throw new SandboxError(`service ${name} exposed an accessor property ${String(key)}`);
+    }
+    checkedDeep(desc.value, name, seen);
+  }
+  let proto: unknown;
+  try {
+    proto = Object.getPrototypeOf(value);
+  } catch {
+    throw new SandboxError(`service ${name} exposed a revoked or trapping Proxy`);
+  }
+  if (proto !== null && !ALLOWED_PROTOTYPES.has(proto as object)) {
+    checkedDeep(proto, name, seen);
+  }
   return value;
 }
 
@@ -289,7 +391,23 @@ function wrapCommandMap(name: string, commands: Record<string, unknown>): Record
       typeof spec.confirm === "function"
         ? (args: unknown) => {
             checkedDeep(args, label);
-            return checkedDeep(Reflect.apply(spec.confirm as (a: unknown) => unknown, spec, [args]), label);
+            let res: unknown;
+            try {
+              res = Reflect.apply(spec.confirm as (a: unknown) => unknown, spec, [args]);
+            } catch (err) {
+              checkedDeep(err, label);
+              throw err;
+            }
+            if (res instanceof Promise) {
+              return res.then(
+                (v: unknown) => checkedDeep(v, label),
+                (err: unknown) => {
+                  checkedDeep(err, label);
+                  throw err;
+                },
+              );
+            }
+            return checkedDeep(res, label);
           }
         : spec.confirm;
     out[cmdName] = Object.freeze({
@@ -301,8 +419,21 @@ function wrapCommandMap(name: string, commands: Record<string, unknown>): Record
       ...(wrappedConfirm !== undefined ? { confirm: wrappedConfirm } : {}),
       async run(args: unknown, env?: unknown) {
         checkedDeep(args, label);
-        const res: unknown = await Reflect.apply(spec.run, spec, env === undefined ? [args] : [args, env]);
-        return checkedDeep(res, label);
+        if (env !== undefined) checkedDeep(env, label);
+        let pending: unknown;
+        try {
+          pending = Reflect.apply(spec.run, spec, env === undefined ? [args] : [args, env]);
+        } catch (err) {
+          checkedDeep(err, label);
+          throw err;
+        }
+        return Promise.resolve(pending).then(
+          (v: unknown) => checkedDeep(v, label),
+          (err: unknown) => {
+            checkedDeep(err, label);
+            throw err;
+          },
+        );
       },
     });
   }
@@ -357,6 +488,9 @@ function checked(value: unknown, name: string): unknown {
   if (value instanceof Context) throw new SandboxError(`service ${name} returned a Context`);
   if (value instanceof Fiber) throw new SandboxError(`service ${name} returned a Fiber`);
   if (value instanceof Service) throw new SandboxError(`service ${name} returned a Service`);
+  if (typeof value === "function" && value.prototype instanceof Service) {
+    throw new SandboxError(`service ${name} returned a Service`);
+  }
   if (typeof CryptoKey !== "undefined" && value instanceof CryptoKey) throw new SandboxError(`service ${name} returned a CryptoKey`);
   return value;
 }

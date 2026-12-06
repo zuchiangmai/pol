@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { evaluateBundle } from "@pol/boot/sandbox";
 import { descriptionProblem } from "@pol/zu";
 import { describe, expect, test } from "vitest";
@@ -306,5 +307,73 @@ describe("s.* schema FieldDescription metadata and defineCommands", () => {
     };
     expect(isModel(evaluated.model)).toBe(true);
     expect(await evaluated.commands.ping?.run({ echo: "hello" })).toEqual({ ok: true, data: { pong: "hello" } });
+  });
+
+  test("standalone Node CLI waits out hung offline read commands without premature exit", () => {
+    const appKitUrl = new URL("../src/index.ts", import.meta.url).href;
+    const repoRoot = new URL("../../..", import.meta.url).pathname;
+    const script = [
+      `import { checkCommandsOffline, defineCommands } from ${JSON.stringify(appKitUrl)};`,
+      `const commands = defineCommands({`,
+      `  hangRead: { doc: "Awaits dead host.", effect: "read", run: () => new Promise(() => {}) },`,
+      `});`,
+      `const problems = await checkCommandsOffline("demo", commands, 50);`,
+      `process.stdout.write(JSON.stringify(problems));`,
+    ].join("\n");
+    const res = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      timeout: 5_000,
+    });
+    expect(res.status).toBe(0);
+    const problems = JSON.parse(res.stdout) as string[];
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("[command-offline-ready] demo.hangRead hung");
+  });
+
+  test("rejects Blob, File, Map, and Date as non-plain-map inputs in schemas and defineCommands", async () => {
+    const emptyObj = s.object({});
+    const optObj = s.object({ tag: s.optional(s.string(20)) });
+    const strRec = s.record(s.string(20));
+    const nonPlainInputs: unknown[] = [
+      new Blob(["hello"], { type: "text/plain" }),
+      new File(["hello"], "note.txt", { type: "text/plain" }),
+      new Map([["tag", "news"]]),
+      new Date(0),
+    ];
+
+    for (const bad of nonPlainInputs) {
+      expect(emptyObj.is(bad)).toBe(false);
+      expect(optObj.is(bad)).toBe(false);
+      expect(strRec.is(bad)).toBe(false);
+    }
+    expect(emptyObj.is(Object.create(null))).toBe(true);
+    expect(strRec.is(Object.assign(Object.create(null) as Record<string, unknown>, { a: "ok" }))).toBe(true);
+
+    const commands = defineCommands({
+      inspect: {
+        doc: "Inspect optional filter and metadata.",
+        effect: "read",
+        args: s.object({
+          tag: s.optional(s.string(20)),
+          meta: s.optional(s.record(s.string(20))),
+        }),
+        run: async ({ tag, meta }) => ({ ok: true, data: { tag: tag ?? "none", keys: Object.keys(meta ?? {}) } }),
+      },
+    });
+    const runRaw = commands.inspect.run as (raw: unknown) => ReturnType<typeof commands.inspect.run>;
+
+    for (const bad of nonPlainInputs) {
+      const topRes = await runRaw(bad);
+      expect(topRes).toMatchObject({
+        ok: false,
+        error: { code: "invalid", retryable: false },
+      });
+      const nestedRes = await runRaw({ meta: bad });
+      expect(nestedRes).toMatchObject({
+        ok: false,
+        error: { code: "invalid", field: "meta", retryable: false },
+      });
+    }
   });
 });

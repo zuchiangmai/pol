@@ -324,3 +324,145 @@ test("model.<name> accepts valid commands and blocks Context, Fiber, Service, an
   await expect(provided.commands.leakKey?.run({})).rejects.toBeInstanceOf(SandboxError);
   await expect(provided.commands.ok?.run({ leakedArg: secretKey })).rejects.toBeInstanceOf(SandboxError);
 });
+
+test("model.<name> blocks thrown/rejected capabilities, Error.cause, non-enumerable/symbol/accessor/prototype leaks, and tainted env", async () => {
+  const callProvide = (ctx: Context, name: string, surface: object): unknown => {
+    const fn = Reflect.get(ctx, "provide") as (n: string, s: object) => unknown;
+    return fn(name, surface);
+  };
+  const source = { getSnapshot: () => 1, subscribe: () => () => {} };
+  const secretKey = await globalThis.crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  const symKey = Symbol.for("pol.test.secret");
+
+  await root.use(
+    guarded(
+      {
+        apply(ctx: Context) {
+          callProvide(ctx, "model.probe", {
+            sources: { count: source },
+            commands: {
+              ok: {
+                doc: "Check abort signal",
+                effect: "read",
+                args: { type: "map" },
+                confirm: (args: { readonly mode?: string }) => {
+                  if (args.mode === "throwKey") throw secretKey;
+                  if (args.mode === "causeCtx") throw new Error("confirm failed", { cause: root });
+                  if (args.mode === "getter") {
+                    const prompt = { title: "Proceed?", rows: [], yes: "Yes" };
+                    Object.defineProperty(prompt, "leak", { get: () => root });
+                    return prompt;
+                  }
+                  return { title: "Proceed?", rows: [], yes: "Yes" };
+                },
+                run: async (_args: unknown, env?: { readonly signal?: AbortSignal }) => ({
+                  ok: true,
+                  data: { aborted: env?.signal?.aborted ?? false },
+                }),
+              },
+              throwSyncKey: {
+                doc: "Throw CryptoKey synchronously",
+                effect: "write",
+                args: { type: "map" },
+                run: (() => {
+                  throw secretKey;
+                }) as () => Promise<unknown>,
+              },
+              rejectKey: {
+                doc: "Reject with CryptoKey",
+                effect: "write",
+                args: { type: "map" },
+                run: async () => {
+                  throw secretKey;
+                },
+              },
+              rejectCauseCtx: {
+                doc: "Reject Error with Context cause",
+                effect: "write",
+                args: { type: "map" },
+                run: async () => {
+                  throw new Error("boom", { cause: root });
+                },
+              },
+              leakNonEnum: {
+                doc: "Return non-enumerable Context",
+                effect: "read",
+                args: { type: "map" },
+                run: async () => {
+                  const data: Record<string, unknown> = { ok: 1 };
+                  Object.defineProperty(data, "hidden", { value: root.fiber, enumerable: false });
+                  return { ok: true, data };
+                },
+              },
+              leakSymbol: {
+                doc: "Return symbol-keyed Service",
+                effect: "read",
+                args: { type: "map" },
+                run: async () => ({ ok: true, data: { [symKey]: root.echo } }),
+              },
+              leakGetter: {
+                doc: "Return accessor getter",
+                effect: "read",
+                args: { type: "map" },
+                run: async () => {
+                  const data: Record<string, unknown> = {};
+                  Object.defineProperty(data, "trap", { get: () => root, enumerable: true });
+                  return { ok: true, data };
+                },
+              },
+              leakProto: {
+                doc: "Return custom prototype carrying Context",
+                effect: "read",
+                args: { type: "map" },
+                run: async () => ({ ok: true, data: Object.create({ secret: root }) }),
+              },
+            },
+          });
+        },
+      },
+      "probe",
+    ),
+  );
+
+  const provided = root.get("model.probe") as {
+    readonly commands: Record<
+      string,
+      {
+        confirm?: (args: unknown) => unknown;
+        run(args: unknown, env?: unknown): Promise<unknown>;
+      }
+    >;
+  };
+
+  expect(provided.commands.ok?.confirm?.({})).toEqual({ title: "Proceed?", rows: [], yes: "Yes" });
+  expect(() => provided.commands.ok?.confirm?.({ mode: "throwKey" })).toThrow(SandboxError);
+  expect(() => provided.commands.ok?.confirm?.({ mode: "causeCtx" })).toThrow(SandboxError);
+  expect(() => provided.commands.ok?.confirm?.({ mode: "getter" })).toThrow(SandboxError);
+
+  const hiddenArg: Record<string, unknown> = {};
+  Object.defineProperty(hiddenArg, "hidden", { value: secretKey, enumerable: false });
+  expect(() => provided.commands.ok?.confirm?.(hiddenArg)).toThrow(SandboxError);
+  await expect(provided.commands.ok?.run(hiddenArg)).rejects.toBeInstanceOf(SandboxError);
+  await expect(provided.commands.ok?.run({ [symKey]: root })).rejects.toBeInstanceOf(SandboxError);
+
+  const ac = new AbortController();
+  expect(await provided.commands.ok?.run({}, { signal: ac.signal })).toEqual({ ok: true, data: { aborted: false } });
+  ac.abort();
+  expect(await provided.commands.ok?.run({}, { signal: ac.signal })).toEqual({ ok: true, data: { aborted: true } });
+
+  await expect(provided.commands.ok?.run({}, { signal: ac.signal, leak: root })).rejects.toBeInstanceOf(SandboxError);
+  const taintedSignal = new AbortController().signal;
+  Object.defineProperty(taintedSignal, "hidden", { value: root.echo, enumerable: false });
+  await expect(provided.commands.ok?.run({}, { signal: taintedSignal })).rejects.toBeInstanceOf(SandboxError);
+  const abortedWithCtx = new AbortController();
+  abortedWithCtx.abort(root);
+  await expect(provided.commands.ok?.run({}, { signal: abortedWithCtx.signal })).rejects.toBeInstanceOf(SandboxError);
+
+  await expect(provided.commands.throwSyncKey?.run({})).rejects.toBeInstanceOf(SandboxError);
+  await expect(provided.commands.rejectKey?.run({})).rejects.toBeInstanceOf(SandboxError);
+  await expect(provided.commands.rejectCauseCtx?.run({})).rejects.toBeInstanceOf(SandboxError);
+  await expect(provided.commands.leakNonEnum?.run({})).rejects.toBeInstanceOf(SandboxError);
+  await expect(provided.commands.leakSymbol?.run({})).rejects.toBeInstanceOf(SandboxError);
+  await expect(provided.commands.leakGetter?.run({})).rejects.toBeInstanceOf(SandboxError);
+  await expect(provided.commands.leakProto?.run({})).rejects.toBeInstanceOf(SandboxError);
+});

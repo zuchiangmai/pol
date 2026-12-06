@@ -1,4 +1,5 @@
 import { inspectBundleInWorker, prepareWorkerPlugin, SandboxError, WorkerSandbox } from "@pol/boot/sandbox";
+import { actionErrorOf } from "@pol/contract/outcome";
 import { CityService, ClockService, DataService, KeyService, ProjectionService, RecordClient } from "@pol/device";
 import { ViewService } from "@pol/views";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
@@ -168,4 +169,189 @@ test("WorkerSandbox.invokeCommand preemptively terminates a hung Worker command 
   cleanups.push(() => box.terminate());
   await expect(box.invokeCommand("spin", {})).rejects.toBeInstanceOf(SandboxError);
   expect(box.terminated).toBe(true);
+});
+
+test("WorkerSandbox.invokeCommand rejects Context, Fiber, Service, CryptoKey, and cyclic args with SandboxError", async () => {
+  const root = await createHost();
+  const secretKey = await globalThis.crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  const echoCode = `(require) => {
+    const { defineCommands } = require("@pol/app-kit");
+    return {
+      name: "echoer",
+      commands: defineCommands({
+        ping: {
+          doc: "Echo ping.",
+          effect: "read",
+          run: async (args) => ({ ok: true, data: args }),
+        },
+      }),
+      apply() {},
+    };
+  }`;
+
+  const box = await WorkerSandbox.start(root, "echoer", echoCode, { timeoutMs: 500 });
+  cleanups.push(() => box.terminate());
+
+  const cyclic: Record<string, unknown> = { label: "loop" };
+  cyclic.self = cyclic;
+
+  const hiddenKey: Record<string, unknown> = { label: "hidden" };
+  Object.defineProperty(hiddenKey, "secret", { value: secretKey, enumerable: false });
+
+  await expect(box.invokeCommand("ping", { ctx: root })).rejects.toBeInstanceOf(SandboxError);
+  await expect(box.invokeCommand("ping", { fiber: root.fiber })).rejects.toBeInstanceOf(SandboxError);
+  await expect(box.invokeCommand("ping", { svc: root.keys })).rejects.toBeInstanceOf(SandboxError);
+  await expect(box.invokeCommand("ping", { key: secretKey })).rejects.toBeInstanceOf(SandboxError);
+  await expect(box.invokeCommand("ping", hiddenKey)).rejects.toBeInstanceOf(SandboxError);
+  await expect(box.invokeCommand("ping", cyclic)).rejects.toBeInstanceOf(SandboxError);
+
+  expect(box.terminated).toBe(false);
+  expect(await box.invokeCommand("ping", {})).toEqual({ ok: true, data: {} });
+});
+
+test("Worker guest exposes refusal, preserves canonical SAID protocol words and nextStep, and rejects non-plain map inputs", async () => {
+  const root = await createHost();
+  const guestCode = `(require) => {
+    const { defineCommands, refusal, s } = require("@pol/app-kit");
+    const commands = defineCommands({
+      act: {
+        doc: "Exercise refusal and protocol words.",
+        effect: "write",
+        args: s.object({
+          kind: s.string(40),
+          word: s.optional(s.string(40)),
+          nextStep: s.optional(s.string(120)),
+          service: s.optional(s.string(40)),
+        }),
+        run: async ({ kind, word, nextStep, service }) => {
+          if (kind === "refusal") throw refusal("Entry {name} is taken.", { name: "alpha" });
+          if (kind === "refusalPlain") throw refusal("Already archived.");
+          if (kind === "word" && word) {
+            throw Object.assign(new Error("raw error text"), {
+              word,
+              ...(nextStep !== undefined ? { nextStep } : {}),
+              ...(service !== undefined ? { service } : {}),
+            });
+          }
+          return { ok: true, data: { kind } };
+        },
+      },
+      checkNonPlain: {
+        doc: "Verify guest plain-map validation on Map and Date.",
+        effect: "read",
+        run: async () => {
+          const inner = defineCommands({
+            probe: {
+              doc: "Probe map.",
+              effect: "read",
+              args: s.object({ tag: s.optional(s.string(20)) }),
+              run: async () => ({ ok: true, data: "unexpected" }),
+            },
+          });
+          const fromMap = await inner.probe.run(new Map([["tag", "x"]]));
+          const fromDate = await inner.probe.run(new Date(0));
+          const schemaMap = s.record(s.string(10)).is(new Map());
+          const schemaDate = s.object({}).is(new Date(0));
+          return {
+            ok: true,
+            data: {
+              mapOk: fromMap.ok,
+              mapCode: fromMap.ok ? "" : fromMap.error.code,
+              dateOk: fromDate.ok,
+              dateCode: fromDate.ok ? "" : fromDate.error.code,
+              schemaMap,
+              schemaDate,
+            },
+          };
+        },
+      },
+    });
+    return {
+      name: "words-probe",
+      commands,
+      apply() {},
+    };
+  }`;
+
+  const box = await WorkerSandbox.start(root, "words-probe", guestCode);
+  cleanups.push(() => box.terminate());
+
+  expect(await box.invokeCommand("act", { kind: "refusal" })).toEqual({
+    ok: false,
+    error: {
+      code: "conflict",
+      retryable: false,
+      messageKey: "Entry {name} is taken.",
+      messageValues: { name: "alpha" },
+    },
+  });
+
+  expect(await box.invokeCommand("act", { kind: "refusalPlain" })).toEqual({
+    ok: false,
+    error: {
+      code: "conflict",
+      retryable: false,
+      messageKey: "Already archived.",
+    },
+  });
+
+  expect(await box.invokeCommand("act", { kind: "word", word: "auth", nextStep: "Unlock an identity first." })).toEqual({
+    ok: false,
+    error: {
+      code: "forbidden",
+      retryable: false,
+      messageKey: "Sign in first.",
+      nextStep: "Unlock an identity first.",
+    },
+  });
+
+  expect(await box.invokeCommand("act", { kind: "word", word: "registering", nextStep: "Wait for PLC registration." })).toEqual({
+    ok: false,
+    error: {
+      code: "unavailable",
+      retryable: true,
+      messageKey: "Registering with PLC. Try again in a moment.",
+      nextStep: "Wait for PLC registration.",
+    },
+  });
+
+  const protocolWords = [
+    "auth",
+    "offline",
+    "timeout",
+    "busy",
+    "stale",
+    "full",
+    "big",
+    "unregistered",
+    "registering",
+    "bad",
+    "deny",
+    "closed",
+    "none",
+    "broken",
+    "needs_approval",
+    "outcome_unknown",
+    "unknown_word",
+  ];
+  for (const word of protocolWords) {
+    const res = await box.invokeCommand("act", { kind: "word", word });
+    expect(res, word).toEqual({ ok: false, error: actionErrorOf(Object.assign(new Error("raw"), { word })) });
+  }
+  expect(await box.invokeCommand("act", { kind: "word", word: "full", service: "ai" })).toEqual({
+    ok: false,
+    error: actionErrorOf(Object.assign(new Error("raw"), { word: "full", service: "ai" })),
+  });
+
+  expect(await box.invokeCommand("checkNonPlain", {})).toEqual({
+    ok: true,
+    data: {
+      mapOk: false,
+      mapCode: "invalid",
+      dateOk: false,
+      dateCode: "invalid",
+      schemaMap: false,
+      schemaDate: false,
+    },
+  });
 });

@@ -66,7 +66,9 @@ export interface CommandDefinition<Args = EmptyArgs, Ret = unknown> {
 const COMMAND_NAME = /^[a-z][a-zA-Z0-9-]{0,31}$/;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof Uint8Array) && !Cid.isCid(value);
+  if (value === null || typeof value !== "object" || Cid.isCid(value)) return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }
 
 function isSchemaObject(value: unknown): value is Schema<unknown> {
@@ -283,7 +285,6 @@ export async function checkCommandsOffline(appName: string, commands: CommandMap
         spec.run({}),
         new Promise<"__timeout__">((resolve) => {
           timer = setTimeout(() => resolve("__timeout__"), timeoutMs);
-          timer.unref?.();
         }),
       ]);
       if (outcome === "__timeout__") {

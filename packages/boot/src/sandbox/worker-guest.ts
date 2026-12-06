@@ -29,6 +29,17 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
     return Object.freeze({ bytes: copy, [CID_SYM]: true, toString: () => text, toJSON: () => ({ $link: text }) });
   };
   const isCid = (v) => v !== null && typeof v === "object" && v.bytes instanceof Uint8Array && (v[CID_SYM] === true || v.constructor?.name === "Cid");
+  const isPlainMap = (v) => {
+    if (v === null || typeof v !== "object" || isCid(v)) return false;
+    const proto = Object.getPrototypeOf(v);
+    return proto === Object.prototype || proto === null;
+  };
+  const isWirePlainMap = (v) => {
+    if (v === null || typeof v !== "object" || isCid(v)) return false;
+    const proto = Object.getPrototypeOf(v);
+    if (proto === Object.prototype || proto === null) return true;
+    return typeof proto === "object" && Object.getPrototypeOf(proto) === null && proto.constructor?.name === "Object";
+  };
   const toWire = (v) => {
     if (v === null || v === undefined || typeof v !== "object") return v;
     if (isCid(v)) return { $cid: new Uint8Array(v.bytes) };
@@ -47,6 +58,7 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
     if (v instanceof Set) return new Set([...v.values()].map(fromWire));
     if (Array.isArray(v)) return v.map(fromWire);
     if (v.$cid && ArrayBuffer.isView(v.$cid) && Object.keys(v).length === 1) return makeCid(v.$cid);
+    if (!isWirePlainMap(v)) return v;
     const o = {};
     for (const [k, x] of Object.entries(v)) o[k] = fromWire(x);
     return o;
@@ -63,10 +75,10 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
     }
   };
   const isSource = (v) => v !== null && typeof v === "object" && typeof v.getSnapshot === "function" && typeof v.subscribe === "function";
-  const isMapField = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && v.type === "map";
-  const isCommandSpec = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && typeof v.doc === "string" && (v.effect === "read" || v.effect === "write") && isMapField(v.args) && (v.ret === undefined || isMapField(v.ret)) && typeof v.run === "function";
-  const isCommandMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && Object.values(v).every(isCommandSpec);
-  const isModel = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && v.sources !== null && typeof v.sources === "object" && !Array.isArray(v.sources) && Object.values(v.sources).every(isSource) && (v.tile === undefined || isSource(v.tile)) && (v.commands === undefined || isCommandMap(v.commands));
+  const isMapField = (v) => isPlainMap(v) && v.type === "map";
+  const isCommandSpec = (v) => isPlainMap(v) && typeof v.doc === "string" && (v.effect === "read" || v.effect === "write") && isMapField(v.args) && (v.ret === undefined || isMapField(v.ret)) && typeof v.run === "function";
+  const isCommandMap = (v) => isPlainMap(v) && Object.values(v).every(isCommandSpec);
+  const isModel = (v) => isPlainMap(v) && isPlainMap(v.sources) && Object.values(v.sources).every(isSource) && (v.tile === undefined || isSource(v.tile)) && (v.commands === undefined || isCommandMap(v.commands));
   const cell = (init) => {
     let cur = init;
     const subs = new Set();
@@ -210,7 +222,7 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
     oneOf: (...values) => makeSchema((x) => typeof x === "string" && values.includes(x), { type: "string" }),
     array: (item, max = 1000) => makeSchema((x) => Array.isArray(x) && x.length <= max && x.every((i) => item.is(i)), item.field ? { type: "list", items: item.field } : { type: "list" }),
     optional: (inner) => makeSchema((x) => x === undefined || inner.is(x), inner.field),
-    record: (item) => makeSchema((x) => x !== null && typeof x === "object" && !Array.isArray(x) && Object.values(x).every((v) => item.is(v)), { type: "map" }),
+    record: (item) => makeSchema((x) => isPlainMap(x) && Object.values(x).every((v) => item.is(v)), { type: "map" }),
     object: (shape) => {
       const fields = {};
       const req = [];
@@ -221,7 +233,7 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
       const field = { type: "map", ...(Object.keys(fields).length > 0 ? { fields } : {}), ...(req.length > 0 ? { req } : {}) };
       return {
         is: (x) => {
-          if (x === null || typeof x !== "object" || Array.isArray(x)) return false;
+          if (!isPlainMap(x)) return false;
           return Object.entries(shape).every(([k, prop]) => prop.is(x[k]));
         },
         field,
@@ -231,20 +243,74 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
     doc: (schema, doc) => ({ ...schema, field: { ...(schema.field ?? { type: "any" }), doc } })
   });
   const MALFORMED_MSG = "The content isn\u2019t in the right format.";
+  const NOT_YET_MSG = "This action isn\u2019t supported yet.";
   const BROKEN_MSG = "Something went wrong here.";
+  const SERVICE_FULL_MSG = "This service has reached its usage limit. Try again later.";
+  const SAID = Object.freeze({
+    offline: "You\u2019re offline.",
+    timeout: "The city\u2019s server didn\u2019t respond in time.",
+    busy: "The city\u2019s server is busy. It will try again automatically.",
+    stale: "The city\u2019s records just changed. Try again.",
+    full: "You\u2019ve used up your storage in this city.",
+    big: "This is too large for the city to accept.",
+    auth: "Sign in first.",
+    unregistered: "This identity isn\u2019t registered. Register it again first.",
+    registering: "Registering with PLC. Try again in a moment.",
+    bad: "This entry isn\u2019t valid, so the city won\u2019t accept it.",
+    deny: "The city doesn\u2019t accept this entry.",
+    closed: "This city is closed and can only be viewed.",
+    none: "The city doesn\u2019t offer this.",
+    broken: BROKEN_MSG,
+    needs_approval: "This action needs confirmation.",
+    outcome_unknown: "The city\u2019s server didn\u2019t respond in time."
+  });
+  const WORD_CODE = Object.freeze({
+    offline: "offline",
+    timeout: "offline",
+    busy: "unavailable",
+    registering: "unavailable",
+    stale: "conflict",
+    full: "unavailable",
+    big: "invalid",
+    bad: "invalid",
+    none: "not_found",
+    broken: "unavailable",
+    needs_approval: "needs_approval",
+    outcome_unknown: "outcome_unknown"
+  });
+  const RETRYABLE_WORDS = new Set(["offline", "timeout", "busy", "stale", "registering"]);
+  const fillWords = (str, values = {}) =>
+    String(str).replace(/\{(\w+)\}/g, (m, k) => (Object.hasOwn(values, k) ? String(values[k]) : m));
+  const refusal = (str, values = {}) => Object.assign(new Error(fillWords(str, values)), { words: { s: str, values } });
+  const notYet = (detail) => Object.assign(new Error(detail), { words: { s: NOT_YET_MSG } });
+  const malformed = (detail) => Object.assign(new Error(detail), { words: { s: MALFORMED_MSG } });
   const refused = (code, messageKey, field, nextStep) => ({
     ok: false,
     error: { code, retryable: false, messageKey, ...(field === undefined ? {} : { field }), ...(nextStep === undefined ? {} : { nextStep }) }
   });
   const guestActionError = (err) => {
     if (err && typeof err === "object") {
-      if (err.words && typeof err.words.s === "string" && err.words.s !== "") {
-        return { code: "conflict", retryable: false, messageKey: err.words.s, ...(err.words.values ? { messageValues: err.words.values } : {}) };
-      }
+      const nextStep = typeof err.nextStep === "string" && err.nextStep !== "" ? err.nextStep : undefined;
       if (typeof err.word === "string" && err.word !== "") {
-        const retryable = err.word === "offline" || err.word === "timeout" || err.word === "busy" || err.word === "stale";
-        const code = err.word === "offline" || err.word === "timeout" ? "offline" : err.word === "none" ? "not_found" : err.word === "bad" || err.word === "big" ? "invalid" : err.word === "stale" ? "conflict" : err.word === "needs_approval" ? "needs_approval" : err.word === "outcome_unknown" ? "outcome_unknown" : retryable ? "unavailable" : "forbidden";
-        return { code, retryable, messageKey: BROKEN_MSG };
+        const word = err.word;
+        const messageKey = word === "full" && typeof err.service === "string" ? SERVICE_FULL_MSG : (SAID[word] ?? SAID.deny);
+        return {
+          code: WORD_CODE[word] ?? "forbidden",
+          retryable: RETRYABLE_WORDS.has(word),
+          messageKey,
+          ...(nextStep !== undefined ? { nextStep } : {})
+        };
+      }
+      if (err.words && typeof err.words === "object" && typeof err.words.s === "string" && err.words.s !== "") {
+        const vals = err.words.values;
+        const hasVals = vals && typeof vals === "object" && Object.keys(vals).length > 0;
+        return {
+          code: "conflict",
+          retryable: false,
+          messageKey: err.words.s,
+          ...(hasVals ? { messageValues: vals } : {}),
+          ...(nextStep !== undefined ? { nextStep } : {})
+        };
       }
     }
     return { code: "unavailable", retryable: true, messageKey: BROKEN_MSG };
@@ -264,7 +330,7 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
         ...(def.confirm !== undefined ? { confirm: def.confirm } : {}),
         async run(rawArgs, env) {
           const cand = rawArgs === undefined ? {} : rawArgs;
-          if (cand === null || typeof cand !== "object" || Array.isArray(cand)) {
+          if (!isPlainMap(cand)) {
             return refused("invalid", MALFORMED_MSG, undefined, "Pass an arguments object matching the command schema.");
           }
           for (const reqKey of argsField.req ?? []) {
@@ -309,15 +375,18 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
     return out;
   };
   const sourceMod = Object.freeze({ batch, cell, derive, isModel, isSource });
-  const commandsMod = Object.freeze({ defineCommands, isCommandMap, isCommandSpec, refused });
+  const commandsMod = Object.freeze({ actionErrorOf: guestActionError, defineCommands, isCommandMap, isCommandSpec, refusal, refused });
+  const refusalMod = Object.freeze({ MALFORMED: MALFORMED_MSG, NOT_YET: NOT_YET_MSG, fillWords, malformed, notYet, refusal });
   const treeMod = Object.freeze({ definePage, ui, v });
   const SHARED = Object.freeze({
     "@pol/contract/source": sourceMod,
+    "@pol/contract/refusal": refusalMod,
     "@pol/app-kit/source": sourceMod,
     "@pol/app-kit/commands": commandsMod,
+    "@pol/app-kit/refusal": refusalMod,
     "@pol/view": Object.freeze({ v }),
     "@pol/app-kit/tree": treeMod,
-    "@pol/app-kit": Object.freeze({ PAGE_SERVICES, batch, cell, derive, isModel, isSource, isCommandMap, isCommandSpec, s, defineCommands, refused, definePage, ui, v, declareTypes, newKey })
+    "@pol/app-kit": Object.freeze({ PAGE_SERVICES, MALFORMED: MALFORMED_MSG, NOT_YET: NOT_YET_MSG, actionErrorOf: guestActionError, batch, cell, derive, fillWords, isModel, isSource, isCommandMap, isCommandSpec, malformed, notYet, refusal, refused, s, defineCommands, definePage, ui, v, declareTypes, newKey })
   });
   let pluginName = "app", plugin, rpcSeq = 1, cbSeq = 1, currentRoutePath = "";
   const pending = new Map(), domainEntries = new Map(), slotCbs = new Map(), registeredFns = new Map(), commandTable = new Map(), pendingSlots = [], liveUnits = new Set(), cleanups = [], serviceListeners = new Set(), fileListeners = new Set();
@@ -463,7 +532,14 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
       if (!hit) return;
       pending.delete(msg.id);
       if (msg.ok) hit.resolve(fromWire(msg.value));
-      else { const e = new Error(msg.message); e.name = msg.name || "Error"; hit.reject(e); }
+      else {
+        const e = new Error(msg.message);
+        e.name = msg.name || "Error";
+        if (typeof msg.word === "string") e.word = msg.word;
+        if (typeof msg.nextStep === "string") e.nextStep = msg.nextStep;
+        if (typeof msg.service === "string") e.service = msg.service;
+        hit.reject(e);
+      }
     } else if (msg.kind === "source") {
       try {
         const entry = domainEntries.get(msg.name);

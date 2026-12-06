@@ -1,5 +1,5 @@
 import type { MapFieldDescription } from "@pol/contract/outcome";
-import type { FieldDescription } from "@pol/zu";
+import { Cid, type FieldDescription } from "@pol/zu";
 
 export interface Schema<T> {
   /** True when `value` has this shape; unknown fields of an object are let through. */
@@ -27,6 +27,12 @@ type ObjectOf<P extends Shape> = { readonly [K in Exclude<keyof P, OptionalKeys<
   readonly [K in OptionalKeys<P>]?: Exclude<Infer<P[K]>, undefined>;
 };
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Cid.isCid(value)) return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
 export const s = {
   string: (max = 20_000): Schema<string> => of((x) => typeof x === "string" && x.length <= max, { type: "string" }),
   text: (max = 20_000): Schema<string> => of((x) => typeof x === "string" && x.trim() !== "" && x.length <= max, { type: "string" }),
@@ -43,7 +49,7 @@ export const s = {
     ),
   optional: <T>(inner: Schema<T>): Schema<T | undefined> => of((x) => x === undefined || inner.is(x), inner.field),
   record: <T>(item: Schema<T>): Schema<Readonly<Record<string, T>>> =>
-    of((x) => x !== null && typeof x === "object" && !Array.isArray(x) && Object.values(x).every((v) => item.is(v)), { type: "map" }),
+    of((x) => isPlainObject(x) && Object.values(x).every((v) => item.is(v)), { type: "map" }),
   object: <P extends Shape>(shape: P): ObjectSchema<ObjectOf<P>> => {
     const fields: { [name: string]: FieldDescription } = {};
     const req: string[] = [];
@@ -58,9 +64,8 @@ export const s = {
     };
     return {
       is: ((x: unknown): boolean => {
-        if (x === null || typeof x !== "object" || Array.isArray(x)) return false;
-        const map = x as Record<string, unknown>;
-        return Object.entries(shape).every(([key, prop]) => prop.is(map[key]));
+        if (!isPlainObject(x)) return false;
+        return Object.entries(shape).every(([key, prop]) => prop.is(x[key]));
       }) as (value: unknown) => value is ObjectOf<P>,
       field,
       shape,

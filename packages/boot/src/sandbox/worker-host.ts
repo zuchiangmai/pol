@@ -1,5 +1,5 @@
 import { Cid, type Header, type RecordInput, type ValueMap } from "@pol/zu";
-import type { Component, Context } from "cordis";
+import { type Component, Context, Fiber, Service } from "cordis";
 import { grantedSlots } from "../grant.ts";
 import { SandboxError } from "./facade.ts";
 import { buildOpaqueSandboxHtml, GUEST_RUNTIME } from "./worker-guest.ts";
@@ -148,6 +148,133 @@ function isHostSource(v: unknown): v is HostSource {
     typeof (v as Partial<HostSource>).getSnapshot === "function" &&
     typeof (v as Partial<HostSource>).subscribe === "function"
   );
+}
+
+function checkNoCapability(value: unknown, label: string): void {
+  if (value instanceof Context) throw new SandboxError(`${label} may not receive a Context`);
+  if (value instanceof Fiber) throw new SandboxError(`${label} may not receive a Fiber`);
+  if (value instanceof Service) throw new SandboxError(`${label} may not receive a Service`);
+  if (typeof value === "function" && value.prototype instanceof Service) {
+    throw new SandboxError(`${label} may not receive a Service`);
+  }
+  if (typeof CryptoKey !== "undefined" && value instanceof CryptoKey) {
+    throw new SandboxError(`${label} may not receive a CryptoKey`);
+  }
+}
+
+function validateCommandArgs(value: unknown, label: string, active = new Set<object>()): void {
+  checkNoCapability(value, label);
+  if (
+    value === null ||
+    value === undefined ||
+    typeof value === "boolean" ||
+    typeof value === "number" ||
+    typeof value === "bigint" ||
+    typeof value === "string"
+  ) {
+    return;
+  }
+  if (typeof value !== "object") {
+    throw new SandboxError(`${label} arguments must be plain DRISL values`);
+  }
+  if (active.has(value)) {
+    throw new SandboxError(`${label} arguments must not contain circular references`);
+  }
+  if (Cid.isCid(value)) {
+    let keys: (string | symbol)[];
+    try {
+      keys = Reflect.ownKeys(value);
+    } catch {
+      throw new SandboxError(`${label} arguments exposed a revoked or trapping Proxy`);
+    }
+    active.add(value);
+    for (const key of keys) {
+      if (key === "bytes" || key === "toString" || key === "toJSON" || key === Symbol.for("pol.zu.cid")) continue;
+      const desc = Object.getOwnPropertyDescriptor(value, key);
+      if (!desc || desc.get !== undefined || desc.set !== undefined) {
+        throw new SandboxError(`${label} arguments must not contain accessor properties`);
+      }
+      validateCommandArgs(desc.value, label, active);
+    }
+    active.delete(value);
+    return;
+  }
+  if (value instanceof Uint8Array) {
+    if (Object.getPrototypeOf(value) !== Uint8Array.prototype) {
+      throw new SandboxError(`${label} arguments must use plain Uint8Array bytes`);
+    }
+    const len = value.length;
+    for (const sym of Object.getOwnPropertySymbols(value)) {
+      const desc = Object.getOwnPropertyDescriptor(value, sym);
+      if (desc?.value !== undefined) checkNoCapability(desc.value, label);
+      throw new SandboxError(`${label} arguments must not contain symbol properties`);
+    }
+    for (const key of Object.getOwnPropertyNames(value)) {
+      const idx = Number(key);
+      if (Number.isInteger(idx) && idx >= 0 && idx < len && String(idx) === key) continue;
+      const desc = Object.getOwnPropertyDescriptor(value, key);
+      if (!desc || desc.get !== undefined || desc.set !== undefined) {
+        throw new SandboxError(`${label} arguments must not contain accessor properties`);
+      }
+      validateCommandArgs(desc.value, label, active);
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Array.prototype) {
+      throw new SandboxError(`${label} arguments must use plain Array lists`);
+    }
+    let keys: (string | symbol)[];
+    try {
+      keys = Reflect.ownKeys(value);
+    } catch {
+      throw new SandboxError(`${label} arguments exposed a revoked or trapping Proxy`);
+    }
+    active.add(value);
+    for (const key of keys) {
+      if (key === "length") continue;
+      if (typeof key !== "string") {
+        const symDesc = Object.getOwnPropertyDescriptor(value, key);
+        if (symDesc?.value !== undefined) checkNoCapability(symDesc.value, label);
+        throw new SandboxError(`${label} arguments must not contain symbol properties`);
+      }
+      const desc = Object.getOwnPropertyDescriptor(value, key);
+      if (!desc || desc.get !== undefined || desc.set !== undefined) {
+        throw new SandboxError(`${label} arguments must not contain accessor properties`);
+      }
+      validateCommandArgs(desc.value, label, active);
+    }
+    active.delete(value);
+    return;
+  }
+  let proto: unknown;
+  let keys: (string | symbol)[];
+  try {
+    proto = Object.getPrototypeOf(value);
+    keys = Reflect.ownKeys(value);
+  } catch {
+    throw new SandboxError(`${label} arguments exposed a revoked or trapping Proxy`);
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new SandboxError(`${label} arguments must be plain DRISL objects`);
+  }
+  active.add(value);
+  for (const key of keys) {
+    if (typeof key !== "string") {
+      const symDesc = Object.getOwnPropertyDescriptor(value, key);
+      if (symDesc?.value !== undefined) checkNoCapability(symDesc.value, label);
+      throw new SandboxError(`${label} arguments must not contain symbol properties`);
+    }
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if (!desc || desc.get !== undefined || desc.set !== undefined) {
+      throw new SandboxError(`${label} arguments must not contain accessor properties`);
+    }
+    validateCommandArgs(desc.value, label, active);
+    if (!desc.enumerable) {
+      throw new SandboxError(`${label} arguments must not contain non-enumerable properties`);
+    }
+  }
+  active.delete(value);
 }
 
 function encodeWire(v: unknown): unknown {
@@ -663,6 +790,13 @@ export class WorkerSandbox {
   /** Invokes a registered Worker command over MessagePort with preemptive watchdog enforcement. */
   invokeCommand(command: string, args: unknown = {}): Promise<unknown> {
     if (this.dead) return Promise.reject(new SandboxError(`${this.name} is terminated`));
+    let encodedArgs: unknown;
+    try {
+      validateCommandArgs(args, `${this.name}.commands.${command}`);
+      encodedArgs = encodeWire(args);
+    } catch (err) {
+      return Promise.reject(err instanceof SandboxError ? err : new SandboxError(err instanceof Error ? err.message : String(err)));
+    }
     const id = this.seq++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -671,7 +805,7 @@ export class WorkerSandbox {
         void this.terminate(err).then(() => reject(err));
       }, this.timeoutMs);
       this.pendingCmds.set(id, { resolve, reject, timer });
-      this.transport.port.postMessage({ kind: "cmd", id, command, args: encodeWire(args) });
+      this.transport.port.postMessage({ kind: "cmd", id, command, args: encodedArgs });
     });
   }
 
@@ -689,7 +823,18 @@ export class WorkerSandbox {
     } catch (err) {
       if (!this.dead) {
         const e = err instanceof Error ? err : new Error(String(err));
-        this.transport.port.postMessage({ kind: "reply", id, ok: false, name: e.name, message: e.message });
+        const meta =
+          typeof err === "object" && err !== null ? (err as { word?: unknown; nextStep?: unknown; service?: unknown }) : undefined;
+        this.transport.port.postMessage({
+          kind: "reply",
+          id,
+          ok: false,
+          name: e.name,
+          message: e.message,
+          ...(typeof meta?.word === "string" ? { word: meta.word } : {}),
+          ...(typeof meta?.nextStep === "string" ? { nextStep: meta.nextStep } : {}),
+          ...(typeof meta?.service === "string" ? { service: meta.service } : {}),
+        });
       }
     }
   }
