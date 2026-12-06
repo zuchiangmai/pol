@@ -43,6 +43,11 @@ const TOMBSTONE_RULES: readonly TombstoneRule[] = [
     label: "retired per-person host SQLite description",
     fix: "Reference the unified host.sqlite record store instead of per-person SQLite files.",
   },
+  {
+    pattern: /canonical Chinese source keys/i,
+    label: "retired Chinese t() source key instruction",
+    fix: "check:words requires English t() and refusal() source strings with Simplified Chinese entries in packages/locale/src/locale/l10n/packs/zh-Hans.json.",
+  },
 ];
 
 const REPO_PATH_PREFIX = /^(?:apps|packages|market|scripts|docs|vendor|\.agents)\//;

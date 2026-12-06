@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Takes https://zuchiangmai.com back one step, leaving all data where it is.
-# Run by the operator, from their own machine (RUNBOOK.md "Rollback").
+# Run by the operator, from their own machine (see deploy/zuchiangmai.com/README.md).
 #
 #   rollback.sh [--dry-run]                      back to the previous pol release
 #   rollback.sh [--dry-run] --release <12-hex>   switch to a kept release in /srv/pol-releases/<12-hex>
@@ -167,4 +167,4 @@ if [ "$dry" = 1 ]; then
   exit 0
 fi
 curl -fsS -o /dev/null -w "page %{http_code}\n" "$SITE/" || die "$SITE/ does not answer"
-echo "== rolled back; see RUNBOOK.md for what to check and whom to tell"
+echo "== rolled back; verify https://zuchiangmai.com/version.json and node scripts/release-smoke.ts head https://zuchiangmai.com"

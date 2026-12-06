@@ -25,7 +25,7 @@ export interface DocBudget {
 
 /** Standing documentation budgets enforced by `check:explicit`. */
 export const DOC_BUDGETS: readonly DocBudget[] = [
-  { path: "AGENTS.md", maxBytes: 3_500, maxLines: 60 },
+  { path: "AGENTS.md", maxBytes: 2_000, maxLines: 35 },
   { path: "ARCHITECTURE.md", maxBytes: 4_000, maxLines: 65 },
   { path: "docs/frontend-standards.md", maxBytes: 3_500, maxLines: 60 },
   { path: "docs/plugin-guide.md", maxBytes: 4_500, maxLines: 75 },
@@ -457,6 +457,73 @@ export function findMarketAmbientAccess(text: string, path?: string): MarketAmbi
   return hits;
 }
 
+/** Detect mandatory `svc.*` declarations in a workshop entrypoint's exported `inject` value via AST. */
+export function findRequiredSvcInject(
+  text: string,
+  path?: string,
+): { readonly service: string; readonly line: number; readonly col: number }[] {
+  const ast = safeParse(text, path);
+  if (!ast) return [];
+  const hits: { service: string; line: number; col: number }[] = [];
+  const recordSvc = (node: AstNode): void => {
+    const val = staticStringValue(node);
+    if (!val?.startsWith("svc.")) return;
+    const loc = lineColOf(text, node.start);
+    hits.push({ service: val, line: loc.line, col: loc.col });
+  };
+  const scanArray = (arr: AstNode): void => {
+    for (const raw of (arr.elements as unknown[] | undefined) ?? []) {
+      const el = unwrapExpr(raw);
+      if (el) recordSvc(el);
+    }
+  };
+  const body = (ast.body as unknown[] | undefined) ?? [];
+  for (const raw of body) {
+    const stmt = raw as AstNode | undefined;
+    if (stmt?.type !== "ExportNamedDeclaration" || stmt.exportKind === "type") continue;
+    const decl = stmt.declaration as AstNode | undefined;
+    if (decl?.type !== "VariableDeclaration") continue;
+    for (const d of (decl.declarations as unknown[] | undefined) ?? []) {
+      const declarator = d as AstNode | undefined;
+      const id = declarator?.id as AstNode | undefined;
+      if (id?.type !== "Identifier" || id.name !== "inject") continue;
+      const init = unwrapExpr(declarator?.init);
+      if (!init) continue;
+      if (init.type === "ArrayExpression") {
+        scanArray(init);
+      } else if (init.type === "ObjectExpression") {
+        for (const propRaw of (init.properties as unknown[] | undefined) ?? []) {
+          const prop = propRaw as AstNode | undefined;
+          if (prop?.type !== "Property") continue;
+          const keyNode = prop.key as AstNode | undefined;
+          const keyName = !prop.computed && keyNode?.type === "Identifier" ? (keyNode.name as string) : staticStringValue(keyNode);
+          if (keyName === "required") {
+            const val = unwrapExpr(prop.value);
+            if (val?.type === "ArrayExpression") scanArray(val);
+          } else if (keyName?.startsWith("svc.")) {
+            const val = unwrapExpr(prop.value);
+            const isOptional =
+              val?.type === "ObjectExpression" &&
+              ((val.properties as unknown[] | undefined) ?? []).some((p) => {
+                const sub = p as AstNode | undefined;
+                if (sub?.type !== "Property") return false;
+                const sk = sub.key as AstNode | undefined;
+                const sn = !sub.computed && sk?.type === "Identifier" ? (sk.name as string) : staticStringValue(sk);
+                const sv = unwrapExpr(sub.value);
+                return sn === "required" && sv?.type === "Literal" && sv.value === false;
+              });
+            if (!isOptional && keyNode) {
+              const loc = lineColOf(text, keyNode.start);
+              hits.push({ service: keyName, line: loc.line, col: loc.col });
+            }
+          }
+        }
+      }
+    }
+  }
+  return hits;
+}
+
 /** Detect modules that export both `default` and a named runtime `apply`. */
 export function mixesPluginExportShape(text: string, path?: string): boolean {
   const names = new Set(exportedValueNames(text, path));
@@ -813,6 +880,11 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
       if (extra.length > 0) {
         problems.push(
           `${file.path}: entry-exports: exports [${extra.join(", ")}]; workshop app entry may only export name, inject, grants, types, Config, apply — Fix: move schemas/helpers to src/records.ts or src/units.ts`,
+        );
+      }
+      for (const hit of findRequiredSvcInject(file.text, file.path)) {
+        problems.push(
+          `[optional-svc-inject] ${file.path}:${hit.line}:${hit.col} — workshop app declares host service '${hit.service}' as required in inject\n  Fix: move '${hit.service}' under inject.optional and guard access via ctx.get('${hit.service}') so the app still opens offline or with the service disabled`,
         );
       }
     }

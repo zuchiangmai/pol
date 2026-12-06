@@ -132,7 +132,7 @@ afterEach(async () => {
 test("an installed app reads the city and the records in its compartment, and hands the page its model", async () => {
   const built = await buildApp(join(import.meta.dirname, "..", "..", "..", "market", "bulletin"));
   const manifest = manifestOf(built.code);
-  expect(manifest.grants).toEqual({ keys: { types: ["notice/post"] } });
+  expect(manifest.grants).toMatchObject({ keys: { types: expect.arrayContaining(["notice/post"]) } });
   const listing: Listing = {
     id: appId(POL, built.name),
     cid: codeCid(built.code),

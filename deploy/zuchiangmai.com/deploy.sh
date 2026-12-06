@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts the committed HEAD of pol on https://zuchiangmai.com. Run by the
 # operator, from their own machine, with SSH access to the production machine
-# (RUNBOOK.md says when, and with which flags).
+# (README.md and .agents/skills/pol-release/SKILL.md describe flags and procedures).
 #
 #   deploy.sh [--dry-run] [--first] [--create-city] [--commit <40-hex>] [--skip-verify] [--auto-rollback]
 #   deploy.sh [--dry-run] --fresh --create-city
@@ -36,7 +36,7 @@
 #                  file as upgrade-report.<time>.json for a person to read
 #                  (not in the checkout: an untracked file there stops the
 #                  next deploy.sh at its first gate)
-#                  (RUNBOOK.md "Importing V0.2 Data"). The live data is not touched
+#                  (see packages/upgrade and README.md). The live data is not touched
 #
 # The operator's values come from a file outside the repository,
 # $POL_VALUES (default ~/.config/pol/zuchiangmai.com.env); README.md lists
@@ -333,7 +333,7 @@ send() {
 
 if [ "$import_dry" = 1 ]; then
   for name in V02_IMPORT_KEEP V02_CITY V02_ROSTER; do
-    [ -n "$(value "$name")" ] || die "--import-dry-run needs $name in $values (RUNBOOK.md \"Importing V0.2 Data\")"
+    [ -n "$(value "$name")" ] || die "--import-dry-run needs $name in $values (see deploy/zuchiangmai.com/README.md)"
   done
   send "import layer" "scp -q -o ControlMaster=no -o ControlPath=none $(printf %q "$stage/layer.smoke.json") $(printf %q "$HOST:/tmp/pol-layer.import.json")"
   on_machine "the import of V0.2's data, on a copy of the data" <<'REMOTE'
@@ -361,7 +361,7 @@ REMOTE
     out="$(dirname "$values")/upgrade-report.$(date -u +%Y%m%dT%H%M%SZ).json"
     ssh "${ssh_opts[@]}" "$HOST" cat /tmp/pol-upgrade-report.json >"$out"
     ssh "${ssh_opts[@]}" "$HOST" rm -f /tmp/pol-upgrade-report.json
-    echo "== the import's report is in $out: read it before the real import (RUNBOOK.md)"
+    echo "== the import's report is in $out: read it before the real import"
   else
     echo && echo "dry run: nothing was sent to the machine"
   fi
@@ -626,7 +626,7 @@ if [ "$create" = 1 ]; then
   on_machine "make the city (its keys in /srv/pol-data/city.json)" <<'REMOTE'
 # The host of the new release, started once on the side port with
 # cities.create, makes the city's keys and its DID in the directory, then is
-# stopped. The DID is printed: the operator writes it down (RUNBOOK.md).
+# stopped. The DID is printed: the operator records it in CITY_DID.
 sudo systemd-run --quiet --collect --unit=pol-create --uid="$SERVICE_USER" --working-directory="$RELEASE" \
   /usr/local/bin/node apps/cli/src/main.ts --profile host --patch deploy/zuchiangmai.com/layer.create.json
 for _ in $(seq 1 60); do sudo test -f /srv/pol-data/city.json && break; sleep 1; done
@@ -762,7 +762,7 @@ fail_after_switch() {
       die "$reason; automatic rollback FAILED — intervene immediately ($rollback_hint)"
     fi
   fi
-  die "$reason; RUNBOOK.md \"Rollback\": $rollback_hint"
+  die "$reason; rollback hint (deploy/zuchiangmai.com/README.md): $rollback_hint"
 }
 
 on_machine "smoke check on the live port" <<'REMOTE' || fail_after_switch "the live check failed"
