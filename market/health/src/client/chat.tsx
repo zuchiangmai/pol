@@ -4,7 +4,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpFromLine,
   ChevronDown,
+  ChevronRight,
   CircleCheck,
   CircleMinus,
   FileText,
@@ -12,7 +14,6 @@ import {
   History,
   LoaderCircle,
   MessageCircleQuestion,
-  Paperclip,
   PencilLine,
   RotateCcw,
   Search,
@@ -26,6 +27,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -47,11 +49,12 @@ import { type ChatSession, keptOnly } from "./lib/health/db/chat.ts";
 import type { OcrCandidates } from "./lib/health/db/ocr.ts";
 import { uuidv7 } from "./lib/health/uuidv7.ts";
 import { unitLabel } from "./model.ts";
-import { metricName } from "./names.ts";
+import { type MetricTerm, metricName } from "./names.ts";
 import { readReport, renamePending, saveReport } from "./ocr-flow.ts";
 import { failText, unnamedText } from "./ocr-import.tsx";
 import { autoSave } from "./ocr-review-form.ts";
-import { Confirm, TopBar, useLive, useSheetHost } from "./parts.tsx";
+import { Confirm, copier, MetricName, TopBar, useLive, useSheetHost } from "./parts.tsx";
+import type { ReportTerms } from "./report-terms.ts";
 
 const t = domain("health");
 
@@ -371,11 +374,66 @@ function Settled({ ok, text, action }: { ok: boolean; text: string; action?: Rea
   );
 }
 
+function SavedCard({ listed, text, open, review }: { listed: boolean; text: string; open: () => void; review?: (() => void) | undefined }) {
+  const id = useId();
+  return (
+    <section className="h-saved" aria-labelledby={id}>
+      <h3 id={id} className="h-saved-t">
+        <CircleCheck aria-hidden="true" />
+        {listed ? t("Saved to your records") : t("Saved for review")}
+      </h3>
+      <p className="h-saved-at">
+        <span>{t("Where it is")}</span>
+        <b>{t("Dashboard")}</b>
+        <ChevronRight aria-hidden="true" />
+        {listed ? (
+          <>
+            <b>{t("Lab Tests")}</b>
+            <ChevronRight aria-hidden="true" />
+            <b>{t("Latest lab report uploaded")}</b>
+          </>
+        ) : (
+          <b>{t("To review")}</b>
+        )}
+      </p>
+      <p className="h-saved-b">{text}</p>
+      <div className="h-saved-go">
+        {listed ? <Button onClick={open}>{t("View this report")}</Button> : null}
+        {review ? (
+          listed ? (
+            <Button variant="ghost" onClick={review}>
+              {t("Review and confirm")}
+            </Button>
+          ) : (
+            <Button onClick={review}>{t("Review and confirm")}</Button>
+          )
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
 const flagWord = (f: string | undefined): string | null => (f === "H" ? t("High") : f === "L" ? t("Low") : f ? f : null);
 
-function ReportCard({ block }: { block: Of<"report"> }) {
+function RowName({ term, printed, copy }: { term: MetricTerm | null | undefined; printed: string; copy: (line: string) => void }) {
+  return term ? <MetricName term={term} copy={copy} /> : <>{printed}</>;
+}
+
+function ReportCard({ block, names, copy }: { block: Of<"report">; names: ReportTerms; copy: (line: string) => void }) {
   const [all, setAll] = useState(false);
   const rows = cardRows(block.got);
+  const [terms, setTerms] = useState<readonly (MetricTerm | null)[]>([]);
+  useEffect(() => {
+    if (block.kept) return;
+    let live = true;
+    names(cardRows(block.got)).then(
+      (n) => live && setTerms(n),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [block, names]);
   const LIMIT = 5;
   const shown = all ? rows : rows.slice(0, LIMIT);
   const count = block.kept?.items ?? rows.length;
@@ -406,9 +464,11 @@ function ReportCard({ block }: { block: Of<"report"> }) {
       ) : null}
       {block.kept ? null : (
         <ul className="h-rep-rows">
-          {keyed(shown).map(([k, r]) => (
+          {keyed(shown).map(([k, r], i) => (
             <li key={k} data-flag={r.flag ? "" : undefined} data-check={r.unverified ? "" : undefined}>
-              <span className="h-rep-n">{r.name}</span>
+              <span className="h-rep-n">
+                <RowName term={terms[i]} printed={r.name} copy={copy} />
+              </span>
               <span className="h-rep-v">
                 {r.cmp ?? ""}
                 {typeof r.v === "number" ? fmt.number(r.v, { maximumFractionDigits: 4 }) : r.v}
@@ -511,6 +571,7 @@ function AssistantMsg({
   lead,
   tail,
   retry,
+  pick,
 }: {
   blocks: Block[];
   live?: Live;
@@ -521,6 +582,7 @@ function AssistantMsg({
   lead?: ReactNode;
   tail?: ReactNode;
   retry?: () => void;
+  pick?: (() => void) | undefined;
 }) {
   const notices = blocks.filter((b): b is Of<"notice"> => b.type === "notice");
   const text = find(blocks, "text")?.text ?? "";
@@ -544,11 +606,26 @@ function AssistantMsg({
           <p>{live?.thinking || reasoning}</p>
         </details>
       ) : null}
-      {notices.map((n) => (
-        <p key={n.text} className="h-said">
-          {n.text}
-        </p>
-      ))}
+      {notices.map((n) =>
+        n.failed ? (
+          <section key={n.text} className="h-saved" data-bad="" aria-label={t("This report was not saved")}>
+            <h3 className="h-saved-t">
+              <CircleMinus aria-hidden="true" />
+              {t("This report was not saved")}
+            </h3>
+            <p className="h-saved-b">{n.text}</p>
+            {pick ? (
+              <div className="h-saved-go">
+                <Button onClick={pick}>{t("Choose another file")}</Button>
+              </div>
+            ) : null}
+          </section>
+        ) : (
+          <p key={n.text} className="h-said">
+            {n.text}
+          </p>
+        ),
+      )}
       {text ? (
         <Answer nodes={render(text, new Set(Object.keys(cites)))} cites={cites} link={link} read={read} />
       ) : streamed.nodes.length ? (
@@ -1011,7 +1088,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     );
     if (!r.ok) {
       const why = r.code === "empty" ? t("No test results were found in this file.") : failText(r.code, r.ai) || t("Stopped");
-      return reply(at.session, [{ type: "notice", text: why }], ctl);
+      return reply(at.session, [{ type: "notice", text: why, failed: true }], ctl);
     }
     const scan = r.input.pages.some((p) => "img" in p);
     const card: Block = { type: "report", name: file.name, sha: r.input.sha, scan, got: r.got };
@@ -1153,7 +1230,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         sha: b.sha,
         of,
         saved: true,
-        ...(r.ok ? { items: r.items, matched: r.matched } : {}),
+        ...(r.ok ? { items: r.items, matched: r.matched, importId: r.importId } : {}),
         ...(saved ? { confirmed: saved } : {}),
         ...(saved && left ? { pending: left } : {}),
         ...(earlier ? { earlier: true as const } : {}),
@@ -1191,9 +1268,10 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       deps.shell.toast(t("Couldn’t save. Try again, and reload the page if it keeps failing."), true);
     }
   };
+  const copy = copier(deps);
   const leadOf = (blocks: readonly Block[]): ReactNode => {
     const rep = find(blocks, "report");
-    return rep ? <ReportCard block={rep} /> : null;
+    return rep ? <ReportCard block={rep} names={deps.reportTerms} copy={copy} /> : null;
   };
   const tailOf = (blocks: readonly Block[], uid?: string): ReactNode => {
     const rep = find(blocks, "report");
@@ -1229,34 +1307,29 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     }
     if (rep) {
       const s = decisionOf(rep, uid);
-      if (s && uid !== undefined && decidedHere.has(uid))
+      if (s?.saved && uid !== undefined && decidedHere.has(uid))
         out.push(
-          <Settled
+          <SavedCard
             key="rep-s"
-            ok={s.saved}
+            listed={!!s.confirmed || !!s.earlier}
             text={
-              !s.saved
-                ? t("This report was not saved.")
-                : s.confirmed && s.pending
-                  ? t("Saved the {n} results that matched an indicator to your records; the other {m} are in review for you to confirm.", {
-                      n: s.confirmed,
-                      m: s.pending,
-                    })
-                  : s.confirmed
-                    ? t("Every result matched an indicator; saved {n} to your records.", { n: s.confirmed })
-                    : s.earlier
-                      ? t("This report is already in your records from an earlier save.")
-                      : t("Saved for review. Results join your records once you confirm each one.")
+              s.confirmed && s.pending
+                ? t("Saved the {n} results that matched an indicator to your records; the other {m} are in review for you to confirm.", {
+                    n: s.confirmed,
+                    m: s.pending,
+                  })
+                : s.confirmed
+                  ? t("Every result matched an indicator; saved {n} to your records.", { n: s.confirmed })
+                  : s.earlier
+                    ? t("This report is already in your records from an earlier save.")
+                    : t("Saved for review. Results join your records once you confirm each one.")
             }
-            action={
-              s.saved && (!s.confirmed || s.pending) && !s.earlier ? (
-                <Button variant="ghost" onClick={review}>
-                  {t("Review and confirm")}
-                </Button>
-              ) : undefined
-            }
+            open={() => deps.shell.go(s.importId === undefined ? "health/sources/ocr" : `health/sources/ocr/${s.importId}`)}
+            review={(!s.confirmed || s.pending) && !s.earlier ? review : undefined}
           />,
         );
+      else if (s && uid !== undefined && decidedHere.has(uid))
+        out.push(<Settled key="rep-s" ok={false} text={t("This report was not saved.")} />);
       else if (!s && uid !== undefined)
         out.push(
           <Decide
@@ -1375,6 +1448,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
               lead={leadOf(m.blocks)}
               tail={tailOf(m.blocks, m.uid)}
               {...(m === last && retry ? { retry } : {})}
+              pick={m === last && !live ? pick : undefined}
             />
           ),
         )}
@@ -1424,12 +1498,13 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             <input ref={fileIn} type="file" accept="image/*,application/pdf" hidden onChange={picked} />
             <button
               type="button"
-              className="h-tool"
-              aria-label={t("Upload a report or image, or take a photo")}
+              className="h-tool h-tool-up"
+              title={t("Upload a report or image, or take a photo")}
               disabled={!!run?.live}
               onClick={pick}
             >
-              <Paperclip aria-hidden="true" />
+              <ArrowUpFromLine aria-hidden="true" />
+              <span>{t("Upload report")}</span>
             </button>
             <div className="h-grow" data-text={`${draft} `}>
               <textarea

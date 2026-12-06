@@ -5,8 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "./deps.ts";
 import type { BatchPreview, BatchRow, SourceSummary } from "./lib/health/db/batches.ts";
 import { unitLabel } from "./model.ts";
-import { metricName } from "./names.ts";
-import { Confirm, RowButton, TopBar, useSheetHost } from "./parts.tsx";
+import { metricName, metricTerm } from "./names.ts";
+import { Confirm, copier, MetricName, RowButton, TopBar, useSheetHost } from "./parts.tsx";
 
 const t = domain("health");
 
@@ -184,6 +184,7 @@ export function SourcePage({
   }, [deps, ready, connector, focus]);
 
   useEffect(load, [load]);
+  const copy = copier(deps);
 
   useEffect(() => {
     setPreview(null);
@@ -293,7 +294,9 @@ export function SourcePage({
             <ul className="h-batch">
               {preview.items.map((i) => (
                 <li key={`${i.code}|${i.start_ms}`} className="h-batch-i">
-                  <span>{metricName(i.code, i.name)}</span>
+                  <span>
+                    {connector === "ocr" ? <MetricName term={metricTerm(i.code, i.name)} copy={copy} /> : metricName(i.code, i.name)}
+                  </span>
                   <span>
                     {shown(i.value)} {unitLabel(i.unit)}
                   </span>
