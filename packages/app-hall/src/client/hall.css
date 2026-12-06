@@ -71,6 +71,16 @@
   background: var(--hl-card);
   overflow: hidden;
 }
+.hl-dev-group {
+  margin-top: 16px;
+}
+.hl-dev {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 8px 14px;
+}
 .hl-item {
   min-height: 52px;
   padding: 8px 14px;

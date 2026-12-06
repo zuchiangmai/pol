@@ -67,13 +67,11 @@ function versionStamp(): Plugin {
   let tree = { commit: "", dirty: false };
   return {
     name: "pol-version",
-    config(_, env) {
+    config() {
       tree = treeOf(import.meta.dirname);
-      const polisBuild = env.command === "serve" || (process.env.VITE_DIRECTORY === "https://devplc.zuzalu.ink" && !process.env.VITE_CITY);
       return {
         define: {
           __POL_COMMIT__: JSON.stringify(tree.dirty ? "" : tree.commit),
-          __POL_POLIS_BUILD__: JSON.stringify(polisBuild),
         },
       };
     },
@@ -197,11 +195,11 @@ const L10N_DYNAMIC = /[\\/]locale[\\/]l10n[\\/](?:packs[\\/]|catalog\.json$)/;
 const BOOT_RENDERER = /[\\/]packages[\\/]ui[\\/]src[\\/](?:renderer|dsh)\.ts$/;
 const DSH_RENDERER = /[\\/](?:@deepseek-ai[\\/])?dsh-client-ui-renderer[\\/]/;
 const CITY_KERNEL_PKG =
-  /[\\/]packages[\\/](?:zu|device|pod|places|apps|names|near|bundle-device)[\\/]|[\\/]packages[\\/]bundle-page[\\/]src[\\/](?:modules|preview-modules)\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/](?:city|pod|table)\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/]svc[\\/]|[\\/]packages[\\/]app-kit[\\/]src[\\/]kinds[\\/]/;
+  /[\\/]packages[\\/](?:zu|device|pod|places|apps|names|near|bundle-device)[\\/]|[\\/]packages[\\/]bundle-page[\\/]src[\\/]modules\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/](?:city|pod|table)\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/]svc[\\/]|[\\/]packages[\\/]app-kit[\\/]src[\\/]kinds[\\/]/;
 const CITY_SHELL_PKG =
-  /[\\/]packages[\\/](?:client[\\/](?:ui-city|ui-identity|ui-desk|ui-widgets|ui-notes|ui-tree)|app-(?:hall|workshop)|garden)[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/]client[\\/](?:index\.ts|nav\.tsx)$|[\\/]packages[\\/]client[\\/]ui-layout[\\/]src[\\/]place\.ts$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/](?:page-bar|popover)\.(?:tsx?|css)$/;
+  /[\\/]packages[\\/](?:client[\\/](?:ui-city|ui-identity|ui-desk|ui-notes|ui-tree)|app-(?:hall|workshop)|garden)[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/]client[\\/](?:index\.ts|nav\.tsx)$|[\\/]packages[\\/]client[\\/]ui-layout[\\/]src[\\/]place\.ts$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/](?:page-bar|popover)\.(?:tsx?|css)$/;
 const DESK_THEMES =
-  /[\\/]packages[\\/]client[\\/](?:ui-desk[\\/]src[\\/]client[\\/](?:classic|now|now-feed|now-rules)|ui-widgets[\\/]src[\\/]client[\\/](?:wide|wide-keys|wide-shelves|edit))\.(?:tsx?|css)$/;
+  /[\\/]packages[\\/]client[\\/](?:ui-desk[\\/]src[\\/]client[\\/](?:classic|now|now-feed|now-rules)\.(?:tsx?|css)|ui-widgets[\\/])/;
 const BOOT_DEVICE_PKG = /[\\/]packages[\\/](?:boot|contract|views|locale|bundle-base|bundle-page)[\\/]/;
 const BOOT_SHELL_PKG =
   /[\\/]packages[\\/](?:ui|client[\\/](?:ui-theme|ui-layout))[\\/]|[\\/]packages[\\/]app-kit[\\/]src[\\/](?:index|source)\.ts$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/](?:alert-dialog|button|chevron|figures|host|input|sheet|switch)\.(?:tsx?|css)$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/]kiln\.css$|[\\/]node_modules[\\/]lucide-react[\\/]/;

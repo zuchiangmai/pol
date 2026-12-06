@@ -49,6 +49,7 @@ afterEach(async () => {
   await root.fiber.dispose();
   document.body.replaceChildren();
   localStorage.removeItem("pol.theme");
+  localStorage.removeItem("pol.dev-mode");
 });
 
 test("by default, the desk offers only the classic home; with now enabled it offers 此刻 too", async () => {
@@ -95,4 +96,22 @@ test("when the row goes its themes, its home at / and its model go with it", asy
   await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic")).toBeNull());
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "shell.home")).toBe(false);
   expect(root.layout.entriesAt(root.layout.panelInfo.getSnapshot())).toEqual([{ key: MISSING_PAGE, sub: "" }]);
+});
+
+test("turning developer mode on unlocks 此刻 while keeping classic active until chosen, and turning it off withdraws 此刻", async () => {
+  const svc = root.get("theme");
+  expect(svc?.themes().map((one) => one.id)).toEqual([THEMES.classic]);
+  root.layout.go("/");
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic")).not.toBeNull(), { timeout: 5000 });
+
+  svc?.setDeveloperMode(true);
+  expect(svc?.themes().map((one) => one.id)).toEqual([THEMES.classic, THEMES.now]);
+  expect(svc?.chosen()).toBe(THEMES.classic);
+
+  expect(svc?.choose(THEMES.now)).toBe(true);
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk-now")).not.toBeNull(), { timeout: 5000 });
+
+  svc?.setDeveloperMode(false);
+  expect(svc?.themes().map((one) => one.id)).toEqual([THEMES.classic]);
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic")).not.toBeNull(), { timeout: 5000 });
 });

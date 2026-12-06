@@ -5418,6 +5418,9 @@
     },
     {
       "s": "Current"
+    },
+    {
+      "s": "Developer mode"
     }
   ],
   "log": [

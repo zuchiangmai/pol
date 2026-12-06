@@ -94,33 +94,32 @@ export function apply(ctx: Context, config: DeskConfig = { now: false }): void {
     },
   };
   const nowStore = deskStore();
-  const homes: Readonly<Record<string, () => () => void>> = {
-    [THEMES.classic]: () =>
-      later(
-        import("./classic.tsx"),
-        ({ ClassicPage }) => ctx.slots.register({ name: "main", key: DESK, locale: "pol-shell", inject: () => face }, ClassicPage),
-        warn,
-      ),
-    ...(config.now
-      ? {
-          [THEMES.now]: () =>
-            later(
-              import("./now.tsx"),
-              ({ NowPage, feedNow }) => {
-                const feed = feedNow(ctx, now);
-                const page = ctx.slots.register(
-                  { name: "main", key: DESK, locale: "pol-shell", store: nowStore, inject: () => face },
-                  NowPage,
-                );
-                return () => {
-                  page();
-                  feed();
-                };
-              },
-              warn,
-            ),
-        }
-      : {}),
+  const nowEnabled = (): boolean => config.now || ctx.theme.developerMode();
+  const homeOf = (id: string): (() => () => void) | undefined => {
+    if (id === THEMES.classic) {
+      return () =>
+        later(
+          import("./classic.tsx"),
+          ({ ClassicPage }) => ctx.slots.register({ name: "main", key: DESK, locale: "pol-shell", inject: () => face }, ClassicPage),
+          warn,
+        );
+    }
+    if (id === THEMES.now && nowEnabled()) {
+      return () =>
+        later(
+          import("./now.tsx"),
+          ({ NowPage, feedNow }) => {
+            const feed = feedNow(ctx, now);
+            const page = ctx.slots.register({ name: "main", key: DESK, locale: "pol-shell", store: nowStore, inject: () => face }, NowPage);
+            return () => {
+              page();
+              feed();
+            };
+          },
+          warn,
+        );
+    }
+    return undefined;
   };
 
   ctx.effect(
@@ -133,45 +132,13 @@ export function apply(ctx: Context, config: DeskConfig = { now: false }): void {
       }),
     "ui-desk.theme-classic",
   );
-  if (config.now) {
-    ctx.effect(
-      () =>
-        ctx.theme.offer({
-          id: THEMES.now,
-          order: 20,
-          title: () => tShell("Now"),
-          sketch: {
-            phone: [
-              [3, 6, 24, 12],
-              [3, 20, 11, 9],
-              [16, 20, 11, 9],
-              [3, 31, 24, 4],
-              [3, 37, 24, 4],
-              [3, 44, 24, 5, 4, 1],
-            ],
-            computer: [
-              [6, 5, 24, 14],
-              [32, 5, 12, 6],
-              [32, 13, 12, 6],
-              [6, 21, 11, 9],
-              [19, 21, 11, 9],
-              [32, 21, 12, 9],
-              [6, 32, 11, 4],
-              [19, 32, 11, 4],
-              [47, 5, 11, 12, 3, 3],
-            ],
-          },
-        }),
-      "ui-desk.theme-now",
-    );
-  }
 
   ctx.effect(() => layout.page({ key: DESK, exact: ["/"], title: () => undefined }), "ui-desk.address");
   let drawn = "";
   let undraw = (): void => {};
   const draw = (): void => {
     const chosen = ctx.theme.chosen();
-    const home = homes[chosen];
+    const home = homeOf(chosen);
     const next = home ? chosen : "";
     if (next === drawn) return;
     undraw();
@@ -182,6 +149,49 @@ export function apply(ctx: Context, config: DeskConfig = { now: false }): void {
     }
     undraw = ctx.slots.inject("main", home);
   };
+  let dropNow: (() => void) | undefined;
+  const syncNow = (): void => {
+    const on = nowEnabled();
+    if (on && !dropNow) {
+      dropNow = ctx.theme.offer({
+        id: THEMES.now,
+        order: 20,
+        title: () => tShell("Now"),
+        sketch: {
+          phone: [
+            [3, 6, 24, 12],
+            [3, 20, 11, 9],
+            [16, 20, 11, 9],
+            [3, 31, 24, 4],
+            [3, 37, 24, 4],
+            [3, 44, 24, 5, 4, 1],
+          ],
+          computer: [
+            [6, 5, 24, 14],
+            [32, 5, 12, 6],
+            [32, 13, 12, 6],
+            [6, 21, 11, 9],
+            [19, 21, 11, 9],
+            [32, 21, 12, 9],
+            [6, 32, 11, 4],
+            [19, 32, 11, 4],
+            [47, 5, 11, 12, 3, 3],
+          ],
+        },
+      });
+    } else if (!on && dropNow) {
+      dropNow();
+      dropNow = undefined;
+    }
+    draw();
+  };
+  ctx.effect(() => {
+    syncNow();
+    return () => {
+      dropNow?.();
+      dropNow = undefined;
+    };
+  }, "ui-desk.theme-now");
   ctx.effect(() => {
     draw();
     return () => {
@@ -191,6 +201,7 @@ export function apply(ctx: Context, config: DeskConfig = { now: false }): void {
     };
   }, "ui-desk.home");
   ctx.on("theme/chosen", draw);
+  ctx.on("theme/dev-mode", syncNow);
 }
 
 function later<T>(loading: Promise<T>, start: (loaded: T) => () => void, warn: (err: unknown) => void): () => void {

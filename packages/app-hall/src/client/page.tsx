@@ -42,6 +42,7 @@ const GLYPH: Readonly<Record<string, ReactNode>> = {
       <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6" />
     </>
   ),
+  dev: <path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 5l-4 14" />,
 };
 
 type Section = readonly [key: string, name: string, colour: string];
@@ -87,7 +88,8 @@ const MARK = { icon: "i-gear", color: "blue" } as const;
 
 export function HallPage(props: HallProps): ReactNode {
   const { sub, renderSlot, renderFactorySlot, go, t, words, useThemes } = props;
-  const hasThemes = useThemes((themes) => themes.list.length > 1);
+  const devMode = useThemes((themes) => themes.devMode === true);
+  const hasThemes = useThemes((themes) => themes.devMode === true && themes.list.length > 1);
   const names = namesOf(t, words, hasThemes);
   const [first = "", ...rest] = (sub || "").split("/");
   const at = names[first] ? first : "";
@@ -168,7 +170,7 @@ export function HallPage(props: HallProps): ReactNode {
         {renderFactorySlot("city.line", {})}
         <div className="hl" data-at={at}>
           <aside className="hl-side">
-            <Nav {...props} shown={shown} hasThemes={hasThemes} replacePeer={at !== ""} navOwner={navOwner} />
+            <Nav {...props} shown={shown} devMode={devMode} hasThemes={hasThemes} replacePeer={at !== ""} navOwner={navOwner} />
           </aside>
           <main className="hl-main" ref={main}>
             <header className={`hl-head${inner ? " deep" : ""}`}>
@@ -191,15 +193,18 @@ function Nav({
   useAvatar,
   useFile,
   useApps,
+  setDeveloperMode,
   renderSlot,
   t,
   words,
   shown,
+  devMode,
   hasThemes,
   replacePeer,
   navOwner,
 }: HallProps & {
   readonly shown: string;
+  readonly devMode: boolean;
   readonly hasThemes: boolean;
   readonly replacePeer: boolean;
   readonly navOwner: HallSectionOwner;
@@ -246,6 +251,22 @@ function Nav({
         {before(t, words, hasThemes).map(item)}
         {renderSlot("hall.section", navOwner)}
         {after(t).map(item)}
+      </div>
+      <div className="hl-group hl-dev-group">
+        <div className="hl-dev">
+          <Glyph k="dev" c="#5A636E" />
+          <span className="grow">{t("Developer mode")}</span>
+          <button
+            type="button"
+            role="switch"
+            className={`hl-switch${devMode ? " on" : ""}`}
+            aria-checked={devMode}
+            aria-label={t("Developer mode")}
+            onClick={() => setDeveloperMode?.(!devMode)}
+          >
+            <i />
+          </button>
+        </div>
       </div>
     </nav>
   );
