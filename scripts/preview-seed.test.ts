@@ -139,7 +139,7 @@ test("one run gives the city its test people, their offices and the events; a se
   expect(asked).toContain(applicant.did);
   expect(asked).not.toContain(visitor.did);
 
-  expect(await (await fetch(`${origin}/.well-known/pol-city`)).json()).toEqual({ did: city, name: CITY_NAME, listed: true });
+  expect(await (await fetch(`${origin}/.well-known/pol-city`)).json()).toEqual({ did: city, name: CITY_NAME, site: origin, listed: true });
   expect(host?.ctx.get("cities")?.card()).toMatchObject({ name: CITY_NAME, admit: "manual" });
   for (const { id, handle, name } of PEOPLE) {
     expect(await nameHolder(handle)).toBe(identities[id].did);

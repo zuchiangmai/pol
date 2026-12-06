@@ -333,3 +333,19 @@ test("ReadPage opens the garden again once the city's records arrive, instead of
   expect(host.textContent).not.toContain("Nothing in this garden yet");
   act(() => reactRoot.unmount());
 });
+
+test("garden face reads the canonical site origin dynamically from sibian:site", async () => {
+  localStorage.removeItem("sibian:site");
+  const { model } = modelOf();
+  const { frame } = await up(model);
+  localStorage.setItem("sibian:site", JSON.stringify({ at: location.origin, canonical: "https://zuchiangmai.com", aliases: [] }));
+  frame.open("garden", "edit");
+  await vi.waitFor(() => expect(frame.box.querySelector(".dr-bar-pub")).not.toBeNull(), { timeout: 5000 });
+  const pubBtn = frame.box.querySelector<HTMLButtonElement>(".dr-bar-pub");
+  expect(pubBtn).not.toBeNull();
+  await act(async () => pubBtn?.click());
+  await vi.waitFor(() => expect(document.body.querySelector(".dr-url-text")).not.toBeNull(), { timeout: 5000 });
+  expect(document.body.querySelector(".dr-url-text")?.textContent).toBe("zuchiangmai.com/@ada");
+  expect(document.body.querySelector('a[aria-label="打开页面"]')?.getAttribute("href")).toBe("https://zuchiangmai.com/@ada");
+  localStorage.removeItem("sibian:site");
+});
