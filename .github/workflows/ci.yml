@@ -15,144 +15,291 @@ permissions:
 
 # The runs of one pull request share a group, and a newer one cancels the
 # older. A run on main is alone in its group (its run id), so no later commit
-# cancels it and it waits for none. Turning cancel-in-progress off in a group
-# all of main shared would not do: of the runs waiting in a group GitHub keeps
-# the newest and cancels the others. `queue: max` would keep them, but one at a
-# time, and GitHub refuses it beside cancel-in-progress: true.
+# cancels it and it waits for none.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Three steps, and `Verify` is the one name that says whether the commit passed:
+# On a pull request, `Gates` and `Tests (1..8/8)` start together at second zero on 4-vCPU ARM64 runners, and `Verify`
+# is the one required status check that says whether all of them passed. Each test file's transitive input closure is
+# content-addressed (scripts/test-cache.ts): files whose exact input digest already passed skip re-execution, and
+# `Verify` records newly proven digests only after every gate and shard succeeds.
 #
-#   Gates          the checks that need no tests (`npm run verify:static`, about half a minute)
-#   Tests (n/4)    the tests, in four parts side by side; they start only once the gates passed
-#   Verify         passes when all of the above passed
-#
-# Together they are `npm run verify`. A push to main whose files are exactly those of its pull request's head when
-# that head passed Verify skips the gates and the tests: they ran on these files already. Any other push (straight
-# to main, or a pull request merged while it was behind) is verified in full.
-#
-# A pull request's run checks out GitHub's merge of the head into main as main was at that push, so a branch that
-# is behind is verified with main's changes in it, and is not asked to rebase.
+# On a push to main, `Already verified` asks first (~8s) whether the commit's exact tree already passed `Verify` on its
+# pull request; if so, `Gates` and `Tests` are skipped and `Verify` records the digests on `main` and builds the
+# preview archive at once.
 jobs:
-  gates:
-    name: Gates
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  already:
+    name: Already verified
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
     outputs:
       verified: ${{ steps.same.outputs.verified }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          # Full history keeps origin/main available for ratchet and commit checks.
           fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-          cache: npm
 
-      # Prints verified=true only for the same files as a head that passed; when it cannot tell, verified=false.
       - name: Ask whether these files passed on their pull request
         id: same
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci-verified.ts "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
-      - name: Install dependencies
-        if: steps.same.outputs.verified != 'true'
-        run: npm ci
-
-      - name: Run the gates that need no tests
-        if: steps.same.outputs.verified != 'true'
-        run: npm run verify:static
-
-  tests:
-    name: Tests (${{ matrix.part }}/4)
-    needs: gates
-    if: needs.gates.outputs.verified != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      # One part failing does not stop the others: all the failures of a commit are seen in one run.
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4]
+  gates:
+    name: Gates
+    needs: already
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (needs.already.result == 'success' && needs.already.outputs.verified != 'true')) }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          # As the gates have it: some tests read the repository's history.
           fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-          cache: npm
+
+      - name: Compute content-addressed test digests
+        if: github.event_name == 'pull_request'
+        run: node scripts/test-cache.ts --write-manifest "$RUNNER_TEMP/test-digests.json"
+
+      - name: Cache node_modules
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            apps/*/node_modules
+            packages/*/node_modules
+            packages/client/*/node_modules
+            market/*/node_modules
+            vendor/*/node_modules
+          key: pol-nm-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'packages/client/*/package.json', 'market/*/package.json', 'vendor/*/package.json') }}
 
       - name: Install dependencies
-        run: npm ci
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Run the gates that need no tests
+        run: npm run verify:static
+
+      - name: Upload test digests
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pol-test-digests-${{ github.run_id }}
+          path: ${{ runner.temp }}/test-digests.json
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  tests:
+    name: Tests (${{ matrix.part }}/8)
+    needs: already
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (needs.already.result == 'success' && needs.already.outputs.verified != 'true')) }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+
+      - name: Restore verified test cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/test-pass
+          key: pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: |
+            pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Plan uncached tests for this shard
+        id: plan
+        run: node scripts/test-shard.ts "${{ matrix.part }}/8" --cache-file .cache/test-pass/digests.json --plan-out "$RUNNER_TEMP/shard-plan.json" >> "$GITHUB_OUTPUT"
+
+      - name: Cache node_modules
+        id: deps
+        if: steps.plan.outputs.empty != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            apps/*/node_modules
+            packages/*/node_modules
+            packages/client/*/node_modules
+            market/*/node_modules
+            vendor/*/node_modules
+          key: pol-nm-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'packages/client/*/package.json', 'market/*/package.json', 'vendor/*/package.json') }}
+
+      - name: Install dependencies
+        if: steps.plan.outputs.empty != 'true' && steps.deps.outputs.cache-hit != 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Run this part of the tests
-        run: npx vitest run --shard=${{ matrix.part }}/4
+        if: steps.plan.outputs.empty != 'true'
+        run: node scripts/test-shard.ts --run-plan "$RUNNER_TEMP/shard-plan.json"
 
   verify:
     name: Verify
-    needs: [gates, tests]
-    # Runs whatever became of the jobs before it, so that it can fail when one of them did, and pass when they were
-    # rightly skipped.
+    needs: [already, gates, tests]
     if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
     steps:
       - name: Every gate and test passed, or these files passed them on their pull request
         env:
+          EVENT: ${{ github.event_name }}
+          ALREADY: ${{ needs.already.result }}
           GATES: ${{ needs.gates.result }}
           TESTS: ${{ needs.tests.result }}
-          VERIFIED: ${{ needs.gates.outputs.verified }}
+          VERIFIED: ${{ needs.already.outputs.verified }}
         run: |
-          echo "gates: $GATES, tests: $TESTS, verified on the pull request: ${VERIFIED:-false}"
-          [ "$GATES" = success ] || exit 1
-          if [ "$VERIFIED" = true ]; then [ "$TESTS" = skipped ]; else [ "$TESTS" = success ]; fi
+          echo "event: $EVENT, already: $ALREADY, gates: $GATES, tests: $TESTS, verified on the pull request: ${VERIFIED:-false}"
+          if [ "$EVENT" = push ]; then
+            [ "$ALREADY" = success ] || exit 1
+          fi
+          if [ "$VERIFIED" = true ]; then
+            [ "$GATES" = skipped ] && [ "$TESTS" = skipped ]
+          else
+            [ "$GATES" = success ] && [ "$TESTS" = success ]
+          fi
 
-      # From here on, a push to main only: a pull request builds and uploads
-      # nothing. A step runs only when the ones before it passed, so a commit
-      # that failed verification leaves no release either.
-      #
-      # The release is build.sh's archive of the commit that was checked out,
-      # pol-<full commit SHA>.tar.gz, made with the dependencies installed
-      # here. It is the one file of the artifact pol-release-<full commit
-      # SHA>. Naming the file by github.sha stops the run when the two are not
-      # the same commit.
+      - name: Restore verified test cache (PR)
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/test-pass
+          key: pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}-r${{ github.run_id }}
+          restore-keys: |
+            pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Download test digests (PR)
+        if: github.event_name == 'pull_request'
+        uses: actions/download-artifact@v4
+        with:
+          name: pol-test-digests-${{ github.run_id }}
+          path: ${{ runner.temp }}/digests
+
+      - name: Merge verified test digests (PR)
+        id: merge_pr
+        if: github.event_name == 'pull_request'
+        env:
+          MANIFEST: ${{ runner.temp }}/digests/test-digests.json
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re
+          manifest = json.loads(pathlib.Path(os.environ["MANIFEST"]).read_text("utf-8"))
+          schema = manifest["schema"]
+          hex_re = re.compile(r"^[0-9a-f]{64}$")
+          incoming = [d for d in manifest["files"].values() if isinstance(d, str) and hex_re.match(d)]
+          cache_path = pathlib.Path(".cache/test-pass/digests.json")
+          existing = []
+          if cache_path.is_file():
+              try:
+                  parsed = json.loads(cache_path.read_text("utf-8"))
+                  if parsed.get("version") == 1 and parsed.get("schema") == schema and isinstance(parsed.get("digests"), list):
+                      existing = [d for d in parsed["digests"] if isinstance(d, str) and hex_re.match(d)]
+              except Exception:
+                  existing = []
+          existing_set = set(existing)
+          added = 0
+          for d in incoming:
+              if d not in existing_set:
+                  existing_set.add(d)
+                  added += 1
+          incoming_set = set(incoming)
+          dedup_incoming = list(dict.fromkeys(incoming))
+          ordered = [d for d in existing if d not in incoming_set] + dedup_incoming
+          trimmed = ordered[-12000:]
+          cache_path.parent.mkdir(parents=True, exist_ok=True)
+          cache_path.write_text(json.dumps({"version": 1, "schema": schema, "digests": trimmed}) + "\n", "utf-8")
+          print(f"test-cache: merged {len(incoming)} digest(s) ({added} new)")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"changed={'true' if added > 0 else 'false'}\n")
+          PY
+
+      - name: Save verified test cache (PR)
+        if: github.event_name == 'pull_request' && steps.merge_pr.outputs.changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/test-pass
+          key: pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}-r${{ github.run_id }}
+
       - name: Checkout
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Setup Node.js
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-          cache: npm
+
+      - name: Restore verified test cache (main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/test-pass
+          key: pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}-r${{ github.run_id }}
+          restore-keys: |
+            pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Record verified test digests (main)
+        id: merge_main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: node scripts/test-cache.ts --record .cache/test-pass/digests.json >> "$GITHUB_OUTPUT"
+
+      - name: Save verified test cache (main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.merge_main.outputs.changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/test-pass
+          key: pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}-r${{ github.run_id }}
+
+      - name: Cache node_modules
+        id: deps
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            apps/*/node_modules
+            packages/*/node_modules
+            packages/client/*/node_modules
+            market/*/node_modules
+            vendor/*/node_modules
+          key: pol-nm-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'packages/client/*/package.json', 'market/*/package.json', 'vendor/*/package.json') }}
 
       - name: Install dependencies
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: npm ci
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Build the preview's release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: deploy/polis.exe.xyz/build.sh "$RUNNER_TEMP/release"
 
-      # One day is the backstop for a release no deploy took. The archive is
-      # compressed already. overwrite: a run that is run again uploads under
-      # the same name.
       - name: Upload the release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4

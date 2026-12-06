@@ -1,4 +1,7 @@
+import { join } from "node:path";
 import { parseAst } from "vite";
+
+const REPO_PREFIX = `${join(import.meta.dirname, "..")}/`;
 
 export interface AstNode {
   readonly type: string;
@@ -26,19 +29,34 @@ function langForPath(path?: string): "ts" | "tsx" | "js" | "jsx" {
   return "ts";
 }
 
+const astCache = new Map<string, { readonly text: string; readonly ast: AstNode }>();
+
 export function parseModule(text: string, path?: string): AstNode {
-  const clean = text.startsWith("#!") ? `//${text.slice(2)}` : text;
   const lang = langForPath(path);
+  const norm = path !== undefined ? (path.startsWith(REPO_PREFIX) ? path.slice(REPO_PREFIX.length) : path) : undefined;
+  const key = norm !== undefined ? `${lang}\0${norm}` : undefined;
+  if (key !== undefined) {
+    const cached = astCache.get(key);
+    if (cached !== undefined && cached.text === text) return cached.ast;
+  }
+  const clean = text.startsWith("#!") ? `//${text.slice(2)}` : text;
+  let ast: AstNode;
   try {
     const program: object = parseAst(clean, { lang });
-    return program as AstNode;
+    ast = program as AstNode;
   } catch {
     if (lang !== "tsx") {
       const program: object = parseAst(clean, { lang: "tsx" });
-      return program as AstNode;
+      ast = program as AstNode;
+    } else {
+      throw new Error(`Failed to parse AST${path ? ` for ${path}` : ""}`);
     }
-    throw new Error(`Failed to parse AST${path ? ` for ${path}` : ""}`);
   }
+  if (key !== undefined) {
+    if (astCache.size >= 8192) astCache.clear();
+    astCache.set(key, { text, ast });
+  }
+  return ast;
 }
 
 export function lineColOf(text: string, offset: number): LineCol {
@@ -63,10 +81,13 @@ export function walkAst(root: AstNode, visit: (node: AstNode, ancestors: readonl
   const traverse = (node: AstNode): void => {
     visit(node, stack);
     stack.push(node);
-    for (const [key, value] of Object.entries(node)) {
-      if (key === "type" || key === "start" || key === "end" || value === null || value === undefined) continue;
+    for (const key in node) {
+      if (key === "type" || key === "start" || key === "end") continue;
+      const value = node[key];
+      if (value === null || value === undefined || typeof value !== "object") continue;
       if (Array.isArray(value)) {
-        for (const item of value) {
+        for (let i = 0; i < value.length; i++) {
+          const item: unknown = value[i];
           if (isAstNode(item)) traverse(item);
         }
       } else if (isAstNode(value)) {

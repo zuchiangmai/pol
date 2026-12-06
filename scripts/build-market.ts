@@ -1,5 +1,9 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { threadId } from "node:worker_threads";
 import { manifestOf, optionalOf, PLATFORM_SPECIFIERS } from "@pol/app-kit/platform";
 import { codeCid, SHORT_NAME } from "@pol/contract/market";
 import { build } from "vite";
@@ -25,6 +29,36 @@ const ZU_SRC = resolve(import.meta.dirname, "..", "packages", "zu", "src");
 const ZU_BLIND = resolve(ZU_SRC, "blind.ts");
 const APP_KIT_SRC = resolve(import.meta.dirname, "..", "packages", "app-kit", "src");
 const PLATFORM_SET: ReadonlySet<string> = new Set(PLATFORM_SPECIFIERS);
+const BUILD_CACHE_DIR = join(tmpdir(), "pol-market-build-cache-v1");
+const BUILD_TOOL_DIGEST = createHash("sha256")
+  .update(readFileSync(new URL(import.meta.url)))
+  .update("\0")
+  .update(PLATFORM_SPECIFIERS.join("\n"))
+  .update("\0")
+  .update(readFileSync(CONTRACT_SOURCE))
+  .update("\0")
+  .update(readFileSync(ZU_BLIND))
+  .digest("hex");
+
+async function appInputDigest(dir: string): Promise<string> {
+  const srcRoot = join(dir, "src");
+  const entries = await readdir(srcRoot, { recursive: true, withFileTypes: true });
+  const files = [
+    join(dir, "package.json"),
+    ...entries
+      .filter((e) => e.isFile())
+      .map((e) => join(e.parentPath, e.name))
+      .sort(),
+  ];
+  const parts = await Promise.all(
+    files.map(async (file) => {
+      const rel = relative(dir, file).split(sep).join("/");
+      const body = await readFile(file);
+      return createHash("sha256").update(rel).update("\0").update(body).digest("hex");
+    }),
+  );
+  return createHash("sha256").update(BUILD_TOOL_DIGEST).update("\n").update(parts.join("\n")).digest("hex");
+}
 
 function resolvePlatformExternal(id: string, importer: string | undefined): string | null {
   if (PLATFORM_SET.has(id)) return id;
@@ -39,6 +73,13 @@ function resolvePlatformExternal(id: string, importer: string | undefined): stri
 }
 
 export async function buildApp(dir: string): Promise<Built> {
+  const digest = await appInputDigest(dir).catch(() => null);
+  const cacheFile = digest ? join(BUILD_CACHE_DIR, `${digest}.json`) : null;
+  if (cacheFile) {
+    try {
+      return JSON.parse(await readFile(cacheFile, "utf8")) as Built;
+    } catch {}
+  }
   const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as {
     version: string;
     pol: Record<string, string> & { default?: boolean; for?: string[]; desk?: boolean };
@@ -80,7 +121,7 @@ export async function buildApp(dir: string): Promise<Built> {
   if (client) throw new Error(`${dir}: its object layer imports ${client}, which is its interface's`);
   const code = `(require) => {\nconst module = { exports: {} };\nlet exports = module.exports;\n${chunk.code.trimEnd()}\nreturn module.exports;\n}`;
   const { name = "", title = "", summary = "", category = "工具", icon = "a-sheet", color = "blue" } = pkg.pol;
-  return {
+  const built: Built = {
     name,
     title,
     summary,
@@ -93,16 +134,23 @@ export async function buildApp(dir: string): Promise<Built> {
     desk: pkg.pol.desk !== false,
     code,
   };
+  if (cacheFile) {
+    const tmp = `${cacheFile}.${process.pid}.${threadId}.tmp`;
+    await mkdir(BUILD_CACHE_DIR, { recursive: true })
+      .then(() => writeFile(tmp, JSON.stringify(built)))
+      .then(() => rename(tmp, cacheFile))
+      .catch(() => rm(tmp, { force: true }).catch(() => {}));
+  }
+  return built;
 }
 
 export async function buildAll(only: readonly string[] = []): Promise<Built[]> {
   const entries = await readdir(ROOT, { withFileTypes: true });
   const dirs = entries
     .filter((e) => e.isDirectory() && e.name !== "dist" && e.name !== "node_modules" && (only.length === 0 || only.includes(e.name)))
-    .map((e) => join(ROOT, e.name));
-  const built: Built[] = [];
-  for (const dir of dirs.sort()) built.push(await buildApp(dir));
-  return built;
+    .map((e) => join(ROOT, e.name))
+    .sort();
+  return Promise.all(dirs.map((dir) => buildApp(dir)));
 }
 
 function nodes(value: unknown): AstNode[] {

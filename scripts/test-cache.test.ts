@@ -1,0 +1,183 @@
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { importsOf } from "./check-deps.ts";
+import {
+  CACHE_SCHEMA,
+  computeAllTestDigests,
+  loadPassSet,
+  mergePassCache,
+  packageNameOfSpecifier,
+  scanModuleText,
+  stripCommentsPreserveStrings,
+  writePassCacheFile,
+} from "./test-cache.ts";
+
+const REPO_ROOT = join(import.meta.dirname, "..");
+const SKIP = new Set([".git", "node_modules", "dist", ".worktrees", ".delta", ".claude", ".cache"]);
+
+function writeFixtureRepo(): string {
+  const dir = mkdtempSync(join(tmpdir(), "pol-test-cache-"));
+  writeFileSync(join(dir, ".node-version"), "24\n");
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", private: true }, null, 2));
+  writeFileSync(join(dir, "package-lock.json"), JSON.stringify({ lockfileVersion: 3 }, null, 2));
+  writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({ compilerOptions: { strict: true } }, null, 2));
+  writeFileSync(join(dir, "vitest.config.ts"), "export default {};\n");
+  mkdirSync(join(dir, "scripts"), { recursive: true });
+  writeFileSync(join(dir, "scripts", "test-cache.ts"), "export const X = 1;\n");
+  writeFileSync(join(dir, "scripts", "test-shard.ts"), "export const Y = 1;\n");
+  writeFileSync(join(dir, "scripts", "build-market.ts"), "export async function buildApp(t: string) { return t; }\n");
+
+  mkdirSync(join(dir, "packages/locale/src"), { recursive: true });
+  mkdirSync(join(dir, "packages/locale/test"), { recursive: true });
+  writeFileSync(join(dir, "packages/locale/package.json"), JSON.stringify({ name: "@pol/locale" }));
+  writeFileSync(join(dir, "packages/locale/src/index.ts"), "export const LANG = 'en';\n");
+  writeFileSync(join(dir, "packages/locale/test/hans-setup.ts"), "export const SETUP = true;\n");
+
+  const addPkg = (rel: string, name: string, deps: Record<string, string>, src: string, testCode: string) => {
+    mkdirSync(join(dir, rel, "src"), { recursive: true });
+    mkdirSync(join(dir, rel, "test"), { recursive: true });
+    writeFileSync(join(dir, rel, "package.json"), JSON.stringify({ name, dependencies: deps }, null, 2));
+    writeFileSync(join(dir, rel, "src", "index.ts"), src);
+    writeFileSync(join(dir, rel, "test", "unit.test.ts"), testCode);
+  };
+
+  addPkg("packages/base", "@pol/base", {}, "export const BASE = 1;\n", 'import { BASE } from "../src/index.ts";\n');
+  addPkg(
+    "packages/kit",
+    "@pol/kit",
+    { "@pol/base": "*" },
+    'import { BASE } from "@pol/base";\nexport const KIT = BASE + 1;\n',
+    'import { KIT } from "../src/index.ts";\n',
+  );
+  writeFileSync(join(dir, "packages/kit/test/rig.ts"), "export const RIG = 'v1';\n");
+
+  addPkg(
+    "market/alpha",
+    "@pol-market/alpha",
+    { "@pol/kit": "*" },
+    'import { KIT } from "@pol/kit";\nexport const ALPHA = KIT;\n',
+    'import { RIG } from "../../../packages/kit/test/rig.ts";\nimport { ALPHA } from "../src/index.ts";\n',
+  );
+  addPkg("market/beta", "@pol-market/beta", {}, "export const BETA = 42;\n", 'import { BETA } from "../src/index.ts";\n');
+  addPkg(
+    "apps/cli",
+    "@pol/cli",
+    {},
+    "export const CLI = true;\n",
+    'import { buildApp } from "../../../scripts/build-market.ts";\nconst a = buildApp("alpha");\n',
+  );
+  writeFileSync(
+    join(dir, "apps/cli/test/escape.test.ts"),
+    'import { join } from "node:path";\nconst root = join(import.meta.dirname, "../../..");\n',
+  );
+  writeFileSync(join(dir, "README.md"), "hello\n");
+  return dir;
+}
+
+describe("scripts/test-cache", () => {
+  it("extracts every import specifier found by Vite parseAst across the entire repository", () => {
+    const missing: string[] = [];
+    const walk = (rel: string): void => {
+      const full = rel === "" ? REPO_ROOT : join(REPO_ROOT, rel);
+      for (const name of readdirSync(full)) {
+        if (SKIP.has(name)) continue;
+        const path = rel === "" ? name : `${rel}/${name}`;
+        const st = statSync(join(REPO_ROOT, path));
+        if (st.isDirectory()) walk(path);
+        else if (/\.(ts|tsx|js|jsx|mjs)$/.test(name) && !name.endsWith(".d.ts")) {
+          const text = readFileSync(join(REPO_ROOT, path), "utf8");
+          const expected = importsOf(text, path).map((x) => x.specifier);
+          const actual = new Set(scanModuleText(text).specifiers);
+          for (const spec of expected) {
+            if (!actual.has(spec)) missing.push(`${path}: ${spec}`);
+          }
+        }
+      }
+    };
+    walk("");
+    expect(missing).toEqual([]);
+  });
+
+  it("handles regex literals containing comment-like sequences and resolves bare package names", () => {
+    const sample = 'const rx = /[/*]//g;\n// import "fake"\nimport { x } from "@pol/zu/sub?raw";\n';
+    const stripped = stripCommentsPreserveStrings(sample);
+    expect(stripped.stripped).not.toContain("fake");
+    const mod = scanModuleText(sample);
+    expect(mod.specifiers).toEqual(["@pol/zu/sub?raw"]);
+    expect(packageNameOfSpecifier("@pol/zu/sub?raw")).toBe("@pol/zu");
+    expect(packageNameOfSpecifier("node:fs")).toBeUndefined();
+    expect(packageNameOfSpecifier("./local.ts")).toBeUndefined();
+  });
+
+  it("invalidates only affected transitive packages, buildApp targets, cross-package helpers, and repo-wide tests", () => {
+    const root = writeFixtureRepo();
+    try {
+      const base = computeAllTestDigests(root);
+      expect(base.size).toBe(6);
+
+      writeFileSync(join(root, "market/beta/src/index.ts"), "export const BETA = 99;\n");
+      const afterBeta = computeAllTestDigests(root);
+      expect(afterBeta.get("market/beta/test/unit.test.ts")).not.toBe(base.get("market/beta/test/unit.test.ts"));
+      expect(afterBeta.get("apps/cli/test/escape.test.ts")).not.toBe(base.get("apps/cli/test/escape.test.ts"));
+      expect(afterBeta.get("market/alpha/test/unit.test.ts")).toBe(base.get("market/alpha/test/unit.test.ts"));
+      expect(afterBeta.get("packages/base/test/unit.test.ts")).toBe(base.get("packages/base/test/unit.test.ts"));
+      expect(afterBeta.get("packages/kit/test/unit.test.ts")).toBe(base.get("packages/kit/test/unit.test.ts"));
+      expect(afterBeta.get("apps/cli/test/unit.test.ts")).toBe(base.get("apps/cli/test/unit.test.ts"));
+
+      writeFileSync(join(root, "market/alpha/src/index.ts"), 'import { KIT } from "@pol/kit";\nexport const ALPHA = KIT + 5;\n');
+      const afterAlpha = computeAllTestDigests(root);
+      expect(afterAlpha.get("market/alpha/test/unit.test.ts")).not.toBe(afterBeta.get("market/alpha/test/unit.test.ts"));
+      expect(afterAlpha.get("apps/cli/test/unit.test.ts")).not.toBe(afterBeta.get("apps/cli/test/unit.test.ts"));
+      expect(afterAlpha.get("market/beta/test/unit.test.ts")).toBe(afterBeta.get("market/beta/test/unit.test.ts"));
+
+      writeFileSync(join(root, "packages/kit/test/rig.ts"), "export const RIG = 'v2';\n");
+      const afterRig = computeAllTestDigests(root);
+      expect(afterRig.get("market/alpha/test/unit.test.ts")).not.toBe(afterAlpha.get("market/alpha/test/unit.test.ts"));
+      expect(afterRig.get("packages/kit/test/unit.test.ts")).toBe(afterAlpha.get("packages/kit/test/unit.test.ts"));
+
+      writeFileSync(join(root, "packages/base/src/index.ts"), "export const BASE = 2;\n");
+      const afterBase = computeAllTestDigests(root);
+      expect(afterBase.get("packages/base/test/unit.test.ts")).not.toBe(afterRig.get("packages/base/test/unit.test.ts"));
+      expect(afterBase.get("packages/kit/test/unit.test.ts")).not.toBe(afterRig.get("packages/kit/test/unit.test.ts"));
+      expect(afterBase.get("market/alpha/test/unit.test.ts")).not.toBe(afterRig.get("market/alpha/test/unit.test.ts"));
+      expect(afterBase.get("market/beta/test/unit.test.ts")).toBe(afterRig.get("market/beta/test/unit.test.ts"));
+
+      writeFileSync(join(root, "packages/locale/src/index.ts"), "export const LANG = 'zh-Hans';\n");
+      const afterLocale = computeAllTestDigests(root);
+      for (const [k, v] of afterLocale) {
+        expect(v).not.toBe(afterBase.get(k));
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("merges, deduplicates, bounds, and reloads pass cache files", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pol-pass-cache-"));
+    try {
+      const h1 = "a".repeat(64);
+      const h2 = "b".repeat(64);
+      const h3 = "c".repeat(64);
+      const h4 = "d".repeat(64);
+      const cachePath = join(dir, "digests.json");
+
+      expect(loadPassSet(cachePath).size).toBe(0);
+      expect(writePassCacheFile(cachePath, [h1, h2], 3)).toBe(2);
+      expect(writePassCacheFile(cachePath, [h2], 3)).toBe(0);
+      expect(writePassCacheFile(cachePath, [h3, h4], 3)).toBe(2);
+
+      const loaded = loadPassSet(cachePath);
+      expect([...loaded]).toEqual([h2, h3, h4]);
+
+      const merged = mergePassCache([h1, h2], [h2, h3], 2);
+      expect(merged).toEqual({ digests: [h2, h3], added: 1 });
+
+      writeFileSync(cachePath, JSON.stringify({ version: 1, schema: `${CACHE_SCHEMA}-other`, digests: [h1] }));
+      expect(loadPassSet(cachePath).size).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
