@@ -459,9 +459,10 @@ test("namesOf updates mounted subscribers, evicts unmounted DIDs, and bounds unc
   const page = await framed(kernel, { city: "did:zu:city", label: "测试城" });
   try {
     k.named.set("did:zu:ephemeral", "旧友");
-    const running = await kernel.plugin(
+    const running = kernel.plugin(
       guarded({ apply: (c: Context) => void c.provide("model.board", { sources: { board: cell([]) } }) }, "board"),
     );
+    await running;
     await kernel.plugin({
       name: "ephemeral-ui",
       inject: ["slots", "model.board"],

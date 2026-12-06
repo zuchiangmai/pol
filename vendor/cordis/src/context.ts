@@ -6,15 +6,23 @@ import { InjectKey, RegistryService } from './registry.ts'
 import { getTraceable, symbols } from './utils.ts'
 import { Fiber } from './fiber.ts'
 
+/**
+ * The properties `N:foo` of `C`, as the properties `foo` of an object.
+ * Properties whose remaining names contain a colon are excluded.
+ */
+export type Namespace<C, N extends string> = {
+  [K in keyof C as K extends `${N}:${infer R}` ? R extends `${string}:${string}` ? never : R : never]: C[K]
+}
+
 export interface Context {
   [symbols.root]: this
   [symbols.isolate]: Dict<symbol>
   [symbols.intercept]: Dict
-  baseUrl?: string | undefined
   events: EventsService
   logger: LoggerService
   reflect: ReflectService
   registry: RegistryService
+  std: Namespace<this, 'std'>
 }
 
 export class Context {
@@ -38,13 +46,13 @@ export class Context {
     this[symbols.intercept] = Object.create(null)
     const self = new Proxy<this>(this, ReflectService.handler)
     this[symbols.root] = self
-    this.baseUrl = undefined
-    this.fiber = new Fiber(self, {}, Object.create(null), null, () => [])
+    this.fiber = new Fiber(self, {}, Object.create(null), null)
     this.reflect = new ReflectService(self)
     this.registry = new RegistryService(self)
     this.events = new EventsService(self)
     this.logger = new LoggerService(self)
-    this.fiber._disposables.clear()
+    this.reflect.namespace('std')
+    this.fiber['_disposables'].clear()
     return self
   }
 

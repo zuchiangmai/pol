@@ -53,6 +53,7 @@ interface StackInfo {
     offset: number;
     error: Error;
 }
-export declare function composeError<T>(callback: (info: StackInfo) => T, getOuterStack?: () => string[]): T;
-export declare function buildOuterStack(offset?: number): () => string[];
+export declare function composeError<T>(callback: (info: StackInfo) => T, getStack?: () => string[]): T;
+export declare function formatError(reason: unknown, getStack: () => string[]): unknown;
+export declare function buildStack(offset?: number): () => string[];
 export {};

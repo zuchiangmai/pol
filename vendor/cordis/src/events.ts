@@ -1,10 +1,12 @@
-import { Awaitable, defineProperty, Promisify } from './cosmokit.ts'
+import { Awaitable, defineProperty, isNullable, Promisify } from './cosmokit.ts'
 import { Context } from './context.ts'
-import { Fiber, FiberState, resolveConfig } from './fiber.ts'
-import { DisposableList, symbols } from './utils.ts'
+import { type Disposable, Fiber, FiberState, resolveConfig } from './fiber.ts'
+import { DisposableList, isObject, symbols } from './utils.ts'
 
-export function isBailed(value: any) {
-  return value !== null && value !== false && value !== undefined
+function aggregate(name: string | symbol, errors: any[]) {
+  if (!errors.length) return
+  const label = typeof name === 'symbol' ? String(name) : `"${name}"`
+  throw new AggregateError(errors, `one or more listeners of event ${label} failed`)
 }
 
 export type Parameters<F> = F extends (...args: infer P) => any ? P : never
@@ -15,7 +17,6 @@ export type DispatchMode = 'emit' | 'parallel' | 'serial' | 'bail' | 'waterfall'
 
 declare module './context.ts' {
   export interface Context {
-    /* eslint-disable max-len */
     parallel<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): Promise<void>
     parallel<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): Promise<void>
     emit<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): void
@@ -26,9 +27,8 @@ declare module './context.ts' {
     bail<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
     waterfall<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
     waterfall<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
-    on<K extends keyof Events>(name: K, listener: Events[K], options?: boolean | EventOptions): () => boolean
-    once<K extends keyof Events>(name: K, listener: Events[K], options?: boolean | EventOptions): () => boolean
-    /* eslint-enable max-len */
+    on<K extends keyof Events>(name: K, listener: Events[K], options?: boolean | EventOptions): Disposable<void>
+    once<K extends keyof Events>(name: K, listener: Events[K], options?: boolean | EventOptions): Disposable<void>
   }
 }
 
@@ -44,7 +44,7 @@ export interface Hook extends EventOptions {
 }
 
 export class EventsService {
-  _hooks: Record<keyof any, Hook[]> = Object.create(null)
+  private _hooks: Record<keyof any, Hook[]> = Object.create(null)
 
   constructor(private ctx: Context) {
     defineProperty(this, symbols.tracker, {
@@ -54,7 +54,7 @@ export class EventsService {
 
     this.on('internal/listener', function (this: Context, name, listener, options: EventOptions) {
       if (name === 'internal/update' && !options.global) {
-        const hooks = this.fiber._hooks['internal/update'] ??= new DisposableList()
+        const hooks = this.fiber['_hooks']['internal/update'] ??= new DisposableList()
         const method = options.prepend ? 'unshift' : 'push'
         return this.fiber.effect(() => {
           let removed = false
@@ -113,16 +113,24 @@ export class EventsService {
       if (!hook.removed) return Reflect.apply(hook.callback, thisArg, args)
     }))
     const errors = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
-    if (!errors.length) return
-    const label = typeof name === 'symbol' ? String(name) : `"${name}"`
-    throw new AggregateError(errors.map(error => error.reason), `one or more listeners of event ${label} failed`)
+    aggregate(name, errors.map(error => error.reason))
   }
 
   emit(...args: any[]) {
-    const [thisArg, hooks] = this._resolve('emit', args)
+    const [thisArg, hooks, name] = this._resolve('emit', args)
+    const errors: any[] = []
     for (const hook of hooks) {
-      if (!hook.removed) Reflect.apply(hook.callback, thisArg, args)
+      if (hook.removed) continue
+      try {
+        const result = Reflect.apply(hook.callback, thisArg, args)
+        if (isObject(result)) {
+          Promise.resolve(result).catch((error) => hook.ctx.logger.error(error))
+        }
+      } catch (error) {
+        errors.push(error)
+      }
     }
+    aggregate(name, errors)
   }
 
   async serial(...args: any[]) {
@@ -130,7 +138,7 @@ export class EventsService {
     for (const hook of hooks) {
       if (hook.removed) continue
       const result = await Reflect.apply(hook.callback, thisArg, args)
-      if (isBailed(result)) return result
+      if (!isNullable(result)) return result
     }
   }
 
@@ -139,7 +147,7 @@ export class EventsService {
     for (const hook of hooks) {
       if (hook.removed) continue
       const result = Reflect.apply(hook.callback, thisArg, args)
-      if (isBailed(result)) return result
+      if (!isNullable(result)) return result
     }
   }
 
@@ -162,7 +170,7 @@ export class EventsService {
     return dispatch()
   }
 
-  private register(label: string, name: string | symbol, callback: any, options: EventOptions): () => void {
+  private register(label: string, name: string | symbol, callback: any, options: EventOptions): Disposable<void> {
     const method = options.prepend ? 'unshift' : 'push'
     return this.ctx.fiber.effect(() => {
       const hooks = this._hooks[name] ??= []
@@ -215,10 +223,9 @@ export interface Events {
   'internal/status'(fiber: Fiber, oldValue: FiberState): void
   'internal/service'(this: Context, name: string, value: any): void
   'internal/update'(this: Fiber, resolvedConfig: any, next: () => Awaitable<void>): Awaitable<void>
-  'internal/commit'(fiber: Fiber, originalConfig: any): void
   'internal/config'(fiber: Fiber, next: () => any): any
   'internal/get'(ctx: Context, name: string, error: Error, next: () => any): any
   'internal/set'(ctx: Context, name: string, value: any, error: Error, next: () => boolean): boolean
-  'internal/listener'(this: Context, name: string, listener: any, prepend: boolean): void
+  'internal/listener'(this: Context, name: string, listener: any, options: EventOptions): void | Disposable<void>
   'internal/dispatch'(mode: DispatchMode, name: string | symbol, args: any[], thisArg: any): void
 }

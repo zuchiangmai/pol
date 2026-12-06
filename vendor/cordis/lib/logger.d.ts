@@ -43,6 +43,8 @@ export declare class Logger {
     static format(exporter: Exporter, message: Message): string;
     constructor(options: LoggerOptions, service: LoggerService);
     private _method;
+    private _dispatch;
+    private _report;
 }
 export declare const c16: number[];
 export declare const c256: number[];
@@ -60,10 +62,11 @@ export declare class LoggerService {
     bufferSize: number;
     buffer: Message[];
     ctx: Context;
-    _snMessage: number;
-    _snExporter: number;
+    private _snMessage;
+    private _snExporter;
+    private _states;
     exporters: Map<number, Exporter>;
     constructor(ctx: Context);
-    exporter(exporter: Exporter): import("./fiber.ts").Disposable<Promise<void>>;
+    exporter(exporter: Exporter): import("./fiber.ts").Disposable<boolean>;
     [symbols.invoke](name?: string): Logger;
 }

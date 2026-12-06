@@ -173,10 +173,10 @@ function createTraceable(ctx, value, tracker) {
             if (typeof prop === 'symbol') {
                 return Reflect.get(target, prop, receiver);
             }
-            // `ctx` rather than `useSite`, so that `ctx.foo.bar` and `ctx['foo.bar']` are
+            // `ctx` rather than `useSite`, so that `ctx.foo.bar` and `ctx['foo:bar']` are
             // governed by the same def site
-            if (tracker.associate && useSite.reflect.props[`${tracker.associate}.${prop}`]) {
-                return Reflect.get(ctx, `${tracker.associate}.${prop}`, withProp(ctx, symbols.receiver, receiver));
+            if (tracker.associate && useSite.reflect.props[`${tracker.associate}:${prop}`]) {
+                return Reflect.get(ctx, `${tracker.associate}:${prop}`, withProp(ctx, symbols.receiver, receiver));
             }
             let shadow, innerValue;
             const desc = getPropertyDescriptor(target, prop);
@@ -209,8 +209,8 @@ function createTraceable(ctx, value, tracker) {
             if (typeof prop === 'symbol') {
                 return Reflect.set(target, prop, value, receiver);
             }
-            if (tracker.associate && useSite.reflect.props[`${tracker.associate}.${prop}`]) {
-                return Reflect.set(ctx, `${tracker.associate}.${prop}`, value, withProp(ctx, symbols.receiver, receiver));
+            if (tracker.associate && useSite.reflect.props[`${tracker.associate}:${prop}`]) {
+                return Reflect.set(ctx, `${tracker.associate}:${prop}`, value, withProp(ctx, symbols.receiver, receiver));
             }
             const shadow = createShadow(useSite, target, tracker.property, receiver);
             return Reflect.set(target, prop, value, shadow);
@@ -237,17 +237,12 @@ export function createCallable(name, proto, tracker) {
     defineProperty(self, 'name', name);
     return Object.setPrototypeOf(self, proto);
 }
-function handleError(info, reason, getOuterStack) {
-    const innerLines = info.error.stack.split('\n');
-    // malformed error
-    if (typeof reason?.stack !== 'string') {
-        const outerError = new Error(reason);
-        const lines = outerError.stack.split('\n');
-        lines.splice(1, Infinity, ...getOuterStack());
-        outerError.stack = lines.join('\n');
-        throw outerError;
-    }
+function handleError(info, reason, getStack) {
+    // a value without a stack is thrown as it is, and wrapped by `formatError()` when reported
+    if (typeof reason?.stack !== 'string')
+        throw reason;
     // long stack trace
+    const innerLines = info.error.stack.split('\n');
     const lines = reason.stack.split('\n');
     let index = lines.indexOf(innerLines[2]);
     if (index === -1)
@@ -258,26 +253,36 @@ function handleError(info, reason, getOuterStack) {
             break;
         index -= 1;
     }
-    lines.splice(index, Infinity, ...getOuterStack());
+    lines.splice(index, Infinity, ...getStack());
     reason.stack = lines.join('\n');
     throw reason;
 }
-export function composeError(callback, getOuterStack = buildOuterStack()) {
+export function composeError(callback, getStack = buildStack()) {
     const info = { offset: 1, error: new Error() };
     try {
         const result = callback(info);
         if (isObject(result) && 'then' in result) {
-            return result.then(undefined, (reason) => handleError(info, reason, getOuterStack));
+            return result.then(undefined, (reason) => handleError(info, reason, getStack));
         }
         else {
             return result;
         }
     }
     catch (reason) {
-        handleError(info, reason, getOuterStack);
+        handleError(info, reason, getStack);
     }
 }
-export function buildOuterStack(offset = 0) {
+export function formatError(reason, getStack) {
+    if (typeof reason?.stack === 'string')
+        return reason;
+    // `new Error()` cannot convert a symbol
+    const error = new Error(typeof reason === 'symbol' ? reason.toString() : reason);
+    const lines = error.stack.split('\n');
+    lines.splice(1, Infinity, ...getStack());
+    error.stack = lines.join('\n');
+    return error;
+}
+export function buildStack(offset = 0) {
     const outerError = new Error();
     return () => outerError.stack.split('\n').slice(3 + offset);
 }

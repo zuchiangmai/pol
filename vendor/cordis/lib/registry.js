@@ -1,6 +1,6 @@
 import { defineProperty } from './cosmokit.js';
 import { Fiber } from './fiber.js';
-import { buildOuterStack, DisposableList, symbols, withProps } from './utils.js';
+import { buildStack, DisposableList, symbols, withProps } from './utils.js';
 function isApplicable(object) {
     return object && typeof object === 'object' && typeof object.apply === 'function';
 }
@@ -132,7 +132,7 @@ export class RegistryService {
             return fibers;
         target ??= this._create(key, newComponent);
         for (const fiber of fibers) {
-            fiber._replace(target, Inject.resolve(newComponent.inject));
+            fiber['_replace'](target, Inject.resolve(newComponent.inject));
         }
         return fibers;
     }
@@ -152,10 +152,12 @@ export class RegistryService {
         return this.use({ inject, apply: callback, name: callback.name });
     }
     /** @deprecated Use `registry.use()` instead. */
-    plugin(component, config, getOuterStack = buildOuterStack()) {
-        return this.use(component, config, getOuterStack);
+    plugin(component, config, options = {}) {
+        const getStack = options.getStack ?? buildStack();
+        return this.use(component, config, { ...options, getStack });
     }
-    use(component, config, getOuterStack = buildOuterStack()) {
+    use(component, config, options = {}) {
+        const getStack = options.getStack ?? buildStack();
         // check if it's a valid component
         const forwarded = this._forward(component);
         if (!forwarded)
@@ -163,11 +165,6 @@ export class RegistryService {
         this.ctx.fiber.assertActive();
         const [callback, target] = forwarded;
         const runtime = this._internal.get(callback) ?? this._create(callback, target);
-        const fiber = new Fiber(this.ctx, config, Inject.resolve(target.inject), runtime, getOuterStack);
-        const wrapped = Object.create(fiber);
-        wrapped.then = (onFulfilled, onRejected) => {
-            return fiber.await().then(onFulfilled, onRejected);
-        };
-        return wrapped;
+        return new Fiber(this.ctx, config, Inject.resolve(target.inject), runtime, { ...options, getStack });
     }
 }

@@ -1,7 +1,7 @@
 // The parts of cosmokit 1.8.1 that Cordis uses, taken from its published
 // lib/index.mjs and lib/index.d.ts unchanged except for TypeScript types.
 // cosmokit is MIT, Copyright (c) 2021-present Shigma; see LICENSE.cosmokit.
-// pol change V1 (README.md): Cordis imports these from here, not from the cosmokit package.
+// pol patch (Inline minimal dependencies, README.md): Cordis imports these locally instead of installing cosmokit.
 
 export type Dict<T = any, K extends string | symbol = string> = {
   [key in K]: T

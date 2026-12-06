@@ -1,6 +1,5 @@
-import type { Entry } from "@cordisjs/loader";
 import { Context, type FiberState } from "cordis";
-import { type ModuleTable, PolLoader } from "./loader.ts";
+import { type ModuleTable, type PolEntry, PolLoader } from "./loader.ts";
 import { type Composition, compose, type Layer } from "./rows.ts";
 
 export type TreeKind = "host" | "device" | "page";
@@ -58,7 +57,7 @@ export async function boot(profile: Profile, overlays: readonly Layer[] = [], op
   if (!(loader instanceof PolLoader)) throw new Error("the loader did not start");
   for (const warning of composition.warnings) ctx.logger("boot").warn(warning);
 
-  await loader.root.update(structuredClone(composition.rows));
+  await loader.setRows(structuredClone(composition.rows));
   await loader.await();
 
   const failures = await audit(loader, REQUIRED[profile.kind]);
@@ -92,12 +91,12 @@ export async function failureOf(loader: PolLoader, id: string): Promise<Failure 
   return failureOfEntry(loader, loader.resolve(id), []);
 }
 
-const isActive = (entry: Entry): boolean => entry.innerFiber?.state === ACTIVE;
+const isActive = (entry: PolEntry): boolean => entry.innerFiber?.state === ACTIVE;
 
-async function failureOfEntry(loader: PolLoader, entry: Entry, required: readonly string[]): Promise<Failure | undefined> {
+async function failureOfEntry(loader: PolLoader, entry: PolEntry, required: readonly string[]): Promise<Failure | undefined> {
   if (entry.options.group || entry.options.disabled) return undefined;
   if (isActive(entry)) return undefined;
-  const error: unknown = await entry.innerFiber?.await().then(
+  const error: unknown = await entry.settle().then(
     () => undefined,
     (e: unknown) => e,
   );
@@ -107,12 +106,12 @@ async function failureOfEntry(loader: PolLoader, entry: Entry, required: readonl
   return { id: entry.options.id, required: required.includes(entry.options.id), reason: reasonOf(entry, error, missing) };
 }
 
-function missingFor(entry: Entry, loader: PolLoader): string[] {
+function missingFor(entry: PolEntry, loader: PolLoader): string[] {
   const declared = new Set([...Object.keys(entry.inject), ...Object.keys(entry.innerFiber?.inject ?? {})]);
   return [...declared].filter((name) => loader.ctx.get(name) === undefined);
 }
 
-function reasonOf(entry: Entry, error: unknown, missing: readonly string[]): string {
+function reasonOf(entry: PolEntry, error: unknown, missing: readonly string[]): string {
   if (error instanceof Error) return error.message;
   if (missing.length > 0) return `waiting for ${missing.join(", ")}`;
   return entry.innerFiber ? "not active" : "did not load; see the log";

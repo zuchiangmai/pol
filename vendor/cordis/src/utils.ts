@@ -185,10 +185,10 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       if (typeof prop === 'symbol') {
         return Reflect.get(target, prop, receiver)
       }
-      // `ctx` rather than `useSite`, so that `ctx.foo.bar` and `ctx['foo.bar']` are
+      // `ctx` rather than `useSite`, so that `ctx.foo.bar` and `ctx['foo:bar']` are
       // governed by the same def site
-      if (tracker.associate && useSite.reflect.props[`${tracker.associate}.${prop}`]) {
-        return Reflect.get(ctx, `${tracker.associate}.${prop}`, withProp(ctx, symbols.receiver, receiver))
+      if (tracker.associate && useSite.reflect.props[`${tracker.associate}:${prop}`]) {
+        return Reflect.get(ctx, `${tracker.associate}:${prop}`, withProp(ctx, symbols.receiver, receiver))
       }
       let shadow: any, innerValue: any
       const desc = getPropertyDescriptor(target, prop)
@@ -215,8 +215,8 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       if (typeof prop === 'symbol') {
         return Reflect.set(target, prop, value, receiver)
       }
-      if (tracker.associate && useSite.reflect.props[`${tracker.associate}.${prop}`]) {
-        return Reflect.set(ctx, `${tracker.associate}.${prop}`, value, withProp(ctx, symbols.receiver, receiver))
+      if (tracker.associate && useSite.reflect.props[`${tracker.associate}:${prop}`]) {
+        return Reflect.set(ctx, `${tracker.associate}:${prop}`, value, withProp(ctx, symbols.receiver, receiver))
       }
       const shadow = createShadow(useSite, target, tracker.property, receiver)
       return Reflect.set(target, prop, value, shadow)
@@ -250,19 +250,12 @@ interface StackInfo {
   error: Error
 }
 
-function handleError(info: StackInfo, reason: any, getOuterStack: () => string[]): never {
-  const innerLines = info.error.stack!.split('\n')
-
-  // malformed error
-  if (typeof reason?.stack !== 'string') {
-    const outerError = new Error(reason)
-    const lines = outerError.stack!.split('\n')
-    lines.splice(1, Infinity, ...getOuterStack())
-    outerError.stack = lines.join('\n')
-    throw outerError
-  }
+function handleError(info: StackInfo, reason: any, getStack: () => string[]): never {
+  // a value without a stack is thrown as it is, and wrapped by `formatError()` when reported
+  if (typeof reason?.stack !== 'string') throw reason
 
   // long stack trace
+  const innerLines = info.error.stack!.split('\n')
   const lines: string[] = reason.stack.split('\n')
   let index = lines.indexOf(innerLines[2])
   if (index === -1) throw reason
@@ -272,27 +265,37 @@ function handleError(info: StackInfo, reason: any, getOuterStack: () => string[]
     if (!lines[index - 1].endsWith(' (<anonymous>)')) break
     index -= 1
   }
-  lines.splice(index, Infinity, ...getOuterStack())
+  lines.splice(index, Infinity, ...getStack())
   reason.stack = lines.join('\n')
   throw reason
 }
 
-export function composeError<T>(callback: (info: StackInfo) => T, getOuterStack = buildOuterStack()): T {
+export function composeError<T>(callback: (info: StackInfo) => T, getStack = buildStack()): T {
   const info: StackInfo = { offset: 1, error: new Error() }
 
   try {
     const result: any = callback(info)
     if (isObject(result) && 'then' in result) {
-      return (result as any).then(undefined, (reason) => handleError(info, reason, getOuterStack)) as T
+      return (result as any).then(undefined, (reason) => handleError(info, reason, getStack)) as T
     } else {
       return result
     }
   } catch (reason: any) {
-    handleError(info, reason, getOuterStack)
+    handleError(info, reason, getStack)
   }
 }
 
-export function buildOuterStack(offset = 0) {
+export function formatError(reason: unknown, getStack: () => string[]) {
+  if (typeof (reason as any)?.stack === 'string') return reason
+  // `new Error()` cannot convert a symbol
+  const error = new Error(typeof reason === 'symbol' ? reason.toString() : reason as any)
+  const lines = error.stack!.split('\n')
+  lines.splice(1, Infinity, ...getStack())
+  error.stack = lines.join('\n')
+  return error
+}
+
+export function buildStack(offset = 0) {
   const outerError = new Error()
   return () => outerError.stack!.split('\n').slice(3 + offset)
 }

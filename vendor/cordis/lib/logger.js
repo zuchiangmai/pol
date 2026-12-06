@@ -1,20 +1,85 @@
 import { defineProperty, hyphenate } from './cosmokit.js';
 import { Service } from './service.js';
-import { createCallable, joinPrototype, symbols } from './utils.js';
+import { createCallable, isObject, joinPrototype, symbols } from './utils.js';
+// Serialize circular references and bigints, which `JSON.stringify()` rejects.
+function stringify(value) {
+    const ancestors = [];
+    return JSON.stringify(value, function (key, value) {
+        if (typeof value === 'bigint')
+            return `${value}n`;
+        if (typeof value !== 'object' || value === null)
+            return value;
+        // `this` is the object that holds `value`, so the ancestors after it are no longer on the path.
+        while (ancestors.length && ancestors.at(-1) !== this)
+            ancestors.pop();
+        if (ancestors.includes(value))
+            return '[Circular]';
+        ancestors.push(value);
+        return value;
+    });
+}
+// Format a value without throwing. A failed formatter falls back to `String(value)` only if
+// `reveal` is set, since a formatter provided by an exporter may exist to hide the value.
+function safeFormat(value, format, reveal) {
+    try {
+        return String(format());
+    }
+    catch { }
+    if (reveal) {
+        try {
+            return String(value);
+        }
+        catch { }
+    }
+    return '[unformattable]';
+}
 export const defaultFormatters = {
     s: (value) => String(value),
     d: (value) => Math.trunc(Number(value)),
     i: (value) => Math.trunc(Number(value)),
     f: (value) => Number(value),
-    o: (value) => JSON.stringify(value),
-    O: (value) => JSON.stringify(value),
+    o: (value) => stringify(value),
+    O: (value) => stringify(value),
     c: () => '',
     C: (value, exporter, message) => {
         return Logger.color(exporter, Logger.code(message.name, exporter.colors), value);
     },
 };
-function isAggregateError(error) {
-    return error instanceof Error && Array.isArray(error['errors']);
+function expandError(value, visited = new Set(), result = []) {
+    let cause, errors;
+    try {
+        if (!(value instanceof Error)) {
+            result.push(value);
+            return result;
+        }
+        // each error is logged once, which also terminates a cyclic chain
+        if (visited.has(value))
+            return result;
+        visited.add(value);
+        cause = value.cause;
+        if (!cause) {
+            const members = value['errors'];
+            // copy the members, so that a failed iteration does not leave a partial result
+            if (Array.isArray(members) && members.length)
+                errors = [...members];
+        }
+    }
+    catch {
+        result.push(value);
+        return result;
+    }
+    if (cause) {
+        expandError(cause, visited, result);
+        result.push(value);
+    }
+    else if (errors) {
+        for (const error of errors)
+            expandError(error, visited, result);
+    }
+    else {
+        result.push(value);
+    }
+    return result;
 }
 export class Logger {
     service;
@@ -45,19 +110,23 @@ export class Logger {
         format = format.replace(/%([a-zA-Z%])/g, (match, char) => {
             if (match === '%%')
                 return '%';
-            const formatter = exporter.formatters?.[char] ?? defaultFormatters[char];
+            const custom = exporter.formatters?.[char];
+            const formatter = custom ?? defaultFormatters[char];
             if (typeof formatter === 'function') {
                 const value = args.shift();
-                return formatter(value, exporter, message);
+                return safeFormat(value, () => formatter(value, exporter, message), !custom);
             }
             return match;
         });
-        const oFormatter = exporter.formatters?.o ?? defaultFormatters.o;
-        for (let arg of args) {
+        const customO = exporter.formatters?.o;
+        const oFormatter = customO ?? defaultFormatters.o;
+        for (const arg of args) {
             if (typeof arg === 'object' && arg) {
-                arg = oFormatter(arg, exporter, message);
+                format += ' ' + safeFormat(arg, () => oFormatter(arg, exporter, message), !customO);
             }
-            format += ' ' + arg;
+            else {
+                format += ' ' + safeFormat(arg, () => arg, true);
+            }
         }
         const { maxLength = 10240 } = exporter;
         return format.split(/\r?\n/g).map(line => {
@@ -74,27 +143,81 @@ export class Logger {
     }
     _method(type, level) {
         return (...args) => {
-            if (args.length === 1 && args[0] instanceof Error) {
-                if (args[0].cause) {
-                    this[type](args[0].cause);
-                }
-                else if (isAggregateError(args[0]) && args[0].errors.length) {
-                    // An aggregate with no members has nothing to flatten; it is logged
-                    // as itself, like any other error.
-                    args[0].errors.forEach(error => this[type](error));
-                    return;
+            // `expandError()` decides whether a single object is an error, since the check itself may throw
+            if (args.length === 1 && isObject(args[0])) {
+                for (const value of expandError(args[0])) {
+                    this._dispatch(type, level, [value], false);
                 }
             }
-            const sn = ++this.service._snMessage;
-            const ts = Date.now();
-            for (const exporter of this.service.exporters.values()) {
+            else {
+                this._dispatch(type, level, args, false);
+            }
+        };
+    }
+    // Deliver a message to every exporter. A failure of one exporter does not affect the others,
+    // and is reported after the message has been delivered to all exporters. A failed report is dropped.
+    _dispatch(type, level, args, report) {
+        const service = this.service;
+        const states = service['_states'];
+        const sn = ++service['_snMessage'];
+        const ts = Date.now();
+        const getState = (exporter) => {
+            let state = states.get(exporter);
+            if (!state)
+                states.set(exporter, state = { success: 0 });
+            return state;
+        };
+        const resolve = (exporter) => {
+            if (report)
+                return;
+            const state = getState(exporter);
+            state.success = Math.max(state.success, sn);
+        };
+        // Consecutive failures of an exporter are reported once: a later failure is reported only if the exporter
+        // has delivered an ordinary message since the reported one. Messages are ordered by `sn`, not by when an
+        // asynchronous export settles, and a failure that settles late is merged into the reported one.
+        const reject = (exporter) => {
+            if (report)
+                return false;
+            const state = getState(exporter);
+            const { success, reported } = state;
+            if (reported !== undefined && !(reported < success && success < sn))
+                return false;
+            state.reported = sn;
+            return true;
+        };
+        const errors = [];
+        for (const exporter of service.exporters.values()) {
+            try {
                 const targetLevel = exporter.levels?.[this.name] ?? exporter.levels?.default ?? this.level ?? 2 /* LoggerLevel.INFO */;
                 if (targetLevel < level)
                     continue;
                 const message = { sn, ts, type, level, name: this.name, ...this.meta, args };
-                exporter.export(message);
+                const result = exporter.export(message);
+                // a non-thenable object also settles asynchronously, which is harmless since messages are ordered by `sn`
+                if (isObject(result)) {
+                    Promise.resolve(result).then(() => resolve(exporter), (error) => {
+                        if (reject(exporter))
+                            this._report(error);
+                    });
+                }
+                else {
+                    resolve(exporter);
+                }
             }
-        };
+            catch (error) {
+                if (reject(exporter))
+                    errors.push(error);
+            }
+        }
+        for (const error of errors)
+            this._report(error);
+    }
+    _report(error) {
+        const logger = this.service('logger');
+        for (const value of expandError(error)) {
+            logger._dispatch('error', 0 /* LoggerLevel.ERROR */, [value], true);
+        }
     }
 }
 export const c16 = [6, 2, 3, 4, 5, 1];
@@ -111,6 +234,8 @@ export class LoggerService {
     ctx;
     _snMessage = 0;
     _snExporter = 0;
+    // for each exporter, the serial numbers of the latest ordinary message it delivered and of the latest failure reported
+    _states = new WeakMap();
     exporters = new Map();
     constructor(ctx) {
         const tracker = {
