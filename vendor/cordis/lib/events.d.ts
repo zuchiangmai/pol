@@ -35,7 +35,6 @@ export declare class EventsService {
     private _hooks;
     constructor(ctx: Context);
     private _resolve;
-    /** @deprecated */
     dispatch(type: string, args: any[]): ((...args: any[]) => any)[];
     parallel(...args: any[]): Promise<void>;
     emit(...args: any[]): void;

@@ -95,7 +95,6 @@ export class EventsService {
     return [thisArg, hooks, name] as const
   }
 
-  /** @deprecated */
   dispatch(type: string, args: any[]) {
     const [thisArg, hooks] = this._resolve(type, args)
     return hooks.map(hook => (...args: any[]) => {
