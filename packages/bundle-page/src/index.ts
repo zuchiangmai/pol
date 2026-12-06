@@ -5,7 +5,7 @@ export const bundle = {
   patches: [
     { op: "insert", row: { id: "ui-renderer", name: "@pol/ui/renderer" } },
     { op: "insert", row: { id: "locale", name: "@pol/locale" } },
-    { op: "insert", row: { id: "ui-theme", name: "@pol/ui-theme" } },
+    { op: "insert", row: { id: "ui-theme", name: "@pol/ui-theme", config: { default: "pol.classic" } } },
     { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
     { op: "insert", row: { id: "ui-city", name: "@pol/ui-city" } },
     { op: "insert", row: { id: "app-hall-ui", name: "@pol/app-hall/client" } },
@@ -34,7 +34,6 @@ export const bundle = {
 export const previewBundle = {
   source: "pol-preview-page",
   patches: [
-    { op: "config", id: "ui-theme", config: { default: "pol.pages" } },
     { op: "config", id: "ui-desk", config: { now: true } },
     { op: "insert", row: { id: "ui-widgets", name: "@pol/ui-widgets/client" } },
   ],
@@ -73,7 +72,7 @@ export const healthBundle = {
   patches: [
     { op: "insert", row: { id: "ui-renderer", name: "@pol/ui/renderer" } },
     { op: "insert", row: { id: "locale", name: "@pol/locale" } },
-    { op: "insert", row: { id: "ui-theme", name: "@pol/ui-theme" } },
+    { op: "insert", row: { id: "ui-theme", name: "@pol/ui-theme", config: { default: "pol.classic" } } },
     { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client", config: { standalone: true } } },
     { op: "insert", row: { id: "health-ui", name: "@pol-market/health/client" } },
   ],

@@ -58,6 +58,7 @@ const THEMES: Themes = {
     { id: "pol.classic", title: "经典" },
   ],
   chosen: "pol.pages",
+  devMode: true,
 };
 
 interface Drawn {
@@ -107,6 +108,7 @@ async function draw(
     },
     choose: (tag) => void calls.push(`choose ${tag}`),
     chooseTheme: (id) => void calls.push(`theme ${id}`),
+    setDeveloperMode: (on) => void calls.push(`devMode ${on}`),
     coverage: async () => {
       calls.push("coverage");
       return data.COVERAGE.map((c) => ({ ...c, pct: 50, domains: c.domains.map((d) => ({ ...d, pct: 50 })) }));
@@ -287,16 +289,16 @@ test("找回 that cannot reach the host says so in the sheet, which stays open",
 
 test("防止浏览器清除 asks the browser to keep the data, and says so when it does not agree", async () => {
   const agreed = await draw("data");
-  await act(async () => (agreed.box.querySelector('[role="switch"]') as HTMLElement).click());
+  await act(async () => (agreed.box.querySelector('.hl-main [role="switch"]') as HTMLElement).click());
   expect(agreed.calls).toContain("keep");
   expect(agreed.said).toEqual([]);
   await act(async () => mounted?.unmount());
   const refused = await draw("data", { keep: async () => false });
-  await act(async () => (refused.box.querySelector('[role="switch"]') as HTMLElement).click());
+  await act(async () => (refused.box.querySelector('.hl-main [role="switch"]') as HTMLElement).click());
   expect(refused.said).toEqual([["浏览器没有答应，空间不够时它可能清掉这些数据", true]]);
   await act(async () => mounted?.unmount());
   const kept = await draw("data", { kept: { persisted: true, can: true } });
-  const on = kept.box.querySelector('[role="switch"]') as HTMLButtonElement;
+  const on = kept.box.querySelector('.hl-main [role="switch"]') as HTMLButtonElement;
   expect([on.disabled, on.getAttribute("aria-checked")]).toEqual([true, "true"]);
 });
 
@@ -313,7 +315,7 @@ test("最近签过的 says each record by the name the page gives it", async () 
 
 test("a city the person lives in: its dot can be turned off, and leaving it is pressed twice", async () => {
   const { box, calls } = await draw("cities/did%3Azu%3Achiangmai");
-  await act(async () => (box.querySelector('[role="switch"]') as HTMLButtonElement).click());
+  await act(async () => (box.querySelector('.hl-main [role="switch"]') as HTMLButtonElement).click());
   const leave = (): HTMLButtonElement => [...box.querySelectorAll<HTMLButtonElement>("button.bad")].at(-1) as HTMLButtonElement;
   await act(async () => leave().click());
   expect(leave().textContent).toBe("再点一次：离开清迈");
@@ -357,7 +359,7 @@ test("a closed city has four rows only: how the person stood there, what is held
   const rows = [...box.querySelectorAll(".hl-rows li")].map((li) => li.textContent);
   expect(rows).toEqual(["你在这里居民 · 共 80 天", "本机数据1284 条 ›", "导出这座城的数据导出 ›", "从本机移除 海边村"]);
   expect(box.querySelector(".hl-cityhead")?.textContent).toContain("已于 2026年11月20日关闭");
-  expect(box.querySelector('[role="switch"]')).toBeNull();
+  expect(box.querySelector('.hl-main [role="switch"]')).toBeNull();
   expect(box.textContent).not.toContain("离开这座城");
   expect(box.querySelector(".hl-note")?.textContent).toBe("这座城已关闭。移除后，本机上这座城的数据无法再取回。");
   await act(async () => button(box, "导出 ›").click());
@@ -389,7 +391,7 @@ test("an installed app's page toggles enable, approves a waiting update, shows p
   expect(box.textContent).toContain("语音转写");
   expect(box.querySelector(".hl-app-pill.bad")?.textContent).toBe("不可用");
 
-  await act(async () => (box.querySelector('[role="switch"]') as HTMLButtonElement).click());
+  await act(async () => (box.querySelector('.hl-main [role="switch"]') as HTMLButtonElement).click());
   expect(calls).toContain("appEnable pol:echo false");
 
   await act(async () => button(box, "同意并更新到 v0.1.26").click());
@@ -470,9 +472,9 @@ test("主题 shows each theme the page is offered as a sketch of its home and it
   expect(calls).toContain("theme pol.classic");
 });
 
-test("when at most one theme is offered, 主题 is hidden from the side nav and /settings/hall/theme falls back to 身份", async () => {
-  const single: Themes = { list: [{ id: "pol.classic", title: "经典" }], chosen: "pol.classic" };
-  const { box } = await draw("theme", { themes: single });
+test("when developer mode is off or at most one theme is offered, 主题 is hidden from the side nav and /settings/hall/theme falls back to 身份", async () => {
+  const locked: Themes = { ...THEMES, devMode: false };
+  const { box, calls } = await draw("theme", { themes: locked });
   expect([...box.querySelectorAll(".hl-group > .hl-item")].map((a) => a.getAttribute("href"))).toEqual([
     "/settings/hall/cities",
     "/settings/hall/lang",
@@ -482,4 +484,8 @@ test("when at most one theme is offered, 主题 is hidden from the side nav and 
   ]);
   expect(box.querySelector(".hl-head h2")?.textContent).toBe("身份");
   expect(box.querySelector(".hl-themes")).toBeNull();
+  const toggle = box.querySelector<HTMLButtonElement>(".hl-dev button[role='switch']");
+  expect(toggle?.getAttribute("aria-checked")).toBe("false");
+  await act(async () => toggle?.click());
+  expect(calls).toContain("devMode true");
 });

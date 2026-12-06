@@ -160,21 +160,23 @@ export function apply(ctx: Context): void {
     if (!same(next, langs.getSnapshot())) langs.set(next);
   });
 
-  const themes = cell<Themes>({ list: [], chosen: "" });
+  const themes = cell<Themes>({ list: [], chosen: "", devMode: false });
   ctx.inject(["theme"], (inner) => {
     const service: ThemeService = inner.theme;
     const read = (): void => {
       const next: Themes = {
         list: service.themes().map((one) => ({ id: one.id, title: one.title(), ...(one.sketch ? { sketch: one.sketch } : {}) })),
         chosen: service.chosen(),
+        devMode: service.developerMode(),
       };
       if (!same(next, themes.getSnapshot())) themes.set(next);
     };
     read();
     inner.on("theme/themes", read);
     inner.on("theme/chosen", read);
+    inner.on("theme/dev-mode", read);
     inner.on("locale/change", read);
-    inner.effect(() => () => themes.set({ list: [], chosen: "" }), "app-hall.themes");
+    inner.effect(() => () => themes.set({ list: [], chosen: "", devMode: false }), "app-hall.themes");
   });
 
   const kept = cell<Kept | null>(null);
@@ -211,6 +213,7 @@ export function apply(ctx: Context): void {
     keep,
     choose: languages.choose,
     chooseTheme: (id) => void (ctx.get("theme") as ThemeService | undefined)?.choose(id),
+    setDeveloperMode: (on) => void (ctx.get("theme") as ThemeService | undefined)?.setDeveloperMode(on),
     coverage,
     exportPack,
     copy,

@@ -50,6 +50,7 @@ interface ThemeRow {
 export interface Themes {
   readonly list: readonly ThemeRow[];
   readonly chosen: string;
+  readonly devMode?: boolean;
 }
 
 export interface HallFace {
@@ -74,6 +75,7 @@ export interface HallFace {
   readonly uninstallApp: HallModel["uninstallApp"];
   readonly keep: () => Promise<boolean>;
   readonly chooseTheme: (id: string) => void;
+  readonly setDeveloperMode?: (on: boolean) => void;
   readonly choose: (tag: string) => void;
   readonly coverage: () => Promise<readonly LangRow[]>;
   readonly exportPack: (locale: string) => Promise<Dump | undefined>;

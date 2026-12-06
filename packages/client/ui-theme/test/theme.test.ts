@@ -242,3 +242,38 @@ test("updating default via PolLoader switches the unpicked theme in place withou
     await root.fiber.dispose();
   }
 });
+
+test("developer mode defaults to off, persists when turned on, and clears custom theme picks when turned off", async () => {
+  systemScheme(false);
+  localStorage.removeItem(theme.DEVELOPER_MODE);
+  localStorage.removeItem(theme.PICKED);
+  const root = new Context();
+  await root.use(theme, { default: "classic" });
+  try {
+    const svc = root.get("theme");
+    expect(svc?.developerMode()).toBe(false);
+    svc?.offer(offered("classic", 10));
+    svc?.offer(offered("now", 20));
+    expect(svc?.chosen()).toBe("classic");
+
+    const changes: boolean[] = [];
+    root.on("theme/dev-mode", (on) => void changes.push(on));
+    svc?.setDeveloperMode(true);
+    expect(svc?.developerMode()).toBe(true);
+    expect(localStorage.getItem(theme.DEVELOPER_MODE)).toBe("1");
+    expect(changes).toEqual([true]);
+    expect(svc?.choose("now")).toBe(true);
+    expect(svc?.chosen()).toBe("now");
+
+    svc?.setDeveloperMode(false);
+    expect(svc?.developerMode()).toBe(false);
+    expect(localStorage.getItem(theme.DEVELOPER_MODE)).toBeNull();
+    expect(localStorage.getItem(theme.PICKED)).toBeNull();
+    expect(svc?.chosen()).toBe("classic");
+    expect(changes).toEqual([true, false]);
+  } finally {
+    localStorage.removeItem(theme.DEVELOPER_MODE);
+    localStorage.removeItem(theme.PICKED);
+    await root.fiber.dispose();
+  }
+});

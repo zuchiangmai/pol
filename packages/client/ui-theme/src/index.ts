@@ -59,6 +59,10 @@ export interface ThemeService {
   chosen(): string;
   /** Picks the theme in use on this device and keeps the pick; false, and nothing changes, for one not offered. */
   choose(id: string): boolean;
+  /** Whether developer mode is enabled on this device; experimental themes are unlocked only while enabled. */
+  developerMode(): boolean;
+  /** Turns developer mode on or off on this device; turning it off clears any custom theme pick and returns to default. */
+  setDeveloperMode(on: boolean): void;
 }
 
 declare module "cordis" {
@@ -69,6 +73,7 @@ declare module "cordis" {
     "theme/change"(snapshot: ThemeSnapshot): void;
     "theme/themes"(themes: readonly Theme[]): void;
     "theme/chosen"(id: string): void;
+    "theme/dev-mode"(on: boolean): void;
   }
 }
 
@@ -83,7 +88,19 @@ export const about = {
 /** Where this device keeps the ID of the theme the person picked. */
 export const PICKED = "pol.theme";
 
-function storageOf(): Pick<Storage, "getItem" | "setItem"> | undefined {
+/** Where this device keeps whether developer mode is turned on. */
+export const DEVELOPER_MODE = "pol.dev-mode";
+
+/** Reads whether developer mode is turned on in storage. */
+export function readDeveloperMode(storage: Pick<Storage, "getItem"> | undefined): boolean {
+  try {
+    return storage?.getItem(DEVELOPER_MODE) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function storageOf(): Pick<Storage, "getItem" | "setItem" | "removeItem"> | undefined {
   try {
     return globalThis.localStorage ?? undefined;
   } catch {
@@ -149,6 +166,7 @@ export function apply(ctx: Context, config: LiveFields<ThemeConfig> = { default:
   }, "ui-theme.sprites");
 
   const storage = storageOf();
+  let devMode = readDeveloperMode(storage);
   let picked = ((): string => {
     try {
       return storage?.getItem(PICKED) ?? "";
@@ -212,6 +230,21 @@ export function apply(ctx: Context, config: LiveFields<ThemeConfig> = { default:
       } catch {}
       settle();
       return true;
+    },
+    developerMode: () => devMode,
+    setDeveloperMode: (on) => {
+      if (devMode === on) return;
+      devMode = on;
+      try {
+        if (on) storage?.setItem(DEVELOPER_MODE, "1");
+        else {
+          storage?.removeItem(DEVELOPER_MODE);
+          storage?.removeItem(PICKED);
+        }
+      } catch {}
+      if (!on) picked = "";
+      ctx.emit("theme/dev-mode", devMode);
+      settle();
     },
   } satisfies ThemeService);
 }
