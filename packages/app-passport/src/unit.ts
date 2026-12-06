@@ -7,6 +7,7 @@ import {
   parseHeld,
   SEAT_STEP_TYPES,
   type Seats,
+  seatOfDid,
   seatPathOf,
   seatsOf,
   standIn,
@@ -354,7 +355,8 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
       }
       const siteNames = new Map<string, string>();
       for (const [city, held] of siteHeldByCity) {
-        const realCards = (seats.get(city) ?? NO_SEATS).with(parseHeld(held, Cards, city)).filter((c) => c.key === "card");
+        const citySeats = seats.get(city) ?? NO_SEATS;
+        const realCards = citySeats.with(parseHeld(held, Cards, city)).filter((c) => c.key === "card");
         const archive = v02FromHeld(held, city);
         const archivedCards = archive.of(Cards);
         const byStandIn = new Map<string, string>();
@@ -362,7 +364,17 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
           if (c.body.name !== "" && !byStandIn.has(c.by)) byStandIn.set(c.by, c.body.name);
         }
         for (const c of realCards) {
-          if (c.body.name !== "") siteNames.set(`${city}\u0000${c.by}`, c.body.name);
+          if (c.body.name !== "" && seatOfDid(c.by) === undefined) {
+            siteNames.set(`${city}\u0000${c.by}`, c.body.name);
+          }
+        }
+        for (const c of realCards) {
+          if (c.body.name === "") continue;
+          if (!siteNames.has(`${city}\u0000${c.by}`)) siteNames.set(`${city}\u0000${c.by}`, c.body.name);
+          const claimedBy = citySeats.did(c.by);
+          if (claimedBy !== c.by && !siteNames.has(`${city}\u0000${claimedBy}`)) {
+            siteNames.set(`${city}\u0000${claimedBy}`, c.body.name);
+          }
         }
         for (const [stand, name] of byStandIn) {
           if (!siteNames.has(`${city}\u0000${stand}`)) siteNames.set(`${city}\u0000${stand}`, name);

@@ -23,6 +23,7 @@ import {
 import type { Held } from "./keys.ts";
 import type { IdentityConfig, MakeFailure, NameCheck } from "./model.ts";
 import type { PersonModel } from "./person.ts";
+import { recoveryText } from "./recovery.ts";
 
 export const NAME_TYPE = "garden/name";
 export const CARD_TYPE = "site/card";
@@ -62,9 +63,15 @@ export interface CreateEnv {
 
 export type MakePhase = "keys" | "directory" | "name";
 
+export interface PreparedDraft {
+  readonly did: string;
+  readonly recoveryKey: string;
+}
+
 export interface CreateModel {
   opening(adding?: boolean): Promise<string | undefined>;
   check(name: string, adding?: boolean): Promise<NameCheck>;
+  prepareDraft(name?: string): Promise<PreparedDraft>;
   make(name: string, progress?: (phase: MakePhase) => void, adding?: boolean, nickname?: string): Promise<string>;
 }
 
@@ -76,6 +83,8 @@ const isUnsavedNew = (held: Held | undefined): held is Held =>
 interface PendingGenesis {
   readonly secret: Uint8Array;
   readonly rotationSecret: Uint8Array;
+  readonly handle?: string | undefined;
+  readonly genesis?: { readonly did: string; readonly op: Awaited<ReturnType<typeof createGenesis>>["op"] } | undefined;
 }
 
 export function createModel(env: CreateEnv): CreateModel {
@@ -189,6 +198,38 @@ export function createModel(env: CreateEnv): CreateModel {
       return holder !== undefined && holder !== unnamed?.did ? "taken" : "free";
     },
 
+    async prepareDraft(name) {
+      const existing = await env.load();
+      if (isUnsavedNew(existing) && existing.rotation) {
+        return { did: existing.did, recoveryKey: recoveryText(existing.rotation) };
+      }
+      const { dev } = env.config;
+      const handle = name && SITE_NAME.test(name) ? name : undefined;
+      if (!pendingGenesis || (dev && pendingGenesis.handle !== handle)) {
+        const secret = pendingGenesis?.secret ?? randomSecretKey();
+        const rotationSecret = pendingGenesis?.rotationSecret ?? randomRotationSecret("p256");
+        const genesis = await createGenesis({
+          rotation: rotationKey("p256", rotationSecret),
+          zuKeys: [toMultikey(publicKeyOf(secret))],
+          handles: dev && handle ? [`${handle}.localhost`] : [],
+        });
+        pendingGenesis = { secret, rotationSecret, handle, genesis };
+      } else if (!pendingGenesis.genesis) {
+        const genesis = await createGenesis({
+          rotation: rotationKey("p256", pendingGenesis.rotationSecret),
+          zuKeys: [toMultikey(publicKeyOf(pendingGenesis.secret))],
+          handles: dev && handle ? [`${handle}.localhost`] : [],
+        });
+        pendingGenesis = { ...pendingGenesis, handle, genesis };
+      }
+      const readyGenesis = pendingGenesis.genesis;
+      if (!readyGenesis) throw new Error("genesis unavailable");
+      return {
+        did: readyGenesis.did,
+        recoveryKey: recoveryText({ curve: "p256", secret: pendingGenesis.rotationSecret }),
+      };
+    },
+
     async make(name, progress, adding = false, nickname) {
       const { directory, dev, host } = env.config;
       const nick = cleanNickname(nickname);
@@ -204,11 +245,14 @@ export function createModel(env: CreateEnv): CreateModel {
           };
           const { secret, rotationSecret } = pendingGenesis;
           const devHandle = `${name}.localhost`;
-          const { did, op } = await createGenesis({
-            rotation: rotationKey("p256", rotationSecret),
-            zuKeys: [toMultikey(publicKeyOf(secret))],
-            handles: dev ? [devHandle] : [],
-          });
+          const reuse = pendingGenesis.genesis && (!dev || pendingGenesis.handle === name) ? pendingGenesis.genesis : undefined;
+          const { did, op } =
+            reuse ??
+            (await createGenesis({
+              rotation: rotationKey("p256", rotationSecret),
+              zuKeys: [toMultikey(publicKeyOf(secret))],
+              handles: dev ? [devHandle] : [],
+            }));
           progress?.("directory");
           await submitOperation(directory, did, op, env.fetch);
           if (dev) {

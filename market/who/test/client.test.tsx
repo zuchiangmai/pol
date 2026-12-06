@@ -109,3 +109,26 @@ test("who lists associated visitors, filters them, and shows visitor actions", a
   await vi.waitFor(() => expect(frame.box.querySelector(".who-person")?.textContent).toContain("@lye"));
   expect(frame.box.querySelector(".who-acts")?.textContent).toContain("下架花园");
 });
+
+test("issuing or opening a reserved visa link shows the invitation sheet and previews the invitation route", async () => {
+  const base = modelOf(BOARD);
+  const model: WhoModel = {
+    ...base.model,
+    codeOf: async (cid) => `${cid}.abcdef`,
+  };
+  const { frame } = await up(model);
+  frame.open("who", encodeURIComponent("visa:bafyseat"));
+  await vi.waitFor(() => expect(frame.box.querySelector(".who-person h2")?.textContent).toBe("@lin"));
+
+  const linkBtn = [...frame.box.querySelectorAll<HTMLButtonElement>(".who-acts button")].find((b) => b.textContent?.includes("链接"));
+  expect(linkBtn).toBeDefined();
+  linkBtn?.click();
+
+  await vi.waitFor(() => expect(document.body.querySelector(".who-url")?.textContent).toContain("#bafyseat.abcdef"));
+  expect(document.body.textContent).toContain("专属邀请函");
+
+  const previewBtn = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("预览邀请函"));
+  expect(previewBtn).toBeDefined();
+  previewBtn?.click();
+  await vi.waitFor(() => expect(location.pathname).toContain("/join/"));
+});

@@ -1,7 +1,7 @@
 import { domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import type { PassportProps } from "../src/client/booklet.tsx";
-import type { Booklet, Took, VisaPage, Wanted } from "../src/model.ts";
+import type { Booklet, HeldVisaInvite, Took, VisaPage, Wanted } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 
 export interface Shape {
@@ -11,6 +11,7 @@ export interface Shape {
   readonly took?: Took;
   readonly wide?: boolean;
   readonly wanted?: Wanted | null;
+  readonly held?: HeldVisaInvite | null;
 }
 
 const t = domain("pol-passport");
@@ -21,7 +22,7 @@ const words = {
 };
 
 export function props(
-  { cities = data.CITIES, guest = false, name = data.HOLDER.name, took, wide = false, wanted = null }: Shape,
+  { cities = data.CITIES, guest = false, name = data.HOLDER.name, took, wide = false, wanted = null, held = null }: Shape,
   over: Partial<PassportProps> = {},
 ): PassportProps {
   const booklet: Booklet = {
@@ -31,9 +32,11 @@ export function props(
   };
   return {
     ...standardKit(),
+    renderSlot: (() => null) as PassportProps["renderSlot"],
     sub: "",
     useBooklet: hookOf(booklet),
     useWanted: hookOf(wanted),
+    useHeld: hookOf(held),
     words,
     code: async () => data.CODE,
     claim: async () => {},
