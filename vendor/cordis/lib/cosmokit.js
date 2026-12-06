@@ -52,6 +52,10 @@ export function hyphenate(source) {
 // deepseek-ai/deepseek-harness (dsh-v0.2.3-alpha.4, packages/cosmokit/src/volatile.ts & types.ts).
 // pol patch (Volatile configuration, README.md).
 const kVolatileWrite = Symbol.for('cosmokit.volatile.write');
+function isPlainRecord(value) {
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+}
 function snapshot(value, ancestors = new Set()) {
     if (typeof value === 'function')
         throw new TypeError('volatile config cannot contain functions');
@@ -63,18 +67,14 @@ function snapshot(value, ancestors = new Set()) {
     try {
         if (Array.isArray(value))
             return Object.freeze(value.map(item => snapshot(item, ancestors)));
-        if (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) {
+        if (!isPlainRecord(value))
             throw new TypeError('volatile config objects must be plain objects or arrays');
-        }
-        return Object.freeze(Object.fromEntries(Object.entries(value).map(([key, item]) => [key, snapshot(item, ancestors)])));
+        return Object.freeze(Object.fromEntries(Object.entries(value).map(([k, v]) => [k, snapshot(v, ancestors)])));
     }
     finally {
         ancestors.delete(value);
     }
 }
-/**
- * Create a detached reference containing an immutable copy of the supplied data.
- */
 export function createVolatile(value) {
     let current = snapshot(value);
     return Object.freeze({
@@ -82,102 +82,78 @@ export function createVolatile(value) {
         [kVolatileWrite]: (next) => { current = next; },
     });
 }
-/**
- * Identify volatile references across module copies via the shared global symbol.
- */
 export function isVolatile(value) {
     return typeof value === 'object' && value !== null && kVolatileWrite in value;
 }
-/**
- * Collect config references without descending into their snapshots or opaque objects.
- */
 export function volatileEntries(value) {
     const ancestors = new Set();
-    function visit(current, path) {
-        if (isVolatile(current))
-            return [{ path, ref: current }];
-        if (!current || typeof current !== 'object' || ancestors.has(current))
+    const visit = (cur, path) => {
+        if (isVolatile(cur))
+            return [{ path, ref: cur }];
+        if (!cur || typeof cur !== 'object' || ancestors.has(cur))
             return [];
-        if (!Array.isArray(current) && Object.getPrototypeOf(current) !== Object.prototype && Object.getPrototypeOf(current) !== null)
+        if (!Array.isArray(cur) && !isPlainRecord(cur))
             return [];
-        ancestors.add(current);
+        ancestors.add(cur);
         try {
-            return Object.entries(current).flatMap(([key, child]) => visit(child, [...path, key]));
+            return Object.entries(cur).flatMap(([k, child]) => visit(child, [...path, k]));
         }
         finally {
-            ancestors.delete(current);
+            ancestors.delete(cur);
         }
-    }
+    };
     return visit(value, []);
 }
-/**
- * Commit an already validated immutable snapshot from another reference.
- */
 export function updateVolatile(target, source) {
     ;
     target[kVolatileWrite](source.get());
 }
-function is(type, value) {
-    if (arguments.length === 1)
-        return (value2) => is(type, value2);
-    return (type in globalThis && value instanceof globalThis[type]) || Object.prototype.toString.call(value).slice(8, -1) === type;
-}
-function isArrayBufferLike(value) {
-    return is('ArrayBuffer', value) || is('SharedArrayBuffer', value);
-}
-function isPlainRecord(value) {
-    const proto = Object.getPrototypeOf(value);
-    return proto === Object.prototype || proto === null;
-}
+const tagOf = (v) => Object.prototype.toString.call(v).slice(8, -1);
+const isDate = (v) => v instanceof Date || tagOf(v) === 'Date';
+const isRegExp = (v) => v instanceof RegExp || tagOf(v) === 'RegExp';
+const isUrl = (v) => v instanceof URL || tagOf(v) === 'URL';
+const isBuf = (v) => {
+    const t = tagOf(v);
+    return t === 'ArrayBuffer' || t === 'SharedArrayBuffer';
+};
 export function deepEqual(a, b, strict) {
-    return _deepEqual(a, b, strict, new Set(), new Set());
+    return _eq(a, b, strict, new Set(), new Set());
 }
-function _deepEqual(a, b, strict, seenA, seenB) {
+function _eq(a, b, strict, seenA, seenB) {
     if (a === b)
         return true;
     if (!strict && isNullable(a) && isNullable(b))
         return true;
-    if (typeof a !== typeof b)
-        return false;
-    if (typeof a !== 'object')
-        return false;
-    if (!a || !b)
+    if (typeof a !== typeof b || typeof a !== 'object' || !a || !b)
         return false;
     if (seenA.has(a) || seenB.has(b))
         return false;
-    function check(test, then) {
-        return test(a) ? (test(b) ? then(a, b) : false) : test(b) ? false : void 0;
-    }
+    const pair = (test, cmp) => test(a) ? (test(b) ? cmp(a, b) : false) : test(b) ? false : undefined;
     seenA.add(a);
     seenB.add(b);
     try {
-        return (check(isVolatile, () => true) ??
-            check(Array.isArray, (a2, b2) => {
-                if (a2.length !== b2.length)
+        return (pair(isVolatile, () => true) ??
+            pair(Array.isArray, (x, y) => {
+                if (x.length !== y.length)
                     return false;
-                for (let i = 0; i < a2.length; i++) {
-                    if (!_deepEqual(a2[i], b2[i], strict, seenA, seenB))
+                for (let i = 0; i < x.length; i++)
+                    if (!_eq(x[i], y[i], strict, seenA, seenB))
                         return false;
-                }
                 return true;
             }) ??
-            check(is('Date'), (a2, b2) => a2.valueOf() === b2.valueOf()) ??
-            check(is('RegExp'), (a2, b2) => a2.source === b2.source && a2.flags === b2.flags) ??
-            check(is('URL'), (a2, b2) => a2.href === b2.href) ??
-            check(isArrayBufferLike, (a2, b2) => {
-                if (a2.byteLength !== b2.byteLength)
+            pair(isDate, (x, y) => x.valueOf() === y.valueOf()) ??
+            pair(isRegExp, (x, y) => x.source === y.source && x.flags === y.flags) ??
+            pair(isUrl, (x, y) => x.href === y.href) ??
+            pair(isBuf, (x, y) => {
+                if (x.byteLength !== y.byteLength)
                     return false;
-                const viewA = new Uint8Array(a2);
-                const viewB = new Uint8Array(b2);
-                for (let i = 0; i < viewA.length; i++) {
-                    if (viewA[i] !== viewB[i])
+                const va = new Uint8Array(x), vb = new Uint8Array(y);
+                for (let i = 0; i < va.length; i++)
+                    if (va[i] !== vb[i])
                         return false;
-                }
                 return true;
             }) ??
-            ((isPlainRecord(a) && isPlainRecord(b))
-                ? Object.keys({ ...a, ...b }).every((key) => _deepEqual(a[key], b[key], strict, seenA, seenB))
-                : false));
+            (isPlainRecord(a) && isPlainRecord(b) && Object.keys({ ...a, ...b }).every(k => _eq(a[k], b[k], strict, seenA, seenB))));
     }
     finally {
         seenA.delete(a);

@@ -27,6 +27,7 @@ export interface ConfigNodeMeta {
 }
 
 const kConfigMeta = Symbol.for("pol.config.meta");
+const FIXED_PATH_ERR = "volatile field is only allowed at fixed object paths";
 
 function getMeta(target: object): ConfigNodeMeta | undefined {
   return Reflect.get(target, kConfigMeta) as ConfigNodeMeta | undefined;
@@ -79,7 +80,7 @@ export function fields<T extends object>(shape: { [K in keyof T]-?: Field<T[K]> 
       try {
         const value = child((raw as Record<string, unknown>)[key]);
         if (!getMeta(child) && volatileEntries(value).length > 0) {
-          issues.push({ message: "volatile field is only allowed at fixed object paths", path: [key] });
+          issues.push({ message: FIXED_PATH_ERR, path: [key] });
           continue;
         }
         if (value !== undefined) out[key] = value;
@@ -143,16 +144,14 @@ export const field = {
   },
 
   list<T>(item: Field<T>, fallback?: readonly T[]): Field<T[]> {
-    if (getMeta(item)?.hasVolatile) throw new ConfigIssue("volatile field is only allowed at fixed object paths");
+    if (getMeta(item)?.hasVolatile) throw new ConfigIssue(FIXED_PATH_ERR);
     return (value) => {
       const v = required(value, fallback);
       if (!Array.isArray(v)) throw new ConfigIssue("must be a list");
       return v.map((raw, i) => {
         try {
           const parsed = item(raw);
-          if (volatileEntries(parsed).length > 0) {
-            throw new ConfigIssue("volatile field is only allowed at fixed object paths");
-          }
+          if (volatileEntries(parsed).length > 0) throw new ConfigIssue(FIXED_PATH_ERR);
           return parsed;
         } catch (err) {
           if (!(err instanceof ConfigIssue)) throw err;
