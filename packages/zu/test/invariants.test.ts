@@ -1,0 +1,465 @@
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import {
+  base32Decode,
+  base32Encode,
+  base58Decode,
+  base58Encode,
+  base64Decode,
+  base64Encode,
+  base64urlDecode,
+  base64urlEncode,
+} from "../src/base.ts";
+import { decodeVarint, encodeVarint, readCar, writeCar } from "../src/car.ts";
+import {
+  bodyCid,
+  Cid,
+  type ClEntry,
+  compactAntichain,
+  createVaultKeyring,
+  DecodeError,
+  DRISL,
+  decode,
+  decodeVaultKeyring,
+  encode,
+  encodeVaultKeyring,
+  followedBy,
+  formatZuUri,
+  type Held,
+  mergeClEntry,
+  mergeVaultKeyring,
+  Negentropy,
+  NegentropyError,
+  NegentropyIndex,
+  type NegentropyItem,
+  NegentropyStorage,
+  nextAt,
+  normalizeVv,
+  padCellPlain,
+  parseZuUri,
+  RAW,
+  randomSecretKey,
+  recordCid,
+  resolvePath,
+  rotateVaultKeyring,
+  secretKeySigner,
+  signRecord,
+  toHex,
+  unpadCellPlain,
+  type Value,
+  type VaultKeyring,
+  vvOrder,
+  type ZuUri,
+} from "../src/index.ts";
+import { fromJson, toJson } from "../src/json.ts";
+
+const hexOf = (value: Value): string => toHex(encode(value));
+
+function ownMap(entries: readonly (readonly [string, Value])[]): Value {
+  const out: Record<string, Value> = {};
+  for (const [key, value] of entries) Object.defineProperty(out, key, { value, enumerable: true, writable: true, configurable: true });
+  return out;
+}
+
+const arbCid = fc.tuple(fc.constantFrom(DRISL, RAW), fc.uint8Array({ maxLength: 8 })).map(([codec, bytes]) => Cid.of(codec, bytes));
+
+const arbKey = fc.oneof(
+  fc.string({ maxLength: 6, unit: "grapheme" }),
+  fc.constantFrom("__proto__", "constructor", "toString", "$type", ""),
+);
+
+const arbValue: fc.Arbitrary<Value> = fc.letrec<{ v: Value }>((tie) => ({
+  v: fc.oneof(
+    { depthSize: "small" },
+    fc.constant(null),
+    fc.boolean(),
+    fc.maxSafeInteger(),
+    fc.bigInt({ min: -(2n ** 63n), max: 2n ** 63n - 1n }),
+    fc.string({ maxLength: 8, unit: "grapheme" }),
+    fc.uint8Array({ maxLength: 8 }),
+    arbCid,
+    fc.array(tie("v"), { maxLength: 4 }),
+    fc.array(fc.tuple(arbKey, tie("v")), { maxLength: 4 }).map(ownMap),
+  ),
+})).v;
+
+describe("DRISL has exactly one spelling for every value", () => {
+  it("decoding what was encoded and encoding it again gives the same bytes", () => {
+    fc.assert(
+      fc.property(arbValue, (value) => {
+        const bytes = encode(value);
+        const back = decode(bytes);
+        expect(hexOf(back)).toBe(toHex(bytes));
+        expect(decode(encode(back))).toEqual(back);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it("any bytes either are refused with DecodeError or are the one spelling of what they decode to", () => {
+    fc.assert(
+      fc.property(fc.uint8Array({ maxLength: 40 }), (bytes) => {
+        let value: Value;
+        try {
+          value = decode(bytes);
+        } catch (err) {
+          expect(err).toBeInstanceOf(DecodeError);
+          return;
+        }
+        expect(hexOf(value)).toBe(toHex(bytes));
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it("changing one byte of an encoding is refused or is the one spelling of another value", () => {
+    fc.assert(
+      fc.property(arbValue, fc.nat(), fc.nat(255), (value, at, byte) => {
+        const changed = encode(value).slice();
+        changed[at % changed.length] = byte;
+        let back: Value;
+        try {
+          back = decode(changed);
+        } catch (err) {
+          expect(err).toBeInstanceOf(DecodeError);
+          return;
+        }
+        expect(hexOf(back)).toBe(toHex(changed));
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it("a value without a $link or $bytes key keeps its CID through JSON", () => {
+    const plain = (value: Value): boolean => {
+      if (typeof value === "bigint") return false;
+      if (Array.isArray(value)) return value.every(plain);
+      if (value === null || typeof value !== "object" || value instanceof Uint8Array || Cid.isCid(value)) return true;
+      return !("$link" in value) && !("$bytes" in value) && Object.values(value).every(plain);
+    };
+    fc.assert(
+      fc.property(arbValue.map((value) => decode(encode(value))).filter(plain), (value) => {
+        expect(hexOf(fromJson(JSON.parse(JSON.stringify(toJson(value)))))).toBe(hexOf(value));
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
+
+describe("the text codecs are bijections", () => {
+  it("every codec gives the bytes back, and a string that decodes is the one its bytes encode to", () => {
+    fc.assert(
+      fc.property(fc.uint8Array({ maxLength: 40 }), fc.string({ maxLength: 12 }), (bytes, text) => {
+        expect(base32Decode(base32Encode(bytes))).toEqual(bytes);
+        expect(base58Decode(base58Encode(bytes))).toEqual(bytes);
+        expect(base64Decode(base64Encode(bytes))).toEqual(bytes);
+        expect(base64urlDecode(base64urlEncode(bytes))).toEqual(bytes);
+        const strict = [
+          [base32Decode, base32Encode],
+          [base58Decode, base58Encode],
+          [base64urlDecode, base64urlEncode],
+        ] as const;
+        for (const [fromText, toText] of strict) {
+          let decoded: Uint8Array;
+          try {
+            decoded = fromText(text);
+          } catch {
+            continue;
+          }
+          expect(toText(decoded)).toBe(text);
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it("a varint gives its number back and only its shortest form is read", () => {
+    fc.assert(
+      fc.property(fc.maxSafeNat(), fc.uint8Array({ minLength: 1, maxLength: 10 }), (n, bytes) => {
+        expect(decodeVarint(encodeVarint(n), 0).value).toBe(n);
+        let read: { readonly value: number; readonly next: number };
+        try {
+          read = decodeVarint(bytes, 0);
+        } catch {
+          return;
+        }
+        expect(toHex(encodeVarint(read.value))).toBe(toHex(bytes.subarray(0, read.next)));
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it("a zu:// URI that is read is written back letter for letter", () => {
+    const arbUri = fc.oneof(
+      fc.string({ maxLength: 30 }),
+      fc
+        .tuple(
+          fc.constantFrom("did:web:a.example", "a.example", "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa", "A.example", ""),
+          fc.constantFrom("", "/pol/note", "/pol", "/Pol/note", "/pol/note/"),
+          fc.constantFrom("", "/k", "/..", "/a~b", "/a b"),
+        )
+        .map(([authority, type, key]) => `zu://${authority}${type}${key}`),
+    );
+    fc.assert(
+      fc.property(arbUri, (text) => {
+        let uri: ZuUri;
+        try {
+          uri = parseZuUri(text);
+        } catch {
+          return;
+        }
+        expect(formatZuUri(uri)).toBe(text);
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
+
+describe("a CAR archive holds what was written", () => {
+  it("blocks of raw bytes and of DRISL values are read back in order with their CIDs", () => {
+    const arbBlock = fc.oneof(
+      fc.uint8Array({ maxLength: 12 }).map((bytes) => ({ cid: Cid.of(RAW, bytes), bytes })),
+      arbValue.map((value) => ({ cid: Cid.of(DRISL, encode(value)), bytes: encode(value) })),
+    );
+    fc.assert(
+      fc.property(fc.array(arbCid, { maxLength: 3 }), fc.array(arbBlock, { maxLength: 5 }), (roots, blocks) => {
+        const back = readCar(writeCar(roots, blocks));
+        expect(back.roots.map(String)).toEqual(roots.map(String));
+        expect(back.blocks.map((b) => [b.cid.toString(), toHex(b.bytes)])).toEqual(blocks.map((b) => [b.cid.toString(), toHex(b.bytes)]));
+      }),
+      { numRuns: 100 },
+    );
+  });
+});
+
+describe("time and causal order", () => {
+  it("nextAt is not before the clock and is after every record it follows", () => {
+    fc.assert(
+      fc.property(
+        fc.maxSafeNat(),
+        fc.array(fc.maxSafeNat(), { maxLength: 4 }),
+        fc.option(fc.maxSafeNat(), { nil: undefined }),
+        (now, prevAts, lastSigned) => {
+          let at: number;
+          try {
+            at = nextAt(now, prevAts, lastSigned);
+          } catch (err) {
+            expect((err as Error).message).toContain("2^53");
+            expect(Math.max(now, ...prevAts, lastSigned ?? 0)).toBe(Number.MAX_SAFE_INTEGER);
+            return;
+          }
+          expect(at).toBe(Math.max(now, ...prevAts.map((p) => p + 1), lastSigned === undefined ? 0 : lastSigned + 1));
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it("compactAntichain keeps the same maximal vectors whatever order they come in, and each input is at or below one kept", () => {
+    const arbVvs = fc.array(fc.record({ a: fc.nat(3), b: fc.nat(3), c: fc.nat(3) }), { maxLength: 8 });
+    fc.assert(
+      fc.property(
+        arbVvs.chain((list) => fc.tuple(fc.constant(list), fc.shuffledSubarray(list, { minLength: list.length }))),
+        ([list, shuffled]) => {
+          const kept = compactAntichain(list.map(normalizeVv), (vv) => vv);
+          const keptShuffled = compactAntichain(shuffled.map(normalizeVv), (vv) => vv);
+          const asSet = (vvs: readonly object[]): string[] => [...new Set(vvs.map((vv) => JSON.stringify(vv)))].sort();
+          expect(asSet(kept)).toEqual(asSet(keptShuffled));
+          for (const a of kept) for (const b of kept) if (a !== b) expect(vvOrder(a, b)).toBe("concurrent");
+          for (const vv of list) expect(kept.some((k) => ["equal", "dominates"].includes(vvOrder(k, normalizeVv(vv))))).toBe(true);
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it("mergeClEntry is commutative, associative and idempotent when at, by or v are absent", () => {
+    const arbEntry: fc.Arbitrary<ClEntry<string>> = fc
+      .tuple(
+        fc.integer({ min: 0, max: 6 }),
+        fc.option(fc.string({ maxLength: 3 }), { nil: undefined }),
+        fc.option(fc.integer({ min: 0, max: 5 }), { nil: undefined }),
+        fc.option(fc.constantFrom("a", "b", ""), { nil: undefined }),
+      )
+      .map(([n, v, at, by]) => {
+        const entry: ClEntry<string> = { n };
+        if (n % 2 === 0) return entry;
+        return { ...entry, ...(v === undefined ? {} : { v }), ...(at === undefined ? {} : { at }), ...(by === undefined ? {} : { by }) };
+      });
+    fc.assert(
+      fc.property(arbEntry, arbEntry, arbEntry, (a, b, c) => {
+        expect(hexOf(mergeClEntry(a, b))).toBe(hexOf(mergeClEntry(b, a)));
+        expect(hexOf(mergeClEntry(mergeClEntry(a, b), c))).toBe(hexOf(mergeClEntry(a, mergeClEntry(b, c))));
+        expect(hexOf(mergeClEntry(a, a))).toBe(hexOf(a));
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it("a cell's padding hides its length within one block and comes off again", () => {
+    fc.assert(
+      fc.property(fc.uint8Array({ maxLength: 3000 }), fc.integer({ min: 8, max: 2048 }), (plain, block) => {
+        const padded = padCellPlain(plain, block);
+        expect(padded.length % block).toBe(0);
+        expect(padded.length).toBeGreaterThanOrEqual(plain.length + 4);
+        expect(padded.length).toBeLessThan(plain.length + 4 + block);
+        expect(unpadCellPlain(padded)).toEqual(plain);
+      }),
+      { numRuns: 100 },
+    );
+  });
+});
+
+describe("which record a path refers to", () => {
+  const signer = secretKeySigner(randomSecretKey());
+
+  it("does not depend on the order records are held in, and the current records are exactly those no other at the path follows", async () => {
+    const arbSpecs = fc.array(fc.tuple(fc.nat(6), fc.array(fc.nat(7), { maxLength: 3 }), fc.boolean(), fc.boolean()), {
+      minLength: 1,
+      maxLength: 8,
+    });
+    await fc.assert(
+      fc.asyncProperty(arbSpecs, fc.array(fc.nat(1000), { minLength: 8, maxLength: 8 }), async (specs, ranks) => {
+        const made: Held[] = [];
+        for (const [at, prevIdx, removed, elsewhere] of specs) {
+          const prev = [...new Set(prevIdx.filter((i) => i < made.length))].map((i) => (made[i] as Held).cid);
+          const header = await signRecord(
+            {
+              by: "did:web:alice.example",
+              type: "pol/note",
+              key: elsewhere ? "other" : "k",
+              at: 1000 + at + made.length * 10,
+              prev,
+              body: removed ? null : bodyCid({ n: made.length }),
+            },
+            signer,
+          );
+          made.push({ cid: recordCid(header), header });
+        }
+        const byId = new Map(made.map((held) => [held.cid.toString(), held.header]));
+        const lookup = (id: string) => byId.get(id);
+        const atPath = made.filter((held) => held.header.key === "k");
+        const shuffled = atPath
+          .map((held, i) => [ranks[i] ?? 0, held] as const)
+          .sort((a, b) => a[0] - b[0])
+          .map(([, held]) => held);
+        const ids = (list: readonly Held[]): string[] => list.map((held) => held.cid.toString());
+
+        const one = resolvePath(atPath, lookup);
+        const other = resolvePath(shuffled, lookup);
+        expect(new Set(ids(other.current))).toEqual(new Set(ids(one.current)));
+        if (atPath.length > 1) expect(ids(other.current)).toEqual(ids(one.current));
+        expect(other.refersTo?.cid.toString()).toBe(one.refersTo?.cid.toString());
+
+        const followed = new Set<string>();
+        for (const held of atPath) for (const id of followedBy(held.header, lookup)) followed.add(id);
+        expect(new Set(ids(one.current))).toEqual(new Set(ids(atPath).filter((id) => !followed.has(id))));
+      }),
+      { numRuns: 60 },
+    );
+  });
+});
+
+describe("comparing two sets of records", () => {
+  const STAMPS = [0, 1, 2, 3, 2 ** 40, Number.MAX_SAFE_INTEGER];
+  const arbId = fc
+    .tuple(fc.constantFrom(0, 1, 2, 255), fc.constantFrom(0, 1, 255), fc.nat(3), fc.constantFrom(0, 30, 31))
+    .map(([first, second, flip, at]) => {
+      const id = new Uint8Array(32);
+      id[0] = first;
+      id[1] = second;
+      id[at] = (id[at] ?? 0) ^ flip;
+      return id;
+    });
+  const arbItem: fc.Arbitrary<NegentropyItem> = arbId.map((id) => ({
+    timestamp: STAMPS[((id[0] ?? 0) + (id[30] ?? 0) + (id[31] ?? 0)) % STAMPS.length] as number,
+    id,
+  }));
+
+  function compare(client: NegentropyItem[], server: NegentropyItem[], grows: boolean, clientLimit: number, serverLimit: number) {
+    const view = (items: NegentropyItem[]) => (grows ? NegentropyIndex.of(items) : NegentropyStorage.of(items));
+    const mine = new Negentropy(view(client), clientLimit);
+    const theirs = view(server);
+    const have = new Set<string>();
+    const need = new Set<string>();
+    let rounds = 0;
+    let message: Uint8Array | null = mine.initiate();
+    while (message !== null) {
+      rounds++;
+      expect(rounds).toBeLessThan(200);
+      const step = mine.reconcile(new Negentropy(theirs, serverLimit).respond(message));
+      for (const id of step.have) have.add(toHex(id));
+      for (const id of step.need) need.add(toHex(id));
+      message = step.output;
+    }
+    return { have, need };
+  }
+
+  it("ends, and finds exactly what each side lacks, with shared prefixes, equal timestamps and frame limits", () => {
+    fc.assert(
+      fc.property(
+        fc.array(arbItem, { maxLength: 60 }),
+        fc.array(arbItem, { maxLength: 60 }),
+        fc.boolean(),
+        fc.constantFrom(0, 4096),
+        fc.constantFrom(0, 4096),
+        (client, server, grows, clientLimit, serverLimit) => {
+          const mine = new Set(client.map((item) => toHex(item.id)));
+          const theirs = new Set(server.map((item) => toHex(item.id)));
+          const found = compare(client, server, grows, clientLimit, serverLimit);
+          expect(found.have).toEqual(new Set([...mine].filter((id) => !theirs.has(id))));
+          expect(found.need).toEqual(new Set([...theirs].filter((id) => !mine.has(id))));
+        },
+      ),
+      { numRuns: 150 },
+    );
+  });
+
+  it("answers arbitrary bytes with NegentropyError and nothing else", () => {
+    fc.assert(
+      fc.property(fc.uint8Array({ maxLength: 60 }), fc.boolean(), fc.array(arbItem, { maxLength: 10 }), (bytes, versioned, items) => {
+        const message = bytes.slice();
+        if (versioned && message.length > 0) message[0] = 0x61;
+        try {
+          new Negentropy(NegentropyStorage.of(items)).respond(message);
+        } catch (err) {
+          expect(err).toBeInstanceOf(NegentropyError);
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
+
+describe("the vault keyring", () => {
+  const arbSecret = fc.uint8Array({ minLength: 32, maxLength: 32 });
+
+  it("is read back as it was written, and written back to the same bytes", () => {
+    fc.assert(
+      fc.property(arbSecret, fc.array(arbSecret, { maxLength: 4 }), (root, rotations) => {
+        let ring = createVaultKeyring(root);
+        for (const secret of rotations) ring = rotateVaultKeyring(ring, secret);
+        const bytes = encodeVaultKeyring(ring);
+        const back = decodeVaultKeyring(bytes);
+        expect(back).toEqual(ring);
+        expect(toHex(encodeVaultKeyring(back as VaultKeyring))).toBe(toHex(bytes));
+      }),
+      { numRuns: 100 },
+    );
+  });
+
+  it("merges only forward: a later generation brings every earlier key along, and an earlier or equal one is refused", () => {
+    fc.assert(
+      fc.property(arbSecret, fc.array(arbSecret, { minLength: 1, maxLength: 4 }), fc.nat(3), (root, rotations, cut) => {
+        const rings = [createVaultKeyring(root)];
+        for (const secret of rotations) rings.push(rotateVaultKeyring(rings.at(-1) as VaultKeyring, secret));
+        const older = rings[Math.min(cut, rings.length - 2)] as VaultKeyring;
+        const newer = rings.at(-1) as VaultKeyring;
+        expect(mergeVaultKeyring(older, newer)).toEqual(newer);
+        expect(mergeVaultKeyring(newer, older)).toBeUndefined();
+        expect(mergeVaultKeyring(newer, newer)).toBeUndefined();
+      }),
+      { numRuns: 100 },
+    );
+  });
+});
