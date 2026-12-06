@@ -605,10 +605,15 @@ test("a dated report whose every result matches an indicator is saved straight i
   };
   const { box, went, deps, draw } = await open(`chat/${SID}`, seed);
   await act(async () => button(box, "保存到我的记录")?.click());
-  await until(() => !!box.querySelector(".h-settled"));
+  await until(() => !!box.querySelector(".h-saved"));
   expect(went).not.toContain("health/review");
-  expect(box.querySelector(".h-settled")?.textContent).toContain("已保存 2 项到你的记录");
-  expect(box.querySelector(".h-settled button")).toBeNull();
+  const card = box.querySelector(".h-saved");
+  expect(card?.textContent).toContain("已存进你的记录");
+  expect(card?.textContent).toContain("看板化验最近上传的化验单");
+  expect(card?.textContent).toContain("已保存 2 项到你的记录");
+  expect([...(card?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual(["查看这份报告"]);
+  await act(async () => button(box, "查看这份报告")?.click());
+  expect(went.at(-1)).toMatch(/^health\/sources\/ocr\/\d+$/);
   expect(await deps.db.rpc.reviews()).toEqual([]);
   await draw("");
   await tick();
@@ -686,7 +691,7 @@ test("saving a file already kept from another card says so, without opening an e
   await act(async () => button(box, "保存到我的记录")?.click());
   await tick(10);
   expect(went).not.toContain("health/review");
-  expect([...box.querySelectorAll(".h-settled")].map((x) => x.textContent)).toEqual([
+  expect([...box.querySelectorAll(".h-saved")].map((x) => x.textContent)).toEqual([
     expect.stringContaining("已保存 1 项到你的记录"),
     expect.stringContaining("之前已经存进你的记录了"),
   ]);
@@ -712,7 +717,7 @@ test("saving a report opens the review page, and home shows it waiting without a
   await act(async () => button(box, "保存到我的记录")?.click());
   await tick(10);
   expect(went.at(-1)).toBe("health/review");
-  expect(box.querySelector(".h-settled")?.textContent).toContain("已放进待确认");
+  expect(box.querySelector(".h-saved")?.textContent).toContain("已放进待确认");
   await draw("");
   await tick();
   expect(box.textContent).toContain("1 份待确认");

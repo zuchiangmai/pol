@@ -29,6 +29,7 @@ import { publicUrl } from "./lib/site.ts";
 import { type LinkFlow, linkFlow } from "./link-flow.ts";
 import { createLinkLog, type Listed } from "./link-log.ts";
 import { createProfile, type ProfileStore } from "./profile.ts";
+import { type ReportTerms, reportTerms } from "./report-terms.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
 import { spaceScratch } from "./scratch.ts";
 import { createSecaSelf, type SecaSelf } from "./seca-self-flow.ts";
@@ -109,6 +110,8 @@ export interface Deps {
   leave(url: string): void;
   /** 复制文字，成功返回 true */
   copy(text: string): Promise<boolean>;
+  /** The international names of a report's rows, for the report card in chat */
+  reportTerms: ReportTerms;
   /** 个人资料：出生年月、性别（个人档案里改），种族（只在 seca 页问）（profile.ts） */
   profile: ProfileStore;
   /** pol: what LAN sync keeps on this device: its id, the sync state, the stamped settings (sync-store.ts) */
@@ -398,6 +401,7 @@ export function createDeps(
     },
     leave: (url) => location.assign(url),
     copy: async (text) => !!(await writeClip(text)),
+    reportTerms: reportTerms(),
     shareFile(file) {
       if (typeof navigator.share !== "function" || !navigator.canShare?.({ files: [file] })) return Promise.resolve("unsupported");
       return navigator.share({ files: [file], title: file.name }).then(

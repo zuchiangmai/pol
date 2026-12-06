@@ -4820,6 +4820,48 @@
     },
     {
       "s": "This device keeps the dates it counted for up to 31 days, and days it couldn’t send yet for up to 30 days, only to avoid counting a day twice. Clearing data deletes them. You can see the last count sent in More → Privacy and Statistics."
+    },
+    {
+      "s": "Saved for review"
+    },
+    {
+      "s": "Choose another file"
+    },
+    {
+      "s": "This report was not saved"
+    },
+    {
+      "s": "Saved to your records"
+    },
+    {
+      "s": "{tag}: {full}. Copy all its names"
+    },
+    {
+      "s": "Take a photo or upload a lab report"
+    },
+    {
+      "s": "Copied: {line}"
+    },
+    {
+      "s": "View this report"
+    },
+    {
+      "s": "No lab results yet. Upload a lab report and every result is read for you."
+    },
+    {
+      "s": "Click to copy all its names"
+    },
+    {
+      "s": "To review"
+    },
+    {
+      "s": "Couldn’t copy"
+    },
+    {
+      "s": "Where it is"
+    },
+    {
+      "s": "Upload report"
     }
   ],
   "hall": [

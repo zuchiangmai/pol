@@ -18,7 +18,7 @@ import { LinkGive, LinkHub, LinkJoin } from "./link.tsx";
 import { LinkRecords } from "./link-records.tsx";
 import { type DbShut, dbView } from "./model.ts";
 import { More } from "./more.tsx";
-import { SheetHost, SideNav, Tabs, TopBar } from "./parts.tsx";
+import { copier, SheetHost, SideNav, Tabs, TopBar } from "./parts.tsx";
 import { ProfilePage } from "./personal.tsx";
 import { createPoller, type Poller } from "./poll.ts";
 import { Privacy } from "./privacy.tsx";
@@ -347,6 +347,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
             deps.report.put(file);
             go("health/chat/new");
           }}
+          copy={copier(deps)}
           nameOf={nameOf}
           open={setEditing}
           apple={<AppleRow deps={deps} changed={refresh} dbReady={ready} onOpen={setAppleSheet} />}
