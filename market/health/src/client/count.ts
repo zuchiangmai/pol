@@ -4,8 +4,9 @@ import type { Net } from "./lib/health/proto/request.ts";
     its open question 1 (on, with a switch to turn it off), pending the owner's confirmation */
 export const COUNT_ON_BY_DEFAULT = true;
 
-/** The page origins that send counts. Preview, local and test pages reach the same backend and never send */
-export const COUNT_HOSTS: readonly string[] = ["zuchiangmai.com", "www.zuchiangmai.com"];
+/** The page origins that send counts: production and the preview site. Local and test pages reach the same backend and
+    never send */
+export const COUNT_HOSTS: readonly string[] = ["zuchiangmai.com", "www.zuchiangmai.com", "polis.exe.xyz"];
 
 /** On: the backend confirmed its count endpoint writes no log line and keeps no address (spec, privacy rule 3) */
 export const COUNT_LIVE = true;
