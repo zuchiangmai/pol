@@ -7,7 +7,7 @@ import type { Deps } from "./deps.ts";
 import type { RoomReading } from "./lib/health/db/room.ts";
 import { digits, unitLabel } from "./model.ts";
 import { metricName } from "./names.ts";
-import { Banner, Confirm, RowButton, TopBar, useSheetHost } from "./parts.tsx";
+import { Banner, Confirm, RowButton, TopBar, useLive, useSheetHost } from "./parts.tsx";
 import type { RoomPlace, RoomStay } from "./room-flow.ts";
 
 type Side = "left" | "right";
@@ -104,18 +104,19 @@ export function useRoom(deps: Deps, ready: boolean, changed: () => void, auto = 
       await reload();
     }
   }, [deps, ready, changed, reload]);
+  const tick = useLive().useRooms((n) => n);
+  const seen = useRef(tick);
+  const latest = useRef(reload);
+  latest.current = reload;
   useEffect(() => {
     void reload();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const off = deps.room.subscribe(() => {
-      clearTimeout(timer);
-      timer = setTimeout(() => void reload(), 300);
-    });
-    return () => {
-      clearTimeout(timer);
-      off();
-    };
-  }, [deps, reload]);
+  }, [reload]);
+  useEffect(() => {
+    if (tick === seen.current) return;
+    seen.current = tick;
+    const timer = setTimeout(() => void latest.current(), 300);
+    return () => clearTimeout(timer);
+  }, [tick]);
   useEffect(() => {
     if (!ready || !auto) return;
     void sync();

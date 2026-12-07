@@ -19,6 +19,7 @@ export interface Sinks {
   readonly apple: Cell<AppleState>;
   readonly lan: Cell<LanLive>;
   readonly chat: Cell<ChatRun | null>;
+  readonly rooms: Cell<number>;
 }
 
 export interface Wired {
@@ -60,6 +61,7 @@ export async function wire(o: {
   const handoff = createHandoff({ db: deps.db, channel: deps.channel() });
   mirror(handoff.state, handoff.subscribe, sinks.take);
   mirror(deps.lan.live, deps.lan.subscribe, sinks.lan);
+  offs.push(deps.room.subscribe(() => sinks.rooms.set(sinks.rooms.getSnapshot() + 1)));
   offs.push(deps.runLan());
   offs.push(deps.runCount());
   const stop = () => {

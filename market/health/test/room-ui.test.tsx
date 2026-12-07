@@ -43,7 +43,7 @@ const flush = async (ms = 0) => {
   });
 };
 
-async function open(sub: string, setup: (d: Deps) => void) {
+async function open(sub: string, setup: (d: Deps) => void, rooms = cell<number>(0)) {
   const kept = new Map<string, string>();
   const model: HealthModel = {
     sources: {},
@@ -76,6 +76,7 @@ async function open(sub: string, setup: (d: Deps) => void) {
     useApple: hookOf(deps.apple.getSnapshot()),
     useLan: hookOf(deps.lan.live()),
     useChat: hookOf(cell<ChatRun | null>(null)),
+    useRooms: hookOf(rooms),
   } satisfies Partial<Live> as Live;
   vi.useFakeTimers({ shouldAdvanceTime: true });
   await act(async () =>
@@ -266,4 +267,16 @@ test("a bed side can be put first from the stay details, and the More page leads
   const row = [...more.box.querySelectorAll("button")].find((b) => b.textContent?.includes("Checked in · E1 East"));
   await click(row);
   expect(more.went).toContain("health/s/e1-east");
+});
+
+test("the home card shows a stay that arrives after the page opened, once the room data changes", async () => {
+  vi.setSystemTime(NOW);
+  const stays: RoomStay[] = [];
+  const rooms = cell<number>(0);
+  const { box } = await open("", (d) => void fakeRoom(d, stays), rooms);
+  expect(box.textContent).not.toContain("Checked in · E1 East");
+  stays.push(stayOf());
+  await act(async () => rooms.set(1));
+  await flush(300);
+  expect(box.textContent).toContain("Checked in · E1 East");
 });

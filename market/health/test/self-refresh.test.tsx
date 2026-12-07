@@ -70,6 +70,7 @@ async function open(sub: string, setup: (d: Deps) => void) {
     useApple: hookOf(deps.apple.getSnapshot()),
     useLan: hookOf(deps.lan.live()),
     useChat: hookOf(cell<ChatRun | null>(null)),
+    useRooms: hookOf(0),
   } as unknown as Live;
   vi.useFakeTimers({ shouldAdvanceTime: true });
   await act(async () =>
