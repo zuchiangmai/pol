@@ -1,76 +1,198 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { BootError, boot, ConfigError, compose, dump, type Layer, parseLayer } from "@pol/boot";
-import { runAgentCli } from "./agent.ts";
-import { isProfileName, profiles } from "./profiles.ts";
+import { loadAllAppSchemas, loadAppSchema } from "./schema.ts";
 
-const USAGE = `usage: pol --profile <${Object.keys(profiles).join("|")}> [--patch <layer.json>]... [--dump]
+const USAGE = `usage: pol --profile <host|dev|device|page|health|cli|mcp> [--patch <layer.json>]... [--dump]
+       pol <app> <cmd> [--flags] [--input -] [--json] [--dry-run] [--local] [--dir <path>] [--city <url>] [--pass <token-or-file>]
+       pol [<app>] --schema
+       pol resume <token> [--dir <path>] [--json]
+       pol mcp [--dir <path>] [--city <url>] [--local] [--pass <token-or-file>]
        pol agent <start|get|watch|approve|say|stop|list> --host <url> ...`;
 
-function readLayer(path: string): Layer {
-  let value: unknown;
-  try {
-    value = JSON.parse(readFileSync(path, "utf8"));
-  } catch (err) {
-    throw new ConfigError(`${path}: ${err instanceof Error ? err.message : String(err)}`);
+function runFastSchema(argv: readonly string[]): number {
+  const appName = argv.find((token) => !token.startsWith("-"));
+  if (!appName) {
+    const apps = loadAllAppSchemas();
+    process.stdout.write(
+      `${JSON.stringify({
+        apps: apps.map((entry) => ({
+          app: entry.app,
+          title: entry.title,
+          summary: entry.summary,
+          commands: entry.commands,
+          tools: entry.tools,
+        })),
+      })}\n`,
+    );
+    return 0;
   }
-  return parseLayer(value, path);
+  const entry = loadAppSchema(appName);
+  if (!entry) {
+    process.stdout.write(
+      `${JSON.stringify({
+        ok: false,
+        error: {
+          code: "not_found",
+          retryable: false,
+          messageKey: `Unknown app "${appName}".`,
+          nextStep: 'Run "pol --schema" to list available apps and commands.',
+        },
+      })}\n`,
+    );
+    return 1;
+  }
+  process.stdout.write(
+    `${JSON.stringify({
+      app: entry.app,
+      title: entry.title,
+      summary: entry.summary,
+      commands: entry.commands,
+      tools: entry.tools,
+    })}\n`,
+  );
+  return 0;
+}
+
+function stripProfileFlag(argv: readonly string[]): { readonly profile?: string; readonly rest: string[] } {
+  let profile: string | undefined;
+  const rest: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i] ?? "";
+    if (token === "--profile") {
+      profile = argv[i + 1];
+      i += 1;
+      continue;
+    }
+    if (token.startsWith("--profile=")) {
+      profile = token.slice("--profile=".length);
+      continue;
+    }
+    rest.push(token);
+  }
+  return { ...(profile !== undefined ? { profile } : {}), rest };
 }
 
 async function main(): Promise<number> {
-  if (process.argv[2] === "agent") {
-    return runAgentCli(process.argv.slice(3));
-  }
-  const { values } = parseArgs({
-    options: { profile: { type: "string" }, patch: { type: "string", multiple: true }, dump: { type: "boolean" } },
-    strict: true,
-  });
-  if (values.profile === undefined || !isProfileName(values.profile)) {
-    console.error(USAGE);
-    return 2;
-  }
-  const profile = profiles[values.profile];
-  if (profile.kind === "device") {
-    console.error("pol: the device profile starts in the device page (apps/web), not here");
-    return 2;
-  }
-  const overlays = (values.patch ?? []).map(readLayer);
-  if (values.dump) {
-    console.log(dump(compose([...profile.layers, ...overlays])));
-    return 0;
-  }
-  let stopping = false;
-  let app: Awaited<ReturnType<typeof boot>> | undefined;
-  const close = (started: NonNullable<typeof app>): void => {
-    started.dispose().then(
-      () => process.exit(0),
-      (err: unknown) => {
-        console.error(`pol: stopping failed: ${err instanceof Error ? err.message : String(err)}`);
-        process.exit(1);
-      },
-    );
-  };
-  const stop = (): void => {
-    if (stopping) return;
-    stopping = true;
-    if (app) close(app);
-  };
-  process.on("SIGINT", stop);
-  process.on("SIGTERM", stop);
-  app = await boot(profile, overlays);
-  if (stopping) close(app);
-  return -1;
-}
+  const argv = process.argv.slice(2);
+  const first = argv[0];
 
-main().then(
-  (code) => {
-    if (code >= 0) process.exit(code);
-  },
-  (err: unknown) => {
+  if (!first || first === "--help" || first === "-h") {
+    console.error(USAGE);
+    return first ? 0 : 2;
+  }
+
+  if (argv.includes("--schema") && !argv.includes("--profile")) {
+    return runFastSchema(argv);
+  }
+
+  if (first === "agent") {
+    const { runAgentCli } = await import("./agent.ts");
+    return runAgentCli(argv.slice(1));
+  }
+
+  if (first === "resume") {
+    const { runResumeCli } = await import("./command.ts");
+    return runResumeCli(argv.slice(1));
+  }
+
+  if (first === "mcp") {
+    const { runMcpCli } = await import("./mcp.ts");
+    return runMcpCli(argv.slice(1));
+  }
+
+  if (!first.startsWith("-")) {
+    const second = argv[1];
+    if (
+      first === "bulletin" &&
+      (second === "list" || second === "today") &&
+      argv.includes("--local") &&
+      !argv.includes("--dry-run") &&
+      !argv.includes("--schema")
+    ) {
+      const { runLocalBulletinRead } = await import("./local-read.ts");
+      return runLocalBulletinRead(argv);
+    }
+    const { runCommandCli } = await import("./command.ts");
+    return runCommandCli(argv);
+  }
+
+  const peek = stripProfileFlag(argv);
+  if (peek.profile === "mcp" && !argv.includes("--dump")) {
+    const { runMcpCli } = await import("./mcp.ts");
+    return runMcpCli(peek.rest);
+  }
+  if (peek.profile === "cli" && !argv.includes("--dump")) {
+    const { runCommandCli } = await import("./command.ts");
+    return runCommandCli(peek.rest);
+  }
+
+  const [{ BootError, boot, ConfigError, compose, dump, parseLayer }, { isProfileName, profiles }] = await Promise.all([
+    import("@pol/boot"),
+    import("./profiles.ts"),
+  ]);
+
+  const readLayer = (path: string) => {
+    let value: unknown;
+    try {
+      value = JSON.parse(readFileSync(path, "utf8"));
+    } catch (err) {
+      throw new ConfigError(`${path}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    return parseLayer(value, path);
+  };
+
+  try {
+    const { values } = parseArgs({
+      args: argv,
+      options: { profile: { type: "string" }, patch: { type: "string", multiple: true }, dump: { type: "boolean" } },
+      strict: true,
+    });
+    if (values.profile === undefined || !isProfileName(values.profile)) {
+      console.error(USAGE);
+      return 2;
+    }
+    const profile = profiles[values.profile];
+    if (values.profile === "device") {
+      console.error("pol: the device profile starts in the device page (apps/web), not here");
+      return 2;
+    }
+    const overlays = (values.patch ?? []).map(readLayer);
+    if (values.dump) {
+      console.log(dump(compose([...profile.layers, ...overlays])));
+      return 0;
+    }
+    let stopping = false;
+    let app: Awaited<ReturnType<typeof boot>> | undefined;
+    const close = (started: NonNullable<typeof app>): void => {
+      started.dispose().then(
+        () => process.exit(0),
+        (err: unknown) => {
+          console.error(`pol: stopping failed: ${err instanceof Error ? err.message : String(err)}`);
+          process.exit(1);
+        },
+      );
+    };
+    const stop = (): void => {
+      if (stopping) return;
+      stopping = true;
+      if (app) close(app);
+    };
+    process.on("SIGINT", stop);
+    process.on("SIGTERM", stop);
+    app = await boot(profile, overlays);
+    if (stopping) close(app);
+    return -1;
+  } catch (err) {
     if (err instanceof BootError || err instanceof ConfigError) {
       console.error(`pol: ${err.message}`);
-      process.exit(1);
+      return 1;
     }
     throw err;
-  },
-);
+  }
+}
+
+if (import.meta.main) {
+  main().then((code) => {
+    if (code >= 0) process.exit(code);
+  });
+}

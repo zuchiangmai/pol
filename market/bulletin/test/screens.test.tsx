@@ -64,8 +64,8 @@ async function screen(shape: Shape, then?: (box: HTMLElement) => void): Promise<
         useBoard={hookOf(board(shape))}
         useStore={hookOf(store)}
         actions={store.actions}
-        post={async () => true}
-        takeDown={async () => true}
+        post={async (text) => ({ ok: true as const, data: { id: "did:zu:ada~new", code: "new", key: "new", text, at: data.FROM } })}
+        takeDown={async (id) => ({ ok: true as const, data: { removed: true, id, code: "1" } })}
         t={domain("bulletin")}
       />,
     ),

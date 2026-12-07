@@ -1,0 +1,306 @@
+import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { type App, boot, type Layer, type ModuleTable, type Patch, type Profile } from "@pol/boot";
+import { SHORT_NAME, type ShippedEntry } from "@pol/contract/market";
+import { type ActionOutcome, type CommandMap, isCommandMap } from "@pol/contract/outcome";
+import { deviceModules as kernelModules } from "@pol/device/modules";
+import { cliDeviceLayer, mcpLayer } from "./cli-layers.ts";
+import type { ProfileName } from "./profiles.ts";
+import { type AppSchemaEntry, findMarketDistDir, loadAllAppSchemas } from "./schema.ts";
+
+export function defaultDataDir(env: Readonly<Record<string, string | undefined>> = process.env): string {
+  const xdg = env.XDG_DATA_HOME?.trim();
+  const base = xdg && xdg !== "" ? xdg : join(homedir(), ".local", "share");
+  return join(base, "pol");
+}
+
+const BUILTIN_MODELS: Readonly<Record<string, string>> = {
+  identity: "model.identity",
+  notes: "model.notes",
+};
+
+interface RuntimeOptions {
+  readonly profile: Extract<ProfileName, "cli" | "mcp">;
+  readonly dir?: string;
+  readonly city?: string;
+  readonly local?: boolean;
+  readonly target?: string;
+  readonly confirmPolicy?: "prompt" | "deny" | "approve";
+  readonly patches?: readonly Layer[];
+}
+
+export interface CommandRuntime {
+  readonly app: App;
+  readonly dataDir: string;
+  readonly cityDid: string;
+  readonly local: boolean;
+  commandsOf(appName: string): Promise<CommandMap | undefined>;
+  schemas(): readonly AppSchemaEntry[];
+  dispose(options?: { readonly flush?: boolean }): Promise<void>;
+}
+
+function readShippedEntries(marketDistDir: string | undefined): ShippedEntry[] {
+  if (!marketDistDir) return [];
+  const indexPath = join(marketDistDir, "index.json");
+  if (!existsSync(indexPath)) return [];
+  try {
+    const raw: unknown = JSON.parse(readFileSync(indexPath, "utf8"));
+    return Array.isArray(raw) ? (raw as ShippedEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function buildCliModules(marketDistDir: string | undefined): ModuleTable {
+  const table: Record<string, () => Promise<unknown>> = {
+    ...kernelModules,
+    "@pol/boot/log": () => import("@pol/boot/log"),
+    "@pol/device/node-storage": async () => (await import("@pol/device/node-storage")).NodeStorageService,
+    "@pol/apps": async () => (await import("@pol/apps")).AppsService,
+    "@pol/pod": async () => (await import("@pol/pod")).PodService,
+    "@pol/app-identity": () => import("@pol/app-identity"),
+    "@pol/app-notes": () => import("@pol/app-notes"),
+    "@pol-market/bulletin": () => import("@pol-market/bulletin"),
+  };
+  if (marketDistDir) {
+    const entries = readShippedEntries(marketDistDir);
+    for (const entry of entries) {
+      if (!SHORT_NAME.test(entry.name) || entry.name === "bulletin") continue;
+      const file = join(marketDistDir, `${entry.name}.js`);
+      if (!existsSync(file)) continue;
+      table[`@pol-market/${entry.name}`] = async () => {
+        const { loadCompiledMarketBundle } = await import("./market-bundle.ts");
+        return loadCompiledMarketBundle(entry.name, file);
+      };
+    }
+  }
+  return table;
+}
+
+function readSavedCity(dataDir: string): { readonly did: string; readonly label: string; readonly origin?: string } | undefined {
+  const file = join(dataDir, "cli-city.json");
+  const st = lstatSync(file, { throwIfNoEntry: false });
+  if (!st || st.isSymbolicLink() || !st.isFile()) return undefined;
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as { did?: unknown; label?: unknown; origin?: unknown };
+    if (typeof raw.did !== "string" || raw.did === "") return undefined;
+    return {
+      did: raw.did,
+      label: typeof raw.label === "string" && raw.label !== "" ? raw.label : raw.did,
+      ...(typeof raw.origin === "string" && raw.origin !== "" ? { origin: raw.origin } : {}),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+async function resolveCityOption(
+  rawCity: string | undefined,
+  dataDir: string,
+  local: boolean,
+): Promise<{ readonly did: string; readonly label: string; readonly origin?: string }> {
+  const candidate = rawCity?.trim() || process.env.POL_CITY?.trim() || "";
+  if (candidate === "") {
+    return readSavedCity(dataDir) ?? { did: "", label: "本城" };
+  }
+  if (candidate.startsWith("did:")) {
+    return { did: candidate, label: candidate };
+  }
+  if (candidate.startsWith("http://") || candidate.startsWith("https://")) {
+    const origin = new URL(candidate).origin;
+    if (!local) {
+      try {
+        const res = await fetch(`${origin}/.well-known/pol-city`);
+        if (res.ok) {
+          const info = (await res.json()) as { did?: unknown; name?: unknown };
+          if (typeof info.did === "string" && info.did !== "") {
+            return {
+              did: info.did,
+              label: typeof info.name === "string" && info.name !== "" ? info.name : origin,
+              origin,
+            };
+          }
+        }
+      } catch {}
+    }
+    const saved = readSavedCity(dataDir);
+    if (saved && saved.origin === origin) return saved;
+    return { did: "", label: origin, origin };
+  }
+  return { did: candidate, label: candidate };
+}
+
+function modelCommandsOf(value: unknown): CommandMap | undefined {
+  if (value === null || typeof value !== "object" || !("sources" in value) || !("commands" in value)) return undefined;
+  const cmds = (value as { readonly commands?: unknown }).commands;
+  return isCommandMap(cmds) ? cmds : undefined;
+}
+
+function buildScopedProfile(profileName: Extract<ProfileName, "cli" | "mcp">, excluded: ReadonlySet<string>): Profile {
+  const filteredPatches = cliDeviceLayer.patches.filter((patch) => {
+    if (patch.op === "insert") return !excluded.has(patch.row.id);
+    return !excluded.has(patch.id);
+  });
+  const baseLayer: Layer = {
+    source: "pol-cli-base",
+    patches: [{ op: "insert", row: { id: "log", name: "@pol/boot/log", config: { level: 0 } } }],
+  };
+  const scopedLayer: Layer = {
+    source: cliDeviceLayer.source,
+    patches: filteredPatches,
+  };
+  const layers: Layer[] = profileName === "mcp" ? [baseLayer, scopedLayer, mcpLayer] : [baseLayer, scopedLayer];
+  return { name: profileName, kind: "device", layers };
+}
+
+export async function startCommandRuntime(options: RuntimeOptions): Promise<CommandRuntime> {
+  const dataDir = resolve(options.dir && options.dir.trim() !== "" ? options.dir.trim() : defaultDataDir());
+  const local = options.local === true;
+  const target = options.target?.trim() ?? "";
+  const marketDistDir = findMarketDistDir();
+  const cityInfo = await resolveCityOption(options.city, dataDir, local);
+  const hasKeyring = existsSync(join(dataDir, "keys-pol-keys.sqlite"));
+  const isMcp = options.profile === "mcp";
+
+  const excluded = new Set<string>();
+  if (local) {
+    excluded.add("sync");
+    excluded.add("host");
+  }
+  if (!isMcp && target !== "") {
+    const needsIdentity = target === "identity" || hasKeyring;
+    const needsNotes = target === "notes";
+    const needsHeavyDevice = target !== "bulletin" && target !== "notes" && target !== "identity";
+    if (!needsIdentity) excluded.add("app-identity");
+    if (!needsNotes) excluded.add("app-notes");
+    if (!needsHeavyDevice) {
+      excluded.add("pod");
+      if (target === "bulletin" || target === "notes") {
+        excluded.add("data");
+        excluded.add("files");
+      }
+    }
+  }
+
+  const patches: Patch[] = [
+    { op: "config", id: "node-storage", config: { dir: dataDir } },
+    { op: "config", id: "city", config: { city: cityInfo.did, label: cityInfo.label } },
+    { op: "config", id: "apps", config: { key: "", target: "", lazy: true, shipped: readShippedEntries(marketDistDir) } },
+  ];
+  if (!excluded.has("sync")) {
+    patches.push({ op: "config", id: "sync", config: { city: cityInfo.did } });
+  }
+  if (cityInfo.origin !== undefined) {
+    if (!excluded.has("link")) patches.push({ op: "config", id: "link", config: { origin: cityInfo.origin } });
+    if (!excluded.has("host")) patches.push({ op: "config", id: "host", config: { origin: cityInfo.origin } });
+  }
+  if (options.confirmPolicy !== undefined && !excluded.has("confirm")) {
+    patches.push({ op: "config", id: "confirm", config: { policy: options.confirmPolicy } });
+  }
+
+  const runtimeOverlay: Layer = { source: "pol-cli-runtime", patches };
+  const modules = buildCliModules(marketDistDir);
+  const app = await boot(buildScopedProfile(options.profile, excluded), [runtimeOverlay, ...(options.patches ?? [])], { modules });
+
+  if (local) {
+    app.ctx.on("link/fetch", () => Promise.reject(new Error("offline (--local mode)")));
+  }
+
+  let resolvedCityDid = cityInfo.did;
+  if (resolvedCityDid === "" && existsSync(join(dataDir, "records-pol-records.sqlite"))) {
+    const store = app.ctx.get("store");
+    if (store && typeof store.localQuery === "function") {
+      const roles = await store.localQuery({ type: "city/role", limit: 1 }).catch(() => []);
+      const found = roles[0]?.header.to;
+      if (typeof found === "string" && found !== "") {
+        resolvedCityDid = found;
+        await app.loader.update("city", { config: { city: found, label: found } });
+      }
+    }
+  }
+
+  if (resolvedCityDid !== "") {
+    const city = app.ctx.get("city");
+    if (city) {
+      await city.refresh().catch(() => undefined);
+    }
+  }
+
+  const activated = new Map<string, CommandMap>();
+
+  const ensureCommands = async (appName: string): Promise<CommandMap | undefined> => {
+    const cached = activated.get(appName);
+    if (cached) return cached;
+    const builtinKey = BUILTIN_MODELS[appName];
+    if (builtinKey) {
+      const rowId = `app-${appName}`;
+      const entry = app.loader.store[rowId];
+      if (entry?.options.disabled === true) {
+        await app.loader.update(rowId, { disabled: false });
+        await app.loader.await();
+      }
+      const cmds = modelCommandsOf(app.ctx.get(builtinKey));
+      if (cmds) activated.set(appName, cmds);
+      return cmds;
+    }
+    const existing = modelCommandsOf(app.ctx.get(`model.${appName}`));
+    if (existing) {
+      activated.set(appName, existing);
+      return existing;
+    }
+    const apps = app.ctx.get("apps");
+    if (!apps) return undefined;
+    const status = await apps.activateTarget(appName, { withClient: false, city: resolvedCityDid });
+    if (!status || status.error !== undefined) return undefined;
+    const cmds = modelCommandsOf(app.ctx.get(`model.${status.name}`));
+    if (cmds) activated.set(appName, cmds);
+    return cmds;
+  };
+
+  if (target !== "") {
+    await ensureCommands(target);
+  }
+
+  return {
+    app,
+    dataDir,
+    cityDid: resolvedCityDid,
+    local,
+    commandsOf: ensureCommands,
+    schemas: () => loadAllAppSchemas(marketDistDir),
+    async dispose(disposeOptions?: { readonly flush?: boolean }): Promise<void> {
+      if (disposeOptions?.flush !== false) {
+        await app.ctx
+          .get("nodeStorage")
+          ?.flush()
+          .catch(() => undefined);
+      }
+      await app.dispose();
+    },
+  };
+}
+
+export function missingCommandOutcome(appName: string, command: string): ActionOutcome<never> {
+  return {
+    ok: false,
+    error: {
+      code: "not_found",
+      retryable: false,
+      messageKey: `Unknown command "${appName}.${command}".`,
+      nextStep: `Run "pol ${appName} --schema" to list available commands for ${appName}.`,
+    },
+  };
+}
+
+export function missingAppOutcome(appName: string): ActionOutcome<never> {
+  return {
+    ok: false,
+    error: {
+      code: "not_found",
+      retryable: false,
+      messageKey: `Unknown app "${appName}".`,
+      nextStep: 'Run "pol --schema" to list available apps and commands.',
+    },
+  };
+}

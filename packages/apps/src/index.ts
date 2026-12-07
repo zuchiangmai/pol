@@ -1,12 +1,14 @@
 import { declareTypes, POL_TYPES, type TypeDecl } from "@pol/app-kit";
 import type { PolLoader } from "@pol/boot";
 import { ConfigIssue, type Field, field, fields } from "@pol/boot/config";
-import { guarded, prepareWorkerPlugin } from "@pol/boot/sandbox";
+import { guarded } from "@pol/boot/sandbox";
 import {
   type Audience,
+  appId,
   audienceOf,
   forPerson,
   type Listing,
+  manifestFromExports,
   outdated,
   SHORT_NAME,
   type ShippedCatalog,
@@ -158,6 +160,14 @@ interface Roster {
 export interface AppsConfig {
   readonly key: string;
   readonly shipped: readonly ShippedEntry[];
+  readonly target: string;
+  readonly lazy: boolean;
+}
+
+export interface ActivateTargetOptions {
+  readonly withClient?: boolean;
+  readonly includeOptionalDomains?: boolean;
+  readonly city?: string;
 }
 
 function parseShippedEntry(raw: unknown, index: number): ShippedEntry {
@@ -276,11 +286,19 @@ interface CityMirror {
 export class AppsService extends Service {
   static readonly about = { title: "应用名册", summary: "本机装了哪些应用", version: VERSION };
 
-  static readonly Config = fields<AppsConfig>({ key: field.string("pol.apps"), shipped: shippedField });
+  static readonly Config = fields<AppsConfig>({
+    key: field.string("pol.apps"),
+    shipped: shippedField,
+    target: field.string(""),
+    lazy: field.boolean(false),
+  });
 
   private readonly key: string;
+  private readonly target: string;
+  private readonly lazy: boolean;
   private readonly shippedEntries: ShippedCatalog;
   private roster: Roster = { apps: [], removed: [], wanted: [], chosen: {} };
+  private readonly scopedApps = new Map<string, Installed>();
   private readonly errors = new Map<string, string>();
   private readonly declaredTypes = new Map<string, readonly TypeDecl[]>();
   private readonly preparedWorkers = new Map<string, () => Promise<void>>();
@@ -304,6 +322,8 @@ export class AppsService extends Service {
     super(ctx, "apps");
     this.home = ctx;
     this.key = config.key;
+    this.target = config.target.trim();
+    this.lazy = config.lazy;
     this.shippedEntries = shippedCatalogOf(config.shipped);
   }
 
@@ -384,6 +404,14 @@ export class AppsService extends Service {
     };
     this.roster = this.read();
     this.reconcileShipped();
+    if (this.target !== "" || this.lazy) {
+      if (this.target !== "") {
+        this.ctx.inject(["apps"], () => {
+          void this.activateTarget(this.target).catch(() => undefined);
+        });
+      }
+      return;
+    }
     this.ctx.on("city/changed", () => this.scheduleBundleWarm());
     this.ctx.inject(["layout"], (sub) => {
       sub.effect(() => {
@@ -526,6 +554,123 @@ export class AppsService extends Service {
   async activateByName(name: string): Promise<void> {
     const app = this.roster.apps.find((a) => a.name === name && a.enabled !== false);
     if (app) await this.activate(app.id);
+  }
+
+  /**
+   * Activates a single target app (plus its `domain.*` dependencies) without loading unrelated apps.
+   * Resolves from installed roster first, then shipped catalog or bundled `@pol-market/<name>` modules.
+   */
+  async activateTarget(nameOrId: string, options: ActivateTargetOptions = {}): Promise<AppStatus | undefined> {
+    return this.activateTargetInternal(nameOrId.trim(), options, new Set());
+  }
+
+  private statusOf(app: Installed): AppStatus {
+    return {
+      ...app,
+      error: this.errors.get(app.id),
+      waiting: this.waiting.get(app.id)?.more,
+      client: app.publisher === POL && (this.loader?.has(clientOf(app.name)) ?? false),
+    };
+  }
+
+  private findApp(id: string): Installed | undefined {
+    return this.roster.apps.find((a) => a.id === id) ?? this.scopedApps.get(id);
+  }
+
+  private async resolveTargetApp(nameOrId: string, city: string): Promise<Installed | undefined> {
+    if (nameOrId === "") return undefined;
+    const installed = this.roster.apps.find((a) => (a.id === nameOrId || a.name === nameOrId) && a.enabled !== false);
+    if (installed) return installed;
+    const existingScoped =
+      this.scopedApps.get(nameOrId) ?? [...this.scopedApps.values()].find((a) => a.name === nameOrId && a.enabled !== false);
+    if (existingScoped) return existingScoped;
+    const listed = this.shippedEntries.listings.find((l) => l.name === nameOrId || l.id === nameOrId);
+    if (listed) {
+      const types = listed.types ? readDeclaredTypes({ types: listed.types }) : undefined;
+      const fills = fillsField(listed.fills);
+      const app: Installed = {
+        id: listed.id,
+        city,
+        publisher: POL,
+        name: listed.name,
+        title: listed.title,
+        version: listed.version,
+        listing: listed.cid,
+        code: "",
+        grants: listed.grants,
+        services: [...listed.services],
+        byDefault: false,
+        icon: listed.icon,
+        color: listed.color,
+        for: listed.for,
+        desk: listed.desk,
+        ...(types && types.length > 0 ? { types } : {}),
+        ...fills,
+        ...(listed.hasTile ? { hasTile: true } : {}),
+        enabled: true,
+      };
+      this.scopedApps.set(app.id, app);
+      return app;
+    }
+    if (!SHORT_NAME.test(nameOrId)) return undefined;
+    const modName = objectOf(nameOrId);
+    if (!this.loader?.has(modName)) return undefined;
+    const raw = await this.loader.import(modName);
+    const exports = raw !== null && typeof raw === "object" && "default" in raw ? (raw as { default: unknown }).default : raw;
+    const manifest = manifestFromExports(exports);
+    const types = readDeclaredTypes(exports);
+    const id = appId(POL, nameOrId);
+    const app: Installed = {
+      id,
+      city,
+      publisher: POL,
+      name: nameOrId,
+      title: nameOrId,
+      version: "0.0.0",
+      listing: "",
+      code: "",
+      grants: manifest.grants,
+      services: manifest.services,
+      byDefault: false,
+      icon: "a-sheet",
+      color: "blue",
+      ...(types.length > 0 ? { types } : {}),
+      enabled: true,
+    };
+    this.scopedApps.set(app.id, app);
+    return app;
+  }
+
+  private async domainDepsOf(app: Installed, includeOptional: boolean): Promise<readonly string[]> {
+    if (app.publisher !== POL || !this.loader) return [];
+    const modName = objectOf(app.name);
+    if (this.loader.hasModuleTable && !this.loader.has(modName)) return [];
+    try {
+      const raw = await this.loader.import(modName);
+      const exports = raw !== null && typeof raw === "object" && "default" in raw ? (raw as { default: unknown }).default : raw;
+      const inject = (exports as { readonly inject?: unknown } | null)?.inject;
+      return extractDomainDeps(inject, includeOptional).filter((dep) => dep !== app.name);
+    } catch {
+      return [];
+    }
+  }
+
+  private async activateTargetInternal(
+    nameOrId: string,
+    options: ActivateTargetOptions,
+    visited: Set<string>,
+  ): Promise<AppStatus | undefined> {
+    const app = await this.resolveTargetApp(nameOrId, options.city ?? "");
+    if (!app) return undefined;
+    if (visited.has(app.id)) return this.statusOf(app);
+    visited.add(app.id);
+    const deps = await this.domainDepsOf(app, options.includeOptionalDomains === true);
+    for (const dep of deps) {
+      if (this.ctx.get(`domain.${dep}`, false) !== undefined) continue;
+      await this.activateTargetInternal(dep, options, visited);
+    }
+    await this.ensureMounted(app, options.withClient ?? false);
+    return this.statusOf(app);
   }
 
   private scheduleCompanions(companions: readonly Installed[]): void {
@@ -1153,7 +1298,7 @@ export class AppsService extends Service {
   }
 
   private async component(id: string): Promise<unknown> {
-    const app = this.roster.apps.find((a) => a.id === id);
+    const app = this.findApp(id);
     if (!app) throw new AppsError(`no app ${id} is installed`);
     try {
       const print = (line: string): void => this.ctx.logger("apps").info(line);
@@ -1161,6 +1306,7 @@ export class AppsService extends Service {
         if (app.code === "") throw new AppsError(`${app.name} has no bundle code`);
         await this.preparedWorkers.get(id)?.();
         this.preparedWorkers.delete(id);
+        const { prepareWorkerPlugin } = await import("@pol/boot/sandbox");
         const prepared = await prepareWorkerPlugin(app.name, app.code, {
           publisher: app.publisher,
           print,
@@ -1220,7 +1366,7 @@ export class AppsService extends Service {
   private async ensureMounted(app: Installed, withClient: boolean): Promise<void> {
     const existing = this.mounting.get(app.id);
     if (existing) await existing;
-    const current = this.roster.apps.find((a) => a.id === app.id);
+    const current = this.findApp(app.id);
     if (!current || current.enabled === false) return;
     const rowEntry = this.loader?.store[rowId(current.id)];
     const clientEntry = this.loader?.store[clientRowId(current.id)];
@@ -1434,6 +1580,38 @@ function waitIdle(): Promise<void> {
   return new Promise((resolve) => {
     onIdle(resolve);
   });
+}
+
+function extractDomainDeps(inject: unknown, includeOptional: boolean): string[] {
+  const out = new Set<string>();
+  const collect = (list: unknown): void => {
+    if (!Array.isArray(list)) return;
+    for (const item of list) {
+      if (typeof item === "string" && item.startsWith("domain.")) {
+        const dep = item.slice("domain.".length);
+        if (SHORT_NAME.test(dep)) out.add(dep);
+      }
+    }
+  };
+  if (Array.isArray(inject)) {
+    collect(inject);
+    return [...out];
+  }
+  if (inject === null || typeof inject !== "object") return [];
+  const rec = inject as Record<string, unknown>;
+  if ("required" in rec || "optional" in rec) {
+    collect(rec.required);
+    if (includeOptional) collect(rec.optional);
+    return [...out];
+  }
+  for (const [name, cfg] of Object.entries(rec)) {
+    if (!name.startsWith("domain.")) continue;
+    const optional = typeof cfg === "object" && cfg !== null && (cfg as { required?: unknown }).required === false;
+    if (optional && !includeOptional) continue;
+    const dep = name.slice("domain.".length);
+    if (SHORT_NAME.test(dep)) out.add(dep);
+  }
+  return [...out];
 }
 
 function rowId(id: string): string {

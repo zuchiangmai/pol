@@ -8,12 +8,18 @@
     ".": "./src/profiles.ts"
   },
   "dependencies": {
+    "@pol-market/bulletin": "*",
+    "@pol/app-identity": "*",
+    "@pol/app-notes": "*",
+    "@pol/apps": "*",
     "@pol/boot": "*",
     "@pol/bundle-base": "*",
     "@pol/bundle-dev": "*",
     "@pol/bundle-device": "*",
     "@pol/bundle-host": "*",
     "@pol/bundle-page": "*",
+    "@pol/contract": "*",
+    "@pol/pod": "*",
     "@pol/zu": "*"
   },
   "devDependencies": {
