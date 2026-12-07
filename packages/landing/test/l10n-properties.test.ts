@@ -1,5 +1,6 @@
 import fc from "fast-check";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import { prefs } from "../../locale/src/locale/i18n.ts";
 import { readPreferredLanguages } from "../src/l10n.ts";
 import type { StorageLike } from "../src/storage.ts";
 
@@ -39,6 +40,53 @@ test("the landing reads the language picked on the device, and with none picked,
     fc.property(otherKeysArb, pickArb, browserArb, (others, pick, browser) => {
       expect(readPreferredLanguages(storageOf({ ...others, ...pick.items }), browser)).toEqual(pick.picked ?? browser);
       expect(readPreferredLanguages(undefined, browser)).toEqual(browser);
+    }),
+    { numRuns: 200 },
+  );
+});
+
+const entryArb = fc.oneof(
+  tagArb,
+  fc.string({ maxLength: 4 }),
+  fc.integer(),
+  fc.boolean(),
+  fc.constant(null),
+  fc.array(tagArb, { maxLength: 2 }),
+  fc.constant({}),
+);
+const keptArb = fc.option(
+  fc.oneof(
+    browserArb.map((list) => JSON.stringify(list)),
+    fc.array(entryArb, { maxLength: 4 }).map((list) => JSON.stringify(list)),
+    fc.constantFrom("", "{", "[", '["ja"', "null", "{}", '"ja"', "1", "true"),
+    fc.string({ maxLength: 8 }),
+  ),
+  { nil: undefined },
+);
+const oldArb = fc.option(fc.oneof(fc.constantFrom("zh", "en"), fc.string({ maxLength: 4 })), { nil: undefined });
+const navigatorArb = fc.record({ languages: fc.array(tagArb, { maxLength: 4 }), language: tagArb }, { requiredKeys: ["languages"] });
+
+test("whatever the device keeps under the language keys, damaged lists included, the landing reads the languages @pol/locale reads, before and after it moved V0.2's list", () => {
+  fc.assert(
+    fc.property(keptArb, keptArb, oldArb, navigatorArb, (langs, legacyLangs, old, nav) => {
+      const items = Object.fromEntries(
+        [
+          ["pol.langs", langs],
+          ["sibian-os:langs", legacyLangs],
+          ["sibian-os:lang", old],
+        ].filter((pair): pair is [string, string] => pair[1] !== undefined),
+      );
+      const storage = storageOf(items);
+      vi.stubGlobal("navigator", nav);
+      vi.stubGlobal("localStorage", storageOf(items));
+      try {
+        const said = prefs();
+        expect(readPreferredLanguages(storage, nav.languages)).toEqual(said);
+        vi.stubGlobal("localStorage", storage);
+        expect(prefs()).toEqual(said);
+      } finally {
+        vi.unstubAllGlobals();
+      }
     }),
     { numRuns: 200 },
   );
