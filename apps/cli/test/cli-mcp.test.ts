@@ -20,6 +20,7 @@ const POL_BIN = join(REPO_ROOT, "apps", "cli", "dist", "pol.mjs");
 
 const SYSTEM_APPS = ["hall", "identity", "log", "notes", "passport", "push", "services", "upgrade", "vault", "workshop"] as const;
 const MARKET_APPS = [
+  "agent",
   "archive",
   "bulletin",
   "card",
@@ -619,10 +620,10 @@ test("stdio MCP server handles initialize, tools/list, tools/call, pass scoping,
   expect(await serverPromise).toBe(0);
 });
 
-test("loadAllAppSchemas and pol --schema expose all 31 non-health apps (10 system + 21 market, 0 health)", async () => {
+test("loadAllAppSchemas and pol --schema expose all 32 non-health apps (10 system + 22 market, 0 health)", async () => {
   const schemas = await loadAllAppSchemas();
   const names = schemas.map((entry) => entry.app);
-  expect(schemas).toHaveLength(31);
+  expect(schemas).toHaveLength(32);
   expect(names).toEqual(ALL_NON_HEALTH_APPS);
   expect(names.filter((name) => name === "health" || name.startsWith("health-"))).toEqual([]);
 
@@ -640,7 +641,7 @@ test("loadAllAppSchemas and pol --schema expose all 31 non-health apps (10 syste
   }
 });
 
-test("MCP tools/list covers all 31 apps and tools/call executes read commands on all 8 newly wired system apps", async () => {
+test("MCP tools/list covers all 32 apps and tools/call executes read commands on all 8 newly wired system apps", async () => {
   const { cityDid } = await seedCoordinator(dir);
 
   const stdin = new PassThrough();

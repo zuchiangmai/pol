@@ -65,6 +65,22 @@ function stripProfileFlag(argv: readonly string[]): { readonly profile?: string;
   return { ...(profile !== undefined ? { profile } : {}), rest };
 }
 
+function isLocalAgentCommand(rest: readonly string[]): boolean {
+  const hasHost = rest.some((token) => token === "--host" || token.startsWith("--host="));
+  if (hasHost) return false;
+  const sub = rest[0];
+  if (sub === "status" || sub === "open") return true;
+  return rest.some(
+    (token) =>
+      token === "--local" ||
+      token === "--dir" ||
+      token.startsWith("--dir=") ||
+      token === "--dry-run" ||
+      token === "--pass" ||
+      token.startsWith("--pass="),
+  );
+}
+
 function errorCodeOf(err: unknown): string {
   if (err !== null && typeof err === "object" && "code" in err) {
     const code = (err as { code?: unknown }).code;
@@ -102,6 +118,10 @@ async function main(): Promise<number> {
       const target = nonFlags[0];
       const rest = nonFlags.slice(1);
       if (target === "agent") {
+        if (rest[0] === "status" || rest[0] === "open") {
+          const { runCommandCli } = await import("./command.ts");
+          return runCommandCli([...nonFlags, "--help"]);
+        }
         const { runAgentCli } = await import("./agent.ts");
         return runAgentCli([...rest, "--help"]);
       }
@@ -147,8 +167,13 @@ async function main(): Promise<number> {
   }
 
   if (first === "agent") {
+    const rest = argv.slice(1);
+    if (isLocalAgentCommand(rest)) {
+      const { runCommandCli } = await import("./command.ts");
+      return runCommandCli(argv);
+    }
     const { runAgentCli } = await import("./agent.ts");
-    return runAgentCli(argv.slice(1));
+    return runAgentCli(rest);
   }
 
   if (first === "resume") {

@@ -98,6 +98,7 @@ function buildCliModules(marketDistDir: string | undefined): ModuleTable {
     "@pol/app-vault": () => import("@pol/app-vault"),
     "@pol/app-workshop": () => import("@pol/app-workshop"),
     "@pol/upgrade/device": () => import("@pol/upgrade/device"),
+    "@pol-market/agent": () => import("@pol-market/agent"),
     "@pol-market/archive": () => import("@pol-market/archive"),
     "@pol-market/bulletin": () => import("@pol-market/bulletin"),
     "@pol-market/card": () => import("@pol-market/card"),
