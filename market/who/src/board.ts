@@ -26,12 +26,13 @@ import {
 } from "@pol/app-kit";
 import { QUOTA_GRANT_TYPE } from "@pol/contract/svc/quota";
 import { fromHex, INVITE_TYPE, recordCid, sha256, toHex } from "@pol/zu";
-import type { WhoBoard, WhoGuest, WhoModel, WhoOld, WhoResident, WhoRole, WhoSeat } from "./model.ts";
+import { whoCommands } from "./commands.ts";
+import type { WhoBoard, WhoGuest, WhoModel, WhoOld, WhoResident, WhoRole, WhoSeat, WhoSpace } from "./model.ts";
 import { type WhoHeld, whoUnit } from "./units.ts";
 
 export const QUOTA_SERVICE = "svc.quota";
 
-export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "random", typeof QUOTA_SERVICE>;
+export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "random", typeof QUOTA_SERVICE | "garden">;
 
 export const SECRET_TYPE = "who/seat";
 export const EMBASSY_SECRET_TYPE = "embassy/invite";
@@ -211,6 +212,80 @@ export function whoOf(ctx: Ctx): WhoModel {
     },
   );
 
+  const EMPTY_NAMES: ReadonlyMap<string, string> = new Map();
+  const names = deriveKept(EMPTY_NAMES, [slice, slice.status, ctx.city.source], (prev, from, status, view): ReadonlyMap<string, string> => {
+    if (!status.ready) return prev;
+    const office = seatOffice(view);
+    const revoked = revokedAtOf(from.held, city, office);
+    const residentSet = new Set(view.residents);
+    const out = new Map<string, string>();
+    for (const r of from.held) {
+      if (r.header.to !== city || r.header.type !== "site/card" || r.header.key !== "card" || r.header.body === null) continue;
+      if (!residentSet.has(r.header.by)) {
+        const rev = revoked.get(r.header.by);
+        if (rev !== undefined && Number(r.header.at) <= rev) continue;
+      }
+      const rawName = r.body?.name;
+      if (typeof rawName === "string" && rawName.trim() !== "") {
+        out.set(r.header.by, rawName.trim());
+      }
+    }
+    if (out.size === prev.size) {
+      let same = true;
+      for (const [k, v] of out) {
+        if (prev.get(k) !== v) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return prev;
+    }
+    return out;
+  });
+
+  const spaces = cell<ReadonlyMap<string, WhoSpace>>(new Map());
+  const askedSpaces = new Set<string>();
+  const waitingSpaces: string[] = [];
+  let runningSpaces = 0;
+  let spacesDisposed = false;
+  const nextSpace = (): void => {
+    const garden = ctx.garden;
+    while (!spacesDisposed && garden && runningSpaces < 4 && waitingSpaces.length > 0) {
+      const did = waitingSpaces.shift() as string;
+      runningSpaces += 1;
+      garden
+        .of(did)
+        .then(
+          ({ used, quota }) => {
+            if (!spacesDisposed) spaces.set(new Map([...spaces.getSnapshot(), [did, { used, quota }]]));
+          },
+          () => undefined,
+        )
+        .finally(() => {
+          runningSpaces -= 1;
+          nextSpace();
+        });
+    }
+  };
+  const askSpaces = (): void => {
+    if (spacesDisposed) return;
+    const b = board.getSnapshot();
+    for (const did of [...b.residents.map((r) => r.did), ...b.guests.map((g) => g.did), ...b.old.map((o) => o.did)]) {
+      if (askedSpaces.has(did)) continue;
+      askedSpaces.add(did);
+      waitingSpaces.push(did);
+    }
+    nextSpace();
+  };
+  ctx.effect(() => {
+    const off = board.subscribe(askSpaces);
+    askSpaces();
+    return () => {
+      spacesDisposed = true;
+      off();
+    };
+  }, "who.spaces");
+
   const coordinator = (): string => {
     const view = ctx.city.source.getSnapshot();
     const who = view.me ?? "";
@@ -242,88 +317,115 @@ export function whoOf(ctx: Ctx): WhoModel {
     return undefined;
   };
 
-  return {
-    sources: { board },
-    async issue(name, until) {
-      const to = coordinator();
-      const handle = name.trim().toLowerCase();
-      if (!SITE_NAME.test(handle)) throw refusal("A name is 2 to 32 lowercase letters, numbers or hyphens.");
-      const now = ctx.clock.now();
-      if (!Number.isSafeInteger(until) || until <= now) throw refusal("Choose how long the visa is valid.");
-      const from = await localReady(slice);
-      const held = seatsNow(from, ctx.city.source.getSnapshot()).list.some((s) => s.name === handle && seatState(s, now) === "open");
-      if (held) throw refusal("This name is already reserved.");
-      const secret = newInviteSecret((n) => ctx.random.bytes(n));
-      const header = await ctx.store.write({
-        type: INVITE_TYPE,
-        key: seatInviteKey(handle),
-        to,
-        body: { hash: sha256(secret), seat: seatLock(secret), until },
-        confirmed: true,
-      });
-      const kept = await ctx.store.query({ type: INVITE_TYPE, by: header.by, to, key: header.key });
-      const cid = (kept.find((r) => r.header.at === header.at)?.cid ?? recordCid(header)).toString();
-      await ctx.data.write(SECRET_TYPE, cid, { secret: toHex(secret) });
-      return { cid, code: `${cid}.${toHex(secret)}` };
-    },
-    codeOf: savedCode,
-    async linkOf(cid) {
-      const existing = await savedCode(cid);
-      if (existing !== undefined) return existing;
-      const to = coordinator();
-      const seat = await openSeat(cid);
-      const secret = newInviteSecret((n) => ctx.random.bytes(n));
-      const key = seatLinkKey(seat.cid);
-      const header = await ctx.store.write({
-        type: INVITE_TYPE,
-        key,
-        to,
-        body: { hash: sha256(secret), seat: seatLock(secret), for: seat.cid, until: seat.until },
-        confirmed: true,
-      });
-      const kept = await ctx.store.query({ type: INVITE_TYPE, by: header.by, to, key });
-      const linkCid = (kept.find((r) => r.header.at === header.at)?.cid ?? recordCid(header)).toString();
-      const hex = toHex(secret);
-      await ctx.data.write(SECRET_TYPE, seat.cid, { cid: linkCid, secret: hex });
-      return `${linkCid}.${hex}`;
-    },
-    async assign(cid, did) {
-      const to = coordinator();
-      const person = did.trim();
-      if (!assignable(person)) throw refusal("This is not someone's identity.");
-      await openSeat(cid);
-      await ctx.store.write({ type: SEAT_ASSIGN_TYPE, key: cid, to, body: { did: person }, confirmed: true });
-    },
-    async withdraw(cid) {
-      const to = coordinator();
-      const seat = await openSeat(cid);
-      await ctx.store.write({ type: SEAT_WITHDRAW_TYPE, key: cid, to, body: {}, confirmed: true });
-      const me = ctx.city.source.getSnapshot().me;
-      if (me === undefined) return;
-      for (const type of SEAT_SITE_TYPES) {
-        for (const r of await ctx.store.query({ type, by: me, to })) {
-          if (r.header.body !== null && seatPathOf(r.header.key)?.seat === cid) await ctx.store.remove({ type, key: r.header.key, to });
-        }
+  const issue = async (name: string, until: number): Promise<{ readonly cid: string; readonly code: string }> => {
+    const to = coordinator();
+    const handle = name.trim().toLowerCase();
+    if (!SITE_NAME.test(handle)) throw refusal("A name is 2 to 32 lowercase letters, numbers or hyphens.");
+    const now = ctx.clock.now();
+    if (!Number.isSafeInteger(until) || until <= now) throw refusal("Choose how long the visa is valid.");
+    const from = await localReady(slice);
+    const held = seatsNow(from, ctx.city.source.getSnapshot()).list.some((s) => s.name === handle && seatState(s, now) === "open");
+    if (held) throw refusal("This name is already reserved.");
+    const secret = newInviteSecret((n) => ctx.random.bytes(n));
+    const header = await ctx.store.write({
+      type: INVITE_TYPE,
+      key: seatInviteKey(handle),
+      to,
+      body: { hash: sha256(secret), seat: seatLock(secret), until },
+      confirmed: true,
+    });
+    const kept = await ctx.store.query({ type: INVITE_TYPE, by: header.by, to, key: header.key });
+    const cid = (kept.find((r) => r.header.at === header.at)?.cid ?? recordCid(header)).toString();
+    await ctx.data.write(SECRET_TYPE, cid, { secret: toHex(secret) });
+    return { cid, code: `${cid}.${toHex(secret)}` };
+  };
+
+  const linkOf = async (cid: string): Promise<string> => {
+    const existing = await savedCode(cid);
+    if (existing !== undefined) return existing;
+    const to = coordinator();
+    const seat = await openSeat(cid);
+    const secret = newInviteSecret((n) => ctx.random.bytes(n));
+    const key = seatLinkKey(seat.cid);
+    const header = await ctx.store.write({
+      type: INVITE_TYPE,
+      key,
+      to,
+      body: { hash: sha256(secret), seat: seatLock(secret), for: seat.cid, until: seat.until },
+      confirmed: true,
+    });
+    const kept = await ctx.store.query({ type: INVITE_TYPE, by: header.by, to, key });
+    const linkCid = (kept.find((r) => r.header.at === header.at)?.cid ?? recordCid(header)).toString();
+    const hex = toHex(secret);
+    await ctx.data.write(SECRET_TYPE, seat.cid, { cid: linkCid, secret: hex });
+    return `${linkCid}.${hex}`;
+  };
+
+  const assign = async (cid: string, did: string): Promise<void> => {
+    const to = coordinator();
+    const person = did.trim();
+    if (!assignable(person)) throw refusal("This is not someone's identity.");
+    await openSeat(cid);
+    await ctx.store.write({ type: SEAT_ASSIGN_TYPE, key: cid, to, body: { did: person }, confirmed: true });
+  };
+
+  const withdraw = async (cid: string): Promise<void> => {
+    const to = coordinator();
+    const seat = await openSeat(cid);
+    await ctx.store.write({ type: SEAT_WITHDRAW_TYPE, key: cid, to, body: {}, confirmed: true });
+    const me = ctx.city.source.getSnapshot().me;
+    if (me === undefined) return;
+    for (const type of SEAT_SITE_TYPES) {
+      for (const r of await ctx.store.query({ type, by: me, to })) {
+        if (r.header.body !== null && seatPathOf(r.header.key)?.seat === cid) await ctx.store.remove({ type, key: r.header.key, to });
       }
-      if (seat.by === me) await ctx.store.remove({ type: INVITE_TYPE, key: seatInviteKey(seat.name), to });
-      const ownLinks = await ctx.store.query({ type: INVITE_TYPE, by: me, to, key: seatLinkKey(cid) });
-      if (ownLinks.some((r) => r.header.body !== null)) await ctx.store.remove({ type: INVITE_TYPE, key: seatLinkKey(cid), to });
-      await ctx.data.remove(SECRET_TYPE, cid);
+    }
+    if (seat.by === me) await ctx.store.remove({ type: INVITE_TYPE, key: seatInviteKey(seat.name), to });
+    const ownLinks = await ctx.store.query({ type: INVITE_TYPE, by: me, to, key: seatLinkKey(cid) });
+    if (ownLinks.some((r) => r.header.body !== null)) await ctx.store.remove({ type: INVITE_TYPE, key: seatLinkKey(cid), to });
+    await ctx.data.remove(SECRET_TYPE, cid);
+  };
+
+  const revokeGarden = async (did: string, reason?: string): Promise<void> => {
+    const to = coordinator();
+    const target = did.trim();
+    if (!assignable(target)) throw refusal("This is not someone's identity.");
+    if (ctx.city.source.getSnapshot().residents.includes(target))
+      throw refusal("Residents cannot be revoked here; remove them from the city in Embassy.");
+    const trimmed = (reason ?? "").trim().slice(0, 160);
+    await ctx.store.write({
+      type: GARDEN_REVOKE_TYPE,
+      key: target,
+      to,
+      body: trimmed === "" ? {} : { reason: trimmed },
+      confirmed: true,
+    });
+  };
+
+  const commands = whoCommands({
+    async readBoard(): Promise<WhoBoard> {
+      await localReady(slice);
+      return board.getSnapshot();
     },
-    async revokeGarden(did, reason) {
-      const to = coordinator();
-      const target = did.trim();
-      if (!assignable(target)) throw refusal("This is not someone's identity.");
-      if (ctx.city.source.getSnapshot().residents.includes(target))
-        throw refusal("Residents cannot be revoked here; remove them from the city in Embassy.");
-      const trimmed = (reason ?? "").trim().slice(0, 160);
-      await ctx.store.write({
-        type: GARDEN_REVOKE_TYPE,
-        key: target,
-        to,
-        body: trimmed === "" ? {} : { reason: trimmed },
-        confirmed: true,
-      });
-    },
+    readNames: () => names.getSnapshot(),
+    readSpaces: () => spaces.getSnapshot(),
+    now: () => ctx.clock.now(),
+    issue,
+    codeOf: savedCode,
+    linkOf,
+    assign,
+    withdraw,
+    revokeGarden,
+  });
+
+  return {
+    sources: { board, names, spaces },
+    commands,
+    issue,
+    codeOf: savedCode,
+    linkOf,
+    assign,
+    withdraw,
+    revokeGarden,
   };
 }

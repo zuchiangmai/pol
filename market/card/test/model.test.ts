@@ -96,6 +96,54 @@ test("card model is ready offline while host hangs, derives roles and contacts, 
   expect(updated.people[ADA]?.avatar && "file" in updated.people[ADA].avatar).toBe(true);
   expect(device.records("site/card").some((r) => r.pending === true)).toBe(true);
 
+  const listed = await model.commands.list.run({});
+  expect(listed.ok).toBe(true);
+  if (!listed.ok) throw new Error("expected card.list ok");
+  expect(listed.data.cards.map((c) => c.did).sort()).toEqual([ADA, BOB]);
+
+  const got = await model.commands.get.run({ person: "@ada" });
+  expect(got.ok).toBe(true);
+  if (!got.ok) throw new Error("expected card.get ok");
+  expect(got.data).toMatchObject({ did: ADA, name: "阿达", hasAvatar: true });
+
+  const updatedViaCmd = await model.commands.set.run({ bio: "CLI updated bio", clearAvatar: true });
+  expect(updatedViaCmd.ok).toBe(true);
+  if (!updatedViaCmd.ok) throw new Error("expected card.set ok");
+  expect(updatedViaCmd.data).toMatchObject({ did: ADA, bio: "CLI updated bio", hasAvatar: false });
+
+  const removed = await model.commands.remove.run({});
+  expect(removed.ok).toBe(true);
+  if (!removed.ok) throw new Error("expected card.remove ok");
+  expect(removed.data).toEqual({ removed: true, did: ADA });
+
+  const missing = await model.commands.get.run({ person: "@unknown" });
+  expect(missing.ok).toBe(false);
+  if (missing.ok) throw new Error("expected card.get not_found");
+  expect(missing.error.code).toBe("not_found");
+  expect(missing.error.nextStep).toBeTruthy();
+
   device.dispose();
   expect(device.activeUnits()).toBe(0);
+});
+
+test("cold-start saveCard resolves seeded garden handle before writing fallback name", async () => {
+  const device = start(app, {
+    me: ADA,
+    city: CITY,
+    roles: ["coordinator"],
+    residents: [ADA],
+    offline: true,
+    hangHost: true,
+  });
+  device.seed(ADA, { type: "garden/name", key: "ada", to: CITY, body: {} });
+  const handed = device.allShown().find((s) => s.view === "card");
+  expect(handed).toBeDefined();
+  const model = handed?.api as CardModel;
+
+  await model.saveCard({ name: "", bio: "Cold bio", contacts: [] });
+  expect(device.records("site/card").find((r) => r.header.key === "card")?.body).toMatchObject({
+    name: "ada",
+    bio: "Cold bio",
+  });
+  device.dispose();
 });

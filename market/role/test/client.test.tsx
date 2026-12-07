@@ -11,6 +11,7 @@ import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
+import { roleCommands } from "../src/commands.ts";
 import type { RoleBoard, RoleModel } from "../src/model.ts";
 
 const CITY = "did:zu:city-role-ui";
@@ -59,14 +60,31 @@ test("role client mounts into main and embassy.roles, renders tabs cleanly, and 
     cohorts: foldCohorts(city, {}),
   });
 
+  const saveBadge = async () => "audio";
+  const removeBadge = async () => undefined;
+  const grantBadge = async () => undefined;
+  const revokeBadge = async () => undefined;
+  const saveCohort = async () => "podcasters";
+  const removeCohort = async () => undefined;
+  const commands = roleCommands({
+    readBoard: async () => board.getSnapshot(),
+    saveBadge,
+    removeBadge,
+    grantBadge,
+    revokeBadge,
+    saveCohort,
+    removeCohort,
+  });
+
   const model: RoleModel = {
     sources: { board },
-    saveBadge: async () => "audio",
-    removeBadge: async () => undefined,
-    grantBadge: async () => undefined,
-    revokeBadge: async () => undefined,
-    saveCohort: async () => "podcasters",
-    removeCohort: async () => undefined,
+    commands,
+    saveBadge,
+    removeBadge,
+    grantBadge,
+    revokeBadge,
+    saveCohort,
+    removeCohort,
   };
 
   const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.role", model) }, "role"));

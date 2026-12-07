@@ -1,4 +1,5 @@
 import type { CohortExpr, FoldedCohorts, Model, Source } from "@pol/app-kit";
+import type { RoleCommands } from "./commands.ts";
 
 export const ROLE_BADGE_TITLE_MAX = 80;
 export const ROLE_BADGE_ABOUT_MAX = 300;
@@ -48,6 +49,7 @@ export interface RoleModel extends Model {
   readonly sources: {
     readonly board: Source<RoleBoard>;
   };
+  readonly commands: RoleCommands;
   saveBadge(input: SaveRoleBadgeInput): Promise<string>;
   removeBadge(slug: string): Promise<void>;
   grantBadge(input: GrantRoleBadgeInput): Promise<void>;

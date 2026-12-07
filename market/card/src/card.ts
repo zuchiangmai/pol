@@ -10,6 +10,7 @@ import {
   refusal,
 } from "@pol/app-kit";
 import type { CityView } from "@pol/device";
+import { cardCommands } from "./commands.ts";
 import type { CardModel, CardRoleBadge, CardSnap, PersonCardProfile, SaveCardInput } from "./model.ts";
 import { cardBookUnit } from "./units.ts";
 
@@ -121,57 +122,81 @@ export function cardOf(ctx: CardCtx): CardModel {
     return lastSnap;
   });
 
+  const saveCard = async (input: SaveCardInput): Promise<void> => {
+    const view = ctx.city.now();
+    const me = view.me ?? "";
+    if (me === "") throw refusal("Sign in first.");
+    if (view.did === "") throw refusal("Not in a city right now.");
+    if (view.closed !== undefined) throw refusal("This city has been archived.");
+
+    const existing = await Cards.list(ctx.store, { to: view.did, by: me, key: "card" });
+    const had = existing.find((c) => c.by === me && c.key === "card")?.body;
+    await localReady(slice);
+    const myHandle = cards.getSnapshot().people[me]?.handle ?? "";
+    const cleanName = input.name.trim().replace(/\s+/g, " ").slice(0, MAX_NAME);
+    const name = cleanName || myHandle || had?.name?.trim() || me.slice(-6);
+    const bio = input.bio.trim().slice(0, MAX_BIO);
+
+    const links: CardLink[] = [];
+    for (const row of input.contacts.slice(0, MAX_CONTACTS)) {
+      const built = buildCardLink(row.kind, row.value, row.label);
+      if (built) links.push(built);
+    }
+
+    let avatar: CardAvatar | undefined;
+    if (input.avatar && typeof input.avatar === "object") {
+      const kept = await ctx.files.put(input.avatar.bytes, input.avatar.mime);
+      avatar = {
+        file: {
+          hash: kept.cid,
+          mime: kept.type,
+          size: kept.size,
+          blob: kept.ref,
+        },
+      };
+    } else if (input.avatar === "clear") {
+      avatar = undefined;
+    } else {
+      avatar = had?.avatar;
+    }
+
+    await Cards.put(ctx.store, {
+      key: "card",
+      to: view.did,
+      body: {
+        name,
+        bio,
+        links,
+        ...(avatar ? { avatar } : {}),
+        ...(had?.direction ? { direction: had.direction } : {}),
+      },
+    });
+    await localReady(slice);
+  };
+
+  const removeCard = async (): Promise<{ readonly removed: boolean; readonly did: string }> => {
+    const view = ctx.city.now();
+    const me = view.me ?? "";
+    if (me === "") throw refusal("Sign in first.");
+    if (view.did === "") throw refusal("Not in a city right now.");
+    if (view.closed !== undefined) throw refusal("This city has been archived.");
+    await Cards.remove(ctx.store, { key: "card", to: view.did });
+    await localReady(slice);
+    return { removed: true, did: me };
+  };
+
+  const commands = cardCommands({
+    async readCards(): Promise<CardSnap> {
+      await localReady(slice);
+      return cards.getSnapshot();
+    },
+    saveCard,
+    removeCard,
+  });
+
   return {
     sources: { cards },
-    async saveCard(input: SaveCardInput): Promise<void> {
-      const view = ctx.city.now();
-      const me = view.me ?? "";
-      if (me === "") throw refusal("Sign in first.");
-      if (view.did === "") throw refusal("Not in a city right now.");
-      if (view.closed !== undefined) throw refusal("This city has been archived.");
-
-      const existing = await Cards.list(ctx.store, { to: view.did, by: me, key: "card" });
-      const had = existing.find((c) => c.by === me && c.key === "card")?.body;
-      const myHandle = cards.getSnapshot().people[me]?.handle ?? "";
-      const cleanName = input.name.trim().replace(/\s+/g, " ").slice(0, MAX_NAME);
-      const name = cleanName || myHandle || had?.name?.trim() || me.slice(-6);
-      const bio = input.bio.trim().slice(0, MAX_BIO);
-
-      const links: CardLink[] = [];
-      for (const row of input.contacts.slice(0, MAX_CONTACTS)) {
-        const built = buildCardLink(row.kind, row.value, row.label);
-        if (built) links.push(built);
-      }
-
-      let avatar: CardAvatar | undefined;
-      if (input.avatar && typeof input.avatar === "object") {
-        const kept = await ctx.files.put(input.avatar.bytes, input.avatar.mime);
-        avatar = {
-          file: {
-            hash: kept.cid,
-            mime: kept.type,
-            size: kept.size,
-            blob: kept.ref,
-          },
-        };
-      } else if (input.avatar === "clear") {
-        avatar = undefined;
-      } else {
-        avatar = had?.avatar;
-      }
-
-      await Cards.put(ctx.store, {
-        key: "card",
-        to: view.did,
-        body: {
-          name,
-          bio,
-          links,
-          ...(avatar ? { avatar } : {}),
-          ...(had?.direction ? { direction: had.direction } : {}),
-        },
-      });
-      await localReady(slice);
-    },
+    commands,
+    saveCard,
   };
 }

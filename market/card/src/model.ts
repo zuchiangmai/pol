@@ -1,4 +1,5 @@
 import type { CardAvatar, CardLink, CardSectionOwner, ContactKind, EventPersonOwner, Model, ResolvedContact, Source } from "@pol/app-kit";
+import type { CardCommands } from "./commands.ts";
 
 export type { CardAvatar, CardLink, ContactKind, ResolvedContact };
 
@@ -26,7 +27,7 @@ export interface CardSnap {
   readonly people: Readonly<Record<string, PersonCardProfile>>;
 }
 
-interface SaveCardContactInput {
+export interface SaveCardContactInput {
   readonly kind: ContactKind;
   readonly value: string;
   readonly label?: string;
@@ -48,6 +49,7 @@ export interface CardModel extends Model {
   readonly sources: {
     readonly cards: Source<CardSnap>;
   };
+  readonly commands: CardCommands;
   saveCard(input: SaveCardInput): Promise<void>;
 }
 

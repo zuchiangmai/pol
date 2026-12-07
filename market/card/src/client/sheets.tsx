@@ -1,18 +1,152 @@
-import type { RenderSlotOf } from "@pol/ui";
+import type { ActionOutcome } from "@pol/app-kit";
+import type { EntryProps, MainProps, RenderSlotOf, Source } from "@pol/ui";
+import type {} from "@pol/ui-city";
+import type {} from "@pol/ui-identity/client";
 import { Sigil } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ChangeEvent, type FormEvent, type ReactNode, useEffect, useState } from "react";
-import type { CardAvatar, CardLink, CardSnap, ContactKind, ResolvedContact, SaveCardAvatarInput, SaveCardInput } from "../model.ts";
-import {
-  CONTACT_ORDER,
-  channelLabel,
-  channelPlaceholder,
-  channelShortLabel,
-  isCopyFirstChannel,
-  type Names,
-  roleBadgeText,
-  type T,
-} from "./face.ts";
+import type { SetCardOutput } from "../commands.ts";
+import type {
+  CardAvatar,
+  CardLink,
+  CardSnap,
+  ContactKind,
+  PersonCardProfile,
+  ResolvedContact,
+  SaveCardAvatarInput,
+  SaveCardInput,
+} from "../model.ts";
+import type { CardStoreProps } from "./store.ts";
+
+export interface CardOverlayState {
+  readonly viewingDid: string | null;
+  readonly editing: boolean;
+}
+
+export interface CardFace {
+  readonly hooks: {
+    readonly cards: Source<CardSnap>;
+    readonly overlay: Source<CardOverlayState>;
+  };
+  readonly openCard: (did: string) => void;
+  readonly openEditor: () => void;
+  readonly closeOverlay: () => void;
+  readonly saveCard: (input: SaveCardInput) => Promise<ActionOutcome<SetCardOutput>>;
+  readonly copyText: (text: string) => Promise<boolean>;
+  readonly readAvatar: (file: File) => Promise<{ readonly bytes: Uint8Array; readonly mime: string }>;
+}
+
+export type CardPageProps = MainProps<CardFace, "card"> & CardStoreProps;
+export type CardOverlayProps = EntryProps<"shell.overlay", CardFace, "card.sections", "card">;
+export type HallCardProps = EntryProps<"app-hall.card", CardFace, never, "card">;
+export type EventPersonProps = EntryProps<"events.person", CardFace, never, "card">;
+export type GardenCardProps = EntryProps<"garden.card", CardFace, never, "card">;
+type T = CardPageProps["t"];
+
+const CONTACT_ORDER: readonly ContactKind[] = [
+  "telegram",
+  "wechat",
+  "x",
+  "email",
+  "whatsapp",
+  "discord",
+  "signal",
+  "github",
+  "website",
+  "other",
+];
+
+function channelLabel(kind: ContactKind, t: T): string {
+  switch (kind) {
+    case "telegram":
+      return "Telegram";
+    case "wechat":
+      return t("WeChat");
+    case "x":
+      return "X";
+    case "email":
+      return t("Email");
+    case "whatsapp":
+      return "WhatsApp";
+    case "discord":
+      return "Discord";
+    case "signal":
+      return "Signal";
+    case "github":
+      return "GitHub";
+    case "website":
+      return t("Website");
+    case "other":
+      return t("Other");
+  }
+}
+
+export function channelShortLabel(kind: ContactKind, t: T): string {
+  switch (kind) {
+    case "telegram":
+      return "TG";
+    case "wechat":
+      return t("WeChat");
+    case "x":
+      return "X";
+    case "email":
+      return t("Email");
+    case "whatsapp":
+      return "WA";
+    case "discord":
+      return "Discord";
+    case "signal":
+      return "Signal";
+    case "github":
+      return "GitHub";
+    case "website":
+      return t("Web");
+    case "other":
+      return t("Link");
+  }
+}
+
+function channelPlaceholder(kind: ContactKind, t: T): string {
+  switch (kind) {
+    case "telegram":
+      return t("@username or t.me/…");
+    case "wechat":
+      return t("WeChat ID (tap to copy)");
+    case "x":
+      return t("@handle or x.com/…");
+    case "email":
+      return "name@example.com";
+    case "whatsapp":
+      return t("+66… or wa.me/…");
+    case "discord":
+      return t("Username or invite link");
+    case "signal":
+      return t("Username or signal.me/…");
+    case "github":
+      return t("Username or github.com/…");
+    case "website":
+      return "https://example.com";
+    case "other":
+      return t("Link or handle");
+  }
+}
+
+function isCopyFirstChannel(kind: ContactKind): boolean {
+  return kind === "wechat" || kind === "email" || kind === "discord" || kind === "signal";
+}
+
+function roleBadgeText(role: PersonCardProfile["role"], t: T): string {
+  switch (role) {
+    case "coordinator":
+      return t("Coordinator");
+    case "curator":
+      return t("Curator");
+    case "resident":
+      return t("Resident");
+    case "visitor":
+      return "";
+  }
+}
 
 export function CardAvatarView({
   did,
@@ -52,7 +186,7 @@ function ChannelMark({ kind, t }: { readonly kind: ContactKind; readonly t: T })
 export function PersonCardBody({
   did,
   snap,
-  names,
+  useName,
   useFile,
   copyText,
   toast,
@@ -64,7 +198,7 @@ export function PersonCardBody({
 }: {
   readonly did: string;
   readonly snap: CardSnap;
-  readonly names: Names;
+  readonly useName: CardPageProps["useName"];
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly copyText: (text: string) => Promise<boolean>;
   readonly toast: (text: string, bad?: boolean) => void;
@@ -83,10 +217,10 @@ export function PersonCardBody({
 
   const profile = snap.people[did];
   const isMe = snap.me !== "" && snap.me === did;
-  const fallbackName = names.of(did);
+  const fallbackName = useName(did);
   const fallbackTail = `…${did.slice(-6)}`;
   const displayName = (profile?.name && profile.name !== "" ? profile.name : fallbackName) || fallbackTail;
-  const handle = profile?.handle || names.handle(did) || "";
+  const handle = profile?.handle || "";
   const subHandle = handle !== "" ? `@${handle}` : displayName !== fallbackTail ? fallbackTail : "";
   const badge = profile ? roleBadgeText(profile.role, t) : "";
   const bio = profile?.bio ?? "";
@@ -237,7 +371,7 @@ export function PersonCardSheet({
   onOpenChange,
   did,
   snap,
-  names,
+  useName,
   useFile,
   copyText,
   toast,
@@ -250,7 +384,7 @@ export function PersonCardSheet({
   readonly onOpenChange: (open: boolean) => void;
   readonly did: string;
   readonly snap: CardSnap;
-  readonly names: Names;
+  readonly useName: CardPageProps["useName"];
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly copyText: (text: string) => Promise<boolean>;
   readonly toast: (text: string, bad?: boolean) => void;
@@ -265,7 +399,7 @@ export function PersonCardSheet({
         <PersonCardBody
           did={did}
           snap={snap}
-          names={names}
+          useName={useName}
           useFile={useFile}
           copyText={copyText}
           toast={toast}
@@ -299,7 +433,7 @@ export function PersonCardEditSheet({
   open,
   onOpenChange,
   snap,
-  names,
+  useName,
   useFile,
   saveCard,
   readAvatar,
@@ -309,16 +443,17 @@ export function PersonCardEditSheet({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly snap: CardSnap;
-  readonly names: Names;
+  readonly useName: CardPageProps["useName"];
   readonly useFile: (cid: string, type: string) => string | undefined;
-  readonly saveCard: (input: SaveCardInput) => Promise<boolean>;
+  readonly saveCard: CardFace["saveCard"];
   readonly readAvatar: (file: File) => Promise<{ readonly bytes: Uint8Array; readonly mime: string }>;
   readonly toast: (text: string, bad?: boolean) => void;
   readonly t: T;
 }): ReactNode {
   const me = snap.me;
   const profile = me !== "" ? snap.people[me] : undefined;
-  const defaultName = profile?.cardName || profile?.name || (me !== "" ? names.of(me) : "");
+  const fallbackMeName = useName(me) ?? "";
+  const defaultName = profile?.cardName || profile?.name || (me !== "" ? fallbackMeName : "");
 
   const [name, setName] = useState(defaultName);
   const [bio, setBio] = useState(profile?.bio ?? "");
@@ -329,12 +464,12 @@ export function PersonCardEditSheet({
 
   useEffect(() => {
     if (!open) return;
-    setName(profile?.cardName || profile?.name || (me !== "" ? names.of(me) : ""));
+    setName(profile?.cardName || profile?.name || (me !== "" ? fallbackMeName : ""));
     setBio(profile?.bio ?? "");
     setRows(initialDraftRows(profile?.links));
     setAvatarChoice("keep");
     setSaving(false);
-  }, [open, me, profile, names]);
+  }, [open, me, profile, fallbackMeName]);
 
   const onPickAvatar = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = event.target.files?.[0];
@@ -369,7 +504,7 @@ export function PersonCardEditSheet({
     if (saving || me === "") return;
     setSaving(true);
     try {
-      const ok = await saveCard({
+      const res = await saveCard({
         name,
         bio,
         contacts: rows
@@ -377,9 +512,11 @@ export function PersonCardEditSheet({
           .map((r) => ({ kind: r.kind, value: r.value.trim(), label: channelLabel(r.kind, t) })),
         avatar: avatarChoice,
       });
-      if (ok) {
+      if (res.ok) {
         toast(t("Profile card saved."));
         onOpenChange(false);
+      } else {
+        toast(res.error.messageKey, true);
       }
     } finally {
       setSaving(false);

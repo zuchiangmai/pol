@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { cell } from "@pol/app-kit";
+import { cell, refusal } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
@@ -13,6 +13,7 @@ import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
+import { zutalkCommands } from "../src/commands.ts";
 import type { ZutalkDesk, ZutalkModel } from "../src/model.ts";
 
 vi.hoisted(() => {
@@ -78,8 +79,17 @@ test("client plugin mounts with model.zutalk, says refusals in the person's word
   await root.use(client);
   expect(hasMainEntry(root, "zutalk")).toBe(false);
 
+  const commands = zutalkCommands({
+    readDesk: async () => DESK,
+    issueGrant: async (to, _cents, days) => ({ id: `did:zu:ada~g-new`, key: "g-new", until: DAY + days * 86_400_000 + to.length * 0 }),
+    revokeGrant: async (): Promise<{ readonly removed: boolean }> => {
+      throw refusal("Only coordinators can allocate caption quota");
+    },
+    refreshRemote: async () => undefined,
+  });
   const model: ZutalkModel = {
     sources: { desk: cell(DESK) },
+    commands,
     grant: async () => true,
     revoke: async () => {
       throw new Error("Only coordinators can allocate caption quota");

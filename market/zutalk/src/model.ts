@@ -1,4 +1,5 @@
 import type { Source } from "@pol/app-kit";
+import type { ZutalkCommands } from "./commands.ts";
 
 declare module "cordis" {
   interface Context {
@@ -329,6 +330,7 @@ export interface ZutalkDesk {
 
 export interface ZutalkModel {
   readonly sources: { readonly desk: Source<ZutalkDesk> };
+  readonly commands: ZutalkCommands;
   grant(to: string, cents: number, days: number): Promise<boolean>;
   revoke(id: string): Promise<boolean>;
   refresh?(): Promise<void>;

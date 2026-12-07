@@ -1,7 +1,15 @@
 import type { ReactNode } from "react";
 import type { ResolvedContact } from "../model.ts";
-import { type CardOverlayProps, channelShortLabel, type EventPersonProps, type GardenCardProps, type HallCardProps } from "./face.ts";
-import { CardAvatarView, PersonCardEditSheet, PersonCardSheet } from "./sheets.tsx";
+import {
+  CardAvatarView,
+  type CardOverlayProps,
+  channelShortLabel,
+  type EventPersonProps,
+  type GardenCardProps,
+  type HallCardProps,
+  PersonCardEditSheet,
+  PersonCardSheet,
+} from "./sheets.tsx";
 import "./card.css";
 
 function contactKey(c: ResolvedContact): string {
@@ -10,7 +18,7 @@ function contactKey(c: ResolvedContact): string {
 
 export function CardOverlay({
   useCards,
-  useNames,
+  useName,
   useOverlay,
   useFile,
   openEditor,
@@ -24,7 +32,6 @@ export function CardOverlay({
   t,
 }: CardOverlayProps): ReactNode {
   const snap = useCards((s) => s);
-  const names = useNames((n) => n);
   const overlay = useOverlay((o) => o);
   const viewingDid = overlay.viewingDid;
 
@@ -38,7 +45,7 @@ export function CardOverlay({
           }}
           did={viewingDid}
           snap={snap}
-          names={names}
+          useName={useName}
           useFile={useFile}
           copyText={copyText}
           toast={toast}
@@ -54,7 +61,7 @@ export function CardOverlay({
           if (!next) closeOverlay();
         }}
         snap={snap}
-        names={names}
+        useName={useName}
         useFile={useFile}
         saveCard={saveCard}
         readAvatar={readAvatar}
@@ -102,13 +109,13 @@ export function HallCardPanel({ did, useCards, openCard, openEditor, t }: HallCa
   );
 }
 
-export function EventPersonItem({ did, variant, subtitle, useCards, useNames, useFile, openCard, t }: EventPersonProps): ReactNode {
+export function EventPersonItem({ did, variant, subtitle, useCards, useName, useFile, openCard, t }: EventPersonProps): ReactNode {
   const snap = useCards((s) => s);
-  const names = useNames((n) => n);
+  const fallbackName = useName(did);
 
   const profile = snap.people[did];
-  const displayName = (profile?.name && profile.name !== "" ? profile.name : names.of(did)) || did.slice(-6);
-  const handle = profile?.handle || names.handle(did) || "";
+  const displayName = (profile?.name && profile.name !== "" ? profile.name : fallbackName) || did.slice(-6);
+  const handle = profile?.handle || "";
   const contacts = profile?.contacts ?? [];
   const subline = subtitle?.trim() || profile?.bio || (handle !== "" ? `@${handle}` : "");
 

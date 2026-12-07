@@ -1,4 +1,5 @@
 import type { Source } from "@pol/app-kit";
+import type { WhoCommands } from "./commands.ts";
 
 declare module "cordis" {
   interface Context {
@@ -71,8 +72,18 @@ export interface WhoBoard {
   readonly old: readonly WhoOld[];
 }
 
+export interface WhoSpace {
+  readonly used: number;
+  readonly quota: number;
+}
+
 export interface WhoModel {
-  readonly sources: { readonly board: Source<WhoBoard> };
+  readonly sources: {
+    readonly board: Source<WhoBoard>;
+    readonly names: Source<ReadonlyMap<string, string>>;
+    readonly spaces: Source<ReadonlyMap<string, WhoSpace>>;
+  };
+  readonly commands: WhoCommands;
   issue(name: string, until: number): Promise<{ readonly cid: string; readonly code: string }>;
   codeOf(cid: string): Promise<string | undefined>;
   linkOf(cid: string): Promise<string>;

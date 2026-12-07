@@ -1,4 +1,4 @@
-import { type CardAvatar, type Source, seatDid, shortInviteLink } from "@pol/app-kit";
+import { type ActionOutcome, type Source, seatDid, shortInviteLink, shortName } from "@pol/app-kit";
 import type { EntryProps } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
@@ -8,32 +8,22 @@ import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useState } from "react";
-import type { WhoBoard, WhoGuest, WhoModel, WhoOld, WhoResident, WhoRole, WhoSeat } from "../model.ts";
+import type { AssignSeatOutput, IssueSeatOutput, RevokeGardenOutput, SeatLinkOutput, WithdrawSeatOutput } from "../commands.ts";
+import type { WhoBoard, WhoGuest, WhoOld, WhoResident, WhoRole, WhoSeat, WhoSpace } from "../model.ts";
 import "./who.css";
 import type { WhoFilter, WhoStoreProps } from "./store.ts";
-
-export interface Space {
-  readonly used: number;
-  readonly quota: number;
-}
-
-export interface People {
-  of(did: string): string;
-  avatar(did: string): CardAvatar | undefined;
-}
 
 export interface WhoFace {
   readonly hooks: {
     readonly board: Source<WhoBoard>;
-    readonly names: Source<People>;
-    readonly spaces: Source<ReadonlyMap<string, Space>>;
+    readonly names: Source<ReadonlyMap<string, string>>;
+    readonly spaces: Source<ReadonlyMap<string, WhoSpace>>;
   };
-  readonly issue: WhoModel["issue"];
-  readonly codeOf: WhoModel["codeOf"];
-  readonly linkOf?: WhoModel["linkOf"];
-  readonly assign: WhoModel["assign"];
-  readonly withdraw: WhoModel["withdraw"];
-  readonly revokeGarden: WhoModel["revokeGarden"];
+  readonly issue: (name: string, until: number) => Promise<ActionOutcome<IssueSeatOutput>>;
+  readonly link: (seat: string) => Promise<ActionOutcome<SeatLinkOutput>>;
+  readonly assign: (seat: string, person: string) => Promise<ActionOutcome<AssignSeatOutput>>;
+  readonly withdraw: (seat: string) => Promise<ActionOutcome<WithdrawSeatOutput>>;
+  readonly revokeGarden: (person: string, reason?: string) => Promise<ActionOutcome<RevokeGardenOutput>>;
   readonly origin: () => string;
   readonly copy: (text: string) => Promise<boolean>;
 }
@@ -69,7 +59,11 @@ const rowHref = (slug: string): string => (slug.startsWith("@") ? `/who/${slug}`
 const matchesSelected = (row: Row, selected: string): boolean =>
   selected !== "" && (row.slug === selected || row.id === selected || row.did === selected);
 
-function rowsOf(board: WhoBoard, people: People): Row[] {
+function nameFromMap(names: ReadonlyMap<string, string>, did: string): string {
+  return names.get(did) ?? shortName(did);
+}
+
+function rowsOf(board: WhoBoard, names: ReadonlyMap<string, string>): Row[] {
   const usedSlugs = new Set<string>();
   const takeSlug = (preferred: string, fallback: string): string => {
     if (preferred !== "" && !usedSlugs.has(preferred)) {
@@ -93,7 +87,7 @@ function rowsOf(board: WhoBoard, people: People): Row[] {
     (g): Omit<Row, "slug"> => ({
       id: g.did,
       did: g.did,
-      name: people.of(g.did),
+      name: nameFromMap(names, g.did),
       handle: g.handle,
       guest: g,
     }),
@@ -101,11 +95,11 @@ function rowsOf(board: WhoBoard, people: People): Row[] {
   const ordered: Omit<Row, "slug">[] = [
     ...open.map(seatBase),
     ...board.residents
-      .map((r): Omit<Row, "slug"> => ({ id: r.did, did: r.did, name: people.of(r.did), handle: r.handle, resident: r }))
+      .map((r): Omit<Row, "slug"> => ({ id: r.did, did: r.did, name: nameFromMap(names, r.did), handle: r.handle, resident: r }))
       .sort(byName),
     ...guests,
     ...done.map(seatBase),
-    ...board.old.map((o): Omit<Row, "slug"> => ({ id: o.did, did: o.did, name: people.of(o.did), handle: o.handle, old: o })),
+    ...board.old.map((o): Omit<Row, "slug"> => ({ id: o.did, did: o.did, name: nameFromMap(names, o.did), handle: o.handle, old: o })),
   ];
   return ordered.map((r) => ({ ...r, slug: takeSlug(r.handle ? `@${r.handle}` : "", r.id) }));
 }
@@ -197,14 +191,13 @@ export function WhoPage(props: WhoProps): ReactNode {
   const line = renderFactorySlot("city.line", {});
   const denied = loaded && cityReady && !can;
   const showLink = async (title: string, cid: string, reservedHandle?: string): Promise<void> => {
-    try {
-      const code = (await props.codeOf(cid)) ?? (await props.linkOf?.(cid));
-      if (!code) return props.toast(t("This link isn’t saved on this device."), true);
-      const handle = reservedHandle ?? (title.startsWith("@") ? title.slice(1).trim().toLowerCase() : "");
-      setSheet({ kind: "link", title, url: shortInviteLink(props.origin(), code, handle ? { reservedHandle: handle } : undefined) });
-    } catch (e) {
-      props.toast(said(e), true);
+    const res = await props.link(cid);
+    if (!res.ok) {
+      props.toast(res.error.messageKey, true);
+      return;
     }
+    const handle = reservedHandle ?? (title.startsWith("@") ? title.slice(1).trim().toLowerCase() : "");
+    setSheet({ kind: "link", title, url: shortInviteLink(props.origin(), res.data.code, handle ? { reservedHandle: handle } : undefined) });
   };
   const tools: Tools = { ...props, open: setSheet, showLink };
   return (
@@ -243,14 +236,62 @@ function filterWord(t: T, f: WhoFilter): string {
   return t("Unclaimed (V0.2)", { $ctx: "Someone from the old city software who has not taken their identity over yet" });
 }
 
+function WhoRowItem({
+  row,
+  selected,
+  used,
+  useName,
+  useAvatar,
+  useFile,
+  go,
+  t,
+}: {
+  readonly row: Row;
+  readonly selected: boolean;
+  readonly used: number | undefined;
+  readonly useName: WhoProps["useName"];
+  readonly useAvatar: WhoProps["useAvatar"];
+  readonly useFile: WhoProps["useFile"];
+  readonly go: WhoProps["go"];
+  readonly t: T;
+}): ReactNode {
+  const liveName = useName(row.did);
+  const label = row.seat ? row.name : liveName;
+  return (
+    <li>
+      <button
+        type="button"
+        className={selected ? "on" : ""}
+        aria-current={selected ? "true" : undefined}
+        onClick={() => go(rowHref(row.slug))}
+      >
+        <Face row={row} useAvatar={useAvatar} useFile={useFile} size={36} />
+        <span className="who-who">
+          <b>{label}</b>
+          <span className="who-sub">
+            {row.handle && !row.seat ? <span>@{row.handle}</span> : null}
+            {tagsOf(t, row).map((tag) => (
+              <span key={tag.label} className={tag.tone === "guest" ? "who-tag who-tag-guest" : "who-tag"}>
+                {tag.label}
+              </span>
+            ))}
+            {row.seat ? <Unsent pending={row.seat.pending} /> : null}
+          </span>
+        </span>
+        {used !== undefined ? <span className="who-fig">{fmt.bytes(used)}</span> : null}
+      </button>
+    </li>
+  );
+}
+
 function List({ tools, selected }: { readonly tools: Tools; readonly selected: string }): ReactNode {
-  const { useBoard, useNames, useSpaces, useStore, actions, useFile, go, open, t } = tools;
+  const { useBoard, useNames, useSpaces, useStore, actions, useName, useAvatar, useFile, go, open, t } = tools;
   const board = useBoard((b) => b);
-  const people = useNames((n) => n);
+  const names = useNames((n) => n);
   const spaces = useSpaces((s) => s);
   const filter = useStore((s) => s.filter);
   const query = useStore((s) => s.query);
-  const rows = rowsOf(board, people).filter((r) => inFilter(r, filter) && matches(r, query));
+  const rows = rowsOf(board, names).filter((r) => inFilter(r, filter) && matches(r, query));
   const writable = board.can && board.closed === 0;
   return (
     <section className="who-list" aria-label={t("People")}>
@@ -290,35 +331,19 @@ function List({ tools, selected }: { readonly tools: Tools; readonly selected: s
         <p className="who-empty">{t("No one here")}</p>
       ) : (
         <ul className="who-rows">
-          {rows.map((row) => {
-            const used = spaces.get(row.did)?.used;
-            const active = matchesSelected(row, selected);
-            return (
-              <li key={row.id}>
-                <button
-                  type="button"
-                  className={active ? "on" : ""}
-                  aria-current={active ? "true" : undefined}
-                  onClick={() => go(rowHref(row.slug))}
-                >
-                  <Face row={row} people={people} useFile={useFile} size={36} />
-                  <span className="who-who">
-                    <b>{row.name}</b>
-                    <span className="who-sub">
-                      {row.handle && !row.seat ? <span>@{row.handle}</span> : null}
-                      {tagsOf(t, row).map((tag) => (
-                        <span key={tag.label} className={tag.tone === "guest" ? "who-tag who-tag-guest" : "who-tag"}>
-                          {tag.label}
-                        </span>
-                      ))}
-                      {row.seat ? <Unsent pending={row.seat.pending} /> : null}
-                    </span>
-                  </span>
-                  {used !== undefined ? <span className="who-fig">{fmt.bytes(used)}</span> : null}
-                </button>
-              </li>
-            );
-          })}
+          {rows.map((row) => (
+            <WhoRowItem
+              key={row.id}
+              row={row}
+              selected={matchesSelected(row, selected)}
+              used={spaces.get(row.did)?.used}
+              useName={useName}
+              useAvatar={useAvatar}
+              useFile={useFile}
+              go={go}
+              t={t}
+            />
+          ))}
         </ul>
       )}
     </section>
@@ -327,41 +352,40 @@ function List({ tools, selected }: { readonly tools: Tools; readonly selected: s
 
 function Face({
   row,
-  people,
+  useAvatar,
   useFile,
   size,
 }: {
   readonly row: Pick<Row, "did" | "seat">;
-  readonly people: People;
+  readonly useAvatar: WhoProps["useAvatar"];
   readonly useFile: WhoProps["useFile"];
   readonly size: number;
 }): ReactNode {
+  const avatar = useAvatar(row.did);
   if (row.seat) return <Sigil value={row.did} size={size} className="who-face" />;
-  return <PersonAvatar did={row.did} avatar={people.avatar(row.did)} useFile={useFile} size={size} className="who-face" />;
+  return <PersonAvatar did={row.did} avatar={avatar} useFile={useFile} size={size} className="who-face" />;
+}
+
+function PersonLabel({ did, useName }: { readonly did: string; readonly useName: WhoProps["useName"] }): ReactNode {
+  return <>{useName(did)}</>;
 }
 
 function Detail({ tools, selected }: { readonly tools: Tools; readonly selected: string }): ReactNode {
   const { useBoard, useNames, t } = tools;
   const board = useBoard((b) => b);
-  const people = useNames((n) => n);
-  const row = rowsOf(board, people).find((r) => matchesSelected(r, selected));
+  const names = useNames((n) => n);
+  const row = rowsOf(board, names).find((r) => matchesSelected(r, selected));
   if (!row) return <p className="who-none">{selected ? t("No one here") : t("Choose someone on the left.")}</p>;
-  return <Person tools={tools} row={row} board={board} people={people} />;
+  return <Person tools={tools} row={row} board={board} />;
 }
 
-function Person({
-  tools,
-  row,
-  board,
-  people,
-}: {
-  readonly tools: Tools;
-  readonly row: Row;
-  readonly board: WhoBoard;
-  readonly people: People;
-}): ReactNode {
-  const { useSpaces, useFile, renderSlot, copy, toast, go, t } = tools;
+function Person({ tools, row, board }: { readonly tools: Tools; readonly row: Row; readonly board: WhoBoard }): ReactNode {
+  const { useNames, useSpaces, useName, useAvatar, useFile, renderSlot, copy, toast, go, t } = tools;
+  const names = useNames((n) => n);
   const space = useSpaces((s) => s.get(row.did));
+  const liveName = useName(row.did) ?? row.name;
+  const claimName = useName(row.seat?.claim?.by ?? row.did) ?? shortName(row.seat?.claim?.by ?? row.did);
+  const displayName = row.seat ? row.name : liveName;
   const seat = row.seat;
   const writable = board.can && board.closed === 0;
   const garden = seat?.claim ? seat.claim.by : row.did;
@@ -374,9 +398,9 @@ function Person({
   return (
     <article className="who-person">
       <header className="who-card">
-        <Face row={row} people={people} useFile={useFile} size={64} />
+        <Face row={row} useAvatar={useAvatar} useFile={useFile} size={64} />
         <div className="who-card-id">
-          <h2>{row.name}</h2>
+          <h2>{displayName}</h2>
           {handle && !seat ? <p className="who-handle">@{handle}</p> : null}
           <button type="button" className="who-did" title={row.did} onClick={copyDid}>
             <code>{row.did}</code>
@@ -413,7 +437,9 @@ function Person({
           {seat ? (
             <>
               <dt>{t("Issued by")}</dt>
-              <dd>{people.of(seat.by)}</dd>
+              <dd>
+                <PersonLabel did={seat.by} useName={useName} />
+              </dd>
               <dt>{t("Issued on")}</dt>
               <dd>{fmt.date(seat.at)}</dd>
               <dt>{t("Valid until")}</dt>
@@ -433,15 +459,13 @@ function Person({
         </dl>
         {seat?.claim ? (
           <p className="who-went">
-            {seat.claim.assigned
-              ? t("Assigned to {name}", { name: people.of(seat.claim.by) })
-              : t("Claimed by {name}", { name: people.of(seat.claim.by) })}{" "}
+            {seat.claim.assigned ? t("Assigned to {name}", { name: claimName }) : t("Claimed by {name}", { name: claimName })}{" "}
             <button
               type="button"
               className="who-plain"
               onClick={() => {
                 const claimedBy = seat.claim?.by ?? "";
-                const claimedRow = rowsOf(board, people).find((r) => !r.seat && r.did === claimedBy);
+                const claimedRow = rowsOf(board, names).find((r) => !r.seat && r.did === claimedBy);
                 go(claimedRow ? rowHref(claimedRow.slug) : `/who/${encodeURIComponent(claimedBy)}`);
               }}
             >
@@ -462,7 +486,7 @@ function Person({
             {writable && (row.guest.garden || row.handle) ? (
               <Button
                 className="who-danger"
-                onClick={() => tools.open({ kind: "revokeGarden", did: row.did, name: row.name, handle: row.handle })}
+                onClick={() => tools.open({ kind: "revokeGarden", did: row.did, name: displayName, handle: row.handle })}
               >
                 {t("Take Down Garden")}
               </Button>
@@ -561,9 +585,10 @@ function IssueSheet({ tools, close }: { readonly tools: Tools; readonly close: (
     }
     void run(async () => {
       const clean = name.trim().toLowerCase();
-      const opened = await issue(clean, days ? Date.now() + days * DAY : FOREVER);
+      const res = await issue(clean, days ? Date.now() + days * DAY : FOREVER);
+      if (!res.ok) throw new Error(res.error.messageKey);
       go(`/who/@${clean}`);
-      await tools.showLink(`@${clean}`, opened.cid, clean);
+      await tools.showLink(`@${clean}`, res.data.cid, clean);
     });
   };
   return (
@@ -668,11 +693,76 @@ function LinkSheet({
   );
 }
 
+function AssignMatch({
+  did,
+  handle,
+  useName,
+  useAvatar,
+  useFile,
+}: {
+  readonly did: string;
+  readonly handle: string;
+  readonly useName: WhoProps["useName"];
+  readonly useAvatar: WhoProps["useAvatar"];
+  readonly useFile: WhoProps["useFile"];
+}): ReactNode {
+  const name = useName(did);
+  const avatar = useAvatar(did);
+  return (
+    <div className="who-match">
+      <PersonAvatar did={did} avatar={avatar} useFile={useFile} size={40} className="who-face" />
+      <span className="who-who">
+        <b>{name}</b>
+        <span className="who-sub">{handle ? `@${handle}` : <code>{did}</code>}</span>
+      </span>
+    </div>
+  );
+}
+
+function AssignCandidate({
+  did,
+  handle,
+  guest,
+  useName,
+  useAvatar,
+  useFile,
+  onPick,
+  t,
+}: {
+  readonly did: string;
+  readonly handle: string;
+  readonly guest: boolean;
+  readonly useName: WhoProps["useName"];
+  readonly useAvatar: WhoProps["useAvatar"];
+  readonly useFile: WhoProps["useFile"];
+  readonly onPick: (did: string) => void;
+  readonly t: T;
+}): ReactNode {
+  const name = useName(did);
+  const avatar = useAvatar(did);
+  return (
+    <li>
+      <button type="button" onClick={() => onPick(did)}>
+        <PersonAvatar did={did} avatar={avatar} useFile={useFile} size={32} className="who-face" />
+        <span className="who-who">
+          <b>{name}</b>
+          <span className="who-sub">
+            {handle ? <span>@{handle}</span> : null}
+            {guest ? (
+              <span className="who-tag who-tag-guest">{t("Visitor", { $ctx: "Quota: someone with a count who is not a resident" })}</span>
+            ) : null}
+          </span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
 function AssignSheet({ tools, seat, close }: { readonly tools: Tools; readonly seat: WhoSeat; readonly close: () => void }): ReactNode {
-  const { t, useBoard, useNames, useFile, assign } = tools;
+  const { t, useBoard, useNames, useName, useAvatar, useFile, assign } = tools;
   const residents = useBoard((b) => b.residents);
   const guests = useBoard((b) => b.guests);
-  const people = useNames((n) => n);
+  const names = useNames((n) => n);
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState("");
   const { busy, err, run } = useRun(close);
@@ -683,7 +773,9 @@ function AssignSheet({ tools, seat, close }: { readonly tools: Tools; readonly s
     ...guests.map((g) => ({ did: g.did, handle: g.handle, guest: true })),
   ];
   const found =
-    q === "" ? [] : candidates.filter((r) => matches({ id: r.did, did: r.did, name: people.of(r.did), handle: r.handle }, q)).slice(0, 6);
+    q === ""
+      ? []
+      : candidates.filter((r) => matches({ id: r.did, did: r.did, name: nameFromMap(names, r.did), handle: r.handle }, q)).slice(0, 6);
   const target = picked || typed;
   const handleOf = (did: string): string => candidates.find((r) => r.did === did)?.handle ?? "";
   return (
@@ -696,7 +788,16 @@ function AssignSheet({ tools, seat, close }: { readonly tools: Tools; readonly s
       actions={
         <>
           <Button onClick={close}>{t("Cancel")}</Button>
-          <Button variant="primary" disabled={busy || target === ""} onClick={() => void run(() => assign(seat.cid, target))}>
+          <Button
+            variant="primary"
+            disabled={busy || target === ""}
+            onClick={() =>
+              void run(async () => {
+                const res = await assign(seat.cid, target);
+                if (!res.ok) throw new Error(res.error.messageKey);
+              })
+            }
+          >
             {t("Assign", { $ctx: "Button: give this reserved visa to the person chosen" })}
           </Button>
         </>
@@ -716,34 +817,21 @@ function AssignSheet({ tools, seat, close }: { readonly tools: Tools; readonly s
           setPicked("");
         }}
       />
-      {target ? (
-        <div className="who-match">
-          <PersonAvatar did={target} avatar={people.avatar(target)} useFile={useFile} size={40} className="who-face" />
-          <span className="who-who">
-            <b>{people.of(target)}</b>
-            <span className="who-sub">{handleOf(target) ? `@${handleOf(target)}` : <code>{target}</code>}</span>
-          </span>
-        </div>
-      ) : null}
+      {target ? <AssignMatch did={target} handle={handleOf(target)} useName={useName} useAvatar={useAvatar} useFile={useFile} /> : null}
       {!picked && !typed && found.length ? (
         <ul className="who-rows who-pick">
           {found.map((r) => (
-            <li key={r.did}>
-              <button type="button" onClick={() => setPicked(r.did)}>
-                <PersonAvatar did={r.did} avatar={people.avatar(r.did)} useFile={useFile} size={32} className="who-face" />
-                <span className="who-who">
-                  <b>{people.of(r.did)}</b>
-                  <span className="who-sub">
-                    {r.handle ? <span>@{r.handle}</span> : null}
-                    {r.guest ? (
-                      <span className="who-tag who-tag-guest">
-                        {t("Visitor", { $ctx: "Quota: someone with a count who is not a resident" })}
-                      </span>
-                    ) : null}
-                  </span>
-                </span>
-              </button>
-            </li>
+            <AssignCandidate
+              key={r.did}
+              did={r.did}
+              handle={r.handle}
+              guest={r.guest}
+              useName={useName}
+              useAvatar={useAvatar}
+              useFile={useFile}
+              onPick={setPicked}
+              t={t}
+            />
           ))}
         </ul>
       ) : null}
@@ -778,7 +866,8 @@ function RevokeGardenSheet({
             disabled={busy}
             onClick={() =>
               void run(async () => {
-                await revokeGarden(target.did, reason);
+                const res = await revokeGarden(target.did, reason);
+                if (!res.ok) throw new Error(res.error.messageKey);
                 toast(t("Garden taken down and handle released."));
               })
             }
@@ -824,7 +913,8 @@ function WithdrawSheet({ tools, seat, close }: { readonly tools: Tools; readonly
             disabled={busy}
             onClick={() =>
               void run(async () => {
-                await withdraw(seat.cid);
+                const res = await withdraw(seat.cid);
+                if (!res.ok) throw new Error(res.error.messageKey);
                 go("/who");
               })
             }

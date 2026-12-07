@@ -17179,6 +17179,9 @@
     },
     {
       "s": "Only city coordinators or curators can delete cohorts."
+    },
+    {
+      "s": "Cohort not found."
     }
   ],
   "pol-upgrade": [

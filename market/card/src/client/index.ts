@@ -1,10 +1,9 @@
 import { cell } from "@pol/app-kit";
-import { shortName } from "@pol/contract/names";
-import type { NameService } from "@pol/names";
-import { withSaid } from "@pol/ui/helpers";
+import { bindCommands } from "@pol/ui/helpers";
 import type { Context } from "cordis";
-import type { CardFace, CardOverlayState, Names } from "./face.ts";
+import type { SaveCardInput } from "../model.ts";
 import { CardPage } from "./page.tsx";
+import type { CardFace, CardOverlayState } from "./sheets.tsx";
 import { CardOverlay, EventPersonItem, GardenCardBar, HallCardPanel } from "./slots.tsx";
 import { cardUiStore } from "./store.ts";
 
@@ -33,36 +32,28 @@ async function readAvatar(file: File): Promise<{ readonly bytes: Uint8Array; rea
 
 export function apply(ctx: Context): void {
   const model = ctx["model.card"];
-  const acts = withSaid(
-    {
-      saveCard: async (input: Parameters<typeof model.saveCard>[0]): Promise<boolean> => {
-        await model.saveCard(input);
-        return true;
-      },
-    },
-    "card",
-  );
-
-  const nameService = (): NameService | undefined => ctx.get("names", false) as NameService | undefined;
-  const namesNow = (): Names => ({
-    of: (did) => nameService()?.of(did) ?? shortName(did),
-    handle: (did) => nameService()?.handle(did),
-  });
-  const names = cell<Names>(namesNow());
-  ctx.on("names/changed", () => names.set(namesNow()));
-
+  const cmds = bindCommands(model.commands, "card");
   const overlay = cell<CardOverlayState>({ viewingDid: null, editing: false });
 
   const face: CardFace = {
     hooks: {
       cards: model.sources.cards,
-      names,
       overlay,
     },
     openCard: (did) => overlay.set({ viewingDid: did, editing: false }),
     openEditor: () => overlay.set({ viewingDid: null, editing: true }),
     closeOverlay: () => overlay.set({ viewingDid: null, editing: false }),
-    saveCard: acts.saveCard,
+    saveCard: (input: SaveCardInput) =>
+      cmds.set({
+        name: input.name,
+        bio: input.bio,
+        contacts: input.contacts,
+        ...(input.avatar && typeof input.avatar === "object"
+          ? { avatarBytes: input.avatar.bytes, avatarMime: input.avatar.mime }
+          : input.avatar === "clear"
+            ? { clearAvatar: true }
+            : {}),
+      }),
     copyText,
     readAvatar,
   };

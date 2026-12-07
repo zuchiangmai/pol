@@ -1,13 +1,12 @@
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
 import type { ReactNode } from "react";
-import type { CardPageProps } from "./face.ts";
-import { PersonCardBody, PersonCardEditSheet } from "./sheets.tsx";
+import { type CardPageProps, PersonCardBody, PersonCardEditSheet } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./card.css";
 
 export function CardPage({
   useCards,
-  useNames,
+  useName,
   useApps,
   useFile,
   useStore,
@@ -22,7 +21,6 @@ export function CardPage({
   t,
 }: CardPageProps): ReactNode {
   const snap = useCards((s) => s);
-  const names = useNames((n) => n);
   const editing = useStore((s) => s.editing);
   const title = useApps((apps) => apps.find((a) => a.name === "card")?.title ?? t("Card"));
 
@@ -61,7 +59,7 @@ export function CardPage({
             <PersonCardBody
               did={snap.me}
               snap={snap}
-              names={names}
+              useName={useName}
               useFile={useFile}
               copyText={copyText}
               toast={toast}
@@ -76,7 +74,7 @@ export function CardPage({
           open={editing}
           onOpenChange={(next) => actions.setEditing(next)}
           snap={snap}
-          names={names}
+          useName={useName}
           useFile={useFile}
           saveCard={saveCard}
           readAvatar={readAvatar}

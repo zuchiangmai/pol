@@ -160,9 +160,12 @@ async function screen(shape: Shape, then?: (box: HTMLElement) => void): Promise<
         useDesk={hookOf(desk(shape))}
         useStore={hookOf(store)}
         actions={store.actions}
-        grant={async () => true}
+        grant={async (to, cents, days) => ({
+          ok: true,
+          data: { id: "did:zu:ada~g", code: "g", key: "g", to, cents, hours: 10, days, until: LIVE_DAY + days * 86_400_000 },
+        })}
         backTo={(fallback) => fallback}
-        revoke={async () => true}
+        revoke={async (id) => ({ ok: true, data: { removed: true, id, code: id } })}
         t={domain("zutalk")}
       />,
     ),
