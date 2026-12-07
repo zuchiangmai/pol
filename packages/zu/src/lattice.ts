@@ -28,6 +28,14 @@ export type ClMap<T extends Value = Value> = Record<string, ClEntry<T>>;
 const DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const BASE = DIGITS.length;
 
+function setOwn<T>(target: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
+function getOwn<T>(source: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.hasOwn(source, key) ? source[key] : undefined;
+}
+
 function toPositiveCount(v: Value | undefined): number | undefined {
   if (typeof v === "bigint") {
     if (v < 1n || v > BigInt(Number.MAX_SAFE_INTEGER)) return undefined;
@@ -46,7 +54,7 @@ export function parseVv(value: Value | undefined): VersionVector | undefined {
     if (key.length === 0) return undefined;
     const count = toPositiveCount(value[key]);
     if (count === undefined) return undefined;
-    out[key] = count;
+    setOwn(out, key, count);
   }
   return out;
 }
@@ -58,7 +66,7 @@ export function normalizeVv(vv: Readonly<VersionVector>): VersionVector {
     const count = vv[key];
     if (count === undefined || count === 0) continue;
     if (!Number.isSafeInteger(count) || count < 1) throw new RangeError(`invalid version counter for ${key}`);
-    out[key] = count;
+    setOwn(out, key, count);
   }
   return out;
 }
@@ -69,12 +77,12 @@ export function vvOrder(a: Readonly<VersionVector>, b: Readonly<VersionVector>):
   let bGreater = false;
   for (const key of Object.keys(a)) {
     const av = a[key] ?? 0;
-    const bv = b[key] ?? 0;
+    const bv = getOwn(b, key) ?? 0;
     if (av > bv) aGreater = true;
     else if (bv > av) bGreater = true;
   }
   for (const key of Object.keys(b)) {
-    if (key in a) continue;
+    if (Object.hasOwn(a, key)) continue;
     const bv = b[key] ?? 0;
     if (bv > 0) bGreater = true;
   }
@@ -89,8 +97,8 @@ export function joinVv(a: Readonly<VersionVector>, b: Readonly<VersionVector>): 
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   const out: VersionVector = {};
   for (const key of [...keys].sort()) {
-    const max = Math.max(a[key] ?? 0, b[key] ?? 0);
-    if (max > 0) out[key] = max;
+    const max = Math.max(getOwn(a, key) ?? 0, getOwn(b, key) ?? 0);
+    if (max > 0) setOwn(out, key, max);
   }
   return out;
 }
@@ -99,9 +107,9 @@ export function joinVv(a: Readonly<VersionVector>, b: Readonly<VersionVector>): 
 export function tickVv(vv: Readonly<VersionVector>, actor: string): VersionVector {
   if (actor.length === 0) throw new RangeError("actor must be non-empty");
   const next = normalizeVv(vv);
-  const current = next[actor] ?? 0;
+  const current = getOwn(next, actor) ?? 0;
   if (!Number.isSafeInteger(current + 1)) throw new RangeError("version counter overflow");
-  next[actor] = current + 1;
+  setOwn(next, actor, current + 1);
   return normalizeVv(next);
 }
 
@@ -202,11 +210,11 @@ export function mergeClMap<T extends Value>(a: Readonly<ClMap<T>>, b: Readonly<C
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   const out: ClMap<T> = {};
   for (const key of [...keys].sort()) {
-    const ae = a[key];
-    const be = b[key];
-    if (ae !== undefined && be !== undefined) out[key] = mergeClEntry(ae, be);
-    else if (ae !== undefined) out[key] = { ...ae };
-    else if (be !== undefined) out[key] = { ...be };
+    const ae = getOwn(a, key);
+    const be = getOwn(b, key);
+    if (ae !== undefined && be !== undefined) setOwn(out, key, mergeClEntry(ae, be));
+    else if (ae !== undefined) setOwn(out, key, { ...ae });
+    else if (be !== undefined) setOwn(out, key, { ...be });
   }
   return out;
 }
@@ -216,7 +224,7 @@ export function liveClEntries<T extends Value>(map: Readonly<ClMap<T>>): Record<
   const out: Record<string, T> = {};
   for (const key of Object.keys(map).sort()) {
     const entry = map[key];
-    if (entry !== undefined && isClAlive(entry) && entry.v !== undefined) out[key] = entry.v;
+    if (entry !== undefined && isClAlive(entry) && entry.v !== undefined) setOwn(out, key, entry.v);
   }
   return out;
 }

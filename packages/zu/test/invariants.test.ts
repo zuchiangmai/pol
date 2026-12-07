@@ -15,18 +15,25 @@ import {
   bodyCid,
   Cid,
   type ClEntry,
+  type ClMap,
+  cellCid,
   compactAntichain,
   createVaultKeyring,
   DecodeError,
   DRISL,
   decode,
+  decodeCell,
   decodeVaultKeyring,
   encode,
   encodeVaultKeyring,
   followedBy,
   formatZuUri,
   type Held,
+  isClAlive,
+  joinVv,
+  liveClEntries,
   mergeClEntry,
+  mergeClMap,
   mergeVaultKeyring,
   Negentropy,
   NegentropyError,
@@ -36,6 +43,7 @@ import {
   nextAt,
   normalizeVv,
   padCellPlain,
+  parseVv,
   parseZuUri,
   RAW,
   randomSecretKey,
@@ -43,11 +51,16 @@ import {
   resolvePath,
   rotateVaultKeyring,
   secretKeySigner,
+  signCell,
+  signMap,
   signRecord,
+  tickVv,
   toHex,
   unpadCellPlain,
   type Value,
   type VaultKeyring,
+  type VersionVector,
+  verifyCell,
   vvOrder,
   type ZuUri,
 } from "../src/index.ts";
@@ -306,6 +319,140 @@ describe("time and causal order", () => {
         expect(unpadCellPlain(padded)).toEqual(plain);
       }),
       { numRuns: 100 },
+    );
+  });
+});
+
+describe("version vectors and causal-length maps keep every key, whatever its name", () => {
+  const arbName = fc.oneof(
+    fc.constantFrom("__proto__", "constructor", "toString", "valueOf", "a", "b"),
+    fc.string({ minLength: 1, maxLength: 3, unit: "grapheme" }),
+  );
+  const arbVv = fc
+    .array(fc.tuple(arbName, fc.integer({ min: 1, max: 4 })), { maxLength: 4 })
+    .map((entries) => ownMap(entries) as VersionVector);
+  const arbClMap = fc
+    .array(
+      fc.tuple(
+        arbName,
+        fc
+          .tuple(fc.integer({ min: 0, max: 4 }), fc.string({ maxLength: 2 }), fc.integer({ min: 1, max: 3 }), fc.constantFrom("a", "b"))
+          .map(([n, v, at, by]): ClEntry<string> => (n % 2 === 1 ? { n, v, at, by } : { n })),
+      ),
+      { maxLength: 4 },
+    )
+    .map((entries) => ownMap(entries) as ClMap<string>);
+
+  const count = (vv: Readonly<VersionVector>, key: string): number => (Object.hasOwn(vv, key) ? (vv[key] as number) : 0);
+  const namesOf = (...maps: readonly object[]): string[] => [...new Set(maps.flatMap((map) => Object.keys(map)))].sort();
+  const expectPlain = (map: object): void => expect(Object.getPrototypeOf(map)).toBe(Object.prototype);
+  const orderOf = (a: Readonly<VersionVector>, b: Readonly<VersionVector>): string => {
+    const ahead = namesOf(a, b).some((key) => count(a, key) > count(b, key));
+    const behind = namesOf(a, b).some((key) => count(a, key) < count(b, key));
+    if (ahead && behind) return "concurrent";
+    if (ahead) return "dominates";
+    return behind ? "dominated" : "equal";
+  };
+
+  it("a version vector is read, normalized, joined, ticked and compared counter by counter", () => {
+    fc.assert(
+      fc.property(arbVv, arbVv, arbVv, arbName, (a, b, c, actor) => {
+        const read = parseVv(decode(encode(a)));
+        if (Object.keys(a).length === 0) expect(read).toBeUndefined();
+        else expect(hexOf(read as VersionVector)).toBe(hexOf(a));
+        expect(hexOf(normalizeVv(a))).toBe(hexOf(a));
+
+        const joined = joinVv(a, b);
+        expectPlain(joined);
+        expect(Object.keys(joined).sort()).toEqual(namesOf(a, b));
+        for (const key of namesOf(a, b)) expect(count(joined, key)).toBe(Math.max(count(a, key), count(b, key)));
+        expect(hexOf(joined)).toBe(hexOf(joinVv(b, a)));
+        expect(hexOf(joinVv(joined, c))).toBe(hexOf(joinVv(a, joinVv(b, c))));
+        expect(hexOf(joinVv(a, a))).toBe(hexOf(a));
+
+        expect(vvOrder(a, b)).toBe(orderOf(a, b));
+
+        const ticked = tickVv(a, actor);
+        expectPlain(ticked);
+        expect(Object.keys(ticked).sort()).toEqual(namesOf(a, { [actor]: 1 }));
+        for (const key of Object.keys(ticked)) expect(count(ticked, key)).toBe(count(a, key) + (key === actor ? 1 : 0));
+        expect(vvOrder(ticked, a)).toBe("dominates");
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it("mergeClMap is commutative, associative and idempotent key by key, and liveClEntries lists exactly the alive keys", () => {
+    const entryOf = (map: Readonly<ClMap<string>>, key: string): ClEntry<string> | undefined =>
+      Object.hasOwn(map, key) ? map[key] : undefined;
+    fc.assert(
+      fc.property(arbClMap, arbClMap, arbClMap, (a, b, c) => {
+        const merged = mergeClMap(a, b);
+        expectPlain(merged);
+        expect(Object.keys(merged).sort()).toEqual(namesOf(a, b));
+        for (const key of namesOf(a, b)) {
+          const [mine, theirs] = [entryOf(a, key), entryOf(b, key)];
+          const expected = mine !== undefined && theirs !== undefined ? mergeClEntry(mine, theirs) : (mine ?? theirs);
+          expect(hexOf(entryOf(merged, key) as ClEntry<string>)).toBe(hexOf(expected as ClEntry<string>));
+        }
+        expect(hexOf(merged)).toBe(hexOf(mergeClMap(b, a)));
+        expect(hexOf(mergeClMap(merged, c))).toBe(hexOf(mergeClMap(a, mergeClMap(b, c))));
+        expect(hexOf(mergeClMap(a, a))).toBe(hexOf(a));
+
+        const live = liveClEntries(a);
+        expectPlain(live);
+        const alive = Object.keys(a)
+          .filter((key) => isClAlive(entryOf(a, key)))
+          .sort();
+        expect(Object.keys(live).sort()).toEqual(alive);
+        for (const key of alive) expect(Object.hasOwn(live, key) && live[key]).toBe(entryOf(a, key)?.v);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it("the CID verifyCell answers with is the hash of the cell's bytes, and signCell signs every counter it is given", async () => {
+    const signer = secretKeySigner(randomSecretKey());
+    await fc.assert(
+      fc.asyncProperty(arbVv, fc.integer({ min: 1, max: 4 }), async (others, own) => {
+        const vv = ownMap([...Object.entries(others), [signer.pub, own]]) as VersionVector;
+        const signed = await signMap(
+          { $type: "cell", v: 1, by: "did:web:alice.example", slot: "s", vv, at: 1, kv: 1, box: null, pub: signer.pub },
+          signer,
+        );
+        const bytes = encode(signed);
+        const cid = Cid.of(DRISL, bytes).toString();
+        const verdict = await verifyCell(decode(bytes), { isCurrentKey: () => true });
+        expect(verdict.ok && verdict.cid.toString()).toBe(cid);
+        const cell = decodeCell(bytes);
+        expect(typeof cell !== "string" && cellCid(cell).toString()).toBe(cid);
+        const made = await signCell({ by: "did:web:alice.example", slot: "s", vv, at: 1, kv: 1, box: null }, signer);
+        expect(toHex(encode(made))).toBe(toHex(bytes));
+      }),
+      { numRuns: 40 },
+    );
+  });
+
+  it("a cell whose pub has no counter in its vv is refused for its vv, also when pub names what every object inherits", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.constantFrom("__proto__", "constructor", "toString", "valueOf", "hasOwnProperty"), arbVv, async (pub, others) => {
+        const counters = Object.entries(others).filter(([key]) => key !== pub);
+        const vv = ownMap(counters.length > 0 ? counters : [["a", 1]]);
+        const cell = {
+          $type: "cell",
+          v: 1,
+          by: "did:web:alice.example",
+          slot: "s",
+          vv,
+          at: 1,
+          kv: 1,
+          box: null,
+          pub,
+          sig: new Uint8Array(64),
+        };
+        expect(await verifyCell(cell, { isCurrentKey: () => true })).toMatchObject({ ok: false, invalid: "vv" });
+      }),
+      { numRuns: 60 },
     );
   });
 });

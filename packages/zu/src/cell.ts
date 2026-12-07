@@ -165,7 +165,7 @@ export async function verifyCell(value: Value, ctx: CellVerifyContext): Promise<
   const didOptions = ctx.dev ? { dev: true } : {};
   if (!isAcceptedDid(parsed.by, didOptions)) return fail("did", `by: ${parsed.by}`);
   if (!isKey(parsed.slot)) return fail("slot", `slot: ${parsed.slot}`);
-  if ((parsed.vv[parsed.pub] ?? 0) < 1) return fail("vv", "vv missing positive counter for pub");
+  if (!Object.hasOwn(parsed.vv, parsed.pub) || (parsed.vv[parsed.pub] ?? 0) < 1) return fail("vv", "vv missing positive counter for pub");
   if (!checkSignature(value as ValueMap, parsed.pub)) return fail("sig", "signature does not verify under pub");
   if (!(await ctx.isCurrentKey(parsed.by, parsed.pub))) return fail("pub", `${parsed.pub} is not a current Zu signing key of ${parsed.by}`);
   return { ok: true, cid: cellCid(parsed) };
