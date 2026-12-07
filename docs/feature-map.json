@@ -15,7 +15,7 @@
     {
       "package": "@pol/app-passport",
       "source": "packages/app-passport/src/client/index.ts",
-      "routes": ["/passport", "/passport/*"],
+      "routes": ["/join", "/passport", "/passport/*"],
       "slots": ["main"]
     },
     {

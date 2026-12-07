@@ -34,6 +34,8 @@ import {
   parseInviteBody,
   ROLE_TYPE,
   readLoginCode,
+  sha256,
+  toHex,
   type ValueMap,
 } from "@pol/zu";
 import type { Context } from "cordis";
@@ -161,7 +163,12 @@ function loadHeldInvites(key: string): Map<string, Invitation> {
       if (!Array.isArray(entry) || typeof entry[0] !== "string") continue;
       const inv: unknown = entry[1];
       if (isValueMap(inv) && typeof inv.city === "string" && typeof inv.cid === "string" && typeof inv.secret === "string") {
-        out.set(entry[0], { city: inv.city, cid: inv.cid, secret: inv.secret });
+        out.set(entry[0], {
+          city: inv.city,
+          cid: inv.cid,
+          secret: inv.secret,
+          ...(typeof inv.handle === "string" ? { handle: inv.handle } : {}),
+        });
       }
     }
   } catch {
@@ -340,8 +347,19 @@ export function apply(ctx: Context, config: Config): void {
     return cardName || `${city.slice(0, 12)}…`;
   };
 
+  const resolveInviteCid = (inv: Invitation | undefined, folded: PassportFoldView): string => {
+    if (!inv) return "";
+    if (inv.cid !== "") return inv.cid;
+    try {
+      return folded.inviteCidsByHash.get(`${inv.city}\u0000${toHex(sha256(fromHex(inv.secret)))}`) ?? "";
+    } catch {
+      return "";
+    }
+  };
+
   const openSeat = (inv: Invitation | undefined, folded: PassportFoldView): Seat | undefined => {
-    const seat = inv ? folded.seats.get(inv.city)?.seat(inv.cid) : undefined;
+    const cid = resolveInviteCid(inv, folded);
+    const seat = inv && cid !== "" ? folded.seats.get(inv.city)?.seat(cid) : undefined;
     return seat && seatState(seat, Date.now()) === "open" ? seat : undefined;
   };
 
@@ -419,7 +437,8 @@ export function apply(ctx: Context, config: Config): void {
       const assigned = assignedTo(city, did, folded);
       const waiting = !resident && !inv && did !== undefined && (cityFold?.waiting.has(did) ?? false);
       const past = !resident && !inv && !waiting && stay?.from !== undefined && stay.until !== undefined;
-      const invAuthor = inv ? folded.inviteAuthors.get(inv.cid) : undefined;
+      const invCid = resolveInviteCid(inv, folded);
+      const invAuthor = invCid !== "" ? folded.inviteAuthors.get(invCid) : undefined;
       const inviter = invAuthor && invAuthor.city === city ? (folded.siteNames.get(`${city}\u0000${invAuthor.by}`) ?? "") : "";
 
       rawPages.push({
@@ -526,7 +545,8 @@ export function apply(ctx: Context, config: Config): void {
       if (!seat) continue;
       const cityName = labelFor(inv.city, folded, ui.labelHere);
       const cardName = folded.siteNames.get(`${inv.city}\u0000${seatDid(seat.cid)}`) ?? "";
-      const invAuthor = folded.inviteAuthors.get(inv.cid);
+      const invCid = resolveInviteCid(inv, folded);
+      const invAuthor = invCid !== "" ? folded.inviteAuthors.get(invCid) : undefined;
       const inviter = invAuthor && invAuthor.city === inv.city ? (folded.siteNames.get(`${inv.city}\u0000${invAuthor.by}`) ?? "") : "";
       const next: HeldVisaInvite = {
         city: inv.city,
@@ -591,8 +611,20 @@ export function apply(ctx: Context, config: Config): void {
       const town = await townOf(city, attempt > 0);
       const did = me() ?? "";
       if (town.state.residents.has(did) || (!inv && (waitsIn(town, did) || hasPendingJoin(did, city)))) return;
+      let inviteCid = inv ? resolveInviteCid(inv, activeFoldSource.getSnapshot()) : "";
+      if (inv && inviteCid === "") {
+        const targetHashHex = toHex(sha256(fromHex(inv.secret)));
+        for (const r of await localQuery({ to: city, type: INVITE_TYPE }).catch(() => [])) {
+          const h = r.body && parseInviteBody(r.body);
+          if (h && toHex(h) === targetHashHex) {
+            inviteCid = r.cid.toString();
+            break;
+          }
+        }
+      }
+      if (inv && inviteCid === "") throw new Error(whyNot("broken"));
       const latest = town.chain.at(-1)?.cid;
-      const prev = [...(latest ? [latest] : []), ...(inv ? [Cid.parse(inv.cid)] : [])];
+      const prev = [...(latest ? [latest] : []), ...(inviteCid !== "" ? [Cid.parse(inviteCid)] : [])];
       const body: ValueMap = {
         who: did,
         kind: "resident",
@@ -614,7 +646,8 @@ export function apply(ctx: Context, config: Config): void {
     if (!did || !inv) return undefined;
     const folded = activeFoldSource.getSnapshot();
     const open = openSeat(inv, folded);
-    const rawSeat = folded.seats.get(inv.city)?.seat(inv.cid);
+    const invCid = resolveInviteCid(inv, folded);
+    const rawSeat = invCid !== "" ? folded.seats.get(inv.city)?.seat(invCid) : undefined;
     const seat = open ?? (rawSeat?.claim?.by === did ? rawSeat : undefined);
     if (!seat) return undefined;
     if (open) {
@@ -679,7 +712,8 @@ export function apply(ctx: Context, config: Config): void {
     const folded = activeFoldSource.getSnapshot();
     const seat = openSeat(inv, folded);
     if (!seat && did && folded.cities.get(inv.city)?.residents.has(did)) return undefined;
-    const invAuthor = folded.inviteAuthors.get(inv.cid);
+    const invCid = resolveInviteCid(inv, folded);
+    const invAuthor = invCid !== "" ? folded.inviteAuthors.get(invCid) : undefined;
     const inviter = invAuthor && invAuthor.city === inv.city ? (folded.siteNames.get(`${inv.city}\u0000${invAuthor.by}`) ?? "") : "";
     return seat
       ? {
@@ -764,31 +798,49 @@ export function apply(ctx: Context, config: Config): void {
     if ("why" in raw) return { error: whyNot(raw.why) };
     const resolvedCity = await resolveInviteCity(raw.city);
     if (!resolvedCity) return { error: tPol("Could not reach this city. Connect to the internet and try again.") };
-    const inv: Invitation = { ...raw, city: resolvedCity };
     wake();
-    add(inv.city);
-    held.set(inv.city, inv);
-    saveHeldInvites(config.heldKey, held);
-    errors.delete(inv.city);
+    add(resolvedCity);
     const did = me();
-    primeCitySync([inv.city], did);
+    primeCitySync([resolvedCity], did);
     await ensureReady();
-    if (!activeFoldSource.getSnapshot().inviteAuthors.has(inv.cid)) {
-      const sync = ctx.get("places")?.syncOf(inv.city) ?? (inv.city === config.city ? ctx.get("sync") : undefined);
+    let cid = resolveInviteCid({ ...raw, city: resolvedCity }, activeFoldSource.getSnapshot());
+    if (cid === "" || !activeFoldSource.getSnapshot().inviteAuthors.has(cid)) {
+      const sync = ctx.get("places")?.syncOf(resolvedCity) ?? (resolvedCity === config.city ? ctx.get("sync") : undefined);
       if (sync) {
         await Promise.race([
           Promise.all([
-            sync.now({ by: inv.city, to: inv.city, type: CITY_CARD_TYPE, key: CITY_CARD_KEY }).catch(() => undefined),
-            sync.now({ to: inv.city, type: ROLE_TYPE, all: true }).catch(() => undefined),
-            sync.now({ to: inv.city, type: INVITE_TYPE, all: true }).catch(() => undefined),
-            sync.now({ to: inv.city, type: "site/card" }).catch(() => undefined),
-            ...SEAT_STEP_TYPES.map((type) => sync.now({ to: inv.city, type }).catch(() => undefined)),
+            sync.now({ by: resolvedCity, to: resolvedCity, type: CITY_CARD_TYPE, key: CITY_CARD_KEY }).catch(() => undefined),
+            sync.now({ to: resolvedCity, type: ROLE_TYPE, all: true }).catch(() => undefined),
+            sync.now({ to: resolvedCity, type: INVITE_TYPE, all: true }).catch(() => undefined),
+            sync.now({ to: resolvedCity, type: "site/card" }).catch(() => undefined),
+            ...SEAT_STEP_TYPES.map((type) => sync.now({ to: resolvedCity, type }).catch(() => undefined)),
           ]),
           new Promise<void>((r) => setTimeout(r, 3_000)),
         ]);
         await ensureReady();
+        cid = resolveInviteCid({ ...raw, city: resolvedCity }, activeFoldSource.getSnapshot());
       }
     }
+    if (cid === "") {
+      const targetHashHex = toHex(sha256(fromHex(raw.secret)));
+      for (const r of await localQuery({ to: resolvedCity, type: INVITE_TYPE }).catch(() => [])) {
+        const h = r.body && parseInviteBody(r.body);
+        if (h && toHex(h) === targetHashHex) {
+          cid = r.cid.toString();
+          break;
+        }
+      }
+    }
+    if (raw.handle !== undefined && cid === "" && !isOffline(resolvedCity)) {
+      return { error: whyNot("kind") };
+    }
+    const inv: Invitation = { ...raw, city: resolvedCity, cid };
+    held.set(inv.city, inv);
+    saveHeldInvites(config.heldKey, held);
+    errors.delete(inv.city);
+    syncUi();
+    rawBooklet.getSnapshot();
+    rawHeld.getSnapshot();
     const taken: Taken = !did
       ? { city: inv.city, state: "guest" }
       : held.has(inv.city)

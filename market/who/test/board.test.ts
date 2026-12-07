@@ -204,7 +204,7 @@ test("any coordinator can generate and reuse an invite link for another coordina
   const code = await api.linkOf(seatCid);
   const [linkCid, hex] = code.split(".");
   expect(linkCid).not.toBe(seatCid);
-  expect(hex).toMatch(/^[0-9a-f]{64}$/);
+  expect(hex).toMatch(/^[0-9a-f]{32}$/);
   expect(await api.codeOf(seatCid)).toBe(code);
   expect(await api.linkOf(seatCid)).toBe(code);
   expect(api.board().seats).toHaveLength(1);

@@ -63,9 +63,33 @@ function scheduleIdle(cb: () => void): () => void {
   };
 }
 
-const inviting = (at: PanelInfo): boolean => passportAt({ pathname: at.path, hash: at.hash }).invite !== undefined;
+const JOIN_HERE_PATH = /^\/(?:passport\/)?join\/?$/;
+const AT_INVITE_PATH = /^(?:\/[^/?#]+)?\/@[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])\/?$/i;
+const SHORT_OR_LEGACY_SECRET = /^(?:[^.]+\.[A-Za-z0-9_-]{22,64}|[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43}|[0-9a-f]{32}|[0-9a-f]{64})$/i;
+const PLAIN_ANCHOR_SLUG = /^[a-z]+(?:[-_][a-z0-9]+)*$/;
+
+const isJoinInvite = (at: PanelInfo): boolean =>
+  passportAt({ pathname: at.path, hash: at.hash }).invite !== undefined || (JOIN_HERE_PATH.test(at.path) && at.hash.length > 1);
+
+const isHandleInvite = (at: PanelInfo): boolean => {
+  if (!AT_INVITE_PATH.test(at.path) || at.hash.length <= 1) return false;
+  let token: string;
+  try {
+    token = decodeURIComponent(at.hash.slice(1));
+  } catch {
+    return false;
+  }
+  if (PLAIN_ANCHOR_SLUG.test(token) && !/^[0-9a-f]{32}(?:[0-9a-f]{32})?$/.test(token)) return false;
+  return SHORT_OR_LEGACY_SECRET.test(token);
+};
+
 const targetsPassport = (at: PanelInfo): boolean =>
-  at.activePanelId === KEY || at.activePanelId === HANDING || at.path === "/passport" || at.path.startsWith("/passport/");
+  at.activePanelId === KEY ||
+  at.activePanelId === HANDING ||
+  at.path === "/passport" ||
+  at.path === "/join" ||
+  at.path.startsWith("/passport/") ||
+  isHandleInvite(at);
 
 function PassportFrame(props: Pick<EntryProps<"main", object>, "renderFactorySlot">, body?: ReactNode): ReactNode {
   const title = domain("passport")("Passport");
@@ -99,11 +123,11 @@ export async function apply(ctx: Context): Promise<void> {
   const layout = ctx.layout;
   layout.page({
     key: KEY,
-    exact: ["/passport"],
+    exact: ["/passport", "/join"],
     prefixes: ["/passport/"],
     title: () => words.passport("Passport"),
     wide: true,
-    draws: (at) => [{ key: inviting(at) ? HANDING : KEY, sub: "" }],
+    draws: (at) => [{ key: isJoinInvite(at) ? HANDING : KEY, sub: "" }],
   });
 
   let loaded: typeof PassportPageComponent | undefined;
@@ -207,20 +231,22 @@ export async function apply(ctx: Context): Promise<void> {
   const hand = (): void => {
     const at = layout.panelInfo.getSnapshot();
     if (targetsPassport(at)) void ensureLoaded();
-    if (handing || at.activePanelId !== KEY || !inviting(at)) return;
+    const onJoin = at.activePanelId === KEY && isJoinInvite(at);
+    const onHandle = isHandleInvite(at);
+    if (handing || (!onJoin && !onHandle)) return;
     handing = true;
-    let welcome = false;
+    let next: string | undefined = onJoin ? "/passport" : undefined;
     void ctx.passport
       .joinWith(`${at.path}${at.hash}`)
       .then((taken) => {
-        if (!("error" in taken) && ctx.passport.heldInvite?.(taken.city)?.reserved !== undefined) {
-          welcome = true;
-        }
+        if ("error" in taken) return;
+        const welcome = ctx.passport.heldInvite?.(taken.city)?.reserved !== undefined;
+        next = welcome ? "/passport/welcome" : "/passport";
       })
       .catch((err: unknown) => ctx.logger("passport").warn(err))
       .finally(() => {
         handing = false;
-        layout.go(welcome ? "/passport/welcome" : "/passport", { replace: true });
+        if (next !== undefined) layout.go(next, { replace: true });
       });
   };
   ctx.effect(() => layout.panelInfo.subscribe(hand), "passport.handing");

@@ -79,10 +79,11 @@ test("an invitation link is opened at once for one person, and its sheet gives o
   const shown = await sheet();
   expect(shown.querySelector(".ui-sheet-title")?.textContent).toBe("邀请链接");
   expect(shown.querySelector("[data-line]")?.textContent).toBe("尚未使用");
-  for (const raw of [CITY, encodeURIComponent(CITY), "inv-5", "cd".repeat(32), "/join/"]) expect(shown.textContent).not.toContain(raw);
+  for (const raw of [CITY, encodeURIComponent(CITY), "inv-5", "cd".repeat(16), "/join/"]) expect(shown.textContent).not.toContain(raw);
   expect(shown.querySelectorAll("[data-copy]")).toHaveLength(1);
   await click(shown.querySelector("[data-copy]"));
-  expect(copied).toEqual([`${location.origin}/join/${encodeURIComponent(CITY)}#inv-5.${"cd".repeat(32)}`]);
+  expect(copied).toHaveLength(1);
+  expect(copied[0]).toMatch(new RegExp(`^${location.origin.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}/join#[A-Za-z0-9_-]{22}$`));
 });
 
 test("what pol lacks is still offered, and its sheet says it is not supported", async () => {
