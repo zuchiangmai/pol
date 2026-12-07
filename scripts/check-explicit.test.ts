@@ -765,4 +765,162 @@ describe("check ratchet and plugin gates", () => {
       expect(findCommandDocViolations(text, entry.commandsPath)).toEqual([]);
     }
   });
+
+  test("catches [no-model-command-shadow] across re-exported commands, spreads, Object.assign, factories, export const model, and class models", () => {
+    const reexportNamed = fixture(
+      {
+        "market/reexp/package.json": JSON.stringify({ name: "@pol-market/reexp", pol: { name: "reexp" } }),
+        "market/reexp/src/commands.ts": `export { reexpCommands } from "./cmd-impl.ts";`,
+        "market/reexp/src/cmd-impl.ts": `
+          import { defineCommands } from "@pol/app-kit";
+          export const reexpCommands = () => defineCommands({ publish: { run: async () => ({ ok: true, data: {} }) } });
+        `,
+        "market/reexp/src/index.ts": `
+          export const name = "reexp";
+          export function apply(ctx: { provide(k: string, v: unknown): void }) {
+            ctx.provide("model.reexp", { sources: {}, commands: {}, publish: async () => {} });
+          }
+        `,
+      },
+      [],
+    );
+    const reexpNamedHits = check(reexportNamed, []).filter((p) => p.startsWith("[no-model-command-shadow]"));
+    expect(reexpNamedHits).toHaveLength(1);
+    expect(reexpNamedHits[0]).toContain('shadows command "publish"');
+
+    const reexportStar = fixture(
+      {
+        "market/star/package.json": JSON.stringify({ name: "@pol-market/star", pol: { name: "star" } }),
+        "market/star/src/commands.ts": `export * from "./cmd-star.ts";`,
+        "market/star/src/cmd-star.ts": `
+          import { defineCommands } from "@pol/app-kit";
+          export const starCommands = () => defineCommands({ archive: { run: async () => ({ ok: true, data: {} }) } });
+        `,
+        "market/star/src/index.ts": `
+          export const name = "star";
+          export function apply(ctx: { provide(k: string, v: unknown): void }) {
+            ctx.provide("model.star", { sources: {}, commands: {}, archive: async () => {} });
+          }
+        `,
+      },
+      [],
+    );
+    const reexpStarHits = check(reexportStar, []).filter((p) => p.startsWith("[no-model-command-shadow]"));
+    expect(reexpStarHits).toHaveLength(1);
+    expect(reexpStarHits[0]).toContain('shadows command "archive"');
+
+    const cmdSet = new Set(["create", "remove", "sync"]);
+
+    const spreadHits = findModelCommandShadows(
+      `
+        export function apply(ctx: { provide(k: string, v: unknown): void }) {
+          const actions = { create: async () => {}, refresh: () => {} };
+          ctx.provide("model.demo", { sources: {}, commands: {}, ...actions, ...{ remove: async () => {} } });
+        }
+      `,
+      cmdSet,
+      "market/demo/src/index.ts",
+    );
+    expect(spreadHits.map((h) => h.name).sort()).toEqual(["create", "remove"]);
+
+    const assignHits = findModelCommandShadows(
+      `
+        export function apply(ctx: { provide(k: string, v: unknown): void }) {
+          const extra = { sync: async () => {} };
+          ctx.provide("model.demo", Object.assign({ sources: {}, commands: {} }, { create: async () => {} }, extra));
+          const mutated = { sources: {}, commands: {} };
+          Object.assign(mutated, { remove: async () => {} });
+          ctx.provide("model.other", mutated);
+        }
+      `,
+      cmdSet,
+      "market/demo/src/index.ts",
+    );
+    expect(assignHits.map((h) => h.name).sort()).toEqual(["create", "remove", "sync"]);
+
+    const factoryAndExportFiles = new Map<string, string>([
+      [
+        "market/demo/src/factory.ts",
+        `
+          export function makeModel() {
+            const inner = { sources: {}, commands: {}, create: async () => {} };
+            return inner;
+          }
+          export const model = { sources: {}, commands: {}, remove: async () => {} };
+        `,
+      ],
+      [
+        "market/demo/src/index.ts",
+        `
+          import { makeModel } from "./factory.ts";
+          export function apply(ctx: { provide(k: string, v: unknown): void }) {
+            const built = makeModel();
+            ctx.provide("model.demo", built);
+          }
+        `,
+      ],
+    ]);
+    const indexFactoryHits = findModelCommandShadows(
+      factoryAndExportFiles.get("market/demo/src/index.ts") ?? "",
+      cmdSet,
+      "market/demo/src/index.ts",
+      undefined,
+      factoryAndExportFiles,
+    );
+    expect(indexFactoryHits.map((h) => h.name)).toEqual(["create"]);
+
+    const exportConstHits = findModelCommandShadows(
+      factoryAndExportFiles.get("market/demo/src/factory.ts") ?? "",
+      cmdSet,
+      "market/demo/src/factory.ts",
+      undefined,
+      factoryAndExportFiles,
+    );
+    expect(exportConstHits.map((h) => h.name)).toEqual(["remove"]);
+
+    const classHits = findModelCommandShadows(
+      `
+        class BaseModel {
+          sync() {}
+        }
+        class DemoModelImpl extends BaseModel {
+          readonly sources = {};
+          readonly commands = {};
+          remove = async () => {};
+          static create() {}
+          private createInternal() {}
+          #create() {}
+          create() {}
+          refresh() {}
+        }
+        export function apply(ctx: { provide(k: string, v: unknown): void }) {
+          const instance = new DemoModelImpl();
+          ctx.provide("model.demo", instance);
+        }
+      `,
+      cmdSet,
+      "market/demo/src/index.ts",
+    );
+    expect(classHits.map((h) => h.name).sort()).toEqual(["create", "remove", "sync"]);
+
+    const cleanClassHits = findModelCommandShadows(
+      `
+        class CleanModel {
+          readonly sources = {};
+          readonly commands = {};
+          static create() {}
+          private create() {}
+          #remove() {}
+          refresh() {}
+        }
+        export const model = new CleanModel();
+        export function apply(ctx: { provide(k: string, v: unknown): void }) {
+          ctx.provide("model.demo", model);
+        }
+      `,
+      cmdSet,
+      "market/demo/src/index.ts",
+    );
+    expect(cleanClassHits).toEqual([]);
+  });
 });

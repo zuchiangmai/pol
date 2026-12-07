@@ -1,3 +1,4 @@
+import "./suppress-sqlite-warning.ts";
 import pkg from "../package.json" with { type: "json" };
 import { APP_CATALOG, loadAllAppSchemas, loadAppSchema } from "./catalog.ts";
 import { formatAppList, formatMainHelp } from "./format.ts";
