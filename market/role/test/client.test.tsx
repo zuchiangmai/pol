@@ -79,12 +79,6 @@ test("role client mounts into main and embassy.roles, renders tabs cleanly, and 
   const model: RoleModel = {
     sources: { board },
     commands,
-    saveBadge,
-    removeBadge,
-    grantBadge,
-    revokeBadge,
-    saveCohort,
-    removeCohort,
   };
 
   const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.role", model) }, "role"));

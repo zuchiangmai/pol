@@ -148,7 +148,7 @@ export function poapOf(ctx: PoapCtx): PoapModel {
     return ref(me, key);
   };
 
-  const updateDrop = async (dropId: string, draft: PoapDropDraft): Promise<boolean> => {
+  const updateDrop = async (dropId: string, draft: PoapDropDraft): Promise<void> => {
     await localReady(slice);
     const snapNow = poap.getSnapshot();
     const { me, city } = requireSignedIn();
@@ -161,36 +161,35 @@ export function poapOf(ctx: PoapCtx): PoapModel {
     guardManageEvent(eventRef);
     const body = await buildBody(draft, eventRef);
     await Drops.put(ctx.store, { key: meta.key, to: city, body });
-    return true;
   };
 
-  const deleteDrop = async (dropId: string): Promise<boolean> => {
+  const deleteDrop = async (dropId: string): Promise<{ readonly removed: boolean }> => {
     await localReady(slice);
     const snapNow = poap.getSnapshot();
     const { me, city } = requireSignedIn();
     const existing = snapNow.drops.find((d) => d.id === dropId);
     const meta = dropRecords.get(dropId);
-    if (!existing || !meta) return false;
+    if (!existing || !meta) return { removed: false };
     if (!existing.canManage || meta.by !== me) throw refusal("Only the original issuer can delete this POAP drop.");
     await Drops.remove(ctx.store, { key: meta.key, to: city });
-    return true;
+    return { removed: true };
   };
 
-  const claim = async (dropId: string, secret = ""): Promise<boolean> => {
+  const claimDrop = async (dropId: string, secret = ""): Promise<{ readonly claimed: boolean }> => {
     await localReady(slice);
     const snapNow = poap.getSnapshot();
     const { me, city } = requireSignedIn();
     const drop = snapNow.drops.find((d) => d.id === dropId);
     if (!drop) throw refusal("POAP not found");
     if (!drop.active) throw refusal("Claiming is currently paused for this POAP.");
-    if (drop.owned) return false;
+    if (drop.owned) return { claimed: false };
     if (drop.revoked) throw refusal("The host has revoked this keepsake");
     if (drop.mode === "manual") throw refusal("This POAP is distributed manually by its issuer.");
     if (drop.mode === "checkin") {
       const ev = snapNow.events.find((e) => e.id === drop.event);
       if (!ev?.checkedIn) throw refusal("Check in to the event before claiming.");
       await Claims.put(ctx.store, { key: drop.id, to: city, body: {} });
-      return true;
+      return { claimed: true };
     }
     const rawDrop = slice.getSnapshot().drops.find((d) => ref(d.by, d.key) === drop.id);
     const expected = rawDrop?.body.secret ?? "";
@@ -200,10 +199,10 @@ export function poapOf(ctx: PoapCtx): PoapModel {
     }
     if (me === "") throw refusal("Sign in first.");
     await Claims.put(ctx.store, { key: drop.id, to: city, body: { code: entered } });
-    return true;
+    return { claimed: true };
   };
 
-  const grant = async (dropId: string, who: string, note = ""): Promise<boolean> => {
+  const grantDrop = async (dropId: string, who: string, note = ""): Promise<void> => {
     await localReady(slice);
     const snapNow = poap.getSnapshot();
     const { city } = requireSignedIn();
@@ -218,10 +217,9 @@ export function poapOf(ctx: PoapCtx): PoapModel {
       to: city,
       body: { drop: drop.id, who: target, ok: true, ...(trimmedNote ? { note: trimmedNote } : {}) },
     });
-    return true;
   };
 
-  const revoke = async (dropId: string, who: string): Promise<boolean> => {
+  const revokeDrop = async (dropId: string, who: string): Promise<void> => {
     await localReady(slice);
     const snapNow = poap.getSnapshot();
     const { city } = requireSignedIn();
@@ -235,7 +233,6 @@ export function poapOf(ctx: PoapCtx): PoapModel {
       to: city,
       body: { drop: drop.id, who: target, ok: false },
     });
-    return true;
   };
 
   const uploadImage = async (picture: PoapPictureInput): Promise<PoapImage> => {
@@ -276,21 +273,11 @@ export function poapOf(ctx: PoapCtx): PoapModel {
     },
     ...(ctx.garden ? { resolveHandle: (handle: string) => ctx.garden?.find(handle) ?? Promise.resolve(undefined) } : {}),
     createDrop,
-    async updateDrop(dropId, draft) {
-      await updateDrop(dropId, draft);
-    },
-    async deleteDrop(dropId) {
-      return { removed: await deleteDrop(dropId) };
-    },
-    async claimDrop(dropId, secret) {
-      return { claimed: await claim(dropId, secret) };
-    },
-    async grantDrop(dropId, who, note) {
-      await grant(dropId, who, note);
-    },
-    async revokeDrop(dropId, who) {
-      await revoke(dropId, who);
-    },
+    updateDrop,
+    deleteDrop,
+    claimDrop,
+    grantDrop,
+    revokeDrop,
     uploadImage,
     drawArt,
   });
@@ -298,13 +285,5 @@ export function poapOf(ctx: PoapCtx): PoapModel {
   return {
     sources: { poap },
     commands,
-    createDrop,
-    updateDrop,
-    deleteDrop,
-    claim,
-    grant,
-    revoke,
-    uploadImage,
-    drawArt,
   };
 }

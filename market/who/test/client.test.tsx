@@ -77,12 +77,6 @@ function modelOf(
   const model: WhoModel = {
     sources: { board: cell(board), names, spaces },
     commands,
-    issue,
-    codeOf,
-    linkOf,
-    assign,
-    withdraw,
-    revokeGarden,
   };
   return { model, asked };
 }

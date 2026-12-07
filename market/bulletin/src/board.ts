@@ -133,20 +133,5 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinMode
   return {
     sources: { board },
     commands,
-    async post(text: string): Promise<boolean> {
-      const outcome = await commands.post.run({ text });
-      if (outcome.ok) return true;
-      if (outcome.error.code === "invalid") return false;
-      throw new Error(outcome.error.messageKey);
-    },
-    async takeDown(id: string): Promise<boolean> {
-      await localReady(slice);
-      const snap = board.getSnapshot();
-      if (!snap.notices.some((n) => n.archived !== true && n.id === id)) return false;
-      const outcome = await commands.takeDown.run({ id });
-      if (outcome.ok) return true;
-      if (outcome.error.code === "not_found") return false;
-      throw new Error(outcome.error.messageKey);
-    },
   };
 }

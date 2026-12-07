@@ -1,4 +1,4 @@
-import { checkUnit, decodePathsSnapshot, encodePathsSnapshot } from "@pol/app-kit";
+import { checkUnit, decodePathsSnapshot, encodePathsSnapshot, unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
@@ -32,22 +32,30 @@ test("coordinators and curators manage spaces; unauthorized space/item records a
   await device.settle();
   expect(model.sources.board.getSnapshot().spaces).toEqual([]);
 
-  const podcastId = await model.saveSpace({
-    name: "  播客室  ",
-    place: "二楼内侧",
-    kind: "room",
-    cap: 4,
-    hours: "09:00–22:00",
-    rule: "review",
-    about: "四支话筒、调音台、隔音间",
-  });
-  const boothId = await model.saveSpace({
-    name: "电话亭 1",
-    place: "二楼走廊",
-    kind: "room",
-    cap: 1,
-    rule: "direct",
-  });
+  const podcastId = (
+    await unwrapOutcome(
+      model.commands.saveSpace.run({
+        name: "  播客室  ",
+        place: "二楼内侧",
+        kind: "room",
+        cap: 4,
+        hours: "09:00–22:00",
+        rule: "review",
+        about: "四支话筒、调音台、隔音间",
+      }),
+    )
+  ).id;
+  const boothId = (
+    await unwrapOutcome(
+      model.commands.saveSpace.run({
+        name: "电话亭 1",
+        place: "二楼走廊",
+        kind: "room",
+        cap: 1,
+        rule: "direct",
+      }),
+    )
+  ).id;
 
   const snap1 = model.sources.board.getSnapshot();
   expect(snap1.canManage).toBe(true);
@@ -56,13 +64,13 @@ test("coordinators and curators manage spaces; unauthorized space/item records a
     [boothId, "电话亭 1", "direct", 1],
   ]);
 
-  await model.removeSpace(boothId);
+  await unwrapOutcome(model.commands.removeSpace.run({ id: boothId }));
   expect(model.sources.board.getSnapshot().spaces.map((s) => s.id)).toEqual([podcastId]);
 
   const resident = start(spacesApp, { me: "did:zu:bob", residents: ["did:zu:bob"], now: NOW });
   const residentModel = resident.model<SpacesModel>("spaces");
   await resident.settle();
-  await expect(residentModel.saveSpace({ name: "私建房间", kind: "room", rule: "direct" })).rejects.toThrow(
+  await expect(unwrapOutcome(residentModel.commands.saveSpace.run({ name: "私建房间", kind: "room", rule: "direct" }))).rejects.toThrow(
     "Only coordinators or curators can manage spaces.",
   );
 });
@@ -91,20 +99,24 @@ test("direct booking, review request, conflict rejection, and deterministic conc
   const resModel = resDevice.model<SpacesModel>("spaces");
   await resDevice.settle();
 
-  await resModel.book({
-    space: "booth",
-    start: NOW + H,
-    end: NOW + 2 * H,
-    title: "远程周会",
-  });
+  await unwrapOutcome(
+    resModel.commands.book.run({
+      space: "booth",
+      start: NOW + H,
+      end: NOW + 2 * H,
+      title: "远程周会",
+    }),
+  );
   expect(resModel.sources.board.getSnapshot().holds.map((h) => [h.space, h.title, h.standing])).toEqual([["booth", "远程周会", "ok"]]);
   await expect(
-    resModel.book({
-      space: "booth",
-      start: NOW + H + 1_800_000,
-      end: NOW + 2 * H + 1_800_000,
-      title: "重叠电话",
-    }),
+    unwrapOutcome(
+      resModel.commands.book.run({
+        space: "booth",
+        start: NOW + H + 1_800_000,
+        end: NOW + 2 * H + 1_800_000,
+        title: "重叠电话",
+      }),
+    ),
   ).rejects.toThrow("This time slot is already booked.");
 
   resDevice.seed("did:zu:cal", {
@@ -145,9 +157,9 @@ test("direct booking, review request, conflict rejection, and deterministic conc
   await curDevice.settle();
   expect(curModel.tile.getSnapshot()).toEqual({ waiting: 1 });
 
-  expect(await curModel.reviewHold({ city: "did:zu:city", holdId: "did:zu:bob~req1", decision: "approve" })).toEqual({
+  expect(await curModel.commands.approve.run({ city: "did:zu:city", id: "did:zu:bob~req1" })).toMatchObject({
     ok: true,
-    data: undefined,
+    data: { id: "did:zu:bob~req1", decision: "approve" },
   });
   expect(curModel.tile.getSnapshot()).toEqual({});
   expect(curModel.sources.board.getSnapshot().holds.map((h) => [h.id, h.standing])).toEqual([["did:zu:bob~req1", "ok"]]);
@@ -164,8 +176,8 @@ test("offline local-first writes mark pending until online sync settles, without
   const model = device.model<SpacesModel>("spaces");
   await device.settle();
 
-  const roomId = await model.saveSpace({ name: "讨论室", kind: "room", rule: "direct", cap: 6 });
-  await model.book({ space: roomId, start: NOW + H, end: NOW + 2 * H, title: "离线排期" });
+  const roomId = (await unwrapOutcome(model.commands.saveSpace.run({ name: "讨论室", kind: "room", rule: "direct", cap: 6 }))).id;
+  await unwrapOutcome(model.commands.book.run({ space: roomId, start: NOW + H, end: NOW + 2 * H, title: "离线排期" }));
 
   const offlineSnap = model.sources.board.getSnapshot();
   expect(offlineSnap.spaces[0]?.pending).toBe(true);
@@ -356,8 +368,8 @@ test("city usual places (ev/places) lift into spaces and upgrade or hide cleanly
 
   const podId = initial.spaces[1]?.id ?? "";
   const livingId = initial.spaces[0]?.id ?? "";
-  await model.saveSpace({ id: podId, name: "播客室", kind: "room", rule: "review", cap: 4 });
-  await model.removeSpace(livingId);
+  await unwrapOutcome(model.commands.saveSpace.run({ id: podId, name: "播客室", kind: "room", rule: "review", cap: 4 }));
+  await unwrapOutcome(model.commands.removeSpace.run({ id: livingId }));
   await dev.settle();
 
   expect(model.sources.board.getSnapshot().spaces.map((s) => [s.id, s.name, s.rule, s.cap])).toEqual([[podId, "播客室", "review", 4]]);
@@ -418,31 +430,39 @@ test("spaceFormsUnit is order-invariant and spaces reviewHold inspects screening
   const model = reviewer.model<SpacesModel>("spaces");
   await reviewer.settle();
 
-  const podId = await model.saveSpace({
-    name: "隔音播客室",
-    kind: "room",
-    rule: "direct",
-    screenForm: "space-screen:podcast",
-  });
+  const podId = (
+    await unwrapOutcome(
+      model.commands.saveSpace.run({
+        name: "隔音播客室",
+        kind: "room",
+        rule: "direct",
+        screenForm: "space-screen:podcast",
+      }),
+    )
+  ).id;
   await reviewer.settle();
   expect(model.sources.board.getSnapshot().spaces[0]?.screenForm).toBe("space-screen:podcast");
 
   await expect(
-    model.book({
+    unwrapOutcome(
+      model.commands.book.run({
+        space: podId,
+        start: NOW + H,
+        end: NOW + 2 * H,
+        title: "缺筛查表单",
+      }),
+    ),
+  ).rejects.toThrow();
+
+  await unwrapOutcome(
+    model.commands.book.run({
       space: podId,
       start: NOW + H,
       end: NOW + 2 * H,
-      title: "缺筛查表单",
+      title: "测试对谈",
+      answers: { topic: "开源硬件", background: "主播与两位工程参与者" },
     }),
-  ).rejects.toThrow();
-
-  await model.book({
-    space: podId,
-    start: NOW + H,
-    end: NOW + 2 * H,
-    title: "测试对谈",
-    answers: { topic: "开源硬件", background: "主播与两位工程参与者" },
-  });
+  );
   await reviewer.settle();
   expect(model.sources.board.getSnapshot().holds[0]).toMatchObject({ standing: "wait", screen: true });
 
@@ -487,25 +507,30 @@ test("spaceFormsUnit is order-invariant and spaces reviewHold inspects screening
     outline: "https://example.org/ep-outline",
   });
 
-  expect(await model.reviewHold({ city, holdId: bobHoldId, decision: "approve" })).toEqual({ ok: true, data: undefined });
+  expect(await model.commands.approve.run({ city, id: bobHoldId })).toMatchObject({
+    ok: true,
+    data: { id: bobHoldId, decision: "approve" },
+  });
   await reviewer.settle();
   let boardMid = model.sources.board.getSnapshot();
   expect(boardMid.holds.find((h) => h.id === bobHoldId)?.standing).toBe("ok");
   expect(boardMid.screenEntries?.get(bobHoldId)?.status).toBe("ok");
 
   await expect(
-    model.book({
-      space: podId,
-      start: NOW + 3 * H,
-      end: NOW + 4 * H,
-      title: "冲突预订",
-      answers: { topic: "X", background: "Y" },
-    }),
+    unwrapOutcome(
+      model.commands.book.run({
+        space: podId,
+        start: NOW + 3 * H,
+        end: NOW + 4 * H,
+        title: "冲突预订",
+        answers: { topic: "X", background: "Y" },
+      }),
+    ),
   ).rejects.toThrow("This time slot is already booked.");
 
-  expect(await model.reviewHold({ city, holdId: bobHoldId, decision: "decline", reason: "补充嘉宾授权说明后再试" })).toEqual({
+  expect(await model.commands.reject.run({ city, id: bobHoldId, reason: "补充嘉宾授权说明后再试" })).toMatchObject({
     ok: true,
-    data: undefined,
+    data: { id: bobHoldId, decision: "decline" },
   });
   await reviewer.settle();
   boardMid = model.sources.board.getSnapshot();
@@ -518,13 +543,17 @@ test("spaceFormsUnit is order-invariant and spaces reviewHold inspects screening
     note: "补充嘉宾授权说明后再试",
   });
 
-  const rebooked = await model.book({
-    space: podId,
-    start: NOW + 3 * H,
-    end: NOW + 4 * H,
-    title: "释放后重新预约",
-    answers: { topic: "新话题", background: "团队已确认" },
-  });
+  const rebooked = (
+    await unwrapOutcome(
+      model.commands.book.run({
+        space: podId,
+        start: NOW + 3 * H,
+        end: NOW + 4 * H,
+        title: "释放后重新预约",
+        answers: { topic: "新话题", background: "团队已确认" },
+      }),
+    )
+  ).key;
   expect(rebooked).toBeTruthy();
 
   const member = start(spacesApp, {
@@ -534,7 +563,7 @@ test("spaceFormsUnit is order-invariant and spaces reviewHold inspects screening
   });
   const memberModel = member.model<SpacesModel>("spaces");
   await member.settle();
-  expect(await memberModel.reviewHold({ city, holdId: bobHoldId, decision: "approve" })).toMatchObject({
+  expect(await memberModel.commands.approve.run({ city, id: bobHoldId })).toMatchObject({
     ok: false,
     error: { code: "forbidden" },
   });
@@ -551,7 +580,11 @@ test("a space review that took hold is not reported as failed when the screening
   });
   const model = reviewer.model<SpacesModel>("spaces");
   await reviewer.settle();
-  const podId = await model.saveSpace({ name: "隔音播客室", kind: "room", rule: "review", screenForm: "space-screen:podcast" });
+  const podId = (
+    await unwrapOutcome(
+      model.commands.saveSpace.run({ name: "隔音播客室", kind: "room", rule: "review", screenForm: "space-screen:podcast" }),
+    )
+  ).id;
   const holdId = "did:zu:bob~h-pod";
   reviewer.seed("did:zu:bob", {
     type: "space/hold",
@@ -581,7 +614,10 @@ test("a space review that took hold is not reported as failed when the screening
     if (input.type === "form/review") throw new Error("screening write failed");
     return write(input);
   });
-  expect(await model.reviewHold({ city, holdId, decision: "decline", reason: "补充大纲" })).toEqual({ ok: true, data: undefined });
+  expect(await model.commands.reject.run({ city, id: holdId, reason: "补充大纲" })).toMatchObject({
+    ok: true,
+    data: { id: holdId, decision: "decline" },
+  });
   await reviewer.settle();
   const board = model.sources.board.getSnapshot();
   expect(reviewer.records("form/review")).toHaveLength(0);
@@ -601,33 +637,45 @@ test("cross-plugin podcast booking appears in spaces review queue, delegated ste
   const coordSpaces = coordDev.model<SpacesModel>("spaces");
   await coordDev.settle();
 
-  const stewardSlug = await coordSpaces.saveBadge?.({
-    slug: "podcast-steward",
-    title: "播客主理",
-    about: "负责播客录音室日常排期与展览陈列",
-  });
+  const stewardSlug = (
+    await unwrapOutcome(
+      coordSpaces.commands.saveBadge.run({
+        slug: "podcast-steward",
+        title: "播客主理",
+        about: "负责播客录音室日常排期与展览陈列",
+      }),
+    )
+  ).slug;
   expect(stewardSlug).toBe("podcast-steward");
-  await coordSpaces.grantBadge?.({ badge: "podcast-steward", subject: "did:zu:steward", note: "驻地主理" });
+  await unwrapOutcome(coordSpaces.commands.grantBadge.run({ badge: "podcast-steward", subject: "did:zu:steward", note: "驻地主理" }));
 
-  const uploaded = await coordSpaces.uploadPhoto?.({
-    bytes: new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4]),
-    type: "image/png",
-    caption: "录音台实景",
-  });
-  expect(uploaded?.cid).toBeTruthy();
+  const uploaded = await unwrapOutcome(
+    coordSpaces.commands.uploadPhoto.run({
+      bytes: new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4]),
+      type: "image/png",
+      caption: "录音台实景",
+    }),
+  );
+  expect(uploaded.cid).toBeTruthy();
 
-  const studioId = await coordSpaces.saveSpace({
-    name: "光影录音室",
-    place: "二楼西侧",
-    kind: "room",
-    category: "studio",
-    cap: 4,
-    rule: "review",
-    exhibition: "清迈声音地景展",
-    highlights: ["Shure SM7B × 4", "浮筑声学隔音"],
-    ...(uploaded ? { photos: [uploaded] } : {}),
-    stewardBadge: "podcast-steward",
-  });
+  const studioId = (
+    await unwrapOutcome(
+      coordSpaces.commands.saveSpace.run({
+        name: "光影录音室",
+        place: "二楼西侧",
+        kind: "room",
+        category: "studio",
+        cap: 4,
+        rule: "review",
+        exhibition: "清迈声音地景展",
+        highlights: ["Shure SM7B × 4", "浮筑声学隔音"],
+        photos: [
+          { cid: uploaded.cid, mime: uploaded.mime, size: uploaded.size, ...(uploaded.caption ? { caption: uploaded.caption } : {}) },
+        ],
+        stewardBadge: "podcast-steward",
+      }),
+    )
+  ).id;
   await coordDev.settle();
 
   const copyRecords = (from: typeof coordDev, to: typeof coordDev, types: readonly string[]): void => {
@@ -696,17 +744,19 @@ test("cross-plugin podcast booking appears in spaces review queue, delegated ste
     outline: "https://example.org/bookstore-ep",
   });
 
-  await stewardSpaces.saveSpace({
-    id: studioId,
-    name: "光影录音室",
-    kind: "room",
-    category: "studio",
-    rule: "review",
-    exhibition: "二期展出 · 雨季田野录音档案",
-  });
-  expect(await stewardSpaces.reviewHold({ city, holdId: booked.holdId, decision: "approve" })).toEqual({
+  await unwrapOutcome(
+    stewardSpaces.commands.saveSpace.run({
+      id: studioId,
+      name: "光影录音室",
+      kind: "room",
+      category: "studio",
+      rule: "review",
+      exhibition: "二期展出 · 雨季田野录音档案",
+    }),
+  );
+  expect(await stewardSpaces.commands.approve.run({ city, id: booked.holdId })).toMatchObject({
     ok: true,
-    data: undefined,
+    data: { id: booked.holdId, decision: "approve" },
   });
   await stewardDev.settle();
   expect(stewardSpaces.sources.board.getSnapshot().spaces[0]?.exhibition).toBe("二期展出 · 雨季田野录音档案");
@@ -728,25 +778,29 @@ test("badge credential unlocks instant booking, door QR verifies check-in proof,
   const adaModel = adaDev.model<SpacesModel>("spaces");
   await adaDev.settle();
 
-  await adaModel.saveBadge?.({ slug: "audio-cert", title: "音频证" });
-  await adaModel.grantBadge?.({ badge: "audio-cert", subject: "did:zu:cal" });
+  await unwrapOutcome(adaModel.commands.saveBadge.run({ slug: "audio-cert", title: "音频证" }));
+  await unwrapOutcome(adaModel.commands.grantBadge.run({ badge: "audio-cert", subject: "did:zu:cal" }));
 
-  const roomId = await adaModel.saveSpace({
-    name: "合成器工坊",
-    kind: "room",
-    category: "studio",
-    rule: "review",
-    graceMin: 15,
-    cooldownDays: 7,
-    access: {
-      baseGroup: "resident",
-      needAny: ["badge:audio-cert"],
-      pauseCooldown: true,
-    },
-  });
+  const roomId = (
+    await unwrapOutcome(
+      adaModel.commands.saveSpace.run({
+        name: "合成器工坊",
+        kind: "room",
+        category: "studio",
+        rule: "review",
+        graceMin: 15,
+        cooldownDays: 7,
+        access: {
+          baseGroup: "resident",
+          needAny: ["badge:audio-cert"],
+          pauseCooldown: true,
+        },
+      }),
+    )
+  ).id;
   await adaDev.settle();
-  const qrToken = await adaModel.venueQrToken?.(roomId);
-  expect(qrToken?.startsWith(`zsp1:${roomId}:`)).toBe(true);
+  const qrToken = (await unwrapOutcome(adaModel.commands.venueQr.run({ space: roomId }))).token;
+  expect(qrToken.startsWith(`zsp1:${roomId}:`)).toBe(true);
 
   const calDev = start(spacesApp, {
     me: "did:zu:cal",
@@ -764,38 +818,52 @@ test("badge credential unlocks instant booking, door QR verifies check-in proof,
   await calDev.settle();
 
   expect(calModel.sources.board.getSnapshot().accessBySpace?.get(roomId)?.instant).toBe(true);
-  const holdKey1 = await calModel.book({
-    space: roomId,
-    start: NOW + H,
-    end: NOW + 2 * H,
-    title: "模块化合成排练",
-  });
+  const holdKey1 = (
+    await unwrapOutcome(
+      calModel.commands.book.run({
+        space: roomId,
+        start: NOW + H,
+        end: NOW + 2 * H,
+        title: "模块化合成排练",
+      }),
+    )
+  ).key;
   await calDev.settle();
   const holdId1 = `did:zu:cal~${holdKey1}`;
   expect(calModel.sources.board.getSnapshot().holds.find((h) => h.id === holdId1)?.standing).toBe("ok");
 
   calDev.tick(H + 5 * 60_000);
-  await expect(calModel.checkInHold?.(holdId1, "zsp1:wrong:00")).rejects.toThrow("Invalid check-in code.");
-  await calModel.checkInHold?.(holdId1, qrToken);
+  await expect(unwrapOutcome(calModel.commands.checkIn.run({ id: holdId1, qrToken: "zsp1:wrong:00" }))).rejects.toThrow(
+    "Invalid check-in code.",
+  );
+  await unwrapOutcome(calModel.commands.checkIn.run({ id: holdId1, qrToken }));
   await calDev.settle();
   expect(calModel.sources.board.getSnapshot().holds.find((h) => h.id === holdId1)?.checkedIn).toBe(true);
 
-  const holdKey2 = await calModel.book({
-    space: roomId,
-    start: NOW + 3 * H,
-    end: NOW + 4 * H,
-    title: "午后混音",
-  });
+  const holdKey2 = (
+    await unwrapOutcome(
+      calModel.commands.book.run({
+        space: roomId,
+        start: NOW + 3 * H,
+        end: NOW + 4 * H,
+        title: "午后混音",
+      }),
+    )
+  ).key;
   await calDev.settle();
   expect(calModel.sources.board.getSnapshot().holds.find((h) => h.id === `did:zu:cal~${holdKey2}`)?.standing).toBe("ok");
 
   calDev.tick(2 * H + 15 * 60_000);
-  const holdKey3 = await calModel.book({
-    space: roomId,
-    start: NOW + 6 * H,
-    end: NOW + 7 * H,
-    title: "未签到后的新预约",
-  });
+  const holdKey3 = (
+    await unwrapOutcome(
+      calModel.commands.book.run({
+        space: roomId,
+        start: NOW + 6 * H,
+        end: NOW + 7 * H,
+        title: "未签到后的新预约",
+      }),
+    )
+  ).key;
   await calDev.settle();
   const afterMiss = calModel.sources.board.getSnapshot();
   expect(afterMiss.accessBySpace?.get(roomId)).toMatchObject({ instant: false, blockedByCooldown: true });

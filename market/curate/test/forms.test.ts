@@ -1,4 +1,4 @@
-import { defaultHostApplyDef, formDefKey } from "@pol/app-kit";
+import { defaultHostApplyDef, formDefKey, unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as curate from "../src/index.ts";
@@ -107,11 +107,13 @@ test("curate reviews host applications with status and note, offline/hangHost sa
   });
 
   device.as(HOST);
-  await expect(model.reviewApplication?.(entryId, "ok", "Unauthorized")).rejects.toThrow("Only coordinators and curators can open this.");
+  await expect(unwrapOutcome(model.commands.reviewApplication.run({ id: entryId, status: "ok", note: "Unauthorized" }))).rejects.toThrow(
+    "Only coordinators and curators can open this.",
+  );
 
   device.as(CURATOR, ["curator"]);
-  const ok = await model.reviewApplication?.(entryId, "ok", "Verified on WhatsApp call");
-  expect(ok).toBe(true);
+  const ok = await model.commands.reviewApplication.run({ id: entryId, status: "ok", note: "Verified on WhatsApp call" });
+  expect(ok.ok).toBe(true);
   expect(model.sources.forms?.getSnapshot().online).toBe(false);
   expect(model.sources.forms?.getSnapshot().applications[0]).toMatchObject({
     id: entryId,
@@ -125,7 +127,9 @@ test("curate reviews host applications with status and note, offline/hangHost sa
   expect(model.sources.forms?.getSnapshot().online).toBe(true);
 
   const def = defaultHostApplyDef(CITY);
-  await model.setFormOpen?.(def, false);
+  await unwrapOutcome(
+    model.commands.setFormOpen.run({ scope: def.scope, target: def.target, open: false, title: def.title, fields: def.fields }),
+  );
   await device.settle();
   expect(model.sources.forms?.getSnapshot().defs.get(def.id)?.open).toBe(false);
 
@@ -136,7 +140,7 @@ test("curate reviews host applications with status and note, offline/hangHost sa
     title: "Offline Salon",
     fields: [],
   };
-  await model.setFormOpen?.(evDef, false);
+  await unwrapOutcome(model.commands.setFormOpen.run({ ...evDef, open: false }));
   await device.settle();
   expect(model.sources.forms?.getSnapshot().online).toBe(false);
   expect(model.sources.forms?.getSnapshot().defs.get(formDefKey("event-feedback", evDef.target))?.open).toBe(false);

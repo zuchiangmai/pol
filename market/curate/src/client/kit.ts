@@ -1,8 +1,8 @@
-import { type FormReviewStatus, isAccountHost, isStandIn, type ResolvedFormDef } from "@pol/app-kit";
+import { type ActionOutcome, type FormReviewStatus, isAccountHost, isStandIn, type ResolvedFormDef } from "@pol/app-kit";
 import type { EntryProps, MainProps, RenderSlotOf, Source } from "@pol/ui";
 import type {} from "@pol/ui-city";
-import type {} from "@pol-market/events";
-import type { CurateCity, CurateEvent, CurateFormsSnap, CurateModel, CuratePlace, CurateSnap } from "../model.ts";
+import type { ReviewEventInput } from "@pol-market/events";
+import type { CurateCity, CurateEvent, CurateFormsSnap, CuratePlace, CurateSnap } from "../model.ts";
 import type { SheetSpec } from "./sheets.tsx";
 import type { CurateStoreProps } from "./store.ts";
 
@@ -29,7 +29,15 @@ export interface CurateDevice {
   saveQrImage(title: string, label: string, url: string): Promise<boolean>;
 }
 
-export interface CurateActions extends Omit<CurateModel, "sources" | "commands" | "tile" | "reviewApplication" | "setFormOpen"> {
+export interface CurateActions {
+  pass(list: readonly CurateEvent[], note?: string): Promise<boolean>;
+  decline(list: readonly CurateEvent[], why: string, note?: string): Promise<boolean>;
+  bin(e: CurateEvent, on: boolean): Promise<boolean>;
+  setHosts(e: CurateEvent, hosts: readonly string[]): Promise<boolean>;
+  addPlace(name: string): Promise<boolean>;
+  removePlace(name: string): Promise<boolean>;
+  setAllowVisitors(on: boolean): Promise<boolean>;
+  reviewEvent(input: ReviewEventInput): Promise<ActionOutcome>;
   reviewApplication(entryId: string, status: FormReviewStatus, note?: string): Promise<boolean>;
   setFormOpen(def: Pick<ResolvedFormDef, "scope" | "target" | "title" | "fields">, open: boolean): Promise<boolean>;
 }
@@ -54,7 +62,7 @@ export interface FillFace {
 
 export type FillProps = MainProps<FillFace, "curate">;
 export interface EventsFace extends FillFace {
-  readonly reviewEvent: CurateModel["reviewEvent"];
+  readonly reviewEvent: CurateActions["reviewEvent"];
 }
 export type BannerProps = EntryProps<"events.banner", EventsFace, never, "curate">;
 export type DutyProps = EntryProps<"events.duties", EventsFace, never, "curate">;

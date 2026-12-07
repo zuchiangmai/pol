@@ -21,6 +21,4 @@ export interface ClockModel {
     readonly probing: Source<boolean>;
   };
   readonly commands: ClockCommands;
-  add(entry: ClockEntry): Promise<boolean>;
-  clear(): Promise<void>;
 }

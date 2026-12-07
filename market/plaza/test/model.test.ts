@@ -224,7 +224,7 @@ test("recurring flyers & smart configuration: excludes future flyers, deduplicat
   const soonTitles = soonOf(snap1.coming, NOW, snap1.config.dedup).map((e) => e.title);
   expect(soonTitles.filter((t) => t === "Language & Culture Exchange")).toHaveLength(1);
 
-  expect(await model.configure({ media: "covers" })).toBe(true);
+  expect((await model.commands.configure.run({ media: "covers" })).ok).toBe(true);
   const snap2 = model.sources.plaza.getSnapshot();
   expect(snap2.config.media).toBe("covers");
   expect(snap2.events.filter((e) => e.shown).map((e) => [e.id, e.title])).toEqual([
@@ -233,7 +233,7 @@ test("recurring flyers & smart configuration: excludes future flyers, deduplicat
     [`${CITY}~lang-past-1`, "Language & Culture Exchange"],
   ]);
 
-  expect(await model.show(`${CITY}~lang-past-1`, false, true)).toBe(true);
+  expect((await model.commands.present.run({ id: `${CITY}~lang-past-1`, on: false, hideSeries: true })).ok).toBe(true);
   const snap3 = model.sources.plaza.getSnapshot();
   expect(snap3.events.filter((e) => e.shown).map((e) => e.title)).toEqual(["开幕论坛", "Nimman Innovation Sandbox"]);
   expect(snap3.coming.some((e) => e.title === "Language & Culture Exchange")).toBe(false);
@@ -278,8 +278,8 @@ test("curation, manual mode, and Hero Bento pin ordering; non-office ignored", a
     ["读书会", false, false],
   ]);
 
-  expect(await model.pin("did:zu:host~圆桌夜谈", true)).toBe(true);
-  expect(await model.pin("did:zu:host~开幕论坛", true)).toBe(true);
+  expect((await model.commands.pin.run({ id: "did:zu:host~圆桌夜谈", on: true })).ok).toBe(true);
+  expect((await model.commands.pin.run({ id: "did:zu:host~开幕论坛", on: true })).ok).toBe(true);
   expect(
     model.sources.plaza
       .getSnapshot()
@@ -290,7 +290,7 @@ test("curation, manual mode, and Hero Bento pin ordering; non-office ignored", a
     ["圆桌夜谈", 2],
   ]);
 
-  expect(await model.movePin("did:zu:host~圆桌夜谈", -1)).toBe(true);
+  expect((await model.commands.movePin.run({ id: "did:zu:host~圆桌夜谈", direction: "up" })).ok).toBe(true);
   expect(
     model.sources.plaza
       .getSnapshot()
@@ -307,7 +307,7 @@ test("curation, manual mode, and Hero Bento pin ordering; non-office ignored", a
   await device.settle();
   expect(model.sources.plaza.getSnapshot().events.find((e) => e.title === "新峰会")?.shown).toBe(true);
 
-  expect(await model.configure({ mode: "manual" })).toBe(true);
+  expect((await model.commands.configure.run({ mode: "manual" })).ok).toBe(true);
   expect(
     model.sources.plaza
       .getSnapshot()
@@ -320,10 +320,10 @@ test("curation, manual mode, and Hero Bento pin ordering; non-office ignored", a
   resident.online(true);
   await resident.settle();
   expect(theirs.sources.plaza.getSnapshot().mine).toBe(false);
-  expect(await theirs.show("did:zu:host~读书会", false)).toBe(false);
-  expect(await theirs.pin("did:zu:host~开幕论坛", true)).toBe(false);
-  expect(await theirs.movePin("did:zu:host~开幕论坛", -1)).toBe(false);
-  expect(await theirs.configure({ mode: "manual" })).toBe(false);
+  expect((await theirs.commands.present.run({ id: "did:zu:host~读书会", on: false })).ok).toBe(false);
+  expect((await theirs.commands.pin.run({ id: "did:zu:host~开幕论坛", on: true })).ok).toBe(false);
+  expect((await theirs.commands.movePin.run({ id: "did:zu:host~开幕论坛", direction: "up" })).ok).toBe(false);
+  expect((await theirs.commands.configure.run({ mode: "manual" })).ok).toBe(false);
 });
 
 test("offline local-first: reads local showcase and keeps pending curation records until back online", async () => {
@@ -332,7 +332,7 @@ test("offline local-first: reads local showcase and keeps pending curation recor
   await device.settle();
   expect(model.sources.plaza.getSnapshot().events.map((e) => e.title)).toEqual(["开幕论坛", "读书会"]);
 
-  expect(await model.pin("did:zu:host~开幕论坛", true)).toBe(true);
+  expect((await model.commands.pin.run({ id: "did:zu:host~开幕论坛", on: true })).ok).toBe(true);
   expect(device.records("plaza/show").map((r) => [r.header.key, r.pending])).toEqual([["did:zu:host~开幕论坛", true]]);
   expect(model.sources.plaza.getSnapshot().events[0]?.pinned).toBe(true);
 
@@ -442,7 +442,7 @@ test("first-uploaded photo leads by default, setCover promotes any photo, and re
     },
   ]);
 
-  expect(await model.setCover("did:zu:host~开幕论坛", "bafkreiopen2")).toBe(true);
+  expect((await model.commands.setCover.run({ id: "did:zu:host~开幕论坛", cover: "bafkreiopen2" })).ok).toBe(true);
   expect(
     model.sources.plaza
       .getSnapshot()
@@ -551,12 +551,14 @@ test("topic, organizer, and personal priority rules admit ETHChiangmai recording
   expect(qtm?.ruleId).toBe("qtm");
 
   expect(
-    await model.configure({
-      rules: [
-        { id: "qtm", label: "Questions That Matter", kind: "organizer", value: "Questions That Matter", on: true },
-        { id: "ethchiangmai", label: "ETHChiangmai", kind: "topic", value: "ETHChiangmai", on: true },
-      ],
-    }),
+    (
+      await model.commands.configure.run({
+        rules: [
+          { id: "qtm", label: "Questions That Matter", kind: "organizer", value: "Questions That Matter", on: true },
+          { id: "ethchiangmai", label: "ETHChiangmai", kind: "topic", value: "ETHChiangmai", on: true },
+        ],
+      })
+    ).ok,
   ).toBe(true);
   const snap2 = model.sources.plaza.getSnapshot();
   expect(snap2.events.filter((e) => e.shown).map((e) => e.title)).toEqual([
@@ -566,12 +568,14 @@ test("topic, organizer, and personal priority rules admit ETHChiangmai recording
   ]);
 
   expect(
-    await model.configure({
-      rules: [
-        { id: "qtm", label: "Questions That Matter", kind: "organizer", value: "Questions That Matter", on: false },
-        { id: "ethchiangmai", label: "ETHChiangmai", kind: "topic", value: "ETHChiangmai", on: true },
-      ],
-    }),
+    (
+      await model.commands.configure.run({
+        rules: [
+          { id: "qtm", label: "Questions That Matter", kind: "organizer", value: "Questions That Matter", on: false },
+          { id: "ethchiangmai", label: "ETHChiangmai", kind: "topic", value: "ETHChiangmai", on: true },
+        ],
+      })
+    ).ok,
   ).toBe(true);
   expect(
     model.sources.plaza
@@ -752,7 +756,7 @@ test("restores cross-author v02.cut event refs, folds arc/connect, ranks landsca
   for (const k of ["P1", "P2", "P3", "P4"]) device.seed("did:zu:res", photo(`pic-${k}`, `did:zu:host~${k}`, `bafkrei${k}`));
   device.online(true);
   await device.settle();
-  for (const k of ["P1", "P2", "P3", "P4"]) expect(await model.pin(`did:zu:host~${k}`, true)).toBe(true);
+  for (const k of ["P1", "P2", "P3", "P4"]) expect((await model.commands.pin.run({ id: `did:zu:host~${k}`, on: true })).ok).toBe(true);
   expect(
     model.sources.plaza
       .getSnapshot()
@@ -771,13 +775,13 @@ test("an event a curator hid is listed as hidden even with nothing to show, so i
   await device.settle();
   expect(model.sources.plaza.getSnapshot().hidden).toEqual([]);
 
-  expect(await model.show("did:zu:host~下周的", false)).toBe(true);
+  expect((await model.commands.present.run({ id: "did:zu:host~下周的", on: false })).ok).toBe(true);
   await device.settle();
   const p = model.sources.plaza.getSnapshot();
   expect(p.coming.map((e) => e.title)).toEqual(["正在开"]);
   expect(p.hidden).toEqual([{ id: "did:zu:host~下周的", series: false }]);
 
-  expect(await model.show("did:zu:host~读书会", false, true)).toBe(true);
+  expect((await model.commands.present.run({ id: "did:zu:host~读书会", on: false, hideSeries: true })).ok).toBe(true);
   await device.settle();
   expect(model.sources.plaza.getSnapshot().hidden).toEqual([
     { id: "did:zu:host~下周的", series: false },

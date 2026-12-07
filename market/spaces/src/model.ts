@@ -1,14 +1,11 @@
 import type {
   CityHold,
   CitySpace,
-  CohortExpr,
   FileRef,
   FoldedCohorts,
   FoldedFormEntry,
   ResolvedFormDef,
-  SimpleAccessSpec,
   Source,
-  SpaceCategory,
   SpaceKind,
   SpacePersonAccess,
   SpacePhoto,
@@ -16,7 +13,6 @@ import type {
   SpaceRule,
   Tile,
 } from "@pol/app-kit";
-import type { ActionOutcome, ReviewHoldInput } from "@pol-market/events";
 import type { SpacesCommands } from "./commands.ts";
 
 export type { CityHold, CitySpace, SpaceKind, SpacePersonAccess, SpacePhoto, SpaceRule };
@@ -80,70 +76,10 @@ export interface SpacesBoard {
   readonly screenEntries?: ReadonlyMap<string, FoldedFormEntry> | undefined;
 }
 
-interface SpaceInput {
-  readonly id?: string;
-  readonly name: string;
-  readonly place?: string;
-  readonly kind: SpaceKind;
-  readonly category?: SpaceCategory;
-  readonly cap?: number;
-  readonly hours?: string;
-  readonly rule: SpaceRule;
-  readonly about?: string;
-  readonly exhibition?: string;
-  readonly highlights?: readonly string[];
-  readonly photos?: readonly SpacePhotoDraft[];
-  readonly graceMin?: number;
-  readonly cooldownDays?: number;
-  readonly maxHours?: number;
-  readonly reviewMaxHours?: number;
-  readonly access?: SimpleAccessSpec;
-  readonly stewardBadge?: string;
-  readonly screenForm?: string | undefined;
-}
-
-interface HoldInput {
-  readonly space: string;
-  readonly start: number;
-  readonly end: number;
-  readonly tz?: string;
-  readonly title: string;
-  readonly note?: string;
-  readonly from?: string;
-  readonly ref?: string;
-  readonly answers?: Readonly<Record<string, unknown>> | undefined;
-}
-
-interface BadgeInput {
-  readonly slug?: string;
-  readonly title: string;
-  readonly about?: string;
-  readonly issuerBadge?: string;
-  readonly issuer?: CohortExpr;
-}
-
-interface BadgeGrantInput {
-  readonly badge: string;
-  readonly subject: string;
-  readonly note?: string;
-  readonly expiresAt?: number;
-}
-
 export interface SpacesModel {
   readonly sources: {
     readonly board: Source<SpacesBoard>;
   };
   readonly commands: SpacesCommands;
   readonly tile: Source<Tile>;
-  saveSpace(input: SpaceInput): Promise<string>;
-  removeSpace(id: string): Promise<void>;
-  book(input: HoldInput): Promise<string>;
-  cancelHold(id: string): Promise<void>;
-  reviewHold(input: ReviewHoldInput): Promise<ActionOutcome>;
-  uploadPhoto?(input: SpacePictureInput): Promise<SpacePhotoDraft>;
-  venueQrToken?(spaceId: string): Promise<string>;
-  checkInHold?(holdId: string, qrToken?: string): Promise<void>;
-  saveBadge?(input: BadgeInput): Promise<string>;
-  grantBadge?(input: BadgeGrantInput): Promise<void>;
-  revokeBadge?(badge: string, subject: string): Promise<void>;
 }

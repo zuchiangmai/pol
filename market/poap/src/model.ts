@@ -102,14 +102,6 @@ export interface PoapDropDraft {
 export interface PoapModel {
   readonly sources: { readonly poap: Source<PoapSnap> };
   readonly commands: PoapCommands;
-  createDrop(draft: PoapDropDraft): Promise<string>;
-  updateDrop(dropId: string, draft: PoapDropDraft): Promise<boolean>;
-  deleteDrop(dropId: string): Promise<boolean>;
-  claim(dropId: string, secret?: string): Promise<boolean>;
-  grant(dropId: string, who: string, note?: string): Promise<boolean>;
-  revoke(dropId: string, who: string): Promise<boolean>;
-  uploadImage(picture: PoapPictureInput): Promise<PoapImage>;
-  drawArt(prompt: string): Promise<readonly PoapImage[]>;
 }
 
 declare module "cordis" {

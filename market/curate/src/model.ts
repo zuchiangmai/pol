@@ -1,6 +1,4 @@
-import type { EventFeedbackSummary, FoldedFormEntry, FormReviewStatus, ResolvedFormDef, Source, Tile } from "@pol/app-kit";
-import type { ActionOutcome } from "@pol/contract/outcome";
-import type { ReviewEventInput } from "@pol-market/events";
+import type { EventFeedbackSummary, FoldedFormEntry, ResolvedFormDef, Source, Tile } from "@pol/app-kit";
 import type { CurateCommands } from "./commands.ts";
 
 declare module "cordis" {
@@ -137,16 +135,6 @@ export interface CurateModel {
   readonly sources: { readonly curate: Source<CurateSnap>; readonly forms?: Source<CurateFormsSnap> };
   readonly commands: CurateCommands;
   readonly tile: Source<Tile>;
-  pass(list: readonly CurateEvent[], note?: string): Promise<boolean>;
-  decline(list: readonly CurateEvent[], why: string, note?: string): Promise<boolean>;
-  bin(e: CurateEvent, on: boolean): Promise<boolean>;
-  setHosts(e: CurateEvent, hosts: readonly string[]): Promise<boolean>;
-  addPlace(name: string): Promise<boolean>;
-  removePlace(name: string): Promise<boolean>;
-  setAllowVisitors(on: boolean): Promise<boolean>;
-  reviewEvent(input: ReviewEventInput): Promise<ActionOutcome>;
-  reviewApplication?(entryId: string, status: FormReviewStatus, note?: string): Promise<boolean>;
-  setFormOpen?(def: Pick<ResolvedFormDef, "scope" | "target" | "title" | "fields">, open: boolean): Promise<boolean>;
 }
 
 export const PLACE_MAX = 80;

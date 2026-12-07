@@ -20,10 +20,6 @@ import {
   DEFAULT_ASYNC_MICROS_PER_SECOND,
   DEFAULT_MICROS_PER_SECOND,
   DEFAULT_RESIDENT_MONTHLY_MICROS,
-  MAX_GRANT_CENTS,
-  MAX_GRANT_DAYS,
-  MIN_GRANT_CENTS,
-  MIN_GRANT_DAYS,
   type ZutalkDesk,
   type ZutalkEvent,
   type ZutalkGrant,
@@ -35,7 +31,7 @@ import {
   type ZutalkRecipientUsage,
 } from "./model.ts";
 import type { GrantBody } from "./records.ts";
-import { isGrantDid, zutalkEvents, zutalkEventsUnit, zutalkUnit } from "./units.ts";
+import { zutalkEvents, zutalkEventsUnit, zutalkUnit } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "svc.zutalk" | "domain.events">;
 
@@ -414,17 +410,5 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
   return {
     sources: { desk },
     commands,
-    async grant(to, cents, days) {
-      const target = to.trim();
-      if (!isGrantDid(target)) return false;
-      if (!Number.isSafeInteger(cents) || cents < MIN_GRANT_CENTS || cents > MAX_GRANT_CENTS) return false;
-      if (!Number.isSafeInteger(days) || days < MIN_GRANT_DAYS || days > MAX_GRANT_DAYS) return false;
-      await issueGrant(target, cents, days);
-      return true;
-    },
-    revoke: revokeGrant,
-    async refresh() {
-      await refreshRemote();
-    },
   };
 }

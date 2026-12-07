@@ -70,8 +70,6 @@ function model(entries: ClockEntry[] = [], options: { readonly failProbe?: Error
   const m: ClockModel = {
     sources: { log, probing },
     commands,
-    add,
-    clear,
   };
   return { model: m, added };
 }

@@ -54,7 +54,7 @@ import {
 } from "@pol/app-kit";
 import { actionErrorOf } from "@pol/contract/outcome";
 import type { ActionOutcome } from "@pol-market/events";
-import { spacesCommands } from "./commands.ts";
+import { type SpacesCommandOps, spacesCommands } from "./commands.ts";
 import {
   BADGE_ABOUT_MAX,
   BADGE_NOTE_MAX,
@@ -280,7 +280,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
 
   const uploadedRefs = new Map<string, FileRef>();
 
-  const uploadPhoto: NonNullable<SpacesModel["uploadPhoto"]> = async (input) => {
+  const uploadPhoto: SpacesCommandOps["uploadPhoto"] = async (input) => {
     if (!ctx.files) throw refusal(ERR_FILES_UNAVAILABLE);
     const mime = input.type.startsWith("image/") ? input.type : "image/jpeg";
     const kept = await ctx.files.put(input.bytes, mime);
@@ -298,7 +298,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     await Promise.all([localReady(slice), localReady(formsSlice)]);
   };
 
-  const saveSpace: SpacesModel["saveSpace"] = async (input) => {
+  const saveSpace: SpacesCommandOps["saveSpace"] = async (input) => {
     await readyAll();
     const view = ctx.city.source.getSnapshot();
     if (view.closed !== undefined) throw refusal(ERR_CITY_CLOSED);
@@ -338,7 +338,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
           }));
     const photos: SpacePhotoItem[] = [];
     for (const p of rawPhotos.slice(0, 8)) {
-      const ref = p.ref ?? uploadedRefs.get(p.cid) ?? existingRefByCid.get(p.cid);
+      const ref = uploadedRefs.get(p.cid) ?? existingRefByCid.get(p.cid);
       if (!ref) continue;
       photos.push({
         image: ref,
@@ -431,7 +431,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     return key;
   };
 
-  const removeSpace: SpacesModel["removeSpace"] = async (id) => {
+  const removeSpace: SpacesCommandOps["removeSpace"] = async (id) => {
     await readyAll();
     const view = ctx.city.source.getSnapshot();
     if (!canManageSpaces(view, view.me)) throw refusal(ERR_OFFICE_MANAGE);
@@ -452,7 +452,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     });
   };
 
-  const book: SpacesModel["book"] = async (input) => {
+  const book: SpacesCommandOps["book"] = async (input) => {
     await readyAll();
     const view = ctx.city.source.getSnapshot();
     if (view.closed !== undefined) throw refusal(ERR_CITY_CLOSED);
@@ -507,7 +507,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     return key;
   };
 
-  const cancelHold: SpacesModel["cancelHold"] = async (id) => {
+  const cancelHold: SpacesCommandOps["cancelHold"] = async (id) => {
     await readyAll();
     const snap = board.getSnapshot();
     const view = ctx.city.source.getSnapshot();
@@ -529,7 +529,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     throw refusal(ERR_CANCEL_OWN);
   };
 
-  const reviewHold: SpacesModel["reviewHold"] = async (input) => {
+  const reviewHold: SpacesCommandOps["reviewHold"] = async (input) => {
     const said = reviewOf(input);
     if (!said.ok) return said;
     await readyAll();
@@ -572,7 +572,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     return { ok: true, data: undefined };
   };
 
-  const venueQrToken: NonNullable<SpacesModel["venueQrToken"]> = async (spaceId) => {
+  const venueQrToken: SpacesCommandOps["venueQrToken"] = async (spaceId) => {
     await localReady(slice);
     const view = ctx.city.source.getSnapshot();
     const snap = board.getSnapshot();
@@ -620,7 +620,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     return formatVenueQrToken(sp.id, seed);
   };
 
-  const checkInHold: NonNullable<SpacesModel["checkInHold"]> = async (holdId, qrToken) => {
+  const checkInHold: SpacesCommandOps["checkInHold"] = async (holdId, qrToken) => {
     await localReady(slice);
     const view = ctx.city.source.getSnapshot();
     if (view.closed !== undefined) throw refusal(ERR_CITY_CLOSED);
@@ -665,7 +665,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     });
   };
 
-  const saveBadge: NonNullable<SpacesModel["saveBadge"]> = async (input) => {
+  const saveBadge: SpacesCommandOps["saveBadge"] = async (input) => {
     await localReady(slice);
     const view = ctx.city.source.getSnapshot();
     if (view.closed !== undefined) throw refusal(ERR_CITY_CLOSED);
@@ -676,14 +676,12 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     const about = (input.about ?? "").trim().slice(0, BADGE_ABOUT_MAX);
     const issuerBadge = input.issuerBadge?.trim();
     const delegatedAtom: CohortAtomId | undefined = issuerBadge ? `badge:${issuerBadge}` : undefined;
-    const issuer: CohortExpr | undefined =
-      input.issuer ??
-      (delegatedAtom
-        ? {
-            op: "any",
-            of: [DEFAULT_BADGE_ISSUER, { op: "atom", id: delegatedAtom }],
-          }
-        : undefined);
+    const issuer: CohortExpr | undefined = delegatedAtom
+      ? {
+          op: "any",
+          of: [DEFAULT_BADGE_ISSUER, { op: "atom", id: delegatedAtom }],
+        }
+      : undefined;
     await BadgeDefs.put(ctx.store, {
       key: slug,
       to: view.did,
@@ -696,7 +694,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     return slug;
   };
 
-  const grantBadge: NonNullable<SpacesModel["grantBadge"]> = async (input) => {
+  const grantBadge: SpacesCommandOps["grantBadge"] = async (input) => {
     await localReady(slice);
     const view = ctx.city.source.getSnapshot();
     if (view.closed !== undefined) throw refusal(ERR_CITY_CLOSED);
@@ -720,7 +718,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     });
   };
 
-  const revokeBadge: NonNullable<SpacesModel["revokeBadge"]> = async (badge, subject) => {
+  const revokeBadge: SpacesCommandOps["revokeBadge"] = async (badge, subject) => {
     await localReady(slice);
     const view = ctx.city.source.getSnapshot();
     if (view.closed !== undefined) throw refusal(ERR_CITY_CLOSED);
@@ -750,17 +748,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     removeSpace,
     book,
     cancelHold,
-    reviewHold: (input) =>
-      reviewHold(
-        input.decision === "approve"
-          ? { city: input.city, holdId: input.holdId, decision: "approve" }
-          : {
-              city: input.city,
-              holdId: input.holdId,
-              decision: "decline",
-              ...(input.reason !== undefined ? { reason: input.reason } : {}),
-            },
-      ),
+    reviewHold,
     uploadPhoto,
     venueQrToken,
     checkInHold,
@@ -773,16 +761,5 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     sources: { board },
     commands,
     tile,
-    uploadPhoto,
-    saveSpace,
-    removeSpace,
-    book,
-    cancelHold,
-    reviewHold,
-    venueQrToken,
-    checkInHold,
-    saveBadge,
-    grantBadge,
-    revokeBadge,
   };
 }

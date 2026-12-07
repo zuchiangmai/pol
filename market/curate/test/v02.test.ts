@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { reading, readingsAsked, start, type TestDevice } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as curate from "../src/index.ts";
@@ -43,11 +44,11 @@ test("an archived event shows as V0.2 listed it: no review or host change, but c
   expect(e).toMatchObject({ review: "ok", everListed: true, archived: true, trash: null });
   expect(snap.city?.places).toEqual(["一楼客厅", "天台"]);
   if (!e) return;
-  await expect(model.decline([e], "不行")).rejects.toThrow("from the old version");
-  await expect(model.setHosts(e, [CURATOR])).rejects.toThrow("from the old version");
+  await expect(unwrapOutcome(model.commands.reject.run({ ids: [e.id], reason: "不行" }))).rejects.toThrow("from the old version");
+  await expect(unwrapOutcome(model.commands.setHosts.run({ id: e.id, hosts: [CURATOR] }))).rejects.toThrow("from the old version");
   expect(device.records("ev/review")).toEqual([]);
   device.online(false);
-  expect(await model.bin(e, true)).toBe(true);
+  expect((await model.commands.bin.run({ id: e.id, on: true })).ok).toBe(true);
   expect(model.sources.curate.getSnapshot().world.get(OLD)?.trash?.by).toBe(CURATOR);
   expect(model.sources.curate.getSnapshot().online).toBe(false);
   expect(device.records("ev/trash").map((r) => [r.header.key, r.body])).toEqual([[OLD, { on: true }]]);
@@ -57,7 +58,7 @@ test("an archived event shows as V0.2 listed it: no review or host change, but c
   const trashed = model.sources.curate.getSnapshot().world.get(OLD);
   expect(trashed?.trash?.by).toBe(CURATOR);
   if (!trashed) return;
-  expect(await model.bin(trashed, false)).toBe(true);
+  expect((await model.commands.bin.run({ id: trashed.id, on: false })).ok).toBe(true);
   expect(model.sources.curate.getSnapshot().world.get(OLD)?.trash).toBeNull();
   expect(readingsAsked(device, CITY)).toEqual(["ev/*"]);
 });

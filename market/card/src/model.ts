@@ -50,7 +50,6 @@ export interface CardModel extends Model {
     readonly cards: Source<CardSnap>;
   };
   readonly commands: CardCommands;
-  saveCard(input: SaveCardInput): Promise<void>;
 }
 
 interface GardenCardOwner {

@@ -84,10 +84,4 @@ export interface WhoModel {
     readonly spaces: Source<ReadonlyMap<string, WhoSpace>>;
   };
   readonly commands: WhoCommands;
-  issue(name: string, until: number): Promise<{ readonly cid: string; readonly code: string }>;
-  codeOf(cid: string): Promise<string | undefined>;
-  linkOf(cid: string): Promise<string>;
-  assign(cid: string, did: string): Promise<void>;
-  withdraw(cid: string): Promise<void>;
-  revokeGarden(did: string, reason?: string): Promise<void>;
 }

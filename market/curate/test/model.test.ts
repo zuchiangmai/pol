@@ -1,4 +1,4 @@
-import { defaultHostApplyDef, formDefKey, readCalendar } from "@pol/app-kit";
+import { defaultHostApplyDef, formDefKey, readCalendar, unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
 import { cleanPlaces } from "../src/desk.ts";
@@ -57,7 +57,7 @@ test("before anything is read nothing is known; then the city, the office and th
   expect(first(device)).toMatchObject({ id: `${HOST}~读书会`, host: HOST, hosts: [HOST], place: "一楼客厅", trash: null, src: null });
   expect(modelOf(device).tile.getSnapshot()).toEqual({ waiting: 1, label: "{n} to review" });
 
-  expect(await model.setAllowVisitors(false)).toBe(true);
+  expect((await model.commands.setAllowVisitors.run({ on: false })).ok).toBe(true);
   expect(snapOf(device).city?.allowVisitors).toBe(false);
   expect(listed(device).map((e) => [e.title, e.review, e.everListed])).toEqual([
     ["读书会", "ok", true],
@@ -100,7 +100,7 @@ test("approving a visitor event marks any linked host-apply entry verified witho
   expect(model.sources.forms?.getSnapshot().applications).toEqual([]);
   expect(model.sources.forms?.getSnapshot().vetting?.[0]?.status).toBe("wait");
 
-  expect(await model.pass([ev1], "WhatsApp 已确认")).toBe(true);
+  expect((await model.commands.approve.run({ ids: [ev1.id], note: "WhatsApp 已确认" })).ok).toBe(true);
   expect(listed(device)[0]?.review).toBe("ok");
   expect(model.sources.forms?.getSnapshot().applications).toHaveLength(1);
   expect(model.sources.forms?.getSnapshot().applications[0]).toMatchObject({
@@ -113,11 +113,11 @@ test("approving a visitor event marks any linked host-apply entry verified witho
   await device.settle();
   expect(listed(device).find((e) => e.title === "访客二场")?.review).toBe("ok");
 
-  await model.setAllowVisitors(false);
+  await unwrapOutcome(model.commands.setAllowVisitors.run({ on: false }));
   expect(listed(device).find((e) => e.title === "访客二场")?.review).toBe("wait");
   const ev2 = listed(device).find((e) => e.title === "访客二场");
   if (!ev2) throw new Error("missing ev2");
-  await model.decline([ev2], "场地维修");
+  await unwrapOutcome(model.commands.reject.run({ ids: [ev2.id], reason: "场地维修" }));
   expect(model.sources.forms?.getSnapshot().applications[0]?.status).toBe("ok");
 
   device.seed(VISITOR_2, event("新人被拒场", NOW + 72 * HOUR));
@@ -143,7 +143,7 @@ test("approving a visitor event marks any linked host-apply entry verified witho
   expect(model.sources.forms?.getSnapshot().applications.filter((a) => a.status === "wait")).toEqual([]);
   const evDecline = listed(device).find((e) => e.title === "新人被拒场");
   if (!evDecline) throw new Error("missing evDecline");
-  expect(await model.decline([evDecline], "主题不符", "已私聊说明")).toBe(true);
+  expect((await model.commands.reject.run({ ids: [evDecline.id], reason: "主题不符", note: "已私聊说明" })).ok).toBe(true);
   expect(model.sources.forms?.getSnapshot().applications.filter((a) => a.status === "wait")).toEqual([]);
   expect(model.sources.forms?.getSnapshot().applications.find((a) => a.by === VISITOR_2)).toMatchObject({
     status: "no",
@@ -178,7 +178,7 @@ test("reading again reads this device alone, and a snapshot that did not change 
   await arrive(device);
   expect(snapOf(device)).toBe(before);
 
-  await modelOf(device).pass([first(device)]);
+  await unwrapOutcome(modelOf(device).commands.approve.run({ ids: [first(device).id] }));
   const after = snapOf(device);
   expect(after).not.toBe(before);
   expect(after.world.get(`${HOST}~读书会`)?.review).toBe("ok");
@@ -193,13 +193,13 @@ test("a curator approves, sends back with a reason, and lets back in", async () 
   await device.settle();
   const model = modelOf(device);
 
-  expect(await model.pass([first(device)])).toBe(true);
+  expect((await model.commands.approve.run({ ids: [first(device).id] })).ok).toBe(true);
   expect(device.records("ev/review").map((r) => [r.header.key, r.header.to, r.body])).toEqual([[`${HOST}~读书会`, CITY, { ok: true }]]);
   expect(first(device)).toMatchObject({ review: "ok", reviewBy: CURATOR, reviewAt: NOW, everListed: true });
   expect(model.tile.getSnapshot()).toEqual({});
 
   device.tick(1000);
-  expect(await model.decline([first(device)], "  和晚餐撞了  ")).toBe(true);
+  expect((await model.commands.reject.run({ ids: [first(device).id], reason: "  和晚餐撞了  " })).ok).toBe(true);
   expect(device.records("ev/review").map((r) => r.body)).toEqual([{ ok: false, why: "和晚餐撞了" }]);
   expect(first(device)).toMatchObject({ review: "no", why: "和晚餐撞了", everListed: true });
   expect(snapOf(device).log.map((x) => (x.kind === "review" ? [x.ok, x.off, x.why] : x.kind))).toEqual([
@@ -208,12 +208,12 @@ test("a curator approves, sends back with a reason, and lets back in", async () 
   ]);
 
   device.tick(1000);
-  await model.decline([first(device)], "");
+  await unwrapOutcome(model.commands.reject.run({ ids: [first(device).id], reason: "" }));
   expect(device.records("ev/review").map((r) => r.body)).toEqual([{ ok: false }]);
-  await model.pass([first(device)]);
+  await unwrapOutcome(model.commands.approve.run({ ids: [first(device).id] }));
   expect(first(device).review).toBe("ok");
-  expect(await model.pass([])).toBe(false);
-  expect(await model.decline([], "")).toBe(false);
+  expect((await model.commands.approve.run({ ids: [] })).ok).toBe(false);
+  expect((await model.commands.reject.run({ ids: [], reason: "" })).ok).toBe(false);
 });
 
 test("someone without the office signs nothing", async () => {
@@ -226,11 +226,19 @@ test("someone without the office signs nothing", async () => {
   device.as(HOST);
   await arrive(device);
   expect(snapOf(device).office).toBe("");
-  await expect(model.pass([e])).rejects.toThrow("Only coordinators and curators can open this.");
-  await expect(model.decline([e], "")).rejects.toThrow("Only coordinators and curators can open this.");
-  await expect(model.addPlace("屋顶")).rejects.toThrow("Only coordinators and curators can open this.");
-  await expect(model.bin(e, true)).rejects.toThrow("Only coordinators and curators can open this.");
-  await expect(model.setHosts(e, [HOST])).rejects.toThrow("Only coordinators and curators can open this.");
+  await expect(unwrapOutcome(model.commands.approve.run({ ids: [e.id] }))).rejects.toThrow("Only coordinators and curators can open this.");
+  await expect(unwrapOutcome(model.commands.reject.run({ ids: [e.id], reason: "" }))).rejects.toThrow(
+    "Only coordinators and curators can open this.",
+  );
+  await expect(unwrapOutcome(model.commands.addPlace.run({ name: "屋顶" }))).rejects.toThrow(
+    "Only coordinators and curators can open this.",
+  );
+  await expect(unwrapOutcome(model.commands.bin.run({ id: e.id, on: true }))).rejects.toThrow(
+    "Only coordinators and curators can open this.",
+  );
+  await expect(unwrapOutcome(model.commands.setHosts.run({ id: e.id, hosts: [HOST] }))).rejects.toThrow(
+    "Only coordinators and curators can open this.",
+  );
   expect(device.records("ev/review")).toHaveLength(0);
 });
 
@@ -258,12 +266,12 @@ test("a curator takes an event off every app and puts it back", async () => {
   const model = modelOf(device);
   const e = first(device);
 
-  expect(await model.bin(e, true)).toBe(true);
+  expect((await model.commands.bin.run({ id: e.id, on: true })).ok).toBe(true);
   expect(listed(device)).toEqual([]);
   expect([...snapOf(device).world.values()].map((x) => [x.title, x.trash])).toEqual([["读书会", { by: CURATOR, at: NOW }]]);
   expect(model.tile.getSnapshot()).toEqual({});
   device.tick(1000);
-  await model.bin(e, false);
+  await unwrapOutcome(model.commands.bin.run({ id: e.id, on: false }));
   expect(listed(device).map((x) => x.title)).toEqual(["读书会"]);
   expect(device.records("ev/trash").map((r) => [r.header.key, r.body])).toEqual([[`${HOST}~读书会`, { on: false }]]);
   expect(snapOf(device).log.map((x) => (x.kind === "trash" ? x.on : x.kind))).toEqual([false, true]);
@@ -276,7 +284,7 @@ test("a curator and any current account host can update hosts (including custom 
   const model = modelOf(device);
   const e = first(device);
 
-  await model.setHosts(e, [HOST, CURATOR]);
+  await unwrapOutcome(model.commands.setHosts.run({ id: e.id, hosts: [HOST, CURATOR] }));
   expect(first(device).hosts).toEqual([HOST, CURATOR]);
   device.tick(1000);
   device.seed(HOST, {
@@ -299,30 +307,31 @@ test("a curator and any current account host can update hosts (including custom 
   await arrive(device);
   expect(first(device).hosts).toEqual(["did:zu:helper", "清迈老城茶馆"]);
   device.tick(1000);
-  await model.setHosts(e, [CURATOR]);
+  await unwrapOutcome(model.commands.setHosts.run({ id: e.id, hosts: [CURATOR] }));
   device.seed(HOST, { type: "ev/hosts", key: e.id, to: CITY, at: NOW + 4000, body: { hosts: [HOST] } });
   await arrive(device);
   expect(first(device).hosts).toEqual([CURATOR]);
-  expect(await model.setHosts(e, [])).toBe(false);
+  expect((await model.commands.setHosts.run({ id: e.id, hosts: [] })).ok).toBe(false);
 });
 
 test("a curator keeps the usual places, as V0.2 cleans them", async () => {
   const device = start(curate, { me: CURATOR, roles: ["coordinator"], now: NOW });
   await device.settle();
   const model = modelOf(device);
-  expect(await model.addPlace("  屋顶  ")).toBe(true);
+  expect((await model.commands.addPlace.run({ name: "  屋顶  " })).ok).toBe(true);
   expect(snapOf(device).city?.places).toEqual(["屋顶"]);
-  expect(await model.addPlace("屋顶")).toBe(false);
-  expect(await model.addPlace("   ")).toBe(false);
-  await model.addPlace("一楼客厅");
+  await unwrapOutcome(model.commands.addPlace.run({ name: "屋顶" }));
+  expect(snapOf(device).city?.places).toEqual(["屋顶"]);
+  expect((await model.commands.addPlace.run({ name: "   " })).ok).toBe(false);
+  await unwrapOutcome(model.commands.addPlace.run({ name: "一楼客厅" }));
   expect(device.records("ev/places").map((r) => [r.header.key, r.body])).toEqual([["list", { places: ["屋顶", "一楼客厅"] }]]);
-  await model.removePlace("屋顶");
+  await unwrapOutcome(model.commands.removePlace.run({ name: "屋顶" }));
   expect(snapOf(device).city?.places).toEqual(["一楼客厅"]);
   expect(snapOf(device).log.map((x) => (x.kind === "place" ? x.n : x.kind))).toEqual([1]);
 
-  for (let i = 0; i < 29; i++) await model.addPlace(`地点${i}`);
+  for (let i = 0; i < 29; i++) await unwrapOutcome(model.commands.addPlace.run({ name: `地点${i}` }));
   expect(snapOf(device).city?.places).toHaveLength(30);
-  await expect(model.addPlace("再一个")).rejects.toThrow("You can add up to 30 usual places.");
+  await expect(unwrapOutcome(model.commands.addPlace.run({ name: "再一个" }))).rejects.toThrow("You can add up to 30 usual places.");
   expect(cleanPlaces([" a ", "a", "", "x".repeat(90)])).toEqual(["a", "x".repeat(80)]);
 });
 
@@ -332,7 +341,7 @@ test("offline, the page opens on what this device holds, a review is kept here, 
   await device.settle();
   expect(snapOf(device)).toMatchObject({ loaded: true, office: "curator", online: true });
   const e = first(device);
-  expect(await modelOf(device).pass([e])).toBe(true);
+  expect((await modelOf(device).commands.approve.run({ ids: [e.id] })).ok).toBe(true);
   expect(first(device).review).toBe("ok");
   expect(snapOf(device).online).toBe(false);
   device.online(true);
@@ -386,29 +395,28 @@ test("taking an event off is the shared ev/trash: the calendar every app reads l
   expect(e.trash).toBeNull();
   expect((await readCalendar(device.ctx.store as never, device.ctx.city?.now() as never)).map((h) => h.ref)).toEqual([e.id]);
 
-  expect(await model.bin(e, true)).toBe(true);
+  expect((await model.commands.bin.run({ id: e.id, on: true })).ok).toBe(true);
   expect(device.records("ev/trash").find((r) => r.header.by === CURATOR)?.body).toEqual({ on: true });
   expect(listed(device)).toEqual([]);
   expect(await readCalendar(device.ctx.store as never, device.ctx.city?.now() as never)).toEqual([]);
 
-  await model.bin(e, false);
+  await unwrapOutcome(model.commands.bin.run({ id: e.id, on: false }));
   expect(listed(device).map((x) => x.id)).toEqual([e.id]);
 });
 
-test("unsigned interactive write actions reach ctx.store to prompt on-demand sign-in; dead-host offline opens immediately", async () => {
+test("unsigned write commands are refused as forbidden; dead-host offline opens immediately", async () => {
   const anon = start(curate, { me: "", residents: [CURATOR, HOST], now: NOW });
   anon.office("curator", [CURATOR]);
   anon.seed(HOST, event("读书会", NOW + 24 * HOUR));
   await anon.settle();
   const anonModel = modelOf(anon);
-  await expect(anonModel.addPlace("屋顶")).rejects.toMatchObject({ word: "auth" });
-  expect(anon.askedForIdentity).toBeGreaterThan(0);
+  expect(await anonModel.commands.addPlace.run({ name: "屋顶" })).toMatchObject({ ok: false, error: { code: "forbidden" } });
 
   const deadHost = start(curate, { me: CURATOR, roles: ["curator"], residents: [CURATOR, HOST], now: NOW, offline: true, hangHost: true });
   deadHost.seed(HOST, event("断网沙龙", NOW + 24 * HOUR));
   await deadHost.settle();
   expect(snapOf(deadHost)).toMatchObject({ loaded: true, office: "curator", online: true });
-  expect(await modelOf(deadHost).addPlace("露台")).toBe(true);
+  expect((await modelOf(deadHost).commands.addPlace.run({ name: "露台" })).ok).toBe(true);
   expect(snapOf(deadHost).city?.places).toEqual(["露台"]);
   expect(snapOf(deadHost).online).toBe(false);
 });

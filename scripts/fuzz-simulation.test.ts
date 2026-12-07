@@ -254,16 +254,16 @@ class PostNoticeCommand implements fc.AsyncCommand<SyncModelState, RealBulletinS
     r.device.tick(10);
     const trimmed = this.text.trim();
     if (trimmed === "") {
-      expect(await r.model.post(this.text)).toBe(false);
+      expect(await r.model.commands.post.run({ text: this.text })).toMatchObject({ ok: false, error: { code: "invalid" } });
       return;
     }
     if (!m.isCoordinator) {
-      await expect(r.model.post(this.text)).rejects.toThrow();
+      expect(await r.model.commands.post.run({ text: this.text })).toMatchObject({ ok: false, error: { code: "forbidden" } });
       return;
     }
-    const ok = await r.model.post(this.text);
+    const out = await r.model.commands.post.run({ text: this.text });
     await r.device.settle();
-    expect(ok).toBe(true);
+    expect(out.ok).toBe(true);
     const snap = r.model.sources.board.getSnapshot();
     const newest = snap.notices[0];
     expect(newest?.body.text).toBe(trimmed);
@@ -291,17 +291,17 @@ class TakeDownCommand implements fc.AsyncCommand<SyncModelState, RealBulletinSut
     const snapBefore = r.model.sources.board.getSnapshot();
     const target = snapBefore.notices[this.pickIdx % Math.max(1, snapBefore.notices.length)];
     const targetId = target?.id ?? "nonexistent-id";
-    if (!target) {
-      expect(await r.model.takeDown(targetId)).toBe(false);
-      return;
-    }
     if (!m.isCoordinator) {
-      await expect(r.model.takeDown(targetId)).rejects.toThrow();
+      expect(await r.model.commands.takeDown.run({ id: targetId })).toMatchObject({ ok: false, error: { code: "forbidden" } });
       return;
     }
-    const ok = await r.model.takeDown(targetId);
+    if (!target) {
+      expect(await r.model.commands.takeDown.run({ id: targetId })).toMatchObject({ ok: false, error: { code: "not_found" } });
+      return;
+    }
+    const out = await r.model.commands.takeDown.run({ id: targetId });
     await r.device.settle();
-    expect(ok).toBe(true);
+    expect(out.ok).toBe(true);
     if (target.by === m.actorDid) {
       m.notices.delete(target.id);
     } else {

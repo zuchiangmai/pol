@@ -88,7 +88,6 @@ function makeTestModel() {
   const model: CardModel = {
     sources: { cards: snap },
     commands,
-    saveCard,
   };
   return { model, snap, saved };
 }

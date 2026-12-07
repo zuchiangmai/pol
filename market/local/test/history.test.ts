@@ -1,9 +1,10 @@
-import type { AppServices } from "@pol/app-kit";
+import { type AppServices, unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
+import { pack } from "../src/frame.ts";
 import { historyOf } from "../src/history.ts";
 import * as local from "../src/index.ts";
-import { LOCAL_KEEP, type LocalArrival, type LocalModel, type LocalPeer } from "../src/model.ts";
+import { LOCAL_KEEP, type LocalModel } from "../src/model.ts";
 
 const NOW = Date.UTC(2026, 10, 18, 12, 0);
 
@@ -40,22 +41,36 @@ test("the app hands the page its model under its name, opens 同网 only for its
 });
 
 test("what was sent and received is kept on this device, newest first, and read again next time", async () => {
-  const device = start(local, { me: "did:zu:ada", now: NOW });
+  const fake = nearby();
+  const device = start(local, { me: "did:zu:ada", now: NOW, near: fake.near });
   const model = device.model<LocalModel>("local");
   await device.settle();
   const empty = model.sources.history.getSnapshot();
   expect(empty).toEqual([]);
   let heard = 0;
   model.sources.history.subscribe(() => heard++);
-  const first = await model.note(text);
+
+  await unwrapOutcome(model.commands.open.run({}));
+  const [, how] = fake.opened[0] ?? [];
+  const bob = "bb".repeat(32);
+  how?.onPeers?.([{ endpoint: bob, who: "did:zu:bob", name: "Bob", role: "take", topic: "local", how: "net" }]);
+  how?.onGot?.({
+    who: "did:zu:bob",
+    name: "Bob",
+    endpoint: bob,
+    data: pack({ kind: "text" }, new TextEncoder().encode("你好")),
+    via: "direct",
+  });
+  await device.settle();
   device.tick(1000);
-  await model.note(file);
+  await unwrapOutcome(model.commands.send.run({ to: bob, kind: "file", name: "a.png", mime: "image/png", data: new Uint8Array(2048) }));
+  await device.settle();
   expect(heard).toBe(2);
-  expect(first).toMatchObject({ ...text, at: NOW });
-  expect(first.id).toMatch(/^[0-9a-f]{16}$/);
   const list = model.sources.history.getSnapshot();
   expect(list.map((e) => e.kind)).toEqual(["file", "text"]);
-  expect(list[0]).toMatchObject({ ...file, at: NOW + 1000 });
+  expect(list[1]).toMatchObject({ ...text, at: NOW });
+  expect(list[1]?.id).toMatch(/^[0-9a-f]{16}$/);
+  expect(list[0]).toMatchObject({ ...file, via: "direct", at: NOW + 1000 });
   expect(model.sources.history.getSnapshot()).toBe(list);
   expect(device.records()).toHaveLength(0);
   expect([...device.kept.keys()]).toEqual(["local/history\u0000all"]);
@@ -65,24 +80,34 @@ test("what was sent and received is kept on this device, newest first, and read 
   expect(next.sources.history.getSnapshot()).toEqual(list);
 });
 
-test("at most LOCAL_KEEP are kept, and what is not one is refused", async () => {
-  const device = start(local, { me: "did:zu:ada", now: NOW });
+test("at most LOCAL_KEEP are kept, and invalid sends are refused", async () => {
+  const fake = nearby();
+  const device = start(local, { me: "did:zu:ada", now: NOW, near: fake.near });
   const model = device.model<LocalModel>("local");
-  for (let i = 0; i < LOCAL_KEEP + 3; i++) await model.note({ ...text, text: `第 ${i} 条` });
+  await unwrapOutcome(model.commands.open.run({}));
+  const [, how] = fake.opened[0] ?? [];
+  const bob = "bb".repeat(32);
+  how?.onPeers?.([{ endpoint: bob, who: "did:zu:bob", name: "Bob", role: "take", topic: "local", how: "net" }]);
+  for (let i = 0; i < LOCAL_KEEP + 3; i++) {
+    await unwrapOutcome(model.commands.send.run({ to: bob, kind: "text", text: `第 ${i} 条` }));
+  }
   const list = model.sources.history.getSnapshot();
   expect(list).toHaveLength(LOCAL_KEEP);
   expect(list[0]?.text).toBe(`第 ${LOCAL_KEEP + 2} 条`);
-  await expect(model.note({ ...text, dir: "up" as never })).rejects.toThrow("not a thing sent or received");
+  const emptyRes = await model.commands.send.run({ to: bob, kind: "text", text: "" });
+  expect(emptyRes.ok).toBe(false);
   expect(model.sources.history.getSnapshot()).toBe(list);
 });
 
-test("offline, the history works as online, and the nearby transport says what it waits for", async () => {
+test("offline, the history works as online, and the nearby transport reports unavailable", async () => {
   const device = start(local, { me: "did:zu:ada", now: NOW, offline: true });
   const model = device.model<LocalModel>("local");
-  await expect(model.open({ topic: "local", onPeers: () => {}, onGot: () => {} })).rejects.toThrow("a nearby transport");
-  await model.note(text);
-  expect(model.sources.history.getSnapshot()).toHaveLength(1);
-  const next = historyOf(deviceWith(device, new Map(device.kept)) as never);
+  const openRes = await model.commands.open.run({});
+  expect(openRes.ok).toBe(false);
+  if (!openRes.ok) expect(openRes.error.code).toBe("unavailable");
+  const persisted = { ...text, id: "0123456789abcdef", at: NOW };
+  const kept = new Map<string, unknown>([["local/history\u0000all", { list: [persisted] }]]);
+  const next = historyOf(deviceWith(device, kept) as never);
   await device.settle();
   expect(next.sources.history.getSnapshot()).toHaveLength(1);
 });
@@ -111,13 +136,11 @@ function nearby() {
   return { near, opened, asked, closed: () => closed };
 }
 
-test("open opens the device's 同网 for 在地传输, as V0.2's local did, and hands peers, arrivals and sends through", async () => {
+test("commands.open opens the device's 同网 for 在地传输, and hands peers, arrivals, place, sends, and close through", async () => {
   const fake = nearby();
   const device = start(local, { me: "did:zu:ada", now: NOW, near: fake.near });
   const model = device.model<LocalModel>("local");
-  const peers: (readonly LocalPeer[])[] = [];
-  const got: LocalArrival[] = [];
-  const session = await model.open({ topic: "local", onPeers: (list) => peers.push(list), onGot: (x) => got.push(x) });
+  await unwrapOutcome(model.commands.open.run({}));
   expect(fake.opened).toHaveLength(1);
   const [role, how] = fake.opened[0] ?? [];
   expect(role).toBe("take");
@@ -125,26 +148,35 @@ test("open opens the device's 同网 for 在地传输, as V0.2's local did, and 
 
   const bob = "bb".repeat(32);
   how?.onPeers?.([{ endpoint: bob, who: "did:zu:bob", name: "Bob", role: "take", topic: "local", how: "geo" }]);
-  expect(peers).toEqual([[{ who: "did:zu:bob", name: "Bob", endpoint: bob, how: "geo" }]]);
-  const data = new TextEncoder().encode("hi");
-  how?.onGot?.({ who: "did:zu:bob", name: "Bob", endpoint: bob, data, via: "relay" });
-  expect(got).toEqual([{ who: "did:zu:bob", name: "Bob", data, via: "relay" }]);
-
-  await session.place({ code: "1234", cell: "w4rqnzb" });
-  expect(await session.send(bob, data)).toBe("direct");
-  expect(fake.asked).toEqual([
-    ["place", { code: "1234", cell: "w4rqnzb" }],
-    ["send", bob, data],
+  expect((await unwrapOutcome(model.commands.peers.run({}))).peers).toEqual([
+    { who: "did:zu:bob", name: "Bob", endpoint: bob, how: "geo" },
   ]);
-  session.close();
+  how?.onGot?.({
+    who: "did:zu:bob",
+    name: "Bob",
+    endpoint: bob,
+    data: pack({ kind: "text" }, new TextEncoder().encode("hi")),
+    via: "relay",
+  });
+  await device.settle();
+  expect((await unwrapOutcome(model.commands.receive.run({}))).items[0]).toMatchObject({
+    who: "did:zu:bob",
+    name: "Bob",
+    text: "hi",
+    via: "relay",
+  });
+
+  await unwrapOutcome(model.commands.place.run({ code: "1234", cell: "w4rqnzb" }));
+  expect((await unwrapOutcome(model.commands.send.run({ to: bob, text: "hi" }))).via).toBe("direct");
+  expect(fake.asked).toContainEqual(["place", { code: "1234", cell: "w4rqnzb" }]);
+  await unwrapOutcome(model.commands.close.run({}));
   expect(fake.closed()).toBe(1);
 });
 
 test("on a device with 同网, a topic the app is not granted is refused", async () => {
   const fake = nearby();
   const device = start(local, { me: "did:zu:ada", now: NOW, near: fake.near });
-  const model = device.model<LocalModel>("local");
-  await expect(model.open({ topic: "log", onPeers: () => {}, onGot: () => {} })).rejects.toThrow("not in its grants");
+  await expect(device.ctx.near?.open("take", { topic: "log", onPeers: () => {}, onGot: () => {} })).rejects.toThrow("not in its grants");
   expect(fake.opened).toHaveLength(0);
 });
 

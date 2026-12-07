@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { withFrom } from "@pol/contract/routes";
 import type { Role } from "@pol/zu";
@@ -36,8 +37,8 @@ function device(me: string, roles: readonly Role[] = [], opts: { offline?: boole
 
 const modelOf = (d: Device): CurateModel => d.model<CurateModel>("curate");
 const eventOf = (d: Device, id = REF): CurateEvent | undefined => modelOf(d).sources.curate.getSnapshot().world.get(id);
-const approve = (): ReviewEventInput => ({ key: KEY, decision: "approve" });
-const decline = (reason: string): ReviewEventInput => ({ key: KEY, decision: "decline", reason });
+const approve = (id = REF, city = CITY) => ({ city, id, decision: "approve" as const });
+const decline = (reason: string, id = REF, city = CITY) => ({ city, id, decision: "decline" as const, reason });
 
 describe("who may review an event", () => {
   test.each([
@@ -50,12 +51,12 @@ describe("who may review an event", () => {
     const d = device(me, roles);
     await d.settle();
     expect(eventOf(d)?.review).toBe("wait");
-    const approved = await modelOf(d).reviewEvent(approve());
-    const declined = await modelOf(d).reviewEvent(decline("和市集撞了"));
+    const approved = await modelOf(d).commands.review.run(approve());
+    const declined = await modelOf(d).commands.review.run(decline("和市集撞了"));
     await d.settle();
     if (allowed) {
-      expect(approved).toEqual({ ok: true, data: undefined });
-      expect(declined).toEqual({ ok: true, data: undefined });
+      expect(approved).toMatchObject({ ok: true, data: { ids: [REF], decision: "approve" } });
+      expect(declined).toMatchObject({ ok: true, data: { ids: [REF], decision: "decline" } });
       expect(d.records("ev/review").map((r) => [r.header.key, r.header.to, r.body])).toEqual([
         [REF, CITY, { ok: false, why: "和市集撞了" }],
       ]);
@@ -71,7 +72,7 @@ describe("who may review an event", () => {
     const d = device(CUR, ["curator"]);
     await d.settle();
     Object.assign(d.ctx.city.source.getSnapshot(), { closed: NOW - H });
-    expect(await modelOf(d).reviewEvent(approve())).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    expect(await modelOf(d).commands.review.run(approve())).toMatchObject({ ok: false, error: { code: "forbidden" } });
     expect(d.records("ev/review")).toEqual([]);
   });
 });
@@ -85,48 +86,50 @@ describe("what a review takes", () => {
   });
 
   test.each([
-    ["approving with a reason", { key: KEY, decision: "approve", reason: "挺好" }, "reason"],
-    ["approving with an empty reason", { key: KEY, decision: "approve", reason: "" }, "reason"],
-    ["declining without a reason", { key: KEY, decision: "decline" }, "reason"],
-    ["declining with only spaces", { key: KEY, decision: "decline", reason: " \n\t " }, "reason"],
-    ["declining with control characters only", { key: KEY, decision: "decline", reason: "\u0000\u0007" }, "reason"],
-    ["declining with a reason that is not text", { key: KEY, decision: "decline", reason: 7 }, "reason"],
-    ["declining at length", { key: KEY, decision: "decline", reason: "久".repeat(201) }, "reason"],
-    ["an unknown decision", { key: KEY, decision: "maybe" }, "decision"],
-    ["no event", { key: { city: CITY, event: "" }, decision: "approve" }, "key"],
-    ["no key", { decision: "approve" }, "key"],
-    ["nothing at all", null, "key"],
-    ["undefined", undefined, "key"],
-    ["a bare word", "approve", "key"],
-  ])("%s is refused at run time", async (_what, input, field) => {
+    ["approving with a reason", { city: CITY, id: REF, decision: "approve", reason: "挺好" }],
+    ["approving with an empty reason", { city: CITY, id: REF, decision: "approve", reason: "" }],
+    ["declining without a reason", { city: CITY, id: REF, decision: "decline" }],
+    ["declining with only spaces", { city: CITY, id: REF, decision: "decline", reason: " \n\t " }],
+    ["declining with control characters only", { city: CITY, id: REF, decision: "decline", reason: "\u0000\u0007" }],
+    ["declining with a reason that is not text", { city: CITY, id: REF, decision: "decline", reason: 7 }],
+    ["declining at length", { city: CITY, id: REF, decision: "decline", reason: "久".repeat(201) }],
+    ["an unknown decision", { city: CITY, id: REF, decision: "maybe" }],
+    ["no event", { city: CITY, id: "", decision: "approve" }],
+    ["no id", { decision: "approve" }],
+    ["nothing at all", null],
+    ["undefined", undefined],
+    ["a bare word", "approve"],
+  ])("%s is refused at run time", async (_what, input) => {
     const d = device(CUR, ["curator"]);
     await d.settle();
-    const out = await modelOf(d).reviewEvent(input as ReviewEventInput);
-    expect(out).toMatchObject({ ok: false, error: { code: "invalid", field, retryable: false } });
+    const out = await modelOf(d).commands.review.run(input as never);
+    expect(out).toMatchObject({ ok: false, error: { code: "invalid", retryable: false } });
     expect(d.records("ev/review")).toEqual([]);
   });
 
   test("a reason of the longest length is kept, trimmed and cleaned", async () => {
     const d = device(CUR, ["curator"]);
     await d.settle();
-    expect(await modelOf(d).reviewEvent(decline(`  ${"久".repeat(200)}\u0007 `))).toMatchObject({ ok: true });
+    expect(await modelOf(d).commands.review.run(decline(`  ${"久".repeat(190)}\u0007 `))).toMatchObject({ ok: true });
+    expect(eventOf(d)?.why).toBe("久".repeat(190));
+    expect(await modelOf(d).commands.review.run(decline("久".repeat(200)))).toMatchObject({ ok: true });
     expect(eventOf(d)?.why).toBe("久".repeat(200));
   });
 
   test("an unknown event, another city's or one taken off is not found; one kept from V0.2 is not reviewed", async () => {
     const d = device(CUR, ["curator"]);
     await d.settle();
-    expect(await modelOf(d).reviewEvent({ key: { city: CITY, event: `${VIS}~nope` }, decision: "approve" })).toMatchObject({
+    expect(await modelOf(d).commands.review.run(approve(`${VIS}~nope`, CITY))).toMatchObject({
       ok: false,
       error: { code: "not_found" },
     });
-    expect(await modelOf(d).reviewEvent({ key: { city: "did:zu:other", event: REF }, decision: "approve" })).toMatchObject({
+    expect(await modelOf(d).commands.review.run(approve(REF, "did:zu:other"))).toMatchObject({
       ok: false,
       error: { code: "not_found" },
     });
     d.seed(CO, { type: "ev/trash", key: REF, to: CITY, at: NOW - 1_000, body: { on: true } });
     await d.settle();
-    expect(await modelOf(d).reviewEvent(approve())).toMatchObject({ ok: false, error: { code: "not_found" } });
+    expect(await modelOf(d).commands.review.run(approve())).toMatchObject({ ok: false, error: { code: "not_found" } });
     expect(d.records("ev/review")).toEqual([]);
   });
 });
@@ -135,7 +138,7 @@ describe("offline", () => {
   test("a review made offline is kept here, shows as unsent, and is sent once when back", async () => {
     const d = device(CUR, ["curator"], { offline: true });
     await d.settle();
-    expect(await modelOf(d).reviewEvent(approve())).toEqual({ ok: true, data: undefined });
+    expect(await modelOf(d).commands.review.run(approve())).toMatchObject({ ok: true, data: { ids: [REF], decision: "approve" } });
     expect(eventOf(d)?.review).toBe("ok");
     expect(modelOf(d).sources.curate.getSnapshot().online).toBe(false);
     d.online(true);
@@ -177,7 +180,7 @@ describe("the review duty on the events home", () => {
     const reviewer = device(CUR, ["curator"]);
     await reviewer.settle();
     expect(eventDutyOf(modelOf(reviewer).sources.curate.getSnapshot())).toEqual({ kind: "event-review", count: 1, target });
-    await modelOf(reviewer).reviewEvent(approve());
+    await unwrapOutcome(modelOf(reviewer).commands.review.run(approve()));
     expect(eventDutyOf(modelOf(reviewer).sources.curate.getSnapshot())).toBeUndefined();
     for (const me of [BOB, VIS, ""]) {
       const d = device(me);
@@ -191,15 +194,19 @@ describe("the review duty on the events home", () => {
   });
 });
 
-describe("the inbox's bulk pass and decline judge as reviewEvent does", () => {
+describe("the inbox's bulk approve and reject judge as curate.review does", () => {
   test("a closed city takes no bulk review either", async () => {
     const d = device(CUR, ["curator"]);
     await d.settle();
     const e = eventOf(d);
     if (!e) throw new Error("no event");
     Object.assign(d.ctx.city.source.getSnapshot(), { closed: NOW - H });
-    await expect(modelOf(d).pass([e])).rejects.toThrow("This city has closed. You can no longer review events.");
-    await expect(modelOf(d).decline([e], "不合适")).rejects.toThrow("This city has closed. You can no longer review events.");
+    await expect(unwrapOutcome(modelOf(d).commands.approve.run({ ids: [e.id] }))).rejects.toThrow(
+      "This city has closed. You can no longer review events.",
+    );
+    await expect(unwrapOutcome(modelOf(d).commands.reject.run({ ids: [e.id], reason: "不合适" }))).rejects.toThrow(
+      "This city has closed. You can no longer review events.",
+    );
     expect(d.records("ev/review")).toEqual([]);
   });
 
@@ -218,7 +225,7 @@ describe("the inbox's bulk pass and decline judge as reviewEvent does", () => {
     if (!tea || !run) throw new Error("no events");
     d.seed(CO, { type: "ev/trash", key: REF, to: CITY, at: NOW - 1_000, body: { on: true } });
     await d.settle();
-    await expect(modelOf(d).pass([run, tea])).rejects.toThrow("This event can’t be found.");
+    await expect(unwrapOutcome(modelOf(d).commands.approve.run({ ids: [run.id, tea.id] }))).rejects.toThrow("This event can’t be found.");
     expect(d.records("ev/review")).toEqual([]);
   });
 
@@ -227,7 +234,7 @@ describe("the inbox's bulk pass and decline judge as reviewEvent does", () => {
     await d.settle();
     const e = eventOf(d);
     if (!e) throw new Error("no event");
-    expect(await modelOf(d).decline([e], "  和市集\u0007撞了 ")).toBe(true);
+    expect((await modelOf(d).commands.reject.run({ ids: [e.id], reason: "  和市集\u0007撞了 " })).ok).toBe(true);
     expect(d.records("ev/review").map((r) => r.body)).toEqual([{ ok: false, why: "和市集撞了" }]);
   });
 });
@@ -241,9 +248,9 @@ describe("what a failed review write reports", () => {
     store.write = async () => {
       throw Object.assign(new Error("401 from host: token expired"), { word: "auth" });
     };
-    const out = await modelOf(d).reviewEvent(approve());
+    const out = await modelOf(d).commands.review.run(approve());
     store.write = write;
-    expect(out).toEqual({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "Sign in first." } });
+    expect(out).toMatchObject({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "Sign in first." } });
   });
 
   test("an unknown failure is said in one sentence and may be tried again", async () => {
@@ -254,8 +261,8 @@ describe("what a failed review write reports", () => {
     store.write = async () => {
       throw new Error("SQLITE_BUSY: database is locked");
     };
-    const out = await modelOf(d).reviewEvent(decline("和市集撞了"));
+    const out = await modelOf(d).commands.review.run(decline("和市集撞了"));
     store.write = write;
-    expect(out).toEqual({ ok: false, error: { code: "unavailable", retryable: true, messageKey: "Something went wrong here." } });
+    expect(out).toMatchObject({ ok: false, error: { code: "unavailable", retryable: true, messageKey: "Something went wrong here." } });
   });
 });

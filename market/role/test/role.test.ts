@@ -1,4 +1,4 @@
-import { compileCohortBuilderSpec, evalPersonCohort, inspectCohortBuilderSpec } from "@pol/app-kit";
+import { compileCohortBuilderSpec, evalPersonCohort, inspectCohortBuilderSpec, unwrapOutcome } from "@pol/app-kit";
 import { checkUnit } from "@pol/app-kit/projection";
 import { start } from "@pol/app-kit/testing";
 import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
@@ -59,19 +59,25 @@ test("role model manages badges, delegated issuance, composable cohorts with POA
   await coordDev.settle();
   expect(model.sources.board.getSnapshot().loaded).toBe(true);
 
-  const stewardSlug = await model.saveBadge({ title: "播客主理", slug: "podcast-steward", about: "负责审核并颁发音频证" });
+  const stewardSlug = (
+    await unwrapOutcome(model.commands.saveBadge.run({ title: "播客主理", slug: "podcast-steward", about: "负责审核并颁发音频证" }))
+  ).slug;
   expect(stewardSlug).toBe("podcast-steward");
-  const audioSlug = await model.saveBadge({
-    title: "音频证",
-    slug: "audio-cert",
-    about: "完成录音室培训",
-    issuer: { op: "atom", id: "badge:podcast-steward" },
-  });
+  const audioSlug = (
+    await unwrapOutcome(
+      model.commands.saveBadge.run({
+        title: "音频证",
+        slug: "audio-cert",
+        about: "完成录音室培训",
+        issuer: { op: "atom", id: "badge:podcast-steward" },
+      }),
+    )
+  ).slug;
   expect(audioSlug).toBe("audio-cert");
   await coordDev.settle();
 
-  await model.grantBadge({ badge: "podcast-steward", subject: STEWARD, note: "首批主理" });
-  await model.grantBadge({ badge: "audio-cert", subject: ALICE, note: "通过培训" });
+  await unwrapOutcome(model.commands.grantBadge.run({ badge: "podcast-steward", subject: STEWARD, note: "首批主理" }));
+  await unwrapOutcome(model.commands.grantBadge.run({ badge: "audio-cert", subject: ALICE, note: "通过培训" }));
 
   coordDev.seed(COORD, {
     type: "poap/drop",
@@ -102,12 +108,16 @@ test("role model manages badges, delegated issuance, composable cohorts with POA
   expect(inspectCohortBuilderSpec(expr).requireAll).toContain("badge:audio-cert");
   expect(inspectCohortBuilderSpec(expr).excludeAny).toContain("city:coordinator");
 
-  const cohortSlug = await model.saveCohort({
-    title: "认证播客创作者",
-    slug: "verified-podcasters",
-    about: "可直订播客室",
-    expr,
-  });
+  const cohortSlug = (
+    await unwrapOutcome(
+      model.commands.saveCohort.run({
+        title: "认证播客创作者",
+        slug: "verified-podcasters",
+        about: "可直订播客室",
+        expr,
+      }),
+    )
+  ).slug;
   expect(cohortSlug).toBe("verified-podcasters");
   await coordDev.settle();
 
@@ -121,13 +131,13 @@ test("role model manages badges, delegated issuance, composable cohorts with POA
   expect(evalPersonCohort({ op: "ref", cohort: "verified-podcasters" }, cohorts, BOB)).toBe(false);
   expect(evalPersonCohort({ op: "ref", cohort: "verified-podcasters" }, cohorts, COORD)).toBe(false);
 
-  await model.revokeBadge("audio-cert", ALICE);
+  await unwrapOutcome(model.commands.revokeBadge.run({ badge: "audio-cert", subject: ALICE }));
   await coordDev.settle();
   const afterRevoke = model.sources.board.getSnapshot().cohorts;
   expect(afterRevoke && evalPersonCohort({ op: "ref", cohort: "verified-podcasters" }, afterRevoke, ALICE)).toBe(false);
 
-  await model.removeCohort("verified-podcasters");
-  await model.removeBadge("audio-cert");
+  await unwrapOutcome(model.commands.removeCohort.run({ slug: "verified-podcasters" }));
+  await unwrapOutcome(model.commands.removeBadge.run({ slug: "audio-cert" }));
   await coordDev.settle();
   const afterRemove = model.sources.board.getSnapshot().cohorts;
   expect(afterRemove?.cohortList?.length).toBe(0);
@@ -178,8 +188,10 @@ test("unauthorized non-officer cannot define badges or cohorts and forged record
   const bobModel = bobDev.model<RoleModel>("role");
   await bobDev.settle();
 
-  await expect(bobModel.saveBadge({ title: "伪造身份" })).rejects.toThrow();
-  await expect(bobModel.saveCohort({ title: "伪造人群", expr: { op: "atom", id: "city:resident" } })).rejects.toThrow();
+  await expect(unwrapOutcome(bobModel.commands.saveBadge.run({ title: "伪造身份" }))).rejects.toThrow();
+  await expect(
+    unwrapOutcome(bobModel.commands.saveCohort.run({ title: "伪造人群", expr: { op: "atom", id: "city:resident" } })),
+  ).rejects.toThrow();
 
   bobDev.seed(BOB, {
     type: "id/badge",
@@ -300,7 +312,7 @@ test("cold-start removeBadge, removeCohort, grantBadge, and revokeBadge fold loc
   });
   const grantModel = coldGrant.model<RoleModel>("role");
   expect(grantModel.sources.board.getSnapshot().loaded).toBe(false);
-  await grantModel.grantBadge({ badge: "audio-cert", subject: ALICE });
+  await unwrapOutcome(grantModel.commands.grantBadge.run({ badge: "audio-cert", subject: ALICE }));
   expect(coldGrant.records("id/grant").find((r) => r.header.key === `audio-cert~${ALICE}`)?.body).toMatchObject({
     badge: "audio-cert",
     subject: ALICE,
@@ -333,7 +345,7 @@ test("cold-start removeBadge, removeCohort, grantBadge, and revokeBadge fold loc
   });
   const revokeModel = coldRevoke.model<RoleModel>("role");
   expect(revokeModel.sources.board.getSnapshot().loaded).toBe(false);
-  await revokeModel.revokeBadge("audio-cert", ALICE);
+  await unwrapOutcome(revokeModel.commands.revokeBadge.run({ badge: "audio-cert", subject: ALICE }));
   expect(coldRevoke.records("id/grant").find((r) => r.header.key === `audio-cert~${ALICE}`)?.body).toMatchObject({
     badge: "audio-cert",
     subject: ALICE,

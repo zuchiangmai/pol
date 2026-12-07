@@ -216,14 +216,6 @@ async function mount(first: PoapSnap, set: Owners): Promise<Mounted> {
       uploadImage,
       drawArt,
     }),
-    createDrop,
-    updateDrop,
-    deleteDrop,
-    claim,
-    grant,
-    revoke,
-    uploadImage,
-    drawArt,
   };
   const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.poap", model) }, "poap"));
   await app;

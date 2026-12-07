@@ -91,8 +91,6 @@ export function logOf(ctx: Ctx): ClockModel {
       return prev;
     });
 
-  const clear = (): Promise<void> => clearCount().then(() => undefined);
-
   const runProbe = async (rounds: number): Promise<ClockProbeOutput> => {
     probing.set(true);
     try {
@@ -161,7 +159,5 @@ export function logOf(ctx: Ctx): ClockModel {
   return {
     sources: { log, probing },
     commands,
-    add,
-    clear,
   };
 }

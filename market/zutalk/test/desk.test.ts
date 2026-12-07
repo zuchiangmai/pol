@@ -1,4 +1,4 @@
-import { type CityView, checkUnit, type HeldRecord } from "@pol/app-kit";
+import { type CityView, checkUnit, type HeldRecord, unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
@@ -288,7 +288,7 @@ test("desk syncs personal quota and coordinator overview from svc.zutalk without
   ]);
 
   liveLeft = 1_800_000;
-  await model.refresh?.();
+  await unwrapOutcome(model.commands.refresh.run({}));
   expect(model.sources.desk.getSnapshot().liveQuota?.leftMicros).toBe(1_800_000);
 
   device.as("did:zu:bob", [], true);
@@ -316,10 +316,10 @@ test("coordinators allocate and revoke their own grants; residents and other coo
   const model = device.model<ZutalkModel>("zutalk");
   await device.settle();
 
-  expect(await model.grant("not-a-did", 500, 30)).toBe(false);
-  expect(await model.grant("did:zu:bob", 50, 30)).toBe(false);
-  expect(await model.grant("did:zu:bob", 500, 0)).toBe(false);
-  expect(await model.grant("  did:zu:bob  ", 1500, 30)).toBe(true);
+  expect((await model.commands.grant.run({ to: "not-a-did", cents: 500, days: 30 })).ok).toBe(false);
+  expect((await model.commands.grant.run({ to: "did:zu:bob", cents: 50, days: 30 })).ok).toBe(false);
+  expect((await model.commands.grant.run({ to: "did:zu:bob", cents: 500, days: 0 })).ok).toBe(false);
+  expect((await model.commands.grant.run({ to: "  did:zu:bob  ", cents: 1500, days: 30 })).ok).toBe(true);
 
   const written = device.records("talk/grant").filter((r) => r.header.by === "did:zu:ada");
   expect(written.map((r) => r.body)).toEqual([{ to: "did:zu:bob", cents: 1500, until: NOW + 30 * DAY }]);
@@ -330,15 +330,19 @@ test("coordinators allocate and revoke their own grants; residents and other coo
   expect(mine.mineToRevoke).toBe(true);
   expect(carols.mineToRevoke).toBe(false);
 
-  await expect(model.revoke(carols.id)).rejects.toThrow("Only the coordinator who issued this grant can withdraw it");
-  expect(await model.revoke("did:zu:nobody~missing")).toBe(false);
-  expect(await model.revoke(mine.id)).toBe(true);
+  await expect(unwrapOutcome(model.commands.revoke.run({ id: carols.id }))).rejects.toThrow(
+    "Only the coordinator who issued this grant can withdraw it",
+  );
+  expect((await model.commands.revoke.run({ id: "did:zu:nobody~missing" })).ok).toBe(false);
+  expect((await unwrapOutcome(model.commands.revoke.run({ id: mine.id }))).removed).toBe(true);
   expect(device.records("talk/grant").filter((r) => r.header.by === "did:zu:ada")).toHaveLength(0);
 
   const resident = start(zutalk, { me: "did:zu:bob", now: NOW });
   const residentModel = resident.model<ZutalkModel>("zutalk");
   await resident.settle();
-  await expect(residentModel.grant("did:zu:bob", 500, 30)).rejects.toThrow("Only coordinators can allocate caption quota");
+  await expect(unwrapOutcome(residentModel.commands.grant.run({ to: "did:zu:bob", cents: 500, days: 30 }))).rejects.toThrow(
+    "Only coordinators can allocate caption quota",
+  );
 });
 
 test("offline and dead-host writes stay pending locally without hanging, clear pending when online, and dispose cleanly", async () => {
@@ -354,7 +358,7 @@ test("offline and dead-host writes stay pending locally without hanging, clear p
   await device.settle();
 
   expect(model.sources.desk.getSnapshot().me).toBe("did:zu:ada");
-  expect(await model.grant("did:zu:bob", 2500, 90)).toBe(true);
+  expect((await model.commands.grant.run({ to: "did:zu:bob", cents: 2500, days: 90 })).ok).toBe(true);
   expect(model.sources.desk.getSnapshot().grants.map((g) => [g.cents, g.pending])).toEqual([[2500, true]]);
 
   device.dispose();
@@ -364,7 +368,7 @@ test("offline and dead-host writes stay pending locally without hanging, clear p
   const syncDevice = start(zutalk, { me: "did:zu:ada", roles: ["coordinator"], now: NOW, offline: true });
   const syncModel = syncDevice.model<ZutalkModel>("zutalk");
   await syncDevice.settle();
-  expect(await syncModel.grant("did:zu:bob", 1000, 30)).toBe(true);
+  expect((await syncModel.commands.grant.run({ to: "did:zu:bob", cents: 1000, days: 30 })).ok).toBe(true);
   expect(syncModel.sources.desk.getSnapshot().grants[0]?.pending).toBe(true);
 
   syncDevice.online(true);

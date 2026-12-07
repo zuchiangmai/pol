@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as clock from "../src/index.ts";
@@ -8,6 +9,13 @@ const NOW = Date.UTC(2026, 10, 18, 12, 0);
 
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+};
+
+const record = async (model: ClockModel, entry: ClockEntry): Promise<boolean> => {
+  const { kind, at, ...rest } = entry;
+  const payloadJson = Object.keys(rest).length > 0 ? JSON.stringify(rest) : undefined;
+  const res = await model.commands.record.run({ kind, at, ...(payloadJson !== undefined ? { payloadJson } : {}) });
+  return res.ok ? res.data.recorded : false;
 };
 
 const logOn = (device: ReturnType<typeof start>) => {
@@ -62,8 +70,8 @@ test("a measurement is kept on the device, as it was given, and the page hears o
   expect(log.list()).toEqual([]);
   let heard = 0;
   log.subscribe(() => heard++);
-  expect(await log.add(boot(NOW - 9000))).toBe(true);
-  expect(await log.add({ kind: "probe", at: NOW, rtt: 42 })).toBe(true);
+  expect(await record(log, boot(NOW - 9000))).toBe(true);
+  expect(await record(log, { kind: "probe", at: NOW, rtt: 42 })).toBe(true);
   expect(log.list()).toEqual([boot(NOW - 9000), { kind: "probe", at: NOW, rtt: 42 }]);
   expect(heard).toBeGreaterThan(0);
   expect(device.records()).toHaveLength(0);
@@ -72,7 +80,7 @@ test("a measurement is kept on the device, as it was given, and the page hears o
   const read = logOf(deviceWith(new Map(device.kept)) as never);
   await settle();
   expect(read.sources.log.getSnapshot()).toHaveLength(2);
-  expect(await read.add(boot(NOW - 9000))).toBe(false);
+  expect(await record(read, boot(NOW - 9000))).toBe(false);
 });
 
 test("the log is the same list until a measurement is kept or the log is cleared", async () => {
@@ -80,7 +88,7 @@ test("the log is the same list until a measurement is kept or the log is cleared
   await settle();
   const first = log.list();
   expect(log.list()).toBe(first);
-  expect(await log.add({ kind: "probe", at: NOW, rtt: 42 })).toBe(true);
+  expect(await record(log, { kind: "probe", at: NOW, rtt: 42 })).toBe(true);
   const next = log.list();
   expect(next).not.toBe(first);
   expect(log.list()).toBe(next);
@@ -88,19 +96,19 @@ test("the log is the same list until a measurement is kept or the log is cleared
 
 test("one page opening is counted once, even after a clear", async () => {
   const log = logOn(start(clock, { now: NOW }));
-  expect(await log.add(boot(NOW))).toBe(true);
-  expect(await log.add(boot(NOW))).toBe(false);
-  await log.clear();
+  expect(await record(log, boot(NOW))).toBe(true);
+  expect(await record(log, boot(NOW))).toBe(false);
+  await unwrapOutcome(log.commands.clear.run({}));
   expect(log.list()).toEqual([]);
-  expect(await log.add(boot(NOW))).toBe(false);
-  expect(await log.add({ kind: "probe", at: NOW })).toBe(true);
-  expect(await log.add({ kind: "probe", at: NOW })).toBe(true);
+  expect(await record(log, boot(NOW))).toBe(false);
+  expect(await record(log, { kind: "probe", at: NOW })).toBe(true);
+  expect(await record(log, { kind: "probe", at: NOW })).toBe(true);
   expect(log.list()).toHaveLength(2);
 });
 
 test("at most CLOCK_KEEP are kept, the oldest go first", async () => {
   const log = logOn(start(clock, { now: NOW }));
-  await Promise.all(Array.from({ length: CLOCK_KEEP + 5 }, (_, i) => log.add({ kind: "probe", at: NOW + i })));
+  await Promise.all(Array.from({ length: CLOCK_KEEP + 5 }, (_, i) => record(log, { kind: "probe", at: NOW + i })));
   const list = log.list();
   expect(list).toHaveLength(CLOCK_KEEP);
   expect(list[0]?.at).toBe(NOW + 5);
@@ -110,17 +118,17 @@ test("at most CLOCK_KEEP are kept, the oldest go first", async () => {
 test("clear forgets everything kept on the device", async () => {
   const device = start(clock, { now: NOW });
   const log = logOn(device);
-  await log.add(boot(NOW));
-  await log.clear();
+  await record(log, boot(NOW));
+  await unwrapOutcome(log.commands.clear.run({}));
   expect(log.list()).toEqual([]);
   expect(device.kept.get("clock/log\u0000all")).toEqual({ entries: [] });
 });
 
 test("what is not a measurement is not kept", async () => {
   const log = logOn(start(clock, { now: NOW }));
-  expect(await log.add({ kind: "other", at: NOW } as unknown as ClockEntry)).toBe(false);
-  expect(await log.add({ kind: "probe", at: 1.5 })).toBe(false);
-  expect(await log.add({ kind: "probe", at: NOW, junk: "x".repeat(30_000) })).toBe(false);
+  expect(await record(log, { kind: "other", at: NOW } as unknown as ClockEntry)).toBe(false);
+  expect(await record(log, { kind: "probe", at: 1.5 })).toBe(false);
+  expect(await record(log, { kind: "probe", at: NOW, junk: "x".repeat(30_000) })).toBe(false);
   expect(log.list()).toEqual([]);
   expect(entryOf(null)).toBeUndefined();
   expect(entryOf([])).toBeUndefined();
@@ -137,15 +145,15 @@ test("a kept list that is not the app's is read as empty, and what it cannot par
 
 test("with no way to the city, measurements are kept all the same", async () => {
   const log = logOn(start(clock, { now: NOW, offline: true }));
-  expect(await log.add(boot(NOW))).toBe(true);
+  expect(await record(log, boot(NOW))).toBe(true);
   expect(log.list()).toHaveLength(1);
 });
 
 test("commands.status, list, and export answer offline with dead host in under 5ms", async () => {
   const device = start(clock, { me: "did:zu:me", city: "did:zu:city", now: NOW, offline: true, hangHost: true });
   const model = device.model<ClockModel>("clock");
-  await model.add(boot(NOW - 5000));
-  await model.add({ kind: "probe", at: NOW, rtt: 38, rate: 1200 });
+  await record(model, boot(NOW - 5000));
+  await record(model, { kind: "probe", at: NOW, rtt: 38, rate: 1200 });
 
   const t0 = performance.now();
   const status = await model.commands.status.run({});

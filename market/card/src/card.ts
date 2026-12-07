@@ -197,6 +197,5 @@ export function cardOf(ctx: CardCtx): CardModel {
   return {
     sources: { cards },
     commands,
-    saveCard,
   };
 }

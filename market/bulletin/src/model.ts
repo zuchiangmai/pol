@@ -60,6 +60,4 @@ export interface Board {
 export interface BulletinModel {
   readonly sources: { readonly board: Source<Board> };
   readonly commands: BulletinCommands;
-  post(text: string): Promise<boolean>;
-  takeDown(id: string): Promise<boolean>;
 }
