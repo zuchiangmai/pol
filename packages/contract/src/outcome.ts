@@ -245,9 +245,12 @@ export function actionErrorOf(err: unknown): ActionError {
     if (word !== undefined) {
       const step = stepOf(word);
       return {
-        code: CODE[word] ?? "forbidden",
+        code: (Object.hasOwn(CODE, word) ? CODE[word] : undefined) ?? "forbidden",
         retryable: step === "wait" || step === "again",
-        messageKey: word === "full" && fromService(err) ? SERVICE_FULL : (SAID[word] ?? (SAID.deny as string)),
+        messageKey:
+          word === "full" && fromService(err)
+            ? SERVICE_FULL
+            : ((Object.hasOwn(SAID, word) ? SAID[word] : undefined) ?? (SAID.deny as string)),
         ...(nextStep !== undefined ? { nextStep } : {}),
       };
     }
