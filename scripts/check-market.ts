@@ -11,6 +11,7 @@ import { type Built, buildAll } from "./build-market.ts";
 const TEST_CITY = "did:zu:city";
 const TEST_ME = "did:zu:me";
 const SUMMARY_MAX_CHARS = 40;
+export const CLI_FIRST_EXEMPT_MARKET: ReadonlySet<string> = new Set(["health", "health-desk"]);
 
 export function requiredCityServicesOf(inject: unknown): string[] {
   const req = Array.isArray(inject)
@@ -181,11 +182,17 @@ export async function checkAllMarket(only: readonly string[] = []): Promise<numb
           if (schemaProblems.length > 0) throw new Error(schemaProblems.join("\n"));
           const offlineProblems = await checkCommandsOffline(app.name, model.commands);
           if (offlineProblems.length > 0) throw new Error(offlineProblems.join("\n"));
-        } else if (
-          statSync(join(import.meta.dirname, "..", "market", app.name, "src", "commands.ts"), { throwIfNoEntry: false })?.isFile()
+        } else if (!CLI_FIRST_EXEMPT_MARKET.has(app.name)) {
+          throw new Error(
+            `[command-schema-valid] market/${app.name}: model.${app.name} must expose commands (only health apps are exempt)\n  Fix: declare commands in market/${app.name}/src/commands.ts with defineCommands(...) and attach them to ctx.provide('model.${app.name}', { sources, commands })`,
+          );
+        }
+        if (
+          !CLI_FIRST_EXEMPT_MARKET.has(app.name) &&
+          !statSync(join(import.meta.dirname, "..", "market", app.name, "src", "commands.ts"), { throwIfNoEntry: false })?.isFile()
         ) {
           throw new Error(
-            `[command-schema-valid] market/${app.name}/src/commands.ts exists, but model.${app.name} omits commands\n  Fix: attach commands to ctx.provide('model.${app.name}', { sources, commands })`,
+            `[command-file-required] market/${app.name}/src/commands.ts is missing\n  Fix: move commands into market/${app.name}/src/commands.ts using defineCommands(...) from @pol/app-kit`,
           );
         }
         if (app.name === "archive") {

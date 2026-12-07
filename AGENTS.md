@@ -5,10 +5,10 @@
 ## Red Lines
 
 - **Production deploys require an explicit owner order in the active conversation**: never deploy, roll back, or SSH into `zuchiangmai.com` unless ordered in the current turn (`deploy/zuchiangmai.com/deploy.sh --dry-run` only otherwise; [deploy/zuchiangmai.com/README.md](deploy/zuchiangmai.com/README.md)).
-- **Branch + merge-commit PR workflow**: never push directly to `main`. Merge passing PRs with a **merge commit** (never squash), rebasing onto `origin/main` only on conflict (`CONFLICTING`). If `main` turns red after merge, fix forward in a new PR.
-- **Preview deploys happen only via merge**: never manually run `deploy/polis.exe.xyz/deploy.sh`, `reset.sh`, `gh workflow run`, or re-run `CI` on `main`.
+- **Branch + merge-commit PR workflow**: never push to `main`. Merge passing PRs with a **merge commit** (never squash), rebasing only on conflict (`CONFLICTING`). If `main` turns red, fix forward in a new PR.
+- **Preview deploys happen only via merge**: never run `deploy/polis.exe.xyz/deploy.sh`, `reset.sh`, `gh workflow run`, or re-run `CI` on `main`.
 - **Owner sign-off before core boundary edits**: align with the owner before changing `packages/zu`, `packages/boot`, `packages/contract`, sandbox/grant rules, or product direction.
-- **V0.2 is requirements context only**: historical V0.2 records enter via `packages/upgrade` as data, never as UI or code precedent.
+- **V0.2 is requirements only**: historical V0.2 records enter via `packages/upgrade` as data, never as code precedent.
 
 ## Verification
 
@@ -16,7 +16,8 @@
 npx vitest run <pkg-or-dir>         # targeted tests
 npm run verify:static               # local pre-PR static gates
 npm run test:affected -- --direct   # local pre-PR affected tests
-node scripts/check-market.ts <name> # bundle + offline check
+node scripts/check-market.ts <name> # bundle + offline + commands check
+npm run build:cli                   # bundle apps/cli/dist/pol.mjs
 node scripts/check-deps.ts --write  # sync package.json deps
 npm run verify                      # full suite (sharded PR CI)
 ```

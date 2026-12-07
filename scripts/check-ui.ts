@@ -1676,11 +1676,20 @@ export function check(root: string, before: readonly Exempt[] | undefined, befor
     }
   }
 
+  const CLI_FIRST_EXEMPT_PKGS = new Set(["market/health", "market/health-desk"]);
   const commandPkgs = new Set<string>();
   for (const source of files) {
-    if (source.style || !source.path.endsWith("/src/commands.ts")) continue;
+    if (source.style) continue;
     const pkg = commandPkgOf(source.path);
-    if (pkg && source.path === `${pkg}/src/commands.ts`) commandPkgs.add(pkg);
+    if (!pkg || CLI_FIRST_EXEMPT_PKGS.has(pkg)) continue;
+    if (
+      source.path === `${pkg}/src/commands.ts` ||
+      pkg.startsWith("market/") ||
+      (pkg.startsWith("packages/app-") && pkg !== "packages/app-kit") ||
+      pkg === "packages/upgrade"
+    ) {
+      commandPkgs.add(pkg);
+    }
   }
 
   for (const pkg of [...commandPkgs].sort()) {

@@ -47,6 +47,11 @@ const TOMBSTONE_RULES: readonly TombstoneRule[] = [
     label: "retired Chinese t() source key instruction",
     fix: "check:words requires English t() and refusal() source strings with Simplified Chinese entries in packages/locale/src/locale/l10n/packs/zh-Hans.json.",
   },
+  {
+    pattern: /\bsrc\/client\/face\.tsx?\b/,
+    label: "retired thick client facade 'src/client/face.ts'",
+    fix: "Expose commands in src/commands.ts via defineCommands(...) and bind them in src/client/index.ts with bindCommands(model.commands, '<domain>').",
+  },
 ];
 
 const REPO_PATH_PREFIX = /^(?:apps|packages|market|scripts|docs|vendor|\.agents)\//;
