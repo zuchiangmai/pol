@@ -179,7 +179,8 @@ test("guest walks all four acts: invitation card, live garden page with capsule,
   });
 
   expect(box.querySelector(".inv-card-title")?.textContent).toBe("Ray Ng");
-  expect(box.querySelector(".inv-card-copy")?.textContent).toContain("@ray");
+  expect(box.querySelector(".inv-astro-kicker")?.textContent).toBe("You’re invited to ZuChiangMai");
+  expect(box.querySelector(".inv-handle-pill")?.textContent).toBe("@ray");
 
   await act(async () => {
     box.querySelector<HTMLButtonElement>(".inv-cta")?.click();

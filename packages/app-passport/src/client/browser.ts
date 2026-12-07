@@ -1,5 +1,5 @@
 import type { PassportBrowser } from "./booklet.tsx";
-import { type IslandController, type IslandSceneOptions, startIslandScene } from "./invitation-scene.ts";
+import type { IslandController, IslandSceneOptions } from "./invitation-scene.ts";
 
 export interface ScreenRect {
   readonly left: number;
@@ -59,7 +59,42 @@ export const browser: PassportBrowser = {
     };
   },
   mountIsland(canvas: HTMLCanvasElement, options: IslandSceneOptions): IslandController {
-    return startIslandScene(canvas, options);
+    let inner: IslandController | undefined;
+    let dead = false;
+    let pendingDone: (() => void) | undefined;
+    void import("./invitation-scene.ts").then(
+      (mod) => {
+        if (dead) return;
+        inner = mod.startIslandScene(canvas, options);
+        if (pendingDone) {
+          const fn = pendingDone;
+          pendingDone = undefined;
+          inner.flyToCourtyard(fn);
+        }
+      },
+      () => {
+        if (pendingDone) {
+          const fn = pendingDone;
+          pendingDone = undefined;
+          fn();
+        }
+      },
+    );
+    return {
+      flyToCourtyard(onDone) {
+        if (dead) {
+          onDone();
+          return;
+        }
+        if (inner) inner.flyToCourtyard(onDone);
+        else pendingDone = onDone;
+      },
+      destroy() {
+        dead = true;
+        pendingDone = undefined;
+        inner?.destroy();
+      },
+    };
   },
   async copyText(text: string): Promise<boolean> {
     try {

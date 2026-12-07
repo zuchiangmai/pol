@@ -25,7 +25,16 @@ export function apply(ctx: Context): void {
 
   const tPassport = domain("pol-passport");
   const reserved = cell<{ readonly handle: string; readonly host: string; readonly label: string } | null>(null);
-  const readHost = (): string => (typeof location === "undefined" ? "zuzalu" : location.host || "zuzalu");
+  const readHost = (): string => {
+    const here = typeof location === "undefined" ? "" : location.origin;
+    try {
+      const saved = JSON.parse(globalThis.localStorage?.getItem("sibian:site") || "null") as { at?: unknown; canonical?: unknown } | null;
+      if (saved && saved.at === here && typeof saved.canonical === "string" && /^https?:\/\/[^/?#\s]+$/.test(saved.canonical)) {
+        return new URL(saved.canonical).host;
+      }
+    } catch {}
+    return typeof location === "undefined" ? "zuzalu" : location.host || "zuzalu";
+  };
   const bindPassportHeld = (): (() => void) | undefined => {
     const model = (ctx as { get(k: string): unknown }).get("model.passport") as
       | { readonly sources?: { readonly held?: Source<{ readonly handle: string } | null> } }
