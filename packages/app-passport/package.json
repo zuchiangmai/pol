@@ -18,7 +18,6 @@
     "@pol/contract": "*",
     "@pol/device": "*",
     "@pol/garden": "*",
-    "@pol/landing": "*",
     "@pol/locale": "*",
     "@pol/qr": "*",
     "@pol/ui": "*",

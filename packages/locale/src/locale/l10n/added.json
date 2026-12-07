@@ -13442,9 +13442,6 @@
       "s": "Password manager"
     },
     {
-      "s": "Save this key once—it signs you back in on any new device."
-    },
-    {
       "s": "Copied ✓"
     },
     {
@@ -13463,12 +13460,6 @@
       "s": "This personal page is reserved for you in {city}. Accept your invitation below to bind it to your Passport."
     },
     {
-      "s": "A place in the city—and a personal page at @{handle}—have been prepared for you."
-    },
-    {
-      "s": "See Your Page"
-    },
-    {
       "s": "Accept Invite"
     },
     {
@@ -13476,6 +13467,18 @@
     },
     {
       "s": "Enter {city}"
+    },
+    {
+      "s": "You’re invited to {city}"
+    },
+    {
+      "s": "Open Garden"
+    },
+    {
+      "s": "Your Passport stays privately on this device—no password needed. Save a backup key once so you can always sign back in."
+    },
+    {
+      "s": "Tap your Passport to open"
     }
   ],
   "local": [

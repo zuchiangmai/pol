@@ -74,6 +74,13 @@ export function PersonPage({
   const inviteCapsule =
     reserved && reserved.handle === name.toLowerCase() ? (
       <button type="button" className="gd-invite-pill" onClick={() => go("/passport/welcome?stage=passport")}>
+        <span className="gd-invite-emblem" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" aria-hidden="true">
+            <path d="M4.5 10L12 5l7.5 5H4.5z" strokeLinejoin="round" />
+            <path d="M7.2 10v7.5M10.4 10v7.5M13.6 10v7.5M16.8 10v7.5" strokeLinecap="round" />
+            <path d="M5 17.8h14" strokeLinecap="round" />
+          </svg>
+        </span>
         <span className="gd-invite-url">{`${reserved.host}/@${name.toLowerCase()}`}</span>
         <span className="gd-invite-cta">{reserved.label}</span>
       </button>
