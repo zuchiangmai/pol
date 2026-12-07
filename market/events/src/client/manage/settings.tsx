@@ -191,7 +191,7 @@ export function Restore({ k, e, now, run }: PageProps): ReactNode {
       title={t("Event Closed")}
       sub={t("You can restore it before it ends.")}
       action={
-        <Button variant="primary" disabled={busy} onClick={go(() => k.a.state(e, "upcoming"))}>
+        <Button variant="primary" disabled={busy} onClick={go(() => k.a.state(e.id, "upcoming"))}>
           {busy ? t("Restoring…", { $ctx: "Button: unavailable while this event is being restored" }) : t("Restore Event")}
         </Button>
       }
@@ -226,7 +226,7 @@ export function StartEarly({ k, e, m, run }: PageProps): ReactNode {
           actionLabel={t("Start event")}
           className="ev-sheet"
           onAction={go(async () => {
-            await k.a.state(e, "live");
+            await k.a.state(e.id, "live");
             k.go(manageHome(k, e));
           })}
         />
@@ -259,7 +259,7 @@ export function EndEvent({ k, e, m, run }: PageProps): ReactNode {
           actionLabel={t("End event and view recap")}
           className="ev-sheet"
           onAction={go(async () => {
-            await k.a.state(e, "ended");
+            await k.a.state(e.id, "ended");
             k.go(manageHome(k, e));
           })}
         />
@@ -294,7 +294,7 @@ export function States(props: PageProps): ReactNode {
           actionLabel={t("Close Event")}
           danger
           className="ev-sheet"
-          onAction={go(() => k.a.state(e, "cancelled"))}
+          onAction={go(() => k.a.state(e.id, "cancelled"))}
         />
       }
     />
@@ -324,7 +324,7 @@ export function Remove({ k, e, run }: PageProps): ReactNode {
           danger
           className="ev-sheet"
           onAction={run(async () => {
-            await k.a.state(e, "removed");
+            await k.a.state(e.id, "removed");
             k.go("/events");
           })}
         />

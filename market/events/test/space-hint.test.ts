@@ -2,7 +2,7 @@ import { buildDaySchedule, type CityHold, type CitySpace } from "@pol/app-kit";
 import { applyLanguages, appWords } from "@pol/locale/words";
 import { beforeAll, expect, test } from "vitest";
 import { hintsOf } from "../src/client/form.tsx";
-import { findSpaceConflict, spaceRuleHint } from "../src/client/lib/space.ts";
+import { findSpaceConflict, spaceRuleHint } from "../src/helpers.ts";
 import type { EvCity } from "../src/model.ts";
 
 const DAY = Date.UTC(2026, 11, 3);

@@ -35,6 +35,7 @@ import {
   matchCitySpace,
   newKey,
   type PAGE_SERVICES,
+  recordCodeMap,
   ref,
   refusal,
   refused,
@@ -53,9 +54,9 @@ import {
   verifiedHostSinceOf,
   verifiedHostsOf,
 } from "@pol/app-kit";
-import { checkTicket, mintTicket, readTicketCode, TICKET_CODE, type TicketWhy, verifyTicket } from "@pol/app-kit/ticket";
+import { checkTicket, mintTicket, readTicketCode, type TicketWhy, verifyTicket } from "@pol/app-kit/ticket";
 import { actionErrorOf } from "@pol/contract/outcome";
-import { base64urlEncode, encode, type Header } from "@pol/zu";
+import { eventsCommands } from "./commands.ts";
 import { endOf, type Folded } from "./fold.ts";
 import { notYet } from "./later.ts";
 import {
@@ -64,7 +65,6 @@ import {
   type BatchGuestsOutcome,
   type BatchPersonResult,
   type CapabilityId,
-  type CheckHow,
   type CheckinMode,
   CREW_MAX,
   type Created,
@@ -377,11 +377,6 @@ const TICKET_WHY: Readonly<Record<Exclude<TicketWhy, "">, string>> = {
 const ticketRefused = (why: Exclude<TicketWhy, "">): Error =>
   Object.assign(new Error(TICKET_WHY[why]), why === "old" ? { stale: true } : {});
 
-const headerOf = (ticket: unknown): Header | undefined => {
-  const header = typeof ticket === "object" && ticket !== null ? (ticket as { header?: unknown }).header : undefined;
-  return typeof header === "object" && header !== null ? (header as Header) : undefined;
-};
-
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 interface Marks {
@@ -517,6 +512,10 @@ export function eventsBundleOf(ctx: Ctx): {
   let read: Folded | undefined;
   let world: ReadonlyMap<string, Ev> = new Map();
   let keptFrom: Folded | undefined;
+  let cachedCodesWorld: ReadonlyMap<string, Ev> | undefined;
+  let cachedCodes: ReadonlyMap<string, string> = new Map();
+  let cachedExtraWorld: ReadonlyMap<string, Ev> | undefined;
+  let cachedExtras: readonly Ev[] = [];
   let pref: Readonly<Record<string, string>> = DEFAULT_PREF;
   let marks: Marks | undefined;
   const localTick = cell(0);
@@ -701,18 +700,38 @@ export function eventsBundleOf(ctx: Ctx): {
     formsSnap.getSnapshot();
   };
 
-  const fresh = (e: Ev): Ev => {
-    const x = read?.world.get(e.id);
+  const codesNow = (): ReadonlyMap<string, string> => {
+    if (cachedCodesWorld !== world) {
+      cachedCodes = recordCodeMap(world.keys());
+      cachedCodesWorld = world;
+    }
+    return cachedCodes;
+  };
+
+  const extrasNow = (): readonly Ev[] => {
+    if (cachedExtraWorld !== world) {
+      const list: Ev[] = [];
+      for (const ev of world.values()) {
+        if (ev.hosts.length > 1 || ev.archived === true) list.push(ev);
+      }
+      cachedExtras = list;
+      cachedExtraWorld = world;
+    }
+    return cachedExtras;
+  };
+
+  const freshById = (eventId: string): Ev => {
+    const x = read?.world.get(eventId);
     if (!x) throw new Error("Event not found");
     return x;
   };
-  const open = (e: Ev): Ev => {
-    const x = fresh(e);
+  const openById = (eventId: string): Ev => {
+    const x = freshById(eventId);
     if (x.archived === true) throw new Error(ARCHIVED);
     return x;
   };
-  const mustHost = (e: Ev): Ev => {
-    const x = open(e);
+  const mustHostById = (eventId: string): Ev => {
+    const x = openById(eventId);
     if (!runs(x)) throw new Error("Only hosts can do this.");
     return x;
   };
@@ -808,8 +827,8 @@ export function eventsBundleOf(ctx: Ctx): {
     const city = snap.getSnapshot().city;
     return { spaces: city?.spaces ?? [], holds: city?.spaceHolds ?? [] };
   };
-  const change = async (e: Ev, patch: EvFields): Promise<void> => {
-    const x = mustHost(e);
+  const change = async (eventId: string, patch: EvFields): Promise<void> => {
+    const x = mustHostById(eventId);
     const base = read?.bodies.get(x.id);
     const file = await coverFile(patch.cover);
     const { spaces, holds } = await spaceState();
@@ -847,25 +866,81 @@ export function eventsBundleOf(ctx: Ctx): {
       body: undo ? { who, event: e.id, undo: true } : { who, event: e.id, how },
     });
   };
-  const admit = async (e: Ev, who: string, ticket: unknown): Promise<void> => {
-    const header = headerOf(ticket);
-    let read: ReturnType<typeof readTicketCode>;
+  const admitTicket = async (e: Ev, who: string, ticketCode: string): Promise<void> => {
+    let parsed: ReturnType<typeof readTicketCode>;
     try {
-      read = header ? readTicketCode(TICKET_CODE + base64urlEncode(encode(header))) : undefined;
+      parsed = readTicketCode(ticketCode);
     } catch {
-      read = undefined;
+      parsed = undefined;
     }
-    if (!read) throw ticketRefused("bad");
-    const why = checkTicket(read, { city: e.polis, event: e.id, who, now: now() });
+    if (!parsed) throw ticketRefused("bad");
+    const why = checkTicket(parsed, { city: e.polis, event: e.id, who, now: now() });
     if (why !== "") throw ticketRefused(why);
-    if (!(await ctx.store.verify(read.header).catch(() => false))) throw ticketRefused("bad");
+    if (!(await ctx.store.verify(parsed.header).catch(() => false))) throw ticketRefused("bad");
   };
 
-  const model: EventsModel = {
-    sources: { events: snap, forms: formsSnap },
-    tile,
+  const createEvent = async (fields: EvFields, capabilities: readonly CapabilityId[] = []): Promise<Created> => {
+    await load();
+    const on = withLive(capabilityIds(capabilities), fields.live);
+    const { id } = await make(fields);
+    const clean = fields.hosts === undefined ? [] : cleanHostEntries(fields.hosts);
+    const desired = reviewer() && clean.length > 0 ? clean : clean.some(isAccountHost) ? clean : [me(), ...clean];
+    const hosts = fields.hosts !== undefined && desired.length > 0 && (desired.length !== 1 || desired[0] !== me()) ? desired : null;
+    return finish(id, hosts, on);
+  };
 
-    async inRange(from, until, limit) {
+  const setCapabilityDirect = async (input: {
+    readonly key?: unknown;
+    readonly capability?: unknown;
+    readonly enabled?: unknown;
+  }): Promise<ActionOutcome> => {
+    const { key, capability, enabled } = typeof input === "object" && input !== null ? input : {};
+    if (!eventKeyOk(key)) return refused("invalid", "Event not found", "key");
+    if (typeof capability !== "string" || !isCapabilityId(capability))
+      return refused("invalid", "This feature isn’t available for this event.", "capability");
+    if (typeof enabled !== "boolean") return refused("invalid", "Choose on or off.", "enabled");
+    const x = await hostOf(key);
+    if ("ok" in x) return x;
+    try {
+      await writeCapability(x, capability, enabled);
+    } catch (err) {
+      return unavailable(err);
+    }
+    await load();
+    return { ok: true, data: undefined };
+  };
+
+  const submitFormDirect = async (options: {
+    readonly def: Parameters<typeof submitFormEntry>[1]["def"];
+    readonly answers: Readonly<Record<string, unknown>>;
+    readonly key?: string;
+    readonly ref?: string;
+  }): Promise<{ readonly id: string; readonly key: string }> => {
+    await load();
+    const activeDef = foldedForms?.defs.get(options.def.id) ?? options.def;
+    const written = await submitFormEntry(ctx.store, {
+      def: activeDef,
+      city: to(),
+      answers: options.answers,
+      at: now(),
+      by: me(),
+      ...(options.key !== undefined ? { key: options.key } : {}),
+      ...(options.ref !== undefined ? { ref: options.ref } : {}),
+    });
+    await load();
+    return written;
+  };
+
+  const commands = eventsCommands({
+    async readState() {
+      await load();
+      return {
+        snap: snap.getSnapshot(),
+        now: now(),
+        codes: codesNow(),
+      };
+    },
+    async queryRange(from, until, limit) {
       await load();
       const indexed = await EventsTable.query(ctx.pod, {
         where: { index: "start", gte: from, lt: until },
@@ -881,50 +956,59 @@ export function eventsBundleOf(ctx: Ctx): {
           out.push(ev);
         }
       }
-      for (const [id, ev] of world) {
-        if (!seenIds.has(id) && (ev.hosts.length > 1 || ev.archived === true) && ev.start >= from && ev.start < until) {
-          seenIds.add(id);
+      for (const ev of extrasNow()) {
+        if (!seenIds.has(ev.id) && ev.start >= from && ev.start < until) {
+          seenIds.add(ev.id);
           out.push(ev);
         }
       }
       out.sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
       return limit !== undefined ? out.slice(0, Math.max(0, Math.trunc(limit))) : out;
     },
-
+    async handles() {
+      const city = to();
+      if (city === "") return new Map();
+      const held = await ctx.store.query({ to: city, type: "garden/name" }).catch(() => []);
+      const map = new Map<string, string>();
+      const atBy = new Map<string, number>();
+      for (const r of held) {
+        if (r.header.body === null) continue;
+        const at = Number(r.header.at);
+        const prev = atBy.get(r.header.by);
+        if (prev !== undefined && prev >= at) continue;
+        atBy.set(r.header.by, at);
+        map.set(r.header.by, r.header.key);
+      }
+      return map;
+    },
     async setPref(key, value) {
       pref = { ...pref, [key]: value };
       publish();
       await PrefTable.put(ctx.pod, { key: "pref", body: pref }).catch(() => undefined);
     },
-    async look(id) {
-      const e = read?.world.get(id);
-      if (id === "" || !e || !marks) return;
+    async look(eventId) {
+      await load();
+      const e = read?.world.get(eventId);
+      if (eventId === "" || !e || !marks) return;
       const who = me();
       let moved = false;
-      if (e.reviewRec !== "" && isHost(e) && e.reviewAt >= marks.review.since && marks.review.ids[id] !== e.reviewRec) {
-        marks.review = { ...marks.review, ids: { ...marks.review.ids, [id]: e.reviewRec } };
+      if (e.reviewRec !== "" && isHost(e) && e.reviewAt >= marks.review.since && marks.review.ids[eventId] !== e.reviewRec) {
+        marks.review = { ...marks.review, ids: { ...marks.review.ids, [eventId]: e.reviewRec } };
         keepMarks("review");
         moved = true;
       }
       const mark = decisionMark(e, who)?.mark ?? null;
-      if (mark !== null && marks.join.ids[id] !== mark) {
-        marks.join = { ...marks.join, ids: { ...marks.join.ids, [id]: mark } };
+      if (mark !== null && marks.join.ids[eventId] !== mark) {
+        marks.join = { ...marks.join, ids: { ...marks.join.ids, [eventId]: mark } };
         keepMarks("join");
         moved = true;
       }
       if (moved) publish();
     },
-
-    async create(fields, capabilities = []) {
-      const on = withLive(capabilityIds(capabilities), fields.live);
-      const { id } = await make(fields);
-      const clean = fields.hosts === undefined ? [] : cleanHostEntries(fields.hosts);
-      const desired = reviewer() && clean.length > 0 ? clean : clean.some(isAccountHost) ? clean : [me(), ...clean];
-      const hosts = fields.hosts !== undefined && desired.length > 0 && (desired.length !== 1 || desired[0] !== me()) ? desired : null;
-      return finish(id, hosts, on);
-    },
-    async copy(e, fields, capabilities = []) {
-      const like = fresh(e);
+    create: createEvent,
+    async copy(eventId, fields, capabilities = []) {
+      await load();
+      const like = freshById(eventId);
       const on = withLive(capabilityIds(capabilities), fields.live ?? (like.live ? true : undefined));
       const start = fields.start ?? like.start;
       const shift = start - like.start;
@@ -946,18 +1030,20 @@ export function eventsBundleOf(ctx: Ctx): {
       const desired = reviewer() && raw.length > 0 ? raw : raw.some(isAccountHost) ? raw : [me(), ...raw];
       return finish(id, desired.length !== 1 || desired[0] !== me() ? desired : null, on);
     },
-    async edit(e, patch) {
-      await change(e, patch);
+    async edit(eventId, patch) {
+      await load();
+      await change(eventId, patch);
       if (patch.hosts !== undefined) {
-        const x = fresh(e);
+        const x = freshById(eventId);
         const clean = cleanHostEntries(patch.hosts);
         const desired = reviewer() && clean.length > 0 ? clean : clean.some(isAccountHost) ? clean : [me(), ...clean];
         if (!same(desired, x.hosts)) await HostLists.put(ctx.store, { key: x.id, to: x.polis, body: { hosts: desired } });
       }
       await load();
     },
-    async state(e, target) {
-      const x = mustHost(e);
+    async setState(eventId, target) {
+      await load();
+      const x = mustHostById(eventId);
       const base = read?.bodies.get(x.id);
       if (!base) throw new Error("Event not found");
       const rest: { -readonly [K in keyof EventBody]: EventBody[K] } = { ...base };
@@ -975,8 +1061,9 @@ export function eventsBundleOf(ctx: Ctx): {
       await write(x, nextBody);
       await load();
     },
-    async setHosts(e, hosts) {
-      const x = open(e);
+    async setHosts(eventId, hosts) {
+      await load();
+      const x = openById(eventId);
       const byReviewer = reviewer();
       if (!isHost(x) && !byReviewer) throw new Error("Only hosts and this city’s curators and coordinators can change the hosts.");
       const clean = cleanHostEntries(hosts);
@@ -984,30 +1071,32 @@ export function eventsBundleOf(ctx: Ctx): {
       await HostLists.put(ctx.store, { key: x.id, to: x.polis, body: { hosts: desired } });
       await load();
     },
-    async pickSeason(e, season) {
-      const x = open(e);
+    async pickSeason(eventId, seasonId) {
+      await load();
+      const x = openById(eventId);
       if (x.kind === "season") throw new Error("A Season can’t be put into another Season.");
-      if (season !== "" && read?.world.get(season)?.kind !== "season") throw new Error("This Season can’t be found.");
+      if (seasonId !== "" && read?.world.get(seasonId)?.kind !== "season") throw new Error("This Season can’t be found.");
       const from = x.season ?? "";
-      if (from === season) return;
-      const by = read?.world.get(season === "" ? from : season);
+      if (from === seasonId) return;
+      const by = read?.world.get(seasonId === "" ? from : seasonId);
       if (!reviewer() && !runs(x) && !(by !== undefined && runs(by)))
         throw new Error("Only this city’s curators and coordinators, and whoever runs the event or the Season, can do this.");
       await SeasonPicks.put(ctx.store, {
         key: x.id,
         to: x.polis,
-        body: season === "" ? { season: from, on: false } : { season, on: true },
+        body: seasonId === "" ? { season: from, on: false } : { season: seasonId, on: true },
       });
       await load();
     },
-    async hostNow(e) {
+    async refreshHost(eventId) {
       await ctx.city.refresh({ force: true });
       await load();
-      const x = read?.world.get(e.id);
-      return x !== undefined && isHost(x);
+      const x = read?.world.get(eventId);
+      return { isHost: x !== undefined && isHost(x) };
     },
-    async join(e) {
-      const x = fresh(e);
+    async join(eventId) {
+      await load();
+      const x = freshById(eventId);
       const at = now();
       if (x.state === "cancelled") throw new Error("This event was canceled.");
       if (over(x, at)) throw new Error("Event ended");
@@ -1017,39 +1106,38 @@ export function eventsBundleOf(ctx: Ctx): {
       await Joins.put(ctx.store, { key: x.id, to: x.polis, body: {} });
       await load();
     },
-    async leave(e) {
-      fresh(e);
-      await Joins.remove(ctx.store, { key: e.id, to: e.polis });
+    async leave(eventId) {
+      await load();
+      const x = freshById(eventId);
+      await Joins.remove(ctx.store, { key: x.id, to: x.polis });
       await load();
     },
-    async decide(input) {
-      const given: { key?: unknown; whos?: unknown; decision?: unknown; reason?: unknown; uncheck?: unknown } =
-        typeof input === "object" && input !== null ? input : {};
-      const decision = given.decision;
-      if (decision !== "approve" && decision !== "decline")
-        return everyone(given.whos, { code: "invalid", field: "decision", retryable: false, messageKey: "Choose approve or decline." });
-      if (decision === "approve" && given.reason !== undefined)
-        return everyone(given.whos, {
+    async decide({ eventId, whos, decision, reason, uncheck }) {
+      await load();
+      const ev = read?.world.get(eventId);
+      const key = { city: ev?.polis ?? to(), event: eventId };
+      if (decision === "approve" && reason !== undefined)
+        return everyone(whos, {
           code: "invalid",
           field: "reason",
           retryable: false,
           messageKey: "An approval doesn’t take a reason.",
         });
-      if (given.uncheck !== undefined && (decision === "approve" || typeof given.uncheck !== "boolean"))
-        return everyone(given.whos, {
+      if (uncheck !== undefined && decision === "approve")
+        return everyone(whos, {
           code: "invalid",
           field: "uncheck",
           retryable: false,
           messageKey: "Only a decline can take back a check-in",
         });
-      const uncheck = given.uncheck === true;
-      const why = decision === "decline" && typeof given.reason === "string" ? clip(cleanLine(given.reason), WHY_MAX) : "";
-      return batch(given.key, given.whos, async (x, who) => {
+      const doUncheck = uncheck === true;
+      const why = decision === "decline" && typeof reason === "string" ? clip(cleanLine(reason), WHY_MAX) : "";
+      return batch(key, whos, async (x, who) => {
         const p = x.people.get(who);
         if (!p) return notOnList(who);
         if (decision === "approve" && (p.status === "going" || p.status === "checked")) return done(who);
         if (decision === "decline" && p.status === "checked") {
-          if (!uncheck) return conflict(who, "Undo this person’s check-in first.");
+          if (!doUncheck) return conflict(who, "Undo this person’s check-in first.");
           await check(x, who, true);
         }
         const ok = decision === "approve";
@@ -1061,27 +1149,28 @@ export function eventsBundleOf(ctx: Ctx): {
         return done(who);
       });
     },
-    async checkIn(e, who, how: CheckHow = {}) {
-      let x = mustHost(e);
-      if (how.ticket !== undefined) await admit(x, who, how.ticket);
-      if (how.add && !x.going.has(who)) {
+    async checkin(eventId, who, how = {}) {
+      await load();
+      let x = mustHostById(eventId);
+      if (how.ticketCode !== undefined) await admitTicket(x, who, how.ticketCode);
+      if (how.addWalkin && !x.going.has(who)) {
         if (x.guests.length >= GUESTS_MAX)
           throw refusal("Not signed up. All {n} spots for directly added people are taken, so you can’t add and check in anyone else.", {
             n: GUESTS_MAX,
           });
-        await change(x, { guests: [...x.guests, who] });
+        await change(x.id, { guests: [...x.guests, who] });
         await load();
-        x = fresh(x);
+        x = freshById(x.id);
       }
-      if (how.ok) {
+      if (how.approve) {
         await Decisions.put(ctx.store, { key: `${x.id}~${who}`, to: x.polis, body: { event: x.id, who, ok: true } });
       }
-      await check(x, who, false, how.ticket === undefined ? "manual" : "scan");
+      await check(x, who, false, how.ticketCode === undefined ? "manual" : "scan");
       await load();
-      return true;
     },
-    async selfCheckIn(e, code) {
-      const x = fresh(e);
+    async selfCheckin(eventId, code) {
+      await load();
+      const x = freshById(eventId);
       const at = now();
       if (x.state === "cancelled") throw new Error("This event was canceled.");
       if (over(x, at)) throw new Error("Event ended");
@@ -1089,7 +1178,7 @@ export function eventsBundleOf(ctx: Ctx): {
       if (code.trim() !== x.checkinCode) throw new Error("Invalid check-in QR code.");
       const who = me();
       const p = who ? x.people.get(who) : undefined;
-      if (p?.status === "checked") return true;
+      if (p?.status === "checked") return;
       if (p?.status === "rejected") throw new Error("Not approved, so they can’t check in.");
       if (x.approve && p?.status !== "going") throw new Error("Host approval is required before checking in.");
       if (!p && !x.approve) {
@@ -1098,10 +1187,12 @@ export function eventsBundleOf(ctx: Ctx): {
       }
       await SelfCheckins.put(ctx.store, { key: x.id, to: x.polis, body: { code: x.checkinCode } });
       await load();
-      return true;
     },
-    async checkInMany(input) {
-      return batch(input?.key, input?.whos, async (x, who) => {
+    async checkinMany(eventId, whos) {
+      await load();
+      const ev = read?.world.get(eventId);
+      const key = { city: ev?.polis ?? to(), event: eventId };
+      return batch(key, whos, async (x, who) => {
         const p = x.people.get(who);
         if (!p) return notOnList(who);
         if (p.status === "checked") return done(who);
@@ -1110,17 +1201,16 @@ export function eventsBundleOf(ctx: Ctx): {
         return done(who);
       });
     },
-    async undoCheck(e, who) {
-      await check(mustHost(e), who, true);
+    async uncheck(eventId, who) {
       await load();
-      return true;
-    },
-    async uncheck(e, who) {
-      await check(mustHost(e), who, true);
+      await check(mustHostById(eventId), who, true);
       await load();
     },
-    async uncheckMany(input) {
-      return batch(input?.key, input?.whos, async (x, who) => {
+    async uncheckMany(eventId, whos) {
+      await load();
+      const ev = read?.world.get(eventId);
+      const key = { city: ev?.polis ?? to(), event: eventId };
+      return batch(key, whos, async (x, who) => {
         const p = x.people.get(who);
         if (!p) return notOnList(who);
         if (p.status !== "checked") return conflict(who, "This person hasn’t checked in.");
@@ -1128,25 +1218,32 @@ export function eventsBundleOf(ctx: Ctx): {
         return done(who);
       });
     },
-    async ticket(e) {
-      fresh(e);
-      return mintTicket((input, body) => ctx.keys.sign(input, body), me(), e.polis, e.id, now());
+    async ticket(eventId) {
+      await load();
+      const x = freshById(eventId);
+      return mintTicket((input, body) => ctx.keys.sign(input, body), me(), x.polis, x.id, now());
     },
-    async readTicket(e, code) {
-      return verifyTicket(code, { city: e.polis, event: e.id, now: now() }, (header) => ctx.store.verify(header));
+    async readTicket(eventId, code) {
+      await load();
+      const x = freshById(eventId);
+      const out = await verifyTicket(code, { city: x.polis, event: x.id, now: now() }, (header) => ctx.store.verify(header));
+      return { valid: out.why === "" && out.who !== "", who: out.who, why: out.why, code };
     },
-    async uploadCover(e, picture) {
+    async uploadCover(eventId, picture) {
+      await load();
       if (!/^image\//.test(picture.type)) throw new Error("Images only");
-      if (e !== null) mustHost(e);
+      if (eventId !== null) mustHostById(eventId);
       const kept = await ctx.files.put(picture.bytes, picture.type);
       files.set(kept.cid, kept.ref);
-      if (e !== null) {
-        await change(e, { cover: kept.cid });
+      if (eventId !== null) {
+        await change(eventId, { cover: kept.cid });
         await load();
       }
       return kept.cid;
     },
-    async covers(e) {
+    async covers(eventId) {
+      await load();
+      const e = freshById(eventId);
       const city = ctx.city.now();
       const q = { to: e.polis };
       const [pictures, hidden, put] = await Promise.all([
@@ -1196,6 +1293,7 @@ export function eventsBundleOf(ctx: Ctx): {
         .map((x) => ({ label: x.label as string, place: x.place as string }));
     },
     async importFrom(source, url) {
+      await load();
       if (source !== "sola") notYet("calendars");
       const sola = ctx["svc.sola"];
       if (!sola) throw new Error(NOT_RUN.sola);
@@ -1222,32 +1320,18 @@ export function eventsBundleOf(ctx: Ctx): {
       await load();
       return taken;
     },
-    pushTo: async () => notYet("cities"),
-
-    async setCapability(input) {
-      const { key, capability, enabled }: { key?: unknown; capability?: unknown; enabled?: unknown } =
-        typeof input === "object" && input !== null ? input : {};
-      if (!eventKeyOk(key)) return refused("invalid", "Event not found", "key");
-      if (typeof capability !== "string" || !isCapabilityId(capability))
-        return refused("invalid", "This feature isn’t available for this event.", "capability");
-      if (typeof enabled !== "boolean") return refused("invalid", "Choose on or off.", "enabled");
-      const x = await hostOf(key);
-      if ("ok" in x) return x;
-      try {
-        await writeCapability(x, capability, enabled);
-      } catch (err) {
-        return unavailable(err);
-      }
+    async setCapability(eventId, capability, enabled) {
       await load();
-      return { ok: true, data: undefined };
+      const ev = read?.world.get(eventId);
+      return setCapabilityDirect({ key: { city: ev?.polis ?? to(), event: eventId }, capability, enabled });
     },
-
-    async saveRules(input) {
-      const given: { key?: unknown; patch?: unknown } = typeof input === "object" && input !== null ? input : {};
-      if (!eventKeyOk(given.key)) return refused("invalid", "Event not found", "key");
-      const rules = readRules(given.patch);
+    async saveRules(eventId, patch) {
+      await load();
+      const ev = read?.world.get(eventId);
+      const key = { city: ev?.polis ?? to(), event: eventId };
+      const rules = readRules(patch);
       if ("code" in rules) return { ok: false, error: rules };
-      const x = await hostOf(given.key);
+      const x = await hostOf(key);
       if ("ok" in x) return x;
       try {
         await writeRules(x, changedRules(x, rules));
@@ -1258,7 +1342,6 @@ export function eventsBundleOf(ctx: Ctx): {
       await load();
       return { ok: true, data: undefined };
     },
-
     async keepDraft(key, text) {
       if (typeof key !== "string" || !DRAFT_KEY.test(key)) throw new Error("The draft couldn’t be saved.");
       if (typeof text !== "string" || text.length > DRAFT_MAX) throw new Error("The draft is too long to save.");
@@ -1270,22 +1353,16 @@ export function eventsBundleOf(ctx: Ctx): {
       const row = await DraftTable.get(ctx.pod, key);
       return row?.body.text ?? "";
     },
+    submitForm: submitFormDirect,
+  });
 
-    async submitForm(options) {
-      await load();
-      const activeDef = foldedForms?.defs.get(options.def.id) ?? options.def;
-      const written = await submitFormEntry(ctx.store, {
-        def: activeDef,
-        city: to(),
-        answers: options.answers,
-        at: now(),
-        by: me(),
-        ...(options.key !== undefined ? { key: options.key } : {}),
-        ...(options.ref !== undefined ? { ref: options.ref } : {}),
-      });
-      await load();
-      return written;
-    },
+  const model: EventsModel = {
+    sources: { events: snap, forms: formsSnap },
+    tile,
+    commands,
+    create: createEvent,
+    setCapability: setCapabilityDirect,
+    submitForm: submitFormDirect,
   };
   return { model, calendar };
 }

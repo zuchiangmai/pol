@@ -10,8 +10,6 @@ import {
   newKey,
   notYet,
   type PAGE_SERVICES,
-  SITE_NAME,
-  seatInviteKey,
   seatLinkKey,
   seatLock,
   seatPathOf,
@@ -31,6 +29,7 @@ import { type CityRoutes, defaultCityRoutes, type ModelTarget } from "@pol/svc-k
 import { fromHex, INVITE_TYPE, ROLE_TYPE, recordCid, sha256, toHex, type ValueMap } from "@pol/zu";
 import { ASK_TYPE, changeOf } from "./card.ts";
 import { cityOf, type Read } from "./city.ts";
+import { embassyCommands } from "./commands.ts";
 import type {
   Embassy,
   EmbassyAppKey,
@@ -289,6 +288,7 @@ function kept(was: Embassy, next: Embassy): Embassy {
     ...(next.socialEntities !== undefined ? { socialEntities: keep(was.socialEntities ?? [], next.socialEntities) } : {}),
     ...(next.config !== undefined ? { config: was.config ? keep(was.config, next.config) : next.config } : {}),
     ...(next.visitors !== undefined ? { visitors: keep(was.visitors ?? [], next.visitors) } : {}),
+    ...(next.handles !== undefined ? { handles: keep(was.handles ?? {}, next.handles) } : {}),
   };
   return (Object.keys(out) as (keyof Embassy)[]).every((k) => out[k] === was[k]) ? was : out;
 }
@@ -345,6 +345,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
         socialEntities: coordinator ? data.socialEntities : [],
         ...(coordinator && cfg ? { config: cfg } : {}),
         visitors: coordinator ? data.visitors : [],
+        handles: Object.fromEntries(data.handles),
       };
       lastEmbassy = kept(lastEmbassy, next);
       return lastEmbassy;
@@ -573,6 +574,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     await load();
   };
   const changeCard = async (fields: Record<string, string | boolean>): Promise<void> => {
+    await load();
     if (!standing().coordinator) throw new Error("Only coordinators can change the city profile.");
     const change = changeOf(fields);
     if (!change) throw new Error("The city profile doesn’t meet the requirements. Check it and try again.");
@@ -594,15 +596,42 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     return { key: cid, code: `${cid}.${toHex(secret)}` };
   };
 
-  return {
-    sources: { embassy, quota: quota.source },
-    readQuota: quota.read,
-    readQuotaPerson: quota.readPerson,
-    setQuotaLimit: quota.setLimit,
-    resetQuota: quota.reset,
-    grantQuota: quota.grant,
-    revokeQuota: quota.revoke,
+  const commands = embassyCommands({
+    async readState() {
+      await load();
+      return {
+        embassy: embassy.getSnapshot(),
+        quota: quota.source.getSnapshot(),
+        now: ctx.clock.now(),
+      };
+    },
+    async readQuota() {
+      await load();
+      await quota.read();
+    },
+    async readQuotaPerson(did) {
+      await load();
+      await quota.readPerson(did);
+      return quota.source.getSnapshot().person;
+    },
+    async setQuotaLimit(meter, perPerson, perCity) {
+      await load();
+      await quota.setLimit(meter, perPerson, perCity);
+    },
+    async resetQuota(did) {
+      await load();
+      await quota.reset(did);
+    },
+    async grantQuota(input) {
+      await load();
+      await quota.grant(input);
+    },
+    async revokeQuota(grant) {
+      await load();
+      await quota.revoke(grant);
+    },
     async revokeGarden(did, reason) {
+      await load();
       if (!standing().coordinator) throw new Error("Only coordinators can take down a visitor’s garden.");
       const target = did.trim();
       if (!assignable(target)) throw new Error("This is not someone's identity.");
@@ -620,6 +649,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     },
 
     async invite() {
+      await load();
       const { did } = ctx.city.source.getSnapshot();
       const who = me();
       const now = ctx.clock.now();
@@ -631,6 +661,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       return keep(key, header, secret);
     },
     async codeOf(inv) {
+      await load();
       const key = inviteKeyOf(inv.id);
       if (key === undefined) return undefined;
       const saved = await ctx.data.read(SECRET_TYPE);
@@ -639,7 +670,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       if (secret !== undefined && inv.by === me() && SECRET_HEX.test(secret)) {
         return `${inv.id}.${toHex(fromHex(secret))}`;
       }
-      if (!inv.seat || inv.seat.state !== "open" || inv.revoked || !standing().coordinator) return undefined;
+      if (inv.seat?.state !== "open" || inv.revoked || !standing().coordinator) return undefined;
       const linkKey = seatLinkKey(inv.id);
       const savedLink = saved.find((item) => item.key === linkKey)?.value;
       if (
@@ -666,7 +697,8 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       await load();
       return `${linkCid}.${hex}`;
     },
-    async revoke(inv) {
+    async revokeInvite(inv) {
+      await load();
       if (inv.by !== me()) throw new Error("Only the person who created this invitation can revoke it.");
       const key = inviteKeyOf(inv.id);
       if (key === undefined || inv.revoked) return;
@@ -682,7 +714,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       await ctx.store.remove({ type: INVITE_TYPE, key, to: did });
       await load();
     },
-    admit: (join) => signed(admit(join.by)),
+    admit: (who) => signed(admit(who)),
 
     appoint: (who, kind, on) => signed(appoint(who, kind, on)),
     async vote(who, on, why = "") {
@@ -692,17 +724,25 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     remove: (who) => signed(remove(who)),
     resign: (kind) => signed(resign(kind)),
 
-    edit: (field, value) => changeCard({ [field]: value }),
-    setAdmit: (mode) => changeCard({ admit: mode }),
-    logo: (src) => changeCard({ logo: src }),
-    setOpen: (on) => changeCard({ listed: on }),
-    setClosed: (on) => changeCard({ closed: on }),
+    async setSite(fields) {
+      const patch: Record<string, string | boolean> = {};
+      if (fields.name !== undefined) patch.name = fields.name;
+      if (fields.tagline !== undefined) patch.tagline = fields.tagline;
+      if (fields.about !== undefined) patch.about = fields.about;
+      if (fields.logo !== undefined) patch.logo = fields.logo;
+      if (fields.admit !== undefined) patch.admit = fields.admit;
+      if (fields.open !== undefined) patch.listed = fields.open;
+      if (fields.closed !== undefined) patch.closed = fields.closed;
+      await changeCard(patch);
+    },
     async setKey(kind, value) {
+      await load();
       if (!standing().coordinator) throw new Error("Only coordinators can set up keys.");
       keysCell.set({ ...keysCell.getSnapshot(), [kind]: keyOf(await bridgeOf(kind).call("key", { key: value })) });
       void readConfig().catch(() => undefined);
     },
     async setAppKeys(platform, values) {
+      await load();
       if (!standing().coordinator) throw new Error("Only coordinators can set up keys.");
       const service = APPS[platform as keyof typeof APPS];
       const bridge = service ? ctx[service] : undefined;
@@ -714,6 +754,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       void readConfig().catch(() => undefined);
     },
     async setProviderCredentials(provider, values) {
+      await load();
       if (!standing().coordinator) throw new Error("Only coordinators can set up keys.");
       const bridge = ctx[CONFIG_SERVICE];
       if (bridge) {
@@ -739,6 +780,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       }
     },
     async probeProvider(provider) {
+      await load();
       if (!standing().coordinator) return;
       const bridge = ctx[CONFIG_SERVICE];
       if (bridge) {
@@ -759,6 +801,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       }
     },
     async setRoutes(input) {
+      await load();
       if (!standing().coordinator) throw new Error("Only coordinators can edit model routing");
       const bridge = ctx[CONFIG_SERVICE];
       if (!bridge) throw new Error("This host does not provide the unified configuration service");
@@ -777,6 +820,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       configCell.set(parseConfigState(got));
     },
     async saveCustomProvider(input) {
+      await load();
       if (!standing().coordinator) throw new Error("Only coordinators can configure custom endpoints");
       const bridge = ctx[CONFIG_SERVICE];
       if (!bridge) throw new Error("This host does not provide the unified configuration service");
@@ -790,6 +834,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       configCell.set(parseConfigState(got));
     },
     async removeCustomProvider(id) {
+      await load();
       if (!standing().coordinator) throw new Error("Only coordinators can remove custom endpoints");
       const bridge = ctx[CONFIG_SERVICE];
       if (!bridge) throw new Error("This host does not provide the unified configuration service");
@@ -797,6 +842,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       configCell.set(parseConfigState(got));
     },
     async setService(id, on) {
+      await load();
       if (!standing().coordinator) throw new Error("Only coordinators can turn this city’s services on or off.");
       const bridge = ctx[SWITCH_SERVICE];
       if (!bridge) throw new Error("This server doesn’t offer this service.");
@@ -807,6 +853,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       switchCell.set(switchesOf(got));
     },
     async probeKey(kind) {
+      await load();
       if (!standing().coordinator) return;
       const bridge = bridgeOf(kind);
       const prev = keysCell.getSnapshot();
@@ -819,9 +866,11 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       keysCell.set({ ...prev, [kind]: next });
     },
     async refreshSocialAccounts() {
+      await load();
       await readSocialAccounts();
     },
     async startSocialAuth(platform, returnTo) {
+      await load();
       if (!standing().coordinator) throw new Error("Only coordinators can manage city social accounts.");
       const bridge = ctx[SOCIAL_BRIDGES[platform]];
       if (!bridge) throw new Error("This server doesn’t offer this service.");
@@ -834,6 +883,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       };
     },
     async createSocialConnectLink(platform, origin) {
+      await load();
       if (!standing().coordinator) throw new Error("Only coordinators can manage city social accounts.");
       const bridge = ctx[SOCIAL_BRIDGES[platform]];
       if (!bridge) throw new Error("This server doesn’t offer this service.");
@@ -845,6 +895,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       };
     },
     async connectSocialAccount(platform, input) {
+      await load();
       if (!standing().coordinator) throw new Error("Only coordinators can manage city social accounts.");
       const bridge = ctx[SOCIAL_BRIDGES[platform]];
       if (!bridge) throw new Error("This server doesn’t offer this service.");
@@ -860,6 +911,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       await readSocialAccounts();
     },
     async disconnectSocialAccount(platform, account) {
+      await load();
       if (!standing().coordinator) throw new Error("Only coordinators can manage city social accounts.");
       const bridge = ctx[SOCIAL_BRIDGES[platform]];
       if (!bridge) throw new Error("This server doesn’t offer this service.");
@@ -877,6 +929,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       await Promise.all([readSocialAccounts(), load()]);
     },
     async setSocialGrant(input) {
+      await load();
       if (!standing().coordinator) throw new Error("Only coordinators can manage city social accounts.");
       const { did } = ctx.city.source.getSnapshot();
       if (!did) throw new Error("No city selected.");
@@ -884,6 +937,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       await load();
     },
     async saveSocialEntity(input) {
+      await load();
       if (!standing().coordinator) throw new Error("Only coordinators can manage city social accounts.");
       const { did } = ctx.city.source.getSnapshot();
       if (!did) throw new Error("No city selected.");
@@ -917,6 +971,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       return key;
     },
     async removeSocialEntity(key) {
+      await load();
       if (!standing().coordinator) throw new Error("Only coordinators can manage city social accounts.");
       const { did } = ctx.city.source.getSnapshot();
       if (!did) throw new Error("No city selected.");
@@ -930,21 +985,10 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       });
       await load();
     },
+  });
 
-    decline: async () => {
-      throw missing("record for declining a join (specs/city.md): a join waits until it is admitted");
-    },
-    object: async () => {
-      throw missing("record for objecting to a proposal");
-    },
-    rename: async () => {
-      throw missing("record for a coordinator to name a resident");
-    },
-    visa: async () => {
-      throw missing("visa code: residency is on the city's chain, read by anyone who holds it");
-    },
-    rekey: async () => {
-      throw missing("record for moving a resident to a new identity");
-    },
+  return {
+    sources: { embassy, quota: quota.source },
+    commands,
   };
 }

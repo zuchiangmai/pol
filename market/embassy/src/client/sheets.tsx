@@ -15,13 +15,13 @@ import type {
   SocialGrantRole,
   SocialPlatform,
 } from "../model.ts";
+import { peopleOf, personOf } from "../people.ts";
+import { APPROVE_DAYS, isSteward, linkLive, motionsOf, need, REASON_MAX, stewardsOf } from "../polis.ts";
 import { CustomProviderSheet, ProviderKeySheet, RouteSheet } from "./config-hub.tsx";
-import type { EmbassyProps, Names, T } from "./face.ts";
-import { peopleOf, personOf } from "./lib/people.ts";
-import { APPROVE_DAYS, FOREVER, isSteward, linkLive, motionsOf, need, REASON_MAX, stewardsOf } from "./lib/polis.ts";
 import { APP_KEYS, acct, CITY_SVC, Face, KEYS, motionTitle, roles, SOCIAL_NAMES, SOCIAL_ORDER, viaLine } from "./parts.tsx";
 import { QuotaGrantSheet, QuotaLimitSheet } from "./quota.tsx";
 import { freeAccounts } from "./social.tsx";
+import type { EmbassyProps, Names, T } from "./types.ts";
 
 export type Open =
   | { readonly kind: "invite" }
@@ -213,7 +213,7 @@ export function Facts({
   readonly c: EmbassyCity;
   readonly who: string;
 }): ReactNode {
-  const p = personOf(c, who);
+  const p = personOf(c, who, Date.now());
   if (!p) return null;
   return (
     <dl className="em-facts">
@@ -618,7 +618,7 @@ function PickSheet(
           : s.for === "inviter"
             ? !c.inviters.has(who) && !isSteward(c, who)
             : who !== s.join?.by;
-    const all = peopleOf(c);
+    const all = peopleOf(c, Date.now());
     return [...c.members]
       .filter((who) => who !== me)
       .map((who) => ({ who, name: names.of(who), p: all.get(who) ?? null, ok: allowed(who) }))
@@ -678,7 +678,7 @@ const WARN = (t: T): string =>
 
 function NominateSheet(s: SheetProps & { readonly who: string }): ReactNode {
   const { t, close, c, names, who, props } = s;
-  const p = personOf(c, who);
+  const p = personOf(c, who, Date.now());
   const alone = need(stewardsOf(c).length) <= 1;
   const { busy, err, yes } = useYes(close);
   return (
@@ -715,7 +715,7 @@ const approve = (props: EmbassyProps, c: EmbassyCity, me: string, id: string): P
 function RemoveSheet(s: SheetProps & { readonly who: string }): ReactNode {
   const { t, close, c, names, who, me, props } = s;
   const self = who === me;
-  const open = motionsOf(c).find((m) => m.kind === "coord" && m.who === who && !m.on);
+  const open = motionsOf(c, Date.now()).find((m) => m.kind === "coord" && m.who === who && !m.on);
   const immediate = self || need(stewardsOf(c).length) <= 1;
   const { busy, err, yes } = useYes(close);
   const title = self
@@ -755,7 +755,7 @@ function RemoveSheet(s: SheetProps & { readonly who: string }): ReactNode {
 function RemoveResidentSheet(s: SheetProps & { readonly who: string }): ReactNode {
   const { t, close, c, names, who, me, props } = s;
   const name = names.of(who);
-  const open = motionsOf(c).find((m) => m.kind === "remove" && m.who === who);
+  const open = motionsOf(c, Date.now()).find((m) => m.kind === "remove" && m.who === who);
   const n = stewardsOf(c).filter((d) => d !== who).length;
   const immediate = !open && need(n) <= 1;
   const { busy, err, yes } = useYes(close);

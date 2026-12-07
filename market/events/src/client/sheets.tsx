@@ -1,12 +1,12 @@
 import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { SHORT_ID, shortlist, twins } from "../guests.ts";
 import { type CoverChoice, CREW_MAX, type Ev, GUESTS_MAX, MODS_MAX } from "../model.ts";
 import { eventKeyOf, venueQrOf } from "../select.ts";
 import { COPY, OUT } from "./icons.tsx";
 import { cityOf, coverOf, type Dump, errorText, evSlug, type Kit, residents } from "./kit.ts";
 import { hueOf, MOTIF_NAMES, MOTIFS, mapLinks, matchNames, motifOf, pickable, TINT_NAMES, TINTS } from "./lib/ev.ts";
-import { SHORT_ID, shortlist, twins } from "./lib/people.ts";
 import { snapOfKit } from "./manage/ui.tsx";
 import { Mark } from "./parts.tsx";
 
@@ -262,7 +262,7 @@ function CoverSheet({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
   useEffect(() => {
     void e.id;
     let gone = false;
-    k.a.covers(evRef.current).then(
+    k.a.covers(evRef.current.id).then(
       (list) => {
         if (!gone) setPics(list);
       },
@@ -274,8 +274,8 @@ function CoverSheet({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
   }, [e.id, k.a.covers]);
   const pick = (got: CoverPick): void => {
     const run = async (): Promise<void> => {
-      if (got.file) await k.a.uploadCover(e, await k.a.picture(got.file));
-      else if (got.id !== e.cover) await k.a.edit(e, { cover: got.id });
+      if (got.file) await k.a.uploadCover(e.id, await k.a.picture(got.file));
+      else if (got.id !== e.cover) await k.a.edit(e.id, { cover: got.id });
     };
     run().catch((x: unknown) => k.toast((x as Error).message, true));
   };
@@ -368,7 +368,7 @@ function EventStyle({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
       ...(got.tint && got.tint !== e.tint ? { tint: got.tint } : {}),
       ...(got.motif !== motifOf(e) ? { motif: got.motif } : {}),
     };
-    if (Object.keys(body).length) k.a.edit(e, body).catch((x: unknown) => k.toast((x as Error).message, true));
+    if (Object.keys(body).length) k.a.edit(e.id, body).catch((x: unknown) => k.toast((x as Error).message, true));
   };
   return <StylePicker k={k} close={close} cur={{ tint: e.tint, motif: motifOf(e), h: hueOf(e) }} cover={!!coverOf(e)} pick={pick} />;
 }
@@ -483,7 +483,7 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
     const x = k.a.latest(id) ?? e;
     const list = listOf(x);
     try {
-      await k.a.edit(x, { [which]: list.includes(who) ? list.filter((y) => y !== who) : [...list, who] });
+      await k.a.edit(x.id, { [which]: list.includes(who) ? list.filter((y) => y !== who) : [...list, who] });
     } catch (err) {
       k.toast((err as Error).message, true);
     }
@@ -495,7 +495,7 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
     if (!found.length && !miss.length) return;
     setAdding(true);
     try {
-      if (found.length) await k.a.edit(x, { guests: [...list, ...found] });
+      if (found.length) await k.a.edit(x.id, { guests: [...list, ...found] });
       setNames("");
       setRes({ add: found.length, miss });
     } catch (err) {
@@ -621,7 +621,7 @@ function SpeakerSheet({ k, close, e: e0, i }: Props & { readonly e: Ev; readonly
     }
     const { by: _, ...rest } = x;
     try {
-      await k.a.edit(e, { agenda: e.agenda.map((y, j) => (j === i ? { ...rest, ...patch } : y)) });
+      await k.a.edit(e.id, { agenda: e.agenda.map((y, j) => (j === i ? { ...rest, ...patch } : y)) });
       close();
     } catch (err) {
       k.toast((err as Error).message, true);

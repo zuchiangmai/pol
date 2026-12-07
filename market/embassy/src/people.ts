@@ -1,4 +1,4 @@
-import type { EmbassyCity, EmbassyRecord } from "../../model.ts";
+import type { EmbassyCity, EmbassyRecord } from "./model.ts";
 import { isSteward, linkLive } from "./polis.ts";
 
 export const DAY = 864e5;
@@ -98,15 +98,16 @@ interface Person extends Resident {
   readonly brought: number;
 }
 
-export function peopleOf(c: EmbassyCity, now = Date.now()): Map<string, Person> {
+export function peopleOf(c: EmbassyCity, now: number): Map<string, Person> {
   const tree = lineage(c);
   return new Map(
     residents(c).map((p) => [p.id, { ...p, days: Math.max(0, Math.floor((now - p.at) / DAY)), brought: branchSize(tree, p.id) }]),
   );
 }
-export const personOf = (c: EmbassyCity, who: string, now = Date.now()): Person | null => peopleOf(c, now).get(who) ?? null;
 
-export function pipeline(c: EmbassyCity, now = Date.now()) {
+export const personOf = (c: EmbassyCity, who: string, now: number): Person | null => peopleOf(c, now).get(who) ?? null;
+
+export function pipeline(c: EmbassyCity, now: number) {
   const review = c.pending
     .map((j) => ({ kind: "join" as const, source: "join", id: j.id, who: j.by, at: j.at, j }))
     .sort((a, b) => a.at - b.at);

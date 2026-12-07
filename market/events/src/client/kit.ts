@@ -5,17 +5,24 @@ import { defineStore } from "@pol/ui/helpers";
 import { useMemo, useState } from "react";
 import type {
   ActionError,
+  ActionOutcome,
+  BatchGuestsOutcome,
   CapabilityId,
+  CoverChoice,
   Created,
+  DecideInput,
   Ev,
   EvCity,
   EventsFormsSnap,
-  EventsModel,
   EventsPlace,
   EventsSnap,
+  EvFields,
+  GuestsInput,
   Picture,
   PictureRef,
+  SaveRulesInput,
   Seen,
+  SetCapabilityInput,
   SubmitEventFormOptions,
 } from "../model.ts";
 import { inCity, isHost, listed } from "./lib/ev.ts";
@@ -140,9 +147,45 @@ export interface EventsDevice {
   latest(id: string): Ev | undefined;
 }
 
-export interface EventsActions extends Omit<EventsModel, "sources" | "tile" | "create" | "copy" | "submitForm"> {
-  create(fields: Parameters<EventsModel["create"]>[0], file?: File | null, capabilities?: readonly CapabilityId[]): Promise<Created>;
-  copy(e: Ev, fields: Parameters<EventsModel["copy"]>[1], file?: File | null, capabilities?: readonly CapabilityId[]): Promise<Created>;
+export interface CheckHowUi {
+  readonly ticketCode?: string;
+  readonly ok?: boolean;
+  readonly add?: boolean;
+}
+
+export interface EventsActions {
+  setPref(key: string, value: string): Promise<void>;
+  look(eventId: string): Promise<void>;
+  create(fields: EvFields, file?: File | null, capabilities?: readonly CapabilityId[]): Promise<Created>;
+  copy(eventId: string, fields: EvFields, file?: File | null, capabilities?: readonly CapabilityId[]): Promise<Created>;
+  edit(eventId: string, patch: EvFields): Promise<void>;
+  state(eventId: string, to: "upcoming" | "live" | "ended" | "cancelled" | "removed"): Promise<void>;
+  setHosts(eventId: string, hosts: readonly string[]): Promise<void>;
+  pickSeason(eventId: string, season: string): Promise<void>;
+  hostNow(eventId: string): Promise<boolean>;
+  join(eventId: string): Promise<void>;
+  leave(eventId: string): Promise<void>;
+  decide(input: DecideInput): Promise<BatchGuestsOutcome>;
+  checkIn(eventId: string, who: string, how?: CheckHowUi): Promise<void>;
+  selfCheckIn(eventId: string, code: string): Promise<void>;
+  checkInMany(input: GuestsInput): Promise<BatchGuestsOutcome>;
+  undoCheck(eventId: string, who: string): Promise<void>;
+  uncheck(eventId: string, who: string): Promise<void>;
+  uncheckMany(input: GuestsInput): Promise<BatchGuestsOutcome>;
+  ticket(eventId: string): Promise<string>;
+  readTicket(
+    eventId: string,
+    code: string,
+  ): Promise<{ readonly valid: boolean; readonly who: string; readonly why: string; readonly code: string }>;
+  uploadCover(eventId: string | null, picture: Picture): Promise<string>;
+  covers(eventId: string): Promise<readonly CoverChoice[]>;
+  linkCard(url: string): Promise<{ readonly title: string; readonly image: string; readonly site: string }>;
+  places(q: string, lang: string): Promise<readonly { readonly label: string; readonly place: string }[]>;
+  importFrom(source: "sola" | "luma", url: string): Promise<readonly string[]>;
+  setCapability(input: SetCapabilityInput): Promise<ActionOutcome>;
+  saveRules(input: SaveRulesInput): Promise<ActionOutcome>;
+  keepDraft(key: string, text: string): Promise<void>;
+  draft(key: string): Promise<string>;
   submitForm(options: SubmitEventFormOptions): Promise<{ readonly id: string; readonly key: string }>;
 }
 

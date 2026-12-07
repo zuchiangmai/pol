@@ -13,8 +13,8 @@ import {
   useState,
 } from "react";
 import type { EmbassyCity, EmbassyMotion, LogEntry, SocialPlatform } from "../model.ts";
-import type { Names, T } from "./face.ts";
-import type { Resident } from "./lib/people.ts";
+import type { Resident } from "../people.ts";
+import type { Names, T } from "./types.ts";
 
 function Contents({ children }: { readonly children: ReactNode }): ReactNode {
   return <span style={{ display: "contents" }}>{children}</span>;

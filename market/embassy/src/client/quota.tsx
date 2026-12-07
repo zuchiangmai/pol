@@ -1,10 +1,55 @@
 import { fmt } from "@pol/ui/helpers";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import type { EmbassyQuota, QuotaGrant, QuotaMeter, QuotaPerson, QuotaPersonRow } from "../quota.ts";
-import type { Desk, EmbassyProps, Names, T } from "./face.ts";
-import { amountIn, nativeOf, shownIn, unitWord } from "./lib/quota.ts";
+import { type EmbassyQuota, nativeOf, type QuotaGrant, type QuotaMeter, type QuotaPerson, type QuotaPersonRow, shownIn } from "../quota.ts";
 import { acct, Face, Head, Ico, SOCIAL_NAMES } from "./parts.tsx";
+import type { Desk, EmbassyProps, Names, T } from "./types.ts";
+
+function unitWord(t: T, unit: string): string {
+  switch (unit) {
+    case "tokens":
+      return t("tokens", { $ctx: "Quota unit: tokens of an AI model" });
+    case "seconds":
+      return t("minutes", { $ctx: "Quota unit: minutes of audio" });
+    case "images":
+      return t("images", { $ctx: "Quota unit: generated pictures" });
+    case "posts":
+      return t("posts", { $ctx: "Quota unit: posts to a social platform" });
+    case "shots":
+      return t("screenshots", { $ctx: "Quota unit: screenshots of web pages" });
+    case "calls":
+      return t("calls", { $ctx: "Quota unit: calls to a service" });
+    case "bytes":
+      return "MB";
+    case "usd-micros":
+      return t("US dollars", { $ctx: "Quota unit: money, in US dollars" });
+    default:
+      return unit;
+  }
+}
+
+function amountIn(t: T, n: number, unit: string): string {
+  switch (unit) {
+    case "tokens":
+      return t("{n} tokens", { n: fmt.number(n, { notation: "compact", maximumFractionDigits: 1 }) });
+    case "seconds":
+      return t("{n} min", { n: fmt.number(n / 60, { maximumFractionDigits: 1 }), $ctx: "Quota amount: minutes of audio" });
+    case "images":
+      return t("{n, plural, one {# image} other {# images}}", { n });
+    case "posts":
+      return t("{n, plural, one {# post} other {# posts}}", { n });
+    case "shots":
+      return t("{n, plural, one {# screenshot} other {# screenshots}}", { n });
+    case "calls":
+      return t("{n, plural, one {# call} other {# calls}}", { n });
+    case "bytes":
+      return n === 0 ? fmt.number(0, { style: "unit", unit: "megabyte", unitDisplay: "short" }) : fmt.bytes(n);
+    case "usd-micros":
+      return fmt.number(n / 1_000_000, { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol" });
+    default:
+      return `${fmt.number(n)} ${unit}`;
+  }
+}
 
 const SHADES = 6;
 const FILTERS = ["all", "full", "granted", "visitors"] as const;

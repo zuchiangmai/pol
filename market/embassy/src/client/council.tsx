@@ -1,10 +1,10 @@
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useMemo } from "react";
 import type { EmbassyCity } from "../model.ts";
-import { type Desk, personSegment, type T } from "./face.ts";
-import { APPROVE_DAYS, motionsOf, need, stewardsOf } from "./lib/polis.ts";
+import { APPROVE_DAYS, motionsOf, need, stewardsOf } from "../polis.ts";
 import { Card, daysLeft, Face, Head, Ico, logText, motionTitle, when } from "./parts.tsx";
 import { Facts } from "./sheets.tsx";
+import { type Desk, personSegment, type T } from "./types.ts";
 import { undecided } from "./work.tsx";
 
 const SEP = " · ";
@@ -140,7 +140,7 @@ export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
 export function Coords({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, names, base, me, open, closed } = desk;
   const all = stewardsOf(c);
-  const motions = motionsOf(c);
+  const motions = motionsOf(c, Date.now());
   const since = (who: string) => (c.coordLog.get(who) ?? []).filter((x) => x.on).pop();
   return (
     <>

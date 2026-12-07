@@ -219,10 +219,11 @@ test("what waits for the kernel or has no service says so, and signs nothing", a
   device.seed(HOST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body("读书会") });
   const api = await modelOn(device);
   const e = one(api, `${HOST}~k1`);
-  await expect(api.checkIn(e, GUEST, { ticket: {} })).rejects.toThrow("This isn’t a ticket, or the ticket has been altered.");
+  await expect(api.checkIn(e, GUEST, { ticketCode: "not-a-ticket" })).rejects.toThrow(
+    "This isn’t a ticket, or the ticket has been altered.",
+  );
   expect(device.records("ev/seen")).toHaveLength(0);
   await expect(api.importFrom("luma", "https://lu.ma/x")).rejects.toThrow("Luma is not carried");
-  await expect(api.pushTo(e, ["did:zu:other"])).rejects.toThrow("cities do not talk to one another yet");
   expect(device.records("ev/event")).toHaveLength(1);
   expect(e.cover).toBe("");
 });

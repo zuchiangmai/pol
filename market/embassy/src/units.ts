@@ -139,6 +139,7 @@ interface EmbassySlice {
   readonly socialEntities: readonly EmbassySocialEntity[];
   readonly seats: readonly Seat[];
   readonly visitors: readonly EmbassyVisitor[];
+  readonly handles: ReadonlyMap<string, string>;
 }
 
 interface Switched {
@@ -674,6 +675,7 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
         socialEntities,
         seats,
         visitors,
+        handles,
       };
     },
   };

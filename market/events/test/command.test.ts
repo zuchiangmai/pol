@@ -9,12 +9,12 @@ import {
   type BatchGuestsOutcome,
   type Ev,
   type EventKey,
-  type EventsModel,
   type EventsSnap,
   type Person,
   WHY_MAX,
 } from "../src/model.ts";
 import { attendanceOf, manageOf, venueQrOf } from "../src/select.ts";
+import type { EventsDriver } from "./cmd-driver.ts";
 import { modelOn, one, snapOf } from "./drive.ts";
 import * as data from "./screens/data.ts";
 
@@ -36,7 +36,7 @@ const NOW = Date.UTC(2026, 10, 18, 12, 0);
 const ID = `${HOST}~k1`;
 const KEY: EventKey = { city: CITY, event: ID };
 
-async function setup(options: { offline?: boolean; extra?: object } = {}): Promise<{ device: TestDevice; api: EventsModel }> {
+async function setup(options: { offline?: boolean; extra?: object } = {}): Promise<{ device: TestDevice; api: EventsDriver }> {
   const device = start(events, {
     me: HOST,
     residents: [HOST, COHOST, WAITS, LATE, IN, HERE, NOPE, CREW, CURATOR, COORD],
@@ -90,7 +90,7 @@ async function setup(options: { offline?: boolean; extra?: object } = {}): Promi
   return { device, api };
 }
 
-const statuses = (api: EventsModel): Record<string, string> =>
+const statuses = (api: EventsDriver): Record<string, string> =>
   Object.fromEntries([...one(api, ID).people.values()].map((p) => [p.who, p.status]));
 
 const codes = (out: BatchGuestsOutcome): [string, string][] => out.items.map((x) => [x.who, x.status === "ok" ? "ok" : x.error.code]);
@@ -166,7 +166,7 @@ describe("batches answer person by person", () => {
 
   test("approving takes no uncheck", async () => {
     const { device, api } = await setup();
-    const raw = api.decide as (input: object) => ReturnType<EventsModel["decide"]>;
+    const raw = api.decide as (input: object) => ReturnType<EventsDriver["decide"]>;
     const before = device.records("ev/seen").length;
     const out = await raw({ key: KEY, whos: [HERE], decision: "approve", uncheck: true });
     expect(codes(out)).toEqual([[HERE, "invalid"]]);
@@ -550,7 +550,7 @@ function snapWith(e: Ev): EventsSnap {
 describe("batch guards", () => {
   test("approving with a reason is refused as a whole, and nothing is written", async () => {
     const { device, api } = await setup();
-    const raw = api.decide as (input: object) => ReturnType<EventsModel["decide"]>;
+    const raw = api.decide as (input: object) => ReturnType<EventsDriver["decide"]>;
     const before = device.records("ev/ok").length;
     const out = await raw({ key: KEY, whos: [WAITS], decision: "approve", reason: "欢迎" });
     expect(out.items).toEqual([

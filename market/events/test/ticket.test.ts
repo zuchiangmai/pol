@@ -2,7 +2,8 @@ import { start, type TestDevice } from "@pol/app-kit/testing";
 import { TICKET_CODE } from "@pol/app-kit/ticket";
 import { expect, test } from "vitest";
 import * as events from "../src/index.ts";
-import type { Ev, EventsModel } from "../src/model.ts";
+import type { Ev } from "../src/model.ts";
+import type { EventsDriver } from "./cmd-driver.ts";
 import { modelOn, one as only } from "./drive.ts";
 
 const CITY = "did:zu:city";
@@ -13,7 +14,7 @@ const NOW = Date.UTC(2026, 10, 18, 12, 0);
 const at = (day: number, hour: number): number => Date.UTC(2026, 10, day, hour, 0);
 const body = (title: string) => ({ title, start: at(20, 19), end: at(20, 21), place: "天台", about: "" });
 
-async function door(): Promise<{ device: TestDevice; api: EventsModel; one: (key: string) => Ev }> {
+async function door(): Promise<{ device: TestDevice; api: EventsDriver; one: (key: string) => Ev }> {
   const device = start(events, { me: GUEST, residents: [HOST, GUEST, OTHER], now: NOW });
   device.office("coordinator", [HOST]);
   device.seed(HOST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body("读书会") });
@@ -33,8 +34,8 @@ test("a ticket the guest shows is read by the host and checks them in as a scan,
   device.as(HOST, ["coordinator"]);
   device.tick(20_000);
   const read = await api.readTicket(one("k1"), code);
-  expect(read).toMatchObject({ who: GUEST, why: "" });
-  expect(await api.checkIn(one("k1"), read.who, { ticket: read.ticket })).toBe(true);
+  expect(read).toMatchObject({ valid: true, who: GUEST, why: "", code });
+  await api.checkIn(one("k1"), read.who, { ticketCode: read.code });
   const seen = device.records("ev/seen");
   expect(seen.map((r) => [r.header.by, r.header.key, r.body])).toEqual([
     [HOST, `k1~${GUEST}`, { who: GUEST, event: `${HOST}~k1`, how: "scan" }],
@@ -47,8 +48,8 @@ test("another event's ticket does not count, read or handed to checkIn", async (
   const code = await api.ticket(one("k1"));
   device.as(HOST, ["coordinator"]);
   const read = await api.readTicket(one("k2"), code);
-  expect(read).toMatchObject({ who: GUEST, why: "event" });
-  await expect(api.checkIn(one("k2"), GUEST, { ticket: read.ticket })).rejects.toThrow("This ticket is for a different event.");
+  expect(read).toMatchObject({ valid: false, who: GUEST, why: "event" });
+  await expect(api.checkIn(one("k2"), GUEST, { ticketCode: code })).rejects.toThrow("This ticket is for a different event.");
   expect(device.records("ev/seen")).toHaveLength(0);
 });
 
@@ -60,7 +61,7 @@ test("a ticket older than a minute is stale: checkIn says so and signs nothing, 
   expect(read.why).toBe("");
   device.tick(61_000);
   expect((await api.readTicket(one("k1"), code)).why).toBe("old");
-  const err = await api.checkIn(one("k1"), GUEST, { ticket: read.ticket }).catch((x: unknown) => x);
+  const err = await api.checkIn(one("k1"), GUEST, { ticketCode: code }).catch((x: unknown) => x);
   expect(err).toBeInstanceOf(Error);
   expect((err as { stale?: boolean }).stale).toBe(true);
   expect(device.records("ev/seen")).toHaveLength(0);
@@ -73,11 +74,13 @@ test("someone else's ticket does not check this person in", async () => {
   const code = await api.ticket(one("k1"));
   device.as(HOST, ["coordinator"]);
   const read = await api.readTicket(one("k1"), code);
-  const err = await api.checkIn(one("k1"), OTHER, { ticket: read.ticket }).catch((x: unknown) => x);
+  const err = await api.checkIn(one("k1"), OTHER, { ticketCode: read.code }).catch((x: unknown) => x);
   expect((err as Error).message).toBe("The ticket doesn’t match the person showing it.");
   expect((err as { stale?: boolean }).stale).toBeUndefined();
-  const posed = { ...(read.ticket as object), who: OTHER };
-  await expect(api.checkIn(one("k1"), OTHER, { ticket: posed })).rejects.toThrow("The ticket doesn’t match the person showing it.");
+  const tampered = `${code.slice(0, -4)}AAAA`;
+  await expect(api.checkIn(one("k1"), OTHER, { ticketCode: tampered })).rejects.toThrow(
+    "This isn’t a ticket, or the ticket has been altered.",
+  );
   expect(device.records("ev/seen")).toHaveLength(0);
 });
 

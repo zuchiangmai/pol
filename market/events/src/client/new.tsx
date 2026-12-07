@@ -16,6 +16,7 @@ import { TagInput } from "@pol/ui-kit/tag-input";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { AlignLeft, Hash, Landmark } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { buildDraftSpaceSlots, effectiveSpaceEnd, findSpaceConflict, matchCitySpace } from "../helpers.ts";
 import {
   type CheckinMode,
   type Created,
@@ -65,7 +66,6 @@ import {
   weekOn,
   zoned,
 } from "./lib/ev.ts";
-import { buildDraftSpaceSlots, effectiveSpaceEnd, findSpaceConflict, matchCitySpace } from "./lib/space.ts";
 import { Options, type Opts } from "./options.tsx";
 
 const SCOPE_KEYS: readonly Scope[] = ["public", "polis", "link"];
@@ -413,7 +413,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
         });
       };
       if (activeDates.length <= 1) {
-        made.push(like ? await a.copy(like, baseBody, file, switchOn) : await a.create(baseBody, file, switchOn));
+        made.push(like ? await a.copy(like.id, baseBody, file, switchOn) : await a.create(baseBody, file, switchOn));
         await saveVetting(made[0]?.id ?? "");
         arrive();
         return;
@@ -436,7 +436,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
           ...(uploadedCover ? { cover: uploadedCover } : {}),
           ...(occAgenda.length > 0 ? { agenda: occAgenda } : {}),
         };
-        made.push(like && made.length === 0 ? await a.copy(like, occBody, null, switchOn) : await a.create(occBody, null, switchOn));
+        made.push(like && made.length === 0 ? await a.copy(like.id, occBody, null, switchOn) : await a.create(occBody, null, switchOn));
       }
       await saveVetting(made[0]?.id ?? "");
       arrive();

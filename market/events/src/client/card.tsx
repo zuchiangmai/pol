@@ -2,10 +2,10 @@ import type { EntryProps, Source } from "@pol/ui";
 import { DeskCard, DeskCardLead, DeskHead, DeskMore } from "@pol/ui-kit/desk-card";
 import type { WidgetOption } from "@pol/ui-widgets/model";
 import { type ReactNode, useMemo } from "react";
+import { eventsIn, seasonsOf } from "../helpers.ts";
 import type { Ev, EvCity, EventsSnap } from "../model.ts";
 import { coverOf, evSlug } from "./kit.ts";
-import { clock, dayLabel, inCity, isHost, over, phase, tally, wall, wallFmt, weekday } from "./lib/ev.ts";
-import { eventsIn, seasonSpan, seasonsOf } from "./lib/season.ts";
+import { clock, dayLabel, inCity, isHost, over, phase, seasonSpan, tally, wall, wallFmt, weekday } from "./lib/ev.ts";
 import "./card.css";
 
 export interface EventsCardFace {

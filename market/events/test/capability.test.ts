@@ -2,8 +2,9 @@ import { CAPABILITY_IDS } from "@pol/app-kit";
 import { start, type TestDevice } from "@pol/app-kit/testing";
 import { describe, expect, test } from "vitest";
 import * as events from "../src/index.ts";
-import type { Ev, EventKey, EventsModel, SetCapabilityInput } from "../src/model.ts";
+import type { Ev, EventKey, SetCapabilityInput } from "../src/model.ts";
 import { eventPhase, eventRole, publicEventOf, slotOwnerOf, spaceStatusOf } from "../src/select.ts";
+import type { EventsDriver } from "./cmd-driver.ts";
 import { modelOn, one, snapOf } from "./drive.ts";
 
 const CITY = "did:zu:city";
@@ -28,7 +29,7 @@ const body = (extra: object = {}) => ({
   ...extra,
 });
 
-async function setup(options: { offline?: boolean; extra?: object } = {}): Promise<{ device: TestDevice; api: EventsModel }> {
+async function setup(options: { offline?: boolean; extra?: object } = {}): Promise<{ device: TestDevice; api: EventsDriver }> {
   const device = start(events, {
     me: HOST,
     residents: [HOST, COHOST, GUEST, OTHER, CREW, CURATOR, COORD],
@@ -43,7 +44,7 @@ async function setup(options: { offline?: boolean; extra?: object } = {}): Promi
   return { device, api };
 }
 
-const set = (api: EventsModel, capability: SetCapabilityInput["capability"], enabled: boolean, key: EventKey = KEY) =>
+const set = (api: EventsDriver, capability: SetCapabilityInput["capability"], enabled: boolean, key: EventKey = KEY) =>
   api.setCapability({ key, capability, enabled });
 
 describe("setCapability", () => {
@@ -115,7 +116,7 @@ describe("setCapability", () => {
 
   test("unknown ids, wrong kinds of value, unknown events and another city's key are refused at the boundary", async () => {
     const { device, api } = await setup();
-    const raw = api.setCapability as (input: object) => ReturnType<EventsModel["setCapability"]>;
+    const raw = api.setCapability as (input: object) => ReturnType<EventsDriver["setCapability"]>;
     for (const gone of ["poap", "archive", "zutalk", "sola", "echo", "post", "podcast"])
       expect(await raw({ key: KEY, capability: gone, enabled: true })).toMatchObject({
         ok: false,
@@ -328,12 +329,12 @@ describe("what a failed write reports", () => {
     };
     const out = await api.saveRules({ key: KEY, patch: { approve: true } });
     store.write = write;
-    expect(out).toEqual({ ok: false, error: { code: "unavailable", retryable: true, messageKey: "Something went wrong here." } });
+    expect(out).toMatchObject({ ok: false, error: { code: "unavailable", retryable: true, messageKey: "Something went wrong here." } });
   });
 
   test("a switch handed nothing, or not an object, is refused as invalid instead of throwing", async () => {
     const { device, api } = await setup();
-    const raw = api.setCapability as (input: unknown) => ReturnType<EventsModel["setCapability"]>;
+    const raw = api.setCapability as (input: unknown) => ReturnType<EventsDriver["setCapability"]>;
     for (const input of [null, undefined, "poap", 7]) {
       expect(await raw(input)).toMatchObject({ ok: false, error: { code: "invalid", field: "key", retryable: false } });
     }

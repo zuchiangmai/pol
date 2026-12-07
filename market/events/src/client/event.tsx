@@ -66,8 +66,8 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
           ...seen.k,
           a: {
             ...seen.k.a,
-            join: async (x: Ev) => {
-              if (!(await k.a.hostNow(x))) await k.a.join(x);
+            join: async (eventId: string) => {
+              if (!(await k.a.hostNow(eventId))) await k.a.join(eventId);
             },
           },
         },

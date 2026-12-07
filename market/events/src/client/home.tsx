@@ -5,11 +5,11 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import { ianaOf, offsetText, zoneSuffix } from "@pol/ui-kit/zone-picker";
 import { Search } from "lucide-react";
 import { type MouseEvent, type ReactNode, useMemo, useState } from "react";
+import { groupOf, zoneOf } from "../helpers.ts";
 import type { Ev } from "../model.ts";
 import { Drawer, PEEK } from "./drawer.tsx";
 import { NEXT, PIN, Raw } from "./icons.tsx";
 import { coverOf, evSlug, type Kit, type T } from "./kit.ts";
-import { groupOf, zoneOf } from "./lib/calendar.ts";
 import {
   clock,
   dayLabel,

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { cell } from "@pol/app-kit";
+import { cell, recordCodeMap } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
@@ -13,6 +13,7 @@ import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import type { EventsFace } from "../src/client/kit.ts";
+import { eventsCommands } from "../src/commands.ts";
 import type { Ev, EventsModel, EventsSnap } from "../src/model.ts";
 import { takesNoRoom } from "./face.tsx";
 import * as data from "./screens/data.ts";
@@ -58,28 +59,31 @@ function modelOf(over: Partial<EventsSnap> = {}): EventsModel {
   const no = async (): Promise<never> => {
     throw new Error("仅发起人可执行此操作");
   };
-  return {
-    sources: { events: cell(snap) },
-    tile: cell({}),
-    inRange: async () => [],
+  const eventsCell = cell(snap);
+  const commands = eventsCommands({
+    readState: async () => {
+      const cur = eventsCell.getSnapshot();
+      return { snap: cur, now: data.AT, codes: recordCodeMap(cur.world.keys()) };
+    },
+    queryRange: async () => [],
+    handles: async () => new Map(),
     setPref: async () => {},
     look: async () => {},
     create: no,
     copy: no,
     edit: no,
     pickSeason: no,
-    state: no,
+    setState: no,
     setHosts: no,
-    hostNow: async () => false,
+    refreshHost: async () => ({ isHost: false }),
     join: async () => {
       throw new Error("Choose an end time after the start time.");
     },
     leave: no,
     decide: no,
-    checkIn: no,
-    selfCheckIn: no,
-    checkInMany: no,
-    undoCheck: no,
+    checkin: no,
+    selfCheckin: no,
+    checkinMany: no,
     uncheck: no,
     uncheckMany: no,
     ticket: no,
@@ -89,11 +93,18 @@ function modelOf(over: Partial<EventsSnap> = {}): EventsModel {
     linkCard: no,
     places: async () => [],
     importFrom: no,
-    pushTo: no,
     setCapability: no,
     saveRules: no,
     keepDraft: async () => {},
     draft: async () => "",
+    submitForm: no,
+  });
+  return {
+    sources: { events: eventsCell },
+    tile: cell({}),
+    commands,
+    create: no,
+    setCapability: no,
   };
 }
 
@@ -129,7 +140,7 @@ test("the plugin comes up with the app's model, draws 活动 in main, says a ref
   frame.open("events");
   await vi.waitFor(() => expect((box.querySelector('input[type="search"]') as HTMLInputElement)?.value).toBe("茶会"));
   const tea = face.latest(data.TEA) as Ev;
-  await expect(face.join(tea)).rejects.toThrow("Choose an end time after the start time.");
+  await expect(face.join(tea.id)).rejects.toThrow("Choose an end time after the start time.");
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".ev-app")).toBeNull());
