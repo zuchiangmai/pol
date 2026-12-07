@@ -2,7 +2,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { claimCode, SEAT_ASSIGN_TYPE, SEAT_CLAIM_TYPE, SEAT_RELEASE_TYPE, seatInviteKey, seatKey, seatLock } from "@pol/app-kit";
+import {
+  claimCode,
+  SEAT_ASSIGN_TYPE,
+  SEAT_CLAIM_TYPE,
+  SEAT_RELEASE_TYPE,
+  seatInviteKey,
+  seatKey,
+  seatLinkKey,
+  seatLock,
+} from "@pol/app-kit";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { profiles } from "@pol/cli";
@@ -309,6 +318,78 @@ test("reserved visa syncs its prepared card name to held source, stays claimable
   await vi.waitFor(() => expect(booklet().holder.name).toBe("Ray Ng"));
   expect(visa()?.handle).toBe("ray");
   expect(model().sources.held.getSnapshot()).toBeNull();
+});
+
+test("a guest joining via a second coordinator's seat-link claims the original reserved visa and card name", async () => {
+  const ada = await person();
+  const cal = await person();
+  const bob = await person();
+  await start([ada.did, cal.did]);
+  await submitOperation(directory, ada.did, ada.op);
+  await submitOperation(directory, cal.did, cal.op);
+  await submitOperation(directory, bob.did, bob.op);
+  await coordinator(ada);
+  await coordinator(cal);
+
+  device.ctx.get("keys")?.load(ada);
+  const firstSecret = crypto.getRandomValues(new Uint8Array(32));
+  const until = Date.now() + 86_400_000;
+  await granted([INVITE_TYPE], (s) =>
+    s.write({
+      type: INVITE_TYPE,
+      key: seatInviteKey("lye"),
+      to: city,
+      body: { hash: sha256(firstSecret), seat: seatLock(firstSecret), until },
+      confirmed: true,
+    }),
+  );
+  const [seat] = await store().query({ to: city, type: INVITE_TYPE, by: ada.did, key: seatInviteKey("lye") });
+  const seatCid = String(seat?.cid);
+  await granted(["site/card"], (s) =>
+    s.write({
+      type: "site/card",
+      key: seatKey(seatCid, "card"),
+      to: city,
+      body: { name: "Dr. Kimberley Lye", bio: "", links: [] },
+      confirmed: true,
+    }),
+  );
+
+  device.ctx.get("keys")?.load(cal);
+  const secondSecret = crypto.getRandomValues(new Uint8Array(32));
+  await granted([INVITE_TYPE], (s) =>
+    s.write({
+      type: INVITE_TYPE,
+      key: seatLinkKey(seatCid),
+      to: city,
+      body: { hash: sha256(secondSecret), seat: seatLock(secondSecret), for: seatCid, until },
+      confirmed: true,
+    }),
+  );
+  const [linkRec] = await store().query({ to: city, type: INVITE_TYPE, by: cal.did, key: seatLinkKey(seatCid) });
+  const linkCid = String(linkRec?.cid);
+
+  device.ctx.get("keys")?.load(bob);
+  const passport = device.ctx.get("passport");
+  expect(await passport?.joinWith(invitationLink(origin, { city, cid: linkCid, secret: toHex(secondSecret) }))).toEqual({
+    city,
+    state: "held",
+  });
+  await vi.waitFor(() => expect(visa()?.reserved).toBe("lye"));
+  expect(passport?.heldInvite?.(city)?.reserved).toEqual({
+    name: "lye",
+    card: "Dr. Kimberley Lye",
+    key: seatCid,
+    code: claimCode(secondSecret),
+  });
+
+  await model().claim(city);
+  expect(visa()?.error).toBe("");
+  const [claim] = await store().query({ by: bob.did, to: city, type: SEAT_CLAIM_TYPE });
+  expect(claim?.header.key).toBe(seatCid);
+  expect(claim?.body?.code).toEqual(claimCode(secondSecret));
+  await vi.waitFor(async () => expect((await readCity(store(), city)).state.residents.has(bob.did)).toBe(true));
+  await vi.waitFor(() => expect(visa()?.kind).toBe("resident"));
 });
 
 test("a visa a coordinator assigned to a resident with a handle asks them to switch or keep theirs; keeping lets the reserved name go", async () => {

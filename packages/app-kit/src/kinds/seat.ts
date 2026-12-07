@@ -17,6 +17,7 @@ export const SEAT_STEP_TYPES = [SEAT_CLAIM_TYPE, SEAT_ASSIGN_TYPE, SEAT_RELEASE_
 const NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
 const SEAT_DID = "did:seat:";
 const INVITE_KEY = /^seat:([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9]))$/;
+const SEAT_LINK_KEY = /^seat-link:([a-z0-9]{8,128})$/;
 const SEAT_KEY = /^seat:([a-z0-9]{8,128}):(.+)$/;
 const CLAIM_SALT = utf8("pol/seat-claim:");
 
@@ -25,6 +26,12 @@ export const seatInviteKey = (name: string): string => `seat:${name}`;
 /** The handle a city/invite key reserves; undefined for an invitation that reserves none. */
 export function reservedNameOf(inviteKey: string): string | undefined {
   return INVITE_KEY.exec(inviteKey)?.[1];
+}
+/** The key of a coordinator-signed city/invite that adds another invite link for an existing reserved visa `cid`. */
+export const seatLinkKey = (cid: string): string => `seat-link:${cid}`;
+/** The reserved visa CID a coordinator invite link points to; undefined for any other invitation key. */
+export function seatLinkOf(inviteKey: string): string | undefined {
+  return SEAT_LINK_KEY.exec(inviteKey)?.[1];
 }
 /** The stand-in a reserved visa's garden is written as until someone claims it. */
 export const seatDid = (cid: string): string => `${SEAT_DID}${cid}`;
@@ -111,7 +118,7 @@ export const assignable = (did: string): boolean => PERSON.test(did) && seatOfDi
 
 interface Lock {
   readonly seat: Seat;
-  readonly lock: Uint8Array;
+  readonly locks: Uint8Array[];
 }
 
 interface Step {
@@ -140,10 +147,24 @@ export function seatsOf(held: readonly V02Held[], city: string, office: SeatOffi
     if (name === undefined || !NAME.test(name) || !bytes32(body.hash) || !bytes32(body.seat)) continue;
     const until = body.until;
     if (typeof until !== "number" || !Number.isSafeInteger(until) || until <= 0) continue;
-    open.push({ seat: { cid: r.cid.toString(), by: header.by, name, at: Number(header.at), until }, lock: body.seat });
+    open.push({ seat: { cid: r.cid.toString(), by: header.by, name, at: Number(header.at), until }, locks: [body.seat] });
   }
   open.sort((a, b) => a.seat.at - b.seat.at || compareCid(a.seat.cid, b.seat.cid));
   const locks = new Map(open.map((l) => [l.seat.cid, l]));
+  const linkToSeatCid = new Map<string, string>();
+  for (const r of held) {
+    const { header, body } = r;
+    if (header.type !== INVITE_TYPE || header.to !== city || !isMap(body)) continue;
+    const target = seatLinkOf(header.key);
+    if (target === undefined || body.for !== target || !bytes32(body.hash) || !bytes32(body.seat)) continue;
+    const l = locks.get(target);
+    if (!l) continue;
+    const at = Number(header.at);
+    if (at > l.seat.until) continue;
+    if (header.by !== l.seat.by && !office(header.by, at)) continue;
+    l.locks.push(body.seat);
+    linkToSeatCid.set(r.cid.toString(), target);
+  }
   const firsts = new Map<string, Step>();
   const releases: { readonly key: string; readonly by: string }[] = [];
   for (const r of held) {
@@ -155,7 +176,8 @@ export function seatsOf(held: readonly V02Held[], city: string, office: SeatOffi
     const cid = r.cid.toString();
     let step: Step | undefined;
     if (header.type === SEAT_CLAIM_TYPE) {
-      if (bytes32(body.code) && at <= l.seat.until && equalBytes(sha256(body.code), l.lock))
+      const code = body.code;
+      if (bytes32(code) && at <= l.seat.until && l.locks.some((lock) => equalBytes(sha256(code), lock)))
         step = { cid, at, claim: { cid, by: header.by, at } };
     } else if (header.type === SEAT_ASSIGN_TYPE) {
       const did = body.did;
@@ -187,7 +209,7 @@ export function seatsOf(held: readonly V02Held[], city: string, office: SeatOffi
   for (const s of list) if (!byName.has(s.name)) byName.set(s.name, s);
   return {
     list,
-    seat: (cid) => byCid.get(cid),
+    seat: (cid) => byCid.get(cid) ?? byCid.get(linkToSeatCid.get(cid) ?? ""),
     named: (name) => byName.get(name),
     did(did) {
       const cid = seatOfDid(did);

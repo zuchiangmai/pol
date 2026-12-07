@@ -525,7 +525,7 @@ export function apply(ctx: Context, config: Config): void {
       const seat = openSeat(inv, folded);
       if (!seat) continue;
       const cityName = labelFor(inv.city, folded, ui.labelHere);
-      const cardName = folded.siteNames.get(`${inv.city}\u0000${seatDid(inv.cid)}`) ?? "";
+      const cardName = folded.siteNames.get(`${inv.city}\u0000${seatDid(seat.cid)}`) ?? "";
       const invAuthor = folded.inviteAuthors.get(inv.cid);
       const inviter = invAuthor && invAuthor.city === inv.city ? (folded.siteNames.get(`${inv.city}\u0000${invAuthor.by}`) ?? "") : "";
       const next: HeldVisaInvite = {
@@ -618,11 +618,11 @@ export function apply(ctx: Context, config: Config): void {
     const seat = open ?? (rawSeat?.claim?.by === did ? rawSeat : undefined);
     if (!seat) return undefined;
     if (open) {
-      const mine = await localQuery({ by: did, to: city, type: SEAT_CLAIM_TYPE, key: inv.cid }).catch(() => []);
+      const mine = await localQuery({ by: did, to: city, type: SEAT_CLAIM_TYPE, key: seat.cid }).catch(() => []);
       if (mine.length === 0) {
         await ctx.store.write({
           type: SEAT_CLAIM_TYPE,
-          key: inv.cid,
+          key: seat.cid,
           to: city,
           body: { code: claimCode(fromHex(inv.secret)) },
           confirmed: true,
@@ -687,8 +687,8 @@ export function apply(ctx: Context, config: Config): void {
           inviter,
           reserved: {
             name: seat.name,
-            card: folded.siteNames.get(`${inv.city}\u0000${seatDid(inv.cid)}`) ?? "",
-            key: inv.cid,
+            card: folded.siteNames.get(`${inv.city}\u0000${seatDid(seat.cid)}`) ?? "",
+            key: seat.cid,
             code: claimCode(fromHex(inv.secret)),
           },
         }

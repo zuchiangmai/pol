@@ -15,6 +15,7 @@ import {
   type Seats,
   seatDid,
   seatKey,
+  seatLinkOf,
   seatOfDid,
   seatPathOf,
   seatsOf,
@@ -163,7 +164,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     const held: V02Held[] = [];
     if (c !== undefined) {
       for (const inv of ctx.cities.invitations(c)) {
-        if (reservedNameOf(inv.header.key) === undefined) continue;
+        if (reservedNameOf(inv.header.key) === undefined && seatLinkOf(inv.header.key) === undefined) continue;
         const store = storage.existing(inv.header.by);
         held.push({ cid: inv.cid, header: inv.header, body: store && bodyOf(store, inv.header) });
       }
@@ -295,6 +296,12 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     const c = city();
     if (c === undefined || header.to !== c) return undefined;
     if (header.type === INVITE_TYPE) {
+      const linked = seatLinkOf(header.key);
+      if (linked !== undefined) {
+        const s = seats().seat(linked);
+        return s && !s.claim && mayEdit(c, s, header.by) && coordinatorNow(c, header.by) && storage.now() <= s.until ? undefined : "deny";
+      }
+      if (header.key.startsWith("seat-link:")) return "bad";
       const n = reservedNameOf(header.key);
       if (n === undefined) return header.key.startsWith("seat:") ? "bad" : undefined;
       if (RESERVED.has(n)) return "bad";

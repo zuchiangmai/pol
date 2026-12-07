@@ -11,6 +11,8 @@ import {
   seatDid,
   seatInviteKey,
   seatKey,
+  seatLinkKey,
+  seatLinkOf,
   seatLock,
   seatOfDid,
   seatPathOf,
@@ -166,4 +168,40 @@ test("a withdrawal in office before any binding ends the visa; after one it does
 test("the person a visa went to may let its handle go; nobody else can", () => {
   expect(seatsOf([invite(), assign(COORD, 300, BOB), release(BOB, 400)], CITY, office).named("alice")?.released).toBe(true);
   expect(seatsOf([invite(), assign(COORD, 300, BOB), release(ALICE, 400)], CITY, office).named("alice")?.released).toBeUndefined();
+});
+
+test("any coordinator can add a secondary seat-link invite for an open visa and a claim with that link claims the original seat", () => {
+  const LINK = "bafylinkcid00002";
+  const NON_COORD_LINK = "bafylinkcid00003";
+  expect(seatLinkOf(seatLinkKey(INV))).toBe(INV);
+  expect(seatLinkOf("seat:alice")).toBeUndefined();
+
+  const linkRec = held(LINK, INVITE_TYPE, COORD2, seatLinkKey(INV), 220, {
+    hash: sha256(OTHER),
+    seat: seatLock(OTHER),
+    for: INV,
+    until: 1000,
+  });
+  const badLink = held(NON_COORD_LINK, INVITE_TYPE, BOB, seatLinkKey(INV), 220, {
+    hash: sha256(OTHER),
+    seat: seatLock(OTHER),
+    for: INV,
+    until: 1000,
+  });
+
+  const ignored = seatsOf([invite(), badLink, claim(ALICE, 300, OTHER)], CITY, office);
+  expect(ignored.seat(NON_COORD_LINK)).toBeUndefined();
+  expect(ignored.named("alice")?.claim).toBeUndefined();
+
+  const linked = seatsOf([invite(), linkRec], CITY, office);
+  expect(linked.list).toHaveLength(1);
+  expect(linked.seat(LINK)?.cid).toBe(INV);
+  expect(linked.seat(LINK)?.name).toBe("alice");
+
+  const claimed = seatsOf([invite(), linkRec, claim(ALICE, 300, OTHER)], CITY, office);
+  expect(claimed.named("alice")?.claim).toMatchObject({ by: ALICE, at: 300 });
+  expect(claimed.did(seatDid(INV))).toBe(ALICE);
+
+  const withdrawn = seatsOf([invite(), linkRec, withdraw(COORD2, 250)], CITY, office);
+  expect(withdrawn.seat(LINK)).toBeUndefined();
 });

@@ -19,6 +19,7 @@ import {
   revokedAtOf,
   SEAT_CLAIM_TYPE,
   type Seat,
+  seatLinkOf,
   seatsOf,
   type Unit,
 } from "@pol/app-kit";
@@ -319,6 +320,7 @@ function addInvite(
   record: HeldRecord,
   draft?: FoldDraft,
 ): ReadonlyMap<string, InviteHistoryEntry> {
+  if (seatLinkOf(record.header.key) !== undefined) return map;
   const cid = record.cid.toString();
   const pending = record.pending === true;
   const removed = record.header.body === null || (record.body === undefined && record.header.body === undefined);

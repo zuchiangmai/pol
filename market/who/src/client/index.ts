@@ -59,7 +59,14 @@ function spacesOf(ctx: Context, board: Source<WhoBoard>): Source<ReadonlyMap<str
 export function apply(ctx: Context): void {
   const model: WhoModel = ctx["model.who"];
   const actions = withSaid(
-    { issue: model.issue, codeOf: model.codeOf, assign: model.assign, withdraw: model.withdraw, revokeGarden: model.revokeGarden },
+    {
+      issue: model.issue,
+      codeOf: model.codeOf,
+      linkOf: model.linkOf,
+      assign: model.assign,
+      withdraw: model.withdraw,
+      revokeGarden: model.revokeGarden,
+    },
     "who",
   );
   const nameService = (): NameService | undefined => ctx.get("names", false) as NameService | undefined;
