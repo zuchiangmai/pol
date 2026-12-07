@@ -5,6 +5,7 @@ import { type App, boot, type Layer, type ModuleTable, type Patch, type Profile 
 import { SHORT_NAME, type ShippedEntry } from "@pol/contract/market";
 import { type ActionOutcome, type CommandMap, isCommandMap } from "@pol/contract/outcome";
 import { deviceModules as kernelModules } from "@pol/device/modules";
+import type { UpgradeService } from "@pol/upgrade/device";
 import { cliDeviceLayer, mcpLayer } from "./cli-layers.ts";
 import type { ProfileName } from "./profiles.ts";
 import { type AppSchemaEntry, findMarketDistDir, loadAllAppSchemas } from "./schema.ts";
@@ -15,10 +16,20 @@ export function defaultDataDir(env: Readonly<Record<string, string | undefined>>
   return join(base, "pol");
 }
 
-const BUILTIN_MODELS: Readonly<Record<string, string>> = {
-  identity: "model.identity",
-  notes: "model.notes",
+const BUILTIN_MODELS: Readonly<Record<string, { readonly model: string; readonly rowId: string }>> = {
+  identity: { model: "model.identity", rowId: "app-identity" },
+  notes: { model: "model.notes", rowId: "app-notes" },
+  passport: { model: "model.passport", rowId: "app-passport" },
+  hall: { model: "model.hall", rowId: "app-hall" },
+  workshop: { model: "model.workshop", rowId: "app-workshop" },
+  push: { model: "model.push", rowId: "app-push" },
+  services: { model: "model.services", rowId: "app-services" },
+  vault: { model: "model.vault", rowId: "app-vault" },
+  log: { model: "model.log", rowId: "app-log" },
+  upgrade: { model: "model.upgrade", rowId: "upgrade" },
 };
+
+const CITY_CONFIGURED_ROWS = ["app-passport", "app-workshop", "app-push"] as const;
 
 interface RuntimeOptions {
   readonly profile: Extract<ProfileName, "cli" | "mcp">;
@@ -58,15 +69,28 @@ function buildCliModules(marketDistDir: string | undefined): ModuleTable {
     "@pol/boot/log": () => import("@pol/boot/log"),
     "@pol/device/node-storage": async () => (await import("@pol/device/node-storage")).NodeStorageService,
     "@pol/apps": async () => (await import("@pol/apps")).AppsService,
+    "@pol/garden/device": () => import("@pol/garden/device"),
+    "@pol/names": async () => (await import("@pol/names")).NameService,
+    "@pol/places": async () => (await import("@pol/places")).PlacesService,
     "@pol/pod": async () => (await import("@pol/pod")).PodService,
+    "@pol/app-hall": () => import("@pol/app-hall"),
     "@pol/app-identity": () => import("@pol/app-identity"),
+    "@pol/app-log": () => import("@pol/app-log"),
     "@pol/app-notes": () => import("@pol/app-notes"),
+    "@pol/app-passport": () => import("@pol/app-passport"),
+    "@pol/app-push": () => import("@pol/app-push"),
+    "@pol/app-services": () => import("@pol/app-services"),
+    "@pol/app-vault": () => import("@pol/app-vault"),
+    "@pol/app-workshop": () => import("@pol/app-workshop"),
+    "@pol/upgrade/device": () => import("@pol/upgrade/device"),
     "@pol-market/bulletin": () => import("@pol-market/bulletin"),
   };
   if (marketDistDir) {
     const entries = readShippedEntries(marketDistDir);
     for (const entry of entries) {
-      if (!SHORT_NAME.test(entry.name) || entry.name === "bulletin") continue;
+      if (!SHORT_NAME.test(entry.name) || entry.name === "bulletin" || entry.name === "health" || entry.name.startsWith("health-")) {
+        continue;
+      }
       const file = join(marketDistDir, `${entry.name}.js`);
       if (!existsSync(file)) continue;
       table[`@pol-market/${entry.name}`] = async () => {
@@ -169,18 +193,29 @@ export async function startCommandRuntime(options: RuntimeOptions): Promise<Comm
     excluded.add("host");
   }
   if (!isMcp && target !== "") {
+    const isSystemTarget = Object.hasOwn(BUILTIN_MODELS, target);
+    const needsMarketServices = !isSystemTarget && target !== "bulletin";
     const needsIdentity = target === "identity" || hasKeyring;
-    const needsNotes = target === "notes";
-    const needsHeavyDevice = target !== "bulletin" && target !== "notes" && target !== "identity";
-    if (!needsIdentity) excluded.add("app-identity");
-    if (!needsNotes) excluded.add("app-notes");
-    if (!needsHeavyDevice) {
-      excluded.add("pod");
-      if (target === "bulletin" || target === "notes") {
-        excluded.add("data");
-        excluded.add("files");
+    const needsPassport = target === "passport" || target === "hall";
+    for (const [appName, meta] of Object.entries(BUILTIN_MODELS)) {
+      if (appName === "identity") {
+        if (!needsIdentity) excluded.add(meta.rowId);
+      } else if (appName === "passport") {
+        if (!needsPassport) excluded.add(meta.rowId);
+      } else if (target !== appName) {
+        excluded.add(meta.rowId);
       }
     }
+    if (!(target === "vault" || target === "hall" || needsMarketServices)) excluded.add("pod");
+    if (!(target === "vault" || target === "hall" || target === "upgrade" || needsMarketServices)) excluded.add("data");
+    if (!(target === "vault" || target === "hall" || target === "identity" || needsMarketServices)) excluded.add("files");
+    if (!(target === "hall" || target === "passport" || target === "vault" || target === "workshop" || needsMarketServices)) {
+      excluded.add("places");
+    }
+    if (!(target === "hall" || target === "passport" || target === "vault" || target === "identity" || needsMarketServices)) {
+      excluded.add("garden");
+    }
+    if (!needsMarketServices) excluded.add("names");
   }
 
   const patches: Patch[] = [
@@ -188,6 +223,25 @@ export async function startCommandRuntime(options: RuntimeOptions): Promise<Comm
     { op: "config", id: "city", config: { city: cityInfo.did, label: cityInfo.label } },
     { op: "config", id: "apps", config: { key: "", target: "", lazy: true, shipped: readShippedEntries(marketDistDir) } },
   ];
+  if (!excluded.has("garden")) {
+    patches.push({
+      op: "config",
+      id: "garden",
+      config: {
+        city: cityInfo.did,
+        label: cityInfo.label,
+        ...(cityInfo.origin !== undefined ? { origin: cityInfo.origin } : {}),
+      },
+    });
+  }
+  for (const rowId of CITY_CONFIGURED_ROWS) {
+    if (!excluded.has(rowId)) {
+      patches.push({ op: "config", id: rowId, config: { city: cityInfo.did, label: cityInfo.label } });
+    }
+  }
+  if (!local && cityInfo.did !== "" && !excluded.has("places")) {
+    patches.push({ op: "config", id: "places", config: { home: cityInfo.did, current: cityInfo.did } });
+  }
   if (!excluded.has("sync")) {
     patches.push({ op: "config", id: "sync", config: { city: cityInfo.did } });
   }
@@ -216,6 +270,11 @@ export async function startCommandRuntime(options: RuntimeOptions): Promise<Comm
       if (typeof found === "string" && found !== "") {
         resolvedCityDid = found;
         await app.loader.update("city", { config: { city: found, label: found } });
+        for (const rowId of ["garden", ...CITY_CONFIGURED_ROWS] as const) {
+          if (app.loader.store[rowId]) {
+            await app.loader.update(rowId, { config: { city: found, label: found } });
+          }
+        }
       }
     }
   }
@@ -229,18 +288,57 @@ export async function startCommandRuntime(options: RuntimeOptions): Promise<Comm
 
   const activated = new Map<string, CommandMap>();
 
+  const ensureUpgradeModel = async (): Promise<void> => {
+    if (app.ctx.get("model.upgrade")) return;
+    const upgrade = app.ctx.get("upgrade") as UpgradeService | undefined;
+    if (!upgrade) return;
+    const store = app.ctx.get("store");
+    const directory = store?.directory ?? "https://plc.zuzalu.ink";
+    const { deriveInitialVault, submitOperation } = await import("@pol/zu");
+    upgrade.model({
+      city: resolvedCityDid,
+      submit: async (did, op) => {
+        if (local) throw new Error("offline (--local mode)");
+        await submitOperation(directory, did, op);
+      },
+      isCurrentKey: async (did, pub) => {
+        if (local || !store) return false;
+        return store.resolver.isCurrentKey(did, pub);
+      },
+      async keep(held) {
+        const identity = app.ctx.get("identity") as
+          | { keysStore?(): { save(item: unknown): Promise<void> }; unlock?(did?: string): Promise<unknown> }
+          | undefined;
+        const vault = held.rotation !== undefined ? await deriveInitialVault(held.did, held.rotation.secret) : undefined;
+        const nextHeld = { ...held, ...(vault !== undefined ? { vault } : {}) };
+        if (identity?.keysStore) {
+          await identity.keysStore().save(nextHeld);
+          await identity.unlock?.(held.did);
+        } else {
+          const { keysHere } = await import("@pol/app-identity");
+          await keysHere(app.ctx.bail("identity/keyring")).save(nextHeld);
+        }
+      },
+      olds: async () => [],
+      readOld: async () => [],
+    });
+    await app.loader.await();
+  };
+
   const ensureCommands = async (appName: string): Promise<CommandMap | undefined> => {
     const cached = activated.get(appName);
     if (cached) return cached;
-    const builtinKey = BUILTIN_MODELS[appName];
-    if (builtinKey) {
-      const rowId = `app-${appName}`;
-      const entry = app.loader.store[rowId];
+    const builtin = BUILTIN_MODELS[appName];
+    if (builtin) {
+      const entry = app.loader.store[builtin.rowId];
       if (entry?.options.disabled === true) {
-        await app.loader.update(rowId, { disabled: false });
+        await app.loader.update(builtin.rowId, { disabled: false });
         await app.loader.await();
       }
-      const cmds = modelCommandsOf(app.ctx.get(builtinKey));
+      if (appName === "upgrade") {
+        await ensureUpgradeModel();
+      }
+      const cmds = modelCommandsOf(app.ctx.get(builtin.model));
       if (cmds) activated.set(appName, cmds);
       return cmds;
     }

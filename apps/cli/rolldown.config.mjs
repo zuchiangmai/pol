@@ -1,9 +1,10 @@
 const TREE_SHAKEABLE = /[\\/](?:packages[\\/](?:app-kit|contract|zu|boot)|node_modules[\\/](?:@noble|@scure|age-encryption))[\\/]/;
-const ENTRY_SCHEMA = /[\\/]apps[\\/]cli[\\/]src[\\/](?:main|schema)\.ts$/;
+const ENTRY_MAIN = /[\\/]apps[\\/]cli[\\/]src[\\/]main\.ts$/;
+const ENTRY_SCHEMA = /[\\/]apps[\\/]cli[\\/]src[\\/]schema\.ts$/;
 const LOCAL_READ =
   /[\\/](?:apps[\\/]cli[\\/]src[\\/](?:local-read|args)\.ts|market[\\/]bulletin[\\/]src[\\/]|packages[\\/]device[\\/]src[\\/](?:sqlite-db|sqlite-core|sqlite-views|record-db|sync-set)\.ts)/;
 const STRICTLY_COLD =
-  /[\\/](?:apps[\\/]cli[\\/]src[\\/](?:agent|mcp|profiles|pass|market-bundle)\.ts|packages[\\/](?:app-identity|app-notes|pod|locale|bundle-(?:host|dev|page|device))|packages[\\/]app-kit[\\/]src[\\/](?:platform\.ts|kinds[\\/](?:spaces|cohorts|materials|forms|site)\.ts)|packages[\\/]device[\\/]src[\\/](?:keys|sync|files|data|link|host-link|confirm|services|env|random|registration|index)\.ts|packages[\\/]zu[\\/]src[\\/](?:vault|login|plc)\.ts|node_modules[\\/](?:@noble[\\/]post-quantum|age-encryption))/;
+  /[\\/](?:apps[\\/]cli[\\/]src[\\/](?:agent|mcp|profiles|pass|market-bundle)\.ts|packages[\\/](?:app-(?:identity|notes|passport|hall|workshop|push|services|vault|log)|upgrade|places|garden|names|pod|locale|bundle-(?:host|dev|page|device))|packages[\\/]app-kit[\\/]src[\\/](?:platform\.ts|kinds[\\/](?:spaces|cohorts|materials|forms|site)\.ts)|packages[\\/]device[\\/]src[\\/](?:keys|sync|files|data|link|host-link|confirm|services|env|random|registration|index)\.ts|packages[\\/]zu[\\/]src[\\/](?:vault|login|plc)\.ts|node_modules[\\/](?:@noble[\\/]post-quantum|age-encryption))/;
 
 const NODE_BROWSER_STUBS = {
   "opfs-db.ts": `export const mayKeepOpfs = () => false; export const browserOpfsPage = () => undefined; export class OpfsRecordDb { constructor() { throw new Error("OPFS unavailable in Node CLI"); } }`,
@@ -80,6 +81,12 @@ export default {
     codeSplitting: {
       groups: [
         {
+          name: "entry",
+          test: (id) => ENTRY_MAIN.test(id),
+          priority: 50,
+          minSize: 0,
+        },
+        {
           name: "schema",
           test: (id) => ENTRY_SCHEMA.test(id),
           priority: 40,
@@ -93,7 +100,7 @@ export default {
         },
         {
           name: "cli-core",
-          test: (id) => !ENTRY_SCHEMA.test(id) && !LOCAL_READ.test(id) && !STRICTLY_COLD.test(id),
+          test: (id) => !ENTRY_MAIN.test(id) && !ENTRY_SCHEMA.test(id) && !LOCAL_READ.test(id) && !STRICTLY_COLD.test(id),
           priority: 30,
           minSize: 0,
         },

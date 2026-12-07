@@ -1,18 +1,62 @@
-import { chmodSync, lstatSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, lstatSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { compose } from "@pol/boot";
 import { encodeHeld } from "@pol/contract/identity";
 import { openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
 import { base64urlEncode, bodyCid, encode, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { type CliIo, runCommandCli, runResumeCli, runSchemaCli } from "../src/command.ts";
 import { runLocalBulletinRead } from "../src/local-read.ts";
 import { runMcpCli } from "../src/mcp.ts";
 import { enforcePass, parsePass } from "../src/pass.ts";
 import { isProfileName, profiles } from "../src/profiles.ts";
 import { consumeApprovalToken, createApprovalToken } from "../src/resume.ts";
+import { loadAllAppSchemas } from "../src/schema.ts";
+
+const REPO_ROOT = resolve(import.meta.dirname, "..", "..", "..");
+const MARKET_INDEX = join(REPO_ROOT, "market", "dist", "index.json");
+const POL_BIN = join(REPO_ROOT, "apps", "cli", "dist", "pol.mjs");
+
+const SYSTEM_APPS = ["hall", "identity", "log", "notes", "passport", "push", "services", "upgrade", "vault", "workshop"] as const;
+const MARKET_APPS = [
+  "archive",
+  "bulletin",
+  "card",
+  "clock",
+  "curate",
+  "echo",
+  "embassy",
+  "events",
+  "garden",
+  "live",
+  "local",
+  "plaza",
+  "poap",
+  "podcast",
+  "podcast-r2",
+  "post",
+  "role",
+  "sola",
+  "spaces",
+  "who",
+  "zutalk",
+] as const;
+const ALL_NON_HEALTH_APPS = [...SYSTEM_APPS, ...MARKET_APPS].sort();
+
+beforeAll(() => {
+  if (!existsSync(MARKET_INDEX)) {
+    execFileSync(process.execPath, [join(REPO_ROOT, "scripts", "build-market.ts")], { cwd: REPO_ROOT, stdio: "pipe" });
+  }
+  if (!existsSync(POL_BIN)) {
+    execFileSync(join(REPO_ROOT, "node_modules", ".bin", "rolldown"), ["-c", "apps/cli/rolldown.config.mjs"], {
+      cwd: REPO_ROOT,
+      stdio: "pipe",
+    });
+  }
+}, 60_000);
 
 let dir: string;
 
@@ -605,4 +649,124 @@ test("stdio MCP server handles initialize, tools/list, tools/call, pass scoping,
 
   stdin.end();
   expect(await serverPromise).toBe(0);
+});
+
+test("loadAllAppSchemas and pol --schema expose all 31 non-health apps (10 system + 21 market, 0 health)", () => {
+  const schemas = loadAllAppSchemas();
+  const names = schemas.map((entry) => entry.app);
+  expect(schemas).toHaveLength(31);
+  expect(names).toEqual(ALL_NON_HEALTH_APPS);
+  expect(names.filter((name) => name === "health" || name.startsWith("health-"))).toEqual([]);
+
+  const all = captureIo();
+  expect(runSchemaCli(["--schema"], all.io)).toBe(0);
+  const allJson = JSON.parse(all.out.join("\n")) as { apps: { app: string; tools: { name: string }[] }[] };
+  expect(allJson.apps.map((entry) => entry.app)).toEqual(ALL_NON_HEALTH_APPS);
+
+  for (const appName of ["passport", "hall", "workshop", "push", "services", "vault", "log", "upgrade"]) {
+    const single = captureIo();
+    expect(runSchemaCli([appName, "--schema"], single.io)).toBe(0);
+    const singleJson = JSON.parse(single.out.join("\n")) as { app: string; tools: { name: string }[] };
+    expect(singleJson.app).toBe(appName);
+    expect(singleJson.tools.length).toBeGreaterThan(0);
+  }
+});
+
+test("MCP tools/list covers all 31 apps and tools/call executes read commands on all 8 newly wired system apps", async () => {
+  const { cityDid } = await seedCoordinator(dir);
+
+  const stdin = new PassThrough();
+  const stdout = new PassThrough();
+  const stderr = new PassThrough();
+  const lines: string[] = [];
+  let buf = "";
+  stdout.on("data", (chunk: Buffer) => {
+    buf += chunk.toString("utf8");
+    let nl = buf.indexOf("\n");
+    while (nl >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (line !== "") lines.push(line);
+      nl = buf.indexOf("\n");
+    }
+  });
+
+  const serverPromise = runMcpCli(["--local", "--dir", dir, "--city", cityDid], { stdin, stdout, stderr });
+
+  const waitForCount = async (count: number): Promise<void> => {
+    const start = Date.now();
+    while (lines.length < count) {
+      if (Date.now() - start > 15_000) throw new Error(`timed out waiting for ${count} MCP responses (got ${lines.length})`);
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
+
+  stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } })}\n`);
+  stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+  stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })}\n`);
+  await waitForCount(2);
+
+  const listRes = JSON.parse(lines[1] ?? "") as {
+    id: number;
+    result: { tools: { name: string }[] };
+  };
+  const advertisedApps = [...new Set(listRes.result.tools.map((tool) => tool.name.split(".")[0] ?? ""))].sort();
+  expect(advertisedApps).toEqual(ALL_NON_HEALTH_APPS);
+
+  const readCalls = [
+    "hall.cities",
+    "workshop.list",
+    "vault.status",
+    "log.query",
+    "services.status",
+    "passport.show",
+    "push.list",
+    "upgrade.status",
+  ] as const;
+
+  let nextId = 3;
+  for (const toolName of readCalls) {
+    const id = nextId++;
+    stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: toolName, arguments: {} } })}\n`);
+    await waitForCount(id);
+    const res = JSON.parse(lines[id - 1] ?? "") as {
+      id: number;
+      result: { isError: boolean; structuredContent: { ok: boolean; data?: Record<string, unknown> } };
+    };
+    expect(res.id).toBe(id);
+    expect(res.result.isError).toBe(false);
+    expect(res.result.structuredContent.ok).toBe(true);
+    expect(res.result.structuredContent.data).toBeDefined();
+  }
+
+  stdin.end();
+  expect(await serverPromise).toBe(0);
+});
+
+test("built pol.mjs executes one-shot vault status, log query, and full --schema cleanly", () => {
+  const schemaOut = execFileSync(process.execPath, [POL_BIN, "--schema"], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    maxBuffer: 10 * 1024 * 1024,
+  });
+  const schemaJson = JSON.parse(schemaOut) as { apps: { app: string }[] };
+  expect(schemaJson.apps.map((entry) => entry.app)).toEqual(ALL_NON_HEALTH_APPS);
+
+  const vaultOut = execFileSync(process.execPath, [POL_BIN, "vault", "status", "--local", "--json", "--dir", dir], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+  });
+  const vaultJson = JSON.parse(vaultOut) as { ok: boolean; data: { entries: number; records: number } };
+  expect(vaultJson.ok).toBe(true);
+  expect(typeof vaultJson.data.entries).toBe("number");
+  expect(typeof vaultJson.data.records).toBe("number");
+
+  const logOut = execFileSync(process.execPath, [POL_BIN, "log", "query", "--local", "--json", "--dir", dir], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+  });
+  const logJson = JSON.parse(logOut) as { ok: boolean; data: { total: number; records: unknown[] } };
+  expect(logJson.ok).toBe(true);
+  expect(logJson.data.total).toBe(0);
+  expect(logJson.data.records).toEqual([]);
 });
