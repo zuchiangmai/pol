@@ -4,10 +4,10 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { Check, Minus } from "lucide-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import type { Archive, Chan } from "../model.ts";
-import type { ArchiveFace, T } from "./face.ts";
 import { KindIcon } from "./home.tsx";
 import { autoDaysOf, autoEventsOf, autoTagsOf, autoZoneOf, dayState, hasTag } from "./lib/auto.ts";
 import { hourOf, mdLabel, noonInZone, openDay, wall } from "./lib/ev.ts";
+import type { ArchiveFace, T } from "./store.ts";
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 

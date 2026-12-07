@@ -1,6 +1,6 @@
 import { PageBar } from "@pol/ui-kit/page-bar";
 import type { ReactNode } from "react";
-import type { Env } from "./face.ts";
+import type { Env } from "./store.ts";
 
 const GARDEN_PICTURE = { app: { icon: "p-garden", color: "green" } } as const;
 

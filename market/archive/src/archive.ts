@@ -32,6 +32,7 @@ import {
 } from "@pol/app-kit";
 import { type ArticleFile, articleBytes, cleanArticle, readArticle } from "./article.ts";
 import { readCaptions } from "./captions.ts";
+import { archiveCommands } from "./commands.ts";
 import { type ArchiveFiles, filesOf, type KeptFile } from "./files.ts";
 import {
   type CityNow,
@@ -757,7 +758,13 @@ export function archiveOf(
     return mine[0]?.body ?? {};
   };
 
-  const model: ArchiveModel = {
+  const readLocalArchive = async (): Promise<Archive> => {
+    await localReady(slice);
+    await syncFiles();
+    return archive.getSnapshot();
+  };
+
+  const modelCore: Omit<ArchiveModel, "commands"> = {
     sources: { archive, pref },
 
     async setPref(key, value) {
@@ -1146,7 +1153,7 @@ export function archiveOf(
       await load();
     },
 
-    setStatus: (id, status) => model.edit("c", id, "status", status),
+    setStatus: (id, status) => modelCore.edit("c", id, "status", status),
 
     async dropChannel(id) {
       const c = chanOf(id);
@@ -1231,5 +1238,36 @@ export function archiveOf(
     },
     design: (payload) => services.design(payload),
   };
-  return model;
+
+  const commands = archiveCommands({
+    readArchive: readLocalArchive,
+    setPref: modelCore.setPref,
+    newChannel: modelCore.newChannel,
+    addItem: modelCore.addItem,
+    addDeck: (chanId, deck, priv, sharer) => (modelCore.addDeck as NonNullable<ArchiveModel["addDeck"]>)(chanId, deck, priv, sharer),
+    connect: modelCore.connect,
+    autoCollect: modelCore.autoCollect,
+    reorder: modelCore.reorder,
+    edit: modelCore.edit,
+    dropChannel: modelCore.dropChannel,
+    comment: modelCore.comment,
+    mark: modelCore.mark,
+    saveFlips: (blockId, flips, end) => (modelCore.saveFlips as NonNullable<ArchiveModel["saveFlips"]>)(blockId, flips, end),
+    saveArticle: (blockId, lang, article) => (modelCore.saveArticle as NonNullable<ArchiveModel["saveArticle"]>)(blockId, lang, article),
+    translateTake: (takeId, lang, onProgress, stop) =>
+      (modelCore.translateTake as NonNullable<ArchiveModel["translateTake"]>)(takeId, lang, onProgress, stop),
+    transcribeTake: (takeId) => (modelCore.transcribeTake as NonNullable<ArchiveModel["transcribeTake"]>)(takeId),
+    importTranscript: (takeId, captions) => (modelCore.importTranscript as NonNullable<ArchiveModel["importTranscript"]>)(takeId, captions),
+    fillCard: modelCore.fillCard,
+    card: modelCore.card,
+    readFile: modelCore.readFile,
+    loadTapes: (takeIds) => modelCore.loadTapes?.(takeIds) ?? Promise.resolve(),
+    loadReports: (reportIds) => modelCore.loadReports?.(reportIds) ?? Promise.resolve(),
+    design: modelCore.design,
+  });
+
+  return {
+    ...modelCore,
+    commands,
+  };
 }

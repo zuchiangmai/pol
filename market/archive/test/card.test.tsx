@@ -6,7 +6,7 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
-import type { Names } from "../src/client/face.ts";
+import type { Names } from "../src/client/store.ts";
 import type { Archive, Block } from "../src/model.ts";
 import { archiveOf } from "./screens/archive.ts";
 import * as data from "./screens/data.ts";

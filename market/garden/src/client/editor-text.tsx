@@ -14,7 +14,6 @@ import { BookmarkBlock, ImageBlock, OwnVideo, ProofBlock, TableBlock, Video } fr
 import { HandMenu, SlashMenu } from "./editor-menus.tsx";
 import { composingKey, type Drag, filtered, KIND, type MenuAt, P, PH, type Picked, SLASH, type ToolAt } from "./editor-meta.tsx";
 import { link, type Ops } from "./editor-ops.ts";
-import type { Env } from "./face.ts";
 import { Grip, Plus, Twist } from "./icons.tsx";
 import * as D from "./lib/blocks.ts";
 import { useElement } from "./lib/dom.ts";
@@ -30,6 +29,7 @@ import {
   unmountInlineEditor,
 } from "./lib/tiptap-inline.ts";
 import { PageIcon } from "./site.tsx";
+import type { Env } from "./store.ts";
 
 interface BlockProps {
   readonly b: Block;

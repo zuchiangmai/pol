@@ -1,6 +1,6 @@
 import { personSlug, recordCodeMap, recordSlug, resolvePersonSlug, resolveRecordSlug } from "@pol/app-kit";
 import type { Archive, Block, Chan } from "../../model.ts";
-import type { Names } from "../face.ts";
+import type { Names } from "../store.ts";
 
 export const chanCodesOf = (w: Pick<Archive, "chans">): ReadonlyMap<string, string> => recordCodeMap(w.chans.keys());
 

@@ -17,11 +17,11 @@ import { Fragment, forwardRef, type PointerEvent, type ReactNode, useLayoutEffec
 import type { Block, Draft, SiteStyle } from "../model.ts";
 import { filtered, GROUP, groupOf, KIND, KindRow, keysOf, type MenuAt, nameOf, P, type ToolAt, TURN } from "./editor-meta.tsx";
 import { link, type Ops } from "./editor-ops.ts";
-import type { Env, T } from "./face.ts";
 import { Plus } from "./icons.tsx";
 import * as D from "./lib/blocks.ts";
 import { useDocument } from "./lib/dom.ts";
 import { blur } from "./lib/tiptap-inline.ts";
+import type { Env, T } from "./store.ts";
 
 export function SlashMenu({
   menu,

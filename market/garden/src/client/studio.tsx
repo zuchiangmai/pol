@@ -32,12 +32,12 @@ import {
 import { type CSSProperties, type DragEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { CardLink, StudioArticle, StudioCuration, StudioCurationItem } from "../model.ts";
 import { applyStudioTextEdit, bakeStaticSite, FOUNDATION_STYLES, normalizeSlug } from "../static-baker.ts";
-import type { Env, StudioTab, T } from "./face.ts";
 import { cleanHref } from "./lib/blocks.ts";
 import { type PromptTool, promptLaunch, promptTool, uploadPrompt } from "./lib/prompt.ts";
 import { writeZip } from "./lib/zip.ts";
 import { formatSpace } from "./sheets.tsx";
 import { Sigil } from "./site.tsx";
+import type { Env, StudioTab, T } from "./store.ts";
 import { StudioBar } from "./studio-bar.tsx";
 import { TiptapArticleWriter } from "./tiptap-writer.tsx";
 import "./studio.css";

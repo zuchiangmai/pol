@@ -22,7 +22,6 @@ import {
 import { type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { cleanArticle } from "../article.ts";
 import type { ArcArticle, ArcFlip, ArcFlipSet, Archive, ArcTape, Block } from "../model.ts";
-import type { ArchiveFace, ArchiveProps, T } from "./face.ts";
 import type { Deck } from "./lib/deck.ts";
 import { articleFileName, articleHtml } from "./lib/edited.ts";
 import {
@@ -44,6 +43,7 @@ import {
   trLines,
 } from "./lib/flip.ts";
 import { clock, locate, speaker, transcriptFileName } from "./lib/tape.ts";
+import type { ArchiveFace, ArchiveProps, T } from "./store.ts";
 import { TakeText } from "./take-text.tsx";
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));

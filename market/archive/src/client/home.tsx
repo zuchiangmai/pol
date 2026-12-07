@@ -2,13 +2,13 @@ import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useMemo, useState } from "react";
 import type { Archive, ArcTape, Block, Chan } from "../model.ts";
-import type { ArchiveProps, T } from "./face.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
 import { linkParts } from "./lib/link.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf } from "./lib/routes.ts";
 import { type Doc, type Hit, type LineHit, niceTitle, poolOf, type Row, searchItems, searchLines } from "./lib/shelf.ts";
 import { bars, clock as lengthOf } from "./lib/tape.ts";
 import { Pic } from "./parts.tsx";
+import type { ArchiveProps, T } from "./store.ts";
 
 type UseFile = ArchiveProps["useFile"];
 type Tapes = Archive["tapes"];

@@ -1,4 +1,4 @@
-import type { Shrunk } from "../face.ts";
+import type { Shrunk } from "../store.ts";
 
 interface Canvas {
   encode(type: string, quality: number): string;

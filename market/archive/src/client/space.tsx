@@ -8,7 +8,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Calendar as CalendarIcon, ChevronDown, Lock, Search, Shield, X } from "lucide-react";
 import { type ReactNode, useDeferredValue, useMemo, useState } from "react";
 import type { Archive, Block, Chan } from "../model.ts";
-import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
 import { KindIcon, Results } from "./home.tsx";
 import { autoLine } from "./lib/auto.ts";
 import { monLabel, noonInZone, openDay, wall, weekday } from "./lib/ev.ts";
@@ -19,7 +18,7 @@ import { countsOf, kindOf, roleOf, shownOf, viewOf, type WallCell } from "./lib/
 import { ago, CityMark, Meta, PersonMark, Seg } from "./parts.tsx";
 import { SelectBar, SelectButton, useSelecting } from "./select.tsx";
 import type { Ask } from "./sheets.tsx";
-import type { SpaceLook } from "./store.ts";
+import type { ArchiveFace, ArchiveProps, Names, SpaceLook, T } from "./store.ts";
 import { Face, Looks, Wall } from "./wall.tsx";
 
 type UseFile = ArchiveProps["useFile"];

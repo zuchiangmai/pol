@@ -7,7 +7,7 @@ import { hookOf } from "@pol/ui/testing";
 import type { EventPhase, EventSurface } from "@pol-market/events";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { ArchiveProps } from "../src/client/face.ts";
+import type { ArchiveProps } from "../src/client/store.ts";
 import type { ArcConn, Archive, Block, BlockMay, Chan } from "../src/model.ts";
 import { archiveOf } from "./screens/archive.ts";
 import * as data from "./screens/data.ts";

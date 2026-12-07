@@ -2,10 +2,10 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { Check, Minus } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, type Ref, useId, useMemo, useRef, useState } from "react";
 import type { Archive, Block, Chan } from "../model.ts";
-import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
 import { KindIcon, nameOf, Square } from "./home.tsx";
 import { mdLabel, wall } from "./lib/ev.ts";
 import { type Mark, markOf, placesOf } from "./lib/pick.ts";
+import type { ArchiveFace, ArchiveProps, Names, T } from "./store.ts";
 
 const THUMBS = 3;
 

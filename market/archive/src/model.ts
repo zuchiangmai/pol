@@ -1,4 +1,5 @@
 import type { LivePackFile, LiveReportViewSummary, Source } from "@pol/app-kit";
+import type { ArchiveCommands } from "./commands.ts";
 
 declare module "cordis" {
   interface Context {
@@ -341,6 +342,7 @@ export interface ArchivePref {
 
 export interface ArchiveModel {
   readonly sources: { readonly archive: Source<Archive>; readonly pref: Source<ArchivePref> };
+  readonly commands: ArchiveCommands;
   setPref(key: "space" | "tidy" | "tr", value: string | boolean): Promise<void>;
   newChannel(title: string, set?: boolean): Promise<string>;
   addItem(chanId: string, item: ArcNewItem, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;

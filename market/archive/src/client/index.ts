@@ -1,15 +1,13 @@
-import { cell, derive, type Source } from "@pol/app-kit";
+import { type ActionOutcome, cell, derive, type Source } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
-import type { FileService } from "@pol/device";
 import { lang } from "@pol/locale/words";
 import type { NameService } from "@pol/names";
-import { sentence, withSaid } from "@pol/ui/helpers";
+import { bindCommands, sayError, sentence } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
 import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
 import type { ArcNewItem, ArcSharer, ArcTapePart } from "../model.ts";
 import { ArchiveCard, type ArchiveCardFace, topicOptions } from "./card.tsx";
-import type { ArchiveFace, DeckBuildInput, DropHeard, Names } from "./face.ts";
 import { openDeck } from "./lib/deck.ts";
 import { draftFlips } from "./lib/flip.ts";
 import { bytesOf, shrink } from "./lib/image.ts";
@@ -20,7 +18,7 @@ import { askTidy, type TidyResult } from "./lib/tidy.ts";
 import { readVideo } from "./lib/video.ts";
 import { ArchiveRecap, ArchiveStrip, type MaterialsFace } from "./materials.tsx";
 import { ArchivePage } from "./page.tsx";
-import { archiveStore } from "./store.ts";
+import { type ArchiveFace, archiveStore, type DeckBuildInput, type DropHeard, type Names, type Shown } from "./store.ts";
 
 export const inject = ["slots", "model.archive"];
 
@@ -117,8 +115,27 @@ function drops(heard: DropHeard): () => void {
   };
 }
 
+async function unwrap<T>(call: Promise<ActionOutcome<T>>): Promise<T> {
+  const res = await call;
+  if (res.ok) return res.data;
+  throw new Error(res.error.messageKey);
+}
+
+const throwLocalized = (err: unknown): never => {
+  throw sayError("archive", err);
+};
+
+function sharerArg(
+  sharer: ArcSharer | null | undefined,
+): { readonly by?: string; readonly who?: string; readonly url?: string } | undefined {
+  if (!sharer) return undefined;
+  if ("by" in sharer) return { by: sharer.by };
+  return { who: sharer.who, ...(sharer.url !== undefined ? { url: sharer.url } : {}) };
+}
+
 export function apply(ctx: Context): void {
   const model = ctx["model.archive"];
+  const cmds = bindCommands(model.commands, "archive");
   const archive = model.sources.archive;
 
   const nameService = (): NameService | undefined => ctx.get("names", false) as NameService | undefined;
@@ -129,7 +146,40 @@ export function apply(ctx: Context): void {
   });
   const names = cell<Names>(namesNow());
   ctx.on("names/changed", () => names.set(namesNow()));
-  const files = (): FileService | undefined => ctx.get("files", false) as FileService | undefined;
+
+  const shownUrls = new Map<string, { readonly url: string; count: number }>();
+  ctx.effect(() => {
+    return () => {
+      for (const entry of shownUrls.values()) URL.revokeObjectURL(entry.url);
+      shownUrls.clear();
+    };
+  }, "archive.shown-urls");
+
+  const fileUrl = async (cid: string, type = "application/octet-stream"): Promise<Shown | undefined> => {
+    const res = await cmds.readFile({ cid });
+    if (!res.ok) return undefined;
+    const key = `${cid}\u0000${type}`;
+    let held = shownUrls.get(key);
+    if (!held) {
+      const copy = new Uint8Array(res.data.bytes.byteLength);
+      copy.set(res.data.bytes);
+      held = { url: URL.createObjectURL(new Blob([copy], { type })), count: 0 };
+      shownUrls.set(key, held);
+    }
+    held.count += 1;
+    let released = false;
+    return {
+      url: held.url,
+      release: () => {
+        if (released) return;
+        released = true;
+        held.count -= 1;
+        if (held.count > 0 || shownUrls.get(key) !== held) return;
+        shownUrls.delete(key);
+        URL.revokeObjectURL(held.url);
+      },
+    };
+  };
 
   const readDeckFile = async (file: File): Promise<{ bytes: Uint8Array; type: string }> => {
     const type = docType(file);
@@ -162,18 +212,29 @@ export function apply(ctx: Context): void {
     } finally {
       d.close();
     }
-    return model.addItem(
-      chanId,
-      { kind: "file", title, bytes, type, name: file.name.slice(0, 120), pages, ...(cover ? { picture: cover } : {}) },
-      priv,
-      sharer,
+    const sh = sharerArg(sharer);
+    const res = await unwrap(
+      cmds.addItem({
+        channel: chanId,
+        kind: "file",
+        title,
+        bytes,
+        type,
+        name: file.name.slice(0, 120),
+        pages,
+        ...(cover ? { picture: cover } : {}),
+        ...(priv ? { private: true } : {}),
+        ...(sh ? { sharer: sh } : {}),
+      }),
     );
+    return res.id;
   };
   const addVideo = async (chanId: string, file: File, priv: boolean, title: string, sharer: ArcSharer | null): Promise<string> => {
     const v = await readVideo(file);
-    return model.addItem(
-      chanId,
-      {
+    const sh = sharerArg(sharer);
+    const res = await unwrap(
+      cmds.addItem({
+        channel: chanId,
         kind: "video",
         title: (title.trim() || file.name.replace(/\.[^.]+$/, "")).slice(0, 60),
         bytes: v.bytes,
@@ -183,10 +244,11 @@ export function apply(ctx: Context): void {
         ...(v.h !== undefined ? { h: v.h } : {}),
         ...(v.dur !== undefined ? { dur: v.dur } : {}),
         ...(v.cover ? { picture: v.cover } : {}),
-      },
-      priv,
-      sharer,
+        ...(priv ? { private: true } : {}),
+        ...(sh ? { sharer: sh } : {}),
+      }),
     );
+    return res.id;
   };
   const upload = async (chanId: string, file: File, priv: boolean, title: string, sharer: ArcSharer | null): Promise<string> => {
     if (!/^image\//.test(file.type)) {
@@ -201,12 +263,19 @@ export function apply(ctx: Context): void {
       );
     }
     const pic = await picture(file);
-    return model.addItem(
-      chanId,
-      { kind: "image", title: (title.trim() || file.name.replace(/\.[^.]+$/, "")).slice(0, 60), name: file.name, picture: pic },
-      priv,
-      sharer,
+    const sh = sharerArg(sharer);
+    const res = await unwrap(
+      cmds.addItem({
+        channel: chanId,
+        kind: "image",
+        title: (title.trim() || file.name.replace(/\.[^.]+$/, "")).slice(0, 60),
+        name: file.name,
+        picture: pic,
+        ...(priv ? { private: true } : {}),
+        ...(sh ? { sharer: sh } : {}),
+      }),
     );
+    return res.id;
   };
 
   const cards = new Map<string, Promise<Card | null>>();
@@ -214,185 +283,272 @@ export function apply(ctx: Context): void {
   const card = (url: string): Promise<Card | null> => {
     const had = cards.get(url);
     if (had) return had;
-    const asked = model.card(url).then(
-      (x) => {
-        if (x) cardsGot.set(url, x);
-        else cards.delete(url);
-        return x;
-      },
-      () => {
+    const asked = cmds
+      .card({ url })
+      .then((res) => {
+        if (!res.ok || !res.data.found) {
+          cards.delete(url);
+          return null;
+        }
+        const got: Card = {
+          ...(res.data.title !== undefined ? { title: res.data.title } : {}),
+          ...(res.data.desc !== undefined ? { desc: res.data.desc } : {}),
+          ...(res.data.site !== undefined ? { site: res.data.site } : {}),
+        };
+        cardsGot.set(url, got);
+        return got;
+      })
+      .catch(() => {
         cards.delete(url);
         return null;
-      },
-    );
+      });
     cards.set(url, asked);
     return asked;
   };
   const add = async (chanId: string, it: IntakeItem, priv: boolean, sharer: ArcSharer | null): Promise<string> => {
-    if (it.kind === "image" || it.kind === "video" || it.kind === "file") {
-      if (!it.file) throw new Error("Can’t read this file.");
-      return upload(chanId, it.file, priv, it.title || "", sharer);
-    }
-    if (it.kind === "link") {
-      const url = it.url ?? "";
-      const got = cardsGot.get(url);
-      const desc = it.desc || got?.desc || "";
-      const site = it.site || got?.site || "";
-      const id = await model.addItem(
-        chanId,
-        {
-          kind: "link",
-          title: (it.title || "").trim().slice(0, 120) || linkParts({ url }).main,
-          url,
-          ...(desc ? { desc } : {}),
-          ...(site ? { site } : {}),
-          ...(it.tr ? { tr: it.tr } : {}),
-        },
-        priv,
-        sharer,
-      );
-      const asked = cards.get(url);
-      if (!cardsGot.has(url) && asked)
-        asked.then(
-          (x) => {
-            if (x) model.fillCard(id).catch(() => undefined);
-          },
-          () => undefined,
+    try {
+      if (it.kind === "image" || it.kind === "video" || it.kind === "file") {
+        if (!it.file) throw new Error("Can’t read this file.");
+        return await upload(chanId, it.file, priv, it.title || "", sharer);
+      }
+      if (it.kind === "link") {
+        const url = it.url ?? "";
+        const got = cardsGot.get(url);
+        const desc = it.desc || got?.desc || "";
+        const site = it.site || got?.site || "";
+        const sh = sharerArg(sharer);
+        const res = await unwrap(
+          cmds.addItem({
+            channel: chanId,
+            kind: "link",
+            title: (it.title || "").trim().slice(0, 120) || linkParts({ url }).main,
+            url,
+            ...(desc ? { desc } : {}),
+            ...(site ? { site } : {}),
+            ...(it.tr ? { tr: it.tr } : {}),
+            ...(priv ? { private: true } : {}),
+            ...(sh ? { sharer: sh } : {}),
+          }),
         );
-      return id;
+        const asked = cards.get(url);
+        if (!cardsGot.has(url) && asked) {
+          void asked.then(
+            (x) => {
+              if (x) void cmds.fillCard({ id: res.id });
+            },
+            () => undefined,
+          );
+        }
+        return res.id;
+      }
+      const s = String(it.body || it.title || "").trim();
+      if (!s) throw new Error("Write something first.");
+      const sh = sharerArg(sharer);
+      const res = await unwrap(
+        cmds.addItem({
+          channel: chanId,
+          kind: "text",
+          title: ((it.title || "").trim() || (s.split("\n")[0] ?? "")).slice(0, 60),
+          body: s,
+          ...(priv ? { private: true } : {}),
+          ...(sh ? { sharer: sh } : {}),
+        }),
+      );
+      return res.id;
+    } catch (err) {
+      return throwLocalized(err);
     }
-    const s = String(it.body || it.title || "").trim();
-    if (!s) throw new Error("Write something first.");
-    return model.addItem(
-      chanId,
-      { kind: "text", title: ((it.title || "").trim() || (s.split("\n")[0] ?? "")).slice(0, 60), body: s },
-      priv,
-      sharer,
-    );
   };
 
   const addDeck: NonNullable<ArchiveFace["addDeck"]> = async (chanId, input: DeckBuildInput, priv, sharer) => {
-    if (!model.addDeck) throw new Error("Creating slide transcripts isn’t supported in this version.");
-    const { bytes, type } = await readDeckFile(input.doc);
-    const d = await openDeck(bytes, type).catch(() => {
-      throw new Error("Can’t read this file.");
-    });
-    let pages = 1;
-    let cover: ArcNewItem["picture"];
-    const texts: string[] = [];
     try {
-      pages = Math.max(1, d.count);
-      const blob = await d.cover(640);
-      if (blob)
-        cover = await picture(new File([blob], "cover.webp", { type: "image/webp" }), { max: 640, bytes: 90000, type: "image/webp" });
-      if (input.take) {
-        for (let i = 0; i < Math.min(pages, 120); i++) {
-          texts.push((await d.text(i).catch(() => "")) || "");
+      if (!model.addDeck) throw new Error("Creating slide transcripts isn’t supported in this version.");
+      const { bytes, type } = await readDeckFile(input.doc);
+      const d = await openDeck(bytes, type).catch(() => {
+        throw new Error("Can’t read this file.");
+      });
+      let pages = 1;
+      let cover: ArcNewItem["picture"];
+      const texts: string[] = [];
+      try {
+        pages = Math.max(1, d.count);
+        const blob = await d.cover(640);
+        if (blob)
+          cover = await picture(new File([blob], "cover.webp", { type: "image/webp" }), { max: 640, bytes: 90000, type: "image/webp" });
+        if (input.take) {
+          for (let i = 0; i < Math.min(pages, 120); i++) {
+            texts.push((await d.text(i).catch(() => "")) || "");
+          }
         }
+      } catch {
+        cover = undefined;
+      } finally {
+        d.close();
       }
-    } catch {
-      cover = undefined;
-    } finally {
-      d.close();
-    }
-    let audioPayload: { readonly bytes: Uint8Array; readonly mime: string; readonly dur: number; readonly name?: string } | undefined;
-    if (!input.take && input.audio) {
-      const aBytes = new Uint8Array(await input.audio.arrayBuffer());
-      let dur = 60_000;
-      if (typeof Audio !== "undefined" && typeof URL.createObjectURL === "function") {
-        const u = URL.createObjectURL(input.audio);
-        try {
-          dur = await new Promise<number>((resolve) => {
-            const el = new Audio();
-            el.preload = "metadata";
-            el.onloadedmetadata = () => resolve(Number.isFinite(el.duration) && el.duration > 0 ? Math.round(el.duration * 1000) : 60_000);
-            el.onerror = () => resolve(60_000);
-            el.src = u;
-          });
-        } finally {
-          URL.revokeObjectURL(u);
+      let audioPayload: { readonly bytes: Uint8Array; readonly mime: string; readonly dur: number; readonly name?: string } | undefined;
+      if (!input.take && input.audio) {
+        const aBytes = new Uint8Array(await input.audio.arrayBuffer());
+        let dur = 60_000;
+        if (typeof Audio !== "undefined" && typeof URL.createObjectURL === "function") {
+          const u = URL.createObjectURL(input.audio);
+          try {
+            dur = await new Promise<number>((resolve) => {
+              const el = new Audio();
+              el.preload = "metadata";
+              el.onloadedmetadata = () =>
+                resolve(Number.isFinite(el.duration) && el.duration > 0 ? Math.round(el.duration * 1000) : 60_000);
+              el.onerror = () => resolve(60_000);
+              el.src = u;
+            });
+          } finally {
+            URL.revokeObjectURL(u);
+          }
         }
+        audioPayload = { bytes: aBytes, mime: input.audio.type || "audio/mpeg", dur, name: input.audio.name };
       }
-      audioPayload = { bytes: aBytes, mime: input.audio.type || "audio/mpeg", dur, name: input.audio.name };
+      const existingTake = input.take ? archive.getSnapshot().tapes.get(input.take) : undefined;
+      const auto = existingTake && existingTake.segs.length > 0 && texts.length > 0 ? draftFlips(texts, existingTake.segs) : null;
+      const title = (input.title || input.doc.name.replace(/\.[^.]+$/, "")).trim().slice(0, 120) || "Slide transcripts";
+      const sh = sharerArg(sharer);
+      const res = await unwrap(
+        cmds.addDeck({
+          channel: chanId,
+          title,
+          bytes,
+          type,
+          name: input.doc.name.slice(0, 120),
+          pages,
+          ...(cover ? { picture: cover } : {}),
+          ...(input.take ? { take: input.take } : {}),
+          ...(audioPayload ? { audio: audioPayload } : {}),
+          ...(auto ? { flips: auto.flips, end: auto.end } : {}),
+          ...(priv ? { private: true } : {}),
+          ...(sh ? { sharer: sh } : {}),
+        }),
+      );
+      return res.id;
+    } catch (err) {
+      return throwLocalized(err);
     }
-    const existingTake = input.take ? archive.getSnapshot().tapes.get(input.take) : undefined;
-    const auto = existingTake && existingTake.segs.length > 0 && texts.length > 0 ? draftFlips(texts, existingTake.segs) : null;
-    const title = (input.title || input.doc.name.replace(/\.[^.]+$/, "")).trim().slice(0, 120) || "Slide transcripts";
-    return model.addDeck(
-      chanId,
-      {
-        title,
-        bytes,
-        type,
-        name: input.doc.name.slice(0, 120),
-        pages,
-        ...(cover ? { picture: cover } : {}),
-        ...(input.take ? { take: input.take } : {}),
-        ...(audioPayload ? { audio: audioPayload } : {}),
-        ...(auto ? { flips: auto.flips, end: auto.end } : {}),
-      },
-      priv,
-      sharer,
-    );
+  };
+
+  const design = async (payload: unknown): Promise<unknown> => {
+    const map = payload !== null && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+    return (await unwrap(cmds.design({ payload: map }))).result;
   };
 
   let turn: Promise<unknown> = Promise.resolve();
   const tidy: ArchiveFace["tidy"] = (polis, items, texts, ok) => {
     const l = lang();
-    const run: Promise<TidyResult | null> = turn.then(() =>
-      askTidy({ design: model.design, polis, lang: l === "en-XA" ? "en" : l, items, texts, ok }),
-    );
+    const run: Promise<TidyResult | null> = turn.then(() => askTidy({ design, polis, lang: l === "en-XA" ? "en" : l, items, texts, ok }));
     turn = run.catch(() => undefined);
     return run;
   };
 
-  const importTranscript = model.importTranscript;
-  const said = withSaid(
-    {
-      setPref: model.setPref,
-      newChannel: model.newChannel,
-      connect: model.connect,
-      edit: model.edit,
-      setStatus: model.setStatus,
-      dropChannel: model.dropChannel,
-      autoCollect: model.autoCollect,
-      reorder: model.reorder,
-      comment: model.comment,
-      mark: model.mark,
-      design: model.design,
-      add,
-      addDeck,
-      ...(model.saveFlips ? { saveFlips: model.saveFlips } : {}),
-      ...(model.saveArticle ? { saveArticle: model.saveArticle } : {}),
-      ...(model.translateTake ? { translateTake: model.translateTake } : {}),
-      ...(model.transcribeTake ? { transcribeTake: model.transcribeTake } : {}),
-      ...(importTranscript ? { importTranscript: async (takeId: string, file: File) => importTranscript(takeId, await file.text()) } : {}),
-      addText: (chanId: string, title: string, body: string, from: readonly string[], priv: boolean) =>
-        model.addItem(chanId, { kind: "text", title, body, from }, priv),
-      addCanvas: async (chanId: string, canvas: HTMLCanvasElement, title: string, from: readonly string[], priv: boolean) => {
+  const edit: ArchiveFace["edit"] = async (kind, id, key, value) => {
+    if (key === "sharer") {
+      const sh = value !== null && typeof value === "object" ? (value as ArcSharer) : null;
+      await unwrap(
+        cmds.edit({
+          kind,
+          id,
+          key: "sharer",
+          ...(sh === null
+            ? { clearSharer: true }
+            : "by" in sh
+              ? { sharerBy: sh.by }
+              : { sharerWho: sh.who, ...(sh.url !== undefined ? { sharerUrl: sh.url } : {}) }),
+        }),
+      );
+      return;
+    }
+    if (key === "title" || key === "body" || key === "about" || key === "status") {
+      await unwrap(cmds.edit({ kind, id, key, value: typeof value === "string" ? value : "" }));
+    }
+  };
+
+  const setPref: ArchiveFace["setPref"] = async (key, value) => {
+    if (key === "space" && (value === "me" || value === "city")) await unwrap(cmds.setPref({ space: value }));
+    else if (key === "tidy" && typeof value === "boolean") await unwrap(cmds.setPref({ tidy: value }));
+    else if (key === "tr" && typeof value === "string") await unwrap(cmds.setPref({ tr: value }));
+  };
+
+  const face: ArchiveFace = {
+    hooks: { archive, pref: model.sources.pref, names },
+    setPref,
+    newChannel: async (title, set) => (await unwrap(cmds.newChannel({ title, ...(set !== undefined ? { set } : {}) }))).id,
+    connect: async (channel, target, on) => void (await unwrap(cmds.connect({ channel, target, on }))),
+    edit,
+    setStatus: async (id, status) => void (await unwrap(cmds.edit({ kind: "c", id, key: "status", value: status }))),
+    dropChannel: async (id) => void (await unwrap(cmds.remove({ id }))),
+    autoCollect: async (channel, events, tags) => void (await unwrap(cmds.autoCollect({ channel, events, tags }))),
+    reorder: async (channel, id, before) => void (await unwrap(cmds.reorder({ channel, id, ...(before !== null ? { before } : {}) }))),
+    comment: async (id, text) => void (await unwrap(cmds.comment({ id, text }))),
+    mark: async (id, to) => void (await unwrap(cmds.remove({ id, mode: to }))),
+    design,
+    add,
+    addDeck,
+    ...(model.saveFlips ? { saveFlips: async (id, flips, end) => void (await unwrap(cmds.saveFlips({ id, flips, end }))) } : {}),
+    ...(model.saveArticle
+      ? {
+          saveArticle: async (id, articleLang, article) =>
+            void (await unwrap(cmds.saveArticle({ id, lang: articleLang, sections: article.sections }))),
+        }
+      : {}),
+    ...(model.translateTake
+      ? {
+          translateTake: (takeId, trLang, onProgress, stop) =>
+            onProgress
+              ? (model.translateTake as NonNullable<ArchiveFace["translateTake"]>)(takeId, trLang, onProgress, stop).catch(throwLocalized)
+              : unwrap(cmds.translate({ takeId, lang: trLang }, { signal: stop })),
+        }
+      : {}),
+    ...(model.transcribeTake ? { transcribeTake: async (takeId) => void (await unwrap(cmds.transcribe({ takeId }))) } : {}),
+    ...(model.importTranscript
+      ? {
+          importTranscript: async (takeId: string, file: File) =>
+            (await unwrap(cmds.importTranscript({ takeId, captions: await file.text() }))).segments,
+        }
+      : {}),
+    addText: async (channel, title, body, from, priv) =>
+      (await unwrap(cmds.addItem({ channel, kind: "text", title, body, from, ...(priv ? { private: true } : {}) }))).id,
+    addCanvas: async (channel, canvas, title, from, priv) => {
+      try {
         const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/jpeg", 0.9));
         if (!blob) throw new Error("Can’t read this file.");
         const img = await shrink(new File([blob], "poster.jpg", { type: "image/jpeg" }), { max: 1350, bytes: 700000 });
-        return model.addItem(
-          chanId,
-          { kind: "image", title, picture: { ...bytesOf(img.src, "Can’t read this file."), w: img.w, h: img.h }, from },
-          priv,
-        );
-      },
-      openDeck: async (b: Parameters<ArchiveFace["openDeck"]>[0]) => {
+        return (
+          await unwrap(
+            cmds.addItem({
+              channel,
+              kind: "image",
+              title,
+              picture: { ...bytesOf(img.src, "Can’t read this file."), w: img.w, h: img.h },
+              from,
+              ...(priv ? { private: true } : {}),
+            }),
+          )
+        ).id;
+      } catch (err) {
+        return throwLocalized(err);
+      }
+    },
+    openDeck: async (b) => {
+      try {
         const f = b.files?.[0];
         if (!f) throw new Error("Can’t preview this file.");
-        const bytes = await model.readFile(f.file);
-        if (!bytes) throw new Error("Can’t preview this file.");
-        return openDeck(bytes, f.type);
-      },
+        const res = await cmds.readFile({ cid: f.file });
+        if (!res.ok) throw new Error("Can’t preview this file.");
+        return await openDeck(res.data.bytes, f.type);
+      } catch (err) {
+        return throwLocalized(err);
+      }
     },
-    "archive",
-  );
-  const face: ArchiveFace = {
-    hooks: { archive, pref: model.sources.pref, names },
-    ...said,
-    fillCard: (id) => model.fillCard(id).catch(() => undefined),
+    fillCard: (id) =>
+      cmds.fillCard({ id }).then(
+        () => undefined,
+        () => undefined,
+      ),
     ...(model.loadTapes
       ? { loadTapes: (takeIds?: readonly string[]) => model.loadTapes?.(takeIds).catch(() => undefined) ?? Promise.resolve() }
       : {}),
@@ -414,12 +570,10 @@ export function apply(ctx: Context): void {
       }
     },
     tidy,
-    fileUrl: async (cid, type) => files()?.show(cid, type),
-    async missing(cid, type) {
-      const shown = await files()?.show(cid, type);
-      if (!shown) return true;
-      shown.release();
-      return false;
+    fileUrl,
+    async missing(cid) {
+      const res = await cmds.readFile({ cid });
+      return !res.ok;
     },
     preview: (file) => (typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : ""),
     unpreview: (url) => URL.revokeObjectURL?.(url),
@@ -444,9 +598,9 @@ export function apply(ctx: Context): void {
       for (let i = 0; i < parts.length; i++) {
         const p = parts[i];
         if (!p) continue;
-        const bytes = await model.readFile(p.file);
-        if (!bytes) return false;
-        chunks.push({ part: p, bytes, index: partIndex ?? i });
+        const res = await cmds.readFile({ cid: p.file });
+        if (!res.ok) return false;
+        chunks.push({ part: p, bytes: res.data.bytes, index: partIndex ?? i });
       }
       const toBlob = (bytes: Uint8Array, type: string): Blob => {
         const copy = new Uint8Array(bytes.byteLength);
@@ -544,8 +698,8 @@ export function apply(ctx: Context): void {
 
   const block: MaterialsFace = {
     hooks: { archive, pref: model.sources.pref, names },
-    setPref: said.setPref,
-    add: said.add,
+    setPref: face.setPref,
+    add: face.add,
     card,
     preview: face.preview,
     unpreview: face.unpreview,

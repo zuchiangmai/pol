@@ -3,9 +3,9 @@ import { X } from "lucide-react";
 import { type MouseEvent, type ReactNode, useEffect, useRef } from "react";
 import type { Archive, Chan } from "../model.ts";
 import { Pager, seqOf, visOf } from "./block.tsx";
-import type { ArchiveFace, T } from "./face.ts";
 import { nameOf } from "./home.tsx";
 import { blockHrefOf, chanHref } from "./lib/routes.ts";
+import type { ArchiveFace, T } from "./store.ts";
 
 export function BlockLayer({
   w,

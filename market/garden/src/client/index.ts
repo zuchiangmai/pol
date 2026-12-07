@@ -1,13 +1,11 @@
-import { cell, derive, refusal, type Source } from "@pol/app-kit";
-import type { FileService } from "@pol/device";
+import { type ActionOutcome, cell, derive, refusal, type Source } from "@pol/app-kit";
 import { qr as qrSvg } from "@pol/qr";
-import { sentence, withSaid } from "@pol/ui/helpers";
+import { bindCommands, sayError, sentence } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
 import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
 import type { Draft, FileRef, SiteFile, StudioDraft } from "../model.ts";
 import { GardenCard, type GardenCardFace, pageOptions } from "./card.tsx";
-import { type GardenFace, gardenUiStore, type Imported, type SvgNode } from "./face.ts";
 import { dataUrlBytes, importHtml } from "./lib/file.ts";
 import { detectPortraitFocal } from "./lib/focal.ts";
 import { shrink } from "./lib/image.ts";
@@ -17,6 +15,7 @@ import { strip } from "./lib/strip.ts";
 import { buildStaticPreview, guessMime, readZip } from "./lib/zip.ts";
 import { GardenPage } from "./page.tsx";
 import { type ReadFace, ReadPage } from "./read.tsx";
+import { type GardenFace, gardenUiStore, type Imported, type SvgNode } from "./store.ts";
 import { type WhoGardenFace, WhoGardenHosted, WhoGardenPage } from "./who.tsx";
 
 export const inject = ["slots", "model.garden"];
@@ -48,6 +47,7 @@ function publicOrigin(): string {
   } catch {}
   return here;
 }
+
 const hostOf = (origin: string): string => {
   try {
     return new URL(origin).host;
@@ -129,62 +129,31 @@ async function siteFiles(list: readonly File[]): Promise<SiteFile[]> {
   return out;
 }
 
+async function unwrap<T>(call: Promise<ActionOutcome<T>>): Promise<T> {
+  const res = await call;
+  if (res.ok) return res.data;
+  throw new Error(res.error.messageKey);
+}
+
+const throwLocalized = (err: unknown): never => {
+  throw sayError("garden", err);
+};
+
 export function apply(ctx: Context): void {
   const model = ctx["model.garden"];
-  const said = withSaid(
-    {
-      change: model.change,
-      setHere: model.setHere,
-      undo: model.undo,
-      redo: model.redo,
-      swapIn: model.swapIn,
-      clearDraft: model.clearDraft,
-      useVersion: model.useVersion,
-      takeTheirs: model.takeTheirs,
-      templateWords: model.templateWords,
-      setPref: model.setPref,
-      openStudio: model.openStudio,
-      changeStudio: model.changeStudio,
-      studioUndo: model.studioUndo,
-      studioRedo: model.studioRedo,
-      generateStudioSite: model.generateStudioSite,
-      publishStudioSite: model.publishStudioSite,
-      importStudioFiles: model.importStudioFiles,
-      keepStudioMedia: model.keepStudioMedia,
-      setFeatured: model.setFeatured,
-      loadTapeQuotes: model.loadTapeQuotes,
-      publish: model.publish,
-      send: model.send,
-      unpublish: model.unpublish,
-      reshow: model.reshow,
-      showForm: model.showForm,
-      takeName: model.takeName,
-      resolve: model.resolve,
-      fillCard: model.fillCard,
-      imageFrom: model.imageFrom,
-      uploadSite: model.uploadSite,
-      seatSite: model.seatSite,
-      seatCard: model.seatCard,
-      keep: model.keep,
-      open: model.open,
-      again: async (err: unknown): Promise<never> => {
-        throw err;
-      },
-    },
-    "garden",
-  );
-  const files = (): FileService | undefined => ctx.get("files", false) as FileService | undefined;
+  const cmds = bindCommands(model.commands, "garden");
   const draftNow = (): Draft => model.sources.draft.getSnapshot();
   const studioNow = (): StudioDraft => model.sources.studio.getSnapshot();
 
   const keepFile = async (file: File): Promise<string> => {
-    if (file.size > FILE_MAX)
-      return said.again(
+    if (file.size > FILE_MAX) {
+      return throwLocalized(
         refusal("“{name}” is too large. Each file can be up to {mb} MB.", { name: file.name, mb: Math.floor(FILE_MAX / 1048576) }),
       );
+    }
     const bytes = MIMES.has(file.type) ? strip(new Uint8Array(await file.arrayBuffer()), file.type) : null;
-    if (!bytes) return said.again(refusal("This kind of file isn’t supported."));
-    return said.keep(bytes, file.type);
+    if (!bytes) return throwLocalized(refusal("This kind of file isn’t supported."));
+    return (await unwrap(cmds.keepFile({ bytes, mime: file.type }))).cid;
   };
 
   const keyboard = cell(0);
@@ -222,73 +191,81 @@ export function apply(ctx: Context): void {
       if (Array.isArray(input)) {
         return buildStaticPreview(input);
       }
-      const svc = files();
-      if (!svc) throw new Error("Couldn’t read the preview files.");
       const list: SiteFile[] = [];
       for (const [path, ref] of Object.entries(input as Readonly<Record<string, FileRef>>)) {
-        const bytes = await svc.read(ref.hash);
-        if (bytes) list.push({ path, bytes, type: ref.mime });
+        const res = await cmds.readFile({ cid: ref.hash });
+        if (res.ok) list.push({ path, bytes: res.data.bytes, type: ref.mime });
       }
       return buildStaticPreview(list);
     } catch (err) {
-      return said.again(err);
+      return throwLocalized(err);
     }
   };
 
   const face: GardenFace = {
     hooks: { draft: model.sources.draft, studio: model.sources.studio, garden: model.sources.garden, keyboard },
-    change: said.change,
-    setHere: said.setHere,
-    undo: said.undo,
-    redo: said.redo,
-    swapIn: said.swapIn,
-    clearDraft: said.clearDraft,
-    restoreVersion: said.useVersion,
-    takeTheirs: said.takeTheirs,
-    templateWords: said.templateWords,
-    setPref: said.setPref,
-    openStudio: said.openStudio,
-    changeStudio: said.changeStudio,
-    studioUndo: said.studioUndo,
-    studioRedo: said.studioRedo,
-    generateStudioSite: said.generateStudioSite,
-    publishStudioSite: said.publishStudioSite,
-    importStudioFiles: said.importStudioFiles,
-    keepStudioMedia: said.keepStudioMedia,
-    setFeatured: said.setFeatured,
-    loadTapeQuotes: said.loadTapeQuotes,
-    publish: said.publish,
-    send: said.send,
-    unpublish: said.unpublish,
-    reshow: said.reshow,
-    showForm: said.showForm,
-    takeName: said.takeName,
-    resolve: said.resolve,
-    fillCard: said.fillCard,
-    imageFrom: said.imageFrom,
-    uploadSite: said.uploadSite,
+    change: (fn, key) => model.change(fn, key).catch(throwLocalized),
+    setHere: (fn) => model.setHere(fn).catch(throwLocalized),
+    undo: (onWhere) => model.undo(onWhere).catch(throwLocalized),
+    redo: (onWhere) => model.redo(onWhere).catch(throwLocalized),
+    swapIn: (next) => model.swapIn(next).catch(throwLocalized),
+    clearDraft: () => model.clearDraft().catch(throwLocalized),
+    restoreVersion: (id) => model.useVersion(id).catch(throwLocalized),
+    takeTheirs: () => model.takeTheirs().catch(throwLocalized),
+    templateWords: (words) => model.templateWords(words).catch(throwLocalized),
+    setPref: (key, value) => model.setPref(key, value).catch(throwLocalized),
+    openStudio: () => model.openStudio().catch(throwLocalized),
+    changeStudio: (fn, key) => model.changeStudio(fn, key).catch(throwLocalized),
+    studioUndo: () => model.studioUndo().catch(throwLocalized),
+    studioRedo: () => model.studioRedo().catch(throwLocalized),
+    generateStudioSite: async (input) => void (await unwrap(cmds.generateStudio(input))),
+    publishStudioSite: async () => {
+      const res = await unwrap(cmds.publish({ mode: "studio" }));
+      return { status: res.status, ...(res.reason !== undefined ? { reason: res.reason } : {}) };
+    },
+    importStudioFiles: async (files) => void (await unwrap(cmds.import({ format: "studio", files }))),
+    keepStudioMedia: async (bytes, mime) => {
+      const stored = await unwrap(cmds.keepFile({ bytes, mime, studio: true }));
+      return { path: stored.path ?? `/media/${stored.cid}`, cid: stored.cid, size: stored.size };
+    },
+    setFeatured: async (handles) => void (await unwrap(cmds.setFeatured({ handles }))),
+    loadTapeQuotes: async (itemId) => (await unwrap(cmds.loadTapeQuotes({ itemId }))).quotes,
+    publish: async () => {
+      const res = await unwrap(cmds.publish({ mode: "garden" }));
+      return { status: res.status, ...(res.reason !== undefined ? { reason: res.reason } : {}) };
+    },
+    send: () => model.send().catch(throwLocalized),
+    unpublish: async (plot) => (await unwrap(cmds.unpublish(plot !== undefined ? { plot } : {}))).unpublished,
+    reshow: async (id) => void (await unwrap(cmds.reshow({ id }))),
+    showForm: async (kind) => void (await unwrap(cmds.reshow({ kind }))),
+    takeName: async (name) => void (await unwrap(cmds.takeName({ name }))),
+    resolve: (name) => unwrap(cmds.resolve({ name })),
+    fillCard: async (id, url, again) => void (await unwrap(cmds.fillCard({ id, url, ...(again !== undefined ? { again } : {}) }))),
+    imageFrom: (url) => model.imageFrom(url).catch(throwLocalized),
+    uploadSite: async (files, plot) =>
+      void (await unwrap(cmds.import({ format: "static", files, ...(plot !== undefined ? { plot } : {}) }))),
     draftNow,
     studioNow,
     gardenNow: () => model.sources.garden.getSnapshot(),
 
     pick: (accept, multiple) => pick(accept, multiple),
     pickFolder: () => pick("", true, true),
-    shrink: (file) => shrink(file, BIG, "Can’t read this image.").catch((e: unknown) => said.again(e)),
+    shrink: (file) => shrink(file, BIG, "Can’t read this image.").catch(throwLocalized),
     keepFile,
     async keepStudioImage(file) {
       if (file.size > FILE_MAX) {
-        return said.again(
+        return throwLocalized(
           refusal("“{name}” is too large. Each file can be up to {mb} MB.", { name: file.name, mb: Math.floor(FILE_MAX / 1048576) }),
         );
       }
       if (!file.type.startsWith("image/") || !MIMES.has(file.type)) {
-        return said.again(refusal("This kind of file isn’t supported."));
+        return throwLocalized(refusal("This kind of file isn’t supported."));
       }
       const focal = await detectPortraitFocal(file);
       let outBytes: Uint8Array | null = null;
       let outMime = file.type;
       if (file.size > 900_000 && file.type !== "image/gif") {
-        const shrunk = await shrink(file, BIG, "Can’t read this image.").catch((e: unknown) => said.again(e));
+        const shrunk = await shrink(file, BIG, "Can’t read this image.").catch(throwLocalized);
         const decoded = dataUrlBytes(shrunk.src);
         if (decoded) {
           outBytes = decoded.bytes;
@@ -298,9 +275,9 @@ export function apply(ctx: Context): void {
       if (!outBytes) {
         outBytes = strip(new Uint8Array(await file.arrayBuffer()), file.type);
       }
-      if (!outBytes) return said.again(refusal("This kind of file isn’t supported."));
-      const stored = await said.keepStudioMedia(outBytes, outMime);
-      return { ...stored, mime: outMime, focal };
+      if (!outBytes) return throwLocalized(refusal("This kind of file isn’t supported."));
+      const stored = await unwrap(cmds.keepFile({ bytes: outBytes, mime: outMime, studio: true }));
+      return { path: stored.path ?? `/media/${stored.cid}`, cid: stored.cid, size: stored.size, mime: outMime, focal };
     },
     async keepOriginal(file, shown) {
       const got = dataUrlBytes(shown.src);
@@ -311,7 +288,7 @@ export function apply(ctx: Context): void {
         return null;
       }
     },
-    siteFiles: (list) => siteFiles(list).catch((e: unknown) => said.again(e)),
+    siteFiles: (list) => siteFiles(list).catch(throwLocalized),
     async readImport(file): Promise<Imported> {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const isTar = /\.tar$/i.test(file.name) || new TextDecoder().decode(bytes.subarray(257, 262)) === "ustar";
@@ -364,7 +341,7 @@ export function apply(ctx: Context): void {
           }
         }
       } catch (e) {
-        return said.again(e);
+        return throwLocalized(e);
       }
       const srcs = new Map<string, string>();
       for (const [hash, blob] of blobs) if (blob.type.startsWith("image/")) srcs.set(hash, await dataUrl(blob));
@@ -386,7 +363,7 @@ export function apply(ctx: Context): void {
     },
     staticPreview,
     detectPortraitFocal: (file) => detectPortraitFocal(file),
-    extractPdfText: (file) => extractPdfTextLocal(file).catch((e: unknown) => said.again(e)),
+    extractPdfText: (file) => extractPdfTextLocal(file).catch(throwLocalized),
     onPreviewMessage(handler) {
       previewListeners.add(handler);
       return () => {
@@ -394,13 +371,8 @@ export function apply(ctx: Context): void {
       };
     },
     async dataUrl(cid, type) {
-      const shown = await files()?.show(cid, type);
-      if (!shown) return "";
-      try {
-        return await dataUrl(await (await fetch(shown.url)).blob());
-      } finally {
-        shown.release();
-      }
+      const res = await cmds.readFile({ cid, dataUrl: true, mime: type });
+      return res.ok ? (res.data.dataUrl ?? "") : "";
     },
 
     async copy(text) {
@@ -466,7 +438,7 @@ export function apply(ctx: Context): void {
 
   const read: ReadFace = {
     hooks: { garden: model.sources.garden, stroll },
-    open: said.open,
+    open: (name, version) => unwrap(cmds.open({ name, ...(version !== undefined ? { version } : {}) })),
     leaveStroll: () => stroll.set(false),
     versionParam: () => (typeof location === "undefined" ? "" : new URLSearchParams(location.search).get("v") || ""),
     replace: (address) => ctx.get("layout", false)?.go(address, { replace: true }),
@@ -502,9 +474,10 @@ export function apply(ctx: Context): void {
     async importSite(seat) {
       const list = await pick(".zip,.html,.htm,application/zip,text/html", false);
       if (list.length === 0) return;
-      await said.seatSite(seat, await siteFiles(list));
+      const files = await siteFiles(list).catch(throwLocalized);
+      await unwrap(cmds.import({ format: "static", seat, files }));
     },
-    nameCard: said.seatCard,
+    nameCard: async (seat, name) => void (await unwrap(cmds.setCard({ seat, name }))),
   };
   ctx.slots.inject("who.page", () =>
     ctx.slots.register({ name: "who.page", id: "garden", order: 0, locale: "garden", inject: () => whoFace }, WhoGardenPage),

@@ -5,7 +5,7 @@ import { Input } from "@pol/ui-kit/input";
 import { ChevronDown, Pencil, PenLine, UserRound, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import type { ArcSharer } from "../model.ts";
-import type { T } from "./face.ts";
+import type { T } from "./store.ts";
 
 export type Sharer = ArcSharer;
 export type Person = { readonly id: string; readonly name: string };

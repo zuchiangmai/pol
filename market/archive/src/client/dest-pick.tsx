@@ -5,8 +5,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { ChevronDown, Search } from "lucide-react";
 import { type ReactNode, type Ref, useMemo, useState } from "react";
 import type { ArcDest } from "../model.ts";
-import type { T } from "./face.ts";
 import { byDay, hourOf, mdLabel, noonInZone, openDay, wall, zoneOk } from "./lib/ev.ts";
+import type { T } from "./store.ts";
 
 type DestPickProps = {
   readonly options: readonly ArcDest[];

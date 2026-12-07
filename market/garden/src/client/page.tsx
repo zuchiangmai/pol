@@ -1,10 +1,10 @@
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Editor } from "./editor.tsx";
-import { type Answer, type Ask, type Env, type GardenProps, type SheetAsk, useGardenUi } from "./face.ts";
 import { Hall } from "./hall.tsx";
 import { pageOf } from "./lib/blocks.ts";
 import { Sheets } from "./sheets.tsx";
+import { type Answer, type Ask, type Env, type GardenProps, type SheetAsk, useGardenUi } from "./store.ts";
 import { Studio } from "./studio.tsx";
 import { StudioBar } from "./studio-bar.tsx";
 import "@pol/ui-kit/kiln.css";

@@ -13,7 +13,7 @@ import {
   useState,
 } from "react";
 import type { ArcHere } from "../model.ts";
-import type { ArchiveProps, T } from "./face.ts";
+import type { ArchiveProps, T } from "./store.ts";
 
 function Contents({ children }: { readonly children: ReactNode }): ReactNode {
   return <span style={{ display: "contents" }}>{children}</span>;

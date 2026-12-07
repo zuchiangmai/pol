@@ -5,10 +5,10 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { ArrowDown, ArrowUp, Check, Copy, ExternalLink, Share2, Star } from "lucide-react";
 import { createElement, type ReactNode, useEffect, useRef, useState } from "react";
 import type { Garden, Version } from "../model.ts";
-import type { Answer, Env, GardenFace, SheetAsk, SvgNode, T } from "./face.ts";
 import { cleanHref, pageOf, pageText, siteText } from "./lib/blocks.ts";
 import { exportReading, BIG as FILE_BIG, gardenFile } from "./lib/file.ts";
 import { NameRow } from "./name-row.tsx";
+import type { Answer, Env, GardenFace, SheetAsk, SvgNode, T } from "./store.ts";
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 const GARDEN = (t: T): string => t("Garden", { $ctx: "App name: Garden, a person's own website" });

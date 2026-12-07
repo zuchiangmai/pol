@@ -32,12 +32,12 @@ import {
 } from "./editor-meta.tsx";
 import { makeOps } from "./editor-ops.ts";
 import { BlockView } from "./editor-text.tsx";
-import type { Env } from "./face.ts";
 import * as D from "./lib/blocks.ts";
 import { useDocument } from "./lib/dom.ts";
 import { blockAt, focused, range, readRuns, select, selected, touch, unselect } from "./lib/tiptap-inline.ts";
 import { formatSpace } from "./sheets.tsx";
 import { Sigil } from "./site.tsx";
+import type { Env } from "./store.ts";
 import { StudioBar } from "./studio-bar.tsx";
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));

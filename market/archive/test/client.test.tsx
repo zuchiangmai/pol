@@ -11,8 +11,9 @@ import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { ArchiveFace } from "../src/client/face.ts";
 import * as client from "../src/client/index.ts";
+import type { ArchiveFace } from "../src/client/store.ts";
+import { archiveCommands } from "../src/commands.ts";
 import type { Archive, ArchiveModel, ArcNewItem } from "../src/model.ts";
 import { archiveOf } from "./screens/archive.ts";
 import * as data from "./screens/data.ts";
@@ -38,8 +39,9 @@ function modelOf(archive: Archive = archiveOf({})) {
   const no = async (): Promise<never> => {
     throw new Error("You don’t have permission.");
   };
-  const model: ArchiveModel = {
-    sources: { archive: cell(archive), pref: cell({}) },
+  const archiveCell = cell(archive);
+  const core: Omit<ArchiveModel, "commands"> = {
+    sources: { archive: archiveCell, pref: cell({}) },
     setPref: async () => {},
     newChannel: async () => data.TOPIC,
     async addItem(chan, item, priv = false) {
@@ -65,6 +67,32 @@ function modelOf(archive: Archive = archiveOf({})) {
       return { items: [] };
     },
   };
+  const commands = archiveCommands({
+    readArchive: async () => archiveCell.getSnapshot(),
+    setPref: core.setPref,
+    newChannel: core.newChannel,
+    addItem: core.addItem,
+    addDeck: async () => "9".repeat(64),
+    connect: core.connect,
+    autoCollect: core.autoCollect,
+    reorder: core.reorder,
+    edit: core.edit,
+    dropChannel: core.dropChannel,
+    comment: core.comment,
+    mark: core.mark,
+    saveFlips: async () => {},
+    saveArticle: async () => {},
+    translateTake: async () => ({ done: 0, total: 0 }),
+    transcribeTake: async () => {},
+    importTranscript: async () => 0,
+    fillCard: core.fillCard,
+    card: core.card,
+    readFile: core.readFile,
+    loadTapes: async () => {},
+    loadReports: async () => {},
+    design: core.design,
+  });
+  const model: ArchiveModel = { ...core, commands };
   return { model, added, designed, cards };
 }
 

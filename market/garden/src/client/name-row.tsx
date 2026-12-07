@@ -1,7 +1,7 @@
 import { SITE_NAME } from "@pol/app-kit";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { GardenModel } from "../model.ts";
-import type { T } from "./face.ts";
+import type { T } from "./store.ts";
 
 type State = "" | "ok" | "bad" | "busy";
 

@@ -1,8 +1,8 @@
 import { BulkBar } from "@pol/ui-kit/bulk-bar";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { ArchiveFace, T } from "./face.ts";
 import { picked } from "./lib/pick.ts";
+import type { ArchiveFace, T } from "./store.ts";
 
 interface Selecting {
   readonly sel: ReadonlySet<string> | null;

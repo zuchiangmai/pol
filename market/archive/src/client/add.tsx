@@ -17,7 +17,6 @@ import {
 } from "react";
 import type { ArcDest } from "../model.ts";
 import { DestPick } from "./dest-pick.tsx";
-import type { DeckBuildInput, T } from "./face.ts";
 import {
   addable,
   addFiles,
@@ -37,6 +36,7 @@ import {
 } from "./lib/intake.ts";
 import { clock } from "./lib/tape.ts";
 import { type Person, type Sharer, SharerPick } from "./sharer.tsx";
+import type { DeckBuildInput, T } from "./store.ts";
 
 type Dest = ArcDest;
 interface DeckTakeOption {
