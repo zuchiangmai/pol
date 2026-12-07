@@ -17512,5 +17512,17 @@
     {
       "s": "Share this invitation link. Opening it shows their personal invitation card, previews their Garden page, and binds it to their Zuzalu Passport."
     }
+  ],
+  "agent": [
+    {
+      "s": "助手",
+      "ctx": "manifest.name",
+      "en": "Assistant"
+    },
+    {
+      "s": "云端异步助手：查城邦记录、审批草稿、支持中途插话与代码沙箱",
+      "ctx": "manifest.about",
+      "en": "Asynchronous cloud assistant: search city records, approve drafts, steer mid-run, and run code sandboxes"
+    }
   ]
 }

@@ -837,7 +837,11 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     const roles = ctx.city.now().roles;
     return roles.includes("coordinator") || roles.includes("curator");
   };
-  const aiAvailable = (): boolean => ctx["svc.ai"] !== undefined;
+  const aiAvailable = (): boolean => ctx["svc.agent"] !== undefined || ctx["svc.ai"] !== undefined;
+  const stopServices = ctx.on?.("services/changed", (svcName) => {
+    if (svcName === "ai" || svcName === "agent") say();
+  });
+  if (stopServices) ctx.effect(() => stopServices, "garden.services");
 
   const cardToSign = (overrideName?: string, overrideBio?: string): CardRecord => {
     const p = personOf(me());
@@ -1310,14 +1314,43 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     return { path, cid: keptRef.hash, size: keptRef.size };
   };
 
+  const runGardenAgent = async (
+    agent: NonNullable<Ctx["svc.agent"]>,
+    messages: readonly { readonly role: string; readonly content: string }[],
+  ): Promise<string> => {
+    const combined = messages.map((m) => `[${m.role}]\n${m.content}`).join("\n\n");
+    const started = await agent.call("start", { ask: combined, slot: "main", maxSteps: 3 });
+    const job = started.job;
+    let cursor = 0;
+    for (let attempt = 0; attempt < 240; attempt++) {
+      const snap = await agent.call("get", { job, after: cursor });
+      for (const ev of snap.events) {
+        const seq = Number(ev.seq);
+        if (seq > cursor) cursor = seq;
+      }
+      if (snap.state === "done") return snap.text ?? "";
+      if (snap.state === "failed") throw new Error(snap.error ?? "agent job failed");
+      if (snap.state === "stopped") throw new Error("agent job stopped");
+      if (snap.state === "waiting_approval") {
+        await agent.call("stop", { job }).catch(() => {});
+        throw new Error("garden design generation cannot wait for interactive approval");
+      }
+      if (ctx.clock.pause) await ctx.clock.pause(400);
+      else await Promise.resolve();
+    }
+    await agent.call("stop", { job }).catch(() => {});
+    throw new Error("agent job timed out");
+  };
+
   const generateStudioSite = async (input: StudioGenerateInput): Promise<void> => {
     await loaded;
     const prompt = input.prompt.trim();
     if (!prompt && !input.inspireDna) return;
     const now = ctx.clock.now();
     const userText = prompt || (input.inspireAuthor ? `参考 @${input.inspireAuthor} 的排版氛围更新我的主页设计` : "更新主页设计风格");
+    const agent = ctx["svc.agent"];
     const ai = ctx["svc.ai"];
-    if (!ai) {
+    if (!agent && !ai) {
       const picked = pickLocalFallbackStyle(userText, input.inspireDna);
       const dnaToKeep = input.inspireDna?.trim() || picked.dna;
       applyStudioUpdate((cur) => {
@@ -1361,12 +1394,18 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         ...(input.inspireDna ? { inspireDna: input.inspireDna } : {}),
         ...(input.materialsText ? { materialsText: input.materialsText } : {}),
       });
-      const res = await ai.call("chat", {
-        messages: [...messages],
-        json: true,
-        max: 12_000,
-      });
-      const parsed = parseStudioAiResponse(res.text);
+      const rawText = agent
+        ? await runGardenAgent(agent, messages)
+        : ai
+          ? (
+              await ai.call("chat", {
+                messages: [...messages],
+                json: true,
+                max: 12_000,
+              })
+            ).text
+          : "";
+      const parsed = parseStudioAiResponse(rawText);
       if (!parsed) {
         const picked = pickLocalFallbackStyle(userText, input.inspireDna);
         applyStudioUpdate((cur) => {

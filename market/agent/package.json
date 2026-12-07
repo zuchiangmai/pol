@@ -1,0 +1,31 @@
+{
+  "name": "@pol-market/agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Asynchronous cloud assistant for a city resident: reads city records with caller permissions, pauses writes for approval, supports mid-run steering, and optional cloud code sandboxes.",
+  "pol": {
+    "name": "agent",
+    "title": "助手",
+    "summary": "云端异步助手：查城邦记录、审批草稿、支持中途插话与代码沙箱",
+    "category": "AI",
+    "icon": "p-asklepios",
+    "color": "violet",
+    "default": true
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts"
+  },
+  "devDependencies": {
+    "@pol/app-kit": "*",
+    "@pol/contract": "*",
+    "@pol/device": "*",
+    "@pol/page-testing": "*",
+    "@pol/ui": "*",
+    "@pol/ui-kit": "*",
+    "@pol/zu": "*",
+    "cordis": "*",
+    "react": "19.3.0"
+  }
+}

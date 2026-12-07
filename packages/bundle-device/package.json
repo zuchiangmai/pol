@@ -9,6 +9,7 @@
     "./modules": "./src/modules.ts"
   },
   "dependencies": {
+    "@pol-market/agent": "*",
     "@pol-market/archive": "*",
     "@pol-market/bulletin": "*",
     "@pol-market/card": "*",
