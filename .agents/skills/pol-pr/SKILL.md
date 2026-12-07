@@ -5,7 +5,7 @@ description: Prepare, verify, and open a pull request for pol following AGENTS.m
 
 # Open a pull request (`pol-pr`)
 
-Follow [AGENTS.md](../../../AGENTS.md) as the authoritative policy. Once your change is finished and `npm run verify` passes locally, open the PR without asking, then proceed immediately to [pol-merge](../pol-merge/SKILL.md) to wait for CI and merge it yourself (owner policy, 2026-11-26). Never push directly to `main`.
+Follow [AGENTS.md](../../../AGENTS.md) as the authoritative policy. Once your change is finished and `npm run verify:static` plus affected/targeted tests pass locally, open the PR without asking, then proceed immediately to [pol-merge](../pol-merge/SKILL.md) to wait for sharded PR CI and merge it yourself (owner policy, 2026-11-26). Never push directly to `main`.
 
 ## 1. Preflight checks
 
@@ -19,11 +19,11 @@ Run these checks before drafting the PR:
 2. **Release hygiene & ratchet**:
    - `npm run check:commits` mechanically enforces English-only commit messages and rejects edits to existing package `version` fields or `CHANGELOG.md` files (the repo owner handles versions and changelogs at release time).
    - Confirm none of `scripts/check-*-exempt.json` grew.
-3. **Full regression gate**:
-   - Run `npm run verify` and confirm exit code `0`. Fix any failure before proceeding; never bypass or weaken checks.
+3. **Local fast gate (sharded PR CI runs full `npm run verify`)**:
+   - Run `npm run verify:static` and `npm run test:affected -- --direct` (or targeted `npx vitest run <pkg>`) and confirm exit code `0`. Do not run full-repo `npm run verify` locally; let sharded PR CI run the full suite. Fix any failure before proceeding; never bypass or weaken checks.
 4. **Evidence check**:
    - Verify regression tests cover the change (including an offline/local-first case for new user-facing writes or flows).
-   - If UI changed, inspect it in a real browser and document what you observed in `Verification` (widths, light and dark themes, routes, timings). Attach before/after screenshots on GitHub when possible; if your environment cannot upload media, note that in the PR—it does not block merging. Never commit PR-only screenshots into git.
+   - If user-facing UI files changed (`apps/web`, `packages/ui-*`, `packages/app-*`, `*.tsx`, `*.css`), running a real browser check before `gh pr create` is mandatory: start an isolated `dev-stack` and verify via the `browser` subagent (`Model: "flash"`, recording `BROWSER_HOST_FACTS`) or `scripts/browse.ts` / `npm run fuzz:ui`, and document what you observed in `Verification` (widths, light and dark themes, routes, timings). Skip only when the owner explicitly passes `[skip-browser]`. Attach before/after screenshots on GitHub when possible; if media upload is unavailable, document the observed results without committing PR-only screenshots into git.
 
 ## 2. Draft the PR
 

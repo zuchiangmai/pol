@@ -14,9 +14,11 @@
 
 ```sh
 npx vitest run <pkg-or-dir>         # targeted tests
-node scripts/check-market.ts <name> # bundle + sandbox + dead-host offline check
-node scripts/check-deps.ts --write  # sync package.json dependencies from imports
-npm run verify                      # all static gates + full test suite
+npm run verify:static               # local pre-PR static gates
+npm run test:affected -- --direct   # local pre-PR affected tests
+node scripts/check-market.ts <name> # bundle + offline check
+node scripts/check-deps.ts --write  # sync package.json deps
+npm run verify                      # full suite (sharded PR CI)
 ```
 
 ## Ops Skills & Docs

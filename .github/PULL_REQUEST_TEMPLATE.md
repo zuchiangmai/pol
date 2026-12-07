@@ -36,7 +36,8 @@ Closes #
 ## Checklist
 
 - [ ] One focused change; core/kernel design changes were discussed with the repo owner first (if applicable)
-- [ ] `npm run verify` passes locally (including English-only commits via `check:commits`)
+- [ ] `npm run verify:static` and affected/targeted tests pass locally (full `npm run verify` runs in sharded PR CI)
+- [ ] Real browser verification run before opening PR when UI files changed (`dev-stack` + `browser` or `scripts/browse.ts`)
 - [ ] Regression tests added/updated (including offline coverage where applicable)
 - [ ] No package `version` or `CHANGELOG.md` changed (the owner changes them when cutting a version)
 - [ ] No new entries added to `scripts/check-*-exempt.json`
