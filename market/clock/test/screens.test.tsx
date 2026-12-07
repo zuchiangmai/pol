@@ -17,8 +17,7 @@ vi.hoisted(() => {
 });
 
 const { ClockPage } = await import("../src/client/page.tsx");
-const { csvOf } = await import("../src/client/measure.ts");
-const { summarize } = await import("../src/client/perf.ts");
+const { csvOf, summarize } = await import("../src/perf.ts");
 
 const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
 const kept = (name: string): string => readFileSync(join(import.meta.dirname, "screens", `${name}.html`), "utf8");
@@ -48,12 +47,21 @@ async function draw(list: readonly ClockEntry[], { probing = false, framed = fal
         useProbing={hookOf(probing)}
         probe={async () => {
           asked.push("probe");
-          if (fails) throw new TypeError("Failed to fetch");
+          if (fails) {
+            return { ok: false, error: { code: "offline", retryable: true, messageKey: "Failed to fetch" } };
+          }
+          return {
+            ok: true,
+            data: { at: data.AT, rtt: 42, rounds: 3, boardMs: 5, boardBytes: 64, noticeCount: 0, cityDid: "did:zu:city" },
+          };
         }}
         exportJson={() => (framed ? { name: "sibian-clock-202611180402.json", text: JSON.stringify(list, null, 1) } : undefined)}
         exportCsv={() => (framed ? { name: "sibian-clock-202611180402.csv", text: csvOf(list) } : undefined)}
         copy={async () => true}
-        clear={async () => void asked.push("clear")}
+        clear={async () => {
+          asked.push("clear");
+          return { ok: true, data: { cleared: true, previousCount: list.length } };
+        }}
         t={(s, v) => t(s, v)}
       />,
     ),

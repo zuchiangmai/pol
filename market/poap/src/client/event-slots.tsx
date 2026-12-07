@@ -1,3 +1,4 @@
+import type { ActionOutcome } from "@pol/app-kit";
 import type { EntryProps, Source } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
@@ -5,15 +6,16 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { Medal } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
-import type { PoapModel, PoapSnap } from "../model.ts";
+import type { PoapClaimOutput, PoapGrantOutput, PoapRevokeOutput } from "../commands.ts";
+import type { PoapSnap } from "../model.ts";
 import { type EventBadge, eventBadgeOf, holderOf, runsEvent } from "./event.ts";
 import "./poap.css";
 
 export interface PoapEventFace {
   readonly hooks: { readonly poap: Source<PoapSnap> };
-  readonly claim: PoapModel["claim"];
-  readonly grant: PoapModel["grant"];
-  readonly revoke: PoapModel["revoke"];
+  readonly claim: (dropId: string, secret?: string) => Promise<ActionOutcome<PoapClaimOutput>>;
+  readonly grant: (dropId: string, who: string, note?: string) => Promise<ActionOutcome<PoapGrantOutput>>;
+  readonly revoke: (dropId: string, who: string) => Promise<ActionOutcome<PoapRevokeOutput>>;
 }
 
 type StripProps = EntryProps<"events.strip", PoapEventFace, never, "poap">;
@@ -30,15 +32,19 @@ function useBack(open: boolean): RefObject<HTMLButtonElement | null> {
   return opener;
 }
 
-async function said(run: () => Promise<boolean | string>, toast: StripProps["toast"], done?: string): Promise<boolean> {
-  try {
-    const ok = await run();
-    if (ok && done) toast(done);
-    return Boolean(ok);
-  } catch (err) {
-    toast(err instanceof Error ? err.message : String(err), true);
-    return false;
+async function said<T>(
+  run: () => Promise<ActionOutcome<T>>,
+  toast: StripProps["toast"],
+  done?: string,
+  shouldToast: (data: T) => boolean = () => true,
+): Promise<boolean> {
+  const res = await run();
+  if (res.ok) {
+    if (done && shouldToast(res.data)) toast(done);
+    return true;
   }
+  toast(res.error.messageKey, true);
+  return false;
 }
 
 function HostCode({ badge, t }: { readonly badge: EventBadge; readonly t: T }): ReactNode {
@@ -80,7 +86,12 @@ function CodeClaim({ badge, claim, toast, t }: { readonly badge: EventBadge } & 
   const opener = useBack(open);
   const send = async (): Promise<void> => {
     setBusy(true);
-    const ok = await said(() => claim(badge.dropId, code), toast, t("POAP claimed"));
+    const ok = await said(
+      () => claim(badge.dropId, code),
+      toast,
+      t("POAP claimed"),
+      (data) => data.claimed,
+    );
     setBusy(false);
     if (ok) {
       setCode("");
@@ -128,7 +139,12 @@ function AttendeeClaim({ badge, claim, toast, t }: { readonly badge: EventBadge 
   if (badge.mode !== "checkin") return null;
   const send = async (): Promise<void> => {
     setBusy(true);
-    await said(() => claim(badge.dropId, ""), toast, t("POAP claimed"));
+    await said(
+      () => claim(badge.dropId, ""),
+      toast,
+      t("POAP claimed"),
+      (data) => data.claimed,
+    );
     setBusy(false);
   };
   return (
@@ -170,7 +186,7 @@ function GuestDetail({ sub, who, usePoap, grant, revoke, toast, t }: GuestProps)
   const held = usePoap((s) => holderOf(s, sub, who));
   const [busy, setBusy] = useState(false);
   if (!held) return null;
-  const run = async (go: () => Promise<boolean>, done: string): Promise<void> => {
+  const run = async <T,>(go: () => Promise<ActionOutcome<T>>, done: string): Promise<void> => {
     setBusy(true);
     await said(go, toast, done);
     setBusy(false);

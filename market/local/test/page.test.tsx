@@ -11,8 +11,8 @@ import type { LocalEntry } from "../src/model.ts";
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
 const { LocalPage } = await import("../src/client/page.tsx");
-type Nearby = import("../src/client/nearby.ts").Nearby;
-type Sent = import("../src/client/nearby.ts").Sent;
+type Nearby = import("../src/client/page.tsx").NearbyView;
+type Sent = import("../src/client/page.tsx").Sent;
 
 afterEach(() => document.body.replaceChildren());
 

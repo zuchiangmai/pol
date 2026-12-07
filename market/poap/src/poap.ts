@@ -12,6 +12,7 @@ import {
   ref,
   refusal,
 } from "@pol/app-kit";
+import { poapCommands } from "./commands.ts";
 import { type DropPath, foldPoap, normCode } from "./fold.ts";
 import {
   POAP_ABOUT_MAX,
@@ -22,12 +23,13 @@ import {
   type PoapImage,
   type PoapMode,
   type PoapModel,
+  type PoapPictureInput,
   type PoapSnap,
 } from "./model.ts";
 import { Claims, type DropBody, Drops, Grants } from "./records.ts";
 import { poapUnit } from "./units.ts";
 
-export type PoapCtx = AppContext<(typeof PAGE_SERVICES)[number] | "files", "svc.art" | "domain.events">;
+export type PoapCtx = AppContext<(typeof PAGE_SERVICES)[number] | "files", "svc.art" | "domain.events" | "garden">;
 
 const EMPTY_POAP: PoapSnap = {
   loaded: false,
@@ -134,132 +136,175 @@ export function poapOf(ctx: PoapCtx): PoapModel {
     if (ctx.clock.pause) await ctx.clock.pause(ms);
   };
 
-  return {
-    sources: { poap },
-    async createDrop(draft) {
-      await localReady(slice);
-      poap.getSnapshot();
-      const { me, city } = requireSignedIn();
-      const eventRef = (draft.event ?? "").trim();
-      guardManageEvent(eventRef);
-      const body = await buildBody(draft, eventRef);
-      const key = newKey(ctx.clock.now(), body.title);
-      await Drops.put(ctx.store, { key, to: city, body });
-      return ref(me, key);
-    },
-    async updateDrop(dropId, draft) {
-      await localReady(slice);
-      const snapNow = poap.getSnapshot();
-      const { me, city } = requireSignedIn();
-      const existing = snapNow.drops.find((d) => d.id === dropId);
-      const meta = dropRecords.get(dropId);
-      if (!existing || !meta) throw refusal("POAP not found");
-      if (!existing.canManage) throw refusal("You do not have permission to edit this POAP.");
-      if (meta.by !== me) throw refusal("Only the original issuer can edit this drop; you can still airdrop or create a new one.");
-      const eventRef = (draft.event ?? existing.event).trim();
-      guardManageEvent(eventRef);
-      const body = await buildBody(draft, eventRef);
-      await Drops.put(ctx.store, { key: meta.key, to: city, body });
+  const createDrop = async (draft: PoapDropDraft): Promise<string> => {
+    await localReady(slice);
+    poap.getSnapshot();
+    const { me, city } = requireSignedIn();
+    const eventRef = (draft.event ?? "").trim();
+    guardManageEvent(eventRef);
+    const body = await buildBody(draft, eventRef);
+    const key = newKey(ctx.clock.now(), body.title);
+    await Drops.put(ctx.store, { key, to: city, body });
+    return ref(me, key);
+  };
+
+  const updateDrop = async (dropId: string, draft: PoapDropDraft): Promise<boolean> => {
+    await localReady(slice);
+    const snapNow = poap.getSnapshot();
+    const { me, city } = requireSignedIn();
+    const existing = snapNow.drops.find((d) => d.id === dropId);
+    const meta = dropRecords.get(dropId);
+    if (!existing || !meta) throw refusal("POAP not found");
+    if (!existing.canManage) throw refusal("You do not have permission to edit this POAP.");
+    if (meta.by !== me) throw refusal("Only the original issuer can edit this drop; you can still airdrop or create a new one.");
+    const eventRef = (draft.event ?? existing.event).trim();
+    guardManageEvent(eventRef);
+    const body = await buildBody(draft, eventRef);
+    await Drops.put(ctx.store, { key: meta.key, to: city, body });
+    return true;
+  };
+
+  const deleteDrop = async (dropId: string): Promise<boolean> => {
+    await localReady(slice);
+    const snapNow = poap.getSnapshot();
+    const { me, city } = requireSignedIn();
+    const existing = snapNow.drops.find((d) => d.id === dropId);
+    const meta = dropRecords.get(dropId);
+    if (!existing || !meta) return false;
+    if (!existing.canManage || meta.by !== me) throw refusal("Only the original issuer can delete this POAP drop.");
+    await Drops.remove(ctx.store, { key: meta.key, to: city });
+    return true;
+  };
+
+  const claim = async (dropId: string, secret = ""): Promise<boolean> => {
+    await localReady(slice);
+    const snapNow = poap.getSnapshot();
+    const { me, city } = requireSignedIn();
+    const drop = snapNow.drops.find((d) => d.id === dropId);
+    if (!drop) throw refusal("POAP not found");
+    if (!drop.active) throw refusal("Claiming is currently paused for this POAP.");
+    if (drop.owned) return false;
+    if (drop.revoked) throw refusal("The host has revoked this keepsake");
+    if (drop.mode === "manual") throw refusal("This POAP is distributed manually by its issuer.");
+    if (drop.mode === "checkin") {
+      const ev = snapNow.events.find((e) => e.id === drop.event);
+      if (!ev?.checkedIn) throw refusal("Check in to the event before claiming.");
+      await Claims.put(ctx.store, { key: drop.id, to: city, body: {} });
       return true;
+    }
+    const rawDrop = slice.getSnapshot().drops.find((d) => ref(d.by, d.key) === drop.id);
+    const expected = rawDrop?.body.secret ?? "";
+    const entered = clip(secret, POAP_SECRET_MAX);
+    if (entered === "" || normCode(entered) !== normCode(expected)) {
+      throw refusal("Incorrect claim secret.");
+    }
+    if (me === "") throw refusal("Sign in first.");
+    await Claims.put(ctx.store, { key: drop.id, to: city, body: { code: entered } });
+    return true;
+  };
+
+  const grant = async (dropId: string, who: string, note = ""): Promise<boolean> => {
+    await localReady(slice);
+    const snapNow = poap.getSnapshot();
+    const { city } = requireSignedIn();
+    const drop = snapNow.drops.find((d) => d.id === dropId);
+    if (!drop) throw refusal("POAP not found");
+    if (!drop.canManage) throw refusal("Only the issuer or a coordinator can airdrop this POAP.");
+    const target = who.trim();
+    if (!target.startsWith("did:")) throw refusal("Enter a valid identity DID.");
+    const trimmedNote = clip(note, 200);
+    await Grants.put(ctx.store, {
+      key: `${drop.id}~${target}`,
+      to: city,
+      body: { drop: drop.id, who: target, ok: true, ...(trimmedNote ? { note: trimmedNote } : {}) },
+    });
+    return true;
+  };
+
+  const revoke = async (dropId: string, who: string): Promise<boolean> => {
+    await localReady(slice);
+    const snapNow = poap.getSnapshot();
+    const { city } = requireSignedIn();
+    const drop = snapNow.drops.find((d) => d.id === dropId);
+    if (!drop) throw refusal("POAP not found");
+    if (!drop.canManage) throw refusal("Only the issuer or a coordinator can revoke this POAP.");
+    const target = who.trim();
+    if (!target.startsWith("did:")) throw refusal("Enter a valid identity DID.");
+    await Grants.put(ctx.store, {
+      key: `${drop.id}~${target}`,
+      to: city,
+      body: { drop: drop.id, who: target, ok: false },
+    });
+    return true;
+  };
+
+  const uploadImage = async (picture: PoapPictureInput): Promise<PoapImage> => {
+    if (!/^image\//.test(picture.type)) throw refusal("Only image files are supported.");
+    const keptFile = await ctx.files.put(picture.bytes, picture.type);
+    knownFiles.set(keptFile.cid, keptFile.ref);
+    return { cid: keptFile.cid, type: keptFile.ref.mime, size: Number(keptFile.ref.size) };
+  };
+
+  const drawArt = async (prompt: string): Promise<readonly PoapImage[]> => {
+    const art = ctx["svc.art"];
+    if (!art) throw refusal("Artwork drawing is not enabled in this city.");
+    const clean = clip(prompt, POAP_PROMPT_MAX);
+    if (clean === "") throw refusal("Enter an artwork prompt first.");
+    const { job } = await art.call("start", { prompt: clean, n: 4, aspect: "1:1" });
+    for (let i = 0; i < ART_POLL_MAX; i++) {
+      const res = await art.call("get", { job });
+      if (res.done) {
+        const out: PoapImage[] = [];
+        for (const pic of res.pictures) {
+          const fileRef: FileRef = { $type: "blob", ref: pic.ref, mime: pic.mime, size: pic.size };
+          const cid = fileCid(fileRef);
+          knownFiles.set(cid, fileRef);
+          out.push({ cid, type: pic.mime, size: Number(pic.size) });
+        }
+        if (out.length === 0 && res.failed) throw refusal(res.failed);
+        return out;
+      }
+      await waitPause(ART_POLL_MS);
+    }
+    throw refusal("Artwork generation timed out. Please try again.");
+  };
+
+  const commands = poapCommands({
+    async readSnap() {
+      await localReady(slice);
+      return poap.getSnapshot();
+    },
+    ...(ctx.garden ? { resolveHandle: (handle: string) => ctx.garden?.find(handle) ?? Promise.resolve(undefined) } : {}),
+    createDrop,
+    async updateDrop(dropId, draft) {
+      await updateDrop(dropId, draft);
     },
     async deleteDrop(dropId) {
-      await localReady(slice);
-      const snapNow = poap.getSnapshot();
-      const { me, city } = requireSignedIn();
-      const existing = snapNow.drops.find((d) => d.id === dropId);
-      const meta = dropRecords.get(dropId);
-      if (!existing || !meta) return false;
-      if (!existing.canManage || meta.by !== me) throw refusal("Only the original issuer can delete this POAP drop.");
-      await Drops.remove(ctx.store, { key: meta.key, to: city });
-      return true;
+      return { removed: await deleteDrop(dropId) };
     },
-    async claim(dropId, secret = "") {
-      await localReady(slice);
-      const snapNow = poap.getSnapshot();
-      const { me, city } = requireSignedIn();
-      const drop = snapNow.drops.find((d) => d.id === dropId);
-      if (!drop) throw refusal("POAP not found");
-      if (!drop.active) throw refusal("Claiming is currently paused for this POAP.");
-      if (drop.owned) return false;
-      if (drop.revoked) throw refusal("The host has revoked this keepsake");
-      if (drop.mode === "manual") throw refusal("This POAP is distributed manually by its issuer.");
-      if (drop.mode === "checkin") {
-        const ev = snapNow.events.find((e) => e.id === drop.event);
-        if (!ev?.checkedIn) throw refusal("Check in to the event before claiming.");
-        await Claims.put(ctx.store, { key: drop.id, to: city, body: {} });
-        return true;
-      }
-      const rawDrop = slice.getSnapshot().drops.find((d) => ref(d.by, d.key) === drop.id);
-      const expected = rawDrop?.body.secret ?? "";
-      const entered = clip(secret, POAP_SECRET_MAX);
-      if (entered === "" || normCode(entered) !== normCode(expected)) {
-        throw refusal("Incorrect claim secret.");
-      }
-      if (me === "") throw refusal("Sign in first.");
-      await Claims.put(ctx.store, { key: drop.id, to: city, body: { code: entered } });
-      return true;
+    async claimDrop(dropId, secret) {
+      return { claimed: await claim(dropId, secret) };
     },
-    async grant(dropId, who, note = "") {
-      await localReady(slice);
-      const snapNow = poap.getSnapshot();
-      const { city } = requireSignedIn();
-      const drop = snapNow.drops.find((d) => d.id === dropId);
-      if (!drop) throw refusal("POAP not found");
-      if (!drop.canManage) throw refusal("Only the issuer or a coordinator can airdrop this POAP.");
-      const target = who.trim();
-      if (!target.startsWith("did:")) throw refusal("Enter a valid identity DID.");
-      const trimmedNote = clip(note, 200);
-      await Grants.put(ctx.store, {
-        key: `${drop.id}~${target}`,
-        to: city,
-        body: { drop: drop.id, who: target, ok: true, ...(trimmedNote ? { note: trimmedNote } : {}) },
-      });
-      return true;
+    async grantDrop(dropId, who, note) {
+      await grant(dropId, who, note);
     },
-    async revoke(dropId, who) {
-      await localReady(slice);
-      const snapNow = poap.getSnapshot();
-      const { city } = requireSignedIn();
-      const drop = snapNow.drops.find((d) => d.id === dropId);
-      if (!drop) throw refusal("POAP not found");
-      if (!drop.canManage) throw refusal("Only the issuer or a coordinator can revoke this POAP.");
-      const target = who.trim();
-      if (!target.startsWith("did:")) throw refusal("Enter a valid identity DID.");
-      await Grants.put(ctx.store, {
-        key: `${drop.id}~${target}`,
-        to: city,
-        body: { drop: drop.id, who: target, ok: false },
-      });
-      return true;
+    async revokeDrop(dropId, who) {
+      await revoke(dropId, who);
     },
-    async uploadImage(picture) {
-      if (!/^image\//.test(picture.type)) throw refusal("Only image files are supported.");
-      const keptFile = await ctx.files.put(picture.bytes, picture.type);
-      knownFiles.set(keptFile.cid, keptFile.ref);
-      return { cid: keptFile.cid, type: keptFile.ref.mime, size: Number(keptFile.ref.size) };
-    },
-    async drawArt(prompt) {
-      const art = ctx["svc.art"];
-      if (!art) throw refusal("Artwork drawing is not enabled in this city.");
-      const clean = clip(prompt, POAP_PROMPT_MAX);
-      if (clean === "") throw refusal("Enter an artwork prompt first.");
-      const { job } = await art.call("start", { prompt: clean, n: 4, aspect: "1:1" });
-      for (let i = 0; i < ART_POLL_MAX; i++) {
-        const res = await art.call("get", { job });
-        if (res.done) {
-          const out: PoapImage[] = [];
-          for (const pic of res.pictures) {
-            const fileRef: FileRef = { $type: "blob", ref: pic.ref, mime: pic.mime, size: pic.size };
-            const cid = fileCid(fileRef);
-            knownFiles.set(cid, fileRef);
-            out.push({ cid, type: pic.mime, size: Number(pic.size) });
-          }
-          if (out.length === 0 && res.failed) throw refusal(res.failed);
-          return out;
-        }
-        await waitPause(ART_POLL_MS);
-      }
-      throw refusal("Artwork generation timed out. Please try again.");
-    },
+    uploadImage,
+    drawArt,
+  });
+
+  return {
+    sources: { poap },
+    commands,
+    createDrop,
+    updateDrop,
+    deleteDrop,
+    claim,
+    grant,
+    revoke,
+    uploadImage,
+    drawArt,
   };
 }

@@ -34,9 +34,9 @@ test("the app hands the page its model under its name, opens 同网 only for its
   const device = start(local, { me: "did:zu:ada" });
   expect(device.allShown().map((s) => s.view)).toEqual(["local"]);
   const model = device.model<LocalModel>("local");
-  expect(Object.keys(model.sources)).toEqual(["history"]);
+  expect(Object.keys(model.sources)).toEqual(["history", "nearby"]);
   expect(local.grants).toEqual({ data: { read: ["local/history"], write: ["local/history"] }, near: { topics: ["local"] } });
-  expect(local.inject).toEqual({ required: ["clock", "data", "random"], optional: ["near"] });
+  expect(local.inject).toEqual({ required: ["city", "clock", "data", "random"], optional: ["near"] });
 });
 
 test("what was sent and received is kept on this device, newest first, and read again next time", async () => {
@@ -146,4 +146,106 @@ test("on a device with 同网, a topic the app is not granted is refused", async
   const model = device.model<LocalModel>("local");
   await expect(model.open({ topic: "log", onPeers: () => {}, onGot: () => {} })).rejects.toThrow("not in its grants");
   expect(fake.opened).toHaveLength(0);
+});
+
+test("headless commands orchestrate open, place (with geohash), peers, send (text & Uint8Array), receive, history, and offline status", async () => {
+  const fake = nearby();
+  const device = start(local, { me: "did:zu:ada", now: NOW, near: fake.near });
+  const model = device.model<LocalModel>("local");
+
+  const st0 = await model.commands.status.run({});
+  expect(st0.ok).toBe(true);
+  if (st0.ok) expect(st0.data).toMatchObject({ available: true, peerCount: 0, historyCount: 0 });
+
+  const opened = await model.commands.open.run({ code: "1234", lat: 13.7563, lng: 100.5018 });
+  expect(opened.ok).toBe(true);
+  if (opened.ok) {
+    expect(opened.data.state).toBe("open");
+    expect(opened.data.code).toBe("1234");
+    expect(opened.data.cell).toBe("w4rqqbr");
+  }
+
+  const [, how] = fake.opened[0] ?? [];
+  const bob = "bb".repeat(32);
+  how?.onPeers?.([{ endpoint: bob, who: "did:zu:bob", name: "Bob", role: "take", topic: "local", how: "geo" }]);
+
+  const peersRes = await model.commands.peers.run({});
+  expect(peersRes.ok).toBe(true);
+  if (peersRes.ok) expect(peersRes.data.peers).toHaveLength(1);
+
+  const sentText = await model.commands.send.run({ to: "did:zu:bob", text: "Hello nearby" });
+  expect(sentText.ok).toBe(true);
+  if (sentText.ok) expect(sentText.data).toMatchObject({ via: "direct", kind: "text", endpoint: bob, who: "did:zu:bob" });
+
+  const payload = new Uint8Array([1, 2, 3, 4]);
+  const sentFile = await model.commands.send.run({
+    to: "@bob",
+    kind: "file",
+    name: "a.bin",
+    mime: "application/octet-stream",
+    data: payload,
+  });
+  expect(sentFile.ok).toBe(true);
+  if (sentFile.ok) expect(sentFile.data).toMatchObject({ via: "direct", kind: "file", size: 4, endpoint: bob });
+
+  const { pack } = await import("../src/frame.ts");
+  how?.onGot?.({
+    who: "did:zu:bob",
+    name: "Bob",
+    endpoint: bob,
+    data: pack({ kind: "file", name: "photo.png", type: "image/png" }, new Uint8Array([9, 8, 7])),
+    via: "direct",
+  });
+  await device.settle();
+
+  const received = await model.commands.receive.run({});
+  expect(received.ok).toBe(true);
+  if (received.ok) {
+    expect(received.data.total).toBe(1);
+    const firstId = received.data.items[0]?.id ?? "";
+    expect(received.data.items[0]?.available).toBe(true);
+    const fetched = await model.commands.receive.run({ id: firstId });
+    expect(fetched.ok).toBe(true);
+    if (fetched.ok) expect([...(fetched.data.bytes ?? [])]).toEqual([9, 8, 7]);
+  }
+
+  const closed = await model.commands.close.run({});
+  expect(closed.ok).toBe(true);
+  expect(fake.closed()).toBe(1);
+});
+
+test("cold-start commands await delayed ctx.data.read before returning persisted history", async () => {
+  const device = start(local, { me: "did:zu:ada", now: NOW });
+  const persisted = { ...text, id: "0123456789abcdef", at: NOW };
+  const kept = new Map<string, unknown>([["local/history\u0000all", { list: [persisted] }]]);
+  const base = deviceWith(device, kept);
+  const delayed = {
+    ...base,
+    data: {
+      ...base.data,
+      read: async (type: string) => {
+        await new Promise<void>((resolve) => setTimeout(resolve, 15));
+        return base.data.read(type);
+      },
+    },
+  };
+
+  const cold = historyOf(delayed as never);
+  const [status, listed, received] = await Promise.all([
+    cold.commands.status.run({}),
+    cold.commands.history.run({}),
+    cold.commands.receive.run({}),
+  ]);
+  expect(status.ok).toBe(true);
+  if (status.ok) expect(status.data).toMatchObject({ historyCount: 1, receivedCount: 1 });
+  expect(listed.ok).toBe(true);
+  if (listed.ok) {
+    expect(listed.data.total).toBe(1);
+    expect(listed.data.entries[0]?.id).toBe(persisted.id);
+  }
+  expect(received.ok).toBe(true);
+  if (received.ok) {
+    expect(received.data.total).toBe(1);
+    expect(received.data.items[0]?.id).toBe(persisted.id);
+  }
 });

@@ -4,7 +4,7 @@ import { historyOf } from "./history.ts";
 export { types } from "./types.ts";
 
 export const name = "local";
-export const inject = { required: ["clock", "data", "random"], optional: ["near"] } as const;
+export const inject = { required: ["city", "clock", "data", "random"], optional: ["near"] } as const;
 export const grants: Grants = {
   data: { read: ["local/history"], write: ["local/history"] },
   near: { topics: ["local"] },

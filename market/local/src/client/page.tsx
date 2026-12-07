@@ -6,17 +6,27 @@ import { PageBar } from "@pol/ui-kit/page-bar";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { type ButtonHTMLAttributes, type FormEvent, type ReactNode, useMemo, useRef, useState } from "react";
-import type { LocalEntry, LocalPeer } from "../model.ts";
+import { LOCAL_MAX_MB, type LocalChannelState, type LocalEntry, type LocalPeer, type LocalSpot } from "../model.ts";
 import "@pol/ui-kit/kiln.css";
 import "./local.css";
-import { MAX_MB, type Nearby, type Sent, type Spot } from "./nearby.ts";
+
+export type Sent = "sent" | "big" | "failed" | "closed";
+
+export interface NearbyView {
+  readonly state: LocalChannelState;
+  readonly peers: readonly LocalPeer[];
+  readonly busy: Readonly<Record<string, string>>;
+  readonly code: string;
+  readonly spot: LocalSpot;
+  readonly thumbs: Readonly<Record<string, string>>;
+}
 
 export interface LocalFace {
-  readonly hooks: { readonly history: Source<readonly LocalEntry[]>; readonly nearby: Source<Nearby> };
+  readonly hooks: { readonly history: Source<readonly LocalEntry[]>; readonly nearby: Source<NearbyView> };
   setCode(code: string): void;
   sendFile(endpoint: string, file: File): Promise<Sent>;
   sendText(endpoint: string, text: string): Promise<Sent>;
-  save(id: string): boolean;
+  save(id: string): Promise<boolean> | boolean;
   copy(text: string): Promise<boolean>;
 }
 
@@ -73,7 +83,7 @@ function Plain(props: PlainProps): ReactNode {
   return <button {...props} />;
 }
 
-function To({ code, spot, t }: { readonly code: string; readonly spot: Spot; readonly t: T }): ReactNode {
+function To({ code, spot, t }: { readonly code: string; readonly spot: LocalSpot; readonly t: T }): ReactNode {
   const says = !code
     ? t("People on the same network who open Nearby can see you.")
     : spot === "on"
@@ -264,7 +274,7 @@ export function LocalPage({
   const setDraft = actions ? actions.setDraft : setLocalDraft;
 
   const say = (sent: Sent, name: string): void => {
-    if (sent === "big") toast(t("“{name}” is too large. You can send up to {n} MB at a time.", { name, n: MAX_MB }), true);
+    if (sent === "big") toast(t("“{name}” is too large. You can send up to {n} MB at a time.", { name, n: LOCAL_MAX_MB }), true);
     else if (sent === "failed") toast(t("Couldn’t send."), true);
   };
   const files = async (endpoint: string, chosen: readonly File[]): Promise<void> => {
@@ -283,7 +293,9 @@ export function LocalPage({
     setCode(input.value.length === 4 ? input.value : "");
   };
   const saved = (id: string): void => {
-    if (!save(id)) toast(t("This file only lived in the tab that received it and is no longer available."), true);
+    void Promise.resolve(save(id)).then((ok) => {
+      if (!ok) toast(t("This file only lived in the tab that received it and is no longer available."), true);
+    });
   };
   const copied = (text: string): void => {
     void copy(text).then((ok) => (ok ? toast(t("Copied")) : toast(t("Couldn’t copy."), true)));

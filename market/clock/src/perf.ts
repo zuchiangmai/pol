@@ -1,3 +1,5 @@
+import type { ClockEntry } from "./model.ts";
+
 export const VERSION = 1;
 const MARKS = ["landing", "boot", "l10n", "open", "facts", "desk", "landed", "sw"] as const;
 
@@ -5,6 +7,7 @@ export type Group = "script" | "style" | "lang" | "image" | "api" | "doc" | "oth
 
 const API = /^\/(\.well-known|hub|relay|near|ping|ai|log|l10n|stt|files|city|u|_node)(\/|$|\?)/;
 const LANG = /\/assets\/(de|en|es|fr|hi|id|ja|ko|my|pt|ru|th|vi|zh-Hant|zh-Hant-HK)-[\w-]{8}\.js$/;
+
 export function groupOf(path: string): Group {
   const rel = path.replace(/^https?:\/\/[^/]+/, "") || "/";
   const p = rel.split("?")[0] ?? "";
@@ -16,6 +19,7 @@ export function groupOf(path: string): Group {
   if (/\.html?$/.test(p) || p === "/" || !/\.\w+$/.test(p)) return "doc";
   return "other";
 }
+
 export const GROUPS: readonly Group[] = ["script", "style", "lang", "image", "api", "doc", "other"];
 
 export interface Raw {
@@ -139,106 +143,6 @@ export interface Probe {
   readonly env?: Env;
 }
 
-interface Browser {
-  readonly performance: Performance;
-  readonly navigator?: Navigator & {
-    readonly connection?: { effectiveType?: string; rtt?: number; downlink?: number; saveData?: boolean };
-    readonly deviceMemory?: number;
-    readonly userAgentData?: { brands: { brand: string; version: string }[]; mobile: boolean };
-  };
-  readonly location?: Location;
-  readonly screen?: Screen;
-  readonly devicePixelRatio?: number;
-  matchMedia?(query: string): MediaQueryList;
-}
-
-export async function rawFromPage(extra: Env = {}): Promise<Raw> {
-  const g: Browser = {
-    performance: globalThis.performance,
-    ...(globalThis.navigator ? { navigator: globalThis.navigator as NonNullable<Browser["navigator"]> } : {}),
-    ...(globalThis.location ? { location: globalThis.location } : {}),
-    ...(globalThis.screen ? { screen: globalThis.screen } : {}),
-    ...(globalThis.devicePixelRatio !== undefined ? { devicePixelRatio: globalThis.devicePixelRatio } : {}),
-    ...(typeof globalThis.matchMedia === "function" ? { matchMedia: (q: string) => globalThis.matchMedia(q) } : {}),
-  };
-  const P = g.performance;
-  const observe = (type: string): Promise<PerformanceEntry[] | null> =>
-    new Promise((done) => {
-      const out: PerformanceEntry[] = [];
-      try {
-        const po = new PerformanceObserver((l) => {
-          for (const e of l.getEntries()) out.push(e);
-        });
-        po.observe({ type, buffered: true });
-        setTimeout(() => {
-          po.disconnect();
-          done(out);
-        }, 60);
-      } catch {
-        done(null);
-      }
-    });
-  const [tasks, lcps] = await Promise.all([observe("longtask"), observe("largest-contentful-paint")]);
-  const nav = P.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-  const marks: Record<string, number> = {};
-  for (const m of P.getEntriesByType("mark"))
-    if (m.name.startsWith("pol:") && !(m.name.slice(4) in marks)) marks[m.name.slice(4)] = m.startTime;
-  const origin = g.location?.origin || "";
-  const conn = g.navigator?.connection;
-  const agent = g.navigator?.userAgentData;
-  return {
-    v: VERSION,
-    at: Math.round(P.timeOrigin),
-    path: g.location?.pathname || "",
-    nav: nav
-      ? {
-          type: nav.type,
-          proto: nav.nextHopProtocol,
-          worker: nav.workerStart > 0,
-          dnsStart: nav.domainLookupStart,
-          dnsEnd: nav.domainLookupEnd,
-          connectStart: nav.connectStart,
-          connectEnd: nav.connectEnd,
-          tlsStart: nav.secureConnectionStart,
-          requestStart: nav.requestStart,
-          responseStart: nav.responseStart,
-          responseEnd: nav.responseEnd,
-          domReady: nav.domContentLoadedEventEnd,
-          transfer: nav.transferSize,
-          body: nav.encodedBodySize,
-        }
-      : null,
-    paints: P.getEntriesByType("paint").map((p) => [p.name, p.startTime] as const),
-    lcp: lcps?.length ? (lcps[lcps.length - 1]?.startTime ?? null) : null,
-    marks,
-    res: (P.getEntriesByType("resource") as PerformanceResourceTiming[]).map((e) => ({
-      path: e.name.startsWith(origin) ? e.name.slice(origin.length) : e.name,
-      type: e.initiatorType,
-      start: e.startTime,
-      headers: e.responseStart,
-      end: e.responseEnd,
-      transfer: e.transferSize,
-      body: e.encodedBodySize,
-      proto: e.nextHopProtocol,
-      worker: e.workerStart > 0,
-    })),
-    tasks: tasks ? tasks.map((e) => [e.startTime, e.duration] as const) : null,
-    sw: !!g.navigator?.serviceWorker?.controller,
-    env: {
-      lang: g.navigator?.language || "",
-      cores: g.navigator?.hardwareConcurrency || 0,
-      memory: g.navigator?.deviceMemory || 0,
-      screen: g.screen ? [g.screen.width, g.screen.height, g.devicePixelRatio || 1] : null,
-      net: conn ? { type: conn.effectiveType || "", rtt: conn.rtt ?? null, down: conn.downlink ?? null, save: !!conn.saveData } : null,
-      standalone: !!g.matchMedia?.("(display-mode: standalone)").matches,
-      ua: agent
-        ? agent.brands.map((b) => `${b.brand} ${b.version}`).join(", ") + (agent.mobile ? " · mobile" : "")
-        : (g.navigator?.userAgent || "").slice(0, 160),
-      ...extra,
-    },
-  };
-}
-
 const r1 = (x: number | null | undefined): number | null => (x == null || Number.isNaN(x) ? null : Math.round(x));
 const span = (a: number | undefined, b: number | undefined): number => (a !== undefined && b !== undefined && a > 0 && b >= a ? b - a : 0);
 const bump = (g: Part["groups"], k: Group, bytes: number): void => {
@@ -353,3 +257,52 @@ export function spread(values: readonly unknown[]): { n: number; min: number; p5
   const at = (q: number): number => v[Math.min(v.length - 1, Math.floor(q * v.length))] as number;
   return { n: v.length, min: v[0] as number, p50: at(0.5), p90: at(0.9), max: v[v.length - 1] as number };
 }
+
+export const stampOf = (at: number): string => new Date(at).toISOString().slice(0, 16).replace(/[-:T]/g, "");
+
+type Row = Record<string, unknown> & { at: number; kind: string };
+const pick = (r: Row, ...path: string[]): unknown => path.reduce<unknown>((v, k) => (v as Record<string, unknown> | undefined)?.[k], r);
+const kb = (bytes: unknown): unknown => (typeof bytes === "number" ? Math.round(bytes / 1024) : "");
+
+const CSV: readonly (readonly [string, (r: Row) => unknown])[] = [
+  ["at", (r) => new Date(r.at).toISOString()],
+  ["kind", (r) => r.kind],
+  ["cold", (r) => (r.kind === "boot" ? (r.cold ? 1 : 0) : "")],
+  ["sw", (r) => (r.kind === "boot" ? (r.sw ? 1 : 0) : "")],
+  ["connect_ms", (r) => pick(r, "nav", "connect")],
+  ["ttfb_ms", (r) => pick(r, "nav", "ttfb")],
+  ["html_ms", (r) => pick(r, "nav", "html")],
+  ["paint_ms", (r) => pick(r, "t", "paint")],
+  ["boot_ms", (r) => pick(r, "t", "boot")],
+  ["desk_ms", (r) => pick(r, "t", "desk")],
+  ["landed_ms", (r) => pick(r, "t", "landed")],
+  ["crit_requests", (r) => pick(r, "crit", "n")],
+  ["crit_network", (r) => pick(r, "crit", "net")],
+  ["crit_kb", (r) => (r.crit ? kb(pick(r, "crit", "bytes")) : "")],
+  ["relay_kb", (r) => (r.api ? kb(pick(r, "api", "bytes")) : "")],
+  ["longtask_ms", (r) => pick(r, "tasks", "beforeDesk")],
+  [
+    "over_budget",
+    (r) =>
+      Array.isArray(r.budget)
+        ? (r.budget as { ok?: unknown; key?: unknown }[])
+            .filter((b) => b.ok === false)
+            .map((b) => b.key)
+            .join(" ")
+        : "",
+  ],
+  ["rtt_ms", (r) => r.rtt],
+  ["wave_ms", (r) => pick(r, "wave", "ms")],
+  ["wave_kb", (r) => (r.wave ? kb(pick(r, "wave", "bytes")) : "")],
+  ["rate_kbps", (r) => r.rate],
+  ["board_kb", (r) => (r.board ? kb(pick(r, "board", "bytes")) : "")],
+  ["net_type", (r) => pick(r, "env", "net", "type")],
+  ["net_rtt", (r) => pick(r, "env", "net", "rtt")],
+  ["net_down", (r) => pick(r, "env", "net", "down")],
+  ["build", (r) => pick(r, "env", "build")],
+];
+
+const quote = (v: unknown): string => (v == null ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+
+export const csvOf = (list: readonly ClockEntry[]): string =>
+  `${[CSV.map(([k]) => k).join(","), ...list.map((r) => CSV.map(([, f]) => quote(f(r))).join(","))].join("\n")}\n`;

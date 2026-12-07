@@ -1,13 +1,15 @@
+import type { ActionOutcome } from "@pol/app-kit";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore, fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useMemo, useRef, useState } from "react";
-import type { ClockEntry, ClockModel } from "../model.ts";
+import type { ClockClearOutput, ClockProbeOutput } from "../commands.ts";
+import type { ClockEntry } from "../model.ts";
 import "@pol/ui-kit/kiln.css";
 import "./clock.css";
-import { type Boot, type Check, GROUPS, type Group, type Probe, spread } from "./perf.ts";
+import { type Boot, type Check, GROUPS, type Group, type Probe, spread } from "../perf.ts";
 
 export interface Dump {
   readonly name: string;
@@ -16,11 +18,11 @@ export interface Dump {
 
 export interface ClockFace {
   readonly hooks: { readonly log: Source<readonly ClockEntry[]>; readonly probing: Source<boolean> };
-  probe(): Promise<void>;
-  exportJson(): Dump | undefined;
-  exportCsv(): Dump | undefined;
+  probe(): Promise<ActionOutcome<ClockProbeOutput>>;
+  exportJson(): Promise<Dump | undefined> | Dump | undefined;
+  exportCsv(): Promise<Dump | undefined> | Dump | undefined;
   copy(text: string): Promise<boolean>;
-  clear: ClockModel["clear"];
+  clear(): Promise<ActionOutcome<ClockClearOutput>>;
 }
 
 interface ClockUiState {
@@ -276,7 +278,6 @@ function Spark({ boots, t }: { readonly boots: readonly Boot[]; readonly t: T })
 
 const isBoot = (r: ClockEntry): r is ClockEntry & Boot => r.kind === "boot";
 const isProbe = (r: ClockEntry): r is ClockEntry & Probe => r.kind === "probe";
-const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export function ClockPage({
   useLog,
@@ -311,16 +312,18 @@ export function ClockPage({
   const warm = spread(boots.filter((r) => !r.cold).map((r) => r.t.desk));
   const cold = spread(boots.filter((r) => r.cold).map((r) => r.t.desk));
   const test = (): void => {
-    probe().catch((e: unknown) => toast(t("Couldn’t run the test: {why}", { why: said(e) }), true));
+    void probe().then((res) => {
+      if (!res.ok) toast(t("Couldn’t run the test: {why}", { why: res.error.messageKey }), true);
+    });
   };
   const barActions = (
     <>
       {list.length ? (
         <div className="ck-data links">
-          <button type="button" className="link" onClick={() => setDump(exportJson())}>
+          <button type="button" className="link" onClick={() => void Promise.resolve(exportJson()).then((d) => setDump(d))}>
             JSON
           </button>
-          <button type="button" className="link" onClick={() => setDump(exportCsv())}>
+          <button type="button" className="link" onClick={() => void Promise.resolve(exportCsv()).then((d) => setDump(d))}>
             CSV
           </button>
           <button type="button" className="link danger" onClick={() => setAsking(true)}>
@@ -436,7 +439,7 @@ function Clear({
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  readonly clear: () => Promise<void>;
+  readonly clear: () => Promise<ActionOutcome<ClockClearOutput>>;
   readonly t: T;
 }): ReactNode {
   const yes = async (): Promise<void> => {
