@@ -1,6 +1,9 @@
 import { type Infer, local, newKey, s } from "@pol/app-kit";
 import {
+  type ArticleBlock,
+  type ArticleBlockKind,
   DEFAULT_MATERIAL_PREFS,
+  type DraftFormat,
   type DraftTarget,
   INS_FRAMES,
   INS_THEMES,
@@ -70,8 +73,22 @@ const OutcomeLocal = s.object({
   lastId: s.optional(s.string(300)),
 });
 
+const ArticleBlockLocal = s.object({
+  id: s.string(64),
+  kind: s.oneOf("heading", "paragraph", "quote", "image"),
+  text: s.optional(s.string(5000)),
+  media: s.optional(MediaLocal),
+  caption: s.optional(s.string(400)),
+  slide: s.optional(s.int()),
+  timeLabel: s.optional(s.string(32)),
+});
+
 export const DraftSchema = s.object({
   id: s.string(64),
+  format: s.optional(s.oneOf("short", "article")),
+  title: s.optional(s.string(300)),
+  lead: s.optional(s.string(1000)),
+  blocks: s.optional(s.array(ArticleBlockLocal, 120)),
   segments: s.array(SegmentLocal, 25),
   targets: s.array(s.oneOf("bsky", "farcaster", "x", "ins", "fb", "threads", "garden"), 7),
   to: s.optional(s.array(TargetLocal, 20)),
@@ -297,10 +314,42 @@ function storedTargets(raw: Infer<typeof DraftSchema>): DraftTarget[] {
   return cleanTargets(raw.targets.filter(isTarget).map((platform) => ({ platform, owner: "me", account: "" })));
 }
 
+function isBlockKind(x: unknown): x is ArticleBlockKind {
+  return x === "heading" || x === "paragraph" || x === "quote" || x === "image";
+}
+
+function cleanArticleBlocks(list: readonly ArticleBlock[] | undefined, now: number): ArticleBlock[] | undefined {
+  if (!list || list.length === 0) return undefined;
+  const out: ArticleBlock[] = [];
+  for (let i = 0; i < list.length && out.length < 120; i++) {
+    const b = list[i];
+    if (!b || !isBlockKind(b.kind)) continue;
+    const text = b.text !== undefined ? b.text.slice(0, 5000) : undefined;
+    const media = b.media ? cleanMediaItem(b.media) : undefined;
+    const caption = b.caption?.trim() ? b.caption.trim().slice(0, 400) : undefined;
+    const slide = b.slide !== undefined && Number.isFinite(b.slide) && b.slide >= 0 ? Math.round(b.slide) : undefined;
+    const timeLabel = b.timeLabel?.trim() ? b.timeLabel.trim().slice(0, 32) : undefined;
+    out.push({
+      id: (b.id || newKey(now + i + 1, `blk${i}`)).slice(0, 64),
+      kind: b.kind,
+      ...(text !== undefined ? { text } : {}),
+      ...(media ? { media } : {}),
+      ...(caption ? { caption } : {}),
+      ...(slide !== undefined ? { slide } : {}),
+      ...(timeLabel ? { timeLabel } : {}),
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 export function storedDraft(draft: PostDraft): Infer<typeof DraftSchema> {
-  const { targets, outcomes, ...rest } = draft;
+  const { targets, outcomes, blocks, format, title, lead, ...rest } = draft;
   return {
     ...rest,
+    ...(format ? { format } : {}),
+    ...(title !== undefined ? { title: title.slice(0, 300) } : {}),
+    ...(lead !== undefined ? { lead: lead.slice(0, 1000) } : {}),
+    ...(blocks && blocks.length > 0 ? { blocks: blocks.map((b) => ({ ...b })) } : {}),
     targets: [...new Set(targets.map((t) => t.platform))],
     to: targets.map((t) => ({
       platform: t.platform,
@@ -319,10 +368,16 @@ export function hydrateDraft(raw: Infer<typeof DraftSchema>): PostDraft {
     text: seg.text,
     media: seg.media.map(cleanMediaItem),
   }));
+  const blocks = cleanArticleBlocks(raw.blocks as readonly ArticleBlock[] | undefined, raw.updatedAt);
+  const format: DraftFormat | undefined = raw.format === "article" ? "article" : raw.format === "short" ? "short" : undefined;
   const targets = storedTargets(raw);
   const outcomes = cleanOutcomes(raw.outcomes, targets);
   return {
     id: raw.id,
+    ...(format ? { format } : {}),
+    ...(raw.title !== undefined ? { title: raw.title } : {}),
+    ...(raw.lead !== undefined ? { lead: raw.lead } : {}),
+    ...(blocks ? { blocks } : {}),
     segments,
     targets,
     channel: raw.channel,
@@ -353,12 +408,18 @@ export function cleanDraft(draft: PostDraft, now: number): PostDraft {
           media: seg.media.slice(0, 10).map(cleanMediaItem),
         }))
       : [{ id: newKey(now, "seg0"), text: "", media: [] }];
+  const blocks = cleanArticleBlocks(draft.blocks, now);
+  const format: DraftFormat | undefined = draft.format === "article" ? "article" : draft.format === "short" ? "short" : undefined;
   const targets = cleanTargets(draft.targets);
   const outcomes = cleanOutcomes(draft.outcomes, targets);
   const insTheme: InsTheme = isInsTheme(draft.insTheme) ? draft.insTheme : draft.insDark ? "noir" : "paper";
   const from = [...new Set((draft.from ?? []).map((r) => r.trim()).filter(Boolean))].slice(0, 40);
   return {
     id: draft.id,
+    ...(format ? { format } : {}),
+    ...(draft.title !== undefined ? { title: draft.title.slice(0, 300) } : {}),
+    ...(draft.lead !== undefined ? { lead: draft.lead.slice(0, 1000) } : {}),
+    ...(blocks ? { blocks } : {}),
     segments,
     targets,
     channel: draft.channel.replace(/^\/+/, "").slice(0, 64) || "zuzalu",

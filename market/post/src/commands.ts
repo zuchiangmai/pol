@@ -2,6 +2,7 @@ import {
   type ActionErrorCode,
   type ActionOutcome,
   actionErrorOf,
+  type DeckChapter,
   defineCommands,
   recordCodeMap,
   resolveRecordSlug,
@@ -11,7 +12,11 @@ import {
 } from "@pol/app-kit";
 import type {
   AccountOwner,
+  ArticleBlock,
   ConnectPlatformInput,
+  CreateDeckDraftInput,
+  DeckSlideAttachment,
+  DraftFormat,
   DraftTarget,
   EventDraftInput,
   InsFrame,
@@ -23,6 +28,7 @@ import type {
   PostDraft,
   PostSnapshot,
   PublishOutcome,
+  RecordManualPublishInput,
   ReplyEntry,
   SetAccountGrantInput,
   SocialGrantRole,
@@ -139,6 +145,11 @@ interface PostCommandOps {
   createDraftFromRefs(refs: readonly string[], eventRef?: string): Promise<string>;
   createEventDraft(input: EventDraftInput): Promise<string>;
   splitTextToSegments(title: string, text: string): Promise<readonly string[]>;
+  loadDeckChapters?(itemId: string, preferredLang?: string): Promise<readonly DeckChapter[]>;
+  createDraftFromDeck?(input: CreateDeckDraftInput): Promise<string>;
+  stageDraftMedia?(draftId: string): Promise<Readonly<Record<string, string>>>;
+  recordManualPublish?(input: RecordManualPublishInput): Promise<string>;
+  readMaterialFile?(cid: string): Promise<Uint8Array | undefined>;
 }
 
 const SLOT_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -176,6 +187,33 @@ const segmentSchema = s.object({
   id: s.string(120),
   text: s.string(5000),
   media: s.array(mediaAttachmentSchema, 20),
+});
+
+const draftFormatSchema = s.oneOf("short", "article");
+
+const articleBlockSchema = s.object({
+  id: s.string(120),
+  kind: s.oneOf("heading", "paragraph", "quote", "image"),
+  text: s.optional(s.string(5000)),
+  media: s.optional(mediaAttachmentSchema),
+  caption: s.optional(s.string(400)),
+  slide: s.optional(s.int()),
+  timeLabel: s.optional(s.string(32)),
+});
+
+const deckSlideAttachmentSchema = s.object({
+  page: s.int(),
+  media: mediaAttachmentSchema,
+});
+
+const deckChapterSchema = s.object({
+  index: s.int(),
+  slide: s.int(),
+  timeMs: s.int(),
+  timeLabel: s.string(),
+  heading: s.string(),
+  paragraphs: s.array(s.string()),
+  quote: s.optional(s.string()),
 });
 
 const targetSchema = s.object({
@@ -237,15 +275,21 @@ function resolveDraft(target: string, drafts: readonly PostDraft[], codes: Reado
 }
 
 function summarizeDraft(draft: PostDraft, codes: ReadonlyMap<string, string>): PostDraftSummary {
+  const articlePreview =
+    draft.format === "article"
+      ? [draft.title?.trim(), draft.lead?.trim(), ...(draft.blocks ?? []).map((b) => b.text?.trim())].filter(Boolean).join("\n\n")
+      : "";
   return {
     id: draft.id,
     code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes),
-    text: draft.segments
-      .map((seg) => seg.text.trim())
-      .filter(Boolean)
-      .join("\n\n")
-      .slice(0, 500),
-    segmentCount: draft.segments.length,
+    text: (
+      articlePreview ||
+      draft.segments
+        .map((seg) => seg.text.trim())
+        .filter(Boolean)
+        .join("\n\n")
+    ).slice(0, 500),
+    segmentCount: draft.format === "article" ? Math.max(1, draft.blocks?.length ?? 1) : draft.segments.length,
     targets: draft.targets,
     pinned: draft.pinned,
     ...(draft.scheduledAt !== undefined ? { scheduledAt: draft.scheduledAt } : {}),
@@ -284,6 +328,10 @@ interface PostCommandArgs {
   };
   readonly update: {
     readonly id: string;
+    readonly format?: DraftFormat;
+    readonly title?: string;
+    readonly lead?: string;
+    readonly blocks?: readonly ArticleBlock[];
     readonly segments?: readonly ThreadSegment[];
     readonly targets?: readonly DraftTarget[];
     readonly channel?: string;
@@ -377,6 +425,24 @@ interface PostCommandArgs {
     readonly link?: string;
   };
   readonly splitText: { readonly title: string; readonly text: string };
+  readonly loadDeckChapters: { readonly itemId: string; readonly preferredLang?: string };
+  readonly createFromDeck: {
+    readonly itemId: string;
+    readonly format: DraftFormat;
+    readonly slides?: readonly DeckSlideAttachment[];
+    readonly slideTexts?: Readonly<Record<string, string>>;
+    readonly targets?: readonly DraftTarget[];
+    readonly preferredLang?: string;
+  };
+  readonly stageMedia: { readonly id: string };
+  readonly recordManualPublish: {
+    readonly id: string;
+    readonly platform: SocialPlatform;
+    readonly url: string;
+    readonly handle?: string;
+    readonly owner?: AccountOwner;
+  };
+  readonly readFile: { readonly cid: string };
 }
 
 interface PostCommandRet {
@@ -409,6 +475,11 @@ interface PostCommandRet {
   readonly createFromRefs: { readonly id: string; readonly code: string };
   readonly createEventDraft: { readonly id: string; readonly code: string };
   readonly splitText: { readonly segments: readonly string[] };
+  readonly loadDeckChapters: { readonly itemId: string; readonly chapters: readonly DeckChapter[] };
+  readonly createFromDeck: { readonly id: string; readonly code: string };
+  readonly stageMedia: { readonly id: string; readonly urls: Readonly<Record<string, string>> };
+  readonly recordManualPublish: { readonly key: string };
+  readonly readFile: { readonly cid: string; readonly bytes?: Uint8Array };
 }
 
 export function postCommands(ops: PostCommandOps) {
@@ -488,6 +559,10 @@ export function postCommands(ops: PostCommandOps) {
       ret: s.object({
         id: s.string(),
         code: s.string(),
+        format: s.optional(draftFormatSchema),
+        title: s.optional(s.string()),
+        lead: s.optional(s.string()),
+        blocks: s.optional(s.array(articleBlockSchema)),
         segments: s.array(segmentSchema),
         targets: s.array(targetSchema),
         channel: s.string(),
@@ -590,6 +665,10 @@ export function postCommands(ops: PostCommandOps) {
       effect: "write",
       args: s.object({
         id: s.doc(s.text(128), "Draft short code or ID"),
+        format: s.optional(draftFormatSchema),
+        title: s.optional(s.string(300)),
+        lead: s.optional(s.string(1000)),
+        blocks: s.optional(s.array(articleBlockSchema, 120)),
         segments: s.optional(s.array(segmentSchema, 25)),
         targets: s.optional(s.array(targetSchema, 32)),
         channel: s.optional(s.string(80)),
@@ -618,6 +697,10 @@ export function postCommands(ops: PostCommandOps) {
           if (!existing) return notFoundDraft();
           const next: PostDraft = {
             ...existing,
+            ...(args.format !== undefined ? { format: args.format } : {}),
+            ...(args.title !== undefined ? { title: args.title } : {}),
+            ...(args.lead !== undefined ? { lead: args.lead } : {}),
+            ...(args.blocks !== undefined ? { blocks: args.blocks } : {}),
             ...(args.segments !== undefined ? { segments: args.segments } : {}),
             ...(args.targets !== undefined ? { targets: args.targets } : {}),
             ...(args.channel !== undefined ? { channel: args.channel } : {}),
@@ -1421,6 +1504,144 @@ export function postCommands(ops: PostCommandOps) {
           return { ok: true, data: { segments } };
         } catch (err) {
           return fail(err, "Pass valid text and retry post.splitText.");
+        }
+      },
+    },
+    loadDeckChapters: {
+      doc: "Extract slide-aligned chapters and quotes from an Archive Illustrated Deck material item.",
+      effect: "read",
+      args: s.object({
+        itemId: s.doc(s.text(256), "Archive Illustrated Deck item ID"),
+        preferredLang: s.optional(s.string(40)),
+      }),
+      ret: s.object({
+        itemId: s.string(),
+        chapters: s.array(deckChapterSchema),
+      }),
+      async run({ itemId, preferredLang }) {
+        try {
+          await ops.readStudio();
+          const chapters = ops.loadDeckChapters ? await ops.loadDeckChapters(itemId, preferredLang) : [];
+          return { ok: true, data: { itemId, chapters } };
+        } catch (err) {
+          return fail(err, "Verify deck item ID and retry post.loadDeckChapters.");
+        }
+      },
+    },
+    createFromDeck: {
+      doc: "Convert an Archive Illustrated Deck into a structured long-form article or thread draft.",
+      effect: "write",
+      args: s.object({
+        itemId: s.doc(s.text(256), "Archive Illustrated Deck item ID"),
+        format: draftFormatSchema,
+        slides: s.optional(s.array(deckSlideAttachmentSchema, 60)),
+        slideTexts: s.optional(s.record(s.string(5000))),
+        targets: s.optional(s.array(targetSchema, 32)),
+        preferredLang: s.optional(s.string(40)),
+      }),
+      ret: s.object({ id: s.string(), code: s.string() }),
+      async run(args) {
+        try {
+          await ops.readStudio();
+          const numericSlideTexts: Record<number, string> = {};
+          if (args.slideTexts) {
+            for (const [k, v] of Object.entries(args.slideTexts)) {
+              const page = Number.parseInt(k, 10);
+              if (Number.isFinite(page) && page > 0 && typeof v === "string") {
+                numericSlideTexts[page] = v;
+              }
+            }
+          }
+          if (!ops.createDraftFromDeck) {
+            const id = await ops.createDraftFromRefs([args.itemId]);
+            const snap = await ops.readStudio();
+            const codes = recordCodeMap(snap.drafts.map((d) => d.id));
+            return { ok: true, data: { id, code: codes.get(id) ?? shortCodeOfId(id, codes) } };
+          }
+          const id = await ops.createDraftFromDeck({
+            itemId: args.itemId,
+            format: args.format,
+            ...(args.slides ? { slides: args.slides } : {}),
+            ...(Object.keys(numericSlideTexts).length > 0 ? { slideTexts: numericSlideTexts } : {}),
+            ...(args.targets ? { targets: args.targets } : {}),
+            ...(args.preferredLang ? { preferredLang: args.preferredLang } : {}),
+          });
+          const snap = await ops.readStudio();
+          const codes = recordCodeMap(snap.drafts.map((d) => d.id));
+          return { ok: true, data: { id, code: codes.get(id) ?? shortCodeOfId(id, codes) } };
+        } catch (err) {
+          return fail(err, "Verify Illustrated Deck material ID and retry post.createFromDeck.");
+        }
+      },
+    },
+    stageMedia: {
+      doc: "Stage all images in a draft onto the city social media endpoint for rich-HTML clipboard paste.",
+      effect: "write",
+      args: s.object({
+        id: s.doc(s.text(128), "Draft short code or ID"),
+      }),
+      ret: s.object({
+        id: s.string(),
+        urls: s.record(s.string()),
+      }),
+      errs: { not_found: "Couldn’t find this draft." },
+      async run({ id }) {
+        try {
+          const snap = await ops.readStudio();
+          const codes = recordCodeMap(snap.drafts.map((d) => d.id));
+          const draft = resolveDraft(id, snap.drafts, codes);
+          if (!draft) return notFoundDraft();
+          const urls = ops.stageDraftMedia ? await ops.stageDraftMedia(draft.id) : {};
+          return { ok: true, data: { id: draft.id, urls } };
+        } catch (err) {
+          return fail(err, "Run post.list to verify draft ID, then retry post.stageMedia.");
+        }
+      },
+    },
+    recordManualPublish: {
+      doc: "Record a signed post/note receipt after pasting an article or post directly on an external platform.",
+      effect: "write",
+      args: s.object({
+        id: s.doc(s.text(128), "Draft short code or ID"),
+        platform: platformSchema,
+        url: s.string(2000),
+        handle: s.optional(s.string(200)),
+        owner: s.optional(ownerSchema),
+      }),
+      ret: s.object({ key: s.string() }),
+      errs: { not_found: "Couldn’t find this draft." },
+      async run(args) {
+        try {
+          const snap = await ops.readStudio();
+          const codes = recordCodeMap(snap.drafts.map((d) => d.id));
+          const draft = resolveDraft(args.id, snap.drafts, codes);
+          if (!draft) return notFoundDraft();
+          const key = ops.recordManualPublish
+            ? await ops.recordManualPublish({
+                draftId: draft.id,
+                platform: args.platform,
+                url: args.url,
+                ...(args.handle ? { handle: args.handle } : {}),
+                ...(args.owner ? { owner: args.owner } : {}),
+              })
+            : draft.id;
+          return { ok: true, data: { key } };
+        } catch (err) {
+          return fail(err, "Verify draft ID and URL, then retry post.recordManualPublish.");
+        }
+      },
+    },
+    readFile: {
+      doc: "Read raw bytes of an archive or local file blob by CID.",
+      effect: "read",
+      args: s.object({ cid: s.doc(s.text(200), "Blob CID") }),
+      ret: s.object({ cid: s.string(), bytes: s.optional(s.bytes(64 * 1024 * 1024)) }),
+      async run({ cid }) {
+        try {
+          const bytes = ops.readMaterialFile ? await ops.readMaterialFile(cid) : undefined;
+          return { ok: true, data: { cid, ...(bytes ? { bytes } : {}) } };
+        } catch (err) {
+          return fail(err, "Verify blob CID and retry post.readFile.");
         }
       },
     },

@@ -134,11 +134,11 @@ test("post interface plugin registers into main when model arrives and unregiste
   await vi.waitFor(() => expect(frame.box.textContent).toContain("Hello decentralized publishing"));
   expect(frame.box.querySelector(".v2bar")).not.toBeNull();
   expect(frame.box.querySelector("[data-home]")).toBeNull();
+  expect(frame.box.textContent).toContain("Sources");
   expect(frame.box.textContent).toContain("Drafts");
-  expect(frame.box.textContent).toContain("Composer");
-  expect(frame.box.textContent).toContain("Write");
+  expect(frame.box.textContent).toContain("Studio");
 
-  const replyNav = [...frame.box.querySelectorAll(".ps-nav-btn")].find((b) => b.textContent?.includes("Replies")) as HTMLButtonElement;
+  const replyNav = [...frame.box.querySelectorAll(".ps-nav-btn")].find((b) => b.textContent?.includes("Inbox")) as HTMLButtonElement;
   replyNav.click();
   await vi.waitFor(() => expect(replyCalls.length).toBe(2));
   expect(replyCalls[1]).toEqual({ force: false });
@@ -148,20 +148,20 @@ test("post interface plugin registers into main when model arrives and unregiste
   await vi.waitFor(() => expect(replyCalls.length).toBe(3));
   expect(replyCalls[2]).toEqual({ force: true });
 
-  const writeNav = [...frame.box.querySelectorAll(".ps-nav-btn")].find((b) => b.textContent?.includes("Write")) as HTMLButtonElement;
+  const writeNav = [...frame.box.querySelectorAll(".ps-nav-btn")].find((b) => b.textContent?.includes("Studio")) as HTMLButtonElement;
   writeNav.click();
   await vi.waitFor(() => expect(frame.box.querySelector(".ps-seg-btn")).not.toBeNull());
 
-  const queueTab = [...frame.box.querySelectorAll(".ps-seg-btn")].find((b) => b.textContent === "Queue") as HTMLButtonElement;
-  queueTab.click();
-  await vi.waitFor(() => expect(queueTab.getAttribute("aria-selected")).toBe("true"));
+  const draftsTab = [...frame.box.querySelectorAll(".ps-seg-btn")].find((b) => b.textContent?.startsWith("Drafts")) as HTMLButtonElement;
+  draftsTab.click();
+  await vi.waitFor(() => expect(draftsTab.getAttribute("aria-selected")).toBe("true"));
   frame.open("other");
   await vi.waitFor(() => expect(frame.box.querySelector(".ps-shell")).toBeNull());
   frame.open("post");
   await vi.waitFor(() =>
-    expect([...frame.box.querySelectorAll(".ps-seg-btn")].find((b) => b.textContent === "Queue")?.getAttribute("aria-selected")).toBe(
-      "true",
-    ),
+    expect(
+      [...frame.box.querySelectorAll(".ps-seg-btn")].find((b) => b.textContent?.startsWith("Drafts"))?.getAttribute("aria-selected"),
+    ).toBe("true"),
   );
 
   await app.dispose();
@@ -195,9 +195,9 @@ test("post interface plugin registers into main when model arrives and unregiste
   await appAudio;
   await vi.waitFor(() => expect(hasMainEntry(root, "post")).toBe(true));
   frame.open("post");
-  await vi.waitFor(() => expect(frame.box.querySelector(".ps-comp-tab")).not.toBeNull());
-  const itemsTab = [...frame.box.querySelectorAll(".ps-comp-tab")].find((b) => b.textContent === "Items") as HTMLButtonElement;
-  itemsTab.click();
+  await vi.waitFor(() => expect(frame.box.querySelector(".ps-seg-btn")).not.toBeNull());
+  const sourcesTab = [...frame.box.querySelectorAll(".ps-seg-btn")].find((b) => b.textContent?.startsWith("Sources")) as HTMLButtonElement;
+  sourcesTab.click();
   await vi.waitFor(() => expect(frame.box.querySelector(".ui-mp-card")).not.toBeNull());
   const cardText = frame.box.querySelector(".ui-mp-card")?.textContent ?? "";
   expect(cardText).not.toContain("现场录音");

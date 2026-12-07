@@ -102,50 +102,15 @@ async function canvasToJpeg(canvas: HTMLCanvasElement): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
-function drawEditorialChrome(
-  ctx: CanvasRenderingContext2D,
-  palette: ThemePalette,
-  opts: { readonly handle: string; readonly index: number; readonly total: number; readonly footer: string; readonly insetBorder: boolean },
-): void {
+function drawEditorialChrome(ctx: CanvasRenderingContext2D, palette: ThemePalette, opts: { readonly insetBorder: boolean }): void {
   ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, 1080, 1350);
 
   if (opts.insetBorder) {
     ctx.strokeStyle = palette.border;
     ctx.lineWidth = 2;
-    drawRoundedRect(ctx, 44, 44, 992, 1262, 28);
+    drawRoundedRect(ctx, 44, 44, 992, 1262, 24);
     ctx.stroke();
-  }
-
-  const cleanHandle = `@${opts.handle.replace(/^@/, "")}`;
-  ctx.fillStyle = palette.muted;
-  ctx.font = '500 32px -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", sans-serif';
-  ctx.fillText(cleanHandle, 92, 122);
-
-  if (opts.total > 1) {
-    const badge = `${String(opts.index + 1).padStart(2, "0")} / ${String(opts.total).padStart(2, "0")}`;
-    ctx.font = '600 26px ui-monospace, "SF Mono", Menlo, monospace';
-    const tw = ctx.measureText(badge).width;
-    const pillW = tw + 36;
-    ctx.fillStyle = palette.pillBg;
-    drawRoundedRect(ctx, 988 - pillW, 88, pillW, 48, 24);
-    ctx.fill();
-    ctx.fillStyle = palette.muted;
-    ctx.fillText(badge, 988 - pillW + 18, 120);
-  }
-
-  ctx.fillStyle = palette.border;
-  ctx.fillRect(92, 162, 896, 1.5);
-
-  ctx.fillStyle = palette.muted;
-  ctx.font = '400 28px -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", sans-serif';
-  ctx.fillText(opts.footer, 92, 1258);
-  if (opts.index < opts.total - 1) {
-    const cue = "SWIPE →";
-    ctx.font = '600 24px -apple-system, BlinkMacSystemFont, "Inter", sans-serif';
-    const cw = ctx.measureText(cue).width;
-    ctx.fillStyle = palette.accent;
-    ctx.fillText(cue, 988 - cw, 1258);
   }
 }
 
@@ -167,10 +132,6 @@ async function renderSlideJpeg(opts: {
 
   const palette = INS_PALETTES[opts.theme];
   drawEditorialChrome(ctx, palette, {
-    handle: opts.handle,
-    index: opts.index,
-    total: opts.total,
-    footer: opts.footer,
     insetBorder: opts.theme === "sand" || opts.theme === "paper",
   });
 
@@ -264,16 +225,12 @@ async function renderFramedPhotoJpeg(opts: {
     ctx.drawImage(img, sx, sy, sw, sh, 0, 0, 1080, 1350);
   } else {
     drawEditorialChrome(ctx, palette, {
-      handle: opts.handle,
-      index: opts.index,
-      total: opts.total,
-      footer: opts.footer,
       insetBorder: opts.theme === "sand" || opts.theme === "paper",
     });
     const boxX = 84;
-    const boxY = 200;
+    const boxY = 120;
     const boxW = 912;
-    const boxH = 980;
+    const boxH = 1110;
     const scale = Math.min(boxW / img.naturalWidth, boxH / img.naturalHeight);
     const dw = Math.round(img.naturalWidth * scale);
     const dh = Math.round(img.naturalHeight * scale);
@@ -307,12 +264,14 @@ export async function renderWaveQuoteJpeg(opts: {
 
   const palette = INS_PALETTES[opts.theme];
   drawEditorialChrome(ctx, palette, {
-    handle: opts.speaker,
-    index: 0,
-    total: 1,
-    footer: opts.footer,
     insetBorder: opts.theme === "sand" || opts.theme === "paper",
   });
+
+  if (opts.speaker.trim()) {
+    ctx.fillStyle = palette.muted;
+    ctx.font = '500 30px -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", sans-serif';
+    ctx.fillText(opts.speaker.trim(), 92, 154);
+  }
 
   ctx.fillStyle = palette.accent;
   ctx.font = '600 28px ui-monospace, "SF Mono", Menlo, monospace';
@@ -428,4 +387,59 @@ export async function copyText(text: string): Promise<boolean> {
     }
   } catch {}
   return false;
+}
+
+export async function copyRichClipboard(opts: { readonly html: string; readonly plainText: string }): Promise<boolean> {
+  try {
+    if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+      const item = new ClipboardItem({
+        "text/html": new Blob([opts.html], { type: "text/html" }),
+        "text/plain": new Blob([opts.plainText], { type: "text/plain" }),
+      });
+      await navigator.clipboard.write([item]);
+      return true;
+    }
+  } catch {}
+  return copyText(opts.plainText);
+}
+
+export async function copyImageUrlToClipboard(imageUrl: string): Promise<boolean> {
+  try {
+    if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write || typeof document === "undefined") {
+      return false;
+    }
+    const img = await loadImageElement(imageUrl);
+    if (!img || img.naturalWidth === 0 || img.naturalHeight === 0) return false;
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return false;
+    ctx.drawImage(img, 0, 0);
+    const pngBlob = await new Promise<Blob | null>((resolve) => {
+      if (typeof canvas.toBlob !== "function") {
+        resolve(null);
+        return;
+      }
+      canvas.toBlob((b) => resolve(b), "image/png");
+    });
+    if (!pngBlob) return false;
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function downloadTextFile(filename: string, content: string, mime = "text/html;charset=utf-8"): void {
+  if (typeof document === "undefined" || typeof URL.createObjectURL !== "function") return;
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

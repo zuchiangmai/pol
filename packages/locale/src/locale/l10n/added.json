@@ -12190,6 +12190,447 @@
     {
       "s": "链接",
       "en": "Links"
+    },
+    {
+      "s": "Article exceeds X’s 25,000-character limit."
+    },
+    {
+      "s": "Couldn’t find this material item."
+    },
+    {
+      "s": "Enter a valid https:// post URL."
+    },
+    {
+      "s": "No city selected."
+    },
+    {
+      "s": "+ Clip to Draft"
+    },
+    {
+      "s": "Account connected."
+    },
+    {
+      "s": "Accounts…"
+    },
+    {
+      "s": "All Collections"
+    },
+    {
+      "s": "All Events"
+    },
+    {
+      "s": "App Password"
+    },
+    {
+      "s": "Article"
+    },
+    {
+      "s": "Article headline…"
+    },
+    {
+      "s": "Attached media"
+    },
+    {
+      "s": "Audio"
+    },
+    {
+      "s": "Authorization expired"
+    },
+    {
+      "s": "City Archive"
+    },
+    {
+      "s": "Click outside or press Esc to return"
+    },
+    {
+      "s": "Clip"
+    },
+    {
+      "s": "Clip Caption"
+    },
+    {
+      "s": "Clipped to article"
+    },
+    {
+      "s": "Clipped to draft"
+    },
+    {
+      "s": "Clipped {n}"
+    },
+    {
+      "s": "Collections"
+    },
+    {
+      "s": "Connect {platform}"
+    },
+    {
+      "s": "Continue thread…"
+    },
+    {
+      "s": "Converted Illustrated Deck to Article."
+    },
+    {
+      "s": "Converting…"
+    },
+    {
+      "s": "Copied article & figures — press ⌘V in X Articles."
+    },
+    {
+      "s": "Copied clean HTML for Substack — press ⌘V to paste."
+    },
+    {
+      "s": "Copied figure image — press ⌘V in X."
+    },
+    {
+      "s": "Copied text — press ⌘V in X."
+    },
+    {
+      "s": "Copy & Open Substack"
+    },
+    {
+      "s": "Copy & Open X"
+    },
+    {
+      "s": "Copy & Open X Articles"
+    },
+    {
+      "s": "Copy HTML"
+    },
+    {
+      "s": "Copy Image"
+    },
+    {
+      "s": "Copy for X Articles"
+    },
+    {
+      "s": "Copy for X Post"
+    },
+    {
+      "s": "Couldn’t copy image."
+    },
+    {
+      "s": "Deck"
+    },
+    {
+      "s": "Decks"
+    },
+    {
+      "s": "Delivery paused"
+    },
+    {
+      "s": "Disconnect"
+    },
+    {
+      "s": "Distilled Illustrated Deck to Thread."
+    },
+    {
+      "s": "Distilled into Thread"
+    },
+    {
+      "s": "Done"
+    },
+    {
+      "s": "Entities & Accounts"
+    },
+    {
+      "s": "Entity"
+    },
+    {
+      "s": "Figure caption…"
+    },
+    {
+      "s": "Filter transcript…"
+    },
+    {
+      "s": "Heading"
+    },
+    {
+      "s": "Hide Subtitles"
+    },
+    {
+      "s": "Highlighted quote…"
+    },
+    {
+      "s": "Highlights"
+    },
+    {
+      "s": "Inbox"
+    },
+    {
+      "s": "Insert"
+    },
+    {
+      "s": "Insert All"
+    },
+    {
+      "s": "Insert Photo"
+    },
+    {
+      "s": "Insert Slide"
+    },
+    {
+      "s": "Insert Video"
+    },
+    {
+      "s": "Inserted image"
+    },
+    {
+      "s": "Inserted watermark-free quote card."
+    },
+    {
+      "s": "Inspect"
+    },
+    {
+      "s": "Interrupted thread ({sent}/{total} sent)"
+    },
+    {
+      "s": "Lead summary or editorial deck…"
+    },
+    {
+      "s": "Loading chapters…"
+    },
+    {
+      "s": "Manage Accounts…"
+    },
+    {
+      "s": "My Private"
+    },
+    {
+      "s": "Next"
+    },
+    {
+      "s": "No comments yet."
+    },
+    {
+      "s": "No matching materials."
+    },
+    {
+      "s": "No personal accounts yet"
+    },
+    {
+      "s": "No transcript segments yet."
+    },
+    {
+      "s": "Not connected"
+    },
+    {
+      "s": "Note"
+    },
+    {
+      "s": "Open"
+    },
+    {
+      "s": "Open on {platform}"
+    },
+    {
+      "s": "Open slot"
+    },
+    {
+      "s": "Paragraph"
+    },
+    {
+      "s": "Passed"
+    },
+    {
+      "s": "Per-platform"
+    },
+    {
+      "s": "Personal"
+    },
+    {
+      "s": "Photo"
+    },
+    {
+      "s": "Photos"
+    },
+    {
+      "s": "Post"
+    },
+    {
+      "s": "Previous"
+    },
+    {
+      "s": "Proof"
+    },
+    {
+      "s": "Published posts and signed receipts appear here."
+    },
+    {
+      "s": "Published to {n} destination(s)."
+    },
+    {
+      "s": "Pure watermark-free card preview"
+    },
+    {
+      "s": "Queue Draft"
+    },
+    {
+      "s": "Quote"
+    },
+    {
+      "s": "Quote Card"
+    },
+    {
+      "s": "Reconnect"
+    },
+    {
+      "s": "Record Sent"
+    },
+    {
+      "s": "Recorded in Sent."
+    },
+    {
+      "s": "Refine"
+    },
+    {
+      "s": "Refined post"
+    },
+    {
+      "s": "Remove"
+    },
+    {
+      "s": "Removed attachment"
+    },
+    {
+      "s": "Removed block"
+    },
+    {
+      "s": "Removed post"
+    },
+    {
+      "s": "Reply"
+    },
+    {
+      "s": "Resume"
+    },
+    {
+      "s": "Scheduled."
+    },
+    {
+      "s": "Schedule…"
+    },
+    {
+      "s": "Search decks, videos, quotes…"
+    },
+    {
+      "s": "Section heading…"
+    },
+    {
+      "s": "Select a comment to reply."
+    },
+    {
+      "s": "Sending…"
+    },
+    {
+      "s": "Sent Reply"
+    },
+    {
+      "s": "Signed"
+    },
+    {
+      "s": "Slide / Photo"
+    },
+    {
+      "s": "Slide {n}"
+    },
+    {
+      "s": "Slide {n} of {total}"
+    },
+    {
+      "s": "Slot Times"
+    },
+    {
+      "s": "Source space"
+    },
+    {
+      "s": "Sources"
+    },
+    {
+      "s": "Split"
+    },
+    {
+      "s": "Split post"
+    },
+    {
+      "s": "Start writing or pick a source from the shelf…"
+    },
+    {
+      "s": "Studio"
+    },
+    {
+      "s": "Subtitles"
+    },
+    {
+      "s": "Switched to Article"
+    },
+    {
+      "s": "Syncing"
+    },
+    {
+      "s": "Syncing…"
+    },
+    {
+      "s": "Thread"
+    },
+    {
+      "s": "To Article"
+    },
+    {
+      "s": "To Thread"
+    },
+    {
+      "s": "Token or Signer Key"
+    },
+    {
+      "s": "Unavailable"
+    },
+    {
+      "s": "Undo"
+    },
+    {
+      "s": "Untitled Article"
+    },
+    {
+      "s": "Untitled Draft"
+    },
+    {
+      "s": "Upload"
+    },
+    {
+      "s": "Used"
+    },
+    {
+      "s": "Withdraw"
+    },
+    {
+      "s": "Workspace"
+    },
+    {
+      "s": "Write a reply…"
+    },
+    {
+      "s": "Write paragraph…"
+    },
+    {
+      "s": "X Articles"
+    },
+    {
+      "s": "{n} queued"
+    },
+    {
+      "s": "{n} slides"
+    },
+    {
+      "s": "{platform} authorization expired for @{handle}."
+    },
+    {
+      "s": "{weight}/280"
+    },
+    {
+      "s": "Video"
+    },
+    {
+      "s": "Events"
     }
   ],
   "spaces": [

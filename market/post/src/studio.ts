@@ -1,18 +1,24 @@
 import {
   type AppContext,
+  buildDeckChapters,
   calendarFromHeld,
   cell,
+  type DeckArticleContent,
+  type DeckChapter,
   type DomainCalendarSnap,
   derive,
   domainCalendarOf,
   domainCalendarReady,
   eventDraftTag,
   type HeldRecord,
+  isDeckMaterial,
   localReady,
   newKey,
   type PAGE_SERVICES,
+  readDeckArticle,
   readTranscript,
   refusal,
+  safeUrl,
   v02FromHeld,
 } from "@pol/app-kit";
 import type { SocialService } from "@pol/contract/app";
@@ -25,11 +31,22 @@ import {
   type SocialPlatform,
 } from "@pol/contract/svc/social";
 import { type AccountBody, AccountTable, accountKey, reconcileAccounts, withRecordedAccounts } from "./accounts.ts";
+import {
+  articleToLongPostText,
+  articleToPlatformPosts,
+  articleToThreadSegments,
+  articleToXFallbackPosts,
+  deckChaptersToArticle,
+  deckChaptersToThreadSegments,
+  draftHasArticleContent,
+  isXLongPostTierRejection,
+} from "./article.ts";
 import { postCommands } from "./commands.ts";
 import { extractTapeQuotes, postMaterialsUnit } from "./materials.ts";
 import {
   type AccountOwner,
   accountOf,
+  type CreateDeckDraftInput,
   DEFAULT_MATERIAL_PREFS,
   DEFAULT_SLOTS,
   type DraftTarget,
@@ -47,6 +64,7 @@ import {
   type PostModel,
   type PostSnapshot,
   type PublishResult,
+  type RecordManualPublishInput,
   type ReplyEntry,
   replyWaiting,
   type SocialAccount,
@@ -319,12 +337,9 @@ function sameEventRow(a: PostEventRow, b: PostEventRow): boolean {
 }
 
 function isBlankDraft(d: PostDraft): boolean {
-  return (
-    d.scheduledAt === undefined &&
-    d.segments.length === 1 &&
-    (d.segments[0]?.text.trim().length ?? 0) === 0 &&
-    (d.segments[0]?.media.length ?? 0) === 0
-  );
+  if (d.scheduledAt !== undefined) return false;
+  if (d.format === "article") return !draftHasArticleContent(d);
+  return d.segments.length === 1 && (d.segments[0]?.text.trim().length ?? 0) === 0 && (d.segments[0]?.media.length ?? 0) === 0;
 }
 
 function sortDrafts(list: readonly PostDraft[]): PostDraft[] {
@@ -927,9 +942,27 @@ export function postStudio(ctx: PostCtx): PostModel {
     }
   };
 
-  const contentOf = (draft: PostDraft): ThreadSegment[] => draft.segments.filter((s) => s.text.trim().length > 0 || s.media.length > 0);
+  const contentOf = (draft: PostDraft): ThreadSegment[] => {
+    if (draft.format === "article") {
+      if (!draftHasArticleContent(draft)) return [];
+      const built = articleToThreadSegments(draft, draft.updatedAt || ctx.clock.now());
+      return built.filter((s) => s.text.trim().length > 0 || s.media.length > 0);
+    }
+    return draft.segments.filter((s) => s.text.trim().length > 0 || s.media.length > 0);
+  };
 
   const postsFor = (draft: PostDraft, platform: SocialPlatform, insSlides: readonly MediaAttachment[] | undefined): SocialPost[] => {
+    if (draft.format === "article") {
+      const long = articleToLongPostText(draft);
+      const caption = (draft.caption.trim() || long.text).slice(0, 2200);
+      if (platform === "ins" && insSlides && insSlides.length > 0) {
+        return [{ text: caption, media: insSlides.map((m) => ({ cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) })) }];
+      }
+      return articleToPlatformPosts(draft, platform).map((p) => ({
+        text: p.text,
+        ...(p.media ? { media: p.media.map((m) => ({ cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) })) } : {}),
+      }));
+    }
     const segments = contentOf(draft);
     const xTexts = formatXPosts({ texts: segments.map((s) => s.text), numbered: draft.xNumbered });
     const caption = draft.caption.trim() || segments.map((s) => s.text).join("\n\n");
@@ -952,9 +985,11 @@ export function postStudio(ctx: PostCtx): PostModel {
   const extrasFor = (draft: PostDraft, platform: SocialPlatform): { channel?: string; caption?: string } => {
     const caption =
       draft.caption.trim() ||
-      contentOf(draft)
-        .map((s) => s.text)
-        .join("\n\n");
+      (draft.format === "article"
+        ? articleToLongPostText(draft).text.slice(0, 2200)
+        : contentOf(draft)
+            .map((s) => s.text)
+            .join("\n\n"));
     return {
       ...(platform === "farcaster" && draft.channel ? { channel: draft.channel } : {}),
       ...(platform === "ins" ? { caption } : {}),
@@ -1027,6 +1062,13 @@ export function postStudio(ctx: PostCtx): PostModel {
   };
 
   const assertXWithinLimit = (draft: PostDraft): void => {
+    if (draft.format === "article") {
+      const longText = articleToLongPostText(draft).text;
+      if (longText.length > 25_000) {
+        throw refusal("Article exceeds X’s 25,000-character limit.");
+      }
+      return;
+    }
     const xPosts = postsFor(draft, "x", undefined);
     for (let i = 0; i < xPosts.length; i++) {
       const metrics = measureXPost(xPosts[i]?.text ?? "");
@@ -1095,11 +1137,73 @@ export function postStudio(ctx: PostCtx): PostModel {
     return quotes;
   };
 
+  const readDeckChaptersInternal = async (
+    itemId: string,
+    preferredLang?: string,
+    slideTexts?: ReadonlyMap<number, string>,
+  ): Promise<{ readonly item: MaterialItem | undefined; readonly chapters: readonly DeckChapter[] }> => {
+    const resolved = materialsSlice.getSnapshot().resolve(ctx.city.now(), sharedCalendar?.getSnapshot());
+    const pool = [...resolved.archiveMaterials, ...resolved.ownPrivateMaterials];
+    const item = pool.find((m) => m.id === itemId || m.ref === itemId);
+    if (!item) return { item: undefined, chapters: [] };
+    const take = resolved.takesByItemId.get(item.id);
+    let article: DeckArticleContent | undefined;
+    if (item.deck && item.deck.articles.length > 0) {
+      const want = preferredLang?.trim() ?? "";
+      const chosen =
+        (want ? item.deck.articles.find((a) => a.lang === want || a.lang.startsWith(want.split("-")[0] ?? "")) : undefined) ??
+        item.deck.articles.find((a) => a.lang === "") ??
+        item.deck.articles[0];
+      if (chosen) {
+        const bytes = await ctx.files.read(chosen.cid).catch(() => undefined);
+        if (bytes) article = readDeckArticle(bytes);
+      }
+    }
+    let transcript: ReturnType<typeof readTranscript>;
+    if (take?.body.text?.file) {
+      const bytes = await ctx.files.read(take.body.text.file).catch(() => undefined);
+      if (bytes) transcript = readTranscript(bytes);
+    }
+    const chapters = buildDeckChapters({
+      title: item.title,
+      ...(item.excerpt ? { about: item.excerpt } : {}),
+      pages: item.deck?.pages ?? 1,
+      ...(article ? { article } : {}),
+      ...(item.deck?.flips ? { flips: item.deck.flips } : {}),
+      ...(item.deck?.flipEnd !== undefined ? { flipEnd: item.deck.flipEnd } : {}),
+      ...(take ? { take } : {}),
+      ...(transcript ? { transcript } : {}),
+      ...(slideTexts ? { slideTexts } : {}),
+    });
+    return { item, chapters };
+  };
+
   const segmentsFrom = async (matched: readonly MaterialItem[], now: number): Promise<ThreadSegment[]> => {
     const segments: ThreadSegment[] = [];
     for (let i = 0; i < matched.length; i++) {
       const item = matched[i];
       if (!item) continue;
+      if (isDeckMaterial(item)) {
+        const { chapters } = await readDeckChaptersInternal(item.id);
+        const coverMedia: MediaAttachment | undefined = item.cid
+          ? {
+              cid: item.cid,
+              mime: item.mime ?? "image/jpeg",
+              alt: item.title,
+              origin: item.source === "private" ? "pod" : "archive",
+              fromRef: item.ref,
+            }
+          : undefined;
+        const deckSegs = deckChaptersToThreadSegments({
+          title: item.title,
+          lead: item.excerpt,
+          chapters,
+          ...(coverMedia ? { coverMedia } : {}),
+          now: now + i * 30,
+        });
+        segments.push(...deckSegs);
+        continue;
+      }
       if (item.kind === "audio") {
         const quotes = await readQuotesInternal(item.id);
         const top = quotes[0];
@@ -1334,16 +1438,49 @@ export function postStudio(ctx: PostCtx): PostModel {
           await stagePostsMedia(svc, target.platform, posts, staged);
           const replyToId = prev?.state === "partial" && prev.lastId ? prev.lastId : undefined;
           const extras = extrasFor(draft, target.platform);
-          const id = publishIdempotencyKey(draft.id, target, skip, replyToId, extras, posts);
-          const res = await askSameSendAgainWhenLate(() =>
-            svc.call("publish", {
-              id,
-              posts,
-              ...(replyToId ? { replyToId } : {}),
-              ...extras,
-              ...accountArgs(target, account),
-            }),
-          );
+          let activePosts = posts;
+          let activeAllLength = all.length;
+          const sendBatch = (batch: SocialPost[]) => {
+            const id = publishIdempotencyKey(draft.id, target, skip, replyToId, extras, batch);
+            return askSameSendAgainWhenLate(() =>
+              svc.call("publish", {
+                id,
+                posts: batch,
+                ...(replyToId ? { replyToId } : {}),
+                ...extras,
+                ...accountArgs(target, account),
+              }),
+            );
+          };
+          let res: Awaited<ReturnType<typeof sendBatch>>;
+          try {
+            res = await sendBatch(activePosts);
+          } catch (firstErr) {
+            const firstText = activePosts[0]?.text ?? "";
+            const errDetail =
+              typeof firstErr === "object" && firstErr !== null && "detail" in firstErr && typeof firstErr.detail === "string"
+                ? firstErr.detail
+                : "";
+            const combinedErrText = `${messageOf(firstErr)} ${errDetail}`.trim();
+            const canFallbackThread =
+              draft.format === "article" &&
+              target.platform === "x" &&
+              skip === 0 &&
+              activePosts.length === 1 &&
+              measureXPost(firstText).over &&
+              isXLongPostTierRejection(combinedErrText);
+            if (!canFallbackThread) throw firstErr;
+            const fallbackPosts = articleToXFallbackPosts(draft, now, (texts) => formatXPosts({ texts, numbered: draft.xNumbered })).map(
+              (p) => ({
+                text: p.text,
+                ...(p.media ? { media: p.media.map((m) => ({ cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) })) } : {}),
+              }),
+            );
+            await stagePostsMedia(svc, target.platform, fallbackPosts, staged);
+            activePosts = fallbackPosts;
+            activeAllLength = fallbackPosts.length;
+            res = await sendBatch(fallbackPosts);
+          }
           const first = res.items[0];
           const targetHolder = target.owner === "delegated" ? (target.holder ?? account?.holder) : undefined;
           if (first) {
@@ -1374,7 +1511,7 @@ export function postStudio(ctx: PostCtx): PostModel {
               account: target.account,
               state: "partial",
               sent: skip + res.items.length,
-              total: all.length,
+              total: activeAllLength,
               ...(lastSentId ? { lastId: lastSentId } : {}),
               error: res.error.slice(0, 500),
             });
@@ -1409,19 +1546,36 @@ export function postStudio(ctx: PostCtx): PostModel {
         results.push({ platform: target.platform, label, ok: false, error: "account" });
       }
 
-      const noteMedia = nonEmptySegments.flatMap((s) =>
-        s.media.map((m) => {
-          const resolvedList = ordered.map((tg) => mediaForPlatform(m, tg.platform));
-          const first = resolvedList[0];
-          const uniform = first !== undefined && resolvedList.every((r) => r.cid === first.cid);
-          return uniform ? { ...m, cid: first.cid, mime: first.mime } : m;
-        }),
-      );
-      const allMedia = await withNoteBlobs(noteMedia);
-      const fullText = nonEmptySegments
-        .map((s) => s.text.trim())
-        .filter(Boolean)
-        .join("\n\n");
+      const rawNoteMedia: MediaAttachment[] = [];
+      const seenMediaCids = new Set<string>();
+      const collectMedia = (m: MediaAttachment): void => {
+        const resolvedList = ordered.map((tg) => mediaForPlatform(m, tg.platform));
+        const first = resolvedList[0];
+        const uniform = first !== undefined && resolvedList.every((r) => r.cid === first.cid);
+        const normalized = uniform ? { ...m, cid: first.cid, mime: first.mime } : m;
+        if (seenMediaCids.has(normalized.cid)) return;
+        seenMediaCids.add(normalized.cid);
+        rawNoteMedia.push(normalized);
+      };
+      if (draft.format === "article") {
+        for (const m of articleToLongPostText(draft).media) collectMedia(m);
+      }
+      for (const s of nonEmptySegments) {
+        for (const m of s.media) collectMedia(m);
+      }
+      const allMedia = await withNoteBlobs(rawNoteMedia.slice(0, 20));
+      const fullText =
+        draft.format === "article"
+          ? articleToLongPostText(draft).text
+          : nonEmptySegments
+              .map((s) => s.text.trim())
+              .filter(Boolean)
+              .join("\n\n");
+      const noteSegments = nonEmptySegments
+        .map((s) => s.text.slice(0, 5000))
+        .filter((t) => t.trim().length > 0)
+        .slice(0, 25);
+      if (noteSegments.length === 0) noteSegments.push(fullText.slice(0, 5000) || (draft.title ?? "Post").slice(0, 5000));
       const fromRefs = [...new Set([...(draft.from ?? []), ...allMedia.map((m) => m.fromRef ?? "").filter(Boolean)])].slice(0, 40);
 
       if (city && receipts.length > 0) {
@@ -1431,7 +1585,7 @@ export function postStudio(ctx: PostCtx): PostModel {
           at: now,
           body: {
             text: fullText.slice(0, 20_000),
-            segments: nonEmptySegments.map((s) => s.text),
+            segments: noteSegments,
             ...(allMedia.length > 0 ? { media: allMedia } : {}),
             receipts,
             ...(draft.event ? { event: draft.event } : {}),
@@ -2017,6 +2171,202 @@ export function postStudio(ctx: PostCtx): PostModel {
         } catch {}
       }
       return splitTextDeterministic(title, trimmed);
+    },
+
+    async loadDeckChapters(itemId, preferredLang) {
+      await readStudio();
+      const { chapters } = await readDeckChaptersInternal(itemId, preferredLang);
+      return chapters;
+    },
+
+    async createDraftFromDeck(input: CreateDeckDraftInput) {
+      await readStudio();
+      const slideTextsMap = new Map<number, string>();
+      if (input.slideTexts) {
+        for (const [k, v] of Object.entries(input.slideTexts)) {
+          const page = Number.parseInt(k, 10);
+          if (Number.isFinite(page) && page > 0 && typeof v === "string" && v.trim()) {
+            slideTextsMap.set(page, v.trim());
+          }
+        }
+      }
+      const { item, chapters } = await readDeckChaptersInternal(
+        input.itemId,
+        input.preferredLang,
+        slideTextsMap.size > 0 ? slideTextsMap : undefined,
+      );
+      if (!item) throw refusal("Couldn’t find this material item.");
+      const now = ctx.clock.now();
+      const slidesByPage = new Map<number, MediaAttachment>();
+      for (const sl of input.slides ?? []) {
+        if (sl.page > 0 && sl.media.cid) {
+          slidesByPage.set(sl.page, {
+            ...sl.media,
+            origin: sl.media.origin ?? (item.source === "private" ? "pod" : "archive"),
+            fromRef: sl.media.fromRef ?? item.ref,
+          });
+        }
+      }
+      const coverMedia: MediaAttachment | undefined = item.cid
+        ? {
+            cid: item.cid,
+            mime: item.mime ?? "image/jpeg",
+            alt: item.title,
+            origin: item.source === "private" ? "pod" : "archive",
+            fromRef: item.ref,
+          }
+        : undefined;
+      const base = defaultDraft(now, platformsNow());
+      if (input.format === "article") {
+        const art = deckChaptersToArticle({
+          title: item.title,
+          lead: item.excerpt,
+          chapters,
+          slidesByPage,
+          ...(coverMedia ? { coverMedia } : {}),
+          now,
+        });
+        const syncSegs = articleToThreadSegments({ ...art, segments: [] }, now + 100);
+        const draft: PostDraft = {
+          ...base,
+          format: "article",
+          title: art.title,
+          lead: art.lead,
+          blocks: art.blocks,
+          segments: syncSegs,
+          ...(input.targets ? { targets: [...input.targets] } : {}),
+          ...(item.eventRef ? { event: item.eventRef } : {}),
+          from: [item.ref],
+        };
+        await putDraft(draft);
+        return draft.id;
+      }
+      const segments = deckChaptersToThreadSegments({
+        title: item.title,
+        lead: item.excerpt,
+        chapters,
+        slidesByPage,
+        ...(coverMedia ? { coverMedia } : {}),
+        now,
+      });
+      const draft: PostDraft = {
+        ...base,
+        format: "short",
+        segments,
+        ...(input.targets ? { targets: [...input.targets] } : {}),
+        ...(item.eventRef ? { event: item.eventRef } : {}),
+        from: [item.ref],
+      };
+      await putDraft(draft);
+      return draft.id;
+    },
+
+    async stageDraftMedia(draftId) {
+      await loaded;
+      const found = localCell.getSnapshot().drafts.find((d) => d.id === draftId);
+      if (!found) throw new Error("Couldn’t find this draft.");
+      const mediaList: MediaAttachment[] = [];
+      const seen = new Set<string>();
+      const push = (m: MediaAttachment | undefined): void => {
+        if (!m || !m.cid || seen.has(m.cid)) return;
+        seen.add(m.cid);
+        mediaList.push(m);
+      };
+      for (const b of found.blocks ?? []) push(b.media);
+      for (const s of found.segments) {
+        for (const m of s.media) push(m);
+      }
+      if (mediaList.length === 0) return {};
+
+      let activeSvc: { readonly platform: SocialPlatform; readonly svc: SocialService } | undefined;
+      for (const pl of SOCIAL_PLATFORMS) {
+        const svc = socialBridge(ctx, pl);
+        if (svc) {
+          activeSvc = { platform: pl, svc };
+          break;
+        }
+      }
+      if (activeSvc) {
+        const posts: SocialPost[] = [
+          {
+            text: "",
+            media: mediaList.map((m) => ({ cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) })),
+          },
+        ];
+        await stagePostsMedia(activeSvc.svc, activeSvc.platform, posts, new Map()).catch(() => {});
+      }
+
+      const urls: Record<string, string> = {};
+      for (const m of mediaList) {
+        const lower = m.mime.toLowerCase();
+        const ext = lower.includes("png") ? "png" : lower.includes("mp4") ? "mp4" : lower.includes("quicktime") ? "mov" : "jpg";
+        urls[m.cid] = `/.well-known/pol-social/media/${m.cid}.${ext}`;
+      }
+      return urls;
+    },
+
+    async recordManualPublish(input: RecordManualPublishInput) {
+      await loaded;
+      const found = localCell.getSnapshot().drafts.find((d) => d.id === input.draftId);
+      if (!found) throw new Error("Couldn’t find this draft.");
+      const nonEmptySegments = contentOf(found);
+      if (nonEmptySegments.length === 0) throw new Error("Write something first.");
+      const cleanedUrl = safeUrl(input.url);
+      if (!cleanedUrl) throw refusal("Enter a valid https:// post URL.");
+      const city = ctx.city.now().did;
+      if (!city) throw refusal("No city selected.");
+
+      const now = ctx.clock.now();
+      const noteKey = newKey(now, (found.title ?? nonEmptySegments[0]?.text ?? "post").slice(0, 16));
+      const rawMedia =
+        found.format === "article"
+          ? articleToLongPostText(found).media.slice(0, 20)
+          : nonEmptySegments.flatMap((s) => s.media).slice(0, 20);
+      const allMedia = await withNoteBlobs(rawMedia);
+      const fullText =
+        found.format === "article"
+          ? articleToLongPostText(found).text
+          : nonEmptySegments
+              .map((s) => s.text.trim())
+              .filter(Boolean)
+              .join("\n\n");
+      const noteSegments = nonEmptySegments
+        .map((s) => s.text.slice(0, 5000))
+        .filter((t) => t.trim().length > 0)
+        .slice(0, 25);
+      if (noteSegments.length === 0) noteSegments.push(fullText.slice(0, 5000) || "Post");
+      const fromRefs = [...new Set([...(found.from ?? []), ...allMedia.map((m) => m.fromRef ?? "").filter(Boolean)])].slice(0, 40);
+      const receiptId = cleanedUrl.split("/").filter(Boolean).at(-1)?.slice(0, 200) || noteKey;
+
+      await Notes.put(ctx.store, {
+        to: city,
+        key: noteKey,
+        at: now,
+        body: {
+          text: fullText.slice(0, 20_000),
+          segments: noteSegments,
+          ...(allMedia.length > 0 ? { media: allMedia } : {}),
+          receipts: [
+            {
+              platform: input.platform,
+              id: receiptId,
+              url: cleanedUrl,
+              ...(input.handle ? { handle: input.handle.replace(/^@/, "").slice(0, 200) } : {}),
+              owner: input.owner ?? "me",
+            },
+          ],
+          ...(found.event ? { event: found.event } : {}),
+          ...(fromRefs.length > 0 ? { from: fromRefs } : {}),
+        },
+      });
+      await removeDraftLocal(found.id);
+      return noteKey;
+    },
+
+    async readMaterialFile(cid) {
+      const trimmed = cid.trim();
+      if (!trimmed) return undefined;
+      return ctx.files.read(trimmed).catch(() => undefined);
     },
   });
 

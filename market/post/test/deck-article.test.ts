@@ -1,0 +1,332 @@
+import { failure, start } from "@pol/app-kit/testing";
+import { utf8, type ValueMap } from "@pol/zu";
+import { expect, test } from "vitest";
+import { articleToRichHtml, articleToThreadSegments } from "../src/article.ts";
+import * as postApp from "../src/index.ts";
+import type { PostModel } from "../src/model.ts";
+import { drivePost, type PostDriver } from "./cmd-driver.ts";
+
+const NOW = Date.UTC(2026, 11, 7, 10, 0, 0);
+const CITY = "did:zu:city";
+const ADA = "did:zu:ada";
+
+function modelOf(device: ReturnType<typeof start>): PostDriver {
+  const handed = device.allShown().find((s) => s.view === "post");
+  if (!handed) throw new Error("post model not provided");
+  return drivePost(handed.api as unknown as PostModel);
+}
+
+test("converts Illustrated Deck (with arc/article) offline into article & thread drafts, stages media, and exports watermark-free rich HTML", async () => {
+  const uploadedBlobs: { mime: string; size: number }[] = [];
+  const xPublished: unknown[] = [];
+
+  const device = start(postApp, {
+    me: ADA,
+    city: CITY,
+    now: NOW,
+    roles: [],
+    services: {
+      x: async (call: string, input: ValueMap): Promise<ValueMap> => {
+        if (call === "state") {
+          return {
+            on: true,
+            broken: false,
+            authKind: "oauth",
+            queued: 0,
+            account: { id: "x-ada", handle: "ada_notes", name: "Ada" },
+          };
+        }
+        if (call === "upload") {
+          const bytes = input.bytes as Uint8Array;
+          uploadedBlobs.push({ mime: String(input.mime), size: bytes.byteLength });
+          return {};
+        }
+        if (call === "publish") {
+          xPublished.push(input.posts);
+          return { items: [{ id: "tw-long-1", url: "https://x.com/ada_notes/status/9001" }] };
+        }
+        return {};
+      },
+    },
+  });
+
+  device.seed(CITY, {
+    type: "city/role",
+    key: "r-ada",
+    to: CITY,
+    at: NOW - 60_000,
+    body: { who: ADA, kind: "resident", ok: true },
+  });
+
+  const articleBytes = utf8(
+    JSON.stringify({
+      lang: "zh-Hans",
+      sections: [
+        {
+          slide: 1,
+          t: 0,
+          paragraphs: [
+            { t: 0, text: "预测市场在过去两年证明了价格发现的力量，但大多数流动资金仍停留在短期博弈。" },
+            { t: 18_000, text: "当我们把治理提案与公共预算拆成可检验的条件资产，信息金融才真正服务于社区长期决策。" },
+          ],
+        },
+        {
+          slide: 2,
+          t: 45_000,
+          paragraphs: [
+            {
+              t: 45_000,
+              text: "第二个关键转折是本地签名与离线同步：作者在断网环境下先把整场演讲整理成结构化长文，恢复网络后再一键分发到多平台。",
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  const articleCid = "bafkreiarticleinfofi0001";
+  device.files.set(articleCid, { bytes: articleBytes, type: "application/json", state: "sent" });
+  const coverPic = await device.ctx.files.put(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), "image/jpeg");
+  const slide2Pic = await device.ctx.files.put(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0xff, 0xd9]), "image/jpeg");
+
+  device.seed(ADA, {
+    type: "arc/deck",
+    key: "deck-infofi",
+    to: CITY,
+    at: NOW - 30_000,
+    body: {
+      title: "从预测市场到信息金融",
+      pages: 12,
+      files: [{ cid: "bafkreipdf001", type: "application/pdf", size: 2048, name: "infofi.pdf" }],
+      cover: { cid: coverPic.cid, type: "image/jpeg", size: 4, w: 1600, h: 900 },
+      about: "探讨条件资产如何改变公共决策与资金配置。",
+    },
+  });
+
+  device.seed(ADA, {
+    type: "arc/article",
+    key: "deck-infofi-zh",
+    to: CITY,
+    at: NOW - 20_000,
+    body: {
+      deck: `${ADA}~deck-infofi`,
+      lang: "zh-Hans",
+      file: articleCid,
+      size: articleBytes.byteLength,
+    },
+  });
+
+  await device.settle();
+  const model = modelOf(device);
+  await model.refreshConnections();
+  await device.settle();
+
+  device.online(false);
+  const deckItemId = `arc:${ADA}~deck-infofi`;
+  const chapters = await model.loadDeckChapters(deckItemId, "zh-Hans");
+  expect(chapters.length).toBe(2);
+  expect(chapters[0]?.slide).toBe(1);
+  expect(chapters[1]?.slide).toBe(2);
+
+  const draftId = await model.createDraftFromDeck({
+    itemId: deckItemId,
+    format: "article",
+    slides: [
+      { page: 1, media: { cid: coverPic.cid, mime: "image/jpeg", alt: "Slide 1" } },
+      { page: 2, media: { cid: slide2Pic.cid, mime: "image/jpeg", alt: "Slide 2" } },
+    ],
+  });
+
+  const snapOffline = model.sources.studio.getSnapshot();
+  const created = snapOffline.drafts.find((d) => d.id === draftId);
+  expect(created?.format).toBe("article");
+  expect(created?.title).toBe("从预测市场到信息金融");
+  expect(created?.from).toEqual([`${ADA}~deck-infofi`]);
+  expect((created?.blocks ?? []).filter((b) => b.kind === "image").length).toBe(2);
+
+  const distilled = articleToThreadSegments(created!, NOW);
+  expect(distilled.length).toBeGreaterThanOrEqual(2);
+  expect(distilled.some((s) => s.media.some((m) => m.cid === coverPic.cid))).toBe(true);
+  expect(distilled.some((s) => s.media.some((m) => m.cid === slide2Pic.cid))).toBe(true);
+
+  device.online(true);
+  await device.settle();
+
+  const stagedUrls = await model.stageDraftMedia(draftId);
+  expect(stagedUrls[coverPic.cid]).toBe(`/.well-known/pol-social/media/${coverPic.cid}.jpg`);
+  expect(stagedUrls[slide2Pic.cid]).toBe(`/.well-known/pol-social/media/${slide2Pic.cid}.jpg`);
+  expect(uploadedBlobs.length).toBe(2);
+
+  const rich = articleToRichHtml(created!, (m) => `https://zuchiangmai.com${stagedUrls[m.cid]}`);
+  expect(rich.html).toContain("<h1>从预测市场到信息金融</h1>");
+  expect(rich.html).toContain(`https://zuchiangmai.com/.well-known/pol-social/media/${coverPic.cid}.jpg`);
+  expect(rich.html).toContain(`https://zuchiangmai.com/.well-known/pol-social/media/${slide2Pic.cid}.jpg`);
+  expect(rich.html).not.toContain("SWIPE");
+  expect(rich.html).not.toContain("@ada_notes");
+
+  const outcome = await model.publishDraft({ draftId });
+  expect(outcome.sentCount).toBe(1);
+  expect(outcome.errors).toEqual([]);
+  expect(xPublished.length).toBe(1);
+  const sentBatch = xPublished[0] as { text: string; media?: { cid: string }[] }[];
+  expect(sentBatch.length).toBe(1);
+  expect(sentBatch[0]?.text.length).toBeGreaterThan(150);
+  expect(sentBatch[0]?.media?.map((m) => m.cid)).toEqual([coverPic.cid, slide2Pic.cid]);
+
+  await device.settle();
+  const notes = device.records("post/note");
+  expect(notes.length).toBe(1);
+  expect(notes[0]?.body).toMatchObject({
+    from: [`${ADA}~deck-infofi`],
+    receipts: [{ platform: "x", id: "tw-long-1", url: "https://x.com/ada_notes/status/9001" }],
+  });
+});
+
+test("falls back automatically from X Long Post to chapter-aligned illustrated X thread when X account lacks Premium long-post tier, and converts decks without arc/article", async () => {
+  const xCalls: { text: string; media?: { cid: string }[] }[][] = [];
+
+  const device = start(postApp, {
+    me: ADA,
+    city: CITY,
+    now: NOW,
+    roles: [],
+    services: {
+      x: async (call: string, input: ValueMap): Promise<ValueMap> => {
+        if (call === "state") {
+          return {
+            on: true,
+            broken: false,
+            authKind: "oauth",
+            queued: 0,
+            account: { id: "x-std", handle: "ada_free", name: "Ada" },
+          };
+        }
+        if (call === "upload") return {};
+        if (call === "publish") {
+          const posts = input.posts as { text: string; media?: { cid: string }[] }[];
+          xCalls.push(posts);
+          if (posts.length === 1 && posts[0]!.text.length > 140) {
+            throw failure("bad", "X 403: Tweet needs to be a shorter length (280 characters max)");
+          }
+          return {
+            items: posts.map((_, idx) => ({
+              id: `tw-${idx + 1}`,
+              url: `https://x.com/ada_free/status/${100 + idx}`,
+            })),
+          };
+        }
+        return {};
+      },
+    },
+  });
+
+  device.seed(CITY, {
+    type: "city/role",
+    key: "r-ada",
+    to: CITY,
+    at: NOW - 60_000,
+    body: { who: ADA, kind: "resident", ok: true },
+  });
+
+  const transcriptBytes = utf8(
+    JSON.stringify({
+      v: 1,
+      segs: [
+        { t: 0, d: 8_000, sp: "s1", text: "第一页讲为什么我们彻底去掉所有外发卡片上的城市水印与页码标签，让内容回到创作者自己。" },
+        { t: 10_000, d: 9_000, sp: "s1", text: "当每一张幻灯片和引用卡片都只呈现纯粹观点时，读者在社交信息流里的注意力反而更高。" },
+        {
+          t: 40_000,
+          d: 9_000,
+          sp: "s1",
+          text: "第二页展示原位精读框：运营人员点开任意图文稿就能一边翻页、一边划词摘入，或者一键整篇转成长文。",
+        },
+        { t: 52_000, d: 9_000, sp: "s1", text: "无论是直接通过 API 发布，还是一键复制富文本粘贴进 X Articles 与 Substack，都能顺畅跑通。" },
+      ],
+    }),
+  );
+  const transcriptCid = "bafkreitranscripttalk0001";
+  device.files.set(transcriptCid, { bytes: transcriptBytes, type: "application/json", state: "sent" });
+  const s1Pic = await device.ctx.files.put(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), "image/jpeg");
+  const s2Pic = await device.ctx.files.put(new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0xff, 0xd9]), "image/jpeg");
+
+  device.seed(ADA, {
+    type: "tape/take",
+    key: "take-talk",
+    to: CITY,
+    at: NOW - 50_000,
+    body: {
+      event: "",
+      title: "无水印出版工作流",
+      start: NOW - 120_000,
+      end: NOW - 50_000,
+      parts: [{ n: 0, file: "bafkreiaudio1", size: 1024, t0: 0, dur: 70_000, mime: "audio/webm", lv: "357864" }],
+      speakers: [{ sp: "s1", name: "Lin" }],
+      text: { file: transcriptCid, size: transcriptBytes.byteLength },
+    },
+  });
+
+  device.seed(ADA, {
+    type: "arc/deck",
+    key: "deck-raw",
+    to: CITY,
+    at: NOW - 40_000,
+    body: {
+      title: "无水印出版工作流",
+      pages: 2,
+      files: [{ cid: "bafkreipptx1", type: "application/pdf", size: 4096 }],
+      take: `${ADA}~take-talk`,
+      cover: { cid: s1Pic.cid, type: "image/jpeg", size: 4, w: 1200, h: 675 },
+    },
+  });
+
+  device.seed(ADA, {
+    type: "arc/flip",
+    key: `${ADA}~deck-raw`,
+    to: CITY,
+    at: NOW - 35_000,
+    body: {
+      flips: [
+        { t: 0, page: 1 },
+        { t: 38_000, page: 2 },
+      ],
+      end: 70_000,
+      src: "hand",
+    },
+  });
+
+  await device.settle();
+  const model = modelOf(device);
+  await model.refreshConnections();
+  await device.settle();
+
+  const draftId = await model.createDraftFromDeck({
+    itemId: `arc:${ADA}~deck-raw`,
+    format: "article",
+    slides: [
+      { page: 1, media: { cid: s1Pic.cid, mime: "image/jpeg", alt: "Page 1" } },
+      { page: 2, media: { cid: s2Pic.cid, mime: "image/jpeg", alt: "Page 2" } },
+    ],
+  });
+
+  const outcome = await model.publishDraft({ draftId });
+  expect(outcome.sentCount).toBe(1);
+  expect(outcome.errors).toEqual([]);
+  expect(xCalls.length).toBe(2);
+  expect(xCalls[0]?.length).toBe(1);
+  expect(xCalls[1]?.length ?? 0).toBeGreaterThanOrEqual(2);
+  expect(xCalls[1]?.some((p) => p.media?.some((m) => m.cid === s1Pic.cid))).toBe(true);
+  expect(xCalls[1]?.some((p) => p.media?.some((m) => m.cid === s2Pic.cid))).toBe(true);
+
+  const manualDraftId = await model.createDraftFromDeck({
+    itemId: `arc:${ADA}~deck-raw`,
+    format: "article",
+  });
+  const noteKey = await model.recordManualPublish({
+    draftId: manualDraftId,
+    platform: "x",
+    url: "https://x.com/ada_free/status/777888",
+    handle: "ada_free",
+  });
+  expect(noteKey.length).toBeGreaterThan(0);
+  await device.settle();
+  expect(device.records("post/note").length).toBe(2);
+});
