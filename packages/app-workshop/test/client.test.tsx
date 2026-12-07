@@ -11,6 +11,7 @@ import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
+import { workshopCommands } from "../src/index.ts";
 import type { Cities, Device, Market, WorkshopModel } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 
@@ -44,14 +45,38 @@ const MARKET: Market = {
 };
 
 function stand() {
+  const cities = cell<Cities>({ home: data.CITY, label: data.LABEL, shown: data.CITY, known: [data.CITY] });
+  const market = cell(MARKET);
   const device = cell<Device>({ apps: [], shipped: [], services: new Set() });
   const opened: number[] = [];
   const model: WorkshopModel = {
-    sources: {
-      cities: cell<Cities>({ home: data.CITY, label: data.LABEL, shown: data.CITY, known: [data.CITY] }),
-      market: cell(MARKET),
-      device,
-    },
+    sources: { cities, market, device },
+    commands: workshopCommands({
+      cities: () => cities.getSnapshot(),
+      market: () => market.getSnapshot(),
+      device: () => device.getSnapshot(),
+      open: () => model.open(),
+      visit: (city) => model.visit(city),
+      install: async (id) => {
+        await model.install(id);
+        return undefined;
+      },
+      uninstall: async (id) => {
+        await model.uninstall(id);
+        return undefined;
+      },
+      setEnabled: async (id, on) => {
+        await model.setEnabled(id, on);
+        return undefined;
+      },
+      update: async (id) => {
+        await model.update(id);
+        return undefined;
+      },
+      setDefault: (id, on) => model.setDefault(id, on),
+      setDesk: (id, on) => model.setDesk(id, on),
+      setDown: (id, on) => model.setDown(id, on),
+    }),
     open: async () => void opened.push(Date.now()),
     openForLink: async () => ({ status: "missing" }),
     visit: async () => {},

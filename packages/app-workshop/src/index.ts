@@ -3,6 +3,7 @@ import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 import { workshopOf } from "./workshop.ts";
 
+export { type WorkshopCommandOps, type WorkshopCommands, workshopCommands } from "./commands.ts";
 export type * from "./model.ts";
 export { POL } from "./model.ts";
 

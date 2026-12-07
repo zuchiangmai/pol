@@ -12,7 +12,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import { PassportPass, standingOf } from "../src/client/pass.tsx";
-import type { Passport } from "../src/index.ts";
+import { type Passport, passportCommands } from "../src/index.ts";
 import type { Booklet, HeldVisaInvite, PassportModel, Wanted } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 
@@ -109,12 +109,27 @@ test("its widget goes into the home's desk.widget place, signs the code while th
   root.layout.go("/passport");
   await root.use(client);
   const signed: (string | undefined)[] = [];
+  const bookletCell = cell(BOOKLET);
+  const codeFn = async (city: string | undefined) => {
+    signed.push(city);
+    return `${data.CODE}-${signed.length}`;
+  };
   const model: PassportModel = {
-    sources: { booklet: cell(BOOKLET), wanted: cell<Wanted | null>(null), held: cell<HeldVisaInvite | null>(null) },
-    code: async (city) => {
-      signed.push(city);
-      return `${data.CODE}-${signed.length}`;
-    },
+    sources: { booklet: bookletCell, wanted: cell<Wanted | null>(null), held: cell<HeldVisaInvite | null>(null) },
+    commands: passportCommands({
+      booklet: () => bookletCell.getSnapshot(),
+      held: () => null,
+      lookup: () => undefined,
+      code: codeFn,
+      joinWith: async () => ({ city: "", state: "held" }),
+      claim: async () => undefined,
+      settle: async () => undefined,
+      ask: async () => undefined,
+      take: async () => ({ kind: "no", why: "" }),
+      leave: async () => {},
+      signedIn: () => true,
+    }),
+    code: codeFn,
     claim: async () => {},
     settle: async () => {},
     ask: async () => {},

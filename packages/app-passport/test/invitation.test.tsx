@@ -13,7 +13,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { PassportPage } from "../src/client/booklet.tsx";
 import * as client from "../src/client/index.ts";
-import type { Passport } from "../src/index.ts";
+import { type Passport, passportCommands } from "../src/index.ts";
 import type { Booklet, HeldVisaInvite, PassportModel, VisaPage, Wanted } from "../src/model.ts";
 import { props } from "./props.ts";
 
@@ -87,8 +87,23 @@ test("opening a reserved visa link routes to /passport/welcome instead of bare /
   await root.use(client);
 
   const booklet: Booklet = { holder: { did: undefined, name: "" }, pages: [HELD_PAGE], now: 0 };
+  const bookletCell = cell(booklet);
+  const heldCell = cell<HeldVisaInvite | null>(HELD);
   const model: PassportModel = {
-    sources: { booklet: cell(booklet), wanted: cell<Wanted | null>(null), held: cell<HeldVisaInvite | null>(HELD) },
+    sources: { booklet: bookletCell, wanted: cell<Wanted | null>(null), held: heldCell },
+    commands: passportCommands({
+      booklet: () => bookletCell.getSnapshot(),
+      held: () => heldCell.getSnapshot(),
+      lookup: () => undefined,
+      code: async () => "",
+      joinWith: async () => ({ city: CITY, state: "guest", reserved: "ray" }),
+      claim: async () => undefined,
+      settle: async () => undefined,
+      ask: async () => undefined,
+      take: async () => ({ kind: "no", why: "invalid" }),
+      leave: async () => {},
+      signedIn: () => false,
+    }),
     code: async () => "",
     claim: async () => {},
     settle: async () => {},

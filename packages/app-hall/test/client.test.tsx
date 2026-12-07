@@ -11,6 +11,7 @@ import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import { type HallFace, SAID } from "../src/client/kit.ts";
+import { hallCommands } from "../src/index.ts";
 import { type Hall, type HallModel, type HallSectionOwner, OFFLINE } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 
@@ -41,13 +42,31 @@ const HALL: Hall = {
 
 function modelOf(): { model: HallModel; asked: string[] } {
   const asked: string[] = [];
+  const hallCell = cell(HALL);
+  const recover = async () => {
+    asked.push("recover");
+    throw new Error(OFFLINE);
+  };
+  const readSpace = async () => void asked.push("readSpace");
   const model: HallModel = {
-    sources: { hall: cell(HALL) },
-    recover: async () => {
-      asked.push("recover");
-      throw new Error(OFFLINE);
-    },
-    readSpace: async () => void asked.push("readSpace"),
+    sources: { hall: hallCell },
+    commands: hallCommands({
+      snapshot: () => hallCell.getSnapshot(),
+      recover,
+      readSpace,
+      addCity: async () => {},
+      quiet: async () => {},
+      forgetCity: async () => false,
+      leave: async () => {},
+      setSyncCity: async () => {},
+      exportCity: async () => [],
+      removeCity: async () => 0,
+      setAppEnabled: async () => {},
+      updateApp: async () => {},
+      uninstallApp: async () => {},
+    }),
+    recover,
+    readSpace,
     quiet: async () => {},
     forgetCity: async () => false,
     leave: async () => {},

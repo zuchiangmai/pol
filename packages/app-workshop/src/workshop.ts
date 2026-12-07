@@ -7,6 +7,7 @@ import type { HeldRecord } from "@pol/contract/records";
 import { hasRole, INVITE_TYPE, isValueMap, ROLE_TYPE } from "@pol/zu";
 import type { Context } from "cordis";
 import { optionalOfInWorker, scanOptionalServices } from "./catalog.ts";
+import { workshopCommands } from "./commands.ts";
 import { type Cities, type Device, type LinkOpen, type Market, POL, type Standing, type WorkshopModel } from "./model.ts";
 import { workshopListingsUnit, workshopWatchUnit } from "./unit.ts";
 
@@ -481,7 +482,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
     void read(false);
   }
 
-  async function act(fn: () => Promise<string | undefined>): Promise<void> {
+  async function act(fn: () => Promise<string | undefined>): Promise<string | undefined> {
     let error: string | undefined;
     try {
       error = await fn();
@@ -490,6 +491,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
     }
     if (live) actionErrorCell.set(error);
     looked();
+    return error;
   }
 
   const listing = (id: string): Listing | undefined => market.getSnapshot().listings.find((l) => l.id === id);
@@ -520,13 +522,58 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
     await read(false);
   }
 
+  const openAction = async (): Promise<void> => {
+    looked();
+    if (Date.now() - openedAt <= FRESH_MS) return;
+    await read(true);
+  };
+  const visitAction = async (city: string): Promise<void> => {
+    const now = citiesCell.getSnapshot();
+    if (city === now.shown && market.getSnapshot().city === city) return;
+    citiesCell.set(
+      keepFields(now, {
+        ...now,
+        shown: city,
+        known: now.known.includes(city) ? now.known : [...now.known, city],
+      }),
+    );
+    await read(true);
+  };
+  const installCmd = (id: string): Promise<string | undefined> =>
+    act(async () => {
+      const l = listing(id);
+      if (!l) return undefined;
+      await ctx.apps.install(l, citiesCell.getSnapshot().shown, l.grants);
+      return ctx.apps.installed(l.id)?.error;
+    });
+  const uninstallCmd = (id: string): Promise<string | undefined> => act(() => ctx.apps.uninstall(id).then(() => undefined));
+  const setEnabledCmd = (id: string, on: boolean): Promise<string | undefined> =>
+    act(() => ctx.apps.setEnabled(id, on).then(() => undefined));
+  const updateCmd = (id: string): Promise<string | undefined> => act(() => ctx.apps.update(id).then(() => ctx.apps.installed(id)?.error));
+  const setDefaultAction = (id: string, on: boolean): Promise<void> => sign(DEFAULT_TYPE, id, on);
+  const setDeskAction = (id: string, on: boolean): Promise<void> => sign(DESK_TYPE, id, on);
+  const setDownAction = (id: string, on: boolean): Promise<void> => sign(TAKEDOWN_TYPE, id, on);
+
+  const commands = workshopCommands({
+    cities: () => citiesCell.getSnapshot(),
+    market: () => market.getSnapshot(),
+    device: () => device.getSnapshot(),
+    open: openAction,
+    visit: visitAction,
+    install: installCmd,
+    uninstall: uninstallCmd,
+    setEnabled: setEnabledCmd,
+    update: updateCmd,
+    setDefault: setDefaultAction,
+    setDesk: setDeskAction,
+    setDown: setDownAction,
+  });
+
+  const voidOf = (p: Promise<unknown>): Promise<void> => p.then(() => undefined);
   return {
     sources: { cities: citiesCell, market, device },
-    async open() {
-      looked();
-      if (Date.now() - openedAt <= FRESH_MS) return;
-      await read(true);
-    },
+    commands,
+    open: openAction,
     async openForLink({ id, name }): Promise<LinkOpen> {
       if (!live) return { status: "missing" };
       const hasNow = (): boolean => ctx.apps.list().some((a) => (id ? a.id === id : a.name === name));
@@ -574,42 +621,13 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
       }
       return { status: "confirm", listing: found };
     },
-    async visit(city) {
-      const now = citiesCell.getSnapshot();
-      if (city === now.shown && market.getSnapshot().city === city) return;
-      citiesCell.set(
-        keepFields(now, {
-          ...now,
-          shown: city,
-          known: now.known.includes(city) ? now.known : [...now.known, city],
-        }),
-      );
-      await read(true);
-    },
-    install: (id) =>
-      act(async () => {
-        const l = listing(id);
-        if (!l) return undefined;
-        await ctx.apps.install(l, citiesCell.getSnapshot().shown, l.grants);
-        return ctx.apps.installed(l.id)?.error;
-      }),
-    uninstall: (id) =>
-      act(async () => {
-        await ctx.apps.uninstall(id);
-        return undefined;
-      }),
-    setEnabled: (id, on) =>
-      act(async () => {
-        await ctx.apps.setEnabled(id, on);
-        return undefined;
-      }),
-    update: (id) =>
-      act(async () => {
-        await ctx.apps.update(id);
-        return ctx.apps.installed(id)?.error;
-      }),
-    setDefault: (id, on) => sign(DEFAULT_TYPE, id, on),
-    setDesk: (id, on) => sign(DESK_TYPE, id, on),
-    setDown: (id, on) => sign(TAKEDOWN_TYPE, id, on),
+    visit: visitAction,
+    install: (id) => voidOf(installCmd(id)),
+    uninstall: (id) => voidOf(uninstallCmd(id)),
+    setEnabled: (id, on) => voidOf(setEnabledCmd(id, on)),
+    update: (id) => voidOf(updateCmd(id)),
+    setDefault: setDefaultAction,
+    setDesk: setDeskAction,
+    setDown: setDownAction,
   };
 }

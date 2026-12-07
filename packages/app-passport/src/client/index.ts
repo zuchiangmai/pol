@@ -1,16 +1,15 @@
 import { passportAt } from "@pol/contract/routes";
 import { domain } from "@pol/locale/words";
 import type { EntryProps } from "@pol/ui";
-import type {} from "@pol/ui-identity";
 import { PageSkeleton } from "@pol/ui-kit/page-state";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { createElement, type ReactNode, useEffect } from "react";
 import type {} from "../index.ts";
-import type { PassportFace, PassportPage as PassportPageComponent, pass } from "./booklet.tsx";
-import type { browser as browserValue } from "./browser.ts";
+import type { PassportPage as PassportPageComponent, pass } from "./booklet.tsx";
+import type { passportFace } from "./browser.ts";
 
-export const inject = ["slots", "layout", "model.passport", "passport"];
+export const inject = ["slots", "layout", "model.passport"];
 
 declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface SlotMap {
@@ -27,38 +26,23 @@ interface IdleHost {
 }
 
 function scheduleIdle(cb: () => void): () => void {
-  let cancelled = false;
+  let off = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let idleId: number | undefined;
   const host = globalThis as IdleHost;
   const run = (): void => {
-    if (cancelled) return;
-    if (typeof document !== "undefined") {
-      const root = document.documentElement;
-      if (root.dataset.polBoot && root.dataset.polReady !== "1") {
-        timer = setTimeout(run, 200);
-        return;
-      }
+    if (off) return;
+    if (typeof document !== "undefined" && document.documentElement.dataset.polBoot && document.documentElement.dataset.polReady !== "1") {
+      timer = setTimeout(run, 200);
+      return;
     }
-    if (typeof host.requestIdleCallback === "function") {
-      idleId = host.requestIdleCallback(
-        () => {
-          idleId = undefined;
-          if (!cancelled) cb();
-        },
-        { timeout: 2_000 },
-      );
-    } else {
-      timer = setTimeout(() => {
-        timer = undefined;
-        if (!cancelled) cb();
-      }, 50);
-    }
+    if (typeof host.requestIdleCallback === "function") idleId = host.requestIdleCallback(() => !off && cb(), { timeout: 2_000 });
+    else timer = setTimeout(() => !off && cb(), 50);
   };
   timer = setTimeout(run, 0);
   return () => {
-    cancelled = true;
-    if (timer !== undefined) clearTimeout(timer);
+    off = true;
+    clearTimeout(timer);
     if (idleId !== undefined) host.cancelIdleCallback?.(idleId);
   };
 }
@@ -99,8 +83,7 @@ function PassportFrame(props: Pick<EntryProps<"main", object>, "renderFactorySlo
 }
 
 function Handing(props: EntryProps<"main", object>): ReactNode {
-  const title = domain("passport")("Passport");
-  return PassportFrame(props, createElement(PageSkeleton, { label: title }));
+  return PassportFrame(props, createElement(PageSkeleton, { label: domain("passport")("Passport") }));
 }
 
 function PendingPassport(
@@ -113,69 +96,28 @@ function PendingPassport(
   return PassportFrame(props);
 }
 
+interface LoadedPassport {
+  readonly Page: typeof PassportPageComponent;
+  readonly face: ReturnType<typeof passportFace>;
+  readonly widget: typeof pass;
+}
+
 export async function apply(ctx: Context): Promise<void> {
   const model = ctx["model.passport"];
-  const words = {
-    passport: domain("passport"),
-    os: domain("os"),
-    kernel: domain("kernel"),
-  };
   const layout = ctx.layout;
   layout.page({
     key: KEY,
     exact: ["/passport", "/join"],
     prefixes: ["/passport/"],
-    title: () => words.passport("Passport"),
+    title: () => domain("passport")("Passport"),
     wide: true,
     draws: (at) => [{ key: isJoinInvite(at) ? HANDING : KEY, sub: "" }],
   });
 
-  let loaded: typeof PassportPageComponent | undefined;
-  let loadedBrowser: typeof browserValue | undefined;
-  let widget: typeof pass | undefined;
+  let loaded: LoadedPassport | undefined;
   let loading: Promise<void> | undefined;
   let mainOpen = false;
   let offPage: (() => void) | undefined;
-
-  const face = (): PassportFace => {
-    if (!loadedBrowser) throw new Error(words.passport("Passport"));
-    return {
-      ...loadedBrowser,
-      hooks: model.sources,
-      words,
-      code: model.code,
-      claim: model.claim,
-      settle: model.settle,
-      ask: model.ask,
-      take: model.take,
-      turned: model.turned,
-      giveCode: (code) => ctx.get("uiIdentity")?.giveCode(code) ?? false,
-      prepareDraft: (handle) => ctx.get("uiIdentity")?.create.prepareDraft(handle) ?? Promise.resolve(undefined),
-      makePreparedCard: (draft, handle) => ctx.get("uiIdentity")?.makePreparedCard(draft, handle) ?? Promise.resolve(undefined),
-      claimWithNewPassport: async (handle, key, nick) => {
-        const id = ctx.get("uiIdentity");
-        if (!id) throw new Error(words.passport("Passport"));
-        return id.claimWithNewPassport(handle, key, nick);
-      },
-      signInWithKey: async (account, key) => {
-        const id = ctx.get("uiIdentity");
-        if (!id) throw new Error(words.kernel("Sign In"));
-        return id.signInWithKey(account, key);
-      },
-      signInWithSheet: async (file) => {
-        const id = ctx.get("uiIdentity");
-        if (!id) throw new Error(words.kernel("Sign In"));
-        return id.signInWithSheet(file);
-      },
-      enterCity: (address) => {
-        const id = ctx.get("uiIdentity");
-        if (id) id.enter(address ?? "/");
-        else layout.go(address ?? "/", { replace: true });
-      },
-      bootedDid: () => ctx.get("uiIdentity")?.bootedDid(),
-      readCityError: (city) => model.sources.booklet.getSnapshot().pages.find((p) => p.city === city)?.error ?? "",
-    };
-  };
 
   const onNeed = (): void => {
     void ensureLoaded();
@@ -185,28 +127,25 @@ export async function apply(ctx: Context): Promise<void> {
     if (!mainOpen || !ctx.fiber.uid) return;
     offPage?.();
     offPage = undefined;
-    offPage =
-      loaded && loadedBrowser
-        ? ctx.slots.register(
-            {
-              name: "main",
-              key: KEY,
-              locale: "pol-passport",
-              children: { "passport.garden": { kind: "list", scope: "root" } },
-              inject: face,
-            },
-            loaded,
-          )
-        : ctx.slots.register({ name: "main", key: KEY, locale: "pol-passport", inject: () => ({ onNeed }) }, PendingPassport);
+    offPage = loaded
+      ? ctx.slots.register(
+          {
+            name: "main",
+            key: KEY,
+            locale: "pol-passport",
+            children: { "passport.garden": { kind: "list", scope: "root" } },
+            inject: loaded.face,
+          },
+          loaded.Page,
+        )
+      : ctx.slots.register({ name: "main", key: KEY, locale: "pol-passport", inject: () => ({ onNeed }) }, PendingPassport);
   };
 
   const ensureLoaded = (): Promise<void> => {
-    if (loaded && loadedBrowser) return Promise.resolve();
+    if (loaded) return Promise.resolve();
     loading ??= Promise.all([import("./booklet.tsx"), import("./browser.ts")])
       .then(([mod, br]) => {
-        loaded = mod.PassportPage;
-        loadedBrowser = br.browser;
-        widget = mod.pass;
+        loaded = { Page: mod.PassportPage, face: br.passportFace(ctx, model), widget: mod.pass };
         registerPage();
       })
       .catch((err: unknown) => ctx.logger("passport").warn(err))
@@ -236,12 +175,11 @@ export async function apply(ctx: Context): Promise<void> {
     if (handing || (!onJoin && !onHandle)) return;
     handing = true;
     let next: string | undefined = onJoin ? "/passport" : undefined;
-    void ctx.passport
-      .joinWith(`${at.path}${at.hash}`)
-      .then((taken) => {
-        if ("error" in taken) return;
-        const welcome = ctx.passport.heldInvite?.(taken.city)?.reserved !== undefined;
-        next = welcome ? "/passport/welcome" : "/passport";
+    void model.commands.joinWith
+      .run({ code: `${at.path}${at.hash}` })
+      .then((res) => {
+        if (!res.ok) return;
+        next = res.data.reserved !== undefined ? "/passport/welcome" : "/passport";
       })
       .catch((err: unknown) => ctx.logger("passport").warn(err))
       .finally(() => {
@@ -256,7 +194,7 @@ export async function apply(ctx: Context): Promise<void> {
     const idle = scheduleIdle(
       () =>
         void ensureLoaded().then(() => {
-          if (!gone && widget) stop = widget(ctx);
+          if (!gone && loaded) stop = loaded.widget(ctx);
         }),
     );
     return () => {

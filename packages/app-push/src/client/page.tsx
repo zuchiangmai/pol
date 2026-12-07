@@ -6,14 +6,13 @@ import { PageBar } from "@pol/ui-kit/page-bar";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useState } from "react";
 import type { Push, PushApp } from "../model.ts";
-import { BLANK } from "./draft.ts";
-import type { PushProps } from "./face.ts";
+import { BLANK, type PushProps } from "./draft.ts";
 import { draftOf, EditForm, NewForm } from "./form.tsx";
 import { AppIcon, Err, Tag } from "./parts.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./push.css";
 
-export type { PushFace, PushProps } from "./face.ts";
+export { type PushFace, type PushProps, pushFace, pushStore } from "./draft.ts";
 
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 

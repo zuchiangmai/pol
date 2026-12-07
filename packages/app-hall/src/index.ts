@@ -6,6 +6,7 @@ import type { RecordClient } from "@pol/device";
 import type {} from "@pol/pod";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
+import { type HallAddCityInput, hallCommands } from "./commands.ts";
 import {
   type Hall,
   type HallApp,
@@ -25,6 +26,8 @@ import {
   SWITCH_SYNC_FIRST,
 } from "./model.ts";
 import { foldHallRecords, type HallFoldView, hallRecordsUnit, signedBy } from "./unit.ts";
+
+export { type HallAddCityInput, type HallCommandOps, type HallCommands, hallCommands } from "./commands.ts";
 
 export const name = "app-hall";
 export const about = {
@@ -414,35 +417,53 @@ export function apply(ctx: Context): void {
     },
   };
 
-  const model: HallModel = {
-    sources: { hall: shown },
+  const quiet = async (did: string, on: boolean): Promise<void> => {
+    ctx.get("places")?.note(did, { quiet: on });
+    refreshEnv();
+  };
+  const addCity = async (input: HallAddCityInput): Promise<void> => {
+    ctx.get("places")?.note(input.did, {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.handle !== undefined ? { handle: input.handle } : {}),
+      ...(input.host !== undefined ? { host: input.host } : {}),
+    });
+    refreshEnv();
+  };
+  const forgetCity = async (did: string): Promise<boolean> => {
+    const removed = ctx.get("places")?.remove(did) ?? false;
+    refreshEnv();
+    return removed;
+  };
+  const setAppEnabled = async (id: string, on: boolean): Promise<void> => {
+    await ctx.get("apps")?.setEnabled(id, on);
+    refreshEnv();
+  };
+  const updateApp = async (id: string): Promise<void> => {
+    await ctx.get("apps")?.update(id);
+    refreshEnv();
+  };
+  const uninstallApp = async (id: string): Promise<void> => {
+    await ctx.get("apps")?.uninstall(id);
+    refreshEnv();
+  };
+
+  const ops = {
     recover,
     readSpace,
-    quiet: async (did, on) => {
-      ctx.get("places")?.note(did, { quiet: on });
-      refreshEnv();
-    },
-    forgetCity: async (did) => {
-      const removed = ctx.get("places")?.remove(did) ?? false;
-      refreshEnv();
-      return removed;
-    },
+    quiet,
+    forgetCity,
     leave,
     setSyncCity,
     exportCity,
     removeCity,
-    setAppEnabled: async (id, on) => {
-      await ctx.get("apps")?.setEnabled(id, on);
-      refreshEnv();
-    },
-    updateApp: async (id) => {
-      await ctx.get("apps")?.update(id);
-      refreshEnv();
-    },
-    uninstallApp: async (id) => {
-      await ctx.get("apps")?.uninstall(id);
-      refreshEnv();
-    },
+    setAppEnabled,
+    updateApp,
+    uninstallApp,
+  };
+  const model: HallModel = {
+    sources: { hall: shown },
+    commands: hallCommands({ snapshot: () => hall.getSnapshot(), addCity, ...ops }),
+    ...ops,
   };
 
   refreshEnv();

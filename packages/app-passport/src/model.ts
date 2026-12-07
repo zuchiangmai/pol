@@ -1,4 +1,5 @@
 import type { Source } from "@pol/app-kit";
+import type { PassportCommands } from "./commands.ts";
 
 declare module "cordis" {
   interface Context {
@@ -76,6 +77,7 @@ export interface PassportModel {
     readonly wanted: Source<Wanted | null>;
     readonly held: Source<HeldVisaInvite | null>;
   };
+  readonly commands: PassportCommands;
   code(city: string | undefined): Promise<string>;
   claim(city: string, keep?: boolean): Promise<void>;
   settle(city: string, keep: boolean): Promise<void>;

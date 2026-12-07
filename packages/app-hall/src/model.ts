@@ -1,4 +1,5 @@
 import type { Source } from "@pol/app-kit";
+import type { HallCommands } from "./commands.ts";
 
 declare module "cordis" {
   interface Context {
@@ -110,6 +111,7 @@ export interface Hall {
 
 export interface HallModel {
   readonly sources: { readonly hall: Source<Hall> };
+  readonly commands: HallCommands;
   recover(): Promise<HallRecovered>;
   readSpace(): Promise<void>;
   quiet(did: string, on: boolean): Promise<void>;

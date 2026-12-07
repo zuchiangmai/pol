@@ -17,9 +17,8 @@ vi.hoisted(() => {
 });
 
 const { PushPage } = await import("../src/client/page.tsx");
-const { BLANK, pushStore } = await import("../src/client/draft.ts");
+const { BLANK, DOMAINS, pushStore } = await import("../src/client/draft.ts");
 const { draftOf } = await import("../src/client/form.tsx");
-const { DOMAINS } = await import("../src/client/face.ts");
 const { describe: said } = await import("@pol/locale/perm");
 
 const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;

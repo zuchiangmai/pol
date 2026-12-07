@@ -1,7 +1,7 @@
 import { isPicture, type Listing, type Manifest, type PublishedStatus, type RecordAccess, recordAccess } from "@pol/contract/market";
 import { Icon } from "@pol/ui-kit/figures";
 import type { ReactNode } from "react";
-import type { PushFace, Say } from "./face.ts";
+import type { PushFace, Say } from "./draft.ts";
 
 export function AppIcon({ icon, color, size }: { readonly icon: string; readonly color: string; readonly size?: string }): ReactNode {
   const cls = ["ic", size, isPicture(icon) ? `pic ${icon}` : color].filter(Boolean).join(" ");

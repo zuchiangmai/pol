@@ -1,5 +1,5 @@
 import { cell } from "@pol/app-kit";
-import { sentence } from "@pol/ui/helpers";
+import { bindCommands, sentence } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
 import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
@@ -10,6 +10,7 @@ const HOME = "shell.home";
 
 export function pass(ctx: Context): () => void {
   const model = ctx["model.passport"];
+  const cmds = bindCommands(model.commands, "pol-passport");
   const booklet = model.sources.booklet;
   const code = cell("");
   let who: string | undefined;
@@ -18,9 +19,9 @@ export function pass(ctx: Context): () => void {
   const sign = (): void => {
     const by = who;
     if (by === undefined || document.visibilityState === "hidden") return;
-    model.code(undefined).then(
-      (text) => {
-        if (who === by) code.set(text);
+    cmds.code({}).then(
+      (res) => {
+        if (who === by && res.ok) code.set(res.data.code);
       },
       () => undefined,
     );

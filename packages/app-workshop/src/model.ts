@@ -1,6 +1,7 @@
 import type { Source } from "@pol/app-kit";
 import type { AppStatus, Shipped } from "@pol/apps";
 import type { Listing } from "@pol/contract/market";
+import type { WorkshopCommands } from "./commands.ts";
 
 declare module "cordis" {
   interface Context {
@@ -58,6 +59,7 @@ export interface WorkshopModel {
     readonly market: Source<Market>;
     readonly device: Source<Device>;
   };
+  readonly commands: WorkshopCommands;
   open(): Promise<void>;
   openForLink(target: { readonly id?: string; readonly name?: string }): Promise<LinkOpen>;
   visit(city: string): Promise<void>;

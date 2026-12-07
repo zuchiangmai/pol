@@ -16,6 +16,7 @@ import {
 } from "@pol/contract/market";
 import type { ProjectionSource, ProjectionState } from "@pol/contract/projection";
 import type { Context } from "cordis";
+import { pushCommands } from "./commands.ts";
 import { type Change, type Code, type NewApp, type Push, type PushApp, type PushModel, SUMMARY_MAX } from "./model.ts";
 import { type PushAppView, pushAppsUnit, pushWatchUnit } from "./unit.ts";
 
@@ -365,58 +366,62 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
     }
   };
 
+  const inspectAction = async (file: { readonly name: string; readonly size: number; readonly text: string }): Promise<Code> => {
+    const base = { file: file.name, size: file.size, text: file.text };
+    try {
+      return { ...base, manifest: await manifestOfInWorker(file.text) } satisfies Code;
+    } catch {
+      return { ...base, manifest: undefined } satisfies Code;
+    }
+  };
+  const publishAction = async (next: NewApp): Promise<string> => {
+    await write({ ...next, notes: "", manifest: await manifestIn(next.code) }, true);
+    return appId(me() ?? "", next.name);
+  };
+  const releaseAction = async (id: string, change: Change): Promise<void> => {
+    await fresh();
+    const target = app(id);
+    if (!target) throw new PushError(`no app ${id} of yours is in ${city}`);
+    const l = target.latest;
+    const code = change.code ?? l.code;
+    const manifest = change.code === undefined ? { services: l.services, grants: l.grants, types: [] } : await manifestIn(change.code);
+    const details = code === l.code && change.version.trim() === l.version;
+    const notes = details ? l.notes : change.notes;
+    const { title, summary, category, color, icon, version } = change;
+    await write(
+      {
+        name: l.name,
+        title,
+        summary,
+        category,
+        color,
+        icon,
+        version,
+        notes,
+        code,
+        manifest,
+        for: l.for,
+        desk: l.desk,
+      },
+      false,
+    );
+  };
+  const withdrawAction = async (id: string, ok: boolean): Promise<void> => {
+    await fresh();
+    const target = app(id);
+    if (!target) throw new PushError(`no app ${id} of yours is in ${city}`);
+    if (target.status === "takenDown") throw new PushError(`${city} took ${target.name} down`);
+    if ((target.status === "withdrawn") === ok) return;
+    const body = withdrawalBody(target.latest.publisher, target.name, ok);
+    await ctx.store.write({ type: WITHDRAWAL_TYPE, key: target.name, to: city, body });
+    await fresh();
+  };
+
+  const ops = { inspect: inspectAction, publish: publishAction, release: releaseAction, withdraw: withdrawAction };
   const model: PushModel = {
     sources: { push: source },
-    async inspect(file) {
-      const base = { file: file.name, size: file.size, text: file.text };
-      try {
-        return { ...base, manifest: await manifestOfInWorker(file.text) } satisfies Code;
-      } catch {
-        return { ...base, manifest: undefined } satisfies Code;
-      }
-    },
-    async publish(next: NewApp) {
-      await write({ ...next, notes: "", manifest: await manifestIn(next.code) }, true);
-      return appId(me() ?? "", next.name);
-    },
-    async release(id: string, change: Change) {
-      await fresh();
-      const target = app(id);
-      if (!target) throw new PushError(`no app ${id} of yours is in ${city}`);
-      const l = target.latest;
-      const code = change.code ?? l.code;
-      const manifest = change.code === undefined ? { services: l.services, grants: l.grants, types: [] } : await manifestIn(change.code);
-      const details = code === l.code && change.version.trim() === l.version;
-      const notes = details ? l.notes : change.notes;
-      const { title, summary, category, color, icon, version } = change;
-      await write(
-        {
-          name: l.name,
-          title,
-          summary,
-          category,
-          color,
-          icon,
-          version,
-          notes,
-          code,
-          manifest,
-          for: l.for,
-          desk: l.desk,
-        },
-        false,
-      );
-    },
-    async withdraw(id: string, ok: boolean) {
-      await fresh();
-      const target = app(id);
-      if (!target) throw new PushError(`no app ${id} of yours is in ${city}`);
-      if (target.status === "takenDown") throw new PushError(`${city} took ${target.name} down`);
-      if ((target.status === "withdrawn") === ok) return;
-      const body = withdrawalBody(target.latest.publisher, target.name, ok);
-      await ctx.store.write({ type: WITHDRAWAL_TYPE, key: target.name, to: city, body });
-      await fresh();
-    },
+    commands: pushCommands({ snapshot: () => derived.getSnapshot(), ...ops }),
+    ...ops,
   };
   return { model, app };
 }

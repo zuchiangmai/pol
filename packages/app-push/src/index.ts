@@ -5,6 +5,7 @@ import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 import { PushError, pushOf } from "./push.ts";
 
+export { type PushCommandOps, type PushCommands, pushCommands } from "./commands.ts";
 export type { Change, Code, Details, NewApp, Push, PushApp, PushModel } from "./model.ts";
 export { SUMMARY_MAX } from "./model.ts";
 export { PushError } from "./push.ts";
