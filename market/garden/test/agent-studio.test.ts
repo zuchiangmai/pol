@@ -49,7 +49,8 @@ test("Garden reacts to services/changed and prefers async svc.agent over sync sv
   await settle();
   expect(model.sources.garden.getSnapshot().aiAvailable).toBe(true);
 
-  await model.generateStudioSite({ prompt: "Warm editorial garden" });
+  const outcome = await model.commands.generateStudio.run({ prompt: "Warm editorial garden" });
+  expect(outcome.ok).toBe(true);
   await settle();
 
   expect(agentCalls[0]).toBe("start");
