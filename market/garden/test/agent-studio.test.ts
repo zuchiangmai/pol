@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as garden from "../src/index.ts";
@@ -49,7 +50,8 @@ test("Garden reacts to services/changed and prefers async svc.agent over sync sv
   await settle();
   expect(model.sources.garden.getSnapshot().aiAvailable).toBe(true);
 
-  await model.generateStudioSite({ prompt: "Warm editorial garden" });
+  const res = await unwrapOutcome(model.commands.generateStudio.run({ prompt: "Warm editorial garden" }));
+  expect(res).toEqual({ generated: true });
   await settle();
 
   expect(agentCalls[0]).toBe("start");
