@@ -2,11 +2,16 @@ import { expect, test } from "vitest";
 import {
   type AppContext,
   archiveMaterialsUnit,
+  buildDeckChapters,
   checkUnit,
   extractTapeQuotes,
   formatMaterialClock,
+  isDeckMaterial,
   materialDayKey,
   PAGE_SERVICES,
+  readDeckArticle,
+  type Take,
+  utf8,
 } from "../src/index.ts";
 import { start } from "../src/testing.ts";
 
@@ -330,4 +335,640 @@ test("archiveMaterialsUnit folds standalone host-signed live/report items onto t
   });
   expect(resolved.archiveMaterials[0]?.fullText).toContain("先把周三固定共学跑起来。");
   expect(resolved.archiveMaterials[0]?.fullText).toContain("只留一楼（15 人）");
+});
+
+test("archiveMaterialsUnit folds arc/deck + arc/flip + arc/article + multi-channel event/topics order-invariantly and isolates private decks", async () => {
+  const SHARER = "did:zu:sharer";
+  const VISITOR = "did:zu:visitor";
+  const device = start(dummyApp, {
+    me: ADA,
+    residents: [HOST, ADA, BOB, SHARER, COORD],
+    now: NOW,
+  });
+  device.office("coordinator", [COORD]);
+
+  const evStart = Date.UTC(2026, 10, 23, 14, 0, 0);
+  const evRef = `${HOST}~ev-deck-talk`;
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "ev-deck-talk",
+    to: CITY,
+    at: NOW - 120_000,
+    body: {
+      title: "Information Finance Forum",
+      start: evStart,
+      end: evStart + 5_400_000,
+      tz: "UTC",
+      place: "Main Hall",
+      about: "Shared epistemic infrastructure",
+      tags: ["infofi", "protocol"],
+    },
+  });
+  device.seed(COORD, {
+    type: "ev/review",
+    key: evRef,
+    to: CITY,
+    at: NOW - 115_000,
+    body: { ok: true },
+  });
+
+  device.seed(COORD, {
+    type: "arc/channel",
+    key: "topic-research",
+    to: CITY,
+    at: NOW - 110_000,
+    body: { title: "Research Library" },
+  });
+  device.seed(ADA, {
+    type: "arc/channel",
+    key: "topic-keynotes",
+    to: CITY,
+    at: NOW - 108_000,
+    body: { title: "Keynote Decks" },
+  });
+  device.seed(BOB, {
+    type: "arc/channel",
+    key: "topic-removed",
+    to: CITY,
+    at: NOW - 106_000,
+    body: { title: "Archived Drafts" },
+  });
+
+  const pubTakeRef = `${ADA}~take-keynote`;
+  device.seed(ADA, {
+    type: "tape/take",
+    key: "take-keynote",
+    to: CITY,
+    at: NOW - 95_000,
+    body: {
+      event: evRef,
+      title: "Keynote Recording",
+      start: evStart,
+      parts: [
+        { n: 0, file: "bafy-deck-audio-0", size: 4096, t0: 0, dur: 90_000, mime: "audio/webm", lv: "2468" },
+        { n: 1, file: "bafy-deck-audio-1", size: 4096, t0: 90_000, dur: 90_000, mime: "audio/webm", lv: "3579" },
+      ],
+      marks: [{ at: 45_000, text: "Markets aggregate local facts" }],
+      text: { file: "bafy-deck-transcript", size: 1024 },
+    },
+  });
+
+  const pubDeckRef = `${ADA}~deck-keynote`;
+  device.seed(ADA, {
+    type: "arc/deck",
+    key: "deck-keynote",
+    to: CITY,
+    at: NOW - 90_000,
+    body: {
+      title: "Initial Deck Title",
+      pages: 4,
+      files: [
+        { cid: "bafy-slides-pdf", type: "application/pdf", size: 20_000, name: "infofi.pdf" },
+        { cid: "bafy-slides-extra", type: "application/zip", size: 5_000, name: "assets.zip" },
+      ],
+      take: pubTakeRef,
+      cover: { cid: "bafy-deck-cover", type: "image/webp", size: 8_192, w: 1280, h: 720 },
+      event: evRef,
+      about: "Initial summary",
+      sharer: { by: SHARER },
+    },
+  });
+
+  device.seed(ADA, {
+    type: "arc/connect",
+    key: "c-topic-1",
+    to: CITY,
+    at: NOW - 85_000,
+    body: { chan: `${COORD}~topic-research`, to: pubDeckRef },
+  });
+  device.seed(ADA, {
+    type: "arc/connect",
+    key: "c-topic-2",
+    to: CITY,
+    at: NOW - 80_000,
+    body: { chan: `${ADA}~topic-keynotes`, to: pubDeckRef },
+  });
+  device.seed(ADA, {
+    type: "arc/connect",
+    key: "c-topic-off-1",
+    to: CITY,
+    at: NOW - 79_000,
+    body: { chan: `${BOB}~topic-removed`, to: pubDeckRef },
+  });
+  device.seed(ADA, {
+    type: "arc/connect",
+    key: "c-topic-off-2",
+    to: CITY,
+    at: NOW - 78_000,
+    body: { chan: `${BOB}~topic-removed`, to: pubDeckRef, off: true },
+  });
+
+  device.seed(ADA, {
+    type: "arc/edit",
+    key: pubDeckRef,
+    to: CITY,
+    at: NOW - 75_000,
+    body: { title: "From Event Markets to InfoFi", body: "Edited deck overview for community post." },
+  });
+  device.seed(BOB, {
+    type: "arc/edit",
+    key: pubDeckRef,
+    to: CITY,
+    at: NOW - 70_000,
+    body: { title: "Unauthorized Spoof Title", body: "Unauthorized Spoof Body" },
+  });
+
+  device.seed(ADA, {
+    type: "arc/flip",
+    key: pubDeckRef,
+    to: CITY,
+    at: NOW - 68_000,
+    body: {
+      flips: [
+        { t: 0, page: 1 },
+        { t: 60_000, page: 2 },
+      ],
+      end: 180_000,
+      src: "auto",
+    },
+  });
+  device.seed(BOB, {
+    type: "arc/flip",
+    key: pubDeckRef,
+    to: CITY,
+    at: NOW - 65_000,
+    body: {
+      flips: [
+        { t: 0, page: 4 },
+        { t: 10_000, page: 3 },
+      ],
+      end: 180_000,
+      src: "hand",
+    },
+  });
+  device.seed(VISITOR, {
+    type: "arc/flip",
+    key: pubDeckRef,
+    to: CITY,
+    at: NOW - 64_000,
+    body: {
+      flips: [{ t: 0, page: 3 }],
+      end: 180_000,
+      src: "hand",
+    },
+  });
+  device.seed(HOST, {
+    type: "arc/flip",
+    key: pubDeckRef,
+    to: CITY,
+    at: NOW - 60_000,
+    body: {
+      flips: [
+        { t: 0, page: 1 },
+        { t: 45_000, page: 2 },
+        { t: 110_000, page: 3 },
+      ],
+      end: 180_000,
+      src: "hand",
+    },
+  });
+
+  device.seed(BOB, {
+    type: "arc/article",
+    key: "art-bob-orig",
+    to: CITY,
+    at: NOW - 58_000,
+    body: { deck: pubDeckRef, lang: "", file: "bafy-art-orig-v1", size: 320 },
+  });
+  device.seed(BOB, {
+    type: "arc/article",
+    key: "art-bob-overwrite-attempt",
+    to: CITY,
+    at: NOW - 56_000,
+    body: { deck: pubDeckRef, lang: "", file: "bafy-art-orig-spoof", size: 999 },
+  });
+  device.seed(VISITOR, {
+    type: "arc/article",
+    key: "art-visitor-fr",
+    to: CITY,
+    at: NOW - 55_000,
+    body: { deck: pubDeckRef, lang: "fr", file: "bafy-art-fr-visitor", size: 200 },
+  });
+  device.seed(BOB, {
+    type: "arc/article",
+    key: "art-bob-zh",
+    to: CITY,
+    at: NOW - 54_000,
+    body: { deck: pubDeckRef, lang: "zh", file: "bafy-art-zh-v1", size: 410 },
+  });
+  device.seed(COORD, {
+    type: "arc/article",
+    key: "art-coord-orig-v2",
+    to: CITY,
+    at: NOW - 50_000,
+    body: { deck: pubDeckRef, lang: "", file: "bafy-art-orig-v2", size: 360 },
+  });
+
+  const privTakeRef = `${ADA}~take-priv`;
+  device.seed(ADA, {
+    type: "tape/take",
+    key: "take-priv",
+    to: CITY,
+    at: NOW - 45_000,
+    body: {
+      event: evRef,
+      title: "Private Rehearsal Audio",
+      start: evStart,
+      parts: [{ n: 0, file: "bafy-priv-audio", size: 2048, t0: 0, dur: 60_000, mime: "audio/webm", lv: "4455" }],
+    },
+  });
+  const privDeckRef = `${ADA}~deck-priv`;
+  device.seed(ADA, {
+    type: "arc/deck",
+    key: "deck-priv",
+    to: CITY,
+    at: NOW - 44_000,
+    body: {
+      title: "Private Rehearsal Deck",
+      pages: 2,
+      files: [{ cid: "bafy-priv-pdf", type: "application/pdf", size: 4000, name: "rehearsal.pdf" }],
+      take: privTakeRef,
+      private: true,
+    },
+  });
+
+  device.seed(ADA, {
+    type: "arc/deck",
+    key: "deck-mine",
+    to: CITY,
+    at: NOW - 43_000,
+    body: {
+      title: "Marked Mine Deck",
+      pages: 3,
+      files: [{ cid: "bafy-mine-pdf", type: "application/pdf", size: 3000 }],
+    },
+  });
+  device.seed(ADA, {
+    type: "arc/mark",
+    key: `${ADA}~deck-mine`,
+    to: CITY,
+    at: NOW - 42_000,
+    body: { to: "mine" },
+  });
+
+  device.seed(ADA, {
+    type: "arc/deck",
+    key: "deck-hidden",
+    to: CITY,
+    at: NOW - 41_000,
+    body: {
+      title: "Hidden Deck",
+      pages: 2,
+      files: [{ cid: "bafy-hide-pdf", type: "application/pdf", size: 2000 }],
+    },
+  });
+  device.seed(ADA, {
+    type: "arc/mark",
+    key: `${ADA}~deck-hidden`,
+    to: CITY,
+    at: NOW - 40_000,
+    body: { to: "hide" },
+  });
+
+  device.seed(ADA, {
+    type: "arc/deck",
+    key: "deck-dropped",
+    to: CITY,
+    at: NOW - 39_000,
+    body: {
+      title: "Dropped Deck",
+      pages: 2,
+      files: [{ cid: "bafy-drop-pdf", type: "application/pdf", size: 2000 }],
+      private: true,
+    },
+  });
+  device.seed(ADA, {
+    type: "arc/mark",
+    key: `${ADA}~deck-dropped`,
+    to: CITY,
+    at: NOW - 38_000,
+    body: { to: "drop" },
+  });
+
+  device.seed(ADA, {
+    type: "arc/deck",
+    key: "deck-opened",
+    to: CITY,
+    at: NOW - 37_000,
+    body: {
+      title: "Opened Private Deck",
+      pages: 5,
+      files: [{ cid: "bafy-opened-pdf", type: "application/pdf", size: 5000 }],
+      private: true,
+    },
+  });
+  device.seed(ADA, {
+    type: "arc/mark",
+    key: `${ADA}~deck-opened`,
+    to: CITY,
+    at: NOW - 36_000,
+    body: { to: "open" },
+  });
+
+  device.seed(BOB, {
+    type: "arc/deck",
+    key: "bob-priv-deck",
+    to: CITY,
+    at: NOW - 35_000,
+    body: {
+      title: "Bob Private Deck",
+      pages: 2,
+      files: [{ cid: "bafy-bob-priv", type: "application/pdf", size: 1500 }],
+      private: true,
+    },
+  });
+
+  await device.settle();
+
+  const all = await device.ctx.store.query({ to: CITY });
+  const unit = archiveMaterialsUnit(CITY);
+  const adaView = device.ctx.city.now();
+  checkUnit(unit, all, []);
+  checkUnit({ ...unit, view: (s) => unit.view(s).resolve(adaView) }, all, []);
+
+  let forwardState = unit.init();
+  for (const rec of all) forwardState = unit.apply(forwardState, rec);
+  let reverseState = unit.init();
+  for (const rec of [...all].reverse()) reverseState = unit.apply(reverseState, rec);
+
+  const resolved = unit.view(forwardState).resolve(adaView);
+  const resolvedReverse = unit.view(reverseState).resolve(adaView);
+  expect(resolvedReverse.archiveMaterials).toEqual(resolved.archiveMaterials);
+  expect(resolvedReverse.ownPrivateMaterials).toEqual(resolved.ownPrivateMaterials);
+
+  const deckItem = resolved.archiveMaterials.find((m) => m.id === `arc:${pubDeckRef}`);
+  expect(deckItem).toBeDefined();
+  if (!deckItem) throw new Error("expected public deck item");
+  expect(isDeckMaterial(deckItem)).toBe(true);
+  expect(deckItem).toMatchObject({
+    id: `arc:${pubDeckRef}`,
+    ref: pubDeckRef,
+    source: "archive",
+    kind: "file",
+    title: "From Event Markets to InfoFi",
+    excerpt: "Edited deck overview for community post.",
+    cid: "bafy-deck-cover",
+    mime: "image/webp",
+    posterCid: "bafy-deck-cover",
+    posterMime: "image/webp",
+    width: 1280,
+    height: 720,
+    fileCid: "bafy-slides-pdf",
+    fileMime: "application/pdf",
+    size: 25_000,
+    durationMs: 180_000,
+    tapeKey: "take-keynote",
+    tapeDurationMs: 180_000,
+    tapeTextCid: "bafy-deck-transcript",
+    tapeWave: "24683579",
+    authorDid: SHARER,
+    channelRef: evRef,
+    channelTitle: "Information Finance Forum",
+    eventRef: evRef,
+    eventTitle: "Information Finance Forum",
+    eventStart: evStart,
+    eventTz: "UTC",
+    topicRefs: [`${ADA}~topic-keynotes`, `${COORD}~topic-research`],
+    topicTitles: ["Keynote Decks", "Research Library"],
+    tags: ["infofi", "protocol"],
+  });
+  expect(deckItem.inlineQuotes?.[0]?.text).toBe("Markets aggregate local facts");
+  expect(deckItem.deck).toEqual({
+    key: "deck-keynote",
+    pages: 4,
+    files: [
+      { cid: "bafy-slides-pdf", type: "application/pdf", size: 20_000, name: "infofi.pdf" },
+      { cid: "bafy-slides-extra", type: "application/zip", size: 5_000, name: "assets.zip" },
+    ],
+    takeRef: pubTakeRef,
+    flips: [
+      { t: 0, page: 1 },
+      { t: 45_000, page: 2 },
+      { t: 110_000, page: 3 },
+    ],
+    flipEnd: 180_000,
+    articles: [
+      { lang: "", cid: "bafy-art-orig-v2", size: 360 },
+      { lang: "zh-Hans", cid: "bafy-art-zh-v1", size: 410 },
+    ],
+  });
+  expect(resolved.takesByItemId.get(`arc:${pubDeckRef}`)?.key).toBe("take-keynote");
+
+  const nonDeck = resolved.archiveMaterials.find((m) => m.kind === "audio");
+  expect(nonDeck && isDeckMaterial(nonDeck)).toBe(false);
+
+  const pubTitles = resolved.archiveMaterials.map((m) => m.title);
+  expect(pubTitles).toContain("Opened Private Deck");
+  expect(pubTitles).not.toContain("Private Rehearsal Deck");
+  expect(pubTitles).not.toContain("Marked Mine Deck");
+  expect(pubTitles).not.toContain("Hidden Deck");
+  expect(pubTitles).not.toContain("Dropped Deck");
+  expect(pubTitles).not.toContain("Bob Private Deck");
+
+  expect(resolved.ownPrivateMaterials.map((m) => m.title)).toEqual(["Marked Mine Deck", "Private Rehearsal Deck"]);
+  expect(resolved.takesByItemId.get(`priv:${privDeckRef}`)?.key).toBe("take-priv");
+
+  const signedOutResolved = unit.view(forwardState).resolve({ ...adaView, me: undefined, resident: false, roles: [] });
+  expect(signedOutResolved.ownPrivateMaterials).toEqual([]);
+  expect(signedOutResolved.takesByItemId.has(`priv:${privDeckRef}`)).toBe(false);
+
+  const bobResolved = unit.view(forwardState).resolve({ ...adaView, me: BOB });
+  expect(bobResolved.ownPrivateMaterials.map((m) => m.title)).toEqual(["Bob Private Deck"]);
+  expect(bobResolved.takesByItemId.has(`priv:${privDeckRef}`)).toBe(false);
+});
+
+test("readDeckArticle and buildDeckChapters deterministically convert decks across all 4 fallback states", () => {
+  expect(readDeckArticle(new Uint8Array([0xff, 0xfe]))).toBeUndefined();
+  expect(readDeckArticle(utf8("{not-json"))).toBeUndefined();
+  expect(readDeckArticle(utf8(JSON.stringify({ lang: "en", sections: [] })))).toBeUndefined();
+
+  const articlePayload = utf8(
+    JSON.stringify({
+      lang: "en",
+      sections: [
+        {
+          slide: 0,
+          t: 0,
+          paragraphs: [
+            {
+              t: 0,
+              text: "  Prices carry local information, and community markets aggregate dispersed observations into shared knowledge.  ",
+            },
+          ],
+        },
+        {
+          slide: 99,
+          t: 45_000,
+          paragraphs: [
+            { t: 45_000, text: "Every slide stays anchored to its spoken reasoning." },
+            { t: 58_000, text: "Offline archives let any resident verify the talk without a central server." },
+          ],
+        },
+      ],
+    }),
+  );
+  const parsedArticle = readDeckArticle(articlePayload);
+  expect(parsedArticle).toBeDefined();
+  expect(parsedArticle?.lang).toBe("en");
+  expect(parsedArticle?.sections).toHaveLength(2);
+
+  const sampleTake: Take = {
+    cid: "bafy-sample-take",
+    by: ADA,
+    to: CITY,
+    key: "take-1",
+    at: NOW,
+    pending: false,
+    body: {
+      event: `${HOST}~ev-1`,
+      title: "InfoFi Keynote",
+      start: NOW - 100_000,
+      marks: [{ at: 47_000, text: "Core design invariant" }],
+    },
+  };
+
+  const sampleTranscript = {
+    segs: [
+      { t: 0, d: 4000, sp: "1", text: "Prices carry local information across the city." },
+      { t: 5000, d: 4500, sp: "1", text: "Community markets turn scattered clues into shared signals that help everyone coordinate." },
+      { t: 10_000, d: 4500, sp: "1", text: "When residents stake reputation on clear outcomes, noise fades quickly." },
+      { t: 46_000, d: 4000, sp: "1", text: "Every slide stays anchored to its spoken reasoning." },
+      {
+        t: 52_000,
+        d: 5000,
+        sp: "1",
+        text: "Offline archives let any resident verify the talk without a central server or live connection.",
+      },
+      { t: 59_000, d: 5000, sp: "1", text: "Signed records travel directly across peer devices while keeping full provenance intact." },
+    ],
+  };
+
+  const fromArticle = buildDeckChapters({
+    title: "From Event Markets to InfoFi",
+    pages: 3,
+    ...(parsedArticle ? { article: parsedArticle } : {}),
+    take: sampleTake,
+    transcript: sampleTranscript,
+    slideTexts: new Map([[3, "Offline Verification Architecture\n- Signed blobs\n- Zero server dependency"]]),
+  });
+  expect(fromArticle).toHaveLength(2);
+  expect(fromArticle[0]).toMatchObject({
+    index: 0,
+    slide: 1,
+    timeMs: 0,
+    timeLabel: "00:00",
+    heading: "Prices carry local information",
+  });
+  expect(fromArticle[1]).toMatchObject({
+    index: 1,
+    slide: 3,
+    timeMs: 45_000,
+    timeLabel: "00:45",
+    heading: "Offline Verification Architecture",
+    quote: "Every slide stays anchored to its spoken reasoning. (Core design invariant)",
+  });
+
+  const fromFlipsAndTranscript = buildDeckChapters({
+    title: "From Event Markets to InfoFi",
+    pages: 3,
+    flips: [
+      { t: 0, page: 1 },
+      { t: 45_000, page: 2 },
+    ],
+    flipEnd: 90_000,
+    take: sampleTake,
+    transcript: sampleTranscript,
+    slideTexts: new Map([[1, "Epistemic Markets"]]),
+  });
+  expect(fromFlipsAndTranscript).toHaveLength(2);
+  expect(fromFlipsAndTranscript[0]?.slide).toBe(1);
+  expect(fromFlipsAndTranscript[0]?.heading).toBe("Epistemic Markets");
+  expect(fromFlipsAndTranscript[0]?.paragraphs[0]?.length).toBeGreaterThanOrEqual(120);
+  expect(fromFlipsAndTranscript[0]?.paragraphs[0]?.length).toBeLessThanOrEqual(320);
+  expect(fromFlipsAndTranscript[1]?.slide).toBe(2);
+  expect(fromFlipsAndTranscript[1]?.timeLabel).toBe("00:45");
+  expect(fromFlipsAndTranscript[1]?.quote).toContain("Core design invariant");
+
+  const longSegs = Array.from({ length: 12 }, (_, i) => ({
+    t: i * 10_000,
+    d: 8000,
+    sp: "1",
+    text: `Segment ${i + 1} explains how local-first community archives preserve shared talks across devices.`,
+  }));
+  const fromTranscriptOnly = buildDeckChapters({
+    title: "Unaligned Talk Deck",
+    pages: 4,
+    transcript: { segs: longSegs },
+  });
+  expect(fromTranscriptOnly).toHaveLength(3);
+  expect(fromTranscriptOnly.map((c) => c.slide)).toEqual([1, 2, 3]);
+  expect(fromTranscriptOnly.every((c) => c.paragraphs.length > 0)).toBe(true);
+
+  const fromTakeMarksOnly = buildDeckChapters({
+    title: "Marked Audio Deck",
+    pages: 2,
+    take: sampleTake,
+  });
+  expect(fromTakeMarksOnly).toHaveLength(1);
+  expect(fromTakeMarksOnly[0]).toMatchObject({
+    index: 0,
+    slide: 1,
+    timeMs: 47_000,
+    timeLabel: "00:47",
+    paragraphs: ["Core design invariant"],
+    quote: "Core design invariant",
+  });
+
+  const fromSlideTextsOnly = buildDeckChapters({
+    title: "Visual PDF Deck",
+    pages: 3,
+    slideTexts: new Map([
+      [1, "Local-First Storage\nOPFS snapshots load in zero milliseconds offline."],
+      [3, "Peer Replication\nSigned records converge in any arrival order."],
+    ]),
+  });
+  expect(fromSlideTextsOnly).toEqual([
+    {
+      index: 0,
+      slide: 1,
+      timeMs: 0,
+      timeLabel: "00:00",
+      heading: "Local-First Storage",
+      paragraphs: ["OPFS snapshots load in zero milliseconds offline."],
+    },
+    {
+      index: 1,
+      slide: 3,
+      timeMs: 0,
+      timeLabel: "00:00",
+      heading: "Peer Replication",
+      paragraphs: ["Signed records converge in any arrival order."],
+    },
+  ]);
+
+  const fromFallbackMetadata = buildDeckChapters({
+    title: "Standalone Architecture Slides",
+    about: "Overview of decentralized city memory.",
+    pages: 5,
+  });
+  expect(fromFallbackMetadata).toEqual([
+    {
+      index: 0,
+      slide: 1,
+      timeMs: 0,
+      timeLabel: "00:00",
+      heading: "Standalone Architecture Slides",
+      paragraphs: ["Overview of decentralized city memory."],
+    },
+  ]);
 });

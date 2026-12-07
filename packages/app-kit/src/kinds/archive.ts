@@ -68,6 +68,51 @@ const FileBody = s.object({
 export type FileMaterial = Infer<typeof FileBody>;
 export const FileMaterials = record("arc/file", FileBody);
 
+const SharerSchema = s.object({
+  by: s.optional(s.string(600)),
+  who: s.optional(s.string(40)),
+  url: s.optional(s.string(500)),
+});
+
+const DeckBody = s.object({
+  title: s.text(120),
+  pages: s.int(),
+  files: s.array(FileRef, 200),
+  take: s.optional(s.string(600)),
+  cover: s.optional(PicRef),
+  event: s.optional(s.string(600)),
+  about: s.optional(s.string(1000)),
+  private: s.optional(s.boolean()),
+  sharer: s.optional(SharerSchema),
+  from: s.optional(s.array(s.string(600), 60)),
+});
+/** Archive Illustrated Deck (`arc/deck`) record body. */
+export type DeckMaterial = Infer<typeof DeckBody>;
+/** Record descriptor for Illustrated Decks (`arc/deck`). */
+export const DeckMaterials = record("arc/deck", DeckBody);
+
+const FlipBody = s.object({
+  flips: s.array(s.object({ t: s.int(), page: s.int() }), 2000),
+  end: s.int(),
+  src: s.optional(s.oneOf("auto", "hand", "live")),
+});
+/** Archive deck slide-turn synchronization (`arc/flip`) record body. */
+export type DeckFlip = Infer<typeof FlipBody>;
+/** Record descriptor for deck slide-turn synchronization (`arc/flip`). */
+export const DeckFlips = record("arc/flip", FlipBody);
+
+const ArticleBody = s.object({
+  deck: s.string(600),
+  lang: s.string(40),
+  file: s.string(200),
+  size: s.int(),
+  blob: s.optional(blobSchema),
+});
+/** Archive deck edited article (`arc/article`) record body. */
+export type DeckArticle = Infer<typeof ArticleBody>;
+/** Record descriptor for deck edited articles (`arc/article`). */
+export const DeckArticles = record("arc/article", ArticleBody);
+
 /** How an item stands: open, hidden, deleted, or only for its author and the coordinators (mine). */
 export const Marks = record("arc/mark", s.object({ to: s.oneOf("open", "hide", "drop", "mine") }));
 
@@ -115,6 +160,52 @@ export function archiveFilesFromHeld(held: readonly HeldRecord[], city: CityView
     if (authors.get(mark.key) === mark.by || (coordinators.has(mark.by) && mark.body.to !== "mine")) gone.add(mark.key);
   }
   return files.filter((f) => f.archived === true || (f.body.private !== true && !gone.has(ref(f.by, f.key))));
+}
+
+/** Fold visible Illustrated Decks (`arc/deck`) synchronously from a held record slice (pure, no store queries). */
+export function archiveDecksFromHeld(held: readonly HeldRecord[], city: CityView, v02?: V02Archive): Item<DeckMaterial>[] {
+  const old = v02 ?? v02FromHeld(held, city.did);
+  const real = parseHeld(held, DeckMaterials, city.did);
+  const hidden = parseHeld(held, Hidden, city.did);
+  const marks = parseHeld(held, Marks, city.did);
+  const decks = old.with(DeckMaterials, real).map((d): Item<DeckMaterial> => {
+    const wasEvent = d.body.event;
+    const event = wasEvent === undefined ? wasEvent : old.here(wasEvent);
+    const wasTake = d.body.take;
+    const take = wasTake === undefined ? wasTake : old.here(wasTake);
+    if ((event === undefined || event === wasEvent) && (take === undefined || take === wasTake)) return d;
+    return {
+      ...d,
+      body: {
+        ...d.body,
+        ...(event !== undefined ? { event } : {}),
+        ...(take !== undefined ? { take } : {}),
+      },
+    };
+  });
+  const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
+  const coordinators = new Set(city.holders.coordinator);
+  const gone = new Set(hidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
+  const authors = new Map(decks.map((d) => [ref(d.by, d.key), d.by]));
+  const seenMark = new Set<string>();
+  const openedByAuthor = new Set<string>();
+  for (const mark of marks) {
+    const mk = `${mark.by}|${mark.key}`;
+    if (seenMark.has(mk)) continue;
+    seenMark.add(mk);
+    const byAuthor = authors.get(mark.key) === mark.by;
+    if (mark.body.to === "open") {
+      if (byAuthor) openedByAuthor.add(mark.key);
+      continue;
+    }
+    if (byAuthor || (coordinators.has(mark.by) && mark.body.to !== "mine")) gone.add(mark.key);
+  }
+  return decks.filter((d) => {
+    if (d.archived === true) return true;
+    const dRef = ref(d.by, d.key);
+    if (gone.has(dRef)) return false;
+    return d.body.private !== true || openedByAuthor.has(dRef);
+  });
 }
 
 /**

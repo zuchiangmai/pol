@@ -4,10 +4,22 @@ import { compareCid, EMPTY_PATHS, entriesOf, latest, retractPath, type Unit } fr
 import type { HeldRecord } from "@pol/contract/records";
 import { type Item, record } from "../record.ts";
 import { type Infer, s } from "../schema.ts";
-import { archiveFilesFromHeld, archiveFromHeld, FileMaterials, Hidden, Marks, Materials } from "./archive.ts";
-import { calendarFromHeld, type DomainCalendarSnap, ref } from "./events.ts";
+import {
+  archiveDecksFromHeld,
+  archiveFilesFromHeld,
+  archiveFromHeld,
+  DeckArticles,
+  DeckFlips,
+  type DeckMaterial,
+  DeckMaterials,
+  FileMaterials,
+  Hidden,
+  Marks,
+  Materials,
+} from "./archive.ts";
+import { calendarFromHeld, type DomainCalendarSnap, type Happening, ref } from "./events.ts";
 import { formatLiveReportSummary, LIVE_PACK_TYPE, type LiveReport, LiveReports, liveReportArchiveKey } from "./live.ts";
-import { type Take, Takes, type TranscriptFile } from "./tape.ts";
+import { fromUtf8, type Take, Takes, type TranscriptFile, type TranscriptSeg, translationLang } from "./tape.ts";
 import { parseHeld, type V02Archive, v02FromHeld } from "./v02.ts";
 
 /** Supported Archive material kinds exposed to studio pickers. */
@@ -23,6 +35,81 @@ export interface TapeQuote {
   readonly speaker: string;
   readonly text: string;
   readonly marked: boolean;
+}
+
+/** One slide bundle or asset file referenced by an Illustrated Deck (`arc/deck`). */
+export interface DeckSlideFile {
+  readonly cid: string;
+  readonly type: string;
+  readonly size: number;
+  readonly name?: string;
+}
+
+/** Timestamped slide page turn (`t` in ms, 1-based `page`). */
+export interface DeckFlipPoint {
+  readonly t: number;
+  readonly page: number;
+}
+
+/** Language-keyed reference to a folded `arc/article` JSON file on an Illustrated Deck. */
+export interface DeckArticleRef {
+  readonly lang: string;
+  readonly cid: string;
+  readonly size: number;
+}
+
+/** Folded Illustrated Deck metadata attached to an `ArchiveMaterialItem` (`kind: "file"`). */
+export interface DeckMaterialMeta {
+  readonly key: string;
+  readonly pages: number;
+  readonly files: readonly DeckSlideFile[];
+  readonly takeRef?: string;
+  readonly flips?: readonly DeckFlipPoint[];
+  readonly flipEnd?: number;
+  readonly articles: readonly DeckArticleRef[];
+}
+
+/** Timestamped paragraph inside an Illustrated Deck's `arc/article` payload. */
+export interface DeckArticlePara {
+  readonly t: number;
+  readonly text: string;
+}
+
+/** Slide-aligned section inside an Illustrated Deck's `arc/article` payload. */
+export interface DeckArticleSection {
+  readonly slide: number;
+  readonly t: number;
+  readonly paragraphs: readonly DeckArticlePara[];
+}
+
+/** Parsed `arc/article` JSON payload for an Illustrated Deck. */
+export interface DeckArticleContent {
+  readonly lang: string;
+  readonly sections: readonly DeckArticleSection[];
+}
+
+/** Structured chapter built from an Illustrated Deck's article, page flips, transcript, or slides. */
+export interface DeckChapter {
+  readonly index: number;
+  readonly slide: number;
+  readonly timeMs: number;
+  readonly timeLabel: string;
+  readonly heading: string;
+  readonly paragraphs: readonly string[];
+  readonly quote?: string;
+}
+
+/** Input payload for deterministic Illustrated Deck chapter extraction. */
+export interface BuildDeckChaptersInput {
+  readonly title: string;
+  readonly about?: string;
+  readonly pages: number;
+  readonly article?: DeckArticleContent;
+  readonly flips?: readonly DeckFlipPoint[];
+  readonly flipEnd?: number;
+  readonly take?: Take;
+  readonly transcript?: TranscriptFile;
+  readonly slideTexts?: ReadonlyMap<number, string>;
 }
 
 /** An Archive event or topic channel for filtering materials. */
@@ -60,8 +147,11 @@ export interface ArchiveMaterialItem {
   readonly channelRef?: string;
   readonly channelTitle?: string;
   readonly eventRef?: string;
+  readonly eventTitle?: string;
   readonly eventStart?: number;
   readonly eventTz?: string;
+  readonly topicRefs?: readonly string[];
+  readonly topicTitles?: readonly string[];
   readonly tags: readonly string[];
   readonly at: number;
   readonly tapeKey?: string;
@@ -69,6 +159,12 @@ export interface ArchiveMaterialItem {
   readonly tapeTextCid?: string;
   readonly tapeWave?: string;
   readonly inlineQuotes?: readonly TapeQuote[];
+  readonly deck?: DeckMaterialMeta;
+}
+
+/** Returns true when an Archive material item carries Illustrated Deck metadata (`arc/deck`). */
+export function isDeckMaterial(item: Pick<ArchiveMaterialItem, "deck">): boolean {
+  return item.deck !== undefined;
 }
 
 /** City-resolved Archive material collections for a specific `CityView`. */
@@ -256,6 +352,388 @@ export function extractTapeQuotes(take: Take, transcript?: TranscriptFile): read
   return quotes;
 }
 
+const TIGHT_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff01-\uff60]/u;
+
+function isPlainObject(x: unknown): x is Record<string, unknown> {
+  return x !== null && typeof x === "object" && !Array.isArray(x);
+}
+
+function nonNegMs(x: unknown): number | undefined {
+  return typeof x === "number" && Number.isFinite(x) && x >= 0 ? Math.round(x) : undefined;
+}
+
+function cleanDeckFlips(
+  raw: readonly { readonly t: number; readonly page: number }[],
+  pages: number,
+  end: number,
+): { readonly flips: readonly DeckFlipPoint[]; readonly flipEnd: number } | undefined {
+  const maxPages = Math.max(0, Math.min(pages, 2000));
+  const out: DeckFlipPoint[] = [];
+  for (const f of raw.slice(0, 2000)) {
+    if (!Number.isInteger(f.t) || f.t < 0 || !Number.isInteger(f.page) || f.page < 0 || f.page > maxPages) continue;
+    const prev = out[out.length - 1];
+    if (prev && (f.t <= prev.t || f.page === prev.page)) continue;
+    out.push({ t: f.t, page: f.page });
+  }
+  const last = out[out.length - 1];
+  if (!last || !Number.isInteger(end) || end <= last.t) return undefined;
+  return { flips: out, flipEnd: end };
+}
+
+function joinGap(a: string, b: string): string {
+  if (!a || !b) return "";
+  const tail = a.slice(-1);
+  const head = b[0] ?? "";
+  if (TIGHT_SCRIPT.test(tail) || TIGHT_SCRIPT.test(head) || /^[.,;:!?…，。、；：！？)）\]】”’]/.test(b)) return "";
+  return " ";
+}
+
+function clampDeckSlide(rawSlide: number, fallbackIdx: number, pages: number): number {
+  const maxPage = Math.max(1, Math.trunc(pages) || 1);
+  if (Number.isFinite(rawSlide) && Math.trunc(rawSlide) > 0) {
+    return Math.min(maxPage, Math.max(1, Math.trunc(rawSlide)));
+  }
+  return Math.min(maxPage, Math.max(1, fallbackIdx + 1));
+}
+
+function stripHeadingPunct(raw: string): string {
+  return raw.replace(/[。！？!?；;，,、：:.\s—–-]+$/u, "").trim();
+}
+
+function truncateHeadingAtBoundary(text: string, maxLen: number): string {
+  const clean = stripHeadingPunct(text);
+  if (clean.length <= maxLen) return clean;
+  const slice = clean.slice(0, maxLen);
+  const lastSpace = slice.lastIndexOf(" ");
+  if (lastSpace >= Math.floor(maxLen * 0.5)) {
+    return stripHeadingPunct(slice.slice(0, lastSpace));
+  }
+  return stripHeadingPunct(slice);
+}
+
+function deriveChapterHeading(
+  slide: number,
+  slideTexts: ReadonlyMap<number, string> | undefined,
+  firstParagraph: string | undefined,
+): string {
+  const rawSlideText = slideTexts?.get(slide);
+  if (rawSlideText) {
+    const firstLine = rawSlideText
+      .split(/\r?\n/)
+      .map((line) => line.replace(/\s+/g, " ").trim())
+      .find((line) => line.length > 0);
+    if (firstLine && firstLine.length <= 64) {
+      const cleanedLine = stripHeadingPunct(firstLine);
+      if (cleanedLine.length > 0) return cleanedLine;
+    }
+  }
+  if (firstParagraph) {
+    const normalized = firstParagraph.replace(/\s+/g, " ").trim();
+    if (normalized.length > 0) {
+      const firstSentence = normalized.split(/[。！？!?；;\n]|[.!?](?=\s|$)/u)[0]?.trim() ?? "";
+      if (firstSentence.length > 0 && firstSentence.length <= 48) {
+        const cleaned = stripHeadingPunct(firstSentence);
+        if (cleaned.length > 0) return cleaned;
+      }
+      const firstClause = (firstSentence || normalized).split(/[，,、：:—–]/u)[0]?.trim() ?? "";
+      const candidate = truncateHeadingAtBoundary(firstClause || firstSentence || normalized, 48);
+      if (candidate.length > 0) return candidate;
+    }
+  }
+  return `Slide ${slide}`;
+}
+
+function pickChapterQuote(
+  t0: number,
+  t1: number,
+  paragraphs: readonly string[],
+  heading: string,
+  take?: Take,
+  transcript?: TranscriptFile,
+): string | undefined {
+  const marks = take?.body.marks ?? [];
+  if (marks.length > 0) {
+    const upper = Number.isFinite(t1) && t1 > t0 ? t1 : t0 + 45_000;
+    const matchedMark = marks.find((m) => m.at >= t0 && m.at < upper) ?? marks.find((m) => m.at >= t0 - 5_000 && m.at <= upper + 5_000);
+    if (matchedMark) {
+      const cleanSegs = (transcript?.segs ?? []).filter((seg) => seg.text.trim().length > 0);
+      if (cleanSegs.length > 0) {
+        let best = cleanSegs[0];
+        let bestDist = Number.POSITIVE_INFINITY;
+        for (const seg of cleanSegs) {
+          const dist = Math.abs(seg.t - matchedMark.at);
+          if (dist < bestDist) {
+            best = seg;
+            bestDist = dist;
+          }
+        }
+        if (best && bestDist <= 30_000) {
+          const segText = best.text.replace(/\s+/g, " ").trim();
+          const note = matchedMark.text?.trim();
+          return note ? `${segText} (${note})` : segText;
+        }
+      }
+      if (matchedMark.text?.trim()) return matchedMark.text.trim();
+    }
+  }
+
+  const sentences: string[] = [];
+  for (const para of paragraphs) {
+    const matches = para.match(/[^。！？!?.…]+[。！？!?.…]?/gu) ?? [];
+    for (const raw of matches) {
+      const clean = raw.replace(/\s+/g, " ").trim();
+      if (clean.length > 0) sentences.push(clean);
+    }
+  }
+  if (sentences.length < 2) return undefined;
+  const headingNorm = stripHeadingPunct(heading).toLowerCase();
+  for (const sent of sentences) {
+    const norm = stripHeadingPunct(sent).toLowerCase();
+    if (norm === headingNorm) continue;
+    if (sent.length >= 24 && sent.length <= 140) return sent;
+  }
+  return undefined;
+}
+
+function mergeSegsIntoParagraphs(segs: readonly TranscriptSeg[]): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let prevSp = "";
+  let prevEnd = Number.NEGATIVE_INFINITY;
+
+  for (const seg of segs) {
+    const piece = seg.text.replace(/\s+/g, " ").trim();
+    if (!piece) continue;
+    if (!cur) {
+      cur = piece;
+      prevSp = seg.sp;
+      prevEnd = seg.t + Math.max(0, seg.d);
+      continue;
+    }
+    const gap = joinGap(cur, piece);
+    const nextLen = cur.length + gap.length + piece.length;
+    const endedSentence = /[。！？!?.…]["'”’）)]*$/u.test(cur);
+    const speakerChanged = prevSp !== "" && seg.sp !== "" && seg.sp !== prevSp;
+    const longPause = Number.isFinite(prevEnd) && seg.t - prevEnd >= 4_000;
+
+    if (nextLen > 320 || (cur.length >= 120 && (endedSentence || speakerChanged || longPause))) {
+      out.push(cur);
+      cur = piece;
+    } else {
+      cur = `${cur}${gap}${piece}`;
+      if (cur.length >= 220 && /[。！？!?.…]["'”’）)]*$/u.test(cur)) {
+        out.push(cur);
+        cur = "";
+      }
+    }
+    prevSp = seg.sp;
+    prevEnd = seg.t + Math.max(0, seg.d);
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/** Parses a UTF-8 `arc/article` JSON file into normalized sections, returning `undefined` when malformed or empty. */
+export function readDeckArticle(bytes: Uint8Array): DeckArticleContent | undefined {
+  const text = fromUtf8(bytes);
+  if (text === undefined) return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (!isPlainObject(value) || typeof value.lang !== "string" || !Array.isArray(value.sections)) return undefined;
+  const sections: DeckArticleSection[] = [];
+  for (const sec of value.sections) {
+    if (!isPlainObject(sec)) continue;
+    const slide = Math.trunc(Number(sec.slide) || 0);
+    const at = nonNegMs(sec.t) ?? 0;
+    const paragraphs: DeckArticlePara[] = [];
+    for (const p of Array.isArray(sec.paragraphs) ? sec.paragraphs : []) {
+      if (!isPlainObject(p) || typeof p.text !== "string") continue;
+      const clean = p.text.replace(/\s+/g, " ").trim().slice(0, 4000);
+      if (clean !== "") paragraphs.push({ t: nonNegMs(p.t) ?? at, text: clean });
+    }
+    if (paragraphs.length === 0) continue;
+    sections.push({
+      slide: slide >= 0 ? slide : 0,
+      t: paragraphs[0]?.t ?? at,
+      paragraphs,
+    });
+  }
+  return sections.length > 0 ? { lang: value.lang, sections } : undefined;
+}
+
+/** Converts an Illustrated Deck into ordered, non-empty post chapters across article, flip+transcript, transcript-only, and slides-only states. */
+export function buildDeckChapters(input: BuildDeckChaptersInput): readonly DeckChapter[] {
+  const pages = Math.max(0, Math.trunc(input.pages) || 0);
+  const articleSections = (input.article?.sections ?? [])
+    .map((sec) => ({
+      slide: sec.slide,
+      t: sec.t,
+      paragraphs: sec.paragraphs.map((p) => p.text.replace(/\s+/g, " ").trim()).filter((t) => t.length > 0),
+    }))
+    .filter((sec) => sec.paragraphs.length > 0);
+
+  if (articleSections.length > 0) {
+    return articleSections.map((sec, idx): DeckChapter => {
+      const slide = clampDeckSlide(sec.slide, idx, pages);
+      const timeMs = Math.max(0, Math.round(sec.t));
+      const nextTimeMs =
+        idx + 1 < articleSections.length
+          ? Math.max(timeMs, Math.round(articleSections[idx + 1]?.t ?? timeMs))
+          : (input.flipEnd ?? Number.POSITIVE_INFINITY);
+      const heading = deriveChapterHeading(slide, input.slideTexts, sec.paragraphs[0]);
+      const quote = pickChapterQuote(timeMs, nextTimeMs, sec.paragraphs, heading, input.take, input.transcript);
+      return {
+        index: idx,
+        slide,
+        timeMs,
+        timeLabel: formatMaterialClock(timeMs),
+        heading,
+        paragraphs: sec.paragraphs,
+        ...(quote ? { quote } : {}),
+      };
+    });
+  }
+
+  const cleanSegs = [...(input.transcript?.segs ?? [])]
+    .filter((seg) => seg.text.replace(/\s+/g, " ").trim().length > 0)
+    .sort((a, b) => a.t - b.t);
+  const orderedFlips = [...(input.flips ?? [])].sort((a, b) => a.t - b.t);
+
+  if (cleanSegs.length > 0 && orderedFlips.length > 0) {
+    const chapters: DeckChapter[] = [];
+    for (let i = 0; i < orderedFlips.length; i++) {
+      const flip = orderedFlips[i];
+      if (!flip) continue;
+      const t0 = Math.max(0, Math.round(flip.t));
+      const t1 = i + 1 < orderedFlips.length ? Math.max(t0, Math.round(orderedFlips[i + 1]?.t ?? t0)) : Number.POSITIVE_INFINITY;
+      const bucket = cleanSegs.filter((seg) => seg.t >= t0 && seg.t < t1);
+      const paragraphs = mergeSegsIntoParagraphs(bucket);
+      if (paragraphs.length === 0) continue;
+      const slide = clampDeckSlide(flip.page, chapters.length, pages);
+      const heading = deriveChapterHeading(slide, input.slideTexts, paragraphs[0]);
+      const quote = pickChapterQuote(t0, t1, paragraphs, heading, input.take, input.transcript);
+      chapters.push({
+        index: chapters.length,
+        slide,
+        timeMs: t0,
+        timeLabel: formatMaterialClock(t0),
+        heading,
+        paragraphs,
+        ...(quote ? { quote } : {}),
+      });
+    }
+    if (chapters.length > 0) return chapters;
+  }
+
+  if (cleanSegs.length > 0) {
+    const maxPages = Math.max(1, pages);
+    const chapterCount = Math.min(maxPages, Math.max(1, Math.ceil(cleanSegs.length / 4)), 12);
+    const chapters: DeckChapter[] = [];
+    for (let k = 0; k < chapterCount; k++) {
+      const startIdx = Math.floor((k * cleanSegs.length) / chapterCount);
+      const endIdx = Math.floor(((k + 1) * cleanSegs.length) / chapterCount);
+      const slice = cleanSegs.slice(startIdx, endIdx);
+      const paragraphs = mergeSegsIntoParagraphs(slice);
+      if (paragraphs.length === 0) continue;
+      const slide = Math.min(maxPages, Math.max(1, Math.floor((k * maxPages) / chapterCount) + 1));
+      const timeMs = Math.max(0, Math.round(slice[0]?.t ?? 0));
+      const nextTimeMs =
+        k + 1 < chapterCount
+          ? Math.max(timeMs, Math.round(cleanSegs[Math.floor(((k + 1) * cleanSegs.length) / chapterCount)]?.t ?? timeMs))
+          : Number.POSITIVE_INFINITY;
+      const heading = deriveChapterHeading(slide, input.slideTexts, paragraphs[0]);
+      const quote = pickChapterQuote(timeMs, nextTimeMs, paragraphs, heading, input.take, input.transcript);
+      chapters.push({
+        index: chapters.length,
+        slide,
+        timeMs,
+        timeLabel: formatMaterialClock(timeMs),
+        heading,
+        paragraphs,
+        ...(quote ? { quote } : {}),
+      });
+    }
+    if (chapters.length > 0) return chapters;
+  }
+
+  if (input.take) {
+    const quotes = extractTapeQuotes(input.take, input.transcript);
+    if (quotes.length > 0) {
+      const maxPages = Math.max(1, pages);
+      const capped = quotes.slice(0, 12);
+      return capped.map((q, idx): DeckChapter => {
+        const slide = Math.min(maxPages, Math.max(1, Math.floor((idx * maxPages) / capped.length) + 1));
+        const timeMs = Math.max(0, Math.round(q.timeMs));
+        const heading = deriveChapterHeading(slide, input.slideTexts, q.text);
+        return {
+          index: idx,
+          slide,
+          timeMs,
+          timeLabel: q.timeLabel || formatMaterialClock(timeMs),
+          heading,
+          paragraphs: [q.text],
+          ...(q.marked ? { quote: q.text } : {}),
+        };
+      });
+    }
+  }
+
+  if (input.slideTexts && input.slideTexts.size > 0) {
+    const sortedSlides = [...input.slideTexts.entries()].sort((a, b) => a[0] - b[0]);
+    const flipTimeByPage = new Map<number, number>();
+    for (const fl of orderedFlips) {
+      if (!flipTimeByPage.has(fl.page)) flipTimeByPage.set(fl.page, Math.max(0, Math.round(fl.t)));
+    }
+    const chapters: DeckChapter[] = [];
+    for (const [rawSlide, rawText] of sortedSlides) {
+      const lines = rawText
+        .split(/\r?\n/)
+        .map((line) => line.replace(/\s+/g, " ").trim())
+        .filter((line) => line.length > 0);
+      if (lines.length === 0) continue;
+      const slide = clampDeckSlide(rawSlide, chapters.length, pages);
+      const firstLine = lines[0] ?? "";
+      const hasShortTitleLine = lines.length > 1 && firstLine.length > 0 && firstLine.length <= 64;
+      const heading = hasShortTitleLine
+        ? stripHeadingPunct(firstLine) || `Slide ${slide}`
+        : deriveChapterHeading(slide, input.slideTexts, lines.join(" "));
+      const paragraphs = hasShortTitleLine ? [lines.slice(1).join(" ")] : [lines.join(" ")];
+      const timeMs = flipTimeByPage.get(slide) ?? 0;
+      chapters.push({
+        index: chapters.length,
+        slide,
+        timeMs,
+        timeLabel: formatMaterialClock(timeMs),
+        heading,
+        paragraphs,
+      });
+    }
+    if (chapters.length > 0) return chapters;
+  }
+
+  const cleanTitle = input.title.trim();
+  const cleanAbout = (input.about ?? "").trim();
+  if (pages >= 1 || cleanTitle.length > 0 || cleanAbout.length > 0) {
+    const heading = cleanTitle || "Slide 1";
+    return [
+      {
+        index: 0,
+        slide: 1,
+        timeMs: 0,
+        timeLabel: "00:00",
+        heading,
+        paragraphs: [cleanAbout || cleanTitle || heading],
+      },
+    ];
+  }
+
+  return [];
+}
+
 interface EventMeta {
   readonly title: string;
   readonly start: number;
@@ -285,6 +763,7 @@ export function archiveMaterialsUnit(
       { to: city, by: city, type: "v02/link" },
       { to: city, by: city, type: "arc/item" },
       { to: city, by: city, type: "arc/file" },
+      { to: city, by: city, type: "arc/deck" },
       { to: city, by: city, type: "tape/take" },
     ],
     settleMs: 32,
@@ -303,6 +782,9 @@ export function archiveMaterialsUnit(
       const v02 = v02FromHeld(all, city);
       const rawItems = v02.with(Materials, parseHeld(all, Materials, city));
       const rawFiles = v02.with(FileMaterials, parseHeld(all, FileMaterials, city));
+      const rawDecks = v02.with(DeckMaterials, parseHeld(all, DeckMaterials, city));
+      const arcFlips = parseHeld(all, DeckFlips, city);
+      const arcArticles = parseHeld(all, DeckArticles, city);
       const arcMarks = parseHeld(all, Marks, city);
       const arcHidden = parseHeld(all, Hidden, city);
       const arcEdits = parseHeld(all, ArcEdits, city);
@@ -311,6 +793,13 @@ export function archiveMaterialsUnit(
       const arcConnects = parseHeld(all, ArcConnects, city);
       const realTakes = v02.with(Takes, parseHeld(all, Takes, city));
       const rawReports = parseHeld(all, LiveReports, city);
+
+      const byChrono = <T extends { readonly at: number; readonly cid: string }>(a: T, b: T): number =>
+        a.at - b.at || compareCid(a.cid, b.cid);
+      const chronoFlips = [...arcFlips].sort(byChrono);
+      const chronoArticles = [...arcArticles].sort(byChrono);
+      const chronoEdits = [...arcEdits].sort(byChrono);
+      const chronoSharers = [...arcSharers].sort(byChrono);
 
       const editByRef = new Map<string, Item<ArcEditVal>>();
       for (const ed of [...arcEdits].sort((a, b) => b.at - a.at || (a.cid < b.cid ? 1 : -1))) {
@@ -333,7 +822,9 @@ export function archiveMaterialsUnit(
       }
 
       const placedChansByTo = new Map<string, string[]>();
-      const activeConns = [...connectMap.values()].filter((c) => !c.off).sort((a, b) => b.at - a.at);
+      const activeConns = [...connectMap.values()]
+        .filter((c) => !c.off)
+        .sort((a, b) => b.at - a.at || (a.chan < b.chan ? -1 : a.chan > b.chan ? 1 : 0));
       for (const conn of activeConns) {
         const prev = placedChansByTo.get(conn.to) ?? [];
         if (!prev.includes(conn.chan)) placedChansByTo.set(conn.to, [...prev, conn.chan]);
@@ -398,16 +889,22 @@ export function archiveMaterialsUnit(
             itemRef: string,
             rawEvent?: string,
             ownTags?: readonly string[],
+            extraItemRef?: string,
           ): {
             channelRef?: string;
             channelTitle?: string;
             eventRef?: string;
+            eventTitle?: string;
             eventStart?: number;
             eventTz?: string;
+            topicRefs?: readonly string[];
+            topicTitles?: readonly string[];
             tags: readonly string[];
           } => {
             const directEvRef = rawEvent ? mergedV02.here(rawEvent) : undefined;
-            const connected = placedChansByTo.get(itemRef) ?? [];
+            const connected = extraItemRef
+              ? [...(placedChansByTo.get(itemRef) ?? []), ...(placedChansByTo.get(extraItemRef) ?? [])]
+              : (placedChansByTo.get(itemRef) ?? []);
             const connectedEventRefs = connected.filter((c) => eventByRef.has(c));
             const primaryEvRef = directEvRef && eventByRef.has(directEvRef) ? directEvRef : (connectedEventRefs[0] ?? directEvRef);
             const primaryEv = primaryEvRef ? eventByRef.get(primaryEvRef) : undefined;
@@ -418,28 +915,51 @@ export function archiveMaterialsUnit(
             ];
             const tags = cleanTagList(inheritedTagLists);
 
+            const topicRefs: string[] = [];
+            const topicTitles: string[] = [];
+            const seenTopics = new Set<string>();
+            for (const cRef of connected) {
+              if (seenTopics.has(cRef)) continue;
+              const tpTitle = topicTitleByRef.get(cRef);
+              if (tpTitle !== undefined) {
+                seenTopics.add(cRef);
+                topicRefs.push(cRef);
+                topicTitles.push(tpTitle);
+              }
+            }
+            const topicFields = topicRefs.length > 0 ? { topicRefs, topicTitles } : {};
+
             if (primaryEvRef && primaryEv) {
               return {
                 channelRef: primaryEvRef,
                 channelTitle: primaryEv.title,
                 eventRef: primaryEvRef,
+                eventTitle: primaryEv.title,
                 eventStart: primaryEv.start,
                 ...(primaryEv.tz ? { eventTz: primaryEv.tz } : {}),
+                ...topicFields,
                 tags,
               };
             }
-            for (const cRef of connected) {
-              const tpTitle = topicTitleByRef.get(cRef);
-              if (tpTitle !== undefined) {
-                return { channelRef: cRef, channelTitle: tpTitle, tags };
-              }
+            const firstTopicRef = topicRefs[0];
+            const firstTopicTitle = topicTitles[0];
+            if (firstTopicRef !== undefined && firstTopicTitle !== undefined) {
+              return {
+                channelRef: firstTopicRef,
+                channelTitle: firstTopicTitle,
+                ...topicFields,
+                tags,
+              };
             }
-            if (primaryEvRef) return { channelRef: primaryEvRef, eventRef: primaryEvRef, tags };
-            return { tags };
+            if (primaryEvRef) return { channelRef: primaryEvRef, eventRef: primaryEvRef, ...topicFields, tags };
+            return { ...topicFields, tags };
           };
 
           const archiveMaterials: ArchiveMaterialItem[] = [];
           const takesByItemId = new Map<string, Take>();
+          const takesByRef = new Map<string, Take>();
+          for (const t of realTakes) takesByRef.set(ref(t.by, t.key), t);
+          const calByRef = new Map(cal.map((ev) => [ev.ref, ev]));
           const residents = new Set(cityView.residents);
           const inOffice = new Set([...cityView.holders.curator, ...cityView.holders.coordinator]);
           const coordinators = new Set(cityView.holders.coordinator);
@@ -448,12 +968,187 @@ export function archiveMaterialsUnit(
           const itemAuthorByRef = new Map<string, string>();
           for (const it of rawItems) itemAuthorByRef.set(ref(it.by, it.key), it.by);
           for (const f of rawFiles) itemAuthorByRef.set(ref(f.by, f.key), f.by);
+          for (const d of rawDecks) itemAuthorByRef.set(ref(d.by, d.key), d.by);
           for (const rep of rawReports) itemAuthorByRef.set(ref(rep.by, liveReportArchiveKey(rep.key)), rep.by);
           for (const m of arcMarks) {
             if (m.body.to === "open") continue;
             const byAuthor = itemAuthorByRef.get(m.key) === m.by;
             const byCoord = coordinators.has(m.by) && m.body.to !== "mine";
             if (byAuthor || byCoord) hiddenRefs.add(m.key);
+          }
+
+          const foldDeckItem = (deck: Item<DeckMaterial>, source: MaterialSource): ArchiveMaterialItem => {
+            const deckRef = ref(deck.by, deck.key);
+            const itemId = source === "archive" ? `arc:${deckRef}` : `priv:${deckRef}`;
+            const rawTakeRef = deck.body.take ? mergedV02.here(deck.body.take) : "";
+            const takeRef = rawTakeRef !== "" ? rawTakeRef : undefined;
+            const matchedTake = takeRef ? takesByRef.get(takeRef) : undefined;
+            if (matchedTake) takesByItemId.set(itemId, matchedTake);
+
+            const ctxInfo = resolveContext(deckRef, deck.body.event ?? matchedTake?.body.event);
+
+            let authorizedSharer: { by?: string | undefined; who?: string | undefined } | undefined = deck.body.sharer;
+            for (const sh of chronoSharers) {
+              if (mergedV02.here(sh.key) !== deckRef && sh.key !== deckRef) continue;
+              if (deck.archived !== true && (sh.by === deck.by || coordinators.has(sh.by))) {
+                authorizedSharer = sh.body.sharer;
+              }
+            }
+            const rawSharerDid = authorizedSharer?.by?.trim();
+            const resolvedSharerDid = rawSharerDid && rawSharerDid.startsWith("did:") ? mergedV02.links.did(rawSharerDid) : undefined;
+
+            const deckEventRefs = new Set<string>();
+            if (ctxInfo.eventRef) deckEventRefs.add(ctxInfo.eventRef);
+            for (const cRef of placedChansByTo.get(deckRef) ?? []) {
+              if (calByRef.has(cRef)) deckEventRefs.add(cRef);
+            }
+            const isDeckEventHost = (who: string): boolean => {
+              for (const evRef of deckEventRefs) {
+                const ev: Happening | undefined = calByRef.get(evRef);
+                if (ev && (ev.host === who || (ev.hosts?.includes(who) ?? false))) return true;
+              }
+              return false;
+            };
+            const canEditDeck = (signerDid: string): boolean => {
+              if (!signerDid) return false;
+              if (signerDid === deck.by) return true;
+              if (resolvedSharerDid !== undefined && signerDid === resolvedSharerDid) return true;
+              if (matchedTake !== undefined && signerDid === matchedTake.by) return true;
+              if (coordinators.has(signerDid)) return true;
+              return isDeckEventHost(signerDid);
+            };
+
+            let editedTitle: string | undefined;
+            let editedAbout: string | undefined;
+            for (const ed of chronoEdits) {
+              if (mergedV02.here(ed.key) !== deckRef && ed.key !== deckRef) continue;
+              const own = ed.by === deck.by;
+              if (!own && (deck.archived === true || !coordinators.has(ed.by))) continue;
+              if (ed.body.title !== undefined && ed.body.title.trim() !== "") editedTitle = ed.body.title.trim();
+              if (own && ed.body.body !== undefined) editedAbout = ed.body.body.trim();
+            }
+
+            const pages = Math.min(Math.max(deck.body.pages, 0), 2000);
+            const slideFiles: DeckSlideFile[] = deck.body.files.map((f) => ({
+              cid: f.cid,
+              type: f.type,
+              size: f.size,
+              ...(f.name !== undefined ? { name: f.name } : {}),
+            }));
+            const totalSize = slideFiles.reduce((sum, x) => sum + x.size, 0);
+
+            const partsDurMs = matchedTake ? (matchedTake.body.parts ?? []).reduce((sum, p) => sum + p.dur, 0) : 0;
+            const durMs = matchedTake
+              ? partsDurMs > 0
+                ? partsDurMs
+                : Math.max(0, (matchedTake.body.end ?? matchedTake.body.start) - matchedTake.body.start)
+              : 0;
+            const wave = matchedTake
+              ? (matchedTake.body.parts ?? [])
+                  .map((p) => p.lv)
+                  .join("")
+                  .slice(0, 120)
+              : "";
+            const inlineQuotes = matchedTake ? extractTapeQuotes(matchedTake) : [];
+
+            let flipState: { readonly flips: readonly DeckFlipPoint[]; readonly flipEnd: number } | undefined;
+            if (matchedTake) {
+              const turns = matchedTake.body.turns ?? [];
+              const matchedTurn =
+                turns.find((tr) => tr.deck !== undefined && mergedV02.here(tr.deck) === deckRef) ??
+                (slideFiles[0] ? turns.find((tr) => tr.src !== undefined && tr.src === slideFiles[0]?.cid) : undefined) ??
+                (turns.length === 1 ? turns[0] : undefined);
+              if (matchedTurn) {
+                const fallbackEnd =
+                  matchedTurn.end ?? (durMs > 0 ? durMs : (matchedTurn.flips[matchedTurn.flips.length - 1]?.t ?? 0) + 1000);
+                flipState = cleanDeckFlips(matchedTurn.flips, pages, fallbackEnd);
+              }
+            }
+            for (const fl of chronoFlips) {
+              if (mergedV02.here(fl.key) !== deckRef) continue;
+              if (deck.archived === true || !canEditDeck(fl.by)) continue;
+              const cleaned = cleanDeckFlips(fl.body.flips, pages, fl.body.end);
+              if (cleaned) flipState = cleaned;
+            }
+
+            const articleByLang = new Map<string, DeckArticleRef>();
+            for (const art of chronoArticles) {
+              if (mergedV02.here(art.body.deck) !== deckRef) continue;
+              if (deck.archived === true) continue;
+              const lang = art.body.lang === "" ? "" : translationLang(art.body.lang.trim());
+              const allowed = canEditDeck(art.by) || (!articleByLang.has(lang) && residents.has(art.by));
+              if (allowed) {
+                articleByLang.set(lang, {
+                  lang,
+                  cid: art.body.file,
+                  size: art.body.size,
+                });
+              }
+            }
+
+            const deckMeta: DeckMaterialMeta = {
+              key: deck.key,
+              pages,
+              files: slideFiles,
+              ...(takeRef ? { takeRef } : {}),
+              ...(flipState ? { flips: flipState.flips, flipEnd: flipState.flipEnd } : {}),
+              articles: [...articleByLang.values()],
+            };
+
+            const resolvedTitle = editedTitle ?? (deck.body.title.trim() || slideFiles[0]?.name || "Illustrated Deck");
+            const about = editedAbout !== undefined ? editedAbout : (deck.body.about ?? "").trim();
+            const excerpt = about || inlineQuotes[0]?.text || resolvedTitle;
+            const auth =
+              source === "archive"
+                ? authorizedSharer?.who?.trim()
+                  ? { authorDid: deck.by, authorNameOverride: authorizedSharer.who.trim() }
+                  : resolvedSharerDid
+                    ? { authorDid: resolvedSharerDid }
+                    : { authorDid: deck.by }
+                : { authorDid: deck.by };
+            const cover = deck.body.cover;
+            const firstFile = slideFiles[0];
+
+            return {
+              id: itemId,
+              ref: deckRef,
+              source,
+              kind: "file",
+              title: resolvedTitle,
+              excerpt,
+              ...(cover?.cid
+                ? {
+                    cid: cover.cid,
+                    mime: cover.type,
+                    posterCid: cover.cid,
+                    posterMime: cover.type,
+                    width: cover.w,
+                    height: cover.h,
+                  }
+                : {}),
+              size: totalSize,
+              ...(firstFile?.cid ? { fileCid: firstFile.cid } : {}),
+              ...(firstFile?.type ? { fileMime: firstFile.type } : {}),
+              ...(durMs > 0 ? { durationMs: durMs } : {}),
+              ...auth,
+              ...ctxInfo,
+              at: deck.at,
+              ...(matchedTake
+                ? {
+                    tapeKey: matchedTake.key,
+                    ...(durMs > 0 ? { tapeDurationMs: durMs } : {}),
+                    ...(matchedTake.body.text?.file ? { tapeTextCid: matchedTake.body.text.file } : {}),
+                    ...(wave ? { tapeWave: wave } : {}),
+                    ...(inlineQuotes.length > 0 ? { inlineQuotes } : {}),
+                  }
+                : {}),
+              deck: deckMeta,
+            };
+          };
+
+          const visibleDecks = archiveDecksFromHeld(all, cityView, mergedV02);
+          for (const d of visibleDecks) {
+            archiveMaterials.push(foldDeckItem(d, "archive"));
           }
 
           const visibleFiles = archiveFilesFromHeld(all, cityView, mergedV02);
@@ -503,8 +1198,7 @@ export function archiveMaterialsUnit(
             const itemId = `arc:${takeRef}`;
             takesByItemId.set(itemId, take);
 
-            const ctxInfo = resolveContext(companionRef, take.body.event, companionItem?.body.tags);
-            const fallbackCtx = ctxInfo.channelRef ? ctxInfo : resolveContext(takeRef, take.body.event, companionItem?.body.tags);
+            const fallbackCtx = resolveContext(companionRef, take.body.event, companionItem?.body.tags, takeRef);
             const wave = (take.body.parts ?? [])
               .map((p) => p.lv)
               .join("")
@@ -530,7 +1224,6 @@ export function archiveMaterialsUnit(
             });
           }
 
-          const calByRef = new Map(cal.map((ev) => [ev.ref, ev]));
           const latestReportByEvent = new Map<string, LiveReport>();
           const sortedReports = [...rawReports].sort(
             (a, b) => b.body.archivedAt - a.body.archivedAt || b.at - a.at || compareCid(b.cid, a.cid),
@@ -628,6 +1321,15 @@ export function archiveMaterialsUnit(
             const latestOwnMark = new Map<string, string>();
             for (const m of [...arcMarks].filter((x) => x.by === me).sort((a, b) => b.at - a.at || (a.cid < b.cid ? 1 : -1))) {
               if (!latestOwnMark.has(m.key)) latestOwnMark.set(m.key, m.body.to);
+            }
+
+            for (const d of rawDecks) {
+              if (d.by !== me || d.archived === true) continue;
+              const itemRef = ref(d.by, d.key);
+              const markState = latestOwnMark.get(itemRef);
+              if (markState === "drop") continue;
+              if (!((d.body.private === true && markState !== "open") || markState === "mine")) continue;
+              ownPrivateMaterials.push(foldDeckItem(d, "private"));
             }
 
             for (const f of rawFiles) {
