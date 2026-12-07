@@ -418,7 +418,7 @@ describe("the attendance list, the venue code and the export are the hosts' alon
     expect(new Set(seen).size).toBe(seen.length);
   });
 
-  test("a cursor that is not a string, or carries a control character or a raw name, is refused by field", async () => {
+  test("a cursor that is not a string, carries a raw control character or a raw name, or spells its name another way, is refused by field", async () => {
     const { api } = await setup();
     const first = attendanceOf(snapOf(api), { key: KEY, page: { limit: 1 } }, (who) => who);
     const made = first.ok ? first.data.recent.nextCursor : undefined;
@@ -427,7 +427,8 @@ describe("the attendance list, the venue code and the export are the hosts' alon
     const forged: readonly unknown[] = [
       `${bound}.1.did:zu:a b`,
       `${bound}.1.did:zu:a\u0000`,
-      `${bound}.1.did%3Azu%3Aa%00`,
+      `${bound}.1.did%3azu%3aa`,
+      `${bound}.1.%64id%3Azu%3Aa`,
       `${bound}.1.${"x".repeat(513)}`,
       `${bound}.1.%E0%A4%A`,
       7,

@@ -12,6 +12,8 @@ const ZONES = [
   "Asia/Shanghai",
 ];
 
+const MIDNIGHT_CHANGES = ["America/Havana", "America/Santiago", "Africa/Cairo", "Asia/Beirut"];
+
 const pad = (n: number) => String(n).padStart(2, "0");
 const dayOf = (y: number, m: number, d: number) => `${y}-${pad(m)}-${pad(d)}`;
 
@@ -80,6 +82,53 @@ describe("the days a health query asks for, over generated months and time zones
             expect(wallClock(a.to, zone)).toBe(`${dayOf(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate())} 00:00:00`);
             if (i > 0) expect(a.from).toBe(asked[i - 1]?.to);
           });
+        },
+      ),
+      { numRuns: 80 },
+    );
+  });
+
+  it("names the window by its first and last local days, on 23-hour and 25-hour days and where the clock changes at midnight", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom(...ZONES, ...MIDNIGHT_CHANGES),
+        fc.integer({ min: 2000, max: 2035 }),
+        fc.integer({ min: 1, max: 12 }),
+        async (zone, year, month) => {
+          const db: ToolDb = {
+            searchMetrics: async () => [],
+            aiFindMetrics: async () => [{ code: "loinc:15074-8", name: "Blood Glucose", unit: "mmol/L", n: 2 }],
+            aiObservations: async () => [],
+            aiSearchReports: async () => [],
+            aiReadReport: async () => null,
+            aiListReports: async () => [],
+          };
+          const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+          const first = dayOf(year, month, 1);
+          const said: string[][] = [];
+          await inZone(zone, async () => {
+            const box = createToolbox(
+              db,
+              () => Date.UTC(2036, 0, 1),
+              async () => [],
+            );
+            const label = async (range: { from?: string; to?: string }) =>
+              (await box.run("query_health_indicators", JSON.stringify({ keywords: ["glucose"], ...range }))).text.split("\n")[0] ?? "";
+            for (let d = 1; d <= days; d++) {
+              const day = dayOf(year, month, d);
+              said.push([await label({ from: first, to: day }), await label({ to: day }), await label({ from: day })]);
+            }
+          });
+          expect(said).toEqual(
+            Array.from({ length: days }, (_, i) => {
+              const day = dayOf(year, month, i + 1);
+              return [
+                `Window: ${first} to ${day}, inclusive.`,
+                `Window: the first record to ${day}, inclusive.`,
+                `Window: ${day} to today, inclusive.`,
+              ];
+            }),
+          );
         },
       ),
       { numRuns: 80 },

@@ -80,14 +80,19 @@ function browserLanguages(navLanguages?: readonly string[]): string[] {
   return nav?.language ? [nav.language] : [DEFAULT_LANG];
 }
 
+function keptList(text: string | null): string[] | undefined {
+  const saved = parseJson(text);
+  return Array.isArray(saved) ? saved.filter((tag): tag is string => typeof tag === "string") : undefined;
+}
+
 /**
  * Reads the person's languages as @pol/locale's `prefs()` does: the list kept on this device (V0.2's sibian-os:langs
  * moved under pol's key once on boot, else V0.2's older "zh" or "en"), and the browser's when the list kept is empty
  * (the choice to follow it) or nothing was kept (zumind 0185).
  */
 export function readPreferredLanguages(storage: StorageLike | undefined, navLanguages?: readonly string[]): string[] {
-  const saved = parseJson(migrateOnce(storage, KEYS.langs, LEGACY_KEYS.langs));
-  if (Array.isArray(saved)) return saved.length > 0 ? saved.map((tag) => String(tag)) : browserLanguages(navLanguages);
+  const saved = keptList(migrateOnce(storage, KEYS.langs, LEGACY_KEYS.langs)) ?? keptList(readWithLegacy(storage, LEGACY_KEYS.langs));
+  if (saved) return saved.length > 0 ? saved : browserLanguages(navLanguages);
   const old = readWithLegacy(storage, LEGACY_KEYS.lang);
   if (old === "zh") return ["zh-Hans"];
   if (old === "en") return ["en"];

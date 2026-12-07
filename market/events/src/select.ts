@@ -220,8 +220,8 @@ const FILTERS: Readonly<Record<NonNullable<AttendanceQuery["filter"]>, (p: Perso
 };
 const ROW_STATUS = new Set(["checked", "going", "pending", "rejected"]);
 const METHOD: Readonly<Record<string, AttendanceRow["method"]>> = { scan: "scan", self: "self", manual: "manual", seen: "manual" };
-const CURSOR = /^([0-9a-z]{1,7})\.(-1|\d{1,16})\.([\w.!~*'()%-]{1,1536})$/;
 const WHO_MAX = 512;
+const CURSOR = new RegExp(`^([0-9a-z]{1,7})\\.(-1|\\d{1,16})\\.([\\w.!~*'()%-]{0,${WHO_MAX * 9}})$`);
 const fnv = (s: string): string => {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
@@ -272,7 +272,7 @@ function decodedWho(text: string): string | undefined {
   } catch {
     return undefined;
   }
-  return who !== "" && who.length <= WHO_MAX && !hasControls(who) && encodeURIComponent(who) === text ? who : undefined;
+  return who.length <= WHO_MAX && encodeURIComponent(who) === text ? who : undefined;
 }
 
 export function attendanceOf(snap: EventsSnap, q: AttendanceQuery, nameOf: (who: string) => string): ActionOutcome<AttendanceView> {
@@ -293,7 +293,7 @@ export function attendanceOf(snap: EventsSnap, q: AttendanceQuery, nameOf: (who:
   if (q.page?.cursor !== undefined) {
     const cursor: unknown = q.page.cursor;
     const m = typeof cursor === "string" ? CURSOR.exec(cursor) : null;
-    const who = m?.[3] ? decodedWho(m[3]) : undefined;
+    const who = m?.[3] !== undefined ? decodedWho(m[3]) : undefined;
     if (!m?.[2] || who === undefined || m[1] !== bound) return badQuery("page.cursor");
     after = { at: Number(m[2]), who };
   }
