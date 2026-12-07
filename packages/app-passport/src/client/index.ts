@@ -8,7 +8,7 @@ import type { Context } from "cordis";
 import { createElement, type ReactNode, useEffect } from "react";
 import type {} from "../index.ts";
 import type { PassportFace, PassportPage as PassportPageComponent, pass } from "./booklet.tsx";
-import { browser } from "./browser.ts";
+import type { browser as browserValue } from "./browser.ts";
 
 export const inject = ["slots", "layout", "model.passport", "passport"];
 
@@ -96,43 +96,6 @@ export async function apply(ctx: Context): Promise<void> {
     os: domain("os"),
     kernel: domain("kernel"),
   };
-  const face = (): PassportFace => ({
-    ...browser,
-    hooks: model.sources,
-    words,
-    code: model.code,
-    claim: model.claim,
-    settle: model.settle,
-    ask: model.ask,
-    take: model.take,
-    turned: model.turned,
-    giveCode: (code) => ctx.get("uiIdentity")?.giveCode(code) ?? false,
-    prepareDraft: (handle) => ctx.get("uiIdentity")?.create.prepareDraft(handle) ?? Promise.resolve(undefined),
-    makePreparedCard: (draft, handle) => ctx.get("uiIdentity")?.makePreparedCard(draft, handle) ?? Promise.resolve(undefined),
-    claimWithNewPassport: async (handle, key, nick) => {
-      const id = ctx.get("uiIdentity");
-      if (!id) throw new Error(words.passport("Passport"));
-      return id.claimWithNewPassport(handle, key, nick);
-    },
-    signInWithKey: async (account, key) => {
-      const id = ctx.get("uiIdentity");
-      if (!id) throw new Error(words.kernel("Sign In"));
-      return id.signInWithKey(account, key);
-    },
-    signInWithSheet: async (file) => {
-      const id = ctx.get("uiIdentity");
-      if (!id) throw new Error(words.kernel("Sign In"));
-      return id.signInWithSheet(file);
-    },
-    enterCity: (address) => {
-      const id = ctx.get("uiIdentity");
-      if (id) id.enter(address ?? "/");
-      else layout.go(address ?? "/", { replace: true });
-    },
-    bootedDid: () => ctx.get("uiIdentity")?.bootedDid(),
-    readCityError: (city) => model.sources.booklet.getSnapshot().pages.find((p) => p.city === city)?.error ?? "",
-  });
-
   const layout = ctx.layout;
   layout.page({
     key: KEY,
@@ -144,10 +107,51 @@ export async function apply(ctx: Context): Promise<void> {
   });
 
   let loaded: typeof PassportPageComponent | undefined;
+  let loadedBrowser: typeof browserValue | undefined;
   let widget: typeof pass | undefined;
   let loading: Promise<void> | undefined;
   let mainOpen = false;
   let offPage: (() => void) | undefined;
+
+  const face = (): PassportFace => {
+    if (!loadedBrowser) throw new Error(words.passport("Passport"));
+    return {
+      ...loadedBrowser,
+      hooks: model.sources,
+      words,
+      code: model.code,
+      claim: model.claim,
+      settle: model.settle,
+      ask: model.ask,
+      take: model.take,
+      turned: model.turned,
+      giveCode: (code) => ctx.get("uiIdentity")?.giveCode(code) ?? false,
+      prepareDraft: (handle) => ctx.get("uiIdentity")?.create.prepareDraft(handle) ?? Promise.resolve(undefined),
+      makePreparedCard: (draft, handle) => ctx.get("uiIdentity")?.makePreparedCard(draft, handle) ?? Promise.resolve(undefined),
+      claimWithNewPassport: async (handle, key, nick) => {
+        const id = ctx.get("uiIdentity");
+        if (!id) throw new Error(words.passport("Passport"));
+        return id.claimWithNewPassport(handle, key, nick);
+      },
+      signInWithKey: async (account, key) => {
+        const id = ctx.get("uiIdentity");
+        if (!id) throw new Error(words.kernel("Sign In"));
+        return id.signInWithKey(account, key);
+      },
+      signInWithSheet: async (file) => {
+        const id = ctx.get("uiIdentity");
+        if (!id) throw new Error(words.kernel("Sign In"));
+        return id.signInWithSheet(file);
+      },
+      enterCity: (address) => {
+        const id = ctx.get("uiIdentity");
+        if (id) id.enter(address ?? "/");
+        else layout.go(address ?? "/", { replace: true });
+      },
+      bootedDid: () => ctx.get("uiIdentity")?.bootedDid(),
+      readCityError: (city) => model.sources.booklet.getSnapshot().pages.find((p) => p.city === city)?.error ?? "",
+    };
+  };
 
   const onNeed = (): void => {
     void ensureLoaded();
@@ -157,25 +161,27 @@ export async function apply(ctx: Context): Promise<void> {
     if (!mainOpen || !ctx.fiber.uid) return;
     offPage?.();
     offPage = undefined;
-    offPage = loaded
-      ? ctx.slots.register(
-          {
-            name: "main",
-            key: KEY,
-            locale: "pol-passport",
-            children: { "passport.garden": { kind: "list", scope: "root" } },
-            inject: face,
-          },
-          loaded,
-        )
-      : ctx.slots.register({ name: "main", key: KEY, locale: "pol-passport", inject: () => ({ ...face(), onNeed }) }, PendingPassport);
+    offPage =
+      loaded && loadedBrowser
+        ? ctx.slots.register(
+            {
+              name: "main",
+              key: KEY,
+              locale: "pol-passport",
+              children: { "passport.garden": { kind: "list", scope: "root" } },
+              inject: face,
+            },
+            loaded,
+          )
+        : ctx.slots.register({ name: "main", key: KEY, locale: "pol-passport", inject: () => ({ onNeed }) }, PendingPassport);
   };
 
   const ensureLoaded = (): Promise<void> => {
-    if (loaded) return Promise.resolve();
-    loading ??= import("./booklet.tsx")
-      .then((mod) => {
+    if (loaded && loadedBrowser) return Promise.resolve();
+    loading ??= Promise.all([import("./booklet.tsx"), import("./browser.ts")])
+      .then(([mod, br]) => {
         loaded = mod.PassportPage;
+        loadedBrowser = br.browser;
         widget = mod.pass;
         registerPage();
       })
