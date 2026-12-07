@@ -2,7 +2,7 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { Circle } from "lucide-react";
+import { Circle, Weight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "./deps.ts";
 import type { Link, LinkCode, LinkStatus, LinkSync } from "./lib/health/cloud/link.ts";
@@ -304,4 +304,13 @@ export const ouraCloud = (deps: Deps): Cloud => ({
   icon: <Circle />,
 });
 
-export const cloudOf = (deps: Deps, sub: string): Cloud | null => (sub === "oura" ? ouraCloud(deps) : null);
+export const withingsCloud = (deps: Deps): Cloud => ({
+  name: "Withings",
+  link: deps.withings,
+  redirect: deps.withingsRedirect,
+  portal: "https://developer.withings.com/dashboard/",
+  icon: <Weight />,
+});
+
+export const cloudOf = (deps: Deps, sub: string): Cloud | null =>
+  sub === "oura" ? ouraCloud(deps) : sub === "withings" ? withingsCloud(deps) : null;

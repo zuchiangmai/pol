@@ -27,6 +27,7 @@ import { createSessionHost } from "./lib/health/sync/host.ts";
 import { createLan, type Lan } from "./lib/health/sync/lan.ts";
 import { webName } from "./lib/health/sync/names.ts";
 import { createWhoop, type Whoop } from "./lib/health/whoop/sync.ts";
+import { WITHINGS } from "./lib/health/withings/provider.ts";
 import { backendNet, v02Config } from "./lib/net.ts";
 import { publicUrl } from "./lib/site.ts";
 import { type LinkFlow, linkFlow } from "./link-flow.ts";
@@ -81,6 +82,8 @@ export interface Deps {
   whoopRedirect: string;
   oura: Link;
   ouraRedirect: string;
+  withings: Link;
+  withingsRedirect: string;
   takeQuery(): URLSearchParams;
   leave(url: string): void;
   copy(text: string): Promise<boolean>;
@@ -171,6 +174,16 @@ export function createDeps(
     net: backend,
     importRows: (userId, rows) => db.rpc.importLink({ connector: "oura", userId, rows }),
     redirect: ouraRedirect,
+    now: () => Date.now(),
+    tz: () => -new Date().getTimezoneOffset(),
+  });
+  const withingsRedirect = publicUrl("/health/withings");
+  const withings = createLink(WITHINGS, {
+    scratch,
+    box,
+    net: backend,
+    importRows: (userId, rows) => db.rpc.importLink({ connector: "withings", userId, rows }),
+    redirect: withingsRedirect,
     now: () => Date.now(),
     tz: () => -new Date().getTimezoneOffset(),
   });
@@ -350,6 +363,8 @@ export function createDeps(
     whoopRedirect,
     oura,
     ouraRedirect,
+    withings,
+    withingsRedirect,
     profile,
     sync,
     lan,

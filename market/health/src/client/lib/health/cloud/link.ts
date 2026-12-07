@@ -25,9 +25,11 @@ export interface Provider {
   againDays: number;
   gapDays: number;
   token(base: string, form: Record<string, string>): LinkRequest;
-  readToken(j: Record<string, unknown>): { access: string; refresh: string; ttl: number } | null;
+  readToken(j: Record<string, unknown>): { access: string; refresh: string; ttl: number; user?: string } | null;
+  tokenFail?(j: Record<string, unknown>): LinkCode | null;
+  unwrap?(j: Record<string, unknown>): Record<string, unknown> | "auth" | "slow" | "server";
   api(base: string, access: string, path: string, q?: URLSearchParams): LinkRequest;
-  user(get: Get): Promise<string | null>;
+  user?(get: Get): Promise<string | null>;
   pull(get: Get, span: { from: number; now: number; tz: number }, maybe: Maybe): Promise<ObsRow[]>;
 }
 
@@ -107,15 +109,17 @@ export function createLink(p: Provider, d: LinkDeps): Link {
     return res;
   };
 
-  const token = async (form: Record<string, string>): Promise<{ access: string; refresh: string; expires: number }> => {
+  const token = async (form: Record<string, string>): Promise<{ access: string; refresh: string; expires: number; user?: string }> => {
     const res = await send(p.token(d.net.base, form));
     const j = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     if ((res.status === 400 || res.status === 401) && typeof j?.error === "string")
       throw new Stop(j.error === "invalid_client" ? "client" : "reauth");
     if (res.status === 429) throw new Stop("slow");
+    const failed = res.ok && j && p.tokenFail ? p.tokenFail(j) : null;
+    if (failed) throw new Stop(failed);
     const t = res.ok && j ? p.readToken(j) : null;
     if (!t) throw new Stop("server");
-    return { access: t.access, refresh: t.refresh, expires: d.now() + t.ttl };
+    return { access: t.access, refresh: t.refresh, expires: d.now() + t.ttl, ...(t.user ? { user: t.user } : {}) };
   };
 
   const get = async (access: string, path: string, q?: URLSearchParams): Promise<Record<string, unknown> | null> => {
@@ -126,7 +130,11 @@ export function createLink(p: Provider, d: LinkDeps): Link {
     if (!res.ok) throw new Stop("server");
     const j = await res.json().catch(() => null);
     if (!j || typeof j !== "object") throw new Stop("server");
-    return j as Record<string, unknown>;
+    if (!p.unwrap) return j as Record<string, unknown>;
+    const body = p.unwrap(j as Record<string, unknown>);
+    if (body === "auth") return null;
+    if (typeof body === "string") throw new Stop(body);
+    return body;
   };
 
   let running: Promise<LinkSync> | null = null;
@@ -147,15 +155,13 @@ export function createLink(p: Provider, d: LinkDeps): Link {
     if (!force && s.lastSync && now - s.lastSync < EVERY_MS) return { ok: true, skipped: true };
     const refresh = async () => {
       try {
-        Object.assign(
-          s,
-          await token({
-            grant_type: "refresh_token",
-            refresh_token: s.refresh as string,
-            client_id: s.clientId,
-            client_secret: s.clientSecret,
-          }),
-        );
+        const t = await token({
+          grant_type: "refresh_token",
+          refresh_token: s.refresh as string,
+          client_id: s.clientId,
+          client_secret: s.clientSecret,
+        });
+        Object.assign(s, { access: t.access, refresh: t.refresh, expires: t.expires });
         await keep(s);
         fresh = true;
       } catch (e) {
@@ -249,17 +255,22 @@ export function createLink(p: Provider, d: LinkDeps): Link {
           redirect_uri: d.redirect,
           ...(s.verifier ? { code_verifier: s.verifier } : {}),
         });
-        const uid = await p.user(async (path, q2) => {
-          const j = await get(t.access, path, q2);
-          if (j === null) throw new Stop("server");
-          return j;
-        });
+        const uid =
+          t.user ??
+          (await p.user?.(async (path, q2) => {
+            const j = await get(t.access, path, q2);
+            if (j === null) throw new Stop("server");
+            return j;
+          }));
+        if (uid && !/^[0-9A-Za-z-]{1,64}$/.test(uid)) return { ok: false, code: "server" };
         if (!uid) return { ok: false, code: "server" };
         const same = s.userId === uid;
         await save({
           clientId: s.clientId,
           clientSecret: s.clientSecret,
-          ...t,
+          access: t.access,
+          refresh: t.refresh,
+          expires: t.expires,
           userId: uid,
           ...(same && s.lastSync ? { lastSync: s.lastSync } : {}),
           connectedAt: d.now(),
