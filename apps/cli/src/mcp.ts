@@ -8,7 +8,7 @@ import type { AppSchemaEntry } from "./catalog.ts";
 import { enforcePass, formatPassError, parsePass, passAllows, type ScopedPass } from "./pass.ts";
 import { createApprovalToken } from "./resume.ts";
 import { type CommandRuntime, missingAppOutcome, missingCommandOutcome, startCommandRuntime } from "./runtime.ts";
-import { parseFieldsFlag, parseMaxItemsFlag, shapeOutputData } from "./shaping.ts";
+import { containsControlChar, parseFieldsFlag, parseMaxItemsFlag, shapeOutputData } from "./shaping.ts";
 
 interface JsonRpcRequest {
   readonly jsonrpc?: unknown;
@@ -52,15 +52,93 @@ export interface McpServerOptions {
   readonly city?: string;
   readonly local?: boolean;
   readonly pass?: ScopedPass;
+  readonly apps?: readonly string[];
+  readonly compact?: boolean;
   readonly stdin?: Readable;
   readonly stdout?: Writable;
   readonly stderr?: Writable;
 }
 
-const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
-const MCP_USAGE = `Usage: pol mcp [--dir <path>] [--city <did-or-url>] [--local] [--pass <token-or-file>]
+interface DescribedToolSchema {
+  readonly name: string;
+  readonly description: string;
+  readonly effect: CommandToolJsonSchema["effect"];
+  readonly confirm: boolean;
+  readonly inputSchema: Record<string, unknown>;
+  readonly outputSchema?: Record<string, unknown>;
+}
 
-Start the stdio Model Context Protocol (MCP) server exposing all 32 Pol apps as tools.`;
+const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
+const MCP_USAGE = `Usage: pol mcp [--dir <path>] [--city <did-or-url>] [--local] [--pass <token-or-file>] [--apps <a,b,c>] [--compact]
+
+Start the stdio Model Context Protocol (MCP) server exposing Pol apps as tools.
+
+Options:
+  --apps <a,b,c>  Expose only the listed comma-separated apps
+  --compact       Expose 3 progressive meta-tools (pol.apps, pol.describe, pol.call)`;
+
+const VALUE_GLOBAL_FLAGS: ReadonlySet<string> = new Set([
+  "--dir",
+  "--city",
+  "--pass",
+  "--input",
+  "--idempotency-key",
+  "--fields",
+  "--max-items",
+]);
+
+const COMPACT_META_TOOLS: readonly McpTool[] = [
+  {
+    name: "pol.apps",
+    description: "List permitted Pol apps and command summaries, optionally filtered by keyword.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Optional keyword filter." },
+      },
+    },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+    },
+  },
+  {
+    name: "pol.describe",
+    description: "Return full JSON Schema tool definitions for a permitted app or single command.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        app: { type: "string", description: "App name." },
+        command: { type: "string", description: "Optional command name." },
+      },
+      required: ["app"],
+    },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+    },
+  },
+  {
+    name: "pol.call",
+    description: "Execute a permitted <app>.<command> tool with optional dry-run, idempotency, and output shaping.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tool: { type: "string", description: "Target <app>.<command>." },
+        arguments: { type: "object", description: "Command arguments." },
+        _dryRun: { type: "boolean", description: "Validate without mutating state." },
+        _fields: { type: "string", description: "Comma-separated output field paths." },
+        _maxItems: { type: "integer", description: "Positive cap on output array items." },
+        _idempotencyKey: { type: "string", description: "Idempotency key for safe write retries." },
+      },
+      required: ["tool"],
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+    },
+  },
+];
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -83,6 +161,121 @@ function toolResult(structuredContent: Record<string, unknown>, isError: boolean
     content: [{ type: "text", text: JSON.stringify(structuredContent) }],
     structuredContent,
     isError,
+  };
+}
+
+function forbiddenToolError(messageKey: string, nextStep: string): McpToolResult {
+  return toolResult(
+    {
+      ok: false,
+      error: {
+        code: "forbidden",
+        retryable: false,
+        messageKey,
+        nextStep,
+      },
+    },
+    true,
+  );
+}
+
+function forbiddenAppError(appName: string, cmdName: string | undefined, allowedApps: ReadonlySet<string>): McpToolResult {
+  const target = cmdName !== undefined ? `${appName}.${cmdName}` : appName;
+  const allowedList = [...allowedApps].sort().join(",");
+  return forbiddenToolError(
+    `App "${appName}" is not enabled for this MCP session (${target}).`,
+    `Choose an allowed app (${allowedList}) or restart "pol mcp" with "${appName}" included in --apps.`,
+  );
+}
+
+function parseAppsFlag(raw: string): readonly string[] {
+  if (containsControlChar(raw)) {
+    throw new Error("--apps contains invalid control characters");
+  }
+  const trimmed = raw.trim();
+  if (trimmed === "") {
+    throw new Error("--apps requires at least one app name");
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const rawPart of trimmed.split(",")) {
+    const part = rawPart.trim();
+    if (part === "") {
+      throw new Error("--apps contains an empty app name");
+    }
+    if (!seen.has(part)) {
+      seen.add(part);
+      out.push(part);
+    }
+  }
+  return out;
+}
+
+function normalizeAppsOption(apps: readonly string[] | undefined): readonly string[] | undefined {
+  if (apps === undefined) return undefined;
+  if (apps.length === 0) {
+    throw new Error("--apps requires at least one app name");
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const rawItem of apps) {
+    for (const part of parseAppsFlag(rawItem)) {
+      if (!seen.has(part)) {
+        seen.add(part);
+        out.push(part);
+      }
+    }
+  }
+  return out;
+}
+
+function extractMcpFlags(argv: readonly string[]): {
+  readonly apps?: readonly string[];
+  readonly compact: boolean;
+  readonly remaining: readonly string[];
+} {
+  let apps: readonly string[] | undefined;
+  let compact = false;
+  const remaining: string[] = [];
+
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i] ?? "";
+    if (token === "--") {
+      remaining.push("--", ...argv.slice(i + 1));
+      break;
+    }
+    if (VALUE_GLOBAL_FLAGS.has(token)) {
+      remaining.push(token);
+      if (i + 1 < argv.length) {
+        remaining.push(argv[i + 1] ?? "");
+        i += 1;
+      }
+      continue;
+    }
+    if (token === "--compact") {
+      compact = true;
+      continue;
+    }
+    if (token === "--apps") {
+      const next = argv[i + 1];
+      if (next === undefined) {
+        throw new Error("--apps requires a value");
+      }
+      i += 1;
+      apps = parseAppsFlag(next);
+      continue;
+    }
+    if (token.startsWith("--apps=")) {
+      apps = parseAppsFlag(token.slice("--apps=".length));
+      continue;
+    }
+    remaining.push(token);
+  }
+
+  return {
+    ...(apps !== undefined ? { apps } : {}),
+    compact,
+    remaining,
   };
 }
 
@@ -140,7 +333,12 @@ function splitToolName(toolName: string, fallbackApp: string): { readonly appNam
   return { appName: fallbackApp, cmdName: toolName };
 }
 
-function filterEntryForPass(entry: AppSchemaEntry, pass: ScopedPass | undefined): AppSchemaEntry | undefined {
+function filterEntryForScope(
+  entry: AppSchemaEntry,
+  pass: ScopedPass | undefined,
+  allowedApps: ReadonlySet<string> | undefined,
+): AppSchemaEntry | undefined {
+  if (allowedApps !== undefined && !allowedApps.has(entry.app)) return undefined;
   if (!pass) return entry;
   const commands: Record<string, CommandDescriptor> = {};
   for (const [cmdName, desc] of Object.entries(entry.commands)) {
@@ -160,12 +358,16 @@ function filterEntryForPass(entry: AppSchemaEntry, pass: ScopedPass | undefined)
   };
 }
 
-async function scopedSchemas(runtime: CommandRuntime, pass: ScopedPass | undefined): Promise<readonly AppSchemaEntry[]> {
+async function scopedSchemas(
+  runtime: CommandRuntime,
+  pass: ScopedPass | undefined,
+  allowedApps: ReadonlySet<string> | undefined,
+): Promise<readonly AppSchemaEntry[]> {
   const all = await runtime.schemas();
-  if (!pass) return all;
+  if (!pass && allowedApps === undefined) return all;
   const filtered: AppSchemaEntry[] = [];
   for (const entry of all) {
-    const next = filterEntryForPass(entry, pass);
+    const next = filterEntryForScope(entry, pass, allowedApps);
     if (next) filtered.push(next);
   }
   return filtered;
@@ -211,9 +413,26 @@ function augmentInputSchema(inputSchema: Record<string, unknown>, effect: Comman
   };
 }
 
-async function listMcpTools(runtime: CommandRuntime, pass: ScopedPass | undefined): Promise<McpTool[]> {
+function describeToolSchema(tool: CommandToolJsonSchema): DescribedToolSchema {
+  return {
+    name: tool.name,
+    description: tool.description,
+    effect: tool.effect,
+    confirm: Boolean(tool.confirm),
+    inputSchema: augmentInputSchema(tool.inputSchema, tool.effect),
+    ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {}),
+  };
+}
+
+async function listMcpTools(
+  runtime: CommandRuntime,
+  pass: ScopedPass | undefined,
+  allowedApps: ReadonlySet<string> | undefined,
+  compact: boolean,
+): Promise<readonly McpTool[]> {
+  if (compact) return COMPACT_META_TOOLS;
   const tools: McpTool[] = [];
-  for (const entry of await scopedSchemas(runtime, pass)) {
+  for (const entry of await scopedSchemas(runtime, pass, allowedApps)) {
     for (const tool of entry.tools) {
       tools.push({
         name: tool.name,
@@ -229,8 +448,12 @@ async function listMcpTools(runtime: CommandRuntime, pass: ScopedPass | undefine
   return tools;
 }
 
-async function listMcpResources(runtime: CommandRuntime, pass: ScopedPass | undefined): Promise<readonly McpResource[]> {
-  const entries = await scopedSchemas(runtime, pass);
+async function listMcpResources(
+  runtime: CommandRuntime,
+  pass: ScopedPass | undefined,
+  allowedApps: ReadonlySet<string> | undefined,
+): Promise<readonly McpResource[]> {
+  const entries = await scopedSchemas(runtime, pass, allowedApps);
   return [
     {
       uri: "pol://apps",
@@ -251,13 +474,14 @@ async function readMcpResource(
   runtime: CommandRuntime,
   params: unknown,
   pass: ScopedPass | undefined,
+  allowedApps: ReadonlySet<string> | undefined,
 ): Promise<{ readonly ok: true; readonly result: Record<string, unknown> } | { readonly ok: false; readonly message: string }> {
   const rec = isObject(params) ? params : {};
   const uri = typeof rec.uri === "string" ? rec.uri.trim() : "";
   if (uri === "") {
     return { ok: false, message: "Unknown resource URI" };
   }
-  const entries = await scopedSchemas(runtime, pass);
+  const entries = await scopedSchemas(runtime, pass, allowedApps);
   if (uri === "pol://apps") {
     const payload = {
       apps: entries.map((entry) => ({
@@ -423,7 +647,232 @@ function parseMetaArgs(
   };
 }
 
-async function handleToolCall(runtime: CommandRuntime, params: unknown, pass: ScopedPass | undefined): Promise<McpToolResult> {
+async function checkPassActive(runtime: CommandRuntime, pass: ScopedPass | undefined): Promise<McpToolResult | undefined> {
+  if (!pass) return undefined;
+  const probe = await enforcePass(pass, "__probe__", "__probe__", undefined, { store: runtime.app.ctx.get("store") });
+  if (!probe.ok && !probe.error.messageKey.startsWith("Pass does not allow ")) {
+    return toolResult(outcomeToRecord(probe), true);
+  }
+  return undefined;
+}
+
+async function handlePolApps(
+  runtime: CommandRuntime,
+  parsedArgs: Record<string, unknown>,
+  pass: ScopedPass | undefined,
+  allowedApps: ReadonlySet<string> | undefined,
+): Promise<McpToolResult> {
+  if (parsedArgs.query !== undefined && typeof parsedArgs.query !== "string") {
+    return invalidToolError("query", "query must be a string.", "Pass a string keyword filter or omit query.");
+  }
+  const inactive = await checkPassActive(runtime, pass);
+  if (inactive) return inactive;
+
+  const needle = typeof parsedArgs.query === "string" ? parsedArgs.query.trim().toLowerCase() : "";
+  const entries = await scopedSchemas(runtime, pass, allowedApps);
+  const apps: {
+    readonly app: string;
+    readonly group: AppSchemaEntry["group"];
+    readonly title: string;
+    readonly summary: string;
+    readonly commands: readonly {
+      readonly name: string;
+      readonly effect: CommandDescriptor["effect"];
+      readonly confirm?: true;
+      readonly doc: string;
+    }[];
+  }[] = [];
+
+  for (const entry of entries) {
+    const commands = Object.entries(entry.commands).map(([name, desc]) => ({
+      name,
+      effect: desc.effect,
+      ...(desc.confirm ? { confirm: true as const } : {}),
+      doc: desc.doc,
+    }));
+    const matches =
+      needle === "" ||
+      entry.app.toLowerCase().includes(needle) ||
+      entry.title.toLowerCase().includes(needle) ||
+      entry.summary.toLowerCase().includes(needle) ||
+      commands.some(
+        (cmd) =>
+          cmd.name.toLowerCase().includes(needle) ||
+          `${entry.app}.${cmd.name}`.toLowerCase().includes(needle) ||
+          cmd.doc.toLowerCase().includes(needle),
+      );
+    if (matches) {
+      apps.push({
+        app: entry.app,
+        group: entry.group,
+        title: entry.title,
+        summary: entry.summary,
+        commands,
+      });
+    }
+  }
+
+  return toolResult(
+    {
+      ok: true,
+      data: {
+        totalApps: apps.length,
+        apps,
+      },
+    },
+    false,
+  );
+}
+
+async function handlePolDescribe(
+  runtime: CommandRuntime,
+  parsedArgs: Record<string, unknown>,
+  pass: ScopedPass | undefined,
+  allowedApps: ReadonlySet<string> | undefined,
+): Promise<McpToolResult> {
+  if (typeof parsedArgs.app !== "string" || parsedArgs.app.trim() === "") {
+    return invalidToolError("app", "app must be a non-empty string.", "Pass an app name from pol.apps.");
+  }
+  if (parsedArgs.command !== undefined && (typeof parsedArgs.command !== "string" || parsedArgs.command.trim() === "")) {
+    return invalidToolError(
+      "command",
+      "command must be a non-empty string when provided.",
+      "Pass a command name or omit command to describe the entire app.",
+    );
+  }
+  const inactive = await checkPassActive(runtime, pass);
+  if (inactive) return inactive;
+
+  const rawApp = parsedArgs.app.trim();
+  const rawCommand = typeof parsedArgs.command === "string" ? parsedArgs.command.trim() : undefined;
+  let appName = rawApp;
+  let cmdName = rawCommand;
+  if (cmdName === undefined) {
+    const dot = rawApp.indexOf(".");
+    if (dot >= 0) {
+      appName = rawApp.slice(0, dot).trim();
+      cmdName = rawApp.slice(dot + 1).trim();
+      if (appName === "" || cmdName === "") {
+        return invalidToolError("app", `Invalid app target "${rawApp}".`, 'Pass "<app>" or "<app>.<command>".');
+      }
+    }
+  } else if (cmdName.startsWith(`${appName}.`)) {
+    const stripped = cmdName.slice(appName.length + 1).trim();
+    if (stripped === "") {
+      return invalidToolError("command", `Invalid command "${rawCommand}".`, "Pass a valid command name.");
+    }
+    cmdName = stripped;
+  }
+
+  const allSchemas = await runtime.schemas();
+  const entry = allSchemas.find((item) => item.app === appName);
+  if (!entry) {
+    return toolResult(outcomeToRecord(missingAppOutcome(appName)), true);
+  }
+  if (allowedApps !== undefined && !allowedApps.has(appName)) {
+    return forbiddenAppError(appName, cmdName, allowedApps);
+  }
+
+  if (cmdName !== undefined) {
+    const desc = entry.commands[cmdName];
+    const tool = entry.tools.find((item) => splitToolName(item.name, entry.app).cmdName === cmdName);
+    if (!desc || !tool) {
+      return toolResult(outcomeToRecord(missingCommandOutcome(appName, cmdName)), true);
+    }
+    if (pass && !passAllows(pass, appName, cmdName, desc.effect)) {
+      return forbiddenToolError(
+        `Pass does not allow ${appName}.${cmdName}.`,
+        `Request a cap/grant pass that includes "${appName}.${cmdName}" or "${appName}.*", or run without --pass as the account owner.`,
+      );
+    }
+    return toolResult(
+      {
+        ok: true,
+        data: {
+          app: entry.app,
+          group: entry.group,
+          title: entry.title,
+          summary: entry.summary,
+          command: cmdName,
+          tools: [describeToolSchema(tool)],
+        },
+      },
+      false,
+    );
+  }
+
+  const permittedTools = entry.tools.filter((tool) => {
+    const split = splitToolName(tool.name, entry.app);
+    return !pass || passAllows(pass, split.appName, split.cmdName, tool.effect);
+  });
+  if (pass && permittedTools.length === 0) {
+    return forbiddenToolError(
+      `Pass does not allow any commands in "${appName}".`,
+      `Request a cap/grant pass that includes "${appName}.*", or run without --pass as the account owner.`,
+    );
+  }
+  return toolResult(
+    {
+      ok: true,
+      data: {
+        app: entry.app,
+        group: entry.group,
+        title: entry.title,
+        summary: entry.summary,
+        tools: permittedTools.map(describeToolSchema),
+      },
+    },
+    false,
+  );
+}
+
+async function handlePolCall(
+  runtime: CommandRuntime,
+  parsedArgs: Record<string, unknown>,
+  pass: ScopedPass | undefined,
+  allowedApps: ReadonlySet<string> | undefined,
+): Promise<McpToolResult> {
+  if (typeof parsedArgs.tool !== "string" || parsedArgs.tool.trim() === "") {
+    return invalidToolError(
+      "tool",
+      'tool must be a non-empty "<app>.<command>" string.',
+      "Call pol.apps and pol.describe to inspect available tool names.",
+    );
+  }
+  const targetTool = parsedArgs.tool.trim();
+  if (targetTool === "pol.call") {
+    return invalidToolError("tool", 'pol.call cannot invoke "pol.call" recursively.', 'Pass a target "<app>.<command>" tool name.');
+  }
+  if (parsedArgs.arguments !== undefined && !isObject(parsedArgs.arguments)) {
+    return invalidToolError(
+      "arguments",
+      "arguments must be a JSON object when provided.",
+      "Pass an object matching the target command inputSchema.",
+    );
+  }
+  const mergedArgs: Record<string, unknown> = isObject(parsedArgs.arguments) ? { ...parsedArgs.arguments } : {};
+  for (const key of ["_dryRun", "_fields", "_maxItems"] as const) {
+    if (Object.hasOwn(parsedArgs, key) && parsedArgs[key] !== undefined && !Object.hasOwn(mergedArgs, key)) {
+      mergedArgs[key] = parsedArgs[key];
+    }
+  }
+  if (
+    Object.hasOwn(parsedArgs, "_idempotencyKey") &&
+    parsedArgs._idempotencyKey !== undefined &&
+    !Object.hasOwn(mergedArgs, "_idempotencyKey") &&
+    !Object.hasOwn(mergedArgs, "idempotencyKey")
+  ) {
+    mergedArgs._idempotencyKey = parsedArgs._idempotencyKey;
+  }
+  return handleToolCall(runtime, { name: targetTool, arguments: mergedArgs }, pass, allowedApps);
+}
+
+async function handleToolCall(
+  runtime: CommandRuntime,
+  params: unknown,
+  pass: ScopedPass | undefined,
+  allowedApps: ReadonlySet<string> | undefined,
+): Promise<McpToolResult> {
   const rec = isObject(params) ? params : {};
   const rawName = typeof rec.name === "string" ? rec.name.trim() : "";
   const dot = rawName.indexOf(".");
@@ -438,6 +887,17 @@ async function handleToolCall(runtime: CommandRuntime, params: unknown, pass: Sc
   const cmdName = rawName.slice(dot + 1);
   const rawArgs = rec.arguments;
   const parsedArgs = isObject(rawArgs) ? rawArgs : {};
+
+  if (appName === "pol") {
+    if (cmdName === "apps") return handlePolApps(runtime, parsedArgs, pass, allowedApps);
+    if (cmdName === "describe") return handlePolDescribe(runtime, parsedArgs, pass, allowedApps);
+    if (cmdName === "call") return handlePolCall(runtime, parsedArgs, pass, allowedApps);
+    return toolResult(outcomeToRecord(missingCommandOutcome("pol", cmdName)), true);
+  }
+
+  if (allowedApps !== undefined && !allowedApps.has(appName)) {
+    return forbiddenAppError(appName, cmdName, allowedApps);
+  }
 
   const cmds = await runtime.commandsOf(appName);
   if (!cmds) {
@@ -543,6 +1003,17 @@ async function handleToolCall(runtime: CommandRuntime, params: unknown, pass: Sc
 export async function runMcpServer(options: McpServerOptions = {}): Promise<number> {
   const stdin = options.stdin ?? process.stdin;
   const stdout = options.stdout ?? process.stdout;
+  const stderr = options.stderr ?? process.stderr;
+  const compact = options.compact === true;
+
+  let normalizedApps: readonly string[] | undefined;
+  try {
+    normalizedApps = normalizeAppsOption(options.apps);
+  } catch (err) {
+    stderr.write(`pol mcp: ${err instanceof Error ? err.message : String(err)}\n`);
+    return 2;
+  }
+
   const runtime = await startCommandRuntime({
     profile: "mcp",
     ...(options.dir !== undefined ? { dir: options.dir } : {}),
@@ -551,105 +1022,123 @@ export async function runMcpServer(options: McpServerOptions = {}): Promise<numb
     confirmPolicy: "deny",
   });
 
-  const handleRequest = async (req: JsonRpcRequest): Promise<void> => {
-    const hasId = req.id !== undefined;
-    const id = req.id ?? null;
-    if (req.jsonrpc !== "2.0" || typeof req.method !== "string") {
-      if (hasId) writeJsonRpc(stdout, rpcErr(id, -32600, "Invalid Request"));
-      return;
-    }
-    if (req.method === "notifications/initialized" || req.method.startsWith("notifications/")) {
-      return;
-    }
-    if (req.method === "initialize") {
-      const params = isObject(req.params) ? req.params : {};
-      const protocolVersion =
-        typeof params.protocolVersion === "string" && params.protocolVersion !== "" ? params.protocolVersion : DEFAULT_PROTOCOL_VERSION;
-      writeJsonRpc(
-        stdout,
-        rpcOk(id, {
-          protocolVersion,
-          capabilities: { tools: {}, resources: {} },
-          serverInfo: { name: "pol", version: pkg.version },
-        }),
-      );
-      return;
-    }
-    if (req.method === "ping") {
-      writeJsonRpc(stdout, rpcOk(id, {}));
-      return;
-    }
-    if (req.method === "tools/list") {
-      writeJsonRpc(stdout, rpcOk(id, { tools: await listMcpTools(runtime, options.pass) }));
-      return;
-    }
-    if (req.method === "tools/call") {
-      const result = await handleToolCall(runtime, req.params, options.pass);
-      writeJsonRpc(stdout, rpcOk(id, result));
-      return;
-    }
-    if (req.method === "resources/list") {
-      if (hasId) writeJsonRpc(stdout, rpcOk(id, { resources: await listMcpResources(runtime, options.pass) }));
-      return;
-    }
-    if (req.method === "resources/read") {
-      const readRes = await readMcpResource(runtime, req.params, options.pass);
-      if (hasId) {
-        writeJsonRpc(stdout, readRes.ok ? rpcOk(id, readRes.result) : rpcErr(id, -32602, readRes.message));
+  let stop: (() => void) | undefined;
+  try {
+    let allowedApps: ReadonlySet<string> | undefined;
+    if (normalizedApps !== undefined) {
+      const allSchemas = await runtime.schemas();
+      const knownApps = new Set(allSchemas.map((entry) => entry.app));
+      const unknownApps = normalizedApps.filter((appName) => !knownApps.has(appName));
+      if (unknownApps.length > 0) {
+        const available = [...knownApps].sort().join(", ");
+        stderr.write(
+          `pol mcp: unknown app${unknownApps.length > 1 ? "s" : ""} in --apps: ${unknownApps.map((name) => `"${name}"`).join(", ")}. Available apps: ${available}.\n`,
+        );
+        return 2;
       }
-      return;
+      allowedApps = new Set(normalizedApps);
     }
-    if (hasId) {
-      writeJsonRpc(stdout, rpcErr(id, -32601, `Method not found: ${req.method}`));
-    }
-  };
 
-  let chain: Promise<void> = Promise.resolve();
-  const rl = createInterface({ input: stdin, crlfDelay: Number.POSITIVE_INFINITY });
+    const handleRequest = async (req: JsonRpcRequest): Promise<void> => {
+      const hasId = req.id !== undefined;
+      const id = req.id ?? null;
+      if (req.jsonrpc !== "2.0" || typeof req.method !== "string") {
+        if (hasId) writeJsonRpc(stdout, rpcErr(id, -32600, "Invalid Request"));
+        return;
+      }
+      if (req.method === "notifications/initialized" || req.method.startsWith("notifications/")) {
+        return;
+      }
+      if (req.method === "initialize") {
+        const params = isObject(req.params) ? req.params : {};
+        const protocolVersion =
+          typeof params.protocolVersion === "string" && params.protocolVersion !== "" ? params.protocolVersion : DEFAULT_PROTOCOL_VERSION;
+        writeJsonRpc(
+          stdout,
+          rpcOk(id, {
+            protocolVersion,
+            capabilities: { tools: {}, resources: {} },
+            serverInfo: { name: "pol", version: pkg.version },
+          }),
+        );
+        return;
+      }
+      if (req.method === "ping") {
+        writeJsonRpc(stdout, rpcOk(id, {}));
+        return;
+      }
+      if (req.method === "tools/list") {
+        writeJsonRpc(stdout, rpcOk(id, { tools: await listMcpTools(runtime, options.pass, allowedApps, compact) }));
+        return;
+      }
+      if (req.method === "tools/call") {
+        const result = await handleToolCall(runtime, req.params, options.pass, allowedApps);
+        writeJsonRpc(stdout, rpcOk(id, result));
+        return;
+      }
+      if (req.method === "resources/list") {
+        if (hasId) writeJsonRpc(stdout, rpcOk(id, { resources: await listMcpResources(runtime, options.pass, allowedApps) }));
+        return;
+      }
+      if (req.method === "resources/read") {
+        const readRes = await readMcpResource(runtime, req.params, options.pass, allowedApps);
+        if (hasId) {
+          writeJsonRpc(stdout, readRes.ok ? rpcOk(id, readRes.result) : rpcErr(id, -32602, readRes.message));
+        }
+        return;
+      }
+      if (hasId) {
+        writeJsonRpc(stdout, rpcErr(id, -32601, `Method not found: ${req.method}`));
+      }
+    };
 
-  const done = new Promise<void>((resolve) => {
-    rl.on("line", (line) => {
-      const trimmed = line.trim();
-      if (trimmed === "") return;
-      chain = chain.then(async () => {
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(trimmed);
-        } catch {
-          writeJsonRpc(stdout, rpcErr(null, -32700, "Parse error"));
-          return;
-        }
-        if (!isObject(parsed)) {
-          writeJsonRpc(stdout, rpcErr(null, -32600, "Invalid Request"));
-          return;
-        }
-        try {
-          await handleRequest(parsed as JsonRpcRequest);
-        } catch (err) {
-          const reqId = (parsed as JsonRpcRequest).id;
-          if (reqId !== undefined) {
-            writeJsonRpc(stdout, rpcErr(reqId, -32603, err instanceof Error ? err.message : "Internal error"));
+    let chain: Promise<void> = Promise.resolve();
+    const rl = createInterface({ input: stdin, crlfDelay: Number.POSITIVE_INFINITY });
+
+    const done = new Promise<void>((resolve) => {
+      rl.on("line", (line) => {
+        const trimmed = line.trim();
+        if (trimmed === "") return;
+        chain = chain.then(async () => {
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(trimmed);
+          } catch {
+            writeJsonRpc(stdout, rpcErr(null, -32700, "Parse error"));
+            return;
           }
-        }
+          if (!isObject(parsed)) {
+            writeJsonRpc(stdout, rpcErr(null, -32600, "Invalid Request"));
+            return;
+          }
+          try {
+            await handleRequest(parsed as JsonRpcRequest);
+          } catch (err) {
+            const reqId = (parsed as JsonRpcRequest).id;
+            if (reqId !== undefined) {
+              writeJsonRpc(stdout, rpcErr(reqId, -32603, err instanceof Error ? err.message : "Internal error"));
+            }
+          }
+        });
+      });
+      rl.once("close", () => {
+        void chain.finally(() => resolve());
       });
     });
-    rl.once("close", () => {
-      void chain.finally(() => resolve());
-    });
-  });
 
-  const stop = (): void => {
-    rl.close();
-  };
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
+    stop = (): void => {
+      rl.close();
+    };
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
 
-  try {
     await done;
     return 0;
   } finally {
-    process.off("SIGINT", stop);
-    process.off("SIGTERM", stop);
+    if (stop) {
+      process.off("SIGINT", stop);
+      process.off("SIGTERM", stop);
+    }
     await runtime.dispose();
   }
 }
@@ -660,9 +1149,11 @@ export async function runMcpCli(
 ): Promise<number> {
   const stdout = streams?.stdout ?? process.stdout;
   const stderr = streams?.stderr ?? process.stderr;
+  let mcpFlags: ReturnType<typeof extractMcpFlags>;
   let flags: ReturnType<typeof extractGlobalFlags>;
   try {
-    flags = extractGlobalFlags(argv);
+    mcpFlags = extractMcpFlags(argv);
+    flags = extractGlobalFlags(mcpFlags.remaining);
   } catch (err) {
     stderr.write(`pol mcp: ${err instanceof Error ? err.message : String(err)}\n`);
     return 2;
@@ -689,6 +1180,8 @@ export async function runMcpCli(
     ...(flags.city !== undefined ? { city: flags.city } : {}),
     local: flags.local,
     ...(pass !== undefined ? { pass } : {}),
+    ...(mcpFlags.apps !== undefined ? { apps: mcpFlags.apps } : {}),
+    ...(mcpFlags.compact ? { compact: true } : {}),
     ...(streams?.stdin ? { stdin: streams.stdin } : {}),
     ...(streams?.stdout ? { stdout: streams.stdout } : {}),
     ...(streams?.stderr ? { stderr: streams.stderr } : {}),
