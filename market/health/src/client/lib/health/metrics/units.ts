@@ -60,6 +60,8 @@ export const ABSOLUTE_TEMPERATURE: ReadonlySet<string> = new Set([
   "x:wrist_temperature",
   "x:reproductive_basal_body_temperature",
   "x:daily_sleep_skin_temperature",
+  "x:room_temperature",
+  "x:bed_temperature",
 ]);
 
 type Linear = readonly [factor: number, offset: number];

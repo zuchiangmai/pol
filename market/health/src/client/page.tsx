@@ -98,9 +98,10 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
       useApple: p.useApple,
       useLan: p.useLan,
       useChat: p.useChat,
+      useRooms: p.useRooms,
       switcher,
     }),
-    [p.useDb, p.useInbox, p.useScan, p.useTake, p.useApple, p.useLan, p.useChat, switcher],
+    [p.useDb, p.useInbox, p.useScan, p.useTake, p.useApple, p.useLan, p.useChat, p.useRooms, switcher],
   );
   const retry = () => {
     if (tried) location.reload();

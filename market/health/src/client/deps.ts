@@ -36,6 +36,7 @@ import { type LinkFlow, linkFlow } from "./link-flow.ts";
 import { createLinkLog, type Listed } from "./link-log.ts";
 import { createProfile, type ProfileStore } from "./profile.ts";
 import { type ReportTerms, reportTerms } from "./report-terms.ts";
+import { createRoomSelf, type RoomSelf } from "./room-flow.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
 import { spaceScratch } from "./scratch.ts";
 import { createSecaSelf, type SecaSelf } from "./seca-self-flow.ts";
@@ -64,6 +65,7 @@ export interface Deps {
   seca: SecaSelf;
   fd: FdSelf;
   bike: BikeSelf;
+  room: RoomSelf;
   bikeLive(device: string, on: LiveHandlers): () => void;
   canRegister: boolean;
   receiving: boolean;
@@ -220,6 +222,7 @@ export function createDeps(
       await seca.forget();
       await fd.forget();
       await bike.forget();
+      await room.forget();
     },
     stamp: () => sync.stamp(),
   });
@@ -283,6 +286,15 @@ export function createDeps(
     me: async () => (await account.get(false))?.id ?? "",
     now: () => Date.now(),
   });
+  const room = createRoomSelf({
+    scratch: own,
+    box,
+    keys,
+    net: backend,
+    importRoom: (a) => db.rpc.importRoom(a),
+    now: () => Date.now(),
+    tz: (at) => -new Date(at).getTimezoneOffset(),
+  });
   let held: File | null = null;
   const nav = typeof navigator === "undefined" ? undefined : navigator;
   const standalone =
@@ -343,11 +355,13 @@ export function createDeps(
       for (const k of ["registered", "seca-idp", "seca-ticket"]) await own.set(k, undefined);
       await seca.forget();
       await fd.forget();
+      await room.forget();
     },
     inbox,
     seca,
     fd,
     bike,
+    room,
     bikeLive: (device, on) => openLive(backend, device, on),
     canRegister: backend.base !== "",
     receiving: backend.base !== "" && (v02Config()?.labKeys?.length ?? 0) > 0,

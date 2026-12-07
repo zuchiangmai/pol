@@ -112,6 +112,7 @@ const UNITS: Record<string, string> = {
   "[ft_i]/s": "ft/s",
   "[gal_us]": "gal",
   "[foz_us]": "fl oz",
+  "ug/m3": "µg/m³",
   "meq/L": "mEq/L",
   "1": "",
   "/uL": "/µL",

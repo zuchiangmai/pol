@@ -13,7 +13,7 @@ const DAY = 86_400_000;
 const TZ_PAD = 14 * HOUR;
 
 const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
-const localDay = (ms: number, tz: number): string => isoDay(ms + tz * MIN);
+export const localDay = (ms: number, tz: number): string => isoDay(ms + tz * MIN);
 const dayStart = (day: string): number => Date.parse(`${day}T00:00:00Z`);
 
 const NOT_CENSORED = "(detail IS NULL OR NOT json_valid(detail) OR json_extract(detail, '$.comparator') IS NULL)";
@@ -105,11 +105,20 @@ function rebuildIntervals(db: Db, s: Scope): void {
 }
 
 function rebuildLevel(db: Db, s: Scope, now: number): void {
-  db.exec("DELETE FROM daily WHERE metric_id = ? AND source_id = ?", [s.metricId, s.sourceId]);
+  const where = `metric_id = ? AND source_id = ? AND (value IS NULL OR typeof(value) IN ('integer', 'real')) AND ${NOT_CENSORED}`;
+  const before = (t: number): number | null => {
+    const r = db.all<{ start_ms: number }>(
+      `SELECT start_ms FROM v_observation WHERE ${where} AND start_ms < ? ORDER BY start_ms DESC LIMIT 1`,
+      [s.metricId, s.sourceId, t],
+    )[0];
+    return r ? Number(r.start_ms) : null;
+  };
+  const lo = isoDay((before(s.from) ?? s.from) - TZ_PAD - DAY);
+  const base = before(dayStart(lo) - TZ_PAD + 1) ?? Number.MIN_SAFE_INTEGER;
+  db.exec("DELETE FROM daily WHERE metric_id = ? AND source_id = ? AND day >= ?", [s.metricId, s.sourceId, lo]);
   const rows = db.all<{ start_ms: number; tz_min: number; value: number | null }>(
-    `SELECT start_ms, tz_min, value FROM v_observation
-      WHERE metric_id = ? AND source_id = ? AND (value IS NULL OR typeof(value) IN ('integer', 'real')) AND ${NOT_CENSORED} ORDER BY start_ms`,
-    [s.metricId, s.sourceId],
+    `SELECT start_ms, tz_min, value FROM v_observation WHERE ${where} AND start_ms >= ? ORDER BY start_ms`,
+    [s.metricId, s.sourceId, base],
   );
   const days = new Map<string, { sum: number; ms: number; n: number; min: number; max: number }>();
   for (let i = 0; i < rows.length; i++) {
@@ -124,6 +133,10 @@ function rebuildLevel(db: Db, s: Scope, now: number): void {
       const next = (Math.floor((cur + tz * MIN) / DAY) + 1) * DAY - tz * MIN;
       const end = Math.min(t1, next);
       const day = localDay(cur, tz);
+      if (day < lo) {
+        cur = end;
+        continue;
+      }
       const d = days.get(day) ?? { sum: 0, ms: 0, n: 0, min: v, max: v };
       d.sum += (v * (end - cur)) / 1000;
       d.ms += end - cur;

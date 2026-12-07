@@ -7,7 +7,7 @@ import { TimePicker } from "@pol/ui-kit/time-picker";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { NOTE_MAX } from "../model.ts";
 import type { Kit } from "./face.ts";
-import { checkout, dayKey, openFor, usedDevices } from "./lib/board.ts";
+import { checkout, DESK_ROOMS, dayKey, openFor, usedDevices } from "./lib/board.ts";
 import type { Who } from "./lib/desk.ts";
 import { Group, Header, Note, Row } from "./parts.tsx";
 import { labelOf } from "./text.ts";
@@ -86,7 +86,7 @@ export function CustomerScreen({ k, qr, who }: { readonly k: Kit; readonly qr: s
               );
             })
           )}
-          {b?.rooms.map((r) => {
+          {(DESK_ROOMS ? (b?.rooms ?? []) : []).map((r) => {
             const mine = seen("room", r.id);
             return (
               <Row key={r.id} name={r.name} meta={r.open ? (mine ? t("You’re checked in") : t("Already occupied")) : undefined} tone="busy">

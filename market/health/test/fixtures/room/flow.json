@@ -1,0 +1,587 @@
+{
+  "note": "A full check-in, pull, leave and expiry sequence (ZF-41). Run the steps in order on one empty database; `at` is the backend clock (ms). `as` is gw (POST /h/1/gw/room/readings), dev (GET /h/1/dev/<id>) or an account name (POST /h/1/room, typ health-room; body is the JWS payload without aud, at, jti). Stay ids are random; here they are written stay1_…, stay2_… (padded to 22 characters) and should be substituted in order of appearance. First drafted by running the backend, checked by hand case by case, maintained by hand since; change it when the protocol changes.",
+  "gateway": {
+    "id": "zuzaluhub",
+    "kind": "room"
+  },
+  "rooms": [
+    {
+      "id": "e1-east",
+      "name": "E1 East",
+      "gateway": "zuzaluhub",
+      "tz": "Asia/Bangkok",
+      "beds": {
+        "left": [
+          "zh/sensor.e1_east_left_bed_temperature"
+        ],
+        "right": [
+          "zh/sensor.e1_east_right_bed_temperature"
+        ]
+      }
+    },
+    {
+      "id": "e2-west",
+      "name": "E2 West",
+      "gateway": "zuzaluhub",
+      "tz": "Asia/Bangkok"
+    }
+  ],
+  "steps": [
+    {
+      "name": "Scan page: a room is kind room; one with bed sides carries sides",
+      "at": 1796688000000,
+      "as": "dev",
+      "id": "e1-east",
+      "status": 200,
+      "reply": {
+        "kind": "room",
+        "name": "E1 East",
+        "tz": "Asia/Bangkok",
+        "sides": [
+          "left",
+          "right"
+        ]
+      }
+    },
+    {
+      "name": "A room without bed sides has no sides",
+      "at": 1796688000000,
+      "as": "dev",
+      "id": "e2-west",
+      "status": 200,
+      "reply": {
+        "kind": "room",
+        "name": "E2 West",
+        "tz": "Asia/Bangkok"
+      }
+    },
+    {
+      "name": "Readings before check-in: 8 h before (too early, not returned), 6 h and 3 h before (pre-values)",
+      "at": 1796687940000,
+      "as": "gw",
+      "body": {
+        "v": 1,
+        "boot": "Qm9vdElkMTIzNDU2Nzg5MA",
+        "batch": "YmF0Y2gtMDAwMDAwMDAwMQ",
+        "ha": "zh",
+        "win": {
+          "from": 1796687850000,
+          "to": 1796687910000
+        },
+        "skew": 0,
+        "corr": 0,
+        "obs": [
+          {
+            "room": "e1-east",
+            "s": "zh/sensor.e1_east_airgradient_temperature",
+            "code": "x:room_temperature",
+            "t": 1796659200000,
+            "v": 23,
+            "u": "Cel"
+          },
+          {
+            "room": "e1-east",
+            "s": "zh/sensor.e1_east_airgradient_temperature",
+            "code": "x:room_temperature",
+            "t": 1796666400000,
+            "v": 23.5,
+            "u": "Cel"
+          },
+          {
+            "room": "e1-east",
+            "s": "zh/sensor.e1_east_airgradient_humidity",
+            "code": "x:room_humidity",
+            "t": 1796677200000,
+            "v": 58,
+            "u": "%"
+          }
+        ]
+      },
+      "status": 200,
+      "reply": {
+        "inserted": 3,
+        "dup": 0,
+        "conflict": 0,
+        "rejected": []
+      }
+    },
+    {
+      "name": "alice checks in to e1-east",
+      "at": 1796688000000,
+      "as": "alice",
+      "body": {
+        "op": "in",
+        "room": "e1-east"
+      },
+      "status": 200,
+      "reply": {
+        "stay": "stay1_________________",
+        "room": "e1-east",
+        "name": "E1 East",
+        "from": 1796688000000,
+        "until": 1799280000000
+      }
+    },
+    {
+      "name": "alice scans the same room again: returned as is, not renewed",
+      "at": 1796688060000,
+      "as": "alice",
+      "body": {
+        "op": "in",
+        "room": "e1-east"
+      },
+      "status": 200,
+      "reply": {
+        "stay": "stay1_________________",
+        "room": "e1-east",
+        "name": "E1 East",
+        "from": 1796688000000,
+        "until": 1799280000000
+      }
+    },
+    {
+      "name": "alice asks for the current stay",
+      "at": 1796688060000,
+      "as": "alice",
+      "body": {
+        "op": "now"
+      },
+      "status": 200,
+      "reply": {
+        "stay": "stay1_________________",
+        "room": "e1-east",
+        "name": "E1 East",
+        "from": 1796688000000,
+        "until": 1799280000000,
+        "seen": 1796687940000,
+        "win_to": 1796687910000
+      }
+    },
+    {
+      "name": "Readings after check-in: room temperature and both bed sides",
+      "at": 1796688120000,
+      "as": "gw",
+      "body": {
+        "v": 1,
+        "boot": "Qm9vdElkMTIzNDU2Nzg5MA",
+        "batch": "YmF0Y2gtMDAwMDAwMDAwMQ",
+        "ha": "zh",
+        "win": {
+          "from": 1796688030000,
+          "to": 1796688090000
+        },
+        "skew": 0,
+        "corr": 0,
+        "obs": [
+          {
+            "room": "e1-east",
+            "s": "zh/sensor.e1_east_airgradient_temperature",
+            "code": "x:room_temperature",
+            "t": 1796688030000,
+            "v": 24,
+            "u": "Cel"
+          },
+          {
+            "room": "e1-east",
+            "s": "zh/sensor.e1_east_left_bed_temperature",
+            "code": "x:bed_temperature",
+            "t": 1796688030000,
+            "v": 31,
+            "u": "Cel"
+          },
+          {
+            "room": "e1-east",
+            "s": "zh/sensor.e1_east_right_bed_temperature",
+            "code": "x:bed_temperature",
+            "t": 1796688030000,
+            "v": 30,
+            "u": "Cel"
+          }
+        ]
+      },
+      "status": 200,
+      "reply": {
+        "inserted": 3,
+        "dup": 0,
+        "conflict": 0,
+        "rejected": []
+      }
+    },
+    {
+      "name": "alice's first pull: pre-values (pre) plus points after check-in; side tagged from beds",
+      "at": 1796688120000,
+      "as": "alice",
+      "body": {
+        "op": "data",
+        "stay": "stay1_________________",
+        "after": 0
+      },
+      "status": 200,
+      "reply": {
+        "points": [
+          {
+            "seq": 2,
+            "code": "x:room_temperature",
+            "s": "zh/sensor.e1_east_airgradient_temperature",
+            "t": 1796666400000,
+            "v": 23.5,
+            "u": "Cel",
+            "pre": true
+          },
+          {
+            "seq": 3,
+            "code": "x:room_humidity",
+            "s": "zh/sensor.e1_east_airgradient_humidity",
+            "t": 1796677200000,
+            "v": 58,
+            "u": "%",
+            "pre": true
+          },
+          {
+            "seq": 4,
+            "code": "x:room_temperature",
+            "s": "zh/sensor.e1_east_airgradient_temperature",
+            "t": 1796688030000,
+            "v": 24,
+            "u": "Cel"
+          },
+          {
+            "seq": 5,
+            "code": "x:bed_temperature",
+            "s": "zh/sensor.e1_east_left_bed_temperature",
+            "t": 1796688030000,
+            "v": 31,
+            "u": "Cel",
+            "side": "left"
+          },
+          {
+            "seq": 6,
+            "code": "x:bed_temperature",
+            "s": "zh/sensor.e1_east_right_bed_temperature",
+            "t": 1796688030000,
+            "v": 30,
+            "u": "Cel",
+            "side": "right"
+          }
+        ],
+        "next": 6,
+        "more": false,
+        "seen": 1796688120000,
+        "win_to": 1796688090000,
+        "kept_from": 1796662800000
+      }
+    },
+    {
+      "name": "No new points: next is not below after",
+      "at": 1796688180000,
+      "as": "alice",
+      "body": {
+        "op": "data",
+        "stay": "stay1_________________",
+        "after": 6
+      },
+      "status": 200,
+      "reply": {
+        "points": [],
+        "next": 6,
+        "more": false,
+        "seen": 1796688120000,
+        "win_to": 1796688090000,
+        "kept_from": 1796662800000
+      }
+    },
+    {
+      "name": "A row 1 h before check-in is backfilled (new seq, old t)",
+      "at": 1796688240000,
+      "as": "gw",
+      "body": {
+        "v": 1,
+        "boot": "Qm9vdElkMTIzNDU2Nzg5MA",
+        "batch": "YmF0Y2gtMDAwMDAwMDAwMQ",
+        "ha": "zh",
+        "win": {
+          "from": 1796688150000,
+          "to": 1796688210000
+        },
+        "skew": 0,
+        "corr": 0,
+        "obs": [
+          {
+            "room": "e1-east",
+            "s": "zh/sensor.e1_east_airgradient_humidity",
+            "code": "x:room_humidity",
+            "t": 1796684400000,
+            "v": 59,
+            "u": "%"
+          }
+        ]
+      },
+      "status": 200,
+      "reply": {
+        "inserted": 1,
+        "dup": 0,
+        "conflict": 0,
+        "rejected": []
+      }
+    },
+    {
+      "name": "The backfilled pre row arrives on the next page",
+      "at": 1796688240000,
+      "as": "alice",
+      "body": {
+        "op": "data",
+        "stay": "stay1_________________",
+        "after": 6
+      },
+      "status": 200,
+      "reply": {
+        "points": [
+          {
+            "seq": 7,
+            "code": "x:room_humidity",
+            "s": "zh/sensor.e1_east_airgradient_humidity",
+            "t": 1796684400000,
+            "v": 59,
+            "u": "%",
+            "pre": true
+          }
+        ],
+        "next": 7,
+        "more": false,
+        "seen": 1796688240000,
+        "win_to": 1796688210000,
+        "kept_from": 1796662800000
+      }
+    },
+    {
+      "name": "bob also checks in to e1-east (several people per room)",
+      "at": 1796688300000,
+      "as": "bob",
+      "body": {
+        "op": "in",
+        "room": "e1-east"
+      },
+      "status": 200,
+      "reply": {
+        "stay": "stay2_________________",
+        "room": "e1-east",
+        "name": "E1 East",
+        "from": 1796688300000,
+        "until": 1799280300000
+      }
+    },
+    {
+      "name": "alice moves to e2-west: the e1-east stay ends as moved",
+      "at": 1796688600000,
+      "as": "alice",
+      "body": {
+        "op": "in",
+        "room": "e2-west"
+      },
+      "status": 200,
+      "reply": {
+        "stay": "stay3_________________",
+        "room": "e2-west",
+        "name": "E2 West",
+        "from": 1796688600000,
+        "until": 1799280600000,
+        "ended": {
+          "stay": "stay1_________________",
+          "room": "e1-east",
+          "name": "E1 East",
+          "reason": "moved",
+          "to": 1796688600000
+        }
+      }
+    },
+    {
+      "name": "alice asks for the current stay: in e2-west, plus the one that just ended",
+      "at": 1796688660000,
+      "as": "alice",
+      "body": {
+        "op": "now"
+      },
+      "status": 200,
+      "reply": {
+        "stay": "stay3_________________",
+        "room": "e2-west",
+        "name": "E2 West",
+        "from": 1796688600000,
+        "until": 1799280600000,
+        "seen": 1796688240000,
+        "win_to": 1796688210000,
+        "ended": {
+          "stay": "stay1_________________",
+          "room": "e1-east",
+          "name": "E1 East",
+          "reason": "moved",
+          "to": 1796688600000
+        }
+      }
+    },
+    {
+      "name": "Readings that arrive after alice left e1-east (t after she left)",
+      "at": 1796688720000,
+      "as": "gw",
+      "body": {
+        "v": 1,
+        "boot": "Qm9vdElkMTIzNDU2Nzg5MA",
+        "batch": "YmF0Y2gtMDAwMDAwMDAwMQ",
+        "ha": "zh",
+        "win": {
+          "from": 1796688630000,
+          "to": 1796688690000
+        },
+        "skew": 0,
+        "corr": 0,
+        "obs": [
+          {
+            "room": "e1-east",
+            "s": "zh/sensor.e1_east_airgradient_temperature",
+            "code": "x:room_temperature",
+            "t": 1796688660000,
+            "v": 24.2,
+            "u": "Cel"
+          }
+        ]
+      },
+      "status": 200,
+      "reply": {
+        "inserted": 1,
+        "dup": 0,
+        "conflict": 0,
+        "rejected": []
+      }
+    },
+    {
+      "name": "alice pulls the ended stay1: carries ended; points after leaving are not returned, next still advances",
+      "at": 1796688720000,
+      "as": "alice",
+      "body": {
+        "op": "data",
+        "stay": "stay1_________________",
+        "after": 7
+      },
+      "status": 200,
+      "reply": {
+        "points": [],
+        "next": 8,
+        "more": false,
+        "seen": 1796688720000,
+        "win_to": 1796688690000,
+        "kept_from": 1796662800000,
+        "ended": {
+          "reason": "moved",
+          "to": 1796688600000
+        }
+      }
+    },
+    {
+      "name": "bob pulls someone else's stay: gone",
+      "at": 1796688720000,
+      "as": "bob",
+      "body": {
+        "op": "data",
+        "stay": "stay1_________________",
+        "after": 0
+      },
+      "status": 410,
+      "reply": {
+        "err": "gone"
+      }
+    },
+    {
+      "name": "alice leaves e2-west",
+      "at": 1796689200000,
+      "as": "alice",
+      "body": {
+        "op": "out",
+        "stay": "stay3_________________"
+      },
+      "status": 200,
+      "reply": {
+        "stay": "stay3_________________",
+        "to": 1796689200000
+      }
+    },
+    {
+      "name": "alice leaves again: returns the original end time",
+      "at": 1796689260000,
+      "as": "alice",
+      "body": {
+        "op": "out",
+        "stay": "stay3_________________"
+      },
+      "status": 200,
+      "reply": {
+        "stay": "stay3_________________",
+        "to": 1796689200000
+      }
+    },
+    {
+      "name": "alice asks for the current stay: not staying, carries the latest ended one",
+      "at": 1796689320000,
+      "as": "alice",
+      "body": {
+        "op": "now"
+      },
+      "status": 200,
+      "reply": {
+        "stay": null,
+        "ended": {
+          "stay": "stay3_________________",
+          "room": "e2-west",
+          "name": "E2 West",
+          "reason": "left",
+          "to": 1796689200000
+        }
+      }
+    },
+    {
+      "name": "bob after 30 days: expired",
+      "at": 1799280360000,
+      "as": "bob",
+      "body": {
+        "op": "now"
+      },
+      "status": 200,
+      "reply": {
+        "stay": null,
+        "ended": {
+          "stay": "stay2_________________",
+          "room": "e1-east",
+          "name": "E1 East",
+          "reason": "expired",
+          "to": 1799280300000
+        }
+      }
+    },
+    {
+      "name": "More than 30 days after the stay ended: gone",
+      "at": 1799280660000,
+      "as": "alice",
+      "body": {
+        "op": "data",
+        "stay": "stay1_________________",
+        "after": 0
+      },
+      "status": 410,
+      "reply": {
+        "err": "gone"
+      }
+    },
+    {
+      "name": "Room does not exist: gone",
+      "at": 1799280660000,
+      "as": "alice",
+      "body": {
+        "op": "in",
+        "room": "no-such-room"
+      },
+      "status": 410,
+      "reply": {
+        "err": "gone"
+      }
+    }
+  ]
+}

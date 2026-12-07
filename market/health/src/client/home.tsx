@@ -163,7 +163,7 @@ function Source({ r, nameOf }: { r: LatestRow; nameOf: (id: string) => string })
       ) : kind === "room" ? (
         <>
           <span className="h-tag">{t("Sleep Room")}</span>
-          {r.externalId} · {day(when(r))}
+          {r.sourceName || r.externalId} · {day(when(r))}
         </>
       ) : r.connector === "ocr" ? (
         <>
@@ -207,6 +207,7 @@ interface HomeProps {
   open?(r: LatestRow): void;
   apple?: ReactNode;
   keepStart?: boolean;
+  room?: ReactNode;
 }
 
 function Start({ go, apple, upload }: { go(path: string): void; apple?: ReactNode; upload?(file: File): void }) {
@@ -313,6 +314,7 @@ export function Home(p: HomeProps) {
           </>
         }
       />
+      {view === "ready" ? p.room : null}
       {view === "ready" && p.rows && p.first ? (
         <Banner
           tone="info"

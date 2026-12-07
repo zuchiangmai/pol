@@ -14,6 +14,7 @@ import { backupName, makeBackup, passwordProblem, restoreBackup } from "./export
 import { LinkRecordsRow } from "./link-records.tsx";
 import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
 import { AboutRow } from "./personal.tsx";
+import { RoomRow } from "./room-self.tsx";
 import { scanDevice } from "./self-device.tsx";
 import { SyncRow } from "./sync-page.tsx";
 import { VERSION } from "./version.ts";
@@ -410,6 +411,7 @@ export function More({
         {t("Data Sources")}
       </h2>
       <ul className="h-rows" aria-labelledby="h-more-src">
+        <RoomRow deps={deps} />
         <li>
           <RowButton
             icon={<History />}

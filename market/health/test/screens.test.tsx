@@ -109,6 +109,7 @@ async function app(sub: string, seed?: (deps: Deps) => Promise<void>, fetch?: ty
     useApple: hookOf(deps.apple.getSnapshot()),
     useLan: hookOf(deps.lan.live()),
     useChat: hookOf<ChatRun | null>(null),
+    useRooms: hookOf(0),
   } as unknown as Live;
   const html = await draw(
     <LiveCtx.Provider value={live}>
@@ -293,6 +294,7 @@ test("the report the self-service page opens shows the measurement it has just t
     useApple: hookOf(deps.apple.getSnapshot()),
     useLan: hookOf(deps.lan.live()),
     useChat: hookOf<ChatRun | null>(null),
+    useRooms: hookOf(0),
   } as unknown as Live;
   const sub = cell("s/seca-mbca-01");
   deps.shell.go = (to: string) => sub.set(to.replace(/^health\//, ""));

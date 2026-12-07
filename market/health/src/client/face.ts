@@ -25,6 +25,7 @@ export interface HealthFace {
     readonly apple: Source<AppleState>;
     readonly lan: Source<LanLive>;
     readonly chat: Source<ChatRun | null>;
+    readonly rooms: Source<number>;
   };
   rewire(): void;
   take(): void;
@@ -33,6 +34,6 @@ export interface HealthFace {
 
 export type HealthProps = MainProps<HealthFace, "health">;
 
-export type Live = Pick<HealthProps, "useDb" | "useInbox" | "useScan" | "useTake" | "useApple" | "useLan" | "useChat"> & {
+export type Live = Pick<HealthProps, "useDb" | "useInbox" | "useScan" | "useTake" | "useApple" | "useLan" | "useChat" | "useRooms"> & {
   readonly switcher?: ReactNode;
 };

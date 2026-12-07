@@ -1,0 +1,370 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { createHandlers } from "../src/client/db/handlers.ts";
+import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
+import type { Failure } from "../src/client/lib/health/proto/request.ts";
+import { createRoomSelf, type RoomDeps } from "../src/client/room-flow.ts";
+import { freshDb } from "./sqlite.ts";
+
+interface Step {
+  name: string;
+  at: number;
+  as: string;
+  id?: string;
+  body?: Record<string, unknown>;
+  status: number;
+  reply: Record<string, unknown>;
+}
+const FLOW = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "room", "flow.json"), "utf8")) as { steps: Step[] };
+const STAY1 = "stay1_________________";
+const STAY3 = "stay3_________________";
+
+function world(who: string) {
+  const db = freshDb();
+  seedMetrics(db);
+  const steps = FLOW.steps.filter((s) => s.as === who);
+  const dev = new Map(FLOW.steps.filter((s) => s.as === "dev").map((s) => [s.id, s]));
+  let clock = FLOW.steps[0]?.at ?? 0;
+  const h = createHandlers(db, { now: () => clock });
+  const store = new Map<string, unknown>();
+  const sent: Record<string, unknown>[] = [];
+  const deps: RoomDeps = {
+    scratch: {
+      get: async (k) => store.get(k),
+      set: async (k, v) => store.set(k, v),
+    },
+    box: { seal: async (v) => JSON.stringify(v), open: async (b) => JSON.parse(String(b)) },
+    keys: {
+      registeredPk: async () => "pk",
+      async post<T>(path: string, type: string, body: Record<string, unknown>) {
+        expect([path, type]).toEqual(["/h/1/room", "health/room"]);
+        const step = steps.shift();
+        if (!step) throw new Error(`no step left for ${JSON.stringify(body)}`);
+        expect(body, step.name).toEqual(step.body);
+        clock = step.at;
+        sent.push(body);
+        if (step.status !== 200) return { ok: false, code: step.reply.err, status: step.status } as Failure;
+        return { ok: true as const, body: step.reply as T };
+      },
+    },
+    net: {
+      base: "https://h.test",
+      fetch: async (url) => {
+        const step = dev.get(String(url).split("/").pop());
+        return new Response(JSON.stringify(step?.reply ?? { err: "gone" }), { status: step?.status ?? 410 });
+      },
+    },
+    importRoom: async (a) => h.importRoom(a),
+    now: () => clock,
+    tz: () => 0,
+  };
+  return { db, h, room: createRoomSelf(deps), steps, sent };
+}
+
+const values = (db: ReturnType<typeof world>["db"], code: string) =>
+  db.all<{ external_id: string; start_ms: number; value: number | null; detail: string | null }>(
+    `SELECT s.external_id, o.start_ms, o.value, o.detail FROM observation o JOIN source s ON s.id = o.source_id JOIN metric m ON m.id = o.metric_id
+      WHERE m.code = ? ORDER BY s.external_id, o.start_ms`,
+    [code],
+  );
+
+describe("room flow against the backend's vectors", () => {
+  it("plays alice's stay from check-in to leaving and stores what she is owed", async () => {
+    const { db, room, steps } = world("alice");
+    const east = await room.place("e1-east");
+    const west = await room.place("e2-west");
+    expect(east).toEqual({ ok: true, place: { name: "E1 East", tz: "Asia/Bangkok", sides: ["left", "right"] } });
+    expect(west).toEqual({ ok: true, place: { name: "E2 West", tz: "Asia/Bangkok", sides: [] } });
+    if (!east.ok || !west.ok) return;
+
+    expect(await room.checkIn("e1-east", east.place)).toMatchObject({ ok: true, again: false, stay: { stay: STAY1, from: 1796688000000 } });
+    expect(await room.checkIn("e1-east", east.place)).toMatchObject({ ok: true, again: true });
+    expect(await room.refresh()).toEqual({ ok: true, current: STAY1 });
+
+    expect(await room.pull(STAY1)).toEqual({ ok: true, written: 5, finished: false, more: false });
+    const from = 1796688000000;
+    const tz = 420;
+    expect(values(db, "x:room_temperature").map((r) => [r.start_ms, r.value])).toEqual([
+      [from, 23.5],
+      [1796688030000, 24],
+    ]);
+    expect(JSON.parse(values(db, "x:room_temperature")[0]?.detail ?? "{}")).toEqual({
+      s: "zh/sensor.e1_east_airgradient_temperature",
+      pre: true,
+    });
+    expect(values(db, "x:bed_temperature").map((r) => [r.external_id, r.value])).toEqual([
+      ["e1-east/left", 31],
+      ["e1-east/right", 30],
+    ]);
+    expect(db.all<{ tz_min: number }>("SELECT DISTINCT tz_min FROM observation")).toEqual([{ tz_min: tz }]);
+
+    expect(await room.pull(STAY1)).toEqual({ ok: true, written: 0, finished: false, more: false });
+    expect(await room.pull(STAY1)).toEqual({ ok: true, written: 1, finished: false, more: false });
+    expect(values(db, "x:room_humidity").map((r) => [r.start_ms, r.value])).toEqual([[from, 59]]);
+
+    expect(await room.checkIn("e2-west", west.place)).toMatchObject({ ok: true, stay: { stay: STAY3 } });
+    expect(await room.refresh()).toEqual({ ok: true, current: STAY3 });
+    const moved = (await room.stays()).find((s) => s.stay === STAY1);
+    expect(moved).toMatchObject({ reason: "moved", to: 1796688600000, finished: false });
+
+    expect(await room.pull(STAY1)).toEqual({ ok: true, written: 0, finished: false, more: false });
+    expect(values(db, "x:room_temperature").at(-1)).toMatchObject({ start_ms: 1796688600000, value: null });
+    expect(
+      values(db, "x:bed_temperature")
+        .filter((r) => r.value === null)
+        .map((r) => r.external_id),
+    ).toEqual(["e1-east/left", "e1-east/right"]);
+    expect((await room.stays()).find((s) => s.stay === STAY1)).toMatchObject({
+      finished: false,
+      settle: 1796688720000,
+      doneTo: 1796688600000,
+      gap: null,
+    });
+
+    expect(await room.leave(STAY3)).toEqual({ ok: true });
+    expect(await room.leave(STAY3)).toEqual({ ok: true });
+    expect(await room.refresh()).toEqual({ ok: true, current: null });
+    expect((await room.stays()).find((s) => s.stay === STAY3)).toMatchObject({ reason: "left", to: 1796689200000 });
+
+    expect(steps.map((s) => s.name)).toHaveLength(2);
+    steps.shift();
+    expect(await room.checkIn("no-such-room")).toEqual({ ok: false, code: "gone", status: 410 });
+  });
+
+  it("learns a stay from another device, fetching the room's time zone", async () => {
+    const { room, steps } = world("alice");
+    steps.splice(0, 2);
+    expect(await room.refresh()).toEqual({ ok: true, current: STAY1 });
+    expect((await room.stays())[0]).toMatchObject({ stay: STAY1, tz: "Asia/Bangkok", sides: ["left", "right"], winTo: 1796687910000 });
+  });
+
+  it("forgets every stay, so a pull already under way can't write into the next account", async () => {
+    const { room, steps, db } = world("alice");
+    const east = await room.place("e1-east");
+    if (!east.ok) return;
+    await room.checkIn("e1-east", east.place);
+    steps.splice(0, 2);
+    const pull = room.pull(STAY1);
+    await room.forget();
+    expect(await pull).toEqual({ ok: false, code: "none" });
+    expect(await room.stays()).toEqual([]);
+    expect(db.all("SELECT 1 FROM observation")).toEqual([]);
+  });
+});
+
+function scripted(replies: Record<string, unknown>[], start = 1796688000000, o: { registered?: boolean; hang?: boolean } = {}) {
+  const db = freshDb();
+  seedMetrics(db);
+  let clock = start;
+  const h = createHandlers(db, { now: () => clock });
+  const store = new Map<string, unknown>();
+  const sent: Record<string, unknown>[] = [];
+  const room = createRoomSelf({
+    scratch: { get: async (k) => store.get(k), set: async (k, v) => store.set(k, v) },
+    box: { seal: async (v) => JSON.stringify(v), open: async (b) => JSON.parse(String(b)) },
+    keys: {
+      registeredPk: async () => (o.registered === false ? null : "pk"),
+      async post<T>(_path: string, _type: string, body: Record<string, unknown>) {
+        sent.push(body);
+        if (o.hang && body.op === "data") return new Promise<never>(() => {});
+        const r = replies.shift();
+        if (!r) throw new Error("no reply left");
+        return typeof r.err === "string" ? ({ ok: false, code: r.err } as Failure) : { ok: true as const, body: r as T };
+      },
+    },
+    net: { base: "https://h.test", fetch: async () => new Response("{}") },
+    importRoom: async (a) => h.importRoom(a),
+    now: () => clock,
+    tz: () => 0,
+  });
+  return { db, h, room, sent, at: (t: number) => (clock = t) };
+}
+const S1 = "AAAAAAAAAAAAAAAAAAAAAQ";
+const IN = { stay: S1, room: "e1-east", name: "E1 East", from: 1796688000000, until: 1796688000000 + 30 * 86_400_000 };
+const PLACE = { name: "E1 East", tz: "UTC", sides: [] };
+const page = (o: Record<string, unknown>) => ({ points: [], next: 0, more: false, seen: 0, win_to: 0, kept_from: 0, ...o });
+
+describe("room flow", () => {
+  it("marks a gap once readings the server has already dropped were never pulled", async () => {
+    const { room } = scripted([IN, page({ next: 3, win_to: IN.from + 3_600_000, kept_from: IN.from + 86_400_000 })]);
+    await room.checkIn("e1-east", PLACE);
+    await room.pull(S1);
+    expect((await room.stays())[0]).toMatchObject({ gap: [IN.from, IN.from + 86_400_000], gapShown: false, doneTo: IN.from + 3_600_000 });
+    await room.ack(S1, "gap");
+    expect((await room.stays())[0]?.gapShown).toBe(true);
+  });
+
+  it("keeps paging while the server has more, and stops after twenty pages", async () => {
+    const pages = Array.from({ length: 25 }, (_, i) => page({ next: i + 1, more: true }));
+    const { room, sent } = scripted([IN, ...pages]);
+    await room.checkIn("e1-east", PLACE);
+    expect(await room.pull(S1)).toEqual({ ok: true, written: 0, finished: false, more: true });
+    expect(sent.slice(1).map((b) => b.after)).toEqual(Array.from({ length: 20 }, (_, i) => i));
+  });
+
+  it("runs one pull per stay at a time", async () => {
+    const { room, sent } = scripted([IN, page({ next: 1 })]);
+    await room.checkIn("e1-east", PLACE);
+    const [a, b] = await Promise.all([room.pull(S1), room.pull(S1)]);
+    expect(a).toEqual(b);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("forgets a stay the server no longer knows, ending its readings without an expiry or gap notice", async () => {
+    const { room, db, at } = scripted([
+      IN,
+      page({
+        next: 1,
+        win_to: IN.from + 60_000,
+        points: [{ seq: 1, code: "x:room_co2", s: "zh/sensor.co2", t: IN.from + 1000, v: 600, u: "[ppm]" }],
+      }),
+      { err: "gone" },
+    ]);
+    await room.checkIn("e1-east", PLACE);
+    await room.pull(S1);
+    at(IN.from + 7_200_000);
+    expect(await room.pull(S1)).toEqual({ ok: false, code: "gone" });
+    expect(await room.stays()).toEqual([]);
+    expect(db.all<{ value: number | null }>("SELECT value FROM observation ORDER BY start_ms")).toEqual([{ value: 600 }, { value: null }]);
+  });
+
+  it("does not let a value from before check-in replace a reading taken at check-in", async () => {
+    const { room, db } = scripted([
+      IN,
+      page({ next: 1, points: [{ seq: 1, code: "x:room_co2", s: "zh/sensor.co2", t: IN.from, v: 700, u: "[ppm]" }] }),
+      page({ next: 2, points: [{ seq: 2, code: "x:room_co2", s: "zh/sensor.co2", t: IN.from - 1000, v: 400, u: "[ppm]", pre: true }] }),
+    ]);
+    await room.checkIn("e1-east", PLACE);
+    await room.pull(S1);
+    await room.pull(S1);
+    expect(db.all<{ value: number }>("SELECT value FROM observation")).toEqual([{ value: 700 }]);
+  });
+
+  it("drops a stay thirty days after it ended, closing it first if it never finished", async () => {
+    const { room, at } = scripted([IN, { stay: null }]);
+    await room.checkIn("e1-east", PLACE);
+    at(IN.until + 31 * 86_400_000);
+    expect(await room.sync()).toEqual({ ok: true, written: 0 });
+    expect(await room.stays()).toEqual([]);
+  });
+
+  it("drops a reading from before check-in that the server didn't mark as one", async () => {
+    const { room, db } = scripted([
+      IN,
+      page({ next: 1, points: [{ seq: 1, code: "x:room_co2", s: "zh/sensor.co2", t: IN.from - 1000, v: 900, u: "[ppm]" }] }),
+    ]);
+    await room.checkIn("e1-east", PLACE);
+    expect(await room.pull(S1)).toMatchObject({ ok: true, written: 0 });
+    expect(db.all("SELECT 1 FROM observation")).toEqual([]);
+  });
+
+  it("writes nothing from a page that comes back after this device forgot its stays", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const db = freshDb();
+    seedMetrics(db);
+    const h = createHandlers(db, { now: () => IN.from });
+    const store = new Map<string, unknown>();
+    const replies: Record<string, unknown>[] = [
+      IN,
+      page({ next: 1, points: [{ seq: 1, code: "x:room_co2", s: "zh/sensor.co2", t: IN.from + 1000, v: 600, u: "[ppm]" }] }),
+    ];
+    const room = createRoomSelf({
+      scratch: { get: async (k) => store.get(k), set: async (k, v) => store.set(k, v) },
+      box: { seal: async (v) => JSON.stringify(v), open: async (b) => JSON.parse(String(b)) },
+      keys: {
+        registeredPk: async () => "pk",
+        async post<T>(_path: string, _type: string, body: Record<string, unknown>) {
+          if (body.op === "data") await gate;
+          return { ok: true as const, body: replies.shift() as T };
+        },
+      },
+      net: { base: "", fetch: async () => new Response("{}") },
+      importRoom: async (a) => h.importRoom(a),
+      now: () => IN.from,
+      tz: () => 0,
+    });
+    await room.checkIn("e1-east", PLACE);
+    const pull = room.pull(S1);
+    await new Promise((r) => setTimeout(r, 0));
+    await room.forget();
+    release();
+    expect(await pull).toEqual({ ok: false, code: "none" });
+    expect(db.all("SELECT 1 FROM observation")).toEqual([]);
+  });
+
+  it("pulls an ended stay once more a day after it looked complete, then stops for good", async () => {
+    const OUT = IN.from + 3_600_000;
+    const { room, sent, at } = scripted([
+      IN,
+      page({ next: 1, win_to: OUT + 60_000, ended: { reason: "left", to: OUT } }),
+      page({
+        next: 2,
+        win_to: OUT + 86_400_000,
+        ended: { reason: "left", to: OUT },
+        points: [{ seq: 2, code: "x:room_co2", s: "zh/sensor.co2", t: OUT - 1000, v: 650, u: "[ppm]" }],
+      }),
+    ]);
+    await room.checkIn("e1-east", PLACE);
+    at(OUT + 120_000);
+    expect(await room.pull(S1)).toEqual({ ok: true, written: 0, finished: false, more: false });
+    at(OUT + 3_600_000);
+    expect(await room.pull(S1)).toEqual({ ok: true, written: 0, finished: false, more: false });
+    expect(sent).toHaveLength(2);
+    at(OUT + 120_000 + 86_400_000);
+    expect(await room.pull(S1)).toEqual({ ok: true, written: 1, finished: true, more: false });
+    expect(await room.pull(S1)).toEqual({ ok: true, written: 0, finished: true, more: false });
+    expect(sent).toHaveLength(3);
+  });
+
+  it("asks the server nothing until this device has an account, so opening the app never makes one", async () => {
+    const { room, sent } = scripted([], 1796688000000, { registered: false });
+    expect(await room.sync()).toEqual({ ok: true, written: 0 });
+    expect(sent).toEqual([]);
+  });
+
+  it("does not report a gap for readings it already pulled in an earlier page of a long catch-up", async () => {
+    const t1 = IN.from + 5 * 86_400_000;
+    const { room } = scripted([
+      IN,
+      page({
+        next: 1,
+        more: true,
+        win_to: t1 + 60_000,
+        points: [{ seq: 1, code: "x:room_co2", s: "zh/sensor.co2", t: t1, v: 600, u: "[ppm]" }],
+      }),
+      page({ next: 2, more: false, win_to: t1 + 60_000, kept_from: IN.from + 86_400_000 }),
+    ]);
+    await room.checkIn("e1-east", PLACE);
+    await room.pull(S1);
+    expect((await room.stays())[0]).toMatchObject({ gap: null, reach: t1, doneTo: t1 + 60_000 });
+  });
+
+  it("gives up on a request that never answers, so the next sync can try again", async () => {
+    vi.useFakeTimers();
+    try {
+      const { room } = scripted([IN], 1796688000000, { hang: true });
+      await room.checkIn("e1-east", PLACE);
+      const r = room.pull(S1);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await r).toEqual({ ok: false, code: "network" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tells subscribers when a stay changes", async () => {
+    const { room } = scripted([IN]);
+    let n = 0;
+    const off = room.subscribe(() => n++);
+    await room.checkIn("e1-east", PLACE);
+    expect(n).toBeGreaterThan(0);
+    off();
+    const seen = n;
+    await room.ack(S1, "end");
+    expect(n).toBe(seen);
+  });
+});
