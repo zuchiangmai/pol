@@ -149,7 +149,7 @@ export function decodeVaultKeyring(bytes: Uint8Array): VaultKeyring | undefined 
     const keys: Record<number, Uint8Array> = {};
     for (const [k, v] of Object.entries(parsed.keys)) {
       const gen = Number(k);
-      if (!Number.isSafeInteger(gen) || gen < 1 || !(v instanceof Uint8Array) || v.length !== 32) return undefined;
+      if (!Number.isSafeInteger(gen) || gen < 1 || String(gen) !== k || !(v instanceof Uint8Array) || v.length !== 32) return undefined;
       keys[gen] = v.slice();
     }
     if (!(kv in keys)) return undefined;

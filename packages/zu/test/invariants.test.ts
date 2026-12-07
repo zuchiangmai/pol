@@ -646,4 +646,27 @@ describe("the vault keyring", () => {
       { numRuns: 100 },
     );
   });
+
+  it("is read from keyring bytes only when they are the bytes encodeVaultKeyring writes for it, whatever the generation keys are spelled", () => {
+    const arbGen = fc.oneof(
+      fc.integer({ min: 0, max: 4 }).map(String),
+      fc.constantFrom("01", "1.0", "1e0", " 1", "1 ", "+1", "-1", "0x1", "2.", "9007199254740993", ""),
+      fc.string({ maxLength: 3 }),
+    );
+    const arbKeys = fc
+      .array(fc.tuple(arbGen, fc.oneof(arbSecret, arbSecret, fc.uint8Array({ maxLength: 33 }))), { maxLength: 4 })
+      .map((entries) => ownMap(entries));
+    const arbRing = fc
+      .record({ kv: fc.integer({ min: 0, max: 4 }), naming: arbSecret, keys: arbKeys, rec: fc.option(fc.constantFrom("age1x", "x")) })
+      .map(({ kv, naming, keys, rec }) => ({ $type: "keyring", v: 1, kv, naming, keys, ...(rec === null ? {} : { rec }) }) as Value);
+    const counterexample = { $type: "keyring", v: 1, kv: 1, naming: new Uint8Array(32), keys: { "01": new Uint8Array(32) } } as Value;
+    fc.assert(
+      fc.property(arbRing, (ring) => {
+        const bytes = encode(ring);
+        const read = decodeVaultKeyring(bytes);
+        if (read !== undefined) expect(toHex(encodeVaultKeyring(read))).toBe(toHex(bytes));
+      }),
+      { examples: [[counterexample]], numRuns: 200 },
+    );
+  });
 });
