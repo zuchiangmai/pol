@@ -45,6 +45,7 @@ import {
   waitForSealed,
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import { type IdentityCommands, identityCommands } from "./commands.ts";
 import { type Held, type Keys, keysHere } from "./keys.ts";
 import {
   accountOf,
@@ -201,6 +202,7 @@ export interface IdentityLoginActions {
 
 export interface IdentityModel {
   readonly sources: { readonly identity: Source<IdentitySnapshot> };
+  readonly commands: IdentityCommands;
   keysStore(): Keys;
   keyringKv(): KeyringKv | undefined;
   whoami(): Promise<WhoamiView | null>;
@@ -293,6 +295,7 @@ export class IdentityService extends Service implements IdentityModel {
   };
 
   readonly sources: { readonly identity: Source<IdentitySnapshot> };
+  readonly commands: IdentityCommands;
   readonly login: IdentityLoginActions;
   private readonly home: Context;
   private readonly m: {
@@ -330,6 +333,7 @@ export class IdentityService extends Service implements IdentityModel {
       give: (code, options) => this.giveLogin(code, options),
       recover: (account, recoveryKey, options) => this.recoverLogin(account, recoveryKey, options),
     };
+    this.commands = identityCommands(this);
 
     ctx.effect(
       () => () => {

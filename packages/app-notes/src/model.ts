@@ -3,6 +3,7 @@ import type { AppProjections } from "@pol/contract/app";
 import { compareCid, EMPTY_PATHS, entriesOf, latest, type Paths, type ProjectionSource, type Unit } from "@pol/contract/projection";
 import type { RecordClient } from "@pol/device";
 import { type Header, randomKey, type ValueMap } from "@pol/zu";
+import { type NotesCommands, notesCommands } from "./commands.ts";
 
 declare module "cordis" {
   interface Context {
@@ -77,6 +78,7 @@ export interface Notes {
 
 export interface NotesModel {
   readonly sources: { readonly notes: Source<Notes> };
+  readonly commands: NotesCommands;
   list(): Promise<readonly NoteRow[]>;
   write(text: string): Promise<boolean>;
   remove(key: string): Promise<boolean>;
@@ -245,6 +247,33 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
 
   const unid = env.onIdentity?.(changed);
 
+  const list = async (): Promise<readonly NoteRow[]> => {
+    woken = true;
+    await load();
+    return notes.getSnapshot().list;
+  };
+  const write = async (text: string): Promise<boolean> => {
+    if (!store || env.who() === undefined) throw new Error("Sign in first.");
+    woken = true;
+    const done = await writeNote(store, NOTE_TYPE, resolveCity(), text);
+    await load();
+    return done;
+  };
+  const remove = async (key: string): Promise<boolean> => {
+    const by = store ? env.who() : undefined;
+    if (!store || by === undefined) throw new Error("Sign in first.");
+    woken = true;
+    const done = await removeNote(store, NOTE_TYPE, resolveCity(), by, key);
+    if (done) await load();
+    return done;
+  };
+  const commands = notesCommands({
+    list,
+    write,
+    remove,
+    signedIn: () => Boolean(store && env.who() !== undefined),
+  });
+
   return {
     sources: {
       notes: {
@@ -274,26 +303,10 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
         },
       },
     },
-    async list() {
-      woken = true;
-      await load();
-      return notes.getSnapshot().list;
-    },
-    async write(text) {
-      if (!store || env.who() === undefined) throw new Error("Sign in first.");
-      woken = true;
-      const done = await writeNote(store, NOTE_TYPE, resolveCity(), text);
-      await load();
-      return done;
-    },
-    async remove(key) {
-      const by = store ? env.who() : undefined;
-      if (!store || by === undefined) throw new Error("Sign in first.");
-      woken = true;
-      const done = await removeNote(store, NOTE_TYPE, resolveCity(), by, key);
-      if (done) await load();
-      return done;
-    },
+    commands,
+    list,
+    write,
+    remove,
     stop() {
       disposed = true;
       unsubUnit?.();

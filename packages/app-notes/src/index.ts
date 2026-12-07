@@ -4,6 +4,7 @@ import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 import { notesModel } from "./model.ts";
 
+export { type NotesCommandOps, type NotesCommands, notesCommands } from "./commands.ts";
 export {
   type FoldedNote,
   NOTE_TYPE,

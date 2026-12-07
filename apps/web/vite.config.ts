@@ -200,6 +200,8 @@ const CITY_SHELL_PKG =
   /[\\/]packages[\\/](?:client[\\/](?:ui-city|ui-identity|ui-desk|ui-notes|ui-tree)|app-(?:hall|identity|notes|workshop)|garden)[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/]client[\\/](?:index\.ts|nav\.tsx)$|[\\/]packages[\\/]client[\\/]ui-layout[\\/]src[\\/]place\.ts$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/](?:page-bar|popover)\.(?:tsx?|css)$/;
 const DESK_THEMES =
   /[\\/]packages[\\/]client[\\/](?:ui-desk[\\/]src[\\/]client[\\/](?:classic|now|now-feed|now-rules)\.(?:tsx?|css)|ui-widgets[\\/])/;
+const UI_IDENTITY_ROUTES =
+  /[\\/]packages[\\/]client[\\/]ui-identity[\\/]src[\\/]client[\\/](?:city|create|give|join|journey|key|login|receive|recover|routes|section)\.(?:tsx?|css)$/;
 const BOOT_DEVICE_PKG = /[\\/]packages[\\/](?:boot|contract|views|locale|bundle-base|bundle-page)[\\/]/;
 const BOOT_SHELL_PKG =
   /[\\/]packages[\\/](?:ui|client[\\/](?:ui-theme|ui-layout))[\\/]|[\\/]packages[\\/]app-kit[\\/]src[\\/](?:index|source)\.ts$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/](?:alert-dialog|button|chevron|figures|host|input|sheet|switch)\.(?:tsx?|css)$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/]kiln\.css$|[\\/]node_modules[\\/]lucide-react[\\/]/;
@@ -307,7 +309,7 @@ export default defineConfig({
             },
             {
               name: "city-shell",
-              test: (id) => CITY_SHELL_PKG.test(id) && !DESK_THEMES.test(id),
+              test: (id) => CITY_SHELL_PKG.test(id) && !DESK_THEMES.test(id) && !UI_IDENTITY_ROUTES.test(id),
               priority: 15,
               minSize: 0,
             },

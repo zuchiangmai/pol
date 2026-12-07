@@ -66,7 +66,12 @@ export interface NotesShape {
   readonly info?: PanelInfo;
 }
 
-export function drawNotes({ notes, write = async () => true, draft = cell({ draft: "" }), info = at() }: NotesShape): Drawn {
+export function drawNotes({
+  notes,
+  write = async () => ({ ok: true, data: { written: true } }),
+  draft = cell({ draft: "" }),
+  info = at(),
+}: NotesShape): Drawn {
   return mount((went, back, factories) => (
     <NotesPage
       {...standardKit({

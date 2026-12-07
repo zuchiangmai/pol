@@ -1,6 +1,13 @@
 import type { Context } from "cordis";
 import { type HeadlessIdentityConfig, IdentityService } from "./model.ts";
 
+export {
+  type AccountOutput,
+  type IdentityCommandOps,
+  type IdentityCommands,
+  identityCommands,
+  type WhoamiOutput,
+} from "./commands.ts";
 export { type Held, type KeyNote, type Keys, keysHere } from "./keys.ts";
 export {
   CARD_TYPE,

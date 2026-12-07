@@ -1,30 +1,82 @@
 import { cell, type Source } from "@pol/app-kit/source";
+import type { ActionOutcome } from "@pol/contract/outcome";
 import type { RegistrationStatus } from "@pol/device";
-import { withSaid } from "@pol/ui/helpers";
+import { bindCommands, withSaid } from "@pol/ui/helpers";
 import type { LayoutService } from "@pol/ui-layout";
 import type { Context } from "cordis";
+import { type ReactNode, useEffect } from "react";
 import { isHandle } from "../create.ts";
 import { UiIdentityService as Identity, type UiIdentityService, UPGRADE, upgradePage } from "../index.ts";
 import { storageKeeper } from "../keeper.ts";
 import type { IdentityConfig } from "../model.ts";
 import { consumeReturnTo, isEmbeddedBrowser, readReturnTo, saveReturnTo } from "../start.ts";
 import { askWhenNeeded } from "./asker.ts";
-import { type CityLoginFace, CityLoginPage } from "./city.tsx";
-import { type CreateFace, CreatePage } from "./create.tsx";
-import { type GiveFace, GivePage, LinkPage } from "./give.tsx";
-import { DonePage, type HeldCityInvite, type JoinFace, JoinPage, type Standing } from "./join.tsx";
+import type { CityLoginFace } from "./city.tsx";
+import type { CreateFace } from "./create.tsx";
+import type { GiveFace } from "./give.tsx";
+import type { HeldCityInvite, JoinFace, Standing } from "./join.tsx";
 import type { SheetTools } from "./keeping.tsx";
-import { type KeyFace, KeyPage } from "./key.tsx";
-import { type LoginFace, LoginPage } from "./login.tsx";
+import type { KeyFace } from "./key.tsx";
+import type { LoginFace } from "./login.tsx";
 import { type MeFace, MeSheet } from "./me.tsx";
 import type { Chrome, Net, NetHooks, Say, Words } from "./page.tsx";
-import { AddAccountPage, type ReceiveFace, ReceivePage, type ScanFace, ScanPage, WaysPage } from "./receive.tsx";
-import { type RecoverFace, RecoverPage } from "./recover.tsx";
+import type { ReceiveFace, ScanFace } from "./receive.tsx";
+import type { RecoverFace } from "./recover.tsx";
 import { registerWhenMissing } from "./registerer.ts";
+import type * as RoutesModule from "./routes.ts";
 import { HOME, SaveCard, type SaveCardFace } from "./save-card.tsx";
-import { IdentitySection, type SectionFace } from "./section.tsx";
+import type { IdentitySection as IdentitySectionComponent, SectionFace } from "./section.tsx";
 import { canShareSheet, shareSheet, sheetImage } from "./sheet.ts";
 import { VerifyCard, type VerifyFace } from "./verify.tsx";
+
+interface IdleHost {
+  readonly requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
+  readonly cancelIdleCallback?: (id: number) => void;
+}
+
+function scheduleIdle(cb: () => void): () => void {
+  let cancelled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let idleId: number | undefined;
+  const host = globalThis as IdleHost;
+  const run = (): void => {
+    if (cancelled) return;
+    if (typeof document !== "undefined") {
+      const root = document.documentElement;
+      if (root.dataset.polBoot && root.dataset.polReady !== "1") {
+        timer = setTimeout(run, 200);
+        return;
+      }
+    }
+    if (typeof host.requestIdleCallback === "function") {
+      idleId = host.requestIdleCallback(
+        () => {
+          idleId = undefined;
+          if (!cancelled) cb();
+        },
+        { timeout: 2_000 },
+      );
+    } else {
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!cancelled) cb();
+      }, 50);
+    }
+  };
+  timer = setTimeout(run, 0);
+  return () => {
+    cancelled = true;
+    if (timer !== undefined) clearTimeout(timer);
+    if (idleId !== undefined) host.cancelIdleCallback?.(idleId);
+  };
+}
+
+function PendingSurface({ onNeed }: { readonly onNeed: () => void }): ReactNode {
+  useEffect(() => {
+    onNeed();
+  }, [onNeed]);
+  return null;
+}
 
 export const name = "ui-identity";
 export const Config = Identity.Config;
@@ -475,19 +527,66 @@ function register(ctx: Context): void {
   at(PAGES.link, "/link", () => t("Connect New Device"));
   at(PAGES.login, "/login", () => words.kernel("Sign In"));
   const locale = "pol-identity";
-  ctx.slots.register({ name: "main", key: PAGES.new, locale, inject: () => createFace }, CreatePage);
-  ctx.slots.register({ name: "main", key: PAGES.receive, locale, inject: () => receiveFace }, ReceivePage);
-  ctx.slots.register({ name: "main", key: PAGES.add, locale, inject: () => receiveFace }, AddAccountPage);
-  ctx.slots.register({ name: "main", key: PAGES.ways, locale, inject: () => receiveFace }, WaysPage);
-  ctx.slots.register({ name: "main", key: PAGES.give, locale, inject: () => giveFace }, GivePage);
-  ctx.slots.register({ name: "main", key: PAGES.scan, locale, inject: () => scanFace }, ScanPage);
-  ctx.slots.register({ name: "main", key: PAGES.city, locale, inject: () => cityFace }, CityLoginPage);
-  ctx.slots.register({ name: "main", key: PAGES.recover, locale, inject: () => recoverFace }, RecoverPage);
-  ctx.slots.register({ name: "main", key: PAGES.key, locale, inject: () => keyFace }, KeyPage);
-  ctx.slots.register({ name: "main", key: PAGES.join, locale, inject: () => joinFace }, JoinPage);
-  ctx.slots.register({ name: "main", key: PAGES.done, locale, inject: () => joinFace }, DonePage);
-  ctx.slots.register({ name: "main", key: PAGES.link, locale, inject: () => giveFace }, LinkPage);
-  ctx.slots.register({ name: "main", key: PAGES.login, locale, inject: () => loginFace }, LoginPage);
+  let routesMod: typeof RoutesModule | undefined;
+  let routesLoading: Promise<void> | undefined;
+  let offPages: (() => void)[] = [];
+  const clearPages = (): void => {
+    for (const off of offPages) off();
+    offPages = [];
+  };
+  const onNeedRoutes = (): void => {
+    void ensureRoutesLoaded();
+  };
+  const registerPages = (): void => {
+    if (!ctx.fiber.uid) return;
+    clearPages();
+    if (!routesMod) {
+      offPages = Object.values(PAGES).map((key) =>
+        ctx.slots.register({ name: "main", key, locale, inject: () => ({ onNeed: onNeedRoutes }) }, PendingSurface),
+      );
+      return;
+    }
+    const r = routesMod;
+    offPages = [
+      ctx.slots.register({ name: "main", key: PAGES.new, locale, inject: () => createFace }, r.CreatePage),
+      ctx.slots.register({ name: "main", key: PAGES.receive, locale, inject: () => receiveFace }, r.ReceivePage),
+      ctx.slots.register({ name: "main", key: PAGES.add, locale, inject: () => receiveFace }, r.AddAccountPage),
+      ctx.slots.register({ name: "main", key: PAGES.ways, locale, inject: () => receiveFace }, r.WaysPage),
+      ctx.slots.register({ name: "main", key: PAGES.give, locale, inject: () => giveFace }, r.GivePage),
+      ctx.slots.register({ name: "main", key: PAGES.scan, locale, inject: () => scanFace }, r.ScanPage),
+      ctx.slots.register({ name: "main", key: PAGES.city, locale, inject: () => cityFace }, r.CityLoginPage),
+      ctx.slots.register({ name: "main", key: PAGES.recover, locale, inject: () => recoverFace }, r.RecoverPage),
+      ctx.slots.register({ name: "main", key: PAGES.key, locale, inject: () => keyFace }, r.KeyPage),
+      ctx.slots.register({ name: "main", key: PAGES.join, locale, inject: () => joinFace }, r.JoinPage),
+      ctx.slots.register({ name: "main", key: PAGES.done, locale, inject: () => joinFace }, r.DonePage),
+      ctx.slots.register({ name: "main", key: PAGES.link, locale, inject: () => giveFace }, r.LinkPage),
+      ctx.slots.register({ name: "main", key: PAGES.login, locale, inject: () => loginFace }, r.LoginPage),
+    ];
+  };
+  const ensureRoutesLoaded = (): Promise<void> => {
+    if (routesMod) return Promise.resolve();
+    routesLoading ??= import("./routes.ts")
+      .then((mod) => {
+        routesMod = mod;
+        registerPages();
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        routesLoading = undefined;
+      });
+    return routesLoading;
+  };
+  registerPages();
+  ctx.effect(() => () => clearPages(), "ui-identity.pages");
+  const targetsRoutes = (): boolean => ours(layout.panelInfo.getSnapshot().path);
+  ctx.effect(
+    () =>
+      layout.panelInfo.subscribe(() => {
+        if (targetsRoutes()) void ensureRoutesLoaded();
+      }),
+    "ui-identity.routes-preload",
+  );
+  if (targetsRoutes()) void ensureRoutesLoaded();
 
   const meFace: MeFace = {
     hooks: { person: person.person, accounts: person.accounts, open: identity.meOpen, ...netHooks },
@@ -521,15 +620,33 @@ function register(ctx: Context): void {
   askWhenNeeded(ctx, words);
   ctx.inject(["registration"], (inner) => registerWhenMissing(inner, words));
 
-  const profileActions = withSaid(
-    {
-      saveNickname: identity.profile.saveNickname,
-      saveAvatar: identity.profile.saveAvatar,
-      clearAvatar: identity.profile.clearAvatar,
-      saveHandle: identity.profile.saveHandle,
-    },
-    "pol-identity",
-  );
+  const model = ctx.get("model.identity");
+  const cmds = model ? bindCommands(model.commands, "pol-identity") : undefined;
+  const cityArg = (): { readonly city?: string } => {
+    const did = (ctx.get("uiCity") as { readonly did?: string } | undefined)?.did;
+    return did && did !== "" ? { city: did } : {};
+  };
+  const unwrap = async <T>(call: Promise<ActionOutcome<T>>): Promise<void> => {
+    const res = await call;
+    if (!res.ok) throw new Error(res.error.messageKey);
+    await person.refresh();
+  };
+  const profileActions = cmds
+    ? {
+        saveNickname: (nickname: string) => unwrap(cmds.setProfile({ nickname, ...cityArg() })),
+        saveAvatar: (bytes: Uint8Array, mime: string) => unwrap(cmds.setProfile({ avatarBytes: bytes, avatarMime: mime, ...cityArg() })),
+        clearAvatar: () => unwrap(cmds.setProfile({ clearAvatar: true, ...cityArg() })),
+        saveHandle: (handle: string) => unwrap(cmds.claimHandle({ handle, ...cityArg() })),
+      }
+    : withSaid(
+        {
+          saveNickname: identity.profile.saveNickname,
+          saveAvatar: identity.profile.saveAvatar,
+          clearAvatar: identity.profile.clearAvatar,
+          saveHandle: identity.profile.saveHandle,
+        },
+        "pol-identity",
+      );
   const sectionFace: SectionFace = {
     ...net,
     hooks: { person: person.person, ...netHooks },
@@ -547,19 +664,84 @@ function register(ctx: Context): void {
     checkHandle: identity.profile.checkHandle,
     saveHandle: profileActions.saveHandle,
   };
-  ctx.slots.inject("hall.section", () =>
-    ctx.slots.register(
-      {
-        name: "hall.section",
-        id: "identity",
-        order: 0,
-        locale,
-        children: { "app-hall.card": { kind: "list", scope: "root" } },
-        inject: () => sectionFace,
-      },
-      IdentitySection,
-    ),
+  let sectionLoaded: typeof IdentitySectionComponent | undefined;
+  let sectionLoading: Promise<void> | undefined;
+  let sectionOpen = false;
+  let offSection: (() => void) | undefined;
+  const onNeedSection = (): void => {
+    void ensureSectionLoaded();
+  };
+  const registerSection = (): void => {
+    if (!sectionOpen || !ctx.fiber.uid) return;
+    offSection?.();
+    offSection = undefined;
+    offSection = sectionLoaded
+      ? ctx.slots.register(
+          {
+            name: "hall.section",
+            id: "identity",
+            order: 0,
+            locale,
+            children: { "app-hall.card": { kind: "list", scope: "root" } },
+            inject: () => sectionFace,
+          },
+          sectionLoaded,
+        )
+      : ctx.slots.register(
+          {
+            name: "hall.section",
+            id: "identity",
+            order: 0,
+            locale,
+            inject: () => ({ onNeed: onNeedSection }),
+          },
+          PendingSurface,
+        );
+  };
+  const ensureSectionLoaded = (): Promise<void> => {
+    if (sectionLoaded) return Promise.resolve();
+    sectionLoading ??= import("./section.tsx")
+      .then((mod) => {
+        sectionLoaded = mod.IdentitySection;
+        registerSection();
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        sectionLoading = undefined;
+      });
+    return sectionLoading;
+  };
+  ctx.slots.inject("hall.section", () => {
+    sectionOpen = true;
+    registerSection();
+    return () => {
+      sectionOpen = false;
+      offSection?.();
+      offSection = undefined;
+    };
+  });
+  const targetsSettings = (): boolean => layout.panelInfo.getSnapshot().path.startsWith("/settings");
+  ctx.effect(
+    () =>
+      layout.panelInfo.subscribe(() => {
+        if (targetsSettings()) void ensureSectionLoaded();
+      }),
+    "ui-identity.section-preload",
   );
+  if (targetsSettings()) void ensureSectionLoaded();
+  ctx.effect(
+    () =>
+      scheduleIdle(() => {
+        void ensureRoutesLoaded();
+        void ensureSectionLoaded();
+      }),
+    "ui-identity.idle-preload",
+  );
+  ctx.on("link/state", (state) => {
+    if (state !== "up") return;
+    if (!routesMod && targetsRoutes()) void ensureRoutesLoaded();
+    if (!sectionLoaded && targetsSettings()) void ensureSectionLoaded();
+  });
 }
 
 export async function apply(ctx: Context, config: IdentityConfig): Promise<void> {

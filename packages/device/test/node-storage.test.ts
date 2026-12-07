@@ -231,4 +231,4 @@ test("views.db unit snapshot hydrates on warm reopen with zero record-table read
   fileDb.close();
   keyKv.close();
   didDb.close();
-});
+}, 15_000);

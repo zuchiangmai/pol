@@ -41,9 +41,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
     shot(
       drawNotes({
         notes: NOTES,
-        write: async () => {
-          throw new Error(data.REFUSED);
-        },
+        write: async () => ({ ok: false, error: { code: "external_failed", retryable: false, messageKey: data.REFUSED } }),
       }),
       async (box) => (box.querySelector(".acts button") as HTMLButtonElement).click(),
     ),
