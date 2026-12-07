@@ -37,7 +37,7 @@ export interface McpServerOptions {
 const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
 const MCP_USAGE = `Usage: pol mcp [--dir <path>] [--city <did-or-url>] [--local] [--pass <token-or-file>]
 
-Start the stdio Model Context Protocol (MCP) server exposing all 31 Pol apps as tools.`;
+Start the stdio Model Context Protocol (MCP) server exposing all 32 Pol apps as tools.`;
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);

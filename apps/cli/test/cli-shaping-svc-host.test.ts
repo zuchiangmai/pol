@@ -626,7 +626,7 @@ test("pol host status inspects host.sqlite, city.json, and blobs read-only witho
   expect(JSON.parse(missingDir.stdout)).toMatchObject({ ok: false, error: { code: "not_found" } });
 });
 
-test("pol completion generates bash, zsh, and fish scripts covering built-ins, all 31 apps, and global flags", () => {
+test("pol completion generates bash, zsh, and fish scripts covering built-ins, all 32 apps, and global flags", () => {
   const builtins = ["agent", "resume", "mcp", "svc", "host", "completion"] as const;
   const expectedFlags = [
     "--help",
