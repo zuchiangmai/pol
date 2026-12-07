@@ -1,4 +1,4 @@
-import { cell, derive, keepFields, keepSame, type Source } from "@pol/app-kit";
+import { cell, derive, keepFields, keepSame, refusal, type Source } from "@pol/app-kit";
 import type { PolLoader } from "@pol/boot";
 import { compareCid, type ProjectionSource, type ProjectionState } from "@pol/contract/projection";
 import type { RecordClient } from "@pol/device";
@@ -16,6 +16,7 @@ import {
 } from "@pol/zu";
 import type { Context } from "cordis";
 import { type Incoming, readArchive, writeArchive } from "./archive.ts";
+import { logCommands } from "./commands.ts";
 import type { LogBook, LogCheck, LogExportKind, LogFailure, LogImport, LogModel, LogRecord, LogRefusal, LogSigner } from "./model.ts";
 import { type LogFoldEntry, logRecordsUnit } from "./unit.ts";
 
@@ -354,61 +355,82 @@ export function logModel(ctx: Context): LogModel {
     }
   };
 
+  const json: LogModel["json"] = async (id) => {
+    await syncNow(false);
+    if (!held.has(id) && !slice) await syncNow(true);
+    const h = held.get(id);
+    if (!h) return undefined;
+    try {
+      return { cid: id, header: toJson(h.header), body: h.body === undefined ? null : toJson(h.body) };
+    } catch {
+      return { cid: id };
+    }
+  };
+  const check: LogModel["check"] = async () => {
+    await syncNow(true);
+    let passed = 0;
+    let unchecked = 0;
+    const failed: LogFailure[] = [];
+    for (const [id, { header, body }] of held) {
+      const why = await verdictOf(header, body);
+      if (why === undefined) passed += 1;
+      else if (why === "unreachable") unchecked += 1;
+      else failed.push({ id, type: header.type, why });
+    }
+    return { passed, failed, unchecked } satisfies LogCheck;
+  };
+  const exportText: LogModel["exportText"] = async (kind: LogExportKind) => {
+    await syncNow(true);
+    const who = me();
+    const chosen = [...held.values()].filter((h) => kind === "all" || h.header.by === who);
+    return writeArchive(
+      chosen.map(({ header, body }) => ({ header, body })),
+      who,
+      new Date(),
+    );
+  };
+  const importText: LogModel["importText"] = async (text) => {
+    const { records, unreadable } = readArchive(text);
+    const refused: LogRefusal[] = unreadable.map((u) => ({ index: u.index, id: u.id, why: u.why }));
+    let added = 0;
+    let heldCount = 0;
+    for (const record of records) {
+      const done = await take(record);
+      if (done === "kept") added += 1;
+      else if (done === "held") heldCount += 1;
+      else refused.push({ index: record.index, id: record.cid, why: done });
+    }
+    await syncNow(true);
+    return { kept: added, held: heldCount, refused: refused.sort((a, b) => a.index - b.index) } satisfies LogImport;
+  };
+  const give: LogModel["give"] = async () => {
+    throw refusal(NO_TRANSPORT);
+  };
+  const takeInPerson: LogModel["take"] = async () => {
+    throw refusal(NO_TRANSPORT);
+  };
+
+  const commands = logCommands({
+    readBook: async () => {
+      await syncNow(false);
+      return book.getSnapshot();
+    },
+    json,
+    check,
+    exportText,
+    importText,
+    give,
+    take: takeInPerson,
+  });
+
   return {
     sources: { book },
-    async json(id) {
-      await syncNow(false);
-      if (!held.has(id) && !slice) await syncNow(true);
-      const h = held.get(id);
-      if (!h) return undefined;
-      try {
-        return { cid: id, header: toJson(h.header), body: h.body === undefined ? null : toJson(h.body) };
-      } catch {
-        return { cid: id };
-      }
-    },
-    async check() {
-      await syncNow(true);
-      let passed = 0;
-      let unchecked = 0;
-      const failed: LogFailure[] = [];
-      for (const [id, { header, body }] of held) {
-        const why = await verdictOf(header, body);
-        if (why === undefined) passed += 1;
-        else if (why === "unreachable") unchecked += 1;
-        else failed.push({ id, type: header.type, why });
-      }
-      return { passed, failed, unchecked } satisfies LogCheck;
-    },
-    async exportText(kind: LogExportKind) {
-      await syncNow(true);
-      const who = me();
-      const chosen = [...held.values()].filter((h) => kind === "all" || h.header.by === who);
-      return writeArchive(
-        chosen.map(({ header, body }) => ({ header, body })),
-        who,
-        new Date(),
-      );
-    },
-    async importText(text) {
-      const { records, unreadable } = readArchive(text);
-      const refused: LogRefusal[] = unreadable.map((u) => ({ index: u.index, id: u.id, why: u.why }));
-      let added = 0;
-      let heldCount = 0;
-      for (const record of records) {
-        const done = await take(record);
-        if (done === "kept") added += 1;
-        else if (done === "held") heldCount += 1;
-        else refused.push({ index: record.index, id: record.cid, why: done });
-      }
-      await syncNow(true);
-      return { kept: added, held: heldCount, refused: refused.sort((a, b) => a.index - b.index) } satisfies LogImport;
-    },
-    give: async () => {
-      throw new Error(NO_TRANSPORT);
-    },
-    take: async () => {
-      throw new Error(NO_TRANSPORT);
-    },
+    commands,
+    json,
+    check,
+    exportText,
+    importText,
+    give,
+    take: takeInPerson,
   };
 }

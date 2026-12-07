@@ -1,59 +1,46 @@
+import type { ActionOutcome } from "@pol/app-kit";
 import { decodedRest } from "@pol/contract/routes";
 import { domain } from "@pol/locale/words";
-import { withSaid } from "@pol/ui/helpers";
+import { bindCommands, defineStore } from "@pol/ui/helpers";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { createElement, type ReactNode, useEffect } from "react";
 import type {} from "../model.ts";
 import { copy, save } from "./browser.ts";
-import { type LogFace, type LogProps, logStore } from "./face.ts";
 import { kindOf } from "./kinds.ts";
-import type { LogPage as LogPageComponent } from "./page.tsx";
+import type { LogFace, LogPage as LogPageComponent, LogProps, LogUi } from "./page.tsx";
 
 export const inject = ["slots", "layout", "model.log"];
 
 const KEY = "app-log";
+const PAGE = 200;
 const LOG_TITLE_CTX = { $ctx: "Page title: all signed records on this device" } as const;
 
-interface IdleHost {
-  readonly requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
+type IdleHost = {
+  readonly requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
   readonly cancelIdleCallback?: (id: number) => void;
-}
+};
 
 function scheduleIdle(cb: () => void): () => void {
-  let cancelled = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let idleId: number | undefined;
-  const host = globalThis as IdleHost;
+  let off = false;
+  let t: ReturnType<typeof setTimeout> | undefined;
+  let id: number | undefined;
+  const h = globalThis as IdleHost;
   const run = (): void => {
-    if (cancelled) return;
-    if (typeof document !== "undefined") {
-      const root = document.documentElement;
-      if (root.dataset.polBoot && root.dataset.polReady !== "1") {
-        timer = setTimeout(run, 200);
-        return;
-      }
+    if (off) return;
+    const d = typeof document !== "undefined" ? document.documentElement.dataset : undefined;
+    if (d?.polBoot && d.polReady !== "1") {
+      t = setTimeout(run, 200);
+      return;
     }
-    if (typeof host.requestIdleCallback === "function") {
-      idleId = host.requestIdleCallback(
-        () => {
-          idleId = undefined;
-          if (!cancelled) cb();
-        },
-        { timeout: 2_000 },
-      );
-    } else {
-      timer = setTimeout(() => {
-        timer = undefined;
-        if (!cancelled) cb();
-      }, 50);
-    }
+    if (typeof h.requestIdleCallback === "function") id = h.requestIdleCallback(() => !off && cb(), { timeout: 2_000 });
+    else t = setTimeout(() => !off && cb(), 50);
   };
-  timer = setTimeout(run, 0);
+  t = setTimeout(run, 0);
   return () => {
-    cancelled = true;
-    if (timer !== undefined) clearTimeout(timer);
-    if (idleId !== undefined) host.cancelIdleCallback?.(idleId);
+    off = true;
+    if (t !== undefined) clearTimeout(t);
+    if (id !== undefined) h.cancelIdleCallback?.(id);
   };
 }
 
@@ -71,31 +58,54 @@ function PendingLog(props: LogProps & { readonly onNeed?: () => void }): ReactNo
   return createElement("div", { className: "frame" }, createElement("div", { className: "lg" }, bar, line));
 }
 
+function logStore() {
+  return defineStore({
+    init: (): LogUi => ({ type: "", limit: PAGE }),
+    actions: {
+      pick(state, type: string) {
+        state.type = type;
+        state.limit = PAGE;
+      },
+      drop(state) {
+        state.type = "";
+      },
+      more(state) {
+        state.limit += PAGE;
+      },
+    },
+  });
+}
+
+async function unwrap<T>(call: Promise<ActionOutcome<T>>): Promise<T> {
+  const res = await call;
+  if (res.ok) return res.data;
+  throw new Error(res.error.messageKey);
+}
+
 export async function apply(ctx: Context): Promise<void> {
   const model = ctx["model.log"];
-  const actions = withSaid(
-    {
-      json: model.json,
-      check: model.check,
-      exportText: model.exportText,
-      importText: model.importText,
-      give: model.give,
-      take: model.take,
-    },
-    "log",
-  );
+  const cmds = bindCommands(model.commands, "log");
   const scrolled = { list: 0, frame: 0 };
   const face = (): LogFace => ({
     hooks: model.sources,
     kindOf,
     scrolled,
-    json: actions.json,
-    check: actions.check,
-    give: actions.give,
-    take: actions.take,
-    importText: actions.importText,
-    importFile: async (file) => actions.importText(await file.text()),
-    exportFile: async (kind, name) => save(name, await actions.exportText(kind)),
+    json: async (id) => {
+      const res = await cmds.inspect({ id });
+      if (!res.ok) return undefined;
+      const parsed: unknown = JSON.parse(res.data.json);
+      return parsed;
+    },
+    check: () => unwrap(cmds.verify()),
+    give: async () => {
+      await unwrap(cmds.transfer({ direction: "give" }));
+    },
+    take: async () => {
+      await unwrap(cmds.transfer({ direction: "take" }));
+    },
+    importText: (text) => unwrap(cmds.import({ text })),
+    importFile: async (file) => unwrap(cmds.import({ text: await file.text() })),
+    exportFile: async (kind, name) => save(name, (await unwrap(cmds.export({ kind }))).text),
     copy,
   });
   const store = logStore();

@@ -7,7 +7,7 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import type { VaultProps } from "../src/client/face.ts";
+import type { VaultProps } from "../src/client/nav.tsx";
 import type { VaultSnapshot } from "../src/model.ts";
 
 vi.hoisted(() => {

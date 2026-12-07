@@ -1,17 +1,53 @@
 import { sentence } from "@pol/locale/said";
+import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { LogImport, LogRecord, LogStats } from "../model.ts";
-import { type Dump, type LogProps, PAGE } from "./face.ts";
+import type { LogBook, LogExportKind, LogImport, LogModel, LogRecord, LogSigner, LogStats } from "../model.ts";
+import type { Dump } from "./browser.ts";
 import { jsonNodes } from "./json.tsx";
 import { type Choice, CopySheet, type Line, LinesSheet, MenuSheet, PasteSheet } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./log.css";
 
-export type { LogFace, LogProps } from "./face.ts";
+export const PAGE = 200;
+
+interface Scrolled {
+  list: number;
+  frame: number;
+}
+
+export interface LogFace {
+  readonly hooks: { readonly book: Source<LogBook> };
+  readonly kindOf: (type: string, signer: LogSigner | undefined) => string;
+  readonly scrolled: Scrolled;
+  readonly json: LogModel["json"];
+  readonly check: LogModel["check"];
+  readonly give: LogModel["give"];
+  readonly take: LogModel["take"];
+  readonly importFile: (file: File) => Promise<LogImport>;
+  readonly importText: LogModel["importText"];
+  readonly exportFile: (kind: LogExportKind, name: string) => Promise<Dump | undefined>;
+  readonly copy: (text: string) => Promise<boolean>;
+}
+
+export interface LogUi {
+  type: string;
+  limit: number;
+}
+
+interface LogStoreProps {
+  readonly useStore: SourceHook<LogUi>;
+  readonly actions: {
+    readonly pick: (type: string) => void;
+    readonly drop: () => void;
+    readonly more: () => void;
+  };
+}
+
+export type LogProps = MainProps<LogFace, "log"> & LogStoreProps;
 
 type T = LogProps["t"];
 type UseName = LogProps["useName"];

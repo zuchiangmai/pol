@@ -4,7 +4,8 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { type ReactNode, useRef, useState } from "react";
 import type { LogExportKind } from "../model.ts";
-import type { Dump, LogProps } from "./face.ts";
+import type { Dump } from "./browser.ts";
+import type { LogProps } from "./page.tsx";
 
 type T = LogProps["t"];
 

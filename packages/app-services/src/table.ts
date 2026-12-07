@@ -1,9 +1,10 @@
-import { cell } from "@pol/app-kit";
+import { cell, refusal } from "@pol/app-kit";
 import { description as AI_SERVICE } from "@pol/contract/svc/ai";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 import type { SvcBridge, Variable } from "@pol/device";
 import { descriptionCid, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
+import { servicesCommands } from "./commands.ts";
 import type {
   PersonalAiConfig,
   PersonalAiInput,
@@ -255,6 +256,85 @@ export function servicesModel(ctx: Context): ServicesModel {
   });
   void settled();
 
+  const choose = async (service: string, source: string | undefined): Promise<void> => {
+    ctx.services.choose(service, source);
+    await settled();
+  };
+  const setKey = async (name: string, value: string): Promise<void> => {
+    const held = ctx.env.list().find((v) => v.name === name);
+    ctx.env.set(name, value, held ? { secret: held.secret, hosts: held.hosts } : {});
+    syncPersonalAiOffer();
+    await settled();
+  };
+  const deleteKey = async (name: string): Promise<void> => {
+    ctx.env.delete(name);
+    syncPersonalAiOffer();
+    await settled();
+  };
+  const importEnv = async (text: string): Promise<number> => {
+    const taken = ctx.env.import(text).length;
+    syncPersonalAiOffer();
+    await settled();
+    return taken;
+  };
+  const configurePersonalAi = async (input: PersonalAiInput): Promise<void> => {
+    const baseUrl = input.baseUrl.trim();
+    const model = input.model.trim();
+    const label = input.label.trim() || "本机 / 个人 AI";
+    let host: string;
+    try {
+      host = new URL(baseUrl).hostname;
+    } catch {
+      throw refusal("Enter a valid http:// or https:// address.");
+    }
+    if (!model) throw refusal("Enter a model name.");
+    ctx.env.set(ENV_AI_URL, baseUrl, { secret: false });
+    ctx.env.set(ENV_AI_MODEL, model, { secret: false });
+    ctx.env.set(ENV_AI_LABEL, label, { secret: false });
+    const granted = [ENV_AI_URL, ENV_AI_MODEL, ENV_AI_LABEL];
+    if (input.key !== undefined) {
+      const cleanKey = input.key.trim();
+      if (cleanKey) {
+        ctx.env.set(ENV_AI_KEY, cleanKey, { secret: true, hosts: [host] });
+        granted.push(ENV_AI_KEY);
+      } else {
+        ctx.env.delete(ENV_AI_KEY);
+      }
+    } else if (ctx.env.list().some((v) => v.name === ENV_AI_KEY)) {
+      ctx.env.allow(ENV_AI_KEY, [host]);
+      granted.push(ENV_AI_KEY);
+    }
+    ctx.env.grant(PERSONAL_AI_ID, granted);
+    ctx.env.grant(ctx.fiber.name, granted);
+    syncPersonalAiOffer();
+    if (input.activate !== false) {
+      ctx.services.choose("ai", PERSONAL_AI_ID);
+    }
+    await settled();
+  };
+  const clearPersonalAi = async (): Promise<void> => {
+    ctx.env.delete(ENV_AI_URL);
+    ctx.env.delete(ENV_AI_MODEL);
+    ctx.env.delete(ENV_AI_LABEL);
+    ctx.env.delete(ENV_AI_KEY);
+    const current = ctx.services.list().find((r) => r.name === "ai");
+    if (current?.chosen === PERSONAL_AI_ID) {
+      ctx.services.choose("ai", undefined);
+    }
+    syncPersonalAiOffer();
+    await settled();
+  };
+
+  const commands = servicesCommands({
+    snapshot: () => table.getSnapshot(),
+    choose,
+    setKey,
+    deleteKey,
+    importEnv,
+    configurePersonalAi,
+    clearPersonalAi,
+  });
+
   return {
     sources: {
       services: {
@@ -267,73 +347,12 @@ export function servicesModel(ctx: Context): ServicesModel {
         },
       },
     },
-    choose: async (service, source) => {
-      ctx.services.choose(service, source);
-      await settled();
-    },
-    setKey: async (name, value) => {
-      const held = ctx.env.list().find((v) => v.name === name);
-      ctx.env.set(name, value, held ? { secret: held.secret, hosts: held.hosts } : {});
-      syncPersonalAiOffer();
-      await settled();
-    },
-    deleteKey: async (name) => {
-      ctx.env.delete(name);
-      syncPersonalAiOffer();
-      await settled();
-    },
-    importEnv: async (text) => {
-      const taken = ctx.env.import(text).length;
-      syncPersonalAiOffer();
-      await settled();
-      return taken;
-    },
-    configurePersonalAi: async (input: PersonalAiInput) => {
-      const baseUrl = input.baseUrl.trim();
-      const model = input.model.trim();
-      const label = input.label.trim() || "本机 / 个人 AI";
-      let host: string;
-      try {
-        host = new URL(baseUrl).hostname;
-      } catch {
-        throw new Error("Enter a valid http:// or https:// address.");
-      }
-      if (!model) throw new Error("Enter a model name.");
-      ctx.env.set(ENV_AI_URL, baseUrl, { secret: false });
-      ctx.env.set(ENV_AI_MODEL, model, { secret: false });
-      ctx.env.set(ENV_AI_LABEL, label, { secret: false });
-      const granted = [ENV_AI_URL, ENV_AI_MODEL, ENV_AI_LABEL];
-      if (input.key !== undefined) {
-        const cleanKey = input.key.trim();
-        if (cleanKey) {
-          ctx.env.set(ENV_AI_KEY, cleanKey, { secret: true, hosts: [host] });
-          granted.push(ENV_AI_KEY);
-        } else {
-          ctx.env.delete(ENV_AI_KEY);
-        }
-      } else if (ctx.env.list().some((v) => v.name === ENV_AI_KEY)) {
-        ctx.env.allow(ENV_AI_KEY, [host]);
-        granted.push(ENV_AI_KEY);
-      }
-      ctx.env.grant(PERSONAL_AI_ID, granted);
-      ctx.env.grant(ctx.fiber.name, granted);
-      syncPersonalAiOffer();
-      if (input.activate !== false) {
-        ctx.services.choose("ai", PERSONAL_AI_ID);
-      }
-      await settled();
-    },
-    clearPersonalAi: async () => {
-      ctx.env.delete(ENV_AI_URL);
-      ctx.env.delete(ENV_AI_MODEL);
-      ctx.env.delete(ENV_AI_LABEL);
-      ctx.env.delete(ENV_AI_KEY);
-      const current = ctx.services.list().find((r) => r.name === "ai");
-      if (current?.chosen === PERSONAL_AI_ID) {
-        ctx.services.choose("ai", undefined);
-      }
-      syncPersonalAiOffer();
-      await settled();
-    },
+    commands,
+    choose,
+    setKey,
+    deleteKey,
+    importEnv,
+    configurePersonalAi,
+    clearPersonalAi,
   };
 }

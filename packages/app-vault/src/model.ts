@@ -1,9 +1,11 @@
 import type { Growth, Reach, Source } from "@pol/app-kit";
 import type { FileState } from "@pol/contract/files";
+import type { PodFolderSnapshot } from "@pol/contract/pod";
 import type { Words } from "@pol/contract/refusal";
 import type { PodTableInfo } from "@pol/contract/table";
+import type { VaultCommands } from "./commands.ts";
 
-export type { PodTableInfo };
+export type { PodFolderSnapshot, PodTableInfo };
 
 declare module "cordis" {
   interface Context {
@@ -252,8 +254,17 @@ export interface VaultDiskInput {
   readonly localSeals: readonly Uint8Array[];
 }
 
+export interface VaultRotateResult {
+  readonly currentKv: number;
+  readonly versions: number;
+}
+
 export interface VaultModel {
-  readonly sources: { readonly vault: Source<VaultSnapshot> };
+  readonly sources: {
+    readonly vault: Source<VaultSnapshot>;
+    readonly folder: Source<PodFolderSnapshot>;
+  };
+  readonly commands: VaultCommands;
   readHostSpace(): Promise<void>;
   recoverFromHost(): Promise<{ readonly before: number; readonly after: number }>;
   pinMissingFiles(): Promise<{ readonly fetched: number; readonly stillMissing: number }>;
@@ -269,4 +280,9 @@ export interface VaultModel {
   inspectRecord(id: string): Promise<unknown>;
   inspectEntry(id: string): Promise<VaultEntryDetail | undefined>;
   verifyAll(): Promise<VaultCheckResult>;
+  rotateKey(): Promise<VaultRotateResult>;
+  connectFolder(): Promise<void>;
+  reconnectFolder(): Promise<void>;
+  syncFolderNow(): Promise<void>;
+  disconnectFolder(): Promise<void>;
 }

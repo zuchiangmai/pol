@@ -21,11 +21,12 @@ import {
 } from "lucide-react";
 import { type ChangeEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { VaultEntryDetail, VaultEntryItem, VaultGroup, VaultGroupIcon, VaultMediaItem } from "../model.ts";
-import type { VaultProps, VaultTextDump } from "./face.ts";
+import type { VaultProps, VaultTextDump } from "./nav.tsx";
 import { DiskSheet, ExportSheet, ImportSheet, InspectSheet, shortDate } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./vault.css";
 
+export { copyToClipboard, downloadBinary, downloadText } from "./browser.ts";
 export { records } from "./records.tsx";
 
 type T = VaultProps["t"];
