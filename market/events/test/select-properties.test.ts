@@ -26,8 +26,13 @@ const nameArb = fc
   .string({ unit: "grapheme", minLength: 1, maxLength: 12 })
   .map((text) => text.trim())
   .filter((text) => text !== "" && !hasControls(text));
+const cursorCharArb = fc.constantFrom("\t", "\n", "\u0000", "\u007f", "\u0085", "\u2028", "\u2029", "%", ".", "%25", " ", "~", "中", "😀");
+const awkwardArb = fc
+  .array(fc.oneof(cursorCharArb, fc.string({ unit: "grapheme", maxLength: 2 })), { maxLength: 8 })
+  .map((parts) => parts.join(""));
+const longArb = fc.constantFrom("中".repeat(512), "😀".repeat(256), "%".repeat(512));
 const didArb = fc.stringMatching(/^did:zu:[a-z0-9]{1,8}$/);
-const whoArb = fc.oneof(nameArb, didArb);
+const whoArb = fc.oneof(nameArb, didArb, awkwardArb, longArb);
 
 const personArb = (who: string): fc.Arbitrary<Person> =>
   fc
