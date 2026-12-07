@@ -390,20 +390,71 @@ interface ArchiveCommandRet {
   readonly design: { readonly result: unknown };
 }
 
+const FORBIDDEN_MESSAGES = new Set<string>([
+  "You can’t add items here.",
+  "Only coordinators can change this.",
+  "You don’t have permission.",
+  "Only the author can edit this.",
+  "You can’t comment here.",
+  "Only images can be added here.",
+]);
+
+const NOT_FOUND_MESSAGES = new Set<string>(["Item not found"]);
+
+const INVALID_MESSAGES = new Set<string>([
+  "Write something first.",
+  "Enter a name.",
+  "Enter a valid link, like https://example.com.",
+  "Can’t read this file.",
+  "This file is over the 50 MB limit.",
+  "Only images, videos, PDF and PPTX are supported.",
+  "Audio file is invalid or exceeds the 50 MB limit.",
+  "Invalid page turns.",
+  "This file has no timed captions. Choose an SRT or WebVTT file.",
+  "This recording has no audio to transcribe.",
+  "No speech was heard in this recording.",
+  "The content isn’t in the right format.",
+]);
+
+const CONFLICT_MESSAGES = new Set<string>(["This recording already has a transcript."]);
+
+const BUSY_CONFLICT_MESSAGES = new Set<string>(["This recording is being transcribed. Try again when it’s done."]);
+
+const UNAVAILABLE_PERMANENT_MESSAGES = new Set<string>(["AI isn’t turned on in this city.", "Transcription isn’t turned on in this city."]);
+
+function defaultRetryable(code: ActionErrorCode): boolean {
+  return code === "offline" || code === "unavailable" || code === "external_failed" || code === "outcome_unknown";
+}
+
+function classifyArchiveError(err: unknown, messageKey: string): { readonly code: ActionErrorCode; readonly retryable: boolean } | null {
+  if (FORBIDDEN_MESSAGES.has(messageKey)) return { code: "forbidden", retryable: false };
+  if (NOT_FOUND_MESSAGES.has(messageKey)) return { code: "not_found", retryable: false };
+  if (INVALID_MESSAGES.has(messageKey) || err instanceof SyntaxError) return { code: "invalid", retryable: false };
+  if (CONFLICT_MESSAGES.has(messageKey)) return { code: "conflict", retryable: false };
+  if (BUSY_CONFLICT_MESSAGES.has(messageKey)) return { code: "conflict", retryable: true };
+  if (UNAVAILABLE_PERMANENT_MESSAGES.has(messageKey)) return { code: "unavailable", retryable: false };
+  return null;
+}
+
 function fail(
   err: unknown,
   nextStep: string,
-  overrides?: { readonly code?: ActionErrorCode; readonly field?: string },
+  overrides?: { readonly code?: ActionErrorCode; readonly retryable?: boolean; readonly field?: string },
 ): ActionOutcome<never> {
   const base = actionErrorOf(err);
   const messageKey =
     base.messageKey === "Something went wrong here." && err instanceof Error && err.message.trim() !== "" ? err.message : base.messageKey;
+  const classified = overrides?.code === undefined ? classifyArchiveError(err, messageKey) : null;
+  const code = overrides?.code ?? classified?.code ?? base.code;
+  const retryable =
+    overrides?.retryable ?? (overrides?.code !== undefined ? defaultRetryable(overrides.code) : (classified?.retryable ?? base.retryable));
   return {
     ok: false,
     error: {
       ...base,
+      code,
+      retryable,
       messageKey,
-      ...(overrides?.code !== undefined ? { code: overrides.code } : {}),
       ...(overrides?.field !== undefined ? { field: overrides.field } : {}),
       nextStep: base.nextStep ?? nextStep,
     },
@@ -800,15 +851,28 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           }),
         ),
       }),
+      errs: {
+        not_found: "Channel not found.",
+      },
       async run({ text, channel }): Promise<ActionOutcome<{ readonly items: readonly ParsedIntakeEntry[] }>> {
         try {
           const snap = await ops.readArchive();
           const existingUrls: string[] = [];
           if (channel !== undefined && channel.trim() !== "") {
             const c = resolveChannel(channel, snap);
-            if (c) {
-              for (const b of orderedChannelBlocks(snap, c)) if (b.url) existingUrls.push(b.url);
+            if (!c) {
+              return {
+                ok: false,
+                error: {
+                  code: "not_found",
+                  field: "channel",
+                  retryable: false,
+                  messageKey: "Channel not found.",
+                  nextStep: "Run archive.channels to inspect valid channel IDs and short codes.",
+                },
+              };
             }
+            for (const b of orderedChannelBlocks(snap, c)) if (b.url) existingUrls.push(b.url);
           } else {
             for (const b of snap.blocks.values()) if (b.may.see && b.url) existingUrls.push(b.url);
           }
@@ -831,6 +895,10 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         title: s.string(),
         kind: s.oneOf("channel", "set"),
       }),
+      errs: {
+        forbidden: "Only coordinators can change this.",
+        invalid: "Enter a name.",
+      },
       async run({ title, set }): Promise<ActionOutcome<ArchiveCommandRet["newChannel"]>> {
         try {
           await ops.readArchive();
@@ -881,6 +949,11 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         channelId: s.string(),
         kind: s.string(),
       }),
+      errs: {
+        forbidden: "You can’t add items here.",
+        not_found: "Item not found",
+        invalid: "Item fields are missing or malformed.",
+      },
       async run(args): Promise<ActionOutcome<ArchiveCommandRet["addItem"]>> {
         try {
           const snap = await ops.readArchive();
@@ -963,6 +1036,11 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         code: s.string(),
         channelId: s.string(),
       }),
+      errs: {
+        forbidden: "You can’t add items here.",
+        not_found: "Item not found",
+        invalid: "Deck file or audio payload is invalid.",
+      },
       async run(args): Promise<ActionOutcome<ArchiveCommandRet["addDeck"]>> {
         try {
           const snap = await ops.readArchive();
@@ -1017,6 +1095,10 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         targetId: s.string(),
         connected: s.boolean(),
       }),
+      errs: {
+        forbidden: "You can’t add items here.",
+        not_found: "Item not found",
+      },
       async run({ channel, target, on }): Promise<ActionOutcome<ArchiveCommandRet["connect"]>> {
         try {
           const snap = await ops.readArchive();
@@ -1067,24 +1149,60 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         skipped: s.int(),
         pairs: s.array(s.object({ channelId: s.string(), targetId: s.string() })),
       }),
+      errs: {
+        forbidden: "You can’t add items here.",
+        not_found: "Item not found",
+        invalid: "Specify at least one channel and one target.",
+      },
       async run({ channels, targets, on }): Promise<ActionOutcome<ArchiveConnectManyOutput>> {
         try {
           const snap = await ops.readArchive();
           const flag = on !== false;
-          const resolvedChans = channels.map((raw) => resolveChannel(raw, snap)).filter((c): c is Chan => c !== undefined);
-          const resolvedTargets = targets
-            .map((raw) => resolveBlock(raw, snap)?.id ?? resolveChannel(raw, snap)?.id)
-            .filter((id): id is string => id !== undefined);
-          if (resolvedChans.length === 0 || resolvedTargets.length === 0) {
+          if (channels.length === 0 || targets.length === 0) {
             return {
               ok: false,
               error: {
-                code: "not_found",
+                code: "invalid",
+                field: channels.length === 0 ? "channels" : "targets",
                 retryable: false,
-                messageKey: "Item not found",
-                nextStep: "Run archive.channels and archive.list to confirm valid channel and target codes.",
+                messageKey: "Specify at least one channel and one target.",
+                nextStep: "Pass non-empty channels and targets arrays and retry archive.connectMany.",
               },
             };
+          }
+          const resolvedChans: Chan[] = [];
+          for (const raw of channels) {
+            const found = resolveChannel(raw, snap);
+            if (!found) {
+              return {
+                ok: false,
+                error: {
+                  code: "not_found",
+                  field: "channels",
+                  retryable: false,
+                  messageKey: "Item not found",
+                  nextStep: "Run archive.channels to confirm valid channel IDs and short codes.",
+                },
+              };
+            }
+            resolvedChans.push(found);
+          }
+          const resolvedTargets: string[] = [];
+          for (const raw of targets) {
+            const foundId = resolveBlock(raw, snap)?.id ?? resolveChannel(raw, snap)?.id;
+            if (!foundId) {
+              return {
+                ok: false,
+                error: {
+                  code: "not_found",
+                  field: "targets",
+                  retryable: false,
+                  messageKey: "Item not found",
+                  nextStep: "Run archive.list or archive.channels to confirm valid target IDs and short codes.",
+                },
+              };
+            }
+            resolvedTargets.push(foundId);
           }
           let applied = 0;
           let skipped = 0;
@@ -1119,6 +1237,10 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         id: s.string(),
         mode: s.string(),
       }),
+      errs: {
+        forbidden: "You don’t have permission.",
+        not_found: "Item not found",
+      },
       async run({ id, mode }): Promise<ActionOutcome<ArchiveCommandRet["remove"]>> {
         try {
           const snap = await ops.readArchive();
@@ -1166,6 +1288,11 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         id: s.string(),
         key: s.string(),
       }),
+      errs: {
+        forbidden: "Only the author can edit this.",
+        not_found: "Item not found",
+        invalid: "Field key or value is invalid.",
+      },
       async run(args): Promise<ActionOutcome<ArchiveCommandRet["edit"]>> {
         try {
           const snap = await ops.readArchive();
@@ -1179,6 +1306,55 @@ export function archiveCommands(ops: ArchiveCommandOps) {
                 retryable: false,
                 messageKey: "Item not found",
                 nextStep: "Run archive.list or archive.channels to check valid IDs.",
+              },
+            };
+          }
+          if (args.kind === "c") {
+            if (args.key !== "title" && args.key !== "about" && args.key !== "status") {
+              return {
+                ok: false,
+                error: {
+                  code: "invalid",
+                  field: "key",
+                  retryable: false,
+                  messageKey: "Channels only support editing title, about, or status.",
+                  nextStep: "Pass --key title, about, or status and retry archive.edit.",
+                },
+              };
+            }
+            if (args.key === "title" && (args.value ?? "").trim() === "") {
+              return {
+                ok: false,
+                error: {
+                  code: "invalid",
+                  field: "value",
+                  retryable: false,
+                  messageKey: "Enter a name.",
+                  nextStep: "Provide a non-empty channel title and retry archive.edit.",
+                },
+              };
+            }
+            if (args.key === "status" && args.value !== "open" && args.value !== "closed") {
+              return {
+                ok: false,
+                error: {
+                  code: "invalid",
+                  field: "value",
+                  retryable: false,
+                  messageKey: "Channel status must be open or closed.",
+                  nextStep: "Pass --value open or --value closed and retry archive.edit.",
+                },
+              };
+            }
+          } else if (args.key !== "title" && args.key !== "body" && args.key !== "sharer") {
+            return {
+              ok: false,
+              error: {
+                code: "invalid",
+                field: "key",
+                retryable: false,
+                messageKey: "Blocks only support editing title, body, or sharer.",
+                nextStep: "Pass --key title, body, or sharer and retry archive.edit.",
               },
             };
           }
@@ -1210,6 +1386,11 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         id: s.string(),
         commented: s.boolean(),
       }),
+      errs: {
+        forbidden: "You can’t comment here.",
+        not_found: "Item not found",
+        invalid: "Write something first.",
+      },
       async run({ id, text }): Promise<ActionOutcome<ArchiveCommandRet["comment"]>> {
         try {
           const snap = await ops.readArchive();
@@ -1246,6 +1427,10 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         events: s.int(),
         tags: s.int(),
       }),
+      errs: {
+        forbidden: "You don’t have permission.",
+        not_found: "Item not found",
+      },
       async run({ channel, events, tags }): Promise<ActionOutcome<ArchiveCommandRet["autoCollect"]>> {
         try {
           const snap = await ops.readArchive();
@@ -1282,6 +1467,10 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         channelId: s.string(),
         id: s.string(),
       }),
+      errs: {
+        forbidden: "You don’t have permission.",
+        not_found: "Item not found",
+      },
       async run({ channel, id, before }): Promise<ActionOutcome<ArchiveCommandRet["reorder"]>> {
         try {
           const snap = await ops.readArchive();
@@ -1298,12 +1487,40 @@ export function archiveCommands(ops: ArchiveCommandOps) {
               },
             };
           }
-          const itemId = resolveBlock(id, snap)?.id ?? resolveChannel(id, snap)?.id ?? id;
-          const beforeId = before ? (resolveBlock(before, snap)?.id ?? resolveChannel(before, snap)?.id ?? before) : null;
-          await ops.reorder(chan.id, itemId, beforeId);
-          return { ok: true, data: { channelId: chan.id, id: itemId } };
+          const resolvedItem = resolveBlock(id, snap)?.id ?? resolveChannel(id, snap)?.id;
+          if (!resolvedItem) {
+            return {
+              ok: false,
+              error: {
+                code: "not_found",
+                field: "id",
+                retryable: false,
+                messageKey: "Item not found",
+                nextStep: "Run archive.list to verify the item ID or short code inside this channel.",
+              },
+            };
+          }
+          let resolvedBefore: string | null = null;
+          if (before !== undefined && before.trim() !== "") {
+            const targetBefore = resolveBlock(before, snap)?.id ?? resolveChannel(before, snap)?.id;
+            if (!targetBefore) {
+              return {
+                ok: false,
+                error: {
+                  code: "not_found",
+                  field: "before",
+                  retryable: false,
+                  messageKey: "Item not found",
+                  nextStep: "Run archive.list to verify the target item ID or short code.",
+                },
+              };
+            }
+            resolvedBefore = targetBefore;
+          }
+          await ops.reorder(chan.id, resolvedItem, resolvedBefore);
+          return { ok: true, data: { channelId: chan.id, id: resolvedItem } };
         } catch (err) {
-          return fail(err, "Verify channel order permissions and retry archive.reorder.");
+          return fail(err, "Verify channel order permissions and item membership, then retry archive.reorder.");
         }
       },
     },
@@ -1319,6 +1536,11 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         id: s.string(),
         count: s.int(),
       }),
+      errs: {
+        forbidden: "You don’t have permission.",
+        not_found: "Item not found",
+        invalid: "Invalid page turns.",
+      },
       async run({ id, flips, end }): Promise<ActionOutcome<ArchiveCommandRet["saveFlips"]>> {
         try {
           const snap = await ops.readArchive();
@@ -1365,6 +1587,11 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         lang: s.string(),
         sections: s.int(),
       }),
+      errs: {
+        forbidden: "You don’t have permission.",
+        not_found: "Item not found",
+        invalid: "Article sections are invalid.",
+      },
       async run({ id, lang, sections }): Promise<ActionOutcome<ArchiveCommandRet["saveArticle"]>> {
         try {
           const snap = await ops.readArchive();
@@ -1384,6 +1611,13 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           await ops.saveArticle(b.id, lang, { sections });
           return { ok: true, data: { id: b.id, lang, sections: sections.length } };
         } catch (err) {
+          if (err instanceof Error && err.message === "Couldn’t generate. Try again.") {
+            return fail(err, "Pass non-empty article sections with valid slide numbers and retry archive.saveArticle.", {
+              code: "invalid",
+              retryable: false,
+              field: "sections",
+            });
+          }
           return fail(err, "Verify deck permissions and article sections, then retry archive.saveArticle.");
         }
       },
@@ -1454,6 +1688,11 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         takeId: s.string(),
         segments: s.int(),
       }),
+      errs: {
+        forbidden: "You don’t have permission.",
+        not_found: "Item not found",
+        invalid: "This file has no timed captions. Choose an SRT or WebVTT file.",
+      },
       async run({ takeId, captions }): Promise<ActionOutcome<ArchiveCommandRet["importTranscript"]>> {
         try {
           const snap = await ops.readArchive();
@@ -1475,6 +1714,10 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         takeId: s.string(),
         done: s.boolean(),
       }),
+      errs: {
+        forbidden: "You don’t have permission.",
+        not_found: "Item not found",
+      },
       async run({ takeId }): Promise<ActionOutcome<ArchiveCommandRet["transcribe"]>> {
         try {
           const snap = await ops.readArchive();
@@ -1499,6 +1742,9 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         done: s.int(),
         total: s.int(),
       }),
+      errs: {
+        not_found: "Item not found",
+      },
       async run({ takeId, lang }, env): Promise<ActionOutcome<ArchiveCommandRet["translate"]>> {
         try {
           const snap = await ops.readArchive();
@@ -1551,9 +1797,24 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         id: s.string(),
         filled: s.boolean(),
       }),
+      errs: {
+        forbidden: "Sign in first.",
+        not_found: "Item not found",
+      },
       async run({ id }): Promise<ActionOutcome<ArchiveCommandRet["fillCard"]>> {
         try {
           const snap = await ops.readArchive();
+          if (snap.me === "") {
+            return {
+              ok: false,
+              error: {
+                code: "forbidden",
+                retryable: false,
+                messageKey: "Sign in first.",
+                nextStep: "Unlock an identity and retry archive.fillCard.",
+              },
+            };
+          }
           const b = resolveBlock(id, snap);
           if (!b) {
             return {

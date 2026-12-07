@@ -6,6 +6,7 @@ import {
   defineCommands,
   recordCodeMap,
   resolveRecordSlug,
+  SITE_NAME,
   s,
   shortCodeOfId,
   type TapeQuote,
@@ -317,22 +318,90 @@ const siteFileSchema = s.object({
   type: s.doc(s.string(120), "MIME type"),
 });
 
+const FORBIDDEN_MESSAGES = new Set<string>(["Only coordinators or curators can feature gardens"]);
+
+const INVALID_MESSAGES = new Set<string>([
+  "Site names can use only lowercase letters, numbers and hyphens.",
+  "Can’t read this ZIP file.",
+  "The tar file is incomplete.",
+  "There are no pages in it.",
+  "Couldn’t find the home page.",
+  "This isn’t a person-os export. {file} is missing.",
+  "Can’t read this file.",
+  "Can’t read this image.",
+  "This file was exported from a newer version of Garden. Update first.",
+  "This isn’t a valid Garden source file.",
+  "This file wasn’t exported from Garden.",
+  "The top folder needs an index.html file.",
+]);
+
+const CONFLICT_MESSAGES = new Set<string>(["Set your name first."]);
+
+function defaultRetryable(code: ActionErrorCode): boolean {
+  return code === "offline" || code === "unavailable" || code === "external_failed" || code === "outcome_unknown";
+}
+
+function classifyGardenError(
+  err: unknown,
+  messageKey: string,
+): { readonly code: ActionErrorCode; readonly retryable: boolean; readonly field?: string } | null {
+  if (FORBIDDEN_MESSAGES.has(messageKey)) return { code: "forbidden", retryable: false };
+  if (messageKey === "Site names can use only lowercase letters, numbers and hyphens.") {
+    return { code: "invalid", retryable: false, field: "name" };
+  }
+  if (INVALID_MESSAGES.has(messageKey) || err instanceof SyntaxError) return { code: "invalid", retryable: false };
+  if (CONFLICT_MESSAGES.has(messageKey)) return { code: "conflict", retryable: false };
+  return null;
+}
+
 function fail(
   err: unknown,
   nextStep: string,
-  overrides?: { readonly code?: ActionErrorCode; readonly field?: string },
+  overrides?: { readonly code?: ActionErrorCode; readonly retryable?: boolean; readonly field?: string },
 ): ActionOutcome<never> {
   const base = actionErrorOf(err);
   const messageKey =
     base.messageKey === "Something went wrong here." && err instanceof Error && err.message.trim() !== "" ? err.message : base.messageKey;
+  const classified = overrides?.code === undefined ? classifyGardenError(err, messageKey) : null;
+  const code = overrides?.code ?? classified?.code ?? base.code;
+  const retryable =
+    overrides?.retryable ?? (overrides?.code !== undefined ? defaultRetryable(overrides.code) : (classified?.retryable ?? base.retryable));
+  const field = overrides?.field ?? classified?.field ?? base.field;
   return {
     ok: false,
     error: {
       ...base,
+      code,
+      retryable,
       messageKey,
-      ...(overrides?.code !== undefined ? { code: overrides.code } : {}),
-      ...(overrides?.field !== undefined ? { field: overrides.field } : {}),
+      ...(field !== undefined ? { field } : {}),
       nextStep: base.nextStep ?? nextStep,
+    },
+  };
+}
+
+function requireSignedIn(garden: Garden, command: string): ActionOutcome<never> | null {
+  if (garden.me !== "") return null;
+  return {
+    ok: false,
+    error: {
+      code: "forbidden",
+      retryable: false,
+      messageKey: "Sign in first.",
+      nextStep: `Unlock an identity and retry garden.${command}.`,
+    },
+  };
+}
+
+function pageNotFound(): ActionOutcome<never> {
+  return {
+    ok: false,
+    error: {
+      code: "not_found",
+      field: "page",
+      retryable: false,
+      messageKey: "Page not found.",
+      nextStep: "Run garden.show without --page to inspect available page IDs.",
     },
   };
 }
@@ -497,7 +566,7 @@ export function gardenCommands(ops: GardenCommandOps) {
         versions: s.array(versionSummarySchema),
       }),
       errs: {
-        not_found: "No garden matches the given handle, DID, or short code.",
+        not_found: "No garden or page matches the given target or page ID.",
       },
       async run(args): Promise<ActionOutcome<GardenShowOutput>> {
         try {
@@ -512,9 +581,14 @@ export function gardenCommands(ops: GardenCommandOps) {
             title: v.title,
           }));
           const rawTarget = args.target?.trim() ?? "";
+          const requestedPage = args.page !== undefined ? args.page.trim() : undefined;
           if (rawTarget === "") {
             const mine = garden.pub;
             const view = garden.people.get(garden.me);
+            const sourcePages = mine ? mine.pages : draft.pages;
+            if (requestedPage !== undefined && !Object.hasOwn(sourcePages, requestedPage)) {
+              return pageNotFound();
+            }
             return {
               ok: true,
               data: {
@@ -526,7 +600,7 @@ export function gardenCommands(ops: GardenCommandOps) {
                 off: garden.shown.off,
                 published: mine !== null || garden.shown.kind === "static",
                 ...(mine ? { versionId: mine.id } : {}),
-                pages: summarizePages(mine ? mine.pages : draft.pages, args.page),
+                pages: summarizePages(sourcePages, requestedPage),
                 versions: serializedVersions,
               },
             };
@@ -538,6 +612,10 @@ export function gardenCommands(ops: GardenCommandOps) {
             if (garden.handle !== "" && garden.handle.toLowerCase() === lower) {
               const mine = garden.pub;
               const view = garden.people.get(garden.me);
+              const sourcePages = mine ? mine.pages : draft.pages;
+              if (requestedPage !== undefined && !Object.hasOwn(sourcePages, requestedPage)) {
+                return pageNotFound();
+              }
               return {
                 ok: true,
                 data: {
@@ -549,7 +627,7 @@ export function gardenCommands(ops: GardenCommandOps) {
                   off: garden.shown.off,
                   published: mine !== null || garden.shown.kind === "static",
                   ...(mine ? { versionId: mine.id } : {}),
-                  pages: summarizePages(mine ? mine.pages : draft.pages, args.page),
+                  pages: summarizePages(sourcePages, requestedPage),
                   versions: serializedVersions,
                 },
               };
@@ -565,6 +643,9 @@ export function gardenCommands(ops: GardenCommandOps) {
               },
             };
           }
+          if (requestedPage !== undefined && (!found.site || !Object.hasOwn(found.site.pages, requestedPage))) {
+            return pageNotFound();
+          }
           return {
             ok: true,
             data: {
@@ -577,7 +658,7 @@ export function gardenCommands(ops: GardenCommandOps) {
               published: true,
               ...(found.site ? { versionId: found.site.id } : {}),
               ...(found.uploadSrc !== undefined ? { uploadSrc: found.uploadSrc } : {}),
-              pages: found.site ? summarizePages(found.site.pages, args.page) : [],
+              pages: found.site ? summarizePages(found.site.pages, requestedPage) : [],
               versions: found.owner === garden.me ? serializedVersions : [],
             },
           };
@@ -638,9 +719,14 @@ export function gardenCommands(ops: GardenCommandOps) {
         bio: s.string(),
         linksCount: s.int(),
       }),
+      errs: {
+        forbidden: "Sign in first.",
+      },
       async run(args): Promise<ActionOutcome<GardenSetCardOutput>> {
         try {
-          await ops.readState();
+          const { garden } = await ops.readState();
+          const denied = requireSignedIn(garden, "setCard");
+          if (denied) return denied;
           const data = await ops.setCard(args);
           return { ok: true, data };
         } catch (err) {
@@ -658,12 +744,27 @@ export function gardenCommands(ops: GardenCommandOps) {
         handle: s.string(),
       }),
       errs: {
+        forbidden: "Sign in first.",
         invalid: "Site names can use only lowercase letters, numbers and hyphens.",
       },
       async run({ name }): Promise<ActionOutcome<{ readonly handle: string }>> {
         try {
-          await ops.readState();
+          const { garden } = await ops.readState();
+          const denied = requireSignedIn(garden, "takeName");
+          if (denied) return denied;
           const clean = name.trim().replace(/^@/, "").toLowerCase();
+          if (!SITE_NAME.test(clean)) {
+            return {
+              ok: false,
+              error: {
+                code: "invalid",
+                field: "name",
+                retryable: false,
+                messageKey: "Site names can use only lowercase letters, numbers and hyphens.",
+                nextStep: "Choose an available lowercase handle (a-z, 0-9, -) and retry garden.takeName.",
+              },
+            };
+          }
           await ops.takeName(clean);
           return { ok: true, data: { handle: clean } };
         } catch (err) {
@@ -685,9 +786,14 @@ export function gardenCommands(ops: GardenCommandOps) {
         blockCount: s.int(),
         rev: s.int(),
       }),
+      errs: {
+        forbidden: "Sign in first.",
+      },
       async run(args): Promise<ActionOutcome<GardenSetPageOutput>> {
         try {
-          await ops.readState();
+          const { garden } = await ops.readState();
+          const denied = requireSignedIn(garden, "setPage");
+          if (denied) return denied;
           const blocks = markdownToBlocks(args.markdown, ops.newId);
           const data = await ops.setDraftPage({
             ...(args.pageId !== undefined ? { pageId: args.pageId } : {}),
@@ -712,9 +818,14 @@ export function gardenCommands(ops: GardenCommandOps) {
         handle: s.string(),
         kind: s.oneOf("garden", "static"),
       }),
+      errs: {
+        forbidden: "Sign in first.",
+      },
       async run({ mode }): Promise<ActionOutcome<GardenPublishOutput>> {
         try {
           const { garden } = await ops.readState();
+          const denied = requireSignedIn(garden, "publish");
+          if (denied) return denied;
           const targetMode = mode ?? "garden";
           const res = await ops.publish(targetMode);
           const after = await ops.readState();
@@ -741,9 +852,14 @@ export function gardenCommands(ops: GardenCommandOps) {
       ret: s.object({
         unpublished: s.boolean(),
       }),
+      errs: {
+        forbidden: "Sign in first.",
+      },
       async run({ plot }): Promise<ActionOutcome<{ readonly unpublished: boolean }>> {
         try {
-          await ops.readState();
+          const { garden } = await ops.readState();
+          const denied = requireSignedIn(garden, "unpublish");
+          if (denied) return denied;
           const res = await ops.unpublish(plot ?? "");
           return { ok: true, data: res };
         } catch (err) {
@@ -763,9 +879,16 @@ export function gardenCommands(ops: GardenCommandOps) {
         kind: s.string(),
         id: s.optional(s.string()),
       }),
+      errs: {
+        forbidden: "Sign in first.",
+        not_found: "Version not found.",
+        invalid: "Specify either id or kind.",
+      },
       async run({ id, kind }): Promise<ActionOutcome<{ readonly shown: boolean; readonly kind: string; readonly id?: string }>> {
         try {
           const { garden } = await ops.readState();
+          const denied = requireSignedIn(garden, "reshow");
+          if (denied) return denied;
           if (id !== undefined && id.trim() !== "") {
             const codes = recordCodeMap(garden.versions.map((v) => v.id));
             const match = resolveRecordSlug(id.trim(), garden.versions, (v) => v.id, undefined, codes);
@@ -822,9 +945,15 @@ export function gardenCommands(ops: GardenCommandOps) {
         fileCount: s.int(),
         skipped: s.array(s.string()),
       }),
+      errs: {
+        forbidden: "Sign in first.",
+        invalid: "Import payload is missing or malformed.",
+      },
       async run(args): Promise<ActionOutcome<GardenImportOutput>> {
         try {
-          const { draft } = await ops.readState();
+          const { garden, draft } = await ops.readState();
+          const denied = requireSignedIn(garden, "import");
+          if (denied) return denied;
           const fmt =
             args.format ??
             (args.files !== undefined
@@ -858,7 +987,22 @@ export function gardenCommands(ops: GardenCommandOps) {
             };
           }
           if (fmt === "zip" || fmt === "static" || fmt === "studio") {
-            const list = args.files ?? (args.bytes ? await readZip(args.bytes) : []);
+            let list: readonly SiteFile[];
+            if (args.files !== undefined) {
+              list = args.files;
+            } else if (args.bytes !== undefined) {
+              try {
+                list = await readZip(args.bytes);
+              } catch (err) {
+                return fail(err, "Pass a valid ZIP archive containing /index.html and retry garden.import.", {
+                  code: "invalid",
+                  retryable: false,
+                  field: "bytes",
+                });
+              }
+            } else {
+              list = [];
+            }
             if (list.length === 0) {
               return {
                 ok: false,
@@ -894,7 +1038,16 @@ export function gardenCommands(ops: GardenCommandOps) {
               },
             };
           }
-          const parsed = parseGardenImportBytes(args.bytes, args.filename ?? "garden.json", draft.profile, ops.newId);
+          let parsed: ReturnType<typeof parseGardenImportBytes>;
+          try {
+            parsed = parseGardenImportBytes(args.bytes, args.filename ?? "garden.json", draft.profile, ops.newId);
+          } catch (err) {
+            return fail(err, "Pass a valid Garden JSON/HTML export, person-os tar/JSON, or Markdown file and retry garden.import.", {
+              code: "invalid",
+              retryable: false,
+              field: "bytes",
+            });
+          }
           await ops.swapDraft(parsed.draft);
           if (args.publish === true) await ops.publish("garden");
           return {
@@ -933,6 +1086,7 @@ export function gardenCommands(ops: GardenCommandOps) {
           const { garden, draft } = await ops.readState();
           const format = args.format ?? "markdown";
           const rawTarget = args.target?.trim() ?? "";
+          const requestedPage = args.page !== undefined ? args.page.trim() : undefined;
           if (rawTarget !== "") {
             const codes = recordCodeMap(garden.exhibits.map((e) => e.owner));
             const found = resolveExhibit(rawTarget, garden.exhibits, codes);
@@ -949,6 +1103,9 @@ export function gardenCommands(ops: GardenCommandOps) {
               };
             }
             const site = found.site;
+            if (requestedPage !== undefined && !Object.hasOwn(site.pages, requestedPage)) {
+              return pageNotFound();
+            }
             if (format === "json") {
               const synthetic: Draft = {
                 v: 2,
@@ -972,9 +1129,10 @@ export function gardenCommands(ops: GardenCommandOps) {
                 },
               };
             }
-            const md = args.page
-              ? exportPageMarkdown({ root: site.root, pages: site.pages, profile: { name: found.name } }, args.page)
-              : exportSiteMarkdown({ root: site.root, pages: site.pages, profile: { name: found.name } });
+            const md =
+              requestedPage !== undefined
+                ? exportPageMarkdown({ root: site.root, pages: site.pages, profile: { name: found.name } }, requestedPage)
+                : exportSiteMarkdown({ root: site.root, pages: site.pages, profile: { name: found.name } });
             return {
               ok: true,
               data: {
@@ -984,6 +1142,9 @@ export function gardenCommands(ops: GardenCommandOps) {
                 content: md,
               },
             };
+          }
+          if (requestedPage !== undefined && !Object.hasOwn(draft.pages, requestedPage)) {
+            return pageNotFound();
           }
           if (format === "json") {
             return {
@@ -996,7 +1157,7 @@ export function gardenCommands(ops: GardenCommandOps) {
               },
             };
           }
-          const md = args.page ? exportPageMarkdown(draft, args.page) : exportSiteMarkdown(draft);
+          const md = requestedPage !== undefined ? exportPageMarkdown(draft, requestedPage) : exportSiteMarkdown(draft);
           return {
             ok: true,
             data: {
@@ -1025,7 +1186,20 @@ export function gardenCommands(ops: GardenCommandOps) {
       },
       async run({ handles }): Promise<ActionOutcome<{ readonly handles: readonly string[] }>> {
         try {
-          await ops.readState();
+          const { garden } = await ops.readState();
+          const denied = requireSignedIn(garden, "setFeatured");
+          if (denied) return denied;
+          if (!garden.canFeature) {
+            return {
+              ok: false,
+              error: {
+                code: "forbidden",
+                retryable: false,
+                messageKey: "Only coordinators or curators can feature gardens",
+                nextStep: "Sign in as a coordinator or curator and retry garden.setFeatured.",
+              },
+            };
+          }
           await ops.setFeatured(handles);
           const after = await ops.readState();
           return { ok: true, data: { handles: after.garden.featuredHandles } };
@@ -1048,9 +1222,14 @@ export function gardenCommands(ops: GardenCommandOps) {
         mime: s.string(),
         path: s.optional(s.string()),
       }),
+      errs: {
+        forbidden: "Sign in first.",
+      },
       async run({ bytes, mime, studio }): Promise<ActionOutcome<GardenKeepFileOutput>> {
         try {
-          await ops.readState();
+          const { garden } = await ops.readState();
+          const denied = requireSignedIn(garden, "keepFile");
+          if (denied) return denied;
           const data = await ops.keepFile(bytes, mime, studio);
           return { ok: true, data };
         } catch (err) {
@@ -1116,9 +1295,14 @@ export function gardenCommands(ops: GardenCommandOps) {
       ret: s.object({
         filled: s.boolean(),
       }),
+      errs: {
+        forbidden: "Sign in first.",
+      },
       async run({ id, url, again }): Promise<ActionOutcome<{ readonly filled: boolean }>> {
         try {
-          await ops.readState();
+          const { garden } = await ops.readState();
+          const denied = requireSignedIn(garden, "fillCard");
+          if (denied) return denied;
           await ops.fillCard(id, url, again ?? false);
           return { ok: true, data: { filled: true } };
         } catch (err) {
@@ -1138,9 +1322,14 @@ export function gardenCommands(ops: GardenCommandOps) {
       ret: s.object({
         generated: s.boolean(),
       }),
+      errs: {
+        forbidden: "Sign in first.",
+      },
       async run(args): Promise<ActionOutcome<{ readonly generated: boolean }>> {
         try {
-          await ops.readState();
+          const { garden } = await ops.readState();
+          const denied = requireSignedIn(garden, "generateStudio");
+          if (denied) return denied;
           await ops.generateStudioSite(args);
           return { ok: true, data: { generated: true } };
         } catch (err) {

@@ -173,3 +173,109 @@ test("setCard, setPage, publish, export, import, unpublish, reshow, keepFile, an
 
   device.dispose();
 });
+
+function expectCommandError(
+  res: { readonly ok: boolean; readonly error?: { readonly code: string; readonly retryable: boolean; readonly nextStep?: string } },
+  code: "forbidden" | "not_found" | "invalid",
+): void {
+  expect(res.ok).toBe(false);
+  if (res.ok || !res.error) return;
+  expect(res.error.code).toBe(code);
+  expect(res.error.retryable).toBe(false);
+  expect(typeof res.error.nextStep === "string" && res.error.nextStep.trim().length > 0).toBe(true);
+}
+
+test("unauthorized garden writes return forbidden with retryable false and nextStep", async () => {
+  const residentDevice = start(garden, { me: ME, city: CITY, residents: [ME, OTHER], roles: [], offline: true, hangHost: true });
+  const residentModel = residentDevice.model<GardenModel>("garden");
+  expectCommandError(await residentModel.commands.setFeatured.run({ handles: ["@bob"] }), "forbidden");
+  residentDevice.dispose();
+
+  const signedOutDevice = start(garden, { me: "", city: CITY, residents: [OTHER], roles: [], offline: true, hangHost: true });
+  const signedOutModel = signedOutDevice.model<GardenModel>("garden");
+  expectCommandError(await signedOutModel.commands.setFeatured.run({ handles: ["@bob"] }), "forbidden");
+  expectCommandError(await signedOutModel.commands.takeName.run({ name: "visitor" }), "forbidden");
+  expectCommandError(await signedOutModel.commands.setCard.run({ name: "Visitor", bio: "Hi" }), "forbidden");
+  expectCommandError(await signedOutModel.commands.setPage.run({ markdown: "# Hello" }), "forbidden");
+  expectCommandError(await signedOutModel.commands.publish.run({ mode: "garden" }), "forbidden");
+  expectCommandError(await signedOutModel.commands.unpublish.run({}), "forbidden");
+  expectCommandError(await signedOutModel.commands.reshow.run({ kind: "garden" }), "forbidden");
+  expectCommandError(await signedOutModel.commands.import.run({ format: "markdown", markdown: "# Hi" }), "forbidden");
+  expectCommandError(await signedOutModel.commands.keepFile.run({ bytes: new Uint8Array([1, 2, 3]), mime: "image/png" }), "forbidden");
+  signedOutDevice.dispose();
+});
+
+test("missing garden pages and targets return not_found with retryable false and nextStep", async () => {
+  const device = start(garden, { me: ME, city: CITY, residents: [ME, OTHER], roles: ["coordinator"], offline: true, hangHost: true });
+  device.seed(ME, { type: "garden/name", key: "ada", to: CITY, body: {} });
+  device.seed(OTHER, { type: "garden/name", key: "bob", to: CITY, body: {} });
+  device.seed(OTHER, { type: "site/card", key: "card", to: CITY, body: { name: "Bob", bio: "Resident", links: [] } });
+  device.seed(OTHER, {
+    type: "site/page",
+    key: "home",
+    to: CITY,
+    body: {
+      title: "Bob",
+      pageTitle: "Bob Home",
+      text: "Hello from Bob",
+      order: 0,
+      home: true,
+      blocks: [{ id: "b1", type: "paragraph", content: [{ text: "Hello from Bob" }] }],
+    },
+  });
+  device.seed(OTHER, {
+    type: "site/index",
+    key: "site",
+    to: CITY,
+    body: { kind: "garden", root: "home", pages: ["home"], cids: [], style: {}, files: {} },
+  });
+
+  const model = device.model<GardenModel>("garden");
+
+  expectCommandError(await model.commands.show.run({ page: "missing" }), "not_found");
+  expectCommandError(await model.commands.show.run({ target: "@ada", page: "missing" }), "not_found");
+  expectCommandError(await model.commands.show.run({ target: "@bob", page: "missing" }), "not_found");
+  expectCommandError(await model.commands.export.run({ page: "missing" }), "not_found");
+  expectCommandError(await model.commands.export.run({ target: "@bob", page: "missing" }), "not_found");
+  expectCommandError(await model.commands.export.run({ target: "@missing" }), "not_found");
+  expectCommandError(await model.commands.reshow.run({ id: "missing-version" }), "not_found");
+  expectCommandError(await model.commands.readFile.run({ cid: "missing-cid" }), "not_found");
+
+  device.dispose();
+});
+
+test("malformed garden handles and import payloads return invalid with retryable false and nextStep", async () => {
+  const device = start(garden, { me: ME, city: CITY, residents: [ME], roles: ["coordinator"], offline: true, hangHost: true });
+  device.seed(ME, { type: "garden/name", key: "ada", to: CITY, body: {} });
+  const model = device.model<GardenModel>("garden");
+
+  expectCommandError(await model.commands.takeName.run({ name: "bad handle!" }), "invalid");
+  expectCommandError(await model.commands.takeName.run({ name: "-leading-hyphen" }), "invalid");
+  expectCommandError(await model.commands.takeName.run({ name: "a" }), "invalid");
+
+  expectCommandError(
+    await model.commands.import.run({
+      format: "garden",
+      bytes: new TextEncoder().encode("{corrupt json"),
+      filename: "broken.garden.json",
+    }),
+    "invalid",
+  );
+  expectCommandError(
+    await model.commands.import.run({
+      format: "zip",
+      bytes: new TextEncoder().encode("not a valid zip archive payload"),
+      filename: "broken.zip",
+    }),
+    "invalid",
+  );
+  expectCommandError(
+    await model.commands.import.run({
+      format: "static",
+      files: [{ path: "/about.html", bytes: new TextEncoder().encode("<h1>No index</h1>"), type: "text/html" }],
+    }),
+    "invalid",
+  );
+
+  device.dispose();
+});
