@@ -27,6 +27,7 @@ import { Privacy } from "./privacy.tsx";
 import { Progress, progressOf } from "./progress.tsx";
 import { EditRecord } from "./record.tsx";
 import { Review } from "./review.tsx";
+import { RoomCard, RoomNotices, useRoom } from "./room-self.tsx";
 import { ScanSheet } from "./scan-sheet.tsx";
 import { SecaReport } from "./seca.tsx";
 import { SelfService } from "./self.tsx";
@@ -123,6 +124,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     deps.lan.changed();
   }, [deps]);
   useEffect(() => deps.onLanSynced(() => setVersion((n) => n + 1)), [deps]);
+  const room = useRoom(deps, ready, refresh);
   // biome-ignore lint/correctness/useExhaustiveDependencies: version is how a refresh asks for a new reading
   useEffect(() => {
     if (!ready) return;
@@ -368,6 +370,12 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           open={setEditing}
           apple={<AppleRow deps={deps} changed={refresh} dbReady={ready} onOpen={setAppleSheet} />}
           keepStart={appleSheet}
+          room={
+            <>
+              <RoomNotices deps={deps} room={room} />
+              <RoomCard deps={deps} room={room} />
+            </>
+          }
         />
         <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
       </>

@@ -42,6 +42,7 @@ import {
 } from "../lib/health/db/ocr.ts";
 import { initDb, pragmas } from "../lib/health/db/open.ts";
 import { confirmReview, lookupAlias } from "../lib/health/db/review.ts";
+import { importRoom, type RoomImport, roomFirst, roomLatest, SIDE_PRIORITY, setRoomFirst } from "../lib/health/db/room.ts";
 import type { Cursor } from "../lib/health/db/subset.ts";
 import { type Inventory, inventory, nextAt } from "../lib/health/db/sync.ts";
 import { exportJob, type Job, type PackCheck, packCheck } from "../lib/health/db/sync-pack.ts";
@@ -230,7 +231,10 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
   return {
     latest(): LatestRow[] {
       const out: LatestRow[] = [];
-      const top = db.prepare("SELECT start_ms AS ms FROM v_observation WHERE metric_id = ? ORDER BY start_ms DESC LIMIT 1");
+      const shown = `(m.agg <> 'level' OR o.value IS NOT NULL OR o.detail IS NOT NULL) AND NOT (s.connector = 'room' AND instr(s.external_id, '/') > 0 AND s.priority >= ${SIDE_PRIORITY})`;
+      const top = db.prepare(
+        `SELECT o.start_ms AS ms FROM v_observation o JOIN source s ON s.id = o.source_id JOIN metric m ON m.id = o.metric_id WHERE o.metric_id = ? AND ${shown} ORDER BY o.start_ms DESC LIMIT 1`,
+      );
       const pick = db.prepare(
         `SELECT m.code, m.name, m.unit, m.agg, o.start_ms, o.end_ms, o.tz_min, o.value, o.corrected,
                 s.connector, s.external_id, s.name AS source_name, i.meta AS import_meta, o.detail
@@ -238,7 +242,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
            JOIN metric m ON m.id = o.metric_id
            JOIN source s ON s.id = o.source_id
            JOIN import i ON i.id = o.import_id
-          WHERE o.metric_id = ? AND o.start_ms = ?
+          WHERE o.metric_id = ? AND o.start_ms = ? AND ${shown}
           ORDER BY s.priority, o.source_id LIMIT 1`,
       );
       try {
@@ -536,6 +540,22 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       const r = write(db, importId, a.rows);
       finish(db, importId, { now: now() });
       return { written: r.written, rejected: r.rejected };
+    },
+
+    importRoom(a: RoomImport) {
+      return importRoom(db, a, now());
+    },
+
+    roomLatest(a: { room: string }) {
+      return roomLatest(db, a.room);
+    },
+
+    roomFirst(a: { room: string }) {
+      return roomFirst(db, a.room);
+    },
+
+    setRoomFirst(a: { room: string; side: "left" | "right"; first: boolean; set_at: string; set_by: string }) {
+      setRoomFirst(db, a);
     },
 
     importLink(a: { connector: LinkConnector; userId: string; rows: ObsRow[] }) {

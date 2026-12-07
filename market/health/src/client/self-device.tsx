@@ -6,6 +6,7 @@ import type { Deps } from "./deps.ts";
 import { FdSelf } from "./fd-self.tsx";
 import type { DeviceKind } from "./fd-self-flow.ts";
 import { TopBar } from "./parts.tsx";
+import { RoomSelf } from "./room-self.tsx";
 import { SecaSelf } from "./seca-self.tsx";
 import { scanTarget } from "./self-flow.ts";
 
@@ -35,6 +36,10 @@ export function SelfDevice({ deps, device, back, changed }: { deps: Deps; device
 
   if (kind?.ok && kind.kind === "seca") return <SecaSelf deps={deps} device={device} back={back} changed={changed} />;
   if (kind?.ok && kind.kind === "bike") return <BikeSelf deps={deps} device={device} name={kind.name} back={back} changed={changed} />;
+  if (kind?.ok && kind.kind === "room")
+    return (
+      <RoomSelf deps={deps} device={device} place={{ name: kind.name, tz: kind.tz, sides: kind.sides }} back={back} changed={changed} />
+    );
   if (kind?.ok && kind.kind === "forcedecks") return <FdSelf deps={deps} device={device} name={kind.name} back={back} changed={changed} />;
   return (
     <div className="h-page h-self">
