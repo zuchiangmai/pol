@@ -759,12 +759,14 @@ function idbTx(tx: IDBTransaction): Promise<void> {
 
 export interface IndexedKeyringOptions {
   readonly dirtyOnWrite?: boolean | undefined;
+  readonly now?: (() => number) | undefined;
 }
 
 export class IndexedKeyringKv implements KeyringKv {
   private readonly idb: IDBFactory;
   private readonly dbName: string;
   private readonly dirtyOnWrite: boolean;
+  private readonly now: () => number;
   private dbPromise: Promise<IDBDatabase> | undefined;
   private existingPromise: Promise<IDBDatabase | undefined> | undefined;
   private migrated = false;
@@ -774,6 +776,7 @@ export class IndexedKeyringKv implements KeyringKv {
     this.idb = idb;
     this.dbName = dbName;
     this.dirtyOnWrite = options.dirtyOnWrite === true;
+    this.now = options.now ?? (() => Date.now());
   }
 
   private attachDbHandlers(db: IDBDatabase): void {
@@ -801,7 +804,7 @@ export class IndexedKeyringKv implements KeyringKv {
       const wdone = idbTx(wtx);
       const ws = wtx.objectStore("keys");
       const existing = normalizeHeld(await idbReq<unknown>(ws.get(`account:${legacy.did}`)));
-      ws.put(mergeHeld(existing, legacy, legacy.used ?? Date.now()), `account:${legacy.did}`);
+      ws.put(mergeHeld(existing, legacy, legacy.used ?? this.now()), `account:${legacy.did}`);
       if (typeof curRaw !== "string" || curRaw === "") ws.put(legacy.did, "current");
       ws.delete("me");
       await wdone;
@@ -948,7 +951,7 @@ export class IndexedKeyringKv implements KeyringKv {
       await wdone;
       return undefined;
     }
-    const normalized = normalizeIdbKeyringEntries(rawKeys, rawValues, Date.now());
+    const normalized = normalizeIdbKeyringEntries(rawKeys, rawValues, this.now());
     ws.delete(IDB_DIRTY_KEY);
     await wdone;
     return normalized;

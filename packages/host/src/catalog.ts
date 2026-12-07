@@ -212,9 +212,12 @@ export class Catalog {
   private readonly moved = new Set<string>();
   private readonly bytesByDid = new Map<string, number>();
   private readonly stmts = new Map<string, StatementSync>();
+  private readonly now: () => number;
   private nextHeldBackReleaseAt: bigint | undefined;
 
-  constructor(path: string, nowMs = Date.now()) {
+  constructor(path: string, nowMs?: number, now: () => number = () => Date.now()) {
+    this.now = now;
+    const bootNowMs = nowMs ?? now();
     this.db = new DatabaseSync(path);
     this.db.exec("pragma journal_mode = wal; pragma synchronous = normal; pragma busy_timeout = 5000;");
     this.db.exec(TRUTH_SCHEMA);
@@ -227,7 +230,7 @@ export class Catalog {
     if (this.fresh) {
       const hasTruth = Number(this.db.prepare("select count(*) as n from heads").get()?.n ?? 0) > 0;
       if (hasTruth) {
-        this.rebuildDerived(nowMs);
+        this.rebuildDerived(bootNowMs);
       } else {
         this.setMeta("layout", LAYOUT);
         this.setMeta("filled", "yes");
@@ -250,7 +253,7 @@ export class Catalog {
     this.stmt("insert into meta (k, v) values (?, ?) on conflict (k) do update set v = excluded.v").run(k, v);
   }
 
-  rebuildDerived(nowMs = Date.now()): void {
+  rebuildDerived(nowMs = this.now()): void {
     this.stmts.clear();
     const run = (): void => {
       this.db.exec(
@@ -384,7 +387,7 @@ export class Catalog {
     return true;
   }
 
-  syncCurrentPath(by: string, type: string, key: string, lookup: Lookup, nowMs = Date.now()): Cid[] {
+  syncCurrentPath(by: string, type: string, key: string, lookup: Lookup, nowMs = this.now()): Cid[] {
     const nowInt = Math.trunc(nowMs);
     const s = this.stmt("select cid, at, is_gone, header from heads where by_did = ? and type = ? and key = ?");
     s.setReadBigInts(true);
@@ -865,7 +868,7 @@ export class Catalog {
     }));
   }
 
-  recent(f: CatalogFilter, n: number, from?: { at: bigint; cid: Uint8Array }, nowMs = Date.now()): CatalogRow[] {
+  recent(f: CatalogFilter, n: number, from?: { at: bigint; cid: Uint8Array }, nowMs = this.now()): CatalogRow[] {
     const maxAt = BigInt(Math.trunc(nowMs)) + BigInt(HOLD_BACK_MS);
     return this.scanTable("heads", f, n, from, maxAt);
   }
@@ -887,7 +890,7 @@ export class Catalog {
       .map((r) => ({ by: r.by_did as string, type: r.type as string, key: r.key as string }));
   }
 
-  activeCount(f: CatalogFilter, nowMs = Date.now()): number {
+  activeCount(f: CatalogFilter, nowMs = this.now()): number {
     const { sql, args } = this.where(f);
     args.push(BigInt(Math.trunc(nowMs)) + BigInt(HOLD_BACK_MS));
     return Number(this.stmt(`select count(*) as n from heads where ${sql} and at >= 0 and at <= ?`).get(...args)?.n ?? 0);

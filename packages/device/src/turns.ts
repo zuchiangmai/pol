@@ -10,13 +10,13 @@ const breathe = (): Promise<void> =>
     port2.postMessage(undefined);
   });
 
-export function stretch(ms: number = STRETCH_MS): { rest(): Promise<void> | undefined } {
-  let since = Date.now();
+export function stretch(ms: number = STRETCH_MS, now: () => number = () => Date.now()): { rest(): Promise<void> | undefined } {
+  let since = now();
   return {
     rest() {
-      if (Date.now() - since < ms) return undefined;
+      if (now() - since < ms) return undefined;
       return breathe().then(() => {
-        since = Date.now();
+        since = now();
       });
     },
   };

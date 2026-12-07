@@ -4,10 +4,13 @@ import { bodyCid, descriptionProblem, utf8 } from "@pol/zu";
 import { describe, expect, test } from "vitest";
 import {
   type ActionOutcome,
+  type CommandArgs,
+  type CommandData,
   type CommandMap,
   cell,
   commandToolsJsonSchema,
   createMemoryIdempotencyStore,
+  defaultNextStepFor,
   defineCommands,
   deserializeActionOutcome,
   hashCommandInput,
@@ -17,9 +20,11 @@ import {
   type OutcomeError,
   refusal,
   refused,
+  runCommand,
   s,
   serializeActionOutcome,
   toJsonSchema,
+  unwrapCommands,
   unwrapOutcome,
 } from "../src/index.ts";
 import { MARKET_SHARED } from "../src/platform.ts";
@@ -204,11 +209,21 @@ describe("s.* schema FieldDescription metadata and defineCommands", () => {
 
     expect(await commands.post.run({ text: "FORBIDDEN", mode: "public" })).toEqual({
       ok: false,
-      error: { code: "forbidden", retryable: false, messageKey: "Sign in first." },
+      error: {
+        code: "forbidden",
+        retryable: false,
+        messageKey: "Sign in first.",
+        nextStep: defaultNextStepFor("forbidden"),
+      },
     });
     expect(await commands.post.run({ text: "OFFLINE", mode: "public" })).toEqual({
       ok: false,
-      error: { code: "offline", retryable: true, messageKey: "You’re offline." },
+      error: {
+        code: "offline",
+        retryable: true,
+        messageKey: "You’re offline.",
+        nextStep: defaultNextStepFor("offline"),
+      },
     });
     expect(await commands.post.run({ text: "CONFLICT", mode: "public" })).toEqual({
       ok: false,
@@ -217,11 +232,17 @@ describe("s.* schema FieldDescription metadata and defineCommands", () => {
         retryable: false,
         messageKey: "Notice {text} already exists.",
         messageValues: { text: "CONFLICT" },
+        nextStep: defaultNextStepFor("conflict"),
       },
     });
     expect(await commands.post.run({ text: "CRASH", mode: "public" })).toEqual({
       ok: false,
-      error: { code: "unavailable", retryable: true, messageKey: "Something went wrong here." },
+      error: {
+        code: "unavailable",
+        retryable: true,
+        messageKey: "Something went wrong here.",
+        nextStep: defaultNextStepFor("unavailable"),
+      },
     });
 
     const controller = new AbortController();
@@ -601,5 +622,122 @@ describe("s.* schema FieldDescription metadata and defineCommands", () => {
       expect(data.rawBig).toBe(rawBig);
       expect(String(data.rawCid)).toBe(rawCid.toString());
     }
+  });
+
+  test("defineCommands resolves per-command, options-level, and per-code default nextStep while preserving error nextStep", async () => {
+    const commands = defineCommands(
+      {
+        withStaticStep: {
+          doc: "Uses a static fallback nextStep.",
+          effect: "write",
+          args: s.object({ mode: s.oneOf("throw", "carry", "return") }),
+          nextStep: "Verify permissions and retry.",
+          run: async ({ mode }) => {
+            if (mode === "carry") throw Object.assign(failure("none"), { nextStep: "Run list to pick a valid ID." });
+            if (mode === "return") return refused("not_found", "Not found.");
+            throw failure("auth");
+          },
+        },
+        withFnStep: {
+          doc: "Uses a per-code nextStep callback.",
+          effect: "read",
+          args: s.object({ kind: s.oneOf("notFound", "other") }),
+          nextStep: (code) => (code === "not_found" ? "Check the slug with list." : undefined),
+          run: async ({ kind }) => {
+            if (kind === "notFound") throw failure("none");
+            throw new Error("boom");
+          },
+        },
+        withDefaultOnly: {
+          doc: "Falls back to options.nextStep.",
+          effect: "read",
+          run: async () => {
+            throw failure("bad");
+          },
+        },
+      },
+      { nextStep: "Check plugin state and retry." },
+    );
+
+    expect(await commands.withStaticStep.run({ mode: "throw" })).toMatchObject({
+      ok: false,
+      error: { code: "forbidden", nextStep: "Verify permissions and retry." },
+    });
+    expect(await commands.withStaticStep.run({ mode: "carry" })).toMatchObject({
+      ok: false,
+      error: { code: "not_found", nextStep: "Run list to pick a valid ID." },
+    });
+    expect(await commands.withStaticStep.run({ mode: "return" })).toMatchObject({
+      ok: false,
+      error: { code: "not_found", nextStep: "Verify permissions and retry." },
+    });
+    expect(await commands.withFnStep.run({ kind: "notFound" })).toMatchObject({
+      ok: false,
+      error: { code: "not_found", nextStep: "Check the slug with list." },
+    });
+    expect(await commands.withFnStep.run({ kind: "other" })).toMatchObject({
+      ok: false,
+      error: { code: "unavailable", nextStep: defaultNextStepFor("unavailable") },
+    });
+    expect(await commands.withDefaultOnly.run({})).toMatchObject({
+      ok: false,
+      error: { code: "invalid", nextStep: "Check plugin state and retry." },
+    });
+
+    expect(await runCommand(() => ({ ok: 1 }))).toEqual({ ok: true, data: { ok: 1 } });
+    expect(
+      await runCommand(async () => {
+        throw failure("none");
+      }, "List items first."),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "not_found", nextStep: "List items first." },
+    });
+  });
+
+  test("unwrapCommands resolves data directly, forwards app context, and throws OutcomeError on failure", async () => {
+    const seenApps: (string | undefined)[] = [];
+    const commands = defineCommands({
+      ping: {
+        doc: "Ping command.",
+        effect: "read",
+        run: async (_args, env) => {
+          seenApps.push(env?.app);
+          return { ok: true, data: { pong: true } };
+        },
+      },
+      greet: {
+        doc: "Greet a resident.",
+        effect: "write",
+        args: s.object({ name: s.text(20) }),
+        run: async ({ name }, env) => {
+          seenApps.push(env?.app);
+          if (name === "FAIL") throw failure("auth");
+          return { ok: true, data: { message: `Hi ${name}` } };
+        },
+      },
+    });
+
+    type GreetArgs = CommandArgs<typeof commands.greet>;
+    type GreetData = CommandData<typeof commands.greet>;
+    const sampleArgs: GreetArgs = { name: "Ada" };
+    const api = unwrapCommands(commands, "demo");
+
+    expect(await api.ping()).toEqual({ pong: true });
+    const greeting: GreetData = await api.greet(sampleArgs);
+    expect(greeting).toEqual({ message: "Hi Ada" });
+    await api.ping({}, { app: "override" });
+    expect(seenApps).toEqual(["demo", "demo", "override"]);
+
+    let caught: unknown;
+    try {
+      await api.greet({ name: "FAIL" });
+    } catch (err) {
+      caught = err;
+    }
+    const typed = caught as OutcomeError;
+    expect(typed).toBeInstanceOf(Error);
+    expect(typed.code).toBe("forbidden");
+    expect(typed.nextStep).toBe(defaultNextStepFor("forbidden"));
   });
 });

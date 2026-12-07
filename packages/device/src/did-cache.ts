@@ -66,12 +66,14 @@ function finished(tx: IDBTransaction): Promise<void> {
 
 export class IndexedDidStore implements DidStore {
   private readonly name: string;
+  private readonly now: () => number;
   private db: Promise<IDBDatabase> | undefined;
   private readonly pending = new Map<string, KeptDid | null>();
   private flushing: Promise<void> | undefined;
 
-  constructor(name: string = DID_DB) {
+  constructor(name: string = DID_DB, now: () => number = () => Date.now()) {
     this.name = name;
+    this.now = now;
   }
 
   async get(did: string): Promise<unknown> {
@@ -115,7 +117,7 @@ export class IndexedDidStore implements DidStore {
   }
 
   private async drop(db: IDBDatabase): Promise<void> {
-    const range = IDBKeyRange.bound(0, Date.now() - DROP_AFTER_MS);
+    const range = IDBKeyRange.bound(0, this.now() - DROP_AFTER_MS);
     const old = await done(db.transaction(STORE, "readonly").objectStore(STORE).index(BY_TIME).getAllKeys(range));
     if (old.length === 0) return;
     const tx = db.transaction(STORE, "readwrite");

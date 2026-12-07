@@ -3,6 +3,7 @@ import { refusal } from "@pol/contract/refusal";
 import type { Source } from "@pol/contract/source";
 import { genesisOf, type PlcOperation, recordCid, rotationKey, submitOperation } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import { deviceClockNow } from "./now.ts";
 import { VERSION } from "./version.ts";
 
 /** The recovery key of a did:zu (its rotation key), as the page's key store keeps it. */
@@ -97,7 +98,8 @@ export class RegistrationService extends Service {
       if (word !== "bad" || did === undefined || header.by !== did) return;
       const { state } = this.w.status;
       if (state === "unregistered" || state === "registering") void this.waitAgain(did).catch(() => undefined);
-      else if (this.w.backAt !== undefined && Date.now() - this.w.backAt < STRAGGLER_MS) void this.oncemore(header).catch(() => undefined);
+      else if (this.w.backAt !== undefined && deviceClockNow(this.home) - this.w.backAt < STRAGGLER_MS)
+        void this.oncemore(header).catch(() => undefined);
       else this.doubt();
     });
     ctx.on("store/refused", (header, word) => {
@@ -115,7 +117,7 @@ export class RegistrationService extends Service {
   }
 
   private doubt(): void {
-    if (Date.now() - this.w.askedAt >= readLive(this.config.recheckMs)) void this.check();
+    if (deviceClockNow(this.home) - this.w.askedAt >= readLive(this.config.recheckMs)) void this.check();
   }
 
   need(): void {
@@ -174,7 +176,7 @@ export class RegistrationService extends Service {
       return;
     }
     if (did !== this.w.did) this.set(did, "unknown");
-    this.w.askedAt = Date.now();
+    this.w.askedAt = deviceClockNow(this.home);
     const answer = await this.ask(did);
     if (this.w.stopped || did !== this.home.keys.did()) return;
     if (answer === undefined) {
@@ -195,7 +197,7 @@ export class RegistrationService extends Service {
   }
 
   private async back(did: string): Promise<void> {
-    this.w.backAt = Date.now();
+    this.w.backAt = deviceClockNow(this.home);
     await this.waitAgain(did);
     this.settled(did);
   }

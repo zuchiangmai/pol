@@ -1,4 +1,4 @@
-import { keepSame } from "@pol/app-kit";
+import { clockNow, keepSame } from "@pol/app-kit";
 import { grantedList, grantOf } from "@pol/boot/grant";
 import { isCompartmentApp, scopePodQuery } from "@pol/contract/pod";
 import type { ProjectionState } from "@pol/contract/projection";
@@ -892,7 +892,7 @@ export class PodTableEngine {
       const id = `device::${scopeOwner}::${city}::${spec.type}`;
       const existing = this.tables.get(id);
       if (existing) {
-        const at = input.at ?? rowTimestamp(input.body, Date.now());
+        const at = input.at ?? rowTimestamp(input.body, clockNow(this.home.get("clock")));
         if (
           existing.range.upsert({
             key: input.key,
@@ -923,7 +923,7 @@ export class PodTableEngine {
     const { frontierRow } = await this.readRowSlotState(spec.type, input.key);
     const heldLocal = this.selfStates.get(spec.type)?.[input.key];
     const prevRow = heldLocal && frontierRow ? mergeCausalRow(heldLocal, frontierRow) : (heldLocal ?? frontierRow);
-    const at = input.at ?? Date.now();
+    const at = input.at ?? clockNow(this.home.get("clock"));
     const updatedRow = writeCausalRow(prevRow, input.key, input.body, at);
     const nextMap = { ...(this.selfStates.get(spec.type) ?? {}), [input.key]: updatedRow };
     this.selfStates.set(spec.type, nextMap);
@@ -977,7 +977,7 @@ export class PodTableEngine {
     const { frontierRow } = await this.readRowSlotState(spec.type, input.key);
     const heldLocal = this.selfStates.get(spec.type)?.[input.key];
     const prevRow = heldLocal && frontierRow ? mergeCausalRow(heldLocal, frontierRow) : (heldLocal ?? frontierRow);
-    const at = input.at ?? Date.now();
+    const at = input.at ?? clockNow(this.home.get("clock"));
     const tomb = deleteCausalRow(prevRow, input.key, at);
     const nextMap = { ...(this.selfStates.get(spec.type) ?? {}), [input.key]: tomb };
     this.selfStates.set(spec.type, nextMap);

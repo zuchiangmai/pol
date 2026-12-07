@@ -1,7 +1,10 @@
+import { cell, type Source, type UnwrappedCommands, unwrapCommands } from "@pol/app-kit";
+import { shortName } from "@pol/contract/names";
 import { type ActionError, type ActionOutcome, actionErrorOf, type CommandSpec } from "@pol/contract/outcome";
 import { cameFrom, SHIPPED_APPS } from "@pol/contract/routes";
 import { sayError } from "@pol/locale/said";
 import { clockOpts, domain, fmt } from "@pol/locale/words";
+import type { Context } from "cordis";
 
 export { defineStore } from "@deepseek-ai/dsh-client-store";
 export { sayError, sentence, withSaid } from "@pol/locale/said";
@@ -92,6 +95,136 @@ export function bindCommands<C extends Readonly<Record<string, CommandSpec>>>(
     };
   }
   return Object.freeze(out) as BoundCommands<C>;
+}
+
+/**
+ * Combines `bindCommands` and `unwrapCommands`: localizes `!res.ok` errors via `sayError`,
+ * surfaces optional toast feedback, and resolves directly to `data` or throws an `OutcomeError`.
+ */
+export function bindUnwrappedCommands<C extends Readonly<Record<string, CommandSpec>>>(
+  commands: C,
+  localeDomain: string,
+  options: BindCommandsOptions = {},
+): UnwrappedCommands<BoundCommands<C>> {
+  return unwrapCommands(bindCommands(commands, localeDomain, options));
+}
+
+/** Snapshot of the device `names` service exposed to UI components via `namesCell`. */
+export interface NamesSnapshot {
+  of(did: string, fallback?: string): string;
+  handle(did: string): string | undefined;
+  didOfHandle(handle: string): string | undefined;
+  known(): readonly string[];
+}
+
+interface NameServiceLike {
+  of(did: string): string | undefined;
+  handle?(did: string): string | undefined;
+  didOfHandle?(handle: string): string | undefined;
+  known?(): readonly string[];
+}
+
+/**
+ * Reactive `Source` backed by `ctx.get("names", false)` that refreshes on `"names/changed"` and late `"names"` service startup.
+ * Pass an optional `project` mapper when a plugin needs a custom view shape.
+ */
+export function namesCell(ctx: Context): Source<NamesSnapshot>;
+export function namesCell<T>(ctx: Context, project: (names: NamesSnapshot) => T): Source<T>;
+export function namesCell<T = NamesSnapshot>(ctx: Context, project?: (names: NamesSnapshot) => T): Source<T> {
+  const service = (): NameServiceLike | undefined => ctx.get("names", false) as NameServiceLike | undefined;
+  const read = (): T => {
+    const svc = service();
+    const snap: NamesSnapshot = {
+      of: (did, fallback) => {
+        if (did !== "" && !did.startsWith("did:")) return did;
+        return svc?.of(did) ?? (fallback && fallback !== "" ? fallback : shortName(did));
+      },
+      handle: (did) => (did === "" ? undefined : svc?.handle?.(did)),
+      didOfHandle: (handle) => svc?.didOfHandle?.(handle),
+      known: () => svc?.known?.() ?? [],
+    };
+    return (project ? project(snap) : snap) as T;
+  };
+  const out = cell<T>(read());
+  ctx.on("names/changed", () => out.set(read()));
+  ctx.on("internal/service", (name) => {
+    if (name === "names") out.set(read());
+  });
+  return out;
+}
+
+/** Reference-counted object URL lease returned by `ObjectUrlPool.acquire`. */
+export interface ObjectUrlLease {
+  readonly url: string;
+  release(): void;
+}
+
+/** Reference-counted object URL pool that revokes URLs on final release or fiber disposal. */
+export interface ObjectUrlPool {
+  acquire(key: string, data: Blob | Uint8Array | (() => Blob | Uint8Array), type?: string): ObjectUrlLease;
+  get(key: string): string | undefined;
+  readonly size: number;
+  dispose(): void;
+}
+
+interface EffectHost {
+  effect(fn: () => () => void, label?: string): unknown;
+}
+
+/**
+ * Creates a reference-counted `URL.createObjectURL` pool keyed by string.
+ * When `ctx` is provided, every remaining URL is automatically revoked when `ctx`'s fiber disposes.
+ */
+export function createObjectUrlPool(ctx?: EffectHost, label = "ui.object-urls"): ObjectUrlPool {
+  const held = new Map<string, { readonly url: string; count: number }>();
+
+  const toBlob = (raw: Blob | Uint8Array, type: string): Blob => {
+    if (raw instanceof Blob) return raw;
+    const copy = new Uint8Array(raw.byteLength);
+    copy.set(raw);
+    return new Blob([copy], { type });
+  };
+
+  const dispose = (): void => {
+    for (const entry of held.values()) URL.revokeObjectURL(entry.url);
+    held.clear();
+  };
+
+  if (ctx) {
+    ctx.effect(() => dispose, label);
+  }
+
+  return {
+    acquire(key, data, type = "application/octet-stream") {
+      let entry = held.get(key);
+      if (!entry) {
+        const resolved = typeof data === "function" ? data() : data;
+        entry = { url: URL.createObjectURL(toBlob(resolved, type)), count: 0 };
+        held.set(key, entry);
+      }
+      entry.count += 1;
+      let released = false;
+      const owned = entry;
+      return {
+        url: owned.url,
+        release() {
+          if (released) return;
+          released = true;
+          owned.count -= 1;
+          if (owned.count > 0 || held.get(key) !== owned) return;
+          held.delete(key);
+          URL.revokeObjectURL(owned.url);
+        },
+      };
+    },
+    get(key) {
+      return held.get(key)?.url;
+    },
+    get size() {
+      return held.size;
+    },
+    dispose,
+  };
 }
 
 /** What the back button says it does. */

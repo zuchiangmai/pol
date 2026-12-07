@@ -18,6 +18,7 @@ import type { HeldRecord, RecordQuery } from "@pol/contract/records";
 import { batch, type Cell, cell } from "@pol/contract/source";
 import { asHeader, Cid, decode, encode, type Header, sha256, toHex, utf8, type Value } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import { deviceClockNow } from "./now.ts";
 import type { DeltaSinceResult, UnitSnapshotRow } from "./record-db.ts";
 import { MAX_UNIT_SNAPSHOT_BYTES } from "./sqlite-views.ts";
 import { stretch } from "./turns.ts";
@@ -711,7 +712,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
   }
 
   private now(): number {
-    return this.home.get("clock")?.now() ?? Date.now();
+    return deviceClockNow(this.home);
   }
 
   private delay(ms: number, fn: () => void): () => void {

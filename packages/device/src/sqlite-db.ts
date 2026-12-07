@@ -65,10 +65,13 @@ class NodeSqlDriver implements SqlDriver {
 export class SqliteRecordDb implements PagedRecordDb {
   readonly paged = true as const;
   private readonly core: SqliteCore;
+  private readonly now: () => number;
 
-  constructor(path = ":memory:") {
+  constructor(path = ":memory:", now: () => number = () => Date.now()) {
+    this.now = now;
     const viewsPath = path === ":memory:" ? ":memory:" : `${path}.views.db`;
     this.core = new SqliteCore(new NodeSqlDriver(path), {
+      now,
       views: {
         filename: viewsPath,
         unlink:
@@ -92,7 +95,7 @@ export class SqliteRecordDb implements PagedRecordDb {
   }
 
   queryCurrent(q: LiveRangeQuery = {}): StoredRecord[] {
-    return this.core.queryCurrentPage({ ...q, nowMs: Date.now() });
+    return this.core.queryCurrentPage({ ...q, nowMs: this.now() });
   }
 
   hasSync(cid: string): boolean {

@@ -619,7 +619,7 @@ export async function searchChannel(channel: EchoChannelId, win: SearchWindow, e
             search_query: q,
             search_engine: "search_pro_sogou",
             count: 20,
-            search_recency_filter: Date.now() - win.fromMs <= 31 * 86_400_000 ? "oneMonth" : "oneYear",
+            search_recency_filter: win.toMs - win.fromMs <= 31 * 86_400_000 ? "oneMonth" : "oneYear",
           }),
         },
         timeoutMs,

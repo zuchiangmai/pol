@@ -27,6 +27,7 @@ import {
 } from "@pol/contract/outcome";
 import { MALFORMED } from "@pol/contract/refusal";
 import { Cid, descriptionProblem, type FieldDescription, fromHex, sha256, toHex, utf8, type Value, valueProblem } from "@pol/zu";
+import { unwrapOutcome } from "./outcome.ts";
 import type { ObjectSchema, Schema } from "./schema.ts";
 import { clockNow } from "./time.ts";
 
@@ -58,11 +59,118 @@ export {
   toJsonSchema,
 };
 
+/** Resolves a fallback `nextStep` string for a failed command outcome. */
+export type NextStepResolver = string | ((code: ActionErrorCode, error: ActionError) => string | undefined);
+
 /** Options passed to `defineCommands` for app scoping and write-idempotency persistence. */
 export interface DefineCommandsOptions {
   readonly app?: string | undefined;
   readonly idempotencyStore?: IdempotencyStore | undefined;
   readonly now?: (() => number) | undefined;
+  readonly nextStep?: NextStepResolver | undefined;
+}
+
+const DEFAULT_NEXT_STEP: Readonly<Record<ActionErrorCode, string>> = {
+  invalid: "Fix the input arguments and retry.",
+  forbidden: "Sign in with a resident account and retry.",
+  not_found: "Check the ID and retry.",
+  conflict: "Refresh state and retry.",
+  offline: "Reconnect to the city host and retry.",
+  unavailable: "Reconnect to the city host and retry.",
+  external_failed: "Check the external service and retry.",
+  outcome_unknown: "Check state before retrying.",
+  needs_approval: "Confirm the action and retry.",
+};
+
+/** Returns the default CLI/agent remediation guidance for an `ActionErrorCode`. */
+export function defaultNextStepFor(code: ActionErrorCode): string {
+  return DEFAULT_NEXT_STEP[code];
+}
+
+function resolveNextStep(error: ActionError, fallback?: NextStepResolver): string {
+  if (error.nextStep !== undefined && error.nextStep !== "") return error.nextStep;
+  const resolved = typeof fallback === "function" ? fallback(error.code, error) : fallback;
+  if (resolved !== undefined && resolved !== "") return resolved;
+  return DEFAULT_NEXT_STEP[error.code];
+}
+
+function attachExplicitNextStep<T>(outcome: ActionOutcome<T>, fallback?: NextStepResolver): ActionOutcome<T> {
+  if (outcome.ok || fallback === undefined) return outcome;
+  if (outcome.error.nextStep !== undefined && outcome.error.nextStep !== "") return outcome;
+  const resolved = typeof fallback === "function" ? fallback(outcome.error.code, outcome.error) : fallback;
+  if (resolved === undefined || resolved === "") return outcome;
+  return { ok: false, error: { ...outcome.error, nextStep: resolved } };
+}
+
+function catchCommandError(err: unknown, fallback?: NextStepResolver): ActionOutcome<never> {
+  const base = actionErrorOf(err);
+  const nextStep = resolveNextStep(base, fallback);
+  return {
+    ok: false,
+    error: base.nextStep === nextStep ? base : { ...base, nextStep },
+  };
+}
+
+/** Runs `fn`, returning `{ ok: true, data }` or converting any thrown error into an `ActionOutcome` with a `nextStep`. */
+export async function runCommand<T>(fn: () => Promise<T> | T, fallbackNextStep?: NextStepResolver): Promise<ActionOutcome<T>> {
+  try {
+    return { ok: true, data: await fn() };
+  } catch (err) {
+    return catchCommandError(err, fallbackNextStep);
+  }
+}
+
+type AnyCommandFn = (...args: never[]) => Promise<ActionOutcome<unknown>>;
+type AnyCommandEntry = CommandSpec | AnyCommandFn;
+
+/** Extracts the argument type of a `CommandSpec` or bound command function. */
+export type CommandArgs<S> =
+  S extends CommandSpec<infer Args, infer _Ret>
+    ? Args
+    : S extends (args: infer Args, ...rest: never[]) => Promise<ActionOutcome<unknown>>
+      ? Exclude<Args, undefined>
+      : never;
+
+/** Extracts the success payload type of a `CommandSpec` or bound command function. */
+export type CommandData<S> =
+  S extends CommandSpec<infer _Args, infer Ret> ? Ret : S extends (...args: never[]) => Promise<ActionOutcome<infer Ret>> ? Ret : never;
+
+/** Direct async callable that unwraps a command's `ActionOutcome<Ret>` into `Promise<Ret>`. */
+export type UnwrappedCommand<Args, Ret, Opts = CommandContext> = [Record<never, never>] extends [Args]
+  ? (args?: Args, opts?: Opts) => Promise<Ret>
+  : (args: Args, opts?: Opts) => Promise<Ret>;
+
+type UnwrapBoundEntry<F> = F extends (args: infer Args, opts?: infer Opts) => Promise<ActionOutcome<infer Ret>>
+  ? undefined extends Args
+    ? (args?: Exclude<Args, undefined>, opts?: Opts) => Promise<Ret>
+    : UnwrappedCommand<Args, Ret, Opts>
+  : never;
+
+/** Mapped record of throwing async command callers produced by `unwrapCommands`. */
+export type UnwrappedCommands<C extends Readonly<Record<string, AnyCommandEntry>>> = {
+  readonly [K in keyof C]: C[K] extends CommandSpec<infer Args, infer Ret>
+    ? UnwrappedCommand<Args, Ret, CommandContext>
+    : UnwrapBoundEntry<C[K]>;
+};
+
+/**
+ * Wraps a `CommandMap` (or UI-bound command map) so each command resolves directly to its `data`
+ * or throws an `OutcomeError` via `unwrapOutcome`.
+ */
+export function unwrapCommands<C extends Readonly<Record<string, AnyCommandEntry>>>(commands: C, app?: string): UnwrappedCommands<C> {
+  const out: Record<string, unknown> = {};
+  for (const [name, entry] of Object.entries(commands)) {
+    if (typeof entry === "function") {
+      const call = entry as (args?: Record<string, unknown>, opts?: unknown) => Promise<ActionOutcome<unknown>>;
+      out[name] = (rawArgs?: Record<string, unknown>, opts?: unknown): Promise<unknown> => unwrapOutcome(call(rawArgs, opts));
+    } else {
+      out[name] = (rawArgs?: Record<string, unknown>, env?: CommandContext): Promise<unknown> => {
+        const resolvedEnv = app !== undefined && env?.app === undefined ? { ...env, app } : env;
+        return unwrapOutcome(entry.run(rawArgs ?? {}, resolvedEnv));
+      };
+    }
+  }
+  return Object.freeze(out) as UnwrappedCommands<C>;
 }
 
 const IDEMPOTENCY_CONFLICT_MESSAGE = "Idempotency key already used with different input.";
@@ -202,6 +310,7 @@ export interface CommandDefinition<Args = EmptyArgs, Ret = unknown> {
   readonly ret?: Schema<unknown> | MapFieldDescription | undefined;
   readonly errs?: Readonly<Record<string, string>> | undefined;
   readonly confirm?: CommandConfirm<Args> | undefined;
+  readonly nextStep?: NextStepResolver | undefined;
   readonly run: (args: Args, env?: CommandEnv) => Promise<ActionOutcome<Ret>>;
 }
 
@@ -331,6 +440,7 @@ export function defineCommands<A extends { readonly [K in keyof A]: unknown }, R
       readonly ret?: Schema<unknown> | MapFieldDescription | undefined;
       readonly errs?: Readonly<Record<string, string>> | undefined;
       readonly confirm?: CommandConfirm<NoInfer<ResolvedArgs<A[K]>>> | undefined;
+      readonly nextStep?: NextStepResolver | undefined;
       readonly run: (args: NoInfer<ResolvedArgs<A[K]>>, env?: CommandEnv) => Promise<ActionOutcome<R[K]>>;
     };
   },
@@ -345,6 +455,7 @@ export function defineCommands<A extends { readonly [K in keyof A]: unknown }, R
       ? (resolveMapField(argsSchema, `command "${name}" args`) as MapFieldDescription)
       : { type: "map" };
     const retField = resolveMapField(def.ret, `command "${name}" ret`);
+    const fallbackNextStep = def.nextStep ?? options?.nextStep;
 
     const spec: CommandSpec<unknown, unknown> = {
       doc: def.doc,
@@ -402,9 +513,9 @@ export function defineCommands<A extends { readonly [K in keyof A]: unknown }, R
         const idemKey = rawKey && rawKey.length > 0 ? rawKey : undefined;
         if (!idemKey) {
           try {
-            return await def.run(candidate, env);
+            return attachExplicitNextStep(await def.run(candidate, env), fallbackNextStep);
           } catch (err) {
-            return { ok: false, error: actionErrorOf(err) };
+            return catchCommandError(err, fallbackNextStep);
           }
         }
         const store = env?.idempotencyStore ?? defaultStore;
@@ -435,9 +546,9 @@ export function defineCommands<A extends { readonly [K in keyof A]: unknown }, R
           }
           let outcome: ActionOutcome<unknown>;
           try {
-            outcome = await def.run(candidate, env);
+            outcome = attachExplicitNextStep(await def.run(candidate, env), fallbackNextStep);
           } catch (err) {
-            outcome = { ok: false, error: actionErrorOf(err) };
+            outcome = catchCommandError(err, fallbackNextStep);
           }
           if (isFinalizedOutcome(outcome)) {
             const createdAt = (env?.now ?? options?.now ?? clockNow)();

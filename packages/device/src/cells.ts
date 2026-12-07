@@ -17,6 +17,7 @@ import {
   vvOrder,
 } from "@pol/zu";
 import type { Context } from "cordis";
+import { deviceClockNow } from "./now.ts";
 import { SEALED_TYPE, sealedSlot } from "./sealed.ts";
 
 export interface HeldCellEntry {
@@ -214,7 +215,7 @@ export function cellSlot(ctx: Context, name: string): CellSlot {
       for (const cur of existing) joined = joinVv(joined, cur.vv);
       const vv = tickVv(joined, pub);
       const stamp = nextAt(
-        Date.now(),
+        deviceClockNow(ctx),
         existing.map((c) => c.at),
       );
       const box = await keys.sealOwn(padCellPlain(encode(value)), at.bound);
@@ -244,7 +245,7 @@ export function cellSlot(ctx: Context, name: string): CellSlot {
       for (const cur of existing) joined = joinVv(joined, cur.vv);
       const vv = tickVv(joined, pub);
       const stamp = nextAt(
-        Date.now(),
+        deviceClockNow(ctx),
         existing.map((c) => c.at),
       );
       const signed = await keys.signCell({
