@@ -1,7 +1,7 @@
 import { CircleAlert, CircleCheck, X } from "lucide-react";
 import type { ReactNode } from "react";
 import type { PublishResult } from "../model.ts";
-import type { PostTranslate } from "./rail.tsx";
+import type { PostTranslate } from "./loupe.tsx";
 import "./results.css";
 
 export function SendResults({

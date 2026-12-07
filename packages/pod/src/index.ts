@@ -1,3 +1,4 @@
+import { clockNow } from "@pol/app-kit";
 import { cell } from "@pol/app-kit/source";
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
@@ -858,11 +859,15 @@ export class PodService extends Service implements AppFacing, AppPod {
     return store.dataSpaces().filter((s) => isPodAttachedSpace(s.space));
   }
 
+  private now(): number {
+    return clockNow(this.home.get("clock"));
+  }
+
   /** Records a deliberate removal of `cityDid` from the device's kept cities so it roams via `me/box`. */
   noteCityRemoved(cityDid: string): void {
     if (!isDid(cityDid)) return;
     const prev = this.s.localChoices[cityDid];
-    const at = Math.max(Date.now(), (prev?.at ?? 0) + 1);
+    const at = Math.max(this.now(), (prev?.at ?? 0) + 1);
     this.s.localChoices = {
       ...this.s.localChoices,
       [cityDid]: {
@@ -909,7 +914,7 @@ export class PodService extends Service implements AppFacing, AppPod {
       ) {
         continue;
       }
-      const at = Math.max(Date.now(), (prev?.at ?? 0) + 1);
+      const at = Math.max(this.now(), (prev?.at ?? 0) + 1);
       this.s.localChoices = {
         ...this.s.localChoices,
         [p.did]: { at, ...nextBase },
@@ -1156,7 +1161,7 @@ export class PodService extends Service implements AppFacing, AppPod {
     const { who, records, blobs, sealedSpaces } = await this.collectExportSet(options);
     return writePodCarChunks({
       by: who,
-      at: Date.now(),
+      at: this.now(),
       records,
       blobs,
       ...(sealedSpaces ? { spaces: sealedSpaces } : {}),
@@ -1180,7 +1185,7 @@ export class PodService extends Service implements AppFacing, AppPod {
     }
     return writeReadableBundle({
       by: who,
-      at: Date.now(),
+      at: this.now(),
       records,
       sealedSlots,
       blobs: blobs.map((b) => ({ cid: b.cid.toString(), mime: b.mime, size: b.bytes.length })),
@@ -1188,7 +1193,7 @@ export class PodService extends Service implements AppFacing, AppPod {
   }
 
   async buildMirrorFiles(options: PodExportOptions = {}): Promise<readonly PodMirrorFile[]> {
-    const now = Date.now();
+    const now = this.now();
     const includeLocalData = options.includeLocalData !== false;
     const store = this.home.get("store");
     const { who, records, blobs } = await this.collectExportSet({ ...options, includeLocalData: false });
@@ -1505,7 +1510,7 @@ export class PodService extends Service implements AppFacing, AppPod {
 
   /** Creates a per-DID isolated (`pod-fs:<did>`) Pull-Before-Push folder controller. */
   createFolderController(target: PodMirrorTarget): PodFolderController {
-    return createPodFolderController(target, this.meCell);
+    return createPodFolderController(target, this.meCell, () => this.now());
   }
 
   /** Safely disconnects disk handles and deletes `did`'s browser-sandboxed Pod stores without touching OS disk files or `health`. */

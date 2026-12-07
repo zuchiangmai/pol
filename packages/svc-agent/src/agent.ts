@@ -84,6 +84,8 @@ export interface Config {
   readonly sandboxEgress: Volatile<ExeEgressPolicy>;
   readonly sandboxTimeoutMs: Volatile<number>;
   readonly sandboxAutoApprove: Volatile<boolean>;
+  readonly exeStandalone: Volatile<boolean>;
+  readonly exeIntegrations: Volatile<string>;
 }
 
 export const Config = fields<Config>({
@@ -116,6 +118,8 @@ export const Config = fields<Config>({
   sandboxEgress: field.volatile(egressField("integrations")),
   sandboxTimeoutMs: field.volatile(field.integer(1_000, 300_000, 30_000)),
   sandboxAutoApprove: field.volatile(field.boolean(false)),
+  exeStandalone: field.volatile(field.boolean(true)),
+  exeIntegrations: field.volatile(field.string("")),
 });
 
 export function openAiCompleter(base: string, model: Live<string>, timeoutMs: Live<number>, fetcher: typeof fetch = fetch): AgentCompleter {
@@ -383,6 +387,14 @@ function readIronProxyConfig(config: LiveFields<Config>): IronProxyConfig | unde
   };
 }
 
+function parseIntegrationList(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+}
+
 function createHostSandbox(config: LiveFields<Config>): SandboxBackend {
   return exeDevSandbox({
     baseUrl: config.exeBase,
@@ -392,6 +404,17 @@ function createHostSandbox(config: LiveFields<Config>): SandboxBackend {
     },
     image: config.exeImage,
     egress: config.sandboxEgress,
+    standalone: () => {
+      const envVal = process.env.EXE_STANDALONE?.trim().toLowerCase();
+      if (envVal === "0" || envVal === "false") return false;
+      if (envVal === "1" || envVal === "true") return true;
+      return readLive(config.exeStandalone);
+    },
+    integrations: () => {
+      const configured = parseIntegrationList(readLive(config.exeIntegrations));
+      if (configured.length > 0) return configured;
+      return parseIntegrationList(process.env.EXE_INTEGRATIONS);
+    },
     ironProxy: () => readIronProxyConfig(config),
   });
 }
@@ -432,8 +455,10 @@ export function apply(ctx: Context, config: Config): void {
 
   hostSvc = new AgentHostService(ctx, tools, defaultSandbox);
 
+  const sandboxEnabledLive: Live<boolean> = process.env.POL_AGENT_SANDBOX_ENABLED === "1" ? true : config.sandboxEnabled;
+
   const { provider: svc, runner } = agentProvider({
-    config,
+    config: { ...config, sandboxEnabled: sandboxEnabledLive },
     city,
     store,
     tools,

@@ -1,4 +1,4 @@
-import { declareTypes, POL_TYPES, type TypeDecl } from "@pol/app-kit";
+import { clockNow, declareTypes, POL_TYPES, type TypeDecl } from "@pol/app-kit";
 import type { PolLoader } from "@pol/boot";
 import { ConfigIssue, type Field, field, fields } from "@pol/boot/config";
 import { guarded } from "@pol/boot/sandbox";
@@ -795,7 +795,7 @@ export class AppsService extends Service {
 
   private mark(id: string, on?: boolean): void {
     const app = this.roster.apps.find((a) => a.id === id);
-    const at = Math.max(Date.now(), (this.roster.chosen[id]?.at ?? 0) + 1);
+    const at = Math.max(clockNow(this.home.get("clock")), (this.roster.chosen[id]?.at ?? 0) + 1);
     const choice: Choice = app
       ? {
           at,
@@ -838,7 +838,7 @@ export class AppsService extends Service {
   arrange(order: readonly string[]): void {
     const apps = inOrder(this.roster.apps, order);
     this.roster.apps = apps;
-    const at = Math.max(Date.now(), (this.roster.arranged?.at ?? 0) + 1);
+    const at = Math.max(clockNow(this.home.get("clock")), (this.roster.arranged?.at ?? 0) + 1);
     this.roster.arranged = {
       at,
       order: keepOrder(
@@ -859,7 +859,7 @@ export class AppsService extends Service {
   arrangeHome(home: HomeLayout): void {
     const was = this.roster.arranged;
     this.roster.arranged = {
-      at: Math.max(Date.now(), (was?.at ?? 0) + 1),
+      at: Math.max(clockNow(this.home.get("clock")), (was?.at ?? 0) + 1),
       order: [...(was?.order ?? this.roster.apps.map((a) => a.id))],
       home: {
         pages: home.pages.map((page) => ({

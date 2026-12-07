@@ -44,11 +44,11 @@ export function draftHasVideo(draft: Pick<PostDraft, "segments">): boolean {
   return draft.segments.some((s) => s.media.some((m) => isVideoMime(m.mime)));
 }
 
-export function platformSupportsVideo(platform: SocialPlatform): boolean {
+function platformSupportsVideo(platform: SocialPlatform): boolean {
   return platform === "x" || platform === "ins" || platform === "fb";
 }
 
-export function unsupportedVideoReason(platform: SocialPlatform, t: VideoTranslate = defaultTranslate): string | undefined {
+function unsupportedVideoReason(platform: SocialPlatform, t: VideoTranslate = defaultTranslate): string | undefined {
   if (platformSupportsVideo(platform)) return undefined;
   return t("{name} does not support direct native video publishing yet. Uncheck {name} to publish.", { name: PLATFORM_LABEL[platform] });
 }
@@ -149,7 +149,7 @@ function checkSingleVideo(video: MediaAttachment, platform: "x" | "ins" | "fb", 
   return issues;
 }
 
-export function validateDraftVideoForPlatform(
+function validateDraftVideoForPlatform(
   draft: Pick<PostDraft, "segments">,
   platform: SocialPlatform,
   t: VideoTranslate = defaultTranslate,

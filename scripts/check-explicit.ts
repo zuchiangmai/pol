@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import {
   type AstNode,
   collectImportedBindings,
+  type ImportedBinding,
   lineColOf,
   memberPropName,
   parseModule,
@@ -15,6 +16,9 @@ import {
 import { kindOf } from "./check-deps.ts";
 
 const EXEMPT_FILE = "scripts/check-explicit-exempt.json";
+const CLI_CATALOG_FILE = "apps/cli/src/catalog.ts";
+const CLI_FIRST_EXEMPT_PKGS = new Set(["market/health", "market/health-desk", "packages/app-kit"]);
+const CLOCK_PROVIDER_FILES = new Set(["packages/device/src/clock.ts", "packages/app-kit/src/time.ts"]);
 
 export interface DocBudget {
   readonly path: string;
@@ -170,67 +174,316 @@ export function collectCordisModelTypeNames(text: string, path?: string): Set<st
   return names;
 }
 
-export function extractDefinedCommandNames(text: string, path?: string): Set<string> {
-  const ast = safeParse(text, path);
-  if (!ast) return new Set();
-  const defineNames = new Set<string>(["defineCommands"]);
-  for (const [local, info] of collectImportedBindings(ast)) {
-    if (!info.typeOnly && info.imported === "defineCommands") defineNames.add(local);
+function resolveLocalModule(fromPath: string, specifier: string, files: ReadonlyMap<string, string>): string | undefined {
+  if (!specifier.startsWith("./") && !specifier.startsWith("../")) return undefined;
+  const base = posix.normalize(posix.join(posix.dirname(fromPath), specifier));
+  const candidates: string[] = [base];
+  if (base.endsWith(".js") || base.endsWith(".mjs")) {
+    const stem = base.replace(/\.m?js$/, "");
+    candidates.push(`${stem}.ts`, `${stem}.tsx`);
   }
-  const localObjects = new Map<string, AstNode>();
-  walkAst(ast, (node) => {
-    if (node.type !== "VariableDeclarator") return;
-    const id = node.id as AstNode | undefined;
-    const init = unwrapExpr(node.init);
-    if (id?.type === "Identifier" && typeof id.name === "string" && init?.type === "ObjectExpression") {
-      localObjects.set(id.name, init);
-    }
-  });
-  const names = new Set<string>();
-  walkAst(ast, (node) => {
-    if (node.type !== "CallExpression") return;
-    const callee = unwrapExpr(node.callee);
-    const isDefineCall =
-      (callee?.type === "Identifier" && defineNames.has(callee.name as string)) ||
-      (callee?.type === "MemberExpression" && memberPropName(callee) === "defineCommands");
-    if (!isDefineCall) return;
-    const rawArg = unwrapExpr((node.arguments as unknown[] | undefined)?.[0]);
-    const obj =
-      rawArg?.type === "ObjectExpression"
-        ? rawArg
-        : rawArg?.type === "Identifier" && typeof rawArg.name === "string"
-          ? localObjects.get(rawArg.name)
-          : undefined;
-    if (obj?.type !== "ObjectExpression") return;
-    for (const raw of (obj.properties as unknown[] | undefined) ?? []) {
-      const prop = raw as AstNode | undefined;
-      if (prop?.type !== "Property") continue;
-      const name = memberKeyName(prop);
-      if (name && !MODEL_RESERVED_PROPS.has(name)) names.add(name);
-    }
-  });
-  return names;
+  candidates.push(`${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`);
+  for (const candidate of candidates) {
+    if (files.has(candidate)) return candidate;
+  }
+  return undefined;
 }
 
-function findScopedObjectInit(name: string, ancestors: readonly AstNode[]): AstNode | undefined {
-  for (let i = ancestors.length - 1; i >= 0; i--) {
-    const scope = ancestors[i];
-    if (!scope || (scope.type !== "BlockStatement" && scope.type !== "Program")) continue;
-    const stmts = (scope.body as unknown[] | undefined) ?? [];
-    for (const raw of stmts) {
-      const stmt = raw as AstNode | undefined;
-      if (stmt?.type !== "VariableDeclaration") continue;
-      for (const d of (stmt.declarations as unknown[] | undefined) ?? []) {
-        const decl = d as AstNode | undefined;
-        const id = decl?.id as AstNode | undefined;
-        if (id?.type === "Identifier" && id.name === name) {
-          const init = unwrapExpr(decl?.init);
-          return init?.type === "ObjectExpression" ? init : undefined;
+export function extractDefinedCommandNames(text: string, path?: string, files?: ReadonlyMap<string, string>): Set<string> {
+  const names = new Set<string>();
+  const visited = new Set<string>();
+
+  const collectFromFile = (fileText: string, filePath?: string): void => {
+    if (filePath !== undefined) {
+      if (visited.has(filePath)) return;
+      visited.add(filePath);
+    }
+    const ast = safeParse(fileText, filePath);
+    if (!ast) return;
+    const imports = collectImportedBindings(ast);
+    const defineNames = new Set<string>(["defineCommands"]);
+    for (const [local, info] of imports) {
+      if (!info.typeOnly && info.imported === "defineCommands") defineNames.add(local);
+    }
+    const localObjects = new Map<string, AstNode>();
+    walkAst(ast, (node) => {
+      if (node.type !== "VariableDeclarator") return;
+      const id = node.id as AstNode | undefined;
+      const init = unwrapExpr(node.init);
+      if (id?.type === "Identifier" && typeof id.name === "string" && init?.type === "ObjectExpression") {
+        localObjects.set(id.name, init);
+      }
+    });
+    const collectObjectKeys = (obj: AstNode, seenObj: Set<AstNode>): void => {
+      if (seenObj.has(obj)) return;
+      seenObj.add(obj);
+      for (const raw of (obj.properties as unknown[] | undefined) ?? []) {
+        const prop = raw as AstNode | undefined;
+        if (prop?.type === "Property") {
+          const name = memberKeyName(prop);
+          if (name && !MODEL_RESERVED_PROPS.has(name)) names.add(name);
+        } else if (prop?.type === "SpreadElement") {
+          const spreadArg = unwrapExpr(prop.argument);
+          if (spreadArg?.type === "ObjectExpression") {
+            collectObjectKeys(spreadArg, seenObj);
+          } else if (spreadArg?.type === "Identifier" && typeof spreadArg.name === "string") {
+            const target = localObjects.get(spreadArg.name);
+            if (target) collectObjectKeys(target, seenObj);
+          }
+        }
+      }
+    };
+    walkAst(ast, (node) => {
+      if (node.type !== "CallExpression") return;
+      const callee = unwrapExpr(node.callee);
+      const isDefineCall =
+        (callee?.type === "Identifier" && defineNames.has(callee.name as string)) ||
+        (callee?.type === "MemberExpression" && memberPropName(callee) === "defineCommands");
+      if (!isDefineCall) return;
+      const rawArg = unwrapExpr((node.arguments as unknown[] | undefined)?.[0]);
+      const obj =
+        rawArg?.type === "ObjectExpression"
+          ? rawArg
+          : rawArg?.type === "Identifier" && typeof rawArg.name === "string"
+            ? localObjects.get(rawArg.name)
+            : undefined;
+      if (obj?.type !== "ObjectExpression") return;
+      collectObjectKeys(obj, new Set());
+    });
+
+    if (filePath !== undefined && files) {
+      const followSpecifier = (spec: string | undefined): void => {
+        if (!spec) return;
+        const target = resolveLocalModule(filePath, spec, files);
+        if (!target) return;
+        const targetText = files.get(target);
+        if (targetText !== undefined) collectFromFile(targetText, target);
+      };
+      for (const raw of (ast.body as unknown[] | undefined) ?? []) {
+        const stmt = raw as AstNode | undefined;
+        if (!stmt) continue;
+        if (stmt.type === "ExportAllDeclaration" && stmt.exportKind !== "type") {
+          followSpecifier(staticStringValue(stmt.source));
+        } else if (stmt.type === "ExportNamedDeclaration" && stmt.exportKind !== "type") {
+          if (stmt.source) {
+            const specifiers = (stmt.specifiers as AstNode[] | undefined) ?? [];
+            const hasValueExport = specifiers.length === 0 || specifiers.some((sp) => sp.exportKind !== "type");
+            if (hasValueExport) followSpecifier(staticStringValue(stmt.source));
+          } else if (stmt.declaration) {
+            const decl = stmt.declaration as AstNode;
+            if (decl.type === "VariableDeclaration") {
+              for (const d of (decl.declarations as AstNode[] | undefined) ?? []) {
+                const init = unwrapExpr(d.init);
+                if (init?.type === "Identifier" && typeof init.name === "string") {
+                  const imp = imports.get(init.name);
+                  if (imp && !imp.typeOnly) followSpecifier(imp.source);
+                }
+              }
+            }
+          } else {
+            for (const sp of (stmt.specifiers as AstNode[] | undefined) ?? []) {
+              if (sp.exportKind === "type") continue;
+              const local = sp.local as AstNode | undefined;
+              if (local?.type === "Identifier" && typeof local.name === "string") {
+                const imp = imports.get(local.name);
+                if (imp && !imp.typeOnly) followSpecifier(imp.source);
+              }
+            }
+          }
+        } else if (stmt.type === "ExportDefaultDeclaration") {
+          const inner = unwrapExpr(stmt.declaration);
+          if (inner?.type === "Identifier" && typeof inner.name === "string") {
+            const imp = imports.get(inner.name);
+            if (imp && !imp.typeOnly) followSpecifier(imp.source);
+          }
         }
       }
     }
+  };
+
+  collectFromFile(text, path);
+  return names;
+}
+
+type ExportTarget =
+  | { readonly kind: "local"; readonly localName: string; readonly node?: AstNode }
+  | { readonly kind: "reexport"; readonly source: string; readonly imported: string };
+
+interface ParsedShadowModule {
+  readonly path: string | undefined;
+  readonly text: string;
+  readonly ast: AstNode;
+  readonly imports: Map<string, ImportedBinding>;
+  readonly topDecls: Map<string, AstNode>;
+  readonly exports: Map<string, ExportTarget>;
+  readonly starExports: string[];
+}
+
+function exportSpecifierName(node: AstNode | undefined): string | undefined {
+  if (!node) return undefined;
+  if (node.type === "Identifier" && typeof node.name === "string") return node.name;
+  return staticStringValue(node);
+}
+
+function buildParsedShadowModule(text: string, path: string | undefined): ParsedShadowModule | undefined {
+  const ast = safeParse(text, path);
+  if (!ast) return undefined;
+  const imports = collectImportedBindings(ast);
+  const topDecls = new Map<string, AstNode>();
+  const exports = new Map<string, ExportTarget>();
+  const starExports: string[] = [];
+
+  const indexDecl = (decl: AstNode, exported: boolean): void => {
+    if (decl.type === "VariableDeclaration") {
+      for (const raw of (decl.declarations as unknown[] | undefined) ?? []) {
+        const d = raw as AstNode | undefined;
+        const id = d?.id as AstNode | undefined;
+        if (id?.type === "Identifier" && typeof id.name === "string") {
+          const init = unwrapExpr(d?.init);
+          if (init) {
+            topDecls.set(id.name, init);
+            if (exported) exports.set(id.name, { kind: "local", localName: id.name, node: init });
+          }
+        }
+      }
+    } else if (decl.type === "FunctionDeclaration" || decl.type === "ClassDeclaration") {
+      const id = decl.id as AstNode | undefined;
+      if (id?.type === "Identifier" && typeof id.name === "string") {
+        topDecls.set(id.name, decl);
+        if (exported) exports.set(id.name, { kind: "local", localName: id.name, node: decl });
+      }
+    }
+  };
+
+  for (const raw of (ast.body as unknown[] | undefined) ?? []) {
+    const stmt = raw as AstNode | undefined;
+    if (!stmt) continue;
+    if (stmt.type === "ExportNamedDeclaration") {
+      if (stmt.exportKind === "type") continue;
+      if (stmt.declaration) {
+        indexDecl(stmt.declaration as AstNode, true);
+      } else if (stmt.source) {
+        const spec = staticStringValue(stmt.source);
+        if (!spec) continue;
+        for (const sp of (stmt.specifiers as AstNode[] | undefined) ?? []) {
+          if (sp.exportKind === "type") continue;
+          const localName = exportSpecifierName(sp.local as AstNode | undefined);
+          const exportedName = exportSpecifierName(sp.exported as AstNode | undefined) ?? localName;
+          if (localName && exportedName) {
+            exports.set(exportedName, { kind: "reexport", source: spec, imported: localName });
+          }
+        }
+      } else {
+        for (const sp of (stmt.specifiers as AstNode[] | undefined) ?? []) {
+          if (sp.exportKind === "type") continue;
+          const localName = exportSpecifierName(sp.local as AstNode | undefined);
+          const exportedName = exportSpecifierName(sp.exported as AstNode | undefined) ?? localName;
+          if (localName && exportedName) {
+            exports.set(exportedName, { kind: "local", localName });
+          }
+        }
+      }
+    } else if (stmt.type === "ExportDefaultDeclaration") {
+      const decl = unwrapExpr(stmt.declaration);
+      if (decl) {
+        if (decl.type === "Identifier" && typeof decl.name === "string") {
+          exports.set("default", { kind: "local", localName: decl.name });
+        } else {
+          exports.set("default", { kind: "local", localName: "default", node: decl });
+        }
+      }
+    } else if (stmt.type === "ExportAllDeclaration" && stmt.exportKind !== "type") {
+      const spec = staticStringValue(stmt.source);
+      if (spec) starExports.push(spec);
+    } else {
+      indexDecl(stmt, false);
+    }
   }
-  return undefined;
+
+  return { path, text, ast, imports, topDecls, exports, starExports };
+}
+
+function classImplementsModel(decl: AstNode): boolean {
+  const impls = (decl.implements as unknown[] | undefined) ?? [];
+  for (const raw of impls) {
+    const item = raw as AstNode | undefined;
+    const expr = item?.expression as AstNode | undefined;
+    if (!expr) continue;
+    if (expr.type === "Identifier" && expr.name === "Model") return true;
+    if (expr.type === "MemberExpression" && memberPropName(expr) === "Model") return true;
+    if (expr.type === "TSQualifiedName") {
+      const right = expr.right as AstNode | undefined;
+      if (right?.type === "Identifier" && right.name === "Model") return true;
+    }
+  }
+  return false;
+}
+
+function classHasModelField(decl: AstNode): boolean {
+  const body = ((decl.body as AstNode | undefined)?.body as unknown[] | undefined) ?? [];
+  for (const raw of body) {
+    const m = raw as AstNode | undefined;
+    if (!m || m.static === true) continue;
+    if (m.type !== "PropertyDefinition" && m.type !== "MethodDefinition" && m.type !== "AccessorProperty") continue;
+    const name = memberKeyName(m);
+    if (name === "commands" || name === "sources") return true;
+  }
+  return false;
+}
+
+function isObjectStaticCall(callee: AstNode | undefined, method: string): boolean {
+  if (callee?.type !== "MemberExpression" || memberPropName(callee) !== method) return false;
+  const obj = unwrapExpr(callee.object);
+  return obj?.type === "Identifier" && obj.name === "Object";
+}
+
+function collectFunctionReturns(fnNode: AstNode): readonly { readonly expr: AstNode; readonly scopeStack: readonly AstNode[] }[] {
+  const body = fnNode.body as AstNode | undefined;
+  if (!body) return [];
+  if (body.type !== "BlockStatement") {
+    const expr = unwrapExpr(body);
+    return expr ? [{ expr, scopeStack: [] }] : [];
+  }
+  const results: { readonly expr: AstNode; readonly scopeStack: readonly AstNode[] }[] = [];
+  const stack: AstNode[] = [body];
+  const visit = (node: AstNode): void => {
+    if (node.type === "ReturnStatement") {
+      const arg = unwrapExpr(node.argument);
+      if (arg) results.push({ expr: arg, scopeStack: [...stack] });
+      return;
+    }
+    if (
+      node.type === "FunctionDeclaration" ||
+      node.type === "FunctionExpression" ||
+      node.type === "ArrowFunctionExpression" ||
+      node.type === "ClassDeclaration" ||
+      node.type === "ClassExpression"
+    ) {
+      return;
+    }
+    const pushed = node.type === "BlockStatement" && node !== body;
+    if (pushed) stack.push(node);
+    for (const key in node) {
+      if (key === "type" || key === "start" || key === "end") continue;
+      const val = node[key];
+      if (val === null || val === undefined || typeof val !== "object") continue;
+      if (Array.isArray(val)) {
+        for (const item of val) {
+          if (item && typeof item === "object" && typeof (item as { type?: unknown }).type === "string") {
+            visit(item as AstNode);
+          }
+        }
+      } else if (typeof (val as { type?: unknown }).type === "string") {
+        visit(val as AstNode);
+      }
+    }
+    if (pushed) stack.pop();
+  };
+  for (const raw of (body.body as unknown[] | undefined) ?? []) {
+    const stmt = raw as AstNode | undefined;
+    if (stmt) visit(stmt);
+  }
+  return results;
 }
 
 export function findModelCommandShadows(
@@ -238,10 +491,27 @@ export function findModelCommandShadows(
   commandNames: ReadonlySet<string>,
   path?: string,
   extraModelTypes?: ReadonlySet<string>,
+  files?: ReadonlyMap<string, string>,
 ): ModelCommandShadowHit[] {
   if (commandNames.size === 0) return [];
-  const ast = safeParse(text, path);
-  if (!ast) return [];
+  const primaryMod = buildParsedShadowModule(text, path);
+  if (!primaryMod) return [];
+  const ast = primaryMod.ast;
+  const modCache = new Map<string, ParsedShadowModule | null>();
+  if (path !== undefined) modCache.set(path, primaryMod);
+  const loadMod = (targetPath: string): ParsedShadowModule | undefined => {
+    const cached = modCache.get(targetPath);
+    if (cached !== undefined) return cached ?? undefined;
+    const fileText = files?.get(targetPath);
+    if (fileText === undefined) {
+      modCache.set(targetPath, null);
+      return undefined;
+    }
+    const parsed = buildParsedShadowModule(fileText, targetPath) ?? null;
+    modCache.set(targetPath, parsed);
+    return parsed ?? undefined;
+  };
+
   const cordisModelTypes = collectCordisModelTypeNames(text, path);
   if (extraModelTypes) {
     for (const name of extraModelTypes) cordisModelTypes.add(name);
@@ -255,6 +525,9 @@ export function findModelCommandShadows(
     if (seen.has(key)) return;
     seen.add(key);
     hits.push({ name, line: loc.line, col: loc.col });
+  };
+  const recordAt = (name: string | undefined, offset: number, mod: ParsedShadowModule, fallbackOffset: number): void => {
+    record(name, mod.path === path ? offset : fallbackOffset);
   };
   const checkTypeMembers = (members: readonly unknown[]): void => {
     for (const raw of members) {
@@ -280,12 +553,309 @@ export function findModelCommandShadows(
       }
     }
   };
-  const checkObjectExpr = (obj: AstNode): void => {
-    for (const raw of (obj.properties as unknown[] | undefined) ?? []) {
-      const prop = raw as AstNode | undefined;
-      if (prop?.type !== "Property") continue;
-      const key = (prop.key as AstNode | undefined) ?? prop;
-      record(memberKeyName(prop), key.start);
+
+  interface ResolvedBinding {
+    readonly mod: ParsedShadowModule;
+    readonly expr: AstNode;
+    readonly scopeBlock?: AstNode;
+    readonly bindingName?: string;
+  }
+
+  const resolveExported = (mod: ParsedShadowModule, exportedName: string, seenExports: Set<string>): ResolvedBinding | undefined => {
+    const key = `${mod.path ?? "<self>"}#${exportedName}`;
+    if (seenExports.has(key)) return undefined;
+    seenExports.add(key);
+
+    const direct = mod.exports.get(exportedName);
+    if (direct) {
+      if (direct.kind === "local") {
+        if (direct.node) return { mod, expr: direct.node, scopeBlock: mod.ast, bindingName: direct.localName };
+        return resolveBinding(direct.localName, mod, [mod.ast], seenExports);
+      }
+      if (mod.path !== undefined && files) {
+        const target = resolveLocalModule(mod.path, direct.source, files);
+        const targetMod = target ? loadMod(target) : undefined;
+        if (targetMod) return resolveExported(targetMod, direct.imported, seenExports);
+      }
+      return undefined;
+    }
+
+    if (mod.path !== undefined && files) {
+      for (const spec of mod.starExports) {
+        const target = resolveLocalModule(mod.path, spec, files);
+        const targetMod = target ? loadMod(target) : undefined;
+        if (!targetMod) continue;
+        const found = resolveExported(targetMod, exportedName, seenExports);
+        if (found) return found;
+      }
+    }
+    return undefined;
+  };
+
+  const resolveBinding = (
+    name: string,
+    mod: ParsedShadowModule,
+    ancestors: readonly AstNode[],
+    seenExports: Set<string> = new Set(),
+  ): ResolvedBinding | undefined => {
+    for (let i = ancestors.length - 1; i >= 0; i--) {
+      const scope = ancestors[i];
+      if (!scope || (scope.type !== "BlockStatement" && scope.type !== "Program")) continue;
+      const stmts = (scope.body as unknown[] | undefined) ?? [];
+      for (const raw of stmts) {
+        const stmt = raw as AstNode | undefined;
+        if (!stmt) continue;
+        if (stmt.type === "VariableDeclaration") {
+          for (const d of (stmt.declarations as unknown[] | undefined) ?? []) {
+            const decl = d as AstNode | undefined;
+            const id = decl?.id as AstNode | undefined;
+            if (id?.type === "Identifier" && id.name === name) {
+              const init = unwrapExpr(decl?.init);
+              if (init) return { mod, expr: init, scopeBlock: scope, bindingName: name };
+            }
+          }
+        } else if (stmt.type === "FunctionDeclaration" || stmt.type === "ClassDeclaration") {
+          const id = stmt.id as AstNode | undefined;
+          if (id?.type === "Identifier" && id.name === name) {
+            return { mod, expr: stmt, scopeBlock: scope, bindingName: name };
+          }
+        }
+      }
+    }
+    const top = mod.topDecls.get(name);
+    if (top) return { mod, expr: top, scopeBlock: mod.ast, bindingName: name };
+    const imp = mod.imports.get(name);
+    if (imp && !imp.typeOnly && mod.path !== undefined && files) {
+      const target = resolveLocalModule(mod.path, imp.source, files);
+      const targetMod = target ? loadMod(target) : undefined;
+      if (targetMod) return resolveExported(targetMod, imp.imported, seenExports);
+    }
+    return undefined;
+  };
+
+  const inspectClass = (cls: AstNode, mod: ParsedShadowModule, fallbackOffset: number, visited: Set<string>, depth: number): void => {
+    if (depth > 12) return;
+    const visitKey = `cls:${mod.path ?? "<self>"}:${cls.start}:${cls.end}`;
+    if (visited.has(visitKey)) return;
+    visited.add(visitKey);
+    const body = ((cls.body as AstNode | undefined)?.body as unknown[] | undefined) ?? [];
+    for (const raw of body) {
+      const member = raw as AstNode | undefined;
+      if (!member || member.static === true || member.accessibility === "private") continue;
+      const keyNode = member.key as AstNode | undefined;
+      if (keyNode?.type === "PrivateIdentifier") continue;
+      if (member.type === "MethodDefinition") {
+        if (member.kind === "constructor") {
+          const fnVal = member.value as AstNode | undefined;
+          for (const p of (fnVal?.params as AstNode[] | undefined) ?? []) {
+            if (p.type === "TSParameterProperty" && p.accessibility !== "private") {
+              const param = p.parameter as AstNode | undefined;
+              const paramId = param?.type === "AssignmentPattern" ? (param.left as AstNode | undefined) : param;
+              if (paramId?.type === "Identifier" && typeof paramId.name === "string") {
+                recordAt(paramId.name, paramId.start, mod, fallbackOffset);
+              }
+            }
+          }
+          const ctorBody = fnVal?.body as AstNode | undefined;
+          if (ctorBody?.type === "BlockStatement") {
+            const visitCtor = (node: AstNode): void => {
+              if (
+                node.type === "FunctionDeclaration" ||
+                node.type === "FunctionExpression" ||
+                node.type === "ArrowFunctionExpression" ||
+                node.type === "ClassDeclaration" ||
+                node.type === "ClassExpression"
+              ) {
+                return;
+              }
+              if (node.type === "AssignmentExpression") {
+                const left = unwrapExpr(node.left);
+                if (left?.type === "MemberExpression" && unwrapExpr(left.object)?.type === "ThisExpression") {
+                  const propName = memberPropName(left);
+                  const propNode = (left.property as AstNode | undefined) ?? left;
+                  recordAt(propName, propNode.start, mod, fallbackOffset);
+                }
+              }
+              for (const key in node) {
+                if (key === "type" || key === "start" || key === "end") continue;
+                const val = node[key];
+                if (val === null || val === undefined || typeof val !== "object") continue;
+                if (Array.isArray(val)) {
+                  for (const item of val) {
+                    if (item && typeof item === "object" && typeof (item as { type?: unknown }).type === "string") {
+                      visitCtor(item as AstNode);
+                    }
+                  }
+                } else if (typeof (val as { type?: unknown }).type === "string") {
+                  visitCtor(val as AstNode);
+                }
+              }
+            };
+            for (const stmt of (ctorBody.body as AstNode[] | undefined) ?? []) visitCtor(stmt);
+          }
+          continue;
+        }
+        recordAt(memberKeyName(member), (keyNode ?? member).start, mod, fallbackOffset);
+      } else if (member.type === "PropertyDefinition" || member.type === "AccessorProperty") {
+        recordAt(memberKeyName(member), (keyNode ?? member).start, mod, fallbackOffset);
+      }
+    }
+    const sup = unwrapExpr(cls.superClass);
+    if (sup?.type === "Identifier" && typeof sup.name === "string") {
+      const resolved = resolveBinding(sup.name, mod, [mod.ast]);
+      if (resolved && (resolved.expr.type === "ClassDeclaration" || resolved.expr.type === "ClassExpression")) {
+        inspectClass(resolved.expr, resolved.mod, fallbackOffset, visited, depth + 1);
+      }
+    }
+  };
+
+  const inspectBlockMutations = (
+    bindingName: string,
+    scopeBlock: AstNode,
+    mod: ParsedShadowModule,
+    fallbackOffset: number,
+    visited: Set<string>,
+    depth: number,
+  ): void => {
+    const stmts = (scopeBlock.body as unknown[] | undefined) ?? [];
+    for (const raw of stmts) {
+      const stmt = raw as AstNode | undefined;
+      if (stmt?.type !== "ExpressionStatement") continue;
+      const expr = unwrapExpr(stmt.expression);
+      if (!expr) continue;
+      if (expr.type === "CallExpression" && isObjectStaticCall(unwrapExpr(expr.callee), "assign")) {
+        const args = (expr.arguments as unknown[] | undefined) ?? [];
+        const target = unwrapExpr(args[0]);
+        if (target?.type === "Identifier" && target.name === bindingName) {
+          for (let i = 1; i < args.length; i++) {
+            const arg = args[i] as AstNode | undefined;
+            const inner = arg?.type === "SpreadElement" ? unwrapExpr(arg.argument) : unwrapExpr(arg);
+            inspectValue(inner, mod, [mod.ast, scopeBlock], fallbackOffset, visited, depth + 1);
+          }
+        }
+      } else if (expr.type === "AssignmentExpression") {
+        const left = unwrapExpr(expr.left);
+        if (left?.type === "MemberExpression") {
+          const obj = unwrapExpr(left.object);
+          if (obj?.type === "Identifier" && obj.name === bindingName) {
+            const propNode = (left.property as AstNode | undefined) ?? left;
+            recordAt(memberPropName(left), propNode.start, mod, fallbackOffset);
+          }
+        }
+      }
+    }
+  };
+
+  const inspectValue = (
+    expr: AstNode | undefined,
+    mod: ParsedShadowModule,
+    ancestors: readonly AstNode[],
+    fallbackOffset: number,
+    visited: Set<string>,
+    depth: number,
+  ): void => {
+    if (!expr || depth > 12) return;
+    const visitKey = `val:${mod.path ?? "<self>"}:${expr.start}:${expr.end}`;
+    if (visited.has(visitKey)) return;
+    visited.add(visitKey);
+
+    if (expr.type === "ObjectExpression") {
+      for (const raw of (expr.properties as unknown[] | undefined) ?? []) {
+        const prop = raw as AstNode | undefined;
+        if (!prop) continue;
+        if (prop.type === "Property") {
+          const key = (prop.key as AstNode | undefined) ?? prop;
+          recordAt(memberKeyName(prop), key.start, mod, fallbackOffset);
+        } else if (prop.type === "SpreadElement") {
+          inspectValue(unwrapExpr(prop.argument), mod, ancestors, fallbackOffset, visited, depth + 1);
+        }
+      }
+      return;
+    }
+
+    if (expr.type === "Identifier" && typeof expr.name === "string") {
+      const resolved = resolveBinding(expr.name, mod, ancestors);
+      if (!resolved) return;
+      const nextAncestors = resolved.scopeBlock ? [resolved.mod.ast, resolved.scopeBlock] : [resolved.mod.ast];
+      inspectValue(resolved.expr, resolved.mod, nextAncestors, fallbackOffset, visited, depth + 1);
+      if (resolved.scopeBlock && resolved.bindingName) {
+        inspectBlockMutations(resolved.bindingName, resolved.scopeBlock, resolved.mod, fallbackOffset, visited, depth + 1);
+      }
+      return;
+    }
+
+    if (expr.type === "CallExpression") {
+      const callee = unwrapExpr(expr.callee);
+      const args = (expr.arguments as unknown[] | undefined) ?? [];
+      if (isObjectStaticCall(callee, "assign")) {
+        for (const raw of args) {
+          const arg = raw as AstNode | undefined;
+          const inner = arg?.type === "SpreadElement" ? unwrapExpr(arg.argument) : unwrapExpr(arg);
+          inspectValue(inner, mod, ancestors, fallbackOffset, visited, depth + 1);
+        }
+        return;
+      }
+      if (isObjectStaticCall(callee, "freeze") || isObjectStaticCall(callee, "seal")) {
+        inspectValue(unwrapExpr(args[0]), mod, ancestors, fallbackOffset, visited, depth + 1);
+        return;
+      }
+      let fnNode: AstNode | undefined;
+      let fnMod = mod;
+      if (callee?.type === "FunctionExpression" || callee?.type === "ArrowFunctionExpression") {
+        fnNode = callee;
+      } else if (callee?.type === "Identifier" && typeof callee.name === "string") {
+        const resolved = resolveBinding(callee.name, mod, ancestors);
+        if (
+          resolved &&
+          (resolved.expr.type === "FunctionDeclaration" ||
+            resolved.expr.type === "FunctionExpression" ||
+            resolved.expr.type === "ArrowFunctionExpression")
+        ) {
+          fnNode = resolved.expr;
+          fnMod = resolved.mod;
+        }
+      }
+      if (fnNode) {
+        for (const ret of collectFunctionReturns(fnNode)) {
+          inspectValue(ret.expr, fnMod, [fnMod.ast, ...ret.scopeStack], fallbackOffset, visited, depth + 1);
+        }
+      }
+      return;
+    }
+
+    if (expr.type === "NewExpression") {
+      const callee = unwrapExpr(expr.callee);
+      if (callee?.type === "ClassExpression") {
+        inspectClass(callee, mod, fallbackOffset, visited, depth + 1);
+      } else if (callee?.type === "Identifier" && typeof callee.name === "string") {
+        const resolved = resolveBinding(callee.name, mod, ancestors);
+        if (resolved && (resolved.expr.type === "ClassDeclaration" || resolved.expr.type === "ClassExpression")) {
+          inspectClass(resolved.expr, resolved.mod, fallbackOffset, visited, depth + 1);
+        }
+      }
+      return;
+    }
+
+    if (expr.type === "ClassDeclaration" || expr.type === "ClassExpression") {
+      inspectClass(expr, mod, fallbackOffset, visited, depth + 1);
+      return;
+    }
+
+    if (expr.type === "ConditionalExpression") {
+      inspectValue(unwrapExpr(expr.consequent), mod, ancestors, fallbackOffset, visited, depth + 1);
+      inspectValue(unwrapExpr(expr.alternate), mod, ancestors, fallbackOffset, visited, depth + 1);
+      return;
+    }
+
+    if (expr.type === "LogicalExpression") {
+      inspectValue(unwrapExpr(expr.left), mod, ancestors, fallbackOffset, visited, depth + 1);
+      inspectValue(unwrapExpr(expr.right), mod, ancestors, fallbackOffset, visited, depth + 1);
+      return;
+    }
+
+    if (expr.type === "SequenceExpression") {
+      const exprs = (expr.expressions as unknown[] | undefined) ?? [];
+      inspectValue(unwrapExpr(exprs[exprs.length - 1]), mod, ancestors, fallbackOffset, visited, depth + 1);
     }
   };
 
@@ -314,6 +884,22 @@ export function findModelCommandShadows(
         cordisModelTypes.has(name) ||
         (isExported && name.endsWith("Model") && (typeIncludesModelRef(ann) || isModelOrIndex || typeContainsModelField(ann)));
       if (isModelDecl) checkTypeNode(ann);
+    } else if (decl.type === "ClassDeclaration") {
+      const id = decl.id as AstNode | undefined;
+      const name = id?.type === "Identifier" && typeof id.name === "string" ? id.name : undefined;
+      if (!name) continue;
+      const isModelDecl =
+        cordisModelTypes.has(name) ||
+        (isExported && name.endsWith("Model") && (classImplementsModel(decl) || isModelOrIndex || classHasModelField(decl)));
+      if (isModelDecl) inspectClass(decl, primaryMod, decl.start, new Set(), 0);
+    } else if (isExported && decl.type === "VariableDeclaration") {
+      for (const rawDecl of (decl.declarations as unknown[] | undefined) ?? []) {
+        const d = rawDecl as AstNode | undefined;
+        const id = d?.id as AstNode | undefined;
+        if (id?.type === "Identifier" && id.name === "model") {
+          inspectValue(unwrapExpr(d?.init), primaryMod, [ast], id.start, new Set(), 0);
+        }
+      }
     }
   }
 
@@ -340,13 +926,9 @@ export function findModelCommandShadows(
     if (callee?.type !== "MemberExpression" || memberPropName(callee) !== "provide") return;
     const serviceName = staticStringValue((node.arguments as unknown[] | undefined)?.[0]);
     if (!serviceName?.startsWith("model.")) return;
-    const arg1 = unwrapExpr((node.arguments as unknown[] | undefined)?.[1]);
-    if (arg1?.type === "ObjectExpression") {
-      checkObjectExpr(arg1);
-    } else if (arg1?.type === "Identifier" && typeof arg1.name === "string") {
-      const init = findScopedObjectInit(arg1.name, ancestors);
-      if (init) checkObjectExpr(init);
-    }
+    const rawArg1 = (node.arguments as unknown[] | undefined)?.[1] as AstNode | undefined;
+    const arg1 = unwrapExpr(rawArg1);
+    inspectValue(arg1, primaryMod, ancestors, (rawArg1 ?? node).start, new Set(), 0);
   });
 
   return hits;
@@ -425,6 +1007,311 @@ export function findCommandBoundaryViolations(text: string, path?: string): Comm
       const ret = node.returnType ?? node.typeAnnotation;
       if (isPromiseOfBoolean(ret)) {
         record("promise-boolean", "Promise<boolean>", (ret as AstNode).start);
+      }
+    }
+  });
+
+  return hits;
+}
+
+export interface CliCatalogEntry {
+  readonly app?: string;
+  readonly commandsPath?: string;
+  readonly pkgDir?: string;
+  readonly line: number;
+  readonly col: number;
+}
+
+export interface CliCatalogParseResult {
+  readonly found: boolean;
+  readonly entries: readonly CliCatalogEntry[];
+}
+
+export function extractCliCatalogEntries(text: string, path = CLI_CATALOG_FILE): CliCatalogParseResult {
+  const ast = safeParse(text, path);
+  if (!ast) return { found: false, entries: [] };
+  let specsArr: AstNode | undefined;
+  walkAst(ast, (node) => {
+    if (specsArr || node.type !== "VariableDeclarator") return;
+    const id = node.id as AstNode | undefined;
+    if (id?.type !== "Identifier" || id.name !== "APP_SPECS") return;
+    const init = unwrapExpr(node.init);
+    if (init?.type === "ArrayExpression") specsArr = init;
+  });
+  if (!specsArr) return { found: false, entries: [] };
+  const entries: CliCatalogEntry[] = [];
+  for (const rawEl of (specsArr.elements as unknown[] | undefined) ?? []) {
+    const el = unwrapExpr(rawEl);
+    if (!el) continue;
+    const loc = lineColOf(text, el.start);
+    if (el.type !== "ObjectExpression") {
+      entries.push({ line: loc.line, col: loc.col });
+      continue;
+    }
+    let app: string | undefined;
+    let importSpec: string | undefined;
+    for (const rawProp of (el.properties as unknown[] | undefined) ?? []) {
+      const prop = rawProp as AstNode | undefined;
+      if (!prop) continue;
+      const key = objectPatternKeyName(prop);
+      if (key === "app") {
+        app = staticStringValue(prop.value);
+      } else if (key === "loadCommands") {
+        const loadVal = prop.value as AstNode | undefined;
+        if (loadVal) {
+          walkAst(loadVal, (n) => {
+            if (importSpec !== undefined || n.type !== "ImportExpression") return;
+            importSpec = staticStringValue(n.source);
+          });
+        }
+      }
+    }
+    let commandsPath: string | undefined;
+    let pkgDir: string | undefined;
+    if (importSpec?.startsWith(".")) {
+      const normalized = posix.normalize(posix.join("apps/cli/src", importSpec));
+      if (!normalized.startsWith("..") && normalized.endsWith("/src/commands.ts")) {
+        commandsPath = normalized;
+        pkgDir = normalized.slice(0, -"/src/commands.ts".length);
+      }
+    }
+    entries.push({
+      ...(app !== undefined ? { app } : {}),
+      ...(commandsPath !== undefined ? { commandsPath } : {}),
+      ...(pkgDir !== undefined ? { pkgDir } : {}),
+      line: loc.line,
+      col: loc.col,
+    });
+  }
+  return { found: true, entries };
+}
+
+export function checkCliCatalogSync(root: string, pkgFiles?: ReadonlyMap<string, ReadonlySet<string>>): string[] {
+  const problems: string[] = [];
+  const hasCliCatalog = statSync(join(root, CLI_CATALOG_FILE), { throwIfNoEntry: false })?.isFile() ?? false;
+  const hasCliPackage = statSync(join(root, "apps/cli/package.json"), { throwIfNoEntry: false })?.isFile() ?? false;
+  if (!hasCliCatalog && !hasCliPackage) return problems;
+  if (!hasCliCatalog) {
+    problems.push(
+      `[cli-catalog-sync] ${CLI_CATALOG_FILE}: CLI catalog file is missing\n  Fix: restore ${CLI_CATALOG_FILE} with APP_SPECS registering every app commands module`,
+    );
+    return problems;
+  }
+  const catalogText = readFileSync(join(root, CLI_CATALOG_FILE), "utf8");
+  const { found, entries } = extractCliCatalogEntries(catalogText, CLI_CATALOG_FILE);
+  if (!found) {
+    problems.push(
+      `[cli-catalog-sync] ${CLI_CATALOG_FILE}: missing APP_SPECS array declaration\n  Fix: declare APP_SPECS as an array of { app, loadCommands } entries in ${CLI_CATALOG_FILE}`,
+    );
+    return problems;
+  }
+  const seenApps = new Set<string>();
+  const seenPkgDirs = new Map<string, string>();
+  const registeredPkgDirs = new Set<string>();
+  for (const entry of entries) {
+    let duplicateApp = false;
+    if (!entry.app || entry.app.trim() === "") {
+      problems.push(
+        `[cli-catalog-sync] ${CLI_CATALOG_FILE}:${entry.line}:${entry.col} — APP_SPECS entry has missing or empty 'app' name\n  Fix: set a unique non-empty string 'app' name on every APP_SPECS entry in ${CLI_CATALOG_FILE}`,
+      );
+    } else if (seenApps.has(entry.app)) {
+      duplicateApp = true;
+      problems.push(
+        `[cli-catalog-sync] ${CLI_CATALOG_FILE}:${entry.line}:${entry.col} — duplicate APP_SPECS entry for app '${entry.app}'\n  Fix: remove or rename the duplicate '${entry.app}' entry in ${CLI_CATALOG_FILE}`,
+      );
+    } else {
+      seenApps.add(entry.app);
+    }
+    if (!entry.pkgDir || !entry.commandsPath) {
+      problems.push(
+        `[cli-catalog-sync] ${CLI_CATALOG_FILE}:${entry.line}:${entry.col} — APP_SPECS entry '${entry.app ?? "<unknown>"}' does not dynamically import a <pkg>/src/commands.ts module\n  Fix: set loadCommands: () => import("../../../<pkg>/src/commands.ts") in ${CLI_CATALOG_FILE}`,
+      );
+    } else if (!statSync(join(root, entry.commandsPath), { throwIfNoEntry: false })?.isFile()) {
+      problems.push(
+        `[cli-catalog-sync] ${CLI_CATALOG_FILE}:${entry.line}:${entry.col} — APP_SPECS entry '${entry.app ?? "<unknown>"}' points to missing '${entry.commandsPath}'\n  Fix: remove the dangling entry from ${CLI_CATALOG_FILE} or restore ${entry.commandsPath}`,
+      );
+    } else {
+      registeredPkgDirs.add(entry.pkgDir);
+      if (!duplicateApp) {
+        const prevApp = seenPkgDirs.get(entry.pkgDir);
+        if (prevApp !== undefined) {
+          problems.push(
+            `[cli-catalog-sync] ${CLI_CATALOG_FILE}:${entry.line}:${entry.col} — APP_SPECS entry '${entry.app ?? "<unknown>"}' duplicates commands module '${entry.commandsPath}' already registered by '${prevApp}'\n  Fix: point each APP_SPECS entry in ${CLI_CATALOG_FILE} to its own <pkg>/src/commands.ts module`,
+          );
+        } else {
+          seenPkgDirs.set(entry.pkgDir, entry.app ?? "<unknown>");
+        }
+      }
+    }
+  }
+  const commandPkgDirs: string[] = [];
+  if (pkgFiles) {
+    for (const [pkgDir, fileSet] of pkgFiles) {
+      if (CLI_FIRST_EXEMPT_PKGS.has(pkgDir)) continue;
+      const isCliApp = pkgDir.startsWith("market/") || pkgDir.startsWith("packages/app-") || pkgDir === "packages/upgrade";
+      if (isCliApp && fileSet.has(`${pkgDir}/src/commands.ts`)) commandPkgDirs.push(pkgDir);
+    }
+  } else {
+    for (const group of ["market", "packages"]) {
+      const gPath = join(root, group);
+      if (!statSync(gPath, { throwIfNoEntry: false })?.isDirectory()) continue;
+      for (const name of readdirSync(gPath)) {
+        const pkgDir = `${group}/${name}`;
+        if (CLI_FIRST_EXEMPT_PKGS.has(pkgDir)) continue;
+        const isCliApp = pkgDir.startsWith("market/") || pkgDir.startsWith("packages/app-") || pkgDir === "packages/upgrade";
+        if (isCliApp && statSync(join(root, pkgDir, "src/commands.ts"), { throwIfNoEntry: false })?.isFile()) {
+          commandPkgDirs.push(pkgDir);
+        }
+      }
+    }
+    commandPkgDirs.sort();
+  }
+  for (const pkgDir of commandPkgDirs) {
+    if (!registeredPkgDirs.has(pkgDir)) {
+      problems.push(
+        `[cli-catalog-sync] ${pkgDir}: ${pkgDir}/src/commands.ts is not registered in ${CLI_CATALOG_FILE}\n  Fix: add an APP_SPECS entry with loadCommands: () => import("../../../${pkgDir}/src/commands.ts") in ${CLI_CATALOG_FILE}`,
+      );
+    }
+  }
+  return problems;
+}
+
+export interface CommandDocHit {
+  readonly command: string;
+  readonly kind: "missing-doc" | "empty-doc" | "missing-effect" | "invalid-effect";
+  readonly line: number;
+  readonly col: number;
+}
+
+function returnedObjectExpression(fn: AstNode): AstNode | undefined {
+  const body = unwrapExpr(fn.body);
+  if (!body) return undefined;
+  if (body.type === "ObjectExpression") return body;
+  if (body.type !== "BlockStatement") return undefined;
+  for (const raw of (body.body as unknown[] | undefined) ?? []) {
+    const stmt = raw as AstNode | undefined;
+    if (stmt?.type === "ReturnStatement") {
+      const arg = unwrapExpr(stmt.argument);
+      return arg?.type === "ObjectExpression" ? arg : undefined;
+    }
+  }
+  return undefined;
+}
+
+export function findCommandDocViolations(text: string, path?: string): CommandDocHit[] {
+  const ast = safeParse(text, path);
+  if (!ast) return [];
+  const defineNames = new Set<string>(["defineCommands"]);
+  for (const [local, info] of collectImportedBindings(ast)) {
+    if (!info.typeOnly && info.imported === "defineCommands") defineNames.add(local);
+  }
+  const helpers = new Map<string, AstNode>();
+  walkAst(ast, (node) => {
+    if (node.type === "VariableDeclarator") {
+      const id = node.id as AstNode | undefined;
+      const init = unwrapExpr(node.init);
+      if (
+        id?.type === "Identifier" &&
+        typeof id.name === "string" &&
+        (init?.type === "ArrowFunctionExpression" || init?.type === "FunctionExpression")
+      ) {
+        helpers.set(id.name, init);
+      }
+    } else if (node.type === "FunctionDeclaration") {
+      const id = node.id as AstNode | undefined;
+      if (id?.type === "Identifier" && typeof id.name === "string") helpers.set(id.name, node);
+    }
+  });
+
+  const hits: CommandDocHit[] = [];
+  const pushHit = (command: string, kind: CommandDocHit["kind"], offset: number): void => {
+    const loc = lineColOf(text, offset);
+    hits.push({ command, kind, line: loc.line, col: loc.col });
+  };
+
+  const inspectSpecObject = (
+    command: string,
+    obj: AstNode,
+    fallbackOffset: number,
+    resolveExpr: (expr: unknown) => { readonly expr: AstNode | undefined; readonly offset: number },
+  ): void => {
+    let docProp: AstNode | undefined;
+    let effectProp: AstNode | undefined;
+    for (const raw of (obj.properties as unknown[] | undefined) ?? []) {
+      const prop = raw as AstNode | undefined;
+      if (!prop) continue;
+      const key = objectPatternKeyName(prop);
+      if (key === "doc") docProp = prop;
+      else if (key === "effect") effectProp = prop;
+    }
+    if (!docProp) {
+      pushHit(command, "missing-doc", fallbackOffset);
+    } else {
+      const resolved = resolveExpr(docProp.value);
+      if (!resolved.expr) {
+        pushHit(command, "missing-doc", resolved.offset);
+      } else {
+        const val = staticStringValue(resolved.expr);
+        if (val === undefined || val.trim() === "") {
+          pushHit(command, "empty-doc", resolved.offset);
+        }
+      }
+    }
+    if (!effectProp) {
+      pushHit(command, "missing-effect", fallbackOffset);
+    } else {
+      const resolved = resolveExpr(effectProp.value);
+      if (!resolved.expr) {
+        pushHit(command, "missing-effect", resolved.offset);
+      } else {
+        const val = staticStringValue(resolved.expr);
+        if (val !== "read" && val !== "write") {
+          pushHit(command, "invalid-effect", resolved.offset);
+        }
+      }
+    }
+  };
+
+  walkAst(ast, (node) => {
+    if (node.type !== "CallExpression") return;
+    const callee = unwrapExpr(node.callee);
+    if (callee?.type !== "Identifier" || !defineNames.has(callee.name as string)) return;
+    const specArg = unwrapExpr((node.arguments as unknown[] | undefined)?.[0]);
+    if (specArg?.type !== "ObjectExpression") return;
+    for (const raw of (specArg.properties as unknown[] | undefined) ?? []) {
+      const prop = raw as AstNode | undefined;
+      if (prop?.type !== "Property") continue;
+      const command = objectPatternKeyName(prop) ?? "<anonymous>";
+      const val = unwrapExpr(prop.value);
+      if (!val) continue;
+      if (val.type === "ObjectExpression") {
+        inspectSpecObject(command, val, prop.start, (expr) => {
+          const inner = unwrapExpr(expr);
+          return { expr: inner, offset: inner?.start ?? prop.start };
+        });
+      } else if (val.type === "CallExpression") {
+        const helperCallee = unwrapExpr(val.callee);
+        const helperFn =
+          helperCallee?.type === "Identifier" && typeof helperCallee.name === "string" ? helpers.get(helperCallee.name) : undefined;
+        const retObj = helperFn ? returnedObjectExpression(helperFn) : undefined;
+        if (!helperFn || !retObj) continue;
+        const paramIdx = new Map<string, number>();
+        const params = (helperFn.params as unknown[] | undefined) ?? [];
+        for (let i = 0; i < params.length; i++) {
+          const p = params[i] as AstNode | undefined;
+          const id = p?.type === "AssignmentPattern" ? (p.left as AstNode | undefined) : p;
+          if (id?.type === "Identifier" && typeof id.name === "string") paramIdx.set(id.name, i);
+        }
+        const callArgs = (val.arguments as unknown[] | undefined) ?? [];
+        inspectSpecObject(command, retObj, val.start, (expr) => {
+          const inner = unwrapExpr(expr);
+          const idx = inner?.type === "Identifier" && typeof inner.name === "string" ? paramIdx.get(inner.name) : undefined;
+          if (idx !== undefined) {
+            const arg = unwrapExpr(callArgs[idx]);
+            return { expr: arg, offset: arg?.start ?? val.start };
+          }
+          return { expr: inner, offset: val.start };
+        });
       }
     }
   });
@@ -1289,8 +2176,6 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
     for (const name of exportedValueNames(file.text, file.path)) set.add(name);
   }
 
-  const CLI_FIRST_EXEMPT_PKGS = new Set(["market/health", "market/health-desk", "packages/app-kit"]);
-  const CLOCK_PROVIDER_FILES = new Set(["packages/device/src/clock.ts", "packages/app-kit/src/time.ts"]);
   const pkgFiles = new Map<string, Set<string>>();
   const pkgSources = new Map<string, SourceFile[]>();
   const sourceByPath = new Map<string, SourceFile>();
@@ -1331,21 +2216,25 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
     }
     const commandsFile = sourceByPath.get(commandsPath);
     if (!commandsFile) continue;
-    const commandNames = extractDefinedCommandNames(commandsFile.text, commandsFile.path);
+    const pkgFileList = pkgSources.get(pkgDir) ?? [];
+    const pkgFileMap = new Map<string, string>(pkgFileList.map((f) => [f.path, f.text]));
+    const commandNames = extractDefinedCommandNames(commandsFile.text, commandsFile.path, pkgFileMap);
     if (commandNames.size === 0) continue;
-    const domainFiles = (pkgSources.get(pkgDir) ?? []).filter((f) => f.path !== commandsPath && !/\/src\/client\//.test(f.path));
+    const domainFiles = pkgFileList.filter((f) => f.path !== commandsPath && !/\/src\/client\//.test(f.path));
     const cordisModelTypes = new Set<string>();
     for (const f of domainFiles) {
       for (const name of collectCordisModelTypeNames(f.text, f.path)) cordisModelTypes.add(name);
     }
     for (const f of domainFiles) {
-      for (const hit of findModelCommandShadows(f.text, commandNames, f.path, cordisModelTypes)) {
+      for (const hit of findModelCommandShadows(f.text, commandNames, f.path, cordisModelTypes, pkgFileMap)) {
         problems.push(
           `[no-model-command-shadow] ${f.path}:${hit.line}:${hit.col} model exposes "${hit.name}" which shadows command "${hit.name}" in src/commands.ts. Fix: remove "${hit.name}" from the model surface and call model.commands.${hit.name}.run(...) instead.`,
         );
       }
     }
   }
+
+  problems.push(...checkCliCatalogSync(root, pkgFiles));
 
   for (const file of sources) {
     if (mixesPluginExportShape(file.text, file.path)) {
@@ -1408,6 +2297,25 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
         } else {
           problems.push(
             `[command-boundary-types] ${file.path}:${hit.line}:${hit.col} — command declares 'Promise<boolean>' return annotation instead of structured ActionOutcome\n  Fix: return Promise<ActionOutcome<T>> via defineCommands(...) so callers receive { ok: true, data } or { ok: false, error }`,
+          );
+        }
+      }
+      for (const hit of findCommandDocViolations(file.text, file.path)) {
+        if (hit.kind === "missing-doc") {
+          problems.push(
+            `[command-doc-required] ${file.path}:${hit.line}:${hit.col} — command '${hit.command}' in defineCommands(...) is missing a 'doc' description\n  Fix: add a concise non-empty string doc: "..." on '${hit.command}' so CLI help and agent tool schemas describe it`,
+          );
+        } else if (hit.kind === "empty-doc") {
+          problems.push(
+            `[command-doc-required] ${file.path}:${hit.line}:${hit.col} — command '${hit.command}' in defineCommands(...) has an empty or non-literal 'doc' description\n  Fix: set doc to a concise non-empty string literal on '${hit.command}'`,
+          );
+        } else if (hit.kind === "missing-effect") {
+          problems.push(
+            `[command-doc-required] ${file.path}:${hit.line}:${hit.col} — command '${hit.command}' in defineCommands(...) is missing an explicit 'effect'\n  Fix: add effect: "read" or effect: "write" on '${hit.command}' so CLI and agents know whether it mutates state`,
+          );
+        } else {
+          problems.push(
+            `[command-doc-required] ${file.path}:${hit.line}:${hit.col} — command '${hit.command}' in defineCommands(...) has invalid 'effect' (expected "read" or "write")\n  Fix: set effect: "read" or effect: "write" on '${hit.command}'`,
           );
         }
       }

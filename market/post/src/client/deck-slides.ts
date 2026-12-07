@@ -1,0 +1,328 @@
+import type { PostPdfAnswer, PostPdfAsk, PostPdfHello } from "./pdf.worker.ts";
+
+export interface OpenedDeckSlides {
+  readonly count: number;
+  readonly ratio: number;
+  readonly slideTexts: ReadonlyMap<number, string>;
+  drawToCanvas(page: number, canvas: HTMLCanvasElement, width: number): Promise<void>;
+  renderSlideJpeg(
+    page: number,
+    width?: number,
+  ): Promise<{ readonly bytes: Uint8Array; readonly width: number; readonly height: number } | undefined>;
+  close(): void;
+}
+
+type El = Record<string, unknown>;
+
+const PT = 4 / 3;
+const HEX_COLOR = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\))$/i;
+
+const num = (v: unknown, d = 0): number => (typeof v === "number" && Number.isFinite(v) ? v : d);
+const colorOf = (v: unknown, fallback = ""): string => (typeof v === "string" && HEX_COLOR.test(v.trim()) ? v.trim() : fallback);
+const plainHtml = (html: unknown): string =>
+  String(html ?? "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li)>/gi, "\n")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{2,}/g, "\n")
+    .trim();
+
+function extractPptxSlideText(slide: El | undefined): string {
+  if (!slide) return "";
+  const out: string[] = [];
+  const walk = (e: El | undefined, depth = 0): void => {
+    if (!e || depth > 8) return;
+    if (typeof e.content === "string") {
+      const t = plainHtml(e.content);
+      if (t) out.push(t);
+    }
+    if (Array.isArray(e.data)) {
+      for (const row of e.data) {
+        if (!Array.isArray(row)) continue;
+        for (const cell of row) {
+          if (cell && typeof cell === "object" && "text" in cell && typeof (cell as { text?: unknown }).text === "string") {
+            const t = plainHtml((cell as { text: string }).text);
+            if (t) out.push(t);
+          }
+        }
+      }
+    }
+    if (Array.isArray(e.elements)) {
+      for (const child of e.elements) {
+        if (child && typeof child === "object") walk(child as El, depth + 1);
+      }
+    }
+  };
+  const layoutEls = Array.isArray(slide.layoutElements) ? slide.layoutElements : [];
+  const els = Array.isArray(slide.elements) ? slide.elements : [];
+  for (const raw of [...layoutEls, ...els]) {
+    if (raw && typeof raw === "object") walk(raw as El);
+  }
+  return out.join("\n").slice(0, 10_000);
+}
+
+function loadDataImg(src: string): Promise<HTMLImageElement | null> {
+  if (typeof Image === "undefined" || !src.startsWith("data:image/")) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+async function drawPptxSlideToCanvas(slide: El | undefined, size: El, canvas: HTMLCanvasElement, targetWidth: number): Promise<void> {
+  const baseW = Math.max(100, num(size.width, 960) * PT);
+  const baseH = Math.max(100, num(size.height, 540) * PT);
+  const scale = targetWidth / baseW;
+  const outW = Math.max(1, Math.round(targetWidth));
+  const outH = Math.max(1, Math.round(baseH * scale));
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const fill = slide?.fill as El | undefined;
+  const bg =
+    fill?.type === "color"
+      ? colorOf(fill.value, "#FAF9F5")
+      : fill?.type === "gradient" && Array.isArray((fill.value as El | undefined)?.colors)
+        ? colorOf(((fill.value as { colors: El[] }).colors[0] as El | undefined)?.color, "#FAF9F5")
+        : "#FAF9F5";
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, outW, outH);
+
+  if (fill?.type === "image") {
+    const fv = fill.value as El | undefined;
+    const b64 = typeof fv?.base64 === "string" ? fv.base64 : typeof fv?.picBase64 === "string" ? fv.picBase64 : "";
+    const bgImg = b64 ? await loadDataImg(b64) : null;
+    if (bgImg) ctx.drawImage(bgImg, 0, 0, outW, outH);
+  }
+
+  const drawElement = async (e: El, ox = 0, oy = 0, depth = 0): Promise<void> => {
+    if (depth > 6) return;
+    const x = (ox + num(e.left)) * PT * scale;
+    const y = (oy + num(e.top)) * PT * scale;
+    const w = Math.max(0, num(e.width) * PT * scale);
+    const h = Math.max(0, num(e.height) * PT * scale);
+    const type = String(e.type ?? "");
+
+    if (type === "group" && Array.isArray(e.elements)) {
+      for (const child of e.elements) {
+        if (child && typeof child === "object") await drawElement(child as El, ox + num(e.left), oy + num(e.top), depth + 1);
+      }
+      return;
+    }
+
+    if (type === "image" && typeof e.src === "string") {
+      const img = await loadDataImg(e.src);
+      if (img && w > 0 && h > 0) ctx.drawImage(img, x, y, w, h);
+      return;
+    }
+
+    const ef = e.fill as El | undefined;
+    const shapeFill = ef?.type === "color" ? colorOf(ef.value) : "";
+    if (shapeFill && w > 0 && h > 0) {
+      ctx.fillStyle = shapeFill;
+      ctx.fillRect(x, y, w, h);
+    }
+    const bw = num(e.borderWidth);
+    const bc = colorOf(e.borderColor);
+    if (bw > 0 && bc && w > 0 && h > 0) {
+      ctx.strokeStyle = bc;
+      ctx.lineWidth = Math.max(1, bw * scale);
+      ctx.strokeRect(x, y, w, h);
+    }
+
+    if (typeof e.content === "string" && w > 12) {
+      const rawText = plainHtml(e.content);
+      if (rawText) {
+        const fontMatch = /font-size\s*:\s*([\d.]+)\s*(pt|px)/i.exec(e.content);
+        const rawSize = fontMatch ? Number.parseFloat(fontMatch[1] ?? "18") : 18;
+        const unit = (fontMatch?.[2] ?? "pt").toLowerCase();
+        const pxSize = Math.max(12, Math.round((unit === "pt" ? rawSize * PT : rawSize) * scale));
+        const colorMatch = /color\s*:\s*(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\))/i.exec(e.content);
+        ctx.fillStyle = colorMatch?.[1] ?? "#171C23";
+        ctx.font = `600 ${pxSize}px -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", sans-serif`;
+        const pad = Math.round(8 * scale);
+        const maxLineW = Math.max(20, w - pad * 2);
+        const lineH = Math.round(pxSize * 1.38);
+        let cy = y + pad + pxSize;
+        for (const para of rawText.split("\n")) {
+          let line = "";
+          for (const ch of para) {
+            const cand = line + ch;
+            if (ctx.measureText(cand).width > maxLineW && line) {
+              if (cy <= y + h + lineH) ctx.fillText(line, x + pad, cy);
+              cy += lineH;
+              line = ch;
+            } else {
+              line = cand;
+            }
+          }
+          if (line && cy <= y + h + lineH) {
+            ctx.fillText(line, x + pad, cy);
+            cy += lineH;
+          }
+        }
+      }
+    }
+  };
+
+  const layoutEls = Array.isArray(slide?.layoutElements) ? slide.layoutElements : [];
+  const els = Array.isArray(slide?.elements) ? slide.elements : [];
+  for (const raw of [...layoutEls, ...els]) {
+    if (raw && typeof raw === "object") await drawElement(raw as El);
+  }
+}
+
+async function canvasToJpegBytes(canvas: HTMLCanvasElement): Promise<Uint8Array | undefined> {
+  if (typeof canvas.toBlob !== "function") return undefined;
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob((b) => resolve(b), "image/jpeg", 0.92));
+  if (!blob) return undefined;
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+async function openPdfDeckSlides(bytes: Uint8Array): Promise<OpenedDeckSlides> {
+  const worker = new Worker(new URL("./pdf.worker.ts", import.meta.url), { type: "module" });
+  const channel = new MessageChannel();
+  const port = channel.port1;
+  const waiting = new Map<number, { ok(a: PostPdfAnswer): void; no(e: Error): void }>();
+  let next = 0;
+  let closed = false;
+  const failAll = (e: Error): void => {
+    for (const w of waiting.values()) w.no(e);
+    waiting.clear();
+  };
+  port.onmessage = (ev: MessageEvent<PostPdfAnswer>) => {
+    const a = ev.data;
+    const w = waiting.get(a.id);
+    if (!w) return;
+    waiting.delete(a.id);
+    if (a.kind === "failed") w.no(new Error(a.message));
+    else w.ok(a);
+  };
+  worker.addEventListener("error", () => failAll(new Error("PDF worker failed")));
+  const hello: PostPdfHello = { port: channel.port2 };
+  worker.postMessage(hello, [channel.port2]);
+
+  const ask = (make: (id: number) => PostPdfAsk, transfer: Transferable[] = []): Promise<PostPdfAnswer> =>
+    new Promise((ok, no) => {
+      if (closed) return no(new Error("PDF closed"));
+      const id = next++;
+      waiting.set(id, { ok, no });
+      port.postMessage(make(id), transfer);
+    });
+
+  const close = (): void => {
+    if (closed) return;
+    closed = true;
+    failAll(new Error("PDF closed"));
+    port.close();
+    worker.terminate();
+  };
+
+  const copy = bytes.slice();
+  const opened = await ask((id) => ({ id, op: "open", bytes: copy }), [copy.buffer]).catch((err: unknown) => {
+    close();
+    throw err;
+  });
+  if (opened.kind !== "opened") {
+    close();
+    throw new Error("PDF could not be opened");
+  }
+
+  const slideTexts = new Map<number, string>();
+  const textLimit = Math.min(opened.count, 40);
+  for (let i = 0; i < textLimit; i++) {
+    const ans = await ask((id) => ({ id, op: "text", page: i })).catch(() => undefined);
+    if (ans?.kind === "text" && ans.text.trim()) {
+      slideTexts.set(i + 1, ans.text.trim());
+    }
+  }
+
+  const ratio = opened.width > 0 ? opened.height / opened.width : 9 / 16;
+
+  return {
+    count: opened.count,
+    ratio,
+    slideTexts,
+    async drawToCanvas(page, canvas, width) {
+      const idx = Math.max(0, Math.min(opened.count - 1, page - 1));
+      const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
+      const ans = await ask((id) => ({ id, op: "draw", page: idx, width: Math.max(200, Math.round(width * dpr)) }));
+      if (ans.kind !== "drawn") return;
+      try {
+        canvas.width = ans.bitmap.width;
+        canvas.height = ans.bitmap.height;
+        const ctx = canvas.getContext("2d");
+        ctx?.drawImage(ans.bitmap, 0, 0);
+      } finally {
+        ans.bitmap.close();
+      }
+    },
+    async renderSlideJpeg(page, width = 1600) {
+      const idx = Math.max(0, Math.min(opened.count - 1, page - 1));
+      const ans = await ask((id) => ({ id, op: "jpeg", page: idx, width }));
+      if (ans.kind !== "jpeg") return undefined;
+      return { bytes: ans.bytes, width: ans.width, height: ans.height };
+    },
+    close,
+  };
+}
+
+async function openPptxDeckSlides(bytes: Uint8Array): Promise<OpenedDeckSlides> {
+  const { parse } = await import("pptxtojson");
+  const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  const json = (await parse(buf, { imageMode: "base64", videoMode: "none", audioMode: "none" })) as El;
+  const size: El = (json.size as El | undefined) ?? { width: 960, height: 540 };
+  const slides: El[] = Array.isArray(json.slides) ? (json.slides as El[]) : [];
+  const slideTexts = new Map<number, string>();
+  for (let i = 0; i < slides.length; i++) {
+    const t = extractPptxSlideText(slides[i]);
+    if (t) slideTexts.set(i + 1, t);
+  }
+  const ratio = num(size.height, 540) / Math.max(1, num(size.width, 960));
+
+  return {
+    count: Math.max(1, slides.length),
+    ratio,
+    slideTexts,
+    async drawToCanvas(page, canvas, width) {
+      const idx = Math.max(0, Math.min(slides.length - 1, page - 1));
+      await drawPptxSlideToCanvas(slides[idx], size, canvas, width);
+    },
+    async renderSlideJpeg(page, width = 1600) {
+      if (typeof document === "undefined") return undefined;
+      const idx = Math.max(0, Math.min(slides.length - 1, page - 1));
+      const canvas = document.createElement("canvas");
+      await drawPptxSlideToCanvas(slides[idx], size, canvas, width);
+      const jpeg = await canvasToJpegBytes(canvas);
+      if (!jpeg) return undefined;
+      return { bytes: jpeg, width: canvas.width, height: canvas.height };
+    },
+    close() {},
+  };
+}
+
+export async function openDeckSlides(bytes: Uint8Array, mime: string): Promise<OpenedDeckSlides | undefined> {
+  if (typeof window === "undefined") return undefined;
+  const lower = mime.trim().toLowerCase();
+  try {
+    if (lower === "application/pdf" && typeof Worker !== "undefined") {
+      return await openPdfDeckSlides(bytes);
+    }
+    if (lower.includes("presentation") || lower.includes("powerpoint") || lower.endsWith("pptx")) {
+      return await openPptxDeckSlides(bytes);
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}

@@ -48,13 +48,18 @@ const COMPLETION_USAGE = `Usage: pol completion <bash|zsh|fish>
 
 Generate shell completion script for pol.`;
 
+const BUILTIN_NAMES = new Set<string>(BUILTIN_SUBCOMMANDS.map((entry) => entry.name));
+
 function escapeSingleQuoted(text: string): string {
   return text.replace(/'/g, "'\\''");
 }
 
 function renderBash(apps: readonly AppCatalogMeta[]): string {
   const builtins = BUILTIN_SUBCOMMANDS.map((entry) => entry.name).join(" ");
-  const appNames = apps.map((entry) => entry.app).join(" ");
+  const appNames = apps
+    .filter((entry) => !BUILTIN_NAMES.has(entry.app))
+    .map((entry) => entry.app)
+    .join(" ");
   const flags = GLOBAL_FLAGS.join(" ");
   return `_pol_completions() {
   local cur prev cmd
@@ -109,7 +114,7 @@ complete -F _pol_completions pol`;
 function renderZsh(apps: readonly AppCatalogMeta[]): string {
   const topItems = [
     ...BUILTIN_SUBCOMMANDS.map((entry) => `    '${entry.name}:${escapeSingleQuoted(entry.summary)}'`),
-    ...apps.map((entry) => `    '${entry.app}:${escapeSingleQuoted(entry.summary)}'`),
+    ...apps.filter((entry) => !BUILTIN_NAMES.has(entry.app)).map((entry) => `    '${entry.app}:${escapeSingleQuoted(entry.summary)}'`),
   ].join("\n");
   const flagItems = GLOBAL_FLAGS.map((flag) => `    '${flag}'`).join("\n");
   return `#compdef pol
@@ -168,6 +173,7 @@ function renderFish(apps: readonly AppCatalogMeta[]): string {
     lines.push(`complete -c pol -n '__fish_use_subcommand' -a '${entry.name}' -d '${escapeSingleQuoted(entry.summary)}'`);
   }
   for (const entry of apps) {
+    if (BUILTIN_NAMES.has(entry.app)) continue;
     lines.push(`complete -c pol -n '__fish_use_subcommand' -a '${entry.app}' -d '${escapeSingleQuoted(entry.summary)}'`);
   }
   for (const sub of AGENT_SUBS) {

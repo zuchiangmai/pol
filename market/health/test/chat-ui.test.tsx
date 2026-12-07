@@ -88,6 +88,7 @@ async function open(sub: string, seed?: (d: Deps) => Promise<void>, shut = false
     useApple: hookOf(deps.apple.getSnapshot()),
     useLan: hookOf(deps.lan.live()),
     useChat: hookOf(runs),
+    useRooms: hookOf(0),
   } as unknown as Live;
   const draw = (at: string) =>
     act(async () =>

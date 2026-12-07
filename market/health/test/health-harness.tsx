@@ -58,6 +58,7 @@ export function liveOf(deps: Deps, handoff?: Handoff): Live {
     useApple: mirror(deps.apple.getSnapshot, () => () => {}),
     useLan: mirror(deps.lan.live, deps.lan.subscribe),
     useChat: hookOf<ChatRun | null>(null),
+    useRooms: hookOf(0),
   } as Live;
 }
 

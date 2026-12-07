@@ -21,6 +21,14 @@ export interface AppSchemaEntry extends AppCatalogMeta {
 
 const APP_SPECS: readonly AppCatalogSpec[] = [
   {
+    app: "agent",
+    group: "market",
+    title: "Agent",
+    summary: "Cloud assistant for city records, drafts, and sandboxes",
+    exportName: "agentCommands",
+    loadCommands: () => import("../../../market/agent/src/commands.ts"),
+  },
+  {
     app: "archive",
     group: "market",
     title: "Archive",

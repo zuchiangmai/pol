@@ -47,6 +47,7 @@ import { DID_DB, type DidCacheConfig, deviceResolver, didCacheField, openDidStor
 import { removeOpfsRecordDir } from "./idb-migrate.ts";
 import { deleteIndexedDb, noteOpened, pageLocks, pageStorage, sweepIdle } from "./kept-names.ts";
 import { type NextStep, sentenceOf, stepOf } from "./link-error.ts";
+import { deviceClockNow } from "./now.ts";
 import { type MultiTabCoordEnv, mayKeepOpfs } from "./opfs-db.ts";
 import {
   type Backend,
@@ -2050,7 +2051,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   }
 
   private isCurrentKey(by: string, pub: string): Promise<boolean> {
-    return this.home.bail("store/is-key", by, pub, Date.now()) ?? this.resolver.isCurrentKey(by, pub);
+    return this.home.bail("store/is-key", by, pub, this.now()) ?? this.resolver.isCurrentKey(by, pub);
   }
 
   private async check(header: Header): ReturnType<typeof verifyRecord> {
@@ -2567,7 +2568,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   }
 
   private now(): number {
-    return this.home.get("clock")?.now() ?? Date.now();
+    return deviceClockNow(this.home);
   }
 
   private syncCurrentPath(path: string): void {

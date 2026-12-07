@@ -297,7 +297,11 @@ export interface PodMirrorTarget {
   importLegacyArchive(bytes: Uint8Array): Promise<unknown>;
 }
 
-export function createPodFolderController(target: PodMirrorTarget, didSource?: Source<string>): PodFolderController {
+export function createPodFolderController(
+  target: PodMirrorTarget,
+  didSource?: Source<string>,
+  now: () => number = () => Date.now(),
+): PodFolderController {
   const supported = typeof pickerOf() === "function";
   const currentMe = (): string => didSource?.getSnapshot() ?? target.source.getSnapshot().me;
   const currentDidDir = (): string => podDidDir(currentMe());
@@ -428,7 +432,7 @@ export function createPodFolderController(target: PodMirrorTarget, didSource?: S
         status: "active",
         didDir,
         fileCount: files.length,
-        lastSyncedAt: Date.now(),
+        lastSyncedAt: now(),
         error: undefined,
       });
     } catch (err) {

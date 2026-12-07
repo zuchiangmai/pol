@@ -1,0 +1,7 @@
+[
+  { "code": "x:room_temperature", "u": "Cel", "min": -20, "max": 60, "kind": "level" },
+  { "code": "x:room_humidity", "u": "%", "min": 0, "max": 100, "kind": "level" },
+  { "code": "x:room_co2", "u": "[ppm]", "min": 0, "max": 10000, "kind": "level" },
+  { "code": "x:bed_temperature", "u": "Cel", "min": 0, "max": 60, "kind": "level" },
+  { "code": "x:room_pm25", "u": "ug/m3", "min": 0, "max": 1000, "kind": "level" }
+]

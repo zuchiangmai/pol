@@ -1,5 +1,5 @@
 import type {} from "@pol/app-identity";
-import { Names } from "@pol/app-kit";
+import { clockNow, Names } from "@pol/app-kit";
 import { type Cell, cell, type Source } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
 import { type City, readCity } from "@pol/contract/city";
@@ -730,7 +730,7 @@ export class UiIdentityService extends Service {
       const body: ValueMap = { name: nick, bio: "", links: [] };
       const bCid = bodyCid(body);
       const header = await signRecord(
-        { by: held.did, to: city, type: CARD_TYPE, key: "card", at: Date.now(), body: bCid },
+        { by: held.did, to: city, type: CARD_TYPE, key: "card", at: clockNow(this.ctx.get("clock")), body: bCid },
         secretKeySigner(held.secret),
       );
       await post(encode({ recs: [header], blocks: { [bCid.toString()]: body } }).slice()).catch(() => undefined);
@@ -795,13 +795,14 @@ export class UiIdentityService extends Service {
           ...(cleanNote !== "" ? { note: cleanNote } : {}),
         };
         const bCid = bodyCid(body);
+        const joinAt = clockNow(this.ctx.get("clock"));
         const header = await signRecord(
           {
             by: held.did,
             to: city,
             type: ROLE_TYPE,
-            key: `join-${Date.now()}`,
-            at: Date.now(),
+            key: `join-${joinAt}`,
+            at: joinAt,
             body: bCid,
             ...(latestCid ? { prev: [latestCid] } : {}),
           },

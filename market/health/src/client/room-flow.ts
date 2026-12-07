@@ -1,0 +1,499 @@
+import type { RoomImport } from "./lib/health/db/room.ts";
+import { type Failure, type Net, readReply } from "./lib/health/proto/request.ts";
+import type { KeyStore } from "./lib/health/store/keys.ts";
+import { offsetIn } from "./lib/health/withings/decode.ts";
+
+const ROOM_KEEP_MS = 30 * 86_400_000;
+const SETTLE_MS = 86_400_000;
+const PAGES = 20;
+const ROUNDS = 5;
+const WAIT_MS = 60_000;
+const K = "room";
+const ROOM = /^[a-z0-9-]{1,64}$/;
+const STAY = /^[A-Za-z0-9_-]{22}$/;
+const CODE = /^(x:[a-z0-9_]{1,64}|loinc:[0-9]{1,7}-[0-9])$/;
+const REASONS = ["left", "moved", "expired"] as const;
+const SIDES = ["left", "right"] as const;
+
+type Reason = (typeof REASONS)[number];
+type Side = (typeof SIDES)[number];
+
+export interface RoomPlace {
+  name: string;
+  tz: string | null;
+  sides: Side[];
+}
+
+export interface RoomStay {
+  stay: string;
+  room: string;
+  name: string;
+  tz: string | null;
+  sides: Side[];
+  from: number;
+  until: number;
+  to: number | null;
+  reason: Reason | null;
+  after: number;
+  doneTo: number;
+  reach: number;
+  pulled: number | null;
+  winTo: number | null;
+  seen: number | null;
+  gap: [number, number] | null;
+  gapShown: boolean;
+  endShown: boolean;
+  pre: Record<string, number>;
+  settle: number | null;
+  finished: boolean;
+}
+
+interface Kept {
+  gen: number;
+  stays: Record<string, RoomStay>;
+}
+
+type Ended = { stay: string; room: string; name: string; reason: Reason; to: number };
+
+type RoomPull = { ok: true; written: number; finished: boolean; more: boolean } | Failure | { ok: false; code: "none" };
+
+export interface RoomDeps {
+  scratch: { get(k: string): Promise<unknown>; set(k: string, v: unknown): Promise<unknown> };
+  box: { seal(v: unknown): Promise<unknown>; open(b: unknown): Promise<unknown> };
+  keys: Pick<KeyStore, "post" | "registeredPk">;
+  net: Pick<Net, "fetch" | "base">;
+  importRoom(a: RoomImport): Promise<{ written: number }>;
+  now(): number;
+  tz(at: number): number;
+}
+
+export interface RoomSelf {
+  place(room: string): Promise<{ ok: true; place: RoomPlace } | Failure>;
+  checkIn(room: string, place?: RoomPlace): Promise<{ ok: true; stay: RoomStay; again: boolean } | Failure>;
+  leave(stay: string): Promise<{ ok: true } | Failure | { ok: false; code: "none" }>;
+  refresh(): Promise<{ ok: true; current: string | null } | Failure>;
+  pull(stay: string): Promise<RoomPull>;
+  sync(): Promise<{ ok: true; written: number } | Failure>;
+  stays(): Promise<RoomStay[]>;
+  ack(stay: string, what: "gap" | "end"): Promise<void>;
+  forget(): Promise<void>;
+  subscribe(fn: () => void): () => void;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
+const int = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null);
+const oneOf = <T extends string>(all: readonly T[], v: unknown): T | null => all.find((x) => x === v) ?? null;
+const sidesOf = (v: unknown): Side[] => (Array.isArray(v) ? SIDES.filter((s) => v.includes(s)) : []);
+
+function readEnded(v: unknown): Ended | null {
+  if (!isObj(v)) return null;
+  const stay = str(v.stay);
+  const room = str(v.room);
+  const reason = oneOf(REASONS, v.reason);
+  const to = int(v.to);
+  if (!stay || !STAY.test(stay) || !room || !ROOM.test(room) || !reason || to === null) return null;
+  return { stay, room, name: str(v.name) ?? room, reason, to };
+}
+
+function readStay(v: unknown): RoomStay | null {
+  if (!isObj(v)) return null;
+  const stay = str(v.stay);
+  const room = str(v.room);
+  const from = int(v.from);
+  const until = int(v.until);
+  if (!stay || !STAY.test(stay) || !room || !ROOM.test(room) || from === null || until === null) return null;
+  const pre: Record<string, number> = {};
+  if (isObj(v.pre)) for (const [k, t] of Object.entries(v.pre)) if (typeof t === "number" && Number.isSafeInteger(t)) pre[k] = t;
+  const gap = Array.isArray(v.gap) && int(v.gap[0]) !== null && int(v.gap[1]) !== null ? ([v.gap[0], v.gap[1]] as [number, number]) : null;
+  return {
+    stay,
+    room,
+    name: str(v.name) ?? room,
+    tz: str(v.tz),
+    sides: sidesOf(v.sides),
+    from,
+    until,
+    to: int(v.to),
+    reason: oneOf(REASONS, v.reason),
+    after: int(v.after) ?? 0,
+    doneTo: int(v.doneTo) ?? from,
+    reach: int(v.reach) ?? from,
+    pulled: int(v.pulled),
+    winTo: int(v.winTo),
+    seen: int(v.seen),
+    gap,
+    gapShown: v.gapShown === true,
+    endShown: v.endShown === true,
+    pre,
+    settle: int(v.settle),
+    finished: v.finished === true,
+  };
+}
+
+function readKept(v: unknown): Kept {
+  const gen = isObj(v) ? (int(v.gen) ?? 0) : 0;
+  const stays: Record<string, RoomStay> = {};
+  if (isObj(v) && isObj(v.stays))
+    for (const e of Object.values(v.stays)) {
+      const s = readStay(e);
+      if (s) stays[s.stay] = s;
+    }
+  return { gen, stays };
+}
+
+export function createRoomSelf(d: RoomDeps): RoomSelf {
+  let chain: Promise<unknown> = Promise.resolve();
+  const load = async (): Promise<Kept> => {
+    const raw = await d.scratch.get(K);
+    if (raw === undefined || raw === null) return readKept(null);
+    try {
+      return readKept(await d.box.open(raw));
+    } catch {
+      return readKept(null);
+    }
+  };
+  const listeners = new Set<() => void>();
+  const update = <T>(fn: (k: Kept) => T): Promise<T> => {
+    const run = chain.then(async () => {
+      const k = await load();
+      const out = fn(k);
+      await d.scratch.set(K, await d.box.seal(k));
+      for (const l of listeners)
+        try {
+          l();
+        } catch {}
+      return out;
+    });
+    chain = run.catch(() => {});
+    return run;
+  };
+  const read = (): Promise<Kept> => {
+    const run = chain.then(load);
+    chain = run.catch(() => {});
+    return run;
+  };
+  const flights = new Map<string, Promise<RoomPull>>();
+  const timed = async <T>(p: Promise<T>, late: T): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([p, new Promise<T>((ok) => (timer = setTimeout(() => ok(late), WAIT_MS)))]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const post = (body: Record<string, unknown>) =>
+    timed<{ ok: true; body: Record<string, unknown> } | Failure>(
+      d.keys.post<Record<string, unknown>>("/h/1/room", "health/room", body, { retryOn: ["unknown"] }),
+      {
+        ok: false,
+        code: "network",
+      },
+    );
+
+  const tzMin = (s: Pick<RoomStay, "tz">, at: number): number => offsetIn(s.tz, at) ?? d.tz(at);
+
+  const markEnded = (k: Kept, e: Ended) => {
+    const s = k.stays[e.stay];
+    if (!s) return;
+    s.to = e.to;
+    s.reason = e.reason;
+  };
+
+  const fresh = (stay: string, room: string, name: string, from: number, until: number, place: RoomPlace | null): RoomStay => ({
+    stay,
+    room,
+    name,
+    tz: place?.tz ?? null,
+    sides: place?.sides ?? [],
+    from,
+    until,
+    to: null,
+    reason: null,
+    after: 0,
+    doneTo: from,
+    reach: from,
+    pulled: null,
+    winTo: null,
+    seen: null,
+    gap: null,
+    gapShown: false,
+    endShown: false,
+    pre: {},
+    settle: null,
+    finished: false,
+  });
+
+  const close = async (s: RoomStay, to: number) => {
+    await d.importRoom({ room: s.room, name: s.name, stay: s.stay, rows: [], end: { ms: to, tz_min: tzMin(s, to) } });
+  };
+
+  const self: RoomSelf = {
+    async place(room) {
+      if (!ROOM.test(room)) return { ok: false, code: "gone" };
+      let r: Awaited<ReturnType<typeof readReply<Record<string, unknown>>>>;
+      try {
+        const res = await timed(d.net.fetch(`${d.net.base}/h/1/dev/${room}`), null);
+        if (!res) return { ok: false, code: "network" };
+        r = await readReply<Record<string, unknown>>(res);
+      } catch {
+        return { ok: false, code: "network" };
+      }
+      if (!r.ok) return r;
+      if (r.body.kind !== "room") return { ok: false, code: "gone" };
+      const tz = str(r.body.tz);
+      return {
+        ok: true,
+        place: { name: str(r.body.name) ?? room, tz: tz && offsetIn(tz, d.now()) !== null ? tz : null, sides: sidesOf(r.body.sides) },
+      };
+    },
+
+    async checkIn(room, place) {
+      if (!ROOM.test(room)) return { ok: false, code: "gone" };
+      const gen = (await read()).gen;
+      const r = await post({ op: "in", room });
+      if (!r.ok) return r;
+      const stay = str(r.body.stay);
+      const from = int(r.body.from);
+      const until = int(r.body.until);
+      if (!stay || !STAY.test(stay) || from === null || until === null || str(r.body.room) !== room) return { ok: false, code: "server" };
+      const ended = readEnded(r.body.ended);
+      const out = await update((k) => {
+        if (k.gen !== gen) return null;
+        if (ended) {
+          markEnded(k, ended);
+          const old = k.stays[ended.stay];
+          if (old) old.endShown = true;
+        }
+        const again = !!k.stays[stay];
+        const s = k.stays[stay] ?? fresh(stay, room, str(r.body.name) ?? place?.name ?? room, from, until, place ?? null);
+        if (place) {
+          s.tz = place.tz;
+          s.sides = place.sides;
+        }
+        k.stays[stay] = s;
+        return { stay: { ...s }, again };
+      });
+      return out ? { ok: true, ...out } : { ok: false, code: "server" };
+    },
+
+    async leave(stay) {
+      const s = (await read()).stays[stay];
+      if (!s) return { ok: false, code: "none" };
+      const r = await post({ op: "out", stay });
+      if (!r.ok) return r;
+      const to = int(r.body.to);
+      if (to === null) return { ok: false, code: "server" };
+      await update((k) => {
+        const cur = k.stays[stay];
+        if (cur && cur.to === null) {
+          cur.to = to;
+          cur.reason = "left";
+          cur.endShown = true;
+        }
+      });
+      return { ok: true };
+    },
+
+    async refresh() {
+      const gen = (await read()).gen;
+      if (!d.net.base || !(await d.keys.registeredPk())) return { ok: true, current: null };
+      const r = await post({ op: "now" });
+      if (!r.ok) return r;
+      const ended = readEnded(r.body.ended);
+      const stay = str(r.body.stay);
+      const now = readStay({ ...r.body, tz: null, sides: [] });
+      let needPlace: string | null = null;
+      const current = await update((k) => {
+        if (k.gen !== gen) return null;
+        if (ended) markEnded(k, ended);
+        if (!stay || !now) return null;
+        const s = k.stays[stay] ?? fresh(now.stay, now.room, now.name, now.from, now.until, null);
+        s.winTo = int(r.body.win_to) ?? s.winTo;
+        s.seen = int(r.body.seen) ?? s.seen;
+        k.stays[stay] = s;
+        if (s.tz === null) needPlace = s.room;
+        return stay;
+      });
+      if (needPlace) {
+        const p = await self.place(needPlace);
+        if (p.ok)
+          await update((k) => {
+            const s = current ? k.stays[current] : undefined;
+            if (s && s.tz === null) {
+              s.tz = p.place.tz;
+              s.sides = p.place.sides;
+            }
+          });
+      }
+      return { ok: true, current };
+    },
+
+    pull(stay) {
+      const running = flights.get(stay);
+      if (running) return running;
+      const run = (async (): Promise<RoomPull> => {
+        const gen = (await read()).gen;
+        const first = (await read()).stays[stay];
+        if (first && first.tz === null) {
+          const p = await self.place(first.room);
+          if (p.ok)
+            await update((k) => {
+              const cur = k.stays[stay];
+              if (cur && cur.tz === null && k.gen === gen) {
+                cur.tz = p.place.tz;
+                cur.sides = p.place.sides;
+              }
+            });
+        }
+        let written = 0;
+        for (let page = 0; page < PAGES; page++) {
+          const k = await read();
+          const s = k.stays[stay];
+          if (!s || k.gen !== gen) return { ok: false, code: "none" };
+          if (s.finished) return { ok: true, written, finished: true, more: false };
+          if (s.settle !== null && d.now() < s.settle + SETTLE_MS) return { ok: true, written, finished: false, more: false };
+          const r = await post({ op: "data", stay, after: s.after });
+          if ((await read()).gen !== gen) return { ok: false, code: "none" };
+          if (!r.ok) {
+            if (r.code !== "gone") return r;
+            await close(s, s.to ?? Math.min(s.until, d.now()));
+            await update((kk) => {
+              if (kk.gen === gen) delete kk.stays[stay];
+            });
+            return r;
+          }
+          const b = r.body;
+          const next = int(b.next);
+          if (next === null || !Array.isArray(b.points)) return { ok: false, code: "server" };
+          const pre = { ...s.pre };
+          let reach = s.reach;
+          const rows: RoomImport["rows"][number][] = [];
+          for (const p of b.points) {
+            if (!isObj(p)) continue;
+            const code = str(p.code);
+            const t = int(p.t);
+            const src = str(p.s);
+            const v = p.v === null ? null : typeof p.v === "number" && Number.isFinite(p.v) ? p.v : undefined;
+            if (!code || !CODE.test(code) || t === null || !src || v === undefined) continue;
+            const side = oneOf(SIDES, p.side);
+            const key = `${code} ${src}`;
+            const isPre = p.pre === true;
+            if (isPre ? t >= s.from : t < s.from) continue;
+            if (isPre) {
+              if (t <= (pre[key] ?? -1)) continue;
+              pre[key] = t;
+            } else {
+              if (t === s.from) pre[key] = Number.MAX_SAFE_INTEGER;
+              reach = Math.max(reach, t);
+            }
+            const unit = str(p.u);
+            rows.push({
+              metric: code,
+              start_ms: isPre ? s.from : t,
+              end_ms: null,
+              tz_min: tzMin(s, isPre ? s.from : t),
+              value: v,
+              ...(unit && v !== null ? { unit } : {}),
+              ...(side ? { side } : {}),
+              detail: { s: src, ...(isPre ? { pre: true } : {}) },
+            });
+          }
+          const ended = isObj(b.ended) ? { reason: oneOf(REASONS, b.ended.reason), to: int(b.ended.to) } : null;
+          const to = ended?.to ?? s.to;
+          const more = b.more === true;
+          const winTo = int(b.win_to);
+          const keptFrom = int(b.kept_from);
+          const res = await d.importRoom({
+            room: s.room,
+            name: s.name,
+            stay,
+            rows,
+            ...(to !== null ? { end: { ms: to, tz_min: tzMin(s, to) } } : {}),
+            ...(winTo !== null ? { upTo: winTo } : {}),
+          });
+          written += res.written;
+          const done = await update((kk) => {
+            const cur = kk.stays[stay];
+            if (!cur || kk.gen !== gen) return null;
+            cur.after = Math.max(cur.after, next);
+            cur.pre = pre;
+            if (winTo !== null) cur.winTo = winTo;
+            const seen = int(b.seen);
+            if (seen !== null) cur.seen = seen;
+            if (to !== null && cur.to === null) {
+              cur.to = to;
+              cur.reason = ended?.reason ?? cur.reason ?? "expired";
+            }
+            const had = Math.max(cur.doneTo, cur.reach);
+            if (keptFrom !== null && keptFrom > had && !cur.gap) cur.gap = [had, keptFrom];
+            cur.reach = Math.max(cur.reach, winTo !== null ? Math.min(reach, winTo) : reach);
+            cur.pulled = d.now();
+            if (!more && winTo !== null) cur.doneTo = Math.max(cur.doneTo, Math.min(winTo, cur.to ?? winTo));
+            const reached = cur.to !== null && !more && winTo !== null && winTo >= cur.to;
+            if (reached && cur.settle !== null && d.now() >= cur.settle + SETTLE_MS) cur.finished = true;
+            else if (reached && cur.settle === null) cur.settle = d.now();
+            return { finished: cur.finished };
+          });
+          if (!done) return { ok: false, code: "none" };
+          if (done.finished || !more) return { ok: true, written, finished: done.finished, more: false };
+        }
+        return { ok: true, written, finished: false, more: true };
+      })();
+      flights.set(stay, run);
+      void run.finally(() => flights.delete(stay)).catch(() => {});
+      return run;
+    },
+
+    async sync() {
+      const now = await self.refresh();
+      if (!now.ok && now.code !== "network") return now;
+      let written = 0;
+      const t = d.now();
+      for (const s of Object.values((await read()).stays)) {
+        const end = s.to ?? s.until;
+        if (end + ROOM_KEEP_MS < t) {
+          if (!s.finished) await close(s, Math.min(end, t));
+          await update((k) => {
+            delete k.stays[s.stay];
+          });
+          continue;
+        }
+        if (s.finished || !now.ok) continue;
+        for (let round = 0; round < ROUNDS; round++) {
+          const r = await self.pull(s.stay);
+          if (!r.ok) break;
+          written += r.written;
+          if (!r.more) break;
+        }
+      }
+      return now.ok ? { ok: true, written } : now;
+    },
+
+    async stays() {
+      return Object.values((await read()).stays).sort((a, b) => b.from - a.from);
+    },
+
+    async ack(stay, what) {
+      await update((k) => {
+        const s = k.stays[stay];
+        if (!s) return;
+        if (what === "gap") s.gapShown = true;
+        else s.endShown = true;
+      });
+    },
+
+    subscribe(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+
+    async forget() {
+      await update((k) => {
+        k.gen += 1;
+        k.stays = {};
+      });
+    },
+  };
+  return self;
+}

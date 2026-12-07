@@ -1,3 +1,4 @@
+import { clockNow } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type {} from "@pol/device";
@@ -98,18 +99,18 @@ export default class GardenClient extends Service implements AppFacing {
 
   of(did: string): Promise<Space> {
     const held = this.spaces.get(did);
-    if (held && Date.now() < held.until) return held.space;
+    if (held && clockNow(this.ctx.get("clock")) < held.until) return held.space;
     this.failedSpaces.delete(did);
     const space = (async () => {
       const res = await this.ask(`/.well-known/pol-garden/of/${encodeURIComponent(did)}`);
       if (!res.ok) throw new Error(`the host answered ${res.status} for the space of ${did}`);
       return (await res.json()) as Space;
     })();
-    this.spaces.set(did, { until: Date.now() + SPACE_MS, space });
+    this.spaces.set(did, { until: clockNow(this.ctx.get("clock")) + SPACE_MS, space });
     space.catch(() => {
       if (this.spaces.get(did)?.space === space) {
         this.failedSpaces.add(did);
-        this.spaces.set(did, { until: Date.now() + FAILED_MS, space });
+        this.spaces.set(did, { until: clockNow(this.ctx.get("clock")) + FAILED_MS, space });
       }
     });
     return space;

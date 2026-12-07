@@ -25,6 +25,7 @@ export interface FdProfile {
 
 export type DeviceKind =
   | { ok: true; kind: "seca" | "lab" | "bike"; name: string }
+  | { ok: true; kind: "room"; name: string; tz: string | null; sides: ("left" | "right")[] }
   | { ok: true; kind: "forcedecks"; name: string; state: "available" | "in_use" | "unavailable" | null; since: number | null }
   | { ok: false; code: "gone" | "network" | "server" | "slow" };
 
@@ -199,6 +200,11 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
       const name = str(r.body.name) ?? device;
       const kind = r.body.kind;
       if (kind === "seca" || kind === "lab" || kind === "bike") return { ok: true, kind, name };
+      if (kind === "room") {
+        const raw = r.body.sides;
+        const sides = Array.isArray(raw) ? (["left", "right"] as const).filter((s) => raw.includes(s)) : [];
+        return { ok: true, kind, name, tz: str(r.body.tz), sides };
+      }
       if (kind === "forcedecks")
         return {
           ok: true,

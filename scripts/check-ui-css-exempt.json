@@ -170,16 +170,6 @@
     "max": 12
   },
   {
-    "file": "market/post/src/client/post.css",
-    "rule": "raw-css-color",
-    "max": 59
-  },
-  {
-    "file": "market/post/src/client/tray.css",
-    "rule": "raw-css-color",
-    "max": 16
-  },
-  {
     "file": "market/sola/src/client/auto.css",
     "rule": "raw-css-color",
     "max": 7

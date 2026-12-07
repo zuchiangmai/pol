@@ -233,37 +233,3 @@ export function measureFarcasterCast(text: string): {
     over: bytes > 1024,
   };
 }
-
-export function measureFacebookPost(segments: readonly string[]): {
-  readonly effective: string;
-  readonly length: number;
-  readonly folded: boolean;
-  readonly over: boolean;
-  readonly firstUrl?: string;
-  readonly firstHost?: string;
-} {
-  const effective = segments
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .join("\n\n");
-  const length = [...effective].length;
-  URL_RE.lastIndex = 0;
-  const match = URL_RE.exec(effective);
-  const firstUrl = match?.[0];
-  let firstHost: string | undefined;
-  if (firstUrl) {
-    try {
-      firstHost = new URL(firstUrl).hostname.replace(/^www\./, "");
-    } catch {
-      firstHost = undefined;
-    }
-  }
-  return {
-    effective,
-    length,
-    folded: length > 480 && length <= 60_000,
-    over: length > 60_000,
-    ...(firstUrl ? { firstUrl } : {}),
-    ...(firstHost ? { firstHost } : {}),
-  };
-}

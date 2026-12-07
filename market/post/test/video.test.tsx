@@ -478,9 +478,7 @@ test("PostPage renders Archive video filter, video duration & poster in draft an
   expect(container.textContent).toContain("Bluesky");
   expect(container.textContent).toContain("暂不支持原生短视频直发");
 
-  const matTab = [...container.querySelectorAll<HTMLButtonElement>(".ps-comp-tab")].find((b) => b.textContent?.includes("素材库"));
-  await act(async () => matTab?.click());
-  const videoChip = [...container.querySelectorAll<HTMLButtonElement>(".ui-mp-chip")].find((b) => b.textContent === "视频");
+  const videoChip = [...container.querySelectorAll<HTMLButtonElement>(".ps-cat-pill")].find((b) => b.textContent === "视频");
   expect(videoChip).toBeDefined();
   await act(async () => videoChip?.click());
   expect(container.textContent).toContain("篝火晚会短视频");

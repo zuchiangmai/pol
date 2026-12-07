@@ -80,6 +80,7 @@ export function Privacy({ back }: { back: () => void }) {
         t(
           "Testing room results are sent encrypted, and only your device can open them. Some PDF files aren’t encrypted, but random file names keep others from getting them. The testing room records the devices you used and the dates, for staff to see.",
         ),
+        t("Sensor data from rooms isn’t encrypted for now and is kept on PhysiMind’s servers for 30 days."),
         t(
           "When you test on VALD ForceDecks, VALD’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test, the screen shows a name made of the time the profile was created and 4 random characters, like 20261124200002 K7Q2.",
         ),

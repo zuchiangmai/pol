@@ -8,96 +8,77 @@
 </button>
 <h1>发布</h1>
 </div>
-<div class="ps-body">
-<aside class="ps-rail" aria-label="发布">
-<div class="ps-rail-top">
-<span class="ps-rail-icons">
-<button type="button" class="ps-ico-btn" aria-label="搜索草稿">⌕</button>
-<button type="button" class="ps-ico-btn" aria-label="新草稿">＋</button>
-<button type="button" class="ps-ico-btn ps-hide-mobile" aria-label="收起侧栏">◧</button>
-<button type="button" class="ps-ico-btn ps-only-mobile" aria-label="关闭">×</button>
-</span>
+<input accept="image/*,video/mp4,video/quicktime" multiple="" style="display: none;" type="file">
+<div class="ps-topbar">
+<div class="ps-topbar-left">
+<div class="ps-entity-wrap">
+<button type="button" class="ps-entity-pill" aria-expanded="false">
+<span class="ps-entity-badge">A</span>
+<span>ada</span>
+<span class="ps-entity-handles">@ada_zu · @ada.studio</span>
+<span>▾</span>
+</button>
 </div>
-<nav class="ps-nav" aria-label="工作模式">
-<button type="button" class="ps-nav-btn">
-<span>✎</span>
-<span>写作</span>
-</button>
-<button type="button" class="ps-nav-btn">
-<span>▦</span>
-<span>排期</span>
-</button>
-<button type="button" class="ps-nav-btn on">
-<span>✉</span>
-<span>回复</span>
-<span class="ps-nav-badge">1</span>
-</button>
+</div>
+<nav class="ps-topbar-center ps-mod-nav" aria-label="工作台">
+<button type="button" class="ps-nav-btn">创作</button>
+<button type="button" class="ps-nav-btn">排期</button>
+<button type="button" class="ps-nav-btn on">互动</button>
+<button type="button" class="ps-nav-btn">已发出</button>
 </nav>
-<div class="ps-acct-bar">
-<span class="ps-acct-ava" aria-hidden="true">K</span>
-<span class="ps-acct-name">@kant_zu</span>
-<button type="button" class="ps-acct-connect linked">✓ X · Ins</button>
-</div>
-<div class="ps-q-head">
-<div class="ps-chan-list">
-<button type="button" class="ps-chan-pill on">全部</button>
-<button type="button" class="ps-chan-pill">X</button>
-<button type="button" class="ps-chan-pill">Ins</button>
-<button type="button" class="ps-chan-pill">FB</button>
-<button type="button" class="ps-chan-pill">Threads</button>
-<button type="button" class="ps-chan-pill">Bsky</button>
-<button type="button" class="ps-chan-pill">FC</button>
-</div>
-<button type="button" class="ps-q-link">刷新</button>
-</div>
-<div class="ps-rail-scroll">
-<div class="ps-draft-item on">
-<button type="button" class="ps-pop-item">
-<span>
-<b>Lin Zhou</b> · Bluesky</span>
-</button>
-<p class="ps-draft-text">关掉网页以后定时排期也能准点发出吗？</p>
+<div class="ps-topbar-right">
+<button type="button" class="ps-ghost-btn">排期…</button>
+<button type="button" class="ps-primary-cta">发布</button>
 </div>
 </div>
-<div class="ps-rail-foot">
-<button type="button" class="ps-foot-btn">
-<span>⚙</span>
-<span>设置与平台服务</span>
-</button>
+<div class="ps-inbox-grid">
+<div class="ps-inbox-list">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px;">
+<div class="ps-cat-pills" style="margin-top: 0px;">
+<button type="button" class="ps-cat-pill on">全部 (2)</button>
+<button type="button" class="ps-cat-pill">Bluesky</button>
 </div>
-</aside>
-<section class="ps-stage">
-<header class="ps-topbar">
-<div class="ps-topbar-start">
-<button type="button" class="ps-ico-btn ps-only-mobile" aria-label="展开侧栏">☰</button>
-<span class="ps-stage-title">跨平台评论与提及</span>
+<button type="button" class="ps-ghost-btn ps-slot-pill">刷新</button>
 </div>
-<div class="ps-pub-actions">
-<button type="button" class="ps-slot-pill">绑定账号</button>
-<button type="button" class="ps-slot-pill">刷新</button>
-</div>
-</header>
-<div class="ps-scroll">
-<div class="ps-canvas">
-<div class="ps-reply-card">
-<div class="ps-reply-meta">
-<b>Lin Zhou</b>
+<button type="button" class="ps-inbox-item on">
+<div class="ps-row-meta">
+<span class="ps-kind-tag">Bluesky</span>
+<strong>Lin Zhou</strong>
 <span>@linzhou.bsky.social</span>
-<span>· Bluesky</span>
+<span style="margin-left: auto;">11/25 07:50</span>
 </div>
-<p class="ps-reply-body">关掉网页以后定时排期也能准点发出吗？</p>
+<div style="font-size: 13.5px; line-height: 1.48;">关掉网页以后定时排期也能准点发出吗？</div>
+</button>
+<button type="button" class="ps-inbox-item">
+<div class="ps-row-meta">
+<span class="ps-kind-tag">Bluesky</span>
+<strong>Lin Zhou</strong>
+<span>@linzhou.bsky.social</span>
+<span style="margin-left: auto;">11/25 07:50</span>
 </div>
-<div class="ps-ig-caption">
-<textarea class="ps-t-editor" aria-label="回复内容" placeholder="写下回复，直接发回原平台…">
+<div style="font-size: 13.5px; line-height: 1.48;">第二条评论可以直接回复</div>
+</button>
+</div>
+<div class="ps-inbox-detail">
+<div class="ps-paper-card">
+<div class="ps-context-box">
+<div style="font-size: 11.5px; font-weight: 640; margin-bottom: 4px;">原帖</div>
+<div>上一条多端同步发布的连帖记录</div>
+</div>
+<div class="ps-row-meta">
+<strong>Lin Zhou</strong>
+<span>@linzhou.bsky.social</span>
+<span>· 11/25 07:50</span>
+</div>
+<p style="font-size: 15.5px; line-height: 1.65; margin: 10px 0px 18px;">关掉网页以后定时排期也能准点发出吗？</p>
+<form>
+<textarea class="ps-node-textarea" style="background: var(--ps-pane); padding: 10px 12px; border-radius: 4px;" placeholder="写下回复…">
 </textarea>
-<div class="ps-t-tools">
-<button type="button" class="ps-tool-link">✦ 拟定回复</button>
-<button type="button" class="ps-btn-pub" disabled="">发送回复</button>
+<div style="display: flex; justify-content: flex-end; margin-top: 10px;">
+<button type="submit" class="ps-primary-cta" disabled="">回复</button>
+</div>
+</form>
 </div>
 </div>
 </div>
-</div>
-</section>
-</div>
-<input multiple="" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,.mp4,.mov" class="ps-hidden-file" tabindex="-1" type="file">
 </div>

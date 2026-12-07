@@ -104,6 +104,7 @@ describe("wiring Health to its own store", () => {
     apple: cell<AppleState>({ s: "idle" }),
     lan: cell<LanLive>({ clock_off: false, peers: [] }),
     chat: cell<ChatRun | null>(null),
+    rooms: cell<number>(0),
   });
 
   it("clears what the old storage left only when the store is new, once", async () => {

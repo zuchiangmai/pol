@@ -11,6 +11,7 @@
     ".": "./src/profiles.ts"
   },
   "dependencies": {
+    "@pol-market/agent": "*",
     "@pol-market/archive": "*",
     "@pol-market/bulletin": "*",
     "@pol-market/card": "*",

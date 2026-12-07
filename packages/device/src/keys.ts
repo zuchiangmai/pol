@@ -19,6 +19,7 @@ import {
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { grantedList, grantOf } from "./grant.ts";
+import { deviceClockNow } from "./now.ts";
 import { openKeyringKv } from "./opfs-aux.ts";
 import { mayKeepOpfs } from "./opfs-db.ts";
 import { KEYRING_DB } from "./sqlite-aux.ts";
@@ -201,7 +202,7 @@ export class KeyService extends Service implements AppFacing, AppKeys {
       }
     }
     const header = await signRecord(input, identity.signer);
-    st.log.push({ plugin, type: input.type, key: input.key, at: Date.now() });
+    st.log.push({ plugin, type: input.type, key: input.key, at: deviceClockNow(this.ctx) });
     return header;
   }
 

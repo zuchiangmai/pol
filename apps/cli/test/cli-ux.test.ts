@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { APP_CATALOG, loadAllAppSchemas } from "../src/catalog.ts";
 import { formatHumanData, formatHumanError, formatTable } from "../src/format.ts";
+import { isSqliteExperimentalWarning } from "../src/suppress-sqlite-warning.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..", "..", "..");
 const POL_BIN = join(REPO_ROOT, "apps", "cli", "dist", "pol.mjs");
@@ -45,13 +46,13 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("pol --help and pol --list expose all 31 non-health apps cleanly with exit 0", () => {
-  expect(APP_CATALOG).toHaveLength(31);
+test("pol --help and pol --list expose all 32 non-health apps cleanly with exit 0", () => {
+  expect(APP_CATALOG).toHaveLength(32);
 
   const help = runPol(["--help"]);
   expect(help.status).toBe(0);
   expect(help.stdout).toContain("System Apps (10):");
-  expect(help.stdout).toContain("Market Apps (21):");
+  expect(help.stdout).toContain("Market Apps (22):");
   expect(help.stdout).toContain("events");
   expect(help.stdout).toContain("bulletin");
   expect(help.stderr).not.toContain("ERR_PARSE_ARGS");
@@ -66,7 +67,7 @@ test("pol --help and pol --list expose all 31 non-health apps cleanly with exit 
   const listJson = runPol(["--list", "--json"]);
   expect(listJson.status).toBe(0);
   const parsed = JSON.parse(listJson.stdout) as { apps: { app: string }[] };
-  expect(parsed.apps).toHaveLength(31);
+  expect(parsed.apps).toHaveLength(32);
 });
 
 test("pol <app> --help and pol <app> <cmd> --help never execute commands or touch filesystem", () => {
@@ -173,6 +174,23 @@ test("identity create --local defaults submitPlc to false and standalone events 
   expect(bulletinHuman.stdout).toContain("notices:");
   expect(bulletinHuman.stdout).toContain("(none)");
   expect(bulletinHuman.stdout).not.toContain("本城");
+
+  const agentHelp = runPol(["agent", "--help"]);
+  expect(agentHelp.status).toBe(0);
+  expect(agentHelp.stdout).toContain("pol agent start --host <url>");
+
+  const agentSchema = runPol(["agent", "--schema"]);
+  expect(agentSchema.status).toBe(0);
+  const agentSchemaJson = JSON.parse(agentSchema.stdout) as { app: string; commands: Record<string, unknown> };
+  expect(agentSchemaJson.app).toBe("agent");
+  expect(Object.keys(agentSchemaJson.commands)).toContain("status");
+
+  const agentStatus = runPol(["agent", "status", "--local", "--json", "--dir", dir]);
+  expect(agentStatus.status, agentStatus.stderr).toBe(0);
+  expect(JSON.parse(agentStatus.stdout)).toEqual({
+    ok: true,
+    data: { mode: "none", busy: false, totalJobs: 0 },
+  });
 });
 
 test("vault rotateKey --local -> pol resume works end-to-end on built pol.mjs", () => {
@@ -235,9 +253,26 @@ test("notes write --idempotency-key deduplicates retries and rejects mismatched 
   expect(listedJson.data.notes[0]?.text).toBe("hi");
 });
 
-test("SSOT catalog derives descriptors for all 31 plugins and human formatters render tables, kv, and errors cleanly", async () => {
+test("stateful CLI subprocess suppresses Node SQLite ExperimentalWarning while preserving other warnings", () => {
+  const res = runPol(["notes", "list", "--local", "--json", "--dir", dir]);
+  expect(res.status).toBe(0);
+  expect(res.stderr).toBe("");
+  expect(JSON.parse(res.stdout)).toEqual({ ok: true, data: { notes: [] } });
+
+  expect(isSqliteExperimentalWarning("SQLite is an experimental feature and might change at any time", "ExperimentalWarning")).toBe(true);
+  expect(isSqliteExperimentalWarning("SQLite is an experimental feature", { type: "ExperimentalWarning" })).toBe(true);
+  const expErr = new Error("SQLite is an experimental feature");
+  expErr.name = "ExperimentalWarning";
+  expect(isSqliteExperimentalWarning(expErr)).toBe(true);
+
+  expect(isSqliteExperimentalWarning("Fetch API is experimental", "ExperimentalWarning")).toBe(false);
+  expect(isSqliteExperimentalWarning("SQLite option deprecated", "DeprecationWarning")).toBe(false);
+  expect(isSqliteExperimentalWarning("Something went wrong", "Warning")).toBe(false);
+});
+
+test("SSOT catalog derives descriptors for all 32 plugins and human formatters render tables, kv, and errors cleanly", async () => {
   const schemas = await loadAllAppSchemas();
-  expect(schemas).toHaveLength(31);
+  expect(schemas).toHaveLength(32);
   for (const entry of schemas) {
     expect(Object.keys(entry.commands).length).toBeGreaterThan(0);
     expect(entry.tools.length).toBe(Object.keys(entry.commands).length);

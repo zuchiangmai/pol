@@ -1,42 +1,86 @@
-<div role="dialog" id="…" data-state="open" class="ui-sheet ps-sheet" tabindex="-1" aria-describedby="…" aria-labelledby="…" style="pointer-events: auto;">
-<h2 id="…" class="ui-sheet-title">绑定社交平台账号</h2>
-<p id="…" class="ui-sheet-description">凭据保存在城邦主机，不写入公开记录；关掉网页后，排期的帖子照常发出。</p>
-<div class="ps-conn-tabs" role="tablist" aria-label="社交平台账号">
-<button type="button" role="tab" aria-selected="true" class="ps-conn-tab on">
-<span>X</span>
-</button>
-<button type="button" role="tab" aria-selected="false" class="ps-conn-tab">
-<span>Instagram</span>
-<span class="ps-conn-dot" aria-hidden="true">
-</span>
-</button>
-<button type="button" role="tab" aria-selected="false" class="ps-conn-tab">
-<span>Facebook</span>
-</button>
-<button type="button" role="tab" aria-selected="false" class="ps-conn-tab">
-<span>Threads</span>
-</button>
-<button type="button" role="tab" aria-selected="false" class="ps-conn-tab">
-<span>Bluesky</span>
-</button>
-<button type="button" role="tab" aria-selected="false" class="ps-conn-tab">
-<span>Farcaster</span>
-</button>
-</div>
-<p class="ps-conn-off">本城还没有开通 X：需要协调者先在大使馆配好这个平台的应用密钥。</p>
-<div class="ui-sheet-actions">
-<div class="ps-conn-foot">
-<div class="ps-pub-actions">
-<button type="button" data-variant="ghost" class="ui-button">关闭</button>
+<div tabindex="-1" role="dialog" aria-modal="true" aria-label="主体与账号" class="ps-loupe-mask">
+<div class="ps-loupe-box">
+<div class="ps-loupe-head">
+<strong>主体与账号</strong>
+<div style="display: flex; gap: 8px;">
+<button type="button" class="ps-ghost-btn accent">去大使馆管理 ↗</button>
+<button type="button" class="ps-ghost-btn">完成</button>
 </div>
 </div>
+<div class="ps-loupe-scroll">
+<div style="padding: 14px 18px 0px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;">
+<div style="display: flex; flex-wrap: wrap; gap: 6px;">
+<button type="button" class="ps-dest-pill on">个人身份</button>
 </div>
-<button type="button" class="ui-sheet-close" aria-label="关闭">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true">
-<path d="M18 6 6 18">
-</path>
-<path d="m6 6 12 12">
-</path>
-</svg>
-</button>
+<div class="ps-mode-group">
+<button type="button" class="ps-mode-pill on">个人身份</button>
+<button type="button" class="ps-mode-pill">城</button>
+</div>
+</div>
+<form class="ps-sent-card" style="margin: 14px 18px 0px;">
+<div style="font-weight: 640; margin-bottom: 8px;">连接 Bluesky</div>
+<div style="display: grid; gap: 8px;">
+<input class="ps-filter-select" placeholder="alice.bsky.social" type="text" value="">
+<input class="ps-filter-select" placeholder="应用专用密码" type="password" value="">
+</div>
+<div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px;">
+<button type="button" class="ps-ghost-btn">取消</button>
+<button type="submit" class="ps-primary-cta">绑定</button>
+</div>
+</form>
+<div class="ps-matrix-grid">
+<div class="ps-matrix-card">
+<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+<strong>X</strong>
+<button type="button" class="ps-mat-btn">+ 绑定</button>
+</div>
+<div style="padding: 8px 0px; box-shadow: 0 1px 0 var(--ps-edge); display: flex; flex-direction: column; gap: 4px;">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+<span style="font-size: 13px; font-weight: 600;">@ada_zu</span>
+</div>
+<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">
+<button type="button" class="ps-mat-btn">标记为城邦 / 团队共享账号</button>
+<button type="button" class="ps-ghost-btn danger" style="min-height: 24px; padding: 0px 6px; font-size: 11.5px;">断开</button>
+</div>
+</div>
+</div>
+<div class="ps-matrix-card">
+<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+<strong>Instagram</strong>
+<button type="button" class="ps-mat-btn">+ 绑定</button>
+</div>
+<div style="padding: 8px 0px; box-shadow: 0 1px 0 var(--ps-edge); display: flex; flex-direction: column; gap: 4px;">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+<span style="font-size: 13px; font-weight: 600;">@ada.studio</span>
+</div>
+<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">
+<button type="button" class="ps-mat-btn">标记为城邦 / 团队共享账号</button>
+<button type="button" class="ps-ghost-btn danger" style="min-height: 24px; padding: 0px 6px; font-size: 11.5px;">断开</button>
+</div>
+</div>
+</div>
+<div class="ps-matrix-card">
+<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+<strong>Facebook</strong>
+<button type="button" class="ps-mat-btn">+ 绑定</button>
+</div>
+<div style="font-size: 12.5px; color: var(--ps-ink-2);">未连接</div>
+</div>
+<div class="ps-matrix-card">
+<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+<strong>Bluesky</strong>
+<button type="button" class="ps-mat-btn">+ 绑定</button>
+</div>
+<div style="font-size: 12.5px; color: var(--ps-ink-2);">未连接</div>
+</div>
+<div class="ps-matrix-card">
+<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+<strong>Farcaster</strong>
+<button type="button" class="ps-mat-btn">+ 绑定</button>
+</div>
+<div style="font-size: 12.5px; color: var(--ps-ink-2);">未连接</div>
+</div>
+</div>
+</div>
+</div>
 </div>

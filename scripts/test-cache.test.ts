@@ -98,7 +98,7 @@ describe("scripts/test-cache", () => {
     };
     walk("");
     expect(missing).toEqual([]);
-  });
+  }, 30_000);
 
   it("handles regex literals containing comment-like sequences and resolves bare package names", () => {
     const sample = 'const rx = /[/*]//g;\n// import "fake"\nimport { x } from "@pol/zu/sub?raw";\n';

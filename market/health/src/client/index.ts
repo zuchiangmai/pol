@@ -79,6 +79,7 @@ export function apply(ctx: Context): void {
   const apple = cell<AppleState>({ s: "idle" });
   const lan = cell<LanLive>({ clock_off: false, peers: [] });
   const chat = cell<ChatRun | null>(null);
+  const rooms = cell<number>(0);
   let wired: Wired | undefined;
   let round = 0;
 
@@ -92,7 +93,7 @@ export function apply(ctx: Context): void {
     const mine = ++round;
     wiring.set({ k: "opening" });
     import("./wire.ts")
-      .then((m) => m.wire({ ...(model ? { model } : {}), shell, sinks: { db, inbox, scan, take, apple, lan, chat } }))
+      .then((m) => m.wire({ ...(model ? { model } : {}), shell, sinks: { db, inbox, scan, take, apple, lan, chat, rooms } }))
       .then(
         (w) => {
           if (mine !== round) return w.stop();
@@ -124,7 +125,7 @@ export function apply(ctx: Context): void {
   }
 
   const face: HealthFace = {
-    hooks: { wiring: starting(wiring, wire), db, inbox, scan, take, apple, lan, chat },
+    hooks: { wiring: starting(wiring, wire), db, inbox, scan, take, apple, lan, chat, rooms },
     rewire: () => {
       unwire();
       wiring.set({ k: "idle" });
