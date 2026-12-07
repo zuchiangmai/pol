@@ -1,10 +1,10 @@
-import { sameData } from "@pol/app-kit";
+import { type ActionOutcome, sameData } from "@pol/app-kit";
 import { cell } from "@pol/app-kit/source";
 import { decodedRest } from "@pol/contract/routes";
 import * as languages from "@pol/locale/languages";
 import { kindOf } from "@pol/locale/perm";
 import { appTitle, domain } from "@pol/locale/words";
-import { fmt, withSaid } from "@pol/ui/helpers";
+import { bindCommands, fmt } from "@pol/ui/helpers";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { ThemeService } from "@pol/ui-theme";
 import type { Context } from "cordis";
@@ -24,8 +24,6 @@ function hallSub(at: PanelInfo): string {
 }
 
 const PLACES = { "hall.section": { kind: "list", scope: "root" } } as const;
-
-const same = (a: unknown, b: unknown): boolean => sameData(a, b);
 
 function languagesNow(): Languages {
   const { cur, list, auto } = languages.choices();
@@ -73,30 +71,18 @@ const framed = (): boolean => {
   }
 };
 
-function save(name: string, text: string, type: string): Dump | undefined {
-  if (framed()) return { name, text };
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  return undefined;
-}
-
-function saveBytes(name: string, chunks: readonly Uint8Array[], type: string): boolean {
+function download(name: string, blob: Blob): boolean {
   if (framed()) return false;
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(
-    new Blob(
-      chunks.map((c) => c.slice()),
-      { type },
-    ),
-  );
+  a.href = URL.createObjectURL(blob);
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   return true;
 }
+
+const save = (name: string, text: string, type: string): Dump | undefined =>
+  download(name, new Blob([text], { type })) ? undefined : { name, text };
 
 const cityFile = (did: string): string => `pol-${did.slice(-8)}-${new Date().toISOString().slice(0, 10)}.car`;
 
@@ -135,29 +121,21 @@ async function copy(text: string): Promise<boolean> {
   }
 }
 
+const unwrap = async <T>(call: Promise<ActionOutcome<T>>): Promise<T> => {
+  const res = await call;
+  if (!res.ok) throw new Error(res.error.messageKey);
+  return res.data;
+};
+const drop = (call: Promise<ActionOutcome<unknown>>): Promise<void> => unwrap(call).then(() => undefined);
+
 export function apply(ctx: Context): void {
   const model = ctx["model.hall"];
-  const actions = withSaid(
-    {
-      recover: model.recover,
-      readSpace: model.readSpace,
-      quiet: model.quiet,
-      forgetCity: model.forgetCity,
-      leave: model.leave,
-      setSyncCity: model.setSyncCity,
-      exportCity: model.exportCity,
-      removeCity: model.removeCity,
-      setAppEnabled: model.setAppEnabled,
-      updateApp: model.updateApp,
-      uninstallApp: model.uninstallApp,
-    },
-    "pol-hall",
-  );
+  const cmds = bindCommands(model.commands, "pol-hall");
 
   const langs = cell(languagesNow());
   ctx.on("locale/change", () => {
     const next = languagesNow();
-    if (!same(next, langs.getSnapshot())) langs.set(next);
+    if (!sameData(next, langs.getSnapshot())) langs.set(next);
   });
 
   const themes = cell<Themes>({ list: [], chosen: "", devMode: false });
@@ -169,7 +147,7 @@ export function apply(ctx: Context): void {
         chosen: service.chosen(),
         devMode: service.developerMode(),
       };
-      if (!same(next, themes.getSnapshot())) themes.set(next);
+      if (!sameData(next, themes.getSnapshot())) themes.set(next);
     };
     read();
     inner.on("theme/themes", read);
@@ -187,7 +165,7 @@ export function apply(ctx: Context): void {
       if (storage?.persisted) persisted = await storage.persisted();
     } catch {}
     const next = { persisted, can: !!storage?.persist };
-    if (!same(next, kept.getSnapshot())) kept.set(next);
+    if (!sameData(next, kept.getSnapshot())) kept.set(next);
   };
   void readKept();
   const keep = async (): Promise<boolean> => {
@@ -208,8 +186,18 @@ export function apply(ctx: Context): void {
     hooks: { hall: model.sources.hall, languages: langs, kept, themes },
     words,
     named: (r) => (r.app && r.appName ? appTitle(r.appName, r.app) : r.app) || kindOf(r.type),
-    ...actions,
-    exportCity: async (did) => saveBytes(cityFile(did), await actions.exportCity(did), "application/vnd.ipld.car"),
+    recover: () => unwrap(cmds.recover()),
+    readSpace: () => drop(cmds.readSpace()),
+    quiet: (city, on) => drop(cmds.quiet({ city, on })),
+    forgetCity: async (city) => (await unwrap(cmds.forgetCity({ city }))).removed,
+    leave: (city) => drop(cmds.leave({ city })),
+    setSyncCity: (city) => drop(cmds.switch({ city })),
+    exportCity: async (city) =>
+      download(cityFile(city), new Blob([(await unwrap(cmds.exportCity({ city }))).car.slice()], { type: "application/vnd.ipld.car" })),
+    removeCity: async (city) => (await unwrap(cmds.removeCity({ city }))).removed,
+    setAppEnabled: (id, on) => drop(cmds.setAppEnabled({ id, on })),
+    updateApp: (id) => drop(cmds.updateApp({ id })),
+    uninstallApp: (id) => drop(cmds.uninstallApp({ id })),
     keep,
     choose: languages.choose,
     chooseTheme: (id) => void (ctx.get("theme") as ThemeService | undefined)?.choose(id),

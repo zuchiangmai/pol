@@ -1,9 +1,9 @@
-import { cell, derive } from "@pol/app-kit";
+import { type ActionOutcome, cell, derive } from "@pol/app-kit";
 import { SHORT_NAME } from "@pol/contract/market";
 import { holderOf, type KnownListing, OPENING_PAGE, SHIPPED_APPS } from "@pol/contract/routes";
 import type { Cell } from "@pol/contract/source";
 import type { T } from "@pol/locale/words";
-import { withSaid } from "@pol/ui/helpers";
+import { bindCommands } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import { type AppAsked, addressOf, BASE, cameForApp, inWorkshop, KEY, sentForApp } from "./address.ts";
 import { CityApps } from "./city-apps.tsx";
@@ -14,23 +14,28 @@ import type { Say } from "./words.tsx";
 
 export const inject = ["slots", "locale", "layout", "model.workshop"];
 
+const drop = async (call: Promise<ActionOutcome<unknown>>, strict = false): Promise<void> => {
+  const res = await call;
+  if (strict && !res.ok) throw new Error(res.error.messageKey);
+};
+
 export function apply(ctx: Context): void {
   const model = ctx["model.workshop"];
   const { layout } = ctx;
   const say: Say = (domain) => ctx.locale.bind(domain) as T;
-  const actions = withSaid(
-    {
-      visit: model.visit,
-      install: model.install,
-      uninstall: model.uninstall,
-      setEnabled: model.setEnabled,
-      update: model.update,
-      setDefault: model.setDefault,
-      setDesk: model.setDesk,
-      setDown: model.setDown,
-    },
-    "app-workshop",
-  );
+  const cmds = bindCommands(model.commands, "app-workshop");
+  const userActs = {
+    visit: (city: string) => drop(cmds.visit({ city }), true),
+    install: (app: string) => drop(cmds.install({ app })),
+    uninstall: (app: string) => drop(cmds.remove({ app })),
+    setEnabled: (app: string, on: boolean) => drop(on ? cmds.enable({ app }) : cmds.disable({ app })),
+    update: (app: string) => drop(cmds.update({ app })),
+  };
+  const cityActs = {
+    setDefault: (app: string, on: boolean) => drop(cmds.setDefault({ app, on }), true),
+    setDesk: (app: string, on: boolean) => drop(cmds.setDesk({ app, on }), true),
+    setDown: (app: string, on: boolean) => drop(cmds.setDown({ app, on }), true),
+  };
 
   layout.page({ key: KEY, exact: [BASE], prefixes: [`${BASE}/`], title: () => say("kiln")("Workshop"), wide: true });
   const listedApps = derive([model.sources.market], (m): ReadonlyMap<string, KnownListing> => {
@@ -60,24 +65,9 @@ export function apply(ctx: Context): void {
   const move = (path: string): void => layout.go(addressOf(path));
   const select = (path: string): void => layout.go(addressOf(path), { replace: true });
   const keys = cell<KeyPress>({ n: 0, key: "" });
-  const face = (): WorkshopFace => ({
-    hooks: { ...model.sources, at: layout.panelInfo, keys },
-    say,
-    move,
-    select,
-    visit: actions.visit,
-    install: actions.install,
-    uninstall: actions.uninstall,
-    setEnabled: actions.setEnabled,
-    update: actions.update,
-  });
+  const face = (): WorkshopFace => ({ hooks: { ...model.sources, at: layout.panelInfo, keys }, say, move, select, ...userActs });
   const openingState = cell<OpeningView>({ status: "opening" });
-  const openingFace = (): OpeningFace => ({
-    hooks: { state: openingState },
-    say,
-    back: () => layout.back(),
-    install: actions.install,
-  });
+  const openingFace = (): OpeningFace => ({ hooks: { state: openingState }, say, back: () => layout.back(), install: userActs.install });
   ctx.slots.inject("main", () => {
     const offWorkshop = ctx.slots.register({ name: "main", key: KEY, locale: "pol-workshop", inject: face }, WorkshopPage);
     const offOpening = ctx.slots.register({ name: "main", key: OPENING_PAGE, locale: "pol-workshop", inject: openingFace }, OpeningPage);
@@ -93,13 +83,7 @@ export function apply(ctx: Context): void {
         name: "embassy.apps",
         id: "workshop",
         locale: "pol-embassy",
-        inject: () => ({
-          hooks: { market: model.sources.market },
-          say,
-          setDefault: actions.setDefault,
-          setDesk: actions.setDesk,
-          setDown: actions.setDown,
-        }),
+        inject: () => ({ hooks: { market: model.sources.market }, say, ...cityActs }),
       },
       CityApps,
     ),

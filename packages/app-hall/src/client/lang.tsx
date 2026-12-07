@@ -1,11 +1,25 @@
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
-import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@pol/ui-kit/select";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { HOME } from "../model.ts";
 import type { Dump, HallProps, LangRow, T } from "./kit.ts";
+
+type SelectKit = typeof import("@pol/ui-kit/select");
+let selectKit: SelectKit | undefined;
+let loadingSelect: Promise<SelectKit | undefined> | undefined;
+const loadSelect = (): Promise<SelectKit | undefined> =>
+  (loadingSelect ??= import("@pol/ui-kit/select").then(
+    (m) => {
+      selectKit = m;
+      return m;
+    },
+    () => {
+      loadingSelect = undefined;
+      return undefined;
+    },
+  ));
 
 const AUTO = "__pol_auto__";
 
@@ -54,6 +68,18 @@ export function Lang({
   const order = useLanguages((l) => l.order);
   const source = useLanguages((l) => l.source);
   const [cov, setCov] = useState<readonly LangRow[] | null>(null);
+  const [kit, setKit] = useState<SelectKit | undefined>(selectKit);
+
+  useEffect(() => {
+    if (kit) return;
+    let on = true;
+    void loadSelect().then((m) => {
+      if (on) setKit(m);
+    });
+    return () => {
+      on = false;
+    };
+  }, [kit]);
 
   useEffect(() => {
     let on = true;
@@ -104,22 +130,28 @@ export function Lang({
       <ul className="plain set hl-rows">
         <li>
           <span>{t("Interface language")}</span>
-          <Select value={cur || AUTO} onValueChange={(v) => choose(v === AUTO ? "" : v)}>
-            <SelectTrigger className="hl-lang-pick" aria-label={t("Interface language")}>
-              <SelectValue>{cur ? <span lang={cur}>{chosenName}</span> : autoTitle}</SelectValue>
-            </SelectTrigger>
-            <SelectContent align="end">
-              <SelectItem value={AUTO} {...(autoHint ? { hint: autoHint } : {})}>
-                {autoTitle}
-              </SelectItem>
-              <SelectSeparator />
-              {list.map(([tag, name]) => (
-                <SelectItem key={tag} value={tag}>
-                  <span lang={tag}>{name}</span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {kit ? (
+            <kit.Select value={cur || AUTO} onValueChange={(v) => choose(v === AUTO ? "" : v)}>
+              <kit.SelectTrigger className="hl-lang-pick" aria-label={t("Interface language")}>
+                <kit.SelectValue>{cur ? <span lang={cur}>{chosenName}</span> : autoTitle}</kit.SelectValue>
+              </kit.SelectTrigger>
+              <kit.SelectContent align="end">
+                <kit.SelectItem value={AUTO} {...(autoHint ? { hint: autoHint } : {})}>
+                  {autoTitle}
+                </kit.SelectItem>
+                <kit.SelectSeparator />
+                {list.map(([tag, name]) => (
+                  <kit.SelectItem key={tag} value={tag}>
+                    <span lang={tag}>{name}</span>
+                  </kit.SelectItem>
+                ))}
+              </kit.SelectContent>
+            </kit.Select>
+          ) : (
+            <button type="button" className="ui-select hl-lang-pick" aria-label={t("Interface language")}>
+              {cur ? <span lang={cur}>{chosenName}</span> : autoTitle}
+            </button>
+          )}
         </li>
         <li>
           <span>{t("Language order")}</span>

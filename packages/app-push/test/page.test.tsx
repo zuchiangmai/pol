@@ -14,8 +14,7 @@ import * as data from "./screens/data.ts";
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
 const { PushPage } = await import("../src/client/page.tsx");
-const { pushStore } = await import("../src/client/draft.ts");
-const { DOMAINS } = await import("../src/client/face.ts");
+const { DOMAINS, pushStore } = await import("../src/client/draft.ts");
 const { describe: said } = await import("@pol/locale/perm");
 
 const apps: readonly PushApp[] = data.APPS.map((a) => ({ ...a, pending: false }));

@@ -41,11 +41,13 @@ import {
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 import { checkCode, PASSPORT_TYPE, whyNotChecked } from "./check.ts";
+import { type PassportLookup, passportCommands, type VisaOut } from "./commands.ts";
 import { type Invitation, readInvitation, whyNot } from "./invite.ts";
 import type { Booklet, HeldVisaInvite, Holder, Met, PassportModel, Took, VisaPage, Wanted } from "./model.ts";
 import { type PassportFoldView, passportBookletUnit } from "./unit.ts";
 
 export { type Checked, CODE_MS, checkCode, PASSPORT_TYPE } from "./check.ts";
+export { type PassportCommandOps, type PassportCommands, passportCommands } from "./commands.ts";
 export { type Invitation, invitationLink, readInvitation } from "./invite.ts";
 export { type HeldVisaInvite, REDO_MS } from "./model.ts";
 
@@ -296,6 +298,8 @@ export function apply(ctx: Context, config: Config): void {
   const refreshFallback = async (): Promise<void> => {
     if (projSlice) {
       await projSlice.settled();
+      fallbackFoldCell.set(projSlice.getSnapshot());
+      fallbackStatusCell.set(projSlice.status.getSnapshot());
       return;
     }
     let state = unit.init();
@@ -944,50 +948,130 @@ export function apply(ctx: Context, config: Config): void {
     syncUi();
   };
 
+  const claimAction = (city: string, keep = false): Promise<void> => {
+    wake();
+    return pressed(city, async () => {
+      const reserved = await askToJoin(city, held.get(city));
+      if (reserved === undefined) return;
+      const did = me();
+      if (!keep) {
+        const currentHandle = did ? activeFoldSource.getSnapshot().handles.get(`${city}\u0000${did}`) : undefined;
+        if (currentHandle !== reserved) {
+          await ctx.store.write({ type: GARDEN_NAME, key: reserved, to: city, body: {}, confirmed: true });
+        }
+        if (did) ctx.get("garden")?.forget(did);
+      }
+      if (held.delete(city)) saveHeldInvites(config.heldKey, held);
+      await ensureReady().catch(() => undefined);
+    });
+  };
+  const settleAction = (city: string, keep: boolean): Promise<void> => {
+    wake();
+    return pressed(city, async () => {
+      const did = me();
+      const seat = assignedTo(city, did, activeFoldSource.getSnapshot());
+      if (!seat) return;
+      if (keep) await ctx.store.write({ type: SEAT_RELEASE_TYPE, key: seat.cid, to: city, body: {}, confirmed: true });
+      else {
+        await ctx.store.write({ type: GARDEN_NAME, key: seat.name, to: city, body: {}, confirmed: true });
+        if (did) ctx.get("garden")?.forget(did);
+      }
+      await ensureReady().catch(() => undefined);
+    });
+  };
+  const askAction = (city: string, invitation: string, note?: string): Promise<void> => {
+    wake();
+    return pressed(city, async () => {
+      await askToJoin(city, typed(city, invitation.trim()), note);
+    });
+  };
+  const takeAction = (input: string): Promise<Took> => {
+    wake();
+    return take(input);
+  };
+  const errOf = (city: string, run: Promise<void>): Promise<string | undefined> => run.then(() => errors.get(city));
+  const lookupPerson = (who: string, cf?: string): PassportLookup | undefined => {
+    wake();
+    const folded = activeFoldSource.getSnapshot();
+    const q = who.trim();
+    const needle = q.replace(/^@/, "").toLowerCase();
+    let did = q.startsWith("did:") ? q : undefined;
+    if (!did) {
+      for (const [k, h] of folded.handles) {
+        const [c, d] = k.split("\u0000");
+        if ((!cf || c === cf) && h.toLowerCase() === needle && d) {
+          did = d;
+          break;
+        }
+      }
+    }
+    if (!did) return undefined;
+    const visas: VisaOut[] = [];
+    for (const [c, f] of folded.cities) {
+      if (cf && c !== cf) continue;
+      const res = f.residents.has(did);
+      const wait = !res && f.waiting.has(did);
+      const st = f.stays.get(did);
+      const past = !res && !wait && st?.from !== undefined && st.until !== undefined;
+      if (!res && !wait && !past) continue;
+      visas.push({
+        city: c,
+        name: labelFor(c, folded, here()),
+        kind: res ? "resident" : wait ? "waiting" : "past",
+        coordinator: res && f.coordinators.has(did),
+        here: c === config.city,
+        handle: folded.handles.get(`${c}\u0000${did}`) ?? "",
+        ...(st?.from !== undefined ? { from: st.from } : {}),
+        ...(past && st?.until !== undefined ? { until: st.until } : {}),
+        inviter: "",
+        offline: isOffline(c),
+      });
+    }
+    const name = folded.siteNames.get(`${cf || config.city}\u0000${did}`) ?? "";
+    return visas.length > 0 || name ? { did, name, visas } : undefined;
+  };
+
+  const ready = async (): Promise<void> => {
+    wake();
+    await ensureReady();
+  };
+
+  const commands = passportCommands({
+    booklet: () => booklet.getSnapshot(),
+    held: () => heldSource.getSnapshot(),
+    ready,
+    lookup: lookupPerson,
+    code,
+    joinWith: async (input) => {
+      const taken = await joinWith(input);
+      if ("error" in taken) return taken;
+      const reserved = heldInvite(taken.city)?.reserved?.name;
+      return reserved ? { ...taken, reserved } : taken;
+    },
+    claim: async (city, keep) => {
+      await ready();
+      if (!held.has(city)) return { code: "not_found", message: "No held invite." };
+      return errOf(city, claimAction(city, keep));
+    },
+    settle: async (city, keep) => {
+      await ready();
+      if (!assignedTo(city, me(), activeFoldSource.getSnapshot())) return { code: "not_found", message: "No reserved seat." };
+      return errOf(city, settleAction(city, keep));
+    },
+    ask: (city, invitation, note) => errOf(city, askAction(city, invitation, note)),
+    take: takeAction,
+    leave,
+    signedIn: () => me() !== undefined,
+  });
+
   const model: PassportModel = {
     sources: { booklet, wanted, held: heldSource },
+    commands,
     code,
-    claim: (city, keep = false) => {
-      wake();
-      return pressed(city, async () => {
-        const reserved = await askToJoin(city, held.get(city));
-        if (reserved === undefined) return;
-        const did = me();
-        if (!keep) {
-          const currentHandle = did ? activeFoldSource.getSnapshot().handles.get(`${city}\u0000${did}`) : undefined;
-          if (currentHandle !== reserved) {
-            await ctx.store.write({ type: GARDEN_NAME, key: reserved, to: city, body: {}, confirmed: true });
-          }
-          if (did) ctx.get("garden")?.forget(did);
-        }
-        if (held.delete(city)) saveHeldInvites(config.heldKey, held);
-        await ensureReady().catch(() => undefined);
-      });
-    },
-    settle: (city, keep) => {
-      wake();
-      return pressed(city, async () => {
-        const did = me();
-        const seat = assignedTo(city, did, activeFoldSource.getSnapshot());
-        if (!seat) return;
-        if (keep) await ctx.store.write({ type: SEAT_RELEASE_TYPE, key: seat.cid, to: city, body: {}, confirmed: true });
-        else {
-          await ctx.store.write({ type: GARDEN_NAME, key: seat.name, to: city, body: {}, confirmed: true });
-          if (did) ctx.get("garden")?.forget(did);
-        }
-        await ensureReady().catch(() => undefined);
-      });
-    },
-    ask: (city, invitation, note) => {
-      wake();
-      return pressed(city, async () => {
-        await askToJoin(city, typed(city, invitation.trim()), note);
-      });
-    },
-    take: (input) => {
-      wake();
-      return take(input);
-    },
+    claim: claimAction,
+    settle: settleAction,
+    ask: askAction,
+    take: takeAction,
     async turned(n) {
       if (wanted.getSnapshot()?.n === n) wanted.set(null);
     },

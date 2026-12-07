@@ -1,5 +1,6 @@
 import type { Source } from "@pol/app-kit/source";
 import type { Manifest, PublishedApp } from "@pol/device";
+import type { PushCommands } from "./commands.ts";
 
 declare module "cordis" {
   interface Context {
@@ -52,6 +53,7 @@ export interface Change extends Details {
 
 export interface PushModel {
   readonly sources: { readonly push: Source<Push> };
+  readonly commands: PushCommands;
   inspect(file: { readonly name: string; readonly size: number; readonly text: string }): Promise<Code>;
   publish(app: NewApp): Promise<string>;
   release(id: string, change: Change): Promise<void>;

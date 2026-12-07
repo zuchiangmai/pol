@@ -10,7 +10,7 @@ import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { PassportPage } from "../src/client/booklet.tsx";
 import * as client from "../src/client/index.ts";
-import type { Passport } from "../src/index.ts";
+import { type Passport, passportCommands } from "../src/index.ts";
 import type { Booklet, HeldVisaInvite, PassportModel, Wanted } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 
@@ -39,15 +39,48 @@ function passport(joined: string[] = []): Passport {
   };
 }
 
-const MODEL: PassportModel = {
-  sources: { booklet: cell(BOOKLET), wanted: cell<Wanted | null>(null), held: cell<HeldVisaInvite | null>(null) },
-  code: async () => data.CODE,
-  claim: async () => {},
-  settle: async () => {},
-  ask: async () => {},
-  take: async () => ({ kind: "no", why: "此码无效" }),
-  turned: async () => {},
-};
+function makeModel(
+  over: {
+    readonly booklet?: Booklet;
+    readonly claim?: (city: string) => Promise<void>;
+    readonly joinWith?: (
+      code: string,
+    ) => Promise<{ readonly city: string; readonly state: "held" | "guest" | "resident"; readonly reserved?: string }>;
+  } = {},
+): PassportModel {
+  const booklet = cell(over.booklet ?? BOOKLET);
+  const wanted = cell<Wanted | null>(null);
+  const held = cell<HeldVisaInvite | null>(null);
+  const claim = over.claim ?? (async () => {});
+  const joinWith = over.joinWith ?? (async () => ({ city: "did:zu:creek", state: "held" as const }));
+  return {
+    sources: { booklet, wanted, held },
+    commands: passportCommands({
+      booklet: () => booklet.getSnapshot(),
+      held: () => held.getSnapshot(),
+      lookup: () => undefined,
+      code: async () => data.CODE,
+      joinWith,
+      claim: async (city) => {
+        await claim(city);
+        return undefined;
+      },
+      settle: async () => undefined,
+      ask: async () => undefined,
+      take: async () => ({ kind: "no", why: "此码无效" }),
+      leave: async () => {},
+      signedIn: () => true,
+    }),
+    code: async () => data.CODE,
+    claim,
+    settle: async () => {},
+    ask: async () => {},
+    take: async () => ({ kind: "no", why: "此码无效" }),
+    turned: async () => {},
+  };
+}
+
+const MODEL: PassportModel = makeModel();
 
 test("the plugin comes up with the passport's model, draws the booklet in main in the person's words, and goes with the model", async () => {
   await applyLanguages(["en"]);
@@ -60,15 +93,7 @@ test("the plugin comes up with the passport's model, draws the booklet in main i
   expect(ours()).toBe(false);
 
   const claimed: string[] = [];
-  const model: PassportModel = {
-    sources: { booklet: cell(BOOKLET), wanted: cell<Wanted | null>(null), held: cell<HeldVisaInvite | null>(null) },
-    code: async () => data.CODE,
-    claim: async (city) => void claimed.push(city),
-    settle: async () => {},
-    ask: async () => {},
-    take: async () => ({ kind: "no", why: "此码无效" }),
-    turned: async () => {},
-  };
+  const model = makeModel({ claim: async (city) => void claimed.push(city) });
   const provider = root.use({
     name: "app-passport",
     apply: (ctx: Context) => {
@@ -108,10 +133,16 @@ test("its addresses are its own: /passport and what follows it; an invitation th
   expect(drawers()).toEqual([missing]);
 
   const joined: string[] = [];
+  const joinModel = makeModel({
+    joinWith: async (text) => {
+      joined.push(text);
+      return { city: "did:zu:creek", state: "held" };
+    },
+  });
   const provider = root.use({
     name: "app-passport",
     apply: (ctx: Context) => {
-      ctx.provide("model.passport", MODEL);
+      ctx.provide("model.passport", joinModel);
       ctx.provide("passport", passport(joined));
     },
   });

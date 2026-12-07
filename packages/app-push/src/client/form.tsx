@@ -3,8 +3,7 @@ import { fmt } from "@pol/ui/helpers";
 import { Icon } from "@pol/ui-kit/figures";
 import { type ChangeEvent, type ReactNode, useState } from "react";
 import { type Code, type Details, type Push, type PushApp, SUMMARY_MAX } from "../model.ts";
-import { BLANK, type Draft } from "./draft.ts";
-import type { PushProps, Say } from "./face.ts";
+import { BLANK, type Draft, type PushProps, type Say } from "./draft.ts";
 import { AppIcon, Cap, differences, Err, Group, MissingNote, Needs, none, RecordRows, ServiceRows } from "./parts.tsx";
 
 export type FormProps = Pick<PushProps, "useStore" | "actions" | "t" | "words" | "describe" | "host" | "readFile"> & {

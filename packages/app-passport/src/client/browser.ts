@@ -1,4 +1,9 @@
-import type { PassportBrowser } from "./booklet.tsx";
+import { domain } from "@pol/locale/words";
+import { bindCommands } from "@pol/ui/helpers";
+import type {} from "@pol/ui-identity";
+import type { Context } from "cordis";
+import type { PassportModel } from "../model.ts";
+import type { PassportBrowser, PassportFace } from "./booklet.tsx";
 import type { IslandController, IslandSceneOptions } from "./invitation-scene.ts";
 
 export interface ScreenRect {
@@ -156,3 +161,54 @@ export const browser: PassportBrowser = {
     );
   },
 };
+
+export function passportFace(ctx: Context, model: PassportModel): () => PassportFace {
+  const cmds = bindCommands(model.commands, "pol-passport");
+  const words = {
+    passport: domain("passport"),
+    os: domain("os"),
+    kernel: domain("kernel"),
+  };
+  const uiId = () => ctx.get("uiIdentity");
+  const needId = (msg: string) => {
+    const id = uiId();
+    if (!id) throw new Error(msg);
+    return id;
+  };
+  return () => ({
+    ...browser,
+    hooks: model.sources,
+    words,
+    code: async (city) => {
+      const res = await cmds.code(city ? { city } : {});
+      if (!res.ok) throw new Error(res.error.messageKey);
+      return res.data.code;
+    },
+    claim: (city, keep) => cmds.claimInvite({ city, ...(keep !== undefined ? { keepHandle: keep } : {}) }).then(() => undefined),
+    settle: (city, keep) => cmds.acceptReserved({ city, keepHandle: keep }).then(() => undefined),
+    ask: (city, invitation, note) =>
+      cmds.ask({ city, ...(invitation ? { invitation } : {}), ...(note !== undefined ? { note } : {}) }).then(() => undefined),
+    take: async (text) => {
+      const res = await cmds.take({ text });
+      if (!res.ok) return { kind: "no", why: res.error.messageKey };
+      const d = res.data;
+      if (d.kind === "city") return { kind: "city", city: d.city ?? "" };
+      if (d.kind === "login") return { kind: "login", code: d.code ?? "" };
+      return d.met ? { kind: "met", met: d.met } : { kind: "no", why: words.os("This code isn’t valid.") };
+    },
+    turned: model.turned,
+    giveCode: (code) => uiId()?.giveCode(code) ?? false,
+    prepareDraft: (handle) => uiId()?.create.prepareDraft(handle) ?? Promise.resolve(undefined),
+    makePreparedCard: (draft, handle) => uiId()?.makePreparedCard(draft, handle) ?? Promise.resolve(undefined),
+    claimWithNewPassport: (handle, key, nick) => needId(words.passport("Passport")).claimWithNewPassport(handle, key, nick),
+    signInWithKey: (account, key) => needId(words.kernel("Sign In")).signInWithKey(account, key),
+    signInWithSheet: (file) => needId(words.kernel("Sign In")).signInWithSheet(file),
+    enterCity: (address) => {
+      const id = uiId();
+      if (id) id.enter(address ?? "/");
+      else ctx.layout.go(address ?? "/", { replace: true });
+    },
+    bootedDid: () => uiId()?.bootedDid(),
+    readCityError: (city) => model.sources.booklet.getSnapshot().pages.find((p) => p.city === city)?.error ?? "",
+  });
+}
