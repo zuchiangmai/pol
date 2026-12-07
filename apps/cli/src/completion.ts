@@ -18,6 +18,7 @@ const BUILTIN_SUBCOMMANDS = [
   { name: "mcp", summary: "Start the stdio Model Context Protocol server" },
   { name: "svc", summary: "Inspect and call host zu-svc services" },
   { name: "host", summary: "Inspect a host data directory read-only" },
+  { name: "daemon", summary: "Manage local warm CLI daemon" },
   { name: "completion", summary: "Generate bash, zsh, or fish shell completions" },
 ] as const;
 
@@ -27,6 +28,7 @@ const GLOBAL_FLAGS = [
   "--list",
   "--schema",
   "--local",
+  "--daemon",
   "--json",
   "--dry-run",
   "--fields",
@@ -42,6 +44,7 @@ const GLOBAL_FLAGS = [
 const AGENT_SUBS = ["start", "get", "watch", "approve", "say", "stop", "list"] as const;
 const SVC_SUBS = ["list", "schema", "call"] as const;
 const HOST_SUBS = ["status"] as const;
+const DAEMON_SUBS = ["start", "status", "stop"] as const;
 const COMPLETION_SHELLS = ["bash", "zsh", "fish"] as const;
 
 const COMPLETION_USAGE = `Usage: pol completion <bash|zsh|fish>
@@ -93,6 +96,12 @@ function renderBash(apps: readonly AppCatalogMeta[]): string {
     host)
       if [[ \${COMP_CWORD} -eq 2 ]]; then
         COMPREPLY=( $(compgen -W "${HOST_SUBS.join(" ")} --help" -- "\${cur}") )
+        return 0
+      fi
+      ;;
+    daemon)
+      if [[ \${COMP_CWORD} -eq 2 ]]; then
+        COMPREPLY=( $(compgen -W "${DAEMON_SUBS.join(" ")} --help" -- "\${cur}") )
         return 0
       fi
       ;;
@@ -153,6 +162,12 @@ ${flagItems}
         return
       fi
       ;;
+    daemon)
+      if (( CURRENT == 3 )); then
+        compadd -- ${DAEMON_SUBS.join(" ")} --help
+        return
+      fi
+      ;;
     completion)
       if (( CURRENT == 3 )); then
         compadd -- ${COMPLETION_SHELLS.join(" ")} --help
@@ -184,6 +199,9 @@ function renderFish(apps: readonly AppCatalogMeta[]): string {
   }
   for (const sub of HOST_SUBS) {
     lines.push(`complete -c pol -n '__fish_seen_subcommand_from host' -a '${sub}'`);
+  }
+  for (const sub of DAEMON_SUBS) {
+    lines.push(`complete -c pol -n '__fish_seen_subcommand_from daemon' -a '${sub}'`);
   }
   for (const shell of COMPLETION_SHELLS) {
     lines.push(`complete -c pol -n '__fish_seen_subcommand_from completion' -a '${shell}'`);

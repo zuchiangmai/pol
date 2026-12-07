@@ -3,7 +3,7 @@ const ENTRY_MAIN = /[\\/]apps[\\/]cli[\\/]src[\\/](?:main|suppress-sqlite-warnin
 const ENTRY_CATALOG = /[\\/]apps[\\/]cli[\\/]src[\\/](?:catalog|format|args|shaping)\.ts$/;
 const LAZY_PLUGIN = /[\\/](?:market[\\/][^\\/]+[\\/]src[\\/]|packages[\\/](?:app-[^\\/]+|upgrade)[\\/]src[\\/]commands\.ts$)/;
 const STRICTLY_COLD =
-  /[\\/](?:apps[\\/]cli[\\/]src[\\/](?:agent|mcp|profiles|pass|market-bundle|svc|host-ops|completion)\.ts|packages[\\/](?:app-(?:identity|notes|passport|hall|workshop|push|services|vault|log)|upgrade|places|garden|names|pod|locale|bundle-(?:host|dev|page|device))|packages[\\/]app-kit[\\/]src[\\/](?:platform\.ts|kinds[\\/](?:spaces|cohorts|materials|forms|site)\.ts)|packages[\\/]device[\\/]src[\\/](?:keys|sync|files|data|link|host-link|confirm|services|env|random|registration|index)\.ts|packages[\\/]zu[\\/]src[\\/](?:vault|login|plc)\.ts|node_modules[\\/](?:@noble[\\/]post-quantum|age-encryption))/;
+  /[\\/](?:apps[\\/]cli[\\/]src[\\/](?:agent|mcp|profiles|pass|market-bundle|svc|host-ops|completion|daemon)\.ts|packages[\\/](?:app-(?:identity|notes|passport|hall|workshop|push|services|vault|log)|upgrade|places|garden|names|pod|locale|bundle-(?:host|dev|page|device))|packages[\\/]app-kit[\\/]src[\\/](?:platform\.ts|kinds[\\/](?:spaces|cohorts|materials|forms|site)\.ts)|packages[\\/]device[\\/]src[\\/](?:keys|sync|files|data|link|host-link|confirm|services|env|random|registration|index)\.ts|packages[\\/]zu[\\/]src[\\/](?:vault|login|plc)\.ts|node_modules[\\/](?:@noble[\\/]post-quantum|age-encryption))/;
 
 const NODE_BROWSER_STUBS = {
   "opfs-db.ts": `export const mayKeepOpfs = () => false; export const browserOpfsPage = () => undefined; export class OpfsRecordDb { constructor() { throw new Error("OPFS unavailable in Node CLI"); } }`,

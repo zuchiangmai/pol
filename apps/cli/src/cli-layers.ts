@@ -9,12 +9,20 @@ export const cliDeviceLayer = {
     { op: "insert", row: { id: "confirm", name: "@pol/device/confirm", config: { policy: "prompt" } } },
     { op: "insert", row: { id: "services", name: "@pol/device/services" } },
     { op: "insert", row: { id: "env", name: "@pol/device/env" } },
-    { op: "insert", row: { id: "data", name: "@pol/device/data", config: { space: "personal" } } },
+    { op: "insert", row: { id: "data", name: "@pol/device/data", inject: ["nodeStorage"], config: { space: "personal" } } },
     { op: "insert", row: { id: "link", name: "@pol/device/link", config: { origin: "http://127.0.0.1:4100" } } },
     { op: "insert", row: { id: "host", name: "@pol/device/host-link", config: { origin: "http://127.0.0.1:4100" } } },
-    { op: "insert", row: { id: "store", name: "@pol/device/store", config: { directory: "https://plc.zuzalu.ink", dev: false } } },
+    {
+      op: "insert",
+      row: {
+        id: "store",
+        name: "@pol/device/store",
+        inject: ["nodeStorage"],
+        config: { directory: "https://plc.zuzalu.ink", dev: false },
+      },
+    },
     { op: "insert", row: { id: "sync", name: "@pol/device/sync" } },
-    { op: "insert", row: { id: "files", name: "@pol/device/files" } },
+    { op: "insert", row: { id: "files", name: "@pol/device/files", inject: ["nodeStorage"] } },
     { op: "insert", row: { id: "projections", name: "@pol/device/projections" } },
     { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: "", label: "Polis" } } },
     { op: "insert", row: { id: "names", name: "@pol/names" } },
@@ -51,13 +59,17 @@ export const cliDeviceLayer = {
       row: {
         id: "app-identity",
         name: "@pol/app-identity",
+        inject: ["nodeStorage", "keys"],
         intercept: {
           keys: { types: ["garden/name", "site/card", "seat/claim"] },
           files: { write: ["image/*"] },
         },
       },
     },
-    { op: "insert", row: { id: "app-notes", name: "@pol/app-notes", intercept: { keys: { types: ["pol/note"] } } } },
+    {
+      op: "insert",
+      row: { id: "app-notes", name: "@pol/app-notes", inject: ["projections"], intercept: { keys: { types: ["pol/note"] } } },
+    },
     {
       op: "insert",
       row: {

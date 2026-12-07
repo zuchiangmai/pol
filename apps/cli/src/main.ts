@@ -134,6 +134,10 @@ async function main(): Promise<number> {
         const { runHostCli } = await import("./host-ops.ts");
         return runHostCli([...rest, "--help"]);
       }
+      if (target === "daemon") {
+        const { runDaemonCli } = await import("./daemon.ts");
+        return runDaemonCli([...rest, "--help"]);
+      }
       if (target === "completion") {
         const { runCompletionCli } = await import("./completion.ts");
         return runCompletionCli(["--help"]);
@@ -195,6 +199,11 @@ async function main(): Promise<number> {
   if (first === "host") {
     const { runHostCli } = await import("./host-ops.ts");
     return runHostCli(argv.slice(1));
+  }
+
+  if (first === "daemon") {
+    const { runDaemonCli } = await import("./daemon.ts");
+    return runDaemonCli(argv.slice(1));
   }
 
   if (first === "completion") {
