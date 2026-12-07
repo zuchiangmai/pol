@@ -7,7 +7,6 @@ import { type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, use
 import { chapterTimes, cutPoints, isUsed } from "../edit.ts";
 import type { ArchiveMaterialItem, Asset, EpisodeDraft, PodcastSnapshot, TapeQuote } from "../model.ts";
 import { findPauses, PAUSE_RULE, type PauseSuggestion, pauseKey, suggestionsOf } from "../pauses.ts";
-import { type PodcastProps, stamp, type T } from "./face.ts";
 import { barsOf, type Lane, lanesOf, mutesOf, piecesOf, seamsOf, timelineLength } from "./lanes.ts";
 import { noiseKey } from "./noise.ts";
 import { draftTitle, PODCAST_PICTURE } from "./page.tsx";
@@ -15,6 +14,7 @@ import { WAVE_RATE } from "./player.ts";
 import { AddSheets, type Ask, ExportSheet, podcastPickerLabels } from "./sheets.tsx";
 import { Suggest } from "./suggest.tsx";
 import { TranscriptPanel } from "./transcript.tsx";
+import { type PodcastProps, stamp, type T } from "./types.ts";
 
 type EditorProps = PodcastProps & { readonly draft: EpisodeDraft; readonly isBinned?: boolean; readonly snap: PodcastSnapshot };
 

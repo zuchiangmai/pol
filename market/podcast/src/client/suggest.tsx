@@ -3,9 +3,9 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useState } from "react";
 import type { Denoise, EpisodeDraft } from "../model.ts";
 import { PAUSE_KEEP_CHOICES, PAUSE_MIN_CHOICES, PAUSE_RULE, type PauseSuggestion } from "../pauses.ts";
-import { type PodcastProps, stamp } from "./face.ts";
 import { noiseKey } from "./noise.ts";
 import { Seg } from "./sheets.tsx";
+import { type PodcastProps, stamp } from "./types.ts";
 
 const secs = (ms: number): string => (ms / 1000).toFixed(1).replace(/\.0$/, "");
 

@@ -9,9 +9,9 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { episodeLength } from "../edit.ts";
 import type { EpisodeDraft, PodcastSnapshot } from "../model.ts";
 import { Editor } from "./editor.tsx";
-import { type PodcastProps, stamp, type T } from "./face.ts";
 import { RoomBookingSheet } from "./room-sheet.tsx";
 import { ShowSheet } from "./sheets.tsx";
+import { type PodcastProps, stamp, type T } from "./types.ts";
 import "@pol/ui-kit/kiln.css";
 import "./podcast.css";
 

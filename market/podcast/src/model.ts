@@ -8,6 +8,7 @@ import type {
   Source,
   TapeQuote,
 } from "@pol/app-kit";
+import type { PodcastCommands } from "./commands.ts";
 
 export type { ArchiveMaterialItem, TapeQuote };
 
@@ -415,12 +416,20 @@ export interface PodcastEvents {
   readonly rows: ReadonlyMap<string, PodcastEventRow>;
 }
 
+export interface PodcastDomainSnapshot {
+  readonly loaded: boolean;
+  readonly show: PodcastShow | null;
+  readonly drafts: readonly EpisodeDraft[];
+  readonly episodes: readonly PublishedEpisode[];
+}
+
 export interface PodcastModel {
   readonly sources: {
     readonly studio: Source<PodcastSnapshot>;
     readonly tile: Source<{ readonly waiting: number; readonly label: string; readonly unread: boolean }>;
     readonly events: Source<PodcastEvents>;
   };
+  readonly commands: PodcastCommands;
   saveShow(input: ShowInput): Promise<void>;
   saveSoundKit(kit: SoundKit): Promise<void>;
   createDraft(): Promise<string>;
@@ -462,22 +471,10 @@ export interface CompiledFeedArtifacts {
 }
 
 export interface PodcastHostSlotOwner {
-  readonly show: PodcastShow | null;
-  readonly activeDraft:
-    | { readonly id: string; readonly episodeNumber: number; readonly tracks: readonly { readonly id: string; readonly cid: string }[] }
-    | undefined;
-  readonly episodes: readonly PublishedEpisode[];
-  readonly compiled: CompiledFeedArtifacts | undefined;
-  readonly compileForBaseUrl: (baseUrl: string) => CompiledFeedArtifacts | undefined;
-  readonly renderMasterAudio: () => Promise<{ readonly bytes: Uint8Array; readonly mime: string; readonly durationSec: number }>;
-  readonly readStemBytes: (cid: string) => Promise<Uint8Array | undefined>;
-  readonly onExternalPublished: (info: {
-    readonly audioUrl: string;
-    readonly feedUrl: string;
-    readonly audioBytes: Uint8Array;
-    readonly audioMime: string;
-    readonly durationSec: number;
-  }) => Promise<void>;
+  readonly draftId?: string;
+  readonly draftCode?: string;
+  readonly episodeNumber?: number;
+  readonly showTitle?: string;
 }
 
 export interface PodcastPlaces {

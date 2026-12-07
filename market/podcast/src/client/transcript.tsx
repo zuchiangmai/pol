@@ -2,7 +2,7 @@ import { Button } from "@pol/ui-kit/button";
 import { type MouseEvent, type ReactNode, useMemo, useState } from "react";
 import { type EpisodeDraft, type PodcastSnapshot, TRANSCRIPT_FAILED_BEFORE } from "../model.ts";
 import { distinctSpeakersOf, type SegmentView, segmentStatesOf, speakerNameOf } from "../transcript.ts";
-import { type PodcastProps, stamp } from "./face.ts";
+import { type PodcastProps, stamp } from "./types.ts";
 
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 

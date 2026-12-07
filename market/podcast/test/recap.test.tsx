@@ -17,6 +17,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import { eventEpisodeAddress, PodcastRecap } from "../src/client/recap.tsx";
+import { podcastCommands } from "../src/commands.ts";
 import type { PodcastEvents, PodcastModel } from "../src/model.ts";
 import { SNAPSHOT } from "./fixture.ts";
 
@@ -39,9 +40,10 @@ function modelOf(events: PodcastEvents) {
   const nope = async (): Promise<never> => {
     throw new Error("unused");
   };
+  const studioCell = cell(SNAPSHOT);
   const eventsCell = cell(events);
-  const model: PodcastModel = {
-    sources: { studio: cell(SNAPSHOT), tile: cell({ waiting: 0, label: "", unread: false }), events: eventsCell },
+  const ops = {
+    readStudio: async () => studioCell.getSnapshot(),
     saveShow: nope,
     saveSoundKit: nope,
     createDraft: nope,
@@ -57,6 +59,11 @@ function modelOf(events: PodcastEvents) {
     deleteDraft: nope,
     recordExport: nope,
     storeAsset: nope,
+  };
+  const model: PodcastModel = {
+    sources: { studio: studioCell, tile: cell({ waiting: 0, label: "", unread: false }), events: eventsCell },
+    commands: podcastCommands(ops),
+    ...ops,
     readAsset: async () => undefined,
   };
   return { model, eventsCell };

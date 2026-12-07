@@ -1,5 +1,6 @@
 import type { ArchiveMaterialItem, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
 import type { ResolvedSocialEntity, SocialGrantRole, SocialPlatform } from "@pol/contract/svc/social";
+import type { PostCommands } from "./commands.ts";
 
 export type { MaterialChannel, SocialGrantRole, SocialPlatform, TapeQuote };
 
@@ -309,6 +310,7 @@ export interface PostModel {
     readonly tile: Source<{ readonly waiting: number; readonly label: string; readonly unread: boolean }>;
     readonly events: Source<PostEvents>;
   };
+  readonly commands: PostCommands;
   createDraft(initialText?: string | readonly string[], scheduledAt?: number, targets?: readonly DraftTarget[]): Promise<string>;
   saveDraft(draft: PostDraft): Promise<void>;
   duplicateDraft(draftId: string): Promise<string>;

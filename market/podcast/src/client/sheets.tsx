@@ -14,9 +14,9 @@ import { episodeLength } from "../edit.ts";
 import type { AddAs, Asset, EpisodeDraft, ExportSettings, PodcastSnapshot } from "../model.ts";
 import { APPLE_CATEGORIES } from "../model.ts";
 import { bitrateOf } from "./audio.ts";
-import { type PodcastProps, stamp, type T } from "./face.ts";
 import { isVideoFile } from "./media.ts";
 import { RATE } from "./render.ts";
+import { type PodcastProps, stamp, type T } from "./types.ts";
 
 export type Ask =
   | { readonly kind: "pick" }
