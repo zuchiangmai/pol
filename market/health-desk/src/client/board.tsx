@@ -4,7 +4,7 @@ import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { DeskSeen } from "../model.ts";
 import type { Kit, QrFigure, T } from "./face.ts";
-import { fdRow, selfDevices } from "./lib/board.ts";
+import { DESK_ROOMS, fdRow, selfDevices } from "./lib/board.ts";
 import type { BoardLine, Session } from "./lib/desk.ts";
 import { decodeIdentity } from "./lib/qr.ts";
 import { Group, Header, Note, Row, Tabs } from "./parts.tsx";
@@ -181,7 +181,7 @@ export function BoardScreen({ k }: { readonly k: Kit }): ReactNode {
               <Note>{t("No devices yet")}</Note>
             )}
           </Group>
-          {b.rooms.length ? (
+          {DESK_ROOMS && b.rooms.length ? (
             <Group title={t("Sleep Room")}>
               {b.rooms.map((l) => (
                 <Line key={l.id} l={l} room notes={notes} now={p.now()} t={t} ask={(uid, session) => ask({ uid, session, room: true })} />

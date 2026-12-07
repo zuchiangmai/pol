@@ -1,5 +1,7 @@
 import type { Board, BoardLine, FdLine, Who } from "./desk.ts";
 
+export const DESK_ROOMS = false;
+
 export const selfDevices = (b: Board): BoardLine[] => b.devices.filter((d) => d.self === true);
 
 export const deviceCodePath = (device: string): string => `/health/d/${device}`;
