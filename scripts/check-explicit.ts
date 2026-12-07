@@ -54,6 +54,304 @@ export interface CommandBoundaryHit {
   readonly col: number;
 }
 
+export interface ModelCommandShadowHit {
+  readonly name: string;
+  readonly line: number;
+  readonly col: number;
+}
+
+const MODEL_RESERVED_PROPS: ReadonlySet<string> = new Set(["sources", "commands"]);
+
+function memberKeyName(node: AstNode): string | undefined {
+  const key = node.key as AstNode | undefined;
+  if (!key) return undefined;
+  if (!node.computed && key.type === "Identifier" && typeof key.name === "string") return key.name;
+  return staticStringValue(key);
+}
+
+function typeRefName(node: AstNode): string | undefined {
+  if (node.type !== "TSTypeReference") return undefined;
+  const typeName = node.typeName as AstNode | undefined;
+  if (typeName?.type === "Identifier" && typeof typeName.name === "string") return typeName.name;
+  if (typeName?.type === "TSQualifiedName") {
+    const right = typeName.right as AstNode | undefined;
+    if (right?.type === "Identifier" && typeof right.name === "string") return right.name;
+  }
+  return undefined;
+}
+
+function extendsModelInterface(decl: AstNode): boolean {
+  const heritage = (decl.extends as unknown[] | undefined) ?? [];
+  for (const raw of heritage) {
+    const h = raw as AstNode | undefined;
+    const expr = h?.expression as AstNode | undefined;
+    if (!expr) continue;
+    if (expr.type === "Identifier" && expr.name === "Model") return true;
+    if (expr.type === "MemberExpression" && memberPropName(expr) === "Model") return true;
+    if (expr.type === "TSQualifiedName") {
+      const right = expr.right as AstNode | undefined;
+      if (right?.type === "Identifier" && right.name === "Model") return true;
+    }
+  }
+  return false;
+}
+
+function typeIncludesModelRef(node: AstNode | undefined): boolean {
+  if (!node) return false;
+  if (node.type === "TSParenthesizedType") return typeIncludesModelRef(node.typeAnnotation as AstNode | undefined);
+  if (node.type === "TSTypeReference") return typeRefName(node) === "Model";
+  if (node.type === "TSIntersectionType") {
+    return ((node.types as unknown[] | undefined) ?? []).some((t) => typeIncludesModelRef(t as AstNode | undefined));
+  }
+  return false;
+}
+
+function membersContainModelField(members: readonly unknown[]): boolean {
+  for (const raw of members) {
+    const m = raw as AstNode | undefined;
+    if (!m || (m.type !== "TSPropertySignature" && m.type !== "TSMethodSignature")) continue;
+    const name = memberKeyName(m);
+    if (name === "commands" || name === "sources") return true;
+  }
+  return false;
+}
+
+function typeContainsModelField(node: AstNode | undefined): boolean {
+  if (!node) return false;
+  if (node.type === "TSParenthesizedType") return typeContainsModelField(node.typeAnnotation as AstNode | undefined);
+  if (node.type === "TSTypeLiteral") return membersContainModelField((node.members as unknown[] | undefined) ?? []);
+  if (node.type === "TSIntersectionType") {
+    return ((node.types as unknown[] | undefined) ?? []).some((t) => typeContainsModelField(t as AstNode | undefined));
+  }
+  return false;
+}
+
+function collectTypeRefNames(node: AstNode | undefined, out: Set<string>): void {
+  if (!node) return;
+  if (node.type === "TSParenthesizedType") {
+    collectTypeRefNames(node.typeAnnotation as AstNode | undefined, out);
+    return;
+  }
+  if (node.type === "TSTypeReference") {
+    const name = typeRefName(node);
+    if (name && name !== "Model") out.add(name);
+    return;
+  }
+  if (node.type === "TSIntersectionType") {
+    for (const raw of (node.types as unknown[] | undefined) ?? []) {
+      collectTypeRefNames(raw as AstNode | undefined, out);
+    }
+  }
+}
+
+export function collectCordisModelTypeNames(text: string, path?: string): Set<string> {
+  const ast = safeParse(text, path);
+  if (!ast) return new Set();
+  const names = new Set<string>();
+  walkAst(ast, (node) => {
+    if (node.type !== "TSModuleDeclaration") return;
+    const id = node.id as AstNode | undefined;
+    if (staticStringValue(id) !== "cordis") return;
+    walkAst(node, (inner) => {
+      if (inner.type !== "TSInterfaceDeclaration") return;
+      const ifaceId = inner.id as AstNode | undefined;
+      if (ifaceId?.type !== "Identifier" || ifaceId.name !== "Context") return;
+      const body = (inner.body as AstNode | undefined)?.body as unknown[] | undefined;
+      for (const raw of body ?? []) {
+        const member = raw as AstNode | undefined;
+        if (member?.type !== "TSPropertySignature") continue;
+        const propName = memberKeyName(member);
+        if (!propName?.startsWith("model.")) continue;
+        const ann = (member.typeAnnotation as AstNode | undefined)?.typeAnnotation as AstNode | undefined;
+        collectTypeRefNames(ann, names);
+      }
+    });
+  });
+  return names;
+}
+
+export function extractDefinedCommandNames(text: string, path?: string): Set<string> {
+  const ast = safeParse(text, path);
+  if (!ast) return new Set();
+  const defineNames = new Set<string>(["defineCommands"]);
+  for (const [local, info] of collectImportedBindings(ast)) {
+    if (!info.typeOnly && info.imported === "defineCommands") defineNames.add(local);
+  }
+  const localObjects = new Map<string, AstNode>();
+  walkAst(ast, (node) => {
+    if (node.type !== "VariableDeclarator") return;
+    const id = node.id as AstNode | undefined;
+    const init = unwrapExpr(node.init);
+    if (id?.type === "Identifier" && typeof id.name === "string" && init?.type === "ObjectExpression") {
+      localObjects.set(id.name, init);
+    }
+  });
+  const names = new Set<string>();
+  walkAst(ast, (node) => {
+    if (node.type !== "CallExpression") return;
+    const callee = unwrapExpr(node.callee);
+    const isDefineCall =
+      (callee?.type === "Identifier" && defineNames.has(callee.name as string)) ||
+      (callee?.type === "MemberExpression" && memberPropName(callee) === "defineCommands");
+    if (!isDefineCall) return;
+    const rawArg = unwrapExpr((node.arguments as unknown[] | undefined)?.[0]);
+    const obj =
+      rawArg?.type === "ObjectExpression"
+        ? rawArg
+        : rawArg?.type === "Identifier" && typeof rawArg.name === "string"
+          ? localObjects.get(rawArg.name)
+          : undefined;
+    if (obj?.type !== "ObjectExpression") return;
+    for (const raw of (obj.properties as unknown[] | undefined) ?? []) {
+      const prop = raw as AstNode | undefined;
+      if (prop?.type !== "Property") continue;
+      const name = memberKeyName(prop);
+      if (name && !MODEL_RESERVED_PROPS.has(name)) names.add(name);
+    }
+  });
+  return names;
+}
+
+function findScopedObjectInit(name: string, ancestors: readonly AstNode[]): AstNode | undefined {
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    const scope = ancestors[i];
+    if (!scope || (scope.type !== "BlockStatement" && scope.type !== "Program")) continue;
+    const stmts = (scope.body as unknown[] | undefined) ?? [];
+    for (const raw of stmts) {
+      const stmt = raw as AstNode | undefined;
+      if (stmt?.type !== "VariableDeclaration") continue;
+      for (const d of (stmt.declarations as unknown[] | undefined) ?? []) {
+        const decl = d as AstNode | undefined;
+        const id = decl?.id as AstNode | undefined;
+        if (id?.type === "Identifier" && id.name === name) {
+          const init = unwrapExpr(decl?.init);
+          return init?.type === "ObjectExpression" ? init : undefined;
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+export function findModelCommandShadows(
+  text: string,
+  commandNames: ReadonlySet<string>,
+  path?: string,
+  extraModelTypes?: ReadonlySet<string>,
+): ModelCommandShadowHit[] {
+  if (commandNames.size === 0) return [];
+  const ast = safeParse(text, path);
+  if (!ast) return [];
+  const cordisModelTypes = collectCordisModelTypeNames(text, path);
+  if (extraModelTypes) {
+    for (const name of extraModelTypes) cordisModelTypes.add(name);
+  }
+  const hits: ModelCommandShadowHit[] = [];
+  const seen = new Set<string>();
+  const record = (name: string | undefined, offset: number): void => {
+    if (!name || MODEL_RESERVED_PROPS.has(name) || !commandNames.has(name)) return;
+    const loc = lineColOf(text, offset);
+    const key = `${loc.line}:${loc.col}:${name}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    hits.push({ name, line: loc.line, col: loc.col });
+  };
+  const checkTypeMembers = (members: readonly unknown[]): void => {
+    for (const raw of members) {
+      const m = raw as AstNode | undefined;
+      if (!m || (m.type !== "TSPropertySignature" && m.type !== "TSMethodSignature")) continue;
+      const key = (m.key as AstNode | undefined) ?? m;
+      record(memberKeyName(m), key.start);
+    }
+  };
+  const checkTypeNode = (node: AstNode | undefined): void => {
+    if (!node) return;
+    if (node.type === "TSParenthesizedType") {
+      checkTypeNode(node.typeAnnotation as AstNode | undefined);
+      return;
+    }
+    if (node.type === "TSTypeLiteral") {
+      checkTypeMembers((node.members as unknown[] | undefined) ?? []);
+      return;
+    }
+    if (node.type === "TSIntersectionType") {
+      for (const raw of (node.types as unknown[] | undefined) ?? []) {
+        checkTypeNode(raw as AstNode | undefined);
+      }
+    }
+  };
+  const checkObjectExpr = (obj: AstNode): void => {
+    for (const raw of (obj.properties as unknown[] | undefined) ?? []) {
+      const prop = raw as AstNode | undefined;
+      if (prop?.type !== "Property") continue;
+      const key = (prop.key as AstNode | undefined) ?? prop;
+      record(memberKeyName(prop), key.start);
+    }
+  };
+
+  const isModelOrIndex = path === undefined || path.endsWith("/src/model.ts") || path.endsWith("/src/index.ts");
+  for (const raw of (ast.body as unknown[] | undefined) ?? []) {
+    const stmt = raw as AstNode | undefined;
+    if (!stmt) continue;
+    const isExported = stmt.type === "ExportNamedDeclaration";
+    const decl = isExported ? (stmt.declaration as AstNode | undefined) : stmt;
+    if (!decl) continue;
+    if (decl.type === "TSInterfaceDeclaration") {
+      const id = decl.id as AstNode | undefined;
+      const name = id?.type === "Identifier" && typeof id.name === "string" ? id.name : undefined;
+      if (!name) continue;
+      const members = ((decl.body as AstNode | undefined)?.body as unknown[] | undefined) ?? [];
+      const isModelDecl =
+        cordisModelTypes.has(name) ||
+        (isExported && name.endsWith("Model") && (extendsModelInterface(decl) || isModelOrIndex || membersContainModelField(members)));
+      if (isModelDecl) checkTypeMembers(members);
+    } else if (decl.type === "TSTypeAliasDeclaration") {
+      const id = decl.id as AstNode | undefined;
+      const name = id?.type === "Identifier" && typeof id.name === "string" ? id.name : undefined;
+      if (!name) continue;
+      const ann = decl.typeAnnotation as AstNode | undefined;
+      const isModelDecl =
+        cordisModelTypes.has(name) ||
+        (isExported && name.endsWith("Model") && (typeIncludesModelRef(ann) || isModelOrIndex || typeContainsModelField(ann)));
+      if (isModelDecl) checkTypeNode(ann);
+    }
+  }
+
+  walkAst(ast, (node, ancestors) => {
+    if (node.type === "TSModuleDeclaration" && staticStringValue(node.id) === "cordis") {
+      walkAst(node, (inner) => {
+        if (inner.type !== "TSInterfaceDeclaration") return;
+        const ifaceId = inner.id as AstNode | undefined;
+        if (ifaceId?.type !== "Identifier" || ifaceId.name !== "Context") return;
+        const body = (inner.body as AstNode | undefined)?.body as unknown[] | undefined;
+        for (const raw of body ?? []) {
+          const member = raw as AstNode | undefined;
+          if (member?.type !== "TSPropertySignature") continue;
+          const propName = memberKeyName(member);
+          if (!propName?.startsWith("model.")) continue;
+          const ann = (member.typeAnnotation as AstNode | undefined)?.typeAnnotation as AstNode | undefined;
+          checkTypeNode(ann);
+        }
+      });
+      return;
+    }
+    if (node.type !== "CallExpression") return;
+    const callee = unwrapExpr(node.callee);
+    if (callee?.type !== "MemberExpression" || memberPropName(callee) !== "provide") return;
+    const serviceName = staticStringValue((node.arguments as unknown[] | undefined)?.[0]);
+    if (!serviceName?.startsWith("model.")) return;
+    const arg1 = unwrapExpr((node.arguments as unknown[] | undefined)?.[1]);
+    if (arg1?.type === "ObjectExpression") {
+      checkObjectExpr(arg1);
+    } else if (arg1?.type === "Identifier" && typeof arg1.name === "string") {
+      const init = findScopedObjectInit(arg1.name, ancestors);
+      if (init) checkObjectExpr(init);
+    }
+  });
+
+  return hits;
+}
+
 function isDomCommandTypeName(name: string): boolean {
   return DOM_COMMAND_TYPES.has(name) || /^HTML[A-Za-z0-9]*Element$/.test(name);
 }
@@ -994,13 +1292,22 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
   const CLI_FIRST_EXEMPT_PKGS = new Set(["market/health", "market/health-desk", "packages/app-kit"]);
   const CLOCK_PROVIDER_FILES = new Set(["packages/device/src/clock.ts", "packages/app-kit/src/time.ts"]);
   const pkgFiles = new Map<string, Set<string>>();
+  const pkgSources = new Map<string, SourceFile[]>();
+  const sourceByPath = new Map<string, SourceFile>();
   for (const file of sources) {
+    sourceByPath.set(file.path, file);
     let set = pkgFiles.get(file.pkgDir);
     if (!set) {
       set = new Set<string>();
       pkgFiles.set(file.pkgDir, set);
     }
     set.add(file.path);
+    let list = pkgSources.get(file.pkgDir);
+    if (!list) {
+      list = [];
+      pkgSources.set(file.pkgDir, list);
+    }
+    list.push(file);
   }
   for (const [pkgDir, fileSet] of pkgFiles) {
     if (CLI_FIRST_EXEMPT_PKGS.has(pkgDir)) continue;
@@ -1014,10 +1321,29 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
         isMarketApp = false;
       }
     }
-    if ((isSystemApp || isMarketApp) && !fileSet.has(`${pkgDir}/src/commands.ts`)) {
+    if (!isSystemApp && !isMarketApp) continue;
+    const commandsPath = `${pkgDir}/src/commands.ts`;
+    if (!fileSet.has(commandsPath)) {
       problems.push(
         `[command-file-required] ${pkgDir}: non-health plugin must declare ${pkgDir}/src/commands.ts\n  Fix: create ${pkgDir}/src/commands.ts with defineCommands(...) from @pol/app-kit and expose commands on its model`,
       );
+      continue;
+    }
+    const commandsFile = sourceByPath.get(commandsPath);
+    if (!commandsFile) continue;
+    const commandNames = extractDefinedCommandNames(commandsFile.text, commandsFile.path);
+    if (commandNames.size === 0) continue;
+    const domainFiles = (pkgSources.get(pkgDir) ?? []).filter((f) => f.path !== commandsPath && !/\/src\/client\//.test(f.path));
+    const cordisModelTypes = new Set<string>();
+    for (const f of domainFiles) {
+      for (const name of collectCordisModelTypeNames(f.text, f.path)) cordisModelTypes.add(name);
+    }
+    for (const f of domainFiles) {
+      for (const hit of findModelCommandShadows(f.text, commandNames, f.path, cordisModelTypes)) {
+        problems.push(
+          `[no-model-command-shadow] ${f.path}:${hit.line}:${hit.col} model exposes "${hit.name}" which shadows command "${hit.name}" in src/commands.ts. Fix: remove "${hit.name}" from the model surface and call model.commands.${hit.name}.run(...) instead.`,
+        );
+      }
     }
   }
 
