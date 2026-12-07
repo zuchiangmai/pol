@@ -5,6 +5,7 @@ const RIFFLE = 640;
 
 interface BookOptions {
   readonly wide: boolean;
+  readonly ceremony?: boolean | undefined;
   onTurn(turned: number): void;
   onOpen(): void;
 }
@@ -23,7 +24,7 @@ const out = (k: number): number => 1 - (1 - k) ** 3;
 const inOut = (k: number): number => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
 
 export function createBook(root: HTMLElement, options: BookOptions): Book {
-  const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion:reduce)").matches;
+  const still = !options.ceremony && typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion:reduce)").matches;
   const wide = options.wide;
   let els: HTMLElement[] = [];
   let angle: number[] = [];

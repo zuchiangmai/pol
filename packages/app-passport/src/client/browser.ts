@@ -142,7 +142,6 @@ export const browser: PassportBrowser = {
   },
   animateFromRect(target: HTMLElement, from: ScreenRect): void {
     if (typeof target.animate !== "function") return;
-    if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion:reduce)").matches) return;
     const to = target.getBoundingClientRect();
     if (to.width < 8 || to.height < 8) return;
     const dx = from.left + from.width / 2 - (to.left + to.width / 2);

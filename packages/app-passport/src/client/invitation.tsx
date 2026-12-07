@@ -200,7 +200,7 @@ export function InvitationView({
   originHost,
   measureRect,
   animateFromRect,
-  calm,
+  calm: _calm,
 }: InvitationViewProps): ReactNode {
   const [latched, setLatched] = useState<HeldVisaInvite | null>(held);
   useEffect(() => {
@@ -210,7 +210,9 @@ export function InvitationView({
   const target = held ?? latched;
   const [stage, setStage] = useState<Stage>(() => (wantsPassportStage(search) ? "passport" : "invite"));
   const [flying, setFlying] = useState(false);
-  const [alidadeDeg, setAlidadeDeg] = useState(14);
+  const [portalState, setPortalState] = useState<"idle" | "expand" | "fade">("idle");
+  const [portalOrigin, setPortalOrigin] = useState<{ readonly x: number; readonly y: number }>({ x: 50, y: 34 });
+  const [alidadeDeg, setAlidadeDeg] = useState(28);
   const [draft, setDraft] = useState<PreparedPassportDraft | undefined>(undefined);
   const [way, setWay] = useState<KeyWay>("manager");
   const [authMode, setAuthMode] = useState<AuthMode>("create");
@@ -229,6 +231,8 @@ export function InvitationView({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const astroCoreRef = useRef<HTMLDivElement>(null);
   const islandRef = useRef<IslandController | undefined>(undefined);
+  const flyingRef = useRef(false);
+  const portalTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const peekRef = useRef<HTMLButtonElement>(null);
   const fromRectRef = useRef<ScreenRect | undefined>(undefined);
   const bookWrapRef = useRef<HTMLDivElement>(null);
@@ -259,12 +263,25 @@ export function InvitationView({
   }, [handle, holder.did, prepareDraft]);
 
   useEffect(() => {
+    return () => {
+      if (portalTimerRef.current !== undefined) clearTimeout(portalTimerRef.current);
+    };
+  }, []);
+
+  const triggerEnterGarden = useRef<() => void>(() => undefined);
+
+  useEffect(() => {
     if (stage !== "invite" || !target || !canvasRef.current || !mountIsland) return;
     const ctrl = mountIsland(canvasRef.current, {
       cityDid: target.city,
       cityName: target.cityName,
       handle: target.handle,
       onAlidadeAngle: (deg) => setAlidadeDeg(deg),
+      onRequestEnter: () => triggerEnterGarden.current(),
+      onPortalPoint: (xPct, yPct) => {
+        setPortalOrigin({ x: xPct, y: yPct });
+        setPortalState("expand");
+      },
     });
     islandRef.current = ctrl;
     return () => {
@@ -286,6 +303,7 @@ export function InvitationView({
     };
     const made = createBook(el, {
       wide,
+      ceremony: true,
       onTurn: (n) => setAt(n),
       onOpen: openCover,
     });
@@ -307,14 +325,14 @@ export function InvitationView({
       };
     }
 
-    const delay = calm() ? 0 : 380;
+    const delay = 360;
     const timer = setTimeout(openCover, delay);
     return () => {
       clearTimeout(timer);
       made.destroy();
       bookRef.current = undefined;
     };
-  }, [stage, wide, animateFromRect, calm, stamped]);
+  }, [stage, wide, animateFromRect, stamped]);
 
   useLayoutEffect(() => {
     const b = bookRef.current;
@@ -343,18 +361,28 @@ export function InvitationView({
   };
 
   const onSeePage = (): void => {
-    if (flying) return;
+    if (flyingRef.current) return;
+    flyingRef.current = true;
     setFlying(true);
     if (islandRef.current) {
       islandRef.current.flyToCourtyard(() => {
+        flyingRef.current = false;
         setFlying(false);
         setStage("garden");
+        setPortalState((prev) => {
+          if (prev === "idle") return "idle";
+          if (portalTimerRef.current !== undefined) clearTimeout(portalTimerRef.current);
+          portalTimerRef.current = setTimeout(() => setPortalState("idle"), 380);
+          return "fade";
+        });
       });
     } else {
+      flyingRef.current = false;
       setFlying(false);
       setStage("garden");
     }
   };
+  triggerEnterGarden.current = onSeePage;
 
   const onAcceptPeek = (): void => {
     if (peekRef.current && measureRect) {
@@ -765,7 +793,7 @@ export function InvitationView({
 
   return (
     <div className="inv-stage" onPointerMove={stage === "invite" ? onAstroPointerMove : undefined}>
-      {stage !== "invite" ? (
+      {stage !== "invite" || flying ? (
         <div className={`inv-garden-host${stage === "passport" ? " is-blurred" : ""}`}>
           {renderGarden(target.handle)}
           <div className="inv-garden-placeholder">
@@ -784,9 +812,16 @@ export function InvitationView({
         </div>
       ) : null}
 
+      <div
+        className={`inv-portal-iris${portalState === "expand" ? " is-expanding" : portalState === "fade" ? " is-expanding is-fading" : ""}`}
+        style={{ "--inv-px": `${portalOrigin.x.toFixed(1)}%`, "--inv-py": `${portalOrigin.y.toFixed(1)}%` } as CSSProperties}
+        aria-hidden="true"
+      />
+
       {stage === "invite" ? (
         <div className="inv-act1">
           <canvas className="inv-canvas" ref={canvasRef} />
+          <div className="inv-paper-grain" aria-hidden="true" />
           <div className={`inv-astro-stage${flying ? " is-flying" : ""}`}>
             <svg className="inv-astro-svg" viewBox="0 0 456 456" aria-hidden="true">
               <g className="inv-astro-ring-outer">
