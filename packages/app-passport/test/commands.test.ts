@@ -186,3 +186,86 @@ test("passport code and leave return forbidden with nextStep when signed out", a
     expect(left.error.nextStep).toBeTruthy();
   }
 });
+
+test("cold headless passport commands hydrate immediately with a dead host and return not_found for missing invite or seat", async () => {
+  const ctx = new Context();
+  contexts.push(ctx);
+  ctx.on("store/is-key", async (by, pub) => {
+    if (by === CITY) return pub === citySigner.pub;
+    if (by === ALICE) return pub === aliceSigner.pub;
+    if (by === BOB) return pub === bobSigner.pub;
+    return false;
+  });
+  await ctx.use(KeyService);
+  ctx.keys.load({ did: ALICE, signer: aliceSigner });
+  await ctx.use(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
+  const t0 = Date.now() - 10_000;
+  const aliceJoin = await keep(
+    ctx.store,
+    aliceSigner,
+    { by: ALICE, to: CITY, type: ROLE_TYPE, key: "r0", at: t0 },
+    { who: ALICE, kind: "resident", ok: true },
+  );
+  const aliceAdmit = await keep(
+    ctx.store,
+    citySigner,
+    { by: CITY, to: CITY, type: ROLE_TYPE, key: "r1", at: t0 + 1, prev: [aliceJoin] },
+    { who: ALICE, kind: "resident", ok: true },
+  );
+  const bobJoin = await keep(
+    ctx.store,
+    bobSigner,
+    { by: BOB, to: CITY, type: ROLE_TYPE, key: "r2", at: t0 + 2, prev: [aliceAdmit] },
+    { who: BOB, kind: "resident", ok: true },
+  );
+  await keep(
+    ctx.store,
+    citySigner,
+    { by: CITY, to: CITY, type: ROLE_TYPE, key: "r3", at: t0 + 3, prev: [bobJoin] },
+    { who: BOB, kind: "resident", ok: true },
+  );
+  await keep(ctx.store, bobSigner, { by: BOB, to: CITY, type: "garden/name", key: "bob", at: t0 + 4 }, {});
+  await keep(ctx.store, bobSigner, { by: BOB, to: CITY, type: "site/card", key: "card", at: t0 + 5 }, { name: "Bob", bio: "", links: [] });
+  ctx.store.want = () => new Promise<void>(() => {});
+  await ctx.use(ProjectionService);
+  ctx.provide("link");
+  ctx.set("link", { state: "down", origin: "https://dead.test" } as never);
+  ctx.provide("sync");
+  ctx.set("sync", { now: () => new Promise<void>(() => {}), want: () => new Promise<void>(() => {}) } as never);
+
+  await ctx.intercept("keys", { types: [ROLE_TYPE, passport.PASSPORT_TYPE] }).use(passport, {
+    city: CITY,
+    label: "ZuChiangMai",
+    heldKey: "",
+  });
+  const model = ctx.get("model.passport");
+  if (!model) throw new Error("missing model.passport");
+
+  const firstShow = await model.commands.show.run({});
+  expect(firstShow.ok).toBe(true);
+  if (firstShow.ok) {
+    expect(firstShow.data.visas.some((v) => v.city === CITY && v.kind === "resident")).toBe(true);
+  }
+
+  const visas = await model.commands.listVisas.run({ kind: "resident" });
+  expect(visas.ok).toBe(true);
+  if (visas.ok) expect(visas.data.visas.map((v) => v.city)).toEqual([CITY]);
+
+  const byHandle = await model.commands.show.run({ who: "@bob" });
+  expect(byHandle.ok).toBe(true);
+  if (byHandle.ok) expect(byHandle.data.holder.did).toBe(BOB);
+
+  const missingClaim = await model.commands.claimInvite.run({ city: CITY });
+  expect(missingClaim.ok).toBe(false);
+  if (!missingClaim.ok) {
+    expect(missingClaim.error.code).toBe("not_found");
+    expect(missingClaim.error.nextStep).toBeTruthy();
+  }
+
+  const missingSeat = await model.commands.acceptReserved.run({ city: CITY, keepHandle: false });
+  expect(missingSeat.ok).toBe(false);
+  if (!missingSeat.ok) {
+    expect(missingSeat.error.code).toBe("not_found");
+    expect(missingSeat.error.nextStep).toBeTruthy();
+  }
+});

@@ -1,9 +1,9 @@
 import { checkCommandSchemas, checkCommandsOffline } from "@pol/app-kit/testing";
 import { KeyService, ProjectionService, RecordClient } from "@pol/device";
 import PodService from "@pol/pod";
-import { fromHex, secretKeySigner } from "@pol/zu";
+import { bodyCid, fromHex, secretKeySigner, signRecord } from "@pol/zu";
 import { Context } from "cordis";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import * as hall from "../src/index.ts";
 import type { HallModel } from "../src/model.ts";
 
@@ -135,4 +135,69 @@ test("hall commands list cities, switch sync city, add/quiet/forget/export/remov
     expect(offlineRecover.error.code).toBe("offline");
     expect(offlineRecover.error.nextStep).toBeTruthy();
   }
+});
+
+test("cold headless hall commands hydrate local counts and skip hung garden.mine when link is down", async () => {
+  const ctx = new Context();
+  contexts.push(ctx);
+  ctx.on("store/is-key", async (by, pub) => by === ALICE && pub === aliceSigner.pub);
+  await ctx.use(KeyService);
+  ctx.keys.load({ did: ALICE, signer: aliceSigner });
+  await ctx.use(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
+  const now = Date.now() - 10_000;
+  for (const [key, to] of [
+    ["a", CITY_A],
+    ["b", CITY_B],
+  ] as const) {
+    const body = { text: key };
+    const header = await signRecord({ by: ALICE, to, type: "note/text", key, at: now, body: bodyCid(body) }, aliceSigner);
+    await ctx.store.accept(header, body);
+  }
+  ctx.store.want = () => new Promise<void>(() => {});
+  await ctx.use(ProjectionService);
+  await ctx.use(PodService, { anchor: CITY_A });
+
+  const placesMap = new Map([
+    [CITY_A, { did: CITY_A, name: "ZuChiangMai", handle: "zuchiangmai.com", standing: "resident" as const, own: true, shown: true }],
+    [CITY_B, { did: CITY_B, name: "Creek", handle: "creek.example", standing: "resident" as const, own: false, shown: false }],
+  ]);
+  ctx.provide("places");
+  ctx.set("places", {
+    list: () => [...placesMap.values()],
+    get: (did: string) => placesMap.get(did),
+    cityOf: () => undefined,
+    syncOf: () => undefined,
+    setAnchor: () => {},
+    note: () => {},
+    remove: () => false,
+  } as never);
+  ctx.provide("link");
+  ctx.set("link", { state: "down", origin: "https://dead.test" } as never);
+  const mine = vi.fn(() => new Promise<never>(() => {}));
+  ctx.provide("garden");
+  ctx.set("garden", { mine } as never);
+
+  await ctx.use(hall);
+  const model = ctx.get("model.hall") as HallModel;
+
+  const cur = await model.commands.current.run({});
+  expect(cur.ok).toBe(true);
+  if (cur.ok) {
+    expect(cur.data.settled).toBe(true);
+    expect(cur.data.data.records).toBe(2);
+    expect(cur.data.data.mine).toBe(2);
+  }
+
+  const cities = await model.commands.cities.run({});
+  expect(cities.ok).toBe(true);
+  if (cities.ok) {
+    expect(cities.data.cities.map((c) => ({ did: c.did, records: c.records }))).toEqual([
+      { did: CITY_A, records: 1 },
+      { did: CITY_B, records: 1 },
+    ]);
+  }
+
+  const space = await model.commands.readSpace.run({});
+  expect(space).toEqual({ ok: true, data: {} });
+  expect(mine).not.toHaveBeenCalled();
 });

@@ -1,5 +1,5 @@
 import { checkCommandSchemas, checkCommandsOffline } from "@pol/app-kit/testing";
-import { LISTING_TYPE, WITHDRAWAL_TYPE } from "@pol/contract/market";
+import { LISTING_TYPE, listingBody, WITHDRAWAL_TYPE } from "@pol/contract/market";
 import { KeyService, ProjectionService, RecordClient } from "@pol/device";
 import { bodyCid, fromHex, type RecordInput, ROLE_TYPE, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { Context } from "cordis";
@@ -151,4 +151,80 @@ test("push publish returns forbidden with nextStep for non-resident", async () =
     expect(res.error.code).toBe("forbidden");
     expect(res.error.nextStep).toBeTruthy();
   }
+});
+
+async function setupColdSeeded() {
+  const ctx = new Context();
+  contexts.push(ctx);
+  ctx.on("store/is-key", async (by, pub) => {
+    if (by === CITY) return pub === citySigner.pub;
+    if (by === ALICE) return pub === aliceSigner.pub;
+    return false;
+  });
+  await ctx.use(KeyService);
+  ctx.keys.load({ did: ALICE, signer: aliceSigner });
+  await ctx.use(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
+  const t0 = Date.now() - 10_000;
+  const join = await keep(
+    ctx.store,
+    aliceSigner,
+    { by: ALICE, to: CITY, type: ROLE_TYPE, key: "r0", at: t0 },
+    { who: ALICE, kind: "resident", ok: true },
+  );
+  await keep(
+    ctx.store,
+    citySigner,
+    { by: CITY, to: CITY, type: ROLE_TYPE, key: "r1", at: t0 + 1, prev: [join] },
+    { who: ALICE, kind: "resident", ok: true },
+  );
+  await keep(
+    ctx.store,
+    aliceSigner,
+    { by: ALICE, to: CITY, type: LISTING_TYPE, key: "minutes", at: t0 + 2 },
+    listingBody({
+      name: "minutes",
+      title: "Minutes",
+      summary: "Meeting notes",
+      version: "1.0.0",
+      notes: "",
+      code: BUNDLE,
+      grants: { data: { read: ["minutes/note"], write: ["minutes/note"] } },
+      services: [],
+      category: "工具",
+      icon: "a-sheet",
+      color: "blue",
+    }),
+  );
+  ctx.store.want = () => new Promise<void>(() => {});
+  await ctx.use(ProjectionService);
+  ctx.provide("link");
+  ctx.set("link", { state: "down", origin: "https://dead.test" } as never);
+  ctx.provide("services");
+  ctx.set("services", { list: () => [], settled: () => new Promise<void>(() => {}) } as never);
+  await ctx.intercept("keys", { types: [LISTING_TYPE, WITHDRAWAL_TYPE] }).use(push, { city: CITY, label: "ZuChiangMai" });
+  return ctx.get("model.push") as PushModel;
+}
+
+test("cold headless push commands hydrate locally with a dead host and no UI subscriber", async () => {
+  const listed = await (await setupColdSeeded()).commands.list.run({});
+  expect(listed.ok).toBe(true);
+  if (listed.ok) {
+    expect(listed.data.resident).toBe(true);
+    expect(listed.data.apps.map((a) => ({ name: a.name, version: a.version, status: a.status }))).toEqual([
+      { name: "minutes", version: "1.0.0", status: "published" },
+    ]);
+  }
+
+  const released = await (await setupColdSeeded()).commands.release.run({
+    app: "minutes",
+    title: "Minutes",
+    version: "1.0.1",
+    code: BUNDLE,
+  });
+  expect(released.ok).toBe(true);
+  if (released.ok) expect(released.data.version).toBe("1.0.1");
+
+  const withdrawn = await (await setupColdSeeded()).commands.unpublish.run({ app: "minutes" });
+  expect(withdrawn.ok).toBe(true);
+  if (withdrawn.ok) expect(withdrawn.data.withdrawn).toBe(true);
 });

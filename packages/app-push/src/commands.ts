@@ -1,8 +1,9 @@
-import { type ActionErrorCode, type ActionOutcome, actionErrorOf, defineCommands, type Schema, s } from "@pol/app-kit";
+import { type ActionErrorCode, type ActionOutcome, actionErrorOf, defineCommands, refused, type Schema, s } from "@pol/app-kit";
 import { type Change, type Code, type Details, type NewApp, type Push, type PushApp, SUMMARY_MAX } from "./model.ts";
 
 export interface PushCommandOps {
   snapshot(): Push;
+  ready?(): Promise<void>;
   inspect(file: { readonly name: string; readonly size: number; readonly text: string }): Promise<Code>;
   publish(app: NewApp): Promise<string>;
   release(id: string, change: Change): Promise<void>;
@@ -70,18 +71,13 @@ const META = {
   bytes: BYTES,
 };
 
-const r = <A extends Record<string, unknown>, R>(doc: string, args: Schema<A>, run: (a: A) => Promise<ActionOutcome<R>>) => ({
-  doc,
-  effect: "read" as const,
-  args,
-  run,
-});
-const w = <A extends Record<string, unknown>, R>(
+const cmd = <E extends "read" | "write", A extends Record<string, unknown>, R>(
+  effect: E,
   doc: string,
   args: Schema<A>,
   run: (a: A) => Promise<ActionOutcome<R>>,
   confirm?: true,
-) => ({ doc, effect: "write" as const, args, run, ...(confirm ? { confirm } : {}) });
+) => ({ doc, effect, args, run, ...(confirm ? { confirm } : {}) });
 
 const dec = new TextDecoder();
 const enc = new TextEncoder();
@@ -96,10 +92,7 @@ const detailsOf = (a: MetaIn, l?: PushApp["latest"]): Details => ({
   icon: a.icon ?? l?.icon ?? "a-sheet",
 });
 
-const badCode = (): ActionOutcome<never> => ({
-  ok: false,
-  error: { code: "invalid", field: "code", retryable: false, messageKey: "App code is required.", nextStep: "Pass code or bytes." },
-});
+const badCode = () => refused("invalid", "Code required.", "code", "Pass code or bytes.");
 
 const pushCode = (raw: string): ActionErrorCode =>
   raw.includes("only residents")
@@ -133,13 +126,17 @@ const runTry = async <T>(fn: () => Promise<T>, nextStep: string, field?: string)
 };
 
 export function pushCommands(ops: PushCommandOps) {
-  const find = (ref: string): PushApp | undefined => {
+  const prep = async (): Promise<Push> => {
+    await ops.ready?.();
+    return ops.snapshot();
+  };
+  const find = async (ref: string): Promise<PushApp | undefined> => {
     const q = ref.trim();
-    return q ? ops.snapshot().apps.find((a) => a.id === q || a.name === q) : undefined;
+    return q ? (await prep()).apps.find((a) => a.id === q || a.name === q) : undefined;
   };
   return defineCommands<Args, Ret>({
-    list: r("List apps.", s.object({ status: s.optional(s.oneOf("published", "withdrawn", "takenDown")) }), async ({ status }) => {
-      const snap = ops.snapshot();
+    list: cmd("read", "List.", s.object({ status: s.optional(s.oneOf("published", "withdrawn", "takenDown")) }), async ({ status }) => {
+      const snap = await prep();
       const apps = (status ? snap.apps.filter((a) => a.status === status) : snap.apps).map(
         ({ id, name, status: st, pending, first, latest }) => ({
           id,
@@ -156,7 +153,7 @@ export function pushCommands(ops: PushCommandOps) {
       );
       return { ok: true, data: { city: snap.city, resident: snap.resident, apps } };
     }),
-    inspect: r("Inspect bundle.", s.object({ name: T128, code: CODE, bytes: BYTES }), async ({ name, code, bytes }) => {
+    inspect: cmd("read", "Inspect.", s.object({ name: T128, code: CODE, bytes: BYTES }), async ({ name, code, bytes }) => {
       const text = srcOf(code, bytes);
       if (text === undefined) return badCode();
       return runTry(
@@ -164,12 +161,13 @@ export function pushCommands(ops: PushCommandOps) {
           const { file, size, manifest } = await ops.inspect({ name, size: bytes ? bytes.byteLength : enc.encode(text).byteLength, text });
           return { file, size, valid: !!manifest, services: manifest?.services ?? [], types: (manifest?.types ?? []).map((t) => t.type) };
         },
-        "Pass .js bundle.",
+        "Pass .js.",
         "code",
       );
     }),
-    publish: w(
-      "Publish app.",
+    publish: cmd(
+      "write",
+      "Publish.",
       s.object({ name: s.text(64), ...META }),
       async (a) => {
         const code = srcOf(a.code, a.bytes);
@@ -181,30 +179,32 @@ export function pushCommands(ops: PushCommandOps) {
       },
       true,
     ),
-    release: w(
-      "Release update.",
+    release: cmd(
+      "write",
+      "Release.",
       s.object({ app: T128, notes: opt(1000), ...META }),
       (a) =>
         runTry(async () => {
-          const hit = find(a.app);
+          const hit = await find(a.app);
           const id = hit?.id ?? a.app.trim();
           const code = srcOf(a.code, a.bytes);
           await ops.release(id, { ...detailsOf(a, hit?.latest), notes: a.notes ?? "", ...(code !== undefined ? { code } : {}) });
           return { id, version: a.version.trim() };
-        }, "Run push.list."),
+        }, "push.list"),
       true,
     ),
-    unpublish: w(
-      "Withdraw app.",
+    unpublish: cmd(
+      "write",
+      "Withdraw.",
       s.object({ app: T128, withdraw: s.optional(s.boolean()) }),
       ({ app, withdraw = true }) =>
         runTry(
           async () => {
-            const id = find(app)?.id ?? app.trim();
+            const id = (await find(app))?.id ?? app.trim();
             await ops.withdraw(id, withdraw);
             return { id, withdrawn: withdraw };
           },
-          "Run push.list.",
+          "push.list",
           "app",
         ),
       true,

@@ -1,4 +1,4 @@
-import { type ActionErrorCode, type ActionOutcome, actionErrorOf, defineCommands, type Schema, s } from "@pol/app-kit";
+import { type ActionErrorCode, type ActionOutcome, actionErrorOf, defineCommands, refused, type Schema, s } from "@pol/app-kit";
 import {
   type Hall,
   type HallCity,
@@ -22,6 +22,7 @@ export type HallAddCityInput = {
 
 export interface HallCommandOps {
   snapshot(): Hall;
+  ready?(): Promise<void>;
   recover: HallModel["recover"];
   readSpace: HallModel["readSpace"];
   addCity(input: HallAddCityInput): Promise<void>;
@@ -85,18 +86,13 @@ const E = s.object({});
 const CA = s.object({ city: T });
 const IA = s.object({ id: T });
 
-const r = <A extends Record<string, unknown>, R>(doc: string, args: Schema<A>, run: (a: A) => Promise<ActionOutcome<R>>) => ({
-  doc,
-  effect: "read" as const,
-  args,
-  run,
-});
-const w = <A extends Record<string, unknown>, R>(
+const cmd = <E extends "read" | "write", A extends Record<string, unknown>, R>(
+  effect: E,
   doc: string,
   args: Schema<A>,
   run: (a: A) => Promise<ActionOutcome<R>>,
   confirm?: true,
-) => ({ doc, effect: "write" as const, args, run, ...(confirm ? { confirm } : {}) });
+) => ({ doc, effect, args, run, ...(confirm ? { confirm } : {}) });
 
 const joinBytes = (chunks: readonly Uint8Array[]): Uint8Array => {
   const out = new Uint8Array(chunks.reduce((n, c) => n + c.byteLength, 0));
@@ -142,16 +138,27 @@ export function hallCommands(ops: HallCommandOps) {
     const low = q.toLowerCase();
     return ops.snapshot().cities.find((c) => c.handle?.toLowerCase() === low || c.name.toLowerCase() === low)?.did ?? q;
   };
-  const onCity = <TRes>(city: string, fn: (did: string) => Promise<TRes>, step = "Run hall.cities.") =>
-    tryRun(() => fn(cityOf(city)), step, "city");
-  const onId = <TRes>(fn: () => Promise<TRes>) => tryRun(fn, "Check app ID.", "id");
+  const prep = async (): Promise<Hall> => {
+    await ops.ready?.();
+    return ops.snapshot();
+  };
+  const onCity = <TRes>(city: string, fn: (did: string) => Promise<TRes>, step = "hall.cities") =>
+    tryRun(
+      async () => {
+        await ops.ready?.();
+        return fn(cityOf(city));
+      },
+      step,
+      "city",
+    );
+  const onId = <TRes>(fn: () => Promise<TRes>) => tryRun(fn, "Check ID.", "id");
   return defineCommands<Args, Ret>({
-    cities: r("List cities.", E, async () => {
-      const { cities, syncCity } = ops.snapshot();
+    cities: cmd("read", "Cities.", E, async () => {
+      const { cities, syncCity } = await prep();
       return { ok: true, data: { cities, ...(syncCity !== undefined ? { syncCity } : {}) } };
     }),
-    current: r("Current city.", E, async () => {
-      const { city, host, syncCity, settled, data, files, space, services } = ops.snapshot();
+    current: cmd("read", "Current.", E, async () => {
+      const { city, host, syncCity, settled, data, files, space, services } = await prep();
       return {
         ok: true,
         data: {
@@ -166,57 +173,54 @@ export function hallCommands(ops: HallCommandOps) {
         },
       };
     }),
-    switch: w("Switch Sync.", s.object({ city: s.string(128) }), ({ city }) =>
+    switch: cmd("write", "Switch.", s.object({ city: s.string(128) }), ({ city }) =>
       onCity(city, (syncCity) => ops.setSyncCity(syncCity).then(() => ({ syncCity }))),
     ),
-    addCity: w(
-      "Add city.",
+    addCity: cmd(
+      "write",
+      "Add.",
       s.object({ did: T, name: s.optional(s.string(80)), handle: s.optional(s.string(128)), host: s.optional(s.string(256)) }),
       async (input) => {
         const did = input.did.trim();
-        if (!did.startsWith("did:")) {
-          return {
-            ok: false,
-            error: { code: "invalid", field: "did", retryable: false, messageKey: "Invalid city DID.", nextStep: "Pass a did: DID." },
-          };
-        }
-        return tryRun(() => ops.addCity({ ...input, did }).then(() => ({ did })), "Check city DID.", "did");
+        if (!did.startsWith("did:")) return refused("invalid", "Invalid DID.", "did", "Pass did:.");
+        return tryRun(() => ops.addCity({ ...input, did }).then(() => ({ did })), "Check DID.", "did");
       },
     ),
-    quiet: w("Mute city.", s.object({ city: T, on: B }), ({ city, on }) =>
+    quiet: cmd("write", "Mute.", s.object({ city: T, on: B }), ({ city, on }) =>
       onCity(city, (did) => ops.quiet(did, on).then(() => ({ city: did, quiet: on }))),
     ),
-    forgetCity: w("Forget city.", CA, ({ city }) => onCity(city, async (did) => ({ city: did, removed: await ops.forgetCity(did) }))),
-    leave: w("Leave city.", CA, ({ city }) => onCity(city, (did) => ops.leave(did).then(() => ({ city: did, left: true }))), true),
-    removeCity: w(
-      "Remove city.",
+    forgetCity: cmd("write", "Forget.", CA, ({ city }) => onCity(city, async (did) => ({ city: did, removed: await ops.forgetCity(did) }))),
+    leave: cmd("write", "Leave.", CA, ({ city }) => onCity(city, (did) => ops.leave(did).then(() => ({ city: did, left: true }))), true),
+    removeCity: cmd(
+      "write",
+      "Remove.",
       CA,
-      ({ city }) => onCity(city, async (did) => ({ city: did, removed: await ops.removeCity(did) }), "Switch Sync first."),
+      ({ city }) => onCity(city, async (did) => ({ city: did, removed: await ops.removeCity(did) }), "Switch Sync."),
       true,
     ),
-    exportCity: r("Export city.", CA, ({ city }) =>
+    exportCity: cmd("read", "Export.", CA, ({ city }) =>
       onCity(
         city,
         async (did) => {
           const car = joinBytes(await ops.exportCity(did));
           return { city: did, car, bytes: car.byteLength };
         },
-        "City must be closed.",
+        "Close first.",
       ),
     ),
-    recover: w("Recover data.", E, () => tryRun(() => ops.recover(), "Reconnect.")),
-    readSpace: w("Refresh quota.", E, () =>
+    recover: cmd("write", "Recover.", E, () => tryRun(() => ops.recover(), "Reconnect.")),
+    readSpace: cmd("write", "Quota.", E, () =>
       tryRun(async () => {
         await ops.readSpace();
         const { space } = ops.snapshot();
         return space ? { space } : {};
       }, "Reconnect."),
     ),
-    setAppEnabled: w("Toggle app.", s.object({ id: T, on: B }), ({ id, on }) =>
+    setAppEnabled: cmd("write", "Toggle.", s.object({ id: T, on: B }), ({ id, on }) =>
       onId(() => ops.setAppEnabled(id, on).then(() => ({ id, enabled: on }))),
     ),
-    updateApp: w("Update app.", IA, ({ id }) => onId(() => ops.updateApp(id).then(() => ({ id, updated: true })))),
-    uninstallApp: w("Uninstall app.", IA, ({ id }) => onId(() => ops.uninstallApp(id).then(() => ({ id, uninstalled: true }))), true),
+    updateApp: cmd("write", "Update.", IA, ({ id }) => onId(() => ops.updateApp(id).then(() => ({ id, updated: true })))),
+    uninstallApp: cmd("write", "Remove.", IA, ({ id }) => onId(() => ops.uninstallApp(id).then(() => ({ id, uninstalled: true }))), true),
   });
 }
 

@@ -1,4 +1,4 @@
-import { type ActionError, type ActionErrorCode, type ActionOutcome, actionErrorOf, defineCommands, type Schema, s } from "@pol/app-kit";
+import { type ActionErrorCode, type ActionOutcome, actionErrorOf, defineCommands, refused, type Schema, s } from "@pol/app-kit";
 import type { Booklet, HeldVisaInvite, Met, Took, VisaPage } from "./model.ts";
 
 interface PassportTaken {
@@ -18,15 +18,18 @@ export interface PassportLookup {
   readonly visas: readonly VisaOut[];
 }
 
+type CmdFail = string | { readonly code: ActionErrorCode; readonly message: string } | undefined;
+
 export interface PassportCommandOps {
   booklet(): Booklet;
   held(): HeldVisaInvite | null;
+  ready?(): Promise<void>;
   lookup(who: string, city?: string): PassportLookup | undefined;
   code(city?: string): Promise<string>;
   joinWith(code: string): Promise<PassportTaken | { readonly error: string }>;
-  claim(city: string, keepHandle?: boolean): Promise<string | undefined>;
-  settle(city: string, keepHandle: boolean): Promise<string | undefined>;
-  ask(city: string, invitation: string, note?: string): Promise<string | undefined>;
+  claim(city: string, keepHandle?: boolean): Promise<CmdFail>;
+  settle(city: string, keepHandle: boolean): Promise<CmdFail>;
+  ask(city: string, invitation: string, note?: string): Promise<CmdFail>;
   take(text: string): Promise<Took>;
   leave(city: string): Promise<void>;
   signedIn(): boolean;
@@ -65,28 +68,18 @@ const S128 = s.optional(s.string(128));
 const C128 = s.text(128);
 const T2K = s.text(2048);
 
-const r = <A extends Record<string, unknown>, R>(doc: string, args: Schema<A>, run: (a: A) => Promise<ActionOutcome<R>>) => ({
-  doc,
-  effect: "read" as const,
-  args,
-  run,
-});
-const w = <A extends Record<string, unknown>, R>(
+const cmd = <E extends "read" | "write", A extends Record<string, unknown>, R>(
+  effect: E,
   doc: string,
   args: Schema<A>,
   run: (a: A) => Promise<ActionOutcome<R>>,
   confirm?: true,
-) => ({ doc, effect: "write" as const, args, run, ...(confirm ? { confirm } : {}) });
+) => ({ doc, effect, args, run, ...(confirm ? { confirm } : {}) });
 
 const ser = ({ about: _a, hue: _h, busy: _b, error: _e, from, until, ...rest }: VisaPage): VisaOut => ({
   ...rest,
   ...(from !== undefined ? { from } : {}),
   ...(until !== undefined ? { until } : {}),
-});
-
-const bad = (code: ActionErrorCode, messageKey: string, nextStep: string, field?: string): Readonly<{ ok: false; error: ActionError }> => ({
-  ok: false,
-  error: { code, retryable: false, messageKey, nextStep, ...(field ? { field } : {}) },
 });
 
 const tryRun = async <T>(fn: () => Promise<ActionOutcome<T>>, nextStep: string, field?: string): Promise<ActionOutcome<T>> => {
@@ -106,21 +99,24 @@ export function passportCommands(ops: PassportCommandOps) {
     const low = q.replace(/^@/, "").toLowerCase();
     return ops.booklet().pages.find((p) => p.name.toLowerCase() === low || p.handle.toLowerCase() === low)?.city ?? q;
   };
-  const step = "Run passport.show.";
-  const noId = () => bad("forbidden", "No identity", "Unlock an identity.");
+  const step = "passport.show";
+  const noId = () => refused("forbidden", "No identity", undefined, "Sign in.");
   const onCity = <T>(
     city: string,
     errCode: ActionErrorCode,
-    fn: (c: string) => Promise<string | undefined>,
+    fn: (c: string) => Promise<CmdFail>,
     ok: (c: string) => T,
   ): Promise<ActionOutcome<T>> =>
     tryRun(async () => {
+      await ops.ready?.();
       const c = cityOf(city);
       const err = await fn(c);
-      return err ? bad(errCode, err, step) : { ok: true, data: ok(c) };
+      if (!err) return { ok: true, data: ok(c) };
+      return typeof err === "string" ? refused(errCode, err, undefined, step) : refused(err.code, err.message, undefined, step);
     }, step);
   return defineCommands<Args, Ret>({
-    show: r<Args["show"], Ret["show"]>("Show passport.", s.object({ who: S128, city: S128 }), async ({ who, city }) => {
+    show: cmd<"read", Args["show"], Ret["show"]>("read", "Show.", s.object({ who: S128, city: S128 }), async ({ who, city }) => {
+      await ops.ready?.();
       const book = ops.booklet();
       const cf = city ? cityOf(city) : undefined;
       const t = who?.trim();
@@ -128,7 +124,7 @@ export function passportCommands(ops: PassportCommandOps) {
         const hit = ops.lookup(t, cf);
         return hit
           ? { ok: true, data: { holder: { did: hit.did, name: hit.name }, visas: hit.visas } }
-          : bad("not_found", "Person not found.", "Pass DID or @handle.", "who");
+          : refused("not_found", "Not found.", "who", "Pass DID/@handle.");
       }
       const held = ops.held();
       return {
@@ -140,30 +136,35 @@ export function passportCommands(ops: PassportCommandOps) {
         },
       };
     }),
-    listVisas: r(
-      "List visas.",
+    listVisas: cmd(
+      "read",
+      "Visas.",
       s.object({ kind: s.optional(s.oneOf("resident", "past", "held", "waiting", "visit")) }),
       async ({ kind }) => {
+        await ops.ready?.();
         const list = ops.booklet().pages;
         return { ok: true, data: { visas: (kind ? list.filter((p) => p.kind === kind) : list).map(ser) } };
       },
     ),
-    code: r("Sign proof code.", s.object({ city: S128 }), ({ city }) =>
+    code: cmd("read", "Code.", s.object({ city: S128 }), ({ city }) =>
       ops.signedIn()
-        ? tryRun(async () => ({ ok: true, data: { code: await ops.code(city ? cityOf(city) : undefined) } }), "Unlock an identity.")
+        ? tryRun(async () => {
+            if (city) await ops.ready?.();
+            return { ok: true, data: { code: await ops.code(city ? cityOf(city) : undefined) } };
+          }, "Sign in.")
         : Promise.resolve(noId()),
     ),
-    joinWith: w("Hold invite.", s.object({ code: T2K }), ({ code }) =>
+    joinWith: cmd("write", "Hold.", s.object({ code: T2K }), ({ code }) =>
       tryRun(
         async () => {
           const r = await ops.joinWith(code);
-          return "error" in r ? bad("invalid", r.error, "Pass valid invite.", "code") : { ok: true, data: r };
+          return "error" in r ? refused("invalid", r.error, "code", "Pass invite.") : { ok: true, data: r };
         },
         "Check invite.",
         "code",
       ),
     ),
-    claimInvite: w("Claim invite.", s.object({ city: C128, keepHandle: s.optional(B) }), ({ city, keepHandle }) =>
+    claimInvite: cmd("write", "Claim.", s.object({ city: C128, keepHandle: s.optional(B) }), ({ city, keepHandle }) =>
       onCity(
         city,
         "conflict",
@@ -171,7 +172,7 @@ export function passportCommands(ops: PassportCommandOps) {
         (c) => ({ city: c, claimed: true }),
       ),
     ),
-    acceptReserved: w("Settle handle.", s.object({ city: C128, keepHandle: B }), ({ city, keepHandle }) =>
+    acceptReserved: cmd("write", "Settle.", s.object({ city: C128, keepHandle: B }), ({ city, keepHandle }) =>
       onCity(
         city,
         "conflict",
@@ -179,8 +180,9 @@ export function passportCommands(ops: PassportCommandOps) {
         (c) => ({ city: c, keepHandle }),
       ),
     ),
-    ask: w(
-      "Ask residency.",
+    ask: cmd(
+      "write",
+      "Ask.",
       s.object({ city: C128, invitation: s.optional(s.string(2048)), note: s.optional(s.string(200)) }),
       ({ city, invitation, note }) =>
         onCity(
@@ -190,11 +192,11 @@ export function passportCommands(ops: PassportCommandOps) {
           (c) => ({ city: c, asked: true }),
         ),
     ),
-    take: w("Handle code.", s.object({ text: T2K }), ({ text }) =>
+    take: cmd("write", "Take.", s.object({ text: T2K }), ({ text }) =>
       tryRun(
         async () => {
           const r = await ops.take(text);
-          if (r.kind === "no") return bad("invalid", r.why, "Pass valid code.", "text");
+          if (r.kind === "no") return refused("invalid", r.why, "text", "Pass code.");
           return {
             ok: true,
             data:
@@ -205,16 +207,18 @@ export function passportCommands(ops: PassportCommandOps) {
                   : { kind: "met", met: r.met },
           };
         },
-        "Pass valid code.",
+        "Pass code.",
         "text",
       ),
     ),
-    leave: w(
-      "Leave city.",
+    leave: cmd(
+      "write",
+      "Leave.",
       s.object({ city: C128 }),
       ({ city }) =>
         ops.signedIn()
           ? tryRun(async () => {
+              await ops.ready?.();
               const c = cityOf(city);
               await ops.leave(c);
               return { ok: true, data: { city: c, left: true } };

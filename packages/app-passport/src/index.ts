@@ -298,6 +298,8 @@ export function apply(ctx: Context, config: Config): void {
   const refreshFallback = async (): Promise<void> => {
     if (projSlice) {
       await projSlice.settled();
+      fallbackFoldCell.set(projSlice.getSnapshot());
+      fallbackStatusCell.set(projSlice.status.getSnapshot());
       return;
     }
     let state = unit.init();
@@ -1029,9 +1031,15 @@ export function apply(ctx: Context, config: Config): void {
     return visas.length > 0 || name ? { did, name, visas } : undefined;
   };
 
+  const ready = async (): Promise<void> => {
+    wake();
+    await ensureReady();
+  };
+
   const commands = passportCommands({
     booklet: () => booklet.getSnapshot(),
     held: () => heldSource.getSnapshot(),
+    ready,
     lookup: lookupPerson,
     code,
     joinWith: async (input) => {
@@ -1040,8 +1048,16 @@ export function apply(ctx: Context, config: Config): void {
       const reserved = heldInvite(taken.city)?.reserved?.name;
       return reserved ? { ...taken, reserved } : taken;
     },
-    claim: (city, keep) => errOf(city, claimAction(city, keep)),
-    settle: (city, keep) => errOf(city, settleAction(city, keep)),
+    claim: async (city, keep) => {
+      await ready();
+      if (!held.has(city)) return { code: "not_found", message: "No held invite." };
+      return errOf(city, claimAction(city, keep));
+    },
+    settle: async (city, keep) => {
+      await ready();
+      if (!assignedTo(city, me(), activeFoldSource.getSnapshot())) return { code: "not_found", message: "No reserved seat." };
+      return errOf(city, settleAction(city, keep));
+    },
     ask: (city, invitation, note) => errOf(city, askAction(city, invitation, note)),
     take: takeAction,
     leave,

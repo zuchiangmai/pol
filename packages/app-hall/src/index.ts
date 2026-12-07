@@ -318,11 +318,13 @@ export function apply(ctx: Context): void {
   const readSpace = async (): Promise<void> => {
     spaceAsked = true;
     let space: HallSpace | undefined;
-    try {
-      const mine = await ctx.get("garden")?.mine();
-      space = mine ? { used: mine.used, quota: mine.quota } : undefined;
-    } catch {
-      space = undefined;
+    if (ctx.get("link")?.state !== "down") {
+      try {
+        const mine = await ctx.get("garden")?.mine();
+        space = mine ? { used: mine.used, quota: mine.quota } : undefined;
+      } catch {
+        space = undefined;
+      }
     }
     if (!sameData(spaceCell.getSnapshot(), space)) spaceCell.set(space);
   };
@@ -447,6 +449,13 @@ export function apply(ctx: Context): void {
     refreshEnv();
   };
 
+  const ready = async (): Promise<void> => {
+    if (!woken) {
+      woken = true;
+      follow?.();
+    }
+    await reload();
+  };
   const ops = {
     recover,
     readSpace,
@@ -462,7 +471,7 @@ export function apply(ctx: Context): void {
   };
   const model: HallModel = {
     sources: { hall: shown },
-    commands: hallCommands({ snapshot: () => hall.getSnapshot(), addCity, ...ops }),
+    commands: hallCommands({ snapshot: () => hall.getSnapshot(), ready, addCity, ...ops }),
     ...ops,
   };
 

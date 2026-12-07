@@ -420,7 +420,7 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
   const ops = { inspect: inspectAction, publish: publishAction, release: releaseAction, withdraw: withdrawAction };
   const model: PushModel = {
     sources: { push: source },
-    commands: pushCommands({ snapshot: () => derived.getSnapshot(), ...ops }),
+    commands: pushCommands({ snapshot: () => derived.getSnapshot(), ready: fresh, ...ops }),
     ...ops,
   };
   return { model, app };
