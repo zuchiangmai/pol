@@ -50,6 +50,8 @@ const sourceLabel = (s: string): string => {
       return t("Lab report photo");
     case "whoop":
       return "WHOOP";
+    case "oura":
+      return "Oura";
     case "apple_health":
       return t("Apple Health");
     case "room":

@@ -437,9 +437,10 @@ test("更多 lists every way in with how far each has come; 身份码 says how t
   expect(more.textContent).toContain("数据来源");
   expect(more.textContent).not.toContain("Health Connect");
   const rows = [...(more.querySelector('[aria-labelledby="h-more-src"]')?.querySelectorAll(".h-rowbtn") ?? [])];
-  expect(rows.map((r) => r.querySelector(".h-rowbtn-l")?.textContent)).toEqual(["管理数据", "WHOOP", "Apple 健康", "检测室"]);
+  expect(rows.map((r) => r.querySelector(".h-rowbtn-l")?.textContent)).toEqual(["管理数据", "WHOOP", "Oura", "Apple 健康", "检测室"]);
   expect(rows[1]?.textContent).toContain("未连接");
-  expect(rows[2]?.textContent).toContain("未导入");
+  expect(rows[2]?.textContent).toContain("未连接");
+  expect(rows[3]?.textContent).toContain("未导入");
 
   const id = mount(<App deps={deps} sub="id" />);
   await settle(8);

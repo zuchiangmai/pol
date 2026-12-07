@@ -7,6 +7,7 @@ import { BackupAsk } from "./backup-ask.tsx";
 import type { BikeRide } from "./bike-model.ts";
 import { BikeReport } from "./bike-report.tsx";
 import { Chat } from "./chat.tsx";
+import { CloudReturn, cloudAbandoned, cloudOf } from "./cloud.tsx";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { Live } from "./face.ts";
@@ -195,6 +196,12 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     if (msg) shell.toast(msg.text, msg.bad);
     shell.go("health/more");
   }, [deps, shell]);
+  const cloud = cloudOf(deps, sub);
+  const leaveCloud = useCallback(() => {
+    const msg = cloud ? cloudAbandoned(cloud.name, deps.takeQuery()) : null;
+    if (msg) shell.toast(msg.text, msg.bad);
+    shell.go("health/more");
+  }, [cloud, deps, shell]);
   const nameOf = useCallback((id: string) => id.slice(0, 8), []);
   const bikeSeries = useCallback((r: BikeRide) => deps.db.rpc.bikeSeries({ source_id: r.source_id, start_ms: r.start_ms }), [deps]);
   const device = deviceOf(sub);
@@ -209,19 +216,21 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     });
   }, [ready, onSecaPage, deps, refresh, shell]);
   const onWhoopPage = sub === "whoop";
+  const onCloudPage = cloud !== null;
   useEffect(() => {
-    if (!ready || onWhoopPage) return;
+    if (!ready || onWhoopPage || onCloudPage) return;
     let live = true;
-    void deps.whoop
-      .sync()
-      .then((r) => {
-        if (live && r.ok && "written" in r && r.written) refresh();
-      })
-      .catch(() => {});
+    for (const link of [deps.whoop, deps.oura])
+      void link
+        .sync()
+        .then((r) => {
+          if (live && r.ok && "written" in r && r.written) refresh();
+        })
+        .catch(() => {});
     return () => {
       live = false;
     };
-  }, [ready, onWhoopPage, deps, refresh]);
+  }, [ready, onWhoopPage, onCloudPage, deps, refresh]);
   const whoopDone = useCallback(
     (msg: { bad: boolean; text: string } | null, here: boolean) => {
       if (msg) shell.toast(msg.text, msg.bad);
@@ -240,6 +249,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     sub === "more" ||
     sub === "seca" ||
     sub === "whoop" ||
+    onCloudPage ||
     sub === "share" ||
     sub === "profile" ||
     sub === "sources" ||
@@ -272,7 +282,9 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           trying={trying}
           detail={dbDetail}
           onClear={clearDamaged}
-          {...(at ? { title: at === "chat" ? t("Health Assistant") : t("More") } : { back: onWhoopPage ? leaveWhoop : up })}
+          {...(at
+            ? { title: at === "chat" ? t("Health Assistant") : t("More") }
+            : { back: onWhoopPage ? leaveWhoop : onCloudPage ? leaveCloud : up })}
         />
       );
   } else if ((device || secaDevice) && !ready)
@@ -283,6 +295,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
       </div>
     );
   else if (onWhoopPage) page = <WhoopReturn deps={deps} ready={ready} done={whoopDone} back={toMore} />;
+  else if (cloud) page = <CloudReturn key={sub} deps={deps} cloud={cloud} ready={ready} done={whoopDone} back={toMore} />;
   else if (sub === "id") page = <Identity deps={deps} onShown={boost} back={up} />;
   else if (sub === "link") page = <LinkHub deps={deps} back={toMore} />;
   else if (sub === "link/join") page = <LinkJoin deps={deps} back={toLink} />;

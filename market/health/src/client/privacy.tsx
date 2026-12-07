@@ -84,7 +84,7 @@ export function Privacy({ back }: { back: () => void }) {
           "When you test on VALD ForceDecks, VALD’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test, the screen shows a name made of the time the profile was created and 4 random characters, like 20261124200002 K7Q2.",
         ),
         t(
-          "After you connect WHOOP, synced data passes through the server and isn’t kept. On a phone, after you sign in, a page on this site takes you back to the app.",
+          "After you connect WHOOP or Oura, synced data passes through the server and isn’t kept. On a phone, after you sign in, a page on this site takes you back to the app.",
         ),
         t("The Android app asks GitHub for the latest version only when you tap Check for Updates, and sends nothing about you."),
         t("Apart from the anonymous usage count below, nothing else is sent."),

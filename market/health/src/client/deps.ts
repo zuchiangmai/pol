@@ -16,8 +16,10 @@ import { createAccount, type HealthAccount, partitioned } from "./lib/account.ts
 import { sharedLimit } from "./lib/ai/shared-limit.ts";
 import { boxOf } from "./lib/box.ts";
 import { writeClip } from "./lib/clip.ts";
+import { createLink, type Link } from "./lib/health/cloud/link.ts";
 import { createInbox, type Inbox } from "./lib/health/inbox.ts";
 import type { HealthOs } from "./lib/health/os.ts";
+import { OURA } from "./lib/health/oura/provider.ts";
 import type { Net } from "./lib/health/proto/request.ts";
 import type { KeyStore } from "./lib/health/store/keys.ts";
 import { browserRtc, relayOf, runLan } from "./lib/health/sync/browser.ts";
@@ -77,6 +79,8 @@ export interface Deps {
   ai: AiService;
   whoop: Whoop;
   whoopRedirect: string;
+  oura: Link;
+  ouraRedirect: string;
   takeQuery(): URLSearchParams;
   leave(url: string): void;
   copy(text: string): Promise<boolean>;
@@ -157,6 +161,16 @@ export function createDeps(
     net: backend,
     importRows: (userId, rows) => db.rpc.importWhoop({ userId, rows }),
     redirect: whoopRedirect,
+    now: () => Date.now(),
+    tz: () => -new Date().getTimezoneOffset(),
+  });
+  const ouraRedirect = publicUrl("/health/oura");
+  const oura = createLink(OURA, {
+    scratch,
+    box,
+    net: backend,
+    importRows: (userId, rows) => db.rpc.importLink({ connector: "oura", userId, rows }),
+    redirect: ouraRedirect,
     now: () => Date.now(),
     tz: () => -new Date().getTimezoneOffset(),
   });
@@ -334,6 +348,8 @@ export function createDeps(
     ai: createAiService({ client: createAiClient(), scratch: own, db: db.rpc, now: () => Date.now(), shared: sharedLimit }),
     whoop: { ...whoop, disconnect: () => sync.stopWhoop() },
     whoopRedirect,
+    oura,
+    ouraRedirect,
     profile,
     sync,
     lan,

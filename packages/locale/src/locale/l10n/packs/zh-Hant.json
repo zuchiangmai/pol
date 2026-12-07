@@ -4281,7 +4281,21 @@
   "1dnr9cbmn6s": "去備份",
   "1nxdaj6v186": "建議備份數據",
   "1auiodk2q4t": "你已經 {days, number} 天沒有備份了，期間新增了 {n, number} 次記錄。數據僅存儲於當前瀏覽器中，建議現在備份。",
-  "1vqnv9dfwbv": "你還沒有進行過備份，目前已有 {n, number} 次記錄。數據會因為瀏覽器清空緩存而丟失，建議現在備份。"
+  "1vqnv9dfwbv": "你還沒有進行過備份，目前已有 {n, number} 次記錄。數據會因為瀏覽器清空緩存而丟失，建議現在備份。",
+  "1qt9k0tt3y4": "連接 WHOOP 或 Oura 後，同步的數據經服務器轉發，不會保存。在手機上連接時，登錄完會經本站的一個頁面回到 App。",
+  "2418gf5ea0l": "{name} 請求過於頻繁，請稍後再試",
+  "0vrbxiphe88": "{name} 授權已失效，請重新連接",
+  "0p5shiqtj1t": "已取消 {name} 授權",
+  "1wsrabwfbwo": "{name} 拒絕讀取你的數據，請確認你的 {name} 會員仍然有效",
+  "0b48z4vzwoh": "尚未連接 {name}",
+  "23o7hw2o7gj": "{name} 返回異常，請稍後再試",
+  "0xhium4oxxn": "{name} 已同步 {n, number} 條",
+  "0qcbknectzv": "連接 {name}",
+  "1cv5qsila9k": "使用你自己的 {name} 開發者應用連接，只需設置一次",
+  "22c8ogf6hvb": "在 {name} 開發者後臺新建應用",
+  "155it9k570x": "打開 {name} 開發者後臺",
+  "1b80ycgaw2v": "已連接 {name}",
+  "0eh20ad6prw": "正在連接 {name}…"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",
