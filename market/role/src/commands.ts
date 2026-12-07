@@ -429,6 +429,7 @@ export function roleCommands(ops: RoleCommandOps) {
         slug: s.string(),
       }),
       errs: {
+        not_found: "Badge not found.",
         forbidden: "Only city coordinators or curators can delete badge definitions.",
       },
       async run({ slug }): Promise<ActionOutcome<RemoveBadgeOutput>> {
@@ -540,6 +541,7 @@ export function roleCommands(ops: RoleCommandOps) {
         slug: s.string(),
       }),
       errs: {
+        not_found: "Cohort not found.",
         forbidden: "Only city coordinators or curators can delete cohorts.",
       },
       async run({ slug }): Promise<ActionOutcome<RemoveCohortOutput>> {

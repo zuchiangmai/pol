@@ -5,6 +5,7 @@ import {
   dayBounds,
   deriveKept,
   domainCalendarOf,
+  domainCalendarReady,
   type Item,
   keepFields,
   localReady,
@@ -377,8 +378,15 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
     return { id: `${me}~${key}`, key, until };
   };
 
+  const readyLocal = async (): Promise<void> => {
+    await Promise.all([
+      localReady(slice),
+      sharedCalendar !== undefined ? domainCalendarReady(sharedCalendar) : held ? localReady(held) : Promise.resolve(),
+    ]);
+  };
+
   const revokeGrant = async (id: string): Promise<boolean> => {
-    await localReady(slice);
+    await readyLocal();
     desk.getSnapshot();
     const found = entries.get(id);
     if (found === undefined) return false;
@@ -392,7 +400,7 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
 
   const commands = zutalkCommands({
     async readDesk(): Promise<ZutalkDesk> {
-      await localReady(slice);
+      await readyLocal();
       return desk.getSnapshot();
     },
     issueGrant,

@@ -131,6 +131,7 @@ export function cardOf(ctx: CardCtx): CardModel {
 
     const existing = await Cards.list(ctx.store, { to: view.did, by: me, key: "card" });
     const had = existing.find((c) => c.by === me && c.key === "card")?.body;
+    await localReady(slice);
     const myHandle = cards.getSnapshot().people[me]?.handle ?? "";
     const cleanName = input.name.trim().replace(/\s+/g, " ").slice(0, MAX_NAME);
     const name = cleanName || myHandle || had?.name?.trim() || me.slice(-6);

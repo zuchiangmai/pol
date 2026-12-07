@@ -140,8 +140,9 @@ export function roleOf(ctx: RoleCtx): RoleModel {
     const me = view.me ?? "";
     if (!canManageSpaces(view, me)) throw refusal("Only city coordinators or curators can delete badge definitions.");
     const clean = slug.trim();
+    await localReady(slice);
     const existing = board.getSnapshot().cohorts?.badges.find((b) => b.slug === clean);
-    if (!existing) return;
+    if (!existing) throw refusal("Badge not found.");
     await BadgeDefs.put(ctx.store, {
       to: view.did,
       key: clean,
@@ -152,6 +153,7 @@ export function roleOf(ctx: RoleCtx): RoleModel {
   const grantBadge = async (input: GrantRoleBadgeInput): Promise<void> => {
     const view = requireActiveCity();
     const me = view.me ?? "";
+    await localReady(slice);
     const snap = board.getSnapshot();
     const badge = snap.cohorts?.badges.find((b) => b.slug === input.badge.trim());
     if (!badge || !snap.cohorts) throw refusal("Badge not found.");
@@ -175,6 +177,7 @@ export function roleOf(ctx: RoleCtx): RoleModel {
   const revokeBadge = async (badgeSlug: string, subject: string): Promise<void> => {
     const view = requireActiveCity();
     const me = view.me ?? "";
+    await localReady(slice);
     const snap = board.getSnapshot();
     const badge = snap.cohorts?.badges.find((b) => b.slug === badgeSlug.trim());
     if (!badge || !snap.cohorts) throw refusal("Badge not found.");
@@ -217,8 +220,9 @@ export function roleOf(ctx: RoleCtx): RoleModel {
     const me = view.me ?? "";
     if (!canManageSpaces(view, me)) throw refusal("Only city coordinators or curators can delete cohorts.");
     const clean = slug.trim();
+    await localReady(slice);
     const existing = board.getSnapshot().cohorts?.cohortList?.find((c) => c.slug === clean);
-    if (!existing) return;
+    if (!existing) throw refusal("Cohort not found.");
     await CohortDefs.put(ctx.store, {
       to: view.did,
       key: clean,

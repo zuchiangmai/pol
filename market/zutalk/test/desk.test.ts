@@ -442,3 +442,30 @@ test("zutalk.commands supports status, grants, accounts, grant by hours/cents, a
 
   device.dispose();
 });
+
+test("cold-start zutalk.revoke settles local projections before removing a seeded grant", async () => {
+  const device = start(zutalk, {
+    me: "did:zu:ada",
+    roles: ["coordinator"],
+    residents: ["did:zu:ada", "did:zu:bob"],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  device.seed("did:zu:ada", {
+    type: "talk/grant",
+    key: "g-cold",
+    to: "did:zu:city",
+    at: NOW - 10_000,
+    body: { to: "did:zu:bob", cents: 500, until: NOW + 10 * DAY },
+  });
+  const model = device.model<ZutalkModel>("zutalk");
+  expect(model.sources.desk.getSnapshot().loaded).toBe(false);
+
+  const revoked = await model.commands.revoke.run({ id: "did:zu:ada~g-cold" });
+  expect(revoked.ok).toBe(true);
+  if (!revoked.ok) throw new Error("expected cold-start zutalk.revoke ok");
+  expect(revoked.data.removed).toBe(true);
+  expect(device.records("talk/grant")).toHaveLength(0);
+  device.dispose();
+});

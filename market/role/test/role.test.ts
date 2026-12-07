@@ -200,3 +200,144 @@ test("unauthorized non-officer cannot define badges or cohorts and forged record
   expect(bobModel.sources.board.getSnapshot().cohorts?.badges.length).toBe(0);
   bobDev.dispose();
 });
+
+test("cold-start removeBadge, removeCohort, grantBadge, and revokeBadge fold local records before mutating and report not_found when absent", async () => {
+  const coldBadge = start(roleApp, {
+    me: COORD,
+    city: CITY,
+    roles: ["coordinator"],
+    residents: [COORD, ALICE],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  coldBadge.seed(COORD, {
+    type: "id/badge",
+    key: "audio-cert",
+    to: CITY,
+    at: NOW - 3_000,
+    body: { title: "Audio Cert" },
+  });
+  const badgeModel = coldBadge.model<RoleModel>("role");
+  expect(badgeModel.sources.board.getSnapshot().loaded).toBe(false);
+  expect(badgeModel.sources.board.getSnapshot().cohorts).toBeNull();
+
+  const removedBadge = await badgeModel.commands.removeBadge.run({ slug: "audio-cert" });
+  expect(removedBadge).toEqual({ ok: true, data: { removed: true, slug: "audio-cert" } });
+  const badgeTombstone = coldBadge.records("id/badge").find((r) => r.header.key === "audio-cert");
+  expect(badgeTombstone?.body).toMatchObject({ title: "Audio Cert", off: true });
+
+  const afterBadge = await badgeModel.commands.list.run({});
+  expect(afterBadge.ok).toBe(true);
+  if (!afterBadge.ok) throw new Error("expected role.list ok");
+  expect(afterBadge.data.badges).toEqual([]);
+
+  const missingBadge = await badgeModel.commands.removeBadge.run({ slug: "missing-badge" });
+  expect(missingBadge.ok).toBe(false);
+  if (missingBadge.ok) throw new Error("expected role.removeBadge not_found");
+  expect(missingBadge.error.code).toBe("not_found");
+  expect(missingBadge.error.retryable).toBe(false);
+  expect(missingBadge.error.messageKey).toBe("Badge not found.");
+  expect(missingBadge.error.nextStep).toBeTruthy();
+  expect(coldBadge.records("id/badge").some((r) => r.header.key === "missing-badge")).toBe(false);
+  coldBadge.dispose();
+
+  const coldCohort = start(roleApp, {
+    me: COORD,
+    city: CITY,
+    roles: ["coordinator"],
+    residents: [COORD, ALICE],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  coldCohort.seed(COORD, {
+    type: "id/cohort",
+    key: "podcasters",
+    to: CITY,
+    at: NOW - 2_000,
+    body: { title: "Podcasters", expr: { op: "atom", id: "city:resident" } },
+  });
+  const cohortModel = coldCohort.model<RoleModel>("role");
+  expect(cohortModel.sources.board.getSnapshot().loaded).toBe(false);
+  expect(cohortModel.sources.board.getSnapshot().cohorts).toBeNull();
+
+  const removedCohort = await cohortModel.commands.removeCohort.run({ slug: "podcasters" });
+  expect(removedCohort).toEqual({ ok: true, data: { removed: true, slug: "podcasters" } });
+  const cohortTombstone = coldCohort.records("id/cohort").find((r) => r.header.key === "podcasters");
+  expect(cohortTombstone?.body).toMatchObject({ title: "Podcasters", off: true });
+
+  const afterCohort = await cohortModel.commands.list.run({});
+  expect(afterCohort.ok).toBe(true);
+  if (!afterCohort.ok) throw new Error("expected role.list ok");
+  expect(afterCohort.data.cohorts).toEqual([]);
+
+  const missingCohort = await cohortModel.commands.removeCohort.run({ slug: "missing-cohort" });
+  expect(missingCohort.ok).toBe(false);
+  if (missingCohort.ok) throw new Error("expected role.removeCohort not_found");
+  expect(missingCohort.error.code).toBe("not_found");
+  expect(missingCohort.error.retryable).toBe(false);
+  expect(missingCohort.error.messageKey).toBe("Cohort not found.");
+  expect(missingCohort.error.nextStep).toBeTruthy();
+  expect(coldCohort.records("id/cohort").some((r) => r.header.key === "missing-cohort")).toBe(false);
+  coldCohort.dispose();
+
+  const coldGrant = start(roleApp, {
+    me: COORD,
+    city: CITY,
+    roles: ["coordinator"],
+    residents: [COORD, ALICE],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  coldGrant.seed(COORD, {
+    type: "id/badge",
+    key: "audio-cert",
+    to: CITY,
+    at: NOW - 3_000,
+    body: { title: "Audio Cert" },
+  });
+  const grantModel = coldGrant.model<RoleModel>("role");
+  expect(grantModel.sources.board.getSnapshot().loaded).toBe(false);
+  await grantModel.grantBadge({ badge: "audio-cert", subject: ALICE });
+  expect(coldGrant.records("id/grant").find((r) => r.header.key === `audio-cert~${ALICE}`)?.body).toMatchObject({
+    badge: "audio-cert",
+    subject: ALICE,
+    active: true,
+  });
+  coldGrant.dispose();
+
+  const coldRevoke = start(roleApp, {
+    me: COORD,
+    city: CITY,
+    roles: ["coordinator"],
+    residents: [COORD, ALICE],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  coldRevoke.seed(COORD, {
+    type: "id/badge",
+    key: "audio-cert",
+    to: CITY,
+    at: NOW - 3_000,
+    body: { title: "Audio Cert" },
+  });
+  coldRevoke.seed(COORD, {
+    type: "id/grant",
+    key: `audio-cert~${ALICE}`,
+    to: CITY,
+    at: NOW - 2_000,
+    body: { badge: "audio-cert", subject: ALICE, active: true },
+  });
+  const revokeModel = coldRevoke.model<RoleModel>("role");
+  expect(revokeModel.sources.board.getSnapshot().loaded).toBe(false);
+  await revokeModel.revokeBadge("audio-cert", ALICE);
+  expect(coldRevoke.records("id/grant").find((r) => r.header.key === `audio-cert~${ALICE}`)?.body).toMatchObject({
+    badge: "audio-cert",
+    subject: ALICE,
+    active: false,
+  });
+  coldRevoke.dispose();
+});

@@ -125,3 +125,25 @@ test("card model is ready offline while host hangs, derives roles and contacts, 
   device.dispose();
   expect(device.activeUnits()).toBe(0);
 });
+
+test("cold-start saveCard resolves seeded garden handle before writing fallback name", async () => {
+  const device = start(app, {
+    me: ADA,
+    city: CITY,
+    roles: ["coordinator"],
+    residents: [ADA],
+    offline: true,
+    hangHost: true,
+  });
+  device.seed(ADA, { type: "garden/name", key: "ada", to: CITY, body: {} });
+  const handed = device.allShown().find((s) => s.view === "card");
+  expect(handed).toBeDefined();
+  const model = handed?.api as CardModel;
+
+  await model.saveCard({ name: "", bio: "Cold bio", contacts: [] });
+  expect(device.records("site/card").find((r) => r.header.key === "card")?.body).toMatchObject({
+    name: "ada",
+    bio: "Cold bio",
+  });
+  device.dispose();
+});
