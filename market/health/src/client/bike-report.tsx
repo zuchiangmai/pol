@@ -100,7 +100,7 @@ export function BikeReport({
     <div className="h-page h-seca h-bike">
       <TopBar
         title={t("Power Bike")}
-        sub={cur ? when(cur.start_ms) : undefined}
+        sub={cur ? `KICKR BIKE SHIFT · ${when(cur.start_ms)}` : undefined}
         back="page"
         onBack={back}
         right={
@@ -167,7 +167,7 @@ export function BikeReportRow({ ride, go }: { ride: BikeRide; go: (path: string)
       <span className="h-report-t">
         <b>{t("Rides")}</b>
         <small>
-          {fmt.date(ride.start_ms, "short")} · {clockOf(ride.end_ms - ride.start_ms)}
+          KICKR BIKE SHIFT · {fmt.date(ride.start_ms, "short")} · {clockOf(ride.end_ms - ride.start_ms)}
         </small>
       </span>
       <span className="h-report-v">
