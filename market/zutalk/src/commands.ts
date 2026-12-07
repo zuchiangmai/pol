@@ -1,11 +1,14 @@
 import {
-  type ActionErrorCode,
   type ActionOutcome,
-  actionErrorOf,
+  type CommandData,
+  type CommandDefinition,
   defineCommands,
   recordCodeMap,
+  refused,
   resolvePersonSlug,
   resolveRecordSlug,
+  runCommand,
+  type Schema,
   s,
   shortCodeOfId,
 } from "@pol/app-kit";
@@ -24,98 +27,10 @@ import {
   MIN_GRANT_HOURS,
   microsToHours,
   type ZutalkAccountRow,
-  type ZutalkCity,
   type ZutalkDesk,
   type ZutalkGrant,
-  type ZutalkLiveQuota,
-  type ZutalkMine,
-  type ZutalkOverview,
 } from "./model.ts";
 import { isGrantDid } from "./units.ts";
-
-export interface ZutalkGrantItem {
-  readonly id: string;
-  readonly code: string;
-  readonly cid?: string;
-  readonly by: string;
-  readonly to: string;
-  readonly toResident: boolean;
-  readonly at: number;
-  readonly cents: number;
-  readonly hours: number;
-  readonly until: number;
-  readonly active: boolean;
-  readonly pending: boolean;
-  readonly mineToRevoke: boolean;
-}
-
-export interface ZutalkStatusOutput {
-  readonly city?: ZutalkCity;
-  readonly me: string;
-  readonly resident: boolean;
-  readonly can: boolean;
-  readonly served: boolean;
-  readonly activeCents: number;
-  readonly activeRecipients: number;
-  readonly leftMicros: number;
-  readonly estimatedHours: number;
-  readonly mine: ZutalkMine;
-  readonly liveQuota?: ZutalkLiveQuota;
-  readonly overview?: ZutalkOverview;
-}
-
-export interface ZutalkGrantsOutput {
-  readonly grants: readonly ZutalkGrantItem[];
-}
-
-export interface ZutalkAccountSummary {
-  readonly did: string;
-  readonly resident: boolean;
-  readonly coordinator: boolean;
-  readonly liveSeconds: number;
-  readonly liveMicros: number;
-  readonly asyncSeconds: number;
-  readonly asyncMicros: number;
-  readonly aiCalls: number;
-  readonly openLanes: number;
-  readonly lastUsedAt: number;
-  readonly monthlyLimitMicros: number;
-  readonly monthlyUsedMicros: number;
-  readonly monthlyLeftMicros: number;
-  readonly grantTotalMicros: number;
-  readonly grantUsedMicros: number;
-  readonly grantLeftMicros: number;
-  readonly totalLeftMicros: number;
-  readonly grantCount: number;
-}
-
-export interface ZutalkAccountsOutput {
-  readonly accounts: readonly ZutalkAccountSummary[];
-}
-
-export interface GrantZutalkOutput {
-  readonly id: string;
-  readonly code: string;
-  readonly key: string;
-  readonly to: string;
-  readonly cents: number;
-  readonly hours: number;
-  readonly days: number;
-  readonly until: number;
-}
-
-export interface RevokeZutalkOutput {
-  readonly removed: boolean;
-  readonly id: string;
-  readonly code: string;
-}
-
-export interface RefreshZutalkOutput {
-  readonly refreshed: boolean;
-  readonly served: boolean;
-  readonly hasLiveQuota: boolean;
-  readonly hasOverview: boolean;
-}
 
 export interface ZutalkCommandOps {
   readDesk(): Promise<ZutalkDesk>;
@@ -172,44 +87,12 @@ const accountSchema = s.object({
   grantCount: s.int(),
 });
 
-interface ZutalkCommandArgs {
-  readonly status: Readonly<Record<string, never>>;
-  readonly grants: {
-    readonly to?: string;
-    readonly activeOnly?: boolean;
-    readonly limit?: number;
-  };
-  readonly accounts: {
-    readonly filter?: AccountFilter;
-    readonly limit?: number;
-  };
-  readonly grant: {
-    readonly to: string;
-    readonly cents?: number;
-    readonly hours?: number;
-    readonly days?: number;
-  };
-  readonly revoke: {
-    readonly id: string;
-  };
-  readonly refresh: Readonly<Record<string, never>>;
-}
-
-interface ZutalkCommandRet {
-  readonly status: ZutalkStatusOutput;
-  readonly grants: ZutalkGrantsOutput;
-  readonly accounts: ZutalkAccountsOutput;
-  readonly grant: GrantZutalkOutput;
-  readonly revoke: RevokeZutalkOutput;
-  readonly refresh: RefreshZutalkOutput;
-}
-
 function keyOfGrant(grant: ZutalkGrant): string {
   const prefix = `${grant.by}~`;
   return grant.id.startsWith(prefix) ? grant.id.slice(prefix.length) : grant.id;
 }
 
-function serializeGrant(grant: ZutalkGrant, codes: ReadonlyMap<string, string>, rateMicros: number): ZutalkGrantItem {
+function serializeGrant(grant: ZutalkGrant, codes: ReadonlyMap<string, string>, rateMicros: number) {
   return {
     id: grant.id,
     code: codes.get(grant.id) ?? shortCodeOfId(grant.id, codes),
@@ -227,7 +110,7 @@ function serializeGrant(grant: ZutalkGrant, codes: ReadonlyMap<string, string>, 
   };
 }
 
-function serializeAccount(row: ZutalkAccountRow): ZutalkAccountSummary {
+function serializeAccount(row: ZutalkAccountRow) {
   return {
     did: row.did,
     resident: row.resident,
@@ -265,29 +148,29 @@ function resolveGrantTarget(target: string, grants: readonly ZutalkGrant[], code
   return grants.find((g) => keyOfGrant(g) === trimmed || g.cid === trimmed);
 }
 
-function fail(
-  err: unknown,
-  nextStep: string,
-  overrides?: { readonly code?: ActionErrorCode; readonly field?: string },
-): ActionOutcome<never> {
-  const base = actionErrorOf(err);
-  const inferred: ActionErrorCode | undefined =
-    overrides?.code ??
-    (base.messageKey.includes("Only coordinators") || base.messageKey.includes("Only the coordinator") ? "forbidden" : undefined);
-  return {
-    ok: false,
-    error: {
-      ...base,
-      ...(inferred !== undefined ? { code: inferred } : {}),
-      ...(overrides?.field !== undefined ? { field: overrides.field } : {}),
-      nextStep: base.nextStep ?? nextStep,
-    },
-  };
+async function runCoordinatorOp<T>(fn: () => Promise<T>, nextStep: string) {
+  const res = await runCommand(fn, nextStep);
+  if (res.ok) return res;
+  const forbidden = res.error.messageKey.includes("Only coordinators") || res.error.messageKey.includes("Only the coordinator");
+  return forbidden ? { ok: false as const, error: { ...res.error, code: "forbidden" as const } } : res;
 }
 
+function cmd<Args = Readonly<Record<never, never>>, Ret = unknown>(
+  def: Omit<CommandDefinition<Args, Ret>, "run"> & { readonly run: (args: NoInfer<Args>) => Promise<ActionOutcome<Ret>> },
+) {
+  return def;
+}
+
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> | undefined } ? A : Readonly<Record<never, never>>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...args: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
+
 export function zutalkCommands(ops: ZutalkCommandOps) {
-  return defineCommands<ZutalkCommandArgs, ZutalkCommandRet>({
-    status: {
+  const defs = {
+    status: cmd({
       doc: "Show the current user's ZuTalk caption quota summary and local city grant totals.",
       effect: "read",
       args: s.object({}),
@@ -305,35 +188,32 @@ export function zutalkCommands(ops: ZutalkCommandOps) {
         liveQuota: s.optional(s.object({})),
         overview: s.optional(s.object({})),
       }),
-      async run(): Promise<ActionOutcome<ZutalkStatusOutput>> {
-        try {
-          const desk = await ops.readDesk();
-          const rateMicros = desk.liveQuota?.microsPerSecond ?? desk.overview?.microsPerSecond ?? DEFAULT_MICROS_PER_SECOND;
-          const leftMicros = effectiveLeftMicros(desk);
-          const estimatedHours = Number(microsToHours(leftMicros, 1, rateMicros).toFixed(2));
-          return {
-            ok: true,
-            data: {
-              ...(desk.city ? { city: desk.city } : {}),
-              me: desk.me,
-              resident: desk.resident,
-              can: desk.can,
-              served: desk.served === true,
-              activeCents: desk.activeCents,
-              activeRecipients: desk.activeRecipients,
-              leftMicros,
-              estimatedHours,
-              mine: desk.mine,
-              ...(desk.liveQuota ? { liveQuota: desk.liveQuota } : {}),
-              ...(desk.overview ? { overview: desk.overview } : {}),
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry zutalk.status.");
-        }
+      nextStep: "Check local device storage and retry zutalk.status.",
+      async run() {
+        const desk = await ops.readDesk();
+        const rateMicros = desk.liveQuota?.microsPerSecond ?? desk.overview?.microsPerSecond ?? DEFAULT_MICROS_PER_SECOND;
+        const leftMicros = effectiveLeftMicros(desk);
+        const estimatedHours = Number(microsToHours(leftMicros, 1, rateMicros).toFixed(2));
+        return {
+          ok: true,
+          data: {
+            ...(desk.city ? { city: desk.city } : {}),
+            me: desk.me,
+            resident: desk.resident,
+            can: desk.can,
+            served: desk.served === true,
+            activeCents: desk.activeCents,
+            activeRecipients: desk.activeRecipients,
+            leftMicros,
+            estimatedHours,
+            mine: desk.mine,
+            ...(desk.liveQuota ? { liveQuota: desk.liveQuota } : {}),
+            ...(desk.overview ? { overview: desk.overview } : {}),
+          },
+        };
       },
-    },
-    grants: {
+    }),
+    grants: cmd({
       doc: "List coordinator-signed ZuTalk caption quota grants in the current city.",
       effect: "read",
       args: s.object({
@@ -344,34 +224,22 @@ export function zutalkCommands(ops: ZutalkCommandOps) {
       ret: s.object({
         grants: s.array(grantSchema),
       }),
-      async run(args): Promise<ActionOutcome<ZutalkGrantsOutput>> {
-        try {
-          const desk = await ops.readDesk();
-          const rateMicros = desk.liveQuota?.microsPerSecond ?? desk.overview?.microsPerSecond ?? DEFAULT_MICROS_PER_SECOND;
-          const codes = recordCodeMap(desk.grants.map((g) => g.id));
-          let list = desk.grants;
-          if (args.activeOnly === true) {
-            list = list.filter((g) => g.active);
-          }
-          if (args.to !== undefined && args.to.trim() !== "") {
-            const did = resolvePersonSlug(args.to.trim(), desk.residents) ?? args.to.trim();
-            list = list.filter((g) => g.to === did);
-          }
-          if (args.limit !== undefined) {
-            list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
-          }
-          return {
-            ok: true,
-            data: {
-              grants: list.map((g) => serializeGrant(g, codes, rateMicros)),
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry zutalk.grants.");
+      nextStep: "Check local device storage and retry zutalk.grants.",
+      async run(args) {
+        const desk = await ops.readDesk();
+        const rateMicros = desk.liveQuota?.microsPerSecond ?? desk.overview?.microsPerSecond ?? DEFAULT_MICROS_PER_SECOND;
+        const codes = recordCodeMap(desk.grants.map((g) => g.id));
+        let list = desk.grants;
+        if (args.activeOnly === true) list = list.filter((g) => g.active);
+        if (args.to !== undefined && args.to.trim() !== "") {
+          const did = resolvePersonSlug(args.to.trim(), desk.residents) ?? args.to.trim();
+          list = list.filter((g) => g.to === did);
         }
+        if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
+        return { ok: true, data: { grants: list.map((g) => serializeGrant(g, codes, rateMicros)) } };
       },
-    },
-    accounts: {
+    }),
+    accounts: cmd({
       doc: "List ZuTalk quota and usage summaries per resident and grant recipient.",
       effect: "read",
       args: s.object({
@@ -381,32 +249,21 @@ export function zutalkCommands(ops: ZutalkCommandOps) {
       ret: s.object({
         accounts: s.array(accountSchema),
       }),
-      async run(args): Promise<ActionOutcome<ZutalkAccountsOutput>> {
-        try {
-          const desk = await ops.readDesk();
-          const rows = buildAccountRows({
-            residents: desk.residents,
-            coordinators: desk.coordinators ?? [],
-            grants: desk.grants,
-            overview: desk.overview,
-          });
-          const filter = args.filter ?? "all";
-          let filtered = rows.filter((row) => matchesAccountFilter(row, filter));
-          if (args.limit !== undefined) {
-            filtered = filtered.slice(0, Math.max(0, Math.trunc(args.limit)));
-          }
-          return {
-            ok: true,
-            data: {
-              accounts: filtered.map(serializeAccount),
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry zutalk.accounts.");
-        }
+      nextStep: "Check local device storage and retry zutalk.accounts.",
+      async run(args) {
+        const desk = await ops.readDesk();
+        const rows = buildAccountRows({
+          residents: desk.residents,
+          coordinators: desk.coordinators ?? [],
+          grants: desk.grants,
+          overview: desk.overview,
+        });
+        let filtered = rows.filter((row) => matchesAccountFilter(row, args.filter ?? "all"));
+        if (args.limit !== undefined) filtered = filtered.slice(0, Math.max(0, Math.trunc(args.limit)));
+        return { ok: true, data: { accounts: filtered.map(serializeAccount) } };
       },
-    },
-    grant: {
+    }),
+    grant: cmd({
       doc: "Allocate extra ZuTalk caption quota to a resident or external DID (coordinators only).",
       effect: "write",
       args: s.object({
@@ -431,100 +288,70 @@ export function zutalkCommands(ops: ZutalkCommandOps) {
         invalid: "Recipient DID, amount, or duration is out of range.",
         forbidden: "Only coordinators can allocate caption quota",
       },
-      async run(args): Promise<ActionOutcome<GrantZutalkOutput>> {
-        try {
-          const desk = await ops.readDesk();
-          const target = resolvePersonSlug(args.to.trim(), desk.residents) ?? args.to.trim();
-          if (!isGrantDid(target)) {
-            return {
-              ok: false,
-              error: {
-                code: "invalid",
-                field: "to",
-                retryable: false,
-                messageKey: "Enter a valid DID.",
-                nextStep: "Pass a valid did:zu:... or did:web:... recipient via --to.",
-              },
-            };
+      nextStep: "Verify coordinator permissions and retry zutalk.grant.",
+      async run(args) {
+        const desk = await ops.readDesk();
+        const target = resolvePersonSlug(args.to.trim(), desk.residents) ?? args.to.trim();
+        if (!isGrantDid(target)) {
+          return refused("invalid", "Enter a valid DID.", "to", "Pass a valid did:zu:... or did:web:... recipient via --to.");
+        }
+        const rateMicros = desk.liveQuota?.microsPerSecond ?? desk.overview?.microsPerSecond ?? DEFAULT_MICROS_PER_SECOND;
+        let cents: number;
+        if (args.cents !== undefined) {
+          cents = args.cents;
+        } else if (args.hours !== undefined) {
+          if (!Number.isSafeInteger(args.hours) || args.hours < MIN_GRANT_HOURS || args.hours > MAX_GRANT_HOURS) {
+            return refused(
+              "invalid",
+              `Enter whole hours between ${MIN_GRANT_HOURS} and ${MAX_GRANT_HOURS}`,
+              "hours",
+              `Pass --hours between ${MIN_GRANT_HOURS} and ${MAX_GRANT_HOURS}, or --cents between ${MIN_GRANT_CENTS} and ${MAX_GRANT_CENTS}.`,
+            );
           }
-          const rateMicros = desk.liveQuota?.microsPerSecond ?? desk.overview?.microsPerSecond ?? DEFAULT_MICROS_PER_SECOND;
-          let cents: number;
-          if (args.cents !== undefined) {
-            cents = args.cents;
-          } else if (args.hours !== undefined) {
-            if (!Number.isSafeInteger(args.hours) || args.hours < MIN_GRANT_HOURS || args.hours > MAX_GRANT_HOURS) {
-              return {
-                ok: false,
-                error: {
-                  code: "invalid",
-                  field: "hours",
-                  retryable: false,
-                  messageKey: `Enter whole hours between ${MIN_GRANT_HOURS} and ${MAX_GRANT_HOURS}`,
-                  nextStep: `Pass --hours between ${MIN_GRANT_HOURS} and ${MAX_GRANT_HOURS}, or --cents between ${MIN_GRANT_CENTS} and ${MAX_GRANT_CENTS}.`,
-                },
-              };
-            }
-            cents = hoursToGrantCents(args.hours, rateMicros);
-          } else {
-            return {
-              ok: false,
-              error: {
-                code: "invalid",
-                field: "cents",
-                retryable: false,
-                messageKey: `Enter whole hours between ${MIN_GRANT_HOURS} and ${MAX_GRANT_HOURS}`,
-                nextStep: `Pass --hours (${MIN_GRANT_HOURS}..${MAX_GRANT_HOURS}) or --cents (${MIN_GRANT_CENTS}..${MAX_GRANT_CENTS}).`,
-              },
-            };
-          }
-          if (!Number.isSafeInteger(cents) || cents < MIN_GRANT_CENTS || cents > MAX_GRANT_CENTS) {
-            return {
-              ok: false,
-              error: {
-                code: "invalid",
-                field: "cents",
-                retryable: false,
-                messageKey: `Grant amount must be between ${MIN_GRANT_CENTS} and ${MAX_GRANT_CENTS} cents.`,
-                nextStep: `Pass --cents between ${MIN_GRANT_CENTS} and ${MAX_GRANT_CENTS} (or --hours between ${MIN_GRANT_HOURS} and ${MAX_GRANT_HOURS}).`,
-              },
-            };
-          }
-          const days = args.days ?? 30;
-          if (!Number.isSafeInteger(days) || days < MIN_GRANT_DAYS || days > MAX_GRANT_DAYS) {
-            return {
-              ok: false,
-              error: {
-                code: "invalid",
-                field: "days",
-                retryable: false,
-                messageKey: `Validity must be between ${MIN_GRANT_DAYS} and ${MAX_GRANT_DAYS} days.`,
-                nextStep: `Pass --days between ${MIN_GRANT_DAYS} and ${MAX_GRANT_DAYS}.`,
-              },
-            };
-          }
+          cents = hoursToGrantCents(args.hours, rateMicros);
+        } else {
+          return refused(
+            "invalid",
+            `Enter whole hours between ${MIN_GRANT_HOURS} and ${MAX_GRANT_HOURS}`,
+            "cents",
+            `Pass --hours (${MIN_GRANT_HOURS}..${MAX_GRANT_HOURS}) or --cents (${MIN_GRANT_CENTS}..${MAX_GRANT_CENTS}).`,
+          );
+        }
+        if (!Number.isSafeInteger(cents) || cents < MIN_GRANT_CENTS || cents > MAX_GRANT_CENTS) {
+          return refused(
+            "invalid",
+            `Grant amount must be between ${MIN_GRANT_CENTS} and ${MAX_GRANT_CENTS} cents.`,
+            "cents",
+            `Pass --cents between ${MIN_GRANT_CENTS} and ${MAX_GRANT_CENTS} (or --hours between ${MIN_GRANT_HOURS} and ${MAX_GRANT_HOURS}).`,
+          );
+        }
+        const days = args.days ?? 30;
+        if (!Number.isSafeInteger(days) || days < MIN_GRANT_DAYS || days > MAX_GRANT_DAYS) {
+          return refused(
+            "invalid",
+            `Validity must be between ${MIN_GRANT_DAYS} and ${MAX_GRANT_DAYS} days.`,
+            "days",
+            `Pass --days between ${MIN_GRANT_DAYS} and ${MAX_GRANT_DAYS}.`,
+          );
+        }
+        return runCoordinatorOp(async () => {
           const issued = await ops.issueGrant(target, cents, days);
           const nextDesk = await ops.readDesk();
           const codes = recordCodeMap(nextDesk.grants.map((g) => g.id));
-          const code = codes.get(issued.id) ?? shortCodeOfId(issued.id, codes);
           return {
-            ok: true,
-            data: {
-              id: issued.id,
-              code,
-              key: issued.key,
-              to: target,
-              cents,
-              hours: estimateHours(cents, 1, rateMicros),
-              days,
-              until: issued.until,
-            },
+            id: issued.id,
+            code: codes.get(issued.id) ?? shortCodeOfId(issued.id, codes),
+            key: issued.key,
+            to: target,
+            cents,
+            hours: estimateHours(cents, 1, rateMicros),
+            days,
+            until: issued.until,
           };
-        } catch (err) {
-          return fail(err, "Verify coordinator permissions and retry zutalk.grant.");
-        }
+        }, "Verify coordinator permissions and retry zutalk.grant.");
       },
-    },
-    revoke: {
+    }),
+    revoke: cmd({
       doc: "Withdraw a ZuTalk caption quota grant by short code, key, or full record ID (issuing coordinator only).",
       effect: "write",
       args: s.object({
@@ -539,47 +366,27 @@ export function zutalkCommands(ops: ZutalkCommandOps) {
         not_found: "Grant not found.",
         forbidden: "Only the coordinator who issued this grant can withdraw it",
       },
-      async run({ id }): Promise<ActionOutcome<RevokeZutalkOutput>> {
-        try {
-          const desk = await ops.readDesk();
-          const codes = recordCodeMap(desk.grants.map((g) => g.id));
-          const target = resolveGrantTarget(id, desk.grants, codes);
-          if (!target) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "Grant not found.",
-                nextStep: "Run zutalk.grants to inspect grant codes and IDs.",
-              },
-            };
-          }
-          const code = codes.get(target.id) ?? shortCodeOfId(target.id, codes);
-          const { removed } = await ops.revokeGrant(target.id);
-          if (!removed) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "Grant not found.",
-                nextStep: "Run zutalk.grants to inspect grant codes and IDs.",
-              },
-            };
-          }
-          return {
-            ok: true,
-            data: { removed: true, id: target.id, code },
-          };
-        } catch (err) {
-          return fail(err, "Verify you are the coordinator who issued this grant and retry zutalk.revoke.");
+      nextStep: "Verify you are the coordinator who issued this grant and retry zutalk.revoke.",
+      async run({ id }) {
+        const desk = await ops.readDesk();
+        const codes = recordCodeMap(desk.grants.map((g) => g.id));
+        const target = resolveGrantTarget(id, desk.grants, codes);
+        if (!target) {
+          return refused("not_found", "Grant not found.", "id", "Run zutalk.grants to inspect grant codes and IDs.");
         }
+        const code = codes.get(target.id) ?? shortCodeOfId(target.id, codes);
+        const res = await runCoordinatorOp(
+          () => ops.revokeGrant(target.id),
+          "Verify you are the coordinator who issued this grant and retry zutalk.revoke.",
+        );
+        if (!res.ok) return res;
+        if (!res.data.removed) {
+          return refused("not_found", "Grant not found.", "id", "Run zutalk.grants to inspect grant codes and IDs.");
+        }
+        return { ok: true, data: { removed: true, id: target.id, code } };
       },
-    },
-    refresh: {
+    }),
+    refresh: cmd({
       doc: "Refresh live ZuTalk quota and coordinator overview from the city's svc.zutalk service.",
       effect: "write",
       args: s.object({}),
@@ -589,25 +396,26 @@ export function zutalkCommands(ops: ZutalkCommandOps) {
         hasLiveQuota: s.boolean(),
         hasOverview: s.boolean(),
       }),
-      async run(): Promise<ActionOutcome<RefreshZutalkOutput>> {
-        try {
-          await ops.refreshRemote();
-          const desk = await ops.readDesk();
-          return {
-            ok: true,
-            data: {
-              refreshed: true,
-              served: desk.served === true,
-              hasLiveQuota: desk.liveQuota !== null,
-              hasOverview: desk.overview !== null,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check network connectivity to the city host and retry zutalk.refresh.");
-        }
+      nextStep: "Check network connectivity to the city host and retry zutalk.refresh.",
+      async run() {
+        await ops.refreshRemote();
+        const desk = await ops.readDesk();
+        return {
+          ok: true,
+          data: {
+            refreshed: true,
+            served: desk.served === true,
+            hasLiveQuota: desk.liveQuota !== null,
+            hasOverview: desk.overview !== null,
+          },
+        };
       },
-    },
-  });
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type ZutalkCommands = ReturnType<typeof zutalkCommands>;
+export type GrantZutalkOutput = CommandData<ZutalkCommands["grant"]>;
+export type RevokeZutalkOutput = CommandData<ZutalkCommands["revoke"]>;
+export type RefreshZutalkOutput = CommandData<ZutalkCommands["refresh"]>;

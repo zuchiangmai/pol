@@ -29,12 +29,16 @@ interface Pick {
   clear(): void;
 }
 
+const EMPTY_PICK: ReadonlySet<string> = new Set();
+
 function usePick(list: readonly CurateEvent[], reset: string): Pick {
-  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
-  useEffect(() => {
-    void reset;
-    setPicked(new Set());
-  }, [reset]);
+  const [state, setState] = useState<{ readonly reset: string; readonly ids: ReadonlySet<string> }>(() => ({
+    reset,
+    ids: EMPTY_PICK,
+  }));
+  const picked = state.reset === reset ? state.ids : EMPTY_PICK;
+  const update = (next: (prev: ReadonlySet<string>) => ReadonlySet<string>): void =>
+    setState((prev) => ({ reset, ids: next(prev.reset === reset ? prev.ids : EMPTY_PICK) }));
   const keep = list.filter((e) => picked.has(e.id));
   const all = list.length > 0 && keep.length === list.length;
   return {
@@ -42,20 +46,20 @@ function usePick(list: readonly CurateEvent[], reset: string): Pick {
     all,
     has: (id) => picked.has(id),
     toggle: (id) =>
-      setPicked((s) => {
+      update((s) => {
         const n = new Set(s);
         if (n.has(id)) n.delete(id);
         else n.add(id);
         return n;
       }),
-    toggleAll: () => setPicked(all ? new Set() : new Set(list.map((e) => e.id))),
+    toggleAll: () => setState({ reset, ids: all ? EMPTY_PICK : new Set(list.map((e) => e.id)) }),
     drop: (done) =>
-      setPicked((s) => {
+      update((s) => {
         const n = new Set(s);
         for (const e of done) n.delete(e.id);
         return n;
       }),
-    clear: () => setPicked(new Set()),
+    clear: () => setState({ reset, ids: EMPTY_PICK }),
   };
 }
 
@@ -82,17 +86,30 @@ function Row({
   const st = stateOf(t, e);
   const quiet = st[0] === plain;
   const later = useRef<(() => unknown) | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const go = (): void => {
+    if (timer.current !== undefined) {
+      clearTimeout(timer.current);
+      timer.current = undefined;
+    }
     const f = later.current;
     later.current = null;
     f?.();
   };
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      later.current = null;
+    },
+    [],
+  );
   const items = menuSteps.map((s) => ({
     label: s.label,
     ...(s.danger ? { danger: true } : {}),
     onSelect: () => {
       later.current = k.run(() => s.run([e]));
-      setTimeout(go, 300);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(go, 300);
     },
   }));
   return (

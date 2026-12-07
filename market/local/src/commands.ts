@@ -1,4 +1,4 @@
-import { type ActionOutcome, actionErrorOf, defineCommands, s } from "@pol/app-kit";
+import { type ActionOutcome, actionErrorOf, type CommandDefinition, defineCommands, refused, type Schema, s } from "@pol/app-kit";
 import { geohash } from "./geohash.ts";
 import {
   LOCAL_MAX_BYTES,
@@ -11,54 +11,12 @@ import {
   type LocalSpot,
 } from "./model.ts";
 
-interface LocalStatusOutput {
-  readonly state: LocalChannelState;
-  readonly available: boolean;
-  readonly code: string;
-  readonly spot: LocalSpot;
-  readonly peerCount: number;
-  readonly historyCount: number;
-  readonly receivedCount: number;
-}
-
-interface LocalPeersOutput {
-  readonly state: LocalChannelState;
-  readonly code: string;
-  readonly spot: LocalSpot;
-  readonly peers: readonly LocalPeer[];
-}
-
-interface LocalHistoryOutput {
-  readonly total: number;
-  readonly entries: readonly LocalEntry[];
-}
-
-interface LocalReceivedItem extends LocalEntry {
-  readonly available: boolean;
-}
-
-interface LocalReceiveOutput {
-  readonly total: number;
-  readonly items: readonly LocalReceivedItem[];
-  readonly item?: LocalReceivedItem;
-  readonly bytes?: Uint8Array;
-}
-
-interface LocalPlaceOutput {
-  readonly code: string;
-  readonly cell: string;
-  readonly spot: LocalSpot;
-}
-
-interface LocalOpenOutput {
-  readonly state: LocalChannelState;
-  readonly code: string;
-  readonly cell: string;
-  readonly peers: readonly LocalPeer[];
-}
-
-interface LocalCloseOutput {
-  readonly closed: boolean;
+interface LocalSendRequest {
+  readonly endpoint: string;
+  readonly kind: "file" | "text";
+  readonly name?: string;
+  readonly mime?: string;
+  readonly data: Uint8Array;
 }
 
 interface LocalSendOutput {
@@ -71,22 +29,23 @@ interface LocalSendOutput {
   readonly name?: string;
 }
 
-interface LocalSendRequest {
-  readonly endpoint: string;
-  readonly kind: "file" | "text";
-  readonly name?: string;
-  readonly mime?: string;
-  readonly data: Uint8Array;
-}
-
 interface LocalCommandOps {
   available(): boolean;
   readNearby(): LocalNearbyState;
   readHistory(): Promise<readonly LocalEntry[]>;
   bodyOf(id: string): Uint8Array | undefined;
-  openSession(input: { readonly code?: string; readonly cell?: string }): Promise<LocalOpenOutput>;
+  openSession(input: { readonly code?: string; readonly cell?: string }): Promise<{
+    readonly state: LocalChannelState;
+    readonly code: string;
+    readonly cell: string;
+    readonly peers: readonly LocalPeer[];
+  }>;
   closeSession(): void;
-  setPlace(input: { readonly code?: string; readonly cell?: string; readonly spot?: LocalSpot }): Promise<LocalPlaceOutput>;
+  setPlace(input: { readonly code?: string; readonly cell?: string; readonly spot?: LocalSpot }): Promise<{
+    readonly code: string;
+    readonly cell: string;
+    readonly spot: LocalSpot;
+  }>;
   sendFramed(req: LocalSendRequest): Promise<LocalSendOutput>;
 }
 
@@ -97,7 +56,7 @@ const peerSchema = s.object({
   how: s.optional(s.doc(s.string(), "Discovery channel such as lan or geo")),
 });
 
-const entrySchema = s.object({
+const entryFields = {
   id: s.string(),
   dir: s.oneOf("in", "out"),
   at: s.int(),
@@ -109,69 +68,14 @@ const entrySchema = s.object({
   size: s.int(),
   text: s.string(),
   via: s.string(),
-});
+};
+
+const entrySchema = s.object(entryFields);
 
 const receivedItemSchema = s.object({
-  id: s.string(),
-  dir: s.oneOf("in", "out"),
-  at: s.int(),
-  who: s.string(),
-  name: s.string(),
-  kind: s.oneOf("file", "text"),
-  file: s.string(),
-  type: s.string(),
-  size: s.int(),
-  text: s.string(),
-  via: s.string(),
+  ...entryFields,
   available: s.doc(s.boolean(), "True when the received payload bytes are still held in memory"),
 });
-
-interface LocalCommandArgs {
-  readonly status: Readonly<Record<string, never>>;
-  readonly peers: Readonly<Record<string, never>>;
-  readonly history: {
-    readonly dir?: "in" | "out";
-    readonly kind?: "file" | "text";
-    readonly limit?: number;
-  };
-  readonly receive: {
-    readonly id?: string;
-    readonly limit?: number;
-  };
-  readonly open: {
-    readonly code?: string;
-    readonly cell?: string;
-    readonly lat?: number;
-    readonly lng?: number;
-  };
-  readonly close: Readonly<Record<string, never>>;
-  readonly place: {
-    readonly code?: string;
-    readonly cell?: string;
-    readonly lat?: number;
-    readonly lng?: number;
-    readonly spot?: LocalSpot;
-  };
-  readonly send: {
-    readonly to: string;
-    readonly kind?: "file" | "text";
-    readonly text?: string;
-    readonly name?: string;
-    readonly mime?: string;
-    readonly data?: Uint8Array;
-  };
-}
-
-interface LocalCommandRet {
-  readonly status: LocalStatusOutput;
-  readonly peers: LocalPeersOutput;
-  readonly history: LocalHistoryOutput;
-  readonly receive: LocalReceiveOutput;
-  readonly open: LocalOpenOutput;
-  readonly close: LocalCloseOutput;
-  readonly place: LocalPlaceOutput;
-  readonly send: LocalSendOutput;
-}
 
 function cleanCode(raw: string | undefined): string | undefined {
   if (raw === undefined) return undefined;
@@ -201,9 +105,40 @@ function resolvePeerEndpoint(target: string, peers: readonly LocalPeer[]): strin
   return trimmed;
 }
 
+async function runSend(ops: LocalCommandOps, req: LocalSendRequest): Promise<ActionOutcome<LocalSendOutput>> {
+  try {
+    return { ok: true, data: await ops.sendFramed(req) };
+  } catch (err) {
+    const code =
+      typeof err === "object" && err !== null && (err as { code?: unknown }).code === "closed" ? "unavailable" : "external_failed";
+    return {
+      ok: false,
+      error: {
+        code,
+        retryable: true,
+        messageKey: code === "unavailable" ? "The same-network service is off." : "Couldn’t send.",
+        nextStep: code === "unavailable" ? "Run local.open before sending." : "Verify peer connectivity and retry local.send.",
+      },
+    };
+  }
+}
+
+function cmd<Args = Readonly<Record<never, never>>, Ret = unknown>(
+  def: Omit<CommandDefinition<Args, Ret>, "run"> & { readonly run: (args: NoInfer<Args>) => Promise<ActionOutcome<Ret>> },
+) {
+  return def;
+}
+
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> | undefined } ? A : Readonly<Record<never, never>>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...args: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
+
 export function localCommands(ops: LocalCommandOps) {
-  return defineCommands<LocalCommandArgs, LocalCommandRet>({
-    status: {
+  const defs = {
+    status: cmd({
       doc: "Return local nearby transfer channel state, peer count, and history counts offline.",
       effect: "read",
       args: s.object({}),
@@ -216,10 +151,9 @@ export function localCommands(ops: LocalCommandOps) {
         historyCount: s.int(),
         receivedCount: s.int(),
       }),
-      async run(): Promise<ActionOutcome<LocalStatusOutput>> {
+      async run() {
         const near = ops.readNearby();
         const history = await ops.readHistory();
-        const receivedCount = history.filter((e) => e.dir === "in").length;
         return {
           ok: true,
           data: {
@@ -229,12 +163,12 @@ export function localCommands(ops: LocalCommandOps) {
             spot: near.spot,
             peerCount: near.peers.length,
             historyCount: history.length,
-            receivedCount,
+            receivedCount: history.filter((e) => e.dir === "in").length,
           },
         };
       },
-    },
-    peers: {
+    }),
+    peers: cmd({
       doc: "List currently visible nearby peers on the local encrypted transfer channel.",
       effect: "read",
       args: s.object({}),
@@ -244,20 +178,12 @@ export function localCommands(ops: LocalCommandOps) {
         spot: s.oneOf("", "wait", "on", "none"),
         peers: s.array(peerSchema),
       }),
-      async run(): Promise<ActionOutcome<LocalPeersOutput>> {
+      async run() {
         const near = ops.readNearby();
-        return {
-          ok: true,
-          data: {
-            state: near.state,
-            code: near.code,
-            spot: near.spot,
-            peers: near.peers,
-          },
-        };
+        return { ok: true, data: { state: near.state, code: near.code, spot: near.spot, peers: near.peers } };
       },
-    },
-    history: {
+    }),
+    history: cmd({
       doc: "List sent and received local transfer history stored on this device.",
       effect: "read",
       args: s.object({
@@ -269,18 +195,16 @@ export function localCommands(ops: LocalCommandOps) {
         total: s.int(),
         entries: s.array(entrySchema),
       }),
-      async run(args): Promise<ActionOutcome<LocalHistoryOutput>> {
+      async run(args) {
         let list = await ops.readHistory();
         if (args.dir) list = list.filter((e) => e.dir === args.dir);
         if (args.kind) list = list.filter((e) => e.kind === args.kind);
         const total = list.length;
-        if (args.limit !== undefined) {
-          list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
-        }
+        if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
         return { ok: true, data: { total, entries: list } };
       },
-    },
-    receive: {
+    }),
+    receive: cmd({
       doc: "List received transfers or retrieve the in-memory bytes of a received transfer by ID.",
       effect: "read",
       args: s.object({
@@ -296,50 +220,42 @@ export function localCommands(ops: LocalCommandOps) {
       errs: {
         not_found: "No received transfer matches the given ID.",
       },
-      async run(args): Promise<ActionOutcome<LocalReceiveOutput>> {
+      async run(args) {
         const incoming = (await ops.readHistory()).filter((e) => e.dir === "in");
-        const toItem = (entry: LocalEntry): LocalReceivedItem => ({
-          ...entry,
-          available: ops.bodyOf(entry.id) !== undefined,
-        });
+        const toItem = (entry: LocalEntry) => ({ ...entry, available: ops.bodyOf(entry.id) !== undefined });
+        let item: ReturnType<typeof toItem> | undefined;
+        let bytes: Uint8Array | undefined;
+        let items: readonly ReturnType<typeof toItem>[];
         if (args.id !== undefined && args.id.trim() !== "") {
           const id = args.id.trim();
           const found = incoming.find((e) => e.id === id);
           if (!found) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "This file only lived in the tab that received it and is no longer available.",
-                nextStep: "Run local.receive without --id to list available received transfers.",
-              },
-            };
+            return refused(
+              "not_found",
+              "This file only lived in the tab that received it and is no longer available.",
+              "id",
+              "Run local.receive without --id to list available received transfers.",
+            );
           }
-          const bytes = ops.bodyOf(found.id);
-          const item = toItem(found);
-          return {
-            ok: true,
-            data: {
-              total: incoming.length,
-              items: [item],
-              item,
-              ...(bytes !== undefined ? { bytes } : {}),
-            },
-          };
+          bytes = ops.bodyOf(found.id);
+          item = toItem(found);
+          items = [item];
+        } else {
+          const slice = args.limit !== undefined ? incoming.slice(0, Math.max(0, Math.trunc(args.limit))) : incoming;
+          items = slice.map(toItem);
         }
-        const slice = args.limit !== undefined ? incoming.slice(0, Math.max(0, Math.trunc(args.limit))) : incoming;
         return {
           ok: true,
           data: {
             total: incoming.length,
-            items: slice.map(toItem),
+            items,
+            ...(item !== undefined ? { item } : {}),
+            ...(bytes !== undefined ? { bytes } : {}),
           },
         };
       },
-    },
-    open: {
+    }),
+    open: cmd({
       doc: "Open the local end-to-end encrypted nearby discovery session.",
       effect: "write",
       args: s.object({
@@ -358,7 +274,7 @@ export function localCommands(ops: LocalCommandOps) {
         unavailable: "The same-network service is off.",
         conflict: "Too many people on this network have Nearby open. Try again later.",
       },
-      async run(args): Promise<ActionOutcome<LocalOpenOutput>> {
+      async run(args) {
         try {
           const code = cleanCode(args.code);
           const cell = resolveCell(args.cell, args.lat, args.lng);
@@ -392,20 +308,18 @@ export function localCommands(ops: LocalCommandOps) {
           };
         }
       },
-    },
-    close: {
+    }),
+    close: cmd({
       doc: "Close the active local nearby transfer session.",
       effect: "write",
       args: s.object({}),
-      ret: s.object({
-        closed: s.boolean(),
-      }),
-      async run(): Promise<ActionOutcome<LocalCloseOutput>> {
+      ret: s.object({ closed: s.boolean() }),
+      async run() {
         ops.closeSession();
         return { ok: true, data: { closed: true } };
       },
-    },
-    place: {
+    }),
+    place: cmd({
       doc: "Update the 4-digit pairing code and optional location geohash cell on the nearby session.",
       effect: "write",
       args: s.object({
@@ -420,18 +334,20 @@ export function localCommands(ops: LocalCommandOps) {
         cell: s.string(),
         spot: s.oneOf("", "wait", "on", "none"),
       }),
-      async run(args): Promise<ActionOutcome<LocalPlaceOutput>> {
+      async run(args) {
         const code = cleanCode(args.code);
         const cell = resolveCell(args.cell, args.lat, args.lng);
-        const data = await ops.setPlace({
-          ...(code !== undefined ? { code } : {}),
-          ...(cell !== undefined ? { cell } : {}),
-          ...(args.spot !== undefined ? { spot: args.spot } : {}),
-        });
-        return { ok: true, data };
+        return {
+          ok: true,
+          data: await ops.setPlace({
+            ...(code !== undefined ? { code } : {}),
+            ...(cell !== undefined ? { cell } : {}),
+            ...(args.spot !== undefined ? { spot: args.spot } : {}),
+          }),
+        };
       },
-    },
-    send: {
+    }),
+    send: cmd({
       doc: "Send end-to-end encrypted text or binary bytes to a nearby peer by endpoint, DID, or name.",
       effect: "write",
       args: s.object({
@@ -456,23 +372,18 @@ export function localCommands(ops: LocalCommandOps) {
         unavailable: "Nearby transfer session is not open.",
         external_failed: "Couldn’t send.",
       },
-      async run(args): Promise<ActionOutcome<LocalSendOutput>> {
-        const near = ops.readNearby();
-        const endpoint = resolvePeerEndpoint(args.to, near.peers);
+      async run(args) {
+        const endpoint = resolvePeerEndpoint(args.to, ops.readNearby().peers);
         const kind = args.kind ?? (args.data !== undefined ? "file" : "text");
         if (kind === "file") {
           const bytes = args.data;
           if (!bytes) {
-            return {
-              ok: false,
-              error: {
-                code: "invalid",
-                field: "data",
-                retryable: false,
-                messageKey: "File bytes are required when kind is file.",
-                nextStep: "Pass Uint8Array bytes in --data when sending a file.",
-              },
-            };
+            return refused(
+              "invalid",
+              "File bytes are required when kind is file.",
+              "data",
+              "Pass Uint8Array bytes in --data when sending a file.",
+            );
           }
           if (bytes.byteLength > LOCAL_MAX_BYTES) {
             return {
@@ -487,65 +398,23 @@ export function localCommands(ops: LocalCommandOps) {
               },
             };
           }
-          try {
-            const data = await ops.sendFramed({
-              endpoint,
-              kind: "file",
-              name: args.name ?? "file",
-              mime: args.mime ?? "application/octet-stream",
-              data: bytes,
-            });
-            return { ok: true, data };
-          } catch (err) {
-            const code =
-              typeof err === "object" && err !== null && (err as { code?: unknown }).code === "closed" ? "unavailable" : "external_failed";
-            return {
-              ok: false,
-              error: {
-                code,
-                retryable: true,
-                messageKey: code === "unavailable" ? "The same-network service is off." : "Couldn’t send.",
-                nextStep: code === "unavailable" ? "Run local.open before sending." : "Verify peer connectivity and retry local.send.",
-              },
-            };
-          }
+          return runSend(ops, {
+            endpoint,
+            kind: "file",
+            name: args.name ?? "file",
+            mime: args.mime ?? "application/octet-stream",
+            data: bytes,
+          });
         }
         const text = args.text ?? "";
         if (text === "") {
-          return {
-            ok: false,
-            error: {
-              code: "invalid",
-              field: "text",
-              retryable: false,
-              messageKey: "Text is required when kind is text.",
-              nextStep: "Pass non-empty --text to send.",
-            },
-          };
+          return refused("invalid", "Text is required when kind is text.", "text", "Pass non-empty --text to send.");
         }
-        try {
-          const data = await ops.sendFramed({
-            endpoint,
-            kind: "text",
-            data: new TextEncoder().encode(text),
-          });
-          return { ok: true, data };
-        } catch (err) {
-          const code =
-            typeof err === "object" && err !== null && (err as { code?: unknown }).code === "closed" ? "unavailable" : "external_failed";
-          return {
-            ok: false,
-            error: {
-              code,
-              retryable: true,
-              messageKey: code === "unavailable" ? "The same-network service is off." : "Couldn’t send.",
-              nextStep: code === "unavailable" ? "Run local.open before sending." : "Verify peer connectivity and retry local.send.",
-            },
-          };
-        }
+        return runSend(ops, { endpoint, kind: "text", data: new TextEncoder().encode(text) });
       },
-    },
-  });
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type LocalCommands = ReturnType<typeof localCommands>;
