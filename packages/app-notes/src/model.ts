@@ -194,7 +194,8 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
       reading = (async () => {
         try {
           const loaded = await read();
-          if (!disposed) notes.set(kept(notes.getSnapshot(), loaded));
+          const currentBy = store ? env.who() : undefined;
+          if (!disposed && loaded.by === currentBy) notes.set(kept(notes.getSnapshot(), loaded));
         } finally {
           reading = undefined;
         }
@@ -230,7 +231,7 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
     if (disposed) return;
     const was = notes.getSnapshot();
     const by = store ? env.who() : undefined;
-    if (by !== was.by) notes.set({ by, ready: false, list: [] });
+    if (by !== was.by) notes.set({ by, ready: by === undefined, list: [] });
     if (!woken) {
       woken = true;
       reload();
@@ -241,7 +242,7 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
     if (disposed) return;
     const was = notes.getSnapshot();
     const by = store ? env.who() : undefined;
-    if (by !== was.by) notes.set({ by, ready: false, list: [] });
+    if (by !== was.by) notes.set({ by, ready: by === undefined, list: [] });
     if (woken || subscribers > 0) reload();
   };
 

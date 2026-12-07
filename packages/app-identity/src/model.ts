@@ -12,6 +12,7 @@ import {
 } from "@pol/app-kit";
 import { type Cell, cell, type Source } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
+import type { AppStore } from "@pol/contract/app";
 import { identityOf, type KeyringKv } from "@pol/contract/identity";
 import type { CityService, FileService, KeyService, LinkService, RecordClient } from "@pol/device";
 import type {} from "@pol/garden/device";
@@ -263,17 +264,28 @@ function buildCardBody(base: ValueMap, updates: { readonly name?: string; readon
   };
 }
 
+function localReadStore(store: RecordClient): AppStore {
+  const query = typeof store.localQuery === "function" ? store.localQuery.bind(store) : store.query.bind(store);
+  return {
+    query,
+    write: store.write.bind(store),
+    remove: store.remove.bind(store),
+    verify: store.verify.bind(store),
+  };
+}
+
 async function loadStoredCard(
   store: RecordClient,
   city: string,
   did: string,
 ): Promise<{ readonly hasOwn: boolean; readonly base: ValueMap }> {
-  const held = await store.query({ by: did, to: city, type: CARD_TYPE, key: CARD_KEY });
+  const local = localReadStore(store);
+  const held = await local.query({ by: did, to: city, type: CARD_TYPE, key: CARD_KEY });
   const own = held
     .filter((r) => r.header.by === did && r.header.key === CARD_KEY && !(r.header.by === city && isReadingBody(r.body)))
     .sort((a, b) => Number(b.header.at) - Number(a.header.at))[0];
   if (own) return { hasOwn: true, base: cleanBaseMap(own.body) };
-  const v02 = await readV02(store, city, [CARD_TYPE]);
+  const v02 = await readV02(local, city, [CARD_TYPE]);
   const linkedOld = isStandIn(did) ? undefined : v02.links.old(did);
   const oldId = isStandIn(did) ? did : linkedOld === undefined ? undefined : standIn(linkedOld);
   const archived = oldId === undefined ? undefined : v02.of(Cards).find((c) => c.by === oldId);
@@ -360,6 +372,10 @@ export class IdentityService extends Service implements IdentityModel {
       });
       ctx.on("keys/loaded", () => {
         this.m.signedOut = false;
+        void this.refreshSnapshot().catch(() => undefined);
+      });
+      ctx.on("keys/unloaded", () => {
+        this.m.signedOut = true;
         void this.refreshSnapshot().catch(() => undefined);
       });
       ctx.on("names/changed", () => {
@@ -492,7 +508,7 @@ export class IdentityService extends Service implements IdentityModel {
   ): Promise<{ readonly name: string | null; readonly handle: string | null }> {
     const store = this.home.get("store") as RecordClient | undefined;
     if (store && city !== "") {
-      const localNames = await Names.list(store, { by: did, to: city }).catch(() => []);
+      const localNames = await Names.list(localReadStore(store), { by: did, to: city }).catch(() => []);
       const latestLocal = localNames.find((item) => item.by === did && item.key.trim() !== "");
       if (latestLocal) {
         const cityCached = held?.profiles?.[city];
@@ -531,19 +547,13 @@ export class IdentityService extends Service implements IdentityModel {
     };
   }
 
-  private async refreshSnapshot(): Promise<IdentitySnapshot> {
-    const keys = this.keysStore();
-    const [activeHeld, allHeld] = await Promise.all([keys.load(), keys.list()]);
-    const unlockedDid = this.m.signedOut ? undefined : this.home.get("keys")?.did();
-    const effectiveDid = activeHeld?.did ?? (allHeld.length === 0 ? unlockedDid : undefined);
-    const effectiveHeld = activeHeld ?? (effectiveDid !== undefined ? allHeld.find((item) => item.did === effectiveDid) : undefined);
-    const active = effectiveDid !== undefined ? await this.buildWhoami(effectiveDid, effectiveHeld) : null;
+  private buildAccounts(allHeld: readonly Held[], activeDid: string | undefined): readonly IdentityAccount[] {
     const city = this.resolveCity();
-    const accounts: IdentityAccount[] = allHeld.map((item) => {
+    return allHeld.map((item) => {
       const cityProfile = city !== "" ? item.profiles?.[city] : undefined;
       return {
         did: item.did,
-        active: item.did === activeHeld?.did,
+        active: item.did === activeDid,
         name: cityProfile?.name ?? item.name ?? null,
         handle: cityProfile?.handle ?? item.handle ?? null,
         homeCity: item.homeCity ?? null,
@@ -552,6 +562,16 @@ export class IdentityService extends Service implements IdentityModel {
         used: item.used ?? null,
       };
     });
+  }
+
+  private async refreshSnapshot(): Promise<IdentitySnapshot> {
+    const keys = this.keysStore();
+    const [activeHeld, allHeld] = await Promise.all([keys.load(), keys.list()]);
+    const unlockedDid = this.m.signedOut ? undefined : this.home.get("keys")?.did();
+    const effectiveDid = activeHeld?.did ?? (allHeld.length === 0 ? unlockedDid : undefined);
+    const effectiveHeld = activeHeld ?? (effectiveDid !== undefined ? allHeld.find((item) => item.did === effectiveDid) : undefined);
+    const active = effectiveDid !== undefined ? await this.buildWhoami(effectiveDid, effectiveHeld) : null;
+    const accounts = this.buildAccounts(allHeld, activeHeld?.did);
     const next: IdentitySnapshot = { active, accounts, ready: true };
     if (!this.m.disposed) this.m.snapshot.set(next);
     return next;
@@ -563,8 +583,9 @@ export class IdentityService extends Service implements IdentityModel {
   }
 
   async accounts(): Promise<readonly IdentityAccount[]> {
-    const snap = await this.refreshSnapshot();
-    return snap.accounts;
+    const keys = this.keysStore();
+    const [activeHeld, allHeld] = await Promise.all([keys.load(), keys.list()]);
+    return this.buildAccounts(allHeld, activeHeld?.did);
   }
 
   async create(input: CreateIdentityInput = {}): Promise<CreateIdentityResult> {
@@ -685,13 +706,15 @@ export class IdentityService extends Service implements IdentityModel {
   async signOut(): Promise<void> {
     this.m.signedOut = true;
     await this.keysStore().deactivate();
+    this.home.get("keys")?.unload();
     await this.refreshSnapshot();
   }
 
   async removeAccount(did?: string, options?: { readonly force?: boolean | undefined }): Promise<void> {
     const keys = this.keysStore();
     const currentDid = (await keys.load())?.did;
-    const target = did ?? currentDid;
+    const loadedDid = this.home.get("keys")?.did();
+    const target = did ?? currentDid ?? loadedDid;
     if (!target) return;
     const held = await keys.get(target);
     if (!held) return;
@@ -699,8 +722,10 @@ export class IdentityService extends Service implements IdentityModel {
       const refusal = removeRefusal(held);
       if (refusal !== undefined) throw new Error(refusal);
     }
-    if (target === currentDid) this.m.signedOut = true;
+    const removingActive = target === currentDid || target === loadedDid;
+    if (removingActive) this.m.signedOut = true;
     await keys.forget(target);
+    if (removingActive) this.home.get("keys")?.unload();
     await this.refreshSnapshot();
   }
 

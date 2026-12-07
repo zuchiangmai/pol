@@ -226,12 +226,14 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
         }
       }
     });
-    ctx.on("keys/loaded", () => {
+    const resetOnKeyChange = (): void => {
       for (const entry of this.units.values()) {
         entry.changed = "all";
         if (entry.started && !entry.evicted) this.schedule(entry);
       }
-    });
+    };
+    ctx.on("keys/loaded", resetOnKeyChange);
+    ctx.on("keys/unloaded", resetOnKeyChange);
     ctx.effect(
       () => () => {
         this.cancelSnapshotTimer?.();

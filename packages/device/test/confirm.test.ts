@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { actionErrorOf } from "@pol/contract/outcome";
 import { applyLanguages } from "@pol/locale/words";
 import { bodyCid, fromHex, type RecordInput, secretKeySigner } from "@pol/zu";
 import { Context } from "cordis";
@@ -39,7 +40,18 @@ test("a sensitive signature waits for the dialog, and pressing 不签 refuses it
   await new Promise((r) => setTimeout(r, 0));
   const dialog = document.querySelector("dialog.pol-confirm") as HTMLDialogElement;
   (dialog.querySelectorAll("button")[0] as HTMLButtonElement).click();
-  expect(await signing).toMatchObject({ name: "KeyError", message: "the person did not confirm zu.pass for passes" });
+  const declined = await signing;
+  expect(declined).toMatchObject({
+    name: "KeyError",
+    message: "the person did not confirm zu.pass for passes",
+    word: "needs_approval",
+  });
+  expect(actionErrorOf(declined)).toMatchObject({
+    code: "needs_approval",
+    retryable: false,
+    messageKey: "This action needs confirmation.",
+  });
+  expect(actionErrorOf(declined).nextStep).toBeTruthy();
   await root.fiber.dispose();
 });
 
@@ -173,6 +185,22 @@ test("headless ConfirmService defaults to deny on non-TTY, supports approve/deny
     denyRoot.confirm.setStreams(denyTty.streams);
     expect(await denyRoot.confirm.confirm({ plugin: "passes", record: pass })).toBe(false);
     expect(denyTty.output()).toBe("");
+    await denyRoot.use(KeyService, { sensitive: ["zu.pass"] });
+    denyRoot.keys.load({ did: DID, signer });
+    let headlessDeclined: unknown;
+    await denyRoot.intercept("keys", { types: ["zu.pass"] }).use({
+      name: "passes",
+      inject: ["keys"],
+      async apply(ctx: Context) {
+        headlessDeclined = await ctx.keys.sign(pass).catch((err: unknown) => err);
+      },
+    });
+    expect(actionErrorOf(headlessDeclined)).toMatchObject({
+      code: "needs_approval",
+      retryable: false,
+      messageKey: "This action needs confirmation.",
+    });
+    expect(actionErrorOf(headlessDeclined).nextStep).toBeTruthy();
     await denyRoot.fiber.dispose();
   } finally {
     vi.unstubAllGlobals();

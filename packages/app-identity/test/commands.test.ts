@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkCommandSchemas, checkCommandsOffline } from "@pol/app-kit/testing";
+import * as appNotes from "@pol/app-notes";
 import {
   CityService,
   ConfirmService,
@@ -11,6 +12,7 @@ import {
   LinkService,
   ProjectionService,
   RecordClient,
+  SyncService,
 } from "@pol/device";
 import { NodeStorageService } from "@pol/device/node-storage";
 import * as locale from "@pol/locale";
@@ -28,15 +30,19 @@ interface MockNetwork {
   readonly fetch: typeof fetch;
   readonly logs: Map<string, AuditEntry[]>;
   readonly rooms: Map<string, Uint8Array>;
+  readonly urls: string[];
 }
 
 function createMockNetwork(offline = false): MockNetwork {
   const logs = new Map<string, AuditEntry[]>();
   const rooms = new Map<string, Uint8Array>();
+  const urls: string[] = [];
 
   const mockFetch: typeof fetch = async (input, init) => {
+    const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    urls.push(rawUrl);
     if (offline) return new Promise<Response>(() => {});
-    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+    const url = new URL(rawUrl);
     const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
 
     if (url.origin === DIRECTORY) {
@@ -134,7 +140,7 @@ function createMockNetwork(offline = false): MockNetwork {
     return new Response("not found", { status: 404 });
   };
 
-  return { fetch: mockFetch, logs, rooms };
+  return { fetch: mockFetch, logs, rooms, urls };
 }
 
 interface Harness {
@@ -142,7 +148,11 @@ interface Harness {
   dispose(): Promise<void>;
 }
 
-async function bootDevice(dir: string, net: MockNetwork): Promise<Harness> {
+async function bootDevice(
+  dir: string,
+  net: MockNetwork,
+  options: { readonly sync?: boolean; readonly notes?: boolean } = {},
+): Promise<Harness> {
   vi.stubGlobal("fetch", net.fetch);
   const root = new Context();
   root.on("link/fetch", (req) => net.fetch(req));
@@ -155,12 +165,16 @@ async function bootDevice(dir: string, net: MockNetwork): Promise<Harness> {
   await root.use(DataService, { space: "personal", name: "data.db", attachToPod: false });
   await root.use(FileService, { name: "files.db" });
   await root.use(RecordClient, { directory: DIRECTORY, dev: false, name: "records.db" });
+  if (options.sync) await root.use(SyncService);
   await root.use(ProjectionService, { settleMs: 0 });
   await root.use(names.NameService);
   await root
     .intercept("keys", { types: ["garden/name", "site/card", "seat/claim"] })
     .intercept("files", { write: ["image/*"] })
     .use(appIdentity, { directory: DIRECTORY, dev: false, host: HOST, city: CITY });
+  if (options.notes) {
+    await root.intercept("keys", { types: [appNotes.NOTE_TYPE] }).use(appNotes);
+  }
   return {
     ctx: root,
     async dispose() {
@@ -321,5 +335,111 @@ describe("@pol/app-identity commands", () => {
     const forcedRemove = await cmdsA.removeAccount.run({ did: created.data.did, force: true });
     expect(forcedRemove).toEqual({ ok: true, data: { removed: true, did: created.data.did } });
     expect(await cmdsA.accounts.run({})).toEqual({ ok: true, data: { accounts: [] } });
+  });
+
+  test("populated device runs read-only identity commands offline within 500ms with zero store.query or network calls", async () => {
+    const dir = makeDir();
+    const onlineNet = createMockNetwork(false);
+    const seed = await bootDevice(dir, onlineNet);
+    harnesses.push(seed);
+    const created = await seed.ctx["model.identity"].commands.create.run({ name: "alice", nickname: "Alice" });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    await seed.dispose();
+    harnesses.pop();
+
+    const offlineNet = createMockNetwork(true);
+    const offlineDev = await bootDevice(dir, offlineNet, { sync: true });
+    harnesses.push(offlineDev);
+
+    let storeQueryCalls = 0;
+    const store = offlineDev.ctx.store;
+    vi.spyOn(store, "query").mockImplementation(() => {
+      storeQueryCalls += 1;
+      return new Promise(() => {});
+    });
+
+    const fetchesBefore = offlineNet.urls.length;
+    const cmds = offlineDev.ctx["model.identity"].commands;
+    expect(await checkCommandsOffline("identity", cmds, 500)).toEqual([]);
+
+    const who = await cmds.whoami.run({});
+    expect(who.ok).toBe(true);
+    if (who.ok) {
+      expect(who.data.active?.did).toBe(created.data.did);
+      expect(who.data.active?.name).toBe("alice");
+      expect(who.data.active?.nickname).toBe("Alice");
+      expect(who.data.active?.unlocked).toBe(true);
+    }
+
+    const accounts = await cmds.accounts.run({});
+    expect(accounts.ok).toBe(true);
+    if (accounts.ok) {
+      expect(accounts.data.accounts).toHaveLength(1);
+      expect(accounts.data.accounts[0]?.did).toBe(created.data.did);
+      expect(accounts.data.accounts[0]?.active).toBe(true);
+    }
+
+    expect(storeQueryCalls).toBe(0);
+    expect(offlineNet.urls.slice(fetchesBefore)).toEqual([]);
+  });
+
+  test("signOut and removeAccount unload KeyService signing key and isolate prior-account notes", async () => {
+    const net = createMockNetwork(false);
+    const dev = await bootDevice(makeDir(), net, { notes: true });
+    harnesses.push(dev);
+    const idCmds = dev.ctx["model.identity"].commands;
+    const notesModel = dev.ctx["model.notes"];
+    const notesCmds = notesModel.commands;
+    const unsubNotes = notesModel.sources.notes.subscribe(() => {});
+
+    try {
+      const alice = await idCmds.create.run({ name: "alice", nickname: "Alice" });
+      expect(alice.ok).toBe(true);
+      if (!alice.ok) return;
+      expect(dev.ctx.keys.did()).toBe(alice.data.did);
+
+      expect(await notesCmds.write.run({ text: "alice private note" })).toEqual({ ok: true, data: { written: true } });
+      const aliceNotes = await notesCmds.list.run({});
+      expect(aliceNotes.ok).toBe(true);
+      if (aliceNotes.ok) expect(aliceNotes.data.notes.map((n) => n.text)).toEqual(["alice private note"]);
+      expect(notesModel.sources.notes.getSnapshot().list).toHaveLength(1);
+
+      expect(await idCmds.signOut.run({})).toEqual({ ok: true, data: { signedOut: true } });
+      expect(dev.ctx.keys.did()).toBeUndefined();
+      expect(notesModel.sources.notes.getSnapshot().list).toEqual([]);
+      expect(await notesCmds.list.run({})).toEqual({ ok: true, data: { notes: [] } });
+
+      const writeAfterSignOut = await notesCmds.write.run({ text: "must not sign" });
+      expect(writeAfterSignOut.ok).toBe(false);
+      if (!writeAfterSignOut.ok) expect(writeAfterSignOut.error.code).toBe("forbidden");
+
+      const bob = await idCmds.create.run({ name: "bob", nickname: "Bob" });
+      expect(bob.ok).toBe(true);
+      if (!bob.ok) return;
+      expect(dev.ctx.keys.did()).toBe(bob.data.did);
+      expect(await notesCmds.list.run({})).toEqual({ ok: true, data: { notes: [] } });
+      expect(await notesCmds.write.run({ text: "bob private note" })).toEqual({ ok: true, data: { written: true } });
+
+      expect(await idCmds.removeAccount.run({ did: alice.data.did, force: true })).toEqual({
+        ok: true,
+        data: { removed: true, did: alice.data.did },
+      });
+      expect(dev.ctx.keys.did()).toBe(bob.data.did);
+
+      expect(await idCmds.removeAccount.run({ did: bob.data.did, force: true })).toEqual({
+        ok: true,
+        data: { removed: true, did: bob.data.did },
+      });
+      expect(dev.ctx.keys.did()).toBeUndefined();
+      expect(notesModel.sources.notes.getSnapshot().list).toEqual([]);
+      expect(await notesCmds.list.run({})).toEqual({ ok: true, data: { notes: [] } });
+
+      const writeAfterRemove = await notesCmds.write.run({ text: "must not sign after remove" });
+      expect(writeAfterRemove.ok).toBe(false);
+      if (!writeAfterRemove.ok) expect(writeAfterRemove.error.code).toBe("forbidden");
+    } finally {
+      unsubNotes();
+    }
   });
 });

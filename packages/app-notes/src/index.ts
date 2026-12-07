@@ -40,7 +40,14 @@ export function apply(ctx: Context): void {
   const model = notesModel({
     store,
     projections: ctx.get("projections"),
-    onIdentity: (listener) => ctx.on("keys/loaded", listener),
+    onIdentity: (listener) => {
+      const offLoaded = ctx.on("keys/loaded", listener);
+      const offUnloaded = ctx.on("keys/unloaded", listener);
+      return () => {
+        offLoaded();
+        offUnloaded();
+      };
+    },
     city: () => resolveActiveCity(ctx),
     who: () => ctx.get("keys")?.did(),
   });

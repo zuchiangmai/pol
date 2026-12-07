@@ -71,7 +71,7 @@ export function standardSources(ctx: Context): {
   readonly link: Source<LinkNow>;
 } {
   const keys = (): KeyFace | undefined => ctx.get("keys", false) as KeyFace | undefined;
-  const me = sourceOf(ctx, (): Me => ({ did: keys()?.did() }), ["keys/loaded"], sameJson, ["keys"]);
+  const me = sourceOf(ctx, (): Me => ({ did: keys()?.did() }), ["keys/loaded", "keys/unloaded"], sameJson, ["keys"]);
   const apps = sourceOf(
     ctx,
     (): readonly AppEntry[] =>

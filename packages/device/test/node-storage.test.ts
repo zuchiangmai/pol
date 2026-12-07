@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encodeHeld } from "@pol/contract/identity";
@@ -232,3 +232,41 @@ test("views.db unit snapshot hydrates on warm reopen with zero record-table read
   keyKv.close();
   didDb.close();
 }, 15_000);
+
+test("NodeStorageService and node storage helpers reject pre-existing symlinks without modifying target permissions", async () => {
+  const base = makeTempDir();
+  mkdirSync(base, { recursive: true });
+
+  const outsideDir = join(base, "outside-dir");
+  mkdirSync(outsideDir, { mode: 0o755 });
+  chmodSync(outsideDir, 0o755);
+  const symlinkDir = join(base, "symlink-dir");
+  symlinkSync(outsideDir, symlinkDir);
+
+  const rootBadDir = new Context();
+  await expect(rootBadDir.use(NodeStorageService, { dir: symlinkDir })).rejects.toThrow(/symlink/i);
+  expect(statSync(outsideDir).mode & 0o777).toBe(0o755);
+  await rootBadDir.fiber.dispose();
+
+  const outsideFile = join(base, "outside.txt");
+  writeFileSync(outsideFile, "keep-me");
+  chmodSync(outsideFile, 0o644);
+
+  const dataDir = join(base, "data");
+  mkdirSync(dataDir, { mode: 0o700 });
+  const symlinkDb = join(dataDir, "keys-pol-keys.sqlite");
+  symlinkSync(outsideFile, symlinkDb);
+
+  const rootBadDb = new Context();
+  await rootBadDb.use(NodeStorageService, { dir: dataDir });
+  expect(() => rootBadDb.nodeStorage.keyring()).toThrow(/symlink/i);
+  expect(statSync(outsideFile).mode & 0o777).toBe(0o644);
+  await rootBadDb.fiber.dispose();
+
+  const sidecarDir = join(base, "sidecar");
+  mkdirSync(sidecarDir, { mode: 0o700 });
+  const recordPath = join(sidecarDir, "r.sqlite");
+  symlinkSync(outsideFile, `${recordPath}.views.db`);
+  expect(() => openNodeRecordDb(recordPath)).toThrow(/symlink/i);
+  expect(statSync(outsideFile).mode & 0o777).toBe(0o644);
+});

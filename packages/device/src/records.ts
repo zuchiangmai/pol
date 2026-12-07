@@ -504,8 +504,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const choose: ChooseOptions = { startMs: this.config.opfsStartMs, keepIndexedDbDays: this.config.keepIndexedDbDays };
     this.chosen = given ? Promise.resolve({ db: given, backend: "given" }) : chooseRecordDb(config.keep, config.name, choose);
     this.opened = this.open();
-    ctx.on("keys/loaded", () => {
-      void this.forgetIdle().catch((err: unknown) => this.home.logger("store").warn(err));
+    const notifyWatchers = (): void => {
       for (const watcher of [...this.m.watchers]) {
         try {
           watcher.changed();
@@ -513,7 +512,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
           this.home.logger("store").warn(err);
         }
       }
+    };
+    ctx.on("keys/loaded", () => {
+      void this.forgetIdle().catch((err: unknown) => this.home.logger("store").warn(err));
+      notifyWatchers();
     });
+    ctx.on("keys/unloaded", notifyWatchers);
     ctx.effect(() => {
       let unwatch: (() => void) | undefined;
       let stopLeads: (() => void) | undefined;

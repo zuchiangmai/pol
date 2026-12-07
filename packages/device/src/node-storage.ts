@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, constants, mkdirSync, openSync, statSync } from "node:fs";
+import { chmodSync, closeSync, constants, fchmodSync, lstatSync, mkdirSync, openSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
@@ -42,22 +42,38 @@ function encodeSafeFileSegment(name: string): string {
 }
 
 function ensurePrivateDir(dir: string): void {
-  const st = statSync(dir, { throwIfNoEntry: false });
+  const st = lstatSync(dir, { throwIfNoEntry: false });
   if (!st) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const created = lstatSync(dir);
+    if (created.isSymbolicLink() || !created.isDirectory()) {
+      throw new Error(`Refusing to use non-directory or symlink as storage directory: ${dir}`);
+    }
     chmodSync(dir, 0o700);
+  } else if (st.isSymbolicLink()) {
+    throw new Error(`Refusing to use symlink as storage directory: ${dir}`);
+  } else if (!st.isDirectory()) {
+    throw new Error(`Storage path is not a directory: ${dir}`);
   } else if ((st.mode & 0o777) !== 0o700) {
     chmodSync(dir, 0o700);
   }
 }
 
 function precreatePrivateFile(path: string): void {
-  const st = statSync(path, { throwIfNoEntry: false });
+  const st = lstatSync(path, { throwIfNoEntry: false });
   if (!st) {
     ensurePrivateDir(dirname(path));
-    const fd = openSync(path, constants.O_CREAT | constants.O_RDWR, 0o600);
-    closeSync(fd);
-    chmodSync(path, 0o600);
+    const noFollow = typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
+    const fd = openSync(path, constants.O_CREAT | constants.O_RDWR | noFollow, 0o600);
+    try {
+      fchmodSync(fd, 0o600);
+    } finally {
+      closeSync(fd);
+    }
+  } else if (st.isSymbolicLink()) {
+    throw new Error(`Refusing to open symlink in storage directory: ${path}`);
+  } else if (!st.isFile()) {
+    throw new Error(`Storage path is not a regular file: ${path}`);
   } else if ((st.mode & 0o777) !== 0o600) {
     chmodSync(path, 0o600);
   }
@@ -66,8 +82,12 @@ function precreatePrivateFile(path: string): void {
 function tightenSqliteFiles(basePath: string): void {
   for (const suffix of ["", "-wal", "-shm", ".views.db", ".views.db-wal", ".views.db-shm"]) {
     const candidate = `${basePath}${suffix}`;
-    const st = statSync(candidate, { throwIfNoEntry: false });
-    if (st && (st.mode & 0o777) !== 0o600) chmodSync(candidate, 0o600);
+    const st = lstatSync(candidate, { throwIfNoEntry: false });
+    if (!st) continue;
+    if (st.isSymbolicLink()) {
+      throw new Error(`Refusing to modify symlink in storage directory: ${candidate}`);
+    }
+    if ((st.mode & 0o777) !== 0o600) chmodSync(candidate, 0o600);
   }
 }
 
