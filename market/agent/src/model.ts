@@ -53,12 +53,7 @@ export interface AgentModel extends Model {
   };
   readonly commands: AgentCommands;
   refresh(): Promise<void>;
-  open(jobId: string): Promise<void>;
   clearActive(): void;
-  start(ask: string, options?: { readonly sandbox?: boolean }): Promise<string | undefined>;
-  approve(callId: string, allow: boolean, input?: string): Promise<void>;
-  say(text: string): Promise<void>;
-  stop(): Promise<void>;
 }
 
 declare module "cordis" {
