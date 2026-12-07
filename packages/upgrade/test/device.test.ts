@@ -162,9 +162,25 @@ test("a person continues offline; their records reach the city later and the cit
   });
   const fromHost = await upgrade.fromHost(resident.id);
   expect(fromHost.length).toBeGreaterThan(0);
+  await vi.waitFor(
+    () => expect((storage?.existing(city)?.atPath(LINK_TYPE, oldIdentity.id) ?? []).map((r) => r.header.by)).toEqual([city]),
+    {
+      timeout: 20_000,
+      interval: 100,
+    },
+  );
+  await vi.waitFor(async () => expect((await store.query({ by: continued.did, type: "garden/name" })).some((r) => r.pending)).toBe(false), {
+    timeout: 20_000,
+    interval: 100,
+  });
   const nameEarly = theirs().includes("garden/name");
-  expect((await upgrade.carryOver(resident.id, city, fromHost)).written).toBe(nameEarly ? 1 : 2);
-  await vi.waitFor(() => expect(theirs()).toContain("site/index"), { timeout: 20_000, interval: 100 });
+  const later = await upgrade.carryOver(resident.id, city, fromHost);
+  expect(later.turnedDown).toBeUndefined();
+  expect(later.written).toBe(nameEarly ? 1 : 2);
+  await vi.waitFor(() => expect(theirs()).toEqual(expect.arrayContaining(["garden/name", "site/index"])), {
+    timeout: 20_000,
+    interval: 100,
+  });
 
   await phone.ctx.intercept("keys", { types: [ROLE_TYPE] }).use({
     name: "passport",

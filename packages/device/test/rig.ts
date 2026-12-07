@@ -133,9 +133,13 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
   const db = new MemoryDb();
   let up = !options.offline;
   const cut = new Set<() => void>();
-  const breakable = (res: Response, signal: AbortSignal): Response => {
+  const streaming = new Set<Request>();
+  const breakable = (res: Response, request: Request, sent: Request): Response => {
     if (!res.body || !res.headers.get("content-type")?.startsWith("text/event-stream")) return res;
+    const signal = request.signal;
     const reader = res.body.getReader();
+    streaming.add(request);
+    streaming.add(sent);
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
         const stop = (): void => {
@@ -160,6 +164,8 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
             stop();
           } finally {
             cut.delete(stop);
+            streaming.delete(request);
+            streaming.delete(sent);
           }
         })();
       },
@@ -200,7 +206,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       const answer = (): Promise<Response> => handler(request);
       const sent = options.intercept ? request.clone() : request;
       return (async () => (await options.intercept?.(call, url, answer, sent)) ?? answer())()
-        .then((res) => breakable(res, request.signal))
+        .then((res) => breakable(res, request, sent))
         .then(dressed(request));
     });
     device.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
