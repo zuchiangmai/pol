@@ -88,7 +88,60 @@ test("exeDevSandbox creates ephemeral VM with volatile egress, injects iron-prox
   updateVolatile(egress, createVolatile<ExeEgressPolicy>("none"));
   calls.length = 0;
   await sandbox.exec({ language: "sh", code: "echo hi", timeoutMs: 5_000 });
-  expect(calls[0]?.body).toContain("--egress=none");
+  expect(calls[0]?.body).toContain("--no-email");
+  expect(calls[0]?.body).toContain("--egress=integrations");
+  expect(calls[0]?.body).not.toContain("--integration=");
+});
+
+test("exeDevSandbox decodes application/x-ndjson stdout, stderr, exit_code, and attaches exe.dev integrations", async () => {
+  const calls: Array<{ readonly body: string; readonly accept: string | null }> = [];
+  const fetcher: typeof fetch = async (_input, init) => {
+    const headers = new Headers(init?.headers);
+    const body = typeof init?.body === "string" ? init.body : "";
+    calls.push({ body, accept: headers.get("accept") });
+    if (body.startsWith("new ")) {
+      return new Response(`${JSON.stringify({ exit_code: 0 })}\n`, {
+        status: 200,
+        headers: { "content-type": "application/x-ndjson" },
+      });
+    }
+    if (body.startsWith("ssh ")) {
+      const ndjson = [
+        JSON.stringify({ stdout: Buffer.from("ok-out\n").toString("base64") }),
+        "",
+        JSON.stringify({ stderr: Buffer.from("warn-err\n").toString("base64") }),
+        JSON.stringify({ exit_code: 7 }),
+      ].join("\n");
+      return new Response(ndjson, {
+        status: 200,
+        headers: { "content-type": "application/x-ndjson" },
+      });
+    }
+    return new Response(`${JSON.stringify({ exit_code: 0 })}\n`, {
+      status: 200,
+      headers: { "content-type": "application/x-ndjson" },
+    });
+  };
+
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_ndjson_token",
+    image: "exeuntu",
+    egress: "integrations",
+    standalone: false,
+    integrations: ["weather-api", "github-proxy"],
+    fetcher,
+  });
+
+  const res = await sandbox.exec({ language: "sh", code: "exit 7", timeoutMs: 5_000 });
+  expect(calls[0]?.accept).toBe("application/x-ndjson");
+  expect(calls[0]?.body).not.toContain("--sandbox");
+  expect(calls[0]?.body).toContain("--no-email");
+  expect(calls[0]?.body).toContain("--integration=weather-api");
+  expect(calls[0]?.body).toContain("--integration=github-proxy");
+  expect(res.stdout).toBe("ok-out\n");
+  expect(res.stderr).toBe("warn-err\n");
+  expect(res.exitCode).toBe(7);
 });
 
 test("exeDevSandbox cleans up VM even when execution times out", async () => {
