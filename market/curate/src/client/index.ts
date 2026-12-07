@@ -1,8 +1,9 @@
-import { cell, type Source } from "@pol/app-kit";
+import { type ActionOutcome, cell, type Source } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import { qrFigure } from "@pol/contract/view";
 import type { NameService } from "@pol/names";
-import { withSaid } from "@pol/ui/helpers";
+import { bindCommands } from "@pol/ui/helpers";
+import type { ReviewEventInput } from "@pol-market/events";
 import type { Context } from "cordis";
 import type { CurateFormsSnap } from "../model.ts";
 import { CurateBanner, CurateDuty, TodayRow } from "./fills.tsx";
@@ -123,24 +124,44 @@ const device: CurateDevice = {
   },
 };
 
+async function runOrThrow(pending: Promise<ActionOutcome<unknown>>): Promise<boolean> {
+  const out = await pending;
+  if (!out.ok) throw new Error(out.error.messageKey);
+  return true;
+}
+
 export function apply(ctx: Context): void {
   const model = ctx["model.curate"];
-  const said = withSaid(model, "curate");
+  const cmds = bindCommands(model.commands, "curate");
+  const reviewEvent = async (input: ReviewEventInput): Promise<ActionOutcome<void>> => {
+    const out = await cmds.review({
+      id: input.key.event,
+      city: input.key.city,
+      decision: input.decision,
+      ...(input.decision === "decline" ? { reason: input.reason } : {}),
+    });
+    if (!out.ok) return out;
+    return { ok: true, data: undefined };
+  };
   const actions: CurateActions = {
-    pass: said.pass,
-    decline: said.decline,
-    bin: said.bin,
-    setHosts: said.setHosts,
-    addPlace: said.addPlace,
-    removePlace: said.removePlace,
-    setAllowVisitors: said.setAllowVisitors,
-    reviewEvent: said.reviewEvent,
+    pass: (list, note) =>
+      list.length === 0
+        ? Promise.resolve(false)
+        : runOrThrow(cmds.approve({ ids: list.map((e) => e.id), ...(note !== undefined ? { note } : {}) })),
+    decline: (list, why, note) =>
+      list.length === 0
+        ? Promise.resolve(false)
+        : runOrThrow(cmds.reject({ ids: list.map((e) => e.id), reason: why, ...(note !== undefined ? { note } : {}) })),
+    bin: (e, on) => runOrThrow(cmds.bin({ id: e.id, on })),
+    setHosts: (e, hosts) => (hosts.length === 0 ? Promise.resolve(false) : runOrThrow(cmds.setHosts({ id: e.id, hosts }))),
+    addPlace: (name) => (name.trim() === "" ? Promise.resolve(false) : runOrThrow(cmds.addPlace({ name }))),
+    removePlace: (name) => runOrThrow(cmds.removePlace({ name })),
+    setAllowVisitors: (on) => runOrThrow(cmds.setAllowVisitors({ on })),
+    reviewEvent,
     reviewApplication: (entryId, status, note) =>
-      said.reviewApplication
-        ? said.reviewApplication(entryId, status, note)
-        : Promise.reject(new Error("Application review is unavailable.")),
+      runOrThrow(cmds.reviewApplication({ id: entryId, status, ...(note !== undefined ? { note } : {}) })),
     setFormOpen: (def, open) =>
-      said.setFormOpen ? said.setFormOpen(def, open) : Promise.reject(new Error("Updating form status is unavailable.")),
+      runOrThrow(cmds.setFormOpen({ scope: def.scope, target: def.target, open, title: def.title, fields: def.fields })),
   };
   const clock = minute(ctx);
   const face: CurateFace = {
@@ -154,7 +175,7 @@ export function apply(ctx: Context): void {
   );
 
   const fill: FillFace = { hooks: { curate: model.sources.curate, clock } };
-  const events: EventsFace = { ...fill, reviewEvent: actions.reviewEvent };
+  const events: EventsFace = { ...fill, reviewEvent };
   ctx.slots.inject("events.banner", () =>
     ctx.slots.register({ name: "events.banner", id: "curate", order: 10, locale: "curate", inject: () => events }, CurateBanner),
   );

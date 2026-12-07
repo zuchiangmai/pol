@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { cell } from "@pol/app-kit";
+import { cell, refusal } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
@@ -11,6 +11,7 @@ import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
+import { spacesCommands } from "../src/commands.ts";
 import type { SpacesBoard, SpacesModel } from "../src/model.ts";
 
 vi.hoisted(() => {
@@ -83,16 +84,36 @@ test("registers in main, says a thrown refusal in the person's words, and tears 
   await root.use(client);
   expect(hasMainEntry(root, "spaces")).toBe(false);
 
+  const reviewHold: SpacesModel["reviewHold"] = async () => {
+    throw refusal("Only coordinators or curators can review.");
+  };
+  const commands = spacesCommands({
+    readBoard: async () => BOARD,
+    saveSpace: async () => "sp-podcast",
+    removeSpace: async () => {},
+    book: async () => "h2",
+    cancelHold: async () => {},
+    reviewHold,
+    uploadPhoto: async () => {
+      throw new Error("Photo storage isn’t available on this device.");
+    },
+    venueQrToken: async () => {
+      throw new Error("Turn on check-in for this space first.");
+    },
+    checkInHold: async () => {},
+    saveBadge: async () => "role",
+    grantBadge: async () => {},
+    revokeBadge: async () => {},
+  });
   const model: SpacesModel = {
     sources: { board: cell(BOARD) },
+    commands,
     tile: cell({ waiting: 1 }),
     saveSpace: async () => "sp-podcast",
     removeSpace: async () => {},
     book: async () => "h2",
     cancelHold: async () => {},
-    reviewHold: async () => {
-      throw new Error("Only coordinators or curators can review.");
-    },
+    reviewHold,
   };
 
   const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.spaces", model) }, "spaces"));
@@ -135,8 +156,25 @@ test("空间's approval line and duty go into 活动's banner and duties once it
   await root.use(locale);
   await framed(root);
   await root.use(client);
+  const commands = spacesCommands({
+    readBoard: async () => BOARD,
+    saveSpace: async () => "",
+    removeSpace: async () => {},
+    book: async () => "",
+    cancelHold: async () => {},
+    reviewHold: async () => ({ ok: true, data: undefined }),
+    uploadPhoto: async () => {
+      throw new Error("Photo storage isn’t available on this device.");
+    },
+    venueQrToken: async () => "",
+    checkInHold: async () => {},
+    saveBadge: async () => "",
+    grantBadge: async () => {},
+    revokeBadge: async () => {},
+  });
   const model: SpacesModel = {
     sources: { board: cell(BOARD) },
+    commands,
     tile: cell({}),
     saveSpace: async () => "",
     removeSpace: async () => {},

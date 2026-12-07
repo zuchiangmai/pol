@@ -150,7 +150,7 @@ function draw(
             ...was,
             events: was.events.map((e) => (e.id === id ? { ...e, shown: on, explicit: on ? "shown" : "hidden" } : e)),
           });
-          return true;
+          return { ok: true, data: { id, code: id, on, hideSeries: hideSeries === true } };
         }}
         pin={async (id, on) => {
           drawn.pins.push([id, on]);
@@ -159,11 +159,11 @@ function draw(
             ...was,
             events: was.events.map((e) => (e.id === id ? { ...e, pinned: on, pinOrder: on ? 1 : 0, shown: true } : e)),
           });
-          return true;
+          return { ok: true, data: { id, code: id, pinned: on } };
         }}
         movePin={async (id, dir) => {
           drawn.moves.push([id, dir]);
-          return true;
+          return { ok: true, data: { id, code: id, direction: dir < 0 ? "up" : "down" } };
         }}
         setCover={async (id, cover) => {
           drawn.covers.push([id, cover]);
@@ -179,13 +179,14 @@ function draw(
               return chosen ? { ...e, photos: [chosen, ...copy] } : e;
             }),
           });
-          return true;
+          return { ok: true, data: { id, code: id, cover } };
         }}
         configure={async (patch) => {
           drawn.configs.push(patch);
           const was = source.getSnapshot();
-          source.set({ ...was, config: { ...was.config, ...patch } });
-          return true;
+          const config = { ...was.config, ...patch };
+          source.set({ ...was, config });
+          return { ok: true, data: { config } };
         }}
         onEscape={(fn) => {
           drawn.escape.fn = fn;

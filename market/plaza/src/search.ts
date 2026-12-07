@@ -1,9 +1,23 @@
 import type { Material as ArchiveItem, FileMaterial, Happening, Item, Take } from "@pol/app-kit";
+import type { ShowcaseEvent, ShowcasePhoto } from "./model.ts";
 import type { DeckMaterial } from "./units.ts";
 
 const LINE_MAX = 140;
 const CORPUS_MAX = 1600;
 const RAW_CAMERA_NAME = /^(?:img[_-]?|dsc[_-]?|pxl[_-]?|photo[_-]?|wechatimg|hw[0-9a-z]{6,}|screen\s*shot)/i;
+
+interface MaterialPhotoHit {
+  readonly event: ShowcaseEvent;
+  readonly photo: ShowcasePhoto;
+  readonly reason: string;
+  readonly direct: boolean;
+}
+
+interface LibrarySearchResult {
+  readonly matchedIds: ReadonlySet<string>;
+  readonly hitReasons: ReadonlyMap<string, string>;
+  readonly matchedPhotos: readonly MaterialPhotoHit[];
+}
 
 function cleanLine(raw: string | undefined): string {
   if (!raw) return "";
@@ -83,4 +97,98 @@ export function buildEventSearchText(
   push(event.body.about);
 
   return lines.join("\n");
+}
+
+export function inMaterialLibrary(e: ShowcaseEvent): boolean {
+  return (
+    (e.realPhotos ?? 0) > 0 ||
+    e.count > 0 ||
+    (e.materials?.length ?? 0) > 0 ||
+    e.photos.some((p) => p.real !== false && p.cid !== "" && !p.id.endsWith("#cover"))
+  );
+}
+
+export function isRulePresentable(e: ShowcaseEvent, includePosters: boolean): boolean {
+  const rich = e.photos.length > 0 || (e.materials ?? []).some((m) => m.kind === "audio" || m.kind === "deck");
+  return rich && (includePosters || inMaterialLibrary(e));
+}
+
+function isArchiveScenePhoto(p: ShowcasePhoto): boolean {
+  if (p.real === false) return false;
+  if (p.real === true) return p.cid !== "";
+  return p.cid !== "" && !p.id.endsWith("#cover");
+}
+
+export function scenePhotosOf(e: ShowcaseEvent): ShowcasePhoto[] {
+  return e.photos.filter(isArchiveScenePhoto);
+}
+
+export function searchPlazaLibrary(events: readonly ShowcaseEvent[], rawQuery: string, photoLimit = 12): LibrarySearchResult {
+  const tokens = rawQuery
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((tk) => tk !== "");
+
+  if (tokens.length === 0) {
+    return {
+      matchedIds: new Set(events.map((e) => e.id)),
+      hitReasons: new Map(),
+      matchedPhotos: [],
+    };
+  }
+
+  const matchedIds = new Set<string>();
+  const hitReasons = new Map<string, string>();
+  const rawPhotoHits: (MaterialPhotoHit & { readonly rank: number })[] = [];
+  const seenPhotoKey = new Set<string>();
+
+  for (let idx = 0; idx < events.length; idx++) {
+    const e = events[idx];
+    if (!e) continue;
+    const matLines = (e.materials ?? []).map((m) => m.title).filter((s) => s !== "");
+    const photoLines = e.photos.map((p) => p.title ?? "").filter((s) => s !== "");
+    const corpusLines = (e.searchText ?? "").split("\n").filter((s) => s !== "");
+    const metaLines = [e.title, e.organizer ?? "", e.group ?? "", e.place, ...(e.tags ?? [])].filter((s) => s !== "");
+
+    const hay = [...metaLines, ...matLines, ...photoLines, ...corpusLines].join("\n").toLowerCase();
+    if (!tokens.every((tk) => hay.includes(tk))) continue;
+
+    matchedIds.add(e.id);
+    const titleLower = e.title.toLowerCase();
+    const nonTitleTokens = tokens.filter((tk) => !titleLower.includes(tk));
+    const probeTokens = nonTitleTokens.length > 0 ? nonTitleTokens : tokens;
+
+    const evidencePool = [...matLines, ...corpusLines, ...photoLines, e.organizer ?? "", e.group ?? "", ...(e.tags ?? [])].filter(
+      (s) => s !== "" && s.toLowerCase() !== titleLower,
+    );
+    const matchedLine = evidencePool.find((line) => {
+      const low = line.toLowerCase();
+      return probeTokens.some((tk) => low.includes(tk));
+    });
+    if (matchedLine && (nonTitleTokens.length > 0 || !tokens.every((tk) => titleLower.includes(tk)))) {
+      hitReasons.set(e.id, matchedLine);
+    } else if (matchedLine && matLines.includes(matchedLine)) {
+      hitReasons.set(e.id, matchedLine);
+    }
+
+    const reason = hitReasons.get(e.id) ?? "";
+    for (const photo of e.photos) {
+      if (!isArchiveScenePhoto(photo)) continue;
+      const dedup = `${e.id}:${photo.cid}`;
+      if (seenPhotoKey.has(dedup)) continue;
+      seenPhotoKey.add(dedup);
+      const pTitle = (photo.title ?? "").toLowerCase();
+      const direct = pTitle !== "" && tokens.some((tk) => pTitle.includes(tk));
+      rawPhotoHits.push({ event: e, photo, reason: direct ? (photo.title ?? reason) : reason, direct, rank: idx });
+    }
+  }
+
+  rawPhotoHits.sort((a, b) => {
+    if (a.direct !== b.direct) return a.direct ? -1 : 1;
+    return a.rank - b.rank;
+  });
+
+  const matchedPhotos = rawPhotoHits.slice(0, photoLimit).map(({ rank: _, ...item }) => item);
+  return { matchedIds, hitReasons, matchedPhotos };
 }

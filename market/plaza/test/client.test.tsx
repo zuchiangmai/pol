@@ -13,6 +13,7 @@ import { act, createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import type { PlazaFace } from "../src/client/page.tsx";
+import { plazaCommands } from "../src/commands.ts";
 import * as plaza from "../src/index.ts";
 import { DEFAULT_CONFIG, type Plaza, type PlazaModel, type ShowcaseEvent } from "../src/model.ts";
 
@@ -63,31 +64,38 @@ function modelOf(mine = true) {
   });
   const shows: [string, boolean][] = [];
   const pins: [string, boolean][] = [];
-  const model: PlazaModel = {
-    sources: { plaza: source },
-    async show(id, on) {
+  const commands = plazaCommands({
+    readPlaza: async () => source.getSnapshot(),
+    now: () => NOW,
+    curateCity: async () => (mine ? CITY : undefined),
+    isClosed: () => false,
+    async setVisibility(id, on) {
       shows.push([id, on]);
       const was = source.getSnapshot();
       source.set({ ...was, events: was.events.map((e) => (e.id === id ? { ...e, shown: on, explicit: on ? "shown" : "hidden" } : e)) });
-      return true;
     },
-    async pin(id, on) {
+    async setPin(id, on) {
       pins.push([id, on]);
       const was = source.getSnapshot();
       source.set({ ...was, events: was.events.map((e) => (e.id === id ? { ...e, pinned: on, pinOrder: on ? 1 : 0, shown: true } : e)) });
-      return true;
     },
-    async movePin() {
-      return true;
-    },
-    async setCover() {
-      return true;
-    },
-    async configure(patch) {
+    reorderPin: async () => ({ moved: true }),
+    setCover: async () => undefined,
+    async updateConfig(patch) {
       const was = source.getSnapshot();
-      source.set({ ...was, config: { ...was.config, ...patch } });
-      return true;
+      const config = { ...was.config, ...patch };
+      source.set({ ...was, config });
+      return config;
     },
+  });
+  const model: PlazaModel = {
+    sources: { plaza: source },
+    commands,
+    show: async (id, on, hideSeries = false) => (await commands.present.run({ id, on, hideSeries })).ok,
+    pin: async (id, on) => (await commands.pin.run({ id, on })).ok,
+    movePin: async (id, dir) => (await commands.movePin.run({ id, direction: dir < 0 ? "up" : "down" })).ok,
+    setCover: async (id, cover) => (await commands.setCover.run({ id, cover })).ok,
+    configure: async (patch) => (await commands.configure.run(patch)).ok,
   };
   return { model, shows, pins };
 }

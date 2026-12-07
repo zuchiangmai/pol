@@ -29,7 +29,7 @@ export interface CurateDevice {
   saveQrImage(title: string, label: string, url: string): Promise<boolean>;
 }
 
-export interface CurateActions extends Omit<CurateModel, "sources" | "tile" | "reviewApplication" | "setFormOpen"> {
+export interface CurateActions extends Omit<CurateModel, "sources" | "commands" | "tile" | "reviewApplication" | "setFormOpen"> {
   reviewApplication(entryId: string, status: FormReviewStatus, note?: string): Promise<boolean>;
   setFormOpen(def: Pick<ResolvedFormDef, "scope" | "target" | "title" | "fields">, open: boolean): Promise<boolean>;
 }

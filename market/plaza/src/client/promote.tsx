@@ -1,37 +1,12 @@
+import type { ActionOutcome } from "@pol/app-kit";
 import type { EntryProps } from "@pol/ui";
 import type {} from "@pol-market/events";
 import { type ReactNode, useMemo, useState } from "react";
-import type { Plaza, ShowcaseEvent } from "../model.ts";
+import { type Exposure, exposureOf } from "../when.ts";
 import type { PlazaFace } from "./page.tsx";
 import "./plaza.css";
-import { rulesOf } from "./rules.ts";
 
-export type Exposure =
-  | { readonly key: "pinned"; readonly event: ShowcaseEvent }
-  | { readonly key: "shown"; readonly event: ShowcaseEvent; readonly by: "curator" | "rule" | "media"; readonly rule: string }
-  | { readonly key: "hidden"; readonly series: boolean }
-  | { readonly key: "passed"; readonly event: ShowcaseEvent }
-  | { readonly key: "coming" }
-  | { readonly key: "none" };
-
-export function exposureOf(
-  p: Pick<Plaza, "events" | "coming" | "config"> & { readonly hidden?: Plaza["hidden"] | undefined },
-  id: string,
-): Exposure {
-  const event = p.events.find((e) => e.id === id);
-  if (event?.pinned) return { key: "pinned", event };
-  const hid = p.hidden?.find((h) => h.id === id);
-  if (hid || event?.explicit === "hidden" || event?.explicit === "series-hidden")
-    return { key: "hidden", series: hid ? hid.series : event?.explicit === "series-hidden" };
-  if (event?.shown) {
-    if (event.explicit === "shown") return { key: "shown", event, by: "curator", rule: "" };
-    const rule = event.ruleId ? rulesOf(p.config).find((r) => r.id === event.ruleId) : undefined;
-    return rule ? { key: "shown", event, by: "rule", rule: rule.label } : { key: "shown", event, by: "media", rule: "" };
-  }
-  if (event) return { key: "passed", event };
-  if (p.coming.some((e) => e.id === id)) return { key: "coming" };
-  return { key: "none" };
-}
+export { type Exposure, exposureOf };
 
 export type ShowcaseProps = EntryProps<"events.promote", PlazaFace, never, "plaza">;
 
@@ -48,17 +23,18 @@ export function EventShowcase({ sub, surface, usePlaza, useCity, show, pin, toas
   const [busy, setBusy] = useState(false);
   const x = useMemo(() => exposureOf({ events, hidden, coming, config }, sub), [events, hidden, coming, config, sub]);
   if (surface !== "prepare" || !loaded || city === "" || city !== did) return null;
-  const run = async (fn: () => Promise<boolean>): Promise<void> => {
+  const run = async (fn: () => Promise<ActionOutcome<unknown>>): Promise<void> => {
     setBusy(true);
     try {
-      if (!(await fn())) toast(t("Not saved. Please try again."), true);
+      const res = await fn();
+      if (!res.ok) toast(t("Not saved. Please try again."), true);
     } catch {
       toast(t("Not saved. Please try again."), true);
     } finally {
       setBusy(false);
     }
   };
-  const act = (label: string, fn: () => Promise<boolean>): ReactNode => (
+  const act = (label: string, fn: () => Promise<ActionOutcome<unknown>>): ReactNode => (
     <button key={label} type="button" className="link" disabled={busy} onClick={() => void run(fn)}>
       {label}
     </button>

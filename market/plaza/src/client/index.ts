@@ -1,7 +1,8 @@
 import { cell, type Source } from "@pol/app-kit";
-import { sentence, withSaid } from "@pol/ui/helpers";
+import { bindCommands, sentence } from "@pol/ui/helpers";
 import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
+import type { PlazaConfig } from "../model.ts";
 import { PlazaCard, type PlazaCardFace, PlazaFlash } from "./card.tsx";
 import { type PlazaFace, PlazaPage } from "./page.tsx";
 import { EventShowcase } from "./promote.tsx";
@@ -28,24 +29,15 @@ function onEscape(fn: () => void): () => void {
 
 export function apply(ctx: Context): void {
   const model = ctx["model.plaza"];
-  const actions = withSaid(
-    {
-      show: model.show,
-      pin: model.pin,
-      movePin: model.movePin,
-      setCover: model.setCover,
-      configure: model.configure,
-    },
-    "plaza",
-  );
+  const cmds = bindCommands(model.commands, "plaza");
   const now = minute(ctx);
   const face: PlazaFace = {
     hooks: { plaza: model.sources.plaza, now },
-    show: actions.show,
-    pin: actions.pin,
-    movePin: actions.movePin,
-    setCover: actions.setCover,
-    configure: actions.configure,
+    show: (id: string, on: boolean, hideSeries?: boolean) => cmds.present({ id, on, ...(hideSeries !== undefined ? { hideSeries } : {}) }),
+    pin: (id: string, on: boolean) => cmds.pin({ id, on }),
+    movePin: (id: string, dir: -1 | 1) => cmds.movePin({ id, direction: dir < 0 ? "up" : "down" }),
+    setCover: (id: string, cover: string) => cmds.setCover({ id, cover }),
+    configure: (patch: Partial<PlazaConfig>) => cmds.configure(patch),
     onEscape,
   };
   const store = plazaStore();
