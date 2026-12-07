@@ -28,10 +28,11 @@ export interface Provider {
   readToken(j: Record<string, unknown>): { access: string; refresh: string; ttl: number } | null;
   api(base: string, access: string, path: string, q?: URLSearchParams): LinkRequest;
   user(get: Get): Promise<string | null>;
-  pull(get: Get, span: { from: number; now: number; tz: number }): Promise<ObsRow[]>;
+  pull(get: Get, span: { from: number; now: number; tz: number }, maybe: Maybe): Promise<ObsRow[]>;
 }
 
 export type Get = (path: string, q?: URLSearchParams) => Promise<Record<string, unknown>>;
+export type Maybe = (path: string, q?: URLSearchParams) => Promise<Record<string, unknown> | null>;
 
 interface Saved {
   clientId: string;
@@ -153,27 +154,45 @@ export function createLink(p: Provider, d: LinkDeps): Link {
           }),
         );
         await keep(s);
+        fresh = true;
       } catch (e) {
         if (e instanceof Stop && (e.code === "reauth" || e.code === "client")) {
+          const now2 = await load();
+          if (now2?.refresh && now2.refresh !== s.refresh && !now2.reauth) {
+            Object.assign(s, { access: now2.access, refresh: now2.refresh, expires: now2.expires });
+            fresh = true;
+            return;
+          }
           s.reauth = true;
           await keep(s);
         }
         throw e;
       }
     };
+    let fresh = false;
+    const tryGet = async (path: string, q?: URLSearchParams): Promise<Record<string, unknown> | null> => {
+      const j = await get(s.access as string, path, q);
+      if (j !== null || fresh) return j;
+      await refresh();
+      return get(s.access as string, path, q);
+    };
     const authed: Get = async (path, q) => {
-      let j = await get(s.access as string, path, q);
-      if (j === null) {
-        await refresh();
-        j = await get(s.access as string, path, q);
-        if (j === null) throw new Stop("server");
-      }
+      const j = await tryGet(path, q);
+      if (j === null) throw new Stop("server");
       return j;
+    };
+    const maybe: Maybe = async (path, q) => {
+      try {
+        return await tryGet(path, q);
+      } catch (e) {
+        if (e instanceof Stop && e.code === "forbidden") return null;
+        throw e;
+      }
     };
     try {
       if (!s.access || (s.expires ?? 0) - now < SKEW_MS) await refresh();
       const from = s.lastSync ? Math.max(now - p.gapDays * DAY, Math.min(now, s.lastSync) - p.againDays * DAY) : now - p.firstDays * DAY;
-      const rows = await p.pull(authed, { from, now, tz: d.tz() });
+      const rows = await p.pull(authed, { from, now, tz: d.tz() }, maybe);
       if (epoch !== mine) return { ok: false, code: "none" };
       const r = await d.importRows(s.userId, rows);
       s.lastSync = now;

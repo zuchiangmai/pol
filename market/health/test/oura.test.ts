@@ -295,4 +295,46 @@ describe("Oura link", () => {
     expect(await r.link.status()).toEqual({ state: "none" });
     expect(r.store.size).toBe(0);
   });
+
+  it("still syncs when a scope was withheld: SpO2 turned away costs only the SpO2", async () => {
+    let n = 0;
+    const r = rig((c) => {
+      if (c.url.endsWith("/h/1/oura/token")) return tokens(++n);
+      if (c.url.includes("personal_info")) return json({ id: "u-1" });
+      if (c.url.includes("daily_spo2")) return json({ detail: "scope" }, n > 1 ? 401 : 403);
+      return page([]);
+    });
+    await connect(r.link);
+    expect(await r.link.sync({ force: true })).toEqual({ ok: true, written: 0 });
+    r.now.t = NOW + 2 * 86_400_000;
+    expect(await r.link.sync({ force: true })).toEqual({ ok: true, written: 0 });
+    expect(r.calls.filter((c) => c.url.endsWith("/token"))).toHaveLength(2);
+  });
+
+  it("takes the tokens another tab already rotated instead of asking to connect again", async () => {
+    let n = 0;
+    const r = rig((c) =>
+      c.url.endsWith("/h/1/oura/token")
+        ? ++n === 1
+          ? tokens(1)
+          : json({ error: "invalid_grant" }, 400)
+        : c.url.includes("personal_info")
+          ? json({ id: "u-1" })
+          : page([]),
+    );
+    await connect(r.link);
+    const key = [...r.store.keys()][0] as string;
+    const old = r.store.get(key);
+    r.store.set(key, JSON.stringify({ ...JSON.parse(String(old)), access: "a9", refresh: "r9", expires: NOW + 3 * 86_400_000 }));
+    const get = r.store.get.bind(r.store);
+    let first = true;
+    r.store.get = (k: string) => {
+      if (!first || k !== key) return get(k);
+      first = false;
+      return old;
+    };
+    r.now.t = NOW + 2 * 86_400_000;
+    expect(await r.link.sync({ force: true })).toEqual({ ok: true, written: 0 });
+    expect(await r.link.status()).toMatchObject({ state: "connected" });
+  });
 });

@@ -222,9 +222,9 @@ export function SourcePage({
   const eraseAll = async () => {
     setBusy(true);
     try {
+      if (connector === "oura") await deps.oura.disconnect();
       await deps.db.rpc.eraseSource({ connector });
       if (connector === "whoop") await deps.whoop.disconnect();
-      if (connector === "oura") await deps.oura.disconnect();
       deps.shell.toast(t("Deleted"));
       changed();
       back();
