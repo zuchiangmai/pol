@@ -16,7 +16,7 @@ import type { SolaFace } from "../src/client/page.tsx";
 import { solaCommands } from "../src/commands.ts";
 import { NOT_IN_OFFICE, type SolaModel, type SolaRemote } from "../src/model.ts";
 import * as data from "./screens/data.ts";
-import { answered, layerOf } from "./screens/draw.tsx";
+import { fixtureReader, layerOf } from "./screens/draw.tsx";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -26,7 +26,12 @@ vi.hoisted(() => {
 let root: Context | undefined;
 let frame: Framed | undefined;
 beforeEach(() => {
-  vi.stubGlobal("fetch", vi.fn(answered));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      throw new Error("client must not call fetch directly");
+    }),
+  );
 });
 afterEach(async () => {
   await root?.fiber.dispose();
@@ -43,6 +48,7 @@ function modelOf() {
       asked.push([name, ...args]);
       return answer as never;
     };
+  const fixtures = fixtureReader();
   const layerCell = cell(layerOf());
   const boardCell = cell({ may: true, served: true, read: { group: "our-city", on: true, events: [] } });
   const coreOps: Omit<SolaModel, "sources" | "commands" | "refresh"> = {
@@ -68,7 +74,31 @@ function modelOf() {
     login: note("login", { account: null }),
     logout: note("logout"),
     retry: note("retry"),
-    pull: note("pull", []),
+    pull: async (_c, gid, between, tags) => {
+      asked.push(["pull", gid, between, tags]);
+      if (between) {
+        const from = new Date(between.from).toISOString().slice(0, 10);
+        const to = new Date(between.to).toISOString().slice(0, 10);
+        return fixtures.between(gid, from, to, tags ?? []);
+      }
+      return fixtures.upcoming(gid, tags ?? []);
+    },
+    peek: async (_c, id) => {
+      asked.push(["peek", id]);
+      return fixtures.peek(id);
+    },
+    group: async (_c, id) => {
+      asked.push(["group", id]);
+      return fixtures.group(id);
+    },
+    searchGroups: async (_c, query) => {
+      asked.push(["searchGroups", query]);
+      return fixtures.searchGroups(query);
+    },
+    accountGroups: async (_c, account) => {
+      asked.push(["accountGroups", account]);
+      return fixtures.accountGroups(account ? { id: account.id ?? "", name: account.name ?? "" } : null);
+    },
   };
   const model: SolaModel = {
     sources: {
@@ -174,7 +204,7 @@ test("its parts go into the places 活动, 策展 and 大使馆 leave, draw ther
   await vi.waitFor(() => expect(PLACES.flatMap((p) => slots.entriesOfSlot(p))).toEqual([]));
 });
 
-test("an event is read whole from Social Layer before it is taken in; one that cannot be read goes in as listed", async () => {
+test("face.take delegates to cmds.take with enrich=true and never calls global fetch from the client", async () => {
   const { model, asked } = modelOf();
   const { face } = await up(model);
   const listed = (id: string): SolaRemote => ({
@@ -197,30 +227,29 @@ test("an event is read whole from Social Layer before it is taken in; one that c
     full: false,
   });
   expect(await face.take(data.CITY, [listed("s1"), listed("s9")])).toBe(true);
-  const [[, city, list]] = asked as [[string, unknown, SolaRemote[]]];
+  expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+  const [[op, city, list, enrich]] = asked as [[string, unknown, SolaRemote[], boolean]];
+  expect(op).toBe("take");
   expect(city).toEqual(data.CITY);
-  expect(list.map((x) => [x.id, x.title, x.full])).toEqual([
-    ["s1", "Builders night", true],
-    ["s9", "Public", false],
-  ]);
-  expect(list[0]?.hosts.map((h) => h.name)).toEqual(["Builder", "Co Host"]);
+  expect(enrich).toBe(true);
+  expect(list.map((x) => x.id)).toEqual(["s1", "s9"]);
 });
 
-test("what was read of Social Layer is kept a while: a group once, an event and a month for five minutes", async () => {
-  const { model } = modelOf();
+test("what was read via commands is kept a while: a group once, an event and a month for five minutes, with zero client fetch", async () => {
+  const { model, asked } = modelOf();
   const { face } = await up(model);
-  const reads = vi.mocked(fetch);
-  const count = (part: string): number => reads.mock.calls.filter(([url]) => String(url).includes(part)).length;
+  const count = (op: string, arg: string): number => asked.filter(([name, first]) => name === op && first === arg).length;
   expect((await face.group("42"))?.venues.map((v) => v.name)).toEqual(["Hall A", "Garden"]);
   await face.group("42");
-  expect(count("/groups/42")).toBe(1);
+  expect(count("group", "42")).toBe(1);
   await face.peek("s1");
   await face.peek("s1");
-  expect(count("/events/s1")).toBe(1);
+  expect(count("peek", "s1")).toBe(1);
   await face.month("77", "2026-10-25", "2026-12-07", []);
   await face.month("77", "2026-10-25", "2026-12-07", []);
-  expect(count("start_date=2026-10-25")).toBe(1);
+  expect(count("pull", "77")).toBe(1);
   expect(await face.group("404")).toBeNull();
   expect(await face.group("404")).toBeNull();
-  expect(count("/groups/404")).toBe(2);
+  expect(count("group", "404")).toBe(2);
+  expect(vi.mocked(fetch)).not.toHaveBeenCalled();
 });

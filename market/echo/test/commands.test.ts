@@ -173,4 +173,38 @@ describe("echo headless commands", () => {
     }
     device.dispose();
   });
+
+  test("echo.stop, listen, revisit, and keep reject missing targets with not_found and zero svc.echo calls under hangHost", async () => {
+    const device = start(echo, {
+      me: COORD,
+      roles: ["coordinator"],
+      residents: [COORD, HOST, RES],
+      now: NOW,
+      offline: true,
+      hangHost: true,
+    });
+    device.office("coordinator", [COORD]);
+    seedTalk(device);
+
+    const model = device.model<EchoModel>("echo");
+    const t0 = performance.now();
+    const stopped = await model.commands.stop.run({ target: "missing-watch-id" });
+    const listened = await model.commands.listen.run({ target: "missing-watch-id", maxCalls: 10 });
+    const revisited = await model.commands.revisit.run({ target: "missing-watch-id" });
+    const kept = await model.commands.keep.run({ target: "missing-watch-id", keys: ["x:1001"] });
+    const elapsed = performance.now() - t0;
+
+    for (const outcome of [stopped, listened, revisited, kept]) {
+      expect(outcome.ok).toBe(false);
+      if (!outcome.ok) {
+        expect(outcome.error.code).toBe("not_found");
+        expect(outcome.error.field).toBe("target");
+        expect(outcome.error.retryable).toBe(false);
+        expect(outcome.error.nextStep).toContain("echo.summary");
+      }
+    }
+    expect(device.calls).toHaveLength(0);
+    expect(elapsed).toBeLessThan(200);
+    device.dispose();
+  });
 });

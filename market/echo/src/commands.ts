@@ -1436,11 +1436,24 @@ export function echoCommands(ops: EchoCommandOps) {
       errs: {
         forbidden: "Only this city's coordinators can stop Echo searches.",
         unavailable: "Echo search isn't turned on in this city.",
+        not_found: "Couldn't find this watch.",
       },
       async run({ target }): Promise<ActionOutcome<{ readonly target: string; readonly code: string; readonly stopped: boolean }>> {
         try {
           const snap = await ops.readEcho();
-          const resolved = resolveTarget(snap, target) ?? target.trim();
+          const resolved = resolveTarget(snap, target);
+          if (!resolved) {
+            return {
+              ok: false,
+              error: {
+                code: "not_found",
+                field: "target",
+                retryable: false,
+                messageKey: ops.refused.unknownEvent,
+                nextStep: "Run echo.summary to inspect available watch IDs and short codes.",
+              },
+            };
+          }
           await ops.stop(resolved);
           const codes = codeMapOf(await ops.readEcho());
           return {

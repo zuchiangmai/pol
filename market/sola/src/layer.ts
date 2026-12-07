@@ -42,6 +42,7 @@ import {
   type SolaStatus,
   SPACE_FIRST,
 } from "./model.ts";
+import type { Group, MemberGroup, Publish } from "./pull.ts";
 import { Accounts, Autos, Binds, Follows, Picks, Rules, Sent, Skips } from "./records.ts";
 import { solaLayerUnit } from "./units.ts";
 
@@ -289,6 +290,11 @@ function remoteOf(x: Record<string, unknown>, group: string): SolaRemote | undef
   const start = Number(x.start);
   if (!SID.test(id) || !Number.isSafeInteger(start)) return undefined;
   const end = Number(x.end);
+  const groupId = s(x.groupId, 80) || group;
+  const groupName = s(x.groupName, 120) || groupId;
+  const groupNickname = s(x.groupNickname, 120) || groupName;
+  const plan = typeof x.plan === "number" && Number.isSafeInteger(x.plan) && x.plan >= 1 ? x.plan : null;
+  const hosts = cleanHosts(x.hosts, groupNickname);
   return {
     id,
     title: s(x.title, 120),
@@ -299,15 +305,39 @@ function remoteOf(x: Record<string, unknown>, group: string): SolaRemote | undef
     place: s(x.place, 200),
     ...(typeof x.venueId === "string" && SID.test(x.venueId) ? { venueId: x.venueId } : {}),
     url: https(x.url),
-    external: "",
-    host: "",
-    group: { id: group, name: group, nickname: group },
-    series: "",
+    external: s(x.external, 500),
+    host: s(x.host, 120),
+    group: { id: groupId, name: groupName, nickname: groupNickname },
+    series: s(x.series, 80),
     cancelled: x.status === "cancelled",
     image: https(x.image),
-    plan: null,
-    hosts: [],
-    full: false,
+    plan,
+    hosts,
+    full: x.full === true,
+  };
+}
+
+function remoteGroupOf(raw: Record<string, unknown>): Group {
+  const s = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
+  const publish: Publish = raw.publish === "everyone" || raw.publish === "member" || raw.publish === "manager" ? raw.publish : "everyone";
+  const venues = Array.isArray(raw.venues)
+    ? raw.venues
+        .filter((v): v is Record<string, unknown> => Boolean(v) && typeof v === "object")
+        .map((v) => ({ id: s(v.id, 80), name: s(v.name, 120) }))
+        .filter((v) => v.id !== "")
+    : [];
+  const tags = Array.isArray(raw.tags) ? raw.tags.filter((t): t is string => typeof t === "string" && t.length <= 60).slice(0, 40) : [];
+  return {
+    id: s(raw.id, 80),
+    name: s(raw.name, 120),
+    nickname: s(raw.nickname, 120) || s(raw.name, 120),
+    image: https(raw.image),
+    publish,
+    approval: raw.approval === true,
+    count: typeof raw.count === "number" && Number.isSafeInteger(raw.count) ? raw.count : null,
+    timezone: s(raw.timezone, 64),
+    venues,
+    tags,
   };
 }
 
@@ -851,6 +881,11 @@ export function layerOf(ctx: Ctx): LayerPart {
       await load();
     },
     async pick(e, on, extra = {}) {
+      const who = me();
+      const isReviewer = reviews(e.polis, who);
+      const isHost = who !== "" && who === e.host;
+      if (!isReviewer && !isHost) throw new Error(REVIEWERS_ONLY);
+      if (!isReviewer && (extra.venue !== undefined || extra.kind !== undefined)) throw new Error(REVIEWERS_ONLY);
       await Picks.put(ctx.store, {
         key: e.id,
         to: e.polis,
@@ -901,13 +936,24 @@ export function layerOf(ctx: Ctx): LayerPart {
       for (const id of ids) if (SID.test(id)) await Skips.put(ctx.store, { key: id, to: c.id, body: {} });
       await load();
     },
-    async take(c, list) {
+    async take(c, list, enrich = false) {
       mustReview(c);
       const rule = ruleOf(c.id);
       const spaces = here(c.id) ? (read?.spaces ?? []) : [];
+      const sola = enrich ? ctx["svc.sola"] : undefined;
       for (const x of list) {
         if (!SID.test(x.id)) continue;
-        await Events.put(ctx.store, { key: takenKey(x.id), to: c.id, body: snapshot(x, ctx.clock.now(), rule, spaces) });
+        let next = x;
+        if (sola && !x.full) {
+          try {
+            const got = await sola.call("event", { id: x.id });
+            if (got.event && !got.gone) {
+              const full = remoteOf(got.event, x.group.id);
+              if (full) next = { ...x, ...full, group: full.group.id ? full.group : x.group };
+            }
+          } catch {}
+        }
+        await Events.put(ctx.store, { key: takenKey(next.id), to: c.id, body: snapshot(next, ctx.clock.now(), rule, spaces) });
       }
       await load();
       return true;
@@ -1039,11 +1085,52 @@ export function layerOf(ctx: Ctx): LayerPart {
       if (!done && goesOut(x) && spaceHolds(x)) throw new Error(SPACE_FIRST);
       await load();
     },
-    async pull(c, group, between) {
+    async pull(c, group, between, tags) {
       const sola = mustServe();
       if (!SID.test(group)) throw new Error("Check the Social Layer group link and enter it again.");
-      const got = await sola.call("pull", { group, ...(between ? { from: between.from, to: between.to } : {}) });
+      const cleanTags = tags ? [...new Set(tags.filter(tagOk))].slice(0, 8) : [];
+      const got = await sola.call("pull", {
+        group,
+        ...(between ? { from: between.from, to: between.to } : {}),
+        ...(cleanTags.length > 0 ? { tags: cleanTags } : {}),
+      });
       return got.events.map((x) => remoteOf(x, group)).filter((x): x is SolaRemote => x !== undefined && here(c.id));
+    },
+    async peek(_c, id) {
+      const sola = mustServe();
+      if (!SID.test(id)) return null;
+      const got = await sola.call("event", { id });
+      if (got.gone) return { id, gone: true };
+      return got.event ? (remoteOf(got.event, "") ?? null) : null;
+    },
+    async group(_c, id) {
+      const sola = mustServe();
+      if (!SID.test(id)) return null;
+      const got = await sola.call("group", { id });
+      return got.group ? remoteGroupOf(got.group) : null;
+    },
+    async searchGroups(_c, query) {
+      const sola = mustServe();
+      const q = query.trim();
+      if (q === "") return [];
+      const got = await sola.call("search-groups", { query: q });
+      return got.groups.map((g) => remoteGroupOf(g));
+    },
+    async accountGroups(_c, account) {
+      const id = account?.id?.trim() ?? "";
+      const name = account?.name?.trim() ?? "";
+      if (id === "" && name === "") return [];
+      const sola = mustServe();
+      const got = await sola.call("user-groups", {
+        ...(id !== "" ? { id } : {}),
+        ...(name !== "" ? { name } : {}),
+      });
+      return got.groups.map(
+        (g): MemberGroup => ({
+          ...remoteGroupOf(g),
+          role: typeof g.role === "string" && g.role !== "" ? g.role : "member",
+        }),
+      );
     },
     async refresh() {
       askLogin = true;

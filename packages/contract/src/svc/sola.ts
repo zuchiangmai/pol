@@ -10,6 +10,55 @@ const ACCOUNT = {
   },
 } as const satisfies FieldShape;
 
+const HOST_OUT = {
+  type: "map",
+  req: ["id", "name", "image", "url"],
+  fields: {
+    id: { type: "string" },
+    name: { type: "string" },
+    image: { type: "string" },
+    url: { type: "string" },
+    own: { type: "boolean" },
+  },
+} as const satisfies FieldShape;
+
+const VENUE_OUT = {
+  type: "map",
+  req: ["id", "name"],
+  fields: {
+    id: { type: "string" },
+    name: { type: "string" },
+  },
+} as const satisfies FieldShape;
+
+const GROUP_FIELDS = {
+  id: { type: "string" },
+  name: { type: "string" },
+  nickname: { type: "string" },
+  image: { type: "string" },
+  publish: { type: "string" },
+  approval: { type: "boolean" },
+  count: { type: "integer" },
+  timezone: { type: "string" },
+  venues: { type: "list", items: VENUE_OUT },
+  tags: { type: "list", items: { type: "string" } },
+} as const;
+
+const GROUP_OUT = {
+  type: "map",
+  req: ["id", "name", "nickname", "image", "publish", "approval", "timezone", "venues"],
+  fields: GROUP_FIELDS,
+} as const satisfies FieldShape;
+
+const MEMBER_GROUP_OUT = {
+  type: "map",
+  req: ["id", "name", "nickname", "image", "publish", "approval", "timezone", "venues", "role"],
+  fields: {
+    ...GROUP_FIELDS,
+    role: { type: "string" },
+  },
+} as const satisfies FieldShape;
+
 const EVENT_OUT = {
   type: "map",
   req: ["id", "title", "about", "start", "tz", "place", "url", "image"],
@@ -23,7 +72,16 @@ const EVENT_OUT = {
     place: { type: "string" },
     venueId: { type: "string", doc: "The Social Layer venue id, when the event uses a group venue." },
     url: { type: "string", doc: "The event's page on Social Layer." },
+    external: { type: "string" },
+    host: { type: "string" },
+    groupId: { type: "string" },
+    groupName: { type: "string" },
+    groupNickname: { type: "string" },
+    series: { type: "string" },
     image: { type: "string" },
+    plan: { type: "integer" },
+    hosts: { type: "list", items: HOST_OUT },
+    full: { type: "boolean" },
     status: { type: "string" },
   },
 } as const satisfies FieldShape;
@@ -106,9 +164,38 @@ export const description = service({
       args: {
         type: "map",
         req: ["group"],
-        fields: { group: { type: "string" }, from: { type: "integer" }, to: { type: "integer" } },
+        fields: {
+          group: { type: "string" },
+          from: { type: "integer" },
+          to: { type: "integer" },
+          tags: { type: "list", items: { type: "string" } },
+        },
       },
       ret: { type: "map", req: ["events"], fields: { events: { type: "list", items: EVENT_OUT } } },
+      errs: REFUSED,
+    },
+    event: {
+      doc: "Reads a single event from Social Layer by id, or reports gone when missing.",
+      args: { type: "map", req: ["id"], fields: { id: { type: "string" } } },
+      ret: { type: "map", fields: { event: EVENT_OUT, gone: { type: "boolean" } } },
+      errs: REFUSED,
+    },
+    group: {
+      doc: "Reads a Social Layer group's details, venues, and tags.",
+      args: { type: "map", req: ["id"], fields: { id: { type: "string" } } },
+      ret: { type: "map", fields: { group: GROUP_OUT } },
+      errs: REFUSED,
+    },
+    "search-groups": {
+      doc: "Searches Social Layer groups by keyword or handle.",
+      args: { type: "map", req: ["query"], fields: { query: { type: "string" } } },
+      ret: { type: "map", req: ["groups"], fields: { groups: { type: "list", items: GROUP_OUT } } },
+      errs: REFUSED,
+    },
+    "user-groups": {
+      doc: "Lists Social Layer groups that an account belongs to.",
+      args: { type: "map", fields: { id: { type: "string" }, name: { type: "string" } } },
+      ret: { type: "map", req: ["groups"], fields: { groups: { type: "list", items: MEMBER_GROUP_OUT } } },
       errs: REFUSED,
     },
   },

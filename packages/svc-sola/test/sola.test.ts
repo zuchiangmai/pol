@@ -464,3 +464,84 @@ test("solaApi supports GET /auth/nonce, POST /auth/verify_wallet, and PATCH /use
   });
   expect(await words(p.call("push", { group: "1", event }, { asker: COORD, to: CITY }))).toBe("busy");
 });
+
+test("svc.sola event, group, search-groups, user-groups, and tagged pull proxy Social Layer public reads", async () => {
+  const seen: string[] = [];
+  const fetcher = (async (url: string) => {
+    seen.push(url);
+    const u = new URL(url);
+    if (u.pathname.endsWith("/groups/42")) {
+      return new Response(
+        JSON.stringify({
+          data: {
+            id: 42,
+            name: "our-city",
+            nickname: "Our City",
+            image_url: "https://datastore.sola.day/our-city.png",
+            can_publish_event: "member",
+            events_count: 12,
+            venues: [{ id: "v7", title: "Hall A" }],
+            event_tag_list: ["ai", "web3"],
+          },
+        }),
+      );
+    }
+    if (u.pathname.endsWith("/search")) {
+      return new Response(JSON.stringify({ groups: [{ id: 42, name: "our-city", nickname: "Our City" }] }));
+    }
+    if (u.pathname.endsWith("/users/9/groups")) {
+      return new Response(JSON.stringify([{ group: { id: 42, name: "our-city", nickname: "Our City" }, role: "owner", active: true }]));
+    }
+    if (u.pathname.endsWith("/events/s1")) {
+      return new Response(
+        JSON.stringify({
+          data: {
+            id: "s1",
+            title: "Builders Night",
+            start_time: "2026-12-01T10:00:00Z",
+            owner: { id: "u1", nickname: "Builder" },
+            event_roles: [{ role: "co_host", item_type: "User", item_id: "u3", display_name: "Co Host" }],
+          },
+        }),
+      );
+    }
+    if (u.pathname.endsWith("/events/missing")) {
+      return new Response("not found", { status: 404 });
+    }
+    if (u.pathname.endsWith("/events")) {
+      return new Response(JSON.stringify({ data: [{ id: "s1", title: "Builders Night", start_time: "2026-12-01T10:00:00Z" }] }));
+    }
+    return new Response("not found", { status: 404 });
+  }) as typeof fetch;
+
+  const api = solaApi("https://api.sola.day/api/v1", "https://sola.day", 1000, fetcher);
+  const p = provider({ api });
+
+  const grp = await p.call("group", { id: "42" }, { asker: ANA, to: CITY });
+  expect(grp.group).toMatchObject({ id: "42", venues: [{ id: "v7", name: "Hall A" }], tags: ["ai", "web3"] });
+
+  const found = (await p.call("search-groups", { query: "our" }, { asker: ANA, to: CITY })) as {
+    groups: { id: string }[];
+  };
+  expect(found.groups.map((g) => g.id)).toEqual(["42"]);
+
+  const mine = (await p.call("user-groups", { id: "9" }, { asker: ANA, to: CITY })) as {
+    groups: { id: string; role: string }[];
+  };
+  expect(mine.groups[0]).toMatchObject({ id: "42", role: "owner" });
+
+  const ev = (await p.call("event", { id: "s1" }, { asker: ANA, to: CITY })) as {
+    event?: { id: string; full?: boolean; hosts?: { name: string }[] };
+  };
+  expect(ev.event).toMatchObject({ id: "s1", full: true });
+  expect(ev.event?.hosts?.map((h) => h.name)).toEqual(["Builder", "Co Host"]);
+
+  const gone = await p.call("event", { id: "missing" }, { asker: ANA, to: CITY });
+  expect(gone).toEqual({ gone: true });
+
+  const pulled = (await p.call("pull", { group: "42", tags: ["ai"] }, { asker: ANA, to: CITY })) as {
+    events: { id: string }[];
+  };
+  expect(pulled.events.map((e) => e.id)).toEqual(["s1"]);
+  expect(seen.some((url) => url.includes("tags%5B%5D=ai"))).toBe(true);
+});

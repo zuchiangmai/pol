@@ -9,6 +9,7 @@ export interface Group extends SolaGroupRef {
   readonly count: number | null;
   readonly timezone: string;
   readonly venues: readonly { readonly id: string; readonly name: string }[];
+  readonly tags?: readonly string[];
 }
 
 export interface MemberGroup extends Group {
