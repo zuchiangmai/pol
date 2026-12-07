@@ -1,6 +1,7 @@
 import type { EventFeedbackSummary, FoldedFormEntry, FormReviewStatus, ResolvedFormDef, Source, Tile } from "@pol/app-kit";
 import type { ActionOutcome } from "@pol/contract/outcome";
 import type { ReviewEventInput } from "@pol-market/events";
+import type { CurateCommands } from "./commands.ts";
 
 declare module "cordis" {
   interface Context {
@@ -134,6 +135,7 @@ export interface CurateFormsSnap {
 
 export interface CurateModel {
   readonly sources: { readonly curate: Source<CurateSnap>; readonly forms?: Source<CurateFormsSnap> };
+  readonly commands: CurateCommands;
   readonly tile: Source<Tile>;
   pass(list: readonly CurateEvent[], note?: string): Promise<boolean>;
   decline(list: readonly CurateEvent[], why: string, note?: string): Promise<boolean>;

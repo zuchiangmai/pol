@@ -1,24 +1,19 @@
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PlazaConfig, PlazaEvent, PlazaRule, RuleKind, ShowcaseEvent, ShowcasePhoto } from "../model.ts";
+import { discoverPresets, matchesRule, rulesOf, slugRuleId } from "../rules.ts";
+import { inMaterialLibrary, isRulePresentable, scenePhotosOf, searchPlazaLibrary } from "../search.ts";
+import { isStageReady, splitShowcase, startedAt, wall } from "../when.ts";
+import { wallFmt } from "./format.ts";
 import { CHECK_ICON, CLOSE_ICON, DOWN_ICON, UP_ICON } from "./icons.tsx";
-import { type PlazaFace, type PlazaProps, splitShowcase } from "./page.tsx";
-import { discoverPresets, matchesClientRule, rulesOf, slugRuleId } from "./rules.ts";
-import { inClientMaterialLibrary, isRulePresentable, scenePhotosOf, searchPlazaLibrary } from "./search.ts";
+import type { PlazaFace, PlazaProps } from "./page.tsx";
 import type { PlazaStoreProps } from "./store.ts";
-import { wall, wallFmt } from "./when.ts";
 
 type T = PlazaProps["t"];
 type UseFile = PlazaProps["useFile"];
 
 const mdOf = (e: { readonly start: number; readonly tz: string }): string =>
   wallFmt(wall(e.start, e.tz), { month: "short", day: "numeric" });
-
-const startedAt = (e: ShowcaseEvent, now: number): boolean =>
-  e.pinned || e.explicit === "shown" || e.state === "live" || e.state === "ended" || e.start <= now;
-
-const isStageReady = (e: ShowcaseEvent): boolean =>
-  e.photos.length > 0 || (e.materials ?? []).some((m) => m.kind === "audio" || m.kind === "deck");
 
 function ThumbImg({ photo, useFile }: { readonly photo: ShowcasePhoto; readonly useFile: UseFile }): ReactNode {
   const blobUrl = useFile(photo.cid || "none", photo.mime || "image/jpeg");
@@ -156,7 +151,7 @@ export function Pick({
   }, [ruleDraft]);
 
   const draftHits = useMemo(
-    () => (draftRule ? events.filter((e) => isRulePresentable(e, includePosters) && matchesClientRule(e, draftRule)).length : 0),
+    () => (draftRule ? events.filter((e) => isRulePresentable(e, includePosters) && matchesRule(e, draftRule)).length : 0),
     [events, draftRule, includePosters],
   );
 
@@ -164,7 +159,7 @@ export function Pick({
   const searchResult = useMemo(() => searchPlazaLibrary(events, query, 12), [events, query]);
 
   const filtered = useMemo(() => {
-    const anyLibrary = events.some(inClientMaterialLibrary);
+    const anyLibrary = events.some(inMaterialLibrary);
     const base = events.filter((e) => {
       if (hasQuery && !searchResult.matchedIds.has(e.id)) return false;
       if (tab === "shown" && !(e.shown && startedAt(e, now))) return false;
@@ -172,7 +167,7 @@ export function Pick({
       return true;
     });
     if (tab === "library" && anyLibrary) {
-      const libOnly = base.filter(inClientMaterialLibrary);
+      const libOnly = base.filter(inMaterialLibrary);
       return libOnly.length > 0 || !hasQuery ? libOnly : base;
     }
     return base;
@@ -353,7 +348,7 @@ export function Pick({
             {rules.length > 0 ? (
               <ul className="pz-pins-list pz-rules-list">
                 {rules.map((r, i) => {
-                  const hits = events.filter((e) => isRulePresentable(e, includePosters) && matchesClientRule(e, r)).length;
+                  const hits = events.filter((e) => isRulePresentable(e, includePosters) && matchesRule(e, r)).length;
                   return (
                     <li key={r.id} className={r.on ? "" : "off"}>
                       <span className="pz-rule-kind">{ruleKindLabel(r.kind, t)}</span>

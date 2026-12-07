@@ -3,9 +3,10 @@ import { DeskCard, DeskCardLead, type DeskCardRow, DeskCardRows, DeskHead, type 
 import type {} from "@pol/ui-widgets/model";
 import { type ReactNode, type UIEvent, useMemo, useRef, useState } from "react";
 import type { Plaza, PlazaConfig, PlazaEvent, ShowcaseEvent, ShowcasePhoto } from "../model.ts";
-import { splitShowcase, usePhotoSrc } from "./page.tsx";
-import { rulesOf } from "./rules.ts";
-import { under, wall, wallFmt, whenOf } from "./when.ts";
+import { rulesOf } from "../rules.ts";
+import { splitShowcase, under, wall } from "../when.ts";
+import { wallFmt, whenOf } from "./format.ts";
+import { usePhotoSrc } from "./page.tsx";
 import "./card.css";
 
 export interface PlazaCardFace {

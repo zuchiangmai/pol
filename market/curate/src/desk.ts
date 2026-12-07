@@ -32,6 +32,7 @@ import {
 import type { ActionError, ActionOutcome } from "@pol/contract/outcome";
 import { actionErrorOf } from "@pol/contract/outcome";
 import type { ReviewEventInput } from "@pol-market/events";
+import { curateCommands } from "./commands.ts";
 import {
   type CurateCity,
   type CurateEvent,
@@ -417,117 +418,180 @@ export function deskOf(ctx: Ctx): CurateModel {
     }
   };
 
-  return {
-    sources: { curate: snap, forms: formsSnap },
-    tile,
-    reviewEvent,
-    async pass(list, note = "") {
-      if (list.length === 0) return false;
-      await Promise.all([localReady(slice), localReady(formSlice)]);
-      const snapForms = formsSnap.getSnapshot();
-      const vetting = snapForms.vetting ?? snapForms.applications;
-      const ok = await judge(list, { ok: true });
-      if (!ok) return false;
-      const to = office();
-      const cleanNote = note.trim().slice(0, 1000);
-      const reviewed = new Set<string>();
-      for (const e of list) {
-        const match = latestHostApplyOf(vetting, e.host, e.id);
-        if (!match || reviewed.has(match.id)) continue;
-        const nextNote = cleanNote !== "" ? cleanNote : match.note;
-        if (match.status === "ok" && nextNote === match.note) continue;
-        reviewed.add(match.id);
-        await FormReviews.put(ctx.store, {
-          key: match.id,
-          to,
-          body: { entry: match.id, status: "ok", ...(nextNote === "" ? {} : { note: nextNote }) },
-        });
-      }
-      if (reviewed.size > 0) await localReady(formSlice);
-      return true;
-    },
-    async decline(list, why, note = "") {
-      if (list.length === 0) return false;
-      await Promise.all([localReady(slice), localReady(formSlice)]);
-      const snapForms = formsSnap.getSnapshot();
-      const vetting = snapForms.vetting ?? snapForms.applications;
-      const said = cleanLine(why).slice(0, WHY_MAX);
-      const ok = await judge(list, said === "" ? { ok: false } : { ok: false, why: said });
-      if (!ok) return false;
-      const to = office();
-      const cleanNote = note.trim().slice(0, 1000);
-      const reviewed = new Set<string>();
-      for (const e of list) {
-        const match = latestHostApplyOf(vetting, e.host, e.id);
-        if (match?.status !== "wait" || reviewed.has(match.id)) continue;
-        reviewed.add(match.id);
-        const nextNote = cleanNote !== "" ? cleanNote : match.note !== "" ? match.note : said;
-        await FormReviews.put(ctx.store, {
-          key: match.id,
-          to,
-          body: { entry: match.id, status: "no", ...(nextNote === "" ? {} : { note: nextNote }) },
-        });
-      }
-      if (reviewed.size > 0) await localReady(formSlice);
-      return true;
-    },
-    async bin(e, on) {
+  const pass: CurateModel["pass"] = async (list, note = "") => {
+    if (list.length === 0) return false;
+    await Promise.all([localReady(slice), localReady(formSlice)]);
+    const snapForms = formsSnap.getSnapshot();
+    const vetting = snapForms.vetting ?? snapForms.applications;
+    const ok = await judge(list, { ok: true });
+    if (!ok) return false;
+    const to = office();
+    const cleanNote = note.trim().slice(0, 1000);
+    const reviewed = new Set<string>();
+    for (const e of list) {
+      const match = latestHostApplyOf(vetting, e.host, e.id);
+      if (!match || reviewed.has(match.id)) continue;
+      const nextNote = cleanNote !== "" ? cleanNote : match.note;
+      if (match.status === "ok" && nextNote === match.note) continue;
+      reviewed.add(match.id);
+      await FormReviews.put(ctx.store, {
+        key: match.id,
+        to,
+        body: { entry: match.id, status: "ok", ...(nextNote === "" ? {} : { note: nextNote }) },
+      });
+    }
+    if (reviewed.size > 0) await localReady(formSlice);
+    return true;
+  };
+
+  const decline: CurateModel["decline"] = async (list, why, note = "") => {
+    if (list.length === 0) return false;
+    await Promise.all([localReady(slice), localReady(formSlice)]);
+    const snapForms = formsSnap.getSnapshot();
+    const vetting = snapForms.vetting ?? snapForms.applications;
+    const said = cleanLine(why).slice(0, WHY_MAX);
+    const ok = await judge(list, said === "" ? { ok: false } : { ok: false, why: said });
+    if (!ok) return false;
+    const to = office();
+    const cleanNote = note.trim().slice(0, 1000);
+    const reviewed = new Set<string>();
+    for (const e of list) {
+      const match = latestHostApplyOf(vetting, e.host, e.id);
+      if (match?.status !== "wait" || reviewed.has(match.id)) continue;
+      reviewed.add(match.id);
+      const nextNote = cleanNote !== "" ? cleanNote : match.note !== "" ? match.note : said;
+      await FormReviews.put(ctx.store, {
+        key: match.id,
+        to,
+        body: { entry: match.id, status: "no", ...(nextNote === "" ? {} : { note: nextNote }) },
+      });
+    }
+    if (reviewed.size > 0) await localReady(formSlice);
+    return true;
+  };
+
+  const bin: CurateModel["bin"] = async (e, on) => {
+    await localReady(slice);
+    const to = office();
+    await Trash.put(ctx.store, { key: e.id, to, body: { on } });
+    await Promise.all([localReady(slice), localReady(logSlice)]);
+    return true;
+  };
+
+  const setHosts: CurateModel["setHosts"] = async (e, hosts) => {
+    await localReady(slice);
+    const to = office();
+    open(e);
+    const list = [...new Set(hosts)].filter((who) => who !== "");
+    if (list.length === 0) return false;
+    await HostLists.put(ctx.store, { key: e.id, to, body: { hosts: list } });
+    await localReady(slice);
+    return true;
+  };
+
+  const addPlace: CurateModel["addPlace"] = async (name) => {
+    await localReady(slice);
+    const v = name.trim().slice(0, PLACE_MAX);
+    if (v === "" || places().includes(v)) return false;
+    if (places().length >= PLACES_MAX) throw refusal("You can add up to {n} usual places.", { n: PLACES_MAX });
+    return setPlaces([...places(), v]);
+  };
+
+  const removePlace: CurateModel["removePlace"] = async (name) => {
+    await localReady(slice);
+    return setPlaces(places().filter((x) => x !== name));
+  };
+
+  const setAllowVisitors: CurateModel["setAllowVisitors"] = async (on) => {
+    await localReady(slice);
+    const to = office();
+    await VisitorPolicy.put(ctx.store, { key: "policy", to, body: { allowVisitors: on } });
+    await localReady(slice);
+    return true;
+  };
+
+  const reviewApplication: NonNullable<CurateModel["reviewApplication"]> = async (entryId, status, note = "") => {
+    await Promise.all([localReady(slice), localReady(formSlice)]);
+    const to = office();
+    const cleanNote = note.trim().slice(0, 1000);
+    await FormReviews.put(ctx.store, {
+      key: entryId,
+      to,
+      body: { entry: entryId, status, ...(cleanNote === "" ? {} : { note: cleanNote }) },
+    });
+    await localReady(formSlice);
+    return true;
+  };
+
+  const setFormOpen: NonNullable<CurateModel["setFormOpen"]> = async (def, openFlag) => {
+    await Promise.all([localReady(slice), localReady(formSlice)]);
+    const to = office();
+    await FormDefs.put(ctx.store, {
+      key: formDefKey(def.scope, def.target),
+      to,
+      body: { scope: def.scope, target: def.target, title: def.title, open: openFlag, fields: [...def.fields] },
+    });
+    await localReady(formSlice);
+    return true;
+  };
+
+  const commands = curateCommands({
+    async readSnap(): Promise<CurateSnap> {
       await localReady(slice);
-      const to = office();
-      await Trash.put(ctx.store, { key: e.id, to, body: { on } });
-      await Promise.all([localReady(slice), localReady(logSlice)]);
-      return true;
+      return snap.getSnapshot();
     },
-    async setHosts(e, hosts) {
-      await localReady(slice);
-      const to = office();
-      open(e);
-      const list = [...new Set(hosts)].filter((who) => who !== "");
-      if (list.length === 0) return false;
-      await HostLists.put(ctx.store, { key: e.id, to, body: { hosts: list } });
-      await localReady(slice);
-      return true;
+    async readForms(): Promise<CurateFormsSnap> {
+      await localReady(formSlice);
+      return formsSnap.getSnapshot();
     },
-    async addPlace(name) {
-      await localReady(slice);
-      const v = name.trim().slice(0, PLACE_MAX);
-      if (v === "" || places().includes(v)) return false;
-      if (places().length >= PLACES_MAX) throw refusal("You can add up to {n} usual places.", { n: PLACES_MAX });
-      return setPlaces([...places(), v]);
+    pass: async (list, note) => {
+      await pass(list, note);
+    },
+    decline: async (list, why, note) => {
+      await decline(list, why, note);
+    },
+    bin: async (e, on) => {
+      await bin(e, on);
+    },
+    setHosts: async (e, hosts) => {
+      await setHosts(e, hosts);
+    },
+    addPlace: async (name) => {
+      await addPlace(name);
     },
     removePlace: async (name) => {
-      await localReady(slice);
-      return setPlaces(places().filter((x) => x !== name));
+      await removePlace(name);
     },
-    async setAllowVisitors(on) {
-      await localReady(slice);
-      const to = office();
-      await VisitorPolicy.put(ctx.store, { key: "policy", to, body: { allowVisitors: on } });
-      await localReady(slice);
-      return true;
+    setAllowVisitors: async (on) => {
+      await setAllowVisitors(on);
     },
-    async reviewApplication(entryId, status, note = "") {
-      await Promise.all([localReady(slice), localReady(formSlice)]);
-      const to = office();
-      const cleanNote = note.trim().slice(0, 1000);
-      await FormReviews.put(ctx.store, {
-        key: entryId,
-        to,
-        body: { entry: entryId, status, ...(cleanNote === "" ? {} : { note: cleanNote }) },
-      });
-      await localReady(formSlice);
-      return true;
+    reviewEvent: (input) =>
+      reviewEvent(
+        input.decision === "approve"
+          ? { key: input.key, decision: "approve" }
+          : { key: input.key, decision: "decline", reason: input.reason ?? "" },
+      ),
+    reviewApplication: async (entryId, status, note) => {
+      await reviewApplication(entryId, status, note);
     },
-    async setFormOpen(def, openFlag) {
-      await Promise.all([localReady(slice), localReady(formSlice)]);
-      const to = office();
-      await FormDefs.put(ctx.store, {
-        key: formDefKey(def.scope, def.target),
-        to,
-        body: { scope: def.scope, target: def.target, title: def.title, open: openFlag, fields: [...def.fields] },
-      });
-      await localReady(formSlice);
-      return true;
+    setFormOpen: async (def, openFlag) => {
+      await setFormOpen(def, openFlag);
     },
+  });
+
+  return {
+    sources: { curate: snap, forms: formsSnap },
+    commands,
+    tile,
+    reviewEvent,
+    pass,
+    decline,
+    bin,
+    setHosts,
+    addPlace,
+    removePlace,
+    setAllowVisitors,
+    reviewApplication,
+    setFormOpen,
   };
 }

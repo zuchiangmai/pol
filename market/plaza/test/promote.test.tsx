@@ -78,9 +78,20 @@ function draw(
   owner: { surface?: "prepare" | "recap"; city?: string; closed?: boolean; write?: "throw" | "refuse" } = {},
 ): Drawn {
   const drawn: Drawn = { shows: [], pins: [], toasts: [] };
-  const answer = async (): Promise<boolean> => {
+  const answer = async <T,>(
+    data: T,
+  ): Promise<
+    | { readonly ok: true; readonly data: T }
+    | {
+        readonly ok: false;
+        readonly error: { readonly code: "forbidden"; readonly retryable: false; readonly messageKey: string; readonly nextStep: string };
+      }
+  > => {
     if (owner.write === "throw") throw new Error("store down");
-    return owner.write !== "refuse";
+    if (owner.write === "refuse") {
+      return { ok: false, error: { code: "forbidden", retryable: false, messageKey: "Not saved.", nextStep: "Retry." } };
+    }
+    return { ok: true, data };
   };
   const source = cell(plaza);
   const kit = standardKit({
@@ -105,16 +116,16 @@ function draw(
         surface={owner.surface ?? "prepare"}
         usePlaza={hookOf(source)}
         useNow={hookOf(cell(NOW))}
-        show={async (id, on) => {
+        show={async (id, on, hideSeries) => {
           drawn.shows.push([id, on]);
-          return answer();
+          return answer({ id, code: id, on, hideSeries: hideSeries === true });
         }}
         pin={async (id, on) => {
           drawn.pins.push([id, on]);
-          return answer();
+          return answer({ id, code: id, pinned: on });
         }}
-        movePin={async () => true}
-        configure={async () => true}
+        movePin={async (id, dir) => ({ ok: true, data: { id, code: id, direction: dir < 0 ? "up" : "down" } })}
+        configure={async (patch) => ({ ok: true, data: { config: { ...DEFAULT_CONFIG, ...patch } } })}
         onEscape={() => () => undefined}
         t={domain("plaza")}
       />,

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { cell } from "@pol/app-kit";
+import { cell, refusal } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
@@ -14,7 +14,8 @@ import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import type { CurateFace } from "../src/client/kit.ts";
-import type { CurateModel, CurateSnap } from "../src/model.ts";
+import { curateCommands } from "../src/commands.ts";
+import type { CurateFormsSnap, CurateModel, CurateSnap } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => {
@@ -43,10 +44,26 @@ function modelOf(): CurateModel {
     online: true,
   };
   const no = async (): Promise<never> => {
-    throw new Error("Only coordinators and curators can open this.");
+    throw refusal("Only coordinators and curators can open this.");
   };
+  const emptyForms: CurateFormsSnap = { loaded: true, online: true, defs: new Map(), feedback: [], applications: [], vetting: [] };
+  const commands = curateCommands({
+    readSnap: async () => snap,
+    readForms: async () => emptyForms,
+    pass: no,
+    decline: no,
+    bin: no,
+    setHosts: no,
+    addPlace: no,
+    removePlace: no,
+    setAllowVisitors: no,
+    reviewEvent: no,
+    reviewApplication: no,
+    setFormOpen: no,
+  });
   return {
     sources: { curate: cell(snap) },
+    commands,
     tile: cell({ waiting: 3, label: "3 场待审核" }),
     pass: no,
     decline: no,

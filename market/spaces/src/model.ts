@@ -17,6 +17,7 @@ import type {
   Tile,
 } from "@pol/app-kit";
 import type { ActionOutcome, ReviewHoldInput } from "@pol-market/events";
+import type { SpacesCommands } from "./commands.ts";
 
 export type { CityHold, CitySpace, SpaceKind, SpacePersonAccess, SpacePhoto, SpaceRule };
 
@@ -56,7 +57,7 @@ export interface SpacePhotoDraft {
   readonly mime: string;
   readonly size: number;
   readonly caption?: string;
-  readonly ref: FileRef;
+  readonly ref?: FileRef;
 }
 
 export interface SpacesBoard {
@@ -132,6 +133,7 @@ export interface SpacesModel {
   readonly sources: {
     readonly board: Source<SpacesBoard>;
   };
+  readonly commands: SpacesCommands;
   readonly tile: Source<Tile>;
   saveSpace(input: SpaceInput): Promise<string>;
   removeSpace(id: string): Promise<void>;

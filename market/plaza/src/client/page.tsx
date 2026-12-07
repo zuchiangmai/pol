@@ -1,35 +1,38 @@
+import type { ActionOutcome } from "@pol/app-kit";
 import type { MainProps, Source } from "@pol/ui";
 import { Avatar } from "@pol/ui-kit/avatar";
 import { Button } from "@pol/ui-kit/button";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { PlazaConfigureOutput, PlazaCoverOutput, PlazaMovePinOutput, PlazaPinOutput, PlazaPresentOutput } from "../commands.ts";
 import {
   DEFAULT_RULES,
   type Plaza,
   type PlazaConfig,
-  type PlazaModel,
-  type PlazaRule,
   type ShowcaseEvent,
   type ShowcaseMaterial,
   type ShowcaseMaterialKind,
   type ShowcasePhoto,
   type ShowcaseResident,
 } from "../model.ts";
+import { matchesRule, rulesOf } from "../rules.ts";
+import { isStageReady, soonOf, splitShowcase, under, wall } from "../when.ts";
+import { wallFmt, whenOf } from "./format.ts";
 import { CLOSE_ICON, NEXT_ICON, PREV_ICON } from "./icons.tsx";
 import { Pick } from "./pick.tsx";
 import "./plaza.css";
-import { clientRuleRankOf, matchesClientRule, rulesOf } from "./rules.ts";
 import type { PlazaStoreProps } from "./store.ts";
-import { soonOf, under, wall, wallFmt, whenOf } from "./when.ts";
+
+export { splitShowcase };
 
 export interface PlazaFace {
   readonly hooks: { readonly plaza: Source<Plaza>; readonly now: Source<number> };
-  readonly show: PlazaModel["show"];
-  readonly pin: PlazaModel["pin"];
-  readonly movePin: PlazaModel["movePin"];
-  readonly setCover?: PlazaModel["setCover"];
-  readonly configure: PlazaModel["configure"];
+  readonly show: (id: string, on: boolean, hideSeries?: boolean) => Promise<ActionOutcome<PlazaPresentOutput>>;
+  readonly pin: (id: string, on: boolean) => Promise<ActionOutcome<PlazaPinOutput>>;
+  readonly movePin: (id: string, dir: -1 | 1) => Promise<ActionOutcome<PlazaMovePinOutput>>;
+  readonly setCover?: (id: string, cover: string) => Promise<ActionOutcome<PlazaCoverOutput>>;
+  readonly configure: (patch: Partial<PlazaConfig>) => Promise<ActionOutcome<PlazaConfigureOutput>>;
   readonly onEscape: (fn: () => void) => () => void;
 }
 
@@ -50,82 +53,8 @@ const FALLBACK_CONFIG: PlazaConfig = {
 const mdOf = (e: { readonly start: number; readonly tz: string }): string =>
   wallFmt(wall(e.start, e.tz), { month: "short", day: "numeric" });
 
-const startedAt = (e: ShowcaseEvent, now: number): boolean =>
-  e.pinned || e.explicit === "shown" || e.state === "live" || e.state === "ended" || e.start <= now;
-
-const isStageReady = (e: ShowcaseEvent): boolean =>
-  e.photos.length > 0 || (e.materials ?? []).some((m) => m.kind === "audio" || m.kind === "deck");
-
 const SCENES_PAGE = 24;
 const CHRONICLES_PAGE = 50;
-
-export function splitShowcase(
-  events: readonly ShowcaseEvent[],
-  rules: readonly PlazaRule[],
-  now: number,
-): {
-  readonly heroes: readonly ShowcaseEvent[];
-  readonly scenes: readonly ShowcaseEvent[];
-  readonly chronicles: readonly ShowcaseEvent[];
-  readonly shownCount: number;
-} {
-  const shown = events.filter((e) => e.shown && startedAt(e, now));
-  const stagePool = shown.filter(isStageReady);
-  const chronicles = shown.filter((e) => !isStageReady(e));
-  const firstActiveRuleId = rules.find((r) => r.on)?.id ?? "";
-
-  const rankedForHero = [...stagePool].sort((a, b) => {
-    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-    const aOrder = a.pinOrder ?? 0;
-    const bOrder = b.pinOrder ?? 0;
-    if (a.pinned && aOrder !== bOrder) return aOrder - bOrder;
-
-    const aLive = under(a, now) ? 1 : 0;
-    const bLive = under(b, now) ? 1 : 0;
-    if (aLive !== bLive) return bLive - aLive;
-
-    const aRealCount = a.realPhotos ?? 0;
-    const bRealCount = b.realPhotos ?? 0;
-    const aMajor = a.count >= 12 || aRealCount >= 4 || (firstActiveRuleId !== "" && a.ruleId === firstActiveRuleId && a.count >= 3) ? 1 : 0;
-    const bMajor = b.count >= 12 || bRealCount >= 4 || (firstActiveRuleId !== "" && b.ruleId === firstActiveRuleId && b.count >= 3) ? 1 : 0;
-    if (aMajor !== bMajor) return bMajor - aMajor;
-    if (aMajor === 1) {
-      const aVisual = a.photos.length > 0 ? 1 : 0;
-      const bVisual = b.photos.length > 0 ? 1 : 0;
-      if (aVisual !== bVisual) return bVisual - aVisual;
-      const aSceneGallery = aRealCount >= 4 ? 1 : 0;
-      const bSceneGallery = bRealCount >= 4 ? 1 : 0;
-      if (aSceneGallery !== bSceneGallery) return bSceneGallery - aSceneGallery;
-    }
-
-    const aDeep = a.count >= 6 ? 1 : 0;
-    const bDeep = b.count >= 6 ? 1 : 0;
-    if (aDeep !== bDeep) return bDeep - aDeep;
-
-    const aReal = aRealCount > 0 ? 1 : 0;
-    const bReal = bRealCount > 0 ? 1 : 0;
-    if (aReal !== bReal) return bReal - aReal;
-
-    const aRank = clientRuleRankOf(a, rules);
-    const bRank = clientRuleRankOf(b, rules);
-    if (aRank !== bRank) return aRank - bRank;
-
-    if (a.count !== b.count) return b.count - a.count;
-    return b.start - a.start || (a.id < b.id ? -1 : 1);
-  });
-
-  const heroes = rankedForHero.slice(0, 3);
-  const heroIds = new Set(heroes.map((h) => h.id));
-  const scenes = stagePool
-    .filter((e) => !heroIds.has(e.id))
-    .sort((a, b) => {
-      const aRank = clientRuleRankOf(a, rules);
-      const bRank = clientRuleRankOf(b, rules);
-      if (aRank !== bRank) return aRank - bRank;
-      return b.start - a.start || (a.id < b.id ? -1 : 1);
-    });
-  return { heroes, scenes, chronicles, shownCount: shown.length };
-}
 
 interface ViewerState {
   readonly eventId: string;
@@ -201,12 +130,12 @@ export function PlazaPage({
   const rules = useMemo(() => rulesOf(config), [config]);
   const { heroes, scenes, chronicles, shownCount } = useMemo(() => splitShowcase(events, rules, now), [events, rules, now]);
 
-  const activeTopicRules = useMemo(() => rules.filter((r) => r.on && scenes.some((e) => matchesClientRule(e, r))), [rules, scenes]);
+  const activeTopicRules = useMemo(() => rules.filter((r) => r.on && scenes.some((e) => matchesRule(e, r))), [rules, scenes]);
 
   const visibleScenes = useMemo(() => {
     if (topicFilter === "all") return scenes;
     const rule = activeTopicRules.find((r) => r.id === topicFilter);
-    return rule ? scenes.filter((e) => matchesClientRule(e, rule)) : scenes;
+    return rule ? scenes.filter((e) => matchesRule(e, rule)) : scenes;
   }, [scenes, activeTopicRules, topicFilter]);
   const scenesLimit = scenesShown.for === topicFilter ? scenesShown.n : SCENES_PAGE;
 

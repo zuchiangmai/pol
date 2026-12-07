@@ -1,4 +1,5 @@
 import type { Source } from "@pol/app-kit";
+import type { PlazaCommands } from "./commands.ts";
 
 declare module "cordis" {
   interface Context {
@@ -145,6 +146,7 @@ export interface PlazaHidden {
 
 export interface PlazaModel {
   readonly sources: { readonly plaza: Source<Plaza> };
+  readonly commands: PlazaCommands;
   show(id: string, on: boolean, hideSeries?: boolean): Promise<boolean>;
   pin(id: string, on: boolean): Promise<boolean>;
   movePin(id: string, dir: -1 | 1): Promise<boolean>;

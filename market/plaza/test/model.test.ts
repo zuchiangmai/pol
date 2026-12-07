@@ -1,11 +1,11 @@
 import { readingsAsked, start } from "@pol/app-kit/testing";
 import { Cid } from "@pol/zu";
 import { expect, test, vi } from "vitest";
-import { soonOf } from "../src/client/when.ts";
 import { conciseRole, displayCityName } from "../src/feed.ts";
 import * as plaza from "../src/index.ts";
 import { DEFAULT_CONFIG, type PlazaModel } from "../src/model.ts";
 import { CITY_CARD_KEY, CITY_CARD_TYPE } from "../src/units.ts";
+import { soonOf } from "../src/when.ts";
 
 const CITY = "did:zu:city";
 const NOW = Date.UTC(2026, 10, 18, 12, 0);

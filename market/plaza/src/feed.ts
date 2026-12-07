@@ -18,6 +18,7 @@ import {
 } from "@pol/app-kit";
 import { compareCid } from "@pol/contract/projection";
 import type { CityView } from "@pol/device";
+import { plazaCommands } from "./commands.ts";
 import {
   DEFAULT_CONFIG,
   DEFAULT_RULES,
@@ -875,137 +876,166 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
     return ctx.city.source.getSnapshot().did;
   }
 
-  return {
-    sources: { plaza },
-    async show(id, on, hideSeries = false) {
-      const to = await ensureOffice();
-      if (!to) return false;
-      const target = plaza.getSnapshot().events.find((e) => e.id === id);
-      const sKey = target?.seriesKey ?? "";
-      const prev = choices.get(id)?.body;
-      if (!on) {
-        await Shows.put(ctx.store, {
-          key: id,
-          to,
-          body: { on: false, pin: false, ...(prev?.cover ? { cover: prev.cover } : {}) },
-        });
-        if (hideSeries && sKey !== "") {
-          await Shows.put(ctx.store, { key: `${SERIES_PREFIX}${sKey}`, to, body: { on: false } });
-        }
-      } else {
-        await Shows.put(ctx.store, {
-          key: id,
-          to,
-          body: {
-            on: true,
-            pin: prev?.pin === true,
-            ...(prev?.order ? { order: prev.order } : {}),
-            ...(prev?.cover ? { cover: prev.cover } : {}),
-          },
-        });
-        if (sKey !== "" && choices.get(`${SERIES_PREFIX}${sKey}`)?.body.on === false) {
-          await Shows.put(ctx.store, { key: `${SERIES_PREFIX}${sKey}`, to, body: { on: true } });
-        }
+  async function setVisibility(id: string, on: boolean, hideSeries: boolean): Promise<void> {
+    const to = await ensureOffice();
+    if (!to) return;
+    const target = plaza.getSnapshot().events.find((e) => e.id === id);
+    const sKey = target?.seriesKey ?? "";
+    const prev = choices.get(id)?.body;
+    if (!on) {
+      await Shows.put(ctx.store, {
+        key: id,
+        to,
+        body: { on: false, pin: false, ...(prev?.cover ? { cover: prev.cover } : {}) },
+      });
+      if (hideSeries && sKey !== "") {
+        await Shows.put(ctx.store, { key: `${SERIES_PREFIX}${sKey}`, to, body: { on: false } });
       }
-      await localReady(slice);
-      return true;
-    },
-
-    async pin(id, on) {
-      const to = await ensureOffice();
-      if (!to) return false;
-      const prev = choices.get(id)?.body;
-      const pinnedNow = plaza
-        .getSnapshot()
-        .events.filter((e) => e.pinned && e.id !== id)
-        .sort((a, b) => a.pinOrder - b.pinOrder || b.start - a.start);
-      if (on) {
-        await Shows.put(ctx.store, {
-          key: id,
-          to,
-          body: { on: true, pin: true, order: 1, ...(prev?.cover ? { cover: prev.cover } : {}) },
-        });
-        let rank = 2;
-        for (const p of pinnedNow) {
-          const pPrev = choices.get(p.id)?.body;
-          if (rank <= HERO_PINS_MAX) {
-            await Shows.put(ctx.store, {
-              key: p.id,
-              to,
-              body: { on: true, pin: true, order: rank++, ...(pPrev?.cover ? { cover: pPrev.cover } : {}) },
-            });
-          } else {
-            await Shows.put(ctx.store, {
-              key: p.id,
-              to,
-              body: { on: true, pin: false, ...(pPrev?.cover ? { cover: pPrev.cover } : {}) },
-            });
-          }
-        }
-      } else {
-        await Shows.put(ctx.store, {
-          key: id,
-          to,
-          body: { on: true, pin: false, ...(prev?.cover ? { cover: prev.cover } : {}) },
-        });
-      }
-      await localReady(slice);
-      return true;
-    },
-
-    async movePin(id, dir) {
-      const to = await ensureOffice();
-      if (!to) return false;
-      const list = plaza
-        .getSnapshot()
-        .events.filter((e) => e.pinned)
-        .sort((a, b) => a.pinOrder - b.pinOrder || b.start - a.start || (a.id < b.id ? -1 : 1));
-      const idx = list.findIndex((e) => e.id === id);
-      const swapIdx = idx + dir;
-      if (idx < 0 || swapIdx < 0 || swapIdx >= list.length) return false;
-      const reordered = [...list];
-      const [moved] = reordered.splice(idx, 1);
-      if (!moved) return false;
-      reordered.splice(swapIdx, 0, moved);
-      let rank = 1;
-      for (const item of reordered) {
-        const iPrev = choices.get(item.id)?.body;
-        await Shows.put(ctx.store, {
-          key: item.id,
-          to,
-          body: { on: true, pin: true, order: rank++, ...(iPrev?.cover ? { cover: iPrev.cover } : {}) },
-        });
-      }
-      await localReady(slice);
-      return true;
-    },
-
-    async setCover(id, cover) {
-      const to = await ensureOffice();
-      if (!to) return false;
-      const prev = choices.get(id)?.body;
+    } else {
       await Shows.put(ctx.store, {
         key: id,
         to,
         body: {
-          ...(prev?.on !== undefined ? { on: prev.on } : { on: true }),
-          ...(prev?.pin !== undefined ? { pin: prev.pin } : {}),
+          on: true,
+          pin: prev?.pin === true,
           ...(prev?.order ? { order: prev.order } : {}),
-          cover,
+          ...(prev?.cover ? { cover: prev.cover } : {}),
         },
       });
-      await localReady(slice);
-      return true;
-    },
+      if (sKey !== "" && choices.get(`${SERIES_PREFIX}${sKey}`)?.body.on === false) {
+        await Shows.put(ctx.store, { key: `${SERIES_PREFIX}${sKey}`, to, body: { on: true } });
+      }
+    }
+    await localReady(slice);
+  }
 
-    async configure(patch) {
-      const to = await ensureOffice();
-      if (!to) return false;
-      const current = configOf(choices);
-      const next: PlazaConfig = { ...current, ...patch };
-      await Shows.put(ctx.store, { key: CONFIG_KEY, to, body: next });
+  async function setPin(id: string, on: boolean): Promise<void> {
+    const to = await ensureOffice();
+    if (!to) return;
+    const prev = choices.get(id)?.body;
+    const pinnedNow = plaza
+      .getSnapshot()
+      .events.filter((e) => e.pinned && e.id !== id)
+      .sort((a, b) => a.pinOrder - b.pinOrder || b.start - a.start);
+    if (on) {
+      await Shows.put(ctx.store, {
+        key: id,
+        to,
+        body: { on: true, pin: true, order: 1, ...(prev?.cover ? { cover: prev.cover } : {}) },
+      });
+      let rank = 2;
+      for (const p of pinnedNow) {
+        const pPrev = choices.get(p.id)?.body;
+        if (rank <= HERO_PINS_MAX) {
+          await Shows.put(ctx.store, {
+            key: p.id,
+            to,
+            body: { on: true, pin: true, order: rank++, ...(pPrev?.cover ? { cover: pPrev.cover } : {}) },
+          });
+        } else {
+          await Shows.put(ctx.store, {
+            key: p.id,
+            to,
+            body: { on: true, pin: false, ...(pPrev?.cover ? { cover: pPrev.cover } : {}) },
+          });
+        }
+      }
+    } else {
+      await Shows.put(ctx.store, {
+        key: id,
+        to,
+        body: { on: true, pin: false, ...(prev?.cover ? { cover: prev.cover } : {}) },
+      });
+    }
+    await localReady(slice);
+  }
+
+  async function reorderPin(id: string, dir: -1 | 1): Promise<boolean> {
+    const to = await ensureOffice();
+    if (!to) return false;
+    const list = plaza
+      .getSnapshot()
+      .events.filter((e) => e.pinned)
+      .sort((a, b) => a.pinOrder - b.pinOrder || b.start - a.start || (a.id < b.id ? -1 : 1));
+    const idx = list.findIndex((e) => e.id === id);
+    const swapIdx = idx + dir;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= list.length) return false;
+    const reordered = [...list];
+    const [moved] = reordered.splice(idx, 1);
+    if (!moved) return false;
+    reordered.splice(swapIdx, 0, moved);
+    let rank = 1;
+    for (const item of reordered) {
+      const iPrev = choices.get(item.id)?.body;
+      await Shows.put(ctx.store, {
+        key: item.id,
+        to,
+        body: { on: true, pin: true, order: rank++, ...(iPrev?.cover ? { cover: iPrev.cover } : {}) },
+      });
+    }
+    await localReady(slice);
+    return true;
+  }
+
+  async function writeCover(id: string, cover: string): Promise<void> {
+    const to = await ensureOffice();
+    if (!to) return;
+    const prev = choices.get(id)?.body;
+    await Shows.put(ctx.store, {
+      key: id,
+      to,
+      body: {
+        ...(prev?.on !== undefined ? { on: prev.on } : { on: true }),
+        ...(prev?.pin !== undefined ? { pin: prev.pin } : {}),
+        ...(prev?.order ? { order: prev.order } : {}),
+        cover,
+      },
+    });
+    await localReady(slice);
+  }
+
+  async function updateConfig(patch: Partial<PlazaConfig>): Promise<PlazaConfig> {
+    const to = await ensureOffice();
+    const current = configOf(choices);
+    if (!to) return current;
+    const next: PlazaConfig = { ...current, ...patch };
+    await Shows.put(ctx.store, { key: CONFIG_KEY, to, body: next });
+    await localReady(slice);
+    return next;
+  }
+
+  const commands = plazaCommands({
+    async readPlaza(): Promise<Plaza> {
       await localReady(slice);
-      return true;
+      return plaza.getSnapshot();
+    },
+    now: () => ctx.clock.now(),
+    curateCity: ensureOffice,
+    isClosed: () => ctx.city.source.getSnapshot().closed !== undefined,
+    setVisibility,
+    setPin,
+    reorderPin: async (id, dir) => ({ moved: await reorderPin(id, dir) }),
+    setCover: writeCover,
+    updateConfig,
+  });
+
+  return {
+    sources: { plaza },
+    commands,
+    async show(id, on, hideSeries = false) {
+      return (await commands.present.run({ id, on, hideSeries })).ok;
+    },
+    async pin(id, on) {
+      return (await commands.pin.run({ id, on })).ok;
+    },
+    async movePin(id, dir) {
+      return (await commands.movePin.run({ id, direction: dir < 0 ? "up" : "down" })).ok;
+    },
+    async setCover(id, cover) {
+      return (await commands.setCover.run({ id, cover })).ok;
+    },
+    async configure(patch) {
+      return (await commands.configure.run(patch)).ok;
     },
   };
 }
