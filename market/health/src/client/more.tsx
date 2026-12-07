@@ -3,10 +3,11 @@ import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { ChartColumn, DatabaseBackup, FileSpreadsheet, History, Info, QrCode, Scale, ShieldCheck, SmartphoneNfc } from "lucide-react";
-import { type ChangeEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ChangeEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { AiRow } from "./ai-row.tsx";
 import { AppleRow } from "./apple-import.tsx";
 import { tallyOf } from "./backup-reminder.ts";
+import { CloudRow, ouraCloud, polarCloud, wahooCloud, withingsCloud } from "./cloud.tsx";
 import { countOn } from "./count.ts";
 import type { Deps } from "./deps.ts";
 import { backupName, makeBackup, passwordProblem, restoreBackup } from "./export-flow.ts";
@@ -356,6 +357,10 @@ export function More({
   flash?: number;
   onFlashed?: () => void;
 }) {
+  const oura = useMemo(() => ouraCloud(deps), [deps]);
+  const withings = useMemo(() => withingsCloud(deps), [deps]);
+  const polar = useMemo(() => polarCloud(deps), [deps]);
+  const wahoo = useMemo(() => wahooCloud(deps), [deps]);
   const [past, setPast] = useState(0);
   const [last, setLast] = useState<Record<string, number | null> | null>(null);
   useEffect(() => {
@@ -415,6 +420,18 @@ export function More({
         </li>
         <li>
           <WhoopRow deps={deps} changed={changed} stamp={stamp} dbReady={dbReady} />
+        </li>
+        <li>
+          <CloudRow deps={deps} cloud={oura} changed={changed} stamp={stamp} dbReady={dbReady} />
+        </li>
+        <li>
+          <CloudRow deps={deps} cloud={withings} changed={changed} stamp={stamp} dbReady={dbReady} />
+        </li>
+        <li>
+          <CloudRow deps={deps} cloud={polar} changed={changed} stamp={stamp} dbReady={dbReady} />
+        </li>
+        <li>
+          <CloudRow deps={deps} cloud={wahoo} changed={changed} stamp={stamp} dbReady={dbReady} />
         </li>
         <li>
           <AppleRow deps={deps} changed={changed} dbReady={dbReady} last={last ? (last.apple_health ?? null) : undefined} />

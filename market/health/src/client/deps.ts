@@ -16,15 +16,20 @@ import { createAccount, type HealthAccount, partitioned } from "./lib/account.ts
 import { sharedLimit } from "./lib/ai/shared-limit.ts";
 import { boxOf } from "./lib/box.ts";
 import { writeClip } from "./lib/clip.ts";
+import { createLink, type Link } from "./lib/health/cloud/link.ts";
 import { createInbox, type Inbox } from "./lib/health/inbox.ts";
 import type { HealthOs } from "./lib/health/os.ts";
+import { OURA } from "./lib/health/oura/provider.ts";
+import { POLAR } from "./lib/health/polar/provider.ts";
 import type { Net } from "./lib/health/proto/request.ts";
 import type { KeyStore } from "./lib/health/store/keys.ts";
 import { browserRtc, relayOf, runLan } from "./lib/health/sync/browser.ts";
 import { createSessionHost } from "./lib/health/sync/host.ts";
 import { createLan, type Lan } from "./lib/health/sync/lan.ts";
 import { webName } from "./lib/health/sync/names.ts";
+import { WAHOO } from "./lib/health/wahoo/provider.ts";
 import { createWhoop, type Whoop } from "./lib/health/whoop/sync.ts";
+import { WITHINGS } from "./lib/health/withings/provider.ts";
 import { backendNet, v02Config } from "./lib/net.ts";
 import { publicUrl } from "./lib/site.ts";
 import { type LinkFlow, linkFlow } from "./link-flow.ts";
@@ -77,6 +82,14 @@ export interface Deps {
   ai: AiService;
   whoop: Whoop;
   whoopRedirect: string;
+  oura: Link;
+  ouraRedirect: string;
+  withings: Link;
+  withingsRedirect: string;
+  polar: Link;
+  polarRedirect: string;
+  wahoo: Link;
+  wahooRedirect: string;
   takeQuery(): URLSearchParams;
   leave(url: string): void;
   copy(text: string): Promise<boolean>;
@@ -157,6 +170,46 @@ export function createDeps(
     net: backend,
     importRows: (userId, rows) => db.rpc.importWhoop({ userId, rows }),
     redirect: whoopRedirect,
+    now: () => Date.now(),
+    tz: () => -new Date().getTimezoneOffset(),
+  });
+  const ouraRedirect = publicUrl("/health/oura");
+  const oura = createLink(OURA, {
+    scratch,
+    box,
+    net: backend,
+    importRows: (userId, rows) => db.rpc.importLink({ connector: "oura", userId, rows }),
+    redirect: ouraRedirect,
+    now: () => Date.now(),
+    tz: () => -new Date().getTimezoneOffset(),
+  });
+  const withingsRedirect = publicUrl("/health/withings");
+  const withings = createLink(WITHINGS, {
+    scratch,
+    box,
+    net: backend,
+    importRows: (userId, rows) => db.rpc.importLink({ connector: "withings", userId, rows }),
+    redirect: withingsRedirect,
+    now: () => Date.now(),
+    tz: () => -new Date().getTimezoneOffset(),
+  });
+  const polarRedirect = publicUrl("/health/polar");
+  const polar = createLink(POLAR, {
+    scratch,
+    box,
+    net: backend,
+    importRows: (userId, rows) => db.rpc.importLink({ connector: "polar", userId, rows }),
+    redirect: polarRedirect,
+    now: () => Date.now(),
+    tz: () => -new Date().getTimezoneOffset(),
+  });
+  const wahooRedirect = publicUrl("/health/wahoo");
+  const wahoo = createLink(WAHOO, {
+    scratch,
+    box,
+    net: { base: "", fetch: (input, init) => fetch(input, init) },
+    importRows: (userId, rows) => db.rpc.importLink({ connector: "wahoo", userId, rows }),
+    redirect: wahooRedirect,
     now: () => Date.now(),
     tz: () => -new Date().getTimezoneOffset(),
   });
@@ -334,6 +387,14 @@ export function createDeps(
     ai: createAiService({ client: createAiClient(), scratch: own, db: db.rpc, now: () => Date.now(), shared: sharedLimit }),
     whoop: { ...whoop, disconnect: () => sync.stopWhoop() },
     whoopRedirect,
+    oura,
+    ouraRedirect,
+    withings,
+    withingsRedirect,
+    polar,
+    polarRedirect,
+    wahoo,
+    wahooRedirect,
     profile,
     sync,
     lan,

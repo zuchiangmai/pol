@@ -182,6 +182,14 @@ export function openPrepared(db: Db, env: { now?: number } = {}): string[] {
   return recoverCrashed(db, env);
 }
 
+export type LinkConnector = "oura" | "withings" | "polar" | "wahoo";
+const LINKS: Record<string, { name: string; parser: string }> = {
+  oura: { name: "Oura", parser: "oura-v2" },
+  withings: { name: "Withings", parser: "withings-v2" },
+  polar: { name: "Polar", parser: "polar-v3" },
+  wahoo: { name: "Wahoo", parser: "wahoo-v1" },
+};
+
 const num = (v: unknown): number => Number(v);
 
 function comparatorOf(detail: unknown): "<" | ">" | "<=" | ">=" | undefined {
@@ -525,6 +533,16 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
     importWhoop(a: { userId: string; rows: ObsRow[] }) {
       if (!/^[0-9A-Za-z-]{1,64}$/.test(a.userId)) throw new HealthDbError("bad_args", "userId");
       const { importId } = begin(db, { connector: "whoop", externalId: a.userId, name: "WHOOP" }, "whoop-v2");
+      const r = write(db, importId, a.rows);
+      finish(db, importId, { now: now() });
+      return { written: r.written, rejected: r.rejected };
+    },
+
+    importLink(a: { connector: LinkConnector; userId: string; rows: ObsRow[] }) {
+      const kind = Object.hasOwn(LINKS, a.connector) ? LINKS[a.connector] : undefined;
+      if (!kind) throw new HealthDbError("bad_args", "connector");
+      if (!/^[0-9A-Za-z-]{1,64}$/.test(a.userId)) throw new HealthDbError("bad_args", "userId");
+      const { importId } = begin(db, { connector: a.connector, externalId: a.userId, name: kind.name }, kind.parser);
       const r = write(db, importId, a.rows);
       finish(db, importId, { now: now() });
       return { written: r.written, rejected: r.rejected };
