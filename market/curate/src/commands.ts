@@ -141,8 +141,8 @@ interface CurateCommandOps {
     readonly decision: "approve" | "decline";
     readonly reason?: string;
   }): Promise<ActionOutcome<void>>;
-  reviewApplication(entryId: string, status: FormReviewStatus, note?: string): Promise<void>;
-  setFormOpen(def: Pick<ResolvedFormDef, "scope" | "target" | "title" | "fields">, open: boolean): Promise<void>;
+  reviewApplication?(entryId: string, status: FormReviewStatus, note?: string): Promise<void>;
+  setFormOpen?(def: Pick<ResolvedFormDef, "scope" | "target" | "title" | "fields">, open: boolean): Promise<void>;
 }
 
 const formFieldSchema = s.object({
@@ -901,6 +901,17 @@ export function curateCommands(ops: CurateCommandOps) {
         status: s.oneOf(...FORM_REVIEW_STATUSES),
       }),
       async run(args): Promise<ActionOutcome<CurateReviewApplicationOutput>> {
+        if (!ops.reviewApplication) {
+          return {
+            ok: false,
+            error: {
+              code: "unavailable",
+              retryable: false,
+              messageKey: "Application review is unavailable.",
+              nextStep: "Upgrade the curate plugin before reviewing host applications.",
+            },
+          };
+        }
         try {
           const forms = await ops.readForms();
           const all = forms.vetting ?? forms.applications;
@@ -939,6 +950,17 @@ export function curateCommands(ops: CurateCommandOps) {
         open: s.boolean(),
       }),
       async run(args): Promise<ActionOutcome<CurateSetFormOpenOutput>> {
+        if (!ops.setFormOpen) {
+          return {
+            ok: false,
+            error: {
+              code: "unavailable",
+              retryable: false,
+              messageKey: "Updating form status is unavailable.",
+              nextStep: "Upgrade the curate plugin before updating form status.",
+            },
+          };
+        }
         try {
           const forms = await ops.readForms();
           const existing = forms.defs.get(formDefKey(args.scope, args.target));
