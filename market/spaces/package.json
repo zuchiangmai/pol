@@ -27,6 +27,7 @@
     "@pol/ui": "*",
     "@pol/ui-kit": "*",
     "@pol/ui-theme": "*",
+    "@pol/ui-widgets": "*",
     "cordis": "*",
     "react": "19.3.0",
     "react-dom": "19.3.0"

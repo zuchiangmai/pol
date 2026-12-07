@@ -1,8 +1,10 @@
 import { type ActionOutcome, unwrapOutcome } from "@pol/app-kit";
-import { bindCommands, sayError } from "@pol/ui/helpers";
+import { bindCommands, sayError, sentence } from "@pol/ui/helpers";
+import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { ReviewHoldInput } from "@pol-market/events";
 import type { Context } from "cordis";
 import type { SpacePhotoDraft, SpacePictureInput, SpacesModel } from "../model.ts";
+import { SpacesCard, type SpacesCardFace, SpacesQuick, type SpacesQuickFace } from "./card.tsx";
 import { type FillFace, SpaceBanner, SpaceDuty } from "./fills.tsx";
 import { type SpacesDevice, type SpacesFace, SpacesPage } from "./page.tsx";
 import { spacesStore } from "./store.ts";
@@ -115,5 +117,40 @@ export function apply(ctx: Context): void {
   );
   ctx.slots.inject("events.duties", () =>
     ctx.slots.register({ name: "events.duties", id: "spaces", order: 20, locale: "spaces", inject: fill }, SpaceDuty),
+  );
+  const cardFace: SpacesCardFace = { hooks: model.sources };
+  const quickFace: SpacesQuickFace = {
+    hooks: model.sources,
+    book: async (input) => (await unwrapOutcome(cmds.book(input))).key,
+  };
+  const widget: DeskWidget = {
+    shape: "large",
+    shapes: ["medium"],
+    page: "city",
+    what: () => sentence("spaces", "Bookable rooms and today’s open slots"),
+  };
+  ctx.slots.inject("desk.widget", () =>
+    ctx.slots.register(
+      {
+        name: "desk.widget",
+        id: "spaces/today",
+        label: () => sentence("spaces", "Spaces & Rooms"),
+        order: 0,
+        locale: "spaces",
+        inject: () => ({ ...cardFace, widget }),
+      },
+      SpacesCard,
+    ),
+  );
+  ctx.slots.inject("desk.quick", () =>
+    ctx.slots.register(
+      {
+        name: "desk.quick",
+        id: "spaces/today",
+        locale: "spaces",
+        inject: () => quickFace,
+      },
+      SpacesQuick,
+    ),
   );
 }

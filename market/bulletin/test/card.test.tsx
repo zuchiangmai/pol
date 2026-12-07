@@ -11,7 +11,7 @@ import type { Board, BoardNotice } from "../src/model.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
-const { BulletinCard, latestOf } = await import("../src/client/card.tsx");
+const { BulletinCard, BulletinQuick, latestOf, recentNotices } = await import("../src/client/card.tsx");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -94,8 +94,48 @@ test("with no notice the widget says so; before the board is read it says nothin
   const none = draw(boardOf([]));
   expect(none.querySelector(".bb-w-none")?.textContent).toBe("暂无告示");
   expect(none.querySelector(".bb-w-foot")).toBeNull();
+  expect(none.querySelector(".bb-w-pin")).toBeNull();
   act(() => root?.unmount());
   const unread = draw(boardOf([], { loaded: false }));
   expect(unread.querySelector(".bb-w-none")).toBeNull();
   expect(unread.querySelector(".dc-head")).not.toBeNull();
+});
+
+test("shows the Pinned tag chip when a notice exists and BulletinQuick displays up to 5 notices with Open Bulletin jump", () => {
+  const withPin = draw(boardOf(NOTICES), "medium");
+  expect(withPin.querySelector(".bb-w-pin")?.textContent).toBe("置顶");
+  act(() => root?.unmount());
+
+  const sixNotices = [
+    ...NOTICES,
+    notice("4", "四号告示", DAY - 2 * 86_400_000),
+    notice("5", "五号告示", DAY - 3 * 86_400_000),
+    notice("6", "六号告示", DAY - 4 * 86_400_000),
+  ];
+  expect(recentNotices(sixNotices)).toHaveLength(5);
+
+  const visited: string[] = [];
+  const box = document.createElement("div");
+  document.body.append(box);
+  root = createRoot(box);
+  act(() =>
+    root?.render(
+      <BulletinQuick
+        {...standardKit()}
+        mark={{ icon: "p-heroes", ground: "p-heroes" }}
+        name="最新公告"
+        close={() => {}}
+        go={(href) => visited.push(href)}
+        useBoard={hookOf(cell(boardOf(sixNotices)))}
+        useNow={hookOf(cell(NOW))}
+        t={domain("bulletin")}
+      />,
+    ),
+  );
+  expect(box.querySelectorAll(".bb-q-item")).toHaveLength(5);
+  expect(box.querySelector(".bb-q-item[data-pinned] .bb-q-body")?.textContent).toBe("周五停水");
+  const openBtn = box.querySelector(".bb-q-open") as HTMLButtonElement;
+  expect(openBtn.textContent).toBe("打开布告栏 ↗");
+  act(() => openBtn.click());
+  expect(visited).toEqual(["/bulletin"]);
 });

@@ -96,7 +96,15 @@ type DrawsWidget = (
 
 function deskOf(slots: DeskPlace, id: string, size: string): () => string[] {
   slots.register(
-    { name: "main", key: "Desk", children: { "desk.widget": { kind: "list", scope: "root" } }, inject: () => ({}) },
+    {
+      name: "main",
+      key: "Desk",
+      children: {
+        "desk.widget": { kind: "list", scope: "root" },
+        "desk.quick": { kind: "list", scope: "root" },
+      },
+      inject: () => ({}),
+    },
     ({ renderSlot }: { readonly renderSlot: DrawsWidget }) =>
       createElement(
         "div",
@@ -135,9 +143,11 @@ test("its widget 最新公告 goes into the desktop's desk.widget place, says th
   await app;
   const keys = deskOf(root.slots as unknown as DeskPlace, "bulletin/latest", "small");
   await vi.waitFor(() => expect(keys()).toEqual(["bulletin/latest:最新公告:medium:city:最新一条和还有几条"]));
+  expect(root.slots.entriesOfSlot("desk.quick").map((e) => e.options.id)).toEqual(["bulletin/latest"]);
   frame.open("Desk");
   await vi.waitFor(() => expect(frame.box.querySelector(".desk-test .bb-w-text")?.textContent).toBe("周五停水"), { timeout: 5000 });
   await app.dispose();
   await vi.waitFor(() => expect(keys()).toEqual([]));
+  expect(root.slots.entriesOfSlot("desk.quick")).toEqual([]);
   expect(frame.box.querySelector(".desk-test .dc")).toBeNull();
 });
