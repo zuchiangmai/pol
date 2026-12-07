@@ -80,8 +80,12 @@ function useSaveRules(k: Kit, e: Ev, run: Run): (patch: Patch, refused?: () => v
 }
 
 function Rules({ k, e, run }: PageProps): ReactNode {
+  const [prevRules, setPrevRules] = useState({ plan: e.plan, approve: e.approve });
   const [v, setV] = useState<Opts>({ plan: e.plan, approve: e.approve });
-  useEffect(() => setV({ plan: e.plan, approve: e.approve }), [e.plan, e.approve]);
+  if (e.plan !== prevRules.plan || e.approve !== prevRules.approve) {
+    setPrevRules({ plan: e.plan, approve: e.approve });
+    setV({ plan: e.plan, approve: e.approve });
+  }
   const saveRules = useSaveRules(k, e, run);
   const pending = useRef<number | null | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);

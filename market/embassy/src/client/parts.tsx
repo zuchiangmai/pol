@@ -715,10 +715,15 @@ export function Editable({
   useLayoutEffect(() => {
     const n = ref.current;
     if (!n) return;
-    n.textContent = m.current.saved;
+    const state = m.current;
+    n.textContent = state.saved;
     n.contentEditable = "plaintext-only";
     if (!n.isContentEditable) n.contentEditable = "true";
     n.spellcheck = false;
+    return () => {
+      clearTimeout(state.timer);
+      clearTimeout(state.flag);
+    };
   }, []);
   useLayoutEffect(() => {
     const n = ref.current;

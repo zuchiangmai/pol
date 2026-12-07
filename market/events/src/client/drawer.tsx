@@ -1,7 +1,7 @@
 import { hostsEvent } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { ChevronDown, ChevronUp, ExternalLink, Link2, X } from "lucide-react";
-import { type MouseEvent, type ReactNode, useEffect, useMemo } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useMemo, useRef } from "react";
 import type { Ev } from "../model.ts";
 import { eventPhase, eventRole, publicEventOf, publicEvOf, slotOwnerOf } from "../select.ts";
 import type { PageProps } from "./event.tsx";
@@ -53,11 +53,13 @@ export function Drawer({ k, e, id, ids, run }: DrawerProps): ReactNode {
   const next = i >= 0 && i < ids.length - 1 ? (ids[i + 1] ?? "") : "";
   const slug = e ? evSlug(k, e) : id;
   const close = (): void => shutPeek(k);
+  const closeRef = useRef(close);
+  closeRef.current = close;
   const to = (x: string) => () => {
     const target = k.world.get(x);
     k.go(`/events/${PEEK}/${target ? evSlug(k, target) : x}`);
   };
-  useEffect(() => k.a.onEscape(close));
+  useEffect(() => k.a.onEscape(() => closeRef.current()), [k.a]);
   const copy = async (): Promise<void> => {
     if (await k.a.copyText(k.a.publicUrl(`/events/${slug}`))) k.toast(t("Copied"));
     else k.toast(t("Couldn’t copy."), true);

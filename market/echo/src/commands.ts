@@ -1,10 +1,16 @@
 import {
+  type ActionError,
   type ActionErrorCode,
   type ActionOutcome,
   actionErrorOf,
+  type CommandConfirm,
+  type CommandEffect,
+  type CommandEnv,
   defineCommands,
+  type NextStepResolver,
   recordCodeMap,
   resolveRecordSlug,
+  type Schema,
   s,
   shortCodeOfId,
 } from "@pol/app-kit";
@@ -13,19 +19,14 @@ import {
   CAT_MAX,
   type Echo,
   type EchoAddLinkOptions,
-  type EchoCreatorHandle,
-  type EchoJobView,
   type EchoJudgeMeta,
   type EchoMentionRole,
   type EchoMentionView,
-  type EchoPeriodKey,
   type EchoPeriodSummary,
   type EchoPref,
   type EchoProcessStep,
   type EchoSeed,
   type EchoServiceView,
-  type EchoSortKey,
-  type EchoStance,
   type EchoVerdict,
   type EchoViewpoint,
   type EchoWatchInput,
@@ -44,112 +45,6 @@ interface EchoRefusalCatalog {
   readonly noService: string;
   readonly noAi: string;
   readonly unknownEvent: string;
-}
-
-interface EchoSummaryWatchItem {
-  readonly id: string;
-  readonly code: string;
-  readonly kind: "event" | "creator";
-  readonly title: string;
-  readonly sub: string;
-  readonly count: number;
-  readonly unsure: number;
-  readonly sortAt: number;
-  readonly eventRef?: string;
-  readonly did?: string;
-}
-
-interface EchoSummaryEventItem {
-  readonly id: string;
-  readonly code: string;
-  readonly title: string;
-  readonly start: number;
-  readonly category: string;
-  readonly selfHosted: boolean;
-  readonly came: number;
-  readonly registered: number;
-  readonly inCity: number;
-  readonly retained: boolean;
-  readonly mentions7d: number;
-  readonly mentions: number;
-  readonly unsure: number;
-  readonly engagement: number;
-}
-
-interface EchoSummaryOutput {
-  readonly city?: { readonly id: string; readonly name: string };
-  readonly viewerRole: Echo["viewerRole"];
-  readonly steward: boolean;
-  readonly echoServiceAvailable: boolean;
-  readonly aiAvailable: boolean;
-  readonly period: EchoPeriodKey;
-  readonly metrics: {
-    readonly eventsCount: number;
-    readonly selfHostedCount: number;
-    readonly selfHostedRate?: number;
-    readonly totalRegistered: number;
-    readonly totalCame: number;
-    readonly retainedCount: number;
-    readonly retainedRate?: number;
-    readonly externalMentions: number;
-    readonly externalAuthors: number;
-    readonly pendingTotal: number;
-  };
-  readonly categories: readonly string[];
-  readonly watches: readonly EchoSummaryWatchItem[];
-  readonly events: readonly EchoSummaryEventItem[];
-  readonly caps?: { readonly run: number; readonly month: number };
-  readonly usage?: { readonly month: string; readonly calls: number };
-}
-
-interface EchoLedgerItem {
-  readonly targetId: string;
-  readonly targetCode: string;
-  readonly key: string;
-  readonly url: string;
-  readonly pf: string;
-  readonly at?: number;
-  readonly author: string;
-  readonly role: EchoMentionRole;
-  readonly title: string;
-  readonly quote: string;
-  readonly via: EchoMentionView["via"];
-  readonly verdict: EchoVerdict;
-  readonly stance?: EchoStance;
-  readonly step?: string;
-  readonly topic?: string;
-  readonly replyTo?: string;
-  readonly eng: number;
-  readonly views?: number;
-  readonly archived: boolean;
-}
-
-interface EchoLedgerOutput {
-  readonly targetId?: string;
-  readonly targetCode?: string;
-  readonly total: number;
-  readonly items: readonly EchoLedgerItem[];
-}
-
-interface EchoQuotaOutput {
-  readonly available: boolean;
-  readonly caps?: { readonly run: number; readonly month: number };
-  readonly usage?: { readonly month: string; readonly calls: number };
-  readonly providers: readonly { readonly id: string; readonly status: string; readonly from: string }[];
-  readonly channels: readonly {
-    readonly id: string;
-    readonly group: string;
-    readonly free: boolean;
-    readonly on: boolean;
-    readonly provider?: string;
-  }[];
-}
-
-interface EchoSaveWatchOutput {
-  readonly id: string;
-  readonly code: string;
-  readonly kind: "event" | "creator";
-  readonly title: string;
 }
 
 export interface EchoCommandOps {
@@ -286,151 +181,6 @@ const quotaOutputSchema = s.object({
   ),
 });
 
-interface EchoCommandArgs {
-  readonly summary: {
-    readonly period?: EchoPeriodKey;
-    readonly category?: string;
-    readonly sort?: EchoSortKey;
-  };
-  readonly ledger: {
-    readonly target?: string;
-    readonly verdict?: EchoVerdict | "all";
-    readonly role?: EchoMentionRole | "ext" | "all";
-    readonly platform?: string;
-    readonly search?: string;
-    readonly sort?: "eng" | "time";
-    readonly limit?: number;
-  };
-  readonly quota: {
-    readonly refresh?: boolean;
-  };
-  readonly setPref: {
-    readonly period?: EchoPeriodKey;
-    readonly sort?: EchoSortKey;
-    readonly intro?: boolean;
-  };
-  readonly saveSeed: {
-    readonly event: string;
-    readonly cat?: string;
-    readonly tags?: readonly string[];
-    readonly exclude?: readonly string[];
-    readonly accounts?: readonly string[];
-    readonly links?: readonly string[];
-    readonly queries?: readonly string[];
-    readonly sources?: readonly string[];
-    readonly steps?: readonly EchoProcessStep[];
-    readonly viewpoints?: readonly EchoViewpoint[];
-  };
-  readonly saveWatch: {
-    readonly id?: string;
-    readonly kind: "event" | "creator";
-    readonly title: string;
-    readonly about?: string;
-    readonly start?: number;
-    readonly end?: number;
-    readonly eventRef?: string;
-    readonly place?: string;
-    readonly speakers?: readonly string[];
-    readonly cat?: string;
-    readonly roleLabel?: string;
-    readonly did?: string;
-    readonly handles?: readonly EchoCreatorHandle[];
-    readonly domains?: readonly string[];
-    readonly terms?: readonly string[];
-    readonly exclude?: readonly string[];
-    readonly queries?: readonly string[];
-    readonly sources?: readonly string[];
-  };
-  readonly saveStructure: {
-    readonly target: string;
-    readonly steps?: readonly EchoProcessStep[];
-    readonly viewpoints?: readonly EchoViewpoint[];
-  };
-  readonly addLink: {
-    readonly target: string;
-    readonly url: string;
-    readonly role?: EchoMentionRole;
-    readonly step?: string;
-    readonly topic?: string;
-    readonly stance?: EchoStance;
-    readonly replyTo?: string;
-  };
-  readonly judge: {
-    readonly target: string;
-    readonly keys: readonly string[];
-    readonly verdict: EchoVerdict;
-    readonly role?: EchoMentionRole;
-    readonly step?: string;
-    readonly topic?: string;
-    readonly stance?: EchoStance;
-    readonly replyTo?: string;
-  };
-  readonly revisit: {
-    readonly target: string;
-  };
-  readonly keep: {
-    readonly target: string;
-    readonly keys: readonly string[];
-    readonly hide?: boolean;
-  };
-  readonly saveNote: {
-    readonly target: string;
-    readonly text: string;
-  };
-  readonly publishNote: {
-    readonly target: string;
-    readonly title?: string;
-    readonly text: string;
-  };
-  readonly suggest: {
-    readonly target: string;
-    readonly terms?: readonly string[];
-  };
-  readonly listen: {
-    readonly target: string;
-    readonly maxCalls: number;
-    readonly cat?: string;
-    readonly tags?: readonly string[];
-    readonly exclude?: readonly string[];
-    readonly accounts?: readonly string[];
-    readonly links?: readonly string[];
-    readonly queries?: readonly string[];
-    readonly sources?: readonly string[];
-  };
-  readonly stop: {
-    readonly target: string;
-  };
-  readonly setProviderKey: {
-    readonly provider: EchoProviderId;
-    readonly key: string;
-  };
-  readonly setQuota: {
-    readonly run: number;
-    readonly month: number;
-  };
-}
-
-interface EchoCommandRet {
-  readonly summary: EchoSummaryOutput;
-  readonly ledger: EchoLedgerOutput;
-  readonly quota: EchoQuotaOutput;
-  readonly setPref: EchoPref;
-  readonly saveSeed: { readonly event: string; readonly code: string; readonly saved: boolean };
-  readonly saveWatch: EchoSaveWatchOutput;
-  readonly saveStructure: { readonly target: string; readonly code: string; readonly saved: boolean };
-  readonly addLink: { readonly target: string; readonly code: string; readonly url: string };
-  readonly judge: { readonly target: string; readonly code: string; readonly count: number; readonly verdict: EchoVerdict };
-  readonly revisit: { readonly target: string; readonly code: string; readonly updated: number };
-  readonly keep: { readonly target: string; readonly code: string; readonly archived: number };
-  readonly saveNote: { readonly target: string; readonly code: string; readonly length: number };
-  readonly publishNote: { readonly target: string; readonly code: string; readonly published: boolean };
-  readonly suggest: { readonly target: string; readonly code: string; readonly queries: readonly string[] };
-  readonly listen: { readonly target: string; readonly code: string; readonly started: boolean; readonly job?: EchoJobView };
-  readonly stop: { readonly target: string; readonly code: string; readonly stopped: boolean };
-  readonly setProviderKey: { readonly provider: EchoProviderId; readonly cleared: boolean };
-  readonly setQuota: EchoQuotaOutput;
-}
-
 function codeMapOf(snap: Echo): ReadonlyMap<string, string> {
   return recordCodeMap([...snap.watches.map((w) => w.id), ...snap.reports.keys(), ...snap.watchReports.keys()]);
 }
@@ -458,7 +208,7 @@ function resolveTarget(snap: Echo, rawTarget: string): string | undefined {
   )?.id;
 }
 
-function quotaOf(available: boolean, service: EchoServiceView | null): EchoQuotaOutput {
+function quotaOf(available: boolean, service: EchoServiceView | null) {
   return {
     available,
     ...(service ? { caps: { run: service.caps.run, month: service.caps.month } } : {}),
@@ -474,7 +224,7 @@ function quotaOf(available: boolean, service: EchoServiceView | null): EchoQuota
   };
 }
 
-function metricsOf(summary: EchoPeriodSummary): EchoSummaryOutput["metrics"] {
+function metricsOf(summary: EchoPeriodSummary) {
   return {
     eventsCount: summary.eventsCount,
     selfHostedCount: summary.selfHostedCount,
@@ -489,7 +239,7 @@ function metricsOf(summary: EchoPeriodSummary): EchoSummaryOutput["metrics"] {
   };
 }
 
-function serializeMention(targetId: string, targetCode: string, m: EchoMentionView): EchoLedgerItem {
+function serializeMention(targetId: string, targetCode: string, m: EchoMentionView) {
   return {
     targetId,
     targetCode,
@@ -513,7 +263,7 @@ function serializeMention(targetId: string, targetCode: string, m: EchoMentionVi
   };
 }
 
-function mapEchoError(err: unknown, refused: EchoRefusalCatalog, fallbackNextStep: string): ActionOutcome<never> {
+function mapEchoError(err: unknown, refused: EchoRefusalCatalog, fallbackNextStep: string): ErrOutcome {
   if (err instanceof Error) {
     const msg = err.message;
     const known: readonly (readonly [string, ActionErrorCode, string, string | undefined])[] = [
@@ -545,18 +295,78 @@ function mapEchoError(err: unknown, refused: EchoRefusalCatalog, fallbackNextSte
     }
   }
   const base = actionErrorOf(err);
-  return {
-    ok: false,
-    error: {
-      ...base,
-      nextStep: base.nextStep ?? fallbackNextStep,
-    },
-  };
+  return { ok: false, error: { ...base, nextStep: base.nextStep ?? fallbackNextStep } };
 }
 
+type ErrOutcome = Readonly<{ readonly ok: false; readonly error: ActionError }>;
+
+function cmd<A = Record<never, never>, R = never>(spec: {
+  readonly doc: string;
+  readonly effect: CommandEffect;
+  readonly args?: Schema<A>;
+  readonly ret?: Schema<unknown>;
+  readonly errs?: Readonly<Record<string, string>>;
+  readonly confirm?: CommandConfirm<NoInfer<A>>;
+  readonly nextStep?: NextStepResolver;
+  readonly run: (args: NoInfer<A>, env?: CommandEnv) => Promise<ActionOutcome<R>>;
+}) {
+  return spec;
+}
+
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> }
+    ? [A] extends [never]
+      ? Record<never, never>
+      : A
+    : Record<never, never>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
+
 export function echoCommands(ops: EchoCommandOps) {
-  return defineCommands<EchoCommandArgs, EchoCommandRet>({
-    summary: {
+  const guard = async <T>(nextStep: string, fn: () => Promise<ActionOutcome<T>>): Promise<ActionOutcome<T>> => {
+    try {
+      return await fn();
+    } catch (err) {
+      return mapEchoError(err, ops.refused, nextStep);
+    }
+  };
+
+  const targetNotFound = (field = "target"): ErrOutcome => ({
+    ok: false,
+    error: {
+      code: "not_found",
+      field,
+      retryable: false,
+      messageKey: ops.refused.unknownEvent,
+      nextStep:
+        field === "event"
+          ? "Run echo.summary to inspect available event IDs and short codes."
+          : "Run echo.summary to inspect available watch IDs and short codes.",
+    },
+  });
+
+  const withTarget = <T>(
+    raw: string,
+    nextStep: string,
+    fn: (resolved: string, snap: Echo) => Promise<T>,
+    field = "target",
+  ): Promise<ActionOutcome<T>> =>
+    guard(nextStep, async () => {
+      const snap = await ops.readEcho();
+      const resolved = resolveTarget(snap, raw);
+      if (!resolved) return targetNotFound(field);
+      return { ok: true, data: await fn(resolved, snap) };
+    });
+
+  const codeAfter = async (id: string): Promise<string> => {
+    const codes = codeMapOf(await ops.readEcho());
+    return codes.get(id) ?? shortCodeOfId(id, codes);
+  };
+
+  const defs = {
+    summary: cmd({
       doc: "Read city pulse metrics, tracked watches, and event report summaries from local state.",
       effect: "read",
       args: s.object({
@@ -589,74 +399,71 @@ export function echoCommands(ops: EchoCommandOps) {
         caps: s.optional(s.object({ run: s.int(), month: s.int() })),
         usage: s.optional(s.object({ month: s.string(), calls: s.int() })),
       }),
-      async run(args): Promise<ActionOutcome<EchoSummaryOutput>> {
-        try {
-          const [snap, pref] = await Promise.all([ops.readEcho(), ops.readPref()]);
-          const period = args.period ?? pref.period;
-          const sort = args.sort ?? pref.sort;
-          const codes = codeMapOf(snap);
-          const catFilter = args.category?.trim() ?? "";
+      nextStep: "Check local device storage and retry echo.summary.",
+      async run(args) {
+        const [snap, pref] = await Promise.all([ops.readEcho(), ops.readPref()]);
+        const period = args.period ?? pref.period;
+        const sort = args.sort ?? pref.sort;
+        const codes = codeMapOf(snap);
+        const catFilter = args.category?.trim() ?? "";
 
-          const reports = snap.events
-            .map((e) => snap.reports.get(e.id))
-            .filter((r): r is NonNullable<typeof r> => r !== undefined)
-            .filter((r) => catFilter === "" || r.seed.cat === catFilter)
-            .sort((a, b) => {
-              if (sort === "came") return b.turnout.came - a.turnout.came || b.event.start - a.event.start;
-              if (sort === "city") return b.city.total - a.city.total || b.event.start - a.event.start;
-              if (sort === "out") return b.outward.mentions7d - a.outward.mentions7d || b.event.start - a.event.start;
-              return b.event.start - a.event.start;
-            });
+        const reports = snap.events
+          .map((e) => snap.reports.get(e.id))
+          .filter((r): r is NonNullable<typeof r> => r !== undefined)
+          .filter((r) => catFilter === "" || r.seed.cat === catFilter)
+          .sort((a, b) => {
+            if (sort === "came") return b.turnout.came - a.turnout.came || b.event.start - a.event.start;
+            if (sort === "city") return b.city.total - a.city.total || b.event.start - a.event.start;
+            if (sort === "out") return b.outward.mentions7d - a.outward.mentions7d || b.event.start - a.event.start;
+            return b.event.start - a.event.start;
+          });
 
-          return {
-            ok: true,
-            data: {
-              ...(snap.city ? { city: snap.city } : {}),
-              viewerRole: snap.viewerRole,
-              steward: snap.steward,
-              echoServiceAvailable: snap.echoServiceAvailable,
-              aiAvailable: snap.aiAvailable,
-              period,
-              metrics: metricsOf(snap.periods[period]),
-              categories: [...snap.categories],
-              watches: snap.watches.map((w) => ({
-                id: w.id,
-                code: codes.get(w.id) ?? shortCodeOfId(w.id, codes),
-                kind: w.kind,
-                title: w.title,
-                sub: w.sub,
-                count: w.count,
-                unsure: w.unsure,
-                sortAt: w.sortAt,
-                ...(w.eventRef !== undefined ? { eventRef: w.eventRef } : {}),
-                ...(w.did !== undefined ? { did: w.did } : {}),
-              })),
-              events: reports.map((r) => ({
-                id: r.event.id,
-                code: codes.get(r.event.id) ?? shortCodeOfId(r.event.id, codes),
-                title: r.event.title,
-                start: r.event.start,
-                category: r.seed.cat,
-                selfHosted: r.event.selfHosted,
-                came: r.turnout.came,
-                registered: r.turnout.registered,
-                inCity: r.city.total,
-                retained: r.city.retained,
-                mentions7d: r.outward.mentions7d,
-                mentions: r.outward.mentions,
-                unsure: r.outward.unsure,
-                engagement: r.outward.eng,
-              })),
-              ...(snap.service ? { caps: { run: snap.service.caps.run, month: snap.service.caps.month } } : {}),
-              ...(snap.service ? { usage: { month: snap.service.usage.month, calls: snap.service.usage.calls } } : {}),
-            },
-          };
-        } catch (err) {
-          return mapEchoError(err, ops.refused, "Check local device storage and retry echo.summary.");
-        }
+        return {
+          ok: true,
+          data: {
+            ...(snap.city ? { city: snap.city } : {}),
+            viewerRole: snap.viewerRole,
+            steward: snap.steward,
+            echoServiceAvailable: snap.echoServiceAvailable,
+            aiAvailable: snap.aiAvailable,
+            period,
+            metrics: metricsOf(snap.periods[period]),
+            categories: [...snap.categories],
+            watches: snap.watches.map((w) => ({
+              id: w.id,
+              code: codes.get(w.id) ?? shortCodeOfId(w.id, codes),
+              kind: w.kind,
+              title: w.title,
+              sub: w.sub,
+              count: w.count,
+              unsure: w.unsure,
+              sortAt: w.sortAt,
+              ...(w.eventRef !== undefined ? { eventRef: w.eventRef } : {}),
+              ...(w.did !== undefined ? { did: w.did } : {}),
+            })),
+            events: reports.map((r) => ({
+              id: r.event.id,
+              code: codes.get(r.event.id) ?? shortCodeOfId(r.event.id, codes),
+              title: r.event.title,
+              start: r.event.start,
+              category: r.seed.cat,
+              selfHosted: r.event.selfHosted,
+              came: r.turnout.came,
+              registered: r.turnout.registered,
+              inCity: r.city.total,
+              retained: r.city.retained,
+              mentions7d: r.outward.mentions7d,
+              mentions: r.outward.mentions,
+              unsure: r.outward.unsure,
+              engagement: r.outward.eng,
+            })),
+            ...(snap.service ? { caps: { run: snap.service.caps.run, month: snap.service.caps.month } } : {}),
+            ...(snap.service ? { usage: { month: snap.service.usage.month, calls: snap.service.usage.calls } } : {}),
+          },
+        };
       },
-    },
-    ledger: {
+    }),
+    ledger: cmd({
       doc: "Query collected Echo mentions across all watches or for a specific event or creator watch.",
       effect: "read",
       args: s.object({
@@ -677,116 +484,99 @@ export function echoCommands(ops: EchoCommandOps) {
       errs: {
         not_found: "No tracked watch or event matches the given code or ID.",
       },
-      async run(args): Promise<ActionOutcome<EchoLedgerOutput>> {
-        try {
-          const snap = await ops.readEcho();
-          const codes = codeMapOf(snap);
-          const verdictFilter = args.verdict ?? "y";
-          const roleFilter = args.role ?? "all";
-          const pfFilter = args.platform?.trim().toLowerCase() ?? "";
-          const searchLower = args.search?.trim().toLowerCase() ?? "";
-          const sortBy = args.sort ?? "eng";
+      nextStep: "Check local device storage and retry echo.ledger.",
+      async run(args) {
+        const snap = await ops.readEcho();
+        const codes = codeMapOf(snap);
+        const verdictFilter = args.verdict ?? "y";
+        const roleFilter = args.role ?? "all";
+        const pfFilter = args.platform?.trim().toLowerCase() ?? "";
+        const searchLower = args.search?.trim().toLowerCase() ?? "";
+        const sortBy = args.sort ?? "eng";
 
-          const collectFrom = (targetId: string, mentions: readonly EchoMentionView[]): EchoLedgerItem[] => {
-            const targetCode = codes.get(targetId) ?? shortCodeOfId(targetId, codes);
-            const matched: EchoLedgerItem[] = [];
-            for (const m of mentions) {
-              if (verdictFilter !== "all" && m.verdict !== verdictFilter) continue;
-              if (roleFilter === "ext") {
-                if (m.role === "own") continue;
-              } else if (roleFilter !== "all" && m.role !== roleFilter) {
-                continue;
-              }
-              if (pfFilter !== "" && m.pf.toLowerCase() !== pfFilter) continue;
-              if (searchLower !== "") {
-                const hay = `${m.title} ${m.quote} ${m.author} ${m.pf}`.toLowerCase();
-                if (!hay.includes(searchLower)) continue;
-              }
-              matched.push(serializeMention(targetId, targetCode, m));
+        const collectFrom = (targetId: string, mentions: readonly EchoMentionView[]) => {
+          const targetCode = codes.get(targetId) ?? shortCodeOfId(targetId, codes);
+          const matched: ReturnType<typeof serializeMention>[] = [];
+          for (const m of mentions) {
+            if (verdictFilter !== "all" && m.verdict !== verdictFilter) continue;
+            if (roleFilter === "ext") {
+              if (m.role === "own") continue;
+            } else if (roleFilter !== "all" && m.role !== roleFilter) {
+              continue;
             }
-            return matched;
-          };
-
-          let resolvedId: string | undefined;
-          let resolvedCode: string | undefined;
-          let items: EchoLedgerItem[] = [];
-
-          if (args.target !== undefined && args.target.trim() !== "") {
-            resolvedId = resolveTarget(snap, args.target);
-            if (!resolvedId) {
-              return {
-                ok: false,
-                error: {
-                  code: "not_found",
-                  field: "target",
-                  retryable: false,
-                  messageKey: ops.refused.unknownEvent,
-                  nextStep: "Run echo.summary to inspect available watch and event codes.",
-                },
-              };
+            if (pfFilter !== "" && m.pf.toLowerCase() !== pfFilter) continue;
+            if (searchLower !== "") {
+              const hay = `${m.title} ${m.quote} ${m.author} ${m.pf}`.toLowerCase();
+              if (!hay.includes(searchLower)) continue;
             }
-            resolvedCode = codes.get(resolvedId) ?? shortCodeOfId(resolvedId, codes);
-            const watch = snap.watchReports.get(resolvedId);
-            const report = snap.reports.get(resolvedId);
-            const sourceMentions = report?.mentions ?? watch?.mentions ?? [];
-            items = collectFrom(resolvedId, sourceMentions);
-          } else {
-            const seenTargets = new Set<string>();
-            for (const w of snap.watches) {
-              if (seenTargets.has(w.id)) continue;
-              seenTargets.add(w.id);
-              const view = snap.watchReports.get(w.id);
-              if (view) items.push(...collectFrom(w.id, view.mentions));
-            }
+            matched.push(serializeMention(targetId, targetCode, m));
           }
+          return matched;
+        };
 
-          items.sort((a, b) => {
-            if (sortBy === "time") return (b.at ?? 0) - (a.at ?? 0) || b.eng - a.eng;
-            return b.eng - a.eng || (b.at ?? 0) - (a.at ?? 0);
-          });
+        let resolvedId: string | undefined;
+        let resolvedCode: string | undefined;
+        let items: ReturnType<typeof serializeMention>[] = [];
 
-          const total = items.length;
-          if (args.limit !== undefined) {
-            items = items.slice(0, Math.max(0, Math.trunc(args.limit)));
+        if (args.target !== undefined && args.target.trim() !== "") {
+          resolvedId = resolveTarget(snap, args.target);
+          if (!resolvedId) {
+            return {
+              ok: false,
+              error: {
+                code: "not_found",
+                field: "target",
+                retryable: false,
+                messageKey: ops.refused.unknownEvent,
+                nextStep: "Run echo.summary to inspect available watch and event codes.",
+              },
+            };
           }
-
-          return {
-            ok: true,
-            data: {
-              ...(resolvedId !== undefined ? { targetId: resolvedId } : {}),
-              ...(resolvedCode !== undefined ? { targetCode: resolvedCode } : {}),
-              total,
-              items,
-            },
-          };
-        } catch (err) {
-          return mapEchoError(err, ops.refused, "Check local device storage and retry echo.ledger.");
+          resolvedCode = codes.get(resolvedId) ?? shortCodeOfId(resolvedId, codes);
+          const watch = snap.watchReports.get(resolvedId);
+          const report = snap.reports.get(resolvedId);
+          items = collectFrom(resolvedId, report?.mentions ?? watch?.mentions ?? []);
+        } else {
+          const seenTargets = new Set<string>();
+          for (const w of snap.watches) {
+            if (seenTargets.has(w.id)) continue;
+            seenTargets.add(w.id);
+            const view = snap.watchReports.get(w.id);
+            if (view) items.push(...collectFrom(w.id, view.mentions));
+          }
         }
+
+        items.sort((a, b) => (sortBy === "time" ? (b.at ?? 0) - (a.at ?? 0) || b.eng - a.eng : b.eng - a.eng || (b.at ?? 0) - (a.at ?? 0)));
+
+        const total = items.length;
+        if (args.limit !== undefined) items = items.slice(0, Math.max(0, Math.trunc(args.limit)));
+
+        return {
+          ok: true,
+          data: {
+            ...(resolvedId !== undefined ? { targetId: resolvedId } : {}),
+            ...(resolvedCode !== undefined ? { targetCode: resolvedCode } : {}),
+            total,
+            items,
+          },
+        };
       },
-    },
-    quota: {
+    }),
+    quota: cmd({
       doc: "Read Echo search channel status, provider readiness, and quota usage from local state.",
       effect: "read",
       args: s.object({
         refresh: s.optional(s.doc(s.boolean(), "When true, refresh service quota state from the city host")),
       }),
       ret: quotaOutputSchema,
-      async run(args): Promise<ActionOutcome<EchoQuotaOutput>> {
-        try {
-          if (args.refresh === true) {
-            await ops.refreshService();
-          }
+      run: (args) =>
+        guard("Retry echo.quota without --refresh to inspect cached quota limits.", async () => {
+          if (args.refresh === true) await ops.refreshService();
           const snap = await ops.readEcho();
-          return {
-            ok: true,
-            data: quotaOf(snap.echoServiceAvailable, snap.service),
-          };
-        } catch (err) {
-          return mapEchoError(err, ops.refused, "Retry echo.quota without --refresh to inspect cached quota limits.");
-        }
-      },
-    },
-    setPref: {
+          return { ok: true, data: quotaOf(snap.echoServiceAvailable, snap.service) };
+        }),
+    }),
+    setPref: cmd({
       doc: "Update local Echo view preferences (period window, sort column, or intro visibility).",
       effect: "write",
       args: s.object({
@@ -799,18 +589,15 @@ export function echoCommands(ops: EchoCommandOps) {
         sort: s.oneOf("start", "came", "city", "out"),
         intro: s.boolean(),
       }),
-      async run(args): Promise<ActionOutcome<EchoPref>> {
-        try {
-          if (args.period !== undefined) await ops.setPref("period", args.period);
-          if (args.sort !== undefined) await ops.setPref("sort", args.sort);
-          if (args.intro !== undefined) await ops.setPref("intro", args.intro);
-          return { ok: true, data: await ops.readPref() };
-        } catch (err) {
-          return mapEchoError(err, ops.refused, "Check local device storage and retry echo.setPref.");
-        }
+      nextStep: "Check local device storage and retry echo.setPref.",
+      async run(args) {
+        if (args.period !== undefined) await ops.setPref("period", args.period);
+        if (args.sort !== undefined) await ops.setPref("sort", args.sort);
+        if (args.intro !== undefined) await ops.setPref("intro", args.intro);
+        return { ok: true, data: await ops.readPref() };
       },
-    },
-    saveSeed: {
+    }),
+    saveSeed: cmd({
       doc: "Save event Echo tracking seeds, categories, handles, and search queries (hosts or coordinators).",
       effect: "write",
       args: s.object({
@@ -834,45 +621,29 @@ export function echoCommands(ops: EchoCommandOps) {
         forbidden: "Only this event's hosts or this city's coordinators can update seeds.",
         not_found: "Couldn't find this event.",
       },
-      async run(args): Promise<ActionOutcome<{ readonly event: string; readonly code: string; readonly saved: boolean }>> {
-        try {
-          const snap = await ops.readEcho();
-          const resolved = resolveTarget(snap, args.event);
-          if (!resolved) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "event",
-                retryable: false,
-                messageKey: ops.refused.unknownEvent,
-                nextStep: "Run echo.summary to inspect available event IDs and short codes.",
-              },
+      run: (args) =>
+        withTarget(
+          args.event,
+          "Verify host or coordinator permissions and retry echo.saveSeed.",
+          async (resolved) => {
+            const patch: Partial<EchoSeed> = {
+              ...(args.cat !== undefined ? { cat: args.cat } : {}),
+              ...(args.tags !== undefined ? { tags: args.tags } : {}),
+              ...(args.exclude !== undefined ? { exclude: args.exclude } : {}),
+              ...(args.accounts !== undefined ? { accounts: args.accounts } : {}),
+              ...(args.links !== undefined ? { links: args.links } : {}),
+              ...(args.queries !== undefined ? { queries: args.queries } : {}),
+              ...(args.sources !== undefined ? { sources: args.sources } : {}),
+              ...(args.steps !== undefined ? { steps: args.steps } : {}),
+              ...(args.viewpoints !== undefined ? { viewpoints: args.viewpoints } : {}),
             };
-          }
-          const patch: Partial<EchoSeed> = {
-            ...(args.cat !== undefined ? { cat: args.cat } : {}),
-            ...(args.tags !== undefined ? { tags: args.tags } : {}),
-            ...(args.exclude !== undefined ? { exclude: args.exclude } : {}),
-            ...(args.accounts !== undefined ? { accounts: args.accounts } : {}),
-            ...(args.links !== undefined ? { links: args.links } : {}),
-            ...(args.queries !== undefined ? { queries: args.queries } : {}),
-            ...(args.sources !== undefined ? { sources: args.sources } : {}),
-            ...(args.steps !== undefined ? { steps: args.steps } : {}),
-            ...(args.viewpoints !== undefined ? { viewpoints: args.viewpoints } : {}),
-          };
-          await ops.saveSeed(resolved, patch);
-          const codes = codeMapOf(await ops.readEcho());
-          return {
-            ok: true,
-            data: { event: resolved, code: codes.get(resolved) ?? shortCodeOfId(resolved, codes), saved: true },
-          };
-        } catch (err) {
-          return mapEchoError(err, ops.refused, "Verify host or coordinator permissions and retry echo.saveSeed.");
-        }
-      },
-    },
-    saveWatch: {
+            await ops.saveSeed(resolved, patch);
+            return { event: resolved, code: await codeAfter(resolved), saved: true };
+          },
+          "event",
+        ),
+    }),
+    saveWatch: cmd({
       doc: "Create or update an event or creator Echo watch.",
       effect: "write",
       args: s.object({
@@ -905,59 +676,47 @@ export function echoCommands(ops: EchoCommandOps) {
         invalid: "Watch title or required fields are invalid.",
         forbidden: "Insufficient permissions to create or edit this watch.",
       },
-      async run(args): Promise<ActionOutcome<EchoSaveWatchOutput>> {
-        try {
+      run: (args) =>
+        guard("Verify watch permissions and fields, then retry echo.saveWatch.", async () => {
           const snap = await ops.readEcho();
           const existingId = args.id ? (resolveTarget(snap, args.id) ?? args.id) : undefined;
           const resolvedEventRef = args.eventRef ? (resolveTarget(snap, args.eventRef) ?? args.eventRef) : undefined;
+          const shared = {
+            title: args.title,
+            ...(args.about !== undefined ? { about: args.about } : {}),
+            terms: args.terms ?? [args.title],
+            ...(args.exclude !== undefined ? { exclude: args.exclude } : {}),
+            ...(args.queries !== undefined ? { queries: args.queries } : {}),
+            ...(args.sources !== undefined ? { sources: args.sources } : {}),
+          };
           const input: EchoWatchInput =
             args.kind === "event"
               ? {
+                  ...shared,
                   kind: "event",
-                  title: args.title,
-                  ...(args.about !== undefined ? { about: args.about } : {}),
                   start: args.start ?? 0,
                   ...(args.end !== undefined ? { end: args.end } : {}),
                   ...(resolvedEventRef !== undefined ? { eventRef: resolvedEventRef } : {}),
                   ...(args.place !== undefined ? { place: args.place } : {}),
                   ...(args.speakers !== undefined ? { speakers: args.speakers } : {}),
                   ...(args.cat !== undefined ? { cat: args.cat } : {}),
-                  terms: args.terms ?? [args.title],
-                  ...(args.exclude !== undefined ? { exclude: args.exclude } : {}),
-                  ...(args.queries !== undefined ? { queries: args.queries } : {}),
-                  ...(args.sources !== undefined ? { sources: args.sources } : {}),
                 }
               : {
+                  ...shared,
                   kind: "creator",
-                  title: args.title,
-                  ...(args.about !== undefined ? { about: args.about } : {}),
                   ...(args.roleLabel !== undefined ? { roleLabel: args.roleLabel } : {}),
                   ...(args.did !== undefined ? { did: args.did } : {}),
                   handles: args.handles ?? [],
                   ...(args.domains !== undefined ? { domains: args.domains } : {}),
-                  terms: args.terms ?? [args.title],
-                  ...(args.exclude !== undefined ? { exclude: args.exclude } : {}),
-                  ...(args.queries !== undefined ? { queries: args.queries } : {}),
-                  ...(args.sources !== undefined ? { sources: args.sources } : {}),
                 };
           const savedId = await ops.saveWatch(input, existingId);
-          const nextSnap = await ops.readEcho();
-          const codes = codeMapOf(nextSnap);
           return {
             ok: true,
-            data: {
-              id: savedId,
-              code: codes.get(savedId) ?? shortCodeOfId(savedId, codes),
-              kind: args.kind,
-              title: args.title.trim(),
-            },
+            data: { id: savedId, code: await codeAfter(savedId), kind: args.kind, title: args.title.trim() },
           };
-        } catch (err) {
-          return mapEchoError(err, ops.refused, "Verify watch permissions and fields, then retry echo.saveWatch.");
-        }
-      },
-    },
-    saveStructure: {
+        }),
+    }),
+    saveStructure: cmd({
       doc: "Update process stages and viewpoint groups on an event watch.",
       effect: "write",
       args: s.object({
@@ -974,37 +733,16 @@ export function echoCommands(ops: EchoCommandOps) {
         forbidden: "Only hosts or coordinators can update event stages and viewpoints.",
         not_found: "Couldn't find this watch.",
       },
-      async run(args): Promise<ActionOutcome<{ readonly target: string; readonly code: string; readonly saved: boolean }>> {
-        try {
-          const snap = await ops.readEcho();
-          const resolved = resolveTarget(snap, args.target);
-          if (!resolved) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "target",
-                retryable: false,
-                messageKey: ops.refused.unknownEvent,
-                nextStep: "Run echo.summary to inspect available watch IDs and short codes.",
-              },
-            };
-          }
+      run: (args) =>
+        withTarget(args.target, "Verify watch manager permissions and retry echo.saveStructure.", async (resolved) => {
           await ops.saveEventStructure(resolved, {
             ...(args.steps !== undefined ? { steps: args.steps } : {}),
             ...(args.viewpoints !== undefined ? { viewpoints: args.viewpoints } : {}),
           });
-          const codes = codeMapOf(await ops.readEcho());
-          return {
-            ok: true,
-            data: { target: resolved, code: codes.get(resolved) ?? shortCodeOfId(resolved, codes), saved: true },
-          };
-        } catch (err) {
-          return mapEchoError(err, ops.refused, "Verify watch manager permissions and retry echo.saveStructure.");
-        }
-      },
-    },
-    addLink: {
+          return { target: resolved, code: await codeAfter(resolved), saved: true };
+        }),
+    }),
+    addLink: cmd({
       doc: "Add a public post or article URL into an event or creator watch.",
       effect: "write",
       args: s.object({
@@ -1026,22 +764,8 @@ export function echoCommands(ops: EchoCommandOps) {
         forbidden: "Insufficient permissions to add links to this watch.",
         not_found: "Couldn't find this watch.",
       },
-      async run(args): Promise<ActionOutcome<{ readonly target: string; readonly code: string; readonly url: string }>> {
-        try {
-          const snap = await ops.readEcho();
-          const resolved = resolveTarget(snap, args.target);
-          if (!resolved) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "target",
-                retryable: false,
-                messageKey: ops.refused.unknownEvent,
-                nextStep: "Run echo.summary to inspect available watch IDs and short codes.",
-              },
-            };
-          }
+      run: (args) =>
+        withTarget(args.target, "Verify the URL and watch permissions, then retry echo.addLink.", async (resolved) => {
           const opts: EchoAddLinkOptions = {
             ...(args.role !== undefined ? { role: args.role } : {}),
             ...(args.step !== undefined ? { step: args.step } : {}),
@@ -1050,17 +774,10 @@ export function echoCommands(ops: EchoCommandOps) {
             ...(args.replyTo !== undefined ? { replyTo: args.replyTo } : {}),
           };
           await ops.addLink(resolved, args.url, Object.keys(opts).length > 0 ? opts : undefined);
-          const codes = codeMapOf(await ops.readEcho());
-          return {
-            ok: true,
-            data: { target: resolved, code: codes.get(resolved) ?? shortCodeOfId(resolved, codes), url: args.url.trim() },
-          };
-        } catch (err) {
-          return mapEchoError(err, ops.refused, "Verify the URL and watch permissions, then retry echo.addLink.");
-        }
-      },
-    },
-    judge: {
+          return { target: resolved, code: await codeAfter(resolved), url: args.url.trim() };
+        }),
+    }),
+    judge: cmd({
       doc: "Confirm, exclude, or reassign collected mentions on a watch.",
       effect: "write",
       args: s.object({
@@ -1083,24 +800,8 @@ export function echoCommands(ops: EchoCommandOps) {
         forbidden: "Only hosts or coordinators can judge mentions.",
         not_found: "Couldn't find this watch.",
       },
-      async run(
-        args,
-      ): Promise<ActionOutcome<{ readonly target: string; readonly code: string; readonly count: number; readonly verdict: EchoVerdict }>> {
-        try {
-          const snap = await ops.readEcho();
-          const resolved = resolveTarget(snap, args.target);
-          if (!resolved) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "target",
-                retryable: false,
-                messageKey: ops.refused.unknownEvent,
-                nextStep: "Run echo.summary to inspect available watch IDs and short codes.",
-              },
-            };
-          }
+      run: (args) =>
+        withTarget(args.target, "Verify manager permissions and mention keys via echo.ledger, then retry.", async (resolved) => {
           const meta: EchoJudgeMeta = {
             ...(args.step !== undefined ? { step: args.step } : {}),
             ...(args.topic !== undefined ? { topic: args.topic } : {}),
@@ -1108,22 +809,10 @@ export function echoCommands(ops: EchoCommandOps) {
             ...(args.replyTo !== undefined ? { replyTo: args.replyTo } : {}),
           };
           await ops.judge(resolved, args.keys, args.verdict, args.role, Object.keys(meta).length > 0 ? meta : undefined);
-          const codes = codeMapOf(await ops.readEcho());
-          return {
-            ok: true,
-            data: {
-              target: resolved,
-              code: codes.get(resolved) ?? shortCodeOfId(resolved, codes),
-              count: args.keys.length,
-              verdict: args.verdict,
-            },
-          };
-        } catch (err) {
-          return mapEchoError(err, ops.refused, "Verify manager permissions and mention keys via echo.ledger, then retry.");
-        }
-      },
-    },
-    revisit: {
+          return { target: resolved, code: await codeAfter(resolved), count: args.keys.length, verdict: args.verdict };
+        }),
+    }),
+    revisit: cmd({
       doc: "Refresh public engagement snapshots for confirmed mentions on a watch.",
       effect: "write",
       args: s.object({
@@ -1139,34 +828,13 @@ export function echoCommands(ops: EchoCommandOps) {
         unavailable: "Echo search isn't turned on in this city.",
         not_found: "Couldn't find this watch.",
       },
-      async run({ target }): Promise<ActionOutcome<{ readonly target: string; readonly code: string; readonly updated: number }>> {
-        try {
-          const snap = await ops.readEcho();
-          const resolved = resolveTarget(snap, target);
-          if (!resolved) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "target",
-                retryable: false,
-                messageKey: ops.refused.unknownEvent,
-                nextStep: "Run echo.summary to inspect available watch IDs and short codes.",
-              },
-            };
-          }
+      run: ({ target }) =>
+        withTarget(target, "Check that svc.echo is online and retry echo.revisit.", async (resolved) => {
           const updated = await ops.revisit(resolved);
-          const codes = codeMapOf(await ops.readEcho());
-          return {
-            ok: true,
-            data: { target: resolved, code: codes.get(resolved) ?? shortCodeOfId(resolved, codes), updated },
-          };
-        } catch (err) {
-          return mapEchoError(err, ops.refused, "Check that svc.echo is online and retry echo.revisit.");
-        }
-      },
-    },
-    keep: {
+          return { target: resolved, code: await codeAfter(resolved), updated };
+        }),
+    }),
+    keep: cmd({
       doc: "Save confirmed Echo mentions into the city Archive.",
       effect: "write",
       args: s.object({
@@ -1183,34 +851,13 @@ export function echoCommands(ops: EchoCommandOps) {
         forbidden: "Only hosts or coordinators can archive mentions.",
         not_found: "Couldn't find this watch.",
       },
-      async run(args): Promise<ActionOutcome<{ readonly target: string; readonly code: string; readonly archived: number }>> {
-        try {
-          const snap = await ops.readEcho();
-          const resolved = resolveTarget(snap, args.target);
-          if (!resolved) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "target",
-                retryable: false,
-                messageKey: ops.refused.unknownEvent,
-                nextStep: "Run echo.summary to inspect available watch IDs and short codes.",
-              },
-            };
-          }
+      run: (args) =>
+        withTarget(args.target, "Verify manager permissions and retry echo.keep.", async (resolved) => {
           await ops.keep(resolved, args.keys, args.hide === true);
-          const codes = codeMapOf(await ops.readEcho());
-          return {
-            ok: true,
-            data: { target: resolved, code: codes.get(resolved) ?? shortCodeOfId(resolved, codes), archived: args.keys.length },
-          };
-        } catch (err) {
-          return mapEchoError(err, ops.refused, "Verify manager permissions and retry echo.keep.");
-        }
-      },
-    },
-    saveNote: {
+          return { target: resolved, code: await codeAfter(resolved), archived: args.keys.length };
+        }),
+    }),
+    saveNote: cmd({
       doc: "Save a private local recap note for a watch on this device.",
       effect: "write",
       args: s.object({
@@ -1226,34 +873,13 @@ export function echoCommands(ops: EchoCommandOps) {
         forbidden: "Only hosts or coordinators can edit recap notes.",
         not_found: "Couldn't find this watch.",
       },
-      async run(args): Promise<ActionOutcome<{ readonly target: string; readonly code: string; readonly length: number }>> {
-        try {
-          const snap = await ops.readEcho();
-          const resolved = resolveTarget(snap, args.target);
-          if (!resolved) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "target",
-                retryable: false,
-                messageKey: ops.refused.unknownEvent,
-                nextStep: "Run echo.summary to inspect available watch IDs and short codes.",
-              },
-            };
-          }
+      run: (args) =>
+        withTarget(args.target, "Verify manager permissions and retry echo.saveNote.", async (resolved) => {
           await ops.saveNote(resolved, args.text);
-          const codes = codeMapOf(await ops.readEcho());
-          return {
-            ok: true,
-            data: { target: resolved, code: codes.get(resolved) ?? shortCodeOfId(resolved, codes), length: args.text.length },
-          };
-        } catch (err) {
-          return mapEchoError(err, ops.refused, "Verify manager permissions and retry echo.saveNote.");
-        }
-      },
-    },
-    publishNote: {
+          return { target: resolved, code: await codeAfter(resolved), length: args.text.length };
+        }),
+    }),
+    publishNote: cmd({
       doc: "Publish a watch recap note into the city Archive.",
       effect: "write",
       args: s.object({
@@ -1270,34 +896,13 @@ export function echoCommands(ops: EchoCommandOps) {
         forbidden: "Only hosts or coordinators can publish recap notes.",
         not_found: "Couldn't find this watch.",
       },
-      async run(args): Promise<ActionOutcome<{ readonly target: string; readonly code: string; readonly published: boolean }>> {
-        try {
-          const snap = await ops.readEcho();
-          const resolved = resolveTarget(snap, args.target);
-          if (!resolved) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "target",
-                retryable: false,
-                messageKey: ops.refused.unknownEvent,
-                nextStep: "Run echo.summary to inspect available watch IDs and short codes.",
-              },
-            };
-          }
+      run: (args) =>
+        withTarget(args.target, "Verify manager permissions and retry echo.publishNote.", async (resolved) => {
           await ops.publishNote(resolved, args.title ?? "", args.text);
-          const codes = codeMapOf(await ops.readEcho());
-          return {
-            ok: true,
-            data: { target: resolved, code: codes.get(resolved) ?? shortCodeOfId(resolved, codes), published: true },
-          };
-        } catch (err) {
-          return mapEchoError(err, ops.refused, "Verify manager permissions and retry echo.publishNote.");
-        }
-      },
-    },
-    suggest: {
+          return { target: resolved, code: await codeAfter(resolved), published: true };
+        }),
+    }),
+    suggest: cmd({
       doc: "Generate multi-angle Echo search queries for a watch using city AI or local heuristics.",
       effect: "write",
       args: s.object({
@@ -1313,34 +918,13 @@ export function echoCommands(ops: EchoCommandOps) {
         forbidden: "Only hosts or coordinators can suggest queries for public watches.",
         not_found: "Couldn't find this watch.",
       },
-      async run(args): Promise<ActionOutcome<{ readonly target: string; readonly code: string; readonly queries: readonly string[] }>> {
-        try {
-          const snap = await ops.readEcho();
-          const resolved = resolveTarget(snap, args.target);
-          if (!resolved) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "target",
-                retryable: false,
-                messageKey: ops.refused.unknownEvent,
-                nextStep: "Run echo.summary to inspect available watch IDs and short codes.",
-              },
-            };
-          }
+      run: (args) =>
+        withTarget(args.target, "Check watch permissions and retry echo.suggest.", async (resolved) => {
           const queries = await ops.suggest(resolved, args.terms ?? []);
-          const codes = codeMapOf(await ops.readEcho());
-          return {
-            ok: true,
-            data: { target: resolved, code: codes.get(resolved) ?? shortCodeOfId(resolved, codes), queries },
-          };
-        } catch (err) {
-          return mapEchoError(err, ops.refused, "Check watch permissions and retry echo.suggest.");
-        }
-      },
-    },
-    listen: {
+          return { target: resolved, code: await codeAfter(resolved), queries };
+        }),
+    }),
+    listen: cmd({
       doc: "Start a multi-channel Echo discovery job for an event or creator watch (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1364,65 +948,47 @@ export function echoCommands(ops: EchoCommandOps) {
         unavailable: "Echo search isn't turned on in this city.",
         not_found: "Couldn't find this watch.",
       },
-      async run(
-        args,
-      ): Promise<ActionOutcome<{ readonly target: string; readonly code: string; readonly started: boolean; readonly job?: EchoJobView }>> {
-        try {
-          const snap = await ops.readEcho();
-          const resolved = resolveTarget(snap, args.target);
-          if (!resolved) {
+      run: (args) =>
+        withTarget(
+          args.target,
+          "Verify coordinator permissions and svc.echo availability, then retry echo.listen.",
+          async (resolved, snap) => {
+            const hasSeedOverride =
+              args.cat !== undefined ||
+              args.tags !== undefined ||
+              args.exclude !== undefined ||
+              args.accounts !== undefined ||
+              args.links !== undefined ||
+              args.queries !== undefined ||
+              args.sources !== undefined;
+            if (hasSeedOverride && snap.reports.has(resolved)) {
+              const cur = snap.reports.get(resolved)?.seed;
+              const seed: EchoSeed = {
+                cat: args.cat ?? cur?.cat ?? "",
+                tags: args.tags ?? cur?.tags ?? [],
+                ...(args.exclude !== undefined ? { exclude: args.exclude } : cur?.exclude ? { exclude: cur.exclude } : {}),
+                accounts: args.accounts ?? cur?.accounts ?? [],
+                links: args.links ?? cur?.links ?? [],
+                queries: args.queries ?? cur?.queries ?? [],
+                sources: args.sources ?? cur?.sources ?? [],
+              };
+              await ops.listen(resolved, seed, args.maxCalls);
+            } else {
+              await ops.listenWatch(resolved, args.maxCalls);
+            }
+            const nextSnap = await ops.readEcho();
+            const codes = codeMapOf(nextSnap);
+            const job = nextSnap.jobs.get(resolved);
             return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "target",
-                retryable: false,
-                messageKey: ops.refused.unknownEvent,
-                nextStep: "Run echo.summary to inspect available watch IDs and short codes.",
-              },
-            };
-          }
-          const hasSeedOverride =
-            args.cat !== undefined ||
-            args.tags !== undefined ||
-            args.exclude !== undefined ||
-            args.accounts !== undefined ||
-            args.links !== undefined ||
-            args.queries !== undefined ||
-            args.sources !== undefined;
-          if (hasSeedOverride && snap.reports.has(resolved)) {
-            const cur = snap.reports.get(resolved)?.seed;
-            const seed: EchoSeed = {
-              cat: args.cat ?? cur?.cat ?? "",
-              tags: args.tags ?? cur?.tags ?? [],
-              ...(args.exclude !== undefined ? { exclude: args.exclude } : cur?.exclude ? { exclude: cur.exclude } : {}),
-              accounts: args.accounts ?? cur?.accounts ?? [],
-              links: args.links ?? cur?.links ?? [],
-              queries: args.queries ?? cur?.queries ?? [],
-              sources: args.sources ?? cur?.sources ?? [],
-            };
-            await ops.listen(resolved, seed, args.maxCalls);
-          } else {
-            await ops.listenWatch(resolved, args.maxCalls);
-          }
-          const nextSnap = await ops.readEcho();
-          const codes = codeMapOf(nextSnap);
-          const job = nextSnap.jobs.get(resolved);
-          return {
-            ok: true,
-            data: {
               target: resolved,
               code: codes.get(resolved) ?? shortCodeOfId(resolved, codes),
               started: true,
               ...(job !== undefined ? { job } : {}),
-            },
-          };
-        } catch (err) {
-          return mapEchoError(err, ops.refused, "Verify coordinator permissions and svc.echo availability, then retry echo.listen.");
-        }
-      },
-    },
-    stop: {
+            };
+          },
+        ),
+    }),
+    stop: cmd({
       doc: "Stop a running Echo discovery job (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1438,34 +1004,13 @@ export function echoCommands(ops: EchoCommandOps) {
         unavailable: "Echo search isn't turned on in this city.",
         not_found: "Couldn't find this watch.",
       },
-      async run({ target }): Promise<ActionOutcome<{ readonly target: string; readonly code: string; readonly stopped: boolean }>> {
-        try {
-          const snap = await ops.readEcho();
-          const resolved = resolveTarget(snap, target);
-          if (!resolved) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "target",
-                retryable: false,
-                messageKey: ops.refused.unknownEvent,
-                nextStep: "Run echo.summary to inspect available watch IDs and short codes.",
-              },
-            };
-          }
+      run: ({ target }) =>
+        withTarget(target, "Verify coordinator permissions and retry echo.stop.", async (resolved) => {
           await ops.stop(resolved);
-          const codes = codeMapOf(await ops.readEcho());
-          return {
-            ok: true,
-            data: { target: resolved, code: codes.get(resolved) ?? shortCodeOfId(resolved, codes), stopped: true },
-          };
-        } catch (err) {
-          return mapEchoError(err, ops.refused, "Verify coordinator permissions and retry echo.stop.");
-        }
-      },
-    },
-    setProviderKey: {
+          return { target: resolved, code: await codeAfter(resolved), stopped: true };
+        }),
+    }),
+    setProviderKey: cmd({
       doc: "Set or clear a third-party search provider API key on the city host (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1480,20 +1025,13 @@ export function echoCommands(ops: EchoCommandOps) {
         forbidden: "Only this city's coordinators can update provider keys.",
         unavailable: "Echo search isn't turned on in this city.",
       },
-      async run(args): Promise<ActionOutcome<{ readonly provider: EchoProviderId; readonly cleared: boolean }>> {
-        try {
+      run: (args) =>
+        guard("Verify coordinator permissions and svc.echo availability, then retry echo.setProviderKey.", async () => {
           await ops.setProviderKey(args.provider, args.key);
           return { ok: true, data: { provider: args.provider, cleared: args.key.trim() === "" } };
-        } catch (err) {
-          return mapEchoError(
-            err,
-            ops.refused,
-            "Verify coordinator permissions and svc.echo availability, then retry echo.setProviderKey.",
-          );
-        }
-      },
-    },
-    setQuota: {
+        }),
+    }),
+    setQuota: cmd({
       doc: "Update per-search and monthly paid call quota limits on the city host (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1506,7 +1044,7 @@ export function echoCommands(ops: EchoCommandOps) {
         forbidden: "Only this city's coordinators can change quota limits.",
         unavailable: "Echo search isn't turned on in this city.",
       },
-      async run(args): Promise<ActionOutcome<EchoQuotaOutput>> {
+      async run(args) {
         if (args.run < 1 || args.run > 500) {
           return {
             ok: false,
@@ -1531,16 +1069,15 @@ export function echoCommands(ops: EchoCommandOps) {
             },
           };
         }
-        try {
+        return guard("Verify coordinator permissions and svc.echo availability, then retry echo.setQuota.", async () => {
           await ops.saveCaps(args.run, args.month);
           const snap = await ops.readEcho();
           return { ok: true, data: quotaOf(snap.echoServiceAvailable, snap.service) };
-        } catch (err) {
-          return mapEchoError(err, ops.refused, "Verify coordinator permissions and svc.echo availability, then retry echo.setQuota.");
-        }
+        });
       },
-    },
-  });
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type EchoCommands = ReturnType<typeof echoCommands>;

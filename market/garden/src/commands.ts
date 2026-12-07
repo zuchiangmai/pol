@@ -1,11 +1,17 @@
 import {
+  type ActionError,
   type ActionErrorCode,
   type ActionOutcome,
   actionErrorOf,
   CardLinkSchema,
+  type CommandConfirm,
+  type CommandEffect,
+  type CommandEnv,
   defineCommands,
+  type NextStepResolver,
   recordCodeMap,
   resolveRecordSlug,
+  type Schema,
   SITE_NAME,
   s,
   shortCodeOfId,
@@ -17,128 +23,8 @@ import type { CardLink, Draft, Exhibit, Garden, Named, Opened, PublishResult, Si
 import { exportPageMarkdown, exportSiteMarkdown, exportSiteSourceJson, markdownToBlocks, parseGardenImportBytes } from "./portable.ts";
 import { readZip } from "./zip-archive.ts";
 
-interface GardenExhibitSummary {
-  readonly owner: string;
-  readonly code: string;
-  readonly handle: string;
-  readonly name: string;
-  readonly bio: string;
-  readonly kind: "garden" | "static";
-  readonly at: number;
-  readonly resident: boolean;
-  readonly featured: boolean;
-  readonly uploadSrc?: string;
-}
-
-interface GardenListOutput {
-  readonly me: string;
-  readonly handle: string;
-  readonly count: number;
-  readonly featuredHandles: readonly string[];
-  readonly exhibits: readonly GardenExhibitSummary[];
-}
-
-interface GardenStatusOutput {
-  readonly me: string;
-  readonly handle: string;
-  readonly read: boolean;
-  readonly kind: "" | "garden" | "static";
-  readonly off: boolean;
-  readonly rev: number;
-  readonly pubRev?: number;
-  readonly pageCount: number;
-  readonly versionCount: number;
-  readonly uploadCount: number;
-  readonly featuredCount: number;
-  readonly aiAvailable: boolean;
-  readonly canFeature: boolean;
-}
-
-interface GardenPageSummary {
-  readonly id: string;
-  readonly title: string;
-  readonly text: string;
-}
-
-interface GardenVersionSummary {
-  readonly id: string;
-  readonly code: string;
-  readonly at: number;
-  readonly kind: "garden" | "static";
-  readonly off: boolean;
-  readonly title: string;
-}
-
-interface GardenShowOutput {
-  readonly owner: string;
-  readonly handle: string;
-  readonly name: string;
-  readonly bio: string;
-  readonly kind: "" | "garden" | "static";
-  readonly off: boolean;
-  readonly published: boolean;
-  readonly versionId?: string;
-  readonly uploadSrc?: string;
-  readonly pages: readonly GardenPageSummary[];
-  readonly versions: readonly GardenVersionSummary[];
-}
-
-interface GardenPublishOutput {
-  readonly status: PublishResult["status"];
-  readonly reason?: string;
-  readonly handle: string;
-  readonly kind: "garden" | "static";
-}
-
-interface GardenSetCardOutput {
-  readonly owner: string;
-  readonly name: string;
-  readonly bio: string;
-  readonly linksCount: number;
-}
-
-interface GardenSetPageOutput {
-  readonly pageId: string;
-  readonly title: string;
-  readonly blockCount: number;
-  readonly rev: number;
-}
-
-interface GardenImportOutput {
-  readonly format: string;
-  readonly pageCount: number;
-  readonly fileCount: number;
-  readonly skipped: readonly string[];
-}
-
-interface GardenExportOutput {
-  readonly format: "markdown" | "json";
-  readonly filename: string;
-  readonly mime: string;
-  readonly content: string;
-}
-
-interface GardenKeepFileOutput {
-  readonly cid: string;
-  readonly size: number;
-  readonly mime: string;
-  readonly path?: string;
-}
-
-interface GardenReadFileOutput {
-  readonly cid: string;
-  readonly bytes: Uint8Array;
-  readonly byteLength: number;
-  readonly dataUrl?: string;
-}
-
-interface GardenCommandState {
-  readonly garden: Garden;
-  readonly draft: Draft;
-}
-
 interface GardenCommandOps {
-  readState(): Promise<GardenCommandState>;
+  readState(): Promise<{ readonly garden: Garden; readonly draft: Draft }>;
   newId(n?: number): string;
   setDraftPage(input: { readonly pageId?: string; readonly title?: string; readonly blocks: Draft["pages"][string]["blocks"] }): Promise<{
     readonly pageId: string;
@@ -152,7 +38,7 @@ interface GardenCommandOps {
     readonly bio?: string;
     readonly links?: readonly CardLink[];
     readonly seat?: string;
-  }): Promise<GardenSetCardOutput>;
+  }): Promise<{ readonly owner: string; readonly name: string; readonly bio: string; readonly linksCount: number }>;
   takeName(name: string): Promise<void>;
   publish(mode: "garden" | "studio"): Promise<PublishResult>;
   unpublish(plot?: string): Promise<{ readonly unpublished: boolean }>;
@@ -162,124 +48,17 @@ interface GardenCommandOps {
   seatSite(seat: string, files: readonly SiteFile[]): Promise<void>;
   importStudioFiles(files: readonly SiteFile[]): Promise<void>;
   setFeatured(handles: readonly string[]): Promise<void>;
-  keepFile(bytes: Uint8Array, mime: string, studio?: boolean): Promise<GardenKeepFileOutput>;
+  keepFile(
+    bytes: Uint8Array,
+    mime: string,
+    studio?: boolean,
+  ): Promise<{ readonly cid: string; readonly size: number; readonly mime: string; readonly path?: string }>;
   readFile(cid: string): Promise<Uint8Array | undefined>;
   open(name: string, versionId?: string): Promise<Opened>;
   resolve(name: string): Promise<Named>;
   fillCard(id: string, url: string, again?: boolean): Promise<void>;
   generateStudioSite(input: StudioGenerateInput): Promise<void>;
   loadTapeQuotes(itemId: string): Promise<readonly TapeQuote[]>;
-}
-
-interface GardenCommandArgs {
-  readonly list: {
-    readonly query?: string;
-    readonly residentOnly?: boolean;
-    readonly featuredOnly?: boolean;
-    readonly limit?: number;
-  };
-  readonly status: Readonly<Record<string, never>>;
-  readonly show: {
-    readonly target?: string;
-    readonly version?: string;
-    readonly page?: string;
-  };
-  readonly open: {
-    readonly name: string;
-    readonly version?: string;
-  };
-  readonly resolve: {
-    readonly name: string;
-  };
-  readonly setCard: {
-    readonly name?: string;
-    readonly bio?: string;
-    readonly links?: readonly CardLink[];
-    readonly seat?: string;
-  };
-  readonly takeName: {
-    readonly name: string;
-  };
-  readonly setPage: {
-    readonly pageId?: string;
-    readonly title?: string;
-    readonly markdown: string;
-  };
-  readonly publish: {
-    readonly mode?: "garden" | "studio";
-  };
-  readonly unpublish: {
-    readonly plot?: string;
-  };
-  readonly reshow: {
-    readonly id?: string;
-    readonly kind?: "garden" | "static";
-  };
-  readonly import: {
-    readonly format?: "markdown" | "garden" | "static" | "zip" | "studio";
-    readonly title?: string;
-    readonly markdown?: string;
-    readonly bytes?: Uint8Array;
-    readonly filename?: string;
-    readonly files?: readonly SiteFile[];
-    readonly seat?: string;
-    readonly plot?: string;
-    readonly publish?: boolean;
-  };
-  readonly export: {
-    readonly target?: string;
-    readonly format?: "markdown" | "json";
-    readonly page?: string;
-  };
-  readonly setFeatured: {
-    readonly handles: readonly string[];
-  };
-  readonly keepFile: {
-    readonly bytes: Uint8Array;
-    readonly mime: string;
-    readonly studio?: boolean;
-  };
-  readonly readFile: {
-    readonly cid: string;
-    readonly dataUrl?: boolean;
-    readonly mime?: string;
-  };
-  readonly fillCard: {
-    readonly id: string;
-    readonly url: string;
-    readonly again?: boolean;
-  };
-  readonly generateStudio: {
-    readonly prompt: string;
-    readonly inspireDna?: string;
-    readonly inspireAuthor?: string;
-    readonly materialsText?: string;
-  };
-  readonly loadTapeQuotes: {
-    readonly itemId: string;
-  };
-}
-
-interface GardenCommandRet {
-  readonly list: GardenListOutput;
-  readonly status: GardenStatusOutput;
-  readonly show: GardenShowOutput;
-  readonly open: Opened;
-  readonly resolve: Named;
-  readonly setCard: GardenSetCardOutput;
-  readonly takeName: { readonly handle: string };
-  readonly setPage: GardenSetPageOutput;
-  readonly publish: GardenPublishOutput;
-  readonly unpublish: { readonly unpublished: boolean };
-  readonly reshow: { readonly shown: boolean; readonly kind: string; readonly id?: string };
-  readonly import: GardenImportOutput;
-  readonly export: GardenExportOutput;
-  readonly setFeatured: { readonly handles: readonly string[] };
-  readonly keepFile: GardenKeepFileOutput;
-  readonly readFile: GardenReadFileOutput;
-  readonly fillCard: { readonly filled: boolean };
-  readonly generateStudio: { readonly generated: boolean };
-  readonly loadTapeQuotes: { readonly quotes: readonly TapeQuote[] };
 }
 
 const MAX_BYTES = 50 * 1024 * 1024;
@@ -358,7 +137,7 @@ function fail(
   err: unknown,
   nextStep: string,
   overrides?: { readonly code?: ActionErrorCode; readonly retryable?: boolean; readonly field?: string },
-): ActionOutcome<never> {
+): ErrOutcome {
   const base = actionErrorOf(err);
   const messageKey =
     base.messageKey === "Something went wrong here." && err instanceof Error && err.message.trim() !== "" ? err.message : base.messageKey;
@@ -380,20 +159,7 @@ function fail(
   };
 }
 
-function requireSignedIn(garden: Garden, command: string): ActionOutcome<never> | null {
-  if (garden.me !== "") return null;
-  return {
-    ok: false,
-    error: {
-      code: "forbidden",
-      retryable: false,
-      messageKey: "Sign in first.",
-      nextStep: `Unlock an identity and retry garden.${command}.`,
-    },
-  };
-}
-
-function pageNotFound(): ActionOutcome<never> {
+function pageNotFound(): ErrOutcome {
   return {
     ok: false,
     error: {
@@ -406,11 +172,10 @@ function pageNotFound(): ActionOutcome<never> {
   };
 }
 
-function serializeExhibit(ex: Exhibit, codes: ReadonlyMap<string, string>): GardenExhibitSummary {
-  const code = codes.get(ex.owner) ?? shortCodeOfId(ex.owner, codes);
+function serializeExhibit(ex: Exhibit, codes: ReadonlyMap<string, string>) {
   return {
     owner: ex.owner,
-    code,
+    code: codes.get(ex.owner) ?? shortCodeOfId(ex.owner, codes),
     handle: ex.handle,
     name: ex.name,
     bio: ex.bio,
@@ -439,19 +204,71 @@ function resolveExhibit(target: string, exhibits: readonly Exhibit[], codes: Rea
   );
 }
 
-function summarizePages(pages: Readonly<Record<string, Draft["pages"][string]>>, pageFilter?: string): GardenPageSummary[] {
+function summarizePages(pages: Readonly<Record<string, Draft["pages"][string]>>, pageFilter?: string) {
   const titleOf = (id: string): string => pages[id]?.title || id;
-  const entries = Object.entries(pages).filter(([id]) => !pageFilter || id === pageFilter);
-  return entries.map(([id, page]) => ({
-    id,
-    title: page.title,
-    text: blocksText(page.blocks, titleOf),
-  }));
+  return Object.entries(pages)
+    .filter(([id]) => !pageFilter || id === pageFilter)
+    .map(([id, page]) => ({ id, title: page.title, text: blocksText(page.blocks, titleOf) }));
 }
 
+type ErrOutcome = Readonly<{ readonly ok: false; readonly error: ActionError }>;
+
+function cmd<A = Record<never, never>, R = never>(spec: {
+  readonly doc: string;
+  readonly effect: CommandEffect;
+  readonly args?: Schema<A>;
+  readonly ret?: Schema<unknown>;
+  readonly errs?: Readonly<Record<string, string>>;
+  readonly confirm?: CommandConfirm<NoInfer<A>>;
+  readonly nextStep?: NextStepResolver;
+  readonly run: (args: NoInfer<A>, env?: CommandEnv) => Promise<ActionOutcome<R>>;
+}) {
+  return spec;
+}
+
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> }
+    ? [A] extends [never]
+      ? Record<never, never>
+      : A
+    : Record<never, never>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
+
 export function gardenCommands(ops: GardenCommandOps) {
-  return defineCommands<GardenCommandArgs, GardenCommandRet>({
-    list: {
+  const guard = async <T>(nextStep: string, fn: () => Promise<ActionOutcome<T>>): Promise<ActionOutcome<T>> => {
+    try {
+      return await fn();
+    } catch (err) {
+      return fail(err, nextStep);
+    }
+  };
+
+  const withSignedIn = <T>(
+    command: string,
+    nextStep: string,
+    fn: (state: { readonly garden: Garden; readonly draft: Draft }) => Promise<ActionOutcome<T>>,
+  ): Promise<ActionOutcome<T>> =>
+    guard(nextStep, async () => {
+      const state = await ops.readState();
+      if (state.garden.me === "") {
+        return {
+          ok: false,
+          error: {
+            code: "forbidden",
+            retryable: false,
+            messageKey: "Sign in first.",
+            nextStep: `Unlock an identity and retry garden.${command}.`,
+          },
+        };
+      }
+      return fn(state);
+    });
+
+  const defs = {
+    list: cmd({
       doc: "List published gardens in the current city from local state.",
       effect: "read",
       args: s.object({
@@ -467,8 +284,8 @@ export function gardenCommands(ops: GardenCommandOps) {
         featuredHandles: s.array(s.string()),
         exhibits: s.array(exhibitSchema),
       }),
-      async run(args): Promise<ActionOutcome<GardenListOutput>> {
-        try {
+      run: (args) =>
+        guard("Check local storage and retry garden.list.", async () => {
           const { garden } = await ops.readState();
           const codes = recordCodeMap(garden.exhibits.map((e) => e.owner));
           let list = garden.exhibits;
@@ -481,9 +298,7 @@ export function gardenCommands(ops: GardenCommandOps) {
                 e.handle.toLowerCase().includes(needle) || e.name.toLowerCase().includes(needle) || e.bio.toLowerCase().includes(needle),
             );
           }
-          if (args.limit !== undefined) {
-            list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
-          }
+          if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
           return {
             ok: true,
             data: {
@@ -494,15 +309,11 @@ export function gardenCommands(ops: GardenCommandOps) {
               exhibits: list.map((e) => serializeExhibit(e, codes)),
             },
           };
-        } catch (err) {
-          return fail(err, "Check local storage and retry garden.list.");
-        }
-      },
-    },
-    status: {
+        }),
+    }),
+    status: cmd({
       doc: "Return current user garden status, handle, draft revision, and counts.",
       effect: "read",
-      args: s.object({}),
       ret: s.object({
         me: s.string(),
         handle: s.string(),
@@ -518,8 +329,8 @@ export function gardenCommands(ops: GardenCommandOps) {
         aiAvailable: s.boolean(),
         canFeature: s.boolean(),
       }),
-      async run(): Promise<ActionOutcome<GardenStatusOutput>> {
-        try {
+      run: () =>
+        guard("Check local storage and retry garden.status.", async () => {
           const { garden, draft } = await ops.readState();
           return {
             ok: true,
@@ -539,12 +350,9 @@ export function gardenCommands(ops: GardenCommandOps) {
               canFeature: garden.canFeature,
             },
           };
-        } catch (err) {
-          return fail(err, "Check local storage and retry garden.status.");
-        }
-      },
-    },
-    show: {
+        }),
+    }),
+    show: cmd({
       doc: "Show a garden by @handle, DID, or short code (defaults to your own garden).",
       effect: "read",
       args: s.object({
@@ -568,11 +376,11 @@ export function gardenCommands(ops: GardenCommandOps) {
       errs: {
         not_found: "No garden or page matches the given target or page ID.",
       },
-      async run(args): Promise<ActionOutcome<GardenShowOutput>> {
-        try {
+      run: (args) =>
+        guard("Run garden.list to verify handles and retry garden.show.", async () => {
           const { garden, draft } = await ops.readState();
           const versionCodes = recordCodeMap(garden.versions.map((v) => v.id));
-          const serializedVersions: GardenVersionSummary[] = garden.versions.map((v) => ({
+          const serializedVersions = garden.versions.map((v) => ({
             id: v.id,
             code: versionCodes.get(v.id) ?? shortCodeOfId(v.id, versionCodes),
             at: v.at,
@@ -582,15 +390,13 @@ export function gardenCommands(ops: GardenCommandOps) {
           }));
           const rawTarget = args.target?.trim() ?? "";
           const requestedPage = args.page !== undefined ? args.page.trim() : undefined;
-          if (rawTarget === "") {
+          const showMine = () => {
             const mine = garden.pub;
             const view = garden.people.get(garden.me);
             const sourcePages = mine ? mine.pages : draft.pages;
-            if (requestedPage !== undefined && !Object.hasOwn(sourcePages, requestedPage)) {
-              return pageNotFound();
-            }
+            if (requestedPage !== undefined && !Object.hasOwn(sourcePages, requestedPage)) return pageNotFound();
             return {
-              ok: true,
+              ok: true as const,
               data: {
                 owner: garden.me,
                 handle: garden.handle,
@@ -604,34 +410,13 @@ export function gardenCommands(ops: GardenCommandOps) {
                 versions: serializedVersions,
               },
             };
-          }
+          };
+          if (rawTarget === "") return showMine();
           const codes = recordCodeMap(garden.exhibits.map((e) => e.owner));
           const found = resolveExhibit(rawTarget, garden.exhibits, codes);
           if (!found) {
             const lower = rawTarget.replace(/^@/, "").toLowerCase();
-            if (garden.handle !== "" && garden.handle.toLowerCase() === lower) {
-              const mine = garden.pub;
-              const view = garden.people.get(garden.me);
-              const sourcePages = mine ? mine.pages : draft.pages;
-              if (requestedPage !== undefined && !Object.hasOwn(sourcePages, requestedPage)) {
-                return pageNotFound();
-              }
-              return {
-                ok: true,
-                data: {
-                  owner: garden.me,
-                  handle: garden.handle,
-                  name: view?.card?.body.name ?? draft.profile.name,
-                  bio: view?.card?.body.bio ?? draft.profile.bio,
-                  kind: garden.shown.kind,
-                  off: garden.shown.off,
-                  published: mine !== null || garden.shown.kind === "static",
-                  ...(mine ? { versionId: mine.id } : {}),
-                  pages: summarizePages(sourcePages, requestedPage),
-                  versions: serializedVersions,
-                },
-              };
-            }
+            if (garden.handle !== "" && garden.handle.toLowerCase() === lower) return showMine();
             return {
               ok: false,
               error: {
@@ -653,7 +438,7 @@ export function gardenCommands(ops: GardenCommandOps) {
               handle: found.handle,
               name: found.name,
               bio: found.bio,
-              kind: found.kind,
+              kind: found.kind as "" | "garden" | "static",
               off: false,
               published: true,
               ...(found.site ? { versionId: found.site.id } : {}),
@@ -662,29 +447,22 @@ export function gardenCommands(ops: GardenCommandOps) {
               versions: found.owner === garden.me ? serializedVersions : [],
             },
           };
-        } catch (err) {
-          return fail(err, "Run garden.list to verify handles and retry garden.show.");
-        }
-      },
-    },
-    open: {
+        }),
+    }),
+    open: cmd({
       doc: "Open a garden by @handle (local-first, then host lookup if needed).",
       effect: "read",
       args: s.object({
         name: s.doc(s.text(128), "Handle (with or without leading @)"),
         version: s.optional(s.doc(s.string(256), "Optional version CID")),
       }),
-      async run({ name, version }): Promise<ActionOutcome<Opened>> {
-        try {
-          const clean = name.trim().replace(/^@/, "");
-          const data = await ops.open(clean, version);
-          return { ok: true, data };
-        } catch (err) {
-          return fail(err, "Check connectivity or handle spelling and retry garden.open.");
-        }
-      },
-    },
-    resolve: {
+      run: ({ name, version }) =>
+        guard("Check connectivity or handle spelling and retry garden.open.", async () => ({
+          ok: true,
+          data: await ops.open(name.trim().replace(/^@/, ""), version),
+        })),
+    }),
+    resolve: cmd({
       doc: "Resolve a garden @handle to an owner DID.",
       effect: "read",
       args: s.object({
@@ -694,17 +472,13 @@ export function gardenCommands(ops: GardenCommandOps) {
         kind: s.oneOf("person", "offline", ""),
         id: s.string(),
       }),
-      async run({ name }): Promise<ActionOutcome<Named>> {
-        try {
+      run: ({ name }) =>
+        guard("Check connectivity and retry garden.resolve.", async () => {
           await ops.readState();
-          const data = await ops.resolve(name.trim().replace(/^@/, "").toLowerCase());
-          return { ok: true, data };
-        } catch (err) {
-          return fail(err, "Check connectivity and retry garden.resolve.");
-        }
-      },
-    },
-    setCard: {
+          return { ok: true, data: await ops.resolve(name.trim().replace(/^@/, "").toLowerCase()) };
+        }),
+    }),
+    setCard: cmd({
       doc: "Update the profile card name, bio, or links for your garden or a delegated seat.",
       effect: "write",
       args: s.object({
@@ -722,19 +496,13 @@ export function gardenCommands(ops: GardenCommandOps) {
       errs: {
         forbidden: "Sign in first.",
       },
-      async run(args): Promise<ActionOutcome<GardenSetCardOutput>> {
-        try {
-          const { garden } = await ops.readState();
-          const denied = requireSignedIn(garden, "setCard");
-          if (denied) return denied;
-          const data = await ops.setCard(args);
-          return { ok: true, data };
-        } catch (err) {
-          return fail(err, "Unlock an identity and provide a valid card name, then retry garden.setCard.");
-        }
-      },
-    },
-    takeName: {
+      run: (args) =>
+        withSignedIn("setCard", "Unlock an identity and provide a valid card name, then retry garden.setCard.", async () => ({
+          ok: true,
+          data: await ops.setCard(args),
+        })),
+    }),
+    takeName: cmd({
       doc: "Claim a lowercase @handle for your personal garden.",
       effect: "write",
       args: s.object({
@@ -747,11 +515,8 @@ export function gardenCommands(ops: GardenCommandOps) {
         forbidden: "Sign in first.",
         invalid: "Site names can use only lowercase letters, numbers and hyphens.",
       },
-      async run({ name }): Promise<ActionOutcome<{ readonly handle: string }>> {
-        try {
-          const { garden } = await ops.readState();
-          const denied = requireSignedIn(garden, "takeName");
-          if (denied) return denied;
+      run: ({ name }) =>
+        withSignedIn("takeName", "Choose an available lowercase handle (a-z, 0-9, -) and retry garden.takeName.", async () => {
           const clean = name.trim().replace(/^@/, "").toLowerCase();
           if (!SITE_NAME.test(clean)) {
             return {
@@ -767,12 +532,9 @@ export function gardenCommands(ops: GardenCommandOps) {
           }
           await ops.takeName(clean);
           return { ok: true, data: { handle: clean } };
-        } catch (err) {
-          return fail(err, "Choose an available lowercase handle (a-z, 0-9, -) and retry garden.takeName.");
-        }
-      },
-    },
-    setPage: {
+        }),
+    }),
+    setPage: cmd({
       doc: "Author or replace a garden draft page from Markdown text.",
       effect: "write",
       args: s.object({
@@ -789,24 +551,17 @@ export function gardenCommands(ops: GardenCommandOps) {
       errs: {
         forbidden: "Sign in first.",
       },
-      async run(args): Promise<ActionOutcome<GardenSetPageOutput>> {
-        try {
-          const { garden } = await ops.readState();
-          const denied = requireSignedIn(garden, "setPage");
-          if (denied) return denied;
-          const blocks = markdownToBlocks(args.markdown, ops.newId);
-          const data = await ops.setDraftPage({
+      run: (args) =>
+        withSignedIn("setPage", "Check pageId and Markdown payload, then retry garden.setPage.", async () => ({
+          ok: true,
+          data: await ops.setDraftPage({
             ...(args.pageId !== undefined ? { pageId: args.pageId } : {}),
             ...(args.title !== undefined ? { title: args.title } : {}),
-            blocks,
-          });
-          return { ok: true, data };
-        } catch (err) {
-          return fail(err, "Check pageId and Markdown payload, then retry garden.setPage.");
-        }
-      },
-    },
-    publish: {
+            blocks: markdownToBlocks(args.markdown, ops.newId),
+          }),
+        })),
+    }),
+    publish: cmd({
       doc: "Sign and publish the current garden draft or studio site.",
       effect: "write",
       args: s.object({
@@ -821,11 +576,8 @@ export function gardenCommands(ops: GardenCommandOps) {
       errs: {
         forbidden: "Sign in first.",
       },
-      async run({ mode }): Promise<ActionOutcome<GardenPublishOutput>> {
-        try {
-          const { garden } = await ops.readState();
-          const denied = requireSignedIn(garden, "publish");
-          if (denied) return denied;
+      run: ({ mode }) =>
+        withSignedIn("publish", "Run garden.takeName to claim a handle before publishing.", async ({ garden }) => {
           const targetMode = mode ?? "garden";
           const res = await ops.publish(targetMode);
           const after = await ops.readState();
@@ -835,15 +587,12 @@ export function gardenCommands(ops: GardenCommandOps) {
               status: res.status,
               ...(res.reason !== undefined ? { reason: res.reason } : {}),
               handle: after.garden.handle || garden.handle,
-              kind: targetMode === "studio" ? "static" : "garden",
+              kind: (targetMode === "studio" ? "static" : "garden") as "garden" | "static",
             },
           };
-        } catch (err) {
-          return fail(err, "Run garden.takeName to claim a handle before publishing.");
-        }
-      },
-    },
-    unpublish: {
+        }),
+    }),
+    unpublish: cmd({
       doc: "Take the current published garden offline.",
       effect: "write",
       args: s.object({
@@ -855,19 +604,13 @@ export function gardenCommands(ops: GardenCommandOps) {
       errs: {
         forbidden: "Sign in first.",
       },
-      async run({ plot }): Promise<ActionOutcome<{ readonly unpublished: boolean }>> {
-        try {
-          const { garden } = await ops.readState();
-          const denied = requireSignedIn(garden, "unpublish");
-          if (denied) return denied;
-          const res = await ops.unpublish(plot ?? "");
-          return { ok: true, data: res };
-        } catch (err) {
-          return fail(err, "Check local garden status via garden.status and retry garden.unpublish.");
-        }
-      },
-    },
-    reshow: {
+      run: ({ plot }) =>
+        withSignedIn("unpublish", "Check local garden status via garden.status and retry garden.unpublish.", async () => ({
+          ok: true,
+          data: await ops.unpublish(plot ?? ""),
+        })),
+    }),
+    reshow: cmd({
       doc: "Restore a prior published version by CID or short code, or switch active site kind.",
       effect: "write",
       args: s.object({
@@ -884,11 +627,8 @@ export function gardenCommands(ops: GardenCommandOps) {
         not_found: "Version not found.",
         invalid: "Specify either id or kind.",
       },
-      async run({ id, kind }): Promise<ActionOutcome<{ readonly shown: boolean; readonly kind: string; readonly id?: string }>> {
-        try {
-          const { garden } = await ops.readState();
-          const denied = requireSignedIn(garden, "reshow");
-          if (denied) return denied;
+      run: ({ id, kind }) =>
+        withSignedIn("reshow", "Run garden.show to inspect available versions and retry garden.reshow.", async ({ garden }) => {
           if (id !== undefined && id.trim() !== "") {
             const codes = recordCodeMap(garden.versions.map((v) => v.id));
             const match = resolveRecordSlug(id.trim(), garden.versions, (v) => v.id, undefined, codes);
@@ -905,11 +645,11 @@ export function gardenCommands(ops: GardenCommandOps) {
               };
             }
             await ops.reshow(match.id);
-            return { ok: true, data: { shown: true, kind: match.kind, id: match.id } };
+            return { ok: true, data: { shown: true, kind: match.kind as string, id: match.id as string | undefined } };
           }
           if (kind !== undefined) {
             await ops.showForm(kind);
-            return { ok: true, data: { shown: true, kind } };
+            return { ok: true, data: { shown: true, kind: kind as string, id: undefined as string | undefined } };
           }
           return {
             ok: false,
@@ -920,12 +660,9 @@ export function gardenCommands(ops: GardenCommandOps) {
               nextStep: "Pass --id <version-code> or --kind garden|static.",
             },
           };
-        } catch (err) {
-          return fail(err, "Run garden.show to inspect available versions and retry garden.reshow.");
-        }
-      },
-    },
-    import: {
+        }),
+    }),
+    import: cmd({
       doc: "Import Markdown, a Garden export, a ZIP archive, or static site files.",
       effect: "write",
       args: s.object({
@@ -949,11 +686,8 @@ export function gardenCommands(ops: GardenCommandOps) {
         forbidden: "Sign in first.",
         invalid: "Import payload is missing or malformed.",
       },
-      async run(args): Promise<ActionOutcome<GardenImportOutput>> {
-        try {
-          const { garden, draft } = await ops.readState();
-          const denied = requireSignedIn(garden, "import");
-          if (denied) return denied;
+      run: (args) =>
+        withSignedIn("import", "Verify the import payload format and retry garden.import.", async ({ draft }) => {
           const fmt =
             args.format ??
             (args.files !== undefined
@@ -983,7 +717,12 @@ export function gardenCommands(ops: GardenCommandOps) {
             const after = await ops.readState();
             return {
               ok: true,
-              data: { format: "markdown", pageCount: Object.keys(after.draft.pages).length, fileCount: 0, skipped: [] },
+              data: {
+                format: "markdown",
+                pageCount: Object.keys(after.draft.pages).length,
+                fileCount: 0,
+                skipped: [] as readonly string[],
+              },
             };
           }
           if (fmt === "zip" || fmt === "static" || fmt === "studio") {
@@ -1017,14 +756,11 @@ export function gardenCommands(ops: GardenCommandOps) {
             }
             if (fmt === "studio") {
               await ops.importStudioFiles(list);
-              return { ok: true, data: { format: "studio", pageCount: 1, fileCount: list.length, skipped: [] } };
+              return { ok: true, data: { format: "studio", pageCount: 1, fileCount: list.length, skipped: [] as readonly string[] } };
             }
-            if (args.seat !== undefined && args.seat.trim() !== "") {
-              await ops.seatSite(args.seat.trim(), list);
-            } else {
-              await ops.uploadSite(list, args.plot ?? "");
-            }
-            return { ok: true, data: { format: fmt, pageCount: 0, fileCount: list.length, skipped: [] } };
+            if (args.seat !== undefined && args.seat.trim() !== "") await ops.seatSite(args.seat.trim(), list);
+            else await ops.uploadSite(list, args.plot ?? "");
+            return { ok: true, data: { format: fmt, pageCount: 0, fileCount: list.length, skipped: [] as readonly string[] } };
           }
           if (!args.bytes || args.bytes.byteLength === 0) {
             return {
@@ -1056,15 +792,12 @@ export function gardenCommands(ops: GardenCommandOps) {
               format: "garden",
               pageCount: Object.keys(parsed.draft.pages).length,
               fileCount: 0,
-              skipped: [...parsed.skipped],
+              skipped: [...parsed.skipped] as readonly string[],
             },
           };
-        } catch (err) {
-          return fail(err, "Verify the import payload format and retry garden.import.");
-        }
-      },
-    },
-    export: {
+        }),
+    }),
+    export: cmd({
       doc: "Export a garden as Markdown or Garden source JSON without a browser.",
       effect: "read",
       args: s.object({
@@ -1081,33 +814,34 @@ export function gardenCommands(ops: GardenCommandOps) {
       errs: {
         not_found: "No matching garden or page was found.",
       },
-      async run(args): Promise<ActionOutcome<GardenExportOutput>> {
-        try {
-          const { garden, draft } = await ops.readState();
-          const format = args.format ?? "markdown";
-          const rawTarget = args.target?.trim() ?? "";
-          const requestedPage = args.page !== undefined ? args.page.trim() : undefined;
-          if (rawTarget !== "") {
-            const codes = recordCodeMap(garden.exhibits.map((e) => e.owner));
-            const found = resolveExhibit(rawTarget, garden.exhibits, codes);
-            if (!found?.site) {
-              return {
-                ok: false,
-                error: {
-                  code: "not_found",
-                  field: "target",
-                  retryable: false,
-                  messageKey: "Couldn’t find this garden.",
-                  nextStep: "Run garden.list to inspect published block gardens.",
-                },
-              };
-            }
-            const site = found.site;
-            if (requestedPage !== undefined && !Object.hasOwn(site.pages, requestedPage)) {
-              return pageNotFound();
-            }
-            if (format === "json") {
-              const synthetic: Draft = {
+      run: (args) =>
+        guard<{ readonly format: "markdown" | "json"; readonly filename: string; readonly mime: string; readonly content: string }>(
+          "Check target and retry garden.export.",
+          async () => {
+            const { garden, draft } = await ops.readState();
+            const format: "markdown" | "json" = args.format ?? "markdown";
+            const rawTarget = args.target?.trim() ?? "";
+            const requestedPage = args.page !== undefined ? args.page.trim() : undefined;
+            let targetDraft = draft;
+            let handle = garden.handle || "garden";
+            if (rawTarget !== "") {
+              const codes = recordCodeMap(garden.exhibits.map((e) => e.owner));
+              const found = resolveExhibit(rawTarget, garden.exhibits, codes);
+              if (!found?.site) {
+                return {
+                  ok: false,
+                  error: {
+                    code: "not_found",
+                    field: "target",
+                    retryable: false,
+                    messageKey: "Couldn’t find this garden.",
+                    nextStep: "Run garden.list to inspect published block gardens.",
+                  },
+                };
+              }
+              const site = found.site;
+              handle = found.handle || "garden";
+              targetDraft = {
                 v: 2,
                 root: site.root,
                 pages: site.pages,
@@ -1119,60 +853,28 @@ export function gardenCommands(ops: GardenCommandOps) {
                 card: {},
                 meta: { base: {} },
               };
+            }
+            if (requestedPage !== undefined && !Object.hasOwn(targetDraft.pages, requestedPage)) return pageNotFound();
+            if (format === "json") {
               return {
                 ok: true,
                 data: {
-                  format: "json",
-                  filename: `${found.handle || "garden"}.garden.json`,
+                  format,
+                  filename: `${handle}.garden.json`,
                   mime: "application/json",
-                  content: exportSiteSourceJson(synthetic),
+                  content: exportSiteSourceJson(targetDraft),
                 },
               };
             }
-            const md =
-              requestedPage !== undefined
-                ? exportPageMarkdown({ root: site.root, pages: site.pages, profile: { name: found.name } }, requestedPage)
-                : exportSiteMarkdown({ root: site.root, pages: site.pages, profile: { name: found.name } });
+            const content = requestedPage !== undefined ? exportPageMarkdown(targetDraft, requestedPage) : exportSiteMarkdown(targetDraft);
             return {
               ok: true,
-              data: {
-                format: "markdown",
-                filename: `${found.handle || "garden"}.md`,
-                mime: "text/markdown; charset=utf-8",
-                content: md,
-              },
+              data: { format, filename: `${handle}.md`, mime: "text/markdown; charset=utf-8", content },
             };
-          }
-          if (requestedPage !== undefined && !Object.hasOwn(draft.pages, requestedPage)) {
-            return pageNotFound();
-          }
-          if (format === "json") {
-            return {
-              ok: true,
-              data: {
-                format: "json",
-                filename: `${garden.handle || "garden"}.garden.json`,
-                mime: "application/json",
-                content: exportSiteSourceJson(draft),
-              },
-            };
-          }
-          const md = requestedPage !== undefined ? exportPageMarkdown(draft, requestedPage) : exportSiteMarkdown(draft);
-          return {
-            ok: true,
-            data: {
-              format: "markdown",
-              filename: `${garden.handle || "garden"}.md`,
-              mime: "text/markdown; charset=utf-8",
-              content: md,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check target and retry garden.export.");
-        }
-      },
-    },
-    setFeatured: {
+          },
+        ),
+    }),
+    setFeatured: cmd({
       doc: "Set the ordered list of featured garden @handles (coordinators or curators only).",
       effect: "write",
       args: s.object({
@@ -1184,11 +886,8 @@ export function gardenCommands(ops: GardenCommandOps) {
       errs: {
         forbidden: "Only coordinators or curators can feature gardens",
       },
-      async run({ handles }): Promise<ActionOutcome<{ readonly handles: readonly string[] }>> {
-        try {
-          const { garden } = await ops.readState();
-          const denied = requireSignedIn(garden, "setFeatured");
-          if (denied) return denied;
+      run: ({ handles }) =>
+        withSignedIn("setFeatured", "Sign in as a coordinator or curator and retry garden.setFeatured.", async ({ garden }) => {
           if (!garden.canFeature) {
             return {
               ok: false,
@@ -1203,12 +902,9 @@ export function gardenCommands(ops: GardenCommandOps) {
           await ops.setFeatured(handles);
           const after = await ops.readState();
           return { ok: true, data: { handles: after.garden.featuredHandles } };
-        } catch (err) {
-          return fail(err, "Sign in as a coordinator or curator and retry garden.setFeatured.");
-        }
-      },
-    },
-    keepFile: {
+        }),
+    }),
+    keepFile: cmd({
       doc: "Store raw media bytes in local garden storage and return its CID.",
       effect: "write",
       args: s.object({
@@ -1225,19 +921,13 @@ export function gardenCommands(ops: GardenCommandOps) {
       errs: {
         forbidden: "Sign in first.",
       },
-      async run({ bytes, mime, studio }): Promise<ActionOutcome<GardenKeepFileOutput>> {
-        try {
-          const { garden } = await ops.readState();
-          const denied = requireSignedIn(garden, "keepFile");
-          if (denied) return denied;
-          const data = await ops.keepFile(bytes, mime, studio);
-          return { ok: true, data };
-        } catch (err) {
-          return fail(err, "Check file size and MIME type, then retry garden.keepFile.");
-        }
-      },
-    },
-    readFile: {
+      run: ({ bytes, mime, studio }) =>
+        withSignedIn("keepFile", "Check file size and MIME type, then retry garden.keepFile.", async () => ({
+          ok: true,
+          data: await ops.keepFile(bytes, mime, studio),
+        })),
+    }),
+    readFile: cmd({
       doc: "Read stored garden file bytes by CID (optionally formatted as a data URL).",
       effect: "read",
       args: s.object({
@@ -1254,8 +944,8 @@ export function gardenCommands(ops: GardenCommandOps) {
       errs: {
         not_found: "File not found in local or host storage.",
       },
-      async run({ cid, dataUrl, mime }): Promise<ActionOutcome<GardenReadFileOutput>> {
-        try {
+      run: ({ cid, dataUrl, mime }) =>
+        guard("Verify CID and retry garden.readFile.", async () => {
           await ops.readState();
           const bytes = await ops.readFile(cid);
           if (!bytes) {
@@ -1279,12 +969,9 @@ export function gardenCommands(ops: GardenCommandOps) {
               ...(dataUrl === true ? { dataUrl: bytesToDataUrl(bytes, mime ?? "application/octet-stream") } : {}),
             },
           };
-        } catch (err) {
-          return fail(err, "Verify CID and retry garden.readFile.");
-        }
-      },
-    },
-    fillCard: {
+        }),
+    }),
+    fillCard: cmd({
       doc: "Fetch link preview metadata for a bookmark block in the draft.",
       effect: "write",
       args: s.object({
@@ -1298,19 +985,13 @@ export function gardenCommands(ops: GardenCommandOps) {
       errs: {
         forbidden: "Sign in first.",
       },
-      async run({ id, url, again }): Promise<ActionOutcome<{ readonly filled: boolean }>> {
-        try {
-          const { garden } = await ops.readState();
-          const denied = requireSignedIn(garden, "fillCard");
-          if (denied) return denied;
+      run: ({ id, url, again }) =>
+        withSignedIn("fillCard", "Check link service availability and retry garden.fillCard.", async () => {
           await ops.fillCard(id, url, again ?? false);
           return { ok: true, data: { filled: true } };
-        } catch (err) {
-          return fail(err, "Check link service availability and retry garden.fillCard.");
-        }
-      },
-    },
-    generateStudio: {
+        }),
+    }),
+    generateStudio: cmd({
       doc: "Generate or restyle the personal studio site from a prompt.",
       effect: "write",
       args: s.object({
@@ -1325,35 +1006,26 @@ export function gardenCommands(ops: GardenCommandOps) {
       errs: {
         forbidden: "Sign in first.",
       },
-      async run(args): Promise<ActionOutcome<{ readonly generated: boolean }>> {
-        try {
-          const { garden } = await ops.readState();
-          const denied = requireSignedIn(garden, "generateStudio");
-          if (denied) return denied;
+      run: (args) =>
+        withSignedIn("generateStudio", "Verify prompt and retry garden.generateStudio.", async () => {
           await ops.generateStudioSite(args);
           return { ok: true, data: { generated: true } };
-        } catch (err) {
-          return fail(err, "Verify prompt and retry garden.generateStudio.");
-        }
-      },
-    },
-    loadTapeQuotes: {
+        }),
+    }),
+    loadTapeQuotes: cmd({
       doc: "Extract timestamped quotes from an archive recording item.",
       effect: "read",
       args: s.object({
         itemId: s.doc(s.text(256), "Archive material item ID"),
       }),
-      async run({ itemId }): Promise<ActionOutcome<{ readonly quotes: readonly TapeQuote[] }>> {
-        try {
+      run: ({ itemId }) =>
+        guard("Verify the item ID and retry garden.loadTapeQuotes.", async () => {
           await ops.readState();
-          const quotes = await ops.loadTapeQuotes(itemId);
-          return { ok: true, data: { quotes } };
-        } catch (err) {
-          return fail(err, "Verify the item ID and retry garden.loadTapeQuotes.");
-        }
-      },
-    },
-  });
+          return { ok: true, data: { quotes: await ops.loadTapeQuotes(itemId) } };
+        }),
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type GardenCommands = ReturnType<typeof gardenCommands>;

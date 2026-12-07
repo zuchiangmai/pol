@@ -1,7 +1,7 @@
 import { Button } from "@pol/ui-kit/button";
 import { Switch } from "@pol/ui-kit/switch";
 import { Minus, Plus, UserCheck, Users } from "lucide-react";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import type { T } from "./kit.ts";
 
 export interface Opts {
@@ -49,8 +49,12 @@ function Plan({
   readonly hint?: string;
 }): ReactNode {
   const id = useId();
+  const [prevValue, setPrevValue] = useState(value);
   const [text, setText] = useState(value == null ? "" : String(value));
-  useEffect(() => setText(value == null ? "" : String(value)), [value]);
+  if (value !== prevValue) {
+    setPrevValue(value);
+    setText(value == null ? "" : String(value));
+  }
   const type = (s: string): void => {
     const v = s.replace(/\D/g, "").replace(/^0+/, "").slice(0, 6);
     setText(v);

@@ -99,15 +99,15 @@ export function Editor(props: EditorProps): ReactNode {
     return () => ro.disconnect();
   }, []);
 
-  const lastTotal = useRef(total);
-  useEffect(() => {
-    if (total > lastTotal.current && view.to >= lastTotal.current - 1) setView({ from: 0, to: Math.max(MIN_VIEW_MS, total) });
-    else if (total < lastTotal.current && view.to > total) {
+  const [prevTotal, setPrevTotal] = useState(total);
+  if (total !== prevTotal) {
+    setPrevTotal(total);
+    if (total > prevTotal && view.to >= prevTotal - 1) setView({ from: 0, to: Math.max(MIN_VIEW_MS, total) });
+    else if (total < prevTotal && view.to > total) {
       const len = Math.min(view.to - view.from, Math.max(MIN_VIEW_MS, total));
       setView({ from: Math.max(0, total - len), to: Math.max(total, MIN_VIEW_MS) });
     }
-    lastTotal.current = total;
-  }, [total, view.from, view.to]);
+  }
 
   const level = draft.sound?.denoise ?? "off";
   const cleaned = useNoise(
@@ -965,15 +965,30 @@ function Info(props: EditorProps): ReactNode {
   const [about, setAbout] = useState(draft.about);
   const [num, setNum] = useState(draft.episodeNumber > 0 ? String(draft.episodeNumber) : "");
   const [matSheet, setMatSheet] = useState<"cover" | "notes" | null>(null);
+  const [pendingAbouts, setPendingAbouts] = useState<readonly string[]>([]);
   const coverRef = useRef<HTMLInputElement | null>(null);
   const coverUrl = useFile(draft.cover?.cid ?? "", draft.cover?.mime ?? "image/jpeg");
-  const seen = useRef({ title: draft.title, about: draft.about, n: draft.episodeNumber });
-  useEffect(() => {
-    if (draft.title !== seen.current.title) setTitle(draft.title);
-    if (draft.about !== seen.current.about) setAbout(draft.about);
-    if (draft.episodeNumber !== seen.current.n) setNum(draft.episodeNumber > 0 ? String(draft.episodeNumber) : "");
-    seen.current = { title: draft.title, about: draft.about, n: draft.episodeNumber };
-  }, [draft.title, draft.about, draft.episodeNumber]);
+  const [prevMeta, setPrevMeta] = useState({ id: draft.id, title: draft.title, about: draft.about, n: draft.episodeNumber });
+  if (draft.id !== prevMeta.id || draft.title !== prevMeta.title || draft.about !== prevMeta.about || draft.episodeNumber !== prevMeta.n) {
+    if (draft.id !== prevMeta.id) {
+      setTitle(draft.title);
+      setAbout(draft.about);
+      setNum(draft.episodeNumber > 0 ? String(draft.episodeNumber) : "");
+      if (pendingAbouts.length > 0) setPendingAbouts([]);
+    } else {
+      if (draft.title !== prevMeta.title) setTitle(draft.title);
+      if (draft.about !== prevMeta.about) {
+        const hit = pendingAbouts.indexOf(draft.about);
+        if (hit >= 0) setPendingAbouts(pendingAbouts.slice(hit + 1));
+        else {
+          setAbout(draft.about);
+          if (pendingAbouts.length > 0) setPendingAbouts([]);
+        }
+      }
+      if (draft.episodeNumber !== prevMeta.n) setNum(draft.episodeNumber > 0 ? String(draft.episodeNumber) : "");
+    }
+    setPrevMeta({ id: draft.id, title: draft.title, about: draft.about, n: draft.episodeNumber });
+  }
   const run = (p: Promise<unknown>): void => {
     p.catch((err) => toast(err instanceof Error ? err.message : String(err), true));
   };
@@ -982,7 +997,7 @@ function Info(props: EditorProps): ReactNode {
     if (!clean) return;
     const nextAbout = (about.trim() ? `${about.trim()}\n\n${clean}` : clean).slice(0, 4000);
     setAbout(nextAbout);
-    seen.current = { ...seen.current, about: nextAbout };
+    if (nextAbout !== draft.about) setPendingAbouts((cur) => [...cur, nextAbout]);
     run(setFields(draft.id, { about: nextAbout }));
     setMatSheet(null);
     toast(t("Added to the episode description"));

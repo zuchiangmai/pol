@@ -1,5 +1,5 @@
-import { backTo, cell, unwrapOutcome } from "@pol/app-kit";
-import { bindCommands } from "@pol/ui/helpers";
+import { backTo, cell } from "@pol/app-kit";
+import { bindUnwrappedCommands } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { LiveModel } from "../model.ts";
 import { LiveNext, LiveRecap, LiveReview, LiveStrip } from "./boxes.tsx";
@@ -25,11 +25,8 @@ function follower(model: LiveModel, held: Set<() => void>): (id: string) => () =
     };
     const look = async (): Promise<void> => {
       if (!on || !ai() || !shown()) return;
-      try {
-        await unwrapOutcome(model.commands.summarize.run({ event: id, poke: false }));
-      } catch {
-        return;
-      }
+      const res = await model.commands.summarize.run({ event: id, poke: false });
+      if (!res.ok) return;
       then();
     };
     const poll = async (): Promise<void> => {
@@ -60,7 +57,7 @@ function follower(model: LiveModel, held: Set<() => void>): (id: string) => () =
 
 export function apply(ctx: Context): void {
   const model = ctx["model.live"];
-  const cmds = bindCommands(model.commands, "live");
+  const cmds = bindUnwrappedCommands(model.commands, "live");
 
   const now = cell(Date.now());
   ctx.effect(() => {
@@ -79,43 +76,36 @@ export function apply(ctx: Context): void {
   const face: LiveFace = {
     hooks: { live: model.sources.live, now },
     say: async (event, text, options) => {
-      await unwrapOutcome(
-        cmds.ask({
-          event,
-          text,
-          ...(options?.named !== undefined ? { named: options.named } : {}),
-          ...(options?.re !== undefined ? { re: options.re } : {}),
-        }),
-      );
+      await cmds.ask({
+        event,
+        text,
+        ...(options?.named !== undefined ? { named: options.named } : {}),
+        ...(options?.re !== undefined ? { re: options.re } : {}),
+      });
     },
     like: async (event, thought, on) => {
-      await unwrapOutcome(cmds.lean({ event, thought, on }));
+      await cmds.lean({ event, thought, on });
     },
     hide: async (event, thought) => {
-      await unwrapOutcome(cmds.hide({ event, thought }));
+      await cmds.hide({ event, thought });
     },
     restore: async (event, thought) => {
-      await unwrapOutcome(cmds.restore({ event, thought }));
+      await cmds.restore({ event, thought });
     },
     mark: async (event, thought, as, of) => {
-      await unwrapOutcome(cmds.mark({ event, thought, as, ...(of !== undefined ? { of } : {}) }));
+      await cmds.mark({ event, thought, as, ...(of !== undefined ? { of } : {}) });
     },
     unmark: async (event, thought) => {
-      await unwrapOutcome(cmds.unmark({ event, thought }));
+      await cmds.unmark({ event, thought });
     },
     seal: async (event, input) => {
-      await unwrapOutcome(
-        cmds.seal({
-          event,
-          ...(input?.title !== undefined ? { title: input.title } : {}),
-          ...(input?.about !== undefined ? { about: input.about } : {}),
-        }),
-      );
+      await cmds.seal({
+        event,
+        ...(input?.title !== undefined ? { title: input.title } : {}),
+        ...(input?.about !== undefined ? { about: input.about } : {}),
+      });
     },
-    draftAbout: async (event) => {
-      const out = await unwrapOutcome(cmds.draftAbout({ event }));
-      return out.about;
-    },
+    draftAbout: async (event) => (await cmds.draftAbout({ event })).about,
     follow: follower(model, held),
     backTo,
   };

@@ -1,53 +1,28 @@
-import { type ActionOutcome, defineCommands, s } from "@pol/app-kit";
-import type { AgentJobItem, AgentMode, AgentSnapshot } from "./model.ts";
+import { type ActionOutcome, type CommandEffect, type CommandEnv, defineCommands, type Schema, s } from "@pol/app-kit";
+import type { AgentSnapshot } from "./model.ts";
 
-interface AgentStatusOutput {
-  readonly mode: AgentMode;
-  readonly busy: boolean;
-  readonly totalJobs: number;
-  readonly activeJob?: string;
-  readonly activeState?: string;
-  readonly error?: string;
+function cmd<A = Record<never, never>, R = never>(spec: {
+  readonly doc: string;
+  readonly effect: CommandEffect;
+  readonly args?: Schema<A>;
+  readonly ret?: Schema<unknown>;
+  readonly errs?: Readonly<Record<string, string>>;
+  readonly nextStep?: string;
+  readonly run: (args: NoInfer<A>, env?: CommandEnv) => Promise<ActionOutcome<R>>;
+}) {
+  return spec;
 }
 
-interface AgentListOutput {
-  readonly total: number;
-  readonly jobs: readonly AgentJobItem[];
-}
-
-interface AgentOpenOutput {
-  readonly job: string;
-  readonly state: string;
-  readonly steps: number;
-  readonly tokens: number;
-  readonly model?: string;
-  readonly text?: string;
-  readonly error?: string;
-  readonly pendingTool?: string;
-  readonly eventCount: number;
-}
-
-interface AgentStartOutput {
-  readonly job: string;
-  readonly mode: AgentMode;
-}
-
-interface AgentApproveOutput {
-  readonly job: string;
-  readonly callId: string;
-  readonly allow: boolean;
-}
-
-interface AgentSayOutput {
-  readonly sent: boolean;
-  readonly job?: string;
-}
-
-interface AgentStopOutput {
-  readonly stopped: boolean;
-  readonly job?: string;
-  readonly state?: string;
-}
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> }
+    ? [A] extends [never]
+      ? Record<never, never>
+      : A
+    : Record<never, never>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
 
 interface AgentCommandOps {
   snapshot(): AgentSnapshot;
@@ -57,39 +32,6 @@ interface AgentCommandOps {
   approve(callId: string, allow: boolean, input?: string): Promise<void>;
   say(text: string): Promise<void>;
   stop(): Promise<void>;
-}
-
-interface AgentCommandArgs {
-  readonly status: Readonly<Record<string, never>>;
-  readonly list: {
-    readonly limit?: number;
-  };
-  readonly open: {
-    readonly job: string;
-  };
-  readonly start: {
-    readonly ask: string;
-    readonly sandbox?: boolean;
-  };
-  readonly approve: {
-    readonly callId: string;
-    readonly allow: boolean;
-    readonly input?: string;
-  };
-  readonly say: {
-    readonly text: string;
-  };
-  readonly stop: Readonly<Record<string, never>>;
-}
-
-interface AgentCommandRet {
-  readonly status: AgentStatusOutput;
-  readonly list: AgentListOutput;
-  readonly open: AgentOpenOutput;
-  readonly start: AgentStartOutput;
-  readonly approve: AgentApproveOutput;
-  readonly say: AgentSayOutput;
-  readonly stop: AgentStopOutput;
 }
 
 const jobItemSchema = s.object({
@@ -104,11 +46,10 @@ const jobItemSchema = s.object({
 });
 
 export function agentCommands(ops: AgentCommandOps) {
-  return defineCommands<AgentCommandArgs, AgentCommandRet>({
-    status: {
+  const defs = {
+    status: cmd({
       doc: "Return local assistant mode, job count, and active task summary offline.",
       effect: "read",
-      args: s.object({}),
       ret: s.object({
         mode: s.oneOf("agent", "ai", "none"),
         busy: s.boolean(),
@@ -117,7 +58,7 @@ export function agentCommands(ops: AgentCommandOps) {
         activeState: s.optional(s.string()),
         error: s.optional(s.string()),
       }),
-      async run(): Promise<ActionOutcome<AgentStatusOutput>> {
+      async run() {
         const snap = ops.snapshot();
         return {
           ok: true,
@@ -130,8 +71,8 @@ export function agentCommands(ops: AgentCommandOps) {
           },
         };
       },
-    },
-    list: {
+    }),
+    list: cmd({
       doc: "List locally cached and synced assistant jobs.",
       effect: "read",
       args: s.object({
@@ -141,19 +82,13 @@ export function agentCommands(ops: AgentCommandOps) {
         total: s.int(),
         jobs: s.array(jobItemSchema),
       }),
-      async run(args): Promise<ActionOutcome<AgentListOutput>> {
+      async run(args) {
         const all = ops.snapshot().jobs;
         const cap = args.limit !== undefined ? Math.max(0, Math.trunc(args.limit)) : all.length;
-        return {
-          ok: true,
-          data: {
-            total: all.length,
-            jobs: all.slice(0, cap),
-          },
-        };
+        return { ok: true, data: { total: all.length, jobs: all.slice(0, cap) } };
       },
-    },
-    open: {
+    }),
+    open: cmd({
       doc: "Open an assistant job and load its timeline.",
       effect: "read",
       args: s.object({
@@ -173,7 +108,7 @@ export function agentCommands(ops: AgentCommandOps) {
       errs: {
         not_found: "No assistant job matches that identifier.",
       },
-      async run(args): Promise<ActionOutcome<AgentOpenOutput>> {
+      async run(args) {
         await ops.open(args.job);
         const active = ops.snapshot().active;
         if (!active || active.job !== args.job) {
@@ -197,8 +132,8 @@ export function agentCommands(ops: AgentCommandOps) {
           },
         };
       },
-    },
-    start: {
+    }),
+    start: cmd({
       doc: "Start a new assistant task using Cloud Agent or single-turn AI fallback.",
       effect: "write",
       args: s.object({
@@ -213,7 +148,7 @@ export function agentCommands(ops: AgentCommandOps) {
         invalid: "Task prompt must not be empty.",
         offline: "No cloud agent or AI service is available.",
       },
-      async run(args): Promise<ActionOutcome<AgentStartOutput>> {
+      async run(args) {
         if (!args.ask.trim()) {
           return {
             ok: false,
@@ -234,8 +169,8 @@ export function agentCommands(ops: AgentCommandOps) {
         }
         return { ok: true, data: { job, mode: snap.mode } };
       },
-    },
-    approve: {
+    }),
+    approve: cmd({
       doc: "Approve or reject a pending tool call on the active assistant job.",
       effect: "write",
       args: s.object({
@@ -252,7 +187,7 @@ export function agentCommands(ops: AgentCommandOps) {
         not_found: "No active assistant job to approve.",
         offline: "Cloud Agent service is not connected.",
       },
-      async run(args): Promise<ActionOutcome<AgentApproveOutput>> {
+      async run(args) {
         const before = ops.snapshot();
         if (before.mode !== "agent") {
           return {
@@ -269,8 +204,8 @@ export function agentCommands(ops: AgentCommandOps) {
         await ops.approve(args.callId, args.allow, args.input);
         return { ok: true, data: { job: before.active.job, callId: args.callId, allow: args.allow } };
       },
-    },
-    say: {
+    }),
+    say: cmd({
       doc: "Send a steering message to the active assistant job or start a new task.",
       effect: "write",
       args: s.object({
@@ -283,7 +218,7 @@ export function agentCommands(ops: AgentCommandOps) {
       errs: {
         invalid: "Message text must not be empty.",
       },
-      async run(args): Promise<ActionOutcome<AgentSayOutput>> {
+      async run(args) {
         if (!args.text.trim()) {
           return {
             ok: false,
@@ -294,11 +229,10 @@ export function agentCommands(ops: AgentCommandOps) {
         const active = ops.snapshot().active;
         return { ok: true, data: { sent: true, ...(active ? { job: active.job } : {}) } };
       },
-    },
-    stop: {
+    }),
+    stop: cmd({
       doc: "Stop the currently active Cloud Agent job.",
       effect: "write",
-      args: s.object({}),
       ret: s.object({
         stopped: s.boolean(),
         job: s.optional(s.string()),
@@ -308,7 +242,7 @@ export function agentCommands(ops: AgentCommandOps) {
         not_found: "No active assistant job to stop.",
         offline: "Cloud Agent service is not connected.",
       },
-      async run(): Promise<ActionOutcome<AgentStopOutput>> {
+      async run() {
         const before = ops.snapshot();
         if (before.mode !== "agent") {
           return {
@@ -333,8 +267,9 @@ export function agentCommands(ops: AgentCommandOps) {
           },
         };
       },
-    },
-  });
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type AgentCommands = ReturnType<typeof agentCommands>;

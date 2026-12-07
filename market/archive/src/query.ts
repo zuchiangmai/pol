@@ -93,7 +93,7 @@ const isWebUrl = (u: string): boolean => {
 
 const MARKS = /^[\s\d.\-*•·、:：,，;；()（）[\]#>|+]*$/;
 
-export interface ParsedIntakeEntry {
+interface ParsedIntakeEntry {
   readonly kind: "link" | "text";
   readonly title: string;
   readonly url?: string;

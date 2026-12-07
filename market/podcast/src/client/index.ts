@@ -1,5 +1,5 @@
-import { backTo, cell, unwrapOutcome } from "@pol/app-kit";
-import { bindCommands, sayError } from "@pol/ui/helpers";
+import { backTo, cell } from "@pol/app-kit";
+import { bindUnwrappedCommands, sayError } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import { chapterTimes } from "../edit.ts";
 import type { AddedSound, DraftFields, Edit, EpisodeDraft, PodcastModel, PodcastPlaces, SttChunkInput } from "../model.ts";
@@ -102,7 +102,7 @@ function localError(message: string): Error {
 
 export function apply(ctx: Context): void {
   const model: PodcastModel = ctx["model.podcast"];
-  const cmds = bindCommands(model.commands, "podcast");
+  const cmds = bindUnwrappedCommands(model.commands, "podcast");
   const recorder = createRecorder();
   const noise = createNoise((cid) => model.readAsset(cid));
   const player = createPlayer((cid) => model.readAsset(cid), noise);
@@ -147,30 +147,30 @@ export function apply(ctx: Context): void {
       work,
       noise: noise.state,
     },
-    createDraft: async () => (await unwrapOutcome(cmds.create({}))).id,
+    createDraft: async () => (await cmds.create()).id,
     setFields: async (draftId, fields) => {
-      await unwrapOutcome(cmds.update(updatePayload(draftId, fields)));
+      await cmds.update(updatePayload(draftId, fields));
     },
     edit: async (draftId, edit) => {
-      await unwrapOutcome(cmds.edit(editPayload(draftId, edit)));
+      await cmds.edit(editPayload(draftId, edit));
       await refreshPlayer(draftId);
     },
     undo: async (draftId) => {
-      await unwrapOutcome(cmds.undo({ id: draftId }));
+      await cmds.undo({ id: draftId });
       await refreshPlayer(draftId);
     },
     redo: async (draftId) => {
-      await unwrapOutcome(cmds.redo({ id: draftId }));
+      await cmds.redo({ id: draftId });
       await refreshPlayer(draftId);
     },
     bin: async (draftId) => {
-      await unwrapOutcome(cmds.bin({ id: draftId }));
+      await cmds.bin({ id: draftId });
     },
     unbin: async (draftId) => {
-      await unwrapOutcome(cmds.bin({ id: draftId, restore: true }));
+      await cmds.bin({ id: draftId, restore: true });
     },
     deleteDraft: async (draftId) => {
-      await unwrapOutcome(cmds.remove({ id: draftId }));
+      await cmds.remove({ id: draftId });
     },
     addFiles: async (draftId, files, as) => {
       if (files.length === 0) return;
@@ -208,7 +208,7 @@ export function apply(ctx: Context): void {
           });
           work.set({ kind: video ? "extract" : "import", share: (i + 1) / (files.length + 1) });
         }
-        await unwrapOutcome(cmds.importAudio({ id: draftId, sounds, as }));
+        await cmds.importAudio({ id: draftId, sounds, as });
       } finally {
         work.set({ kind: "", share: 0 });
       }
@@ -216,9 +216,9 @@ export function apply(ctx: Context): void {
       if (d) void player.prepare(d);
     },
     importTapeTake: async (draftId, takeKey) => {
-      await unwrapOutcome(cmds.importTape({ id: draftId, takeKey }));
+      await cmds.importTape({ id: draftId, takeKey });
     },
-    createEventDraft: async (event) => (await unwrapOutcome(cmds.createEventDraft({ event }))).id,
+    createEventDraft: async (event) => (await cmds.createEventDraft({ event })).id,
     backTo,
     addKitMusic: async (draftId, slot) => {
       const item = model.sources.studio.getSnapshot().soundKit[slot];
@@ -226,24 +226,22 @@ export function apply(ctx: Context): void {
       const bytes = await model.readAsset(item.cid);
       if (!bytes) throw localError("This music isn’t on this device.");
       const decoded = await decodeSound(bytes);
-      await unwrapOutcome(
-        cmds.importAudio({
-          id: draftId,
-          as: "music",
-          sounds: [
-            {
-              name: item.label,
-              source: "file",
-              bytes,
-              mime: item.mime,
-              durationMs: decoded.durationMs,
-              peaks: decoded.peaks,
-              offsetMs: 0,
-              cues: [],
-            },
-          ],
-        }),
-      );
+      await cmds.importAudio({
+        id: draftId,
+        as: "music",
+        sounds: [
+          {
+            name: item.label,
+            source: "file",
+            bytes,
+            mime: item.mime,
+            durationMs: decoded.durationMs,
+            peaks: decoded.peaks,
+            offsetMs: 0,
+            cues: [],
+          },
+        ],
+      });
     },
     refreshInputs: async () => {
       inputs.set(await listInputs());
@@ -254,24 +252,22 @@ export function apply(ctx: Context): void {
       const done = await recorder.stop();
       if (!done || done.bytes.byteLength === 0) return;
       const decoded = await decodeSound(done.bytes);
-      await unwrapOutcome(
-        cmds.importAudio({
-          id: draftId,
-          as: "pieces",
-          sounds: [
-            {
-              name: "",
-              source: "mic",
-              bytes: done.bytes,
-              mime: done.mime,
-              durationMs: decoded.durationMs,
-              peaks: decoded.peaks,
-              offsetMs: 0,
-              cues: done.marks.map((atMs) => ({ atMs, label: "" })),
-            },
-          ],
-        }),
-      );
+      await cmds.importAudio({
+        id: draftId,
+        as: "pieces",
+        sounds: [
+          {
+            name: "",
+            source: "mic",
+            bytes: done.bytes,
+            mime: done.mime,
+            durationMs: decoded.durationMs,
+            peaks: decoded.peaks,
+            offsetMs: 0,
+            cues: done.marks.map((atMs) => ({ atMs, label: "" })),
+          },
+        ],
+      });
       inputs.set(await listInputs());
     },
     play: (draft, fromMs) => player.play(draft, fromMs),
@@ -279,7 +275,7 @@ export function apply(ctx: Context): void {
     seek: (draft, ms) => player.seek(draft, ms),
     preparePlay: (draft) => player.prepare(draft),
     setDenoise: async (draft, level) => {
-      await unwrapOutcome(cmds.update({ id: draft.id, denoise: level }));
+      await cmds.update({ id: draft.id, denoise: level });
       await noise.prepare(voices(draft), level);
     },
     prepareNoise: (draft) => noise.prepare(voices(draft), draft.sound?.denoise ?? "off"),
@@ -295,21 +291,19 @@ export function apply(ctx: Context): void {
         const cover = picture && coverBytes ? { bytes: coverBytes, mime: picture.mime } : undefined;
         const file = await fileOf(draft, r, draft.title.trim(), cover, (share) => work.set({ kind: "export", share: 0.65 + share * 0.35 }));
         exported.set(draft.id, file);
-        await unwrapOutcome(
-          cmds.recordExport({
-            id: draft.id,
-            at: Date.now(),
-            format: draft.export.format,
-            size: file.bytes.byteLength,
-            durationMs: r.durationMs,
-            lufsTenths: Math.round(r.lufs * 10),
-            peakTenths: Math.round(r.peakDb * 10),
-            chapters: draft.export.format === "m4a" ? 0 : r.chapters.length,
-            from: draft.editedAt,
-            bytes: file.bytes,
-            mime: file.mime,
-          }),
-        );
+        await cmds.recordExport({
+          id: draft.id,
+          at: Date.now(),
+          format: draft.export.format,
+          size: file.bytes.byteLength,
+          durationMs: r.durationMs,
+          lufsTenths: Math.round(r.lufs * 10),
+          peakTenths: Math.round(r.peakDb * 10),
+          chapters: draft.export.format === "m4a" ? 0 : r.chapters.length,
+          from: draft.editedAt,
+          bytes: file.bytes,
+          mime: file.mime,
+        });
       } finally {
         work.set({ kind: "", share: 0 });
       }
@@ -334,34 +328,32 @@ export function apply(ctx: Context): void {
     },
     uploadImage: async (file) => {
       const { bytes, mime, name } = await readFileBytes(file);
-      return unwrapOutcome(cmds.storeAsset({ bytes, mime, path: `covers/${name}` }));
+      return cmds.storeAsset({ bytes, mime, path: `covers/${name}` });
     },
-    pickArchiveCover: (cid, mime) => unwrapOutcome(cmds.pickArchiveCover({ cid, mime })),
-    loadTapeQuotes: async (itemId) => (await unwrapOutcome(cmds.loadTapeQuotes({ itemId }))).quotes,
+    pickArchiveCover: (cid, mime) => cmds.pickArchiveCover({ cid, mime }),
+    loadTapeQuotes: async (itemId) => (await cmds.loadTapeQuotes({ itemId })).quotes,
     saveShow: async (input) => {
-      await unwrapOutcome(cmds.saveShow(input));
+      await cmds.saveShow(input);
     },
     setKit: async (slot, file, kit) => {
       if (!file) {
         const { [slot]: _gone, ...rest } = kit;
-        await unwrapOutcome(cmds.saveSoundKit(rest));
+        await cmds.saveSoundKit(rest);
         return;
       }
       const { bytes, mime, name } = await readFileBytes(file);
       const decoded = await decodeSound(bytes);
-      const stored = await unwrapOutcome(cmds.storeAsset({ bytes, mime, path: `kit/${slot}-${name}` }));
-      await unwrapOutcome(
-        cmds.saveSoundKit({
-          ...kit,
-          [slot]: {
-            label: name.replace(/\.[^.]+$/, ""),
-            cid: stored.cid,
-            mime: stored.mime,
-            size: stored.size,
-            durationMs: decoded.durationMs,
-          },
-        }),
-      );
+      const stored = await cmds.storeAsset({ bytes, mime, path: `kit/${slot}-${name}` });
+      await cmds.saveSoundKit({
+        ...kit,
+        [slot]: {
+          label: name.replace(/\.[^.]+$/, ""),
+          cid: stored.cid,
+          mime: stored.mime,
+          size: stored.size,
+          durationMs: decoded.durationMs,
+        },
+      });
     },
     transcribeEpisode: async (draft, lang) => {
       if (!model.sources.studio.getSnapshot().sttAvailable) throw localError("This city doesn’t have speech transcription.");
@@ -395,30 +387,30 @@ export function apply(ctx: Context): void {
           chunks.push(...sessionChunks);
         }
         work.set({ kind: "transcribe", share: 0.98 });
-        await unwrapOutcome(cmds.startTranscript({ id: draft.id, chunks, ...(lang ? { lang } : {}) }));
+        await cmds.startTranscript({ id: draft.id, chunks, ...(lang ? { lang } : {}) });
       } finally {
         work.set({ kind: "", share: 0 });
       }
     },
     resumeTranscript: async (draftId) => {
-      await unwrapOutcome(cmds.resumeTranscript({ id: draftId }));
+      await cmds.resumeTranscript({ id: draftId });
     },
     cancelTranscript: async (draftId) => {
-      await unwrapOutcome(cmds.cancelTranscript({ id: draftId }));
+      await cmds.cancelTranscript({ id: draftId });
     },
-    bookRoom: (input) => unwrapOutcome(cmds.bookRoom(input)),
+    bookRoom: (input) => cmds.bookRoom(input),
     cancelRoomBooking: async (holdId) => {
-      await unwrapOutcome(cmds.cancelRoomBooking({ holdId }));
+      await cmds.cancelRoomBooking({ holdId });
     },
     exportTranscript: async (draft, format, fallbackSpeaker) => {
       const sample = fallbackSpeaker("1");
       const prefix = sample.endsWith("1") ? sample.slice(0, -1) : `${sample} `;
       const out =
         format === "txt"
-          ? await unwrapOutcome(cmds.exportTxt({ id: draft.id, speakerPrefix: prefix }))
+          ? await cmds.exportTxt({ id: draft.id, speakerPrefix: prefix })
           : format === "srt"
-            ? await unwrapOutcome(cmds.exportSrt({ id: draft.id, speakerPrefix: prefix }))
-            : await unwrapOutcome(cmds.exportVtt({ id: draft.id, speakerPrefix: prefix }));
+            ? await cmds.exportSrt({ id: draft.id, speakerPrefix: prefix })
+            : await cmds.exportVtt({ id: draft.id, speakerPrefix: prefix });
       const mime =
         format === "vtt" ? "text/vtt;charset=utf-8" : format === "srt" ? "application/x-subrip;charset=utf-8" : "text/plain;charset=utf-8";
       await saveTextFile(fileName(draft, format), out.content, mime);

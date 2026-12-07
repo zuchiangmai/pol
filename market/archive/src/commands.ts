@@ -1,113 +1,21 @@
 import {
+  type ActionError,
   type ActionErrorCode,
   type ActionOutcome,
   actionErrorOf,
+  type CommandConfirm,
+  type CommandEffect,
+  type CommandEnv,
   defineCommands,
+  type NextStepResolver,
   recordCodeMap,
   resolveRecordSlug,
+  type Schema,
   s,
   shortCodeOfId,
 } from "@pol/app-kit";
 import type { ArcArticle, ArcCard, ArcFlip, Archive, ArcKind, ArcMarkTo, ArcNewItem, ArcSharer, Block, Chan } from "./model.ts";
-import { formatTranscriptExport, orderedChannelBlocks, type ParsedIntakeEntry, parseIntakeText, wallKindOf } from "./query.ts";
-
-interface ChannelSummary {
-  readonly id: string;
-  readonly code: string;
-  readonly ref: string;
-  readonly kind: Chan["kind"];
-  readonly title: string;
-  readonly about: string;
-  readonly status: Chan["status"];
-  readonly by: string;
-  readonly updated: number;
-  readonly itemCount: number;
-  readonly ordered: boolean;
-  readonly pending: boolean;
-}
-
-interface BlockSummary {
-  readonly id: string;
-  readonly code: string;
-  readonly ref: string;
-  readonly kind: ArcKind;
-  readonly wallKind: string;
-  readonly title: string;
-  readonly body: string;
-  readonly url: string;
-  readonly pic?: string;
-  readonly desc: string;
-  readonly site: string;
-  readonly by: string;
-  readonly at: number;
-  readonly state: Block["state"];
-  readonly private: boolean;
-  readonly pending: boolean;
-  readonly take?: string;
-  readonly dur: number;
-  readonly pages?: number;
-  readonly channels: readonly string[];
-}
-
-interface ArchiveChannelsOutput {
-  readonly count: number;
-  readonly channels: readonly ChannelSummary[];
-}
-
-interface ArchiveListOutput {
-  readonly count: number;
-  readonly channelId?: string;
-  readonly blocks: readonly BlockSummary[];
-}
-
-interface ArchiveSearchHit {
-  readonly id: string;
-  readonly code: string;
-  readonly kind: ArcKind;
-  readonly title: string;
-  readonly channelId?: string;
-  readonly channelTitle?: string;
-  readonly snippet?: string;
-}
-
-interface ArchiveLineHit {
-  readonly id: string;
-  readonly code: string;
-  readonly title: string;
-  readonly t: number;
-  readonly text: string;
-}
-
-interface ArchiveSearchOutput {
-  readonly query: string;
-  readonly items: readonly ArchiveSearchHit[];
-  readonly lines: readonly ArchiveLineHit[];
-}
-
-interface ArchiveShowOutput {
-  readonly entity: "block" | "channel";
-  readonly block?: BlockSummary;
-  readonly channel?: ChannelSummary;
-  readonly comments?: readonly { readonly id: string; readonly by: string; readonly at: number; readonly text: string }[];
-  readonly files?: readonly { readonly file: string; readonly size: number; readonly type: string; readonly name: string }[];
-  readonly items?: readonly BlockSummary[];
-  readonly tapeSegments?: number;
-}
-
-interface ArchiveConnectManyOutput {
-  readonly applied: number;
-  readonly skipped: number;
-  readonly pairs: readonly { readonly channelId: string; readonly targetId: string }[];
-}
-
-interface ArchiveExportTranscriptOutput {
-  readonly takeId: string;
-  readonly format: "txt" | "srt" | "vtt";
-  readonly filename: string;
-  readonly mime: string;
-  readonly content: string;
-  readonly segments: number;
-}
+import { formatTranscriptExport, orderedChannelBlocks, parseIntakeText, wallKindOf } from "./query.ts";
 
 interface ArchiveDeckInput {
   readonly title: string;
@@ -206,185 +114,6 @@ const blockSummarySchema = s.object({
   channels: s.array(s.string()),
 });
 
-interface ArchiveCommandArgs {
-  readonly channels: {
-    readonly kind?: "channel" | "set" | "event";
-    readonly query?: string;
-    readonly by?: string;
-    readonly limit?: number;
-  };
-  readonly list: {
-    readonly channel?: string;
-    readonly kind?: ArcKind | "minutes";
-    readonly by?: string;
-    readonly query?: string;
-    readonly includeHidden?: boolean;
-    readonly limit?: number;
-  };
-  readonly search: {
-    readonly query?: string;
-    readonly channel?: string;
-    readonly limit?: number;
-  };
-  readonly show: {
-    readonly id: string;
-  };
-  readonly parseIntake: {
-    readonly text: string;
-    readonly channel?: string;
-  };
-  readonly newChannel: {
-    readonly title: string;
-    readonly set?: boolean;
-  };
-  readonly addItem: {
-    readonly channel: string;
-    readonly kind: "text" | "link" | "image" | "video" | "file";
-    readonly title?: string;
-    readonly body?: string;
-    readonly url?: string;
-    readonly desc?: string;
-    readonly site?: string;
-    readonly tr?: string;
-    readonly bytes?: Uint8Array;
-    readonly type?: string;
-    readonly name?: string;
-    readonly w?: number;
-    readonly h?: number;
-    readonly dur?: number;
-    readonly pages?: number;
-    readonly picture?: { readonly bytes: Uint8Array; readonly type: string; readonly w: number; readonly h: number };
-    readonly from?: readonly string[];
-    readonly private?: boolean;
-    readonly sharer?: { readonly by?: string; readonly who?: string; readonly url?: string };
-  };
-  readonly addDeck: {
-    readonly channel: string;
-    readonly title: string;
-    readonly bytes: Uint8Array;
-    readonly type: string;
-    readonly name: string;
-    readonly pages: number;
-    readonly picture?: { readonly bytes: Uint8Array; readonly type: string; readonly w: number; readonly h: number };
-    readonly take?: string;
-    readonly audio?: { readonly bytes: Uint8Array; readonly mime: string; readonly dur: number; readonly name?: string };
-    readonly flips?: readonly ArcFlip[];
-    readonly end?: number;
-    readonly private?: boolean;
-    readonly sharer?: { readonly by?: string; readonly who?: string; readonly url?: string };
-  };
-  readonly connect: {
-    readonly channel: string;
-    readonly target: string;
-    readonly on?: boolean;
-  };
-  readonly connectMany: {
-    readonly channels: readonly string[];
-    readonly targets: readonly string[];
-    readonly on?: boolean;
-  };
-  readonly remove: {
-    readonly id: string;
-    readonly mode?: ArcMarkTo;
-  };
-  readonly edit: {
-    readonly kind: "b" | "c";
-    readonly id: string;
-    readonly key: "title" | "body" | "about" | "status" | "sharer";
-    readonly value?: string;
-    readonly sharerBy?: string;
-    readonly sharerWho?: string;
-    readonly sharerUrl?: string;
-    readonly clearSharer?: boolean;
-  };
-  readonly comment: {
-    readonly id: string;
-    readonly text: string;
-  };
-  readonly autoCollect: {
-    readonly channel: string;
-    readonly events: readonly string[];
-    readonly tags: readonly string[];
-  };
-  readonly reorder: {
-    readonly channel: string;
-    readonly id: string;
-    readonly before?: string;
-  };
-  readonly saveFlips: {
-    readonly id: string;
-    readonly flips: readonly ArcFlip[];
-    readonly end: number;
-  };
-  readonly saveArticle: {
-    readonly id: string;
-    readonly lang: string;
-    readonly sections: ArcArticle["sections"];
-  };
-  readonly exportTranscript: {
-    readonly id: string;
-    readonly format?: "txt" | "srt" | "vtt";
-    readonly lang?: string;
-  };
-  readonly importTranscript: {
-    readonly takeId: string;
-    readonly captions: string;
-  };
-  readonly transcribe: {
-    readonly takeId: string;
-  };
-  readonly translate: {
-    readonly takeId: string;
-    readonly lang: string;
-  };
-  readonly card: {
-    readonly url: string;
-  };
-  readonly fillCard: {
-    readonly id: string;
-  };
-  readonly readFile: {
-    readonly cid: string;
-  };
-  readonly setPref: {
-    readonly space?: "me" | "city";
-    readonly tidy?: boolean;
-    readonly tr?: string;
-  };
-  readonly design: {
-    readonly payload: Readonly<Record<string, unknown>>;
-  };
-}
-
-interface ArchiveCommandRet {
-  readonly channels: ArchiveChannelsOutput;
-  readonly list: ArchiveListOutput;
-  readonly search: ArchiveSearchOutput;
-  readonly show: ArchiveShowOutput;
-  readonly parseIntake: { readonly items: readonly ParsedIntakeEntry[] };
-  readonly newChannel: { readonly id: string; readonly code: string; readonly title: string; readonly kind: "channel" | "set" };
-  readonly addItem: { readonly id: string; readonly code: string; readonly channelId: string; readonly kind: string };
-  readonly addDeck: { readonly id: string; readonly code: string; readonly channelId: string };
-  readonly connect: { readonly channelId: string; readonly targetId: string; readonly connected: boolean };
-  readonly connectMany: ArchiveConnectManyOutput;
-  readonly remove: { readonly entity: "block" | "channel"; readonly id: string; readonly mode: string };
-  readonly edit: { readonly kind: "b" | "c"; readonly id: string; readonly key: string };
-  readonly comment: { readonly id: string; readonly commented: boolean };
-  readonly autoCollect: { readonly channelId: string; readonly events: number; readonly tags: number };
-  readonly reorder: { readonly channelId: string; readonly id: string };
-  readonly saveFlips: { readonly id: string; readonly count: number };
-  readonly saveArticle: { readonly id: string; readonly lang: string; readonly sections: number };
-  readonly exportTranscript: ArchiveExportTranscriptOutput;
-  readonly importTranscript: { readonly takeId: string; readonly segments: number };
-  readonly transcribe: { readonly takeId: string; readonly done: boolean };
-  readonly translate: { readonly takeId: string; readonly lang: string; readonly done: number; readonly total: number };
-  readonly card: { readonly found: boolean; readonly title?: string; readonly desc?: string; readonly site?: string };
-  readonly fillCard: { readonly id: string; readonly filled: boolean };
-  readonly readFile: { readonly cid: string; readonly bytes: Uint8Array; readonly byteLength: number };
-  readonly setPref: { readonly updated: boolean };
-  readonly design: { readonly result: unknown };
-}
-
 const FORBIDDEN_MESSAGES = new Set<string>([
   "You can’t add items here.",
   "Only coordinators can change this.",
@@ -435,7 +164,7 @@ function fail(
   err: unknown,
   nextStep: string,
   overrides?: { readonly code?: ActionErrorCode; readonly retryable?: boolean; readonly field?: string },
-): ActionOutcome<never> {
+): ErrOutcome {
   const base = actionErrorOf(err);
   const messageKey =
     base.messageKey === "Something went wrong here." && err instanceof Error && err.message.trim() !== "" ? err.message : base.messageKey;
@@ -456,13 +185,26 @@ function fail(
   };
 }
 
-function channelCodeMap(snap: Archive): ReadonlyMap<string, string> {
-  return recordCodeMap([...snap.chans.keys()]);
+function errOutcome(code: ActionErrorCode, messageKey: string, nextStep: string, field?: string): ErrOutcome {
+  return {
+    ok: false,
+    error: {
+      code,
+      ...(field !== undefined ? { field } : {}),
+      retryable: false,
+      messageKey,
+      nextStep,
+    },
+  };
 }
 
-function blockCodeMap(snap: Archive): ReadonlyMap<string, string> {
-  return recordCodeMap([...snap.blocks.keys()]);
-}
+const notFound = (field: string, nextStep: string, messageKey = "Item not found"): ErrOutcome =>
+  errOutcome("not_found", messageKey, nextStep, field);
+
+const invalid = (field: string, messageKey: string, nextStep: string): ErrOutcome => errOutcome("invalid", messageKey, nextStep, field);
+
+const channelCodeMap = (snap: Archive): ReadonlyMap<string, string> => recordCodeMap([...snap.chans.keys()]);
+const blockCodeMap = (snap: Archive): ReadonlyMap<string, string> => recordCodeMap([...snap.blocks.keys()]);
 
 function resolveChannel(raw: string, snap: Archive): Chan | undefined {
   const target = raw.trim();
@@ -503,12 +245,10 @@ function resolveBlock(raw: string, snap: Archive): Block | undefined {
   );
 }
 
-function serializeChannel(c: Chan, snap: Archive, codes: ReadonlyMap<string, string>): ChannelSummary {
-  const code = codes.get(c.id) ?? shortCodeOfId(c.id, codes);
-  const itemCount = orderedChannelBlocks(snap, c).length;
+function serializeChannel(c: Chan, snap: Archive, codes: ReadonlyMap<string, string>) {
   return {
     id: c.id,
-    code,
+    code: codes.get(c.id) ?? shortCodeOfId(c.id, codes),
     ref: c.ref,
     kind: c.kind,
     title: c.title,
@@ -516,17 +256,16 @@ function serializeChannel(c: Chan, snap: Archive, codes: ReadonlyMap<string, str
     status: c.status,
     by: c.by,
     updated: c.updated,
-    itemCount,
+    itemCount: orderedChannelBlocks(snap, c).length,
     ordered: c.ordered === true,
     pending: c.pending,
   };
 }
 
-function serializeBlock(b: Block, codes: ReadonlyMap<string, string>): BlockSummary {
-  const code = codes.get(b.id) ?? shortCodeOfId(b.id, codes);
+function serializeBlock(b: Block, codes: ReadonlyMap<string, string>) {
   return {
     id: b.id,
-    code,
+    code: codes.get(b.id) ?? shortCodeOfId(b.id, codes),
     ref: b.ref,
     kind: b.kind,
     wallKind: wallKindOf(b),
@@ -557,9 +296,78 @@ function normalizeSharer(raw: { readonly by?: string; readonly who?: string; rea
   return null;
 }
 
+type ErrOutcome = Readonly<{ readonly ok: false; readonly error: ActionError }>;
+
+function cmd<A = Record<never, never>, R = never>(spec: {
+  readonly doc: string;
+  readonly effect: CommandEffect;
+  readonly args?: Schema<A>;
+  readonly ret?: Schema<unknown>;
+  readonly errs?: Readonly<Record<string, string>>;
+  readonly confirm?: CommandConfirm<NoInfer<A>>;
+  readonly nextStep?: NextStepResolver;
+  readonly run: (args: NoInfer<A>, env?: CommandEnv) => Promise<ActionOutcome<R>>;
+}) {
+  return spec;
+}
+
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> }
+    ? [A] extends [never]
+      ? Record<never, never>
+      : A
+    : Record<never, never>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
+
 export function archiveCommands(ops: ArchiveCommandOps) {
-  return defineCommands<ArchiveCommandArgs, ArchiveCommandRet>({
-    channels: {
+  const guard = async <T>(
+    nextStep: string,
+    fn: () => Promise<ActionOutcome<T>>,
+    onError?: (err: unknown) => ErrOutcome | undefined,
+  ): Promise<ActionOutcome<T>> => {
+    try {
+      return await fn();
+    } catch (err) {
+      return onError?.(err) ?? fail(err, nextStep);
+    }
+  };
+
+  const withChannel = <T>(
+    raw: string,
+    missingNextStep: string,
+    failNextStep: string,
+    fn: (chan: Chan, snap: Archive) => Promise<ActionOutcome<T>>,
+  ): Promise<ActionOutcome<T>> =>
+    guard(failNextStep, async () => {
+      const snap = await ops.readArchive();
+      const chan = resolveChannel(raw, snap);
+      if (!chan) return notFound("channel", missingNextStep);
+      return fn(chan, snap);
+    });
+
+  const withBlock = <T>(
+    raw: string,
+    missingNextStep: string,
+    failNextStep: string,
+    fn: (block: Block, snap: Archive) => Promise<ActionOutcome<T>>,
+    onError?: (err: unknown) => ErrOutcome | undefined,
+  ): Promise<ActionOutcome<T>> =>
+    guard(
+      failNextStep,
+      async () => {
+        const snap = await ops.readArchive();
+        const block = resolveBlock(raw, snap);
+        if (!block) return notFound("id", missingNextStep);
+        return fn(block, snap);
+      },
+      onError,
+    );
+
+  const defs = {
+    channels: cmd({
       doc: "List archive channels, collections, and event shelves from local state.",
       effect: "read",
       args: s.object({
@@ -572,8 +380,8 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         count: s.int(),
         channels: s.array(channelSummarySchema),
       }),
-      async run(args): Promise<ActionOutcome<ArchiveChannelsOutput>> {
-        try {
+      run: (args) =>
+        guard("Check local device storage and retry archive.channels.", async () => {
           const snap = await ops.readArchive();
           const codes = channelCodeMap(snap);
           let list = [...snap.chans.values()];
@@ -590,17 +398,11 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
           return {
             ok: true,
-            data: {
-              count: list.length,
-              channels: list.map((c) => serializeChannel(c, snap, codes)),
-            },
+            data: { count: list.length, channels: list.map((c) => serializeChannel(c, snap, codes)) },
           };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry archive.channels.");
-        }
-      },
-    },
-    list: {
+        }),
+    }),
+    list: cmd({
       doc: "List visible archive materials, optionally scoped to a channel and ranked by wall priority.",
       effect: "read",
       args: s.object({
@@ -621,26 +423,15 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       errs: {
         not_found: "Channel not found.",
       },
-      async run(args): Promise<ActionOutcome<ArchiveListOutput>> {
-        try {
+      run: (args) =>
+        guard("Check local device storage and retry archive.list.", async () => {
           const snap = await ops.readArchive();
           const codes = blockCodeMap(snap);
           let blocks: Block[];
           let channelId: string | undefined;
           if (args.channel !== undefined && args.channel.trim() !== "") {
             const chan = resolveChannel(args.channel, snap);
-            if (!chan) {
-              return {
-                ok: false,
-                error: {
-                  code: "not_found",
-                  field: "channel",
-                  retryable: false,
-                  messageKey: "Channel not found.",
-                  nextStep: "Run archive.channels to inspect channel IDs and short codes.",
-                },
-              };
-            }
+            if (!chan) return notFound("channel", "Run archive.channels to inspect channel IDs and short codes.", "Channel not found.");
             channelId = chan.id;
             blocks = orderedChannelBlocks(snap, chan, args.includeHidden === true);
           } else {
@@ -668,12 +459,9 @@ export function archiveCommands(ops: ArchiveCommandOps) {
               blocks: blocks.map((b) => serializeBlock(b, codes)),
             },
           };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry archive.list.");
-        }
-      },
-    },
-    search: {
+        }),
+    }),
+    search: cmd({
       doc: "Search archive materials and recording transcripts locally.",
       effect: "read",
       args: s.object({
@@ -704,34 +492,32 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           }),
         ),
       }),
-      async run(args): Promise<ActionOutcome<ArchiveSearchOutput>> {
-        try {
+      run: (args) =>
+        guard("Check local storage and retry archive.search.", async () => {
           const snap = await ops.readArchive();
           const q = (args.query ?? "").trim();
-          if (q === "") return { ok: true, data: { query: "", items: [], lines: [] } };
+          const items: {
+            readonly id: string;
+            readonly code: string;
+            readonly kind: ArcKind;
+            readonly title: string;
+            readonly channelId?: string;
+            readonly channelTitle?: string;
+            readonly snippet?: string;
+          }[] = [];
+          const lines: { readonly id: string; readonly code: string; readonly title: string; readonly t: number; readonly text: string }[] =
+            [];
+          if (q === "") return { ok: true, data: { query: "", items, lines } };
           const needle = q.toLowerCase();
           const codes = blockCodeMap(snap);
           let pool: Block[];
           if (args.channel !== undefined && args.channel.trim() !== "") {
             const chan = resolveChannel(args.channel, snap);
-            if (!chan) {
-              return {
-                ok: false,
-                error: {
-                  code: "not_found",
-                  field: "channel",
-                  retryable: false,
-                  messageKey: "Channel not found.",
-                  nextStep: "Run archive.channels to list available channels.",
-                },
-              };
-            }
+            if (!chan) return notFound("channel", "Run archive.channels to list available channels.", "Channel not found.");
             pool = orderedChannelBlocks(snap, chan);
           } else {
             pool = [...snap.blocks.values()].filter((b) => b.may.see).sort((a, b) => b.at - a.at);
           }
-          const items: ArchiveSearchHit[] = [];
-          const lines: ArchiveLineHit[] = [];
           const cap = args.limit !== undefined ? Math.max(0, Math.trunc(args.limit)) : 100;
           for (const b of pool) {
             const code = codes.get(b.id) ?? shortCodeOfId(b.id, codes);
@@ -762,12 +548,9 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             }
           }
           return { ok: true, data: { query: q, items, lines } };
-        } catch (err) {
-          return fail(err, "Check local storage and retry archive.search.");
-        }
-      },
-    },
-    show: {
+        }),
+    }),
+    show: cmd({
       doc: "Inspect a block or channel by full ID, ref, short code, or title slug.",
       effect: "read",
       args: s.object({
@@ -776,23 +559,26 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       errs: {
         not_found: "Item not found",
       },
-      async run({ id }): Promise<ActionOutcome<ArchiveShowOutput>> {
-        try {
+      run: ({ id }) =>
+        guard<{
+          readonly entity: "block" | "channel";
+          readonly block?: ReturnType<typeof serializeBlock>;
+          readonly channel?: ReturnType<typeof serializeChannel>;
+          readonly comments?: readonly { readonly id: string; readonly by: string; readonly at: number; readonly text: string }[];
+          readonly files?: Block["files"];
+          readonly items?: readonly ReturnType<typeof serializeBlock>[];
+          readonly tapeSegments?: number;
+        }>("Run archive.list to verify IDs and retry archive.show.", async () => {
           const snap = await ops.readArchive();
           const b = resolveBlock(id, snap);
           if (b) {
             const codes = blockCodeMap(snap);
-            const comments = (snap.comments.get(b.id) ?? []).map((c) => ({
-              id: c.id,
-              by: c.by,
-              at: c.at,
-              text: c.body.text,
-            }));
+            const comments = (snap.comments.get(b.id) ?? []).map((c) => ({ id: c.id, by: c.by, at: c.at, text: c.body.text }));
             const tape = b.take ? snap.tapes.get(b.take) : undefined;
             return {
               ok: true,
               data: {
-                entity: "block",
+                entity: "block" as const,
                 block: serializeBlock(b, codes),
                 comments,
                 ...(b.files ? { files: b.files } : {}),
@@ -807,28 +593,16 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             return {
               ok: true,
               data: {
-                entity: "channel",
+                entity: "channel" as const,
                 channel: serializeChannel(c, snap, cCodes),
                 items: orderedChannelBlocks(snap, c).map((item) => serializeBlock(item, bCodes)),
               },
             };
           }
-          return {
-            ok: false,
-            error: {
-              code: "not_found",
-              field: "id",
-              retryable: false,
-              messageKey: "Item not found",
-              nextStep: "Run archive.channels or archive.list to inspect valid IDs and short codes.",
-            },
-          };
-        } catch (err) {
-          return fail(err, "Run archive.list to verify IDs and retry archive.show.");
-        }
-      },
-    },
-    parseIntake: {
+          return notFound("id", "Run archive.channels or archive.list to inspect valid IDs and short codes.");
+        }),
+    }),
+    parseIntake: cmd({
       doc: "Parse pasted text into deduplicated links and notes, checking duplicates against a channel.",
       effect: "read",
       args: s.object({
@@ -849,35 +623,21 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       errs: {
         not_found: "Channel not found.",
       },
-      async run({ text, channel }): Promise<ActionOutcome<{ readonly items: readonly ParsedIntakeEntry[] }>> {
-        try {
+      run: ({ text, channel }) =>
+        guard("Pass text to parse and retry archive.parseIntake.", async () => {
           const snap = await ops.readArchive();
           const existingUrls: string[] = [];
           if (channel !== undefined && channel.trim() !== "") {
             const c = resolveChannel(channel, snap);
-            if (!c) {
-              return {
-                ok: false,
-                error: {
-                  code: "not_found",
-                  field: "channel",
-                  retryable: false,
-                  messageKey: "Channel not found.",
-                  nextStep: "Run archive.channels to inspect valid channel IDs and short codes.",
-                },
-              };
-            }
+            if (!c) return notFound("channel", "Run archive.channels to inspect valid channel IDs and short codes.", "Channel not found.");
             for (const b of orderedChannelBlocks(snap, c)) if (b.url) existingUrls.push(b.url);
           } else {
             for (const b of snap.blocks.values()) if (b.may.see && b.url) existingUrls.push(b.url);
           }
           return { ok: true, data: { items: parseIntakeText(text, existingUrls) } };
-        } catch (err) {
-          return fail(err, "Pass text to parse and retry archive.parseIntake.");
-        }
-      },
-    },
-    newChannel: {
+        }),
+    }),
+    newChannel: cmd({
       doc: "Create a new topic channel or coordinator collection set in the city archive.",
       effect: "write",
       args: s.object({
@@ -894,8 +654,8 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         forbidden: "Only coordinators can change this.",
         invalid: "Enter a name.",
       },
-      async run({ title, set }): Promise<ActionOutcome<ArchiveCommandRet["newChannel"]>> {
-        try {
+      run: ({ title, set }) =>
+        guard("Provide a non-empty channel title and check permissions, then retry archive.newChannel.", async () => {
           await ops.readArchive();
           const id = await ops.newChannel(title, set === true);
           const snap = await ops.readArchive();
@@ -906,15 +666,12 @@ export function archiveCommands(ops: ArchiveCommandOps) {
               id,
               code: codes.get(id) ?? shortCodeOfId(id, codes),
               title: title.trim().slice(0, 80),
-              kind: set === true ? "set" : "channel",
+              kind: set === true ? ("set" as const) : ("channel" as const),
             },
           };
-        } catch (err) {
-          return fail(err, "Provide a non-empty channel title and check permissions, then retry archive.newChannel.");
-        }
-      },
-    },
-    addItem: {
+        }),
+    }),
+    addItem: cmd({
       doc: "Add a text note, link, image, video, or PDF/PPTX file to an archive channel.",
       effect: "write",
       args: s.object({
@@ -949,59 +706,42 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         not_found: "Item not found",
         invalid: "Item fields are missing or malformed.",
       },
-      async run(args): Promise<ActionOutcome<ArchiveCommandRet["addItem"]>> {
-        try {
-          const snap = await ops.readArchive();
-          const chan = resolveChannel(args.channel, snap);
-          if (!chan) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "channel",
-                retryable: false,
-                messageKey: "Item not found",
-                nextStep: "Run archive.channels to inspect valid channel IDs or short codes.",
-              },
-            };
-          }
-          const resolvedFrom = args.from?.map((raw) => resolveBlock(raw, snap)?.id ?? raw);
-          const item: ArcNewItem = {
-            kind: args.kind,
-            ...(args.title !== undefined ? { title: args.title } : {}),
-            ...(args.body !== undefined ? { body: args.body } : {}),
-            ...(args.url !== undefined ? { url: args.url } : {}),
-            ...(args.desc !== undefined ? { desc: args.desc } : {}),
-            ...(args.site !== undefined ? { site: args.site } : {}),
-            ...(args.tr !== undefined ? { tr: args.tr } : {}),
-            ...(args.bytes !== undefined ? { bytes: args.bytes } : {}),
-            ...(args.type !== undefined ? { type: args.type } : {}),
-            ...(args.name !== undefined ? { name: args.name } : {}),
-            ...(args.w !== undefined ? { w: args.w } : {}),
-            ...(args.h !== undefined ? { h: args.h } : {}),
-            ...(args.dur !== undefined ? { dur: args.dur } : {}),
-            ...(args.pages !== undefined ? { pages: args.pages } : {}),
-            ...(args.picture !== undefined ? { picture: args.picture } : {}),
-            ...(resolvedFrom !== undefined ? { from: resolvedFrom } : {}),
-          };
-          const id = await ops.addItem(chan.id, item, args.private === true, normalizeSharer(args.sharer));
-          const after = await ops.readArchive();
-          const codes = blockCodeMap(after);
-          return {
-            ok: true,
-            data: {
-              id,
-              code: codes.get(id) ?? shortCodeOfId(id, codes),
-              channelId: chan.id,
+      run: (args) =>
+        withChannel(
+          args.channel,
+          "Run archive.channels to inspect valid channel IDs or short codes.",
+          "Verify channel permissions and item fields, then retry archive.addItem.",
+          async (chan, snap) => {
+            const resolvedFrom = args.from?.map((raw) => resolveBlock(raw, snap)?.id ?? raw);
+            const item: ArcNewItem = {
               kind: args.kind,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Verify channel permissions and item fields, then retry archive.addItem.");
-        }
-      },
-    },
-    addDeck: {
+              ...(args.title !== undefined ? { title: args.title } : {}),
+              ...(args.body !== undefined ? { body: args.body } : {}),
+              ...(args.url !== undefined ? { url: args.url } : {}),
+              ...(args.desc !== undefined ? { desc: args.desc } : {}),
+              ...(args.site !== undefined ? { site: args.site } : {}),
+              ...(args.tr !== undefined ? { tr: args.tr } : {}),
+              ...(args.bytes !== undefined ? { bytes: args.bytes } : {}),
+              ...(args.type !== undefined ? { type: args.type } : {}),
+              ...(args.name !== undefined ? { name: args.name } : {}),
+              ...(args.w !== undefined ? { w: args.w } : {}),
+              ...(args.h !== undefined ? { h: args.h } : {}),
+              ...(args.dur !== undefined ? { dur: args.dur } : {}),
+              ...(args.pages !== undefined ? { pages: args.pages } : {}),
+              ...(args.picture !== undefined ? { picture: args.picture } : {}),
+              ...(resolvedFrom !== undefined ? { from: resolvedFrom } : {}),
+            };
+            const id = await ops.addItem(chan.id, item, args.private === true, normalizeSharer(args.sharer));
+            const after = await ops.readArchive();
+            const codes = blockCodeMap(after);
+            return {
+              ok: true,
+              data: { id, code: codes.get(id) ?? shortCodeOfId(id, codes), channelId: chan.id, kind: args.kind },
+            };
+          },
+        ),
+    }),
+    addDeck: cmd({
       doc: "Create a slide deck block (PDF/PPTX bytes, optional audio bytes, and optional page turns).",
       effect: "write",
       args: s.object({
@@ -1036,48 +776,36 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         not_found: "Item not found",
         invalid: "Deck file or audio payload is invalid.",
       },
-      async run(args): Promise<ActionOutcome<ArchiveCommandRet["addDeck"]>> {
-        try {
-          const snap = await ops.readArchive();
-          const chan = resolveChannel(args.channel, snap);
-          if (!chan) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "channel",
-                retryable: false,
-                messageKey: "Item not found",
-                nextStep: "Run archive.channels to pick a destination channel that accepts files.",
+      run: (args) =>
+        withChannel(
+          args.channel,
+          "Run archive.channels to pick a destination channel that accepts files.",
+          "Verify channel file permissions and deck bytes, then retry archive.addDeck.",
+          async (chan) => {
+            const id = await ops.addDeck(
+              chan.id,
+              {
+                title: args.title,
+                bytes: args.bytes,
+                type: args.type,
+                name: args.name,
+                pages: args.pages,
+                ...(args.picture ? { picture: args.picture } : {}),
+                ...(args.take ? { take: args.take } : {}),
+                ...(args.audio ? { audio: args.audio } : {}),
+                ...(args.flips ? { flips: args.flips } : {}),
+                ...(args.end !== undefined ? { end: args.end } : {}),
               },
-            };
-          }
-          const id = await ops.addDeck(
-            chan.id,
-            {
-              title: args.title,
-              bytes: args.bytes,
-              type: args.type,
-              name: args.name,
-              pages: args.pages,
-              ...(args.picture ? { picture: args.picture } : {}),
-              ...(args.take ? { take: args.take } : {}),
-              ...(args.audio ? { audio: args.audio } : {}),
-              ...(args.flips ? { flips: args.flips } : {}),
-              ...(args.end !== undefined ? { end: args.end } : {}),
-            },
-            args.private === true,
-            normalizeSharer(args.sharer),
-          );
-          const after = await ops.readArchive();
-          const codes = blockCodeMap(after);
-          return { ok: true, data: { id, code: codes.get(id) ?? shortCodeOfId(id, codes), channelId: chan.id } };
-        } catch (err) {
-          return fail(err, "Verify channel file permissions and deck bytes, then retry archive.addDeck.");
-        }
-      },
-    },
-    connect: {
+              args.private === true,
+              normalizeSharer(args.sharer),
+            );
+            const after = await ops.readArchive();
+            const codes = blockCodeMap(after);
+            return { ok: true, data: { id, code: codes.get(id) ?? shortCodeOfId(id, codes), channelId: chan.id } };
+          },
+        ),
+    }),
+    connect: cmd({
       doc: "Connect or disconnect a block or sub-channel in a destination channel.",
       effect: "write",
       args: s.object({
@@ -1094,44 +822,21 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         forbidden: "You can’t add items here.",
         not_found: "Item not found",
       },
-      async run({ channel, target, on }): Promise<ActionOutcome<ArchiveCommandRet["connect"]>> {
-        try {
-          const snap = await ops.readArchive();
-          const chan = resolveChannel(channel, snap);
-          if (!chan) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "channel",
-                retryable: false,
-                messageKey: "Item not found",
-                nextStep: "Run archive.channels to verify the destination channel ID or code.",
-              },
-            };
-          }
-          const resolvedTarget = resolveBlock(target, snap)?.id ?? resolveChannel(target, snap)?.id;
-          if (!resolvedTarget) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "target",
-                retryable: false,
-                messageKey: "Item not found",
-                nextStep: "Run archive.list or archive.channels to verify the target ID or code.",
-              },
-            };
-          }
-          const flag = on !== false;
-          await ops.connect(chan.id, resolvedTarget, flag);
-          return { ok: true, data: { channelId: chan.id, targetId: resolvedTarget, connected: flag } };
-        } catch (err) {
-          return fail(err, "Check channel permissions and retry archive.connect.");
-        }
-      },
-    },
-    connectMany: {
+      run: ({ channel, target, on }) =>
+        withChannel(
+          channel,
+          "Run archive.channels to verify the destination channel ID or code.",
+          "Check channel permissions and retry archive.connect.",
+          async (chan, snap) => {
+            const resolvedTarget = resolveBlock(target, snap)?.id ?? resolveChannel(target, snap)?.id;
+            if (!resolvedTarget) return notFound("target", "Run archive.list or archive.channels to verify the target ID or code.");
+            const flag = on !== false;
+            await ops.connect(chan.id, resolvedTarget, flag);
+            return { ok: true, data: { channelId: chan.id, targetId: resolvedTarget, connected: flag } };
+          },
+        ),
+    }),
+    connectMany: cmd({
       doc: "Batch connect or disconnect multiple blocks or channels across destination channels.",
       effect: "write",
       args: s.object({
@@ -1149,54 +854,27 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         not_found: "Item not found",
         invalid: "Specify at least one channel and one target.",
       },
-      async run({ channels, targets, on }): Promise<ActionOutcome<ArchiveConnectManyOutput>> {
-        try {
+      run: ({ channels, targets, on }) =>
+        guard("Check channel permissions and retry archive.connectMany.", async () => {
           const snap = await ops.readArchive();
           const flag = on !== false;
           if (channels.length === 0 || targets.length === 0) {
-            return {
-              ok: false,
-              error: {
-                code: "invalid",
-                field: channels.length === 0 ? "channels" : "targets",
-                retryable: false,
-                messageKey: "Specify at least one channel and one target.",
-                nextStep: "Pass non-empty channels and targets arrays and retry archive.connectMany.",
-              },
-            };
+            return invalid(
+              channels.length === 0 ? "channels" : "targets",
+              "Specify at least one channel and one target.",
+              "Pass non-empty channels and targets arrays and retry archive.connectMany.",
+            );
           }
           const resolvedChans: Chan[] = [];
           for (const raw of channels) {
             const found = resolveChannel(raw, snap);
-            if (!found) {
-              return {
-                ok: false,
-                error: {
-                  code: "not_found",
-                  field: "channels",
-                  retryable: false,
-                  messageKey: "Item not found",
-                  nextStep: "Run archive.channels to confirm valid channel IDs and short codes.",
-                },
-              };
-            }
+            if (!found) return notFound("channels", "Run archive.channels to confirm valid channel IDs and short codes.");
             resolvedChans.push(found);
           }
           const resolvedTargets: string[] = [];
           for (const raw of targets) {
             const foundId = resolveBlock(raw, snap)?.id ?? resolveChannel(raw, snap)?.id;
-            if (!foundId) {
-              return {
-                ok: false,
-                error: {
-                  code: "not_found",
-                  field: "targets",
-                  retryable: false,
-                  messageKey: "Item not found",
-                  nextStep: "Run archive.list or archive.channels to confirm valid target IDs and short codes.",
-                },
-              };
-            }
+            if (!foundId) return notFound("targets", "Run archive.list or archive.channels to confirm valid target IDs and short codes.");
             resolvedTargets.push(foundId);
           }
           let applied = 0;
@@ -1215,12 +893,9 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             }
           }
           return { ok: true, data: { applied, skipped, pairs } };
-        } catch (err) {
-          return fail(err, "Check channel permissions and retry archive.connectMany.");
-        }
-      },
-    },
-    remove: {
+        }),
+    }),
+    remove: cmd({
       doc: "Remove, hide, restore, or privatize a block, or drop a topic channel.",
       effect: "write",
       args: s.object({
@@ -1236,36 +911,27 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         forbidden: "You don’t have permission.",
         not_found: "Item not found",
       },
-      async run({ id, mode }): Promise<ActionOutcome<ArchiveCommandRet["remove"]>> {
-        try {
-          const snap = await ops.readArchive();
-          const b = resolveBlock(id, snap);
-          if (b) {
-            const to: ArcMarkTo = mode ?? "drop";
-            await ops.mark(b.id, to);
-            return { ok: true, data: { entity: "block", id: b.id, mode: to } };
-          }
-          const c = resolveChannel(id, snap);
-          if (c) {
-            await ops.dropChannel(c.id);
-            return { ok: true, data: { entity: "channel", id: c.id, mode: "drop" } };
-          }
-          return {
-            ok: false,
-            error: {
-              code: "not_found",
-              field: "id",
-              retryable: false,
-              messageKey: "Item not found",
-              nextStep: "Run archive.list or archive.channels to verify the ID or short code.",
-            },
-          };
-        } catch (err) {
-          return fail(err, "Verify author or curator permissions and retry archive.remove.");
-        }
-      },
-    },
-    edit: {
+      run: ({ id, mode }) =>
+        guard<{ readonly entity: "block" | "channel"; readonly id: string; readonly mode: string }>(
+          "Verify author or curator permissions and retry archive.remove.",
+          async () => {
+            const snap = await ops.readArchive();
+            const b = resolveBlock(id, snap);
+            if (b) {
+              const to: ArcMarkTo = mode ?? "drop";
+              await ops.mark(b.id, to);
+              return { ok: true, data: { entity: "block" as const, id: b.id, mode: to } };
+            }
+            const c = resolveChannel(id, snap);
+            if (c) {
+              await ops.dropChannel(c.id);
+              return { ok: true, data: { entity: "channel" as const, id: c.id, mode: "drop" } };
+            }
+            return notFound("id", "Run archive.list or archive.channels to verify the ID or short code.");
+          },
+        ),
+    }),
+    edit: cmd({
       doc: "Edit a block's title, body, or sharer, or a channel's title, about text, or status.",
       effect: "write",
       args: s.object({
@@ -1288,70 +954,35 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         not_found: "Item not found",
         invalid: "Field key or value is invalid.",
       },
-      async run(args): Promise<ActionOutcome<ArchiveCommandRet["edit"]>> {
-        try {
+      run: (args) =>
+        guard("Verify author permissions and field values, then retry archive.edit.", async () => {
           const snap = await ops.readArchive();
           const resolvedId = args.kind === "c" ? resolveChannel(args.id, snap)?.id : resolveBlock(args.id, snap)?.id;
-          if (!resolvedId) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "Item not found",
-                nextStep: "Run archive.list or archive.channels to check valid IDs.",
-              },
-            };
-          }
+          if (!resolvedId) return notFound("id", "Run archive.list or archive.channels to check valid IDs.");
           if (args.kind === "c") {
             if (args.key !== "title" && args.key !== "about" && args.key !== "status") {
-              return {
-                ok: false,
-                error: {
-                  code: "invalid",
-                  field: "key",
-                  retryable: false,
-                  messageKey: "Channels only support editing title, about, or status.",
-                  nextStep: "Pass --key title, about, or status and retry archive.edit.",
-                },
-              };
+              return invalid(
+                "key",
+                "Channels only support editing title, about, or status.",
+                "Pass --key title, about, or status and retry archive.edit.",
+              );
             }
             if (args.key === "title" && (args.value ?? "").trim() === "") {
-              return {
-                ok: false,
-                error: {
-                  code: "invalid",
-                  field: "value",
-                  retryable: false,
-                  messageKey: "Enter a name.",
-                  nextStep: "Provide a non-empty channel title and retry archive.edit.",
-                },
-              };
+              return invalid("value", "Enter a name.", "Provide a non-empty channel title and retry archive.edit.");
             }
             if (args.key === "status" && args.value !== "open" && args.value !== "closed") {
-              return {
-                ok: false,
-                error: {
-                  code: "invalid",
-                  field: "value",
-                  retryable: false,
-                  messageKey: "Channel status must be open or closed.",
-                  nextStep: "Pass --value open or --value closed and retry archive.edit.",
-                },
-              };
+              return invalid(
+                "value",
+                "Channel status must be open or closed.",
+                "Pass --value open or --value closed and retry archive.edit.",
+              );
             }
           } else if (args.key !== "title" && args.key !== "body" && args.key !== "sharer") {
-            return {
-              ok: false,
-              error: {
-                code: "invalid",
-                field: "key",
-                retryable: false,
-                messageKey: "Blocks only support editing title, body, or sharer.",
-                nextStep: "Pass --key title, body, or sharer and retry archive.edit.",
-              },
-            };
+            return invalid(
+              "key",
+              "Blocks only support editing title, body, or sharer.",
+              "Pass --key title, body, or sharer and retry archive.edit.",
+            );
           }
           const payload =
             args.key === "sharer"
@@ -1365,12 +996,9 @@ export function archiveCommands(ops: ArchiveCommandOps) {
               : (args.value ?? "");
           await ops.edit(args.kind, resolvedId, args.key, payload);
           return { ok: true, data: { kind: args.kind, id: resolvedId, key: args.key } };
-        } catch (err) {
-          return fail(err, "Verify author permissions and field values, then retry archive.edit.");
-        }
-      },
-    },
-    comment: {
+        }),
+    }),
+    comment: cmd({
       doc: "Post a comment on an archive block.",
       effect: "write",
       args: s.object({
@@ -1386,30 +1014,18 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         not_found: "Item not found",
         invalid: "Write something first.",
       },
-      async run({ id, text }): Promise<ActionOutcome<ArchiveCommandRet["comment"]>> {
-        try {
-          const snap = await ops.readArchive();
-          const b = resolveBlock(id, snap);
-          if (!b) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "Item not found",
-                nextStep: "Run archive.list to verify the block ID or short code.",
-              },
-            };
-          }
-          await ops.comment(b.id, text);
-          return { ok: true, data: { id: b.id, commented: true } };
-        } catch (err) {
-          return fail(err, "Check resident permissions and comment text, then retry archive.comment.");
-        }
-      },
-    },
-    autoCollect: {
+      run: ({ id, text }) =>
+        withBlock(
+          id,
+          "Run archive.list to verify the block ID or short code.",
+          "Check resident permissions and comment text, then retry archive.comment.",
+          async (b) => {
+            await ops.comment(b.id, text);
+            return { ok: true, data: { id: b.id, commented: true } };
+          },
+        ),
+    }),
+    autoCollect: cmd({
       doc: "Configure automatic event and tag collection rules on a topic channel.",
       effect: "write",
       args: s.object({
@@ -1426,31 +1042,19 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         forbidden: "You don’t have permission.",
         not_found: "Item not found",
       },
-      async run({ channel, events, tags }): Promise<ActionOutcome<ArchiveCommandRet["autoCollect"]>> {
-        try {
-          const snap = await ops.readArchive();
-          const chan = resolveChannel(channel, snap);
-          if (!chan) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "channel",
-                retryable: false,
-                messageKey: "Item not found",
-                nextStep: "Run archive.channels to verify the topic channel ID.",
-              },
-            };
-          }
-          const eventIds = events.map((raw) => resolveChannel(raw, snap)?.id ?? raw);
-          await ops.autoCollect(chan.id, eventIds, tags);
-          return { ok: true, data: { channelId: chan.id, events: eventIds.length, tags: tags.length } };
-        } catch (err) {
-          return fail(err, "Verify topic ownership and retry archive.autoCollect.");
-        }
-      },
-    },
-    reorder: {
+      run: ({ channel, events, tags }) =>
+        withChannel(
+          channel,
+          "Run archive.channels to verify the topic channel ID.",
+          "Verify topic ownership and retry archive.autoCollect.",
+          async (chan, snap) => {
+            const eventIds = events.map((raw) => resolveChannel(raw, snap)?.id ?? raw);
+            await ops.autoCollect(chan.id, eventIds, tags);
+            return { ok: true, data: { channelId: chan.id, events: eventIds.length, tags: tags.length } };
+          },
+        ),
+    }),
+    reorder: cmd({
       doc: "Move an item before another item (or to the end) inside a channel.",
       effect: "write",
       args: s.object({
@@ -1466,60 +1070,26 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         forbidden: "You don’t have permission.",
         not_found: "Item not found",
       },
-      async run({ channel, id, before }): Promise<ActionOutcome<ArchiveCommandRet["reorder"]>> {
-        try {
-          const snap = await ops.readArchive();
-          const chan = resolveChannel(channel, snap);
-          if (!chan) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "channel",
-                retryable: false,
-                messageKey: "Item not found",
-                nextStep: "Run archive.channels to verify the channel ID.",
-              },
-            };
-          }
-          const resolvedItem = resolveBlock(id, snap)?.id ?? resolveChannel(id, snap)?.id;
-          if (!resolvedItem) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "Item not found",
-                nextStep: "Run archive.list to verify the item ID or short code inside this channel.",
-              },
-            };
-          }
-          let resolvedBefore: string | null = null;
-          if (before !== undefined && before.trim() !== "") {
-            const targetBefore = resolveBlock(before, snap)?.id ?? resolveChannel(before, snap)?.id;
-            if (!targetBefore) {
-              return {
-                ok: false,
-                error: {
-                  code: "not_found",
-                  field: "before",
-                  retryable: false,
-                  messageKey: "Item not found",
-                  nextStep: "Run archive.list to verify the target item ID or short code.",
-                },
-              };
+      run: ({ channel, id, before }) =>
+        withChannel(
+          channel,
+          "Run archive.channels to verify the channel ID.",
+          "Verify channel order permissions and item membership, then retry archive.reorder.",
+          async (chan, snap) => {
+            const resolvedItem = resolveBlock(id, snap)?.id ?? resolveChannel(id, snap)?.id;
+            if (!resolvedItem) return notFound("id", "Run archive.list to verify the item ID or short code inside this channel.");
+            let resolvedBefore: string | null = null;
+            if (before !== undefined && before.trim() !== "") {
+              const targetBefore = resolveBlock(before, snap)?.id ?? resolveChannel(before, snap)?.id;
+              if (!targetBefore) return notFound("before", "Run archive.list to verify the target item ID or short code.");
+              resolvedBefore = targetBefore;
             }
-            resolvedBefore = targetBefore;
-          }
-          await ops.reorder(chan.id, resolvedItem, resolvedBefore);
-          return { ok: true, data: { channelId: chan.id, id: resolvedItem } };
-        } catch (err) {
-          return fail(err, "Verify channel order permissions and item membership, then retry archive.reorder.");
-        }
-      },
-    },
-    saveFlips: {
+            await ops.reorder(chan.id, resolvedItem, resolvedBefore);
+            return { ok: true, data: { channelId: chan.id, id: resolvedItem } };
+          },
+        ),
+    }),
+    saveFlips: cmd({
       doc: "Save slide turn timestamps for a slide deck block.",
       effect: "write",
       args: s.object({
@@ -1536,30 +1106,18 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         not_found: "Item not found",
         invalid: "Invalid page turns.",
       },
-      async run({ id, flips, end }): Promise<ActionOutcome<ArchiveCommandRet["saveFlips"]>> {
-        try {
-          const snap = await ops.readArchive();
-          const b = resolveBlock(id, snap);
-          if (!b) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "Item not found",
-                nextStep: "Run archive.list --kind deck to inspect deck block IDs.",
-              },
-            };
-          }
-          await ops.saveFlips(b.id, flips, end);
-          return { ok: true, data: { id: b.id, count: flips.length } };
-        } catch (err) {
-          return fail(err, "Verify flip timestamps and deck permissions, then retry archive.saveFlips.");
-        }
-      },
-    },
-    saveArticle: {
+      run: ({ id, flips, end }) =>
+        withBlock(
+          id,
+          "Run archive.list --kind deck to inspect deck block IDs.",
+          "Verify flip timestamps and deck permissions, then retry archive.saveFlips.",
+          async (b) => {
+            await ops.saveFlips(b.id, flips, end);
+            return { ok: true, data: { id: b.id, count: flips.length } };
+          },
+        ),
+    }),
+    saveArticle: cmd({
       doc: "Save an edited slide-synced transcript article for a deck block.",
       effect: "write",
       args: s.object({
@@ -1587,37 +1145,26 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         not_found: "Item not found",
         invalid: "Article sections are invalid.",
       },
-      async run({ id, lang, sections }): Promise<ActionOutcome<ArchiveCommandRet["saveArticle"]>> {
-        try {
-          const snap = await ops.readArchive();
-          const b = resolveBlock(id, snap);
-          if (!b) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "Item not found",
-                nextStep: "Run archive.list --kind deck to inspect deck block IDs.",
-              },
-            };
-          }
-          await ops.saveArticle(b.id, lang, { sections });
-          return { ok: true, data: { id: b.id, lang, sections: sections.length } };
-        } catch (err) {
-          if (err instanceof Error && err.message === "Couldn’t generate. Try again.") {
-            return fail(err, "Pass non-empty article sections with valid slide numbers and retry archive.saveArticle.", {
-              code: "invalid",
-              retryable: false,
-              field: "sections",
-            });
-          }
-          return fail(err, "Verify deck permissions and article sections, then retry archive.saveArticle.");
-        }
-      },
-    },
-    exportTranscript: {
+      run: ({ id, lang, sections }) =>
+        withBlock(
+          id,
+          "Run archive.list --kind deck to inspect deck block IDs.",
+          "Verify deck permissions and article sections, then retry archive.saveArticle.",
+          async (b) => {
+            await ops.saveArticle(b.id, lang, { sections });
+            return { ok: true, data: { id: b.id, lang, sections: sections.length } };
+          },
+          (err) =>
+            err instanceof Error && err.message === "Couldn’t generate. Try again."
+              ? fail(err, "Pass non-empty article sections with valid slide numbers and retry archive.saveArticle.", {
+                  code: "invalid",
+                  retryable: false,
+                  field: "sections",
+                })
+              : undefined,
+        ),
+    }),
+    exportTranscript: cmd({
       doc: "Export a recording or deck transcript as plain text, SRT, or WebVTT.",
       effect: "read",
       args: s.object({
@@ -1636,24 +1183,13 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       errs: {
         not_found: "Recording or transcript not found.",
       },
-      async run({ id, format, lang }): Promise<ActionOutcome<ArchiveExportTranscriptOutput>> {
-        try {
+      run: ({ id, format, lang }) =>
+        guard("Verify the recording ID and retry archive.exportTranscript.", async () => {
           const snap = await ops.readArchive();
           const block = resolveBlock(id, snap);
           const takeId = block?.take || id.trim();
           const tape = snap.tapes.get(takeId);
-          if (!tape) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "Item not found",
-                nextStep: "Run archive.list --kind audio to inspect recordings with transcripts.",
-              },
-            };
-          }
+          if (!tape) return notFound("id", "Run archive.list --kind audio to inspect recordings with transcripts.");
           const fmt = format ?? "txt";
           const exported = formatTranscriptExport(tape, block?.title || "transcript", fmt, lang);
           return {
@@ -1667,12 +1203,9 @@ export function archiveCommands(ops: ArchiveCommandOps) {
               segments: tape.segs.length,
             },
           };
-        } catch (err) {
-          return fail(err, "Verify the recording ID and retry archive.exportTranscript.");
-        }
-      },
-    },
-    importTranscript: {
+        }),
+    }),
+    importTranscript: cmd({
       doc: "Import SRT or WebVTT timed captions into a recording take.",
       effect: "write",
       args: s.object({
@@ -1688,18 +1221,15 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         not_found: "Item not found",
         invalid: "This file has no timed captions. Choose an SRT or WebVTT file.",
       },
-      async run({ takeId, captions }): Promise<ActionOutcome<ArchiveCommandRet["importTranscript"]>> {
-        try {
+      run: ({ takeId, captions }) =>
+        guard("Pass valid SRT or WebVTT captions for your own recording take and retry archive.importTranscript.", async () => {
           const snap = await ops.readArchive();
           const resolvedTake = resolveBlock(takeId, snap)?.take || takeId.trim();
           const segments = await ops.importTranscript(resolvedTake, captions);
           return { ok: true, data: { takeId: resolvedTake, segments } };
-        } catch (err) {
-          return fail(err, "Pass valid SRT or WebVTT captions for your own recording take and retry archive.importTranscript.");
-        }
-      },
-    },
-    transcribe: {
+        }),
+    }),
+    transcribe: cmd({
       doc: "Trigger speech-to-text transcription for a recording take.",
       effect: "write",
       args: s.object({
@@ -1713,18 +1243,15 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         forbidden: "You don’t have permission.",
         not_found: "Item not found",
       },
-      async run({ takeId }): Promise<ActionOutcome<ArchiveCommandRet["transcribe"]>> {
-        try {
+      run: ({ takeId }) =>
+        guard("Check city transcription service availability and retry archive.transcribe.", async () => {
           const snap = await ops.readArchive();
           const resolvedTake = resolveBlock(takeId, snap)?.take || takeId.trim();
           await ops.transcribeTake(resolvedTake);
           return { ok: true, data: { takeId: resolvedTake, done: true } };
-        } catch (err) {
-          return fail(err, "Check city transcription service availability and retry archive.transcribe.");
-        }
-      },
-    },
-    translate: {
+        }),
+    }),
+    translate: cmd({
       doc: "Translate a recording transcript into the requested language using the city AI service.",
       effect: "write",
       args: s.object({
@@ -1740,18 +1267,15 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       errs: {
         not_found: "Item not found",
       },
-      async run({ takeId, lang }, env): Promise<ActionOutcome<ArchiveCommandRet["translate"]>> {
-        try {
+      run: ({ takeId, lang }, env) =>
+        guard("Check city AI service availability and retry archive.translate.", async () => {
           const snap = await ops.readArchive();
           const resolvedTake = resolveBlock(takeId, snap)?.take || takeId.trim();
           const res = await ops.translateTake(resolvedTake, lang, env?.signal);
           return { ok: true, data: { takeId: resolvedTake, lang, done: res.done, total: res.total } };
-        } catch (err) {
-          return fail(err, "Check city AI service availability and retry archive.translate.");
-        }
-      },
-    },
-    card: {
+        }),
+    }),
+    card: cmd({
       doc: "Fetch link metadata card (title, description, site) via the city link service.",
       effect: "read",
       args: s.object({
@@ -1763,26 +1287,22 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         desc: s.optional(s.string()),
         site: s.optional(s.string()),
       }),
-      async run({ url }): Promise<ActionOutcome<ArchiveCommandRet["card"]>> {
-        try {
+      run: ({ url }) =>
+        guard("Check link service connectivity and retry archive.card.", async () => {
           await ops.readArchive();
           const got = await ops.card(url);
-          if (!got) return { ok: true, data: { found: false } };
-          return {
-            ok: true,
-            data: {
-              found: true,
-              ...(got.title !== undefined ? { title: got.title } : {}),
-              ...(got.desc !== undefined ? { desc: got.desc } : {}),
-              ...(got.site !== undefined ? { site: got.site } : {}),
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check link service connectivity and retry archive.card.");
-        }
-      },
-    },
-    fillCard: {
+          const data: { readonly found: boolean; readonly title?: string; readonly desc?: string; readonly site?: string } = got
+            ? {
+                found: true,
+                ...(got.title !== undefined ? { title: got.title } : {}),
+                ...(got.desc !== undefined ? { desc: got.desc } : {}),
+                ...(got.site !== undefined ? { site: got.site } : {}),
+              }
+            : { found: false };
+          return { ok: true, data };
+        }),
+    }),
+    fillCard: cmd({
       doc: "Enrich an existing link block with metadata from the city link service.",
       effect: "write",
       args: s.object({
@@ -1796,41 +1316,17 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         forbidden: "Sign in first.",
         not_found: "Item not found",
       },
-      async run({ id }): Promise<ActionOutcome<ArchiveCommandRet["fillCard"]>> {
-        try {
+      run: ({ id }) =>
+        guard("Check link service availability and retry archive.fillCard.", async () => {
           const snap = await ops.readArchive();
-          if (snap.me === "") {
-            return {
-              ok: false,
-              error: {
-                code: "forbidden",
-                retryable: false,
-                messageKey: "Sign in first.",
-                nextStep: "Unlock an identity and retry archive.fillCard.",
-              },
-            };
-          }
+          if (snap.me === "") return errOutcome("forbidden", "Sign in first.", "Unlock an identity and retry archive.fillCard.");
           const b = resolveBlock(id, snap);
-          if (!b) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "Item not found",
-                nextStep: "Run archive.list --kind link to inspect link block IDs.",
-              },
-            };
-          }
+          if (!b) return notFound("id", "Run archive.list --kind link to inspect link block IDs.");
           await ops.fillCard(b.id);
           return { ok: true, data: { id: b.id, filled: true } };
-        } catch (err) {
-          return fail(err, "Check link service availability and retry archive.fillCard.");
-        }
-      },
-    },
-    readFile: {
+        }),
+    }),
+    readFile: cmd({
       doc: "Read raw file bytes stored in the archive by CID.",
       effect: "read",
       args: s.object({
@@ -1844,29 +1340,15 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       errs: {
         not_found: "File not found in local or host storage.",
       },
-      async run({ cid }): Promise<ActionOutcome<ArchiveCommandRet["readFile"]>> {
-        try {
+      run: ({ cid }) =>
+        guard("Verify the file CID and retry archive.readFile.", async () => {
           await ops.readArchive();
           const bytes = await ops.readFile(cid);
-          if (!bytes) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "cid",
-                retryable: false,
-                messageKey: "File not found.",
-                nextStep: "Verify the CID is cached locally or reachable on the city host.",
-              },
-            };
-          }
+          if (!bytes) return notFound("cid", "Verify the CID is cached locally or reachable on the city host.", "File not found.");
           return { ok: true, data: { cid, bytes, byteLength: bytes.byteLength } };
-        } catch (err) {
-          return fail(err, "Verify the file CID and retry archive.readFile.");
-        }
-      },
-    },
-    setPref: {
+        }),
+    }),
+    setPref: cmd({
       doc: "Update local archive preferences (space view, AI tidy flag, or translation language).",
       effect: "write",
       args: s.object({
@@ -1877,35 +1359,30 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       ret: s.object({
         updated: s.boolean(),
       }),
-      async run({ space, tidy, tr }): Promise<ActionOutcome<ArchiveCommandRet["setPref"]>> {
-        try {
+      run: ({ space, tidy, tr }) =>
+        guard("Check local device storage and retry archive.setPref.", async () => {
           await ops.readArchive();
           if (space !== undefined) await ops.setPref("space", space);
           if (tidy !== undefined) await ops.setPref("tidy", tidy);
           if (tr !== undefined) await ops.setPref("tr", tr);
           return { ok: true, data: { updated: true } };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry archive.setPref.");
-        }
-      },
-    },
-    design: {
+        }),
+    }),
+    design: cmd({
       doc: "Invoke the archive AI design helper (tidy, article, align, or summary payload).",
       effect: "write",
       args: s.object({
         payload: s.doc(s.object({}), "Structured design assistant request payload"),
       }),
-      async run({ payload }): Promise<ActionOutcome<ArchiveCommandRet["design"]>> {
-        try {
+      run: ({ payload }) =>
+        guard("Check city AI service availability and retry archive.design.", async () => {
           await ops.readArchive();
           const result = await ops.design(payload);
           return { ok: true, data: { result } };
-        } catch (err) {
-          return fail(err, "Check city AI service availability and retry archive.design.");
-        }
-      },
-    },
-  });
+        }),
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type ArchiveCommands = ReturnType<typeof archiveCommands>;

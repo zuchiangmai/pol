@@ -1,26 +1,27 @@
 import {
+  type ActionError,
   type ActionErrorCode,
   type ActionOutcome,
   actionErrorOf,
+  type CommandConfirm,
+  type CommandEffect,
+  type CommandEnv,
   type DeckChapter,
   defineCommands,
+  type NextStepResolver,
   recordCodeMap,
   resolveRecordSlug,
+  type Schema,
   s,
   shortCodeOfId,
   type TapeQuote,
 } from "@pol/app-kit";
 import type {
   AccountOwner,
-  ArticleBlock,
   ConnectPlatformInput,
   CreateDeckDraftInput,
-  DeckSlideAttachment,
-  DraftFormat,
   DraftTarget,
   EventDraftInput,
-  InsFrame,
-  InsTheme,
   MaterialPrefs,
   MediaAttachment,
   MediaOrigin,
@@ -31,59 +32,8 @@ import type {
   RecordManualPublishInput,
   ReplyEntry,
   SetAccountGrantInput,
-  SocialGrantRole,
   SocialPlatform,
-  ThreadSegment,
 } from "./model.ts";
-
-interface PostDraftSummary {
-  readonly id: string;
-  readonly code: string;
-  readonly text: string;
-  readonly segmentCount: number;
-  readonly targets: readonly DraftTarget[];
-  readonly pinned: boolean;
-  readonly scheduledAt?: number;
-  readonly updatedAt: number;
-}
-
-interface PostNoteSummary {
-  readonly key: string;
-  readonly code: string;
-  readonly by: string;
-  readonly at: number;
-  readonly pending: boolean;
-  readonly text: string;
-  readonly receiptCount: number;
-}
-
-interface PostListOutput {
-  readonly me?: string;
-  readonly drafts: readonly PostDraftSummary[];
-  readonly posted: readonly PostNoteSummary[];
-  readonly slotTimes: readonly string[];
-}
-
-interface PostAccountsOutput {
-  readonly me?: string;
-  readonly aiAvailable: boolean;
-  readonly platforms: readonly {
-    readonly platform: SocialPlatform;
-    readonly available: boolean;
-    readonly connected: boolean;
-    readonly broken: boolean;
-    readonly queued: number;
-    readonly accounts: readonly {
-      readonly id: string;
-      readonly handle: string;
-      readonly name: string;
-      readonly owner: AccountOwner;
-      readonly holder?: string;
-      readonly shared?: boolean;
-      readonly broken: boolean;
-    }[];
-  }[];
-}
 
 interface PostCommandOps {
   readStudio(): Promise<PostSnapshot>;
@@ -235,11 +185,9 @@ const outcomeSchema = s.object({
   lastId: s.optional(s.string(200)),
 });
 
-function fail(
-  err: unknown,
-  nextStep: string,
-  overrides?: { readonly code?: ActionErrorCode; readonly field?: string },
-): ActionOutcome<never> {
+type ErrorMapper = (err: unknown) => { readonly code?: ActionErrorCode; readonly field?: string } | undefined;
+
+function fail(err: unknown, nextStep: string, overrides?: { readonly code?: ActionErrorCode; readonly field?: string }): ErrOutcome {
   const base = actionErrorOf(err);
   const rawMsg = err instanceof Error ? err.message : "";
   const messageKey = base.messageKey === "Something went wrong here." && rawMsg ? rawMsg : base.messageKey;
@@ -255,7 +203,7 @@ function fail(
   };
 }
 
-function notFoundDraft(): ActionOutcome<never> {
+function notFoundDraft(): ErrOutcome {
   return {
     ok: false,
     error: {
@@ -268,13 +216,16 @@ function notFoundDraft(): ActionOutcome<never> {
   };
 }
 
-function resolveDraft(target: string, drafts: readonly PostDraft[], codes: ReadonlyMap<string, string>): PostDraft | undefined {
-  const trimmed = target.trim();
-  if (!trimmed) return undefined;
-  return resolveRecordSlug(trimmed, drafts, (d) => d.id, undefined, codes);
+function delegatedDenied(messageKey: string, nextStep: string): ErrOutcome {
+  return { ok: false, error: { code: "forbidden", field: "owner", retryable: false, messageKey, nextStep } };
 }
 
-function summarizeDraft(draft: PostDraft, codes: ReadonlyMap<string, string>): PostDraftSummary {
+function resolveDraft(target: string, drafts: readonly PostDraft[], codes: ReadonlyMap<string, string>): PostDraft | undefined {
+  const trimmed = target.trim();
+  return trimmed ? resolveRecordSlug(trimmed, drafts, (d) => d.id, undefined, codes) : undefined;
+}
+
+function summarizeDraft(draft: PostDraft, codes: ReadonlyMap<string, string>) {
   const articlePreview =
     draft.format === "article"
       ? [draft.title?.trim(), draft.lead?.trim(), ...(draft.blocks ?? []).map((b) => b.text?.trim())].filter(Boolean).join("\n\n")
@@ -316,175 +267,67 @@ function serializePlatform(p: PlatformStatus) {
   };
 }
 
-interface PostCommandArgs {
-  readonly list: { readonly scheduledOnly?: boolean; readonly limit?: number };
-  readonly show: { readonly id: string };
-  readonly accounts: { readonly platform?: SocialPlatform };
-  readonly create: {
-    readonly text?: string;
-    readonly segments?: readonly string[];
-    readonly scheduledAt?: number;
-    readonly targets?: readonly DraftTarget[];
-  };
-  readonly update: {
-    readonly id: string;
-    readonly format?: DraftFormat;
-    readonly title?: string;
-    readonly lead?: string;
-    readonly blocks?: readonly ArticleBlock[];
-    readonly segments?: readonly ThreadSegment[];
-    readonly targets?: readonly DraftTarget[];
-    readonly channel?: string;
-    readonly insDark?: boolean;
-    readonly insTheme?: InsTheme;
-    readonly insCover?: boolean;
-    readonly insFrame?: InsFrame;
-    readonly xNumbered?: boolean;
-    readonly caption?: string;
-    readonly tag?: string;
-    readonly pinned?: boolean;
-    readonly scheduledAt?: number;
-    readonly event?: string;
-    readonly from?: readonly string[];
-    readonly outcomes?: PostDraft["outcomes"];
-    readonly submitted?: boolean;
-    readonly withdrawn?: boolean;
-  };
-  readonly duplicate: { readonly id: string };
-  readonly togglePin: { readonly id: string };
-  readonly remove: { readonly id: string };
-  readonly uploadMedia: {
-    readonly bytes: Uint8Array;
-    readonly mime: string;
-    readonly alt?: string;
-    readonly origin?: MediaOrigin;
-    readonly fromRef?: string;
-    readonly posterCid?: string;
-    readonly posterMime?: string;
-    readonly durationMs?: number;
-    readonly width?: number;
-    readonly height?: number;
-    readonly size?: number;
-  };
-  readonly publish: { readonly id: string; readonly insSlides?: readonly MediaAttachment[] };
-  readonly schedule: { readonly id: string; readonly runAt: number; readonly insSlides?: readonly MediaAttachment[] };
-  readonly unschedule: { readonly id: string };
-  readonly takeDown: { readonly id: string };
-  readonly setSlotTimes: { readonly times: readonly string[] };
-  readonly refreshConnections: Readonly<Record<string, never>>;
-  readonly startAuth: { readonly platform: SocialPlatform; readonly owner?: AccountOwner; readonly returnTo?: string };
-  readonly connect: {
-    readonly platform: SocialPlatform;
-    readonly kind: string;
-    readonly owner?: AccountOwner;
-    readonly handle?: string;
-    readonly secret?: string;
-    readonly pds?: string;
-    readonly fid?: string;
-    readonly apiKey?: string;
-  };
-  readonly disconnect: { readonly platform: SocialPlatform; readonly owner?: AccountOwner; readonly id?: string; readonly holder?: string };
-  readonly setGrant: {
-    readonly platform: SocialPlatform;
-    readonly owner: AccountOwner;
-    readonly account: string;
-    readonly handle?: string;
-    readonly name?: string;
-    readonly shared: boolean;
-    readonly members: readonly string[];
-    readonly roles: readonly SocialGrantRole[];
-  };
-  readonly revokeGrant: {
-    readonly platform: SocialPlatform;
-    readonly owner: AccountOwner;
-    readonly id: string;
-    readonly holder?: string;
-    readonly handle?: string;
-    readonly name?: string;
-  };
-  readonly refreshReplies: { readonly force?: boolean };
-  readonly sendReply: {
-    readonly uid: string;
-    readonly text: string;
-    readonly platform?: SocialPlatform;
-    readonly id?: string;
-    readonly postId?: string;
-    readonly owner?: AccountOwner;
-    readonly holder?: string;
-    readonly account?: string;
-  };
-  readonly markRepliesSeen: { readonly uids: readonly string[] };
-  readonly polish: { readonly text: string; readonly mode: "polish" | "continue" };
-  readonly loadTapeQuotes: { readonly itemId: string };
-  readonly updateMaterialPrefs: { readonly autoCredit?: boolean };
-  readonly createFromRefs: { readonly refs: readonly string[]; readonly eventRef?: string };
-  readonly createEventDraft: {
-    readonly event: string;
-    readonly kind: "promote" | "recap";
-    readonly refs?: readonly string[];
-    readonly link?: string;
-  };
-  readonly splitText: { readonly title: string; readonly text: string };
-  readonly loadDeckChapters: { readonly itemId: string; readonly preferredLang?: string };
-  readonly createFromDeck: {
-    readonly itemId: string;
-    readonly format: DraftFormat;
-    readonly slides?: readonly DeckSlideAttachment[];
-    readonly slideTexts?: Readonly<Record<string, string>>;
-    readonly targets?: readonly DraftTarget[];
-    readonly preferredLang?: string;
-  };
-  readonly stageMedia: { readonly id: string };
-  readonly recordManualPublish: {
-    readonly id: string;
-    readonly platform: SocialPlatform;
-    readonly url: string;
-    readonly handle?: string;
-    readonly owner?: AccountOwner;
-  };
-  readonly readFile: { readonly cid: string };
+type ErrOutcome = Readonly<{ readonly ok: false; readonly error: ActionError }>;
+
+function cmd<A = Record<never, never>, R = never>(spec: {
+  readonly doc: string;
+  readonly effect: CommandEffect;
+  readonly args?: Schema<A>;
+  readonly ret?: Schema<unknown>;
+  readonly errs?: Readonly<Record<string, string>>;
+  readonly confirm?: CommandConfirm<NoInfer<A>>;
+  readonly nextStep?: NextStepResolver;
+  readonly run: (args: NoInfer<A>, env?: CommandEnv) => Promise<ActionOutcome<R>>;
+}) {
+  return spec;
 }
 
-interface PostCommandRet {
-  readonly list: PostListOutput;
-  readonly show: PostDraft & { readonly code: string };
-  readonly accounts: PostAccountsOutput;
-  readonly create: { readonly id: string; readonly code: string };
-  readonly update: { readonly id: string; readonly code: string; readonly updated: boolean };
-  readonly duplicate: { readonly id: string; readonly code: string };
-  readonly togglePin: { readonly id: string; readonly code: string; readonly pinned: boolean };
-  readonly remove: { readonly id: string; readonly code: string; readonly removed: boolean };
-  readonly uploadMedia: MediaAttachment;
-  readonly publish: PublishOutcome;
-  readonly schedule: { readonly id: string; readonly code: string; readonly sentCount: number; readonly errors: readonly string[] };
-  readonly unschedule: { readonly id: string; readonly code: string; readonly unscheduled: boolean };
-  readonly takeDown: { readonly key: string; readonly code: string; readonly removed: boolean };
-  readonly setSlotTimes: { readonly times: readonly string[] };
-  readonly refreshConnections: { readonly refreshed: boolean };
-  readonly startAuth: { readonly kind: string; readonly url?: string };
-  readonly connect: { readonly platform: SocialPlatform; readonly connected: boolean };
-  readonly disconnect: { readonly platform: SocialPlatform; readonly disconnected: boolean };
-  readonly setGrant: { readonly platform: SocialPlatform; readonly account: string; readonly shared: boolean };
-  readonly revokeGrant: { readonly platform: SocialPlatform; readonly id: string; readonly revoked: boolean };
-  readonly refreshReplies: { readonly count: number };
-  readonly sendReply: { readonly uid: string; readonly sent: boolean };
-  readonly markRepliesSeen: { readonly count: number };
-  readonly polish: { readonly text: string };
-  readonly loadTapeQuotes: { readonly itemId: string; readonly quotes: readonly TapeQuote[] };
-  readonly updateMaterialPrefs: { readonly autoCredit: boolean };
-  readonly createFromRefs: { readonly id: string; readonly code: string };
-  readonly createEventDraft: { readonly id: string; readonly code: string };
-  readonly splitText: { readonly segments: readonly string[] };
-  readonly loadDeckChapters: { readonly itemId: string; readonly chapters: readonly DeckChapter[] };
-  readonly createFromDeck: { readonly id: string; readonly code: string };
-  readonly stageMedia: { readonly id: string; readonly urls: Readonly<Record<string, string>> };
-  readonly recordManualPublish: { readonly key: string };
-  readonly readFile: { readonly cid: string; readonly bytes?: Uint8Array };
-}
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> }
+    ? [A] extends [never]
+      ? Record<never, never>
+      : A
+    : Record<never, never>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
 
 export function postCommands(ops: PostCommandOps) {
-  return defineCommands<PostCommandArgs, PostCommandRet>({
-    list: {
+  const guard = async <T>(nextStep: string, fn: () => Promise<ActionOutcome<T>>, classify?: ErrorMapper): Promise<ActionOutcome<T>> => {
+    try {
+      return await fn();
+    } catch (err) {
+      return fail(err, nextStep, classify?.(err));
+    }
+  };
+
+  const withDraft = <T>(
+    rawId: string,
+    nextStep: string,
+    fn: (draft: PostDraft, code: string, snap: PostSnapshot) => Promise<ActionOutcome<T>>,
+    classify?: ErrorMapper,
+  ): Promise<ActionOutcome<T>> =>
+    guard(
+      nextStep,
+      async () => {
+        const snap = await ops.readStudio();
+        const codes = recordCodeMap(snap.drafts.map((d) => d.id));
+        const draft = resolveDraft(rawId, snap.drafts, codes);
+        if (!draft) return notFoundDraft();
+        return fn(draft, codes.get(draft.id) ?? shortCodeOfId(draft.id, codes), snap);
+      },
+      classify,
+    );
+
+  const created = async (id: string): Promise<{ readonly id: string; readonly code: string }> => {
+    const snap = await ops.readStudio();
+    const codes = recordCodeMap(snap.drafts.map((d) => d.id));
+    return { id, code: codes.get(id) ?? shortCodeOfId(id, codes) };
+  };
+
+  const defs = {
+    list: cmd({
       doc: "List local post drafts, published post receipts, and scheduling slot times.",
       effect: "read",
       args: s.object({
@@ -518,8 +361,8 @@ export function postCommands(ops: PostCommandOps) {
         ),
         slotTimes: s.array(s.string()),
       }),
-      async run(args) {
-        try {
+      run: (args) =>
+        guard("Check local device storage and retry post.list.", async () => {
           const snap = await ops.readStudio();
           const draftCodes = recordCodeMap(snap.drafts.map((d) => d.id));
           const noteCodes = recordCodeMap(snap.posted.map((n) => n.key));
@@ -547,12 +390,9 @@ export function postCommands(ops: PostCommandOps) {
               slotTimes: snap.slotTimes,
             },
           };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry post.list.");
-        }
-      },
-    },
-    show: {
+        }),
+    }),
+    show: cmd({
       doc: "Inspect one post draft by short code or ID.",
       effect: "read",
       args: s.object({ id: s.doc(s.text(128), "Draft short code or ID") }),
@@ -580,19 +420,13 @@ export function postCommands(ops: PostCommandOps) {
         from: s.optional(s.array(s.string())),
       }),
       errs: { not_found: "Couldn’t find this draft." },
-      async run({ id }) {
-        try {
-          const snap = await ops.readStudio();
-          const codes = recordCodeMap(snap.drafts.map((d) => d.id));
-          const draft = resolveDraft(id, snap.drafts, codes);
-          if (!draft) return notFoundDraft();
-          return { ok: true, data: { ...draft, code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes) } };
-        } catch (err) {
-          return fail(err, "Run post.list to inspect draft IDs, then retry post.show.");
-        }
-      },
-    },
-    accounts: {
+      run: ({ id }) =>
+        withDraft(id, "Run post.list to inspect draft IDs, then retry post.show.", async (draft, code) => ({
+          ok: true,
+          data: { ...draft, code },
+        })),
+    }),
+    accounts: cmd({
       doc: "Inspect connected social publishing platforms, personal/city/delegated accounts, and AI availability.",
       effect: "read",
       args: s.object({ platform: s.optional(platformSchema) }),
@@ -620,24 +454,17 @@ export function postCommands(ops: PostCommandOps) {
           }),
         ),
       }),
-      async run({ platform }) {
-        try {
+      run: ({ platform }) =>
+        guard("Check local device state and retry post.accounts.", async () => {
           const snap = await ops.readStudio();
           const list = platform ? snap.platforms.filter((p) => p.platform === platform) : snap.platforms;
           return {
             ok: true,
-            data: {
-              ...(snap.me ? { me: snap.me } : {}),
-              aiAvailable: snap.aiAvailable,
-              platforms: list.map(serializePlatform),
-            },
+            data: { ...(snap.me ? { me: snap.me } : {}), aiAvailable: snap.aiAvailable, platforms: list.map(serializePlatform) },
           };
-        } catch (err) {
-          return fail(err, "Check local device state and retry post.accounts.");
-        }
-      },
-    },
-    create: {
+        }),
+    }),
+    create: cmd({
       doc: "Create a new multi-platform post draft.",
       effect: "write",
       args: s.object({
@@ -647,20 +474,14 @@ export function postCommands(ops: PostCommandOps) {
         targets: s.optional(s.array(targetSchema, 32)),
       }),
       ret: s.object({ id: s.string(), code: s.string() }),
-      async run(args) {
-        try {
+      run: (args) =>
+        guard("Check local device storage and retry post.create.", async () => {
           await ops.readStudio();
-          const initial = args.segments !== undefined ? args.segments : (args.text ?? "");
-          const id = await ops.createDraft(initial, args.scheduledAt, args.targets);
-          const snap = await ops.readStudio();
-          const codes = recordCodeMap(snap.drafts.map((d) => d.id));
-          return { ok: true, data: { id, code: codes.get(id) ?? shortCodeOfId(id, codes) } };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry post.create.");
-        }
-      },
-    },
-    update: {
+          const id = await ops.createDraft(args.segments ?? args.text ?? "", args.scheduledAt, args.targets);
+          return { ok: true, data: await created(id) };
+        }),
+    }),
+    update: cmd({
       doc: "Update text segments, targets, or formatting fields on an existing post draft.",
       effect: "write",
       args: s.object({
@@ -689,12 +510,8 @@ export function postCommands(ops: PostCommandOps) {
       }),
       ret: s.object({ id: s.string(), code: s.string(), updated: s.boolean() }),
       errs: { not_found: "Couldn’t find this draft." },
-      async run(args) {
-        try {
-          const snap = await ops.readStudio();
-          const codes = recordCodeMap(snap.drafts.map((d) => d.id));
-          const existing = resolveDraft(args.id, snap.drafts, codes);
-          if (!existing) return notFoundDraft();
+      run: (args) =>
+        withDraft(args.id, "Run post.list to verify the draft ID, then retry post.update.", async (existing, code) => {
           const next: PostDraft = {
             ...existing,
             ...(args.format !== undefined ? { format: args.format } : {}),
@@ -720,77 +537,47 @@ export function postCommands(ops: PostCommandOps) {
             ...(args.withdrawn !== undefined ? { withdrawn: args.withdrawn } : {}),
           };
           await ops.saveDraft(next);
-          return { ok: true, data: { id: existing.id, code: codes.get(existing.id) ?? shortCodeOfId(existing.id, codes), updated: true } };
-        } catch (err) {
-          return fail(err, "Run post.list to verify the draft ID, then retry post.update.");
-        }
-      },
-    },
-    duplicate: {
+          return { ok: true, data: { id: existing.id, code, updated: true } };
+        }),
+    }),
+    duplicate: cmd({
       doc: "Duplicate an existing post draft into a fresh unscheduled copy.",
       effect: "write",
       args: s.object({ id: s.doc(s.text(128), "Draft short code or ID") }),
       ret: s.object({ id: s.string(), code: s.string() }),
       errs: { not_found: "Couldn’t find this draft." },
-      async run({ id }) {
-        try {
-          const snap = await ops.readStudio();
-          const codes = recordCodeMap(snap.drafts.map((d) => d.id));
-          const draft = resolveDraft(id, snap.drafts, codes);
-          if (!draft) return notFoundDraft();
-          const copyId = await ops.duplicateDraft(draft.id);
-          const nextSnap = await ops.readStudio();
-          const nextCodes = recordCodeMap(nextSnap.drafts.map((d) => d.id));
-          return { ok: true, data: { id: copyId, code: nextCodes.get(copyId) ?? shortCodeOfId(copyId, nextCodes) } };
-        } catch (err) {
-          return fail(err, "Run post.list to inspect draft IDs, then retry post.duplicate.");
-        }
-      },
-    },
-    togglePin: {
+      run: ({ id }) =>
+        withDraft(id, "Run post.list to inspect draft IDs, then retry post.duplicate.", async (draft) => ({
+          ok: true,
+          data: await created(await ops.duplicateDraft(draft.id)),
+        })),
+    }),
+    togglePin: cmd({
       doc: "Pin or unpin a post draft at the top of the local draft list.",
       effect: "write",
       args: s.object({ id: s.doc(s.text(128), "Draft short code or ID") }),
       ret: s.object({ id: s.string(), code: s.string(), pinned: s.boolean() }),
       errs: { not_found: "Couldn’t find this draft." },
-      async run({ id }) {
-        try {
-          const snap = await ops.readStudio();
-          const codes = recordCodeMap(snap.drafts.map((d) => d.id));
-          const draft = resolveDraft(id, snap.drafts, codes);
-          if (!draft) return notFoundDraft();
+      run: ({ id }) =>
+        withDraft(id, "Run post.list to inspect draft IDs, then retry post.togglePin.", async (draft, code) => {
           await ops.togglePinDraft(draft.id);
-          return {
-            ok: true,
-            data: { id: draft.id, code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes), pinned: !draft.pinned },
-          };
-        } catch (err) {
-          return fail(err, "Run post.list to inspect draft IDs, then retry post.togglePin.");
-        }
-      },
-    },
-    remove: {
+          return { ok: true, data: { id: draft.id, code, pinned: !draft.pinned } };
+        }),
+    }),
+    remove: cmd({
       doc: "Delete a local post draft by short code or ID.",
       effect: "write",
       confirm: true,
       args: s.object({ id: s.doc(s.text(128), "Draft short code or ID") }),
       ret: s.object({ id: s.string(), code: s.string(), removed: s.boolean() }),
       errs: { not_found: "Couldn’t find this draft." },
-      async run({ id }) {
-        try {
-          const snap = await ops.readStudio();
-          const codes = recordCodeMap(snap.drafts.map((d) => d.id));
-          const draft = resolveDraft(id, snap.drafts, codes);
-          if (!draft) return notFoundDraft();
-          const code = codes.get(draft.id) ?? shortCodeOfId(draft.id, codes);
+      run: ({ id }) =>
+        withDraft(id, "Run post.list to inspect draft IDs, then retry post.remove.", async (draft, code) => {
           await ops.deleteDraft(draft.id);
           return { ok: true, data: { id: draft.id, code, removed: true } };
-        } catch (err) {
-          return fail(err, "Run post.list to inspect draft IDs, then retry post.remove.");
-        }
-      },
-    },
-    uploadMedia: {
+        }),
+    }),
+    uploadMedia: cmd({
       doc: "Store raw image or video bytes in local device storage and return a media attachment reference.",
       effect: "write",
       args: s.object({
@@ -807,8 +594,8 @@ export function postCommands(ops: PostCommandOps) {
         size: s.optional(s.number()),
       }),
       ret: mediaAttachmentSchema,
-      async run(args) {
-        try {
+      run: (args) =>
+        guard("Ensure media MIME is image/* or video/* within size limits and retry post.uploadMedia.", async () => {
           const opts = {
             ...(args.origin !== undefined ? { origin: args.origin } : {}),
             ...(args.fromRef !== undefined ? { fromRef: args.fromRef } : {}),
@@ -819,14 +606,10 @@ export function postCommands(ops: PostCommandOps) {
             ...(args.height !== undefined ? { height: args.height } : {}),
             ...(args.size !== undefined ? { size: args.size } : {}),
           };
-          const uploaded = await ops.uploadMedia(args.bytes, args.mime, args.alt, opts);
-          return { ok: true, data: uploaded };
-        } catch (err) {
-          return fail(err, "Ensure media MIME is image/* or video/* within size limits and retry post.uploadMedia.");
-        }
-      },
-    },
-    publish: {
+          return { ok: true, data: await ops.uploadMedia(args.bytes, args.mime, args.alt, opts) };
+        }),
+    }),
+    publish: cmd({
       doc: "Publish a draft immediately across its selected social targets and sign a local city receipt.",
       effect: "write",
       args: s.object({
@@ -850,43 +633,37 @@ export function postCommands(ops: PostCommandOps) {
         not_found: "Couldn’t find this draft.",
         invalid: "Write something first.",
       },
-      async run({ id, insSlides }) {
-        try {
-          const snap = await ops.readStudio();
-          const codes = recordCodeMap(snap.drafts.map((d) => d.id));
-          const draft = resolveDraft(id, snap.drafts, codes);
-          if (!draft) return notFoundDraft();
-          const hasContent = draft.segments.some((seg) => seg.text.trim().length > 0 || seg.media.length > 0);
-          if (!hasContent) {
-            return {
-              ok: false,
-              error: {
-                code: "invalid",
-                field: "id",
-                retryable: false,
-                messageKey: "Write something first.",
-                nextStep: "Add text or media with post.update before publishing.",
-              },
-            };
-          }
-          const outcome = await ops.publishDraft({ draftId: draft.id, ...(insSlides ? { insSlides } : {}) });
-          return { ok: true, data: outcome };
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : "";
-          const isInvalid =
-            msg.includes("Write something") ||
-            msg.includes("Choose at least one") ||
-            msg.includes("unschedule") ||
-            msg.includes("character limit");
-          return fail(
-            err,
-            "Check draft content, target accounts, and network connection, then retry post.publish.",
-            isInvalid ? { code: "invalid" } : undefined,
-          );
-        }
-      },
-    },
-    schedule: {
+      run: ({ id, insSlides }) =>
+        withDraft(
+          id,
+          "Check draft content, target accounts, and network connection, then retry post.publish.",
+          async (draft) => {
+            if (!draft.segments.some((seg) => seg.text.trim().length > 0 || seg.media.length > 0)) {
+              return {
+                ok: false,
+                error: {
+                  code: "invalid",
+                  field: "id",
+                  retryable: false,
+                  messageKey: "Write something first.",
+                  nextStep: "Add text or media with post.update before publishing.",
+                },
+              };
+            }
+            return { ok: true, data: await ops.publishDraft({ draftId: draft.id, ...(insSlides ? { insSlides } : {}) }) };
+          },
+          (err) => {
+            const msg = err instanceof Error ? err.message : "";
+            return msg.includes("Write something") ||
+              msg.includes("Choose at least one") ||
+              msg.includes("unschedule") ||
+              msg.includes("character limit")
+              ? { code: "invalid" }
+              : undefined;
+          },
+        ),
+    }),
+    schedule: cmd({
       doc: "Schedule a draft for future delivery across its selected social targets.",
       effect: "write",
       args: s.object({
@@ -904,67 +681,50 @@ export function postCommands(ops: PostCommandOps) {
         not_found: "Couldn’t find this draft.",
         invalid: "Choose a time in the future.",
       },
-      async run({ id, runAt, insSlides }) {
-        try {
-          const snap = await ops.readStudio();
-          const codes = recordCodeMap(snap.drafts.map((d) => d.id));
-          const draft = resolveDraft(id, snap.drafts, codes);
-          if (!draft) return notFoundDraft();
-          if (runAt <= snap.now) {
-            return {
-              ok: false,
-              error: {
-                code: "invalid",
-                field: "runAt",
-                retryable: false,
-                messageKey: "Choose a time in the future.",
-                nextStep: "Pass a --run-at timestamp greater than the current clock time.",
-              },
-            };
-          }
-          const res = await ops.scheduleDraft({ draftId: draft.id, runAt, ...(insSlides ? { insSlides } : {}) });
-          return {
-            ok: true,
-            data: { id: draft.id, code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes), ...res },
-          };
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : "";
-          const isInvalid =
-            msg.includes("Write something") ||
-            msg.includes("Choose a time") ||
-            msg.includes("Choose at least one") ||
-            msg.includes("character limit");
-          return fail(
-            err,
-            "Verify draft content, target accounts, and future timestamp, then retry post.schedule.",
-            isInvalid ? { code: "invalid" } : undefined,
-          );
-        }
-      },
-    },
-    unschedule: {
+      run: ({ id, runAt, insSlides }) =>
+        withDraft(
+          id,
+          "Verify draft content, target accounts, and future timestamp, then retry post.schedule.",
+          async (draft, code, snap) => {
+            if (runAt <= snap.now) {
+              return {
+                ok: false,
+                error: {
+                  code: "invalid",
+                  field: "runAt",
+                  retryable: false,
+                  messageKey: "Choose a time in the future.",
+                  nextStep: "Pass a --run-at timestamp greater than the current clock time.",
+                },
+              };
+            }
+            const res = await ops.scheduleDraft({ draftId: draft.id, runAt, ...(insSlides ? { insSlides } : {}) });
+            return { ok: true, data: { id: draft.id, code, ...res } };
+          },
+          (err) => {
+            const msg = err instanceof Error ? err.message : "";
+            return msg.includes("Write something") ||
+              msg.includes("Choose a time") ||
+              msg.includes("Choose at least one") ||
+              msg.includes("character limit")
+              ? { code: "invalid" }
+              : undefined;
+          },
+        ),
+    }),
+    unschedule: cmd({
       doc: "Cancel a scheduled draft and return it to unscheduled status.",
       effect: "write",
       args: s.object({ id: s.doc(s.text(128), "Draft short code or ID") }),
       ret: s.object({ id: s.string(), code: s.string(), unscheduled: s.boolean() }),
       errs: { not_found: "Couldn’t find this draft." },
-      async run({ id }) {
-        try {
-          const snap = await ops.readStudio();
-          const codes = recordCodeMap(snap.drafts.map((d) => d.id));
-          const draft = resolveDraft(id, snap.drafts, codes);
-          if (!draft) return notFoundDraft();
+      run: ({ id }) =>
+        withDraft(id, "Run post.list --scheduled-only to inspect scheduled drafts, then retry.", async (draft, code) => {
           await ops.unscheduleDraft(draft.id);
-          return {
-            ok: true,
-            data: { id: draft.id, code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes), unscheduled: true },
-          };
-        } catch (err) {
-          return fail(err, "Run post.list --scheduled-only to inspect scheduled drafts, then retry.");
-        }
-      },
-    },
-    takeDown: {
+          return { ok: true, data: { id: draft.id, code, unscheduled: true } };
+        }),
+    }),
+    takeDown: cmd({
       doc: "Withdraw a published post receipt from the local city log.",
       effect: "write",
       confirm: true,
@@ -974,8 +734,8 @@ export function postCommands(ops: PostCommandOps) {
         not_found: "Published note not found.",
         forbidden: "You can only withdraw your own published notes.",
       },
-      async run({ id }) {
-        try {
+      run: ({ id }) =>
+        guard("Verify note key via post.list and retry post.takeDown.", async () => {
           const snap = await ops.readStudio();
           const codes = recordCodeMap(snap.posted.map((n) => n.key));
           const note = resolveRecordSlug(id.trim(), snap.posted, (n) => n.key, undefined, codes);
@@ -1006,12 +766,9 @@ export function postCommands(ops: PostCommandOps) {
           const code = codes.get(note.key) ?? shortCodeOfId(note.key, codes);
           await ops.takeDownNote(note.key);
           return { ok: true, data: { key: note.key, code, removed: true } };
-        } catch (err) {
-          return fail(err, "Verify note key via post.list and retry post.takeDown.");
-        }
-      },
-    },
-    setSlotTimes: {
+        }),
+    }),
+    setSlotTimes: cmd({
       doc: "Set daily queue scheduling slot times in HH:MM format.",
       effect: "write",
       args: s.object({ times: s.doc(s.array(s.string(16), 24), "List of HH:MM times") }),
@@ -1031,29 +788,27 @@ export function postCommands(ops: PostCommandOps) {
             },
           };
         }
-        try {
-          await ops.setSlotTimes(cleaned);
-          return { ok: true, data: { times: cleaned } };
-        } catch (err) {
-          return fail(err, "Pass valid HH:MM times and retry post.setSlotTimes.", { code: "invalid", field: "times" });
-        }
+        return guard(
+          "Pass valid HH:MM times and retry post.setSlotTimes.",
+          async () => {
+            await ops.setSlotTimes(cleaned);
+            return { ok: true, data: { times: cleaned } };
+          },
+          () => ({ code: "invalid", field: "times" }),
+        );
       },
-    },
-    refreshConnections: {
+    }),
+    refreshConnections: cmd({
       doc: "Refresh social platform connection states and reconcile scheduled queues and receipts.",
       effect: "write",
-      args: s.object({}),
       ret: s.object({ refreshed: s.boolean() }),
-      async run() {
-        try {
+      run: () =>
+        guard("Check city host connectivity and retry post.refreshConnections.", async () => {
           await ops.refreshConnections();
           return { ok: true, data: { refreshed: true } };
-        } catch (err) {
-          return fail(err, "Check city host connectivity and retry post.refreshConnections.");
-        }
-      },
-    },
-    startAuth: {
+        }),
+    }),
+    startAuth: cmd({
       doc: "Start an OAuth or external sign-in flow for a social platform.",
       effect: "write",
       args: s.object({
@@ -1068,26 +823,18 @@ export function postCommands(ops: PostCommandOps) {
       },
       async run({ platform, owner, returnTo }) {
         if (owner === "delegated") {
-          return {
-            ok: false,
-            error: {
-              code: "forbidden",
-              field: "owner",
-              retryable: false,
-              messageKey: "Only the account holder can connect or disconnect this account.",
-              nextStep: "Choose personal (me) or city owner instead of delegated.",
-            },
-          };
+          return delegatedDenied(
+            "Only the account holder can connect or disconnect this account.",
+            "Choose personal (me) or city owner instead of delegated.",
+          );
         }
-        try {
-          const res = await ops.startPlatformAuth(platform, owner, returnTo);
-          return { ok: true, data: res };
-        } catch (err) {
-          return fail(err, "Ensure the platform publishing service is enabled on the city host.");
-        }
+        return guard("Ensure the platform publishing service is enabled on the city host.", async () => ({
+          ok: true,
+          data: await ops.startPlatformAuth(platform, owner, returnTo),
+        }));
       },
-    },
-    connect: {
+    }),
+    connect: cmd({
       doc: "Connect a social platform account using credentials or a signer key.",
       effect: "write",
       args: s.object({
@@ -1107,26 +854,18 @@ export function postCommands(ops: PostCommandOps) {
       },
       async run({ platform, ...input }) {
         if (input.owner === "delegated") {
-          return {
-            ok: false,
-            error: {
-              code: "forbidden",
-              field: "owner",
-              retryable: false,
-              messageKey: "Only the account holder can connect or disconnect this account.",
-              nextStep: "Choose personal (me) or city owner instead of delegated.",
-            },
-          };
+          return delegatedDenied(
+            "Only the account holder can connect or disconnect this account.",
+            "Choose personal (me) or city owner instead of delegated.",
+          );
         }
-        try {
+        return guard("Verify credentials and platform availability, then retry post.connect.", async () => {
           await ops.connectPlatform(platform, input);
           return { ok: true, data: { platform, connected: true } };
-        } catch (err) {
-          return fail(err, "Verify credentials and platform availability, then retry post.connect.");
-        }
+        });
       },
-    },
-    disconnect: {
+    }),
+    disconnect: cmd({
       doc: "Disconnect a personal or city social account from this device and host.",
       effect: "write",
       confirm: true,
@@ -1140,27 +879,18 @@ export function postCommands(ops: PostCommandOps) {
       errs: { forbidden: "Only the account holder can connect or disconnect this account." },
       async run({ platform, owner, id, holder }) {
         if (owner === "delegated") {
-          return {
-            ok: false,
-            error: {
-              code: "forbidden",
-              field: "owner",
-              retryable: false,
-              messageKey: "Only the account holder can connect or disconnect this account.",
-              nextStep: "Disconnect only personal or city-owned accounts.",
-            },
-          };
+          return delegatedDenied(
+            "Only the account holder can connect or disconnect this account.",
+            "Disconnect only personal or city-owned accounts.",
+          );
         }
-        try {
-          const account = owner && id ? { owner, id, ...(holder ? { holder } : {}) } : undefined;
-          await ops.disconnectPlatform(platform, account);
+        return guard("Check platform status via post.accounts and retry post.disconnect.", async () => {
+          await ops.disconnectPlatform(platform, owner && id ? { owner, id, ...(holder ? { holder } : {}) } : undefined);
           return { ok: true, data: { platform, disconnected: true } };
-        } catch (err) {
-          return fail(err, "Check platform status via post.accounts and retry post.disconnect.");
-        }
+        });
       },
-    },
-    setGrant: {
+    }),
+    setGrant: cmd({
       doc: "Share or update delegated publishing permissions for a connected social account.",
       effect: "write",
       args: s.object({
@@ -1180,33 +910,24 @@ export function postCommands(ops: PostCommandOps) {
       },
       async run(args) {
         if (args.owner === "delegated") {
-          return {
-            ok: false,
-            error: {
-              code: "forbidden",
-              field: "owner",
-              retryable: false,
-              messageKey: "Only the account holder can change team sharing.",
-              nextStep: "Update sharing from the account holder identity.",
-            },
-          };
+          return delegatedDenied("Only the account holder can change team sharing.", "Update sharing from the account holder identity.");
         }
-        try {
-          await ops.setAccountGrant(args);
-          return { ok: true, data: { platform: args.platform, account: args.account, shared: args.shared } };
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : "";
-          const code: ActionErrorCode | undefined =
-            msg.includes("coordinator") || msg.includes("holder") || msg.includes("Sign in")
-              ? "forbidden"
-              : msg.includes("DID") || msg.includes("Select")
-                ? "invalid"
-                : undefined;
-          return fail(err, "Verify account ownership, DIDs, and roles, then retry post.setGrant.", code ? { code } : undefined);
-        }
+        return guard(
+          "Verify account ownership, DIDs, and roles, then retry post.setGrant.",
+          async () => {
+            await ops.setAccountGrant(args);
+            return { ok: true, data: { platform: args.platform, account: args.account, shared: args.shared } };
+          },
+          (err) => {
+            const msg = err instanceof Error ? err.message : "";
+            if (msg.includes("coordinator") || msg.includes("holder") || msg.includes("Sign in")) return { code: "forbidden" };
+            if (msg.includes("DID") || msg.includes("Select")) return { code: "invalid" };
+            return undefined;
+          },
+        );
       },
-    },
-    revokeGrant: {
+    }),
+    revokeGrant: cmd({
       doc: "Revoke delegated team publishing access for a connected social account.",
       effect: "write",
       confirm: true,
@@ -1222,44 +943,33 @@ export function postCommands(ops: PostCommandOps) {
       errs: { forbidden: "Only the account holder can change team sharing." },
       async run(args) {
         if (args.owner === "delegated") {
-          return {
-            ok: false,
-            error: {
-              code: "forbidden",
-              field: "owner",
-              retryable: false,
-              messageKey: "Only the account holder can change team sharing.",
-              nextStep: "Revoke sharing from the account holder identity.",
-            },
-          };
+          return delegatedDenied("Only the account holder can change team sharing.", "Revoke sharing from the account holder identity.");
         }
-        try {
-          await ops.revokeAccountGrant(args);
-          return { ok: true, data: { platform: args.platform, id: args.id, revoked: true } };
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : "";
-          const code: ActionErrorCode | undefined =
-            msg.includes("coordinator") || msg.includes("holder") || msg.includes("Sign in") ? "forbidden" : undefined;
-          return fail(err, "Verify account ownership and retry post.revokeGrant.", code ? { code } : undefined);
-        }
+        return guard(
+          "Verify account ownership and retry post.revokeGrant.",
+          async () => {
+            await ops.revokeAccountGrant(args);
+            return { ok: true, data: { platform: args.platform, id: args.id, revoked: true } };
+          },
+          (err) => {
+            const msg = err instanceof Error ? err.message : "";
+            return msg.includes("coordinator") || msg.includes("holder") || msg.includes("Sign in") ? { code: "forbidden" } : undefined;
+          },
+        );
       },
-    },
-    refreshReplies: {
+    }),
+    refreshReplies: cmd({
       doc: "Fetch recent replies from all connected social platform accounts.",
       effect: "write",
       args: s.object({ force: s.optional(s.boolean()) }),
       ret: s.object({ count: s.int() }),
-      async run({ force }) {
-        try {
+      run: ({ force }) =>
+        guard("Check platform connections and retry post.refreshReplies.", async () => {
           await ops.refreshReplies(force !== undefined ? { force } : undefined);
-          const snap = await ops.readStudio();
-          return { ok: true, data: { count: snap.replies.length } };
-        } catch (err) {
-          return fail(err, "Check platform connections and retry post.refreshReplies.");
-        }
-      },
-    },
-    sendReply: {
+          return { ok: true, data: { count: (await ops.readStudio()).replies.length } };
+        }),
+    }),
+    sendReply: cmd({
       doc: "Send a reply to an incoming social post comment by reply UID.",
       effect: "write",
       args: s.object({
@@ -1291,11 +1001,10 @@ export function postCommands(ops: PostCommandOps) {
             },
           };
         }
-        try {
+        return guard("Check platform connection and retry post.sendReply.", async () => {
           const snap = await ops.readStudio();
-          const found = snap.replies.find((r) => r.uid === args.uid);
           const entry: ReplyEntry | undefined =
-            found ??
+            snap.replies.find((r) => r.uid === args.uid) ??
             (args.platform && args.id
               ? {
                   uid: args.uid,
@@ -1325,26 +1034,21 @@ export function postCommands(ops: PostCommandOps) {
           }
           await ops.sendReply(entry, trimmed);
           return { ok: true, data: { uid: entry.uid, sent: true } };
-        } catch (err) {
-          return fail(err, "Check platform connection and retry post.sendReply.");
-        }
+        });
       },
-    },
-    markRepliesSeen: {
+    }),
+    markRepliesSeen: cmd({
       doc: "Mark one or more incoming social replies as read locally.",
       effect: "write",
       args: s.object({ uids: s.array(s.string(256), 500) }),
       ret: s.object({ count: s.int() }),
-      async run({ uids }) {
-        try {
+      run: ({ uids }) =>
+        guard("Check local storage and retry post.markRepliesSeen.", async () => {
           await ops.markRepliesSeen(uids);
           return { ok: true, data: { count: uids.length } };
-        } catch (err) {
-          return fail(err, "Check local storage and retry post.markRepliesSeen.");
-        }
-      },
-    },
-    polish: {
+        }),
+    }),
+    polish: cmd({
       doc: "Polish or continue a post segment using the city AI service.",
       effect: "write",
       args: s.object({
@@ -1369,9 +1073,8 @@ export function postCommands(ops: PostCommandOps) {
             },
           };
         }
-        try {
-          const snap = await ops.readStudio();
-          if (!snap.aiAvailable) {
+        return guard("Verify svc.ai availability and retry post.polish.", async () => {
+          if (!(await ops.readStudio()).aiAvailable) {
             return {
               ok: false,
               error: {
@@ -1382,14 +1085,11 @@ export function postCommands(ops: PostCommandOps) {
               },
             };
           }
-          const out = await ops.polishSegment(text, mode);
-          return { ok: true, data: { text: out } };
-        } catch (err) {
-          return fail(err, "Verify svc.ai availability and retry post.polish.");
-        }
+          return { ok: true, data: { text: await ops.polishSegment(text, mode) } };
+        });
       },
-    },
-    loadTapeQuotes: {
+    }),
+    loadTapeQuotes: cmd({
       doc: "Extract timestamped transcript quotes from an archived audio material item.",
       effect: "read",
       args: s.object({ itemId: s.doc(s.text(200), "Archive material item ID") }),
@@ -1406,33 +1106,25 @@ export function postCommands(ops: PostCommandOps) {
           }),
         ),
       }),
-      async run({ itemId }) {
-        try {
+      run: ({ itemId }) =>
+        guard("Verify material item ID and retry post.loadTapeQuotes.", async () => {
           await ops.readStudio();
-          const quotes = await ops.loadTapeQuotes(itemId);
-          return { ok: true, data: { itemId, quotes } };
-        } catch (err) {
-          return fail(err, "Verify material item ID and retry post.loadTapeQuotes.");
-        }
-      },
-    },
-    updateMaterialPrefs: {
+          return { ok: true, data: { itemId, quotes: await ops.loadTapeQuotes(itemId) } };
+        }),
+    }),
+    updateMaterialPrefs: cmd({
       doc: "Update local archive material attribution preferences.",
       effect: "write",
       args: s.object({ autoCredit: s.optional(s.boolean()) }),
       ret: s.object({ autoCredit: s.boolean() }),
-      async run(args) {
-        try {
+      run: (args) =>
+        guard("Check local storage and retry post.updateMaterialPrefs.", async () => {
           await ops.readStudio();
           await ops.updateMaterialPrefs(args);
-          const snap = await ops.readStudio();
-          return { ok: true, data: { autoCredit: snap.materialPrefs?.autoCredit ?? true } };
-        } catch (err) {
-          return fail(err, "Check local storage and retry post.updateMaterialPrefs.");
-        }
-      },
-    },
-    createFromRefs: {
+          return { ok: true, data: { autoCredit: (await ops.readStudio()).materialPrefs?.autoCredit ?? true } };
+        }),
+    }),
+    createFromRefs: cmd({
       doc: "Create a post draft pre-populated from one or more archive or private material references.",
       effect: "write",
       args: s.object({
@@ -1440,19 +1132,13 @@ export function postCommands(ops: PostCommandOps) {
         eventRef: s.optional(s.string(256)),
       }),
       ret: s.object({ id: s.string(), code: s.string() }),
-      async run({ refs, eventRef }) {
-        try {
+      run: ({ refs, eventRef }) =>
+        guard("Verify material references and retry post.createFromRefs.", async () => {
           await ops.readStudio();
-          const id = await ops.createDraftFromRefs(refs, eventRef);
-          const snap = await ops.readStudio();
-          const codes = recordCodeMap(snap.drafts.map((d) => d.id));
-          return { ok: true, data: { id, code: codes.get(id) ?? shortCodeOfId(id, codes) } };
-        } catch (err) {
-          return fail(err, "Verify material references and retry post.createFromRefs.");
-        }
-      },
-    },
-    createEventDraft: {
+          return { ok: true, data: await created(await ops.createDraftFromRefs(refs, eventRef)) };
+        }),
+    }),
+    createEventDraft: cmd({
       doc: "Create or open a promote or recap post draft for an event.",
       effect: "write",
       args: s.object({
@@ -1463,21 +1149,14 @@ export function postCommands(ops: PostCommandOps) {
       }),
       ret: s.object({ id: s.string(), code: s.string() }),
       errs: { not_found: "This event hasn’t turned on Post." },
-      async run(args) {
-        try {
-          const id = await ops.createEventDraft(args);
-          const snap = await ops.readStudio();
-          const codes = recordCodeMap(snap.drafts.map((d) => d.id));
-          return { ok: true, data: { id, code: codes.get(id) ?? shortCodeOfId(id, codes) } };
-        } catch (err) {
-          return fail(err, "Ensure the event exists on this device and retry post.createEventDraft.", {
-            code: "not_found",
-            field: "event",
-          });
-        }
-      },
-    },
-    splitText: {
+      run: (args) =>
+        guard(
+          "Ensure the event exists on this device and retry post.createEventDraft.",
+          async () => ({ ok: true, data: await created(await ops.createEventDraft(args)) }),
+          () => ({ code: "not_found", field: "event" }),
+        ),
+    }),
+    splitText: cmd({
       doc: "Split a longer note or title/body into social-sized thread segments.",
       effect: "write",
       args: s.object({
@@ -1499,15 +1178,13 @@ export function postCommands(ops: PostCommandOps) {
             },
           };
         }
-        try {
-          const segments = await ops.splitTextToSegments(title, text);
-          return { ok: true, data: { segments } };
-        } catch (err) {
-          return fail(err, "Pass valid text and retry post.splitText.");
-        }
+        return guard("Pass valid text and retry post.splitText.", async () => ({
+          ok: true,
+          data: { segments: await ops.splitTextToSegments(title, text) },
+        }));
       },
-    },
-    loadDeckChapters: {
+    }),
+    loadDeckChapters: cmd({
       doc: "Extract slide-aligned chapters and quotes from an Archive Illustrated Deck material item.",
       effect: "read",
       args: s.object({
@@ -1518,17 +1195,16 @@ export function postCommands(ops: PostCommandOps) {
         itemId: s.string(),
         chapters: s.array(deckChapterSchema),
       }),
-      async run({ itemId, preferredLang }) {
-        try {
+      run: ({ itemId, preferredLang }) =>
+        guard("Verify deck item ID and retry post.loadDeckChapters.", async () => {
           await ops.readStudio();
-          const chapters = ops.loadDeckChapters ? await ops.loadDeckChapters(itemId, preferredLang) : [];
-          return { ok: true, data: { itemId, chapters } };
-        } catch (err) {
-          return fail(err, "Verify deck item ID and retry post.loadDeckChapters.");
-        }
-      },
-    },
-    createFromDeck: {
+          return {
+            ok: true,
+            data: { itemId, chapters: ops.loadDeckChapters ? await ops.loadDeckChapters(itemId, preferredLang) : [] },
+          };
+        }),
+    }),
+    createFromDeck: cmd({
       doc: "Convert an Archive Illustrated Deck into a structured long-form article or thread draft.",
       effect: "write",
       args: s.object({
@@ -1540,65 +1216,42 @@ export function postCommands(ops: PostCommandOps) {
         preferredLang: s.optional(s.string(40)),
       }),
       ret: s.object({ id: s.string(), code: s.string() }),
-      async run(args) {
-        try {
+      run: (args) =>
+        guard("Verify Illustrated Deck material ID and retry post.createFromDeck.", async () => {
           await ops.readStudio();
           const numericSlideTexts: Record<number, string> = {};
           if (args.slideTexts) {
             for (const [k, v] of Object.entries(args.slideTexts)) {
               const page = Number.parseInt(k, 10);
-              if (Number.isFinite(page) && page > 0 && typeof v === "string") {
-                numericSlideTexts[page] = v;
-              }
+              if (Number.isFinite(page) && page > 0 && typeof v === "string") numericSlideTexts[page] = v;
             }
           }
-          if (!ops.createDraftFromDeck) {
-            const id = await ops.createDraftFromRefs([args.itemId]);
-            const snap = await ops.readStudio();
-            const codes = recordCodeMap(snap.drafts.map((d) => d.id));
-            return { ok: true, data: { id, code: codes.get(id) ?? shortCodeOfId(id, codes) } };
-          }
-          const id = await ops.createDraftFromDeck({
-            itemId: args.itemId,
-            format: args.format,
-            ...(args.slides ? { slides: args.slides } : {}),
-            ...(Object.keys(numericSlideTexts).length > 0 ? { slideTexts: numericSlideTexts } : {}),
-            ...(args.targets ? { targets: args.targets } : {}),
-            ...(args.preferredLang ? { preferredLang: args.preferredLang } : {}),
-          });
-          const snap = await ops.readStudio();
-          const codes = recordCodeMap(snap.drafts.map((d) => d.id));
-          return { ok: true, data: { id, code: codes.get(id) ?? shortCodeOfId(id, codes) } };
-        } catch (err) {
-          return fail(err, "Verify Illustrated Deck material ID and retry post.createFromDeck.");
-        }
-      },
-    },
-    stageMedia: {
+          const id = ops.createDraftFromDeck
+            ? await ops.createDraftFromDeck({
+                itemId: args.itemId,
+                format: args.format,
+                ...(args.slides ? { slides: args.slides } : {}),
+                ...(Object.keys(numericSlideTexts).length > 0 ? { slideTexts: numericSlideTexts } : {}),
+                ...(args.targets ? { targets: args.targets } : {}),
+                ...(args.preferredLang ? { preferredLang: args.preferredLang } : {}),
+              })
+            : await ops.createDraftFromRefs([args.itemId]);
+          return { ok: true, data: await created(id) };
+        }),
+    }),
+    stageMedia: cmd({
       doc: "Stage all images in a draft onto the city social media endpoint for rich-HTML clipboard paste.",
       effect: "write",
-      args: s.object({
-        id: s.doc(s.text(128), "Draft short code or ID"),
-      }),
-      ret: s.object({
-        id: s.string(),
-        urls: s.record(s.string()),
-      }),
+      args: s.object({ id: s.doc(s.text(128), "Draft short code or ID") }),
+      ret: s.object({ id: s.string(), urls: s.record(s.string()) }),
       errs: { not_found: "Couldn’t find this draft." },
-      async run({ id }) {
-        try {
-          const snap = await ops.readStudio();
-          const codes = recordCodeMap(snap.drafts.map((d) => d.id));
-          const draft = resolveDraft(id, snap.drafts, codes);
-          if (!draft) return notFoundDraft();
-          const urls = ops.stageDraftMedia ? await ops.stageDraftMedia(draft.id) : {};
-          return { ok: true, data: { id: draft.id, urls } };
-        } catch (err) {
-          return fail(err, "Run post.list to verify draft ID, then retry post.stageMedia.");
-        }
-      },
-    },
-    recordManualPublish: {
+      run: ({ id }) =>
+        withDraft(id, "Run post.list to verify draft ID, then retry post.stageMedia.", async (draft) => ({
+          ok: true,
+          data: { id: draft.id, urls: ops.stageDraftMedia ? await ops.stageDraftMedia(draft.id) : {} },
+        })),
+    }),
+    recordManualPublish: cmd({
       doc: "Record a signed post/note receipt after pasting an article or post directly on an external platform.",
       effect: "write",
       args: s.object({
@@ -1610,42 +1263,36 @@ export function postCommands(ops: PostCommandOps) {
       }),
       ret: s.object({ key: s.string() }),
       errs: { not_found: "Couldn’t find this draft." },
-      async run(args) {
-        try {
-          const snap = await ops.readStudio();
-          const codes = recordCodeMap(snap.drafts.map((d) => d.id));
-          const draft = resolveDraft(args.id, snap.drafts, codes);
-          if (!draft) return notFoundDraft();
-          const key = ops.recordManualPublish
-            ? await ops.recordManualPublish({
-                draftId: draft.id,
-                platform: args.platform,
-                url: args.url,
-                ...(args.handle ? { handle: args.handle } : {}),
-                ...(args.owner ? { owner: args.owner } : {}),
-              })
-            : draft.id;
-          return { ok: true, data: { key } };
-        } catch (err) {
-          return fail(err, "Verify draft ID and URL, then retry post.recordManualPublish.");
-        }
-      },
-    },
-    readFile: {
+      run: (args) =>
+        withDraft(args.id, "Verify draft ID and URL, then retry post.recordManualPublish.", async (draft) => ({
+          ok: true,
+          data: {
+            key: ops.recordManualPublish
+              ? await ops.recordManualPublish({
+                  draftId: draft.id,
+                  platform: args.platform,
+                  url: args.url,
+                  ...(args.handle ? { handle: args.handle } : {}),
+                  ...(args.owner ? { owner: args.owner } : {}),
+                })
+              : draft.id,
+          },
+        })),
+    }),
+    readFile: cmd({
       doc: "Read raw bytes of an archive or local file blob by CID.",
       effect: "read",
       args: s.object({ cid: s.doc(s.text(200), "Blob CID") }),
       ret: s.object({ cid: s.string(), bytes: s.optional(s.bytes(64 * 1024 * 1024)) }),
-      async run({ cid }) {
-        try {
+      run: ({ cid }) =>
+        guard("Verify blob CID and retry post.readFile.", async () => {
           const bytes = ops.readMaterialFile ? await ops.readMaterialFile(cid) : undefined;
-          return { ok: true, data: { cid, ...(bytes ? { bytes } : {}) } };
-        } catch (err) {
-          return fail(err, "Verify blob CID and retry post.readFile.");
-        }
-      },
-    },
-  });
+          const data: { readonly cid: string; readonly bytes?: Uint8Array } = { cid, ...(bytes ? { bytes } : {}) };
+          return { ok: true, data };
+        }),
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type PostCommands = ReturnType<typeof postCommands>;

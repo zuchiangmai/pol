@@ -1,8 +1,6 @@
-import { cell, notYet, unwrapOutcome } from "@pol/app-kit";
-import { shortName } from "@pol/contract/names";
-import type { NameService } from "@pol/names";
+import { type Cell, cell, derive, notYet } from "@pol/app-kit";
 import { lens } from "@pol/qr";
-import { bindCommands, sayError } from "@pol/ui/helpers";
+import { bindUnwrappedCommands, namesCell, sayError } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { EmbassyPlaces, SocialPlatform } from "../model.ts";
 import { squareLogo } from "./lib/image.ts";
@@ -103,41 +101,31 @@ async function unsupported(what: string): Promise<never> {
   throw sayError("embassy", notYet(`pol has no ${what} yet`));
 }
 
+async function trackBusy(busy: Cell<ReadonlySet<string>>, id: string, fn: () => Promise<unknown>): Promise<void> {
+  busy.set(new Set([...busy.getSnapshot(), id]));
+  try {
+    await fn();
+  } finally {
+    busy.set(new Set([...busy.getSnapshot()].filter((k) => k !== id)));
+  }
+}
+
 export function apply(ctx: Context): void {
   const model = ctx["model.embassy"];
-  const cmds = bindCommands(model.commands, "embassy");
-  const nameService = (): NameService | undefined => ctx.get("names", false) as NameService | undefined;
-
-  const namesNow = (): Names => {
-    const handles = model.sources.embassy.getSnapshot().handles ?? {};
+  const cmds = bindUnwrappedCommands(model.commands, "embassy");
+  const names = derive([namesCell(ctx), model.sources.embassy], (base, emb): Names => {
+    const handles = emb.handles ?? {};
     const byHandle = new Map<string, string>();
     for (const [did, handle] of Object.entries(handles)) {
       const clean = handle.trim().replace(/^@+/, "").toLowerCase();
       if (clean !== "") byHandle.set(clean, did);
     }
     return {
-      of: (did) => nameService()?.of(did) ?? shortName(did),
-      handle(did) {
-        if (did === "") return undefined;
-        return nameService()?.handle(did) ?? handles[did];
-      },
-      didOfHandle(handle) {
-        const clean = handle.trim().replace(/^@+/, "").toLowerCase();
-        return nameService()?.didOfHandle(handle) ?? byHandle.get(clean);
-      },
+      of: (did) => base.of(did),
+      handle: (did) => (did === "" ? undefined : (base.handle(did) ?? handles[did])),
+      didOfHandle: (handle) => base.didOfHandle(handle) ?? byHandle.get(handle.trim().replace(/^@+/, "").toLowerCase()),
     };
-  };
-  const names = cell<Names>(namesNow());
-  let lastHandles = model.sources.embassy.getSnapshot().handles;
-  const stopEmbassy = model.sources.embassy.subscribe(() => {
-    const nextHandles = model.sources.embassy.getSnapshot().handles;
-    if (nextHandles !== lastHandles) {
-      lastHandles = nextHandles;
-      names.set(namesNow());
-    }
   });
-  ctx.effect(() => stopEmbassy, "embassy.handles");
-  ctx.on("names/changed", () => names.set(namesNow()));
 
   const probing = cell<ReadonlySet<string>>(new Set());
   const switching = cell<ReadonlySet<string>>(new Set());
@@ -153,85 +141,34 @@ export function apply(ctx: Context): void {
 
   const face: EmbassyFace = {
     hooks: { embassy: model.sources.embassy, names, probing, switching, socialReturn, quota: model.sources.quota },
-    invite: () => unwrapOutcome(cmds.invite()),
-    codeOf: async (inv) => (await unwrapOutcome(cmds.inviteCode({ id: inv.id }))).code,
-    revoke: async (inv) => {
-      await unwrapOutcome(cmds.revokeInvite({ id: inv.id }));
-    },
-    admit: async (join) => {
-      await unwrapOutcome(cmds.admit({ who: join.by }));
-    },
-    appoint: async (who, kind, on) => {
-      await unwrapOutcome(cmds.appoint({ who, kind, on }));
-    },
-    vote: async (who, on, why) => {
-      await unwrapOutcome(cmds.vote({ who, on, ...(why !== undefined ? { why } : {}) }));
-    },
-    remove: async (who) => {
-      await unwrapOutcome(cmds.remove({ who }));
-    },
-    resign: async (kind) => {
-      await unwrapOutcome(cmds.resign({ kind }));
-    },
-    edit: async (field, value) => {
-      await unwrapOutcome(cmds.setSite({ [field]: value }));
-    },
-    setAdmit: async (mode) => {
-      await unwrapOutcome(cmds.setSite({ admit: mode }));
-    },
-    logo: async (src) => {
-      await unwrapOutcome(cmds.setSite({ logo: src }));
-    },
-    setOpen: async (on) => {
-      await unwrapOutcome(cmds.setSite({ open: on }));
-    },
-    setClosed: async (on) => {
-      await unwrapOutcome(cmds.setSite({ closed: on }));
-    },
-    setKey: async (kind, value) => {
-      await unwrapOutcome(cmds.setKey({ kind, value }));
-    },
-    setAppKeys: async (platform, values) => {
-      await unwrapOutcome(cmds.setAppKeys({ platform, values }));
-    },
-    setProviderCredentials: async (provider, values) => {
-      await unwrapOutcome(cmds.setProviderCredentials({ provider, values }));
-    },
-    probeProvider: async (provider) => {
-      probing.set(new Set([...probing.getSnapshot(), provider]));
-      try {
-        await unwrapOutcome(cmds.probeProvider({ provider }));
-      } finally {
-        probing.set(new Set([...probing.getSnapshot()].filter((k) => k !== provider)));
-      }
-    },
-    setRoutes: async (input) => {
-      await unwrapOutcome(cmds.setRoutes(input));
-    },
-    saveCustomProvider: async (input) => {
-      await unwrapOutcome(cmds.saveCustomProvider(input));
-    },
-    removeCustomProvider: async (id) => {
-      await unwrapOutcome(cmds.removeCustomProvider({ id }));
-    },
-    refreshSocialAccounts: async () => {
-      await unwrapOutcome(cmds.refreshSocial());
-    },
-    startSocialAuth: (platform) => unwrapOutcome(cmds.startSocialAuth({ platform, returnTo: globalThis.location?.pathname || "/embassy" })),
-    createSocialConnectLink: (platform) => unwrapOutcome(cmds.createSocialConnectLink({ platform, origin: publicOrigin() })),
-    connectSocialAccount: async (platform, input) => {
-      await unwrapOutcome(cmds.connectSocial({ platform, ...input }));
-    },
-    disconnectSocialAccount: async (platform, account) => {
-      await unwrapOutcome(cmds.disconnectSocial({ platform, account }));
-    },
-    setSocialGrant: async (input) => {
-      await unwrapOutcome(cmds.setSocialGrant(input));
-    },
-    saveSocialEntity: async (input) => (await unwrapOutcome(cmds.saveSocialEntity(input))).key,
-    removeSocialEntity: async (key) => {
-      await unwrapOutcome(cmds.removeSocialEntity({ key }));
-    },
+    invite: () => cmds.invite(),
+    codeOf: async (inv) => (await cmds.inviteCode({ id: inv.id })).code,
+    revoke: async (inv) => void (await cmds.revokeInvite({ id: inv.id })),
+    admit: async (join) => void (await cmds.admit({ who: join.by })),
+    appoint: async (who, kind, on) => void (await cmds.appoint({ who, kind, on })),
+    vote: async (who, on, why) => void (await cmds.vote({ who, on, ...(why !== undefined ? { why } : {}) })),
+    remove: async (who) => void (await cmds.remove({ who })),
+    resign: async (kind) => void (await cmds.resign({ kind })),
+    edit: async (field, value) => void (await cmds.setSite({ [field]: value })),
+    setAdmit: async (mode) => void (await cmds.setSite({ admit: mode })),
+    logo: async (src) => void (await cmds.setSite({ logo: src })),
+    setOpen: async (on) => void (await cmds.setSite({ open: on })),
+    setClosed: async (on) => void (await cmds.setSite({ closed: on })),
+    setKey: async (kind, value) => void (await cmds.setKey({ kind, value })),
+    setAppKeys: async (platform, values) => void (await cmds.setAppKeys({ platform, values })),
+    setProviderCredentials: async (provider, values) => void (await cmds.setProviderCredentials({ provider, values })),
+    probeProvider: (provider) => trackBusy(probing, provider, () => cmds.probeProvider({ provider })),
+    setRoutes: async (input) => void (await cmds.setRoutes(input)),
+    saveCustomProvider: async (input) => void (await cmds.saveCustomProvider(input)),
+    removeCustomProvider: async (id) => void (await cmds.removeCustomProvider({ id })),
+    refreshSocialAccounts: async () => void (await cmds.refreshSocial()),
+    startSocialAuth: (platform) => cmds.startSocialAuth({ platform, returnTo: globalThis.location?.pathname || "/embassy" }),
+    createSocialConnectLink: (platform) => cmds.createSocialConnectLink({ platform, origin: publicOrigin() }),
+    connectSocialAccount: async (platform, input) => void (await cmds.connectSocial({ platform, ...input })),
+    disconnectSocialAccount: async (platform, account) => void (await cmds.disconnectSocial({ platform, account })),
+    setSocialGrant: async (input) => void (await cmds.setSocialGrant(input)),
+    saveSocialEntity: async (input) => (await cmds.saveSocialEntity(input)).key,
+    removeSocialEntity: async (key) => void (await cmds.removeSocialEntity({ key })),
     clearSocialReturn,
     openExternal: (url) => globalThis.location.assign(url),
     decline: () => unsupported("record for declining a join (specs/city.md): a join waits until it is admitted"),
@@ -239,49 +176,22 @@ export function apply(ctx: Context): void {
     rename: () => unsupported("record for a coordinator to name a resident"),
     rekey: () => unsupported("record for moving a resident to a new identity"),
     visa: () => unsupported("visa code: residency is on the city's chain, read by anyone who holds it"),
-    readQuota: async () => {
-      await unwrapOutcome(cmds.quota({ refresh: true }));
-    },
-    readQuotaPerson: async (did) => {
-      await unwrapOutcome(cmds.quotaPerson({ who: did }));
-    },
-    setQuotaLimit: async (meter, perPerson, perCity) => {
-      await unwrapOutcome(
-        cmds.setQuota({
-          meter,
-          ...(perPerson !== undefined ? { perPerson } : {}),
-          ...(perCity !== undefined ? { perCity } : {}),
-        }),
-      );
-    },
-    resetQuota: async (did) => {
-      await unwrapOutcome(cmds.resetQuota({ who: did }));
-    },
-    grantQuota: async (input) => {
-      await unwrapOutcome(cmds.grantQuota({ who: input.to, meter: input.meter, amount: input.amount, until: input.until }));
-    },
-    revokeQuota: async (grant) => {
-      await unwrapOutcome(cmds.revokeQuota({ id: grant.id, type: grant.type, key: grant.key, to: grant.to, by: grant.by }));
-    },
-    revokeGarden: async (did, reason) => {
-      await unwrapOutcome(cmds.revokeGarden({ who: did, ...(reason !== undefined ? { reason } : {}) }));
-    },
-    async setService(id, on) {
-      switching.set(new Set([...switching.getSnapshot(), id]));
-      try {
-        await unwrapOutcome(cmds.setService({ id, on }));
-      } finally {
-        switching.set(new Set([...switching.getSnapshot()].filter((k) => k !== id)));
-      }
-    },
-    async probeKey(kind) {
-      probing.set(new Set([...probing.getSnapshot(), kind]));
-      try {
-        await unwrapOutcome(cmds.probeKey({ kind }));
-      } finally {
-        probing.set(new Set([...probing.getSnapshot()].filter((k) => k !== kind)));
-      }
-    },
+    readQuota: async () => void (await cmds.quota({ refresh: true })),
+    readQuotaPerson: async (did) => void (await cmds.quotaPerson({ who: did })),
+    setQuotaLimit: async (meter, perPerson, perCity) =>
+      void (await cmds.setQuota({
+        meter,
+        ...(perPerson !== undefined ? { perPerson } : {}),
+        ...(perCity !== undefined ? { perCity } : {}),
+      })),
+    resetQuota: async (did) => void (await cmds.resetQuota({ who: did })),
+    grantQuota: async (input) =>
+      void (await cmds.grantQuota({ who: input.to, meter: input.meter, amount: input.amount, until: input.until })),
+    revokeQuota: async (grant) =>
+      void (await cmds.revokeQuota({ id: grant.id, type: grant.type, key: grant.key, to: grant.to, by: grant.by })),
+    revokeGarden: async (did, reason) => void (await cmds.revokeGarden({ who: did, ...(reason !== undefined ? { reason } : {}) })),
+    setService: (id, on) => trackBusy(switching, id, () => cmds.setService({ id, on })),
+    probeKey: (kind) => trackBusy(probing, kind, () => cmds.probeKey({ kind })),
     shrink: (file: File): Promise<string> => squareLogo(file),
     origin: publicOrigin,
     host: shownHost,

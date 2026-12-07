@@ -1,21 +1,17 @@
-import { type ActionErrorCode, type ActionOutcome, actionErrorOf, defineCommands, s } from "@pol/app-kit";
+import {
+  type ActionError,
+  type ActionErrorCode,
+  type ActionOutcome,
+  actionErrorOf,
+  type CommandConfirm,
+  type CommandEffect,
+  type CommandEnv,
+  defineCommands,
+  type NextStepResolver,
+  type Schema,
+  s,
+} from "@pol/app-kit";
 import type { R2BucketConfig, R2ConfigInput, R2PushInput, R2PushOutput } from "./model.ts";
-
-interface R2StatusOutput {
-  readonly configured: boolean;
-  readonly endpoint: string;
-  readonly region: string;
-  readonly bucket: string;
-  readonly publicBaseUrl: string;
-  readonly feedUrl: string;
-  readonly encryptVault: boolean;
-  readonly hasAccessKey: boolean;
-  readonly hasSecretKey: boolean;
-  readonly vaultKeyFingerprint: string;
-  readonly lastSyncedAt?: number;
-  readonly podcastConnected: boolean;
-  readonly draftCount: number;
-}
 
 interface PodcastR2CommandOps {
   readConfig(): Promise<R2BucketConfig>;
@@ -24,41 +20,6 @@ interface PodcastR2CommandOps {
   markSynced(): Promise<number>;
   rotateVaultKey(): Promise<string>;
   push(input: R2PushInput, signal?: AbortSignal): Promise<R2PushOutput>;
-}
-
-interface PodcastR2CommandArgs {
-  readonly status: Readonly<Record<string, never>>;
-  readonly configure: {
-    readonly endpoint: string;
-    readonly region?: string;
-    readonly bucket?: string;
-    readonly accessKeyId: string;
-    readonly secretAccessKey: string;
-    readonly publicBaseUrl: string;
-    readonly encryptVault?: boolean;
-  };
-  readonly rotateVaultKey: Readonly<Record<string, never>>;
-  readonly markSynced: Readonly<Record<string, never>>;
-  readonly push: {
-    readonly draftId?: string;
-    readonly title?: string;
-    readonly episodeNumber?: number;
-    readonly audioBytes?: Uint8Array;
-    readonly audioMime?: string;
-    readonly durationSec?: number;
-    readonly feedXml?: string;
-    readonly chaptersJson?: string;
-    readonly transcriptVtt?: string;
-    readonly dryRun?: boolean;
-  };
-}
-
-interface PodcastR2CommandRet {
-  readonly status: R2StatusOutput;
-  readonly configure: R2StatusOutput;
-  readonly rotateVaultKey: { readonly vaultKeyHex: string; readonly fingerprint: string };
-  readonly markSynced: { readonly lastSyncedAt: number };
-  readonly push: R2PushOutput;
 }
 
 const statusSchema = s.object({
@@ -81,7 +42,7 @@ function fingerprintOf(hex: string): string {
   return hex.length >= 20 ? `${hex.slice(0, 12)}…${hex.slice(-8)}` : hex;
 }
 
-function summarizeStatus(cfg: R2BucketConfig, pod: { readonly connected: boolean; readonly draftCount: number }): R2StatusOutput {
+function summarizeStatus(cfg: R2BucketConfig, pod: { readonly connected: boolean; readonly draftCount: number }) {
   const configured = Boolean(cfg.endpoint && cfg.bucket && cfg.accessKeyId && cfg.secretAccessKey && cfg.publicBaseUrl);
   const feedUrl = cfg.publicBaseUrl ? `${cfg.publicBaseUrl.replace(/\/+$/, "")}/feed.xml` : "";
   return {
@@ -101,40 +62,45 @@ function summarizeStatus(cfg: R2BucketConfig, pod: { readonly connected: boolean
   };
 }
 
-function fail(
-  err: unknown,
-  nextStep: string,
-  overrides?: { readonly code?: ActionErrorCode; readonly field?: string },
-): ActionOutcome<never> {
-  const base = actionErrorOf(err);
-  return {
-    ok: false,
-    error: {
-      ...base,
-      ...(overrides?.code !== undefined ? { code: overrides.code } : {}),
-      ...(overrides?.field !== undefined ? { field: overrides.field } : {}),
-      nextStep: base.nextStep ?? nextStep,
-    },
-  };
+type ErrOutcome = Readonly<{ readonly ok: false; readonly error: ActionError }>;
+
+function cmd<A = Record<never, never>, R = never>(spec: {
+  readonly doc: string;
+  readonly effect: CommandEffect;
+  readonly args?: Schema<A>;
+  readonly ret?: Schema<unknown>;
+  readonly errs?: Readonly<Record<string, string>>;
+  readonly confirm?: CommandConfirm<NoInfer<A>>;
+  readonly nextStep?: NextStepResolver;
+  readonly run: (args: NoInfer<A>, env?: CommandEnv) => Promise<ActionOutcome<R>>;
+}) {
+  return spec;
 }
 
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> }
+    ? [A] extends [never]
+      ? Record<never, never>
+      : A
+    : Record<never, never>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
+
 export function podcastR2Commands(ops: PodcastR2CommandOps) {
-  return defineCommands<PodcastR2CommandArgs, PodcastR2CommandRet>({
-    status: {
+  const defs = {
+    status: cmd({
       doc: "Read local S3 or Cloudflare R2 hosting configuration and podcast draft readiness.",
       effect: "read",
-      args: s.object({}),
       ret: statusSchema,
+      nextStep: "Check local device storage and retry podcast-r2.status.",
       async run(_args, env) {
-        try {
-          const [cfg, pod] = await Promise.all([ops.readConfig(), ops.podcastSummary(env?.signal)]);
-          return { ok: true, data: summarizeStatus(cfg, pod) };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry podcast-r2.status.");
-        }
+        const [cfg, pod] = await Promise.all([ops.readConfig(), ops.podcastSummary(env?.signal)]);
+        return { ok: true, data: summarizeStatus(cfg, pod) };
       },
-    },
-    configure: {
+    }),
+    configure: cmd({
       doc: "Save S3 or Cloudflare R2 endpoint, bucket credentials, public URL, and vault encryption setting.",
       effect: "write",
       args: s.object({
@@ -150,6 +116,7 @@ export function podcastR2Commands(ops: PodcastR2CommandOps) {
       errs: {
         invalid: "Enter an endpoint URL that starts with https://.",
       },
+      nextStep: "Check R2 endpoint and credential fields, then retry podcast-r2.configure.",
       async run(args, env) {
         const endpoint = args.endpoint.trim().replace(/\/+$/, "");
         const publicBaseUrl = args.publicBaseUrl.trim().replace(/\/+$/, "");
@@ -190,43 +157,34 @@ export function podcastR2Commands(ops: PodcastR2CommandOps) {
           });
           return { ok: true, data: summarizeStatus(saved, await ops.podcastSummary(env?.signal, false)) };
         } catch (err) {
-          return fail(err, "Check R2 endpoint and credential fields, then retry podcast-r2.configure.", { code: "invalid" });
+          return { ok: false, error: { ...actionErrorOf(err), code: "invalid" } };
         }
       },
-    },
-    rotateVaultKey: {
+    }),
+    rotateVaultKey: cmd({
       doc: "Replace the 256-bit AES-GCM vault encryption key used for raw track backups.",
       effect: "write",
       confirm: true,
-      args: s.object({}),
       ret: s.object({
         vaultKeyHex: s.string(),
         fingerprint: s.string(),
       }),
+      nextStep: "Check local device storage and retry podcast-r2.rotateVaultKey.",
       async run() {
-        try {
-          const vaultKeyHex = await ops.rotateVaultKey();
-          return { ok: true, data: { vaultKeyHex, fingerprint: fingerprintOf(vaultKeyHex) } };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry podcast-r2.rotateVaultKey.");
-        }
+        const vaultKeyHex = await ops.rotateVaultKey();
+        return { ok: true, data: { vaultKeyHex, fingerprint: fingerprintOf(vaultKeyHex) } };
       },
-    },
-    markSynced: {
+    }),
+    markSynced: cmd({
       doc: "Record the current device clock timestamp as the latest R2 feed sync time.",
       effect: "write",
-      args: s.object({}),
       ret: s.object({ lastSyncedAt: s.int() }),
+      nextStep: "Check local device storage and retry podcast-r2.markSynced.",
       async run() {
-        try {
-          const lastSyncedAt = await ops.markSynced();
-          return { ok: true, data: { lastSyncedAt } };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry podcast-r2.markSynced.");
-        }
+        return { ok: true, data: { lastSyncedAt: await ops.markSynced() } };
       },
-    },
-    push: {
+    }),
+    push: cmd({
       doc: "Compile, sign, optionally encrypt multitrack stems, and upload a podcast episode and RSS feed to S3 or Cloudflare R2.",
       effect: "write",
       args: s.object({
@@ -255,32 +213,32 @@ export function podcastR2Commands(ops: PodcastR2CommandOps) {
       },
       async run(args, env) {
         try {
-          const result = await ops.push(args, env?.signal);
-          return { ok: true, data: result };
+          return { ok: true, data: await ops.push(args, env?.signal) };
         } catch (err) {
+          const base = actionErrorOf(err);
           const msg = err instanceof Error ? err.message : "";
           const word = typeof err === "object" && err !== null && "word" in err ? String(err.word) : "";
-          const code: ActionErrorCode | undefined =
+          const code: ActionErrorCode =
             word === "none"
               ? "unavailable"
               : msg.includes("Choose or create an episode")
                 ? "not_found"
                 : msg.includes("Fill in all R2") || msg.includes("Couldn’t create the feed")
                   ? "invalid"
-                  : undefined;
-          return fail(
-            err,
-            code === "not_found"
+                  : base.code;
+          const nextStep =
+            base.nextStep ??
+            (code === "not_found"
               ? "Run podcast.list to inspect draft IDs, or pass --audio-bytes."
               : code === "invalid"
                 ? "Run podcast-r2.configure and ensure episode audio is exported before pushing."
-                : "Pass --dry-run to sign locally, or run with an HTTP transport attached.",
-            code ? { code } : undefined,
-          );
+                : "Pass --dry-run to sign locally, or run with an HTTP transport attached.");
+          return { ok: false, error: { ...base, code, nextStep } };
         }
       },
-    },
-  });
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type PodcastR2Commands = ReturnType<typeof podcastR2Commands>;

@@ -232,7 +232,13 @@ export function useSort(ids: readonly string[], move: ((id: string, before: stri
     return () => w.removeEventListener("touchmove", hold);
   });
 
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(frame.current);
+      clearTimeout(wait.current?.timer);
+    },
+    [],
+  );
 
   const bind: Sort["bind"] = {
     ref: (el) => {

@@ -4,10 +4,13 @@ import {
   type ActionOutcome,
   actionErrorOf,
   CAPABILITY_IDS,
-  type CapabilityId,
+  type CommandConfirm,
+  type CommandEffect,
+  type CommandEnv,
   defineCommands,
   FORM_FIELD_KINDS,
   FORM_SCOPES,
+  type NextStepResolver,
   recordSlug,
   resolvePersonSlug,
   resolveRecordSlug,
@@ -15,10 +18,9 @@ import {
   s,
   shortCodeOfId,
 } from "@pol/app-kit";
-import { exportGuestsData, type GuestExportRow } from "./guests.ts";
+import { exportGuestsData } from "./guests.ts";
 import { eventsIn, hostFaces, isHost, isOver, ofCity, phaseOf, seasonsOf } from "./helpers.ts";
 import type {
-  AttendanceView,
   BatchGuestsOutcome,
   BatchPersonResult,
   CheckinMode,
@@ -27,90 +29,10 @@ import type {
   Ev,
   EventsSnap,
   EvFields,
-  PublicEventView,
   Scope,
   SubmitEventFormOptions,
 } from "./model.ts";
 import { attendanceCounts, attendanceOf, eventKeyOf, publicEventOf, spaceStatusOf } from "./select.ts";
-
-interface EventSummaryItem {
-  readonly id: string;
-  readonly code: string;
-  readonly slug: string;
-  readonly title: string;
-  readonly start: number;
-  readonly end: number | null;
-  readonly tz: string;
-  readonly place: string;
-  readonly scope: Scope;
-  readonly state: string;
-  readonly phase: string;
-  readonly review: string;
-  readonly hosts: readonly string[];
-  readonly tags: readonly string[];
-  readonly going: number;
-  readonly cap: number | null;
-  readonly approve: boolean;
-  readonly checkin: CheckinMode;
-  readonly kind?: "season";
-  readonly season?: string;
-  readonly space?: string;
-  readonly pending: boolean;
-}
-
-interface EventsListOutput {
-  readonly total: number;
-  readonly items: readonly EventSummaryItem[];
-}
-
-interface EventShowOutput {
-  readonly id: string;
-  readonly code: string;
-  readonly slug: string;
-  readonly view: PublicEventView;
-  readonly hostFaces: readonly ({ readonly who: string } | { readonly name: string; readonly image: string; readonly url: string })[];
-  readonly space?: { readonly id: string; readonly name: string; readonly state: string };
-  readonly counts?: {
-    readonly approved: number;
-    readonly checked: number;
-    readonly walkIn: number;
-    readonly pending: number;
-    readonly rejected: number;
-    readonly rate: number | null;
-  };
-}
-
-interface EventSeasonsOutput {
-  readonly total: number;
-  readonly seasons: readonly {
-    readonly id: string;
-    readonly code: string;
-    readonly slug: string;
-    readonly title: string;
-    readonly start: number;
-    readonly end: number | null;
-    readonly tz: string;
-    readonly eventCount: number;
-    readonly events?: readonly EventSummaryItem[];
-  }[];
-}
-
-interface EventSpacesOutput {
-  readonly spaces: readonly {
-    readonly id: string;
-    readonly name: string;
-    readonly rule: string;
-    readonly holds: number;
-  }[];
-}
-
-interface ExportGuestsCommandOutput {
-  readonly eventId: string;
-  readonly code: string;
-  readonly filename: string;
-  readonly csv: string;
-  readonly guests: readonly GuestExportRow[];
-}
 
 interface EventsStateRead {
   readonly snap: EventsSnap;
@@ -124,8 +46,8 @@ interface EventsCommandOps {
   handles(): Promise<ReadonlyMap<string, string>>;
   setPref(key: string, value: string): Promise<void>;
   look(eventId: string): Promise<void>;
-  create(fields: EvFields, capabilities?: readonly CapabilityId[]): Promise<Created>;
-  copy(eventId: string, fields: EvFields, capabilities?: readonly CapabilityId[]): Promise<Created>;
+  create(fields: EvFields, capabilities?: readonly (typeof CAPABILITY_IDS)[number][]): Promise<Created>;
+  copy(eventId: string, fields: EvFields, capabilities?: readonly (typeof CAPABILITY_IDS)[number][]): Promise<Created>;
   edit(eventId: string, patch: EvFields): Promise<void>;
   setState(eventId: string, target: "upcoming" | "live" | "ended" | "cancelled" | "removed"): Promise<void>;
   setHosts(eventId: string, hosts: readonly string[]): Promise<void>;
@@ -162,7 +84,7 @@ interface EventsCommandOps {
   linkCard(url: string): Promise<{ readonly title: string; readonly image: string; readonly site: string }>;
   places(q: string, lang: string): Promise<readonly { readonly label: string; readonly place: string }[]>;
   importFrom(source: "sola" | "luma", url: string): Promise<readonly string[]>;
-  setCapability(eventId: string, capability: CapabilityId, enabled: boolean): Promise<ActionOutcome>;
+  setCapability(eventId: string, capability: (typeof CAPABILITY_IDS)[number], enabled: boolean): Promise<ActionOutcome>;
   saveRules(
     eventId: string,
     patch: { readonly approve?: boolean; readonly plan?: number | null; readonly checkin?: CheckinMode; readonly live?: boolean },
@@ -194,6 +116,34 @@ const agendaPartSchema = s.object({
   by: s.optional(s.string(256)),
   use: s.optional(s.string(64)),
 });
+
+const eventFieldSchemas = {
+  end: s.optional(s.doc(s.int(), "End timestamp in milliseconds")),
+  tz: s.optional(s.doc(s.string(64), "IANA timezone name")),
+  place: s.optional(s.doc(s.string(160), "Venue or place text")),
+  about: s.optional(s.doc(s.string(4000), "Event description")),
+  link: s.optional(s.doc(s.string(500), "Meeting or website URL")),
+  allDay: s.optional(s.boolean()),
+  live: s.optional(s.boolean()),
+  series: s.optional(s.string(120)),
+  space: s.optional(s.string(200)),
+  hosts: s.optional(s.array(s.string(512), 100)),
+  scope: s.optional(scopeSchema),
+  agenda: s.optional(s.array(agendaPartSchema, 50)),
+  cover: s.optional(s.string(256)),
+  tint: s.optional(s.string(32)),
+  motif: s.optional(s.string(32)),
+  crew: s.optional(s.array(s.string(256), 16)),
+  mods: s.optional(s.array(s.string(256), 16)),
+  guests: s.optional(s.array(s.string(256), 200)),
+  plan: s.optional(s.int()),
+  approve: s.optional(s.boolean()),
+  checkin: s.optional(checkinModeSchema),
+  checkinCode: s.optional(s.string(64)),
+  tags: s.optional(s.array(s.string(40), 10)),
+  kind: s.optional(s.oneOf("season", "")),
+  season: s.optional(s.string(256)),
+};
 
 const summarySchema = s.object({
   id: s.string(),
@@ -234,246 +184,6 @@ const batchResultSchema = s.object({
     }),
   ),
 });
-
-interface EventsCommandArgs {
-  readonly list: {
-    readonly from?: number;
-    readonly until?: number;
-    readonly tab?: "city" | "mine" | "all";
-    readonly when?: "upcoming" | "past" | "all";
-    readonly query?: string;
-    readonly tag?: string;
-    readonly season?: string;
-    readonly includeSeasons?: boolean;
-    readonly limit?: number;
-  };
-  readonly show: { readonly event: string };
-  readonly seasons: { readonly includeEvents?: boolean };
-  readonly spaces: Readonly<Record<string, never>>;
-  readonly guests: {
-    readonly event: string;
-    readonly filter?: "all" | "checked" | "going" | "pending" | "walkin";
-    readonly query?: string;
-    readonly limit?: number;
-    readonly cursor?: string;
-  };
-  readonly exportGuests: { readonly event: string };
-  readonly create: {
-    readonly title: string;
-    readonly start: number;
-    readonly end?: number;
-    readonly tz?: string;
-    readonly place?: string;
-    readonly about?: string;
-    readonly link?: string;
-    readonly allDay?: boolean;
-    readonly live?: boolean;
-    readonly series?: string;
-    readonly space?: string;
-    readonly hosts?: readonly string[];
-    readonly scope?: Scope;
-    readonly agenda?: readonly {
-      readonly at: number;
-      readonly title: string;
-      readonly who: string;
-      readonly by?: string;
-      readonly use?: string;
-    }[];
-    readonly cover?: string;
-    readonly tint?: string;
-    readonly motif?: string;
-    readonly crew?: readonly string[];
-    readonly mods?: readonly string[];
-    readonly guests?: readonly string[];
-    readonly plan?: number;
-    readonly approve?: boolean;
-    readonly checkin?: CheckinMode;
-    readonly checkinCode?: string;
-    readonly tags?: readonly string[];
-    readonly kind?: "season" | "";
-    readonly season?: string;
-    readonly capabilities?: readonly CapabilityId[];
-  };
-  readonly copy: {
-    readonly event: string;
-    readonly title?: string;
-    readonly start?: number;
-    readonly end?: number;
-    readonly tz?: string;
-    readonly place?: string;
-    readonly about?: string;
-    readonly link?: string;
-    readonly allDay?: boolean;
-    readonly live?: boolean;
-    readonly series?: string;
-    readonly space?: string;
-    readonly hosts?: readonly string[];
-    readonly scope?: Scope;
-    readonly agenda?: readonly {
-      readonly at: number;
-      readonly title: string;
-      readonly who: string;
-      readonly by?: string;
-      readonly use?: string;
-    }[];
-    readonly cover?: string;
-    readonly tint?: string;
-    readonly motif?: string;
-    readonly crew?: readonly string[];
-    readonly mods?: readonly string[];
-    readonly guests?: readonly string[];
-    readonly plan?: number;
-    readonly approve?: boolean;
-    readonly checkin?: CheckinMode;
-    readonly checkinCode?: string;
-    readonly tags?: readonly string[];
-    readonly kind?: "season" | "";
-    readonly season?: string;
-    readonly capabilities?: readonly CapabilityId[];
-  };
-  readonly update: {
-    readonly event: string;
-    readonly title?: string;
-    readonly start?: number;
-    readonly end?: number;
-    readonly tz?: string;
-    readonly place?: string;
-    readonly about?: string;
-    readonly link?: string;
-    readonly allDay?: boolean;
-    readonly live?: boolean;
-    readonly series?: string;
-    readonly space?: string;
-    readonly hosts?: readonly string[];
-    readonly scope?: Scope;
-    readonly agenda?: readonly {
-      readonly at: number;
-      readonly title: string;
-      readonly who: string;
-      readonly by?: string;
-      readonly use?: string;
-    }[];
-    readonly cover?: string;
-    readonly tint?: string;
-    readonly motif?: string;
-    readonly crew?: readonly string[];
-    readonly mods?: readonly string[];
-    readonly guests?: readonly string[];
-    readonly plan?: number;
-    readonly clearPlan?: boolean;
-    readonly approve?: boolean;
-    readonly checkin?: CheckinMode;
-    readonly checkinCode?: string;
-    readonly tags?: readonly string[];
-    readonly kind?: "season" | "";
-    readonly season?: string;
-  };
-  readonly cancel: { readonly event: string };
-  readonly setState: { readonly event: string; readonly state: "upcoming" | "live" | "ended" | "cancelled" | "removed" };
-  readonly setHosts: { readonly event: string; readonly hosts: readonly string[] };
-  readonly pickSeason: { readonly event: string; readonly season: string };
-  readonly refreshHost: { readonly event: string };
-  readonly join: { readonly event: string };
-  readonly leave: { readonly event: string };
-  readonly decide: {
-    readonly event: string;
-    readonly whos: readonly string[];
-    readonly decision: "approve" | "decline";
-    readonly reason?: string;
-    readonly uncheck?: boolean;
-  };
-  readonly checkin: {
-    readonly event: string;
-    readonly who: string;
-    readonly ticketCode?: string;
-    readonly approve?: boolean;
-    readonly addWalkin?: boolean;
-  };
-  readonly selfCheckin: { readonly event: string; readonly code: string };
-  readonly checkinMany: { readonly event: string; readonly whos: readonly string[] };
-  readonly uncheck: { readonly event: string; readonly who: string };
-  readonly uncheckMany: { readonly event: string; readonly whos: readonly string[] };
-  readonly ticket: { readonly event: string };
-  readonly readTicket: { readonly event: string; readonly code: string };
-  readonly uploadCover: {
-    readonly event?: string;
-    readonly name: string;
-    readonly type: string;
-    readonly bytes: Uint8Array;
-  };
-  readonly covers: { readonly event: string };
-  readonly linkCard: { readonly url: string };
-  readonly places: { readonly query: string; readonly lang?: string };
-  readonly importFrom: { readonly source: "sola" | "luma"; readonly url: string };
-  readonly setCapability: { readonly event: string; readonly capability: CapabilityId; readonly enabled: boolean };
-  readonly saveRules: {
-    readonly event: string;
-    readonly approve?: boolean;
-    readonly plan?: number;
-    readonly clearPlan?: boolean;
-    readonly checkin?: CheckinMode;
-    readonly live?: boolean;
-  };
-  readonly setPref: { readonly key: string; readonly value: string };
-  readonly look: { readonly event: string };
-  readonly keepDraft: { readonly key: string; readonly text: string };
-  readonly draft: { readonly key: string };
-  readonly submitForm: {
-    readonly def: SubmitEventFormOptions["def"];
-    readonly answers: Readonly<Record<string, unknown>>;
-    readonly key?: string;
-    readonly ref?: string;
-  };
-}
-
-interface EventsCommandRet {
-  readonly list: EventsListOutput;
-  readonly show: EventShowOutput;
-  readonly seasons: EventSeasonsOutput;
-  readonly spaces: EventSpacesOutput;
-  readonly guests: AttendanceView;
-  readonly exportGuests: ExportGuestsCommandOutput;
-  readonly create: {
-    readonly id: string;
-    readonly code: string;
-    readonly slug: string;
-    readonly unfinished: readonly ("hosts" | CapabilityId)[];
-  };
-  readonly copy: {
-    readonly id: string;
-    readonly code: string;
-    readonly slug: string;
-    readonly unfinished: readonly ("hosts" | CapabilityId)[];
-  };
-  readonly update: { readonly id: string; readonly code: string; readonly updated: boolean };
-  readonly cancel: { readonly id: string; readonly code: string; readonly state: "cancelled" };
-  readonly setState: { readonly id: string; readonly code: string; readonly state: string };
-  readonly setHosts: { readonly id: string; readonly hosts: readonly string[] };
-  readonly pickSeason: { readonly id: string; readonly season: string };
-  readonly refreshHost: { readonly id: string; readonly isHost: boolean };
-  readonly join: { readonly id: string; readonly joined: boolean };
-  readonly leave: { readonly id: string; readonly left: boolean };
-  readonly decide: BatchGuestsOutcome;
-  readonly checkin: { readonly id: string; readonly who: string; readonly checkedIn: boolean };
-  readonly selfCheckin: { readonly id: string; readonly checkedIn: boolean };
-  readonly checkinMany: BatchGuestsOutcome;
-  readonly uncheck: { readonly id: string; readonly who: string; readonly unchecked: boolean };
-  readonly uncheckMany: BatchGuestsOutcome;
-  readonly ticket: { readonly id: string; readonly code: string };
-  readonly readTicket: { readonly valid: boolean; readonly who: string; readonly why: string; readonly code: string };
-  readonly uploadCover: { readonly cid: string; readonly eventId?: string };
-  readonly covers: { readonly items: readonly CoverChoice[] };
-  readonly linkCard: { readonly title: string; readonly image: string; readonly site: string };
-  readonly places: { readonly items: readonly { readonly label: string; readonly place: string }[] };
-  readonly importFrom: { readonly imported: readonly string[] };
-  readonly setCapability: { readonly id: string; readonly capability: CapabilityId; readonly enabled: boolean };
-  readonly saveRules: { readonly id: string; readonly saved: boolean };
-  readonly setPref: { readonly key: string; readonly value: string };
-  readonly look: { readonly id: string; readonly seen: boolean };
-  readonly keepDraft: { readonly key: string; readonly saved: boolean };
-  readonly draft: { readonly key: string; readonly text: string };
-  readonly submitForm: { readonly id: string; readonly key: string };
-}
 
 function classifyEventsError(
   err: unknown,
@@ -523,7 +233,7 @@ function fail(
   err: unknown,
   nextStep: string,
   overrides?: { readonly code?: ActionErrorCode; readonly field?: string; readonly retryable?: boolean },
-): ActionOutcome<never> {
+): ErrOutcome {
   const base = actionErrorOf(err);
   const rawMessage = err instanceof Error && err.message.trim() !== "" ? err.message : undefined;
   const classified = classifyEventsError(err, base, rawMessage);
@@ -576,7 +286,7 @@ function resolveEventTarget(snap: EventsSnap, codes: ReadonlyMap<string, string>
   return byKey.length === 1 ? byKey[0] : undefined;
 }
 
-function notFoundEvent(field = "event"): ActionOutcome<never> {
+function notFoundEvent(field = "event"): ErrOutcome {
   return {
     ok: false,
     error: {
@@ -589,11 +299,31 @@ function notFoundEvent(field = "event"): ActionOutcome<never> {
   };
 }
 
-function serializeSummary(e: Ev, codes: ReadonlyMap<string, string>, now: number): EventSummaryItem {
-  const code = codes.get(e.id) ?? shortCodeOfId(e.id, codes);
+function personNotFound(): ErrOutcome {
+  return {
+    ok: false,
+    error: {
+      code: "not_found",
+      field: "who",
+      retryable: false,
+      messageKey: "This person isn’t on the list.",
+      nextStep: "Pass a DID (did:...) or claimed @handle listed by events.guests.",
+    },
+  };
+}
+
+function failWithNextStep(out: ErrOutcome, nextStep: string): ErrOutcome {
+  return { ok: false, error: { ...out.error, nextStep: out.error.nextStep ?? nextStep } };
+}
+
+function withNextStep<T>(out: ActionOutcome<T>, nextStep: string): ActionOutcome<T> {
+  return out.ok ? out : failWithNextStep(out, nextStep);
+}
+
+function serializeSummary(e: Ev, codes: ReadonlyMap<string, string>, now: number) {
   return {
     id: e.id,
-    code,
+    code: codes.get(e.id) ?? shortCodeOfId(e.id, codes),
     slug: recordSlug(e.id, e.title, codes),
     title: e.title,
     start: e.start,
@@ -725,45 +455,50 @@ async function runGuestBatch(
   return { items };
 }
 
-function toEvFields(
-  input: {
-    readonly title?: string;
-    readonly start?: number;
-    readonly end?: number;
-    readonly tz?: string;
-    readonly place?: string;
-    readonly about?: string;
-    readonly link?: string;
-    readonly allDay?: boolean;
-    readonly live?: boolean;
-    readonly series?: string;
-    readonly space?: string;
-    readonly hosts?: readonly string[];
-    readonly scope?: Scope;
-    readonly agenda?: EvFields["agenda"];
-    readonly cover?: string;
-    readonly tint?: string;
-    readonly motif?: string;
-    readonly crew?: readonly string[];
-    readonly mods?: readonly string[];
-    readonly guests?: readonly string[];
-    readonly plan?: number;
-    readonly clearPlan?: boolean;
-    readonly approve?: boolean;
-    readonly checkin?: CheckinMode;
-    readonly checkinCode?: string;
-    readonly tags?: readonly string[];
-    readonly kind?: "season" | "";
-    readonly season?: string;
-  },
-  resolved: {
-    readonly hosts?: readonly string[];
-    readonly crew?: readonly string[];
-    readonly mods?: readonly string[];
-    readonly guests?: readonly string[];
-    readonly season?: string;
-  },
-): EvFields {
+type FieldInput = {
+  readonly title?: string;
+  readonly start?: number;
+  readonly end?: number;
+  readonly tz?: string;
+  readonly place?: string;
+  readonly about?: string;
+  readonly link?: string;
+  readonly allDay?: boolean;
+  readonly live?: boolean;
+  readonly series?: string;
+  readonly space?: string;
+  readonly hosts?: readonly string[];
+  readonly scope?: Scope;
+  readonly agenda?: EvFields["agenda"];
+  readonly cover?: string;
+  readonly tint?: string;
+  readonly motif?: string;
+  readonly crew?: readonly string[];
+  readonly mods?: readonly string[];
+  readonly guests?: readonly string[];
+  readonly plan?: number;
+  readonly clearPlan?: boolean;
+  readonly approve?: boolean;
+  readonly checkin?: CheckinMode;
+  readonly checkinCode?: string;
+  readonly tags?: readonly string[];
+  readonly kind?: "season" | "";
+  readonly season?: string;
+};
+
+async function resolveEvFields(
+  input: FieldInput,
+  snap: EventsSnap,
+  codes: ReadonlyMap<string, string>,
+  ops: EventsCommandOps,
+  e?: Ev,
+): Promise<EvFields> {
+  const hosts = await resolveMaybePeople(input.hosts, snap, ops, e);
+  const crew = await resolveMaybePeople(input.crew, snap, ops, e);
+  const mods = await resolveMaybePeople(input.mods, snap, ops, e);
+  const guests = await resolveMaybePeople(input.guests, snap, ops, e);
+  const season =
+    input.season !== undefined && input.season !== "" ? (resolveEventTarget(snap, codes, input.season)?.id ?? input.season) : input.season;
   return {
     ...(input.title !== undefined ? { title: input.title } : {}),
     ...(input.start !== undefined ? { start: input.start } : {}),
@@ -776,28 +511,74 @@ function toEvFields(
     ...(input.live !== undefined ? { live: input.live } : {}),
     ...(input.series !== undefined ? { series: input.series } : {}),
     ...(input.space !== undefined ? { space: input.space } : {}),
-    ...(resolved.hosts !== undefined ? { hosts: resolved.hosts } : {}),
+    ...(hosts !== undefined ? { hosts } : {}),
     ...(input.scope !== undefined ? { scope: input.scope } : {}),
     ...(input.agenda !== undefined ? { agenda: input.agenda } : {}),
     ...(input.cover !== undefined ? { cover: input.cover } : {}),
     ...(input.tint !== undefined ? { tint: input.tint } : {}),
     ...(input.motif !== undefined ? { motif: input.motif } : {}),
-    ...(resolved.crew !== undefined ? { crew: resolved.crew } : {}),
-    ...(resolved.mods !== undefined ? { mods: resolved.mods } : {}),
-    ...(resolved.guests !== undefined ? { guests: resolved.guests } : {}),
+    ...(crew !== undefined ? { crew } : {}),
+    ...(mods !== undefined ? { mods } : {}),
+    ...(guests !== undefined ? { guests } : {}),
     ...(input.clearPlan === true ? { plan: null } : input.plan !== undefined ? { plan: input.plan } : {}),
     ...(input.approve !== undefined ? { approve: input.approve } : {}),
     ...(input.checkin !== undefined ? { checkin: input.checkin } : {}),
     ...(input.checkinCode !== undefined ? { checkinCode: input.checkinCode } : {}),
     ...(input.tags !== undefined ? { tags: input.tags } : {}),
     ...(input.kind !== undefined ? { kind: input.kind } : {}),
-    ...(resolved.season !== undefined ? { season: resolved.season } : {}),
+    ...(season !== undefined ? { season } : {}),
   };
 }
 
+type ErrOutcome = Readonly<{ readonly ok: false; readonly error: ActionError }>;
+
+function cmd<A = Record<never, never>, R = never>(spec: {
+  readonly doc: string;
+  readonly effect: CommandEffect;
+  readonly args?: Schema<A>;
+  readonly ret?: Schema<unknown>;
+  readonly errs?: Readonly<Record<string, string>>;
+  readonly confirm?: CommandConfirm<NoInfer<A>>;
+  readonly nextStep?: NextStepResolver;
+  readonly run: (args: NoInfer<A>, env?: CommandEnv) => Promise<ActionOutcome<R>>;
+}) {
+  return spec;
+}
+
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> }
+    ? [A] extends [never]
+      ? Record<never, never>
+      : A
+    : Record<never, never>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
+
 export function eventsCommands(ops: EventsCommandOps) {
-  return defineCommands<EventsCommandArgs, EventsCommandRet>({
-    list: {
+  const guard = async <T>(nextStep: string, fn: () => Promise<ActionOutcome<T>>): Promise<ActionOutcome<T>> => {
+    try {
+      return await fn();
+    } catch (err) {
+      return fail(err, nextStep);
+    }
+  };
+
+  const withEvent = <T>(
+    event: string,
+    nextStep: string,
+    fn: (e: Ev, state: EventsStateRead) => Promise<ActionOutcome<T>>,
+  ): Promise<ActionOutcome<T>> =>
+    guard(nextStep, async () => {
+      const state = await ops.readState();
+      const e = resolveEventTarget(state.snap, state.codes, event);
+      if (!e) return notFoundEvent();
+      return fn(e, state);
+    });
+
+  const defs = {
+    list: cmd({
       doc: "List city or personal events from local state; uses the indexed range query when from and until are given.",
       effect: "read",
       args: s.object({
@@ -815,8 +596,8 @@ export function eventsCommands(ops: EventsCommandOps) {
         total: s.int(),
         items: s.array(summarySchema),
       }),
-      async run(args): Promise<ActionOutcome<EventsListOutput>> {
-        try {
+      run: (args) =>
+        guard("Check local device storage and retry events.list.", async () => {
           const { snap, now, codes } = await ops.readState();
           const hasRange = args.from !== undefined && args.until !== undefined;
           const simpleRange =
@@ -829,25 +610,14 @@ export function eventsCommands(ops: EventsCommandOps) {
             args.includeSeasons === true;
           if (simpleRange) {
             const ranged = await ops.queryRange(args.from as number, args.until as number, args.limit);
-            return {
-              ok: true,
-              data: {
-                total: ranged.length,
-                items: ranged.map((e) => serializeSummary(e, codes, now)),
-              },
-            };
+            return { ok: true, data: { total: ranged.length, items: ranged.map((e) => serializeSummary(e, codes, now)) } };
           }
           let list: readonly Ev[] = hasRange
             ? await ops.queryRange(args.from as number, args.until as number)
             : [...snap.world.values()].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
-          if (args.includeSeasons !== true) {
-            list = list.filter((e) => e.kind !== "season");
-          }
-          if (args.from !== undefined && args.until === undefined) {
-            list = list.filter((e) => e.start >= (args.from as number));
-          } else if (args.until !== undefined && args.from === undefined) {
-            list = list.filter((e) => e.start < (args.until as number));
-          }
+          if (args.includeSeasons !== true) list = list.filter((e) => e.kind !== "season");
+          if (args.from !== undefined && args.until === undefined) list = list.filter((e) => e.start >= (args.from as number));
+          else if (args.until !== undefined && args.from === undefined) list = list.filter((e) => e.start < (args.until as number));
           if (args.tab === "city" && snap.city) {
             const c = snap.city;
             list = list.filter((e) => ofCity(e, c));
@@ -862,8 +632,7 @@ export function eventsCommands(ops: EventsCommandOps) {
             list = list.filter((e) => e.tags.some((t) => t.toLowerCase() === wantTag));
           }
           if (args.season && args.season.trim() !== "") {
-            const sEv = resolveEventTarget(snap, codes, args.season);
-            const seasonId = sEv?.id ?? args.season.trim();
+            const seasonId = resolveEventTarget(snap, codes, args.season)?.id ?? args.season.trim();
             list = list.filter((e) => e.season === seasonId);
           }
           if (args.query && args.query.trim() !== "") {
@@ -871,22 +640,11 @@ export function eventsCommands(ops: EventsCommandOps) {
             list = list.filter((e) => e.title.toLowerCase().includes(needle) || e.place.toLowerCase().includes(needle));
           }
           const total = list.length;
-          if (args.limit !== undefined) {
-            list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
-          }
-          return {
-            ok: true,
-            data: {
-              total,
-              items: list.map((e) => serializeSummary(e, codes, now)),
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry events.list.");
-        }
-      },
-    },
-    show: {
+          if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
+          return { ok: true, data: { total, items: list.map((e) => serializeSummary(e, codes, now)) } };
+        }),
+    }),
+    show: cmd({
       doc: "Inspect one event by short code, slug, key, or full record ID.",
       effect: "read",
       args: s.object({
@@ -915,20 +673,16 @@ export function eventsCommands(ops: EventsCommandOps) {
         ),
       }),
       errs: { not_found: "Event not found." },
-      async run({ event }): Promise<ActionOutcome<EventShowOutput>> {
-        try {
-          const { snap, now, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, event);
-          if (!e) return notFoundEvent();
+      run: ({ event }) =>
+        withEvent(event, "Run events.list to inspect valid event short codes and IDs.", async (e, { snap, now, codes }) => {
           const view = publicEventOf(snap, eventKeyOf(e), now);
           if (!view) return notFoundEvent();
-          const code = codes.get(e.id) ?? shortCodeOfId(e.id, codes);
           const sp = spaceStatusOf(snap, e.id);
           return {
             ok: true,
             data: {
               id: e.id,
-              code,
+              code: codes.get(e.id) ?? shortCodeOfId(e.id, codes),
               slug: recordSlug(e.id, e.title, codes),
               view,
               hostFaces: hostFaces(e),
@@ -936,12 +690,9 @@ export function eventsCommands(ops: EventsCommandOps) {
               ...(view.access.canManageGuests ? { counts: attendanceCounts(e) } : {}),
             },
           };
-        } catch (err) {
-          return fail(err, "Run events.list to inspect valid event short codes and IDs.");
-        }
-      },
-    },
-    seasons: {
+        }),
+    }),
+    seasons: cmd({
       doc: "List active Seasons in this city from local state, optionally including each Season's events.",
       effect: "read",
       args: s.object({
@@ -963,8 +714,8 @@ export function eventsCommands(ops: EventsCommandOps) {
           }),
         ),
       }),
-      async run(args): Promise<ActionOutcome<EventSeasonsOutput>> {
-        try {
+      run: (args) =>
+        guard("Check local device storage and retry events.seasons.", async () => {
           const { snap, now, codes } = await ops.readState();
           const list = seasonsOf(snap);
           return {
@@ -973,10 +724,9 @@ export function eventsCommands(ops: EventsCommandOps) {
               total: list.length,
               seasons: list.map((season) => {
                 const members = eventsIn(snap, season.id);
-                const code = codes.get(season.id) ?? shortCodeOfId(season.id, codes);
                 return {
                   id: season.id,
-                  code,
+                  code: codes.get(season.id) ?? shortCodeOfId(season.id, codes),
                   slug: recordSlug(season.id, season.title, codes),
                   title: season.title,
                   start: season.start,
@@ -988,12 +738,9 @@ export function eventsCommands(ops: EventsCommandOps) {
               }),
             },
           };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry events.seasons.");
-        }
-      },
-    },
-    spaces: {
+        }),
+    }),
+    spaces: cmd({
       doc: "List city spaces and active space hold counts known locally.",
       effect: "read",
       args: s.object({}),
@@ -1007,8 +754,8 @@ export function eventsCommands(ops: EventsCommandOps) {
           }),
         ),
       }),
-      async run(): Promise<ActionOutcome<EventSpacesOutput>> {
-        try {
+      run: () =>
+        guard("Check local device storage and retry events.spaces.", async () => {
           const { snap } = await ops.readState();
           const holds = snap.city?.spaceHolds ?? [];
           const spaces = (snap.city?.spaces ?? []).map((sp) => ({
@@ -1018,12 +765,9 @@ export function eventsCommands(ops: EventsCommandOps) {
             holds: holds.filter((h) => h.space === sp.id && h.standing !== "no").length,
           }));
           return { ok: true, data: { spaces } };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry events.spaces.");
-        }
-      },
-    },
-    guests: {
+        }),
+    }),
+    guests: cmd({
       doc: "List guest attendance counts and guest rows for an event (hosts only).",
       effect: "read",
       args: s.object({
@@ -1055,11 +799,8 @@ export function eventsCommands(ops: EventsCommandOps) {
           nextCursor: s.optional(s.string()),
         }),
       }),
-      async run(args): Promise<ActionOutcome<AttendanceView>> {
-        try {
-          const { snap, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, args.event);
-          if (!e) return notFoundEvent();
+      run: (args) =>
+        withEvent(args.event, "Verify host permissions and event ID via events.list, then retry.", async (e, { snap }) => {
           const handles = await ops.handles();
           const out = attendanceOf(
             snap,
@@ -1078,22 +819,10 @@ export function eventsCommands(ops: EventsCommandOps) {
             },
             (who) => handles.get(who) ?? who,
           );
-          if (!out.ok) {
-            return {
-              ok: false,
-              error: {
-                ...out.error,
-                nextStep: out.error.nextStep ?? "Verify host permissions and filter parameters, then retry events.guests.",
-              },
-            };
-          }
-          return out;
-        } catch (err) {
-          return fail(err, "Verify host permissions and event ID via events.list, then retry.");
-        }
-      },
-    },
-    exportGuests: {
+          return withNextStep(out, "Verify host permissions and filter parameters, then retry events.guests.");
+        }),
+    }),
+    exportGuests: cmd({
       doc: "Export structured guest rows and a pure CSV string for an event (hosts only, headless without UI locale).",
       effect: "read",
       args: s.object({
@@ -1122,69 +851,30 @@ export function eventsCommands(ops: EventsCommandOps) {
         not_found: "Event not found.",
         forbidden: "Only hosts can export the guest list.",
       },
-      async run({ event }): Promise<ActionOutcome<ExportGuestsCommandOutput>> {
-        try {
-          const { snap, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, event);
-          if (!e) return notFoundEvent();
+      run: ({ event }) =>
+        withEvent(event, "Verify host permissions and retry events.exportGuests.", async (e, { snap, codes }) => {
           const handles = await ops.handles();
           const out = exportGuestsData(snap, eventKeyOf(e), (who) => handles.get(who) ?? who);
-          if (!out.ok) {
-            return {
-              ok: false,
-              error: {
-                ...out.error,
-                nextStep: out.error.nextStep ?? "Sign in as a host or coordinator of this event before exporting guests.",
-              },
-            };
-          }
-          const code = codes.get(e.id) ?? shortCodeOfId(e.id, codes);
+          if (!out.ok) return failWithNextStep(out, "Sign in as a host or coordinator of this event before exporting guests.");
           return {
             ok: true,
             data: {
               eventId: e.id,
-              code,
+              code: codes.get(e.id) ?? shortCodeOfId(e.id, codes),
               filename: out.data.name,
               csv: out.data.text,
               guests: out.data.guests,
             },
           };
-        } catch (err) {
-          return fail(err, "Verify host permissions and retry events.exportGuests.");
-        }
-      },
-    },
-    create: {
+        }),
+    }),
+    create: cmd({
       doc: "Create a new event or Season in this city.",
       effect: "write",
       args: s.object({
         title: s.doc(s.text(120), "Event title"),
         start: s.doc(s.int(), "Start timestamp in milliseconds"),
-        end: s.optional(s.doc(s.int(), "End timestamp in milliseconds")),
-        tz: s.optional(s.doc(s.string(64), "IANA timezone name")),
-        place: s.optional(s.doc(s.string(160), "Venue or place text")),
-        about: s.optional(s.doc(s.string(4000), "Event description")),
-        link: s.optional(s.doc(s.string(500), "Meeting or website URL")),
-        allDay: s.optional(s.boolean()),
-        live: s.optional(s.boolean()),
-        series: s.optional(s.string(120)),
-        space: s.optional(s.string(200)),
-        hosts: s.optional(s.array(s.string(512), 100)),
-        scope: s.optional(scopeSchema),
-        agenda: s.optional(s.array(agendaPartSchema, 50)),
-        cover: s.optional(s.string(256)),
-        tint: s.optional(s.string(32)),
-        motif: s.optional(s.string(32)),
-        crew: s.optional(s.array(s.string(256), 16)),
-        mods: s.optional(s.array(s.string(256), 16)),
-        guests: s.optional(s.array(s.string(256), 200)),
-        plan: s.optional(s.int()),
-        approve: s.optional(s.boolean()),
-        checkin: s.optional(checkinModeSchema),
-        checkinCode: s.optional(s.string(64)),
-        tags: s.optional(s.array(s.string(40), 10)),
-        kind: s.optional(s.oneOf("season", "")),
-        season: s.optional(s.string(256)),
+        ...eventFieldSchemas,
         capabilities: s.optional(s.array(capabilitySchema, 16)),
       }),
       ret: s.object({
@@ -1193,81 +883,32 @@ export function eventsCommands(ops: EventsCommandOps) {
         slug: s.string(),
         unfinished: s.array(s.string()),
       }),
-      async run(args): Promise<
-        ActionOutcome<{
-          readonly id: string;
-          readonly code: string;
-          readonly slug: string;
-          readonly unfinished: readonly ("hosts" | CapabilityId)[];
-        }>
-      > {
-        try {
+      run: (args) =>
+        guard("Check title, start/end timestamps, and space availability, then retry events.create.", async () => {
           const { snap, codes } = await ops.readState();
-          const hosts = await resolveMaybePeople(args.hosts, snap, ops);
-          const crew = await resolveMaybePeople(args.crew, snap, ops);
-          const mods = await resolveMaybePeople(args.mods, snap, ops);
-          const guests = await resolveMaybePeople(args.guests, snap, ops);
-          const season =
-            args.season !== undefined && args.season !== ""
-              ? (resolveEventTarget(snap, codes, args.season)?.id ?? args.season)
-              : args.season;
-          const fields = toEvFields(args, {
-            ...(hosts !== undefined ? { hosts } : {}),
-            ...(crew !== undefined ? { crew } : {}),
-            ...(mods !== undefined ? { mods } : {}),
-            ...(guests !== undefined ? { guests } : {}),
-            ...(season !== undefined ? { season } : {}),
-          });
+          const fields = await resolveEvFields(args, snap, codes, ops);
           const made = await ops.create(fields, args.capabilities);
           const after = await ops.readState();
-          const code = after.codes.get(made.id) ?? shortCodeOfId(made.id, after.codes);
           const title = after.snap.world.get(made.id)?.title ?? args.title;
           return {
             ok: true,
             data: {
               id: made.id,
-              code,
+              code: after.codes.get(made.id) ?? shortCodeOfId(made.id, after.codes),
               slug: recordSlug(made.id, title, after.codes),
               unfinished: made.unfinished,
             },
           };
-        } catch (err) {
-          return fail(err, "Check title, start/end timestamps, and space availability, then retry events.create.");
-        }
-      },
-    },
-    copy: {
+        }),
+    }),
+    copy: cmd({
       doc: "Duplicate an existing event by short code, slug, or ID with optional field overrides.",
       effect: "write",
       args: s.object({
         event: s.doc(s.text(256), "Source event short code, slug, key, or ID"),
         title: s.optional(s.string(120)),
         start: s.optional(s.int()),
-        end: s.optional(s.int()),
-        tz: s.optional(s.string(64)),
-        place: s.optional(s.string(160)),
-        about: s.optional(s.string(4000)),
-        link: s.optional(s.string(500)),
-        allDay: s.optional(s.boolean()),
-        live: s.optional(s.boolean()),
-        series: s.optional(s.string(120)),
-        space: s.optional(s.string(200)),
-        hosts: s.optional(s.array(s.string(512), 100)),
-        scope: s.optional(scopeSchema),
-        agenda: s.optional(s.array(agendaPartSchema, 50)),
-        cover: s.optional(s.string(256)),
-        tint: s.optional(s.string(32)),
-        motif: s.optional(s.string(32)),
-        crew: s.optional(s.array(s.string(256), 16)),
-        mods: s.optional(s.array(s.string(256), 16)),
-        guests: s.optional(s.array(s.string(256), 200)),
-        plan: s.optional(s.int()),
-        approve: s.optional(s.boolean()),
-        checkin: s.optional(checkinModeSchema),
-        checkinCode: s.optional(s.string(64)),
-        tags: s.optional(s.array(s.string(40), 10)),
-        kind: s.optional(s.oneOf("season", "")),
-        season: s.optional(s.string(256)),
+        ...eventFieldSchemas,
         capabilities: s.optional(s.array(capabilitySchema, 16)),
       }),
       ret: s.object({
@@ -1276,119 +917,50 @@ export function eventsCommands(ops: EventsCommandOps) {
         slug: s.string(),
         unfinished: s.array(s.string()),
       }),
-      async run(args): Promise<
-        ActionOutcome<{
-          readonly id: string;
-          readonly code: string;
-          readonly slug: string;
-          readonly unfinished: readonly ("hosts" | CapabilityId)[];
-        }>
-      > {
-        try {
-          const { snap, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, args.event);
-          if (!e) return notFoundEvent();
-          const hosts = await resolveMaybePeople(args.hosts, snap, ops, e);
-          const crew = await resolveMaybePeople(args.crew, snap, ops, e);
-          const mods = await resolveMaybePeople(args.mods, snap, ops, e);
-          const guests = await resolveMaybePeople(args.guests, snap, ops, e);
-          const season =
-            args.season !== undefined && args.season !== ""
-              ? (resolveEventTarget(snap, codes, args.season)?.id ?? args.season)
-              : args.season;
-          const fields = toEvFields(args, {
-            ...(hosts !== undefined ? { hosts } : {}),
-            ...(crew !== undefined ? { crew } : {}),
-            ...(mods !== undefined ? { mods } : {}),
-            ...(guests !== undefined ? { guests } : {}),
-            ...(season !== undefined ? { season } : {}),
-          });
+      run: (args) =>
+        withEvent(args.event, "Check source event via events.list and retry events.copy.", async (e, { snap, codes }) => {
+          const fields = await resolveEvFields(args, snap, codes, ops, e);
           const made = await ops.copy(e.id, fields, args.capabilities);
           const after = await ops.readState();
-          const code = after.codes.get(made.id) ?? shortCodeOfId(made.id, after.codes);
           const title = after.snap.world.get(made.id)?.title ?? args.title ?? e.title;
           return {
             ok: true,
             data: {
               id: made.id,
-              code,
+              code: after.codes.get(made.id) ?? shortCodeOfId(made.id, after.codes),
               slug: recordSlug(made.id, title, after.codes),
               unfinished: made.unfinished,
             },
           };
-        } catch (err) {
-          return fail(err, "Check source event via events.list and retry events.copy.");
-        }
-      },
-    },
-    update: {
+        }),
+    }),
+    update: cmd({
       doc: "Edit an existing event's fields by short code, slug, or ID (hosts only).",
       effect: "write",
       args: s.object({
         event: s.doc(s.text(256), "Event short code, slug, key, or ID"),
         title: s.optional(s.string(120)),
         start: s.optional(s.int()),
-        end: s.optional(s.int()),
-        tz: s.optional(s.string(64)),
-        place: s.optional(s.string(160)),
-        about: s.optional(s.string(4000)),
-        link: s.optional(s.string(500)),
-        allDay: s.optional(s.boolean()),
-        live: s.optional(s.boolean()),
-        series: s.optional(s.string(120)),
-        space: s.optional(s.string(200)),
-        hosts: s.optional(s.array(s.string(512), 100)),
-        scope: s.optional(scopeSchema),
-        agenda: s.optional(s.array(agendaPartSchema, 50)),
-        cover: s.optional(s.string(256)),
-        tint: s.optional(s.string(32)),
-        motif: s.optional(s.string(32)),
-        crew: s.optional(s.array(s.string(256), 16)),
-        mods: s.optional(s.array(s.string(256), 16)),
-        guests: s.optional(s.array(s.string(256), 200)),
-        plan: s.optional(s.int()),
+        ...eventFieldSchemas,
         clearPlan: s.optional(s.boolean()),
-        approve: s.optional(s.boolean()),
-        checkin: s.optional(checkinModeSchema),
-        checkinCode: s.optional(s.string(64)),
-        tags: s.optional(s.array(s.string(40), 10)),
-        kind: s.optional(s.oneOf("season", "")),
-        season: s.optional(s.string(256)),
       }),
       ret: s.object({
         id: s.string(),
         code: s.string(),
         updated: s.boolean(),
       }),
-      async run(args): Promise<ActionOutcome<{ readonly id: string; readonly code: string; readonly updated: boolean }>> {
-        try {
-          const { snap, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, args.event);
-          if (!e) return notFoundEvent();
-          const hosts = await resolveMaybePeople(args.hosts, snap, ops, e);
-          const crew = await resolveMaybePeople(args.crew, snap, ops, e);
-          const mods = await resolveMaybePeople(args.mods, snap, ops, e);
-          const guests = await resolveMaybePeople(args.guests, snap, ops, e);
-          const season =
-            args.season !== undefined && args.season !== ""
-              ? (resolveEventTarget(snap, codes, args.season)?.id ?? args.season)
-              : args.season;
-          const patch = toEvFields(args, {
-            ...(hosts !== undefined ? { hosts } : {}),
-            ...(crew !== undefined ? { crew } : {}),
-            ...(mods !== undefined ? { mods } : {}),
-            ...(guests !== undefined ? { guests } : {}),
-            ...(season !== undefined ? { season } : {}),
-          });
-          await ops.edit(e.id, patch);
-          const code = codes.get(e.id) ?? shortCodeOfId(e.id, codes);
-          return { ok: true, data: { id: e.id, code, updated: true } };
-        } catch (err) {
-          return fail(err, "Verify host permissions, valid time range, and space conflicts, then retry events.update.");
-        }
-      },
-    },
-    cancel: {
+      run: (args) =>
+        withEvent(
+          args.event,
+          "Verify host permissions, valid time range, and space conflicts, then retry events.update.",
+          async (e, { snap, codes }) => {
+            const patch = await resolveEvFields(args, snap, codes, ops, e);
+            await ops.edit(e.id, patch);
+            return { ok: true, data: { id: e.id, code: codes.get(e.id) ?? shortCodeOfId(e.id, codes), updated: true } };
+          },
+        ),
+    }),
+    cancel: cmd({
       doc: "Cancel an event by short code, slug, or ID (hosts only).",
       effect: "write",
       args: s.object({
@@ -1399,20 +971,13 @@ export function eventsCommands(ops: EventsCommandOps) {
         code: s.string(),
         state: s.oneOf("cancelled"),
       }),
-      async run({ event }): Promise<ActionOutcome<{ readonly id: string; readonly code: string; readonly state: "cancelled" }>> {
-        try {
-          const { snap, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, event);
-          if (!e) return notFoundEvent();
+      run: ({ event }) =>
+        withEvent(event, "Verify host permissions for this event and retry events.cancel.", async (e, { codes }) => {
           await ops.setState(e.id, "cancelled");
-          const code = codes.get(e.id) ?? shortCodeOfId(e.id, codes);
-          return { ok: true, data: { id: e.id, code, state: "cancelled" } };
-        } catch (err) {
-          return fail(err, "Verify host permissions for this event and retry events.cancel.");
-        }
-      },
-    },
-    setState: {
+          return { ok: true, data: { id: e.id, code: codes.get(e.id) ?? shortCodeOfId(e.id, codes), state: "cancelled" as const } };
+        }),
+    }),
+    setState: cmd({
       doc: "Transition an event's lifecycle state (upcoming, live, ended, cancelled, removed).",
       effect: "write",
       args: s.object({
@@ -1424,20 +989,13 @@ export function eventsCommands(ops: EventsCommandOps) {
         code: s.string(),
         state: s.string(),
       }),
-      async run({ event, state }): Promise<ActionOutcome<{ readonly id: string; readonly code: string; readonly state: string }>> {
-        try {
-          const { snap, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, event);
-          if (!e) return notFoundEvent();
+      run: ({ event, state }) =>
+        withEvent(event, "Verify host permissions and space conflicts, then retry events.setState.", async (e, { codes }) => {
           await ops.setState(e.id, state);
-          const code = codes.get(e.id) ?? shortCodeOfId(e.id, codes);
-          return { ok: true, data: { id: e.id, code, state } };
-        } catch (err) {
-          return fail(err, "Verify host permissions and space conflicts, then retry events.setState.");
-        }
-      },
-    },
-    setHosts: {
+          return { ok: true, data: { id: e.id, code: codes.get(e.id) ?? shortCodeOfId(e.id, codes), state } };
+        }),
+    }),
+    setHosts: cmd({
       doc: "Set the host list for an event by @handle, DID, or display name.",
       effect: "write",
       args: s.object({
@@ -1448,21 +1006,15 @@ export function eventsCommands(ops: EventsCommandOps) {
         id: s.string(),
         hosts: s.array(s.string()),
       }),
-      async run({ event, hosts }): Promise<ActionOutcome<{ readonly id: string; readonly hosts: readonly string[] }>> {
-        try {
-          const { snap, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, event);
-          if (!e) return notFoundEvent();
+      run: ({ event, hosts }) =>
+        withEvent(event, "Verify host or curator permissions and retry events.setHosts.", async (e, { snap }) => {
           const resolved = (await resolveMaybePeople(hosts, snap, ops, e)) ?? [];
           await ops.setHosts(e.id, resolved);
           const after = await ops.readState();
           return { ok: true, data: { id: e.id, hosts: after.snap.world.get(e.id)?.hosts ?? resolved } };
-        } catch (err) {
-          return fail(err, "Verify host or curator permissions and retry events.setHosts.");
-        }
-      },
-    },
-    pickSeason: {
+        }),
+    }),
+    pickSeason: cmd({
       doc: "Assign an event to a Season (by Season short code, slug, or ID) or clear it with an empty string.",
       effect: "write",
       args: s.object({
@@ -1473,21 +1025,15 @@ export function eventsCommands(ops: EventsCommandOps) {
         id: s.string(),
         season: s.string(),
       }),
-      async run({ event, season }): Promise<ActionOutcome<{ readonly id: string; readonly season: string }>> {
-        try {
-          const { snap, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, event);
-          if (!e) return notFoundEvent();
+      run: ({ event, season }) =>
+        withEvent(event, "List valid Seasons with events.seasons and retry events.pickSeason.", async (e, { snap, codes }) => {
           const trimmed = season.trim();
           const seasonId = trimmed === "" ? "" : (resolveEventTarget(snap, codes, trimmed)?.id ?? trimmed);
           await ops.pickSeason(e.id, seasonId);
           return { ok: true, data: { id: e.id, season: seasonId } };
-        } catch (err) {
-          return fail(err, "List valid Seasons with events.seasons and retry events.pickSeason.");
-        }
-      },
-    },
-    refreshHost: {
+        }),
+    }),
+    refreshHost: cmd({
       doc: "Refresh city governance state and check whether the signed-in user currently hosts the event.",
       effect: "write",
       args: s.object({
@@ -1497,19 +1043,13 @@ export function eventsCommands(ops: EventsCommandOps) {
         id: s.string(),
         isHost: s.boolean(),
       }),
-      async run({ event }): Promise<ActionOutcome<{ readonly id: string; readonly isHost: boolean }>> {
-        try {
-          const { snap, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, event);
-          if (!e) return notFoundEvent();
+      run: ({ event }) =>
+        withEvent(event, "Check connectivity and event ID via events.list, then retry.", async (e) => {
           const { isHost: isHostNow } = await ops.refreshHost(e.id);
           return { ok: true, data: { id: e.id, isHost: isHostNow } };
-        } catch (err) {
-          return fail(err, "Check connectivity and event ID via events.list, then retry.");
-        }
-      },
-    },
-    join: {
+        }),
+    }),
+    join: cmd({
       doc: "Sign up the signed-in user for an event by short code, slug, or ID.",
       effect: "write",
       args: s.object({
@@ -1519,19 +1059,13 @@ export function eventsCommands(ops: EventsCommandOps) {
         id: s.string(),
         joined: s.boolean(),
       }),
-      async run({ event }): Promise<ActionOutcome<{ readonly id: string; readonly joined: boolean }>> {
-        try {
-          const { snap, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, event);
-          if (!e) return notFoundEvent();
+      run: ({ event }) =>
+        withEvent(event, "Sign in and verify the event is still open via events.show, then retry events.join.", async (e) => {
           await ops.join(e.id);
           return { ok: true, data: { id: e.id, joined: true } };
-        } catch (err) {
-          return fail(err, "Sign in and verify the event is still open via events.show, then retry events.join.");
-        }
-      },
-    },
-    leave: {
+        }),
+    }),
+    leave: cmd({
       doc: "Cancel the signed-in user's sign-up for an event by short code, slug, or ID.",
       effect: "write",
       args: s.object({
@@ -1541,19 +1075,13 @@ export function eventsCommands(ops: EventsCommandOps) {
         id: s.string(),
         left: s.boolean(),
       }),
-      async run({ event }): Promise<ActionOutcome<{ readonly id: string; readonly left: boolean }>> {
-        try {
-          const { snap, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, event);
-          if (!e) return notFoundEvent();
+      run: ({ event }) =>
+        withEvent(event, "Check event ID via events.list and retry events.leave.", async (e) => {
           await ops.leave(e.id);
           return { ok: true, data: { id: e.id, left: true } };
-        } catch (err) {
-          return fail(err, "Check event ID via events.list and retry events.leave.");
-        }
-      },
-    },
-    decide: {
+        }),
+    }),
+    decide: cmd({
       doc: "Approve or decline one or more guests by @handle or DID (hosts only).",
       effect: "write",
       args: s.object({
@@ -1564,11 +1092,8 @@ export function eventsCommands(ops: EventsCommandOps) {
         uncheck: s.optional(s.doc(s.boolean(), "When declining, undo check-in first if already checked in")),
       }),
       ret: batchResultSchema,
-      async run(args): Promise<ActionOutcome<BatchGuestsOutcome>> {
-        try {
-          const { snap, now, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, args.event);
-          if (!e) return notFoundEvent();
+      run: (args) =>
+        withEvent(args.event, "Verify host permissions and guest list via events.guests, then retry.", async (e, { snap, now }) => {
           const callDecide = (whos: readonly string[]) =>
             ops.decide({
               eventId: e.id,
@@ -1580,14 +1105,10 @@ export function eventsCommands(ops: EventsCommandOps) {
           if (args.decision === "approve" && (args.reason !== undefined || args.uncheck !== undefined)) {
             return { ok: true, data: await callDecide(args.whos) };
           }
-          const out = await runGuestBatch(args.whos, snap, now, ops, e, callDecide);
-          return { ok: true, data: out };
-        } catch (err) {
-          return fail(err, "Verify host permissions and guest list via events.guests, then retry.");
-        }
-      },
-    },
-    checkin: {
+          return { ok: true, data: await runGuestBatch(args.whos, snap, now, ops, e, callDecide) };
+        }),
+    }),
+    checkin: cmd({
       doc: "Check in a guest by @handle or DID, optionally verifying a scanned ticket code or adding a walk-in (hosts only).",
       effect: "write",
       args: s.object({
@@ -1602,37 +1123,20 @@ export function eventsCommands(ops: EventsCommandOps) {
         who: s.string(),
         checkedIn: s.boolean(),
       }),
-      async run(args): Promise<ActionOutcome<{ readonly id: string; readonly who: string; readonly checkedIn: boolean }>> {
-        try {
-          const { snap, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, args.event);
-          if (!e) return notFoundEvent();
+      run: (args) =>
+        withEvent(args.event, "Verify host permissions, guest status, and ticket code, then retry events.checkin.", async (e, { snap }) => {
           const handles = args.who.trim().startsWith("did:") ? new Map<string, string>() : await ops.handles();
           const did = resolvePersonRef(args.who, snap, handles, e);
-          if (!did) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "who",
-                retryable: false,
-                messageKey: "This person isn’t on the list.",
-                nextStep: "Pass a DID (did:...) or claimed @handle listed by events.guests.",
-              },
-            };
-          }
+          if (!did) return personNotFound();
           await ops.checkin(e.id, did, {
             ...(args.ticketCode !== undefined ? { ticketCode: args.ticketCode } : {}),
             ...(args.approve !== undefined ? { approve: args.approve } : {}),
             ...(args.addWalkin !== undefined ? { addWalkin: args.addWalkin } : {}),
           });
           return { ok: true, data: { id: e.id, who: did, checkedIn: true } };
-        } catch (err) {
-          return fail(err, "Verify host permissions, guest status, and ticket code, then retry events.checkin.");
-        }
-      },
-    },
-    selfCheckin: {
+        }),
+    }),
+    selfCheckin: cmd({
       doc: "Check yourself in to an event using its venue self check-in code.",
       effect: "write",
       args: s.object({
@@ -1643,19 +1147,13 @@ export function eventsCommands(ops: EventsCommandOps) {
         id: s.string(),
         checkedIn: s.boolean(),
       }),
-      async run({ event, code }): Promise<ActionOutcome<{ readonly id: string; readonly checkedIn: boolean }>> {
-        try {
-          const { snap, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, event);
-          if (!e) return notFoundEvent();
+      run: ({ event, code }) =>
+        withEvent(event, "Verify the venue check-in code and your signup status via events.show, then retry.", async (e) => {
           await ops.selfCheckin(e.id, code);
           return { ok: true, data: { id: e.id, checkedIn: true } };
-        } catch (err) {
-          return fail(err, "Verify the venue check-in code and your signup status via events.show, then retry.");
-        }
-      },
-    },
-    checkinMany: {
+        }),
+    }),
+    checkinMany: cmd({
       doc: "Batch check in multiple approved guests by @handle or DID (hosts only).",
       effect: "write",
       args: s.object({
@@ -1663,19 +1161,13 @@ export function eventsCommands(ops: EventsCommandOps) {
         whos: s.doc(s.array(s.string(), 200), "Guest @handles, u-codes, or DIDs"),
       }),
       ret: batchResultSchema,
-      async run({ event, whos }): Promise<ActionOutcome<BatchGuestsOutcome>> {
-        try {
-          const { snap, now, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, event);
-          if (!e) return notFoundEvent();
-          const out = await runGuestBatch(whos, snap, now, ops, e, (resolved) => ops.checkinMany(e.id, resolved));
-          return { ok: true, data: out };
-        } catch (err) {
-          return fail(err, "Verify host permissions and guest list via events.guests, then retry.");
-        }
-      },
-    },
-    uncheck: {
+      run: ({ event, whos }) =>
+        withEvent(event, "Verify host permissions and guest list via events.guests, then retry.", async (e, { snap, now }) => ({
+          ok: true,
+          data: await runGuestBatch(whos, snap, now, ops, e, (resolved) => ops.checkinMany(e.id, resolved)),
+        })),
+    }),
+    uncheck: cmd({
       doc: "Undo check-in for one guest by @handle or DID (hosts only).",
       effect: "write",
       args: s.object({
@@ -1687,34 +1179,17 @@ export function eventsCommands(ops: EventsCommandOps) {
         who: s.string(),
         unchecked: s.boolean(),
       }),
-      async run({ event, who }): Promise<ActionOutcome<{ readonly id: string; readonly who: string; readonly unchecked: boolean }>> {
-        try {
-          const { snap, now, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, event);
-          if (!e) return notFoundEvent();
+      run: ({ event, who }) =>
+        withEvent(event, "Verify host permissions and guest status via events.guests, then retry.", async (e, { snap, now }) => {
           const handles = who.trim().startsWith("did:") ? new Map<string, string>() : await ops.handles();
           const did = resolvePersonRef(who, snap, handles, e);
           const view = publicEventOf(snap, eventKeyOf(e), now);
-          if (!did || (view?.access.canManageGuests && !e.people.has(did))) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "who",
-                retryable: false,
-                messageKey: "This person isn’t on the list.",
-                nextStep: "Pass a DID (did:...) or claimed @handle listed by events.guests.",
-              },
-            };
-          }
+          if (!did || (view?.access.canManageGuests && !e.people.has(did))) return personNotFound();
           await ops.uncheck(e.id, did);
           return { ok: true, data: { id: e.id, who: did, unchecked: true } };
-        } catch (err) {
-          return fail(err, "Verify host permissions and guest status via events.guests, then retry.");
-        }
-      },
-    },
-    uncheckMany: {
+        }),
+    }),
+    uncheckMany: cmd({
       doc: "Batch undo check-in for multiple checked-in guests by @handle or DID (hosts only).",
       effect: "write",
       args: s.object({
@@ -1722,19 +1197,13 @@ export function eventsCommands(ops: EventsCommandOps) {
         whos: s.doc(s.array(s.string(), 200), "Guest @handles, u-codes, or DIDs"),
       }),
       ret: batchResultSchema,
-      async run({ event, whos }): Promise<ActionOutcome<BatchGuestsOutcome>> {
-        try {
-          const { snap, now, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, event);
-          if (!e) return notFoundEvent();
-          const out = await runGuestBatch(whos, snap, now, ops, e, (resolved) => ops.uncheckMany(e.id, resolved));
-          return { ok: true, data: out };
-        } catch (err) {
-          return fail(err, "Verify host permissions and guest list via events.guests, then retry.");
-        }
-      },
-    },
-    ticket: {
+      run: ({ event, whos }) =>
+        withEvent(event, "Verify host permissions and guest list via events.guests, then retry.", async (e, { snap, now }) => ({
+          ok: true,
+          data: await runGuestBatch(whos, snap, now, ops, e, (resolved) => ops.uncheckMany(e.id, resolved)),
+        })),
+    }),
+    ticket: cmd({
       doc: "Mint a short-lived signed check-in ticket QR payload for the signed-in user.",
       effect: "read",
       args: s.object({
@@ -1744,19 +1213,13 @@ export function eventsCommands(ops: EventsCommandOps) {
         id: s.string(),
         code: s.string(),
       }),
-      async run({ event }): Promise<ActionOutcome<{ readonly id: string; readonly code: string }>> {
-        try {
-          const { snap, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, event);
-          if (!e) return notFoundEvent();
-          const code = await ops.ticket(e.id);
-          return { ok: true, data: { id: e.id, code } };
-        } catch (err) {
-          return fail(err, "Sign in before minting an event check-in ticket.");
-        }
-      },
-    },
-    readTicket: {
+      run: ({ event }) =>
+        withEvent(event, "Sign in before minting an event check-in ticket.", async (e) => ({
+          ok: true,
+          data: { id: e.id, code: await ops.ticket(e.id) },
+        })),
+    }),
+    readTicket: cmd({
       doc: "Verify a scanned event check-in ticket string for an event.",
       effect: "read",
       args: s.object({
@@ -1769,22 +1232,13 @@ export function eventsCommands(ops: EventsCommandOps) {
         why: s.string(),
         code: s.string(),
       }),
-      async run({
-        event,
-        code,
-      }): Promise<ActionOutcome<{ readonly valid: boolean; readonly who: string; readonly why: string; readonly code: string }>> {
-        try {
-          const { snap, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, event);
-          if (!e) return notFoundEvent();
-          const out = await ops.readTicket(e.id, code);
-          return { ok: true, data: out };
-        } catch (err) {
-          return fail(err, "Scan a live check-in ticket QR code and retry events.readTicket.");
-        }
-      },
-    },
-    uploadCover: {
+      run: ({ event, code }) =>
+        withEvent(event, "Scan a live check-in ticket QR code and retry events.readTicket.", async (e) => ({
+          ok: true,
+          data: await ops.readTicket(e.id, code),
+        })),
+    }),
+    uploadCover: cmd({
       doc: "Store cover image bytes (Uint8Array) and optionally attach the cover CID to an event.",
       effect: "write",
       args: s.object({
@@ -1797,8 +1251,8 @@ export function eventsCommands(ops: EventsCommandOps) {
         cid: s.string(),
         eventId: s.optional(s.string()),
       }),
-      async run({ event, name, type, bytes }): Promise<ActionOutcome<{ readonly cid: string; readonly eventId?: string }>> {
-        try {
+      run: ({ event, name, type, bytes }) =>
+        guard("Pass an image/* MIME type and verify host permissions, then retry events.uploadCover.", async () => {
           let eventId: string | null = null;
           if (event !== undefined && event.trim() !== "") {
             const { snap, codes } = await ops.readState();
@@ -1808,12 +1262,9 @@ export function eventsCommands(ops: EventsCommandOps) {
           }
           const cid = await ops.uploadCover(eventId, { name, type, bytes });
           return { ok: true, data: { cid, ...(eventId !== null ? { eventId } : {}) } };
-        } catch (err) {
-          return fail(err, "Pass an image/* MIME type and verify host permissions, then retry events.uploadCover.");
-        }
-      },
-    },
-    covers: {
+        }),
+    }),
+    covers: cmd({
       doc: "List public image materials attached to an event that can be picked as its cover.",
       effect: "read",
       args: s.object({
@@ -1822,19 +1273,13 @@ export function eventsCommands(ops: EventsCommandOps) {
       ret: s.object({
         items: s.array(s.object({ id: s.string(), type: s.string(), title: s.string() })),
       }),
-      async run({ event }): Promise<ActionOutcome<{ readonly items: readonly CoverChoice[] }>> {
-        try {
-          const { snap, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, event);
-          if (!e) return notFoundEvent();
-          const items = await ops.covers(e.id);
-          return { ok: true, data: { items } };
-        } catch (err) {
-          return fail(err, "Verify event ID via events.list and retry events.covers.");
-        }
-      },
-    },
-    linkCard: {
+      run: ({ event }) =>
+        withEvent(event, "Verify event ID via events.list and retry events.covers.", async (e) => ({
+          ok: true,
+          data: { items: await ops.covers(e.id) },
+        })),
+    }),
+    linkCard: cmd({
       doc: "Fetch OpenGraph link preview metadata for a URL via the city link service.",
       effect: "read",
       args: s.object({
@@ -1845,16 +1290,13 @@ export function eventsCommands(ops: EventsCommandOps) {
         image: s.string(),
         site: s.string(),
       }),
-      async run({ url }): Promise<ActionOutcome<{ readonly title: string; readonly image: string; readonly site: string }>> {
-        try {
-          const out = await ops.linkCard(url);
-          return { ok: true, data: out };
-        } catch (err) {
-          return fail(err, "Ensure the city link service is enabled and the URL is reachable, then retry.");
-        }
-      },
-    },
-    places: {
+      run: ({ url }) =>
+        guard("Ensure the city link service is enabled and the URL is reachable, then retry.", async () => ({
+          ok: true,
+          data: await ops.linkCard(url),
+        })),
+    }),
+    places: cmd({
       doc: "Search place suggestions via the city geo service.",
       effect: "read",
       args: s.object({
@@ -1864,19 +1306,13 @@ export function eventsCommands(ops: EventsCommandOps) {
       ret: s.object({
         items: s.array(s.object({ label: s.string(), place: s.string() })),
       }),
-      async run({
-        query,
-        lang,
-      }): Promise<ActionOutcome<{ readonly items: readonly { readonly label: string; readonly place: string }[] }>> {
-        try {
-          const items = await ops.places(query, lang ?? "en");
-          return { ok: true, data: { items } };
-        } catch (err) {
-          return fail(err, "Ensure the city geo service is enabled and retry events.places.");
-        }
-      },
-    },
-    importFrom: {
+      run: ({ query, lang }) =>
+        guard("Ensure the city geo service is enabled and retry events.places.", async () => ({
+          ok: true,
+          data: { items: await ops.places(query, lang ?? "en") },
+        })),
+    }),
+    importFrom: cmd({
       doc: "Import events from an external Social Layer group URL into this city.",
       effect: "write",
       args: s.object({
@@ -1886,16 +1322,13 @@ export function eventsCommands(ops: EventsCommandOps) {
       ret: s.object({
         imported: s.array(s.string()),
       }),
-      async run({ source, url }): Promise<ActionOutcome<{ readonly imported: readonly string[] }>> {
-        try {
-          const imported = await ops.importFrom(source, url);
-          return { ok: true, data: { imported } };
-        } catch (err) {
-          return fail(err, "Check that the Social Layer service is enabled and pass a valid group link.");
-        }
-      },
-    },
-    setCapability: {
+      run: ({ source, url }) =>
+        guard("Check that the Social Layer service is enabled and pass a valid group link.", async () => ({
+          ok: true,
+          data: { imported: await ops.importFrom(source, url) },
+        })),
+    }),
+    setCapability: cmd({
       doc: "Enable or disable a modular capability (such as live, archive, poap) on an event (hosts only).",
       effect: "write",
       args: s.object({
@@ -1908,32 +1341,14 @@ export function eventsCommands(ops: EventsCommandOps) {
         capability: capabilitySchema,
         enabled: s.boolean(),
       }),
-      async run({
-        event,
-        capability,
-        enabled,
-      }): Promise<ActionOutcome<{ readonly id: string; readonly capability: CapabilityId; readonly enabled: boolean }>> {
-        try {
-          const { snap, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, event);
-          if (!e) return notFoundEvent();
+      run: ({ event, capability, enabled }) =>
+        withEvent(event, "Verify host permissions and retry events.setCapability.", async (e) => {
           const res = await ops.setCapability(e.id, capability, enabled);
-          if (!res.ok) {
-            return {
-              ok: false,
-              error: {
-                ...res.error,
-                nextStep: res.error.nextStep ?? "Verify host permissions and capability ID, then retry events.setCapability.",
-              },
-            };
-          }
+          if (!res.ok) return failWithNextStep(res, "Verify host permissions and capability ID, then retry events.setCapability.");
           return { ok: true, data: { id: e.id, capability, enabled } };
-        } catch (err) {
-          return fail(err, "Verify host permissions and retry events.setCapability.");
-        }
-      },
-    },
-    saveRules: {
+        }),
+    }),
+    saveRules: cmd({
       doc: "Update host rules for an event (approval required, planned capacity, check-in mode, live toggle).",
       effect: "write",
       args: s.object({
@@ -1948,11 +1363,8 @@ export function eventsCommands(ops: EventsCommandOps) {
         id: s.string(),
         saved: s.boolean(),
       }),
-      async run(args): Promise<ActionOutcome<{ readonly id: string; readonly saved: boolean }>> {
-        try {
-          const { snap, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, args.event);
-          if (!e) return notFoundEvent();
+      run: (args) =>
+        withEvent(args.event, "Verify host permissions and retry events.saveRules.", async (e) => {
           const patch = {
             ...(args.approve !== undefined ? { approve: args.approve } : {}),
             ...(args.clearPlan === true ? { plan: null } : args.plan !== undefined ? { plan: args.plan } : {}),
@@ -1960,22 +1372,12 @@ export function eventsCommands(ops: EventsCommandOps) {
             ...(args.live !== undefined ? { live: args.live } : {}),
           };
           const res = await ops.saveRules(e.id, patch);
-          if (!res.ok) {
-            return {
-              ok: false,
-              error: {
-                ...res.error,
-                nextStep: res.error.nextStep ?? "Verify host permissions and rule bounds (plan 1..999999), then retry events.saveRules.",
-              },
-            };
-          }
+          if (!res.ok)
+            return failWithNextStep(res, "Verify host permissions and rule bounds (plan 1..999999), then retry events.saveRules.");
           return { ok: true, data: { id: e.id, saved: true } };
-        } catch (err) {
-          return fail(err, "Verify host permissions and retry events.saveRules.");
-        }
-      },
-    },
-    setPref: {
+        }),
+    }),
+    setPref: cmd({
       doc: "Save a local events view preference on this device.",
       effect: "write",
       args: s.object({
@@ -1983,35 +1385,28 @@ export function eventsCommands(ops: EventsCommandOps) {
         value: s.doc(s.string(256), "Preference value"),
       }),
       ret: s.object({ key: s.string(), value: s.string() }),
-      async run({ key, value }): Promise<ActionOutcome<{ readonly key: string; readonly value: string }>> {
-        try {
+      run: ({ key, value }) =>
+        guard("Check local device storage and retry events.setPref.", async () => {
           await ops.setPref(key, value);
           return { ok: true, data: { key, value } };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry events.setPref.");
-        }
-      },
-    },
-    look: {
+        }),
+    }),
+    look: cmd({
       doc: "Mark review or sign-up decision notifications for an event as seen on this device.",
       effect: "write",
       args: s.object({
         event: s.doc(s.text(256), "Event short code, slug, key, or ID"),
       }),
       ret: s.object({ id: s.string(), seen: s.boolean() }),
-      async run({ event }): Promise<ActionOutcome<{ readonly id: string; readonly seen: boolean }>> {
-        try {
+      run: ({ event }) =>
+        guard("Check local device storage and retry events.look.", async () => {
           const { snap, codes } = await ops.readState();
-          const e = resolveEventTarget(snap, codes, event);
-          const id = e?.id ?? event;
+          const id = resolveEventTarget(snap, codes, event)?.id ?? event;
           await ops.look(id);
           return { ok: true, data: { id, seen: true } };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry events.look.");
-        }
-      },
-    },
-    keepDraft: {
+        }),
+    }),
+    keepDraft: cmd({
       doc: "Persist or clear a local event draft string on this device.",
       effect: "write",
       args: s.object({
@@ -2019,32 +1414,26 @@ export function eventsCommands(ops: EventsCommandOps) {
         text: s.doc(s.string(64_000), "Draft JSON/text payload, or empty string to clear"),
       }),
       ret: s.object({ key: s.string(), saved: s.boolean() }),
-      async run({ key, text }): Promise<ActionOutcome<{ readonly key: string; readonly saved: boolean }>> {
-        try {
+      run: ({ key, text }) =>
+        guard("Check draft key format and size limit, then retry events.keepDraft.", async () => {
           await ops.keepDraft(key, text);
           return { ok: true, data: { key, saved: text !== "" } };
-        } catch (err) {
-          return fail(err, "Check draft key format and size limit, then retry events.keepDraft.");
-        }
-      },
-    },
-    draft: {
+        }),
+    }),
+    draft: cmd({
       doc: "Read a saved local event draft string from this device.",
       effect: "read",
       args: s.object({
         key: s.doc(s.text(200), "Draft storage key"),
       }),
       ret: s.object({ key: s.string(), text: s.string() }),
-      async run({ key }): Promise<ActionOutcome<{ readonly key: string; readonly text: string }>> {
-        try {
-          const text = await ops.draft(key);
-          return { ok: true, data: { key, text } };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry events.draft.");
-        }
-      },
-    },
-    submitForm: {
+      run: ({ key }) =>
+        guard("Check local device storage and retry events.draft.", async () => ({
+          ok: true,
+          data: { key, text: await ops.draft(key) },
+        })),
+    }),
+    submitForm: cmd({
       doc: "Submit a host application or event feedback form entry.",
       effect: "write",
       args: s.object({
@@ -2060,21 +1449,19 @@ export function eventsCommands(ops: EventsCommandOps) {
         ref: s.optional(s.string(256)),
       }),
       ret: s.object({ id: s.string(), key: s.string() }),
-      async run(args): Promise<ActionOutcome<{ readonly id: string; readonly key: string }>> {
-        try {
-          const out = await ops.submitForm({
+      run: (args) =>
+        guard("Sign in and verify all required form answers before retrying events.submitForm.", async () => ({
+          ok: true,
+          data: await ops.submitForm({
             def: args.def,
             answers: args.answers,
             ...(args.key !== undefined ? { key: args.key } : {}),
             ...(args.ref !== undefined ? { ref: args.ref } : {}),
-          });
-          return { ok: true, data: out };
-        } catch (err) {
-          return fail(err, "Sign in and verify all required form answers before retrying events.submitForm.");
-        }
-      },
-    },
-  });
+          }),
+        })),
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type EventsCommands = ReturnType<typeof eventsCommands>;

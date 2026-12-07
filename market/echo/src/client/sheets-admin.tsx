@@ -80,8 +80,16 @@ export function SettingsSheet(props: EchoProps): ReactNode {
   const svc = useEcho((s) => s.service);
   const svcAvailable = useEcho((s) => s.echoServiceAvailable);
 
+  const [prevSvc, setPrevSvc] = useState(svc);
   const [runCap, setRunCap] = useState<number>(svc?.caps.run ?? 40);
   const [monthCap, setMonthCap] = useState<number>(svc?.caps.month ?? 400);
+  if (svc !== prevSvc) {
+    setPrevSvc(svc);
+    if (svc) {
+      setRunCap(svc.caps.run);
+      setMonthCap(svc.caps.month);
+    }
+  }
   const [editingProvider, setEditingProvider] = useState<EchoProviderId | null>(null);
   const [keyInput, setKeyInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -90,13 +98,6 @@ export function SettingsSheet(props: EchoProps): ReactNode {
   useEffect(() => {
     void refreshService();
   }, [refreshService]);
-
-  useEffect(() => {
-    if (svc) {
-      setRunCap(svc.caps.run);
-      setMonthCap(svc.caps.month);
-    }
-  }, [svc]);
 
   const statusMap = new Map((svc?.providers ?? []).map((p) => [p.id, p]));
 

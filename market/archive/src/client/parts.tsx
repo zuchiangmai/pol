@@ -200,6 +200,7 @@ export function Editable({
     const n = ref.current;
     const state = m.current;
     return () => {
+      clearTimeout(state.flag);
       if (!state.timer) return;
       clearTimeout(state.timer);
       state.timer = 0;
@@ -304,13 +305,16 @@ export function Say({
   readonly t: T;
 }): ReactNode {
   const ref = useRef<HTMLDivElement | null>(null);
+  const flagTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const first = useRef(unsaid?.text ?? "");
   useLayoutEffect(() => {
     const n = ref.current;
-    if (!n || n.isContentEditable) return;
-    if (first.current !== "") n.textContent = first.current;
-    n.contentEditable = "plaintext-only";
-    if (!n.isContentEditable) n.contentEditable = "true";
+    if (n && !n.isContentEditable) {
+      if (first.current !== "") n.textContent = first.current;
+      n.contentEditable = "plaintext-only";
+      if (!n.isContentEditable) n.contentEditable = "true";
+    }
+    return () => clearTimeout(flagTimer.current);
   }, []);
   const onKeyDown = async (e: KeyboardEvent<HTMLDivElement>): Promise<void> => {
     e.stopPropagation();
@@ -324,7 +328,8 @@ export function Say({
     } else {
       n.dataset.flag = r || t("Couldn’t submit.");
       n.classList.add("bad");
-      setTimeout(() => {
+      clearTimeout(flagTimer.current);
+      flagTimer.current = setTimeout(() => {
         delete n.dataset.flag;
         n.classList.remove("bad");
       }, 1800);

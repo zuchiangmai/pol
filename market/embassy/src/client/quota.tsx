@@ -363,14 +363,17 @@ function PeopleView({
   const { t, names, props } = desk;
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [prevInitialDid, setPrevInitialDid] = useState(initialDid);
   const [picked, setPicked] = useState(initialDid);
-  useEffect(() => {
+  if (initialDid !== prevInitialDid) {
+    setPrevInitialDid(initialDid);
     if (initialDid) setPicked(initialDid);
-  }, [initialDid]);
+  }
   const readPerson = props.readQuotaPerson;
+  const toast = props.toast;
   useEffect(() => {
-    if (picked) void readPerson(picked).catch((err: unknown) => props.toast(err instanceof Error ? err.message : String(err), true));
-  }, [picked, readPerson, props]);
+    if (picked) void readPerson(picked).catch((err: unknown) => toast(err instanceof Error ? err.message : String(err), true));
+  }, [picked, readPerson, toast]);
   const needle = query.trim().toLowerCase();
   const byMeter = new Map(q.meters.map((m) => [m.key, m]));
   const shown = q.people.filter(
