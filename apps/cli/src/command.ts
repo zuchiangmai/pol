@@ -3,8 +3,9 @@ import { resolve } from "node:path";
 import type { ActionErrorCode, ActionOutcome, CommandSpec, Prompt } from "@pol/contract/outcome";
 import { commandDescriptorOf, commandToolsJsonSchema } from "@pol/contract/outcome";
 import { bodyCid, Cid, type Value, type ValueMap, valueProblem } from "@pol/zu";
-import { assertNoControlChars, CliUsageError, extractGlobalFlags, parseCommandFlags } from "./args.ts";
+import { assertNoControlChars, CliUsageError, extractGlobalFlags, parseCommandFlags, suggestClosest } from "./args.ts";
 import { APP_CATALOG, findAppMeta, loadAllAppSchemas, loadAppSchema } from "./catalog.ts";
+import { type CliConfig, ConfigSecurityError, nonEmptyEnv, parseEnvBoolean, readCliConfig } from "./config-store.ts";
 import {
   formatAppHelp,
   formatAppList,
@@ -75,6 +76,58 @@ function toDrislCandidate(value: unknown): Value {
     return out;
   }
   return null;
+}
+
+const TOP_LEVEL_CANDIDATES: readonly string[] = [
+  ...APP_CATALOG.map((entry) => entry.app),
+  "config",
+  "resume",
+  "mcp",
+  "svc",
+  "host",
+  "daemon",
+  "completion",
+];
+
+function unknownAppNextStep(appName: string, cmdName?: string): string {
+  const suggestion = suggestClosest(appName, TOP_LEVEL_CANDIDATES);
+  if (!suggestion) return 'Run "pol --list" to see available apps.';
+  const example = cmdName ? `pol ${suggestion} ${cmdName}` : `pol ${suggestion}`;
+  return `Did you mean "${example}"? Run "pol --list" to see available apps.`;
+}
+
+function unknownCommandNextStep(appName: string, cmdName: string, validCommands: readonly string[]): string {
+  const suggestion = suggestClosest(cmdName, validCommands);
+  if (!suggestion) return `Run "pol ${appName} --help" to list available commands.`;
+  return `Did you mean "pol ${appName} ${suggestion}"? Run "pol ${appName} --help" to list available commands.`;
+}
+
+function loadSavedConfigOrOutcome(
+  dataDir: string,
+  jsonMode: boolean,
+  io: CliIo,
+): { readonly ok: true; readonly config: CliConfig } | { readonly ok: false; readonly code: number } {
+  try {
+    return { ok: true, config: readCliConfig(dataDir) };
+  } catch (err) {
+    const isForbidden = err instanceof ConfigSecurityError;
+    const code = emitOutcome(
+      {
+        ok: false,
+        error: {
+          code: isForbidden ? "forbidden" : "invalid",
+          retryable: false,
+          messageKey: err instanceof Error ? err.message : String(err),
+          nextStep: isForbidden
+            ? "Remove any symlinks in the CLI data directory and retry."
+            : 'Run "pol config list" or fix config.json in the CLI data directory.',
+        },
+      },
+      jsonMode,
+      io,
+    );
+    return { ok: false, code };
+  }
 }
 
 function applyLocalDefaults(appName: string, cmdName: string, args: Record<string, unknown>, local: boolean): Record<string, unknown> {
@@ -199,7 +252,23 @@ export async function runSchemaCli(argv: readonly string[], io: CliIo = DEFAULT_
   }
   const entry = await loadAppSchema(appName);
   if (!entry) {
-    return emitOutcome(missingAppOutcome(appName), true, io);
+    const outcome = missingAppOutcome(appName);
+    const suggestion = suggestClosest(
+      appName,
+      APP_CATALOG.map((item) => item.app),
+    );
+    if (!suggestion || outcome.ok) return emitOutcome(outcome, true, io);
+    return emitOutcome(
+      {
+        ok: false,
+        error: {
+          ...outcome.error,
+          nextStep: `Did you mean "pol ${suggestion} --schema"? ${outcome.error.nextStep ?? ""}`.trim(),
+        },
+      },
+      true,
+      io,
+    );
   }
   io.stdout(
     JSON.stringify({
@@ -247,14 +316,21 @@ export async function runResumeCli(
   }
 
   const dataDir = resolve(flags.dir && flags.dir.trim() !== "" ? flags.dir.trim() : defaultDataDir());
+  const loadedCfg = loadSavedConfigOrOutcome(dataDir, flags.json, io);
+  if (!loadedCfg.ok) return loadedCfg.code;
+  const savedConfig = loadedCfg.config;
+  const flagCity = flags.city !== undefined && flags.city.trim() !== "" ? flags.city.trim() : undefined;
+  const effectiveCity = flagCity ?? nonEmptyEnv(process.env.POL_CITY) ?? savedConfig.city;
+  const effectiveLocal = flags.localSet ? flags.local : (parseEnvBoolean(process.env.POL_LOCAL) ?? savedConfig.local ?? false);
+
   const warmRuntime = options?.warmRuntime;
   if (!warmRuntime) {
     const { stripDaemonFlag, tryResumeViaDaemon } = await import("./daemon.ts");
     const remoteResult = await tryResumeViaDaemon({
       dataDir,
       argv: stripDaemonFlag(argv),
-      ...(flags.local ? { local: true } : {}),
-      ...(flags.city !== undefined ? { city: flags.city } : {}),
+      ...(effectiveLocal ? { local: true } : {}),
+      ...(effectiveCity !== undefined ? { city: effectiveCity } : {}),
     });
     if (remoteResult) {
       for (const line of remoteResult.stdout) io.stdout(line);
@@ -316,8 +392,8 @@ export async function runResumeCli(
     (await startCommandRuntime({
       profile: "cli",
       dir: dataDir,
-      ...(pending.city !== undefined ? { city: pending.city } : flags.city !== undefined ? { city: flags.city } : {}),
-      local: pending.local || flags.local,
+      ...(pending.city !== undefined ? { city: pending.city } : effectiveCity !== undefined ? { city: effectiveCity } : {}),
+      local: pending.local || effectiveLocal,
       target: pending.app,
       confirmPolicy: "approve",
     }));
@@ -406,7 +482,7 @@ export async function runCommandCli(
     }
     const schemaEntry = await loadAppSchema(appName);
     if (!schemaEntry) {
-      return emitUsageError(`unknown app "${appName}".`, 'Run "pol --list" to see available apps.', flags.json, io, "not_found");
+      return emitUsageError(`unknown app "${appName}".`, unknownAppNextStep(appName, cmdName), flags.json, io, "not_found");
     }
     if (!cmdName) {
       io.stdout(formatAppHelp(schemaEntry));
@@ -416,7 +492,7 @@ export async function runCommandCli(
     if (!descriptor) {
       return emitUsageError(
         `unknown command "${appName} ${cmdName}".`,
-        `Run "pol ${appName} --help" to list available commands.`,
+        unknownCommandNextStep(appName, cmdName, Object.keys(schemaEntry.commands)),
         flags.json,
         io,
         "not_found",
@@ -432,20 +508,20 @@ export async function runCommandCli(
 
   if (!cmdName) {
     if (!findAppMeta(appName)) {
-      return emitUsageError(`unknown app "${appName}".`, 'Run "pol --list" to see available apps.', flags.json, io, "not_found");
+      return emitUsageError(`unknown app "${appName}".`, unknownAppNextStep(appName), flags.json, io, "not_found");
     }
     return emitUsageError(`missing command for "${appName}".`, `Run "pol ${appName} --help" to list available commands.`, flags.json, io);
   }
 
   const schemaEntry = await loadAppSchema(appName);
   if (!schemaEntry) {
-    return emitUsageError(`unknown app "${appName}".`, 'Run "pol --list" to see available apps.', flags.json, io, "not_found");
+    return emitUsageError(`unknown app "${appName}".`, unknownAppNextStep(appName, cmdName), flags.json, io, "not_found");
   }
   const staticDescriptor = schemaEntry.commands[cmdName];
   if (!staticDescriptor) {
     return emitUsageError(
       `unknown command "${appName} ${cmdName}".`,
-      `Run "pol ${appName} --help" to list available commands.`,
+      unknownCommandNextStep(appName, cmdName, Object.keys(schemaEntry.commands)),
       flags.json,
       io,
       "not_found",
@@ -495,7 +571,20 @@ export async function runCommandCli(
     );
   }
 
-  parsedArgs = applyLocalDefaults(appName, cmdName, parsedArgs, flags.local);
+  const warmRuntime = options?.warmRuntime;
+  const dataDir = warmRuntime?.dataDir ?? resolve(flags.dir && flags.dir.trim() !== "" ? flags.dir.trim() : defaultDataDir());
+  const loadedCfg = loadSavedConfigOrOutcome(dataDir, flags.json, io);
+  if (!loadedCfg.ok) return loadedCfg.code;
+  const savedConfig = loadedCfg.config;
+
+  const flagCity = flags.city !== undefined && flags.city.trim() !== "" ? flags.city.trim() : undefined;
+  const effectiveCity = flagCity ?? nonEmptyEnv(process.env.POL_CITY) ?? savedConfig.city;
+  const effectiveLocal = flags.localSet
+    ? flags.local
+    : (parseEnvBoolean(process.env.POL_LOCAL) ?? savedConfig.local ?? (warmRuntime ? warmRuntime.local : false));
+  const effectiveDaemon = flags.daemonSet ? flags.daemon : (parseEnvBoolean(process.env.POL_DAEMON) ?? savedConfig.daemon ?? false);
+
+  parsedArgs = applyLocalDefaults(appName, cmdName, parsedArgs, effectiveLocal);
 
   const vp = valueProblem(staticDescriptor.args, toDrislCandidate(parsedArgs), "input");
   if (vp !== undefined) {
@@ -554,16 +643,14 @@ export async function runCommandCli(
     if (!precheck.ok) return emitOutcome(precheck, flags.json, io);
   }
 
-  const warmRuntime = options?.warmRuntime;
   const nonInteractive = flags.json || flags.yes || io.isTTY !== true;
-  if (!warmRuntime && (flags.daemon || process.env.POL_DAEMON === "1") && nonInteractive) {
+  if (!warmRuntime && effectiveDaemon && nonInteractive) {
     const { stripDaemonFlag, tryExecViaDaemon } = await import("./daemon.ts");
-    const dataDir = resolve(flags.dir && flags.dir.trim() !== "" ? flags.dir.trim() : defaultDataDir());
     const remoteResult = await tryExecViaDaemon({
       dataDir,
       argv: stripDaemonFlag(argv),
-      local: flags.local,
-      ...(flags.city !== undefined ? { city: flags.city } : {}),
+      local: effectiveLocal,
+      ...(effectiveCity !== undefined ? { city: effectiveCity } : {}),
       ...(flags.input === "-" && baseInput !== undefined ? { stdin: JSON.stringify(baseInput) } : {}),
     });
     if (remoteResult) {
@@ -578,8 +665,8 @@ export async function runCommandCli(
     (await startCommandRuntime({
       profile: "cli",
       ...(flags.dir !== undefined ? { dir: flags.dir } : {}),
-      ...(flags.city !== undefined ? { city: flags.city } : {}),
-      local: flags.local,
+      ...(effectiveCity !== undefined ? { city: effectiveCity } : {}),
+      local: effectiveLocal,
       target: appName,
       confirmPolicy: flags.yes ? "approve" : flags.json || io.isTTY !== true ? "deny" : "prompt",
     }));
@@ -606,7 +693,7 @@ export async function runCommandCli(
           app: appName,
           command: cmdName,
           args: parsedArgs,
-          ...(flags.city !== undefined ? { city: flags.city } : runtime.cityDid !== "" ? { city: runtime.cityDid } : {}),
+          ...(effectiveCity !== undefined ? { city: effectiveCity } : runtime.cityDid !== "" ? { city: runtime.cityDid } : {}),
           local: runtime.local,
           ...(pass ? { passDigest: pass.rawDigest } : {}),
           ...(flags.idempotencyKey !== undefined ? { idempotencyKey: flags.idempotencyKey } : {}),
@@ -667,7 +754,7 @@ export async function runCommandCli(
               app: appName,
               command: cmdName,
               args: parsedArgs,
-              ...(flags.city !== undefined ? { city: flags.city } : runtime.cityDid !== "" ? { city: runtime.cityDid } : {}),
+              ...(effectiveCity !== undefined ? { city: effectiveCity } : runtime.cityDid !== "" ? { city: runtime.cityDid } : {}),
               local: runtime.local,
               ...(pass ? { passDigest: pass.rawDigest } : {}),
               ...(flags.idempotencyKey !== undefined ? { idempotencyKey: flags.idempotencyKey } : {}),

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { authorize, callService, fromHex, SvcError, secretKeySigner, type ValueMap } from "@pol/zu";
+import { ConfigSecurityError, ConfigValidationError, nonEmptyEnv, readCliConfig, resolveConfigDataDir } from "./config-store.ts";
 import { containsControlChar } from "./shaping.ts";
 
 interface AgentCliIo {
@@ -212,6 +213,7 @@ export async function runAgentCli(
       options: {
         host: { type: "string" },
         city: { type: "string" },
+        dir: { type: "string" },
         "key-file": { type: "string" },
         id: { type: "string" },
         ask: { type: "string" },
@@ -241,7 +243,26 @@ export async function runAgentCli(
       return 0;
     }
 
-    const host = values.host;
+    let savedConfig: ReturnType<typeof readCliConfig>;
+    try {
+      savedConfig = readCliConfig(resolveConfigDataDir(values.dir));
+    } catch (err) {
+      if (err instanceof ConfigSecurityError) {
+        return emitAgentError("forbidden", err.message, "Remove any symlinks in the CLI data directory and retry.", false, jsonMode, io, 1);
+      }
+      const isValidation = err instanceof ConfigValidationError;
+      return emitAgentError(
+        "invalid",
+        err instanceof Error ? err.message : String(err),
+        isValidation ? 'Run "pol config list" or pass a valid --dir path.' : 'Run "pol agent --help" for usage.',
+        false,
+        jsonMode,
+        io,
+        2,
+      );
+    }
+
+    const host = values.host ?? nonEmptyEnv(process.env.POL_HOST) ?? savedConfig.host;
     if (!host) {
       return emitAgentError("invalid", "--host <url> is required.", `Run "pol agent ${sub} --help" for usage.`, false, jsonMode, io, 2);
     }
@@ -256,7 +277,34 @@ export async function runAgentCli(
         2,
       );
     }
-    if (values.city !== undefined && containsControlChar(values.city)) {
+    let parsedHost: URL;
+    try {
+      parsedHost = new URL(host);
+    } catch {
+      return emitAgentError(
+        "invalid",
+        `--host must be a valid http(s) URL, got "${host}".`,
+        "Pass a valid http(s) URL to --host.",
+        false,
+        jsonMode,
+        io,
+        2,
+      );
+    }
+    if (parsedHost.protocol !== "http:" && parsedHost.protocol !== "https:") {
+      return emitAgentError(
+        "invalid",
+        `--host must use http or https, got "${parsedHost.protocol}".`,
+        "Pass a valid http(s) URL to --host.",
+        false,
+        jsonMode,
+        io,
+        2,
+      );
+    }
+
+    const effectiveCity = values.city ?? nonEmptyEnv(process.env.POL_CITY) ?? savedConfig.city;
+    if (effectiveCity !== undefined && containsControlChar(effectiveCity)) {
       return emitAgentError(
         "invalid",
         "--city contains invalid control characters.",
@@ -281,7 +329,7 @@ export async function runAgentCli(
 
     const identity = values["key-file"] ? loadIdentity(values["key-file"]) : undefined;
     const callOpts = {
-      ...(values.city !== undefined ? { city: values.city } : {}),
+      ...(effectiveCity !== undefined ? { city: effectiveCity } : {}),
       ...(identity !== undefined ? { identity } : {}),
       ...(io.fetch !== undefined ? { fetch: io.fetch } : {}),
     };

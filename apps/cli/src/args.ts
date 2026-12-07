@@ -6,7 +6,9 @@ interface GlobalCliFlags {
   readonly json: boolean;
   readonly dryRun: boolean;
   readonly local: boolean;
+  readonly localSet?: boolean;
   readonly daemon: boolean;
+  readonly daemonSet?: boolean;
   readonly schema: boolean;
   readonly list: boolean;
   readonly yes: boolean;
@@ -50,7 +52,9 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
   let json = false;
   let dryRun = false;
   let local = false;
+  let localSet = false;
   let daemon = false;
+  let daemonSet = false;
   let schema = false;
   let list = false;
   let yes = false;
@@ -67,6 +71,7 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i] ?? "";
     if (token === "--") {
+      if (rest.length >= 2) rest.push("--");
       rest.push(...argv.slice(i + 1));
       break;
     }
@@ -80,10 +85,22 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
     }
     if (token === "--local") {
       local = true;
+      localSet = true;
+      continue;
+    }
+    if (token === "--no-local") {
+      local = false;
+      localSet = true;
       continue;
     }
     if (token === "--daemon") {
       daemon = true;
+      daemonSet = true;
+      continue;
+    }
+    if (token === "--no-daemon") {
+      daemon = false;
+      daemonSet = true;
       continue;
     }
     if (token === "--schema") {
@@ -195,7 +212,9 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
     json,
     dryRun,
     local,
+    ...(localSet ? { localSet: true } : {}),
     daemon,
+    ...(daemonSet ? { daemonSet: true } : {}),
     schema,
     list,
     yes,
@@ -209,6 +228,79 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
     ...(maxItems !== undefined ? { maxItems } : {}),
     rest,
   };
+}
+
+function levenshteinDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (a.length === 0) return b.length;
+  if (b.length === 0) return a.length;
+  const prev = new Array<number>(b.length + 1);
+  const curr = new Array<number>(b.length + 1);
+  for (let j = 0; j <= b.length; j++) {
+    prev[j] = j;
+  }
+  for (let i = 1; i <= a.length; i++) {
+    curr[0] = i;
+    const ca = a.charCodeAt(i - 1);
+    for (let j = 1; j <= b.length; j++) {
+      const cost = ca === b.charCodeAt(j - 1) ? 0 : 1;
+      const del = (prev[j] ?? 0) + 1;
+      const ins = (curr[j - 1] ?? 0) + 1;
+      const sub = (prev[j - 1] ?? 0) + cost;
+      curr[j] = Math.min(del, ins, sub);
+    }
+    for (let j = 0; j <= b.length; j++) {
+      prev[j] = curr[j] ?? 0;
+    }
+  }
+  return prev[b.length] ?? a.length;
+}
+
+export function suggestClosest(input: string, candidates: readonly string[], maxDistance = 2): string | undefined {
+  const needle = input.trim().toLowerCase();
+  if (needle === "") return undefined;
+  const effectiveMax = needle.length <= 2 ? Math.min(maxDistance, 1) : maxDistance;
+
+  let bestCandidate: string | undefined;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  let bestSameFirst = false;
+  let tied = false;
+
+  for (const candidate of candidates) {
+    const lower = candidate.toLowerCase();
+    if (lower === needle) return candidate;
+    const dist = levenshteinDistance(needle, lower);
+    const sameFirst = lower[0] === needle[0];
+    if (dist < bestDistance || (dist === bestDistance && sameFirst && !bestSameFirst)) {
+      bestDistance = dist;
+      bestCandidate = candidate;
+      bestSameFirst = sameFirst;
+      tied = false;
+    } else if (dist === bestDistance && sameFirst === bestSameFirst && candidate !== bestCandidate) {
+      tied = true;
+    }
+  }
+
+  if (!tied && bestCandidate !== undefined && bestDistance <= 1 && bestDistance <= effectiveMax) {
+    return bestCandidate;
+  }
+
+  if (needle.length >= 3) {
+    const prefixMatches = candidates.filter((candidate) => candidate.toLowerCase().startsWith(needle));
+    if (prefixMatches.length === 1) {
+      return prefixMatches[0];
+    }
+  }
+
+  if (!tied && bestCandidate !== undefined && bestDistance <= effectiveMax) {
+    return bestCandidate;
+  }
+
+  return undefined;
+}
+
+function isScalarField(desc: FieldDescription | undefined): desc is FieldDescription {
+  return desc !== undefined && (desc.type === "string" || desc.type === "integer" || desc.type === "boolean" || desc.type === "bytes");
 }
 
 function coerceScalar(fieldName: string, desc: FieldDescription, raw: string): unknown {
@@ -258,18 +350,28 @@ export function parseCommandFlags(
   const out: Record<string, unknown> = baseInput ? { ...baseInput } : {};
   const fields = schema.fields ?? {};
   const lookup = new Map<string, { readonly name: string; readonly desc: FieldDescription }>();
+  const kebabFlags: string[] = [];
   for (const [name, desc] of Object.entries(fields)) {
+    const kebab = toKebab(name);
     lookup.set(name, { name, desc });
-    lookup.set(toKebab(name), { name, desc });
+    lookup.set(kebab, { name, desc });
+    kebabFlags.push(kebab);
   }
+
+  const positionals: string[] = [];
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i] ?? "";
+    if (token === "--") {
+      positionals.push(...tokens.slice(i + 1));
+      break;
+    }
     if (!token.startsWith("--")) {
       if (token.startsWith("-") && token.length > 1) {
         throw new CliUsageError(`unknown option ${token}`);
       }
-      throw new CliUsageError(`unexpected positional argument "${token}"`);
+      positionals.push(token);
+      continue;
     }
     const eq = token.indexOf("=");
     const rawFlag = eq >= 0 ? token.slice(2, eq) : token.slice(2);
@@ -287,7 +389,9 @@ export function parseCommandFlags(
 
     const entry = lookup.get(rawFlag) ?? lookup.get(toCamel(rawFlag));
     if (!entry) {
-      throw new CliUsageError(`unknown option --${rawFlag}`);
+      const suggestion = suggestClosest(toKebab(rawFlag), kebabFlags);
+      const hint = suggestion ? `; did you mean "--${suggestion}"?` : "";
+      throw new CliUsageError(`unknown option --${rawFlag}${hint}`);
     }
 
     if (entry.desc.type === "boolean") {
@@ -310,5 +414,40 @@ export function parseCommandFlags(
     }
     out[entry.name] = coerceScalar(entry.name, entry.desc, rawVal);
   }
+
+  if (positionals.length > 1) {
+    throw new CliUsageError(`unexpected positional argument "${positionals[1] ?? ""}"`);
+  }
+
+  if (positionals.length === 1) {
+    const positional = positionals[0] ?? "";
+    const req = schema.req ?? [];
+    const fieldNames = Object.keys(fields);
+    let targetField: string | undefined;
+
+    if (req.length === 1) {
+      const reqField = req[0];
+      if (reqField !== undefined && isScalarField(fields[reqField]) && !Object.hasOwn(out, reqField)) {
+        targetField = reqField;
+      }
+    } else if (req.length === 0 && fieldNames.length === 1) {
+      const onlyField = fieldNames[0];
+      if (onlyField !== undefined && isScalarField(fields[onlyField]) && !Object.hasOwn(out, onlyField)) {
+        targetField = onlyField;
+      }
+    }
+
+    if (targetField === undefined) {
+      const requiredFlags = (req.length > 0 ? req : fieldNames).map((name) => `--${toKebab(name)}`);
+      const suffix = requiredFlags.length > 0 ? `; pass explicit flags (${requiredFlags.join(", ")})` : "";
+      throw new CliUsageError(`unexpected positional argument "${positional}"${suffix}`);
+    }
+
+    const targetDesc = fields[targetField];
+    if (targetDesc) {
+      out[targetField] = coerceScalar(targetField, targetDesc, positional);
+    }
+  }
+
   return out;
 }
