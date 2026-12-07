@@ -23,6 +23,7 @@ import {
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { LinkError, wordOfStatus } from "./link-error.ts";
+import { deviceClockNow, wallClockNow } from "./now.ts";
 import type { MultiTabCoordEnv, OpfsChannelLike } from "./opfs-db.ts";
 import type { Arrival, Entry, RecordQuery } from "./records.ts";
 import {
@@ -213,12 +214,12 @@ export class SyncService extends Service {
       let resumed: ReturnType<typeof setTimeout> | undefined;
       const seen = (): void => {
         if ((globalThis as { document?: { visibilityState?: string } }).document?.visibilityState === "hidden") return;
-        const now = Date.now();
-        const dueAt = now + config.liveResumeMs;
-        this.resume(now);
+        const wallNow = wallClockNow();
+        const dueAt = wallNow + config.liveResumeMs;
+        this.resume(this.clockNow());
         clearTimeout(resumed);
         const check = (): void => {
-          const left = dueAt - Date.now();
+          const left = dueAt - wallClockNow();
           if (left > 0) {
             resumed = setTimeout(check, left);
             return;
@@ -725,7 +726,7 @@ export class SyncService extends Service {
     this.drain();
     void this.syncCells();
     for (const stream of this.s.streams.values()) {
-      if (stream.open && Date.now() - stream.heardAt >= this.config.liveQuietMs) {
+      if (stream.open && this.clockNow() - stream.heardAt >= this.config.liveQuietMs) {
         stream.quiet = true;
         stream.ctrl.abort();
       }
@@ -736,17 +737,21 @@ export class SyncService extends Service {
     }
   }
 
+  private clockNow(): number {
+    return deviceClockNow(this.home);
+  }
+
   private stale(run: Run): boolean {
     if (run.syncedAt === undefined) return true;
     if (this.watched(run.set)) return false;
     const id = idOf(this.streamOf(run.set));
     if (this.s.streams.has(id)) return false;
-    return Date.now() - Math.max(run.syncedAt, this.s.lost.get(id) ?? 0) > this.config.staleMs;
+    return this.clockNow() - Math.max(run.syncedAt, this.s.lost.get(id) ?? 0) > this.config.staleMs;
   }
 
   private run(run: Run): Promise<void> {
     if (run.running) return run.running;
-    run.begunAt = Date.now();
+    run.begunAt = this.clockNow();
     const work = this.agree(run)
       .catch((err: unknown) => this.report(run, err))
       .finally(() => {
@@ -764,7 +769,7 @@ export class SyncService extends Service {
   }
 
   private async agree(run: Run): Promise<void> {
-    const began = run.begunAt ?? Date.now();
+    const began = run.begunAt ?? this.clockNow();
     await this.home.store.ready();
     if (run.syncedAt === undefined) {
       const resumed = run.from !== undefined;
@@ -772,13 +777,13 @@ export class SyncService extends Service {
       if (resumed) run.again = true;
     } else await this.compare(run);
     run.from = undefined;
-    run.syncedAt = Date.now();
+    run.syncedAt = this.clockNow();
     run.agreedFrom = began;
     await this.keep(run);
   }
 
   private async keep(run: Run): Promise<void> {
-    const syncedAt = run.syncedAt ?? Date.now();
+    const syncedAt = run.syncedAt ?? this.clockNow();
     await this.home.store.markSynced({
       id: run.id,
       ...run.set,
@@ -1134,7 +1139,7 @@ export class SyncService extends Service {
 
   private watch(): void {
     if (!this.config.live || !this.leads()) return;
-    const wait = this.s.liveAfter - Date.now();
+    const wait = this.s.liveAfter - wallClockNow();
     if (wait > 0) {
       const needsStream = [...this.s.runs.values()].some((run) => {
         const id = idOf(this.streamOf(run.set));
@@ -1160,23 +1165,23 @@ export class SyncService extends Service {
 
   private listen(id: string, filter: SyncSet): void {
     const link = this.home.link;
-    const stream: Stream = { ctrl: new AbortController(), open: false, heardAt: Date.now(), quiet: false };
+    const stream: Stream = { ctrl: new AbortController(), open: false, heardAt: this.clockNow(), quiet: false };
     this.s.streams.set(id, stream);
-    const started = Date.now();
+    const started = this.clockNow();
     const opening: typeof fetch = async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const res = await link.fetch(input, await this.authInit(url, filter, init));
       if (res.status === 400) this.s.unwatched.add(id);
       if (!res.ok || !res.body) return res;
       stream.open = true;
-      stream.heardAt = Date.now();
+      stream.heardAt = this.clockNow();
       this.s.lost.delete(id);
       this.home.emit("sync/status");
-      const opened = Date.now();
+      const opened = this.clockNow();
       for (const run of this.s.runs.values()) if (covers(filter, run.set)) this.due(run, opened);
       const heard = new TransformStream<Uint8Array, Uint8Array>({
         transform: (chunk, controller) => {
-          stream.heardAt = Date.now();
+          stream.heardAt = this.clockNow();
           controller.enqueue(chunk);
         },
       });
@@ -1195,11 +1200,11 @@ export class SyncService extends Service {
       const was = stream.open;
       stream.open = false;
       this.s.streams.delete(id);
-      if (was) this.s.lost.set(id, Date.now());
+      if (was) this.s.lost.set(id, this.clockNow());
       if (this.s.stopped || (stream.ctrl.signal.aborted && !stream.quiet)) return;
-      this.s.liveFailures = was && !stream.quiet && Date.now() - started > 30_000 ? 0 : this.s.liveFailures + 1;
+      this.s.liveFailures = was && !stream.quiet && this.clockNow() - started > 30_000 ? 0 : this.s.liveFailures + 1;
       const ceiling = Math.min(this.config.liveRetryMaxMs, this.config.liveRetryMs * 2 ** Math.min(this.s.liveFailures, 20));
-      this.s.liveAfter = Date.now() + Math.random() * ceiling;
+      this.s.liveAfter = wallClockNow() + Math.random() * ceiling;
       if (was) link.lost();
       this.home.emit("sync/status");
     })();
@@ -1344,7 +1349,7 @@ export class SyncService extends Service {
     this.s.due.add(timer);
   }
 
-  private resume(now = Date.now()): void {
+  private resume(now = this.clockNow()): void {
     const floor = now - this.config.liveQuietMs + this.config.liveResumeMs;
     for (const stream of this.s.streams.values()) if (stream.open && stream.heardAt < floor) stream.heardAt = floor;
     this.kick();

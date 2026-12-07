@@ -1,3 +1,4 @@
+import { clockNow } from "@pol/app-kit";
 import { field, fields, type LiveFields, liveConfig, type UnwrappedLive, type Volatile } from "@pol/boot/config";
 import { grantedList, grantOf } from "@pol/boot/grant";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
@@ -585,7 +586,7 @@ export class NearService extends Service implements AppFacing, AppNear {
   }
 
   private now(): number {
-    return this.home.link.hostNow() ?? Date.now();
+    return this.home.link.hostNow() ?? clockNow(this.home.get("clock"));
   }
 }
 

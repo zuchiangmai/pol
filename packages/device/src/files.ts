@@ -9,6 +9,7 @@ import { type FileDb, isCopy, openFileDb, type StoredFile } from "./file-db.ts";
 import { grantedList, grantOf } from "./grant.ts";
 import { deleteIndexedDb, isPublicCopy, noteOpened, pageLocks, pageStorage, sweepIdle } from "./kept-names.ts";
 import { LinkError, type NextStep, sentenceOf, stepOf } from "./link-error.ts";
+import { deviceClockNow } from "./now.ts";
 import { idbLockName } from "./record-db.ts";
 import { removeOpfsAuxDir } from "./sqlite-aux.ts";
 import { VERSION } from "./version.ts";
@@ -270,7 +271,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
         type,
         delivery: "pending",
         queued: this.stamp(),
-        usedAt: Date.now(),
+        usedAt: deviceClockNow(this.home),
         ...(activeOrigin !== "" ? { targetOrigins: [activeOrigin] } : {}),
       };
       await this.db.put(file, copy);
@@ -428,7 +429,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
       cid: id,
       size: copy.length,
       type: mime,
-      usedAt: Date.now(),
+      usedAt: deviceClockNow(this.home),
       ...(queue ? { delivery: "pending", queued: this.stamp() } : {}),
     };
     await this.db.put(file, copy);
@@ -468,7 +469,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
   private async open(): Promise<void> {
     for (const file of await this.db.load()) this.m.files.set(file.cid, file);
     this.syncPendingHint();
-    const now = Date.now();
+    const now = deviceClockNow(this.home);
     const name = this.config.name;
     noteOpened(pageStorage(), name, now);
     void sweepIdle({
@@ -641,7 +642,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     await this.ensureOpen();
     for (const initial of this.pending()) {
       if (this.m.stopped) return;
-      if ((this.m.later.get(initial.cid) ?? 0) > Date.now()) continue;
+      if ((this.m.later.get(initial.cid) ?? 0) > deviceClockNow(this.home)) continue;
       let file = this.m.files.get(initial.cid) ?? initial;
       const rawTargets = file.targetOrigins && file.targetOrigins.length > 0 ? file.targetOrigins : [this.activeLink().origin];
       const unsent = rawTargets.filter((origin) => origin === "" || !(file.sentOrigins?.includes(origin) ?? false));
@@ -690,7 +691,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
         const tries = (this.m.laterTries.get(file.cid) ?? 0) + 1;
         this.m.laterTries.set(file.cid, tries);
         const delay = Math.min(this.config.recheckMs * 2 ** (tries - 1), MAX_RECHECK_MS);
-        this.m.later.set(file.cid, Date.now() + delay);
+        this.m.later.set(file.cid, deviceClockNow(this.home) + delay);
         continue;
       }
       if (!sawWait) {
@@ -743,7 +744,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
           size: bytes.length,
           type: "application/octet-stream",
           kept: "copy",
-          usedAt: Date.now(),
+          usedAt: deviceClockNow(this.home),
           ...(link.origin !== "" ? { sentOrigins: [link.origin] } : {}),
         };
         await this.db.put(file, bytes);
@@ -786,7 +787,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
   private touch(cid: string): void {
     const file = this.m.files.get(cid);
     if (!file) return;
-    const now = Date.now();
+    const now = deviceClockNow(this.home);
     const kept = file.usedAt !== undefined && now - file.usedAt < TOUCH_MS;
     const next = { ...file, usedAt: now };
     this.m.files.set(cid, next);
@@ -811,7 +812,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
 
   private stamp(): number {
     this.m.serial += 1;
-    return Date.now() * 1000 + (this.m.serial % 1000);
+    return deviceClockNow(this.home) * 1000 + (this.m.serial % 1000);
   }
 
   private changed(cid: string): void {

@@ -381,7 +381,7 @@ export interface SocialMediaStore {
   sweep(referenced: ReadonlySet<string>, before: number): void;
 }
 
-export function fileSocialMedia(root: string, city: string): SocialMediaStore {
+export function fileSocialMedia(root: string, city: string, clockNow: () => number = () => Date.now()): SocialMediaStore {
   const dir = join(root, "social", safeName(city), "media");
   const partsDir = join(dir, "_parts");
   const saveComplete = (bytes: Uint8Array, mime: string, now: number): string => {
@@ -396,10 +396,10 @@ export function fileSocialMedia(root: string, city: string): SocialMediaStore {
     return cid;
   };
   return {
-    put(bytes, mime, now = Date.now()) {
+    put(bytes, mime, now = clockNow()) {
       return saveComplete(bytes, mime, now);
     },
-    putChunk({ uploadId, bytes, mime, offset, total, done, now = Date.now() }) {
+    putChunk({ uploadId, bytes, mime, offset, total, done, now = clockNow() }) {
       const cleanId = uploadId.trim();
       if (!/^[A-Za-z0-9._-]{4,96}$/.test(cleanId)) throw new SvcFailure("bad", "invalid media uploadId");
       const cleanMime = mime.trim().toLowerCase();

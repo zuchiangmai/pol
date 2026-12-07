@@ -29,6 +29,12 @@ export {
   type BoundCommand,
   type BoundCommands,
   bindCommands,
+  bindUnwrappedCommands,
+  createObjectUrlPool,
+  type NamesSnapshot,
+  namesCell,
+  type ObjectUrlLease,
+  type ObjectUrlPool,
 } from "./helpers.ts";
 export { sourceOf } from "./standard.ts";
 export { tilesOf } from "./tile.ts";

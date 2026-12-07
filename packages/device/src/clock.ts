@@ -2,6 +2,7 @@ import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppClock } from "@pol/contract/app";
 import { batch, cell, type Source } from "@pol/contract/source";
 import { type Context, Service } from "cordis";
+import { wallClockNow } from "./now.ts";
 import { VERSION } from "./version.ts";
 
 declare module "cordis" {
@@ -80,7 +81,7 @@ export class ClockService extends Service implements AppFacing, AppClock {
 
   /** Milliseconds since the epoch. */
   now(): number {
-    return this.virtualNow ?? Date.now();
+    return this.virtualNow ?? wallClockNow();
   }
 
   /** Minutes this device's time is ahead of UTC at `at`, so an app can show local times. */
@@ -155,7 +156,7 @@ export class ClockService extends Service implements AppFacing, AppClock {
       return;
     }
     if (this.alarmTimer !== undefined && this.alarmAt !== undefined && head.atMs >= this.alarmAt) return;
-    const now = Date.now();
+    const now = wallClockNow();
     const delay = Math.max(0, Math.min(MAX_TIMEOUT_MS, head.atMs - now));
     const wakeAt = now + delay;
     if (this.alarmTimer !== undefined && this.alarmAt !== undefined && wakeAt >= this.alarmAt) return;
@@ -165,7 +166,7 @@ export class ClockService extends Service implements AppFacing, AppClock {
       this.alarmTimer = undefined;
       this.alarmAt = undefined;
       if (this.disposed || this.virtualNow !== undefined) return;
-      this.drainDue(Date.now());
+      this.drainDue(wallClockNow());
       this.armPhysicalAlarm();
     }, delay);
     unrefTimer(timer);

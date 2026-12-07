@@ -1,3 +1,4 @@
+import { clockNow } from "@pol/app-kit";
 import type { PolLoader } from "@pol/boot";
 import { field, fields, type LiveFields, liveConfig, type UnwrappedLive, type Volatile } from "@pol/boot/config";
 import { CITY_CARD_KEY, CITY_CARD_TYPE, cardOf } from "@pol/contract/city";
@@ -122,8 +123,8 @@ export class PlacesService extends Service {
     }
     this.s.kept = readPlaces(storage(), config.key);
     for (const did of [this.own, this.shown, this.s.anchor])
-      if (did !== "" && !this.s.kept.some((c) => c.did === did)) this.s.kept.push({ did, since: Date.now() });
-    if (this.shown !== "") this.s.kept = this.s.kept.map((c) => (c.did === this.shown ? { ...c, seen: Date.now() } : c));
+      if (did !== "" && !this.s.kept.some((c) => c.did === did)) this.s.kept.push({ did, since: this.now() });
+    if (this.shown !== "") this.s.kept = this.s.kept.map((c) => (c.did === this.shown ? { ...c, seen: this.now() } : c));
     this.save();
     ctx.on("store/batch", (headers) => this.arrived(headers));
     ctx.on("link/state", (state, was, origin) => {
@@ -203,7 +204,7 @@ export class PlacesService extends Service {
     if (nextAnchor !== "") {
       let entry = this.s.kept.find((c) => c.did === nextAnchor);
       if (!entry) {
-        entry = { did: nextAnchor, since: Date.now() };
+        entry = { did: nextAnchor, since: this.now() };
         this.s.kept = [...this.s.kept, entry];
         this.save();
       }
@@ -279,7 +280,7 @@ export class PlacesService extends Service {
   /** Keeps a city found (by name, address, handle or invitation), as a visitor unless it says otherwise. */
   add(found: Omit<KeptCity, "since"> & { readonly since?: number }): Place {
     const before = this.s.kept.find((c) => c.did === found.did);
-    const since = before?.since ?? found.since ?? Date.now();
+    const since = before?.since ?? found.since ?? this.now();
     const next: KeptCity = { seen: since, ...before, ...strip(found), did: found.did, since };
     this.s.kept = [...this.s.kept.filter((c) => c.did !== found.did), next];
     this.save();
@@ -319,13 +320,13 @@ export class PlacesService extends Service {
 
   /** Looks a city up in the directory now (FoundPlace), and keeps what it says when the city is kept. */
   async find(did: string): Promise<FoundPlace | undefined> {
-    this.s.asked.set(did, Date.now());
+    this.s.asked.set(did, this.now());
     const found = await findCity(did, { directory: this.config.directory, dev: this.config.dev, resolver: this.resolver() });
     if (!found || this.s.stopped) return found;
     const before = this.s.kept.find((c) => c.did === did);
     if (before) {
       const { did: _did, checked, closed, ...said } = found;
-      this.note(did, { ...said, found: Date.now(), ...(checked ? { closed: closed ?? 0 } : {}) });
+      this.note(did, { ...said, found: this.now(), ...(checked ? { closed: closed ?? 0 } : {}) });
       const was = this.s.groups.get(did);
       if (was !== undefined && was !== found.host) {
         this.close(did);
@@ -396,7 +397,7 @@ export class PlacesService extends Service {
       if (at === undefined) return city;
       if (city.did === this.shown) {
         changed = true;
-        return { ...city, seen: Math.max(Date.now(), at) };
+        return { ...city, seen: Math.max(this.now(), at) };
       }
       if (at <= (city.heard ?? 0)) return city;
       const next = { ...city, heard: at };
@@ -415,9 +416,13 @@ export class PlacesService extends Service {
     return this.s.resolver;
   }
 
+  private now(): number {
+    return clockNow(this.home.get("clock"));
+  }
+
   private async findDue(): Promise<void> {
     const findMs = this.config.findMs;
-    const due = Date.now() - findMs;
+    const due = this.now() - findMs;
     for (const city of [...this.s.kept]) {
       if (this.s.stopped) return;
       if (findMs > 0 && city.found !== undefined && city.found > due) continue;
@@ -427,7 +432,7 @@ export class PlacesService extends Service {
 
   private lost(origin: string): void {
     if (this.s.stopped) return;
-    const now = Date.now();
+    const now = this.now();
     for (const city of this.s.kept) {
       if (city.host !== origin || now - (this.s.asked.get(city.did) ?? Number.NEGATIVE_INFINITY) < this.config.lostMs) continue;
       void this.find(city.did).catch(() => undefined);

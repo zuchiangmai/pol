@@ -16,6 +16,7 @@ import { type Cell, cell, type Source } from "@pol/contract/source";
 import { Governance, type Header, INVITE_TYPE, ROLE_TYPE, type Role, recordCid } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import type { CityCheckpoint } from "./checkpoint-opfs.ts";
+import { deviceClockNow } from "./now.ts";
 import type { HeldRecord } from "./records.ts";
 import { VERSION } from "./version.ts";
 
@@ -263,7 +264,7 @@ export class CityService extends Service implements AppFacing, AppCity {
         terms: snap.terms ?? [],
         ...(snap.closed === undefined ? {} : { closed: snap.closed }),
         ...(wm?.epoch === undefined ? {} : { dbEpoch: wm.epoch }),
-        updatedAt: this.home.get("clock")?.now() ?? Date.now(),
+        updatedAt: deviceClockNow(this.home),
       })
       .catch(() => undefined);
   }
@@ -310,7 +311,7 @@ export class CityService extends Service implements AppFacing, AppCity {
             await sync.now({ to: this.config.city, type: "city/*" });
           })().finally(() => {
             this.syncing = undefined;
-            this.alignedAt = Date.now();
+            this.alignedAt = deviceClockNow(this.home);
             this.moved = false;
           });
         }
@@ -378,7 +379,7 @@ export class CityService extends Service implements AppFacing, AppCity {
   }
 
   private due(): boolean {
-    return this.alignedAt === undefined || this.moved || Date.now() - this.alignedAt >= readLive(this.config.freshMs);
+    return this.alignedAt === undefined || this.moved || deviceClockNow(this.home) - this.alignedAt >= readLive(this.config.freshMs);
   }
 
   private fold(): Promise<void> {

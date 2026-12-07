@@ -192,10 +192,12 @@ function rowToStored(row: Record<string, unknown>): StoredRecord {
 
 interface SqliteCoreOptions {
   readonly views?: SqliteViewsOptions | undefined;
+  readonly now?: (() => number) | undefined;
 }
 
 export class SqliteCore {
   private readonly driver: SqlDriver;
+  private readonly now: () => number;
   private readonly views: SqliteViews;
   private readonly stmts = new Map<string, SqlStatement>();
   private readonly dbEpoch: string;
@@ -206,6 +208,7 @@ export class SqliteCore {
 
   constructor(driver: SqlDriver, options: SqliteCoreOptions = {}) {
     this.driver = driver;
+    this.now = options.now ?? (() => Date.now());
     this.migrateIfNeeded();
     this.driver.exec(SCHEMA);
     this.views = new SqliteViews(driver, options.views);
@@ -222,7 +225,7 @@ export class SqliteCore {
     if (existingEpoch && existingEpoch.length > 0) {
       this.dbEpoch = existingEpoch;
     } else {
-      this.dbEpoch = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      this.dbEpoch = `${this.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
       this.setMeta("db_epoch", this.dbEpoch);
     }
     const rawSeq = this.getMeta("local_seq");
@@ -406,7 +409,7 @@ export class SqliteCore {
     try {
       this.driver.exec(SCHEMA);
       const paths = new Map<string, { by: string; type: string; key: string }>();
-      const nowMs = Date.now();
+      const nowMs = this.now();
       for (const raw of oldRows) {
         const stored = rowToStored(raw);
         this.writeRecordRow(stored);
@@ -795,7 +798,7 @@ export class SqliteCore {
     });
   }
 
-  purgeForeign(cityDid: string, keepAuthorDid: string, nowMs = Date.now()): PurgeForeignResult {
+  purgeForeign(cityDid: string, keepAuthorDid: string, nowMs = this.now()): PurgeForeignResult {
     this.lastReceipt = undefined;
     if (cityDid === "") return { removed: [], droppedBodies: [], deletedSetIds: [] };
     const where = keepAuthorDid === "" ? "to_did = ? and delivery is null" : "to_did = ? and delivery is null and by_did != ?";
@@ -887,7 +890,7 @@ export class SqliteCore {
     return where.length === 0 ? "1" : `(${where.join(" and ")})`;
   }
 
-  forgetSets(idle: readonly SetFilter[], kept: readonly SetFilter[], keepAuthorDid: string, nowMs = Date.now()): PurgeForeignResult {
+  forgetSets(idle: readonly SetFilter[], kept: readonly SetFilter[], keepAuthorDid: string, nowMs = this.now()): PurgeForeignResult {
     this.lastReceipt = undefined;
     if (idle.length === 0 || keepAuthorDid === "") return { removed: [], droppedBodies: [], deletedSetIds: [] };
     const args: SqlValue[] = [keepAuthorDid];
@@ -1030,7 +1033,7 @@ export class SqliteCore {
     return out;
   }
 
-  putRecord(record: StoredRecord, nowMs = Date.now()): void {
+  putRecord(record: StoredRecord, nowMs = this.now()): void {
     this.lastReceipt = undefined;
     const prevSeq = this.localSeq;
     const pathWinners: [string, string | null][] = [];
@@ -1068,7 +1071,7 @@ export class SqliteCore {
     };
   }
 
-  putAll(batch: StoredBatch, nowMs = Date.now()): void {
+  putAll(batch: StoredBatch, nowMs = this.now()): void {
     this.lastReceipt = undefined;
     const paths = new Map<string, { by: string; type: string; key: string }>();
     const putBody = this.stmt("insert into bodies (cid, bytes) values (?, ?) on conflict (cid) do update set bytes = excluded.bytes");
@@ -1140,7 +1143,7 @@ export class SqliteCore {
     }
   }
 
-  deleteRecord(cid: string, nowMs = Date.now()): void {
+  deleteRecord(cid: string, nowMs = this.now()): void {
     this.lastReceipt = undefined;
     const prev = this.stmt("select * from records where cid = ?").get(cid);
     const prevStored = prev ? rowToStored(prev) : undefined;
