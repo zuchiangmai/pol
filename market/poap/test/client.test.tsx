@@ -11,6 +11,7 @@ import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
+import { poapCommands } from "../src/commands.ts";
 import type { PoapModel, PoapSnap } from "../src/model.ts";
 
 vi.hoisted(() => {
@@ -71,6 +72,40 @@ const SNAP: PoapSnap = {
   marks: new Map(),
 };
 
+function makeModel(initial: PoapSnap): PoapModel {
+  const poap = cell(initial);
+  const createDrop = async () => "did:zu:ada~d2";
+  const updateDrop = async () => true;
+  const deleteDrop = async () => true;
+  const claim = async () => true;
+  const grant = async () => true;
+  const revoke = async () => true;
+  const uploadImage = async () => ({ cid: "bafy1", type: "image/png", size: 4 });
+  const drawArt = async () => [];
+  return {
+    sources: { poap },
+    commands: poapCommands({
+      readSnap: async () => poap.getSnapshot(),
+      createDrop,
+      updateDrop: async () => {},
+      deleteDrop: async () => ({ removed: await deleteDrop() }),
+      claimDrop: async () => ({ claimed: await claim() }),
+      grantDrop: async () => {},
+      revokeDrop: async () => {},
+      uploadImage,
+      drawArt,
+    }),
+    createDrop,
+    updateDrop,
+    deleteDrop,
+    claim,
+    grant,
+    revoke,
+    uploadImage,
+    drawArt,
+  };
+}
+
 test("mounts poap page in main and cleans up when app disposes", async () => {
   await applyLanguages(["zh-Hans"]);
   root = new Context();
@@ -81,17 +116,7 @@ test("mounts poap page in main and cleans up when app disposes", async () => {
   await root.use(client);
   expect(hasMainEntry(root, "poap")).toBe(false);
 
-  const model: PoapModel = {
-    sources: { poap: cell(SNAP) },
-    createDrop: async () => "did:zu:ada~d2",
-    updateDrop: async () => true,
-    deleteDrop: async () => true,
-    claim: async () => true,
-    grant: async () => true,
-    revoke: async () => true,
-    uploadImage: async () => ({ cid: "bafy1", type: "image/png", size: 4 }),
-    drawArt: async () => [],
-  };
+  const model = makeModel(SNAP);
 
   const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.poap", model) }, "poap"));
   await app;
@@ -123,17 +148,7 @@ test("renders real POAP tabs and SectionSkeleton while model is unhydrated", asy
   const frame = await framed(root);
   await root.use(client);
 
-  const model: PoapModel = {
-    sources: { poap: cell({ ...SNAP, loaded: false, drops: [], events: [] }) },
-    createDrop: async () => "did:zu:ada~d2",
-    updateDrop: async () => true,
-    deleteDrop: async () => true,
-    claim: async () => true,
-    grant: async () => true,
-    revoke: async () => true,
-    uploadImage: async () => ({ cid: "bafy1", type: "image/png", size: 4 }),
-    drawArt: async () => [],
-  };
+  const model = makeModel({ ...SNAP, loaded: false, drops: [], events: [] });
   await root.use(guarded({ apply: (c: Context) => void c.provide("model.poap", model) }, "poap"));
   await vi.waitFor(() => expect(root !== undefined && hasMainEntry(root, "poap")).toBe(true));
 

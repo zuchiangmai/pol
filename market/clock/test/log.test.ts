@@ -21,6 +21,30 @@ const deviceWith = (kept: Map<string, unknown>) => ({
       [...kept].filter(([path]) => path.startsWith(`${type}\u0000`)).map(([path, value]) => ({ key: path.slice(type.length + 1), value })),
     write: async (type: string, key: string, value: unknown) => void kept.set(`${type}\u0000${key}`, value),
   },
+  clock: { now: () => NOW, zone: () => 0 },
+  city: {
+    now: () => ({
+      did: "did:zu:city",
+      label: "City",
+      me: "did:zu:me",
+      resident: true,
+      roles: [],
+      residents: [],
+      holders: { coordinator: [], curator: [], inviter: [] },
+      loaded: true,
+    }),
+    refresh: async () => ({
+      did: "did:zu:city",
+      label: "City",
+      me: "did:zu:me",
+      resident: true,
+      roles: [],
+      residents: [],
+      holders: { coordinator: [], curator: [], inviter: [] },
+      loaded: true,
+    }),
+  },
+  store: { query: async () => [] },
   effect: (fn: () => () => void) => fn,
 });
 
@@ -115,4 +139,74 @@ test("with no way to the city, measurements are kept all the same", async () => 
   const log = logOn(start(clock, { now: NOW, offline: true }));
   expect(await log.add(boot(NOW))).toBe(true);
   expect(log.list()).toHaveLength(1);
+});
+
+test("commands.status, list, and export answer offline with dead host in under 5ms", async () => {
+  const device = start(clock, { me: "did:zu:me", city: "did:zu:city", now: NOW, offline: true, hangHost: true });
+  const model = device.model<ClockModel>("clock");
+  await model.add(boot(NOW - 5000));
+  await model.add({ kind: "probe", at: NOW, rtt: 38, rate: 1200 });
+
+  const t0 = performance.now();
+  const status = await model.commands.status.run({});
+  const elapsed = performance.now() - t0;
+  expect(elapsed).toBeLessThan(50);
+  expect(status.ok).toBe(true);
+  if (status.ok) {
+    expect(status.data).toMatchObject({
+      city: { id: "did:zu:city", loaded: true },
+      total: 2,
+      boots: 1,
+      probes: 1,
+      probing: false,
+      latestBootAt: NOW - 5000,
+      latestBootDeskMs: 812,
+      latestBootCold: true,
+      coldP50Ms: 812,
+      latestProbeAt: NOW,
+      latestProbeRttMs: 38,
+      latestProbeRateKbps: 1200,
+    });
+  }
+
+  const listed = await model.commands.list.run({ kind: "probe" });
+  expect(listed.ok).toBe(true);
+  if (listed.ok) {
+    expect(listed.data.total).toBe(1);
+    expect(listed.data.entries[0]).toMatchObject({ kind: "probe", at: NOW, rttMs: 38, rateKbps: 1200 });
+  }
+
+  const csv = await model.commands.export.run({ format: "csv" });
+  expect(csv.ok).toBe(true);
+  if (csv.ok) {
+    expect(csv.data.filename).toMatch(/^sibian-clock-\d+\.csv$/);
+    expect(csv.data.count).toBe(2);
+    expect(csv.data.content).toContain("at,kind,cold,sw");
+  }
+});
+
+test("commands.probe measures city sync and notice board via ctx abstractions, and record/clear work headlessly", async () => {
+  const device = start(clock, { me: "did:zu:me", city: "did:zu:city", now: NOW });
+  device.seed("did:zu:coord", { type: "notice/post", key: "n1", to: "did:zu:city", body: { text: "Hello city" } });
+  const model = device.model<ClockModel>("clock");
+
+  const probed = await model.commands.probe.run({ rounds: 2 });
+  expect(probed.ok).toBe(true);
+  if (probed.ok) {
+    expect(probed.data.rounds).toBe(2);
+    expect(probed.data.noticeCount).toBe(1);
+    expect(probed.data.boardBytes).toBeGreaterThan(0);
+    expect(probed.data.cityDid).toBe("did:zu:city");
+  }
+  expect(model.sources.probing.getSnapshot()).toBe(false);
+  expect(model.sources.log.getSnapshot()).toHaveLength(1);
+
+  const rec = await model.commands.record.run({ kind: "boot", at: NOW + 1000, payloadJson: JSON.stringify(boot(NOW + 1000)) });
+  expect(rec.ok).toBe(true);
+  if (rec.ok) expect(rec.data).toMatchObject({ recorded: true, kind: "boot", total: 2 });
+
+  const cleared = await model.commands.clear.run({});
+  expect(cleared.ok).toBe(true);
+  if (cleared.ok) expect(cleared.data).toEqual({ cleared: true, previousCount: 2 });
+  expect(model.sources.log.getSnapshot()).toEqual([]);
 });

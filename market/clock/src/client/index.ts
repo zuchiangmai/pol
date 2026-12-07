@@ -1,30 +1,26 @@
-import { cell } from "@pol/app-kit";
-import type { CityService } from "@pol/device";
+import { bindCommands } from "@pol/ui/helpers";
 import type { Context } from "cordis";
-import { copy, csvOf, probeOnce, save, stamp, takeOnce } from "./measure.ts";
+import { copy, save, takeOnce } from "./browser.ts";
 import { type ClockFace, ClockPage, clockUiStore } from "./page.tsx";
 
 export const inject = ["slots", "model.clock"];
 
 export function apply(ctx: Context): void {
   const model = ctx["model.clock"];
-  const probing = cell(false);
-  ctx.effect(() => takeOnce(model), "clock.take");
+  const cmds = bindCommands(model.commands, "clock");
+  ctx.effect(() => takeOnce(model.sources.log, (payloadJson, at) => cmds.record({ kind: "boot", at, payloadJson })), "clock.take");
   const face: ClockFace = {
-    hooks: { log: model.sources.log, probing },
-    async probe() {
-      if (probing.getSnapshot()) return;
-      probing.set(true);
-      try {
-        await model.add({ ...(await probeOnce((ctx.get("city") as CityService | undefined)?.now().did ?? "")) });
-      } finally {
-        probing.set(false);
-      }
+    hooks: model.sources,
+    probe: () => cmds.probe({}),
+    clear: () => cmds.clear({}),
+    exportJson: async () => {
+      const res = await cmds.export({ format: "json" });
+      return res.ok ? save(res.data.filename, res.data.content, res.data.mime) : undefined;
     },
-    clear: () => model.clear(),
-    exportJson: () =>
-      save(`sibian-clock-${stamp()}.json`, `${JSON.stringify(model.sources.log.getSnapshot(), null, 2)}\n`, "application/json"),
-    exportCsv: () => save(`sibian-clock-${stamp()}.csv`, csvOf(model.sources.log.getSnapshot()), "text/csv;charset=utf-8"),
+    exportCsv: async () => {
+      const res = await cmds.export({ format: "csv" });
+      return res.ok ? save(res.data.filename, res.data.content, res.data.mime) : undefined;
+    },
     copy,
   };
   const store = clockUiStore();

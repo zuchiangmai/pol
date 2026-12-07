@@ -1,4 +1,5 @@
 import type { Source } from "@pol/app-kit";
+import type { PoapCommands } from "./commands.ts";
 import type { PoapFrame, PoapMode } from "./records.ts";
 
 export type { PoapFrame, PoapMode } from "./records.ts";
@@ -100,6 +101,7 @@ export interface PoapDropDraft {
 
 export interface PoapModel {
   readonly sources: { readonly poap: Source<PoapSnap> };
+  readonly commands: PoapCommands;
   createDrop(draft: PoapDropDraft): Promise<string>;
   updateDrop(dropId: string, draft: PoapDropDraft): Promise<boolean>;
   deleteDrop(dropId: string): Promise<boolean>;

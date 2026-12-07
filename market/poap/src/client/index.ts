@@ -1,6 +1,6 @@
-import { withSaid } from "@pol/ui/helpers";
+import { bindCommands, sayError } from "@pol/ui/helpers";
 import type { Context } from "cordis";
-import type { PoapModel, PoapPictureInput } from "../model.ts";
+import type { PoapDropDraft, PoapModel, PoapPictureInput } from "../model.ts";
 import { type PoapEventFace, PoapGuest, PoapStrip } from "./event-slots.tsx";
 import { type PoapDevice, type PoapFace, PoapPage } from "./page.tsx";
 import { poapStore } from "./store.ts";
@@ -36,8 +36,8 @@ function deviceHelpers(): PoapDevice {
       }
     },
     async readImage(file: File): Promise<PoapPictureInput> {
-      if (!/^image\//.test(file.type)) throw new Error("Only image files are supported.");
-      if (file.size > MAX_IMAGE_BYTES) throw new Error("Image is too large (max 1.5 MB).");
+      if (!/^image\//.test(file.type)) throw sayError("poap", new Error("Only image files are supported."));
+      if (file.size > MAX_IMAGE_BYTES) throw sayError("poap", new Error("Image is too large (max 1.5 MB)."));
       const bytes = new Uint8Array(await file.arrayBuffer());
       return { bytes, type: file.type || "image/png" };
     },
@@ -47,36 +47,60 @@ function deviceHelpers(): PoapDevice {
   };
 }
 
+function issueScalars(draft: PoapDropDraft) {
+  return {
+    title: draft.title,
+    ...(draft.about !== undefined ? { about: draft.about } : {}),
+    ...(draft.event !== undefined ? { event: draft.event } : {}),
+    frame: draft.frame,
+    mode: draft.mode,
+    ...(draft.secret !== undefined ? { secret: draft.secret } : {}),
+    ...(draft.active !== undefined ? { active: draft.active } : {}),
+    ...(draft.image ? { imageCid: draft.image.cid, imageType: draft.image.type, imageSize: draft.image.size } : {}),
+  };
+}
+
+function updateScalars(draft: PoapDropDraft) {
+  return {
+    ...issueScalars(draft),
+    ...(draft.image === null ? { clearImage: true } : {}),
+  };
+}
+
 export function apply(ctx: Context): void {
   const model: PoapModel = ctx["model.poap"];
+  const cmds = bindCommands(model.commands, "poap");
   const rawDevice = deviceHelpers();
-  const actions = withSaid(
-    {
-      createDrop: model.createDrop,
-      updateDrop: model.updateDrop,
-      deleteDrop: model.deleteDrop,
-      claim: model.claim,
-      grant: model.grant,
-      revoke: model.revoke,
-      uploadImage: model.uploadImage,
-      drawArt: model.drawArt,
-      readImage: rawDevice.readImage,
-    },
-    "poap",
-  );
+
+  const issueDrop: PoapFace["issue"] = (draft) => cmds.issue(issueScalars(draft));
+  const updateDrop: PoapFace["update"] = (id, draft) => cmds.update({ id, ...updateScalars(draft) });
+  const removeDrop: PoapFace["remove"] = (id) => cmds.remove({ id });
+  const claimDrop: PoapFace["claim"] = (id, secret) => cmds.claim({ id, ...(secret !== undefined ? { secret } : {}) });
+  const grantDrop: PoapFace["grant"] = (id, who, note) => cmds.grant({ id, who, ...(note !== undefined ? { note } : {}) });
+  const revokeDrop: PoapFace["revoke"] = (id, who) => cmds.revoke({ id, who });
+  const uploadImage: PoapFace["uploadImage"] = (pic) => cmds.uploadImage({ bytes: pic.bytes, type: pic.type });
+  const drawArt: PoapFace["drawArt"] = (prompt) => cmds.drawArt({ prompt });
+
   const face = (): PoapFace => ({
     hooks: model.sources,
     ...rawDevice,
-    ...actions,
+    issue: issueDrop,
+    update: updateDrop,
+    remove: removeDrop,
+    claim: claimDrop,
+    grant: grantDrop,
+    revoke: revokeDrop,
+    uploadImage,
+    drawArt,
   });
   const store = poapStore();
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "poap", locale: "poap", store, inject: face }, PoapPage));
 
   const eventFace = (): PoapEventFace => ({
     hooks: model.sources,
-    claim: actions.claim,
-    grant: actions.grant,
-    revoke: actions.revoke,
+    claim: claimDrop,
+    grant: grantDrop,
+    revoke: revokeDrop,
   });
   ctx.slots.inject("events.strip", () =>
     ctx.slots.register({ name: "events.strip", id: "poap", order: 10, locale: "poap", inject: eventFace }, PoapStrip),

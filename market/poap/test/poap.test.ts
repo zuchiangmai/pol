@@ -152,3 +152,102 @@ test("uploads artwork as blob file reference and reports clear refusal when svc.
   expect(drop?.image?.cid).toBe(img.cid);
   await expect(model.drawArt("lighthouse")).rejects.toThrow("Artwork drawing is not enabled in this city.");
 });
+
+test("commands support event-code listing, short-code issue/show/update/claim/grant/revoke, @handle resolution, and offline reads", async () => {
+  const device = start(poap, {
+    me: HOST,
+    roles: ["coordinator"],
+    residents: [HOST, GUEST, STRANGER],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  const model = device.model<PoapModel>("poap");
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "ev1",
+    to: CITY,
+    at: NOW - 60_000,
+    body: { title: "Builder Demo", start: NOW, end: NOW + 7_200_000, place: "Main Hall", about: "", tz: "Asia/Bangkok" },
+  });
+  await device.settle();
+
+  const evRes = await model.commands.events.run({});
+  expect(evRes.ok).toBe(true);
+  if (!evRes.ok) throw new Error("expected events ok");
+  expect(evRes.data.total).toBe(1);
+  const evCode = evRes.data.events[0]?.code ?? "";
+  expect(evCode).not.toBe("");
+
+  const imgRes = await model.commands.uploadImage.run({ bytes: new Uint8Array([137, 80, 78, 71]), type: "image/png" });
+  expect(imgRes.ok).toBe(true);
+  if (!imgRes.ok) throw new Error("expected upload ok");
+
+  const issued = await model.commands.issue.run({
+    title: "Demo Seal",
+    event: evCode,
+    frame: "stamp",
+    mode: "secret",
+    secret: "CNX26",
+    imageCid: imgRes.data.cid,
+    imageType: imgRes.data.type,
+    imageSize: imgRes.data.size,
+  });
+  expect(issued.ok).toBe(true);
+  if (!issued.ok) throw new Error("expected issue ok");
+  const dropCode = issued.data.code;
+  expect(issued.data.event).toBe(`${HOST}~ev1`);
+  await device.settle();
+
+  const shown = await model.commands.show.run({ id: dropCode });
+  expect(shown.ok).toBe(true);
+  if (shown.ok) {
+    expect(shown.data.drop.title).toBe("Demo Seal");
+    expect(shown.data.drop.secret).toBe("CNX26");
+    expect(shown.data.drop.eventCode).toBe(evCode);
+  }
+
+  const listedEv = await model.commands.events.run({});
+  expect(listedEv.ok).toBe(true);
+  if (listedEv.ok) {
+    expect(listedEv.data.events[0]?.drops).toHaveLength(1);
+    expect(listedEv.data.events[0]?.drops[0]?.code).toBe(dropCode);
+  }
+
+  const updated = await model.commands.update.run({ id: dropCode, title: "Demo Seal V2", active: true });
+  expect(updated.ok).toBe(true);
+  await device.settle();
+
+  const granted = await model.commands.grant.run({ id: dropCode, who: "u-guest", note: "Speaker" });
+  expect(granted.ok).toBe(true);
+  if (granted.ok) expect(granted.data.who).toBe(GUEST);
+  await device.settle();
+
+  const revoked = await model.commands.revoke.run({ id: dropCode, who: "u-guest" });
+  expect(revoked.ok).toBe(true);
+  await device.settle();
+
+  device.as(STRANGER);
+  await device.settle();
+  const publicList = await model.commands.list.run({});
+  expect(publicList.ok).toBe(true);
+  if (publicList.ok) {
+    expect(publicList.data.drops[0]?.secret).toBeUndefined();
+    expect(publicList.data.drops[0]?.title).toBe("Demo Seal V2");
+  }
+
+  const claimed = await model.commands.claim.run({ id: dropCode, secret: "cnx26" });
+  expect(claimed.ok).toBe(true);
+  if (claimed.ok) expect(claimed.data).toMatchObject({ claimed: true, alreadyOwned: false, mode: "secret" });
+  await device.settle();
+
+  const claimedAgain = await model.commands.claim.run({ id: dropCode, secret: "cnx26" });
+  expect(claimedAgain.ok).toBe(true);
+  if (claimedAgain.ok) expect(claimedAgain.data).toMatchObject({ claimed: false, alreadyOwned: true });
+
+  device.as(HOST, ["coordinator"]);
+  await device.settle();
+  const removed = await model.commands.remove.run({ id: dropCode });
+  expect(removed.ok).toBe(true);
+  if (removed.ok) expect(removed.data.removed).toBe(true);
+});

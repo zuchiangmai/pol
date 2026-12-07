@@ -1,4 +1,5 @@
 import type { Source } from "@pol/app-kit";
+import type { ClockCommands } from "./commands.ts";
 
 declare module "cordis" {
   interface Context {
@@ -15,7 +16,11 @@ export interface ClockEntry {
 }
 
 export interface ClockModel {
-  readonly sources: { readonly log: Source<readonly ClockEntry[]> };
+  readonly sources: {
+    readonly log: Source<readonly ClockEntry[]>;
+    readonly probing: Source<boolean>;
+  };
+  readonly commands: ClockCommands;
   add(entry: ClockEntry): Promise<boolean>;
   clear(): Promise<void>;
 }

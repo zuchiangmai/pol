@@ -1,4 +1,4 @@
-import { recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
+import { type ActionOutcome, recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
 import type { MainProps, Source } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { Qr } from "@pol/ui-kit/figures";
@@ -7,16 +7,25 @@ import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { Copy, Sparkles, Upload } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  PoapClaimOutput,
+  PoapDrawArtOutput,
+  PoapDropMutationOutput,
+  PoapGrantOutput,
+  PoapRemoveOutput,
+  PoapRevokeOutput,
+  PoapUploadImageOutput,
+} from "../commands.ts";
 import {
   POAP_ABOUT_MAX,
   POAP_PROMPT_MAX,
   POAP_SECRET_MAX,
   POAP_TITLE_MAX,
   type PoapDrop,
+  type PoapDropDraft,
   type PoapFrame,
   type PoapImage,
   type PoapMode,
-  type PoapModel,
   type PoapPictureInput,
   type PoapSnap,
 } from "../model.ts";
@@ -33,14 +42,14 @@ export interface PoapDevice {
 
 export interface PoapFace extends PoapDevice {
   readonly hooks: { readonly poap: Source<PoapSnap> };
-  readonly createDrop: PoapModel["createDrop"];
-  readonly updateDrop: PoapModel["updateDrop"];
-  readonly deleteDrop: PoapModel["deleteDrop"];
-  readonly claim: PoapModel["claim"];
-  readonly grant: PoapModel["grant"];
-  readonly revoke: PoapModel["revoke"];
-  readonly uploadImage: PoapModel["uploadImage"];
-  readonly drawArt: PoapModel["drawArt"];
+  readonly issue: (draft: PoapDropDraft) => Promise<ActionOutcome<PoapDropMutationOutput>>;
+  readonly update: (dropId: string, draft: PoapDropDraft) => Promise<ActionOutcome<PoapDropMutationOutput>>;
+  readonly remove: (dropId: string) => Promise<ActionOutcome<PoapRemoveOutput>>;
+  readonly claim: (dropId: string, secret?: string) => Promise<ActionOutcome<PoapClaimOutput>>;
+  readonly grant: (dropId: string, who: string, note?: string) => Promise<ActionOutcome<PoapGrantOutput>>;
+  readonly revoke: (dropId: string, who: string) => Promise<ActionOutcome<PoapRevokeOutput>>;
+  readonly uploadImage: (picture: PoapPictureInput) => Promise<ActionOutcome<PoapUploadImageOutput>>;
+  readonly drawArt: (prompt: string) => Promise<ActionOutcome<PoapDrawArtOutput>>;
 }
 
 type PoapProps = MainProps<PoapFace, "poap"> & PoapStoreProps;
@@ -211,14 +220,10 @@ function ClaimView({
 
   const runClaim = async (): Promise<void> => {
     setBusy(true);
-    try {
-      await claim(drop.id, code);
-      toast(t("POAP claimed"));
-    } catch (err) {
-      toast((err as Error).message, true);
-    } finally {
-      setBusy(false);
-    }
+    const res = await claim(drop.id, code);
+    if (res.ok) toast(t("POAP claimed"));
+    else toast(res.error.messageKey, true);
+    setBusy(false);
   };
 
   return (
@@ -364,14 +369,10 @@ function DropList({
 
   const doClaim = async (drop: PoapDrop): Promise<void> => {
     setBusyId(drop.id);
-    try {
-      await claim(drop.id, codes[drop.id] ?? "");
-      toast(t("POAP claimed"));
-    } catch (err) {
-      toast((err as Error).message, true);
-    } finally {
-      setBusyId("");
-    }
+    const res = await claim(drop.id, codes[drop.id] ?? "");
+    if (res.ok) toast(t("POAP claimed"));
+    else toast(res.error.messageKey, true);
+    setBusyId("");
   };
 
   return (
@@ -471,9 +472,9 @@ function StudioView({
     actions,
     useFile,
     useName,
-    createDrop,
-    updateDrop,
-    deleteDrop,
+    issue,
+    update,
+    remove,
     grant,
     revoke,
     uploadImage,
@@ -529,40 +530,44 @@ function StudioView({
 
   const onSave = async (): Promise<void> => {
     setSaving(true);
-    try {
-      const draft = { title, about, event: eventId, frame, image, mode, secret, active };
-      if (current) {
-        await updateDrop(current.id, draft);
-        toast(t("POAP drop updated"));
-      } else {
-        const id = await createDrop(draft);
-        actions.setEditing(id);
+    const draft: PoapDropDraft = { title, about, event: eventId, frame, image, mode, secret, active };
+    if (current) {
+      const res = await update(current.id, draft);
+      if (res.ok) toast(t("POAP drop updated"));
+      else toast(res.error.messageKey, true);
+    } else {
+      const res = await issue(draft);
+      if (res.ok) {
+        actions.setEditing(res.data.id);
         toast(t("POAP issued"));
+      } else {
+        toast(res.error.messageKey, true);
       }
-    } catch (err) {
-      toast((err as Error).message, true);
-    } finally {
-      setSaving(false);
     }
+    setSaving(false);
   };
 
   const onDelete = async (): Promise<void> => {
     if (!current) return;
-    try {
-      await deleteDrop(current.id);
+    const res = await remove(current.id);
+    if (res.ok) {
       actions.setEditing("");
       toast(t("POAP drop deleted"));
-    } catch (err) {
-      toast((err as Error).message, true);
+    } else {
+      toast(res.error.messageKey, true);
     }
   };
 
   const onPickFile = async (file: File): Promise<void> => {
     try {
       const pic = await readImage(file);
-      const uploaded = await uploadImage(pic);
-      setImage(uploaded);
-      toast(t("Artwork uploaded"));
+      const res = await uploadImage(pic);
+      if (res.ok) {
+        setImage(res.data);
+        toast(t("Artwork uploaded"));
+      } else {
+        toast(res.error.messageKey, true);
+      }
     } catch (err) {
       toast((err as Error).message, true);
     }
@@ -570,36 +575,32 @@ function StudioView({
 
   const onDraw = async (): Promise<void> => {
     setDrawing(true);
-    try {
-      const list = await drawArt(artPrompt);
-      setArtList((prev) => [...list, ...prev]);
-      if (list[0]) setImage(list[0]);
-    } catch (err) {
-      toast((err as Error).message, true);
-    } finally {
-      setDrawing(false);
+    const res = await drawArt(artPrompt);
+    if (res.ok) {
+      setArtList((prev) => [...res.data.images, ...prev]);
+      if (res.data.images[0]) setImage(res.data.images[0]);
+    } else {
+      toast(res.error.messageKey, true);
     }
+    setDrawing(false);
   };
 
   const onGrant = async (): Promise<void> => {
     if (!current || !airdropWho.trim()) return;
-    try {
-      await grant(current.id, airdropWho.trim());
+    const res = await grant(current.id, airdropWho.trim());
+    if (res.ok) {
       setAirdropWho("");
       toast(t("POAP airdropped"));
-    } catch (err) {
-      toast((err as Error).message, true);
+    } else {
+      toast(res.error.messageKey, true);
     }
   };
 
   const onRevoke = async (who: string): Promise<void> => {
     if (!current) return;
-    try {
-      await revoke(current.id, who);
-      toast(t("POAP revoked"));
-    } catch (err) {
-      toast((err as Error).message, true);
-    }
+    const res = await revoke(current.id, who);
+    if (res.ok) toast(t("POAP revoked"));
+    else toast(res.error.messageKey, true);
   };
 
   const claimUrl = current

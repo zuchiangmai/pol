@@ -14,6 +14,7 @@ import { act, createElement, type ReactNode, useSyncExternalStore } from "react"
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { eventBadgeOf, holderOf } from "../src/client/event.ts";
 import * as client from "../src/client/index.ts";
+import { poapCommands } from "../src/commands.ts";
 import type { PoapDrop, PoapDropDraft, PoapModel, PoapSnap } from "../src/model.ts";
 
 vi.hoisted(() => {
@@ -173,31 +174,56 @@ async function mount(first: PoapSnap, set: Owners): Promise<Mounted> {
   await root.use(client);
   const snap = cell(first);
   const calls: [string, ...unknown[]][] = [];
+  const createDrop = async (draft: PoapDropDraft) => {
+    calls.push(["createDrop", draft]);
+    return DROP;
+  };
+  const updateDrop = async (id: string, draft: PoapDropDraft) => {
+    calls.push(["updateDrop", id, draft]);
+    return true;
+  };
+  const deleteDrop = async () => true;
+  const claim = async (id: string, secret?: string) => {
+    calls.push(["claim", id, secret ?? ""]);
+    return true;
+  };
+  const grant = async (id: string, who: string) => {
+    calls.push(["grant", id, who]);
+    return true;
+  };
+  const revoke = async (id: string, who: string) => {
+    calls.push(["revoke", id, who]);
+    return true;
+  };
+  const uploadImage = async () => ({ cid: "bafy", type: "image/png", size: 1 });
+  const drawArt = async () => [];
   const model: PoapModel = {
     sources: { poap: snap },
-    createDrop: async (draft: PoapDropDraft) => {
-      calls.push(["createDrop", draft]);
-      return DROP;
-    },
-    updateDrop: async (id: string, draft: PoapDropDraft) => {
-      calls.push(["updateDrop", id, draft]);
-      return true;
-    },
-    deleteDrop: async () => true,
-    claim: async (id: string, secret?: string) => {
-      calls.push(["claim", id, secret ?? ""]);
-      return true;
-    },
-    grant: async (id: string, who: string) => {
-      calls.push(["grant", id, who]);
-      return true;
-    },
-    revoke: async (id: string, who: string) => {
-      calls.push(["revoke", id, who]);
-      return true;
-    },
-    uploadImage: async () => ({ cid: "bafy", type: "image/png", size: 1 }),
-    drawArt: async () => [],
+    commands: poapCommands({
+      readSnap: async () => snap.getSnapshot(),
+      createDrop,
+      updateDrop: async (id, draft) => {
+        await updateDrop(id, draft);
+      },
+      deleteDrop: async () => ({ removed: await deleteDrop() }),
+      claimDrop: async (id, secret) => ({ claimed: await claim(id, secret) }),
+      grantDrop: async (id, who) => {
+        await grant(id, who);
+      },
+      revokeDrop: async (id, who) => {
+        await revoke(id, who);
+      },
+      uploadImage,
+      drawArt,
+    }),
+    createDrop,
+    updateDrop,
+    deleteDrop,
+    claim,
+    grant,
+    revoke,
+    uploadImage,
+    drawArt,
   };
   const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.poap", model) }, "poap"));
   await app;
