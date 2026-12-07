@@ -1,4 +1,4 @@
-import { type ActionErrorCode, type ActionOutcome, actionErrorOf, defineCommands, refused, type Schema, s } from "@pol/app-kit";
+import { type ActionErrorCode, type ActionOutcome, actionErrorOf, defineCommands, refused, s } from "@pol/app-kit";
 import {
   type Hall,
   type HallCity,
@@ -86,14 +86,6 @@ const E = s.object({});
 const CA = s.object({ city: T });
 const IA = s.object({ id: T });
 
-const cmd = <E extends "read" | "write", A extends Record<string, unknown>, R>(
-  effect: E,
-  doc: string,
-  args: Schema<A>,
-  run: (a: A) => Promise<ActionOutcome<R>>,
-  confirm?: true,
-) => ({ doc, effect, args, run, ...(confirm ? { confirm } : {}) });
-
 const joinBytes = (chunks: readonly Uint8Array[]): Uint8Array => {
   const out = new Uint8Array(chunks.reduce((n, c) => n + c.byteLength, 0));
   let at = 0;
@@ -153,76 +145,128 @@ export function hallCommands(ops: HallCommandOps) {
     );
   const onId = <TRes>(fn: () => Promise<TRes>) => tryRun(fn, "Check ID.", "id");
   return defineCommands<Args, Ret>({
-    cities: cmd("read", "Cities.", E, async () => {
-      const { cities, syncCity } = await prep();
-      return { ok: true, data: { cities, ...(syncCity !== undefined ? { syncCity } : {}) } };
-    }),
-    current: cmd("read", "Current.", E, async () => {
-      const { city, host, syncCity, settled, data, files, space, services } = await prep();
-      return {
-        ok: true,
-        data: {
-          city,
-          host,
-          settled,
-          data,
-          services,
-          ...(syncCity !== undefined ? { syncCity } : {}),
-          ...(files !== undefined ? { files } : {}),
-          ...(space !== undefined ? { space } : {}),
-        },
-      };
-    }),
-    switch: cmd("write", "Switch.", s.object({ city: s.string(128) }), ({ city }) =>
-      onCity(city, (syncCity) => ops.setSyncCity(syncCity).then(() => ({ syncCity }))),
-    ),
-    addCity: cmd(
-      "write",
-      "Add.",
-      s.object({ did: T, name: s.optional(s.string(80)), handle: s.optional(s.string(128)), host: s.optional(s.string(256)) }),
-      async (input) => {
+    cities: {
+      doc: "Cities.",
+      effect: "read",
+      args: E,
+      async run() {
+        const { cities, syncCity } = await prep();
+        return { ok: true as const, data: { cities, ...(syncCity !== undefined ? { syncCity } : {}) } };
+      },
+    },
+    current: {
+      doc: "Current.",
+      effect: "read",
+      args: E,
+      async run() {
+        const { city, host, syncCity, settled, data, files, space, services } = await prep();
+        return {
+          ok: true as const,
+          data: {
+            city,
+            host,
+            settled,
+            data,
+            services,
+            ...(syncCity !== undefined ? { syncCity } : {}),
+            ...(files !== undefined ? { files } : {}),
+            ...(space !== undefined ? { space } : {}),
+          },
+        };
+      },
+    },
+    switch: {
+      doc: "Switch.",
+      effect: "write",
+      args: s.object({ city: s.string(128) }),
+      run: ({ city }) => onCity(city, (syncCity) => ops.setSyncCity(syncCity).then(() => ({ syncCity }))),
+    },
+    addCity: {
+      doc: "Add.",
+      effect: "write",
+      args: s.object({ did: T, name: s.optional(s.string(80)), handle: s.optional(s.string(128)), host: s.optional(s.string(256)) }),
+      async run(input) {
         const did = input.did.trim();
         if (!did.startsWith("did:")) return refused("invalid", "Invalid DID.", "did", "Pass did:.");
         return tryRun(() => ops.addCity({ ...input, did }).then(() => ({ did })), "Check DID.", "did");
       },
-    ),
-    quiet: cmd("write", "Mute.", s.object({ city: T, on: B }), ({ city, on }) =>
-      onCity(city, (did) => ops.quiet(did, on).then(() => ({ city: did, quiet: on }))),
-    ),
-    forgetCity: cmd("write", "Forget.", CA, ({ city }) =>
-      onCity(city, async (did) => ({ city: did, removed: (await ops.forgetCity(did)).removed })),
-    ),
-    leave: cmd("write", "Leave.", CA, ({ city }) => onCity(city, (did) => ops.leave(did).then(() => ({ city: did, left: true }))), true),
-    removeCity: cmd(
-      "write",
-      "Remove.",
-      CA,
-      ({ city }) => onCity(city, async (did) => ({ city: did, removed: await ops.removeCity(did) }), "Switch Sync."),
-      true,
-    ),
-    exportCity: cmd("read", "Export.", CA, ({ city }) =>
-      onCity(
-        city,
-        async (did) => {
-          const car = joinBytes(await ops.exportCity(did));
-          return { city: did, car, bytes: car.byteLength };
-        },
-        "Close first.",
-      ),
-    ),
-    recover: cmd("write", "Recover.", E, () => tryRun(() => ops.recover(), "Reconnect.")),
-    readSpace: cmd("write", "Quota.", E, () =>
-      tryRun(async () => {
-        await ops.readSpace();
-        const { space } = ops.snapshot();
-        return space ? { space } : {};
-      }, "Reconnect."),
-    ),
-    setAppEnabled: cmd("write", "Toggle.", s.object({ id: T, on: B }), ({ id, on }) =>
-      onId(() => ops.setAppEnabled(id, on).then(() => ({ id, enabled: on }))),
-    ),
-    updateApp: cmd("write", "Update.", IA, ({ id }) => onId(() => ops.updateApp(id).then(() => ({ id, updated: true })))),
-    uninstallApp: cmd("write", "Remove.", IA, ({ id }) => onId(() => ops.uninstallApp(id).then(() => ({ id, uninstalled: true }))), true),
+    },
+    quiet: {
+      doc: "Mute.",
+      effect: "write",
+      args: s.object({ city: T, on: B }),
+      run: ({ city, on }) => onCity(city, (did) => ops.quiet(did, on).then(() => ({ city: did, quiet: on }))),
+    },
+    forgetCity: {
+      doc: "Forget.",
+      effect: "write",
+      args: CA,
+      run: ({ city }) => onCity(city, async (did) => ({ city: did, removed: (await ops.forgetCity(did)).removed })),
+    },
+    leave: {
+      doc: "Leave.",
+      effect: "write",
+      confirm: true,
+      args: CA,
+      run: ({ city }) => onCity(city, (did) => ops.leave(did).then(() => ({ city: did, left: true }))),
+    },
+    removeCity: {
+      doc: "Remove.",
+      effect: "write",
+      confirm: true,
+      args: CA,
+      run: ({ city }) => onCity(city, async (did) => ({ city: did, removed: await ops.removeCity(did) }), "Switch Sync."),
+    },
+    exportCity: {
+      doc: "Export.",
+      effect: "read",
+      args: CA,
+      run: ({ city }) =>
+        onCity(
+          city,
+          async (did) => {
+            const car = joinBytes(await ops.exportCity(did));
+            return { city: did, car, bytes: car.byteLength };
+          },
+          "Close first.",
+        ),
+    },
+    recover: {
+      doc: "Recover.",
+      effect: "write",
+      args: E,
+      run: () => tryRun(() => ops.recover(), "Reconnect."),
+    },
+    readSpace: {
+      doc: "Quota.",
+      effect: "write",
+      args: E,
+      run: () =>
+        tryRun(async () => {
+          await ops.readSpace();
+          const { space } = ops.snapshot();
+          return { ...(space ? { space } : {}) };
+        }, "Reconnect."),
+    },
+    setAppEnabled: {
+      doc: "Toggle.",
+      effect: "write",
+      args: s.object({ id: T, on: B }),
+      run: ({ id, on }) => onId(() => ops.setAppEnabled(id, on).then(() => ({ id, enabled: on }))),
+    },
+    updateApp: {
+      doc: "Update.",
+      effect: "write",
+      args: IA,
+      run: ({ id }) => onId(() => ops.updateApp(id).then(() => ({ id, updated: true }))),
+    },
+    uninstallApp: {
+      doc: "Remove.",
+      effect: "write",
+      confirm: true,
+      args: IA,
+      run: ({ id }) => onId(() => ops.uninstallApp(id).then(() => ({ id, uninstalled: true }))),
+    },
   });
 }
 

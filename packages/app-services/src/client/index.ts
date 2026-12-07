@@ -1,38 +1,10 @@
-import { unwrapOutcome } from "@pol/app-kit";
-import { bindCommands } from "@pol/ui/helpers";
+import { bindUnwrappedCommands } from "@pol/ui/helpers";
+import { scheduleIdle } from "@pol/ui-kit/host";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import type { Context } from "cordis";
 import { createElement, type ReactNode, useEffect } from "react";
 import { type ServicesFace, ServicesNav, type ServicesProps } from "./nav.tsx";
 import type { ServicesSection } from "./section.tsx";
-
-type IdleHost = {
-  readonly requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
-  readonly cancelIdleCallback?: (id: number) => void;
-};
-
-function scheduleIdle(cb: () => void): () => void {
-  let off = false;
-  let t: ReturnType<typeof setTimeout> | undefined;
-  let id: number | undefined;
-  const h = globalThis as IdleHost;
-  const run = (): void => {
-    if (off) return;
-    const d = typeof document !== "undefined" ? document.documentElement.dataset : undefined;
-    if (d?.polBoot && d.polReady !== "1") {
-      t = setTimeout(run, 200);
-      return;
-    }
-    if (typeof h.requestIdleCallback === "function") id = h.requestIdleCallback(() => !off && cb(), { timeout: 2_000 });
-    else t = setTimeout(() => !off && cb(), 50);
-  };
-  t = setTimeout(run, 0);
-  return () => {
-    off = true;
-    if (t !== undefined) clearTimeout(t);
-    if (id !== undefined) h.cancelIdleCallback?.(id);
-  };
-}
 
 function PendingServicesEntry(props: ServicesProps & { readonly onNeed?: () => void }): ReactNode {
   const { onNeed } = props;
@@ -49,24 +21,24 @@ export const inject = ["slots", "model.services"];
 
 export function apply(ctx: Context): void {
   const model = ctx["model.services"];
-  const cmds = bindCommands(model.commands, "pol-services");
+  const cmds = bindUnwrappedCommands(model.commands, "pol-services");
   const face = (): ServicesFace => ({
     hooks: model.sources,
     choose: async (service, source) => {
-      await unwrapOutcome(cmds.choose(source === undefined ? { service } : { service, source }));
+      await cmds.choose(source === undefined ? { service } : { service, source });
     },
     setKey: async (name, value) => {
-      await unwrapOutcome(cmds.setKey({ name, value }));
+      await cmds.setKey({ name, value });
     },
     deleteKey: async (name) => {
-      await unwrapOutcome(cmds.deleteKey({ name }));
+      await cmds.deleteKey({ name });
     },
-    importEnv: async (text) => (await unwrapOutcome(cmds.importEnv({ text }))).imported,
+    importEnv: async (text) => (await cmds.importEnv({ text })).imported,
     configurePersonalAi: async (input) => {
-      await unwrapOutcome(cmds.configurePersonalAi(input));
+      await cmds.configurePersonalAi(input);
     },
     clearPersonalAi: async () => {
-      await unwrapOutcome(cmds.clearPersonalAi());
+      await cmds.clearPersonalAi();
     },
   });
 

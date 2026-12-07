@@ -1,4 +1,4 @@
-import { type ActionOutcome, cell, derive } from "@pol/app-kit";
+import { cell, derive, unwrapCommands } from "@pol/app-kit";
 import { SHORT_NAME } from "@pol/contract/market";
 import { holderOf, type KnownListing, OPENING_PAGE, SHIPPED_APPS } from "@pol/contract/routes";
 import type { Cell } from "@pol/contract/source";
@@ -14,27 +14,25 @@ import type { Say } from "./words.tsx";
 
 export const inject = ["slots", "locale", "layout", "model.workshop"];
 
-const drop = async (call: Promise<ActionOutcome<unknown>>, strict = false): Promise<void> => {
-  const res = await call;
-  if (strict && !res.ok) throw new Error(res.error.messageKey);
-};
+const ignore = (call: Promise<unknown>): Promise<void> => call.then(() => undefined);
 
 export function apply(ctx: Context): void {
   const model = ctx["model.workshop"];
   const { layout } = ctx;
   const say: Say = (domain) => ctx.locale.bind(domain) as T;
-  const cmds = bindCommands(model.commands, "app-workshop");
+  const rawCmds = bindCommands(model.commands, "app-workshop");
+  const cmds = unwrapCommands(rawCmds);
   const userActs = {
-    visit: (city: string) => drop(cmds.visit({ city }), true),
-    install: (app: string) => drop(cmds.install({ app })),
-    uninstall: (app: string) => drop(cmds.remove({ app })),
-    setEnabled: (app: string, on: boolean) => drop(on ? cmds.enable({ app }) : cmds.disable({ app })),
-    update: (app: string) => drop(cmds.update({ app })),
+    visit: (city: string) => ignore(cmds.visit({ city })),
+    install: (app: string) => ignore(rawCmds.install({ app })),
+    uninstall: (app: string) => ignore(rawCmds.remove({ app })),
+    setEnabled: (app: string, on: boolean) => ignore(on ? rawCmds.enable({ app }) : rawCmds.disable({ app })),
+    update: (app: string) => ignore(rawCmds.update({ app })),
   };
   const cityActs = {
-    setDefault: (app: string, on: boolean) => drop(cmds.setDefault({ app, on }), true),
-    setDesk: (app: string, on: boolean) => drop(cmds.setDesk({ app, on }), true),
-    setDown: (app: string, on: boolean) => drop(cmds.setDown({ app, on }), true),
+    setDefault: (app: string, on: boolean) => ignore(cmds.setDefault({ app, on })),
+    setDesk: (app: string, on: boolean) => ignore(cmds.setDesk({ app, on })),
+    setDown: (app: string, on: boolean) => ignore(cmds.setDown({ app, on })),
   };
 
   layout.page({ key: KEY, exact: [BASE], prefixes: [`${BASE}/`], title: () => say("kiln")("Workshop"), wide: true });

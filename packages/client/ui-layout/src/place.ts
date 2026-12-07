@@ -91,8 +91,11 @@ export async function shownCity(path: string, own: string, options: WhereOptions
     };
   }
 
-  const waited = new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), options.timeoutMs ?? 4000));
-  const found = await Promise.race([lookup(), waited]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waited = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), options.timeoutMs ?? 4000);
+  });
+  const found = await Promise.race([lookup(), waited]).finally(() => clearTimeout(timer));
   if (found) updateKeptPlace(options.storage, key, did, found);
   const host = found?.host ?? before?.host;
   if (host === undefined) return undefined;
