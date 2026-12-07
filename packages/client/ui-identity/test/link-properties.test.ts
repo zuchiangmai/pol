@@ -1,6 +1,6 @@
 import { newLoginCode } from "@pol/zu";
 import fc from "fast-check";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { type GiveEnv, giver, postSealedWithRetry } from "../src/link.ts";
 
 type Outcome =
@@ -77,10 +77,6 @@ test("a sealed key is posted again only after a relay blip, at most four times w
   );
 });
 
-const settle = async (done: () => boolean): Promise<void> => {
-  for (let i = 0; i < 2000 && !done(); i++) await new Promise((resolve) => setImmediate(resolve));
-};
-
 test("a key the relay did not take stays ready to send again: every later 允许 posts the same sealed bytes until the relay takes them or says the code was used, and only then are they wiped (fix 2be9ef21e)", async () => {
   const code = (await newLoginCode("https://city.test")).url;
   const whyArb = fc.constantFrom("the relay answered 500", "the relay answered 429", "the relay answered 503", "Failed to fetch");
@@ -100,7 +96,7 @@ test("a key the relay did not take stays ready to send again: every later 允许
       };
       const giving = giver(env);
       const leave = giving.start(code);
-      await settle(() => giving.giving.getSnapshot().step !== "reading");
+      await vi.waitFor(() => expect(giving.giving.getSnapshot().step).not.toBe("reading"), { timeout: 10_000, interval: 1 });
       expect(giving.giving.getSnapshot().step).toBe("confirm");
 
       for (const [i, why] of failures.entries()) {
@@ -128,4 +124,4 @@ test("a key the relay did not take stays ready to send again: every later 允许
     }),
     { numRuns: 25 },
   );
-});
+}, 60_000);
