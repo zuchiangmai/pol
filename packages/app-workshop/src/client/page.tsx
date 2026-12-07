@@ -61,11 +61,14 @@ export function WorkshopPage({
   };
   const title = say("kiln")("Workshop");
   const place = placeOf(path);
+  const placed = tabOf(place.kind);
+  if (placed !== undefined && placed !== lastTab) setLastTab(placed);
+  const activeTab = placed ?? lastTab;
   const isSubRoute = path !== "" && path !== "installed";
   const parentAddress =
     place.kind === "shipped"
       ? "/workshop/system"
-      : place.kind === "system" || lastTab === "installed"
+      : place.kind === "system" || activeTab === "installed"
         ? "/workshop/installed"
         : "/workshop";
   const plain = (
@@ -99,15 +102,7 @@ export function WorkshopPage({
       )}
       {renderFactorySlot("city.line", {})}
       {shown ? (
-        <Workshop
-          path={path}
-          lastTab={lastTab}
-          setLastTab={setLastTab}
-          search={search}
-          setSearch={setSearch}
-          useKeys={useKeys}
-          {...parts}
-        />
+        <Workshop path={path} tab={activeTab} search={search} setSearch={setSearch} useKeys={useKeys} {...parts} />
       ) : (
         <p className="empty">{t("This device isn’t part of a city yet.")}</p>
       )}
@@ -120,16 +115,14 @@ const tabOf = (kind: ReturnType<typeof placeOf>["kind"]): Tab | undefined =>
 
 function Workshop({
   path,
-  lastTab,
-  setLastTab,
+  tab,
   search,
   setSearch,
   useKeys,
   ...parts
 }: Parts & {
   readonly path: string;
-  readonly lastTab: Tab;
-  readonly setLastTab: (tab: Tab) => void;
+  readonly tab: Tab;
   readonly search: Readonly<Record<Tab, string>>;
   readonly setSearch: (search: Readonly<Record<Tab, string>>) => void;
   readonly useKeys: WorkshopProps["useKeys"];
@@ -139,11 +132,6 @@ function Workshop({
   const shipped = useDevice((d) => d.shipped);
   const error = useMarket((m) => m.error);
   const place = placeOf(path);
-  const placed = tabOf(place.kind);
-  const tab = placed ?? lastTab;
-  useEffect(() => {
-    if (placed !== undefined) setLastTab(placed);
-  }, [placed, setLastTab]);
   const entries = useEntries(parts, tab, search[tab]);
   const listingOf = (id: string): Listing | undefined => listings.find((x) => x.id === id);
 

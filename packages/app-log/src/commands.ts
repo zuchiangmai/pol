@@ -1,4 +1,4 @@
-import { type ActionOutcome, actionErrorOf, defineCommands, s } from "@pol/app-kit";
+import { actionErrorOf, defineCommands, refused, s } from "@pol/app-kit";
 import type { LogBook, LogCheck, LogExportKind, LogImport, LogRecord, LogStats } from "./model.ts";
 
 interface LogCommandOps {
@@ -11,20 +11,20 @@ interface LogCommandOps {
   take(): Promise<void>;
 }
 
-interface LogRecordOutput {
-  readonly id: string;
-  readonly type: string;
-  readonly key: string;
-  readonly by: string;
-  readonly to?: string;
-  readonly at: number;
-  readonly prev: readonly string[];
-  readonly removal: boolean;
-  readonly pending: boolean;
-  readonly refused?: string;
-}
+const serializeRecord = (r: LogRecord) => ({
+  id: r.id,
+  type: r.type,
+  key: r.key,
+  by: r.by,
+  ...(r.to !== undefined ? { to: r.to } : {}),
+  at: r.at,
+  prev: r.prev,
+  removal: r.removal,
+  pending: r.pending,
+  ...(r.refused !== undefined ? { refused: r.refused } : {}),
+});
 
-interface LogCommandArgs {
+interface Args {
   readonly query: {
     readonly type?: string;
     readonly by?: string;
@@ -39,8 +39,8 @@ interface LogCommandArgs {
   readonly transfer: { readonly direction: "give" | "take" };
 }
 
-interface LogCommandRet {
-  readonly query: { readonly total: number; readonly stats: LogStats; readonly records: readonly LogRecordOutput[] };
+interface Ret {
+  readonly query: { readonly total: number; readonly stats: LogStats; readonly records: readonly ReturnType<typeof serializeRecord>[] };
   readonly inspect: { readonly id: string; readonly json: string };
   readonly verify: LogCheck;
   readonly export: { readonly kind: LogExportKind; readonly text: string };
@@ -48,38 +48,16 @@ interface LogCommandRet {
   readonly transfer: { readonly done: boolean };
 }
 
-const serializeRecord = (r: LogRecord): LogRecordOutput => ({
-  id: r.id,
-  type: r.type,
-  key: r.key,
-  by: r.by,
-  ...(r.to !== undefined ? { to: r.to } : {}),
-  at: r.at,
-  prev: r.prev,
-  removal: r.removal,
-  pending: r.pending,
-  ...(r.refused !== undefined ? { refused: r.refused } : {}),
-});
-
-const wrap = async <T>(fn: () => Promise<T>, nextStep: string): Promise<ActionOutcome<T>> => {
-  try {
-    return { ok: true, data: await fn() };
-  } catch (err) {
-    const base = actionErrorOf(err);
-    return { ok: false, error: { ...base, nextStep: base.nextStep ?? nextStep } };
-  }
-};
-
 const { object: obj, optional: opt, string: str, oneOf: one } = s;
 
 export function logCommands(ops: LogCommandOps) {
-  return defineCommands<LogCommandArgs, LogCommandRet>({
-    query: {
-      doc: "Query local signed records.",
-      effect: "read",
-      args: obj({ type: opt(str(128)), by: opt(str(128)), to: opt(str(128)), pendingOnly: opt(s.boolean()), limit: opt(s.int()) }),
-      run: (args) =>
-        wrap(async () => {
+  return defineCommands<Args, Ret>(
+    {
+      query: {
+        doc: "Query local signed records.",
+        effect: "read",
+        args: obj({ type: opt(str(128)), by: opt(str(128)), to: opt(str(128)), pendingOnly: opt(s.boolean()), limit: opt(s.int()) }),
+        async run(args) {
           const book = await ops.readBook();
           let list = book.records;
           const type = args.type?.trim();
@@ -91,67 +69,67 @@ export function logCommands(ops: LogCommandOps) {
           if (args.pendingOnly) list = list.filter((r) => r.pending);
           const total = list.length;
           if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
-          return { total, stats: book.stats, records: list.map(serializeRecord) };
-        }, "Retry."),
-    },
-    inspect: {
-      doc: "Inspect record JSON by CID.",
-      effect: "read",
-      args: obj({ id: s.text(256) }),
-      async run({ id }): Promise<ActionOutcome<LogCommandRet["inspect"]>> {
-        try {
+          return { ok: true as const, data: { total, stats: book.stats, records: list.map(serializeRecord) } };
+        },
+      },
+      inspect: {
+        doc: "Inspect record JSON by CID.",
+        effect: "read",
+        args: obj({ id: s.text(256) }),
+        nextStep: "Run log.query.",
+        async run({ id }) {
           const clean = id.trim();
           const value = await ops.json(clean);
           return value === undefined
-            ? {
-                ok: false,
-                error: { code: "not_found", field: "id", retryable: false, messageKey: "Record Not Found", nextStep: "Run log.query." },
-              }
-            : { ok: true, data: { id: clean, json: JSON.stringify(value) } };
-        } catch (err) {
-          const base = actionErrorOf(err);
-          return { ok: false, error: { ...base, nextStep: base.nextStep ?? "Run log.query." } };
-        }
+            ? refused("not_found", "Record Not Found", "id", "Run log.query.")
+            : { ok: true as const, data: { id: clean, json: JSON.stringify(value) } };
+        },
+      },
+      verify: {
+        doc: "Verify all local records.",
+        effect: "read",
+        async run() {
+          return { ok: true as const, data: await ops.check() };
+        },
+      },
+      export: {
+        doc: "Export pol/records JSON.",
+        effect: "read",
+        args: obj({ kind: opt(one("all", "mine")) }),
+        async run({ kind }) {
+          const chosen: LogExportKind = kind ?? "all";
+          return { ok: true as const, data: { kind: chosen, text: await ops.exportText(chosen) } };
+        },
+      },
+      import: {
+        doc: "Import pol/records JSON.",
+        effect: "write",
+        args: obj({ text: str(50_000_000) }),
+        nextStep: "Pass valid JSON.",
+        async run({ text }) {
+          return { ok: true as const, data: await ops.importText(text) };
+        },
+      },
+      transfer: {
+        doc: "In-person record transfer.",
+        effect: "write",
+        args: obj({ direction: one("give", "take") }),
+        async run({ direction }) {
+          try {
+            if (direction === "give") await ops.give();
+            else await ops.take();
+            return { ok: true as const, data: { done: true } };
+          } catch (err) {
+            return {
+              ok: false as const,
+              error: { ...actionErrorOf(err), code: "unavailable" as const, retryable: false, nextStep: "Use log.export/import." },
+            };
+          }
+        },
       },
     },
-    verify: {
-      doc: "Verify all local records.",
-      effect: "read",
-      run: () => wrap(() => ops.check(), "Retry."),
-    },
-    export: {
-      doc: "Export pol/records JSON.",
-      effect: "read",
-      args: obj({ kind: opt(one("all", "mine")) }),
-      run: ({ kind }) => {
-        const chosen: LogExportKind = kind ?? "all";
-        return wrap(async () => ({ kind: chosen, text: await ops.exportText(chosen) }), "Retry.");
-      },
-    },
-    import: {
-      doc: "Import pol/records JSON.",
-      effect: "write",
-      args: obj({ text: str(50_000_000) }),
-      run: ({ text }) => wrap(() => ops.importText(text), "Pass valid JSON."),
-    },
-    transfer: {
-      doc: "In-person record transfer.",
-      effect: "write",
-      args: obj({ direction: one("give", "take") }),
-      async run({ direction }): Promise<ActionOutcome<LogCommandRet["transfer"]>> {
-        try {
-          if (direction === "give") await ops.give();
-          else await ops.take();
-          return { ok: true, data: { done: true } };
-        } catch (err) {
-          return {
-            ok: false,
-            error: { ...actionErrorOf(err), code: "unavailable", retryable: false, nextStep: "Use log.export/import." },
-          };
-        }
-      },
-    },
-  });
+    { nextStep: "Retry." },
+  );
 }
 
 export type LogCommands = ReturnType<typeof logCommands>;

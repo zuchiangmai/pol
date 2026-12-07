@@ -1,7 +1,7 @@
 import { Button } from "@pol/ui-kit/button";
 import { Sigil } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { type HallCity, isSyncCandidate } from "../model.ts";
 import type { HallProps, T } from "./kit.ts";
 
@@ -25,21 +25,20 @@ export function SyncSheet({
   readonly t: T;
 }): ReactNode {
   const candidates = cities.filter(isSyncCandidate);
-  const initialPick = (): string => {
-    if (syncCity && candidates.some((c) => c.did === syncCity)) return syncCity;
-    return candidates[0]?.did ?? "";
-  };
-  const [picked, setPicked] = useState<string>(initialPick);
+  const defaultPick = syncCity && candidates.some((c) => c.did === syncCity) ? syncCity : (candidates[0]?.did ?? "");
+  const [picked, setPicked] = useState<string>(defaultPick);
+  const [prevOpen, setPrevOpen] = useState(open);
+  const [prevDefault, setPrevDefault] = useState(defaultPick);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-
-  useEffect(() => {
-    if (!open) return;
+  if (open && (!prevOpen || prevDefault !== defaultPick)) {
+    setPrevOpen(open);
+    setPrevDefault(defaultPick);
     setErr("");
-    setPicked(
-      syncCity && cities.some((c) => c.did === syncCity && isSyncCandidate(c)) ? syncCity : (cities.find(isSyncCandidate)?.did ?? ""),
-    );
-  }, [open, syncCity, cities]);
+    setPicked(defaultPick);
+  } else if (prevOpen !== open) {
+    setPrevOpen(open);
+  }
 
   const standingLabel = (s: HallCity["standing"]): string => {
     if (s === "coordinator") return words.os("Coordinator");

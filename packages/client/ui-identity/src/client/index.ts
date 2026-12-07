@@ -1,8 +1,7 @@
-import { unwrapOutcome } from "@pol/app-kit";
 import { cell, type Source } from "@pol/app-kit/source";
-import type { ActionOutcome } from "@pol/contract/outcome";
 import type { RegistrationStatus } from "@pol/device";
-import { bindCommands, withSaid } from "@pol/ui/helpers";
+import { bindUnwrappedCommands, withSaid } from "@pol/ui/helpers";
+import { scheduleIdle } from "@pol/ui-kit/host";
 import type { LayoutService } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { type ReactNode, useEffect } from "react";
@@ -29,48 +28,6 @@ import { HOME, SaveCard, type SaveCardFace } from "./save-card.tsx";
 import type { IdentitySection as IdentitySectionComponent, SectionFace } from "./section.tsx";
 import { canShareSheet, shareSheet, sheetImage } from "./sheet.ts";
 import { VerifyCard, type VerifyFace } from "./verify.tsx";
-
-interface IdleHost {
-  readonly requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
-  readonly cancelIdleCallback?: (id: number) => void;
-}
-
-function scheduleIdle(cb: () => void): () => void {
-  let cancelled = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let idleId: number | undefined;
-  const host = globalThis as IdleHost;
-  const run = (): void => {
-    if (cancelled) return;
-    if (typeof document !== "undefined") {
-      const root = document.documentElement;
-      if (root.dataset.polBoot && root.dataset.polReady !== "1") {
-        timer = setTimeout(run, 200);
-        return;
-      }
-    }
-    if (typeof host.requestIdleCallback === "function") {
-      idleId = host.requestIdleCallback(
-        () => {
-          idleId = undefined;
-          if (!cancelled) cb();
-        },
-        { timeout: 2_000 },
-      );
-    } else {
-      timer = setTimeout(() => {
-        timer = undefined;
-        if (!cancelled) cb();
-      }, 50);
-    }
-  };
-  timer = setTimeout(run, 0);
-  return () => {
-    cancelled = true;
-    if (timer !== undefined) clearTimeout(timer);
-    if (idleId !== undefined) host.cancelIdleCallback?.(idleId);
-  };
-}
 
 function PendingSurface({ onNeed }: { readonly onNeed: () => void }): ReactNode {
   useEffect(() => {
@@ -622,13 +579,13 @@ function register(ctx: Context): void {
   ctx.inject(["registration"], (inner) => registerWhenMissing(inner, words));
 
   const model = ctx.get("model.identity");
-  const cmds = model ? bindCommands(model.commands, "pol-identity") : undefined;
+  const cmds = model ? bindUnwrappedCommands(model.commands, "pol-identity") : undefined;
   const cityArg = (): { readonly city?: string } => {
     const did = (ctx.get("uiCity") as { readonly did?: string } | undefined)?.did;
     return did && did !== "" ? { city: did } : {};
   };
-  const runProfile = async <T>(call: Promise<ActionOutcome<T>>): Promise<void> => {
-    await unwrapOutcome(call);
+  const runProfile = async (call: Promise<unknown>): Promise<void> => {
+    await call;
     await person.refresh();
   };
   const profileActions = cmds

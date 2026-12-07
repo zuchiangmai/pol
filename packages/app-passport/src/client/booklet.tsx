@@ -714,12 +714,12 @@ function Visa({
 }): ReactNode {
   const [invite, setInvite] = useState("");
   const [note, setNote] = useState("");
-  const was = useRef(p.kind);
+  const [prevKind, setPrevKind] = useState(p.kind);
   const [landed, setLanded] = useState(false);
-  useEffect(() => {
-    if (was.current !== "resident" && p.kind === "resident") setLanded(true);
-    was.current = p.kind;
-  }, [p.kind]);
+  if (prevKind !== p.kind) {
+    setPrevKind(p.kind);
+    if (p.kind === "resident") setLanded(true);
+  }
   const lived = p.kind === "resident" || p.kind === "past";
   const choose = !guest && (p.reserved !== undefined || p.assigned !== undefined);
   const role = p.coordinator ? tPassport("Coordinator") : tPassport("Resident");

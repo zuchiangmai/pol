@@ -54,12 +54,19 @@ function occupy(ctx: Context, config: LayoutConfig): void {
   let first = true;
   let waitingReady = false;
   let cancelReadyWait: (() => void) | undefined;
+  let readyTimer: ReturnType<typeof setTimeout> | undefined;
   const markReady = (): void => {
     if (!first) return;
     first = false;
     ready();
   };
-  ctx.effect(() => () => cancelReadyWait?.(), "ui-layout.ready-wait");
+  ctx.effect(
+    () => () => {
+      clearTimeout(readyTimer);
+      cancelReadyWait?.();
+    },
+    "ui-layout.ready-wait",
+  );
   const embedded =
     config.standalone && isEmbeddedWindow()
       ? {
@@ -99,7 +106,7 @@ function occupy(ctx: Context, config: LayoutConfig): void {
         const finish = (): void => {
           cancelReadyWait?.();
           cancelReadyWait = undefined;
-          setTimeout(markReady, 0);
+          readyTimer = setTimeout(markReady, 0);
         };
         const checkDone = (): void => {
           const cur = layout.panelInfo.getSnapshot();

@@ -2,7 +2,7 @@ import type { FactoryProps } from "@pol/ui";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
 import { BarActions, PageBar } from "@pol/ui-kit/page-bar";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { buildSwitchItems, isSwitchItemCurrent } from "./command.tsx";
 import { BarImage, BarWord, ClosedNote, Line, useWordPress, Word } from "./parts.tsx";
 
@@ -25,17 +25,17 @@ function CitySwitcher({
 }: FactoryProps<"city.switcher"> & { readonly inCapsule?: boolean }): ReactNode {
   const [menuOpen, setMenuOpen] = useState(false);
   const path = usePanelInfo((info) => info.path);
+  const [prevPath, setPrevPath] = useState(path);
+  if (prevPath !== path) {
+    setPrevPath(path);
+    setMenuOpen(false);
+  }
   const did = useCity((c) => c.did);
   const name = useCity((c) => c.name) || t("This city");
   const loaded = useCity((c) => c.loaded);
   const resident = useCity((c) => c.resident);
   const roles = useCity((c) => c.roles);
   const installed = useSwitchApps((list) => list);
-
-  useEffect(() => {
-    void path;
-    setMenuOpen(false);
-  }, [path]);
 
   const items = buildSwitchItems(installed, loaded, resident, roles, words, t, false);
   const jump = (target: string): void => {

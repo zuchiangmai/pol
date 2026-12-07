@@ -8,7 +8,7 @@ import {
   validateFormAnswers,
 } from "@pol/app-kit";
 import { Star } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { Button } from "./button.tsx";
 import { Field } from "./field.tsx";
 import { Input } from "./input.tsx";
@@ -89,16 +89,13 @@ export function FormRenderer({
   const [localErrors, setLocalErrors] = useState<Readonly<Record<string, string>>>({});
   const [submitError, setSubmitError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const lastDefId = useRef(def.id);
-
-  useEffect(() => {
-    if (!controlled && lastDefId.current !== def.id) {
-      lastDefId.current = def.id;
-      setDraft(seedDraft(def.fields, initial));
-      setLocalErrors({});
-      setSubmitError("");
-    }
-  });
+  const [prevDefId, setPrevDefId] = useState(def.id);
+  if (!controlled && prevDefId !== def.id) {
+    setPrevDefId(def.id);
+    setDraft(seedDraft(def.fields, initial));
+    setLocalErrors({});
+    setSubmitError("");
+  }
 
   const current = controlled ? values : draft;
   const shownErrors = externalErrors ?? localErrors;

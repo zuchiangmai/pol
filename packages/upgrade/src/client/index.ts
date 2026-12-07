@@ -1,5 +1,6 @@
-import { unwrapOutcome } from "@pol/app-kit";
+import { unwrapCommands } from "@pol/app-kit";
 import { bindCommands } from "@pol/ui/helpers";
+import { scheduleIdle } from "@pol/ui-kit/host";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { createElement, type ReactNode, useEffect } from "react";
@@ -10,34 +11,6 @@ import { createUpgradeWords } from "./words.ts";
 export const inject = ["slots", "layout", "model.upgrade"];
 
 const KEY_PATH = "/upgrade/key";
-
-type IdleHost = {
-  readonly requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
-  readonly cancelIdleCallback?: (id: number) => void;
-};
-
-function scheduleIdle(cb: () => void): () => void {
-  let off = false;
-  let t: ReturnType<typeof setTimeout> | undefined;
-  let id: number | undefined;
-  const h = globalThis as IdleHost;
-  const run = (): void => {
-    if (off) return;
-    const d = typeof document !== "undefined" ? document.documentElement.dataset : undefined;
-    if (d?.polBoot && d.polReady !== "1") {
-      t = setTimeout(run, 200);
-      return;
-    }
-    if (typeof h.requestIdleCallback === "function") id = h.requestIdleCallback(() => !off && cb(), { timeout: 2_000 });
-    else t = setTimeout(() => !off && cb(), 50);
-  };
-  t = setTimeout(run, 0);
-  return () => {
-    off = true;
-    if (t !== undefined) clearTimeout(t);
-    if (id !== undefined) h.cancelIdleCallback?.(id);
-  };
-}
 
 const trimmed = (path: string): string => (path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path);
 const isKeyPath = (path: string): boolean => trimmed(path) === KEY_PATH;
@@ -70,22 +43,23 @@ function PendingUpgrade(props: Parameters<typeof UpgradePageComponent>[0] & { re
 
 export async function apply(ctx: Context): Promise<void> {
   const model = ctx["model.upgrade"];
-  const cmds = bindCommands(model.commands, GUIDE);
+  const rawCmds = bindCommands(model.commands, GUIDE);
+  const cmds = unwrapCommands(rawCmds);
   const words = createUpgradeWords();
   const face = (): GuideFace => ({
     hooks: { guide: model.sources.guide },
     words,
     readKey: async (text) => {
-      const res = await cmds.readKey({ text });
+      const res = await rawCmds.readKey({ text });
       if (res.ok) return { id: res.data.id };
       return { refused: text.trim() === "" ? "empty" : "wrong" };
     },
     begin: async (id) => {
-      await unwrapOutcome(cmds.migrate({ id }));
+      await cmds.migrate({ id });
     },
-    checkName: async (name) => (await unwrapOutcome(cmds.checkName({ name }))).status,
+    checkName: async (name) => (await cmds.checkName({ name })).status,
     setName: async (name) => {
-      await unwrapOutcome(cmds.setName({ name }));
+      await cmds.setName({ name });
     },
     enter: () => {
       const identity = ctx.get("uiIdentity") as { enter?(address?: string): void } | undefined;
