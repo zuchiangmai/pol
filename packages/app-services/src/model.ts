@@ -1,5 +1,6 @@
 import type { Source } from "@pol/app-kit";
 import type { SocialPlatform } from "@pol/contract/svc/social";
+import type { ServicesCommands } from "./commands.ts";
 
 export type { SocialPlatform };
 
@@ -77,6 +78,7 @@ export interface Services {
 
 export interface ServicesModel {
   readonly sources: { readonly services: Source<Services> };
+  readonly commands: ServicesCommands;
   choose(service: string, source: string | undefined): Promise<void>;
   setKey(name: string, value: string): Promise<void>;
   deleteKey(name: string): Promise<void>;

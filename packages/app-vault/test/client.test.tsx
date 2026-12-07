@@ -12,6 +12,7 @@ import { Context } from "cordis";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as vaultClient from "../src/client/index.ts";
+import { vaultCommands } from "../src/commands.ts";
 import { VAULT_HOME, type VaultDiskInput, type VaultModel, type VaultSnapshot } from "../src/model.ts";
 
 vi.hoisted(() => {
@@ -256,64 +257,130 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
     const diskImports: VaultDiskInput[] = [];
     const clearedCities: string[] = [];
 
-    const fakeModel: VaultModel = {
-      sources: { vault: vaultCell },
-      readHostSpace: async () => {},
-      recoverFromHost: async () => ({ before: 2, after: 2 }),
-      pinMissingFiles: async () => ({ fetched: 0, stillMissing: 0 }),
-      clearCityCache: async (cityDid) => {
-        clearedCities.push(cityDid);
-        return 3;
-      },
-      exportCar: async () => [utf8("car")],
-      exportReadable: async () => '{"format":"pol/vault-readable"}',
-      buildMirrorFiles: async () => [
-        { path: "did.json", bytes: utf8('{"did":"did:zu:ewvi7nxzyoun6zhxrhs64oiz"}'), immutable: false },
-        { path: "tape/note/note1.json", bytes: utf8('{"title":"炉边对谈 #04"}'), immutable: false },
-        { path: ".zu/headers/bafyreigarden1.cbor", bytes: encode({ ok: 1 }), immutable: true },
-        { path: ".zu/local/personal.seal", bytes: encode({ mode: "self", boxes: [] }), immutable: false },
-      ],
-      previewArchive: async () => ({ totalItems: 4, syncCount: 2, localOnlyCount: 2, cityName: "清迈", needsPassphrase: false }),
-      importArchive: async () => ({
-        format: "car",
-        recordsKept: 0,
+    const readHostSpace = async () => {};
+    const recoverFromHost = async () => ({ before: 2, after: 2 });
+    const pinMissingFiles = async () => ({ fetched: 0, stillMissing: 0 });
+    const clearCityCache = async (cityDid: string) => {
+      clearedCities.push(cityDid);
+      return 3;
+    };
+    const exportCar = async () => [utf8("car")];
+    const exportReadable = async () => '{"format":"pol/vault-readable"}';
+    const buildMirrorFiles = async () => [
+      { path: "did.json", bytes: utf8('{"did":"did:zu:ewvi7nxzyoun6zhxrhs64oiz"}'), immutable: false },
+      { path: "tape/note/note1.json", bytes: utf8('{"title":"炉边对谈 #04"}'), immutable: false },
+      { path: ".zu/headers/bafyreigarden1.cbor", bytes: encode({ ok: 1 }), immutable: true },
+      { path: ".zu/local/personal.seal", bytes: encode({ mode: "self", boxes: [] }), immutable: false },
+    ];
+    const previewArchive = async () => ({ totalItems: 4, syncCount: 2, localOnlyCount: 2, cityName: "清迈", needsPassphrase: false });
+    const importArchive = async () => ({
+      format: "car" as const,
+      recordsKept: 0,
+      recordsHeld: 0,
+      blobsKept: 0,
+      blobsHeld: 0,
+      localItemsRestored: 0,
+      syncedRecords: 0,
+      localOnlyRecords: 0,
+      needsPassphrase: false,
+      refused: [],
+    });
+    const importDiskBlocks = async (input: VaultDiskInput) => {
+      diskImports.push(input);
+      return {
+        format: "disk" as const,
+        recordsKept: input.headers.length,
         recordsHeld: 0,
         blobsKept: 0,
         blobsHeld: 0,
         localItemsRestored: 0,
-        syncedRecords: 0,
+        syncedRecords: input.headers.length,
         localOnlyRecords: 0,
         needsPassphrase: false,
         refused: [],
-      }),
-      importDiskBlocks: async (input) => {
-        diskImports.push(input);
-        return {
-          format: "disk",
-          recordsKept: input.headers.length,
-          recordsHeld: 0,
-          blobsKept: 0,
-          blobsHeld: 0,
-          localItemsRestored: 0,
-          syncedRecords: input.headers.length,
-          localOnlyRecords: 0,
-          needsPassphrase: false,
-          refused: [],
-        };
+      };
+    };
+    const syncPortableToCity = async () => ({ queuedRecords: 1, queuedFiles: 0 });
+    const clearLocalType = async () => 1;
+    const inspectRecord = async () => ({ cid: "bafyreigarden1" });
+    const inspectEntry = async (id: string) => ({
+      id,
+      ref: "bafyreigarden1",
+      title: "山脚驻地手记",
+      at: 1_795_000_010_000,
+      bytes: 1024,
+      rows: [{ label: "标题", value: "山脚驻地手记" }],
+      json: '{"title":"山脚驻地手记"}',
+    });
+    const verifyAll = async () => ({ passed: 2, unchecked: 0, failed: [] });
+    const rotateKey = async () => ({ currentKv: 2, versions: 2 });
+
+    const folder = createPodFolderController({
+      source: {
+        getSnapshot: () => ({
+          revision: vaultCell.getSnapshot().revision,
+          me: vaultCell.getSnapshot().me,
+          knownRecordCids: vaultCell.getSnapshot().knownRecordCids,
+          localMediaCids: vaultCell
+            .getSnapshot()
+            .media.items.filter((m) => m.local)
+            .map((m) => m.cid),
+        }),
+        subscribe: (listener) => vaultCell.subscribe(listener),
       },
-      syncPortableToCity: async () => ({ queuedRecords: 1, queuedFiles: 0 }),
-      clearLocalType: async () => 1,
-      inspectRecord: async () => ({ cid: "bafyreigarden1" }),
-      inspectEntry: async (id) => ({
-        id,
-        ref: "bafyreigarden1",
-        title: "山脚驻地手记",
-        at: 1_795_000_010_000,
-        bytes: 1024,
-        rows: [{ label: "标题", value: "山脚驻地手记" }],
-        json: '{"title":"山脚驻地手记"}',
+      buildMirrorFiles,
+      importDiskBlocks,
+      importLegacyArchive: () => importArchive(),
+    });
+    const connectFolder = () => folder.connect();
+    const reconnectFolder = () => folder.reconnect();
+    const syncFolderNow = () => folder.syncNow();
+    const disconnectFolder = () => folder.disconnect();
+
+    const fakeModel: VaultModel = {
+      sources: { vault: vaultCell, folder: folder.source },
+      commands: vaultCommands({
+        snapshot: () => vaultCell.getSnapshot(),
+        folderSnapshot: () => folder.source.getSnapshot(),
+        readHostSpace,
+        recoverFromHost,
+        pinMissingFiles,
+        exportCar,
+        exportReadable,
+        previewArchive,
+        importArchive,
+        syncPortableToCity,
+        clearLocalType,
+        clearCityCache,
+        inspectRecord,
+        inspectEntry,
+        verifyAll,
+        rotateKey,
+        connectFolder,
+        reconnectFolder,
+        syncFolderNow,
+        disconnectFolder,
       }),
-      verifyAll: async () => ({ passed: 2, unchecked: 0, failed: [] }),
+      readHostSpace,
+      recoverFromHost,
+      pinMissingFiles,
+      clearCityCache,
+      exportCar,
+      exportReadable,
+      buildMirrorFiles,
+      previewArchive,
+      importArchive,
+      importDiskBlocks,
+      syncPortableToCity,
+      clearLocalType,
+      inspectRecord,
+      inspectEntry,
+      verifyAll,
+      rotateKey,
+      connectFolder,
+      reconnectFolder,
+      syncFolderNow,
+      disconnectFolder,
     };
 
     root = new Context();
@@ -340,7 +407,6 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
       draws: () => [{ key: "test-hall", sub: "" }],
     });
     root.provide("model.vault", fakeModel);
-    root.provide("pod", { createFolderController: createPodFolderController });
     const clientFiber = root.use(vaultClient);
     await clientFiber;
     expect(slots.entriesOfSlot("hall.section").some((e) => e.options.id === "vault")).toBe(true);
@@ -484,17 +550,26 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
       ],
     };
 
-    const model: VaultModel = {
-      sources: { vault: cell(enSnap) },
-      readHostSpace: async () => {},
-      recoverFromHost: async () => ({ before: 0, after: 0 }),
-      pinMissingFiles: async () => ({ fetched: 0, stillMissing: 0 }),
-      clearCityCache: async () => 0,
-      exportCar: async () => [],
-      exportReadable: async () => "{}",
+    const enCell = cell(enSnap);
+    const enFolder = createPodFolderController({
+      source: {
+        getSnapshot: () => ({ revision: 1, me: enSnap.me, knownRecordCids: [], localMediaCids: [] }),
+        subscribe: () => () => {},
+      },
       buildMirrorFiles: async () => [],
-      previewArchive: async () => ({ totalItems: 0, syncCount: 0, localOnlyCount: 0, cityName: "", needsPassphrase: false }),
-      importArchive: async () => ({
+      importDiskBlocks: async () => ({
+        format: "disk",
+        recordsKept: 0,
+        recordsHeld: 0,
+        blobsKept: 0,
+        blobsHeld: 0,
+        localItemsRestored: 0,
+        syncedRecords: 0,
+        localOnlyRecords: 0,
+        needsPassphrase: false,
+        refused: [],
+      }),
+      importLegacyArchive: async () => ({
         format: "car",
         recordsKept: 0,
         recordsHeld: 0,
@@ -506,8 +581,19 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
         needsPassphrase: false,
         refused: [],
       }),
-      importDiskBlocks: async () => ({
-        format: "disk",
+    });
+    const enOps = {
+      snapshot: () => enCell.getSnapshot(),
+      folderSnapshot: () => enFolder.source.getSnapshot(),
+      readHostSpace: async () => {},
+      recoverFromHost: async () => ({ before: 0, after: 0 }),
+      pinMissingFiles: async () => ({ fetched: 0, stillMissing: 0 }),
+      clearCityCache: async () => 0,
+      exportCar: async () => [],
+      exportReadable: async () => "{}",
+      previewArchive: async () => ({ totalItems: 0, syncCount: 0, localOnlyCount: 0, cityName: "", needsPassphrase: false }),
+      importArchive: async () => ({
+        format: "car" as const,
         recordsKept: 0,
         recordsHeld: 0,
         blobsKept: 0,
@@ -523,10 +609,32 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
       inspectRecord: async () => undefined,
       inspectEntry: async () => undefined,
       verifyAll: async () => ({ passed: 0, unchecked: 0, failed: [] }),
+      rotateKey: async () => ({ currentKv: 2, versions: 2 }),
+      connectFolder: () => enFolder.connect(),
+      reconnectFolder: () => enFolder.reconnect(),
+      syncFolderNow: () => enFolder.syncNow(),
+      disconnectFolder: () => enFolder.disconnect(),
+    };
+    const model: VaultModel = {
+      sources: { vault: enCell, folder: enFolder.source },
+      commands: vaultCommands(enOps),
+      ...enOps,
+      buildMirrorFiles: async () => [],
+      importDiskBlocks: async () => ({
+        format: "disk",
+        recordsKept: 0,
+        recordsHeld: 0,
+        blobsKept: 0,
+        blobsHeld: 0,
+        localItemsRestored: 0,
+        syncedRecords: 0,
+        localOnlyRecords: 0,
+        needsPassphrase: false,
+        refused: [],
+      }),
     };
 
     root.provide("model.vault", model);
-    root.provide("pod", { createFolderController: createPodFolderController });
     await root.use(vaultClient);
     root.layout.go(VAULT_HOME);
 

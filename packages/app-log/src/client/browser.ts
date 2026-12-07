@@ -1,4 +1,7 @@
-import type { Dump } from "./face.ts";
+export interface Dump {
+  readonly name: string;
+  readonly text: string;
+}
 
 const framed = (): boolean => {
   try {

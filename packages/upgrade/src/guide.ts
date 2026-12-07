@@ -1,4 +1,5 @@
 import type { Source } from "@pol/app-kit/source";
+import { type UpgradeCommands, upgradeCommands } from "./commands.ts";
 import type { OldIdentity } from "./identity.ts";
 import { type NameCheck, type Preview, type Snapshot, stepOf, type UpgradeModel } from "./model.ts";
 import type { OldEntry } from "./old.ts";
@@ -30,6 +31,7 @@ export const GUIDE = "upgrade";
 
 export interface GuideModel {
   readonly sources: { readonly guide: Source<GuideSnapshot> };
+  readonly commands: UpgradeCommands;
   readKey(text: string): Promise<KeyRead>;
   begin(id: string): Promise<void>;
   checkName(name: string): Promise<NameCheck>;
@@ -43,12 +45,23 @@ declare module "cordis" {
 }
 
 export function guideModel(guide: GuideApi): GuideModel {
+  const readKey = (text: string) => guide.readKey(text);
+  const begin = (id: string) => guide.begin(id);
+  const checkName = (name: string) => guide.checkName(name);
+  const setName = (name: string) => guide.setName(name);
   return {
     sources: { guide: { getSnapshot: guide.getSnapshot, subscribe: guide.subscribe } },
-    readKey: (text) => guide.readKey(text),
-    begin: (id) => guide.begin(id),
-    checkName: (name) => guide.checkName(name),
-    setName: (name) => guide.setName(name),
+    commands: upgradeCommands({
+      snapshot: guide.getSnapshot,
+      readKey,
+      begin,
+      checkName,
+      setName,
+    }),
+    readKey,
+    begin,
+    checkName,
+    setName,
   };
 }
 

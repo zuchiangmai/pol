@@ -5,9 +5,10 @@ import { LISTING_TYPE, parseListing } from "@pol/contract/market";
 import type { DataItem, RecordClient } from "@pol/device";
 import { kindOf as classWord } from "@pol/locale/perm";
 import { appTitle, domain, lang } from "@pol/locale/words";
-import type { PodService } from "@pol/pod";
+import type { PodMirrorTarget, PodMirrorTargetSnapshot, PodService } from "@pol/pod";
 import { Cid, decode, encode, type Header, isValueMap, KEYCHAIN_KEY, resolvePath, toJson, utf8, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
+import { vaultCommands } from "./commands.ts";
 import type {
   PodTableInfo,
   VaultCityMirror,
@@ -1703,270 +1704,346 @@ export function vaultModel(ctx: Context): VaultModel {
     notifyIfWatching();
   });
 
-  return {
-    sources: { vault: vaultSource },
-    readHostSpace,
+  const recoverFromHost: VaultModel["recoverFromHost"] = async () => {
+    const res = await pod.recoverFromHost();
+    dirty = true;
+    await refresh();
+    vaultSource.getSnapshot();
+    return res;
+  };
 
-    async recoverFromHost() {
-      const res = await pod.recoverFromHost();
-      dirty = true;
-      await refresh();
-      vaultSource.getSnapshot();
-      return res;
-    },
+  const pinMissingFiles: VaultModel["pinMissingFiles"] = async () => {
+    const res = await pod.pinMissingFiles();
+    dirty = true;
+    await refresh();
+    vaultSource.getSnapshot();
+    return res;
+  };
 
-    async pinMissingFiles() {
-      const res = await pod.pinMissingFiles();
-      dirty = true;
-      await refresh();
-      vaultSource.getSnapshot();
-      return res;
-    },
+  const exportCar: VaultModel["exportCar"] = async (options = {}) => pod.exportCar(options);
 
-    async exportCar(options = {}) {
-      return pod.exportCar(options);
-    },
+  const exportReadable: VaultModel["exportReadable"] = async (scope = "mine") => pod.exportReadable(scope, slotLabelsNow());
 
-    async exportReadable(scope = "mine") {
-      return pod.exportReadable(scope, slotLabelsNow());
-    },
+  const buildMirrorFiles: VaultModel["buildMirrorFiles"] = async (options = {}) => pod.buildMirrorFiles(options);
 
-    async buildMirrorFiles(options = {}) {
-      return pod.buildMirrorFiles(options);
-    },
+  const previewArchive: VaultModel["previewArchive"] = async (bytes): Promise<VaultImportPreview> => pod.previewArchive(bytes);
 
-    async previewArchive(bytes): Promise<VaultImportPreview> {
-      return pod.previewArchive(bytes);
-    },
+  const importArchive: VaultModel["importArchive"] = async (bytes, options: VaultImportOptions = {}) => {
+    const res = await pod.importArchive(bytes, options);
+    dirty = true;
+    await refresh();
+    vaultSource.getSnapshot();
+    return res;
+  };
 
-    async importArchive(bytes, options: VaultImportOptions = {}) {
-      const res = await pod.importArchive(bytes, options);
-      dirty = true;
-      await refresh();
-      vaultSource.getSnapshot();
-      return res;
-    },
+  const importDiskBlocks: VaultModel["importDiskBlocks"] = async (input: VaultDiskInput) => {
+    const res = await pod.importDiskBlocks(input);
+    dirty = true;
+    await refresh();
+    vaultSource.getSnapshot();
+    return res;
+  };
 
-    async importDiskBlocks(input: VaultDiskInput) {
-      const res = await pod.importDiskBlocks(input);
-      dirty = true;
-      await refresh();
-      vaultSource.getSnapshot();
-      return res;
-    },
+  const syncPortableToCity: VaultModel["syncPortableToCity"] = async () => {
+    const res = await pod.syncPortableToCity();
+    dirty = true;
+    await refresh();
+    vaultSource.getSnapshot();
+    return res;
+  };
 
-    async syncPortableToCity() {
-      const res = await pod.syncPortableToCity();
-      dirty = true;
-      await refresh();
-      vaultSource.getSnapshot();
-      return res;
-    },
+  const clearLocalType: VaultModel["clearLocalType"] = async (space, type) => {
+    const removed = await pod.clearLocalType(space, type);
+    dirty = true;
+    await refresh();
+    vaultSource.getSnapshot();
+    return removed;
+  };
 
-    async clearLocalType(space, type) {
-      const removed = await pod.clearLocalType(space, type);
-      dirty = true;
-      await refresh();
-      vaultSource.getSnapshot();
-      return removed;
-    },
+  const clearCityCache: VaultModel["clearCityCache"] = async (cityDid) => {
+    const removed = await pod.clearCityCache(cityDid);
+    dirty = true;
+    await refresh();
+    vaultSource.getSnapshot();
+    return removed;
+  };
 
-    async clearCityCache(cityDid) {
-      const removed = await pod.clearCityCache(cityDid);
-      dirty = true;
-      await refresh();
-      vaultSource.getSnapshot();
-      return removed;
-    },
+  const inspectRecord: VaultModel["inspectRecord"] = async (id) => {
+    const rawId = id.startsWith("rec:") ? id.slice(4) : id;
+    const folded = await foldNow();
+    const found = folded.items.find((i) => i.id === rawId);
+    const entry = store.entry(rawId);
+    const header = found?.header ?? entry?.header;
+    if (!header) return undefined;
+    const body = found?.body ?? (entry ? await store.bodyOf(entry) : undefined);
+    let unsealed: unknown;
+    const who = me();
+    const keys = ctx.get("keys");
+    if (header.type === SEALED_TYPE && header.by === who && keys?.seals() && body?.box instanceof Uint8Array) {
+      const bound = utf8(`${who}\n${SEALED_TYPE}\n${header.key}`);
+      const plain = (await keys.openOwn(body.box, bound, kvOfBody(body))) ?? (await keys.openLegacyOwn(body.box, bound));
+      if (plain) {
+        try {
+          unsealed = toJson(decode(plain));
+        } catch {
+          unsealed = undefined;
+        }
+      }
+    }
+    return {
+      cid: rawId,
+      uri: `zu://${header.by}/${header.type}/${header.key}`,
+      header: toJson(header),
+      body: body === undefined ? null : toJson(body),
+      ...(unsealed === undefined ? {} : { decrypted: unsealed }),
+    };
+  };
 
-    async inspectRecord(id) {
-      const rawId = id.startsWith("rec:") ? id.slice(4) : id;
-      const folded = await foldNow();
-      const found = folded.items.find((i) => i.id === rawId);
-      const entry = store.entry(rawId);
-      const header = found?.header ?? entry?.header;
-      if (!header) return undefined;
-      const body = found?.body ?? (entry ? await store.bodyOf(entry) : undefined);
-      let unsealed: unknown;
+  const inspectEntry: VaultModel["inspectEntry"] = async (id): Promise<VaultEntryDetail | undefined> => {
+    if (id.startsWith("data:")) {
+      const parts = id.slice(5).split(":");
+      const space = decodeURIComponent(parts[0] ?? "");
+      const type = decodeURIComponent(parts[1] ?? "");
+      const key = decodeURIComponent(parts.slice(2).join(":"));
+      const handle = pod.dataSpaces().find((s) => s.space === space);
+      if (!handle) return undefined;
+      const items = await handle.exportItems(ctx);
+      const found = items.find((i) => i.type === type && i.key === key);
+      if (!found) return undefined;
+      const meta = describeTypeFromEnv(readEnv())(type, "device");
+      const summary = summarizeLocalItem(found, meta.word);
+      const rows = valueMapRows(found.value);
+      return {
+        id,
+        ref: `local:${space}:${type}:${key}`,
+        title: summary.title,
+        at: summary.at,
+        bytes: encode(found.value).length,
+        rows,
+        json: JSON.stringify({ space, type, key, value: toJson(found.value) }, null, 2),
+      };
+    }
+
+    if (id.startsWith("box:")) {
+      const slotKey = id.slice(4);
       const who = me();
       const keys = ctx.get("keys");
-      if (header.type === SEALED_TYPE && header.by === who && keys?.seals() && body?.box instanceof Uint8Array) {
-        const bound = utf8(`${who}\n${SEALED_TYPE}\n${header.key}`);
-        const plain = (await keys.openOwn(body.box, bound, kvOfBody(body))) ?? (await keys.openLegacyOwn(body.box, bound));
+      const folded = await foldNow();
+      const matches = folded.items.filter(
+        (i) =>
+          i.header.type === SEALED_TYPE && i.header.key === slotKey && i.header.to === undefined && (who === "" || i.header.by === who),
+      );
+      const byCid = new Map<string, Header>(matches.map((m) => [m.id, m.header]));
+      const resolved = resolvePath(
+        matches.map((m) => ({ cid: Cid.parse(m.id), header: m.header })),
+        (cid) => byCid.get(cid) ?? store.lookup(cid),
+      );
+      const currentIds = new Set(resolved.current.map((c) => c.cid.toString()));
+      const liveMatches = matches
+        .filter((m) => currentIds.has(m.id) && m.header.body !== null)
+        .sort((a, b) => Number(BigInt(b.header.at) - BigInt(a.header.at)));
+      const newest = liveMatches[0];
+      if (!newest) return undefined;
+      let slotName = slotKey === KEYCHAIN_KEY ? KEYCHAIN_KEY : `slot:${slotKey.slice(0, 8)}`;
+      if (slotKey !== KEYCHAIN_KEY && who !== "" && keys?.seals()) {
+        for (const candidate of store.sealedSlots()) {
+          const [derived, legacy] = await Promise.all([keys.slotOf(candidate), keys.legacySlotOf(candidate)]);
+          if (derived === slotKey || legacy === slotKey) {
+            slotName = candidate;
+            break;
+          }
+        }
+      }
+      let decodedMap: ValueMap | undefined;
+      if (who !== "" && keys?.seals() && newest.body?.box instanceof Uint8Array) {
+        const bound = utf8(`${who}\n${SEALED_TYPE}\n${slotKey}`);
+        const plain =
+          (await keys.openOwn(newest.body.box, bound, kvOfBody(newest.body))) ?? (await keys.openLegacyOwn(newest.body.box, bound));
         if (plain) {
           try {
-            unsealed = toJson(decode(plain));
+            const d = decode(plain);
+            if (isValueMap(d)) decodedMap = d;
           } catch {
-            unsealed = undefined;
+            decodedMap = undefined;
           }
         }
       }
+      if (decodedMap?.v === 2 && decodedMap.kind === "pod.row" && typeof decodedMap.type === "string") {
+        slotName = `pod.table:${decodedMap.type}`;
+      }
+      const slotLabels = slotLabelsNow();
+      const sealedFileName =
+        decodedMap?.v === 2 && decodedMap.kind === "pod.file" && typeof decodedMap.name === "string" ? decodedMap.name : undefined;
+      let title: string;
+      if (sealedFileName !== undefined) {
+        title = cleanText(sealedFileName, 64);
+      } else if (slotName.startsWith("pod.table:")) {
+        const tableType = slotName.slice("pod.table:".length);
+        const meta = describeTypeFromEnv(readEnv())(tableType, "self");
+        title = meta.hasDecl ? meta.word : tVault("Sync Table · {type}", { type: tableType });
+      } else {
+        title = slotLabels[slotName] ?? slotName;
+      }
+      const rows =
+        slotKey === KEYCHAIN_KEY && newest.body
+          ? [
+              { label: tVault("Key Generation"), value: String(kvOfBody(newest.body) ?? 1) },
+              { label: tVault("Authorized Devices"), value: String(Array.isArray(newest.body.pubs) ? newest.body.pubs.length : 0) },
+            ]
+          : decodedMap
+            ? valueMapRows(decodedMap)
+            : [{ label: tVault("Status"), value: tVault("Stored encrypted") }];
+      const totalBytes = matches.reduce((sum, m) => sum + m.bytes, 0);
       return {
-        cid: rawId,
-        uri: `zu://${header.by}/${header.type}/${header.key}`,
-        header: toJson(header),
-        body: body === undefined ? null : toJson(body),
-        ...(unsealed === undefined ? {} : { decrypted: unsealed }),
-      };
-    },
-
-    async inspectEntry(id): Promise<VaultEntryDetail | undefined> {
-      if (id.startsWith("data:")) {
-        const parts = id.slice(5).split(":");
-        const space = decodeURIComponent(parts[0] ?? "");
-        const type = decodeURIComponent(parts[1] ?? "");
-        const key = decodeURIComponent(parts.slice(2).join(":"));
-        const handle = pod.dataSpaces().find((s) => s.space === space);
-        if (!handle) return undefined;
-        const items = await handle.exportItems(ctx);
-        const found = items.find((i) => i.type === type && i.key === key);
-        if (!found) return undefined;
-        const meta = describeTypeFromEnv(readEnv())(type, "device");
-        const summary = summarizeLocalItem(found, meta.word);
-        const rows = valueMapRows(found.value);
-        return {
-          id,
-          ref: `local:${space}:${type}:${key}`,
-          title: summary.title,
-          at: summary.at,
-          bytes: encode(found.value).length,
-          rows,
-          json: JSON.stringify({ space, type, key, value: toJson(found.value) }, null, 2),
-        };
-      }
-
-      if (id.startsWith("box:")) {
-        const slotKey = id.slice(4);
-        const who = me();
-        const keys = ctx.get("keys");
-        const folded = await foldNow();
-        const matches = folded.items.filter(
-          (i) =>
-            i.header.type === SEALED_TYPE && i.header.key === slotKey && i.header.to === undefined && (who === "" || i.header.by === who),
-        );
-        const byCid = new Map<string, Header>(matches.map((m) => [m.id, m.header]));
-        const resolved = resolvePath(
-          matches.map((m) => ({ cid: Cid.parse(m.id), header: m.header })),
-          (cid) => byCid.get(cid) ?? store.lookup(cid),
-        );
-        const currentIds = new Set(resolved.current.map((c) => c.cid.toString()));
-        const liveMatches = matches
-          .filter((m) => currentIds.has(m.id) && m.header.body !== null)
-          .sort((a, b) => Number(BigInt(b.header.at) - BigInt(a.header.at)));
-        const newest = liveMatches[0];
-        if (!newest) return undefined;
-        let slotName = slotKey === KEYCHAIN_KEY ? KEYCHAIN_KEY : `slot:${slotKey.slice(0, 8)}`;
-        if (slotKey !== KEYCHAIN_KEY && who !== "" && keys?.seals()) {
-          for (const candidate of store.sealedSlots()) {
-            const [derived, legacy] = await Promise.all([keys.slotOf(candidate), keys.legacySlotOf(candidate)]);
-            if (derived === slotKey || legacy === slotKey) {
-              slotName = candidate;
-              break;
-            }
-          }
-        }
-        let decodedMap: ValueMap | undefined;
-        if (who !== "" && keys?.seals() && newest.body?.box instanceof Uint8Array) {
-          const bound = utf8(`${who}\n${SEALED_TYPE}\n${slotKey}`);
-          const plain =
-            (await keys.openOwn(newest.body.box, bound, kvOfBody(newest.body))) ?? (await keys.openLegacyOwn(newest.body.box, bound));
-          if (plain) {
-            try {
-              const d = decode(plain);
-              if (isValueMap(d)) decodedMap = d;
-            } catch {
-              decodedMap = undefined;
-            }
-          }
-        }
-        if (decodedMap?.v === 2 && decodedMap.kind === "pod.row" && typeof decodedMap.type === "string") {
-          slotName = `pod.table:${decodedMap.type}`;
-        }
-        const slotLabels = slotLabelsNow();
-        const sealedFileName =
-          decodedMap?.v === 2 && decodedMap.kind === "pod.file" && typeof decodedMap.name === "string" ? decodedMap.name : undefined;
-        let title: string;
-        if (sealedFileName !== undefined) {
-          title = cleanText(sealedFileName, 64);
-        } else if (slotName.startsWith("pod.table:")) {
-          const tableType = slotName.slice("pod.table:".length);
-          const meta = describeTypeFromEnv(readEnv())(tableType, "self");
-          title = meta.hasDecl ? meta.word : tVault("Sync Table · {type}", { type: tableType });
-        } else {
-          title = slotLabels[slotName] ?? slotName;
-        }
-        const rows =
-          slotKey === KEYCHAIN_KEY && newest.body
-            ? [
-                { label: tVault("Key Generation"), value: String(kvOfBody(newest.body) ?? 1) },
-                { label: tVault("Authorized Devices"), value: String(Array.isArray(newest.body.pubs) ? newest.body.pubs.length : 0) },
-              ]
-            : decodedMap
-              ? valueMapRows(decodedMap)
-              : [{ label: tVault("Status"), value: tVault("Stored encrypted") }];
-        const totalBytes = matches.reduce((sum, m) => sum + m.bytes, 0);
-        return {
-          id,
-          ref: newest.id,
-          title,
-          at: Number(newest.header.at),
-          bytes: totalBytes,
-          rows,
-          json: JSON.stringify(
-            {
-              cid: newest.id,
-              uri: `zu://${newest.header.by}/${SEALED_TYPE}/${slotKey}`,
-              slot: slotName,
-              ...(slotKey === KEYCHAIN_KEY && newest.body
-                ? {
-                    kv: kvOfBody(newest.body) ?? 1,
-                    pubs: Array.isArray(newest.body.pubs) ? newest.body.pubs : [],
-                  }
-                : { decrypted: decodedMap ? toJson(decodedMap) : null }),
-            },
-            null,
-            2,
-          ),
-        };
-      }
-
-      const rawId = id.startsWith("rec:") ? id.slice(4) : id;
-      const folded = await foldNow();
-      const found = folded.items.find((i) => i.id === rawId);
-      const entry = store.entry(rawId);
-      const header = found?.header ?? entry?.header;
-      if (!header) return undefined;
-      const body = found?.body ?? (entry ? await store.bodyOf(entry) : undefined);
-      const rows = valueMapRows(body);
-      const rawBytes = found?.bytes ?? encode(header).length + (body ? encode(body).length : 0);
-      const filesSvc = ctx.get("files");
-      let blobBytes = 0;
-      if (found && filesSvc) {
-        const inv = new Map((await filesSvc.inventory()).map((f) => [f.cid, f.size]));
-        for (const b of found.blobs) blobBytes += inv.get(b.cid) ?? b.size;
-      }
-      return {
-        id: `rec:${rawId}`,
-        ref: rawId,
-        title: summarizeBody(header.type, header.key, body, header.body === null),
-        at: Number(header.at),
-        bytes: rawBytes + blobBytes,
+        id,
+        ref: newest.id,
+        title,
+        at: Number(newest.header.at),
+        bytes: totalBytes,
         rows,
         json: JSON.stringify(
           {
-            cid: rawId,
-            uri: `zu://${header.by}/${header.type}/${header.key}`,
-            header: toJson(header),
-            body: body === undefined ? null : toJson(body),
+            cid: newest.id,
+            uri: `zu://${newest.header.by}/${SEALED_TYPE}/${slotKey}`,
+            slot: slotName,
+            ...(slotKey === KEYCHAIN_KEY && newest.body
+              ? {
+                  kv: kvOfBody(newest.body) ?? 1,
+                  pubs: Array.isArray(newest.body.pubs) ? newest.body.pubs : [],
+                }
+              : { decrypted: decodedMap ? toJson(decodedMap) : null }),
           },
           null,
           2,
         ),
       };
-    },
+    }
 
-    async verifyAll() {
-      return pod.verifyAll();
+    const rawId = id.startsWith("rec:") ? id.slice(4) : id;
+    const folded = await foldNow();
+    const found = folded.items.find((i) => i.id === rawId);
+    const entry = store.entry(rawId);
+    const header = found?.header ?? entry?.header;
+    if (!header) return undefined;
+    const body = found?.body ?? (entry ? await store.bodyOf(entry) : undefined);
+    const rows = valueMapRows(body);
+    const rawBytes = found?.bytes ?? encode(header).length + (body ? encode(body).length : 0);
+    const filesSvc = ctx.get("files");
+    let blobBytes = 0;
+    if (found && filesSvc) {
+      const inv = new Map((await filesSvc.inventory()).map((f) => [f.cid, f.size]));
+      for (const b of found.blobs) blobBytes += inv.get(b.cid) ?? b.size;
+    }
+    return {
+      id: `rec:${rawId}`,
+      ref: rawId,
+      title: summarizeBody(header.type, header.key, body, header.body === null),
+      at: Number(header.at),
+      bytes: rawBytes + blobBytes,
+      rows,
+      json: JSON.stringify(
+        {
+          cid: rawId,
+          uri: `zu://${header.by}/${header.type}/${header.key}`,
+          header: toJson(header),
+          body: body === undefined ? null : toJson(body),
+        },
+        null,
+        2,
+      ),
+    };
+  };
+
+  const verifyAll: VaultModel["verifyAll"] = async () => pod.verifyAll();
+
+  const rotateKey: VaultModel["rotateKey"] = async () => {
+    const next = await pod.rotateVault();
+    dirty = true;
+    await refresh();
+    vaultSource.getSnapshot();
+    return { currentKv: next.currentKv, versions: Object.keys(next.keys).length };
+  };
+
+  let mirrorSeen: VaultSnapshot | undefined;
+  let mirrorLast: PodMirrorTargetSnapshot | undefined;
+  const mirrorTarget: PodMirrorTarget = {
+    source: {
+      getSnapshot: (): PodMirrorTargetSnapshot => {
+        const now = vaultSource.getSnapshot();
+        if (now !== mirrorSeen || mirrorLast === undefined) {
+          mirrorSeen = now;
+          mirrorLast = {
+            revision: now.revision,
+            me: now.me,
+            knownRecordCids: now.knownRecordCids,
+            localMediaCids: now.media.items.filter((m) => m.local).map((m) => m.cid),
+          };
+        }
+        return mirrorLast;
+      },
+      subscribe: (listener) => vaultSource.subscribe(listener),
     },
+    buildMirrorFiles: () => buildMirrorFiles({ scope: "mine", includeFiles: true, includeLocalData: true }),
+    importDiskBlocks,
+    importLegacyArchive: (bytes) => importArchive(bytes, { syncToCity: true }),
+  };
+
+  const folder = pod.createFolderController(mirrorTarget);
+  ctx.effect(() => () => folder.dispose(), "app-vault.folder");
+
+  const connectFolder = () => folder.connect();
+  const reconnectFolder = () => folder.reconnect();
+  const syncFolderNow = () => folder.syncNow();
+  const disconnectFolder = () => folder.disconnect();
+
+  const commands = vaultCommands({
+    snapshot: async () => {
+      await ensureFresh();
+      return vaultSource.getSnapshot();
+    },
+    folderSnapshot: () => folder.source.getSnapshot(),
+    readHostSpace,
+    recoverFromHost,
+    pinMissingFiles,
+    exportCar,
+    exportReadable,
+    previewArchive,
+    importArchive,
+    syncPortableToCity,
+    clearLocalType,
+    clearCityCache,
+    inspectRecord,
+    inspectEntry,
+    verifyAll,
+    rotateKey,
+    connectFolder,
+    reconnectFolder,
+    syncFolderNow,
+    disconnectFolder,
+  });
+
+  return {
+    sources: { vault: vaultSource, folder: folder.source },
+    commands,
+    readHostSpace,
+    recoverFromHost,
+    pinMissingFiles,
+    exportCar,
+    exportReadable,
+    buildMirrorFiles,
+    previewArchive,
+    importArchive,
+    importDiskBlocks,
+    syncPortableToCity,
+    clearLocalType,
+    clearCityCache,
+    inspectRecord,
+    inspectEntry,
+    verifyAll,
+    rotateKey,
+    connectFolder,
+    reconnectFolder,
+    syncFolderNow,
+    disconnectFolder,
   };
 }

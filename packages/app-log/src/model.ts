@@ -1,4 +1,5 @@
 import type { Source } from "@pol/app-kit";
+import type { LogCommands } from "./commands.ts";
 
 declare module "cordis" {
   interface Context {
@@ -66,6 +67,7 @@ export type LogExportKind = "all" | "mine";
 
 export interface LogModel {
   readonly sources: { readonly book: Source<LogBook> };
+  readonly commands: LogCommands;
   json(id: string): Promise<unknown>;
   check(): Promise<LogCheck>;
   exportText(kind: LogExportKind): Promise<string>;

@@ -1,4 +1,4 @@
-import type { VaultTextDump } from "./face.ts";
+import type { VaultTextDump } from "./nav.tsx";
 
 function isFramed(): boolean {
   try {

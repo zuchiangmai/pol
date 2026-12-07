@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { cell } from "@pol/app-kit";
+import { cell, refusal } from "@pol/app-kit";
 import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
@@ -9,6 +9,7 @@ import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import type { LogFace } from "../src/client/page.tsx";
+import { logCommands } from "../src/commands.ts";
 import type { LogBook, LogExportKind, LogModel } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 
@@ -34,24 +35,40 @@ const BOOK: LogBook = {
 
 function modelOf() {
   const asked: string[] = [];
+  const bookSource = cell(BOOK);
+  const json = async (id: string) => data.jsonOf(id);
+  const check = async () => data.CHECKED;
+  const exportText = async (kind: LogExportKind) => {
+    asked.push(`export ${kind}`);
+    return data.FILE;
+  };
+  const importText = async (text: string) => {
+    asked.push(`import ${text}`);
+    return data.IMPORTED;
+  };
+  const give = async () => {
+    throw refusal("Transfer in person isn’t supported yet. Use export and import instead.");
+  };
+  const take = async () => {
+    throw refusal("Transfer in person isn’t supported yet. Use export and import instead.");
+  };
   const model: LogModel = {
-    sources: { book: cell(BOOK) },
-    json: async (id) => data.jsonOf(id),
-    check: async () => data.CHECKED,
-    exportText: async (kind: LogExportKind) => {
-      asked.push(`export ${kind}`);
-      return data.FILE;
-    },
-    importText: async (text) => {
-      asked.push(`import ${text}`);
-      return data.IMPORTED;
-    },
-    give: async () => {
-      throw new Error("Transfer in person isn’t supported yet. Use export and import instead.");
-    },
-    take: async () => {
-      throw new Error("Transfer in person isn’t supported yet. Use export and import instead.");
-    },
+    sources: { book: bookSource },
+    commands: logCommands({
+      readBook: async () => bookSource.getSnapshot(),
+      json,
+      check,
+      exportText,
+      importText,
+      give,
+      take,
+    }),
+    json,
+    check,
+    exportText,
+    importText,
+    give,
+    take,
   };
   return { model, asked };
 }

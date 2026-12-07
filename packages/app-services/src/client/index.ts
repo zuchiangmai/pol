@@ -1,49 +1,36 @@
-import { withSaid } from "@pol/ui/helpers";
+import type { ActionOutcome } from "@pol/app-kit";
+import { bindCommands } from "@pol/ui/helpers";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import type { Context } from "cordis";
 import { createElement, type ReactNode, useEffect } from "react";
 import { type ServicesFace, ServicesNav, type ServicesProps } from "./nav.tsx";
 import type { ServicesSection } from "./section.tsx";
 
-interface IdleHost {
-  readonly requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
+type IdleHost = {
+  readonly requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
   readonly cancelIdleCallback?: (id: number) => void;
-}
+};
 
 function scheduleIdle(cb: () => void): () => void {
-  let cancelled = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let idleId: number | undefined;
-  const host = globalThis as IdleHost;
+  let off = false;
+  let t: ReturnType<typeof setTimeout> | undefined;
+  let id: number | undefined;
+  const h = globalThis as IdleHost;
   const run = (): void => {
-    if (cancelled) return;
-    if (typeof document !== "undefined") {
-      const root = document.documentElement;
-      if (root.dataset.polBoot && root.dataset.polReady !== "1") {
-        timer = setTimeout(run, 200);
-        return;
-      }
+    if (off) return;
+    const d = typeof document !== "undefined" ? document.documentElement.dataset : undefined;
+    if (d?.polBoot && d.polReady !== "1") {
+      t = setTimeout(run, 200);
+      return;
     }
-    if (typeof host.requestIdleCallback === "function") {
-      idleId = host.requestIdleCallback(
-        () => {
-          idleId = undefined;
-          if (!cancelled) cb();
-        },
-        { timeout: 2_000 },
-      );
-    } else {
-      timer = setTimeout(() => {
-        timer = undefined;
-        if (!cancelled) cb();
-      }, 50);
-    }
+    if (typeof h.requestIdleCallback === "function") id = h.requestIdleCallback(() => !off && cb(), { timeout: 2_000 });
+    else t = setTimeout(() => !off && cb(), 50);
   };
-  timer = setTimeout(run, 0);
+  t = setTimeout(run, 0);
   return () => {
-    cancelled = true;
-    if (timer !== undefined) clearTimeout(timer);
-    if (idleId !== undefined) host.cancelIdleCallback?.(idleId);
+    off = true;
+    if (t !== undefined) clearTimeout(t);
+    if (id !== undefined) h.cancelIdleCallback?.(id);
   };
 }
 
@@ -62,25 +49,38 @@ export const inject = ["slots", "model.services"];
 
 export function apply(ctx: Context): void {
   const model = ctx["model.services"];
-  const actions = withSaid(
-    {
-      choose: model.choose,
-      setKey: model.setKey,
-      deleteKey: model.deleteKey,
-      importEnv: model.importEnv,
-      ...(model.configurePersonalAi ? { configurePersonalAi: model.configurePersonalAi } : {}),
-      ...(model.clearPersonalAi ? { clearPersonalAi: model.clearPersonalAi } : {}),
-    },
-    "pol-services",
-  );
+  const cmds = bindCommands(model.commands, "pol-services");
+  const unwrap = async <T>(call: Promise<ActionOutcome<T>>): Promise<T> => {
+    const res = await call;
+    if (res.ok) return res.data;
+    throw new Error(res.error.messageKey);
+  };
   const face = (): ServicesFace => ({
     hooks: model.sources,
-    choose: actions.choose,
-    setKey: actions.setKey,
-    deleteKey: actions.deleteKey,
-    importEnv: actions.importEnv,
-    ...(actions.configurePersonalAi ? { configurePersonalAi: actions.configurePersonalAi } : {}),
-    ...(actions.clearPersonalAi ? { clearPersonalAi: actions.clearPersonalAi } : {}),
+    choose: async (service, source) => {
+      await unwrap(cmds.choose(source === undefined ? { service } : { service, source }));
+    },
+    setKey: async (name, value) => {
+      await unwrap(cmds.setKey({ name, value }));
+    },
+    deleteKey: async (name) => {
+      await unwrap(cmds.deleteKey({ name }));
+    },
+    importEnv: async (text) => (await unwrap(cmds.importEnv({ text }))).imported,
+    ...(model.configurePersonalAi
+      ? {
+          configurePersonalAi: async (input) => {
+            await unwrap(cmds.configurePersonalAi(input));
+          },
+        }
+      : {}),
+    ...(model.clearPersonalAi
+      ? {
+          clearPersonalAi: async () => {
+            await unwrap(cmds.clearPersonalAi());
+          },
+        }
+      : {}),
   });
 
   let loaded: ((props: ServicesProps) => ReactNode) | undefined;

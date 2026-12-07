@@ -3,9 +3,8 @@ import { appWords } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { PAGE } from "../src/client/face.ts";
 import { kindOf } from "../src/client/kinds.ts";
-import { LogPage } from "../src/client/page.tsx";
+import { LogPage, PAGE } from "../src/client/page.tsx";
 import type { LogBook, LogImport, LogRecord } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 
