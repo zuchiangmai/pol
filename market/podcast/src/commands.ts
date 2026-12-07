@@ -187,6 +187,15 @@ const sttChunkArgSchema = s.object({
   mime: s.string(80),
 });
 
+const SCREENING_VALIDATION_ERRORS = new Set([
+  "Please choose a rating from 1 to 5.",
+  "Please enter complete contact details.",
+  "Please select a valid option.",
+  "Please fill out this field.",
+  "Please enter a link starting with http:// or https://.",
+  "Input exceeds the character limit.",
+]);
+
 function fail(
   err: unknown,
   nextStep: string,
@@ -1406,7 +1415,9 @@ export function podcastCommands(ops: PodcastCommandOps) {
       }),
       ret: s.object({ holdId: s.string(), entryId: s.string() }),
       errs: {
-        invalid: "Choose a podcast room.",
+        invalid: "Please fill out this field.",
+        not_found: "Choose a podcast room.",
+        conflict: "Conflicts with an existing booking.",
         unavailable: "Room booking is not available.",
       },
       async run(args) {
@@ -1443,6 +1454,66 @@ export function podcastCommands(ops: PodcastCommandOps) {
           });
           return { ok: true, data: res };
         } catch (err) {
+          const msg = err instanceof Error ? err.message : "";
+          if (msg === "Choose a podcast room.") {
+            return {
+              ok: false,
+              error: {
+                code: "not_found",
+                field: "spaceId",
+                retryable: false,
+                messageKey: msg,
+                nextStep: "Run podcast.roomState to list available podcast room space IDs.",
+              },
+            };
+          }
+          if (SCREENING_VALIDATION_ERRORS.has(msg)) {
+            return {
+              ok: false,
+              error: {
+                code: "invalid",
+                field: "answers",
+                retryable: false,
+                messageKey: msg,
+                nextStep: "Provide all required screening answers from podcast.roomState, then retry.",
+              },
+            };
+          }
+          if (msg === "Enter a purpose.") {
+            return {
+              ok: false,
+              error: {
+                code: "invalid",
+                field: "title",
+                retryable: false,
+                messageKey: msg,
+                nextStep: "Pass a non-empty --title for the booking.",
+              },
+            };
+          }
+          if (msg === "Choose an end time after the start time.") {
+            return {
+              ok: false,
+              error: {
+                code: "invalid",
+                field: "end",
+                retryable: false,
+                messageKey: msg,
+                nextStep: "Pass an --end timestamp greater than --start.",
+              },
+            };
+          }
+          if (msg === "The reservation details aren’t in the expected format.") {
+            return {
+              ok: false,
+              error: {
+                code: "invalid",
+                retryable: false,
+                messageKey: msg,
+                nextStep: "Check spaceId, title, start, and end values, then retry.",
+              },
+            };
+          }
           return fail(err, "Verify room availability and required screening answers, then retry.");
         }
       },

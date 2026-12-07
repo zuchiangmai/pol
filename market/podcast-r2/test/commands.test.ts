@@ -1,5 +1,7 @@
+import { cell } from "@pol/app-kit";
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
 import { utf8 } from "@pol/zu";
+import type { EpisodeDraft, PodcastDomainSnapshot } from "@pol-market/podcast";
 import { expect, test } from "vitest";
 import * as r2App from "../src/index.ts";
 import type { PodcastR2Model } from "../src/model.ts";
@@ -80,4 +82,130 @@ test("podcast-r2 commands pass schema and offline dead-host checks on cold start
   if (rotated.ok) expect(rotated.data.vaultKeyHex).toHaveLength(64);
 
   dev.dispose();
+});
+
+function sampleDraft(id: string, exportCid: string): EpisodeDraft {
+  return {
+    v: 2,
+    id,
+    title: "Hydrated Episode",
+    about: "Loaded after pod-r2/config",
+    episodeNumber: 7,
+    assets: [],
+    sessions: [],
+    clips: [],
+    music: [],
+    mutes: [],
+    chapters: [],
+    export: { format: "wav", stereo: true, lufs: -16, chapters: true, tags: true },
+    lastExport: {
+      at: NOW,
+      format: "wav",
+      size: 12,
+      durationMs: 42_000,
+      lufsTenths: -160,
+      peakTenths: -10,
+      chapters: 0,
+      from: NOW,
+      cid: exportCid,
+    },
+    editedAt: NOW,
+    updatedAt: NOW,
+  };
+}
+
+test("podcast-r2 status and push wait for cold-start domain.podcast hydration and stay bounded offline", async () => {
+  const coldStudio = cell<PodcastDomainSnapshot>({
+    loaded: false,
+    show: null,
+    drafts: [],
+    episodes: [],
+  });
+  const appWithColdPodcast = {
+    ...r2App,
+    apply(ctx: Parameters<typeof r2App.apply>[0]) {
+      (ctx as unknown as { provide(service: string, value: unknown): void }).provide("domain.podcast", { studio: coldStudio });
+      r2App.apply(ctx);
+    },
+  };
+
+  const dev = start(appWithColdPodcast, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    residents: ["did:zu:ada"],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  const draftId = "draft-cold-1";
+  const exportCid = "bafy-cold-master";
+  dev.files.set(exportCid, { bytes: utf8("RIFF_COLD_MASTER"), type: "audio/wav", state: "sent" });
+
+  const model = dev.model<PodcastR2Model>("podcast-r2");
+  await model.saveConfig({
+    endpoint: "https://acct.r2.cloudflarestorage.com",
+    region: "auto",
+    bucket: "zuchiangmai-pod",
+    accessKeyId: "AKIA123",
+    secretAccessKey: "SECRET456",
+    publicBaseUrl: "https://pod.zuchiangmai.com",
+    encryptVault: true,
+  });
+  expect(coldStudio.getSnapshot().loaded).toBe(false);
+
+  const timer = setTimeout(() => {
+    coldStudio.set({
+      loaded: true,
+      show: null,
+      drafts: [sampleDraft(draftId, exportCid)],
+      episodes: [],
+    });
+  }, 15);
+
+  const [statusRes, pushRes] = await Promise.all([model.commands.status.run({}), model.commands.push.run({ draftId, dryRun: true })]);
+  clearTimeout(timer);
+
+  expect(statusRes.ok).toBe(true);
+  if (statusRes.ok) {
+    expect(statusRes.data.podcastConnected).toBe(true);
+    expect(statusRes.data.draftCount).toBe(1);
+  }
+  expect(pushRes.ok).toBe(true);
+  if (pushRes.ok) {
+    expect(pushRes.data.uploaded).toBe(false);
+    expect(pushRes.data.audioUrl).toBe(`https://pod.zuchiangmai.com/episodes/ep-7-${draftId}.wav`);
+    expect(pushRes.data.objectKeys).toContain(`episodes/ep-7-${draftId}.wav`);
+    expect(pushRes.data.objectKeys).toContain("feed.xml");
+  }
+  expect(await checkCommandsOffline("podcast-r2", model.commands, 500)).toEqual([]);
+  dev.dispose();
+
+  const stuckStudio = cell<PodcastDomainSnapshot>({ loaded: false, show: null, drafts: [], episodes: [] });
+  const stuckDev = start(
+    {
+      ...r2App,
+      apply(ctx: Parameters<typeof r2App.apply>[0]) {
+        (ctx as unknown as { provide(service: string, value: unknown): void }).provide("domain.podcast", { studio: stuckStudio });
+        r2App.apply(ctx);
+      },
+    },
+    {
+      me: "did:zu:ada",
+      city: "did:zu:city",
+      residents: ["did:zu:ada"],
+      now: NOW,
+      offline: true,
+      hangHost: true,
+    },
+  );
+  const stuckModel = stuckDev.model<PodcastR2Model>("podcast-r2");
+  const pendingStatus = stuckModel.commands.status.run({});
+  stuckDev.tick(200);
+  const timedOut = await pendingStatus;
+  expect(timedOut.ok).toBe(true);
+  if (timedOut.ok) {
+    expect(timedOut.data.podcastConnected).toBe(true);
+    expect(timedOut.data.draftCount).toBe(0);
+  }
+  stuckDev.dispose();
 });

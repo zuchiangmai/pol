@@ -125,3 +125,75 @@ test("cold-start headless podcast commands handle create, importAudio, edit, tra
 
   dev.dispose();
 });
+
+test("podcast.bookRoom maps unknown spaceId to not_found and invalid screening answers to invalid with retryable false", async () => {
+  const HOUR = 3_600_000;
+  const dev = start(podcastApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    residents: ["did:zu:ada", "did:zu:coord"],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  dev.office("coordinator", ["did:zu:coord"]);
+  dev.seed("did:zu:coord", {
+    type: "space/item",
+    key: "sp-pod",
+    to: "did:zu:city",
+    at: NOW - 4 * HOUR,
+    body: {
+      name: "101 Podcast Studio",
+      kind: "room",
+      rule: "direct",
+      screenForm: "space-screen:podcast",
+      order: 0,
+    },
+  });
+
+  const model = dev.model<PodcastModel>("podcast");
+  await dev.settle();
+
+  const missingSpace = await model.commands.bookRoom.run({
+    spaceId: "sp-does-not-exist",
+    start: NOW + HOUR,
+    end: NOW + 2 * HOUR,
+    title: "Session One",
+    answers: { topic: "Topic", background: "Guest" },
+  });
+  expect(missingSpace.ok).toBe(false);
+  if (!missingSpace.ok) {
+    expect(missingSpace.error.code).toBe("not_found");
+    expect(missingSpace.error.field).toBe("spaceId");
+    expect(missingSpace.error.retryable).toBe(false);
+  }
+
+  const missingAnswer = await model.commands.bookRoom.run({
+    spaceId: "sp-pod",
+    start: NOW + HOUR,
+    end: NOW + 2 * HOUR,
+    title: "Session One",
+    answers: { topic: "Topic", background: "" },
+  });
+  expect(missingAnswer.ok).toBe(false);
+  if (!missingAnswer.ok) {
+    expect(missingAnswer.error.code).toBe("invalid");
+    expect(missingAnswer.error.field).toBe("answers");
+    expect(missingAnswer.error.retryable).toBe(false);
+  }
+
+  const booked = await model.commands.bookRoom.run({
+    spaceId: "sp-pod",
+    start: NOW + HOUR,
+    end: NOW + 2 * HOUR,
+    title: "Session One",
+    answers: { topic: "Local-first", background: "Host and guest" },
+  });
+  expect(booked.ok).toBe(true);
+  if (booked.ok) {
+    expect(booked.data.holdId).toContain("did:zu:ada~");
+    expect(booked.data.entryId).toBeTruthy();
+  }
+
+  dev.dispose();
+});

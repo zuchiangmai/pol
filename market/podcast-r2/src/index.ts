@@ -61,6 +61,42 @@ function podcastSourceOf(raw: unknown): Source<PodcastDomainSnapshot> | undefine
   return undefined;
 }
 
+function awaitPodcastReady(studio: Source<PodcastDomainSnapshot>, clock: R2Ctx["clock"], timeoutMs = 200): Promise<PodcastDomainSnapshot> {
+  const current = studio.getSnapshot();
+  if (current.loaded) return Promise.resolve(current);
+  return new Promise<PodcastDomainSnapshot>((resolve) => {
+    let settled = false;
+    let stop: (() => void) | undefined;
+    const finish = (snap: PodcastDomainSnapshot): void => {
+      if (settled) return;
+      settled = true;
+      stop?.();
+      resolve(snap);
+    };
+    stop = studio.subscribe(() => {
+      const next = studio.getSnapshot();
+      if (next.loaded) finish(next);
+    });
+    if (settled) {
+      stop();
+      return;
+    }
+    const afterSubscribe = studio.getSnapshot();
+    if (afterSubscribe.loaded) {
+      finish(afterSubscribe);
+      return;
+    }
+    if (clock.pause) {
+      const startedAt = clock.now();
+      void clock.pause(timeoutMs).then(() => {
+        if (!settled && clock.now() - startedAt >= Math.floor(timeoutMs / 2)) {
+          finish(studio.getSnapshot());
+        }
+      });
+    }
+  });
+}
+
 function audioExtension(mime: string, format?: string): string {
   if (format === "mp3" || mime.includes("mpeg")) return "mp3";
   if (format === "m4a" || mime.includes("mp4") || mime.includes("aac")) return "m4a";
@@ -108,9 +144,10 @@ export function apply(ctx: R2Ctx): void {
     return configCell.getSnapshot();
   };
 
-  const readPodcast = (): PodcastDomainSnapshot | undefined => {
+  const readPodcast = async (): Promise<PodcastDomainSnapshot | undefined> => {
     const src = podcastSourceOf(ctx["domain.podcast"]);
-    return src?.getSnapshot();
+    if (!src) return undefined;
+    return awaitPodcastReady(src, ctx.clock);
   };
 
   const saveConfig = async (input: R2ConfigInput): Promise<R2BucketConfig> => {
@@ -176,7 +213,7 @@ export function apply(ctx: R2Ctx): void {
       throw refusal("Fill in all R2 or S3 settings first.");
     }
 
-    const pod = readPodcast();
+    const pod = await readPodcast();
     const draft = resolveTargetDraft(pod, input.draftId);
     if ((input.draftId && !draft && !input.audioBytes) || (!draft && !input.audioBytes)) {
       throw refusal("Choose or create an episode first.");
@@ -299,8 +336,8 @@ export function apply(ctx: R2Ctx): void {
 
   const commands = podcastR2Commands({
     readConfig,
-    podcastSummary: () => {
-      const pod = readPodcast();
+    podcastSummary: async () => {
+      const pod = await readPodcast();
       return { connected: pod !== undefined, draftCount: pod?.drafts.length ?? 0 };
     },
     saveConfig,

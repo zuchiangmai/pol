@@ -164,7 +164,7 @@ test("registers main and podcast.host slots with defineStore, renders city.bar a
     sources: { config: cfgCell, status: statusCell },
     commands: podcastR2Commands({
       readConfig: async () => cfgCell.getSnapshot(),
-      podcastSummary: () => ({ connected: false, draftCount: 0 }),
+      podcastSummary: async () => ({ connected: false, draftCount: 0 }),
       saveConfig,
       markSynced: async () => Date.now(),
       rotateVaultKey: async () => KEY_HEX,
