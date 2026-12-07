@@ -40,6 +40,7 @@ import {
   parseInviteBody,
   parseRoleBody,
   ROLE_TYPE,
+  toHex,
 } from "@pol/zu";
 
 const GARDEN_NAME = "garden/name";
@@ -83,6 +84,7 @@ export interface PassportFoldView {
   readonly joinedByDid: ReadonlyMap<string, readonly string[]>;
   readonly cities: ReadonlyMap<string, PassportCityFold>;
   readonly inviteAuthors: ReadonlyMap<string, { readonly city: string; readonly by: string }>;
+  readonly inviteCidsByHash: ReadonlyMap<string, string>;
   readonly siteNames: ReadonlyMap<string, string>;
   readonly handles: ReadonlyMap<string, string>;
   readonly seats: ReadonlyMap<string, Seats>;
@@ -210,7 +212,7 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
       { type: GARDEN_NAME },
       ...SEAT_STEP_TYPES.map((type) => ({ type })),
     ],
-    version: 5,
+    version: 6,
     localOnly: true,
     init: () => EMPTY_STATE,
     apply(state, record) {
@@ -298,8 +300,18 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
       }
 
       const inviteAuthors = new Map<string, { readonly city: string; readonly by: string }>();
+      const inviteCidsByHash = new Map<string, string>();
       for (const [cid, r] of state.invitesAll) {
-        if (r.header.to) inviteAuthors.set(cid, { city: r.header.to, by: r.header.by });
+        if (!r.header.to) continue;
+        inviteAuthors.set(cid, { city: r.header.to, by: r.header.by });
+        const hash = r.body && parseInviteBody(r.body);
+        if (hash) inviteCidsByHash.set(`${r.header.to}\u0000${toHex(hash)}`, cid);
+      }
+      for (const [city, list] of invitesByCity) {
+        for (const r of list) {
+          const hash = r.body && parseInviteBody(r.body);
+          if (hash) inviteCidsByHash.set(`${city}\u0000${toHex(hash)}`, r.cid.toString());
+        }
       }
 
       const cardsByCity = new Map<string, PassportCityCard>();
@@ -426,6 +438,7 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
         joinedByDid,
         cities,
         inviteAuthors,
+        inviteCidsByHash,
         siteNames,
         handles,
         seats,

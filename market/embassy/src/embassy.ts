@@ -6,6 +6,7 @@ import {
   GARDEN_REVOKE_TYPE,
   type KeyedService,
   localReady,
+  newInviteSecret,
   newKey,
   notYet,
   type PAGE_SERVICES,
@@ -218,6 +219,7 @@ function parseConfigState(raw: Record<string, unknown>): EmbassyConfigState | un
 }
 
 export const SECRET_TYPE = "embassy/invite";
+const SECRET_HEX = /^(?:[0-9a-f]{32}|[0-9a-f]{64})$/;
 export const SEAT_SITE_TYPES = ["site/card", "site/page", "site/index"] as const;
 
 const missing = (what: string): Error => notYet(`pol has no ${what} yet`);
@@ -623,7 +625,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       const now = ctx.clock.now();
       const fresh = (await localReady(slice)).town;
       if (who === "" || !mayInvite(fresh, who)) throw new Error("Only coordinators and inviters can invite.");
-      const secret = ctx.random.bytes(32);
+      const secret = newInviteSecret((n) => ctx.random.bytes(n));
       const key = newKey(now, who);
       const header = await ctx.store.write({ type: INVITE_TYPE, key, to: did, body: { hash: sha256(secret) } });
       return keep(key, header, secret);
@@ -634,7 +636,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       const saved = await ctx.data.read(SECRET_TYPE);
       const kept = saved.find((item) => item.key === key)?.value;
       const secret = typeof kept?.secret === "string" ? kept.secret : undefined;
-      if (secret !== undefined && inv.by === me() && /^[0-9a-f]{64}$/.test(secret)) {
+      if (secret !== undefined && inv.by === me() && SECRET_HEX.test(secret)) {
         return `${inv.id}.${toHex(fromHex(secret))}`;
       }
       if (!inv.seat || inv.seat.state !== "open" || inv.revoked || !standing().coordinator) return undefined;
@@ -644,12 +646,12 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
         typeof savedLink?.cid === "string" &&
         savedLink.cid !== "" &&
         typeof savedLink.secret === "string" &&
-        /^[0-9a-f]{64}$/.test(savedLink.secret)
+        SECRET_HEX.test(savedLink.secret)
       ) {
         return `${savedLink.cid}.${toHex(fromHex(savedLink.secret))}`;
       }
       const { did } = ctx.city.source.getSnapshot();
-      const fresh = ctx.random.bytes(32);
+      const fresh = newInviteSecret((n) => ctx.random.bytes(n));
       const header = await ctx.store.write({
         type: INVITE_TYPE,
         key: linkKey,

@@ -86,7 +86,7 @@ export async function draw({
   const side: Omit<EmbassyFace, "hooks"> = {
     invite: async () => {
       asked.push("invite");
-      return { key: "inv-5", code: `inv-5.${"cd".repeat(32)}` };
+      return { key: "inv-5", code: `inv-5.${"cd".repeat(16)}` };
     },
     codeOf: async (inv) => (inv.id === "inv-2" ? data.CODE : undefined),
     revoke: note("revoke"),

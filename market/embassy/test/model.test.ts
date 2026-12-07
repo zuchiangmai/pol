@@ -57,7 +57,7 @@ test("an inviter opens an invitation, the invited person joins with its code and
   const opened = await api.invite();
   const [made] = device.records(INVITE_TYPE);
   expect(made?.header).toMatchObject({ type: INVITE_TYPE, to: CITY, by: BOB });
-  expect(opened.code).toMatch(new RegExp(`^${made?.cid}\\.[0-9a-f]{64}$`));
+  expect(opened.code).toMatch(new RegExp(`^${made?.cid}\\.[0-9a-f]{32}$`));
   const [inv] = city(api).invites;
   expect(inv).toMatchObject({ by: BOB, used: [], revoked: false, pending: false });
   expect(await api.codeOf(inv as never)).toBe(opened.code);
@@ -1148,7 +1148,7 @@ test("any coordinator can generate an invite link for another coordinator's open
   if (!inv) throw new Error("missing seat invite");
 
   const code = await api.codeOf(inv);
-  expect(code).toMatch(/^.+\.[0-9a-f]{64}$/);
+  expect(code).toMatch(/^.+\.[0-9a-f]{32}$/);
   expect(await api.codeOf(inv)).toBe(code);
   expect(city(api).invites.filter((i) => i.seat?.name === "dr-lye")).toHaveLength(1);
   expect(city(api).invites).toHaveLength(1);

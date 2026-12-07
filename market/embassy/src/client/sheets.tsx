@@ -1,3 +1,4 @@
+import { shortInviteLink } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
@@ -66,11 +67,6 @@ interface SheetProps {
 
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-const inviteLink = (origin: string, cityId: string, code: string, handle?: string): string => {
-  const ref = handle !== undefined && handle !== "" && handle.includes(".") ? handle.toLowerCase() : encodeURIComponent(cityId);
-  return `${origin}/join/${ref}#${code}`;
-};
-
 export const terms = (t: T, inv: EmbassyInvite): string =>
   inv.used.length
     ? t("Used", { $ctx: "Invite link status: someone has joined the city with it" })
@@ -89,7 +85,7 @@ export async function openInvite(
     s.open({
       kind: "link",
       title: s.t("Invite link"),
-      url: inviteLink(s.props.origin(), s.c.id, opened.code, s.cityHandle),
+      url: shortInviteLink(s.props.origin(), opened.code),
       key: opened.key,
     });
   } catch (err) {
@@ -102,7 +98,8 @@ export async function openInvite(
 export async function showInvite(s: Pick<SheetProps, "props" | "c" | "cityHandle" | "t" | "open">, inv: EmbassyInvite): Promise<void> {
   const code = await s.props.codeOf(inv);
   if (!code) return s.props.toast(s.t("This link isn’t saved on this device."), true);
-  s.open({ kind: "link", title: s.t("Invite link"), url: inviteLink(s.props.origin(), s.c.id, code, s.cityHandle), key: inv.key });
+  const url = shortInviteLink(s.props.origin(), code, inv.seat ? { reservedHandle: inv.seat.name } : undefined);
+  s.open({ kind: "link", title: s.t("Invite link"), url, key: inv.key });
 }
 
 export const roleOf = (t: T, c: EmbassyCity, me: string): string =>
