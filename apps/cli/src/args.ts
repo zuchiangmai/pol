@@ -6,6 +6,7 @@ interface GlobalCliFlags {
   readonly dryRun: boolean;
   readonly local: boolean;
   readonly schema: boolean;
+  readonly list: boolean;
   readonly yes: boolean;
   readonly help: boolean;
   readonly dir?: string;
@@ -19,6 +20,10 @@ export class CliUsageError extends Error {
   override name = "CliUsageError";
 }
 
+function toKebab(name: string): string {
+  return name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+}
+
 function toCamel(flag: string): string {
   return flag.replace(/-([a-z0-9])/g, (_, ch: string) => ch.toUpperCase());
 }
@@ -28,6 +33,7 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
   let dryRun = false;
   let local = false;
   let schema = false;
+  let list = false;
   let yes = false;
   let help = false;
   let dir: string | undefined;
@@ -56,6 +62,10 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
     }
     if (token === "--schema") {
       schema = true;
+      continue;
+    }
+    if (token === "--list") {
+      list = true;
       continue;
     }
     if (token === "--yes") {
@@ -112,6 +122,7 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
     dryRun,
     local,
     schema,
+    list,
     yes,
     help,
     ...(dir !== undefined ? { dir } : {}),
@@ -171,13 +182,15 @@ export function parseCommandFlags(
   const lookup = new Map<string, { readonly name: string; readonly desc: FieldDescription }>();
   for (const [name, desc] of Object.entries(fields)) {
     lookup.set(name, { name, desc });
-    const kebab = name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
-    lookup.set(kebab, { name, desc });
+    lookup.set(toKebab(name), { name, desc });
   }
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i] ?? "";
     if (!token.startsWith("--")) {
+      if (token.startsWith("-") && token.length > 1) {
+        throw new CliUsageError(`unknown option ${token}`);
+      }
       throw new CliUsageError(`unexpected positional argument "${token}"`);
     }
     const eq = token.indexOf("=");

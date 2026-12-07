@@ -8,16 +8,14 @@ import { encodeHeld } from "@pol/contract/identity";
 import { openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
 import { base64urlEncode, bodyCid, encode, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
+import { loadAllAppSchemas } from "../src/catalog.ts";
 import { type CliIo, runCommandCli, runResumeCli, runSchemaCli } from "../src/command.ts";
-import { runLocalBulletinRead } from "../src/local-read.ts";
 import { runMcpCli } from "../src/mcp.ts";
 import { enforcePass, parsePass } from "../src/pass.ts";
 import { isProfileName, profiles } from "../src/profiles.ts";
 import { consumeApprovalToken, createApprovalToken } from "../src/resume.ts";
-import { loadAllAppSchemas } from "../src/schema.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..", "..", "..");
-const MARKET_INDEX = join(REPO_ROOT, "market", "dist", "index.json");
 const POL_BIN = join(REPO_ROOT, "apps", "cli", "dist", "pol.mjs");
 
 const SYSTEM_APPS = ["hall", "identity", "log", "notes", "passport", "push", "services", "upgrade", "vault", "workshop"] as const;
@@ -47,9 +45,6 @@ const MARKET_APPS = [
 const ALL_NON_HEALTH_APPS = [...SYSTEM_APPS, ...MARKET_APPS].sort();
 
 beforeAll(() => {
-  if (!existsSync(MARKET_INDEX)) {
-    execFileSync(process.execPath, [join(REPO_ROOT, "scripts", "build-market.ts")], { cwd: REPO_ROOT, stdio: "pipe" });
-  }
   if (!existsSync(POL_BIN)) {
     execFileSync(join(REPO_ROOT, "node_modules", ".bin", "rolldown"), ["-c", "apps/cli/rolldown.config.mjs"], {
       cwd: REPO_ROOT,
@@ -183,15 +178,15 @@ test("cli and mcp profiles exist, compose cleanly, and bind zero HTTP servers", 
   expect(mcpComposed.rows.some((r) => r.id === "http")).toBe(false);
 });
 
-test("pol --schema and pol bulletin --schema emit valid schemas and tools without SQLite", () => {
+test("pol --schema and pol bulletin --schema emit valid schemas and tools without SQLite", async () => {
   const all = captureIo();
-  expect(runSchemaCli(["--schema"], all.io)).toBe(0);
+  expect(await runSchemaCli(["--schema"], all.io)).toBe(0);
   const allJson = JSON.parse(all.out.join("\n")) as { apps: { app: string }[] };
   expect(allJson.apps.map((a) => a.app)).toContain("bulletin");
   expect(allJson.apps.map((a) => a.app)).toContain("identity");
 
   const one = captureIo();
-  expect(runSchemaCli(["bulletin", "--schema"], one.io)).toBe(0);
+  expect(await runSchemaCli(["bulletin", "--schema"], one.io)).toBe(0);
   const oneJson = JSON.parse(one.out.join("\n")) as {
     app: string;
     commands: Record<string, { effect: string }>;
@@ -202,7 +197,7 @@ test("pol --schema and pol bulletin --schema emit valid schemas and tools withou
   expect(oneJson.tools.map((t) => t.name)).toContain("bulletin.list");
 
   const unknown = captureIo();
-  expect(runSchemaCli(["nonexistent-app", "--schema"], unknown.io)).toBe(1);
+  expect(await runSchemaCli(["nonexistent-app", "--schema"], unknown.io)).toBe(1);
   const errJson = JSON.parse(unknown.out.join("\n")) as { ok: boolean; error: { code: string } };
   expect(errJson.ok).toBe(false);
   expect(errJson.error.code).toBe("not_found");
@@ -412,19 +407,11 @@ test("pass parsing and enforcement fail closed on invalid until/effects and hide
     expect(cliText).not.toContain(dir);
     expect(cliText).not.toContain("unreadable.pass");
 
-    let localOut = "";
-    const origWrite = process.stdout.write.bind(process.stdout);
-    process.stdout.write = ((chunk: string | Uint8Array): boolean => {
-      localOut += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
-      return true;
-    }) as typeof process.stdout.write;
-    let localExit: number;
-    try {
-      localExit = await runLocalBulletinRead(["bulletin", "list", "--local", "--json", "--dir", dir, "--pass", unreadablePath]);
-    } finally {
-      process.stdout.write = origWrite;
-    }
-    expect(localExit).toBe(1);
+    const localReadDenied = captureIo();
+    expect(await runCommandCli(["bulletin", "list", "--local", "--json", "--dir", dir, "--pass", unreadablePath], localReadDenied.io)).toBe(
+      1,
+    );
+    const localOut = localReadDenied.out.join("\n");
     const localJson = JSON.parse(localOut) as { ok: boolean; error: { code: string } };
     expect(localJson.ok).toBe(false);
     expect(localJson.error.code).toBe("forbidden");
@@ -485,7 +472,7 @@ test("approval tokens store at 0o600, resume once, and reject replay, tampering,
   expect(replayJson.error.code).toBe("conflict");
 });
 
-test("bulletin local workflow posts, lists via fast local-read, withdraws by short code, and denies visitors", async () => {
+test("bulletin local workflow posts, lists via Cordis runtime, withdraws by short code, and denies visitors", async () => {
   const { cityDid } = await seedCoordinator(dir);
 
   const posted = captureIo();
@@ -500,20 +487,9 @@ test("bulletin local workflow posts, lists via fast local-read, withdraws by sho
   expect(postJson.data.text).toBe("CLI Notice");
   expect(postJson.data.code.length).toBeGreaterThan(0);
 
-  let fastStdout = "";
-  const origWrite = process.stdout.write.bind(process.stdout);
-  process.stdout.write = ((chunk: string | Uint8Array): boolean => {
-    fastStdout += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
-    return true;
-  }) as typeof process.stdout.write;
-  let fastExit: number;
-  try {
-    fastExit = await runLocalBulletinRead(["bulletin", "list", "--local", "--json", "--dir", dir]);
-  } finally {
-    process.stdout.write = origWrite;
-  }
-  expect(fastExit).toBe(0);
-  const listJson = JSON.parse(fastStdout) as {
+  const listed = captureIo();
+  expect(await runCommandCli(["bulletin", "list", "--local", "--json", "--dir", dir], listed.io)).toBe(0);
+  const listJson = JSON.parse(listed.out.join("\n")) as {
     ok: boolean;
     data: { canPost: boolean; notices: { id: string; code: string; text: string }[] };
   };
@@ -534,17 +510,9 @@ test("bulletin local workflow posts, lists via fast local-read, withdraws by sho
   expect(tdJson.ok).toBe(true);
   expect(tdJson.data.removed).toBe(true);
 
-  let afterStdout = "";
-  process.stdout.write = ((chunk: string | Uint8Array): boolean => {
-    afterStdout += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
-    return true;
-  }) as typeof process.stdout.write;
-  try {
-    expect(await runLocalBulletinRead(["bulletin", "list", "--local", "--json", "--dir", dir])).toBe(0);
-  } finally {
-    process.stdout.write = origWrite;
-  }
-  const afterJson = JSON.parse(afterStdout) as { ok: boolean; data: { notices: unknown[] } };
+  const after = captureIo();
+  expect(await runCommandCli(["bulletin", "list", "--local", "--json", "--dir", dir], after.io)).toBe(0);
+  const afterJson = JSON.parse(after.out.join("\n")) as { ok: boolean; data: { notices: unknown[] } };
   expect(afterJson.ok).toBe(true);
   expect(afterJson.data.notices).toHaveLength(0);
 
@@ -651,21 +619,21 @@ test("stdio MCP server handles initialize, tools/list, tools/call, pass scoping,
   expect(await serverPromise).toBe(0);
 });
 
-test("loadAllAppSchemas and pol --schema expose all 31 non-health apps (10 system + 21 market, 0 health)", () => {
-  const schemas = loadAllAppSchemas();
+test("loadAllAppSchemas and pol --schema expose all 31 non-health apps (10 system + 21 market, 0 health)", async () => {
+  const schemas = await loadAllAppSchemas();
   const names = schemas.map((entry) => entry.app);
   expect(schemas).toHaveLength(31);
   expect(names).toEqual(ALL_NON_HEALTH_APPS);
   expect(names.filter((name) => name === "health" || name.startsWith("health-"))).toEqual([]);
 
   const all = captureIo();
-  expect(runSchemaCli(["--schema"], all.io)).toBe(0);
+  expect(await runSchemaCli(["--schema"], all.io)).toBe(0);
   const allJson = JSON.parse(all.out.join("\n")) as { apps: { app: string; tools: { name: string }[] }[] };
   expect(allJson.apps.map((entry) => entry.app)).toEqual(ALL_NON_HEALTH_APPS);
 
   for (const appName of ["passport", "hall", "workshop", "push", "services", "vault", "log", "upgrade"]) {
     const single = captureIo();
-    expect(runSchemaCli([appName, "--schema"], single.io)).toBe(0);
+    expect(await runSchemaCli([appName, "--schema"], single.io)).toBe(0);
     const singleJson = JSON.parse(single.out.join("\n")) as { app: string; tools: { name: string }[] };
     expect(singleJson.app).toBe(appName);
     expect(singleJson.tools.length).toBeGreaterThan(0);

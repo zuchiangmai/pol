@@ -1,8 +1,7 @@
 const TREE_SHAKEABLE = /[\\/](?:packages[\\/](?:app-kit|contract|zu|boot)|node_modules[\\/](?:@noble|@scure|age-encryption))[\\/]/;
 const ENTRY_MAIN = /[\\/]apps[\\/]cli[\\/]src[\\/]main\.ts$/;
-const ENTRY_SCHEMA = /[\\/]apps[\\/]cli[\\/]src[\\/]schema\.ts$/;
-const LOCAL_READ =
-  /[\\/](?:apps[\\/]cli[\\/]src[\\/](?:local-read|args)\.ts|market[\\/]bulletin[\\/]src[\\/]|packages[\\/]device[\\/]src[\\/](?:sqlite-db|sqlite-core|sqlite-views|record-db|sync-set)\.ts)/;
+const ENTRY_CATALOG = /[\\/]apps[\\/]cli[\\/]src[\\/](?:catalog|format|args)\.ts$/;
+const LAZY_PLUGIN = /[\\/](?:market[\\/][^\\/]+[\\/]src[\\/]|packages[\\/](?:app-[^\\/]+|upgrade)[\\/]src[\\/]commands\.ts$)/;
 const STRICTLY_COLD =
   /[\\/](?:apps[\\/]cli[\\/]src[\\/](?:agent|mcp|profiles|pass|market-bundle)\.ts|packages[\\/](?:app-(?:identity|notes|passport|hall|workshop|push|services|vault|log)|upgrade|places|garden|names|pod|locale|bundle-(?:host|dev|page|device))|packages[\\/]app-kit[\\/]src[\\/](?:platform\.ts|kinds[\\/](?:spaces|cohorts|materials|forms|site)\.ts)|packages[\\/]device[\\/]src[\\/](?:keys|sync|files|data|link|host-link|confirm|services|env|random|registration|index)\.ts|packages[\\/]zu[\\/]src[\\/](?:vault|login|plc)\.ts|node_modules[\\/](?:@noble[\\/]post-quantum|age-encryption))/;
 
@@ -87,26 +86,20 @@ export default {
           minSize: 0,
         },
         {
-          name: "schema",
-          test: (id) => ENTRY_SCHEMA.test(id),
+          name: "catalog",
+          test: (id) => ENTRY_CATALOG.test(id),
           priority: 40,
           minSize: 0,
         },
         {
-          name: "cli-local",
-          test: (id) => LOCAL_READ.test(id),
-          priority: 35,
-          minSize: 0,
-        },
-        {
           name: "cli-core",
-          test: (id) => !ENTRY_MAIN.test(id) && !ENTRY_SCHEMA.test(id) && !LOCAL_READ.test(id) && !STRICTLY_COLD.test(id),
+          test: (id) => !ENTRY_MAIN.test(id) && !ENTRY_CATALOG.test(id) && !LAZY_PLUGIN.test(id) && !STRICTLY_COLD.test(id),
           priority: 30,
           minSize: 0,
         },
         {
           name: "cli-extra",
-          test: (id) => STRICTLY_COLD.test(id),
+          test: (id) => !LAZY_PLUGIN.test(id) && STRICTLY_COLD.test(id),
           priority: 10,
           minSize: 0,
         },
