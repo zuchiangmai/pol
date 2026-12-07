@@ -1,5 +1,5 @@
 import { backTo } from "@pol/app-kit";
-import { withSaid } from "@pol/ui/helpers";
+import { bindCommands } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { ZutalkModel } from "../model.ts";
 import { type ZutalkFace, ZutalkPage } from "./page.tsx";
@@ -10,12 +10,12 @@ export const inject = ["slots", "model.zutalk"];
 
 export function apply(ctx: Context): void {
   const model: ZutalkModel = ctx["model.zutalk"];
-  const actions = withSaid({ grant: model.grant, revoke: model.revoke }, "zutalk");
+  const cmds = bindCommands(model.commands, "zutalk");
   const face = (): ZutalkFace => ({
     hooks: model.sources,
-    grant: actions.grant,
-    revoke: actions.revoke,
-    refresh: () => model.refresh?.() ?? Promise.resolve(),
+    grant: (to, cents, days) => cmds.grant({ to, cents, days }),
+    revoke: (id) => cmds.revoke({ id }),
+    refresh: () => cmds.refresh(),
     backTo,
   });
   const toolFace = (): ZutalkToolFace => ({ hooks: model.sources, onMac: () => /Mac/i.test(navigator.platform || navigator.userAgent) });

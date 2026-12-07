@@ -219,3 +219,61 @@ test("any coordinator can generate and reuse an invite link for another coordina
   await device.settle();
   expect(api.board().seats.find((s) => s.cid === seatCid)?.claim).toMatchObject({ by: BOB });
 });
+
+test("who.commands supports list, search, show by @handle/short code, issue, link, assign, withdraw, and revokeGarden", async () => {
+  const GUEST = "did:zu:guest-cli";
+  const device = start(who, { me: ADA, roles: ["coordinator"], residents: [ADA, BOB] });
+  device.seed(ADA, { type: "garden/name", key: "ada", to: CITY, body: {} });
+  device.seed(BOB, { type: "garden/name", key: "bob", to: CITY, body: {} });
+  device.seed(BOB, { type: "site/card", key: "card", to: CITY, body: { name: "Bob Builder", bio: "", links: [] } });
+  device.seed(GUEST, { type: "garden/name", key: "guest1", to: CITY, body: {} });
+  const api = await modelOf(device);
+
+  const issued = await api.commands.issue.run({ name: "claire", days: 30 });
+  expect(issued.ok).toBe(true);
+  if (!issued.ok) throw new Error("expected issue ok");
+  expect(issued.data.name).toBe("claire");
+
+  const listed = await api.commands.list.run({});
+  expect(listed.ok).toBe(true);
+  if (!listed.ok) throw new Error("expected list ok");
+  expect(listed.data.residents.map((r) => r.slug)).toEqual(["@ada", "@bob"]);
+  expect(listed.data.seats[0]?.name).toBe("claire");
+
+  const searched = await api.commands.search.run({ query: "builder" });
+  expect(searched.ok).toBe(true);
+  if (!searched.ok) throw new Error("expected search ok");
+  expect(searched.data.matches.map((m) => m.did)).toEqual([BOB]);
+
+  const shown = await api.commands.show.run({ target: "@bob" });
+  expect(shown.ok).toBe(true);
+  if (!shown.ok) throw new Error("expected show ok");
+  expect(shown.data).toMatchObject({ kind: "resident", did: BOB, name: "Bob Builder" });
+
+  const shownSeat = await api.commands.show.run({ target: issued.data.shortCode });
+  expect(shownSeat.ok).toBe(true);
+  if (!shownSeat.ok) throw new Error("expected seat show ok");
+  expect(shownSeat.data.kind).toBe("seat");
+
+  const linked = await api.commands.link.run({ seat: issued.data.shortCode });
+  expect(linked.ok).toBe(true);
+  if (!linked.ok) throw new Error("expected link ok");
+  expect(linked.data.code).toBe(issued.data.code);
+  expect(linked.data.created).toBe(false);
+
+  const assigned = await api.commands.assign.run({ seat: issued.data.shortCode, person: "@bob" });
+  expect(assigned.ok).toBe(true);
+  if (!assigned.ok) throw new Error("expected assign ok");
+  expect(assigned.data.did).toBe(BOB);
+
+  const issued2 = await api.commands.issue.run({ name: "dora" });
+  expect(issued2.ok).toBe(true);
+  if (!issued2.ok) throw new Error("expected second issue ok");
+  const withdrawn = await api.commands.withdraw.run({ seat: "@dora" });
+  expect(withdrawn.ok).toBe(true);
+
+  const revoked = await api.commands.revokeGarden.run({ person: "@guest1", reason: "spam" });
+  expect(revoked.ok).toBe(true);
+  if (!revoked.ok) throw new Error("expected revoke ok");
+  expect(revoked.data).toEqual({ revoked: true, did: GUEST, reason: "spam" });
+});

@@ -12,6 +12,7 @@ import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
+import { cardCommands } from "../src/commands.ts";
 import type { CardModel, CardSnap, SaveCardInput } from "../src/model.ts";
 
 vi.hoisted(() => {
@@ -76,11 +77,18 @@ function makeTestModel() {
       },
     },
   });
+  const saveCard = async (input: SaveCardInput) => {
+    saved.push(input);
+  };
+  const commands = cardCommands({
+    readCards: async () => snap.getSnapshot(),
+    saveCard,
+    removeCard: async () => ({ removed: true, did: ADA }),
+  });
   const model: CardModel = {
     sources: { cards: snap },
-    async saveCard(input: SaveCardInput) {
-      saved.push(input);
-    },
+    commands,
+    saveCard,
   };
   return { model, snap, saved };
 }

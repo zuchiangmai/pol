@@ -74,11 +74,14 @@ function draw(source: ReturnType<typeof cell<ZutalkDesk>>, over: Partial<Paramet
     actions: store.actions,
     grant: async (to: string, cents: number, days: number) => {
       calls.grant.push([to, cents, days]);
-      return true;
+      return {
+        ok: true as const,
+        data: { id: "did:zu:ada~g-new", code: "g-new", key: "g-new", to, cents, hours: 10, days, until: DAY + days * 86_400_000 },
+      };
     },
     revoke: async (id: string) => {
       calls.revoke.push(id);
-      return true;
+      return { ok: true as const, data: { removed: true, id, code: id } };
     },
     backTo: (fallback: InternalRoute) => fallback,
     t: domain("zutalk"),
@@ -252,9 +255,15 @@ test("floating glass sheet allocates hours to resident or pasted external DID an
 
   const refused = draw(cell(makeDesk([])), {
     sub: "accounts",
-    grant: async () => {
-      throw new Error("仅协调者可分配字幕额度");
-    },
+    grant: async () => ({
+      ok: false as const,
+      error: {
+        code: "forbidden" as const,
+        retryable: false,
+        messageKey: "仅协调者可分配字幕额度",
+        nextStep: "Sign in as coordinator.",
+      },
+    }),
   });
   act(() => (refused.box.querySelector('[data-did="did:zu:bob"] .zt-manage-btn') as HTMLButtonElement).click());
   await act(async () => (refused.box.querySelector(".zt-submit") as HTMLButtonElement).click());

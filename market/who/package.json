@@ -18,12 +18,12 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./client": "./src/client/index.ts"
+    "./client": "./src/client/index.ts",
+    "./commands": "./src/commands.ts"
   },
   "devDependencies": {
     "@pol/app-kit": "*",
     "@pol/contract": "*",
-    "@pol/names": "*",
     "@pol/ui": "*",
     "@pol/ui-kit": "*",
     "@pol/zu": "*",

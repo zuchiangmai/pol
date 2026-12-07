@@ -394,3 +394,51 @@ test("the desk knows each event's hosts, as 活动 folds them, offline too", asy
   await device.settle();
   expect(desk().events.get("did:zu:ada~e1")).toEqual({ hosts: ["did:zu:ada", "did:zu:bob"] });
 });
+
+test("zutalk.commands supports status, grants, accounts, grant by hours/cents, and revoke by short code", async () => {
+  const device = start(zutalk, {
+    me: "did:zu:ada",
+    roles: ["coordinator"],
+    residents: ["did:zu:ada", "did:zu:bob"],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  const model = device.model<ZutalkModel>("zutalk");
+  await device.settle();
+
+  const status = await model.commands.status.run({});
+  expect(status.ok).toBe(true);
+  if (!status.ok) throw new Error("expected zutalk.status ok");
+  expect(status.data).toMatchObject({ me: "did:zu:ada", can: true, resident: true });
+
+  const granted = await model.commands.grant.run({ to: "did:zu:bob", hours: 20, days: 30 });
+  expect(granted.ok).toBe(true);
+  if (!granted.ok) throw new Error("expected zutalk.grant ok");
+  expect(granted.data.cents).toBe(360);
+  expect(granted.data.to).toBe("did:zu:bob");
+
+  const listed = await model.commands.grants.run({ activeOnly: true });
+  expect(listed.ok).toBe(true);
+  if (!listed.ok) throw new Error("expected zutalk.grants ok");
+  expect(listed.data.grants).toHaveLength(1);
+  expect(listed.data.grants[0]?.code).toBe(granted.data.code);
+
+  const accts = await model.commands.accounts.run({ filter: "granted" });
+  expect(accts.ok).toBe(true);
+  if (!accts.ok) throw new Error("expected zutalk.accounts ok");
+  expect(accts.data.accounts.map((a) => a.did)).toEqual(["did:zu:bob"]);
+
+  const revoked = await model.commands.revoke.run({ id: granted.data.code });
+  expect(revoked.ok).toBe(true);
+  if (!revoked.ok) throw new Error("expected zutalk.revoke ok");
+  expect(revoked.data.removed).toBe(true);
+
+  const missing = await model.commands.revoke.run({ id: "missing-code" });
+  expect(missing.ok).toBe(false);
+  if (missing.ok) throw new Error("expected zutalk.revoke not_found");
+  expect(missing.error.code).toBe("not_found");
+  expect(missing.error.nextStep).toBeTruthy();
+
+  device.dispose();
+});

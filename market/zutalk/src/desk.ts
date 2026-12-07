@@ -14,6 +14,7 @@ import {
   refusal,
   v02FromHeld,
 } from "@pol/app-kit";
+import { zutalkCommands } from "./commands.ts";
 import {
   DEFAULT_ASYNC_MICROS_PER_SECOND,
   DEFAULT_MICROS_PER_SECOND,
@@ -363,32 +364,54 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
     return { city: view.did, me };
   };
 
+  const issueGrant = async (
+    target: string,
+    cents: number,
+    days: number,
+  ): Promise<{ readonly id: string; readonly key: string; readonly until: number }> => {
+    const { city, me } = guardCoordinator();
+    const now = ctx.clock.now();
+    const until = now + days * DAY_MS;
+    const key = newKey(now, `${target}:${cents}:${until}`);
+    await Grants.put(ctx.store, { key, to: city, body: { to: target, cents, until } });
+    return { id: `${me}~${key}`, key, until };
+  };
+
+  const revokeGrant = async (id: string): Promise<boolean> => {
+    await localReady(slice);
+    desk.getSnapshot();
+    const found = entries.get(id);
+    if (found === undefined) return false;
+    const { city, me } = guardCoordinator();
+    if (me !== "" && found.by !== me) {
+      throw refusal("Only the coordinator who issued this grant can withdraw it");
+    }
+    await Grants.remove(ctx.store, { key: found.key, to: city });
+    return true;
+  };
+
+  const commands = zutalkCommands({
+    async readDesk(): Promise<ZutalkDesk> {
+      await localReady(slice);
+      return desk.getSnapshot();
+    },
+    issueGrant,
+    revokeGrant: async (id) => ({ removed: await revokeGrant(id) }),
+    refreshRemote,
+  });
+
   return {
     sources: { desk },
+    commands,
     async grant(to, cents, days) {
       const target = to.trim();
       if (!isGrantDid(target)) return false;
       if (!Number.isSafeInteger(cents) || cents < MIN_GRANT_CENTS || cents > MAX_GRANT_CENTS) return false;
       if (!Number.isSafeInteger(days) || days < MIN_GRANT_DAYS || days > MAX_GRANT_DAYS) return false;
-      const { city } = guardCoordinator();
-      const now = ctx.clock.now();
-      const until = now + days * DAY_MS;
-      const key = newKey(now, `${target}:${cents}:${until}`);
-      await Grants.put(ctx.store, { key, to: city, body: { to: target, cents, until } });
+      await issueGrant(target, cents, days);
       return true;
     },
-    async revoke(id) {
-      await localReady(slice);
-      desk.getSnapshot();
-      const found = entries.get(id);
-      if (found === undefined) return false;
-      const { city, me } = guardCoordinator();
-      if (me !== "" && found.by !== me) {
-        throw refusal("Only the coordinator who issued this grant can withdraw it");
-      }
-      await Grants.remove(ctx.store, { key: found.key, to: city });
-      return true;
-    },
+    revoke: revokeGrant,
     async refresh() {
       await refreshRemote();
     },

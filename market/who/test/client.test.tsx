@@ -9,6 +9,7 @@ import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
+import { whoCommands } from "../src/commands.ts";
 import type { WhoBoard, WhoModel } from "../src/model.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
@@ -39,22 +40,49 @@ const BOARD: WhoBoard = {
   old: [],
 };
 
-function modelOf(board: WhoBoard): { model: WhoModel; asked: string[] } {
+function modelOf(
+  board: WhoBoard,
+  over?: { readonly codeOf?: (cid: string) => Promise<string | undefined> },
+): {
+  model: WhoModel;
+  asked: string[];
+} {
   const asked: string[] = [];
+  const names = cell<ReadonlyMap<string, string>>(new Map());
+  const spaces = cell<ReadonlyMap<string, { readonly used: number; readonly quota: number }>>(new Map());
+  const issue = async (name: string) => {
+    asked.push(`issue ${name}`);
+    return { cid: "bafynew", code: "bafynew.00" };
+  };
+  const codeOf = over?.codeOf ?? (async () => undefined);
+  const linkOf = async (cid: string) => {
+    asked.push(`link ${cid}`);
+    return `${cid}.${"11".repeat(32)}`;
+  };
+  const assign = async (cid: string, did: string) => void asked.push(`assign ${cid} ${did}`);
+  const withdraw = async (cid: string) => void asked.push(`withdraw ${cid}`);
+  const revokeGarden = async (did: string, reason?: string) => void asked.push(`revoke ${did} ${reason ?? ""}`.trim());
+  const commands = whoCommands({
+    readBoard: async () => board,
+    readNames: () => names.getSnapshot(),
+    readSpaces: () => spaces.getSnapshot(),
+    now: () => AT,
+    issue,
+    codeOf,
+    linkOf,
+    assign,
+    withdraw,
+    revokeGarden,
+  });
   const model: WhoModel = {
-    sources: { board: cell(board) },
-    issue: async (name) => {
-      asked.push(`issue ${name}`);
-      return { cid: "bafynew", code: "bafynew.00" };
-    },
-    codeOf: async () => undefined,
-    linkOf: async (cid) => {
-      asked.push(`link ${cid}`);
-      return `${cid}.${"11".repeat(32)}`;
-    },
-    assign: async (cid, did) => void asked.push(`assign ${cid} ${did}`),
-    withdraw: async (cid) => void asked.push(`withdraw ${cid}`),
-    revokeGarden: async (did, reason) => void asked.push(`revoke ${did} ${reason ?? ""}`.trim()),
+    sources: { board: cell(board), names, spaces },
+    commands,
+    issue,
+    codeOf,
+    linkOf,
+    assign,
+    withdraw,
+    revokeGarden,
   };
   return { model, asked };
 }
@@ -115,11 +143,7 @@ test("who lists associated visitors, filters them, and shows visitor actions", a
 });
 
 test("issuing or opening a reserved visa link shows the invitation sheet and previews the invitation route", async () => {
-  const base = modelOf(BOARD);
-  const model: WhoModel = {
-    ...base.model,
-    codeOf: async (cid) => `${cid}.abcdef`,
-  };
+  const { model } = modelOf(BOARD, { codeOf: async (cid) => `${cid}.abcdef` });
   const { frame } = await up(model);
   frame.open("who", encodeURIComponent("visa:bafyseat"));
   await vi.waitFor(() => expect(frame.box.querySelector(".who-person h2")?.textContent).toBe("@lin"));

@@ -1,3 +1,4 @@
+import type { ActionOutcome } from "@pol/app-kit";
 import type { InternalRoute } from "@pol/contract/routes";
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
@@ -6,6 +7,7 @@ import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type CSSProperties, type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import type { GrantZutalkOutput, RefreshZutalkOutput, RevokeZutalkOutput } from "../commands.ts";
 import {
   type AccountFilter,
   buildAccountRows,
@@ -30,7 +32,6 @@ import {
   type ZutalkGrantPurse,
   type ZutalkLiveQuota,
   type ZutalkMine,
-  type ZutalkModel,
   type ZutalkOverview,
   type ZutalkView,
   zutalkViewPath,
@@ -45,9 +46,9 @@ export { estimateHours };
 
 export interface ZutalkFace {
   readonly hooks: { readonly desk: Source<ZutalkDesk> };
-  readonly grant: ZutalkModel["grant"];
-  readonly revoke: ZutalkModel["revoke"];
-  readonly refresh?: (() => Promise<void>) | undefined;
+  readonly grant: (to: string, cents: number, days: number) => Promise<ActionOutcome<GrantZutalkOutput>>;
+  readonly revoke: (id: string) => Promise<ActionOutcome<RevokeZutalkOutput>>;
+  readonly refresh?: (() => Promise<ActionOutcome<RefreshZutalkOutput>>) | undefined;
   backTo(fallback: InternalRoute): InternalRoute;
 }
 
@@ -93,10 +94,6 @@ function meterPercent(value: number, limit: number): number {
 
 function hasServiceUsage(row: ZutalkAccountRow): boolean {
   return row.liveSeconds > 0 || row.asyncSeconds > 0 || row.aiCalls > 0 || row.openLanes > 0 || row.monthlyUsedMicros > 0;
-}
-
-function said(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 type CssVarStyle = CSSProperties & Record<`--${string}`, string | number>;
@@ -495,7 +492,7 @@ function PersonalQuotaSurface({
   readonly useName: StageProps["useName"];
   readonly revoke: StageProps["revoke"];
   readonly toast: StageProps["toast"];
-  readonly onRefresh: (() => Promise<void>) | undefined;
+  readonly onRefresh: StageProps["refresh"];
   readonly onSelectView: (view: ZutalkView) => void;
   readonly t: T;
 }): ReactNode {
@@ -1311,11 +1308,8 @@ function AccountInspectorSheet({
     e.preventDefault();
     if (!readyToSubmit) return;
     setBusy(true);
-    try {
-      await grant(did, cents, days);
-    } catch (err) {
-      toast(said(err), true);
-    }
+    const res = await grant(did, cents, days);
+    if (!res.ok) toast(res.error.messageKey, true);
     setBusy(false);
   };
 
@@ -1473,11 +1467,8 @@ function GrantRow({
   const leftHours = microsToHours(leftMicros, lanes, rateMicros);
 
   const confirmRevoke = async (): Promise<void> => {
-    try {
-      await revoke(item.id);
-    } catch (err) {
-      toast(said(err), true);
-    }
+    const res = await revoke(item.id);
+    if (!res.ok) toast(res.error.messageKey, true);
     setAsking(false);
   };
 

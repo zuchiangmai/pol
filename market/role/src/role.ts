@@ -9,9 +9,12 @@ import {
   cohortSlugOf,
   derive,
   foldCohorts,
+  localReady,
   type PAGE_SERVICES,
+  refusal,
   sameData,
 } from "@pol/app-kit";
+import { roleCommands } from "./commands.ts";
 import {
   type GrantRoleBadgeInput,
   ROLE_BADGE_ABOUT_MAX,
@@ -107,17 +110,17 @@ export function roleOf(ctx: RoleCtx): RoleModel {
 
   const requireActiveCity = () => {
     const view = ctx.city.now();
-    if (!view.did) throw new Error("Not currently in a city.");
-    if (view.closed !== undefined) throw new Error("This city has closed; role groups can no longer be changed.");
+    if (!view.did) throw refusal("Not currently in a city.");
+    if (view.closed !== undefined) throw refusal("This city has closed; role groups can no longer be changed.");
     return view;
   };
 
   const saveBadge = async (input: SaveRoleBadgeInput): Promise<string> => {
     const view = requireActiveCity();
     const me = view.me ?? "";
-    if (!canManageSpaces(view, me)) throw new Error("Only city coordinators or curators can manage badge definitions.");
+    if (!canManageSpaces(view, me)) throw refusal("Only city coordinators or curators can manage badge definitions.");
     const title = clip(input.title, ROLE_BADGE_TITLE_MAX);
-    if (!title) throw new Error("Please enter a badge title");
+    if (!title) throw refusal("Please enter a badge title");
     const slug = cohortSlugOf(input.slug?.trim() || title);
     const about = clip(input.about, ROLE_BADGE_ABOUT_MAX);
     await BadgeDefs.put(ctx.store, {
@@ -135,7 +138,7 @@ export function roleOf(ctx: RoleCtx): RoleModel {
   const removeBadge = async (slug: string): Promise<void> => {
     const view = requireActiveCity();
     const me = view.me ?? "";
-    if (!canManageSpaces(view, me)) throw new Error("Only city coordinators or curators can delete badge definitions.");
+    if (!canManageSpaces(view, me)) throw refusal("Only city coordinators or curators can delete badge definitions.");
     const clean = slug.trim();
     const existing = board.getSnapshot().cohorts?.badges.find((b) => b.slug === clean);
     if (!existing) return;
@@ -151,10 +154,10 @@ export function roleOf(ctx: RoleCtx): RoleModel {
     const me = view.me ?? "";
     const snap = board.getSnapshot();
     const badge = snap.cohorts?.badges.find((b) => b.slug === input.badge.trim());
-    if (!badge || !snap.cohorts) throw new Error("Badge not found.");
-    if (!canIssueBadge(badge, snap.cohorts, me)) throw new Error("You don’t have permission to issue this badge.");
+    if (!badge || !snap.cohorts) throw refusal("Badge not found.");
+    if (!canIssueBadge(badge, snap.cohorts, me)) throw refusal("You don’t have permission to issue this badge.");
     const subject = input.subject.trim();
-    if (!subject) throw new Error("Please select a resident to grant this badge to.");
+    if (!subject) throw refusal("Please select a resident to grant this badge to.");
     const note = clip(input.note, ROLE_GRANT_NOTE_MAX);
     await BadgeGrants.put(ctx.store, {
       to: view.did,
@@ -174,8 +177,8 @@ export function roleOf(ctx: RoleCtx): RoleModel {
     const me = view.me ?? "";
     const snap = board.getSnapshot();
     const badge = snap.cohorts?.badges.find((b) => b.slug === badgeSlug.trim());
-    if (!badge || !snap.cohorts) throw new Error("Badge not found.");
-    if (!canIssueBadge(badge, snap.cohorts, me)) throw new Error("You don’t have permission to revoke this badge.");
+    if (!badge || !snap.cohorts) throw refusal("Badge not found.");
+    if (!canIssueBadge(badge, snap.cohorts, me)) throw refusal("You don’t have permission to revoke this badge.");
     const cleanSubj = subject.trim();
     if (!cleanSubj) return;
     await BadgeGrants.put(ctx.store, {
@@ -192,9 +195,9 @@ export function roleOf(ctx: RoleCtx): RoleModel {
   const saveCohort = async (input: SaveRoleCohortInput): Promise<string> => {
     const view = requireActiveCity();
     const me = view.me ?? "";
-    if (!canManageSpaces(view, me)) throw new Error("Only city coordinators or curators can manage cohorts.");
+    if (!canManageSpaces(view, me)) throw refusal("Only city coordinators or curators can manage cohorts.");
     const title = clip(input.title, ROLE_COHORT_TITLE_MAX);
-    if (!title) throw new Error("Please enter a cohort name");
+    if (!title) throw refusal("Please enter a cohort name");
     const slug = cohortSlugOf(input.slug?.trim() || title);
     const about = clip(input.about, ROLE_COHORT_ABOUT_MAX);
     await CohortDefs.put(ctx.store, {
@@ -212,7 +215,7 @@ export function roleOf(ctx: RoleCtx): RoleModel {
   const removeCohort = async (slug: string): Promise<void> => {
     const view = requireActiveCity();
     const me = view.me ?? "";
-    if (!canManageSpaces(view, me)) throw new Error("Only city coordinators or curators can delete cohorts.");
+    if (!canManageSpaces(view, me)) throw refusal("Only city coordinators or curators can delete cohorts.");
     const clean = slug.trim();
     const existing = board.getSnapshot().cohorts?.cohortList?.find((c) => c.slug === clean);
     if (!existing) return;
@@ -223,8 +226,22 @@ export function roleOf(ctx: RoleCtx): RoleModel {
     });
   };
 
+  const commands = roleCommands({
+    async readBoard(): Promise<RoleBoard> {
+      await localReady(slice);
+      return board.getSnapshot();
+    },
+    saveBadge,
+    removeBadge,
+    grantBadge,
+    revokeBadge,
+    saveCohort,
+    removeCohort,
+  });
+
   return {
     sources: { board },
+    commands,
     saveBadge,
     removeBadge,
     grantBadge,

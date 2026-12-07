@@ -1,4 +1,5 @@
 import {
+  type ActionOutcome,
   type CohortBuilderSpec,
   type CohortExpr,
   type CohortTermId,
@@ -17,14 +18,24 @@ import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useMemo, useState } from "react";
+import type {
+  GrantBadgeOutput,
+  RemoveBadgeOutput,
+  RemoveCohortOutput,
+  RevokeBadgeOutput,
+  SaveBadgeOutput,
+  SaveCohortOutput,
+} from "../commands.ts";
 import {
+  type GrantRoleBadgeInput,
   ROLE_BADGE_ABOUT_MAX,
   ROLE_BADGE_TITLE_MAX,
   ROLE_COHORT_ABOUT_MAX,
   ROLE_COHORT_TITLE_MAX,
   ROLE_GRANT_NOTE_MAX,
   type RoleBoard,
-  type RoleModel,
+  type SaveRoleBadgeInput,
+  type SaveRoleCohortInput,
 } from "../model.ts";
 import type { RoleStoreProps } from "./store.ts";
 import "@pol/ui-kit/kiln.css";
@@ -34,12 +45,12 @@ export interface RoleFace {
   readonly hooks: {
     readonly board: Source<RoleBoard>;
   };
-  readonly saveBadge: RoleModel["saveBadge"];
-  readonly removeBadge: RoleModel["removeBadge"];
-  readonly grantBadge: RoleModel["grantBadge"];
-  readonly revokeBadge: RoleModel["revokeBadge"];
-  readonly saveCohort: RoleModel["saveCohort"];
-  readonly removeCohort: RoleModel["removeCohort"];
+  readonly saveBadge: (input: SaveRoleBadgeInput) => Promise<ActionOutcome<SaveBadgeOutput>>;
+  readonly removeBadge: (slug: string) => Promise<ActionOutcome<RemoveBadgeOutput>>;
+  readonly grantBadge: (input: GrantRoleBadgeInput) => Promise<ActionOutcome<GrantBadgeOutput>>;
+  readonly revokeBadge: (badge: string, subject: string) => Promise<ActionOutcome<RevokeBadgeOutput>>;
+  readonly saveCohort: (input: SaveRoleCohortInput) => Promise<ActionOutcome<SaveCohortOutput>>;
+  readonly removeCohort: (slug: string) => Promise<ActionOutcome<RemoveCohortOutput>>;
 }
 
 type RolePageProps = MainProps<RoleFace, "role"> & RoleStoreProps;
@@ -51,8 +62,6 @@ type ModalState =
   | { readonly kind: "badge"; readonly edit?: FoldedBadge }
   | { readonly kind: "cohort"; readonly edit?: FoldedCohort }
   | null;
-
-const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 function termLabel(term: CohortTermId, cohorts: FoldedCohorts | null, t: T): string {
   if (term === "city:member") return t("All members");
@@ -138,8 +147,8 @@ function BadgeRow({
   readonly closed: boolean;
   readonly useName: RolePageProps["useName"];
   readonly onEdit: () => void;
-  readonly grantBadge: RoleModel["grantBadge"];
-  readonly revokeBadge: RoleModel["revokeBadge"];
+  readonly grantBadge: RoleFace["grantBadge"];
+  readonly revokeBadge: RoleFace["revokeBadge"];
   readonly toast: RolePageProps["toast"];
   readonly t: T;
 }): ReactNode {
@@ -154,12 +163,12 @@ function BadgeRow({
   const doGrant = async (): Promise<void> => {
     if (!effectiveDid || busy) return;
     setBusy(true);
-    try {
-      await grantBadge({ badge: badge.slug, subject: effectiveDid, ...(note.trim() ? { note: note.trim() } : {}) });
+    const res = await grantBadge({ badge: badge.slug, subject: effectiveDid, ...(note.trim() ? { note: note.trim() } : {}) });
+    if (res.ok) {
       setNote("");
       toast(t("Granted"));
-    } catch (err) {
-      toast(errMsg(err), true);
+    } else {
+      toast(res.error.messageKey, true);
     }
     setBusy(false);
   };
@@ -167,11 +176,11 @@ function BadgeRow({
   const doRevoke = async (subject: string): Promise<void> => {
     if (busy) return;
     setBusy(true);
-    try {
-      await revokeBadge(badge.slug, subject);
+    const res = await revokeBadge(badge.slug, subject);
+    if (res.ok) {
       toast(t("Removed"));
-    } catch (err) {
-      toast(errMsg(err), true);
+    } else {
+      toast(res.error.messageKey, true);
     }
     setBusy(false);
   };
@@ -333,8 +342,8 @@ function BadgeEditSheet({
   readonly board: RoleBoard;
   readonly edit?: FoldedBadge;
   readonly onClose: () => void;
-  readonly saveBadge: RoleModel["saveBadge"];
-  readonly removeBadge: RoleModel["removeBadge"];
+  readonly saveBadge: RoleFace["saveBadge"];
+  readonly removeBadge: RoleFace["removeBadge"];
   readonly toast: RolePageProps["toast"];
   readonly t: T;
 }): ReactNode {
@@ -356,17 +365,17 @@ function BadgeEditSheet({
     }
     setBusy(true);
     setError("");
-    try {
-      await saveBadge({
-        ...(edit ? { slug: edit.slug } : {}),
-        title,
-        about,
-        ...(issuerSlug ? { issuer: { op: "atom", id: `badge:${issuerSlug}` } } : {}),
-      });
+    const res = await saveBadge({
+      ...(edit ? { slug: edit.slug } : {}),
+      title,
+      about,
+      ...(issuerSlug ? { issuer: { op: "atom", id: `badge:${issuerSlug}` } } : {}),
+    });
+    if (res.ok) {
       onClose();
       toast(edit ? t("Updated") : t("Badge created"));
-    } catch (err) {
-      setError(errMsg(err));
+    } else {
+      setError(res.error.messageKey);
     }
     setBusy(false);
   };
@@ -375,12 +384,12 @@ function BadgeEditSheet({
     if (!edit || busy) return;
     setBusy(true);
     setError("");
-    try {
-      await removeBadge(edit.slug);
+    const res = await removeBadge(edit.slug);
+    if (res.ok) {
       onClose();
       toast(t("Deleted"));
-    } catch (err) {
-      setError(errMsg(err));
+    } else {
+      setError(res.error.messageKey);
     }
     setBusy(false);
   };
@@ -473,8 +482,8 @@ function CohortEditSheet({
   readonly edit?: FoldedCohort;
   readonly useName: RolePageProps["useName"];
   readonly onClose: () => void;
-  readonly saveCohort: RoleModel["saveCohort"];
-  readonly removeCohort: RoleModel["removeCohort"];
+  readonly saveCohort: RoleFace["saveCohort"];
+  readonly removeCohort: RoleFace["removeCohort"];
   readonly toast: RolePageProps["toast"];
   readonly t: T;
 }): ReactNode {
@@ -539,17 +548,17 @@ function CohortEditSheet({
     }
     setBusy(true);
     setError("");
-    try {
-      await saveCohort({
-        ...(edit ? { slug: edit.slug } : {}),
-        title,
-        about,
-        expr: liveExpr,
-      });
+    const res = await saveCohort({
+      ...(edit ? { slug: edit.slug } : {}),
+      title,
+      about,
+      expr: liveExpr,
+    });
+    if (res.ok) {
       onClose();
       toast(edit ? t("Updated") : t("Cohort created"));
-    } catch (err) {
-      setError(errMsg(err));
+    } else {
+      setError(res.error.messageKey);
     }
     setBusy(false);
   };
@@ -558,12 +567,12 @@ function CohortEditSheet({
     if (!edit || busy) return;
     setBusy(true);
     setError("");
-    try {
-      await removeCohort(edit.slug);
+    const res = await removeCohort(edit.slug);
+    if (res.ok) {
       onClose();
       toast(t("Deleted"));
-    } catch (err) {
-      setError(errMsg(err));
+    } else {
+      setError(res.error.messageKey);
     }
     setBusy(false);
   };
@@ -730,12 +739,12 @@ function RoleWorkbench({
   readonly loading: boolean;
   readonly embedded: boolean;
   readonly useName: RolePageProps["useName"];
-  readonly saveBadge: RoleModel["saveBadge"];
-  readonly removeBadge: RoleModel["removeBadge"];
-  readonly grantBadge: RoleModel["grantBadge"];
-  readonly revokeBadge: RoleModel["revokeBadge"];
-  readonly saveCohort: RoleModel["saveCohort"];
-  readonly removeCohort: RoleModel["removeCohort"];
+  readonly saveBadge: RoleFace["saveBadge"];
+  readonly removeBadge: RoleFace["removeBadge"];
+  readonly grantBadge: RoleFace["grantBadge"];
+  readonly revokeBadge: RoleFace["revokeBadge"];
+  readonly saveCohort: RoleFace["saveCohort"];
+  readonly removeCohort: RoleFace["removeCohort"];
   readonly toast: RolePageProps["toast"];
   readonly t: T;
 }): ReactNode {

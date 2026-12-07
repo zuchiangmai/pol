@@ -133,6 +133,36 @@ test("role model manages badges, delegated issuance, composable cohorts with POA
   expect(afterRemove?.cohortList?.length).toBe(0);
   expect(afterRemove?.badges.length).toBe(1);
 
+  const cmdBadge = await model.commands.saveBadge.run({ title: "CLI Builder", slug: "cli-builder" });
+  expect(cmdBadge.ok).toBe(true);
+  const cmdGrant = await model.commands.grantBadge.run({ badge: "cli-builder", subject: ALICE, note: "verified" });
+  expect(cmdGrant.ok).toBe(true);
+  const cmdCohort = await model.commands.saveCohort.run({
+    title: "CLI Crew",
+    slug: "cli-crew",
+    expr: { op: "atom", id: "badge:cli-builder" },
+  });
+  expect(cmdCohort.ok).toBe(true);
+  await coordDev.settle();
+
+  const listed = await model.commands.list.run({});
+  expect(listed.ok).toBe(true);
+  if (!listed.ok) throw new Error("expected role.list ok");
+  expect(listed.data.badges.some((b) => b.slug === "cli-builder")).toBe(true);
+  expect(listed.data.cohorts.find((c) => c.slug === "cli-crew")?.matched).toEqual([ALICE]);
+
+  const checked = await model.commands.check.run({ target: "cli-crew", person: ALICE });
+  expect(checked.ok).toBe(true);
+  if (!checked.ok) throw new Error("expected role.check ok");
+  expect(checked.data.matched).toBe(true);
+
+  const revokedCmd = await model.commands.revokeBadge.run({ badge: "cli-builder", subject: ALICE });
+  expect(revokedCmd.ok).toBe(true);
+  const removedCohortCmd = await model.commands.removeCohort.run({ slug: "cli-crew" });
+  expect(removedCohortCmd.ok).toBe(true);
+  const removedBadgeCmd = await model.commands.removeBadge.run({ slug: "cli-builder" });
+  expect(removedBadgeCmd.ok).toBe(true);
+
   coordDev.dispose();
 });
 
