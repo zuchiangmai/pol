@@ -1,5 +1,5 @@
 import { cell, type Source } from "@pol/app-kit";
-import { sentence, withSaid } from "@pol/ui/helpers";
+import { bindCommands, sentence } from "@pol/ui/helpers";
 import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
 import type { BulletinModel } from "../model.ts";
@@ -20,8 +20,12 @@ function minute(ctx: Context): Source<number> {
 
 export function apply(ctx: Context): void {
   const model: BulletinModel = ctx["model.bulletin"];
-  const actions = withSaid({ post: model.post, takeDown: model.takeDown }, "bulletin");
-  const face = (): BulletinFace => ({ hooks: model.sources, post: actions.post, takeDown: actions.takeDown });
+  const cmds = bindCommands(model.commands, "bulletin");
+  const face = (): BulletinFace => ({
+    hooks: model.sources,
+    post: (text: string) => cmds.post({ text }),
+    takeDown: (id: string) => cmds.takeDown({ id }),
+  });
   const store = bulletinStore();
   ctx.slots.inject("main", () =>
     ctx.slots.register({ name: "main", key: "bulletin", locale: "bulletin", store, inject: face }, BulletinPage),

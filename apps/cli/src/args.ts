@@ -1,0 +1,223 @@
+import type { FieldDescription, MapFieldDescription } from "@pol/contract/outcome";
+import { base64urlDecode } from "@pol/zu";
+
+interface GlobalCliFlags {
+  readonly json: boolean;
+  readonly dryRun: boolean;
+  readonly local: boolean;
+  readonly schema: boolean;
+  readonly yes: boolean;
+  readonly help: boolean;
+  readonly dir?: string;
+  readonly city?: string;
+  readonly pass?: string;
+  readonly input?: string;
+  readonly rest: readonly string[];
+}
+
+export class CliUsageError extends Error {
+  override name = "CliUsageError";
+}
+
+function toCamel(flag: string): string {
+  return flag.replace(/-([a-z0-9])/g, (_, ch: string) => ch.toUpperCase());
+}
+
+export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
+  let json = false;
+  let dryRun = false;
+  let local = false;
+  let schema = false;
+  let yes = false;
+  let help = false;
+  let dir: string | undefined;
+  let city: string | undefined;
+  let pass: string | undefined;
+  let input: string | undefined;
+  const rest: string[] = [];
+
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i] ?? "";
+    if (token === "--") {
+      rest.push(...argv.slice(i + 1));
+      break;
+    }
+    if (token === "--json") {
+      json = true;
+      continue;
+    }
+    if (token === "--dry-run") {
+      dryRun = true;
+      continue;
+    }
+    if (token === "--local") {
+      local = true;
+      continue;
+    }
+    if (token === "--schema") {
+      schema = true;
+      continue;
+    }
+    if (token === "--yes") {
+      yes = true;
+      continue;
+    }
+    if (token === "--help" || token === "-h") {
+      help = true;
+      continue;
+    }
+    const takeVal = (name: string): string => {
+      const next = argv[i + 1];
+      if (next === undefined) throw new CliUsageError(`${name} requires a value`);
+      i += 1;
+      return next;
+    };
+    if (token === "--dir") {
+      dir = takeVal("--dir");
+      continue;
+    }
+    if (token.startsWith("--dir=")) {
+      dir = token.slice("--dir=".length);
+      continue;
+    }
+    if (token === "--city") {
+      city = takeVal("--city");
+      continue;
+    }
+    if (token.startsWith("--city=")) {
+      city = token.slice("--city=".length);
+      continue;
+    }
+    if (token === "--pass") {
+      pass = takeVal("--pass");
+      continue;
+    }
+    if (token.startsWith("--pass=")) {
+      pass = token.slice("--pass=".length);
+      continue;
+    }
+    if (token === "--input") {
+      input = takeVal("--input");
+      continue;
+    }
+    if (token.startsWith("--input=")) {
+      input = token.slice("--input=".length);
+      continue;
+    }
+    rest.push(token);
+  }
+
+  return {
+    json,
+    dryRun,
+    local,
+    schema,
+    yes,
+    help,
+    ...(dir !== undefined ? { dir } : {}),
+    ...(city !== undefined ? { city } : {}),
+    ...(pass !== undefined ? { pass } : {}),
+    ...(input !== undefined ? { input } : {}),
+    rest,
+  };
+}
+
+function coerceScalar(fieldName: string, desc: FieldDescription, raw: string): unknown {
+  switch (desc.type) {
+    case "boolean": {
+      const lower = raw.trim().toLowerCase();
+      if (lower === "true" || lower === "1" || lower === "yes") return true;
+      if (lower === "false" || lower === "0" || lower === "no") return false;
+      throw new CliUsageError(`--${fieldName} expects a boolean (true/false)`);
+    }
+    case "integer": {
+      const parsed = Number.parseInt(raw, 10);
+      if (!Number.isFinite(parsed) || String(parsed) !== raw.trim()) {
+        throw new CliUsageError(`--${fieldName} expects an integer`);
+      }
+      return parsed;
+    }
+    case "string":
+      return raw;
+    case "bytes":
+      return base64urlDecode(raw);
+    case "list": {
+      if (raw.trimStart().startsWith("[")) {
+        const parsed: unknown = JSON.parse(raw);
+        if (!Array.isArray(parsed)) throw new CliUsageError(`--${fieldName} expects a JSON array`);
+        return parsed;
+      }
+      return raw === "" ? [] : raw.split(",");
+    }
+    case "map": {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new CliUsageError(`--${fieldName} expects a JSON object`);
+      }
+      return parsed;
+    }
+    default:
+      return raw;
+  }
+}
+
+export function parseCommandFlags(
+  tokens: readonly string[],
+  schema: MapFieldDescription,
+  baseInput?: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = baseInput ? { ...baseInput } : {};
+  const fields = schema.fields ?? {};
+  const lookup = new Map<string, { readonly name: string; readonly desc: FieldDescription }>();
+  for (const [name, desc] of Object.entries(fields)) {
+    lookup.set(name, { name, desc });
+    const kebab = name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+    lookup.set(kebab, { name, desc });
+  }
+
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i] ?? "";
+    if (!token.startsWith("--")) {
+      throw new CliUsageError(`unexpected positional argument "${token}"`);
+    }
+    const eq = token.indexOf("=");
+    const rawFlag = eq >= 0 ? token.slice(2, eq) : token.slice(2);
+    const hasInline = eq >= 0;
+    const inlineVal = hasInline ? token.slice(eq + 1) : undefined;
+
+    if (!hasInline && rawFlag.startsWith("no-")) {
+      const targetName = rawFlag.slice(3);
+      const entry = lookup.get(targetName) ?? lookup.get(toCamel(targetName));
+      if (entry && entry.desc.type === "boolean") {
+        out[entry.name] = false;
+        continue;
+      }
+    }
+
+    const entry = lookup.get(rawFlag) ?? lookup.get(toCamel(rawFlag));
+    if (!entry) {
+      throw new CliUsageError(`unknown option --${rawFlag}`);
+    }
+
+    if (entry.desc.type === "boolean") {
+      if (hasInline) {
+        out[entry.name] = coerceScalar(entry.name, entry.desc, inlineVal ?? "");
+      } else {
+        out[entry.name] = true;
+      }
+      continue;
+    }
+
+    let rawVal: string;
+    if (hasInline) {
+      rawVal = inlineVal ?? "";
+    } else {
+      const next = tokens[i + 1];
+      if (next === undefined) throw new CliUsageError(`--${rawFlag} requires a value`);
+      i += 1;
+      rawVal = next;
+    }
+    out[entry.name] = coerceScalar(entry.name, entry.desc, rawVal);
+  }
+  return out;
+}

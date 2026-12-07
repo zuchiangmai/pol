@@ -1,5 +1,5 @@
 import { checkUnit } from "@pol/app-kit";
-import { readingsAsked, start } from "@pol/app-kit/testing";
+import { checkCommandSchemas, checkCommandsOffline, readingsAsked, start } from "@pol/app-kit/testing";
 import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import { dayOf, textOf } from "../src/board.ts";
@@ -56,7 +56,8 @@ test("reading again reads this device alone, and a board that did not change is 
   expect(model.sources.board.getSnapshot()).toBe(first);
   expect(refresh).not.toHaveBeenCalled();
 
-  await model.post("明天集市照常");
+  const posted = await model.commands.post.run({ text: "明天集市照常" });
+  expect(posted.ok).toBe(true);
   const next = model.sources.board.getSnapshot();
   expect(next).not.toBe(first);
   expect(next.notices).not.toBe(first.notices);
@@ -65,39 +66,112 @@ test("reading again reads this device alone, and a board that did not change is 
   expect(refresh).not.toHaveBeenCalled();
 });
 
-test("a coordinator posts the text alone and takes it down; a resident does neither, told in source words", async () => {
+test("a coordinator posts the text alone and takes it down by short code or id; a resident gets forbidden", async () => {
   const device = start(bulletin, { me: "did:zu:ada", roles: ["coordinator"], now: NOW });
   const model = device.model<BulletinModel>("bulletin");
   await device.settle();
 
-  expect(await model.post("  明天集市照常  ")).toBe(true);
+  const posted = await model.commands.post.run({ text: "  明天集市照常  " });
+  expect(posted.ok).toBe(true);
+  if (!posted.ok) throw new Error("expected post to succeed");
+  expect(posted.data.code).toBeTruthy();
   expect(device.records("notice/post").map((r) => r.body)).toEqual([{ text: "明天集市照常" }]);
-  expect(await model.post("   ")).toBe(false);
-  expect(await model.post("长".repeat(1001))).toBe(false);
-  const [notice] = model.sources.board.getSnapshot().notices;
-  if (!notice) throw new Error("the notice is not on the board");
-  expect(await model.takeDown("nobody~nothing")).toBe(false);
-  expect(await model.takeDown(notice.id)).toBe(true);
+
+  const empty = await model.commands.post.run({ text: "   " });
+  expect(empty.ok).toBe(false);
+  if (!empty.ok) expect(empty.error.code).toBe("invalid");
+
+  const tooLong = await model.commands.post.run({ text: "长".repeat(1001) });
+  expect(tooLong.ok).toBe(false);
+  if (!tooLong.ok) expect(tooLong.error.code).toBe("invalid");
+
+  const listed = await model.commands.list.run({});
+  expect(listed.ok).toBe(true);
+  if (listed.ok) {
+    expect(listed.data.notices).toHaveLength(1);
+    expect(listed.data.notices[0]?.code).toBe(posted.data.code);
+  }
+
+  const missing = await model.commands.takeDown.run({ id: "nobody~nothing" });
+  expect(missing.ok).toBe(false);
+  if (!missing.ok) expect(missing.error.code).toBe("not_found");
+
+  const removed = await model.commands.takeDown.run({ id: posted.data.code });
+  expect(removed.ok).toBe(true);
   expect(device.records("notice/post")).toHaveLength(0);
   expect(model.sources.board.getSnapshot().notices).toEqual([]);
+
+  const posted2 = await model.commands.post.run({ text: "第二条", title: "标题", pinned: true });
+  expect(posted2.ok).toBe(true);
+  if (!posted2.ok) throw new Error("expected second post to succeed");
+  const removedById = await model.commands.takeDown.run({ id: posted2.data.id });
+  expect(removedById.ok).toBe(true);
+  expect(device.records("notice/post")).toHaveLength(0);
 
   const resident = start(bulletin, { me: "did:zu:bob", now: NOW });
   const theirs = resident.model<BulletinModel>("bulletin");
   await resident.settle();
   expect(theirs.sources.board.getSnapshot().can).toBe(false);
-  await expect(theirs.post("我也想贴")).rejects.toThrow("Only coordinators can post notices.");
+  const denied = await theirs.commands.post.run({ text: "我也想贴" });
+  expect(denied.ok).toBe(false);
+  if (!denied.ok) {
+    expect(denied.error.code).toBe("forbidden");
+    expect(denied.error.messageKey).toBe("Only coordinators can post notices.");
+  }
 });
 
 test("with no way to the city a notice is on the board at once and waits; once the city has it, it waits no more", async () => {
   const device = start(bulletin, { me: "did:zu:ada", roles: ["coordinator"], now: NOW, offline: true });
   const model = device.model<BulletinModel>("bulletin");
   await device.settle();
-  expect(await model.post("周五停水")).toBe(true);
+  const posted = await model.commands.post.run({ text: "周五停水" });
+  expect(posted.ok).toBe(true);
   expect(model.sources.board.getSnapshot().notices.map((n) => [n.body.text, n.pending])).toEqual([["周五停水", true]]);
 
   device.online(true);
   await device.settle();
   expect(model.sources.board.getSnapshot().notices.map((n) => [n.body.text, n.pending])).toEqual([["周五停水", false]]);
+});
+
+test("bulletin commands satisfy schema and offline dead-host contracts and support today/list filters", async () => {
+  const device = start(bulletin, {
+    me: "did:zu:ada",
+    roles: ["coordinator"],
+    residents: ["did:zu:ada", "did:zu:bob"],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  device.seed("did:zu:ada", {
+    type: "notice/post",
+    key: "today1",
+    to: "did:zu:city",
+    at: NOW - 1_000,
+    body: { text: "Water maintenance today" },
+  });
+  device.seed("did:zu:ada", {
+    type: "notice/post",
+    key: "old1",
+    to: "did:zu:city",
+    at: NOW - 86_400_000 * 3,
+    body: { text: "Old notice" },
+  });
+  const model = device.model<BulletinModel>("bulletin");
+  expect(checkCommandSchemas("bulletin", model.commands)).toEqual([]);
+  expect(await checkCommandsOffline("bulletin", model.commands)).toEqual([]);
+
+  const today = await model.commands.today.run({});
+  expect(today.ok).toBe(true);
+  if (today.ok) {
+    expect(today.data.posted).toBe(1);
+    expect(today.data.notices.map((n) => n.text)).toEqual(["Water maintenance today"]);
+  }
+
+  const searched = await model.commands.list.run({ search: "maintenance", limit: 1 });
+  expect(searched.ok).toBe(true);
+  if (searched.ok) {
+    expect(searched.data.notices.map((n) => n.text)).toEqual(["Water maintenance today"]);
+  }
 });
 
 test("today's events come with their own zone, for the page to write their times in", async () => {

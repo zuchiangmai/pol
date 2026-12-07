@@ -12,6 +12,7 @@ import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
+import { bulletinCommands } from "../src/commands.ts";
 import type { Board, BulletinModel } from "../src/model.ts";
 
 vi.hoisted(() => {
@@ -47,10 +48,15 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
 
   const model: BulletinModel = {
     sources: { board: cell(BOARD) },
-    post: async () => true,
-    takeDown: async () => {
-      throw new Error("Only coordinators can post notices.");
-    },
+    commands: bulletinCommands({
+      readBoard: async () => BOARD,
+      canPost: () => false,
+      cityDid: () => "did:zu:city",
+      postNotice: async () => ({ id: "did:zu:ada~2", key: "2", text: "", at: DAY }),
+      removeNotice: async () => {},
+    }),
+    post: async () => false,
+    takeDown: async () => false,
   };
   const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.bulletin", model) }, "bulletin"));
   await app;
@@ -117,7 +123,18 @@ test("its widget 最新公告 goes into the desktop's desk.widget place, says th
   await root.use(locale);
   const frame = await framed(root);
   await root.use(client);
-  const model: BulletinModel = { sources: { board: cell(BOARD) }, post: async () => true, takeDown: async () => true };
+  const model: BulletinModel = {
+    sources: { board: cell(BOARD) },
+    commands: bulletinCommands({
+      readBoard: async () => BOARD,
+      canPost: () => true,
+      cityDid: () => "did:zu:city",
+      postNotice: async () => ({ id: "did:zu:ada~2", key: "2", text: "", at: DAY }),
+      removeNotice: async () => {},
+    }),
+    post: async () => true,
+    takeDown: async () => true,
+  };
   const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.bulletin", model) }, "bulletin"));
   await app;
   const keys = deskOf(root.slots as unknown as DeskPlace, "bulletin/latest", "small");

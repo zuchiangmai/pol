@@ -47,11 +47,11 @@ function draw(source: ReturnType<typeof cell<Board>>, over: Partial<Parameters<t
     actions: store.actions,
     post: async (text: string) => {
       calls.post.push(text);
-      return true;
+      return { ok: true as const, data: { id: "did:zu:ada~new", code: "new", key: "new", text, at: DAY } };
     },
     takeDown: async (id: string) => {
       calls.takeDown.push(id);
-      return true;
+      return { ok: true as const, data: { removed: true, id, code: "1" } };
     },
     t: domain("bulletin"),
     ...over,
@@ -85,9 +85,10 @@ test("the form reaches post and is emptied once the notice is kept; what post th
   expect(area.value).toBe("");
 
   const refused = draw(cell(board([])), {
-    post: async () => {
-      throw new Error("仅协调者可张贴告示");
-    },
+    post: async () => ({
+      ok: false as const,
+      error: { code: "forbidden" as const, retryable: false, messageKey: "仅协调者可张贴告示" },
+    }),
   });
   const theirs = refused.box.querySelector(".bb-compose textarea") as HTMLTextAreaElement;
   act(() => {

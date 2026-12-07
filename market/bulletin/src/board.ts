@@ -10,9 +10,9 @@ import {
   newKey,
   type PAGE_SERVICES,
   type RecordType,
-  refusal,
 } from "@pol/app-kit";
-import { type Board, type BoardDay, type BoardNotice, type BulletinModel, NOTICE_MAX } from "./model.ts";
+import { bulletinCommands } from "./commands.ts";
+import type { Board, BoardDay, BoardNotice, BulletinModel } from "./model.ts";
 import type { NoticeBody } from "./records.ts";
 import { bulletinUnit } from "./units.ts";
 
@@ -44,8 +44,6 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinMode
   const day = ctx.clock.day ?? cell(dayBounds(ctx.clock.now(), ctx.clock.zone()));
   void ctx.city.refresh().catch(() => undefined);
 
-  let keys: ReadonlyMap<string, string> = new Map();
-
   const board = deriveKept(
     EMPTY_BOARD,
     [slice, slice.status, ctx.city.source, day, calendarSource],
@@ -57,14 +55,11 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinMode
         .filter((n: Item<NoticeBody>) => (n.archived === true || coordinators.has(n.by)) && textOf(n.body) !== "")
         .sort((a, b) => b.at - a.at);
 
-      const ids = new Map<string, string>();
       const notices = shown.map((n): BoardNotice => {
         const id = `${n.by}~${n.key}`;
         if (n.archived === true) return { id, by: n.by, at: n.at, body: { text: textOf(n.body) }, pending: false, archived: true };
-        ids.set(id, n.key);
         return { id, by: n.by, at: n.at, body: { text: textOf(n.body) }, pending: n.pending };
       });
-      keys = ids;
 
       const happenings = sharedCalendar ? cal.happenings : data.events(view);
       const events = happenings
@@ -87,8 +82,8 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinMode
       };
       return {
         loaded: true,
-        city: { id: view.did, name: view.label },
-        can: view.me !== undefined && coordinators.has(view.me),
+        city: view.did !== "" ? { id: view.did, name: view.label } : null,
+        can: view.me !== undefined && view.me !== "" && coordinators.has(view.me),
         residents: view.residents.length,
         notices,
         programs: [],
@@ -97,32 +92,61 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinMode
     },
   );
 
-  const guardCoordinator = (): string => {
-    const view = ctx.city.source.getSnapshot();
-    const who = view.me ?? "";
-    if (who !== "" && !view.holders.coordinator.includes(who)) {
-      throw refusal("Only coordinators can post notices.");
-    }
-    return view.did;
-  };
+  const commands = bulletinCommands({
+    async readBoard(): Promise<Board> {
+      await localReady(slice);
+      return board.getSnapshot();
+    },
+    canPost(): boolean {
+      const view = ctx.city.source.getSnapshot();
+      const who = view.me ?? "";
+      return who !== "" && view.holders.coordinator.includes(who);
+    },
+    cityDid(): string {
+      return ctx.city.source.getSnapshot().did;
+    },
+    async postNotice(input) {
+      const view = ctx.city.source.getSnapshot();
+      const who = view.me ?? "";
+      const to = view.did;
+      const at = ctx.clock.now();
+      const key = newKey(at, input.text);
+      const body: NoticeBody = {
+        text: input.text,
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.pinned === true ? { pinned: true } : {}),
+      };
+      await Notices.put(ctx.store, { key, to, body });
+      return {
+        id: `${who}~${key}`,
+        key,
+        text: textOf(body),
+        at,
+      };
+    },
+    async removeNotice(key) {
+      const to = ctx.city.source.getSnapshot().did;
+      await Notices.remove(ctx.store, { key, to });
+    },
+  });
 
   return {
     sources: { board },
-    async post(text) {
-      const trimmed = text.trim();
-      if (trimmed === "" || [...trimmed].length > NOTICE_MAX) return false;
-      const to = guardCoordinator();
-      await Notices.put(ctx.store, { key: newKey(ctx.clock.now(), trimmed), to, body: { text: trimmed } });
-      return true;
+    commands,
+    async post(text: string): Promise<boolean> {
+      const outcome = await commands.post.run({ text });
+      if (outcome.ok) return true;
+      if (outcome.error.code === "invalid") return false;
+      throw new Error(outcome.error.messageKey);
     },
-    async takeDown(id) {
+    async takeDown(id: string): Promise<boolean> {
       await localReady(slice);
-      board.getSnapshot();
-      const key = keys.get(id);
-      if (key === undefined) return false;
-      const to = guardCoordinator();
-      await Notices.remove(ctx.store, { key, to });
-      return true;
+      const snap = board.getSnapshot();
+      if (!snap.notices.some((n) => n.archived !== true && n.id === id)) return false;
+      const outcome = await commands.takeDown.run({ id });
+      if (outcome.ok) return true;
+      if (outcome.error.code === "not_found") return false;
+      throw new Error(outcome.error.messageKey);
     },
   };
 }

@@ -1,19 +1,20 @@
-import { recordCodeMap, recordSlug } from "@pol/app-kit";
+import { type ActionOutcome, recordCodeMap, recordSlug } from "@pol/app-kit";
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type FormEvent, type ReactNode, useMemo, useState } from "react";
-import { type Board, type BoardCity, type BoardNotice, type BoardProgram, type BulletinModel, NOTICE_MAX } from "../model.ts";
+import type { PostNoticeOutput, TakeDownNoticeOutput } from "../commands.ts";
+import { type Board, type BoardCity, type BoardNotice, type BoardProgram, NOTICE_MAX } from "../model.ts";
 import "./bulletin.css";
 import type { BulletinStoreProps } from "./store.ts";
 import { startsAt } from "./time.ts";
 
 export interface BulletinFace {
   readonly hooks: { readonly board: Source<Board> };
-  readonly post: BulletinModel["post"];
-  readonly takeDown: BulletinModel["takeDown"];
+  readonly post: (text: string) => Promise<ActionOutcome<PostNoticeOutput>>;
+  readonly takeDown: (id: string) => Promise<ActionOutcome<TakeDownNoticeOutput>>;
 }
 
 export type BulletinProps = MainProps<BulletinFace, "bulletin"> & BulletinStoreProps;
@@ -182,8 +183,6 @@ function Stat({ n, label }: { readonly n: number; readonly label: string }): Rea
   );
 }
 
-const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
 function Compose({ useStore, actions, post, toast, t }: Pick<Parts, "useStore" | "actions" | "post" | "toast" | "t">): ReactNode {
   const text = useStore((s) => s.draft);
   const [busy, setBusy] = useState(false);
@@ -191,11 +190,9 @@ function Compose({ useStore, actions, post, toast, t }: Pick<Parts, "useStore" |
     e.preventDefault();
     if (!text.trim() || busy) return;
     setBusy(true);
-    try {
-      if (await post(text)) actions.setDraft("");
-    } catch (err) {
-      toast(said(err), true);
-    }
+    const res = await post(text);
+    if (res.ok) actions.setDraft("");
+    else toast(res.error.messageKey, true);
     setBusy(false);
   };
   return (
@@ -230,11 +227,8 @@ function Note({
   const [asking, setAsking] = useState(false);
   const name = useName(r.by);
   const off = async (): Promise<void> => {
-    try {
-      await takeDown(r.id);
-    } catch (err) {
-      toast(said(err), true);
-    }
+    const res = await takeDown(r.id);
+    if (!res.ok) toast(res.error.messageKey, true);
     setAsking(false);
   };
   return (
