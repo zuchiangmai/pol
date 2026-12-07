@@ -416,11 +416,6 @@ export function assistantOf(ctx: Ctx): AgentModel {
     sources: { state },
     commands,
     refresh,
-    open,
     clearActive,
-    start,
-    approve,
-    say,
-    stop,
   };
 }

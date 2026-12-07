@@ -8,8 +8,10 @@ import {
   type ExplicitExempt,
   exportedUnitNames,
   exportedValueNames,
+  extractDefinedCommandNames,
   findBareDateNow,
   findMarketAmbientAccess,
+  findModelCommandShadows,
   findRequiredSvcInject,
   hasDomainWatch,
   hasProjectionSettledCall,
@@ -419,5 +421,172 @@ describe("check ratchet and plugin gates", () => {
     expect(problems.some((p) => p.includes("packages/device/src/clock.ts"))).toBe(false);
     expect(problems.some((p) => p.includes("packages/app-kit/src/time.ts"))).toBe(false);
     expect(problems.every((p) => p.includes("Fix:"))).toBe(true);
+  });
+
+  test("enforces [no-model-command-shadow] across model interfaces, type aliases, and ctx.provide objects while exempting health plugins", () => {
+    const defined = extractDefinedCommandNames(`
+      import { defineCommands } from "@pol/app-kit";
+      export const demoCommands = () =>
+        defineCommands({
+          list: { summary: "List", args: {}, returns: {}, run: async () => ({ ok: true, data: [] }) },
+          create: { summary: "Create", args: {}, returns: {}, run: async () => ({ ok: true, data: {} }) },
+          remove: { summary: "Remove", args: {}, returns: {}, run: async () => ({ ok: true, data: {} }) },
+        });
+    `);
+    expect([...defined].sort()).toEqual(["create", "list", "remove"]);
+
+    expect(
+      findModelCommandShadows(
+        `
+          export interface DemoModel extends Model {
+            readonly sources: { readonly items: Source<string[]> };
+            readonly commands: DemoCommands;
+            readonly tile: Source<number>;
+            attachTransport(t: unknown): void;
+          }
+        `,
+        defined,
+        "market/demo/src/model.ts",
+      ),
+    ).toEqual([]);
+
+    expect(
+      findModelCommandShadows(
+        `
+          export type DemoModel = Model & {
+            readonly sources: { readonly items: Source<string[]> };
+            readonly commands: DemoCommands;
+            remove(id: string): Promise<void>;
+          };
+        `,
+        defined,
+        "market/demo/src/model.ts",
+      ).map((h) => h.name),
+    ).toEqual(["remove"]);
+
+    const rootBad = fixture(
+      {
+        "market/demo/package.json": JSON.stringify({ name: "@pol-market/demo", pol: { name: "demo" } }),
+        "market/demo/src/commands.ts": `
+          import { defineCommands } from "@pol/app-kit";
+          export const demoCommands = () =>
+            defineCommands({
+              list: { run: async () => ({ ok: true, data: [] }) },
+              create: { run: async () => ({ ok: true, data: {} }) },
+            });
+        `,
+        "market/demo/src/model.ts": `
+          export interface DemoModel extends Model {
+            readonly sources: { readonly items: unknown };
+            readonly commands: unknown;
+            create(text: string): Promise<void>;
+          }
+        `,
+        "market/demo/src/index.ts": `
+          export const name = "demo";
+          export function apply(ctx: { provide(k: string, v: unknown): void }) {
+            const sources = {};
+            const commands = {};
+            const create = async () => {};
+            ctx.provide("model.demo", { sources, commands, create });
+          }
+        `,
+        "packages/app-demo/package.json": JSON.stringify({ name: "@pol/app-demo" }),
+        "packages/app-demo/src/commands.ts": `
+          import { defineCommands } from "@pol/app-kit";
+          export const appCommands = () =>
+            defineCommands({
+              write: { run: async () => ({ ok: true, data: {} }) },
+            });
+        `,
+        "packages/app-demo/src/index.ts": `
+          export const name = "app-demo";
+          export function apply(ctx: { provide(k: string, v: unknown): void }) {
+            const model = { sources: {}, commands: {}, write: async () => {} };
+            ctx.provide("model.demo", model);
+          }
+        `,
+        "market/health/package.json": JSON.stringify({ name: "@pol-market/health", pol: { name: "health" } }),
+        "market/health/src/commands.ts": `
+          import { defineCommands } from "@pol/app-kit";
+          export const healthCommands = () => defineCommands({ record: { run: async () => ({ ok: true, data: {} }) } });
+        `,
+        "market/health/src/model.ts": `
+          export interface HealthModel extends Model {
+            readonly sources: {};
+            readonly commands: {};
+            record(): Promise<void>;
+          }
+        `,
+        "market/health-desk/package.json": JSON.stringify({ name: "@pol-market/health-desk", pol: { name: "health-desk" } }),
+        "market/health-desk/src/commands.ts": `
+          import { defineCommands } from "@pol/app-kit";
+          export const deskCommands = () => defineCommands({ triage: { run: async () => ({ ok: true, data: {} }) } });
+        `,
+        "market/health-desk/src/index.ts": `
+          export const name = "health-desk";
+          export function apply(ctx: { provide(k: string, v: unknown): void }) {
+            ctx.provide("model.health-desk", { sources: {}, commands: {}, triage: async () => {} });
+          }
+        `,
+      },
+      [],
+    );
+    const badProblems = check(rootBad, []).filter((p) => p.startsWith("[no-model-command-shadow]"));
+    expect(badProblems).toHaveLength(3);
+    expect(
+      badProblems.some(
+        (p) =>
+          p.includes("market/demo/src/model.ts:") &&
+          p.includes('model exposes "create" which shadows command "create" in src/commands.ts.') &&
+          p.includes('Fix: remove "create" from the model surface and call model.commands.create.run(...) instead.'),
+      ),
+    ).toBe(true);
+    expect(
+      badProblems.some(
+        (p) =>
+          p.includes("market/demo/src/index.ts:") &&
+          p.includes('model exposes "create" which shadows command "create" in src/commands.ts.'),
+      ),
+    ).toBe(true);
+    expect(
+      badProblems.some(
+        (p) =>
+          p.includes("packages/app-demo/src/index.ts:") &&
+          p.includes('model exposes "write" which shadows command "write" in src/commands.ts.'),
+      ),
+    ).toBe(true);
+    expect(badProblems.some((p) => p.includes("market/health"))).toBe(false);
+    expect(badProblems.some((p) => p.includes("market/health-desk"))).toBe(false);
+
+    const rootClean = fixture(
+      {
+        "market/demo/package.json": JSON.stringify({ name: "@pol-market/demo", pol: { name: "demo" } }),
+        "market/demo/src/commands.ts": `
+          import { defineCommands } from "@pol/app-kit";
+          export const demoCommands = () =>
+            defineCommands({
+              list: { run: async () => ({ ok: true, data: [] }) },
+              create: { run: async () => ({ ok: true, data: {} }) },
+            });
+        `,
+        "market/demo/src/model.ts": `
+          export interface DemoModel {
+            readonly sources: { readonly items: unknown };
+            readonly commands: unknown;
+            readonly tile: unknown;
+            attachTransport(t: unknown): void;
+          }
+        `,
+        "market/demo/src/index.ts": `
+          export const name = "demo";
+          export function apply(ctx: { provide(k: string, v: unknown): void }) {
+            ctx.provide("model.demo", { sources: {}, commands: {}, tile: {}, attachTransport() {} });
+          }
+        `,
+      },
+      [],
+    );
+    expect(check(rootClean, []).filter((p) => p.startsWith("[no-model-command-shadow]"))).toEqual([]);
   });
 });

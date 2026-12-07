@@ -72,26 +72,30 @@ test("assistant works offline with cached history, reacts to svc.agent availabil
   await settle();
   expect(model.sources.state.getSnapshot().mode).toBe("agent");
 
-  const jobId = await model.start("Draft an update", { sandbox: true });
-  expect(jobId).toBe("ag_test1");
+  const started = await model.commands.start.run({ ask: "Draft an update", sandbox: true });
+  expect(started.ok).toBe(true);
+  if (started.ok) expect(started.data.job).toBe("ag_test1");
   await settle();
 
   const waiting = model.sources.state.getSnapshot();
   expect(waiting.active?.state).toBe("waiting_approval");
   expect(waiting.active?.pending?.callId).toBe("c1");
 
-  await model.approve("c1", true);
+  const approvedRes = await model.commands.approve.run({ callId: "c1", allow: true });
+  expect(approvedRes.ok).toBe(true);
   await settle();
   expect(approved).toBe(true);
   expect(model.sources.state.getSnapshot().active?.state).toBe("done");
   expect(model.sources.state.getSnapshot().active?.text).toBe("Published draft");
 
-  await model.say("Add date");
+  const said = await model.commands.say.run({ text: "Add date" });
+  expect(said.ok).toBe(true);
   await settle();
   expect(steered).toBe(true);
   expect(model.sources.state.getSnapshot().active?.text).toBe("Updated after steer");
 
-  await model.stop();
+  const stopped = await model.commands.stop.run({});
+  expect(stopped.ok).toBe(true);
   await settle();
   expect(calls.some(([c]) => c === "stop")).toBe(true);
 });
@@ -106,7 +110,8 @@ test("assistant falls back cleanly to single-turn svc.ai when svc.agent is absen
   const model = device.model<AgentModel>("agent");
   expect(model.sources.state.getSnapshot().mode).toBe("ai");
 
-  await model.start("Quick question");
+  const started = await model.commands.start.run({ ask: "Quick question" });
+  expect(started.ok).toBe(true);
   await settle();
   const snap = model.sources.state.getSnapshot();
   expect(snap.active?.state).toBe("done");
