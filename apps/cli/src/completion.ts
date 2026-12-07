@@ -1,0 +1,217 @@
+import { APP_CATALOG, type AppCatalogMeta } from "./catalog.ts";
+
+export type CompletionShell = "bash" | "zsh" | "fish";
+
+export interface CompletionCliIo {
+  readonly stdout: (line: string) => void;
+  readonly stderr: (line: string) => void;
+}
+
+const DEFAULT_IO: CompletionCliIo = {
+  stdout: (line) => process.stdout.write(`${line}\n`),
+  stderr: (line) => process.stderr.write(`${line}\n`),
+};
+
+const BUILTIN_SUBCOMMANDS = [
+  { name: "agent", summary: "Drive host agent jobs over zu-svc" },
+  { name: "resume", summary: "Approve and execute a pending command token" },
+  { name: "mcp", summary: "Start the stdio Model Context Protocol server" },
+  { name: "svc", summary: "Inspect and call host zu-svc services" },
+  { name: "host", summary: "Inspect a host data directory read-only" },
+  { name: "completion", summary: "Generate bash, zsh, or fish shell completions" },
+] as const;
+
+const GLOBAL_FLAGS = [
+  "--help",
+  "--version",
+  "--list",
+  "--schema",
+  "--local",
+  "--json",
+  "--dry-run",
+  "--fields",
+  "--max-items",
+  "--idempotency-key",
+  "--pass",
+  "--dir",
+  "--city",
+  "--yes",
+  "--input",
+] as const;
+
+const AGENT_SUBS = ["start", "get", "watch", "approve", "say", "stop", "list"] as const;
+const SVC_SUBS = ["list", "schema", "call"] as const;
+const HOST_SUBS = ["status"] as const;
+const COMPLETION_SHELLS = ["bash", "zsh", "fish"] as const;
+
+const COMPLETION_USAGE = `Usage: pol completion <bash|zsh|fish>
+
+Generate shell completion script for pol.`;
+
+function escapeSingleQuoted(text: string): string {
+  return text.replace(/'/g, "'\\''");
+}
+
+function renderBash(apps: readonly AppCatalogMeta[]): string {
+  const builtins = BUILTIN_SUBCOMMANDS.map((entry) => entry.name).join(" ");
+  const appNames = apps.map((entry) => entry.app).join(" ");
+  const flags = GLOBAL_FLAGS.join(" ");
+  return `_pol_completions() {
+  local cur prev cmd
+  COMPREPLY=()
+  cur="\${COMP_WORDS[COMP_CWORD]}"
+  prev="\${COMP_WORDS[COMP_CWORD-1]}"
+  cmd="\${COMP_WORDS[1]}"
+
+  local builtins="${builtins}"
+  local apps="${appNames}"
+  local flags="${flags}"
+
+  if [[ \${COMP_CWORD} -eq 1 ]]; then
+    COMPREPLY=( $(compgen -W "\${builtins} \${apps} \${flags}" -- "\${cur}") )
+    return 0
+  fi
+
+  case "\${cmd}" in
+    agent)
+      if [[ \${COMP_CWORD} -eq 2 ]]; then
+        COMPREPLY=( $(compgen -W "${AGENT_SUBS.join(" ")} --help" -- "\${cur}") )
+        return 0
+      fi
+      ;;
+    svc)
+      if [[ \${COMP_CWORD} -eq 2 ]]; then
+        COMPREPLY=( $(compgen -W "${SVC_SUBS.join(" ")} --help" -- "\${cur}") )
+        return 0
+      fi
+      ;;
+    host)
+      if [[ \${COMP_CWORD} -eq 2 ]]; then
+        COMPREPLY=( $(compgen -W "${HOST_SUBS.join(" ")} --help" -- "\${cur}") )
+        return 0
+      fi
+      ;;
+    completion)
+      if [[ \${COMP_CWORD} -eq 2 ]]; then
+        COMPREPLY=( $(compgen -W "${COMPLETION_SHELLS.join(" ")} --help" -- "\${cur}") )
+        return 0
+      fi
+      ;;
+  esac
+
+  if [[ "\${cur}" == -* ]]; then
+    COMPREPLY=( $(compgen -W "\${flags}" -- "\${cur}") )
+  fi
+}
+complete -F _pol_completions pol`;
+}
+
+function renderZsh(apps: readonly AppCatalogMeta[]): string {
+  const topItems = [
+    ...BUILTIN_SUBCOMMANDS.map((entry) => `    '${entry.name}:${escapeSingleQuoted(entry.summary)}'`),
+    ...apps.map((entry) => `    '${entry.app}:${escapeSingleQuoted(entry.summary)}'`),
+  ].join("\n");
+  const flagItems = GLOBAL_FLAGS.map((flag) => `    '${flag}'`).join("\n");
+  return `#compdef pol
+
+_pol() {
+  local -a commands flags
+  commands=(
+${topItems}
+  )
+  flags=(
+${flagItems}
+  )
+
+  if (( CURRENT == 2 )); then
+    _describe 'command' commands
+    _describe 'flag' flags
+    return
+  fi
+
+  case "\${words[2]}" in
+    agent)
+      if (( CURRENT == 3 )); then
+        compadd -- ${AGENT_SUBS.join(" ")} --help
+        return
+      fi
+      ;;
+    svc)
+      if (( CURRENT == 3 )); then
+        compadd -- ${SVC_SUBS.join(" ")} --help
+        return
+      fi
+      ;;
+    host)
+      if (( CURRENT == 3 )); then
+        compadd -- ${HOST_SUBS.join(" ")} --help
+        return
+      fi
+      ;;
+    completion)
+      if (( CURRENT == 3 )); then
+        compadd -- ${COMPLETION_SHELLS.join(" ")} --help
+        return
+      fi
+      ;;
+  esac
+
+  _describe 'flag' flags
+}
+
+compdef _pol pol`;
+}
+
+function renderFish(apps: readonly AppCatalogMeta[]): string {
+  const lines: string[] = ["complete -c pol -f"];
+  for (const entry of BUILTIN_SUBCOMMANDS) {
+    lines.push(`complete -c pol -n '__fish_use_subcommand' -a '${entry.name}' -d '${escapeSingleQuoted(entry.summary)}'`);
+  }
+  for (const entry of apps) {
+    lines.push(`complete -c pol -n '__fish_use_subcommand' -a '${entry.app}' -d '${escapeSingleQuoted(entry.summary)}'`);
+  }
+  for (const sub of AGENT_SUBS) {
+    lines.push(`complete -c pol -n '__fish_seen_subcommand_from agent' -a '${sub}'`);
+  }
+  for (const sub of SVC_SUBS) {
+    lines.push(`complete -c pol -n '__fish_seen_subcommand_from svc' -a '${sub}'`);
+  }
+  for (const sub of HOST_SUBS) {
+    lines.push(`complete -c pol -n '__fish_seen_subcommand_from host' -a '${sub}'`);
+  }
+  for (const shell of COMPLETION_SHELLS) {
+    lines.push(`complete -c pol -n '__fish_seen_subcommand_from completion' -a '${shell}'`);
+  }
+  for (const flag of GLOBAL_FLAGS) {
+    lines.push(`complete -c pol -l '${flag.slice(2)}'`);
+  }
+  return lines.join("\n");
+}
+
+export function renderCompletion(shell: CompletionShell, apps: readonly AppCatalogMeta[] = APP_CATALOG): string {
+  if (shell === "bash") return renderBash(apps);
+  if (shell === "zsh") return renderZsh(apps);
+  return renderFish(apps);
+}
+
+export function runCompletionCli(argv: readonly string[], io: CompletionCliIo = DEFAULT_IO): number {
+  const [shell, extra] = argv;
+  if (!shell) {
+    io.stderr(COMPLETION_USAGE);
+    return 2;
+  }
+  if (shell === "--help" || shell === "-h" || argv.includes("--help") || argv.includes("-h")) {
+    io.stdout(COMPLETION_USAGE);
+    return 0;
+  }
+  if (extra !== undefined) {
+    io.stderr(`pol completion: unexpected argument "${extra}". Run "pol completion --help" for usage.`);
+    return 2;
+  }
+  if (shell !== "bash" && shell !== "zsh" && shell !== "fish") {
+    io.stderr(`pol completion: unsupported shell "${shell}". Expected bash, zsh, or fish.`);
+    return 2;
+  }
+  io.stdout(renderCompletion(shell));
+  return 0;
+}

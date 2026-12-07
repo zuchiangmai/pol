@@ -1,3 +1,4 @@
+import pkg from "../package.json" with { type: "json" };
 import { APP_CATALOG, loadAllAppSchemas, loadAppSchema } from "./catalog.ts";
 import { formatAppList, formatMainHelp } from "./format.ts";
 
@@ -81,9 +82,49 @@ async function main(): Promise<number> {
     return 2;
   }
 
+  if (first === "--version" || first === "-V") {
+    const extra = argv.slice(1).find((token) => token !== "--json");
+    if (extra !== undefined) {
+      process.stderr.write(`pol: unknown option "${extra}". Run "pol --help" for usage.\n`);
+      return 2;
+    }
+    if (argv.includes("--json")) {
+      process.stdout.write(`${JSON.stringify({ name: "pol", version: pkg.version })}\n`);
+    } else {
+      process.stdout.write(`pol ${pkg.version}\n`);
+    }
+    return 0;
+  }
+
   if (first === "--help" || first === "-h") {
     const nonFlags = argv.slice(1).filter((token) => !token.startsWith("-"));
     if (nonFlags.length > 0) {
+      const target = nonFlags[0];
+      const rest = nonFlags.slice(1);
+      if (target === "agent") {
+        const { runAgentCli } = await import("./agent.ts");
+        return runAgentCli([...rest, "--help"]);
+      }
+      if (target === "svc") {
+        const { runSvcCli } = await import("./svc.ts");
+        return runSvcCli([...rest, "--help"]);
+      }
+      if (target === "host") {
+        const { runHostCli } = await import("./host-ops.ts");
+        return runHostCli([...rest, "--help"]);
+      }
+      if (target === "completion") {
+        const { runCompletionCli } = await import("./completion.ts");
+        return runCompletionCli(["--help"]);
+      }
+      if (target === "mcp") {
+        const { runMcpCli } = await import("./mcp.ts");
+        return runMcpCli(["--help"]);
+      }
+      if (target === "resume") {
+        const { runResumeCli } = await import("./command.ts");
+        return runResumeCli(["--help"]);
+      }
       const { runCommandCli } = await import("./command.ts");
       return runCommandCli([...nonFlags, "--help"]);
     }
@@ -118,6 +159,21 @@ async function main(): Promise<number> {
   if (first === "mcp") {
     const { runMcpCli } = await import("./mcp.ts");
     return runMcpCli(argv.slice(1));
+  }
+
+  if (first === "svc") {
+    const { runSvcCli } = await import("./svc.ts");
+    return runSvcCli(argv.slice(1));
+  }
+
+  if (first === "host") {
+    const { runHostCli } = await import("./host-ops.ts");
+    return runHostCli(argv.slice(1));
+  }
+
+  if (first === "completion") {
+    const { runCompletionCli } = await import("./completion.ts");
+    return runCompletionCli(argv.slice(1));
   }
 
   if (!first.startsWith("-")) {
@@ -160,14 +216,14 @@ async function main(): Promise<number> {
       return 2;
     }
     const profile = profiles[values.profile];
-    if (values.profile === "device") {
-      process.stderr.write("pol: the device profile starts in the device page (apps/web), not here\n");
-      return 2;
-    }
     const overlays = (values.patch ?? []).map(readLayer);
     if (values.dump) {
       console.log(dump(compose([...profile.layers, ...overlays])));
       return 0;
+    }
+    if (profile.kind === "device" || profile.kind === "page") {
+      process.stderr.write(`pol: the ${values.profile} profile starts in the browser (apps/web), not here\n`);
+      return 2;
     }
     let stopping = false;
     let app: Awaited<ReturnType<typeof boot>> | undefined;

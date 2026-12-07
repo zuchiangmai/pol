@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import type { ActionErrorCode, ActionOutcome, CommandSpec, Prompt } from "@pol/contract/outcome";
 import { commandDescriptorOf, commandToolsJsonSchema } from "@pol/contract/outcome";
 import { bodyCid, Cid, type Value, type ValueMap, valueProblem } from "@pol/zu";
-import { CliUsageError, extractGlobalFlags, parseCommandFlags } from "./args.ts";
+import { assertNoControlChars, CliUsageError, extractGlobalFlags, parseCommandFlags } from "./args.ts";
 import { APP_CATALOG, findAppMeta, loadAllAppSchemas, loadAppSchema } from "./catalog.ts";
 import {
   formatAppHelp,
@@ -17,6 +17,7 @@ import {
 import type { ScopedPass } from "./pass.ts";
 import { type CreatedApproval, consumeApprovalToken, createApprovalToken } from "./resume.ts";
 import { defaultDataDir, missingAppOutcome, missingCommandOutcome, startCommandRuntime } from "./runtime.ts";
+import { type ShapingMeta, type ShapingOptions, shapeOutputData } from "./shaping.ts";
 
 export interface CliIo {
   readonly stdout: (line: string) => void;
@@ -103,37 +104,52 @@ function emitUsageError(message: string, nextStep: string, jsonMode: boolean, io
   return 2;
 }
 
+function formatTruncationNote(meta: ShapingMeta | undefined): string | undefined {
+  if (!meta?.truncated || !meta.truncatedArrays) return undefined;
+  const parts = Object.entries(meta.truncatedArrays).map(([key, info]) => `${key}: ${info.shown}/${info.total}`);
+  return parts.length > 0 ? `(truncated ${parts.join(", ")})` : undefined;
+}
+
 function emitOutcome(
   outcome: ActionOutcome<unknown>,
   jsonMode: boolean,
   io: CliIo,
-  extra?: { readonly dryRun?: boolean; readonly approval?: CreatedApproval },
+  extra?: { readonly dryRun?: boolean; readonly approval?: CreatedApproval; readonly shaping?: ShapingOptions },
 ): number {
-  const payload = extra
-    ? {
-        ...outcome,
-        ...(extra.dryRun ? { dryRun: true } : {}),
-        ...(extra.approval ? { approval: extra.approval } : {}),
-      }
-    : outcome;
+  let effectiveOutcome = outcome;
+  let meta: ShapingMeta | undefined;
+  if (outcome.ok && extra?.shaping && (extra.shaping.fields !== undefined || extra.shaping.maxItems !== undefined)) {
+    const shaped = shapeOutputData(outcome.data, extra.shaping);
+    effectiveOutcome = { ok: true, data: shaped.data };
+    meta = shaped.meta;
+  }
+  const payload =
+    extra?.dryRun || extra?.approval || meta
+      ? {
+          ...effectiveOutcome,
+          ...(extra?.dryRun ? { dryRun: true } : {}),
+          ...(extra?.approval ? { approval: extra.approval } : {}),
+          ...(meta ? { meta } : {}),
+        }
+      : effectiveOutcome;
   if (jsonMode) {
     io.stdout(JSON.stringify(payload));
-    return outcome.ok ? 0 : 1;
+    return effectiveOutcome.ok ? 0 : 1;
   }
-  if (outcome.ok) {
+  if (effectiveOutcome.ok) {
     if (
       extra?.dryRun &&
-      outcome.data !== null &&
-      typeof outcome.data === "object" &&
-      "app" in outcome.data &&
-      "command" in outcome.data &&
-      "effect" in outcome.data &&
-      "confirm" in outcome.data &&
-      "args" in outcome.data
+      effectiveOutcome.data !== null &&
+      typeof effectiveOutcome.data === "object" &&
+      "app" in effectiveOutcome.data &&
+      "command" in effectiveOutcome.data &&
+      "effect" in effectiveOutcome.data &&
+      "confirm" in effectiveOutcome.data &&
+      "args" in effectiveOutcome.data
     ) {
       io.stdout(
         formatDryRunHuman(
-          outcome.data as {
+          effectiveOutcome.data as {
             readonly app: string;
             readonly command: string;
             readonly effect: string;
@@ -143,11 +159,13 @@ function emitOutcome(
         ),
       );
     } else {
-      io.stdout(formatHumanData(outcome.data));
+      const rendered = formatHumanData(effectiveOutcome.data);
+      const note = formatTruncationNote(meta);
+      io.stdout(note ? `${rendered}\n${note}` : rendered);
     }
     return 0;
   }
-  io.stderr(formatHumanError(outcome, extra?.approval));
+  io.stderr(formatHumanError(effectiveOutcome, extra?.approval));
   return 1;
 }
 
@@ -294,7 +312,14 @@ export async function runResumeCli(argv: readonly string[], io: CliIo = DEFAULT_
     }
     didWrite = spec.effect === "write";
     const outcome = await spec.run({ ...pending.args }, runtime.dispatchEnv(pending.app, flags.idempotencyKey ?? pending.idempotencyKey));
-    return emitOutcome(outcome, flags.json, io);
+    const shaping: ShapingOptions | undefined =
+      flags.fields !== undefined || flags.maxItems !== undefined
+        ? {
+            ...(flags.fields !== undefined ? { fields: flags.fields } : {}),
+            ...(flags.maxItems !== undefined ? { maxItems: flags.maxItems } : {}),
+          }
+        : undefined;
+    return emitOutcome(outcome, flags.json, io, shaping ? { shaping } : undefined);
   } finally {
     await runtime.dispose({ flush: didWrite });
   }
@@ -313,6 +338,13 @@ export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT
   }
 
   const [appName, cmdName, ...cmdTokens] = flags.rest;
+
+  try {
+    if (appName !== undefined) assertNoControlChars("app name", appName);
+    if (cmdName !== undefined) assertNoControlChars("command name", cmdName);
+  } catch (err) {
+    return emitUsageError(err instanceof Error ? err.message : String(err), 'Run "pol --list" to see valid app names.', flags.json, io);
+  }
 
   if (flags.list && !appName) {
     io.stdout(formatAppList(APP_CATALOG, flags.json));
@@ -596,7 +628,14 @@ export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT
           { approval: capturedApproval },
         );
       }
-      return emitOutcome(outcome, flags.json, io);
+      const shaping: ShapingOptions | undefined =
+        flags.fields !== undefined || flags.maxItems !== undefined
+          ? {
+              ...(flags.fields !== undefined ? { fields: flags.fields } : {}),
+              ...(flags.maxItems !== undefined ? { maxItems: flags.maxItems } : {}),
+            }
+          : undefined;
+      return emitOutcome(outcome, flags.json, io, shaping ? { shaping } : undefined);
     } finally {
       restoreConfirm?.();
     }

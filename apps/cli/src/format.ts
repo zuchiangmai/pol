@@ -192,9 +192,13 @@ export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
     "  pol <app> --help",
     "  pol <app> <command> --help",
     "  pol --list [--json]",
+    "  pol --version [--json]",
     "  pol [<app>] --schema",
     "  pol resume <token> [--dir <path>] [--json]",
     "  pol mcp [--dir <path>] [--city <url>] [--local] [--pass <token-or-file>]",
+    "  pol svc <list|schema|call> --host <url> [options]",
+    "  pol host status --dir <data-dir> [--json]",
+    "  pol completion <bash|zsh|fish>",
     "  pol agent <start|get|watch|approve|say|stop|list> --host <url> [options]",
     "  pol --profile <host|dev|device|page|health|cli|mcp> [--patch <layer.json>]... [--dump]",
     "",
@@ -202,6 +206,8 @@ export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
     "  --local                  Run offline using local device storage only",
     "  --json                   Output strict machine-readable JSON",
     "  --dry-run                Validate arguments and permissions without running",
+    "  --fields <a,b,c>         Project output to selected field paths",
+    "  --max-items <n>          Cap output arrays to at most n items",
     "  --dir <path>             Override local data directory",
     "  --city <did-or-url>      Select target city DID or host URL",
     "  --pass <token-or-file>   Scope execution with a cap/grant pass",
@@ -210,6 +216,7 @@ export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
     "  --yes                    Approve confirmation prompts non-interactively",
     "  --list                   List all available apps",
     "  --schema                 Emit machine-readable command schemas",
+    "  -V, --version            Show CLI version",
     "  -h, --help               Show help",
     "",
     formatAppList(apps, false),
@@ -288,8 +295,8 @@ export function formatCommandHelp(entry: AppSchemaEntry, cmdName: string, descri
     "",
     "Global Options:",
     descriptor.effect === "read"
-      ? "  --local  --json  --dry-run  --dir <path>  --city <url>  --pass <token>  --input <json|->  --yes  --help"
-      : "  --local  --json  --dry-run  --dir <path>  --city <url>  --pass <token>  --input <json|->  --idempotency-key <key>  --yes  --help",
+      ? "  --local  --json  --dry-run  --fields <a,b>  --max-items <n>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --yes  --help"
+      : "  --local  --json  --dry-run  --fields <a,b>  --max-items <n>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --idempotency-key <key>  --yes  --help",
   ];
   const errs = descriptor.errs ? Object.entries(descriptor.errs) : [];
   if (errs.length > 0) {

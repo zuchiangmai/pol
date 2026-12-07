@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { authorize, callService, fromHex, SvcError, secretKeySigner, type ValueMap } from "@pol/zu";
+import { containsControlChar } from "./shaping.ts";
 
 interface AgentCliIo {
   readonly stdout: (line: string) => void;
@@ -23,7 +24,67 @@ const AGENT_USAGE = `usage:
   pol agent stop --host <url> --job <id> [--key-file <file>] [--city <did>] [--json]
   pol agent list --host <url> [--limit <n>] [--key-file <file>] [--city <did>] [--json]`;
 
+const AGENT_SUB_USAGE: Readonly<Record<string, string>> = {
+  start: `Usage: pol agent start --host <url> --ask <prompt> [--key-file <file>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--sandbox] [--think] [--max-steps <n>] [--watch] [--interval <ms>] [--json]
+
+Start a new host agent job.`,
+  get: `Usage: pol agent get --host <url> --job <id> [--after <seq>] [--key-file <file>] [--city <did>] [--json]
+
+Fetch current status and events for an agent job.`,
+  watch: `Usage: pol agent watch --host <url> --job <id> [--after <seq>] [--interval <ms>] [--key-file <file>] [--city <did>] [--json]
+
+Stream events for an agent job until it reaches a terminal state.`,
+  approve: `Usage: pol agent approve --host <url> --job <id> --call <callId> (--allow | --deny) [--input <json>] [--key-file <file>] [--city <did>] [--json]
+
+Approve or deny a pending tool call for an agent job.`,
+  say: `Usage: pol agent say --host <url> --job <id> --text <msg> [--key-file <file>] [--city <did>] [--json]
+
+Send a follow-up message to an agent job.`,
+  stop: `Usage: pol agent stop --host <url> --job <id> [--key-file <file>] [--city <did>] [--json]
+
+Stop a running agent job.`,
+  list: `Usage: pol agent list --host <url> [--limit <n>] [--key-file <file>] [--city <did>] [--json]
+
+List recent agent jobs on the host.`,
+};
+
 const TERMINAL_STATES = new Set(["done", "waiting_approval", "stopped", "failed"]);
+
+function emitAgentError(
+  code: string,
+  messageKey: string,
+  nextStep: string,
+  retryable: boolean,
+  jsonMode: boolean,
+  io: AgentCliIo,
+  exitCode: number,
+): number {
+  if (jsonMode) {
+    io.stdout(
+      JSON.stringify({
+        ok: false,
+        error: {
+          code,
+          retryable,
+          messageKey,
+          nextStep,
+        },
+      }),
+    );
+  } else {
+    io.stderr(`pol agent: ${messageKey}`);
+    if (nextStep !== "") io.stderr(`Next: ${nextStep}`);
+  }
+  return exitCode;
+}
+
+function mapSvcError(err: SvcError): { readonly code: string; readonly retryable: boolean } {
+  if (err.status === 401 || err.status === 403 || err.err === "deny") return { code: "forbidden", retryable: false };
+  if (err.status === 404 || err.err === "none") return { code: "not_found", retryable: false };
+  if (err.status === 400 || err.err === "bad") return { code: "invalid", retryable: false };
+  if (err.status === 429 || err.status >= 500 || err.err === "busy" || err.err === "full") return { code: "busy", retryable: true };
+  return { code: err.err || "unavailable", retryable: false };
+}
 
 function loadIdentity(path: string): KeyIdentity {
   const parsed = JSON.parse(readFileSync(path, "utf8")) as { did?: unknown; secret?: unknown };
@@ -114,14 +175,35 @@ export async function runAgentCli(
   io: AgentCliIo = { stdout: (line) => console.log(line), stderr: (line) => console.error(line) },
 ): Promise<number> {
   const [sub, ...rest] = argv;
-  if (!sub || sub === "--help" || sub === "-h") {
-    if (sub) io.stdout(AGENT_USAGE);
-    else io.stderr(AGENT_USAGE);
-    return sub ? 0 : 2;
+  const jsonHint = argv.includes("--json");
+
+  if (!sub) {
+    io.stderr(AGENT_USAGE);
+    return 2;
   }
-  if (rest.includes("--help") || rest.includes("-h")) {
+  if (sub === "--help" || sub === "-h") {
     io.stdout(AGENT_USAGE);
     return 0;
+  }
+  if (sub.startsWith("-")) {
+    return emitAgentError("invalid", "Missing agent subcommand.", 'Run "pol agent --help" for usage.', false, jsonHint, io, 2);
+  }
+
+  const subHelp = AGENT_SUB_USAGE[sub];
+  if (rest.includes("--help") || rest.includes("-h")) {
+    if (subHelp) {
+      io.stdout(subHelp);
+      return 0;
+    }
+    return emitAgentError("invalid", `Unknown agent subcommand "${sub}".`, 'Run "pol agent --help" for usage.', false, jsonHint, io, 2);
+  }
+
+  if (!subHelp) {
+    if (jsonHint) {
+      return emitAgentError("invalid", `Unknown agent subcommand "${sub}".`, 'Run "pol agent --help" for usage.', false, true, io, 2);
+    }
+    io.stderr(AGENT_USAGE);
+    return 2;
   }
 
   try {
@@ -148,32 +230,77 @@ export async function runAgentCli(
         text: { type: "string" },
         limit: { type: "string" },
         json: { type: "boolean" },
+        help: { type: "boolean", short: "h" },
       },
       strict: true,
     });
 
+    const jsonMode = values.json === true;
+    if (values.help === true) {
+      io.stdout(subHelp);
+      return 0;
+    }
+
     const host = values.host;
     if (!host) {
-      io.stderr("pol agent: --host <url> is required");
-      return 2;
+      return emitAgentError("invalid", "--host <url> is required.", `Run "pol agent ${sub} --help" for usage.`, false, jsonMode, io, 2);
     }
+    if (containsControlChar(host)) {
+      return emitAgentError(
+        "invalid",
+        "--host contains invalid control characters.",
+        "Pass a valid http(s) URL to --host.",
+        false,
+        jsonMode,
+        io,
+        2,
+      );
+    }
+    if (values.city !== undefined && containsControlChar(values.city)) {
+      return emitAgentError(
+        "invalid",
+        "--city contains invalid control characters.",
+        "Pass a valid city DID to --city.",
+        false,
+        jsonMode,
+        io,
+        2,
+      );
+    }
+    if (values["key-file"] !== undefined && containsControlChar(values["key-file"])) {
+      return emitAgentError(
+        "invalid",
+        "--key-file contains invalid control characters.",
+        "Pass a valid key file path to --key-file.",
+        false,
+        jsonMode,
+        io,
+        2,
+      );
+    }
+
     const identity = values["key-file"] ? loadIdentity(values["key-file"]) : undefined;
     const callOpts = {
       ...(values.city !== undefined ? { city: values.city } : {}),
       ...(identity !== undefined ? { identity } : {}),
       ...(io.fetch !== undefined ? { fetch: io.fetch } : {}),
     };
-    const jsonMode = values.json === true;
 
     if (sub === "start") {
       if (!values.ask) {
-        io.stderr("pol agent start: --ask <prompt> is required");
-        return 2;
+        return emitAgentError("invalid", "--ask <prompt> is required.", 'Run "pol agent start --help" for usage.', false, jsonMode, io, 2);
       }
       const maxSteps = values["max-steps"] !== undefined ? Number.parseInt(values["max-steps"], 10) : undefined;
       if (maxSteps !== undefined && (!Number.isFinite(maxSteps) || maxSteps < 1)) {
-        io.stderr("pol agent start: --max-steps must be a positive integer");
-        return 2;
+        return emitAgentError(
+          "invalid",
+          "--max-steps must be a positive integer.",
+          "Pass a positive integer to --max-steps.",
+          false,
+          jsonMode,
+          io,
+          2,
+        );
       }
       const res = await invokeAgent(
         host,
@@ -198,8 +325,7 @@ export async function runAgentCli(
 
     if (sub === "get") {
       if (!values.job) {
-        io.stderr("pol agent get: --job <id> is required");
-        return 2;
+        return emitAgentError("invalid", "--job <id> is required.", 'Run "pol agent get --help" for usage.', false, jsonMode, io, 2);
       }
       const after = values.after !== undefined ? Number.parseInt(values.after, 10) || 0 : 0;
       const res = await invokeAgent(host, "get", { job: values.job, after }, callOpts);
@@ -209,8 +335,7 @@ export async function runAgentCli(
 
     if (sub === "watch") {
       if (!values.job) {
-        io.stderr("pol agent watch: --job <id> is required");
-        return 2;
+        return emitAgentError("invalid", "--job <id> is required.", 'Run "pol agent watch --help" for usage.', false, jsonMode, io, 2);
       }
       const after = values.after !== undefined ? Number.parseInt(values.after, 10) || 0 : 0;
       const interval = values.interval !== undefined ? Math.max(50, Number.parseInt(values.interval, 10) || 400) : 400;
@@ -224,8 +349,15 @@ export async function runAgentCli(
         (values.allow !== true && values.deny !== true) ||
         (values.allow === true && values.deny === true)
       ) {
-        io.stderr("pol agent approve: --job <id>, --call <callId>, and exactly one of --allow or --deny are required");
-        return 2;
+        return emitAgentError(
+          "invalid",
+          "--job <id>, --call <callId>, and exactly one of --allow or --deny are required.",
+          'Run "pol agent approve --help" for usage.',
+          false,
+          jsonMode,
+          io,
+          2,
+        );
       }
       const res = await invokeAgent(
         host,
@@ -244,8 +376,15 @@ export async function runAgentCli(
 
     if (sub === "say") {
       if (!values.job || !values.text) {
-        io.stderr("pol agent say: --job <id> and --text <msg> are required");
-        return 2;
+        return emitAgentError(
+          "invalid",
+          "--job <id> and --text <msg> are required.",
+          'Run "pol agent say --help" for usage.',
+          false,
+          jsonMode,
+          io,
+          2,
+        );
       }
       const res = await invokeAgent(host, "say", { job: values.job, text: values.text }, callOpts);
       io.stdout(jsonMode ? JSON.stringify(res) : `job=${String(res.job)} state=${String(res.state)}`);
@@ -254,41 +393,51 @@ export async function runAgentCli(
 
     if (sub === "stop") {
       if (!values.job) {
-        io.stderr("pol agent stop: --job <id> is required");
-        return 2;
+        return emitAgentError("invalid", "--job <id> is required.", 'Run "pol agent stop --help" for usage.', false, jsonMode, io, 2);
       }
       const res = await invokeAgent(host, "stop", { job: values.job }, callOpts);
       io.stdout(jsonMode ? JSON.stringify(res) : `job=${String(res.job)} state=${String(res.state)}`);
       return 0;
     }
 
-    if (sub === "list") {
-      const limit = values.limit !== undefined ? Number.parseInt(values.limit, 10) || 20 : 20;
-      const res = await invokeAgent(host, "list", { limit }, callOpts);
-      if (jsonMode) {
-        io.stdout(JSON.stringify(res));
-        return 0;
-      }
-      const jobs = Array.isArray(res.jobs) ? (res.jobs as ValueMap[]) : [];
-      if (jobs.length === 0) {
-        io.stdout("no agent jobs");
-        return 0;
-      }
-      for (const j of jobs) {
-        io.stdout(`${String(j.job)}  ${String(j.state)}  steps=${Number(j.steps ?? 0)}  tokens=${Number(j.tokens ?? 0)}  ${String(j.ask)}`);
-      }
+    const limit = values.limit !== undefined ? Number.parseInt(values.limit, 10) || 20 : 20;
+    const res = await invokeAgent(host, "list", { limit }, callOpts);
+    if (jsonMode) {
+      io.stdout(JSON.stringify(res));
       return 0;
     }
-
-    io.stderr(AGENT_USAGE);
-    return 2;
+    const jobs = Array.isArray(res.jobs) ? (res.jobs as ValueMap[]) : [];
+    if (jobs.length === 0) {
+      io.stdout("no agent jobs");
+      return 0;
+    }
+    for (const j of jobs) {
+      io.stdout(`${String(j.job)}  ${String(j.state)}  steps=${Number(j.steps ?? 0)}  tokens=${Number(j.tokens ?? 0)}  ${String(j.ask)}`);
+    }
+    return 0;
   } catch (err) {
     if (err instanceof SvcError) {
-      io.stderr(`pol agent: ${err.err} (${err.status}): ${err.message}`);
-      return 1;
+      const mapped = mapSvcError(err);
+      return emitAgentError(
+        mapped.code,
+        `${err.err} (${err.status}): ${err.message}`,
+        "Verify host URL, job ID, and credentials.",
+        mapped.retryable,
+        jsonHint,
+        io,
+        1,
+      );
     }
     const code = err !== null && typeof err === "object" && "code" in err ? String((err as { code?: unknown }).code) : "";
-    io.stderr(`pol agent: ${err instanceof Error ? err.message : String(err)}`);
-    return code.startsWith("ERR_PARSE_ARGS_") ? 2 : 1;
+    const isParseErr = code.startsWith("ERR_PARSE_ARGS_");
+    return emitAgentError(
+      isParseErr ? "invalid" : "unavailable",
+      err instanceof Error ? err.message : String(err),
+      isParseErr ? `Run "pol agent ${sub} --help" for usage.` : "Check network connectivity and key file.",
+      !isParseErr,
+      jsonHint,
+      io,
+      isParseErr ? 2 : 1,
+    );
   }
 }
