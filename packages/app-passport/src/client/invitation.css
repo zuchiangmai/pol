@@ -47,31 +47,68 @@
   display: block;
 }
 
+.inv-paper-grain {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0.24;
+  mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.inv-portal-iris {
+  position: fixed;
+  inset: 0;
+  z-index: 48;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle at var(--inv-px, 50%) var(--inv-py, 36%),
+    var(--pf-paper) 0%,
+    color-mix(in srgb, var(--pf-paper) 84%, var(--pf-gold)) 48%,
+    var(--pf-scr) 100%
+  );
+  clip-path: circle(0% at var(--inv-px, 50%) var(--inv-py, 36%));
+  transition:
+    clip-path 0.56s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.36s ease;
+}
+
+.inv-portal-iris.is-expanding {
+  opacity: 1;
+  clip-path: circle(150% at var(--inv-px, 50%) var(--inv-py, 36%));
+}
+
+.inv-portal-iris.is-fading {
+  opacity: 0;
+}
+
 .inv-astro-stage {
   position: absolute;
   left: 50%;
-  top: clamp(390px, 71.5svh, calc(100svh - 210px));
+  top: 52%;
   transform: translate(-50%, -50%);
-  width: min(432px, 90vw);
+  width: min(448px, 90vw);
   aspect-ratio: 1;
   display: grid;
   place-items: center;
   z-index: 5;
   transition:
-    opacity 0.56s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.78s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 0.62s cubic-bezier(0.19, 1, 0.22, 1),
+    transform 0.86s cubic-bezier(0.19, 1, 0.22, 1);
 }
 
 @media (max-width: 640px) {
   .inv-astro-stage {
-    top: clamp(356px, 71svh, calc(100svh - 192px));
-    width: min(382px, 94vw);
+    top: 52.5%;
+    width: min(386px, 94vw);
   }
 }
 
 .inv-astro-stage.is-flying {
   opacity: 0;
-  transform: translate(-50%, -54%) scale(1.36) rotate(10deg);
+  transform: translate(-50%, -48%) scale(1.48) rotate(14deg);
   pointer-events: none;
 }
 
@@ -99,13 +136,6 @@
   transition: transform 0.75s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .inv-astro-ring-outer,
-  .inv-astro-ring-mid {
-    animation: none;
-  }
-}
-
 @keyframes inv-spin-cw {
   to {
     transform: rotate(360deg);
@@ -119,24 +149,24 @@
 }
 
 .inv-tick-major {
-  stroke: color-mix(in srgb, var(--pf-gold) 82%, var(--pf-ribbon));
+  stroke: color-mix(in srgb, var(--pf-ribbon) 86%, var(--pf-p-ink));
   stroke-width: 1.65;
 }
 
 .inv-tick-minor {
-  stroke: color-mix(in srgb, var(--pf-gold) 42%, transparent);
+  stroke: color-mix(in srgb, var(--pf-p-soft) 40%, transparent);
   stroke-width: 1;
 }
 
 .inv-orb-track {
   fill: none;
-  stroke: color-mix(in srgb, var(--pf-gold) 52%, transparent);
+  stroke: color-mix(in srgb, var(--pf-ribbon) 56%, transparent);
   stroke-width: 1.2;
   stroke-dasharray: 104 20 148 20;
 }
 
 .inv-orb-gold {
-  fill: var(--pf-gold);
+  fill: var(--pf-ribbon);
 }
 
 .inv-orb-forest {
@@ -145,30 +175,30 @@
 
 .inv-alidade-track {
   fill: none;
-  stroke: color-mix(in srgb, var(--pf-cover) 44%, var(--pf-gold));
+  stroke: color-mix(in srgb, var(--pf-cover) 42%, transparent);
   stroke-width: 1.3;
   stroke-dasharray: 190 26;
 }
 
 .inv-alidade-needle {
-  stroke: var(--pf-gold);
+  stroke: var(--pf-ribbon);
   stroke-width: 2.2;
   stroke-linecap: round;
 }
 
 .inv-astro-core {
   position: relative;
-  width: min(304px, 74vw);
+  width: min(312px, 75vw);
   aspect-ratio: 1;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--pf-paper) 95%, var(--pf-surface));
-  backdrop-filter: blur(22px) saturate(140%);
-  -webkit-backdrop-filter: blur(22px) saturate(140%);
-  border: 1.5px solid color-mix(in srgb, var(--pf-ribbon) 52%, var(--pf-p-line));
+  background: color-mix(in srgb, var(--pf-paper) 86%, transparent);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  border: 1.5px solid color-mix(in srgb, var(--pf-ribbon) 54%, var(--pf-p-line));
   box-shadow:
-    0 26px 64px -10px var(--pf-shade),
-    inset 0 1px 1px var(--pf-surface),
-    inset 0 0 0 7px color-mix(in srgb, var(--pf-ribbon) 12%, transparent);
+    0 28px 68px -10px var(--pf-shade),
+    inset 0 1px 1px color-mix(in srgb, var(--pf-surface) 72%, transparent),
+    inset 0 0 0 7px color-mix(in srgb, var(--pf-ribbon) 11%, transparent);
   color: var(--pf-p-ink);
   display: flex;
   flex-direction: column;
