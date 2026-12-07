@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { APP_CATALOG, loadAllAppSchemas } from "../src/catalog.ts";
 import { formatHumanData, formatHumanError, formatTable } from "../src/format.ts";
+import { isSqliteExperimentalWarning } from "../src/suppress-sqlite-warning.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..", "..", "..");
 const POL_BIN = join(REPO_ROOT, "apps", "cli", "dist", "pol.mjs");
@@ -250,6 +251,23 @@ test("notes write --idempotency-key deduplicates retries and rejects mismatched 
   expect(listedJson.ok).toBe(true);
   expect(listedJson.data.notes).toHaveLength(1);
   expect(listedJson.data.notes[0]?.text).toBe("hi");
+});
+
+test("stateful CLI subprocess suppresses Node SQLite ExperimentalWarning while preserving other warnings", () => {
+  const res = runPol(["notes", "list", "--local", "--json", "--dir", dir]);
+  expect(res.status).toBe(0);
+  expect(res.stderr).toBe("");
+  expect(JSON.parse(res.stdout)).toEqual({ ok: true, data: { notes: [] } });
+
+  expect(isSqliteExperimentalWarning("SQLite is an experimental feature and might change at any time", "ExperimentalWarning")).toBe(true);
+  expect(isSqliteExperimentalWarning("SQLite is an experimental feature", { type: "ExperimentalWarning" })).toBe(true);
+  const expErr = new Error("SQLite is an experimental feature");
+  expErr.name = "ExperimentalWarning";
+  expect(isSqliteExperimentalWarning(expErr)).toBe(true);
+
+  expect(isSqliteExperimentalWarning("Fetch API is experimental", "ExperimentalWarning")).toBe(false);
+  expect(isSqliteExperimentalWarning("SQLite option deprecated", "DeprecationWarning")).toBe(false);
+  expect(isSqliteExperimentalWarning("Something went wrong", "Warning")).toBe(false);
 });
 
 test("SSOT catalog derives descriptors for all 32 plugins and human formatters render tables, kv, and errors cleanly", async () => {

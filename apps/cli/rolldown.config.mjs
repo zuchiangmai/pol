@@ -1,5 +1,5 @@
 const TREE_SHAKEABLE = /[\\/](?:packages[\\/](?:app-kit|contract|zu|boot)|node_modules[\\/](?:@noble|@scure|age-encryption))[\\/]/;
-const ENTRY_MAIN = /[\\/]apps[\\/]cli[\\/]src[\\/]main\.ts$/;
+const ENTRY_MAIN = /[\\/]apps[\\/]cli[\\/]src[\\/](?:main|suppress-sqlite-warning)\.ts$/;
 const ENTRY_CATALOG = /[\\/]apps[\\/]cli[\\/]src[\\/](?:catalog|format|args|shaping)\.ts$/;
 const LAZY_PLUGIN = /[\\/](?:market[\\/][^\\/]+[\\/]src[\\/]|packages[\\/](?:app-[^\\/]+|upgrade)[\\/]src[\\/]commands\.ts$)/;
 const STRICTLY_COLD =
