@@ -1,3 +1,5 @@
+// The words of `t`: pol-embassy.
+
 import type { CityNow, Source, SourceHook } from "@pol/ui";
 import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useState } from "react";

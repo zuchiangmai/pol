@@ -1,3 +1,5 @@
+// The words of `t`: pol-workshop.
+
 import type { AppStatus } from "@pol/apps";
 import { type Audience, forPerson, isPicture, type Listing } from "@pol/contract/market";
 import { sentence } from "@pol/locale/said";
