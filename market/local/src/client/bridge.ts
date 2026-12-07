@@ -1,5 +1,5 @@
 import { cell, derive, type Source } from "@pol/app-kit";
-import { bindCommands } from "@pol/ui/helpers";
+import { bindCommands, createObjectUrlPool } from "@pol/ui/helpers";
 import { LOCAL_MAX_BYTES, type LocalModel, type LocalNearbyState } from "../model.ts";
 import type { LocalFace, NearbyView, Sent } from "./page.tsx";
 
@@ -9,13 +9,16 @@ export function createLocalFace(model: LocalModel): { readonly face: LocalFace; 
   const cmds = bindCommands(model.commands, "local");
   const thumbs = cell<Readonly<Record<string, string>>>({});
   const seen = new Set<string>();
-  const urls = new Map<string, string>();
+  const pool = createObjectUrlPool();
+  const timers = new Set<ReturnType<typeof setTimeout>>();
   let watch: number | undefined;
   let geoToken = 0;
+  let saveSeq = 0;
 
   const revokeAll = (): void => {
-    for (const url of urls.values()) URL.revokeObjectURL(url);
-    urls.clear();
+    for (const id of timers) clearTimeout(id);
+    timers.clear();
+    pool.dispose();
     seen.clear();
     if (Object.keys(thumbs.getSnapshot()).length > 0) thumbs.set({});
   };
@@ -28,7 +31,7 @@ export function createLocalFace(model: LocalModel): { readonly face: LocalFace; 
 
   const syncThumbs = (snap: LocalNearbyState): void => {
     if (snap.receivedIds.length === 0) {
-      if (urls.size > 0 || seen.size > 0) revokeAll();
+      if (pool.size > 0 || seen.size > 0) revokeAll();
       return;
     }
     for (const id of snap.receivedIds) {
@@ -38,10 +41,7 @@ export function createLocalFace(model: LocalModel): { readonly face: LocalFace; 
         if (!res.ok || !res.data.bytes || !res.data.item) return;
         const { item, bytes } = res.data;
         if (!PICTURE.test(item.type)) return;
-        const copy = new Uint8Array(bytes.byteLength);
-        copy.set(bytes);
-        const url = URL.createObjectURL(new Blob([copy], { type: item.type }));
-        urls.set(id, url);
+        const { url } = pool.acquire(id, bytes, item.type);
         thumbs.set({ ...thumbs.getSnapshot(), [id]: url });
       });
     }
@@ -113,15 +113,19 @@ export function createLocalFace(model: LocalModel): { readonly face: LocalFace; 
     const res = await cmds.receive({ id });
     if (!res.ok || !res.data.bytes) return false;
     const { item, bytes } = res.data;
-    const existing = urls.get(id);
-    const copy = new Uint8Array(bytes.byteLength);
-    copy.set(bytes);
-    const href = existing ?? URL.createObjectURL(new Blob([copy], { type: item?.type || "application/octet-stream" }));
+    const existing = pool.get(id);
+    const lease = existing ? undefined : pool.acquire(`save:${id}:${++saveSeq}`, bytes, item?.type || "application/octet-stream");
     const a = document.createElement("a");
-    a.href = href;
+    a.href = existing ?? lease?.url ?? "";
     a.download = item?.file || "file";
     a.click();
-    if (!existing) setTimeout(() => URL.revokeObjectURL(href), 2000);
+    if (lease) {
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        lease.release();
+      }, 2000);
+      timers.add(timer);
+    }
     return true;
   };
 

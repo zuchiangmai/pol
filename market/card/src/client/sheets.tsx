@@ -450,6 +450,44 @@ export function PersonCardEditSheet({
   readonly toast: (text: string, bad?: boolean) => void;
   readonly t: T;
 }): ReactNode {
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange} title={t("Edit Card")} closeLabel={t("Close")} className="cd-edit-sheet">
+      {open ? (
+        <PersonCardEditForm
+          key={snap.me}
+          onOpenChange={onOpenChange}
+          snap={snap}
+          useName={useName}
+          useFile={useFile}
+          saveCard={saveCard}
+          readAvatar={readAvatar}
+          toast={toast}
+          t={t}
+        />
+      ) : null}
+    </Sheet>
+  );
+}
+
+function PersonCardEditForm({
+  onOpenChange,
+  snap,
+  useName,
+  useFile,
+  saveCard,
+  readAvatar,
+  toast,
+  t,
+}: {
+  readonly onOpenChange: (open: boolean) => void;
+  readonly snap: CardSnap;
+  readonly useName: CardPageProps["useName"];
+  readonly useFile: (cid: string, type: string) => string | undefined;
+  readonly saveCard: CardFace["saveCard"];
+  readonly readAvatar: (file: File) => Promise<{ readonly bytes: Uint8Array; readonly mime: string }>;
+  readonly toast: (text: string, bad?: boolean) => void;
+  readonly t: T;
+}): ReactNode {
   const me = snap.me;
   const profile = me !== "" ? snap.people[me] : undefined;
   const fallbackMeName = useName(me) ?? "";
@@ -461,15 +499,6 @@ export function PersonCardEditSheet({
   const [nextId, setNextId] = useState(10);
   const [avatarChoice, setAvatarChoice] = useState<SaveCardAvatarInput | "keep" | "clear">("keep");
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    setName(profile?.cardName || profile?.name || (me !== "" ? fallbackMeName : ""));
-    setBio(profile?.bio ?? "");
-    setRows(initialDraftRows(profile?.links));
-    setAvatarChoice("keep");
-    setSaving(false);
-  }, [open, me, profile, fallbackMeName]);
 
   const onPickAvatar = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = event.target.files?.[0];
@@ -526,109 +555,107 @@ export function PersonCardEditSheet({
   const hasExistingAvatar = Boolean(profile?.avatar && avatarChoice !== "clear") || typeof avatarChoice === "object";
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={t("Edit Card")} closeLabel={t("Close")} className="cd-edit-sheet">
-      <form className="cd-form" onSubmit={(e) => void onSubmit(e)}>
-        <div className="cd-avatar-edit">
-          <CardAvatarView
-            did={me || "did:zu:me"}
-            avatar={avatarChoice === "clear" ? undefined : profile?.avatar}
-            size={56}
-            useFile={useFile}
-          />
-          <div className="cd-avatar-acts">
-            <label className="btn cd-file-label">
-              {typeof avatarChoice === "object" ? t("New avatar selected") : t("Change Avatar")}
-              <input type="file" accept="image/*" hidden onChange={(e) => void onPickAvatar(e)} />
-            </label>
-            {hasExistingAvatar ? (
-              <button type="button" className="link" onClick={() => setAvatarChoice("clear")}>
-                {t("Remove avatar")}
-              </button>
-            ) : null}
-          </div>
-        </div>
-
-        <label className="cd-field">
-          <span className="cd-label">{t("Display Name")}</span>
-          <input
-            type="text"
-            className="cd-input"
-            maxLength={40}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={profile?.handle ? `@${profile.handle}` : t("How people see you")}
-          />
-        </label>
-
-        <label className="cd-field">
-          <span className="cd-label-row">
-            <span className="cd-label">{t("One-line Bio")}</span>
-            <span className="cd-count">{`${bio.length}/160`}</span>
-          </span>
-          <textarea
-            className="cd-textarea"
-            rows={2}
-            maxLength={160}
-            value={bio}
-            onChange={(e) => setBio(e.target.value)}
-            placeholder={t("What you’re working on or interested in, so event attendees can get to know you")}
-          />
-        </label>
-
-        <div className="cd-field">
-          <span className="cd-label-row">
-            <span className="cd-label">{t("Contact Channels")}</span>
-            <span className="cd-hint">{t("Links open directly; IDs like WeChat copy in one tap")}</span>
-          </span>
-          <div className="cd-edit-rows">
-            {rows.map((row) => (
-              <div key={row.id} className="cd-edit-row">
-                <select
-                  className="cd-select"
-                  aria-label={t("Channel")}
-                  value={row.kind}
-                  onChange={(e) => updateRow(row.id, { kind: e.target.value as ContactKind })}
-                >
-                  {CONTACT_ORDER.map((k) => (
-                    <option key={k} value={k}>
-                      {channelLabel(k, t)}
-                    </option>
-                  ))}
-                </select>
-                <div className="cd-edit-input-wrap">
-                  <input
-                    type="text"
-                    className="cd-input"
-                    maxLength={160}
-                    value={row.value}
-                    onChange={(e) => updateRow(row.id, { value: e.target.value })}
-                    placeholder={channelPlaceholder(row.kind, t)}
-                    aria-label={channelLabel(row.kind, t)}
-                  />
-                  <span className="cd-mode-tag">{isCopyFirstChannel(row.kind) ? t("Copy") : t("Open")}</span>
-                </div>
-                <button type="button" className="cd-row-del" aria-label={t("Remove")} onClick={() => removeRow(row.id)}>
-                  ×
-                </button>
-              </div>
-            ))}
-          </div>
-          {rows.length < 6 ? (
-            <button type="button" className="link cd-add-row" onClick={addRow}>
-              {t("+ Add contact channel")}
+    <form className="cd-form" onSubmit={(e) => void onSubmit(e)}>
+      <div className="cd-avatar-edit">
+        <CardAvatarView
+          did={me || "did:zu:me"}
+          avatar={avatarChoice === "clear" ? undefined : profile?.avatar}
+          size={56}
+          useFile={useFile}
+        />
+        <div className="cd-avatar-acts">
+          <label className="btn cd-file-label">
+            {typeof avatarChoice === "object" ? t("New avatar selected") : t("Change Avatar")}
+            <input type="file" accept="image/*" hidden onChange={(e) => void onPickAvatar(e)} />
+          </label>
+          {hasExistingAvatar ? (
+            <button type="button" className="link" onClick={() => setAvatarChoice("clear")}>
+              {t("Remove avatar")}
             </button>
           ) : null}
         </div>
+      </div>
 
-        <div className="cd-form-acts">
-          <button type="button" className="btn" onClick={() => onOpenChange(false)}>
-            {t("Cancel")}
-          </button>
-          <button type="submit" className="btn primary" disabled={saving}>
-            {saving ? t("Saving…") : t("Save Card")}
-          </button>
+      <label className="cd-field">
+        <span className="cd-label">{t("Display Name")}</span>
+        <input
+          type="text"
+          className="cd-input"
+          maxLength={40}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={profile?.handle ? `@${profile.handle}` : t("How people see you")}
+        />
+      </label>
+
+      <label className="cd-field">
+        <span className="cd-label-row">
+          <span className="cd-label">{t("One-line Bio")}</span>
+          <span className="cd-count">{`${bio.length}/160`}</span>
+        </span>
+        <textarea
+          className="cd-textarea"
+          rows={2}
+          maxLength={160}
+          value={bio}
+          onChange={(e) => setBio(e.target.value)}
+          placeholder={t("What you’re working on or interested in, so event attendees can get to know you")}
+        />
+      </label>
+
+      <div className="cd-field">
+        <span className="cd-label-row">
+          <span className="cd-label">{t("Contact Channels")}</span>
+          <span className="cd-hint">{t("Links open directly; IDs like WeChat copy in one tap")}</span>
+        </span>
+        <div className="cd-edit-rows">
+          {rows.map((row) => (
+            <div key={row.id} className="cd-edit-row">
+              <select
+                className="cd-select"
+                aria-label={t("Channel")}
+                value={row.kind}
+                onChange={(e) => updateRow(row.id, { kind: e.target.value as ContactKind })}
+              >
+                {CONTACT_ORDER.map((k) => (
+                  <option key={k} value={k}>
+                    {channelLabel(k, t)}
+                  </option>
+                ))}
+              </select>
+              <div className="cd-edit-input-wrap">
+                <input
+                  type="text"
+                  className="cd-input"
+                  maxLength={160}
+                  value={row.value}
+                  onChange={(e) => updateRow(row.id, { value: e.target.value })}
+                  placeholder={channelPlaceholder(row.kind, t)}
+                  aria-label={channelLabel(row.kind, t)}
+                />
+                <span className="cd-mode-tag">{isCopyFirstChannel(row.kind) ? t("Copy") : t("Open")}</span>
+              </div>
+              <button type="button" className="cd-row-del" aria-label={t("Remove")} onClick={() => removeRow(row.id)}>
+                ×
+              </button>
+            </div>
+          ))}
         </div>
-      </form>
-    </Sheet>
+        {rows.length < 6 ? (
+          <button type="button" className="link cd-add-row" onClick={addRow}>
+            {t("+ Add contact channel")}
+          </button>
+        ) : null}
+      </div>
+
+      <div className="cd-form-acts">
+        <button type="button" className="btn" onClick={() => onOpenChange(false)}>
+          {t("Cancel")}
+        </button>
+        <button type="submit" className="btn primary" disabled={saving}>
+          {saving ? t("Saving…") : t("Save Card")}
+        </button>
+      </div>
+    </form>
   );
 }

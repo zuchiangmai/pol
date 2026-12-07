@@ -1,69 +1,22 @@
 import {
-  type ActionErrorCode,
   type ActionOutcome,
-  actionErrorOf,
+  type CommandData,
+  type CommandDefinition,
   defineCommands,
   recordCodeMap,
+  refused,
   resolveRecordSlug,
+  type Schema,
   s,
   shortCodeOfId,
 } from "@pol/app-kit";
-import type { Board, BoardCity, BoardNotice } from "./model.ts";
+import type { Board, BoardNotice } from "./model.ts";
 import { NOTICE_MAX } from "./model.ts";
-
-export interface BulletinNoticeItem {
-  readonly id: string;
-  readonly code: string;
-  readonly by: string;
-  readonly at: number;
-  readonly text: string;
-  readonly pending: boolean;
-  readonly archived?: boolean;
-}
-
-export interface BulletinEventItem {
-  readonly id: string;
-  readonly start: number;
-  readonly title: string;
-  readonly tz?: string;
-}
-
-export interface BulletinListOutput {
-  readonly city?: BoardCity;
-  readonly canPost: boolean;
-  readonly residents: number;
-  readonly notices: readonly BulletinNoticeItem[];
-}
-
-export interface BulletinTodayOutput {
-  readonly city?: BoardCity;
-  readonly from: number;
-  readonly to: number;
-  readonly residents: number;
-  readonly joined: number;
-  readonly posted: number;
-  readonly notices: readonly BulletinNoticeItem[];
-  readonly events: readonly BulletinEventItem[];
-}
 
 export interface PostNoticeInput {
   readonly text: string;
   readonly title?: string;
   readonly pinned?: boolean;
-}
-
-export interface PostNoticeOutput {
-  readonly id: string;
-  readonly code: string;
-  readonly key: string;
-  readonly text: string;
-  readonly at: number;
-}
-
-export interface TakeDownNoticeOutput {
-  readonly removed: boolean;
-  readonly id: string;
-  readonly code: string;
 }
 
 export interface BulletinCommandOps {
@@ -96,32 +49,7 @@ const eventSchema = s.object({
   tz: s.optional(s.doc(s.string(), "Event timezone identifier")),
 });
 
-interface BulletinCommandArgs {
-  readonly list: {
-    readonly limit?: number;
-    readonly by?: string;
-    readonly search?: string;
-    readonly includeArchived?: boolean;
-  };
-  readonly today: Readonly<Record<string, never>>;
-  readonly post: {
-    readonly text: string;
-    readonly title?: string;
-    readonly pinned?: boolean;
-  };
-  readonly takeDown: {
-    readonly id: string;
-  };
-}
-
-interface BulletinCommandRet {
-  readonly list: BulletinListOutput;
-  readonly today: BulletinTodayOutput;
-  readonly post: PostNoticeOutput;
-  readonly takeDown: TakeDownNoticeOutput;
-}
-
-function serializeNotice(notice: BoardNotice, codes: ReadonlyMap<string, string>): BulletinNoticeItem {
+function serializeNotice(notice: BoardNotice, codes: ReadonlyMap<string, string>) {
   const code = codes.get(notice.id) ?? shortCodeOfId(notice.id, codes);
   return {
     id: notice.id,
@@ -147,38 +75,30 @@ function resolveNotice(target: string, active: readonly BoardNotice[], codes: Re
   return active.find((n) => keyOfNotice(n) === trimmed);
 }
 
-function fail(
-  err: unknown,
-  nextStep: string,
-  overrides?: { readonly code?: ActionErrorCode; readonly field?: string },
-): ActionOutcome<never> {
-  const base = actionErrorOf(err);
-  return {
-    ok: false,
-    error: {
-      ...base,
-      ...(overrides?.code !== undefined ? { code: overrides.code } : {}),
-      ...(overrides?.field !== undefined ? { field: overrides.field } : {}),
-      nextStep: base.nextStep ?? nextStep,
-    },
-  };
+const forbiddenCoordinator = () =>
+  refused(
+    "forbidden",
+    "Only coordinators can post notices.",
+    undefined,
+    "Sign in with a city coordinator identity before posting or withdrawing notices.",
+  );
+
+function cmd<Args = Readonly<Record<never, never>>, Ret = unknown>(
+  def: Omit<CommandDefinition<Args, Ret>, "run"> & { readonly run: (args: NoInfer<Args>) => Promise<ActionOutcome<Ret>> },
+) {
+  return def;
 }
 
-function forbiddenCoordinator(): ActionOutcome<never> {
-  return {
-    ok: false,
-    error: {
-      code: "forbidden",
-      retryable: false,
-      messageKey: "Only coordinators can post notices.",
-      nextStep: "Sign in with a city coordinator identity before posting or withdrawing notices.",
-    },
-  };
-}
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> | undefined } ? A : Readonly<Record<never, never>>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...args: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
 
 export function bulletinCommands(ops: BulletinCommandOps) {
-  return defineCommands<BulletinCommandArgs, BulletinCommandRet>({
-    list: {
+  const defs = {
+    list: cmd({
       doc: "List notices currently posted on the city bulletin board.",
       effect: "read",
       args: s.object({
@@ -193,40 +113,37 @@ export function bulletinCommands(ops: BulletinCommandOps) {
         residents: s.int(),
         notices: s.array(noticeSchema),
       }),
-      async run(args): Promise<ActionOutcome<BulletinListOutput>> {
-        try {
-          const snap = await ops.readBoard();
-          const codes = recordCodeMap(snap.notices.map((n) => n.id));
-          let list = snap.notices;
-          if (args.includeArchived === false) {
-            list = list.filter((n) => n.archived !== true);
-          }
-          if (args.by !== undefined && args.by.trim() !== "") {
-            const author = args.by.trim();
-            list = list.filter((n) => n.by === author);
-          }
-          if (args.search !== undefined && args.search.trim() !== "") {
-            const needle = args.search.trim().toLowerCase();
-            list = list.filter((n) => n.body.text.toLowerCase().includes(needle));
-          }
-          if (args.limit !== undefined) {
-            list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
-          }
-          return {
-            ok: true,
-            data: {
-              ...(snap.city ? { city: snap.city } : {}),
-              canPost: snap.can,
-              residents: snap.residents,
-              notices: list.map((n) => serializeNotice(n, codes)),
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry bulletin.list.");
+      nextStep: "Check local device storage and retry bulletin.list.",
+      async run(args) {
+        const snap = await ops.readBoard();
+        const codes = recordCodeMap(snap.notices.map((n) => n.id));
+        let list = snap.notices;
+        if (args.includeArchived === false) {
+          list = list.filter((n) => n.archived !== true);
         }
+        if (args.by !== undefined && args.by.trim() !== "") {
+          const author = args.by.trim();
+          list = list.filter((n) => n.by === author);
+        }
+        if (args.search !== undefined && args.search.trim() !== "") {
+          const needle = args.search.trim().toLowerCase();
+          list = list.filter((n) => n.body.text.toLowerCase().includes(needle));
+        }
+        if (args.limit !== undefined) {
+          list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
+        }
+        return {
+          ok: true,
+          data: {
+            ...(snap.city ? { city: snap.city } : {}),
+            canPost: snap.can,
+            residents: snap.residents,
+            notices: list.map((n) => serializeNotice(n, codes)),
+          },
+        };
       },
-    },
-    today: {
+    }),
+    today: cmd({
       doc: "Return today's notices, events, and newly admitted resident count from local city state.",
       effect: "read",
       args: s.object({}),
@@ -240,35 +157,32 @@ export function bulletinCommands(ops: BulletinCommandOps) {
         notices: s.array(noticeSchema),
         events: s.array(eventSchema),
       }),
-      async run(): Promise<ActionOutcome<BulletinTodayOutput>> {
-        try {
-          const snap = await ops.readBoard();
-          const codes = recordCodeMap(snap.notices.map((n) => n.id));
-          const todays = snap.notices.filter((n) => n.at >= snap.today.from && n.at < snap.today.to).map((n) => serializeNotice(n, codes));
-          return {
-            ok: true,
-            data: {
-              ...(snap.city ? { city: snap.city } : {}),
-              from: snap.today.from,
-              to: snap.today.to,
-              residents: snap.residents,
-              joined: snap.today.joined,
-              posted: snap.today.posted,
-              notices: todays,
-              events: snap.today.events.map((e) => ({
-                id: e.id,
-                start: e.start,
-                title: e.title,
-                ...(e.tz !== undefined ? { tz: e.tz } : {}),
-              })),
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry bulletin.today.");
-        }
+      nextStep: "Check local device storage and retry bulletin.today.",
+      async run() {
+        const snap = await ops.readBoard();
+        const codes = recordCodeMap(snap.notices.map((n) => n.id));
+        const todays = snap.notices.filter((n) => n.at >= snap.today.from && n.at < snap.today.to).map((n) => serializeNotice(n, codes));
+        return {
+          ok: true,
+          data: {
+            ...(snap.city ? { city: snap.city } : {}),
+            from: snap.today.from,
+            to: snap.today.to,
+            residents: snap.residents,
+            joined: snap.today.joined,
+            posted: snap.today.posted,
+            notices: todays,
+            events: snap.today.events.map((e) => ({
+              id: e.id,
+              start: e.start,
+              title: e.title,
+              ...(e.tz !== undefined ? { tz: e.tz } : {}),
+            })),
+          },
+        };
       },
-    },
-    post: {
+    }),
+    post: cmd({
       doc: "Post a new notice to the city bulletin board (coordinators only).",
       effect: "write",
       args: s.object({
@@ -287,60 +201,48 @@ export function bulletinCommands(ops: BulletinCommandOps) {
         invalid: "Notice text is empty or exceeds the maximum length.",
         forbidden: "Only coordinators can post notices.",
       },
-      async run(args): Promise<ActionOutcome<PostNoticeOutput>> {
+      nextStep: "Verify coordinator permissions and device storage, then retry bulletin.post.",
+      async run(args) {
         const trimmed = args.text.trim();
         if (trimmed === "" || [...trimmed].length > NOTICE_MAX) {
-          return {
-            ok: false,
-            error: {
-              code: "invalid",
-              field: "text",
-              retryable: false,
-              messageKey: "Notice text is required and must be at most 1000 characters.",
-              nextStep: `Pass non-empty --text up to ${NOTICE_MAX} characters.`,
-            },
-          };
+          return refused(
+            "invalid",
+            "Notice text is required and must be at most 1000 characters.",
+            "text",
+            `Pass non-empty --text up to ${NOTICE_MAX} characters.`,
+          );
         }
-        if (!ops.canPost()) {
-          return forbiddenCoordinator();
-        }
+        if (!ops.canPost()) return forbiddenCoordinator();
         if (ops.cityDid() === "") {
-          return {
-            ok: false,
-            error: {
-              code: "not_found",
-              retryable: false,
-              messageKey: "No city is selected on this device.",
-              nextStep: "Pass --city <did-or-url> or join a city before posting a notice.",
-            },
-          };
+          return refused(
+            "not_found",
+            "No city is selected on this device.",
+            undefined,
+            "Pass --city <did-or-url> or join a city before posting a notice.",
+          );
         }
-        try {
-          const title = args.title?.trim();
-          const posted = await ops.postNotice({
-            text: trimmed,
-            ...(title && title !== "" ? { title } : {}),
-            ...(args.pinned === true ? { pinned: true } : {}),
-          });
-          const snap = await ops.readBoard();
-          const codes = recordCodeMap(snap.notices.map((n) => n.id));
-          const code = codes.get(posted.id) ?? shortCodeOfId(posted.id, codes);
-          return {
-            ok: true,
-            data: {
-              id: posted.id,
-              code,
-              key: posted.key,
-              text: posted.text,
-              at: posted.at,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Verify coordinator permissions and device storage, then retry bulletin.post.");
-        }
+        const title = args.title?.trim();
+        const posted = await ops.postNotice({
+          text: trimmed,
+          ...(title && title !== "" ? { title } : {}),
+          ...(args.pinned === true ? { pinned: true } : {}),
+        });
+        const snap = await ops.readBoard();
+        const codes = recordCodeMap(snap.notices.map((n) => n.id));
+        const code = codes.get(posted.id) ?? shortCodeOfId(posted.id, codes);
+        return {
+          ok: true,
+          data: {
+            id: posted.id,
+            code,
+            key: posted.key,
+            text: posted.text,
+            at: posted.at,
+          },
+        };
       },
-    },
-    takeDown: {
+    }),
+    takeDown: cmd({
       doc: "Withdraw an active notice by short code or full record ID (coordinators only).",
       effect: "write",
       args: s.object({
@@ -355,43 +257,32 @@ export function bulletinCommands(ops: BulletinCommandOps) {
         forbidden: "Only coordinators can post notices.",
         not_found: "No active notice matches the given code or ID.",
       },
-      async run({ id }): Promise<ActionOutcome<TakeDownNoticeOutput>> {
-        if (!ops.canPost()) {
-          return forbiddenCoordinator();
+      nextStep: "Verify coordinator permissions and notice ID via bulletin.list, then retry.",
+      async run({ id }) {
+        if (!ops.canPost()) return forbiddenCoordinator();
+        const snap = await ops.readBoard();
+        const active = snap.notices.filter((n) => n.archived !== true);
+        const codes = recordCodeMap(snap.notices.map((n) => n.id));
+        const target = resolveNotice(id, active, codes);
+        if (!target) {
+          return refused("not_found", "Notice not found.", "id", "Run bulletin.list to inspect active notice codes and IDs.");
         }
-        try {
-          const snap = await ops.readBoard();
-          const active = snap.notices.filter((n) => n.archived !== true);
-          const codes = recordCodeMap(snap.notices.map((n) => n.id));
-          const target = resolveNotice(id, active, codes);
-          if (!target) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "Notice not found.",
-                nextStep: "Run bulletin.list to inspect active notice codes and IDs.",
-              },
-            };
-          }
-          const code = codes.get(target.id) ?? shortCodeOfId(target.id, codes);
-          await ops.removeNotice(keyOfNotice(target));
-          return {
-            ok: true,
-            data: {
-              removed: true,
-              id: target.id,
-              code,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Verify coordinator permissions and notice ID via bulletin.list, then retry.");
-        }
+        const code = codes.get(target.id) ?? shortCodeOfId(target.id, codes);
+        await ops.removeNotice(keyOfNotice(target));
+        return {
+          ok: true,
+          data: {
+            removed: true,
+            id: target.id,
+            code,
+          },
+        };
       },
-    },
-  });
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type BulletinCommands = ReturnType<typeof bulletinCommands>;
+export type PostNoticeOutput = CommandData<BulletinCommands["post"]>;
+export type TakeDownNoticeOutput = CommandData<BulletinCommands["takeDown"]>;
