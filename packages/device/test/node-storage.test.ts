@@ -22,6 +22,7 @@ import {
   openNodeDataDb,
   openNodeDidStore,
   openNodeFileDb,
+  openNodeIdempotencyStore,
   openNodeKeyringKv,
   openNodeRecordDb,
 } from "../src/node-storage.ts";
@@ -269,4 +270,49 @@ test("NodeStorageService and node storage helpers reject pre-existing symlinks w
   symlinkSync(outsideFile, `${recordPath}.views.db`);
   expect(() => openNodeRecordDb(recordPath)).toThrow(/symlink/i);
   expect(statSync(outsideFile).mode & 0o777).toBe(0o644);
+});
+
+test("NodeStorageService idempotencyStore persists outcomes in views.db with 0600 permissions and first-write-wins semantics across restarts", async () => {
+  const dir = makeTempDir();
+  const root1 = new Context();
+  await root1.use(NodeStorageService, { dir });
+  const store1 = root1.nodeStorage.idempotencyStore();
+  store1.set({
+    app: "notes",
+    command: "write",
+    key: "k-persist",
+    requestHash: "hash-a",
+    outcome: { ok: true, data: { written: true } },
+    createdAt: 1_700_000_000_000,
+  });
+  store1.set({
+    app: "notes",
+    command: "write",
+    key: "k-persist",
+    requestHash: "hash-b",
+    outcome: { ok: true, data: { written: false } },
+    createdAt: 1_700_000_001_000,
+  });
+  expect(store1.get("notes", "write", "k-persist")).toEqual({
+    requestHash: "hash-a",
+    outcome: { ok: true, data: { written: true } },
+    createdAt: 1_700_000_000_000,
+  });
+  await root1.fiber.dispose();
+
+  for (const name of readdirSync(dir)) {
+    expect(statSync(join(dir, name)).mode & 0o777, name).toBe(0o600);
+  }
+
+  const reopened = openNodeIdempotencyStore(join(dir, "views.db"));
+  try {
+    expect(reopened.get("notes", "write", "k-persist")).toEqual({
+      requestHash: "hash-a",
+      outcome: { ok: true, data: { written: true } },
+      createdAt: 1_700_000_000_000,
+    });
+    expect(reopened.get("notes", "write", "missing")).toBeUndefined();
+  } finally {
+    reopened.close();
+  }
 });

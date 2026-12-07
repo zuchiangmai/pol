@@ -1,18 +1,26 @@
 import { spawnSync } from "node:child_process";
 import { evaluateBundle } from "@pol/boot/sandbox";
-import { descriptionProblem } from "@pol/zu";
+import { bodyCid, descriptionProblem, utf8 } from "@pol/zu";
 import { describe, expect, test } from "vitest";
 import {
+  type ActionOutcome,
   type CommandMap,
   cell,
   commandToolsJsonSchema,
+  createMemoryIdempotencyStore,
   defineCommands,
+  deserializeActionOutcome,
+  hashCommandInput,
+  isFinalizedOutcome,
   isModel,
   type Model,
+  type OutcomeError,
   refusal,
   refused,
   s,
+  serializeActionOutcome,
   toJsonSchema,
+  unwrapOutcome,
 } from "../src/index.ts";
 import { MARKET_SHARED } from "../src/platform.ts";
 import { checkCommandSchemas, checkCommandsOffline, failure } from "../src/testing.ts";
@@ -375,5 +383,177 @@ describe("s.* schema FieldDescription metadata and defineCommands", () => {
         error: { code: "invalid", field: "meta", retryable: false },
       });
     }
+  });
+
+  test("unwrapOutcome unwraps sync and async outcomes while preserving error code, message, and domain fields", async () => {
+    expect(unwrapOutcome({ ok: true, data: { id: "n1" } })).toEqual({ id: "n1" });
+    expect(await unwrapOutcome(Promise.resolve<ActionOutcome<number>>({ ok: true, data: 42 }))).toBe(42);
+
+    const domainFailure: ActionOutcome<string> = {
+      ok: false,
+      error: Object.assign(
+        {
+          code: "conflict" as const,
+          field: "slug",
+          retryable: false,
+          messageKey: "Item {name} already exists.",
+          messageValues: { name: "alpha" },
+          nextStep: "Choose another slug.",
+        },
+        { conflict: { id: "e1" }, stale: true },
+      ),
+    };
+
+    let caughtSync: unknown;
+    try {
+      unwrapOutcome(domainFailure);
+    } catch (err) {
+      caughtSync = err;
+    }
+    expect(caughtSync).toBeInstanceOf(Error);
+    const typed = caughtSync as OutcomeError & { conflict?: unknown; stale?: unknown };
+    expect(typed.message).toBe("Item alpha already exists.");
+    expect(typed.code).toBe("conflict");
+    expect(typed.field).toBe("slug");
+    expect(typed.retryable).toBe(false);
+    expect(typed.nextStep).toBe("Choose another slug.");
+    expect(typed.conflict).toEqual({ id: "e1" });
+    expect(typed.stale).toBe(true);
+
+    await expect(unwrapOutcome(Promise.resolve(domainFailure))).rejects.toMatchObject({
+      message: "Item alpha already exists.",
+      code: "conflict",
+      field: "slug",
+    });
+  });
+
+  test("defineCommands enforces first-class write idempotency, conflict detection, and finalized-only caching", async () => {
+    let writeRuns = 0;
+    let readRuns = 0;
+    let transientRuns = 0;
+    let approvalRuns = 0;
+    let invalidRuns = 0;
+    const store = createMemoryIdempotencyStore();
+    const commands = defineCommands(
+      {
+        create: {
+          doc: "Create an entry.",
+          effect: "write",
+          args: s.object({ title: s.string(100), count: s.optional(s.int()) }),
+          async run({ title, count }) {
+            writeRuns += 1;
+            return { ok: true, data: { seq: writeRuns, title, count: count ?? 0 } };
+          },
+        },
+        list: {
+          doc: "Read entries.",
+          effect: "read",
+          async run() {
+            readRuns += 1;
+            return { ok: true, data: { readRuns } };
+          },
+        },
+        flaky: {
+          doc: "Fails transiently once then succeeds.",
+          effect: "write",
+          args: s.object({ id: s.string(40) }),
+          async run({ id }) {
+            transientRuns += 1;
+            if (transientRuns === 1) {
+              return { ok: false, error: { code: "unavailable", retryable: true, messageKey: "Busy." } };
+            }
+            return { ok: true, data: { id, attempt: transientRuns } };
+          },
+        },
+        gated: {
+          doc: "Needs approval once then succeeds.",
+          effect: "write",
+          args: s.object({ id: s.string(40) }),
+          async run({ id }) {
+            approvalRuns += 1;
+            if (approvalRuns === 1) {
+              return { ok: false, error: { code: "needs_approval", retryable: false, messageKey: "Needs approval." } };
+            }
+            return { ok: true, data: { id, approved: true } };
+          },
+        },
+        rejectInvalid: {
+          doc: "Deterministic domain rejection.",
+          effect: "write",
+          args: s.object({ id: s.string(40) }),
+          async run() {
+            invalidRuns += 1;
+            return refused("not_found", "Missing target.");
+          },
+        },
+      },
+      { app: "demo", idempotencyStore: store, now: () => 1_700_000_000_000 },
+    );
+
+    expect(hashCommandInput({ b: 2, a: 1 })).toBe(hashCommandInput({ a: 1, b: 2 }));
+
+    const [first, concurrent] = await Promise.all([
+      commands.create.run({ title: "hello", count: 2 }, { idempotencyKey: "k-create-1" }),
+      commands.create.run({ count: 2, title: "hello" }, { idempotencyKey: "k-create-1" }),
+    ]);
+    const replay = await commands.create.run({ title: "hello", count: 2 }, { idempotencyKey: "k-create-1" });
+    expect(writeRuns).toBe(1);
+    expect(first).toEqual({ ok: true, data: { seq: 1, title: "hello", count: 2 } });
+    expect(concurrent).toEqual(first);
+    expect(replay).toEqual(first);
+
+    const conflict = await commands.create.run({ title: "different", count: 2 }, { idempotencyKey: "k-create-1" });
+    expect(writeRuns).toBe(1);
+    expect(conflict).toMatchObject({
+      ok: false,
+      error: {
+        code: "conflict",
+        retryable: false,
+        messageKey: "Idempotency key already used with different input.",
+      },
+    });
+
+    await commands.list.run({}, { idempotencyKey: "k-read" });
+    await commands.list.run({}, { idempotencyKey: "k-read" });
+    expect(readRuns).toBe(2);
+
+    const firstTransient = await commands.flaky.run({ id: "x" }, { idempotencyKey: "k-flaky" });
+    expect(firstTransient.ok).toBe(false);
+    const secondTransient = await commands.flaky.run({ id: "x" }, { idempotencyKey: "k-flaky" });
+    expect(secondTransient).toEqual({ ok: true, data: { id: "x", attempt: 2 } });
+    const thirdTransient = await commands.flaky.run({ id: "x" }, { idempotencyKey: "k-flaky" });
+    expect(thirdTransient).toEqual(secondTransient);
+    expect(transientRuns).toBe(2);
+
+    const firstGate = await commands.gated.run({ id: "g" }, { idempotencyKey: "k-gate" });
+    expect(firstGate.ok).toBe(false);
+    const resumedGate = await commands.gated.run({ id: "g" }, { idempotencyKey: "k-gate" });
+    expect(resumedGate).toEqual({ ok: true, data: { id: "g", approved: true } });
+    expect(approvalRuns).toBe(2);
+
+    const firstMissing = await commands.rejectInvalid.run({ id: "m" }, { idempotencyKey: "k-missing" });
+    const secondMissing = await commands.rejectInvalid.run({ id: "m" }, { idempotencyKey: "k-missing" });
+    expect(firstMissing).toEqual(secondMissing);
+    expect(invalidRuns).toBe(1);
+
+    expect(isFinalizedOutcome({ ok: true, data: undefined })).toBe(true);
+    expect(isFinalizedOutcome(refused("forbidden", "Denied."))).toBe(true);
+    expect(isFinalizedOutcome({ ok: false, error: { code: "needs_approval", retryable: false, messageKey: "Confirm." } })).toBe(false);
+    expect(isFinalizedOutcome({ ok: false, error: { code: "unavailable", retryable: true, messageKey: "Busy." } })).toBe(false);
+
+    const cid = bodyCid({ ok: true });
+    const rich: ActionOutcome<{ bytes: Uint8Array; big: bigint; cid: typeof cid }> = {
+      ok: true,
+      data: { bytes: utf8("abc"), big: 9007199254740993n, cid },
+    };
+    const decoded = deserializeActionOutcome(serializeActionOutcome(rich));
+    expect(decoded.ok).toBe(true);
+    if (decoded.ok) {
+      const payload = decoded.data as { bytes: Uint8Array; big: bigint; cid: typeof cid };
+      expect(payload.bytes).toEqual(utf8("abc"));
+      expect(payload.big).toBe(9007199254740993n);
+      expect(payload.cid.toString()).toBe(cid.toString());
+    }
+    expect(deserializeActionOutcome(serializeActionOutcome({ ok: true, data: undefined }))).toEqual({ ok: true, data: undefined });
   });
 });

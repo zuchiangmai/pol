@@ -20,6 +20,7 @@ export interface BindCommandsOptions {
 /** Per-invocation options accepted by a UI-bound command function. */
 export interface BoundCallOptions {
   readonly signal?: AbortSignal | undefined;
+  readonly idempotencyKey?: string | undefined;
   readonly toast?: ((text: string, bad?: boolean) => void) | undefined;
   readonly silent?: boolean | undefined;
 }
@@ -71,7 +72,14 @@ export function bindCommands<C extends Readonly<Record<string, CommandSpec>>>(
         options.onError?.(localized.messageKey, localized);
       };
       try {
-        const res = await spec.run(rawArgs ?? {}, callOpts?.signal ? { signal: callOpts.signal } : undefined);
+        const env =
+          callOpts?.signal !== undefined || callOpts?.idempotencyKey !== undefined
+            ? {
+                ...(callOpts.signal !== undefined ? { signal: callOpts.signal } : {}),
+                ...(callOpts.idempotencyKey !== undefined ? { idempotencyKey: callOpts.idempotencyKey } : {}),
+              }
+            : undefined;
+        const res = await spec.run(rawArgs ?? {}, env);
         if (res.ok) return res;
         const localized = localizeActionError(localeDomain, res.error);
         notify(localized);

@@ -8,6 +8,7 @@ import {
   type ExplicitExempt,
   exportedUnitNames,
   exportedValueNames,
+  findBareDateNow,
   findMarketAmbientAccess,
   findRequiredSvcInject,
   hasDomainWatch,
@@ -364,5 +365,59 @@ describe("check ratchet and plugin gates", () => {
     expect(problems.some((p) => p.includes("packages/app-demo"))).toBe(true);
     expect(problems.some((p) => p.includes("market/health"))).toBe(false);
     expect(problems.some((p) => p.includes("market/health-desk"))).toBe(false);
+  });
+
+  test("enforces [no-bare-date-now] across plugin domain src while exempting client, health, clock providers, and shadowed Date", () => {
+    expect(
+      findBareDateNow(`
+        const a = Date.now();
+        const b = Date["now"]();
+        const c = globalThis.Date.now();
+        const d = window.Date.now();
+        const { now } = Date;
+        export { a, b, c, d, now };
+      `),
+    ).toHaveLength(5);
+
+    expect(
+      findBareDateNow(`
+        export type ClockFn = typeof Date.now;
+        export function ok(Date: { now(): number }, clock: { now(): number }) {
+          return [Date.now(), clock.now(), "Date.now()"];
+        }
+      `),
+    ).toEqual([]);
+
+    const root = fixture(
+      {
+        "packages/app-notes/package.json": JSON.stringify({ name: "@pol/app-notes" }),
+        "packages/app-notes/src/commands.ts": "export const commands = {};",
+        "packages/app-notes/src/index.ts": "export const bad = () => Date.now();",
+        "packages/app-notes/src/client/view.tsx": "export const uiNow = () => Date.now();",
+        "packages/upgrade/package.json": JSON.stringify({ name: "@pol/upgrade" }),
+        "packages/upgrade/src/commands.ts": "export const commands = {};",
+        "packages/upgrade/src/host.ts": "export const badHost = () => globalThis.Date.now();",
+        "market/demo/package.json": JSON.stringify({ name: "@pol-market/demo", pol: { name: "demo" } }),
+        "market/demo/src/commands.ts": "export const commands = {};",
+        "market/demo/src/logic.ts": "export const badMarket = () => Date.now();",
+        "market/health/package.json": JSON.stringify({ name: "@pol-market/health", pol: { name: "health" } }),
+        "market/health/src/index.ts": "export const okHealth = () => Date.now();",
+        "packages/device/package.json": JSON.stringify({ name: "@pol/device" }),
+        "packages/device/src/clock.ts": "export const okClock = () => Date.now();",
+        "packages/app-kit/package.json": JSON.stringify({ name: "@pol/app-kit" }),
+        "packages/app-kit/src/time.ts": "export const okTime = () => Date.now();",
+      },
+      [],
+    );
+    const problems = check(root, []).filter((p) => p.startsWith("[no-bare-date-now]"));
+    expect(problems).toHaveLength(3);
+    expect(problems.some((p) => p.includes("packages/app-notes/src/index.ts"))).toBe(true);
+    expect(problems.some((p) => p.includes("packages/upgrade/src/host.ts"))).toBe(true);
+    expect(problems.some((p) => p.includes("market/demo/src/logic.ts"))).toBe(true);
+    expect(problems.some((p) => p.includes("src/client/"))).toBe(false);
+    expect(problems.some((p) => p.includes("market/health"))).toBe(false);
+    expect(problems.some((p) => p.includes("packages/device/src/clock.ts"))).toBe(false);
+    expect(problems.some((p) => p.includes("packages/app-kit/src/time.ts"))).toBe(false);
+    expect(problems.every((p) => p.includes("Fix:"))).toBe(true);
   });
 });

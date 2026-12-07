@@ -114,7 +114,7 @@ function sampleDraft(id: string, exportCid: string): EpisodeDraft {
   };
 }
 
-test("podcast-r2 status and push wait for cold-start domain.podcast hydration and stay bounded offline", async () => {
+test("podcast-r2 status and push wait deterministically for domain.podcast hydration under pinned clock and delayed loads", async () => {
   const coldStudio = cell<PodcastDomainSnapshot>({
     loaded: false,
     show: null,
@@ -125,11 +125,7 @@ test("podcast-r2 status and push wait for cold-start domain.podcast hydration an
     ...r2App,
     apply(ctx: Parameters<typeof r2App.apply>[0]) {
       (ctx as unknown as { provide(service: string, value: unknown): void }).provide("domain.podcast", { studio: coldStudio });
-      const realPauseClock = {
-        ...ctx.clock,
-        pause: (ms = 0): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, ms)),
-      };
-      r2App.apply(Object.assign(ctx, { clock: realPauseClock }));
+      r2App.apply(ctx);
     },
   };
 
@@ -157,18 +153,18 @@ test("podcast-r2 status and push wait for cold-start domain.podcast hydration an
   });
   expect(coldStudio.getSnapshot().loaded).toBe(false);
 
-  const timer = setTimeout(() => {
-    coldStudio.set({
-      loaded: true,
-      show: null,
-      drafts: [sampleDraft(draftId, exportCid)],
-      episodes: [],
-    });
-  }, 15);
+  const pendingStatus = model.commands.status.run({});
+  const pendingPush = model.commands.push.run({ draftId, dryRun: true });
 
-  const [statusRes, pushRes] = await Promise.all([model.commands.status.run({}), model.commands.push.run({ draftId, dryRun: true })]);
-  clearTimeout(timer);
+  await new Promise((resolve) => setTimeout(resolve, 260));
+  coldStudio.set({
+    loaded: true,
+    show: null,
+    drafts: [sampleDraft(draftId, exportCid)],
+    episodes: [],
+  });
 
+  const [statusRes, pushRes] = await Promise.all([pendingStatus, pendingPush]);
   expect(statusRes.ok).toBe(true);
   if (statusRes.ok) {
     expect(statusRes.data.podcastConnected).toBe(true);
@@ -203,45 +199,17 @@ test("podcast-r2 status and push wait for cold-start domain.podcast hydration an
     },
   );
   const stuckModel = stuckDev.model<PodcastR2Model>("podcast-r2");
-  expect(await checkCommandsOffline("podcast-r2", stuckModel.commands, 500)).toEqual([]);
-  const stuckStatus = await stuckModel.commands.status.run({});
-  expect(stuckStatus.ok).toBe(true);
-  if (stuckStatus.ok) {
-    expect(stuckStatus.data.podcastConnected).toBe(true);
-    expect(stuckStatus.data.draftCount).toBe(0);
+  const ac = new AbortController();
+  const abortedCall = stuckModel.commands.status.run({}, { signal: ac.signal });
+  ac.abort();
+  const abortedRes = await abortedCall;
+  expect(abortedRes.ok).toBe(true);
+  if (abortedRes.ok) {
+    expect(abortedRes.data.podcastConnected).toBe(true);
+    expect(abortedRes.data.draftCount).toBe(0);
   }
+  const disposeCall = stuckModel.commands.status.run({});
   stuckDev.dispose();
-
-  const noPauseStudio = cell<PodcastDomainSnapshot>({ loaded: false, show: null, drafts: [], episodes: [] });
-  const noPauseDev = start(
-    {
-      ...r2App,
-      apply(ctx: Parameters<typeof r2App.apply>[0]) {
-        (ctx as unknown as { provide(service: string, value: unknown): void }).provide("domain.podcast", { studio: noPauseStudio });
-        const clockWithoutPause = {
-          now: ctx.clock.now,
-          zone: ctx.clock.zone,
-          ...(ctx.clock.day ? { day: ctx.clock.day } : {}),
-        };
-        r2App.apply(Object.assign(ctx, { clock: clockWithoutPause }));
-      },
-    },
-    {
-      me: "did:zu:ada",
-      city: "did:zu:city",
-      residents: ["did:zu:ada"],
-      now: NOW,
-      offline: true,
-      hangHost: true,
-    },
-  );
-  const noPauseModel = noPauseDev.model<PodcastR2Model>("podcast-r2");
-  expect(await checkCommandsOffline("podcast-r2", noPauseModel.commands, 500)).toEqual([]);
-  const noPauseStatus = await noPauseModel.commands.status.run({});
-  expect(noPauseStatus.ok).toBe(true);
-  if (noPauseStatus.ok) {
-    expect(noPauseStatus.data.podcastConnected).toBe(true);
-    expect(noPauseStatus.data.draftCount).toBe(0);
-  }
-  noPauseDev.dispose();
+  const disposedRes = await disposeCall;
+  expect(disposedRes.ok).toBe(true);
 });

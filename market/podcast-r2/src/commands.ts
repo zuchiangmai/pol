@@ -19,11 +19,11 @@ interface R2StatusOutput {
 
 interface PodcastR2CommandOps {
   readConfig(): Promise<R2BucketConfig>;
-  podcastSummary(): Promise<{ readonly connected: boolean; readonly draftCount: number }>;
+  podcastSummary(signal?: AbortSignal): Promise<{ readonly connected: boolean; readonly draftCount: number }>;
   saveConfig(input: R2ConfigInput): Promise<R2BucketConfig>;
   markSynced(): Promise<number>;
   rotateVaultKey(): Promise<string>;
-  push(input: R2PushInput): Promise<R2PushOutput>;
+  push(input: R2PushInput, signal?: AbortSignal): Promise<R2PushOutput>;
 }
 
 interface PodcastR2CommandArgs {
@@ -125,9 +125,9 @@ export function podcastR2Commands(ops: PodcastR2CommandOps) {
       effect: "read",
       args: s.object({}),
       ret: statusSchema,
-      async run() {
+      async run(_args, env) {
         try {
-          const [cfg, pod] = await Promise.all([ops.readConfig(), ops.podcastSummary()]);
+          const [cfg, pod] = await Promise.all([ops.readConfig(), ops.podcastSummary(env?.signal)]);
           return { ok: true, data: summarizeStatus(cfg, pod) };
         } catch (err) {
           return fail(err, "Check local device storage and retry podcast-r2.status.");
@@ -150,7 +150,7 @@ export function podcastR2Commands(ops: PodcastR2CommandOps) {
       errs: {
         invalid: "Enter an endpoint URL that starts with https://.",
       },
-      async run(args) {
+      async run(args, env) {
         const endpoint = args.endpoint.trim().replace(/\/+$/, "");
         const publicBaseUrl = args.publicBaseUrl.trim().replace(/\/+$/, "");
         if (endpoint && !/^https?:\/\//i.test(endpoint)) {
@@ -188,7 +188,7 @@ export function podcastR2Commands(ops: PodcastR2CommandOps) {
             publicBaseUrl,
             encryptVault: args.encryptVault ?? prev.encryptVault,
           });
-          return { ok: true, data: summarizeStatus(saved, await ops.podcastSummary()) };
+          return { ok: true, data: summarizeStatus(saved, await ops.podcastSummary(env?.signal)) };
         } catch (err) {
           return fail(err, "Check R2 endpoint and credential fields, then retry podcast-r2.configure.", { code: "invalid" });
         }
@@ -253,9 +253,9 @@ export function podcastR2Commands(ops: PodcastR2CommandOps) {
         not_found: "Choose or create an episode first.",
         unavailable: "No HTTP transport is attached for R2 uploads.",
       },
-      async run(args) {
+      async run(args, env) {
         try {
-          const result = await ops.push(args);
+          const result = await ops.push(args, env?.signal);
           return { ok: true, data: result };
         } catch (err) {
           const msg = err instanceof Error ? err.message : "";

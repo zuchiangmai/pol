@@ -1,4 +1,4 @@
-import { type ActionOutcome, cell, derive, type Source } from "@pol/app-kit";
+import { cell, derive, type Source, unwrapOutcome } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import type { NameService } from "@pol/names";
 import { bindCommands, sentence } from "@pol/ui/helpers";
@@ -211,29 +211,20 @@ function fieldArgs(fields: EvFields) {
   };
 }
 
-async function unwrap<T>(pending: Promise<ActionOutcome<T>>): Promise<T> {
-  const res = await pending;
-  if (res.ok) return res.data;
-  const err = new Error(res.error.messageKey);
-  if ("conflict" in res.error) Object.assign(err, { conflict: (res.error as { readonly conflict?: unknown }).conflict });
-  if ("stale" in res.error) Object.assign(err, { stale: (res.error as { readonly stale?: unknown }).stale });
-  throw err;
-}
-
 export function apply(ctx: Context): void {
   const model: EventsModel = ctx["model.events"];
   const cmds = bindCommands(model.commands, "events");
   const actions: EventsActions = {
     async setPref(key, value) {
-      await unwrap(cmds.setPref({ key, value }));
+      await unwrapOutcome(cmds.setPref({ key, value }));
     },
     async look(eventId) {
-      await unwrap(cmds.look({ event: eventId }));
+      await unwrapOutcome(cmds.look({ event: eventId }));
     },
     async create(fields, file, capabilities) {
-      const cover = file ? (await unwrap(cmds.uploadCover(await picture(file)))).cid : "";
+      const cover = file ? (await unwrapOutcome(cmds.uploadCover(await picture(file)))).cid : "";
       const next = cover ? { ...fields, cover } : fields;
-      const out = await unwrap(
+      const out = await unwrapOutcome(
         cmds.create({
           ...fieldArgs(next),
           title: next.title ?? "",
@@ -244,9 +235,9 @@ export function apply(ctx: Context): void {
       return { id: out.id, unfinished: out.unfinished };
     },
     async copy(eventId, fields, file, capabilities) {
-      const cover = file ? (await unwrap(cmds.uploadCover(await picture(file)))).cid : "";
+      const cover = file ? (await unwrapOutcome(cmds.uploadCover(await picture(file)))).cid : "";
       const next = cover ? { ...fields, cover } : fields;
-      const out = await unwrap(
+      const out = await unwrapOutcome(
         cmds.copy({
           event: eventId,
           ...fieldArgs(next),
@@ -256,25 +247,25 @@ export function apply(ctx: Context): void {
       return { id: out.id, unfinished: out.unfinished };
     },
     async edit(eventId, patch) {
-      await unwrap(cmds.update({ event: eventId, ...fieldArgs(patch) }));
+      await unwrapOutcome(cmds.update({ event: eventId, ...fieldArgs(patch) }));
     },
     async state(eventId, to) {
-      await unwrap(cmds.setState({ event: eventId, state: to }));
+      await unwrapOutcome(cmds.setState({ event: eventId, state: to }));
     },
     async setHosts(eventId, hosts) {
-      await unwrap(cmds.setHosts({ event: eventId, hosts }));
+      await unwrapOutcome(cmds.setHosts({ event: eventId, hosts }));
     },
     async pickSeason(eventId, season) {
-      await unwrap(cmds.pickSeason({ event: eventId, season }));
+      await unwrapOutcome(cmds.pickSeason({ event: eventId, season }));
     },
     async hostNow(eventId) {
-      return (await unwrap(cmds.refreshHost({ event: eventId }))).isHost;
+      return (await unwrapOutcome(cmds.refreshHost({ event: eventId }))).isHost;
     },
     async join(eventId) {
-      await unwrap(cmds.join({ event: eventId }));
+      await unwrapOutcome(cmds.join({ event: eventId }));
     },
     async leave(eventId) {
-      await unwrap(cmds.leave({ event: eventId }));
+      await unwrapOutcome(cmds.leave({ event: eventId }));
     },
     async decide(input) {
       const res = await cmds.decide({
@@ -288,7 +279,7 @@ export function apply(ctx: Context): void {
       return { items: input.whos.map((who) => ({ who, status: "failed" as const, error: res.error })) };
     },
     async checkIn(eventId, who, how = {}) {
-      await unwrap(
+      await unwrapOutcome(
         cmds.checkin({
           event: eventId,
           who,
@@ -299,7 +290,7 @@ export function apply(ctx: Context): void {
       );
     },
     async selfCheckIn(eventId, code) {
-      await unwrap(cmds.selfCheckin({ event: eventId, code }));
+      await unwrapOutcome(cmds.selfCheckin({ event: eventId, code }));
     },
     async checkInMany(input) {
       const res = await cmds.checkinMany({ event: input.key.event, whos: input.whos });
@@ -307,10 +298,10 @@ export function apply(ctx: Context): void {
       return { items: input.whos.map((who) => ({ who, status: "failed" as const, error: res.error })) };
     },
     async undoCheck(eventId, who) {
-      await unwrap(cmds.uncheck({ event: eventId, who }));
+      await unwrapOutcome(cmds.uncheck({ event: eventId, who }));
     },
     async uncheck(eventId, who) {
-      await unwrap(cmds.uncheck({ event: eventId, who }));
+      await unwrapOutcome(cmds.uncheck({ event: eventId, who }));
     },
     async uncheckMany(input) {
       const res = await cmds.uncheckMany({ event: input.key.event, whos: input.whos });
@@ -318,21 +309,21 @@ export function apply(ctx: Context): void {
       return { items: input.whos.map((who) => ({ who, status: "failed" as const, error: res.error })) };
     },
     async ticket(eventId) {
-      return (await unwrap(cmds.ticket({ event: eventId }))).code;
+      return (await unwrapOutcome(cmds.ticket({ event: eventId }))).code;
     },
-    readTicket: (eventId, code) => unwrap(cmds.readTicket({ event: eventId, code })),
+    readTicket: (eventId, code) => unwrapOutcome(cmds.readTicket({ event: eventId, code })),
     async uploadCover(eventId, pic) {
-      return (await unwrap(cmds.uploadCover({ ...(eventId !== null ? { event: eventId } : {}), ...pic }))).cid;
+      return (await unwrapOutcome(cmds.uploadCover({ ...(eventId !== null ? { event: eventId } : {}), ...pic }))).cid;
     },
     async covers(eventId) {
-      return (await unwrap(cmds.covers({ event: eventId }))).items;
+      return (await unwrapOutcome(cmds.covers({ event: eventId }))).items;
     },
-    linkCard: (url) => unwrap(cmds.linkCard({ url })),
+    linkCard: (url) => unwrapOutcome(cmds.linkCard({ url })),
     async places(query, lang) {
-      return (await unwrap(cmds.places({ query, lang }))).items;
+      return (await unwrapOutcome(cmds.places({ query, lang }))).items;
     },
     async importFrom(source, url) {
-      return (await unwrap(cmds.importFrom({ source, url }))).imported;
+      return (await unwrapOutcome(cmds.importFrom({ source, url }))).imported;
     },
     async setCapability(input) {
       const res = await cmds.setCapability({ event: input.key.event, capability: input.capability, enabled: input.enabled });
@@ -350,13 +341,15 @@ export function apply(ctx: Context): void {
       return res.ok ? { ok: true, data: undefined } : res;
     },
     async keepDraft(key, text) {
-      await unwrap(cmds.keepDraft({ key, text }));
+      await unwrapOutcome(cmds.keepDraft({ key, text }));
     },
     async draft(key) {
-      return (await unwrap(cmds.draft({ key }))).text;
+      return (await unwrapOutcome(cmds.draft({ key }))).text;
     },
     submitForm: (opts) =>
-      typeof cmds.submitForm === "function" ? unwrap(cmds.submitForm(opts)) : Promise.reject(new Error("Form submission is unavailable.")),
+      typeof cmds.submitForm === "function"
+        ? unwrapOutcome(cmds.submitForm(opts))
+        : Promise.reject(new Error("Form submission is unavailable.")),
   };
   const device: EventsDevice = {
     wide: () => typeof matchMedia === "function" && matchMedia("(min-width: 1024px)").matches,

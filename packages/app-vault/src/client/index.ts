@@ -1,4 +1,4 @@
-import type { ActionOutcome } from "@pol/app-kit";
+import { unwrapOutcome } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { bindCommands, defineStore } from "@pol/ui/helpers";
 import type { PanelInfo } from "@pol/ui-layout";
@@ -75,12 +75,6 @@ const vaultUiStore = () =>
     },
   });
 
-async function unwrap<T>(call: Promise<ActionOutcome<T>>): Promise<T> {
-  const res = await call;
-  if (res.ok) return res.data;
-  throw new Error(res.error.messageKey);
-}
-
 export async function apply(ctx: Context): Promise<void> {
   const model = ctx["model.vault"];
   const cmds = bindCommands(model.commands, "pol-vault");
@@ -94,33 +88,33 @@ export async function apply(ctx: Context): Promise<void> {
 
   const face = (): VaultFace => ({
     hooks: { vault: model.sources.vault, folder: model.sources.folder },
-    readHostSpace: async () => void (await unwrap(cmds.sync({ action: "hostSpace" }))),
+    readHostSpace: async () => void (await unwrapOutcome(cmds.sync({ action: "hostSpace" }))),
     pinMissingFiles: async () => {
-      const r = await unwrap(cmds.sync({ action: "pinFiles" }));
+      const r = await unwrapOutcome(cmds.sync({ action: "pinFiles" }));
       return { fetched: r.fetched ?? 0, stillMissing: r.stillMissing ?? 0 };
     },
-    clearCityCache: async (cityDid) => (await unwrap(cmds.clear({ cityDid }))).removed,
+    clearCityCache: async (cityDid) => (await unwrapOutcome(cmds.clear({ cityDid }))).removed,
     inspectEntry: async (id) => {
       const r = await cmds.inspect({ id });
       if (r.ok) return r.data.entry;
       if (r.error.code === "not_found") return undefined;
       throw new Error(r.error.messageKey);
     },
-    previewFile: async (file) => unwrap(cmds.previewArchive({ bytes: new Uint8Array(await file.arrayBuffer()) })),
+    previewFile: async (file) => unwrapOutcome(cmds.previewArchive({ bytes: new Uint8Array(await file.arrayBuffer()) })),
     exportCarFile: async (options) => {
-      const { bytes } = await unwrap(cmds.exportCar(options));
+      const { bytes } = await unwrapOutcome(cmds.exportCar(options));
       const name = `${filePrefix()}-${stamp()}.car`;
       return { bytes: mod ? mod.downloadBinary(name, [bytes], "application/vnd.ipld.car") : bytes.byteLength, name };
     },
     exportReadableFile: async (scope) => {
-      const { json } = await unwrap(cmds.exportReadable({ scope }));
+      const { json } = await unwrapOutcome(cmds.exportReadable({ scope }));
       return mod ? mod.downloadText(`${filePrefix()}-${stamp()}.json`, json) : undefined;
     },
-    importFile: async (file, options) => unwrap(cmds.importCar({ bytes: new Uint8Array(await file.arrayBuffer()), ...options })),
-    connectFolder: async () => void (await unwrap(cmds.folder({ action: "connect" }))),
-    reconnectFolder: async () => void (await unwrap(cmds.folder({ action: "reconnect" }))),
-    syncFolderNow: async () => void (await unwrap(cmds.folder({ action: "sync" }))),
-    disconnectFolder: async () => void (await unwrap(cmds.folder({ action: "disconnect" }))),
+    importFile: async (file, options) => unwrapOutcome(cmds.importCar({ bytes: new Uint8Array(await file.arrayBuffer()), ...options })),
+    connectFolder: async () => void (await unwrapOutcome(cmds.folder({ action: "connect" }))),
+    reconnectFolder: async () => void (await unwrapOutcome(cmds.folder({ action: "reconnect" }))),
+    syncFolderNow: async () => void (await unwrapOutcome(cmds.folder({ action: "sync" }))),
+    disconnectFolder: async () => void (await unwrapOutcome(cmds.folder({ action: "disconnect" }))),
     copyText: (text) => (mod ? mod.copyToClipboard(text) : Promise.resolve(false)),
   });
 

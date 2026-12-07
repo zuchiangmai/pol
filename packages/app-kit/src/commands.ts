@@ -4,6 +4,7 @@ import {
   type ActionOutcome,
   actionErrorOf,
   type CommandConfirm,
+  type CommandContext,
   type CommandDescriptor,
   type CommandDescriptorMap,
   type CommandEffect,
@@ -15,6 +16,9 @@ import {
   commandDescriptorOf,
   commandDescriptorsOf,
   commandToolsJsonSchema,
+  type IdempotencyEntry,
+  type IdempotencyRecord,
+  type IdempotencyStore,
   isCommandMap,
   isCommandSpec,
   type MapFieldDescription,
@@ -22,8 +26,9 @@ import {
   toJsonSchema,
 } from "@pol/contract/outcome";
 import { MALFORMED } from "@pol/contract/refusal";
-import { Cid, descriptionProblem, type FieldDescription, type Value, valueProblem } from "@pol/zu";
+import { Cid, descriptionProblem, type FieldDescription, fromHex, sha256, toHex, utf8, type Value, valueProblem } from "@pol/zu";
 import type { ObjectSchema, Schema } from "./schema.ts";
+import { clockNow } from "./time.ts";
 
 export {
   type ActionError,
@@ -31,6 +36,7 @@ export {
   type ActionOutcome,
   actionErrorOf,
   type CommandConfirm,
+  type CommandContext,
   type CommandDescriptor,
   type CommandDescriptorMap,
   type CommandEffect,
@@ -42,12 +48,136 @@ export {
   commandDescriptorOf,
   commandDescriptorsOf,
   commandToolsJsonSchema,
+  type IdempotencyEntry,
+  type IdempotencyRecord,
+  type IdempotencyStore,
   isCommandMap,
   isCommandSpec,
   type MapFieldDescription,
   type Prompt,
   toJsonSchema,
 };
+
+/** Options passed to `defineCommands` for app scoping and write-idempotency persistence. */
+export interface DefineCommandsOptions {
+  readonly app?: string | undefined;
+  readonly idempotencyStore?: IdempotencyStore | undefined;
+  readonly now?: (() => number) | undefined;
+}
+
+const IDEMPOTENCY_CONFLICT_MESSAGE = "Idempotency key already used with different input.";
+const FINALIZED_ERROR_CODES = new Set<ActionErrorCode>(["invalid", "forbidden", "not_found", "conflict"]);
+const TAG_BYTES = "__pol_bytes__";
+const TAG_BIGINT = "__pol_bigint__";
+const TAG_CID = "__pol_cid__";
+
+/** True when a command outcome is finalized and safe to cache for idempotent replays. */
+export function isFinalizedOutcome(outcome: ActionOutcome<unknown>): boolean {
+  if (outcome.ok) return true;
+  if (outcome.error.retryable) return false;
+  return FINALIZED_ERROR_CODES.has(outcome.error.code);
+}
+
+function canonicalString(value: unknown): string {
+  if (value === null) return "null";
+  if (typeof value === "boolean" || typeof value === "string") return JSON.stringify(value);
+  if (typeof value === "number") return Number.isFinite(value) ? (Object.is(value, -0) ? "0" : JSON.stringify(value)) : "null";
+  if (typeof value === "bigint") return `{"${TAG_BIGINT}":${JSON.stringify(value.toString())}}`;
+  if (value instanceof Uint8Array) return `{"${TAG_BYTES}":${JSON.stringify(toHex(value))}}`;
+  if (Cid.isCid(value)) return `{"${TAG_CID}":${JSON.stringify(value.toString())}}`;
+  if (Array.isArray(value)) return `[${value.map((item) => canonicalString(item)).join(",")}]`;
+  if (isPlainRecord(value)) {
+    const keys = Object.keys(value)
+      .filter((k) => value[k] !== undefined)
+      .sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalString(value[k])}`).join(",")}}`;
+  }
+  return "null";
+}
+
+/** Computes a deterministic SHA-256 hex digest of a command's canonical arguments object. */
+export function hashCommandInput(input: Readonly<Record<string, unknown>>): string {
+  return toHex(sha256(utf8(canonicalString(input))));
+}
+
+function encodeJsonValue(value: unknown): unknown {
+  if (value instanceof Uint8Array) return { [TAG_BYTES]: toHex(value) };
+  if (typeof value === "bigint") return { [TAG_BIGINT]: value.toString() };
+  if (Cid.isCid(value)) return { [TAG_CID]: value.toString() };
+  if (Array.isArray(value)) return value.map((item) => encodeJsonValue(item));
+  if (isPlainRecord(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v !== undefined) out[k] = encodeJsonValue(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+function decodeJsonValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => decodeJsonValue(item));
+  if (isPlainRecord(value)) {
+    const keys = Object.keys(value);
+    if (keys.length === 1) {
+      const bytesHex = value[TAG_BYTES];
+      if (typeof bytesHex === "string") return fromHex(bytesHex);
+      const bigText = value[TAG_BIGINT];
+      if (typeof bigText === "string") return BigInt(bigText);
+      const cidText = value[TAG_CID];
+      if (typeof cidText === "string") return Cid.parse(cidText);
+    }
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = decodeJsonValue(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Serializes an `ActionOutcome` to JSON text while preserving `Uint8Array`, `bigint`, `Cid`, and `void` payloads. */
+export function serializeActionOutcome(outcome: ActionOutcome<unknown>): string {
+  return JSON.stringify(encodeJsonValue(outcome));
+}
+
+function isActionError(value: unknown): value is ActionError {
+  return (
+    isPlainRecord(value) && typeof value.code === "string" && typeof value.retryable === "boolean" && typeof value.messageKey === "string"
+  );
+}
+
+/** Deserializes an `ActionOutcome` previously encoded by `serializeActionOutcome`. */
+export function deserializeActionOutcome(raw: string): ActionOutcome<unknown> {
+  const parsed = decodeJsonValue(JSON.parse(raw));
+  if (isPlainRecord(parsed) && parsed.ok === true) {
+    return { ok: true, data: parsed.data };
+  }
+  if (isPlainRecord(parsed) && parsed.ok === false && isActionError(parsed.error)) {
+    return { ok: false, error: parsed.error };
+  }
+  throw new Error("Invalid serialized ActionOutcome payload.");
+}
+
+/** Creates an in-memory `IdempotencyStore` with atomic first-write-wins semantics. */
+export function createMemoryIdempotencyStore(): IdempotencyStore {
+  const entries = new Map<string, IdempotencyEntry>();
+  const keyOf = (app: string, command: string, key: string): string => `${app}\0${command}\0${key}`;
+  return {
+    get(app, command, key) {
+      return entries.get(keyOf(app, command, key));
+    },
+    set(record) {
+      const k = keyOf(record.app, record.command, record.key);
+      if (entries.has(k)) return;
+      entries.set(k, {
+        requestHash: record.requestHash,
+        outcome: record.outcome,
+        createdAt: record.createdAt,
+      });
+    },
+  };
+}
 
 type EmptyArgs = Readonly<Record<never, never>>;
 type ResolvedArgs<T> = unknown extends T ? EmptyArgs : T;
@@ -192,7 +322,10 @@ export function defineCommands<A extends { readonly [K in keyof A]: unknown }, R
       readonly run: (args: NoInfer<ResolvedArgs<A[K]>>, env?: CommandEnv) => Promise<ActionOutcome<R[K]>>;
     };
   },
+  options?: DefineCommandsOptions,
 ): { readonly [K in keyof A]: CommandSpec<ResolvedArgs<A[K]>, R[K]> } {
+  const defaultStore = options?.idempotencyStore ?? createMemoryIdempotencyStore();
+  const inFlight = new Map<string, Promise<void>>();
   const out: Record<string, CommandSpec> = {};
   for (const [name, def] of Object.entries(defs) as [string, CommandDefinition<unknown, unknown>][]) {
     const argsSchema = def.args;
@@ -253,10 +386,62 @@ export function defineCommands<A extends { readonly [K in keyof A]: unknown }, R
             },
           };
         }
+        const rawKey = spec.effect !== "read" ? env?.idempotencyKey?.trim() : undefined;
+        const idemKey = rawKey && rawKey.length > 0 ? rawKey : undefined;
+        if (!idemKey) {
+          try {
+            return await def.run(candidate, env);
+          } catch (err) {
+            return { ok: false, error: actionErrorOf(err) };
+          }
+        }
+        const store = env?.idempotencyStore ?? defaultStore;
+        const appName = env?.app ?? options?.app ?? "";
+        const flightKey = `${appName}\0${name}\0${idemKey}`;
+        while (inFlight.has(flightKey)) {
+          await inFlight.get(flightKey);
+        }
+        let releaseFlight!: () => void;
+        const gate = new Promise<void>((resolve) => {
+          releaseFlight = resolve;
+        });
+        inFlight.set(flightKey, gate);
         try {
-          return await def.run(candidate, env);
-        } catch (err) {
-          return { ok: false, error: actionErrorOf(err) };
+          const requestHash = hashCommandInput(candidate);
+          const existing = await store.get(appName, name, idemKey);
+          if (existing) {
+            if (existing.requestHash === requestHash) return existing.outcome;
+            return {
+              ok: false,
+              error: {
+                code: "conflict",
+                retryable: false,
+                messageKey: IDEMPOTENCY_CONFLICT_MESSAGE,
+                nextStep: "Reuse the original arguments for this idempotency key or generate a new idempotency key.",
+              },
+            };
+          }
+          let outcome: ActionOutcome<unknown>;
+          try {
+            outcome = await def.run(candidate, env);
+          } catch (err) {
+            outcome = { ok: false, error: actionErrorOf(err) };
+          }
+          if (isFinalizedOutcome(outcome)) {
+            const createdAt = (env?.now ?? options?.now ?? clockNow)();
+            await store.set({
+              app: appName,
+              command: name,
+              key: idemKey,
+              requestHash,
+              outcome,
+              createdAt,
+            });
+          }
+          return outcome;
+        } finally {
+          if (inFlight.get(flightKey) === gate) inFlight.delete(flightKey);
+          releaseFlight();
         }
       },
     };

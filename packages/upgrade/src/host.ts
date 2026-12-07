@@ -1,6 +1,7 @@
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
+import { type ClockLike, clockNow } from "@pol/app-kit";
 import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { CORS, problem } from "@pol/boot/http";
 import type { Credentials, HostOptions, Stat } from "@pol/host";
@@ -117,6 +118,7 @@ import {
 export { type Report, readDidFiles, readDropped, readKeep, type Word, whileBusy };
 
 export function apply(ctx: Context, config: LiveFields<Config>): void {
+  const nowMs = (): number => clockNow(ctx.get("clock") as ClockLike | undefined);
   const cities = ctx.cities as CitiesService;
   const log = ctx.logger("upgrade");
   if (!isId(config.city)) throw new Error(`upgrade: city is not a V0.2 city id: ${config.city}`);
@@ -181,7 +183,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         }
         const prev = current.map((r) => r.cid);
         const at = nextAt(
-          Date.now(),
+          nowMs(),
           current.map((r) => r.header.at),
           lastAt,
         );
@@ -212,7 +214,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           continue;
         }
         const at = nextAt(
-          Date.now(),
+          nowMs(),
           current.map((r) => r.header.at),
           lastAt,
         );
@@ -283,7 +285,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       const prev = latest ? [latest.cid, ...acts.filter((c) => !c.equals(latest.cid))] : [...acts];
       const ats = prev.map((c) => storage.atOf(c)).filter((a): a is number | bigint => a !== undefined);
       const header = await signRecord(
-        { by: cityDid, to: cityDid, type: ROLE_TYPE, key, at: nextAt(Date.now(), ats), prev, body: bodyCid(body) },
+        { by: cityDid, to: cityDid, type: ROLE_TYPE, key, at: nextAt(nowMs(), ats), prev, body: bodyCid(body) },
         signer,
       );
       const stat = await ctx.records.deliver({ recs: [header], blocks: { [bodyCid(body).toString()]: body } }, archiveOpts);
@@ -495,10 +497,10 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   };
 
   const run = async (): Promise<void> => {
-    const started = Date.now();
+    const started = nowMs();
     const c = await collectSliced(readKeep(from));
     corpus = c;
-    keyCheck = keyCheckOf(didLogs(c, readDidFiles(from)));
+    keyCheck = keyCheckOf(didLogs(c, readDidFiles(from)), started);
     const dropped = readDropped(from);
     hidden = withheld(c, roster.items, dropped);
     links = undefined;
@@ -576,7 +578,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       if (body && (await keepAsCity([{ type: CITY_CARD_TYPE, key: CITY_CARD_KEY, body }]))[0] === "ok") named = "signed";
     }
 
-    const asStarted = Date.now();
+    const asStarted = nowMs();
     const reading = convert(c, {
       city: config.city,
       cityDid,
@@ -710,7 +712,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         }
       }
     }
-    as.ms = Date.now() - asStarted;
+    as.ms = nowMs() - asStarted;
     if (!roster.listed) log.warn("THE ROSTER HAS NO listed: V0.2's calendar is not known, so no event of the city's reading is listed");
 
     const apps = roster.defaults ? defaultApps(roster.defaults) : { names: [], none: [] };

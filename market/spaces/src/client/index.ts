@@ -1,4 +1,4 @@
-import type { ActionOutcome } from "@pol/app-kit";
+import { type ActionOutcome, unwrapOutcome } from "@pol/app-kit";
 import { bindCommands, sayError } from "@pol/ui/helpers";
 import type { ReviewHoldInput } from "@pol-market/events";
 import type { Context } from "cordis";
@@ -30,12 +30,6 @@ function deviceHelpers(): Required<SpacesDevice> {
   };
 }
 
-async function unwrap<T>(pending: Promise<ActionOutcome<T>>): Promise<T> {
-  const out = await pending;
-  if (!out.ok) throw new Error(out.error.messageKey);
-  return out.data;
-}
-
 export function apply(ctx: Context): void {
   const model: SpacesModel = ctx["model.spaces"];
   const cmds = bindCommands(model.commands, "spaces");
@@ -61,7 +55,7 @@ export function apply(ctx: Context): void {
     saveSpace: async (input) => {
       const { photos, screenForm, ...rest } = input;
       return (
-        await unwrap(
+        await unwrapOutcome(
           cmds.saveSpace({
             ...rest,
             ...(screenForm !== undefined ? { screenForm } : {}),
@@ -80,24 +74,24 @@ export function apply(ctx: Context): void {
       ).id;
     },
     removeSpace: async (id) => {
-      await unwrap(cmds.removeSpace({ id }));
+      await unwrapOutcome(cmds.removeSpace({ id }));
     },
     book: async (input) => {
       const { answers, ...rest } = input;
-      return (await unwrap(cmds.book({ ...rest, ...(answers !== undefined ? { answers } : {}) }))).key;
+      return (await unwrapOutcome(cmds.book({ ...rest, ...(answers !== undefined ? { answers } : {}) }))).key;
     },
     cancelHold: async (id) => {
-      await unwrap(cmds.cancel({ id }));
+      await unwrapOutcome(cmds.cancel({ id }));
     },
     reviewHold,
-    uploadPhoto: async (input): Promise<SpacePhotoDraft> => unwrap(cmds.uploadPhoto(input)),
-    venueQrToken: async (space) => (await unwrap(cmds.venueQr({ space }))).token,
+    uploadPhoto: async (input): Promise<SpacePhotoDraft> => unwrapOutcome(cmds.uploadPhoto(input)),
+    venueQrToken: async (space) => (await unwrapOutcome(cmds.venueQr({ space }))).token,
     checkInHold: async (id, qrToken) => {
-      await unwrap(cmds.checkIn({ id, ...(qrToken !== undefined ? { qrToken } : {}) }));
+      await unwrapOutcome(cmds.checkIn({ id, ...(qrToken !== undefined ? { qrToken } : {}) }));
     },
     saveBadge: async (input) =>
       (
-        await unwrap(
+        await unwrapOutcome(
           cmds.saveBadge({
             ...(input.slug !== undefined ? { slug: input.slug } : {}),
             title: input.title,
@@ -107,10 +101,10 @@ export function apply(ctx: Context): void {
         )
       ).slug,
     grantBadge: async (input) => {
-      await unwrap(cmds.grantBadge(input));
+      await unwrapOutcome(cmds.grantBadge(input));
     },
     revokeBadge: async (badge, subject) => {
-      await unwrap(cmds.revokeBadge({ badge, subject }));
+      await unwrapOutcome(cmds.revokeBadge({ badge, subject }));
     },
   });
   const store = spacesStore();

@@ -2,8 +2,10 @@ import { chmodSync, closeSync, constants, fchmodSync, lstatSync, mkdirSync, open
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { deserializeActionOutcome, serializeActionOutcome } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
 import type { KeyringKv } from "@pol/contract/identity";
+import type { IdempotencyEntry, IdempotencyRecord, IdempotencyStore } from "@pol/contract/outcome";
 import type { DidStore, KeptDid } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import type { DataDb, Sealed } from "./data-db.ts";
@@ -353,6 +355,80 @@ export class NodeDidStore implements DidStore {
   }
 }
 
+const IDEMPOTENCY_SCHEMA = `
+  create table if not exists command_idempotency (
+    app             text not null,
+    command         text not null,
+    idempotency_key text not null,
+    request_hash    text not null,
+    outcome_json    text not null,
+    created_at      integer not null,
+    primary key (app, command, idempotency_key)
+  ) strict;
+`;
+
+function asInt(value: unknown): number {
+  if (typeof value === "bigint") return Number(value);
+  if (typeof value === "number") return Math.trunc(value);
+  return 0;
+}
+
+export class NodeIdempotencyStore implements IdempotencyStore {
+  private readonly driver: NodeAuxSqlDriver;
+  private readonly getStmt: SqlStatement;
+  private readonly insertStmt: SqlStatement;
+  private readonly onClosed: (() => void) | undefined;
+  private closed = false;
+
+  constructor(path: string, onClosed?: () => void) {
+    this.driver = new NodeAuxSqlDriver(path);
+    this.driver.exec(IDEMPOTENCY_SCHEMA);
+    this.getStmt = this.driver.prepare(
+      "select request_hash, outcome_json, created_at from command_idempotency where app = ? and command = ? and idempotency_key = ?",
+    );
+    this.insertStmt = this.driver.prepare(
+      `insert or ignore into command_idempotency (app, command, idempotency_key, request_hash, outcome_json, created_at)
+       values (?, ?, ?, ?, ?, ?)`,
+    );
+    this.onClosed = onClosed;
+  }
+
+  get(app: string, command: string, key: string): IdempotencyEntry | undefined {
+    const row = this.getStmt.get(app, command, key);
+    if (!row || typeof row.request_hash !== "string" || typeof row.outcome_json !== "string") return undefined;
+    return {
+      requestHash: row.request_hash,
+      outcome: deserializeActionOutcome(row.outcome_json),
+      createdAt: asInt(row.created_at),
+    };
+  }
+
+  set(record: IdempotencyRecord): void {
+    const outcomeJson = serializeActionOutcome(record.outcome);
+    this.driver.exec("begin immediate;");
+    try {
+      this.insertStmt.run(record.app, record.command, record.key, record.requestHash, outcomeJson, BigInt(Math.trunc(record.createdAt)));
+      this.driver.exec("commit;");
+    } catch (err) {
+      try {
+        this.driver.exec("rollback;");
+      } catch {}
+      throw err;
+    }
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.driver.close();
+    this.onClosed?.();
+  }
+}
+
+export function openNodeIdempotencyStore(path: string): NodeIdempotencyStore {
+  return new NodeIdempotencyStore(path);
+}
+
 export function openNodeRecordDb(path: string): NodeRecordDb {
   return new NodeRecordDb(path);
 }
@@ -393,6 +469,7 @@ export class NodeStorageService extends Service {
     dataDbs: new Map<string, NodeDataDb>(),
     fileDbs: new Map<string, NodeFileDb>(),
     didStores: new Map<string, NodeDidStore>(),
+    idempotencyStores: new Map<string, NodeIdempotencyStore>(),
     ownedKeyring: undefined as NodeKeyringKv | undefined,
     sharedKeyringHandle: undefined as KeyringKv | undefined,
     flushTimer: undefined as ReturnType<typeof setTimeout> | undefined,
@@ -428,6 +505,8 @@ export class NodeStorageService extends Service {
         this.m.fileDbs.clear();
         for (const store of [...this.m.didStores.values()]) store.close();
         this.m.didStores.clear();
+        for (const store of [...this.m.idempotencyStores.values()]) store.close();
+        this.m.idempotencyStores.clear();
         this.m.ownedKeyring?.close();
         this.m.ownedKeyring = undefined;
         this.m.sharedKeyringHandle = undefined;
@@ -498,6 +577,18 @@ export class NodeStorageService extends Service {
       if (this.m.didStores.get(name) === store) this.m.didStores.delete(name);
     });
     this.m.didStores.set(name, store);
+    return store;
+  }
+
+  idempotencyStore(name = "views.db"): NodeIdempotencyStore {
+    const existing = this.m.idempotencyStores.get(name);
+    if (existing) return existing;
+    const filename = name === "views.db" ? "views.db" : `views-${encodeSafeFileSegment(name)}.db`;
+    const path = join(this.dir, filename);
+    const store = new NodeIdempotencyStore(path, () => {
+      if (this.m.idempotencyStores.get(name) === store) this.m.idempotencyStores.delete(name);
+    });
+    this.m.idempotencyStores.set(name, store);
     return store;
   }
 
