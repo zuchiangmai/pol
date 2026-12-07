@@ -4298,7 +4298,10 @@
   "0eh20ad6prw": "正在連接 {name}…",
   "1svjz76akmn": "連接 WHOOP、Oura 或 Withings 後，同步的數據經服務器轉發，不會保存。在手機上連接時，登錄完會經本站的一個頁面回到 App。",
   "0ef1yuuthmm": "連接 WHOOP、Oura、Withings 或 Polar 後，同步的數據經服務器轉發，不會保存。在手機上連接時，登錄完會經本站的一個頁面回到 App。",
-  "1hwagnwri0l": "{name} 拒絕讀取你的數據，請確認你的 {name} 賬戶會員仍然有效，並已同意它的條款"
+  "1hwagnwri0l": "{name} 拒絕讀取你的數據，請確認你的 {name} 賬戶會員仍然有效，並已同意它的條款",
+  "130mh8zbu9p": "把 Confidential 設為 No，應用就不需要 Client Secret，然後填入它的 Client ID。",
+  "1aiti50ny9f": "數據直接從 {name} 傳到這臺設備。換設備或恢復備份後，要重新連接。",
+  "08vu9akmsty": "連接 WHOOP、Oura、Withings 或 Polar 後，同步的數據經服務器轉發，不會保存。Wahoo 的數據直接傳到這臺設備。在手機上連接時，登錄完會經本站的一個頁面回到 App。"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",

@@ -443,6 +443,7 @@ test("更多 lists every way in with how far each has come; 身份码 says how t
     "Oura",
     "Withings",
     "Polar",
+    "Wahoo",
     "Apple 健康",
     "检测室",
   ]);
@@ -450,7 +451,8 @@ test("更多 lists every way in with how far each has come; 身份码 says how t
   expect(rows[2]?.textContent).toContain("未连接");
   expect(rows[3]?.textContent).toContain("未连接");
   expect(rows[4]?.textContent).toContain("未连接");
-  expect(rows[5]?.textContent).toContain("未导入");
+  expect(rows[5]?.textContent).toContain("未连接");
+  expect(rows[6]?.textContent).toContain("未导入");
 
   const id = mount(<App deps={deps} sub="id" />);
   await settle(8);

@@ -21,6 +21,7 @@ export interface Provider {
   authUrl: string;
   scope: string;
   pkce?: boolean;
+  open?: boolean;
   firstDays: number;
   againDays: number;
   gapDays: number;
@@ -179,7 +180,7 @@ export function createLink(p: Provider, d: LinkDeps): Link {
           grant_type: "refresh_token",
           refresh_token: s.refresh as string,
           client_id: s.clientId,
-          client_secret: s.clientSecret,
+          ...(p.open ? (s.verifier ? { code_verifier: s.verifier } : {}) : { client_secret: s.clientSecret }),
         });
         Object.assign(s, { access: t.access, refresh: t.refresh ?? s.refresh, expires: t.expires });
         await keep(s);
@@ -271,7 +272,7 @@ export function createLink(p: Provider, d: LinkDeps): Link {
           grant_type: "authorization_code",
           code,
           client_id: s.clientId,
-          client_secret: s.clientSecret,
+          ...(p.open ? {} : { client_secret: s.clientSecret }),
           redirect_uri: d.redirect,
           ...(s.verifier ? { code_verifier: s.verifier } : {}),
         });
@@ -289,6 +290,7 @@ export function createLink(p: Provider, d: LinkDeps): Link {
         await save({
           clientId: s.clientId,
           clientSecret: s.clientSecret,
+          ...(p.open && s.verifier ? { verifier: s.verifier } : {}),
           access: t.access,
           ...(t.refresh ? { refresh: t.refresh } : {}),
           ...(t.expires !== undefined ? { expires: t.expires } : {}),

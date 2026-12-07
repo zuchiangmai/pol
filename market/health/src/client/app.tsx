@@ -220,7 +220,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   useEffect(() => {
     if (!ready || onWhoopPage || onCloudPage) return;
     let live = true;
-    for (const link of [deps.whoop, deps.oura, deps.withings, deps.polar])
+    for (const link of [deps.whoop, deps.oura, deps.withings, deps.polar, deps.wahoo])
       void link
         .sync()
         .then((r) => {

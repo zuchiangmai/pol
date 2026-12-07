@@ -27,6 +27,7 @@ import { browserRtc, relayOf, runLan } from "./lib/health/sync/browser.ts";
 import { createSessionHost } from "./lib/health/sync/host.ts";
 import { createLan, type Lan } from "./lib/health/sync/lan.ts";
 import { webName } from "./lib/health/sync/names.ts";
+import { WAHOO } from "./lib/health/wahoo/provider.ts";
 import { createWhoop, type Whoop } from "./lib/health/whoop/sync.ts";
 import { WITHINGS } from "./lib/health/withings/provider.ts";
 import { backendNet, v02Config } from "./lib/net.ts";
@@ -87,6 +88,8 @@ export interface Deps {
   withingsRedirect: string;
   polar: Link;
   polarRedirect: string;
+  wahoo: Link;
+  wahooRedirect: string;
   takeQuery(): URLSearchParams;
   leave(url: string): void;
   copy(text: string): Promise<boolean>;
@@ -197,6 +200,16 @@ export function createDeps(
     net: backend,
     importRows: (userId, rows) => db.rpc.importLink({ connector: "polar", userId, rows }),
     redirect: polarRedirect,
+    now: () => Date.now(),
+    tz: () => -new Date().getTimezoneOffset(),
+  });
+  const wahooRedirect = publicUrl("/health/wahoo");
+  const wahoo = createLink(WAHOO, {
+    scratch,
+    box,
+    net: { base: "", fetch: (input, init) => fetch(input, init) },
+    importRows: (userId, rows) => db.rpc.importLink({ connector: "wahoo", userId, rows }),
+    redirect: wahooRedirect,
     now: () => Date.now(),
     tz: () => -new Date().getTimezoneOffset(),
   });
@@ -380,6 +393,8 @@ export function createDeps(
     withingsRedirect,
     polar,
     polarRedirect,
+    wahoo,
+    wahooRedirect,
     profile,
     sync,
     lan,

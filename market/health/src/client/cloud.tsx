@@ -2,7 +2,7 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { Circle, HeartPulse, Weight } from "lucide-react";
+import { Bike, Circle, HeartPulse, Weight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "./deps.ts";
 import type { Link, LinkCode, LinkStatus, LinkSync } from "./lib/health/cloud/link.ts";
@@ -16,6 +16,7 @@ interface Cloud {
   redirect: string;
   portal: string;
   icon: React.ReactNode;
+  open?: boolean;
 }
 
 const fail = (name: string, code: LinkCode): string => {
@@ -76,6 +77,7 @@ export function CloudRow({
   const [open, setOpen] = useState(false);
   const [id, setId] = useState("");
   const [secret, setSecret] = useState("");
+  const ready = !!id.trim() && (cloud.open || !!secret.trim());
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ bad: boolean; text: string } | null>(null);
   const live = useRef(true);
@@ -105,7 +107,7 @@ export function CloudRow({
     [deps],
   );
   const connect = async () => {
-    if (!id.trim() || !secret.trim() || leaving.current) return;
+    if (!ready || leaving.current) return;
     leaving.current = true;
     try {
       deps.leave(await link.begin(id, secret));
@@ -183,7 +185,7 @@ export function CloudRow({
               </Button>
             </>
           ) : (
-            <Button variant="primary" disabled={!id.trim() || !secret.trim() || !dbReady} onClick={() => void connect()}>
+            <Button variant="primary" disabled={!ready || !dbReady} onClick={() => void connect()}>
               {t("Connect {name}", { name })}
             </Button>
           )
@@ -216,17 +218,24 @@ export function CloudRow({
                   </Button>
                 </div>
               </li>
-              <li>
-                <span>{t("Enter the app’s Client ID and Client Secret.")}</span>
-                <Input label="Client ID" value={id} onChange={(e) => setId(e.target.value)} autoComplete="off" />
-                <Input
-                  label="Client Secret"
-                  type="password"
-                  value={secret}
-                  onChange={(e) => setSecret(e.target.value)}
-                  autoComplete="off"
-                />
-              </li>
+              {cloud.open ? (
+                <li>
+                  <span>{t("Set Confidential to No, so the app needs no Client Secret, then enter its Client ID.")}</span>
+                  <Input label="Client ID" value={id} onChange={(e) => setId(e.target.value)} autoComplete="off" />
+                </li>
+              ) : (
+                <li>
+                  <span>{t("Enter the app’s Client ID and Client Secret.")}</span>
+                  <Input label="Client ID" value={id} onChange={(e) => setId(e.target.value)} autoComplete="off" />
+                  <Input
+                    label="Client Secret"
+                    type="password"
+                    value={secret}
+                    onChange={(e) => setSecret(e.target.value)}
+                    autoComplete="off"
+                  />
+                </li>
+              )}
             </ol>
           </>
         ) : null}
@@ -236,9 +245,11 @@ export function CloudRow({
           </p>
         ) : null}
         <p className="h-help">
-          {t("Data passes through this app’s server and isn’t stored. After you switch devices or restore a backup, connect again.", {
-            $key: true,
-          })}
+          {cloud.open
+            ? t("Data comes straight from {name} to this device. After you switch devices or restore a backup, connect again.", { name })
+            : t("Data passes through this app’s server and isn’t stored. After you switch devices or restore a backup, connect again.", {
+                $key: true,
+              })}
         </p>
       </Sheet>
     </>
@@ -322,5 +333,15 @@ export const polarCloud = (deps: Deps): Cloud => ({
   icon: <HeartPulse />,
 });
 
-export const cloudOf = (deps: Deps, sub: string): Cloud | null =>
-  sub === "oura" ? ouraCloud(deps) : sub === "withings" ? withingsCloud(deps) : sub === "polar" ? polarCloud(deps) : null;
+export const wahooCloud = (deps: Deps): Cloud => ({
+  name: "Wahoo",
+  link: deps.wahoo,
+  redirect: deps.wahooRedirect,
+  portal: "https://developers.wahooligan.com/applications",
+  icon: <Bike />,
+  open: true,
+});
+
+const CLOUDS: Record<string, (deps: Deps) => Cloud> = { oura: ouraCloud, withings: withingsCloud, polar: polarCloud, wahoo: wahooCloud };
+
+export const cloudOf = (deps: Deps, sub: string): Cloud | null => (Object.hasOwn(CLOUDS, sub) ? (CLOUDS[sub]?.(deps) ?? null) : null);

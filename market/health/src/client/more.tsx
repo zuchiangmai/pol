@@ -7,7 +7,7 @@ import { type ChangeEvent, type ReactNode, useEffect, useMemo, useRef, useState 
 import { AiRow } from "./ai-row.tsx";
 import { AppleRow } from "./apple-import.tsx";
 import { tallyOf } from "./backup-reminder.ts";
-import { CloudRow, ouraCloud, polarCloud, withingsCloud } from "./cloud.tsx";
+import { CloudRow, ouraCloud, polarCloud, wahooCloud, withingsCloud } from "./cloud.tsx";
 import { countOn } from "./count.ts";
 import type { Deps } from "./deps.ts";
 import { backupName, makeBackup, passwordProblem, restoreBackup } from "./export-flow.ts";
@@ -360,6 +360,7 @@ export function More({
   const oura = useMemo(() => ouraCloud(deps), [deps]);
   const withings = useMemo(() => withingsCloud(deps), [deps]);
   const polar = useMemo(() => polarCloud(deps), [deps]);
+  const wahoo = useMemo(() => wahooCloud(deps), [deps]);
   const [past, setPast] = useState(0);
   const [last, setLast] = useState<Record<string, number | null> | null>(null);
   useEffect(() => {
@@ -428,6 +429,9 @@ export function More({
         </li>
         <li>
           <CloudRow deps={deps} cloud={polar} changed={changed} stamp={stamp} dbReady={dbReady} />
+        </li>
+        <li>
+          <CloudRow deps={deps} cloud={wahoo} changed={changed} stamp={stamp} dbReady={dbReady} />
         </li>
         <li>
           <AppleRow deps={deps} changed={changed} dbReady={dbReady} last={last ? (last.apple_health ?? null) : undefined} />
