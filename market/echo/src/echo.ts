@@ -18,6 +18,7 @@ import {
   localReady as unitReady,
 } from "@pol/app-kit";
 import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
+import { echoCommands } from "./commands.ts";
 import {
   categoryBandOf,
   cityRipplesOf,
@@ -1130,9 +1131,7 @@ export function echoOf(ctx: Ctx): EchoModel {
     await Mentions.put(ctx.store, { key, to: polis, body });
   };
 
-  return {
-    sources: { echo, pref, recap },
-
+  const coreOps: Omit<EchoModel, "sources" | "commands"> = {
     async setPref(key, value) {
       await localReady;
       const next = { ...pref.getSnapshot(), [key]: value };
@@ -1613,5 +1612,35 @@ export function echoOf(ctx: Ctx): EchoModel {
       const st = await svcEcho.call("state", {});
       serviceCell.set(parseServiceState(st));
     },
+  };
+
+  const calendarReady = async (): Promise<void> => {
+    if (!sharedCalendar || sharedCalendar.getSnapshot().ready) return;
+    await new Promise<void>((resolve) => {
+      const off = sharedCalendar.subscribe(() => {
+        if (!sharedCalendar.getSnapshot().ready) return;
+        off();
+        resolve();
+      });
+    });
+  };
+
+  const commands = echoCommands({
+    refused: REFUSED,
+    async readEcho() {
+      await Promise.all([localReady, unitReady(slice), calendarReady()]);
+      return echo.getSnapshot();
+    },
+    async readPref() {
+      await localReady;
+      return pref.getSnapshot();
+    },
+    ...coreOps,
+  });
+
+  return {
+    sources: { echo, pref, recap },
+    commands,
+    ...coreOps,
   };
 }

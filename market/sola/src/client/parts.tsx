@@ -2,10 +2,10 @@ import { fmt } from "@pol/ui/helpers";
 import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useEffect, useState } from "react";
 import { KINDS, type SolaBind } from "../model.ts";
+import type { Group } from "../pull.ts";
 import { bindOf, Mark, picksOf, reviews, ruleOf, statusAt, statusOf, useRun } from "./common.tsx";
-import type { SolaFace, SolaProps } from "./face.ts";
 import { placeKey } from "./lib/ev.ts";
-import type { Group } from "./lib/sola.ts";
+import type { SolaFace, SolaProps } from "./page.tsx";
 import "./sola.css";
 import "./auto.css";
 

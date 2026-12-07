@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { LiveEvent, Thought } from "../model.ts";
 import { moderates, over } from "../phase.ts";
 import { Compose, Primer, useWhy } from "./compose.tsx";
-import type { LiveProps, RoomProps, T } from "./face.ts";
+import type { LiveProps, RoomProps, T } from "./page.tsx";
 import { markingOf, mineOf, Picking, quoteOf, runner, Slip, useWho } from "./parts.tsx";
 import type { Show } from "./store.ts";
 

@@ -4,7 +4,7 @@ import { PenLine } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { SAY_MAX, type Thought } from "../model.ts";
 import { moderates, stage } from "../phase.ts";
-import type { RoomProps } from "./face.ts";
+import type { RoomProps } from "./page.tsx";
 import { runner, Slip } from "./parts.tsx";
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));

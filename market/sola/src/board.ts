@@ -33,7 +33,11 @@ function boardFrom(data: SolaBoardSlice, city: City, now: number): SolaBoardRead
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-type BoardPart = Pick<SolaModel, "save" | "choose"> & { readonly board: Source<SolaBoard>; load(): Promise<void> };
+type BoardPart = Pick<SolaModel, "save" | "choose"> & {
+  readonly board: Source<SolaBoard>;
+  load(): Promise<void>;
+  readBoard(): Promise<SolaBoard>;
+};
 
 export function boardOf(ctx: Ctx): BoardPart {
   const initialCity = ctx.city.now();
@@ -61,6 +65,10 @@ export function boardOf(ctx: Ctx): BoardPart {
   return {
     board,
     load,
+    async readBoard() {
+      await localReady(slice);
+      return board.getSnapshot();
+    },
     async save(group, on) {
       if (!mine(ctx.city.source.getSnapshot())) throw new Error(NOT_IN_OFFICE);
       await Binds.put(ctx.store, { key: "bind", to: ctx.city.source.getSnapshot().did, body: { group: group.trim(), on } });

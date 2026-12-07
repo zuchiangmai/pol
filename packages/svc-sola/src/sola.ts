@@ -70,6 +70,31 @@ export const KINDS: readonly string[] = [
   "wellness",
 ];
 
+export interface SolaHostOut {
+  id: string;
+  name: string;
+  image: string;
+  url: string;
+  own?: boolean;
+}
+
+export interface SolaGroupOut {
+  id: string;
+  name: string;
+  nickname: string;
+  image: string;
+  publish: "everyone" | "member" | "manager";
+  approval: boolean;
+  count?: number;
+  timezone: string;
+  venues: { id: string; name: string }[];
+  tags: string[];
+}
+
+export interface SolaMemberGroupOut extends SolaGroupOut {
+  role: string;
+}
+
 export interface SolaEvent {
   id: string;
   title: string;
@@ -80,7 +105,16 @@ export interface SolaEvent {
   place: string;
   venueId?: string;
   url: string;
+  external?: string;
+  host?: string;
+  groupId?: string;
+  groupName?: string;
+  groupNickname?: string;
+  series?: string;
   image: string;
+  plan?: number;
+  hosts?: SolaHostOut[];
+  full?: boolean;
   status?: string;
 }
 
@@ -98,14 +132,94 @@ export interface SolaApi {
   update(token: string, id: string, event: Record<string, unknown>): Promise<{ id: string; status: string }>;
   cancel(token: string, id: string): Promise<void>;
   place?(token: string, name: string): Promise<string>;
-  list(query: { group: string; from?: number; to?: number }): Promise<SolaEvent[]>;
+  list(query: { group: string; from?: number; to?: number; tags?: readonly string[] }): Promise<SolaEvent[]>;
+  event?(id: string): Promise<{ event?: SolaEvent; gone?: boolean }>;
+  group?(id: string): Promise<SolaGroupOut | undefined>;
+  searchGroups?(query: string): Promise<SolaGroupOut[]>;
+  accountGroups?(account: { id?: string; name?: string }): Promise<SolaMemberGroupOut[]>;
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
 const data = (j: unknown) => asObject(j)?.data ?? j;
+const listOf = (j: unknown): unknown[] => {
+  const o = asObject(j);
+  return Array.isArray(o?.data) ? o.data : Array.isArray(j) ? j : [];
+};
+const HTTPS_URL = /^https:\/\/[^\s]{1,500}$/;
+const httpsUrl = (v: unknown): string => (typeof v === "string" && HTTPS_URL.test(v) ? v : "");
+const solaImage = (v: unknown): string => (typeof v === "string" && v.length <= 500 && IMAGE.test(v) ? v : "");
 
 function iso(ms: number): string {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+function cleanHosts(list: readonly SolaHostOut[], fallback = ""): SolaHostOut[] {
+  const out: SolaHostOut[] = [];
+  const seen = new Set<string>();
+  const fb = fallback.slice(0, 120).trim();
+  for (const x of list) {
+    const id = GROUP.test(x.id) ? x.id : "";
+    const name = (x.name.slice(0, 120).trim() || (id ? fb : "")).slice(0, 120).trim();
+    const k = id ? `i:${id}` : `n:${name}`;
+    if ((!name && !id) || seen.has(k)) continue;
+    seen.add(k);
+    out.push({ id, name, image: httpsUrl(x.image), url: httpsUrl(x.url), ...(x.own === true && id ? { own: true } : {}) });
+    if (out.length === 8) break;
+  }
+  return out;
+}
+
+function hostsOf(e: Record<string, unknown>, web: string, fallback = ""): SolaHostOut[] {
+  const roles = (Array.isArray(e.event_roles) ? e.event_roles : [])
+    .map(asObject)
+    .filter((r): r is Record<string, unknown> => r !== undefined);
+  const acct = (v: unknown): string => {
+    const s = str(v);
+    return GROUP.test(s) ? s : "";
+  };
+  const profileUrl = (id: string): string => `${web.replace(/\/$/, "")}/profile/${encodeURIComponent(id)}`;
+  const named =
+    roles.find((r) => r.role === "custom_host" && str(r.display_name)) ?? roles.find((r) => r.role === "group_host" && str(r.display_name));
+  const o = asObject(e.owner);
+  const oid = o ? acct(o.id) : "";
+  const out: SolaHostOut[] = [];
+  if (named) out.push({ id: "", name: str(named.display_name), image: solaImage(named.image_url), url: "" });
+  else if (o) {
+    const name = str(o.nickname) || str(o.name);
+    if (name || oid)
+      out.push({ id: oid, name: name || fallback, image: solaImage(o.image_url), url: oid ? profileUrl(oid) : "", own: true });
+  }
+  for (const r of roles) {
+    const id = r.role === "co_host" && r.item_type === "User" ? acct(r.item_id) : "";
+    const name = str(r.display_name);
+    if (id && (name || fallback)) out.push({ id, name: name || fallback, image: solaImage(r.image_url), url: profileUrl(id) });
+  }
+  return cleanHosts(out, fallback);
+}
+
+function groupOf(g: Record<string, unknown>): SolaGroupOut {
+  const can = g.can_publish_event;
+  const publish: "everyone" | "member" | "manager" =
+    can === "everyone" || can === "member" || can === "manager" ? can : can ? "member" : "everyone";
+  return {
+    id: str(g.id),
+    name: str(g.name),
+    nickname: str(g.nickname || g.name),
+    image: solaImage(g.image_url),
+    publish,
+    approval: g.require_event_approval === true,
+    ...(typeof g.events_count === "number" && Number.isSafeInteger(g.events_count) ? { count: g.events_count } : {}),
+    timezone: typeof g.timezone === "string" ? g.timezone : "",
+    venues: Array.isArray(g.venues)
+      ? g.venues
+          .map(asObject)
+          .filter((v): v is Record<string, unknown> => v !== undefined && Boolean(v.id) && !v.archived)
+          .map((v) => ({ id: str(v.id), name: str(v.title || v.name) }))
+      : [],
+    tags: Array.isArray(g.event_tag_list)
+      ? g.event_tag_list.filter((x): x is string => typeof x === "string" && x.length <= 60).slice(0, 40)
+      : [],
+  };
 }
 
 export function eventOf(v: unknown, web: string): SolaEvent | undefined {
@@ -118,6 +232,25 @@ export function eventOf(v: unknown, web: string): SolaEvent | undefined {
   const venue = asObject(e.venue);
   const place = asObject(e.place);
   const venueId = str(venue?.id);
+  const roles = (Array.isArray(e.event_roles) ? e.event_roles : [])
+    .map(asObject)
+    .filter((r): r is Record<string, unknown> => r !== undefined);
+  const owner = asObject(e.owner);
+  const g = asObject(e.group);
+  const groupId = str(g?.id);
+  const groupName = str(g?.name);
+  const groupNickname = str(g?.nickname || g?.name);
+  const host =
+    str(roles.find((r) => r.role === "custom_host" && str(r.display_name))?.display_name) ||
+    str(roles.find((r) => r.role === "group_host" && str(r.display_name))?.display_name) ||
+    str(owner?.nickname) ||
+    str(owner?.name) ||
+    groupNickname;
+  const max = e.max_participant;
+  const external = typeof e.external_url === "string" ? e.external_url : "";
+  const series = e.recurring_id ? str(e.recurring_id) : "";
+  const hosts = hostsOf(e, web, groupNickname);
+  const full = Array.isArray(e.event_roles);
   return {
     id,
     title: str(e.title).slice(0, 120),
@@ -127,8 +260,17 @@ export function eventOf(v: unknown, web: string): SolaEvent | undefined {
     tz: str(e.timezone) || "UTC",
     place: (str(venue?.title) || str(venue?.name) || str(place?.name) || str(e.location)).slice(0, 200),
     ...(venueId ? { venueId } : {}),
-    url: `${web.replace(/\/$/, "")}/event/detail/${id}`,
+    url: `${web.replace(/\/$/, "")}/event/detail/${encodeURIComponent(id)}`,
+    ...(external ? { external } : {}),
+    ...(host ? { host: host.slice(0, 120) } : {}),
+    ...(groupId ? { groupId } : {}),
+    ...(groupName ? { groupName } : {}),
+    ...(groupNickname ? { groupNickname } : {}),
+    ...(series ? { series } : {}),
     image: str(e.image_url),
+    ...(typeof max === "number" && Number.isSafeInteger(max) && max >= 1 ? { plan: max } : {}),
+    ...(hosts.length > 0 ? { hosts } : {}),
+    ...(full ? { full: true } : {}),
     ...(e.status ? { status: str(e.status) } : {}),
   };
 }
@@ -244,6 +386,70 @@ export function solaApi(base: string, web: string, timeoutMs: Live<number>, fetc
     listRaw,
     async get(id) {
       return data(await call("GET", `/events/${encodeURIComponent(id)}?include_participants=false`));
+    },
+    async event(id) {
+      try {
+        const raw = data(await call("GET", `/events/${encodeURIComponent(id)}?include_participants=false`));
+        const ev = eventOf(raw, web);
+        return ev ? { event: ev } : {};
+      } catch (err) {
+        if (err instanceof ProviderError && err.status === 404) return { gone: true };
+        throw err;
+      }
+    },
+    async group(idOrName) {
+      try {
+        const g = asObject(data(await call("GET", `/groups/${encodeURIComponent(idOrName)}`)));
+        return g ? groupOf(g) : undefined;
+      } catch (err) {
+        if (err instanceof ProviderError && err.status === 404) return undefined;
+        throw err;
+      }
+    },
+    async searchGroups(query) {
+      const j = asObject(await call("GET", `/search?keyword=${encodeURIComponent(query)}`));
+      const dataGroups = asObject(j?.data)?.groups;
+      const raw: readonly unknown[] = Array.isArray(j?.groups) ? j.groups : Array.isArray(dataGroups) ? dataGroups : [];
+      const gs = raw
+        .map(asObject)
+        .filter((g): g is Record<string, unknown> => g !== undefined && Boolean(g.id))
+        .map(groupOf);
+      if (gs.length > 0 || !GROUP.test(query)) return gs;
+      try {
+        const g = asObject(data(await call("GET", `/groups/${encodeURIComponent(query.toLowerCase())}`)));
+        return g?.id ? [groupOf(g)] : [];
+      } catch {
+        return [];
+      }
+    },
+    async accountGroups(account) {
+      const roles = ["owner", "manager", "member"] as const;
+      const rank = (r: string): number => {
+        const i = (roles as readonly string[]).indexOf(r);
+        return i < 0 ? roles.length : i;
+      };
+      for (const key of [account.id, account.name]) {
+        if (typeof key !== "string" || !GROUP.test(key)) continue;
+        let j: unknown;
+        try {
+          j = await call("GET", `/users/${encodeURIComponent(key)}/groups`);
+        } catch (err) {
+          if (err instanceof ProviderError && err.status === 404) continue;
+          throw err;
+        }
+        const now = Date.now();
+        const best = new Map<string, SolaMemberGroupOut & { i: number }>();
+        listOf(j).forEach((raw, i) => {
+          const m = asObject(raw);
+          const g0 = asObject(m?.group);
+          if (!m || !g0?.id || m.active === false || (typeof m.expires_at === "string" && Date.parse(m.expires_at) <= now)) return;
+          const g = { ...groupOf(g0), role: typeof m.role === "string" ? m.role : "member", i };
+          const had = best.get(g.id);
+          if (!had || rank(g.role) < rank(had.role)) best.set(g.id, had ? { ...g, i: had.i } : g);
+        });
+        return [...best.values()].sort((a, b) => rank(a.role) - rank(b.role) || a.i - b.i).map(({ i: _i, ...g }) => g);
+      }
+      return [];
     },
   };
 }
@@ -470,8 +676,57 @@ export function solaProvider(opts: SolaOptions): Provider & { readonly renewIfDu
         const to = input.to === undefined ? undefined : Number(input.to);
         if ((from === undefined) !== (to === undefined) || (from !== undefined && to !== undefined && to < from))
           throw new SvcFailure("bad", "give from and to together, from first");
-        const events = await api.list({ group, ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) });
-        return { events: events.map((e) => ({ ...e })) };
+        const tags = Array.isArray(input.tags)
+          ? input.tags.filter((x): x is string => typeof x === "string" && x.length <= 60).slice(0, 8)
+          : undefined;
+        const events = await api.list({
+          group,
+          ...(from === undefined ? {} : { from }),
+          ...(to === undefined ? {} : { to }),
+          ...(tags && tags.length > 0 ? { tags } : {}),
+        });
+        return {
+          events: events.map((e) => ({
+            ...e,
+            ...(e.hosts ? { hosts: e.hosts.map((h) => ({ ...h })) } : {}),
+          })),
+        };
+      },
+      async event(input) {
+        if (!GROUP.test(input.id)) throw new SvcFailure("bad", "not an event id");
+        if (!api.event) throw new SvcFailure("busy", "Social Layer event lookup is unavailable");
+        const got = await api.event(input.id);
+        return {
+          ...(got.event
+            ? {
+                event: {
+                  ...got.event,
+                  ...(got.event.hosts ? { hosts: got.event.hosts.map((h) => ({ ...h })) } : {}),
+                },
+              }
+            : {}),
+          ...(got.gone === true ? { gone: true } : {}),
+        };
+      },
+      async group(input) {
+        if (!GROUP.test(input.id)) throw new SvcFailure("bad", "not a group id");
+        if (!api.group) throw new SvcFailure("busy", "Social Layer group lookup is unavailable");
+        const g = await api.group(input.id);
+        return g ? { group: { ...g, venues: g.venues.map((v) => ({ ...v })), tags: [...g.tags] } } : {};
+      },
+      async "search-groups"(input) {
+        const query = input.query.trim();
+        if (!query || query.length > 120) throw new SvcFailure("bad", "enter a search query");
+        if (!api.searchGroups) throw new SvcFailure("busy", "Social Layer group search is unavailable");
+        const groups = await api.searchGroups(query);
+        return { groups: groups.map((g) => ({ ...g, venues: g.venues.map((v) => ({ ...v })), tags: [...g.tags] })) };
+      },
+      async "user-groups"(input) {
+        if (!api.accountGroups) throw new SvcFailure("busy", "Social Layer account group lookup is unavailable");
+        const id = typeof input.id === "string" ? input.id.trim() : "";
+        const name = typeof input.name === "string" ? input.name.trim() : "";
+        const groups = await api.accountGroups({ ...(id ? { id } : {}), ...(name ? { name } : {}) });
+        return { groups: groups.map((g) => ({ ...g, venues: g.venues.map((v) => ({ ...v })), tags: [...g.tags] })) };
       },
     },
     (asker) => is(asker, readLive(config.who)) || is(asker, "coordinator"),
@@ -483,6 +738,10 @@ export function solaProvider(opts: SolaOptions): Provider & { readonly renewIfDu
       push: ward(is, ["coordinator", "curator"]),
       cancel: ward(is, ["coordinator", "curator"]),
       pull: ward(is, [config.who, "coordinator"]),
+      event: ward(is, [config.who, "coordinator"]),
+      group: ward(is, [config.who, "coordinator"]),
+      "search-groups": ward(is, [config.who, "coordinator"]),
+      "user-groups": ward(is, [config.who, "coordinator"]),
     },
   );
   return {

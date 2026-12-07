@@ -1,13 +1,12 @@
-import { cell } from "@pol/app-kit";
+import { type ActionOutcome, cell } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import type { NameService } from "@pol/names";
-import { withSaid } from "@pol/ui/helpers";
+import { bindCommands } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { SolaRemote } from "../model.ts";
+import type { Group, MemberGroup, Peeked } from "../pull.ts";
 import { EmbassyChannels } from "./embassy.tsx";
-import type { Names, SolaFace } from "./face.ts";
-import { event, reader } from "./lib/remote.ts";
-import { SolaPage } from "./page.tsx";
+import { type Names, type SolaFace, SolaPage } from "./page.tsx";
 import { NewLine, PlaceVenue, ReviewRows, RowTag, TodayRows } from "./parts.tsx";
 import { EventOut, EventPromote } from "./promote.tsx";
 import { Section } from "./section.tsx";
@@ -16,34 +15,112 @@ import { solaStore } from "./store.ts";
 export const inject = ["slots", "model.sola"];
 
 const TICK = 30_000;
+const KEEP = 5 * 60_000;
+
+async function unwrap<T>(pending: Promise<ActionOutcome<T>>): Promise<T> {
+  const res = await pending;
+  if (res.ok) return res.data;
+  throw new Error(res.error.messageKey);
+}
+
+function toRemoteArg(x: SolaRemote) {
+  return {
+    id: x.id,
+    title: x.title,
+    about: x.about,
+    start: x.start,
+    ...(x.end !== null ? { end: x.end } : {}),
+    tz: x.tz,
+    place: x.place,
+    ...(x.venueId !== undefined ? { venueId: x.venueId } : {}),
+    url: x.url,
+    external: x.external,
+    host: x.host,
+    groupId: x.group.id,
+    groupName: x.group.name,
+    groupNickname: x.group.nickname,
+    series: x.series,
+    cancelled: x.cancelled,
+    image: x.image,
+    ...(x.plan !== null ? { plan: x.plan } : {}),
+    hosts: x.hosts,
+    full: x.full,
+  };
+}
+
+function fromRemoteOut(x: {
+  readonly id: string;
+  readonly title: string;
+  readonly about: string;
+  readonly start: number;
+  readonly end?: number;
+  readonly tz: string;
+  readonly place: string;
+  readonly venueId?: string;
+  readonly url: string;
+  readonly external: string;
+  readonly host: string;
+  readonly groupId: string;
+  readonly groupName: string;
+  readonly groupNickname: string;
+  readonly series: string;
+  readonly cancelled: boolean;
+  readonly image: string;
+  readonly plan?: number;
+  readonly hosts: SolaRemote["hosts"];
+  readonly full: boolean;
+}): SolaRemote {
+  return {
+    id: x.id,
+    title: x.title,
+    about: x.about,
+    start: x.start,
+    end: x.end ?? null,
+    tz: x.tz,
+    place: x.place,
+    ...(x.venueId !== undefined ? { venueId: x.venueId } : {}),
+    url: x.url,
+    external: x.external,
+    host: x.host,
+    group: { id: x.groupId, name: x.groupName, nickname: x.groupNickname },
+    series: x.series,
+    cancelled: x.cancelled,
+    image: x.image,
+    plan: x.plan ?? null,
+    hosts: x.hosts,
+    full: x.full,
+  };
+}
+
+function fromGroupOut(g: {
+  readonly id: string;
+  readonly name: string;
+  readonly nickname: string;
+  readonly image: string;
+  readonly publish: Group["publish"];
+  readonly approval: boolean;
+  readonly count?: number;
+  readonly timezone: string;
+  readonly venues: readonly { readonly id: string; readonly name: string }[];
+  readonly tags: readonly string[];
+}): Group {
+  return {
+    id: g.id,
+    name: g.name,
+    nickname: g.nickname,
+    image: g.image,
+    publish: g.publish,
+    approval: g.approval,
+    count: g.count ?? null,
+    timezone: g.timezone,
+    venues: g.venues,
+    tags: g.tags,
+  };
+}
 
 export function apply(ctx: Context): void {
   const model = ctx["model.sola"];
-  const acts = withSaid(
-    {
-      save: model.save,
-      choose: model.choose,
-      setRule: model.setRule,
-      pick: model.pick,
-      bindGroup: model.bindGroup,
-      unbindGroup: model.unbindGroup,
-      follow: model.follow,
-      unfollow: model.unfollow,
-      skip: model.skip,
-      take: model.take,
-      follow2: model.follow2,
-      autoOn: model.autoOn,
-      autoOff: model.autoOff,
-      linkAccount: model.linkAccount,
-      unlinkAccount: model.unlinkAccount,
-      connectWallet: model.connectWallet,
-      requestCode: model.requestCode,
-      login: model.login,
-      logout: model.logout,
-      retry: model.retry,
-    },
-    "sola",
-  );
+  const cmds = bindCommands(model.commands, "sola");
 
   const now = cell(Date.now());
   ctx.effect(() => {
@@ -56,25 +133,190 @@ export function apply(ctx: Context): void {
   const names = cell<Names>(namesNow());
   ctx.on("names/changed", () => names.set(namesNow()));
 
-  const read = reader();
+  const groups = new Map<string, Promise<Group | null>>();
+  const peeked = new Map<string, { readonly at: number; readonly p: Promise<Peeked | null> }>();
+  const months = new Map<string, { readonly at: number; readonly p: Promise<readonly SolaRemote[]> }>();
+
+  const readGroup = (id: string): Promise<Group | null> => {
+    const had = groups.get(id);
+    if (had) return had;
+    const asked = unwrap(cmds.group({ id }))
+      .then((out) => {
+        if (!out.group) {
+          groups.delete(id);
+          return null;
+        }
+        return fromGroupOut(out.group);
+      })
+      .catch(() => {
+        groups.delete(id);
+        return null;
+      });
+    groups.set(id, asked);
+    return asked;
+  };
+
+  const readBetween = async (gid: string, from: string, to: string, tags: readonly string[]): Promise<readonly SolaRemote[]> => {
+    const fromMs = Date.parse(`${from}T00:00:00Z`);
+    const toMs = Date.parse(`${to}T23:59:59Z`);
+    const out = await unwrap(
+      cmds.remoteEvents({
+        group: gid,
+        ...(Number.isFinite(fromMs) && Number.isFinite(toMs) ? { from: fromMs, to: toMs } : {}),
+        ...(tags.length > 0 ? { tags: [...tags] } : {}),
+      }),
+    );
+    return out.events.map(fromRemoteOut);
+  };
 
   const origin = globalThis.location?.origin ?? "";
   const face: SolaFace = {
     hooks: { layer: model.sources.layer, board: model.sources.board, now, names },
-    ...acts,
-    async take(c, list) {
-      const full: SolaRemote[] = [];
-      for (const x of list) {
-        let y = x;
-        try {
-          const got = await event(x.id);
-          if (got && !("gone" in got)) y = { ...x, ...got, group: got.group?.id ? got.group : x.group };
-        } catch {}
-        full.push(y);
-      }
-      return acts.take(c, full);
+    save: async (group, on) => {
+      await unwrap(cmds.saveBoard({ group, on }));
     },
-    ...read,
+    choose: async (id, send) => {
+      await unwrap(cmds.choose({ event: id, send }));
+    },
+    setRule: async (_c, patch) => {
+      await unwrap(cmds.setRule(patch));
+    },
+    pick: async (e, on, extra) => {
+      await unwrap(cmds.pick({ event: e.id, send: on, ...(extra ?? {}) }));
+      return true;
+    },
+    bindGroup: async (_c, group, account, via) => {
+      await unwrap(
+        cmds.bind({
+          group: group.id,
+          name: group.name,
+          nickname: group.nickname,
+          on: true,
+          ...(account ? { accountId: account.id, accountName: account.name } : {}),
+          ...(via ? { via } : {}),
+        }),
+      );
+    },
+    unbindGroup: async () => {
+      await unwrap(cmds.bind({ on: false }));
+    },
+    follow: async (_c, group, on) => {
+      await unwrap(cmds.follow({ group: group.id, name: group.name, nickname: group.nickname, on }));
+    },
+    unfollow: async (_c, f) => {
+      await unwrap(cmds.follow({ group: f.group.id, name: f.group.name, nickname: f.group.nickname, on: false }));
+    },
+    skip: async (_c, ids) => {
+      await unwrap(cmds.skip({ ids }));
+    },
+    take: async (_c, list) => {
+      await unwrap(cmds.take({ events: list.map(toRemoteArg), enrich: true }));
+      return true;
+    },
+    follow2: async (_c, fixes) => {
+      await unwrap(
+        cmds.syncDrift({
+          fixes: fixes.map(([e, d]) => ({
+            event: e.id,
+            ...(d.title !== undefined ? { title: d.title } : {}),
+            ...(d.start !== undefined ? { start: d.start } : {}),
+            ...(d.end === null ? { clearEnd: true } : d.end !== undefined ? { end: d.end } : {}),
+            ...(d.place !== undefined ? { place: d.place } : {}),
+            ...(d.tz !== undefined ? { tz: d.tz } : {}),
+            ...(d.plan === null ? { clearPlan: true } : d.plan !== undefined ? { plan: d.plan } : {}),
+            ...(d.image !== undefined ? { image: d.image } : {}),
+            ...(d.srcHosts !== undefined ? { srcHosts: d.srcHosts } : {}),
+            ...(d.cancelled === true ? { cancelled: true } : {}),
+            ...(d.restore === true ? { restore: true } : {}),
+          })),
+        }),
+      );
+    },
+    autoOn: async (_c, f, settings) => {
+      await unwrap(
+        cmds.setAuto({
+          group: f.group.id,
+          name: f.group.name,
+          nickname: f.group.nickname,
+          on: true,
+          since: settings.since,
+          tags: settings.tags,
+          weekly: settings.weekly,
+        }),
+      );
+    },
+    autoOff: async (_c, f) => {
+      await unwrap(cmds.setAuto({ group: f.group.id, name: f.group.name, nickname: f.group.nickname, on: false }));
+    },
+    linkAccount: async (_c, a, who) => {
+      await unwrap(cmds.linkAccount({ accountId: a.id, who }));
+    },
+    unlinkAccount: async (_c, a) => {
+      await unwrap(cmds.linkAccount({ accountId: a.id, unlink: true }));
+    },
+    connectWallet: async () => {
+      const out = await unwrap(cmds.connectWallet({}));
+      return { account: out.account ?? null };
+    },
+    requestCode: async (_c, email) => {
+      await unwrap(cmds.requestCode({ email }));
+    },
+    login: async (_c, email, code) => {
+      const out = await unwrap(cmds.login({ email, code }));
+      return { account: out.account ?? null };
+    },
+    logout: async () => {
+      await unwrap(cmds.logout({}));
+    },
+    retry: async (e, noVenue) => {
+      await unwrap(cmds.retry({ event: e.id, ...(noVenue !== undefined ? { noVenue } : {}) }));
+    },
+    group: readGroup,
+    searchGroups: async (q) => {
+      const out = await unwrap(cmds.searchGroups({ query: q }));
+      return out.groups.map(fromGroupOut);
+    },
+    accountGroups: async (account): Promise<readonly MemberGroup[]> => {
+      if (!account) return [];
+      const out = await unwrap(
+        cmds.accountGroups({
+          ...(account.id ? { id: account.id } : {}),
+          ...(account.name ? { name: account.name } : {}),
+        }),
+      );
+      return out.groups.map((g) => ({ ...fromGroupOut(g), role: g.role }));
+    },
+    upcoming: async (gid, tags) => {
+      const out = await unwrap(cmds.remoteEvents({ group: gid, ...(tags.length > 0 ? { tags: [...tags] } : {}) }));
+      return out.events.map(fromRemoteOut);
+    },
+    between: readBetween,
+    month(gid, from, to, tags) {
+      const k = `${gid}|${from}|${to}|${tags.join(",")}`;
+      const hit = months.get(k);
+      if (hit && Date.now() - hit.at < KEEP) return hit.p;
+      const p = readBetween(gid, from, to, tags);
+      p.catch(() => {
+        if (months.get(k)?.p === p) months.delete(k);
+      });
+      months.set(k, { at: Date.now(), p });
+      return p;
+    },
+    peek(id) {
+      const hit = peeked.get(id);
+      if (hit && Date.now() - hit.at < KEEP) return hit.p;
+      const p = unwrap(cmds.peek({ id })).then((out): Peeked | null => {
+        if (out.gone) return { id, gone: true };
+        return out.event ? fromRemoteOut(out.event) : null;
+      });
+      p.catch(() => {});
+      peeked.set(id, { at: Date.now(), p });
+      return p;
+    },
+    tagsOf: async (gid) => {
+      const g = await readGroup(gid);
+      return g?.tags ? [...g.tags] : [];
+    },
     origin,
     host: globalThis.location?.host ?? "",
     ours: (url) => {

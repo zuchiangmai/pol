@@ -13,6 +13,7 @@ import {
   reviewersOf,
 } from "@pol/app-kit";
 import { encode, signBytes } from "@pol/zu";
+import { liveCommands } from "./commands.ts";
 import type { Live, LiveCity, LiveEvent, LiveModel, Room, RoomReport, RoomView, Thought, ViewDoc } from "./model.ts";
 import { SAY_MAX } from "./model.ts";
 import { PassBox } from "./pass.ts";
@@ -804,8 +805,7 @@ export function liveOf(ctx: Ctx): LiveModel {
     }
   };
 
-  return {
-    sources: { live },
+  const coreOps: Omit<LiveModel, "sources" | "commands"> = {
     async say(id, text, options) {
       const tx = text.trim().slice(0, SAY_MAX);
       if (tx === "") return;
@@ -962,5 +962,33 @@ export function liveOf(ctx: Ctx): LiveModel {
       const due = moderates(e, me()) && stepOf(viewOf(e), outOf(thoughtsOfEvent(e)), now, e.end, finished(e, now)) !== "";
       if (step || due) await ask(id, step === "post" || due);
     },
+  };
+
+  const commands = liveCommands({
+    refused: REFUSED,
+    async readLive() {
+      await localReady(slice);
+      return live.getSnapshot();
+    },
+    async exportPack(eventId) {
+      const e = await eventAt(eventId);
+      if (!e) return undefined;
+      return buildLivePack(e, thoughtsOfEvent(e), viewOf(e), ctx.clock.now());
+    },
+    say: coreOps.say,
+    like: coreOps.like,
+    hide: coreOps.hide,
+    restore: coreOps.restore,
+    mark: coreOps.mark,
+    unmark: coreOps.unmark,
+    seal: coreOps.seal,
+    draftAbout: coreOps.draftAbout,
+    ask: coreOps.ask,
+  });
+
+  return {
+    sources: { live },
+    commands,
+    ...coreOps,
   };
 }

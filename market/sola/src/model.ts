@@ -1,4 +1,6 @@
 import type { Source } from "@pol/app-kit";
+import type { SolaCommands } from "./commands.ts";
+import type { Group, MemberGroup, Peeked } from "./pull.ts";
 
 declare module "cordis" {
   interface Context {
@@ -277,6 +279,7 @@ export interface SolaModel {
     readonly layer: Source<SolaLayer>;
     readonly board: Source<SolaBoard>;
   };
+  readonly commands: SolaCommands;
 
   save(group: string, on: boolean): Promise<void>;
   choose(id: string, send: boolean): Promise<void>;
@@ -288,7 +291,7 @@ export interface SolaModel {
   follow(c: SolaCity, group: SolaGroupRef, on: boolean): Promise<void>;
   unfollow(c: SolaCity, f: SolaFollow): Promise<void>;
   skip(c: SolaCity, ids: readonly string[]): Promise<void>;
-  take(c: SolaCity, list: readonly SolaRemote[]): Promise<boolean>;
+  take(c: SolaCity, list: readonly SolaRemote[], enrich?: boolean): Promise<boolean>;
   follow2(c: SolaCity, fixes: readonly (readonly [SolaEvent, SolaDrift])[]): Promise<void>;
   autoOn(c: SolaCity, f: SolaFollow, settings: SolaAutoSettings): Promise<void>;
   autoOff(c: SolaCity, f: SolaFollow): Promise<void>;
@@ -300,6 +303,15 @@ export interface SolaModel {
   login(c: SolaCity, email: string, code: string): Promise<{ readonly account: SolaAccount | null }>;
   logout(c: SolaCity): Promise<void>;
   retry(e: SolaEvent, novenue?: boolean): Promise<void>;
-  pull(c: SolaCity, group: string, between?: { readonly from: number; readonly to: number }): Promise<readonly SolaRemote[]>;
+  pull(
+    c: SolaCity,
+    group: string,
+    between?: { readonly from: number; readonly to: number },
+    tags?: readonly string[],
+  ): Promise<readonly SolaRemote[]>;
+  peek(c: SolaCity, id: string): Promise<Peeked | null>;
+  group(c: SolaCity, id: string): Promise<Group | null>;
+  searchGroups(c: SolaCity, query: string): Promise<readonly Group[]>;
+  accountGroups(c: SolaCity, account: { readonly id?: string; readonly name?: string } | null): Promise<readonly MemberGroup[]>;
   refresh(): Promise<void>;
 }

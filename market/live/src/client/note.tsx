@@ -4,8 +4,8 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import { Link2, MessageSquareReply } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Thought } from "../model.ts";
-import type { LiveProps, T } from "./face.ts";
 import { slotClass } from "./lib/seats.ts";
+import type { LiveProps, T } from "./page.tsx";
 import { Like, More, mineOf, Quote, Tags, useWho } from "./parts.tsx";
 
 export interface Lean {
