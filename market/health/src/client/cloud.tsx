@@ -19,7 +19,11 @@ interface Cloud {
   open?: boolean;
 }
 
-const fail = (name: string, code: LinkCode): string => {
+const fail = (name: string, code: LinkCode, open?: boolean): string => {
+  if (open && code === "client")
+    return t("{name} didn’t accept the Client ID. Check the ID, and that Confidential is set to No.", { name });
+  if (open && code === "forbidden")
+    return t("{name} refused access to your data. Check that the app has the user_read and workouts_read permissions.", { name });
   switch (code) {
     case "network":
       return t("Couldn’t connect. Try again later.");
@@ -51,9 +55,9 @@ export const cloudAbandoned = (name: string, q: URLSearchParams): { bad: boolean
       ? { bad: true, text: fail(name, "state") }
       : null;
 
-const synced = (name: string, r: LinkSync): { bad: boolean; text: string } | null =>
+const synced = (name: string, r: LinkSync, open?: boolean): { bad: boolean; text: string } | null =>
   !r.ok
-    ? { bad: true, text: fail(name, r.code) }
+    ? { bad: true, text: fail(name, r.code, open) }
     : "skipped" in r
       ? null
       : { bad: false, text: t("Synced {n, number} {n, plural, one {record} other {records}} from {name}", { n: r.written, name }) };
@@ -122,7 +126,7 @@ export function CloudRow({
     try {
       const r = await link.sync({ force: true });
       if (!live.current) return;
-      setMsg(synced(name, r));
+      setMsg(synced(name, r, cloud.open));
       if (r.ok && "written" in r && r.written) changed();
     } catch {
       if (live.current) setMsg({ bad: true, text: fail(name, "server") });
@@ -220,7 +224,11 @@ export function CloudRow({
               </li>
               {cloud.open ? (
                 <li>
-                  <span>{t("Set Confidential to No, so the app needs no Client Secret, then enter its Client ID.")}</span>
+                  <span>
+                    {t(
+                      "Set Confidential to No, so the app needs no Client Secret, and turn on the user_read, workouts_read and offline_data permissions. Then enter its Client ID.",
+                    )}
+                  </span>
                   <Input label="Client ID" value={id} onChange={(e) => setId(e.target.value)} autoComplete="off" />
                 </li>
               ) : (
@@ -269,7 +277,7 @@ export function CloudReturn({
   done: (msg: { bad: boolean; text: string } | null, here: boolean) => void;
   back: () => void;
 }) {
-  const { name, link } = cloud;
+  const { name, link, open } = cloud;
   const ran = useRef(false);
   const here = useRef(true);
   useEffect(() => {
@@ -286,13 +294,13 @@ export function CloudReturn({
     void (async () => {
       try {
         const c = await link.complete(q);
-        if (!c.ok) return done({ bad: true, text: fail(name, c.code) }, here.current);
-        done(synced(name, await link.sync({ force: true })) ?? { bad: false, text: t("{name} connected", { name }) }, here.current);
+        if (!c.ok) return done({ bad: true, text: fail(name, c.code, open) }, here.current);
+        done(synced(name, await link.sync({ force: true }), open) ?? { bad: false, text: t("{name} connected", { name }) }, here.current);
       } catch {
         done({ bad: true, text: fail(name, "server") }, here.current);
       }
     })();
-  }, [ready, deps, done, link, name]);
+  }, [ready, deps, done, link, name, open]);
   const leave = () => {
     if (!ran.current) {
       ran.current = true;

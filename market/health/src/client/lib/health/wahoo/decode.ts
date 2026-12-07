@@ -14,7 +14,7 @@ export function decode(workouts: Rec[], fallbackTz = 0): ObsRow[] {
   for (const w of workouts) {
     const s = rec(w.workout_summary);
     const start = typeof w.starts === "string" ? Date.parse(w.starts) : Number.NaN;
-    const secs = amount(s.duration_total_accum) ?? ((amount(w.minutes) ?? 0) * 60 || undefined);
+    const secs = amount(s.duration_total_accum) ?? amount(s.duration_active_accum);
     if (!Number.isFinite(start) || secs === undefined || secs <= 0 || s.deleted === true || w.deleted === true) continue;
     const end = start + Math.round(secs * 1000);
     const tz = offsetIn(s.time_zone, start) ?? fallbackTz;

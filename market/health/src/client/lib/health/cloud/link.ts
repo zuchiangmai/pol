@@ -22,6 +22,7 @@ export interface Provider {
   scope: string;
   pkce?: boolean;
   open?: boolean;
+  revoke?: string;
   firstDays: number;
   againDays: number;
   gapDays: number;
@@ -234,6 +235,12 @@ export function createLink(p: Provider, d: LinkDeps): Link {
     }
   };
 
+  const drop = async (s: Saved): Promise<void> => {
+    if (!p.revoke || !s.access || s.reauth) return;
+    const r = p.api(d.net.base, s.access, p.revoke);
+    await d.net.fetch(r.url, { ...r.init, method: "DELETE", ...timeout() }).catch(() => null);
+  };
+
   const api: Link = {
     async status() {
       const s = await load();
@@ -244,6 +251,7 @@ export function createLink(p: Provider, d: LinkDeps): Link {
 
     async begin(clientId, clientSecret) {
       const prev = await load();
+      if (prev) await drop(prev);
       const state = random(9);
       const verifier = p.pkce ? random(48) : undefined;
       await save({
@@ -316,7 +324,9 @@ export function createLink(p: Provider, d: LinkDeps): Link {
 
     async disconnect() {
       epoch++;
+      const s = await load();
       await save(null);
+      if (s) await drop(s);
     },
 
     async connection() {

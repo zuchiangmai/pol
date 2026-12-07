@@ -127,4 +127,30 @@ describe("Wahoo link", () => {
       "?page=2&per_page=50",
     ]);
   });
+
+  it("revokes the token at Wahoo on disconnect and before reconnecting, so old grants don't pile up", async () => {
+    const r = rig((c) => (c.url.endsWith("/oauth/token") ? tokens() : json({ id: 4 })));
+    await connect(r.link);
+    await r.link.begin("id-1", "");
+    await connect(r.link);
+    await r.link.disconnect();
+    const drops = r.calls.filter((c) => c.init.method === "DELETE");
+    expect(drops.map((c) => [c.url, new Headers(c.init.headers).get("authorization")])).toEqual([
+      [`${API}/v1/permissions`, "Bearer a1"],
+      [`${API}/v1/permissions`, "Bearer a1"],
+    ]);
+    expect(await r.link.status()).toEqual({ state: "none" });
+  });
+
+  it("stops paging once it has every workout Wahoo says there is, even when pages come back short", async () => {
+    const r = rig((c) => {
+      if (c.url.endsWith("/oauth/token")) return tokens();
+      if (c.url.endsWith("/v1/user")) return json({ id: 4 });
+      const page = Number(new URL(c.url).searchParams.get("page"));
+      return json({ workouts: [ride(10 - page, new Date(NOW - page * 3_600_000).toISOString())], total: 3, per_page: 1 });
+    });
+    await connect(r.link);
+    expect(await r.link.sync({ force: true })).toEqual({ ok: true, written: 6 });
+    expect(r.calls.filter((c) => c.url.includes("/v1/workouts"))).toHaveLength(3);
+  });
 });

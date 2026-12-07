@@ -11,6 +11,7 @@ export const WAHOO: Provider = {
   scope: "user_read workouts_read offline_data",
   pkce: true,
   open: true,
+  revoke: "v1/permissions",
   firstDays: 90,
   againDays: 7,
   gapDays: 365,
@@ -41,7 +42,8 @@ export const WAHOO: Provider = {
       const list = Array.isArray(j.workouts) ? j.workouts.filter((w): w is Record<string, unknown> => !!w && typeof w === "object") : [];
       rows.push(...list);
       const oldest = list.at(-1)?.starts;
-      if (list.length < PER_PAGE || (typeof oldest === "string" && Date.parse(oldest) < from)) break;
+      const total = typeof j.total === "number" ? j.total : null;
+      if (!list.length || (total !== null && rows.length >= total) || (typeof oldest === "string" && Date.parse(oldest) < from)) break;
     }
     return decode(
       rows.filter((w) => typeof w.starts === "string" && Date.parse(w.starts) >= from),

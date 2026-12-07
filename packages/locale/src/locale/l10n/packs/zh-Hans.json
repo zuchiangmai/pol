@@ -2865,7 +2865,10 @@
   "1hwagnwri0l": "{name} 拒绝读取你的数据，请确认你的 {name} 账户会员仍然有效，并已同意它的条款",
   "130mh8zbu9p": "把 Confidential 设为 No，应用就不需要 Client Secret，然后填入它的 Client ID。",
   "1aiti50ny9f": "数据直接从 {name} 传到这台设备。换设备或恢复备份后，要重新连接。",
-  "08vu9akmsty": "连接 WHOOP、Oura、Withings 或 Polar 后，同步的数据经服务器转发，不会保存。Wahoo 的数据直接传到这台设备。在手机上连接时，登录完会经本站的一个页面回到 App。"
+  "08vu9akmsty": "连接 WHOOP、Oura、Withings 或 Polar 后，同步的数据经服务器转发，不会保存。Wahoo 的数据直接传到这台设备。在手机上连接时，登录完会经本站的一个页面回到 App。",
+  "1iyfw0ql0o1": "{name} 不接受这个 Client ID。请检查 ID，并确认 Confidential 设为 No。",
+  "2acwcffmb3n": "{name} 拒绝读取你的数据，请确认应用开了 user_read 和 workouts_read 权限",
+  "0t8ax0z60z3": "把 Confidential 设为 No，应用就不需要 Client Secret；再打开 user_read、workouts_read 和 offline_data 权限，然后填入它的 Client ID。"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",
