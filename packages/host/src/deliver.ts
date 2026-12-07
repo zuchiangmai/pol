@@ -25,7 +25,7 @@ export interface HostOptions {
   maxBodyBytes?: number;
   /** The largest single blob, in bytes (specs/blob.md, "Limits"). Default 100 MiB. */
   maxBlobBytes?: number;
-  /** The most the blobs of one individual may add up to, in bytes. Default 5 GiB. */
+  /** The most the blobs of one individual may add up to, in bytes. Default 50 GiB. */
   maxBlobTotalBytes?: number;
   /** Accept did:web:localhost, for tests and development. */
   dev?: boolean;

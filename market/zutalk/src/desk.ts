@@ -119,9 +119,10 @@ function parseLiveQuota(raw: unknown, fallbackResident: boolean): ZutalkLiveQuot
     grantLeftMicros,
     grants: parseGrantPurses(raw.grants),
     sonioxUsed: intOr(raw.sonioxUsed),
-    sonioxLimit: intOr(raw.sonioxLimit, 40),
+    sonioxLimit: intOr(raw.sonioxLimit, 1_000_000),
     aiUsed: intOr(raw.aiUsed),
-    aiLimit: intOr(raw.aiLimit, 60),
+    aiLimit: intOr(raw.aiLimit, 1_000_000),
+    ...(typeof raw.maxAsyncPerUser === "number" ? { maxAsyncPerUser: intOr(raw.maxAsyncPerUser, 5) } : {}),
     sttReady: raw.sttReady !== false,
     aiReady: raw.aiReady !== false,
   };
@@ -144,6 +145,7 @@ function parseOverview(raw: unknown): ZutalkOverview | null {
       asyncSeconds: intOr(entry.asyncSeconds),
       asyncMicros: intOr(entry.asyncMicros),
       aiCalls: intOr(entry.aiCalls),
+      ...(typeof entry.aiMicros === "number" ? { aiMicros: intOr(entry.aiMicros) } : {}),
       openLanes: intOr(entry.openLanes),
       lastUsedAt: intOr(entry.lastUsedAt),
     };
@@ -160,9 +162,10 @@ function parseOverview(raw: unknown): ZutalkOverview | null {
     monthAsyncSeconds: intOr(raw.monthAsyncSeconds),
     monthAsyncMicros: intOr(raw.monthAsyncMicros),
     monthAiCalls: intOr(raw.monthAiCalls),
+    ...(typeof raw.monthAiMicros === "number" ? { monthAiMicros: intOr(raw.monthAiMicros) } : {}),
     monthActiveUsers: intOr(raw.monthActiveUsers),
     openLanes: intOr(raw.openLanes),
-    maxOpenLanes: intOr(raw.maxOpenLanes, 24),
+    maxOpenLanes: intOr(raw.maxOpenLanes, 80),
     recipientUsage: usageMap,
   };
 }

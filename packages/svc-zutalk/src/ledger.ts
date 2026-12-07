@@ -37,6 +37,13 @@ export interface AsyncChargeReceipt {
   readonly grantSlices: readonly GrantSlice[];
 }
 
+export interface AiChargeReceipt {
+  readonly month: number;
+  readonly totalMicros: number;
+  readonly residentMicros: number;
+  readonly grantSlices: readonly GrantSlice[];
+}
+
 interface SettledSessionReceipt {
   readonly month: number;
   readonly chargedSeconds: number;
@@ -84,6 +91,7 @@ interface UserMonthStats {
   asyncSeconds: number;
   asyncMicros: number;
   aiCalls: number;
+  aiMicros: number;
   lastUsedAt: number;
 }
 
@@ -93,6 +101,7 @@ interface CityMonthStats {
   asyncSeconds: number;
   asyncMicros: number;
   aiCalls: number;
+  aiMicros: number;
   activeUsers: string[];
   users: Record<string, UserMonthStats>;
 }
@@ -163,6 +172,7 @@ export interface RecipientUsageView {
   readonly asyncSeconds: number;
   readonly asyncMicros: number;
   readonly aiCalls: number;
+  readonly aiMicros: number;
   readonly openLanes: number;
   readonly lastUsedAt: number;
 }
@@ -174,6 +184,7 @@ export interface CityOverviewReport {
   readonly monthAsyncSeconds: number;
   readonly monthAsyncMicros: number;
   readonly monthAiCalls: number;
+  readonly monthAiMicros: number;
   readonly monthActiveUsers: number;
   readonly openLanes: number;
   readonly recipientUsage: RecipientUsageView[];
@@ -227,11 +238,11 @@ function clampInt(v: number, lo: number, hi: number): number {
 }
 
 function emptyUserStats(): UserMonthStats {
-  return { liveSeconds: 0, liveMicros: 0, asyncSeconds: 0, asyncMicros: 0, aiCalls: 0, lastUsedAt: 0 };
+  return { liveSeconds: 0, liveMicros: 0, asyncSeconds: 0, asyncMicros: 0, aiCalls: 0, aiMicros: 0, lastUsedAt: 0 };
 }
 
 function emptyMonthStats(): CityMonthStats {
-  return { liveSeconds: 0, liveMicros: 0, asyncSeconds: 0, asyncMicros: 0, aiCalls: 0, activeUsers: [], users: {} };
+  return { liveSeconds: 0, liveMicros: 0, asyncSeconds: 0, asyncMicros: 0, aiCalls: 0, aiMicros: 0, activeUsers: [], users: {} };
 }
 
 function ensureMonthStats(state: StoredLedger, month: number): CityMonthStats {
@@ -330,6 +341,7 @@ function parseLedger(raw: unknown): StoredLedger | undefined {
         asyncSeconds: typeof uo.asyncSeconds === "number" && uo.asyncSeconds >= 0 ? Math.trunc(uo.asyncSeconds) : 0,
         asyncMicros: typeof uo.asyncMicros === "number" && uo.asyncMicros >= 0 ? Math.trunc(uo.asyncMicros) : 0,
         aiCalls: typeof uo.aiCalls === "number" && uo.aiCalls >= 0 ? Math.trunc(uo.aiCalls) : 0,
+        aiMicros: typeof uo.aiMicros === "number" && uo.aiMicros >= 0 ? Math.trunc(uo.aiMicros) : 0,
         lastUsedAt: typeof uo.lastUsedAt === "number" && uo.lastUsedAt >= 0 ? Math.trunc(uo.lastUsedAt) : 0,
       };
     }
@@ -339,6 +351,7 @@ function parseLedger(raw: unknown): StoredLedger | undefined {
       asyncSeconds: typeof o.asyncSeconds === "number" && o.asyncSeconds >= 0 ? Math.trunc(o.asyncSeconds) : 0,
       asyncMicros: typeof o.asyncMicros === "number" && o.asyncMicros >= 0 ? Math.trunc(o.asyncMicros) : 0,
       aiCalls: typeof o.aiCalls === "number" && o.aiCalls >= 0 ? Math.trunc(o.aiCalls) : 0,
+      aiMicros: typeof o.aiMicros === "number" && o.aiMicros >= 0 ? Math.trunc(o.aiMicros) : 0,
       activeUsers: rawUsers.filter((u): u is string => typeof u === "string").slice(0, MAX_ACTIVE_USERS_TRACKED),
       users,
     };
@@ -466,6 +479,37 @@ function commitSessionCharge(
   session.claims = [];
 }
 
+function deductPools(
+  state: StoredLedger,
+  asker: string,
+  month: number,
+  residentFree: number,
+  grantOrder: ReadonlyArray<{ purse: ActiveGrantPurse; free: number }>,
+  amount: number,
+): { residentMicros: number; grantSlices: GrantSlice[] } {
+  const residentMicros = Math.min(residentFree, amount);
+  let rem = amount - residentMicros;
+  const grantSlices: GrantSlice[] = [];
+  for (const item of grantOrder) {
+    if (rem <= 0) break;
+    const take = Math.min(item.free, rem);
+    if (take > 0) {
+      grantSlices.push({ id: item.purse.id, until: item.purse.until, micros: take });
+      rem -= take;
+    }
+  }
+  if (residentMicros > 0) {
+    const prev = state.residentMonthMicros[asker];
+    const base = prev && prev.month === month ? prev.micros : 0;
+    state.residentMonthMicros[asker] = { month, micros: base + residentMicros };
+  }
+  for (const gs of grantSlices) {
+    const prev = state.grantSpent[gs.id]?.micros ?? 0;
+    state.grantSpent[gs.id] = { micros: prev + gs.micros, until: gs.until };
+  }
+  return { residentMicros, grantSlices };
+}
+
 export class LedgerBook {
   private readonly file: StateFile<StoredLedger>;
   private readonly microsPerSecondOpt: Live<number>;
@@ -473,7 +517,7 @@ export class LedgerBook {
 
   constructor(path: string, opts: LedgerOptions) {
     this.microsPerSecondOpt = opts.microsPerSecond;
-    this.maxOpenLanesOpt = opts.maxOpenLanes ?? 32;
+    this.maxOpenLanesOpt = opts.maxOpenLanes ?? 80;
     this.file = new StateFile<StoredLedger>(path, {
       empty: () => ({ grantSpent: {}, residentMonthMicros: {}, cityMonths: {}, sessions: {} }),
       read: parseLedger,
@@ -604,27 +648,7 @@ export class LedgerBook {
     if (residentFree + grantFree < cost) return undefined;
 
     const month = utcMonth(q.nowMs);
-    const takeResident = Math.min(residentFree, cost);
-    let rem = cost - takeResident;
-    const grantSlices: GrantSlice[] = [];
-    for (const item of grantOrder) {
-      if (rem <= 0) break;
-      const take = Math.min(item.free, rem);
-      if (take > 0) {
-        grantSlices.push({ id: item.purse.id, until: item.purse.until, micros: take });
-        rem -= take;
-      }
-    }
-
-    if (takeResident > 0) {
-      const prev = state.residentMonthMicros[q.asker];
-      const base = prev && prev.month === month ? prev.micros : 0;
-      state.residentMonthMicros[q.asker] = { month, micros: base + takeResident };
-    }
-    for (const gs of grantSlices) {
-      const prev = state.grantSpent[gs.id]?.micros ?? 0;
-      state.grantSpent[gs.id] = { micros: prev + gs.micros, until: gs.until };
-    }
+    const { residentMicros, grantSlices } = deductPools(state, q.asker, month, residentFree, grantOrder, cost);
     const stats = ensureMonthStats(state, month);
     stats.asyncSeconds += secs;
     stats.asyncMicros += cost;
@@ -640,7 +664,7 @@ export class LedgerBook {
       month,
       audioSeconds: secs,
       totalMicros: cost,
-      residentMicros: takeResident,
+      residentMicros,
       grantSlices,
     };
   }
@@ -673,16 +697,34 @@ export class LedgerBook {
     this.file.save(state);
   }
 
-  noteAiCall(asker: string, nowMs: number): void {
+  chargeAi(q: BalanceQuery, micros: number): AiChargeReceipt {
+    this.expireStale(q.nowMs);
     const state = this.file.load();
-    const stats = ensureMonthStats(state, utcMonth(nowMs));
+    const { residentFree, grantFree, grantOrder } = this.pools(state, q);
+    const availableLeft = residentFree + grantFree;
+    const want = Math.max(0, Math.trunc(micros));
+    const actual = Math.min(availableLeft, want);
+    const month = utcMonth(q.nowMs);
+    const { residentMicros, grantSlices } =
+      actual > 0
+        ? deductPools(state, q.asker, month, residentFree, grantOrder, actual)
+        : { residentMicros: 0, grantSlices: [] as GrantSlice[] };
+    const stats = ensureMonthStats(state, month);
     stats.aiCalls += 1;
-    markActiveUser(stats, asker, nowMs);
-    const u = stats.users[asker];
+    stats.aiMicros += actual;
+    markActiveUser(stats, q.asker, q.nowMs);
+    const u = stats.users[q.asker];
     if (u) {
       u.aiCalls += 1;
+      u.aiMicros += actual;
     }
     this.file.save(state);
+    return {
+      month,
+      totalMicros: actual,
+      residentMicros,
+      grantSlices,
+    };
   }
 
   overview(opts: {
@@ -753,9 +795,18 @@ export class LedgerBook {
       const asyncSeconds = u?.asyncSeconds ?? 0;
       const asyncMicros = u?.asyncMicros ?? 0;
       const aiCalls = u?.aiCalls ?? 0;
+      const aiMicros = u?.aiMicros ?? 0;
       const userOpenLanes = openLanesByDid.get(did) ?? 0;
       const lastUsedAt = u?.lastUsedAt ?? 0;
-      if (grantTotalMicros > 0 || monthlyUsedMicros > 0 || liveSeconds > 0 || asyncSeconds > 0 || aiCalls > 0 || userOpenLanes > 0) {
+      if (
+        grantTotalMicros > 0 ||
+        monthlyUsedMicros > 0 ||
+        liveSeconds > 0 ||
+        asyncSeconds > 0 ||
+        aiCalls > 0 ||
+        aiMicros > 0 ||
+        userOpenLanes > 0
+      ) {
         recipientUsage.push({
           did,
           grantTotalMicros,
@@ -767,6 +818,7 @@ export class LedgerBook {
           asyncSeconds,
           asyncMicros,
           aiCalls,
+          aiMicros,
           openLanes: userOpenLanes,
           lastUsedAt,
         });
@@ -780,6 +832,7 @@ export class LedgerBook {
       monthAsyncSeconds: stats.asyncSeconds,
       monthAsyncMicros: stats.asyncMicros,
       monthAiCalls: stats.aiCalls,
+      monthAiMicros: stats.aiMicros,
       monthActiveUsers: stats.activeUsers.length,
       openLanes,
       recipientUsage,

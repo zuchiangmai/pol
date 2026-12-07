@@ -141,8 +141,12 @@ test("all 12 svc-* Config schemas wrap operational knobs in Volatile while keepi
     isVolatile(zutalk.retryMs),
     isVolatile(zutalk.timeoutMs),
     isVolatile(zutalk.residentMonthlyMicros),
+    isVolatile(zutalk.aiMicrosPerKChars),
+    isVolatile(zutalk.titleMicros),
+    isVolatile(zutalk.maxAsyncPerUser),
+    isVolatile(zutalk.maxAiPerUser),
     isVolatile(zutalk.maxAiRunning),
-  ]).toEqual([true, true, true, true]);
+  ]).toEqual([true, true, true, true, true, true, true, true]);
 });
 
 test("svc-kit Running, Allowance, Quota, ward, and watchKey react immediately to Volatile updates", async () => {

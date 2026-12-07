@@ -72,6 +72,14 @@ test("Config validates optional http(s) relay server URLs and service defaults",
     microsPerSecond: defaults.microsPerSecond.get(),
     residentMonthlyMicros: defaults.residentMonthlyMicros.get(),
     asyncMicrosPerSecond: defaults.asyncMicrosPerSecond.get(),
+    aiMicrosPerKChars: defaults.aiMicrosPerKChars.get(),
+    titleMicros: defaults.titleMicros.get(),
+    maxOpenLanes: defaults.maxOpenLanes.get(),
+    maxAsyncRunning: defaults.maxAsyncRunning.get(),
+    maxAsyncPerUser: defaults.maxAsyncPerUser.get(),
+    maxAiRunning: defaults.maxAiRunning.get(),
+    maxAiPerUser: defaults.maxAiPerUser.get(),
+    pollMs: defaults.pollMs.get(),
   }).toEqual({
     server: "",
     retryMs: 60_000,
@@ -84,7 +92,22 @@ test("Config validates optional http(s) relay server URLs and service defaults",
     microsPerSecond: 50,
     residentMonthlyMicros: 3_600_000,
     asyncMicrosPerSecond: 28,
+    aiMicrosPerKChars: 250,
+    titleMicros: 250,
+    maxOpenLanes: 80,
+    maxAsyncRunning: 20,
+    maxAsyncPerUser: 5,
+    maxAiRunning: 24,
+    maxAiPerUser: 5,
+    pollMs: 1_500,
   });
+  expect("issues" in (validate({ maxAsyncPerUser: 0 }) as object)).toBe(true);
+  expect("issues" in (validate({ maxAsyncPerUser: 33 }) as object)).toBe(true);
+  expect("issues" in (validate({ maxAiPerUser: 0 }) as object)).toBe(true);
+  expect("issues" in (validate({ maxAiPerUser: 33 }) as object)).toBe(true);
+  expect("issues" in (validate({ aiMicrosPerKChars: -1 }) as object)).toBe(true);
+  expect("issues" in (validate({ titleMicros: 10_001 }) as object)).toBe(true);
+  expect("issues" in (validate({ maxAsyncRunning: 500, maxAiRunning: 500, maxOpenLanes: 500 }) as object)).toBe(false);
   const trimmed = Config({ server: "https://talk.example.org///" });
   expect([trimmed.server, trimmed.retryMs.get(), trimmed.timeoutMs.get()]).toEqual(["https://talk.example.org", 60_000, 15_000]);
   expect("issues" in (validate({ server: "ftp://talk.example.org" }) as object)).toBe(true);

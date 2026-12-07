@@ -117,6 +117,7 @@ export interface ZutalkLiveQuota {
   readonly sonioxLimit: number;
   readonly aiUsed: number;
   readonly aiLimit: number;
+  readonly maxAsyncPerUser?: number;
   readonly sttReady: boolean;
   readonly aiReady: boolean;
 }
@@ -132,6 +133,7 @@ export interface ZutalkRecipientUsage {
   readonly asyncSeconds: number;
   readonly asyncMicros: number;
   readonly aiCalls: number;
+  readonly aiMicros?: number;
   readonly openLanes: number;
   readonly lastUsedAt: number;
 }
@@ -148,6 +150,7 @@ export interface ZutalkOverview {
   readonly monthAsyncSeconds: number;
   readonly monthAsyncMicros: number;
   readonly monthAiCalls: number;
+  readonly monthAiMicros?: number;
   readonly monthActiveUsers: number;
   readonly openLanes: number;
   readonly maxOpenLanes: number;
@@ -163,6 +166,7 @@ export interface ZutalkAccountRow {
   readonly asyncSeconds: number;
   readonly asyncMicros: number;
   readonly aiCalls: number;
+  readonly aiMicros?: number;
   readonly openLanes: number;
   readonly lastUsedAt: number;
   readonly monthlyLimitMicros: number;

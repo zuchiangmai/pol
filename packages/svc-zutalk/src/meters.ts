@@ -31,7 +31,7 @@ export function moneySource(ledger: LedgerBook, grants: (now: number) => readonl
     },
     cityUsed(now) {
       const r = report(now);
-      return r.monthLiveMicros + r.monthAsyncMicros;
+      return r.monthLiveMicros + r.monthAsyncMicros + r.monthAiMicros;
     },
     people(now) {
       return report(now)
@@ -41,10 +41,10 @@ export function moneySource(ledger: LedgerBook, grants: (now: number) => readonl
     spentMicros(person, now) {
       if (person === undefined) {
         const r = report(now);
-        return r.monthLiveMicros + r.monthAsyncMicros;
+        return r.monthLiveMicros + r.monthAsyncMicros + r.monthAiMicros;
       }
       const r = row(person, now);
-      return r ? r.liveMicros + r.asyncMicros : 0;
+      return r ? r.liveMicros + r.asyncMicros + r.aiMicros : 0;
     },
     grants(now): QuotaGrant[] {
       return grants(now - QUOTA_GRANT_HISTORY_MS).map((g) => ({
@@ -86,8 +86,8 @@ export function registerZutalkMeters(
     label: "ZuTalk live caption sessions",
     unit: "calls",
     window: "day",
-    perPerson: config.sonioxPerDay,
-    perCity: config.citySonioxPerDay,
+    perPerson: 1_000_000,
+    editable: false,
     carry: { book: "zutalk", name: "soniox-day" },
   });
   const ai = quota.meter({
@@ -96,8 +96,8 @@ export function registerZutalkMeters(
     label: "ZuTalk AI calls",
     unit: "calls",
     window: "day",
-    perPerson: config.aiPerDay,
-    perCity: config.cityAiPerDay,
+    perPerson: 1_000_000,
+    editable: false,
     carry: { book: "zutalk", name: "ai-day" },
   });
   return { money, soniox, ai };

@@ -24,7 +24,18 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { blobPath, createHandler, deliver, type HandlerOptions, listen, madeBlobs, Storage, staticKeys, usage } from "../src/index.ts";
+import {
+  blobPath,
+  createHandler,
+  DEFAULT_MAX_BLOB_TOTAL_BYTES,
+  deliver,
+  type HandlerOptions,
+  listen,
+  madeBlobs,
+  Storage,
+  staticKeys,
+  usage,
+} from "../src/index.ts";
 
 const alice = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
 const bob = secretKeySigner(fromHex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"));
@@ -175,6 +186,10 @@ describe("limits", () => {
     const req = new Request(`${HOST}/.well-known/zu-blob/${photoRef.ref}`, { method: "PUT", body: stream, duplex: "half" } as RequestInit);
     expect((await handler(req)).status).toBe(413);
     expect(held(photo)).toBe(false);
+  });
+
+  test("default per-DID total blob quota is 50 GiB", () => {
+    expect(DEFAULT_MAX_BLOB_TOTAL_BYTES).toBe(50 * 1024 * 1024 * 1024);
   });
 
   test("an individual's total: 413 once the allowance is used up, while another's is not", async () => {
