@@ -3,6 +3,7 @@ import { type AiClient, AiError } from "../src/client/ai-client.ts";
 import { createAiService, type ReadPage } from "../src/client/ai-flow.ts";
 import { type Block, basePrompt, callKey, historyOf, runTurn, scenePrompt } from "../src/client/chat-flow.ts";
 import { reportPrompt } from "../src/client/chat-report.ts";
+import { createHandlers } from "../src/client/db/handlers.ts";
 import type { CallRequest, Receipt, Turn } from "../src/client/lib/ai/call.ts";
 import {
   commaValue,
@@ -19,9 +20,11 @@ import { type Inline, type Node, render } from "../src/client/lib/ai/render.ts";
 import { createToolbox, TOOLS, type ToolDb } from "../src/client/lib/ai/tools.ts";
 import { PHALA } from "../src/client/lib/ai/trust.ts";
 import { turnImg } from "../src/client/lib/ai/turn.ts";
+import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { codeFor } from "../src/client/lib/health/ocr/codes.ts";
 import type { Img } from "../src/client/lib/health/ocr/types.ts";
 import { importReport, type Stage } from "../src/client/ocr-flow.ts";
+import { freshDb } from "./sqlite.ts";
 
 const NOW = Date.UTC(2026, 11, 2, 4);
 const GOT: Extracted = {
@@ -329,6 +332,7 @@ function toolDb(): ToolDb {
     aiReadReport: async ({ import: id }) =>
       id === "imp-1" ? { import: id, name: "OCR", at: NOW, total: 3, from: 1, lines: ["a", "b", "c"] } : null,
     aiListReports: async () => [],
+    roomSeries: async () => [],
   };
 }
 
@@ -1088,5 +1092,63 @@ describe("turning a page image", () => {
     expect(at(turnImg(img, 1))).toEqual([4, 1, 5, 2, 6, 3]);
     expect(at(turnImg(img, 2))).toEqual([6, 5, 4, 3, 2, 1]);
     expect(at(turnImg(img, 3))).toEqual([3, 6, 2, 5, 1, 4]);
+  });
+});
+
+describe("query_sleep_room", () => {
+  const H = 3_600_000;
+  const roomDb = (): ToolDb => {
+    const db = freshDb();
+    seedMetrics(db);
+    const h = createHandlers(db, { now: () => NOW });
+    const at = (t: number, metric: string, value: number, side?: "left" | "right") => ({
+      metric,
+      start_ms: t,
+      end_ms: null,
+      tz_min: 420,
+      value,
+      unit: "Cel",
+      ...(side ? { side } : {}),
+    });
+    h.importRoom({
+      room: "e1-west",
+      name: "E1 West",
+      stay: "AAAAAAAAAAAAAAAAAAAAAQ",
+      rows: [
+        at(NOW - 20 * H, "x:room_temperature", 24),
+        at(NOW - 10 * H, "x:room_temperature", 20),
+        at(NOW - 10 * H, "x:bed_temperature", 32, "left"),
+        at(NOW - 10 * H, "x:bed_temperature", 30, "right"),
+      ],
+    });
+    return { ...toolDb(), roomSeries: async (a) => h.roomSeries(a) };
+  };
+
+  it("summarises each night per room and bed side, with cites", async () => {
+    const box = createToolbox(roomDb(), () => NOW);
+    const r = await box.run("query_sleep_room", "{}");
+    expect(r.ok).toBe(true);
+    expect(r.text).toContain("night of 2026-12-01 | E1 West | Room Temperature | avg 22 Cel, min 20, max 24 | 4 h with data");
+    expect(r.text).toContain("E1 West (left side of the bed) | Bed Temperature | avg 32 Cel");
+    expect(r.text).toContain("E1 West (right side of the bed) | Bed Temperature | avg 30 Cel");
+    expect(box.cites.get("r2")).toMatchObject({ kind: "obs", code: "x:bed_temperature", source: "E1 West/left" });
+  });
+
+  it("gives hourly rows for at most 2 days, and says when there is no room data", async () => {
+    const box = createToolbox(roomDb(), () => NOW);
+    const r = await box.run("query_sleep_room", JSON.stringify({ detail: "hours" }));
+    expect(r.text).toMatch(/\| E1 West \| Room Temperature \| avg 24 Cel/);
+    const long = await box.run("query_sleep_room", JSON.stringify({ detail: "hours", from: "2026-11-01", to: "2026-11-20" }));
+    expect(long).toMatchObject({ ok: false, text: expect.stringContaining("at most 2 days") });
+    const none = await createToolbox(toolDb(), () => NOW).run("query_sleep_room", "{}");
+    expect(none).toMatchObject({ ok: true, rows: 0, text: expect.stringContaining("No room sensor data") });
+  });
+
+  it("refuses a window that ends before it starts, and ties each cite to the import it came from", async () => {
+    const box = createToolbox(roomDb(), () => NOW);
+    const back = await box.run("query_sleep_room", JSON.stringify({ from: "2026-12-05", to: "2026-12-01" }));
+    expect(back).toMatchObject({ ok: false, text: "Error: from is after to." });
+    await box.run("query_sleep_room", "{}");
+    expect(box.cites.get("r1")).toMatchObject({ import: expect.stringMatching(/^[0-9a-f-]{36}$/) });
   });
 });

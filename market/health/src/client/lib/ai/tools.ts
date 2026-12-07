@@ -1,4 +1,6 @@
 import type { ObsHit, ReportHit, ReportLines } from "../health/db/ai-query.ts";
+import type { RoomSeries } from "../health/db/room.ts";
+import { CATALOG } from "../health/metrics/catalog.data.ts";
 import { unitFits } from "../health/ocr/unit.ts";
 import type { ToolSpec } from "./call.ts";
 import { createNameLookup, type NameLookup } from "./names.ts";
@@ -52,6 +54,7 @@ export interface ToolDb {
   aiReadReport(a: { import: string; from?: number; count?: number }): Promise<ReportLines | null>;
   aiListReports(): Promise<{ import: string; name: string; at: number; lines: number }[]>;
   searchMetrics(a: { q: string; manual?: boolean; limit?: number }): Promise<{ code: string; name: string; units: string[] }[]>;
+  roomSeries(a: { from: number; to: number; size: number; shift?: number; until?: number }): Promise<RoomSeries[]>;
 }
 
 export interface Proposed {
@@ -128,6 +131,22 @@ export const TOOLS: ToolSpec[] = [
   {
     type: "function",
     function: {
+      name: "query_sleep_room",
+      description:
+        "Read the sensors of the rooms the person slept in (room temperature, humidity, CO2, PM2.5, and bed temperature for each side of the bed), summarised so long stays fit. detail=nights gives one row per indicator per night, a night running from 12:00 to 12:00 the next day in the room's time, with the time-weighted average, the lowest and highest value and how many hours had data; these rows include the daytime hours, so do not call them overnight figures, and use detail=hours for what happened during sleep. detail=hours gives hourly rows for at most 2 days. Each row has a cite id like [r3].",
+      parameters: obj(
+        {
+          from: { type: "string", description: "First night or day YYYY-MM-DD (default: 7 days ago)" },
+          to: { type: "string", description: "Last night or day YYYY-MM-DD, inclusive (default: today)" },
+          detail: { type: "string", enum: ["nights", "hours"], description: "nights (default) or hours" },
+        },
+        [],
+      ),
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "list_reports",
       description: "List the person's saved report documents (lab reports, checkups), newest first, with their report_id.",
       parameters: obj({}, []),
@@ -158,6 +177,12 @@ export const TOOLS: ToolSpec[] = [
     },
   },
 ];
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+const NOON_MS = 12 * HOUR_MS;
+const MAX_ROOM_LINES = 400;
+const EDGE_MS = 6 * HOUR_MS;
 
 const ABSENCE = "An indicator with no row was never recorded here; that is not evidence the condition is absent.";
 
@@ -239,6 +264,74 @@ export function createToolbox(db: ToolDb, now: () => number, names: NameLookup =
         : "Nothing was prepared.",
     );
     return { text: out.join("\n"), rows: added, ok: added > 0 };
+  }
+  async function sleepRoom(a: Record<string, unknown>): Promise<ToolOut> {
+    const hours = a.detail === "hours";
+    if (a.detail !== undefined && a.detail !== "nights" && !hours) return { text: "Error: detail is nights or hours.", rows: 0, ok: false };
+    const asked = { from: dayMs(a.from), to: dayMs(a.to, true) };
+    if (asked.from !== null && asked.to !== null && asked.from >= asked.to) return { text: "Error: from is after to.", rows: 0, ok: false };
+    const end = Math.min(asked.to ?? now(), now());
+    const from = asked.from ?? (hours ? end - 2 * DAY_MS : end - 7 * DAY_MS);
+    const start = from + (hours ? 0 : NOON_MS + EDGE_MS);
+    const stop = hours ? end : Math.max(end + NOON_MS - EDGE_MS, start + HOUR_MS);
+    if (start >= now()) return { text: "No room sensor data yet: that window has not started.", rows: 0, ok: true };
+    if (hours && stop - start > 2 * DAY_MS + NOON_MS)
+      return { text: "Error: detail=hours covers at most 2 days. Narrow from and to, or use detail=nights.", rows: 0, ok: false };
+    if (stop - start > 92 * DAY_MS) return { text: "Error: ask for at most 92 nights at a time.", rows: 0, ok: false };
+    const series = await db.roomSeries({
+      from: start,
+      to: Math.min(stop, now()),
+      size: hours ? HOUR_MS : DAY_MS,
+      until: now(),
+      ...(hours ? {} : { shift: NOON_MS }),
+    });
+    const window = `Window: ${ymd(hours ? start : from)} to ${ymd((hours ? Math.min(stop, now()) : end) - 1)}${hours ? ", hourly" : ", nights from 12:00 to 12:00 room time, daytime included"}.`;
+    if (!series.length)
+      return {
+        text: `${window}\nNo room sensor data in that window. The person may not have checked in to a room then.`,
+        rows: 0,
+        ok: true,
+      };
+    const lines: string[] = [];
+    let skipped = 0;
+    for (const s of series.sort(
+      (x, y) => x.room.localeCompare(y.room) || (x.side ?? "").localeCompare(y.side ?? "") || x.code.localeCompare(y.code),
+    )) {
+      const name = CATALOG.find((r) => r[0] === s.code)?.[1] ?? s.code;
+      const where = s.side ? `${s.name} (${s.side} side of the bed)` : s.name;
+      for (const b of s.buckets) {
+        if (lines.length >= MAX_ROOM_LINES) {
+          skipped += 1;
+          continue;
+        }
+        const local = new Date(b.at + s.tz_min * 60_000).toISOString();
+        const when = hours ? `${local.slice(0, 10)} ${local.slice(11, 16)}` : `night of ${local.slice(0, 10)}`;
+        const id = cite({
+          kind: "obs",
+          import: b.imp,
+          code: s.code,
+          name,
+          at: b.at,
+          tz_min: s.tz_min,
+          value: `${fmt(b.avg)} (${fmt(b.min)}–${fmt(b.max)})`,
+          unit: s.unit,
+          source: s.side ? `${s.name}/${s.side}` : s.name,
+        });
+        lines.push(
+          `[${id}] ${when} | ${where} | ${name} | avg ${fmt(b.avg)} ${s.unit}, min ${fmt(b.min)}, max ${fmt(b.max)} | ${fmt(b.ms / HOUR_MS)} h with data`,
+        );
+      }
+    }
+    return {
+      text: [
+        window,
+        "Times are the room's local time. Averages are weighted by how long each value held.",
+        ...lines,
+        ...(skipped ? [`${skipped} more rows are not shown. Narrow from and to${hours ? ", or use detail=nights" : ""}.`] : []),
+      ].join("\n"),
+      rows: lines.length,
+      ok: true,
+    };
   }
   async function run(name: string, argsText: string): Promise<ToolOut> {
     let a: Record<string, unknown>;
@@ -326,6 +419,7 @@ export function createToolbox(db: ToolDb, now: () => number, names: NameLookup =
         ok: true,
       };
     }
+    if (name === "query_sleep_room") return sleepRoom(a);
     if (name === "list_reports") {
       const list = await db.aiListReports();
       if (!list.length) return { text: "No saved reports.", rows: 0, ok: true };

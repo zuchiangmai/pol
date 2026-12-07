@@ -29,6 +29,7 @@ import { FdReportRow } from "./fd-report.tsx";
 import { type Category, type DbShut, type DbView, digits, groupLatest, type Shown, shownOf, sourceKind } from "./model.ts";
 import { metricName, metricTerm, resultText } from "./names.ts";
 import { Banner, MetricName, RowButton, TopBar } from "./parts.tsx";
+import { ROOM_CODES } from "./room-chart.tsx";
 import { SecaReportRow } from "./seca.tsx";
 import { withoutScans } from "./seca-model.ts";
 
@@ -270,7 +271,9 @@ export function Home(p: HomeProps) {
   const scans = p.scans ?? [];
   const latestFd = p.fd?.[0];
   const latestRide = p.rides?.[0];
-  const grouped = p.rows ? groupLatest(withBestJump(withoutScans(p.rows, scans), latestFd).filter((r) => cardRow(r.code))) : [];
+  const grouped = p.rows
+    ? groupLatest(withBestJump(withoutScans(p.rows, scans), latestFd).filter((r) => cardRow(r.code) && !ROOM_CODES.has(r.code)))
+    : [];
   const lab = view === "ready" && p.rows ? (p.counts?.lab ?? null) : null;
   const withBody =
     view === "ready" && p.rows && scans[0] && !grouped.some((g) => g.category === "body")

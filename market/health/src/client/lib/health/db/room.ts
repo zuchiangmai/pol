@@ -175,6 +175,112 @@ export function roomLatest(db: Db, room: string): RoomReading[] {
   return out;
 }
 
+export interface RoomBucket {
+  at: number;
+  avg: number;
+  min: number;
+  max: number;
+  ms: number;
+  imp: string;
+}
+
+export interface RoomSeries {
+  room: string;
+  name: string;
+  side: Side | null;
+  code: string;
+  unit: string;
+  tz_min: number;
+  buckets: RoomBucket[];
+}
+
+const MAX_BUCKETS = 2000;
+
+const MAX_HOLD = 2 * 3_600_000;
+
+export function roomSeries(
+  db: Db,
+  a: { room?: string | undefined; from: number; to: number; size: number; shift?: number | undefined; until?: number | undefined },
+): RoomSeries[] {
+  if (a.room !== undefined && !ROOM.test(a.room)) throw new HealthDbError("bad_args", "room");
+  const ok = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n);
+  if (!ok(a.from) || !ok(a.to) || !ok(a.size) || a.size < 60_000 || a.to <= a.from) throw new HealthDbError("bad_args", "range");
+  if ((a.to - a.from) / a.size > MAX_BUCKETS) throw new HealthDbError("bad_args", "size");
+  if (a.until !== undefined && !ok(a.until)) throw new HealthDbError("bad_args", "range");
+  const shift = ok(a.shift) ? ((a.shift % a.size) + a.size) % a.size : 0;
+  const sources = db.all<{ id: number; external_id: string; name: string }>(
+    a.room === undefined
+      ? "SELECT id, external_id, name FROM source WHERE connector = 'room'"
+      : "SELECT id, external_id, name FROM source WHERE connector = 'room' AND external_id IN (?, ?, ?)",
+    a.room === undefined ? [] : [a.room, `${a.room}/left`, `${a.room}/right`],
+  );
+  if (!sources.length) return [];
+  const metrics = db.all<{ id: number; code: string; unit: string; source_id: number }>(
+    `SELECT DISTINCT m.id, m.code, m.unit, d.source_id FROM daily d JOIN metric m ON m.id = d.metric_id
+      WHERE m.agg = 'level' AND d.source_id IN (${sources.map(() => "?").join(", ")})`,
+    sources.map((s) => s.id),
+  );
+  const out: RoomSeries[] = [];
+  const before = db.prepare(
+    `SELECT start_ms, tz_min, value, (SELECT uid FROM import WHERE id = import_id) AS imp
+       FROM v_observation WHERE metric_id = ? AND source_id = ? AND start_ms < ? ORDER BY start_ms DESC LIMIT 1`,
+  );
+  const inside = db.prepare(
+    `SELECT start_ms, tz_min, value, (SELECT uid FROM import WHERE id = import_id) AS imp
+       FROM v_observation WHERE metric_id = ? AND source_id = ? AND start_ms >= ? AND start_ms < ? ORDER BY start_ms`,
+  );
+  type Row = { start_ms: number; tz_min: number; value: number | string | null; imp?: string | null };
+  const num = (v: Row["value"]): number | null => (v === null || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
+  try {
+    for (const s of sources) {
+      const [room, sideText] = s.external_id.split("/");
+      const side: Side | null = sideText === "left" || sideText === "right" ? sideText : null;
+      for (const m of metrics) {
+        if (m.source_id !== s.id) continue;
+        const first = inside.all<Row>([m.id, s.id, a.from, a.to]);
+        const prior = first.length ? undefined : before.all<Row>([m.id, s.id, a.from])[0];
+        const anchor = first.at(-1) ?? prior;
+        if (!anchor) continue;
+        const tz = Number(anchor.tz_min);
+        const bucketOf = (t: number): number => Math.floor((t + tz * 60_000 - shift) / a.size) * a.size - tz * 60_000 + shift;
+        const lo = a.until === undefined ? a.from : bucketOf(a.from);
+        const hi = a.until === undefined ? a.to : Math.max(Math.min(bucketOf(a.to - 1) + a.size, a.until), a.to);
+        const rows = lo === a.from && hi === a.to ? first : inside.all<Row>([m.id, s.id, lo, hi]);
+        const seed = before.all<Row>([m.id, s.id, lo])[0];
+        const list: Row[] = seed ? [seed, ...rows] : rows;
+        const acc = new Map<number, { sum: number; ms: number; min: number; max: number; imp: string }>();
+        for (const [i, r] of list.entries()) {
+          const v = num(r.value);
+          if (v === null) continue;
+          let t = Math.max(Number(r.start_ms), lo);
+          const end = Math.min(Number(list[i + 1]?.start_ms ?? hi), hi, Number(r.start_ms) + MAX_HOLD);
+          while (t < end) {
+            const b = bucketOf(t);
+            const stop = Math.min(end, b + a.size);
+            const cur = acc.get(b) ?? { sum: 0, ms: 0, min: v, max: v, imp: "" };
+            if (r.imp) cur.imp = r.imp;
+            cur.sum += v * (stop - t);
+            cur.ms += stop - t;
+            cur.min = Math.min(cur.min, v);
+            cur.max = Math.max(cur.max, v);
+            acc.set(b, cur);
+            t = stop;
+          }
+        }
+        const buckets = [...acc.entries()]
+          .filter(([, c]) => c.ms > 0)
+          .sort(([x], [y]) => x - y)
+          .map(([at, c]) => ({ at, avg: c.sum / c.ms, min: c.min, max: c.max, ms: c.ms, imp: c.imp }));
+        if (buckets.length) out.push({ room: room ?? s.external_id, name: s.name, side, code: m.code, unit: m.unit, tz_min: tz, buckets });
+      }
+    }
+  } finally {
+    before.finalize();
+    inside.finalize();
+  }
+  return out;
+}
+
 export function importRoom(db: Db, a: RoomImport, now: number): WriteResult {
   if (!ROOM.test(a.room)) throw new HealthDbError("bad_args", "room");
   if (!STAY.test(a.stay)) throw new HealthDbError("bad_args", "stay");

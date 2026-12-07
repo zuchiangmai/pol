@@ -10,8 +10,9 @@ const { Converter } = (await import("opencc-js")) as { Converter: (o: { from: st
 const sign = (x: string): string => x.replace(/(?<![標書抽求牙竹])籤(?![筒詩])/g, "簽");
 const cn2tw = Converter({ from: "cn", to: "tw" });
 const cn2hk = Converter({ from: "cn", to: "hk" });
-const tw = (x: string): string => sign(cn2tw(x));
-const hk = (x: string): string => sign(cn2hk(x));
+const dry = (x: string): string => x.replace(/偏幹/g, "偏乾");
+const tw = (x: string): string => dry(sign(cn2tw(x)));
+const hk = (x: string): string => dry(sign(cn2hk(x)));
 
 interface Source {
   readonly s?: string;

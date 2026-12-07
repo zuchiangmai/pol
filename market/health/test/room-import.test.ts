@@ -317,3 +317,66 @@ describe("importRoom", () => {
     expect(h.latest().find((r) => r.code === "x:room_temperature")?.value).toBe(24);
   });
 });
+
+describe("roomSeries", () => {
+  const load = (rows: RoomRow[], tz_min = 0) => {
+    const { db, h } = setup();
+    h.importRoom({ room: "e1-east", name: "East 1", stay: STAY, rows: rows.map((r) => ({ ...r, tz_min })) });
+    return { db, h };
+  };
+
+  it("averages each bucket by how long each value held, carries the value from before the window, and skips the time with no reading", () => {
+    const { h } = load([
+      pt("x:room_temperature", DAY0 - H, 20),
+      pt("x:room_temperature", DAY0 + H / 2, 24),
+      pt("x:room_temperature", DAY0 + H, null),
+      pt("x:room_temperature", DAY0 + 2 * H, 22),
+    ]);
+    const [s] = h.roomSeries({ room: "e1-east", from: DAY0, to: DAY0 + 3 * H, size: H });
+    expect(s).toMatchObject({ room: "e1-east", name: "East 1", side: null, code: "x:room_temperature", unit: "Cel" });
+    expect(s?.buckets).toMatchObject([
+      { at: DAY0, avg: 22, min: 20, max: 24, ms: H },
+      { at: DAY0 + 2 * H, avg: 22, min: 22, max: 22, ms: H },
+    ]);
+  });
+
+  it("keeps each bed side apart, and starts night buckets at local noon", () => {
+    const tz = 420;
+    const noon = DAY0 + 12 * H - tz * 60_000;
+    const { h } = load(
+      [
+        pt("x:bed_temperature", noon - H, 25, "left"),
+        pt("x:bed_temperature", noon + H, 32, "left"),
+        pt("x:bed_temperature", noon + H, 30, "right"),
+      ],
+      tz,
+    );
+    const all = h.roomSeries({ from: noon - 2 * H, to: noon + 2 * H, size: 24 * H, shift: 12 * H });
+    expect(all.map((s) => [s.side, s.tz_min, s.buckets.map((b) => [b.at, b.avg, b.ms])])).toEqual([
+      [
+        "left",
+        tz,
+        [
+          [noon - 24 * H, 25, H],
+          [noon, 28.5, 2 * H],
+        ],
+      ],
+      ["right", tz, [[noon, 30, H]]],
+    ]);
+  });
+
+  it("with until, widens the window to whole buckets in the room's time, and holds a value for at most two hours", () => {
+    const tz = 420;
+    const noon = DAY0 + 12 * H - tz * 60_000;
+    const { h } = load([pt("x:room_temperature", noon - H, 20), pt("x:room_temperature", noon + 3 * H, 24)], tz);
+    const [s] = h.roomSeries({ from: noon + 2 * H, to: noon + 4 * H, size: 24 * H, shift: 12 * H, until: noon + 6 * H });
+    expect(s?.buckets.map((b) => [b.at, b.avg, b.ms])).toEqual([[noon, (20 * 1 + 24 * 2) / 3, 3 * H]]);
+  });
+
+  it("refuses a bad room, an empty range and too many buckets", () => {
+    const { h } = load([pt("x:room_temperature", DAY0, 20)]);
+    expect(() => h.roomSeries({ room: "E1", from: DAY0, to: DAY0 + H, size: H })).toThrow(/room/);
+    expect(() => h.roomSeries({ from: DAY0, to: DAY0, size: H })).toThrow(/range/);
+    expect(() => h.roomSeries({ from: DAY0, to: DAY0 + 90 * 24 * H, size: 60_000 })).toThrow(/size/);
+  });
+});

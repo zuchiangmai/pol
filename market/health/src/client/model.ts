@@ -148,7 +148,9 @@ export function shownOf(r: Pick<LatestRow, "agg" | "value" | "unit" | "start_ms"
 
 export const digits = (v: number, lab = false): Intl.NumberFormatOptions =>
   lab
-    ? { maximumFractionDigits: 6 }
+    ? Math.abs(v) < 1 && v !== 0
+      ? { maximumSignificantDigits: 3 }
+      : { maximumFractionDigits: 6 }
     : Math.abs(v) >= 100
       ? { maximumFractionDigits: 0 }
       : Math.abs(v) >= 10

@@ -373,7 +373,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           room={
             <>
               <RoomNotices deps={deps} room={room} />
-              <RoomCard deps={deps} room={room} />
+              <RoomCard deps={deps} room={room} rows={rows ?? undefined} />
             </>
           }
         />
