@@ -60,6 +60,7 @@ const RECIPIENT_USAGE_ITEM = {
     asyncSeconds: { type: "integer" },
     asyncMicros: { type: "integer" },
     aiCalls: { type: "integer" },
+    aiMicros: { type: "integer" },
     openLanes: { type: "integer" },
     lastUsedAt: { type: "integer" },
   },
@@ -72,7 +73,7 @@ export const description = service({
   doc: "Live caption temporary keys, whole-recording transcription, and bounded transcript translation and titles for ZuTalk.",
   calls: {
     quota: {
-      doc: "Reads the caller's remaining monthly and granted quota plus daily service usage in this city.",
+      doc: "Reads the caller's remaining monthly and granted quota plus service usage in this city.",
       args: { type: "map", fields: {} },
       ret: {
         type: "map",
@@ -82,6 +83,7 @@ export const description = service({
           isResident: { type: "boolean" },
           microsPerSecond: { type: "integer" },
           asyncMicrosPerSecond: { type: "integer" },
+          maxAsyncPerUser: { type: "integer" },
           monthlyLimit: { type: "integer" },
           monthlyUsed: { type: "integer" },
           monthlyLeft: { type: "integer" },
@@ -134,6 +136,7 @@ export const description = service({
           monthAsyncSeconds: { type: "integer" },
           monthAsyncMicros: { type: "integer" },
           monthAiCalls: { type: "integer" },
+          monthAiMicros: { type: "integer" },
           monthActiveUsers: { type: "integer" },
           openLanes: { type: "integer" },
           maxOpenLanes: { type: "integer" },
@@ -168,7 +171,7 @@ export const description = service({
         },
       },
       errs: {
-        quota: "No quota or daily allowance remains for live captions.",
+        quota: "No quota remains for live captions.",
         gone: "No open live session of yours has this id.",
       },
     },
@@ -221,7 +224,7 @@ export const description = service({
       },
       errs: {
         gone: "No open upload of yours has this id.",
-        quota: "No quota or daily allowance remains for transcription.",
+        quota: "No quota remains for transcription.",
       },
     },
     job: {
@@ -292,7 +295,7 @@ export const description = service({
         },
       },
       errs: {
-        quota: "No daily allowance remains for AI titles.",
+        quota: "No quota remains for AI titles.",
       },
     },
     translate: {
@@ -365,7 +368,7 @@ export const description = service({
         },
       },
       errs: {
-        quota: "No daily allowance remains for translation.",
+        quota: "No quota remains for translation.",
       },
     },
   },

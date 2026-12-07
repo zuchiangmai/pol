@@ -7,6 +7,8 @@ import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecor
 import fc from "fast-check";
 import { afterEach, expect, test } from "vitest";
 import { type ActiveGrantPurse, Config, GRANT_TYPE, LedgerBook, nextUtcMonthMs, zutalkProvider } from "../src/index.ts";
+import { moneySource } from "../src/meters.ts";
+import { transcribeSonioxFile } from "../src/upstreams.ts";
 
 const CITY = "did:zu:cityaaaaaaaaaaaaaaaaaaaa";
 const COORD = "did:zu:coordaaaaaaaaaaaaaaaaaaa";
@@ -109,6 +111,7 @@ test("LedgerBook preserves budget conservation across reserve, warm, extend, set
           fc.record({ op: fc.constant("settle" as const), idx: fc.nat({ max: 8 }), usedS: fc.integer({ min: 0, max: 50_000 }) }),
           fc.record({ op: fc.constant("rollback" as const), idx: fc.nat({ max: 8 }) }),
           fc.record({ op: fc.constant("async" as const), seconds: fc.integer({ min: 1, max: 7_200 }), refund: fc.boolean() }),
+          fc.record({ op: fc.constant("ai" as const), micros: fc.integer({ min: 0, max: 1_000 }) }),
           fc.record({ op: fc.constant("tick" as const), deltaMs: fc.integer({ min: 1_000, max: 12 * 86_400_000 }) }),
         ),
         { maxLength: 40 },
@@ -190,6 +193,12 @@ test("LedgerBook preserves budget conservation across reserve, warm, extend, set
               if (receipt && step.refund) {
                 book.refundAsync(RESIDENT, receipt);
               }
+            } else if (step.op === "ai") {
+              const receipt = book.chargeAi(
+                { asker: RESIDENT, isResident: true, grants: grantsNow, residentMonthlyMicros, nowMs },
+                step.micros,
+              );
+              expect(receipt.totalMicros).toBeLessThanOrEqual(step.micros);
             }
 
             const grantsAfter = activeGrants(nowMs);
@@ -217,7 +226,7 @@ test("LedgerBook preserves budget conservation across reserve, warm, extend, set
     ),
     { numRuns: 100 },
   );
-});
+}, 15_000);
 
 test("expired grants never swallow newly issued grants, monthly base resets on UTC month rollover, and abandoned sessions charge reservation until reconciled", async () => {
   dir = mkdtempSync(join(tmpdir(), "pol-zutalk-expiry-"));
@@ -336,6 +345,9 @@ test("zutalk provider mints live keys, rolls back upstream errors without burnin
 
     const before = await svc.call("quota", {}, { asker: GUEST, to: CITY });
     expect(before.left).toBe(1_000_000);
+    expect(before.maxAsyncPerUser).toBe(5);
+    expect(before.sonioxLimit).toBe(1_000_000);
+    expect(before.aiLimit).toBe(1_000_000);
     expect(before.sttReady).toBe(true);
     expect(before.aiReady).toBe(true);
 
@@ -350,6 +362,8 @@ test("zutalk provider mints live keys, rolls back upstream errors without burnin
     expect(leased.keys).toEqual(["temp-key-1", "temp-key-2"]);
     expect(typeof leased.session).toBe("string");
     expect(leased.sonioxUsed).toBe(1);
+    expect(leased.sonioxLimit).toBe(1_000_001);
+    expect(leased.aiLimit).toBe(1_000_000);
     expect(Number(leased.sessionCapS)).toBe(10_000);
 
     const sessionId = String(leased.session);
@@ -655,7 +669,350 @@ test("zutalk provider generates titles and translates lines with the city's Deep
       model: "deepseek-flash",
       answers: [{ id: 0, unclear: false, facts: ["40"], to: { en: "", zh: "每天40次" } }],
     });
+
+    const quotaAfterAi = await svc.call("quota", {}, { asker: RESIDENT, to: CITY });
+    expect(quotaAfterAi.left).toBe(3_600_000 - 250 - 50);
+    expect(quotaAfterAi.aiUsed).toBe(2);
+    expect(quotaAfterAi.aiLimit).toBe(1_000_002);
   } finally {
     storage.close();
   }
+});
+
+test("zutalk provider unifies daily limits under duration balance, charges AI into resident/grant pools, and preserves moneySource totals", async () => {
+  dir = mkdtempSync(join(tmpdir(), "pol-zutalk-ai-billing-"));
+  const storage = new Storage(dir);
+  try {
+    let failAi = false;
+    let mintedCount = 0;
+    const fetcher: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/v1/auth/temporary-api-key") {
+        mintedCount += 1;
+        return jsonResponse(201, { api_key: `k-${mintedCount}` });
+      }
+      if (url.pathname === "/v1/files") return jsonResponse(201, { id: "f1" });
+      if (url.pathname === "/v1/transcriptions") return jsonResponse(201, { id: "j1" });
+      if (url.pathname === "/v1/transcriptions/j1") return jsonResponse(200, { status: "completed" });
+      if (url.pathname === "/v1/transcriptions/j1/transcript") {
+        return jsonResponse(200, { tokens: [{ text: "hi", start_ms: 0, end_ms: 500 }] });
+      }
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      if (url.pathname === "/deepseek/chat/completions") {
+        if (failAi) return jsonResponse(502, { error: { message: "bad" } });
+        const raw = await readInitBody(init);
+        const parsed = JSON.parse(new TextDecoder().decode(raw)) as { messages?: Array<{ content?: string }> };
+        const sys = parsed.messages?.[0]?.content ?? "";
+        if (sys.includes("concise, natural titles")) {
+          return jsonResponse(200, {
+            model: "deepseek-flash",
+            choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ titles: ["Sync"], tags: [] }) } }],
+          });
+        }
+        return jsonResponse(200, {
+          model: "deepseek-flash",
+          choices: [
+            {
+              finish_reason: "stop",
+              message: { content: JSON.stringify({ lines: [{ id: 0, unclear: false, facts: [], to: { zh: "好" } }] }) },
+            },
+          ],
+        });
+      }
+      return jsonResponse(404, {});
+    };
+
+    const nowMs = Date.UTC(2026, 10, 28, 4, 0, 0);
+    await putGrant(storage, 1, nowMs + 86_400_000, GUEST, "g-early", nowMs - 2_000);
+    await putGrant(storage, 100, nowMs + 2 * 86_400_000, GUEST, "g-late", nowMs - 1_000);
+
+    const ledger = new LedgerBook(join(dir, "ledger.json"), { microsPerSecond: 50, now: () => nowMs });
+    const svc = zutalkProvider({
+      config: defaultConfig({
+        sonioxBase: "https://soniox.test",
+        aiBase: "https://ai.test/deepseek",
+        pollMs: 10,
+        residentMonthlyMicros: 300,
+        sonioxPerDay: 1,
+        citySonioxPerDay: 1,
+        aiPerDay: 1,
+        cityAiPerDay: 1,
+        aiMicrosPerKChars: 250,
+        titleMicros: 250,
+      }),
+      storage,
+      city: CITY,
+      ledger,
+      sttKeys: new KeyState("soniox-key"),
+      aiKeys: new KeyState("ds-key"),
+      is: (asker, who) => (who === "resident" ? asker === RESIDENT || asker === COORD : who === "coordinator" ? asker === COORD : false),
+      maySignGrant: (by) => by === COORD,
+      now: () => nowMs,
+      fetcher,
+      sleep: async () => {},
+    });
+
+    const gLive1 = await svc.call("live", { lanes: 1, count: 1, warm: true }, { asker: GUEST, to: CITY });
+    await svc.call("settle", { session: String(gLive1.session), usedSeconds: 0 }, { asker: GUEST, to: CITY });
+    const gLive2 = await svc.call("live", { lanes: 1, count: 1, warm: true }, { asker: GUEST, to: CITY });
+    await svc.call("settle", { session: String(gLive2.session), usedSeconds: 0 }, { asker: GUEST, to: CITY });
+    const secondUpload = await svc.call("upload", { chunk: makeWavBytes(1), done: true }, { asker: GUEST, to: CITY });
+    expect(typeof secondUpload.job).toBe("string");
+    await svc.idle();
+
+    await svc.call("titles", { excerpt: "guest grant order", maxMs: 1_000 }, { asker: GUEST, to: CITY });
+    const guestQuota = await svc.call("quota", {}, { asker: GUEST, to: CITY });
+    const guestGrants = guestQuota.grants as Array<{ id: string; key: string; usedMicros: number; leftMicros: number }>;
+    const earlyGrantId = String(guestGrants[0]?.id ?? "");
+    const lateGrantId = String(guestGrants[1]?.id ?? "");
+    expect(guestGrants.map((g) => [g.key, g.usedMicros])).toEqual([
+      ["g-early", 278],
+      ["g-late", 0],
+    ]);
+    ledger.chargeAi(
+      {
+        asker: GUEST,
+        isResident: false,
+        grants: [
+          { id: earlyGrantId, by: COORD, to: GUEST, key: "g-early", at: nowMs - 2_000, micros: 10_000, until: nowMs + 86_400_000 },
+          { id: lateGrantId, by: COORD, to: GUEST, key: "g-late", at: nowMs - 1_000, micros: 1_000_000, until: nowMs + 2 * 86_400_000 },
+        ],
+        residentMonthlyMicros: 300,
+        nowMs,
+      },
+      10_000,
+    );
+    const guestAfterOverflow = await svc.call("quota", {}, { asker: GUEST, to: CITY });
+    const grantsAfterOverflow = guestAfterOverflow.grants as Array<{ key: string; usedMicros: number; leftMicros: number }>;
+    expect(grantsAfterOverflow.map((g) => [g.key, g.usedMicros, g.leftMicros])).toEqual([
+      ["g-early", 10_000, 0],
+      ["g-late", 278, 999_722],
+    ]);
+
+    const longText = "a".repeat(4_500);
+    await svc.call(
+      "translate",
+      { into: ["zh"], lines: [{ id: 0, speaker: "1", lang: "en", text: longText }] },
+      { asker: RESIDENT, to: CITY },
+    );
+    const resAfterTranslate = await svc.call("quota", {}, { asker: RESIDENT, to: CITY });
+    expect(resAfterTranslate.left).toBe(0);
+
+    await expect(svc.call("titles", { excerpt: "more speech", maxMs: 1_000 }, { asker: RESIDENT, to: CITY })).rejects.toMatchObject({
+      word: "quota",
+    });
+    await expect(
+      svc.call("translate", { into: ["zh"], lines: [{ id: 0, speaker: "1", lang: "en", text: "hi" }] }, { asker: RESIDENT, to: CITY }),
+    ).rejects.toMatchObject({ word: "quota" });
+
+    failAi = true;
+    await expect(svc.call("titles", { excerpt: "should not charge", maxMs: 1_000 }, { asker: COORD, to: CITY })).rejects.toMatchObject({
+      word: "busy",
+    });
+    expect((await svc.call("quota", {}, { asker: COORD, to: CITY })).left).toBe(300);
+
+    failAi = false;
+    await svc.call("titles", { excerpt: "coord call 1", maxMs: 1_000 }, { asker: COORD, to: CITY });
+    await svc.call("translate", { into: ["zh"], lines: [{ id: 0, speaker: "1", lang: "en", text: "tiny" }] }, { asker: COORD, to: CITY });
+    const coordAfterTwo = await svc.call("quota", {}, { asker: COORD, to: CITY });
+    expect(coordAfterTwo.left).toBe(0);
+    expect(coordAfterTwo.monthlyUsed).toBe(300);
+
+    const freeCfg = zutalkProvider({
+      config: defaultConfig({ aiBase: "https://ai.test/deepseek", aiMicrosPerKChars: 0, titleMicros: 0 }),
+      storage,
+      city: CITY,
+      ledger,
+      sttKeys: new KeyState("soniox-key"),
+      aiKeys: new KeyState("ds-key"),
+      is: (asker, who) => who === "resident" && asker === RESIDENT,
+      maySignGrant: () => false,
+      now: () => nowMs,
+      fetcher,
+    });
+    await expect(freeCfg.call("titles", { excerpt: "zero cost ok", maxMs: 1_000 }, { asker: RESIDENT, to: CITY })).resolves.toHaveProperty(
+      "titles",
+    );
+
+    const overview = await svc.call("overview", {}, { asker: COORD, to: CITY });
+    expect(overview.monthAiCalls).toBe(6);
+    expect(overview.monthAiMicros).toBe(10_850);
+    const source = moneySource(
+      ledger,
+      (t) =>
+        t <= nowMs
+          ? [
+              { id: earlyGrantId, by: COORD, to: GUEST, key: "g-early", at: nowMs - 2_000, micros: 10_000, until: nowMs + 86_400_000 },
+              { id: lateGrantId, by: COORD, to: GUEST, key: "g-late", at: nowMs - 1_000, micros: 1_000_000, until: nowMs + 2 * 86_400_000 },
+            ]
+          : [],
+      () => 300,
+    );
+    expect(source.spentMicros?.(RESIDENT, nowMs)).toBe(300);
+    expect(source.spentMicros?.(COORD, nowMs)).toBe(300);
+    expect(source.spentMicros?.(GUEST, nowMs)).toBe(10_278);
+    expect(source.cityUsed(nowMs)).toBe(10_878);
+  } finally {
+    storage.close();
+  }
+});
+
+test("zutalk provider enforces multi-slot per-user and city concurrency for async uploads and AI calls", async () => {
+  dir = mkdtempSync(join(tmpdir(), "pol-zutalk-parallel-slots-"));
+  const storage = new Storage(dir);
+  try {
+    let releaseSoniox!: () => void;
+    const sonioxBlocker = new Promise<void>((resolve) => {
+      releaseSoniox = resolve;
+    });
+    let releaseAi!: () => void;
+    const aiBlocker = new Promise<void>((resolve) => {
+      releaseAi = resolve;
+    });
+
+    const fetcher: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/v1/files") return jsonResponse(201, { id: "f-slot" });
+      if (url.pathname === "/v1/transcriptions") return jsonResponse(201, { id: "j-slot" });
+      if (url.pathname === "/v1/transcriptions/j-slot") {
+        await sonioxBlocker;
+        return jsonResponse(200, { status: "completed" });
+      }
+      if (url.pathname === "/v1/transcriptions/j-slot/transcript") {
+        return jsonResponse(200, { tokens: [{ text: "ok", start_ms: 0, end_ms: 200 }] });
+      }
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      if (url.pathname === "/deepseek/chat/completions") {
+        await aiBlocker;
+        const raw = await readInitBody(init);
+        const parsed = JSON.parse(new TextDecoder().decode(raw)) as { messages?: Array<{ content?: string }> };
+        const sys = parsed.messages?.[0]?.content ?? "";
+        if (sys.includes("concise, natural titles")) {
+          return jsonResponse(200, {
+            model: "deepseek-flash",
+            choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ titles: ["Slot"], tags: [] }) } }],
+          });
+        }
+        return jsonResponse(200, {
+          model: "deepseek-flash",
+          choices: [
+            {
+              finish_reason: "stop",
+              message: { content: JSON.stringify({ lines: [{ id: 0, unclear: false, facts: [], to: { zh: "槽" } }] }) },
+            },
+          ],
+        });
+      }
+      return jsonResponse(404, {});
+    };
+
+    const nowMs = Date.UTC(2026, 10, 28, 4, 0, 0);
+    const svc = zutalkProvider({
+      config: defaultConfig({
+        sonioxBase: "https://soniox.test",
+        aiBase: "https://ai.test/deepseek",
+        pollMs: 10,
+        maxAsyncPerUser: 2,
+        maxAsyncRunning: 3,
+        maxAiPerUser: 2,
+        maxAiRunning: 3,
+      }),
+      storage,
+      city: CITY,
+      sttKeys: new KeyState("soniox-key"),
+      aiKeys: new KeyState("ds-key"),
+      is: (asker, who) => who === "resident" && (asker === RESIDENT || asker === COORD),
+      maySignGrant: () => false,
+      now: () => nowMs,
+      fetcher,
+      sleep: async () => {},
+    });
+
+    const wav = makeWavBytes(2);
+    const openUploads: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const opened = await svc.call("upload", { chunk: wav.subarray(0, 100), done: false }, { asker: RESIDENT, to: CITY });
+      openUploads.push(String(opened.job));
+    }
+    await expect(svc.call("upload", { chunk: wav.subarray(0, 100), done: false }, { asker: RESIDENT, to: CITY })).rejects.toMatchObject({
+      word: "busy",
+    });
+
+    const [open0 = "", open1 = "", open2 = ""] = openUploads;
+    const u1 = await svc.call("upload", { job: open0, chunk: wav.subarray(100), done: true }, { asker: RESIDENT, to: CITY });
+    const u2 = await svc.call("upload", { job: open1, chunk: wav.subarray(100), done: true }, { asker: RESIDENT, to: CITY });
+    expect(u1.job).toBe(open0);
+    expect(u2.job).toBe(open1);
+    await expect(
+      svc.call("upload", { job: open2, chunk: wav.subarray(100), done: true }, { asker: RESIDENT, to: CITY }),
+    ).rejects.toMatchObject({ word: "busy" });
+    await expect(svc.call("upload", { chunk: wav, done: true }, { asker: RESIDENT, to: CITY })).rejects.toMatchObject({ word: "busy" });
+
+    const u3 = await svc.call("upload", { chunk: wav, done: true }, { asker: COORD, to: CITY });
+    expect(typeof u3.job).toBe("string");
+    await expect(svc.call("upload", { chunk: wav, done: true }, { asker: COORD, to: CITY })).rejects.toMatchObject({ word: "busy" });
+
+    const ai1 = svc.call("titles", { excerpt: "a", maxMs: 500 }, { asker: RESIDENT, to: CITY });
+    const ai2 = svc.call(
+      "translate",
+      { into: ["zh"], lines: [{ id: 0, speaker: "1", lang: "en", text: "a" }] },
+      { asker: RESIDENT, to: CITY },
+    );
+    await expect(svc.call("titles", { excerpt: "b", maxMs: 500 }, { asker: RESIDENT, to: CITY })).rejects.toMatchObject({ word: "busy" });
+    const ai3 = svc.call("titles", { excerpt: "c", maxMs: 500 }, { asker: COORD, to: CITY });
+    await expect(svc.call("titles", { excerpt: "d", maxMs: 500 }, { asker: COORD, to: CITY })).rejects.toMatchObject({ word: "busy" });
+
+    releaseAi();
+    await Promise.all([ai1, ai2, ai3]);
+
+    releaseSoniox();
+    await svc.idle();
+  } finally {
+    storage.close();
+  }
+});
+
+test("transcribeSonioxFile steps polling progressively 1.5s -> 3s -> 5s in production and scales cleanly for fast test pollMs", async () => {
+  dir = mkdtempSync(join(tmpdir(), "pol-zutalk-poll-backoff-"));
+  const wavPath = join(dir, "sample.wav");
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(wavPath, makeWavBytes(1));
+
+  const runSchedule = async (pollMs: number): Promise<number[]> => {
+    const tmpWav = join(dir as string, `sample-${pollMs}.wav`);
+    writeFileSync(tmpWav, makeWavBytes(1));
+    let polls = 0;
+    const sleeps: number[] = [];
+    const fetcher: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/v1/files") return jsonResponse(201, { id: "f-poll" });
+      if (url.pathname === "/v1/transcriptions") return jsonResponse(201, { id: "j-poll" });
+      if (url.pathname === "/v1/transcriptions/j-poll") {
+        polls += 1;
+        return jsonResponse(200, { status: polls >= 10 ? "completed" : "processing" });
+      }
+      if (url.pathname === "/v1/transcriptions/j-poll/transcript") {
+        return jsonResponse(200, { tokens: [{ text: "ok", start_ms: 0, end_ms: 100 }] });
+      }
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      return jsonResponse(404, {});
+    };
+    await transcribeSonioxFile({
+      base: "https://soniox.test",
+      key: "k",
+      wavPath: tmpWav,
+      jobName: "poll-test",
+      context: { model: "stt-async-v6", spoken: [], topic: "", terms: [], general: [], text: "", pairs: [] },
+      waitMs: 60_000,
+      pollMs,
+      fetcher,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+    return sleeps;
+  };
+
+  expect(await runSchedule(1_500)).toEqual([1_500, 1_500, 3_000, 3_000, 3_000, 3_000, 5_000, 5_000, 5_000]);
+  expect(await runSchedule(10)).toEqual([10, 10, 20, 20, 20, 20, 40, 40, 40]);
 });

@@ -8,7 +8,7 @@ import type { PersonStore } from "./person.ts";
 import type { Storage } from "./storage.ts";
 
 export const DEFAULT_MAX_BLOB_BYTES = 100 * 1024 * 1024;
-export const DEFAULT_MAX_BLOB_TOTAL_BYTES = 5 * 1024 * 1024 * 1024;
+export const DEFAULT_MAX_BLOB_TOTAL_BYTES = 50 * 1024 * 1024 * 1024;
 
 export function blobPath(root: string, cid: Cid): string {
   return join(root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());

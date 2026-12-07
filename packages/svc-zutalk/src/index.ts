@@ -11,6 +11,7 @@ import type { Context } from "cordis";
 import { description } from "./contract.ts";
 import {
   type ActiveGrantPurse,
+  type AiChargeReceipt,
   type AsyncChargeReceipt,
   type BalanceReport,
   type CityOverviewReport,
@@ -33,6 +34,7 @@ import {
 
 export type {
   ActiveGrantPurse,
+  AiChargeReceipt,
   AsyncChargeReceipt,
   BalanceReport,
   CityOverviewReport,
@@ -94,17 +96,21 @@ export const Config = fields<Config>({
   microsPerSecond: field.volatile(field.integer(1, 10_000, 50)),
   residentMonthlyMicros: field.volatile(field.integer(0, 500_000_000, 3_600_000)),
   asyncMicrosPerSecond: field.volatile(field.integer(1, 10_000, 28)),
+  aiMicrosPerKChars: field.volatile(field.integer(0, 10_000, 250)),
+  titleMicros: field.volatile(field.integer(0, 10_000, 250)),
   sonioxPerDay: field.volatile(field.integer(0, 100_000, 40)),
   citySonioxPerDay: field.volatile(field.integer(0, 1_000_000, 400)),
   aiPerDay: field.volatile(field.integer(0, 100_000, 60)),
   cityAiPerDay: field.volatile(field.integer(0, 1_000_000, 600)),
-  maxOpenLanes: field.volatile(field.integer(1, 500, 32)),
+  maxOpenLanes: field.volatile(field.integer(1, 500, 80)),
   maxMintConcurrency: field.volatile(field.integer(1, 64, 8)),
-  maxAsyncRunning: field.volatile(field.integer(1, 64, 4)),
-  maxAiRunning: field.volatile(field.integer(1, 64, 8)),
+  maxAsyncRunning: field.volatile(field.integer(1, 500, 20)),
+  maxAsyncPerUser: field.volatile(field.integer(1, 32, 5)),
+  maxAiRunning: field.volatile(field.integer(1, 500, 24)),
+  maxAiPerUser: field.volatile(field.integer(1, 32, 5)),
   maxAudioBytes: field.volatile(field.integer(1_024, 2_000_000_000, 512 * 1024 * 1024)),
   waitMs: field.volatile(field.integer(1_000, 86_400_000, 3_600_000)),
-  pollMs: field.volatile(field.integer(10, 60_000, 2_000)),
+  pollMs: field.volatile(field.integer(10, 60_000, 1_500)),
   keepMs: field.volatile(field.integer(1_000, 7 * 86_400_000, 6 * 3_600_000)),
 });
 

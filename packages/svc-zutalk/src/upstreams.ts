@@ -279,6 +279,8 @@ export async function transcribeSonioxFile(opts: {
     if (!sonioxJobId) throw new ProviderError(provider, 502, "missing transcription id");
 
     const deadline = Date.now() + opts.waitMs;
+    const base = Math.max(10, Math.trunc(opts.pollMs));
+    let polls = 0;
     for (;;) {
       const statusObj = asObject(
         await providerJson(
@@ -295,7 +297,9 @@ export async function transcribeSonioxFile(opts: {
         );
       }
       if (Date.now() >= deadline) throw new ProviderError(provider, 504, "transcription timed out");
-      await opts.sleep(opts.pollMs);
+      const delayMs = polls < 2 ? base : polls < 6 ? base * 2 : base >= 500 ? Math.max(base * 2, Math.min(base * 4, 5_000)) : base * 4;
+      polls += 1;
+      await opts.sleep(delayMs);
     }
 
     const transcript = asObject(
