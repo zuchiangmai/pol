@@ -51,7 +51,7 @@ export function decodeVarint(bytes: Uint8Array, offset: number): { readonly valu
 
 /**
  * Encodes a DASL CAR v1 archive as an array of byte chunks ready for `new Blob(chunks)`
- * or streaming writes, checking each block against its CID before emitting.
+ * or streaming writes, checking each block against its CID before emitting; DRISL blocks must decode canonically.
  */
 export function writeCarChunks(roots: readonly Cid[], blocks: Iterable<CarBlock>): Uint8Array[] {
   const headerBytes = encode({ version: 1, roots: [...roots] });
@@ -60,6 +60,13 @@ export function writeCarChunks(roots: readonly Cid[], blocks: Iterable<CarBlock>
     const cid = Cid.fromBytes(block.cid.bytes);
     if (!cid.matches(block.bytes)) {
       throw new CarError(`block ${cid.toString()} does not match its bytes`);
+    }
+    if (cid.codec === DRISL) {
+      try {
+        decode(block.bytes);
+      } catch (err) {
+        throw new CarError(`DRISL block ${cid.toString()} is not canonical: ${err instanceof DecodeError ? err.message : String(err)}`);
+      }
     }
     chunks.push(encodeVarint(CID_LENGTH + block.bytes.length), cid.bytes, block.bytes);
   }

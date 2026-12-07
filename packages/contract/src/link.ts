@@ -19,5 +19,5 @@ const STEPS: Readonly<Record<string, NextStep>> = {
 
 /** What happens next after a failure with this word. "Software treats a word it does not know as deny." */
 export function stepOf(word: string): NextStep {
-  return STEPS[word] ?? "no";
+  return (Object.hasOwn(STEPS, word) ? STEPS[word] : undefined) ?? "no";
 }
