@@ -1,13 +1,22 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { ActionOutcome, CommandSpec, Prompt } from "@pol/contract/outcome";
+import type { ActionErrorCode, ActionOutcome, CommandSpec, Prompt } from "@pol/contract/outcome";
 import { commandDescriptorOf, commandToolsJsonSchema } from "@pol/contract/outcome";
 import { bodyCid, Cid, type Value, type ValueMap, valueProblem } from "@pol/zu";
 import { CliUsageError, extractGlobalFlags, parseCommandFlags } from "./args.ts";
+import { APP_CATALOG, findAppMeta, loadAllAppSchemas, loadAppSchema } from "./catalog.ts";
+import {
+  formatAppHelp,
+  formatAppList,
+  formatCommandHelp,
+  formatDryRunHuman,
+  formatHumanData,
+  formatHumanError,
+  formatMainHelp,
+} from "./format.ts";
 import type { ScopedPass } from "./pass.ts";
 import { type CreatedApproval, consumeApprovalToken, createApprovalToken } from "./resume.ts";
 import { defaultDataDir, missingAppOutcome, missingCommandOutcome, startCommandRuntime } from "./runtime.ts";
-import { loadAllAppSchemas, loadAppSchema } from "./schema.ts";
 
 export interface CliIo {
   readonly stdout: (line: string) => void;
@@ -22,6 +31,10 @@ const DEFAULT_IO: CliIo = {
   readStdin: () => readFileSync(0, "utf8"),
   isTTY: Boolean(process.stdin.isTTY && process.stderr.isTTY),
 };
+
+const RESUME_USAGE = `Usage: pol resume <token> [--dir <path>] [--city <did-or-url>] [--local] [--pass <token-or-file>] [--json]
+
+Approve and execute a command that returned a needs_approval token.`;
 
 function defaultReadInput(raw: string, io: CliIo): Record<string, unknown> {
   const text = raw === "-" ? (io.readStdin ? io.readStdin() : readFileSync(0, "utf8")) : raw;
@@ -63,6 +76,33 @@ function toDrislCandidate(value: unknown): Value {
   return null;
 }
 
+function applyLocalDefaults(appName: string, cmdName: string, args: Record<string, unknown>, local: boolean): Record<string, unknown> {
+  if (local && appName === "identity" && cmdName === "create" && !Object.hasOwn(args, "submitPlc")) {
+    return { ...args, submitPlc: false };
+  }
+  return args;
+}
+
+function emitUsageError(message: string, nextStep: string, jsonMode: boolean, io: CliIo, code: ActionErrorCode = "invalid"): number {
+  if (jsonMode) {
+    io.stdout(
+      JSON.stringify({
+        ok: false,
+        error: {
+          code,
+          retryable: false,
+          messageKey: message,
+          nextStep,
+        },
+      }),
+    );
+  } else {
+    io.stderr(`pol: ${message}`);
+    if (nextStep !== "") io.stderr(`Next: ${nextStep}`);
+  }
+  return 2;
+}
+
 function emitOutcome(
   outcome: ActionOutcome<unknown>,
   jsonMode: boolean,
@@ -81,16 +121,33 @@ function emitOutcome(
     return outcome.ok ? 0 : 1;
   }
   if (outcome.ok) {
-    if (extra?.dryRun) {
-      io.stdout(`dry-run ok: ${JSON.stringify(outcome.data)}`);
+    if (
+      extra?.dryRun &&
+      outcome.data !== null &&
+      typeof outcome.data === "object" &&
+      "app" in outcome.data &&
+      "command" in outcome.data &&
+      "effect" in outcome.data &&
+      "confirm" in outcome.data &&
+      "args" in outcome.data
+    ) {
+      io.stdout(
+        formatDryRunHuman(
+          outcome.data as {
+            readonly app: string;
+            readonly command: string;
+            readonly effect: string;
+            readonly confirm: boolean;
+            readonly args: Record<string, unknown>;
+          },
+        ),
+      );
     } else {
-      io.stdout(JSON.stringify(outcome.data, null, 2));
+      io.stdout(formatHumanData(outcome.data));
     }
     return 0;
   }
-  io.stderr(`error (${outcome.error.code}): ${outcome.error.messageKey}`);
-  if (outcome.error.nextStep) io.stderr(`next: ${outcome.error.nextStep}`);
-  if (extra?.approval) io.stderr(`resume: pol resume ${extra.approval.token}`);
+  io.stderr(formatHumanError(outcome, extra?.approval));
   return 1;
 }
 
@@ -99,17 +156,16 @@ function buildConfirmPrompt(spec: CommandSpec, args: Record<string, unknown>): P
   return undefined;
 }
 
-export function runSchemaCli(argv: readonly string[], io: CliIo = DEFAULT_IO): number {
+export async function runSchemaCli(argv: readonly string[], io: CliIo = DEFAULT_IO): Promise<number> {
   let flags: ReturnType<typeof extractGlobalFlags>;
   try {
     flags = extractGlobalFlags(argv);
   } catch (err) {
-    io.stderr(`pol: ${err instanceof Error ? err.message : String(err)}`);
-    return 2;
+    return emitUsageError(err instanceof Error ? err.message : String(err), 'Run "pol --help" for usage.', argv.includes("--json"), io);
   }
   const appName = flags.rest[0];
   if (!appName) {
-    const apps = loadAllAppSchemas();
+    const apps = await loadAllAppSchemas();
     io.stdout(
       JSON.stringify({
         apps: apps.map((entry) => ({
@@ -123,7 +179,7 @@ export function runSchemaCli(argv: readonly string[], io: CliIo = DEFAULT_IO): n
     );
     return 0;
   }
-  const entry = loadAppSchema(appName);
+  const entry = await loadAppSchema(appName);
   if (!entry) {
     return emitOutcome(missingAppOutcome(appName), true, io);
   }
@@ -144,23 +200,28 @@ export async function runResumeCli(argv: readonly string[], io: CliIo = DEFAULT_
   try {
     flags = extractGlobalFlags(argv);
   } catch (err) {
-    io.stderr(`pol resume: ${err instanceof Error ? err.message : String(err)}`);
-    return 2;
+    return emitUsageError(
+      err instanceof Error ? err.message : String(err),
+      'Run "pol resume --help" for usage.',
+      argv.includes("--json"),
+      io,
+    );
   }
-  const token = flags.rest[0];
+  if (flags.help) {
+    io.stdout(RESUME_USAGE);
+    return 0;
+  }
+  const [token, extraToken] = flags.rest;
   if (!token) {
-    const errOutcome: ActionOutcome<never> = {
-      ok: false,
-      error: {
-        code: "invalid",
-        retryable: false,
-        messageKey: "Usage: pol resume <token> [--dir <path>] [--json]",
-        nextStep: "Pass the approval token returned by a needs_approval command.",
-      },
-    };
-    if (flags.json) io.stdout(JSON.stringify(errOutcome));
-    else io.stderr(errOutcome.error.messageKey);
-    return 2;
+    return emitUsageError(
+      "Usage: pol resume <token> [--dir <path>] [--json]",
+      "Pass the approval token returned by a needs_approval command.",
+      flags.json,
+      io,
+    );
+  }
+  if (extraToken !== undefined) {
+    return emitUsageError(`unexpected argument "${extraToken}"`, 'Run "pol resume --help" for usage.', flags.json, io);
   }
 
   const dataDir = resolve(flags.dir && flags.dir.trim() !== "" ? flags.dir.trim() : defaultDataDir());
@@ -191,7 +252,7 @@ export async function runResumeCli(argv: readonly string[], io: CliIo = DEFAULT_
       );
     }
     if (pending.passDigest === undefined || pass.rawDigest === pending.passDigest) {
-      const staticDescriptor = loadAppSchema(pending.app)?.commands[pending.command];
+      const staticDescriptor = (await loadAppSchema(pending.app))?.commands[pending.command];
       const precheck = await enforcePass(pass, pending.app, pending.command, staticDescriptor?.effect);
       if (!precheck.ok) return emitOutcome(precheck, flags.json, io);
     }
@@ -244,9 +305,7 @@ export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT
   try {
     flags = extractGlobalFlags(argv);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    io.stderr(`pol: ${msg}`);
-    return 2;
+    return emitUsageError(err instanceof Error ? err.message : String(err), 'Run "pol --help" for usage.', argv.includes("--json"), io);
   }
 
   if (flags.schema) {
@@ -254,25 +313,63 @@ export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT
   }
 
   const [appName, cmdName, ...cmdTokens] = flags.rest;
-  if (!appName || !cmdName) {
-    const msg =
-      "usage: pol <app> <cmd> [--flags] [--input -] [--json] [--dry-run] [--local] [--dir <path>] [--city <url>] [--pass <token-or-file>]";
-    if (flags.json) {
-      io.stdout(
-        JSON.stringify({
-          ok: false,
-          error: {
-            code: "invalid",
-            retryable: false,
-            messageKey: msg,
-            nextStep: 'Run "pol --schema" to inspect available apps and commands.',
-          },
-        }),
-      );
-    } else {
-      io.stderr(msg);
+
+  if (flags.list && !appName) {
+    io.stdout(formatAppList(APP_CATALOG, flags.json));
+    return 0;
+  }
+
+  if (flags.help) {
+    if (!appName) {
+      io.stdout(formatMainHelp(APP_CATALOG));
+      return 0;
     }
-    return 2;
+    const schemaEntry = await loadAppSchema(appName);
+    if (!schemaEntry) {
+      return emitUsageError(`unknown app "${appName}".`, 'Run "pol --list" to see available apps.', flags.json, io, "not_found");
+    }
+    if (!cmdName) {
+      io.stdout(formatAppHelp(schemaEntry));
+      return 0;
+    }
+    const descriptor = schemaEntry.commands[cmdName];
+    if (!descriptor) {
+      return emitUsageError(
+        `unknown command "${appName} ${cmdName}".`,
+        `Run "pol ${appName} --help" to list available commands.`,
+        flags.json,
+        io,
+        "not_found",
+      );
+    }
+    io.stdout(formatCommandHelp(schemaEntry, cmdName, descriptor));
+    return 0;
+  }
+
+  if (!appName) {
+    return emitUsageError("missing app and command.", 'Run "pol --help" for usage.', flags.json, io);
+  }
+
+  if (!cmdName) {
+    if (!findAppMeta(appName)) {
+      return emitUsageError(`unknown app "${appName}".`, 'Run "pol --list" to see available apps.', flags.json, io, "not_found");
+    }
+    return emitUsageError(`missing command for "${appName}".`, `Run "pol ${appName} --help" to list available commands.`, flags.json, io);
+  }
+
+  const schemaEntry = await loadAppSchema(appName);
+  if (!schemaEntry) {
+    return emitUsageError(`unknown app "${appName}".`, 'Run "pol --list" to see available apps.', flags.json, io, "not_found");
+  }
+  const staticDescriptor = schemaEntry.commands[cmdName];
+  if (!staticDescriptor) {
+    return emitUsageError(
+      `unknown command "${appName} ${cmdName}".`,
+      `Run "pol ${appName} --help" to list available commands.`,
+      flags.json,
+      io,
+      "not_found",
+    );
   }
 
   let pass: ScopedPass | undefined;
@@ -302,57 +399,27 @@ export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT
     try {
       baseInput = defaultReadInput(flags.input, io);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (flags.json) {
-        io.stdout(
-          JSON.stringify({
-            ok: false,
-            error: {
-              code: "invalid",
-              retryable: false,
-              messageKey: msg,
-              nextStep: "Pass a valid JSON object to --input.",
-            },
-          }),
-        );
-      } else {
-        io.stderr(`pol: ${msg}`);
-      }
-      return 2;
+      return emitUsageError(err instanceof Error ? err.message : String(err), "Pass a valid JSON object to --input.", flags.json, io);
     }
   }
 
-  if (flags.dryRun) {
-    const schemaEntry = loadAppSchema(appName);
-    if (!schemaEntry) return emitOutcome(missingAppOutcome(appName), flags.json, io);
-    const descriptor = schemaEntry.commands[cmdName];
-    if (!descriptor) return emitOutcome(missingCommandOutcome(appName, cmdName), flags.json, io);
+  let parsedArgs: Record<string, unknown>;
+  try {
+    parsedArgs = parseCommandFlags(cmdTokens, staticDescriptor.args, baseInput);
+  } catch (err) {
+    return emitUsageError(
+      err instanceof Error ? err.message : String(err),
+      `Run "pol ${appName} ${cmdName} --help" to inspect valid options.`,
+      flags.json,
+      io,
+    );
+  }
 
-    let parsedArgs: Record<string, unknown>;
-    try {
-      parsedArgs = parseCommandFlags(cmdTokens, descriptor.args, baseInput);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (flags.json) {
-        io.stdout(
-          JSON.stringify({
-            ok: false,
-            error: {
-              code: "invalid",
-              retryable: false,
-              messageKey: msg,
-              nextStep: `Run "pol ${appName} --schema" to inspect valid flags for ${appName}.${cmdName}.`,
-            },
-          }),
-        );
-      } else {
-        io.stderr(`pol: ${msg}`);
-      }
-      return 2;
-    }
+  parsedArgs = applyLocalDefaults(appName, cmdName, parsedArgs, flags.local);
 
-    const vp = valueProblem(descriptor.args, toDrislCandidate(parsedArgs), "input");
-    if (vp !== undefined) {
+  const vp = valueProblem(staticDescriptor.args, toDrislCandidate(parsedArgs), "input");
+  if (vp !== undefined) {
+    if (flags.dryRun) {
       return emitOutcome(
         {
           ok: false,
@@ -360,29 +427,37 @@ export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT
             code: "invalid",
             retryable: false,
             messageKey: `Invalid arguments: ${vp}`,
-            nextStep: `Run "pol ${appName} --schema" and provide all required fields.`,
+            nextStep: `Run "pol ${appName} ${cmdName} --help" and provide all required options.`,
           },
         },
         flags.json,
         io,
       );
     }
+    return emitUsageError(
+      `Invalid arguments: ${vp}`,
+      `Run "pol ${appName} ${cmdName} --help" to inspect required options.`,
+      flags.json,
+      io,
+    );
+  }
 
+  if (flags.dryRun) {
     if (pass) {
       const { enforcePass } = await import("./pass.ts");
-      const checked = await enforcePass(pass, appName, cmdName, descriptor.effect);
+      const checked = await enforcePass(pass, appName, cmdName, staticDescriptor.effect);
       if (!checked.ok) return emitOutcome(checked, flags.json, io);
     }
 
-    const tool = commandToolsJsonSchema(appName, { [cmdName]: descriptor })[0];
+    const tool = commandToolsJsonSchema(appName, { [cmdName]: staticDescriptor })[0];
     return emitOutcome(
       {
         ok: true,
         data: {
           app: appName,
           command: cmdName,
-          effect: descriptor.effect,
-          confirm: Boolean(descriptor.confirm),
+          effect: staticDescriptor.effect,
+          confirm: Boolean(staticDescriptor.confirm),
           args: parsedArgs,
           schema: tool,
         },
@@ -395,8 +470,7 @@ export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT
 
   if (pass) {
     const { enforcePass } = await import("./pass.ts");
-    const staticDescriptor = loadAppSchema(appName)?.commands[cmdName];
-    const precheck = await enforcePass(pass, appName, cmdName, staticDescriptor?.effect);
+    const precheck = await enforcePass(pass, appName, cmdName, staticDescriptor.effect);
     if (!precheck.ok) return emitOutcome(precheck, flags.json, io);
   }
 
@@ -415,29 +489,6 @@ export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT
     if (!cmds) return emitOutcome(missingAppOutcome(appName), flags.json, io);
     const spec = cmds[cmdName];
     if (!spec) return emitOutcome(missingCommandOutcome(appName, cmdName), flags.json, io);
-
-    let parsedArgs: Record<string, unknown>;
-    try {
-      parsedArgs = parseCommandFlags(cmdTokens, spec.args, baseInput);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (flags.json) {
-        io.stdout(
-          JSON.stringify({
-            ok: false,
-            error: {
-              code: "invalid",
-              retryable: false,
-              messageKey: msg,
-              nextStep: `Run "pol ${appName} --schema" to inspect valid flags for ${appName}.${cmdName}.`,
-            },
-          }),
-        );
-      } else {
-        io.stderr(`pol: ${msg}`);
-      }
-      return 2;
-    }
 
     if (pass) {
       const { enforcePass } = await import("./pass.ts");

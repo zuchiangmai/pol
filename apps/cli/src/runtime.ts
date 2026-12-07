@@ -1,14 +1,14 @@
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { type App, boot, type Layer, type ModuleTable, type Patch, type Profile } from "@pol/boot";
 import { SHORT_NAME, type ShippedEntry } from "@pol/contract/market";
 import { type ActionOutcome, type CommandMap, isCommandMap } from "@pol/contract/outcome";
 import { deviceModules as kernelModules } from "@pol/device/modules";
 import type { UpgradeService } from "@pol/upgrade/device";
+import { type AppSchemaEntry, loadAllAppSchemas } from "./catalog.ts";
 import { cliDeviceLayer, mcpLayer } from "./cli-layers.ts";
 import type { ProfileName } from "./profiles.ts";
-import { type AppSchemaEntry, findMarketDistDir, loadAllAppSchemas } from "./schema.ts";
 
 export function defaultDataDir(env: Readonly<Record<string, string | undefined>> = process.env): string {
   const xdg = env.XDG_DATA_HOME?.trim();
@@ -47,8 +47,22 @@ export interface CommandRuntime {
   readonly cityDid: string;
   readonly local: boolean;
   commandsOf(appName: string): Promise<CommandMap | undefined>;
-  schemas(): readonly AppSchemaEntry[];
+  schemas(): Promise<readonly AppSchemaEntry[]>;
   dispose(options?: { readonly flush?: boolean }): Promise<void>;
+}
+
+function findMarketDistDir(startDir: string = import.meta.dirname): string | undefined {
+  let dir = resolve(startDir);
+  for (let i = 0; i < 6; i++) {
+    const candidate = join(dir, "market", "dist");
+    if (existsSync(join(candidate, "index.json"))) return candidate;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  const cwdCandidate = join(process.cwd(), "market", "dist");
+  if (existsSync(join(cwdCandidate, "index.json"))) return cwdCandidate;
+  return undefined;
 }
 
 function readShippedEntries(marketDistDir: string | undefined): ShippedEntry[] {
@@ -83,17 +97,38 @@ function buildCliModules(marketDistDir: string | undefined): ModuleTable {
     "@pol/app-vault": () => import("@pol/app-vault"),
     "@pol/app-workshop": () => import("@pol/app-workshop"),
     "@pol/upgrade/device": () => import("@pol/upgrade/device"),
+    "@pol-market/archive": () => import("@pol-market/archive"),
     "@pol-market/bulletin": () => import("@pol-market/bulletin"),
+    "@pol-market/card": () => import("@pol-market/card"),
+    "@pol-market/clock": () => import("@pol-market/clock"),
+    "@pol-market/curate": () => import("@pol-market/curate"),
+    "@pol-market/echo": () => import("@pol-market/echo"),
+    "@pol-market/embassy": () => import("@pol-market/embassy"),
+    "@pol-market/events": () => import("@pol-market/events"),
+    "@pol-market/garden": () => import("@pol-market/garden"),
+    "@pol-market/live": () => import("@pol-market/live"),
+    "@pol-market/local": () => import("@pol-market/local"),
+    "@pol-market/plaza": () => import("@pol-market/plaza"),
+    "@pol-market/poap": () => import("@pol-market/poap"),
+    "@pol-market/podcast": () => import("@pol-market/podcast"),
+    "@pol-market/podcast-r2": () => import("@pol-market/podcast-r2"),
+    "@pol-market/post": () => import("@pol-market/post"),
+    "@pol-market/role": () => import("@pol-market/role"),
+    "@pol-market/sola": () => import("@pol-market/sola"),
+    "@pol-market/spaces": () => import("@pol-market/spaces"),
+    "@pol-market/who": () => import("@pol-market/who"),
+    "@pol-market/zutalk": () => import("@pol-market/zutalk"),
   };
   if (marketDistDir) {
     const entries = readShippedEntries(marketDistDir);
     for (const entry of entries) {
-      if (!SHORT_NAME.test(entry.name) || entry.name === "bulletin" || entry.name === "health" || entry.name.startsWith("health-")) {
+      const modKey = `@pol-market/${entry.name}`;
+      if (!SHORT_NAME.test(entry.name) || Object.hasOwn(table, modKey) || entry.name === "health" || entry.name.startsWith("health-")) {
         continue;
       }
       const file = join(marketDistDir, `${entry.name}.js`);
       if (!existsSync(file)) continue;
-      table[`@pol-market/${entry.name}`] = async () => {
+      table[modKey] = async () => {
         const { loadCompiledMarketBundle } = await import("./market-bundle.ts");
         return loadCompiledMarketBundle(entry.name, file);
       };
@@ -126,7 +161,7 @@ async function resolveCityOption(
 ): Promise<{ readonly did: string; readonly label: string; readonly origin?: string }> {
   const candidate = rawCity?.trim() || process.env.POL_CITY?.trim() || "";
   if (candidate === "") {
-    return readSavedCity(dataDir) ?? { did: "", label: "本城" };
+    return readSavedCity(dataDir) ?? { did: "", label: "Polis" };
   }
   if (candidate.startsWith("did:")) {
     return { did: candidate, label: candidate };
@@ -366,7 +401,7 @@ export async function startCommandRuntime(options: RuntimeOptions): Promise<Comm
     cityDid: resolvedCityDid,
     local,
     commandsOf: ensureCommands,
-    schemas: () => loadAllAppSchemas(marketDistDir),
+    schemas: () => loadAllAppSchemas(),
     async dispose(disposeOptions?: { readonly flush?: boolean }): Promise<void> {
       if (disposeOptions?.flush !== false) {
         await app.ctx
@@ -386,7 +421,7 @@ export function missingCommandOutcome(appName: string, command: string): ActionO
       code: "not_found",
       retryable: false,
       messageKey: `Unknown command "${appName}.${command}".`,
-      nextStep: `Run "pol ${appName} --schema" to list available commands for ${appName}.`,
+      nextStep: `Run "pol ${appName} --help" to list available commands for ${appName}.`,
     },
   };
 }
@@ -398,7 +433,7 @@ export function missingAppOutcome(appName: string): ActionOutcome<never> {
       code: "not_found",
       retryable: false,
       messageKey: `Unknown app "${appName}".`,
-      nextStep: 'Run "pol --schema" to list available apps and commands.',
+      nextStep: 'Run "pol --list" to see available apps.',
     },
   };
 }

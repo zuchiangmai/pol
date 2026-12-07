@@ -1,15 +1,10 @@
-const USAGE = `usage: pol --profile <host|dev|device|page|health|cli|mcp> [--patch <layer.json>]... [--dump]
-       pol <app> <cmd> [--flags] [--input -] [--json] [--dry-run] [--local] [--dir <path>] [--city <url>] [--pass <token-or-file>]
-       pol [<app>] --schema
-       pol resume <token> [--dir <path>] [--json]
-       pol mcp [--dir <path>] [--city <url>] [--local] [--pass <token-or-file>]
-       pol agent <start|get|watch|approve|say|stop|list> --host <url> ...`;
+import { APP_CATALOG, loadAllAppSchemas, loadAppSchema } from "./catalog.ts";
+import { formatAppList, formatMainHelp } from "./format.ts";
 
 async function runFastSchema(argv: readonly string[]): Promise<number> {
-  const { loadAllAppSchemas, loadAppSchema } = await import("./schema.ts");
   const appName = argv.find((token) => !token.startsWith("-"));
   if (!appName) {
-    const apps = loadAllAppSchemas();
+    const apps = await loadAllAppSchemas();
     process.stdout.write(
       `${JSON.stringify({
         apps: apps.map((entry) => ({
@@ -23,7 +18,7 @@ async function runFastSchema(argv: readonly string[]): Promise<number> {
     );
     return 0;
   }
-  const entry = loadAppSchema(appName);
+  const entry = await loadAppSchema(appName);
   if (!entry) {
     process.stdout.write(
       `${JSON.stringify({
@@ -32,7 +27,7 @@ async function runFastSchema(argv: readonly string[]): Promise<number> {
           code: "not_found",
           retryable: false,
           messageKey: `Unknown app "${appName}".`,
-          nextStep: 'Run "pol --schema" to list available apps and commands.',
+          nextStep: 'Run "pol --list" to see available apps.',
         },
       })}\n`,
     );
@@ -69,13 +64,41 @@ function stripProfileFlag(argv: readonly string[]): { readonly profile?: string;
   return { ...(profile !== undefined ? { profile } : {}), rest };
 }
 
+function errorCodeOf(err: unknown): string {
+  if (err !== null && typeof err === "object" && "code" in err) {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === "string") return code;
+  }
+  return "";
+}
+
 async function main(): Promise<number> {
   const argv = process.argv.slice(2);
   const first = argv[0];
 
-  if (!first || first === "--help" || first === "-h") {
-    console.error(USAGE);
-    return first ? 0 : 2;
+  if (!first) {
+    process.stderr.write(`${formatMainHelp(APP_CATALOG)}\n`);
+    return 2;
+  }
+
+  if (first === "--help" || first === "-h") {
+    const nonFlags = argv.slice(1).filter((token) => !token.startsWith("-"));
+    if (nonFlags.length > 0) {
+      const { runCommandCli } = await import("./command.ts");
+      return runCommandCli([...nonFlags, "--help"]);
+    }
+    process.stdout.write(`${formatMainHelp(APP_CATALOG)}\n`);
+    return 0;
+  }
+
+  if (first === "--list") {
+    const extra = argv.slice(1).find((token) => token !== "--json");
+    if (extra !== undefined) {
+      process.stderr.write(`pol: unknown option "${extra}". Run "pol --help" for usage.\n`);
+      return 2;
+    }
+    process.stdout.write(`${formatAppList(APP_CATALOG, argv.includes("--json"))}\n`);
+    return 0;
   }
 
   if (argv.includes("--schema") && !argv.includes("--profile")) {
@@ -98,17 +121,6 @@ async function main(): Promise<number> {
   }
 
   if (!first.startsWith("-")) {
-    const second = argv[1];
-    if (
-      first === "bulletin" &&
-      (second === "list" || second === "today") &&
-      argv.includes("--local") &&
-      !argv.includes("--dry-run") &&
-      !argv.includes("--schema")
-    ) {
-      const { runLocalBulletinRead } = await import("./local-read.ts");
-      return runLocalBulletinRead(argv);
-    }
     const { runCommandCli } = await import("./command.ts");
     return runCommandCli(argv);
   }
@@ -143,12 +155,13 @@ async function main(): Promise<number> {
       strict: true,
     });
     if (values.profile === undefined || !isProfileName(values.profile)) {
-      console.error(USAGE);
+      const bad = values.profile !== undefined ? `unknown profile "${values.profile}"` : "missing --profile";
+      process.stderr.write(`pol: ${bad}. Run "pol --help" for usage.\n`);
       return 2;
     }
     const profile = profiles[values.profile];
     if (values.profile === "device") {
-      console.error("pol: the device profile starts in the device page (apps/web), not here");
+      process.stderr.write("pol: the device profile starts in the device page (apps/web), not here\n");
       return 2;
     }
     const overlays = (values.patch ?? []).map(readLayer);
@@ -162,7 +175,7 @@ async function main(): Promise<number> {
       started.dispose().then(
         () => process.exit(0),
         (err: unknown) => {
-          console.error(`pol: stopping failed: ${err instanceof Error ? err.message : String(err)}`);
+          process.stderr.write(`pol: stopping failed: ${err instanceof Error ? err.message : String(err)}\n`);
           process.exit(1);
         },
       );
@@ -178,11 +191,17 @@ async function main(): Promise<number> {
     if (stopping) close(app);
     return -1;
   } catch (err) {
+    if (errorCodeOf(err).startsWith("ERR_PARSE_ARGS_")) {
+      const msg = err instanceof Error ? err.message : String(err);
+      process.stderr.write(`pol: ${msg}. Run "pol --help" for usage.\n`);
+      return 2;
+    }
     if (err instanceof BootError || err instanceof ConfigError) {
-      console.error(`pol: ${err.message}`);
+      process.stderr.write(`pol: ${err.message}\n`);
       return 1;
     }
-    throw err;
+    process.stderr.write(`pol: ${err instanceof Error ? err.message : String(err)}\n`);
+    return 1;
   }
 }
 
@@ -193,10 +212,16 @@ async function drainOutput(): Promise<void> {
 }
 
 if (import.meta.main) {
-  main().then(async (code) => {
-    if (code >= 0) {
+  main()
+    .then(async (code) => {
+      if (code >= 0) {
+        await drainOutput();
+        process.exit(code);
+      }
+    })
+    .catch(async (err: unknown) => {
+      process.stderr.write(`pol: ${err instanceof Error ? err.message : String(err)}\n`);
       await drainOutput();
-      process.exit(code);
-    }
-  });
+      process.exit(1);
+    });
 }

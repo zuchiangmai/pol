@@ -115,8 +115,13 @@ export async function runAgentCli(
 ): Promise<number> {
   const [sub, ...rest] = argv;
   if (!sub || sub === "--help" || sub === "-h") {
-    io.stderr(AGENT_USAGE);
+    if (sub) io.stdout(AGENT_USAGE);
+    else io.stderr(AGENT_USAGE);
     return sub ? 0 : 2;
+  }
+  if (rest.includes("--help") || rest.includes("-h")) {
+    io.stdout(AGENT_USAGE);
+    return 0;
   }
 
   try {
@@ -282,7 +287,8 @@ export async function runAgentCli(
       io.stderr(`pol agent: ${err.err} (${err.status}): ${err.message}`);
       return 1;
     }
+    const code = err !== null && typeof err === "object" && "code" in err ? String((err as { code?: unknown }).code) : "";
     io.stderr(`pol agent: ${err instanceof Error ? err.message : String(err)}`);
-    return 1;
+    return code.startsWith("ERR_PARSE_ARGS_") ? 2 : 1;
   }
 }

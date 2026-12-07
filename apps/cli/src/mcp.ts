@@ -35,6 +35,9 @@ export interface McpServerOptions {
 }
 
 const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
+const MCP_USAGE = `Usage: pol mcp [--dir <path>] [--city <did-or-url>] [--local] [--pass <token-or-file>]
+
+Start the stdio Model Context Protocol (MCP) server exposing all 31 Pol apps as tools.`;
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -52,9 +55,9 @@ function rpcErr(id: string | number | null, code: number, message: string): Reco
   return { jsonrpc: "2.0", id, error: { code, message } };
 }
 
-function listMcpTools(runtime: CommandRuntime, pass: ScopedPass | undefined): McpTool[] {
+async function listMcpTools(runtime: CommandRuntime, pass: ScopedPass | undefined): Promise<McpTool[]> {
   const tools: McpTool[] = [];
-  for (const entry of runtime.schemas()) {
+  for (const entry of await runtime.schemas()) {
     for (const tool of commandToolsJsonSchema(entry.app, entry.commands)) {
       const dot = tool.name.indexOf(".");
       const appName = dot > 0 ? tool.name.slice(0, dot) : entry.app;
@@ -109,7 +112,11 @@ async function handleToolCall(
   const appName = rawName.slice(0, dot);
   const cmdName = rawName.slice(dot + 1);
   const rawArgs = rec.arguments;
-  const args = isObject(rawArgs) ? rawArgs : {};
+  const parsedArgs = isObject(rawArgs) ? rawArgs : {};
+  const args =
+    runtime.local && appName === "identity" && cmdName === "create" && !Object.hasOwn(parsedArgs, "submitPlc")
+      ? { ...parsedArgs, submitPlc: false }
+      : parsedArgs;
 
   const cmds = await runtime.commandsOf(appName);
   if (!cmds) {
@@ -220,7 +227,7 @@ export async function runMcpServer(options: McpServerOptions = {}): Promise<numb
       return;
     }
     if (req.method === "tools/list") {
-      writeJsonRpc(stdout, rpcOk(id, { tools: listMcpTools(runtime, options.pass) }));
+      writeJsonRpc(stdout, rpcOk(id, { tools: await listMcpTools(runtime, options.pass) }));
       return;
     }
     if (req.method === "tools/call") {
@@ -287,12 +294,21 @@ export async function runMcpCli(
   argv: readonly string[],
   streams?: { readonly stdin?: Readable; readonly stdout?: Writable; readonly stderr?: Writable },
 ): Promise<number> {
+  const stdout = streams?.stdout ?? process.stdout;
   const stderr = streams?.stderr ?? process.stderr;
   let flags: ReturnType<typeof extractGlobalFlags>;
   try {
     flags = extractGlobalFlags(argv);
   } catch (err) {
     stderr.write(`pol mcp: ${err instanceof Error ? err.message : String(err)}\n`);
+    return 2;
+  }
+  if (flags.help) {
+    stdout.write(`${MCP_USAGE}\n`);
+    return 0;
+  }
+  if (flags.rest.length > 0) {
+    stderr.write(`pol mcp: unexpected argument "${flags.rest[0] ?? ""}". Run "pol mcp --help" for usage.\n`);
     return 2;
   }
   let pass: ScopedPass | undefined;

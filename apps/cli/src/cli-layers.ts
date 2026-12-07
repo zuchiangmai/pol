@@ -16,13 +16,13 @@ export const cliDeviceLayer = {
     { op: "insert", row: { id: "sync", name: "@pol/device/sync" } },
     { op: "insert", row: { id: "files", name: "@pol/device/files" } },
     { op: "insert", row: { id: "projections", name: "@pol/device/projections" } },
-    { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: "", label: "本城" } } },
+    { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: "", label: "Polis" } } },
     { op: "insert", row: { id: "names", name: "@pol/names" } },
     { op: "insert", row: { id: "clock", name: "@pol/device/clock" } },
     { op: "insert", row: { id: "random", name: "@pol/device/random" } },
     {
       op: "insert",
-      row: { id: "garden", name: "@pol/garden/device", config: { origin: "http://127.0.0.1:4100", city: "", label: "本城" } },
+      row: { id: "garden", name: "@pol/garden/device", config: { origin: "http://127.0.0.1:4100", city: "", label: "Polis" } },
     },
     { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "", target: "", lazy: true } } },
     {
@@ -63,7 +63,7 @@ export const cliDeviceLayer = {
       row: {
         id: "app-workshop",
         name: "@pol/app-workshop",
-        config: { city: "", label: "本城" },
+        config: { city: "", label: "Polis" },
         intercept: { keys: { types: ["app/takedown", "app/default", "app/desk"] } },
       },
     },
@@ -72,7 +72,7 @@ export const cliDeviceLayer = {
       row: {
         id: "app-push",
         name: "@pol/app-push",
-        config: { city: "", label: "本城" },
+        config: { city: "", label: "Polis" },
         intercept: { keys: { types: ["app/listing", "app/withdrawal"] } },
       },
     },
@@ -81,7 +81,7 @@ export const cliDeviceLayer = {
       row: {
         id: "app-passport",
         name: "@pol/app-passport",
-        config: { city: "", label: "本城" },
+        config: { city: "", label: "Polis" },
         intercept: { keys: { types: ["city/role", "pol/passport", "seat/claim", "seat/release", "garden/name"] } },
       },
     },
