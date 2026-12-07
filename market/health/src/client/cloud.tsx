@@ -33,7 +33,9 @@ const fail = (name: string, code: LinkCode): string => {
     case "client":
       return t("The Client ID or Client Secret isn’t correct.");
     case "forbidden":
-      return t("{name} refused access to your data. Check that your {name} membership is active.", { name });
+      return t("{name} refused access to your data. Check that your {name} account has an active membership and has accepted its terms.", {
+        name,
+      });
     case "none":
       return t("{name} isn’t connected", { name });
     default:

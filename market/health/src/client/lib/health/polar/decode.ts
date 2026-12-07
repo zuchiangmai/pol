@@ -10,6 +10,7 @@ interface PolarData {
   tz?: number;
 }
 
+const DAY = 86_400_000;
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const rec = (v: unknown): Rec => (v && typeof v === "object" ? (v as Rec) : {});
 const secs = (v: unknown): number | undefined => (num(v) ? v * 1000 : undefined);
@@ -31,7 +32,7 @@ export function isoDuration(s: unknown): number | null {
   return Math.round(((Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0)) * 60 + Number(m[3] ?? 0)) * 1000);
 }
 
-export function decode(d: PolarData): ObsRow[] {
+export function decode(d: PolarData, now?: number): ObsRow[] {
   const out: ObsRow[] = [];
   const wakeByDay = new Map<string, { at: number; tz: number }>();
 
@@ -67,13 +68,15 @@ export function decode(d: PolarData): ObsRow[] {
   }
 
   for (const a of d.activities ?? []) {
-    const start = naive(a.start_time);
-    const end = naive(a.end_time);
-    if (start === null || end === null || end <= start) continue;
+    const day = typeof a.end_time === "string" ? /^(\d{4})-(\d{2})-(\d{2})T/.exec(a.end_time) : null;
+    if (!day) continue;
     const tz = d.tz ?? 0;
-    const detail = { polar: String(a.start_time) };
+    const start = Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3])) - tz * 60_000;
+    const end = now !== undefined ? Math.min(start + DAY, Math.max(start, now)) : start + DAY;
+    const detail = { polar: `${day[1]}-${day[2]}-${day[3]}` };
     const put = (metric: string, value: unknown, unit?: string) => {
-      if (num(value)) out.push({ metric, start_ms: start, end_ms: end, tz_min: tz, value, ...(unit ? { unit } : {}), detail });
+      if (num(value))
+        out.push({ metric, start_ms: start, end_ms: end > start ? end : null, tz_min: tz, value, ...(unit ? { unit } : {}), detail });
     };
     put("x:daily_steps", a.steps);
     put("x:daily_distance", a.distance_from_steps, "m");

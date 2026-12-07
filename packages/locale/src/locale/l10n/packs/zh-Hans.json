@@ -2861,7 +2861,8 @@
   "1b80ycgaw2v": "已连接 {name}",
   "0eh20ad6prw": "正在连接 {name}…",
   "1svjz76akmn": "连接 WHOOP、Oura 或 Withings 后，同步的数据经服务器转发，不会保存。在手机上连接时，登录完会经本站的一个页面回到 App。",
-  "0ef1yuuthmm": "连接 WHOOP、Oura、Withings 或 Polar 后，同步的数据经服务器转发，不会保存。在手机上连接时，登录完会经本站的一个页面回到 App。"
+  "0ef1yuuthmm": "连接 WHOOP、Oura、Withings 或 Polar 后，同步的数据经服务器转发，不会保存。在手机上连接时，登录完会经本站的一个页面回到 App。",
+  "1hwagnwri0l": "{name} 拒绝读取你的数据，请确认你的 {name} 账户会员仍然有效，并已同意它的条款"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",

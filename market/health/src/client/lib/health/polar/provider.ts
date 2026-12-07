@@ -60,7 +60,7 @@ export const POLAR: Provider = {
     const status = await post("v3/users", { "member-id": memberId() });
     if (status === 200 || status === 409) return null;
     if (status === 403) return "forbidden";
-    if (status === 401) return "reauth";
+    if (status === 401) return "state";
     return status === 429 ? "slow" : "server";
   },
   async pull(get, { from, now, tz }, maybe) {
@@ -68,12 +68,15 @@ export const POLAR: Provider = {
     const q = new URLSearchParams();
     q.set("from", dateOf(start, tz));
     q.set("to", dateOf(now, tz));
-    return decode({
-      sleeps: listOf(await maybe("v3/users/sleep"), "nights"),
-      recharges: listOf(await maybe("v3/users/nightly-recharge"), "recharges"),
-      activities: listOf(await get("v3/users/activities", q), "activities"),
-      exercises: listOf(await maybe("v3/exercises"), "exercises"),
-      tz,
-    });
+    return decode(
+      {
+        sleeps: listOf(await maybe("v3/users/sleep"), "nights"),
+        recharges: listOf(await maybe("v3/users/nightly-recharge"), "recharges"),
+        activities: listOf(await get("v3/users/activities", q), "activities"),
+        exercises: listOf(await maybe("v3/exercises"), "exercises"),
+        tz,
+      },
+      now,
+    );
   },
 };

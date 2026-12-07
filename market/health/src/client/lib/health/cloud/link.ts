@@ -164,6 +164,12 @@ export function createLink(p: Provider, d: LinkDeps): Link {
     if (!force && s.lastSync && now - s.lastSync < EVERY_MS) return { ok: true, skipped: true };
     const refresh = async () => {
       if (!s.refresh) {
+        const now2 = await load();
+        if (now2?.access && now2.access !== s.access && !now2.reauth) {
+          Object.assign(s, { access: now2.access, expires: now2.expires });
+          fresh = true;
+          return;
+        }
         s.reauth = true;
         await keep(s);
         throw new Stop("reauth");

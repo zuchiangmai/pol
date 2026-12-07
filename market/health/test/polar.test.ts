@@ -57,6 +57,20 @@ describe("Polar decode", () => {
     expect(of(rows, "x:daily_sleep_avg_hrv").map((r) => [r.start_ms, r.value])).toEqual([[Date.parse("2026-12-06T07:00:00+02:00"), 45]]);
   });
 
+  it("anchors a day's activity at that local midnight, ending at now for today, so a moving start time can't add a second row", () => {
+    const midnight = Date.UTC(2026, 11, 7) - 120 * 60_000;
+    const early = decode(
+      { activities: [{ ...activity, start_time: "2026-12-07T06:10:00", end_time: "2026-12-07T23:59:59", steps: 100 }], tz: 120 },
+      NOW,
+    );
+    const later = decode(
+      { activities: [{ ...activity, start_time: "2026-12-07T05:00:00", end_time: "2026-12-07T23:59:59", steps: 300 }], tz: 120 },
+      NOW,
+    );
+    expect(of(early, "x:daily_steps")[0]).toMatchObject({ start_ms: midnight, end_ms: NOW, tz_min: 120 });
+    expect(of(later, "x:daily_steps")[0]?.start_ms).toBe(midnight);
+  });
+
   it("places an exercise by its local start and UTC offset, for its ISO 8601 duration", () => {
     const rows = decode({ exercises: [exercise] });
     const start = Date.UTC(2026, 11, 6, 16);
@@ -153,6 +167,11 @@ describe("Polar link", () => {
     const act = r.calls.find((c) => path(c).startsWith("v3/users/activities"));
     expect(act?.url.split("?")[1]).toBe("from=2026-11-10&to=2026-12-07");
     expect(r.calls.filter((c) => !c.url.endsWith("/token") && path(c) !== "v3/users").every((c) => !c.init.method)).toBe(true);
+  });
+
+  it("says the sign-in didn't finish when Polar won't take the fresh token to register", async () => {
+    const r = rig((c) => (c.url.endsWith("/token") ? token() : json({}, 401)));
+    expect((await connect(r.link)).done).toEqual({ ok: false, code: "state" });
   });
 
   it("asks to connect again when Polar turns the token away, since it has no refresh token", async () => {
