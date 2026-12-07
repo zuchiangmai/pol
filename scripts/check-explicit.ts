@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import {
   type AstNode,
   collectImportedBindings,
@@ -15,6 +15,9 @@ import {
 import { kindOf } from "./check-deps.ts";
 
 const EXEMPT_FILE = "scripts/check-explicit-exempt.json";
+const CLI_CATALOG_FILE = "apps/cli/src/catalog.ts";
+const CLI_FIRST_EXEMPT_PKGS = new Set(["market/health", "market/health-desk", "packages/app-kit"]);
+const CLOCK_PROVIDER_FILES = new Set(["packages/device/src/clock.ts", "packages/app-kit/src/time.ts"]);
 
 export interface DocBudget {
   readonly path: string;
@@ -425,6 +428,311 @@ export function findCommandBoundaryViolations(text: string, path?: string): Comm
       const ret = node.returnType ?? node.typeAnnotation;
       if (isPromiseOfBoolean(ret)) {
         record("promise-boolean", "Promise<boolean>", (ret as AstNode).start);
+      }
+    }
+  });
+
+  return hits;
+}
+
+export interface CliCatalogEntry {
+  readonly app?: string;
+  readonly commandsPath?: string;
+  readonly pkgDir?: string;
+  readonly line: number;
+  readonly col: number;
+}
+
+export interface CliCatalogParseResult {
+  readonly found: boolean;
+  readonly entries: readonly CliCatalogEntry[];
+}
+
+export function extractCliCatalogEntries(text: string, path = CLI_CATALOG_FILE): CliCatalogParseResult {
+  const ast = safeParse(text, path);
+  if (!ast) return { found: false, entries: [] };
+  let specsArr: AstNode | undefined;
+  walkAst(ast, (node) => {
+    if (specsArr || node.type !== "VariableDeclarator") return;
+    const id = node.id as AstNode | undefined;
+    if (id?.type !== "Identifier" || id.name !== "APP_SPECS") return;
+    const init = unwrapExpr(node.init);
+    if (init?.type === "ArrayExpression") specsArr = init;
+  });
+  if (!specsArr) return { found: false, entries: [] };
+  const entries: CliCatalogEntry[] = [];
+  for (const rawEl of (specsArr.elements as unknown[] | undefined) ?? []) {
+    const el = unwrapExpr(rawEl);
+    if (!el) continue;
+    const loc = lineColOf(text, el.start);
+    if (el.type !== "ObjectExpression") {
+      entries.push({ line: loc.line, col: loc.col });
+      continue;
+    }
+    let app: string | undefined;
+    let importSpec: string | undefined;
+    for (const rawProp of (el.properties as unknown[] | undefined) ?? []) {
+      const prop = rawProp as AstNode | undefined;
+      if (!prop) continue;
+      const key = objectPatternKeyName(prop);
+      if (key === "app") {
+        app = staticStringValue(prop.value);
+      } else if (key === "loadCommands") {
+        const loadVal = prop.value as AstNode | undefined;
+        if (loadVal) {
+          walkAst(loadVal, (n) => {
+            if (importSpec !== undefined || n.type !== "ImportExpression") return;
+            importSpec = staticStringValue(n.source);
+          });
+        }
+      }
+    }
+    let commandsPath: string | undefined;
+    let pkgDir: string | undefined;
+    if (importSpec?.startsWith(".")) {
+      const normalized = posix.normalize(posix.join("apps/cli/src", importSpec));
+      if (!normalized.startsWith("..") && normalized.endsWith("/src/commands.ts")) {
+        commandsPath = normalized;
+        pkgDir = normalized.slice(0, -"/src/commands.ts".length);
+      }
+    }
+    entries.push({
+      ...(app !== undefined ? { app } : {}),
+      ...(commandsPath !== undefined ? { commandsPath } : {}),
+      ...(pkgDir !== undefined ? { pkgDir } : {}),
+      line: loc.line,
+      col: loc.col,
+    });
+  }
+  return { found: true, entries };
+}
+
+export function checkCliCatalogSync(root: string, pkgFiles?: ReadonlyMap<string, ReadonlySet<string>>): string[] {
+  const problems: string[] = [];
+  const hasCliCatalog = statSync(join(root, CLI_CATALOG_FILE), { throwIfNoEntry: false })?.isFile() ?? false;
+  const hasCliPackage = statSync(join(root, "apps/cli/package.json"), { throwIfNoEntry: false })?.isFile() ?? false;
+  if (!hasCliCatalog && !hasCliPackage) return problems;
+  if (!hasCliCatalog) {
+    problems.push(
+      `[cli-catalog-sync] ${CLI_CATALOG_FILE}: CLI catalog file is missing\n  Fix: restore ${CLI_CATALOG_FILE} with APP_SPECS registering every app commands module`,
+    );
+    return problems;
+  }
+  const catalogText = readFileSync(join(root, CLI_CATALOG_FILE), "utf8");
+  const { found, entries } = extractCliCatalogEntries(catalogText, CLI_CATALOG_FILE);
+  if (!found) {
+    problems.push(
+      `[cli-catalog-sync] ${CLI_CATALOG_FILE}: missing APP_SPECS array declaration\n  Fix: declare APP_SPECS as an array of { app, loadCommands } entries in ${CLI_CATALOG_FILE}`,
+    );
+    return problems;
+  }
+  const seenApps = new Set<string>();
+  const seenPkgDirs = new Map<string, string>();
+  const registeredPkgDirs = new Set<string>();
+  for (const entry of entries) {
+    let duplicateApp = false;
+    if (!entry.app || entry.app.trim() === "") {
+      problems.push(
+        `[cli-catalog-sync] ${CLI_CATALOG_FILE}:${entry.line}:${entry.col} — APP_SPECS entry has missing or empty 'app' name\n  Fix: set a unique non-empty string 'app' name on every APP_SPECS entry in ${CLI_CATALOG_FILE}`,
+      );
+    } else if (seenApps.has(entry.app)) {
+      duplicateApp = true;
+      problems.push(
+        `[cli-catalog-sync] ${CLI_CATALOG_FILE}:${entry.line}:${entry.col} — duplicate APP_SPECS entry for app '${entry.app}'\n  Fix: remove or rename the duplicate '${entry.app}' entry in ${CLI_CATALOG_FILE}`,
+      );
+    } else {
+      seenApps.add(entry.app);
+    }
+    if (!entry.pkgDir || !entry.commandsPath) {
+      problems.push(
+        `[cli-catalog-sync] ${CLI_CATALOG_FILE}:${entry.line}:${entry.col} — APP_SPECS entry '${entry.app ?? "<unknown>"}' does not dynamically import a <pkg>/src/commands.ts module\n  Fix: set loadCommands: () => import("../../../<pkg>/src/commands.ts") in ${CLI_CATALOG_FILE}`,
+      );
+    } else if (!statSync(join(root, entry.commandsPath), { throwIfNoEntry: false })?.isFile()) {
+      problems.push(
+        `[cli-catalog-sync] ${CLI_CATALOG_FILE}:${entry.line}:${entry.col} — APP_SPECS entry '${entry.app ?? "<unknown>"}' points to missing '${entry.commandsPath}'\n  Fix: remove the dangling entry from ${CLI_CATALOG_FILE} or restore ${entry.commandsPath}`,
+      );
+    } else {
+      registeredPkgDirs.add(entry.pkgDir);
+      if (!duplicateApp) {
+        const prevApp = seenPkgDirs.get(entry.pkgDir);
+        if (prevApp !== undefined) {
+          problems.push(
+            `[cli-catalog-sync] ${CLI_CATALOG_FILE}:${entry.line}:${entry.col} — APP_SPECS entry '${entry.app ?? "<unknown>"}' duplicates commands module '${entry.commandsPath}' already registered by '${prevApp}'\n  Fix: point each APP_SPECS entry in ${CLI_CATALOG_FILE} to its own <pkg>/src/commands.ts module`,
+          );
+        } else {
+          seenPkgDirs.set(entry.pkgDir, entry.app ?? "<unknown>");
+        }
+      }
+    }
+  }
+  const commandPkgDirs: string[] = [];
+  if (pkgFiles) {
+    for (const [pkgDir, fileSet] of pkgFiles) {
+      if (CLI_FIRST_EXEMPT_PKGS.has(pkgDir)) continue;
+      const isCliApp = pkgDir.startsWith("market/") || pkgDir.startsWith("packages/app-") || pkgDir === "packages/upgrade";
+      if (isCliApp && fileSet.has(`${pkgDir}/src/commands.ts`)) commandPkgDirs.push(pkgDir);
+    }
+  } else {
+    for (const group of ["market", "packages"]) {
+      const gPath = join(root, group);
+      if (!statSync(gPath, { throwIfNoEntry: false })?.isDirectory()) continue;
+      for (const name of readdirSync(gPath)) {
+        const pkgDir = `${group}/${name}`;
+        if (CLI_FIRST_EXEMPT_PKGS.has(pkgDir)) continue;
+        const isCliApp = pkgDir.startsWith("market/") || pkgDir.startsWith("packages/app-") || pkgDir === "packages/upgrade";
+        if (isCliApp && statSync(join(root, pkgDir, "src/commands.ts"), { throwIfNoEntry: false })?.isFile()) {
+          commandPkgDirs.push(pkgDir);
+        }
+      }
+    }
+    commandPkgDirs.sort();
+  }
+  for (const pkgDir of commandPkgDirs) {
+    if (!registeredPkgDirs.has(pkgDir)) {
+      problems.push(
+        `[cli-catalog-sync] ${pkgDir}: ${pkgDir}/src/commands.ts is not registered in ${CLI_CATALOG_FILE}\n  Fix: add an APP_SPECS entry with loadCommands: () => import("../../../${pkgDir}/src/commands.ts") in ${CLI_CATALOG_FILE}`,
+      );
+    }
+  }
+  return problems;
+}
+
+export interface CommandDocHit {
+  readonly command: string;
+  readonly kind: "missing-doc" | "empty-doc" | "missing-effect" | "invalid-effect";
+  readonly line: number;
+  readonly col: number;
+}
+
+function returnedObjectExpression(fn: AstNode): AstNode | undefined {
+  const body = unwrapExpr(fn.body);
+  if (!body) return undefined;
+  if (body.type === "ObjectExpression") return body;
+  if (body.type !== "BlockStatement") return undefined;
+  for (const raw of (body.body as unknown[] | undefined) ?? []) {
+    const stmt = raw as AstNode | undefined;
+    if (stmt?.type === "ReturnStatement") {
+      const arg = unwrapExpr(stmt.argument);
+      return arg?.type === "ObjectExpression" ? arg : undefined;
+    }
+  }
+  return undefined;
+}
+
+export function findCommandDocViolations(text: string, path?: string): CommandDocHit[] {
+  const ast = safeParse(text, path);
+  if (!ast) return [];
+  const defineNames = new Set<string>(["defineCommands"]);
+  for (const [local, info] of collectImportedBindings(ast)) {
+    if (!info.typeOnly && info.imported === "defineCommands") defineNames.add(local);
+  }
+  const helpers = new Map<string, AstNode>();
+  walkAst(ast, (node) => {
+    if (node.type === "VariableDeclarator") {
+      const id = node.id as AstNode | undefined;
+      const init = unwrapExpr(node.init);
+      if (
+        id?.type === "Identifier" &&
+        typeof id.name === "string" &&
+        (init?.type === "ArrowFunctionExpression" || init?.type === "FunctionExpression")
+      ) {
+        helpers.set(id.name, init);
+      }
+    } else if (node.type === "FunctionDeclaration") {
+      const id = node.id as AstNode | undefined;
+      if (id?.type === "Identifier" && typeof id.name === "string") helpers.set(id.name, node);
+    }
+  });
+
+  const hits: CommandDocHit[] = [];
+  const pushHit = (command: string, kind: CommandDocHit["kind"], offset: number): void => {
+    const loc = lineColOf(text, offset);
+    hits.push({ command, kind, line: loc.line, col: loc.col });
+  };
+
+  const inspectSpecObject = (
+    command: string,
+    obj: AstNode,
+    fallbackOffset: number,
+    resolveExpr: (expr: unknown) => { readonly expr: AstNode | undefined; readonly offset: number },
+  ): void => {
+    let docProp: AstNode | undefined;
+    let effectProp: AstNode | undefined;
+    for (const raw of (obj.properties as unknown[] | undefined) ?? []) {
+      const prop = raw as AstNode | undefined;
+      if (!prop) continue;
+      const key = objectPatternKeyName(prop);
+      if (key === "doc") docProp = prop;
+      else if (key === "effect") effectProp = prop;
+    }
+    if (!docProp) {
+      pushHit(command, "missing-doc", fallbackOffset);
+    } else {
+      const resolved = resolveExpr(docProp.value);
+      if (!resolved.expr) {
+        pushHit(command, "missing-doc", resolved.offset);
+      } else {
+        const val = staticStringValue(resolved.expr);
+        if (val === undefined || val.trim() === "") {
+          pushHit(command, "empty-doc", resolved.offset);
+        }
+      }
+    }
+    if (!effectProp) {
+      pushHit(command, "missing-effect", fallbackOffset);
+    } else {
+      const resolved = resolveExpr(effectProp.value);
+      if (!resolved.expr) {
+        pushHit(command, "missing-effect", resolved.offset);
+      } else {
+        const val = staticStringValue(resolved.expr);
+        if (val !== "read" && val !== "write") {
+          pushHit(command, "invalid-effect", resolved.offset);
+        }
+      }
+    }
+  };
+
+  walkAst(ast, (node) => {
+    if (node.type !== "CallExpression") return;
+    const callee = unwrapExpr(node.callee);
+    if (callee?.type !== "Identifier" || !defineNames.has(callee.name as string)) return;
+    const specArg = unwrapExpr((node.arguments as unknown[] | undefined)?.[0]);
+    if (specArg?.type !== "ObjectExpression") return;
+    for (const raw of (specArg.properties as unknown[] | undefined) ?? []) {
+      const prop = raw as AstNode | undefined;
+      if (prop?.type !== "Property") continue;
+      const command = objectPatternKeyName(prop) ?? "<anonymous>";
+      const val = unwrapExpr(prop.value);
+      if (!val) continue;
+      if (val.type === "ObjectExpression") {
+        inspectSpecObject(command, val, prop.start, (expr) => {
+          const inner = unwrapExpr(expr);
+          return { expr: inner, offset: inner?.start ?? prop.start };
+        });
+      } else if (val.type === "CallExpression") {
+        const helperCallee = unwrapExpr(val.callee);
+        const helperFn =
+          helperCallee?.type === "Identifier" && typeof helperCallee.name === "string" ? helpers.get(helperCallee.name) : undefined;
+        const retObj = helperFn ? returnedObjectExpression(helperFn) : undefined;
+        if (!helperFn || !retObj) continue;
+        const paramIdx = new Map<string, number>();
+        const params = (helperFn.params as unknown[] | undefined) ?? [];
+        for (let i = 0; i < params.length; i++) {
+          const p = params[i] as AstNode | undefined;
+          const id = p?.type === "AssignmentPattern" ? (p.left as AstNode | undefined) : p;
+          if (id?.type === "Identifier" && typeof id.name === "string") paramIdx.set(id.name, i);
+        }
+        const callArgs = (val.arguments as unknown[] | undefined) ?? [];
+        inspectSpecObject(command, retObj, val.start, (expr) => {
+          const inner = unwrapExpr(expr);
+          const idx = inner?.type === "Identifier" && typeof inner.name === "string" ? paramIdx.get(inner.name) : undefined;
+          if (idx !== undefined) {
+            const arg = unwrapExpr(callArgs[idx]);
+            return { expr: arg, offset: arg?.start ?? val.start };
+          }
+          return { expr: inner, offset: val.start };
+        });
       }
     }
   });
@@ -1289,8 +1597,6 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
     for (const name of exportedValueNames(file.text, file.path)) set.add(name);
   }
 
-  const CLI_FIRST_EXEMPT_PKGS = new Set(["market/health", "market/health-desk", "packages/app-kit"]);
-  const CLOCK_PROVIDER_FILES = new Set(["packages/device/src/clock.ts", "packages/app-kit/src/time.ts"]);
   const pkgFiles = new Map<string, Set<string>>();
   const pkgSources = new Map<string, SourceFile[]>();
   const sourceByPath = new Map<string, SourceFile>();
@@ -1346,6 +1652,8 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
       }
     }
   }
+
+  problems.push(...checkCliCatalogSync(root, pkgFiles));
 
   for (const file of sources) {
     if (mixesPluginExportShape(file.text, file.path)) {
@@ -1408,6 +1716,25 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
         } else {
           problems.push(
             `[command-boundary-types] ${file.path}:${hit.line}:${hit.col} — command declares 'Promise<boolean>' return annotation instead of structured ActionOutcome\n  Fix: return Promise<ActionOutcome<T>> via defineCommands(...) so callers receive { ok: true, data } or { ok: false, error }`,
+          );
+        }
+      }
+      for (const hit of findCommandDocViolations(file.text, file.path)) {
+        if (hit.kind === "missing-doc") {
+          problems.push(
+            `[command-doc-required] ${file.path}:${hit.line}:${hit.col} — command '${hit.command}' in defineCommands(...) is missing a 'doc' description\n  Fix: add a concise non-empty string doc: "..." on '${hit.command}' so CLI help and agent tool schemas describe it`,
+          );
+        } else if (hit.kind === "empty-doc") {
+          problems.push(
+            `[command-doc-required] ${file.path}:${hit.line}:${hit.col} — command '${hit.command}' in defineCommands(...) has an empty or non-literal 'doc' description\n  Fix: set doc to a concise non-empty string literal on '${hit.command}'`,
+          );
+        } else if (hit.kind === "missing-effect") {
+          problems.push(
+            `[command-doc-required] ${file.path}:${hit.line}:${hit.col} — command '${hit.command}' in defineCommands(...) is missing an explicit 'effect'\n  Fix: add effect: "read" or effect: "write" on '${hit.command}' so CLI and agents know whether it mutates state`,
+          );
+        } else {
+          problems.push(
+            `[command-doc-required] ${file.path}:${hit.line}:${hit.col} — command '${hit.command}' in defineCommands(...) has invalid 'effect' (expected "read" or "write")\n  Fix: set effect: "read" or effect: "write" on '${hit.command}'`,
           );
         }
       }

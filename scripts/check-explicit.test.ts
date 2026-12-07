@@ -4,12 +4,15 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import {
   check,
+  checkCliCatalogSync,
   countAsUnknown,
   type ExplicitExempt,
   exportedUnitNames,
   exportedValueNames,
+  extractCliCatalogEntries,
   extractDefinedCommandNames,
   findBareDateNow,
+  findCommandDocViolations,
   findMarketAmbientAccess,
   findModelCommandShadows,
   findRequiredSvcInject,
@@ -588,5 +591,178 @@ describe("check ratchet and plugin gates", () => {
       [],
     );
     expect(check(rootClean, []).filter((p) => p.startsWith("[no-model-command-shadow]"))).toEqual([]);
+  });
+
+  test("enforces [cli-catalog-sync] for registered, missing, dangling, and duplicate apps", () => {
+    const cleanRoot = fixture(
+      {
+        "apps/cli/package.json": JSON.stringify({ name: "@pol/cli" }),
+        "apps/cli/src/catalog.ts": `
+          const APP_SPECS = [
+            { app: "demo", loadCommands: () => import("../../../market/demo/src/commands.ts") },
+            { app: "notes", loadCommands: () => import("../../../packages/app-notes/src/commands.ts") },
+            { app: "upgrade", loadCommands: () => import("../../../packages/upgrade/src/commands.ts") },
+          ];
+          export { APP_SPECS };
+        `,
+        "market/demo/package.json": JSON.stringify({ name: "@pol-market/demo", pol: { name: "demo" } }),
+        "market/demo/src/commands.ts": `
+          export const demoCommands = () => defineCommands({
+            list: { doc: "List demo items.", effect: "read", args: {}, run: async () => ({ ok: true, data: {} }) },
+          });
+        `,
+        "packages/app-notes/package.json": JSON.stringify({ name: "@pol/app-notes" }),
+        "packages/app-notes/src/commands.ts": `
+          export const notesCommands = () => defineCommands({
+            add: { doc: "Add note.", effect: "write", args: {}, run: async () => ({ ok: true, data: {} }) },
+          });
+        `,
+        "packages/upgrade/package.json": JSON.stringify({ name: "@pol/upgrade" }),
+        "packages/upgrade/src/commands.ts": `
+          export const upgradeCommands = () => defineCommands({
+            status: { doc: "Inspect upgrade state.", effect: "read", args: {}, run: async () => ({ ok: true, data: {} }) },
+          });
+        `,
+        "market/health/package.json": JSON.stringify({ name: "@pol-market/health", pol: { name: "health" } }),
+        "market/health/src/commands.ts": "export const healthCommands = () => ({});",
+        "packages/app-kit/package.json": JSON.stringify({ name: "@pol/app-kit" }),
+        "packages/app-kit/src/commands.ts": "export function defineCommands<T>(spec: T) { return spec; }",
+      },
+      [],
+    );
+    expect(check(cleanRoot, []).filter((p) => p.startsWith("[cli-catalog-sync]"))).toEqual([]);
+
+    const parsed = extractCliCatalogEntries(`
+      const APP_SPECS = [
+        { app: "bulletin", loadCommands: () => import("../../../market/bulletin/src/commands.ts") },
+        { app: "notes", loadCommands: () => import("../../../packages/app-notes/src/commands.ts") },
+        { app: "upgrade", loadCommands: () => import("../../../packages/upgrade/src/commands.ts") },
+      ];
+    `);
+    expect(parsed.found).toBe(true);
+    expect(parsed.entries.map((e) => ({ app: e.app, pkgDir: e.pkgDir }))).toEqual([
+      { app: "bulletin", pkgDir: "market/bulletin" },
+      { app: "notes", pkgDir: "packages/app-notes" },
+      { app: "upgrade", pkgDir: "packages/upgrade" },
+    ]);
+
+    const missingRoot = fixture(
+      {
+        "apps/cli/package.json": JSON.stringify({ name: "@pol/cli" }),
+        "apps/cli/src/catalog.ts": `
+          const APP_SPECS = [
+            { app: "demo", loadCommands: () => import("../../../market/demo/src/commands.ts") },
+          ];
+          export { APP_SPECS };
+        `,
+        "market/demo/package.json": JSON.stringify({ name: "@pol-market/demo", pol: { name: "demo" } }),
+        "market/demo/src/commands.ts": `
+          export const demoCommands = () => defineCommands({
+            list: { doc: "List demo items.", effect: "read", args: {}, run: async () => ({ ok: true, data: {} }) },
+          });
+        `,
+        "market/unlisted/package.json": JSON.stringify({ name: "@pol-market/unlisted", pol: { name: "unlisted" } }),
+        "market/unlisted/src/commands.ts": `
+          export const unlistedCommands = () => defineCommands({
+            list: { doc: "List unlisted items.", effect: "read", args: {}, run: async () => ({ ok: true, data: {} }) },
+          });
+        `,
+      },
+      [],
+    );
+    const missingProblems = check(missingRoot, []).filter((p) => p.startsWith("[cli-catalog-sync]"));
+    expect(missingProblems).toHaveLength(1);
+    expect(missingProblems[0]).toContain("market/unlisted");
+    expect(missingProblems[0]).toContain("Fix:");
+
+    const brokenCatalogRoot = fixture(
+      {
+        "apps/cli/package.json": JSON.stringify({ name: "@pol/cli" }),
+        "apps/cli/src/catalog.ts": `
+          const APP_SPECS = [
+            { app: "demo", loadCommands: () => import("../../../market/demo/src/commands.ts") },
+            { app: "demo", loadCommands: () => import("../../../market/demo/src/commands.ts") },
+            { app: "ghost", loadCommands: () => import("../../../market/ghost/src/commands.ts") },
+          ];
+          export { APP_SPECS };
+        `,
+        "market/demo/package.json": JSON.stringify({ name: "@pol-market/demo", pol: { name: "demo" } }),
+        "market/demo/src/commands.ts": `
+          export const demoCommands = () => defineCommands({
+            list: { doc: "List demo items.", effect: "read", args: {}, run: async () => ({ ok: true, data: {} }) },
+          });
+        `,
+      },
+      [],
+    );
+    const brokenProblems = check(brokenCatalogRoot, []).filter((p) => p.startsWith("[cli-catalog-sync]"));
+    expect(brokenProblems).toHaveLength(2);
+    expect(brokenProblems.some((p) => p.includes("duplicate APP_SPECS entry for app 'demo'"))).toBe(true);
+    expect(brokenProblems.some((p) => p.includes("market/ghost/src/commands.ts"))).toBe(true);
+    expect(brokenProblems.every((p) => p.includes("Fix:"))).toBe(true);
+  });
+
+  test("enforces [command-doc-required] on direct and helper-wrapped defineCommands specs", () => {
+    const clean = findCommandDocViolations(`
+      const cmd = (effect: "read" | "write", doc: string) => ({ doc, effect });
+      export const okCommands = () => defineCommands({
+        list: { doc: "List entries.", effect: "read" },
+        create: cmd("write", "Create an entry."),
+      });
+    `);
+    expect(clean).toEqual([]);
+
+    const bad = findCommandDocViolations(`
+      const cmd = (effect: string, doc: string) => ({ doc, effect });
+      export const badCommands = () => defineCommands({
+        noDoc: { effect: "read" },
+        emptyDoc: { doc: "   ", effect: "write" },
+        noEffect: { doc: "Read state." },
+        badEffect: { doc: "Delete state.", effect: "delete" },
+        helperEmptyDoc: cmd("read", ""),
+        helperBadEffect: cmd("mutate", "Mutate state."),
+      });
+    `);
+    expect(bad.map((h) => `${h.command}:${h.kind}`)).toEqual([
+      "noDoc:missing-doc",
+      "emptyDoc:empty-doc",
+      "noEffect:missing-effect",
+      "badEffect:invalid-effect",
+      "helperEmptyDoc:empty-doc",
+      "helperBadEffect:invalid-effect",
+    ]);
+
+    const root = fixture(
+      {
+        "market/demo/package.json": JSON.stringify({ name: "@pol-market/demo", pol: { name: "demo" } }),
+        "market/demo/src/commands.ts": `
+          export const demoCommands = () => defineCommands({
+            missingDoc: { effect: "read" },
+            emptyDoc: { doc: "", effect: "write" },
+            missingEffect: { doc: "Inspect demo." },
+          });
+        `,
+      },
+      [],
+    );
+    const problems = check(root, []).filter((p) => p.startsWith("[command-doc-required]"));
+    expect(problems).toHaveLength(3);
+    expect(problems.some((p) => p.includes("'missingDoc'") && p.includes("missing a 'doc'"))).toBe(true);
+    expect(problems.some((p) => p.includes("'emptyDoc'") && p.includes("empty or non-literal 'doc'"))).toBe(true);
+    expect(problems.some((p) => p.includes("'missingEffect'") && p.includes("missing an explicit 'effect'"))).toBe(true);
+    expect(problems.every((p) => p.includes("Fix:"))).toBe(true);
+  });
+
+  test("repository passes [cli-catalog-sync] and [command-doc-required] cleanly", () => {
+    const repoRoot = join(import.meta.dirname, "..");
+    expect(checkCliCatalogSync(repoRoot)).toEqual([]);
+    const catalog = extractCliCatalogEntries(readFileSync(join(repoRoot, "apps/cli/src/catalog.ts"), "utf8"));
+    expect(catalog.found).toBe(true);
+    expect(catalog.entries.length).toBeGreaterThan(0);
+    for (const entry of catalog.entries) {
+      expect(entry.commandsPath).toBeTruthy();
+      const text = readFileSync(join(repoRoot, entry.commandsPath ?? ""), "utf8");
+      expect(findCommandDocViolations(text, entry.commandsPath)).toEqual([]);
+    }
   });
 });
