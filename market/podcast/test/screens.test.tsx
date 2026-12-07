@@ -861,3 +861,134 @@ test("podcast home room booking dialog renders schedule, blocks conflicts, valid
 
   act(() => root.unmount());
 });
+
+test("appendToAbout keeps appended text while setFields is pending and preserves user typing when echo arrives", async () => {
+  const initialDraft = SNAPSHOT.drafts.find((d) => d.id === "ep-41");
+  if (!initialDraft) throw new Error("missing fixture ep-41");
+  const richSnap = {
+    ...SNAPSHOT,
+    archiveMaterials: [
+      {
+        id: "arc:did:zu:bob~note1",
+        ref: "did:zu:bob~note1",
+        source: "archive" as const,
+        kind: "text" as const,
+        title: "圆桌讨论要点",
+        excerpt: "第一条关于数字主权的现场共识",
+        fullText: "第一条关于数字主权的现场共识",
+        tags: ["治理"],
+        at: SNAPSHOT.now - 4000,
+      },
+    ],
+  };
+  const studioCell = cell(richSnap);
+  let resolveSave: (() => void) | undefined;
+  let savedAbout = "";
+  const store = podcastStore().create();
+  const kit = standardKit({
+    useApps: hookOf([{ id: "pod", name: "podcast", title: "播客", publisher: "pol", enabled: true }]),
+  });
+  const none = async (): Promise<void> => {};
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  await act(async () =>
+    root.render(
+      <PodcastPage
+        {...kit}
+        sub="e/ep-41"
+        renderSlot={(_name, _owner, opts) => opts?.fallback ?? null}
+        useStudio={hookOf(studioCell)}
+        useRecorder={hookOf({ active: false, elapsedMs: 0, levelDb: -60, marks: [] })}
+        usePlayer={hookOf({ playing: false, positionMs: 0, loading: false })}
+        useWaves={hookOf(new Map<string, readonly number[]>())}
+        useInputs={hookOf([])}
+        useWork={hookOf(cell({ kind: "" as const, share: 0 }).getSnapshot())}
+        useNoise={hookOf({ model: { state: "ready" as const, share: 1 }, tracks: new Map() })}
+        useStore={hookOf(store)}
+        actions={store.actions}
+        createDraft={async () => "ep-43"}
+        setFields={(_id, fields) => {
+          savedAbout = fields.about ?? "";
+          return new Promise<void>((resolve) => {
+            resolveSave = resolve;
+          });
+        }}
+        edit={none}
+        undo={none}
+        redo={none}
+        bin={none}
+        unbin={none}
+        deleteDraft={none}
+        addFiles={none}
+        importTapeTake={none}
+        createEventDraft={async () => "ev-1"}
+        backTo={(fallback: InternalRoute) => fallback}
+        addKitMusic={none}
+        refreshInputs={none}
+        startRecording={none}
+        markRecording={() => undefined}
+        stopRecording={none}
+        play={none}
+        pause={() => undefined}
+        seek={none}
+        preparePlay={none}
+        setDenoise={none}
+        prepareNoise={none}
+        exportEpisode={none}
+        saveExport={none}
+        copyNotes={async () => true}
+        uploadImage={async () => ({ cid: "c", hash: "h", mime: "image/png", size: 1, path: "p" })}
+        loadTapeQuotes={async () => []}
+        saveShow={none}
+        setKit={none}
+        transcribeEpisode={none}
+        resumeTranscript={none}
+        cancelTranscript={none}
+        exportTranscript={none}
+        t={appWords("podcast")}
+      />,
+    ),
+  );
+
+  const infoTab = [...box.querySelectorAll(".pc-side-tabs button")].find((b) => b.textContent?.includes("单集资料")) as HTMLButtonElement;
+  await act(async () => infoTab.click());
+
+  const citeNotesBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "引用档案素材") as HTMLButtonElement;
+  await act(async () => citeNotesBtn.click());
+  const dialog = document.body.querySelector('[role="dialog"]') as HTMLElement;
+  const writeAboutBtn = [...dialog.querySelectorAll("button")].find((b) => b.textContent === "写入简介") as HTMLButtonElement;
+  await act(async () => writeAboutBtn.click());
+
+  const expectedAppended = `${initialDraft.about}\n\n圆桌讨论要点\n第一条关于数字主权的现场共识`;
+  const textarea = box.querySelector("#pc-about-ep-41") as HTMLTextAreaElement;
+  expect(savedAbout).toBe(expectedAppended);
+  expect(textarea.value).toBe(expectedAppended);
+
+  const withUserTyping = `${expectedAppended} + 补充尾注`;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(textarea, withUserTyping);
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    textarea.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(textarea.value).toBe(withUserTyping);
+
+  await act(async () => {
+    studioCell.set({
+      ...richSnap,
+      drafts: richSnap.drafts.map((d) => (d.id === "ep-41" ? { ...d, about: savedAbout } : d)),
+    });
+    resolveSave?.();
+  });
+  expect(textarea.value).toBe(withUserTyping);
+
+  await act(async () => {
+    studioCell.set({
+      ...richSnap,
+      drafts: richSnap.drafts.map((d) => (d.id === "ep-41" ? { ...d, about: "远端同步的新简介" } : d)),
+    });
+  });
+  expect(textarea.value).toBe("远端同步的新简介");
+
+  act(() => root.unmount());
+});

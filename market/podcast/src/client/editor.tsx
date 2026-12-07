@@ -965,14 +965,29 @@ function Info(props: EditorProps): ReactNode {
   const [about, setAbout] = useState(draft.about);
   const [num, setNum] = useState(draft.episodeNumber > 0 ? String(draft.episodeNumber) : "");
   const [matSheet, setMatSheet] = useState<"cover" | "notes" | null>(null);
+  const [pendingAbouts, setPendingAbouts] = useState<readonly string[]>([]);
   const coverRef = useRef<HTMLInputElement | null>(null);
   const coverUrl = useFile(draft.cover?.cid ?? "", draft.cover?.mime ?? "image/jpeg");
-  const [prevMeta, setPrevMeta] = useState({ title: draft.title, about: draft.about, n: draft.episodeNumber });
-  if (draft.title !== prevMeta.title || draft.about !== prevMeta.about || draft.episodeNumber !== prevMeta.n) {
-    if (draft.title !== prevMeta.title) setTitle(draft.title);
-    if (draft.about !== prevMeta.about) setAbout(draft.about);
-    if (draft.episodeNumber !== prevMeta.n) setNum(draft.episodeNumber > 0 ? String(draft.episodeNumber) : "");
-    setPrevMeta({ title: draft.title, about: draft.about, n: draft.episodeNumber });
+  const [prevMeta, setPrevMeta] = useState({ id: draft.id, title: draft.title, about: draft.about, n: draft.episodeNumber });
+  if (draft.id !== prevMeta.id || draft.title !== prevMeta.title || draft.about !== prevMeta.about || draft.episodeNumber !== prevMeta.n) {
+    if (draft.id !== prevMeta.id) {
+      setTitle(draft.title);
+      setAbout(draft.about);
+      setNum(draft.episodeNumber > 0 ? String(draft.episodeNumber) : "");
+      if (pendingAbouts.length > 0) setPendingAbouts([]);
+    } else {
+      if (draft.title !== prevMeta.title) setTitle(draft.title);
+      if (draft.about !== prevMeta.about) {
+        const hit = pendingAbouts.indexOf(draft.about);
+        if (hit >= 0) setPendingAbouts(pendingAbouts.slice(hit + 1));
+        else {
+          setAbout(draft.about);
+          if (pendingAbouts.length > 0) setPendingAbouts([]);
+        }
+      }
+      if (draft.episodeNumber !== prevMeta.n) setNum(draft.episodeNumber > 0 ? String(draft.episodeNumber) : "");
+    }
+    setPrevMeta({ id: draft.id, title: draft.title, about: draft.about, n: draft.episodeNumber });
   }
   const run = (p: Promise<unknown>): void => {
     p.catch((err) => toast(err instanceof Error ? err.message : String(err), true));
@@ -982,7 +997,7 @@ function Info(props: EditorProps): ReactNode {
     if (!clean) return;
     const nextAbout = (about.trim() ? `${about.trim()}\n\n${clean}` : clean).slice(0, 4000);
     setAbout(nextAbout);
-    setPrevMeta((cur) => ({ ...cur, about: nextAbout }));
+    if (nextAbout !== draft.about) setPendingAbouts((cur) => [...cur, nextAbout]);
     run(setFields(draft.id, { about: nextAbout }));
     setMatSheet(null);
     toast(t("Added to the episode description"));
