@@ -21,6 +21,7 @@ import {
 import { type BlobRef, isValueMap, type ValueMap } from "@pol/zu";
 import { applyPatches, enablePatches, type Patch, produceWithPatches } from "immer";
 import { bytesToDataUrl, dataUrlBytes } from "./bytes.ts";
+import { gardenCommands } from "./commands.ts";
 import {
   bare,
   blocksText,
@@ -1723,7 +1724,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   };
 
   const waitForLocalRead = async (): Promise<void> => {
-    await localReady(records);
+    await Promise.all([loaded, localReady(records)]);
     follow(reads.getSnapshot());
   };
 
@@ -1757,8 +1758,207 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     return openFromOwner(owner, lower, versionId);
   };
 
+  const takeName = async (name: string): Promise<void> => {
+    if (!SITE_NAME.test(name)) throw new Error("Site names can use only lowercase letters, numbers and hyphens.");
+    await Names.put(ctx.store, { key: name, to: ctx.city.now().did, body: {}, confirmed: true });
+    names.delete(name);
+    fresh = true;
+    await load();
+  };
+
+  const keepRaw = async (bytes: Uint8Array, type: string): Promise<string> => remember(await files.keep(bytes, type)).hash;
+
+  const fillCard = async (id: string, url: string, again = false): Promise<void> => {
+    const link = ctx["svc.link"];
+    if (looking.has(id) || !canLook() || !link) return;
+    look(id, true);
+    say();
+    try {
+      const got = await link.call("card", { url });
+      const str = (v: unknown, n: number): string => (typeof v === "string" ? v.slice(0, n) : "");
+      const title = str(got.title, LIMIT.title);
+      const desc = str(got.desc, LIMIT.desc);
+      const site = str(got.site, LIMIT.site);
+      patchBlock(id, url, (b) => {
+        const props = (b.props ?? {}) as Record<string, unknown>;
+        return {
+          ...b,
+          props: {
+            ...props,
+            title: typeof props.title === "string" && props.title !== "" ? props.title : title,
+            ...(desc ? { desc } : {}),
+            ...(site ? { site } : {}),
+          },
+        };
+      });
+    } catch (err) {
+      if (again) throw err;
+    } finally {
+      look(id, false);
+      say();
+    }
+  };
+
+  const uploadSite = async (list: readonly SiteFile[], plot = ""): Promise<void> => {
+    if (plot !== "") throw kitNotYet(NO_PLOTS);
+    if (handle() === "") throw new Error(NO_NAME);
+    if (publishing) return;
+    const { clean, totalBytes } = siteOf(list);
+    const room = space();
+    if (room && room.used + totalBytes > room.quota) {
+      throw refusal("Not enough storage. This server gives you {mb} MB.", { mb: Math.floor(room.quota / MB) });
+    }
+    publishing = true;
+    say();
+    try {
+      const listed = await keepAll(clean);
+      const city = ctx.city.now().did;
+      try {
+        await Indexes.put(ctx.store, {
+          key: "site",
+          to: city,
+          body: { kind: "static", files: filesBody(listed) },
+        });
+        if (cardChanged()) await Cards.put(ctx.store, { key: "card", to: city, body: cardBody() });
+      } catch (err) {
+        throw passOn(err);
+      }
+      fresh = true;
+      await load();
+    } finally {
+      publishing = false;
+      say();
+    }
+  };
+
+  const seatSite = async (seat: string, list: readonly SiteFile[]): Promise<void> => {
+    if (publishing) return;
+    const { clean } = siteOf(list);
+    publishing = true;
+    say();
+    try {
+      const listed = await keepAll(clean);
+      const city = ctx.city.now().did;
+      try {
+        await Indexes.put(ctx.store, { key: seatKey(seat, "site"), to: city, body: { kind: "static", files: filesBody(listed) } });
+      } catch (err) {
+        throw passOn(err);
+      }
+      await load();
+    } finally {
+      publishing = false;
+      say();
+    }
+  };
+
+  const seatCard = async (seat: string, name: string): Promise<void> => {
+    const had = personOf(seatDid(seat)).card?.body;
+    try {
+      await Cards.put(ctx.store, {
+        key: seatKey(seat, "card"),
+        to: ctx.city.now().did,
+        body: { ...(had ?? { bio: "", links: [] }), name: name.trim().slice(0, 40) },
+      });
+    } catch (err) {
+      throw passOn(err);
+    }
+    await load();
+  };
+
+  const showForm = async (kind: "garden" | "static"): Promise<void> => {
+    const last = lastOf(personOf(me()), kind);
+    if (last) await reshow(last.cid);
+  };
+
+  const commands = gardenCommands({
+    async readState() {
+      await waitForLocalRead();
+      return { garden: garden.getSnapshot(), draft: drafts.getSnapshot() };
+    },
+    newId,
+    async setDraftPage(input) {
+      await waitForLocalRead();
+      const targetId = input.pageId && Object.hasOwn(draft.pages, input.pageId) ? input.pageId : input.pageId || draft.root;
+      const existing = draft.pages[targetId];
+      const title = input.title !== undefined ? input.title.slice(0, LIMIT.title) : (existing?.title ?? "");
+      change((d) => {
+        const nextPages = { ...d.pages, [targetId]: { title, blocks: input.blocks } };
+        if (targetId !== d.root && !Object.hasOwn(d.pages, targetId)) {
+          const rootPage = d.pages[d.root];
+          if (rootPage) {
+            nextPages[d.root] = {
+              ...rootPage,
+              blocks: [...rootPage.blocks, { id: newId(6), type: "pageLink", props: { pageId: targetId } }],
+            };
+          }
+        }
+        return { ...d, pages: nextPages };
+      });
+      await writing;
+      return { pageId: targetId, title, blockCount: input.blocks.length, rev: draft.rev };
+    },
+    async swapDraft(next) {
+      await waitForLocalRead();
+      swapIn(next);
+      await writing;
+    },
+    async setCard(input) {
+      await waitForLocalRead();
+      if (input.seat !== undefined && input.seat.trim() !== "") {
+        const seat = input.seat.trim();
+        const trimmedName = (input.name ?? "").trim().slice(0, 40);
+        await seatCard(seat, trimmedName);
+        const owner = seatDid(seat);
+        const had = personOf(owner).card?.body;
+        return { owner, name: trimmedName, bio: had?.bio ?? "", linksCount: had?.links?.length ?? 0 };
+      }
+      change((d) => ({
+        ...d,
+        profile: {
+          name: input.name !== undefined ? input.name.trim().slice(0, 40) : d.profile.name,
+          bio: input.bio !== undefined ? input.bio.trim().slice(0, 400) : d.profile.bio,
+        },
+        card: {
+          ...d.card,
+          ...(input.links !== undefined ? { links: cleanCardLinks(input.links) } : {}),
+        },
+      }));
+      await writing;
+      const body = cardBody(input.name, input.bio);
+      if (body.name.trim() !== "") {
+        await Cards.put(ctx.store, { key: "card", to: ctx.city.now().did, body });
+        await load();
+      }
+      return { owner: me(), name: body.name, bio: body.bio, linksCount: body.links.length };
+    },
+    takeName,
+    publish: (mode) => (mode === "studio" ? publishStudioSite() : publish()),
+    unpublish: async (plot) => ({ unpublished: await unpublish(plot) }),
+    reshow,
+    showForm,
+    uploadSite,
+    seatSite,
+    importStudioFiles,
+    setFeatured,
+    async keepFile(bytes, mime, isStudio) {
+      if (isStudio === true) {
+        const stored = await keepStudioMedia(bytes, mime);
+        return { cid: stored.cid, size: stored.size, mime, path: stored.path };
+      }
+      const ref = remember(await files.keep(bytes, mime));
+      return { cid: ref.hash, size: ref.size, mime: ref.mime };
+    },
+    readFile: (cid) => files.read(cid),
+    open,
+    resolve,
+    fillCard,
+    generateStudioSite,
+    loadTapeQuotes,
+  });
+
   return {
     sources: { draft: drafts, studio: studios, garden, guide },
+    commands,
     async change(fn, key) {
       change(fn, key);
     },
@@ -1847,118 +2047,18 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     },
     unpublish,
     reshow,
-    async showForm(kind) {
-      const last = lastOf(personOf(me()), kind);
-      if (last) await reshow(last.cid);
-    },
-    async takeName(name) {
-      if (!SITE_NAME.test(name)) throw new Error("Site names can use only lowercase letters, numbers and hyphens.");
-      await Names.put(ctx.store, { key: name, to: ctx.city.now().did, body: {}, confirmed: true });
-      names.delete(name);
-      fresh = true;
-      await load();
-    },
+    showForm,
+    takeName,
     resolve,
 
-    async keep(bytes, type) {
-      return remember(await files.keep(bytes, type)).hash;
-    },
-    async fillCard(id, url, again = false) {
-      const link = ctx["svc.link"];
-      if (looking.has(id) || !canLook() || !link) return;
-      look(id, true);
-      say();
-      try {
-        const got = await link.call("card", { url });
-        const str = (v: unknown, n: number): string => (typeof v === "string" ? v.slice(0, n) : "");
-        const title = str(got.title, LIMIT.title);
-        const desc = str(got.desc, LIMIT.desc);
-        const site = str(got.site, LIMIT.site);
-        patchBlock(id, url, (b) => {
-          const props = (b.props ?? {}) as Record<string, unknown>;
-          return {
-            ...b,
-            props: {
-              ...props,
-              title: typeof props.title === "string" && props.title !== "" ? props.title : title,
-              ...(desc ? { desc } : {}),
-              ...(site ? { site } : {}),
-            },
-          };
-        });
-      } catch (err) {
-        if (again) throw err;
-      } finally {
-        look(id, false);
-        say();
-      }
-    },
+    keep: keepRaw,
+    fillCard,
     async imageFrom() {
       throw kitNotYet(NO_LINK_PICTURES);
     },
-    async uploadSite(list: readonly SiteFile[], plot = "") {
-      if (plot !== "") throw kitNotYet(NO_PLOTS);
-      if (handle() === "") throw new Error(NO_NAME);
-      if (publishing) return;
-      const { clean, totalBytes } = siteOf(list);
-      const room = space();
-      if (room && room.used + totalBytes > room.quota) {
-        throw refusal("Not enough storage. This server gives you {mb} MB.", { mb: Math.floor(room.quota / MB) });
-      }
-      publishing = true;
-      say();
-      try {
-        const listed = await keepAll(clean);
-        const city = ctx.city.now().did;
-        try {
-          await Indexes.put(ctx.store, {
-            key: "site",
-            to: city,
-            body: { kind: "static", files: filesBody(listed) },
-          });
-          if (cardChanged()) await Cards.put(ctx.store, { key: "card", to: city, body: cardBody() });
-        } catch (err) {
-          throw passOn(err);
-        }
-        fresh = true;
-        await load();
-      } finally {
-        publishing = false;
-        say();
-      }
-    },
-    async seatSite(seat: string, list: readonly SiteFile[]) {
-      if (publishing) return;
-      const { clean } = siteOf(list);
-      publishing = true;
-      say();
-      try {
-        const listed = await keepAll(clean);
-        const city = ctx.city.now().did;
-        try {
-          await Indexes.put(ctx.store, { key: seatKey(seat, "site"), to: city, body: { kind: "static", files: filesBody(listed) } });
-        } catch (err) {
-          throw passOn(err);
-        }
-        await load();
-      } finally {
-        publishing = false;
-        say();
-      }
-    },
-    async seatCard(seat: string, name: string) {
-      const had = personOf(seatDid(seat)).card?.body;
-      try {
-        await Cards.put(ctx.store, {
-          key: seatKey(seat, "card"),
-          to: ctx.city.now().did,
-          body: { ...(had ?? { bio: "", links: [] }), name: name.trim().slice(0, 40) },
-        });
-      } catch (err) {
-        throw passOn(err);
-      }
-      await load();
-    },
+    uploadSite,
+    seatSite,
+    seatCard,
     open,
   };
 }

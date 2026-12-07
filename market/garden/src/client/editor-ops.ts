@@ -1,8 +1,8 @@
 import type { MutableRefObject } from "react";
 import type { Block, Run } from "../model.ts";
 import { type MenuAt, nameOf, P, type Picked, SLASH_HEAD, TITLE, TURN, type Want } from "./editor-meta.tsx";
-import type { Env } from "./face.ts";
 import * as D from "./lib/blocks.ts";
+import type { Env } from "./store.ts";
 
 export type Ops = ReturnType<typeof makeOps>;
 

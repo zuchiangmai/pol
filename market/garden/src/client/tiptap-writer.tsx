@@ -23,8 +23,8 @@ import {
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { StudioArticle } from "../model.ts";
 import { normalizeSlug } from "../static-baker.ts";
-import type { T } from "./face.ts";
 import { cleanHref } from "./lib/blocks.ts";
+import type { T } from "./store.ts";
 
 const ArticleImage = Node.create({
   name: "image",

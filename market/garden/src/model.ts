@@ -1,4 +1,5 @@
 import type { ArchiveMaterialItem, ContactKind, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
+import type { GardenCommands } from "./commands.ts";
 
 declare module "cordis" {
   interface Context {
@@ -405,6 +406,7 @@ export interface GardenModel {
     readonly garden: Source<Garden>;
     readonly guide: Source<string>;
   };
+  readonly commands: GardenCommands;
   change(fn: (draft: Draft) => Draft, key?: string): Promise<void>;
   setHere(where: (() => Where) | null): Promise<void>;
   undo(onWhere?: (where: Where) => void): Promise<boolean>;

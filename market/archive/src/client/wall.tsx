@@ -4,7 +4,6 @@ import { Layers } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, Block, Chan } from "../model.ts";
 import { sharerName } from "./block.tsx";
-import type { ArchiveProps, Names, T } from "./face.ts";
 import { KindIcon, kindsName, nameOf, PlayIcon, Wave } from "./home.tsx";
 import { linkParts } from "./lib/link.ts";
 import { type Near, nearWatch } from "./lib/near.ts";
@@ -15,6 +14,7 @@ import { ReportWallFace } from "./live-report.tsx";
 import { ago, Pic } from "./parts.tsx";
 import { docLabel } from "./sections.tsx";
 import { type SortSay, useSort } from "./sort.ts";
+import type { ArchiveProps, Names, T } from "./store.ts";
 
 type UseFile = ArchiveProps["useFile"];
 type Pick = ((id: string, range: boolean) => void) | undefined;

@@ -1,0 +1,333 @@
+import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
+import { expect, test } from "vitest";
+import * as archive from "../src/index.ts";
+import type { ArchiveModel } from "../src/model.ts";
+
+const CITY = "did:zu:city";
+const ME = "did:zu:ada";
+
+test("archive command schemas and offline read checks pass with hung host", async () => {
+  const device = start(archive, { me: ME, city: CITY, roles: ["coordinator"], offline: true, hangHost: true });
+  const model = device.model<ArchiveModel>("archive");
+  expect(checkCommandSchemas("archive", model.commands)).toEqual([]);
+  expect(await checkCommandsOffline("archive", model.commands)).toEqual([]);
+  device.dispose();
+});
+
+test("cold-start headless reads and writes work immediately on a seeded offline device without UI subscribers", async () => {
+  const device = start(archive, { me: ME, city: CITY, residents: [ME], roles: ["coordinator"], offline: true, hangHost: true });
+  device.seed(ME, {
+    type: "arc/channel",
+    key: "ch1",
+    to: CITY,
+    body: { title: "History", about: "City notes", status: "open" },
+  });
+  device.seed(ME, {
+    type: "arc/item",
+    key: "it1",
+    to: CITY,
+    body: { kind: "note", title: "Opening Note", text: "Welcome to Zuzalu archive." },
+  });
+  device.seed(ME, {
+    type: "arc/connect",
+    key: "cn1",
+    to: CITY,
+    body: { chan: `${ME}~ch1`, to: `${ME}~it1` },
+  });
+
+  const model = device.model<ArchiveModel>("archive");
+
+  const chans = await model.commands.channels.run({});
+  expect(chans.ok).toBe(true);
+  if (!chans.ok) return;
+  expect(chans.data.channels).toHaveLength(1);
+  const historyChan = chans.data.channels[0];
+  expect(historyChan?.title).toBe("History");
+
+  const listed = await model.commands.list.run({ channel: historyChan?.code ?? "" });
+  expect(listed.ok).toBe(true);
+  if (!listed.ok) return;
+  expect(listed.data.blocks).toHaveLength(1);
+  const note = listed.data.blocks[0];
+  expect(note?.title).toBe("Opening Note");
+
+  const searched = await model.commands.search.run({ query: "Zuzalu" });
+  expect(searched.ok).toBe(true);
+  if (searched.ok) {
+    expect(searched.data.items).toHaveLength(1);
+    expect(searched.data.items[0]?.id).toBe(note?.id);
+  }
+
+  const shown = await model.commands.show.run({ id: note?.code ?? "" });
+  expect(shown.ok).toBe(true);
+  if (shown.ok) {
+    expect(shown.data.entity).toBe("block");
+    expect(shown.data.block?.title).toBe("Opening Note");
+  }
+
+  const intake = await model.commands.parseIntake.run({
+    text: "Check https://example.org/post?utm_source=x and https://example.org/post\nExtra note line",
+  });
+  expect(intake.ok).toBe(true);
+  if (intake.ok) {
+    expect(intake.data.items).toHaveLength(2);
+    expect(intake.data.items[0]?.url).toBe("https://example.org/post");
+    expect(intake.data.items[1]?.kind).toBe("text");
+  }
+
+  const commented = await model.commands.comment.run({ id: note?.code ?? "", text: "Great note!" });
+  expect(commented.ok).toBe(true);
+
+  const missing = await model.commands.show.run({ id: "nonexistent-code" });
+  expect(missing.ok).toBe(false);
+  if (!missing.ok) {
+    expect(missing.error.code).toBe("not_found");
+    expect(missing.error.nextStep).toBeTruthy();
+  }
+
+  device.dispose();
+});
+
+test("newChannel, addItem, connectMany, edit, remove, readFile, and transcript import/export work headlessly", async () => {
+  const device = start(archive, { me: ME, city: CITY, residents: [ME], roles: ["coordinator"], offline: true, hangHost: true });
+  const model = device.model<ArchiveModel>("archive");
+
+  const c1 = await model.commands.newChannel.run({ title: "Research" });
+  const c2 = await model.commands.newChannel.run({ title: "Highlights" });
+  expect(c1.ok && c2.ok).toBe(true);
+  if (!c1.ok || !c2.ok) return;
+
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const addedImg = await model.commands.addItem.run({
+    channel: c1.data.code,
+    kind: "image",
+    title: "Diagram",
+    picture: { bytes: png, type: "image/png", w: 2, h: 2 },
+  });
+  expect(addedImg.ok).toBe(true);
+  if (!addedImg.ok) return;
+
+  const addedLink = await model.commands.addItem.run({
+    channel: c1.data.code,
+    kind: "link",
+    title: "Spec",
+    url: "https://example.org/spec",
+  });
+  expect(addedLink.ok).toBe(true);
+  if (!addedLink.ok) return;
+
+  const batch = await model.commands.connectMany.run({
+    channels: [c2.data.code],
+    targets: [addedImg.data.code, addedLink.data.code],
+    on: true,
+  });
+  expect(batch.ok).toBe(true);
+  if (batch.ok) {
+    expect(batch.data.applied).toBe(2);
+    expect(batch.data.skipped).toBe(0);
+  }
+
+  const edited = await model.commands.edit.run({ kind: "b", id: addedLink.data.code, key: "title", value: "Updated Spec" });
+  expect(edited.ok).toBe(true);
+
+  const shownImg = await model.commands.show.run({ id: addedImg.data.code });
+  expect(shownImg.ok).toBe(true);
+  const fileCid = shownImg.ok ? (shownImg.data.block?.pic ?? shownImg.data.files?.[0]?.file) : undefined;
+  expect(fileCid).toBeTruthy();
+  if (fileCid) {
+    const read = await model.commands.readFile.run({ cid: fileCid });
+    expect(read.ok).toBe(true);
+    if (read.ok) expect(read.data.bytes).toEqual(png);
+  }
+
+  const hidden = await model.commands.remove.run({ id: addedLink.data.code, mode: "hide" });
+  expect(hidden.ok).toBe(true);
+
+  const dropped = await model.commands.remove.run({ id: c2.data.code });
+  expect(dropped.ok).toBe(true);
+  if (dropped.ok) expect(dropped.data.entity).toBe("channel");
+
+  device.seed(ME, {
+    type: "tape/take",
+    key: "tk1",
+    to: CITY,
+    body: { event: "", title: "Talk", start: 1_000, end: 5_000, mime: "audio/webm", parts: [] },
+  });
+  const takeId = `${ME}~tk1`;
+  const srt = "1\n00:00:01,000 --> 00:00:03,000\nHello archive\n\n2\n00:00:03,500 --> 00:00:05,000\nSecond line\n";
+  const imported = await model.commands.importTranscript.run({ takeId, captions: srt });
+  expect(imported.ok).toBe(true);
+  if (imported.ok) expect(imported.data.segments).toBe(2);
+
+  const expVtt = await model.commands.exportTranscript.run({ id: takeId, format: "vtt" });
+  expect(expVtt.ok).toBe(true);
+  if (expVtt.ok) {
+    expect(expVtt.data.content).toContain("WEBVTT");
+    expect(expVtt.data.content).toContain("Hello archive");
+  }
+
+  const expTxt = await model.commands.exportTranscript.run({ id: takeId, format: "txt" });
+  expect(expTxt.ok).toBe(true);
+  if (expTxt.ok) expect(expTxt.data.content).toContain("Second line");
+
+  const prefRes = await model.commands.setPref.run({ space: "me", tidy: true, tr: "en" });
+  expect(prefRes.ok).toBe(true);
+
+  device.dispose();
+});
+
+const OTHER = "did:zu:bob";
+
+function expectCommandError(
+  res: { readonly ok: boolean; readonly error?: { readonly code: string; readonly retryable: boolean; readonly nextStep?: string } },
+  code: "forbidden" | "not_found" | "invalid",
+): void {
+  expect(res.ok).toBe(false);
+  if (res.ok || !res.error) return;
+  expect(res.error.code).toBe(code);
+  expect(res.error.retryable).toBe(false);
+  expect(typeof res.error.nextStep === "string" && res.error.nextStep.trim().length > 0).toBe(true);
+}
+
+test("unauthorized archive writes return forbidden with retryable false and nextStep", async () => {
+  const outsiderDevice = start(archive, { me: OTHER, city: CITY, residents: [ME], roles: [], offline: true, hangHost: true });
+  outsiderDevice.seed(ME, {
+    type: "arc/channel",
+    key: "ch1",
+    to: CITY,
+    body: { title: "City Topic", about: "Residents only", status: "open" },
+  });
+  outsiderDevice.seed(ME, {
+    type: "arc/item",
+    key: "it1",
+    to: CITY,
+    body: { kind: "note", title: "Ada Note", text: "Hello city" },
+  });
+  outsiderDevice.seed(ME, {
+    type: "arc/connect",
+    key: "cn1",
+    to: CITY,
+    body: { chan: `${ME}~ch1`, to: `${ME}~it1` },
+  });
+  outsiderDevice.seed(ME, {
+    type: "tape/take",
+    key: "tk1",
+    to: CITY,
+    body: { event: "", title: "Ada Talk", start: 1_000, end: 5_000, mime: "audio/webm", parts: [] },
+  });
+  const outsider = outsiderDevice.model<ArchiveModel>("archive");
+
+  const chans = await outsider.commands.channels.run({});
+  expect(chans.ok).toBe(true);
+  if (!chans.ok) return;
+  const chanCode = chans.data.channels[0]?.code ?? "";
+  const list = await outsider.commands.list.run({ channel: chanCode });
+  expect(list.ok).toBe(true);
+  if (!list.ok) return;
+  const blockCode = list.data.blocks[0]?.code ?? "";
+
+  expectCommandError(await outsider.commands.newChannel.run({ title: "Collection", set: true }), "forbidden");
+  expectCommandError(await outsider.commands.addItem.run({ channel: chanCode, kind: "text", body: "Unauthorized" }), "forbidden");
+  expectCommandError(await outsider.commands.edit.run({ kind: "b", id: blockCode, key: "title", value: "Hijack" }), "forbidden");
+  expectCommandError(await outsider.commands.edit.run({ kind: "c", id: chanCode, key: "title", value: "Hijack" }), "forbidden");
+  expectCommandError(await outsider.commands.remove.run({ id: blockCode, mode: "drop" }), "forbidden");
+  expectCommandError(await outsider.commands.remove.run({ id: chanCode }), "forbidden");
+  expectCommandError(await outsider.commands.comment.run({ id: blockCode, text: "Outsider comment" }), "forbidden");
+  expectCommandError(await outsider.commands.reorder.run({ channel: chanCode, id: blockCode }), "forbidden");
+  expectCommandError(
+    await outsider.commands.importTranscript.run({
+      takeId: `${ME}~tk1`,
+      captions: "1\n00:00:01,000 --> 00:00:02,000\nUnauthorized\n",
+    }),
+    "forbidden",
+  );
+  outsiderDevice.dispose();
+
+  const signedOutDevice = start(archive, { me: "", city: CITY, residents: [ME], roles: [], offline: true, hangHost: true });
+  signedOutDevice.seed(ME, {
+    type: "arc/channel",
+    key: "ch1",
+    to: CITY,
+    body: { title: "City Topic", about: "", status: "open" },
+  });
+  signedOutDevice.seed(ME, {
+    type: "arc/item",
+    key: "it1",
+    to: CITY,
+    body: { kind: "link", title: "Spec", url: "https://example.org" },
+  });
+  const signedOut = signedOutDevice.model<ArchiveModel>("archive");
+  expectCommandError(await signedOut.commands.newChannel.run({ title: "Signed Out" }), "forbidden");
+  expectCommandError(await signedOut.commands.fillCard.run({ id: "missing" }), "forbidden");
+  signedOutDevice.dispose();
+});
+
+test("missing archive IDs and targets return not_found with retryable false and nextStep", async () => {
+  const device = start(archive, { me: ME, city: CITY, residents: [ME], roles: ["coordinator"], offline: true, hangHost: true });
+  const model = device.model<ArchiveModel>("archive");
+
+  const c1 = await model.commands.newChannel.run({ title: "Alpha" });
+  const c2 = await model.commands.newChannel.run({ title: "Beta" });
+  expect(c1.ok && c2.ok).toBe(true);
+  if (!c1.ok || !c2.ok) return;
+
+  const b1 = await model.commands.addItem.run({ channel: c1.data.code, kind: "text", body: "In Alpha" });
+  const b2 = await model.commands.addItem.run({ channel: c2.data.code, kind: "text", body: "In Beta" });
+  expect(b1.ok && b2.ok).toBe(true);
+  if (!b1.ok || !b2.ok) return;
+
+  expectCommandError(await model.commands.reorder.run({ channel: c1.data.code, id: "missing-item" }), "not_found");
+  expectCommandError(await model.commands.reorder.run({ channel: c1.data.code, id: b1.data.code, before: "missing-before" }), "not_found");
+  expectCommandError(await model.commands.reorder.run({ channel: c1.data.code, id: b2.data.code }), "not_found");
+  expectCommandError(
+    await model.commands.importTranscript.run({
+      takeId: `${ME}~missing-take`,
+      captions: "1\n00:00:01,000 --> 00:00:02,000\nLine\n",
+    }),
+    "not_found",
+  );
+  expectCommandError(await model.commands.transcribe.run({ takeId: `${ME}~missing-take` }), "not_found");
+  expectCommandError(await model.commands.translate.run({ takeId: `${ME}~missing-take`, lang: "zh-Hans" }), "not_found");
+  expectCommandError(await model.commands.parseIntake.run({ text: "https://example.org", channel: "missing-channel" }), "not_found");
+  expectCommandError(await model.commands.connectMany.run({ channels: [c1.data.code], targets: ["missing-target"] }), "not_found");
+  expectCommandError(await model.commands.readFile.run({ cid: "missing-cid" }), "not_found");
+
+  device.dispose();
+});
+
+test("malformed archive inputs return invalid with retryable false and nextStep", async () => {
+  const device = start(archive, { me: ME, city: CITY, residents: [ME], roles: ["coordinator"], offline: true, hangHost: true });
+  const model = device.model<ArchiveModel>("archive");
+
+  const chan = await model.commands.newChannel.run({ title: "Inputs" });
+  expect(chan.ok).toBe(true);
+  if (!chan.ok) return;
+
+  const note = await model.commands.addItem.run({ channel: chan.data.code, kind: "text", body: "Valid note" });
+  expect(note.ok).toBe(true);
+  if (!note.ok) return;
+
+  device.seed(ME, {
+    type: "tape/take",
+    key: "tk-bad",
+    to: CITY,
+    body: { event: "", title: "Talk", start: 1_000, end: 5_000, mime: "audio/webm", parts: [] },
+  });
+
+  expectCommandError(await model.commands.newChannel.run({ title: "   " }), "invalid");
+  expectCommandError(await model.commands.addItem.run({ channel: chan.data.code, kind: "link", url: "not-a-valid-url" }), "invalid");
+  expectCommandError(await model.commands.addItem.run({ channel: chan.data.code, kind: "text", body: "   " }), "invalid");
+  expectCommandError(
+    await model.commands.addItem.run({ channel: chan.data.code, kind: "file", bytes: new Uint8Array([]), type: "application/pdf" }),
+    "invalid",
+  );
+  expectCommandError(await model.commands.comment.run({ id: note.data.code, text: "   " }), "invalid");
+  expectCommandError(
+    await model.commands.importTranscript.run({ takeId: `${ME}~tk-bad`, captions: "not valid srt or vtt captions" }),
+    "invalid",
+  );
+  expectCommandError(await model.commands.edit.run({ kind: "c", id: chan.data.code, key: "body", value: "nope" }), "invalid");
+  expectCommandError(await model.commands.edit.run({ kind: "c", id: chan.data.code, key: "status", value: "bogus" }), "invalid");
+
+  device.dispose();
+});

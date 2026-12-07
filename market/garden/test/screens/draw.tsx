@@ -3,9 +3,9 @@ import { appWords } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import type { GardenFace } from "../../src/client/face.ts";
 import { GardenPage } from "../../src/client/page.tsx";
 import { ReadPage } from "../../src/client/read.tsx";
+import type { GardenFace } from "../../src/client/store.ts";
 import type {
   Draft,
   Exhibit,

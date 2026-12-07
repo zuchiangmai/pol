@@ -7,11 +7,11 @@ import type { ArcEvent, Archive, Block } from "../model.ts";
 import { AddTo } from "./add-to.tsx";
 import { designOf } from "./ai.ts";
 import { AutoSheet } from "./auto.tsx";
-import type { ArchiveFace, ArchiveProps, Names, Shown, T } from "./face.ts";
 import { zoneOk } from "./lib/ev.ts";
 import { linkParts } from "./lib/link.ts";
 import { cleanPoster, draftPoster, drawPoster, type Poster, posterCatalog, posterThemes } from "./lib/poster.ts";
 import { clock, speaker } from "./lib/tape.ts";
+import type { ArchiveFace, ArchiveProps, Names, Shown, T } from "./store.ts";
 
 export type SheetAsk =
   | { readonly kind: "channel" }

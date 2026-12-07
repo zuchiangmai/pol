@@ -1,5 +1,5 @@
 import type { Archive } from "../model.ts";
-import type { T } from "./face.ts";
+import type { T } from "./store.ts";
 
 export function cityFor(w: Archive, chanId: string): string {
   const c = w.chans.get(chanId)?.city;

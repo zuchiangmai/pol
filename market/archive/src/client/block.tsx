@@ -7,7 +7,6 @@ import { Check, Ellipsis } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, ArcMarkTo, ArcTape, Block, Chan } from "../model.ts";
 import { DeckRead, TranslateBar, useTranscriptLang } from "./deck.tsx";
-import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
 import { KindIcon, nameOf } from "./home.tsx";
 import type { Deck } from "./lib/deck.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
@@ -22,6 +21,7 @@ import { ArrowIcon, ago, Editable, Kv, LinkIcon, Mine, PersonMark, Pic, Say } fr
 import { docLabel, videoLabel } from "./sections.tsx";
 import { SharerName, SharerPick } from "./sharer.tsx";
 import type { Ask } from "./sheets.tsx";
+import type { ArchiveFace, ArchiveProps, Names, T } from "./store.ts";
 import { TakeText } from "./take-text.tsx";
 
 const TEXT_MAX = 200000;

@@ -3,9 +3,9 @@ import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { ArrowUpRight, Plus, Search, Sparkles, Star, X } from "lucide-react";
 import { type CSSProperties, type MouseEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import type { Exhibit } from "../model.ts";
-import type { Env } from "./face.ts";
 import { useNear, useResize } from "./lib/dom.ts";
 import { Sigil, type SiteCtx, SitePage, styleProps } from "./site.tsx";
+import type { Env } from "./store.ts";
 import "./hall.css";
 
 const STAGE_WIDTH = 1040;

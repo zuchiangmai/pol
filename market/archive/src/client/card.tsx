@@ -4,10 +4,10 @@ import { DeskCard, DeskHead } from "@pol/ui-kit/desk-card";
 import type { WidgetOption } from "@pol/ui-widgets/model";
 import { type ReactNode, useMemo } from "react";
 import type { Archive, Block, Chan } from "../model.ts";
-import type { Names } from "./face.ts";
 import { linkParts } from "./lib/link.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf, chanHrefById } from "./lib/routes.ts";
 import { cityBlocks, cityRows, itemsOf, niceTitle, subsOf } from "./lib/shelf.ts";
+import type { Names } from "./store.ts";
 import "./card.css";
 
 export interface ArchiveCardFace {

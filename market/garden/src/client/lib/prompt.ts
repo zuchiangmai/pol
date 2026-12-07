@@ -1,4 +1,4 @@
-import type { T } from "../face.ts";
+import type { T } from "../store.ts";
 
 const PROMPT_TOOLS = ["codex", "claude-desktop", "claude-terminal", "claude-web", "chatgpt", "gemini", "other"] as const;
 export type PromptTool = (typeof PROMPT_TOOLS)[number];

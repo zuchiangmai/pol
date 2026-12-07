@@ -24,10 +24,10 @@ import {
 } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
 import type { Block, Draft, SiteStyle } from "../model.ts";
-import type { Env, T } from "./face.ts";
 import * as D from "./lib/blocks.ts";
 import { markup } from "./lib/markup.ts";
 import { Clip, type SiteCtx, styleProps } from "./site.tsx";
+import type { Env, T } from "./store.ts";
 
 export const useMedia = (env: Env, cid: string): string => env.useFile(cid, env.g.types.get(cid) ?? "image/png") ?? "";
 

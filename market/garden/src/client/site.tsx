@@ -3,9 +3,9 @@ import { fmt } from "@pol/ui/helpers";
 import { sha256, toHex } from "@pol/zu";
 import { Fragment, type ReactNode } from "react";
 import type { Block, Page, Proofs, Run, SiteStyle } from "../model.ts";
-import type { T } from "./face.ts";
 import { type Nested, nest, PROOF, pageOf, pathTo, propsOf, type Tree, videoEmbed } from "./lib/blocks.ts";
 import { brandOf, type Found, P } from "./lib/brands.ts";
+import type { T } from "./store.ts";
 
 export interface Drawn extends Tree {
   readonly name?: string;

@@ -1,9 +1,9 @@
 import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Tray } from "./add.tsx";
-import type { T } from "./face.ts";
 import type { IntakeItem } from "./lib/intake.ts";
 import { applyTidy, clearTidy, type TidyResult, tidyBusy, tidyTodo } from "./lib/tidy.ts";
+import type { T } from "./store.ts";
 
 export type TidyApi = {
   readonly on: boolean;

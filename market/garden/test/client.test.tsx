@@ -16,6 +16,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import { ReadPage } from "../src/client/read.tsx";
 import { SitePage } from "../src/client/site.tsx";
+import { gardenCommands } from "../src/commands.ts";
 import * as garden from "../src/index.ts";
 import type { Draft, Garden, GardenModel, Opened, Published } from "../src/model.ts";
 import * as data from "./screens/data.ts";
@@ -45,8 +46,46 @@ const EXHIBIT = {
 function modelOf(exhibits: readonly (typeof EXHIBIT)[] = [EXHIBIT]): { model: GardenModel; asked: unknown[][] } {
   const asked: unknown[][] = [];
   const { face, drafts, studios, garden: snapshot } = faceOf({ exhibits }, asked);
+  const openFn = async (name: string): Promise<Opened> =>
+    name === "ada" ? { owner: data.ME, site: data.SITE as unknown as Published } : { owner: undefined, site: null };
+  const commands = gardenCommands({
+    readState: async () => ({ garden: snapshot.getSnapshot(), draft: drafts.getSnapshot() }),
+    newId: () => "id123456",
+    setDraftPage: async ({ pageId, title, blocks }) => ({
+      pageId: pageId ?? drafts.getSnapshot().root,
+      title: title ?? "",
+      blockCount: blocks.length,
+      rev: drafts.getSnapshot().rev + 1,
+    }),
+    swapDraft: async (next) => {
+      drafts.set(next);
+    },
+    setCard: async (input) => ({
+      owner: data.ME,
+      name: input.name ?? "",
+      bio: input.bio ?? "",
+      linksCount: input.links?.length ?? 0,
+    }),
+    takeName: face.takeName,
+    publish: (mode) => (mode === "studio" ? face.publishStudioSite() : face.publish()),
+    unpublish: async (plot) => ({ unpublished: await face.unpublish(plot) }),
+    reshow: face.reshow,
+    showForm: face.showForm,
+    uploadSite: face.uploadSite,
+    seatSite: async () => {},
+    importStudioFiles: face.importStudioFiles,
+    setFeatured: face.setFeatured,
+    keepFile: async (bytes, mime) => ({ cid: data.PHOTO, size: bytes.byteLength, mime }),
+    readFile: async () => undefined,
+    open: openFn,
+    resolve: face.resolve,
+    fillCard: face.fillCard,
+    generateStudioSite: face.generateStudioSite,
+    loadTapeQuotes: face.loadTapeQuotes,
+  });
   const model = {
     ...face,
+    commands,
     sources: {
       draft: drafts,
       studio: studios,
@@ -57,8 +96,7 @@ function modelOf(exhibits: readonly (typeof EXHIBIT)[] = [EXHIBIT]): { model: Ga
     keep: async () => data.PHOTO,
     startGuide: async () => {},
     finishGuide: async () => {},
-    open: async (name: string): Promise<Opened> =>
-      name === "ada" ? { owner: data.ME, site: data.SITE as unknown as Published } : { owner: undefined, site: null },
+    open: openFn,
   } as unknown as GardenModel;
   return { model, asked };
 }

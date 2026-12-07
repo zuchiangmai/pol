@@ -3,10 +3,10 @@ import { fmt } from "@pol/ui/helpers";
 import { ThumbsUp } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import type { Archive, ArcLiveReport, Block, Chan } from "../model.ts";
-import type { Names, T } from "./face.ts";
 import { nameOf } from "./home.tsx";
 import { blockHrefOf } from "./lib/routes.ts";
 import { clock } from "./lib/tape.ts";
+import type { Names, T } from "./store.ts";
 
 interface SeatBlock {
   readonly key: string;

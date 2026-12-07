@@ -1,6 +1,6 @@
 import { type ChangeEvent, type ReactNode, useRef, useState } from "react";
 import type { Archive, ArcTape } from "../model.ts";
-import type { ArchiveFace, ArchiveProps, T } from "./face.ts";
+import type { ArchiveFace, ArchiveProps, T } from "./store.ts";
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 const CAPTIONS = ".srt,.vtt,text/vtt,application/x-subrip";

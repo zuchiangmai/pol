@@ -1,8 +1,8 @@
 import { createElement, Fragment } from "react";
 import type { Avatar, Draft, Page, Proofs, Published, SiteStyle } from "../../model.ts";
-import type { T } from "../face.ts";
 import readCss from "../read.css?raw";
 import { Crumbs, type Drawn, Sign, type SiteCtx, SitePage, styleProps } from "../site.tsx";
+import type { T } from "../store.ts";
 import themesCss from "../themes.css?raw";
 import { isHex64, LIMIT, newId } from "./blocks.ts";
 import { fromSource, isSource, SOURCE } from "./import.ts";

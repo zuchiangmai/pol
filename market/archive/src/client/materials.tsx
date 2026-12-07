@@ -7,12 +7,12 @@ import type { Archive, ArchivePref, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
 import { cityFor } from "./ai.ts";
 import { named, sharerName } from "./block.tsx";
-import type { ArchiveFace, Names, T } from "./face.ts";
 import { KindIcon, kindsName } from "./home.tsx";
 import { chanHrefById, eventMatsHref } from "./lib/routes.ts";
 import { viewOnly } from "./lib/shut.ts";
 import { countsOf, kindOf } from "./lib/wall.ts";
 import { Pic, PlusIcon } from "./parts.tsx";
+import type { ArchiveFace, Names, T } from "./store.ts";
 import { type TidyApi, TidyFooter } from "./tidy.tsx";
 import "./archive.css";
 

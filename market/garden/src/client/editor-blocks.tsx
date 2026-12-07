@@ -2,12 +2,12 @@ import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from "rea
 import type { Block } from "../model.ts";
 import { composingKey, KIND, P, PROOF_NONE, useMedia } from "./editor-meta.tsx";
 import type { Ops } from "./editor-ops.ts";
-import type { Env, T } from "./face.ts";
 import { Eye } from "./icons.tsx";
 import * as D from "./lib/blocks.ts";
 import { brandOf } from "./lib/brands.ts";
 import { focused, insertPlain, markEmpty } from "./lib/tiptap-inline.ts";
 import { BrandIcon, Proof } from "./site.tsx";
+import type { Env, T } from "./store.ts";
 
 export function Plain({
   value,
