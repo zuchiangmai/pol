@@ -26,6 +26,7 @@
     "fuzz:ui": "node scripts/fuzz-ui.ts",
     "check:entrypoints": "node scripts/check-entrypoints.ts",
     "build:cli": "rolldown -c apps/cli/rolldown.config.mjs",
+    "pack:cli": "node scripts/pack-cli.ts",
     "build:market": "node scripts/build-market.ts",
     "check:market": "node scripts/check-market.ts",
     "check:ui": "node scripts/check-ui.ts",
