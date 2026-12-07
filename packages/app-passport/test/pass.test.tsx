@@ -129,11 +129,6 @@ test("its widget goes into the home's desk.widget place, signs the code while th
       leave: async () => {},
       signedIn: () => true,
     }),
-    code: codeFn,
-    claim: async () => {},
-    settle: async () => {},
-    ask: async () => {},
-    take: async () => ({ kind: "no", why: "" }),
     turned: async () => {},
   };
   const passport: Passport = {

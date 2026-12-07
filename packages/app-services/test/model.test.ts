@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { profiles } from "@pol/cli";
@@ -66,7 +67,7 @@ test("each service shows who provides it, and a choice goes to the kernel", asyn
   const off = model().sources.services.subscribe(() => void heard++);
   expect(table().rows[0]).toMatchObject({ name: "llm", active: "city" });
 
-  await model().choose("llm", "ollama");
+  await unwrapOutcome(model().commands.choose.run({ service: "llm", source: "ollama" }));
   expect(services?.list()[0]).toMatchObject({ chosen: "ollama", active: "ollama" });
   expect(table().rows[0]).toMatchObject({ chosen: "ollama", active: "ollama" });
   expect(heard).toBeGreaterThan(0);
@@ -74,7 +75,7 @@ test("each service shows who provides it, and a choice goes to the kernel", asyn
     ["city", ["llm"]],
     ["ollama", ["llm"]],
   ]);
-  await model().choose("llm", undefined);
+  await unwrapOutcome(model().commands.choose.run({ service: "llm" }));
   expect(table().rows[0]).toMatchObject({ chosen: undefined, active: "city" });
   off();
 });
@@ -96,21 +97,21 @@ test("a key is on the card of the source that may use it; one no source uses yet
   await services?.settled();
   env?.set("DEEPSEEK_API_KEY", "sk-secret", { secret: true, hosts: ["api.deepseek.com"] });
   env?.grant("deepseek", ["DEEPSEEK_API_KEY"]);
-  expect(await model().importEnv("GITHUB_TOKEN=ghp_x\nMODEL=llama3.2")).toBe(2);
+  expect((await unwrapOutcome(model().commands.importEnv.run({ text: "GITHUB_TOKEN=ghp_x\nMODEL=llama3.2" }))).imported).toBe(2);
   const card = table().cards.find((c) => c.source.id === "deepseek");
   expect(card?.keys).toEqual([{ name: "DEEPSEEK_API_KEY", secret: true, value: undefined, set: true, hosts: ["api.deepseek.com"] }]);
   expect(table().loose.map((k) => [k.name, k.secret, k.set])).toEqual([
     ["GITHUB_TOKEN", true, true],
     ["MODEL", true, true],
   ]);
-  await model().setKey("DEEPSEEK_API_KEY", "sk-new");
+  await unwrapOutcome(model().commands.setKey.run({ name: "DEEPSEEK_API_KEY", value: "sk-new" }));
   expect(env?.list().find((v) => v.name === "DEEPSEEK_API_KEY")?.hosts).toEqual(["api.deepseek.com"]);
   expect(JSON.stringify(table())).not.toContain("sk-new");
   expect(JSON.stringify(table())).not.toContain("ghp_x");
 
-  await model().deleteKey("GITHUB_TOKEN");
+  await unwrapOutcome(model().commands.deleteKey.run({ name: "GITHUB_TOKEN" }));
   expect(table().loose.map((k) => k.name)).toEqual(["MODEL"]);
-  await model().deleteKey("DEEPSEEK_API_KEY");
+  await unwrapOutcome(model().commands.deleteKey.run({ name: "DEEPSEEK_API_KEY" }));
   expect(table().cards.find((c) => c.source.id === "deepseek")?.keys).toEqual([]);
 });
 
@@ -124,7 +125,7 @@ test("between two changes the table is the same; a change keeps the parts it did
   expect(before.loose).toMatchObject([{ name: "OLLAMA_MODEL", value: "llama3.2" }]);
   model().sources.services.subscribe(() => {})();
   expect(table()).toBe(before);
-  await model().setKey("OLLAMA_MODEL", "qwen3");
+  await unwrapOutcome(model().commands.setKey.run({ name: "OLLAMA_MODEL", value: "qwen3" }));
   const after = table();
   expect(after).not.toBe(before);
   expect(after.rows).toBe(before.rows);
@@ -137,11 +138,11 @@ test("with no way to the city's host the table is read and written on this devic
   await app.ctx.use(offers(source("ollama", "local")));
   await app.ctx.get("services")?.settled();
   expect(table().rows[0]).toMatchObject({ name: "llm", active: "ollama" });
-  await model().choose("llm", undefined);
-  expect(await model().importEnv("OLLAMA_MODEL=llama3.2")).toBe(1);
-  await model().setKey("OLLAMA_MODEL", "qwen3");
+  await unwrapOutcome(model().commands.choose.run({ service: "llm" }));
+  expect((await unwrapOutcome(model().commands.importEnv.run({ text: "OLLAMA_MODEL=llama3.2" }))).imported).toBe(1);
+  await unwrapOutcome(model().commands.setKey.run({ name: "OLLAMA_MODEL", value: "qwen3" }));
   expect(table().loose).toEqual([{ name: "OLLAMA_MODEL", secret: true, value: undefined, set: true, hosts: [] }]);
-  await model().deleteKey("OLLAMA_MODEL");
+  await unwrapOutcome(model().commands.deleteKey.run({ name: "OLLAMA_MODEL" }));
   expect(table().loose).toEqual([]);
   expect(fetched).not.toHaveBeenCalled();
 });
@@ -188,13 +189,15 @@ test("personal BYOK / Ollama AI source offers svc.ai offline with host-scoped ke
   await app.ctx.get("services")?.settled();
   expect(table().rows.find((r) => r.name === "ai")?.active).toBe("city");
 
-  await model().configurePersonalAi?.({
-    label: "本机 Ollama",
-    baseUrl: "http://127.0.0.1:11434/v1",
-    model: "qwen3:8b",
-    key: "sk-local-only",
-    activate: true,
-  });
+  await unwrapOutcome(
+    model().commands.configurePersonalAi.run({
+      label: "本机 Ollama",
+      baseUrl: "http://127.0.0.1:11434/v1",
+      model: "qwen3:8b",
+      key: "sk-local-only",
+      activate: true,
+    }),
+  );
 
   expect(table().personalAi).toEqual({
     label: "本机 Ollama",
@@ -212,7 +215,7 @@ test("personal BYOK / Ollama AI source offers svc.ai offline with host-scoped ke
   expect(seen[0]?.url).toBe("http://127.0.0.1:11434/v1/chat/completions");
   expect(seen[0]?.auth).toBe("Bearer sk-local-only");
 
-  await model().clearPersonalAi?.();
+  await unwrapOutcome(model().commands.clearPersonalAi.run({}));
   expect(table().personalAi).toBeUndefined();
   expect(table().rows.find((r) => r.name === "ai")?.active).toBe("city");
 });

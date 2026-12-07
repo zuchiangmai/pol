@@ -1070,11 +1070,6 @@ export function apply(ctx: Context, config: Config): void {
   const model: PassportModel = {
     sources: { booklet, wanted, held: heldSource },
     commands,
-    code,
-    claim: claimAction,
-    settle: settleAction,
-    ask: askAction,
-    take: takeAction,
     async turned(n) {
       if (wanted.getSnapshot()?.n === n) wanted.set(null);
     },

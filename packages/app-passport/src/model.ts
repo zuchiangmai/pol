@@ -78,10 +78,5 @@ export interface PassportModel {
     readonly held: Source<HeldVisaInvite | null>;
   };
   readonly commands: PassportCommands;
-  code(city: string | undefined): Promise<string>;
-  claim(city: string, keep?: boolean): Promise<void>;
-  settle(city: string, keep: boolean): Promise<void>;
-  ask(city: string, invitation: string, note?: string): Promise<void>;
-  take(text: string): Promise<Took>;
   turned(n: number): Promise<void>;
 }

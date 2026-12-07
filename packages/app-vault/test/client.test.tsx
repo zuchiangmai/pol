@@ -361,26 +361,8 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
         syncFolderNow,
         disconnectFolder,
       }),
-      readHostSpace,
-      recoverFromHost,
-      pinMissingFiles,
-      clearCityCache,
-      exportCar,
-      exportReadable,
       buildMirrorFiles,
-      previewArchive,
-      importArchive,
       importDiskBlocks,
-      syncPortableToCity,
-      clearLocalType,
-      inspectRecord,
-      inspectEntry,
-      verifyAll,
-      rotateKey,
-      connectFolder,
-      reconnectFolder,
-      syncFolderNow,
-      disconnectFolder,
     };
 
     root = new Context();
@@ -618,7 +600,6 @@ describe("@pol/app-vault/client minimalist UI and DID-rooted disk sync", () => {
     const model: VaultModel = {
       sources: { vault: enCell, folder: enFolder.source },
       commands: vaultCommands(enOps),
-      ...enOps,
       buildMirrorFiles: async () => [],
       importDiskBlocks: async () => ({
         format: "disk",

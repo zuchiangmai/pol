@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { unwrapOutcome } from "@pol/app-kit";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
@@ -63,8 +64,9 @@ test("with no network the section is in 设置's place and the table can be chan
   const app = page;
   await vi.waitFor(() => expect(inPlace(app)).toContain("services"), { timeout: 5000 });
   const model = app.ctx.get("model.services");
-  expect(await model?.importEnv("OLLAMA_MODEL=llama3.2")).toBe(1);
-  expect(model?.sources.services.getSnapshot().loose.map((k) => k.name)).toEqual(["OLLAMA_MODEL"]);
+  if (!model) throw new Error("missing model.services");
+  expect((await unwrapOutcome(model.commands.importEnv.run({ text: "OLLAMA_MODEL=llama3.2" }))).imported).toBe(1);
+  expect(model.sources.services.getSnapshot().loose.map((k) => k.name)).toEqual(["OLLAMA_MODEL"]);
   expect(fetched).not.toHaveBeenCalled();
 
   await app.loader.update("app-services", { disabled: true });

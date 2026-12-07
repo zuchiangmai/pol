@@ -79,10 +79,4 @@ export interface Services {
 export interface ServicesModel {
   readonly sources: { readonly services: Source<Services> };
   readonly commands: ServicesCommands;
-  choose(service: string, source: string | undefined): Promise<void>;
-  setKey(name: string, value: string): Promise<void>;
-  deleteKey(name: string): Promise<void>;
-  importEnv(text: string): Promise<number>;
-  configurePersonalAi?(input: PersonalAiInput): Promise<void>;
-  clearPersonalAi?(): Promise<void>;
 }

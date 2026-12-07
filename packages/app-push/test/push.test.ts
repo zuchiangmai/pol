@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { unwrapOutcome } from "@pol/app-kit";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { profiles } from "@pol/cli";
@@ -196,7 +197,7 @@ const DETAILS = {
 };
 
 async function publishMinutes(): Promise<string> {
-  return model().publish({ ...DETAILS, name: "minutes", code: MINUTES });
+  return (await unwrapOutcome(model().commands.publish.run({ ...DETAILS, name: "minutes", code: MINUTES }))).id;
 }
 
 test("someone who is not a resident is shown so, and publishing refuses them", async () => {
@@ -208,11 +209,14 @@ test("someone who is not a resident is shown so, and publishing refuses them", a
 
 test("an app file is read for what it needs; a file that is not a pol app has no manifest and is not published", async () => {
   await becomeResident();
-  const code = await model().inspect({ name: "minutes-1.2.0.js", size: MINUTES.length, text: MINUTES });
+  const code = await unwrapOutcome(model().commands.inspect.run({ name: "minutes-1.2.0.js", code: MINUTES }));
   expect(code).toMatchObject({ file: "minutes-1.2.0.js", manifest: { services: ["llm"], grants: { data: { write: ["minutes/note"] } } } });
-  const zip = await model().inspect({ name: "notes.zip", size: 3, text: "PK\u0003\u0004 not a bundle" });
+  const zipText = "PK\u0003\u0004 not a bundle";
+  const zip = await unwrapOutcome(model().commands.inspect.run({ name: "notes.zip", code: zipText }));
   expect(zip.manifest).toBeUndefined();
-  await expect(model().publish({ ...DETAILS, name: "notes", code: zip.text })).rejects.toThrow("this is not a pol app's code");
+  await expect(unwrapOutcome(model().commands.publish.run({ ...DETAILS, name: "notes", code: zipText }))).rejects.toThrow(
+    "this is not a pol app's code",
+  );
   expect(now().services).not.toContain("llm");
 });
 
@@ -248,7 +252,7 @@ test("a short name already used is refused by publishing", async () => {
 
 test("a short name that is one of the page's own addresses is refused, and nothing is written", async () => {
   await becomeResident();
-  await expect(model().publish({ ...DETAILS, name: "settings", code: MINUTES })).rejects.toThrow(
+  await expect(unwrapOutcome(model().commands.publish.run({ ...DETAILS, name: "settings", code: MINUTES }))).rejects.toThrow(
     "settings is an address of the page's own",
   );
   expect(await store().query({ to: city, type: "app/*" })).toEqual([]);
@@ -256,9 +260,10 @@ test("a short name that is one of the page's own addresses is refused, and nothi
 
 test("a summary over the limit is refused by publishing", async () => {
   await becomeResident();
-  await expect(model().publish({ ...DETAILS, summary: "录".repeat(41), name: "minutes", code: MINUTES })).rejects.toThrow(
-    "a summary is at most 40 characters",
-  );
+  expect(await model().commands.publish.run({ ...DETAILS, summary: "录".repeat(41), name: "minutes", code: MINUTES })).toMatchObject({
+    ok: false,
+    error: { code: "invalid", field: "summary" },
+  });
   expect(await store().query({ to: city, type: "app/*" })).toEqual([]);
 });
 
@@ -270,15 +275,15 @@ test("a new version is published once; a device that has the app follows it", as
   const next = bundle(["views", "svc.llm", "svc.image"], {
     data: { read: ["events/event", "minutes/note", "recording/file"], write: ["minutes/note"] },
   });
-  await model().release(id, { ...DETAILS, version: "1.3.0", notes: "纪要可配图", code: next });
+  await unwrapOutcome(model().commands.release.run({ app: id, ...DETAILS, version: "1.3.0", notes: "纪要可配图", code: next }));
   const app = (await until((p) => p.apps[0]?.latest.version === "1.3.0")).apps[0];
   expect(app?.versions.map((v) => [v.version, v.notes])).toEqual([
     ["1.3.0", "纪要可配图"],
     ["1.2.0", ""],
   ]);
-  await expect(model().release(id, { ...DETAILS, version: "1.3.0", notes: "", code: MINUTES })).rejects.toThrow(
-    "1.3.0 is published already",
-  );
+  await expect(
+    unwrapOutcome(model().commands.release.run({ app: id, ...DETAILS, version: "1.3.0", notes: "", code: MINUTES })),
+  ).rejects.toThrow("1.3.0 is published already");
 
   await device.ctx.get("apps")?.follow(await listings());
   expect(device.ctx.get("apps")?.installed(id)).toMatchObject({ version: "1.3.0", waiting: undefined });
@@ -299,7 +304,7 @@ test("an app's name and category change without a new file: the version stays, a
   const [before] = await listings();
   await device.ctx.get("apps")?.install(before as Listing, city, (before as Listing).grants);
 
-  await model().release(id, { ...DETAILS, title: "纪要", category: "活动", notes: "ignored" });
+  await unwrapOutcome(model().commands.release.run({ app: id, ...DETAILS, title: "纪要", category: "活动", notes: "ignored" }));
   await vi.waitFor(async () => expect((await listings())[0]?.title).toBe("纪要"));
   expect((await listings())[0]).toMatchObject({
     category: "活动",
@@ -315,7 +320,9 @@ test("an app's name and category change without a new file: the version stays, a
 test("a new version keeps the current code unless another file is given", async () => {
   await becomeResident();
   const id = await publishMinutes();
-  await model().release(id, { ...DETAILS, version: "1.2.1", notes: "改了简介", summary: "录音转写，整理要点。" });
+  await unwrapOutcome(
+    model().commands.release.run({ app: id, ...DETAILS, version: "1.2.1", notes: "改了简介", summary: "录音转写，整理要点。" }),
+  );
   const [now] = await listings();
   expect(now).toMatchObject({ version: "1.2.1", summary: "录音转写，整理要点。", code: MINUTES, notes: "改了简介" });
 });
@@ -339,15 +346,17 @@ test("withdrawing takes the app out of the workshop; devices that have it keep i
   const market = async () => marketOf(city, await store().query({ to: city, type: "app/*" }), (await readCity(store(), city)).state);
   await device.ctx.get("apps")?.install((await market()).listings[0] as Listing, city, {});
 
-  await model().withdraw(id, true);
+  await unwrapOutcome(model().commands.unpublish.run({ app: id, withdraw: true }));
   await until((p) => p.apps[0]?.status === "withdrawn");
   expect(Dialog.asked).toEqual([]);
   expect((await market()).listings).toEqual([]);
   expect((await market()).withdrawn.has(id)).toBe(true);
   expect(device.ctx.get("apps")?.installed(id)).toMatchObject({ version: "1.2.0", enabled: true });
-  await expect(model().release(id, { ...DETAILS, version: "1.3.0", notes: "" })).rejects.toThrow("minutes is withdrawn");
+  await expect(unwrapOutcome(model().commands.release.run({ app: id, ...DETAILS, version: "1.3.0", notes: "" }))).rejects.toThrow(
+    "minutes is withdrawn",
+  );
 
-  await model().withdraw(id, false);
+  await unwrapOutcome(model().commands.unpublish.run({ app: id, withdraw: false }));
   await until((p) => p.apps[0]?.status === "published");
   expect((await market()).listings.map((l) => l.id)).toEqual([id]);
 });
@@ -361,8 +370,10 @@ test("an app the city took down shows so, and takes no new version", async () =>
   device.ctx.get("keys")?.load(me);
 
   await until((p) => p.apps[0]?.status === "takenDown");
-  await expect(model().release(id, { ...DETAILS, version: "1.3.0", notes: "" })).rejects.toThrow(`${city} took minutes down`);
-  await expect(model().withdraw(id, true)).rejects.toThrow(`${city} took minutes down`);
+  await expect(unwrapOutcome(model().commands.release.run({ app: id, ...DETAILS, version: "1.3.0", notes: "" }))).rejects.toThrow(
+    `${city} took minutes down`,
+  );
+  await expect(unwrapOutcome(model().commands.unpublish.run({ app: id, withdraw: true }))).rejects.toThrow(`${city} took minutes down`);
 });
 
 test("unloading 出品's row takes its model away", async () => {
@@ -381,7 +392,7 @@ test("with the city's host stopped, an app is published on this device and says 
   const push = await until((p) => p.apps.length === 1);
   expect(push.apps[0]).toMatchObject({ id, status: "published", pending: true });
   expect(await store().query({ to: city, type: LISTING_TYPE })).toMatchObject([{ pending: true }]);
-  await model().withdraw(id, true);
+  await unwrapOutcome(model().commands.unpublish.run({ app: id, withdraw: true }));
   expect((await until((p) => p.apps[0]?.status === "withdrawn")).apps[0]?.pending).toBe(true);
 });
 
@@ -405,14 +416,14 @@ describe("on a device whose layer lists 出品's two record types as sensitive a
   test("when the person says no, nothing is written", async () => {
     await becomeResident();
     Dialog.answer = false;
-    await expect(publishMinutes()).rejects.toThrow("did not confirm app/listing");
+    await expect(publishMinutes()).rejects.toThrow("This action needs confirmation.");
     expect(await store().query({ to: city, type: "app/listing" })).toEqual([]);
   });
 
   test("withdrawing asks too, saying what it does", async () => {
     await becomeResident();
     const id = await publishMinutes();
-    await model().withdraw(id, true);
+    await unwrapOutcome(model().commands.unpublish.run({ app: id, withdraw: true }));
     expect(Dialog.asked.at(-1)).toMatchObject({ record: { type: "app/withdrawal" }, prompt: { yes: "签名并撤下" } });
   });
 });

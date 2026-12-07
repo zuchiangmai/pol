@@ -570,7 +570,6 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
     setDown: setDownAction,
   });
 
-  const voidOf = (p: Promise<unknown>): Promise<void> => p.then(() => undefined);
   return {
     sources: { cities: citiesCell, market, device },
     commands,
@@ -622,13 +621,5 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
       }
       return { status: "confirm", listing: found };
     },
-    visit: visitAction,
-    install: (id) => voidOf(installCmd(id)),
-    uninstall: (id) => voidOf(uninstallCmd(id)),
-    setEnabled: (id, on) => voidOf(setEnabledCmd(id, on)),
-    update: (id) => voidOf(updateCmd(id)),
-    setDefault: setDefaultAction,
-    setDesk: setDeskAction,
-    setDown: setDownAction,
   };
 }

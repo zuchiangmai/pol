@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { boot, type Profile } from "@pol/boot";
 import { type DataService, deviceModules, identityOf } from "@pol/device";
 import * as localePlugin from "@pol/locale";
@@ -6,7 +7,6 @@ import { didDirName, PodService } from "@pol/pod";
 import {
   blobRef,
   bodyCid,
-  concatAll,
   decodeVaultKeyring,
   deriveInitialVault,
   fromHex,
@@ -211,25 +211,28 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
     expect(snapA.entries.find((e) => e.id === `rec:${recCityA.id}`)?.badge).toBe("");
     expect(snapA.entries.find((e) => e.id === `rec:${recCityB.id}`)?.badge).toBe("foreign");
 
-    const recDetail = await devA.model.inspectEntry(`rec:${recCityA.id}`);
+    const recDetail = (await unwrapOutcome(devA.model.commands.inspect.run({ id: `rec:${recCityA.id}` }))).entry;
     expect(recDetail?.title).toBe("清迈漫谈");
-    expect(await devA.model.inspectEntry("data:health:health%2Fsecret:vault")).toBeUndefined();
+    expect(await devA.model.commands.inspect.run({ id: "data:health:health%2Fsecret:vault" })).toMatchObject({
+      ok: false,
+      error: { code: "not_found" },
+    });
     const personalEntry = snapA.entries.find((e) => e.groupId === "space:personal");
     if (!personalEntry) throw new Error("missing personal entry");
-    const personalDetail = await devA.model.inspectEntry(personalEntry.id);
+    const personalDetail = (await unwrapOutcome(devA.model.commands.inspect.run({ id: personalEntry.id }))).entry;
     expect(personalDetail?.json).toContain("slide.pdf");
     const boxEntry = snapA.entries.find((e) => e.groupId === "self:box");
     if (!boxEntry) throw new Error("missing box entry");
-    const boxDetail = await devA.model.inspectEntry(boxEntry.id);
+    const boxDetail = (await unwrapOutcome(devA.model.commands.inspect.run({ id: boxEntry.id }))).entry;
     expect(boxDetail?.json).toContain("app-1");
 
     expect(snapA.cities.find((c) => c.did === CITY_A)?.cachedOthers).toBe(1);
-    expect(await devA.model.clearCityCache(CITY_A)).toBe(1);
+    expect((await unwrapOutcome(devA.model.commands.clear.run({ cityDid: CITY_A }))).removed).toBe(1);
     expect(devA.model.sources.vault.getSnapshot().cities.find((c) => c.did === CITY_A)?.cachedOthers).toBeUndefined();
     expect(devA.ctx.store.has(recBob.id)).toBe(false);
     expect(devA.ctx.store.has(recCityA.id)).toBe(true);
 
-    const carBytes = concatAll(await devA.model.exportCar({ scope: "mine" }));
+    const carBytes = (await unwrapOutcome(devA.model.commands.exportCar.run({ scope: "mine" }))).bytes;
     expect(carBytes.length).toBeGreaterThan(200);
 
     const mirrorFiles = await devA.model.buildMirrorFiles({ scope: "mine" });
@@ -245,13 +248,13 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
     unsubA();
 
     const devB = await makeDevice(CITY_B, "B城");
-    const preview = await devB.model.previewArchive(carBytes);
+    const preview = await unwrapOutcome(devB.model.commands.previewArchive.run({ bytes: carBytes }));
     expect(preview.cityName).toBe("B城");
     expect(preview.syncCount).toBe(3);
     expect(preview.localOnlyCount).toBe(2);
     expect(preview.needsPassphrase).toBe(false);
 
-    const result = await devB.model.importArchive(carBytes, { syncToCity: true });
+    const result = await unwrapOutcome(devB.model.commands.importCar.run({ bytes: carBytes, syncToCity: true }));
     expect(result.format).toBe("car");
     expect(result.refused).toEqual([]);
     expect(result.recordsKept).toBe(4);
@@ -296,22 +299,22 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
     const dev1 = await makeDevice(CITY_A, "A城");
     await dev1.personalData.write("local/history", "draft", { file: "notes.md", size: 62 });
 
-    const carBytes = concatAll(await dev1.model.exportCar({ passphrase: "correct-horse-battery" }));
+    const carBytes = (await unwrapOutcome(dev1.model.commands.exportCar.run({ passphrase: "correct-horse-battery" }))).bytes;
 
     const dev2 = await makeDevice(CITY_B, "B城");
-    const prev = await dev2.model.previewArchive(carBytes);
+    const prev = await unwrapOutcome(dev2.model.commands.previewArchive.run({ bytes: carBytes }));
     expect(prev.needsPassphrase).toBe(true);
     expect(prev.localOnlyCount).toBe(1);
 
-    const noPass = await dev2.model.importArchive(carBytes);
+    const noPass = await unwrapOutcome(dev2.model.commands.importCar.run({ bytes: carBytes }));
     expect(noPass.needsPassphrase).toBe(true);
     expect(noPass.localItemsRestored).toBe(0);
 
-    const wrongPass = await dev2.model.importArchive(carBytes, { passphrase: "wrong" });
+    const wrongPass = await unwrapOutcome(dev2.model.commands.importCar.run({ bytes: carBytes, passphrase: "wrong" }));
     expect(wrongPass.needsPassphrase).toBe(true);
     expect(wrongPass.localItemsRestored).toBe(0);
 
-    const rightPass = await dev2.model.importArchive(carBytes, { passphrase: "correct-horse-battery" });
+    const rightPass = await unwrapOutcome(dev2.model.commands.importCar.run({ bytes: carBytes, passphrase: "correct-horse-battery" }));
     expect(rightPass.needsPassphrase).toBe(false);
     expect(rightPass.localItemsRestored).toBe(1);
     expect(await dev2.personalData.read("local/history")).toEqual([{ key: "draft", value: { file: "notes.md", size: 62 } }]);
@@ -338,7 +341,7 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
     const settledSnap = dev.model.sources.vault.getSnapshot();
     let used = 4096;
     dev.ctx.provide("garden", { mine: async () => ({ used, quota: 1_048_576 }) });
-    await dev.model.readHostSpace();
+    await unwrapOutcome(dev.model.commands.sync.run({ action: "hostSpace" }));
     await vi.waitFor(() => expect(dev.model.sources.vault.getSnapshot().hostSpace?.used).toBe(4096));
     const afterSpace = dev.model.sources.vault.getSnapshot();
     expect(afterSpace.entries).toBe(settledSnap.entries);
@@ -347,7 +350,7 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
     expect(afterSpace.rings).toBe(settledSnap.rings);
     expect(afterSpace.media).toBe(settledSnap.media);
     used = 4096;
-    await dev.model.readHostSpace();
+    await unwrapOutcome(dev.model.commands.sync.run({ action: "hostSpace" }));
     expect(dev.model.sources.vault.getSnapshot()).toBe(afterSpace);
     unsub();
   });
@@ -389,10 +392,10 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
       );
     });
 
-    const placesDetail = await dev.model.inspectEntry(`box:${legacyPlacesKey}`);
+    const placesDetail = (await unwrapOutcome(dev.model.commands.inspect.run({ id: `box:${legacyPlacesKey}` }))).entry;
     expect(placesDetail?.title).toBe("漫游城邦");
     expect(placesDetail?.json).toContain("A城");
-    expect(await dev.model.inspectEntry(`box:${legacyAppsKey}`)).toBeUndefined();
+    expect(await dev.model.commands.inspect.run({ id: `box:${legacyAppsKey}` })).toMatchObject({ ok: false, error: { code: "not_found" } });
     unsub();
   });
 
@@ -584,7 +587,7 @@ describe("@pol/app-vault model, .car portability, Health isolation, and DID-root
         }
       });
 
-      const detail = await dev.model.inspectEntry(`box:${placesKey}`);
+      const detail = (await unwrapOutcome(dev.model.commands.inspect.run({ id: `box:${placesKey}` }))).entry;
       expect(detail?.title).not.toMatch(HAN);
       unsub();
     } finally {

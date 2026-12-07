@@ -62,20 +62,12 @@ export function apply(ctx: Context): void {
       await unwrapOutcome(cmds.deleteKey({ name }));
     },
     importEnv: async (text) => (await unwrapOutcome(cmds.importEnv({ text }))).imported,
-    ...(model.configurePersonalAi
-      ? {
-          configurePersonalAi: async (input) => {
-            await unwrapOutcome(cmds.configurePersonalAi(input));
-          },
-        }
-      : {}),
-    ...(model.clearPersonalAi
-      ? {
-          clearPersonalAi: async () => {
-            await unwrapOutcome(cmds.clearPersonalAi());
-          },
-        }
-      : {}),
+    configurePersonalAi: async (input) => {
+      await unwrapOutcome(cmds.configurePersonalAi(input));
+    },
+    clearPersonalAi: async () => {
+      await unwrapOutcome(cmds.clearPersonalAi());
+    },
   });
 
   let loaded: ((props: ServicesProps) => ReactNode) | undefined;

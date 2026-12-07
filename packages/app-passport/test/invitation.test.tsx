@@ -104,11 +104,6 @@ test("opening a reserved visa link routes to /passport/welcome instead of bare /
       leave: async () => {},
       signedIn: () => false,
     }),
-    code: async () => "",
-    claim: async () => {},
-    settle: async () => {},
-    ask: async () => {},
-    take: async () => ({ kind: "no", why: "invalid" }),
     turned: async () => {},
   };
   const passport: Passport = {

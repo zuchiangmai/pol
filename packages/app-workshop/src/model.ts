@@ -62,12 +62,4 @@ export interface WorkshopModel {
   readonly commands: WorkshopCommands;
   open(): Promise<void>;
   openForLink(target: { readonly id?: string; readonly name?: string }): Promise<LinkOpen>;
-  visit(city: string): Promise<void>;
-  install(id: string): Promise<void>;
-  uninstall(id: string): Promise<void>;
-  setEnabled(id: string, on: boolean): Promise<void>;
-  update(id: string): Promise<void>;
-  setDefault(id: string, on: boolean): Promise<void>;
-  setDesk(id: string, on: boolean): Promise<void>;
-  setDown(id: string, on: boolean): Promise<void>;
 }

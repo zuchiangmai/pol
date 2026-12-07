@@ -63,12 +63,6 @@ function modelOf() {
       give,
       take,
     }),
-    json,
-    check,
-    exportText,
-    importText,
-    give,
-    take,
   };
   return { model, asked };
 }

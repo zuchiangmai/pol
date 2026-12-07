@@ -1,10 +1,10 @@
 import { type ActionOutcome, actionErrorOf, defineCommands, s } from "@pol/app-kit";
-import type { NoteRow, NotesModel } from "./model.ts";
+import type { NoteRow } from "./model.ts";
 
 export interface NotesCommandOps {
-  readonly list: NotesModel["list"];
-  readonly write: NotesModel["write"];
-  readonly remove: NotesModel["remove"];
+  list(): Promise<readonly NoteRow[]>;
+  write(text: string): Promise<{ readonly written: boolean }>;
+  remove(key: string): Promise<{ readonly removed: boolean }>;
   signedIn(): boolean;
 }
 
@@ -63,7 +63,7 @@ export function notesCommands(ops: NotesCommandOps) {
           };
         }
         try {
-          const written = await ops.write(text);
+          const { written } = await ops.write(text);
           return { ok: true, data: { written } };
         } catch (err) {
           const base = actionErrorOf(err);
@@ -101,7 +101,7 @@ export function notesCommands(ops: NotesCommandOps) {
           };
         }
         try {
-          const removed = await ops.remove(key);
+          const { removed } = await ops.remove(key);
           if (!removed) {
             return {
               ok: false,

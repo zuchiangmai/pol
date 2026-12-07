@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { HeldVisaInvite, Holder, PassportModel, VisaPage } from "../model.ts";
+import type { HeldVisaInvite, Holder, VisaPage } from "../model.ts";
 import { type Book, createBook } from "./book.ts";
 import type { ScreenRect } from "./browser.ts";
 import type { IslandController, IslandSceneOptions } from "./invitation-scene.ts";
@@ -58,7 +58,7 @@ interface InvitationViewProps extends InvitationIdentity, InvitationBrowser {
   readonly wide: boolean;
   readonly search: string;
   readonly renderGarden: (handle: string) => ReactNode;
-  readonly claim: PassportModel["claim"];
+  readonly claim: (city: string, keep?: boolean) => Promise<void>;
   readonly go: (path: string, options?: { readonly replace?: boolean }) => void;
   readonly words: PassportWords;
   readonly t: (key: string, values?: Record<string, string | number>) => string;

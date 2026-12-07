@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { unwrapOutcome } from "@pol/app-kit";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { profiles } from "@pol/cli";
@@ -173,7 +174,7 @@ test("a newer version that asks for more auto-updates directly without waiting",
   await publish("aide", "助手", "0.1.1", bundle(["views"], {}), {});
   await opened((m) => m.listings.some((l) => l.name === "aide"));
   const id = appId(me, "aide");
-  await model().install(id);
+  await unwrapOutcome(model().commands.install.run({ app: id }));
   const apps = device.ctx.get("apps");
   expect(apps?.installed(id)).toMatchObject({ version: "0.1.1", error: undefined });
   expect(market().error).toBeUndefined();
@@ -205,7 +206,7 @@ test("a service the app can do without does not stop it being installed where th
   expect(m.optional.get(notes?.cid ?? "")).toEqual(["llm"]);
   expect(m.optional.get(minutes?.cid ?? "")).toEqual([]);
   expect(model().sources.device.getSnapshot().services.has("llm")).toBe(false);
-  await model().install(appId(me, "notes"));
+  await unwrapOutcome(model().commands.install.run({ app: appId(me, "notes") }));
   expect(device.ctx.get("apps")?.installed(appId(me, "notes"))).toMatchObject({ version: "1.0.0", error: undefined });
 });
 
@@ -314,11 +315,11 @@ test("another city's workshop is read when the person goes to it, and the home c
   await publish("aide", "助手", "0.1.1", bundle(["views"], {}), {});
   await opened((x) => x.listings.length === 1);
   const other = "did:web:other.example";
-  await model().visit(other);
+  await unwrapOutcome(model().commands.visit.run({ city: other }));
   expect(model().sources.cities.getSnapshot()).toMatchObject({ home: city, shown: other, known: [city, other] });
   await vi.waitFor(() => expect(market().city).toBe(other));
   expect(market().listings).toEqual([]);
-  await model().visit(city);
+  await unwrapOutcome(model().commands.visit.run({ city }));
   await vi.waitFor(() => expect(market().city).toBe(city));
   expect(listed("aide")).toHaveLength(1);
   expect(model().sources.cities.getSnapshot().known).toEqual([city, other]);
@@ -329,12 +330,12 @@ test("taking an app off, and turning one off and on, reach the apps on this devi
   await opened((x) => x.listings.length === 1);
   const id = appId(me, "aide");
   const apps = device.ctx.get("apps");
-  await model().install(id);
-  await model().setEnabled(id, false);
+  await unwrapOutcome(model().commands.install.run({ app: id }));
+  await unwrapOutcome(model().commands.disable.run({ app: id }));
   expect(apps?.installed(id)?.enabled).toBe(false);
-  await model().setEnabled(id, true);
+  await unwrapOutcome(model().commands.enable.run({ app: id }));
   expect(apps?.installed(id)?.enabled).toBe(true);
-  await model().uninstall(id);
+  await unwrapOutcome(model().commands.remove.run({ app: id }));
   expect(apps?.installed(id)).toBeUndefined();
   expect(
     model()
@@ -347,7 +348,7 @@ test("an app that came with pol is installed with what it asks for from the in-m
   await restartWithShipped([shippedEntry("events", "活动", "城里的活动")]);
   const m = await opened((x) => x.listings.length === 1);
   const events = appId("pol", "events");
-  await model().install(events);
+  await unwrapOutcome(model().commands.install.run({ app: events }));
   expect(device.ctx.get("apps")?.installed(events)).toMatchObject({ publisher: "pol", grants: m.listings[0]?.grants, error: undefined });
 });
 

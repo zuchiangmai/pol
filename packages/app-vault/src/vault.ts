@@ -16,11 +16,14 @@ import type {
   VaultDomain,
   VaultEntryDetail,
   VaultEntryItem,
+  VaultExportOptions,
+  VaultExportScope,
   VaultGroup,
   VaultGroupIcon,
   VaultHostSpace,
   VaultImportOptions,
   VaultImportPreview,
+  VaultImportResult,
   VaultMediaItem,
   VaultModel,
   VaultMonthBucket,
@@ -1704,7 +1707,7 @@ export function vaultModel(ctx: Context): VaultModel {
     notifyIfWatching();
   });
 
-  const recoverFromHost: VaultModel["recoverFromHost"] = async () => {
+  const recoverFromHost = async (): Promise<{ readonly before: number; readonly after: number }> => {
     const res = await pod.recoverFromHost();
     dirty = true;
     await refresh();
@@ -1712,7 +1715,7 @@ export function vaultModel(ctx: Context): VaultModel {
     return res;
   };
 
-  const pinMissingFiles: VaultModel["pinMissingFiles"] = async () => {
+  const pinMissingFiles = async (): Promise<{ readonly fetched: number; readonly stillMissing: number }> => {
     const res = await pod.pinMissingFiles();
     dirty = true;
     await refresh();
@@ -1720,15 +1723,15 @@ export function vaultModel(ctx: Context): VaultModel {
     return res;
   };
 
-  const exportCar: VaultModel["exportCar"] = async (options = {}) => pod.exportCar(options);
+  const exportCar = async (options: VaultExportOptions = {}): Promise<readonly Uint8Array[]> => pod.exportCar(options);
 
-  const exportReadable: VaultModel["exportReadable"] = async (scope = "mine") => pod.exportReadable(scope, slotLabelsNow());
+  const exportReadable = async (scope: VaultExportScope = "mine"): Promise<string> => pod.exportReadable(scope, slotLabelsNow());
 
   const buildMirrorFiles: VaultModel["buildMirrorFiles"] = async (options = {}) => pod.buildMirrorFiles(options);
 
-  const previewArchive: VaultModel["previewArchive"] = async (bytes): Promise<VaultImportPreview> => pod.previewArchive(bytes);
+  const previewArchive = async (bytes: Uint8Array): Promise<VaultImportPreview> => pod.previewArchive(bytes);
 
-  const importArchive: VaultModel["importArchive"] = async (bytes, options: VaultImportOptions = {}) => {
+  const importArchive = async (bytes: Uint8Array, options: VaultImportOptions = {}): Promise<VaultImportResult> => {
     const res = await pod.importArchive(bytes, options);
     dirty = true;
     await refresh();
@@ -1744,7 +1747,7 @@ export function vaultModel(ctx: Context): VaultModel {
     return res;
   };
 
-  const syncPortableToCity: VaultModel["syncPortableToCity"] = async () => {
+  const syncPortableToCity = async (): Promise<{ readonly queuedRecords: number; readonly queuedFiles: number }> => {
     const res = await pod.syncPortableToCity();
     dirty = true;
     await refresh();
@@ -1752,7 +1755,7 @@ export function vaultModel(ctx: Context): VaultModel {
     return res;
   };
 
-  const clearLocalType: VaultModel["clearLocalType"] = async (space, type) => {
+  const clearLocalType = async (space: string, type: string): Promise<number> => {
     const removed = await pod.clearLocalType(space, type);
     dirty = true;
     await refresh();
@@ -1760,7 +1763,7 @@ export function vaultModel(ctx: Context): VaultModel {
     return removed;
   };
 
-  const clearCityCache: VaultModel["clearCityCache"] = async (cityDid) => {
+  const clearCityCache = async (cityDid: string): Promise<number> => {
     const removed = await pod.clearCityCache(cityDid);
     dirty = true;
     await refresh();
@@ -1768,7 +1771,7 @@ export function vaultModel(ctx: Context): VaultModel {
     return removed;
   };
 
-  const inspectRecord: VaultModel["inspectRecord"] = async (id) => {
+  const inspectRecord = async (id: string): Promise<unknown> => {
     const rawId = id.startsWith("rec:") ? id.slice(4) : id;
     const folded = await foldNow();
     const found = folded.items.find((i) => i.id === rawId);
@@ -1799,7 +1802,7 @@ export function vaultModel(ctx: Context): VaultModel {
     };
   };
 
-  const inspectEntry: VaultModel["inspectEntry"] = async (id): Promise<VaultEntryDetail | undefined> => {
+  const inspectEntry = async (id: string): Promise<VaultEntryDetail | undefined> => {
     if (id.startsWith("data:")) {
       const parts = id.slice(5).split(":");
       const space = decodeURIComponent(parts[0] ?? "");
@@ -1954,9 +1957,9 @@ export function vaultModel(ctx: Context): VaultModel {
     };
   };
 
-  const verifyAll: VaultModel["verifyAll"] = async () => pod.verifyAll();
+  const verifyAll = async () => pod.verifyAll();
 
-  const rotateKey: VaultModel["rotateKey"] = async () => {
+  const rotateKey = async () => {
     const next = await pod.rotateVault();
     dirty = true;
     await refresh();
@@ -2025,25 +2028,7 @@ export function vaultModel(ctx: Context): VaultModel {
   return {
     sources: { vault: vaultSource, folder: folder.source },
     commands,
-    readHostSpace,
-    recoverFromHost,
-    pinMissingFiles,
-    exportCar,
-    exportReadable,
     buildMirrorFiles,
-    previewArchive,
-    importArchive,
     importDiskBlocks,
-    syncPortableToCity,
-    clearLocalType,
-    clearCityCache,
-    inspectRecord,
-    inspectEntry,
-    verifyAll,
-    rotateKey,
-    connectFolder,
-    reconnectFolder,
-    syncFolderNow,
-    disconnectFolder,
   };
 }

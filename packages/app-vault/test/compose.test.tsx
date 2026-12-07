@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { unwrapOutcome } from "@pol/app-kit";
 import { boot } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
@@ -84,8 +85,8 @@ test("profiles.page boots Vault offline, renders /settings/vault, exports .car o
 
     const model = page.ctx.get("model.vault");
     if (!model) throw new Error("missing model.vault");
-    const chunks = await model.exportCar();
-    expect(chunks.length).toBeGreaterThan(0);
+    const exported = await unwrapOutcome(model.commands.exportCar.run({}));
+    expect(exported.byteLength).toBeGreaterThan(0);
 
     page.loader.remove("app-vault");
     await vi.waitFor(() => {

@@ -431,10 +431,10 @@ export function apply(ctx: Context): void {
     });
     refreshEnv();
   };
-  const forgetCity = async (did: string): Promise<boolean> => {
+  const forgetCity = async (did: string): Promise<{ readonly removed: boolean }> => {
     const removed = ctx.get("places")?.remove(did) ?? false;
     refreshEnv();
-    return removed;
+    return { removed };
   };
   const setAppEnabled = async (id: string, on: boolean): Promise<void> => {
     await ctx.get("apps")?.setEnabled(id, on);
@@ -472,7 +472,6 @@ export function apply(ctx: Context): void {
   const model: HallModel = {
     sources: { hall: shown },
     commands: hallCommands({ snapshot: () => hall.getSnapshot(), ready, addCity, ...ops }),
-    ...ops,
   };
 
   refreshEnv();

@@ -63,10 +63,26 @@ async function listMcpTools(runtime: CommandRuntime, pass: ScopedPass | undefine
       const appName = dot > 0 ? tool.name.slice(0, dot) : entry.app;
       const cmdName = dot > 0 ? tool.name.slice(dot + 1) : tool.name;
       if (pass && !passAllows(pass, appName, cmdName, tool.effect)) continue;
+      let inputSchema = tool.inputSchema;
+      if (tool.effect !== "read" && isObject(inputSchema)) {
+        const props = isObject(inputSchema.properties) ? inputSchema.properties : {};
+        if (!Object.hasOwn(props, "_idempotencyKey")) {
+          inputSchema = {
+            ...inputSchema,
+            properties: {
+              ...props,
+              _idempotencyKey: {
+                type: "string",
+                description: "Optional idempotency key for safe write retries.",
+              },
+            },
+          };
+        }
+      }
       tools.push({
         name: tool.name,
         description: tool.description,
-        inputSchema: tool.inputSchema,
+        inputSchema,
         annotations: {
           readOnlyHint: tool.effect === "read",
           destructiveHint: tool.effect === "write" && Boolean(tool.confirm),
@@ -113,10 +129,6 @@ async function handleToolCall(
   const cmdName = rawName.slice(dot + 1);
   const rawArgs = rec.arguments;
   const parsedArgs = isObject(rawArgs) ? rawArgs : {};
-  const args =
-    runtime.local && appName === "identity" && cmdName === "create" && !Object.hasOwn(parsedArgs, "submitPlc")
-      ? { ...parsedArgs, submitPlc: false }
-      : parsedArgs;
 
   const cmds = await runtime.commandsOf(appName);
   if (!cmds) {
@@ -136,6 +148,39 @@ async function handleToolCall(
       isError: true,
     };
   }
+
+  const specFields = spec.args.fields ?? {};
+  const cleanArgs: Record<string, unknown> = { ...parsedArgs };
+  let idempotencyKey: string | undefined;
+  for (const keyName of ["_idempotencyKey", "idempotencyKey"] as const) {
+    if (Object.hasOwn(specFields, keyName) || !Object.hasOwn(cleanArgs, keyName)) continue;
+    const rawVal = cleanArgs[keyName];
+    delete cleanArgs[keyName];
+    if (rawVal === undefined) continue;
+    if (typeof rawVal !== "string" || rawVal.trim() === "") {
+      const out = {
+        ok: false,
+        error: {
+          code: "invalid",
+          field: keyName,
+          retryable: false,
+          messageKey: `${keyName} must be a non-empty string.`,
+          nextStep: `Pass a non-empty string for ${keyName}.`,
+        },
+      };
+      return {
+        content: [{ type: "text", text: JSON.stringify(out) }],
+        structuredContent: out,
+        isError: true,
+      };
+    }
+    if (idempotencyKey === undefined) idempotencyKey = rawVal.trim();
+  }
+
+  const args =
+    runtime.local && appName === "identity" && cmdName === "create" && !Object.hasOwn(cleanArgs, "submitPlc")
+      ? { ...cleanArgs, submitPlc: false }
+      : cleanArgs;
 
   if (pass) {
     const checked = await enforcePass(pass, appName, cmdName, spec.effect, { store: runtime.app.ctx.get("store") });
@@ -159,6 +204,7 @@ async function handleToolCall(
       ...(runtime.cityDid !== "" ? { city: runtime.cityDid } : {}),
       local: runtime.local,
       ...(pass ? { passDigest: pass.rawDigest } : {}),
+      ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
       ...(prompt ? { prompt } : {}),
     });
     const out = {
@@ -178,7 +224,7 @@ async function handleToolCall(
     };
   }
 
-  const outcome = await spec.run(args);
+  const outcome = await spec.run(args, runtime.dispatchEnv(appName, idempotencyKey));
   const structured: Record<string, unknown> = outcome.ok ? { ok: true, data: outcome.data } : { ok: false, error: outcome.error };
   return {
     content: [{ type: "text", text: JSON.stringify(structured) }],

@@ -293,7 +293,7 @@ export async function runResumeCli(argv: readonly string[], io: CliIo = DEFAULT_
       if (!checked.ok) return emitOutcome(checked, flags.json, io);
     }
     didWrite = spec.effect === "write";
-    const outcome = await spec.run({ ...pending.args });
+    const outcome = await spec.run({ ...pending.args }, runtime.dispatchEnv(pending.app, flags.idempotencyKey ?? pending.idempotencyKey));
     return emitOutcome(outcome, flags.json, io);
   } finally {
     await runtime.dispose({ flush: didWrite });
@@ -508,6 +508,7 @@ export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT
           ...(flags.city !== undefined ? { city: flags.city } : runtime.cityDid !== "" ? { city: runtime.cityDid } : {}),
           local: runtime.local,
           ...(pass ? { passDigest: pass.rawDigest } : {}),
+          ...(flags.idempotencyKey !== undefined ? { idempotencyKey: flags.idempotencyKey } : {}),
           ...(prompt ? { prompt } : {}),
         });
         return emitOutcome(
@@ -568,6 +569,7 @@ export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT
               ...(flags.city !== undefined ? { city: flags.city } : runtime.cityDid !== "" ? { city: runtime.cityDid } : {}),
               local: runtime.local,
               ...(pass ? { passDigest: pass.rawDigest } : {}),
+              ...(flags.idempotencyKey !== undefined ? { idempotencyKey: flags.idempotencyKey } : {}),
               ...(req.prompt ? { prompt: req.prompt } : {}),
             });
             return false;
@@ -576,7 +578,7 @@ export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT
 
     try {
       didWrite = spec.effect === "write";
-      const outcome = await spec.run(parsedArgs);
+      const outcome = await spec.run(parsedArgs, runtime.dispatchEnv(appName, flags.idempotencyKey));
       if (!outcome.ok && capturedApproval) {
         didWrite = false;
         return emitOutcome(

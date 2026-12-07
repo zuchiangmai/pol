@@ -1,5 +1,3 @@
-// The words of `t`: pol-workshop.
-
 import type { AppStatus } from "@pol/apps";
 import { type Audience, forPerson, isPicture, type Listing } from "@pol/contract/market";
 import { sentence } from "@pol/locale/said";
@@ -7,7 +5,7 @@ import type { MainProps, Source } from "@pol/ui";
 import { Icon } from "@pol/ui-kit/figures";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { ReactNode } from "react";
-import type { Cities, Device, Market, WorkshopModel } from "../model.ts";
+import type { Cities, Device, Market } from "../model.ts";
 import { type Say, short, spaced } from "./words.tsx";
 
 export interface WorkshopFace {
@@ -21,11 +19,11 @@ export interface WorkshopFace {
   readonly say: Say;
   readonly move: (path: string) => void;
   readonly select: (path: string) => void;
-  readonly visit: WorkshopModel["visit"];
-  readonly install: WorkshopModel["install"];
-  readonly uninstall: WorkshopModel["uninstall"];
-  readonly setEnabled: WorkshopModel["setEnabled"];
-  readonly update: WorkshopModel["update"];
+  readonly visit: (city: string) => Promise<void>;
+  readonly install: (id: string) => Promise<void>;
+  readonly uninstall: (id: string) => Promise<void>;
+  readonly setEnabled: (id: string, on: boolean) => Promise<void>;
+  readonly update: (id: string) => Promise<void>;
 }
 
 export interface KeyPress {

@@ -421,7 +421,6 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
   const model: PushModel = {
     sources: { push: source },
     commands: pushCommands({ snapshot: () => derived.getSnapshot(), ready: fresh, ...ops }),
-    ...ops,
   };
   return { model, app };
 }

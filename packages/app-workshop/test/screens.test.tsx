@@ -138,11 +138,21 @@ const page =
       move={() => {}}
       select={() => {}}
       useKeys={hookOf(cell({ n: 0, key: "" as const }))}
-      visit={model.visit}
-      install={model.install}
-      uninstall={model.uninstall}
-      setEnabled={model.setEnabled}
-      update={model.update}
+      visit={async (city) => {
+        await model.commands.visit.run({ city });
+      }}
+      install={async (app) => {
+        await model.commands.install.run({ app });
+      }}
+      uninstall={async (app) => {
+        await model.commands.remove.run({ app });
+      }}
+      setEnabled={async (app, on) => {
+        await (on ? model.commands.enable.run({ app }) : model.commands.disable.run({ app }));
+      }}
+      update={async (app) => {
+        await model.commands.update.run({ app });
+      }}
     />
   );
 
@@ -165,9 +175,15 @@ async function cityApps(shape: Shape): Promise<string> {
       useCity={standardKit().useCity}
       useMarket={hookOf(model.sources.market)}
       say={domain}
-      setDefault={model.setDefault}
-      setDesk={model.setDesk}
-      setDown={model.setDown}
+      setDefault={async (app, on) => {
+        await model.commands.setDefault.run({ app, on });
+      }}
+      setDesk={async (app, on) => {
+        await model.commands.setDesk.run({ app, on });
+      }}
+      setDown={async (app, on) => {
+        await model.commands.setDown.run({ app, on });
+      }}
       t={domain("pol-embassy")}
     />
   ));

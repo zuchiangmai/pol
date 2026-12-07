@@ -1,15 +1,15 @@
 import type { MainProps, Source } from "@pol/ui";
 import type { CSSProperties, ReactNode } from "react";
-import type { Services, ServicesModel } from "../model.ts";
+import type { PersonalAiInput, Services } from "../model.ts";
 
 export interface ServicesFace {
   readonly hooks: { readonly services: Source<Services> };
-  readonly choose: ServicesModel["choose"];
-  readonly setKey: ServicesModel["setKey"];
-  readonly deleteKey: ServicesModel["deleteKey"];
-  readonly importEnv: ServicesModel["importEnv"];
-  readonly configurePersonalAi?: ServicesModel["configurePersonalAi"];
-  readonly clearPersonalAi?: ServicesModel["clearPersonalAi"];
+  readonly choose: (service: string, source: string | undefined) => Promise<void>;
+  readonly setKey: (key: string, value: string) => Promise<void>;
+  readonly deleteKey: (key: string) => Promise<void>;
+  readonly importEnv: (text: string) => Promise<number>;
+  readonly configurePersonalAi?: (input: PersonalAiInput) => Promise<void>;
+  readonly clearPersonalAi?: () => Promise<void>;
 }
 
 export interface HallSectionOwner {

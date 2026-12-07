@@ -1,11 +1,28 @@
 import { type ActionErrorCode, type ActionOutcome, actionErrorOf, defineCommands, s } from "@pol/app-kit";
-import type { GiveLoginPreview, GiveLoginResult, IdentityAccount, IdentityModel, WhoamiView } from "./model.ts";
+import type {
+  ClaimHandleInput,
+  CreateIdentityInput,
+  CreateIdentityResult,
+  GiveLoginPreview,
+  GiveLoginResult,
+  IdentityAccount,
+  IdentityLoginActions,
+  SetProfileInput,
+  WhoamiView,
+} from "./model.ts";
 import type { ClaimHandleResult } from "./recovery.ts";
 
-export type IdentityCommandOps = Pick<
-  IdentityModel,
-  "whoami" | "accounts" | "create" | "unlock" | "signOut" | "removeAccount" | "login" | "claimHandle" | "setProfile"
->;
+export interface IdentityCommandOps {
+  whoami(): Promise<WhoamiView | null>;
+  accounts(): Promise<readonly IdentityAccount[]>;
+  create(input?: CreateIdentityInput): Promise<CreateIdentityResult>;
+  unlock(did?: string): Promise<WhoamiView | null>;
+  signOut(): Promise<void>;
+  removeAccount(did?: string, options?: { readonly force?: boolean | undefined }): Promise<void>;
+  readonly login: IdentityLoginActions;
+  claimHandle(input?: string | ClaimHandleInput): Promise<ClaimHandleResult>;
+  setProfile(input: SetProfileInput): Promise<WhoamiView>;
+}
 
 const whoamiSchema = s.object({
   did: s.doc(s.string(), "Decentralized identifier of the account"),

@@ -3,7 +3,7 @@ import { describe } from "@pol/locale/perm";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { bindCommands, defineStore } from "@pol/ui/helpers";
 import type { Context } from "cordis";
-import type { Code, Push, PushModel } from "../model.ts";
+import type { Change, Code, NewApp, Push, PushModel } from "../model.ts";
 
 export type Say = (key: string, params?: Readonly<Record<string, unknown>>) => string;
 
@@ -30,9 +30,9 @@ export interface PushFace {
   readonly describe: (type: string, mode: "read" | "write") => { readonly text: string; readonly hot: boolean };
   readonly host: string;
   readonly readFile: (file: File) => Promise<Code>;
-  readonly publish: PushModel["publish"];
-  readonly release: PushModel["release"];
-  readonly withdraw: PushModel["withdraw"];
+  readonly publish: (app: NewApp) => Promise<string>;
+  readonly release: (id: string, change: Change) => Promise<void>;
+  readonly withdraw: (id: string, ok: boolean) => Promise<void>;
 }
 
 export interface PushStoreProps {
@@ -112,7 +112,11 @@ export function pushFace(ctx: Context, model: PushModel): () => PushFace {
     words,
     describe,
     host: globalThis.location?.host ?? "",
-    readFile: async (file) => model.inspect({ name: file.name, size: file.size, text: await file.text() }),
+    readFile: async (file) => {
+      const text = await file.text();
+      const res = await unwrapOutcome(cmds.inspect({ name: file.name, code: text }));
+      return { file: res.file, size: file.size, text, manifest: res.manifest };
+    },
     publish: async (next) => (await unwrapOutcome(cmds.publish(next))).id,
     release: async (id, change) => {
       const { code, ...rest } = change;

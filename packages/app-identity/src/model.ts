@@ -70,6 +70,9 @@ declare module "cordis" {
     identity: IdentityService;
     "model.identity": IdentityModel;
   }
+  interface Events {
+    "identity/login-code"(info: { readonly url: string; readonly roomUrl: string; readonly until: number }): void;
+  }
 }
 
 const tId = domain("pol-identity");
@@ -208,16 +211,7 @@ export interface IdentityModel {
   readonly commands: IdentityCommands;
   keysStore(): Keys;
   keyringKv(): KeyringKv | undefined;
-  whoami(): Promise<WhoamiView | null>;
-  accounts(): Promise<readonly IdentityAccount[]>;
-  create(input?: CreateIdentityInput): Promise<CreateIdentityResult>;
-  unlock(did?: string): Promise<WhoamiView | null>;
-  signOut(): Promise<void>;
-  removeAccount(did?: string, options?: { readonly force?: boolean | undefined }): Promise<void>;
   markRecoverySaved(did?: string): Promise<void>;
-  readonly login: IdentityLoginActions;
-  claimHandle(input?: string | ClaimHandleInput): Promise<ClaimHandleResult>;
-  setProfile(input: SetProfileInput): Promise<WhoamiView>;
 }
 
 function cleanNickname(raw: string | undefined): string {
@@ -310,7 +304,6 @@ export class IdentityService extends Service implements IdentityModel {
 
   readonly sources: { readonly identity: Source<IdentitySnapshot> };
   readonly commands: IdentityCommands;
-  readonly login: IdentityLoginActions;
   private readonly home: Context;
   private readonly m: {
     readonly config: HeadlessIdentityConfig;
@@ -341,13 +334,22 @@ export class IdentityService extends Service implements IdentityModel {
       disposed: false,
     };
 
-    this.login = {
-      receive: (options) => this.receiveLogin(options),
-      previewGive: (code, options) => this.previewGiveLogin(code, options),
-      give: (code, options) => this.giveLogin(code, options),
-      recover: (account, recoveryKey, options) => this.recoverLogin(account, recoveryKey, options),
-    };
-    this.commands = identityCommands(this);
+    this.commands = identityCommands({
+      whoami: () => this.whoami(),
+      accounts: () => this.accounts(),
+      create: (input) => this.create(input),
+      unlock: (did) => this.unlock(did),
+      signOut: () => this.signOut(),
+      removeAccount: (did, options) => this.removeAccount(did, options),
+      login: {
+        receive: (options) => this.receiveLogin(options),
+        previewGive: (code, options) => this.previewGiveLogin(code, options),
+        give: (code, options) => this.giveLogin(code, options),
+        recover: (account, recoveryKey, options) => this.recoverLogin(account, recoveryKey, options),
+      },
+      claimHandle: (input) => this.claimHandle(input),
+      setProfile: (input) => this.setProfile(input),
+    });
 
     ctx.effect(
       () => () => {
@@ -584,18 +586,18 @@ export class IdentityService extends Service implements IdentityModel {
     return next;
   }
 
-  async whoami(): Promise<WhoamiView | null> {
+  private async whoami(): Promise<WhoamiView | null> {
     const snap = await this.refreshSnapshot();
     return snap.active;
   }
 
-  async accounts(): Promise<readonly IdentityAccount[]> {
+  private async accounts(): Promise<readonly IdentityAccount[]> {
     const keys = this.keysStore();
     const [activeHeld, allHeld] = await Promise.all([keys.load(), keys.list()]);
     return this.buildAccounts(allHeld, activeHeld?.did);
   }
 
-  async create(input: CreateIdentityInput = {}): Promise<CreateIdentityResult> {
+  private async create(input: CreateIdentityInput = {}): Promise<CreateIdentityResult> {
     const cleanName = input.name !== undefined && input.name.trim() !== "" ? input.name.trim().toLowerCase() : undefined;
     if (cleanName !== undefined && !SITE_NAME.test(cleanName)) {
       throw Object.assign(new Error(tId("2 to 32 characters: lowercase letters, numbers and hyphens")), { word: "bad" });
@@ -686,7 +688,7 @@ export class IdentityService extends Service implements IdentityModel {
     };
   }
 
-  async unlock(did?: string): Promise<WhoamiView | null> {
+  private async unlock(did?: string): Promise<WhoamiView | null> {
     const keys = this.keysStore();
     if (did !== undefined) {
       const ok = await keys.activate(did);
@@ -710,14 +712,14 @@ export class IdentityService extends Service implements IdentityModel {
     return snap.active;
   }
 
-  async signOut(): Promise<void> {
+  private async signOut(): Promise<void> {
     this.m.signedOut = true;
     await this.keysStore().deactivate();
     this.home.get("keys")?.unload();
     await this.refreshSnapshot();
   }
 
-  async removeAccount(did?: string, options?: { readonly force?: boolean | undefined }): Promise<void> {
+  private async removeAccount(did?: string, options?: { readonly force?: boolean | undefined }): Promise<void> {
     const keys = this.keysStore();
     const currentDid = (await keys.load())?.did;
     const loadedDid = this.home.get("keys")?.did();
@@ -789,7 +791,9 @@ export class IdentityService extends Service implements IdentityModel {
     const directory = this.resolveDirectory();
     const dev = this.resolveDev();
     const code = await newLoginCode(host);
-    options.onCode?.({ url: code.url, roomUrl: code.roomUrl, until: this.nowMs() + (options.timeoutMs ?? CODE_MS) });
+    const info = { url: code.url, roomUrl: code.roomUrl, until: this.nowMs() + (options.timeoutMs ?? CODE_MS) };
+    options.onCode?.(info);
+    this.home.emit("identity/login-code", info);
 
     const sealed = await waitForSealed(code.roomUrl, {
       ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
@@ -940,7 +944,7 @@ export class IdentityService extends Service implements IdentityModel {
     }
   }
 
-  async claimHandle(input?: string | ClaimHandleInput): Promise<ClaimHandleResult> {
+  private async claimHandle(input?: string | ClaimHandleInput): Promise<ClaimHandleResult> {
     const opts: ClaimHandleInput = typeof input === "string" ? { handle: input } : (input ?? {});
     const keys = this.keysStore();
     const held = await keys.load();
@@ -987,7 +991,7 @@ export class IdentityService extends Service implements IdentityModel {
     return result;
   }
 
-  async setProfile(input: SetProfileInput): Promise<WhoamiView> {
+  private async setProfile(input: SetProfileInput): Promise<WhoamiView> {
     const did = this.home.get("keys")?.did() ?? (await this.keysStore().load())?.did;
     const store = this.home.get("store") as RecordClient | undefined;
     const city = this.resolveCity(input.city);

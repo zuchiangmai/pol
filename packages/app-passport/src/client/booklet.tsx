@@ -4,7 +4,7 @@ import { Chevron } from "@pol/ui-kit/chevron";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Booklet, HeldVisaInvite, Met, PassportModel, VisaPage, Wanted } from "../model.ts";
+import type { Booklet, HeldVisaInvite, Met, PassportModel, Took, VisaPage, Wanted } from "../model.ts";
 import { type Book, createBook } from "./book.ts";
 import { type InvitationBrowser, type InvitationIdentity, InvitationView } from "./invitation.tsx";
 import "@pol/ui-kit/kiln.css";
@@ -33,11 +33,11 @@ export interface PassportFace extends PassportBrowser, InvitationIdentity {
     readonly held: Source<HeldVisaInvite | null>;
   };
   readonly words: PassportWords;
-  readonly code: PassportModel["code"];
-  readonly claim: PassportModel["claim"];
-  readonly settle: PassportModel["settle"];
-  readonly ask: PassportModel["ask"];
-  readonly take: PassportModel["take"];
+  readonly code: (city: string | undefined) => Promise<string>;
+  readonly claim: (city: string, keep?: boolean) => Promise<void>;
+  readonly settle: (city: string, keep: boolean) => Promise<void>;
+  readonly ask: (city: string, invitation: string, note?: string) => Promise<void>;
+  readonly take: (text: string) => Promise<Took>;
   readonly turned: PassportModel["turned"];
   readonly giveCode?: (code: string) => boolean;
 }

@@ -13,6 +13,7 @@ import {
   seatLinkKey,
   seatLock,
   shortInviteLink,
+  unwrapOutcome,
 } from "@pol/app-kit";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
@@ -203,7 +204,7 @@ test("an invitation's link is held as 待领签证, signs nothing, asks the book
   expect(model().sources.wanted.getSnapshot()).toBeNull();
 
   const admitted = Date.now();
-  await model().claim(city);
+  await unwrapOutcome(model().commands.claimInvite.run({ city }));
   const [joined] = await store().query({ by: bob.did, type: ROLE_TYPE, all: true });
   expect(joined?.header.prev.map(String) ?? []).toContain(cid);
   expect(joined?.body?.code).toEqual(secret);
@@ -221,7 +222,7 @@ test("an invitation's link is held as 待领签证, signs nothing, asks the book
     error: expect.stringContaining("旧版"),
   });
   expect(await passport?.joinWith("hello")).toEqual({ error: "不是邀请码" });
-  expect(await model().take("hello")).toMatchObject({ kind: "no" });
+  expect(await model().commands.take.run({ text: "hello" })).toMatchObject({ ok: false, error: { code: "invalid" } });
 });
 
 test("a reserved visa's link shows the name it keeps; 领取 claims it before the join and takes the name", async () => {
@@ -250,7 +251,7 @@ test("a reserved visa's link shows the name it keeps; 领取 claims it before th
   await vi.waitFor(() => expect(visa()?.reserved).toBe("alice"));
   expect(passport?.heldInvite?.(city)?.reserved).toEqual({ name: "alice", card: "", key: cid, code: claimCode(secret) });
 
-  await model().claim(city);
+  await unwrapOutcome(model().commands.claimInvite.run({ city }));
   expect(visa()?.error).toBe("");
   const [claim] = await store().query({ by: bob.did, to: city, type: SEAT_CLAIM_TYPE });
   const [joined] = await store().query({ by: bob.did, type: ROLE_TYPE, all: true });
@@ -273,8 +274,8 @@ test("reserved visa syncs its prepared card name to held source, stays claimable
 
   const regular = await invitation(ada);
   device.ctx.get("keys")?.load(bob);
-  await model().take(regular.link);
-  await model().claim(city);
+  await unwrapOutcome(model().commands.take.run({ text: regular.link }));
+  await unwrapOutcome(model().commands.claimInvite.run({ city }));
   await vi.waitFor(() => expect(visa()?.kind).toBe("resident"));
   await granted(["garden/name"], (s) => s.write({ type: "garden/name", key: "bob", to: city, body: {}, confirmed: true }));
 
@@ -315,7 +316,7 @@ test("reserved visa syncs its prepared card name to held source, stays claimable
   );
   expect(passport?.heldInvite?.(city)?.reserved).toMatchObject({ name: "ray", card: "Ray Ng", key: cid });
 
-  await model().claim(city, false);
+  await unwrapOutcome(model().commands.claimInvite.run({ city, keepHandle: false }));
   expect(visa()?.error).toBe("");
   await vi.waitFor(() => expect(booklet().holder.name).toBe("Ray Ng"));
   expect(visa()?.handle).toBe("ray");
@@ -385,7 +386,7 @@ test("a guest joining via a second coordinator's seat-link claims the original r
     code: claimCode(secondSecret),
   });
 
-  await model().claim(city);
+  await unwrapOutcome(model().commands.claimInvite.run({ city }));
   expect(visa()?.error).toBe("");
   const [claim] = await store().query({ by: bob.did, to: city, type: SEAT_CLAIM_TYPE });
   expect(claim?.header.key).toBe(seatCid);
@@ -403,8 +404,8 @@ test("a visa a coordinator assigned to a resident with a handle asks them to swi
   await coordinator(ada);
   const { link } = await invitation(ada);
   device.ctx.get("keys")?.load(bob);
-  await model().take(link);
-  await model().claim(city);
+  await unwrapOutcome(model().commands.take.run({ text: link }));
+  await unwrapOutcome(model().commands.claimInvite.run({ city }));
   await vi.waitFor(() => expect(visa()?.kind).toBe("resident"));
   await granted(["garden/name"], (s) => s.write({ type: "garden/name", key: "bob", to: city, body: {}, confirmed: true }));
 
@@ -427,7 +428,7 @@ test("a visa a coordinator assigned to a resident with a handle asks them to swi
 
   device.ctx.get("keys")?.load(bob);
   await vi.waitFor(() => expect(visa()).toMatchObject({ kind: "resident", handle: "bob", assigned: "alice" }), { timeout: 5000 });
-  await model().settle(city, true);
+  await unwrapOutcome(model().commands.acceptReserved.run({ city, keepHandle: true }));
   expect(visa()?.error).toBe("");
   const [released] = await store().query({ by: bob.did, to: city, type: SEAT_RELEASE_TYPE });
   expect(released?.header.key).toBe(cid);
@@ -444,8 +445,8 @@ test("a resident who leaves keeps the city's page in the past, with both days, a
   await coordinator(ada);
   const { link } = await invitation(ada);
   device.ctx.get("keys")?.load(bob);
-  expect(await model().take(link)).toEqual({ kind: "city", city });
-  await model().claim(city);
+  expect(await unwrapOutcome(model().commands.take.run({ text: link }))).toEqual({ kind: "city", city });
+  await unwrapOutcome(model().commands.claimInvite.run({ city }));
   await vi.waitFor(() => expect(visa()?.kind).toBe("resident"));
   const lived = visa();
 
@@ -465,8 +466,8 @@ test("a city that closes (zumind 0184): a resident's page goes into the past, to
   await coordinator(ada);
   const { link } = await invitation(ada);
   device.ctx.get("keys")?.load(bob);
-  await model().take(link);
-  await model().claim(city);
+  await unwrapOutcome(model().commands.take.run({ text: link }));
+  await unwrapOutcome(model().commands.claimInvite.run({ city }));
   await vi.waitFor(() => expect(visa()?.kind).toBe("resident"));
   const lived = visa();
 
@@ -513,7 +514,7 @@ test("with no identity an invitation waits on its page, and the booklet is a gue
   await vi.waitFor(() => expect(visa()?.kind).toBe("held"));
   expect(booklet().holder).toEqual({ did: undefined, name: "" });
   expect(booklet().pages).toHaveLength(1);
-  await expect(model().code(undefined)).rejects.toThrow("没有身份");
+  expect(await model().commands.code.run({})).toMatchObject({ ok: false, error: { code: "forbidden" } });
 });
 
 test("with no identity, 入城 and 申请加入 go to the store, which asks for one and refuses: the page is told, and nothing is signed", async () => {
@@ -526,10 +527,10 @@ test("with no identity, 入城 and 申请加入 go to the store, which asks for 
   const code = `${bodyCid({ hash: new Uint8Array(32) })}.${"cd".repeat(32)}`;
   await device.ctx.get("passport")?.joinWith(`/join/${encodeURIComponent(city)}#${code}`);
   await vi.waitFor(() => expect(visa()?.kind).toBe("held"));
-  await model().claim(city);
+  await model().commands.claimInvite.run({ city });
   expect(asked).toEqual([ROLE_TYPE]);
   expect(visa()).toMatchObject({ kind: "held", busy: false, error: "No identity is unlocked on this device." });
-  await model().ask(city, "");
+  await model().commands.ask.run({ city, invitation: "" });
   expect(asked).toEqual([ROLE_TYPE, ROLE_TYPE]);
   await expect(device.ctx.get("passport")?.ask()).rejects.toMatchObject({ name: "RecordError", word: "auth" });
   expect(asked).toEqual([ROLE_TYPE, ROLE_TYPE, ROLE_TYPE]);
@@ -562,12 +563,18 @@ test("anyone checks a code by pol's rules: the signature, the time, and the city
   expect(await checkCode(await visaCode(mal.signer, w.now), w)).toEqual({ ok: false, why: "sig" });
   expect(await checkCode("hello", w)).toEqual({ ok: false, why: "read" });
 
-  expect(await model().take(await visaCode(ada.signer, Date.now()))).toMatchObject({
+  expect(await unwrapOutcome(model().commands.take.run({ text: await visaCode(ada.signer, Date.now()) }))).toMatchObject({
     kind: "met",
     met: { who: ada.did, city, cityName: "本城", standing: "coordinator" },
   });
-  expect(await checkCode(await model().code(city), { ...w, now: Date.now() })).toMatchObject({ ok: true, who: ada.did });
-  expect(await model().take("os:ticket:abc")).toEqual({ kind: "no", why: "此码应由发起人扫描" });
+  expect(await checkCode((await unwrapOutcome(model().commands.code.run({ city }))).code, { ...w, now: Date.now() })).toMatchObject({
+    ok: true,
+    who: ada.did,
+  });
+  expect(await model().commands.take.run({ text: "os:ticket:abc" })).toMatchObject({
+    ok: false,
+    error: { code: "invalid", messageKey: "此码应由发起人扫描" },
+  });
 });
 
 test("申请加入 signs one join however often it is pressed; the visa says 待准入 until a coordinator admits it", async () => {
@@ -589,9 +596,9 @@ test("申请加入 signs one join however often it is pressed; the visa says 待
     interval: 300,
   });
 
-  await model().ask(city, "hello");
+  await model().commands.ask.run({ city, invitation: "hello" });
   expect(visa()?.error).toBe("不是邀请码");
-  await Promise.all([model().ask(city, ""), model().ask(city, "")]);
+  await Promise.all([model().commands.ask.run({ city, invitation: "" }), model().commands.ask.run({ city, invitation: "" })]);
   const joins = async () =>
     (await store().query({ by: bob.did, to: city, type: ROLE_TYPE, all: true })).filter((r) => r.body?.who === bob.did);
   expect(await joins()).toHaveLength(1);
@@ -625,12 +632,12 @@ test("with the city's host gone the booklet still holds what this device read, a
   device.ctx.get("keys")?.load(ada);
   await vi.waitFor(() => expect(booklet().holder.did).toBe(ada.did));
   expect(visa()).toMatchObject({ kind: "resident", coordinator: true });
-  expect(await model().code(city)).not.toBe("");
+  expect((await unwrapOutcome(model().commands.code.run({ city }))).code).not.toBe("");
   device.ctx.get("keys")?.load(bob);
-  expect(await model().take(link)).toEqual({ kind: "city", city });
+  expect(await unwrapOutcome(model().commands.take.run({ text: link }))).toEqual({ kind: "city", city });
   expect(model().sources.wanted.getSnapshot()).toMatchObject({ city });
   await vi.waitFor(() => expect(visa()?.kind).toBe("held"));
-  await model().claim(city);
+  await model().commands.claimInvite.run({ city });
   expect(visa()).toMatchObject({ kind: "held", busy: false });
   expect(visa()?.error).not.toBe("");
 }, 20_000);
@@ -767,10 +774,10 @@ test("a held invitation survives a page reload via sessionStorage and claimHeld 
     expect(joinRec?.body?.note).toBe("你好，我是阿卡");
 
     const login = await newLoginCode(origin);
-    expect(await model().take(login.url)).toEqual({ kind: "login", code: login.url });
+    expect(await unwrapOutcome(model().commands.take.run({ text: login.url }))).toEqual({ kind: "login", code: login.url });
     const parsed = new URL(login.url);
     const redirected = `${origin}/link?room=${parsed.pathname.split("/").pop() ?? ""}${parsed.hash}`;
-    expect(await model().take(redirected)).toEqual({ kind: "login", code: login.url });
+    expect(await unwrapOutcome(model().commands.take.run({ text: redirected }))).toEqual({ kind: "login", code: login.url });
   } finally {
     vi.unstubAllGlobals();
   }
@@ -901,7 +908,7 @@ test("short CID-less /@handle#<22-char> and /join#<22-char> links resolve their 
   expect(await passport?.joinWith(shortReserved)).toEqual({ city, state: "held" });
   await vi.waitFor(() => expect(passport?.heldInvite?.(city)?.reserved).toMatchObject({ name: "ray", card: "Ray Ng, MD", key: seatCid }));
 
-  await model().claim(city);
+  await unwrapOutcome(model().commands.claimInvite.run({ city }));
   expect(visa()?.error).toBe("");
   await vi.waitFor(() => expect(visa()?.kind).toBe("resident"));
   expect(visa()?.handle).toBe("ray");
@@ -910,6 +917,6 @@ test("short CID-less /@handle#<22-char> and /join#<22-char> links resolve their 
   expect(shortGeneral).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/join#[A-Za-z0-9_-]{22}$/);
   device.ctx.get("keys")?.load(cal);
   expect(await passport?.joinWith(shortGeneral)).toEqual({ city, state: "held" });
-  await model().claim(city);
+  await unwrapOutcome(model().commands.claimInvite.run({ city }));
   await vi.waitFor(() => expect(visa()?.kind).toBe("resident"));
 });

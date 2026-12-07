@@ -54,8 +54,4 @@ export interface Change extends Details {
 export interface PushModel {
   readonly sources: { readonly push: Source<Push> };
   readonly commands: PushCommands;
-  inspect(file: { readonly name: string; readonly size: number; readonly text: string }): Promise<Code>;
-  publish(app: NewApp): Promise<string>;
-  release(id: string, change: Change): Promise<void>;
-  withdraw(id: string, ok: boolean): Promise<void>;
 }

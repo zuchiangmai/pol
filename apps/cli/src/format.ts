@@ -206,6 +206,7 @@ export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
     "  --city <did-or-url>      Select target city DID or host URL",
     "  --pass <token-or-file>   Scope execution with a cap/grant pass",
     "  --input <json|->         Read command input object from JSON or stdin",
+    "  --idempotency-key <key>  Deduplicate write retries across invocations",
     "  --yes                    Approve confirmation prompts non-interactively",
     "  --list                   List all available apps",
     "  --schema                 Emit machine-readable command schemas",
@@ -286,7 +287,9 @@ export function formatCommandHelp(entry: AppSchemaEntry, cmdName: string, descri
     ...optionRows,
     "",
     "Global Options:",
-    "  --local  --json  --dry-run  --dir <path>  --city <url>  --pass <token>  --input <json|->  --yes  --help",
+    descriptor.effect === "read"
+      ? "  --local  --json  --dry-run  --dir <path>  --city <url>  --pass <token>  --input <json|->  --yes  --help"
+      : "  --local  --json  --dry-run  --dir <path>  --city <url>  --pass <token>  --input <json|->  --idempotency-key <key>  --yes  --help",
   ];
   const errs = descriptor.errs ? Object.entries(descriptor.errs) : [];
   if (errs.length > 0) {
