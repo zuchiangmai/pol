@@ -1,10 +1,17 @@
 import {
+  type ActionError,
   type ActionErrorCode,
   type ActionOutcome,
   actionErrorOf,
+  type CommandConfirm,
+  type CommandEffect,
+  type CommandEnv,
   defineCommands,
+  type Infer,
+  type NextStepResolver,
   recordCodeMap,
   resolveRecordSlug,
+  type Schema,
   s,
   shortCodeOfId,
 } from "@pol/app-kit";
@@ -22,138 +29,12 @@ import {
   type SolaEvent,
   type SolaFollow,
   type SolaGroupRef,
-  type SolaHost,
   type SolaLayer,
   type SolaRemote,
   type SolaRule,
   SPACE_FIRST,
 } from "./model.ts";
-import { type Group, type MemberGroup, type Peeked, type PullState, pullState } from "./pull.ts";
-
-interface SolaStatusOutput {
-  readonly city?: { readonly id: string; readonly name: string };
-  readonly me: string;
-  readonly reviewer: boolean;
-  readonly coordinator: boolean;
-  readonly served: boolean;
-  readonly bind?: {
-    readonly groupId: string;
-    readonly groupName: string;
-    readonly groupNickname: string;
-    readonly via: string;
-    readonly account?: { readonly id: string; readonly name: string };
-  };
-  readonly rule: {
-    readonly policy: "auto" | "pick" | "off";
-    readonly kind: string;
-    readonly venuesCount: number;
-  };
-  readonly followsCount: number;
-  readonly skipsCount: number;
-  readonly accountsCount: number;
-  readonly board: {
-    readonly may: boolean;
-    readonly served: boolean;
-    readonly group: string;
-    readonly on: boolean;
-    readonly upcomingCount: number;
-  };
-  readonly outbox?: {
-    readonly on: boolean;
-    readonly broken: boolean;
-    readonly host: string;
-    readonly account?: { readonly id: string; readonly name: string; readonly address?: string };
-    readonly sentCount: number;
-    readonly failedCount: number;
-    readonly queuedCount: number;
-  };
-}
-
-interface SolaListItem {
-  readonly id: string;
-  readonly code: string;
-  readonly title: string;
-  readonly start: number;
-  readonly end?: number;
-  readonly tz: string;
-  readonly place: string;
-  readonly scope: SolaEvent["scope"];
-  readonly review: SolaEvent["review"];
-  readonly state: SolaEvent["state"];
-  readonly imported: boolean;
-  readonly sourceId?: string;
-  readonly sendState?: string;
-  readonly sendUrl?: string;
-  readonly sendError?: string;
-  readonly hostPick?: boolean;
-  readonly cityPick?: boolean;
-}
-
-interface SolaListOutput {
-  readonly city?: { readonly id: string; readonly name: string };
-  readonly total: number;
-  readonly events: readonly SolaListItem[];
-}
-
-interface SolaPullItem {
-  readonly id: string;
-  readonly title: string;
-  readonly start: number;
-  readonly end?: number;
-  readonly tz: string;
-  readonly place: string;
-  readonly url: string;
-  readonly cancelled: boolean;
-  readonly pullState: PullState;
-}
-
-interface SolaPullOutput {
-  readonly group: string;
-  readonly count: number;
-  readonly openCount: number;
-  readonly importedCount: number;
-  readonly events: readonly SolaPullItem[];
-}
-
-interface SolaGroupOutput {
-  readonly id: string;
-  readonly name: string;
-  readonly nickname: string;
-  readonly image: string;
-  readonly publish: "everyone" | "member" | "manager";
-  readonly approval: boolean;
-  readonly count?: number;
-  readonly timezone: string;
-  readonly venues: readonly { readonly id: string; readonly name: string }[];
-  readonly tags: readonly string[];
-}
-
-interface SolaMemberGroupOutput extends SolaGroupOutput {
-  readonly role: string;
-}
-
-interface SolaRemoteOutput {
-  readonly id: string;
-  readonly title: string;
-  readonly about: string;
-  readonly start: number;
-  readonly end?: number;
-  readonly tz: string;
-  readonly place: string;
-  readonly venueId?: string;
-  readonly url: string;
-  readonly external: string;
-  readonly host: string;
-  readonly groupId: string;
-  readonly groupName: string;
-  readonly groupNickname: string;
-  readonly series: string;
-  readonly cancelled: boolean;
-  readonly image: string;
-  readonly plan?: number;
-  readonly hosts: readonly SolaHost[];
-  readonly full: boolean;
-}
+import { type Group, type MemberGroup, type Peeked, pullState } from "./pull.ts";
 
 export interface SolaCommandOps {
   readLayer(): Promise<SolaLayer>;
@@ -306,182 +187,11 @@ const driftFixSchema = s.object({
   restore: s.optional(s.boolean()),
 });
 
-interface RemoteEventArg {
-  readonly id: string;
-  readonly title: string;
-  readonly about?: string;
-  readonly start: number;
-  readonly end?: number;
-  readonly tz?: string;
-  readonly place?: string;
-  readonly venueId?: string;
-  readonly url?: string;
-  readonly external?: string;
-  readonly host?: string;
-  readonly groupId?: string;
-  readonly groupName?: string;
-  readonly groupNickname?: string;
-  readonly series?: string;
-  readonly cancelled?: boolean;
-  readonly image?: string;
-  readonly plan?: number;
-  readonly hosts?: readonly SolaHost[];
-  readonly full?: boolean;
-}
-
-interface DriftFixArg {
-  readonly event: string;
-  readonly title?: string;
-  readonly start?: number;
-  readonly end?: number;
-  readonly clearEnd?: boolean;
-  readonly place?: string;
-  readonly tz?: string;
-  readonly plan?: number;
-  readonly clearPlan?: boolean;
-  readonly image?: string;
-  readonly srcHosts?: readonly SolaHost[];
-  readonly cancelled?: boolean;
-  readonly restore?: boolean;
-}
-
-interface SolaCommandArgs {
-  readonly status: Readonly<Record<string, never>>;
-  readonly list: {
-    readonly filter?: "all" | "outgoing" | "imported" | "failed" | "sent" | "queued";
-    readonly limit?: number;
-  };
-  readonly pull: {
-    readonly group: string;
-    readonly from?: number;
-    readonly to?: number;
-    readonly import?: boolean;
-  };
-  readonly bind: {
-    readonly group?: string;
-    readonly name?: string;
-    readonly nickname?: string;
-    readonly on?: boolean;
-    readonly accountId?: string;
-    readonly accountName?: string;
-    readonly via?: string;
-  };
-  readonly saveBoard: {
-    readonly group: string;
-    readonly on: boolean;
-  };
-  readonly choose: {
-    readonly event: string;
-    readonly send: boolean;
-  };
-  readonly setRule: {
-    readonly policy?: "auto" | "pick" | "off";
-    readonly kind?: string;
-    readonly venues?: Readonly<Record<string, string>>;
-    readonly names?: Readonly<Record<string, string>>;
-  };
-  readonly pick: {
-    readonly event: string;
-    readonly send: boolean;
-    readonly venue?: string;
-    readonly kind?: string;
-  };
-  readonly follow: {
-    readonly group: string;
-    readonly name?: string;
-    readonly nickname?: string;
-    readonly on?: boolean;
-  };
-  readonly skip: {
-    readonly ids: readonly string[];
-  };
-  readonly take: {
-    readonly events: readonly RemoteEventArg[];
-    readonly enrich?: boolean;
-  };
-  readonly syncDrift: {
-    readonly fixes: readonly DriftFixArg[];
-  };
-  readonly setAuto: {
-    readonly group: string;
-    readonly name?: string;
-    readonly nickname?: string;
-    readonly on: boolean;
-    readonly since?: string;
-    readonly tags?: readonly string[];
-    readonly weekly?: boolean;
-  };
-  readonly linkAccount: {
-    readonly accountId: string;
-    readonly who?: string;
-    readonly unlink?: boolean;
-  };
-  readonly retry: {
-    readonly event: string;
-    readonly noVenue?: boolean;
-  };
-  readonly connectWallet: Readonly<Record<string, never>>;
-  readonly requestCode: {
-    readonly email: string;
-  };
-  readonly login: {
-    readonly email: string;
-    readonly code: string;
-  };
-  readonly logout: Readonly<Record<string, never>>;
-  readonly group: {
-    readonly id: string;
-  };
-  readonly searchGroups: {
-    readonly query: string;
-  };
-  readonly accountGroups: {
-    readonly id?: string;
-    readonly name?: string;
-  };
-  readonly peek: {
-    readonly id: string;
-  };
-  readonly remoteEvents: {
-    readonly group: string;
-    readonly from?: number;
-    readonly to?: number;
-    readonly tags?: readonly string[];
-  };
-}
-
-interface SolaCommandRet {
-  readonly status: SolaStatusOutput;
-  readonly list: SolaListOutput;
-  readonly pull: SolaPullOutput;
-  readonly bind: { readonly bound: boolean; readonly groupId: string };
-  readonly saveBoard: { readonly group: string; readonly on: boolean };
-  readonly choose: { readonly eventId: string; readonly eventCode: string; readonly send: boolean };
-  readonly setRule: { readonly policy: "auto" | "pick" | "off"; readonly kind: string; readonly venuesCount: number };
-  readonly pick: { readonly eventId: string; readonly eventCode: string; readonly send: boolean };
-  readonly follow: { readonly groupId: string; readonly on: boolean };
-  readonly skip: { readonly skipped: number; readonly ids: readonly string[] };
-  readonly take: { readonly imported: number };
-  readonly syncDrift: { readonly updated: number };
-  readonly setAuto: { readonly groupId: string; readonly on: boolean };
-  readonly linkAccount: { readonly accountId: string; readonly linked: boolean; readonly who?: string };
-  readonly retry: { readonly eventId: string; readonly eventCode: string; readonly retried: boolean };
-  readonly connectWallet: { readonly account?: { readonly id: string; readonly name: string; readonly address?: string } };
-  readonly requestCode: { readonly sent: boolean };
-  readonly login: { readonly account?: { readonly id: string; readonly name: string } };
-  readonly logout: { readonly loggedOut: boolean };
-  readonly group: { readonly group?: SolaGroupOutput };
-  readonly searchGroups: { readonly groups: readonly SolaGroupOutput[] };
-  readonly accountGroups: { readonly groups: readonly SolaMemberGroupOutput[] };
-  readonly peek: { readonly event?: SolaRemoteOutput; readonly gone?: boolean };
-  readonly remoteEvents: { readonly events: readonly SolaRemoteOutput[] };
-}
-
 function cityOf(layer: SolaLayer): SolaCity | undefined {
   return layer.city ? { id: layer.city.id, name: layer.city.name } : undefined;
 }
 
-function noCityError(): ActionOutcome<never> {
+function noCityError(): ErrOutcome {
   return {
     ok: false,
     error: {
@@ -490,6 +200,13 @@ function noCityError(): ActionOutcome<never> {
       messageKey: "No city is selected on this device.",
       nextStep: "Pass --city <did-or-url> or join a city before running Social Layer commands.",
     },
+  };
+}
+
+function eventNotFound(field = "event", nextStep = "Run sola.list to inspect available event IDs and short codes."): ErrOutcome {
+  return {
+    ok: false,
+    error: { code: "not_found", field, retryable: false, messageKey: NO_EVENT, nextStep },
   };
 }
 
@@ -538,7 +255,7 @@ function resolveBoardEvent(
   );
 }
 
-function serializeGroup(g: Group): SolaGroupOutput {
+function serializeGroup(g: Group) {
   return {
     id: g.id,
     name: g.name,
@@ -553,7 +270,7 @@ function serializeGroup(g: Group): SolaGroupOutput {
   };
 }
 
-function serializeRemote(x: SolaRemote): SolaRemoteOutput {
+function serializeRemote(x: SolaRemote) {
   return {
     id: x.id,
     title: x.title,
@@ -578,7 +295,7 @@ function serializeRemote(x: SolaRemote): SolaRemoteOutput {
   };
 }
 
-function toSolaRemote(arg: RemoteEventArg): SolaRemote {
+function toSolaRemote(arg: Infer<typeof remoteEventSchema>): SolaRemote {
   return {
     id: arg.id,
     title: arg.title,
@@ -605,7 +322,7 @@ function toSolaRemote(arg: RemoteEventArg): SolaRemote {
   };
 }
 
-function mapSolaError(err: unknown, fallbackNextStep: string): ActionOutcome<never> {
+function mapSolaError(err: unknown, fallbackNextStep: string): ErrOutcome {
   if (err instanceof Error) {
     const msg = err.message;
     const known: readonly (readonly [string, ActionErrorCode, string, string | undefined])[] = [
@@ -634,21 +351,55 @@ function mapSolaError(err: unknown, fallbackNextStep: string): ActionOutcome<nev
     }
   }
   const base = actionErrorOf(err);
-  return {
-    ok: false,
-    error: {
-      ...base,
-      nextStep: base.nextStep ?? fallbackNextStep,
-    },
-  };
+  return { ok: false, error: { ...base, nextStep: base.nextStep ?? fallbackNextStep } };
 }
 
+type ErrOutcome = Readonly<{ readonly ok: false; readonly error: ActionError }>;
+
+function cmd<A = Record<never, never>, R = never>(spec: {
+  readonly doc: string;
+  readonly effect: CommandEffect;
+  readonly args?: Schema<A>;
+  readonly ret?: Schema<unknown>;
+  readonly errs?: Readonly<Record<string, string>>;
+  readonly confirm?: CommandConfirm<NoInfer<A>>;
+  readonly nextStep?: NextStepResolver;
+  readonly run: (args: NoInfer<A>, env?: CommandEnv) => Promise<ActionOutcome<R>>;
+}) {
+  return spec;
+}
+
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> }
+    ? [A] extends [never]
+      ? Record<never, never>
+      : A
+    : Record<never, never>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
+
 export function solaCommands(ops: SolaCommandOps) {
-  return defineCommands<SolaCommandArgs, SolaCommandRet>({
-    status: {
+  const guard = async <T>(nextStep: string, fn: () => Promise<ActionOutcome<T>>): Promise<ActionOutcome<T>> => {
+    try {
+      return await fn();
+    } catch (err) {
+      return mapSolaError(err, nextStep);
+    }
+  };
+
+  const withCity = <T>(nextStep: string, fn: (city: SolaCity, layer: SolaLayer) => Promise<ActionOutcome<T>>): Promise<ActionOutcome<T>> =>
+    guard(nextStep, async () => {
+      const layer = await ops.readLayer();
+      const city = cityOf(layer);
+      return city ? fn(city, layer) : noCityError();
+    });
+
+  const defs = {
+    status: cmd({
       doc: "Read Social Layer group binding, posting rule, follows, skips, and outbox status from local state.",
       effect: "read",
-      args: s.object({}),
       ret: s.object({
         city: s.optional(s.object({ id: s.string(), name: s.string() })),
         me: s.string(),
@@ -691,65 +442,62 @@ export function solaCommands(ops: SolaCommandOps) {
           }),
         ),
       }),
-      async run(): Promise<ActionOutcome<SolaStatusOutput>> {
-        try {
-          const [layer, board] = await Promise.all([ops.readLayer(), ops.readBoard()]);
-          const sentEntries = Object.values(layer.status?.events ?? {});
-          return {
-            ok: true,
-            data: {
-              ...(layer.city ? { city: layer.city } : {}),
-              me: layer.me,
-              reviewer: layer.reviewer,
-              coordinator: layer.coordinator,
-              served: layer.served,
-              ...(layer.bind
-                ? {
-                    bind: {
-                      groupId: layer.bind.group.id,
-                      groupName: layer.bind.group.name,
-                      groupNickname: layer.bind.group.nickname,
-                      via: layer.bind.via,
-                      ...(layer.bind.account ? { account: layer.bind.account } : {}),
-                    },
-                  }
-                : {}),
-              rule: {
-                policy: layer.rule.policy,
-                kind: layer.rule.kind,
-                venuesCount: Object.keys(layer.rule.venues).length,
-              },
-              followsCount: layer.follows.length,
-              skipsCount: layer.skips.size,
-              accountsCount: layer.accounts.length,
-              board: {
-                may: board.may,
-                served: board.served,
-                group: board.read?.group ?? "",
-                on: board.read?.on ?? false,
-                upcomingCount: board.read?.events.length ?? 0,
-              },
-              ...(layer.status
-                ? {
-                    outbox: {
-                      on: layer.status.on,
-                      broken: layer.status.broken,
-                      host: layer.status.host,
-                      ...(layer.status.account ? { account: layer.status.account } : {}),
-                      sentCount: sentEntries.filter((x) => x.state === "sent").length,
-                      failedCount: sentEntries.filter((x) => x.state === "failed").length,
-                      queuedCount: sentEntries.filter((x) => x.state === "queued" || x.state === "pending").length,
-                    },
-                  }
-                : {}),
+      nextStep: "Check local device storage and retry sola.status.",
+      async run() {
+        const [layer, board] = await Promise.all([ops.readLayer(), ops.readBoard()]);
+        const sentEntries = Object.values(layer.status?.events ?? {});
+        return {
+          ok: true,
+          data: {
+            ...(layer.city ? { city: layer.city } : {}),
+            me: layer.me,
+            reviewer: layer.reviewer,
+            coordinator: layer.coordinator,
+            served: layer.served,
+            ...(layer.bind
+              ? {
+                  bind: {
+                    groupId: layer.bind.group.id,
+                    groupName: layer.bind.group.name,
+                    groupNickname: layer.bind.group.nickname,
+                    via: layer.bind.via,
+                    ...(layer.bind.account ? { account: layer.bind.account } : {}),
+                  },
+                }
+              : {}),
+            rule: {
+              policy: layer.rule.policy,
+              kind: layer.rule.kind,
+              venuesCount: Object.keys(layer.rule.venues).length,
             },
-          };
-        } catch (err) {
-          return mapSolaError(err, "Check local device storage and retry sola.status.");
-        }
+            followsCount: layer.follows.length,
+            skipsCount: layer.skips.size,
+            accountsCount: layer.accounts.length,
+            board: {
+              may: board.may,
+              served: board.served,
+              group: board.read?.group ?? "",
+              on: board.read?.on ?? false,
+              upcomingCount: board.read?.events.length ?? 0,
+            },
+            ...(layer.status
+              ? {
+                  outbox: {
+                    on: layer.status.on,
+                    broken: layer.status.broken,
+                    host: layer.status.host,
+                    ...(layer.status.account ? { account: layer.status.account } : {}),
+                    sentCount: sentEntries.filter((x) => x.state === "sent").length,
+                    failedCount: sentEntries.filter((x) => x.state === "failed").length,
+                    queuedCount: sentEntries.filter((x) => x.state === "queued" || x.state === "pending").length,
+                  },
+                }
+              : {}),
+          },
+        };
       },
-    },
-    list: {
+    }),
+    list: cmd({
       doc: "List city events alongside their Social Layer import and outbox send status from local state.",
       effect: "read",
       args: s.object({
@@ -781,62 +529,49 @@ export function solaCommands(ops: SolaCommandOps) {
           }),
         ),
       }),
-      async run(args): Promise<ActionOutcome<SolaListOutput>> {
-        try {
-          const layer = await ops.readLayer();
-          const codes = eventCodeMap(layer);
-          const filter = args.filter ?? "all";
-          let items: SolaListItem[] = [...layer.events.values()]
-            .sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : 1))
-            .map((e) => {
-              const sent = layer.status?.events[e.id];
-              const picks = layer.picks.get(e.id);
-              const imported = e.src?.from === FROM;
-              return {
-                id: e.id,
-                code: codes.get(e.id) ?? shortCodeOfId(e.id, codes),
-                title: e.title,
-                start: e.start,
-                ...(e.end !== null ? { end: e.end } : {}),
-                tz: e.tz,
-                place: e.place,
-                scope: e.scope,
-                review: e.review,
-                state: e.state,
-                imported,
-                ...(e.src?.id ? { sourceId: e.src.id } : {}),
-                ...(sent ? { sendState: sent.state } : {}),
-                ...(sent?.url ? { sendUrl: sent.url } : {}),
-                ...(sent?.said ? { sendError: sent.said } : {}),
-                ...(picks && picks.host !== null ? { hostPick: picks.host } : {}),
-                ...(picks && picks.city !== null ? { cityPick: picks.city } : {}),
-              };
-            });
+      nextStep: "Check local device storage and retry sola.list.",
+      async run(args) {
+        const layer = await ops.readLayer();
+        const codes = eventCodeMap(layer);
+        const filter = args.filter ?? "all";
+        let items = [...layer.events.values()]
+          .sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : 1))
+          .map((e) => {
+            const sent = layer.status?.events[e.id];
+            const picks = layer.picks.get(e.id);
+            return {
+              id: e.id,
+              code: codes.get(e.id) ?? shortCodeOfId(e.id, codes),
+              title: e.title,
+              start: e.start,
+              ...(e.end !== null ? { end: e.end } : {}),
+              tz: e.tz,
+              place: e.place,
+              scope: e.scope,
+              review: e.review,
+              state: e.state,
+              imported: e.src?.from === FROM,
+              ...(e.src?.id ? { sourceId: e.src.id } : {}),
+              ...(sent ? { sendState: sent.state } : {}),
+              ...(sent?.url ? { sendUrl: sent.url } : {}),
+              ...(sent?.said ? { sendError: sent.said } : {}),
+              ...(picks && picks.host !== null ? { hostPick: picks.host } : {}),
+              ...(picks && picks.city !== null ? { cityPick: picks.city } : {}),
+            };
+          });
 
-          if (filter === "outgoing") items = items.filter((e) => !e.imported && e.state !== "cancelled");
-          else if (filter === "imported") items = items.filter((e) => e.imported);
-          else if (filter === "failed") items = items.filter((e) => e.sendState === "failed");
-          else if (filter === "sent") items = items.filter((e) => e.sendState === "sent");
-          else if (filter === "queued") items = items.filter((e) => e.sendState === "queued" || e.sendState === "pending");
+        if (filter === "outgoing") items = items.filter((e) => !e.imported && e.state !== "cancelled");
+        else if (filter === "imported") items = items.filter((e) => e.imported);
+        else if (filter === "failed") items = items.filter((e) => e.sendState === "failed");
+        else if (filter === "sent") items = items.filter((e) => e.sendState === "sent");
+        else if (filter === "queued") items = items.filter((e) => e.sendState === "queued" || e.sendState === "pending");
 
-          const total = items.length;
-          if (args.limit !== undefined) {
-            items = items.slice(0, Math.max(0, Math.trunc(args.limit)));
-          }
-          return {
-            ok: true,
-            data: {
-              ...(layer.city ? { city: layer.city } : {}),
-              total,
-              events: items,
-            },
-          };
-        } catch (err) {
-          return mapSolaError(err, "Check local device storage and retry sola.list.");
-        }
+        const total = items.length;
+        if (args.limit !== undefined) items = items.slice(0, Math.max(0, Math.trunc(args.limit)));
+        return { ok: true, data: { ...(layer.city ? { city: layer.city } : {}), total, events: items } };
       },
-    },
-    pull: {
+    }),
+    pull: cmd({
       doc: "Pull events from a Social Layer group via svc.sola, classify pull states, and optionally import open events.",
       effect: "write",
       args: s.object({
@@ -868,11 +603,8 @@ export function solaCommands(ops: SolaCommandOps) {
         invalid: "Invalid Social Layer group ID.",
         unavailable: "This server doesn't have Social Layer Outbox turned on.",
       },
-      async run(args): Promise<ActionOutcome<SolaPullOutput>> {
-        try {
-          const layer = await ops.readLayer();
-          const city = cityOf(layer);
-          if (!city) return noCityError();
+      run: (args) =>
+        withCity("Verify svc.sola is enabled and the group ID is valid, then retry sola.pull.", async (city, layer) => {
           const between = args.from !== undefined && args.to !== undefined ? { from: args.from, to: args.to } : undefined;
           const pulled = await ops.pull(city, args.group.trim(), between);
           const taken = new Map<string, SolaEvent>();
@@ -911,12 +643,9 @@ export function solaCommands(ops: SolaCommandOps) {
               })),
             },
           };
-        } catch (err) {
-          return mapSolaError(err, "Verify svc.sola is enabled and the group ID is valid, then retry sola.pull.");
-        }
-      },
-    },
-    bind: {
+        }),
+    }),
+    bind: cmd({
       doc: "Bind or unbind the city's target Social Layer group (coordinators only).",
       effect: "write",
       args: s.object({
@@ -936,11 +665,8 @@ export function solaCommands(ops: SolaCommandOps) {
         invalid: "Group ID is required when binding.",
         forbidden: "Only coordinators can connect Social Layer.",
       },
-      async run(args): Promise<ActionOutcome<SolaCommandRet["bind"]>> {
-        try {
-          const layer = await ops.readLayer();
-          const city = cityOf(layer);
-          if (!city) return noCityError();
+      run: (args) =>
+        withCity("Verify coordinator permissions and retry sola.bind.", async (city, layer) => {
           if (args.on === false) {
             await ops.unbindGroup(city);
             return { ok: true, data: { bound: false, groupId: layer.bind?.group.id ?? "" } };
@@ -969,12 +695,9 @@ export function solaCommands(ops: SolaCommandOps) {
               : null;
           await ops.bindGroup(city, group, account, args.via ?? "");
           return { ok: true, data: { bound: true, groupId: gid } };
-        } catch (err) {
-          return mapSolaError(err, "Verify coordinator permissions and retry sola.bind.");
-        }
-      },
-    },
-    saveBoard: {
+        }),
+    }),
+    saveBoard: cmd({
       doc: "Save the simplified Social Layer board group and on/off switch (coordinators and curators).",
       effect: "write",
       args: s.object({
@@ -988,17 +711,14 @@ export function solaCommands(ops: SolaCommandOps) {
       errs: {
         forbidden: "Only coordinators and curators can choose what's posted.",
       },
-      async run(args): Promise<ActionOutcome<SolaCommandRet["saveBoard"]>> {
-        try {
+      run: (args) =>
+        guard("Verify coordinator or curator permissions and retry sola.saveBoard.", async () => {
           await ops.readBoard();
           await ops.save(args.group, args.on);
           return { ok: true, data: { group: args.group.trim(), on: args.on } };
-        } catch (err) {
-          return mapSolaError(err, "Verify coordinator or curator permissions and retry sola.saveBoard.");
-        }
-      },
-    },
-    choose: {
+        }),
+    }),
+    choose: cmd({
       doc: "Toggle whether an upcoming city event is chosen for Social Layer posting (coordinators and curators).",
       effect: "write",
       args: s.object({
@@ -1014,8 +734,8 @@ export function solaCommands(ops: SolaCommandOps) {
         forbidden: "Only coordinators and curators can choose what's posted.",
         not_found: "Can't find this event.",
       },
-      async run(args): Promise<ActionOutcome<SolaCommandRet["choose"]>> {
-        try {
+      run: (args) =>
+        guard("Verify permissions and event ID via sola.list, then retry sola.choose.", async () => {
           const [layer, board] = await Promise.all([ops.readLayer(), ops.readBoard()]);
           if (!board.may) {
             return {
@@ -1031,32 +751,17 @@ export function solaCommands(ops: SolaCommandOps) {
           const resolvedLayer = resolveEvent(layer, args.event);
           const boardEvents = board.read?.events ?? [];
           const boardCodes = recordCodeMap(boardEvents.map((e) => e.id));
-          const resolvedBoard = resolveBoardEvent(boardEvents, boardCodes, args.event);
-          const id = resolvedLayer?.id ?? resolvedBoard?.id;
-          if (!id) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "event",
-                retryable: false,
-                messageKey: NO_EVENT,
-                nextStep: "Run sola.list to inspect available event IDs and short codes.",
-              },
-            };
-          }
+          const id = resolvedLayer?.id ?? resolveBoardEvent(boardEvents, boardCodes, args.event)?.id;
+          if (!id) return eventNotFound();
           await ops.choose(id, args.send);
           const codes = eventCodeMap(layer);
           return {
             ok: true,
             data: { eventId: id, eventCode: codes.get(id) ?? boardCodes.get(id) ?? shortCodeOfId(id, codes), send: args.send },
           };
-        } catch (err) {
-          return mapSolaError(err, "Verify permissions and event ID via sola.list, then retry sola.choose.");
-        }
-      },
-    },
-    setRule: {
+        }),
+    }),
+    setRule: cmd({
       doc: "Update the city's Social Layer posting policy, default event kind, and venue mappings (reviewers only).",
       effect: "write",
       args: s.object({
@@ -1073,11 +778,8 @@ export function solaCommands(ops: SolaCommandOps) {
       errs: {
         forbidden: "Only coordinators and curators can update Social Layer rules.",
       },
-      async run(args): Promise<ActionOutcome<SolaCommandRet["setRule"]>> {
-        try {
-          const layer = await ops.readLayer();
-          const city = cityOf(layer);
-          if (!city) return noCityError();
+      run: (args) =>
+        withCity("Verify reviewer permissions and retry sola.setRule.", async (city) => {
           await ops.setRule(city, {
             ...(args.policy !== undefined ? { policy: args.policy } : {}),
             ...(args.kind !== undefined ? { kind: args.kind } : {}),
@@ -1087,18 +789,11 @@ export function solaCommands(ops: SolaCommandOps) {
           const next = await ops.readLayer();
           return {
             ok: true,
-            data: {
-              policy: next.rule.policy,
-              kind: next.rule.kind,
-              venuesCount: Object.keys(next.rule.venues).length,
-            },
+            data: { policy: next.rule.policy, kind: next.rule.kind, venuesCount: Object.keys(next.rule.venues).length },
           };
-        } catch (err) {
-          return mapSolaError(err, "Verify reviewer permissions and retry sola.setRule.");
-        }
-      },
-    },
-    pick: {
+        }),
+    }),
+    pick: cmd({
       doc: "Set per-event Social Layer posting toggle and optional venue or kind override.",
       effect: "write",
       args: s.object({
@@ -1116,22 +811,11 @@ export function solaCommands(ops: SolaCommandOps) {
         forbidden: "Only coordinators, curators, or the event host can change Social Layer posting for this event.",
         not_found: "Can't find this event.",
       },
-      async run(args): Promise<ActionOutcome<SolaCommandRet["pick"]>> {
-        try {
+      run: (args) =>
+        guard("Verify event ID via sola.list and retry sola.pick.", async () => {
           const layer = await ops.readLayer();
           const e = resolveEvent(layer, args.event);
-          if (!e) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "event",
-                retryable: false,
-                messageKey: NO_EVENT,
-                nextStep: "Run sola.list to inspect available event IDs and short codes.",
-              },
-            };
-          }
+          if (!e) return eventNotFound();
           const isReviewer = layer.reviewer && layer.city?.id === e.polis;
           const isHost = layer.me !== "" && layer.me === e.host;
           if (!isReviewer && !isHost) {
@@ -1162,16 +846,10 @@ export function solaCommands(ops: SolaCommandOps) {
           };
           await ops.pick(e, args.send, Object.keys(extra).length > 0 ? extra : undefined);
           const codes = eventCodeMap(layer);
-          return {
-            ok: true,
-            data: { eventId: e.id, eventCode: codes.get(e.id) ?? shortCodeOfId(e.id, codes), send: args.send },
-          };
-        } catch (err) {
-          return mapSolaError(err, "Verify event ID via sola.list and retry sola.pick.");
-        }
-      },
-    },
-    follow: {
+          return { ok: true, data: { eventId: e.id, eventCode: codes.get(e.id) ?? shortCodeOfId(e.id, codes), send: args.send } };
+        }),
+    }),
+    follow: cmd({
       doc: "Follow or unfollow a Social Layer group for importing events (reviewers only).",
       effect: "write",
       args: s.object({
@@ -1187,11 +865,8 @@ export function solaCommands(ops: SolaCommandOps) {
       errs: {
         forbidden: "Only coordinators and curators can follow groups.",
       },
-      async run(args): Promise<ActionOutcome<SolaCommandRet["follow"]>> {
-        try {
-          const layer = await ops.readLayer();
-          const city = cityOf(layer);
-          if (!city) return noCityError();
+      run: (args) =>
+        withCity("Verify reviewer permissions and retry sola.follow.", async (city, layer) => {
           const gid = args.group.trim();
           const on = args.on ?? true;
           if (!on) {
@@ -1211,12 +886,9 @@ export function solaCommands(ops: SolaCommandOps) {
             true,
           );
           return { ok: true, data: { groupId: gid, on: true } };
-        } catch (err) {
-          return mapSolaError(err, "Verify reviewer permissions and retry sola.follow.");
-        }
-      },
-    },
-    skip: {
+        }),
+    }),
+    skip: cmd({
       doc: "Mark one or more Social Layer remote event IDs as skipped so they are excluded from future imports (reviewers only).",
       effect: "write",
       args: s.object({
@@ -1230,10 +902,9 @@ export function solaCommands(ops: SolaCommandOps) {
         invalid: "One or more Social Layer remote event IDs are invalid.",
         forbidden: "Only coordinators and curators can skip remote events.",
       },
-      async run(args): Promise<ActionOutcome<SolaCommandRet["skip"]>> {
-        try {
-          const bad = args.ids.find((id) => !SID.test(id));
-          if (bad !== undefined) {
+      run: (args) =>
+        withCity("Verify reviewer permissions and remote event IDs, then retry sola.skip.", async (city) => {
+          if (args.ids.some((id) => !SID.test(id))) {
             return {
               ok: false,
               error: {
@@ -1245,17 +916,11 @@ export function solaCommands(ops: SolaCommandOps) {
               },
             };
           }
-          const layer = await ops.readLayer();
-          const city = cityOf(layer);
-          if (!city) return noCityError();
           await ops.skip(city, args.ids);
           return { ok: true, data: { skipped: args.ids.length, ids: [...args.ids] } };
-        } catch (err) {
-          return mapSolaError(err, "Verify reviewer permissions and remote event IDs, then retry sola.skip.");
-        }
-      },
-    },
-    take: {
+        }),
+    }),
+    take: cmd({
       doc: "Import one or more Social Layer remote event records into the city calendar (reviewers only).",
       effect: "write",
       args: s.object({
@@ -1269,10 +934,9 @@ export function solaCommands(ops: SolaCommandOps) {
         invalid: "One or more Social Layer remote event IDs are invalid.",
         forbidden: "Only coordinators and curators can import remote events.",
       },
-      async run(args): Promise<ActionOutcome<SolaCommandRet["take"]>> {
-        try {
-          const bad = args.events.find((x) => !SID.test(x.id));
-          if (bad !== undefined) {
+      run: (args) =>
+        withCity("Verify reviewer permissions and retry sola.take.", async (city) => {
+          if (args.events.some((x) => !SID.test(x.id))) {
             return {
               ok: false,
               error: {
@@ -1284,21 +948,11 @@ export function solaCommands(ops: SolaCommandOps) {
               },
             };
           }
-          const layer = await ops.readLayer();
-          const city = cityOf(layer);
-          if (!city) return noCityError();
-          await ops.take(
-            city,
-            args.events.map((x) => toSolaRemote(x)),
-            args.enrich === true,
-          );
+          await ops.take(city, args.events.map(toSolaRemote), args.enrich === true);
           return { ok: true, data: { imported: args.events.length } };
-        } catch (err) {
-          return mapSolaError(err, "Verify reviewer permissions and retry sola.take.");
-        }
-      },
-    },
-    syncDrift: {
+        }),
+    }),
+    syncDrift: cmd({
       doc: "Apply upstream Social Layer schedule or metadata drift updates onto imported city events (reviewers only).",
       effect: "write",
       args: s.object({
@@ -1311,26 +965,12 @@ export function solaCommands(ops: SolaCommandOps) {
         forbidden: "Only coordinators and curators who imported the event can apply drift updates.",
         not_found: "Can't find one of the target events.",
       },
-      async run(args): Promise<ActionOutcome<SolaCommandRet["syncDrift"]>> {
-        try {
-          const layer = await ops.readLayer();
-          const city = cityOf(layer);
-          if (!city) return noCityError();
+      run: (args) =>
+        withCity("Verify reviewer permissions and retry sola.syncDrift.", async (city, layer) => {
           const pairs: (readonly [SolaEvent, SolaDrift])[] = [];
           for (const fix of args.fixes) {
             const e = resolveEvent(layer, fix.event);
-            if (!e) {
-              return {
-                ok: false,
-                error: {
-                  code: "not_found",
-                  field: "fixes",
-                  retryable: false,
-                  messageKey: NO_EVENT,
-                  nextStep: "Run sola.list --filter imported to inspect imported event IDs and short codes.",
-                },
-              };
-            }
+            if (!e) return eventNotFound("fixes", "Run sola.list --filter imported to inspect imported event IDs and short codes.");
             const d: SolaDrift = {
               ...(fix.title !== undefined ? { title: fix.title } : {}),
               ...(fix.start !== undefined ? { start: fix.start } : {}),
@@ -1347,12 +987,9 @@ export function solaCommands(ops: SolaCommandOps) {
           }
           await ops.follow2(city, pairs);
           return { ok: true, data: { updated: pairs.length } };
-        } catch (err) {
-          return mapSolaError(err, "Verify reviewer permissions and retry sola.syncDrift.");
-        }
-      },
-    },
-    setAuto: {
+        }),
+    }),
+    setAuto: cmd({
       doc: "Enable or disable automatic scheduled importing for a followed Social Layer group (reviewers only).",
       effect: "write",
       args: s.object({
@@ -1372,11 +1009,8 @@ export function solaCommands(ops: SolaCommandOps) {
         invalid: "Enter a start date first (YYYY-MM-DD).",
         forbidden: "Only coordinators and curators can configure auto-import.",
       },
-      async run(args): Promise<ActionOutcome<SolaCommandRet["setAuto"]>> {
-        try {
-          const layer = await ops.readLayer();
-          const city = cityOf(layer);
-          if (!city) return noCityError();
+      run: (args) =>
+        withCity("Pass --since YYYY-MM-DD and verify reviewer permissions, then retry sola.setAuto.", async (city, layer) => {
           const gid = args.group.trim();
           const follow = layer.follows.find((f) => f.group.id === gid) ?? {
             group: { id: gid, name: args.name ?? gid, nickname: args.nickname ?? args.name ?? gid },
@@ -1395,12 +1029,9 @@ export function solaCommands(ops: SolaCommandOps) {
             weekly: args.weekly ?? true,
           });
           return { ok: true, data: { groupId: gid, on: true } };
-        } catch (err) {
-          return mapSolaError(err, "Pass --since YYYY-MM-DD and verify reviewer permissions, then retry sola.setAuto.");
-        }
-      },
-    },
-    linkAccount: {
+        }),
+    }),
+    linkAccount: cmd({
       doc: "Link or unlink a Social Layer host account to a city resident identity (reviewers only).",
       effect: "write",
       args: s.object({
@@ -1417,44 +1048,41 @@ export function solaCommands(ops: SolaCommandOps) {
         invalid: "Resident DID is required when linking.",
         forbidden: "Only coordinators and curators can link host accounts.",
       },
-      async run(args): Promise<ActionOutcome<SolaCommandRet["linkAccount"]>> {
-        try {
-          const layer = await ops.readLayer();
-          const city = cityOf(layer);
-          if (!city) return noCityError();
-          const acct = layer.accounts.find((a) => a.id === args.accountId) ?? {
-            id: args.accountId,
-            name: "",
-            image: "",
-            url: "",
-            n: 0,
-            who: "",
-          };
-          if (args.unlink === true) {
-            await ops.unlinkAccount(city, acct);
-            return { ok: true, data: { accountId: args.accountId, linked: false } };
-          }
-          const who = args.who?.trim() ?? "";
-          if (who === "") {
-            return {
-              ok: false,
-              error: {
-                code: "invalid",
-                field: "who",
-                retryable: false,
-                messageKey: "Resident DID is required.",
-                nextStep: "Pass --who <resident-did> or pass --unlink true.",
-              },
+      run: (args) =>
+        withCity<{ readonly accountId: string; readonly linked: boolean; readonly who?: string }>(
+          "Verify reviewer permissions and retry sola.linkAccount.",
+          async (city, layer) => {
+            const acct = layer.accounts.find((a) => a.id === args.accountId) ?? {
+              id: args.accountId,
+              name: "",
+              image: "",
+              url: "",
+              n: 0,
+              who: "",
             };
-          }
-          await ops.linkAccount(city, acct, who);
-          return { ok: true, data: { accountId: args.accountId, linked: true, who } };
-        } catch (err) {
-          return mapSolaError(err, "Verify reviewer permissions and retry sola.linkAccount.");
-        }
-      },
-    },
-    retry: {
+            if (args.unlink === true) {
+              await ops.unlinkAccount(city, acct);
+              return { ok: true, data: { accountId: args.accountId, linked: false } };
+            }
+            const who = args.who?.trim() ?? "";
+            if (who === "") {
+              return {
+                ok: false,
+                error: {
+                  code: "invalid",
+                  field: "who",
+                  retryable: false,
+                  messageKey: "Resident DID is required.",
+                  nextStep: "Pass --who <resident-did> or pass --unlink true.",
+                },
+              };
+            }
+            await ops.linkAccount(city, acct, who);
+            return { ok: true, data: { accountId: args.accountId, linked: true, who } };
+          },
+        ),
+    }),
+    retry: cmd({
       doc: "Retry sending an event to Social Layer via the city outbox (reviewers only).",
       effect: "write",
       args: s.object({
@@ -1472,37 +1100,19 @@ export function solaCommands(ops: SolaCommandOps) {
         unavailable: "This server doesn't have Social Layer Outbox turned on.",
         not_found: "Can't find this event.",
       },
-      async run(args): Promise<ActionOutcome<SolaCommandRet["retry"]>> {
-        try {
+      run: (args) =>
+        guard("Verify svc.sola availability and event space standing, then retry sola.retry.", async () => {
           const layer = await ops.readLayer();
           const e = resolveEvent(layer, args.event);
-          if (!e) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "event",
-                retryable: false,
-                messageKey: NO_EVENT,
-                nextStep: "Run sola.list to inspect available event IDs and short codes.",
-              },
-            };
-          }
+          if (!e) return eventNotFound();
           await ops.retry(e, args.noVenue === true);
           const codes = eventCodeMap(layer);
-          return {
-            ok: true,
-            data: { eventId: e.id, eventCode: codes.get(e.id) ?? shortCodeOfId(e.id, codes), retried: true },
-          };
-        } catch (err) {
-          return mapSolaError(err, "Verify svc.sola availability and event space standing, then retry sola.retry.");
-        }
-      },
-    },
-    connectWallet: {
+          return { ok: true, data: { eventId: e.id, eventCode: codes.get(e.id) ?? shortCodeOfId(e.id, codes), retried: true } };
+        }),
+    }),
+    connectWallet: cmd({
       doc: "Create or renew the city's dedicated SIWE machine account on Social Layer (coordinators only).",
       effect: "write",
-      args: s.object({}),
       ret: s.object({
         account: s.optional(s.object({ id: s.string(), name: s.string(), address: s.optional(s.string()) })),
       }),
@@ -1510,19 +1120,14 @@ export function solaCommands(ops: SolaCommandOps) {
         forbidden: "Only coordinators can connect Social Layer.",
         unavailable: "This server doesn't have Social Layer Outbox turned on.",
       },
-      async run(): Promise<ActionOutcome<SolaCommandRet["connectWallet"]>> {
-        try {
-          const layer = await ops.readLayer();
-          const city = cityOf(layer);
-          if (!city) return noCityError();
+      run: () =>
+        withCity("Verify coordinator permissions and svc.sola availability, then retry sola.connectWallet.", async (city) => {
           const res = await ops.connectWallet(city);
-          return { ok: true, data: { ...(res.account ? { account: res.account } : {}) } };
-        } catch (err) {
-          return mapSolaError(err, "Verify coordinator permissions and svc.sola availability, then retry sola.connectWallet.");
-        }
-      },
-    },
-    requestCode: {
+          const data: { readonly account?: SolaAccount } = res.account ? { account: res.account } : {};
+          return { ok: true, data };
+        }),
+    }),
+    requestCode: cmd({
       doc: "Request an email verification code from Social Layer for city outbox sign-in (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1535,19 +1140,13 @@ export function solaCommands(ops: SolaCommandOps) {
         forbidden: "Only coordinators can connect Social Layer.",
         unavailable: "This server doesn't have Social Layer Outbox turned on.",
       },
-      async run(args): Promise<ActionOutcome<SolaCommandRet["requestCode"]>> {
-        try {
-          const layer = await ops.readLayer();
-          const city = cityOf(layer);
-          if (!city) return noCityError();
+      run: (args) =>
+        withCity("Verify email address and svc.sola availability, then retry sola.requestCode.", async (city) => {
           await ops.requestCode(city, args.email);
           return { ok: true, data: { sent: true } };
-        } catch (err) {
-          return mapSolaError(err, "Verify email address and svc.sola availability, then retry sola.requestCode.");
-        }
-      },
-    },
-    login: {
+        }),
+    }),
+    login: cmd({
       doc: "Sign the city outbox into Social Layer using an email and verification code (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1561,22 +1160,16 @@ export function solaCommands(ops: SolaCommandOps) {
         forbidden: "Only coordinators can connect Social Layer.",
         unavailable: "This server doesn't have Social Layer Outbox turned on.",
       },
-      async run(args): Promise<ActionOutcome<SolaCommandRet["login"]>> {
-        try {
-          const layer = await ops.readLayer();
-          const city = cityOf(layer);
-          if (!city) return noCityError();
+      run: (args) =>
+        withCity("Request a fresh code via sola.requestCode and retry sola.login.", async (city) => {
           const res = await ops.login(city, args.email, args.code);
-          return { ok: true, data: { ...(res.account ? { account: res.account } : {}) } };
-        } catch (err) {
-          return mapSolaError(err, "Request a fresh code via sola.requestCode and retry sola.login.");
-        }
-      },
-    },
-    logout: {
+          const data: { readonly account?: SolaAccount } = res.account ? { account: res.account } : {};
+          return { ok: true, data };
+        }),
+    }),
+    logout: cmd({
       doc: "Sign the city outbox out of Social Layer and clear its host session token (coordinators only).",
       effect: "write",
-      args: s.object({}),
       ret: s.object({
         loggedOut: s.boolean(),
       }),
@@ -1584,19 +1177,13 @@ export function solaCommands(ops: SolaCommandOps) {
         forbidden: "Only coordinators can connect Social Layer.",
         unavailable: "This server doesn't have Social Layer Outbox turned on.",
       },
-      async run(): Promise<ActionOutcome<SolaCommandRet["logout"]>> {
-        try {
-          const layer = await ops.readLayer();
-          const city = cityOf(layer);
-          if (!city) return noCityError();
+      run: () =>
+        withCity("Verify coordinator permissions and retry sola.logout.", async (city) => {
           await ops.logout(city);
           return { ok: true, data: { loggedOut: true } };
-        } catch (err) {
-          return mapSolaError(err, "Verify coordinator permissions and retry sola.logout.");
-        }
-      },
-    },
-    group: {
+        }),
+    }),
+    group: cmd({
       doc: "Look up a Social Layer group's details, venues, and tags via svc.sola.",
       effect: "read",
       args: s.object({
@@ -1609,8 +1196,8 @@ export function solaCommands(ops: SolaCommandOps) {
         invalid: "Invalid Social Layer group ID.",
         unavailable: "This server doesn't have Social Layer Outbox turned on.",
       },
-      async run(args): Promise<ActionOutcome<SolaCommandRet["group"]>> {
-        try {
+      run: (args) =>
+        withCity("Verify svc.sola availability and group ID, then retry sola.group.", async (city) => {
           const id = args.id.trim();
           if (!SID.test(id)) {
             return {
@@ -1624,17 +1211,12 @@ export function solaCommands(ops: SolaCommandOps) {
               },
             };
           }
-          const layer = await ops.readLayer();
-          const city = cityOf(layer);
-          if (!city) return noCityError();
           const g = await ops.group(city, id);
-          return { ok: true, data: g ? { group: serializeGroup(g) } : {} };
-        } catch (err) {
-          return mapSolaError(err, "Verify svc.sola availability and group ID, then retry sola.group.");
-        }
-      },
-    },
-    searchGroups: {
+          const data: { readonly group?: ReturnType<typeof serializeGroup> } = g ? { group: serializeGroup(g) } : {};
+          return { ok: true, data };
+        }),
+    }),
+    searchGroups: cmd({
       doc: "Search Social Layer groups by keyword or handle via svc.sola.",
       effect: "read",
       args: s.object({
@@ -1646,19 +1228,13 @@ export function solaCommands(ops: SolaCommandOps) {
       errs: {
         unavailable: "This server doesn't have Social Layer Outbox turned on.",
       },
-      async run(args): Promise<ActionOutcome<SolaCommandRet["searchGroups"]>> {
-        try {
-          const layer = await ops.readLayer();
-          const city = cityOf(layer);
-          if (!city) return noCityError();
+      run: (args) =>
+        withCity("Verify svc.sola availability and retry sola.searchGroups.", async (city) => {
           const groups = await ops.searchGroups(city, args.query.trim());
           return { ok: true, data: { groups: groups.map(serializeGroup) } };
-        } catch (err) {
-          return mapSolaError(err, "Verify svc.sola availability and retry sola.searchGroups.");
-        }
-      },
-    },
-    accountGroups: {
+        }),
+    }),
+    accountGroups: cmd({
       doc: "List Social Layer groups that a Social Layer account belongs to via svc.sola.",
       effect: "read",
       args: s.object({
@@ -1671,28 +1247,19 @@ export function solaCommands(ops: SolaCommandOps) {
       errs: {
         unavailable: "This server doesn't have Social Layer Outbox turned on.",
       },
-      async run(args): Promise<ActionOutcome<SolaCommandRet["accountGroups"]>> {
-        try {
+      run: (args) =>
+        withCity("Verify svc.sola availability and retry sola.accountGroups.", async (city) => {
           const id = args.id?.trim() ?? "";
           const name = args.name?.trim() ?? "";
           if (id === "" && name === "") return { ok: true, data: { groups: [] } };
-          const layer = await ops.readLayer();
-          const city = cityOf(layer);
-          if (!city) return noCityError();
           const groups = await ops.accountGroups(city, {
             ...(id !== "" ? { id } : {}),
             ...(name !== "" ? { name } : {}),
           });
-          return {
-            ok: true,
-            data: { groups: groups.map((g) => ({ ...serializeGroup(g), role: g.role })) },
-          };
-        } catch (err) {
-          return mapSolaError(err, "Verify svc.sola availability and retry sola.accountGroups.");
-        }
-      },
-    },
-    peek: {
+          return { ok: true, data: { groups: groups.map((g) => ({ ...serializeGroup(g), role: g.role })) } };
+        }),
+    }),
+    peek: cmd({
       doc: "Fetch full details for a single Social Layer event by ID via svc.sola.",
       effect: "read",
       args: s.object({
@@ -1706,8 +1273,8 @@ export function solaCommands(ops: SolaCommandOps) {
         invalid: "Invalid Social Layer event ID.",
         unavailable: "This server doesn't have Social Layer Outbox turned on.",
       },
-      async run(args): Promise<ActionOutcome<SolaCommandRet["peek"]>> {
-        try {
+      run: (args) =>
+        withCity("Verify svc.sola availability and event ID, then retry sola.peek.", async (city) => {
           const id = args.id.trim();
           if (!SID.test(id)) {
             return {
@@ -1721,19 +1288,16 @@ export function solaCommands(ops: SolaCommandOps) {
               },
             };
           }
-          const layer = await ops.readLayer();
-          const city = cityOf(layer);
-          if (!city) return noCityError();
           const got = await ops.peek(city, id);
-          if (!got) return { ok: true, data: {} };
-          if ("gone" in got) return { ok: true, data: { gone: true } };
-          return { ok: true, data: { event: serializeRemote(got) } };
-        } catch (err) {
-          return mapSolaError(err, "Verify svc.sola availability and event ID, then retry sola.peek.");
-        }
-      },
-    },
-    remoteEvents: {
+          const data: { readonly event?: ReturnType<typeof serializeRemote>; readonly gone?: boolean } = !got
+            ? {}
+            : "gone" in got
+              ? { gone: true }
+              : { event: serializeRemote(got) };
+          return { ok: true, data };
+        }),
+    }),
+    remoteEvents: cmd({
       doc: "Read remote Social Layer events for a group via svc.sola without writing to local state.",
       effect: "read",
       args: s.object({
@@ -1749,20 +1313,15 @@ export function solaCommands(ops: SolaCommandOps) {
         invalid: "Invalid Social Layer group ID.",
         unavailable: "This server doesn't have Social Layer Outbox turned on.",
       },
-      async run(args): Promise<ActionOutcome<SolaCommandRet["remoteEvents"]>> {
-        try {
-          const layer = await ops.readLayer();
-          const city = cityOf(layer);
-          if (!city) return noCityError();
+      run: (args) =>
+        withCity("Verify svc.sola availability and group ID, then retry sola.remoteEvents.", async (city) => {
           const between = args.from !== undefined && args.to !== undefined ? { from: args.from, to: args.to } : undefined;
           const events = await ops.pull(city, args.group.trim(), between, args.tags);
           return { ok: true, data: { events: events.map(serializeRemote) } };
-        } catch (err) {
-          return mapSolaError(err, "Verify svc.sola availability and group ID, then retry sola.remoteEvents.");
-        }
-      },
-    },
-  });
+        }),
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type SolaCommands = ReturnType<typeof solaCommands>;

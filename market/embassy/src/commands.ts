@@ -1,11 +1,17 @@
 import {
+  type ActionError,
   type ActionErrorCode,
   type ActionOutcome,
   actionErrorOf,
+  type CommandConfirm,
+  type CommandEffect,
+  type CommandEnv,
   defineCommands,
+  type NextStepResolver,
   recordCodeMap,
   resolvePersonSlug,
   resolveRecordSlug,
+  type Schema,
   s,
   shortCodeOfId,
 } from "@pol/app-kit";
@@ -16,7 +22,6 @@ import {
   type SocialGrantRole,
   type SocialPlatform,
 } from "@pol/contract/svc/social";
-import type { ModelTarget } from "@pol/svc-kit/catalog";
 import type { Embassy, EmbassyCity, EmbassyInvite, EmbassyRecord, EmbassyRoutesUpdate, EmbassySocialAuthOut } from "./model.ts";
 import { ancestors, branchSize, lineage, peopleOf, toCsv } from "./people.ts";
 import { isSteward, linkLive, motionsOf } from "./polis.ts";
@@ -26,190 +31,6 @@ interface EmbassyStateRead {
   readonly embassy: Embassy;
   readonly quota: EmbassyQuota;
   readonly now: number;
-}
-
-interface EmbassyStatusOutput {
-  readonly me: string;
-  readonly settled: boolean;
-  readonly runs: boolean;
-  readonly resident: boolean;
-  readonly coordinator: boolean;
-  readonly inviter: boolean;
-  readonly city?: {
-    readonly id: string;
-    readonly name: string;
-    readonly tagline: string;
-    readonly about: string;
-    readonly logo: string;
-    readonly open: boolean;
-    readonly admit: "open" | "manual" | "";
-    readonly closed: number;
-    readonly residents: number;
-    readonly coordinators: number;
-    readonly curators: number;
-    readonly inviters: number;
-    readonly pending: number;
-    readonly liveInvites: number;
-    readonly motions: number;
-  };
-  readonly services: readonly string[];
-  readonly switches: readonly { readonly id: string; readonly on: boolean; readonly by?: string; readonly at?: number }[];
-}
-
-interface EmbassyPersonItem {
-  readonly did: string;
-  readonly handle?: string;
-  readonly role: "coordinator" | "resident";
-  readonly curator: boolean;
-  readonly inviter: boolean;
-  readonly at: number;
-  readonly days: number;
-  readonly brought: number;
-  readonly via: { readonly kind: "found" | "link" | "join"; readonly by: string };
-}
-
-interface EmbassyVisitorItem {
-  readonly did: string;
-  readonly handle?: string;
-  readonly garden: boolean;
-  readonly services: readonly string[];
-  readonly at: number;
-}
-
-interface EmbassyPeopleOutput {
-  readonly total: number;
-  readonly residents: readonly EmbassyPersonItem[];
-  readonly visitors: readonly EmbassyVisitorItem[];
-  readonly csv: string;
-}
-
-interface EmbassyPersonDetailOutput {
-  readonly did: string;
-  readonly handle?: string;
-  readonly resident: boolean;
-  readonly role?: "coordinator" | "resident";
-  readonly curator: boolean;
-  readonly inviter: boolean;
-  readonly at?: number;
-  readonly days?: number;
-  readonly brought?: number;
-  readonly ancestors: readonly string[];
-  readonly pendingJoin?: { readonly id: string; readonly code: string; readonly at: number; readonly note?: string };
-  readonly visitor?: EmbassyVisitorItem;
-}
-
-interface EmbassyPendingItem {
-  readonly id: string;
-  readonly code: string;
-  readonly who: string;
-  readonly handle?: string;
-  readonly at: number;
-  readonly note?: string;
-  readonly pending: boolean;
-}
-
-interface EmbassyPendingOutput {
-  readonly total: number;
-  readonly items: readonly EmbassyPendingItem[];
-}
-
-interface EmbassyInviteItem {
-  readonly id: string;
-  readonly code: string;
-  readonly key: string;
-  readonly by: string;
-  readonly at: number;
-  readonly live: boolean;
-  readonly revoked: boolean;
-  readonly used: readonly string[];
-  readonly pending: boolean;
-  readonly seat?: {
-    readonly name: string;
-    readonly until: number;
-    readonly state: "open" | "claimed" | "expired";
-    readonly claimer?: string;
-  };
-}
-
-interface EmbassyInvitesOutput {
-  readonly total: number;
-  readonly live: number;
-  readonly items: readonly EmbassyInviteItem[];
-}
-
-interface EmbassyMotionItem {
-  readonly id: string;
-  readonly kind: "coord" | "remove";
-  readonly who: string;
-  readonly handle?: string;
-  readonly on: boolean;
-  readonly by: string;
-  readonly at: number;
-  readonly until: number;
-  readonly votes: readonly string[];
-  readonly need: number;
-}
-
-interface EmbassyMotionsOutput {
-  readonly total: number;
-  readonly items: readonly EmbassyMotionItem[];
-}
-
-interface EmbassyServicesOutput {
-  readonly services: readonly string[];
-  readonly switches: readonly { readonly id: string; readonly on: boolean; readonly by?: string; readonly at?: number }[];
-  readonly keys: Readonly<Record<string, { readonly state: string; readonly at: number; readonly from: string; readonly model?: string }>>;
-  readonly apps: Readonly<Record<string, readonly { readonly name: string; readonly set: boolean; readonly from: string }[]>>;
-}
-
-interface EmbassyLogItem {
-  readonly id: string;
-  readonly type: string;
-  readonly at: number;
-  readonly by: string;
-  readonly kind: string;
-  readonly who?: string;
-  readonly on?: boolean;
-  readonly pending?: boolean;
-  readonly approve?: boolean;
-  readonly via?: string;
-  readonly what?: string;
-  readonly open?: boolean;
-  readonly title?: string;
-  readonly name?: string;
-}
-
-interface EmbassyLogOutput {
-  readonly total: number;
-  readonly items: readonly EmbassyLogItem[];
-}
-
-interface EmbassyQuotaOutput {
-  readonly offered: boolean;
-  readonly answered: boolean;
-  readonly now: number;
-  readonly grants: number;
-  readonly monthMicros: number;
-  readonly meters: readonly {
-    readonly key: string;
-    readonly service: string;
-    readonly id: string;
-    readonly label: string;
-    readonly unit: string;
-    readonly window: string;
-    readonly perPerson: number;
-    readonly perCity?: number;
-    readonly cityUsed: number;
-    readonly full: number;
-  }[];
-  readonly people: readonly {
-    readonly did: string;
-    readonly handle?: string;
-    readonly resident: boolean;
-    readonly full: readonly string[];
-    readonly grants: number;
-    readonly monthMicros: number;
-  }[];
 }
 
 interface EmbassyCommandOps {
@@ -316,146 +137,6 @@ const visitorItemSchema = s.object({
   at: s.int(),
 });
 
-interface EmbassyCommandArgs {
-  readonly status: Readonly<Record<string, never>>;
-  readonly people: {
-    readonly role?: "all" | "coordinator" | "curator" | "inviter";
-    readonly query?: string;
-    readonly includeVisitors?: boolean;
-    readonly limit?: number;
-  };
-  readonly person: { readonly who: string };
-  readonly pending: Readonly<Record<string, never>>;
-  readonly invites: { readonly liveOnly?: boolean };
-  readonly inviteCode: { readonly id: string };
-  readonly motions: Readonly<Record<string, never>>;
-  readonly services: Readonly<Record<string, never>>;
-  readonly log: { readonly kind?: string; readonly query?: string; readonly limit?: number };
-  readonly quota: { readonly refresh?: boolean };
-  readonly quotaPerson: { readonly who: string };
-  readonly admit: { readonly who: string };
-  readonly invite: Readonly<Record<string, never>>;
-  readonly revokeInvite: { readonly id: string };
-  readonly appoint: { readonly who: string; readonly kind: "curator" | "inviter"; readonly on: boolean };
-  readonly vote: { readonly who: string; readonly on: boolean; readonly why?: string };
-  readonly remove: { readonly who: string };
-  readonly resign: { readonly kind: "coordinator" | "curator" | "inviter" };
-  readonly setSite: {
-    readonly name?: string;
-    readonly tagline?: string;
-    readonly about?: string;
-    readonly logo?: string;
-    readonly admit?: "open" | "manual";
-    readonly open?: boolean;
-    readonly closed?: boolean;
-  };
-  readonly setService: { readonly id: string; readonly on: boolean };
-  readonly setKey: { readonly kind: string; readonly value: string };
-  readonly probeKey: { readonly kind: string };
-  readonly setAppKeys: { readonly platform: string; readonly values: Readonly<Record<string, string>> };
-  readonly setProviderCredentials: { readonly provider: string; readonly values: Readonly<Record<string, string>> };
-  readonly probeProvider: { readonly provider: string };
-  readonly setRoutes: {
-    readonly aiMain?: ModelTarget;
-    readonly aiFallbacks?: readonly ModelTarget[];
-    readonly aiFast?: ModelTarget;
-    readonly clearAiFast?: boolean;
-    readonly aiVision?: ModelTarget;
-    readonly clearAiVision?: boolean;
-    readonly art?: ModelTarget;
-    readonly stt?: ModelTarget;
-  };
-  readonly saveCustomProvider: {
-    readonly id: string;
-    readonly label: string;
-    readonly baseUrl: string;
-    readonly models: readonly string[];
-    readonly key?: string;
-  };
-  readonly removeCustomProvider: { readonly id: string };
-  readonly setQuota: { readonly meter: string; readonly perPerson?: number; readonly perCity?: number };
-  readonly resetQuota: { readonly who: string };
-  readonly grantQuota: { readonly who: string; readonly meter: string; readonly amount: number; readonly until: number };
-  readonly revokeQuota: {
-    readonly id: string;
-    readonly type?: string;
-    readonly key?: string;
-    readonly to?: string;
-    readonly by?: string;
-  };
-  readonly revokeGarden: { readonly who: string; readonly reason?: string };
-  readonly refreshSocial: Readonly<Record<string, never>>;
-  readonly startSocialAuth: { readonly platform: SocialPlatform; readonly returnTo: string };
-  readonly createSocialConnectLink: { readonly platform: SocialPlatform; readonly origin: string };
-  readonly connectSocial: {
-    readonly platform: SocialPlatform;
-    readonly secret: string;
-    readonly handle?: string;
-    readonly pds?: string;
-    readonly fid?: string;
-    readonly apiKey?: string;
-  };
-  readonly disconnectSocial: { readonly platform: SocialPlatform; readonly account: string };
-  readonly setSocialGrant: {
-    readonly platform: SocialPlatform;
-    readonly account: string;
-    readonly handle?: string;
-    readonly name?: string;
-    readonly members: readonly string[];
-    readonly roles: readonly SocialGrantRole[];
-  };
-  readonly saveSocialEntity: {
-    readonly key?: string;
-    readonly name: string;
-    readonly accounts: readonly SocialEntityAccount[];
-  };
-  readonly removeSocialEntity: { readonly key: string };
-}
-
-interface EmbassyCommandRet {
-  readonly status: EmbassyStatusOutput;
-  readonly people: EmbassyPeopleOutput;
-  readonly person: EmbassyPersonDetailOutput;
-  readonly pending: EmbassyPendingOutput;
-  readonly invites: EmbassyInvitesOutput;
-  readonly inviteCode: { readonly id: string; readonly code?: string };
-  readonly motions: EmbassyMotionsOutput;
-  readonly services: EmbassyServicesOutput;
-  readonly log: EmbassyLogOutput;
-  readonly quota: EmbassyQuotaOutput;
-  readonly quotaPerson: { readonly person?: QuotaPerson };
-  readonly admit: { readonly admitted: boolean; readonly who: string };
-  readonly invite: { readonly key: string; readonly code: string };
-  readonly revokeInvite: { readonly revoked: boolean; readonly id: string };
-  readonly appoint: { readonly updated: boolean; readonly who: string; readonly kind: "curator" | "inviter"; readonly on: boolean };
-  readonly vote: { readonly recorded: boolean; readonly who: string; readonly on: boolean };
-  readonly remove: { readonly recorded: boolean; readonly who: string };
-  readonly resign: { readonly resigned: boolean; readonly kind: "coordinator" | "curator" | "inviter" };
-  readonly setSite: { readonly updated: boolean; readonly fields: readonly string[] };
-  readonly setService: { readonly id: string; readonly on: boolean };
-  readonly setKey: { readonly kind: string; readonly updated: boolean };
-  readonly probeKey: { readonly kind: string; readonly state: string };
-  readonly setAppKeys: { readonly platform: string; readonly updated: boolean };
-  readonly setProviderCredentials: { readonly provider: string; readonly updated: boolean };
-  readonly probeProvider: { readonly provider: string; readonly updated: boolean };
-  readonly setRoutes: { readonly updated: boolean };
-  readonly saveCustomProvider: { readonly id: string; readonly saved: boolean };
-  readonly removeCustomProvider: { readonly id: string; readonly removed: boolean };
-  readonly setQuota: { readonly meter: string; readonly updated: boolean };
-  readonly resetQuota: { readonly who: string; readonly reset: boolean };
-  readonly grantQuota: { readonly who: string; readonly meter: string; readonly amount: number; readonly until: number };
-  readonly revokeQuota: { readonly id: string; readonly revoked: boolean };
-  readonly revokeGarden: { readonly who: string; readonly revoked: boolean };
-  readonly refreshSocial: { readonly accounts: number };
-  readonly startSocialAuth: EmbassySocialAuthOut;
-  readonly createSocialConnectLink: { readonly url: string; readonly state: string };
-  readonly connectSocial: { readonly platform: SocialPlatform; readonly connected: boolean };
-  readonly disconnectSocial: { readonly platform: SocialPlatform; readonly account: string; readonly disconnected: boolean };
-  readonly setSocialGrant: { readonly platform: SocialPlatform; readonly account: string; readonly updated: boolean };
-  readonly saveSocialEntity: { readonly key: string };
-  readonly removeSocialEntity: { readonly key: string; readonly removed: boolean };
-}
-
 function classifyEmbassyError(
   err: unknown,
   base: ReturnType<typeof actionErrorOf>,
@@ -511,7 +192,7 @@ function fail(
   err: unknown,
   nextStep: string,
   overrides?: { readonly code?: ActionErrorCode; readonly field?: string; readonly messageKey?: string; readonly retryable?: boolean },
-): ActionOutcome<never> {
+): ErrOutcome {
   const base = actionErrorOf(err);
   const rawMessage = err instanceof Error && err.message.trim() !== "" ? err.message : undefined;
   const classified = classifyEmbassyError(err, base, rawMessage);
@@ -531,6 +212,21 @@ function fail(
     },
   };
 }
+
+function errOutcome(code: ActionErrorCode, messageKey: string, nextStep: string, field?: string): ErrOutcome {
+  return {
+    ok: false,
+    error: {
+      code,
+      ...(field !== undefined ? { field } : {}),
+      retryable: false,
+      messageKey,
+      nextStep,
+    },
+  };
+}
+
+const isCoordinator = (embassy: Embassy): boolean => Boolean(embassy.city && embassy.me !== "" && embassy.city.coords.has(embassy.me));
 
 function knownCandidates(embassy: Embassy): string[] {
   const set = new Set<string>();
@@ -600,7 +296,7 @@ function resolvePendingJoin(embassy: Embassy, target: string): EmbassyRecord | u
   return undefined;
 }
 
-function serializeQuota(quota: EmbassyQuota, handles: Readonly<Record<string, string>> | undefined): EmbassyQuotaOutput {
+function serializeQuota(quota: EmbassyQuota, handles: Readonly<Record<string, string>> | undefined) {
   return {
     offered: quota.offered,
     answered: quota.answered,
@@ -633,9 +329,84 @@ function serializeQuota(quota: EmbassyQuota, handles: Readonly<Record<string, st
   };
 }
 
+type ErrOutcome = Readonly<{ readonly ok: false; readonly error: ActionError }>;
+
+function cmd<A = Record<never, never>, R = never>(spec: {
+  readonly doc: string;
+  readonly effect: CommandEffect;
+  readonly args?: Schema<A>;
+  readonly ret?: Schema<unknown>;
+  readonly errs?: Readonly<Record<string, string>>;
+  readonly confirm?: CommandConfirm<NoInfer<A>>;
+  readonly nextStep?: NextStepResolver;
+  readonly run: (args: NoInfer<A>, env?: CommandEnv) => Promise<ActionOutcome<R>>;
+}) {
+  return spec;
+}
+
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> }
+    ? [A] extends [never]
+      ? Record<never, never>
+      : A
+    : Record<never, never>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
+
 export function embassyCommands(ops: EmbassyCommandOps) {
-  return defineCommands<EmbassyCommandArgs, EmbassyCommandRet>({
-    status: {
+  const guard = async <T>(nextStep: string, fn: () => Promise<ActionOutcome<T>>): Promise<ActionOutcome<T>> => {
+    try {
+      return await fn();
+    } catch (err) {
+      return fail(err, nextStep);
+    }
+  };
+
+  const withWho = <T>(
+    who: string,
+    opts: {
+      readonly failNextStep: string;
+      readonly missingMessage?: string;
+      readonly missingNextStep?: string;
+      readonly coordinatorMessage?: string;
+      readonly coordinatorNextStep?: string;
+    },
+    fn: (did: string, state: EmbassyStateRead) => Promise<ActionOutcome<T>>,
+  ): Promise<ActionOutcome<T>> =>
+    guard(opts.failNextStep, async () => {
+      const state = await ops.readState();
+      if (opts.coordinatorMessage && !isCoordinator(state.embassy)) {
+        return errOutcome("forbidden", opts.coordinatorMessage, opts.coordinatorNextStep ?? opts.failNextStep);
+      }
+      const did = resolveWho(state.embassy, who);
+      if (!did) {
+        return errOutcome(
+          "not_found",
+          opts.missingMessage ?? "Person not found.",
+          opts.missingNextStep ?? "Pass a valid DID or @handle listed by embassy.people.",
+          "who",
+        );
+      }
+      return fn(did, state);
+    });
+
+  const withInvite = <T>(
+    id: string,
+    missingNextStep: string,
+    failNextStep: string,
+    fn: (inv: EmbassyInvite) => Promise<ActionOutcome<T>>,
+  ): Promise<ActionOutcome<T>> =>
+    guard(failNextStep, async () => {
+      const { embassy } = await ops.readState();
+      const inv = resolveInvite(embassy.city, id);
+      if (!inv) return errOutcome("not_found", "Invitation not found.", missingNextStep, "id");
+      return fn(inv);
+    });
+
+  const defs = {
+    status: cmd({
       doc: "Return the city's governance status, your standing, counts, and enabled services from local state.",
       effect: "read",
       args: s.object({}),
@@ -668,12 +439,10 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         services: s.array(s.string()),
         switches: s.array(switchSchema),
       }),
-      async run(): Promise<ActionOutcome<EmbassyStatusOutput>> {
-        try {
+      run: () =>
+        guard("Check local device storage and retry embassy.status.", async () => {
           const { embassy, now } = await ops.readState();
           const c = embassy.city;
-          const coordinator = isSteward(c, embassy.me);
-          const inviter = Boolean(c && embassy.me !== "" && c.inviters.has(embassy.me));
           return {
             ok: true,
             data: {
@@ -681,8 +450,8 @@ export function embassyCommands(ops: EmbassyCommandOps) {
               settled: embassy.settled,
               runs: embassy.runs,
               resident: embassy.resident,
-              coordinator,
-              inviter,
+              coordinator: isSteward(c, embassy.me),
+              inviter: Boolean(c && embassy.me !== "" && c.inviters.has(embassy.me)),
               ...(c
                 ? {
                     city: {
@@ -708,12 +477,9 @@ export function embassyCommands(ops: EmbassyCommandOps) {
               switches: embassy.switches ?? [],
             },
           };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry embassy.status.");
-        }
-      },
-    },
-    people: {
+        }),
+    }),
+    people: cmd({
       doc: "List city residents (and optionally visitors) with roles, lineage counts, and a headless CSV export.",
       effect: "read",
       args: s.object({
@@ -728,13 +494,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         visitors: s.array(visitorItemSchema),
         csv: s.string(),
       }),
-      async run(args): Promise<ActionOutcome<EmbassyPeopleOutput>> {
-        try {
+      run: (args) =>
+        guard("Check local device storage and retry embassy.people.", async () => {
           const { embassy, now } = await ops.readState();
           const c = embassy.city;
           const handles = embassy.handles ?? {};
           const rawQuery = (args.query ?? "").trim().replace(/^@/, "").toLowerCase();
-          let items: EmbassyPersonItem[] = c
+          let items = c
             ? [...peopleOf(c, now).values()]
                 .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id))
                 .map((p) => {
@@ -742,7 +508,7 @@ export function embassyCommands(ops: EmbassyCommandOps) {
                   return {
                     did: p.id,
                     ...(handle ? { handle } : {}),
-                    role: p.role === "coord" ? "coordinator" : "resident",
+                    role: p.role === "coord" ? ("coordinator" as const) : ("resident" as const),
                     curator: p.curator,
                     inviter: p.inviter,
                     at: p.at,
@@ -760,7 +526,7 @@ export function embassyCommands(ops: EmbassyCommandOps) {
           }
           const total = items.length;
           if (args.limit !== undefined) items = items.slice(0, Math.max(0, Math.trunc(args.limit)));
-          const visitors: EmbassyVisitorItem[] =
+          const visitors =
             args.includeVisitors === true
               ? (embassy.visitors ?? [])
                   .filter((v) => rawQuery === "" || v.id.toLowerCase().includes(rawQuery) || v.handle.toLowerCase().includes(rawQuery))
@@ -776,16 +542,10 @@ export function embassyCommands(ops: EmbassyCommandOps) {
             ["did", "handle", "role", "curator", "inviter", "joined_at", "via", "via_by", "brought"],
             ...items.map((p) => [p.did, p.handle ?? "", p.role, p.curator, p.inviter, p.at, p.via.kind, p.via.by, p.brought]),
           ];
-          return {
-            ok: true,
-            data: { total, residents: items, visitors, csv: toCsv(rows) },
-          };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry embassy.people.");
-        }
-      },
-    },
-    person: {
+          return { ok: true, data: { total, residents: items, visitors, csv: toCsv(rows) } };
+        }),
+    }),
+    person: cmd({
       doc: "Inspect one resident, applicant, or visitor by @handle, short code, or DID.",
       effect: "read",
       args: s.object({
@@ -813,69 +573,59 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         visitor: s.optional(visitorItemSchema),
       }),
       errs: { not_found: "No matching person found in local city state." },
-      async run({ who }): Promise<ActionOutcome<EmbassyPersonDetailOutput>> {
-        try {
-          const { embassy, now } = await ops.readState();
-          const did = resolveWho(embassy, who);
-          if (!did) {
+      run: ({ who }) =>
+        withWho(
+          who,
+          {
+            failNextStep: "Run embassy.people to inspect known DIDs and @handles, then retry.",
+            missingNextStep: "Pass a DID (did:...) or claimed @handle listed by embassy.people.",
+          },
+          async (did, { embassy, now }) => {
+            const c = embassy.city;
+            const handle = embassy.handles?.[did];
+            const found = c ? peopleOf(c, now).get(did) : undefined;
+            const tree = c ? lineage(c) : undefined;
+            const pendingCodes = c ? recordCodeMap(c.pending.map((j) => j.id)) : new Map<string, string>();
+            const pendingJoin = c?.pending.find((j) => j.by === did);
+            const vis = (embassy.visitors ?? []).find((v) => v.id === did);
             return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "who",
-                retryable: false,
-                messageKey: "Person not found.",
-                nextStep: "Pass a DID (did:...) or claimed @handle listed by embassy.people.",
+              ok: true,
+              data: {
+                did,
+                ...(handle ? { handle } : {}),
+                resident: found !== undefined,
+                ...(found ? { role: found.role === "coord" ? ("coordinator" as const) : ("resident" as const) } : {}),
+                curator: found?.curator ?? false,
+                inviter: found?.inviter ?? false,
+                ...(found ? { at: found.at, days: found.days, brought: tree ? branchSize(tree, did) : found.brought } : {}),
+                ancestors: tree ? ancestors(tree, did) : [],
+                ...(pendingJoin
+                  ? {
+                      pendingJoin: {
+                        id: pendingJoin.id,
+                        code: pendingCodes.get(pendingJoin.id) ?? shortCodeOfId(pendingJoin.id, pendingCodes),
+                        at: pendingJoin.at,
+                        ...(pendingJoin.note ? { note: pendingJoin.note } : {}),
+                      },
+                    }
+                  : {}),
+                ...(vis
+                  ? {
+                      visitor: {
+                        did: vis.id,
+                        ...(vis.handle ? { handle: vis.handle } : {}),
+                        garden: vis.garden,
+                        services: vis.services,
+                        at: vis.at,
+                      },
+                    }
+                  : {}),
               },
             };
-          }
-          const c = embassy.city;
-          const handle = embassy.handles?.[did];
-          const found = c ? peopleOf(c, now).get(did) : undefined;
-          const tree = c ? lineage(c) : undefined;
-          const pendingCodes = c ? recordCodeMap(c.pending.map((j) => j.id)) : new Map<string, string>();
-          const pendingJoin = c?.pending.find((j) => j.by === did);
-          const vis = (embassy.visitors ?? []).find((v) => v.id === did);
-          return {
-            ok: true,
-            data: {
-              did,
-              ...(handle ? { handle } : {}),
-              resident: found !== undefined,
-              ...(found ? { role: found.role === "coord" ? ("coordinator" as const) : ("resident" as const) } : {}),
-              curator: found?.curator ?? false,
-              inviter: found?.inviter ?? false,
-              ...(found ? { at: found.at, days: found.days, brought: tree ? branchSize(tree, did) : found.brought } : {}),
-              ancestors: tree ? ancestors(tree, did) : [],
-              ...(pendingJoin
-                ? {
-                    pendingJoin: {
-                      id: pendingJoin.id,
-                      code: pendingCodes.get(pendingJoin.id) ?? shortCodeOfId(pendingJoin.id, pendingCodes),
-                      at: pendingJoin.at,
-                      ...(pendingJoin.note ? { note: pendingJoin.note } : {}),
-                    },
-                  }
-                : {}),
-              ...(vis
-                ? {
-                    visitor: {
-                      did: vis.id,
-                      ...(vis.handle ? { handle: vis.handle } : {}),
-                      garden: vis.garden,
-                      services: vis.services,
-                      at: vis.at,
-                    },
-                  }
-                : {}),
-            },
-          };
-        } catch (err) {
-          return fail(err, "Run embassy.people to inspect known DIDs and @handles, then retry.");
-        }
-      },
-    },
-    pending: {
+          },
+        ),
+    }),
+    pending: cmd({
       doc: "List pending join applications awaiting coordinator admission.",
       effect: "read",
       args: s.object({}),
@@ -893,12 +643,11 @@ export function embassyCommands(ops: EmbassyCommandOps) {
           }),
         ),
       }),
-      async run(): Promise<ActionOutcome<EmbassyPendingOutput>> {
-        try {
+      run: () =>
+        guard("Check local device storage and retry embassy.pending.", async () => {
           const { embassy } = await ops.readState();
-          const c = embassy.city;
           const handles = embassy.handles ?? {};
-          const list = c ? [...c.pending].sort((a, b) => a.at - b.at) : [];
+          const list = embassy.city ? [...embassy.city.pending].sort((a, b) => a.at - b.at) : [];
           const codes = recordCodeMap(list.map((j) => j.id));
           return {
             ok: true,
@@ -918,12 +667,9 @@ export function embassyCommands(ops: EmbassyCommandOps) {
               }),
             },
           };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry embassy.pending.");
-        }
-      },
-    },
-    invites: {
+        }),
+    }),
+    invites: cmd({
       doc: "List city invitation links and reserved seats from local state.",
       effect: "read",
       args: s.object({
@@ -954,11 +700,10 @@ export function embassyCommands(ops: EmbassyCommandOps) {
           }),
         ),
       }),
-      async run(args): Promise<ActionOutcome<EmbassyInvitesOutput>> {
-        try {
+      run: (args) =>
+        guard("Check local device storage and retry embassy.invites.", async () => {
           const { embassy } = await ops.readState();
-          const c = embassy.city;
-          const all = c ? c.invites : [];
+          const all = embassy.city ? embassy.city.invites : [];
           const codes = recordCodeMap(all.map((i) => i.id));
           const liveCount = all.filter((i) => linkLive(i)).length;
           const filtered = args.liveOnly === true ? all.filter((i) => linkLive(i)) : all;
@@ -981,12 +726,9 @@ export function embassyCommands(ops: EmbassyCommandOps) {
               })),
             },
           };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry embassy.invites.");
-        }
-      },
-    },
-    inviteCode: {
+        }),
+    }),
+    inviteCode: cmd({
       doc: "Return the shareable invite code for an invitation you issued or an open reserved seat.",
       effect: "read",
       args: s.object({
@@ -997,30 +739,18 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         code: s.optional(s.string()),
       }),
       errs: { not_found: "Invitation not found." },
-      async run({ id }): Promise<ActionOutcome<{ readonly id: string; readonly code?: string }>> {
-        try {
-          const { embassy } = await ops.readState();
-          const inv = resolveInvite(embassy.city, id);
-          if (!inv) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "Invitation not found.",
-                nextStep: "Run embassy.invites to list invitation IDs and short codes.",
-              },
-            };
-          }
-          const code = await ops.codeOf(inv);
-          return { ok: true, data: { id: inv.id, ...(code !== undefined ? { code } : {}) } };
-        } catch (err) {
-          return fail(err, "Verify invitation ID with embassy.invites and retry.");
-        }
-      },
-    },
-    motions: {
+      run: ({ id }) =>
+        withInvite(
+          id,
+          "Run embassy.invites to list invitation IDs and short codes.",
+          "Verify invitation ID with embassy.invites and retry.",
+          async (inv) => {
+            const code = await ops.codeOf(inv);
+            return { ok: true, data: { id: inv.id, ...(code !== undefined ? { code } : {}) } };
+          },
+        ),
+    }),
+    motions: cmd({
       doc: "List active coordinator appointment and resident removal motions.",
       effect: "read",
       args: s.object({}),
@@ -1041,12 +771,11 @@ export function embassyCommands(ops: EmbassyCommandOps) {
           }),
         ),
       }),
-      async run(): Promise<ActionOutcome<EmbassyMotionsOutput>> {
-        try {
+      run: () =>
+        guard("Check local device storage and retry embassy.motions.", async () => {
           const { embassy, now } = await ops.readState();
-          const c = embassy.city;
           const handles = embassy.handles ?? {};
-          const list = c ? motionsOf(c, now) : [];
+          const list = embassy.city ? motionsOf(embassy.city, now) : [];
           return {
             ok: true,
             data: {
@@ -1068,12 +797,9 @@ export function embassyCommands(ops: EmbassyCommandOps) {
               }),
             },
           };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry embassy.motions.");
-        }
-      },
-    },
-    services: {
+        }),
+    }),
+    services: cmd({
       doc: "List city host services, service switches, and API credential statuses from local state.",
       effect: "read",
       args: s.object({}),
@@ -1098,33 +824,20 @@ export function embassyCommands(ops: EmbassyCommandOps) {
           ),
         ),
       }),
-      async run(): Promise<ActionOutcome<EmbassyServicesOutput>> {
-        try {
+      run: () =>
+        guard("Check local device storage and retry embassy.services.", async () => {
           const { embassy } = await ops.readState();
           const keys: Record<string, { readonly state: string; readonly at: number; readonly from: string; readonly model?: string }> = {};
           for (const [k, v] of Object.entries(embassy.keys)) {
-            keys[k] = {
-              state: v.state,
-              at: v.at,
-              from: v.from,
-              ...(v.model !== undefined ? { model: v.model } : {}),
-            };
+            keys[k] = { state: v.state, at: v.at, from: v.from, ...(v.model !== undefined ? { model: v.model } : {}) };
           }
           return {
             ok: true,
-            data: {
-              services: embassy.services ?? [],
-              switches: embassy.switches ?? [],
-              keys,
-              apps: embassy.apps ?? {},
-            },
+            data: { services: embassy.services ?? [], switches: embassy.switches ?? [], keys, apps: embassy.apps ?? {} },
           };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry embassy.services.");
-        }
-      },
-    },
-    log: {
+        }),
+    }),
+    log: cmd({
       doc: "Read the city's signed governance action log from local state.",
       effect: "read",
       args: s.object({
@@ -1153,8 +866,8 @@ export function embassyCommands(ops: EmbassyCommandOps) {
           }),
         ),
       }),
-      async run(args): Promise<ActionOutcome<EmbassyLogOutput>> {
-        try {
+      run: (args) =>
+        guard("Check local device storage and retry embassy.log.", async () => {
           const { embassy } = await ops.readState();
           let list = embassy.log;
           if (args.kind && args.kind.trim() !== "") {
@@ -1196,12 +909,9 @@ export function embassyCommands(ops: EmbassyCommandOps) {
               })),
             },
           };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry embassy.log.");
-        }
-      },
-    },
-    quota: {
+        }),
+    }),
+    quota: cmd({
       doc: "Read city service quota meters and usage overview (local cache by default; pass refresh=true to query host).",
       effect: "read",
       args: s.object({
@@ -1238,17 +948,14 @@ export function embassyCommands(ops: EmbassyCommandOps) {
           }),
         ),
       }),
-      async run(args): Promise<ActionOutcome<EmbassyQuotaOutput>> {
-        try {
+      run: (args) =>
+        guard("Check host connectivity and coordinator permissions, then retry embassy.quota.", async () => {
           if (args.refresh === true) await ops.readQuota();
           const { embassy, quota } = await ops.readState();
           return { ok: true, data: serializeQuota(quota, embassy.handles) };
-        } catch (err) {
-          return fail(err, "Check host connectivity and coordinator permissions, then retry embassy.quota.");
-        }
-      },
-    },
-    quotaPerson: {
+        }),
+    }),
+    quotaPerson: cmd({
       doc: "Read one person's quota usage and active grants from the city host.",
       effect: "read",
       args: s.object({
@@ -1284,30 +991,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
           }),
         ),
       }),
-      async run({ who }): Promise<ActionOutcome<{ readonly person?: QuotaPerson }>> {
-        try {
-          const { embassy } = await ops.readState();
-          const did = resolveWho(embassy, who);
-          if (!did) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "who",
-                retryable: false,
-                messageKey: "Person not found.",
-                nextStep: "Pass a valid DID or @handle listed by embassy.people.",
-              },
-            };
-          }
+      run: ({ who }) =>
+        withWho(who, { failNextStep: "Ensure the quota service is running and you are a coordinator, then retry." }, async (did) => {
           const person = await ops.readQuotaPerson(did);
           return { ok: true, data: { ...(person ? { person } : {}) } };
-        } catch (err) {
-          return fail(err, "Ensure the quota service is running and you are a coordinator, then retry.");
-        }
-      },
-    },
-    admit: {
+        }),
+    }),
+    admit: cmd({
       doc: "Admit a pending join applicant by @handle, DID, or pending join short code (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1322,54 +1012,39 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         conflict: "This person is already a resident.",
         forbidden: "Only coordinators can admit residents.",
       },
-      async run({ who }): Promise<ActionOutcome<{ readonly admitted: boolean; readonly who: string }>> {
-        try {
+      run: ({ who }) =>
+        guard("Confirm coordinator standing and pending applications via embassy.pending, then retry.", async () => {
           const { embassy } = await ops.readState();
-          if (!embassy.city || embassy.me === "" || !embassy.city.coords.has(embassy.me)) {
-            return {
-              ok: false,
-              error: {
-                code: "forbidden",
-                retryable: false,
-                messageKey: "Only coordinators can admit residents.",
-                nextStep: "Sign in as a city coordinator before calling embassy.admit.",
-              },
-            };
+          if (!isCoordinator(embassy)) {
+            return errOutcome(
+              "forbidden",
+              "Only coordinators can admit residents.",
+              "Sign in as a city coordinator before calling embassy.admit.",
+            );
           }
           const join = resolvePendingJoin(embassy, who);
           if (!join) {
             const existing = resolveWho(embassy, who);
-            if (existing && embassy.city.members.has(existing)) {
-              return {
-                ok: false,
-                error: {
-                  code: "conflict",
-                  field: "who",
-                  retryable: false,
-                  messageKey: "This person is already a resident.",
-                  nextStep: "Run embassy.people to verify current residents or embassy.pending for waiting applicants.",
-                },
-              };
+            if (existing && embassy.city?.members.has(existing)) {
+              return errOutcome(
+                "conflict",
+                "This person is already a resident.",
+                "Run embassy.people to verify current residents or embassy.pending for waiting applicants.",
+                "who",
+              );
             }
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "who",
-                retryable: false,
-                messageKey: "Pending application not found.",
-                nextStep: "Run embassy.pending to inspect pending applicant DIDs and short codes.",
-              },
-            };
+            return errOutcome(
+              "not_found",
+              "Pending application not found.",
+              "Run embassy.pending to inspect pending applicant DIDs and short codes.",
+              "who",
+            );
           }
           await ops.admit(join.by);
           return { ok: true, data: { admitted: true, who: join.by } };
-        } catch (err) {
-          return fail(err, "Confirm coordinator standing and pending applications via embassy.pending, then retry.");
-        }
-      },
-    },
-    invite: {
+        }),
+    }),
+    invite: cmd({
       doc: "Issue a new city invitation link (coordinators and inviters only).",
       effect: "write",
       args: s.object({}),
@@ -1378,16 +1053,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         code: s.string(),
       }),
       errs: { forbidden: "Only coordinators and inviters can invite." },
-      async run(): Promise<ActionOutcome<{ readonly key: string; readonly code: string }>> {
-        try {
-          const opened = await ops.invite();
-          return { ok: true, data: opened };
-        } catch (err) {
-          return fail(err, "Sign in as a coordinator or inviter before calling embassy.invite.");
-        }
-      },
-    },
-    revokeInvite: {
+      run: () =>
+        guard("Sign in as a coordinator or inviter before calling embassy.invite.", async () => ({
+          ok: true,
+          data: await ops.invite(),
+        })),
+    }),
+    revokeInvite: cmd({
       doc: "Revoke an invitation you created by short code, key, or full CID.",
       effect: "write",
       args: s.object({
@@ -1401,30 +1073,18 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         not_found: "Invitation not found.",
         forbidden: "Only the person who created this invitation can revoke it.",
       },
-      async run({ id }): Promise<ActionOutcome<{ readonly revoked: boolean; readonly id: string }>> {
-        try {
-          const { embassy } = await ops.readState();
-          const inv = resolveInvite(embassy.city, id);
-          if (!inv) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "Invitation not found.",
-                nextStep: "Run embassy.invites to inspect active invitation short codes and IDs.",
-              },
-            };
-          }
-          await ops.revokeInvite(inv);
-          return { ok: true, data: { revoked: true, id: inv.id } };
-        } catch (err) {
-          return fail(err, "Only the creator of an invitation can revoke it; check embassy.invites and retry.");
-        }
-      },
-    },
-    appoint: {
+      run: ({ id }) =>
+        withInvite(
+          id,
+          "Run embassy.invites to inspect active invitation short codes and IDs.",
+          "Only the creator of an invitation can revoke it; check embassy.invites and retry.",
+          async (inv) => {
+            await ops.revokeInvite(inv);
+            return { ok: true, data: { revoked: true, id: inv.id } };
+          },
+        ),
+    }),
+    appoint: cmd({
       doc: "Grant or revoke a curator or inviter office for a resident (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1438,47 +1098,23 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         kind: s.oneOf("curator", "inviter"),
         on: s.boolean(),
       }),
-      async run({
-        who,
-        kind,
-        on,
-      }): Promise<
-        ActionOutcome<{ readonly updated: boolean; readonly who: string; readonly kind: "curator" | "inviter"; readonly on: boolean }>
-      > {
-        try {
-          const { embassy } = await ops.readState();
-          if (!embassy.city || embassy.me === "" || !embassy.city.coords.has(embassy.me)) {
-            return {
-              ok: false,
-              error: {
-                code: "forbidden",
-                retryable: false,
-                messageKey: "Only coordinators can appoint offices.",
-                nextStep: "Sign in as a city coordinator before calling embassy.appoint.",
-              },
-            };
-          }
-          const did = resolveWho(embassy, who);
-          if (!did) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "who",
-                retryable: false,
-                messageKey: "Resident not found.",
-                nextStep: "Run embassy.people to find a valid resident DID or @handle.",
-              },
-            };
-          }
-          await ops.appoint(did, kind, on);
-          return { ok: true, data: { updated: true, who: did, kind, on } };
-        } catch (err) {
-          return fail(err, "Ensure you are a coordinator and the target is a resident, then retry.");
-        }
-      },
-    },
-    vote: {
+      run: ({ who, kind, on }) =>
+        withWho(
+          who,
+          {
+            failNextStep: "Ensure you are a coordinator and the target is a resident, then retry.",
+            missingMessage: "Resident not found.",
+            missingNextStep: "Run embassy.people to find a valid resident DID or @handle.",
+            coordinatorMessage: "Only coordinators can appoint offices.",
+            coordinatorNextStep: "Sign in as a city coordinator before calling embassy.appoint.",
+          },
+          async (did) => {
+            await ops.appoint(did, kind, on);
+            return { ok: true, data: { updated: true, who: did, kind, on } };
+          },
+        ),
+    }),
+    vote: cmd({
       doc: "Cast a coordinator vote to appoint or remove a coordinator.",
       effect: "write",
       args: s.object({
@@ -1491,41 +1127,23 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         who: s.string(),
         on: s.boolean(),
       }),
-      async run({ who, on, why }): Promise<ActionOutcome<{ readonly recorded: boolean; readonly who: string; readonly on: boolean }>> {
-        try {
-          const { embassy } = await ops.readState();
-          if (!embassy.city || embassy.me === "" || !embassy.city.coords.has(embassy.me)) {
-            return {
-              ok: false,
-              error: {
-                code: "forbidden",
-                retryable: false,
-                messageKey: "Only coordinators can vote on motions.",
-                nextStep: "Sign in as a city coordinator before calling embassy.vote.",
-              },
-            };
-          }
-          const did = resolveWho(embassy, who);
-          if (!did) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "who",
-                retryable: false,
-                messageKey: "Resident not found.",
-                nextStep: "Run embassy.people to find a valid resident DID or @handle.",
-              },
-            };
-          }
-          await ops.vote(did, on, why);
-          return { ok: true, data: { recorded: true, who: did, on } };
-        } catch (err) {
-          return fail(err, "Check active motions with embassy.motions and coordinator standing, then retry.");
-        }
-      },
-    },
-    remove: {
+      run: ({ who, on, why }) =>
+        withWho(
+          who,
+          {
+            failNextStep: "Check active motions with embassy.motions and coordinator standing, then retry.",
+            missingMessage: "Resident not found.",
+            missingNextStep: "Run embassy.people to find a valid resident DID or @handle.",
+            coordinatorMessage: "Only coordinators can vote on motions.",
+            coordinatorNextStep: "Sign in as a city coordinator before calling embassy.vote.",
+          },
+          async (did) => {
+            await ops.vote(did, on, why);
+            return { ok: true, data: { recorded: true, who: did, on } };
+          },
+        ),
+    }),
+    remove: cmd({
       doc: "Vote to remove a resident from the city (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1535,41 +1153,23 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         recorded: s.boolean(),
         who: s.string(),
       }),
-      async run({ who }): Promise<ActionOutcome<{ readonly recorded: boolean; readonly who: string }>> {
-        try {
-          const { embassy } = await ops.readState();
-          if (!embassy.city || embassy.me === "" || !embassy.city.coords.has(embassy.me)) {
-            return {
-              ok: false,
-              error: {
-                code: "forbidden",
-                retryable: false,
-                messageKey: "Only coordinators can remove residents.",
-                nextStep: "Sign in as a city coordinator before calling embassy.remove.",
-              },
-            };
-          }
-          const did = resolveWho(embassy, who);
-          if (!did) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "who",
-                retryable: false,
-                messageKey: "Resident not found.",
-                nextStep: "Run embassy.people to find a valid resident DID or @handle.",
-              },
-            };
-          }
-          await ops.remove(did);
-          return { ok: true, data: { recorded: true, who: did } };
-        } catch (err) {
-          return fail(err, "Confirm coordinator standing and check embassy.motions, then retry.");
-        }
-      },
-    },
-    resign: {
+      run: ({ who }) =>
+        withWho(
+          who,
+          {
+            failNextStep: "Confirm coordinator standing and check embassy.motions, then retry.",
+            missingMessage: "Resident not found.",
+            missingNextStep: "Run embassy.people to find a valid resident DID or @handle.",
+            coordinatorMessage: "Only coordinators can remove residents.",
+            coordinatorNextStep: "Sign in as a city coordinator before calling embassy.remove.",
+          },
+          async (did) => {
+            await ops.remove(did);
+            return { ok: true, data: { recorded: true, who: did } };
+          },
+        ),
+    }),
+    resign: cmd({
       doc: "Resign from your own coordinator, curator, or inviter office.",
       effect: "write",
       args: s.object({
@@ -1579,16 +1179,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         resigned: s.boolean(),
         kind: s.oneOf("coordinator", "curator", "inviter"),
       }),
-      async run({ kind }): Promise<ActionOutcome<{ readonly resigned: boolean; readonly kind: "coordinator" | "curator" | "inviter" }>> {
-        try {
+      run: ({ kind }) =>
+        guard("Verify you currently hold this office via embassy.status, then retry.", async () => {
           await ops.resign(kind);
           return { ok: true, data: { resigned: true, kind } };
-        } catch (err) {
-          return fail(err, "Verify you currently hold this office via embassy.status, then retry.");
-        }
-      },
-    },
-    setSite: {
+        }),
+    }),
+    setSite: cmd({
       doc: "Update city profile, logo, admission mode, directory listing, or closed state (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1608,30 +1205,26 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         invalid: "Provide at least one valid city profile field.",
         forbidden: "Only coordinators can change the city profile.",
       },
-      async run(args): Promise<ActionOutcome<{ readonly updated: boolean; readonly fields: readonly string[] }>> {
+      run: (args) => {
         const fields = Object.entries(args)
           .filter(([, v]) => v !== undefined)
           .map(([k]) => k);
         if (fields.length === 0) {
-          return {
-            ok: false,
-            error: {
-              code: "invalid",
-              retryable: false,
-              messageKey: "No city profile changes were provided.",
-              nextStep: "Pass at least one field such as --name, --tagline, --about, --admit, --open, or --closed.",
-            },
-          };
+          return Promise.resolve(
+            errOutcome(
+              "invalid",
+              "No city profile changes were provided.",
+              "Pass at least one field such as --name, --tagline, --about, --admit, --open, or --closed.",
+            ),
+          );
         }
-        try {
+        return guard("Check field lengths and coordinator standing, then retry embassy.setSite.", async () => {
           await ops.setSite(args);
           return { ok: true, data: { updated: true, fields } };
-        } catch (err) {
-          return fail(err, "Check field lengths and coordinator standing, then retry embassy.setSite.");
-        }
+        });
       },
-    },
-    setService: {
+    }),
+    setService: cmd({
       doc: "Toggle a city host service switch on or off (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1642,16 +1235,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         id: s.string(),
         on: s.boolean(),
       }),
-      async run({ id, on }): Promise<ActionOutcome<{ readonly id: string; readonly on: boolean }>> {
-        try {
+      run: ({ id, on }) =>
+        guard("Verify available switches via embassy.services and coordinator permissions, then retry.", async () => {
           await ops.setService(id, on);
           return { ok: true, data: { id, on } };
-        } catch (err) {
-          return fail(err, "Verify available switches via embassy.services and coordinator permissions, then retry.");
-        }
-      },
-    },
-    setKey: {
+        }),
+    }),
+    setKey: cmd({
       doc: "Set or clear a keyed service API key (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1662,16 +1252,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         kind: s.string(),
         updated: s.boolean(),
       }),
-      async run({ kind, value }): Promise<ActionOutcome<{ readonly kind: string; readonly updated: boolean }>> {
-        try {
+      run: ({ kind, value }) =>
+        guard("Verify the keyed service is offered via embassy.services and retry.", async () => {
           await ops.setKey(kind, value);
           return { ok: true, data: { kind, updated: true } };
-        } catch (err) {
-          return fail(err, "Verify the keyed service is offered via embassy.services and retry.");
-        }
-      },
-    },
-    probeKey: {
+        }),
+    }),
+    probeKey: cmd({
       doc: "Probe a keyed service to check its API key health.",
       effect: "write",
       args: s.object({
@@ -1681,17 +1268,14 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         kind: s.string(),
         state: s.string(),
       }),
-      async run({ kind }): Promise<ActionOutcome<{ readonly kind: string; readonly state: string }>> {
-        try {
+      run: ({ kind }) =>
+        guard("Check that the host offers this keyed service and retry embassy.probeKey.", async () => {
           await ops.probeKey(kind);
           const { embassy } = await ops.readState();
           return { ok: true, data: { kind, state: embassy.keys[kind]?.state ?? "unknown" } };
-        } catch (err) {
-          return fail(err, "Check that the host offers this keyed service and retry embassy.probeKey.");
-        }
-      },
-    },
-    setAppKeys: {
+        }),
+    }),
+    setAppKeys: cmd({
       doc: "Set or clear social platform application credentials (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1702,16 +1286,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         platform: s.string(),
         updated: s.boolean(),
       }),
-      async run({ platform, values }): Promise<ActionOutcome<{ readonly platform: string; readonly updated: boolean }>> {
-        try {
+      run: ({ platform, values }) =>
+        guard("Confirm the social service is enabled via embassy.services and retry.", async () => {
           await ops.setAppKeys(platform, values);
           return { ok: true, data: { platform, updated: true } };
-        } catch (err) {
-          return fail(err, "Confirm the social service is enabled via embassy.services and retry.");
-        }
-      },
-    },
-    setProviderCredentials: {
+        }),
+    }),
+    setProviderCredentials: cmd({
       doc: "Configure third-party provider credentials in the city configuration hub (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1722,16 +1303,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         provider: s.string(),
         updated: s.boolean(),
       }),
-      async run({ provider, values }): Promise<ActionOutcome<{ readonly provider: string; readonly updated: boolean }>> {
-        try {
+      run: ({ provider, values }) =>
+        guard("Confirm the configuration service is running and you are a coordinator, then retry.", async () => {
           await ops.setProviderCredentials(provider, values);
           return { ok: true, data: { provider, updated: true } };
-        } catch (err) {
-          return fail(err, "Confirm the configuration service is running and you are a coordinator, then retry.");
-        }
-      },
-    },
-    probeProvider: {
+        }),
+    }),
+    probeProvider: cmd({
       doc: "Probe a configured third-party provider's credentials.",
       effect: "write",
       args: s.object({
@@ -1741,16 +1319,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         provider: s.string(),
         updated: s.boolean(),
       }),
-      async run({ provider }): Promise<ActionOutcome<{ readonly provider: string; readonly updated: boolean }>> {
-        try {
+      run: ({ provider }) =>
+        guard("Check provider ID and host connectivity, then retry embassy.probeProvider.", async () => {
           await ops.probeProvider(provider);
           return { ok: true, data: { provider, updated: true } };
-        } catch (err) {
-          return fail(err, "Check provider ID and host connectivity, then retry embassy.probeProvider.");
-        }
-      },
-    },
-    setRoutes: {
+        }),
+    }),
+    setRoutes: cmd({
       doc: "Update multi-model routing targets for AI, art, and transcription (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1764,16 +1339,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         stt: s.optional(modelTargetSchema),
       }),
       ret: s.object({ updated: s.boolean() }),
-      async run(args): Promise<ActionOutcome<{ readonly updated: boolean }>> {
-        try {
+      run: (args) =>
+        guard("Verify provider IDs and coordinator standing, then retry embassy.setRoutes.", async () => {
           await ops.setRoutes(args);
           return { ok: true, data: { updated: true } };
-        } catch (err) {
-          return fail(err, "Verify provider IDs and coordinator standing, then retry embassy.setRoutes.");
-        }
-      },
-    },
-    saveCustomProvider: {
+        }),
+    }),
+    saveCustomProvider: cmd({
       doc: "Save a custom OpenAI-compatible provider endpoint (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1787,16 +1359,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         id: s.string(),
         saved: s.boolean(),
       }),
-      async run(args): Promise<ActionOutcome<{ readonly id: string; readonly saved: boolean }>> {
-        try {
+      run: (args) =>
+        guard("Verify endpoint URL, model names, and coordinator standing, then retry.", async () => {
           await ops.saveCustomProvider(args);
           return { ok: true, data: { id: args.id, saved: true } };
-        } catch (err) {
-          return fail(err, "Verify endpoint URL, model names, and coordinator standing, then retry.");
-        }
-      },
-    },
-    removeCustomProvider: {
+        }),
+    }),
+    removeCustomProvider: cmd({
       doc: "Remove a custom provider endpoint (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1806,16 +1375,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         id: s.string(),
         removed: s.boolean(),
       }),
-      async run({ id }): Promise<ActionOutcome<{ readonly id: string; readonly removed: boolean }>> {
-        try {
+      run: ({ id }) =>
+        guard("Check provider ID and coordinator standing, then retry.", async () => {
           await ops.removeCustomProvider(id);
           return { ok: true, data: { id, removed: true } };
-        } catch (err) {
-          return fail(err, "Check provider ID and coordinator standing, then retry.");
-        }
-      },
-    },
-    setQuota: {
+        }),
+    }),
+    setQuota: cmd({
       doc: "Set per-person and/or per-city limits for a quota meter (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1827,16 +1393,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         meter: s.string(),
         updated: s.boolean(),
       }),
-      async run({ meter, perPerson, perCity }): Promise<ActionOutcome<{ readonly meter: string; readonly updated: boolean }>> {
-        try {
+      run: ({ meter, perPerson, perCity }) =>
+        guard("Inspect valid meter keys via embassy.quota and retry embassy.setQuota.", async () => {
           await ops.setQuotaLimit(meter, perPerson, perCity);
           return { ok: true, data: { meter, updated: true } };
-        } catch (err) {
-          return fail(err, "Inspect valid meter keys via embassy.quota and retry embassy.setQuota.");
-        }
-      },
-    },
-    resetQuota: {
+        }),
+    }),
+    resetQuota: cmd({
       doc: "Reset a person's current-window quota counters (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1846,30 +1409,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         who: s.string(),
         reset: s.boolean(),
       }),
-      async run({ who }): Promise<ActionOutcome<{ readonly who: string; readonly reset: boolean }>> {
-        try {
-          const { embassy } = await ops.readState();
-          const did = resolveWho(embassy, who);
-          if (!did) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "who",
-                retryable: false,
-                messageKey: "Person not found.",
-                nextStep: "Pass a valid DID or @handle listed by embassy.people.",
-              },
-            };
-          }
+      run: ({ who }) =>
+        withWho(who, { failNextStep: "Ensure the quota service is running and you are a coordinator, then retry." }, async (did) => {
           await ops.resetQuota(did);
           return { ok: true, data: { who: did, reset: true } };
-        } catch (err) {
-          return fail(err, "Ensure the quota service is running and you are a coordinator, then retry.");
-        }
-      },
-    },
-    grantQuota: {
+        }),
+    }),
+    grantQuota: cmd({
       doc: "Grant extra service quota to a person until a given timestamp (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1884,35 +1430,17 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         amount: s.int(),
         until: s.int(),
       }),
-      async run({
-        who,
-        meter,
-        amount,
-        until,
-      }): Promise<ActionOutcome<{ readonly who: string; readonly meter: string; readonly amount: number; readonly until: number }>> {
-        try {
-          const { embassy } = await ops.readState();
-          const did = resolveWho(embassy, who);
-          if (!did) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "who",
-                retryable: false,
-                messageKey: "Person not found.",
-                nextStep: "Pass a valid DID or @handle listed by embassy.people.",
-              },
-            };
-          }
-          await ops.grantQuota({ to: did, meter, amount, until });
-          return { ok: true, data: { who: did, meter, amount, until } };
-        } catch (err) {
-          return fail(err, "Check meter keys via embassy.quota (with refresh=true) and ensure amount > 0 and until is in the future.");
-        }
-      },
-    },
-    revokeQuota: {
+      run: ({ who, meter, amount, until }) =>
+        withWho(
+          who,
+          { failNextStep: "Check meter keys via embassy.quota (with refresh=true) and ensure amount > 0 and until is in the future." },
+          async (did) => {
+            await ops.grantQuota({ to: did, meter, amount, until });
+            return { ok: true, data: { who: did, meter, amount, until } };
+          },
+        ),
+    }),
+    revokeQuota: cmd({
       doc: "Revoke a quota grant you issued by grant ID.",
       effect: "write",
       args: s.object({
@@ -1927,18 +1455,16 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         revoked: s.boolean(),
       }),
       errs: { not_found: "Quota grant not found." },
-      async run(args): Promise<ActionOutcome<{ readonly id: string; readonly revoked: boolean }>> {
-        try {
+      run: (args) =>
+        guard("Only the coordinator who created the quota grant can revoke it; check embassy.quotaPerson and retry.", async () => {
           const { embassy, quota } = await ops.readState();
-          const matched = quota.person?.grants.find((g) => g.id === args.id || g.key === args.id);
-          let grant: QuotaGrant | undefined = matched;
+          let grant: QuotaGrant | undefined = quota.person?.grants.find((g) => g.id === args.id || g.key === args.id);
           if (!grant && args.type && args.key && args.to) {
-            const toDid = resolveWho(embassy, args.to) ?? args.to;
             grant = {
               id: args.id,
               type: args.type,
               key: args.key,
-              to: toDid,
+              to: resolveWho(embassy, args.to) ?? args.to,
               by: args.by ?? embassy.me,
               service: "",
               meter: "",
@@ -1947,25 +1473,18 @@ export function embassyCommands(ops: EmbassyCommandOps) {
             };
           }
           if (!grant) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "Quota grant not found.",
-                nextStep: "Run embassy.quotaPerson first or pass --type, --key, and --to alongside --id.",
-              },
-            };
+            return errOutcome(
+              "not_found",
+              "Quota grant not found.",
+              "Run embassy.quotaPerson first or pass --type, --key, and --to alongside --id.",
+              "id",
+            );
           }
           await ops.revokeQuota(grant);
           return { ok: true, data: { id: grant.id, revoked: true } };
-        } catch (err) {
-          return fail(err, "Only the coordinator who created the quota grant can revoke it; check embassy.quotaPerson and retry.");
-        }
-      },
-    },
-    revokeGarden: {
+        }),
+    }),
+    revokeGarden: cmd({
       doc: "Take down a non-resident visitor's garden in this city (coordinators only).",
       effect: "write",
       args: s.object({
@@ -1976,45 +1495,33 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         who: s.string(),
         revoked: s.boolean(),
       }),
-      async run({ who, reason }): Promise<ActionOutcome<{ readonly who: string; readonly revoked: boolean }>> {
-        try {
-          const { embassy } = await ops.readState();
-          const did = resolveWho(embassy, who);
-          if (!did) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "who",
-                retryable: false,
-                messageKey: "Visitor not found.",
-                nextStep: "Run embassy.people with includeVisitors=true to list visitor DIDs and handles.",
-              },
-            };
-          }
-          await ops.revokeGarden(did, reason);
-          return { ok: true, data: { who: did, revoked: true } };
-        } catch (err) {
-          return fail(err, "Ensure the target is a visitor (not a resident) and you are a coordinator, then retry.");
-        }
-      },
-    },
-    refreshSocial: {
+      run: ({ who, reason }) =>
+        withWho(
+          who,
+          {
+            failNextStep: "Ensure the target is a visitor (not a resident) and you are a coordinator, then retry.",
+            missingMessage: "Visitor not found.",
+            missingNextStep: "Run embassy.people with includeVisitors=true to list visitor DIDs and handles.",
+          },
+          async (did) => {
+            await ops.revokeGarden(did, reason);
+            return { ok: true, data: { who: did, revoked: true } };
+          },
+        ),
+    }),
+    refreshSocial: cmd({
       doc: "Refresh connected city social accounts from enabled social bridges.",
       effect: "write",
       args: s.object({}),
       ret: s.object({ accounts: s.int() }),
-      async run(): Promise<ActionOutcome<{ readonly accounts: number }>> {
-        try {
+      run: () =>
+        guard("Check enabled social bridges via embassy.services and retry.", async () => {
           await ops.refreshSocialAccounts();
           const { embassy } = await ops.readState();
           return { ok: true, data: { accounts: (embassy.socialAccounts ?? []).length } };
-        } catch (err) {
-          return fail(err, "Check enabled social bridges via embassy.services and retry.");
-        }
-      },
-    },
-    startSocialAuth: {
+        }),
+    }),
+    startSocialAuth: cmd({
       doc: "Start OAuth authorization for a city social platform account (coordinators only).",
       effect: "write",
       args: s.object({
@@ -2027,16 +1534,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         state: s.optional(s.string()),
         publicKey: s.optional(s.string()),
       }),
-      async run({ platform, returnTo }): Promise<ActionOutcome<EmbassySocialAuthOut>> {
-        try {
-          const out = await ops.startSocialAuth(platform, returnTo);
-          return { ok: true, data: out };
-        } catch (err) {
-          return fail(err, "Configure the platform's API keys first via embassy.setAppKeys, then retry.");
-        }
-      },
-    },
-    createSocialConnectLink: {
+      run: ({ platform, returnTo }) =>
+        guard("Configure the platform's API keys first via embassy.setAppKeys, then retry.", async () => ({
+          ok: true,
+          data: await ops.startSocialAuth(platform, returnTo),
+        })),
+    }),
+    createSocialConnectLink: cmd({
       doc: "Create a handoff URL to connect a city social platform account (coordinators only).",
       effect: "write",
       args: s.object({
@@ -2047,16 +1551,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         url: s.string(),
         state: s.string(),
       }),
-      async run({ platform, origin }): Promise<ActionOutcome<{ readonly url: string; readonly state: string }>> {
-        try {
-          const out = await ops.createSocialConnectLink(platform, origin);
-          return { ok: true, data: out };
-        } catch (err) {
-          return fail(err, "Set platform application credentials first, then retry embassy.createSocialConnectLink.");
-        }
-      },
-    },
-    connectSocial: {
+      run: ({ platform, origin }) =>
+        guard("Set platform application credentials first, then retry embassy.createSocialConnectLink.", async () => ({
+          ok: true,
+          data: await ops.createSocialConnectLink(platform, origin),
+        })),
+    }),
+    connectSocial: cmd({
       doc: "Connect a city social account using a password or signer secret (coordinators only).",
       effect: "write",
       args: s.object({
@@ -2071,8 +1572,8 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         platform: socialPlatformSchema,
         connected: s.boolean(),
       }),
-      async run(args): Promise<ActionOutcome<{ readonly platform: SocialPlatform; readonly connected: boolean }>> {
-        try {
+      run: (args) =>
+        guard("Check credentials and enabled social bridge via embassy.services, then retry.", async () => {
           await ops.connectSocialAccount(args.platform, {
             secret: args.secret,
             ...(args.handle !== undefined ? { handle: args.handle } : {}),
@@ -2081,12 +1582,9 @@ export function embassyCommands(ops: EmbassyCommandOps) {
             ...(args.apiKey !== undefined ? { apiKey: args.apiKey } : {}),
           });
           return { ok: true, data: { platform: args.platform, connected: true } };
-        } catch (err) {
-          return fail(err, "Check credentials and enabled social bridge via embassy.services, then retry.");
-        }
-      },
-    },
-    disconnectSocial: {
+        }),
+    }),
+    disconnectSocial: cmd({
       doc: "Disconnect a connected city social account and revoke its sharing grant (coordinators only).",
       effect: "write",
       args: s.object({
@@ -2098,19 +1596,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         account: s.string(),
         disconnected: s.boolean(),
       }),
-      async run({
-        platform,
-        account,
-      }): Promise<ActionOutcome<{ readonly platform: SocialPlatform; readonly account: string; readonly disconnected: boolean }>> {
-        try {
+      run: ({ platform, account }) =>
+        guard("Verify account ID and coordinator standing, then retry embassy.disconnectSocial.", async () => {
           await ops.disconnectSocialAccount(platform, account);
           return { ok: true, data: { platform, account, disconnected: true } };
-        } catch (err) {
-          return fail(err, "Verify account ID and coordinator standing, then retry embassy.disconnectSocial.");
-        }
-      },
-    },
-    setSocialGrant: {
+        }),
+    }),
+    setSocialGrant: cmd({
       doc: "Set which residents and roles may post through a city social account (coordinators only).",
       effect: "write",
       args: s.object({
@@ -2126,25 +1618,21 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         account: s.string(),
         updated: s.boolean(),
       }),
-      async run(args): Promise<ActionOutcome<{ readonly platform: SocialPlatform; readonly account: string; readonly updated: boolean }>> {
-        try {
+      run: (args) =>
+        guard("Check coordinator standing and member identifiers, then retry embassy.setSocialGrant.", async () => {
           const { embassy } = await ops.readState();
-          const resolvedMembers = args.members.map((m) => resolveWho(embassy, m) ?? m);
           await ops.setSocialGrant({
             platform: args.platform,
             account: args.account,
             ...(args.handle !== undefined ? { handle: args.handle } : {}),
             ...(args.name !== undefined ? { name: args.name } : {}),
-            members: resolvedMembers,
+            members: args.members.map((m) => resolveWho(embassy, m) ?? m),
             roles: args.roles,
           });
           return { ok: true, data: { platform: args.platform, account: args.account, updated: true } };
-        } catch (err) {
-          return fail(err, "Check coordinator standing and member identifiers, then retry embassy.setSocialGrant.");
-        }
-      },
-    },
-    saveSocialEntity: {
+        }),
+    }),
+    saveSocialEntity: cmd({
       doc: "Create or update a named social entity grouping platform accounts (coordinators only).",
       effect: "write",
       args: s.object({
@@ -2162,16 +1650,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         ),
       }),
       ret: s.object({ key: s.string() }),
-      async run(args): Promise<ActionOutcome<{ readonly key: string }>> {
-        try {
-          const key = await ops.saveSocialEntity(args);
-          return { ok: true, data: { key } };
-        } catch (err) {
-          return fail(err, "Check entity name and account uniqueness, then retry embassy.saveSocialEntity.");
-        }
-      },
-    },
-    removeSocialEntity: {
+      run: (args) =>
+        guard("Check entity name and account uniqueness, then retry embassy.saveSocialEntity.", async () => ({
+          ok: true,
+          data: { key: await ops.saveSocialEntity(args) },
+        })),
+    }),
+    removeSocialEntity: cmd({
       doc: "Remove a social entity by key (coordinators only).",
       effect: "write",
       args: s.object({
@@ -2181,16 +1666,14 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         key: s.string(),
         removed: s.boolean(),
       }),
-      async run({ key }): Promise<ActionOutcome<{ readonly key: string; readonly removed: boolean }>> {
-        try {
+      run: ({ key }) =>
+        guard("Verify entity key and coordinator standing, then retry embassy.removeSocialEntity.", async () => {
           await ops.removeSocialEntity(key);
           return { ok: true, data: { key, removed: true } };
-        } catch (err) {
-          return fail(err, "Verify entity key and coordinator standing, then retry embassy.removeSocialEntity.");
-        }
-      },
-    },
-  });
+        }),
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type EmbassyCommands = ReturnType<typeof embassyCommands>;

@@ -2,7 +2,7 @@ import type { ArchiveMaterialItem, DeckChapter, MaterialChannel, Source, TapeQuo
 import type { ResolvedSocialEntity, SocialGrantRole, SocialPlatform } from "@pol/contract/svc/social";
 import type { PostCommands } from "./commands.ts";
 
-export type { SocialGrantRole, SocialPlatform, TapeQuote };
+export type { SocialPlatform, TapeQuote };
 
 export type PostEntity = ResolvedSocialEntity;
 export type MaterialItem = ArchiveMaterialItem;

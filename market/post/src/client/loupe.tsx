@@ -103,16 +103,26 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
     maskRef.current?.focus();
   }, []);
 
-  useEffect(() => {
+  const [prevItemId, setPrevItemId] = useState(item.id);
+  if (item.id !== prevItemId) {
+    setPrevItemId(item.id);
     setSlidePage(1);
     setSelPop(null);
     setClippedCount(0);
     setFetchedQuotes([]);
-    if (item.kind === "audio" && quotes.length === 0) {
-      void onLoadQuotes(item.id)
-        .then((loaded) => setFetchedQuotes(loaded))
-        .catch(() => {});
-    }
+  }
+
+  useEffect(() => {
+    if (item.kind !== "audio" || quotes.length > 0) return;
+    let cancelled = false;
+    void onLoadQuotes(item.id)
+      .then((loaded) => {
+        if (!cancelled) setFetchedQuotes(loaded);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [item.id, item.kind, onLoadQuotes, quotes.length]);
 
   useEffect(() => {

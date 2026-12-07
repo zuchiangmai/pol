@@ -48,7 +48,7 @@ export function sourceOf(log: readonly Step[]): "self" | "host" | "door" | "" {
   return log.slice(i + 1).some((y) => y.k === "check" && y.by === x.by && y.at - x.at < DOOR) ? "door" : "host";
 }
 
-export interface GuestExportRow {
+interface GuestExportRow {
   readonly who: string;
   readonly name: string;
   readonly shortId: string;

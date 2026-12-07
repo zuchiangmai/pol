@@ -9,7 +9,7 @@ import { Textarea } from "@pol/ui-kit/textarea";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { offsetText } from "@pol/ui-kit/zone-picker";
 import { ChevronDown, Download, Search, UserPlus, X } from "lucide-react";
-import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
+import { Fragment, type ReactNode, useMemo, useState } from "react";
 import { SHORT_ID, sourceOf, twins } from "../../guests.ts";
 import { type BatchGuestsOutcome, type Ev, type GuestsInput, type Person, WHY_MAX } from "../../model.ts";
 import { eventKeyOf } from "../../select.ts";
@@ -109,13 +109,14 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
     const keep = (FILTERS(t).find((f) => f.k === on) ?? FILTERS(t)[0])?.has ?? (() => true);
     return all.filter((p) => keep(p) && (!want || nameOf(p.who).toLowerCase().includes(want) || p.who.startsWith(want)));
   }, [all, on, want, nameOf, t]);
+  const [prevOn, setPrevOn] = useState(on);
   const [page0, setPage] = useState(0);
-  useEffect(() => {
-    void on;
+  if (on !== prevOn) {
+    setPrevOn(on);
     setSel(new Set());
     setLeft([]);
     setPage(0);
-  }, [on]);
+  }
   const pages = Math.max(1, Math.ceil(people.length / PAGE)),
     page = Math.min(page0, pages - 1),
     shown = people.slice(page * PAGE, (page + 1) * PAGE);

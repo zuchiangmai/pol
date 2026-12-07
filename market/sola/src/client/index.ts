@@ -1,12 +1,10 @@
-import { cell, unwrapOutcome } from "@pol/app-kit";
-import { shortName } from "@pol/contract/names";
-import type { NameService } from "@pol/names";
-import { bindCommands } from "@pol/ui/helpers";
+import { cell } from "@pol/app-kit";
+import { bindUnwrappedCommands, namesCell } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { SolaRemote } from "../model.ts";
 import type { Group, MemberGroup, Peeked } from "../pull.ts";
 import { EmbassyChannels } from "./embassy.tsx";
-import { type Names, type SolaFace, SolaPage } from "./page.tsx";
+import { type SolaFace, SolaPage } from "./page.tsx";
 import { NewLine, PlaceVenue, ReviewRows, RowTag, TodayRows } from "./parts.tsx";
 import { EventOut, EventPromote } from "./promote.tsx";
 import { Section } from "./section.tsx";
@@ -114,7 +112,7 @@ function fromGroupOut(g: {
 
 export function apply(ctx: Context): void {
   const model = ctx["model.sola"];
-  const cmds = bindCommands(model.commands, "sola");
+  const cmds = bindUnwrappedCommands(model.commands, "sola");
 
   const now = cell(Date.now());
   ctx.effect(() => {
@@ -122,10 +120,7 @@ export function apply(ctx: Context): void {
     return () => clearInterval(timer);
   }, "sola.now");
 
-  const nameService = (): NameService | undefined => ctx.get("names", false) as NameService | undefined;
-  const namesNow = (): Names => ({ of: (did) => nameService()?.of(did) ?? shortName(did) });
-  const names = cell<Names>(namesNow());
-  ctx.on("names/changed", () => names.set(namesNow()));
+  const names = namesCell(ctx);
 
   const groups = new Map<string, Promise<Group | null>>();
   const peeked = new Map<string, { readonly at: number; readonly p: Promise<Peeked | null> }>();
@@ -134,7 +129,8 @@ export function apply(ctx: Context): void {
   const readGroup = (id: string): Promise<Group | null> => {
     const had = groups.get(id);
     if (had) return had;
-    const asked = unwrapOutcome(cmds.group({ id }))
+    const asked = cmds
+      .group({ id })
       .then((out) => {
         if (!out.group) {
           groups.delete(id);
@@ -153,13 +149,11 @@ export function apply(ctx: Context): void {
   const readBetween = async (gid: string, from: string, to: string, tags: readonly string[]): Promise<readonly SolaRemote[]> => {
     const fromMs = Date.parse(`${from}T00:00:00Z`);
     const toMs = Date.parse(`${to}T23:59:59Z`);
-    const out = await unwrapOutcome(
-      cmds.remoteEvents({
-        group: gid,
-        ...(Number.isFinite(fromMs) && Number.isFinite(toMs) ? { from: fromMs, to: toMs } : {}),
-        ...(tags.length > 0 ? { tags: [...tags] } : {}),
-      }),
-    );
+    const out = await cmds.remoteEvents({
+      group: gid,
+      ...(Number.isFinite(fromMs) && Number.isFinite(toMs) ? { from: fromMs, to: toMs } : {}),
+      ...(tags.length > 0 ? { tags: [...tags] } : {}),
+    });
     return out.events.map(fromRemoteOut);
   };
 
@@ -167,122 +161,103 @@ export function apply(ctx: Context): void {
   const face: SolaFace = {
     hooks: { layer: model.sources.layer, board: model.sources.board, now, names },
     save: async (group, on) => {
-      await unwrapOutcome(cmds.saveBoard({ group, on }));
+      await cmds.saveBoard({ group, on });
     },
     choose: async (id, send) => {
-      await unwrapOutcome(cmds.choose({ event: id, send }));
+      await cmds.choose({ event: id, send });
     },
     setRule: async (_c, patch) => {
-      await unwrapOutcome(cmds.setRule(patch));
+      await cmds.setRule(patch);
     },
     pick: async (e, on, extra) => {
-      await unwrapOutcome(cmds.pick({ event: e.id, send: on, ...(extra ?? {}) }));
+      await cmds.pick({ event: e.id, send: on, ...(extra ?? {}) });
     },
     bindGroup: async (_c, group, account, via) => {
-      await unwrapOutcome(
-        cmds.bind({
-          group: group.id,
-          name: group.name,
-          nickname: group.nickname,
-          on: true,
-          ...(account ? { accountId: account.id, accountName: account.name } : {}),
-          ...(via ? { via } : {}),
-        }),
-      );
+      await cmds.bind({
+        group: group.id,
+        name: group.name,
+        nickname: group.nickname,
+        on: true,
+        ...(account ? { accountId: account.id, accountName: account.name } : {}),
+        ...(via ? { via } : {}),
+      });
     },
     unbindGroup: async () => {
-      await unwrapOutcome(cmds.bind({ on: false }));
+      await cmds.bind({ on: false });
     },
     follow: async (_c, group, on) => {
-      await unwrapOutcome(cmds.follow({ group: group.id, name: group.name, nickname: group.nickname, on }));
+      await cmds.follow({ group: group.id, name: group.name, nickname: group.nickname, on });
     },
     unfollow: async (_c, f) => {
-      await unwrapOutcome(cmds.follow({ group: f.group.id, name: f.group.name, nickname: f.group.nickname, on: false }));
+      await cmds.follow({ group: f.group.id, name: f.group.name, nickname: f.group.nickname, on: false });
     },
     skip: async (_c, ids) => {
-      await unwrapOutcome(cmds.skip({ ids }));
+      await cmds.skip({ ids });
     },
     take: async (_c, list) => {
-      await unwrapOutcome(cmds.take({ events: list.map(toRemoteArg), enrich: true }));
+      await cmds.take({ events: list.map(toRemoteArg), enrich: true });
       return true;
     },
     follow2: async (_c, fixes) => {
-      await unwrapOutcome(
-        cmds.syncDrift({
-          fixes: fixes.map(([e, d]) => ({
-            event: e.id,
-            ...(d.title !== undefined ? { title: d.title } : {}),
-            ...(d.start !== undefined ? { start: d.start } : {}),
-            ...(d.end === null ? { clearEnd: true } : d.end !== undefined ? { end: d.end } : {}),
-            ...(d.place !== undefined ? { place: d.place } : {}),
-            ...(d.tz !== undefined ? { tz: d.tz } : {}),
-            ...(d.plan === null ? { clearPlan: true } : d.plan !== undefined ? { plan: d.plan } : {}),
-            ...(d.image !== undefined ? { image: d.image } : {}),
-            ...(d.srcHosts !== undefined ? { srcHosts: d.srcHosts } : {}),
-            ...(d.cancelled === true ? { cancelled: true } : {}),
-            ...(d.restore === true ? { restore: true } : {}),
-          })),
-        }),
-      );
+      await cmds.syncDrift({
+        fixes: fixes.map(([e, d]) => ({
+          event: e.id,
+          ...(d.title !== undefined ? { title: d.title } : {}),
+          ...(d.start !== undefined ? { start: d.start } : {}),
+          ...(d.end === null ? { clearEnd: true } : d.end !== undefined ? { end: d.end } : {}),
+          ...(d.place !== undefined ? { place: d.place } : {}),
+          ...(d.tz !== undefined ? { tz: d.tz } : {}),
+          ...(d.plan === null ? { clearPlan: true } : d.plan !== undefined ? { plan: d.plan } : {}),
+          ...(d.image !== undefined ? { image: d.image } : {}),
+          ...(d.srcHosts !== undefined ? { srcHosts: d.srcHosts } : {}),
+          ...(d.cancelled === true ? { cancelled: true } : {}),
+          ...(d.restore === true ? { restore: true } : {}),
+        })),
+      });
     },
     autoOn: async (_c, f, settings) => {
-      await unwrapOutcome(
-        cmds.setAuto({
-          group: f.group.id,
-          name: f.group.name,
-          nickname: f.group.nickname,
-          on: true,
-          since: settings.since,
-          tags: settings.tags,
-          weekly: settings.weekly,
-        }),
-      );
+      await cmds.setAuto({
+        group: f.group.id,
+        name: f.group.name,
+        nickname: f.group.nickname,
+        on: true,
+        since: settings.since,
+        tags: settings.tags,
+        weekly: settings.weekly,
+      });
     },
     autoOff: async (_c, f) => {
-      await unwrapOutcome(cmds.setAuto({ group: f.group.id, name: f.group.name, nickname: f.group.nickname, on: false }));
+      await cmds.setAuto({ group: f.group.id, name: f.group.name, nickname: f.group.nickname, on: false });
     },
     linkAccount: async (_c, a, who) => {
-      await unwrapOutcome(cmds.linkAccount({ accountId: a.id, who }));
+      await cmds.linkAccount({ accountId: a.id, who });
     },
     unlinkAccount: async (_c, a) => {
-      await unwrapOutcome(cmds.linkAccount({ accountId: a.id, unlink: true }));
+      await cmds.linkAccount({ accountId: a.id, unlink: true });
     },
-    connectWallet: async () => {
-      const out = await unwrapOutcome(cmds.connectWallet({}));
-      return { account: out.account ?? null };
-    },
+    connectWallet: async () => ({ account: (await cmds.connectWallet()).account ?? null }),
     requestCode: async (_c, email) => {
-      await unwrapOutcome(cmds.requestCode({ email }));
+      await cmds.requestCode({ email });
     },
-    login: async (_c, email, code) => {
-      const out = await unwrapOutcome(cmds.login({ email, code }));
-      return { account: out.account ?? null };
-    },
+    login: async (_c, email, code) => ({ account: (await cmds.login({ email, code })).account ?? null }),
     logout: async () => {
-      await unwrapOutcome(cmds.logout({}));
+      await cmds.logout();
     },
     retry: async (e, noVenue) => {
-      await unwrapOutcome(cmds.retry({ event: e.id, ...(noVenue !== undefined ? { noVenue } : {}) }));
+      await cmds.retry({ event: e.id, ...(noVenue !== undefined ? { noVenue } : {}) });
     },
     group: readGroup,
-    searchGroups: async (q) => {
-      const out = await unwrapOutcome(cmds.searchGroups({ query: q }));
-      return out.groups.map(fromGroupOut);
-    },
+    searchGroups: async (q) => (await cmds.searchGroups({ query: q })).groups.map(fromGroupOut),
     accountGroups: async (account): Promise<readonly MemberGroup[]> => {
       if (!account) return [];
-      const out = await unwrapOutcome(
-        cmds.accountGroups({
-          ...(account.id ? { id: account.id } : {}),
-          ...(account.name ? { name: account.name } : {}),
-        }),
-      );
+      const out = await cmds.accountGroups({
+        ...(account.id ? { id: account.id } : {}),
+        ...(account.name ? { name: account.name } : {}),
+      });
       return out.groups.map((g) => ({ ...fromGroupOut(g), role: g.role }));
     },
-    upcoming: async (gid, tags) => {
-      const out = await unwrapOutcome(cmds.remoteEvents({ group: gid, ...(tags.length > 0 ? { tags: [...tags] } : {}) }));
-      return out.events.map(fromRemoteOut);
-    },
+    upcoming: async (gid, tags) =>
+      (await cmds.remoteEvents({ group: gid, ...(tags.length > 0 ? { tags: [...tags] } : {}) })).events.map(fromRemoteOut),
     between: readBetween,
     month(gid, from, to, tags) {
       const k = `${gid}|${from}|${to}|${tags.join(",")}`;
@@ -298,7 +273,7 @@ export function apply(ctx: Context): void {
     peek(id) {
       const hit = peeked.get(id);
       if (hit && Date.now() - hit.at < KEEP) return hit.p;
-      const p = unwrapOutcome(cmds.peek({ id })).then((out): Peeked | null => {
+      const p = cmds.peek({ id }).then((out): Peeked | null => {
         if (out.gone) return { id, gone: true };
         return out.event ? fromRemoteOut(out.event) : null;
       });

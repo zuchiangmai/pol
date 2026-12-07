@@ -1,5 +1,4 @@
-import { unwrapOutcome } from "@pol/app-kit";
-import { bindCommands } from "@pol/ui/helpers";
+import { bindUnwrappedCommands } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { R2Transport } from "../model.ts";
 import { type R2Face, R2HostPanel, R2Page, r2UiStore } from "./panel.tsx";
@@ -8,7 +7,7 @@ export const inject = ["slots", "model.podcast-r2"];
 
 export function apply(ctx: Context): void {
   const model = ctx["model.podcast-r2"];
-  const cmds = bindCommands(model.commands, "podcast-r2");
+  const cmds = bindUnwrappedCommands(model.commands, "podcast-r2");
   const browserTransport: R2Transport = (url, init) =>
     globalThis.fetch(url, {
       ...(init?.method ? { method: init.method } : {}),
@@ -30,12 +29,12 @@ export function apply(ctx: Context): void {
   const face = (): R2Face => ({
     hooks: model.sources,
     saveConfig: async (input) => {
-      await unwrapOutcome(cmds.configure(input));
+      await cmds.configure(input);
       return model.sources.config.getSnapshot();
     },
-    rotateVaultKey: async () => (await unwrapOutcome(cmds.rotateVaultKey())).vaultKeyHex,
+    rotateVaultKey: async () => (await cmds.rotateVaultKey()).vaultKeyHex,
     pushToR2: async (draftId?: string) => {
-      const res = await unwrapOutcome(cmds.push(draftId ? { draftId } : {}));
+      const res = await cmds.push(draftId ? { draftId } : {});
       return { feedUrl: res.feedUrl, encryptedTracks: res.encryptedTracks };
     },
     copy,

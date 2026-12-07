@@ -1,8 +1,12 @@
 import {
-  type ActionErrorCode,
+  type ActionError,
   type ActionOutcome,
   actionErrorOf,
+  type CommandConfirm,
+  type CommandEffect,
+  type CommandEnv,
   defineCommands,
+  type NextStepResolver,
   recordCodeMap,
   resolveRecordSlug,
   type Schema,
@@ -18,7 +22,6 @@ import type {
   DraftFields,
   Edit,
   EpisodeDraft,
-  ExportFormat,
   ExportResult,
   PodcastRoomBookingInput,
   PodcastShow,
@@ -30,69 +33,6 @@ import type {
 } from "./model.ts";
 import { pauseRuleOk } from "./pauses.ts";
 import { exportTranscriptSrt, exportTranscriptTxt, exportTranscriptVtt } from "./transcript.ts";
-
-interface PodcastDraftSummary {
-  readonly id: string;
-  readonly code: string;
-  readonly title: string;
-  readonly about: string;
-  readonly episodeNumber: number;
-  readonly binned: boolean;
-  readonly durationMs: number;
-  readonly assetCount: number;
-  readonly chapterCount: number;
-  readonly hasTranscript: boolean;
-  readonly updatedAt: number;
-}
-
-interface PodcastShowSummary {
-  readonly title: string;
-  readonly about: string;
-  readonly author: string;
-  readonly email: string;
-  readonly lang: string;
-  readonly category: string;
-  readonly explicit: boolean;
-  readonly guid: string;
-  readonly feedUrl: string;
-}
-
-interface PodcastListOutput {
-  readonly show?: PodcastShowSummary;
-  readonly sttAvailable: boolean;
-  readonly drafts: readonly PodcastDraftSummary[];
-  readonly episodeCount: number;
-}
-
-interface PodcastDraftDetail {
-  readonly id: string;
-  readonly code: string;
-  readonly title: string;
-  readonly about: string;
-  readonly episodeNumber: number;
-  readonly binned: boolean;
-  readonly durationMs: number;
-  readonly assets: readonly {
-    readonly id: string;
-    readonly name: string;
-    readonly kind: "voice" | "music";
-    readonly speaker: string;
-    readonly cid: string;
-    readonly mime: string;
-    readonly durationMs: number;
-    readonly muted: boolean;
-  }[];
-  readonly chapters: readonly {
-    readonly id: string;
-    readonly session: string;
-    readonly atMs: number;
-    readonly title: string;
-  }[];
-  readonly exportFormat: ExportFormat;
-  readonly exportLufs: number;
-  readonly transcriptCount: number;
-  readonly updatedAt: number;
-}
 
 interface PodcastCommandOps {
   readStudio(): Promise<PodcastSnapshot>;
@@ -196,29 +136,12 @@ const SCREENING_VALIDATION_ERRORS = new Set([
   "Input exceeds the character limit.",
 ]);
 
-function fail(
-  err: unknown,
-  nextStep: string,
-  overrides?: { readonly code?: ActionErrorCode; readonly field?: string },
-): ActionOutcome<never> {
-  const base = actionErrorOf(err);
-  return {
-    ok: false,
-    error: {
-      ...base,
-      ...(overrides?.code !== undefined ? { code: overrides.code } : {}),
-      ...(overrides?.field !== undefined ? { field: overrides.field } : {}),
-      nextStep: base.nextStep ?? nextStep,
-    },
-  };
-}
-
-function notFoundDraft(): ActionOutcome<never> {
+function notFoundDraft(field = "id"): ErrOutcome {
   return {
     ok: false,
     error: {
       code: "not_found",
-      field: "id",
+      field,
       retryable: false,
       messageKey: "Couldn’t find this episode.",
       nextStep: "Run podcast.list to inspect episode codes and IDs.",
@@ -232,15 +155,13 @@ function allDraftsOf(snap: PodcastSnapshot): readonly EpisodeDraft[] {
 
 function resolveDraft(target: string, all: readonly EpisodeDraft[], codes: ReadonlyMap<string, string>): EpisodeDraft | undefined {
   const trimmed = target.trim();
-  if (!trimmed) return undefined;
-  return resolveRecordSlug(trimmed, all, (d) => d.id, undefined, codes);
+  return trimmed ? resolveRecordSlug(trimmed, all, (d) => d.id, undefined, codes) : undefined;
 }
 
-function summarizeDraft(draft: EpisodeDraft, codes: ReadonlyMap<string, string>): PodcastDraftSummary {
-  const code = codes.get(draft.id) ?? shortCodeOfId(draft.id, codes);
+function summarizeDraft(draft: EpisodeDraft, codes: ReadonlyMap<string, string>) {
   return {
     id: draft.id,
-    code,
+    code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes),
     title: draft.title,
     about: draft.about,
     episodeNumber: draft.episodeNumber,
@@ -253,7 +174,7 @@ function summarizeDraft(draft: EpisodeDraft, codes: ReadonlyMap<string, string>)
   };
 }
 
-function summarizeShow(show: PodcastShow): PodcastShowSummary {
+function summarizeShow(show: PodcastShow) {
   return {
     title: show.title,
     about: show.about,
@@ -361,157 +282,69 @@ function parseEditArgs(args: {
   }
 }
 
-interface PodcastCommandArgs {
-  readonly list: { readonly includeBinned?: boolean; readonly limit?: number };
-  readonly show: { readonly id: string };
-  readonly create: { readonly title?: string; readonly about?: string; readonly episodeNumber?: number };
-  readonly update: {
-    readonly id: string;
-    readonly title?: string;
-    readonly about?: string;
-    readonly episodeNumber?: number;
-    readonly clearCover?: boolean;
-    readonly cover?: StoredAsset;
-    readonly exportFormat?: ExportFormat;
-    readonly exportStereo?: boolean;
-    readonly exportLufs?: number;
-    readonly exportChapters?: boolean;
-    readonly exportTags?: boolean;
-    readonly denoise?: "off" | "light" | "standard";
-    readonly pauseMinMs?: number;
-    readonly pauseKeepMs?: number;
-  };
-  readonly edit: {
-    readonly id: string;
-    readonly op: string;
-    readonly fromMs?: number;
-    readonly toMs?: number;
-    readonly atMs?: number;
-    readonly clip?: string;
-    readonly to?: number;
-    readonly asset?: string;
-    readonly mute?: string;
-    readonly muted?: boolean;
-    readonly chapter?: string;
-    readonly title?: string;
-    readonly music?: string;
-    readonly fadeInMs?: number;
-    readonly fadeOutMs?: number;
-    readonly speaker?: string;
-    readonly segId?: string;
-    readonly text?: string;
-    readonly segIds?: readonly string[];
-    readonly speakerId?: string;
-    readonly name?: string;
-    readonly keys?: readonly string[];
-    readonly spans?: readonly { readonly session: string; readonly fromMs: number; readonly toMs: number }[];
-  };
-  readonly undo: { readonly id: string };
-  readonly redo: { readonly id: string };
-  readonly bin: { readonly id: string; readonly restore?: boolean };
-  readonly remove: { readonly id: string };
-  readonly importAudio: {
-    readonly id: string;
-    readonly sounds: readonly {
-      readonly name: string;
-      readonly source: "mic" | "file" | "tape";
-      readonly bytes: Uint8Array;
-      readonly mime: string;
-      readonly durationMs: number;
-      readonly peaks?: readonly number[];
-      readonly offsetMs?: number;
-      readonly cues?: readonly { readonly atMs: number; readonly label: string }[];
-    }[];
-    readonly as?: AddAs;
-  };
-  readonly importTape: { readonly id: string; readonly takeKey: string };
-  readonly createEventDraft: { readonly event: string };
-  readonly storeAsset: { readonly bytes: Uint8Array; readonly mime: string; readonly path: string };
-  readonly recordExport: {
-    readonly id: string;
-    readonly at?: number;
-    readonly format: ExportFormat;
-    readonly size: number;
-    readonly durationMs: number;
-    readonly lufsTenths: number;
-    readonly peakTenths: number;
-    readonly chapters: number;
-    readonly from: number;
-    readonly bytes: Uint8Array;
-    readonly mime: string;
-  };
-  readonly saveShow: {
-    readonly title: string;
-    readonly about?: string;
-    readonly author?: string;
-    readonly email?: string;
-    readonly lang?: string;
-    readonly category?: string;
-    readonly explicit?: boolean;
-    readonly appleVerify?: string;
-    readonly feedUrl?: string;
-    readonly cover?: StoredAsset;
-  };
-  readonly saveSoundKit: {
-    readonly intro?: SoundKit["intro"];
-    readonly outro?: SoundKit["outro"];
-  };
-  readonly pickArchiveCover: { readonly cid: string; readonly mime: string };
-  readonly loadTapeQuotes: { readonly itemId: string };
-  readonly startTranscript: {
-    readonly id: string;
-    readonly chunks: readonly { readonly session: string; readonly startMs: number; readonly bytes: Uint8Array; readonly mime: string }[];
-    readonly lang?: string;
-  };
-  readonly resumeTranscript: { readonly id: string };
-  readonly cancelTranscript: { readonly id: string };
-  readonly bookRoom: {
-    readonly spaceId: string;
-    readonly start: number;
-    readonly end: number;
-    readonly title: string;
-    readonly answers?: Readonly<Record<string, unknown>>;
-  };
-  readonly cancelRoomBooking: { readonly holdId: string };
-  readonly exportSrt: { readonly id: string; readonly speakerPrefix?: string };
-  readonly exportVtt: { readonly id: string; readonly speakerPrefix?: string };
-  readonly exportTxt: { readonly id: string; readonly speakerPrefix?: string };
-  readonly exportFeed: { readonly baseUrl?: string; readonly draftId?: string };
+type ErrOutcome = Readonly<{ readonly ok: false; readonly error: ActionError }>;
+
+function cmd<A = Record<never, never>, R = never>(spec: {
+  readonly doc: string;
+  readonly effect: CommandEffect;
+  readonly args?: Schema<A>;
+  readonly ret?: Schema<unknown>;
+  readonly errs?: Readonly<Record<string, string>>;
+  readonly confirm?: CommandConfirm<NoInfer<A>>;
+  readonly nextStep?: NextStepResolver;
+  readonly run: (args: NoInfer<A>, env?: CommandEnv) => Promise<ActionOutcome<R>>;
+}) {
+  return spec;
 }
 
-interface PodcastCommandRet {
-  readonly list: PodcastListOutput;
-  readonly show: PodcastDraftDetail;
-  readonly create: { readonly id: string; readonly code: string; readonly title: string; readonly episodeNumber: number };
-  readonly update: { readonly id: string; readonly code: string; readonly updated: boolean };
-  readonly edit: { readonly id: string; readonly code: string; readonly op: string };
-  readonly undo: { readonly id: string; readonly code: string };
-  readonly redo: { readonly id: string; readonly code: string };
-  readonly bin: { readonly id: string; readonly code: string; readonly binned: boolean };
-  readonly remove: { readonly id: string; readonly code: string; readonly removed: boolean };
-  readonly importAudio: { readonly id: string; readonly code: string; readonly added: number };
-  readonly importTape: { readonly id: string; readonly code: string; readonly takeKey: string };
-  readonly createEventDraft: { readonly id: string; readonly code: string; readonly event: string };
-  readonly storeAsset: StoredAsset;
-  readonly recordExport: { readonly id: string; readonly code: string; readonly format: ExportFormat };
-  readonly saveShow: { readonly saved: boolean; readonly title: string };
-  readonly saveSoundKit: { readonly saved: boolean; readonly hasIntro: boolean; readonly hasOutro: boolean };
-  readonly pickArchiveCover: StoredAsset;
-  readonly loadTapeQuotes: { readonly itemId: string; readonly quotes: readonly TapeQuote[] };
-  readonly startTranscript: { readonly id: string; readonly code: string; readonly chunks: number };
-  readonly resumeTranscript: { readonly id: string; readonly code: string };
-  readonly cancelTranscript: { readonly id: string; readonly code: string };
-  readonly bookRoom: { readonly holdId: string; readonly entryId: string };
-  readonly cancelRoomBooking: { readonly holdId: string; readonly cancelled: boolean };
-  readonly exportSrt: { readonly id: string; readonly code: string; readonly format: "srt"; readonly content: string };
-  readonly exportVtt: { readonly id: string; readonly code: string; readonly format: "vtt"; readonly content: string };
-  readonly exportTxt: { readonly id: string; readonly code: string; readonly format: "txt"; readonly content: string };
-  readonly exportFeed: { readonly feedXml: string; readonly chaptersJson?: string; readonly itemCount: number };
-}
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> }
+    ? [A] extends [never]
+      ? Record<never, never>
+      : A
+    : Record<never, never>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
 
 export function podcastCommands(ops: PodcastCommandOps) {
-  return defineCommands<PodcastCommandArgs, PodcastCommandRet>({
-    list: {
+  const withDraft = async <T>(
+    rawId: string,
+    fn: (draft: EpisodeDraft, code: string, snap: PodcastSnapshot) => Promise<ActionOutcome<T>>,
+  ): Promise<ActionOutcome<T>> => {
+    const snap = await ops.readStudio();
+    const all = allDraftsOf(snap);
+    const codes = recordCodeMap(all.map((d) => d.id));
+    const draft = resolveDraft(rawId, all, codes);
+    if (!draft) return notFoundDraft();
+    return fn(draft, codes.get(draft.id) ?? shortCodeOfId(draft.id, codes), snap);
+  };
+
+  const transcriptExport = <F extends "srt" | "vtt" | "txt">(
+    format: F,
+    render: (draft: EpisodeDraft, speaker: (sp: string) => string) => string,
+  ) => ({
+    args: s.object({
+      id: s.doc(s.text(128), "Episode draft short code or ID"),
+      speakerPrefix: s.optional(s.doc(s.string(40), "Fallback label prefix for unnamed speakers")),
+    }),
+    ret: s.object({
+      id: s.string(),
+      code: s.string(),
+      format: s.oneOf(format),
+      content: s.string(),
+    }),
+    errs: { not_found: "Couldn’t find this episode." } as const,
+    run: ({ id, speakerPrefix }: { readonly id: string; readonly speakerPrefix?: string }) =>
+      withDraft(id, async (draft, code) => {
+        const prefix = speakerPrefix ?? "Speaker ";
+        return { ok: true, data: { id: draft.id, code, format, content: render(draft, (sp) => `${prefix}${sp}`) } };
+      }),
+  });
+
+  const defs = {
+    list: cmd({
       doc: "List local podcast episode drafts and show metadata.",
       effect: "read",
       args: s.object({
@@ -524,35 +357,28 @@ export function podcastCommands(ops: PodcastCommandOps) {
         drafts: s.array(draftSummarySchema),
         episodeCount: s.int(),
       }),
+      nextStep: "Check local device storage and retry podcast.list.",
       async run(args) {
-        try {
-          const snap = await ops.readStudio();
-          const all = allDraftsOf(snap);
-          const codes = recordCodeMap(all.map((d) => d.id));
-          let list = args.includeBinned ? all : snap.drafts;
-          if (args.limit !== undefined) {
-            list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
-          }
-          return {
-            ok: true,
-            data: {
-              ...(snap.show ? { show: summarizeShow(snap.show) } : {}),
-              sttAvailable: snap.sttAvailable,
-              drafts: list.map((d) => summarizeDraft(d, codes)),
-              episodeCount: snap.episodes.length,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry podcast.list.");
-        }
+        const snap = await ops.readStudio();
+        const all = allDraftsOf(snap);
+        const codes = recordCodeMap(all.map((d) => d.id));
+        let list = args.includeBinned ? all : snap.drafts;
+        if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
+        return {
+          ok: true,
+          data: {
+            ...(snap.show ? { show: summarizeShow(snap.show) } : {}),
+            sttAvailable: snap.sttAvailable,
+            drafts: list.map((d) => summarizeDraft(d, codes)),
+            episodeCount: snap.episodes.length,
+          },
+        };
       },
-    },
-    show: {
+    }),
+    show: cmd({
       doc: "Inspect one podcast episode draft by short code or ID.",
       effect: "read",
-      args: s.object({
-        id: s.doc(s.text(128), "Episode draft short code or ID"),
-      }),
+      args: s.object({ id: s.doc(s.text(128), "Episode draft short code or ID") }),
       ret: s.object({
         id: s.string(),
         code: s.string(),
@@ -586,55 +412,38 @@ export function podcastCommands(ops: PodcastCommandOps) {
         transcriptCount: s.int(),
         updatedAt: s.int(),
       }),
-      errs: {
-        not_found: "Couldn’t find this episode.",
-      },
-      async run({ id }) {
-        try {
-          const snap = await ops.readStudio();
-          const all = allDraftsOf(snap);
-          const codes = recordCodeMap(all.map((d) => d.id));
-          const draft = resolveDraft(id, all, codes);
-          if (!draft) return notFoundDraft();
-          const code = codes.get(draft.id) ?? shortCodeOfId(draft.id, codes);
-          return {
-            ok: true,
-            data: {
-              id: draft.id,
-              code,
-              title: draft.title,
-              about: draft.about,
-              episodeNumber: draft.episodeNumber,
-              binned: draft.binnedAt !== undefined,
-              durationMs: episodeLength(draft.clips),
-              assets: draft.assets.map((a) => ({
-                id: a.id,
-                name: a.name,
-                kind: a.kind,
-                speaker: a.speaker,
-                cid: a.cid,
-                mime: a.mime,
-                durationMs: a.durationMs,
-                muted: a.muted,
-              })),
-              chapters: draft.chapters.map((c) => ({
-                id: c.id,
-                session: c.session,
-                atMs: c.atMs,
-                title: c.title,
-              })),
-              exportFormat: draft.export.format,
-              exportLufs: draft.export.lufs,
-              transcriptCount: draft.transcript?.segs.length ?? 0,
-              updatedAt: draft.updatedAt,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Run podcast.list to inspect draft IDs, then retry podcast.show.");
-        }
-      },
-    },
-    create: {
+      errs: { not_found: "Couldn’t find this episode." },
+      nextStep: "Run podcast.list to inspect draft IDs, then retry podcast.show.",
+      run: ({ id }) =>
+        withDraft(id, async (draft, code) => ({
+          ok: true,
+          data: {
+            id: draft.id,
+            code,
+            title: draft.title,
+            about: draft.about,
+            episodeNumber: draft.episodeNumber,
+            binned: draft.binnedAt !== undefined,
+            durationMs: episodeLength(draft.clips),
+            assets: draft.assets.map((a) => ({
+              id: a.id,
+              name: a.name,
+              kind: a.kind,
+              speaker: a.speaker,
+              cid: a.cid,
+              mime: a.mime,
+              durationMs: a.durationMs,
+              muted: a.muted,
+            })),
+            chapters: draft.chapters.map((c) => ({ id: c.id, session: c.session, atMs: c.atMs, title: c.title })),
+            exportFormat: draft.export.format,
+            exportLufs: draft.export.lufs,
+            transcriptCount: draft.transcript?.segs.length ?? 0,
+            updatedAt: draft.updatedAt,
+          },
+        })),
+    }),
+    create: cmd({
       doc: "Create a new local podcast episode draft.",
       effect: "write",
       args: s.object({
@@ -648,9 +457,8 @@ export function podcastCommands(ops: PodcastCommandOps) {
         title: s.string(),
         episodeNumber: s.int(),
       }),
-      errs: {
-        invalid: "Episode number must be zero or positive.",
-      },
+      errs: { invalid: "Episode number must be zero or positive." },
+      nextStep: "Check local device storage and retry podcast.create.",
       async run(args) {
         if (args.episodeNumber !== undefined && args.episodeNumber < 0) {
           return {
@@ -664,36 +472,29 @@ export function podcastCommands(ops: PodcastCommandOps) {
             },
           };
         }
-        try {
-          await ops.readStudio();
-          const id = await ops.createDraft();
-          const fields: DraftFields = {
-            ...(args.title !== undefined ? { title: args.title } : {}),
-            ...(args.about !== undefined ? { about: args.about } : {}),
-            ...(args.episodeNumber !== undefined ? { episodeNumber: args.episodeNumber } : {}),
-          };
-          if (Object.keys(fields).length > 0) {
-            await ops.setFields(id, fields);
-          }
-          const snap = await ops.readStudio();
-          const all = allDraftsOf(snap);
-          const codes = recordCodeMap(all.map((d) => d.id));
-          const created = all.find((d) => d.id === id);
-          return {
-            ok: true,
-            data: {
-              id,
-              code: codes.get(id) ?? shortCodeOfId(id, codes),
-              title: created?.title ?? args.title ?? "",
-              episodeNumber: created?.episodeNumber ?? args.episodeNumber ?? 0,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry podcast.create.");
-        }
+        await ops.readStudio();
+        const id = await ops.createDraft();
+        const fields: DraftFields = {
+          ...(args.title !== undefined ? { title: args.title } : {}),
+          ...(args.about !== undefined ? { about: args.about } : {}),
+          ...(args.episodeNumber !== undefined ? { episodeNumber: args.episodeNumber } : {}),
+        };
+        if (Object.keys(fields).length > 0) await ops.setFields(id, fields);
+        const all = allDraftsOf(await ops.readStudio());
+        const codes = recordCodeMap(all.map((d) => d.id));
+        const created = all.find((d) => d.id === id);
+        return {
+          ok: true,
+          data: {
+            id,
+            code: codes.get(id) ?? shortCodeOfId(id, codes),
+            title: created?.title ?? args.title ?? "",
+            episodeNumber: created?.episodeNumber ?? args.episodeNumber ?? 0,
+          },
+        };
       },
-    },
-    update: {
+    }),
+    update: cmd({
       doc: "Update metadata, export settings, denoise level, or pause rule on an episode draft.",
       effect: "write",
       args: s.object({
@@ -712,15 +513,12 @@ export function podcastCommands(ops: PodcastCommandOps) {
         pauseMinMs: s.optional(s.int()),
         pauseKeepMs: s.optional(s.int()),
       }),
-      ret: s.object({
-        id: s.string(),
-        code: s.string(),
-        updated: s.boolean(),
-      }),
+      ret: s.object({ id: s.string(), code: s.string(), updated: s.boolean() }),
       errs: {
         not_found: "Couldn’t find this episode.",
         invalid: "Choose -16, -14 or -23 LUFS for loudness.",
       },
+      nextStep: "Check episode fields and retry podcast.update.",
       async run(args) {
         if (args.episodeNumber !== undefined && args.episodeNumber < 0) {
           return {
@@ -746,13 +544,7 @@ export function podcastCommands(ops: PodcastCommandOps) {
             },
           };
         }
-        try {
-          const snap = await ops.readStudio();
-          const all = allDraftsOf(snap);
-          const codes = recordCodeMap(all.map((d) => d.id));
-          const draft = resolveDraft(args.id, all, codes);
-          if (!draft) return notFoundDraft();
-
+        return withDraft(args.id, async (draft, code) => {
           const hasExport =
             args.exportFormat !== undefined ||
             args.exportStereo !== undefined ||
@@ -770,10 +562,7 @@ export function podcastCommands(ops: PodcastCommandOps) {
             : undefined;
           const hasPause = args.pauseMinMs !== undefined || args.pauseKeepMs !== undefined;
           const nextPause = hasPause
-            ? {
-                minMs: args.pauseMinMs ?? draft.pauseRule?.minMs ?? 1200,
-                keepMs: args.pauseKeepMs ?? draft.pauseRule?.keepMs ?? 450,
-              }
+            ? { minMs: args.pauseMinMs ?? draft.pauseRule?.minMs ?? 1200, keepMs: args.pauseKeepMs ?? draft.pauseRule?.keepMs ?? 450 }
             : undefined;
           if (nextPause && !pauseRuleOk(nextPause)) {
             return {
@@ -787,8 +576,7 @@ export function podcastCommands(ops: PodcastCommandOps) {
               },
             };
           }
-
-          const fields: DraftFields = {
+          await ops.setFields(draft.id, {
             ...(args.title !== undefined ? { title: args.title } : {}),
             ...(args.about !== undefined ? { about: args.about } : {}),
             ...(args.episodeNumber !== undefined ? { episodeNumber: args.episodeNumber } : {}),
@@ -796,22 +584,12 @@ export function podcastCommands(ops: PodcastCommandOps) {
             ...(nextExport ? { export: nextExport } : {}),
             ...(args.denoise !== undefined ? { sound: { denoise: args.denoise } } : {}),
             ...(nextPause ? { pauseRule: nextPause } : {}),
-          };
-          await ops.setFields(draft.id, fields);
-          return {
-            ok: true,
-            data: {
-              id: draft.id,
-              code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes),
-              updated: true,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check episode fields and retry podcast.update.");
-        }
+          });
+          return { ok: true, data: { id: draft.id, code, updated: true } };
+        });
       },
-    },
-    edit: {
+    }),
+    edit: cmd({
       doc: "Apply a non-destructive timeline, chapter, music, or transcript edit to an episode draft.",
       effect: "write",
       args: s.object({
@@ -865,15 +643,12 @@ export function podcastCommands(ops: PodcastCommandOps) {
         keys: s.optional(s.array(s.string(80), 4000)),
         spans: s.optional(s.array(s.object({ session: s.string(64), fromMs: s.number(), toMs: s.number() }), 4000)),
       }),
-      ret: s.object({
-        id: s.string(),
-        code: s.string(),
-        op: s.string(),
-      }),
+      ret: s.object({ id: s.string(), code: s.string(), op: s.string() }),
       errs: {
         not_found: "Couldn’t find this episode.",
         invalid: "Missing required parameters for the requested edit operation.",
       },
+      nextStep: "Inspect episode state via podcast.show and retry podcast.edit.",
       async run(args) {
         const parsed = parseEditArgs(args);
         if (typeof parsed === "string") {
@@ -888,67 +663,39 @@ export function podcastCommands(ops: PodcastCommandOps) {
             },
           };
         }
-        try {
-          const snap = await ops.readStudio();
-          const all = allDraftsOf(snap);
-          const codes = recordCodeMap(all.map((d) => d.id));
-          const draft = resolveDraft(args.id, all, codes);
-          if (!draft) return notFoundDraft();
+        return withDraft(args.id, async (draft, code) => {
           await ops.edit(draft.id, parsed);
-          return {
-            ok: true,
-            data: {
-              id: draft.id,
-              code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes),
-              op: parsed.op,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Inspect episode state via podcast.show and retry podcast.edit.");
-        }
+          return { ok: true, data: { id: draft.id, code, op: parsed.op as string } };
+        });
       },
-    },
-    undo: {
+    }),
+    undo: cmd({
       doc: "Undo the most recent timeline or transcript edit on an episode draft.",
       effect: "write",
       args: s.object({ id: s.doc(s.text(128), "Episode draft short code or ID") }),
       ret: s.object({ id: s.string(), code: s.string() }),
       errs: { not_found: "Couldn’t find this episode." },
-      async run({ id }) {
-        try {
-          const snap = await ops.readStudio();
-          const all = allDraftsOf(snap);
-          const codes = recordCodeMap(all.map((d) => d.id));
-          const draft = resolveDraft(id, all, codes);
-          if (!draft) return notFoundDraft();
+      nextStep: "Run podcast.list to inspect draft IDs, then retry podcast.undo.",
+      run: ({ id }) =>
+        withDraft(id, async (draft, code) => {
           await ops.undo(draft.id);
-          return { ok: true, data: { id: draft.id, code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes) } };
-        } catch (err) {
-          return fail(err, "Run podcast.list to inspect draft IDs, then retry podcast.undo.");
-        }
-      },
-    },
-    redo: {
+          return { ok: true, data: { id: draft.id, code } };
+        }),
+    }),
+    redo: cmd({
       doc: "Redo the most recently undone edit on an episode draft.",
       effect: "write",
       args: s.object({ id: s.doc(s.text(128), "Episode draft short code or ID") }),
       ret: s.object({ id: s.string(), code: s.string() }),
       errs: { not_found: "Couldn’t find this episode." },
-      async run({ id }) {
-        try {
-          const snap = await ops.readStudio();
-          const all = allDraftsOf(snap);
-          const codes = recordCodeMap(all.map((d) => d.id));
-          const draft = resolveDraft(id, all, codes);
-          if (!draft) return notFoundDraft();
+      nextStep: "Run podcast.list to inspect draft IDs, then retry podcast.redo.",
+      run: ({ id }) =>
+        withDraft(id, async (draft, code) => {
           await ops.redo(draft.id);
-          return { ok: true, data: { id: draft.id, code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes) } };
-        } catch (err) {
-          return fail(err, "Run podcast.list to inspect draft IDs, then retry podcast.redo.");
-        }
-      },
-    },
-    bin: {
+          return { ok: true, data: { id: draft.id, code } };
+        }),
+    }),
+    bin: cmd({
       doc: "Move an episode draft to the bin or restore it from the bin.",
       effect: "write",
       args: s.object({
@@ -957,47 +704,29 @@ export function podcastCommands(ops: PodcastCommandOps) {
       }),
       ret: s.object({ id: s.string(), code: s.string(), binned: s.boolean() }),
       errs: { not_found: "Couldn’t find this episode." },
-      async run({ id, restore }) {
-        try {
-          const snap = await ops.readStudio();
-          const all = allDraftsOf(snap);
-          const codes = recordCodeMap(all.map((d) => d.id));
-          const draft = resolveDraft(id, all, codes);
-          if (!draft) return notFoundDraft();
+      nextStep: "Run podcast.list --include-binned to verify the episode ID.",
+      run: ({ id, restore }) =>
+        withDraft(id, async (draft, code) => {
           if (restore) await ops.unbin(draft.id);
           else await ops.bin(draft.id);
-          return {
-            ok: true,
-            data: { id: draft.id, code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes), binned: !restore },
-          };
-        } catch (err) {
-          return fail(err, "Run podcast.list --include-binned to verify the episode ID.");
-        }
-      },
-    },
-    remove: {
+          return { ok: true, data: { id: draft.id, code, binned: !restore } };
+        }),
+    }),
+    remove: cmd({
       doc: "Permanently delete a local podcast episode draft.",
       effect: "write",
       confirm: true,
       args: s.object({ id: s.doc(s.text(128), "Episode draft short code or ID") }),
       ret: s.object({ id: s.string(), code: s.string(), removed: s.boolean() }),
       errs: { not_found: "Couldn’t find this episode." },
-      async run({ id }) {
-        try {
-          const snap = await ops.readStudio();
-          const all = allDraftsOf(snap);
-          const codes = recordCodeMap(all.map((d) => d.id));
-          const draft = resolveDraft(id, all, codes);
-          if (!draft) return notFoundDraft();
-          const code = codes.get(draft.id) ?? shortCodeOfId(draft.id, codes);
+      nextStep: "Run podcast.list --include-binned to verify the episode ID.",
+      run: ({ id }) =>
+        withDraft(id, async (draft, code) => {
           await ops.deleteDraft(draft.id);
           return { ok: true, data: { id: draft.id, code, removed: true } };
-        } catch (err) {
-          return fail(err, "Run podcast.list --include-binned to verify the episode ID.");
-        }
-      },
-    },
-    importAudio: {
+        }),
+    }),
+    importAudio: cmd({
       doc: "Import one or more audio tracks (raw bytes) into an episode draft.",
       effect: "write",
       args: s.object({
@@ -1010,6 +739,7 @@ export function podcastCommands(ops: PodcastCommandOps) {
         not_found: "Couldn’t find this episode.",
         invalid: "At least one audio track is required.",
       },
+      nextStep: "Verify audio bytes and MIME type (audio/*), then retry podcast.importAudio.",
       async run(args) {
         if (args.sounds.length === 0) {
           return {
@@ -1023,12 +753,7 @@ export function podcastCommands(ops: PodcastCommandOps) {
             },
           };
         }
-        try {
-          const snap = await ops.readStudio();
-          const all = allDraftsOf(snap);
-          const codes = recordCodeMap(all.map((d) => d.id));
-          const draft = resolveDraft(args.id, all, codes);
-          if (!draft) return notFoundDraft();
+        return withDraft(args.id, async (draft, code) => {
           const normalized: AddedSound[] = args.sounds.map((item) => ({
             name: item.name,
             source: item.source,
@@ -1040,16 +765,11 @@ export function podcastCommands(ops: PodcastCommandOps) {
             cues: item.cues ?? [],
           }));
           await ops.addSounds(draft.id, normalized, args.as ?? "pieces");
-          return {
-            ok: true,
-            data: { id: draft.id, code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes), added: normalized.length },
-          };
-        } catch (err) {
-          return fail(err, "Verify audio bytes and MIME type (audio/*), then retry podcast.importAudio.");
-        }
+          return { ok: true, data: { id: draft.id, code, added: normalized.length } };
+        });
       },
-    },
-    importTape: {
+    }),
+    importTape: cmd({
       doc: "Import an existing city tape recording into an episode draft.",
       effect: "write",
       args: s.object({
@@ -1057,18 +777,11 @@ export function podcastCommands(ops: PodcastCommandOps) {
         takeKey: s.doc(s.text(200), "Tape recording key"),
       }),
       ret: s.object({ id: s.string(), code: s.string(), takeKey: s.string() }),
-      errs: {
-        not_found: "Couldn’t find this recording.",
-      },
-      async run({ id, takeKey }) {
-        try {
-          const snap = await ops.readStudio();
-          const all = allDraftsOf(snap);
-          const codes = recordCodeMap(all.map((d) => d.id));
-          const draft = resolveDraft(id, all, codes);
-          if (!draft) return notFoundDraft();
-          const take = snap.tapeTakes.find((t) => t.key === takeKey);
-          if (!take) {
+      errs: { not_found: "Couldn’t find this recording." },
+      nextStep: "Verify the draft and recording key, then retry podcast.importTape.",
+      run: ({ id, takeKey }) =>
+        withDraft(id, async (draft, code, snap) => {
+          if (!snap.tapeTakes.some((t) => t.key === takeKey)) {
             return {
               ok: false,
               error: {
@@ -1081,35 +794,28 @@ export function podcastCommands(ops: PodcastCommandOps) {
             };
           }
           await ops.importTapeTake(draft.id, takeKey);
-          return { ok: true, data: { id: draft.id, code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes), takeKey } };
-        } catch (err) {
-          return fail(err, "Verify the draft and recording key, then retry podcast.importTape.");
-        }
-      },
-    },
-    createEventDraft: {
+          return { ok: true, data: { id: draft.id, code, takeKey } };
+        }),
+    }),
+    createEventDraft: cmd({
       doc: "Create or open the episode draft populated from an event's readable recordings.",
       effect: "write",
-      args: s.object({
-        event: s.doc(s.text(256), "Event record ref"),
-      }),
+      args: s.object({ event: s.doc(s.text(256), "Event record ref") }),
       ret: s.object({ id: s.string(), code: s.string(), event: s.string() }),
-      errs: {
-        not_found: "This event has no recordings you can use.",
-      },
+      errs: { not_found: "This event has no recordings you can use." },
+      nextStep: "Ensure the event has at least one readable recording before retrying.",
       async run({ event }) {
         try {
           const id = await ops.createEventDraft(event);
-          const snap = await ops.readStudio();
-          const all = allDraftsOf(snap);
+          const all = allDraftsOf(await ops.readStudio());
           const codes = recordCodeMap(all.map((d) => d.id));
           return { ok: true, data: { id, code: codes.get(id) ?? shortCodeOfId(id, codes), event } };
         } catch (err) {
-          return fail(err, "Ensure the event has at least one readable recording before retrying.", { code: "not_found", field: "event" });
+          return { ok: false, error: { ...actionErrorOf(err), code: "not_found", field: "event" } };
         }
       },
-    },
-    storeAsset: {
+    }),
+    storeAsset: cmd({
       doc: "Store cover art or audio asset bytes in the local device blob store.",
       effect: "write",
       args: s.object({
@@ -1118,16 +824,12 @@ export function podcastCommands(ops: PodcastCommandOps) {
         path: s.doc(s.text(300), "Logical asset path"),
       }),
       ret: storedAssetSchema,
+      nextStep: "Ensure MIME type is image/* or audio/* and retry podcast.storeAsset.",
       async run({ bytes, mime, path }) {
-        try {
-          const stored = await ops.storeAsset(bytes, mime, path);
-          return { ok: true, data: stored };
-        } catch (err) {
-          return fail(err, "Ensure MIME type is image/* or audio/* and retry podcast.storeAsset.");
-        }
+        return { ok: true, data: await ops.storeAsset(bytes, mime, path) };
       },
-    },
-    recordExport: {
+    }),
+    recordExport: cmd({
       doc: "Store mastered export audio bytes and metadata on an episode draft.",
       effect: "write",
       args: s.object({
@@ -1145,13 +847,9 @@ export function podcastCommands(ops: PodcastCommandOps) {
       }),
       ret: s.object({ id: s.string(), code: s.string(), format: s.oneOf("mp3", "m4a", "wav") }),
       errs: { not_found: "Couldn’t find this episode." },
-      async run(args) {
-        try {
-          const snap = await ops.readStudio();
-          const all = allDraftsOf(snap);
-          const codes = recordCodeMap(all.map((d) => d.id));
-          const draft = resolveDraft(args.id, all, codes);
-          if (!draft) return notFoundDraft();
+      nextStep: "Check local device storage and retry podcast.recordExport.",
+      run: (args) =>
+        withDraft(args.id, async (draft, code, snap) => {
           await ops.recordExport(
             draft.id,
             {
@@ -1167,13 +865,10 @@ export function podcastCommands(ops: PodcastCommandOps) {
             args.bytes,
             args.mime,
           );
-          return { ok: true, data: { id: draft.id, code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes), format: args.format } };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry podcast.recordExport.");
-        }
-      },
-    },
-    saveShow: {
+          return { ok: true, data: { id: draft.id, code, format: args.format } };
+        }),
+    }),
+    saveShow: cmd({
       doc: "Create or update this resident's podcast show metadata record.",
       effect: "write",
       args: s.object({
@@ -1190,6 +885,7 @@ export function podcastCommands(ops: PodcastCommandOps) {
       }),
       ret: s.object({ saved: s.boolean(), title: s.string() }),
       errs: { invalid: "Enter a show title." },
+      nextStep: "Verify identity and show metadata, then retry podcast.saveShow.",
       async run(args) {
         const title = args.title.trim();
         if (!title) {
@@ -1204,27 +900,23 @@ export function podcastCommands(ops: PodcastCommandOps) {
             },
           };
         }
-        try {
-          await ops.readStudio();
-          await ops.saveShow({
-            title,
-            about: args.about ?? "",
-            author: args.author ?? "",
-            email: args.email ?? "",
-            lang: args.lang ?? "zh-CN",
-            category: args.category ?? "Technology",
-            explicit: args.explicit ?? false,
-            appleVerify: args.appleVerify ?? "",
-            feedUrl: args.feedUrl ?? "",
-            ...(args.cover ? { cover: args.cover } : {}),
-          });
-          return { ok: true, data: { saved: true, title } };
-        } catch (err) {
-          return fail(err, "Verify identity and show metadata, then retry podcast.saveShow.");
-        }
+        await ops.readStudio();
+        await ops.saveShow({
+          title,
+          about: args.about ?? "",
+          author: args.author ?? "",
+          email: args.email ?? "",
+          lang: args.lang ?? "zh-CN",
+          category: args.category ?? "Technology",
+          explicit: args.explicit ?? false,
+          appleVerify: args.appleVerify ?? "",
+          feedUrl: args.feedUrl ?? "",
+          ...(args.cover ? { cover: args.cover } : {}),
+        });
+        return { ok: true, data: { saved: true, title } };
       },
-    },
-    saveSoundKit: {
+    }),
+    saveSoundKit: cmd({
       doc: "Save intro and outro music slots for the local sound kit.",
       effect: "write",
       args: s.object({
@@ -1232,26 +924,24 @@ export function podcastCommands(ops: PodcastCommandOps) {
         outro: s.optional(kitSlotSchema),
       }),
       ret: s.object({ saved: s.boolean(), hasIntro: s.boolean(), hasOutro: s.boolean() }),
+      nextStep: "Check local device storage and retry podcast.saveSoundKit.",
       async run(args) {
-        try {
-          await ops.readStudio();
-          const kit: SoundKit = {
-            ...(args.intro ? { intro: args.intro } : {}),
-            ...(args.outro ? { outro: args.outro } : {}),
-          };
-          await ops.saveSoundKit(kit);
-          return { ok: true, data: { saved: true, hasIntro: Boolean(kit.intro), hasOutro: Boolean(kit.outro) } };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry podcast.saveSoundKit.");
-        }
+        await ops.readStudio();
+        const kit: SoundKit = {
+          ...(args.intro ? { intro: args.intro } : {}),
+          ...(args.outro ? { outro: args.outro } : {}),
+        };
+        await ops.saveSoundKit(kit);
+        return { ok: true, data: { saved: true, hasIntro: Boolean(kit.intro), hasOutro: Boolean(kit.outro) } };
       },
-    },
-    pickArchiveCover: {
+    }),
+    pickArchiveCover: cmd({
       doc: "Select an archive image blob as cover artwork.",
       effect: "write",
       args: s.object({ cid: s.text(200), mime: s.text(80) }),
       ret: storedAssetSchema,
       errs: { unavailable: "Archive cover picking is not available." },
+      nextStep: "Verify the archive image CID and retry podcast.pickArchiveCover.",
       async run({ cid, mime }) {
         if (!ops.pickArchiveCover) {
           return {
@@ -1264,16 +954,11 @@ export function podcastCommands(ops: PodcastCommandOps) {
             },
           };
         }
-        try {
-          await ops.readStudio();
-          const stored = await ops.pickArchiveCover(cid, mime);
-          return { ok: true, data: stored };
-        } catch (err) {
-          return fail(err, "Verify the archive image CID and retry podcast.pickArchiveCover.");
-        }
+        await ops.readStudio();
+        return { ok: true, data: await ops.pickArchiveCover(cid, mime) };
       },
-    },
-    loadTapeQuotes: {
+    }),
+    loadTapeQuotes: cmd({
       doc: "Extract timestamped transcript quotes from an archived recording item.",
       effect: "read",
       args: s.object({ itemId: s.doc(s.text(200), "Archive material item ID") }),
@@ -1290,17 +975,13 @@ export function podcastCommands(ops: PodcastCommandOps) {
           }),
         ),
       }),
+      nextStep: "Verify the archive item ID and retry podcast.loadTapeQuotes.",
       async run({ itemId }) {
-        try {
-          await ops.readStudio();
-          const quotes = ops.loadTapeQuotes ? await ops.loadTapeQuotes(itemId) : [];
-          return { ok: true, data: { itemId, quotes } };
-        } catch (err) {
-          return fail(err, "Verify the archive item ID and retry podcast.loadTapeQuotes.");
-        }
+        await ops.readStudio();
+        return { ok: true, data: { itemId, quotes: ops.loadTapeQuotes ? await ops.loadTapeQuotes(itemId) : [] } };
       },
-    },
-    startTranscript: {
+    }),
+    startTranscript: cmd({
       doc: "Submit compressed audio chunks for background speech transcription.",
       effect: "write",
       args: s.object({
@@ -1313,8 +994,10 @@ export function podcastCommands(ops: PodcastCommandOps) {
         not_found: "Couldn’t find this episode.",
         unavailable: "This city doesn’t have speech transcription.",
       },
+      nextStep: "Check speech transcription service availability and retry.",
       async run({ id, chunks, lang }) {
-        if (!ops.startTranscript) {
+        const start = ops.startTranscript;
+        if (!start) {
           return {
             ok: false,
             error: {
@@ -1325,8 +1008,7 @@ export function podcastCommands(ops: PodcastCommandOps) {
             },
           };
         }
-        try {
-          const snap = await ops.readStudio();
+        return withDraft(id, async (draft, code, snap) => {
           if (!snap.sttAvailable) {
             return {
               ok: false,
@@ -1338,18 +1020,12 @@ export function podcastCommands(ops: PodcastCommandOps) {
               },
             };
           }
-          const all = allDraftsOf(snap);
-          const codes = recordCodeMap(all.map((d) => d.id));
-          const draft = resolveDraft(id, all, codes);
-          if (!draft) return notFoundDraft();
-          await ops.startTranscript(draft.id, chunks, lang);
-          return { ok: true, data: { id: draft.id, code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes), chunks: chunks.length } };
-        } catch (err) {
-          return fail(err, "Check speech transcription service availability and retry.");
-        }
+          await start(draft.id, chunks, lang);
+          return { ok: true, data: { id: draft.id, code, chunks: chunks.length } };
+        });
       },
-    },
-    resumeTranscript: {
+    }),
+    resumeTranscript: cmd({
       doc: "Resume a pending or failed background transcription job on an episode draft.",
       effect: "write",
       args: s.object({ id: s.doc(s.text(128), "Episode draft short code or ID") }),
@@ -1358,8 +1034,10 @@ export function podcastCommands(ops: PodcastCommandOps) {
         not_found: "Couldn’t find this episode.",
         unavailable: "This city doesn’t have speech transcription.",
       },
+      nextStep: "Check speech transcription status and retry.",
       async run({ id }) {
-        if (!ops.resumeTranscript) {
+        const resume = ops.resumeTranscript;
+        if (!resume) {
           return {
             ok: false,
             error: {
@@ -1370,40 +1048,26 @@ export function podcastCommands(ops: PodcastCommandOps) {
             },
           };
         }
-        try {
-          const snap = await ops.readStudio();
-          const all = allDraftsOf(snap);
-          const codes = recordCodeMap(all.map((d) => d.id));
-          const draft = resolveDraft(id, all, codes);
-          if (!draft) return notFoundDraft();
-          await ops.resumeTranscript(draft.id);
-          return { ok: true, data: { id: draft.id, code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes) } };
-        } catch (err) {
-          return fail(err, "Check speech transcription status and retry.");
-        }
+        return withDraft(id, async (draft, code) => {
+          await resume(draft.id);
+          return { ok: true, data: { id: draft.id, code } };
+        });
       },
-    },
-    cancelTranscript: {
+    }),
+    cancelTranscript: cmd({
       doc: "Cancel an active background transcription job on an episode draft.",
       effect: "write",
       args: s.object({ id: s.doc(s.text(128), "Episode draft short code or ID") }),
       ret: s.object({ id: s.string(), code: s.string() }),
       errs: { not_found: "Couldn’t find this episode." },
-      async run({ id }) {
-        try {
-          const snap = await ops.readStudio();
-          const all = allDraftsOf(snap);
-          const codes = recordCodeMap(all.map((d) => d.id));
-          const draft = resolveDraft(id, all, codes);
-          if (!draft) return notFoundDraft();
+      nextStep: "Run podcast.list to inspect draft IDs, then retry.",
+      run: ({ id }) =>
+        withDraft(id, async (draft, code) => {
           await ops.cancelTranscript?.(draft.id);
-          return { ok: true, data: { id: draft.id, code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes) } };
-        } catch (err) {
-          return fail(err, "Run podcast.list to inspect draft IDs, then retry.");
-        }
-      },
-    },
-    bookRoom: {
+          return { ok: true, data: { id: draft.id, code } };
+        }),
+    }),
+    bookRoom: cmd({
       doc: "Book a podcast recording studio space with required screening form answers.",
       effect: "write",
       args: s.object({
@@ -1420,6 +1084,7 @@ export function podcastCommands(ops: PodcastCommandOps) {
         conflict: "Conflicts with an existing booking.",
         unavailable: "Room booking is not available.",
       },
+      nextStep: "Verify room availability and required screening answers, then retry.",
       async run(args) {
         if (!ops.bookRoom) {
           return {
@@ -1445,14 +1110,16 @@ export function podcastCommands(ops: PodcastCommandOps) {
           };
         }
         try {
-          const res = await ops.bookRoom({
-            spaceId: args.spaceId,
-            start: args.start,
-            end: args.end,
-            title: args.title,
-            answers: args.answers ?? {},
-          });
-          return { ok: true, data: res };
+          return {
+            ok: true,
+            data: await ops.bookRoom({
+              spaceId: args.spaceId,
+              start: args.start,
+              end: args.end,
+              title: args.title,
+              answers: args.answers ?? {},
+            }),
+          };
         } catch (err) {
           const msg = err instanceof Error ? err.message : "";
           if (msg === "Choose a podcast room.") {
@@ -1514,11 +1181,11 @@ export function podcastCommands(ops: PodcastCommandOps) {
               },
             };
           }
-          return fail(err, "Verify room availability and required screening answers, then retry.");
+          throw err;
         }
       },
-    },
-    cancelRoomBooking: {
+    }),
+    cancelRoomBooking: cmd({
       doc: "Cancel one of your own podcast room bookings.",
       effect: "write",
       args: s.object({ holdId: s.doc(s.text(200), "Room hold ID") }),
@@ -1527,6 +1194,7 @@ export function podcastCommands(ops: PodcastCommandOps) {
         not_found: "Reservation not found.",
         forbidden: "You can only cancel your own bookings.",
       },
+      nextStep: "Verify booking ownership and retry podcast.cancelRoomBooking.",
       async run({ holdId }) {
         if (!ops.cancelRoomBooking) {
           return {
@@ -1539,137 +1207,55 @@ export function podcastCommands(ops: PodcastCommandOps) {
             },
           };
         }
-        try {
-          const snap = await ops.readStudio();
-          const hold = snap.room?.holds.find((h) => h.id === holdId);
-          if (!hold) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "holdId",
-                retryable: false,
-                messageKey: "Reservation not found.",
-                nextStep: "Check active bookings and pass a valid --hold-id.",
-              },
-            };
-          }
-          if (!snap.me || hold.by !== snap.me || hold.eventHold) {
-            return {
-              ok: false,
-              error: {
-                code: "forbidden",
-                field: "holdId",
-                retryable: false,
-                messageKey: "You can only cancel your own bookings.",
-                nextStep: "Sign in as the booking author before cancelling.",
-              },
-            };
-          }
-          await ops.cancelRoomBooking(holdId);
-          return { ok: true, data: { holdId, cancelled: true } };
-        } catch (err) {
-          return fail(err, "Verify booking ownership and retry podcast.cancelRoomBooking.");
+        const snap = await ops.readStudio();
+        const hold = snap.room?.holds.find((h) => h.id === holdId);
+        if (!hold) {
+          return {
+            ok: false,
+            error: {
+              code: "not_found",
+              field: "holdId",
+              retryable: false,
+              messageKey: "Reservation not found.",
+              nextStep: "Check active bookings and pass a valid --hold-id.",
+            },
+          };
         }
+        if (!snap.me || hold.by !== snap.me || hold.eventHold) {
+          return {
+            ok: false,
+            error: {
+              code: "forbidden",
+              field: "holdId",
+              retryable: false,
+              messageKey: "You can only cancel your own bookings.",
+              nextStep: "Sign in as the booking author before cancelling.",
+            },
+          };
+        }
+        await ops.cancelRoomBooking(holdId);
+        return { ok: true, data: { holdId, cancelled: true } };
       },
-    },
-    exportSrt: {
+    }),
+    exportSrt: cmd({
       doc: "Export an episode draft's active transcript as SubRip (.srt) subtitles.",
       effect: "read",
-      args: s.object({
-        id: s.doc(s.text(128), "Episode draft short code or ID"),
-        speakerPrefix: s.optional(s.doc(s.string(40), "Fallback label prefix for unnamed speakers")),
-      }),
-      ret: s.object({
-        id: s.string(),
-        code: s.string(),
-        format: s.oneOf("srt"),
-        content: s.string(),
-      }),
-      errs: { not_found: "Couldn’t find this episode." },
-      async run({ id, speakerPrefix }) {
-        try {
-          const snap = await ops.readStudio();
-          const all = allDraftsOf(snap);
-          const codes = recordCodeMap(all.map((d) => d.id));
-          const draft = resolveDraft(id, all, codes);
-          if (!draft) return notFoundDraft();
-          const prefix = speakerPrefix ?? "Speaker ";
-          const content = exportTranscriptSrt(draft, (sp) => `${prefix}${sp}`);
-          return {
-            ok: true,
-            data: { id: draft.id, code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes), format: "srt", content },
-          };
-        } catch (err) {
-          return fail(err, "Run podcast.list to inspect draft IDs, then retry podcast.exportSrt.");
-        }
-      },
-    },
-    exportVtt: {
+      nextStep: "Run podcast.list to inspect draft IDs, then retry podcast.exportSrt.",
+      ...transcriptExport("srt", exportTranscriptSrt),
+    }),
+    exportVtt: cmd({
       doc: "Export an episode draft's active transcript as WebVTT (.vtt) captions.",
       effect: "read",
-      args: s.object({
-        id: s.doc(s.text(128), "Episode draft short code or ID"),
-        speakerPrefix: s.optional(s.doc(s.string(40), "Fallback label prefix for unnamed speakers")),
-      }),
-      ret: s.object({
-        id: s.string(),
-        code: s.string(),
-        format: s.oneOf("vtt"),
-        content: s.string(),
-      }),
-      errs: { not_found: "Couldn’t find this episode." },
-      async run({ id, speakerPrefix }) {
-        try {
-          const snap = await ops.readStudio();
-          const all = allDraftsOf(snap);
-          const codes = recordCodeMap(all.map((d) => d.id));
-          const draft = resolveDraft(id, all, codes);
-          if (!draft) return notFoundDraft();
-          const prefix = speakerPrefix ?? "Speaker ";
-          const content = exportTranscriptVtt(draft, (sp) => `${prefix}${sp}`);
-          return {
-            ok: true,
-            data: { id: draft.id, code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes), format: "vtt", content },
-          };
-        } catch (err) {
-          return fail(err, "Run podcast.list to inspect draft IDs, then retry podcast.exportVtt.");
-        }
-      },
-    },
-    exportTxt: {
+      nextStep: "Run podcast.list to inspect draft IDs, then retry podcast.exportVtt.",
+      ...transcriptExport("vtt", exportTranscriptVtt),
+    }),
+    exportTxt: cmd({
       doc: "Export an episode draft's active transcript as plain text.",
       effect: "read",
-      args: s.object({
-        id: s.doc(s.text(128), "Episode draft short code or ID"),
-        speakerPrefix: s.optional(s.doc(s.string(40), "Fallback label prefix for unnamed speakers")),
-      }),
-      ret: s.object({
-        id: s.string(),
-        code: s.string(),
-        format: s.oneOf("txt"),
-        content: s.string(),
-      }),
-      errs: { not_found: "Couldn’t find this episode." },
-      async run({ id, speakerPrefix }) {
-        try {
-          const snap = await ops.readStudio();
-          const all = allDraftsOf(snap);
-          const codes = recordCodeMap(all.map((d) => d.id));
-          const draft = resolveDraft(id, all, codes);
-          if (!draft) return notFoundDraft();
-          const prefix = speakerPrefix ?? "Speaker ";
-          const content = exportTranscriptTxt(draft, (sp) => `${prefix}${sp}`);
-          return {
-            ok: true,
-            data: { id: draft.id, code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes), format: "txt", content },
-          };
-        } catch (err) {
-          return fail(err, "Run podcast.list to inspect draft IDs, then retry podcast.exportTxt.");
-        }
-      },
-    },
-    exportFeed: {
+      nextStep: "Run podcast.list to inspect draft IDs, then retry podcast.exportTxt.",
+      ...transcriptExport("txt", exportTranscriptTxt),
+    }),
+    exportFeed: cmd({
       doc: "Compile the local podcast RSS 2.0 feed XML and optional episode chapters JSON.",
       effect: "read",
       args: s.object({
@@ -1682,49 +1268,32 @@ export function podcastCommands(ops: PodcastCommandOps) {
         itemCount: s.int(),
       }),
       errs: { not_found: "Couldn’t find this episode." },
+      nextStep: "Check show and draft metadata and retry podcast.exportFeed.",
       async run({ baseUrl, draftId }) {
-        try {
-          const snap = await ops.readStudio();
-          let draft: EpisodeDraft | undefined;
-          if (draftId !== undefined && draftId.trim() !== "") {
-            const all = allDraftsOf(snap);
-            const codes = recordCodeMap(all.map((d) => d.id));
-            draft = resolveDraft(draftId, all, codes);
-            if (!draft) {
-              return {
-                ok: false,
-                error: {
-                  code: "not_found",
-                  field: "draftId",
-                  retryable: false,
-                  messageKey: "Couldn’t find this episode.",
-                  nextStep: "Run podcast.list to inspect episode codes and IDs.",
-                },
-              };
-            }
-          }
-          const feedXml = exportFeedXml({
-            show: snap.show,
-            episodes: snap.episodes,
-            ...(draft ? { draft } : {}),
-            ...(baseUrl ? { baseUrl } : {}),
-          });
-          const chaptersJson = draft ? exportChaptersJson(draft) : undefined;
-          const itemCount = snap.episodes.length + (draft && !snap.episodes.some((ep) => ep.key === draft.id) ? 1 : 0);
-          return {
-            ok: true,
-            data: {
-              feedXml,
-              ...(chaptersJson !== undefined ? { chaptersJson } : {}),
-              itemCount,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check show and draft metadata and retry podcast.exportFeed.");
+        const snap = await ops.readStudio();
+        let draft: EpisodeDraft | undefined;
+        if (draftId !== undefined && draftId.trim() !== "") {
+          const all = allDraftsOf(snap);
+          const codes = recordCodeMap(all.map((d) => d.id));
+          draft = resolveDraft(draftId, all, codes);
+          if (!draft) return notFoundDraft("draftId");
         }
+        const feedXml = exportFeedXml({
+          show: snap.show,
+          episodes: snap.episodes,
+          ...(draft ? { draft } : {}),
+          ...(baseUrl ? { baseUrl } : {}),
+        });
+        const chaptersJson = draft ? exportChaptersJson(draft) : undefined;
+        const itemCount = snap.episodes.length + (draft && !snap.episodes.some((ep) => ep.key === draft.id) ? 1 : 0);
+        return {
+          ok: true,
+          data: { feedXml, ...(chaptersJson !== undefined ? { chaptersJson } : {}), itemCount },
+        };
       },
-    },
-  });
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type PodcastCommands = ReturnType<typeof podcastCommands>;

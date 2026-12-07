@@ -1,11 +1,17 @@
 import {
+  type ActionError,
   type ActionErrorCode,
   type ActionOutcome,
   actionErrorOf,
+  type CommandConfirm,
+  type CommandEffect,
+  type CommandEnv,
   defineCommands,
   type LivePackFile,
+  type NextStepResolver,
   recordCodeMap,
   resolveRecordSlug,
+  type Schema,
   s,
   shortCodeOfId,
 } from "@pol/app-kit";
@@ -35,90 +41,6 @@ interface LiveRefusalCatalog {
   readonly ring: string;
   readonly noAnon: string;
   readonly already: string;
-}
-
-interface LiveEventSummaryItem {
-  readonly id: string;
-  readonly code: string;
-  readonly title: string;
-  readonly start: number;
-  readonly end: number;
-  readonly place: string;
-  readonly state: LiveEvent["state"];
-  readonly live: boolean;
-  readonly going: number;
-  readonly here: number;
-  readonly thoughts: number;
-  readonly people: number;
-  readonly sealed: boolean;
-}
-
-interface LiveListOutput {
-  readonly city: { readonly id: string; readonly name: string; readonly resident: boolean; readonly manage: boolean };
-  readonly ai: boolean;
-  readonly anon: boolean;
-  readonly events: readonly LiveEventSummaryItem[];
-}
-
-interface LiveThoughtItem {
-  readonly id: string;
-  readonly code: string;
-  readonly by: string;
-  readonly at: number;
-  readonly text: string;
-  readonly ups: number;
-  readonly state: "open" | "hide";
-  readonly anon: boolean;
-  readonly mine: boolean;
-  readonly liked: boolean;
-  readonly pending: boolean;
-  readonly re?: string;
-  readonly mark?: "off" | "dup";
-  readonly dupOf?: string;
-}
-
-interface LiveShowOutput {
-  readonly event: {
-    readonly id: string;
-    readonly code: string;
-    readonly title: string;
-    readonly start: number;
-    readonly end: number;
-    readonly place: string;
-    readonly state: LiveEvent["state"];
-    readonly live: boolean;
-    readonly canWrite: boolean;
-    readonly here: number;
-  };
-  readonly people: number;
-  readonly voices: number;
-  readonly heard: Room["heard"];
-  readonly pending: number;
-  readonly agree?: LiveThoughtItem;
-  readonly report?: {
-    readonly by: string;
-    readonly key: string;
-    readonly title: string;
-    readonly about: string;
-    readonly archivedAt: number;
-    readonly pending: boolean;
-  };
-  readonly views: readonly {
-    readonly id: number;
-    readonly slot: number;
-    readonly name: string;
-    readonly say: string;
-    readonly n: number;
-    readonly thoughtIds: readonly string[];
-  }[];
-  readonly thoughts: readonly LiveThoughtItem[];
-  readonly hidden: readonly LiveThoughtItem[];
-}
-
-interface LiveExportOutput {
-  readonly eventId: string;
-  readonly eventCode: string;
-  readonly pack: LivePackFile;
 }
 
 interface LiveCommandOps {
@@ -190,120 +112,6 @@ const packViewSchema = s.object({
   quoteIds: s.array(s.string()),
 });
 
-interface LiveCommandArgs {
-  readonly list: {
-    readonly all?: boolean;
-    readonly limit?: number;
-  };
-  readonly show: {
-    readonly event: string;
-    readonly includeHidden?: boolean;
-  };
-  readonly ask: {
-    readonly event: string;
-    readonly text: string;
-    readonly named?: boolean;
-    readonly re?: string;
-  };
-  readonly lean: {
-    readonly event: string;
-    readonly thought: string;
-    readonly on?: boolean;
-  };
-  readonly hide: {
-    readonly event: string;
-    readonly thought: string;
-  };
-  readonly restore: {
-    readonly event: string;
-    readonly thought: string;
-  };
-  readonly mark: {
-    readonly event: string;
-    readonly thought: string;
-    readonly as: "off" | "dup";
-    readonly of?: string;
-  };
-  readonly unmark: {
-    readonly event: string;
-    readonly thought: string;
-  };
-  readonly seal: {
-    readonly event: string;
-    readonly title?: string;
-    readonly about?: string;
-  };
-  readonly draftAbout: {
-    readonly event: string;
-  };
-  readonly summarize: {
-    readonly event: string;
-    readonly poke?: boolean;
-  };
-  readonly export: {
-    readonly event: string;
-  };
-}
-
-interface LiveCommandRet {
-  readonly list: LiveListOutput;
-  readonly show: LiveShowOutput;
-  readonly ask: {
-    readonly eventId: string;
-    readonly eventCode: string;
-    readonly text: string;
-    readonly named?: boolean;
-    readonly re?: string;
-  };
-  readonly lean: {
-    readonly eventId: string;
-    readonly eventCode: string;
-    readonly thoughtId: string;
-    readonly thoughtCode: string;
-    readonly on: boolean;
-  };
-  readonly hide: {
-    readonly eventId: string;
-    readonly eventCode: string;
-    readonly thoughtId: string;
-    readonly thoughtCode: string;
-    readonly hidden: boolean;
-  };
-  readonly restore: {
-    readonly eventId: string;
-    readonly eventCode: string;
-    readonly thoughtId: string;
-    readonly thoughtCode: string;
-    readonly restored: boolean;
-  };
-  readonly mark: {
-    readonly eventId: string;
-    readonly eventCode: string;
-    readonly thoughtId: string;
-    readonly thoughtCode: string;
-    readonly as: "off" | "dup";
-    readonly of?: string;
-  };
-  readonly unmark: {
-    readonly eventId: string;
-    readonly eventCode: string;
-    readonly thoughtId: string;
-    readonly thoughtCode: string;
-    readonly unmarked: boolean;
-  };
-  readonly seal: {
-    readonly eventId: string;
-    readonly eventCode: string;
-    readonly sealed: boolean;
-    readonly title: string;
-    readonly about: string;
-    readonly archivedAt: number;
-  };
-  readonly draftAbout: { readonly eventId: string; readonly eventCode: string; readonly about: string };
-  readonly summarize: { readonly eventId: string; readonly eventCode: string; readonly heard: Room["heard"]; readonly views: number };
-  readonly export: LiveExportOutput;
-}
-
 function eventCodeMap(snap: Live): ReadonlyMap<string, string> {
   return recordCodeMap(snap.events.keys());
 }
@@ -328,8 +136,7 @@ function resolveEvent(snap: Live, rawEvent: string): LiveEvent | undefined {
 }
 
 function allThoughtsOf(room: Room | undefined): readonly Thought[] {
-  if (!room) return [];
-  return [...room.open, ...room.hidden];
+  return room ? [...room.open, ...room.hidden] : [];
 }
 
 function resolveThoughtId(room: Room | undefined, rawThought: string): string {
@@ -343,7 +150,7 @@ function resolveThoughtId(room: Room | undefined, rawThought: string): string {
   return matched ? matched.id : trimmed;
 }
 
-function serializeThought(t: Thought, codes: ReadonlyMap<string, string>): LiveThoughtItem {
+function serializeThought(t: Thought, codes: ReadonlyMap<string, string>) {
   return {
     id: t.id,
     code: codes.get(t.id) ?? shortCodeOfId(t.id, codes),
@@ -362,7 +169,7 @@ function serializeThought(t: Thought, codes: ReadonlyMap<string, string>): LiveT
   };
 }
 
-function eventNotFound(): ActionOutcome<never> {
+function eventNotFound(): ErrOutcome {
   return {
     ok: false,
     error: {
@@ -375,7 +182,7 @@ function eventNotFound(): ActionOutcome<never> {
   };
 }
 
-function mapLiveError(err: unknown, refused: LiveRefusalCatalog, fallbackNextStep: string): ActionOutcome<never> {
+function mapLiveError(err: unknown, refused: LiveRefusalCatalog, fallbackNextStep: string): ErrOutcome {
   if (err instanceof Error) {
     const msg = err.message;
     const known: readonly (readonly [string, ActionErrorCode, string, string | undefined])[] = [
@@ -419,18 +226,75 @@ function mapLiveError(err: unknown, refused: LiveRefusalCatalog, fallbackNextSte
     }
   }
   const base = actionErrorOf(err);
-  return {
-    ok: false,
-    error: {
-      ...base,
-      nextStep: base.nextStep ?? fallbackNextStep,
-    },
-  };
+  return { ok: false, error: { ...base, nextStep: base.nextStep ?? fallbackNextStep } };
 }
 
+type ErrOutcome = Readonly<{ readonly ok: false; readonly error: ActionError }>;
+
+function cmd<A = Record<never, never>, R = never>(spec: {
+  readonly doc: string;
+  readonly effect: CommandEffect;
+  readonly args?: Schema<A>;
+  readonly ret?: Schema<unknown>;
+  readonly errs?: Readonly<Record<string, string>>;
+  readonly confirm?: CommandConfirm<NoInfer<A>>;
+  readonly nextStep?: NextStepResolver;
+  readonly run: (args: NoInfer<A>, env?: CommandEnv) => Promise<ActionOutcome<R>>;
+}) {
+  return spec;
+}
+
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> }
+    ? [A] extends [never]
+      ? Record<never, never>
+      : A
+    : Record<never, never>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
+
 export function liveCommands(ops: LiveCommandOps) {
-  return defineCommands<LiveCommandArgs, LiveCommandRet>({
-    list: {
+  const guard = async <T>(nextStep: string, fn: () => Promise<ActionOutcome<T>>): Promise<ActionOutcome<T>> => {
+    try {
+      return await fn();
+    } catch (err) {
+      return mapLiveError(err, ops.refused, nextStep);
+    }
+  };
+
+  const withThought = <T>(
+    rawEvent: string,
+    rawThought: string,
+    nextStep: string,
+    fn: (ctx: {
+      readonly snap: Live;
+      readonly event: LiveEvent;
+      readonly room: Room | undefined;
+      readonly thoughtId: string;
+      readonly base: { readonly eventId: string; readonly eventCode: string; readonly thoughtId: string; readonly thoughtCode: string };
+    }) => Promise<T>,
+  ): Promise<ActionOutcome<T>> =>
+    guard(nextStep, async () => {
+      const snap = await ops.readLive();
+      const event = resolveEvent(snap, rawEvent);
+      if (!event) return eventNotFound();
+      const room = snap.rooms.get(event.id);
+      const thoughtId = resolveThoughtId(room, rawThought);
+      const evCodes = eventCodeMap(snap);
+      const tCodes = recordCodeMap(allThoughtsOf(room).map((x) => x.id));
+      const base = {
+        eventId: event.id,
+        eventCode: evCodes.get(event.id) ?? shortCodeOfId(event.id, evCodes),
+        thoughtId,
+        thoughtCode: tCodes.get(thoughtId) ?? shortCodeOfId(thoughtId, tCodes),
+      };
+      return { ok: true, data: await fn({ snap, event, room, thoughtId, base }) };
+    });
+
+  const defs = {
+    list: cmd({
       doc: "List live discussion rooms and their participation counts from local state.",
       effect: "read",
       args: s.object({
@@ -443,50 +307,43 @@ export function liveCommands(ops: LiveCommandOps) {
         anon: s.boolean(),
         events: s.array(eventSummarySchema),
       }),
-      async run(args): Promise<ActionOutcome<LiveListOutput>> {
-        try {
-          const snap = await ops.readLive();
-          const codes = eventCodeMap(snap);
-          let list = [...snap.events.values()];
-          if (args.all !== true) {
-            list = list.filter((e) => e.live === true);
-          }
-          list.sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : 1));
-          if (args.limit !== undefined) {
-            list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
-          }
-          return {
-            ok: true,
-            data: {
-              city: snap.city,
-              ai: snap.ai,
-              anon: snap.anon === true,
-              events: list.map((e) => {
-                const room = snap.rooms.get(e.id);
-                return {
-                  id: e.id,
-                  code: codes.get(e.id) ?? shortCodeOfId(e.id, codes),
-                  title: e.title,
-                  start: e.start,
-                  end: e.end,
-                  place: e.place,
-                  state: e.state,
-                  live: e.live === true,
-                  going: e.going,
-                  here: e.here,
-                  thoughts: room?.open.length ?? 0,
-                  people: room?.placed.people ?? 0,
-                  sealed: room?.report !== null && room?.report !== undefined,
-                };
-              }),
-            },
-          };
-        } catch (err) {
-          return mapLiveError(err, ops.refused, "Check local device storage and retry live.list.");
-        }
+      nextStep: "Check local device storage and retry live.list.",
+      async run(args) {
+        const snap = await ops.readLive();
+        const codes = eventCodeMap(snap);
+        let list = [...snap.events.values()];
+        if (args.all !== true) list = list.filter((e) => e.live === true);
+        list.sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : 1));
+        if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
+        return {
+          ok: true,
+          data: {
+            city: snap.city,
+            ai: snap.ai,
+            anon: snap.anon === true,
+            events: list.map((e) => {
+              const room = snap.rooms.get(e.id);
+              return {
+                id: e.id,
+                code: codes.get(e.id) ?? shortCodeOfId(e.id, codes),
+                title: e.title,
+                start: e.start,
+                end: e.end,
+                place: e.place,
+                state: e.state,
+                live: e.live === true,
+                going: e.going,
+                here: e.here,
+                thoughts: room?.open.length ?? 0,
+                people: room?.placed.people ?? 0,
+                sealed: room?.report !== null && room?.report !== undefined,
+              };
+            }),
+          },
+        };
       },
-    },
-    show: {
+    }),
+    show: cmd({
       doc: "Inspect a live room's thoughts, viewpoint clusters, consensus, and seal status.",
       effect: "read",
       args: s.object({
@@ -537,54 +394,50 @@ export function liveCommands(ops: LiveCommandOps) {
       errs: {
         not_found: "Couldn't find the event.",
       },
-      async run(args): Promise<ActionOutcome<LiveShowOutput>> {
-        try {
-          const snap = await ops.readLive();
-          const e = resolveEvent(snap, args.event);
-          if (!e) return eventNotFound();
-          const room = snap.rooms.get(e.id);
-          const evCodes = eventCodeMap(snap);
-          const all = allThoughtsOf(room);
-          const tCodes = recordCodeMap(all.map((x) => x.id));
-          return {
-            ok: true,
-            data: {
-              event: {
-                id: e.id,
-                code: evCodes.get(e.id) ?? shortCodeOfId(e.id, evCodes),
-                title: e.title,
-                start: e.start,
-                end: e.end,
-                place: e.place,
-                state: e.state,
-                live: e.live === true,
-                canWrite: e.canWrite,
-                here: e.here,
-              },
-              people: room?.placed.people ?? 0,
-              voices: room?.voices ?? 0,
-              heard: room?.heard ?? "off",
-              pending: room?.pending ?? 0,
-              ...(room?.agree ? { agree: serializeThought(room.agree, tCodes) } : {}),
-              ...(room?.report ? { report: room.report } : {}),
-              views: (room?.views ?? []).map((v) => ({
-                id: v.id,
-                slot: v.slot,
-                name: v.name,
-                say: v.say,
-                n: v.n,
-                thoughtIds: v.says.map((x) => x.id),
-              })),
-              thoughts: (room?.flow ?? []).map((x) => serializeThought(x, tCodes)),
-              hidden: args.includeHidden === true ? (room?.hidden ?? []).map((x) => serializeThought(x, tCodes)) : [],
+      nextStep: "Run live.list to inspect available events and retry live.show.",
+      async run(args) {
+        const snap = await ops.readLive();
+        const e = resolveEvent(snap, args.event);
+        if (!e) return eventNotFound();
+        const room = snap.rooms.get(e.id);
+        const evCodes = eventCodeMap(snap);
+        const tCodes = recordCodeMap(allThoughtsOf(room).map((x) => x.id));
+        return {
+          ok: true,
+          data: {
+            event: {
+              id: e.id,
+              code: evCodes.get(e.id) ?? shortCodeOfId(e.id, evCodes),
+              title: e.title,
+              start: e.start,
+              end: e.end,
+              place: e.place,
+              state: e.state,
+              live: e.live === true,
+              canWrite: e.canWrite,
+              here: e.here,
             },
-          };
-        } catch (err) {
-          return mapLiveError(err, ops.refused, "Run live.list to inspect available events and retry live.show.");
-        }
+            people: room?.placed.people ?? 0,
+            voices: room?.voices ?? 0,
+            heard: room?.heard ?? "off",
+            pending: room?.pending ?? 0,
+            ...(room?.agree ? { agree: serializeThought(room.agree, tCodes) } : {}),
+            ...(room?.report ? { report: room.report } : {}),
+            views: (room?.views ?? []).map((v) => ({
+              id: v.id,
+              slot: v.slot,
+              name: v.name,
+              say: v.say,
+              n: v.n,
+              thoughtIds: v.says.map((x) => x.id),
+            })),
+            thoughts: (room?.flow ?? []).map((x) => serializeThought(x, tCodes)),
+            hidden: args.includeHidden === true ? (room?.hidden ?? []).map((x) => serializeThought(x, tCodes)) : [],
+          },
+        };
       },
-    },
-    ask: {
+    }),
+    ask: cmd({
       doc: "Post a question or thought to a live event room (optionally named or replying to an existing thought).",
       effect: "write",
       args: s.object({
@@ -605,7 +458,7 @@ export function liveCommands(ops: LiveCommandOps) {
         forbidden: "Check in or sign in before posting thoughts.",
         not_found: "Event or reply target thought was not found.",
       },
-      async run(args): Promise<ActionOutcome<LiveCommandRet["ask"]>> {
+      async run(args) {
         const trimmed = args.text.trim();
         if (trimmed === "" || [...trimmed].length > SAY_MAX) {
           return {
@@ -619,7 +472,7 @@ export function liveCommands(ops: LiveCommandOps) {
             },
           };
         }
-        try {
+        return guard("Verify event check-in status and retry live.ask.", async () => {
           const snap = await ops.readLive();
           const e = resolveEvent(snap, args.event);
           if (!e) return eventNotFound();
@@ -640,12 +493,10 @@ export function liveCommands(ops: LiveCommandOps) {
               ...(resolvedRe !== undefined ? { re: resolvedRe } : {}),
             },
           };
-        } catch (err) {
-          return mapLiveError(err, ops.refused, "Verify event check-in status and retry live.ask.");
-        }
+        });
       },
-    },
-    lean: {
+    }),
+    lean: cmd({
       doc: "Upvote (lean toward) or remove a lean on a thought in a live room.",
       effect: "write",
       args: s.object({
@@ -665,33 +516,19 @@ export function liveCommands(ops: LiveCommandOps) {
         conflict: "Cannot lean on your own or a hidden thought.",
         not_found: "Event or thought was not found.",
       },
-      async run(args): Promise<ActionOutcome<LiveCommandRet["lean"]>> {
-        try {
-          const snap = await ops.readLive();
-          const e = resolveEvent(snap, args.event);
-          if (!e) return eventNotFound();
-          const room = snap.rooms.get(e.id);
-          const thoughtId = resolveThoughtId(room, args.thought);
-          const on = args.on ?? true;
-          await ops.like(e.id, thoughtId, on);
-          const evCodes = eventCodeMap(snap);
-          const tCodes = recordCodeMap(allThoughtsOf(room).map((x) => x.id));
-          return {
-            ok: true,
-            data: {
-              eventId: e.id,
-              eventCode: evCodes.get(e.id) ?? shortCodeOfId(e.id, evCodes),
-              thoughtId,
-              thoughtCode: tCodes.get(thoughtId) ?? shortCodeOfId(thoughtId, tCodes),
-              on,
-            },
-          };
-        } catch (err) {
-          return mapLiveError(err, ops.refused, "Inspect open thoughts via live.show and retry live.lean.");
-        }
-      },
-    },
-    hide: {
+      run: (args) =>
+        withThought(
+          args.event,
+          args.thought,
+          "Inspect open thoughts via live.show and retry live.lean.",
+          async ({ event, thoughtId, base }) => {
+            const on = args.on ?? true;
+            await ops.like(event.id, thoughtId, on);
+            return { ...base, on };
+          },
+        ),
+    }),
+    hide: cmd({
       doc: "Hide a thought from the live room (hosts and moderators only).",
       effect: "write",
       args: s.object({
@@ -709,32 +546,18 @@ export function liveCommands(ops: LiveCommandOps) {
         forbidden: "Only hosts can hide thoughts.",
         not_found: "Event or thought was not found.",
       },
-      async run(args): Promise<ActionOutcome<LiveCommandRet["hide"]>> {
-        try {
-          const snap = await ops.readLive();
-          const e = resolveEvent(snap, args.event);
-          if (!e) return eventNotFound();
-          const room = snap.rooms.get(e.id);
-          const thoughtId = resolveThoughtId(room, args.thought);
-          await ops.hide(e.id, thoughtId);
-          const evCodes = eventCodeMap(snap);
-          const tCodes = recordCodeMap(allThoughtsOf(room).map((x) => x.id));
-          return {
-            ok: true,
-            data: {
-              eventId: e.id,
-              eventCode: evCodes.get(e.id) ?? shortCodeOfId(e.id, evCodes),
-              thoughtId,
-              thoughtCode: tCodes.get(thoughtId) ?? shortCodeOfId(thoughtId, tCodes),
-              hidden: true,
-            },
-          };
-        } catch (err) {
-          return mapLiveError(err, ops.refused, "Verify host permissions and thought code via live.show, then retry.");
-        }
-      },
-    },
-    restore: {
+      run: (args) =>
+        withThought(
+          args.event,
+          args.thought,
+          "Verify host permissions and thought code via live.show, then retry.",
+          async ({ event, thoughtId, base }) => {
+            await ops.hide(event.id, thoughtId);
+            return { ...base, hidden: true };
+          },
+        ),
+    }),
+    restore: cmd({
       doc: "Restore a previously hidden thought in the live room (hosts and moderators only).",
       effect: "write",
       args: s.object({
@@ -752,32 +575,18 @@ export function liveCommands(ops: LiveCommandOps) {
         forbidden: "Only the host who hid this thought can restore it.",
         not_found: "Event or thought was not found.",
       },
-      async run(args): Promise<ActionOutcome<LiveCommandRet["restore"]>> {
-        try {
-          const snap = await ops.readLive();
-          const e = resolveEvent(snap, args.event);
-          if (!e) return eventNotFound();
-          const room = snap.rooms.get(e.id);
-          const thoughtId = resolveThoughtId(room, args.thought);
-          await ops.restore(e.id, thoughtId);
-          const evCodes = eventCodeMap(snap);
-          const tCodes = recordCodeMap(allThoughtsOf(room).map((x) => x.id));
-          return {
-            ok: true,
-            data: {
-              eventId: e.id,
-              eventCode: evCodes.get(e.id) ?? shortCodeOfId(e.id, evCodes),
-              thoughtId,
-              thoughtCode: tCodes.get(thoughtId) ?? shortCodeOfId(thoughtId, tCodes),
-              restored: true,
-            },
-          };
-        } catch (err) {
-          return mapLiveError(err, ops.refused, "Verify moderator permissions and hidden thoughts via live.show --includeHidden true.");
-        }
-      },
-    },
-    mark: {
+      run: (args) =>
+        withThought(
+          args.event,
+          args.thought,
+          "Verify moderator permissions and hidden thoughts via live.show --includeHidden true.",
+          async ({ event, thoughtId, base }) => {
+            await ops.restore(event.id, thoughtId);
+            return { ...base, restored: true };
+          },
+        ),
+    }),
+    mark: cmd({
       doc: "Mark a thought as off-topic (off) or duplicate (dup) of another thought (hosts and moderators only).",
       effect: "write",
       args: s.object({
@@ -799,34 +608,19 @@ export function liveCommands(ops: LiveCommandOps) {
         forbidden: "Only hosts can mark thoughts.",
         conflict: "Cannot create a duplicate cycle.",
       },
-      async run(args): Promise<ActionOutcome<LiveCommandRet["mark"]>> {
-        try {
-          const snap = await ops.readLive();
-          const e = resolveEvent(snap, args.event);
-          if (!e) return eventNotFound();
-          const room = snap.rooms.get(e.id);
-          const thoughtId = resolveThoughtId(room, args.thought);
-          const ofId = args.of !== undefined && args.of.trim() !== "" ? resolveThoughtId(room, args.of) : undefined;
-          await ops.mark(e.id, thoughtId, args.as, ofId);
-          const evCodes = eventCodeMap(snap);
-          const tCodes = recordCodeMap(allThoughtsOf(room).map((x) => x.id));
-          return {
-            ok: true,
-            data: {
-              eventId: e.id,
-              eventCode: evCodes.get(e.id) ?? shortCodeOfId(e.id, evCodes),
-              thoughtId,
-              thoughtCode: tCodes.get(thoughtId) ?? shortCodeOfId(thoughtId, tCodes),
-              as: args.as,
-              ...(ofId !== undefined ? { of: ofId } : {}),
-            },
-          };
-        } catch (err) {
-          return mapLiveError(err, ops.refused, "Verify host permissions and thought codes via live.show, then retry live.mark.");
-        }
-      },
-    },
-    unmark: {
+      run: (args) =>
+        withThought(
+          args.event,
+          args.thought,
+          "Verify host permissions and thought codes via live.show, then retry live.mark.",
+          async ({ event, room, thoughtId, base }) => {
+            const ofId = args.of !== undefined && args.of.trim() !== "" ? resolveThoughtId(room, args.of) : undefined;
+            await ops.mark(event.id, thoughtId, args.as, ofId);
+            return { ...base, as: args.as, ...(ofId !== undefined ? { of: ofId } : {}) };
+          },
+        ),
+    }),
+    unmark: cmd({
       doc: "Remove an off-topic or duplicate moderation mark from a thought (hosts and moderators only).",
       effect: "write",
       args: s.object({
@@ -844,32 +638,13 @@ export function liveCommands(ops: LiveCommandOps) {
         forbidden: "Only the host who marked this thought can unmark it.",
         not_found: "Event or thought was not found.",
       },
-      async run(args): Promise<ActionOutcome<LiveCommandRet["unmark"]>> {
-        try {
-          const snap = await ops.readLive();
-          const e = resolveEvent(snap, args.event);
-          if (!e) return eventNotFound();
-          const room = snap.rooms.get(e.id);
-          const thoughtId = resolveThoughtId(room, args.thought);
-          await ops.unmark(e.id, thoughtId);
-          const evCodes = eventCodeMap(snap);
-          const tCodes = recordCodeMap(allThoughtsOf(room).map((x) => x.id));
-          return {
-            ok: true,
-            data: {
-              eventId: e.id,
-              eventCode: evCodes.get(e.id) ?? shortCodeOfId(e.id, evCodes),
-              thoughtId,
-              thoughtCode: tCodes.get(thoughtId) ?? shortCodeOfId(thoughtId, tCodes),
-              unmarked: true,
-            },
-          };
-        } catch (err) {
-          return mapLiveError(err, ops.refused, "Verify host permissions and retry live.unmark.");
-        }
-      },
-    },
-    seal: {
+      run: (args) =>
+        withThought(args.event, args.thought, "Verify host permissions and retry live.unmark.", async ({ event, thoughtId, base }) => {
+          await ops.unmark(event.id, thoughtId);
+          return { ...base, unmarked: true };
+        }),
+    }),
+    seal: cmd({
       doc: "Seal a live event's public thoughts and viewpoint map into an Archive report (hosts only).",
       effect: "write",
       args: s.object({
@@ -890,8 +665,8 @@ export function liveCommands(ops: LiveCommandOps) {
         conflict: "No public thoughts to save.",
         unavailable: "Live isn't turned on for this event.",
       },
-      async run(args): Promise<ActionOutcome<LiveCommandRet["seal"]>> {
-        try {
+      run: (args) =>
+        guard("Verify host permissions and open thoughts via live.show before sealing.", async () => {
           const snap = await ops.readLive();
           const e = resolveEvent(snap, args.event);
           if (!e) return eventNotFound();
@@ -913,12 +688,9 @@ export function liveCommands(ops: LiveCommandOps) {
               archivedAt: report?.archivedAt ?? 0,
             },
           };
-        } catch (err) {
-          return mapLiveError(err, ops.refused, "Verify host permissions and open thoughts via live.show before sealing.");
-        }
-      },
-    },
-    draftAbout: {
+        }),
+    }),
+    draftAbout: cmd({
       doc: "Draft a concise summary sentence for a live room report using city AI (hosts only).",
       effect: "write",
       args: s.object({
@@ -934,8 +706,8 @@ export function liveCommands(ops: LiveCommandOps) {
         unavailable: "View summarization AI isn't enabled on this host.",
         not_found: "Couldn't find the event.",
       },
-      async run(args): Promise<ActionOutcome<LiveCommandRet["draftAbout"]>> {
-        try {
+      run: (args) =>
+        guard("Verify host permissions and svc.ai availability, or pass --about manually to live.seal.", async () => {
           const snap = await ops.readLive();
           const e = resolveEvent(snap, args.event);
           if (!e) return eventNotFound();
@@ -943,18 +715,11 @@ export function liveCommands(ops: LiveCommandOps) {
           const evCodes = eventCodeMap(snap);
           return {
             ok: true,
-            data: {
-              eventId: e.id,
-              eventCode: evCodes.get(e.id) ?? shortCodeOfId(e.id, evCodes),
-              about,
-            },
+            data: { eventId: e.id, eventCode: evCodes.get(e.id) ?? shortCodeOfId(e.id, evCodes), about },
           };
-        } catch (err) {
-          return mapLiveError(err, ops.refused, "Verify host permissions and svc.ai availability, or pass --about manually to live.seal.");
-        }
-      },
-    },
-    summarize: {
+        }),
+    }),
+    summarize: cmd({
       doc: "Trigger AI viewpoint clustering for a live room (hosts only).",
       effect: "write",
       args: s.object({
@@ -970,8 +735,8 @@ export function liveCommands(ops: LiveCommandOps) {
       errs: {
         not_found: "Couldn't find the event.",
       },
-      async run(args): Promise<ActionOutcome<LiveCommandRet["summarize"]>> {
-        try {
+      run: (args) =>
+        guard("Verify svc.ai availability and retry live.summarize.", async () => {
           const snap = await ops.readLive();
           const e = resolveEvent(snap, args.event);
           if (!e) return eventNotFound();
@@ -988,12 +753,9 @@ export function liveCommands(ops: LiveCommandOps) {
               views: room?.views.length ?? 0,
             },
           };
-        } catch (err) {
-          return mapLiveError(err, ops.refused, "Verify svc.ai availability and retry live.summarize.");
-        }
-      },
-    },
-    export: {
+        }),
+    }),
+    export: cmd({
       doc: "Export a live room's structured report pack JSON directly from local state.",
       effect: "read",
       args: s.object({
@@ -1025,28 +787,22 @@ export function liveCommands(ops: LiveCommandOps) {
       errs: {
         not_found: "Couldn't find the event.",
       },
-      async run(args): Promise<ActionOutcome<LiveExportOutput>> {
-        try {
-          const snap = await ops.readLive();
-          const e = resolveEvent(snap, args.event);
-          if (!e) return eventNotFound();
-          const pack = await ops.exportPack(e.id);
-          if (!pack) return eventNotFound();
-          const evCodes = eventCodeMap(snap);
-          return {
-            ok: true,
-            data: {
-              eventId: e.id,
-              eventCode: evCodes.get(e.id) ?? shortCodeOfId(e.id, evCodes),
-              pack,
-            },
-          };
-        } catch (err) {
-          return mapLiveError(err, ops.refused, "Run live.list to inspect available events and retry live.export.");
-        }
+      nextStep: "Run live.list to inspect available events and retry live.export.",
+      async run(args) {
+        const snap = await ops.readLive();
+        const e = resolveEvent(snap, args.event);
+        if (!e) return eventNotFound();
+        const pack = await ops.exportPack(e.id);
+        if (!pack) return eventNotFound();
+        const evCodes = eventCodeMap(snap);
+        return {
+          ok: true,
+          data: { eventId: e.id, eventCode: evCodes.get(e.id) ?? shortCodeOfId(e.id, evCodes), pack },
+        };
       },
-    },
-  });
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type LiveCommands = ReturnType<typeof liveCommands>;
