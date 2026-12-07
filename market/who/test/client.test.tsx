@@ -109,10 +109,16 @@ test("who lists open visas first and then residents, opens a person's detail, an
   expect(names[0]).toBe("@lin");
   expect(frame.box.querySelector(".who-head")?.textContent).toContain("签发待领签证");
 
+  frame.open("who", "@lin");
+  await vi.waitFor(() => expect(frame.box.querySelector(".who-person h2")?.textContent).toBe("@lin"));
+
   frame.open("who", encodeURIComponent("visa:bafyseat"));
   await vi.waitFor(() => expect(frame.box.querySelector(".who-person h2")?.textContent).toBe("@lin"));
   expect(frame.box.querySelector(".who-acts")?.textContent).toContain("分配给已注册的人");
   expect(frame.box.querySelector(".who-acts")?.textContent).toContain("撤回");
+
+  frame.open("who", "@ada");
+  await vi.waitFor(() => expect(frame.box.querySelector(".who-person")?.textContent).toContain("@ada"));
 
   await app.dispose();
   await vi.waitFor(() => expect(frame.box.querySelector(".who")).toBeNull());
@@ -142,21 +148,28 @@ test("who lists associated visitors, filters them, and shows visitor actions", a
   expect(frame.box.querySelector(".who-acts")?.textContent).toContain("下架花园");
 });
 
-test("issuing or opening a reserved visa link shows the invitation sheet and previews the invitation route", async () => {
-  const { model } = modelOf(BOARD, { codeOf: async (cid) => `${cid}.abcdef` });
+test("issuing or opening a reserved visa link uses /who/@handle and /@handle#<22-char-secret>", async () => {
+  const secretHex = "1a2b3c4d5e6f708192a3b4c5d6e7f809";
+  const { model } = modelOf(BOARD, { codeOf: async (cid) => `${cid}.${secretHex}` });
   const { frame } = await up(model);
-  frame.open("who", encodeURIComponent("visa:bafyseat"));
+  frame.open("who");
+  await vi.waitFor(() => expect(frame.box.querySelectorAll(".who-rows li")).toHaveLength(3));
+  frame.box.querySelector<HTMLButtonElement>(".who-rows li button")?.click();
+  await vi.waitFor(() => expect(location.pathname).toBe("/who/@lin"));
+  frame.open("who", "@lin");
   await vi.waitFor(() => expect(frame.box.querySelector(".who-person h2")?.textContent).toBe("@lin"));
 
   const linkBtn = [...frame.box.querySelectorAll<HTMLButtonElement>(".who-acts button")].find((b) => b.textContent?.includes("链接"));
   expect(linkBtn).toBeDefined();
   linkBtn?.click();
 
-  await vi.waitFor(() => expect(document.body.querySelector(".who-url")?.textContent).toContain("#bafyseat.abcdef"));
+  await vi.waitFor(() =>
+    expect(document.body.querySelector(".who-url")?.textContent).toMatch(/^http:\/\/localhost:3000\/@lin#[A-Za-z0-9_-]{22}$/),
+  );
   expect(document.body.textContent).toContain("专属邀请函");
 
   const previewBtn = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("预览邀请函"));
   expect(previewBtn).toBeDefined();
   previewBtn?.click();
-  await vi.waitFor(() => expect(location.pathname).toContain("/join/"));
+  await vi.waitFor(() => expect(location.pathname).toBe("/@lin"));
 });

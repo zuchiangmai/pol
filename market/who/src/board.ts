@@ -7,6 +7,7 @@ import {
   GARDEN_REVOKE_TYPE,
   handlesOf,
   localReady,
+  newInviteSecret,
   type PAGE_SERVICES,
   refusal,
   revokedAtOf,
@@ -299,15 +300,17 @@ export function whoOf(ctx: Ctx): WhoModel {
     return seat;
   };
 
+  const SECRET_HEX = /^(?:[0-9a-f]{32}|[0-9a-f]{64})$/;
+
   const savedCode = async (cid: string): Promise<string | undefined> => {
     const own = (await ctx.data.read(SECRET_TYPE)).find((item) => item.key === cid)?.value;
-    if (typeof own?.secret === "string" && /^[0-9a-f]{64}$/.test(own.secret)) {
+    if (typeof own?.secret === "string" && SECRET_HEX.test(own.secret)) {
       const linkCid = typeof own.cid === "string" && own.cid !== "" ? own.cid : cid;
       return `${linkCid}.${toHex(fromHex(own.secret))}`;
     }
     const linkKey = seatLinkKey(cid);
     const fromEmbassy = (await ctx.data.read(EMBASSY_SECRET_TYPE)).find((item) => item.value.cid === cid || item.key === linkKey)?.value;
-    if (typeof fromEmbassy?.secret === "string" && /^[0-9a-f]{64}$/.test(fromEmbassy.secret)) {
+    if (typeof fromEmbassy?.secret === "string" && SECRET_HEX.test(fromEmbassy.secret)) {
       const linkCid = typeof fromEmbassy.cid === "string" && fromEmbassy.cid !== "" ? fromEmbassy.cid : cid;
       return `${linkCid}.${toHex(fromHex(fromEmbassy.secret))}`;
     }
@@ -323,7 +326,7 @@ export function whoOf(ctx: Ctx): WhoModel {
     const from = await localReady(slice);
     const held = seatsNow(from, ctx.city.source.getSnapshot()).list.some((s) => s.name === handle && seatState(s, now) === "open");
     if (held) throw refusal("This name is already reserved.");
-    const secret = ctx.random.bytes(32);
+    const secret = newInviteSecret((n) => ctx.random.bytes(n));
     const header = await ctx.store.write({
       type: INVITE_TYPE,
       key: seatInviteKey(handle),
@@ -342,7 +345,7 @@ export function whoOf(ctx: Ctx): WhoModel {
     if (existing !== undefined) return existing;
     const to = coordinator();
     const seat = await openSeat(cid);
-    const secret = ctx.random.bytes(32);
+    const secret = newInviteSecret((n) => ctx.random.bytes(n));
     const key = seatLinkKey(seat.cid);
     const header = await ctx.store.write({
       type: INVITE_TYPE,

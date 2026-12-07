@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   claimCode,
+  newInviteSecret,
   SEAT_ASSIGN_TYPE,
   SEAT_CLAIM_TYPE,
   SEAT_RELEASE_TYPE,
@@ -11,6 +12,7 @@ import {
   seatKey,
   seatLinkKey,
   seatLock,
+  shortInviteLink,
 } from "@pol/app-kit";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
@@ -854,4 +856,60 @@ test("passport.ask skips signing a second city/role record when a pending join f
   } finally {
     await root.fiber.dispose();
   }
+});
+
+test("short CID-less /@handle#<22-char> and /join#<22-char> links resolve their invite CID via sha256(secret) over sync and claim @handle", async () => {
+  const ada = await person();
+  const bob = await person();
+  const cal = await person();
+  await start([ada.did]);
+  await submitOperation(directory, ada.did, ada.op);
+  await submitOperation(directory, bob.did, bob.op);
+  await submitOperation(directory, cal.did, cal.op);
+  await coordinator(ada);
+
+  const seatSecret = newInviteSecret((n) => crypto.getRandomValues(new Uint8Array(n)));
+  await granted([INVITE_TYPE], (s) =>
+    s.write({
+      type: INVITE_TYPE,
+      key: seatInviteKey("ray"),
+      to: city,
+      body: { hash: sha256(seatSecret), seat: seatLock(seatSecret), until: Date.now() + 86_400_000 },
+      confirmed: true,
+    }),
+  );
+  const [seat] = await store().query({ to: city, type: INVITE_TYPE, by: ada.did, key: seatInviteKey("ray") });
+  const seatCid = String(seat?.cid);
+  await granted(["site/card"], (s) =>
+    s.write({
+      type: "site/card",
+      key: seatKey(seatCid, "card"),
+      to: city,
+      body: { name: "Ray Ng, MD", bio: "Physician", links: [] },
+      confirmed: true,
+    }),
+  );
+
+  const generalSecret = newInviteSecret((n) => crypto.getRandomValues(new Uint8Array(n)));
+  await granted([INVITE_TYPE], (s) => s.write({ type: INVITE_TYPE, key: "inv-short", to: city, body: { hash: sha256(generalSecret) } }));
+
+  const shortReserved = shortInviteLink(origin, toHex(seatSecret), { reservedHandle: "ray" });
+  expect(shortReserved).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/@ray#[A-Za-z0-9_-]{22}$/);
+
+  device.ctx.get("keys")?.load(bob);
+  const passport = device.ctx.get("passport");
+  expect(await passport?.joinWith(shortReserved)).toEqual({ city, state: "held" });
+  await vi.waitFor(() => expect(passport?.heldInvite?.(city)?.reserved).toMatchObject({ name: "ray", card: "Ray Ng, MD", key: seatCid }));
+
+  await model().claim(city);
+  expect(visa()?.error).toBe("");
+  await vi.waitFor(() => expect(visa()?.kind).toBe("resident"));
+  expect(visa()?.handle).toBe("ray");
+
+  const shortGeneral = shortInviteLink(origin, toHex(generalSecret));
+  expect(shortGeneral).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/join#[A-Za-z0-9_-]{22}$/);
+  device.ctx.get("keys")?.load(cal);
+  expect(await passport?.joinWith(shortGeneral)).toEqual({ city, state: "held" });
+  await model().claim(city);
+  await vi.waitFor(() => expect(visa()?.kind).toBe("resident"));
 });

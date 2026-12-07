@@ -50,9 +50,16 @@ export function openLink(code: string): string | boolean {
     return false;
   }
   const path = u.pathname.replace(/\/+$/, "");
-  const join = /^\/(?:passport\/)?join\/([^/?#\s]+)$/.exec(path);
-  if (!/^https?:$/.test(u.protocol) || !(join || APP_LINK.test(path))) return false;
-  if (ours(u.href)) return join ? `/passport/join/${join[1]}${u.hash}` : `${path}${u.search}`;
+  const joinCity = /^\/(?:passport\/)?join\/([^/?#\s]+)$/.exec(path);
+  const joinHere = /^\/(?:passport\/)?join$/.test(path) && u.hash.length > 1;
+  const atInvite = /^\/@[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/i.test(path) && u.hash.length > 1;
+  if (!/^https?:$/.test(u.protocol) || !(joinCity || joinHere || atInvite || APP_LINK.test(path))) return false;
+  if (ours(u.href)) {
+    if (joinCity) return `/passport/join/${joinCity[1]}${u.hash}`;
+    if (joinHere) return `/join${u.hash}`;
+    if (atInvite) return `${path}${u.hash}`;
+    return `${path}${u.search}`;
+  }
   window.open(u.href, "_blank", "noopener");
   return true;
 }

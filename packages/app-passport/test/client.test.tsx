@@ -129,6 +129,18 @@ test("its addresses are its own: /passport and what follows it; an invitation th
   expect(joined).toEqual(["/passport/join/did%3Azu%3Acreek#abc123"]);
   expect(drawers()).toEqual([{ key: "app-passport", sub: "" }, missing]);
 
+  layout.go("/join#Gis8TV5vcIGSo7TF1uf4CQ");
+  expect(drawers()).toEqual([{ key: "app-passport.handing", sub: "" }, missing]);
+  await vi.waitFor(() => expect(location.pathname).toBe("/passport"));
+  expect(joined).toContain("/join#Gis8TV5vcIGSo7TF1uf4CQ");
+
+  layout.go("/@ray#my-section-heading-one");
+  expect(joined).not.toContain("/@ray#my-section-heading-one");
+
+  layout.go("/@ray#Gis8TV5vcIGSo7TF1uf4CQ");
+  await vi.waitFor(() => expect(location.pathname).toBe("/passport"));
+  expect(joined).toContain("/@ray#Gis8TV5vcIGSo7TF1uf4CQ");
+
   await provider.dispose();
   await vi.waitFor(() => expect(layout.pages().some((p) => p.key === "app-passport")).toBe(false));
   expect(drawers()).toEqual([missing]);

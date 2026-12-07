@@ -1,4 +1,4 @@
-import { type ActionOutcome, type Source, seatDid, shortName } from "@pol/app-kit";
+import { type ActionOutcome, type Source, seatDid, shortInviteLink, shortName } from "@pol/app-kit";
 import type { EntryProps } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
@@ -37,6 +37,7 @@ const SPLIT = 768;
 
 interface Row {
   readonly id: string;
+  readonly slug: string;
   readonly did: string;
   readonly name: string;
   readonly handle: string;
@@ -54,26 +55,53 @@ type Open =
   | { readonly kind: "revokeGarden"; readonly did: string; readonly name: string; readonly handle: string };
 
 const seatId = (cid: string): string => `visa:${cid}`;
+const rowHref = (slug: string): string => (slug.startsWith("@") ? `/who/${slug}` : `/who/${encodeURIComponent(slug)}`);
+const matchesSelected = (row: Row, selected: string): boolean =>
+  selected !== "" && (row.slug === selected || row.id === selected || row.did === selected);
 
 function nameFromMap(names: ReadonlyMap<string, string>, did: string): string {
   return names.get(did) ?? shortName(did);
 }
 
 function rowsOf(board: WhoBoard, names: ReadonlyMap<string, string>): Row[] {
-  const byName = (a: Row, b: Row): number => a.name.localeCompare(b.name) || a.did.localeCompare(b.did);
+  const usedSlugs = new Set<string>();
+  const takeSlug = (preferred: string, fallback: string): string => {
+    if (preferred !== "" && !usedSlugs.has(preferred)) {
+      usedSlugs.add(preferred);
+      return preferred;
+    }
+    usedSlugs.add(fallback);
+    return fallback;
+  };
+  const byName = (a: Omit<Row, "slug">, b: Omit<Row, "slug">): number => a.name.localeCompare(b.name) || a.did.localeCompare(b.did);
   const open = board.seats.filter((s) => s.state === "open");
   const done = board.seats.filter((s) => s.state !== "open");
-  const seat = (s: WhoSeat): Row => ({ id: seatId(s.cid), did: seatDid(s.cid), name: `@${s.name}`, handle: s.name, seat: s });
-  const guests = board.guests.map((g): Row => ({ id: g.did, did: g.did, name: nameFromMap(names, g.did), handle: g.handle, guest: g }));
-  return [
-    ...open.map(seat),
+  const seatBase = (s: WhoSeat): Omit<Row, "slug"> => ({
+    id: seatId(s.cid),
+    did: seatDid(s.cid),
+    name: `@${s.name}`,
+    handle: s.name,
+    seat: s,
+  });
+  const guests = board.guests.map(
+    (g): Omit<Row, "slug"> => ({
+      id: g.did,
+      did: g.did,
+      name: nameFromMap(names, g.did),
+      handle: g.handle,
+      guest: g,
+    }),
+  );
+  const ordered: Omit<Row, "slug">[] = [
+    ...open.map(seatBase),
     ...board.residents
-      .map((r): Row => ({ id: r.did, did: r.did, name: nameFromMap(names, r.did), handle: r.handle, resident: r }))
+      .map((r): Omit<Row, "slug"> => ({ id: r.did, did: r.did, name: nameFromMap(names, r.did), handle: r.handle, resident: r }))
       .sort(byName),
     ...guests,
-    ...done.map(seat),
-    ...board.old.map((o): Row => ({ id: o.did, did: o.did, name: nameFromMap(names, o.did), handle: o.handle, old: o })),
+    ...done.map(seatBase),
+    ...board.old.map((o): Omit<Row, "slug"> => ({ id: o.did, did: o.did, name: nameFromMap(names, o.did), handle: o.handle, old: o })),
   ];
+  return ordered.map((r) => ({ ...r, slug: takeSlug(r.handle ? `@${r.handle}` : "", r.id) }));
 }
 
 const inFilter = (row: Row, filter: WhoFilter): boolean =>
@@ -87,7 +115,7 @@ const inFilter = (row: Row, filter: WhoFilter): boolean =>
           ? !!row.seat
           : !!row.old;
 
-const matches = (row: Row, query: string): boolean => {
+const matches = (row: Pick<Row, "id" | "did" | "name" | "handle">, query: string): boolean => {
   const q = query.trim().toLowerCase().replace(/^@/, "");
   return q === "" || row.name.toLowerCase().includes(q) || row.handle.includes(q) || row.did.toLowerCase().includes(q);
 };
@@ -143,21 +171,14 @@ function tagsOf(t: T, row: Row): TagBadge[] {
   return (row.resident?.roles ?? []).map((r) => ({ label: roleWord(t, r) }));
 }
 
-const inviteLink = (origin: string, city: string, code: string, handle?: string): string => {
-  const ref = handle !== undefined && handle.includes(".") ? handle.toLowerCase() : encodeURIComponent(city);
-  return `${origin}/join/${ref}#${code}`;
-};
-
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export function WhoPage(props: WhoProps): ReactNode {
-  const { useBoard, useCity, renderFactorySlot, go, sub, t } = props;
+  const { useBoard, renderFactorySlot, go, sub, t } = props;
   const loaded = useBoard((b) => b.loaded);
   const cityReady = useBoard((b) => b.cityReady);
   const can = useBoard((b) => b.can);
   const [sheet, setSheet] = useState<Open | null>(null);
-  const cityDid = useCity((c) => c.did);
-  const cityHandle = useCity((c) => c.handle);
   const selected = decodeURIComponent(sub ?? "");
   const title = "who";
   const back = { label: t("Home"), go: () => go("/") };
@@ -169,13 +190,14 @@ export function WhoPage(props: WhoProps): ReactNode {
   );
   const line = renderFactorySlot("city.line", {});
   const denied = loaded && cityReady && !can;
-  const showLink = async (title: string, cid: string): Promise<void> => {
+  const showLink = async (title: string, cid: string, reservedHandle?: string): Promise<void> => {
     const res = await props.link(cid);
     if (!res.ok) {
       props.toast(res.error.messageKey, true);
       return;
     }
-    setSheet({ kind: "link", title, url: inviteLink(props.origin(), cityDid, res.data.code, cityHandle) });
+    const handle = reservedHandle ?? (title.startsWith("@") ? title.slice(1).trim().toLowerCase() : "");
+    setSheet({ kind: "link", title, url: shortInviteLink(props.origin(), res.data.code, handle ? { reservedHandle: handle } : undefined) });
   };
   const tools: Tools = { ...props, open: setSheet, showLink };
   return (
@@ -201,7 +223,7 @@ export function WhoPage(props: WhoProps): ReactNode {
 
 interface Tools extends WhoProps {
   readonly open: (sheet: Open) => void;
-  readonly showLink: (title: string, cid: string) => Promise<void>;
+  readonly showLink: (title: string, cid: string, reservedHandle?: string) => Promise<void>;
 }
 
 const FILTERS: readonly WhoFilter[] = ["all", "residents", "guests", "seats", "old"];
@@ -241,7 +263,7 @@ function WhoRowItem({
         type="button"
         className={selected ? "on" : ""}
         aria-current={selected ? "true" : undefined}
-        onClick={() => go(`/who/${encodeURIComponent(row.id)}`)}
+        onClick={() => go(rowHref(row.slug))}
       >
         <Face row={row} useAvatar={useAvatar} useFile={useFile} size={36} />
         <span className="who-who">
@@ -313,7 +335,7 @@ function List({ tools, selected }: { readonly tools: Tools; readonly selected: s
             <WhoRowItem
               key={row.id}
               row={row}
-              selected={row.id === selected}
+              selected={matchesSelected(row, selected)}
               used={spaces.get(row.did)?.used}
               useName={useName}
               useAvatar={useAvatar}
@@ -352,13 +374,14 @@ function Detail({ tools, selected }: { readonly tools: Tools; readonly selected:
   const { useBoard, useNames, t } = tools;
   const board = useBoard((b) => b);
   const names = useNames((n) => n);
-  const row = rowsOf(board, names).find((r) => r.id === selected);
+  const row = rowsOf(board, names).find((r) => matchesSelected(r, selected));
   if (!row) return <p className="who-none">{selected ? t("No one here") : t("Choose someone on the left.")}</p>;
   return <Person tools={tools} row={row} board={board} />;
 }
 
 function Person({ tools, row, board }: { readonly tools: Tools; readonly row: Row; readonly board: WhoBoard }): ReactNode {
-  const { useSpaces, useName, useAvatar, useFile, renderSlot, copy, toast, go, t } = tools;
+  const { useNames, useSpaces, useName, useAvatar, useFile, renderSlot, copy, toast, go, t } = tools;
+  const names = useNames((n) => n);
   const space = useSpaces((s) => s.get(row.did));
   const liveName = useName(row.did) ?? row.name;
   const claimName = useName(row.seat?.claim?.by ?? row.did) ?? shortName(row.seat?.claim?.by ?? row.did);
@@ -437,7 +460,15 @@ function Person({ tools, row, board }: { readonly tools: Tools; readonly row: Ro
         {seat?.claim ? (
           <p className="who-went">
             {seat.claim.assigned ? t("Assigned to {name}", { name: claimName }) : t("Claimed by {name}", { name: claimName })}{" "}
-            <button type="button" className="who-plain" onClick={() => go(`/who/${encodeURIComponent(seat.claim?.by ?? "")}`)}>
+            <button
+              type="button"
+              className="who-plain"
+              onClick={() => {
+                const claimedBy = seat.claim?.by ?? "";
+                const claimedRow = rowsOf(board, names).find((r) => !r.seat && r.did === claimedBy);
+                go(claimedRow ? rowHref(claimedRow.slug) : `/who/${encodeURIComponent(claimedBy)}`);
+              }}
+            >
               {t("View", { $ctx: "Button: open this person's details" })}
             </button>
           </p>
@@ -464,7 +495,7 @@ function Person({ tools, row, board }: { readonly tools: Tools; readonly row: Ro
         ) : null}
         {seat && seat.state === "open" && writable ? (
           <div className="who-acts">
-            <Button onClick={() => void tools.showLink(`@${seat.name}`, seat.cid)}>
+            <Button onClick={() => void tools.showLink(`@${seat.name}`, seat.cid, seat.name)}>
               {t("Link", { $ctx: "Button: view this invitation's link again" })}
             </Button>
             <Button onClick={() => tools.open({ kind: "assign", seat })}>{t("Assign to Someone Registered")}</Button>
@@ -553,10 +584,11 @@ function IssueSheet({ tools, close }: { readonly tools: Tools; readonly close: (
       return;
     }
     void run(async () => {
-      const res = await issue(name.trim(), days ? Date.now() + days * DAY : FOREVER);
+      const clean = name.trim().toLowerCase();
+      const res = await issue(clean, days ? Date.now() + days * DAY : FOREVER);
       if (!res.ok) throw new Error(res.error.messageKey);
-      go(`/who/${encodeURIComponent(seatId(res.data.cid))}`);
-      await tools.showLink(`@${name.trim()}`, res.data.cid);
+      go(`/who/@${clean}`);
+      await tools.showLink(`@${clean}`, res.data.cid, clean);
     });
   };
   return (

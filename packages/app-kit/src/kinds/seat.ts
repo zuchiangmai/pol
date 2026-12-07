@@ -1,6 +1,6 @@
 import type { CityView } from "@pol/contract/city";
 import { compareCid } from "@pol/contract/projection";
-import { concat, equalBytes, heldAt, INVITE_TYPE, sha256, utf8 } from "@pol/zu";
+import { base64urlDecode, base64urlEncode, concat, equalBytes, fromHex, heldAt, INVITE_TYPE, sha256, utf8 } from "@pol/zu";
 import type { Item } from "../record.ts";
 import type { V02Held } from "./v02.ts";
 
@@ -51,6 +51,55 @@ export function seatPathOf(key: string): { readonly seat: string; readonly key: 
 export const claimCode = (secret: Uint8Array): Uint8Array => sha256(concat(CLAIM_SALT, secret));
 /** What a reserved visa's invitation carries in `seat`: the hash of the claim code. */
 export const seatLock = (secret: Uint8Array): Uint8Array => sha256(claimCode(secret));
+
+const HEX_SECRET = /^(?:[0-9a-f]{32}|[0-9a-f]{64})$/i;
+const B64_SECRET = /^(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/;
+
+/** Draws a 16-byte (128-bit) invitation secret whose 22-char base64url token never resembles a lowercase heading slug. */
+export function newInviteSecret(randomBytes: (count: number) => Uint8Array): Uint8Array {
+  let secret = randomBytes(16);
+  for (let i = 0; i < 8 && !/[A-Z]/.test(base64urlEncode(secret)); i++) {
+    secret = randomBytes(16);
+  }
+  return secret;
+}
+
+/** Decodes a 16-byte or 32-byte invitation secret from base64url (22 or 43 chars) or hex (32 or 64 chars). */
+export function decodeInviteSecret(raw: string): Uint8Array | undefined {
+  if (HEX_SECRET.test(raw)) return fromHex(raw.toLowerCase());
+  if (!B64_SECRET.test(raw)) return undefined;
+  try {
+    const bytes = base64urlDecode(raw);
+    return bytes.length === 16 || bytes.length === 32 ? bytes : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Formats an invitation secret (`Uint8Array`, `<cid>.<hex>`, hex, or base64url) as compact unpadded base64url. */
+export function encodeInviteSecret(secret: Uint8Array | string): string {
+  if (secret instanceof Uint8Array) return base64urlEncode(secret);
+  const dot = secret.lastIndexOf(".");
+  const raw = dot >= 0 ? secret.slice(dot + 1) : secret;
+  const bytes = decodeInviteSecret(raw);
+  return bytes ? base64urlEncode(bytes) : raw;
+}
+
+/** Formats a short invitation URL (`/@<handle>#<token>` for reserved visas, `/join#<token>` for general invites). */
+export function shortInviteLink(
+  origin: string,
+  code: string,
+  options?: { readonly reservedHandle?: string; readonly city?: string },
+): string {
+  const base = origin.replace(/\/+$/, "");
+  const token = encodeInviteSecret(code);
+  const handle = options?.reservedHandle?.trim().replace(/^@/, "").toLowerCase() ?? "";
+  const city = options?.city?.trim() ?? "";
+  if (handle !== "") {
+    return city !== "" ? `${base}/${city}/@${handle}#${token}` : `${base}/@${handle}#${token}`;
+  }
+  return city !== "" ? `${base}/join/${city}#${token}` : `${base}/join#${token}`;
+}
 
 /** Says whether `did` held the coordinator's office at `at` (ms): what counts a coordinator's word on a reserved visa. */
 export type SeatOffice = (did: string, at: number) => boolean;

@@ -116,6 +116,7 @@ export function paletteFor(options?: { readonly dark?: boolean; readonly now?: D
  */
 export const APP_COLORS: ReadonlyMap<string, string> = new Map([
   ["passport", "#1D3B6A"],
+  ["join", "#1D3B6A"],
   ["workshop", "#C8643C"],
   ["push", "#C8643C"],
   ["settings", "#2A3B33"],
