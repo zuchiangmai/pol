@@ -75,9 +75,16 @@ test("apps/cli declares executable pol bin and supports --version / -V in text a
     version: string;
     bin?: Record<string, string>;
   };
-  expect(pkg.bin).toEqual({ pol: "./dist/pol.mjs" });
+  expect(pkg.bin).toEqual({ pol: "./bin/pol.mjs" });
+  const binEntry = join(REPO_ROOT, "apps", "cli", "bin", "pol.mjs");
+  expect(existsSync(binEntry)).toBe(true);
+  expect(readFileSync(binEntry, "utf8").startsWith("#!/usr/bin/env node")).toBe(true);
   expect(existsSync(POL_BIN)).toBe(true);
   expect(readFileSync(POL_BIN, "utf8").startsWith("#!/usr/bin/env node")).toBe(true);
+
+  const binVer = spawnSync(process.execPath, [binEntry, "--version"], { cwd: REPO_ROOT, encoding: "utf8" });
+  expect(binVer.status, binVer.stderr).toBe(0);
+  expect(binVer.stdout.trim()).toBe(`pol ${pkg.version}`);
 
   const longVer = runPol(["--version"]);
   expect(longVer.status).toBe(0);
@@ -654,7 +661,9 @@ test("pol completion generates bash, zsh, and fish scripts covering built-ins, a
     }
     if (shell === "bash" || shell === "zsh") {
       const check = spawnSync(shell, ["-n"], { input: res.stdout, encoding: "utf8" });
-      expect(check.status, check.stderr).toBe(0);
+      if ((check.error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") {
+        expect(check.status, check.stderr).toBe(0);
+      }
     }
   }
 

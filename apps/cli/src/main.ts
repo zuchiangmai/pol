@@ -267,7 +267,7 @@ async function drainOutput(): Promise<void> {
   await Promise.all([flush(process.stdout), flush(process.stderr)]);
 }
 
-if (import.meta.main) {
+if (import.meta.main || Reflect.get(globalThis, Symbol.for("pol.cli.bin")) === true) {
   main()
     .then(async (code) => {
       if (code >= 0) {
