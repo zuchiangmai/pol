@@ -337,4 +337,18 @@ describe("Oura link", () => {
     expect(await r.link.sync({ force: true })).toEqual({ ok: true, written: 0 });
     expect(await r.link.status()).toMatchObject({ state: "connected" });
   });
+
+  it("tells the relay's own refusal from Oura's: a relay 403 is not a membership problem", async () => {
+    const relay = (status: number) => new Response(JSON.stringify({ err: "auth" }), { status, headers: { "x-zu-relay": "1" } });
+    const r = rig((c) =>
+      c.url.endsWith("/h/1/oura/token") ? tokens(1) : c.url.includes("personal_info") ? json({ id: "u-1" }) : relay(403),
+    );
+    await connect(r.link);
+    expect(await r.link.sync({ force: true })).toEqual({ ok: false, code: "server" });
+    const busy = rig((c) =>
+      c.url.endsWith("/h/1/oura/token") ? tokens(1) : c.url.includes("personal_info") ? json({ id: "u-1" }) : relay(429),
+    );
+    await connect(busy.link);
+    expect(await busy.link.sync({ force: true })).toEqual({ ok: false, code: "slow" });
+  });
 });

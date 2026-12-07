@@ -97,11 +97,14 @@ export function createLink(p: Provider, d: LinkDeps): Link {
   const save = async (s: Saved | null) => void (await d.scratch.set(p.key, s ? await d.box.seal(s) : undefined));
 
   const send = async (r: LinkRequest): Promise<Response> => {
+    let res: Response;
     try {
-      return await d.net.fetch(r.url, { ...r.init, ...timeout() });
+      res = await d.net.fetch(r.url, { ...r.init, ...timeout() });
     } catch {
       throw new Stop("network");
     }
+    if (res.headers.get("x-zu-relay") === "1") throw new Stop(res.status === 429 ? "slow" : "server");
+    return res;
   };
 
   const token = async (form: Record<string, string>): Promise<{ access: string; refresh: string; expires: number }> => {
