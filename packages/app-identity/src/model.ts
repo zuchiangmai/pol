@@ -490,14 +490,6 @@ export class IdentityService extends Service implements IdentityModel {
     held: Held | undefined,
     city: string,
   ): Promise<{ readonly name: string | null; readonly handle: string | null }> {
-    const garden = this.home.get("garden");
-    const active = this.home.get("keys")?.did() === did;
-    if (garden && active) {
-      const mine = await garden.mine().catch(() => undefined);
-      if (mine && (mine.name !== null || mine.handle !== undefined)) {
-        return { name: mine.name ?? null, handle: mine.handle ?? null };
-      }
-    }
     const store = this.home.get("store") as RecordClient | undefined;
     if (store && city !== "") {
       const localNames = await Names.list(store, { by: did, to: city }).catch(() => []);
