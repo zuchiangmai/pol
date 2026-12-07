@@ -1,3 +1,4 @@
+import { type ClockLike, clockNow } from "@pol/app-kit";
 import { decodeHeld, encodeHeld, type Held, type KeyringKv, mergeHeld, normalizeHeld } from "@pol/contract/identity";
 import { decode, encode } from "@pol/zu";
 
@@ -217,10 +218,13 @@ export interface Keys {
   forget(did?: string): Promise<void>;
 }
 
-export function keysHere(backend: IDBFactory | KeyringKv | undefined = typeof indexedDB === "undefined" ? undefined : indexedDB): Keys {
+export function keysHere(
+  backend: IDBFactory | KeyringKv | undefined = typeof indexedDB === "undefined" ? undefined : indexedDB,
+  clock?: ClockLike,
+): Keys {
   let lastUsed = 0;
   const stamp = (): number => {
-    lastUsed = Math.max(Date.now(), lastUsed + 1);
+    lastUsed = Math.max(clockNow(clock), lastUsed + 1);
     return lastUsed;
   };
   if (backend && isKeyringKv(backend)) {

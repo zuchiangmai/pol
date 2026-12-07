@@ -1,13 +1,19 @@
+import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { checkCommandSchemas, checkCommandsOffline } from "@pol/app-kit/testing";
+import { openNodeIdempotencyStore } from "@pol/device/node-storage";
 import { afterEach, expect, test } from "vitest";
 import { ALICE, CITY, type Rig, rig } from "../../device/test/rig.ts";
 import { NOTE_TYPE, type NotesModel, notesModel } from "../src/index.ts";
 
 let r: Rig | undefined;
+const tempDirs: string[] = [];
 
 afterEach(async () => {
   await r?.stop();
   r = undefined;
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 const modelOn = (rigged: Rig, who: () => string | undefined = () => ALICE): Promise<NotesModel> =>
@@ -86,5 +92,58 @@ test("notes write and remove return unauthorized with nextStep when signed out",
   if (!removeRes.ok) {
     expect(removeRes.error.code).toBe("forbidden");
     expect(removeRes.error.nextStep).toBeTruthy();
+  }
+});
+
+test("notes write idempotency replays identically, detects input conflicts, and persists in views.db across restart", async () => {
+  r = await rig({ city: true });
+  const model = await modelOn(r);
+  const dir = join(tmpdir(), `pol-notes-idem-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  tempDirs.push(dir);
+  const dbPath = join(dir, "views.db");
+
+  const store1 = openNodeIdempotencyStore(dbPath);
+  const first = await model.commands.write.run(
+    { text: "idempotent note" },
+    { app: "notes", idempotencyKey: "req-1", idempotencyStore: store1, now: () => 1_700_000_000_000 },
+  );
+  const second = await model.commands.write.run(
+    { text: "idempotent note" },
+    { app: "notes", idempotencyKey: "req-1", idempotencyStore: store1, now: () => 1_700_000_001_000 },
+  );
+  store1.close();
+
+  expect(first).toEqual({ ok: true, data: { written: true } });
+  expect(second).toEqual(first);
+
+  const store2 = openNodeIdempotencyStore(dbPath);
+  try {
+    const afterRestart = await model.commands.write.run(
+      { text: "idempotent note" },
+      { app: "notes", idempotencyKey: "req-1", idempotencyStore: store2, now: () => 1_700_000_002_000 },
+    );
+    expect(afterRestart).toEqual(first);
+
+    const conflict = await model.commands.write.run(
+      { text: "mutated payload" },
+      { app: "notes", idempotencyKey: "req-1", idempotencyStore: store2, now: () => 1_700_000_003_000 },
+    );
+    expect(conflict).toMatchObject({
+      ok: false,
+      error: {
+        code: "conflict",
+        retryable: false,
+        messageKey: "Idempotency key already used with different input.",
+      },
+    });
+  } finally {
+    store2.close();
+  }
+
+  const listed = await model.commands.list.run({});
+  expect(listed.ok).toBe(true);
+  if (listed.ok) {
+    expect(listed.data.notes).toHaveLength(1);
+    expect(listed.data.notes[0]?.text).toBe("idempotent note");
   }
 });

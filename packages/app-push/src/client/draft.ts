@@ -1,4 +1,4 @@
-import type { ActionOutcome } from "@pol/app-kit";
+import { unwrapOutcome } from "@pol/app-kit";
 import { describe } from "@pol/locale/perm";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { bindCommands, defineStore } from "@pol/ui/helpers";
@@ -104,12 +104,6 @@ export const pushStore = () =>
     },
   });
 
-async function unwrap<T>(call: Promise<ActionOutcome<T>>): Promise<T> {
-  const res = await call;
-  if (!res.ok) throw new Error(res.error.messageKey);
-  return res.data;
-}
-
 export function pushFace(ctx: Context, model: PushModel): () => PushFace {
   const words = Object.fromEntries(DOMAINS.map((d) => [d, ctx.locale.bind(d) as Say])) as PushFace["words"];
   const cmds = bindCommands(model.commands, "pol-push");
@@ -119,13 +113,13 @@ export function pushFace(ctx: Context, model: PushModel): () => PushFace {
     describe,
     host: globalThis.location?.host ?? "",
     readFile: async (file) => model.inspect({ name: file.name, size: file.size, text: await file.text() }),
-    publish: async (next) => (await unwrap(cmds.publish(next))).id,
+    publish: async (next) => (await unwrapOutcome(cmds.publish(next))).id,
     release: async (id, change) => {
       const { code, ...rest } = change;
-      await unwrap(cmds.release({ app: id, ...rest, ...(code !== undefined ? { code } : {}) }));
+      await unwrapOutcome(cmds.release({ app: id, ...rest, ...(code !== undefined ? { code } : {}) }));
     },
     withdraw: async (id, ok) => {
-      await unwrap(cmds.unpublish({ app: id, withdraw: ok }));
+      await unwrapOutcome(cmds.unpublish({ app: id, withdraw: ok }));
     },
   });
 }

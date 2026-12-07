@@ -1,4 +1,4 @@
-import type { ActionOutcome } from "@pol/app-kit";
+import { unwrapOutcome } from "@pol/app-kit";
 import { decodedRest } from "@pol/contract/routes";
 import { domain } from "@pol/locale/words";
 import { bindCommands, defineStore } from "@pol/ui/helpers";
@@ -76,12 +76,6 @@ function logStore() {
   });
 }
 
-async function unwrap<T>(call: Promise<ActionOutcome<T>>): Promise<T> {
-  const res = await call;
-  if (res.ok) return res.data;
-  throw new Error(res.error.messageKey);
-}
-
 export async function apply(ctx: Context): Promise<void> {
   const model = ctx["model.log"];
   const cmds = bindCommands(model.commands, "log");
@@ -96,16 +90,16 @@ export async function apply(ctx: Context): Promise<void> {
       const parsed: unknown = JSON.parse(res.data.json);
       return parsed;
     },
-    check: () => unwrap(cmds.verify()),
+    check: () => unwrapOutcome(cmds.verify()),
     give: async () => {
-      await unwrap(cmds.transfer({ direction: "give" }));
+      await unwrapOutcome(cmds.transfer({ direction: "give" }));
     },
     take: async () => {
-      await unwrap(cmds.transfer({ direction: "take" }));
+      await unwrapOutcome(cmds.transfer({ direction: "take" }));
     },
-    importText: (text) => unwrap(cmds.import({ text })),
-    importFile: async (file) => unwrap(cmds.import({ text: await file.text() })),
-    exportFile: async (kind, name) => save(name, (await unwrap(cmds.export({ kind }))).text),
+    importText: (text) => unwrapOutcome(cmds.import({ text })),
+    importFile: async (file) => unwrapOutcome(cmds.import({ text: await file.text() })),
+    exportFile: async (kind, name) => save(name, (await unwrapOutcome(cmds.export({ kind }))).text),
     copy,
   });
   const store = logStore();

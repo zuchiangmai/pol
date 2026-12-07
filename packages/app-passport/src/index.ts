@@ -1,6 +1,8 @@
 import {
+  type ClockLike,
   cell,
   claimCode,
+  clockNow,
   derive,
   keepFields,
   LINK_TYPE,
@@ -201,6 +203,7 @@ interface UiState {
 }
 
 export function apply(ctx: Context, config: Config): void {
+  const nowMs = (): number => clockNow(ctx.get("clock") as ClockLike | undefined);
   const cities: string[] = config.city ? [config.city] : [];
   const errors = new Map<string, string>();
   const held = loadHeldInvites(config.heldKey);
@@ -364,7 +367,7 @@ export function apply(ctx: Context, config: Config): void {
   const openSeat = (inv: Invitation | undefined, folded: PassportFoldView): Seat | undefined => {
     const cid = resolveInviteCid(inv, folded);
     const seat = inv && cid !== "" ? folded.seats.get(inv.city)?.seat(cid) : undefined;
-    return seat && seatState(seat, Date.now()) === "open" ? seat : undefined;
+    return seat && seatState(seat, nowMs()) === "open" ? seat : undefined;
   };
 
   const assignedTo = (city: string, did: string | undefined, folded: PassportFoldView): Seat | undefined =>
@@ -637,7 +640,7 @@ export function apply(ctx: Context, config: Config): void {
         ...(cleanNote !== "" ? { note: cleanNote } : {}),
       };
       try {
-        await ctx.store.write({ type: ROLE_TYPE, key: `join-${Date.now()}`, to: city, body, prev });
+        await ctx.store.write({ type: ROLE_TYPE, key: `join-${nowMs()}`, to: city, body, prev });
         return;
       } catch (err) {
         if (!(err instanceof Error && "word" in err && err.word === "stale") || attempt > 0) throw err;
@@ -863,7 +866,7 @@ export function apply(ctx: Context, config: Config): void {
       const latest = town.chain.at(-1)?.cid;
       const body: ValueMap = { who: did, kind: "resident", ok: false };
       try {
-        await ctx.store.write({ type: ROLE_TYPE, key: `leave-${Date.now()}`, to: city, body, prev: latest ? [latest] : [] });
+        await ctx.store.write({ type: ROLE_TYPE, key: `leave-${nowMs()}`, to: city, body, prev: latest ? [latest] : [] });
         await ensureReady();
         return;
       } catch (err) {
@@ -890,7 +893,7 @@ export function apply(ctx: Context, config: Config): void {
       by: did,
       type: PASSPORT_TYPE,
       key: crypto.randomUUID(),
-      at: Date.now(),
+      at: nowMs(),
       body: bodyCid(body),
     });
     return base64urlEncode(encode({ h: header, b: body }));
@@ -923,7 +926,7 @@ export function apply(ctx: Context, config: Config): void {
     const taken = await joinWith(text);
     if (!("error" in taken)) return { kind: "city", city: taken.city };
     if (taken.error !== whyNot("kind")) return { kind: "no", why: taken.error };
-    const got = await checkCode(text, { verify: (h) => ctx.store.verify(h), readCity: townOf, now: Date.now() });
+    const got = await checkCode(text, { verify: (h) => ctx.store.verify(h), readCity: townOf, now: nowMs() });
     if (!got.ok) return { kind: "no", why: whyNotChecked(got.why) };
     const folded = activeFoldSource.getSnapshot();
     const seen: Met = {

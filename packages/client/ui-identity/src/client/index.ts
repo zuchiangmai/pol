@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { cell, type Source } from "@pol/app-kit/source";
 import type { ActionOutcome } from "@pol/contract/outcome";
 import type { RegistrationStatus } from "@pol/device";
@@ -626,17 +627,17 @@ function register(ctx: Context): void {
     const did = (ctx.get("uiCity") as { readonly did?: string } | undefined)?.did;
     return did && did !== "" ? { city: did } : {};
   };
-  const unwrap = async <T>(call: Promise<ActionOutcome<T>>): Promise<void> => {
-    const res = await call;
-    if (!res.ok) throw new Error(res.error.messageKey);
+  const runProfile = async <T>(call: Promise<ActionOutcome<T>>): Promise<void> => {
+    await unwrapOutcome(call);
     await person.refresh();
   };
   const profileActions = cmds
     ? {
-        saveNickname: (nickname: string) => unwrap(cmds.setProfile({ nickname, ...cityArg() })),
-        saveAvatar: (bytes: Uint8Array, mime: string) => unwrap(cmds.setProfile({ avatarBytes: bytes, avatarMime: mime, ...cityArg() })),
-        clearAvatar: () => unwrap(cmds.setProfile({ clearAvatar: true, ...cityArg() })),
-        saveHandle: (handle: string) => unwrap(cmds.claimHandle({ handle, ...cityArg() })),
+        saveNickname: (nickname: string) => runProfile(cmds.setProfile({ nickname, ...cityArg() })),
+        saveAvatar: (bytes: Uint8Array, mime: string) =>
+          runProfile(cmds.setProfile({ avatarBytes: bytes, avatarMime: mime, ...cityArg() })),
+        clearAvatar: () => runProfile(cmds.setProfile({ clearAvatar: true, ...cityArg() })),
+        saveHandle: (handle: string) => runProfile(cmds.claimHandle({ handle, ...cityArg() })),
       }
     : withSaid(
         {

@@ -1,4 +1,4 @@
-import { type ActionOutcome, backTo } from "@pol/app-kit";
+import { backTo, unwrapOutcome } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { bindCommands } from "@pol/ui/helpers";
 import type { Context } from "cordis";
@@ -8,12 +8,6 @@ import { EchoRecapLine } from "./recap.tsx";
 import { echoStore } from "./store.ts";
 
 export const inject = ["slots", "model.echo"];
-
-async function unwrap<T>(pending: Promise<ActionOutcome<T>>): Promise<T> {
-  const res = await pending;
-  if (res.ok) return res.data;
-  throw new Error(res.error.messageKey);
-}
 
 export function apply(ctx: Context): void {
   const model = ctx["model.echo"];
@@ -36,7 +30,7 @@ export function apply(ctx: Context): void {
   const face: EchoFace = {
     hooks: { echo, pref: model.sources.pref, recap: model.sources.recap },
     setPref: async (key, value) => {
-      await unwrap(
+      await unwrapOutcome(
         cmds.setPref(
           key === "period"
             ? { period: value as "30d" | "90d" | "all" }
@@ -47,55 +41,55 @@ export function apply(ctx: Context): void {
       );
     },
     saveSeed: async (event, patch) => {
-      await unwrap(cmds.saveSeed({ event, ...patch }));
+      await unwrapOutcome(cmds.saveSeed({ event, ...patch }));
     },
     saveWatch: async (input, existingId) => {
-      const out = await unwrap(cmds.saveWatch({ ...input, ...(existingId !== undefined ? { id: existingId } : {}) }));
+      const out = await unwrapOutcome(cmds.saveWatch({ ...input, ...(existingId !== undefined ? { id: existingId } : {}) }));
       return out.id;
     },
     saveEventStructure: async (target, patch) => {
-      await unwrap(cmds.saveStructure({ target, ...patch }));
+      await unwrapOutcome(cmds.saveStructure({ target, ...patch }));
     },
     addLink: async (target, url, opts) => {
-      await unwrap(cmds.addLink({ target, url, ...(opts ?? {}) }));
+      await unwrapOutcome(cmds.addLink({ target, url, ...(opts ?? {}) }));
     },
     judge: async (target, keys, verdict, role, meta) => {
-      await unwrap(cmds.judge({ target, keys, verdict, ...(role !== undefined ? { role } : {}), ...(meta ?? {}) }));
+      await unwrapOutcome(cmds.judge({ target, keys, verdict, ...(role !== undefined ? { role } : {}), ...(meta ?? {}) }));
     },
     revisit: async (target) => {
-      const out = await unwrap(cmds.revisit({ target }));
+      const out = await unwrapOutcome(cmds.revisit({ target }));
       return out.updated;
     },
     keep: async (target, keys, hide) => {
-      await unwrap(cmds.keep({ target, keys, hide }));
+      await unwrapOutcome(cmds.keep({ target, keys, hide }));
     },
     saveNote: async (target, text) => {
-      await unwrap(cmds.saveNote({ target, text }));
+      await unwrapOutcome(cmds.saveNote({ target, text }));
     },
     publishNote: async (target, title, text) => {
-      await unwrap(cmds.publishNote({ target, title, text }));
+      await unwrapOutcome(cmds.publishNote({ target, title, text }));
     },
     suggest: async (target, terms) => {
-      const out = await unwrap(cmds.suggest({ target, terms }));
+      const out = await unwrapOutcome(cmds.suggest({ target, terms }));
       return [...out.queries];
     },
     listen: async (target, seed, maxCalls) => {
-      await unwrap(cmds.listen({ target, maxCalls, ...seed }));
+      await unwrapOutcome(cmds.listen({ target, maxCalls, ...seed }));
     },
     listenWatch: async (target, maxCalls) => {
-      await unwrap(cmds.listen({ target, maxCalls }));
+      await unwrapOutcome(cmds.listen({ target, maxCalls }));
     },
     stop: async (target) => {
-      await unwrap(cmds.stop({ target }));
+      await unwrapOutcome(cmds.stop({ target }));
     },
     refreshService: async () => {
-      await unwrap(cmds.quota({ refresh: true }, { silent: true }));
+      await unwrapOutcome(cmds.quota({ refresh: true }, { silent: true }));
     },
     setProviderKey: async (provider, key) => {
-      await unwrap(cmds.setProviderKey({ provider, key }));
+      await unwrapOutcome(cmds.setProviderKey({ provider, key }));
     },
     saveCaps: async (run, month) => {
-      await unwrap(cmds.setQuota({ run, month }));
+      await unwrapOutcome(cmds.setQuota({ run, month }));
     },
     async shareCard(report, ratio) {
       const { renderShareCard } = await import("./lib/card.ts");

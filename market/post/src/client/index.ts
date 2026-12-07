@@ -1,4 +1,4 @@
-import { type ActionOutcome, backTo, cell } from "@pol/app-kit";
+import { backTo, cell, unwrapOutcome } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import { domain } from "@pol/locale/words";
 import type { NameService } from "@pol/names";
@@ -14,12 +14,6 @@ import { SIGN_IN_PARAMS, type SignInReturn, signInFrom } from "./sign-in.ts";
 import { isLocalVideoFile, readPostVideo } from "./video.ts";
 
 export const inject = ["slots", "model.post"];
-
-async function unwrap<T>(call: Promise<ActionOutcome<T>>): Promise<T> {
-  const res = await call;
-  if (res.ok) return res.data;
-  throw new Error(res.error.messageKey);
-}
 
 export function apply(ctx: Context): void {
   const model: PostModel = ctx["model.post"];
@@ -81,7 +75,7 @@ export function apply(ctx: Context): void {
     if (jpegList.length === 0) return undefined;
     const uploaded: MediaAttachment[] = [];
     for (const bytes of jpegList) {
-      uploaded.push(await unwrap(cmds.uploadMedia({ bytes, mime: "image/jpeg" })));
+      uploaded.push(await unwrapOutcome(cmds.uploadMedia({ bytes, mime: "image/jpeg" })));
     }
     return uploaded;
   };
@@ -106,10 +100,10 @@ export function apply(ctx: Context): void {
         ...(scheduledAt !== undefined ? { scheduledAt } : {}),
         ...(targets ? { targets } : {}),
       };
-      return (await unwrap(cmds.create(payload))).id;
+      return (await unwrapOutcome(cmds.create(payload))).id;
     },
     saveDraft: async (draft) => {
-      await unwrap(
+      await unwrapOutcome(
         cmds.update({
           id: draft.id,
           segments: draft.segments,
@@ -132,21 +126,21 @@ export function apply(ctx: Context): void {
         }),
       );
     },
-    duplicateDraft: async (draftId) => (await unwrap(cmds.duplicate({ id: draftId }))).id,
+    duplicateDraft: async (draftId) => (await unwrapOutcome(cmds.duplicate({ id: draftId }))).id,
     deleteDraft: async (draftId) => {
-      await unwrap(cmds.remove({ id: draftId }));
+      await unwrapOutcome(cmds.remove({ id: draftId }));
     },
     togglePinDraft: async (draftId) => {
-      await unwrap(cmds.togglePin({ id: draftId }));
+      await unwrapOutcome(cmds.togglePin({ id: draftId }));
     },
     setSlotTimes: async (times) => {
-      await unwrap(cmds.setSlotTimes({ times }));
+      await unwrapOutcome(cmds.setSlotTimes({ times }));
     },
     attachFile: async (file: File) => {
       if (isLocalVideoFile(file)) {
         const video = await readPostVideo(file);
         const poster = video.poster
-          ? await unwrap(
+          ? await unwrapOutcome(
               cmds.uploadMedia({
                 bytes: video.poster.bytes,
                 mime: video.poster.mime,
@@ -155,7 +149,7 @@ export function apply(ctx: Context): void {
               }),
             ).catch(() => undefined)
           : undefined;
-        return unwrap(
+        return unwrapOutcome(
           cmds.uploadMedia({
             bytes: video.bytes,
             mime: video.mime,
@@ -170,7 +164,7 @@ export function apply(ctx: Context): void {
         );
       }
       const { bytes, mime } = await readFileBytes(file);
-      return unwrap(
+      return unwrapOutcome(
         cmds.uploadMedia({
           bytes,
           mime,
@@ -186,7 +180,7 @@ export function apply(ctx: Context): void {
       alt?: string,
       opts?: { readonly origin?: MediaOrigin; readonly fromRef?: string },
     ) =>
-      unwrap(
+      unwrapOutcome(
         cmds.uploadMedia({
           bytes,
           mime,
@@ -206,7 +200,7 @@ export function apply(ctx: Context): void {
       readonly fromRef?: string;
     }) => {
       const jpeg = await renderWaveQuoteJpeg(opts);
-      return unwrap(
+      return unwrapOutcome(
         cmds.uploadMedia({
           bytes: jpeg,
           mime: "image/jpeg",
@@ -218,7 +212,7 @@ export function apply(ctx: Context): void {
     },
     publishNow: async (draft: PostDraft, cityHost: string, resolveUrl?: (cid: string, mime: string) => string | undefined) => {
       const insSlides = await uploadInsSlidesIfNeeded(draft, cityHost, resolveUrl);
-      return unwrap(cmds.publish({ id: draft.id, ...(insSlides ? { insSlides } : {}) }));
+      return unwrapOutcome(cmds.publish({ id: draft.id, ...(insSlides ? { insSlides } : {}) }));
     },
     scheduleAt: async (
       draft: PostDraft,
@@ -227,25 +221,25 @@ export function apply(ctx: Context): void {
       resolveUrl?: (cid: string, mime: string) => string | undefined,
     ) => {
       const insSlides = await uploadInsSlidesIfNeeded(draft, cityHost, resolveUrl);
-      const res = await unwrap(cmds.schedule({ id: draft.id, runAt, ...(insSlides ? { insSlides } : {}) }));
+      const res = await unwrapOutcome(cmds.schedule({ id: draft.id, runAt, ...(insSlides ? { insSlides } : {}) }));
       return { sentCount: res.sentCount, errors: res.errors };
     },
     unscheduleDraft: async (draftId) => {
-      await unwrap(cmds.unschedule({ id: draftId }));
+      await unwrapOutcome(cmds.unschedule({ id: draftId }));
     },
     takeDownNote: async (key) => {
-      await unwrap(cmds.takeDown({ id: key }));
+      await unwrapOutcome(cmds.takeDown({ id: key }));
     },
     refreshConnections: async () => {
-      await unwrap(cmds.refreshConnections());
+      await unwrapOutcome(cmds.refreshConnections());
     },
     startPlatformAuth: (platform, owner) =>
-      unwrap(cmds.startAuth({ platform, ...(owner ? { owner } : {}), returnTo: window.location.pathname || "/post" })),
+      unwrapOutcome(cmds.startAuth({ platform, ...(owner ? { owner } : {}), returnTo: window.location.pathname || "/post" })),
     connectPlatform: async (platform, input) => {
-      await unwrap(cmds.connect({ platform, ...input }));
+      await unwrapOutcome(cmds.connect({ platform, ...input }));
     },
     disconnectPlatform: async (platform, account) => {
-      await unwrap(
+      await unwrapOutcome(
         cmds.disconnect({
           platform,
           ...(account ? { owner: account.owner, id: account.id, ...(account.holder ? { holder: account.holder } : {}) } : {}),
@@ -253,18 +247,18 @@ export function apply(ctx: Context): void {
       );
     },
     setAccountGrant: async (input) => {
-      await unwrap(cmds.setGrant(input));
+      await unwrapOutcome(cmds.setGrant(input));
     },
     revokeAccountGrant: async (account) => {
-      await unwrap(cmds.revokeGrant(account));
+      await unwrapOutcome(cmds.revokeGrant(account));
     },
     openExternal: (url: string) => window.location.assign(url),
     tSocial: (key: string, values?: Readonly<Record<string, string | number>>) => tSocial(key, values),
     refreshReplies: async (opts?: { readonly force?: boolean }) => {
-      await unwrap(cmds.refreshReplies(opts ?? {}));
+      await unwrapOutcome(cmds.refreshReplies(opts ?? {}));
     },
     sendReply: async (entry: ReplyEntry, text: string) => {
-      await unwrap(
+      await unwrapOutcome(
         cmds.sendReply({
           uid: entry.uid,
           text,
@@ -278,22 +272,23 @@ export function apply(ctx: Context): void {
       );
     },
     markRepliesSeen: async (uids: readonly string[]) => {
-      await unwrap(cmds.markRepliesSeen({ uids }));
+      await unwrapOutcome(cmds.markRepliesSeen({ uids }));
     },
-    polishSegment: async (text, mode) => (await unwrap(cmds.polish({ text, mode }))).text,
+    polishSegment: async (text, mode) => (await unwrapOutcome(cmds.polish({ text, mode }))).text,
     copyLink: (path: string) => {
       const basePath = window.location.pathname || "/post";
       const resolved = path.startsWith("/post?") ? `${basePath}${path.slice("/post".length)}` : path;
       return copyText(`${origin}${resolved}`);
     },
-    loadTapeQuotes: async (itemId) => (await unwrap(cmds.loadTapeQuotes({ itemId }))).quotes,
+    loadTapeQuotes: async (itemId) => (await unwrapOutcome(cmds.loadTapeQuotes({ itemId }))).quotes,
     updateMaterialPrefs: async (patch) => {
-      await unwrap(cmds.updateMaterialPrefs(patch));
+      await unwrapOutcome(cmds.updateMaterialPrefs(patch));
     },
-    createDraftFromRefs: async (refs, eventRef) => (await unwrap(cmds.createFromRefs({ refs, ...(eventRef ? { eventRef } : {}) }))).id,
+    createDraftFromRefs: async (refs, eventRef) =>
+      (await unwrapOutcome(cmds.createFromRefs({ refs, ...(eventRef ? { eventRef } : {}) }))).id,
     createEventDraft: async (event, kind, refs) =>
       (
-        await unwrap(
+        await unwrapOutcome(
           cmds.createEventDraft({
             event,
             kind,
@@ -303,7 +298,7 @@ export function apply(ctx: Context): void {
         )
       ).id,
     backTo,
-    splitTextToSegments: async (title, text) => (await unwrap(cmds.splitText({ title, text }))).segments,
+    splitTextToSegments: async (title, text) => (await unwrapOutcome(cmds.splitText({ title, text }))).segments,
   });
 
   const store = postUiStore();

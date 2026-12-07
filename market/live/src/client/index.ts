@@ -1,4 +1,4 @@
-import { type ActionOutcome, backTo, cell } from "@pol/app-kit";
+import { backTo, cell, unwrapOutcome } from "@pol/app-kit";
 import { bindCommands } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { LiveModel } from "../model.ts";
@@ -11,12 +11,6 @@ export const inject = ["slots", "model.live"];
 const TICK = 30_000;
 const POLL = 10_000;
 const BUSY = 5_000;
-
-async function unwrap<T>(pending: Promise<ActionOutcome<T>>): Promise<T> {
-  const res = await pending;
-  if (res.ok) return res.data;
-  throw new Error(res.error.messageKey);
-}
 
 function follower(model: LiveModel, held: Set<() => void>): (id: string) => () => void {
   return (id) => {
@@ -85,7 +79,7 @@ export function apply(ctx: Context): void {
   const face: LiveFace = {
     hooks: { live: model.sources.live, now },
     say: async (event, text, options) => {
-      await unwrap(
+      await unwrapOutcome(
         cmds.ask({
           event,
           text,
@@ -95,22 +89,22 @@ export function apply(ctx: Context): void {
       );
     },
     like: async (event, thought, on) => {
-      await unwrap(cmds.lean({ event, thought, on }));
+      await unwrapOutcome(cmds.lean({ event, thought, on }));
     },
     hide: async (event, thought) => {
-      await unwrap(cmds.hide({ event, thought }));
+      await unwrapOutcome(cmds.hide({ event, thought }));
     },
     restore: async (event, thought) => {
-      await unwrap(cmds.restore({ event, thought }));
+      await unwrapOutcome(cmds.restore({ event, thought }));
     },
     mark: async (event, thought, as, of) => {
-      await unwrap(cmds.mark({ event, thought, as, ...(of !== undefined ? { of } : {}) }));
+      await unwrapOutcome(cmds.mark({ event, thought, as, ...(of !== undefined ? { of } : {}) }));
     },
     unmark: async (event, thought) => {
-      await unwrap(cmds.unmark({ event, thought }));
+      await unwrapOutcome(cmds.unmark({ event, thought }));
     },
     seal: async (event, input) => {
-      await unwrap(
+      await unwrapOutcome(
         cmds.seal({
           event,
           ...(input?.title !== undefined ? { title: input.title } : {}),
@@ -119,7 +113,7 @@ export function apply(ctx: Context): void {
       );
     },
     draftAbout: async (event) => {
-      const out = await unwrap(cmds.draftAbout({ event }));
+      const out = await unwrapOutcome(cmds.draftAbout({ event }));
       return out.about;
     },
     follow: follower(model, held),

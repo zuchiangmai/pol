@@ -1,16 +1,10 @@
-import type { ActionOutcome } from "@pol/app-kit";
+import { unwrapOutcome } from "@pol/app-kit";
 import { bindCommands } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { R2Transport } from "../model.ts";
 import { type R2Face, R2HostPanel, R2Page, r2UiStore } from "./panel.tsx";
 
 export const inject = ["slots", "model.podcast-r2"];
-
-async function unwrap<T>(call: Promise<ActionOutcome<T>>): Promise<T> {
-  const res = await call;
-  if (res.ok) return res.data;
-  throw new Error(res.error.messageKey);
-}
 
 export function apply(ctx: Context): void {
   const model = ctx["model.podcast-r2"];
@@ -36,12 +30,12 @@ export function apply(ctx: Context): void {
   const face = (): R2Face => ({
     hooks: model.sources,
     saveConfig: async (input) => {
-      await unwrap(cmds.configure(input));
+      await unwrapOutcome(cmds.configure(input));
       return model.sources.config.getSnapshot();
     },
-    rotateVaultKey: async () => (await unwrap(cmds.rotateVaultKey())).vaultKeyHex,
+    rotateVaultKey: async () => (await unwrapOutcome(cmds.rotateVaultKey())).vaultKeyHex,
     pushToR2: async (draftId?: string) => {
-      const res = await unwrap(cmds.push(draftId ? { draftId } : {}));
+      const res = await unwrapOutcome(cmds.push(draftId ? { draftId } : {}));
       return { feedUrl: res.feedUrl, encryptedTracks: res.encryptedTracks };
     },
     copy,

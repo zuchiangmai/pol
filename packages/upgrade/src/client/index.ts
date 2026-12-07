@@ -1,4 +1,4 @@
-import type { ActionOutcome } from "@pol/app-kit";
+import { unwrapOutcome } from "@pol/app-kit";
 import { bindCommands } from "@pol/ui/helpers";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
@@ -71,11 +71,6 @@ function PendingUpgrade(props: Parameters<typeof UpgradePageComponent>[0] & { re
 export async function apply(ctx: Context): Promise<void> {
   const model = ctx["model.upgrade"];
   const cmds = bindCommands(model.commands, GUIDE);
-  const unwrap = async <T>(call: Promise<ActionOutcome<T>>): Promise<T> => {
-    const res = await call;
-    if (res.ok) return res.data;
-    throw new Error(res.error.messageKey);
-  };
   const words = createUpgradeWords();
   const face = (): GuideFace => ({
     hooks: { guide: model.sources.guide },
@@ -86,11 +81,11 @@ export async function apply(ctx: Context): Promise<void> {
       return { refused: text.trim() === "" ? "empty" : "wrong" };
     },
     begin: async (id) => {
-      await unwrap(cmds.migrate({ id }));
+      await unwrapOutcome(cmds.migrate({ id }));
     },
-    checkName: async (name) => (await unwrap(cmds.checkName({ name }))).status,
+    checkName: async (name) => (await unwrapOutcome(cmds.checkName({ name }))).status,
     setName: async (name) => {
-      await unwrap(cmds.setName({ name }));
+      await unwrapOutcome(cmds.setName({ name }));
     },
     enter: () => {
       const identity = ctx.get("uiIdentity") as { enter?(address?: string): void } | undefined;

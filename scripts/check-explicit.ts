@@ -473,6 +473,57 @@ function objectPatternKeyName(prop: AstNode): string | undefined {
   return staticStringValue(key);
 }
 
+export interface BareDateNowHit {
+  readonly line: number;
+  readonly col: number;
+}
+
+function isDateObjectExpr(node: unknown, shadowed: ReadonlySet<string>): boolean {
+  const inner = unwrapExpr(node);
+  if (!inner) return false;
+  if (inner.type === "Identifier" && inner.name === "Date" && !shadowed.has("Date")) return true;
+  return inner.type === "MemberExpression" && memberPropName(inner) === "Date" && isGlobalRootExpr(inner.object, shadowed);
+}
+
+export function findBareDateNow(text: string, path?: string): BareDateNowHit[] {
+  const ast = safeParse(text, path);
+  if (!ast) return [];
+  const imported = new Set<string>();
+  for (const [local, info] of collectImportedBindings(ast)) {
+    if (!info.typeOnly) imported.add(local);
+  }
+  const hits: BareDateNowHit[] = [];
+  const recorded = new Set<string>();
+  const addHit = (offset: number): void => {
+    const loc = lineColOf(text, offset);
+    const key = `${loc.line}:${loc.col}`;
+    if (recorded.has(key)) return;
+    recorded.add(key);
+    hits.push({ line: loc.line, col: loc.col });
+  };
+
+  walkAst(ast, (node, ancestors) => {
+    if (isInTypePosition(node, ancestors)) return;
+    if (node.type === "MemberExpression") {
+      if (memberPropName(node) !== "now") return;
+      const shadowed = boundNamesAt(ast, ancestors, imported);
+      if (isDateObjectExpr(node.object, shadowed)) addHit(node.start);
+      return;
+    }
+    if (node.type === "VariableDeclarator") {
+      const id = node.id as AstNode | undefined;
+      if (id?.type !== "ObjectPattern" || !node.init) return;
+      const shadowed = boundNamesAt(ast, ancestors, imported);
+      if (!isDateObjectExpr(node.init, shadowed)) return;
+      for (const raw of (id.properties as unknown[] | undefined) ?? []) {
+        const prop = raw as AstNode | undefined;
+        if (prop && objectPatternKeyName(prop) === "now") addHit(prop.start);
+      }
+    }
+  });
+  return hits;
+}
+
 export function findMarketAmbientAccess(text: string, path?: string): MarketAmbientHit[] {
   const ast = safeParse(text, path);
   if (!ast) return [];
@@ -941,6 +992,7 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
   }
 
   const CLI_FIRST_EXEMPT_PKGS = new Set(["market/health", "market/health-desk", "packages/app-kit"]);
+  const CLOCK_PROVIDER_FILES = new Set(["packages/device/src/clock.ts", "packages/app-kit/src/time.ts"]);
   const pkgFiles = new Map<string, Set<string>>();
   for (const file of sources) {
     let set = pkgFiles.get(file.pkgDir);
@@ -984,6 +1036,19 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
       for (const hit of findMarketAmbientAccess(file.text, file.path)) {
         problems.push(
           `[no-market-ambient] ${file.path}:${hit.line}:${hit.col} — workshop object layer references ambient '${hit.target}' outside capability facade\n  Fix: inject capabilities via ctx (ctx.store, ctx.pod, ctx.data, ctx.files, or ctx['svc.<name>'].call) instead of ambient browser globals, or move DOM code under src/client/`,
+        );
+      }
+    }
+    const isPluginDomainFile =
+      !CLI_FIRST_EXEMPT_PKGS.has(file.pkgDir) &&
+      !file.pkgDir.startsWith("market/health") &&
+      !CLOCK_PROVIDER_FILES.has(file.path) &&
+      (file.pkgDir.startsWith("packages/app-") || file.pkgDir === "packages/upgrade" || file.pkgDir.startsWith("market/")) &&
+      !/\/src\/client\//.test(file.path);
+    if (isPluginDomainFile) {
+      for (const hit of findBareDateNow(file.text, file.path)) {
+        problems.push(
+          `[no-bare-date-now] ${file.path}:${hit.line}:${hit.col} — plugin domain code references bare 'Date.now' instead of injected clock\n  Fix: inject clock via ctx.clock.now() or clockNow(ctx.get("clock")) from @pol/app-kit for deterministic timestamps`,
         );
       }
     }

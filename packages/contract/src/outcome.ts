@@ -51,10 +51,37 @@ export interface MapFieldDescription extends FieldDescription {
 /** Whether a command only reads state or mutates state / external side effects. */
 export type CommandEffect = "read" | "write";
 
+/** Persisted outcome entry stored for an idempotent write command invocation. */
+export interface IdempotencyEntry {
+  readonly requestHash: string;
+  readonly outcome: ActionOutcome<unknown>;
+  readonly createdAt: number;
+}
+
+/** Full key + value record written into an `IdempotencyStore`. */
+export interface IdempotencyRecord extends IdempotencyEntry {
+  readonly app: string;
+  readonly command: string;
+  readonly key: string;
+}
+
+/** Persistence adapter for first-class command write idempotency keyed by `(app, command, key)`. */
+export interface IdempotencyStore {
+  get(app: string, command: string, key: string): IdempotencyEntry | undefined | Promise<IdempotencyEntry | undefined>;
+  set(record: IdempotencyRecord): void | Promise<void>;
+}
+
 /** Execution context passed to a command invocation. */
 export interface CommandEnv {
   readonly signal?: AbortSignal | undefined;
+  readonly idempotencyKey?: string | undefined;
+  readonly idempotencyStore?: IdempotencyStore | undefined;
+  readonly app?: string | undefined;
+  readonly now?: (() => number) | undefined;
 }
+
+/** Alias for `CommandEnv` used by command dispatch callers. */
+export type CommandContext = CommandEnv;
 
 /** Confirmation policy for a command: `true` for default confirmation, or a prompt builder over typed `Args`. */
 export type CommandConfirm<Args = Record<string, unknown>> = boolean | { confirm(args: Args): Prompt }["confirm"];

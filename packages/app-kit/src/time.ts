@@ -1,3 +1,18 @@
+/** Minimal clock surface providing current epoch milliseconds. */
+export interface ClockLike {
+  now(): number;
+}
+
+/** Default wall-clock provider used only when no injected `ctx.clock` is present. */
+export const SYSTEM_CLOCK: ClockLike = {
+  now: () => Date.now(),
+};
+
+/** Reads current epoch milliseconds from an injected clock, falling back to `SYSTEM_CLOCK` when absent. */
+export function clockNow(clock?: ClockLike | null): number {
+  return (clock ?? SYSTEM_CLOCK).now();
+}
+
 const pad = (n: number): string => String(n).padStart(2, "0");
 const DAYS = ["日", "一", "二", "三", "四", "五", "六"] as const;
 

@@ -1,3 +1,4 @@
+import { type ClockLike, clockNow } from "@pol/app-kit";
 import { field, fields, type LiveFields, readLive } from "@pol/boot/config";
 import type { CityService, CityView, DataService, HeldRecord, LinkService, RecordClient, RequestOptions } from "@pol/device";
 import { bodyCid, type Cid, heldAt, orderChain, parseRoleBody, ROLE_TYPE, type ValueMap } from "@pol/zu";
@@ -87,6 +88,7 @@ export class UpgradeService extends Service {
     readonly sync: (q: { readonly to: string; readonly type: string }) => Promise<void>;
     readonly city: () => CityService | undefined;
     readonly data: () => DataService | undefined;
+    readonly now: () => number;
     readonly debug: (err: unknown) => void;
   };
   private readonly w: {
@@ -130,6 +132,7 @@ export class UpgradeService extends Service {
       },
       city: () => ctx.get("city") as CityService | undefined,
       data: () => ctx.get("data") as DataService | undefined,
+      now: () => clockNow(ctx.get("clock") as ClockLike | undefined),
       debug: (err) => ctx.logger("upgrade").debug(err),
     };
     ctx.inject(["projections"], (c) => {
@@ -229,7 +232,7 @@ export class UpgradeService extends Service {
   private async byOffice(c: Conversion, office: Office | undefined): Promise<"written" | "same" | "wait"> {
     if (settled(c.type, this.me(), await this.atPath(c.type, c.key, c.to), office?.counts ?? (() => false))) return "same";
     if (office?.since === undefined) return "wait";
-    await this.own.write({ type: c.type, key: c.key, to: c.to, body: c.body, at: Math.max(Date.now(), office.since) });
+    await this.own.write({ type: c.type, key: c.key, to: c.to, body: c.body, at: Math.max(this.own.now(), office.since) });
     return "written";
   }
 
@@ -333,7 +336,7 @@ export class UpgradeService extends Service {
     if (said !== undefined && said !== cityDid) {
       throw new Error(`this page is in ${cityDid}, but its host runs ${said}: open the page again before linking`);
     }
-    const text = await successorStatement(statement, old.id, did, Date.now());
+    const text = await successorStatement(statement, old.id, did, this.own.now());
     return this.put(FROM_TYPE, old.id, cityDid, fromBody(old.id, text));
   }
 
@@ -498,7 +501,7 @@ export class UpgradeService extends Service {
       try {
         await this.own.write({
           type: ROLE_TYPE,
-          key: `join-${Date.now()}`,
+          key: `join-${this.own.now()}`,
           to: cityDid,
           body: { who: me, kind: "resident", ok: true },
           prev: town.latest ? [town.latest] : [],
@@ -600,7 +603,7 @@ export class UpgradeService extends Service {
         const timer = setTimeout(fn, ms);
         return () => clearTimeout(timer);
       },
-      now: () => Date.now(),
+      now: () => own.now(),
       get recarryMs() {
         return readLive(config.recarryMs);
       },

@@ -1,4 +1,4 @@
-import { type ActionOutcome, backTo, cell } from "@pol/app-kit";
+import { backTo, cell, unwrapOutcome } from "@pol/app-kit";
 import { bindCommands, sayError } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import { chapterTimes } from "../edit.ts";
@@ -19,12 +19,6 @@ export const inject = ["slots", "model.podcast"];
 const PLACES: { readonly [K in keyof PodcastPlaces]: { readonly kind: "list"; readonly scope: "root" } } = {
   "podcast.host": { kind: "list", scope: "root" },
 };
-
-async function unwrap<T>(call: Promise<ActionOutcome<T>>): Promise<T> {
-  const res = await call;
-  if (res.ok) return res.data;
-  throw new Error(res.error.messageKey);
-}
 
 function fileName(draft: EpisodeDraft, ext: string): string {
   const base = (draft.title || "episode")
@@ -153,30 +147,30 @@ export function apply(ctx: Context): void {
       work,
       noise: noise.state,
     },
-    createDraft: async () => (await unwrap(cmds.create({}))).id,
+    createDraft: async () => (await unwrapOutcome(cmds.create({}))).id,
     setFields: async (draftId, fields) => {
-      await unwrap(cmds.update(updatePayload(draftId, fields)));
+      await unwrapOutcome(cmds.update(updatePayload(draftId, fields)));
     },
     edit: async (draftId, edit) => {
-      await unwrap(cmds.edit(editPayload(draftId, edit)));
+      await unwrapOutcome(cmds.edit(editPayload(draftId, edit)));
       await refreshPlayer(draftId);
     },
     undo: async (draftId) => {
-      await unwrap(cmds.undo({ id: draftId }));
+      await unwrapOutcome(cmds.undo({ id: draftId }));
       await refreshPlayer(draftId);
     },
     redo: async (draftId) => {
-      await unwrap(cmds.redo({ id: draftId }));
+      await unwrapOutcome(cmds.redo({ id: draftId }));
       await refreshPlayer(draftId);
     },
     bin: async (draftId) => {
-      await unwrap(cmds.bin({ id: draftId }));
+      await unwrapOutcome(cmds.bin({ id: draftId }));
     },
     unbin: async (draftId) => {
-      await unwrap(cmds.bin({ id: draftId, restore: true }));
+      await unwrapOutcome(cmds.bin({ id: draftId, restore: true }));
     },
     deleteDraft: async (draftId) => {
-      await unwrap(cmds.remove({ id: draftId }));
+      await unwrapOutcome(cmds.remove({ id: draftId }));
     },
     addFiles: async (draftId, files, as) => {
       if (files.length === 0) return;
@@ -214,7 +208,7 @@ export function apply(ctx: Context): void {
           });
           work.set({ kind: video ? "extract" : "import", share: (i + 1) / (files.length + 1) });
         }
-        await unwrap(cmds.importAudio({ id: draftId, sounds, as }));
+        await unwrapOutcome(cmds.importAudio({ id: draftId, sounds, as }));
       } finally {
         work.set({ kind: "", share: 0 });
       }
@@ -222,9 +216,9 @@ export function apply(ctx: Context): void {
       if (d) void player.prepare(d);
     },
     importTapeTake: async (draftId, takeKey) => {
-      await unwrap(cmds.importTape({ id: draftId, takeKey }));
+      await unwrapOutcome(cmds.importTape({ id: draftId, takeKey }));
     },
-    createEventDraft: async (event) => (await unwrap(cmds.createEventDraft({ event }))).id,
+    createEventDraft: async (event) => (await unwrapOutcome(cmds.createEventDraft({ event }))).id,
     backTo,
     addKitMusic: async (draftId, slot) => {
       const item = model.sources.studio.getSnapshot().soundKit[slot];
@@ -232,7 +226,7 @@ export function apply(ctx: Context): void {
       const bytes = await model.readAsset(item.cid);
       if (!bytes) throw localError("This music isn’t on this device.");
       const decoded = await decodeSound(bytes);
-      await unwrap(
+      await unwrapOutcome(
         cmds.importAudio({
           id: draftId,
           as: "music",
@@ -260,7 +254,7 @@ export function apply(ctx: Context): void {
       const done = await recorder.stop();
       if (!done || done.bytes.byteLength === 0) return;
       const decoded = await decodeSound(done.bytes);
-      await unwrap(
+      await unwrapOutcome(
         cmds.importAudio({
           id: draftId,
           as: "pieces",
@@ -285,7 +279,7 @@ export function apply(ctx: Context): void {
     seek: (draft, ms) => player.seek(draft, ms),
     preparePlay: (draft) => player.prepare(draft),
     setDenoise: async (draft, level) => {
-      await unwrap(cmds.update({ id: draft.id, denoise: level }));
+      await unwrapOutcome(cmds.update({ id: draft.id, denoise: level }));
       await noise.prepare(voices(draft), level);
     },
     prepareNoise: (draft) => noise.prepare(voices(draft), draft.sound?.denoise ?? "off"),
@@ -301,7 +295,7 @@ export function apply(ctx: Context): void {
         const cover = picture && coverBytes ? { bytes: coverBytes, mime: picture.mime } : undefined;
         const file = await fileOf(draft, r, draft.title.trim(), cover, (share) => work.set({ kind: "export", share: 0.65 + share * 0.35 }));
         exported.set(draft.id, file);
-        await unwrap(
+        await unwrapOutcome(
           cmds.recordExport({
             id: draft.id,
             at: Date.now(),
@@ -340,23 +334,23 @@ export function apply(ctx: Context): void {
     },
     uploadImage: async (file) => {
       const { bytes, mime, name } = await readFileBytes(file);
-      return unwrap(cmds.storeAsset({ bytes, mime, path: `covers/${name}` }));
+      return unwrapOutcome(cmds.storeAsset({ bytes, mime, path: `covers/${name}` }));
     },
-    ...(model.pickArchiveCover ? { pickArchiveCover: (cid, mime) => unwrap(cmds.pickArchiveCover({ cid, mime })) } : {}),
-    ...(model.loadTapeQuotes ? { loadTapeQuotes: async (itemId) => (await unwrap(cmds.loadTapeQuotes({ itemId }))).quotes } : {}),
+    ...(model.pickArchiveCover ? { pickArchiveCover: (cid, mime) => unwrapOutcome(cmds.pickArchiveCover({ cid, mime })) } : {}),
+    ...(model.loadTapeQuotes ? { loadTapeQuotes: async (itemId) => (await unwrapOutcome(cmds.loadTapeQuotes({ itemId }))).quotes } : {}),
     saveShow: async (input) => {
-      await unwrap(cmds.saveShow(input));
+      await unwrapOutcome(cmds.saveShow(input));
     },
     setKit: async (slot, file, kit) => {
       if (!file) {
         const { [slot]: _gone, ...rest } = kit;
-        await unwrap(cmds.saveSoundKit(rest));
+        await unwrapOutcome(cmds.saveSoundKit(rest));
         return;
       }
       const { bytes, mime, name } = await readFileBytes(file);
       const decoded = await decodeSound(bytes);
-      const stored = await unwrap(cmds.storeAsset({ bytes, mime, path: `kit/${slot}-${name}` }));
-      await unwrap(
+      const stored = await unwrapOutcome(cmds.storeAsset({ bytes, mime, path: `kit/${slot}-${name}` }));
+      await unwrapOutcome(
         cmds.saveSoundKit({
           ...kit,
           [slot]: {
@@ -401,22 +395,22 @@ export function apply(ctx: Context): void {
           chunks.push(...sessionChunks);
         }
         work.set({ kind: "transcribe", share: 0.98 });
-        await unwrap(cmds.startTranscript({ id: draft.id, chunks, ...(lang ? { lang } : {}) }));
+        await unwrapOutcome(cmds.startTranscript({ id: draft.id, chunks, ...(lang ? { lang } : {}) }));
       } finally {
         work.set({ kind: "", share: 0 });
       }
     },
     resumeTranscript: async (draftId) => {
-      await unwrap(cmds.resumeTranscript({ id: draftId }));
+      await unwrapOutcome(cmds.resumeTranscript({ id: draftId }));
     },
     cancelTranscript: async (draftId) => {
-      await unwrap(cmds.cancelTranscript({ id: draftId }));
+      await unwrapOutcome(cmds.cancelTranscript({ id: draftId }));
     },
-    ...(model.bookRoom ? { bookRoom: (input) => unwrap(cmds.bookRoom(input)) } : {}),
+    ...(model.bookRoom ? { bookRoom: (input) => unwrapOutcome(cmds.bookRoom(input)) } : {}),
     ...(model.cancelRoomBooking
       ? {
           cancelRoomBooking: async (holdId) => {
-            await unwrap(cmds.cancelRoomBooking({ holdId }));
+            await unwrapOutcome(cmds.cancelRoomBooking({ holdId }));
           },
         }
       : {}),
@@ -425,10 +419,10 @@ export function apply(ctx: Context): void {
       const prefix = sample.endsWith("1") ? sample.slice(0, -1) : `${sample} `;
       const out =
         format === "txt"
-          ? await unwrap(cmds.exportTxt({ id: draft.id, speakerPrefix: prefix }))
+          ? await unwrapOutcome(cmds.exportTxt({ id: draft.id, speakerPrefix: prefix }))
           : format === "srt"
-            ? await unwrap(cmds.exportSrt({ id: draft.id, speakerPrefix: prefix }))
-            : await unwrap(cmds.exportVtt({ id: draft.id, speakerPrefix: prefix }));
+            ? await unwrapOutcome(cmds.exportSrt({ id: draft.id, speakerPrefix: prefix }))
+            : await unwrapOutcome(cmds.exportVtt({ id: draft.id, speakerPrefix: prefix }));
       const mime =
         format === "vtt" ? "text/vtt;charset=utf-8" : format === "srt" ? "application/x-subrip;charset=utf-8" : "text/plain;charset=utf-8";
       await saveTextFile(fileName(draft, format), out.content, mime);

@@ -1,4 +1,4 @@
-import { type ActionOutcome, cell, derive, type Source } from "@pol/app-kit";
+import { cell, derive, type Source, unwrapOutcome } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import { lang } from "@pol/locale/words";
 import type { NameService } from "@pol/names";
@@ -115,12 +115,6 @@ function drops(heard: DropHeard): () => void {
   };
 }
 
-async function unwrap<T>(call: Promise<ActionOutcome<T>>): Promise<T> {
-  const res = await call;
-  if (res.ok) return res.data;
-  throw new Error(res.error.messageKey);
-}
-
 const throwLocalized = (err: unknown): never => {
   throw sayError("archive", err);
 };
@@ -213,7 +207,7 @@ export function apply(ctx: Context): void {
       d.close();
     }
     const sh = sharerArg(sharer);
-    const res = await unwrap(
+    const res = await unwrapOutcome(
       cmds.addItem({
         channel: chanId,
         kind: "file",
@@ -232,7 +226,7 @@ export function apply(ctx: Context): void {
   const addVideo = async (chanId: string, file: File, priv: boolean, title: string, sharer: ArcSharer | null): Promise<string> => {
     const v = await readVideo(file);
     const sh = sharerArg(sharer);
-    const res = await unwrap(
+    const res = await unwrapOutcome(
       cmds.addItem({
         channel: chanId,
         kind: "video",
@@ -264,7 +258,7 @@ export function apply(ctx: Context): void {
     }
     const pic = await picture(file);
     const sh = sharerArg(sharer);
-    const res = await unwrap(
+    const res = await unwrapOutcome(
       cmds.addItem({
         channel: chanId,
         kind: "image",
@@ -317,7 +311,7 @@ export function apply(ctx: Context): void {
         const desc = it.desc || got?.desc || "";
         const site = it.site || got?.site || "";
         const sh = sharerArg(sharer);
-        const res = await unwrap(
+        const res = await unwrapOutcome(
           cmds.addItem({
             channel: chanId,
             kind: "link",
@@ -344,7 +338,7 @@ export function apply(ctx: Context): void {
       const s = String(it.body || it.title || "").trim();
       if (!s) throw new Error("Write something first.");
       const sh = sharerArg(sharer);
-      const res = await unwrap(
+      const res = await unwrapOutcome(
         cmds.addItem({
           channel: chanId,
           kind: "text",
@@ -410,7 +404,7 @@ export function apply(ctx: Context): void {
       const auto = existingTake && existingTake.segs.length > 0 && texts.length > 0 ? draftFlips(texts, existingTake.segs) : null;
       const title = (input.title || input.doc.name.replace(/\.[^.]+$/, "")).trim().slice(0, 120) || "Slide transcripts";
       const sh = sharerArg(sharer);
-      const res = await unwrap(
+      const res = await unwrapOutcome(
         cmds.addDeck({
           channel: chanId,
           title,
@@ -434,7 +428,7 @@ export function apply(ctx: Context): void {
 
   const design = async (payload: unknown): Promise<unknown> => {
     const map = payload !== null && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
-    return (await unwrap(cmds.design({ payload: map }))).result;
+    return (await unwrapOutcome(cmds.design({ payload: map }))).result;
   };
 
   let turn: Promise<unknown> = Promise.resolve();
@@ -448,7 +442,7 @@ export function apply(ctx: Context): void {
   const edit: ArchiveFace["edit"] = async (kind, id, key, value) => {
     if (key === "sharer") {
       const sh = value !== null && typeof value === "object" ? (value as ArcSharer) : null;
-      await unwrap(
+      await unwrapOutcome(
         cmds.edit({
           kind,
           id,
@@ -463,36 +457,37 @@ export function apply(ctx: Context): void {
       return;
     }
     if (key === "title" || key === "body" || key === "about" || key === "status") {
-      await unwrap(cmds.edit({ kind, id, key, value: typeof value === "string" ? value : "" }));
+      await unwrapOutcome(cmds.edit({ kind, id, key, value: typeof value === "string" ? value : "" }));
     }
   };
 
   const setPref: ArchiveFace["setPref"] = async (key, value) => {
-    if (key === "space" && (value === "me" || value === "city")) await unwrap(cmds.setPref({ space: value }));
-    else if (key === "tidy" && typeof value === "boolean") await unwrap(cmds.setPref({ tidy: value }));
-    else if (key === "tr" && typeof value === "string") await unwrap(cmds.setPref({ tr: value }));
+    if (key === "space" && (value === "me" || value === "city")) await unwrapOutcome(cmds.setPref({ space: value }));
+    else if (key === "tidy" && typeof value === "boolean") await unwrapOutcome(cmds.setPref({ tidy: value }));
+    else if (key === "tr" && typeof value === "string") await unwrapOutcome(cmds.setPref({ tr: value }));
   };
 
   const face: ArchiveFace = {
     hooks: { archive, pref: model.sources.pref, names },
     setPref,
-    newChannel: async (title, set) => (await unwrap(cmds.newChannel({ title, ...(set !== undefined ? { set } : {}) }))).id,
-    connect: async (channel, target, on) => void (await unwrap(cmds.connect({ channel, target, on }))),
+    newChannel: async (title, set) => (await unwrapOutcome(cmds.newChannel({ title, ...(set !== undefined ? { set } : {}) }))).id,
+    connect: async (channel, target, on) => void (await unwrapOutcome(cmds.connect({ channel, target, on }))),
     edit,
-    setStatus: async (id, status) => void (await unwrap(cmds.edit({ kind: "c", id, key: "status", value: status }))),
-    dropChannel: async (id) => void (await unwrap(cmds.remove({ id }))),
-    autoCollect: async (channel, events, tags) => void (await unwrap(cmds.autoCollect({ channel, events, tags }))),
-    reorder: async (channel, id, before) => void (await unwrap(cmds.reorder({ channel, id, ...(before !== null ? { before } : {}) }))),
-    comment: async (id, text) => void (await unwrap(cmds.comment({ id, text }))),
-    mark: async (id, to) => void (await unwrap(cmds.remove({ id, mode: to }))),
+    setStatus: async (id, status) => void (await unwrapOutcome(cmds.edit({ kind: "c", id, key: "status", value: status }))),
+    dropChannel: async (id) => void (await unwrapOutcome(cmds.remove({ id }))),
+    autoCollect: async (channel, events, tags) => void (await unwrapOutcome(cmds.autoCollect({ channel, events, tags }))),
+    reorder: async (channel, id, before) =>
+      void (await unwrapOutcome(cmds.reorder({ channel, id, ...(before !== null ? { before } : {}) }))),
+    comment: async (id, text) => void (await unwrapOutcome(cmds.comment({ id, text }))),
+    mark: async (id, to) => void (await unwrapOutcome(cmds.remove({ id, mode: to }))),
     design,
     add,
     addDeck,
-    ...(model.saveFlips ? { saveFlips: async (id, flips, end) => void (await unwrap(cmds.saveFlips({ id, flips, end }))) } : {}),
+    ...(model.saveFlips ? { saveFlips: async (id, flips, end) => void (await unwrapOutcome(cmds.saveFlips({ id, flips, end }))) } : {}),
     ...(model.saveArticle
       ? {
           saveArticle: async (id, articleLang, article) =>
-            void (await unwrap(cmds.saveArticle({ id, lang: articleLang, sections: article.sections }))),
+            void (await unwrapOutcome(cmds.saveArticle({ id, lang: articleLang, sections: article.sections }))),
         }
       : {}),
     ...(model.translateTake
@@ -500,25 +495,25 @@ export function apply(ctx: Context): void {
           translateTake: (takeId, trLang, onProgress, stop) =>
             onProgress
               ? (model.translateTake as NonNullable<ArchiveFace["translateTake"]>)(takeId, trLang, onProgress, stop).catch(throwLocalized)
-              : unwrap(cmds.translate({ takeId, lang: trLang }, { signal: stop })),
+              : unwrapOutcome(cmds.translate({ takeId, lang: trLang }, { signal: stop })),
         }
       : {}),
-    ...(model.transcribeTake ? { transcribeTake: async (takeId) => void (await unwrap(cmds.transcribe({ takeId }))) } : {}),
+    ...(model.transcribeTake ? { transcribeTake: async (takeId) => void (await unwrapOutcome(cmds.transcribe({ takeId }))) } : {}),
     ...(model.importTranscript
       ? {
           importTranscript: async (takeId: string, file: File) =>
-            (await unwrap(cmds.importTranscript({ takeId, captions: await file.text() }))).segments,
+            (await unwrapOutcome(cmds.importTranscript({ takeId, captions: await file.text() }))).segments,
         }
       : {}),
     addText: async (channel, title, body, from, priv) =>
-      (await unwrap(cmds.addItem({ channel, kind: "text", title, body, from, ...(priv ? { private: true } : {}) }))).id,
+      (await unwrapOutcome(cmds.addItem({ channel, kind: "text", title, body, from, ...(priv ? { private: true } : {}) }))).id,
     addCanvas: async (channel, canvas, title, from, priv) => {
       try {
         const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/jpeg", 0.9));
         if (!blob) throw new Error("Can’t read this file.");
         const img = await shrink(new File([blob], "poster.jpg", { type: "image/jpeg" }), { max: 1350, bytes: 700000 });
         return (
-          await unwrap(
+          await unwrapOutcome(
             cmds.addItem({
               channel,
               kind: "image",

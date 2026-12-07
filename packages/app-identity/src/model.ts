@@ -1,7 +1,9 @@
 import {
   type CardAvatar,
   Cards,
+  type ClockLike,
   cardAvatarSchema,
+  clockNow,
   isReadingBody,
   isStandIn,
   Names,
@@ -413,13 +415,18 @@ export class IdentityService extends Service implements IdentityModel {
     });
   }
 
+  private nowMs(): number {
+    return clockNow(this.home.get("clock") as ClockLike | undefined);
+  }
+
   keysStore(): Keys {
     if (!this.m.keys) {
       if (!this.m.keyringOpened) {
         this.m.keyringOpened = true;
         this.m.keyring = this.home.bail("identity/keyring");
       }
-      this.m.keys = this.m.keyring ? keysHere(this.m.keyring) : keysHere();
+      const clock: ClockLike = { now: () => this.nowMs() };
+      this.m.keys = this.m.keyring ? keysHere(this.m.keyring, clock) : keysHere(undefined, clock);
     }
     return this.m.keys;
   }
@@ -622,7 +629,7 @@ export class IdentityService extends Service implements IdentityModel {
     }
 
     const vault = await deriveInitialVault(did, rotationSecret);
-    const now = Date.now();
+    const now = this.nowMs();
     const held: Held = {
       did,
       secret,
@@ -735,7 +742,7 @@ export class IdentityService extends Service implements IdentityModel {
     if (!target) return;
     const held = await keys.get(target);
     if (!held) return;
-    await keys.save({ ...held, saved: Date.now() }, (await keys.load())?.did === target);
+    await keys.save({ ...held, saved: this.nowMs() }, (await keys.load())?.did === target);
     await this.refreshSnapshot();
   }
 
@@ -782,7 +789,7 @@ export class IdentityService extends Service implements IdentityModel {
     const directory = this.resolveDirectory();
     const dev = this.resolveDev();
     const code = await newLoginCode(host);
-    options.onCode?.({ url: code.url, roomUrl: code.roomUrl, until: Date.now() + (options.timeoutMs ?? CODE_MS) });
+    options.onCode?.({ url: code.url, roomUrl: code.roomUrl, until: this.nowMs() + (options.timeoutMs ?? CODE_MS) });
 
     const sealed = await waitForSealed(code.roomUrl, {
       ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),

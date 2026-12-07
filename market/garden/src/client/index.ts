@@ -1,4 +1,4 @@
-import { type ActionOutcome, cell, derive, refusal, type Source } from "@pol/app-kit";
+import { cell, derive, refusal, type Source, unwrapOutcome } from "@pol/app-kit";
 import { qr as qrSvg } from "@pol/qr";
 import { bindCommands, sayError, sentence } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
@@ -129,12 +129,6 @@ async function siteFiles(list: readonly File[]): Promise<SiteFile[]> {
   return out;
 }
 
-async function unwrap<T>(call: Promise<ActionOutcome<T>>): Promise<T> {
-  const res = await call;
-  if (res.ok) return res.data;
-  throw new Error(res.error.messageKey);
-}
-
 const throwLocalized = (err: unknown): never => {
   throw sayError("garden", err);
 };
@@ -153,7 +147,7 @@ export function apply(ctx: Context): void {
     }
     const bytes = MIMES.has(file.type) ? strip(new Uint8Array(await file.arrayBuffer()), file.type) : null;
     if (!bytes) return throwLocalized(refusal("This kind of file isn’t supported."));
-    return (await unwrap(cmds.keepFile({ bytes, mime: file.type }))).cid;
+    return (await unwrapOutcome(cmds.keepFile({ bytes, mime: file.type }))).cid;
   };
 
   const keyboard = cell(0);
@@ -220,32 +214,32 @@ export function apply(ctx: Context): void {
     changeStudio: (fn, key) => model.changeStudio(fn, key).catch(throwLocalized),
     studioUndo: () => model.studioUndo().catch(throwLocalized),
     studioRedo: () => model.studioRedo().catch(throwLocalized),
-    generateStudioSite: async (input) => void (await unwrap(cmds.generateStudio(input))),
+    generateStudioSite: async (input) => void (await unwrapOutcome(cmds.generateStudio(input))),
     publishStudioSite: async () => {
-      const res = await unwrap(cmds.publish({ mode: "studio" }));
+      const res = await unwrapOutcome(cmds.publish({ mode: "studio" }));
       return { status: res.status, ...(res.reason !== undefined ? { reason: res.reason } : {}) };
     },
-    importStudioFiles: async (files) => void (await unwrap(cmds.import({ format: "studio", files }))),
+    importStudioFiles: async (files) => void (await unwrapOutcome(cmds.import({ format: "studio", files }))),
     keepStudioMedia: async (bytes, mime) => {
-      const stored = await unwrap(cmds.keepFile({ bytes, mime, studio: true }));
+      const stored = await unwrapOutcome(cmds.keepFile({ bytes, mime, studio: true }));
       return { path: stored.path ?? `/media/${stored.cid}`, cid: stored.cid, size: stored.size };
     },
-    setFeatured: async (handles) => void (await unwrap(cmds.setFeatured({ handles }))),
-    loadTapeQuotes: async (itemId) => (await unwrap(cmds.loadTapeQuotes({ itemId }))).quotes,
+    setFeatured: async (handles) => void (await unwrapOutcome(cmds.setFeatured({ handles }))),
+    loadTapeQuotes: async (itemId) => (await unwrapOutcome(cmds.loadTapeQuotes({ itemId }))).quotes,
     publish: async () => {
-      const res = await unwrap(cmds.publish({ mode: "garden" }));
+      const res = await unwrapOutcome(cmds.publish({ mode: "garden" }));
       return { status: res.status, ...(res.reason !== undefined ? { reason: res.reason } : {}) };
     },
     send: () => model.send().catch(throwLocalized),
-    unpublish: async (plot) => (await unwrap(cmds.unpublish(plot !== undefined ? { plot } : {}))).unpublished,
-    reshow: async (id) => void (await unwrap(cmds.reshow({ id }))),
-    showForm: async (kind) => void (await unwrap(cmds.reshow({ kind }))),
-    takeName: async (name) => void (await unwrap(cmds.takeName({ name }))),
-    resolve: (name) => unwrap(cmds.resolve({ name })),
-    fillCard: async (id, url, again) => void (await unwrap(cmds.fillCard({ id, url, ...(again !== undefined ? { again } : {}) }))),
+    unpublish: async (plot) => (await unwrapOutcome(cmds.unpublish(plot !== undefined ? { plot } : {}))).unpublished,
+    reshow: async (id) => void (await unwrapOutcome(cmds.reshow({ id }))),
+    showForm: async (kind) => void (await unwrapOutcome(cmds.reshow({ kind }))),
+    takeName: async (name) => void (await unwrapOutcome(cmds.takeName({ name }))),
+    resolve: (name) => unwrapOutcome(cmds.resolve({ name })),
+    fillCard: async (id, url, again) => void (await unwrapOutcome(cmds.fillCard({ id, url, ...(again !== undefined ? { again } : {}) }))),
     imageFrom: (url) => model.imageFrom(url).catch(throwLocalized),
     uploadSite: async (files, plot) =>
-      void (await unwrap(cmds.import({ format: "static", files, ...(plot !== undefined ? { plot } : {}) }))),
+      void (await unwrapOutcome(cmds.import({ format: "static", files, ...(plot !== undefined ? { plot } : {}) }))),
     draftNow,
     studioNow,
     gardenNow: () => model.sources.garden.getSnapshot(),
@@ -278,7 +272,7 @@ export function apply(ctx: Context): void {
         outBytes = strip(new Uint8Array(await file.arrayBuffer()), file.type);
       }
       if (!outBytes) return throwLocalized(refusal("This kind of file isn’t supported."));
-      const stored = await unwrap(cmds.keepFile({ bytes: outBytes, mime: outMime, studio: true }));
+      const stored = await unwrapOutcome(cmds.keepFile({ bytes: outBytes, mime: outMime, studio: true }));
       return { path: stored.path ?? `/media/${stored.cid}`, cid: stored.cid, size: stored.size, mime: outMime, focal };
     },
     async keepOriginal(file, shown) {
@@ -440,7 +434,7 @@ export function apply(ctx: Context): void {
 
   const read: ReadFace = {
     hooks: { garden: model.sources.garden, stroll },
-    open: (name, version) => unwrap(cmds.open({ name, ...(version !== undefined ? { version } : {}) })),
+    open: (name, version) => unwrapOutcome(cmds.open({ name, ...(version !== undefined ? { version } : {}) })),
     leaveStroll: () => stroll.set(false),
     versionParam: () => (typeof location === "undefined" ? "" : new URLSearchParams(location.search).get("v") || ""),
     replace: (address) => ctx.get("layout", false)?.go(address, { replace: true }),
@@ -477,9 +471,9 @@ export function apply(ctx: Context): void {
       const list = await pick(".zip,.html,.htm,application/zip,text/html", false);
       if (list.length === 0) return;
       const files = await siteFiles(list).catch(throwLocalized);
-      await unwrap(cmds.import({ format: "static", seat, files }));
+      await unwrapOutcome(cmds.import({ format: "static", seat, files }));
     },
-    nameCard: async (seat, name) => void (await unwrap(cmds.setCard({ seat, name }))),
+    nameCard: async (seat, name) => void (await unwrapOutcome(cmds.setCard({ seat, name }))),
   };
   ctx.slots.inject("who.page", () =>
     ctx.slots.register({ name: "who.page", id: "garden", order: 0, locale: "garden", inject: () => whoFace }, WhoGardenPage),

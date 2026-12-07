@@ -1,3 +1,4 @@
+import { clockNow } from "@pol/app-kit";
 import { base58Decode, base58Encode, concat, sha256, utf8, verify } from "@pol/zu";
 import { identityOf, isId, jcs } from "./v02.ts";
 
@@ -200,7 +201,7 @@ interface Verified {
   readonly scid: string;
 }
 
-export function verifyLog(log: unknown, witness: unknown, now: number = Date.now()): Verified {
+export function verifyLog(log: unknown, witness: unknown, now: number = clockNow()): Verified {
   if (!Array.isArray(log) || log.length === 0) throw invalid("no log");
   const versions: Version[] = [];
   let params: Params | undefined;
@@ -361,7 +362,7 @@ interface Canonical {
 
 export type DidRefusal = "no-did-log" | "did-log-invalid" | "did-log-forked" | "did-deactivated" | "key-not-current";
 
-export function canonicalOf(candidates: readonly Candidate[], oldId: string, now: number = Date.now()): Canonical | DidRefusal {
+export function canonicalOf(candidates: readonly Candidate[], oldId: string, now: number = clockNow()): Canonical | DidRefusal {
   if (candidates.length === 0) return "no-did-log";
   let best: Canonical | undefined;
   const scids = new Set<string>();
@@ -399,7 +400,7 @@ export function didKey(
   candidates: readonly Candidate[],
   oldId: string,
   key: string,
-  now: number = Date.now(),
+  now: number = clockNow(),
 ): { did: string } | DidRefusal {
   const canon = canonicalOf(candidates, oldId, now);
   if (typeof canon === "string") return canon;

@@ -1,4 +1,4 @@
-import type { ActionOutcome } from "@pol/app-kit";
+import { unwrapOutcome } from "@pol/app-kit";
 import { bindCommands } from "@pol/ui/helpers";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import type { Context } from "cordis";
@@ -50,34 +50,29 @@ export const inject = ["slots", "model.services"];
 export function apply(ctx: Context): void {
   const model = ctx["model.services"];
   const cmds = bindCommands(model.commands, "pol-services");
-  const unwrap = async <T>(call: Promise<ActionOutcome<T>>): Promise<T> => {
-    const res = await call;
-    if (res.ok) return res.data;
-    throw new Error(res.error.messageKey);
-  };
   const face = (): ServicesFace => ({
     hooks: model.sources,
     choose: async (service, source) => {
-      await unwrap(cmds.choose(source === undefined ? { service } : { service, source }));
+      await unwrapOutcome(cmds.choose(source === undefined ? { service } : { service, source }));
     },
     setKey: async (name, value) => {
-      await unwrap(cmds.setKey({ name, value }));
+      await unwrapOutcome(cmds.setKey({ name, value }));
     },
     deleteKey: async (name) => {
-      await unwrap(cmds.deleteKey({ name }));
+      await unwrapOutcome(cmds.deleteKey({ name }));
     },
-    importEnv: async (text) => (await unwrap(cmds.importEnv({ text }))).imported,
+    importEnv: async (text) => (await unwrapOutcome(cmds.importEnv({ text }))).imported,
     ...(model.configurePersonalAi
       ? {
           configurePersonalAi: async (input) => {
-            await unwrap(cmds.configurePersonalAi(input));
+            await unwrapOutcome(cmds.configurePersonalAi(input));
           },
         }
       : {}),
     ...(model.clearPersonalAi
       ? {
           clearPersonalAi: async () => {
-            await unwrap(cmds.clearPersonalAi());
+            await unwrapOutcome(cmds.clearPersonalAi());
           },
         }
       : {}),

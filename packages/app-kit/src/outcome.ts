@@ -1,6 +1,51 @@
 import type { ActionError, ActionErrorCode, ActionOutcome } from "@pol/contract/outcome";
+import { fillWords } from "@pol/contract/refusal";
 
 const CONTROL = /[\p{Cc}\u2028\u2029]/gu;
+
+/** Error thrown by `unwrapOutcome` preserving the structured `ActionError` fields alongside the human message. */
+export interface OutcomeError extends Error {
+  readonly code: ActionErrorCode;
+  readonly retryable: boolean;
+  readonly field?: string;
+  readonly nextStep?: string;
+  readonly outcomeError: ActionError;
+}
+
+function isPromiseLike<T>(value: ActionOutcome<T> | PromiseLike<ActionOutcome<T>>): value is PromiseLike<ActionOutcome<T>> {
+  return typeof value === "object" && value !== null && "then" in value && typeof value.then === "function";
+}
+
+function toOutcomeError(error: ActionError): OutcomeError {
+  const message = error.messageValues ? fillWords(error.messageKey, error.messageValues) : error.messageKey;
+  const err: OutcomeError = Object.assign(new Error(message), {
+    code: error.code,
+    retryable: error.retryable,
+    ...(error.field !== undefined ? { field: error.field } : {}),
+    ...(error.nextStep !== undefined ? { nextStep: error.nextStep } : {}),
+    outcomeError: error,
+  });
+  for (const [k, v] of Object.entries(error)) {
+    if (k !== "code" && k !== "retryable" && k !== "field" && k !== "nextStep" && k !== "messageKey" && k !== "messageValues") {
+      Reflect.set(err, k, v);
+    }
+  }
+  return err;
+}
+
+/** Unwraps an `ActionOutcome` (or promise of one), returning its `data` or throwing an `OutcomeError` with `code` and `message`. */
+export function unwrapOutcome<T>(outcome: ActionOutcome<T>): T;
+export function unwrapOutcome<T>(outcome: PromiseLike<ActionOutcome<T>>): Promise<T>;
+export function unwrapOutcome<T>(outcome: ActionOutcome<T> | PromiseLike<ActionOutcome<T>>): T | Promise<T> {
+  if (isPromiseLike(outcome)) {
+    return Promise.resolve(outcome).then((resolved) => {
+      if (resolved.ok) return resolved.data;
+      throw toOutcomeError(resolved.error);
+    });
+  }
+  if (outcome.ok) return outcome.data;
+  throw toOutcomeError(outcome.error);
+}
 
 const ERR_PICK_DECISION = "Choose approve or decline.";
 const ERR_NO_REASON_OK = "Approving takes no reason.";

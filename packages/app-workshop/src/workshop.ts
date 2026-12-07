@@ -1,4 +1,4 @@
-import { cell, derive, keepFields, localReady, readSite, sameData } from "@pol/app-kit";
+import { type ClockLike, cell, clockNow, derive, keepFields, localReady, readSite, sameData } from "@pol/app-kit";
 import type { AppStatus, Shipped as ShippedRow } from "@pol/apps";
 import { type City, readCityLocal } from "@pol/contract/city";
 import { DEFAULT_TYPE, DESK_TYPE, type Listing, marketOf, TAKEDOWN_TYPE } from "@pol/contract/market";
@@ -99,6 +99,7 @@ const EMPTY_SIDE: CitySide = {
 
 export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel {
   const home = config.city;
+  const nowMs = (): number => clockNow(ctx.get("clock") as ClockLike | undefined);
   let live = true;
   ctx.effect(
     () => () => {
@@ -436,7 +437,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
         );
       }
     } finally {
-      if (markOpened) openedAt = Date.now();
+      if (markOpened) openedAt = nowMs();
       if (live) {
         sideCell.set(keepFields(sideCell.getSnapshot(), { ...sideCell.getSnapshot(), loading: false }));
         market.getSnapshot();
@@ -524,7 +525,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
 
   const openAction = async (): Promise<void> => {
     looked();
-    if (Date.now() - openedAt <= FRESH_MS) return;
+    if (nowMs() - openedAt <= FRESH_MS) return;
     await read(true);
   };
   const visitAction = async (city: string): Promise<void> => {

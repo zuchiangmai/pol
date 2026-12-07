@@ -61,27 +61,58 @@ function podcastSourceOf(raw: unknown): Source<PodcastDomainSnapshot> | undefine
   return undefined;
 }
 
-async function awaitPodcastReady(
+interface PodcastBarrier {
+  readonly source: Source<PodcastDomainSnapshot>;
+  awaitReady(signal?: AbortSignal): Promise<PodcastDomainSnapshot>;
+}
+
+function createPodcastBarrier(
   studio: Source<PodcastDomainSnapshot>,
-  clock: R2Ctx["clock"] | undefined,
-  timeoutMs = 200,
-): Promise<PodcastDomainSnapshot> {
-  const current = studio.getSnapshot();
-  if (current.loaded) return current;
+  onDispose: Set<() => void>,
+  isDisposed: () => boolean,
+): PodcastBarrier {
+  let resolved = studio.getSnapshot().loaded || isDisposed();
   let stop: (() => void) | undefined;
-  try {
-    const loaded = new Promise<void>((resolve) => {
-      stop = studio.subscribe(() => {
-        if (studio.getSnapshot().loaded) resolve();
+  const readyPromise = resolved
+    ? Promise.resolve()
+    : new Promise<void>((resolve) => {
+        const done = (): void => {
+          if (resolved) return;
+          resolved = true;
+          stop?.();
+          stop = undefined;
+          onDispose.delete(done);
+          resolve();
+        };
+        onDispose.add(done);
+        stop = studio.subscribe(() => {
+          if (studio.getSnapshot().loaded) done();
+        });
+        if (studio.getSnapshot().loaded || isDisposed()) done();
       });
-      if (studio.getSnapshot().loaded) resolve();
-    });
-    const deadline = clock?.pause ? clock.pause(timeoutMs) : Promise.resolve();
-    await Promise.race([loaded, deadline]);
-    return studio.getSnapshot();
-  } finally {
-    stop?.();
-  }
+
+  return {
+    source: studio,
+    async awaitReady(signal?: AbortSignal): Promise<PodcastDomainSnapshot> {
+      const current = studio.getSnapshot();
+      if (current.loaded || resolved || signal?.aborted) return current;
+      if (!signal) {
+        await readyPromise;
+        return studio.getSnapshot();
+      }
+      await new Promise<void>((resolve) => {
+        const onAbort = (): void => {
+          resolve();
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        void readyPromise.then(() => {
+          signal.removeEventListener("abort", onAbort);
+          resolve();
+        });
+      });
+      return studio.getSnapshot();
+    },
+  };
 }
 
 function audioExtension(mime: string, format?: string): string {
@@ -113,6 +144,14 @@ export function apply(ctx: R2Ctx): void {
   const configCell = cell<R2BucketConfig>(emptyConfig());
   const statusCell = cell<R2PushStatus>({ busy: false, step: "" });
   let transport: R2Transport | undefined;
+  let disposed = false;
+  const onDispose = new Set<() => void>();
+  let barrier: PodcastBarrier | undefined;
+  ctx.effect(() => () => {
+    disposed = true;
+    for (const fn of [...onDispose]) fn();
+    onDispose.clear();
+  });
 
   const ready = (async (): Promise<void> => {
     const list = await ConfigStore.list(ctx.data);
@@ -131,10 +170,13 @@ export function apply(ctx: R2Ctx): void {
     return configCell.getSnapshot();
   };
 
-  const readPodcast = async (): Promise<PodcastDomainSnapshot | undefined> => {
+  const readPodcast = async (signal?: AbortSignal): Promise<PodcastDomainSnapshot | undefined> => {
     const src = podcastSourceOf(ctx["domain.podcast"]);
     if (!src) return undefined;
-    return awaitPodcastReady(src, ctx.clock);
+    if (barrier?.source !== src) {
+      barrier = createPodcastBarrier(src, onDispose, () => disposed);
+    }
+    return barrier.awaitReady(signal);
   };
 
   const saveConfig = async (input: R2ConfigInput): Promise<R2BucketConfig> => {
@@ -194,13 +236,13 @@ export function apply(ctx: R2Ctx): void {
     return pod.drafts.find((d) => Boolean(d.lastExport?.cid)) ?? pod.drafts[0];
   };
 
-  const push = async (input: R2PushInput = {}): Promise<R2PushOutput> => {
+  const push = async (input: R2PushInput = {}, signal?: AbortSignal): Promise<R2PushOutput> => {
     const cfg = await readConfig();
     if (!cfg.endpoint || !cfg.bucket || !cfg.accessKeyId || !cfg.secretAccessKey || !cfg.publicBaseUrl) {
       throw refusal("Fill in all R2 or S3 settings first.");
     }
 
-    const pod = await readPodcast();
+    const pod = await readPodcast(signal);
     const draft = resolveTargetDraft(pod, input.draftId);
     if ((input.draftId && !draft && !input.audioBytes) || (!draft && !input.audioBytes)) {
       throw refusal("Choose or create an episode first.");
@@ -323,8 +365,8 @@ export function apply(ctx: R2Ctx): void {
 
   const commands = podcastR2Commands({
     readConfig,
-    podcastSummary: async () => {
-      const pod = await readPodcast();
+    podcastSummary: async (signal) => {
+      const pod = await readPodcast(signal);
       return { connected: pod !== undefined, draftCount: pod?.drafts.length ?? 0 };
     },
     saveConfig,
@@ -341,7 +383,7 @@ export function apply(ctx: R2Ctx): void {
       await markSynced();
     },
     rotateVaultKey,
-    push,
+    push: (input) => push(input),
     attachTransport,
   };
 
