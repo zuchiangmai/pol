@@ -172,8 +172,8 @@ export async function runResumeCli(argv: readonly string[], io: CliIo = DEFAULT_
 
   let pass: ScopedPass | undefined;
   if (flags.pass !== undefined) {
+    const { enforcePass, formatPassError, parsePass } = await import("./pass.ts");
     try {
-      const { parsePass } = await import("./pass.ts");
       pass = parsePass(flags.pass);
     } catch (err) {
       return emitOutcome(
@@ -182,13 +182,18 @@ export async function runResumeCli(argv: readonly string[], io: CliIo = DEFAULT_
           error: {
             code: "forbidden",
             retryable: false,
-            messageKey: err instanceof Error ? err.message : "Invalid pass.",
+            messageKey: formatPassError(err),
             nextStep: "Provide a valid cap/grant pass token or file.",
           },
         },
         flags.json,
         io,
       );
+    }
+    if (pending.passDigest === undefined || pass.rawDigest === pending.passDigest) {
+      const staticDescriptor = loadAppSchema(pending.app)?.commands[pending.command];
+      const precheck = await enforcePass(pass, pending.app, pending.command, staticDescriptor?.effect);
+      if (!precheck.ok) return emitOutcome(precheck, flags.json, io);
     }
   }
   if (pending.passDigest !== undefined && (!pass || pass.rawDigest !== pending.passDigest)) {
@@ -272,8 +277,8 @@ export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT
 
   let pass: ScopedPass | undefined;
   if (flags.pass !== undefined) {
+    const { formatPassError, parsePass } = await import("./pass.ts");
     try {
-      const { parsePass } = await import("./pass.ts");
       pass = parsePass(flags.pass);
     } catch (err) {
       return emitOutcome(
@@ -282,7 +287,7 @@ export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT
           error: {
             code: "forbidden",
             retryable: false,
-            messageKey: err instanceof Error ? err.message : "Invalid pass.",
+            messageKey: formatPassError(err),
             nextStep: "Pass a valid cap/grant JSON token, base64url pass, or regular file path.",
           },
         },
@@ -388,6 +393,13 @@ export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT
     );
   }
 
+  if (pass) {
+    const { enforcePass } = await import("./pass.ts");
+    const staticDescriptor = loadAppSchema(appName)?.commands[cmdName];
+    const precheck = await enforcePass(pass, appName, cmdName, staticDescriptor?.effect);
+    if (!precheck.ok) return emitOutcome(precheck, flags.json, io);
+  }
+
   const runtime = await startCommandRuntime({
     profile: "cli",
     ...(flags.dir !== undefined ? { dir: flags.dir } : {}),
@@ -403,7 +415,6 @@ export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT
     if (!cmds) return emitOutcome(missingAppOutcome(appName), flags.json, io);
     const spec = cmds[cmdName];
     if (!spec) return emitOutcome(missingCommandOutcome(appName, cmdName), flags.json, io);
-    didWrite = spec.effect === "write";
 
     let parsedArgs: Record<string, unknown>;
     try {
@@ -513,8 +524,10 @@ export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT
         : undefined;
 
     try {
+      didWrite = spec.effect === "write";
       const outcome = await spec.run(parsedArgs);
       if (!outcome.ok && capturedApproval) {
+        didWrite = false;
         return emitOutcome(
           {
             ok: false,

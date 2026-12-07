@@ -3,7 +3,7 @@ import type { Readable, Writable } from "node:stream";
 import { type ActionOutcome, commandDescriptorOf, commandToolsJsonSchema } from "@pol/contract/outcome";
 import pkg from "../package.json" with { type: "json" };
 import { extractGlobalFlags } from "./args.ts";
-import { enforcePass, parsePass, passAllows, type ScopedPass } from "./pass.ts";
+import { enforcePass, formatPassError, parsePass, passAllows, type ScopedPass } from "./pass.ts";
 import { createApprovalToken } from "./resume.ts";
 import { type CommandRuntime, missingAppOutcome, missingCommandOutcome, startCommandRuntime } from "./runtime.ts";
 
@@ -300,7 +300,7 @@ export async function runMcpCli(
     try {
       pass = parsePass(flags.pass);
     } catch (err) {
-      stderr.write(`pol mcp: ${err instanceof Error ? err.message : String(err)}\n`);
+      stderr.write(`pol mcp: ${formatPassError(err)}\n`);
       return 1;
     }
   }

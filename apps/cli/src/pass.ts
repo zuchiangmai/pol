@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import type { ActionOutcome, CommandEffect } from "@pol/contract/outcome";
-import { base64urlDecode, Cid, checkSignature, decode, isValueMap, type Value, type ValueMap } from "@pol/zu";
+import { base64urlDecode, bodyCid, Cid, checkSignature, decode, isValueMap, type Value, type ValueMap } from "@pol/zu";
 
 export interface ScopedPass {
   readonly rawDigest: string;
@@ -22,11 +22,25 @@ export interface PassStoreCheck {
   }): Promise<readonly { readonly body?: ValueMap | undefined }[]>;
 }
 
-function normalizeEpochMs(raw: unknown): number | undefined {
-  if (typeof raw !== "number" && typeof raw !== "bigint") return undefined;
+function parseEpochMs(raw: unknown): number {
+  if (typeof raw !== "number" && typeof raw !== "bigint") {
+    throw new Error("pass expiry must be a positive finite timestamp");
+  }
   const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) return undefined;
+  if (!Number.isFinite(n) || n <= 0) {
+    throw new Error("pass expiry must be a positive finite timestamp");
+  }
   return n < 1_000_000_000_000 ? n * 1_000 : n;
+}
+
+function parseOptionalUntil(body: Record<string, unknown>): number | undefined {
+  const hasUntil = Object.hasOwn(body, "until") && body.until !== undefined;
+  const hasExp = Object.hasOwn(body, "exp") && body.exp !== undefined;
+  if (!hasUntil && !hasExp) return undefined;
+  const untilMs = hasUntil ? parseEpochMs(body.until) : undefined;
+  const expMs = hasExp ? parseEpochMs(body.exp) : undefined;
+  if (untilMs !== undefined && expMs !== undefined) return Math.min(untilMs, expMs);
+  return untilMs ?? expMs;
 }
 
 function readStringList(value: unknown): string[] | undefined {
@@ -36,10 +50,20 @@ function readStringList(value: unknown): string[] | undefined {
   return list.length > 0 ? list : undefined;
 }
 
-function readEffects(value: unknown): CommandEffect[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const list = value.filter((item): item is CommandEffect => item === "read" || item === "write");
-  return list.length > 0 ? list : undefined;
+function parseOptionalEffects(body: Record<string, unknown>): CommandEffect[] | undefined {
+  if (!Object.hasOwn(body, "effects") || body.effects === undefined) return undefined;
+  const value = body.effects;
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error('pass effects must be a non-empty list of "read" or "write"');
+  }
+  const list: CommandEffect[] = [];
+  for (const item of value) {
+    if (item !== "read" && item !== "write") {
+      throw new Error('pass effects may only contain "read" or "write"');
+    }
+    if (!list.includes(item)) list.push(item);
+  }
+  return list;
 }
 
 function extractAllow(body: Record<string, unknown>): string[] | undefined {
@@ -99,6 +123,25 @@ interface ParsedGrantHeader {
   readonly pub: string;
 }
 
+function parseCidCandidate(v: unknown): Value {
+  if (Cid.isCid(v)) return v;
+  if (typeof v === "string") {
+    try {
+      return Cid.parse(v);
+    } catch {
+      return v;
+    }
+  }
+  if (v !== null && typeof v === "object" && !Array.isArray(v) && "$link" in v && typeof (v as { $link?: unknown }).$link === "string") {
+    try {
+      return Cid.parse((v as { $link: string }).$link);
+    } catch {
+      return toDrislValue(v);
+    }
+  }
+  return toDrislValue(v);
+}
+
 function parseHeader(raw: unknown): ParsedGrantHeader | undefined {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const rec = raw as Record<string, unknown>;
@@ -117,23 +160,10 @@ function parseHeader(raw: unknown): ParsedGrantHeader | undefined {
   for (const [k, v] of Object.entries(rec)) {
     if (k === "sig") {
       map.sig = sig;
-    } else if (k === "body" && typeof v === "string") {
-      try {
-        map.body = Cid.parse(v);
-      } catch {
-        map.body = v;
-      }
+    } else if (k === "body") {
+      map.body = v === null ? null : parseCidCandidate(v);
     } else if (k === "prev" && Array.isArray(v)) {
-      map.prev = v.map((item) => {
-        if (typeof item === "string") {
-          try {
-            return Cid.parse(item);
-          } catch {
-            return item;
-          }
-        }
-        return toDrislValue(item);
-      });
+      map.prev = v.map(parseCidCandidate);
     } else if (v !== undefined) {
       map[k] = toDrislValue(v);
     }
@@ -141,16 +171,44 @@ function parseHeader(raw: unknown): ParsedGrantHeader | undefined {
   return { map, by: rec.by, key: rec.key, pub: rec.pub };
 }
 
+function fsErrorCode(err: unknown): string | undefined {
+  if (err !== null && typeof err === "object" && "code" in err && typeof (err as { code?: unknown }).code === "string") {
+    return (err as { code: string }).code;
+  }
+  return undefined;
+}
+
+export function formatPassError(err: unknown): string {
+  if (err instanceof Error && !("path" in err) && !("syscall" in err)) {
+    return err.message;
+  }
+  return "Invalid or unreadable pass.";
+}
+
 export function loadPassText(tokenOrFile: string): string {
   const trimmed = tokenOrFile.trim();
   if (trimmed === "") throw new Error("empty pass argument");
   if (!trimmed.startsWith("{") && !trimmed.startsWith("zu-pass:")) {
-    const st = lstatSync(trimmed, { throwIfNoEntry: false });
+    let st: ReturnType<typeof lstatSync> | undefined;
+    try {
+      st = lstatSync(trimmed, { throwIfNoEntry: false });
+    } catch (err) {
+      const code = fsErrorCode(err);
+      if (code === "ENOENT" || code === "ENAMETOOLONG") {
+        st = undefined;
+      } else {
+        throw new Error("pass file could not be read");
+      }
+    }
     if (st) {
       if (st.isSymbolicLink() || !st.isFile()) {
         throw new Error("pass path must be a regular file");
       }
-      return readFileSync(trimmed, "utf8");
+      try {
+        return readFileSync(trimmed, "utf8");
+      } catch {
+        throw new Error("pass file could not be read");
+      }
     }
   }
   return trimmed;
@@ -161,7 +219,7 @@ export function parsePass(tokenOrFile: string): ScopedPass {
   const rawDigest = createHash("sha256").update(rawText).digest("hex").slice(0, 32);
   const obj = decodeRawPassObject(rawText);
 
-  if (obj.header !== undefined && obj.body !== undefined) {
+  if (obj.header !== undefined) {
     const header = parseHeader(obj.header);
     if (!header) throw new Error("cap/grant header is malformed");
     if (!checkSignature(header.map, header.pub)) {
@@ -170,11 +228,23 @@ export function parsePass(tokenOrFile: string): ScopedPass {
     if (obj.body === null || typeof obj.body !== "object" || Array.isArray(obj.body)) {
       throw new Error("cap/grant body must be an object");
     }
+    const headerBody = header.map.body;
+    if (!Cid.isCid(headerBody)) {
+      throw new Error("cap/grant header is missing a valid body CID");
+    }
+    const drislBody = toDrislValue(obj.body);
+    if (!isValueMap(drislBody)) {
+      throw new Error("cap/grant body must be an object");
+    }
+    const expectedCid = bodyCid(drislBody);
+    if (!Cid.fromBytes(headerBody.bytes).equals(expectedCid)) {
+      throw new Error("cap/grant body does not match signed header CID");
+    }
     const body = obj.body as Record<string, unknown>;
     const allow = extractAllow(body);
     if (!allow) throw new Error("cap/grant body must declare non-empty allow/calls/commands");
-    const effects = readEffects(body.effects);
-    const until = normalizeEpochMs(body.until ?? body.exp);
+    const effects = parseOptionalEffects(body);
+    const until = parseOptionalUntil(body);
     return {
       rawDigest,
       issuer: header.by,
@@ -194,8 +264,8 @@ export function parsePass(tokenOrFile: string): ScopedPass {
   }
   const allow = extractAllow(body);
   if (!allow) throw new Error("pass must declare non-empty allow/calls/commands");
-  const effects = readEffects(body.effects);
-  const until = normalizeEpochMs(body.until ?? body.exp);
+  const effects = parseOptionalEffects(body);
+  const until = parseOptionalUntil(body);
   return {
     rawDigest,
     ...(typeof (obj.by ?? obj.issuer ?? body.issuer) === "string" ? { issuer: String(obj.by ?? obj.issuer ?? body.issuer) } : {}),
@@ -213,7 +283,10 @@ function normalizeScopePattern(pattern: string): string {
 }
 
 export function passAllows(pass: ScopedPass, app: string, command: string, effect?: CommandEffect): boolean {
-  if (pass.effects && effect && !pass.effects.includes(effect)) return false;
+  if (pass.effects !== undefined) {
+    if (pass.effects.length === 0) return false;
+    if (effect !== undefined && !pass.effects.includes(effect)) return false;
+  }
   const full = `${app}.${command}`;
   for (const raw of pass.allow) {
     const p = normalizeScopePattern(raw);
@@ -226,11 +299,11 @@ export async function enforcePass(
   pass: ScopedPass,
   app: string,
   command: string,
-  effect: CommandEffect,
+  effect?: CommandEffect,
   options: { readonly now?: number; readonly store?: PassStoreCheck | undefined } = {},
 ): Promise<ActionOutcome<void>> {
   const now = options.now ?? Date.now();
-  if (pass.until !== undefined && now > pass.until) {
+  if (pass.until !== undefined && (!Number.isFinite(pass.until) || pass.until <= 0 || now >= pass.until)) {
     return {
       ok: false,
       error: {

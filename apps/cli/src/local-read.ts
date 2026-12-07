@@ -194,7 +194,7 @@ export async function runLocalBulletinRead(argv: readonly string[]): Promise<num
     };
 
     if (flags.pass !== undefined) {
-      const { parsePass, enforcePass } = await import("./pass.ts");
+      const { enforcePass, formatPassError, parsePass } = await import("./pass.ts");
       let pass: ReturnType<typeof parsePass>;
       try {
         pass = parsePass(flags.pass);
@@ -205,7 +205,7 @@ export async function runLocalBulletinRead(argv: readonly string[]): Promise<num
             error: {
               code: "forbidden",
               retryable: false,
-              messageKey: err instanceof Error ? err.message : "Invalid pass.",
+              messageKey: formatPassError(err),
               nextStep: "Pass a valid cap/grant JSON token, base64url pass, or regular file path.",
             },
           },

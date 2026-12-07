@@ -1,4 +1,4 @@
-import { lstatSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -240,6 +240,155 @@ test("cap/grant passes verify Ed25519 signatures, scopes, expiry, and revocation
   const tamperedHeader: ValueMap = { ...header, key: "tampered" };
   const tamperedToken = `zu-pass:${base64urlEncode(encode({ header: tamperedHeader, body }))}`;
   expect(() => parsePass(tamperedToken)).toThrow(/signature/i);
+
+  const swappedBody: ValueMap = { allow: ["*"], until: Date.now() + 9e8 };
+  const swappedToken = `zu-pass:${base64urlEncode(encode({ header, body: swappedBody }))}`;
+  expect(() => parsePass(swappedToken)).toThrow(/body|cid/i);
+
+  const jsonEnvelopeValid = JSON.stringify({
+    header: { ...header, body: header.body?.toString(), sig: base64urlEncode(header.sig) },
+    body,
+  });
+  expect(parsePass(jsonEnvelopeValid).signed).toBe(true);
+  const jsonEnvelopeSwapped = JSON.stringify({
+    header: { ...header, body: header.body?.toString(), sig: base64urlEncode(header.sig) },
+    body: swappedBody,
+  });
+  expect(() => parsePass(jsonEnvelopeSwapped)).toThrow(/body|cid/i);
+
+  const nullBodyHeader = await signRecord(
+    { by: issuerDid, type: "cap/grant", key: "pass-revoked", at: Date.now(), body: null },
+    issuerSigner,
+  );
+  const nullBodyToken = `zu-pass:${base64urlEncode(encode({ header: nullBodyHeader, body: swappedBody }))}`;
+  expect(() => parsePass(nullBodyToken)).toThrow(/body|cid/i);
+});
+
+test("pass parsing and enforcement fail closed on invalid until/effects and hide unreadable file paths", async () => {
+  expect(() => parsePass('{"allow":["bulletin.list"],"until":0,"effects":[]}')).toThrow();
+  expect(() => parsePass('{"allow":["bulletin.list"],"until":0}')).toThrow();
+  expect(() => parsePass('{"allow":["bulletin.list"],"until":-10}')).toThrow();
+  expect(() => parsePass('{"allow":["bulletin.list"],"until":"never"}')).toThrow();
+  expect(() => parsePass('{"allow":["bulletin.list"],"effects":[]}')).toThrow();
+  expect(() => parsePass('{"allow":["bulletin.list"],"effects":["none"]}')).toThrow();
+  expect(() => parsePass('{"allow":["bulletin.list"],"effects":["read","none"]}')).toThrow();
+
+  const zeroUntil = await enforcePass({ rawDigest: "x", allow: ["bulletin.list"], until: 0, signed: false }, "bulletin", "list", "read");
+  expect(zeroUntil.ok).toBe(false);
+  const exactNow = Date.now();
+  const equalUntil = await enforcePass(
+    { rawDigest: "x", allow: ["bulletin.list"], until: exactNow, signed: false },
+    "bulletin",
+    "list",
+    "read",
+    { now: exactNow },
+  );
+  expect(equalUntil.ok).toBe(false);
+  const emptyEffects = await enforcePass(
+    { rawDigest: "x", allow: ["bulletin.list"], effects: [], signed: false },
+    "bulletin",
+    "list",
+    "read",
+  );
+  expect(emptyEffects.ok).toBe(false);
+
+  const freshDir = mkdtempSync(join(tmpdir(), "pol-cli-fresh-pass-"));
+  try {
+    const denied = captureIo();
+    expect(
+      await runCommandCli(
+        [
+          "bulletin",
+          "post",
+          "--text",
+          "hack",
+          "--local",
+          "--json",
+          "--dir",
+          freshDir,
+          "--pass",
+          '{"type":"cap/grant","allow":["bulletin.list"]}',
+        ],
+        denied.io,
+      ),
+    ).toBe(1);
+    const deniedJson = JSON.parse(denied.out.join("\n")) as { ok: boolean; error: { code: string } };
+    expect(deniedJson.ok).toBe(false);
+    expect(deniedJson.error.code).toBe("forbidden");
+    expect(readdirSync(freshDir)).toEqual([]);
+
+    const readOnlyEffect = captureIo();
+    expect(
+      await runCommandCli(
+        [
+          "bulletin",
+          "post",
+          "--text",
+          "hack",
+          "--local",
+          "--json",
+          "--dir",
+          freshDir,
+          "--pass",
+          '{"type":"cap/grant","allow":["bulletin.*"],"effects":["read"]}',
+        ],
+        readOnlyEffect.io,
+      ),
+    ).toBe(1);
+    const effectJson = JSON.parse(readOnlyEffect.out.join("\n")) as { ok: boolean; error: { code: string } };
+    expect(effectJson.ok).toBe(false);
+    expect(effectJson.error.code).toBe("forbidden");
+    expect(readdirSync(freshDir)).toEqual([]);
+  } finally {
+    rmSync(freshDir, { recursive: true, force: true });
+  }
+
+  const unreadablePath = join(dir, "unreadable.pass");
+  writeFileSync(unreadablePath, '{"allow":["bulletin.list"]}', { mode: 0o600 });
+  chmodSync(unreadablePath, 0o000);
+  try {
+    let thrownMessage = "";
+    try {
+      parsePass(unreadablePath);
+    } catch (err) {
+      thrownMessage = err instanceof Error ? err.message : String(err);
+    }
+    expect(thrownMessage.length).toBeGreaterThan(0);
+    expect(thrownMessage).not.toContain(dir);
+    expect(thrownMessage).not.toContain("unreadable.pass");
+
+    const cliDenied = captureIo();
+    expect(
+      await runCommandCli(["bulletin", "post", "--text", "x", "--local", "--json", "--dir", dir, "--pass", unreadablePath], cliDenied.io),
+    ).toBe(1);
+    const cliText = cliDenied.out.join("\n");
+    const cliJson = JSON.parse(cliText) as { ok: boolean; error: { code: string } };
+    expect(cliJson.ok).toBe(false);
+    expect(cliJson.error.code).toBe("forbidden");
+    expect(cliText).not.toContain(dir);
+    expect(cliText).not.toContain("unreadable.pass");
+
+    let localOut = "";
+    const origWrite = process.stdout.write.bind(process.stdout);
+    process.stdout.write = ((chunk: string | Uint8Array): boolean => {
+      localOut += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
+      return true;
+    }) as typeof process.stdout.write;
+    let localExit: number;
+    try {
+      localExit = await runLocalBulletinRead(["bulletin", "list", "--local", "--json", "--dir", dir, "--pass", unreadablePath]);
+    } finally {
+      process.stdout.write = origWrite;
+    }
+    expect(localExit).toBe(1);
+    const localJson = JSON.parse(localOut) as { ok: boolean; error: { code: string } };
+    expect(localJson.ok).toBe(false);
+    expect(localJson.error.code).toBe("forbidden");
+    expect(localOut).not.toContain(dir);
+    expect(localOut).not.toContain("unreadable.pass");
+  } finally {
+    chmodSync(unreadablePath, 0o600);
+  }
 });
 
 test("approval tokens store at 0o600, resume once, and reject replay, tampering, and expiry", async () => {
