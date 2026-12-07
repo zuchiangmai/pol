@@ -348,11 +348,5 @@ export function servicesModel(ctx: Context): ServicesModel {
       },
     },
     commands,
-    choose,
-    setKey,
-    deleteKey,
-    importEnv,
-    configurePersonalAi,
-    clearPersonalAi,
   };
 }

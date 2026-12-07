@@ -2,7 +2,16 @@ import type { Coverage, DomainCoverage } from "@pol/locale/languages";
 import { domain } from "@pol/locale/words";
 import type { MainProps, RenderSlotOf, Source } from "@pol/ui";
 import type { Sketch } from "@pol/ui-theme";
-import { type Hall, type HallModel, type HallSigned, NO_POD, NOT_CLOSED, NOT_RESIDENT_SYNC, OFFLINE, SWITCH_SYNC_FIRST } from "../model.ts";
+import {
+  type Hall,
+  type HallRecovered,
+  type HallSigned,
+  NO_POD,
+  NOT_CLOSED,
+  NOT_RESIDENT_SYNC,
+  OFFLINE,
+  SWITCH_SYNC_FIRST,
+} from "../model.ts";
 
 const tPol = domain("pol-hall");
 
@@ -62,17 +71,17 @@ export interface HallFace {
   };
   readonly words: { readonly os: Say; readonly kiln: Say; readonly "pol-services": Say; readonly "pol-hall": Say };
   readonly named: (record: HallSigned) => string;
-  readonly recover: HallModel["recover"];
-  readonly readSpace: HallModel["readSpace"];
-  readonly quiet: HallModel["quiet"];
-  readonly forgetCity: HallModel["forgetCity"];
-  readonly leave: HallModel["leave"];
-  readonly setSyncCity: HallModel["setSyncCity"];
+  readonly recover: () => Promise<HallRecovered>;
+  readonly readSpace: () => Promise<void>;
+  readonly quiet: (did: string, on: boolean) => Promise<void>;
+  readonly forgetCity: (did: string) => Promise<boolean>;
+  readonly leave: (did: string) => Promise<void>;
+  readonly setSyncCity: (did: string) => Promise<void>;
   readonly exportCity: (did: string) => Promise<boolean>;
-  readonly removeCity: HallModel["removeCity"];
-  readonly setAppEnabled: HallModel["setAppEnabled"];
-  readonly updateApp: HallModel["updateApp"];
-  readonly uninstallApp: HallModel["uninstallApp"];
+  readonly removeCity: (did: string) => Promise<number>;
+  readonly setAppEnabled: (id: string, on: boolean) => Promise<void>;
+  readonly updateApp: (id: string) => Promise<void>;
+  readonly uninstallApp: (id: string) => Promise<void>;
   readonly keep: () => Promise<boolean>;
   readonly chooseTheme: (id: string) => void;
   readonly setDeveloperMode?: (on: boolean) => void;

@@ -29,13 +29,9 @@ export interface GuideApi {
 
 export const GUIDE = "upgrade";
 
-export interface GuideModel {
+interface GuideModel {
   readonly sources: { readonly guide: Source<GuideSnapshot> };
   readonly commands: UpgradeCommands;
-  readKey(text: string): Promise<KeyRead>;
-  begin(id: string): Promise<void>;
-  checkName(name: string): Promise<NameCheck>;
-  setName(name: string): Promise<void>;
 }
 
 declare module "cordis" {
@@ -45,23 +41,15 @@ declare module "cordis" {
 }
 
 export function guideModel(guide: GuideApi): GuideModel {
-  const readKey = (text: string) => guide.readKey(text);
-  const begin = (id: string) => guide.begin(id);
-  const checkName = (name: string) => guide.checkName(name);
-  const setName = (name: string) => guide.setName(name);
   return {
     sources: { guide: { getSnapshot: guide.getSnapshot, subscribe: guide.subscribe } },
     commands: upgradeCommands({
       snapshot: guide.getSnapshot,
-      readKey,
-      begin,
-      checkName,
-      setName,
+      readKey: (text) => guide.readKey(text),
+      begin: (id) => guide.begin(id),
+      checkName: (name) => guide.checkName(name),
+      setName: (name) => guide.setName(name),
     }),
-    readKey,
-    begin,
-    checkName,
-    setName,
   };
 }
 

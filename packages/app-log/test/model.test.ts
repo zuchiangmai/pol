@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { KeyService, ProjectionService, RecordClient } from "@pol/device";
 import {
   base64Decode,
@@ -85,8 +86,9 @@ test("the book is every record held, oldest first, with what it follows, whether
   expect(gone?.removal).toBe(true);
   expect(d.book().byId.get(note?.id ?? "")).toBe(note);
   expect(d.book().stats).toEqual({ authors: 2, mine: 2, pending: 0, refused: 0 });
-  expect(await d.model.json(note?.id ?? "")).toMatchObject({ cid: note?.id, header: { by: ALICE, type: "note/text" } });
-  expect(await d.model.json("bafynothere")).toBeUndefined();
+  const inspected = await unwrapOutcome(d.model.commands.inspect.run({ id: note?.id ?? "" }));
+  expect(JSON.parse(inspected.json)).toMatchObject({ cid: note?.id, header: { by: ALICE, type: "note/text" } });
+  expect(await d.model.commands.inspect.run({ id: "bafynothere" })).toMatchObject({ ok: false, error: { code: "not_found" } });
 });
 
 test("a record that arrives keeps the rows of the others as they were; a reading that changes nothing tells no one", async () => {
@@ -103,7 +105,7 @@ test("a record that arrives keeps the rows of the others as they were; a reading
   expect(after.records[0]).toBe(before.records[0]);
   const told = vi.fn();
   const stop = d.model.sources.book.subscribe(told);
-  await d.model.check();
+  await unwrapOutcome(d.model.commands.verify.run({}));
   expect(d.book()).toBe(after);
   expect(told).not.toHaveBeenCalled();
   stop();
@@ -113,22 +115,22 @@ test("a file written by 导出全部 is read back on another device: the same CI
   const first = await device(KEYS());
   const recs = await three();
   for (const r of recs) await first.store.accept(r.header, r.body);
-  const file = await first.model.exportText("all");
+  const file = (await unwrapOutcome(first.model.commands.export.run({ kind: "all" }))).text;
   expect(JSON.parse(file)).toMatchObject({ format: "pol/records", v: 1, by: ALICE });
 
   const second = await device(KEYS());
-  const read = await second.model.importText(file);
+  const read = await unwrapOutcome(second.model.commands.import.run({ text: file }));
   expect(read).toEqual({ kept: 3, held: 0, refused: [] });
   expect(second.book().records.map((r) => r.id)).toEqual(recs.map((r) => r.id));
   expect((await second.store.query({ by: BOB, type: "notice/post" })).map((r) => r.body?.text)).toEqual(["布告"]);
-  expect(await second.model.check()).toEqual({ passed: 3, failed: [], unchecked: 0 });
-  expect(await second.model.importText(file)).toEqual({ kept: 0, held: 3, refused: [] });
+  expect(await unwrapOutcome(second.model.commands.verify.run({}))).toEqual({ passed: 3, failed: [], unchecked: 0 });
+  expect(await unwrapOutcome(second.model.commands.import.run({ text: file }))).toEqual({ kept: 0, held: 3, refused: [] });
 });
 
 test("导出本人签名的记录 holds only the person's own", async () => {
   const d = await device(KEYS());
   for (const r of await three()) await d.store.accept(r.header, r.body);
-  const file = JSON.parse(await d.model.exportText("mine")) as { records: { cid: string }[] };
+  const file = JSON.parse((await unwrapOutcome(d.model.commands.export.run({ kind: "mine" }))).text) as { records: { cid: string }[] };
   expect(file.records.map((r) => r.cid)).toEqual(
     d
       .book()
@@ -141,7 +143,9 @@ test("a record tampered with is refused, with why; the others are kept", async (
   const first = await device(KEYS());
   const recs = await three();
   for (const r of recs) await first.store.accept(r.header, r.body);
-  const file = JSON.parse(await first.model.exportText("all")) as { records: { cid?: string; header: string; body?: string }[] };
+  const file = JSON.parse((await unwrapOutcome(first.model.commands.export.run({ kind: "all" }))).text) as {
+    records: { cid?: string; header: string; body?: string }[];
+  };
   const [note, , other] = file.records;
   if (!note || !other) throw new Error("the file holds three records");
   const header = decode(base64Decode(other.header)) as Header;
@@ -151,7 +155,7 @@ test("a record tampered with is refused, with why; the others are kept", async (
   note.body = base64Encode(new TextEncoder().encode("not the body"));
 
   const second = await device(KEYS());
-  const read = await second.model.importText(JSON.stringify(file));
+  const read = await unwrapOutcome(second.model.commands.import.run({ text: JSON.stringify(file) }));
   expect(read.kept).toBe(1);
   expect(read.refused.map((r) => [r.index, r.why])).toEqual([
     [0, "Body does not match its digest."],
@@ -162,10 +166,10 @@ test("a record tampered with is refused, with why; the others are kept", async (
 
 test("a file that is not 日志's is refused whole", async () => {
   const { model } = await device(KEYS());
-  await expect(model.importText("not json")).rejects.toThrow("This is not valid JSON.");
-  await expect(model.importText(JSON.stringify({ type: "sibian-os/facts", v: 2, records: [] }))).rejects.toThrow(
-    "This is not a record file exported by pol.",
-  );
+  await expect(unwrapOutcome(model.commands.import.run({ text: "not json" }))).rejects.toThrow("This is not valid JSON.");
+  await expect(
+    unwrapOutcome(model.commands.import.run({ text: JSON.stringify({ type: "sibian-os/facts", v: 2, records: [] }) })),
+  ).rejects.toThrow("This is not a record file exported by pol.");
 });
 
 test("checking again finds a record whose key is no longer the signer's, and counts apart what it could not check", async () => {
@@ -173,17 +177,21 @@ test("checking again finds a record whose key is no longer the signer's, and cou
   const d = await device(keys);
   for (const r of await three()) await d.store.accept(r.header, r.body);
   keys[BOB] = [];
-  const checked = await d.model.check();
+  const checked = await unwrapOutcome(d.model.commands.verify.run({}));
   expect(checked.passed).toBe(2);
   expect(checked.failed).toEqual([{ id: d.book().records[2]?.id, type: "notice/post", why: "Signing key does not belong to the signer." }]);
   d.ctx.on("store/is-key", (by) => (by === BOB ? Promise.reject(new ResolveError("unavailable", "offline")) : undefined), true);
-  expect(await d.model.check()).toEqual({ passed: 2, failed: [], unchecked: 1 });
+  expect(await unwrapOutcome(d.model.commands.verify.run({}))).toEqual({ passed: 2, failed: [], unchecked: 1 });
 });
 
 test("当面发送 and 当面接收 say they wait for a transport", async () => {
   const { model } = await device(KEYS());
-  await expect(model.give()).rejects.toThrow("Transfer in person isn’t supported yet.");
-  await expect(model.take()).rejects.toThrow("Transfer in person isn’t supported yet.");
+  await expect(unwrapOutcome(model.commands.transfer.run({ direction: "give" }))).rejects.toThrow(
+    "Transfer in person isn’t supported yet.",
+  );
+  await expect(unwrapOutcome(model.commands.transfer.run({ direction: "take" }))).rejects.toThrow(
+    "Transfer in person isn’t supported yet.",
+  );
 });
 
 test("an entry the city keeps from V0.2 is listed as its own type, as any record is", async () => {
@@ -302,7 +310,7 @@ test("derives the book via local fallback when ProjectionService is absent", asy
   const stop = model.sources.book.subscribe(() => {});
   await vi.waitFor(() => expect(model.sources.book.getSnapshot().records).toHaveLength(3));
   const before = model.sources.book.getSnapshot();
-  await model.check();
+  await unwrapOutcome(model.commands.verify.run({}));
   expect(model.sources.book.getSnapshot()).toBe(before);
   stop();
 });

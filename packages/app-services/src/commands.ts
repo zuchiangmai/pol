@@ -1,14 +1,14 @@
 import { type ActionOutcome, actionErrorOf, defineCommands, s } from "@pol/app-kit";
-import type { PersonalAiConfig, ServiceRow, Services, ServicesModel, SocialAccountState, SourceCard, SourceKey } from "./model.ts";
+import type { PersonalAiConfig, PersonalAiInput, ServiceRow, Services, SocialAccountState, SourceCard, SourceKey } from "./model.ts";
 
 interface ServicesCommandOps {
   snapshot(): Services;
-  readonly choose: ServicesModel["choose"];
-  readonly setKey: ServicesModel["setKey"];
-  readonly deleteKey: ServicesModel["deleteKey"];
-  readonly importEnv: ServicesModel["importEnv"];
-  readonly configurePersonalAi?: ServicesModel["configurePersonalAi"];
-  readonly clearPersonalAi?: ServicesModel["clearPersonalAi"];
+  choose(service: string, source: string | undefined): Promise<void>;
+  setKey(name: string, value: string): Promise<void>;
+  deleteKey(name: string): Promise<void>;
+  importEnv(text: string): Promise<number>;
+  configurePersonalAi?(input: PersonalAiInput): Promise<void>;
+  clearPersonalAi?(): Promise<void>;
 }
 
 interface ServicesCommandArgs {

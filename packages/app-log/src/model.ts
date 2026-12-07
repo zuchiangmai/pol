@@ -68,10 +68,4 @@ export type LogExportKind = "all" | "mine";
 export interface LogModel {
   readonly sources: { readonly book: Source<LogBook> };
   readonly commands: LogCommands;
-  json(id: string): Promise<unknown>;
-  check(): Promise<LogCheck>;
-  exportText(kind: LogExportKind): Promise<string>;
-  importText(text: string): Promise<LogImport>;
-  give(): Promise<void>;
-  take(): Promise<void>;
 }

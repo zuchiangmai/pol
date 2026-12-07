@@ -44,7 +44,7 @@ const MARKET: Market = {
   names: new Map(),
 };
 
-function stand() {
+function stand(hooks: { onInstall?: (id: string) => Promise<void> } = {}) {
   const cities = cell<Cities>({ home: data.CITY, label: data.LABEL, shown: data.CITY, known: [data.CITY] });
   const market = cell(MARKET);
   const device = cell<Device>({ apps: [], shipped: [], services: new Set() });
@@ -56,37 +56,20 @@ function stand() {
       market: () => market.getSnapshot(),
       device: () => device.getSnapshot(),
       open: () => model.open(),
-      visit: (city) => model.visit(city),
+      visit: async () => {},
       install: async (id) => {
-        await model.install(id);
+        await hooks.onInstall?.(id);
         return undefined;
       },
-      uninstall: async (id) => {
-        await model.uninstall(id);
-        return undefined;
-      },
-      setEnabled: async (id, on) => {
-        await model.setEnabled(id, on);
-        return undefined;
-      },
-      update: async (id) => {
-        await model.update(id);
-        return undefined;
-      },
-      setDefault: (id, on) => model.setDefault(id, on),
-      setDesk: (id, on) => model.setDesk(id, on),
-      setDown: (id, on) => model.setDown(id, on),
+      uninstall: async () => undefined,
+      setEnabled: async () => undefined,
+      update: async () => undefined,
+      setDefault: async () => {},
+      setDesk: async () => {},
+      setDown: async () => {},
     }),
     open: async () => void opened.push(Date.now()),
     openForLink: async () => ({ status: "missing" }),
-    visit: async () => {},
-    install: async () => {},
-    uninstall: async () => {},
-    setEnabled: async () => {},
-    update: async () => {},
-    setDefault: async () => {},
-    setDesk: async () => {},
-    setDown: async () => {},
   };
   const row = { name: "app-workshop", apply: (ctx: Context) => void ctx.provide("model.workshop", model) };
   return { model, device, opened, row };
@@ -267,19 +250,20 @@ test("the list, or another app's page, opened from an app's address waits for no
 test("opening an uninstalled deep link resolves it in place via workshop.opening without losing the subpath, and unregisters on unload", async () => {
   const ctx = await start();
   ctx.provide("apps", { list: () => [] });
-  const { row, model } = stand();
+  const installed: string[] = [];
+  const { row, model } = stand({
+    onInstall: async (id) => {
+      installed.push(id);
+    },
+  });
   const radio = { ...data.NOTES, id: "ffffffffffffffffffffffffff", name: "radio", title: "电台" };
   (model.sources.market as ReturnType<typeof cell<Market>>).set({ ...MARKET, listings: [data.NOTES, radio] });
   const calls: { readonly id?: string; readonly name?: string }[] = [];
-  const installed: string[] = [];
   model.openForLink = async (target) => {
     calls.push(target);
     if (target.name === "health" || target.name === "spaces") return { status: "installed" };
     if (target.id === radio.id) return { status: "confirm", listing: radio };
     return { status: "confirm", listing: data.NOTES };
-  };
-  model.install = async (id) => {
-    installed.push(id);
   };
   const fiber = ctx.use(row);
   await fiber;

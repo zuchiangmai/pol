@@ -70,6 +70,8 @@ const FINALIZED_ERROR_CODES = new Set<ActionErrorCode>(["invalid", "forbidden", 
 const TAG_BYTES = "__pol_bytes__";
 const TAG_BIGINT = "__pol_bigint__";
 const TAG_CID = "__pol_cid__";
+const TAG_OBJECT = "__pol_obj__";
+const RESERVED_TAGS = new Set<string>([TAG_BYTES, TAG_BIGINT, TAG_CID, TAG_OBJECT]);
 
 /** True when a command outcome is finalized and safe to cache for idempotent replays. */
 export function isFinalizedOutcome(outcome: ActionOutcome<unknown>): boolean {
@@ -82,9 +84,9 @@ function canonicalString(value: unknown): string {
   if (value === null) return "null";
   if (typeof value === "boolean" || typeof value === "string") return JSON.stringify(value);
   if (typeof value === "number") return Number.isFinite(value) ? (Object.is(value, -0) ? "0" : JSON.stringify(value)) : "null";
-  if (typeof value === "bigint") return `{"${TAG_BIGINT}":${JSON.stringify(value.toString())}}`;
-  if (value instanceof Uint8Array) return `{"${TAG_BYTES}":${JSON.stringify(toHex(value))}}`;
-  if (Cid.isCid(value)) return `{"${TAG_CID}":${JSON.stringify(value.toString())}}`;
+  if (typeof value === "bigint") return `bigint:${JSON.stringify(value.toString())}`;
+  if (value instanceof Uint8Array) return `bytes:${JSON.stringify(toHex(value))}`;
+  if (Cid.isCid(value)) return `cid:${JSON.stringify(value.toString())}`;
   if (Array.isArray(value)) return `[${value.map((item) => canonicalString(item)).join(",")}]`;
   if (isPlainRecord(value)) {
     const keys = Object.keys(value)
@@ -110,9 +112,21 @@ function encodeJsonValue(value: unknown): unknown {
     for (const [k, v] of Object.entries(value)) {
       if (v !== undefined) out[k] = encodeJsonValue(v);
     }
+    const keys = Object.keys(out);
+    if (keys.length === 1 && keys[0] !== undefined && RESERVED_TAGS.has(keys[0])) {
+      return { [TAG_OBJECT]: out };
+    }
     return out;
   }
   return value;
+}
+
+function decodeJsonRecord(record: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(record)) {
+    out[k] = decodeJsonValue(v);
+  }
+  return out;
 }
 
 function decodeJsonValue(value: unknown): unknown {
@@ -120,6 +134,8 @@ function decodeJsonValue(value: unknown): unknown {
   if (isPlainRecord(value)) {
     const keys = Object.keys(value);
     if (keys.length === 1) {
+      const wrapped = value[TAG_OBJECT];
+      if (isPlainRecord(wrapped)) return decodeJsonRecord(wrapped);
       const bytesHex = value[TAG_BYTES];
       if (typeof bytesHex === "string") return fromHex(bytesHex);
       const bigText = value[TAG_BIGINT];
@@ -127,11 +143,7 @@ function decodeJsonValue(value: unknown): unknown {
       const cidText = value[TAG_CID];
       if (typeof cidText === "string") return Cid.parse(cidText);
     }
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
-      out[k] = decodeJsonValue(v);
-    }
-    return out;
+    return decodeJsonRecord(value);
   }
   return value;
 }

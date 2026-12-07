@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { type App, boot, type Layer, type ModuleTable, type Patch, type Profile } from "@pol/boot";
 import { SHORT_NAME, type ShippedEntry } from "@pol/contract/market";
-import { type ActionOutcome, type CommandMap, isCommandMap } from "@pol/contract/outcome";
+import { type ActionOutcome, type CommandEnv, type CommandMap, isCommandMap } from "@pol/contract/outcome";
 import { deviceModules as kernelModules } from "@pol/device/modules";
 import type { UpgradeService } from "@pol/upgrade/device";
 import { type AppSchemaEntry, loadAllAppSchemas } from "./catalog.ts";
@@ -47,6 +47,7 @@ export interface CommandRuntime {
   readonly cityDid: string;
   readonly local: boolean;
   commandsOf(appName: string): Promise<CommandMap | undefined>;
+  dispatchEnv(appName: string, idempotencyKey?: string): CommandEnv;
   schemas(): Promise<readonly AppSchemaEntry[]>;
   dispose(options?: { readonly flush?: boolean }): Promise<void>;
 }
@@ -342,13 +343,16 @@ export async function startCommandRuntime(options: RuntimeOptions): Promise<Comm
       },
       async keep(held) {
         const identity = app.ctx.get("identity") as
-          | { keysStore?(): { save(item: unknown): Promise<void> }; unlock?(did?: string): Promise<unknown> }
+          | {
+              keysStore?(): { save(item: unknown): Promise<void> };
+              commands?: { readonly unlock?: { run(args: { readonly did?: string }): Promise<unknown> } };
+            }
           | undefined;
         const vault = held.rotation !== undefined ? await deriveInitialVault(held.did, held.rotation.secret) : undefined;
         const nextHeld = { ...held, ...(vault !== undefined ? { vault } : {}) };
         if (identity?.keysStore) {
           await identity.keysStore().save(nextHeld);
-          await identity.unlock?.(held.did);
+          await identity.commands?.unlock?.run({ did: held.did });
         } else {
           const { keysHere } = await import("@pol/app-identity");
           await keysHere(app.ctx.bail("identity/keyring")).save(nextHeld);
@@ -401,6 +405,18 @@ export async function startCommandRuntime(options: RuntimeOptions): Promise<Comm
     cityDid: resolvedCityDid,
     local,
     commandsOf: ensureCommands,
+    dispatchEnv(appName: string, idempotencyKey?: string): CommandEnv {
+      const trimmed = idempotencyKey?.trim();
+      const hasKey = trimmed !== undefined && trimmed !== "";
+      const idempotencyStore = hasKey ? app.ctx.get("nodeStorage")?.idempotencyStore() : undefined;
+      const clock = app.ctx.get("clock");
+      return {
+        app: appName,
+        ...(hasKey ? { idempotencyKey: trimmed } : {}),
+        ...(idempotencyStore ? { idempotencyStore } : {}),
+        ...(clock ? { now: () => clock.now() } : {}),
+      };
+    },
     schemas: () => loadAllAppSchemas(),
     async dispose(disposeOptions?: { readonly flush?: boolean }): Promise<void> {
       if (disposeOptions?.flush !== false) {

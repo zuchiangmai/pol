@@ -4,7 +4,7 @@ import {
   type HallCity,
   type HallData,
   type HallFiles,
-  type HallModel,
+  type HallRecovered,
   type HallSpace,
   NO_POD,
   NOT_CLOSED,
@@ -23,18 +23,18 @@ export type HallAddCityInput = {
 export interface HallCommandOps {
   snapshot(): Hall;
   ready?(): Promise<void>;
-  recover: HallModel["recover"];
-  readSpace: HallModel["readSpace"];
+  recover(): Promise<HallRecovered>;
+  readSpace(): Promise<void>;
   addCity(input: HallAddCityInput): Promise<void>;
-  quiet: HallModel["quiet"];
-  forgetCity: HallModel["forgetCity"];
-  leave: HallModel["leave"];
-  setSyncCity: HallModel["setSyncCity"];
-  exportCity: HallModel["exportCity"];
-  removeCity: HallModel["removeCity"];
-  setAppEnabled: HallModel["setAppEnabled"];
-  updateApp: HallModel["updateApp"];
-  uninstallApp: HallModel["uninstallApp"];
+  quiet(did: string, on: boolean): Promise<void>;
+  forgetCity(did: string): Promise<{ readonly removed: boolean }>;
+  leave(did: string): Promise<void>;
+  setSyncCity(did: string): Promise<void>;
+  exportCity(did: string): Promise<readonly Uint8Array[]>;
+  removeCity(did: string): Promise<number>;
+  setAppEnabled(id: string, on: boolean): Promise<void>;
+  updateApp(id: string): Promise<void>;
+  uninstallApp(id: string): Promise<void>;
 }
 
 interface Args {
@@ -189,7 +189,9 @@ export function hallCommands(ops: HallCommandOps) {
     quiet: cmd("write", "Mute.", s.object({ city: T, on: B }), ({ city, on }) =>
       onCity(city, (did) => ops.quiet(did, on).then(() => ({ city: did, quiet: on }))),
     ),
-    forgetCity: cmd("write", "Forget.", CA, ({ city }) => onCity(city, async (did) => ({ city: did, removed: await ops.forgetCity(did) }))),
+    forgetCity: cmd("write", "Forget.", CA, ({ city }) =>
+      onCity(city, async (did) => ({ city: did, removed: (await ops.forgetCity(did)).removed })),
+    ),
     leave: cmd("write", "Leave.", CA, ({ city }) => onCity(city, (did) => ops.leave(did).then(() => ({ city: did, left: true }))), true),
     removeCity: cmd(
       "write",

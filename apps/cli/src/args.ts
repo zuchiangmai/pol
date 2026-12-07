@@ -13,6 +13,7 @@ interface GlobalCliFlags {
   readonly city?: string;
   readonly pass?: string;
   readonly input?: string;
+  readonly idempotencyKey?: string;
   readonly rest: readonly string[];
 }
 
@@ -40,6 +41,7 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
   let city: string | undefined;
   let pass: string | undefined;
   let input: string | undefined;
+  let idempotencyKey: string | undefined;
   const rest: string[] = [];
 
   for (let i = 0; i < argv.length; i++) {
@@ -114,6 +116,18 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
       input = token.slice("--input=".length);
       continue;
     }
+    if (token === "--idempotency-key") {
+      const val = takeVal("--idempotency-key").trim();
+      if (val === "") throw new CliUsageError("--idempotency-key requires a non-empty value");
+      idempotencyKey = val;
+      continue;
+    }
+    if (token.startsWith("--idempotency-key=")) {
+      const val = token.slice("--idempotency-key=".length).trim();
+      if (val === "") throw new CliUsageError("--idempotency-key requires a non-empty value");
+      idempotencyKey = val;
+      continue;
+    }
     rest.push(token);
   }
 
@@ -129,6 +143,7 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
     ...(city !== undefined ? { city } : {}),
     ...(pass !== undefined ? { pass } : {}),
     ...(input !== undefined ? { input } : {}),
+    ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
     rest,
   };
 }

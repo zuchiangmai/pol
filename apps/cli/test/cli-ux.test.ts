@@ -202,6 +202,39 @@ test("vault rotateKey --local -> pol resume works end-to-end on built pol.mjs", 
   expect(resumedJson.data.currentKv).toBe(2);
 });
 
+test("notes write --idempotency-key deduplicates retries and rejects mismatched input across separate pol.mjs subprocesses", () => {
+  const help = runPol(["notes", "write", "--help"]);
+  expect(help.status).toBe(0);
+  expect(help.stdout).toContain("--idempotency-key");
+
+  const emptyKey = runPol(["notes", "write", "--text", "hi", "--local", "--idempotency-key", "   ", "--json", "--dir", dir]);
+  expect(emptyKey.status).toBe(2);
+
+  const created = runPol(["identity", "create", "--name", "Alice", "--local", "--json", "--dir", dir]);
+  expect(created.status, created.stderr).toBe(0);
+
+  const first = runPol(["notes", "write", "--text", "hi", "--local", "--idempotency-key", "k1", "--json", "--dir", dir]);
+  expect(first.status, first.stderr).toBe(0);
+  expect(JSON.parse(first.stdout)).toEqual({ ok: true, data: { written: true } });
+
+  const replay = runPol(["notes", "write", "--text", "hi", "--local", "--idempotency-key", "k1", "--json", "--dir", dir]);
+  expect(replay.status, replay.stderr).toBe(0);
+  expect(JSON.parse(replay.stdout)).toEqual({ ok: true, data: { written: true } });
+
+  const conflict = runPol(["notes", "write", "--text", "different", "--local", "--idempotency-key", "k1", "--json", "--dir", dir]);
+  expect(conflict.status).toBe(1);
+  const conflictJson = JSON.parse(conflict.stdout) as { ok: boolean; error: { code: string } };
+  expect(conflictJson.ok).toBe(false);
+  expect(conflictJson.error.code).toBe("conflict");
+
+  const listed = runPol(["notes", "list", "--local", "--json", "--dir", dir]);
+  expect(listed.status, listed.stderr).toBe(0);
+  const listedJson = JSON.parse(listed.stdout) as { ok: boolean; data: { notes: { text?: string }[] } };
+  expect(listedJson.ok).toBe(true);
+  expect(listedJson.data.notes).toHaveLength(1);
+  expect(listedJson.data.notes[0]?.text).toBe("hi");
+});
+
 test("SSOT catalog derives descriptors for all 31 plugins and human formatters render tables, kv, and errors cleanly", async () => {
   const schemas = await loadAllAppSchemas();
   expect(schemas).toHaveLength(31);

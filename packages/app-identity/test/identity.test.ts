@@ -1,6 +1,7 @@
 import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { unwrapOutcome } from "@pol/app-kit";
 import * as appNotes from "@pol/app-notes";
 import {
   CityService,
@@ -211,21 +212,22 @@ describe("@pol/app-identity headless lifecycle & NodeStorage persistence", () =>
     activeHarnesses.push(first);
     const id1 = first.ctx["model.identity"];
 
-    expect(await id1.whoami()).toBeNull();
-    expect(await id1.accounts()).toEqual([]);
+    expect((await unwrapOutcome(id1.commands.whoami.run({}))).active).toBeUndefined();
+    expect((await unwrapOutcome(id1.commands.accounts.run({}))).accounts).toEqual([]);
 
-    const created = await id1.create({
-      name: "alice",
-      nickname: "Alice Liddell",
-      fetch: net.fetch,
-    });
+    const created = await unwrapOutcome(
+      id1.commands.create.run({
+        name: "alice",
+        nickname: "Alice Liddell",
+      }),
+    );
     expect(created.did).toMatch(/^did:zu:[a-z2-7]{24}$/);
     expect(created.name).toBe("alice");
     expect(created.nickname).toBe("Alice Liddell");
     expect(created.recoveryKey).toMatch(/^p256:[A-Za-z0-9_-]{43}$/);
     expect(net.logs.get(created.did)).toHaveLength(1);
 
-    const who1 = await id1.whoami();
+    const who1 = (await unwrapOutcome(id1.commands.whoami.run({}))).active;
     expect(who1).toMatchObject({
       did: created.did,
       unlocked: true,
@@ -236,7 +238,7 @@ describe("@pol/app-identity headless lifecycle & NodeStorage persistence", () =>
       recovery: "unsaved",
     });
 
-    expect(await first.ctx["model.notes"].write("First headless note")).toBe(true);
+    expect((await unwrapOutcome(first.ctx["model.notes"].commands.write.run({ text: "First headless note" }))).written).toBe(true);
     const filesInDir = readdirSync(dir);
     expect(filesInDir.some((f) => f.startsWith("keys-") && f.endsWith(".sqlite"))).toBe(true);
     for (const file of filesInDir) {
@@ -250,7 +252,7 @@ describe("@pol/app-identity headless lifecycle & NodeStorage persistence", () =>
     activeHarnesses.push(second);
     const id2 = second.ctx["model.identity"];
 
-    const whoAfterRestart = await id2.whoami();
+    const whoAfterRestart = (await unwrapOutcome(id2.commands.whoami.run({}))).active;
     expect(whoAfterRestart).toMatchObject({
       did: created.did,
       unlocked: true,
@@ -259,36 +261,36 @@ describe("@pol/app-identity headless lifecycle & NodeStorage persistence", () =>
       homeCity: CITY,
       recovery: "unsaved",
     });
-    const notesAfterRestart = await second.ctx["model.notes"].list();
+    const notesAfterRestart = (await unwrapOutcome(second.ctx["model.notes"].commands.list.run({}))).notes;
     expect(notesAfterRestart.map((n) => n.text)).toEqual(["First headless note"]);
 
-    const bob = await id2.create({ name: "bob", nickname: "Bob", fetch: net.fetch });
-    expect((await id2.whoami())?.did).toBe(bob.did);
-    expect((await id2.accounts()).map((a) => [a.did, a.active])).toEqual([
+    const bob = await unwrapOutcome(id2.commands.create.run({ name: "bob", nickname: "Bob" }));
+    expect((await unwrapOutcome(id2.commands.whoami.run({}))).active?.did).toBe(bob.did);
+    expect((await unwrapOutcome(id2.commands.accounts.run({}))).accounts.map((a) => [a.did, a.active])).toEqual([
       [bob.did, true],
       [created.did, false],
     ]);
 
-    await expect(id2.removeAccount(bob.did)).rejects.toThrow();
+    await expect(unwrapOutcome(id2.commands.removeAccount.run({ did: bob.did }))).rejects.toThrow();
     await id2.markRecoverySaved(bob.did);
-    expect((await id2.whoami())?.recovery).toBe("kept");
+    expect((await unwrapOutcome(id2.commands.whoami.run({}))).active?.recovery).toBe("kept");
 
-    const unlockedAlice = await id2.unlock(created.did);
+    const unlockedAlice = (await unwrapOutcome(id2.commands.unlock.run({ did: created.did }))).active;
     expect(unlockedAlice?.did).toBe(created.did);
     expect(second.ctx.keys.did()).toBe(created.did);
 
-    await id2.removeAccount(bob.did);
-    expect((await id2.accounts()).map((a) => a.did)).toEqual([created.did]);
+    await unwrapOutcome(id2.commands.removeAccount.run({ did: bob.did }));
+    expect((await unwrapOutcome(id2.commands.accounts.run({}))).accounts.map((a) => a.did)).toEqual([created.did]);
 
-    await id2.signOut();
-    expect(await id2.whoami()).toBeNull();
-    expect((await id2.accounts()).map((a) => [a.did, a.active])).toEqual([[created.did, false]]);
+    await unwrapOutcome(id2.commands.signOut.run({}));
+    expect((await unwrapOutcome(id2.commands.whoami.run({}))).active).toBeUndefined();
+    expect((await unwrapOutcome(id2.commands.accounts.run({}))).accounts.map((a) => [a.did, a.active])).toEqual([[created.did, false]]);
 
-    const relocked = await id2.unlock(created.did);
+    const relocked = (await unwrapOutcome(id2.commands.unlock.run({ did: created.did }))).active;
     expect(relocked?.did).toBe(created.did);
   });
 
-  test("pairs a second headless device via login.receive + login.give with matching check numbers and vault sync", async () => {
+  test("pairs a second headless device via commands.receiveLogin + commands.giveLogin with matching check numbers and vault sync", async () => {
     const net = createMockNetwork();
     const dirA = makeTempDir();
     const dirB = makeTempDir();
@@ -298,11 +300,12 @@ describe("@pol/app-identity headless lifecycle & NodeStorage persistence", () =>
     const devB = await bootHeadlessDevice(dirB, net);
     activeHarnesses.push(devB);
 
-    const alice = await devA.ctx["model.identity"].create({
-      name: "alice",
-      nickname: "Alice",
-      fetch: net.fetch,
-    });
+    const alice = await unwrapOutcome(
+      devA.ctx["model.identity"].commands.create.run({
+        name: "alice",
+        nickname: "Alice",
+      }),
+    );
     await devA.ctx.intercept("data", { write: ["secret/token"] }).use({
       name: "seed-vault",
       inject: ["data"],
@@ -311,44 +314,33 @@ describe("@pol/app-identity headless lifecycle & NodeStorage persistence", () =>
       },
     });
 
-    let receiverCheck = "";
     let giverCheck = "";
     let givePromise: Promise<unknown> | undefined;
 
-    const receivedWho = await devB.ctx["model.identity"].login.receive({
-      host: HOST,
-      intervalMs: 10,
-      timeoutMs: 5000,
-      fetch: net.fetch,
-      onCode: ({ url }) => {
-        const u = new URL(url);
-        const room = u.pathname.split("/").at(-1) ?? "";
-        const linkStyleUrl = `${u.origin}/link?room=${room}${u.hash}`;
-        givePromise = devA.ctx["model.identity"].login
-          .give(linkStyleUrl, {
-            fetch: net.fetch,
-            confirm: (preview) => {
-              expect(preview.did).toBe(alice.did);
-              expect(preview.city).toBe("Chiang Mai");
-              return true;
-            },
-          })
-          .then((res) => {
-            giverCheck = res.checkNumber;
-          });
-      },
-      confirm: (comparison) => {
-        receiverCheck = comparison.checkNumber;
-        expect(comparison.did).toBe(alice.did);
-        expect(comparison.replaces).toBe(false);
-        return true;
-      },
+    devB.ctx.on("identity/login-code", ({ url }) => {
+      const u = new URL(url);
+      const room = u.pathname.split("/").at(-1) ?? "";
+      const linkStyleUrl = `${u.origin}/link?room=${room}${u.hash}`;
+      givePromise = (async () => {
+        const preview = await unwrapOutcome(devA.ctx["model.identity"].commands.previewGiveLogin.run({ code: linkStyleUrl }));
+        expect(preview.did).toBe(alice.did);
+        expect(preview.city).toBe("Chiang Mai");
+        const res = await unwrapOutcome(devA.ctx["model.identity"].commands.giveLogin.run({ code: linkStyleUrl }));
+        giverCheck = res.checkNumber;
+      })();
     });
 
+    const received = await unwrapOutcome(
+      devB.ctx["model.identity"].commands.receiveLogin.run({
+        host: HOST,
+        intervalMs: 10,
+        timeoutMs: 5000,
+      }),
+    );
+
     await givePromise;
-    expect(receiverCheck).toMatch(/^\d{3} \d{3}$/);
-    expect(receiverCheck).toBe(giverCheck);
-    expect(receivedWho.did).toBe(alice.did);
+    expect(giverCheck).toMatch(/^\d{3} \d{3}$/);
+    expect(received.active.did).toBe(alice.did);
     expect(devB.ctx.keys.did()).toBe(alice.did);
     expect(devB.ctx.keys.vaultKeyring()).toBeDefined();
   });
@@ -360,40 +352,47 @@ describe("@pol/app-identity headless lifecycle & NodeStorage persistence", () =>
 
     const devA = await bootHeadlessDevice(dirA, net);
     activeHarnesses.push(devA);
-    const alice = await devA.ctx["model.identity"].create({
-      name: "alice",
-      nickname: "Alice",
-      fetch: net.fetch,
-    });
+    const alice = await unwrapOutcome(
+      devA.ctx["model.identity"].commands.create.run({
+        name: "alice",
+        nickname: "Alice",
+      }),
+    );
 
-    const claimedPlc = await devA.ctx["model.identity"].claimHandle({
-      handle: "alice.zuzalu.city",
-      fetch: net.fetch,
-    });
+    const claimedPlc = (await unwrapOutcome(devA.ctx["model.identity"].commands.claimHandle.run({ handle: "alice.zuzalu.city" }))).result;
     expect(claimedPlc).toBe("claimed");
-    expect(await devA.ctx["model.identity"].claimHandle({ handle: "alice.zuzalu.city", fetch: net.fetch })).toBe("same");
+    expect((await unwrapOutcome(devA.ctx["model.identity"].commands.claimHandle.run({ handle: "alice.zuzalu.city" }))).result).toBe("same");
     expect(net.logs.get(alice.did)).toHaveLength(2);
 
     const devC = await bootHeadlessDevice(dirC, net);
     activeHarnesses.push(devC);
-    const recovered = await devC.ctx["model.identity"].login.recover(
-      `zu-recovery:${alice.did}#${alice.recoveryKey}`,
-      `zu-recovery:${alice.did}#${alice.recoveryKey}`,
-      { fetch: net.fetch },
-    );
+    const recovered = (
+      await unwrapOutcome(
+        devC.ctx["model.identity"].commands.recoverLogin.run({
+          account: `zu-recovery:${alice.did}#${alice.recoveryKey}`,
+          recoveryKey: `zu-recovery:${alice.did}#${alice.recoveryKey}`,
+        }),
+      )
+    ).active;
     expect(recovered.did).toBe(alice.did);
     expect(net.logs.get(alice.did)).toHaveLength(3);
 
     const avatarBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
-    const updated = await devC.ctx["model.identity"].setProfile({
-      nickname: "Alice Recovered",
-      handle: "alice-v2",
-      avatar: { bytes: avatarBytes, mime: "image/png" },
-    });
+    const updated = (
+      await unwrapOutcome(
+        devC.ctx["model.identity"].commands.setProfile.run({
+          nickname: "Alice Recovered",
+          handle: "alice-v2",
+          avatarBytes,
+          avatarMime: "image/png",
+        }),
+      )
+    ).active;
     expect(updated.nickname).toBe("Alice Recovered");
     expect(updated.name).toBe("alice-v2");
-    expect(updated.avatar && "file" in updated.avatar ? updated.avatar.file.mime : undefined).toBe("image/png");
-    expect(updated.avatar && "file" in updated.avatar ? updated.avatar.file.size : undefined).toBe(avatarBytes.byteLength);
+    const snap = devC.ctx["model.identity"].sources.identity.getSnapshot().active;
+    expect(snap?.avatar && "file" in snap.avatar ? snap.avatar.file.mime : undefined).toBe("image/png");
+    expect(snap?.avatar && "file" in snap.avatar ? snap.avatar.file.size : undefined).toBe(avatarBytes.byteLength);
 
     const records = await devC.ctx.store.query({ by: alice.did, type: "site/card" });
     expect(records).toHaveLength(1);

@@ -556,4 +556,50 @@ describe("s.* schema FieldDescription metadata and defineCommands", () => {
     }
     expect(deserializeActionOutcome(serializeActionOutcome({ ok: true, data: undefined }))).toEqual({ ok: true, data: undefined });
   });
+
+  test("sentinel keys in plain objects never collide with Uint8Array, bigint, or Cid during hashing or serialization", () => {
+    const rawBytes = new Uint8Array([1, 2, 3]);
+    const rawBig = 42n;
+    const rawCid = bodyCid({ ok: true });
+
+    const literalBytes = { __pol_bytes__: "010203" };
+    const literalBig = { __pol_bigint__: "42" };
+    const literalCid = { __pol_cid__: rawCid.toString() };
+    const literalEscaped = { __pol_obj__: { __pol_bytes__: "010203" } };
+    const nestedBytes = { __pol_bytes__: rawBytes };
+
+    expect(hashCommandInput({ v: literalBytes })).not.toBe(hashCommandInput({ v: rawBytes }));
+    expect(hashCommandInput({ v: literalBig })).not.toBe(hashCommandInput({ v: rawBig }));
+    expect(hashCommandInput({ v: literalCid })).not.toBe(hashCommandInput({ v: rawCid }));
+
+    const outcome: ActionOutcome<Record<string, unknown>> = {
+      ok: true,
+      data: {
+        literalBytes,
+        literalBig,
+        literalCid,
+        literalEscaped,
+        nestedBytes,
+        rawBytes,
+        rawBig,
+        rawCid,
+      },
+    };
+    const roundTripped = deserializeActionOutcome(serializeActionOutcome(outcome));
+    expect(roundTripped.ok).toBe(true);
+    if (roundTripped.ok) {
+      const data = roundTripped.data as Record<string, unknown>;
+      expect(data.literalBytes).toEqual(literalBytes);
+      expect(data.literalBytes).not.toBeInstanceOf(Uint8Array);
+      expect(data.literalBig).toEqual(literalBig);
+      expect(typeof data.literalBig).toBe("object");
+      expect(data.literalCid).toEqual(literalCid);
+      expect(data.literalEscaped).toEqual(literalEscaped);
+      expect(data.nestedBytes).toEqual({ __pol_bytes__: rawBytes });
+      expect((data.nestedBytes as { __pol_bytes__: unknown }).__pol_bytes__).toBeInstanceOf(Uint8Array);
+      expect(data.rawBytes).toEqual(rawBytes);
+      expect(data.rawBig).toBe(rawBig);
+      expect(String(data.rawCid)).toBe(rawCid.toString());
+    }
+  });
 });

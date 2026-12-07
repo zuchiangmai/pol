@@ -4,7 +4,7 @@ import { Button } from "@pol/ui-kit/button";
 import { Qr, Sigil } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { type Met, type PassportModel, REDO_MS } from "../model.ts";
+import { type Met, REDO_MS } from "../model.ts";
 
 export interface PassportWords {
   readonly passport: ReturnType<typeof domain>;
@@ -31,7 +31,7 @@ export function CodeSheet({
   t,
   words,
 }: {
-  readonly code: PassportModel["code"];
+  readonly code: (city: string | undefined) => Promise<string>;
   readonly did: string;
   readonly name: string;
   readonly city: string | undefined;

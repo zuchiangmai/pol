@@ -213,7 +213,6 @@ test("its widget goes into the home's desk.widget place with the count once the 
   const model: VaultModel = {
     sources: { vault: emptyCell, folder: folder.source },
     commands: vaultCommands(ops),
-    ...ops,
     buildMirrorFiles: no,
     importDiskBlocks: no,
   };

@@ -56,7 +56,7 @@ function modelOf(): { model: HallModel; asked: string[] } {
       readSpace,
       addCity: async () => {},
       quiet: async () => {},
-      forgetCity: async () => false,
+      forgetCity: async () => ({ removed: false }),
       leave: async () => {},
       setSyncCity: async () => {},
       exportCity: async () => [],
@@ -65,17 +65,6 @@ function modelOf(): { model: HallModel; asked: string[] } {
       updateApp: async () => {},
       uninstallApp: async () => {},
     }),
-    recover,
-    readSpace,
-    quiet: async () => {},
-    forgetCity: async () => false,
-    leave: async () => {},
-    setSyncCity: async () => {},
-    exportCity: async () => [],
-    removeCity: async () => 0,
-    setAppEnabled: async () => {},
-    updateApp: async () => {},
-    uninstallApp: async () => {},
   };
   return { model, asked };
 }

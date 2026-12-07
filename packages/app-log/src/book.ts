@@ -355,7 +355,7 @@ export function logModel(ctx: Context): LogModel {
     }
   };
 
-  const json: LogModel["json"] = async (id) => {
+  const json = async (id: string): Promise<unknown> => {
     await syncNow(false);
     if (!held.has(id) && !slice) await syncNow(true);
     const h = held.get(id);
@@ -366,7 +366,7 @@ export function logModel(ctx: Context): LogModel {
       return { cid: id };
     }
   };
-  const check: LogModel["check"] = async () => {
+  const check = async (): Promise<LogCheck> => {
     await syncNow(true);
     let passed = 0;
     let unchecked = 0;
@@ -379,7 +379,7 @@ export function logModel(ctx: Context): LogModel {
     }
     return { passed, failed, unchecked } satisfies LogCheck;
   };
-  const exportText: LogModel["exportText"] = async (kind: LogExportKind) => {
+  const exportText = async (kind: LogExportKind): Promise<string> => {
     await syncNow(true);
     const who = me();
     const chosen = [...held.values()].filter((h) => kind === "all" || h.header.by === who);
@@ -389,7 +389,7 @@ export function logModel(ctx: Context): LogModel {
       new Date(),
     );
   };
-  const importText: LogModel["importText"] = async (text) => {
+  const importText = async (text: string): Promise<LogImport> => {
     const { records, unreadable } = readArchive(text);
     const refused: LogRefusal[] = unreadable.map((u) => ({ index: u.index, id: u.id, why: u.why }));
     let added = 0;
@@ -403,10 +403,10 @@ export function logModel(ctx: Context): LogModel {
     await syncNow(true);
     return { kept: added, held: heldCount, refused: refused.sort((a, b) => a.index - b.index) } satisfies LogImport;
   };
-  const give: LogModel["give"] = async () => {
+  const give = async (): Promise<void> => {
     throw refusal(NO_TRANSPORT);
   };
-  const takeInPerson: LogModel["take"] = async () => {
+  const takeInPerson = async (): Promise<void> => {
     throw refusal(NO_TRANSPORT);
   };
 
@@ -426,11 +426,5 @@ export function logModel(ctx: Context): LogModel {
   return {
     sources: { book },
     commands,
-    json,
-    check,
-    exportText,
-    importText,
-    give,
-    take: takeInPerson,
   };
 }

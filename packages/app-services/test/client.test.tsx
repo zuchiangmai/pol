@@ -89,10 +89,6 @@ test("the plugin comes up with the model, draws the section in hall.section, say
       deleteKey,
       importEnv,
     }),
-    choose,
-    setKey,
-    deleteKey,
-    importEnv,
   };
   const provider = root.use({ name: "app-services", apply: (ctx: Context) => void ctx.provide("model.services", model) });
   await provider;

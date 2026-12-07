@@ -16,6 +16,7 @@ interface PendingApproval {
   readonly city?: string;
   readonly local: boolean;
   readonly passDigest?: string;
+  readonly idempotencyKey?: string;
   readonly prompt?: Prompt;
   readonly createdAt: number;
   readonly expiresAt: number;
@@ -99,6 +100,7 @@ function canonicalPayload(record: Omit<PendingApproval, "mac">): string {
     city: record.city ?? "",
     local: record.local,
     passDigest: record.passDigest ?? "",
+    ...(record.idempotencyKey !== undefined ? { idempotencyKey: record.idempotencyKey } : {}),
     createdAt: record.createdAt,
     expiresAt: record.expiresAt,
   });
@@ -123,6 +125,7 @@ export function createApprovalToken(
     readonly city?: string;
     readonly local: boolean;
     readonly passDigest?: string;
+    readonly idempotencyKey?: string;
     readonly prompt?: Prompt;
     readonly now?: number;
     readonly ttlMs?: number;
@@ -141,6 +144,7 @@ export function createApprovalToken(
     ...(input.city !== undefined ? { city: input.city } : {}),
     local: input.local,
     ...(input.passDigest !== undefined ? { passDigest: input.passDigest } : {}),
+    ...(input.idempotencyKey !== undefined ? { idempotencyKey: input.idempotencyKey } : {}),
     ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
     createdAt: now,
     expiresAt: now + (input.ttlMs ?? DEFAULT_TTL_MS),

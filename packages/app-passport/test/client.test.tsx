@@ -71,11 +71,6 @@ function makeModel(
       leave: async () => {},
       signedIn: () => true,
     }),
-    code: async () => data.CODE,
-    claim,
-    settle: async () => {},
-    ask: async () => {},
-    take: async () => ({ kind: "no", why: "此码无效" }),
     turned: async () => {},
   };
 }

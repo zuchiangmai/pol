@@ -1,4 +1,5 @@
 import { type ActionErrorCode, type ActionOutcome, actionErrorOf, defineCommands, refused, type Schema, s } from "@pol/app-kit";
+import type { Manifest } from "@pol/device";
 import { type Change, type Code, type Details, type NewApp, type Push, type PushApp, SUMMARY_MAX } from "./model.ts";
 
 export interface PushCommandOps {
@@ -50,6 +51,7 @@ interface Ret {
     readonly valid: boolean;
     readonly services: readonly string[];
     readonly types: readonly string[];
+    readonly manifest?: Manifest;
   };
   readonly publish: { readonly id: string; readonly name: string; readonly version: string };
   readonly release: { readonly id: string; readonly version: string };
@@ -159,7 +161,14 @@ export function pushCommands(ops: PushCommandOps) {
       return runTry(
         async () => {
           const { file, size, manifest } = await ops.inspect({ name, size: bytes ? bytes.byteLength : enc.encode(text).byteLength, text });
-          return { file, size, valid: !!manifest, services: manifest?.services ?? [], types: (manifest?.types ?? []).map((t) => t.type) };
+          return {
+            file,
+            size,
+            valid: !!manifest,
+            services: manifest?.services ?? [],
+            types: (manifest?.types ?? []).map((t) => t.type),
+            ...(manifest ? { manifest } : {}),
+          };
         },
         "Pass .js.",
         "code",

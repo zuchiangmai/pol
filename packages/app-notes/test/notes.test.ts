@@ -1,6 +1,7 @@
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { unwrapOutcome } from "@pol/app-kit";
 import { identityOf } from "@pol/contract/identity";
 import { CityService, KeyService, LinkService, ProjectionService, RecordClient } from "@pol/device";
 import { NodeStorageService } from "@pol/device/node-storage";
@@ -73,21 +74,21 @@ test("the model lists, writes, and removes the person's notes from this device",
   expect(model.sources.notes.getSnapshot()).toMatchObject({ by: ALICE, ready: false });
   await vi.waitFor(() => expect(model.sources.notes.getSnapshot().ready).toBe(true));
   expect(listed(model)).toEqual([["earlier", false, false]]);
-  expect(await model.write("  second ")).toBe(true);
+  expect((await unwrapOutcome(model.commands.write.run({ text: "  second " }))).written).toBe(true);
   expect(listed(model)).toEqual([
     ["second", false, false],
     ["earlier", false, false],
   ]);
-  const allRows = await model.list();
+  const allRows = (await unwrapOutcome(model.commands.list.run({}))).notes;
   expect(allRows).toHaveLength(2);
   const targetKey = allRows[0]?.key ?? "";
-  expect(await model.remove(targetKey)).toBe(true);
-  expect(await model.remove("non-existent-key")).toBe(false);
-  expect(await model.remove("   ")).toBe(false);
-  expect((await model.list()).map((n) => n.text)).toEqual(["earlier"]);
+  expect((await unwrapOutcome(model.commands.remove.run({ key: targetKey }))).removed).toBe(true);
+  expect(await model.commands.remove.run({ key: "non-existent-key" })).toMatchObject({ ok: false, error: { code: "not_found" } });
+  expect(await model.commands.remove.run({ key: "   " })).toMatchObject({ ok: false, error: { code: "invalid" } });
+  expect((await unwrapOutcome(model.commands.list.run({}))).notes.map((n) => n.text)).toEqual(["earlier"]);
 
   const before = model.sources.notes.getSnapshot();
-  expect(await model.write("   ")).toBe(false);
+  expect((await unwrapOutcome(model.commands.write.run({ text: "   " }))).written).toBe(false);
   expect(model.sources.notes.getSnapshot()).toBe(before);
 });
 
@@ -95,7 +96,7 @@ test("with no way to the city a note written through the model is kept here and 
   r = await rig({ city: true });
   r.online(false);
   const model = await modelOn(r);
-  await model.write("offline note");
+  await unwrapOutcome(model.commands.write.run({ text: "offline note" }));
   expect(listed(model)).toEqual([["offline note", true, false]]);
 });
 
@@ -116,8 +117,8 @@ test("with no one on this device nothing is listed or written", async () => {
   r = await rig({ city: true });
   const model = await modelOn(r, () => undefined);
   await vi.waitFor(() => expect(model.sources.notes.getSnapshot()).toEqual({ by: undefined, ready: true, list: [] }));
-  await expect(model.write("no identity")).rejects.toThrow("Sign in first.");
-  await expect(model.remove("k1")).rejects.toThrow("Sign in first.");
+  await expect(unwrapOutcome(model.commands.write.run({ text: "no identity" }))).rejects.toThrow("Sign in first.");
+  await expect(unwrapOutcome(model.commands.remove.run({ key: "k1" }))).rejects.toThrow("Sign in first.");
 });
 
 test("app-notes plugin provides model.notes headlessly and persists across NodeStorageService restarts", async () => {
@@ -141,15 +142,15 @@ test("app-notes plugin provides model.notes headlessly and persists across NodeS
 
   const root1 = await bootHeadless();
   const model1 = root1.get("model.notes") as NotesModel;
-  expect(await model1.write("persisted note 1")).toBe(true);
-  expect(await model1.write("persisted note 2")).toBe(true);
-  expect((await model1.list()).map((n) => n.text)).toEqual(["persisted note 2", "persisted note 1"]);
+  expect((await unwrapOutcome(model1.commands.write.run({ text: "persisted note 1" }))).written).toBe(true);
+  expect((await unwrapOutcome(model1.commands.write.run({ text: "persisted note 2" }))).written).toBe(true);
+  expect((await unwrapOutcome(model1.commands.list.run({}))).notes.map((n) => n.text)).toEqual(["persisted note 2", "persisted note 1"]);
   await root1.nodeStorage.flush();
   await root1.fiber.dispose();
 
   const root2 = await bootHeadless();
   const model2 = root2.get("model.notes") as NotesModel;
-  const reopened = await model2.list();
+  const reopened = (await unwrapOutcome(model2.commands.list.run({}))).notes;
   expect(reopened.map((n) => n.text)).toEqual(["persisted note 2", "persisted note 1"]);
   await root2.fiber.dispose();
 });

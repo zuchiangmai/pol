@@ -19,7 +19,7 @@ export interface HallFiles {
   readonly pending: number;
 }
 
-interface HallRecovered {
+export interface HallRecovered {
   readonly before: number;
   readonly after: number;
 }
@@ -112,17 +112,6 @@ export interface Hall {
 export interface HallModel {
   readonly sources: { readonly hall: Source<Hall> };
   readonly commands: HallCommands;
-  recover(): Promise<HallRecovered>;
-  readSpace(): Promise<void>;
-  quiet(did: string, on: boolean): Promise<void>;
-  forgetCity(did: string): Promise<boolean>;
-  leave(did: string): Promise<void>;
-  setSyncCity(did: string): Promise<void>;
-  exportCity(did: string): Promise<readonly Uint8Array[]>;
-  removeCity(did: string): Promise<number>;
-  setAppEnabled(id: string, on: boolean): Promise<void>;
-  updateApp(id: string): Promise<void>;
-  uninstallApp(id: string): Promise<void>;
 }
 
 export interface HallSectionOwner {

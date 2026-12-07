@@ -738,3 +738,77 @@ test("built pol.mjs executes one-shot vault status, log query, and full --schema
   expect(logJson.data.total).toBe(0);
   expect(logJson.data.records).toEqual([]);
 });
+
+test("MCP tools advertise _idempotencyKey on write tools and deduplicate or reject conflicting write retries", async () => {
+  const { cityDid } = await seedCoordinator(dir);
+
+  const stdin = new PassThrough();
+  const stdout = new PassThrough();
+  const stderr = new PassThrough();
+  const lines: string[] = [];
+  let buf = "";
+  stdout.on("data", (chunk: Buffer) => {
+    buf += chunk.toString("utf8");
+    let nl = buf.indexOf("\n");
+    while (nl >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (line !== "") lines.push(line);
+      nl = buf.indexOf("\n");
+    }
+  });
+
+  const serverPromise = runMcpCli(["--local", "--dir", dir, "--city", cityDid], { stdin, stdout, stderr });
+
+  const waitForCount = async (count: number): Promise<void> => {
+    const start = Date.now();
+    while (lines.length < count) {
+      if (Date.now() - start > 15_000) throw new Error(`timed out waiting for ${count} MCP responses (got ${lines.length})`);
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
+
+  stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } })}\n`);
+  stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+  stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })}\n`);
+  await waitForCount(2);
+
+  const listRes = JSON.parse(lines[1] ?? "") as {
+    result: { tools: { name: string; inputSchema: { properties?: Record<string, unknown> } }[] };
+  };
+  const writeTool = listRes.result.tools.find((tool) => tool.name === "notes.write");
+  const readTool = listRes.result.tools.find((tool) => tool.name === "notes.list");
+  expect(writeTool?.inputSchema.properties?._idempotencyKey).toBeDefined();
+  expect(readTool?.inputSchema.properties?._idempotencyKey).toBeUndefined();
+
+  const sendCall = async (id: number, name: string, args: Record<string, unknown>) => {
+    stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } })}\n`);
+    await waitForCount(id);
+    return JSON.parse(lines[id - 1] ?? "") as {
+      result: { isError: boolean; structuredContent: { ok: boolean; data?: Record<string, unknown>; error?: { code: string } } };
+    };
+  };
+
+  const first = await sendCall(3, "notes.write", { text: "hi", _idempotencyKey: "mcp-k1" });
+  expect(first.result.isError).toBe(false);
+  expect(first.result.structuredContent).toEqual({ ok: true, data: { written: true } });
+
+  const replay = await sendCall(4, "notes.write", { text: "hi", idempotencyKey: "mcp-k1" });
+  expect(replay.result.isError).toBe(false);
+  expect(replay.result.structuredContent).toEqual({ ok: true, data: { written: true } });
+
+  const conflict = await sendCall(5, "notes.write", { text: "changed", _idempotencyKey: "mcp-k1" });
+  expect(conflict.result.isError).toBe(true);
+  expect(conflict.result.structuredContent.error?.code).toBe("conflict");
+
+  const blank = await sendCall(6, "notes.write", { text: "hi", _idempotencyKey: "  " });
+  expect(blank.result.isError).toBe(true);
+  expect(blank.result.structuredContent.error?.code).toBe("invalid");
+
+  const listed = await sendCall(7, "notes.list", {});
+  expect(listed.result.isError).toBe(false);
+  expect((listed.result.structuredContent.data as { notes: unknown[] }).notes).toHaveLength(1);
+
+  stdin.end();
+  expect(await serverPromise).toBe(0);
+});

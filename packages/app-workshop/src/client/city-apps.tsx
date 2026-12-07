@@ -3,16 +3,16 @@
 import type { CityNow, Source, SourceHook } from "@pol/ui";
 import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useState } from "react";
-import type { Market, WorkshopModel } from "../model.ts";
+import type { Market } from "../model.ts";
 import { type Say, summaryOf, titleOf } from "./words.tsx";
 import "./city-apps.css";
 
 export interface CityAppsFace {
   readonly hooks: { readonly market: Source<Market> };
   readonly say: Say;
-  readonly setDefault: WorkshopModel["setDefault"];
-  readonly setDesk: WorkshopModel["setDesk"];
-  readonly setDown: WorkshopModel["setDown"];
+  readonly setDefault: (id: string, on: boolean) => Promise<void>;
+  readonly setDesk: (id: string, on: boolean) => Promise<void>;
+  readonly setDown: (id: string, on: boolean) => Promise<void>;
 }
 
 export interface CityAppsProps extends Omit<CityAppsFace, "hooks"> {

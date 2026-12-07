@@ -79,9 +79,6 @@ export interface Notes {
 export interface NotesModel {
   readonly sources: { readonly notes: Source<Notes> };
   readonly commands: NotesCommands;
-  list(): Promise<readonly NoteRow[]>;
-  write(text: string): Promise<boolean>;
-  remove(key: string): Promise<boolean>;
 }
 
 export interface NotesEnv {
@@ -253,20 +250,20 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
     await load();
     return notes.getSnapshot().list;
   };
-  const write = async (text: string): Promise<boolean> => {
+  const write = async (text: string): Promise<{ readonly written: boolean }> => {
     if (!store || env.who() === undefined) throw new Error("Sign in first.");
     woken = true;
-    const done = await writeNote(store, NOTE_TYPE, resolveCity(), text);
+    const written = await writeNote(store, NOTE_TYPE, resolveCity(), text);
     await load();
-    return done;
+    return { written };
   };
-  const remove = async (key: string): Promise<boolean> => {
+  const remove = async (key: string): Promise<{ readonly removed: boolean }> => {
     const by = store ? env.who() : undefined;
     if (!store || by === undefined) throw new Error("Sign in first.");
     woken = true;
-    const done = await removeNote(store, NOTE_TYPE, resolveCity(), by, key);
-    if (done) await load();
-    return done;
+    const removed = await removeNote(store, NOTE_TYPE, resolveCity(), by, key);
+    if (removed) await load();
+    return { removed };
   };
   const commands = notesCommands({
     list,
@@ -305,9 +302,6 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
       },
     },
     commands,
-    list,
-    write,
-    remove,
     stop() {
       disposed = true;
       unsubUnit?.();

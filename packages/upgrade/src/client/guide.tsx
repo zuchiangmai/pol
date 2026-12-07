@@ -1,6 +1,6 @@
 import type { EntryProps, MainProps, Source, SourceHook } from "@pol/ui";
 import { type ReactNode, useEffect, useRef } from "react";
-import type { GuideModel, GuideSnapshot } from "../guide.ts";
+import type { GuideApi, GuideSnapshot } from "../guide.ts";
 import type { Step, StepId } from "../model.ts";
 import { labelOf } from "../old.ts";
 import { IdentityScreen } from "./identity.tsx";
@@ -15,10 +15,10 @@ import type { UpgradeWords } from "./words.ts";
 export interface UpgradeGuideProps {
   readonly useGuide: SourceHook<GuideSnapshot>;
   readonly words: UpgradeWords;
-  readonly readKey: GuideModel["readKey"];
-  readonly begin: GuideModel["begin"];
-  readonly checkName: GuideModel["checkName"];
-  readonly setName: GuideModel["setName"];
+  readonly readKey: GuideApi["readKey"];
+  readonly begin: GuideApi["begin"];
+  readonly checkName: GuideApi["checkName"];
+  readonly setName: GuideApi["setName"];
   readonly go: (address: string) => void;
   readonly up?: (fallback?: string) => void;
   readonly enter?: () => void;
@@ -29,10 +29,10 @@ export interface UpgradeGuideProps {
 export interface GuideFace {
   readonly hooks: { readonly guide: Source<GuideSnapshot> };
   readonly words: UpgradeWords;
-  readonly readKey: GuideModel["readKey"];
-  readonly begin: GuideModel["begin"];
-  readonly checkName: GuideModel["checkName"];
-  readonly setName: GuideModel["setName"];
+  readonly readKey: GuideApi["readKey"];
+  readonly begin: GuideApi["begin"];
+  readonly checkName: GuideApi["checkName"];
+  readonly setName: GuideApi["setName"];
   readonly enter?: () => void;
 }
 

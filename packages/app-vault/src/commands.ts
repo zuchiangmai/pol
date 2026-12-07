@@ -4,10 +4,11 @@ import { concatAll } from "@pol/zu";
 import type {
   VaultCheckResult,
   VaultEntryDetail,
+  VaultExportOptions,
   VaultExportScope,
+  VaultImportOptions,
   VaultImportPreview,
   VaultImportResult,
-  VaultModel,
   VaultRotateResult,
   VaultSnapshot,
 } from "./model.ts";
@@ -15,24 +16,24 @@ import type {
 interface VaultCommandOps {
   snapshot(): VaultSnapshot | Promise<VaultSnapshot>;
   folderSnapshot(): PodFolderSnapshot;
-  readonly readHostSpace: VaultModel["readHostSpace"];
-  readonly recoverFromHost: VaultModel["recoverFromHost"];
-  readonly pinMissingFiles: VaultModel["pinMissingFiles"];
-  readonly exportCar: VaultModel["exportCar"];
-  readonly exportReadable: VaultModel["exportReadable"];
-  readonly previewArchive: VaultModel["previewArchive"];
-  readonly importArchive: VaultModel["importArchive"];
-  readonly syncPortableToCity: VaultModel["syncPortableToCity"];
-  readonly clearLocalType: VaultModel["clearLocalType"];
-  readonly clearCityCache: VaultModel["clearCityCache"];
-  readonly inspectRecord: VaultModel["inspectRecord"];
-  readonly inspectEntry: VaultModel["inspectEntry"];
-  readonly verifyAll: VaultModel["verifyAll"];
-  readonly rotateKey: VaultModel["rotateKey"];
-  readonly connectFolder: VaultModel["connectFolder"];
-  readonly reconnectFolder: VaultModel["reconnectFolder"];
-  readonly syncFolderNow: VaultModel["syncFolderNow"];
-  readonly disconnectFolder: VaultModel["disconnectFolder"];
+  readHostSpace(): Promise<void>;
+  recoverFromHost(): Promise<{ readonly before: number; readonly after: number }>;
+  pinMissingFiles(): Promise<{ readonly fetched: number; readonly stillMissing: number }>;
+  exportCar(options?: VaultExportOptions): Promise<readonly Uint8Array[]>;
+  exportReadable(scope?: VaultExportScope): Promise<string>;
+  previewArchive(bytes: Uint8Array): Promise<VaultImportPreview>;
+  importArchive(bytes: Uint8Array, options?: VaultImportOptions): Promise<VaultImportResult>;
+  syncPortableToCity(): Promise<{ readonly queuedRecords: number; readonly queuedFiles: number }>;
+  clearLocalType(space: string, type: string): Promise<number>;
+  clearCityCache(cityDid: string): Promise<number>;
+  inspectRecord(id: string): Promise<unknown>;
+  inspectEntry(id: string): Promise<VaultEntryDetail | undefined>;
+  verifyAll(): Promise<VaultCheckResult>;
+  rotateKey(): Promise<VaultRotateResult>;
+  connectFolder(): Promise<void>;
+  reconnectFolder(): Promise<void>;
+  syncFolderNow(): Promise<void>;
+  disconnectFolder(): Promise<void>;
 }
 
 interface VaultStatusOutput {

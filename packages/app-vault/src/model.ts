@@ -265,24 +265,6 @@ export interface VaultModel {
     readonly folder: Source<PodFolderSnapshot>;
   };
   readonly commands: VaultCommands;
-  readHostSpace(): Promise<void>;
-  recoverFromHost(): Promise<{ readonly before: number; readonly after: number }>;
-  pinMissingFiles(): Promise<{ readonly fetched: number; readonly stillMissing: number }>;
-  exportCar(options?: VaultExportOptions): Promise<readonly Uint8Array[]>;
-  exportReadable(scope?: VaultExportScope): Promise<string>;
   buildMirrorFiles(options?: VaultExportOptions): Promise<readonly VaultMirrorFile[]>;
-  previewArchive(bytes: Uint8Array): Promise<VaultImportPreview>;
-  importArchive(bytes: Uint8Array, options?: VaultImportOptions): Promise<VaultImportResult>;
   importDiskBlocks(input: VaultDiskInput): Promise<VaultImportResult>;
-  syncPortableToCity(): Promise<{ readonly queuedRecords: number; readonly queuedFiles: number }>;
-  clearLocalType(space: string, type: string): Promise<number>;
-  clearCityCache(cityDid: string): Promise<number>;
-  inspectRecord(id: string): Promise<unknown>;
-  inspectEntry(id: string): Promise<VaultEntryDetail | undefined>;
-  verifyAll(): Promise<VaultCheckResult>;
-  rotateKey(): Promise<VaultRotateResult>;
-  connectFolder(): Promise<void>;
-  reconnectFolder(): Promise<void>;
-  syncFolderNow(): Promise<void>;
-  disconnectFolder(): Promise<void>;
 }

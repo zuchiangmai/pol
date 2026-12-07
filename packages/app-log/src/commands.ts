@@ -1,14 +1,14 @@
 import { type ActionOutcome, actionErrorOf, defineCommands, s } from "@pol/app-kit";
-import type { LogBook, LogCheck, LogExportKind, LogImport, LogModel, LogRecord, LogStats } from "./model.ts";
+import type { LogBook, LogCheck, LogExportKind, LogImport, LogRecord, LogStats } from "./model.ts";
 
 interface LogCommandOps {
   readBook(): Promise<LogBook>;
-  readonly json: LogModel["json"];
-  readonly check: LogModel["check"];
-  readonly exportText: LogModel["exportText"];
-  readonly importText: LogModel["importText"];
-  readonly give: LogModel["give"];
-  readonly take: LogModel["take"];
+  json(id: string): Promise<unknown>;
+  check(): Promise<LogCheck>;
+  exportText(kind: LogExportKind): Promise<string>;
+  importText(text: string): Promise<LogImport>;
+  give(): Promise<void>;
+  take(): Promise<void>;
 }
 
 interface LogRecordOutput {
