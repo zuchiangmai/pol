@@ -165,7 +165,6 @@ export function apply(ctx: Context): void {
   }, "garden.keyboard");
 
   const stroll = cell(false);
-  const origin = publicOrigin();
   const previewListeners = new Set<(data: Readonly<Record<string, unknown>>) => void>();
   ctx.effect(() => {
     const onMsg = (event: MessageEvent): void => {
@@ -422,8 +421,12 @@ export function apply(ctx: Context): void {
     leaveStroll() {
       stroll.set(false);
     },
-    origin,
-    host: hostOf(origin),
+    get origin() {
+      return publicOrigin();
+    },
+    get host() {
+      return hostOf(publicOrigin());
+    },
     mac: typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform),
   };
 

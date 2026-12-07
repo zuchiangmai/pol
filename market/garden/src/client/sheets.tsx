@@ -264,7 +264,7 @@ function CardSheet({ env, mode, done }: Common & { readonly mode: "publish" | "s
               >
                 {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
               </button>
-              <a className="dr-icon-btn" href={address} target="_blank" rel="noopener" aria-label={t("Open Page")}>
+              <a className="dr-icon-btn" href={fullUrl} target="_blank" rel="noopener" aria-label={t("Open Page")}>
                 <ExternalLink size={15} aria-hidden="true" />
               </a>
               {face.canShare ? (
@@ -376,7 +376,7 @@ function History({ env, done }: Common): ReactNode {
               {v.off ? null : (
                 <div className="dr-ver-acts">
                   {g.handle ? (
-                    <a className="dr-ver-link" href={`${addressOf(g)}?v=${v.id}`} target="_blank" rel="noopener">
+                    <a className="dr-ver-link" href={`${face.origin}${addressOf(g)}?v=${v.id}`} target="_blank" rel="noopener">
                       {t("View")}
                     </a>
                   ) : null}

@@ -2,6 +2,7 @@ export interface Running {
   readonly did?: unknown;
   readonly name?: unknown;
   readonly about?: unknown;
+  readonly site?: unknown;
 }
 
 /** A city to start as: its DID is known. */
