@@ -1,3 +1,4 @@
+import { driveArchive } from "./cmd-driver.ts";
 // @vitest-environment happy-dom
 
 import { cell, checkUnit } from "@pol/app-kit";
@@ -64,7 +65,7 @@ function openDevice(options: { offline?: boolean; me?: string } = {}) {
   });
   device.seed(COORD, { type: "ev/review", key: `${HOST}~e1`, to: CITY, at: NOW - 99_000_000, body: { ok: true } });
   device.seed(GUEST, { type: "ev/join", key: `${HOST}~e1`, to: CITY, at: NOW - 50_000_000, body: { ok: true } });
-  const api = device.model<ArchiveModel>("archive");
+  const api = driveArchive(device.model<ArchiveModel>("archive"));
   const read = async (): Promise<Archive> => {
     device.online(true);
     await device.settle();
@@ -188,14 +189,14 @@ test("an event accepts short videos offline (including signed-up guests), keeps 
 
   const over50Mb = new Uint8Array(ATTACH_MAX + 1);
   over50Mb.set(WEBM_HEAD, 0);
-  await expect(
-    api.addItem(EVENT, {
-      kind: "video",
-      bytes: over50Mb,
-      type: "video/webm",
-      name: "too-large.webm",
-    }),
-  ).rejects.toThrow("This file is over the 50 MB limit.");
+  const over50Res = await api.commands.addItem.run({
+    channel: EVENT,
+    kind: "video",
+    bytes: over50Mb,
+    type: "video/webm",
+    name: "too-large.webm",
+  });
+  expect(over50Res).toMatchObject({ ok: false, error: { code: "invalid", field: "bytes" } });
 });
 
 test("intake classifies MP4/MOV/WebM as video, enforces 50 MB cap, and rejects unsupported video containers", () => {

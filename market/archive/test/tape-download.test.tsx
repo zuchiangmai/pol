@@ -1,3 +1,4 @@
+import { driveArchive } from "./cmd-driver.ts";
 // @vitest-environment happy-dom
 
 import { cell, transcriptBytes, utf8 } from "@pol/app-kit";
@@ -242,7 +243,7 @@ test("offline device reads synced transcript and locally cached recording bytes 
     },
   });
 
-  const api = device.model<ArchiveModel>("archive");
+  const api = driveArchive(device.model<ArchiveModel>("archive"));
   await device.settle();
   await api.loadTapes?.([`${ADA}~take-offline`]);
   await device.settle();

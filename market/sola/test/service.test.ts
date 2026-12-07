@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { type FakeService, failure, start, type TestDevice } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
@@ -126,9 +127,11 @@ test("a coordinator signs the city in and out through the service; a curator may
   expect(now(api).served).toBe(true);
   expect(now(api).status).toMatchObject({ on: true, here: true, broken: false, account: { id: "9", name: "city-account" } });
 
-  await api.requestCode({ id: CITY }, " city@example.org ");
-  expect(await api.login({ id: CITY }, "city@example.org", "123456")).toEqual({ account: { id: "9", name: "city-account" } });
-  await api.logout({ id: CITY });
+  await unwrapOutcome(api.commands.requestCode.run({ email: " city@example.org " }));
+  expect(await unwrapOutcome(api.commands.login.run({ email: "city@example.org", code: "123456" }))).toEqual({
+    account: { id: "9", name: "city-account" },
+  });
+  await unwrapOutcome(api.commands.logout.run({}));
   expect(now(api).status?.broken).toBe(true);
   expect(device.calls.map((c) => [c.call, c.input])).toEqual([
     ["state", {}],
@@ -140,7 +143,9 @@ test("a coordinator signs the city in and out through the service; a curator may
   ]);
 
   device.as(CY, ["curator"]);
-  await expect(api.requestCode({ id: CITY }, "city@example.org")).rejects.toThrow("Only coordinators can connect Social Layer.");
+  await expect(unwrapOutcome(api.commands.requestCode.run({ email: "city@example.org" }))).rejects.toThrow(
+    "Only coordinators can connect Social Layer.",
+  );
 });
 
 test("an approved event goes out from the device of the curator who approved it, once; it follows changes and cancelling", async () => {
@@ -198,12 +203,12 @@ test("another reviewer's device leaves the event to its sender, and may send it 
 
   const e = now(api).events.get(`${BOB}~talk`);
   if (!e) throw new Error("no event");
-  await api.retry(e);
+  await unwrapOutcome(api.commands.retry.run({ event: e.id }));
   expect(sl.pushed).toHaveLength(1);
   expect(device.records("sola/sent").find((r) => r.header.by === ADA)?.body).toMatchObject({ state: "sent", id: "5" });
 
   device.as(BOB);
-  await expect(api.retry(e)).rejects.toThrow("Only coordinators and curators can do this.");
+  await expect(unwrapOutcome(api.commands.retry.run({ event: e.id }))).rejects.toThrow("Only coordinators and curators can do this.");
 });
 
 test("an event that came from V0.2 is not sent on a device's own account, since V0.2 sent it or kept it back; by hand it goes, and is then followed", async () => {
@@ -217,7 +222,7 @@ test("an event that came from V0.2 is not sent on a device's own account, since 
 
   const e = now(api).events.get(`${BOB}~talk`);
   if (!e) throw new Error("no event");
-  await api.retry(e);
+  await unwrapOutcome(api.commands.retry.run({ event: e.id }));
   expect(sl.pushed).toHaveLength(1);
 
   device.tick(1000);
@@ -242,7 +247,7 @@ test("a send Social Layer refused is signed as failed with its reason and waits 
 
   const e = now(api).events.get(`${BOB}~talk`);
   if (!e) throw new Error("no event");
-  await api.retry(e, true);
+  await unwrapOutcome(api.commands.retry.run({ event: e.id, noVenue: true }));
   expect(sl.pushed).toHaveLength(1);
   expect((sl.pushed[0]?.event as ValueMap | undefined)?.venue).toBeUndefined();
   expect(now(api).status?.events[`${BOB}~talk`]?.state).toBe("sent");
@@ -258,7 +263,7 @@ test("with no network nothing is signed, and the next reading sends it", async (
   expect(device.records("sola/sent")).toEqual([]);
   const e = now(api).events.get(`${BOB}~talk`);
   if (!e) throw new Error("no event");
-  await expect(api.retry(e)).rejects.toThrow("You’re offline.");
+  await expect(unwrapOutcome(api.commands.retry.run({ event: e.id }))).rejects.toThrow("You’re offline.");
   device.online(true);
   await api.refresh();
   await settle();
@@ -282,19 +287,22 @@ test("a group's events read through the service, in V0.2's shape", async () => {
   const { fake } = service();
   const device = city(CY, ["curator"], fake);
   const api = await layerOn(device);
-  const got = await api.pull({ id: CITY }, "42", { from: NOW, to: NOW + 7 * DAY });
+  const got = (await unwrapOutcome(api.commands.remoteEvents.run({ group: "42", from: NOW, to: NOW + 7 * DAY }))).events;
   expect(device.calls.at(-1)).toEqual({ service: "sola", call: "pull", input: { group: "42", from: NOW, to: NOW + 7 * DAY } });
   expect(got).toEqual([
     expect.objectContaining({
       id: "301",
       title: "Demo",
       start: NOW + DAY,
-      end: null,
       url: "https://sola.day/event/detail/301",
-      group: { id: "42", name: "42", nickname: "42" },
+      groupId: "42",
+      groupName: "42",
+      groupNickname: "42",
     }),
   ]);
-  await expect(api.pull({ id: CITY }, "not a group!")).rejects.toThrow("Check the Social Layer group link and enter it again.");
+  await expect(unwrapOutcome(api.commands.remoteEvents.run({ group: "not a group!" }))).rejects.toThrow(
+    "Check the Social Layer group link and enter it again.",
+  );
 });
 
 test("an event a curator took off every app is cancelled on Social Layer by the one who took it off", async () => {
@@ -395,28 +403,33 @@ test("outgoing push preserves unmapped place, agenda, meeting link, backlink, an
   const loungePush = sl.pushed.find((p) => (p.event as ValueMap).title === "客厅夜话")?.event as ValueMap;
   expect(loungePush).toMatchObject({ title: "客厅夜话", venue: "v9", place: "旧名字" });
 
-  await api.take({ id: CITY }, [
-    {
-      id: "888",
-      title: "4Seas Sync",
-      about: "From SoLa",
-      start: NOW + 3 * DAY,
-      end: NOW + 3 * DAY + 3_600_000,
-      tz: "Asia/Bangkok",
-      place: "4Seas Lounge",
-      venueId: "v9",
-      url: "https://sola.day/event/detail/888",
-      external: "",
-      host: "Alice",
-      group: { id: "42", name: "4seas", nickname: "4Seas" },
-      series: "",
-      cancelled: false,
-      image: "",
-      plan: null,
-      hosts: [],
-      full: true,
-    },
-  ]);
+  await unwrapOutcome(
+    api.commands.take.run({
+      events: [
+        {
+          id: "888",
+          title: "4Seas Sync",
+          about: "From SoLa",
+          start: NOW + 3 * DAY,
+          end: NOW + 3 * DAY + 3_600_000,
+          tz: "Asia/Bangkok",
+          place: "4Seas Lounge",
+          venueId: "v9",
+          url: "https://sola.day/event/detail/888",
+          external: "",
+          host: "Alice",
+          groupId: "42",
+          groupName: "4seas",
+          groupNickname: "4Seas",
+          series: "",
+          cancelled: false,
+          image: "",
+          hosts: [],
+          full: true,
+        },
+      ],
+    }),
+  );
   const taken = device.records("ev/event").find((r) => r.header.key === "sola-888")?.body as ValueMap;
   expect(taken).toMatchObject({ space: "lounge", place: "一楼客厅", src: { venueId: "v9" } });
 });
@@ -432,7 +445,7 @@ test("connectWallet switches a bound city onto a dedicated SIWE machine account,
   expect(now(api).served).toBe(true);
   expect(now(api).status).toMatchObject({ on: true, broken: false, account: { id: "9", name: "city-account" } });
 
-  const got = await api.connectWallet({ id: CITY });
+  const got = await unwrapOutcome(api.commands.connectWallet.run({}));
   expect(got).toEqual({
     account: { id: "bot-9", name: "pol-7e5f4552", address: "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf" },
   });
@@ -444,5 +457,5 @@ test("connectWallet switches a bound city onto a dedicated SIWE machine account,
   expect(now(api).bind?.account).toEqual({ id: "bot-9", name: "pol-7e5f4552" });
 
   device.as(CY, ["curator"]);
-  await expect(api.connectWallet({ id: CITY })).rejects.toThrow("Only coordinators can connect Social Layer.");
+  await expect(unwrapOutcome(api.commands.connectWallet.run({}))).rejects.toThrow("Only coordinators can connect Social Layer.");
 });

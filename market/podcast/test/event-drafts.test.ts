@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { describe, expect, test, vi } from "vitest";
 import * as podcastApp from "../src/index.ts";
@@ -134,8 +135,8 @@ describe("an episode from an event", () => {
     plantTake(device, EVE, "eve-take");
     const { model } = await rowsOf(device);
     device.online(false);
-    const id = await model.createEventDraft(TALK);
-    expect(await model.createEventDraft(TALK)).toBe(id);
+    const id = (await unwrapOutcome(model.commands.createEventDraft.run({ event: TALK }))).id;
+    expect((await unwrapOutcome(model.commands.createEventDraft.run({ event: TALK }))).id).toBe(id);
     const drafts = model.sources.studio.getSnapshot().drafts.filter((d) => d.id === id);
     expect(drafts).toHaveLength(1);
     const draft = drafts[0];
@@ -155,7 +156,7 @@ describe("an episode from an event", () => {
     plantEvent(device);
     plantTake(device, EVE, "eve-take");
     const { model } = await rowsOf(device);
-    await expect(model.createEventDraft(TALK)).rejects.toThrow();
+    await expect(unwrapOutcome(model.commands.createEventDraft.run({ event: TALK }))).rejects.toThrow();
     expect(model.sources.studio.getSnapshot().drafts).toHaveLength(0);
   });
 });

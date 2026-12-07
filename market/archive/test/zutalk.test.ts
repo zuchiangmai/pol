@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
 import type { Archive, ArchiveModel } from "../src/model.ts";
+import { driveArchive } from "./cmd-driver.ts";
 
 const CITY = "did:zu:city";
 const HOST = "did:zu:host";
@@ -61,7 +62,7 @@ function open() {
   ]);
   const read = device.ctx.files.read;
   device.ctx.files.read = async (cid: string) => files.get(cid)?.slice() ?? read(cid);
-  const api = device.model<ArchiveModel>("archive");
+  const api = driveArchive(device.model<ArchiveModel>("archive"));
   const settle = async (): Promise<Archive> => {
     device.online(true);
     await device.settle();

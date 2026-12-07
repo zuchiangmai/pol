@@ -59,7 +59,6 @@ test("registers in main, opens an episode in the editor, translates a refusal, a
     deleteDraft: async () => {},
     recordExport: async () => {},
     storeAsset: async () => ({ cid: "bafkrei", hash: "00", mime: "image/png", size: 10, path: "a.png" }),
-    readAsset: async () => undefined,
   };
   const model: PodcastModel = {
     sources: {
@@ -68,7 +67,7 @@ test("registers in main, opens an episode in the editor, translates a refusal, a
       events: cell({ loaded: true, rows: new Map() }),
     },
     commands: podcastCommands(ops),
-    ...ops,
+    readAsset: async () => undefined,
   };
   const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.podcast", model) }, "podcast"));
   await app;
@@ -137,7 +136,6 @@ test("renders real podcast shell and SectionSkeleton while studio is unhydrated"
     deleteDraft: async () => {},
     recordExport: async () => {},
     storeAsset: async () => ({ cid: "bafkrei", hash: "00", mime: "image/png", size: 10, path: "a.png" }),
-    readAsset: async () => undefined,
   };
   const model: PodcastModel = {
     sources: {
@@ -146,7 +144,7 @@ test("renders real podcast shell and SectionSkeleton while studio is unhydrated"
       events: cell({ loaded: true, rows: new Map() }),
     },
     commands: podcastCommands(coldOps),
-    ...coldOps,
+    readAsset: async () => undefined,
   };
   await root.use(guarded({ apply: (c: Context) => void c.provide("model.podcast", model) }, "podcast"));
   await vi.waitFor(() => expect(hasMainEntry(root, "podcast")).toBe(true));

@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
 import * as sola from "../src/index.ts";
@@ -38,21 +39,21 @@ test("a coordinator saves the connection and picks an upcoming event to send", a
     read: { group: "", on: false, events: [{ id: "did:zu:ada~talk", title: "夜谈", start: NOW + 86_400_000, tz: "", send: false }] },
   });
 
-  await model.save("  our-city ", true);
+  await unwrapOutcome(model.commands.saveBoard.run({ group: "  our-city ", on: true }));
   const bind = device.records("sola/bind");
   expect(bind).toHaveLength(1);
   expect(bind[0]?.header).toMatchObject({ key: "bind", to: CITY, by: "did:zu:ada" });
   expect(bind[0]?.body).toEqual({ group: "our-city", on: true });
   expect(board(model).read).toMatchObject({ group: "our-city", on: true });
 
-  await model.choose("did:zu:ada~talk", true);
+  await unwrapOutcome(model.commands.choose.run({ event: "did:zu:ada~talk", send: true }));
   const picks = device.records("sola/pick");
   expect(picks).toHaveLength(1);
   expect(picks[0]?.header.key).toBe("did:zu:ada~talk");
   expect(picks[0]?.body).toEqual({ send: true });
   expect(board(model).read?.events.map((e) => e.send)).toEqual([true]);
 
-  await model.choose("did:zu:ada~talk", false);
+  await unwrapOutcome(model.commands.choose.run({ event: "did:zu:ada~talk", send: false }));
   expect(device.records("sola/pick")[0]?.body).toEqual({ send: false });
   expect(board(model).read?.events.map((e) => e.send)).toEqual([false]);
 });
@@ -74,8 +75,8 @@ test("someone out of office reads nothing, and a change is refused where it is m
   const device = start(sola, { me: "did:zu:bob", now: NOW });
   const model = await boardOn(device);
   expect(board(model)).toEqual({ may: false, served: false, read: null });
-  await expect(model.save("theirs", true)).rejects.toThrow(NOT_IN_OFFICE);
-  await expect(model.choose("did:zu:ada~talk", false)).rejects.toThrow(NOT_IN_OFFICE);
+  await expect(unwrapOutcome(model.commands.saveBoard.run({ group: "theirs", on: true }))).rejects.toThrow(NOT_IN_OFFICE);
+  await expect(unwrapOutcome(model.commands.choose.run({ event: "did:zu:ada~talk", send: false }))).rejects.toThrow(NOT_IN_OFFICE);
   expect(device.records("sola/bind")).toEqual([]);
 
   device.as("did:zu:ada", ["coordinator"]);
@@ -89,7 +90,7 @@ test("the board is read again from this device alone, and keeps its reference wh
   const model = await boardOn(device);
   const refresh = vi.spyOn(device.ctx.city, "refresh");
   const was = board(model);
-  await model.save("our-city", true);
+  await unwrapOutcome(model.commands.saveBoard.run({ group: "our-city", on: true }));
   expect(refresh).not.toHaveBeenCalled();
   const saved = board(model);
   expect(saved).not.toBe(was);
@@ -103,7 +104,7 @@ test("with no way to the city the page still reads and writes; what it wrote wai
   device.seed("did:zu:ada", event("talk", "夜谈", NOW + 86_400_000));
   const model = await boardOn(device);
   expect(board(model).read?.events.map((e) => e.title)).toEqual(["夜谈"]);
-  await model.save("our-city", true);
+  await unwrapOutcome(model.commands.saveBoard.run({ group: "our-city", on: true }));
   expect(board(model).read).toMatchObject({ group: "our-city", on: true });
   device.online(true);
   await settle();

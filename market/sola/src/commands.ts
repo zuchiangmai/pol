@@ -155,19 +155,19 @@ interface SolaRemoteOutput {
   readonly full: boolean;
 }
 
-interface SolaCommandOps {
+export interface SolaCommandOps {
   readLayer(): Promise<SolaLayer>;
   readBoard(): Promise<SolaBoard>;
   save(group: string, on: boolean): Promise<void>;
   choose(id: string, send: boolean): Promise<void>;
   setRule(c: SolaCity, patch: Partial<Pick<SolaRule, "policy" | "kind" | "venues" | "names">>): Promise<void>;
-  pick(e: SolaEvent, on: boolean, extra?: { readonly venue?: string; readonly kind?: string }): Promise<unknown>;
+  pick(e: SolaEvent, on: boolean, extra?: { readonly venue?: string; readonly kind?: string }): Promise<void>;
   bindGroup(c: SolaCity, group: SolaGroupRef, account: SolaAccount | null, via: string): Promise<void>;
   unbindGroup(c: SolaCity): Promise<void>;
   follow(c: SolaCity, group: SolaGroupRef, on: boolean): Promise<void>;
   unfollow(c: SolaCity, f: SolaFollow): Promise<void>;
   skip(c: SolaCity, ids: readonly string[]): Promise<void>;
-  take(c: SolaCity, list: readonly SolaRemote[], enrich?: boolean): Promise<unknown>;
+  take(c: SolaCity, list: readonly SolaRemote[], enrich?: boolean): Promise<void>;
   follow2(c: SolaCity, fixes: readonly (readonly [SolaEvent, SolaDrift])[]): Promise<void>;
   autoOn(
     c: SolaCity,

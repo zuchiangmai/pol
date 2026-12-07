@@ -6,7 +6,8 @@ import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Switch } from "@pol/ui-kit/switch";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
 import { type FormEvent, type ReactNode, useState } from "react";
-import type { SolaAccount, SolaBoard, SolaBoardEvent, SolaBoardRead, SolaCity, SolaLayer, SolaModel, SolaRemote } from "../model.ts";
+import type { SolaCommandOps } from "../commands.ts";
+import type { SolaAccount, SolaBoard, SolaBoardEvent, SolaBoardRead, SolaCity, SolaLayer, SolaRemote } from "../model.ts";
 import type { Group, MemberGroup, Peeked } from "../pull.ts";
 import { said } from "./common.tsx";
 import { clock, dayLabel, wall } from "./lib/ev.ts";
@@ -19,7 +20,7 @@ export interface Names {
 }
 
 type Acts = Pick<
-  SolaModel,
+  SolaCommandOps,
   | "save"
   | "choose"
   | "setRule"

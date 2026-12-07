@@ -7,6 +7,7 @@ import { expect, test } from "vitest";
 import * as postApp from "../src/index.ts";
 import type { PostModel } from "../src/model.ts";
 import { resolveSocialGrants, socialGrantsUnit } from "../src/units.ts";
+import { drivePost } from "./cmd-driver.ts";
 
 const NOW = Date.UTC(2026, 10, 26, 4, 0, 0);
 const CITY = "did:zu:city";
@@ -222,7 +223,7 @@ test("offline grant write and revoke complete immediately with pending=true when
     hangHost: true,
   });
   dev.office("curator", [SAEL]);
-  const model = dev.model<PostModel>("post");
+  const model = drivePost(dev.model<PostModel>("post"));
   await dev.settle();
 
   await model.setAccountGrant({
@@ -291,7 +292,7 @@ test("delegated operator skips auto-selection in defaultTargets, publishes, sche
     now: NOW,
     services: { x: xHost.service },
   });
-  const model = dev.model<PostModel>("post");
+  const model = drivePost(dev.model<PostModel>("post"));
   await dev.settle();
   await model.refreshConnections();
 

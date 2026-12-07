@@ -7,6 +7,7 @@ import { entityViews, liveScope, scopeDrafts, scopeReplies, scopeTargets } from 
 import * as postApp from "../src/index.ts";
 import type { PlatformStatus, PostDraft, PostModel, ReplyEntry, SocialAccount } from "../src/model.ts";
 import { socialEntitiesUnit } from "../src/units.ts";
+import { drivePost } from "./cmd-driver.ts";
 
 const NOW = Date.UTC(2026, 11, 4, 4, 0, 0);
 const CITY = "did:zu:city";
@@ -98,7 +99,7 @@ test("socialEntitiesUnit is order-invariant, and only coordinators' newest versi
     ["e-late", "Late", []],
   ]);
 
-  const model = dev.model<PostModel>("post");
+  const model = drivePost(dev.model<PostModel>("post"));
   await dev.settle();
   expect(model.sources.studio.getSnapshot().entities?.map((e) => e.key)).toEqual(["e-city", "e-long", "e-late"]);
 });
@@ -218,7 +219,7 @@ test("each entity shows its own accounts and what waits on them; drafts, replies
 
 test("a draft made while writing as an entity goes to that entity's accounts, offline", async () => {
   const dev = start(postApp, { me: ADA, city: CITY, residents: [ADA], now: NOW, offline: true });
-  const model = dev.model<PostModel>("post");
+  const model = drivePost(dev.model<PostModel>("post"));
   await dev.settle();
   const id = await model.createDraft("hi", undefined, [{ platform: "x", owner: "city", account: "x-long" }]);
   expect(model.sources.studio.getSnapshot().drafts.find((d) => d.id === id)?.targets).toEqual([

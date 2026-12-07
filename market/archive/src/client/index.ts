@@ -356,7 +356,6 @@ export function apply(ctx: Context): void {
 
   const addDeck: NonNullable<ArchiveFace["addDeck"]> = async (chanId, input: DeckBuildInput, priv, sharer) => {
     try {
-      if (!model.addDeck) throw new Error("Creating slide transcripts isn’t supported in this version.");
       const { bytes, type } = await readDeckFile(input.doc);
       const d = await openDeck(bytes, type).catch(() => {
         throw new Error("Can’t read this file.");
@@ -483,28 +482,28 @@ export function apply(ctx: Context): void {
     design,
     add,
     addDeck,
-    ...(model.saveFlips ? { saveFlips: async (id, flips, end) => void (await unwrapOutcome(cmds.saveFlips({ id, flips, end }))) } : {}),
-    ...(model.saveArticle
-      ? {
-          saveArticle: async (id, articleLang, article) =>
-            void (await unwrapOutcome(cmds.saveArticle({ id, lang: articleLang, sections: article.sections }))),
-        }
-      : {}),
-    ...(model.translateTake
-      ? {
-          translateTake: (takeId, trLang, onProgress, stop) =>
-            onProgress
-              ? (model.translateTake as NonNullable<ArchiveFace["translateTake"]>)(takeId, trLang, onProgress, stop).catch(throwLocalized)
-              : unwrapOutcome(cmds.translate({ takeId, lang: trLang }, { signal: stop })),
-        }
-      : {}),
-    ...(model.transcribeTake ? { transcribeTake: async (takeId) => void (await unwrapOutcome(cmds.transcribe({ takeId }))) } : {}),
-    ...(model.importTranscript
-      ? {
-          importTranscript: async (takeId: string, file: File) =>
-            (await unwrapOutcome(cmds.importTranscript({ takeId, captions: await file.text() }))).segments,
-        }
-      : {}),
+    saveFlips: async (id, flips, end) => void (await unwrapOutcome(cmds.saveFlips({ id, flips, end }))),
+    saveArticle: async (id, articleLang, article) =>
+      void (await unwrapOutcome(cmds.saveArticle({ id, lang: articleLang, sections: article.sections }))),
+    translateTake: async (takeId, trLang, onProgress, stop) => {
+      const progress = model.sources.translateProgress;
+      const stopWatch =
+        onProgress && progress
+          ? progress.subscribe(() => {
+              const hit = progress.getSnapshot().get(takeId);
+              if (hit) onProgress(hit.done, hit.total);
+            })
+          : undefined;
+      try {
+        const res = await unwrapOutcome(cmds.translate({ takeId, lang: trLang }, { signal: stop }));
+        return { done: res.done, total: res.total };
+      } finally {
+        stopWatch?.();
+      }
+    },
+    transcribeTake: async (takeId) => void (await unwrapOutcome(cmds.transcribe({ takeId }))),
+    importTranscript: async (takeId: string, file: File) =>
+      (await unwrapOutcome(cmds.importTranscript({ takeId, captions: await file.text() }))).segments,
     addText: async (channel, title, body, from, priv) =>
       (await unwrapOutcome(cmds.addItem({ channel, kind: "text", title, body, from, ...(priv ? { private: true } : {}) }))).id,
     addCanvas: async (channel, canvas, title, from, priv) => {

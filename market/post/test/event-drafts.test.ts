@@ -3,6 +3,7 @@ import type { ValueMap } from "@pol/zu";
 import { describe, expect, test, vi } from "vitest";
 import * as postApp from "../src/index.ts";
 import type { PostModel } from "../src/model.ts";
+import { drivePost } from "./cmd-driver.ts";
 
 const CITY = "did:zu:city";
 const HOST = "did:zu:host";
@@ -62,7 +63,7 @@ describe("the events source", () => {
   test("has a row for an event that switched 发布 on, listing only the materials anyone in the city may read", async () => {
     const device = deviceOf();
     await device.settle();
-    const model = device.model<PostModel>("post");
+    const model = drivePost(device.model<PostModel>("post"));
     await vi.waitFor(() => expect(model.sources.events.getSnapshot().rows.get(TALK)).toBeDefined());
     const row = model.sources.events.getSnapshot().rows.get(TALK);
     expect(row?.title).toBe("城邦夜谈");
@@ -72,14 +73,14 @@ describe("the events source", () => {
   test("has a row even when an old switch says 发布 is off for the event", async () => {
     const device = deviceOf(false);
     await device.settle();
-    const model = device.model<PostModel>("post");
+    const model = drivePost(device.model<PostModel>("post"));
     await vi.waitFor(() => expect(model.sources.events.getSnapshot().rows.size).toBe(1));
   });
 
   test("keeps the same snapshot when an unrelated record arrives", async () => {
     const device = deviceOf();
     await device.settle();
-    const model = device.model<PostModel>("post");
+    const model = drivePost(device.model<PostModel>("post"));
     await vi.waitFor(() => expect(model.sources.events.getSnapshot().rows.size).toBe(1));
     const before = model.sources.events.getSnapshot();
     device.seed(BOB, { type: "notice/post", key: "other", to: CITY, body: { text: "unrelated" } });
@@ -92,7 +93,7 @@ describe("drafts from an event", () => {
   test("a warm-up draft is made on this device while offline, once, with the event's title, time, place and link", async () => {
     const device = deviceOf();
     await device.settle();
-    const model = device.model<PostModel>("post");
+    const model = drivePost(device.model<PostModel>("post"));
     await vi.waitFor(() => expect(model.sources.events.getSnapshot().rows.get(TALK)).toBeDefined());
     device.online(false);
     const link = "https://polis.example/events/x";
@@ -115,7 +116,7 @@ describe("drafts from an event", () => {
   test("an edited warm-up draft is reused, not overwritten", async () => {
     const device = deviceOf();
     await device.settle();
-    const model = device.model<PostModel>("post");
+    const model = drivePost(device.model<PostModel>("post"));
     await vi.waitFor(() => expect(model.sources.events.getSnapshot().rows.get(TALK)).toBeDefined());
     const id = await model.createEventDraft({ event: TALK, kind: "promote" });
     const draft = model.sources.studio.getSnapshot().drafts.find((d) => d.id === id);
@@ -128,7 +129,7 @@ describe("drafts from an event", () => {
   test("a recap draft carries the event and only refs the caller may read, whatever refs were asked for", async () => {
     const device = deviceOf();
     await device.settle();
-    const model = device.model<PostModel>("post");
+    const model = drivePost(device.model<PostModel>("post"));
     await vi.waitFor(() => expect(model.sources.events.getSnapshot().rows.get(TALK)).toBeDefined());
     const all = await model.createEventDraft({ event: TALK, kind: "recap" });
     const recap = model.sources.studio.getSnapshot().drafts.find((d) => d.id === all);
@@ -150,7 +151,7 @@ describe("drafts from an event", () => {
   test("refuses an event it does not know, and makes no draft", async () => {
     const device = deviceOf();
     await device.settle();
-    const model = device.model<PostModel>("post");
+    const model = drivePost(device.model<PostModel>("post"));
     await vi.waitFor(() => expect(model.sources.events.getSnapshot().loaded).toBe(true));
     const before = model.sources.studio.getSnapshot().drafts.length;
     await expect(model.createEventDraft({ event: `${BOB}~nope`, kind: "promote" })).rejects.toThrow();
@@ -160,7 +161,7 @@ describe("drafts from an event", () => {
   test("a draft from refs keeps only the refs it could read as its provenance", async () => {
     const device = deviceOf();
     await device.settle();
-    const model = device.model<PostModel>("post");
+    const model = drivePost(device.model<PostModel>("post"));
     await vi.waitFor(() => expect(model.sources.studio.getSnapshot().archiveMaterials?.length).toBe(1));
     const id = await model.createDraftFromRefs([`${BOB}~notes`, `${BOB}~secret`, "did:zu:evil~forged"]);
     expect(model.sources.studio.getSnapshot().drafts.find((d) => d.id === id)?.from).toEqual([`${BOB}~notes`]);
@@ -189,7 +190,7 @@ describe("sending to several platforms", () => {
   test("says which accounts got it and which did not, and keeps the draft for the ones that failed", async () => {
     const device = deviceOf(true, { x: social("x", false), bsky: social("bsky", true) });
     await device.settle();
-    const model = device.model<PostModel>("post");
+    const model = drivePost(device.model<PostModel>("post"));
     await model.refreshConnections();
     const id = await model.createDraft("今晚见");
     const res = await model.publishDraft({ draftId: id });
@@ -207,7 +208,7 @@ describe("sending to several platforms", () => {
   test("reports every account as not sent while offline", async () => {
     const device = deviceOf(true, { x: social("x", false), bsky: social("bsky", false) });
     await device.settle();
-    const model = device.model<PostModel>("post");
+    const model = drivePost(device.model<PostModel>("post"));
     await model.refreshConnections();
     const id = await model.createDraft("今晚见");
     device.online(false);

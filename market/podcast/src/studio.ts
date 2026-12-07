@@ -981,7 +981,8 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     return studio.getSnapshot();
   };
 
-  const methods: Omit<PodcastModel, "sources" | "commands"> = {
+  const commands = podcastCommands({
+    readStudio,
     async saveShow(input: ShowInput): Promise<void> {
       await loaded;
       await localReady(showsSlice).catch(() => undefined);
@@ -1159,10 +1160,6 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
 
     storeAsset,
 
-    readAsset(cid: string): Promise<Uint8Array | undefined> {
-      return ctx.files.read(cid);
-    },
-
     async pickArchiveCover(cid: string, mime: string): Promise<StoredAsset> {
       const bytes = await ctx.files.read(cid);
       const cleanMime = mime.startsWith("image/") ? mime : "image/jpeg";
@@ -1296,37 +1293,11 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       if (!view.me || hold.by !== view.me || hold.eventHold) throw refusal("You can only cancel your own bookings.");
       await SpaceHolds.remove(ctx.store, { key: hold.key, to: view.did });
     },
-  };
-
-  const commands = podcastCommands({
-    readStudio,
-    createDraft: methods.createDraft,
-    setFields: methods.setFields,
-    edit: methods.edit,
-    undo: methods.undo,
-    redo: methods.redo,
-    bin: methods.bin,
-    unbin: methods.unbin,
-    deleteDraft: methods.deleteDraft,
-    addSounds: methods.addSounds,
-    importTapeTake: methods.importTapeTake,
-    createEventDraft: methods.createEventDraft,
-    recordExport: methods.recordExport,
-    saveShow: methods.saveShow,
-    saveSoundKit: methods.saveSoundKit,
-    storeAsset: methods.storeAsset,
-    ...(methods.pickArchiveCover ? { pickArchiveCover: methods.pickArchiveCover } : {}),
-    ...(methods.loadTapeQuotes ? { loadTapeQuotes: methods.loadTapeQuotes } : {}),
-    ...(methods.startTranscript ? { startTranscript: methods.startTranscript } : {}),
-    ...(methods.resumeTranscript ? { resumeTranscript: methods.resumeTranscript } : {}),
-    ...(methods.cancelTranscript ? { cancelTranscript: methods.cancelTranscript } : {}),
-    ...(methods.bookRoom ? { bookRoom: methods.bookRoom } : {}),
-    ...(methods.cancelRoomBooking ? { cancelRoomBooking: methods.cancelRoomBooking } : {}),
   });
 
   return {
     sources: { studio, tile, events },
     commands,
-    ...methods,
+    readAsset: (cid: string): Promise<Uint8Array | undefined> => ctx.files.read(cid),
   };
 }

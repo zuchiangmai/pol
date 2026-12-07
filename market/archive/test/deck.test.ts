@@ -21,6 +21,7 @@ import {
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
 import type { Archive, ArchiveModel, ArcTape } from "../src/model.ts";
+import { driveArchive } from "./cmd-driver.ts";
 
 const CITY = "did:zu:city";
 const HOST = "did:zu:host";
@@ -56,7 +57,7 @@ function open(options: { me?: string; services?: Record<string, FakeService>; of
     },
   });
   device.seed(COORD, { type: "ev/review", key: `${HOST}~ev1`, to: CITY, at: NOW - 99_000_000, body: { ok: true } });
-  const api = device.model<ArchiveModel>("archive");
+  const api = driveArchive(device.model<ArchiveModel>("archive"));
   const read = async (): Promise<Archive> => {
     if (!options.offline) device.online(true);
     await device.settle();

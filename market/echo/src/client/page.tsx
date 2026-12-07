@@ -1,11 +1,27 @@
 import { recordSlug } from "@pol/app-kit";
 import type { InternalRoute } from "@pol/contract/routes";
+import type { EchoProviderId } from "@pol/contract/svc/echo";
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
-import type { Echo, EchoEventReport, EchoModel, EchoPeriodKey, EchoPref, EchoRecap, EchoSortKey } from "../model.ts";
+import type {
+  Echo,
+  EchoAddLinkOptions,
+  EchoEventReport,
+  EchoJudgeMeta,
+  EchoMentionRole,
+  EchoPeriodKey,
+  EchoPref,
+  EchoProcessStep,
+  EchoRecap,
+  EchoSeed,
+  EchoSortKey,
+  EchoVerdict,
+  EchoViewpoint,
+  EchoWatchInput,
+} from "../model.ts";
 import { echoCodeMap, WatchReportView, watchRouteOf } from "./event.tsx";
 import { mdLabel, wall, watchSubLabel } from "./lib/ev.ts";
 import { CreatorSigil, MiniTrendSvg } from "./parts.tsx";
@@ -20,23 +36,26 @@ export type ShareCardRatio = "card" | "og";
 
 export interface EchoFace {
   readonly hooks: { readonly echo: Source<Echo>; readonly pref: Source<EchoPref>; readonly recap: Source<EchoRecap> };
-  readonly setPref: EchoModel["setPref"];
-  readonly saveSeed: EchoModel["saveSeed"];
-  readonly saveWatch: EchoModel["saveWatch"];
-  readonly saveEventStructure: EchoModel["saveEventStructure"];
-  readonly addLink: EchoModel["addLink"];
-  readonly judge: EchoModel["judge"];
-  readonly revisit: EchoModel["revisit"];
-  readonly keep: EchoModel["keep"];
-  readonly saveNote: EchoModel["saveNote"];
-  readonly publishNote: EchoModel["publishNote"];
-  readonly suggest: EchoModel["suggest"];
-  readonly listen: EchoModel["listen"];
-  readonly listenWatch: EchoModel["listenWatch"];
-  readonly stop: EchoModel["stop"];
-  readonly refreshService: EchoModel["refreshService"];
-  readonly setProviderKey: EchoModel["setProviderKey"];
-  readonly saveCaps: EchoModel["saveCaps"];
+  setPref(key: "period" | "sort" | "intro", value: string | boolean): Promise<void>;
+  saveSeed(eventId: string, patch: Partial<EchoSeed>): Promise<void>;
+  saveWatch(input: EchoWatchInput, existingId?: string): Promise<string>;
+  saveEventStructure(
+    targetId: string,
+    patch: { readonly steps?: readonly EchoProcessStep[]; readonly viewpoints?: readonly EchoViewpoint[] },
+  ): Promise<void>;
+  addLink(targetId: string, url: string, opts?: EchoAddLinkOptions): Promise<void>;
+  judge(targetId: string, keys: readonly string[], verdict: EchoVerdict, role?: EchoMentionRole, meta?: EchoJudgeMeta): Promise<void>;
+  revisit(targetId: string): Promise<number>;
+  keep(targetId: string, keys: readonly string[], hide: boolean): Promise<void>;
+  saveNote(targetId: string, text: string): Promise<void>;
+  publishNote(targetId: string, title: string, text: string): Promise<void>;
+  suggest(targetId: string, terms: readonly string[]): Promise<string[]>;
+  listen(eventId: string, seed: EchoSeed, maxCalls: number): Promise<void>;
+  listenWatch(watchId: string, maxCalls: number): Promise<void>;
+  stop(targetId: string): Promise<void>;
+  refreshService(): Promise<void>;
+  setProviderKey(provider: EchoProviderId, key: string): Promise<void>;
+  saveCaps(run: number, month: number): Promise<void>;
   shareCard(report: EchoEventReport, ratio: ShareCardRatio): Promise<string>;
   keys(heard: (e: KeyboardEvent) => void): () => void;
   print(): void;

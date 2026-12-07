@@ -6,6 +6,7 @@ import * as archive from "../src/index.ts";
 import type { Archive, ArchiveModel } from "../src/model.ts";
 import { Prefs } from "../src/records.ts";
 import { sha256 } from "../src/sha.ts";
+import { driveArchive } from "./cmd-driver.ts";
 
 const CITY = "did:zu:city";
 const HOST = "did:zu:host";
@@ -21,7 +22,7 @@ function open(me: string, roles: ("coordinator" | "curator")[] = [], options: { 
   device.office("coordinator", [COORD]);
   device.seed(HOST, { type: "ev/event", key: "e1", to: CITY, at: now - 100_000_000, body: event });
   device.seed(COORD, { type: "ev/review", key: `${HOST}~e1`, to: CITY, at: now - 99_000_000, body: { ok: true } });
-  const model = device.model<ArchiveModel>("archive");
+  const model = driveArchive(device.model<ArchiveModel>("archive"));
   const world = (): Archive => model.sources.archive.getSnapshot();
   const read = async (): Promise<Archive> => {
     device.online(true);
@@ -35,7 +36,7 @@ const EVENT = idOf(`${HOST}~e1`);
 test("the app hands one model, under its own name: the archive's page and its block on an event's page draw from it", () => {
   const { device, model } = open(ADA);
   expect(device.allShown().map((s) => s.view)).toEqual(["archive"]);
-  expect(device.shown()?.api).toBe(model);
+  expect(device.shown()?.api).toBe(device.model<ArchiveModel>("archive"));
   expect(model.sources.archive.getSnapshot()).toMatchObject({ read: false, chans: new Map(), dests: [] });
 });
 
@@ -289,7 +290,7 @@ test("several blocks go into a topic with no way to the city: each placing is wr
 test("opened with no way to the city, the archive shows what this device holds and takes what is written, marked unsent", async () => {
   const device = start(archive, { me: ADA, residents, now, offline: true });
   device.seed(BOB, { type: "arc/item", key: "n1", to: CITY, body: { kind: "note", title: "上回的笔记", text: "上回的笔记\n正文" } });
-  const model = device.model<ArchiveModel>("archive");
+  const model = driveArchive(device.model<ArchiveModel>("archive"));
   await device.settle();
   const w = model.sources.archive.getSnapshot();
   expect(w.read).toBe(true);
@@ -486,15 +487,16 @@ test("how the person looks is remembered on this device: the space the archive o
   expect(device.kept.get(`${Prefs.type}\u0000pref`)).toEqual({ space: "me", tidy: false });
   await model.setPref("space", "city");
   expect(model.sources.pref.getSnapshot()).toEqual({ space: "city", tidy: false });
-  await model.setPref("space", "elsewhere");
-  expect(model.sources.pref.getSnapshot()).toEqual({ tidy: false });
+  const badSpace: { readonly space?: "me" | "city" } = JSON.parse('{"space":"elsewhere"}');
+  expect(await model.commands.setPref.run(badSpace)).toMatchObject({ ok: false, error: { code: "invalid" } });
+  expect(model.sources.pref.getSnapshot()).toEqual({ space: "city", tidy: false });
   await model.setPref("tr", "zh-Hans");
-  expect(model.sources.pref.getSnapshot()).toEqual({ tidy: false, tr: "zh-Hans" });
+  expect(model.sources.pref.getSnapshot()).toEqual({ space: "city", tidy: false, tr: "zh-Hans" });
   await model.setPref("tr", "");
-  expect(model.sources.pref.getSnapshot()).toEqual({ tidy: false, tr: "" });
-  expect(device.kept.get(`${Prefs.type}\u0000pref`)).toEqual({ tidy: false, tr: "" });
-  await model.setPref("tr", "x".repeat(36));
-  expect(model.sources.pref.getSnapshot()).toEqual({ tidy: false });
+  expect(model.sources.pref.getSnapshot()).toEqual({ space: "city", tidy: false, tr: "" });
+  expect(device.kept.get(`${Prefs.type}\u0000pref`)).toEqual({ space: "city", tidy: false, tr: "" });
+  expect(await model.commands.setPref.run({ tr: "x".repeat(36) })).toMatchObject({ ok: false, error: { code: "invalid" } });
+  expect(model.sources.pref.getSnapshot()).toEqual({ space: "city", tidy: false, tr: "" });
 });
 
 test("the space is remembered with the device offline: it is this device's own data, and nothing waits to be sent", async () => {
@@ -514,7 +516,7 @@ test("an event's dates are drawn in its own zone, as 活动 draws them; in the p
   for (const key of ["e1", "e2"])
     device.seed(COORD, { type: "ev/review", key: `${HOST}~${key}`, to: CITY, at: now - 99_000_000, body: { ok: true } });
   await device.settle();
-  const w = device.model<ArchiveModel>("archive").sources.archive.getSnapshot();
+  const w = driveArchive(device.model<ArchiveModel>("archive")).sources.archive.getSnapshot();
   expect(w.chans.get(EVENT)?.ev?.tz).toBe("Asia/Bangkok");
   expect(w.chans.get(idOf(`${HOST}~e2`))?.ev?.tz).toBe("Etc/GMT-8");
 });

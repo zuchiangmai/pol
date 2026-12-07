@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
 import * as sola from "../src/index.ts";
@@ -98,24 +99,33 @@ test("the views read the calendar and the honoured records at once", async () =>
 test("a coordinator connects a group and disconnects it; a curator may not", async () => {
   const device = start(sola, { me: "did:zu:ada", roles: ["coordinator"], now: NOW });
   const api = await layerOn(device);
-  const city = { id: CITY, name: "本城" };
   let told = 0;
   api.sources.layer.subscribe(() => told++);
 
-  await api.bindGroup(city, { id: "42", name: "our-city", nickname: "Our City" }, { id: "9", name: "acct" }, "https://polis.example");
+  await unwrapOutcome(
+    api.commands.bind.run({
+      group: "42",
+      name: "our-city",
+      nickname: "Our City",
+      on: true,
+      accountId: "9",
+      accountName: "acct",
+      via: "https://polis.example",
+    }),
+  );
   expect(device.records("sola/bind").map((r) => r.body)).toEqual([
     { group: "42", on: true, name: "our-city", nickname: "Our City", account: { id: "9", name: "acct" }, via: "https://polis.example" },
   ]);
   expect(now(api).bind?.via).toBe("https://polis.example");
   expect(told).toBeGreaterThan(0);
 
-  await api.unbindGroup(city);
+  await unwrapOutcome(api.commands.bind.run({ on: false }));
   expect(now(api).bind).toBeNull();
 
   device.as("did:zu:cy", ["curator"]);
   await api.refresh();
   await settle();
-  await expect(api.bindGroup(city, { id: "1", name: "x", nickname: "x" }, null, "")).rejects.toThrow(
+  await expect(unwrapOutcome(api.commands.bind.run({ group: "1", name: "x", nickname: "x", on: true }))).rejects.toThrow(
     "Only coordinators can connect Social Layer.",
   );
 });
@@ -124,15 +134,14 @@ test("a reviewer sets the rule, picks an event with its venue, follows a group a
   const device = start(sola, { me: "did:zu:cy", roles: ["curator"], now: NOW });
   device.seed("did:zu:bob", event("walk", "城墙散步", NOW + 86_400_000));
   const api = await layerOn(device);
-  const city = { id: CITY };
 
-  await api.setRule(city, { policy: "pick" });
-  await api.setRule(city, { venues: { "hall a": "v1" }, names: { v1: "Hall A" } });
+  await unwrapOutcome(api.commands.setRule.run({ policy: "pick" }));
+  await unwrapOutcome(api.commands.setRule.run({ venues: { "hall a": "v1" }, names: { v1: "Hall A" } }));
   expect(now(api).rule).toMatchObject({ policy: "pick", kind: "other", venues: { "hall a": "v1" }, names: { v1: "Hall A" } });
 
   const e = now(api).events.get("did:zu:bob~walk");
   if (!e) throw new Error("the event was not read");
-  expect(await api.pick(e, true, { venue: "v1", kind: "talk" })).toBe(true);
+  expect((await unwrapOutcome(api.commands.pick.run({ event: e.id, send: true, venue: "v1", kind: "talk" }))).send).toBe(true);
   expect(now(api).picks.get(e.id) ?? { host: null, city: null, venue: null, kind: null }).toEqual({
     host: null,
     city: true,
@@ -142,9 +151,12 @@ test("a reviewer sets the rule, picks an event with its venue, follows a group a
   });
 
   const group = { id: "77", name: "builders", nickname: "Builders" };
-  await api.follow(city, group, true);
+  await unwrapOutcome(api.commands.follow.run({ group: group.id, name: group.name, nickname: group.nickname, on: true }));
   expect(now(api).follows.map((f) => f.group)).toEqual([group]);
-  await api.skip(city, ["s1", "not an id"]);
+  await unwrapOutcome(api.commands.skip.run({ ids: ["s1"] }));
+  await expect(unwrapOutcome(api.commands.skip.run({ ids: ["not an id"] }))).rejects.toThrow(
+    "Check the Social Layer event ID and enter it again.",
+  );
   expect([...now(api).skips]).toEqual(["s1"]);
   device.seed(CITY, { type: "sola/skip", key: "s0", to: CITY, body: { series: "9" } });
   device.seed("did:zu:bob", { type: "sola/skip", key: "s9", to: CITY, body: {} });
@@ -154,22 +166,43 @@ test("a reviewer sets the rule, picks an event with its venue, follows a group a
 
   const [f] = now(api).follows;
   if (!f) throw new Error("not followed");
-  await api.unfollow(city, f);
+  await unwrapOutcome(api.commands.follow.run({ group: f.group.id, name: f.group.name, nickname: f.group.nickname, on: false }));
   expect(now(api).follows).toEqual([]);
 
   device.as("did:zu:bob");
   await api.refresh();
   await settle();
-  await expect(api.setRule(city, { policy: "off" })).rejects.toThrow("Only coordinators and curators can do this.");
-  await expect(api.skip(city, ["s2"])).rejects.toThrow("Only coordinators and curators can do this.");
+  await expect(unwrapOutcome(api.commands.setRule.run({ policy: "off" }))).rejects.toThrow("Only coordinators and curators can do this.");
+  await expect(unwrapOutcome(api.commands.skip.run({ ids: ["s2"] }))).rejects.toThrow("Only coordinators and curators can do this.");
 });
 
 test("an event taken in carries its source; its account is matched to a resident; with no network it waits", async () => {
   const device = start(sola, { me: "did:zu:cy", roles: ["curator"], now: NOW, offline: true });
   const api = await layerOn(device);
-  const city = { id: CITY };
+  const toArg = (r: SolaRemote) => ({
+    id: r.id,
+    title: r.title,
+    about: r.about,
+    start: r.start,
+    ...(r.end !== null ? { end: r.end } : {}),
+    tz: r.tz,
+    place: r.place,
+    ...(r.venueId !== undefined ? { venueId: r.venueId } : {}),
+    url: r.url,
+    external: r.external,
+    host: r.host,
+    groupId: r.group.id,
+    groupName: r.group.name,
+    groupNickname: r.group.nickname,
+    series: r.series,
+    cancelled: r.cancelled,
+    image: r.image,
+    ...(r.plan !== null ? { plan: r.plan } : {}),
+    hosts: r.hosts,
+    full: r.full,
+  });
 
-  expect(await api.take(city, [remote("s1", "Builders night")])).toBe(true);
+  expect((await unwrapOutcome(api.commands.take.run({ events: [toArg(remote("s1", "Builders night"))] }))).imported).toBe(1);
   const [held] = device.records("ev/event");
   expect(held?.header).toMatchObject({ key: "sola-s1", to: CITY, by: "did:zu:cy" });
   expect(held?.body).toMatchObject({
@@ -185,15 +218,17 @@ test("an event taken in carries its source; its account is matched to a resident
   expect(now(api).accounts).toEqual([{ id: "u1", name: "Builder", image: "", url: "https://sola.day/profile/u1", n: 1, who: "" }]);
   const [account] = now(api).accounts;
   if (!account) return;
-  await api.linkAccount(city, account, "did:zu:bob");
+  await unwrapOutcome(api.commands.linkAccount.run({ accountId: account.id, who: "did:zu:bob" }));
   expect(now(api).accounts[0]?.who).toBe("did:zu:bob");
-  await api.unlinkAccount(city, account);
+  await unwrapOutcome(api.commands.linkAccount.run({ accountId: account.id, unlink: true }));
   expect(now(api).accounts[0]?.who).toBe("");
 
   if (!e) return;
-  await api.follow2(city, [[e, { title: "Builders night, moved", start: NOW + 2 * 86_400_000 }]]);
+  await unwrapOutcome(
+    api.commands.syncDrift.run({ fixes: [{ event: e.id, title: "Builders night, moved", start: NOW + 2 * 86_400_000 }] }),
+  );
   expect(now(api).events.get(e.id)).toMatchObject({ title: "Builders night, moved", start: NOW + 2 * 86_400_000 });
-  await api.follow2(city, [[e, { cancelled: true }]]);
+  await unwrapOutcome(api.commands.syncDrift.run({ fixes: [{ event: e.id, cancelled: true }] }));
   expect(now(api).events.get(e.id)).toMatchObject({ state: "cancelled", stateFrom: "Social Layer" });
 
   device.online(true);
@@ -240,7 +275,7 @@ test("a grant and the follow it rests on count by their signer's office when sig
   expect(covers(api, two)).toBe(false);
 
   device.tick(1000);
-  await api.autoOff({ id: CITY }, { group: { id: "77", name: "", nickname: "B" }, on: true, tags: [], rec: "", at: 0 });
+  await unwrapOutcome(api.commands.setAuto.run({ group: "77", name: "", nickname: "B", on: false }));
   expect(now(api).events.get(`${CITY}~sola-1`)?.review).toBe("");
 });
 
@@ -248,27 +283,48 @@ test("where the city does not run its Social Layer service, what needs it says s
   const device = start(sola, { me: "did:zu:ada", roles: ["coordinator"], now: NOW });
   device.seed("did:zu:ada", event("talk", "夜谈", NOW + 86_400_000));
   const api = await layerOn(device);
-  const city = { id: CITY };
   const e = now(api).events.get("did:zu:ada~talk");
   if (!e) throw new Error("the event was not read");
   const f = { group: { id: "77", name: "b", nickname: "B" }, on: true, tags: [], rec: "", at: 0 };
 
-  await expect(api.requestCode(city, "city@example.org")).rejects.toThrow(SERVICE_MISSING);
-  await expect(api.login(city, "city@example.org", "123456")).rejects.toThrow(SERVICE_MISSING);
-  await expect(api.logout(city)).rejects.toThrow(SERVICE_MISSING);
-  await expect(api.retry(e)).rejects.toThrow(SERVICE_MISSING);
-  await expect(api.pull(city, "77")).rejects.toThrow(SERVICE_MISSING);
+  await expect(unwrapOutcome(api.commands.requestCode.run({ email: "city@example.org" }))).rejects.toThrow(SERVICE_MISSING);
+  await expect(unwrapOutcome(api.commands.login.run({ email: "city@example.org", code: "123456" }))).rejects.toThrow(SERVICE_MISSING);
+  await expect(unwrapOutcome(api.commands.logout.run({}))).rejects.toThrow(SERVICE_MISSING);
+  await expect(unwrapOutcome(api.commands.retry.run({ event: e.id }))).rejects.toThrow(SERVICE_MISSING);
+  await expect(unwrapOutcome(api.commands.remoteEvents.run({ group: "77" }))).rejects.toThrow(SERVICE_MISSING);
   expect(now(api).served).toBe(false);
   expect(now(api).status).toBeNull();
 
-  await api.autoOn(city, f, { since: "2026-11-18", tags: ["ai", "ai", "\u0001"], weekly: false });
+  await unwrapOutcome(
+    api.commands.setAuto.run({
+      group: f.group.id,
+      name: f.group.name,
+      nickname: f.group.nickname,
+      on: true,
+      since: "2026-11-18",
+      tags: ["ai", "ai", "\u0001"],
+      weekly: false,
+    }),
+  );
   expect(device.records("sola/auto").map((r) => r.body)).toEqual([
     { name: "b", nickname: "B", on: true, key: CITY, since: "2026-11-18", weekly: false, tags: ["ai"] },
   ]);
   expect(now(api).autos.get("77")?.auto).toEqual({ key: CITY, since: "2026-11-18", weekly: false });
-  await expect(api.autoOn(city, f, { since: "18 Nov", tags: [], weekly: true })).rejects.toThrow("Enter a start date first.");
+  await expect(
+    unwrapOutcome(
+      api.commands.setAuto.run({
+        group: f.group.id,
+        name: f.group.name,
+        nickname: f.group.nickname,
+        on: true,
+        since: "18 Nov",
+        tags: [],
+        weekly: true,
+      }),
+    ),
+  ).rejects.toThrow("Enter a start date first.");
 
-  await api.autoOff(city, f);
+  await unwrapOutcome(api.commands.setAuto.run({ group: f.group.id, name: f.group.name, nickname: f.group.nickname, on: false }));
   expect(device.records("sola/auto").map((r) => r.body)).toEqual([{ name: "b", nickname: "B", on: false }]);
 });
 
@@ -314,7 +370,7 @@ test("what the city took in under a grant that holds is on the calendar; without
   expect(covers(api, one)).toBe(true);
   expect(covers(api, two)).toBe(false);
 
-  await api.autoOff({ id: CITY }, { group: { id: "77", name: "", nickname: "B" }, on: true, tags: [], rec: "", at: 0 });
+  await unwrapOutcome(api.commands.setAuto.run({ group: "77", name: "", nickname: "B", on: false }));
   expect(now(api).events.get(`${CITY}~sola-1`)?.review).toBe("");
 });
 
@@ -327,7 +383,7 @@ test("a reading again reads this device alone, and the parts that did not change
   const was = now(api);
   const talk = was.events.get("did:zu:ada~talk");
   if (!talk) throw new Error("not read");
-  await api.pick(talk, false);
+  await unwrapOutcome(api.commands.pick.run({ event: talk.id, send: false }));
   expect(refresh).not.toHaveBeenCalled();
   const after = now(api);
   expect(after).not.toBe(was);
@@ -343,7 +399,28 @@ test("a reading again reads this device alone, and the parts that did not change
 test("manual take falls back to the group name for nameless Social Layer hosts and keeps linkable account ids offline", async () => {
   const device = start(sola, { me: "did:zu:cy", roles: ["curator"], now: NOW, offline: true });
   const api = await layerOn(device);
-  const city = { id: CITY };
+  const toArg = (r: SolaRemote) => ({
+    id: r.id,
+    title: r.title,
+    about: r.about,
+    start: r.start,
+    ...(r.end !== null ? { end: r.end } : {}),
+    tz: r.tz,
+    place: r.place,
+    ...(r.venueId !== undefined ? { venueId: r.venueId } : {}),
+    url: r.url,
+    external: r.external,
+    host: r.host,
+    groupId: r.group.id,
+    groupName: r.group.name,
+    groupNickname: r.group.nickname,
+    series: r.series,
+    cancelled: r.cancelled,
+    image: r.image,
+    ...(r.plan !== null ? { plan: r.plan } : {}),
+    hosts: r.hosts,
+    full: r.full,
+  });
 
   const namelessOwner = {
     ...remote("s401", "Nameless Host Night"),
@@ -355,7 +432,7 @@ test("manual take falls back to the group name for nameless Social Layer hosts a
     host: "",
     hosts: [],
   };
-  expect(await api.take(city, [namelessOwner, emptyHosts])).toBe(true);
+  expect((await unwrapOutcome(api.commands.take.run({ events: [toArg(namelessOwner), toArg(emptyHosts)] }))).imported).toBe(2);
 
   const rec401 = device.records("ev/event").find((r) => r.header.key === "sola-s401");
   expect(rec401?.body).toMatchObject({

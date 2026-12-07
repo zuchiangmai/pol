@@ -64,6 +64,7 @@ function podcastSourceOf(raw: unknown): Source<PodcastDomainSnapshot> | undefine
 interface PodcastBarrier {
   readonly source: Source<PodcastDomainSnapshot>;
   awaitReady(signal?: AbortSignal): Promise<PodcastDomainSnapshot>;
+  dispose(): void;
 }
 
 function createPodcastBarrier(
@@ -73,6 +74,7 @@ function createPodcastBarrier(
 ): PodcastBarrier {
   let resolved = studio.getSnapshot().loaded || isDisposed();
   let stop: (() => void) | undefined;
+  let disposeBarrier = (): void => {};
   const readyPromise = resolved
     ? Promise.resolve()
     : new Promise<void>((resolve) => {
@@ -84,6 +86,7 @@ function createPodcastBarrier(
           onDispose.delete(done);
           resolve();
         };
+        disposeBarrier = done;
         onDispose.add(done);
         stop = studio.subscribe(() => {
           if (studio.getSnapshot().loaded) done();
@@ -93,6 +96,7 @@ function createPodcastBarrier(
 
   return {
     source: studio,
+    dispose: disposeBarrier,
     async awaitReady(signal?: AbortSignal): Promise<PodcastDomainSnapshot> {
       const current = studio.getSnapshot();
       if (current.loaded || resolved || signal?.aborted) return current;
@@ -172,8 +176,13 @@ export function apply(ctx: R2Ctx): void {
 
   const readPodcast = async (signal?: AbortSignal): Promise<PodcastDomainSnapshot | undefined> => {
     const src = podcastSourceOf(ctx["domain.podcast"]);
-    if (!src) return undefined;
+    if (!src) {
+      barrier?.dispose();
+      barrier = undefined;
+      return undefined;
+    }
     if (barrier?.source !== src) {
+      barrier?.dispose();
       barrier = createPodcastBarrier(src, onDispose, () => disposed);
     }
     return barrier.awaitReady(signal);
@@ -365,7 +374,12 @@ export function apply(ctx: R2Ctx): void {
 
   const commands = podcastR2Commands({
     readConfig,
-    podcastSummary: async (signal) => {
+    podcastSummary: async (signal, wait = true) => {
+      if (!wait) {
+        const src = podcastSourceOf(ctx["domain.podcast"]);
+        const snap = src?.getSnapshot();
+        return { connected: snap !== undefined, draftCount: snap?.drafts.length ?? 0 };
+      }
       const pod = await readPodcast(signal);
       return { connected: pod !== undefined, draftCount: pod?.drafts.length ?? 0 };
     },
@@ -378,12 +392,6 @@ export function apply(ctx: R2Ctx): void {
   const model: PodcastR2Model = {
     sources: { config: configCell, status: statusCell },
     commands,
-    saveConfig,
-    markSynced: async () => {
-      await markSynced();
-    },
-    rotateVaultKey,
-    push: (input) => push(input),
     attachTransport,
   };
 

@@ -1360,9 +1360,6 @@ export function eventsBundleOf(ctx: Ctx): {
     sources: { events: snap, forms: formsSnap },
     tile,
     commands,
-    create: createEvent,
-    setCapability: setCapabilityDirect,
-    submitForm: submitFormDirect,
   };
   return { model, calendar };
 }

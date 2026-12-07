@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { cell, ref } from "@pol/app-kit";
+import { cell, ref, unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
@@ -41,38 +41,26 @@ function modelOf(shape: data.Shape = {}) {
     async (...args: unknown[]): Promise<void> =>
       void asked.push([name, ...args]);
   const liveCell = cell(liveOf(shape));
-  const coreOps: Omit<LiveModel, "sources" | "commands"> = {
-    say: async (...args) => {
-      asked.push(["say", ...args]);
-      throw new Error(REFUSED.writer);
-    },
-    like: note("like"),
-    hide: note("hide"),
-    restore: note("restore"),
-    mark: note("mark"),
-    unmark: note("unmark"),
-    seal: note("seal"),
-    draftAbout: async () => "",
-    ask: note("ask"),
-    poll: note("poll"),
-  };
   const model: LiveModel = {
     sources: { live: liveCell },
     commands: liveCommands({
       refused: REFUSED,
       readLive: async () => liveCell.getSnapshot(),
       exportPack: async () => undefined,
-      say: coreOps.say,
-      like: coreOps.like,
-      hide: coreOps.hide,
-      restore: coreOps.restore,
-      mark: coreOps.mark,
-      unmark: coreOps.unmark,
-      seal: coreOps.seal,
-      draftAbout: coreOps.draftAbout,
-      ask: coreOps.ask,
+      say: async (...args) => {
+        asked.push(["say", ...args]);
+        throw new Error(REFUSED.writer);
+      },
+      like: note("like"),
+      hide: note("hide"),
+      restore: note("restore"),
+      mark: note("mark"),
+      unmark: note("unmark"),
+      seal: note("seal"),
+      draftAbout: async () => "",
+      ask: note("ask"),
     }),
-    ...coreOps,
+    poll: note("poll"),
   };
   return { model, asked };
 }
@@ -244,7 +232,7 @@ test("with no network, the page opens on the app's own model, shows what this de
   });
   expect([...box.querySelectorAll(".lv-primer .lv-slip p")].map((p) => p.textContent)).toEqual(["上次的"]);
   expect(box.querySelector(".lv-tx")).toBeNull();
-  await model.say(EVENT, "这次的");
+  await unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "这次的" }));
   await vi.waitFor(() =>
     expect([...box.querySelectorAll(".lv-stream .lv-slip p")].map((p) => p.textContent)).toEqual(["这次的", "上次的"]),
   );

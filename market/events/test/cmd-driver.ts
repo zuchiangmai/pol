@@ -1,4 +1,4 @@
-import type { ActionOutcome } from "@pol/app-kit";
+import { type ActionOutcome, unwrapOutcome } from "@pol/app-kit";
 import type {
   BatchGuestsOutcome,
   CapabilityId,
@@ -47,15 +47,7 @@ function fieldArgs(fields: EvFields) {
   };
 }
 
-async function unwrap<T>(pending: Promise<ActionOutcome<T>>): Promise<T> {
-  const res = await pending;
-  if (res.ok) return res.data;
-  const err = new Error(res.error.messageKey);
-  if ("conflict" in res.error) Object.assign(err, { conflict: (res.error as { readonly conflict?: unknown }).conflict });
-  if ("stale" in res.error) Object.assign(err, { stale: (res.error as { readonly stale?: unknown }).stale });
-  if ("word" in res.error) Object.assign(err, { word: (res.error as { readonly word?: unknown }).word });
-  throw err;
-}
+const unwrap = unwrapOutcome;
 
 const idOf = (target: Ev | string): string => (typeof target === "string" ? target : target.id);
 
@@ -123,7 +115,17 @@ export function driveEvents(model: EventsModel): EventsDriver {
     async look(event) {
       await unwrap(c.look.run({ event: idOf(event) }));
     },
-    create: (fields, capabilities) => model.create(fields, capabilities),
+    async create(fields, capabilities) {
+      const out = await unwrap(
+        c.create.run({
+          ...fieldArgs(fields),
+          title: fields.title ?? "",
+          start: fields.start ?? 0,
+          ...(capabilities !== undefined ? { capabilities } : {}),
+        }),
+      );
+      return { id: out.id, unfinished: out.unfinished };
+    },
     async copy(event, fields, capabilities) {
       const out = await unwrap(
         c.copy.run({
@@ -294,7 +296,30 @@ export function driveEvents(model: EventsModel): EventsDriver {
     async importFrom(source, url) {
       return (await unwrap(c.importFrom.run({ source, url }))).imported;
     },
-    setCapability: (input) => model.setCapability(input),
+    async setCapability(input) {
+      const raw: {
+        readonly key?: { readonly city?: unknown; readonly event?: unknown };
+        readonly capability?: unknown;
+        readonly enabled?: unknown;
+      } = Object(input);
+      if (typeof input !== "object" || input === null) {
+        return { ok: false, error: { code: "invalid", field: "key", retryable: false, messageKey: "Invalid event key." } };
+      }
+      const key = raw.key;
+      if (typeof key !== "object" || key === null || typeof key.city !== "string" || typeof key.event !== "string" || key.event === "") {
+        return { ok: false, error: { code: "invalid", field: "key", retryable: false, messageKey: "Invalid event key." } };
+      }
+      const worldEv = model.sources.events.getSnapshot().world.get(key.event);
+      if (worldEv && key.city !== "" && worldEv.polis !== key.city) {
+        return { ok: false, error: { code: "not_found", retryable: false, messageKey: "Event not found" } };
+      }
+      const res = await c.setCapability.run({
+        event: key.event,
+        capability: raw.capability as CapabilityId,
+        enabled: raw.enabled as boolean,
+      });
+      return res.ok ? { ok: true, data: undefined } : res;
+    },
     async saveRules(input) {
       const raw = input as unknown as {
         readonly key?: { readonly city?: unknown; readonly event?: unknown };
@@ -351,9 +376,6 @@ export function driveEvents(model: EventsModel): EventsDriver {
     async draft(key) {
       return (await unwrap(c.draft.run({ key }))).text;
     },
-    submitForm(options) {
-      if (!model.submitForm) throw new Error("submitForm unavailable");
-      return model.submitForm(options);
-    },
+    submitForm: (options) => unwrap(c.submitForm.run(options)),
   };
 }

@@ -74,6 +74,7 @@ import {
   type Block,
   type Chan,
   ORDER_MAX,
+  type TranslateProgress,
 } from "./model.ts";
 import {
   Articles,
@@ -764,8 +765,38 @@ export function archiveOf(
     return archive.getSnapshot();
   };
 
-  const modelCore: Omit<ArchiveModel, "commands"> = {
-    sources: { archive, pref },
+  const translateProgress = cell<ReadonlyMap<string, TranslateProgress>>(new Map());
+  const setTranslateProgress = (takeId: string, value: TranslateProgress | undefined): void => {
+    const next = new Map(translateProgress.getSnapshot());
+    if (value) next.set(takeId, value);
+    else next.delete(takeId);
+    translateProgress.set(next);
+  };
+
+  const loadTapes = async (takeIds?: readonly string[]): Promise<void> => {
+    const data = slice.getSnapshot();
+    const all = data.takes;
+    const wanted = takeIds === undefined ? all : all.filter((t) => takeIds.includes(`${t.by}~${t.key}`));
+    if (wanted.length === 0) return;
+    const [tape, article] = await Promise.all([readTapeFiles(wanted, data.trs, true), readArticleFiles(data.arts, true)]);
+    if (tape || article) {
+      const prev = fileExtras.getSnapshot();
+      fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
+    }
+  };
+
+  const loadReports = async (reportIds?: readonly string[]): Promise<void> => {
+    const all = slice.getSnapshot().reports;
+    const wanted = reportIds === undefined ? all : all.filter((r) => reportIds.includes(`${r.by}~${r.key}`));
+    if (wanted.length === 0) return;
+    if (await readReportFiles(wanted, true)) {
+      const prev = fileExtras.getSnapshot();
+      fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
+    }
+  };
+
+  const commands = archiveCommands({
+    readArchive: readLocalArchive,
 
     async setPref(key, value) {
       const was = pref.getSnapshot();
@@ -990,7 +1021,7 @@ export function archiveOf(
       await load();
     },
 
-    async translateTake(takeId, asked, onProgress, stop) {
+    async translateTake(takeId, asked, stop) {
       const w = currentWorld();
       const tape = w.tapes.get(takeId);
       if (!tape) throw new Error(NO.gone);
@@ -1021,7 +1052,7 @@ export function archiveOf(
       };
       let done = 0;
       let unsaved = 0;
-      onProgress?.(0, pending.length);
+      setTranslateProgress(takeId, { done: 0, total: pending.length });
       try {
         for (const part of sentenceBatches(pending)) {
           if (stop?.aborted === true) break;
@@ -1033,13 +1064,14 @@ export function archiveOf(
           }
           done = Math.min(pending.length, done + part.length);
           unsaved += 1;
-          onProgress?.(done, pending.length);
+          setTranslateProgress(takeId, { done, total: pending.length });
           if (unsaved >= TRANSLATE_REQUESTS_PER_SAVE && done < pending.length) {
             unsaved = 0;
             await save();
           }
         }
       } finally {
+        setTranslateProgress(takeId, undefined);
         if (unsaved > 0) await save();
       }
       return { done, total: pending.length };
@@ -1153,8 +1185,6 @@ export function archiveOf(
       await load();
     },
 
-    setStatus: (id, status) => modelCore.edit("c", id, "status", status),
-
     async dropChannel(id) {
       const c = chanOf(id);
       if (!mayDropChan(c, me())) throw new Error(NO.mark);
@@ -1216,58 +1246,15 @@ export function archiveOf(
       return clean({ title: got.title, desc: got.desc, site: got.site });
     },
     readFile: (cid) => files.read(cid),
-    async loadTapes(takeIds) {
-      const data = slice.getSnapshot();
-      const all = data.takes;
-      const wanted = takeIds === undefined ? all : all.filter((t) => takeIds.includes(`${t.by}~${t.key}`));
-      if (wanted.length === 0) return;
-      const [tape, article] = await Promise.all([readTapeFiles(wanted, data.trs, true), readArticleFiles(data.arts, true)]);
-      if (tape || article) {
-        const prev = fileExtras.getSnapshot();
-        fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
-      }
-    },
-    async loadReports(reportIds) {
-      const all = slice.getSnapshot().reports;
-      const wanted = reportIds === undefined ? all : all.filter((r) => reportIds.includes(`${r.by}~${r.key}`));
-      if (wanted.length === 0) return;
-      if (await readReportFiles(wanted, true)) {
-        const prev = fileExtras.getSnapshot();
-        fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
-      }
-    },
+    loadTapes,
+    loadReports,
     design: (payload) => services.design(payload),
-  };
-
-  const commands = archiveCommands({
-    readArchive: readLocalArchive,
-    setPref: modelCore.setPref,
-    newChannel: modelCore.newChannel,
-    addItem: modelCore.addItem,
-    addDeck: (chanId, deck, priv, sharer) => (modelCore.addDeck as NonNullable<ArchiveModel["addDeck"]>)(chanId, deck, priv, sharer),
-    connect: modelCore.connect,
-    autoCollect: modelCore.autoCollect,
-    reorder: modelCore.reorder,
-    edit: modelCore.edit,
-    dropChannel: modelCore.dropChannel,
-    comment: modelCore.comment,
-    mark: modelCore.mark,
-    saveFlips: (blockId, flips, end) => (modelCore.saveFlips as NonNullable<ArchiveModel["saveFlips"]>)(blockId, flips, end),
-    saveArticle: (blockId, lang, article) => (modelCore.saveArticle as NonNullable<ArchiveModel["saveArticle"]>)(blockId, lang, article),
-    translateTake: (takeId, lang, onProgress, stop) =>
-      (modelCore.translateTake as NonNullable<ArchiveModel["translateTake"]>)(takeId, lang, onProgress, stop),
-    transcribeTake: (takeId) => (modelCore.transcribeTake as NonNullable<ArchiveModel["transcribeTake"]>)(takeId),
-    importTranscript: (takeId, captions) => (modelCore.importTranscript as NonNullable<ArchiveModel["importTranscript"]>)(takeId, captions),
-    fillCard: modelCore.fillCard,
-    card: modelCore.card,
-    readFile: modelCore.readFile,
-    loadTapes: (takeIds) => modelCore.loadTapes?.(takeIds) ?? Promise.resolve(),
-    loadReports: (reportIds) => modelCore.loadReports?.(reportIds) ?? Promise.resolve(),
-    design: modelCore.design,
   });
 
   return {
-    ...modelCore,
+    sources: { archive, pref, translateProgress },
     commands,
+    loadTapes,
+    loadReports,
   };
 }

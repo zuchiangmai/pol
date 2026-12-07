@@ -1,4 +1,4 @@
-import { ref } from "@pol/app-kit";
+import { ref, unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import fc from "fast-check";
 import { expect, test } from "vitest";
@@ -62,10 +62,10 @@ test("once Live is switched off for an event, nothing the host's device is asked
             await expect(done).rejects.toThrow(REFUSED.off);
           };
           if (step === "poll") await model.poll(EVENT);
-          else if (step === "poke") await model.ask(EVENT, true);
-          else if (step === "ask") await model.ask(EVENT, false);
-          else if (step === "seal") await refused(model.seal(EVENT, { title: "关了以后", about: "" }));
-          else if (step === "draft") await refused(model.draftAbout(EVENT));
+          else if (step === "poke") await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: true }));
+          else if (step === "ask") await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: false }));
+          else if (step === "seal") await refused(unwrapOutcome(model.commands.seal.run({ event: EVENT, title: "关了以后", about: "" })));
+          else if (step === "draft") await refused(unwrapOutcome(model.commands.draftAbout.run({ event: EVENT })));
           else if (step === "offline") device.online(false);
           else if (step === "online") device.online(true);
           else device.tick(10 * 60_000);

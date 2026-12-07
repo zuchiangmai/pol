@@ -249,7 +249,7 @@ test("making, editing and copying an event; resident and visitor events are list
   expect(made?.body).toMatchObject({ title: "读书会", tz: "Asia/Bangkok", tags: ["读书", "夜聊"], plan: 12, tint: "teal", motif: "dots" });
   expect(id).toBe(`${GUEST}~${made?.header.key}`);
   expect(one(api, id)).toMatchObject({ host: GUEST, review: "ok", hosts: [GUEST], everListed: true });
-  await expect(api.create({ title: "  ", start: at(20, 19) })).rejects.toThrow("Enter an event name first.");
+  await expect(api.create({ title: "  ", start: at(20, 19) })).rejects.toMatchObject({ code: "invalid", field: "title" });
   await expect(api.create({ title: "倒着", start: at(20, 19), end: at(20, 18) })).rejects.toThrow(
     "Choose an end time after the start time.",
   );

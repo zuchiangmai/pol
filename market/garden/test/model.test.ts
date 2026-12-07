@@ -1,9 +1,9 @@
-import { seatDid, seatInviteKey, seatKey, seatLock } from "@pol/app-kit";
+import { seatDid, seatInviteKey, seatKey, seatLock, unwrapOutcome } from "@pol/app-kit";
 import { reading, start, type TestDevice } from "@pol/app-kit/testing";
 import { INVITE_TYPE, sha256 } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import * as garden from "../src/index.ts";
-import type { Draft, Garden, GardenModel, Published } from "../src/model.ts";
+import type { Draft, Garden, GardenModel, Named, Opened, Published, PublishResult, SiteFile, StudioGenerateInput } from "../src/model.ts";
 import { NO_NAME } from "../src/site.ts";
 
 const CITY = "did:zu:city";
@@ -12,9 +12,48 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
 };
 
-const modelOf = async (device: TestDevice): Promise<GardenModel> => {
+const driveGarden = (model: GardenModel) => {
+  const c = model.commands;
+  return {
+    ...model,
+    generateStudioSite: async (input: StudioGenerateInput): Promise<void> => void (await unwrapOutcome(c.generateStudio.run(input))),
+    publishStudioSite: async (): Promise<PublishResult> => {
+      const res = await unwrapOutcome(c.publish.run({ mode: "studio" }));
+      return { status: res.status, ...(res.reason !== undefined ? { reason: res.reason } : {}) };
+    },
+    importStudioFiles: async (files: readonly SiteFile[]): Promise<void> =>
+      void (await unwrapOutcome(c.import.run({ format: "studio", files }))),
+    setFeatured: async (handles: readonly string[]): Promise<void> => void (await unwrapOutcome(c.setFeatured.run({ handles }))),
+    keepStudioMedia: async (bytes: Uint8Array, mime: string) => {
+      const stored = await unwrapOutcome(c.keepFile.run({ bytes, mime, studio: true }));
+      return { path: stored.path ?? `/media/${stored.cid}`, cid: stored.cid, size: stored.size };
+    },
+    publish: async (): Promise<PublishResult> => {
+      const res = await unwrapOutcome(c.publish.run({ mode: "garden" }));
+      return { status: res.status, ...(res.reason !== undefined ? { reason: res.reason } : {}) };
+    },
+    unpublish: async (plot?: string): Promise<boolean> =>
+      (await unwrapOutcome(c.unpublish.run(plot !== undefined ? { plot } : {}))).unpublished,
+    reshow: async (id: string): Promise<void> => void (await unwrapOutcome(c.reshow.run({ id }))),
+    showForm: async (kind: "garden" | "static"): Promise<void> => void (await unwrapOutcome(c.reshow.run({ kind }))),
+    takeName: async (name: string): Promise<void> => void (await unwrapOutcome(c.takeName.run({ name }))),
+    resolve: (name: string): Promise<Named> => unwrapOutcome(c.resolve.run({ name })),
+    keep: async (bytes: Uint8Array, mime: string): Promise<string> => (await unwrapOutcome(c.keepFile.run({ bytes, mime }))).cid,
+    fillCard: async (id: string, url: string, again?: boolean): Promise<void> =>
+      void (await unwrapOutcome(c.fillCard.run({ id, url, ...(again !== undefined ? { again } : {}) }))),
+    uploadSite: async (files: readonly SiteFile[], plot?: string): Promise<void> =>
+      void (await unwrapOutcome(c.import.run({ format: "static", files, ...(plot !== undefined ? { plot } : {}) }))),
+    seatSite: async (seat: string, files: readonly SiteFile[]): Promise<void> =>
+      void (await unwrapOutcome(c.import.run({ format: "static", seat, files }))),
+    seatCard: async (seat: string, name: string): Promise<void> => void (await unwrapOutcome(c.setCard.run({ seat, name }))),
+    open: (name: string, version?: string): Promise<Opened> =>
+      unwrapOutcome(c.open.run({ name, ...(version !== undefined ? { version } : {}) })),
+  };
+};
+
+const modelOf = async (device: TestDevice) => {
   await settle();
-  return device.model<GardenModel>("garden");
+  return driveGarden(device.model<GardenModel>("garden"));
 };
 const draftOf = (model: GardenModel): Draft => model.sources.draft.getSnapshot();
 const gardenNow = (model: GardenModel): Garden => model.sources.garden.getSnapshot();
@@ -35,7 +74,7 @@ const writeHome = (model: GardenModel, text: string): Promise<void> =>
     `text:${draftOf(model).root}`,
   );
 const named = async (device: TestDevice, name = "ada"): Promise<void> => {
-  await device.model<GardenModel>("garden").takeName(name);
+  await unwrapOutcome(device.model<GardenModel>("garden").commands.takeName.run({ name }));
   await settle();
 };
 const viewOf = (model: GardenModel, did: string) => {
@@ -594,7 +633,7 @@ test("the reader says at once that what is not a name names no one, without aski
   ctx.garden.find = async () => {
     throw new Error("the host was asked");
   };
-  expect(await model.open("")).toEqual({ owner: undefined, site: null });
+  expect(await model.commands.open.run({ name: "" })).toMatchObject({ ok: false, error: { code: "invalid" } });
   expect(await model.open("did:zu:ada")).toEqual({ owner: undefined, site: null });
 });
 

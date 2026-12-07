@@ -245,28 +245,6 @@ export interface PostSnapshot {
   readonly entities?: readonly PostEntity[];
 }
 
-interface PublishInput {
-  readonly draftId: string;
-  readonly insSlides?: readonly MediaAttachment[];
-}
-
-interface ScheduleInput {
-  readonly draftId: string;
-  readonly runAt: number;
-  readonly insSlides?: readonly MediaAttachment[];
-}
-
-interface UploadMediaOptions {
-  readonly origin?: MediaOrigin;
-  readonly fromRef?: string;
-  readonly posterCid?: string;
-  readonly posterMime?: string;
-  readonly durationMs?: number;
-  readonly width?: number;
-  readonly height?: number;
-  readonly size?: number;
-}
-
 export interface PostEventRow {
   readonly event: string;
   readonly title: string;
@@ -311,46 +289,6 @@ export interface PostModel {
     readonly events: Source<PostEvents>;
   };
   readonly commands: PostCommands;
-  createDraft(initialText?: string | readonly string[], scheduledAt?: number, targets?: readonly DraftTarget[]): Promise<string>;
-  saveDraft(draft: PostDraft): Promise<void>;
-  duplicateDraft(draftId: string): Promise<string>;
-  deleteDraft(draftId: string): Promise<void>;
-  togglePinDraft(draftId: string): Promise<void>;
-  setSlotTimes(times: readonly string[]): Promise<void>;
-  uploadMedia(bytes: Uint8Array, mime: string, alt?: string, opts?: UploadMediaOptions): Promise<MediaAttachment>;
-  publishDraft(input: PublishInput): Promise<PublishOutcome>;
-  scheduleDraft(input: ScheduleInput): Promise<{ readonly sentCount: number; readonly errors: readonly string[] }>;
-  unscheduleDraft(draftId: string): Promise<void>;
-  takeDownNote(key: string): Promise<void>;
-  refreshConnections(): Promise<void>;
-  startPlatformAuth(
-    platform: SocialPlatform,
-    owner?: AccountOwner,
-    returnTo?: string,
-  ): Promise<{ readonly kind: string; readonly url?: string }>;
-  connectPlatform(platform: SocialPlatform, input: ConnectPlatformInput): Promise<void>;
-  disconnectPlatform(
-    platform: SocialPlatform,
-    account?: { readonly owner: AccountOwner; readonly id: string; readonly holder?: string },
-  ): Promise<void>;
-  setAccountGrant(input: SetAccountGrantInput): Promise<void>;
-  revokeAccountGrant(account: {
-    readonly platform: SocialPlatform;
-    readonly owner: AccountOwner;
-    readonly id: string;
-    readonly holder?: string;
-    readonly handle?: string;
-    readonly name?: string;
-  }): Promise<void>;
-  refreshReplies(opts?: { readonly force?: boolean }): Promise<void>;
-  sendReply(entry: ReplyEntry, text: string): Promise<void>;
-  markRepliesSeen(uids: readonly string[]): Promise<void>;
-  polishSegment(text: string, mode: "polish" | "continue"): Promise<string>;
-  loadTapeQuotes(itemId: string): Promise<readonly TapeQuote[]>;
-  updateMaterialPrefs(patch: Partial<MaterialPrefs>): Promise<void>;
-  createDraftFromRefs(refs: readonly string[], eventRef?: string): Promise<string>;
-  createEventDraft(input: EventDraftInput): Promise<string>;
-  splitTextToSegments(title: string, text: string): Promise<readonly string[]>;
 }
 
 export function targetKey(target: DraftTarget): string {

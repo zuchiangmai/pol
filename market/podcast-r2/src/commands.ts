@@ -19,7 +19,7 @@ interface R2StatusOutput {
 
 interface PodcastR2CommandOps {
   readConfig(): Promise<R2BucketConfig>;
-  podcastSummary(signal?: AbortSignal): Promise<{ readonly connected: boolean; readonly draftCount: number }>;
+  podcastSummary(signal?: AbortSignal, wait?: boolean): Promise<{ readonly connected: boolean; readonly draftCount: number }>;
   saveConfig(input: R2ConfigInput): Promise<R2BucketConfig>;
   markSynced(): Promise<number>;
   rotateVaultKey(): Promise<string>;
@@ -188,7 +188,7 @@ export function podcastR2Commands(ops: PodcastR2CommandOps) {
             publicBaseUrl,
             encryptVault: args.encryptVault ?? prev.encryptVault,
           });
-          return { ok: true, data: summarizeStatus(saved, await ops.podcastSummary(env?.signal)) };
+          return { ok: true, data: summarizeStatus(saved, await ops.podcastSummary(env?.signal, false)) };
         } catch (err) {
           return fail(err, "Check R2 endpoint and credential fields, then retry podcast-r2.configure.", { code: "invalid" });
         }

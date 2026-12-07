@@ -137,12 +137,7 @@ interface ArchiveCommandOps {
   mark(id: string, to: ArcMarkTo): Promise<void>;
   saveFlips(blockId: string, flips: readonly ArcFlip[], end: number): Promise<void>;
   saveArticle(blockId: string, lang: string, article: ArcArticle): Promise<void>;
-  translateTake(
-    takeId: string,
-    lang: string,
-    onProgress?: (done: number, total: number) => void,
-    stop?: AbortSignal,
-  ): Promise<{ readonly done: number; readonly total: number }>;
+  translateTake(takeId: string, lang: string, stop?: AbortSignal): Promise<{ readonly done: number; readonly total: number }>;
   transcribeTake(takeId: string): Promise<void>;
   importTranscript(takeId: string, captions: string): Promise<number>;
   fillCard(id: string): Promise<void>;
@@ -1749,7 +1744,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         try {
           const snap = await ops.readArchive();
           const resolvedTake = resolveBlock(takeId, snap)?.take || takeId.trim();
-          const res = await ops.translateTake(resolvedTake, lang, undefined, env?.signal);
+          const res = await ops.translateTake(resolvedTake, lang, env?.signal);
           return { ok: true, data: { takeId: resolvedTake, lang, done: res.done, total: res.total } };
         } catch (err) {
           return fail(err, "Check city AI service availability and retry archive.translate.");

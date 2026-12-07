@@ -7,8 +7,8 @@ import type {
   DraftFields,
   Edit,
   EpisodeDraft,
-  PodcastModel,
   PodcastPlaces,
+  PodcastRoomBookingInput,
   PodcastSnapshot,
   ShowInput,
   SoundKit,
@@ -69,8 +69,8 @@ export interface PodcastFace {
   readonly transcribeEpisode: (draft: EpisodeDraft, lang?: string) => Promise<void>;
   readonly resumeTranscript: (draftId: string) => Promise<void>;
   readonly cancelTranscript: (draftId: string) => Promise<void>;
-  readonly bookRoom?: PodcastModel["bookRoom"];
-  readonly cancelRoomBooking?: PodcastModel["cancelRoomBooking"];
+  readonly bookRoom?: (input: PodcastRoomBookingInput) => Promise<{ readonly holdId: string; readonly entryId: string }>;
+  readonly cancelRoomBooking?: (holdId: string) => Promise<void>;
   readonly exportTranscript: (draft: EpisodeDraft, format: "txt" | "srt" | "vtt", fallbackSpeaker: (id: string) => string) => Promise<void>;
 }
 

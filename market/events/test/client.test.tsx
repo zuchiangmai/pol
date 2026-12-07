@@ -103,8 +103,6 @@ function modelOf(over: Partial<EventsSnap> = {}): EventsModel {
     sources: { events: eventsCell },
     tile: cell({}),
     commands,
-    create: no,
-    setCapability: no,
   };
 }
 

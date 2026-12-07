@@ -136,23 +136,9 @@ export interface Live {
   readonly rooms: ReadonlyMap<string, Room>;
 }
 
-interface SayOptions {
-  readonly named?: boolean;
-  readonly re?: string;
-}
-
 export interface LiveModel {
   readonly sources: { readonly live: Source<Live> };
   readonly commands: LiveCommands;
-  say(event: string, text: string, options?: SayOptions): Promise<void>;
-  like(event: string, thought: string, on: boolean): Promise<void>;
   prepare?(event: string): Promise<void>;
-  hide(event: string, thought: string): Promise<void>;
-  restore(event: string, thought: string): Promise<void>;
-  mark(event: string, thought: string, as: "off" | "dup", of?: string): Promise<void>;
-  unmark(event: string, thought: string): Promise<void>;
-  seal(event: string, input?: { readonly title?: string; readonly about?: string }): Promise<void>;
-  draftAbout(event: string): Promise<string>;
-  ask(event: string, poke: boolean): Promise<void>;
   poll(event: string): Promise<void>;
 }

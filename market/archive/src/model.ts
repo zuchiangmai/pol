@@ -269,24 +269,6 @@ export interface ArcLiveReport {
   readonly hiddenIds: ReadonlySet<string>;
 }
 
-interface ArcNewDeck {
-  readonly title: string;
-  readonly bytes: Uint8Array;
-  readonly type: string;
-  readonly name: string;
-  readonly pages: number;
-  readonly picture?: ArcPicture;
-  readonly take?: string;
-  readonly audio?: {
-    readonly bytes: Uint8Array;
-    readonly mime: string;
-    readonly dur: number;
-    readonly name?: string;
-  };
-  readonly flips?: readonly ArcFlip[];
-  readonly end?: number;
-}
-
 export interface BlockMay {
   readonly see: boolean;
   readonly talk: boolean;
@@ -340,35 +322,18 @@ export interface ArchivePref {
   readonly tr?: string;
 }
 
+export interface TranslateProgress {
+  readonly done: number;
+  readonly total: number;
+}
+
 export interface ArchiveModel {
-  readonly sources: { readonly archive: Source<Archive>; readonly pref: Source<ArchivePref> };
+  readonly sources: {
+    readonly archive: Source<Archive>;
+    readonly pref: Source<ArchivePref>;
+    readonly translateProgress?: Source<ReadonlyMap<string, TranslateProgress>>;
+  };
   readonly commands: ArchiveCommands;
-  setPref(key: "space" | "tidy" | "tr", value: string | boolean): Promise<void>;
-  newChannel(title: string, set?: boolean): Promise<string>;
-  addItem(chanId: string, item: ArcNewItem, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;
-  addDeck?(chanId: string, deck: ArcNewDeck, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;
-  saveFlips?(blockId: string, flips: readonly ArcFlip[], end: number): Promise<void>;
-  saveArticle?(blockId: string, lang: string, article: ArcArticle): Promise<void>;
-  translateTake?(
-    takeId: string,
-    lang: string,
-    onProgress?: (done: number, total: number) => void,
-    stop?: AbortSignal,
-  ): Promise<{ readonly done: number; readonly total: number }>;
-  transcribeTake?(takeId: string): Promise<void>;
-  importTranscript?(takeId: string, captions: string): Promise<number>;
-  connect(chanId: string, targetId: string, on: boolean): Promise<void>;
-  autoCollect(chanId: string, events: readonly string[], tags: readonly string[]): Promise<void>;
-  reorder(chanId: string, id: string, before: string | null): Promise<void>;
-  edit(kind: "b" | "c", id: string, key: string, value: unknown): Promise<void>;
-  setStatus(id: string, status: "open" | "closed"): Promise<void>;
-  dropChannel(id: string): Promise<void>;
-  comment(id: string, text: string): Promise<void>;
-  mark(id: string, to: ArcMarkTo): Promise<void>;
-  fillCard(id: string): Promise<void>;
-  card(url: string): Promise<ArcCard | null>;
-  readFile(cid: string): Promise<Uint8Array | undefined>;
   loadTapes?(takeIds?: readonly string[]): Promise<void>;
   loadReports?(reportIds?: readonly string[]): Promise<void>;
-  design(payload: unknown): Promise<unknown>;
 }

@@ -2,6 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
 import * as residents from "@pol/garden/client";
@@ -93,10 +94,8 @@ function modelOf(exhibits: readonly (typeof EXHIBIT)[] = [EXHIBIT]): { model: Ga
       guide: { getSnapshot: () => "", subscribe: () => () => {} },
     },
     load: async () => {},
-    keep: async () => data.PHOTO,
     startGuide: async () => {},
     finishGuide: async () => {},
-    open: openFn,
   } as unknown as GardenModel;
   return { model, asked };
 }
@@ -255,7 +254,7 @@ test("with no network, /garden shows published exhibits, /garden/edit saves draf
   const device = start(garden, { me: data.ME, residents: [data.ME] });
   const m = device.model<GardenModel>("garden");
   await device.settle();
-  await m.takeName("ada");
+  await unwrapOutcome(m.commands.takeName.run({ name: "ada" }));
   await m.change((d: Draft) => {
     const home = d.pages[d.root];
     if (!home) return d;
@@ -264,7 +263,7 @@ test("with no network, /garden shows published exhibits, /garden/edit saves draf
       pages: { ...d.pages, [d.root]: { ...home, blocks: [{ id: "w1", type: "paragraph", content: [{ text: "联网时写的。" }] }] } },
     };
   });
-  await m.publish();
+  await unwrapOutcome(m.commands.publish.run({ mode: "garden" }));
   device.online(false);
   await device.settle();
   vi.spyOn(console, "warn").mockImplementation(() => {});

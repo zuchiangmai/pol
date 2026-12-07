@@ -7,6 +7,7 @@ import type { PostDraft, PostModel } from "../src/model.ts";
 import { DraftSchema, hydrateDraft } from "../src/pod-store.ts";
 import { receiptKey, withdrawStep } from "../src/studio.ts";
 import { noteKeyOf, postNoteKeysUnit, postNotesUnit } from "../src/units.ts";
+import { drivePost } from "./cmd-driver.ts";
 
 const NOW = Date.UTC(2026, 10, 26, 4, 0, 0);
 const CITY = "did:zu:city";
@@ -111,22 +112,6 @@ function run(job: Job | undefined, upTo?: number): void {
   if (n < job.posts.length) job.error = "x rate limit reached (429); try again shortly";
 }
 
-const blank = (id: string, texts: readonly string[], targets: PostDraft["targets"]): PostDraft => ({
-  id,
-  segments: texts.map((text, i) => ({ id: `${id}-s${i}`, text, media: [] })),
-  targets,
-  channel: "zuzalu",
-  insDark: false,
-  insTheme: "paper",
-  insCover: true,
-  insFrame: "matte",
-  xNumbered: false,
-  caption: "",
-  tag: "",
-  pinned: false,
-  updatedAt: NOW,
-});
-
 const draftOf = (model: PostModel, id: string): PostDraft | undefined => model.sources.studio.getSnapshot().drafts.find((d) => d.id === id);
 
 test("two accounts on one platform: a draft picks both, each gets its own call, and the receipt names them", async () => {
@@ -135,7 +120,7 @@ test("two accounts on one platform: a draft picks both, each gets its own call, 
     { id: "x-zu", handle: "zuchiangmai", owner: "city" },
   ]);
   const device = start(postApp, { me: ADA, now: NOW, roles: ["coordinator"], services: { x: x.service } });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
 
@@ -192,13 +177,14 @@ test("a draft saved before accounts (its targets are platform names) goes to tha
     { id: "x-ada2", handle: "ada_second", owner: "me" },
   ]);
   const device = start(postApp, { me: ADA, now: NOW, roles: ["coordinator"], services: { x: x.service } });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
-  await model.saveDraft(hydrated);
-  expect(device.kept.get("post/draft\u0000old-draft")?.targets).toEqual(["x"]);
+  const oldId = await model.createDraft("旧版本存下的草稿");
+  await model.saveDraft({ ...hydrated, id: oldId });
+  expect(device.kept.get(`post/draft\u0000${oldId}`)?.targets).toEqual(["x"]);
 
-  const res = await model.publishDraft({ draftId: "old-draft" });
+  const res = await model.publishDraft({ draftId: oldId });
   expect(res.sentCount).toBe(1);
   expect(x.calls.filter((c) => c.call === "publish").map((c) => c.input.account)).toEqual(["x-ada"]);
 });
@@ -212,15 +198,15 @@ test("a thread that stopped midway keeps its draft, says where, and the posts th
     return n < posts.length ? { items, error: "x rate limit reached (429); try again shortly" } : { items };
   };
   const device = start(postApp, { me: ADA, now: NOW, services: { x: x.service } });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
 
-  await model.saveDraft(blank("thread", ["第一条", "第二条", "第三条"], [{ platform: "x", owner: "me", account: "x-ada" }]));
-  const first = await model.publishDraft({ draftId: "thread" });
+  const threadId = await model.createDraft(["第一条", "第二条", "第三条"], undefined, [{ platform: "x", owner: "me", account: "x-ada" }]);
+  const first = await model.publishDraft({ draftId: threadId });
   expect(first.sentCount).toBe(1);
   expect(first.errors).toEqual(["X @ada_x: x rate limit reached (429); try again shortly"]);
-  expect(draftOf(model, "thread")?.outcomes).toEqual([
+  expect(draftOf(model, threadId)?.outcomes).toEqual([
     {
       platform: "x",
       owner: "me",
@@ -235,12 +221,12 @@ test("a thread that stopped midway keeps its draft, says where, and the posts th
   await device.settle();
   expect(model.sources.studio.getSnapshot().posted[0]?.receipts.map((r) => r.id)).toEqual(["x-第一条-0"]);
 
-  await model.scheduleDraft({ draftId: "thread", runAt: NOW + HOUR });
+  await model.scheduleDraft({ draftId: threadId, runAt: NOW + HOUR });
   expect(x.calls.filter((c) => c.call === "schedule")).toEqual([]);
-  await model.unscheduleDraft("thread");
+  await model.unscheduleDraft(threadId);
 
   stopAfter = undefined;
-  const second = await model.publishDraft({ draftId: "thread" });
+  const second = await model.publishDraft({ draftId: threadId });
   expect(second).toMatchObject({ sentCount: 1, errors: [] });
   const pubCalls = x.calls.filter((c) => c.call === "publish");
   const sent = pubCalls.map((c) => (c.input.posts as ValueMap[]).map((p) => p.text));
@@ -257,7 +243,7 @@ test("read-back writes one receipt per job however often it runs and from a devi
   const bsky = fakeHost("bsky", [{ id: "did:plc:ada", handle: "ada.bsky.social", owner: "me" }]);
   const services = { x: x.service, bsky: bsky.service };
   const device = start(postApp, { me: ADA, now: NOW, services });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
 
@@ -300,7 +286,7 @@ test("read-back writes one receipt per job however often it runs and from a devi
   expect(device.records("post/note").map((r) => r.cid.toString())).toEqual([cid]);
 
   const other = start(postApp, { me: ADA, now: NOW + 3 * HOUR, services });
-  const otherModel = other.model<PostModel>("post");
+  const otherModel = drivePost(other.model<PostModel>("post"));
   await other.settle();
   await otherModel.refreshConnections();
   await other.settle();
@@ -314,7 +300,7 @@ test("read-back writes one receipt per job however often it runs and from a devi
   if (!note?.body) throw new Error("missing note");
   third.seed(ADA, { type: "post/note", key: note.header.key, to: CITY, at: Number(note.header.at), body: note.body });
   await third.settle();
-  await third.model<PostModel>("post").refreshConnections();
+  await drivePost(third.model<PostModel>("post")).refreshConnections();
   await third.settle();
   expect(third.records("post/note")).toHaveLength(1);
   expect(third.calls.filter((c) => c.call === "queue").length).toBeGreaterThan(0);
@@ -323,7 +309,7 @@ test("read-back writes one receipt per job however often it runs and from a devi
 test("a receipt the person took down stays down: read-back neither brings it back nor writes it again", async () => {
   const x = fakeHost("x", [{ id: "x-ada", handle: "ada_x", owner: "me" }]);
   const device = start(postApp, { me: ADA, now: NOW, services: { x: x.service } });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
   const id = await model.createDraft("发出后又撤下的帖子");
@@ -365,21 +351,15 @@ test("a failed job keeps its draft in the queue with the reason; a partial one s
     { id: "x-zu", handle: "zuchiangmai", owner: "city" },
   ]);
   const device = start(postApp, { me: ADA, now: NOW, roles: ["coordinator"], services: { x: x.service } });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
 
-  await model.saveDraft(
-    blank(
-      "both",
-      ["一", "二"],
-      [
-        { platform: "x", owner: "me", account: "x-ada" },
-        { platform: "x", owner: "city", account: "x-zu" },
-      ],
-    ),
-  );
-  await model.scheduleDraft({ draftId: "both", runAt: NOW + HOUR });
+  const bothId = await model.createDraft(["一", "二"], undefined, [
+    { platform: "x", owner: "me", account: "x-ada" },
+    { platform: "x", owner: "city", account: "x-zu" },
+  ]);
+  await model.scheduleDraft({ draftId: bothId, runAt: NOW + HOUR });
   await device.settle();
   expect(x.jobs.map((j) => `${j.owner}:${j.account}`)).toEqual(["me:x-ada", "city:x-zu"]);
 
@@ -393,7 +373,7 @@ test("a failed job keeps its draft in the queue with the reason; a partial one s
   await model.refreshConnections();
   await device.settle();
 
-  const draft = draftOf(model, "both");
+  const draft = draftOf(model, bothId);
   expect(draft?.scheduledAt).toBe(NOW + HOUR);
   expect(draft?.outcomes).toEqual([
     { platform: "x", owner: "me", account: "x-ada", state: "failed", error: "x refused the post: duplicate content" },
@@ -404,25 +384,25 @@ test("a failed job keeps its draft in the queue with the reason; a partial one s
       state: "partial",
       sent: 1,
       total: 2,
-      lastId: "x-zu-both-0",
+      lastId: `x-zu-${bothId}-0`,
       error: "x rate limit reached (429); try again shortly",
     },
   ]);
   expect(model.sources.studio.getSnapshot().posted[0]?.receipts.map((r) => `${r.owner}:${r.handle}`)).toEqual(["city:zuchiangmai"]);
 
-  const retry = await model.publishDraft({ draftId: "both" });
+  const retry = await model.publishDraft({ draftId: bothId });
   expect(retry).toMatchObject({ sentCount: 2, errors: [] });
   const sent = x.calls
     .filter((c) => c.call === "publish")
     .map((c) => `${String(c.input.account)}:${(c.input.posts as ValueMap[]).map((p) => p.text).join("|")}`);
   expect(sent).toEqual(["x-ada:一|二", "x-zu:二"]);
-  expect(draftOf(model, "both")).toBeUndefined();
+  expect(draftOf(model, bothId)).toBeUndefined();
 });
 
 test("a schedule that never reached the host shows 未送达, is submitted again before its time, and flagged after", async () => {
   const x = fakeHost("x", [{ id: "x-ada", handle: "ada_x", owner: "me" }]);
   const device = start(postApp, { me: ADA, now: NOW, services: { x: x.service } });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
 
@@ -466,7 +446,7 @@ test("a schedule that never reached the host shows 未送达, is submitted again
 test("with the host unreachable, read-back changes nothing and loses nothing", async () => {
   const x = fakeHost("x", [{ id: "x-ada", handle: "ada_x", owner: "me" }]);
   const device = start(postApp, { me: ADA, now: NOW, services: { x: x.service } });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
   const id = await model.createDraft("断网时排好的帖子");
@@ -496,7 +476,7 @@ test("with the host unreachable, read-back changes nothing and loses nothing", a
 test("with the host unreachable, the accounts read before stay shown, with the reason the reading did not get through", async () => {
   const x = fakeHost("x", [{ id: "x-ada", handle: "ada_x", owner: "me" }]);
   const device = start(postApp, { me: ADA, now: NOW, services: { x: x.service } });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
   const xOf = () => model.sources.studio.getSnapshot().platforms.find((p) => p.platform === "x");
@@ -545,7 +525,7 @@ test("postNotesUnit folds notes with and without the account on their receipts i
     all.filter((r) => r.header.type === "post/note"),
     all.filter((r) => r.header.type !== "post/note"),
   );
-  const posted = device.model<PostModel>("post").sources.studio.getSnapshot().posted;
+  const posted = drivePost(device.model<PostModel>("post")).sources.studio.getSnapshot().posted;
   expect(posted.map((n) => n.receipts[0])).toEqual([
     { platform: "x", id: "2", url: "https://x.example/2", handle: "zuchiangmai", owner: "city" },
     { platform: "x", id: "1", url: "https://x.example/1" },
@@ -555,7 +535,7 @@ test("postNotesUnit folds notes with and without the account on their receipts i
 test("a draft that only sits in a time slot is never submitted, flagged, or sent by read-back", async () => {
   const x = fakeHost("x", [{ id: "x-ada", handle: "ada_x", owner: "me" }]);
   const device = start(postApp, { me: ADA, now: NOW, services: { x: x.service } });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
 
@@ -573,7 +553,9 @@ test("a draft that only sits in a time slot is never submitted, flagged, or sent
     scheduledAt: NOW + 2 * HOUR,
   };
   if (!DraftSchema.is(legacy)) throw new Error("an older draft no longer reads");
-  await model.saveDraft(hydrateDraft(legacy));
+  device.tick(1_000);
+  const oldSlotId = await model.createDraft("旧版本存下的时间槽草稿", NOW + 2 * HOUR);
+  await model.saveDraft({ ...hydrateDraft(legacy), id: oldSlotId });
 
   for (const step of [0, 3 * HOUR]) {
     device.tick(step);
@@ -582,14 +564,14 @@ test("a draft that only sits in a time slot is never submitted, flagged, or sent
   }
   expect(x.calls.filter((c) => c.call === "schedule" || c.call === "publish")).toEqual([]);
   expect(draftOf(model, slot)?.outcomes).toBeUndefined();
-  expect(draftOf(model, "old-slot")?.outcomes).toBeUndefined();
+  expect(draftOf(model, oldSlotId)?.outcomes).toBeUndefined();
   expect(draftOf(model, slot)?.scheduledAt).toBe(NOW + HOUR);
 });
 
 test("a job the host sent before it kept items still gets its receipt from its link, and its draft leaves only then", async () => {
   const x = fakeHost("x", [{ id: "x-ada", handle: "ada_x", owner: "me" }]);
   const device = start(postApp, { me: ADA, now: NOW, services: { x: x.service } });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
   const linked = await model.createDraft("老主机发出的帖子");
@@ -621,31 +603,26 @@ test("a job queued before accounts is cancelled with its draft, and changing the
     { id: "x-zu", handle: "zuchiangmai", owner: "city" },
   ]);
   const device = start(postApp, { me: ADA, now: NOW, roles: ["coordinator"], services: { x: x.service } });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
 
-  const draft = blank(
-    "two",
-    ["连帖"],
-    [
-      { platform: "x", owner: "me", account: "x-ada" },
-      { platform: "x", owner: "city", account: "x-zu" },
-    ],
-  );
-  await model.saveDraft(draft);
-  await model.scheduleDraft({ draftId: "two", runAt: NOW + HOUR });
+  const twoId = await model.createDraft(["连帖"], undefined, [
+    { platform: "x", owner: "me", account: "x-ada" },
+    { platform: "x", owner: "city", account: "x-zu" },
+  ]);
+  await model.scheduleDraft({ draftId: twoId, runAt: NOW + HOUR });
   await device.settle();
   const mine = x.jobs.find((j) => j.account === "x-ada");
   if (mine) delete mine.account;
 
-  await model.scheduleDraft({ draftId: "two", runAt: NOW + 2 * HOUR });
+  await model.scheduleDraft({ draftId: twoId, runAt: NOW + 2 * HOUR });
   await device.settle();
   expect(x.jobs.map((j) => `${j.account ?? "-"}@${j.runAt - NOW}`).sort()).toEqual([`x-ada@${2 * HOUR}`, `x-zu@${2 * HOUR}`]);
 
   const again = x.jobs.find((j) => j.account === "x-ada");
   if (again) delete again.account;
-  await model.unscheduleDraft("two");
+  await model.unscheduleDraft(twoId);
   await device.settle();
   expect(x.jobs).toEqual([]);
 });
@@ -659,15 +636,15 @@ test("a copy of a draft starts clean: nothing it was sent or submitted carries o
     return n < posts.length ? { items, error: "x rate limit reached (429)" } : { items };
   };
   const device = start(postApp, { me: ADA, now: NOW, services: { x: x.service } });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
-  await model.saveDraft(blank("orig", ["一", "二", "三"], [{ platform: "x", owner: "me", account: "x-ada" }]));
-  await model.publishDraft({ draftId: "orig" });
-  expect(draftOf(model, "orig")?.outcomes?.[0]?.sent).toBe(1);
+  const origId = await model.createDraft(["一", "二", "三"], undefined, [{ platform: "x", owner: "me", account: "x-ada" }]);
+  await model.publishDraft({ draftId: origId });
+  expect(draftOf(model, origId)?.outcomes?.[0]?.sent).toBe(1);
 
   device.tick(1_000);
-  const copy = await model.duplicateDraft("orig");
+  const copy = await model.duplicateDraft(origId);
   expect(draftOf(model, copy)?.outcomes).toBeUndefined();
   expect(draftOf(model, copy)?.submitted).toBeUndefined();
   stopAfter = undefined;
@@ -680,7 +657,7 @@ test("read-back before the host's records arrive is safe: the same receipt twice
   const x = fakeHost("x", [{ id: "x-ada", handle: "ada_x", owner: "me" }]);
   const services = { x: x.service };
   const a = start(postApp, { me: ADA, now: NOW, services });
-  const modelA = a.model<PostModel>("post");
+  const modelA = drivePost(a.model<PostModel>("post"));
   await a.settle();
   await modelA.refreshConnections();
   const id = await modelA.createDraft("两台设备都读回的帖子");
@@ -696,7 +673,7 @@ test("read-back before the host's records arrive is safe: the same receipt twice
 
   const b = start(postApp, { me: ADA, now: NOW + 3 * HOUR, services });
   await b.settle();
-  await b.model<PostModel>("post").refreshConnections();
+  await drivePost(b.model<PostModel>("post")).refreshConnections();
   await b.settle();
   const again = (await b.ctx.store.query({ type: "post/note", key }))[0];
   expect(again?.header.at).toBe(written.header.at);
@@ -726,43 +703,43 @@ test("read-back before the host's records arrive is safe: the same receipt twice
 test("a draft taken off the queue while the host cannot be told is taken off the host once it is back", async () => {
   const x = fakeHost("x", [{ id: "x-ada", handle: "ada_x", owner: "me" }]);
   const device = start(postApp, { me: ADA, now: NOW, services: { x: x.service } });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
-  await model.saveDraft(blank("later", ["晚些再发"], [{ platform: "x", owner: "me", account: "x-ada" }]));
-  await model.scheduleDraft({ draftId: "later", runAt: NOW + HOUR });
-  expect(x.jobs.map((j) => [j.id, j.status])).toEqual([["later", "queued"]]);
+  const laterId = await model.createDraft(["晚些再发"], undefined, [{ platform: "x", owner: "me", account: "x-ada" }]);
+  await model.scheduleDraft({ draftId: laterId, runAt: NOW + HOUR });
+  expect(x.jobs.map((j) => [j.id, j.status])).toEqual([[laterId, "queued"]]);
 
   x.down = true;
-  await model.unscheduleDraft("later");
-  expect(draftOf(model, "later")?.scheduledAt).toBeUndefined();
-  expect(draftOf(model, "later")?.withdrawn).toBe(true);
+  await model.unscheduleDraft(laterId);
+  expect(draftOf(model, laterId)?.scheduledAt).toBeUndefined();
+  expect(draftOf(model, laterId)?.withdrawn).toBe(true);
   expect(x.jobs.map((j) => j.status)).toEqual(["queued"]);
 
   x.down = false;
   device.serve("x", x.service);
-  await vi.waitFor(() => expect(draftOf(model, "later")?.withdrawn).toBeUndefined());
+  await vi.waitFor(() => expect(draftOf(model, laterId)?.withdrawn).toBeUndefined());
   expect(x.jobs).toEqual([]);
-  expect(draftOf(model, "later")?.scheduledAt).toBeUndefined();
+  expect(draftOf(model, laterId)?.scheduledAt).toBeUndefined();
 });
 
 test("a withdrawn draft whose job the host sent first leaves nothing to take off, and the post is on record", async () => {
   const x = fakeHost("x", [{ id: "x-ada", handle: "ada_x", owner: "me" }]);
   const device = start(postApp, { me: ADA, now: NOW, services: { x: x.service } });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
-  await model.saveDraft(blank("soon", ["马上就发"], [{ platform: "x", owner: "me", account: "x-ada" }]));
-  await model.scheduleDraft({ draftId: "soon", runAt: NOW + HOUR });
+  const soonId = await model.createDraft(["马上就发"], undefined, [{ platform: "x", owner: "me", account: "x-ada" }]);
+  await model.scheduleDraft({ draftId: soonId, runAt: NOW + HOUR });
 
   x.down = true;
-  await model.unscheduleDraft("soon");
-  expect(draftOf(model, "soon")?.withdrawn).toBe(true);
+  await model.unscheduleDraft(soonId);
+  expect(draftOf(model, soonId)?.withdrawn).toBe(true);
   run(x.jobs[0]);
 
   x.down = false;
   device.serve("x", x.service);
-  await vi.waitFor(() => expect(draftOf(model, "soon")?.withdrawn).toBeUndefined());
+  await vi.waitFor(() => expect(draftOf(model, soonId)?.withdrawn).toBeUndefined());
   const after = x.calls.slice(x.calls.findLastIndex((c) => c.call === "queue"));
   expect(after.some((c) => c.call === "unschedule")).toBe(false);
   await device.settle();
@@ -785,22 +762,16 @@ test("an account that is gone or broken is not dropped from a send: it is listed
     { id: "x-zu", handle: "zuchiangmai", owner: "city" },
   ]);
   const device = start(postApp, { me: ADA, now: NOW, roles: ["coordinator"], services: { x: x.service } });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
-  await model.saveDraft(
-    blank(
-      "three",
-      ["一条"],
-      [
-        { platform: "x", owner: "me", account: "x-ada" },
-        { platform: "x", owner: "city", account: "x-zu" },
-        { platform: "x", owner: "me", account: "x-old" },
-      ],
-    ),
-  );
+  const threeId = await model.createDraft(["一条"], undefined, [
+    { platform: "x", owner: "me", account: "x-ada" },
+    { platform: "x", owner: "city", account: "x-zu" },
+    { platform: "x", owner: "me", account: "x-old" },
+  ]);
 
-  const res = await model.publishDraft({ draftId: "three" });
+  const res = await model.publishDraft({ draftId: threeId });
   expect(res.sentCount).toBe(2);
   expect(res.results.map((r) => [r.ok, r.ok ? "" : r.error])).toEqual([
     [true, ""],
@@ -808,16 +779,17 @@ test("an account that is gone or broken is not dropped from a send: it is listed
     [false, "account"],
   ]);
   expect(res.errors).toHaveLength(1);
-  expect(draftOf(model, "three")?.targets).toEqual([{ platform: "x", owner: "me", account: "x-old" }]);
+  expect(draftOf(model, threeId)?.targets).toEqual([{ platform: "x", owner: "me", account: "x-old" }]);
   expect(x.calls.filter((c) => c.call === "publish").map((c) => c.input.account)).toEqual(["x-ada", "x-zu"]);
 
-  const again = await model.publishDraft({ draftId: "three" });
+  const again = await model.publishDraft({ draftId: threeId });
   expect(again).toMatchObject({ sentCount: 0, results: [{ ok: false, error: "account" }] });
-  expect(draftOf(model, "three")?.targets).toEqual([{ platform: "x", owner: "me", account: "x-old" }]);
+  expect(draftOf(model, threeId)?.targets).toEqual([{ platform: "x", owner: "me", account: "x-old" }]);
 
   x.accounts.push({ id: "x-old", handle: "ada_old", owner: "me" });
   await model.refreshConnections();
-  const back = await model.publishDraft({ draftId: "three" });
+  device.tick(1_000);
+  const back = await model.publishDraft({ draftId: threeId });
   expect(back).toMatchObject({ sentCount: 1, errors: [] });
-  expect(draftOf(model, "three")).toBeUndefined();
+  expect(draftOf(model, threeId)).toBeUndefined();
 });

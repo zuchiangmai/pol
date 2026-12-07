@@ -177,7 +177,6 @@ export function apply(ctx: Context): void {
     },
     pick: async (e, on, extra) => {
       await unwrapOutcome(cmds.pick({ event: e.id, send: on, ...(extra ?? {}) }));
-      return true;
     },
     bindGroup: async (_c, group, account, via) => {
       await unwrapOutcome(

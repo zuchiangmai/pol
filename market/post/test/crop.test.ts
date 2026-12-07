@@ -18,6 +18,7 @@ import {
 import * as postApp from "../src/index.ts";
 import { type MediaAttachment, mediaForPlatform, type PostModel, sourceMediaOf } from "../src/model.ts";
 import { cleanDraft, hydrateDraft, storedDraft } from "../src/pod-store.ts";
+import { drivePost } from "./cmd-driver.ts";
 
 const NOW = Date.UTC(2026, 10, 25, 4, 0, 0);
 const CITY = "did:zu:city";
@@ -215,7 +216,7 @@ test("offline crop saves new CID to draft variants without altering Archive reco
     },
   });
 
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
 

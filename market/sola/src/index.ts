@@ -26,9 +26,6 @@ export function apply(ctx: Ctx): void {
   const model: SolaModel = {
     sources: { layer, board },
     commands,
-    ...acts,
-    save,
-    choose,
     async refresh() {
       await Promise.all([refresh(), load()]);
     },

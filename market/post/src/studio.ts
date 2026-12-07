@@ -1173,7 +1173,8 @@ export function postStudio(ctx: PostCtx): PostModel {
     return studio.getSnapshot();
   };
 
-  const methods: Omit<PostModel, "sources" | "commands"> = {
+  const commands = postCommands({
+    readStudio,
     async createDraft(initial = "", scheduledAt, targets) {
       await loaded;
       const snap = localCell.getSnapshot();
@@ -2017,16 +2018,10 @@ export function postStudio(ctx: PostCtx): PostModel {
       }
       return splitTextDeterministic(title, trimmed);
     },
-  };
-
-  const commands = postCommands({
-    readStudio,
-    ...methods,
   });
 
   return {
     sources: { studio, tile, events },
     commands,
-    ...methods,
   };
 }

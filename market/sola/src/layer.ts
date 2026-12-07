@@ -18,6 +18,7 @@ import {
   type Source,
   sameData,
 } from "@pol/app-kit";
+import type { SolaCommandOps } from "./commands.ts";
 import {
   FROM,
   NO_EVENT,
@@ -31,7 +32,6 @@ import {
   type SolaGrant,
   type SolaHost,
   type SolaLayer,
-  type SolaModel,
   type SolaPicks,
   type SolaRemote,
   type SolaRule,
@@ -440,7 +440,8 @@ function keptLayer(was: SolaLayer, next: SolaLayer): SolaLayer {
   return (Object.keys(layer) as (keyof SolaLayer)[]).every((k) => layer[k] === was[k]) ? was : layer;
 }
 
-type LayerPart = Omit<SolaModel, "sources" | "commands" | "save" | "choose"> & {
+type LayerPart = Omit<SolaCommandOps, "readLayer" | "readBoard" | "save" | "choose"> & {
+  refresh(): Promise<void>;
   readonly layer: Source<SolaLayer>;
   readLayer(): Promise<SolaLayer>;
 };
@@ -896,7 +897,6 @@ export function layerOf(ctx: Ctx): LayerPart {
         },
       });
       await load();
-      return true;
     },
     async bindGroup(c, group, account, via) {
       mustManage(c);
@@ -956,7 +956,6 @@ export function layerOf(ctx: Ctx): LayerPart {
         await Events.put(ctx.store, { key: takenKey(next.id), to: c.id, body: snapshot(next, ctx.clock.now(), rule, spaces) });
       }
       await load();
-      return true;
     },
     async follow2(c, fixes) {
       mustReview(c);

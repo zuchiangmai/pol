@@ -63,7 +63,6 @@ function modelOf(events: PodcastEvents) {
   const model: PodcastModel = {
     sources: { studio: studioCell, tile: cell({ waiting: 0, label: "", unread: false }), events: eventsCell },
     commands: podcastCommands(ops),
-    ...ops,
     readAsset: async () => undefined,
   };
   return { model, eventsCell };

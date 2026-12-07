@@ -161,14 +161,19 @@ test("profiles.page recovers from stale poisoned events bundle and lets visitor 
   const apps = page.ctx.get("apps");
   await apps?.install(staleListing, CITY, {}, false);
   await page.loader.await();
-  expect(typeof (page.ctx.get("model.events") as { submitForm?: unknown } | undefined)?.submitForm).toBe("undefined");
+  expect(
+    typeof (page.ctx.get("model.events") as { commands?: { submitForm?: { run?: unknown } } } | undefined)?.commands?.submitForm?.run,
+  ).toBe("undefined");
 
   staleEventsModule = false;
   await apps?.applyDefaults(CITY, [freshListing], new Set([freshListing.id]));
   await page.loader.await();
   const runningPage = page;
   await vi.waitFor(() =>
-    expect(typeof (runningPage.ctx.get("model.events") as { submitForm?: unknown } | undefined)?.submitForm).toBe("function"),
+    expect(
+      typeof (runningPage.ctx.get("model.events") as { commands?: { submitForm?: { run?: unknown } } } | undefined)?.commands?.submitForm
+        ?.run,
+    ).toBe("function"),
   );
 
   const box = document.createElement("main");

@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 import * as postApp from "../src/index.ts";
 import type { PostDraft, PostModel } from "../src/model.ts";
 import { withdrawStep } from "../src/studio.ts";
+import { drivePost } from "./cmd-driver.ts";
 
 const NOW = Date.UTC(2026, 10, 27, 4, 0, 0);
 const ADA = "did:zu:ada";
@@ -22,7 +23,7 @@ test("after the city turns its services on and off in any order, settled or not 
   await fc.assert(
     fc.asyncProperty(fc.array(stepArb, { minLength: 1, maxLength: 8 }), async (steps) => {
       const device = start(postApp, { me: ADA, now: NOW, services: {} });
-      const model = device.model<PostModel>("post");
+      const model = drivePost(device.model<PostModel>("post"));
       await device.settle();
       const left = new Map<string, boolean>();
       for (const step of steps) {
@@ -68,28 +69,14 @@ test("a send lists every chosen account once, sends to the usable ones and keeps
         return {};
       };
       const device = start(postApp, { me: ADA, now: NOW, services: { x } });
-      const model = device.model<PostModel>("post");
+      const model = drivePost(device.model<PostModel>("post"));
       await device.settle();
       await model.refreshConnections();
       const targets: PostDraft["targets"] = ids.map((account) => ({ platform: "x", owner: "me", account }));
-      const draft: PostDraft = {
-        id: "many",
-        segments: [{ id: "many-s0", text: "One post", media: [] }],
-        targets,
-        channel: "zuzalu",
-        insDark: false,
-        insTheme: "paper",
-        insCover: true,
-        insFrame: "matte",
-        xNumbered: false,
-        caption: "",
-        tag: "",
-        pinned: false,
-        updatedAt: NOW,
-      };
-      await model.saveDraft(draft);
+      const manyId = await model.createDraft("One post", undefined, targets);
+      device.tick(1_000);
 
-      const res = await model.publishDraft({ draftId: "many" });
+      const res = await model.publishDraft({ draftId: manyId });
       await device.settle();
       const usable = ids.filter((_, i) => states[i] === "ok");
       const unusable = targets.filter((_, i) => states[i] !== "ok");
@@ -99,7 +86,7 @@ test("a send lists every chosen account once, sends to the usable ones and keeps
       expect(res.results.filter((r) => !r.ok && r.error === "account").length).toBe(unusable.length);
       expect(res.errors.length).toBe(unusable.length);
       expect([...published].sort()).toEqual(usable);
-      expect(model.sources.studio.getSnapshot().drafts.find((d) => d.id === "many")?.targets).toEqual(
+      expect(model.sources.studio.getSnapshot().drafts.find((d) => d.id === manyId)?.targets).toEqual(
         unusable.length > 0 ? unusable : undefined,
       );
       device.dispose();
@@ -132,7 +119,7 @@ test("a send the host answers late is asked for again under the very same id, at
         return {};
       };
       const device = start(postApp, { me: ADA, now: NOW, services: { x } });
-      const model = device.model<PostModel>("post");
+      const model = drivePost(device.model<PostModel>("post"));
       await device.settle();
       await model.refreshConnections();
       const draftId = await model.createDraft("One slow post");

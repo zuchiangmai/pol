@@ -1,3 +1,4 @@
+import { driveArchive } from "./cmd-driver.ts";
 // @vitest-environment happy-dom
 
 import {
@@ -179,7 +180,7 @@ test("a standalone live/report folds onto its event without remote pack reads un
 
   device.online(true);
   await device.settle();
-  const api = device.model<ArchiveModel>("archive");
+  const api = driveArchive(device.model<ArchiveModel>("archive"));
 
   expect(readCalls).toBe(0);
   const synthRef = `${HOST}~${liveReportArchiveKey(EVENT_REF)}`;
@@ -330,7 +331,7 @@ test("生成纪要 combines the event's tape/take transcript and live/report dis
 
   device.online(true);
   await device.settle();
-  const api = device.model<ArchiveModel>("archive");
+  const api = driveArchive(device.model<ArchiveModel>("archive"));
 
   const chanId = idOf(EVENT_REF);
   const reportSynthRef = `${HOST}~${liveReportArchiveKey(EVENT_REF)}`;
@@ -433,7 +434,7 @@ test("LiveReportView renders 匿名 for anonymous quotes and real names for name
   });
   device.online(true);
   await device.settle();
-  const api = device.model<ArchiveModel>("archive");
+  const api = driveArchive(device.model<ArchiveModel>("archive"));
   const chanId = idOf(EVENT_REF);
   const reportBlockId = idOf(`${HOST}~${liveReportArchiveKey(EVENT_REF)}`);
 

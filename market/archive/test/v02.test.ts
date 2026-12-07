@@ -3,6 +3,7 @@ import { reading, readingsAsked, start, type TestDevice } from "@pol/app-kit/tes
 import { expect, test } from "vitest";
 import * as archive from "../src/index.ts";
 import type { Archive, ArchiveModel } from "../src/model.ts";
+import { driveArchive } from "./cmd-driver.ts";
 
 const CITY = "did:zu:city";
 const ME = "did:zu:ada";
@@ -16,7 +17,7 @@ async function read(device: TestDevice): Promise<Archive> {
   device.online(true);
   await device.settle();
   await device.settle();
-  return device.model<ArchiveModel>("archive").sources.archive.getSnapshot();
+  return driveArchive(device.model<ArchiveModel>("archive")).sources.archive.getSnapshot();
 }
 
 function kept(device: TestDevice, type: string, key: string, author: string, inner: object, id: string): void {
@@ -31,7 +32,7 @@ test("archived material is read-only, its V0.2 comments show, and a comment on i
   device.office("coordinator", [COORD]);
   kept(device, "arc/item", "n1", A, { kind: "note", title: "旧笔记", text: "旧的内容" }, "i1");
   kept(device, "arc/comment", "c1", B, { item: OLD, text: "旧评论" }, "k1");
-  const api = device.model<ArchiveModel>("archive");
+  const api = driveArchive(device.model<ArchiveModel>("archive"));
   const w = await read(device);
   const block = [...w.blocks.values()].find((b) => b.ref === OLD);
   expect(block).toMatchObject({ archived: true, by: `did:v02:${A}`, title: "旧笔记" });
