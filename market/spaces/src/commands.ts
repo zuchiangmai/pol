@@ -214,7 +214,7 @@ interface SaveSpaceCommandInput {
   readonly screenForm?: string;
 }
 
-interface SpacesCommandOps {
+export interface SpacesCommandOps {
   readBoard(): Promise<SpacesBoard>;
   isClosed?(): boolean;
   hasFiles?(): boolean;

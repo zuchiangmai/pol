@@ -84,7 +84,7 @@ test("registers in main, says a thrown refusal in the person's words, and tears 
   await root.use(client);
   expect(hasMainEntry(root, "spaces")).toBe(false);
 
-  const reviewHold: SpacesModel["reviewHold"] = async () => {
+  const reviewHold = async () => {
     throw refusal("Only coordinators or curators can review.");
   };
   const commands = spacesCommands({
@@ -109,11 +109,6 @@ test("registers in main, says a thrown refusal in the person's words, and tears 
     sources: { board: cell(BOARD) },
     commands,
     tile: cell({ waiting: 1 }),
-    saveSpace: async () => "sp-podcast",
-    removeSpace: async () => {},
-    book: async () => "h2",
-    cancelHold: async () => {},
-    reviewHold,
   };
 
   const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.spaces", model) }, "spaces"));
@@ -176,11 +171,6 @@ test("空间's approval line and duty go into 活动's banner and duties once it
     sources: { board: cell(BOARD) },
     commands,
     tile: cell({}),
-    saveSpace: async () => "",
-    removeSpace: async () => {},
-    book: async () => "",
-    cancelHold: async () => {},
-    reviewHold: async () => ({ ok: true, data: undefined }),
   };
   const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.spaces", model) }, "spaces"));
   await app;

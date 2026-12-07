@@ -335,7 +335,4 @@ export interface ZutalkDesk {
 export interface ZutalkModel {
   readonly sources: { readonly desk: Source<ZutalkDesk> };
   readonly commands: ZutalkCommands;
-  grant(to: string, cents: number, days: number): Promise<boolean>;
-  revoke(id: string): Promise<boolean>;
-  refresh?(): Promise<void>;
 }

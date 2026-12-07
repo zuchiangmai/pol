@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { withFrom } from "@pol/contract/routes";
 import type { Role } from "@pol/zu";
@@ -40,8 +41,8 @@ const holdOf = (d: Device, id = HOLD) =>
   modelOf(d)
     .sources.board.getSnapshot()
     .holds.find((h) => h.id === id);
-const approve = (holdId = HOLD): ReviewHoldInput => ({ city: CITY, holdId, decision: "approve" });
-const decline = (reason: string, holdId = HOLD): ReviewHoldInput => ({ city: CITY, holdId, decision: "decline", reason });
+const approve = (id = HOLD, city = CITY) => ({ id, city });
+const decline = (reason: string, id = HOLD, city = CITY) => ({ id, city, reason });
 
 describe("who may review a space hold", () => {
   test.each([
@@ -55,12 +56,12 @@ describe("who may review a space hold", () => {
     const d = device(me, roles);
     await d.settle();
     expect(holdOf(d)?.standing).toBe("wait");
-    const approved = await modelOf(d).reviewHold(approve());
-    const declined = await modelOf(d).reviewHold(decline("维修中"));
+    const approved = await modelOf(d).commands.approve.run(approve());
+    const declined = await modelOf(d).commands.reject.run(decline("维修中"));
     await d.settle();
     if (allowed) {
-      expect(approved).toEqual({ ok: true, data: undefined });
-      expect(declined).toEqual({ ok: true, data: undefined });
+      expect(approved).toMatchObject({ ok: true, data: { id: HOLD, decision: "approve" } });
+      expect(declined).toMatchObject({ ok: true, data: { id: HOLD, decision: "decline", reason: "维修中" } });
       expect(holdOf(d)).toMatchObject({ standing: "no", why: "维修中" });
     } else {
       for (const out of [approved, declined]) {
@@ -77,7 +78,7 @@ describe("who may review a space hold", () => {
     await d.settle();
     const view = d.ctx.city.source.getSnapshot();
     Object.assign(view, { closed: NOW - H });
-    expect(await modelOf(d).reviewHold(approve())).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    expect(await modelOf(d).commands.approve.run(approve())).toMatchObject({ ok: false, error: { code: "forbidden" } });
     expect(d.records("space/review")).toEqual([]);
   });
 });
@@ -91,18 +92,15 @@ describe("what a review takes", () => {
   });
 
   test.each([
-    ["approving with a reason", { city: CITY, holdId: HOLD, decision: "approve", reason: "挺好" }, "reason"],
-    ["approving with an empty reason", { city: CITY, holdId: HOLD, decision: "approve", reason: "" }, "reason"],
-    ["declining with a reason that is not text", { city: CITY, holdId: HOLD, decision: "decline", reason: 7 }, "reason"],
-    ["declining at length", { city: CITY, holdId: HOLD, decision: "decline", reason: "久".repeat(401) }, "reason"],
-    ["an unknown decision", { city: CITY, holdId: HOLD, decision: "maybe" }, "decision"],
-    ["no hold", { city: CITY, holdId: "", decision: "approve" }, "holdId"],
-    ["a hold id that is not text", { city: CITY, holdId: null, decision: "approve" }, "holdId"],
-  ])("%s is refused at run time", async (_what, input, field) => {
+    ["declining with a reason that is not text", { city: CITY, id: HOLD, reason: 7 }],
+    ["declining at length", { city: CITY, id: HOLD, reason: "久".repeat(401) }],
+    ["no hold", { city: CITY, id: "" }],
+    ["a hold id that is not text", { city: CITY, id: null }],
+  ])("%s is refused at run time", async (_what, input) => {
     const d = device(ADA, ["coordinator"]);
     await d.settle();
-    const out = await modelOf(d).reviewHold(input as ReviewHoldInput);
-    expect(out).toMatchObject({ ok: false, error: { code: "invalid", field, retryable: false } });
+    const out = await modelOf(d).commands.reject.run(input as never);
+    expect(out).toMatchObject({ ok: false, error: { code: "invalid", retryable: false } });
     expect(d.records("space/review")).toEqual([]);
   });
 
@@ -113,8 +111,8 @@ describe("what a review takes", () => {
   ])("declining %s is taken and keeps no reason", async (_what, reason) => {
     const d = device(ADA, ["coordinator"]);
     await d.settle();
-    const input: ReviewHoldInput = reason === undefined ? { city: CITY, holdId: HOLD, decision: "decline" } : decline(reason);
-    expect(await modelOf(d).reviewHold(input)).toEqual({ ok: true, data: undefined });
+    const input = reason === undefined ? { city: CITY, id: HOLD } : decline(reason);
+    expect(await modelOf(d).commands.reject.run(input)).toMatchObject({ ok: true, data: { id: HOLD, decision: "decline" } });
     await d.settle();
     expect(holdOf(d)?.standing).toBe("no");
     expect(holdOf(d)?.why ?? "").toBe("");
@@ -123,15 +121,17 @@ describe("what a review takes", () => {
   test("a reason of the longest length is kept, trimmed and cleaned", async () => {
     const d = device(ADA, ["coordinator"]);
     await d.settle();
-    expect(await modelOf(d).reviewHold(decline(`  ${"久".repeat(400)}\u0007 `))).toMatchObject({ ok: true });
+    expect(await modelOf(d).commands.reject.run(decline(`  ${"久".repeat(390)}\u0007 `))).toMatchObject({ ok: true });
+    expect(holdOf(d)?.why).toBe("久".repeat(390));
+    expect(await modelOf(d).commands.reject.run(decline("久".repeat(400)))).toMatchObject({ ok: true });
     expect(holdOf(d)?.why).toBe("久".repeat(400));
   });
 
   test("an unknown hold or another city's is not found", async () => {
     const d = device(ADA, ["coordinator"]);
     await d.settle();
-    expect(await modelOf(d).reviewHold(approve("ev:nope"))).toMatchObject({ ok: false, error: { code: "not_found" } });
-    expect(await modelOf(d).reviewHold({ city: "did:zu:other", holdId: HOLD, decision: "approve" })).toMatchObject({
+    expect(await modelOf(d).commands.approve.run(approve("ev:nope"))).toMatchObject({ ok: false, error: { code: "not_found" } });
+    expect(await modelOf(d).commands.approve.run(approve(HOLD, "did:zu:other"))).toMatchObject({
       ok: false,
       error: { code: "not_found" },
     });
@@ -147,8 +147,8 @@ describe("what a review takes", () => {
       body: { space: "room", start: NOW + 2 * H, end: NOW + 4 * H, title: "维修" },
     });
     await d.settle();
-    expect(await modelOf(d).reviewHold(approve())).toMatchObject({ ok: false, error: { code: "conflict", retryable: false } });
-    expect(await modelOf(d).reviewHold(decline("已有安排"))).toMatchObject({ ok: true });
+    expect(await modelOf(d).commands.approve.run(approve())).toMatchObject({ ok: false, error: { code: "conflict", retryable: false } });
+    expect(await modelOf(d).commands.reject.run(decline("已有安排"))).toMatchObject({ ok: true });
   });
 });
 
@@ -156,7 +156,7 @@ describe("a review is of a slot", () => {
   test("the review names the slot it judged, so moving the event asks again", async () => {
     const d = device(ADA, ["coordinator"]);
     await d.settle();
-    expect(await modelOf(d).reviewHold(approve())).toMatchObject({ ok: true });
+    expect(await modelOf(d).commands.approve.run(approve())).toMatchObject({ ok: true });
     expect(d.records("space/review").map((r) => r.body)).toEqual([{ ok: true, space: "room", start: NOW + 2 * H, end: NOW + 3 * H }]);
     expect(holdOf(d)?.standing).toBe("ok");
     d.seed(GUS, {
@@ -175,7 +175,7 @@ describe("offline", () => {
   test("a review made offline is kept here, shows pending, and is sent once when back", async () => {
     const d = device(ADA, ["coordinator"], { offline: true });
     await d.settle();
-    expect(await modelOf(d).reviewHold(approve())).toEqual({ ok: true, data: undefined });
+    expect(await modelOf(d).commands.approve.run(approve())).toMatchObject({ ok: true, data: { id: HOLD, decision: "approve" } });
     expect(holdOf(d)).toMatchObject({ standing: "ok", pending: true });
     d.online(true);
     await d.settle();
@@ -201,8 +201,8 @@ describe("the space duty on the events home", () => {
     });
     await officer.settle();
     expect(spaceDutyOf(modelOf(officer).sources.board.getSnapshot())).toEqual({ kind: "space-review", count: 2, target });
-    await modelOf(officer).reviewHold(approve());
-    await modelOf(officer).reviewHold(decline("不行", `${BOB}~h2`));
+    await unwrapOutcome(modelOf(officer).commands.approve.run(approve()));
+    await unwrapOutcome(modelOf(officer).commands.reject.run(decline("不行", `${BOB}~h2`)));
     expect(spaceDutyOf(modelOf(officer).sources.board.getSnapshot())).toBeUndefined();
 
     for (const [me, roles] of [
@@ -250,11 +250,11 @@ describe("the space duty on the events home", () => {
   });
 });
 
-describe("what reviewHold is handed", () => {
+describe("what approve/reject is handed", () => {
   test.each<unknown>([null, undefined, "approve", 7])("%s is refused as invalid, writing nothing", async (input) => {
     const d = device(ADA, ["coordinator"]);
     await d.settle();
-    expect(await modelOf(d).reviewHold(input as ReviewHoldInput)).toMatchObject({
+    expect(await modelOf(d).commands.approve.run(input as never)).toMatchObject({
       ok: false,
       error: { code: "invalid", retryable: false },
     });
@@ -271,9 +271,9 @@ describe("what a failed review write reports", () => {
     store.write = async () => {
       throw Object.assign(new Error("401 from host: token expired"), { word: "auth" });
     };
-    const out = await modelOf(d).reviewHold(approve());
+    const out = await modelOf(d).commands.approve.run(approve());
     store.write = write;
-    expect(out).toEqual({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "Sign in first." } });
+    expect(out).toMatchObject({ ok: false, error: { code: "forbidden", retryable: false, messageKey: "Sign in first." } });
   });
 
   test("an unknown failure is said in one sentence and may be tried again", async () => {
@@ -284,9 +284,9 @@ describe("what a failed review write reports", () => {
     store.write = async () => {
       throw new Error("SQLITE_BUSY: database is locked");
     };
-    const out = await modelOf(d).reviewHold(decline("维修中"));
+    const out = await modelOf(d).commands.reject.run(decline("维修中"));
     store.write = write;
-    expect(out).toEqual({ ok: false, error: { code: "unavailable", retryable: true, messageKey: "Something went wrong here." } });
+    expect(out).toMatchObject({ ok: false, error: { code: "unavailable", retryable: true, messageKey: "Something went wrong here." } });
   });
 });
 
@@ -294,7 +294,7 @@ describe("an officer's cancel of an event's hold", () => {
   test("names the slot it judged, so it does not stick to the event after it moves", async () => {
     const d = device(ADA, ["coordinator"]);
     await d.settle();
-    await modelOf(d).cancelHold(HOLD);
+    await unwrapOutcome(modelOf(d).commands.cancel.run({ id: HOLD }));
     await d.settle();
     expect(d.records("space/review").map((r) => r.body)).toEqual([{ ok: false, space: "room", start: NOW + 2 * H, end: NOW + 3 * H }]);
     expect(holdOf(d)?.standing).toBe("no");

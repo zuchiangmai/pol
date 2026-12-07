@@ -90,10 +90,6 @@ test("client plugin mounts with model.zutalk, says refusals in the person's word
   const model: ZutalkModel = {
     sources: { desk: cell(DESK) },
     commands,
-    grant: async () => true,
-    revoke: async () => {
-      throw new Error("Only coordinators can allocate caption quota");
-    },
   };
   const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.zutalk", model) }, "zutalk"));
   await app;

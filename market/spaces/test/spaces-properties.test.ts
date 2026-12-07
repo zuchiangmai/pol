@@ -1,7 +1,6 @@
 import type { CityHold } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { withFrom } from "@pol/contract/routes";
-import type { ReviewHoldInput } from "@pol-market/events";
 import fc from "fast-check";
 import { expect, test } from "vitest";
 import { spaceDutyOf } from "../src/duty.ts";
@@ -63,15 +62,30 @@ test("the review duty counts exactly the waiting holds whose time is not yet ove
   );
 });
 
-test("whatever reviewHold is handed that is not a review, it answers invalid and writes nothing, never throwing (fix 1469e8483)", async () => {
+test("whatever approve/reject is handed that is not valid, it answers invalid and writes nothing, never throwing (fix 1469e8483)", async () => {
   const d = start(spacesApp, { me: ADA, roles: ["coordinator"], residents: [ADA], now: NOW });
   d.office("coordinator", [ADA]);
   d.seed(ADA, { type: "space/item", key: "room", to: CITY, at: NOW - 90_000, body: { name: "Room", kind: "room", rule: "review" } });
   await d.settle();
+  const nonReview = fc
+    .oneof(fc.constantFrom(null, undefined), fc.anything())
+    .filter(
+      (v) =>
+        !(
+          typeof v === "object" &&
+          v !== null &&
+          "id" in v &&
+          typeof (v as { id?: unknown }).id === "string" &&
+          (v as { id: string }).id.trim() !== ""
+        ),
+    );
   await fc.assert(
-    fc.asyncProperty(fc.oneof(fc.constantFrom(null, undefined), fc.anything()), async (input) => {
-      const out = await d.model<SpacesModel>("spaces").reviewHold(input as ReviewHoldInput);
-      expect(out).toMatchObject({ ok: false, error: { code: "invalid", retryable: false } });
+    fc.asyncProperty(nonReview, async (input) => {
+      const model = d.model<SpacesModel>("spaces");
+      const outApprove = await model.commands.approve.run(input as never);
+      const outReject = await model.commands.reject.run(input as never);
+      expect(outApprove).toMatchObject({ ok: false, error: { code: "invalid", retryable: false } });
+      expect(outReject).toMatchObject({ ok: false, error: { code: "invalid", retryable: false } });
       expect(d.records("space/review")).toEqual([]);
     }),
     { numRuns: 200 },

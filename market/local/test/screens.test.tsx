@@ -11,7 +11,27 @@ import { afterEach, expect, test, vi } from "vitest";
 import { createLocalFace } from "../src/client/bridge.ts";
 import { localCommands } from "../src/commands.ts";
 import { type Head, pack, unpack } from "../src/frame.ts";
-import type { LocalArrival, LocalEntry, LocalModel, LocalNearbyState, LocalOpen, LocalSession, LocalSpot } from "../src/model.ts";
+import type { LocalEntry, LocalModel, LocalNearbyState, LocalPeer, LocalSpot } from "../src/model.ts";
+
+interface LocalArrival {
+  readonly who: string;
+  readonly name: string;
+  readonly data: Uint8Array;
+  readonly via: string;
+}
+
+interface LocalOpen {
+  readonly topic: string;
+  onPeers(peers: readonly LocalPeer[]): void;
+  onGot(got: LocalArrival): void;
+}
+
+interface LocalSession {
+  place(where: { readonly code: string; readonly cell: string }): Promise<void>;
+  send(endpoint: string, data: Uint8Array): Promise<string>;
+  close(): void;
+}
+
 import * as data from "./screens/data.ts";
 import { kept, textOf } from "./screens/html.ts";
 
@@ -184,7 +204,7 @@ function modelOf(shape: Shape): { readonly model: LocalModel; readonly how: () =
   });
 
   return {
-    model: { sources: { history, nearby }, commands, note, open: openRaw },
+    model: { sources: { history, nearby }, commands },
     how: () => how,
   };
 }

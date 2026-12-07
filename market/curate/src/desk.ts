@@ -29,10 +29,9 @@ import {
   verifiedEventSignalsOf,
   verifiedHostSinceOf,
 } from "@pol/app-kit";
-import type { ActionError, ActionOutcome } from "@pol/contract/outcome";
+import type { ActionError } from "@pol/contract/outcome";
 import { actionErrorOf } from "@pol/contract/outcome";
-import type { ReviewEventInput } from "@pol-market/events";
-import { curateCommands } from "./commands.ts";
+import { type CurateCommandOps, curateCommands } from "./commands.ts";
 import {
   type CurateCity,
   type CurateEvent,
@@ -408,7 +407,7 @@ export function deskOf(ctx: Ctx): CurateModel {
     snap.getSnapshot();
     return read?.city?.places ?? [];
   };
-  const reviewEvent = async (input: ReviewEventInput): Promise<ActionOutcome> => {
+  const reviewEvent: CurateCommandOps["reviewEvent"] = async (input) => {
     const said = verdictOf(input);
     if (!said.ok) return said;
     await localReady(slice);
@@ -421,13 +420,13 @@ export function deskOf(ctx: Ctx): CurateModel {
     }
   };
 
-  const pass: CurateModel["pass"] = async (list, note = "") => {
-    if (list.length === 0) return false;
+  const pass: CurateCommandOps["pass"] = async (list, note = "") => {
+    if (list.length === 0) return;
     await Promise.all([localReady(slice), localReady(formSlice)]);
     const snapForms = formsSnap.getSnapshot();
     const vetting = snapForms.vetting ?? snapForms.applications;
     const ok = await judge(list, { ok: true });
-    if (!ok) return false;
+    if (!ok) return;
     const to = office();
     const cleanNote = note.trim().slice(0, 1000);
     const reviewed = new Set<string>();
@@ -444,17 +443,16 @@ export function deskOf(ctx: Ctx): CurateModel {
       });
     }
     if (reviewed.size > 0) await localReady(formSlice);
-    return true;
   };
 
-  const decline: CurateModel["decline"] = async (list, why, note = "") => {
-    if (list.length === 0) return false;
+  const decline: CurateCommandOps["decline"] = async (list, why, note = "") => {
+    if (list.length === 0) return;
     await Promise.all([localReady(slice), localReady(formSlice)]);
     const snapForms = formsSnap.getSnapshot();
     const vetting = snapForms.vetting ?? snapForms.applications;
     const said = cleanLine(why).slice(0, WHY_MAX);
     const ok = await judge(list, said === "" ? { ok: false } : { ok: false, why: said });
-    if (!ok) return false;
+    if (!ok) return;
     const to = office();
     const cleanNote = note.trim().slice(0, 1000);
     const reviewed = new Set<string>();
@@ -470,50 +468,46 @@ export function deskOf(ctx: Ctx): CurateModel {
       });
     }
     if (reviewed.size > 0) await localReady(formSlice);
-    return true;
   };
 
-  const bin: CurateModel["bin"] = async (e, on) => {
+  const bin: CurateCommandOps["bin"] = async (e, on) => {
     await localReady(slice);
     const to = office();
     await Trash.put(ctx.store, { key: e.id, to, body: { on } });
     await Promise.all([localReady(slice), localReady(logSlice)]);
-    return true;
   };
 
-  const setHosts: CurateModel["setHosts"] = async (e, hosts) => {
+  const setHosts: CurateCommandOps["setHosts"] = async (e, hosts) => {
     await localReady(slice);
     const to = office();
     open(e);
     const list = [...new Set(hosts)].filter((who) => who !== "");
-    if (list.length === 0) return false;
+    if (list.length === 0) return;
     await HostLists.put(ctx.store, { key: e.id, to, body: { hosts: list } });
     await localReady(slice);
-    return true;
   };
 
-  const addPlace: CurateModel["addPlace"] = async (name) => {
+  const addPlace: CurateCommandOps["addPlace"] = async (name) => {
     await localReady(slice);
     const v = name.trim().slice(0, PLACE_MAX);
-    if (v === "" || places().includes(v)) return false;
+    if (v === "" || places().includes(v)) return;
     if (places().length >= PLACES_MAX) throw refusal("You can add up to {n} usual places.", { n: PLACES_MAX });
-    return setPlaces([...places(), v]);
+    await setPlaces([...places(), v]);
   };
 
-  const removePlace: CurateModel["removePlace"] = async (name) => {
+  const removePlace: CurateCommandOps["removePlace"] = async (name) => {
     await localReady(slice);
-    return setPlaces(places().filter((x) => x !== name));
+    await setPlaces(places().filter((x) => x !== name));
   };
 
-  const setAllowVisitors: CurateModel["setAllowVisitors"] = async (on) => {
+  const setAllowVisitors: CurateCommandOps["setAllowVisitors"] = async (on) => {
     await localReady(slice);
     const to = office();
     await VisitorPolicy.put(ctx.store, { key: "policy", to, body: { allowVisitors: on } });
     await localReady(slice);
-    return true;
   };
 
-  const reviewApplication: NonNullable<CurateModel["reviewApplication"]> = async (entryId, status, note = "") => {
+  const reviewApplication: NonNullable<CurateCommandOps["reviewApplication"]> = async (entryId, status, note = "") => {
     await Promise.all([localReady(slice), localReady(formSlice)]);
     const to = office();
     const cleanNote = note.trim().slice(0, 1000);
@@ -523,10 +517,9 @@ export function deskOf(ctx: Ctx): CurateModel {
       body: { entry: entryId, status, ...(cleanNote === "" ? {} : { note: cleanNote }) },
     });
     await localReady(formSlice);
-    return true;
   };
 
-  const setFormOpen: NonNullable<CurateModel["setFormOpen"]> = async (def, openFlag) => {
+  const setFormOpen: NonNullable<CurateCommandOps["setFormOpen"]> = async (def, openFlag) => {
     await Promise.all([localReady(slice), localReady(formSlice)]);
     const to = office();
     await FormDefs.put(ctx.store, {
@@ -535,7 +528,6 @@ export function deskOf(ctx: Ctx): CurateModel {
       body: { scope: def.scope, target: def.target, title: def.title, open: openFlag, fields: [...def.fields] },
     });
     await localReady(formSlice);
-    return true;
   };
 
   const commands = curateCommands({
@@ -548,46 +540,6 @@ export function deskOf(ctx: Ctx): CurateModel {
       return formsSnap.getSnapshot();
     },
     isClosed: () => ctx.city.source.getSnapshot().closed !== undefined,
-    pass: async (list, note) => {
-      await pass(list, note);
-    },
-    decline: async (list, why, note) => {
-      await decline(list, why, note);
-    },
-    bin: async (e, on) => {
-      await bin(e, on);
-    },
-    setHosts: async (e, hosts) => {
-      await setHosts(e, hosts);
-    },
-    addPlace: async (name) => {
-      await addPlace(name);
-    },
-    removePlace: async (name) => {
-      await removePlace(name);
-    },
-    setAllowVisitors: async (on) => {
-      await setAllowVisitors(on);
-    },
-    reviewEvent: (input) =>
-      reviewEvent(
-        input.decision === "approve"
-          ? { key: input.key, decision: "approve" }
-          : { key: input.key, decision: "decline", reason: input.reason ?? "" },
-      ),
-    reviewApplication: async (entryId, status, note) => {
-      await reviewApplication(entryId, status, note);
-    },
-    setFormOpen: async (def, openFlag) => {
-      await setFormOpen(def, openFlag);
-    },
-  });
-
-  return {
-    sources: { curate: snap, forms: formsSnap },
-    commands,
-    tile,
-    reviewEvent,
     pass,
     decline,
     bin,
@@ -595,7 +547,14 @@ export function deskOf(ctx: Ctx): CurateModel {
     addPlace,
     removePlace,
     setAllowVisitors,
+    reviewEvent,
     reviewApplication,
     setFormOpen,
+  });
+
+  return {
+    sources: { curate: snap, forms: formsSnap },
+    commands,
+    tile,
   };
 }

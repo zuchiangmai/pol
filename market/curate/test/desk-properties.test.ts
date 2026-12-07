@@ -1,10 +1,9 @@
 import { start } from "@pol/app-kit/testing";
 import type { Role } from "@pol/zu";
-import type { ReviewEventInput } from "@pol-market/events";
 import fc from "fast-check";
 import { expect, test } from "vitest";
 import * as curate from "../src/index.ts";
-import { type CurateEvent, type CurateModel, WHY_MAX } from "../src/model.ts";
+import { type CurateModel, WHY_MAX } from "../src/model.ts";
 
 const CITY = "did:zu:city";
 const CO = "did:zu:co";
@@ -35,12 +34,26 @@ function device(me: string, roles: readonly Role[]): Device {
 const modelOf = (d: Device): CurateModel => d.model<CurateModel>("curate");
 const reviewsOf = (d: Device) => d.records("ev/review").map((r) => [r.header.key, r.header.to, r.body]);
 
-test("whatever reviewEvent is handed that is not a review, it answers invalid and writes nothing, never throwing (fix 4f3a5e262)", async () => {
+test("whatever curate.review is handed that is not a review, it answers invalid and writes nothing, never throwing (fix 4f3a5e262)", async () => {
   const d = device(CUR, ["curator"]);
   await d.settle();
+  const nonReview = fc
+    .oneof(fc.constantFrom(null, undefined), fc.anything())
+    .filter(
+      (v) =>
+        !(
+          typeof v === "object" &&
+          v !== null &&
+          "id" in v &&
+          typeof (v as { id?: unknown }).id === "string" &&
+          (v as { id: string }).id.trim() !== "" &&
+          "decision" in v &&
+          ((v as { decision?: unknown }).decision === "approve" || (v as { decision?: unknown }).decision === "decline")
+        ),
+    );
   await fc.assert(
-    fc.asyncProperty(fc.oneof(fc.constantFrom(null, undefined), fc.anything()), async (input) => {
-      const out = await modelOf(d).reviewEvent(input as ReviewEventInput);
+    fc.asyncProperty(nonReview, async (input) => {
+      const out = await modelOf(d).commands.review.run(input as never);
       expect(out).toMatchObject({ ok: false, error: { code: "invalid", retryable: false } });
       expect(reviewsOf(d)).toEqual([]);
     }),
@@ -48,10 +61,7 @@ test("whatever reviewEvent is handed that is not a review, it answers invalid an
   );
 });
 
-test("the inbox's bulk decline writes the very review reviewEvent writes for the same reason, and is refused for the same people (fix 2018bbe8d)", async () => {
-  const reviewer = device(CUR, ["curator"]);
-  await reviewer.settle();
-  const event = modelOf(reviewer).sources.curate.getSnapshot().world.get(REF) as CurateEvent;
+test("the inbox's bulk reject writes the very review curate.review writes for the same reason, and is refused for the same people (fix 2018bbe8d)", async () => {
   const whoArb = fc.constantFrom<readonly [string, readonly Role[]]>([CO, ["coordinator"]], [CUR, ["curator"]], [BOB, []], [VIS, []]);
   const reasonArb = fc
     .string({ unit: fc.constantFrom("a", "b", " ", "\n", "\t", "\u0000", "\u0007", "\u001f", "\u007f"), minLength: 1, maxLength: 40 })
@@ -61,13 +71,8 @@ test("the inbox's bulk decline writes the very review reviewEvent writes for the
       const one = device(me, roles);
       const many = device(me, roles);
       await Promise.all([one.settle(), many.settle()]);
-      const single = await modelOf(one).reviewEvent({ key: { city: CITY, event: REF }, decision: "decline", reason });
-      const bulk = await modelOf(many)
-        .decline([event], reason)
-        .then(
-          (ok) => ok,
-          () => false,
-        );
+      const single = await modelOf(one).commands.review.run({ city: CITY, id: REF, decision: "decline", reason });
+      const bulk = (await modelOf(many).commands.reject.run({ ids: [REF], reason })).ok;
       expect(bulk).toBe(single.ok);
       expect(single.ok).toBe(roles.length > 0);
       expect(reviewsOf(many)).toEqual(reviewsOf(one));

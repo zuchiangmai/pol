@@ -320,15 +320,19 @@ test("one that fails is said, kept nowhere, and nothing stays beside the person"
   device.dispose();
 });
 
-test("with no network, the page opens on the app's own model, lists what this device kept, and keeps more", async () => {
+test("with no network, the page opens on the app's own model and lists what this device kept", async () => {
   const device = start(local, { me: ME, now: AT, offline: true });
-  const model = device.model<LocalModel>("local");
-  await model.note({ dir: "in", who: BOB, name: "Bob", kind: "text", file: "", type: "", size: 6, text: "上次的", via: "direct" });
+  await device.ctx.data.write("local/history", "all", {
+    list: [
+      { id: "e1", dir: "in", at: AT, who: BOB, name: "Bob", kind: "text", file: "", type: "", size: 6, text: "上次的", via: "direct" },
+    ],
+  });
+  const { historyOf } = await import("../src/history.ts");
+  const model = historyOf(device.ctx as never);
+  await device.settle();
   vi.spyOn(console, "warn").mockImplementation(() => {});
   const { box } = await up(model, ME);
   await vi.waitFor(() => expect(box.querySelector("[data-people]")?.textContent).toBe("同网服务未开启"));
   expect([...box.querySelectorAll(".ld-got .ld-text")].map((e) => e.textContent)).toEqual(["上次的"]);
-  await model.note({ dir: "in", who: BOB, name: "Bob", kind: "text", file: "", type: "", size: 6, text: "这次的", via: "direct" });
-  await vi.waitFor(() => expect([...box.querySelectorAll(".ld-got .ld-text")].map((e) => e.textContent)).toEqual(["这次的", "上次的"]));
   device.dispose();
 });

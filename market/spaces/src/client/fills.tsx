@@ -2,15 +2,15 @@ import { eventSpaceStatus, hostsEvent, SLOT_TAKEN, type Source } from "@pol/app-
 import type { EntryProps } from "@pol/ui";
 import { ReasonSheet } from "@pol/ui-kit/reason-sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
-import type {} from "@pol-market/events";
+import type { ActionOutcome, ReviewHoldInput } from "@pol-market/events";
 import { type ReactNode, useMemo, useState } from "react";
 import { spaceDutyOf } from "../duty.ts";
-import { REVIEW_WHY_MAX, type SpacesBoard, type SpacesModel } from "../model.ts";
+import { REVIEW_WHY_MAX, type SpacesBoard } from "../model.ts";
 import "./fills.css";
 
 export interface FillFace {
   readonly hooks: { readonly board: Source<SpacesBoard> };
-  readonly reviewHold: SpacesModel["reviewHold"];
+  readonly reviewHold: (input: ReviewHoldInput) => Promise<ActionOutcome>;
 }
 
 export type BannerProps = EntryProps<"events.banner", FillFace, never, "spaces">;

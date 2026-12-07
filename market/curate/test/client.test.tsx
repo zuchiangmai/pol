@@ -65,14 +65,6 @@ function modelOf(): CurateModel {
     sources: { curate: cell(snap) },
     commands,
     tile: cell({ waiting: 3, label: "3 场待审核" }),
-    pass: no,
-    decline: no,
-    bin: no,
-    setHosts: no,
-    addPlace: no,
-    removePlace: no,
-    setAllowVisitors: no,
-    reviewEvent: no,
   };
 }
 

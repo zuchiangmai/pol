@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as app from "../src/index.ts";
@@ -70,16 +71,19 @@ test("card model is ready offline while host hangs, derives roles and contacts, 
   });
   expect(initial.people[CHARLIE]).toBeUndefined();
 
-  await model.saveCard({
-    name: "阿达",
-    bio: "周四夜话主理人",
-    contacts: [
-      { kind: "telegram", value: "@ada_chiangmai" },
-      { kind: "wechat", value: "ada_wx_2026" },
-      { kind: "email", value: "ada@zuzalu.org" },
-    ],
-    avatar: { bytes: new Uint8Array([137, 80, 78, 71]), mime: "image/png" },
-  });
+  await unwrapOutcome(
+    model.commands.set.run({
+      name: "阿达",
+      bio: "周四夜话主理人",
+      contacts: [
+        { kind: "telegram", value: "@ada_chiangmai" },
+        { kind: "wechat", value: "ada_wx_2026" },
+        { kind: "email", value: "ada@zuzalu.org" },
+      ],
+      avatarBytes: new Uint8Array([137, 80, 78, 71]),
+      avatarMime: "image/png",
+    }),
+  );
 
   const updated = model.sources.cards.getSnapshot();
   expect(updated.people[ADA]).toMatchObject({
@@ -140,7 +144,7 @@ test("cold-start saveCard resolves seeded garden handle before writing fallback 
   expect(handed).toBeDefined();
   const model = handed?.api as CardModel;
 
-  await model.saveCard({ name: "", bio: "Cold bio", contacts: [] });
+  await unwrapOutcome(model.commands.set.run({ name: "", bio: "Cold bio", contacts: [] }));
   expect(device.records("site/card").find((r) => r.header.key === "card")?.body).toMatchObject({
     name: "ada",
     bio: "Cold bio",

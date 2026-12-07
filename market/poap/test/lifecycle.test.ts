@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { start, type TestDevice } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import { eventBadgeOf } from "../src/client/event.ts";
@@ -76,13 +77,13 @@ test("an event's keepsake is not switched per event: a capability record saying 
   capability(device, HOST, false, NOW + 2_000);
   await device.settle();
   expect(drop(device).eligible).toBe(true);
-  await expect(model.claim(DROP)).resolves.toBe(true);
+  await expect(unwrapOutcome(model.commands.claim.run({ id: DROP }))).resolves.toMatchObject({ claimed: true });
   await device.settle();
   expect(eventBadgeOf(model.sources.poap.getSnapshot(), EVENT)).toMatchObject({ dropId: DROP, claimed: true });
 
   device.as(HOST);
   await device.settle();
-  await model.grant(DROP, "did:zu:other");
+  await unwrapOutcome(model.commands.grant.run({ id: DROP, who: "did:zu:other" }));
   expect(device.records("poap/grant")).toHaveLength(1);
 });
 
@@ -93,7 +94,7 @@ test("undoing a check-in does not take away a badge claimed by check-in", async 
   seedDrop(device, "checkin");
   check(device, GUEST, NOW + 1_000);
   await device.settle();
-  await model.claim(DROP);
+  await unwrapOutcome(model.commands.claim.run({ id: DROP }));
   await device.settle();
 
   check(device, GUEST, NOW + 9_000, true);
@@ -111,7 +112,7 @@ test("a check-in claim by someone a host never checked in counts for nothing, an
   device.seed(GUEST, { type: "poap/claim", key: DROP, to: CITY, at: NOW + 1_000, body: {} });
   await device.settle();
   expect(drop(device).holders).toEqual([]);
-  await expect(model.claim(DROP)).rejects.toThrow("Check in to the event before claiming.");
+  await expect(unwrapOutcome(model.commands.claim.run({ id: DROP }))).rejects.toThrow("Check in to the event before claiming.");
   expect(device.records("poap/claim").filter((r) => r.header.by === STRANGER)).toHaveLength(0);
 });
 
@@ -122,14 +123,16 @@ test("a wrong code is refused in the action and a forged claim with it is not co
   seedDrop(device, "secret");
   await device.settle();
   for (const wrong of ["", "   ", "lantern-41", `${CODE}x`, "\u0000", "x".repeat(200)]) {
-    await expect(model.claim(DROP, wrong)).rejects.toThrow("Incorrect claim secret.");
+    await expect(unwrapOutcome(model.commands.claim.run({ id: DROP, secret: wrong }))).rejects.toThrow("Incorrect claim secret.");
   }
   expect(device.records("poap/claim")).toHaveLength(0);
   device.seed(STRANGER, { type: "poap/claim", key: DROP, to: CITY, at: NOW + 1, body: { code: "guess" } });
   await device.settle();
   expect(drop(device).holders).toEqual([]);
 
-  await expect(model.claim(DROP, ` ${CODE.toUpperCase()} `)).resolves.toBe(true);
+  await expect(unwrapOutcome(model.commands.claim.run({ id: DROP, secret: ` ${CODE.toUpperCase()} ` }))).resolves.toMatchObject({
+    claimed: true,
+  });
   await device.settle();
   expect(drop(device).owned).toBe(true);
 });
@@ -140,9 +143,9 @@ test("claiming twice writes one claim and the second call is a no-op", async () 
   seedEvent(device);
   seedDrop(device, "secret");
   await device.settle();
-  await expect(model.claim(DROP, CODE)).resolves.toBe(true);
+  await expect(unwrapOutcome(model.commands.claim.run({ id: DROP, secret: CODE }))).resolves.toMatchObject({ claimed: true });
   await device.settle();
-  await expect(model.claim(DROP, CODE)).resolves.toBe(false);
+  await expect(unwrapOutcome(model.commands.claim.run({ id: DROP, secret: CODE }))).resolves.toMatchObject({ claimed: false });
   await device.settle();
   expect(device.records("poap/claim")).toHaveLength(1);
   expect(drop(device).holders).toHaveLength(1);
@@ -155,11 +158,11 @@ test("a claim made offline is pending, then syncs once when the device is back",
   seedDrop(device, "secret");
   await device.settle();
   device.online(false);
-  await expect(model.claim(DROP, CODE)).resolves.toBe(true);
+  await expect(unwrapOutcome(model.commands.claim.run({ id: DROP, secret: CODE }))).resolves.toMatchObject({ claimed: true });
   await device.settle();
   expect(drop(device).owned).toBe(true);
   expect(drop(device).holders[0]?.pending).toBe(true);
-  await expect(model.claim(DROP, CODE)).resolves.toBe(false);
+  await expect(unwrapOutcome(model.commands.claim.run({ id: DROP, secret: CODE }))).resolves.toMatchObject({ claimed: false });
 
   device.online(true);
   await device.settle();
@@ -183,10 +186,12 @@ test("only a host of the event or a coordinator can revoke, and a revoke sticks 
   seedEvent(device);
   seedDrop(device, "secret");
   await device.settle();
-  await model.claim(DROP, CODE);
+  await unwrapOutcome(model.commands.claim.run({ id: DROP, secret: CODE }));
   await device.settle();
 
-  await expect(model.revoke(DROP, GUEST)).rejects.toThrow("Only the issuer or a coordinator can revoke this POAP.");
+  await expect(unwrapOutcome(model.commands.revoke.run({ id: DROP, who: GUEST }))).rejects.toThrow(
+    "Only the issuer or a coordinator can revoke this POAP.",
+  );
   device.seed(STRANGER, {
     type: "poap/grant",
     key: `${DROP}~${GUEST}`,
@@ -199,7 +204,7 @@ test("only a host of the event or a coordinator can revoke, and a revoke sticks 
 
   device.as(COHOST);
   await device.settle();
-  await expect(model.revoke(DROP, GUEST)).resolves.toBe(true);
+  await expect(unwrapOutcome(model.commands.revoke.run({ id: DROP, who: GUEST }))).resolves.toMatchObject({ revoked: true });
   await device.settle();
   expect(drop(device).holders).toEqual([]);
 
@@ -208,14 +213,14 @@ test("only a host of the event or a coordinator can revoke, and a revoke sticks 
   await device.settle();
   expect(drop(device).revoked).toBe(true);
   expect(drop(device).eligible).toBe(false);
-  await expect(model.claim(DROP, CODE)).rejects.toThrow("The host has revoked this keepsake");
+  await expect(unwrapOutcome(model.commands.claim.run({ id: DROP, secret: CODE }))).rejects.toThrow("The host has revoked this keepsake");
   device.seed(GUEST, { type: "poap/claim", key: DROP, to: CITY, at: NOW + 900_000, body: { code: CODE } });
   await device.settle();
   expect(drop(device).owned).toBe(false);
 
   device.as(HOST);
   await device.settle();
-  await model.grant(DROP, GUEST);
+  await unwrapOutcome(model.commands.grant.run({ id: DROP, who: GUEST }));
   await device.settle();
   expect(drop(device).holders.map((h) => h.who)).toEqual([GUEST]);
 });
@@ -273,7 +278,7 @@ test("only those who manage a drop see who holds it: anyone else reads their own
 
   device.as(HOST);
   device.online(false);
-  await device.model<PoapModel>("poap").grant(DROP, STRANGER);
+  await unwrapOutcome(device.model<PoapModel>("poap").commands.grant.run({ id: DROP, who: STRANGER }));
   await device.settle();
   expect(snap().marks.get(`${EVENT}\u0000${STRANGER}`)).toBe("pending");
   expect(drop(device).count).toBe(3);

@@ -50,12 +50,6 @@ export interface RoleModel extends Model {
     readonly board: Source<RoleBoard>;
   };
   readonly commands: RoleCommands;
-  saveBadge(input: SaveRoleBadgeInput): Promise<string>;
-  removeBadge(slug: string): Promise<void>;
-  grantBadge(input: GrantRoleBadgeInput): Promise<void>;
-  revokeBadge(badge: string, subject: string): Promise<void>;
-  saveCohort(input: SaveRoleCohortInput): Promise<string>;
-  removeCohort(slug: string): Promise<void>;
 }
 
 interface EmbassyRolesOwner {

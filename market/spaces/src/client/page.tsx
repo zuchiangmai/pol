@@ -27,8 +27,9 @@ import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { SpaceSchedulePanel } from "@pol/ui-kit/space-schedule";
 import { Unsent } from "@pol/ui-kit/unsent";
-import type { ActionOutcome } from "@pol-market/events";
+import type { ActionOutcome, ReviewHoldInput } from "@pol-market/events";
 import { type ChangeEvent, type FormEvent, type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import type { SpacesCommandOps } from "../commands.ts";
 import {
   type CityHold,
   type CitySpace,
@@ -47,7 +48,6 @@ import {
   type SpacePictureInput,
   type SpaceRule,
   type SpacesBoard,
-  type SpacesModel,
 } from "../model.ts";
 import { SpaceVisual } from "./scenes.tsx";
 import type { CategoryFilter, SpacesStoreProps } from "./store.ts";
@@ -61,21 +61,30 @@ export interface SpacesDevice {
   copyText?(text: string): Promise<boolean>;
 }
 
+type SaveSpaceFaceInput = Omit<Parameters<SpacesCommandOps["saveSpace"]>[0], "photos" | "screenForm"> & {
+  readonly photos?: readonly SpacePhotoDraft[];
+  readonly screenForm?: string | undefined;
+};
+
+type BookHoldFaceInput = Omit<Parameters<SpacesCommandOps["book"]>[0], "answers"> & {
+  readonly answers?: Readonly<Record<string, unknown>> | undefined;
+};
+
 export interface SpacesFace extends SpacesDevice {
   readonly hooks: {
     readonly board: Source<SpacesBoard>;
   };
-  readonly saveSpace: SpacesModel["saveSpace"];
-  readonly removeSpace: SpacesModel["removeSpace"];
-  readonly book: SpacesModel["book"];
-  readonly cancelHold: SpacesModel["cancelHold"];
-  readonly reviewHold: SpacesModel["reviewHold"];
-  readonly uploadPhoto?: NonNullable<SpacesModel["uploadPhoto"]>;
-  readonly venueQrToken?: NonNullable<SpacesModel["venueQrToken"]>;
-  readonly checkInHold?: NonNullable<SpacesModel["checkInHold"]>;
-  readonly saveBadge?: NonNullable<SpacesModel["saveBadge"]>;
-  readonly grantBadge?: NonNullable<SpacesModel["grantBadge"]>;
-  readonly revokeBadge?: NonNullable<SpacesModel["revokeBadge"]>;
+  readonly saveSpace: (input: SaveSpaceFaceInput) => Promise<string>;
+  readonly removeSpace: SpacesCommandOps["removeSpace"];
+  readonly book: (input: BookHoldFaceInput) => Promise<string>;
+  readonly cancelHold: SpacesCommandOps["cancelHold"];
+  readonly reviewHold: (input: ReviewHoldInput) => Promise<ActionOutcome>;
+  readonly uploadPhoto?: SpacesCommandOps["uploadPhoto"];
+  readonly venueQrToken?: SpacesCommandOps["venueQrToken"];
+  readonly checkInHold?: SpacesCommandOps["checkInHold"];
+  readonly saveBadge?: SpacesCommandOps["saveBadge"];
+  readonly grantBadge?: SpacesCommandOps["grantBadge"];
+  readonly revokeBadge?: SpacesCommandOps["revokeBadge"];
 }
 
 export type SpacesProps = MainProps<SpacesFace, "spaces"> & SpacesStoreProps;
@@ -735,7 +744,7 @@ function MineSection({
   readonly board: SpacesBoard;
   readonly closed: boolean;
   readonly cut: number;
-  readonly cancelHold: SpacesModel["cancelHold"];
+  readonly cancelHold: SpacesFace["cancelHold"];
   readonly onOpenCheckin: (holdId: string) => void;
   readonly toast: SpacesProps["toast"];
   readonly t: T;
@@ -988,7 +997,7 @@ function ReviewSection({
   readonly closed: boolean;
   readonly cut: number;
   readonly useName: SpacesProps["useName"];
-  readonly reviewHold: SpacesModel["reviewHold"];
+  readonly reviewHold: SpacesFace["reviewHold"];
   readonly toast: SpacesProps["toast"];
   readonly t: T;
 }): ReactNode {
@@ -1054,7 +1063,7 @@ function BookSheet({
   readonly useFile: SpacesProps["useFile"];
   readonly onClose: () => void;
   readonly onEditSpace: (sp: CitySpace) => void;
-  readonly book: SpacesModel["book"];
+  readonly book: SpacesFace["book"];
   readonly toast: SpacesProps["toast"];
   readonly t: T;
 }): ReactNode {
@@ -1384,8 +1393,8 @@ function HoldDetailSheet({
   readonly cut: number;
   readonly useName: SpacesProps["useName"];
   readonly onClose: () => void;
-  readonly cancelHold: SpacesModel["cancelHold"];
-  readonly reviewHold: SpacesModel["reviewHold"];
+  readonly cancelHold: SpacesFace["cancelHold"];
+  readonly reviewHold: SpacesFace["reviewHold"];
   readonly checkInHold: SpacesProps["checkInHold"];
   readonly go: SpacesProps["go"];
   readonly toast: SpacesProps["toast"];
@@ -1582,8 +1591,8 @@ function SpaceEditSheet({
   readonly edit?: CitySpace;
   readonly useFile: SpacesProps["useFile"];
   readonly onClose: () => void;
-  readonly saveSpace: SpacesModel["saveSpace"];
-  readonly removeSpace: SpacesModel["removeSpace"];
+  readonly saveSpace: SpacesFace["saveSpace"];
+  readonly removeSpace: SpacesFace["removeSpace"];
   readonly uploadPhoto: SpacesProps["uploadPhoto"];
   readonly venueQrToken: SpacesProps["venueQrToken"];
   readonly readImage: SpacesProps["readImage"];

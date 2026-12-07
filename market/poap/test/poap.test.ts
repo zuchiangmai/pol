@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as poap from "../src/index.ts";
@@ -49,7 +50,7 @@ test("supports event check-in claims from both ev/seen and ev/checkin, plus offl
   expect(snap.loaded).toBe(true);
   expect(snap.drops).toHaveLength(1);
   expect(snap.drops[0]?.eligible).toBe(false);
-  await expect(model.claim(`${HOST}~d1`)).rejects.toThrow("Check in to the event before claiming.");
+  await expect(unwrapOutcome(model.commands.claim.run({ id: `${HOST}~d1` }))).rejects.toThrow("Check in to the event before claiming.");
 
   device.seed(GUEST, {
     type: "ev/checkin",
@@ -64,7 +65,7 @@ test("supports event check-in claims from both ev/seen and ev/checkin, plus offl
   expect(snap.drops[0]?.eligible).toBe(true);
 
   device.online(false);
-  await expect(model.claim(`${HOST}~d1`)).resolves.toBe(true);
+  await expect(unwrapOutcome(model.commands.claim.run({ id: `${HOST}~d1` }))).resolves.toMatchObject({ claimed: true });
   await device.settle();
 
   snap = model.sources.poap.getSnapshot();
@@ -82,14 +83,18 @@ test("supports standalone city drops with secret QR claiming, manual airdrop, re
   const model = device.model<PoapModel>("poap");
   await device.settle();
 
-  const dropId = await model.createDrop({
-    title: "Chiang Mai Founding Seal",
-    about: "For everyone who attended the launch.",
-    frame: "date",
-    mode: "secret",
-    secret: "ZUZALU26",
-    active: true,
-  });
+  const dropId = (
+    await unwrapOutcome(
+      model.commands.issue.run({
+        title: "Chiang Mai Founding Seal",
+        about: "For everyone who attended the launch.",
+        frame: "date",
+        mode: "secret",
+        secret: "ZUZALU26",
+        active: true,
+      }),
+    )
+  ).id;
   await device.settle();
 
   device.seed(STRANGER, {
@@ -119,12 +124,14 @@ test("supports standalone city drops with secret QR claiming, manual airdrop, re
   expect(snap.drops.map((d) => d.id)).toEqual([dropId]);
   expect(snap.drops[0]?.holders.map((h) => h.who)).toEqual([GUEST]);
 
-  await expect(model.grant(dropId, STRANGER, "Manual test")).resolves.toBe(true);
+  await expect(unwrapOutcome(model.commands.grant.run({ id: dropId, who: STRANGER, note: "Manual test" }))).resolves.toMatchObject({
+    granted: true,
+  });
   await device.settle();
   snap = model.sources.poap.getSnapshot();
   expect(snap.drops[0]?.holders.map((h) => h.who)).toContain(STRANGER);
 
-  await expect(model.revoke(dropId, STRANGER)).resolves.toBe(true);
+  await expect(unwrapOutcome(model.commands.revoke.run({ id: dropId, who: STRANGER }))).resolves.toMatchObject({ revoked: true });
   await device.settle();
   snap = model.sources.poap.getSnapshot();
   expect(snap.drops[0]?.holders.map((h) => h.who)).toEqual([GUEST]);
@@ -135,22 +142,30 @@ test("uploads artwork as blob file reference and reports clear refusal when svc.
   const model = device.model<PoapModel>("poap");
   await device.settle();
 
-  const img = await model.uploadImage({ bytes: new Uint8Array([137, 80, 78, 71]), type: "image/png" });
+  const img = await unwrapOutcome(model.commands.uploadImage.run({ bytes: new Uint8Array([137, 80, 78, 71]), type: "image/png" }));
   expect(img.cid).not.toBe("");
   expect(img.type).toBe("image/png");
 
-  const dropId = await model.createDrop({
-    title: "Art Badge",
-    frame: "badge",
-    image: img,
-    mode: "manual",
-    active: true,
-  });
+  const dropId = (
+    await unwrapOutcome(
+      model.commands.issue.run({
+        title: "Art Badge",
+        frame: "badge",
+        imageCid: img.cid,
+        imageType: img.type,
+        imageSize: img.size,
+        mode: "manual",
+        active: true,
+      }),
+    )
+  ).id;
   await device.settle();
 
   const drop = model.sources.poap.getSnapshot().drops.find((d) => d.id === dropId);
   expect(drop?.image?.cid).toBe(img.cid);
-  await expect(model.drawArt("lighthouse")).rejects.toThrow("Artwork drawing is not enabled in this city.");
+  await expect(unwrapOutcome(model.commands.drawArt.run({ prompt: "lighthouse" }))).rejects.toThrow(
+    "Artwork drawing is not enabled in this city.",
+  );
 });
 
 test("commands support event-code listing, short-code issue/show/update/claim/grant/revoke, @handle resolution, and offline reads", async () => {

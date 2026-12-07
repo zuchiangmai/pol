@@ -91,11 +91,6 @@ function modelOf(mine = true) {
   const model: PlazaModel = {
     sources: { plaza: source },
     commands,
-    show: async (id, on, hideSeries = false) => (await commands.present.run({ id, on, hideSeries })).ok,
-    pin: async (id, on) => (await commands.pin.run({ id, on })).ok,
-    movePin: async (id, dir) => (await commands.movePin.run({ id, direction: dir < 0 ? "up" : "down" })).ok,
-    setCover: async (id, cover) => (await commands.setCover.run({ id, cover })).ok,
-    configure: async (patch) => (await commands.configure.run(patch)).ok,
   };
   return { model, shows, pins };
 }

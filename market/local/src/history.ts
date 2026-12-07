@@ -4,14 +4,31 @@ import { type Head, pack, unpack } from "./frame.ts";
 import {
   LOCAL_KEEP,
   LOCAL_TEXT_MAX,
-  type LocalArrival,
   type LocalEntry,
   type LocalModel,
   type LocalNearbyState,
-  type LocalOpen,
-  type LocalSession,
+  type LocalPeer,
   type LocalSpot,
 } from "./model.ts";
+
+interface LocalArrival {
+  readonly who: string;
+  readonly name: string;
+  readonly data: Uint8Array;
+  readonly via: string;
+}
+
+interface LocalOpen {
+  readonly topic: string;
+  onPeers(peers: readonly LocalPeer[]): void;
+  onGot(got: LocalArrival): void;
+}
+
+interface LocalSession {
+  place(where: { readonly code: string; readonly cell: string }): Promise<void>;
+  send(endpoint: string, data: Uint8Array): Promise<string>;
+  close(): void;
+}
 
 type Ctx = AppContext<"city" | "clock" | "data" | "random", "near">;
 
@@ -353,7 +370,5 @@ export function historyOf(ctx: Ctx): LocalModel {
   return {
     sources: { history, nearby },
     commands,
-    note,
-    open: openRaw,
   };
 }

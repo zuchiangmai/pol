@@ -22,25 +22,6 @@ export interface LocalPeer {
   readonly how?: string;
 }
 
-export interface LocalArrival {
-  readonly who: string;
-  readonly name: string;
-  readonly data: Uint8Array;
-  readonly via: string;
-}
-
-export interface LocalOpen {
-  readonly topic: string;
-  onPeers(peers: readonly LocalPeer[]): void;
-  onGot(got: LocalArrival): void;
-}
-
-export interface LocalSession {
-  place(where: { readonly code: string; readonly cell: string }): Promise<void>;
-  send(endpoint: string, data: Uint8Array): Promise<string>;
-  close(): void;
-}
-
 export interface LocalEntry {
   readonly id: string;
   readonly dir: "in" | "out";
@@ -70,6 +51,4 @@ export interface LocalModel {
     readonly nearby: Source<LocalNearbyState>;
   };
   readonly commands: LocalCommands;
-  note(entry: Omit<LocalEntry, "id" | "at">): Promise<LocalEntry>;
-  open(how: LocalOpen): Promise<LocalSession>;
 }

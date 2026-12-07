@@ -74,35 +74,19 @@ const SNAP: PoapSnap = {
 
 function makeModel(initial: PoapSnap): PoapModel {
   const poap = cell(initial);
-  const createDrop = async () => "did:zu:ada~d2";
-  const updateDrop = async () => true;
-  const deleteDrop = async () => true;
-  const claim = async () => true;
-  const grant = async () => true;
-  const revoke = async () => true;
-  const uploadImage = async () => ({ cid: "bafy1", type: "image/png", size: 4 });
-  const drawArt = async () => [];
   return {
     sources: { poap },
     commands: poapCommands({
       readSnap: async () => poap.getSnapshot(),
-      createDrop,
+      createDrop: async () => "did:zu:ada~d2",
       updateDrop: async () => {},
-      deleteDrop: async () => ({ removed: await deleteDrop() }),
-      claimDrop: async () => ({ claimed: await claim() }),
+      deleteDrop: async () => ({ removed: true }),
+      claimDrop: async () => ({ claimed: true }),
       grantDrop: async () => {},
       revokeDrop: async () => {},
-      uploadImage,
-      drawArt,
+      uploadImage: async () => ({ cid: "bafy1", type: "image/png", size: 4 }),
+      drawArt: async () => [],
     }),
-    createDrop,
-    updateDrop,
-    deleteDrop,
-    claim,
-    grant,
-    revoke,
-    uploadImage,
-    drawArt,
   };
 }
 

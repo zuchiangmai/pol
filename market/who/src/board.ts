@@ -421,11 +421,5 @@ export function whoOf(ctx: Ctx): WhoModel {
   return {
     sources: { board, names, spaces },
     commands,
-    issue,
-    codeOf: savedCode,
-    linkOf,
-    assign,
-    withdraw,
-    revokeGarden,
   };
 }

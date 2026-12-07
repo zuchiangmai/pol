@@ -126,7 +126,7 @@ interface CurateSetFormOpenOutput {
   readonly open: boolean;
 }
 
-interface CurateCommandOps {
+export interface CurateCommandOps {
   readSnap(): Promise<CurateSnap>;
   readForms(): Promise<CurateFormsSnap>;
   isClosed?(): boolean;

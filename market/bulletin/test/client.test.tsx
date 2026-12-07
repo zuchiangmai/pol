@@ -55,8 +55,6 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
       postNotice: async () => ({ id: "did:zu:ada~2", key: "2", text: "", at: DAY }),
       removeNotice: async () => {},
     }),
-    post: async () => false,
-    takeDown: async () => false,
   };
   const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.bulletin", model) }, "bulletin"));
   await app;
@@ -132,8 +130,6 @@ test("its widget 最新公告 goes into the desktop's desk.widget place, says th
       postNotice: async () => ({ id: "did:zu:ada~2", key: "2", text: "", at: DAY }),
       removeNotice: async () => {},
     }),
-    post: async () => true,
-    takeDown: async () => true,
   };
   const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.bulletin", model) }, "bulletin"));
   await app;

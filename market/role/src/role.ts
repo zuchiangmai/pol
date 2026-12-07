@@ -246,11 +246,5 @@ export function roleOf(ctx: RoleCtx): RoleModel {
   return {
     sources: { board },
     commands,
-    saveBadge,
-    removeBadge,
-    grantBadge,
-    revokeBadge,
-    saveCohort,
-    removeCohort,
   };
 }

@@ -1022,20 +1022,5 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
   return {
     sources: { plaza },
     commands,
-    async show(id, on, hideSeries = false) {
-      return (await commands.present.run({ id, on, hideSeries })).ok;
-    },
-    async pin(id, on) {
-      return (await commands.pin.run({ id, on })).ok;
-    },
-    async movePin(id, dir) {
-      return (await commands.movePin.run({ id, direction: dir < 0 ? "up" : "down" })).ok;
-    },
-    async setCover(id, cover) {
-      return (await commands.setCover.run({ id, cover })).ok;
-    },
-    async configure(patch) {
-      return (await commands.configure.run(patch)).ok;
-    },
   };
 }

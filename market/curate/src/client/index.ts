@@ -1,4 +1,4 @@
-import { type ActionOutcome, cell, type Source } from "@pol/app-kit";
+import { type ActionOutcome, cell, type Source, unwrapOutcome } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import { qrFigure } from "@pol/contract/view";
 import type { NameService } from "@pol/names";
@@ -125,8 +125,7 @@ const device: CurateDevice = {
 };
 
 async function runOrThrow(pending: Promise<ActionOutcome<unknown>>): Promise<boolean> {
-  const out = await pending;
-  if (!out.ok) throw new Error(out.error.messageKey);
+  await unwrapOutcome(pending);
   return true;
 }
 
