@@ -123,7 +123,6 @@ test("post interface plugin registers into main when model arrives and unregiste
       events: cell({ loaded: true, rows: new Map() }),
     },
     commands: postCommands(ops),
-    ...ops,
   };
 
   const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.post", model) }, "post"));

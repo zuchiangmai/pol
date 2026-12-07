@@ -805,7 +805,43 @@ export function liveOf(ctx: Ctx): LiveModel {
     }
   };
 
-  const coreOps: Omit<LiveModel, "sources" | "commands"> = {
+  const prepare = async (id: string): Promise<void> => {
+    const svc = liveSvc();
+    if (!svc) return;
+    const snap = ctx.city.source.getSnapshot();
+    if (!snap.resident || !snap.me || snap.closed !== undefined) return;
+    const e = await eventAt(id);
+    if (!e?.live || e.state === "cancelled") return;
+    await passes.ensure(svc, snap.did, snap.me, e.id).catch(() => undefined);
+  };
+
+  const poll = async (id: string): Promise<void> => {
+    const e = await eventAt(id);
+    if (!e) return;
+    const open = openOf(e);
+    const step = nextAsk(
+      heardOf(e),
+      { count: open.length, miss: missingOf(viewOf(e), thoughtsOfEvent(e)).join(",") },
+      askingOf(id).asked,
+      ctx.clock.now(),
+    );
+    const now = ctx.clock.now();
+    if (viewsOf(e).some((v) => v.by !== me() && Math.abs(now - v.at) < GAP_MS)) return;
+    const due = moderates(e, me()) && stepOf(viewOf(e), outOf(thoughtsOfEvent(e)), now, e.end, finished(e, now)) !== "";
+    if (step || due) await ask(id, step === "post" || due);
+  };
+
+  const commands = liveCommands({
+    refused: REFUSED,
+    async readLive() {
+      await localReady(slice);
+      return live.getSnapshot();
+    },
+    async exportPack(eventId) {
+      const e = await eventAt(eventId);
+      if (!e) return undefined;
+      return buildLivePack(e, thoughtsOfEvent(e), viewOf(e), ctx.clock.now());
+    },
     async say(id, text, options) {
       const tx = text.trim().slice(0, SAY_MAX);
       if (tx === "") return;
@@ -854,15 +890,6 @@ export function liveOf(ctx: Ctx): LiveModel {
       if (on) await Leans.put(ctx.store, { key: thought, to, body: {} });
       else await Leans.remove(ctx.store, { key: thought, to });
       await localReady(slice);
-    },
-    async prepare(id) {
-      const svc = liveSvc();
-      if (!svc) return;
-      const snap = ctx.city.source.getSnapshot();
-      if (!snap.resident || !snap.me || snap.closed !== undefined) return;
-      const e = await eventAt(id);
-      if (!e?.live || e.state === "cancelled") return;
-      await passes.ensure(svc, snap.did, snap.me, e.id).catch(() => undefined);
     },
     async hide(id, thought) {
       const e = await eventAt(id);
@@ -947,48 +974,12 @@ export function liveOf(ctx: Ctx): LiveModel {
       return cleanAbout(got.text);
     },
     ask,
-    async poll(id) {
-      const e = await eventAt(id);
-      if (!e) return;
-      const open = openOf(e);
-      const step = nextAsk(
-        heardOf(e),
-        { count: open.length, miss: missingOf(viewOf(e), thoughtsOfEvent(e)).join(",") },
-        askingOf(id).asked,
-        ctx.clock.now(),
-      );
-      const now = ctx.clock.now();
-      if (viewsOf(e).some((v) => v.by !== me() && Math.abs(now - v.at) < GAP_MS)) return;
-      const due = moderates(e, me()) && stepOf(viewOf(e), outOf(thoughtsOfEvent(e)), now, e.end, finished(e, now)) !== "";
-      if (step || due) await ask(id, step === "post" || due);
-    },
-  };
-
-  const commands = liveCommands({
-    refused: REFUSED,
-    async readLive() {
-      await localReady(slice);
-      return live.getSnapshot();
-    },
-    async exportPack(eventId) {
-      const e = await eventAt(eventId);
-      if (!e) return undefined;
-      return buildLivePack(e, thoughtsOfEvent(e), viewOf(e), ctx.clock.now());
-    },
-    say: coreOps.say,
-    like: coreOps.like,
-    hide: coreOps.hide,
-    restore: coreOps.restore,
-    mark: coreOps.mark,
-    unmark: coreOps.unmark,
-    seal: coreOps.seal,
-    draftAbout: coreOps.draftAbout,
-    ask: coreOps.ask,
   });
 
   return {
     sources: { live },
     commands,
-    ...coreOps,
+    prepare,
+    poll,
   };
 }

@@ -3,6 +3,7 @@ import type { ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import * as postApp from "../src/index.ts";
 import type { PostModel } from "../src/model.ts";
+import { drivePost } from "./cmd-driver.ts";
 
 const NOW = Date.UTC(2026, 10, 28, 4, 0, 0);
 const ADA = "did:zu:ada";
@@ -80,7 +81,7 @@ test("refreshReplies fetches platforms in parallel, preserves cached replies on 
     },
   });
 
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
 
@@ -143,7 +144,7 @@ test("offline reply cache preserves replies and sent status while offline", asyn
     },
   });
 
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
   await model.refreshReplies();
@@ -191,7 +192,7 @@ test("a reply opened on this device stops counting as waiting, and stays opened 
       },
     },
   });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
   await model.refreshReplies();

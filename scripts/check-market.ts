@@ -197,21 +197,27 @@ export async function checkAllMarket(only: readonly string[] = []): Promise<numb
         }
         if (app.name === "archive") {
           const arc = model as Model & {
-            newChannel(title: string): Promise<string>;
-            addItem(
-              chanId: string,
-              item: {
-                readonly kind: "image";
-                readonly picture: { readonly bytes: Uint8Array; readonly type: string; readonly w: number; readonly h: number };
-              },
-            ): Promise<string>;
+            readonly commands: {
+              readonly newChannel: {
+                run(args: { readonly title: string }): Promise<{ readonly ok: boolean; readonly data?: { readonly id: string } }>;
+              };
+              readonly addItem: {
+                run(args: {
+                  readonly channel: string;
+                  readonly kind: "image";
+                  readonly picture: { readonly bytes: Uint8Array; readonly type: string; readonly w: number; readonly h: number };
+                }): Promise<{ readonly ok: boolean }>;
+              };
+            };
           };
-          const chanId = await arc.newChannel("Gate");
-          await arc.addItem(chanId, {
+          const created = await arc.commands.newChannel.run({ title: "Gate" });
+          if (!created.ok || !created.data?.id) throw new Error("archive failed to create a channel while offline");
+          const added = await arc.commands.addItem.run({
+            channel: created.data.id,
             kind: "image",
             picture: { bytes: new Uint8Array([137, 80, 78, 71]), type: "image/png", w: 2, h: 2 },
           });
-          if (device.records("arc/file").length !== 1) {
+          if (!added.ok || device.records("arc/file").length !== 1) {
             throw new Error("archive failed to write an image arc/file across compartment boundary while offline");
           }
         }

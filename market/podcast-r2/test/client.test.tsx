@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { cell, derive } from "@pol/app-kit";
+import { cell, derive, unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
@@ -101,15 +101,17 @@ test("pushes the episode, chapters, captions, encrypted stems and feed to R2 hea
   });
   dev.ctx.provide("domain.podcast", { studio: derive([podSnapCell], (s) => s) });
 
-  await model.saveConfig({
-    endpoint: "https://acct.r2.cloudflarestorage.com",
-    region: "auto",
-    bucket: "pod-bucket",
-    accessKeyId: "AKIA123",
-    secretAccessKey: "SECRET456",
-    publicBaseUrl: "https://pod.zuchiangmai.org",
-    encryptVault: true,
-  });
+  await unwrapOutcome(
+    model.commands.configure.run({
+      endpoint: "https://acct.r2.cloudflarestorage.com",
+      region: "auto",
+      bucket: "pod-bucket",
+      accessKeyId: "AKIA123",
+      secretAccessKey: "SECRET456",
+      publicBaseUrl: "https://pod.zuchiangmai.org",
+      encryptVault: true,
+    }),
+  );
 
   const uploaded = new Map<string, Uint8Array>();
   const fakeFetch: R2Transport = async (input, init) => {
@@ -176,16 +178,6 @@ test("registers main and podcast.host slots with defineStore, renders city.bar a
         objectKeys: [],
       }),
     }),
-    saveConfig,
-    markSynced: async () => {},
-    rotateVaultKey: async () => KEY_HEX,
-    push: async () => ({
-      feedUrl: "https://pod.zuchiangmai.org/feed.xml",
-      audioUrl: "https://pod.zuchiangmai.org/episodes/ep-1.wav",
-      encryptedTracks: 0,
-      uploaded: true,
-      objectKeys: [],
-    }),
     attachTransport: () => () => {},
   };
 
@@ -201,8 +193,8 @@ test("registers main and podcast.host slots with defineStore, renders city.bar a
         sub=""
         useConfig={hookOf(r2Model.sources.config)}
         useStatus={hookOf(r2Model.sources.status)}
-        saveConfig={r2Model.saveConfig}
-        rotateVaultKey={r2Model.rotateVaultKey}
+        saveConfig={saveConfig}
+        rotateVaultKey={async () => KEY_HEX}
         pushToR2={async () => ({ feedUrl: "", encryptedTracks: 0 })}
         copy={async () => true}
         t={domain("podcast-r2")}

@@ -40,59 +40,41 @@ function modelOf(archive: Archive = archiveOf({})) {
     throw new Error("You don’t have permission.");
   };
   const archiveCell = cell(archive);
-  const core: Omit<ArchiveModel, "commands"> = {
-    sources: { archive: archiveCell, pref: cell({}) },
+  const commands = archiveCommands({
+    readArchive: async () => archiveCell.getSnapshot(),
     setPref: async () => {},
     newChannel: async () => data.TOPIC,
     async addItem(chan, item, priv = false) {
       added.push({ chan, item, priv });
       return "9".repeat(64);
     },
+    addDeck: async () => "9".repeat(64),
     connect: async () => {},
-    edit: async () => {},
-    setStatus: async () => {},
-    dropChannel: async () => {},
     autoCollect: async () => {},
     reorder: async () => {},
+    edit: async () => {},
+    dropChannel: async () => {},
     comment: async () => {},
     mark: no,
+    saveFlips: async () => {},
+    saveArticle: async () => {},
+    translateTake: async () => ({ done: 0, total: 0 }),
+    transcribeTake: async () => {},
+    importTranscript: async () => 0,
     fillCard: async () => {},
     async card(url) {
       cards.push(url);
       return { title: "Opening night", site: "Example" };
     },
     readFile: async () => undefined,
+    loadTapes: async () => {},
+    loadReports: async () => {},
     async design(payload) {
       designed.push(payload);
       return { items: [] };
     },
-  };
-  const commands = archiveCommands({
-    readArchive: async () => archiveCell.getSnapshot(),
-    setPref: core.setPref,
-    newChannel: core.newChannel,
-    addItem: core.addItem,
-    addDeck: async () => "9".repeat(64),
-    connect: core.connect,
-    autoCollect: core.autoCollect,
-    reorder: core.reorder,
-    edit: core.edit,
-    dropChannel: core.dropChannel,
-    comment: core.comment,
-    mark: core.mark,
-    saveFlips: async () => {},
-    saveArticle: async () => {},
-    translateTake: async () => ({ done: 0, total: 0 }),
-    transcribeTake: async () => {},
-    importTranscript: async () => 0,
-    fillCard: core.fillCard,
-    card: core.card,
-    readFile: core.readFile,
-    loadTapes: async () => {},
-    loadReports: async () => {},
-    design: core.design,
   });
-  const model: ArchiveModel = { ...core, commands };
+  const model: ArchiveModel = { sources: { archive: archiveCell, pref: cell({}) }, commands };
   return { model, added, designed, cards };
 }
 

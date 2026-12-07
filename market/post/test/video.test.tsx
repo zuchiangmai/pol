@@ -1,3 +1,4 @@
+import { drivePost } from "./cmd-driver.ts";
 // @vitest-environment happy-dom
 
 import { cell } from "@pol/app-kit";
@@ -236,7 +237,7 @@ test("offline video draft saves locally, reports offline on publish without data
       bsky: makeFakeSocial("bsky"),
     },
   });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
 

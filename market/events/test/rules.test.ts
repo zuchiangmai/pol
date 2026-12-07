@@ -319,9 +319,10 @@ describe("creating with capabilities, and closing one (D5)", () => {
     const device = start(events, { me: HOST, residents: [HOST], now: NOW });
     const api = await modelOn(device);
     const create = api.create as (fields: object, capabilities: readonly string[]) => ReturnType<EventsDriver["create"]>;
-    await expect(create({ title: "茶会", place: "天台", start: NOW + 24 * HOUR }, ["live", "poap"])).rejects.toThrow(
-      "This feature isn’t available for this event.",
-    );
+    await expect(create({ title: "茶会", place: "天台", start: NOW + 24 * HOUR }, ["live", "poap"])).rejects.toMatchObject({
+      code: "invalid",
+      field: "capabilities",
+    });
     expect(device.records("ev/event")).toEqual([]);
     expect(device.records("ev/capability")).toEqual([]);
     expect(snapOf(api).world.size).toBe(0);

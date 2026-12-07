@@ -430,30 +430,7 @@ export interface PodcastModel {
     readonly events: Source<PodcastEvents>;
   };
   readonly commands: PodcastCommands;
-  saveShow(input: ShowInput): Promise<void>;
-  saveSoundKit(kit: SoundKit): Promise<void>;
-  createDraft(): Promise<string>;
-  setFields(draftId: string, fields: DraftFields): Promise<void>;
-  edit(draftId: string, edit: Edit): Promise<void>;
-  undo(draftId: string): Promise<void>;
-  redo(draftId: string): Promise<void>;
-  addSounds(draftId: string, sounds: readonly AddedSound[], as: AddAs): Promise<void>;
-  importTapeTake(draftId: string, takeKey: string): Promise<void>;
-  /** Makes the event's episode on this device once from every recording of it the person may read; refused when there is none. */
-  createEventDraft(event: string): Promise<string>;
-  bin(draftId: string): Promise<void>;
-  unbin(draftId: string): Promise<void>;
-  deleteDraft(draftId: string): Promise<void>;
-  recordExport(draftId: string, result: Omit<ExportResult, "cid">, bytes: Uint8Array, mime: string): Promise<void>;
-  storeAsset(bytes: Uint8Array, mime: string, path: string): Promise<StoredAsset>;
   readAsset(cid: string): Promise<Uint8Array | undefined>;
-  pickArchiveCover?(cid: string, mime: string): Promise<StoredAsset>;
-  loadTapeQuotes?(itemId: string): Promise<readonly TapeQuote[]>;
-  startTranscript?(draftId: string, chunks: readonly SttChunkInput[], lang?: string): Promise<void>;
-  resumeTranscript?(draftId: string): Promise<void>;
-  cancelTranscript?(draftId: string): Promise<void>;
-  bookRoom?(input: PodcastRoomBookingInput): Promise<{ readonly holdId: string; readonly entryId: string }>;
-  cancelRoomBooking?(holdId: string): Promise<void>;
 }
 
 /**

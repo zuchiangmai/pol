@@ -74,9 +74,5 @@ export interface PodcastR2Model {
     readonly status: Source<R2PushStatus>;
   };
   readonly commands: PodcastR2Commands;
-  saveConfig(input: R2ConfigInput): Promise<R2BucketConfig>;
-  markSynced(): Promise<void>;
-  rotateVaultKey(): Promise<string>;
-  push(input?: R2PushInput): Promise<R2PushOutput>;
   attachTransport(transport: R2Transport | undefined): () => void;
 }

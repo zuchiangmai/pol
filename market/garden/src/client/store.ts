@@ -1,8 +1,19 @@
-import type { Source } from "@pol/app-kit";
+import type { Source, TapeQuote } from "@pol/app-kit";
 import type { MainProps, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import { useMemo, useState } from "react";
-import type { CoverFocal, Draft, FileRef, Garden, GardenModel, SiteFile, StudioDraft } from "../model.ts";
+import type {
+  CoverFocal,
+  Draft,
+  FileRef,
+  Garden,
+  GardenModel,
+  Named,
+  PublishResult,
+  SiteFile,
+  StudioDraft,
+  StudioGenerateInput,
+} from "../model.ts";
 
 export type StudioTab = "home" | "write" | "style";
 
@@ -146,26 +157,26 @@ type Actions = Pick<
   | "changeStudio"
   | "studioUndo"
   | "studioRedo"
-  | "generateStudioSite"
-  | "publishStudioSite"
-  | "importStudioFiles"
-  | "keepStudioMedia"
-  | "setFeatured"
-  | "loadTapeQuotes"
-  | "publish"
   | "send"
-  | "unpublish"
-  | "reshow"
-  | "showForm"
-  | "takeName"
-  | "resolve"
-  | "fillCard"
   | "imageFrom"
-  | "uploadSite"
 >;
 
 export interface GardenFace extends Actions {
   readonly restoreVersion: GardenModel["useVersion"];
+  generateStudioSite(input: StudioGenerateInput): Promise<void>;
+  publishStudioSite(): Promise<PublishResult>;
+  importStudioFiles(files: readonly SiteFile[]): Promise<void>;
+  keepStudioMedia(bytes: Uint8Array, mime: string): Promise<{ readonly path: string; readonly cid: string; readonly size: number }>;
+  setFeatured(handles: readonly string[]): Promise<void>;
+  loadTapeQuotes(itemId: string): Promise<readonly TapeQuote[]>;
+  publish(): Promise<PublishResult>;
+  unpublish(plot?: string): Promise<boolean>;
+  reshow(id: string): Promise<void>;
+  showForm(kind: "garden" | "static"): Promise<void>;
+  takeName(name: string): Promise<void>;
+  resolve(name: string): Promise<Named>;
+  fillCard(id: string, url: string, again?: boolean): Promise<void>;
+  uploadSite(files: readonly SiteFile[], plot?: string): Promise<void>;
   readonly hooks: {
     readonly draft: Source<Draft>;
     readonly studio: Source<StudioDraft>;

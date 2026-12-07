@@ -1,5 +1,6 @@
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
+import { type ActionOutcome, unwrapOutcome } from "@pol/app-kit";
 import { type App, boot, type Layer } from "@pol/boot";
 import { appSurface } from "@pol/boot/sandbox";
 import { deviceModules } from "@pol/bundle-device/modules";
@@ -138,14 +139,21 @@ function mounted(ctx: Context): HTMLElement {
 }
 
 interface Events {
-  create(fields: { readonly title: string; readonly start: number; readonly end: number; readonly place: string }): Promise<{ id: string }>;
-  setCapability(input: {
-    readonly key: { readonly city: string; readonly event: string };
-    readonly capability: string;
-    readonly enabled: boolean;
-  }): Promise<unknown>;
+  readonly commands: {
+    readonly create: {
+      run(args: {
+        readonly title: string;
+        readonly start: number;
+        readonly end: number;
+        readonly place: string;
+      }): Promise<ActionOutcome<{ readonly id: string }>>;
+    };
+    readonly setCapability: {
+      run(args: { readonly event: string; readonly capability: string; readonly enabled: boolean }): Promise<ActionOutcome<unknown>>;
+    };
+  };
 }
-const isEvents = (x: unknown): x is Events => typeof x === "object" && x !== null && "create" in x && "setCapability" in x;
+const isEvents = (x: unknown): x is Events => typeof x === "object" && x !== null && "commands" in x;
 
 const ROWS_OF: Readonly<Partial<Record<EventMatrixApp, string>>> = {
   archive: " arc-",
@@ -237,8 +245,10 @@ export async function verifyEventsMatrixSlice(slice: readonly EventMatrixApp[]):
     ["day", now - HOUR, now + HOUR],
     ["after", now - 4 * HOUR, now - 2 * HOUR],
   ] as const) {
-    const { id } = await model.create({ title: `读书会 ${phase}`, start: startMs, end: endMs, place: "天台" });
-    for (const capability of CAPABILITIES) await model.setCapability({ key: { city: CITY, event: id }, capability, enabled: true });
+    const { id } = await unwrapOutcome(model.commands.create.run({ title: `读书会 ${phase}`, start: startMs, end: endMs, place: "天台" }));
+    for (const capability of CAPABILITIES) {
+      await unwrapOutcome(model.commands.setCapability.run({ event: id, capability, enabled: true }));
+    }
     ids[phase] = id;
   }
   const paths = [

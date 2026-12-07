@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import { sentenceBatches } from "../src/archive.ts";
 import * as archive from "../src/index.ts";
 import type { ArchiveModel, ArchivePref } from "../src/model.ts";
+import { driveArchive } from "./cmd-driver.ts";
 
 const ENDS = /[.!?。！？…;；][\s"'”’」』）)]*$/;
 const pieceArb = fc.constantFrom(
@@ -58,19 +59,21 @@ describe("how the person looks at the archive, kept on this device", () => {
     await fc.assert(
       fc.asyncProperty(fc.array(choiceArb, { minLength: 1, maxLength: 6 }), async (choices) => {
         const device = start(archive, { me: "did:zu:ada", residents: ["did:zu:ada"], now: Date.UTC(2026, 10, 18, 12, 0) });
-        const model = device.model<ArchiveModel>("archive");
+        const model = driveArchive(device.model<ArchiveModel>("archive"));
         await device.settle();
         const kept: { space?: "me" | "city"; tidy?: boolean; tr?: string } = {};
         for (const { key, value } of choices) {
-          await model.setPref(key, value);
-          if (key === "space") {
-            if (value === "me" || value === "city") kept.space = value;
-            else delete kept.space;
-          } else if (key === "tidy") {
-            if (typeof value === "boolean") kept.tidy = value;
-            else delete kept.tidy;
-          } else if (typeof value === "string" && value.length <= 35) kept.tr = value;
-          else delete kept.tr;
+          const valid =
+            (key === "space" && (value === "me" || value === "city")) ||
+            (key === "tidy" && typeof value === "boolean") ||
+            (key === "tr" && typeof value === "string" && value.length <= 35);
+          const res = await model.commands.setPref.run({ [key]: value } as Parameters<typeof model.commands.setPref.run>[0]);
+          expect(res.ok).toBe(valid);
+          if (valid) {
+            if (key === "space") kept.space = value as "me" | "city";
+            else if (key === "tidy") kept.tidy = value as boolean;
+            else kept.tr = value as string;
+          }
           const want: ArchivePref = { ...kept };
           expect(model.sources.pref.getSnapshot()).toEqual(want);
         }

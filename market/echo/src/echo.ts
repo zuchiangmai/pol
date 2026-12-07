@@ -18,7 +18,7 @@ import {
   localReady as unitReady,
 } from "@pol/app-kit";
 import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
-import { echoCommands } from "./commands.ts";
+import { type EchoCommandOps, echoCommands } from "./commands.ts";
 import {
   categoryBandOf,
   cityRipplesOf,
@@ -1131,7 +1131,16 @@ export function echoOf(ctx: Ctx): EchoModel {
     await Mentions.put(ctx.store, { key, to: polis, body });
   };
 
-  const coreOps: Omit<EchoModel, "sources" | "commands"> = {
+  const pollJob = async (targetId: string): Promise<void> => {
+    const svcEcho = ctx["svc.echo"];
+    if (!svcEcho) return;
+    try {
+      const res = await svcEcho.call("job", { event: targetId });
+      upsertJob(parseJobView(res.job));
+    } catch {}
+  };
+
+  const coreOps: Omit<EchoCommandOps, "refused" | "readEcho" | "readPref"> = {
     async setPref(key, value) {
       await localReady;
       const next = { ...pref.getSnapshot(), [key]: value };
@@ -1577,15 +1586,6 @@ export function echoOf(ctx: Ctx): EchoModel {
       upsertJob(parseJobView(res.job));
     },
 
-    async pollJob(targetId) {
-      const svcEcho = ctx["svc.echo"];
-      if (!svcEcho) return;
-      try {
-        const res = await svcEcho.call("job", { event: targetId });
-        upsertJob(parseJobView(res.job));
-      } catch {}
-    },
-
     async refreshService() {
       const svcEcho = ctx["svc.echo"];
       if (!svcEcho) return;
@@ -1641,6 +1641,6 @@ export function echoOf(ctx: Ctx): EchoModel {
   return {
     sources: { echo, pref, recap },
     commands,
-    ...coreOps,
+    pollJob,
   };
 }

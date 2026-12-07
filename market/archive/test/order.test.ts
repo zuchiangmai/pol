@@ -5,6 +5,7 @@ import { wallOf } from "../src/client/lib/wall.ts";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
 import type { Archive, ArchiveModel, Chan } from "../src/model.ts";
+import { driveArchive } from "./cmd-driver.ts";
 
 const CITY = "did:zu:city";
 const HOST = "did:zu:host";
@@ -21,7 +22,7 @@ function open(me: string, roles: ("coordinator" | "curator")[] = []) {
   device.office("coordinator", [COORD]);
   device.seed(HOST, { type: "ev/event", key: "e1", to: CITY, at: now - 100_000_000, body: event });
   device.seed(COORD, { type: "ev/review", key: `${HOST}~e1`, to: CITY, at: now - 99_000_000, body: { ok: true } });
-  const model = device.model<ArchiveModel>("archive");
+  const model = driveArchive(device.model<ArchiveModel>("archive"));
   const world = (): Archive => model.sources.archive.getSnapshot();
   const read = async (): Promise<Archive> => {
     device.online(true);

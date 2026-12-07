@@ -250,15 +250,17 @@ test("cross-plugin coordination: events read spaces/conflicts and appear on the 
 
   expect(evModel.sources.events.getSnapshot().city?.spaces?.map((s) => s.name)).toEqual(["讨论室"]);
   await expect(
-    evModel.create({
-      title: "撞车沙龙",
-      place: "讨论室",
-      space: "sp-meet",
-      start: NOW + 2 * H,
-      end: NOW + 3 * H,
-      tz: "UTC",
-      scope: "public",
-    }),
+    unwrapOutcome(
+      evModel.commands.create.run({
+        title: "撞车沙龙",
+        place: "讨论室",
+        space: "sp-meet",
+        start: NOW + 2 * H,
+        end: NOW + 3 * H,
+        tz: "UTC",
+        scope: "public",
+      }),
+    ),
   ).rejects.toThrow("This time is already taken (08:20–09:20).");
 });
 
@@ -698,20 +700,20 @@ test("cross-plugin podcast booking appears in spaces review queue, delegated ste
   await podDev.settle();
 
   expect(podModel.sources.studio.getSnapshot().room?.spaces.map((s) => s.id)).toEqual([studioId]);
-  if (!podModel.bookRoom) throw new Error("expected podcast bookRoom");
-
-  const booked = await podModel.bookRoom({
-    spaceId: studioId,
-    start: NOW + 2 * H,
-    end: NOW + 4 * H,
-    title: "独立书店口述史录制",
-    answers: {
-      topic: "清迈旧城独立书店生态",
-      background: "驻地作者林默与店主访谈",
-      outline: "https://example.org/bookstore-ep",
-      equipment: "需要双机位与四支话筒",
-    },
-  });
+  const booked = await unwrapOutcome(
+    podModel.commands.bookRoom.run({
+      spaceId: studioId,
+      start: NOW + 2 * H,
+      end: NOW + 4 * H,
+      title: "独立书店口述史录制",
+      answers: {
+        topic: "清迈旧城独立书店生态",
+        background: "驻地作者林默与店主访谈",
+        outline: "https://example.org/bookstore-ep",
+        equipment: "需要双机位与四支话筒",
+      },
+    }),
+  );
   await podDev.settle();
   expect(podModel.sources.studio.getSnapshot().room?.mine[0]?.hold.standing).toBe("wait");
 

@@ -152,7 +152,7 @@ interface EchoSaveWatchOutput {
   readonly title: string;
 }
 
-interface EchoCommandOps {
+export interface EchoCommandOps {
   readonly refused: EchoRefusalCatalog;
   readEcho(): Promise<Echo>;
   readPref(): Promise<EchoPref>;

@@ -12,7 +12,7 @@ import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import type { EchoFace } from "../src/client/page.tsx";
-import { echoCommands } from "../src/commands.ts";
+import { type EchoCommandOps, echoCommands } from "../src/commands.ts";
 import { REFUSED } from "../src/echo.ts";
 import type { Echo, EchoModel } from "../src/model.ts";
 import { CREATOR_WATCH, makeEchoState } from "./fixtures.ts";
@@ -36,7 +36,7 @@ function modelOf(state: Echo = makeEchoState()) {
   };
   const echoCell = cell(state);
   const prefCell = cell({ period: "30d" as const, sort: "start" as const, intro: false });
-  const coreOps: Omit<EchoModel, "sources" | "commands"> = {
+  const coreOps: Omit<EchoCommandOps, "refused" | "readEcho" | "readPref"> = {
     setPref: async (...args) => void asked.push(["setPref", ...args]),
     saveSeed: async (...args) => void asked.push(["saveSeed", ...args]),
     saveWatch: async (...args) => {
@@ -57,7 +57,6 @@ function modelOf(state: Echo = makeEchoState()) {
     listen: denyCoord,
     listenWatch: denyCoord,
     stop: denyCoord,
-    pollJob: async () => {},
     refreshService: async () => {},
     setProviderKey: denyCoord,
     saveCaps: denyCoord,
@@ -74,7 +73,7 @@ function modelOf(state: Echo = makeEchoState()) {
       readPref: async () => prefCell.getSnapshot(),
       ...coreOps,
     }),
-    ...coreOps,
+    pollJob: async () => {},
   };
   return { model, asked };
 }

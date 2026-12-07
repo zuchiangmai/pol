@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defaultEventFeedbackDef, defaultHostApplyDef, foldForms, formRecordsOf } from "@pol/app-kit";
+import { type ActionOutcome, defaultEventFeedbackDef, defaultHostApplyDef, foldForms, formRecordsOf, unwrapOutcome } from "@pol/app-kit";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { appId, codeCid, type Listing, manifestOf, type RecordClient, readCity } from "@pol/device";
@@ -183,10 +183,14 @@ test("signed-out visitor, signed-in visitor, pending waiting member, and officia
   });
 
   type SubmitModel = {
-    submitForm?: (opts: {
-      def: ReturnType<typeof defaultHostApplyDef> | ReturnType<typeof defaultEventFeedbackDef>;
-      answers: Record<string, unknown>;
-    }) => Promise<{ id: string; key: string }>;
+    readonly commands: {
+      readonly submitForm: {
+        run(opts: {
+          def: ReturnType<typeof defaultHostApplyDef> | ReturnType<typeof defaultEventFeedbackDef>;
+          answers: Record<string, unknown>;
+        }): Promise<ActionOutcome<{ id: string; key: string }>>;
+      };
+    };
   };
 
   const guestDevice = await startActorDevice();
@@ -196,36 +200,42 @@ test("signed-out visitor, signed-in visitor, pending waiting member, and officia
     return undefined;
   });
   const guestModel = guestDevice.ctx.get("model.events") as SubmitModel;
-  expect(typeof guestModel.submitForm).toBe("function");
+  expect(typeof guestModel.commands.submitForm.run).toBe("function");
   await expect(
-    guestModel.submitForm?.({
-      def: defaultHostApplyDef(city),
-      answers: {
-        name: "Anon",
-        contact: { channel: "Telegram", value: "@anon" },
-        background: "Organized salons",
-        topic: "Open Studio",
-      },
-    }),
-  ).rejects.toMatchObject({ word: "auth" });
+    unwrapOutcome(
+      guestModel.commands.submitForm.run({
+        def: defaultHostApplyDef(city),
+        answers: {
+          name: "Anon",
+          contact: { channel: "Telegram", value: "@anon" },
+          background: "Organized salons",
+          topic: "Open Studio",
+        },
+      }),
+    ),
+  ).rejects.toMatchObject({ code: "forbidden" });
   expect(askedIdentity).toBe(1);
 
   const signedInVisitor = await createPerson();
   guestDevice.ctx.get("keys")?.load(signedInVisitor);
   expect((await readCity(guestDevice.ctx.get("store") as RecordClient, city)).state.residents.has(signedInVisitor.did)).toBe(false);
-  await guestModel.submitForm?.({
-    def: defaultHostApplyDef(city),
-    answers: {
-      name: "External Visitor",
-      contact: { channel: "WhatsApp", value: "+66810000001" },
-      background: "Organized music circles",
-      topic: "Acoustic Lab",
-    },
-  });
-  await guestModel.submitForm?.({
-    def: defaultEventFeedbackDef(eventId, "Sound Walk"),
-    answers: { overall: 5, communication: 5, support: 4, highlights: "Great acoustics" },
-  });
+  await unwrapOutcome(
+    guestModel.commands.submitForm.run({
+      def: defaultHostApplyDef(city),
+      answers: {
+        name: "External Visitor",
+        contact: { channel: "WhatsApp", value: "+66810000001" },
+        background: "Organized music circles",
+        topic: "Acoustic Lab",
+      },
+    }),
+  );
+  await unwrapOutcome(
+    guestModel.commands.submitForm.run({
+      def: defaultEventFeedbackDef(eventId, "Sound Walk"),
+      answers: { overall: 5, communication: 5, support: 4, highlights: "Great acoustics" },
+    }),
+  );
 
   const waitingMember = await createPerson();
   const waitingDevice = await startActorDevice(waitingMember);
@@ -261,19 +271,23 @@ test("signed-out visitor, signed-in visitor, pending waiting member, and officia
   );
   expect((await readCity(waitingDevice.ctx.get("store") as RecordClient, city)).state.residents.has(waitingMember.did)).toBe(false);
   const waitingModel = waitingDevice.ctx.get("model.events") as SubmitModel;
-  await waitingModel.submitForm?.({
-    def: defaultHostApplyDef(city),
-    answers: {
-      name: "Waiting Applicant",
-      contact: { channel: "Email", value: "wait@example.org" },
-      background: "Pop-up co-working host",
-      topic: "Builder Salon",
-    },
-  });
-  await waitingModel.submitForm?.({
-    def: defaultEventFeedbackDef(eventId, "Sound Walk"),
-    answers: { overall: 4, communication: 4, support: 5, highlights: "Warm space" },
-  });
+  await unwrapOutcome(
+    waitingModel.commands.submitForm.run({
+      def: defaultHostApplyDef(city),
+      answers: {
+        name: "Waiting Applicant",
+        contact: { channel: "Email", value: "wait@example.org" },
+        background: "Pop-up co-working host",
+        topic: "Builder Salon",
+      },
+    }),
+  );
+  await unwrapOutcome(
+    waitingModel.commands.submitForm.run({
+      def: defaultEventFeedbackDef(eventId, "Sound Walk"),
+      answers: { overall: 4, communication: 4, support: 5, highlights: "Warm space" },
+    }),
+  );
 
   const officialResident = await createPerson();
   const residentDevice = await startActorDevice(officialResident);
@@ -332,19 +346,23 @@ test("signed-out visitor, signed-in visitor, pending waiting member, and officia
     { timeout: 5000 },
   );
   const residentModel = residentDevice.ctx.get("model.events") as SubmitModel;
-  await residentModel.submitForm?.({
-    def: defaultHostApplyDef(city),
-    answers: {
-      name: "Full Resident",
-      contact: { channel: "Telegram", value: "@resident" },
-      background: "Resident workshop facilitator",
-      topic: "Zuzalu Demo Night",
-    },
-  });
-  await residentModel.submitForm?.({
-    def: defaultEventFeedbackDef(eventId, "Sound Walk"),
-    answers: { overall: 5, communication: 5, support: 5, highlights: "Smooth delivery" },
-  });
+  await unwrapOutcome(
+    residentModel.commands.submitForm.run({
+      def: defaultHostApplyDef(city),
+      answers: {
+        name: "Full Resident",
+        contact: { channel: "Telegram", value: "@resident" },
+        background: "Resident workshop facilitator",
+        topic: "Zuzalu Demo Night",
+      },
+    }),
+  );
+  await unwrapOutcome(
+    residentModel.commands.submitForm.run({
+      def: defaultEventFeedbackDef(eventId, "Sound Walk"),
+      answers: { overall: 5, communication: 5, support: 5, highlights: "Smooth delivery" },
+    }),
+  );
 
   await vi.waitFor(
     async () => {

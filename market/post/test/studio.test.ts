@@ -7,6 +7,7 @@ import * as postApp from "../src/index.ts";
 import { postMaterialsUnit } from "../src/materials.ts";
 import type { PostModel } from "../src/model.ts";
 import { Notes, postNotesUnit } from "../src/units.ts";
+import { drivePost } from "./cmd-driver.ts";
 
 const NOW = Date.UTC(2026, 10, 25, 4, 0, 0);
 const CITY = "did:zu:city";
@@ -95,7 +96,7 @@ test("offline local-first: drafts, media, slot edits, graceful offline publish p
       },
     },
   });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
 
@@ -207,7 +208,7 @@ test("cross-posts to Bluesky, Farcaster, X, Instagram, and Facebook, schedules s
     },
   });
 
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
 
@@ -364,7 +365,7 @@ test("postMaterialsUnit passes checkUnit and bridges Archive channels, event tag
   const unrelated = all.filter((r) => r.header.type === "notice/post");
   checkUnit(matUnit, relevant, unrelated);
 
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   let snap = model.sources.studio.getSnapshot();
   expect(snap.channels?.map((c) => c.title)).toContain("清迈共居开幕圆桌");
   expect(snap.archiveMaterials?.length).toBe(2);
@@ -444,7 +445,7 @@ test("stages local image bytes to host before X publish and schedule, attaches B
     },
   });
 
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
 
@@ -559,7 +560,7 @@ test("sends deterministic idempotency keys on publishDraft and sendReply so retr
     },
   });
 
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
 
@@ -619,7 +620,7 @@ test("polishSegment and splitTextToSegments send language-preserving English pro
     },
   });
 
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
 
   await expect(model.polishSegment("Draft social post in English.", "polish")).resolves.toBe("Polished English segment.");
@@ -670,7 +671,7 @@ function slowHost(answerOnAsk: number) {
 test("a publish the host answers later than the device waits is asked for again under the same id and reported as sent once", async () => {
   const host = slowHost(3);
   const device = start(postApp, { me: ADA, now: NOW, services: { x: host.x } });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
 
@@ -688,7 +689,7 @@ test("a publish the host answers later than the device waits is asked for again 
 test("a publish that never answers stops asking, keeps the draft, and does not say the post was not sent", async () => {
   const host = slowHost(Number.POSITIVE_INFINITY);
   const device = start(postApp, { me: ADA, now: NOW, services: { x: host.x } });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
 
@@ -706,7 +707,7 @@ test("a publish that never answers stops asking, keeps the draft, and does not s
 test("a reply the host answers later than the device waits is asked for again under the same id", async () => {
   const host = slowHost(2);
   const device = start(postApp, { me: ADA, now: NOW, services: { x: host.x } });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
   await model.refreshReplies();

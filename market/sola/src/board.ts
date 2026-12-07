@@ -1,6 +1,7 @@
 import { type AppContext, derive, type Item, localReady, type PAGE_SERVICES, type Source } from "@pol/app-kit";
+import type { SolaCommandOps } from "./commands.ts";
 import type { OPTIONAL } from "./layer.ts";
-import { NOT_IN_OFFICE, type SolaBoard, type SolaBoardRead, type SolaModel } from "./model.ts";
+import { NOT_IN_OFFICE, type SolaBoard, type SolaBoardRead } from "./model.ts";
 import { Binds, Picks } from "./records.ts";
 import { type SolaBoardSlice, solaBoardUnit } from "./units.ts";
 
@@ -33,7 +34,7 @@ function boardFrom(data: SolaBoardSlice, city: City, now: number): SolaBoardRead
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-type BoardPart = Pick<SolaModel, "save" | "choose"> & {
+type BoardPart = Pick<SolaCommandOps, "save" | "choose"> & {
   readonly board: Source<SolaBoard>;
   load(): Promise<void>;
   readBoard(): Promise<SolaBoard>;

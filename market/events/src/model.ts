@@ -538,9 +538,6 @@ export interface EventsModel {
   readonly sources: { readonly events: Source<EventsSnap>; readonly forms?: Source<EventsFormsSnap> };
   readonly tile: Source<Tile>;
   readonly commands: EventsCommands;
-  create(fields: EvFields, capabilities?: readonly CapabilityId[]): Promise<Created>;
-  setCapability(input: SetCapabilityInput): Promise<ActionOutcome>;
-  submitForm?(options: SubmitEventFormOptions): Promise<{ readonly id: string; readonly key: string }>;
 }
 
 export const CREW_MAX = 8;

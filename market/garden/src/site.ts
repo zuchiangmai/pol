@@ -1766,8 +1766,6 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     await load();
   };
 
-  const keepRaw = async (bytes: Uint8Array, type: string): Promise<string> => remember(await files.keep(bytes, type)).hash;
-
   const fillCard = async (id: string, url: string, again = false): Promise<void> => {
     const link = ctx["svc.link"];
     if (looking.has(id) || !canLook() || !link) return;
@@ -2032,33 +2030,14 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     },
     studioUndo,
     studioRedo,
-    generateStudioSite,
-    publishStudioSite,
-    importStudioFiles,
-    keepStudioMedia,
-    setFeatured,
-    loadTapeQuotes,
 
     load,
-    publish,
     async send() {
       await load();
       return true;
     },
-    unpublish,
-    reshow,
-    showForm,
-    takeName,
-    resolve,
-
-    keep: keepRaw,
-    fillCard,
     async imageFrom() {
       throw kitNotYet(NO_LINK_PICTURES);
     },
-    uploadSite,
-    seatSite,
-    seatCard,
-    open,
   };
 }

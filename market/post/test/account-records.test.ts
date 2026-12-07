@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { AccountTable, accountKey } from "../src/accounts.ts";
 import * as postApp from "../src/index.ts";
 import type { PostModel } from "../src/model.ts";
+import { drivePost } from "./cmd-driver.ts";
 
 const NOW = Date.UTC(2026, 10, 27, 4, 0, 0);
 const CITY = "did:zu:city";
@@ -51,7 +52,7 @@ function fakeX(held: readonly Held[]) {
 
 function open(x: ReturnType<typeof fakeX>) {
   const device = start(postApp, { me: ADA, city: CITY, now: NOW, services: { x: x.service } });
-  const model = device.model<PostModel>("post");
+  const model = drivePost(device.model<PostModel>("post"));
   const xOf = () => model.sources.studio.getSnapshot().platforms.find((p) => p.platform === "x");
   return { device, model, xOf };
 }

@@ -97,7 +97,6 @@ function modelOf(events: PostEvents) {
   const model: PostModel = {
     sources: { studio: studioCell, tile: cell({ waiting: 0, label: "", unread: false }), events: eventsCell },
     commands: postCommands(ops),
-    ...ops,
   };
   return { model, eventsCell };
 }

@@ -336,8 +336,8 @@ export function apply(ctx: Context): void {
       const { bytes, mime, name } = await readFileBytes(file);
       return unwrapOutcome(cmds.storeAsset({ bytes, mime, path: `covers/${name}` }));
     },
-    ...(model.pickArchiveCover ? { pickArchiveCover: (cid, mime) => unwrapOutcome(cmds.pickArchiveCover({ cid, mime })) } : {}),
-    ...(model.loadTapeQuotes ? { loadTapeQuotes: async (itemId) => (await unwrapOutcome(cmds.loadTapeQuotes({ itemId }))).quotes } : {}),
+    pickArchiveCover: (cid, mime) => unwrapOutcome(cmds.pickArchiveCover({ cid, mime })),
+    loadTapeQuotes: async (itemId) => (await unwrapOutcome(cmds.loadTapeQuotes({ itemId }))).quotes,
     saveShow: async (input) => {
       await unwrapOutcome(cmds.saveShow(input));
     },
@@ -364,7 +364,7 @@ export function apply(ctx: Context): void {
       );
     },
     transcribeEpisode: async (draft, lang) => {
-      if (!model.startTranscript) throw localError("This city doesn’t have speech transcription.");
+      if (!model.sources.studio.getSnapshot().sttAvailable) throw localError("This city doesn’t have speech transcription.");
       work.set({ kind: "transcribe", share: 0 });
       try {
         const sttRate = 16_000;
@@ -406,14 +406,10 @@ export function apply(ctx: Context): void {
     cancelTranscript: async (draftId) => {
       await unwrapOutcome(cmds.cancelTranscript({ id: draftId }));
     },
-    ...(model.bookRoom ? { bookRoom: (input) => unwrapOutcome(cmds.bookRoom(input)) } : {}),
-    ...(model.cancelRoomBooking
-      ? {
-          cancelRoomBooking: async (holdId) => {
-            await unwrapOutcome(cmds.cancelRoomBooking({ holdId }));
-          },
-        }
-      : {}),
+    bookRoom: (input) => unwrapOutcome(cmds.bookRoom(input)),
+    cancelRoomBooking: async (holdId) => {
+      await unwrapOutcome(cmds.cancelRoomBooking({ holdId }));
+    },
     exportTranscript: async (draft, format, fallbackSpeaker) => {
       const sample = fallbackSpeaker("1");
       const prefix = sample.endsWith("1") ? sample.slice(0, -1) : `${sample} `;

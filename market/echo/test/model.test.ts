@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
 import { REFUSED } from "../src/echo.ts";
@@ -90,11 +91,18 @@ test("resident adds link offline (pending triage), and non-coordinator event hos
   expect(rep0?.city.garden.essays[0]?.handle).toBe("ada");
   expect(rep0?.confirmed.map((m) => m.key)).toEqual(["bsky:ada.bsky.social_3kposse"]);
 
-  await resModel.addLink(TALK, "https://www.xiaohongshu.com/explore/67248000000000001a2b3c4d?xhsshare=WeixinSession");
+  await unwrapOutcome(
+    resModel.commands.addLink.run({
+      target: TALK,
+      url: "https://www.xiaohongshu.com/explore/67248000000000001a2b3c4d?xhsshare=WeixinSession",
+    }),
+  );
   const afterPaste = resModel.sources.echo.getSnapshot().reports.get(TALK);
   expect(afterPaste?.pending.map((m) => m.key)).toEqual(["xhs:67248000000000001a2b3c4d"]);
-  await expect(resModel.saveSeed(TALK, { cat: "夜谈" })).rejects.toThrow(REFUSED.hostOrCoord);
-  await expect(resModel.judge(TALK, ["xhs:67248000000000001a2b3c4d"], "y")).rejects.toThrow(REFUSED.hostOrCoord);
+  await expect(unwrapOutcome(resModel.commands.saveSeed.run({ event: TALK, cat: "夜谈" }))).rejects.toThrow(REFUSED.hostOrCoord);
+  await expect(
+    unwrapOutcome(resModel.commands.judge.run({ target: TALK, keys: ["xhs:67248000000000001a2b3c4d"], verdict: "y" })),
+  ).rejects.toThrow(REFUSED.hostOrCoord);
 
   const hostDevice = start(echo, {
     me: HOST,
@@ -121,25 +129,27 @@ test("resident adds link offline (pending triage), and non-coordinator event hos
   expect(hostModel.sources.echo.getSnapshot().viewerRole).toBe("host");
   expect(hostModel.sources.echo.getSnapshot().reports.get(TALK)?.canManage).toBe(true);
 
-  await hostModel.saveSeed(TALK, { cat: "  共学 ", tags: ["身份怎么带走"], accounts: ["@4seas_host"] });
+  await unwrapOutcome(hostModel.commands.saveSeed.run({ event: TALK, cat: "  共学 ", tags: ["身份怎么带走"], accounts: ["@4seas_host"] }));
   expect(hostModel.sources.echo.getSnapshot().reports.get(TALK)?.seed).toMatchObject({
     cat: "共学",
     tags: ["身份怎么带走"],
     accounts: ["4seas_host"],
   });
 
-  await hostModel.judge(TALK, ["xhs:67248000000000001a2b3c4d"], "y", "person");
+  await unwrapOutcome(hostModel.commands.judge.run({ target: TALK, keys: ["xhs:67248000000000001a2b3c4d"], verdict: "y", role: "person" }));
   const confirmedNow = hostModel.sources.echo.getSnapshot().reports.get(TALK);
   expect(confirmedNow?.pending).toHaveLength(0);
   expect(confirmedNow?.outward.mentions).toBe(2);
 
-  await hostModel.saveNote(TALK, "本机复盘草稿");
+  await unwrapOutcome(hostModel.commands.saveNote.run({ target: TALK, text: "本机复盘草稿" }));
   expect(hostModel.sources.echo.getSnapshot().reports.get(TALK)?.note).toBe("本机复盘草稿");
 
-  await hostModel.publishNote(TALK, "夜谈复盘", "公开归档复盘正文");
+  await unwrapOutcome(hostModel.commands.publishNote.run({ target: TALK, title: "夜谈复盘", text: "公开归档复盘正文" }));
   expect(hostDevice.records("arc/item").some((r) => r.header.by === HOST && (r.body as { kind?: string }).kind === "note")).toBe(true);
 
-  await expect(hostModel.setProviderKey("bocha", "sk-secret")).rejects.toThrow(REFUSED.coordinator);
+  await expect(unwrapOutcome(hostModel.commands.setProviderKey.run({ provider: "bocha", key: "sk-secret" }))).rejects.toThrow(
+    REFUSED.coordinator,
+  );
 });
 
 test("coordinator runs multi-channel discovery, configures caps & keys via svc.echo, and unchanged snapshots keep reference", async () => {
@@ -212,26 +222,26 @@ test("coordinator runs multi-channel discovery, configures caps & keys via svc.e
   expect(model.sources.echo.getSnapshot()).toBe(snap1);
   expect(refreshSpy).not.toHaveBeenCalled();
 
-  expect(await model.suggest(TALK, [])).toEqual(["城邦夜谈 4Seas 11月"]);
+  expect((await unwrapOutcome(model.commands.suggest.run({ target: TALK, terms: [] }))).queries).toEqual(["城邦夜谈 4Seas 11月"]);
 
-  await model.setProviderKey("bocha", "bocha-city-key");
+  await unwrapOutcome(model.commands.setProviderKey.run({ provider: "bocha", key: "bocha-city-key" }));
   expect(model.sources.echo.getSnapshot().service?.providers[0]).toEqual({
     id: "bocha",
     status: "ok",
     from: "city",
   });
 
-  await model.listen(
-    TALK,
-    {
+  await unwrapOutcome(
+    model.commands.listen.run({
+      target: TALK,
       cat: "夜谈",
       tags: ["身份怎么带走"],
       accounts: [],
       links: [],
       queries: ["城邦夜谈 4Seas 11月"],
       sources: ["bsky"],
-    },
-    20,
+      maxCalls: 20,
+    }),
   );
   expect(model.sources.echo.getSnapshot().jobs.get(TALK)?.state).toBe("running");
   expect(calls.some(([c]) => c === "start")).toBe(true);
@@ -243,7 +253,9 @@ test("with a host that never answers, a pasted link is kept at once under the ke
   plant(device);
   const model = device.model<EchoModel>("echo");
 
-  await model.addLink(TALK, "https://bsky.app/profile/Ada.bsky.social/post/3kXyZ?ref_src=share");
+  await unwrapOutcome(
+    model.commands.addLink.run({ target: TALK, url: "https://bsky.app/profile/Ada.bsky.social/post/3kXyZ?ref_src=share" }),
+  );
   const pending = model.sources.echo.getSnapshot().reports.get(TALK)?.pending ?? [];
   expect(pending.map((m) => m.key)).toEqual(["bsky:ada.bsky.social_3kXyZ"]);
   expect(pending[0]?.url).toBe("https://bsky.app/profile/Ada.bsky.social/post/3kXyZ");
@@ -283,7 +295,7 @@ test("what the city's service says of a pasted link is filled in after the link 
   const model = device.model<EchoModel>("echo");
   await device.settle();
 
-  await model.addLink(TALK, "https://bsky.app/profile/Ada.bsky.social/post/3kXyZ");
+  await unwrapOutcome(model.commands.addLink.run({ target: TALK, url: "https://bsky.app/profile/Ada.bsky.social/post/3kXyZ" }));
   const before = model.sources.echo.getSnapshot().reports.get(TALK)?.pending ?? [];
   expect(before.map((m) => [m.key, m.title])).toEqual([["bsky:ada.bsky.social_3kXyZ", ""]]);
 
@@ -313,17 +325,21 @@ test("event watch folds host auto-drafted process & viewpoints with manager over
   const coordModel = coordDev.model<EchoModel>("echo");
   await coordDev.settle();
 
-  const evWatchId = await coordModel.saveWatch({
-    kind: "event",
-    title: "Sandbox × 项飙：重建附近",
-    start: START,
-    place: "新加坡 Sandbox",
-    speakers: ["项飙"],
-    terms: ["Sandbox 项飙"],
-    exclude: ["docker"],
-    queries: [],
-    sources: ["bsky", "x"],
-  });
+  const evWatchId = (
+    await unwrapOutcome(
+      coordModel.commands.saveWatch.run({
+        kind: "event",
+        title: "Sandbox × 项飙：重建附近",
+        start: START,
+        place: "新加坡 Sandbox",
+        speakers: ["项飙"],
+        terms: ["Sandbox 项飙"],
+        exclude: ["docker"],
+        queries: [],
+        sources: ["bsky", "x"],
+      }),
+    )
+  ).id;
 
   coordDev.seed(CITY, {
     type: "echo/draft",
@@ -373,17 +389,30 @@ test("event watch folds host auto-drafted process & viewpoints with manager over
   }
   expect(evView0?.confirmed).toHaveLength(1);
 
-  await coordModel.saveEventStructure(evWatchId, {
-    steps: [
-      { id: "s1", date: "11.17", title: "新加坡夜场对话与前排速记", desc: "现场速记流出" },
-      { id: "s2", date: "11.18", title: "公众号万字长文破圈", desc: "多平台转发" },
-    ],
-    viewpoints: [
-      { id: "vp1", stance: "support", title: "共担具体麻烦才能长出附近", desc: "认同共同关切" },
-      { id: "vp2", stance: "critique", title: "质疑游牧社区仍是悬浮飞地", desc: "反思脱离本地街道" },
-    ],
-  });
-  await coordModel.judge(evWatchId, ["xhs:672480000000000099887766"], "y", "person", { step: "s2", topic: "vp2", stance: "critique" });
+  await unwrapOutcome(
+    coordModel.commands.saveStructure.run({
+      target: evWatchId,
+      steps: [
+        { id: "s1", date: "11.17", title: "新加坡夜场对话与前排速记", desc: "现场速记流出" },
+        { id: "s2", date: "11.18", title: "公众号万字长文破圈", desc: "多平台转发" },
+      ],
+      viewpoints: [
+        { id: "vp1", stance: "support", title: "共担具体麻烦才能长出附近", desc: "认同共同关切" },
+        { id: "vp2", stance: "critique", title: "质疑游牧社区仍是悬浮飞地", desc: "反思脱离本地街道" },
+      ],
+    }),
+  );
+  await unwrapOutcome(
+    coordModel.commands.judge.run({
+      target: evWatchId,
+      keys: ["xhs:672480000000000099887766"],
+      verdict: "y",
+      role: "person",
+      step: "s2",
+      topic: "vp2",
+      stance: "critique",
+    }),
+  );
 
   const evView1 = coordModel.sources.echo.getSnapshot().watchReports.get(evWatchId);
   if (evView1?.kind === "event") {
@@ -392,7 +421,12 @@ test("event watch folds host auto-drafted process & viewpoints with manager over
   }
   expect(evView1?.confirmed[0]).toMatchObject({ step: "s2", topic: "vp2", stance: "critique" });
 
-  await coordModel.addLink(evWatchId, "58 推荐阅读小红书笔记 https://www.xiaohongshu.com/explore/672480000000000011223344 复制本条信息");
+  await unwrapOutcome(
+    coordModel.commands.addLink.run({
+      target: evWatchId,
+      url: "58 推荐阅读小红书笔记 https://www.xiaohongshu.com/explore/672480000000000011223344 复制本条信息",
+    }),
+  );
   expect(coordModel.sources.echo.getSnapshot().watchReports.get(evWatchId)?.confirmed).toHaveLength(2);
 
   const creatorDev = start(echo, {
@@ -408,37 +442,53 @@ test("event watch folds host auto-drafted process & viewpoints with manager over
   await creatorDev.settle();
 
   await expect(
-    creatorModel.saveWatch({
-      kind: "creator",
-      title: "Someone Else",
-      did: OTHER_RES,
-      handles: [{ pf: "x", handle: "bob_dev" }],
-      domains: [],
-      terms: ["Bob"],
-      exclude: [],
-      queries: [],
-      sources: ["x"],
-    }),
+    unwrapOutcome(
+      creatorModel.commands.saveWatch.run({
+        kind: "creator",
+        title: "Someone Else",
+        did: OTHER_RES,
+        handles: [{ pf: "x", handle: "bob_dev" }],
+        domains: [],
+        terms: ["Bob"],
+        exclude: [],
+        queries: [],
+        sources: ["x"],
+      }),
+    ),
   ).rejects.toThrow(REFUSED.creatorOrCoord);
 
-  const crWatchId = await creatorModel.saveWatch({
-    kind: "creator",
-    title: "Nora Lin",
-    roleLabel: "驻留独立创作者",
-    did: CREATOR,
-    handles: [{ pf: "x", handle: "noralin_dev" }],
-    domains: ["nora.zuchiangmai.com"],
-    terms: ["Nora Lin", "noralin"],
-    exclude: [],
-    queries: [],
-    sources: ["x", "hn"],
-  });
+  const crWatchId = (
+    await unwrapOutcome(
+      creatorModel.commands.saveWatch.run({
+        kind: "creator",
+        title: "Nora Lin",
+        roleLabel: "驻留独立创作者",
+        did: CREATOR,
+        handles: [{ pf: "x", handle: "noralin_dev" }],
+        domains: ["nora.zuchiangmai.com"],
+        terms: ["Nora Lin", "noralin"],
+        exclude: [],
+        queries: [],
+        sources: ["x", "hn"],
+      }),
+    )
+  ).id;
 
-  await creatorModel.addLink(crWatchId, "https://x.com/noralin_dev/status/1893600000000000001", { role: "own" });
-  await creatorModel.addLink(crWatchId, "https://news.ycombinator.com/item?id=429810", {
-    role: "person",
-    replyTo: "x:1893600000000000001",
-  });
+  await unwrapOutcome(
+    creatorModel.commands.addLink.run({
+      target: crWatchId,
+      url: "https://x.com/noralin_dev/status/1893600000000000001",
+      role: "own",
+    }),
+  );
+  await unwrapOutcome(
+    creatorModel.commands.addLink.run({
+      target: crWatchId,
+      url: "https://news.ycombinator.com/item?id=429810",
+      role: "person",
+      replyTo: "x:1893600000000000001",
+    }),
+  );
 
   const crView = creatorModel.sources.echo.getSnapshot().watchReports.get(crWatchId);
   expect(crView?.kind).toBe("creator");
@@ -465,7 +515,9 @@ test("event watch folds host auto-drafted process & viewpoints with manager over
   await bobDev.settle();
 
   expect(bobModel.sources.echo.getSnapshot().watchReports.get(crWatchId)?.canAddLink).toBe(false);
-  await expect(bobModel.addLink(crWatchId, "https://x.com/random/status/1899999999999999999")).rejects.toThrow(REFUSED.creatorOrCoord);
+  await expect(
+    unwrapOutcome(bobModel.commands.addLink.run({ target: crWatchId, url: "https://x.com/random/status/1899999999999999999" })),
+  ).rejects.toThrow(REFUSED.creatorOrCoord);
 });
 
 test("untriggered calendar events stay out of watches and period pulse, surface in untrackedEvents, and promote offline when imported", async () => {
@@ -512,15 +564,19 @@ test("untriggered calendar events stay out of watches and period pulse, surface 
   expect(snap0.untrackedEvents.map((e) => e.id)).toEqual([`${HOST}~lang-exchange-3`, `${HOST}~lang-exchange-2`, `${HOST}~lang-exchange-1`]);
   expect(snap0.residents.find((r) => r.did === RES)?.handle).toBe("ada");
 
-  const importedId = await model.saveWatch({
-    kind: "event",
-    title: "Language & Culture Exchange",
-    start: START + 3 * 3_600_000,
-    eventRef: `${HOST}~lang-exchange-3`,
-    place: "Event Space - 1st Floor 4Seas Nimman",
-    terms: ["4Seas Language Exchange"],
-    exclude: [],
-  });
+  const importedId = (
+    await unwrapOutcome(
+      model.commands.saveWatch.run({
+        kind: "event",
+        title: "Language & Culture Exchange",
+        start: START + 3 * 3_600_000,
+        eventRef: `${HOST}~lang-exchange-3`,
+        place: "Event Space - 1st Floor 4Seas Nimman",
+        terms: ["4Seas Language Exchange"],
+        exclude: [],
+      }),
+    )
+  ).id;
   const snap1 = model.sources.echo.getSnapshot();
   expect(snap1.watches.map((w) => w.id)).toContain(importedId);
   expect(snap1.untrackedEvents.map((e) => e.id)).toEqual([`${HOST}~lang-exchange-2`, `${HOST}~lang-exchange-1`]);

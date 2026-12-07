@@ -3,7 +3,7 @@ import type { RenderSlotOf } from "@pol/ui";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Garden, GardenModel, Opened, Published } from "../model.ts";
+import type { Garden, Opened, Published } from "../model.ts";
 import { pageOf } from "./lib/blocks.ts";
 import { useDocument } from "./lib/dom.ts";
 import { Crumbs, Sign, type SiteCtx, SitePage, styleProps } from "./site.tsx";
@@ -17,7 +17,7 @@ export interface ReadFace {
     readonly garden: Source<Garden>;
     readonly stroll: Source<boolean>;
   };
-  readonly open: GardenModel["open"];
+  open(name: string, versionId?: string): Promise<Opened>;
   readonly leaveStroll?: () => void;
   readonly versionParam?: () => string;
   readonly replace?: (address: string) => void;
@@ -34,7 +34,7 @@ function leadOf(did: string, g: ReadGarden): string | null | undefined {
 
 interface ReadProps {
   readonly sub: string;
-  readonly open: GardenModel["open"];
+  open(name: string, versionId?: string): Promise<Opened>;
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly useGarden?: <R>(selector: (g: ReadGarden) => R) => R;
   readonly useStroll?: <R>(selector: (on: boolean) => R) => R;

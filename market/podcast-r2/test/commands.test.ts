@@ -1,4 +1,4 @@
-import { cell } from "@pol/app-kit";
+import { cell, type Source, unwrapOutcome } from "@pol/app-kit";
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
 import { utf8 } from "@pol/zu";
 import type { EpisodeDraft, PodcastDomainSnapshot } from "@pol-market/podcast";
@@ -142,15 +142,17 @@ test("podcast-r2 status and push wait deterministically for domain.podcast hydra
   dev.files.set(exportCid, { bytes: utf8("RIFF_COLD_MASTER"), type: "audio/wav", state: "sent" });
 
   const model = dev.model<PodcastR2Model>("podcast-r2");
-  await model.saveConfig({
-    endpoint: "https://acct.r2.cloudflarestorage.com",
-    region: "auto",
-    bucket: "zuchiangmai-pod",
-    accessKeyId: "AKIA123",
-    secretAccessKey: "SECRET456",
-    publicBaseUrl: "https://pod.zuchiangmai.com",
-    encryptVault: true,
-  });
+  await unwrapOutcome(
+    model.commands.configure.run({
+      endpoint: "https://acct.r2.cloudflarestorage.com",
+      region: "auto",
+      bucket: "zuchiangmai-pod",
+      accessKeyId: "AKIA123",
+      secretAccessKey: "SECRET456",
+      publicBaseUrl: "https://pod.zuchiangmai.com",
+      encryptVault: true,
+    }),
+  );
   expect(coldStudio.getSnapshot().loaded).toBe(false);
 
   const pendingStatus = model.commands.status.run({});
@@ -212,4 +214,62 @@ test("podcast-r2 status and push wait deterministically for domain.podcast hydra
   stuckDev.dispose();
   const disposedRes = await disposeCall;
   expect(disposedRes.ok).toBe(true);
+});
+
+test("swapping domain.podcast studio before loaded unsubscribes the previous barrier immediately", async () => {
+  let activeListeners = 0;
+  const firstListeners = new Set<() => void>();
+  const firstStudio: Source<PodcastDomainSnapshot> = {
+    getSnapshot: () => ({ loaded: false, show: null, drafts: [], episodes: [] }),
+    subscribe(listener) {
+      firstListeners.add(listener);
+      activeListeners += 1;
+      return () => {
+        if (firstListeners.delete(listener)) activeListeners -= 1;
+      };
+    },
+  };
+  const secondStudio = cell<PodcastDomainSnapshot>({
+    loaded: true,
+    show: null,
+    drafts: [],
+    episodes: [],
+  });
+  let currentStudio: Source<PodcastDomainSnapshot> = firstStudio;
+  const dev = start(
+    {
+      ...r2App,
+      apply(ctx: Parameters<typeof r2App.apply>[0]) {
+        Object.defineProperty(ctx, "domain.podcast", {
+          configurable: true,
+          value: {
+            get studio() {
+              return currentStudio;
+            },
+          },
+        });
+        r2App.apply(ctx);
+      },
+    },
+    {
+      me: "did:zu:ada",
+      city: "did:zu:city",
+      residents: ["did:zu:ada"],
+      now: NOW,
+      offline: true,
+      hangHost: true,
+    },
+  );
+  const model = dev.model<PodcastR2Model>("podcast-r2");
+  const firstPending = model.commands.status.run({});
+  await Promise.resolve();
+  expect(activeListeners).toBe(1);
+
+  currentStudio = secondStudio;
+  const secondRes = await model.commands.status.run({});
+  expect(secondRes.ok).toBe(true);
+  expect(activeListeners).toBe(0);
+  const firstRes = await firstPending;
+  expect(firstRes.ok).toBe(true);
+  dev.dispose();
 });

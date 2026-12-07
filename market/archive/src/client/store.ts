@@ -1,6 +1,6 @@
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
-import type { ArcArticle, ArcFlip, Archive, ArchiveModel, ArchivePref, ArcSharer, ArcTapePart, Block } from "../model.ts";
+import type { ArcArticle, ArcFlip, Archive, ArchivePref, ArcMarkTo, ArcSharer, ArcTapePart, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
 import type { Card, IntakeItem } from "./lib/intake.ts";
 import type { TidyItem, TidyResult } from "./lib/tidy.ts";
@@ -85,17 +85,17 @@ export interface Shown {
 export interface ArchiveFace {
   readonly hooks: { readonly archive: Source<Archive>; readonly pref: Source<ArchivePref>; readonly names: Source<Names> };
 
-  readonly setPref: ArchiveModel["setPref"];
-  readonly newChannel: ArchiveModel["newChannel"];
-  readonly connect: ArchiveModel["connect"];
-  readonly edit: ArchiveModel["edit"];
-  readonly setStatus: ArchiveModel["setStatus"];
-  readonly dropChannel: ArchiveModel["dropChannel"];
-  readonly autoCollect: ArchiveModel["autoCollect"];
-  readonly reorder: ArchiveModel["reorder"];
-  readonly comment: ArchiveModel["comment"];
-  readonly mark: ArchiveModel["mark"];
-  readonly design: ArchiveModel["design"];
+  setPref(key: "space" | "tidy" | "tr", value: string | boolean): Promise<void>;
+  newChannel(title: string, set?: boolean): Promise<string>;
+  connect(chanId: string, targetId: string, on: boolean): Promise<void>;
+  edit(kind: "b" | "c", id: string, key: string, value: unknown): Promise<void>;
+  setStatus(id: string, status: "open" | "closed"): Promise<void>;
+  dropChannel(id: string): Promise<void>;
+  autoCollect(chanId: string, events: readonly string[], tags: readonly string[]): Promise<void>;
+  reorder(chanId: string, id: string, before: string | null): Promise<void>;
+  comment(id: string, text: string): Promise<void>;
+  mark(id: string, to: ArcMarkTo): Promise<void>;
+  design(payload: unknown): Promise<unknown>;
   fillCard(id: string): Promise<void>;
   loadTapes?: (takeIds?: readonly string[]) => Promise<void>;
   loadReports?: (reportIds?: readonly string[]) => Promise<void>;

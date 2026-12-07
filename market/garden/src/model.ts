@@ -1,4 +1,4 @@
-import type { ArchiveMaterialItem, ContactKind, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
+import type { ArchiveMaterialItem, ContactKind, MaterialChannel, Source } from "@pol/app-kit";
 import type { GardenCommands } from "./commands.ts";
 
 declare module "cordis" {
@@ -424,28 +424,8 @@ export interface GardenModel {
   changeStudio(fn: (studio: StudioDraft) => StudioDraft, key?: string): Promise<void>;
   studioUndo(): Promise<boolean>;
   studioRedo(): Promise<boolean>;
-  generateStudioSite(input: StudioGenerateInput): Promise<void>;
-  publishStudioSite(): Promise<PublishResult>;
-  importStudioFiles(files: readonly SiteFile[]): Promise<void>;
-  setFeatured(handles: readonly string[]): Promise<void>;
-  keepStudioMedia(bytes: Uint8Array, mime: string): Promise<{ readonly path: string; readonly cid: string; readonly size: number }>;
-  loadTapeQuotes(itemId: string): Promise<readonly TapeQuote[]>;
 
   load(): Promise<void>;
-  publish(): Promise<PublishResult>;
   send(): Promise<boolean>;
-  unpublish(plot?: string): Promise<boolean>;
-  reshow(id: string): Promise<void>;
-  showForm(kind: "garden" | "static"): Promise<void>;
-  takeName(name: string): Promise<void>;
-  resolve(name: string): Promise<Named>;
-
-  keep(bytes: Uint8Array, type: string): Promise<string>;
-  fillCard(id: string, url: string, again?: boolean): Promise<void>;
   imageFrom(url: string): Promise<{ readonly src: string; readonly w: number; readonly h: number }>;
-  uploadSite(files: readonly SiteFile[], plot?: string): Promise<void>;
-  seatSite(seat: string, files: readonly SiteFile[]): Promise<void>;
-  seatCard(seat: string, name: string): Promise<void>;
-
-  open(name: string, versionId?: string): Promise<Opened>;
 }

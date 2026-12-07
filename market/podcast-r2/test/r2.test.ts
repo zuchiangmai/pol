@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { toHex, utf8 } from "@pol/zu";
 import { expect, test } from "vitest";
@@ -28,34 +29,39 @@ test("podcast-r2 model persists encrypted device-local config, validates https U
   expect(initial.encryptVault).toBe(true);
 
   await expect(
-    model.saveConfig({
-      endpoint: "ftp://bad.example.com",
-      region: "auto",
-      bucket: "pod",
-      accessKeyId: "ak",
-      secretAccessKey: "sk",
-      publicBaseUrl: "https://pod.example.com",
-      encryptVault: true,
-    }),
+    unwrapOutcome(
+      model.commands.configure.run({
+        endpoint: "ftp://bad.example.com",
+        region: "auto",
+        bucket: "pod",
+        accessKeyId: "ak",
+        secretAccessKey: "sk",
+        publicBaseUrl: "https://pod.example.com",
+        encryptVault: true,
+      }),
+    ),
   ).rejects.toThrow("Enter an endpoint URL that starts with https://.");
 
-  const saved = await model.saveConfig({
-    endpoint: "https://acct.r2.cloudflarestorage.com/",
-    region: "auto",
-    bucket: "my-podcast",
-    accessKeyId: "R2ACCESSKEY",
-    secretAccessKey: "R2SECRETKEY",
-    publicBaseUrl: "https://pod.example.com/",
-    encryptVault: true,
-  });
+  await unwrapOutcome(
+    model.commands.configure.run({
+      endpoint: "https://acct.r2.cloudflarestorage.com/",
+      region: "auto",
+      bucket: "my-podcast",
+      accessKeyId: "R2ACCESSKEY",
+      secretAccessKey: "R2SECRETKEY",
+      publicBaseUrl: "https://pod.example.com/",
+      encryptVault: true,
+    }),
+  );
+  const saved = model.sources.config.getSnapshot();
   expect(saved.endpoint).toBe("https://acct.r2.cloudflarestorage.com");
   expect(saved.publicBaseUrl).toBe("https://pod.example.com");
   expect(saved.vaultKeyHex).toBe(initial.vaultKeyHex);
 
-  await model.markSynced();
+  await unwrapOutcome(model.commands.markSynced.run({}));
   expect(model.sources.config.getSnapshot().lastSyncedAt).toBe(NOW);
 
-  const rotated = await model.rotateVaultKey();
+  const rotated = (await unwrapOutcome(model.commands.rotateVaultKey.run({}))).vaultKeyHex;
   expect(rotated).toHaveLength(64);
   expect(rotated).not.toBe(initial.vaultKeyHex);
 });
@@ -74,19 +80,21 @@ test("opens locally under a hung dead host (hangHost: true), persists config, ro
   const initial = model.sources.config.getSnapshot();
   expect(initial.vaultKeyHex).toHaveLength(64);
 
-  const saved = await model.saveConfig({
-    endpoint: "https://acct.r2.cloudflarestorage.com",
-    region: "auto",
-    bucket: "offline-pod",
-    accessKeyId: "AKIAOFFLINE",
-    secretAccessKey: "SECRETOFFLINE",
-    publicBaseUrl: "https://pod.offline.example",
-    encryptVault: true,
-  });
+  const saved = await unwrapOutcome(
+    model.commands.configure.run({
+      endpoint: "https://acct.r2.cloudflarestorage.com",
+      region: "auto",
+      bucket: "offline-pod",
+      accessKeyId: "AKIAOFFLINE",
+      secretAccessKey: "SECRETOFFLINE",
+      publicBaseUrl: "https://pod.offline.example",
+      encryptVault: true,
+    }),
+  );
   expect(saved.bucket).toBe("offline-pod");
   expect(model.sources.config.getSnapshot().publicBaseUrl).toBe("https://pod.offline.example");
 
-  const nextKey = await model.rotateVaultKey();
+  const nextKey = (await unwrapOutcome(model.commands.rotateVaultKey.run({}))).vaultKeyHex;
   expect(nextKey).toHaveLength(64);
   expect(nextKey).not.toBe(initial.vaultKeyHex);
 

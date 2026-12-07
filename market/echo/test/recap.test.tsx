@@ -126,35 +126,31 @@ function modelOf(state: Echo, recap: EchoRecap) {
   const echoCell = cell(state);
   const prefCell = cell({ period: "30d" as const, sort: "start" as const, intro: false });
   const recapCell = cell(recap);
-  const coreOps: Omit<EchoModel, "sources" | "commands"> = {
-    setPref: nope,
-    saveSeed: nope,
-    saveWatch: nope,
-    saveEventStructure: nope,
-    addLink: nope,
-    judge: nope,
-    revisit: nope,
-    keep: nope,
-    saveNote: nope,
-    publishNote: nope,
-    suggest: nope,
-    listen: nope,
-    listenWatch: nope,
-    stop: nope,
-    pollJob: async () => {},
-    refreshService: async () => {},
-    setProviderKey: nope,
-    saveCaps: nope,
-  };
   const model: EchoModel = {
     sources: { echo: echoCell, pref: prefCell, recap: recapCell },
     commands: echoCommands({
       refused: REFUSED,
       readEcho: async () => echoCell.getSnapshot(),
       readPref: async () => prefCell.getSnapshot(),
-      ...coreOps,
+      setPref: nope,
+      saveSeed: nope,
+      saveWatch: nope,
+      saveEventStructure: nope,
+      addLink: nope,
+      judge: nope,
+      revisit: nope,
+      keep: nope,
+      saveNote: nope,
+      publishNote: nope,
+      suggest: nope,
+      listen: nope,
+      listenWatch: nope,
+      stop: nope,
+      refreshService: async () => {},
+      setProviderKey: nope,
+      saveCaps: nope,
     }),
-    ...coreOps,
+    pollJob: async () => {},
   };
   return { model, recapCell };
 }

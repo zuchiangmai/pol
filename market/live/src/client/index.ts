@@ -26,7 +26,7 @@ function follower(model: LiveModel, held: Set<() => void>): (id: string) => () =
     const look = async (): Promise<void> => {
       if (!on || !ai() || !shown()) return;
       try {
-        await model.ask(id, false);
+        await unwrapOutcome(model.commands.summarize.run({ event: id, poke: false }));
       } catch {
         return;
       }

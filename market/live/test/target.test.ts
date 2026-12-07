@@ -1,4 +1,4 @@
-import { ref } from "@pol/app-kit";
+import { ref, unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as live from "../src/index.ts";
@@ -42,26 +42,32 @@ test("a host likes, hides, restores, marks and unmarks a thought of the room the
   const { device, model, roomOf } = rooms();
   await device.settle();
 
-  await expect(model.like(A, THEIRS, true)).rejects.toThrow(REFUSED.elsewhere);
-  await expect(model.like(A, THEIRS, false)).rejects.toThrow(REFUSED.elsewhere);
-  await expect(model.hide(A, THEIRS)).rejects.toThrow(REFUSED.elsewhere);
-  await expect(model.restore(A, THEIRS)).rejects.toThrow(REFUSED.elsewhere);
-  await expect(model.mark(A, THEIRS, "off")).rejects.toThrow(REFUSED.elsewhere);
-  await expect(model.mark(A, THEIRS, "dup", MINE)).rejects.toThrow(REFUSED.elsewhere);
-  await expect(model.unmark(A, THEIRS)).rejects.toThrow(REFUSED.elsewhere);
-  await expect(model.like(A, ref(GUEST, "nowhere"), true)).rejects.toThrow(REFUSED.elsewhere);
+  await expect(unwrapOutcome(model.commands.lean.run({ event: A, thought: THEIRS, on: true }))).rejects.toThrow(REFUSED.elsewhere);
+  await expect(unwrapOutcome(model.commands.lean.run({ event: A, thought: THEIRS, on: false }))).rejects.toThrow(REFUSED.elsewhere);
+  await expect(unwrapOutcome(model.commands.hide.run({ event: A, thought: THEIRS }))).rejects.toThrow(REFUSED.elsewhere);
+  await expect(unwrapOutcome(model.commands.restore.run({ event: A, thought: THEIRS }))).rejects.toThrow(REFUSED.elsewhere);
+  await expect(unwrapOutcome(model.commands.mark.run({ event: A, thought: THEIRS, as: "off" }))).rejects.toThrow(REFUSED.elsewhere);
+  await expect(unwrapOutcome(model.commands.mark.run({ event: A, thought: THEIRS, as: "dup", of: MINE }))).rejects.toThrow(
+    REFUSED.elsewhere,
+  );
+  await expect(unwrapOutcome(model.commands.unmark.run({ event: A, thought: THEIRS }))).rejects.toThrow(REFUSED.elsewhere);
+  await expect(unwrapOutcome(model.commands.lean.run({ event: A, thought: ref(GUEST, "nowhere"), on: true }))).rejects.toThrow(
+    REFUSED.elsewhere,
+  );
   expect(written(device)).toEqual([0, 0, 0]);
   expect(roomOf(B).open.map((x) => [x.text, x.ups, x.mark])).toEqual([["乙场的想法", 0, undefined]]);
 
-  await model.like(A, MINE, true);
-  await model.hide(A, MINE);
+  await unwrapOutcome(model.commands.lean.run({ event: A, thought: MINE, on: true }));
+  await unwrapOutcome(model.commands.hide.run({ event: A, thought: MINE }));
   expect(roomOf(A).hidden.map((x) => [x.text, x.ups])).toEqual([["甲场的想法", 1]]);
-  await expect(model.like(A, MINE, true)).rejects.toThrow("You cannot like a hidden thought.");
-  await model.restore(A, MINE);
-  await model.mark(A, MINE, "dup", ref(GUEST, "a2"));
+  await expect(unwrapOutcome(model.commands.lean.run({ event: A, thought: MINE, on: true }))).rejects.toThrow(
+    "You cannot like a hidden thought.",
+  );
+  await unwrapOutcome(model.commands.restore.run({ event: A, thought: MINE }));
+  await unwrapOutcome(model.commands.mark.run({ event: A, thought: MINE, as: "dup", of: ref(GUEST, "a2") }));
   expect(roomOf(A).flow.find((x) => x.id === MINE)).toMatchObject({ state: "open", mark: "dup", dupOf: ref(GUEST, "a2") });
-  await model.unmark(A, MINE);
-  await model.like(A, MINE, false);
+  await unwrapOutcome(model.commands.unmark.run({ event: A, thought: MINE }));
+  await unwrapOutcome(model.commands.lean.run({ event: A, thought: MINE, on: false }));
   expect(written(device)).toEqual([0, 0, 0]);
   expect(roomOf(A).flow.map((x) => [x.text, x.ups, x.mark])).toEqual([
     ["甲场的想法", 0, undefined],
@@ -72,10 +78,12 @@ test("a host likes, hides, restores, marks and unmarks a thought of the room the
 test("a guest who may like in one room cannot like a thought of another room by naming the first", async () => {
   const { device, model, roomOf } = rooms(GUEST);
   await device.settle();
-  await expect(model.like(A, THEIRS, true)).rejects.toThrow(REFUSED.elsewhere);
-  await expect(model.like(B, THEIRS, true)).rejects.toThrow(REFUSED.liker);
+  await expect(unwrapOutcome(model.commands.lean.run({ event: A, thought: THEIRS, on: true }))).rejects.toThrow(REFUSED.elsewhere);
+  await expect(unwrapOutcome(model.commands.lean.run({ event: B, thought: THEIRS, on: true }))).rejects.toThrow(REFUSED.liker);
   expect(written(device)).toEqual([0, 0, 0]);
-  await expect(model.like(A, ref(GUEST, "a2"), true)).rejects.toThrow("You cannot like your own thought.");
+  await expect(unwrapOutcome(model.commands.lean.run({ event: A, thought: ref(GUEST, "a2"), on: true }))).rejects.toThrow(
+    "You cannot like your own thought.",
+  );
   expect(written(device)).toEqual([0, 0, 0]);
   expect(roomOf(B).open[0]?.ups).toBe(0);
 });
@@ -86,14 +94,15 @@ test("a mark is off the point or a repeat and nothing else, and a repeat that wo
   await device.settle();
   const two = ref(GUEST, "a2");
   const three = ref(GUEST, "a3");
-  const loop: unknown[] = [A, MINE, "loop"];
-  await expect(Reflect.apply(model.mark, model, loop)).rejects.toThrow(REFUSED.kind);
+  const badMark = await model.commands.mark.run({ event: A, thought: MINE, as: "loop" as "off" });
+  expect(badMark.ok).toBe(false);
+  if (!badMark.ok) expect(badMark.error.code).toBe("invalid");
   expect(written(device)).toEqual([0, 0, 0]);
 
-  await model.mark(A, MINE, "dup", two);
-  await model.mark(A, two, "dup", three);
-  await expect(model.mark(A, two, "dup", MINE)).rejects.toThrow(REFUSED.ring);
-  await expect(model.mark(A, three, "dup", MINE)).rejects.toThrow(REFUSED.ring);
+  await unwrapOutcome(model.commands.mark.run({ event: A, thought: MINE, as: "dup", of: two }));
+  await unwrapOutcome(model.commands.mark.run({ event: A, thought: two, as: "dup", of: three }));
+  await expect(unwrapOutcome(model.commands.mark.run({ event: A, thought: two, as: "dup", of: MINE }))).rejects.toThrow(REFUSED.ring);
+  await expect(unwrapOutcome(model.commands.mark.run({ event: A, thought: three, as: "dup", of: MINE }))).rejects.toThrow(REFUSED.ring);
   expect(device.records("live/mark").map((r) => [r.header.key, r.body])).toEqual([
     [MINE, { as: "dup", of: two }],
     [two, { as: "dup", of: three }],
@@ -103,8 +112,8 @@ test("a mark is off the point or a repeat and nothing else, and a repeat that wo
     ["甲场的另一条", "dup", three],
     ["甲场第三条", undefined, undefined],
   ]);
-  await model.mark(A, two, "off");
-  await model.mark(A, three, "dup", MINE);
+  await unwrapOutcome(model.commands.mark.run({ event: A, thought: two, as: "off" }));
+  await unwrapOutcome(model.commands.mark.run({ event: A, thought: three, as: "dup", of: MINE }));
   expect(roomOf(A).flow.find((x) => x.id === three)).toMatchObject({ mark: "dup", dupOf: two });
 });
 
@@ -163,12 +172,12 @@ test("a curator can hide, restore, mark and unmark offline after the event ends"
   device.office("curator", [OTHER]);
   device.tick(2 * HOUR);
   await device.settle();
-  await model.hide(A, MINE);
+  await unwrapOutcome(model.commands.hide.run({ event: A, thought: MINE }));
   expect(roomOf(A).hidden[0]?.id).toBe(MINE);
-  await model.restore(A, MINE);
+  await unwrapOutcome(model.commands.restore.run({ event: A, thought: MINE }));
   expect(roomOf(A).hidden).toEqual([]);
-  await model.mark(A, MINE, "off");
+  await unwrapOutcome(model.commands.mark.run({ event: A, thought: MINE, as: "off" }));
   expect(roomOf(A).off[0]?.id).toBe(MINE);
-  await model.unmark(A, MINE);
+  await unwrapOutcome(model.commands.unmark.run({ event: A, thought: MINE }));
   expect(roomOf(A).off).toEqual([]);
 });

@@ -5,6 +5,7 @@ import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
 import type { Archive, ArchiveModel } from "../src/model.ts";
 import { servicesOf } from "../src/services.ts";
+import { driveArchive } from "./cmd-driver.ts";
 
 const CITY = "did:zu:city";
 const HOST = "did:zu:host";
@@ -26,7 +27,7 @@ function open(options: { offline?: boolean; services?: Record<string, FakeServic
     body: { title: "开幕夜", start: now - 86_400_000, end: now - 80_000_000, place: "广场", about: "" },
   });
   device.seed(COORD, { type: "ev/review", key: `${HOST}~e1`, to: CITY, at: now - 99_000_000, body: { ok: true } });
-  const api = device.model<ArchiveModel>("archive");
+  const api = driveArchive(device.model<ArchiveModel>("archive"));
   const read = async (): Promise<Archive> => {
     device.online(true);
     await device.settle();
@@ -158,7 +159,8 @@ test("the design assistant is on only while the city runs it, for a resident; mi
   device.serve("ai", async () => {
     throw failure("full");
   });
-  await expect(api.design({ v: 1, mode: "poster", materials: [] })).rejects.toThrow(failure("full").message);
+  const fullRes = await api.commands.design.run({ payload: { v: 1, mode: "poster", materials: [] } });
+  expect(fullRes).toMatchObject({ ok: false, error: { code: "unavailable" } });
 
   device.serve("ai", undefined);
   expect((await read()).ai).toBe("");

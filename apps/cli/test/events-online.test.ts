@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type ActionOutcome, unwrapOutcome } from "@pol/app-kit";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { appId, codeCid, type Listing, manifestOf, type RecordClient, readCity } from "@pol/device";
@@ -175,16 +176,23 @@ interface SyncedEvent {
 }
 interface Events {
   readonly sources: { readonly events: { getSnapshot(): { readonly world: ReadonlyMap<string, SyncedEvent> } } };
-  create(fields: { readonly title: string; readonly start: number; readonly end: number; readonly place: string }): Promise<string>;
-  setCapability(input: {
-    readonly key: { readonly city: string; readonly event: string };
-    readonly capability: string;
-    readonly enabled: boolean;
-  }): Promise<{ readonly ok: boolean }>;
+  readonly commands: {
+    readonly create: {
+      run(args: {
+        readonly title: string;
+        readonly start: number;
+        readonly end: number;
+        readonly place: string;
+      }): Promise<ActionOutcome<{ readonly id: string }>>;
+    };
+    readonly setCapability: {
+      run(args: { readonly event: string; readonly capability: string; readonly enabled: boolean }): Promise<ActionOutcome<unknown>>;
+    };
+  };
 }
 const onHost = (type: string): number => host.ctx.get("records")?.storage.holders({ type, to: city }).length ?? -1;
 
-const isEvents = (x: unknown): x is Events => typeof x === "object" && x !== null && "create" in x && "sources" in x;
+const isEvents = (x: unknown): x is Events => typeof x === "object" && x !== null && "commands" in x && "sources" in x;
 
 test("an event made with its capabilities while the host is out of reach is kept here, and reaches the city when the host is back", async () => {
   const apps = device.ctx.get("apps");
@@ -199,9 +207,11 @@ test("an event made with its capabilities while the host is out of reach is kept
 
   down = true;
   const now = Date.now();
-  const { id } = await model.create({ title: "断网时办的读书会", start: now + 2 * HOUR, end: now + 4 * HOUR, place: "天台" });
+  const { id } = await unwrapOutcome(
+    model.commands.create.run({ title: "断网时办的读书会", start: now + 2 * HOUR, end: now + 4 * HOUR, place: "天台" }),
+  );
   for (const capability of CAPABILITIES) {
-    expect(await model.setCapability({ key: { city, event: id }, capability, enabled: true }), capability).toMatchObject({ ok: true });
+    expect(await model.commands.setCapability.run({ event: id, capability, enabled: true }), capability).toMatchObject({ ok: true });
   }
   const here = (): SyncedEvent | undefined => model.sources.events.getSnapshot().world.get(id);
   await vi.waitFor(() => expect(here()?.capabilities.live?.enabled).toBe(true));

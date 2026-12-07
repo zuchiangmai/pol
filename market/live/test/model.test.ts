@@ -1,4 +1,4 @@
-import { ref } from "@pol/app-kit";
+import { ref, unwrapOutcome } from "@pol/app-kit";
 import { failure, start } from "@pol/app-kit/testing";
 import { encode, toMultikey, type ValueMap, verify } from "@pol/zu";
 import { blindIssue, blindKeyPair, blindVerify } from "@pol/zu/blind";
@@ -114,7 +114,7 @@ test("someone checked in with a sign-up that stands writes under their name and 
   await device.settle();
   expect(now(model).city.resident).toBe(true);
 
-  await model.say(EVENT, "  后半场留给提问  ");
+  await unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "  后半场留给提问  " }));
   expect(device.records("live/say").map((r) => [r.header.by, r.header.to, r.body])).toEqual([
     [GUEST, CITY, { event: EVENT, text: "后半场留给提问" }],
   ]);
@@ -128,25 +128,25 @@ test("someone checked in with a sign-up that stands writes under their name and 
   });
   await arrive(device);
   const closedId = ref(HOST, "closed");
-  await expect(model.say(closedId, "想说一句")).rejects.toThrow(REFUSED.off);
-  await expect(model.like(closedId, "x", true)).rejects.toThrow(REFUSED.elsewhere);
+  await expect(unwrapOutcome(model.commands.ask.run({ event: closedId, text: "想说一句" }))).rejects.toThrow(REFUSED.off);
+  await expect(unwrapOutcome(model.commands.lean.run({ event: closedId, thought: "x", on: true }))).rejects.toThrow(REFUSED.elsewhere);
 
   device.seed(HOST, { type: "live/say", key: "h1", to: CITY, body: { event: EVENT, text: "主办的一句" } });
   await arrive(device);
   const theirs = roomOf(model).open.find((x) => x.by === HOST);
   if (!theirs) throw new Error("the host's thought is not there");
-  await model.like(EVENT, theirs.id, true);
+  await unwrapOutcome(model.commands.lean.run({ event: EVENT, thought: theirs.id, on: true }));
   expect(device.records("live/lean").map((r) => [r.header.by, r.header.key])).toEqual([[GUEST, theirs.id]]);
   expect(
     roomOf(model)
       .open.find((x) => x.id === theirs.id)
       ?.likes.has(GUEST),
   ).toBe(true);
-  await model.like(EVENT, theirs.id, false);
+  await unwrapOutcome(model.commands.lean.run({ event: EVENT, thought: theirs.id, on: false }));
   expect(device.records("live/lean")).toHaveLength(0);
 
   device.as("did:zu:visitor", [], false);
-  await expect(model.say(EVENT, "我也说一句")).rejects.toThrow(REFUSED.writer);
+  await expect(unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "我也说一句" }))).rejects.toThrow(REFUSED.writer);
   expect(device.records("live/say")).toHaveLength(2);
 });
 
@@ -157,22 +157,22 @@ test("a host hides and restores; no one else can; another host's hide stays unti
   await device.settle();
   const id = ref(GUEST, "s1");
 
-  await model.hide(EVENT, id);
+  await unwrapOutcome(model.commands.hide.run({ event: EVENT, thought: id }));
   expect(device.records("live/hide").map((r) => [r.header.by, r.header.key])).toEqual([[HOST, id]]);
   expect(roomOf(model).hidden.map((x) => x.id)).toEqual([id]);
-  await model.restore(EVENT, id);
+  await unwrapOutcome(model.commands.restore.run({ event: EVENT, thought: id }));
   expect(device.records("live/hide")).toHaveLength(0);
   expect(roomOf(model).open.map((x) => x.id)).toEqual([id]);
 
   device.seed("did:zu:curator", { type: "live/hide", key: id, to: CITY, body: {} });
-  await model.hide(EVENT, id);
+  await unwrapOutcome(model.commands.hide.run({ event: EVENT, thought: id }));
   await arrive(device);
-  await expect(model.restore(EVENT, id)).rejects.toThrow(REFUSED.mine);
+  await expect(unwrapOutcome(model.commands.restore.run({ event: EVENT, thought: id }))).rejects.toThrow(REFUSED.mine);
   expect(device.records("live/hide").map((r) => r.header.by)).toEqual(["did:zu:curator"]);
 
   device.as(GUEST, []);
-  await expect(model.hide(EVENT, id)).rejects.toThrow(REFUSED.host);
-  await expect(model.seal(EVENT)).rejects.toThrow(REFUSED.host);
+  await expect(unwrapOutcome(model.commands.hide.run({ event: EVENT, thought: id }))).rejects.toThrow(REFUSED.host);
+  await expect(unwrapOutcome(model.commands.seal.run({ event: EVENT }))).rejects.toThrow(REFUSED.host);
 });
 
 test("a host seals a single deterministic live/report with a CID pack (offline-ready, updatable in place, no companion arc/item)", async () => {
@@ -181,7 +181,7 @@ test("a host seals a single deterministic live/report with a CID pack (offline-r
   await device.settle();
   expect(roomOf(model).report).toBeNull();
 
-  await model.seal(EVENT, { title: "现场讨论", about: "第一版说明" });
+  await unwrapOutcome(model.commands.seal.run({ event: EVENT, ...{ title: "现场讨论", about: "第一版说明" } }));
   expect(device.records("arc/item")).toEqual([]);
   expect(device.records("live/report")).toHaveLength(1);
   expect(roomOf(model).report).toMatchObject({ title: "现场讨论", about: "第一版说明" });
@@ -192,13 +192,13 @@ test("a host seals a single deterministic live/report with a CID pack (offline-r
   expect(bytes).toBeDefined();
 
   device.tick(5000);
-  await model.seal(EVENT, { title: "现场讨论（修订）", about: "更新后的说明" });
+  await unwrapOutcome(model.commands.seal.run({ event: EVENT, ...{ title: "现场讨论（修订）", about: "更新后的说明" } }));
   expect(device.records("live/report")).toHaveLength(1);
   expect(roomOf(model).report).toMatchObject({ title: "现场讨论（修订）", about: "更新后的说明" });
 
   expect(now(model).ai).toBe(false);
   expect(roomOf(model)).toMatchObject({ view: null, heard: "off", pending: 0 });
-  await model.ask(EVENT, true);
+  await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: true }));
   await model.poll(EVENT);
   expect(device.calls).toEqual([]);
 });
@@ -298,7 +298,7 @@ test("the host's device summarises the room once four people have spoken, up to 
   expect(device.records("live/view")).toHaveLength(1);
   expect(roomOf(model).pending).toBe(0);
   device.tick(30_000);
-  await model.ask(EVENT, true);
+  await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: true }));
   expect(asked).toHaveLength(1);
 
   device.as(GUEST, []);
@@ -309,14 +309,14 @@ test("the host's device summarises the room once four people have spoken, up to 
   expect(roomOf(model).view?.n).toBe(6);
   expect(roomOf(model).pending).toBe(3);
   device.tick(60_000);
-  await model.ask(EVENT, true);
+  await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: true }));
   expect(asked).toHaveLength(1);
   device.seed(GUEST, { type: "live/view", key: EVENT, to: CITY, body: { event: EVENT, t: NOW + 999_999, n: 9, views: [] } });
   await arrive(device);
   expect(roomOf(model).view?.n).toBe(6);
 
   device.as(HOST, ["coordinator"]);
-  await model.seal(EVENT);
+  await unwrapOutcome(model.commands.seal.run({ event: EVENT }));
   const [rep] = device.records("live/report");
   expect(rep?.body).toMatchObject({ event: EVENT, title: "现场讨论", says: 9 });
 });
@@ -339,8 +339,8 @@ test("in a closed city the host's device asks the city's AI for no summary: the 
   const open = device.ctx.city.source.getSnapshot();
   vi.spyOn(device.ctx.city.source, "getSnapshot").mockReturnValue({ ...open, closed: NOW - HOUR });
   await model.poll(EVENT);
-  await model.ask(EVENT, true);
-  await expect(model.seal(EVENT)).rejects.toThrow(REFUSED.closed);
+  await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: true }));
+  await expect(unwrapOutcome(model.commands.seal.run({ event: EVENT }))).rejects.toThrow(REFUSED.closed);
   expect(asked).toEqual([]);
   expect(device.records("live/view")).toEqual([]);
   expect(device.records("live/report")).toEqual([]);
@@ -359,15 +359,15 @@ test("the city's AI saying no leaves the room as it was; offline, nothing is kep
   for (const [k, who] of [GUEST, ...VOICES].entries())
     device.seed(who, { type: "live/say", key: `k${k}`, to: CITY, body: { event: EVENT, text: `第 ${k} 条` } });
   await device.settle();
-  await model.ask(EVENT, true);
+  await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: true }));
   expect(device.calls).toHaveLength(1);
   expect(roomOf(model)).toMatchObject({ view: null, heard: "idle" });
   device.tick(30_000);
-  await model.ask(EVENT, true);
+  await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: true }));
   expect(device.calls).toHaveLength(1);
   device.online(false);
   device.tick(60_000);
-  await model.ask(EVENT, true);
+  await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: true }));
   expect(device.calls.at(-1)?.service).toBe("ai");
   expect(device.records("live/view")).toEqual([]);
 });
@@ -379,14 +379,14 @@ test("the room closes two hours after the event ends: what the page draws says s
   await device.settle();
   expect(roomOf(model).heard).toBe("idle");
   device.tick(4 * HOUR);
-  await model.ask(EVENT, false);
+  await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: false }));
   expect(roomOf(model).heard).toBe("off");
 });
 
 test("with no way to the city, a thought is kept on the device and shown as not yet sent", async () => {
   const { device, model } = room(GUEST, [], { offline: true });
   await device.settle();
-  await model.say(EVENT, "断网时写的");
+  await unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "断网时写的" }));
   const [x] = roomOf(model).open;
   expect(x?.text).toBe("断网时写的");
   expect(x?.pending).toBe(true);
@@ -400,7 +400,9 @@ test("someone with no identity here reads the room, and a like goes to the store
   device.seed(GUEST, { type: "live/say", key: "s1", to: CITY, body: { event: EVENT, text: "先讲问题" } });
   await device.settle();
   expect(roomOf(model).open.map((x) => x.text)).toEqual(["先讲问题"]);
-  await expect(model.like(EVENT, ref(GUEST, "s1"), true)).rejects.toMatchObject({ word: "auth" });
+  await expect(unwrapOutcome(model.commands.lean.run({ event: EVENT, thought: ref(GUEST, "s1"), on: true }))).rejects.toMatchObject({
+    code: "forbidden",
+  });
   expect(device.askedForIdentity).toBe(1);
   expect(device.records("live/lean")).toHaveLength(0);
 });
@@ -423,8 +425,8 @@ test("the room follows the event's live capability: an explicit off closes it to
   await arrive(device);
   expect(now(model).events.get(EVENT)?.live).toBeUndefined();
   expect(roomOf(model).open.map((x) => x.text)).toEqual(["先讲问题"]);
-  await expect(model.say(EVENT, "再加一条")).rejects.toThrow(REFUSED.off);
-  await expect(model.like(EVENT, ref(GUEST, "s1"), true)).rejects.toThrow(REFUSED.off);
+  await expect(unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "再加一条" }))).rejects.toThrow(REFUSED.off);
+  await expect(unwrapOutcome(model.commands.lean.run({ event: EVENT, thought: ref(GUEST, "s1"), on: true }))).rejects.toThrow(REFUSED.off);
 
   device.seed(GUEST, capability(NOW, true));
   await arrive(device);
@@ -446,9 +448,9 @@ test("a seal written offline shows as not yet sent and is kept once, without the
   device.seed(GUEST, { type: "live/say", key: "s1", to: CITY, body: { event: EVENT, text: "先讲问题" } });
   await device.settle();
   expect(now(model).ai).toBe(false);
-  await expect(model.draftAbout(EVENT)).rejects.toThrow(REFUSED.noAi);
+  await expect(unwrapOutcome(model.commands.draftAbout.run({ event: EVENT }))).rejects.toThrow(REFUSED.noAi);
 
-  await model.seal(EVENT, { title: "现场讨论", about: "人工写的说明" });
+  await unwrapOutcome(model.commands.seal.run({ event: EVENT, ...{ title: "现场讨论", about: "人工写的说明" } }));
   expect(roomOf(model).report).toMatchObject({ title: "现场讨论", about: "人工写的说明", pending: true });
   expect(roomOf(model).open.map((x) => x.text)).toEqual(["先讲问题"]);
 
@@ -471,7 +473,7 @@ test("with 现场 switched off the host seals nothing new and asks the city's AI
   });
   device.seed(GUEST, { type: "live/say", key: "s1", to: CITY, at: NOW - 3000, body: { event: EVENT, text: "先讲问题" } });
   await device.settle();
-  await model.seal(EVENT, { title: "现场讨论", about: "开着时封存的" });
+  await unwrapOutcome(model.commands.seal.run({ event: EVENT, ...{ title: "现场讨论", about: "开着时封存的" } }));
   await arrive(device);
   expect(device.records("live/report")).toHaveLength(1);
 
@@ -481,11 +483,13 @@ test("with 现场 switched off the host seals nothing new and asks the city's AI
   expect(roomOf(model).report).toMatchObject({ title: "现场讨论", about: "开着时封存的" });
 
   await model.poll(EVENT);
-  await model.ask(EVENT, true);
-  await expect(model.seal(EVENT, { title: "关了以后", about: "" })).rejects.toThrow(REFUSED.off);
-  await expect(model.draftAbout(EVENT)).rejects.toThrow(REFUSED.off);
+  await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: true }));
+  await expect(unwrapOutcome(model.commands.seal.run({ event: EVENT, ...{ title: "关了以后", about: "" } }))).rejects.toThrow(REFUSED.off);
+  await expect(unwrapOutcome(model.commands.draftAbout.run({ event: EVENT }))).rejects.toThrow(REFUSED.off);
   device.online(false);
-  await expect(model.seal(EVENT, { title: "断网也不行", about: "" })).rejects.toThrow(REFUSED.off);
+  await expect(unwrapOutcome(model.commands.seal.run({ event: EVENT, ...{ title: "断网也不行", about: "" } }))).rejects.toThrow(
+    REFUSED.off,
+  );
   expect(asked).toEqual([]);
   expect(device.records("live/view")).toEqual([]);
   expect(device.records("live/report")).toHaveLength(1);
@@ -557,8 +561,8 @@ test("offline, someone who has not yet written or liked in the room reads its mo
       ["多留提问", 1],
       ["最新的", 0],
     ]);
-    if (act === "say") await model.say(EVENT, "断网时第一次写");
-    else await model.like(EVENT, ref(HOST, "a"), true);
+    if (act === "say") await unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "断网时第一次写" }));
+    else await unwrapOutcome(model.commands.lean.run({ event: EVENT, thought: ref(HOST, "a"), on: true }));
     expect(roomOf(model).primer).toEqual([]);
   }
 });
@@ -567,7 +571,7 @@ test("offline, a thought is in the flow at once, not yet sent, and keeps its pla
   const { device, model } = room(GUEST, [], { offline: true });
   device.seed(HOST, say("a", NOW - 30_000, "开场"));
   await device.settle();
-  await model.say(EVENT, "断网时写的");
+  await unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "断网时写的" }));
   expect(roomOf(model).flow.map((x) => [x.text, x.pending])).toEqual([
     ["开场", false],
     ["断网时写的", true],
@@ -598,8 +602,8 @@ test("a thought is written only once the event has started, or a host started it
   await device.settle();
   const topic = roomOf(model, SOON).flow[0];
   if (!topic) throw new Error("the host's topic is not there");
-  await expect(model.say(SOON, "太早了")).rejects.toThrow(REFUSED.early);
-  await expect(model.like(SOON, topic.id, true)).rejects.toThrow(REFUSED.earlyLike);
+  await expect(unwrapOutcome(model.commands.ask.run({ event: SOON, text: "太早了" }))).rejects.toThrow(REFUSED.early);
+  await expect(unwrapOutcome(model.commands.lean.run({ event: SOON, thought: topic.id, on: true }))).rejects.toThrow(REFUSED.earlyLike);
 
   device.seed(HOST, {
     type: "ev/event",
@@ -609,15 +613,15 @@ test("a thought is written only once the event has started, or a host started it
     body: { title: "晚场", start: NOW + HOUR, end: NOW + 2 * HOUR, place: "", about: "", live: true, state: "live" },
   });
   await device.settle();
-  await model.say(SOON, "提前开始了");
+  await unwrapOutcome(model.commands.ask.run({ event: SOON, text: "提前开始了" }));
   expect(roomOf(model, SOON).flow.map((x) => x.text)).toEqual(["预置的话题", "提前开始了"]);
 
-  await model.say(EVENT, "正在进行");
+  await unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "正在进行" }));
   const going = roomOf(model).flow.find((x) => x.text === "正在进行");
   if (!going) throw new Error("the thought is not there");
   device.tick(2 * HOUR);
-  await expect(model.say(EVENT, "散场以后")).rejects.toThrow(REFUSED.late);
-  await expect(model.like(EVENT, going.id, true)).rejects.toThrow(REFUSED.lateLike);
+  await expect(unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "散场以后" }))).rejects.toThrow(REFUSED.late);
+  await expect(unwrapOutcome(model.commands.lean.run({ event: EVENT, thought: going.id, on: true }))).rejects.toThrow(REFUSED.lateLike);
   expect(
     device
       .records("live/say")
@@ -639,9 +643,13 @@ test("no one writes in the room before the event starts, its host included", asy
     body: { title: "晚场", start: NOW + 6 * HOUR, end: NOW + 7 * HOUR, place: "", about: "", live: true },
   });
   await device.settle();
-  await expect(model.say(SOON, "主持人也要等开始", { named: true })).rejects.toThrow(REFUSED.early);
+  await expect(unwrapOutcome(model.commands.ask.run({ event: SOON, text: "主持人也要等开始", ...{ named: true } }))).rejects.toThrow(
+    REFUSED.early,
+  );
   device.as(GUEST, []);
-  await expect(model.say(SOON, "我也想先说", { named: true })).rejects.toThrow(REFUSED.early);
+  await expect(unwrapOutcome(model.commands.ask.run({ event: SOON, text: "我也想先说", ...{ named: true } }))).rejects.toThrow(
+    REFUSED.early,
+  );
   expect(device.records("live/say")).toHaveLength(0);
   expect(roomOf(model, SOON).flow).toEqual([]);
 });
@@ -662,18 +670,18 @@ test("only hosts and those checked in with a sign-up that stands write and like;
   expect(roomOf(model).placed.people).toBe(1);
 
   device.as(PENDING, [], false);
-  await expect(model.say(EVENT, "我也说一句")).rejects.toThrow(REFUSED.writer);
-  await expect(model.like(EVENT, ref(HOST, "h"), true)).rejects.toThrow(REFUSED.liker);
+  await expect(unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "我也说一句" }))).rejects.toThrow(REFUSED.writer);
+  await expect(unwrapOutcome(model.commands.lean.run({ event: EVENT, thought: ref(HOST, "h"), on: true }))).rejects.toThrow(REFUSED.liker);
   device.office("curator", ["did:zu:curator"]);
   device.as("did:zu:curator", ["curator"]);
-  await expect(model.say(EVENT, "策展人没签到")).rejects.toThrow(REFUSED.writer);
+  await expect(unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "策展人没签到" }))).rejects.toThrow(REFUSED.writer);
 
   checkIn(device, PENDING);
   device.as(PENDING, [], false);
   await device.settle();
   expect(roomOf(model).flow.map((x) => x.text)).toEqual(["开场", "报了名没签到"]);
   expect(roomOf(model).flow[0]?.likes.has(PENDING)).toBe(true);
-  await model.say(EVENT, "签到以后，外城的人也能写");
+  await unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "签到以后，外城的人也能写" }));
   expect(roomOf(model).flow.at(-1)?.text).toBe("签到以后，外城的人也能写");
 });
 
@@ -689,10 +697,10 @@ test("where the host approves sign-ups, one checked in but not yet approved writ
   device.seed(GUEST, { type: "ev/join", key: EVENT, to: CITY, body: {} });
   checkIn(device, GUEST);
   await device.settle();
-  await expect(model.say(EVENT, "还没批准")).rejects.toThrow(REFUSED.writer);
+  await expect(unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "还没批准" }))).rejects.toThrow(REFUSED.writer);
   device.seed(HOST, { type: "ev/ok", key: `talk~${GUEST}`, to: CITY, body: { event: EVENT, who: GUEST, ok: true } });
   await arrive(device);
-  await model.say(EVENT, "批准了");
+  await unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "批准了" }));
   expect(roomOf(model).flow.map((x) => x.text)).toEqual(["批准了"]);
 });
 
@@ -708,11 +716,11 @@ test("where the event checks no one in, a sign-up that stands is enough to write
   device.seed(HOST, say("h", NOW - 40_000, "开场"));
   device.seed("did:zu:walker", say("w", NOW - 30_000, "没报名"));
   await device.settle();
-  await expect(model.say(EVENT, "还没报名")).rejects.toThrow(REFUSED.writer);
+  await expect(unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "还没报名" }))).rejects.toThrow(REFUSED.writer);
   device.seed(GUEST, { type: "ev/join", key: EVENT, to: CITY, body: {} });
   await arrive(device);
-  await model.say(EVENT, "报了名就能写");
-  await model.like(EVENT, ref(HOST, "h"), true);
+  await unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "报了名就能写" }));
+  await unwrapOutcome(model.commands.lean.run({ event: EVENT, thought: ref(HOST, "h"), on: true }));
   expect(roomOf(model).flow.map((x) => [x.text, x.ups])).toEqual([
     ["开场", 1],
     ["报了名就能写", 0],
@@ -738,7 +746,7 @@ test("a room of an event that started before the rule keeps the city's residents
   await device.settle();
   expect(roomOf(model, ref(HOST, "old")).flow.map((x) => x.text)).toEqual(["居民在 old"]);
   expect(roomOf(model, ref(HOST, "new")).flow).toEqual([]);
-  await model.say(ref(HOST, "old"), "旧房间照旧能写");
+  await unwrapOutcome(model.commands.ask.run({ event: ref(HOST, "old"), text: "旧房间照旧能写" }));
   expect(roomOf(model, ref(HOST, "old")).flow.at(-1)?.text).toBe("旧房间照旧能写");
 });
 
@@ -756,7 +764,7 @@ test("a reply is a thought that names the one it answers: an open thought of the
   device.seed(HOST, say("c", NOW - 10_000, "另一场的话", ref(HOST, "other")));
   await device.settle();
 
-  await model.say(EVENT, "  我觉得先讲人  ", { re: ref(HOST, "a") });
+  await unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "  我觉得先讲人  ", ...{ re: ref(HOST, "a") } }));
   expect(device.records("live/say").find((r) => r.header.by === GUEST)?.body).toEqual({
     event: EVENT,
     text: "我觉得先讲人",
@@ -767,9 +775,15 @@ test("a reply is a thought that names the one it answers: an open thought of the
     ["我觉得先讲人", ref(HOST, "a")],
   ]);
 
-  await expect(model.say(EVENT, "回应隐藏的", { re: ref(HOST, "b") })).rejects.toThrow(REFUSED.re);
-  await expect(model.say(EVENT, "回应别场的", { re: ref(HOST, "c") })).rejects.toThrow(REFUSED.re);
-  await expect(model.say(EVENT, "回应没有的", { re: ref(HOST, "nothing") })).rejects.toThrow(REFUSED.re);
+  await expect(unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "回应隐藏的", ...{ re: ref(HOST, "b") } }))).rejects.toThrow(
+    REFUSED.re,
+  );
+  await expect(unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "回应别场的", ...{ re: ref(HOST, "c") } }))).rejects.toThrow(
+    REFUSED.re,
+  );
+  await expect(
+    unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "回应没有的", ...{ re: ref(HOST, "nothing") } })),
+  ).rejects.toThrow(REFUSED.re);
   expect(device.records("live/say").filter((r) => r.header.by === GUEST)).toHaveLength(1);
 });
 
@@ -791,7 +805,7 @@ test("offline, a reply is written, shown as not yet sent with what it answers, a
   const { device, model } = room(GUEST, [], { offline: true });
   device.seed(HOST, say("a", NOW - 30_000, "先讲预算"));
   await device.settle();
-  await model.say(EVENT, "断网时的不同看法", { re: ref(HOST, "a") });
+  await unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "断网时的不同看法", ...{ re: ref(HOST, "a") } }));
   expect(roomOf(model).flow.map((x) => [x.text, x.re, x.pending])).toEqual([
     ["先讲预算", undefined, false],
     ["断网时的不同看法", ref(HOST, "a"), true],
@@ -817,7 +831,7 @@ test("those who moderate mark a thought as off the point or as a repeat of anoth
   const of = (id: string) => roomOf(model).flow.find((x) => x.id === id);
   expect(of(two)?.mark).toBeUndefined();
 
-  await model.mark(EVENT, one, "off");
+  await unwrapOutcome(model.commands.mark.run({ event: EVENT, thought: one, as: "off" }));
   expect(marks()).toEqual([
     ["did:zu:mallory", two, { as: "off" }],
     [HOST, one, { as: "off" }],
@@ -826,25 +840,27 @@ test("those who moderate mark a thought as off the point or as a repeat of anoth
   expect(roomOf(model).flow.map((x) => x.text)).toEqual(["先讲问题", "问题先讲清楚", "开场"]);
   expect(roomOf(model).off.map((x) => x.id)).toEqual([one]);
 
-  await expect(model.mark(EVENT, two, "dup")).rejects.toThrow(REFUSED.dup);
-  await expect(model.mark(EVENT, two, "dup", two)).rejects.toThrow(REFUSED.dup);
-  await expect(model.mark(EVENT, two, "dup", ref(GUEST, "elsewhere"))).rejects.toThrow(REFUSED.dup);
-  await model.mark(EVENT, two, "dup", one);
+  await expect(unwrapOutcome(model.commands.mark.run({ event: EVENT, thought: two, as: "dup" }))).rejects.toThrow(REFUSED.dup);
+  await expect(unwrapOutcome(model.commands.mark.run({ event: EVENT, thought: two, as: "dup", of: two }))).rejects.toThrow(REFUSED.dup);
+  await expect(
+    unwrapOutcome(model.commands.mark.run({ event: EVENT, thought: two, as: "dup", of: ref(GUEST, "elsewhere") })),
+  ).rejects.toThrow(REFUSED.dup);
+  await unwrapOutcome(model.commands.mark.run({ event: EVENT, thought: two, as: "dup", of: one }));
   expect(of(two)).toMatchObject({ mark: "dup", dupOf: one });
 
-  await model.unmark(EVENT, one);
+  await unwrapOutcome(model.commands.unmark.run({ event: EVENT, thought: one }));
   expect(of(one)?.mark).toBeUndefined();
   expect(roomOf(model).off).toEqual([]);
 
   device.seed("did:zu:curator", { type: "live/mark", key: two, to: CITY, body: { as: "dup", of: one } });
   await arrive(device);
-  await expect(model.unmark(EVENT, two)).rejects.toThrow(REFUSED.marked);
+  await expect(unwrapOutcome(model.commands.unmark.run({ event: EVENT, thought: two }))).rejects.toThrow(REFUSED.marked);
   expect(marks().filter(([by]) => by !== "did:zu:mallory")).toEqual([["did:zu:curator", two, { as: "dup", of: one }]]);
   expect(of(two)).toMatchObject({ mark: "dup", dupOf: one });
 
   device.as(GUEST, []);
-  await expect(model.mark(EVENT, one, "off")).rejects.toThrow(REFUSED.host);
-  await expect(model.unmark(EVENT, two)).rejects.toThrow(REFUSED.host);
+  await expect(unwrapOutcome(model.commands.mark.run({ event: EVENT, thought: one, as: "off" }))).rejects.toThrow(REFUSED.host);
+  await expect(unwrapOutcome(model.commands.unmark.run({ event: EVENT, thought: two }))).rejects.toThrow(REFUSED.host);
   expect(marks()).toHaveLength(2);
 });
 
@@ -901,15 +917,15 @@ test("what is marked is not sent to the city's AI and is no stance toward the fo
   await device.settle();
   expect(roomOf(model).voices).toBe(5);
 
-  await model.mark(EVENT, ref(G5, "s5"), "dup", ref(GUEST, "s1"));
-  await model.mark(EVENT, ref(G2, "s6"), "off");
-  await model.mark(EVENT, ref(G4, "s4"), "off");
+  await unwrapOutcome(model.commands.mark.run({ event: EVENT, thought: ref(G5, "s5"), as: "dup", of: ref(GUEST, "s1") }));
+  await unwrapOutcome(model.commands.mark.run({ event: EVENT, thought: ref(G2, "s6"), as: "off" }));
+  await unwrapOutcome(model.commands.mark.run({ event: EVENT, thought: ref(G4, "s4"), as: "off" }));
   expect(roomOf(model).voices).toBe(3);
   device.tick(20_000);
   await model.poll(EVENT);
   expect(asked).toHaveLength(0);
 
-  await model.unmark(EVENT, ref(G4, "s4"));
+  await unwrapOutcome(model.commands.unmark.run({ event: EVENT, thought: ref(G4, "s4") }));
   expect(roomOf(model).voices).toBe(4);
   device.tick(20_000);
   await model.poll(EVENT);
@@ -933,10 +949,10 @@ test("offline, a host marks a thought and unmarks it; the room shows it at once 
   device.seed(GUEST, say("s1", NOW - 2000, "先讲问题"));
   device.seed(GUEST, say("s2", NOW - 1000, "问题先讲"));
   await device.settle();
-  await model.mark(EVENT, ref(GUEST, "s2"), "dup", ref(GUEST, "s1"));
-  await model.mark(EVENT, ref(GUEST, "s1"), "off");
+  await unwrapOutcome(model.commands.mark.run({ event: EVENT, thought: ref(GUEST, "s2"), as: "dup", of: ref(GUEST, "s1") }));
+  await unwrapOutcome(model.commands.mark.run({ event: EVENT, thought: ref(GUEST, "s1"), as: "off" }));
   expect(roomOf(model).flow.map((x) => x.mark)).toEqual(["off", "dup"]);
-  await model.unmark(EVENT, ref(GUEST, "s1"));
+  await unwrapOutcome(model.commands.unmark.run({ event: EVENT, thought: ref(GUEST, "s1") }));
   expect(roomOf(model).flow.map((x) => x.mark)).toEqual([undefined, "dup"]);
   await arrive(device);
   expect(device.records("live/mark").map((r) => [r.header.key, r.body])).toEqual([[ref(GUEST, "s2"), { as: "dup", of: ref(GUEST, "s1") }]]);
@@ -1017,7 +1033,7 @@ test("after the first summary new thoughts are only sorted into its views, the o
   device.seed(G6, { ...say("s8", NOW + 24_000, "不同意，先讲清"), body: { event: EVENT, text: "不同意，先讲清", re: ref(G5, "s5") } });
   device.seed(G4, say("s9", NOW + 25_000, "广告"));
   await device.settle();
-  await model.mark(EVENT, ref(G4, "s9"), "off");
+  await unwrapOutcome(model.commands.mark.run({ event: EVENT, thought: ref(G4, "s9"), as: "off" }));
   device.tick(20_000);
   await model.poll(EVENT);
   expect(kinds()).toEqual(["whole", "sort", "learn"]);
@@ -1072,22 +1088,22 @@ test("too few thoughts fitting none teach nothing; a room taught nothing is not 
   device.seed(G6, say("s6", NOW + 22_000, "试点也行"));
   await device.settle();
   device.tick(60_000);
-  await model.ask(EVENT, true);
+  await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: true }));
   expect(kinds()).toEqual(["whole", "sort"]);
   expect(roomOf(model).view?.loose).toHaveLength(2);
   device.seed(G5, say("s7", NOW + 81_000, "小范围先做"));
   await device.settle();
   device.tick(60_000);
-  await model.ask(EVENT, true);
+  await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: true }));
   expect(kinds()).toEqual(["whole", "sort", "sort", "learn"]);
   expect(roomOf(model).view?.views.map((v) => [v.id, v.slot, v.of.length])).toEqual([[0, 0, 4]]);
   device.tick(60_000);
-  await model.ask(EVENT, true);
+  await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: true }));
   expect(kinds()).toHaveLength(4);
   device.seed(G6, say("s8", NOW + 201_000, "先找一个班试"));
   await device.settle();
   device.tick(60_000);
-  await model.ask(EVENT, true);
+  await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: true }));
   expect(kinds()).toEqual(["whole", "sort", "sort", "learn", "sort", "learn"]);
 });
 
@@ -1130,7 +1146,7 @@ test("the whole room is regrouped when the views allowed grow and ten minutes af
   await device.settle();
   device.tick(60_000);
   await model.poll(EVENT);
-  await model.ask(EVENT, true);
+  await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: true }));
   expect(kinds()).toHaveLength(5);
   expect(roomOf(model).view).toEqual(view);
 });
@@ -1197,7 +1213,7 @@ test("a sorting answer that cannot be read keeps the room as it was and has it r
   expect(kinds()).toEqual(["whole", "sort"]);
   expect(roomOf(model).view).toEqual(before);
   device.tick(60_000);
-  await model.ask(EVENT, true);
+  await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: true }));
   expect(kinds()).toEqual(["whole", "sort", "whole"]);
 });
 
@@ -1265,7 +1281,7 @@ test("blind-signature anonymity: defaults to anonymous via POPRF pass, optional 
   const mySeat = roomOf(model).mySeat;
   expect(mySeat).toMatch(/^z6Mk/);
 
-  await model.say(EVENT, "默认匿名想法");
+  await unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "默认匿名想法" }));
   await arrive(device);
   expect(issuedCount).toBe(1);
   const anonThought = roomOf(model).open.find((x) => x.text === "默认匿名想法");
@@ -1273,7 +1289,7 @@ test("blind-signature anonymity: defaults to anonymous via POPRF pass, optional 
   expect(anonThought?.id.startsWith(`${CITY}~`)).toBe(true);
   expect(device.records("live/say").filter((r) => r.header.by === GUEST)).toHaveLength(0);
 
-  await model.say(EVENT, "可选署名想法", { named: true });
+  await unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "可选署名想法", ...{ named: true } }));
   await arrive(device);
   const namedThought = roomOf(model).open.find((x) => x.text === "可选署名想法");
   expect(namedThought).toMatchObject({ anon: false, mine: true, by: GUEST });
@@ -1285,7 +1301,7 @@ test("blind-signature anonymity: defaults to anonymous via POPRF pass, optional 
   expect(hostThought).not.toHaveProperty("seed");
   if (!hostThought || !mySeat) throw new Error("missing thought or seat");
 
-  await model.like(EVENT, hostThought.id, true);
+  await unwrapOutcome(model.commands.lean.run({ event: EVENT, thought: hostThought.id, on: true }));
   await arrive(device);
   expect(
     roomOf(model)
@@ -1294,7 +1310,7 @@ test("blind-signature anonymity: defaults to anonymous via POPRF pass, optional 
   ).toBe(true);
   expect(roomOf(model).placed.mine).toBe("u");
 
-  await model.like(EVENT, hostThought.id, false);
+  await unwrapOutcome(model.commands.lean.run({ event: EVENT, thought: hostThought.id, on: false }));
   await arrive(device);
   expect(
     roomOf(model)
@@ -1307,5 +1323,7 @@ test("requesting anonymous posting explicitly when svc.live is absent fails with
   const { device, model } = room(GUEST, []);
   await device.settle();
   expect(now(model).anon).toBe(false);
-  await expect(model.say(EVENT, "必须匿名", { named: false })).rejects.toThrow(REFUSED.noAnon);
+  await expect(unwrapOutcome(model.commands.ask.run({ event: EVENT, text: "必须匿名", ...{ named: false } }))).rejects.toThrow(
+    REFUSED.noAnon,
+  );
 });

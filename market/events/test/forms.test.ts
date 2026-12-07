@@ -1,14 +1,11 @@
-import { defaultEventFeedbackDef, defaultHostApplyDef, formDefKey } from "@pol/app-kit";
+import { defaultEventFeedbackDef, defaultHostApplyDef, formDefKey, unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as events from "../src/index.ts";
 import type { EventsModel, SubmitEventFormOptions } from "../src/model.ts";
 import { modelOn } from "./drive.ts";
 
-const submit = (api: EventsModel, options: SubmitEventFormOptions) => {
-  if (!api.submitForm) throw new Error("submitForm unavailable");
-  return api.submitForm(options);
-};
+const submit = (api: EventsModel, options: SubmitEventFormOptions) => unwrapOutcome(api.commands.submitForm.run(options));
 
 const CITY = "did:zu:city";
 const COORD = "did:zu:coord";

@@ -1,4 +1,4 @@
-import { checkUnit } from "@pol/app-kit";
+import { checkUnit, unwrapOutcome } from "@pol/app-kit";
 import { type FakeService, failure, start } from "@pol/app-kit/testing";
 import { bodyCid, type Header, recordCid, utf8, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
@@ -135,8 +135,10 @@ test("opens from this device while the host hangs, and edits, undoes and redoes 
   expect(model.sources.studio.getSnapshot().loaded).toBe(true);
   expect(model.sources.studio.getSnapshot().drafts).toEqual([]);
 
-  const id = await model.createDraft();
-  await model.addSounds(id, [sound("host.wav", 60_000), sound("guest.wav", 59_700, -300)], "session");
+  const id = (await unwrapOutcome(model.commands.create.run({}))).id;
+  await unwrapOutcome(
+    model.commands.importAudio.run({ id, sounds: [sound("host.wav", 60_000), sound("guest.wav", 59_700, -300)], as: "session" }),
+  );
   let d = model.sources.studio.getSnapshot().drafts[0];
   if (!d) throw new Error("no draft");
   expect(d.sessions).toHaveLength(1);
@@ -149,38 +151,56 @@ test("opens from this device while the host hangs, and edits, undoes and redoes 
   expect([...dev.files.values()].every((f) => f.state === "pending")).toBe(true);
   expect(dev.kept.has(`pod/draft\u0000${id}`)).toBe(true);
 
-  await model.edit(id, { op: "cut", fromMs: 10_000, toMs: 20_000 });
+  await unwrapOutcome(model.commands.edit.run({ id, op: "cut", fromMs: 10_000, toMs: 20_000 }));
   d = model.sources.studio.getSnapshot().drafts[0];
   expect(d?.clips.map((c) => [c.fromMs, c.toMs])).toEqual([
     [0, 10_000],
     [20_000, 60_300],
   ]);
   expect(model.sources.studio.getSnapshot().history[id]).toEqual({ undo: 2, redo: 0 });
-  await model.undo(id);
+  await unwrapOutcome(model.commands.undo.run({ id }));
   expect(model.sources.studio.getSnapshot().drafts[0]?.clips).toHaveLength(1);
   expect(model.sources.studio.getSnapshot().history[id]).toEqual({ undo: 1, redo: 1 });
-  await model.redo(id);
+  await unwrapOutcome(model.commands.redo.run({ id }));
   expect(model.sources.studio.getSnapshot().drafts[0]?.clips).toHaveLength(2);
 
-  await model.setFields(id, {
-    title: "把录音室装进手机",
-    episodeNumber: 12,
-    export: { format: "wav", stereo: false, lufs: -14, chapters: true, tags: true },
-  });
+  await unwrapOutcome(
+    model.commands.update.run({
+      id,
+      title: "把录音室装进手机",
+      episodeNumber: 12,
+      exportFormat: "wav",
+      exportStereo: false,
+      exportLufs: -14,
+      exportChapters: true,
+      exportTags: true,
+    }),
+  );
   d = model.sources.studio.getSnapshot().drafts[0];
   expect([d?.title, d?.episodeNumber, d?.export.lufs]).toEqual(["把录音室装进手机", 12, -14]);
-  await expect(model.setFields(id, { export: { format: "wav", stereo: false, lufs: -20, chapters: true, tags: true } })).rejects.toThrow();
+  await expect(
+    unwrapOutcome(
+      model.commands.update.run({
+        id,
+        exportFormat: "wav",
+        exportStereo: false,
+        exportLufs: -20,
+        exportChapters: true,
+        exportTags: true,
+      }),
+    ),
+  ).rejects.toThrow();
 
   const made = { at: NOW, format: "wav", size: 4, durationMs: 50_300, lufsTenths: -161, peakTenths: -12, chapters: 1, from: NOW } as const;
-  await model.recordExport(id, made, new Uint8Array([1, 2, 3, 4]), "audio/wav");
+  await unwrapOutcome(model.commands.recordExport.run({ id, ...made, bytes: new Uint8Array([1, 2, 3, 4]), mime: "audio/wav" }));
   const last = model.sources.studio.getSnapshot().drafts[0]?.lastExport;
   expect([last?.lufsTenths, last?.peakTenths, last?.cid !== ""]).toEqual([-161, -12, true]);
 
-  await model.bin(id);
+  await unwrapOutcome(model.commands.bin.run({ id }));
   expect(model.sources.studio.getSnapshot().drafts).toEqual([]);
   expect(model.sources.studio.getSnapshot().binned.map((x) => x.id)).toEqual([id]);
-  await model.unbin(id);
-  await model.deleteDraft(id);
+  await unwrapOutcome(model.commands.bin.run({ id, restore: true }));
+  await unwrapOutcome(model.commands.remove.run({ id }));
   expect(model.sources.studio.getSnapshot().drafts).toEqual([]);
   expect(dev.kept.has(`pod/draft\u0000${id}`)).toBe(false);
 });
@@ -213,8 +233,8 @@ test("imports every part of a recording made with 录音, with its marks", async
   const model = dev.model<PodcastModel>("podcast");
   await dev.settle();
   expect(model.sources.studio.getSnapshot().tapeTakes.map((t) => t.key)).toEqual(["take-field"]);
-  const id = await model.createDraft();
-  await model.importTapeTake(id, "take-field");
+  const id = (await unwrapOutcome(model.commands.create.run({}))).id;
+  await unwrapOutcome(model.commands.importTape.run({ id, takeKey: "take-field" }));
   const d = model.sources.studio.getSnapshot().drafts[0];
   expect(d?.title).toBe("播客室对谈");
   expect(d?.assets.map((a) => [a.cid, a.offsetMs])).toEqual([
@@ -387,12 +407,12 @@ test("enriches own tapeTakes with event title and tags, and resolves Archive cov
   expect(snap.archiveMaterials?.some((m) => m.title === "录音间合照" && m.tags.includes("声音"))).toBe(true);
   expect(snap.privateMaterials?.map((m) => m.title)).toEqual(["我的未公开采访提纲"]);
 
-  const picked = await model.pickArchiveCover?.(coverCid, "image/png");
-  expect(picked?.cid).toBe(coverCid);
-  expect(picked?.size).toBe(coverBytes.byteLength);
+  const picked = await unwrapOutcome(model.commands.pickArchiveCover.run({ cid: coverCid, mime: "image/png" }));
+  expect(picked.cid).toBe(coverCid);
+  expect(picked.size).toBe(coverBytes.byteLength);
 
-  const quotes = await model.loadTapeQuotes?.("arc:did:zu:ada~take-ws");
-  expect(quotes?.[0]).toMatchObject({
+  const quotes = (await unwrapOutcome(model.commands.loadTapeQuotes.run({ itemId: "arc:did:zu:ada~take-ws" }))).quotes;
+  expect(quotes[0]).toMatchObject({
     timeLabel: "00:32",
     speaker: "Ada",
     marked: true,
@@ -458,17 +478,19 @@ test("startTranscript polls svc.stt >30 rounds without timing out, merges chunk 
   await dev.settle();
   expect(model.sources.studio.getSnapshot().sttAvailable).toBe(true);
 
-  const id = await model.createDraft();
-  await model.addSounds(id, [mp3Sound()], "session");
+  const id = (await unwrapOutcome(model.commands.create.run({}))).id;
+  await unwrapOutcome(model.commands.importAudio.run({ id, sounds: [mp3Sound()], as: "session" }));
   const session = model.sources.studio.getSnapshot().drafts.find((d) => d.id === id)?.sessions[0]?.id ?? "";
 
-  await model.startTranscript?.(
-    id,
-    [
-      { session, startMs: 0, bytes: utf8("chunk1"), mime: "audio/mpeg" },
-      { session, startMs: 600_000, bytes: utf8("chunk22"), mime: "audio/mpeg" },
-    ],
-    "zh",
+  await unwrapOutcome(
+    model.commands.startTranscript.run({
+      id,
+      chunks: [
+        { session, startMs: 0, bytes: utf8("chunk1"), mime: "audio/mpeg" },
+        { session, startMs: 600_000, bytes: utf8("chunk22"), mime: "audio/mpeg" },
+      ],
+      lang: "zh",
+    }),
   );
   for (let i = 0; i < 45; i++) await dev.settle();
 
@@ -513,11 +535,11 @@ test("pending svc.stt job resumes seamlessly across page reload without restarti
   const dev1 = start(podcastApp, { city: CITY, me: "did:zu:ada", now: NOW, services: { stt: makeStt(999) } });
   const m1 = dev1.model<PodcastModel>("podcast");
   await dev1.settle();
-  const id = await m1.createDraft();
-  await m1.addSounds(id, [mp3Sound()], "session");
+  const id = (await unwrapOutcome(m1.commands.create.run({}))).id;
+  await unwrapOutcome(m1.commands.importAudio.run({ id, sounds: [mp3Sound()], as: "session" }));
   const session = m1.sources.studio.getSnapshot().drafts.find((d) => d.id === id)?.sessions[0]?.id ?? "";
 
-  await m1.startTranscript?.(id, [{ session, startMs: 0, bytes: utf8("audio"), mime: "audio/mpeg" }]);
+  await unwrapOutcome(m1.commands.startTranscript.run({ id, chunks: [{ session, startMs: 0, bytes: utf8("audio"), mime: "audio/mpeg" }] }));
   await dev1.settle();
   expect(m1.sources.studio.getSnapshot().drafts.find((d) => d.id === id)?.transcriptJob?.jobId).toBe("persisted-job-1");
   dev1.dispose();
@@ -563,11 +585,11 @@ test("svc.stt handles offline retries preserving jobId, gone errors, cancelTrans
   const dev = start(podcastApp, { city: CITY, me: "did:zu:ada", now: NOW, services: { stt: sttOfflineThenOk } });
   const m = dev.model<PodcastModel>("podcast");
   await dev.settle();
-  const id = await m.createDraft();
-  await m.addSounds(id, [mp3Sound()], "session");
+  const id = (await unwrapOutcome(m.commands.create.run({}))).id;
+  await unwrapOutcome(m.commands.importAudio.run({ id, sounds: [mp3Sound()], as: "session" }));
   const session = m.sources.studio.getSnapshot().drafts.find((d) => d.id === id)?.sessions[0]?.id ?? "";
 
-  await m.startTranscript?.(id, [{ session, startMs: 0, bytes: utf8("audio"), mime: "audio/mpeg" }]);
+  await unwrapOutcome(m.commands.startTranscript.run({ id, chunks: [{ session, startMs: 0, bytes: utf8("audio"), mime: "audio/mpeg" }] }));
   for (let i = 0; i < 8; i++) await dev.settle();
 
   const failedDraft = m.sources.studio.getSnapshot().drafts.find((d) => d.id === id);
@@ -575,7 +597,7 @@ test("svc.stt handles offline retries preserving jobId, gone errors, cancelTrans
   expect(failedDraft?.transcriptJob?.jobId).toBe("j-offline");
 
   online = true;
-  await m.resumeTranscript?.(id);
+  await unwrapOutcome(m.commands.resumeTranscript.run({ id }));
   for (let i = 0; i < 6; i++) await dev.settle();
   expect(
     m.sources.studio
@@ -588,11 +610,11 @@ test("svc.stt handles offline retries preserving jobId, gone errors, cancelTrans
     if (call === "start") return { job: "j-gone" };
     throw failure("gone", "gone", "svc.stt", "get");
   });
-  await m.startTranscript?.(id, [{ session, startMs: 0, bytes: utf8("audio"), mime: "audio/mpeg" }]);
+  await unwrapOutcome(m.commands.startTranscript.run({ id, chunks: [{ session, startMs: 0, bytes: utf8("audio"), mime: "audio/mpeg" }] }));
   for (let i = 0; i < 6; i++) await dev.settle();
   expect(m.sources.studio.getSnapshot().drafts.find((d) => d.id === id)?.transcriptJob?.status).toBe("failed");
 
-  await m.cancelTranscript?.(id);
+  await unwrapOutcome(m.commands.cancelTranscript.run({ id }));
   expect(m.sources.studio.getSnapshot().drafts.find((d) => d.id === id)?.transcriptJob).toBeUndefined();
   dev.dispose();
 
@@ -710,8 +732,8 @@ test("importTapeTake automatically populates draft transcript and speaker names 
 
   const m = dev.model<PodcastModel>("podcast");
   await dev.settle();
-  const id = await m.createDraft();
-  await m.importTapeTake(id, "take-tr");
+  const id = (await unwrapOutcome(m.commands.create.run({}))).id;
+  await unwrapOutcome(m.commands.importTape.run({ id, takeKey: "take-tr" }));
 
   const draft = m.sources.studio.getSnapshot().drafts.find((d) => d.id === id);
   expect(draft?.transcript?.speakers).toEqual({ S1: "阿泽", S2: "林溪" });
@@ -836,45 +858,51 @@ test("podSpacesUnit and podFormsUnit are order-invariant and studio bookRoom / c
   expect(initialSnap.room?.spaces.map((s) => s.id)).toEqual(["sp-pod"]);
 
   await expect(
-    m.bookRoom?.({
-      spaceId: "sp-pod",
-      start: NOW + HOUR,
-      end: NOW + 2 * HOUR,
-      title: "冲突时段",
-      answers: { topic: "主题", background: "背景" },
-    }),
+    unwrapOutcome(
+      m.commands.bookRoom.run({
+        spaceId: "sp-pod",
+        start: NOW + HOUR,
+        end: NOW + 2 * HOUR,
+        title: "冲突时段",
+        answers: { topic: "主题", background: "背景" },
+      }),
+    ),
   ).rejects.toThrow("Conflicts with");
 
   await expect(
-    m.bookRoom?.({
+    unwrapOutcome(
+      m.commands.bookRoom.run({
+        spaceId: "sp-pod",
+        start: NOW + 3 * HOUR,
+        end: NOW + 4 * HOUR,
+        title: "缺项",
+        answers: { topic: "主题", background: "" },
+      }),
+    ),
+  ).rejects.toThrow();
+
+  const booked = await unwrapOutcome(
+    m.commands.bookRoom.run({
       spaceId: "sp-pod",
       start: NOW + 3 * HOUR,
       end: NOW + 4 * HOUR,
-      title: "缺项",
-      answers: { topic: "主题", background: "" },
+      title: "第 13 期现场录音",
+      answers: {
+        topic: "本地优先协议",
+        background: "主播阿泽与嘉宾林溪",
+        outline: "https://example.org/outline",
+        equipment: "双动圈话筒",
+        contact: { channel: "Telegram", value: "@ada_pod" },
+      },
     }),
-  ).rejects.toThrow();
-
-  const booked = await m.bookRoom?.({
-    spaceId: "sp-pod",
-    start: NOW + 3 * HOUR,
-    end: NOW + 4 * HOUR,
-    title: "第 13 期现场录音",
-    answers: {
-      topic: "本地优先协议",
-      background: "主播阿泽与嘉宾林溪",
-      outline: "https://example.org/outline",
-      equipment: "双动圈话筒",
-      contact: { channel: "Telegram", value: "@ada_pod" },
-    },
-  });
-  expect(booked?.holdId).toContain("did:zu:ada~");
+  );
+  expect(booked.holdId).toContain("did:zu:ada~");
 
   await dev.settle();
   const snapAfterBook = m.sources.studio.getSnapshot();
   expect(snapAfterBook.room?.mine).toHaveLength(1);
   expect(snapAfterBook.room?.mine[0]?.hold).toMatchObject({
-    id: booked?.holdId,
+    id: booked.holdId,
     standing: "wait",
     screen: true,
     from: "podcast",
@@ -888,9 +916,11 @@ test("podSpacesUnit and podFormsUnit are order-invariant and studio bookRoom / c
     contact: { channel: "Telegram", value: "@ada_pod" },
   });
 
-  await expect(m.cancelRoomBooking?.("did:zu:bob~h-bob")).rejects.toThrow("You can only cancel your own bookings.");
+  await expect(unwrapOutcome(m.commands.cancelRoomBooking.run({ holdId: "did:zu:bob~h-bob" }))).rejects.toThrow(
+    "You can only cancel your own bookings.",
+  );
 
-  await m.cancelRoomBooking?.(booked?.holdId ?? "");
+  await unwrapOutcome(m.commands.cancelRoomBooking.run({ holdId: booked.holdId }));
   await dev.settle();
   expect(m.sources.studio.getSnapshot().room?.mine).toHaveLength(0);
   dev.dispose();
@@ -917,13 +947,15 @@ test("podSpacesUnit and podFormsUnit are order-invariant and studio bookRoom / c
   const anonModel = anon.model<PodcastModel>("podcast");
   await anon.settle();
   await expect(
-    anonModel.bookRoom?.({
-      spaceId: "sp-pod",
-      start: NOW + HOUR,
-      end: NOW + 2 * HOUR,
-      title: "访客提交",
-      answers: { topic: "主题", background: "背景" },
-    }),
+    unwrapOutcome(
+      anonModel.commands.bookRoom.run({
+        spaceId: "sp-pod",
+        start: NOW + HOUR,
+        end: NOW + 2 * HOUR,
+        title: "访客提交",
+        answers: { topic: "主题", background: "背景" },
+      }),
+    ),
   ).rejects.toThrow();
   expect(anon.askedForIdentity).toBeGreaterThan(0);
   anon.dispose();

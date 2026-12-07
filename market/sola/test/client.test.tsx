@@ -13,7 +13,7 @@ import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import type { SolaFace } from "../src/client/page.tsx";
-import { solaCommands } from "../src/commands.ts";
+import { type SolaCommandOps, solaCommands } from "../src/commands.ts";
 import { NOT_IN_OFFICE, type SolaModel, type SolaRemote } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 import { fixtureReader, layerOf } from "./screens/draw.tsx";
@@ -51,19 +51,19 @@ function modelOf() {
   const fixtures = fixtureReader();
   const layerCell = cell(layerOf());
   const boardCell = cell({ may: true, served: true, read: { group: "our-city", on: true, events: [] } });
-  const coreOps: Omit<SolaModel, "sources" | "commands" | "refresh"> = {
+  const coreOps: Omit<SolaCommandOps, "readLayer" | "readBoard"> = {
     save: async () => {
       throw new Error(NOT_IN_OFFICE);
     },
     choose: note("choose"),
     setRule: note("setRule"),
-    pick: note("pick", true),
+    pick: note("pick"),
     bindGroup: note("bindGroup"),
     unbindGroup: note("unbindGroup"),
     follow: note("follow"),
     unfollow: note("unfollow"),
     skip: note("skip"),
-    take: note("take", true),
+    take: note("take"),
     follow2: note("follow2"),
     autoOn: note("autoOn"),
     autoOff: note("autoOff"),
@@ -110,7 +110,6 @@ function modelOf() {
       readBoard: async () => boardCell.getSnapshot(),
       ...coreOps,
     }),
-    ...coreOps,
     refresh: note("refresh"),
   };
   return { model, asked };

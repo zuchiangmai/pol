@@ -1,6 +1,6 @@
 import { SITE_NAME } from "@pol/app-kit";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import type { GardenModel } from "../model.ts";
+import type { Named } from "../model.ts";
 import type { T } from "./store.ts";
 
 type State = "" | "ok" | "bad" | "busy";
@@ -9,8 +9,8 @@ interface NameRowProps {
   readonly name: string;
   readonly me: string;
   readonly host: string;
-  readonly resolve: GardenModel["resolve"];
-  readonly takeName: GardenModel["takeName"];
+  resolve(name: string): Promise<Named>;
+  takeName(name: string): Promise<void>;
   readonly t: T;
   readonly valid?: (ok: boolean) => void;
   readonly ready?: (step: () => Promise<void>) => void;

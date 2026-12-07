@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
 import fc from "fast-check";
@@ -69,7 +70,7 @@ test("a pasted link is kept on the device at once under the key the device works
       const model = device.model<EchoModel>("echo");
       await device.settle();
       let added = false;
-      const adding = model.addLink(TALK, link).then(() => {
+      const adding = unwrapOutcome(model.commands.addLink.run({ target: TALK, url: link })).then(() => {
         added = true;
       });
       await device.settle();

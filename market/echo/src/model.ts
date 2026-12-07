@@ -523,25 +523,5 @@ export interface EchoRecap {
 export interface EchoModel {
   readonly sources: { readonly echo: Source<Echo>; readonly pref: Source<EchoPref>; readonly recap: Source<EchoRecap> };
   readonly commands: EchoCommands;
-  setPref<K extends keyof EchoPref>(key: K, value: EchoPref[K]): Promise<void>;
-  saveSeed(event: string, seed: Partial<EchoSeed>): Promise<void>;
-  saveWatch(input: EchoWatchInput, existingId?: string): Promise<string>;
-  saveEventStructure(
-    targetId: string,
-    patch: { readonly steps?: readonly EchoProcessStep[]; readonly viewpoints?: readonly EchoViewpoint[] },
-  ): Promise<void>;
-  addLink(targetId: string, url: string, opts?: EchoAddLinkOptions): Promise<void>;
-  judge(targetId: string, keys: readonly string[], verdict: EchoVerdict, role?: EchoMentionRole, meta?: EchoJudgeMeta): Promise<void>;
-  revisit(targetId: string): Promise<number>;
-  keep(targetId: string, keys: readonly string[], hide: boolean): Promise<void>;
-  saveNote(targetId: string, text: string): Promise<void>;
-  publishNote(targetId: string, title: string, text: string): Promise<void>;
-  suggest(targetId: string, terms: readonly string[]): Promise<string[]>;
-  listen(event: string, seed: EchoSeed, maxCalls: number): Promise<void>;
-  listenWatch(watchId: string, maxCalls: number): Promise<void>;
-  stop(event: string): Promise<void>;
   pollJob(event: string): Promise<void>;
-  refreshService(): Promise<void>;
-  setProviderKey(provider: EchoProviderId, key: string): Promise<void>;
-  saveCaps(run: number, month: number): Promise<void>;
 }

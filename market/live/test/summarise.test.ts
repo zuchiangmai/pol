@@ -1,4 +1,4 @@
-import { ref } from "@pol/app-kit";
+import { ref, unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as live from "../src/index.ts";
@@ -102,7 +102,7 @@ test("a summary signed with a time far ahead does not hold the room: with no sou
   device.seed(HOST, { type: "live/view", key: EVENT, to: CITY, at: NOW - 1000, body: { ...VIEW, t: NOW + 365 * 24 * HOUR } });
   await device.settle();
   expect(room().view).toBeNull();
-  await model.ask(EVENT, true);
+  await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: true }));
   expect(asked).toEqual(["whole"]);
   expect(room().view?.views.map((v) => v.name)).toEqual(["先问题", "先方案"]);
 });
@@ -126,7 +126,7 @@ test("past the planned end, a room summarised once and given nothing new is regr
   expect(room().view?.t).toBeGreaterThan(NOW + HOUR);
   device.tick(60_000);
   await model.poll(EVENT);
-  await model.ask(EVENT, true);
+  await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: true }));
   expect(asked).toEqual(["whole", "whole"]);
 });
 
@@ -153,7 +153,7 @@ test("a host ending the event before its planned end has the room regrouped once
   expect(settled?.last).toBe(true);
   device.tick(5 * 60_000);
   await model.poll(EVENT);
-  await model.ask(EVENT, true);
+  await unwrapOutcome(model.commands.summarize.run({ event: EVENT, poke: true }));
   expect(asked).toEqual(["whole", "whole"]);
   expect(room().view).toEqual(settled);
 });
@@ -273,7 +273,7 @@ test("a later forged suffix cannot take the legacy agreement or view entry", asy
   expect(room().agree?.text).toBe("看法1");
   expect(room().views[0]?.says.map((x) => x.text)).toEqual(["看法1", "看法3"]);
   expect(freshOf(room().view, outOf(room().open)).map((x) => x.text)).toEqual(["Forged"]);
-  await model.hide(EVENT, ref(PEOPLE[0] ?? HOST, "s1"));
+  await unwrapOutcome(model.commands.hide.run({ event: EVENT, thought: ref(PEOPLE[0] ?? HOST, "s1") }));
   expect(room().agree).toBeNull();
   expect(room().views[0]?.says.map((x) => x.text)).toEqual(["看法3"]);
 });

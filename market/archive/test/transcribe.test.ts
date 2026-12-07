@@ -5,6 +5,7 @@ import { readCaptions } from "../src/captions.ts";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
 import type { Archive, ArchiveModel } from "../src/model.ts";
+import { type ArchiveDriver, driveArchive } from "./cmd-driver.ts";
 
 const CITY = "did:zu:city";
 const HOST = "did:zu:host";
@@ -68,7 +69,7 @@ function open(options: { me?: string; services?: Record<string, FakeService> } =
     },
   });
   device.seed(COORD, { type: "ev/review", key: `${HOST}~ev1`, to: CITY, at: NOW - 99_000_000, body: { ok: true } });
-  const api = device.model<ArchiveModel>("archive");
+  const api = driveArchive(device.model<ArchiveModel>("archive"));
   const read = async (): Promise<Archive> => {
     device.online(true);
     await device.settle();
@@ -83,9 +84,9 @@ async function until(read: () => Promise<Archive>, ok: (w: Archive) => boolean):
   return w;
 }
 
-async function deckWithAudio(api: ArchiveModel, read: () => Promise<Archive>): Promise<string> {
+async function deckWithAudio(api: ArchiveDriver, read: () => Promise<Archive>): Promise<string> {
   await read();
-  const deckId = await api.addDeck?.(EVENT, {
+  const deckId = await api.addDeck(EVENT, {
     title: "Pain, Posture and the Nervous System",
     bytes: PDF,
     type: "application/pdf",
