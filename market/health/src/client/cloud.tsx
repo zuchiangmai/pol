@@ -2,7 +2,7 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { Circle, Weight } from "lucide-react";
+import { Circle, HeartPulse, Weight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "./deps.ts";
 import type { Link, LinkCode, LinkStatus, LinkSync } from "./lib/health/cloud/link.ts";
@@ -312,5 +312,13 @@ export const withingsCloud = (deps: Deps): Cloud => ({
   icon: <Weight />,
 });
 
+export const polarCloud = (deps: Deps): Cloud => ({
+  name: "Polar",
+  link: deps.polar,
+  redirect: deps.polarRedirect,
+  portal: "https://admin.polaraccesslink.com/",
+  icon: <HeartPulse />,
+});
+
 export const cloudOf = (deps: Deps, sub: string): Cloud | null =>
-  sub === "oura" ? ouraCloud(deps) : sub === "withings" ? withingsCloud(deps) : null;
+  sub === "oura" ? ouraCloud(deps) : sub === "withings" ? withingsCloud(deps) : sub === "polar" ? polarCloud(deps) : null;

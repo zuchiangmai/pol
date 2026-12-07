@@ -4296,7 +4296,8 @@
   "155it9k570x": "打開 {name} 開發者後臺",
   "1b80ycgaw2v": "已連接 {name}",
   "0eh20ad6prw": "正在連接 {name}…",
-  "1svjz76akmn": "連接 WHOOP、Oura 或 Withings 後，同步的數據經服務器轉發，不會保存。在手機上連接時，登錄完會經本站的一個頁面回到 App。"
+  "1svjz76akmn": "連接 WHOOP、Oura 或 Withings 後，同步的數據經服務器轉發，不會保存。在手機上連接時，登錄完會經本站的一個頁面回到 App。",
+  "0ef1yuuthmm": "連接 WHOOP、Oura、Withings 或 Polar 後，同步的數據經服務器轉發，不會保存。在手機上連接時，登錄完會經本站的一個頁面回到 App。"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",

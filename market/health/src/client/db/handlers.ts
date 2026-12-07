@@ -182,10 +182,11 @@ export function openPrepared(db: Db, env: { now?: number } = {}): string[] {
   return recoverCrashed(db, env);
 }
 
-export type LinkConnector = "oura" | "withings";
+export type LinkConnector = "oura" | "withings" | "polar";
 const LINKS: Record<string, { name: string; parser: string }> = {
   oura: { name: "Oura", parser: "oura-v2" },
   withings: { name: "Withings", parser: "withings-v2" },
+  polar: { name: "Polar", parser: "polar-v3" },
 };
 
 const num = (v: unknown): number => Number(v);

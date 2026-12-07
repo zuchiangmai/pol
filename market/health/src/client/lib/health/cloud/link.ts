@@ -25,10 +25,11 @@ export interface Provider {
   againDays: number;
   gapDays: number;
   token(base: string, form: Record<string, string>): LinkRequest;
-  readToken(j: Record<string, unknown>): { access: string; refresh: string; ttl: number; user?: string } | null;
+  readToken(j: Record<string, unknown>): { access: string; refresh?: string; ttl?: number; user?: string } | null;
   tokenFail?(j: Record<string, unknown>): LinkCode | null;
   unwrap?(j: Record<string, unknown>): Record<string, unknown> | "auth" | "slow" | "server";
-  api(base: string, access: string, path: string, q?: URLSearchParams): LinkRequest;
+  api(base: string, access: string, path: string, q?: URLSearchParams, body?: unknown): LinkRequest;
+  enroll?(post: (path: string, body: unknown) => Promise<number>): Promise<LinkCode | null>;
   user?(get: Get): Promise<string | null>;
   pull(get: Get, span: { from: number; now: number; tz: number }, maybe: Maybe): Promise<ObsRow[]>;
 }
@@ -68,6 +69,8 @@ export interface Link {
   disconnect(): Promise<void>;
   connection(): Promise<{ connectedAt?: number } | null>;
 }
+
+const live = (s: Saved): boolean => !!s.userId && !!(s.refresh || s.access);
 
 class Stop extends Error {
   code: LinkCode;
@@ -109,7 +112,7 @@ export function createLink(p: Provider, d: LinkDeps): Link {
     return res;
   };
 
-  const token = async (form: Record<string, string>): Promise<{ access: string; refresh: string; expires: number; user?: string }> => {
+  const token = async (form: Record<string, string>): Promise<{ access: string; refresh?: string; expires?: number; user?: string }> => {
     const res = await send(p.token(d.net.base, form));
     const j = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     if ((res.status === 400 || res.status === 401) && typeof j?.error === "string")
@@ -119,12 +122,18 @@ export function createLink(p: Provider, d: LinkDeps): Link {
     if (failed) throw new Stop(failed);
     const t = res.ok && j ? p.readToken(j) : null;
     if (!t) throw new Stop("server");
-    return { access: t.access, refresh: t.refresh, expires: d.now() + t.ttl, ...(t.user ? { user: t.user } : {}) };
+    return {
+      access: t.access,
+      ...(t.refresh ? { refresh: t.refresh } : {}),
+      ...(t.ttl !== undefined ? { expires: d.now() + t.ttl } : {}),
+      ...(t.user ? { user: t.user } : {}),
+    };
   };
 
   const get = async (access: string, path: string, q?: URLSearchParams): Promise<Record<string, unknown> | null> => {
     const res = await send(p.api(d.net.base, access, path, q));
     if (res.status === 401) return null;
+    if (res.status === 204) return {};
     if (res.status === 403) throw new Stop("forbidden");
     if (res.status === 429) throw new Stop("slow");
     if (!res.ok) throw new Stop("server");
@@ -149,11 +158,16 @@ export function createLink(p: Provider, d: LinkDeps): Link {
       if (epoch === mine) await d.scratch.set(p.key, sealed);
     };
     const s = await load();
-    if (!s?.refresh || !s.userId) return { ok: false, code: "none" };
+    if (!s || !live(s) || !s.userId) return { ok: false, code: "none" };
     if (s.reauth) return { ok: false, code: "reauth" };
     const now = d.now();
     if (!force && s.lastSync && now - s.lastSync < EVERY_MS) return { ok: true, skipped: true };
     const refresh = async () => {
+      if (!s.refresh) {
+        s.reauth = true;
+        await keep(s);
+        throw new Stop("reauth");
+      }
       try {
         const t = await token({
           grant_type: "refresh_token",
@@ -161,7 +175,7 @@ export function createLink(p: Provider, d: LinkDeps): Link {
           client_id: s.clientId,
           client_secret: s.clientSecret,
         });
-        Object.assign(s, { access: t.access, refresh: t.refresh, expires: t.expires });
+        Object.assign(s, { access: t.access, refresh: t.refresh ?? s.refresh, expires: t.expires });
         await keep(s);
         fresh = true;
       } catch (e) {
@@ -199,7 +213,7 @@ export function createLink(p: Provider, d: LinkDeps): Link {
       }
     };
     try {
-      if (!s.access || (s.expires ?? 0) - now < SKEW_MS) await refresh();
+      if (!s.access || (s.expires !== undefined && s.expires - now < SKEW_MS)) await refresh();
       const from = s.lastSync ? Math.max(now - p.gapDays * DAY, Math.min(now, s.lastSync) - p.againDays * DAY) : now - p.firstDays * DAY;
       const rows = await p.pull(authed, { from, now, tz: d.tz() }, maybe);
       if (epoch !== mine) return { ok: false, code: "none" };
@@ -216,7 +230,7 @@ export function createLink(p: Provider, d: LinkDeps): Link {
   const api: Link = {
     async status() {
       const s = await load();
-      if (!s?.refresh || !s.userId) return { state: "none" };
+      if (!s || !live(s)) return { state: "none" };
       if (s.reauth) return { state: "reauth" };
       return { state: "connected", lastSync: s.lastSync ?? null };
     },
@@ -263,13 +277,15 @@ export function createLink(p: Provider, d: LinkDeps): Link {
             return j;
           }));
         if (!uid || !/^[0-9A-Za-z-]{1,64}$/.test(uid)) return { ok: false, code: "server" };
+        const refused = await p.enroll?.(async (path, body) => (await send(p.api(d.net.base, t.access, path, undefined, body))).status);
+        if (refused) return { ok: false, code: refused };
         const same = s.userId === uid;
         await save({
           clientId: s.clientId,
           clientSecret: s.clientSecret,
           access: t.access,
-          refresh: t.refresh,
-          expires: t.expires,
+          ...(t.refresh ? { refresh: t.refresh } : {}),
+          ...(t.expires !== undefined ? { expires: t.expires } : {}),
           userId: uid,
           ...(same && s.lastSync ? { lastSync: s.lastSync } : {}),
           connectedAt: d.now(),

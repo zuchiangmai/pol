@@ -24,6 +24,8 @@ function sourceName(connector: string): string {
       return "Oura";
     case "withings":
       return "Withings";
+    case "polar":
+      return "Polar";
     case "lab":
       return t("Testing room");
     case "staff":
@@ -36,7 +38,7 @@ function sourceName(connector: string): string {
 }
 
 const NAMED = new Set(["apple_health", "lab", "room"]);
-const WHOLE_ONLY = new Set(["whoop", "oura", "withings"]);
+const WHOLE_ONLY = new Set(["whoop", "oura", "withings", "polar"]);
 
 const when = (ms: number | null): string => (ms === null ? "–" : fmt.dateTime(ms));
 
@@ -226,6 +228,7 @@ export function SourcePage({
     try {
       if (connector === "oura") await deps.oura.disconnect();
       if (connector === "withings") await deps.withings.disconnect();
+      if (connector === "polar") await deps.polar.disconnect();
       await deps.db.rpc.eraseSource({ connector });
       if (connector === "whoop") await deps.whoop.disconnect();
       deps.shell.toast(t("Deleted"));

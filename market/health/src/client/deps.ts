@@ -20,6 +20,7 @@ import { createLink, type Link } from "./lib/health/cloud/link.ts";
 import { createInbox, type Inbox } from "./lib/health/inbox.ts";
 import type { HealthOs } from "./lib/health/os.ts";
 import { OURA } from "./lib/health/oura/provider.ts";
+import { POLAR } from "./lib/health/polar/provider.ts";
 import type { Net } from "./lib/health/proto/request.ts";
 import type { KeyStore } from "./lib/health/store/keys.ts";
 import { browserRtc, relayOf, runLan } from "./lib/health/sync/browser.ts";
@@ -84,6 +85,8 @@ export interface Deps {
   ouraRedirect: string;
   withings: Link;
   withingsRedirect: string;
+  polar: Link;
+  polarRedirect: string;
   takeQuery(): URLSearchParams;
   leave(url: string): void;
   copy(text: string): Promise<boolean>;
@@ -184,6 +187,16 @@ export function createDeps(
     net: backend,
     importRows: (userId, rows) => db.rpc.importLink({ connector: "withings", userId, rows }),
     redirect: withingsRedirect,
+    now: () => Date.now(),
+    tz: () => -new Date().getTimezoneOffset(),
+  });
+  const polarRedirect = publicUrl("/health/polar");
+  const polar = createLink(POLAR, {
+    scratch,
+    box,
+    net: backend,
+    importRows: (userId, rows) => db.rpc.importLink({ connector: "polar", userId, rows }),
+    redirect: polarRedirect,
     now: () => Date.now(),
     tz: () => -new Date().getTimezoneOffset(),
   });
@@ -365,6 +378,8 @@ export function createDeps(
     ouraRedirect,
     withings,
     withingsRedirect,
+    polar,
+    polarRedirect,
     profile,
     sync,
     lan,
