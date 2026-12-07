@@ -159,7 +159,7 @@ test("its widget 大家的页面 goes into the home's desk.widget place, is draw
       const face = e.inject?.() as { readonly widget?: { readonly shape: string; readonly page?: string } };
       return `${e.options.id}:${face.widget?.shape}:${face.widget?.page}`;
     });
-  await vi.waitFor(() => expect(ids()).toEqual(["garden/pages:large:share"]));
+  await vi.waitFor(() => expect(ids()).toEqual(["garden/pages:large:share", "garden/faces:small:city"]));
   frame.open("Desk");
   await vi.waitFor(() => expect(frame.box.querySelector('.desk-test .gd-w-tile[href="/@ada"]')).not.toBeNull(), { timeout: 5000 });
   expect(frame.box.querySelector(".desk-test .dc-head-title")?.textContent).toBe("大家的页面");

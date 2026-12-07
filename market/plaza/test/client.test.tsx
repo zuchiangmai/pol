@@ -266,7 +266,8 @@ test("its widgets 时刻 and 活动的瞬间 go into the desktop's desk.widget p
   await vi.waitFor(() =>
     expect(keys()).toEqual([
       "plaza/moments:时刻:large:share:广场置顶的活动和那天的照片",
-      "plaza/flash:活动的瞬间:wide:events:照片和现场留言，来自最近的活动",
+      "plaza/flash:活动的瞬间:wide:undefined:照片和现场留言，来自最近的活动",
+      "plaza/window:广场橱窗:small:admin:置顶橱窗活动与距上次更新天数",
     ]),
   );
   frame.open("Desk");

@@ -1,11 +1,21 @@
 import { Button } from "@pol/ui-kit/button";
 import { ContextMenu, type ContextMenuEntry } from "@pol/ui-kit/context-menu";
 import { Icon } from "@pol/ui-kit/figures";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { screensOf } from "../home.ts";
 import { AddTile, AppTile, Library, usePager } from "./app-tiles.tsx";
 import { useArrange } from "./drag.ts";
-import { DeskFrame, type DeskProps, HomeCard, type HomeProps, pageTitle, useHomeEdit, useShown, useTurnToPage } from "./page.tsx";
+import {
+  DeskFrame,
+  type DeskProps,
+  HomeCard,
+  type HomeProps,
+  pageTitle,
+  useHomeEdit,
+  useQuickLook,
+  useShown,
+  useTurnToPage,
+} from "./page.tsx";
 import { useMouseHold } from "./press.ts";
 import { DOCK_APPS, SHELF_GRID } from "./wide-shelves.ts";
 import "./wide.css";
@@ -27,6 +37,7 @@ function Shelves({
   useLooks,
   useTurns,
   useOffers,
+  useQuicks,
   useChoices,
   useHome,
   useStore,
@@ -36,6 +47,7 @@ function Shelves({
   warmApp,
   activateApp,
   arrangeHome,
+  onQuickScale,
   words,
   t,
   tail,
@@ -50,6 +62,7 @@ function Shelves({
     SHELF_GRID,
     true,
   );
+  const quick = useQuickLook({ renderSlot, useLooks, useQuicks, go, openApp, onQuickScale, words, t }, shownNow, edit.editing);
   const arrange = useArrange(pages, edit.editing, SHELF_GRID, edit);
   const screens = useMemo(() => screensOf(arrange.pages, SHELF_GRID, edit.editing), [arrange.pages, edit.editing]);
   const { page, hold, turned, turn, box } = usePager({ useStore, actions });
@@ -122,6 +135,7 @@ function Shelves({
                       renderSlot={renderSlot}
                       edit={edit}
                       arrange={arrange}
+                      quick={quick}
                       t={t}
                     />
                   ))}
@@ -179,7 +193,7 @@ function Shelves({
           onClick={() => turn(count - 1)}
         />
       </nav>
-      <nav className="dock" aria-label={t("Apps in the Dock")}>
+      <nav className="dock" aria-label={t("Apps in the Dock")} onPointerMove={magnifyDock} onPointerLeave={resetDock}>
         <button className="tile" type="button" onClick={() => go("/passport")}>
           <span className="tile-mark p-passport">
             <Icon name="p-passport" />
@@ -199,6 +213,34 @@ function Shelves({
       </nav>
       {edit.sheet(target, turnTo)}
       {edit.overlays}
+      {quick.sheet}
     </div>
   );
+}
+
+function magnifyDock(event: PointerEvent<HTMLElement>): void {
+  if (event.pointerType !== "mouse") return;
+  if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const tiles = event.currentTarget.querySelectorAll<HTMLElement>(".tile");
+  for (const item of tiles) {
+    const mark = item.querySelector<HTMLElement>(".tile-mark");
+    if (!mark) continue;
+    const rect = item.getBoundingClientRect();
+    if (rect.width <= 0) continue;
+    const center = rect.left + rect.width / 2;
+    const dist = Math.abs(event.clientX - center);
+    const ratio = Math.max(0, 1 - dist / 132);
+    const boost = ratio * ratio * (3 - 2 * ratio);
+    const scale = 1 + boost * 0.24;
+    const lift = -boost * 7;
+    mark.style.setProperty("--ds", scale.toFixed(3));
+    mark.style.setProperty("--dy", `${lift.toFixed(1)}px`);
+  }
+}
+
+function resetDock(event: PointerEvent<HTMLElement>): void {
+  for (const mark of event.currentTarget.querySelectorAll<HTMLElement>(".tile-mark")) {
+    mark.style.removeProperty("--ds");
+    mark.style.removeProperty("--dy");
+  }
 }

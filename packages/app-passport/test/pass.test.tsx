@@ -11,7 +11,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
-import { PassportPass, standingOf } from "../src/client/pass.tsx";
+import { PassportPass, PassportQuick, standingOf } from "../src/client/pass.tsx";
 import { type Passport, passportCommands } from "../src/index.ts";
 import type { Booklet, HeldVisaInvite, PassportModel, Wanted } from "../src/model.ts";
 import * as data from "./screens/data.ts";
@@ -75,10 +75,93 @@ test("the widget shows the code to press for it large, the name and standing, an
   expect(box.querySelector(".dc-head")?.hasAttribute("data-light")).toBe(true);
   expect(box.querySelector(".dc-head-name")?.getAttribute("href")).toBe("/passport");
   expect(box.querySelector(".dc-head-title")?.textContent).toBe("Passport");
+  expect(box.querySelectorAll(".pp-notch")).toHaveLength(2);
+  expect(box.querySelector(".pp-stamp")?.textContent).toBe("RESIDENT");
+  expect(box.querySelector(".pp-w-handle")?.textContent).toBe("@linxia");
   expect(box.querySelector(".pp-w-name")?.textContent).toBe("林夏");
   expect(box.querySelector(".pp-w-standing")?.textContent).toBe("Resident here");
   expect(box.querySelector(".pp-w-scan")?.getAttribute("href")).toBe("/passport#scan");
   expect(box.querySelector(".pp-w-scan")?.textContent).toBe("Scan");
+});
+
+test("before sign-in the widget renders a perforated visiting civic visa stub with sign-in and join actions", () => {
+  const login = vi.fn();
+  const signup = vi.fn();
+  const box = document.createElement("div");
+  document.body.append(box);
+  drawn = createRoot(box);
+  act(() =>
+    drawn?.render(
+      <PassportPass
+        {...standardKit()}
+        size="small"
+        mark={MARK}
+        name="Passport"
+        useBooklet={hookOf(cell({ holder: { did: undefined, name: "" }, pages: [], now: 0 }))}
+        useCode={hookOf(cell(""))}
+        login={login}
+        signup={signup}
+        t={domain("pol-passport")}
+      />,
+    ),
+  );
+  expect(box.querySelector(".pp-w")?.hasAttribute("data-guest")).toBe(true);
+  expect(box.querySelectorAll(".pp-notch")).toHaveLength(2);
+  expect(box.querySelector(".pp-w-name")?.textContent).toBe("Civic Visa · Visiting");
+  const btns = [...box.querySelectorAll<HTMLAnchorElement>(".pp-guest-btn")];
+  expect(btns.map((b) => b.textContent)).toEqual(["Sign In", "Join"]);
+  act(() => btns[0]?.click());
+  act(() => btns[1]?.click());
+  expect(login).toHaveBeenCalledTimes(1);
+  expect(signup).toHaveBeenCalledTimes(1);
+});
+
+test("the quick-look pass flips in 3D from the check-in QR front to the deep-ink contact card with DID copy and Open Passport", async () => {
+  const copied: string[] = [];
+  const went: string[] = [];
+  const box = document.createElement("div");
+  document.body.append(box);
+  drawn = createRoot(box);
+  act(() =>
+    drawn?.render(
+      <PassportQuick
+        {...standardKit()}
+        mark={MARK}
+        name="Passport"
+        close={() => {}}
+        go={(href) => void went.push(href)}
+        useBooklet={hookOf(cell(BOOKLET))}
+        useCode={hookOf(cell(data.CODE))}
+        copyDid={(did) => {
+          copied.push(did);
+          return true;
+        }}
+        t={domain("pol-passport")}
+      />,
+    ),
+  );
+  expect(box.querySelector(".pp-q-qr svg")).not.toBeNull();
+  expect(box.querySelector(".pp-q-name")?.textContent).toBe("林夏");
+  expect(box.querySelector(".pp-flip-card")?.hasAttribute("data-flipped")).toBe(false);
+
+  const flipToBack = box.querySelector<HTMLButtonElement>(".pp-front .pp-flip-btn");
+  expect(flipToBack?.textContent).toBe("Flip to Contact Card");
+  act(() => flipToBack?.click());
+  expect(box.querySelector(".pp-flip-card")?.hasAttribute("data-flipped")).toBe(true);
+  expect(box.querySelector(".pp-q-did")?.textContent).toBe(data.HOLDER.did);
+  expect(box.querySelector(".pp-back-count")?.textContent).toBe("2 visas");
+
+  const copyBtn = box.querySelector<HTMLButtonElement>(".pp-copy-btn");
+  expect(copyBtn?.textContent).toBe("Copy DID");
+  await act(async () => copyBtn?.click());
+  expect(copied).toEqual([data.HOLDER.did]);
+  expect(copyBtn?.textContent).toBe("Copied");
+
+  act(() => box.querySelector<HTMLButtonElement>(".pp-open-btn")?.click());
+  expect(went).toEqual(["/passport"]);
+
+  act(() => box.querySelector<HTMLButtonElement>(".pp-back .pp-flip-btn")?.click());
+  expect(box.querySelector(".pp-flip-card")?.hasAttribute("data-flipped")).toBe(false);
 });
 
 test("before the code is signed the paper is blank, and a person with no name on their card is the holder", () => {
@@ -94,6 +177,7 @@ type PassFaceSeen = {
 };
 
 const passPlace = (ctx: Context) => ctx.slots.entriesOfSlot("desk.widget").find((entry) => entry.options.id === "passport/pass");
+const passQuick = (ctx: Context) => ctx.slots.entriesOfSlot("desk.quick").find((entry) => entry.options.id === "passport/pass");
 
 test("its widget goes into the home's desk.widget place, signs the code while the home is on screen, and leaves with the passport", async () => {
   await applyLanguages(["en"]);
@@ -103,7 +187,12 @@ test("its widget goes into the home's desk.widget place, signs the code while th
   await framed(root);
   root.layout.page({ key: "shell.home", exact: ["/"], title: () => undefined });
   root.slots.register(
-    { name: "main", key: "shell.home", children: { "desk.widget": { kind: "list", scope: "root" } }, inject: () => ({}) },
+    {
+      name: "main",
+      key: "shell.home",
+      children: { "desk.widget": { kind: "list", scope: "root" }, "desk.quick": { kind: "list", scope: "root" } },
+      inject: () => ({}),
+    },
     ({ renderSlot }) => renderSlot("desk.widget", { size: "small", mark: MARK, name: "Passport" }, { only: "passport/pass" }),
   );
   root.layout.go("/passport");
@@ -147,7 +236,9 @@ test("its widget goes into the home's desk.widget place, signs the code while th
   await provider;
   const ctx = root;
   await vi.waitFor(() => expect(passPlace(ctx)).toBeDefined());
+  expect(passQuick(ctx)).toBeDefined();
   const entry = passPlace(ctx);
+  expect(entry?.options.order).toBe(45);
   const label = entry?.options.label;
   expect(typeof label === "function" ? label() : label).toBe("Passport");
   const face = entry?.inject?.() as PassFaceSeen;
@@ -160,4 +251,5 @@ test("its widget goes into the home's desk.widget place, signs the code while th
 
   await provider.dispose();
   await vi.waitFor(() => expect(passPlace(ctx)).toBeUndefined());
+  expect(passQuick(ctx)).toBeUndefined();
 });

@@ -7,7 +7,7 @@ import type {} from "@pol/ui-layout";
 import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
 import type { ArcNewItem, ArcSharer, ArcTapePart } from "../model.ts";
-import { ArchiveCard, type ArchiveCardFace, topicOptions } from "./card.tsx";
+import { ArchiveCard, type ArchiveCardFace, ArchiveRecapsCard, ArchiveRecordingsCard, topicOptions } from "./card.tsx";
 import { openDeck } from "./lib/deck.ts";
 import { draftFlips } from "./lib/flip.ts";
 import { bytesOf, shrink } from "./lib/image.ts";
@@ -18,6 +18,7 @@ import { askTidy, type TidyResult } from "./lib/tidy.ts";
 import { readVideo } from "./lib/video.ts";
 import { ArchiveRecap, ArchiveStrip, type MaterialsFace } from "./materials.tsx";
 import { ArchivePage } from "./page.tsx";
+import { ArchiveLatestQuick, ArchiveRecapsQuick, ArchiveRecordingsQuick } from "./quick.tsx";
 import { type ArchiveFace, archiveStore, type DeckBuildInput, type DropHeard, type Names, type Shown } from "./store.ts";
 
 export const inject = ["slots", "model.archive"];
@@ -707,12 +708,23 @@ export function apply(ctx: Context): void {
   for (const [name, part] of places)
     ctx.slots.inject(name, () => ctx.slots.register({ name, id: "archive", order: 20, locale: "archive", inject: () => block }, part));
 
-  const cardFace: ArchiveCardFace = { hooks: { archive, names, now: minute(ctx) } };
+  const cardFace: ArchiveCardFace = {
+    hooks: { archive, names, now: minute(ctx) },
+    ...(model.loadTapes
+      ? { loadTapes: (ids?: readonly string[]) => model.loadTapes?.(ids).catch(() => undefined) ?? Promise.resolve() }
+      : {}),
+  };
   const words = cell(0);
   ctx.on("locale/change", (revision) => words.set(revision));
+  const recordingsWidget: DeskWidget = {
+    shape: "medium",
+    shapes: ["large"],
+    page: "share",
+    what: () => sentence("archive", "Multi-language audio recordings and live transcripts"),
+  };
   const widget: DeskWidget = {
-    shape: "row",
-    shapes: ["wide"],
+    shape: "medium",
+    shapes: ["large"],
     page: "share",
     what: () => sentence("archive", "The newest photos, links, texts and recordings shared in the city"),
     choose: {
@@ -720,17 +732,59 @@ export function apply(ctx: Context): void {
       options: derive([archive, words], (w) => topicOptions(w, (s, values) => sentence("archive", s, values))),
     },
   };
+  const recapsWidget: DeskWidget = {
+    shape: "large",
+    shapes: ["medium"],
+    page: "admin",
+    for: ["coordinator", "curator"],
+    what: () => sentence("archive", "Past events missing photos or audio recordings"),
+  };
+  ctx.slots.inject("desk.widget", () =>
+    ctx.slots.register(
+      {
+        name: "desk.widget",
+        id: "archive/recordings",
+        label: () => sentence("archive", "Recent Recordings"),
+        order: 20,
+        locale: "archive",
+        inject: () => ({ ...cardFace, widget: recordingsWidget }),
+      },
+      ArchiveRecordingsCard,
+    ),
+  );
   ctx.slots.inject("desk.widget", () =>
     ctx.slots.register(
       {
         name: "desk.widget",
         id: "archive/latest",
         label: () => sentence("archive", "Latest Shared"),
-        order: 20,
+        order: 30,
         locale: "archive",
         inject: () => ({ ...cardFace, widget }),
       },
       ArchiveCard,
     ),
+  );
+  ctx.slots.inject("desk.widget", () =>
+    ctx.slots.register(
+      {
+        name: "desk.widget",
+        id: "archive/recaps",
+        label: () => sentence("archive", "Missing Recaps"),
+        order: 10,
+        locale: "archive",
+        inject: () => ({ ...cardFace, widget: recapsWidget }),
+      },
+      ArchiveRecapsCard,
+    ),
+  );
+  ctx.slots.inject("desk.quick", () =>
+    ctx.slots.register({ name: "desk.quick", id: "archive/recordings", locale: "archive", inject: () => cardFace }, ArchiveRecordingsQuick),
+  );
+  ctx.slots.inject("desk.quick", () =>
+    ctx.slots.register({ name: "desk.quick", id: "archive/latest", locale: "archive", inject: () => cardFace }, ArchiveLatestQuick),
+  );
+  ctx.slots.inject("desk.quick", () =>
+    ctx.slots.register({ name: "desk.quick", id: "archive/recaps", locale: "archive", inject: () => cardFace }, ArchiveRecapsQuick),
   );
 }

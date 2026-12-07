@@ -1,5 +1,5 @@
 import { type App, boot, type PolLoader } from "@pol/boot";
-import { cachedCityLabel, isHealthStandalonePath } from "@pol/bundle-page";
+import { cachedCityLabel, isHealthStandalonePath, isPolisOrigin, previewBundle } from "@pol/bundle-page";
 import { healthModules } from "@pol/bundle-page/health-modules";
 import { profiles } from "@pol/cli";
 import { setBootProgress } from "@pol/landing";
@@ -143,6 +143,7 @@ const bootCityPage = async (): Promise<App> => {
     import("virtual:pol-shipped"),
   ]);
   const devMode = readDeveloperMode(storage);
+  const onPolis = isPolisOrigin(location.hostname, DIRECTORY, DEV);
 
   const lastSeen = (): Running | undefined => {
     try {
@@ -230,14 +231,16 @@ const bootCityPage = async (): Promise<App> => {
     const device = await boot(
       profiles.page,
       [
-        ...(devMode
-          ? [
-              {
-                source: "pol-dev-themes",
-                patches: [{ op: "insert" as const, row: { id: "ui-widgets", name: "@pol/ui-widgets/client" } }],
-              },
-            ]
-          : []),
+        ...(onPolis
+          ? [previewBundle]
+          : devMode
+            ? [
+                {
+                  source: "pol-dev-themes",
+                  patches: [{ op: "insert" as const, row: { id: "ui-widgets", name: "@pol/ui-widgets/client" } }],
+                },
+              ]
+            : []),
         {
           source: "page",
           patches: [
@@ -332,9 +335,9 @@ const bootCityPage = async (): Promise<App> => {
           const loader = device.ctx.get("loader") as PolLoader | undefined;
           if (!loader) return;
           const hasWidgets = Boolean(loader.store["ui-widgets"]);
-          if (on && !hasWidgets) {
+          if ((on || onPolis) && !hasWidgets) {
             await loader.create({ id: "ui-widgets", name: "@pol/ui-widgets/client" });
-          } else if (!on && hasWidgets) {
+          } else if (!on && !onPolis && hasWidgets) {
             await loader.remove("ui-widgets");
           }
         })
