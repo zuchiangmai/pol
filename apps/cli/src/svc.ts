@@ -1,0 +1,612 @@
+import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
+import {
+  argsOf,
+  authorize,
+  Cid,
+  callService,
+  type Description,
+  descriptionProblem,
+  fromHex,
+  fromJson,
+  isCallName,
+  isServiceName,
+  listServices,
+  retOf,
+  SvcError,
+  secretKeySigner,
+  toJson,
+  toJsonSchema,
+  type Value,
+  type ValueMap,
+} from "@pol/zu";
+import { formatHumanData, formatTable } from "./format.ts";
+import { containsControlChar, parseFieldsFlag, parseMaxItemsFlag, type ShapingMeta, shapeOutputData } from "./shaping.ts";
+
+export interface SvcCliIo {
+  readonly stdout: (line: string) => void;
+  readonly stderr: (line: string) => void;
+  readonly readStdin?: () => string;
+  readonly fetch?: typeof fetch;
+}
+
+interface KeyIdentity {
+  readonly did: string;
+  readonly secret: string;
+}
+
+const DEFAULT_IO: SvcCliIo = {
+  stdout: (line) => process.stdout.write(`${line}\n`),
+  stderr: (line) => process.stderr.write(`${line}\n`),
+  readStdin: () => readFileSync(0, "utf8"),
+};
+
+const SVC_USAGE = `Usage:
+  pol svc list --host <url> [--city <did>] [--key-file <file>] [--json]
+  pol svc schema <service> --host <url> [--city <did>] [--key-file <file>] [--json]
+  pol svc call <service> <call> --host <url> [--input <json|->] [--dry-run] [--fields <a,b>] [--max-items <n>] [--key-file <file>] [--city <did>] [--json]
+
+Inspect and call host zu-svc services.`;
+
+const SVC_SUB_USAGE: Readonly<Record<string, string>> = {
+  list: `Usage: pol svc list --host <url> [--city <did>] [--key-file <file>] [--json]
+
+List services advertised by a Pol host at /.well-known/zu-svc.`,
+  schema: `Usage: pol svc schema <service> --host <url> [--city <did>] [--key-file <file>] [--json]
+
+Convert a host service description into JSON Schema for each call.`,
+  call: `Usage: pol svc call <service> <call> --host <url> [--input <json|->] [--dry-run] [--fields <a,b>] [--max-items <n>] [--key-file <file>] [--city <did>] [--json]
+
+Call any host zu-svc service endpoint with optional JSON input, dry-run validation, and output shaping.`,
+};
+
+function emitError(
+  code: string,
+  messageKey: string,
+  nextStep: string,
+  retryable: boolean,
+  jsonMode: boolean,
+  io: SvcCliIo,
+  exitCode: number,
+): number {
+  if (jsonMode) {
+    io.stdout(
+      JSON.stringify({
+        ok: false,
+        error: {
+          code,
+          retryable,
+          messageKey,
+          nextStep,
+        },
+      }),
+    );
+  } else {
+    io.stderr(`pol svc: ${messageKey}`);
+    if (nextStep !== "") io.stderr(`Next: ${nextStep}`);
+  }
+  return exitCode;
+}
+
+function loadIdentity(path: string): KeyIdentity {
+  const parsed = JSON.parse(readFileSync(path, "utf8")) as { did?: unknown; secret?: unknown };
+  if (typeof parsed.did !== "string" || parsed.did.trim() === "" || typeof parsed.secret !== "string" || parsed.secret.trim() === "") {
+    throw new Error(`${path}: key file must contain non-empty string fields "did" and "secret"`);
+  }
+  fromHex(parsed.secret);
+  return { did: parsed.did, secret: parsed.secret };
+}
+
+function validateHostUrl(host: string): string {
+  if (containsControlChar(host)) {
+    throw new Error("--host contains invalid control characters");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(host);
+  } catch {
+    throw new Error(`--host must be a valid http(s) URL, got "${host}"`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`--host must use http or https, got "${parsed.protocol}"`);
+  }
+  return host;
+}
+
+function safeToJson(value: Value): unknown {
+  try {
+    return toJson(value);
+  } catch {
+    if (typeof value === "bigint") return value.toString();
+    if (value instanceof Uint8Array) return { $bytes: Buffer.from(value).toString("base64") };
+    if (Cid.isCid(value)) return { $link: Cid.fromBytes(value.bytes).toString() };
+    if (Array.isArray(value)) return value.map(safeToJson);
+    if (value !== null && typeof value === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value)) {
+        out[k] = safeToJson(v);
+      }
+      return out;
+    }
+    return value;
+  }
+}
+
+function mapSvcError(err: SvcError): { readonly code: string; readonly retryable: boolean } {
+  if (err.status === 401 || err.status === 403 || err.err === "deny") return { code: "forbidden", retryable: false };
+  if (err.status === 404 || err.err === "none") return { code: "not_found", retryable: false };
+  if (err.status === 400 || err.err === "bad") return { code: "invalid", retryable: false };
+  if (err.status === 429 || err.status >= 500 || err.err === "busy" || err.err === "full") return { code: "busy", retryable: true };
+  return { code: err.err || "unavailable", retryable: false };
+}
+
+function formatTruncationNote(meta: ShapingMeta | undefined): string | undefined {
+  if (!meta?.truncated || !meta.truncatedArrays) return undefined;
+  const parts = Object.entries(meta.truncatedArrays).map(([key, info]) => `${key}: ${info.shown}/${info.total}`);
+  return parts.length > 0 ? `(truncated ${parts.join(", ")})` : undefined;
+}
+
+function readInputObject(raw: string, io: SvcCliIo): Record<string, unknown> {
+  const text = raw === "-" ? (io.readStdin ? io.readStdin() : readFileSync(0, "utf8")) : raw;
+  const parsed: unknown = JSON.parse(text);
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("--input must be a JSON object");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+function formatSchemaHuman(
+  service: string,
+  specCid: string,
+  doc: string | undefined,
+  calls: Readonly<
+    Record<
+      string,
+      {
+        readonly doc?: string;
+        readonly anon?: boolean;
+        readonly args: Record<string, unknown>;
+        readonly ret: Record<string, unknown>;
+        readonly errs?: Record<string, string>;
+      }
+    >
+  >,
+): string {
+  const lines = [doc ? `${service} — ${doc}` : service, `spec: ${specCid}`, ""];
+  const entries = Object.entries(calls);
+  if (entries.length === 0) {
+    lines.push("Calls: (none)");
+    return lines.join("\n");
+  }
+  lines.push("Calls:");
+  for (const [name, info] of entries) {
+    const tag = info.anon ? "anon" : "auth";
+    const summary = info.doc ? `  ${info.doc}` : "";
+    lines.push(`  ${name} [${tag}]${summary}`);
+    const props =
+      info.args.properties && typeof info.args.properties === "object" && !Array.isArray(info.args.properties)
+        ? Object.keys(info.args.properties as Record<string, unknown>)
+        : [];
+    const req = Array.isArray(info.args.required) ? new Set(info.args.required.map(String)) : new Set<string>();
+    if (props.length > 0) {
+      const formatted = props.map((p) => (req.has(p) ? `${p}*` : p)).join(", ");
+      lines.push(`    args: ${formatted}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_IO): Promise<number> {
+  const [sub, ...rest] = argv;
+  const jsonHint = argv.includes("--json");
+
+  if (!sub) {
+    if (jsonHint) {
+      return emitError("invalid", "Missing svc subcommand.", 'Run "pol svc --help" for usage.', false, true, io, 2);
+    }
+    io.stderr(SVC_USAGE);
+    return 2;
+  }
+
+  if (sub === "--help" || sub === "-h") {
+    io.stdout(SVC_USAGE);
+    return 0;
+  }
+
+  if (rest.includes("--help") || rest.includes("-h")) {
+    const subHelp = SVC_SUB_USAGE[sub];
+    if (subHelp) {
+      io.stdout(subHelp);
+      return 0;
+    }
+    return emitError("invalid", `Unknown svc subcommand "${sub}".`, 'Run "pol svc --help" for usage.', false, jsonHint, io, 2);
+  }
+
+  if (sub !== "list" && sub !== "schema" && sub !== "call") {
+    return emitError("invalid", `Unknown svc subcommand "${sub}".`, 'Run "pol svc --help" for usage.', false, jsonHint, io, 2);
+  }
+
+  try {
+    const { values, positionals } = parseArgs({
+      args: [...rest],
+      allowPositionals: true,
+      options: {
+        host: { type: "string" },
+        city: { type: "string" },
+        "key-file": { type: "string" },
+        input: { type: "string" },
+        "dry-run": { type: "boolean" },
+        fields: { type: "string" },
+        "max-items": { type: "string" },
+        json: { type: "boolean" },
+        help: { type: "boolean", short: "h" },
+      },
+      strict: true,
+    });
+
+    const jsonMode = values.json === true;
+    if (values.help === true) {
+      io.stdout(SVC_SUB_USAGE[sub] ?? SVC_USAGE);
+      return 0;
+    }
+
+    if (!values.host) {
+      return emitError("invalid", "--host <url> is required.", `Run "pol svc ${sub} --help" for usage.`, false, jsonMode, io, 2);
+    }
+    let host: string;
+    try {
+      host = validateHostUrl(values.host);
+    } catch (err) {
+      return emitError(
+        "invalid",
+        err instanceof Error ? err.message : String(err),
+        `Pass a valid http(s) URL to --host.`,
+        false,
+        jsonMode,
+        io,
+        2,
+      );
+    }
+
+    if (values.city !== undefined && containsControlChar(values.city)) {
+      return emitError(
+        "invalid",
+        "--city contains invalid control characters.",
+        "Pass a valid city DID to --city.",
+        false,
+        jsonMode,
+        io,
+        2,
+      );
+    }
+    if (values["key-file"] !== undefined && containsControlChar(values["key-file"])) {
+      return emitError(
+        "invalid",
+        "--key-file contains invalid control characters.",
+        "Pass a valid key file path to --key-file.",
+        false,
+        jsonMode,
+        io,
+        2,
+      );
+    }
+
+    let identity: KeyIdentity | undefined;
+    if (values["key-file"] !== undefined) {
+      try {
+        identity = loadIdentity(values["key-file"]);
+      } catch (err) {
+        return emitError(
+          "invalid",
+          err instanceof Error ? err.message : String(err),
+          "Provide a readable JSON key file with did and hex secret.",
+          false,
+          jsonMode,
+          io,
+          1,
+        );
+      }
+    }
+
+    if (sub === "list") {
+      if (positionals.length > 0) {
+        return emitError(
+          "invalid",
+          `Unexpected argument "${positionals[0] ?? ""}".`,
+          'Run "pol svc list --help" for usage.',
+          false,
+          jsonMode,
+          io,
+          2,
+        );
+      }
+      const auth = identity ? await authorize(identity.did, host, secretKeySigner(fromHex(identity.secret))) : undefined;
+      const listed = await listServices(host, {
+        ...(values.city !== undefined ? { to: values.city } : {}),
+        ...(auth !== undefined ? { authorization: auth } : {}),
+        ...(io.fetch !== undefined ? { fetch: io.fetch } : {}),
+      });
+      const services = Object.entries(listed.svcs)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([name, cid]) => {
+          const spec = cid.toString();
+          const block = listed.blocks[spec];
+          const doc = block && typeof block.doc === "string" ? block.doc : undefined;
+          const callsObj = block?.calls && typeof block.calls === "object" && !Array.isArray(block.calls) ? block.calls : {};
+          const calls = Object.keys(callsObj).sort();
+          return {
+            name,
+            spec,
+            ...(doc !== undefined ? { doc } : {}),
+            calls,
+          };
+        });
+      if (jsonMode) {
+        io.stdout(JSON.stringify({ ok: true, data: { host, services } }));
+        return 0;
+      }
+      if (services.length === 0) {
+        io.stdout("(none)");
+        return 0;
+      }
+      io.stdout(
+        formatTable(
+          services.map((entry) => ({
+            service: entry.name,
+            calls: entry.calls.join(", "),
+            doc: entry.doc ?? "-",
+          })),
+        ),
+      );
+      return 0;
+    }
+
+    if (sub === "schema") {
+      const [service, extra] = positionals;
+      if (!service) {
+        return emitError("invalid", "Missing <service> argument.", 'Run "pol svc schema --help" for usage.', false, jsonMode, io, 2);
+      }
+      if (extra !== undefined) {
+        return emitError("invalid", `Unexpected argument "${extra}".`, 'Run "pol svc schema --help" for usage.', false, jsonMode, io, 2);
+      }
+      if (containsControlChar(service) || !isServiceName(service)) {
+        return emitError(
+          "invalid",
+          `Invalid service name "${service}".`,
+          'Run "pol svc list --host <url>" to list services.',
+          false,
+          jsonMode,
+          io,
+          2,
+        );
+      }
+      const auth = identity ? await authorize(identity.did, host, secretKeySigner(fromHex(identity.secret))) : undefined;
+      const listed = await listServices(host, {
+        ...(values.city !== undefined ? { to: values.city } : {}),
+        ...(auth !== undefined ? { authorization: auth } : {}),
+        ...(io.fetch !== undefined ? { fetch: io.fetch } : {}),
+      });
+      const cid = listed.svcs[service];
+      if (!cid) {
+        return emitError(
+          "not_found",
+          `Service "${service}" is not advertised by ${host}.`,
+          `Run "pol svc list --host ${host}" to inspect available services.`,
+          false,
+          jsonMode,
+          io,
+          1,
+        );
+      }
+      const specCid = cid.toString();
+      const rawBlock = listed.blocks[specCid];
+      if (!rawBlock || descriptionProblem(rawBlock) !== undefined) {
+        return emitError(
+          "unavailable",
+          `Service "${service}" description block (${specCid}) is missing or invalid.`,
+          "Verify the host serves a valid zu-svc description block.",
+          false,
+          jsonMode,
+          io,
+          1,
+        );
+      }
+      const desc = rawBlock as Description;
+      const doc = typeof desc.doc === "string" ? desc.doc : undefined;
+      const calls: Record<
+        string,
+        {
+          readonly doc?: string;
+          readonly anon?: boolean;
+          readonly args: Record<string, unknown>;
+          readonly ret: Record<string, unknown>;
+          readonly errs?: Record<string, string>;
+        }
+      > = {};
+      for (const callName of Object.keys(desc.calls).sort()) {
+        const callDesc = desc.calls[callName];
+        const callDoc = callDesc && typeof callDesc.doc === "string" ? callDesc.doc : undefined;
+        const anon = callDesc && typeof callDesc.anon === "boolean" ? callDesc.anon : undefined;
+        const errsObj =
+          callDesc?.errs && typeof callDesc.errs === "object" && !Array.isArray(callDesc.errs)
+            ? Object.fromEntries(
+                Object.entries(callDesc.errs as Record<string, unknown>).filter(([, v]) => typeof v === "string") as [string, string][],
+              )
+            : undefined;
+        calls[callName] = {
+          ...(callDoc !== undefined ? { doc: callDoc } : {}),
+          ...(anon !== undefined ? { anon } : {}),
+          args: toJsonSchema(argsOf(desc, callName)),
+          ret: toJsonSchema(retOf(desc, callName)),
+          ...(errsObj && Object.keys(errsObj).length > 0 ? { errs: errsObj } : {}),
+        };
+      }
+      if (jsonMode) {
+        io.stdout(
+          JSON.stringify({
+            ok: true,
+            data: {
+              service,
+              spec: specCid,
+              ...(doc !== undefined ? { doc } : {}),
+              calls,
+            },
+          }),
+        );
+        return 0;
+      }
+      io.stdout(formatSchemaHuman(service, specCid, doc, calls));
+      return 0;
+    }
+
+    const [service, call, extra] = positionals;
+    if (!service || !call) {
+      return emitError(
+        "invalid",
+        "Missing <service> and <call> arguments.",
+        'Run "pol svc call --help" for usage.',
+        false,
+        jsonMode,
+        io,
+        2,
+      );
+    }
+    if (extra !== undefined) {
+      return emitError("invalid", `Unexpected argument "${extra}".`, 'Run "pol svc call --help" for usage.', false, jsonMode, io, 2);
+    }
+    if (containsControlChar(service) || !isServiceName(service)) {
+      return emitError(
+        "invalid",
+        `Invalid service name "${service}".`,
+        'Run "pol svc list --host <url>" to list services.',
+        false,
+        jsonMode,
+        io,
+        2,
+      );
+    }
+    if (containsControlChar(call) || !isCallName(call)) {
+      return emitError(
+        "invalid",
+        `Invalid call name "${call}".`,
+        `Run "pol svc schema ${service} --host ${host}" to inspect valid calls.`,
+        false,
+        jsonMode,
+        io,
+        2,
+      );
+    }
+
+    let fields: readonly string[] | undefined;
+    let maxItems: number | undefined;
+    try {
+      if (values.fields !== undefined) fields = parseFieldsFlag(values.fields);
+      if (values["max-items"] !== undefined) maxItems = parseMaxItemsFlag(values["max-items"]);
+    } catch (err) {
+      return emitError(
+        "invalid",
+        err instanceof Error ? err.message : String(err),
+        'Run "pol svc call --help" for usage.',
+        false,
+        jsonMode,
+        io,
+        2,
+      );
+    }
+
+    let rawInputObj: Record<string, unknown> = {};
+    let drislInput: ValueMap = {};
+    if (values.input !== undefined) {
+      try {
+        rawInputObj = readInputObject(values.input, io);
+        const converted = fromJson(rawInputObj);
+        if (converted === null || typeof converted !== "object" || Array.isArray(converted) || converted instanceof Uint8Array) {
+          throw new Error("--input must convert to a Zu map");
+        }
+        drislInput = converted as ValueMap;
+      } catch (err) {
+        return emitError(
+          "invalid",
+          err instanceof Error ? err.message : String(err),
+          "Pass a valid JSON object matching Zu types to --input.",
+          false,
+          jsonMode,
+          io,
+          2,
+        );
+      }
+    }
+
+    if (values["dry-run"] === true) {
+      const dryData = {
+        host,
+        service,
+        call,
+        ...(values.city !== undefined ? { city: values.city } : {}),
+        ...(identity !== undefined ? { as: identity.did } : {}),
+        input: rawInputObj,
+      };
+      if (jsonMode) {
+        io.stdout(JSON.stringify({ ok: true, dryRun: true, data: dryData }));
+      } else {
+        io.stdout(formatHumanData({ "dry-run": `${service}.${call}`, ...dryData }));
+      }
+      return 0;
+    }
+
+    const auth = identity ? await authorize(identity.did, host, secretKeySigner(fromHex(identity.secret))) : undefined;
+    const rawResult = await callService(host, service, call, drislInput, {
+      ...(values.city !== undefined ? { to: values.city } : {}),
+      ...(auth !== undefined ? { authorization: auth } : {}),
+      ...(io.fetch !== undefined ? { fetch: io.fetch } : {}),
+    });
+
+    const jsonResult = safeToJson(rawResult);
+    const shaped =
+      fields !== undefined || maxItems !== undefined
+        ? shapeOutputData(jsonResult, {
+            ...(fields !== undefined ? { fields } : {}),
+            ...(maxItems !== undefined ? { maxItems } : {}),
+          })
+        : { data: jsonResult };
+
+    if (jsonMode) {
+      io.stdout(
+        JSON.stringify({
+          ok: true,
+          data: shaped.data,
+          ...(shaped.meta !== undefined ? { meta: shaped.meta } : {}),
+        }),
+      );
+      return 0;
+    }
+    const rendered = formatHumanData(shaped.data);
+    const note = formatTruncationNote(shaped.meta);
+    io.stdout(note ? `${rendered}\n${note}` : rendered);
+    return 0;
+  } catch (err) {
+    if (err instanceof SvcError) {
+      const mapped = mapSvcError(err);
+      return emitError(
+        mapped.code,
+        `${err.err} (${err.status}): ${err.message}`,
+        "Verify host URL, service/call names, and credentials.",
+        mapped.retryable,
+        jsonHint,
+        io,
+        1,
+      );
+    }
+    const errCode = err !== null && typeof err === "object" && "code" in err ? String((err as { code?: unknown }).code) : "";
+    const isParseErr = errCode.startsWith("ERR_PARSE_ARGS_");
+    return emitError(
+      isParseErr ? "invalid" : "unavailable",
+      err instanceof Error ? err.message : String(err),
+      isParseErr ? `Run "pol svc ${sub} --help" for usage.` : "Check network connectivity and host status.",
+      !isParseErr,
+      jsonHint,
+      io,
+      isParseErr ? 2 : 1,
+    );
+  }
+}

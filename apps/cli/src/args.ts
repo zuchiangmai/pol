@@ -1,5 +1,6 @@
 import type { FieldDescription, MapFieldDescription } from "@pol/contract/outcome";
 import { base64urlDecode } from "@pol/zu";
+import { containsControlChar, parseFieldsFlag, parseMaxItemsFlag } from "./shaping.ts";
 
 interface GlobalCliFlags {
   readonly json: boolean;
@@ -14,11 +15,26 @@ interface GlobalCliFlags {
   readonly pass?: string;
   readonly input?: string;
   readonly idempotencyKey?: string;
+  readonly fields?: readonly string[];
+  readonly maxItems?: number;
   readonly rest: readonly string[];
 }
 
 export class CliUsageError extends Error {
   override name = "CliUsageError";
+}
+
+function rejectControlChars(label: string, value: string): string {
+  if (containsControlChar(value)) {
+    throw new CliUsageError(`${label} contains invalid control characters`);
+  }
+  return value;
+}
+
+export function assertNoControlChars(label: string, value: string): void {
+  if (containsControlChar(value)) {
+    throw new CliUsageError(`${label} contains invalid control characters`);
+  }
 }
 
 function toKebab(name: string): string {
@@ -42,6 +58,8 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
   let pass: string | undefined;
   let input: string | undefined;
   let idempotencyKey: string | undefined;
+  let fields: readonly string[] | undefined;
+  let maxItems: number | undefined;
   const rest: string[] = [];
 
   for (let i = 0; i < argv.length; i++) {
@@ -85,27 +103,27 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
       return next;
     };
     if (token === "--dir") {
-      dir = takeVal("--dir");
+      dir = rejectControlChars("--dir", takeVal("--dir"));
       continue;
     }
     if (token.startsWith("--dir=")) {
-      dir = token.slice("--dir=".length);
+      dir = rejectControlChars("--dir", token.slice("--dir=".length));
       continue;
     }
     if (token === "--city") {
-      city = takeVal("--city");
+      city = rejectControlChars("--city", takeVal("--city"));
       continue;
     }
     if (token.startsWith("--city=")) {
-      city = token.slice("--city=".length);
+      city = rejectControlChars("--city", token.slice("--city=".length));
       continue;
     }
     if (token === "--pass") {
-      pass = takeVal("--pass");
+      pass = rejectControlChars("--pass", takeVal("--pass"));
       continue;
     }
     if (token.startsWith("--pass=")) {
-      pass = token.slice("--pass=".length);
+      pass = rejectControlChars("--pass", token.slice("--pass=".length));
       continue;
     }
     if (token === "--input") {
@@ -117,15 +135,51 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
       continue;
     }
     if (token === "--idempotency-key") {
-      const val = takeVal("--idempotency-key").trim();
+      const val = rejectControlChars("--idempotency-key", takeVal("--idempotency-key")).trim();
       if (val === "") throw new CliUsageError("--idempotency-key requires a non-empty value");
       idempotencyKey = val;
       continue;
     }
     if (token.startsWith("--idempotency-key=")) {
-      const val = token.slice("--idempotency-key=".length).trim();
+      const val = rejectControlChars("--idempotency-key", token.slice("--idempotency-key=".length)).trim();
       if (val === "") throw new CliUsageError("--idempotency-key requires a non-empty value");
       idempotencyKey = val;
+      continue;
+    }
+    if (token === "--fields") {
+      const raw = takeVal("--fields");
+      try {
+        fields = parseFieldsFlag(raw);
+      } catch (err) {
+        throw new CliUsageError(err instanceof Error ? err.message : String(err));
+      }
+      continue;
+    }
+    if (token.startsWith("--fields=")) {
+      const raw = token.slice("--fields=".length);
+      try {
+        fields = parseFieldsFlag(raw);
+      } catch (err) {
+        throw new CliUsageError(err instanceof Error ? err.message : String(err));
+      }
+      continue;
+    }
+    if (token === "--max-items") {
+      const raw = takeVal("--max-items");
+      try {
+        maxItems = parseMaxItemsFlag(raw);
+      } catch (err) {
+        throw new CliUsageError(err instanceof Error ? err.message : String(err));
+      }
+      continue;
+    }
+    if (token.startsWith("--max-items=")) {
+      const raw = token.slice("--max-items=".length);
+      try {
+        maxItems = parseMaxItemsFlag(raw);
+      } catch (err) {
+        throw new CliUsageError(err instanceof Error ? err.message : String(err));
+      }
       continue;
     }
     rest.push(token);
@@ -144,6 +198,8 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
     ...(pass !== undefined ? { pass } : {}),
     ...(input !== undefined ? { input } : {}),
     ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
+    ...(fields !== undefined ? { fields } : {}),
+    ...(maxItems !== undefined ? { maxItems } : {}),
     rest,
   };
 }

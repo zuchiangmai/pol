@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "description": "The pol command and the profiles shipped with it. Only a profile starts pol.",
+  "bin": {
+    "pol": "./bin/pol.mjs"
+  },
   "exports": {
     ".": "./src/profiles.ts"
   },
