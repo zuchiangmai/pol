@@ -1,0 +1,496 @@
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { encodeHeld } from "@pol/contract/identity";
+import { openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
+import { bodyCid, encode, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { runMcpCli } from "../src/mcp.ts";
+
+let dir: string;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "pol-cli-mcp-agent-"));
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+async function seedCoordinator(dataDir: string): Promise<{
+  readonly cityDid: string;
+  readonly coordDid: string;
+}> {
+  const citySecret = new Uint8Array(32).fill(7);
+  const coordSecret = new Uint8Array(32).fill(9);
+  const cityDid = "did:zu:city00000000000000000001";
+  const coordDid = "did:zu:coord0000000000000000001";
+  const citySigner = secretKeySigner(citySecret);
+  const coordSigner = secretKeySigner(coordSecret);
+
+  const kv = openNodeKeyringKv(join(dataDir, "keys-pol-keys.sqlite"));
+  try {
+    await kv.batch(
+      [
+        [
+          `account:${coordDid}`,
+          encodeHeld({
+            did: coordDid,
+            secret: coordSecret,
+            saved: 1_700_000_000_000,
+            used: 1_700_000_000_000,
+            name: "Coordinator",
+          }),
+        ],
+        ["current", encode(coordDid)],
+      ],
+      [],
+    );
+  } finally {
+    kv.close();
+  }
+
+  const db = openNodeRecordDb(join(dataDir, "records-pol-records.sqlite"));
+  try {
+    const t0 = 1_700_000_000_000;
+    const joinBody: ValueMap = { who: coordDid, kind: "resident", ok: true };
+    const joinH = await signRecord(
+      { by: coordDid, to: cityDid, type: "city/role", key: "join-1", at: t0, body: bodyCid(joinBody) },
+      coordSigner,
+    );
+    const joinCid = recordCid(joinH);
+
+    const admitBody: ValueMap = { who: coordDid, kind: "resident", ok: true };
+    const admitH = await signRecord(
+      { by: cityDid, to: cityDid, type: "city/role", key: "admit-1", at: t0 + 1, prev: [joinCid], body: bodyCid(admitBody) },
+      citySigner,
+    );
+    const admitCid = recordCid(admitH);
+
+    const coordBody: ValueMap = { who: coordDid, kind: "coordinator", ok: true };
+    const coordH = await signRecord(
+      { by: cityDid, to: cityDid, type: "city/role", key: "coord-1", at: t0 + 2, prev: [admitCid], body: bodyCid(coordBody) },
+      citySigner,
+    );
+
+    for (const { h, body } of [
+      { h: joinH, body: joinBody },
+      { h: admitH, body: admitBody },
+      { h: coordH, body: coordBody },
+    ]) {
+      const bBytes = encode(body);
+      const bCid = bodyCid(body).toString();
+      await db.putBody(bCid, bBytes);
+      await db.putRecord({
+        cid: recordCid(h).toString(),
+        header: encode(h),
+        by: h.by,
+        to: h.to ?? "",
+        type: h.type,
+        key: h.key,
+        at: Number(h.at),
+        body: bCid,
+        delivery: "synced",
+      });
+    }
+  } finally {
+    db.close();
+  }
+
+  return { cityDid, coordDid };
+}
+
+interface McpClientHarness {
+  request<T = unknown>(
+    method: string,
+    params?: unknown,
+  ): Promise<{ readonly id: number; readonly result?: T; readonly error?: { readonly code: number; readonly message: string } }>;
+  close(): Promise<number>;
+}
+
+function startMcpHarness(argv: readonly string[]): McpClientHarness {
+  const stdin = new PassThrough();
+  const stdout = new PassThrough();
+  const stderr = new PassThrough();
+  const responses: unknown[] = [];
+  let buf = "";
+
+  stdout.on("data", (chunk: Buffer) => {
+    buf += chunk.toString("utf8");
+    let nl = buf.indexOf("\n");
+    while (nl >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (line !== "") responses.push(JSON.parse(line));
+      nl = buf.indexOf("\n");
+    }
+  });
+
+  const serverPromise = runMcpCli(argv, { stdin, stdout, stderr });
+  let nextId = 1;
+
+  const waitForCount = async (count: number): Promise<void> => {
+    const start = Date.now();
+    while (responses.length < count) {
+      if (Date.now() - start > 15_000) {
+        throw new Error(`timed out waiting for ${count} MCP responses (got ${responses.length})`);
+      }
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
+
+  return {
+    async request<T = unknown>(method: string, params?: unknown) {
+      const id = nextId++;
+      const expectedIndex = responses.length;
+      stdin.write(
+        `${JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          method,
+          ...(params !== undefined ? { params } : {}),
+        })}\n`,
+      );
+      await waitForCount(expectedIndex + 1);
+      return responses[expectedIndex] as {
+        readonly id: number;
+        readonly result?: T;
+        readonly error?: { readonly code: number; readonly message: string };
+      };
+    },
+    async close(): Promise<number> {
+      stdin.end();
+      return serverPromise;
+    },
+  };
+}
+
+interface ToolCallRpcResult {
+  readonly isError: boolean;
+  readonly content: readonly { readonly type: "text"; readonly text: string }[];
+  readonly structuredContent: {
+    readonly ok: boolean;
+    readonly dryRun?: boolean;
+    readonly data?: Record<string, unknown>;
+    readonly meta?: Record<string, unknown>;
+    readonly error?: {
+      readonly code: string;
+      readonly field?: string;
+      readonly retryable: boolean;
+      readonly messageKey: string;
+      readonly nextStep?: string;
+    };
+  };
+}
+
+test("MCP tools expose meta-arguments and execute _dryRun without mutating state or creating approvals", async () => {
+  const { cityDid } = await seedCoordinator(dir);
+  const client = startMcpHarness(["--local", "--dir", dir, "--city", cityDid]);
+
+  try {
+    const init = await client.request<{ capabilities: { tools: unknown; resources: unknown } }>("initialize", {
+      protocolVersion: "2025-03-26",
+    });
+    expect(init.result?.capabilities.tools).toEqual({});
+    expect(init.result?.capabilities.resources).toEqual({});
+
+    const list = await client.request<{
+      tools: { name: string; inputSchema: { properties?: Record<string, { type?: string }> } }[];
+    }>("tools/list");
+    const readTool = list.result?.tools.find((t) => t.name === "notes.list");
+    const writeTool = list.result?.tools.find((t) => t.name === "notes.write");
+    const confirmWriteTool = list.result?.tools.find((t) => t.name === "vault.rotateKey");
+
+    expect(readTool?.inputSchema.properties?._fields?.type).toBe("string");
+    expect(readTool?.inputSchema.properties?._maxItems?.type).toBe("integer");
+    expect(readTool?.inputSchema.properties?._dryRun).toBeUndefined();
+    expect(readTool?.inputSchema.properties?._idempotencyKey).toBeUndefined();
+
+    expect(writeTool?.inputSchema.properties?._fields?.type).toBe("string");
+    expect(writeTool?.inputSchema.properties?._maxItems?.type).toBe("integer");
+    expect(writeTool?.inputSchema.properties?._idempotencyKey?.type).toBe("string");
+    expect(writeTool?.inputSchema.properties?._dryRun?.type).toBe("boolean");
+    expect(confirmWriteTool?.inputSchema.properties?._dryRun?.type).toBe("boolean");
+
+    const dryWrite = await client.request<ToolCallRpcResult>("tools/call", {
+      name: "notes.write",
+      arguments: { text: "Dry run only", _dryRun: true, _idempotencyKey: "k-dry" },
+    });
+    expect(dryWrite.result?.isError).toBe(false);
+    expect(dryWrite.result?.structuredContent).toEqual({
+      ok: true,
+      dryRun: true,
+      data: {
+        app: "notes",
+        command: "write",
+        effect: "write",
+        confirm: false,
+        args: { text: "Dry run only" },
+      },
+    });
+    expect(JSON.parse(dryWrite.result?.content[0]?.text ?? "{}")).toEqual(dryWrite.result?.structuredContent);
+
+    const notesAfterDryWrite = await client.request<ToolCallRpcResult>("tools/call", {
+      name: "notes.list",
+      arguments: {},
+    });
+    expect(notesAfterDryWrite.result?.isError).toBe(false);
+    expect((notesAfterDryWrite.result?.structuredContent.data as { notes?: unknown[] } | undefined)?.notes).toEqual([]);
+
+    const dryRotate = await client.request<ToolCallRpcResult>("tools/call", {
+      name: "vault.rotateKey",
+      arguments: { _dryRun: true },
+    });
+    expect(dryRotate.result?.isError).toBe(false);
+    expect(dryRotate.result?.structuredContent).toEqual({
+      ok: true,
+      dryRun: true,
+      data: {
+        app: "vault",
+        command: "rotateKey",
+        effect: "write",
+        confirm: true,
+        args: {},
+      },
+    });
+    expect(existsSync(join(dir, "approvals"))).toBe(false);
+    expect(existsSync(join(dir, "approval-secret.key"))).toBe(false);
+
+    const missingArgDryRun = await client.request<ToolCallRpcResult>("tools/call", {
+      name: "notes.write",
+      arguments: { _dryRun: true },
+    });
+    expect(missingArgDryRun.result?.isError).toBe(true);
+    expect(missingArgDryRun.result?.structuredContent.error?.code).toBe("invalid");
+    expect(missingArgDryRun.result?.structuredContent.error?.field).toBe("text");
+
+    const wrongTypeDryRun = await client.request<ToolCallRpcResult>("tools/call", {
+      name: "notes.write",
+      arguments: { text: 42, _dryRun: true },
+    });
+    expect(wrongTypeDryRun.result?.isError).toBe(true);
+    expect(wrongTypeDryRun.result?.structuredContent.error?.code).toBe("invalid");
+    expect(wrongTypeDryRun.result?.structuredContent.error?.field).toBe("text");
+
+    const badDryRunFlag = await client.request<ToolCallRpcResult>("tools/call", {
+      name: "notes.write",
+      arguments: { text: "bad flag", _dryRun: "yes" },
+    });
+    expect(badDryRunFlag.result?.isError).toBe(true);
+    expect(badDryRunFlag.result?.structuredContent.error?.code).toBe("invalid");
+    expect(badDryRunFlag.result?.structuredContent.error?.field).toBe("_dryRun");
+  } finally {
+    expect(await client.close()).toBe(0);
+  }
+});
+
+test("MCP _dryRun respects --pass authorization before validating arguments", async () => {
+  const { cityDid } = await seedCoordinator(dir);
+  const readOnlyPass = JSON.stringify({ type: "cap/grant", allow: ["notes.*"], effects: ["read"] });
+  const client = startMcpHarness(["--local", "--dir", dir, "--city", cityDid, "--pass", readOnlyPass]);
+
+  try {
+    const deniedWithValidArgs = await client.request<ToolCallRpcResult>("tools/call", {
+      name: "notes.write",
+      arguments: { text: "Forbidden write", _dryRun: true },
+    });
+    expect(deniedWithValidArgs.result?.isError).toBe(true);
+    expect(deniedWithValidArgs.result?.structuredContent.error?.code).toBe("forbidden");
+
+    const deniedWithMissingArgs = await client.request<ToolCallRpcResult>("tools/call", {
+      name: "notes.write",
+      arguments: { _dryRun: true },
+    });
+    expect(deniedWithMissingArgs.result?.isError).toBe(true);
+    expect(deniedWithMissingArgs.result?.structuredContent.error?.code).toBe("forbidden");
+  } finally {
+    expect(await client.close()).toBe(0);
+  }
+});
+
+test("MCP _fields and _maxItems shape notes.list output, emit truncation meta, and reject invalid values", async () => {
+  const { cityDid } = await seedCoordinator(dir);
+  const client = startMcpHarness(["--local", "--dir", dir, "--city", cityDid]);
+
+  try {
+    for (const text of ["First note", "Second note", "Third note"]) {
+      const wrote = await client.request<ToolCallRpcResult>("tools/call", {
+        name: "notes.write",
+        arguments: { text },
+      });
+      expect(wrote.result?.isError).toBe(false);
+    }
+
+    const unshaped = await client.request<ToolCallRpcResult>("tools/call", {
+      name: "notes.list",
+      arguments: {},
+    });
+    expect(unshaped.result?.isError).toBe(false);
+    expect(unshaped.result?.structuredContent.meta).toBeUndefined();
+    const fullNotes = (unshaped.result?.structuredContent.data as { notes?: Record<string, unknown>[] } | undefined)?.notes ?? [];
+    expect(fullNotes).toHaveLength(3);
+    expect(Object.keys(fullNotes[0] ?? {})).toContain("at");
+
+    const projectedString = await client.request<ToolCallRpcResult>("tools/call", {
+      name: "notes.list",
+      arguments: { _fields: "key,text" },
+    });
+    expect(projectedString.result?.isError).toBe(false);
+    expect(projectedString.result?.structuredContent.meta).toEqual({ fields: ["key", "text"] });
+    const stringNotes = (projectedString.result?.structuredContent.data as { notes?: Record<string, unknown>[] } | undefined)?.notes ?? [];
+    expect(stringNotes).toHaveLength(3);
+    for (const note of stringNotes) {
+      expect(Object.keys(note).sort()).toEqual(["key", "text"]);
+    }
+
+    const shapedArrayAndMax = await client.request<ToolCallRpcResult>("tools/call", {
+      name: "notes.list",
+      arguments: { _fields: ["key", "text"], _maxItems: 2 },
+    });
+    expect(shapedArrayAndMax.result?.isError).toBe(false);
+    expect(shapedArrayAndMax.result?.structuredContent.meta).toEqual({
+      fields: ["key", "text"],
+      maxItems: 2,
+      truncated: true,
+      truncatedArrays: {
+        notes: { shown: 2, total: 3 },
+      },
+    });
+    const cappedNotes =
+      (shapedArrayAndMax.result?.structuredContent.data as { notes?: Record<string, unknown>[] } | undefined)?.notes ?? [];
+    expect(cappedNotes).toHaveLength(2);
+    for (const note of cappedNotes) {
+      expect(Object.keys(note).sort()).toEqual(["key", "text"]);
+    }
+    expect(JSON.parse(shapedArrayAndMax.result?.content[0]?.text ?? "{}")).toEqual(shapedArrayAndMax.result?.structuredContent);
+
+    const nonTruncatedMax = await client.request<ToolCallRpcResult>("tools/call", {
+      name: "notes.list",
+      arguments: { _maxItems: 10 },
+    });
+    expect(nonTruncatedMax.result?.isError).toBe(false);
+    expect(nonTruncatedMax.result?.structuredContent.meta).toEqual({ maxItems: 10 });
+
+    for (const invalidFields of ["", [], [123], "key, bad field"]) {
+      const res = await client.request<ToolCallRpcResult>("tools/call", {
+        name: "notes.list",
+        arguments: { _fields: invalidFields },
+      });
+      expect(res.result?.isError).toBe(true);
+      expect(res.result?.structuredContent.error?.code).toBe("invalid");
+      expect(res.result?.structuredContent.error?.field).toBe("_fields");
+    }
+
+    for (const invalidMax of [0, -1, 1.5, "2"]) {
+      const res = await client.request<ToolCallRpcResult>("tools/call", {
+        name: "notes.list",
+        arguments: { _maxItems: invalidMax },
+      });
+      expect(res.result?.isError).toBe(true);
+      expect(res.result?.structuredContent.error?.code).toBe("invalid");
+      expect(res.result?.structuredContent.error?.field).toBe("_maxItems");
+    }
+  } finally {
+    expect(await client.close()).toBe(0);
+  }
+});
+
+test("MCP resources/list and resources/read expose app catalog, schemas, pass filtering, and -32602 errors", async () => {
+  const { cityDid } = await seedCoordinator(dir);
+  const fullClient = startMcpHarness(["--local", "--dir", dir, "--city", cityDid]);
+
+  try {
+    const listed = await fullClient.request<{
+      resources: { uri: string; name: string; description: string; mimeType: string }[];
+    }>("resources/list");
+    const resources = listed.result?.resources ?? [];
+    expect(resources[0]).toEqual({
+      uri: "pol://apps",
+      name: "Pol App Catalog",
+      description: "All Pol CLI/MCP apps and summaries",
+      mimeType: "application/json",
+    });
+    expect(resources).toHaveLength(32);
+    expect(resources.some((r) => r.uri === "pol://schema/notes")).toBe(true);
+
+    const appsRead = await fullClient.request<{
+      contents: { uri: string; mimeType: string; text: string }[];
+    }>("resources/read", { uri: "pol://apps" });
+    expect(appsRead.result?.contents).toHaveLength(1);
+    expect(appsRead.result?.contents[0]?.uri).toBe("pol://apps");
+    expect(appsRead.result?.contents[0]?.mimeType).toBe("application/json");
+    const appsPayload = JSON.parse(appsRead.result?.contents[0]?.text ?? "{}") as {
+      apps: { app: string; group: string; title: string; summary: string; commandCount: number }[];
+    };
+    expect(appsPayload.apps).toHaveLength(31);
+    const notesEntry = appsPayload.apps.find((a) => a.app === "notes");
+    expect(notesEntry).toEqual({
+      app: "notes",
+      group: "system",
+      title: "Notes",
+      summary: "Personal signed notes stored on this device",
+      commandCount: 3,
+    });
+
+    const schemaRead = await fullClient.request<{
+      contents: { uri: string; mimeType: string; text: string }[];
+    }>("resources/read", { uri: "pol://schema/notes" });
+    expect(schemaRead.result?.contents[0]?.uri).toBe("pol://schema/notes");
+    const notesSchema = JSON.parse(schemaRead.result?.contents[0]?.text ?? "{}") as {
+      app: string;
+      title: string;
+      summary: string;
+      commands: Record<string, unknown>;
+      tools: { name: string }[];
+    };
+    expect(notesSchema.app).toBe("notes");
+    expect(notesSchema.title).toBe("Notes");
+    expect(Object.keys(notesSchema.commands).sort()).toEqual(["list", "remove", "write"]);
+    expect(notesSchema.tools.map((t) => t.name).sort()).toEqual(["notes.list", "notes.remove", "notes.write"]);
+
+    for (const badUri of ["pol://schema/unknown-app", "pol://unknown", ""]) {
+      const errRes = await fullClient.request("resources/read", { uri: badUri });
+      expect(errRes.error?.code).toBe(-32602);
+      expect(errRes.error?.message).toContain("Unknown resource URI");
+    }
+  } finally {
+    expect(await fullClient.close()).toBe(0);
+  }
+
+  const scopedPass = JSON.stringify({ type: "cap/grant", allow: ["notes.*"], effects: ["read"] });
+  const scopedClient = startMcpHarness(["--local", "--dir", dir, "--city", cityDid, "--pass", scopedPass]);
+
+  try {
+    const listed = await scopedClient.request<{
+      resources: { uri: string }[];
+    }>("resources/list");
+    expect(listed.result?.resources.map((r) => r.uri)).toEqual(["pol://apps", "pol://schema/notes"]);
+
+    const appsRead = await scopedClient.request<{
+      contents: { text: string }[];
+    }>("resources/read", { uri: "pol://apps" });
+    const appsPayload = JSON.parse(appsRead.result?.contents[0]?.text ?? "{}") as {
+      apps: { app: string; commandCount: number }[];
+    };
+    expect(appsPayload.apps).toEqual([
+      { app: "notes", group: "system", title: "Notes", summary: "Personal signed notes stored on this device", commandCount: 1 },
+    ]);
+
+    const notesRead = await scopedClient.request<{
+      contents: { text: string }[];
+    }>("resources/read", { uri: "pol://schema/notes" });
+    const notesSchema = JSON.parse(notesRead.result?.contents[0]?.text ?? "{}") as {
+      commands: Record<string, unknown>;
+      tools: { name: string }[];
+    };
+    expect(Object.keys(notesSchema.commands)).toEqual(["list"]);
+    expect(notesSchema.tools.map((t) => t.name)).toEqual(["notes.list"]);
+
+    const deniedSchemaRead = await scopedClient.request("resources/read", { uri: "pol://schema/bulletin" });
+    expect(deniedSchemaRead.error?.code).toBe(-32602);
+    expect(deniedSchemaRead.error?.message).toContain("Unknown resource URI");
+  } finally {
+    expect(await scopedClient.close()).toBe(0);
+  }
+});
