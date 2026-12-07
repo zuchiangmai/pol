@@ -61,40 +61,27 @@ function podcastSourceOf(raw: unknown): Source<PodcastDomainSnapshot> | undefine
   return undefined;
 }
 
-function awaitPodcastReady(studio: Source<PodcastDomainSnapshot>, clock: R2Ctx["clock"], timeoutMs = 200): Promise<PodcastDomainSnapshot> {
+async function awaitPodcastReady(
+  studio: Source<PodcastDomainSnapshot>,
+  clock: R2Ctx["clock"] | undefined,
+  timeoutMs = 200,
+): Promise<PodcastDomainSnapshot> {
   const current = studio.getSnapshot();
-  if (current.loaded) return Promise.resolve(current);
-  return new Promise<PodcastDomainSnapshot>((resolve) => {
-    let settled = false;
-    let stop: (() => void) | undefined;
-    const finish = (snap: PodcastDomainSnapshot): void => {
-      if (settled) return;
-      settled = true;
-      stop?.();
-      resolve(snap);
-    };
-    stop = studio.subscribe(() => {
-      const next = studio.getSnapshot();
-      if (next.loaded) finish(next);
-    });
-    if (settled) {
-      stop();
-      return;
-    }
-    const afterSubscribe = studio.getSnapshot();
-    if (afterSubscribe.loaded) {
-      finish(afterSubscribe);
-      return;
-    }
-    if (clock.pause) {
-      const startedAt = clock.now();
-      void clock.pause(timeoutMs).then(() => {
-        if (!settled && clock.now() - startedAt >= Math.floor(timeoutMs / 2)) {
-          finish(studio.getSnapshot());
-        }
+  if (current.loaded) return current;
+  let stop: (() => void) | undefined;
+  try {
+    const loaded = new Promise<void>((resolve) => {
+      stop = studio.subscribe(() => {
+        if (studio.getSnapshot().loaded) resolve();
       });
-    }
-  });
+      if (studio.getSnapshot().loaded) resolve();
+    });
+    const deadline = clock?.pause ? clock.pause(timeoutMs) : Promise.resolve();
+    await Promise.race([loaded, deadline]);
+    return studio.getSnapshot();
+  } finally {
+    stop?.();
+  }
 }
 
 function audioExtension(mime: string, format?: string): string {
