@@ -1,58 +1,42 @@
+import type { ActionOutcome } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
-import type { PodMirrorTarget, PodMirrorTargetSnapshot } from "@pol/pod";
-import { withSaid } from "@pol/ui/helpers";
+import { bindCommands, defineStore } from "@pol/ui/helpers";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { createElement, type ReactNode, useEffect } from "react";
-import { VAULT_HOME, type VaultModel, type VaultSnapshot } from "../model.ts";
-import { copyToClipboard, downloadBinary, downloadText } from "./browser.ts";
-import { type VaultFace, type VaultProps, vaultUiStore } from "./face.ts";
-import { type VaultNavFace, VaultSettingsNav } from "./nav.tsx";
-import type { records, VaultPage as VaultPageComponent } from "./page.tsx";
+import { VAULT_HOME } from "../model.ts";
+import { type VaultFace, type VaultNavFace, type VaultProps, VaultSettingsNav, type VaultUiState } from "./nav.tsx";
+import type * as PageMod from "./page.tsx";
 
-export const inject = ["slots", "layout", "model.vault", "pod"];
+export const inject = ["slots", "layout", "model.vault"];
 
 const KEY = "app-vault";
 
-interface IdleHost {
-  readonly requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
+type IdleHost = {
+  readonly requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
   readonly cancelIdleCallback?: (id: number) => void;
-}
+};
 
 function scheduleIdle(cb: () => void): () => void {
-  let cancelled = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let idleId: number | undefined;
-  const host = globalThis as IdleHost;
+  let off = false;
+  let t: ReturnType<typeof setTimeout> | undefined;
+  let id: number | undefined;
+  const h = globalThis as IdleHost;
   const run = (): void => {
-    if (cancelled) return;
-    if (typeof document !== "undefined") {
-      const root = document.documentElement;
-      if (root.dataset.polBoot && root.dataset.polReady !== "1") {
-        timer = setTimeout(run, 200);
-        return;
-      }
+    if (off) return;
+    const d = typeof document !== "undefined" ? document.documentElement.dataset : undefined;
+    if (d?.polBoot && d.polReady !== "1") {
+      t = setTimeout(run, 200);
+      return;
     }
-    if (typeof host.requestIdleCallback === "function") {
-      idleId = host.requestIdleCallback(
-        () => {
-          idleId = undefined;
-          if (!cancelled) cb();
-        },
-        { timeout: 2_000 },
-      );
-    } else {
-      timer = setTimeout(() => {
-        timer = undefined;
-        if (!cancelled) cb();
-      }, 50);
-    }
+    if (typeof h.requestIdleCallback === "function") id = h.requestIdleCallback(() => !off && cb(), { timeout: 2_000 });
+    else t = setTimeout(() => !off && cb(), 50);
   };
-  timer = setTimeout(run, 0);
+  t = setTimeout(run, 0);
   return () => {
-    cancelled = true;
-    if (timer !== undefined) clearTimeout(timer);
-    if (idleId !== undefined) host.cancelIdleCallback?.(idleId);
+    off = true;
+    if (t !== undefined) clearTimeout(t);
+    if (id !== undefined) h.cancelIdleCallback?.(id);
   };
 }
 
@@ -69,106 +53,79 @@ function PendingVault(props: VaultProps & { readonly onNeed?: () => void }): Rea
   useEffect(() => {
     onNeed?.();
   }, [onNeed]);
-  const title = props.t("Data Vault");
-  const bar = props.renderFactorySlot("city.bar", { title, picture: { art: "pithos" }, goBack: () => props.go("/settings") });
-  const line = props.renderFactorySlot("city.line", {});
-  return createElement("div", { className: "vault-frame" }, bar, line);
+  return createElement(
+    "div",
+    { className: "vault-frame" },
+    props.renderFactorySlot("city.bar", { title: props.t("Data Vault"), picture: { art: "pithos" }, goBack: () => props.go("/settings") }),
+    props.renderFactorySlot("city.line", {}),
+  );
 }
 
-function archiveStamp(): string {
-  return new Date().toISOString().slice(0, 10);
-}
+const vaultUiStore = () =>
+  defineStore({
+    init: (): VaultUiState => ({ nav: "all", mobileIn: false }),
+    actions: {
+      pickNav(state, nav: string) {
+        state.nav = nav;
+        state.mobileIn = typeof window !== "undefined" && window.innerWidth <= 759;
+      },
+      backToIndex(state) {
+        state.mobileIn = false;
+      },
+    },
+  });
 
-function mirrorOf(model: VaultModel): PodMirrorTarget {
-  let seen: VaultSnapshot | undefined;
-  let last: PodMirrorTargetSnapshot | undefined;
-  const getSnapshot = (): PodMirrorTargetSnapshot => {
-    const now = model.sources.vault.getSnapshot();
-    if (now !== seen || last === undefined) {
-      seen = now;
-      last = {
-        revision: now.revision,
-        me: now.me,
-        knownRecordCids: now.knownRecordCids,
-        localMediaCids: now.media.items.filter((m) => m.local).map((m) => m.cid),
-      };
-    }
-    return last;
-  };
-  return {
-    source: { getSnapshot, subscribe: (listener) => model.sources.vault.subscribe(listener) },
-    buildMirrorFiles: () => model.buildMirrorFiles({ scope: "mine", includeFiles: true, includeLocalData: true }),
-    importDiskBlocks: (input) => model.importDiskBlocks(input),
-    importLegacyArchive: (bytes) => model.importArchive(bytes, { syncToCity: true }),
-  };
+async function unwrap<T>(call: Promise<ActionOutcome<T>>): Promise<T> {
+  const res = await call;
+  if (res.ok) return res.data;
+  throw new Error(res.error.messageKey);
 }
 
 export async function apply(ctx: Context): Promise<void> {
   const model = ctx["model.vault"];
-  const folder = ctx.pod.createFolderController(mirrorOf(model));
-  ctx.effect(() => () => folder.dispose(), "app-vault.folder");
+  const cmds = bindCommands(model.commands, "pol-vault");
+  const stamp = () => new Date().toISOString().slice(0, 10);
+  const filePrefix = () => (model.sources.vault.getSnapshot().me ? model.sources.folder.getSnapshot().didDir.slice(0, 20) : "vault");
 
-  const wrapped = withSaid(
-    {
-      readHostSpace: model.readHostSpace,
-      pinMissingFiles: model.pinMissingFiles,
-      clearCityCache: model.clearCityCache,
-      inspectEntry: model.inspectEntry,
-      previewArchive: model.previewArchive,
-      exportCar: model.exportCar,
-      exportReadable: model.exportReadable,
-      importArchive: model.importArchive,
-      connectFolder: () => folder.connect(),
-      reconnectFolder: () => folder.reconnect(),
-      syncFolderNow: () => folder.syncNow(),
-      disconnectFolder: () => folder.disconnect(),
-    },
-    "pol-vault",
-  );
-
-  const filePrefix = (): string => {
-    const me = model.sources.vault.getSnapshot().me;
-    return me ? folder.source.getSnapshot().didDir.slice(0, 20) : "vault";
-  };
+  let mod: typeof PageMod | undefined;
+  let loading: Promise<void> | undefined;
+  let mainOpen = false;
+  let offPage: (() => void) | undefined;
 
   const face = (): VaultFace => ({
-    hooks: {
-      vault: model.sources.vault,
-      folder: folder.source,
+    hooks: { vault: model.sources.vault, folder: model.sources.folder },
+    readHostSpace: async () => void (await unwrap(cmds.sync({ action: "hostSpace" }))),
+    pinMissingFiles: async () => {
+      const r = await unwrap(cmds.sync({ action: "pinFiles" }));
+      return { fetched: r.fetched ?? 0, stillMissing: r.stillMissing ?? 0 };
     },
-    readHostSpace: wrapped.readHostSpace,
-    pinMissingFiles: wrapped.pinMissingFiles,
-    clearCityCache: wrapped.clearCityCache,
-    inspectEntry: wrapped.inspectEntry,
-    previewFile: async (file) => {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      return wrapped.previewArchive(bytes);
+    clearCityCache: async (cityDid) => (await unwrap(cmds.clear({ cityDid }))).removed,
+    inspectEntry: async (id) => {
+      const r = await cmds.inspect({ id });
+      if (r.ok) return r.data.entry;
+      if (r.error.code === "not_found") return undefined;
+      throw new Error(r.error.messageKey);
     },
+    previewFile: async (file) => unwrap(cmds.previewArchive({ bytes: new Uint8Array(await file.arrayBuffer()) })),
     exportCarFile: async (options) => {
-      const chunks = await wrapped.exportCar(options);
-      const name = `${filePrefix()}-${archiveStamp()}.car`;
-      const bytes = downloadBinary(name, chunks, "application/vnd.ipld.car");
-      return { bytes, name };
+      const { bytes } = await unwrap(cmds.exportCar(options));
+      const name = `${filePrefix()}-${stamp()}.car`;
+      return { bytes: mod ? mod.downloadBinary(name, [bytes], "application/vnd.ipld.car") : bytes.byteLength, name };
     },
     exportReadableFile: async (scope) => {
-      const text = await wrapped.exportReadable(scope);
-      return downloadText(`${filePrefix()}-${archiveStamp()}.json`, text);
+      const { json } = await unwrap(cmds.exportReadable({ scope }));
+      return mod ? mod.downloadText(`${filePrefix()}-${stamp()}.json`, json) : undefined;
     },
-    importFile: async (file, options) => {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      return wrapped.importArchive(bytes, options);
-    },
-    connectFolder: wrapped.connectFolder,
-    reconnectFolder: wrapped.reconnectFolder,
-    syncFolderNow: wrapped.syncFolderNow,
-    disconnectFolder: wrapped.disconnectFolder,
-    copyText: copyToClipboard,
+    importFile: async (file, options) => unwrap(cmds.importCar({ bytes: new Uint8Array(await file.arrayBuffer()), ...options })),
+    connectFolder: async () => void (await unwrap(cmds.folder({ action: "connect" }))),
+    reconnectFolder: async () => void (await unwrap(cmds.folder({ action: "reconnect" }))),
+    syncFolderNow: async () => void (await unwrap(cmds.folder({ action: "sync" }))),
+    disconnectFolder: async () => void (await unwrap(cmds.folder({ action: "disconnect" }))),
+    copyText: (text) => (mod ? mod.copyToClipboard(text) : Promise.resolve(false)),
   });
 
   const store = vaultUiStore();
-  const navFace = (): VaultNavFace => ({
-    hooks: { vault: model.sources.vault },
-  });
+  const navFace = (): VaultNavFace => ({ hooks: { vault: model.sources.vault } });
   ctx.slots.inject("hall.section", () =>
     ctx.slots.register({ name: "hall.section", id: "vault", order: 5, locale: "pol-vault", inject: navFace }, VaultSettingsNav),
   );
@@ -183,31 +140,20 @@ export async function apply(ctx: Context): Promise<void> {
     draws: () => [{ key: KEY, sub: "" }],
   });
 
-  let loaded: typeof VaultPageComponent | undefined;
-  let widget: typeof records | undefined;
-  let loading: Promise<void> | undefined;
-  let mainOpen = false;
-  let offPage: (() => void) | undefined;
-
-  const onNeed = (): void => {
-    void ensureLoaded();
-  };
-
+  const onNeed = (): void => void ensureLoaded();
   const registerPage = (): void => {
     if (!mainOpen || !ctx.fiber.uid) return;
     offPage?.();
-    offPage = undefined;
-    offPage = loaded
-      ? ctx.slots.register({ name: "main", key: KEY, locale: "pol-vault", store, inject: face }, loaded)
+    offPage = mod
+      ? ctx.slots.register({ name: "main", key: KEY, locale: "pol-vault", store, inject: face }, mod.VaultPage)
       : ctx.slots.register({ name: "main", key: KEY, locale: "pol-vault", store, inject: () => ({ ...face(), onNeed }) }, PendingVault);
   };
 
   const ensureLoaded = (): Promise<void> => {
-    if (loaded) return Promise.resolve();
+    if (mod) return Promise.resolve();
     loading ??= import("./page.tsx")
-      .then((mod) => {
-        loaded = mod.VaultPage;
-        widget = mod.records;
+      .then((m) => {
+        mod = m;
         registerPage();
       })
       .catch(() => undefined)
@@ -231,8 +177,7 @@ export async function apply(ctx: Context): Promise<void> {
     const info = ctx.layout.panelInfo.getSnapshot();
     if (targetsVault(info)) void ensureLoaded();
     if (info.path !== "/vault" && !info.path.startsWith("/vault/")) return;
-    const rest = info.path.slice("/vault".length);
-    ctx.layout.go(`${VAULT_HOME}${rest}${info.search}${info.hash}`, { replace: true });
+    ctx.layout.go(`${VAULT_HOME}${info.path.slice("/vault".length)}${info.search}${info.hash}`, { replace: true });
   };
   ctx.effect(() => {
     redirectVaultAlias();
@@ -244,7 +189,7 @@ export async function apply(ctx: Context): Promise<void> {
     const idle = scheduleIdle(
       () =>
         void ensureLoaded().then(() => {
-          if (!gone && widget) stop = widget(ctx);
+          if (!gone && mod) stop = mod.records(ctx);
         }),
     );
     return () => {
@@ -254,7 +199,7 @@ export async function apply(ctx: Context): Promise<void> {
     };
   }, "app-vault.preload");
   ctx.on("link/state", (state) => {
-    if (state === "up" && !loaded && targetsVault(ctx.layout.panelInfo.getSnapshot())) void ensureLoaded();
+    if (state === "up" && !mod && targetsVault(ctx.layout.panelInfo.getSnapshot())) void ensureLoaded();
   });
   if (targetsVault(ctx.layout.panelInfo.getSnapshot())) await ensureLoaded();
 }

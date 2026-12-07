@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { cell } from "@pol/app-kit";
+import { cell, refusal } from "@pol/app-kit";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import * as renderer from "@pol/ui/renderer";
@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import type { ServicesFace } from "../src/client/section.tsx";
+import { servicesCommands } from "../src/commands.ts";
 import type { Services, ServicesModel } from "../src/model.ts";
 
 vi.hoisted(() => {
@@ -72,14 +73,26 @@ test("the plugin comes up with the model, draws the section in hall.section, say
 
   const chosen: string[] = [];
   const deleted: string[] = [];
+  const choose = async (service: string, source: string | undefined) => void chosen.push(`${service} ${source ?? "auto"}`);
+  const setKey = async () => {
+    throw refusal("You’re offline.");
+  };
+  const deleteKey = async (name: string) => void deleted.push(name);
+  const importEnv = async () => 0;
+  const tableSource = cell(TABLE);
   const model: ServicesModel = {
-    sources: { services: cell(TABLE) },
-    choose: async (service, source) => void chosen.push(`${service} ${source ?? "auto"}`),
-    setKey: async () => {
-      throw new Error("You’re offline.");
-    },
-    deleteKey: async (name) => void deleted.push(name),
-    importEnv: async () => 0,
+    sources: { services: tableSource },
+    commands: servicesCommands({
+      snapshot: () => tableSource.getSnapshot(),
+      choose,
+      setKey,
+      deleteKey,
+      importEnv,
+    }),
+    choose,
+    setKey,
+    deleteKey,
+    importEnv,
   };
   const provider = root.use({ name: "app-services", apply: (ctx: Context) => void ctx.provide("model.services", model) });
   await provider;

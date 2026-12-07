@@ -1,4 +1,5 @@
-import { withSaid } from "@pol/ui/helpers";
+import type { ActionOutcome } from "@pol/app-kit";
+import { bindCommands } from "@pol/ui/helpers";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { createElement, type ReactNode, useEffect } from "react";
@@ -10,45 +11,31 @@ export const inject = ["slots", "layout", "model.upgrade"];
 
 const KEY_PATH = "/upgrade/key";
 
-interface IdleHost {
-  readonly requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
+type IdleHost = {
+  readonly requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
   readonly cancelIdleCallback?: (id: number) => void;
-}
+};
 
 function scheduleIdle(cb: () => void): () => void {
-  let cancelled = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let idleId: number | undefined;
-  const host = globalThis as IdleHost;
+  let off = false;
+  let t: ReturnType<typeof setTimeout> | undefined;
+  let id: number | undefined;
+  const h = globalThis as IdleHost;
   const run = (): void => {
-    if (cancelled) return;
-    if (typeof document !== "undefined") {
-      const root = document.documentElement;
-      if (root.dataset.polBoot && root.dataset.polReady !== "1") {
-        timer = setTimeout(run, 200);
-        return;
-      }
+    if (off) return;
+    const d = typeof document !== "undefined" ? document.documentElement.dataset : undefined;
+    if (d?.polBoot && d.polReady !== "1") {
+      t = setTimeout(run, 200);
+      return;
     }
-    if (typeof host.requestIdleCallback === "function") {
-      idleId = host.requestIdleCallback(
-        () => {
-          idleId = undefined;
-          if (!cancelled) cb();
-        },
-        { timeout: 2_000 },
-      );
-    } else {
-      timer = setTimeout(() => {
-        timer = undefined;
-        if (!cancelled) cb();
-      }, 50);
-    }
+    if (typeof h.requestIdleCallback === "function") id = h.requestIdleCallback(() => !off && cb(), { timeout: 2_000 });
+    else t = setTimeout(() => !off && cb(), 50);
   };
-  timer = setTimeout(run, 0);
+  t = setTimeout(run, 0);
   return () => {
-    cancelled = true;
-    if (timer !== undefined) clearTimeout(timer);
-    if (idleId !== undefined) host.cancelIdleCallback?.(idleId);
+    off = true;
+    if (t !== undefined) clearTimeout(t);
+    if (id !== undefined) h.cancelIdleCallback?.(id);
   };
 }
 
@@ -83,15 +70,28 @@ function PendingUpgrade(props: Parameters<typeof UpgradePageComponent>[0] & { re
 
 export async function apply(ctx: Context): Promise<void> {
   const model = ctx["model.upgrade"];
-  const actions = withSaid({ readKey: model.readKey, begin: model.begin, setName: model.setName }, GUIDE);
+  const cmds = bindCommands(model.commands, GUIDE);
+  const unwrap = async <T>(call: Promise<ActionOutcome<T>>): Promise<T> => {
+    const res = await call;
+    if (res.ok) return res.data;
+    throw new Error(res.error.messageKey);
+  };
   const words = createUpgradeWords();
   const face = (): GuideFace => ({
     hooks: { guide: model.sources.guide },
     words,
-    readKey: actions.readKey,
-    begin: actions.begin,
-    checkName: model.checkName,
-    setName: actions.setName,
+    readKey: async (text) => {
+      const res = await cmds.readKey({ text });
+      if (res.ok) return { id: res.data.id };
+      return { refused: text.trim() === "" ? "empty" : "wrong" };
+    },
+    begin: async (id) => {
+      await unwrap(cmds.migrate({ id }));
+    },
+    checkName: async (name) => (await unwrap(cmds.checkName({ name }))).status,
+    setName: async (name) => {
+      await unwrap(cmds.setName({ name }));
+    },
     enter: () => {
       const identity = ctx.get("uiIdentity") as { enter?(address?: string): void } | undefined;
       if (identity?.enter) identity.enter("/");

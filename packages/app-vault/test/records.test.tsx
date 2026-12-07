@@ -18,6 +18,7 @@ import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { recordCountUnit } from "../src/client/count.ts";
 import * as vaultClient from "../src/client/index.ts";
 import { VaultRecords } from "../src/client/records.tsx";
+import { vaultCommands } from "../src/commands.ts";
 import type { VaultModel, VaultSnapshot } from "../src/model.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -180,29 +181,46 @@ test("its widget goes into the home's desk.widget place with the count once the 
   const projections = counting();
   root.provide("projections", projections);
   const no = (): Promise<never> => Promise.reject(new Error("not here"));
-  const model: VaultModel = {
-    sources: { vault: cell(EMPTY) },
+  const emptyCell = cell(EMPTY);
+  const folder = createPodFolderController({
+    source: { getSnapshot: () => ({ revision: 0, me: "", knownRecordCids: [], localMediaCids: [] }), subscribe: () => () => {} },
+    buildMirrorFiles: no,
+    importDiskBlocks: no,
+    importLegacyArchive: no,
+  });
+  const ops = {
+    snapshot: () => emptyCell.getSnapshot(),
+    folderSnapshot: () => folder.source.getSnapshot(),
     readHostSpace: no,
     recoverFromHost: no,
     pinMissingFiles: no,
     exportCar: no,
     exportReadable: no,
-    buildMirrorFiles: no,
     previewArchive: no,
     importArchive: no,
-    importDiskBlocks: no,
     syncPortableToCity: no,
     clearLocalType: no,
     clearCityCache: no,
     inspectRecord: no,
     inspectEntry: no,
     verifyAll: no,
+    rotateKey: no,
+    connectFolder: no,
+    reconnectFolder: no,
+    syncFolderNow: no,
+    disconnectFolder: no,
+  };
+  const model: VaultModel = {
+    sources: { vault: emptyCell, folder: folder.source },
+    commands: vaultCommands(ops),
+    ...ops,
+    buildMirrorFiles: no,
+    importDiskBlocks: no,
   };
   const app = root.use({
     name: "app-vault",
     apply: (ctx: Context) => {
       ctx.provide("model.vault", model);
-      ctx.provide("pod", { createFolderController: createPodFolderController });
     },
   });
   await app;

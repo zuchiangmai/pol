@@ -8,7 +8,7 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useEffect, useState } from "react";
 import type { VaultEntryDetail, VaultExportOptions, VaultImportOptions, VaultImportPreview } from "../model.ts";
-import type { FolderSyncSnapshot, VaultProps, VaultTextDump } from "./face.ts";
+import type { FolderSyncSnapshot, VaultProps, VaultTextDump } from "./nav.tsx";
 
 type T = VaultProps["t"];
 

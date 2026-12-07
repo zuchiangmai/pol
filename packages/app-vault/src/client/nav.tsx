@@ -1,6 +1,58 @@
-import type { MainProps, Source } from "@pol/ui";
+import type { PodFolderSnapshot } from "@pol/contract/pod";
+import type { MainProps, Source, SourceHook } from "@pol/ui";
 import type { CSSProperties, ReactNode } from "react";
-import { VAULT_HOME, type VaultSnapshot } from "../model.ts";
+import {
+  VAULT_HOME,
+  type VaultEntryDetail,
+  type VaultExportOptions,
+  type VaultExportScope,
+  type VaultImportOptions,
+  type VaultImportPreview,
+  type VaultImportResult,
+  type VaultSnapshot,
+} from "../model.ts";
+
+export type FolderSyncSnapshot = PodFolderSnapshot;
+
+export interface VaultTextDump {
+  readonly name: string;
+  readonly text: string;
+}
+
+export interface VaultFace {
+  readonly hooks: {
+    readonly vault: Source<VaultSnapshot>;
+    readonly folder: Source<FolderSyncSnapshot>;
+  };
+  readonly readHostSpace: () => Promise<void>;
+  readonly pinMissingFiles: () => Promise<{ readonly fetched: number; readonly stillMissing: number }>;
+  readonly clearCityCache: (cityDid: string) => Promise<number>;
+  readonly inspectEntry: (id: string) => Promise<VaultEntryDetail | undefined>;
+  readonly previewFile: (file: File) => Promise<VaultImportPreview>;
+  readonly exportCarFile: (options: VaultExportOptions) => Promise<{ readonly bytes: number; readonly name: string }>;
+  readonly exportReadableFile: (scope: VaultExportScope) => Promise<VaultTextDump | undefined>;
+  readonly importFile: (file: File, options?: VaultImportOptions) => Promise<VaultImportResult>;
+  readonly connectFolder: () => Promise<void>;
+  readonly reconnectFolder: () => Promise<void>;
+  readonly syncFolderNow: () => Promise<void>;
+  readonly disconnectFolder: () => Promise<void>;
+  readonly copyText: (text: string) => Promise<boolean>;
+}
+
+export interface VaultUiState {
+  nav: string;
+  mobileIn: boolean;
+}
+
+interface VaultStoreProps {
+  readonly useStore: SourceHook<VaultUiState>;
+  readonly actions: {
+    readonly pickNav: (nav: string) => void;
+    readonly backToIndex: () => void;
+  };
+}
+
+export type VaultProps = MainProps<VaultFace, "pol-vault"> & VaultStoreProps;
 
 export interface VaultNavFace {
   readonly hooks: { readonly vault: Source<VaultSnapshot> };
