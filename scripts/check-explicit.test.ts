@@ -344,4 +344,25 @@ describe("check ratchet and plugin gates", () => {
     expect(problems).toHaveLength(7);
     expect(problems.every((p) => p.includes("Fix:"))).toBe(true);
   });
+
+  test("enforces [command-file-required] on all non-health plugins while exempting health and health-desk", () => {
+    const root = fixture(
+      {
+        "market/demo/package.json": JSON.stringify({ name: "@pol-market/demo", pol: { name: "demo" } }),
+        "market/demo/src/index.ts": "export const name = 'demo'; export function apply() {}",
+        "packages/app-demo/package.json": JSON.stringify({ name: "@pol/app-demo" }),
+        "packages/app-demo/src/index.ts": "export const name = 'demo'; export function apply() {}",
+        "market/health/package.json": JSON.stringify({ name: "@pol-market/health", pol: { name: "health" } }),
+        "market/health/src/index.ts": "export const name = 'health'; export function apply() {}",
+        "market/health-desk/package.json": JSON.stringify({ name: "@pol-market/health-desk", pol: { name: "health-desk" } }),
+        "market/health-desk/src/index.ts": "export const name = 'health-desk'; export function apply() {}",
+      },
+      [],
+    );
+    const problems = check(root, []).filter((p) => p.startsWith("[command-file-required]"));
+    expect(problems.some((p) => p.includes("market/demo"))).toBe(true);
+    expect(problems.some((p) => p.includes("packages/app-demo"))).toBe(true);
+    expect(problems.some((p) => p.includes("market/health"))).toBe(false);
+    expect(problems.some((p) => p.includes("market/health-desk"))).toBe(false);
+  });
 });

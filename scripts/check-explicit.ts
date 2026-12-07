@@ -940,6 +940,35 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
     for (const name of exportedValueNames(file.text, file.path)) set.add(name);
   }
 
+  const CLI_FIRST_EXEMPT_PKGS = new Set(["market/health", "market/health-desk", "packages/app-kit"]);
+  const pkgFiles = new Map<string, Set<string>>();
+  for (const file of sources) {
+    let set = pkgFiles.get(file.pkgDir);
+    if (!set) {
+      set = new Set<string>();
+      pkgFiles.set(file.pkgDir, set);
+    }
+    set.add(file.path);
+  }
+  for (const [pkgDir, fileSet] of pkgFiles) {
+    if (CLI_FIRST_EXEMPT_PKGS.has(pkgDir)) continue;
+    const isSystemApp = pkgDir.startsWith("packages/app-") || pkgDir === "packages/upgrade";
+    let isMarketApp = false;
+    if (pkgDir.startsWith("market/")) {
+      try {
+        const rawPkg = JSON.parse(readFileSync(join(root, pkgDir, "package.json"), "utf8")) as { pol?: unknown };
+        isMarketApp = rawPkg.pol !== undefined;
+      } catch {
+        isMarketApp = false;
+      }
+    }
+    if ((isSystemApp || isMarketApp) && !fileSet.has(`${pkgDir}/src/commands.ts`)) {
+      problems.push(
+        `[command-file-required] ${pkgDir}: non-health plugin must declare ${pkgDir}/src/commands.ts\n  Fix: create ${pkgDir}/src/commands.ts with defineCommands(...) from @pol/app-kit and expose commands on its model`,
+      );
+    }
+  }
+
   for (const file of sources) {
     if (mixesPluginExportShape(file.text, file.path)) {
       problems.push(

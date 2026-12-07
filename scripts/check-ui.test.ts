@@ -745,3 +745,25 @@ test("enforces [no-client-thick-module], [no-client-service-call], and [no-slot-
   );
   expect(clean).toEqual([]);
 });
+
+test("enforces CLI-first client gates unconditionally on non-health plugins without src/commands.ts while exempting health apps", () => {
+  const problems = check(
+    repo(
+      {
+        "market/legacy/src/client/face.ts": "export const x = 1;",
+        "market/legacy/src/client/index.ts": `
+          export const inject = ["slots", "store"];
+          export function apply(ctx) { return ctx.store; }
+        `,
+        "market/health/src/client/face.ts": "export const ok = 1;",
+        "market/health-desk/src/client/face.ts": "export const ok = 1;",
+      },
+      [],
+    ),
+    [],
+  );
+  expect(problems.some((p) => p.startsWith("[no-client-thick-module] market/legacy/src/client/face.ts"))).toBe(true);
+  expect(problems.some((p) => p.startsWith("[no-client-service-call] market/legacy/src/client/index.ts"))).toBe(true);
+  expect(problems.some((p) => p.includes("market/health/"))).toBe(false);
+  expect(problems.some((p) => p.includes("market/health-desk/"))).toBe(false);
+});
