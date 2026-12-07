@@ -123,4 +123,37 @@ describe("spaces commands", () => {
     expect((await model.commands.removeSpace.run({ id: sp.code })).ok).toBe(true);
     device.dispose();
   });
+
+  test("cold-start headless CLI read, approve, cancel, and removeSpace work without subscribers, settle(), or prior list", async () => {
+    const seedCold = () => {
+      const ctx = setup(ADA, ["coordinator"]);
+      ctx.device.seed(ADA, {
+        type: "space/item",
+        key: "sp-cold",
+        to: CITY,
+        at: NOW - 60_000,
+        body: { name: "Cold Studio", kind: "room", rule: "review" },
+      });
+      ctx.device.seed(BOB, {
+        type: "space/hold",
+        key: "h-cold",
+        to: CITY,
+        at: NOW - 30_000,
+        body: { space: "sp-cold", start: NOW + 4 * HOUR, end: NOW + 5 * HOUR, title: "Cold Booking" },
+      });
+      return ctx;
+    };
+
+    const a = seedCold();
+    expect((await a.model.commands.approve.run({ id: `${BOB}~h-cold` })).ok).toBe(true);
+    a.device.dispose();
+
+    const b = seedCold();
+    expect((await b.model.commands.cancel.run({ id: `${BOB}~h-cold` })).ok).toBe(true);
+    b.device.dispose();
+
+    const c = seedCold();
+    expect((await c.model.commands.removeSpace.run({ id: "sp-cold" })).ok).toBe(true);
+    c.device.dispose();
+  });
 });

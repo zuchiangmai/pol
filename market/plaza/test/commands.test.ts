@@ -143,4 +143,19 @@ describe("plaza commands", () => {
     }
     device.dispose();
   });
+
+  test("cold-start headless CLI commands resolve without UI subscribers, settle(), or prior list", async () => {
+    const first = setup({ offline: true, hangHost: true });
+    const hid = await first.model.commands.present.run({ id: `${HOST}~stars`, on: false });
+    expect(hid.ok).toBe(true);
+    const shown = await first.model.commands.show.run({ id: `${HOST}~stars` });
+    expect(shown.ok).toBe(true);
+    if (shown.ok) expect(shown.data.exposure).toBe("hidden");
+    first.device.dispose();
+
+    const second = setup({ offline: true, hangHost: true });
+    const pinned = await second.model.commands.pin.run({ id: `${HOST}~longevity`, on: true });
+    expect(pinned.ok).toBe(true);
+    second.device.dispose();
+  });
 });

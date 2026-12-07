@@ -113,4 +113,18 @@ describe("curate commands", () => {
     }
     device.dispose();
   });
+
+  test("cold-start headless CLI review, bin, and applications work without subscribers, settle(), or prior list", async () => {
+    const a = setup();
+    expect((await a.model.commands.review.run({ id: `${VIS}~talk`, decision: "approve" })).ok).toBe(true);
+    a.device.dispose();
+
+    const b = setup();
+    expect((await b.model.commands.bin.run({ id: `${VIS}~music`, on: true })).ok).toBe(true);
+    b.device.dispose();
+
+    const c = setup();
+    expect((await c.model.commands.applications.run({})).ok).toBe(true);
+    c.device.dispose();
+  });
 });

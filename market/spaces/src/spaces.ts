@@ -294,8 +294,12 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     };
   };
 
+  const readyAll = async (): Promise<void> => {
+    await Promise.all([localReady(slice), localReady(formsSlice)]);
+  };
+
   const saveSpace: SpacesModel["saveSpace"] = async (input) => {
-    await localReady(slice);
+    await readyAll();
     const view = ctx.city.source.getSnapshot();
     if (view.closed !== undefined) throw refusal(ERR_CITY_CLOSED);
     const snap = board.getSnapshot();
@@ -428,6 +432,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
   };
 
   const removeSpace: SpacesModel["removeSpace"] = async (id) => {
+    await readyAll();
     const view = ctx.city.source.getSnapshot();
     if (!canManageSpaces(view, view.me)) throw refusal(ERR_OFFICE_MANAGE);
     if (view.closed !== undefined) throw refusal(ERR_CITY_CLOSED);
@@ -448,7 +453,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
   };
 
   const book: SpacesModel["book"] = async (input) => {
-    await localReady(slice);
+    await readyAll();
     const view = ctx.city.source.getSnapshot();
     if (view.closed !== undefined) throw refusal(ERR_CITY_CLOSED);
     const snap = board.getSnapshot();
@@ -503,6 +508,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
   };
 
   const cancelHold: SpacesModel["cancelHold"] = async (id) => {
+    await readyAll();
     const snap = board.getSnapshot();
     const view = ctx.city.source.getSnapshot();
     if (view.closed !== undefined) throw refusal(ERR_CITY_CLOSED);
@@ -526,7 +532,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
   const reviewHold: SpacesModel["reviewHold"] = async (input) => {
     const said = reviewOf(input);
     if (!said.ok) return said;
-    await localReady(slice);
+    await readyAll();
     const view = ctx.city.source.getSnapshot();
     if (input.city !== view.did) return refused("not_found", ERR_HOLD_MISSING);
     const snap = board.getSnapshot();
@@ -735,7 +741,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
 
   const commands = spacesCommands({
     async readBoard(): Promise<SpacesBoard> {
-      await localReady(slice);
+      await readyAll();
       return board.getSnapshot();
     },
     saveSpace,

@@ -365,8 +365,11 @@ export function deskOf(ctx: Ctx): CurateModel {
   const open = (e: CurateEvent): void => {
     if (e.archived === true || read?.world.get(e.id)?.archived === true) throw refusal(ARCHIVED);
   };
+  const readyAll = async (): Promise<void> => {
+    await Promise.all([localReady(slice), localReady(logSlice), localReady(formSlice)]);
+  };
   const decide = async (ids: readonly string[], body: Verdict["body"], requireIdentity = false): Promise<Refusal | undefined> => {
-    await localReady(slice);
+    await readyAll();
     snap.getSnapshot();
     const view = ctx.city.source.getSnapshot();
     const me = view.me ?? "";
@@ -537,11 +540,11 @@ export function deskOf(ctx: Ctx): CurateModel {
 
   const commands = curateCommands({
     async readSnap(): Promise<CurateSnap> {
-      await localReady(slice);
+      await readyAll();
       return snap.getSnapshot();
     },
     async readForms(): Promise<CurateFormsSnap> {
-      await localReady(formSlice);
+      await readyAll();
       return formsSnap.getSnapshot();
     },
     pass: async (list, note) => {
