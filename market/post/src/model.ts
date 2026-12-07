@@ -1,8 +1,8 @@
-import type { ArchiveMaterialItem, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
+import type { ArchiveMaterialItem, DeckChapter, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
 import type { ResolvedSocialEntity, SocialGrantRole, SocialPlatform } from "@pol/contract/svc/social";
 import type { PostCommands } from "./commands.ts";
 
-export type { MaterialChannel, SocialGrantRole, SocialPlatform, TapeQuote };
+export type { SocialGrantRole, SocialPlatform, TapeQuote };
 
 export type PostEntity = ResolvedSocialEntity;
 export type MaterialItem = ArchiveMaterialItem;
@@ -18,7 +18,6 @@ export type InsFrame = (typeof INS_FRAMES)[number];
 
 export type MediaOrigin = "archive" | "pod" | "local";
 
-export const FARCASTER_CHANNELS = ["zuzalu", "ethereum", "builders", "design"] as const;
 export const DEFAULT_SLOTS = ["12:00", "17:00"] as const;
 
 declare module "cordis" {
@@ -92,8 +91,47 @@ export interface TargetOutcome {
   readonly lastId?: string;
 }
 
+export type DraftFormat = "short" | "article";
+export type ArticleBlockKind = "heading" | "paragraph" | "quote" | "image";
+
+export interface ArticleBlock {
+  readonly id: string;
+  readonly kind: ArticleBlockKind;
+  readonly text?: string;
+  readonly media?: MediaAttachment;
+  readonly caption?: string;
+  readonly slide?: number;
+  readonly timeLabel?: string;
+}
+
+export interface DeckSlideAttachment {
+  readonly page: number;
+  readonly media: MediaAttachment;
+}
+
+export interface CreateDeckDraftInput {
+  readonly itemId: string;
+  readonly format: DraftFormat;
+  readonly slides?: readonly DeckSlideAttachment[];
+  readonly slideTexts?: Readonly<Record<number, string>>;
+  readonly targets?: readonly DraftTarget[];
+  readonly preferredLang?: string;
+}
+
+export interface RecordManualPublishInput {
+  readonly draftId: string;
+  readonly platform: SocialPlatform;
+  readonly url: string;
+  readonly handle?: string;
+  readonly owner?: AccountOwner;
+}
+
 export interface PostDraft {
   readonly id: string;
+  readonly format?: DraftFormat;
+  readonly title?: string;
+  readonly lead?: string;
+  readonly blocks?: readonly ArticleBlock[];
   readonly segments: readonly ThreadSegment[];
   readonly targets: readonly DraftTarget[];
   readonly channel: string;

@@ -1,0 +1,763 @@
+import type { InternalRoute } from "@pol/contract/routes";
+import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import type { EntityView, PostScope } from "../entities.ts";
+import type {
+  AccountOwner,
+  ConnectPlatformInput,
+  PlatformStatus,
+  PostDraft,
+  PublishedNote,
+  ReplyEntry,
+  SetAccountGrantInput,
+  SocialAccount,
+  SocialGrantEntry,
+  SocialPlatform,
+} from "../model.ts";
+import type { PostTranslate } from "./loupe.tsx";
+
+const PLATFORM_NAMES: Readonly<Record<SocialPlatform, string>> = {
+  x: "X",
+  ins: "Instagram",
+  fb: "Facebook",
+  threads: "Threads",
+  bsky: "Bluesky",
+  farcaster: "Farcaster",
+};
+
+function formatStamp(ms: number): string {
+  const dt = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${dt.getMonth() + 1}/${dt.getDate()} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+}
+
+function dayStartLocal(ms: number): number {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+function slotTimestamp(dayMs: number, hhmm: string): number {
+  const [h = "12", m = "00"] = hhmm.split(":");
+  const d = new Date(dayMs);
+  d.setHours(Number.parseInt(h, 10) || 12, Number.parseInt(m, 10) || 0, 0, 0);
+  return d.getTime();
+}
+
+interface ScheduleModuleProps {
+  readonly now: number;
+  readonly slotTimes: readonly string[];
+  readonly drafts: readonly PostDraft[];
+  readonly activeDraft: PostDraft | undefined;
+  readonly closed?: boolean;
+  readonly t: PostTranslate;
+  readonly onOpenDraft: (draftId: string) => void;
+  readonly onResumePartial: (draft: PostDraft) => void;
+  readonly onQueueActiveAt: (runAt: number) => void;
+  readonly onWithdraw: (draftId: string) => void;
+  readonly onSaveSlotTimes: (times: readonly string[]) => Promise<void>;
+}
+
+export function ScheduleModule(props: ScheduleModuleProps): ReactNode {
+  const {
+    now,
+    slotTimes,
+    drafts,
+    activeDraft,
+    closed = false,
+    t,
+    onOpenDraft,
+    onResumePartial,
+    onQueueActiveAt,
+    onWithdraw,
+    onSaveSlotTimes,
+  } = props;
+  const baseDay = useMemo(() => dayStartLocal(now), [now]);
+  const [selectedDayOffset, setSelectedDayOffset] = useState(0);
+  const [editingSlots, setEditingSlots] = useState(false);
+  const [slotsInput, setSlotsInput] = useState(slotTimes.join(", "));
+
+  const days = useMemo(
+    () =>
+      Array.from({ length: 7 }, (_, i) => {
+        const start = baseDay + i * 86_400_000;
+        const end = start + 86_400_000;
+        const count = drafts.filter((d) => d.scheduledAt !== undefined && d.scheduledAt >= start && d.scheduledAt < end).length;
+        return { offset: i, start, end, count };
+      }),
+    [baseDay, drafts],
+  );
+
+  const selectedDay = days[selectedDayOffset] ?? days[0]!;
+  const partialDrafts = useMemo(
+    () => drafts.filter((d) => (d.outcomes ?? []).some((o) => o.state === "partial" || o.state === "failed" || o.state === "undelivered")),
+    [drafts],
+  );
+
+  const dayScheduled = useMemo(
+    () =>
+      drafts
+        .filter((d) => d.scheduledAt !== undefined && d.scheduledAt >= selectedDay.start && d.scheduledAt < selectedDay.end)
+        .sort((a, b) => (a.scheduledAt ?? 0) - (b.scheduledAt ?? 0)),
+    [drafts, selectedDay.end, selectedDay.start],
+  );
+
+  const usedTimes = new Set(
+    dayScheduled.map((d) => {
+      const dt = new Date(d.scheduledAt ?? 0);
+      return `${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
+    }),
+  );
+
+  const handleSaveSlots = async (e: FormEvent): Promise<void> => {
+    e.preventDefault();
+    const list = slotsInput
+      .split(/[,，\s]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    await onSaveSlotTimes(list);
+    setEditingSlots(false);
+  };
+
+  return (
+    <div className="ps-module-page">
+      <div className="ps-module-head">
+        <div>
+          <h2 style={{ margin: 0, fontSize: 19 }}>{t("Schedule")}</h2>
+        </div>
+        <button
+          type="button"
+          className="ps-ghost-btn"
+          onClick={() => {
+            setSlotsInput(slotTimes.join(", "));
+            setEditingSlots((v) => !v);
+          }}
+        >
+          {t("Slot Times")} ({slotTimes.join(" · ")})
+        </button>
+      </div>
+
+      {editingSlots ? (
+        <form onSubmit={(e) => void handleSaveSlots(e)} className="ps-sent-card" style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+          <input
+            type="text"
+            className="ps-filter-select"
+            value={slotsInput}
+            onChange={(e) => setSlotsInput(e.target.value)}
+            placeholder="12:00, 17:30, 21:00"
+          />
+          <button type="submit" className="ps-primary-cta">
+            {t("Save")}
+          </button>
+        </form>
+      ) : null}
+
+      {partialDrafts.map((pd) => {
+        const partial = pd.outcomes?.find((o) => o.state === "partial") ?? pd.outcomes?.[0];
+        return (
+          <div key={pd.id} className="ps-recovery-card">
+            <div>
+              <strong>
+                {partial?.state === "partial"
+                  ? t("Interrupted thread ({sent}/{total} sent)", { sent: partial.sent ?? 0, total: partial.total ?? pd.segments.length })
+                  : t("Delivery paused")}
+              </strong>
+              <div style={{ fontSize: 12.5, marginTop: 2 }}>
+                {(pd.title ?? pd.segments[0]?.text ?? "").slice(0, 80)}
+                {partial?.error ? ` — ${partial.error}` : ""}
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="button" className="ps-ghost-btn clay" onClick={() => onOpenDraft(pd.id)}>
+                {t("Inspect")}
+              </button>
+              {!closed ? (
+                <button type="button" className="ps-primary-cta" onClick={() => onResumePartial(pd)}>
+                  {t("Resume")} →
+                </button>
+              ) : null}
+            </div>
+          </div>
+        );
+      })}
+
+      <div className="ps-week-strip">
+        {days.map((d) => {
+          const dt = new Date(d.start);
+          const label = d.offset === 0 ? t("Today") : d.offset === 1 ? t("Tomorrow") : `${dt.getMonth() + 1}/${dt.getDate()}`;
+          return (
+            <button
+              key={d.start}
+              type="button"
+              className={`ps-day-pill${d.offset === selectedDayOffset ? " on" : ""}`}
+              onClick={() => setSelectedDayOffset(d.offset)}
+            >
+              <span style={{ fontSize: 12, fontWeight: 640 }}>{label}</span>
+              <span style={{ fontSize: 11.5, color: "var(--ps-ink-2)" }}>{d.count > 0 ? t("{n} queued", { n: d.count }) : t("Open")}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {dayScheduled.map((d) => {
+        const dt = new Date(d.scheduledAt ?? 0);
+        const hhmm = `${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
+        const summary = d.format === "article" ? d.title || d.lead || "" : d.segments[0]?.text || "";
+        return (
+          <div key={d.id} className="ps-slot-card">
+            <span style={{ fontFamily: "var(--ps-mono)", fontSize: 14, fontWeight: 650 }}>{hhmm}</span>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 14, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {summary || t("Untitled Draft")}
+              </div>
+              <div style={{ fontSize: 12, color: "var(--ps-ink-2)", marginTop: 2 }}>
+                {d.targets.map((tg) => PLATFORM_NAMES[tg.platform]).join(" · ")}
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button type="button" className="ps-ghost-btn" onClick={() => onOpenDraft(d.id)}>
+                {t("Edit")}
+              </button>
+              <button type="button" className="ps-ghost-btn danger" onClick={() => onWithdraw(d.id)}>
+                {t("Withdraw")}
+              </button>
+            </div>
+          </div>
+        );
+      })}
+
+      {slotTimes
+        .filter((tm) => !usedTimes.has(tm))
+        .map((tm) => {
+          const runAt = slotTimestamp(selectedDay.start, tm);
+          const inFuture = runAt > now;
+          return (
+            <div key={tm} className="ps-slot-card empty">
+              <span style={{ fontFamily: "var(--ps-mono)", fontSize: 14, color: "var(--ps-ink-2)" }}>{tm}</span>
+              <span style={{ fontSize: 13, color: "var(--ps-ink-2)" }}>{inFuture ? t("Open slot") : t("Passed")}</span>
+              {inFuture && activeDraft && !closed ? (
+                <button type="button" className="ps-ghost-btn accent" onClick={() => onQueueActiveAt(runAt)}>
+                  + {t("Queue Draft")}
+                </button>
+              ) : (
+                <span />
+              )}
+            </div>
+          );
+        })}
+    </div>
+  );
+}
+
+interface InboxModuleProps {
+  readonly replies: readonly ReplyEntry[];
+  readonly posted: readonly PublishedNote[];
+  readonly loading: boolean;
+  readonly activeReplyUid: string;
+  readonly t: PostTranslate;
+  readonly onSelectReply: (uid: string) => void;
+  readonly onRefresh: () => void;
+  readonly onSendReply: (entry: ReplyEntry, text: string) => Promise<void>;
+  readonly onOpenExternal: (url: string) => void;
+}
+
+export function InboxModule(props: InboxModuleProps): ReactNode {
+  const { replies, posted, loading, activeReplyUid, t, onSelectReply, onRefresh, onSendReply, onOpenExternal } = props;
+  const [platformFilter, setPlatformFilter] = useState<"all" | SocialPlatform>("all");
+  const [replyText, setReplyText] = useState("");
+  const [sending, setSending] = useState(false);
+
+  const visibleReplies = useMemo(
+    () => (platformFilter === "all" ? replies : replies.filter((r) => r.platform === platformFilter)),
+    [platformFilter, replies],
+  );
+
+  const selected = useMemo(
+    () => visibleReplies.find((r) => r.uid === activeReplyUid) ?? visibleReplies[0],
+    [activeReplyUid, visibleReplies],
+  );
+
+  const matchedOriginalNote = useMemo(() => {
+    if (!selected) return undefined;
+    return posted.find((n) =>
+      n.receipts.some((rec) => rec.platform === selected.platform && (rec.id === selected.postId || rec.url.includes(selected.postId))),
+    );
+  }, [posted, selected]);
+
+  const handleSubmit = async (e: FormEvent): Promise<void> => {
+    e.preventDefault();
+    if (!selected || !replyText.trim() || sending) return;
+    setSending(true);
+    try {
+      await onSendReply(selected, replyText.trim());
+      setReplyText("");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="ps-inbox-grid">
+      <div className="ps-inbox-list">
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 10 }}>
+          <div className="ps-cat-pills" style={{ marginTop: 0 }}>
+            <button
+              type="button"
+              className={`ps-cat-pill${platformFilter === "all" ? " on" : ""}`}
+              onClick={() => setPlatformFilter("all")}
+            >
+              {t("All")} ({replies.length})
+            </button>
+            {(["x", "bsky", "threads", "farcaster", "ins", "fb"] as const).map((pl) => {
+              const cnt = replies.filter((r) => r.platform === pl).length;
+              if (cnt === 0) return null;
+              return (
+                <button
+                  key={pl}
+                  type="button"
+                  className={`ps-cat-pill${platformFilter === pl ? " on" : ""}`}
+                  onClick={() => setPlatformFilter(pl)}
+                >
+                  {PLATFORM_NAMES[pl]}
+                </button>
+              );
+            })}
+          </div>
+          <button type="button" className="ps-ghost-btn ps-slot-pill" disabled={loading} onClick={onRefresh}>
+            {loading ? t("Syncing…") : t("Refresh")}
+          </button>
+        </div>
+
+        {visibleReplies.length === 0 ? (
+          <div style={{ padding: "24px 12px", fontSize: 13.5, color: "var(--ps-ink-2)" }}>{t("No comments yet.")}</div>
+        ) : (
+          visibleReplies.map((r) => (
+            <button
+              key={r.uid}
+              type="button"
+              className={`ps-inbox-item${selected?.uid === r.uid ? " on" : ""}`}
+              onClick={() => onSelectReply(r.uid)}
+            >
+              <div className="ps-row-meta">
+                <span className="ps-kind-tag">{PLATFORM_NAMES[r.platform]}</span>
+                <strong>{r.authorName}</strong>
+                <span>{r.authorHandle}</span>
+                <span style={{ marginLeft: "auto" }}>{formatStamp(r.at)}</span>
+              </div>
+              <div style={{ fontSize: 13.5, lineHeight: 1.48 }}>{r.text}</div>
+              {r.repliedText ? (
+                <div style={{ marginTop: 6, fontSize: 12, color: "var(--ps-ok)" }}>✓ {r.repliedText.slice(0, 72)}</div>
+              ) : null}
+            </button>
+          ))
+        )}
+      </div>
+
+      <div className="ps-inbox-detail">
+        {selected ? (
+          <div className="ps-paper-card">
+            <div className="ps-context-box">
+              <div style={{ fontSize: 11.5, fontWeight: 640, marginBottom: 4 }}>{t("Original Post")}</div>
+              <div>
+                {matchedOriginalNote
+                  ? matchedOriginalNote.segments.join(" ").slice(0, 220)
+                  : `${PLATFORM_NAMES[selected.platform]} · #${selected.postId.slice(0, 24)}`}
+              </div>
+              {selected.url ? (
+                <button
+                  type="button"
+                  className="ps-ghost-btn accent"
+                  style={{ padding: "2px 0", minHeight: 24, marginTop: 4 }}
+                  onClick={() => onOpenExternal(selected.url!)}
+                >
+                  {t("Open on {platform}", { platform: PLATFORM_NAMES[selected.platform] })} ↗
+                </button>
+              ) : null}
+            </div>
+
+            <div className="ps-row-meta">
+              <strong>{selected.authorName}</strong>
+              <span>{selected.authorHandle}</span>
+              <span>· {formatStamp(selected.at)}</span>
+            </div>
+            <p style={{ fontSize: 15.5, lineHeight: 1.65, margin: "10px 0 18px" }}>{selected.text}</p>
+
+            {selected.repliedText ? (
+              <div className="ps-context-box" style={{ color: "var(--ps-ink)" }}>
+                <div style={{ fontSize: 11.5, color: "var(--ps-ok)", fontWeight: 640, marginBottom: 4 }}>{t("Sent Reply")}</div>
+                <div>{selected.repliedText}</div>
+              </div>
+            ) : null}
+
+            <form onSubmit={(e) => void handleSubmit(e)}>
+              <textarea
+                className="ps-node-textarea"
+                style={{ background: "var(--ps-pane)", padding: "10px 12px", borderRadius: 4 }}
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                placeholder={t("Write a reply…")}
+              />
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 10 }}>
+                <button type="submit" className="ps-primary-cta" disabled={sending || !replyText.trim()}>
+                  {sending ? t("Sending…") : t("Reply")}
+                </button>
+              </div>
+            </form>
+          </div>
+        ) : (
+          <div style={{ fontSize: 14, color: "var(--ps-ink-2)" }}>{t("Select a comment to reply.")}</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface SentModuleProps {
+  readonly notes: readonly PublishedNote[];
+  readonly closed?: boolean;
+  readonly t: PostTranslate;
+  readonly onRepurposeToThread: (note: PublishedNote) => void;
+  readonly onDeleteNote: (key: string) => void;
+  readonly onOpenExternal: (url: string) => void;
+}
+
+export function SentModule(props: SentModuleProps): ReactNode {
+  const { notes, closed = false, t, onRepurposeToThread, onDeleteNote, onOpenExternal } = props;
+
+  return (
+    <div className="ps-module-page">
+      <div className="ps-module-head">
+        <h2 style={{ margin: 0, fontSize: 19 }}>{t("Sent")}</h2>
+        {closed ? (
+          <span style={{ fontSize: 13, color: "var(--ps-ink-2)" }}>{t("This city has closed. You can no longer unpublish posts.")}</span>
+        ) : null}
+      </div>
+      {notes.length === 0 ? (
+        <div className="ps-sent-card" style={{ color: "var(--ps-ink-2)" }}>
+          {t("Published posts and signed receipts appear here.")}
+        </div>
+      ) : (
+        notes.map((n) => (
+          <div key={n.key} className="ps-sent-card">
+            <div
+              style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 8 }}
+            >
+              <div className="ps-row-meta" style={{ marginBottom: 0 }}>
+                <span>{formatStamp(n.at)}</span>
+                <span className="ps-tag-used">{n.pending ? t("Syncing") : t("Signed")}</span>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+                {n.receipts.map((r) => (
+                  <button key={`${r.platform}-${r.id}-${r.url}`} type="button" className="ps-mat-btn" onClick={() => onOpenExternal(r.url)}>
+                    {PLATFORM_NAMES[r.platform]} {r.handle ? `@${r.handle.replace(/^@/, "")}` : ""} ↗
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div style={{ fontSize: 14.5, lineHeight: 1.62, whiteSpace: "pre-wrap" }}>{n.segments.join("\n\n").slice(0, 420)}</div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 10 }}>
+              <button type="button" className="ps-ghost-btn accent" onClick={() => onRepurposeToThread(n)}>
+                {t("To Thread")}
+              </button>
+              {!closed ? (
+                <button type="button" className="ps-ghost-btn danger" onClick={() => onDeleteNote(n.key)}>
+                  {t("Delete")}
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+interface EntityMatrixModalProps {
+  readonly platforms: readonly PlatformStatus[];
+  readonly entityViews: readonly EntityView[];
+  readonly grants: readonly SocialGrantEntry[];
+  readonly scope: PostScope;
+  readonly isCoordinator: boolean;
+  readonly t: PostTranslate;
+  readonly onClose: () => void;
+  readonly onSelectScope: (scope: PostScope) => void;
+  readonly onStartOAuth: (platform: SocialPlatform, owner: AccountOwner) => Promise<void>;
+  readonly onConnectPassword: (platform: SocialPlatform, input: ConnectPlatformInput) => Promise<void>;
+  readonly onDisconnect: (platform: SocialPlatform, account: SocialAccount) => Promise<void>;
+  readonly onToggleTeamShare: (input: SetAccountGrantInput) => Promise<void>;
+  readonly onGoEmbassy: (to: InternalRoute) => void;
+}
+
+export function EntityMatrixModal(props: EntityMatrixModalProps): ReactNode {
+  const {
+    platforms,
+    entityViews,
+    grants,
+    scope,
+    isCoordinator,
+    t,
+    onClose,
+    onSelectScope,
+    onStartOAuth,
+    onConnectPassword,
+    onDisconnect,
+    onToggleTeamShare,
+    onGoEmbassy,
+  } = props;
+
+  const maskRef = useRef<HTMLDivElement>(null);
+  const [ownerMode, setOwnerMode] = useState<"me" | "city">("me");
+  const [credFormPlatform, setCredFormPlatform] = useState<SocialPlatform | null>(null);
+  const [handleInput, setHandleInput] = useState("");
+  const [secretInput, setSecretInput] = useState("");
+  const [fidInput, setFidInput] = useState("");
+  const [errText, setErrText] = useState("");
+
+  useEffect(() => {
+    maskRef.current?.focus();
+  }, []);
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      onClose();
+    }
+  };
+
+  const handleConnectSubmit = async (e: FormEvent): Promise<void> => {
+    e.preventDefault();
+    if (!credFormPlatform) return;
+    setErrText("");
+    try {
+      await onConnectPassword(credFormPlatform, {
+        kind: credFormPlatform === "farcaster" ? "signer" : "password",
+        owner: ownerMode,
+        handle: handleInput.trim(),
+        secret: secretInput.trim(),
+        ...(fidInput.trim() ? { fid: fidInput.trim(), apiKey: secretInput.trim() } : {}),
+      });
+      setCredFormPlatform(null);
+      setHandleInput("");
+      setSecretInput("");
+      setFidInput("");
+    } catch (err) {
+      setErrText(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return (
+    <div
+      ref={maskRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-label={t("Entities & Accounts")}
+      className="ps-loupe-mask"
+      onKeyDown={handleKeyDown}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="ps-loupe-box">
+        <div className="ps-loupe-head">
+          <strong>{t("Entities & Accounts")}</strong>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" className="ps-ghost-btn accent" onClick={() => onGoEmbassy("/embassy")}>
+              {t("Manage in Embassy")} ↗
+            </button>
+            <button type="button" className="ps-ghost-btn" onClick={onClose}>
+              {t("Done")}
+            </button>
+          </div>
+        </div>
+
+        <div className="ps-loupe-scroll">
+          <div
+            style={{
+              padding: "14px 18px 0",
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 8,
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              <button
+                type="button"
+                className={`ps-dest-pill${scope === "me" || scope === "" ? " on" : ""}`}
+                onClick={() => onSelectScope("me")}
+              >
+                {t("Personal")}
+              </button>
+              {entityViews.map((ev) => (
+                <button
+                  key={ev.scope}
+                  type="button"
+                  className={`ps-dest-pill${scope === ev.scope ? " on" : ""}`}
+                  onClick={() => onSelectScope(ev.scope)}
+                >
+                  {ev.entity.name} ({ev.accounts.length})
+                </button>
+              ))}
+            </div>
+
+            {isCoordinator ? (
+              <div className="ps-mode-group">
+                <button type="button" className={`ps-mode-pill${ownerMode === "me" ? " on" : ""}`} onClick={() => setOwnerMode("me")}>
+                  {t("Personal")}
+                </button>
+                <button type="button" className={`ps-mode-pill${ownerMode === "city" ? " on" : ""}`} onClick={() => setOwnerMode("city")}>
+                  {t("City")}
+                </button>
+              </div>
+            ) : null}
+          </div>
+
+          {credFormPlatform ? (
+            <form onSubmit={(e) => void handleConnectSubmit(e)} className="ps-sent-card" style={{ margin: "14px 18px 0" }}>
+              <div style={{ fontWeight: 640, marginBottom: 8 }}>
+                {t("Connect {platform}", { platform: PLATFORM_NAMES[credFormPlatform] })}
+              </div>
+              <div style={{ display: "grid", gap: 8 }}>
+                <input
+                  type="text"
+                  className="ps-filter-select"
+                  value={handleInput}
+                  onChange={(e) => setHandleInput(e.target.value)}
+                  placeholder={credFormPlatform === "bsky" ? "alice.bsky.social" : "@handle"}
+                />
+                {credFormPlatform === "farcaster" ? (
+                  <input
+                    type="text"
+                    className="ps-filter-select"
+                    value={fidInput}
+                    onChange={(e) => setFidInput(e.target.value)}
+                    placeholder="FID"
+                  />
+                ) : null}
+                <input
+                  type="password"
+                  className="ps-filter-select"
+                  value={secretInput}
+                  onChange={(e) => setSecretInput(e.target.value)}
+                  placeholder={credFormPlatform === "bsky" ? t("App Password") : t("Token or Signer Key")}
+                />
+              </div>
+              {errText ? <div style={{ color: "var(--ps-danger)", fontSize: 12.5, marginTop: 6 }}>{errText}</div> : null}
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 10 }}>
+                <button type="button" className="ps-ghost-btn" onClick={() => setCredFormPlatform(null)}>
+                  {t("Cancel")}
+                </button>
+                <button type="submit" className="ps-primary-cta">
+                  {t("Connect")}
+                </button>
+              </div>
+            </form>
+          ) : null}
+
+          <div className="ps-matrix-grid">
+            {platforms.map((pl) => {
+              const visibleAccs = pl.accounts.filter((a) => (ownerMode === "city" ? a.owner === "city" : a.owner !== "city"));
+              return (
+                <div key={pl.platform} className="ps-matrix-card">
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                    <strong>{PLATFORM_NAMES[pl.platform]}</strong>
+                    {pl.available ? (
+                      <button
+                        type="button"
+                        className="ps-mat-btn"
+                        onClick={() => {
+                          if (pl.authKind === "oauth") {
+                            void onStartOAuth(pl.platform, ownerMode);
+                          } else {
+                            setCredFormPlatform(pl.platform);
+                          }
+                        }}
+                      >
+                        + {t("Connect")}
+                      </button>
+                    ) : (
+                      <span style={{ fontSize: 11.5, color: "var(--ps-ink-2)" }}>{t("Unavailable")}</span>
+                    )}
+                  </div>
+
+                  {visibleAccs.length === 0 ? (
+                    <div style={{ fontSize: 12.5, color: "var(--ps-ink-2)" }}>{t("Not connected")}</div>
+                  ) : (
+                    visibleAccs.map((acc) => {
+                      const grant = grants.find((g) => g.platform === pl.platform && g.account === acc.id);
+                      const isShared = Boolean(grant?.shared);
+                      return (
+                        <div
+                          key={`${acc.owner}-${acc.id}`}
+                          style={{
+                            padding: "8px 0",
+                            boxShadow: "0 1px 0 var(--ps-edge)",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 4,
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                            <span style={{ fontSize: 13, fontWeight: 600 }}>@{acc.handle.replace(/^@/, "")}</span>
+                            {acc.broken ? <span className="ps-dot-alert" title={t("Authorization expired")} /> : null}
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+                            {acc.broken && acc.owner !== "delegated" ? (
+                              <button
+                                type="button"
+                                className="ps-mat-btn"
+                                onClick={() => {
+                                  if (pl.authKind === "oauth") void onStartOAuth(pl.platform, acc.owner);
+                                  else setCredFormPlatform(pl.platform);
+                                }}
+                              >
+                                {t("Reconnect")}
+                              </button>
+                            ) : null}
+                            {acc.owner !== "delegated" ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="ps-mat-btn"
+                                  onClick={() =>
+                                    void onToggleTeamShare({
+                                      platform: pl.platform,
+                                      owner: acc.owner,
+                                      account: acc.id,
+                                      handle: acc.handle,
+                                      name: acc.name,
+                                      shared: !isShared,
+                                      members: grant?.members ?? [],
+                                      roles: !isShared ? ["coordinator", "curator"] : [],
+                                    })
+                                  }
+                                >
+                                  {isShared ? t("Shared") : t("Share with city team")}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ps-ghost-btn danger"
+                                  style={{ minHeight: 24, padding: "0 6px", fontSize: 11.5 }}
+                                  onClick={() => void onDisconnect(pl.platform, acc)}
+                                >
+                                  {t("Disconnect")}
+                                </button>
+                              </>
+                            ) : (
+                              <span style={{ fontSize: 11.5, color: "var(--ps-ink-2)" }}>{t("Delegated")}</span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

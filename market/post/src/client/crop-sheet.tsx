@@ -22,8 +22,8 @@ import {
   setCropZoom,
 } from "./crop-math.ts";
 import "./crop-sheet.css";
+import type { PostTranslate } from "./loupe.tsx";
 import type { PostFace } from "./page.tsx";
-import type { PostTranslate } from "./rail.tsx";
 
 export type CropApplyScope = "all" | "platform";
 

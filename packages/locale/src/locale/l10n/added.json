@@ -10990,15 +10990,6 @@
       "s": "App Password"
     },
     {
-      "s": "Signer key or UUID"
-    },
-    {
-      "s": "Disconnected from {name}"
-    },
-    {
-      "s": "Select again to disconnect"
-    },
-    {
       "s": "Disconnect"
     },
     {
@@ -11080,11 +11071,6 @@
       "en": "Live recording"
     },
     {
-      "s": "全部",
-      "ctx": "Left column of Publish: all accounts",
-      "en": "All"
-    },
-    {
       "s": "Could not load image. Please try again."
     },
     {
@@ -11160,27 +11146,6 @@
       "s": "Target platform"
     },
     {
-      "s": "{n} to handle"
-    },
-    {
-      "s": "An account needs reconnecting"
-    },
-    {
-      "s": "Entities",
-      "ctx": "Left column of Publish: switch which entity posts"
-    },
-    {
-      "s": "All",
-      "ctx": "Left column of Publish: all accounts"
-    },
-    {
-      "s": "Personal Account"
-    },
-    {
-      "s": "Me",
-      "ctx": "Left column of Publish: avatar letter for my own account"
-    },
-    {
       "s": "Write a warm-up post"
     },
     {
@@ -11199,65 +11164,13 @@
       "s": "Paper"
     },
     {
-      "s": "Noir"
-    },
-    {
-      "s": "Sand"
-    },
-    {
-      "s": "Turquoise"
-    },
-    {
       "s": "Publish"
-    },
-    {
-      "s": "Warm-up draft ready"
-    },
-    {
-      "s": "Recap thread draft ready"
-    },
-    {
-      "s": "Added {n} items from Archive"
-    },
-    {
-      "s": "Visitor drafts"
-    },
-    {
-      "s": "Items",
-      "ctx": "library tab"
-    },
-    {
-      "s": "Split into {n} posts to fit X’s length limit"
-    },
-    {
-      "s": "Moved the link to the last post"
-    },
-    {
-      "s": "Added an item as Post #{n}"
-    },
-    {
-      "s": "Added to Post #{n}"
-    },
-    {
-      "s": "Quote inserted"
-    },
-    {
-      "s": "Made a 4:5 waveform quote card for Post #{n}"
-    },
-    {
-      "s": "Merged {n} items into Post #{seg}"
-    },
-    {
-      "s": "Split the items into a {n}-post thread"
     },
     {
       "s": "Cropped and applied to all platforms"
     },
     {
       "s": "Cropped and updated {name} preview"
-    },
-    {
-      "s": "Restored original image"
     },
     {
       "s": "Restored original image for {name}"
@@ -11269,34 +11182,7 @@
       "s": "A post is over X’s character limit. Shorten it or split into a thread."
     },
     {
-      "s": "Video does not meet the selected platform requirements"
-    },
-    {
-      "s": "Published to {n} destinations"
-    },
-    {
-      "s": "Couldn’t publish to some platforms."
-    },
-    {
-      "s": "Draft created for this slot. Write your post."
-    },
-    {
-      "s": "Couldn’t deliver the schedule: {reason}"
-    },
-    {
-      "s": "Stopped partway through the thread. Click Publish Now to send the rest."
-    },
-    {
-      "s": "Added to the queue"
-    },
-    {
       "s": "Write something first."
-    },
-    {
-      "s": "Published Posts"
-    },
-    {
-      "s": "Back to Editor"
     },
     {
       "s": "Home"
@@ -11305,52 +11191,19 @@
       "s": "Back"
     },
     {
-      "s": "Draft duplicated"
-    },
-    {
-      "s": "Link copied"
-    },
-    {
       "s": "Couldn’t copy."
     },
     {
       "s": "Show Sidebar"
     },
     {
-      "s": "Composer"
-    },
-    {
-      "s": "Platform View"
-    },
-    {
       "s": "Edit"
-    },
-    {
-      "s": "Two-Week Schedule"
-    },
-    {
-      "s": "Comments and Mentions"
-    },
-    {
-      "s": "Copied to a new draft"
-    },
-    {
-      "s": "Copy to New Draft"
-    },
-    {
-      "s": "Select again to unpublish."
     },
     {
       "s": "Unpublish"
     },
     {
       "s": "Schedule"
-    },
-    {
-      "s": "Publish to {n} Destinations"
-    },
-    {
-      "s": "Edit Schedule"
     },
     {
       "s": "New Draft"
@@ -11365,28 +11218,16 @@
       "s": "Refresh"
     },
     {
-      "s": "By {name}"
-    },
-    {
       "s": "This city has closed. You can no longer unpublish posts."
     },
     {
       "s": "This city has closed. You can no longer publish."
     },
     {
-      "s": "You’re not signed in, so drafts are saved on this device. Sign in to connect accounts and publish to every platform."
-    },
-    {
       "s": "Sign In"
     },
     {
       "s": "Scheduled"
-    },
-    {
-      "s": "Reschedule"
-    },
-    {
-      "s": "Unschedule"
     },
     {
       "s": "City"
@@ -11398,66 +11239,14 @@
       "s": "Shared"
     },
     {
-      "s": "No video"
-    },
-    {
-      "s": "Destinations"
-    },
-    {
-      "s": "Post as {name}",
-      "ctx": "Publish page sync target: lists only this entity's accounts"
-    },
-    {
       "s": "Also to",
       "ctx": "Publish page sync target: this draft also has other entities or my own accounts selected"
-    },
-    {
-      "s": "Auto-sync"
     },
     {
       "s": "Connect"
     },
     {
-      "s": "Delegated Accounts"
-    },
-    {
-      "s": "Farcaster channel"
-    },
-    {
-      "s": "Linked Echo event"
-    },
-    {
       "s": "Unlink"
-    },
-    {
-      "s": "Number posts 1/N"
-    },
-    {
-      "s": "Split by Sentence"
-    },
-    {
-      "s": "Post {n}"
-    },
-    {
-      "s": "Move Post Up"
-    },
-    {
-      "s": "Move Post Down"
-    },
-    {
-      "s": "Write your post. Paste images, or press ⌘+Enter to add the next post…"
-    },
-    {
-      "s": "Write the next post (X thread and Instagram card {n})…"
-    },
-    {
-      "s": "A link in the lead X post reduces its reach."
-    },
-    {
-      "s": "Move to Last Post"
-    },
-    {
-      "s": "Remove Image"
     },
     {
       "s": "Crop"
@@ -11472,12 +11261,6 @@
       "s": "Private"
     },
     {
-      "s": "{weight}/280 characters"
-    },
-    {
-      "s": "Split into Two"
-    },
-    {
       "s": "Items"
     },
     {
@@ -11487,170 +11270,19 @@
       "s": "Add Post"
     },
     {
-      "s": "Delete Post"
-    },
-    {
-      "s": "Polish"
-    },
-    {
-      "s": "Write Next Post"
-    },
-    {
       "s": "Live Preview"
-    },
-    {
-      "s": "Preview platform"
     },
     {
       "s": "Now"
     },
     {
-      "s": "Empty draft"
-    },
-    {
-      "s": "Scheduled Later"
-    },
-    {
       "s": "Original Post"
-    },
-    {
-      "s": "Reply text"
-    },
-    {
-      "s": "Write a reply to send back to the original platform…"
-    },
-    {
-      "s": "Draft Reply"
-    },
-    {
-      "s": "Reply sent"
-    },
-    {
-      "s": "Send Reply"
-    },
-    {
-      "s": "Connect your platform accounts to see comments and mentions from all of them here."
-    },
-    {
-      "s": "Connect Accounts"
-    },
-    {
-      "s": "No new comments or mentions. Choose Refresh to check again."
     },
     {
       "s": "Schedule Post"
     },
     {
-      "s": "At the scheduled time, the city’s server posts to your connected platforms, even if this page is closed."
-    },
-    {
-      "s": "Schedule",
-      "ctx": "schedule picker confirm"
-    },
-    {
-      "s": "Publish time"
-    },
-    {
-      "s": "Edit Daily Time Slots"
-    },
-    {
-      "s": "Separate times with commas, like 12:00, 17:00."
-    },
-    {
-      "s": "Schedule updated"
-    },
-    {
       "s": "Save"
-    },
-    {
-      "s": "Time slots (HH:MM)"
-    },
-    {
-      "s": "Edit Draft Tag"
-    },
-    {
-      "s": "Tag name"
-    },
-    {
-      "s": "Protocol Notes"
-    },
-    {
-      "s": "Short video will be published as a Reel with the caption below"
-    },
-    {
-      "s": "Short video"
-    },
-    {
-      "s": "Instagram caption"
-    },
-    {
-      "s": "Leave empty to combine the text of all posts, or add your own intro and #hashtags here."
-    },
-    {
-      "s": "Card theme"
-    },
-    {
-      "s": "Cover headline"
-    },
-    {
-      "s": "Photo: Matte Frame"
-    },
-    {
-      "s": "Photo: 4:5 Fill"
-    },
-    {
-      "s": "Write your post…"
-    },
-    {
-      "s": "Upload Photo"
-    },
-    {
-      "s": "Text Card"
-    },
-    {
-      "s": "Over limit"
-    },
-    {
-      "s": "All segments merge into the video caption and publish directly to the Facebook Page"
-    },
-    {
-      "s": "Combines posts into one Page update · up to 10 images"
-    },
-    {
-      "s": "Folded"
-    },
-    {
-      "s": "{n} more images included."
-    },
-    {
-      "s": "300 characters per post · Links show as link cards"
-    },
-    {
-      "s": "500 characters per post · Up to 10 images per post"
-    },
-    {
-      "s": "Farcaster shows only the first 2 images in each cast."
-    },
-    {
-      "s": "The platform said: “{text}”"
-    },
-    {
-      "s": "Submit Again"
-    },
-    {
-      "s": "Send Now"
-    },
-    {
-      "s": " The accounts below are from the last time it was read."
-    },
-    {
-      "s": "This device can’t reach the city’s host right now, so the {name} connection status can’t be read."
-    },
-    {
-      "s": "The city’s host didn’t give your {name} connection status. Check that your identity is registered in this city; trying again won’t change this."
-    },
-    {
-      "s": "The city’s host didn’t answer about {name} in time. It will be read again the next time you open this."
     },
     {
       "s": "No Facebook Page was selected. Meta only allows publishing to Facebook Pages (not personal profiles); create a Page first and select it during sign-in."
@@ -11671,76 +11303,13 @@
       "s": "{name} didn’t finish signing you in. Try again."
     },
     {
-      "s": "Only residents of this city can connect a {name} account here."
-    },
-    {
-      "s": "Social posting is off in this city. Turn it on in Embassy, under Services and Keys → Server Services, then connect your {name} account here."
-    },
-    {
-      "s": "Social Posting is off in this city. Ask a coordinator to turn it on in Embassy, then connect your {name} account here."
-    },
-    {
-      "s": "Once your X account is connected, choose Publish or Schedule to post threads with images, and manage replies here."
-    },
-    {
-      "s": "Once an Instagram Creator or Business account is connected, choose Publish or Schedule to post 4:5 carousels with their captions."
-    },
-    {
-      "s": "Once a Facebook Page you manage is connected, choose Publish or Schedule to post updates with images, and manage comments here."
-    },
-    {
-      "s": "Once your Threads account is connected, choose Publish or Schedule to post threads with images, and manage replies here."
-    },
-    {
-      "s": "No developer access needed. Connect with a Bluesky App Password to post, schedule and reply."
-    },
-    {
-      "s": "1. Open Bluesky Settings to create an App Password ↗"
-    },
-    {
-      "s": "Bluesky handle"
-    },
-    {
-      "s": "Enter your Farcaster username and an approved Signer UUID, not your recovery phrase."
-    },
-    {
-      "s": "Open the Neynar dashboard to get a Signer ↗"
-    },
-    {
-      "s": "Farcaster username"
-    },
-    {
-      "s": "{name} isn’t available in this city yet. A coordinator needs to set up this platform’s app keys in Embassy first."
-    },
-    {
       "s": "Enter a valid DID, such as did:zu:..."
-    },
-    {
-      "s": "Team sharing updated."
-    },
-    {
-      "s": "Team sharing disabled."
-    },
-    {
-      "s": "All delegated access revoked."
-    },
-    {
-      "s": "Holder: {name}"
-    },
-    {
-      "s": "Sharing"
     },
     {
       "s": "Manage in Embassy"
     },
     {
-      "s": "Delegated (read-only)"
-    },
-    {
       "s": "Share with city team"
-    },
-    {
-      "s": "Share by role"
     },
     {
       "s": "Coordinator"
@@ -11749,71 +11318,10 @@
       "s": "Curator"
     },
     {
-      "s": "Specific members"
-    },
-    {
       "s": "Add member by DID"
     },
     {
       "s": "Add"
-    },
-    {
-      "s": "Revoke All"
-    },
-    {
-      "s": "Save Sharing"
-    },
-    {
-      "s": "Connect Social Accounts"
-    },
-    {
-      "s": "Credentials are kept on the city’s server and never written to public records. Scheduled posts go out even when this page is closed."
-    },
-    {
-      "s": "Connected Accounts"
-    },
-    {
-      "s": "Connect Another Account"
-    },
-    {
-      "s": "Connect Account",
-      "ctx": "connect section heading"
-    },
-    {
-      "s": "City organization accounts are connected and managed in Embassy: "
-    },
-    {
-      "s": "Manage in Embassy ↗"
-    },
-    {
-      "s": "Authorize on {name} ↗"
-    },
-    {
-      "s": "Neynar API key (optional)"
-    },
-    {
-      "s": "Not delivered. The schedule didn’t reach the city’s server."
-    },
-    {
-      "s": "Time passed. The city’s server didn’t receive this schedule. Choose a new time."
-    },
-    {
-      "s": "Couldn’t send"
-    },
-    {
-      "s": "Stopped after {n} of {total} posts. Sending again sends only the rest."
-    },
-    {
-      "s": "Stopped after {n} posts. Sending again sends only the rest."
-    },
-    {
-      "s": "Not delivered"
-    },
-    {
-      "s": "Time passed"
-    },
-    {
-      "s": "Stopped partway"
     },
     {
       "s": "Sun"
@@ -11843,16 +11351,7 @@
       "s": "Tomorrow"
     },
     {
-      "s": "Search drafts"
-    },
-    {
       "s": "Hide Sidebar"
-    },
-    {
-      "s": "Filter by keyword or tag"
-    },
-    {
-      "s": "Mode"
     },
     {
       "s": "Write"
@@ -11864,67 +11363,22 @@
       "s": "All"
     },
     {
-      "s": "No replies yet"
-    },
-    {
-      "s": "Replied"
-    },
-    {
-      "s": "Content list"
-    },
-    {
       "s": "Drafts"
-    },
-    {
-      "s": "Queue"
     },
     {
       "s": "Published"
     },
     {
-      "s": "Pinned Only"
-    },
-    {
-      "s": "No matching drafts"
-    },
-    {
       "s": "Pinned"
-    },
-    {
-      "s": "{n} posts"
-    },
-    {
-      "s": "Draft menu"
-    },
-    {
-      "s": "Unpin Draft"
-    },
-    {
-      "s": "Pin Draft"
     },
     {
       "s": "Duplicate"
     },
     {
-      "s": "Edit Tag"
-    },
-    {
-      "s": "Copy City Link"
-    },
-    {
       "s": "Delete"
     },
     {
-      "s": "Use Draft"
-    },
-    {
       "s": "New"
-    },
-    {
-      "s": "No published posts yet"
-    },
-    {
-      "s": "Settings and Platforms"
     },
     {
       "s": "Sent to {ok}. {n} didn’t go out."
@@ -11951,82 +11405,16 @@
       "s": "Not sent: {why}"
     },
     {
-      "s": "Add to: Post #{n}"
-    },
-    {
-      "s": "Target post"
-    },
-    {
-      "s": "Choose a photo or short video from your device for segment #{n}"
-    },
-    {
-      "s": "Supports PNG / JPEG / WebP images or MP4 / MOV short videos up to 50 MB, or drag and drop onto the segment on the left"
-    },
-    {
-      "s": "Credit the author when quoting someone else’s Archive item"
-    },
-    {
-      "s": "Open Archive ↗"
-    },
-    {
-      "s": "{n} items selected"
-    },
-    {
-      "s": "Merge into Post #{n}"
-    },
-    {
-      "s": "Split by Item"
-    },
-    {
       "s": "Clear"
     },
     {
-      "s": "Insert Quote"
-    },
-    {
-      "s": "Make Waveform Card"
-    },
-    {
       "s": "Hide Quotes"
-    },
-    {
-      "s": "Show Quotes and Timeline"
-    },
-    {
-      "s": "Insert Summary"
-    },
-    {
-      "s": "Add to Post #{n}"
-    },
-    {
-      "s": "New Post with Image"
-    },
-    {
-      "s": "New segment with video"
-    },
-    {
-      "s": "Insert into Post #{n}"
-    },
-    {
-      "s": "Split into Thread"
     },
     {
       "s": "Item sources"
     },
     {
       "s": "Private Items"
-    },
-    {
-      "s": "This Device"
-    },
-    {
-      "s": "Shows only items you marked Private in Archive. They stay private until you choose Publish."
-    },
-    {
-      "s": "Filter by event or subject"
-    },
-    {
-      "s": "All Events and Subjects"
     },
     {
       "s": "By event date"
@@ -12039,9 +11427,6 @@
     },
     {
       "s": "Search items"
-    },
-    {
-      "s": "Search titles, quotes or authors…"
     },
     {
       "s": "All tags"
@@ -12071,16 +11456,10 @@
       "s": "No items marked Private in Archive yet"
     },
     {
-      "s": "Live recording"
-    },
-    {
       "s": "Duration {duration} · Expand to read transcript"
     },
     {
       "s": "Expand to read transcript & highlights"
-    },
-    {
-      "s": "Select {title}"
     },
     {
       "s": "Only MP4 or MOV short videos are supported right now"
@@ -12190,6 +11569,444 @@
     {
       "s": "链接",
       "en": "Links"
+    },
+    {
+      "s": "Article exceeds X’s 25,000-character limit."
+    },
+    {
+      "s": "Couldn’t find this material item."
+    },
+    {
+      "s": "Enter a valid https:// post URL."
+    },
+    {
+      "s": "No city selected."
+    },
+    {
+      "s": "+ Clip to Draft"
+    },
+    {
+      "s": "Account connected."
+    },
+    {
+      "s": "Accounts…"
+    },
+    {
+      "s": "All Collections"
+    },
+    {
+      "s": "All Events"
+    },
+    {
+      "s": "App Password"
+    },
+    {
+      "s": "Article"
+    },
+    {
+      "s": "Article headline…"
+    },
+    {
+      "s": "Attached media"
+    },
+    {
+      "s": "Audio"
+    },
+    {
+      "s": "Authorization expired"
+    },
+    {
+      "s": "City Archive"
+    },
+    {
+      "s": "Click outside or press Esc to return"
+    },
+    {
+      "s": "Clip"
+    },
+    {
+      "s": "Clip Caption"
+    },
+    {
+      "s": "Clipped to article"
+    },
+    {
+      "s": "Clipped to draft"
+    },
+    {
+      "s": "Clipped {n}"
+    },
+    {
+      "s": "Collections"
+    },
+    {
+      "s": "Connect {platform}"
+    },
+    {
+      "s": "Continue thread…"
+    },
+    {
+      "s": "Converted Illustrated Deck to Article."
+    },
+    {
+      "s": "Converting…"
+    },
+    {
+      "s": "Copied article & figures — press ⌘V in X Articles."
+    },
+    {
+      "s": "Copied clean HTML for Substack — press ⌘V to paste."
+    },
+    {
+      "s": "Copied figure image — press ⌘V in X."
+    },
+    {
+      "s": "Copied text — press ⌘V in X."
+    },
+    {
+      "s": "Copy & Open Substack"
+    },
+    {
+      "s": "Copy & Open X"
+    },
+    {
+      "s": "Copy & Open X Articles"
+    },
+    {
+      "s": "Copy HTML"
+    },
+    {
+      "s": "Copy Image"
+    },
+    {
+      "s": "Copy for X Articles"
+    },
+    {
+      "s": "Copy for X Post"
+    },
+    {
+      "s": "Couldn’t copy image."
+    },
+    {
+      "s": "Deck"
+    },
+    {
+      "s": "Decks"
+    },
+    {
+      "s": "Delivery paused"
+    },
+    {
+      "s": "Disconnect"
+    },
+    {
+      "s": "Distilled Illustrated Deck to Thread."
+    },
+    {
+      "s": "Distilled into Thread"
+    },
+    {
+      "s": "Done"
+    },
+    {
+      "s": "Entities & Accounts"
+    },
+    {
+      "s": "Entity"
+    },
+    {
+      "s": "Figure caption…"
+    },
+    {
+      "s": "Filter transcript…"
+    },
+    {
+      "s": "Heading"
+    },
+    {
+      "s": "Hide Subtitles"
+    },
+    {
+      "s": "Highlighted quote…"
+    },
+    {
+      "s": "Highlights"
+    },
+    {
+      "s": "Inbox"
+    },
+    {
+      "s": "Insert"
+    },
+    {
+      "s": "Insert All"
+    },
+    {
+      "s": "Insert Photo"
+    },
+    {
+      "s": "Insert Slide"
+    },
+    {
+      "s": "Insert Video"
+    },
+    {
+      "s": "Inserted image"
+    },
+    {
+      "s": "Inserted watermark-free quote card."
+    },
+    {
+      "s": "Inspect"
+    },
+    {
+      "s": "Interrupted thread ({sent}/{total} sent)"
+    },
+    {
+      "s": "Lead summary or editorial deck…"
+    },
+    {
+      "s": "Loading chapters…"
+    },
+    {
+      "s": "Manage Accounts…"
+    },
+    {
+      "s": "My Private"
+    },
+    {
+      "s": "Next"
+    },
+    {
+      "s": "No comments yet."
+    },
+    {
+      "s": "No matching materials."
+    },
+    {
+      "s": "No personal accounts yet"
+    },
+    {
+      "s": "No transcript segments yet."
+    },
+    {
+      "s": "Not connected"
+    },
+    {
+      "s": "Note"
+    },
+    {
+      "s": "Open"
+    },
+    {
+      "s": "Open on {platform}"
+    },
+    {
+      "s": "Open slot"
+    },
+    {
+      "s": "Paragraph"
+    },
+    {
+      "s": "Passed"
+    },
+    {
+      "s": "Personal"
+    },
+    {
+      "s": "Photo"
+    },
+    {
+      "s": "Photos"
+    },
+    {
+      "s": "Post"
+    },
+    {
+      "s": "Previous"
+    },
+    {
+      "s": "Proof"
+    },
+    {
+      "s": "Published posts and signed receipts appear here."
+    },
+    {
+      "s": "Published to {n} destination(s)."
+    },
+    {
+      "s": "Pure watermark-free card preview"
+    },
+    {
+      "s": "Queue Draft"
+    },
+    {
+      "s": "Quote"
+    },
+    {
+      "s": "Quote Card"
+    },
+    {
+      "s": "Reconnect"
+    },
+    {
+      "s": "Record Sent"
+    },
+    {
+      "s": "Recorded in Sent."
+    },
+    {
+      "s": "Refine"
+    },
+    {
+      "s": "Refined post"
+    },
+    {
+      "s": "Remove"
+    },
+    {
+      "s": "Removed attachment"
+    },
+    {
+      "s": "Removed block"
+    },
+    {
+      "s": "Removed post"
+    },
+    {
+      "s": "Reply"
+    },
+    {
+      "s": "Resume"
+    },
+    {
+      "s": "Scheduled."
+    },
+    {
+      "s": "Schedule…"
+    },
+    {
+      "s": "Search decks, videos, quotes…"
+    },
+    {
+      "s": "Section heading…"
+    },
+    {
+      "s": "Select a comment to reply."
+    },
+    {
+      "s": "Sending…"
+    },
+    {
+      "s": "Sent Reply"
+    },
+    {
+      "s": "Signed"
+    },
+    {
+      "s": "Slide / Photo"
+    },
+    {
+      "s": "Slide {n}"
+    },
+    {
+      "s": "Slide {n} of {total}"
+    },
+    {
+      "s": "Slot Times"
+    },
+    {
+      "s": "Source space"
+    },
+    {
+      "s": "Sources"
+    },
+    {
+      "s": "Split"
+    },
+    {
+      "s": "Split post"
+    },
+    {
+      "s": "Start writing or pick a source from the shelf…"
+    },
+    {
+      "s": "Studio"
+    },
+    {
+      "s": "Subtitles"
+    },
+    {
+      "s": "Switched to Article"
+    },
+    {
+      "s": "Syncing"
+    },
+    {
+      "s": "Syncing…"
+    },
+    {
+      "s": "Thread"
+    },
+    {
+      "s": "To Article"
+    },
+    {
+      "s": "To Thread"
+    },
+    {
+      "s": "Token or Signer Key"
+    },
+    {
+      "s": "Unavailable"
+    },
+    {
+      "s": "Undo"
+    },
+    {
+      "s": "Untitled Article"
+    },
+    {
+      "s": "Untitled Draft"
+    },
+    {
+      "s": "Upload"
+    },
+    {
+      "s": "Used"
+    },
+    {
+      "s": "Withdraw"
+    },
+    {
+      "s": "Workspace"
+    },
+    {
+      "s": "Write a reply…"
+    },
+    {
+      "s": "Write paragraph…"
+    },
+    {
+      "s": "X Articles"
+    },
+    {
+      "s": "{n} queued"
+    },
+    {
+      "s": "{n} slides"
+    },
+    {
+      "s": "{platform} authorization expired for @{handle}."
+    },
+    {
+      "s": "{weight}/280"
+    },
+    {
+      "s": "Video"
+    },
+    {
+      "s": "Events"
     }
   ],
   "spaces": [

@@ -1,80 +1,75 @@
-<div role="dialog" id="…" data-state="open" class="ui-sheet ps-sheet" tabindex="-1" aria-describedby="…" aria-labelledby="…" style="pointer-events: auto;">
-<h2 id="…" class="ui-sheet-title">绑定社交平台账号</h2>
-<p id="…" class="ui-sheet-description">凭据保存在城邦主机，不写入公开记录；关掉网页后，排期的帖子照常发出。</p>
-<div class="ps-conn-tabs" role="tablist" aria-label="社交平台账号">
-<button type="button" role="tab" aria-selected="true" class="ps-conn-tab on">
-<span>X</span>
-<span class="ps-conn-dot" aria-hidden="true">
-</span>
-</button>
-<button type="button" role="tab" aria-selected="false" class="ps-conn-tab">
-<span>Instagram</span>
-<span class="ps-conn-dot" aria-hidden="true">
-</span>
-</button>
-<button type="button" role="tab" aria-selected="false" class="ps-conn-tab">
-<span>Facebook</span>
-</button>
-<button type="button" role="tab" aria-selected="false" class="ps-conn-tab">
-<span>Threads</span>
-</button>
-<button type="button" role="tab" aria-selected="false" class="ps-conn-tab">
-<span>Bluesky</span>
-</button>
-<button type="button" role="tab" aria-selected="false" class="ps-conn-tab">
-<span>Farcaster</span>
-</button>
+<div tabindex="-1" role="dialog" aria-modal="true" aria-label="主体与账号" class="ps-loupe-mask">
+<div class="ps-loupe-box">
+<div class="ps-loupe-head">
+<strong>主体与账号</strong>
+<div style="display: flex; gap: 8px;">
+<button type="button" class="ps-ghost-btn accent">去大使馆管理 ↗</button>
+<button type="button" class="ps-ghost-btn">完成</button>
 </div>
-<section class="ps-conn-accounts" aria-label="已连接的账号">
-<h3 class="ps-conn-head">已连接的账号</h3>
-<h4 class="ps-conn-subhead">我的账号</h4>
-<ul class="ps-conn-list">
-<li class="ps-conn-item">
-<div class="ps-conn-row">
-<span class="ps-conn-who">
-<b>@kant_zu</b>
-<small class="ps-shared-mark">已共享</small>
-</span>
-<span class="ps-conn-actions">
-<button type="button" class="ps-conn-share" aria-expanded="false">共享授权</button>
-<button type="button" class="ps-conn-out">断开连接</button>
-</span>
 </div>
-</li>
-</ul>
-<h4 class="ps-conn-subhead">授权代管账号</h4>
-<ul class="ps-conn-list">
-<li class="ps-conn-item">
-<div class="ps-conn-row">
-<span class="ps-conn-who">
-<b>@zuchiangmai</b>
-<small class="ps-city-mark">城</small>
-</span>
-<button type="button" class="ps-conn-share">去大使馆管理</button>
+<div class="ps-loupe-scroll">
+<div style="padding: 14px 18px 0px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;">
+<div style="display: flex; flex-wrap: wrap; gap: 6px;">
+<button type="button" class="ps-dest-pill on">个人身份</button>
 </div>
-</li>
-</ul>
-</section>
-<h3 class="ps-conn-head">再连接一个账号</h3>
-<p class="ps-conn-tip">城邦组织账号统一在大使馆绑定与分配权限：<button type="button" class="ps-ext-link">去大使馆管理 ↗</button>
-</p>
-<div class="ps-conn-guide">
-<p>连接 X 账号后，点击右上角「发布」或「排期」即可直接同步图文连帖与管理回复。</p>
-<button type="button" data-variant="secondary" class="ui-button">前往 X 官方页面授权 ↗</button>
+<div class="ps-mode-group">
+<button type="button" class="ps-mode-pill on">个人身份</button>
+<button type="button" class="ps-mode-pill">城</button>
 </div>
-<div class="ui-sheet-actions">
-<div class="ps-conn-foot">
-<div class="ps-pub-actions">
-<button type="button" data-variant="ghost" class="ui-button">关闭</button>
+</div>
+<div class="ps-matrix-grid">
+<div class="ps-matrix-card">
+<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+<strong>X</strong>
+<button type="button" class="ps-mat-btn">+ 绑定</button>
+</div>
+<div style="padding: 8px 0px; box-shadow: 0 1px 0 var(--ps-edge); display: flex; flex-direction: column; gap: 4px;">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+<span style="font-size: 13px; font-weight: 600;">@ada_zu</span>
+</div>
+<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">
+<button type="button" class="ps-mat-btn">标记为城邦 / 团队共享账号</button>
+<button type="button" class="ps-ghost-btn danger" style="min-height: 24px; padding: 0px 6px; font-size: 11.5px;">断开</button>
 </div>
 </div>
 </div>
-<button type="button" class="ui-sheet-close" aria-label="关闭">
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true">
-<path d="M18 6 6 18">
-</path>
-<path d="m6 6 12 12">
-</path>
-</svg>
-</button>
+<div class="ps-matrix-card">
+<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+<strong>Instagram</strong>
+<button type="button" class="ps-mat-btn">+ 绑定</button>
+</div>
+<div style="padding: 8px 0px; box-shadow: 0 1px 0 var(--ps-edge); display: flex; flex-direction: column; gap: 4px;">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+<span style="font-size: 13px; font-weight: 600;">@ada.studio</span>
+</div>
+<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">
+<button type="button" class="ps-mat-btn">标记为城邦 / 团队共享账号</button>
+<button type="button" class="ps-ghost-btn danger" style="min-height: 24px; padding: 0px 6px; font-size: 11.5px;">断开</button>
+</div>
+</div>
+</div>
+<div class="ps-matrix-card">
+<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+<strong>Facebook</strong>
+<button type="button" class="ps-mat-btn">+ 绑定</button>
+</div>
+<div style="font-size: 12.5px; color: var(--ps-ink-2);">未连接</div>
+</div>
+<div class="ps-matrix-card">
+<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+<strong>Bluesky</strong>
+<button type="button" class="ps-mat-btn">+ 绑定</button>
+</div>
+<div style="font-size: 12.5px; color: var(--ps-ink-2);">未连接</div>
+</div>
+<div class="ps-matrix-card">
+<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+<strong>Farcaster</strong>
+<button type="button" class="ps-mat-btn">+ 绑定</button>
+</div>
+<div style="font-size: 12.5px; color: var(--ps-ink-2);">未连接</div>
+</div>
+</div>
+</div>
+</div>
 </div>

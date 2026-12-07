@@ -4,7 +4,18 @@ import { domain } from "@pol/locale/words";
 import type { NameService } from "@pol/names";
 import { bindCommands } from "@pol/ui/helpers";
 import type { Context } from "cordis";
-import type { InsTheme, MediaAttachment, MediaOrigin, PostDraft, PostModel, ReplyEntry, SocialPlatform } from "../model.ts";
+import { articleToThreadSegments } from "../article.ts";
+import type {
+  CreateDeckDraftInput,
+  InsTheme,
+  MediaAttachment,
+  MediaOrigin,
+  PostDraft,
+  PostModel,
+  RecordManualPublishInput,
+  ReplyEntry,
+  SocialPlatform,
+} from "../model.ts";
 import { mediaForPlatform } from "../model.ts";
 import { draftHasVideo } from "../video.ts";
 import { copyText, readFileBytes, renderCarouselPack, renderWaveQuoteJpeg } from "./cards.ts";
@@ -42,8 +53,9 @@ export function apply(ctx: Context): void {
       return matched?.handle ?? st?.accounts.find((a) => !a.broken)?.handle ?? (st?.connected ? st.handle : undefined);
     };
     const insAccount = handleFor("ins") ?? handleFor("x") ?? (snap.me ? namesNow().of(snap.me) : "creator");
+    const carouselSegments = draft.format === "article" ? articleToThreadSegments(draft, draft.updatedAt || Date.now()) : draft.segments;
     return renderCarouselPack({
-      segments: draft.segments,
+      segments: carouselSegments,
       ...(resolveUrl ? { resolveMediaUrl: resolveUrl } : {}),
       handle: insAccount,
       theme: draft.insTheme,
@@ -60,7 +72,8 @@ export function apply(ctx: Context): void {
   ): Promise<MediaAttachment[] | undefined> => {
     if (!draft.targets.some((tg) => tg.platform === "ins")) return undefined;
     if (draftHasVideo(draft)) return undefined;
-    const allAttached = draft.segments.flatMap((s) => s.media);
+    const carouselSegments = draft.format === "article" ? articleToThreadSegments(draft, draft.updatedAt || Date.now()) : draft.segments;
+    const allAttached = carouselSegments.flatMap((s) => s.media);
     if (
       allAttached.length > 0 &&
       (!resolveUrl ||
@@ -106,6 +119,10 @@ export function apply(ctx: Context): void {
       await unwrapOutcome(
         cmds.update({
           id: draft.id,
+          ...(draft.format !== undefined ? { format: draft.format } : {}),
+          ...(draft.title !== undefined ? { title: draft.title } : {}),
+          ...(draft.lead !== undefined ? { lead: draft.lead } : {}),
+          ...(draft.blocks !== undefined ? { blocks: draft.blocks } : {}),
           segments: draft.segments,
           targets: draft.targets,
           channel: draft.channel,
@@ -299,6 +316,46 @@ export function apply(ctx: Context): void {
       ).id,
     backTo,
     splitTextToSegments: async (title, text) => (await unwrapOutcome(cmds.splitText({ title, text }))).segments,
+    loadDeckChapters: async (itemId, preferredLang) =>
+      (await unwrapOutcome(cmds.loadDeckChapters({ itemId, ...(preferredLang ? { preferredLang } : {}) }))).chapters,
+    createDraftFromDeck: async (input: CreateDeckDraftInput) => {
+      const slideTexts: Record<string, string> = {};
+      if (input.slideTexts) {
+        for (const [k, v] of Object.entries(input.slideTexts)) {
+          slideTexts[String(k)] = v;
+        }
+      }
+      return (
+        await unwrapOutcome(
+          cmds.createFromDeck({
+            itemId: input.itemId,
+            format: input.format,
+            ...(input.slides ? { slides: input.slides } : {}),
+            ...(Object.keys(slideTexts).length > 0 ? { slideTexts } : {}),
+            ...(input.targets ? { targets: input.targets } : {}),
+            ...(input.preferredLang ? { preferredLang: input.preferredLang } : {}),
+          }),
+        )
+      ).id;
+    },
+    stageDraftMedia: async (draftId) => (await unwrapOutcome(cmds.stageMedia({ id: draftId }))).urls,
+    recordManualPublish: async (input: RecordManualPublishInput) =>
+      (
+        await unwrapOutcome(
+          cmds.recordManualPublish({
+            id: input.draftId,
+            platform: input.platform,
+            url: input.url,
+            ...(input.handle ? { handle: input.handle } : {}),
+            ...(input.owner ? { owner: input.owner } : {}),
+          }),
+        )
+      ).key,
+    readMaterialFile: async (cid) => (await unwrapOutcome(cmds.readFile({ cid }))).bytes,
+    openNewTab: (url: string) => {
+      const opened = window.open(url, "_blank", "noopener,noreferrer");
+      if (!opened) window.location.assign(url);
+    },
   });
 
   const store = postUiStore();

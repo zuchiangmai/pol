@@ -1,7 +1,8 @@
-import { unwrapOutcome } from "@pol/app-kit";
+import { type DeckChapter, unwrapOutcome } from "@pol/app-kit";
 import type {
   AccountOwner,
   ConnectPlatformInput,
+  CreateDeckDraftInput,
   DraftTarget,
   EventDraftInput,
   MaterialPrefs,
@@ -10,6 +11,7 @@ import type {
   PostDraft,
   PostModel,
   PublishOutcome,
+  RecordManualPublishInput,
   ReplyEntry,
   SetAccountGrantInput,
   SocialPlatform,
@@ -74,6 +76,10 @@ export interface PostDriver {
   createDraftFromRefs(refs: readonly string[], eventRef?: string): Promise<string>;
   createEventDraft(input: EventDraftInput): Promise<string>;
   splitTextToSegments(title: string, text: string): Promise<readonly string[]>;
+  loadDeckChapters(itemId: string, preferredLang?: string): Promise<readonly DeckChapter[]>;
+  createDraftFromDeck(input: CreateDeckDraftInput): Promise<string>;
+  stageDraftMedia(draftId: string): Promise<Readonly<Record<string, string>>>;
+  recordManualPublish(input: RecordManualPublishInput): Promise<string>;
 }
 
 export function drivePost(model: PostModel): PostDriver {
@@ -224,6 +230,43 @@ export function drivePost(model: PostModel): PostDriver {
     },
     async splitTextToSegments(title, text) {
       return (await unwrapOutcome(c.splitText.run({ title, text }))).segments;
+    },
+    async loadDeckChapters(itemId, preferredLang) {
+      return (await unwrapOutcome(c.loadDeckChapters.run({ itemId, ...(preferredLang !== undefined ? { preferredLang } : {}) }))).chapters;
+    },
+    async createDraftFromDeck(input) {
+      const slideTexts: Record<string, string> = {};
+      if (input.slideTexts) {
+        for (const [k, v] of Object.entries(input.slideTexts)) slideTexts[String(k)] = v;
+      }
+      return (
+        await unwrapOutcome(
+          c.createFromDeck.run({
+            itemId: input.itemId,
+            format: input.format,
+            ...(input.slides ? { slides: input.slides } : {}),
+            ...(Object.keys(slideTexts).length > 0 ? { slideTexts } : {}),
+            ...(input.targets ? { targets: input.targets } : {}),
+            ...(input.preferredLang ? { preferredLang: input.preferredLang } : {}),
+          }),
+        )
+      ).id;
+    },
+    async stageDraftMedia(draftId) {
+      return (await unwrapOutcome(c.stageMedia.run({ id: draftId }))).urls;
+    },
+    async recordManualPublish(input) {
+      return (
+        await unwrapOutcome(
+          c.recordManualPublish.run({
+            id: input.draftId,
+            platform: input.platform,
+            url: input.url,
+            ...(input.handle ? { handle: input.handle } : {}),
+            ...(input.owner ? { owner: input.owner } : {}),
+          }),
+        )
+      ).key;
     },
   };
 }
