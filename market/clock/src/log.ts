@@ -84,7 +84,14 @@ export function logOf(ctx: Ctx): ClockModel {
       return true;
     });
 
-  const clear = (): Promise<void> => turn(() => save([]));
+  const clearCount = (): Promise<number> =>
+    turn(async () => {
+      const prev = log.getSnapshot().length;
+      await save([]);
+      return prev;
+    });
+
+  const clear = (): Promise<void> => clearCount().then(() => undefined);
 
   const runProbe = async (rounds: number): Promise<ClockProbeOutput> => {
     probing.set(true);
@@ -132,7 +139,10 @@ export function logOf(ctx: Ctx): ClockModel {
   };
 
   const commands = clockCommands({
-    readLog: () => log.getSnapshot(),
+    async readLog() {
+      await queue;
+      return log.getSnapshot();
+    },
     isProbing: () => probing.getSnapshot(),
     now: () => ctx.clock.now(),
     city: () => {
@@ -145,11 +155,7 @@ export function logOf(ctx: Ctx): ClockModel {
       return { recorded, total: log.getSnapshot().length };
     },
     runProbe,
-    async clearLog() {
-      const prev = log.getSnapshot().length;
-      await clear();
-      return prev;
-    },
+    clearLog: clearCount,
   });
 
   return {

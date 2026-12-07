@@ -82,7 +82,7 @@ interface LocalSendRequest {
 interface LocalCommandOps {
   available(): boolean;
   readNearby(): LocalNearbyState;
-  readHistory(): readonly LocalEntry[];
+  readHistory(): Promise<readonly LocalEntry[]>;
   bodyOf(id: string): Uint8Array | undefined;
   openSession(input: { readonly code?: string; readonly cell?: string }): Promise<LocalOpenOutput>;
   closeSession(): void;
@@ -218,7 +218,7 @@ export function localCommands(ops: LocalCommandOps) {
       }),
       async run(): Promise<ActionOutcome<LocalStatusOutput>> {
         const near = ops.readNearby();
-        const history = ops.readHistory();
+        const history = await ops.readHistory();
         const receivedCount = history.filter((e) => e.dir === "in").length;
         return {
           ok: true,
@@ -270,7 +270,7 @@ export function localCommands(ops: LocalCommandOps) {
         entries: s.array(entrySchema),
       }),
       async run(args): Promise<ActionOutcome<LocalHistoryOutput>> {
-        let list = ops.readHistory();
+        let list = await ops.readHistory();
         if (args.dir) list = list.filter((e) => e.dir === args.dir);
         if (args.kind) list = list.filter((e) => e.kind === args.kind);
         const total = list.length;
@@ -297,7 +297,7 @@ export function localCommands(ops: LocalCommandOps) {
         not_found: "No received transfer matches the given ID.",
       },
       async run(args): Promise<ActionOutcome<LocalReceiveOutput>> {
-        const incoming = ops.readHistory().filter((e) => e.dir === "in");
+        const incoming = (await ops.readHistory()).filter((e) => e.dir === "in");
         const toItem = (entry: LocalEntry): LocalReceivedItem => ({
           ...entry,
           available: ops.bodyOf(entry.id) !== undefined,

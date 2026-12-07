@@ -42,7 +42,7 @@ function model(entries: ClockEntry[] = [], options: { readonly failProbe?: Error
     log.set([]);
   };
   const commands = clockCommands({
-    readLog: () => log.getSnapshot(),
+    readLog: async () => log.getSnapshot(),
     isProbing: () => probing.getSnapshot(),
     now: () => AT,
     city: () => ({ id: "did:zu:city", name: "City", loaded: true }),

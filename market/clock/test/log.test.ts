@@ -210,3 +210,41 @@ test("commands.probe measures city sync and notice board via ctx abstractions, a
   if (cleared.ok) expect(cleared.data).toEqual({ cleared: true, previousCount: 2 });
   expect(model.sources.log.getSnapshot()).toEqual([]);
 });
+
+test("cold-start commands await delayed ctx.data.read before reading or clearing", async () => {
+  const persisted = boot(NOW - 5000);
+  const delayedDevice = (kept: Map<string, unknown>) => {
+    const base = deviceWith(kept);
+    return {
+      ...base,
+      data: {
+        ...base.data,
+        read: async (type: string) => {
+          await new Promise<void>((resolve) => setTimeout(resolve, 15));
+          return base.data.read(type);
+        },
+      },
+    };
+  };
+
+  const keptRead = new Map<string, unknown>([["clock/log\u0000all", { entries: [JSON.stringify(persisted)] }]]);
+  const readModel = logOf(delayedDevice(keptRead) as never);
+  const [status, listed, exported] = await Promise.all([
+    readModel.commands.status.run({}),
+    readModel.commands.list.run({}),
+    readModel.commands.export.run({ format: "json" }),
+  ]);
+  expect(status.ok).toBe(true);
+  if (status.ok) expect(status.data).toMatchObject({ total: 1, boots: 1, latestBootAt: NOW - 5000 });
+  expect(listed.ok).toBe(true);
+  if (listed.ok) expect(listed.data.total).toBe(1);
+  expect(exported.ok).toBe(true);
+  if (exported.ok) expect(exported.data.count).toBe(1);
+
+  const keptClear = new Map<string, unknown>([["clock/log\u0000all", { entries: [JSON.stringify(persisted)] }]]);
+  const clearModel = logOf(delayedDevice(keptClear) as never);
+  const cleared = await clearModel.commands.clear.run({});
+  expect(cleared.ok).toBe(true);
+  if (cleared.ok) expect(cleared.data).toEqual({ cleared: true, previousCount: 1 });
+  expect(keptClear.get("clock/log\u0000all")).toEqual({ entries: [] });
+});

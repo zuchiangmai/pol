@@ -71,7 +71,7 @@ export interface ClockClearOutput {
 }
 
 interface ClockCommandOps {
-  readLog(): readonly ClockEntry[];
+  readLog(): Promise<readonly ClockEntry[]>;
   isProbing(): boolean;
   now(): number;
   city(): ClockStatusCity | undefined;
@@ -179,7 +179,7 @@ export function clockCommands(ops: ClockCommandOps) {
         latestProbeRateKbps: s.optional(s.int()),
       }),
       async run(): Promise<ActionOutcome<ClockStatusOutput>> {
-        const list = ops.readLog();
+        const list = await ops.readLog();
         const boots = list.filter(isBootEntry);
         const probes = list.filter(isProbeEntry);
         const latestBoot = boots.at(-1);
@@ -222,7 +222,7 @@ export function clockCommands(ops: ClockCommandOps) {
         entries: s.array(entrySchema),
       }),
       async run(args): Promise<ActionOutcome<ClockListOutput>> {
-        const all = ops.readLog();
+        const all = await ops.readLog();
         let filtered = args.kind ? all.filter((e) => e.kind === args.kind) : all;
         const total = filtered.length;
         if (args.limit !== undefined) {
@@ -372,7 +372,7 @@ export function clockCommands(ops: ClockCommandOps) {
       }),
       async run(args): Promise<ActionOutcome<ClockExportOutput>> {
         const format = args.format ?? "json";
-        const list = ops.readLog();
+        const list = await ops.readLog();
         const stamp = stampOf(ops.now());
         if (format === "csv") {
           return {

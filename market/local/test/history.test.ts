@@ -213,3 +213,39 @@ test("headless commands orchestrate open, place (with geohash), peers, send (tex
   expect(closed.ok).toBe(true);
   expect(fake.closed()).toBe(1);
 });
+
+test("cold-start commands await delayed ctx.data.read before returning persisted history", async () => {
+  const device = start(local, { me: "did:zu:ada", now: NOW });
+  const persisted = { ...text, id: "0123456789abcdef", at: NOW };
+  const kept = new Map<string, unknown>([["local/history\u0000all", { list: [persisted] }]]);
+  const base = deviceWith(device, kept);
+  const delayed = {
+    ...base,
+    data: {
+      ...base.data,
+      read: async (type: string) => {
+        await new Promise<void>((resolve) => setTimeout(resolve, 15));
+        return base.data.read(type);
+      },
+    },
+  };
+
+  const cold = historyOf(delayed as never);
+  const [status, listed, received] = await Promise.all([
+    cold.commands.status.run({}),
+    cold.commands.history.run({}),
+    cold.commands.receive.run({}),
+  ]);
+  expect(status.ok).toBe(true);
+  if (status.ok) expect(status.data).toMatchObject({ historyCount: 1, receivedCount: 1 });
+  expect(listed.ok).toBe(true);
+  if (listed.ok) {
+    expect(listed.data.total).toBe(1);
+    expect(listed.data.entries[0]?.id).toBe(persisted.id);
+  }
+  expect(received.ok).toBe(true);
+  if (received.ok) {
+    expect(received.data.total).toBe(1);
+    expect(received.data.items[0]?.id).toBe(persisted.id);
+  }
+});

@@ -136,7 +136,7 @@ function modelOf(shape: Shape): { readonly model: LocalModel; readonly how: () =
   const commands = localCommands({
     available: () => shape.near !== "none",
     readNearby: () => now.getSnapshot(),
-    readHistory: () => history.getSnapshot(),
+    readHistory: async () => history.getSnapshot(),
     bodyOf: (id) => bodies.get(id),
     async openSession() {
       session = await openRaw({ topic: "local", onPeers: (list) => change({ peers: list }), onGot: takeArrival });

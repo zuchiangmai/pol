@@ -267,7 +267,10 @@ export function historyOf(ctx: Ctx): LocalModel {
   const commands = localCommands({
     available: () => Boolean(ctx.near),
     readNearby: () => now.getSnapshot(),
-    readHistory: () => history.getSnapshot(),
+    async readHistory() {
+      await queue;
+      return history.getSnapshot();
+    },
     bodyOf: (id) => bodies.get(id),
     async openSession(input) {
       if (input.code !== undefined) change({ code: input.code });
