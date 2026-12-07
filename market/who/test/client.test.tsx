@@ -48,6 +48,10 @@ function modelOf(board: WhoBoard): { model: WhoModel; asked: string[] } {
       return { cid: "bafynew", code: "bafynew.00" };
     },
     codeOf: async () => undefined,
+    linkOf: async (cid) => {
+      asked.push(`link ${cid}`);
+      return `${cid}.${"11".repeat(32)}`;
+    },
     assign: async (cid, did) => void asked.push(`assign ${cid} ${did}`),
     withdraw: async (cid) => void asked.push(`withdraw ${cid}`),
     revokeGarden: async (did, reason) => void asked.push(`revoke ${did} ${reason ?? ""}`.trim()),

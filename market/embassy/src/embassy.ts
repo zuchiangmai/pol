@@ -11,6 +11,7 @@ import {
   type PAGE_SERVICES,
   SITE_NAME,
   seatInviteKey,
+  seatLinkKey,
   seatLock,
   seatPathOf,
 } from "@pol/app-kit";
@@ -630,10 +631,38 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     async codeOf(inv) {
       const key = inviteKeyOf(inv.id);
       if (key === undefined) return undefined;
-      const kept = (await ctx.data.read(SECRET_TYPE)).find((item) => item.key === key)?.value;
+      const saved = await ctx.data.read(SECRET_TYPE);
+      const kept = saved.find((item) => item.key === key)?.value;
       const secret = typeof kept?.secret === "string" ? kept.secret : undefined;
-      if (secret === undefined || inv.by !== me() || !/^[0-9a-f]{64}$/.test(secret)) return undefined;
-      return `${inv.id}.${toHex(fromHex(secret))}`;
+      if (secret !== undefined && inv.by === me() && /^[0-9a-f]{64}$/.test(secret)) {
+        return `${inv.id}.${toHex(fromHex(secret))}`;
+      }
+      if (!inv.seat || inv.seat.state !== "open" || inv.revoked || !standing().coordinator) return undefined;
+      const linkKey = seatLinkKey(inv.id);
+      const savedLink = saved.find((item) => item.key === linkKey)?.value;
+      if (
+        typeof savedLink?.cid === "string" &&
+        savedLink.cid !== "" &&
+        typeof savedLink.secret === "string" &&
+        /^[0-9a-f]{64}$/.test(savedLink.secret)
+      ) {
+        return `${savedLink.cid}.${toHex(fromHex(savedLink.secret))}`;
+      }
+      const { did } = ctx.city.source.getSnapshot();
+      const fresh = ctx.random.bytes(32);
+      const header = await ctx.store.write({
+        type: INVITE_TYPE,
+        key: linkKey,
+        to: did,
+        body: { hash: sha256(fresh), seat: seatLock(fresh), for: inv.id, until: inv.seat.until },
+        confirmed: true,
+      });
+      const written = await ctx.store.query({ type: INVITE_TYPE, by: header.by, to: did, key: linkKey });
+      const linkCid = (written.find((r) => r.header.at === header.at)?.cid ?? recordCid(header)).toString();
+      const hex = toHex(fresh);
+      await ctx.data.write(SECRET_TYPE, linkKey, { cid: linkCid, secret: hex });
+      await load();
+      return `${linkCid}.${hex}`;
     },
     async revoke(inv) {
       if (inv.by !== me()) throw new Error("Only the person who created this invitation can revoke it.");

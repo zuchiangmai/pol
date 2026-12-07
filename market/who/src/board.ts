@@ -16,6 +16,7 @@ import {
   type Seats,
   SITE_NAME,
   seatInviteKey,
+  seatLinkKey,
   seatLock,
   seatOffice,
   seatPathOf,
@@ -223,6 +224,21 @@ export function whoOf(ctx: Ctx): WhoModel {
     return seat;
   };
 
+  const savedCode = async (cid: string): Promise<string | undefined> => {
+    const own = (await ctx.data.read(SECRET_TYPE)).find((item) => item.key === cid)?.value;
+    if (typeof own?.secret === "string" && /^[0-9a-f]{64}$/.test(own.secret)) {
+      const linkCid = typeof own.cid === "string" && own.cid !== "" ? own.cid : cid;
+      return `${linkCid}.${toHex(fromHex(own.secret))}`;
+    }
+    const linkKey = seatLinkKey(cid);
+    const fromEmbassy = (await ctx.data.read(EMBASSY_SECRET_TYPE)).find((item) => item.value.cid === cid || item.key === linkKey)?.value;
+    if (typeof fromEmbassy?.secret === "string" && /^[0-9a-f]{64}$/.test(fromEmbassy.secret)) {
+      const linkCid = typeof fromEmbassy.cid === "string" && fromEmbassy.cid !== "" ? fromEmbassy.cid : cid;
+      return `${linkCid}.${toHex(fromHex(fromEmbassy.secret))}`;
+    }
+    return undefined;
+  };
+
   return {
     sources: { board },
     async issue(name, until) {
@@ -247,11 +263,26 @@ export function whoOf(ctx: Ctx): WhoModel {
       await ctx.data.write(SECRET_TYPE, cid, { secret: toHex(secret) });
       return { cid, code: `${cid}.${toHex(secret)}` };
     },
-    async codeOf(cid) {
-      const own = (await ctx.data.read(SECRET_TYPE)).find((item) => item.key === cid)?.value.secret;
-      const kept = own ?? (await ctx.data.read(EMBASSY_SECRET_TYPE)).find((item) => item.value.cid === cid)?.value.secret;
-      if (typeof kept !== "string" || !/^[0-9a-f]{64}$/.test(kept)) return undefined;
-      return `${cid}.${toHex(fromHex(kept))}`;
+    codeOf: savedCode,
+    async linkOf(cid) {
+      const existing = await savedCode(cid);
+      if (existing !== undefined) return existing;
+      const to = coordinator();
+      const seat = await openSeat(cid);
+      const secret = ctx.random.bytes(32);
+      const key = seatLinkKey(seat.cid);
+      const header = await ctx.store.write({
+        type: INVITE_TYPE,
+        key,
+        to,
+        body: { hash: sha256(secret), seat: seatLock(secret), for: seat.cid, until: seat.until },
+        confirmed: true,
+      });
+      const kept = await ctx.store.query({ type: INVITE_TYPE, by: header.by, to, key });
+      const linkCid = (kept.find((r) => r.header.at === header.at)?.cid ?? recordCid(header)).toString();
+      const hex = toHex(secret);
+      await ctx.data.write(SECRET_TYPE, seat.cid, { cid: linkCid, secret: hex });
+      return `${linkCid}.${hex}`;
     },
     async assign(cid, did) {
       const to = coordinator();
@@ -272,6 +303,8 @@ export function whoOf(ctx: Ctx): WhoModel {
         }
       }
       if (seat.by === me) await ctx.store.remove({ type: INVITE_TYPE, key: seatInviteKey(seat.name), to });
+      const ownLinks = await ctx.store.query({ type: INVITE_TYPE, by: me, to, key: seatLinkKey(cid) });
+      if (ownLinks.some((r) => r.header.body !== null)) await ctx.store.remove({ type: INVITE_TYPE, key: seatLinkKey(cid), to });
       await ctx.data.remove(SECRET_TYPE, cid);
     },
     async revokeGarden(did, reason) {

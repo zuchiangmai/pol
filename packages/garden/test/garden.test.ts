@@ -12,6 +12,7 @@ import {
   seatDid,
   seatInviteKey,
   seatKey,
+  seatLinkKey,
   seatLock,
 } from "@pol/app-kit/kinds";
 import { type App, boot, type Layer } from "@pol/boot";
@@ -722,4 +723,37 @@ test("a coordinator revoking a guest garden releases their handle, hides their s
   await signIn(other);
   await take("lye");
   expect(await garden?.find("lye")).toBe(other.did);
+});
+
+test("a second coordinator can add a seat-link for an open reserved visa, non-coordinators cannot, and claiming via that link transfers the handle", async () => {
+  const { second, cid } = await twoCoordinators();
+  const garden = device.ctx.get("garden");
+  const guest = await person();
+  await signIn(guest, false);
+  const badSecret = new Uint8Array(32).fill(11);
+  await expect(
+    granted([INVITE_TYPE], (s) =>
+      s.write({
+        type: INVITE_TYPE,
+        key: seatLinkKey(cid),
+        to: city,
+        body: { hash: sha256(badSecret), seat: seatLock(badSecret), for: cid, until: Date.now() + 9e6 },
+      }),
+    ),
+  ).rejects.toMatchObject({ word: "deny" });
+
+  await signIn(second, false);
+  const secondSecret = new Uint8Array(32).fill(12);
+  await granted([INVITE_TYPE], (s) =>
+    s.write({
+      type: INVITE_TYPE,
+      key: seatLinkKey(cid),
+      to: city,
+      body: { hash: sha256(secondSecret), seat: seatLock(secondSecret), for: cid, until: Date.now() + 9e6 },
+    }),
+  );
+
+  await signIn(guest, false);
+  await granted([SEAT_CLAIM_TYPE], (s) => s.write({ type: SEAT_CLAIM_TYPE, key: cid, to: city, body: { code: claimCode(secondSecret) } }));
+  expect(await garden?.find("erin")).toBe(guest.did);
 });

@@ -183,3 +183,39 @@ test("non-resident guests with gardens or grants appear offline, and revoking re
   await device.settle();
   expect(api.board().guests.find((g) => g.did === GUEST)).toBeUndefined();
 });
+
+test("any coordinator can generate and reuse an invite link for another coordinator's open reserved visa", async () => {
+  const LAUR = "did:zu:lauran";
+  const device = start(who, { me: ADA, roles: ["coordinator"], residents: [ADA, LAUR, BOB] });
+  const originalSecret = new Uint8Array(32).fill(5);
+  const until = device.ctx.clock.now() + DAY;
+  device.seed(LAUR, {
+    type: INVITE_TYPE,
+    key: seatInviteKey("dr-lye"),
+    to: CITY,
+    body: { hash: sha256(originalSecret), seat: seatLock(originalSecret), until },
+  });
+  const api = await modelOf(device);
+  const seat = api.board().seats.find((s) => s.name === "dr-lye");
+  expect(seat).toBeDefined();
+  const seatCid = seat?.cid ?? "";
+
+  expect(await api.codeOf(seatCid)).toBeUndefined();
+  const code = await api.linkOf(seatCid);
+  const [linkCid, hex] = code.split(".");
+  expect(linkCid).not.toBe(seatCid);
+  expect(hex).toMatch(/^[0-9a-f]{64}$/);
+  expect(await api.codeOf(seatCid)).toBe(code);
+  expect(await api.linkOf(seatCid)).toBe(code);
+  expect(api.board().seats).toHaveLength(1);
+
+  device.tick(1000);
+  device.seed(BOB, {
+    type: SEAT_CLAIM_TYPE,
+    key: seatCid,
+    to: CITY,
+    body: { code: claimCode(fromHex(hex ?? "")) },
+  });
+  await device.settle();
+  expect(api.board().seats.find((s) => s.cid === seatCid)?.claim).toMatchObject({ by: BOB });
+});

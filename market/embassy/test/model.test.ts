@@ -1128,3 +1128,28 @@ test("embassy lists associated visitors and lets a coordinator take down a visit
   const member = await apiOf(device);
   await expect(member.revokeGarden?.(GUEST)).rejects.toThrow("Only coordinators can take down a visitor’s garden.");
 });
+
+test("any coordinator can generate an invite link for another coordinator's open reserved visa in Embassy without duplicating invites", async () => {
+  const device = start(embassy, { me: ADA });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(CY, "coordinator");
+  const until = device.ctx.clock.now() + 86_400_000;
+  const secret = new Uint8Array(32).fill(9);
+  device.seed(CY, {
+    type: INVITE_TYPE,
+    key: seatInviteKey("dr-lye"),
+    to: CITY,
+    body: { hash: sha256(secret), seat: seatLock(secret), until },
+  });
+  const api = await apiOf(device);
+  const inv = city(api).invites.find((i) => i.seat?.name === "dr-lye");
+  expect(inv).toBeDefined();
+  if (!inv) throw new Error("missing seat invite");
+
+  const code = await api.codeOf(inv);
+  expect(code).toMatch(/^.+\.[0-9a-f]{64}$/);
+  expect(await api.codeOf(inv)).toBe(code);
+  expect(city(api).invites.filter((i) => i.seat?.name === "dr-lye")).toHaveLength(1);
+  expect(city(api).invites).toHaveLength(1);
+});

@@ -30,6 +30,7 @@ export interface WhoFace {
   };
   readonly issue: WhoModel["issue"];
   readonly codeOf: WhoModel["codeOf"];
+  readonly linkOf?: WhoModel["linkOf"];
   readonly assign: WhoModel["assign"];
   readonly withdraw: WhoModel["withdraw"];
   readonly revokeGarden: WhoModel["revokeGarden"];
@@ -173,9 +174,13 @@ export function WhoPage(props: WhoProps): ReactNode {
   const line = renderFactorySlot("city.line", {});
   const denied = loaded && cityReady && !can;
   const showLink = async (title: string, cid: string): Promise<void> => {
-    const code = await props.codeOf(cid);
-    if (!code) return props.toast(t("This link isn’t saved on this device."), true);
-    setSheet({ kind: "link", title, url: inviteLink(props.origin(), cityDid, code, cityHandle) });
+    try {
+      const code = (await props.codeOf(cid)) ?? (await props.linkOf?.(cid));
+      if (!code) return props.toast(t("This link isn’t saved on this device."), true);
+      setSheet({ kind: "link", title, url: inviteLink(props.origin(), cityDid, code, cityHandle) });
+    } catch (e) {
+      props.toast(said(e), true);
+    }
   };
   const tools: Tools = { ...props, open: setSheet, showLink };
   return (
