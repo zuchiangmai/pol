@@ -216,3 +216,145 @@ test("EventsTable range index serves list queries over 500 events with p50 < 6 m
   expect(p50).toBeLessThan(6);
   device.dispose();
 });
+
+test("uncheck and batch guest commands reject unresolved handles with not_found and zero phantom writes", async () => {
+  const device = start(events, { me: HOST, roles: ["coordinator"], residents: [HOST, GUEST], now: NOW, offline: true });
+  device.seed(HOST, { type: "garden/name", key: "alice", to: CITY, at: NOW - 120_000, body: {} });
+  device.seed(GUEST, { type: "garden/name", key: "bob", to: CITY, at: NOW - 110_000, body: {} });
+  const model = device.model<EventsModel>("events");
+
+  const made = await model.commands.create.run({
+    title: "Door Check",
+    place: "Hall",
+    start: at(21, 18),
+    end: at(21, 20),
+    approve: true,
+  });
+  expect(made.ok).toBe(true);
+  if (!made.ok) throw new Error(made.error.messageKey);
+  const { code } = made.data;
+
+  const seenBefore = device.records("ev/seen").length;
+  const okBefore = device.records("ev/ok").length;
+
+  const uncheckNobody = await model.commands.uncheck.run({ event: code, who: "@nobody" });
+  expect(uncheckNobody.ok).toBe(false);
+  if (!uncheckNobody.ok) {
+    expect(uncheckNobody.error.code).toBe("not_found");
+    expect(uncheckNobody.error.retryable).toBe(false);
+  }
+
+  const uncheckUnknownDid = await model.commands.uncheck.run({ event: code, who: "did:zu:unknown9999999999999999999" });
+  expect(uncheckUnknownDid.ok).toBe(false);
+  if (!uncheckUnknownDid.ok) {
+    expect(uncheckUnknownDid.error.code).toBe("not_found");
+    expect(uncheckUnknownDid.error.retryable).toBe(false);
+  }
+
+  const checkinNobody = await model.commands.checkin.run({ event: code, who: "@nobody" });
+  expect(checkinNobody.ok).toBe(false);
+  if (!checkinNobody.ok) {
+    expect(checkinNobody.error.code).toBe("not_found");
+    expect(checkinNobody.error.retryable).toBe(false);
+  }
+
+  const uncheckManyNobody = await model.commands.uncheckMany.run({ event: code, whos: ["@nobody"] });
+  expect(uncheckManyNobody.ok).toBe(true);
+  if (uncheckManyNobody.ok) {
+    expect(uncheckManyNobody.data.items).toHaveLength(1);
+    expect(uncheckManyNobody.data.items[0]).toMatchObject({
+      who: "@nobody",
+      status: "failed",
+      error: { code: "not_found", retryable: false },
+    });
+  }
+
+  const checkinManyNobody = await model.commands.checkinMany.run({ event: code, whos: ["@nobody"] });
+  expect(checkinManyNobody.ok).toBe(true);
+  if (checkinManyNobody.ok) {
+    expect(checkinManyNobody.data.items).toHaveLength(1);
+    expect(checkinManyNobody.data.items[0]).toMatchObject({
+      who: "@nobody",
+      status: "failed",
+      error: { code: "not_found", retryable: false },
+    });
+  }
+
+  const decideNobody = await model.commands.decide.run({ event: code, whos: ["@nobody"], decision: "approve" });
+  expect(decideNobody.ok).toBe(true);
+  if (decideNobody.ok) {
+    expect(decideNobody.data.items).toHaveLength(1);
+    expect(decideNobody.data.items[0]).toMatchObject({
+      who: "@nobody",
+      status: "failed",
+      error: { code: "not_found", retryable: false },
+    });
+  }
+
+  expect(device.records("ev/seen").length).toBe(seenBefore);
+  expect(device.records("ev/ok").length).toBe(okBefore);
+  device.dispose();
+});
+
+test("fail maps unoffered host services to unavailable (non-retryable) and keeps retryable false on invalid, forbidden, and not_found", async () => {
+  const device = start(events, { me: HOST, roles: ["coordinator"], residents: [HOST, GUEST], now: NOW, offline: true });
+  const model = device.model<EventsModel>("events");
+
+  const made = await model.commands.create.run({
+    title: "Service Check",
+    place: "Hall",
+    start: at(21, 18),
+    end: at(21, 20),
+  });
+  expect(made.ok).toBe(true);
+  if (!made.ok) throw new Error(made.error.messageKey);
+  const { code } = made.data;
+
+  const noLink = await model.commands.linkCard.run({ url: "https://zuchiangmai.com" });
+  expect(noLink.ok).toBe(false);
+  if (!noLink.ok) {
+    expect(noLink.error.code).toBe("unavailable");
+    expect(noLink.error.retryable).toBe(false);
+  }
+
+  const noPlaces = await model.commands.places.run({ query: "Hall" });
+  expect(noPlaces.ok).toBe(false);
+  if (!noPlaces.ok) {
+    expect(noPlaces.error.code).toBe("unavailable");
+    expect(noPlaces.error.retryable).toBe(false);
+  }
+
+  const noSola = await model.commands.importFrom.run({ source: "sola", url: "https://app.sola.day/group/zuzalu" });
+  expect(noSola.ok).toBe(false);
+  if (!noSola.ok) {
+    expect(noSola.error.code).toBe("unavailable");
+    expect(noSola.error.retryable).toBe(false);
+  }
+
+  const badRange = await model.commands.create.run({
+    title: "Reversed",
+    start: at(22, 18),
+    end: at(22, 17),
+  });
+  expect(badRange.ok).toBe(false);
+  if (!badRange.ok) {
+    expect(badRange.error.code).toBe("invalid");
+    expect(badRange.error.retryable).toBe(false);
+  }
+
+  device.as(GUEST);
+  const deniedUpdate = await model.commands.update.run({ event: code, title: "Hijack" });
+  expect(deniedUpdate.ok).toBe(false);
+  if (!deniedUpdate.ok) {
+    expect(deniedUpdate.error.code).toBe("forbidden");
+    expect(deniedUpdate.error.retryable).toBe(false);
+  }
+
+  const missingShow = await model.commands.show.run({ event: "missing-404" });
+  expect(missingShow.ok).toBe(false);
+  if (!missingShow.ok) {
+    expect(missingShow.error.code).toBe("not_found");
+    expect(missingShow.error.retryable).toBe(false);
+  }
+  device.dispose();
+});

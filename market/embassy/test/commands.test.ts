@@ -117,3 +117,121 @@ test("errors return structured ActionOutcome with nextStep and handle-addressed 
   expect(rev).toEqual({ ok: true, data: { who: GUEST, revoked: true } });
   device.dispose();
 });
+
+test("fail classifies invalid inputs, unoffered services, offline writes, and forbidden calls accurately with non-retryable client errors", async () => {
+  const device = start(embassy, { me: ADA, offline: true });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB);
+  chain.role(CY, { who: CY, kind: "resident", ok: true });
+  device.seed(BOB, { type: "garden/name", key: "bob", to: CITY, body: {} });
+  device.seed(CY, { type: "garden/name", key: "cy", to: CITY, body: {} });
+  const model = device.model<EmbassyModel>("embassy");
+
+  const emptyName = await model.commands.setSite.run({ name: "" });
+  expect(emptyName.ok).toBe(false);
+  if (!emptyName.ok) {
+    expect(emptyName.error.code).toBe("invalid");
+    expect(emptyName.error.retryable).toBe(false);
+  }
+
+  const badLogo = await model.commands.setSite.run({ logo: "javascript:1" });
+  expect(badLogo.ok).toBe(false);
+  if (!badLogo.ok) {
+    expect(badLogo.error.code).toBe("invalid");
+    expect(badLogo.error.retryable).toBe(false);
+  }
+
+  const revokeResident = await model.commands.revokeGarden.run({ who: "@bob" });
+  expect(revokeResident.ok).toBe(false);
+  if (!revokeResident.ok) {
+    expect(revokeResident.error.code).toBe("invalid");
+    expect(revokeResident.error.retryable).toBe(false);
+  }
+
+  const noSwitch = await model.commands.setService.run({ id: "ai", on: true });
+  expect(noSwitch.ok).toBe(false);
+  if (!noSwitch.ok) {
+    expect(noSwitch.error.code).toBe("unavailable");
+    expect(noSwitch.error.retryable).toBe(false);
+  }
+
+  const noKey = await model.commands.setKey.run({ kind: "deepseek", value: "sk-test" });
+  expect(noKey.ok).toBe(false);
+  if (!noKey.ok) {
+    expect(noKey.error.code).toBe("unavailable");
+    expect(noKey.error.retryable).toBe(false);
+  }
+
+  const noConfig = await model.commands.setRoutes.run({ aiMain: { provider: "deepseek", model: "deepseek-chat" } });
+  expect(noConfig.ok).toBe(false);
+  if (!noConfig.ok) {
+    expect(noConfig.error.code).toBe("unavailable");
+    expect(noConfig.error.retryable).toBe(false);
+  }
+
+  const offlineAdmit = await model.commands.admit.run({ who: "@cy" });
+  expect(offlineAdmit.ok).toBe(false);
+  if (!offlineAdmit.ok) {
+    expect(offlineAdmit.error.code).toBe("offline");
+    expect(offlineAdmit.error.retryable).toBe(true);
+  }
+
+  device.as(BOB);
+  const deniedSite = await model.commands.setSite.run({ name: "Unauthorized" });
+  expect(deniedSite.ok).toBe(false);
+  if (!deniedSite.ok) {
+    expect(deniedSite.error.code).toBe("forbidden");
+    expect(deniedSite.error.retryable).toBe(false);
+  }
+
+  const deniedInvite = await model.commands.invite.run({});
+  expect(deniedInvite.ok).toBe(false);
+  if (!deniedInvite.ok) {
+    expect(deniedInvite.error.code).toBe("forbidden");
+    expect(deniedInvite.error.retryable).toBe(false);
+  }
+
+  const deniedAdmit = await model.commands.admit.run({ who: "@cy" });
+  expect(deniedAdmit.ok).toBe(false);
+  if (!deniedAdmit.ok) {
+    expect(deniedAdmit.error.code).toBe("forbidden");
+    expect(deniedAdmit.error.retryable).toBe(false);
+  }
+  device.dispose();
+});
+
+test("admit rejects unknown DIDs with not_found and existing residents with conflict, writing zero role records", async () => {
+  const device = start(embassy, { me: ADA });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB);
+  device.seed(BOB, { type: "garden/name", key: "bob", to: CITY, body: {} });
+  const model = device.model<EmbassyModel>("embassy");
+
+  const rolesBefore = device.records("city/role").length;
+
+  const unknownDid = await model.commands.admit.run({ who: "did:zu:unknown9999999999999999999" });
+  expect(unknownDid.ok).toBe(false);
+  if (!unknownDid.ok) {
+    expect(unknownDid.error.code).toBe("not_found");
+    expect(unknownDid.error.retryable).toBe(false);
+  }
+
+  const unknownHandle = await model.commands.admit.run({ who: "@nobody" });
+  expect(unknownHandle.ok).toBe(false);
+  if (!unknownHandle.ok) {
+    expect(unknownHandle.error.code).toBe("not_found");
+    expect(unknownHandle.error.retryable).toBe(false);
+  }
+
+  const alreadyResident = await model.commands.admit.run({ who: "@bob" });
+  expect(alreadyResident.ok).toBe(false);
+  if (!alreadyResident.ok) {
+    expect(alreadyResident.error.code).toBe("conflict");
+    expect(alreadyResident.error.retryable).toBe(false);
+  }
+
+  expect(device.records("city/role").length).toBe(rolesBefore);
+  device.dispose();
+});

@@ -456,25 +456,75 @@ interface EmbassyCommandRet {
   readonly removeSocialEntity: { readonly key: string; readonly removed: boolean };
 }
 
+function classifyEmbassyError(
+  err: unknown,
+  base: ReturnType<typeof actionErrorOf>,
+  rawMessage: string | undefined,
+): { readonly code: ActionErrorCode; readonly retryable: boolean; readonly messageKey: string } {
+  const word = typeof err === "object" && err !== null && "word" in err ? (err as { readonly word?: unknown }).word : undefined;
+  if (word === "unready") {
+    return { code: "unavailable", retryable: false, messageKey: rawMessage ?? base.messageKey };
+  }
+  if (typeof word === "string" && word !== "") {
+    return { code: base.code, retryable: base.retryable, messageKey: base.messageKey };
+  }
+  if (typeof err === "object" && err !== null && "words" in err) {
+    return { code: base.code, retryable: base.retryable, messageKey: base.messageKey };
+  }
+  if (rawMessage !== undefined && base.code === "unavailable") {
+    if (/\boffline\b|can’t connect|cannot connect|needs an internet connection/i.test(rawMessage)) {
+      return { code: "offline", retryable: true, messageKey: rawMessage };
+    }
+    if (
+      /doesn’t offer this service|does not (?:run|provide) the unified configuration service|doesn’t count quotas|No city selected\./i.test(
+        rawMessage,
+      )
+    ) {
+      return { code: "unavailable", retryable: false, messageKey: rawMessage };
+    }
+    if (/^Only\b|Sign in first/i.test(rawMessage)) {
+      return { code: "forbidden", retryable: false, messageKey: rawMessage };
+    }
+    if (/no longer exists|no longer counted/i.test(rawMessage)) {
+      return { code: "not_found", retryable: false, messageKey: rawMessage };
+    }
+    if (/records changed|already belongs to another entity|Set this platform’s application credentials/i.test(rawMessage)) {
+      return { code: "conflict", retryable: false, messageKey: rawMessage };
+    }
+    if (
+      /doesn’t meet the requirements|not someone's identity|Residents cannot be revoked|Enter (?:the|an) |is too long|binds one account|isn’t a DID|Choose a date|invalid|malformed/i.test(
+        rawMessage,
+      )
+    ) {
+      return { code: "invalid", retryable: false, messageKey: rawMessage };
+    }
+    return { code: base.code, retryable: base.retryable, messageKey: rawMessage };
+  }
+  return {
+    code: base.code,
+    retryable: base.retryable,
+    messageKey: base.messageKey === "Something went wrong here." && rawMessage ? rawMessage : base.messageKey,
+  };
+}
+
 function fail(
   err: unknown,
   nextStep: string,
-  overrides?: { readonly code?: ActionErrorCode; readonly field?: string; readonly messageKey?: string },
+  overrides?: { readonly code?: ActionErrorCode; readonly field?: string; readonly messageKey?: string; readonly retryable?: boolean },
 ): ActionOutcome<never> {
   const base = actionErrorOf(err);
   const rawMessage = err instanceof Error && err.message.trim() !== "" ? err.message : undefined;
-  const word = typeof err === "object" && err !== null && "word" in err ? (err as { readonly word?: unknown }).word : undefined;
-  const isUnready = word === "unready";
-  const code =
-    overrides?.code ?? (isUnready ? "unavailable" : base.code === "unavailable" && rawMessage !== undefined ? "forbidden" : base.code);
-  const messageKey =
-    overrides?.messageKey ??
-    (isUnready && rawMessage ? rawMessage : base.messageKey === "Something went wrong here." && rawMessage ? rawMessage : base.messageKey);
+  const classified = classifyEmbassyError(err, base, rawMessage);
+  const code = overrides?.code ?? classified.code;
+  const retryable =
+    code === "invalid" || code === "forbidden" || code === "not_found" ? false : (overrides?.retryable ?? classified.retryable);
+  const messageKey = overrides?.messageKey ?? classified.messageKey;
   return {
     ok: false,
     error: {
       ...base,
       code,
+      retryable,
       messageKey,
       ...(overrides?.field !== undefined ? { field: overrides.field } : {}),
       nextStep: base.nextStep ?? nextStep,
@@ -1269,14 +1319,38 @@ export function embassyCommands(ops: EmbassyCommandOps) {
       }),
       errs: {
         not_found: "No pending join application matches this person or code.",
+        conflict: "This person is already a resident.",
         forbidden: "Only coordinators can admit residents.",
       },
       async run({ who }): Promise<ActionOutcome<{ readonly admitted: boolean; readonly who: string }>> {
         try {
           const { embassy } = await ops.readState();
+          if (!embassy.city || embassy.me === "" || !embassy.city.coords.has(embassy.me)) {
+            return {
+              ok: false,
+              error: {
+                code: "forbidden",
+                retryable: false,
+                messageKey: "Only coordinators can admit residents.",
+                nextStep: "Sign in as a city coordinator before calling embassy.admit.",
+              },
+            };
+          }
           const join = resolvePendingJoin(embassy, who);
-          const did = join?.by ?? resolveWho(embassy, who);
-          if (!did) {
+          if (!join) {
+            const existing = resolveWho(embassy, who);
+            if (existing && embassy.city.members.has(existing)) {
+              return {
+                ok: false,
+                error: {
+                  code: "conflict",
+                  field: "who",
+                  retryable: false,
+                  messageKey: "This person is already a resident.",
+                  nextStep: "Run embassy.people to verify current residents or embassy.pending for waiting applicants.",
+                },
+              };
+            }
             return {
               ok: false,
               error: {
@@ -1288,8 +1362,8 @@ export function embassyCommands(ops: EmbassyCommandOps) {
               },
             };
           }
-          await ops.admit(did);
-          return { ok: true, data: { admitted: true, who: did } };
+          await ops.admit(join.by);
+          return { ok: true, data: { admitted: true, who: join.by } };
         } catch (err) {
           return fail(err, "Confirm coordinator standing and pending applications via embassy.pending, then retry.");
         }
@@ -1373,6 +1447,17 @@ export function embassyCommands(ops: EmbassyCommandOps) {
       > {
         try {
           const { embassy } = await ops.readState();
+          if (!embassy.city || embassy.me === "" || !embassy.city.coords.has(embassy.me)) {
+            return {
+              ok: false,
+              error: {
+                code: "forbidden",
+                retryable: false,
+                messageKey: "Only coordinators can appoint offices.",
+                nextStep: "Sign in as a city coordinator before calling embassy.appoint.",
+              },
+            };
+          }
           const did = resolveWho(embassy, who);
           if (!did) {
             return {
@@ -1409,6 +1494,17 @@ export function embassyCommands(ops: EmbassyCommandOps) {
       async run({ who, on, why }): Promise<ActionOutcome<{ readonly recorded: boolean; readonly who: string; readonly on: boolean }>> {
         try {
           const { embassy } = await ops.readState();
+          if (!embassy.city || embassy.me === "" || !embassy.city.coords.has(embassy.me)) {
+            return {
+              ok: false,
+              error: {
+                code: "forbidden",
+                retryable: false,
+                messageKey: "Only coordinators can vote on motions.",
+                nextStep: "Sign in as a city coordinator before calling embassy.vote.",
+              },
+            };
+          }
           const did = resolveWho(embassy, who);
           if (!did) {
             return {
@@ -1442,6 +1538,17 @@ export function embassyCommands(ops: EmbassyCommandOps) {
       async run({ who }): Promise<ActionOutcome<{ readonly recorded: boolean; readonly who: string }>> {
         try {
           const { embassy } = await ops.readState();
+          if (!embassy.city || embassy.me === "" || !embassy.city.coords.has(embassy.me)) {
+            return {
+              ok: false,
+              error: {
+                code: "forbidden",
+                retryable: false,
+                messageKey: "Only coordinators can remove residents.",
+                nextStep: "Sign in as a city coordinator before calling embassy.remove.",
+              },
+            };
+          }
           const did = resolveWho(embassy, who);
           if (!did) {
             return {

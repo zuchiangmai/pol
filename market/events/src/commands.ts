@@ -20,6 +20,7 @@ import { eventsIn, hostFaces, isHost, isOver, ofCity, phaseOf, seasonsOf } from 
 import type {
   AttendanceView,
   BatchGuestsOutcome,
+  BatchPersonResult,
   CheckinMode,
   CoverChoice,
   Created,
@@ -474,22 +475,61 @@ interface EventsCommandRet {
   readonly submitForm: { readonly id: string; readonly key: string };
 }
 
+function classifyEventsError(
+  err: unknown,
+  base: ReturnType<typeof actionErrorOf>,
+  rawMessage: string | undefined,
+): { readonly code: ActionErrorCode; readonly retryable: boolean } {
+  const word = typeof err === "object" && err !== null && "word" in err ? (err as { readonly word?: unknown }).word : undefined;
+  if (typeof word === "string" && word !== "") {
+    return { code: base.code, retryable: base.retryable };
+  }
+  if (typeof err === "object" && err !== null && "words" in err) {
+    return { code: base.code, retryable: base.retryable };
+  }
+  if (base.code === "unavailable" && rawMessage !== undefined) {
+    if (rawMessage === "Event not found" || rawMessage === "This Season can’t be found.") {
+      return { code: "not_found", retryable: false };
+    }
+    if (rawMessage.startsWith("Only ")) {
+      return { code: "forbidden", retryable: false };
+    }
+    if (/(?:aren’t|isn’t) turned on in this city\./.test(rawMessage)) {
+      return { code: "unavailable", retryable: false };
+    }
+    if (/\boffline\b|can’t connect|cannot connect|needs an internet connection/i.test(rawMessage)) {
+      return { code: "offline", retryable: true };
+    }
+    if (rawMessage === "Can’t read this image right now. Try again later.") {
+      return { code: "unavailable", retryable: true };
+    }
+    if (
+      rawMessage === "List full" ||
+      rawMessage === "This event was canceled." ||
+      rawMessage === "Event ended" ||
+      rawMessage.startsWith("This event is from the old version") ||
+      rawMessage === "Not approved, so they can’t check in." ||
+      rawMessage === "Host approval is required before checking in." ||
+      rawMessage === "Self check-in isn’t enabled for this event."
+    ) {
+      return { code: "conflict", retryable: false };
+    }
+    return { code: "invalid", retryable: false };
+  }
+  return { code: base.code, retryable: base.retryable };
+}
+
 function fail(
   err: unknown,
   nextStep: string,
-  overrides?: { readonly code?: ActionErrorCode; readonly field?: string },
+  overrides?: { readonly code?: ActionErrorCode; readonly field?: string; readonly retryable?: boolean },
 ): ActionOutcome<never> {
   const base = actionErrorOf(err);
   const rawMessage = err instanceof Error && err.message.trim() !== "" ? err.message : undefined;
-  const code =
-    overrides?.code ??
-    (base.code === "unavailable" && rawMessage !== undefined
-      ? rawMessage === "Event not found"
-        ? "not_found"
-        : rawMessage.startsWith("Only ")
-          ? "forbidden"
-          : "invalid"
-      : base.code);
+  const classified = classifyEventsError(err, base, rawMessage);
+  const code = overrides?.code ?? classified.code;
+  const retryable =
+    code === "invalid" || code === "forbidden" || code === "not_found" ? false : (overrides?.retryable ?? classified.retryable);
   const word = typeof err === "object" && err !== null && "word" in err ? (err as { readonly word?: unknown }).word : undefined;
   const messageKey =
     rawMessage !== undefined &&
@@ -509,6 +549,7 @@ function fail(
     {
       ...base,
       code,
+      retryable,
       messageKey,
       ...(overrides?.field !== undefined ? { field: overrides.field } : {}),
       nextStep: base.nextStep ?? nextStep,
@@ -604,7 +645,6 @@ async function resolveMaybePeople(
   list: readonly string[] | undefined,
   snap: EventsSnap,
   ops: EventsCommandOps,
-  keepFreeText: boolean,
   e?: Ev,
 ): Promise<string[] | undefined> {
   if (list === undefined) return undefined;
@@ -613,9 +653,76 @@ async function resolveMaybePeople(
   return list.map((raw) => {
     const trimmed = raw.trim();
     if (trimmed.startsWith("did:")) return trimmed;
-    const resolved = resolvePersonRef(trimmed, snap, handles, e);
-    return resolved ?? (keepFreeText ? trimmed : trimmed);
+    return resolvePersonRef(trimmed, snap, handles, e) ?? trimmed;
   });
+}
+
+async function runGuestBatch(
+  whos: readonly string[],
+  snap: EventsSnap,
+  now: number,
+  ops: EventsCommandOps,
+  e: Ev,
+  runResolved: (resolved: readonly string[]) => Promise<BatchGuestsOutcome>,
+): Promise<BatchGuestsOutcome> {
+  const needsLookup = whos.some((raw) => !raw.trim().startsWith("did:"));
+  const handles = needsLookup ? await ops.handles() : new Map<string, string>();
+  const view = publicEventOf(snap, eventKeyOf(e), now);
+  if (!view?.access.canManageGuests || e.archived === true) {
+    return runResolved(whos);
+  }
+  const seen = new Set<string>();
+  const entries: { readonly raw: string; readonly did?: string; readonly invalid?: boolean }[] = [];
+  const resolved: string[] = [];
+  for (const raw of whos) {
+    const trimmed = raw.trim();
+    if (trimmed === "") {
+      if (seen.has(raw)) continue;
+      seen.add(raw);
+      entries.push({ raw, invalid: true });
+      continue;
+    }
+    const did = resolvePersonRef(trimmed, snap, handles, e);
+    const key = did ?? raw;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    entries.push(did !== undefined ? { raw, did } : { raw });
+    if (did !== undefined) resolved.push(did);
+  }
+  const batchOut = resolved.length > 0 ? await runResolved(resolved) : { items: [] };
+  const byWho = new Map(batchOut.items.map((item) => [item.who, item]));
+  const items: BatchPersonResult[] = [];
+  for (const entry of entries) {
+    if (entry.invalid) {
+      items.push({
+        who: entry.raw,
+        status: "failed",
+        error: {
+          code: "invalid",
+          field: "whos",
+          retryable: false,
+          messageKey: "This ID isn’t valid.",
+          nextStep: "Pass a DID (did:...) or claimed @handle listed by events.guests.",
+        },
+      });
+    } else if (entry.did !== undefined) {
+      const hit = byWho.get(entry.did);
+      if (hit) items.push(hit);
+    } else {
+      items.push({
+        who: entry.raw,
+        status: "failed",
+        error: {
+          code: "not_found",
+          field: "whos",
+          retryable: false,
+          messageKey: "This person isn’t on the list.",
+          nextStep: "Pass a DID (did:...) or claimed @handle listed by events.guests.",
+        },
+      });
+    }
+  }
+  return { items };
 }
 
 function toEvFields(
@@ -1096,10 +1203,10 @@ export function eventsCommands(ops: EventsCommandOps) {
       > {
         try {
           const { snap, codes } = await ops.readState();
-          const hosts = await resolveMaybePeople(args.hosts, snap, ops, true);
-          const crew = await resolveMaybePeople(args.crew, snap, ops, false);
-          const mods = await resolveMaybePeople(args.mods, snap, ops, false);
-          const guests = await resolveMaybePeople(args.guests, snap, ops, false);
+          const hosts = await resolveMaybePeople(args.hosts, snap, ops);
+          const crew = await resolveMaybePeople(args.crew, snap, ops);
+          const mods = await resolveMaybePeople(args.mods, snap, ops);
+          const guests = await resolveMaybePeople(args.guests, snap, ops);
           const season =
             args.season !== undefined && args.season !== ""
               ? (resolveEventTarget(snap, codes, args.season)?.id ?? args.season)
@@ -1181,10 +1288,10 @@ export function eventsCommands(ops: EventsCommandOps) {
           const { snap, codes } = await ops.readState();
           const e = resolveEventTarget(snap, codes, args.event);
           if (!e) return notFoundEvent();
-          const hosts = await resolveMaybePeople(args.hosts, snap, ops, true, e);
-          const crew = await resolveMaybePeople(args.crew, snap, ops, false, e);
-          const mods = await resolveMaybePeople(args.mods, snap, ops, false, e);
-          const guests = await resolveMaybePeople(args.guests, snap, ops, false, e);
+          const hosts = await resolveMaybePeople(args.hosts, snap, ops, e);
+          const crew = await resolveMaybePeople(args.crew, snap, ops, e);
+          const mods = await resolveMaybePeople(args.mods, snap, ops, e);
+          const guests = await resolveMaybePeople(args.guests, snap, ops, e);
           const season =
             args.season !== undefined && args.season !== ""
               ? (resolveEventTarget(snap, codes, args.season)?.id ?? args.season)
@@ -1258,10 +1365,10 @@ export function eventsCommands(ops: EventsCommandOps) {
           const { snap, codes } = await ops.readState();
           const e = resolveEventTarget(snap, codes, args.event);
           if (!e) return notFoundEvent();
-          const hosts = await resolveMaybePeople(args.hosts, snap, ops, true, e);
-          const crew = await resolveMaybePeople(args.crew, snap, ops, false, e);
-          const mods = await resolveMaybePeople(args.mods, snap, ops, false, e);
-          const guests = await resolveMaybePeople(args.guests, snap, ops, false, e);
+          const hosts = await resolveMaybePeople(args.hosts, snap, ops, e);
+          const crew = await resolveMaybePeople(args.crew, snap, ops, e);
+          const mods = await resolveMaybePeople(args.mods, snap, ops, e);
+          const guests = await resolveMaybePeople(args.guests, snap, ops, e);
           const season =
             args.season !== undefined && args.season !== ""
               ? (resolveEventTarget(snap, codes, args.season)?.id ?? args.season)
@@ -1346,7 +1453,7 @@ export function eventsCommands(ops: EventsCommandOps) {
           const { snap, codes } = await ops.readState();
           const e = resolveEventTarget(snap, codes, event);
           if (!e) return notFoundEvent();
-          const resolved = (await resolveMaybePeople(hosts, snap, ops, true, e)) ?? [];
+          const resolved = (await resolveMaybePeople(hosts, snap, ops, e)) ?? [];
           await ops.setHosts(e.id, resolved);
           const after = await ops.readState();
           return { ok: true, data: { id: e.id, hosts: after.snap.world.get(e.id)?.hosts ?? resolved } };
@@ -1459,17 +1566,21 @@ export function eventsCommands(ops: EventsCommandOps) {
       ret: batchResultSchema,
       async run(args): Promise<ActionOutcome<BatchGuestsOutcome>> {
         try {
-          const { snap, codes } = await ops.readState();
+          const { snap, now, codes } = await ops.readState();
           const e = resolveEventTarget(snap, codes, args.event);
           if (!e) return notFoundEvent();
-          const resolvedWhos = (await resolveMaybePeople(args.whos, snap, ops, false, e)) ?? [];
-          const out = await ops.decide({
-            eventId: e.id,
-            whos: resolvedWhos,
-            decision: args.decision,
-            ...(args.reason !== undefined ? { reason: args.reason } : {}),
-            ...(args.uncheck !== undefined ? { uncheck: args.uncheck } : {}),
-          });
+          const callDecide = (whos: readonly string[]) =>
+            ops.decide({
+              eventId: e.id,
+              whos,
+              decision: args.decision,
+              ...(args.reason !== undefined ? { reason: args.reason } : {}),
+              ...(args.uncheck !== undefined ? { uncheck: args.uncheck } : {}),
+            });
+          if (args.decision === "approve" && (args.reason !== undefined || args.uncheck !== undefined)) {
+            return { ok: true, data: await callDecide(args.whos) };
+          }
+          const out = await runGuestBatch(args.whos, snap, now, ops, e, callDecide);
           return { ok: true, data: out };
         } catch (err) {
           return fail(err, "Verify host permissions and guest list via events.guests, then retry.");
@@ -1554,11 +1665,10 @@ export function eventsCommands(ops: EventsCommandOps) {
       ret: batchResultSchema,
       async run({ event, whos }): Promise<ActionOutcome<BatchGuestsOutcome>> {
         try {
-          const { snap, codes } = await ops.readState();
+          const { snap, now, codes } = await ops.readState();
           const e = resolveEventTarget(snap, codes, event);
           if (!e) return notFoundEvent();
-          const resolved = (await resolveMaybePeople(whos, snap, ops, false, e)) ?? [];
-          const out = await ops.checkinMany(e.id, resolved);
+          const out = await runGuestBatch(whos, snap, now, ops, e, (resolved) => ops.checkinMany(e.id, resolved));
           return { ok: true, data: out };
         } catch (err) {
           return fail(err, "Verify host permissions and guest list via events.guests, then retry.");
@@ -1579,11 +1689,24 @@ export function eventsCommands(ops: EventsCommandOps) {
       }),
       async run({ event, who }): Promise<ActionOutcome<{ readonly id: string; readonly who: string; readonly unchecked: boolean }>> {
         try {
-          const { snap, codes } = await ops.readState();
+          const { snap, now, codes } = await ops.readState();
           const e = resolveEventTarget(snap, codes, event);
           if (!e) return notFoundEvent();
           const handles = who.trim().startsWith("did:") ? new Map<string, string>() : await ops.handles();
-          const did = resolvePersonRef(who, snap, handles, e) ?? who;
+          const did = resolvePersonRef(who, snap, handles, e);
+          const view = publicEventOf(snap, eventKeyOf(e), now);
+          if (!did || (view?.access.canManageGuests && !e.people.has(did))) {
+            return {
+              ok: false,
+              error: {
+                code: "not_found",
+                field: "who",
+                retryable: false,
+                messageKey: "This person isn’t on the list.",
+                nextStep: "Pass a DID (did:...) or claimed @handle listed by events.guests.",
+              },
+            };
+          }
           await ops.uncheck(e.id, did);
           return { ok: true, data: { id: e.id, who: did, unchecked: true } };
         } catch (err) {
@@ -1601,11 +1724,10 @@ export function eventsCommands(ops: EventsCommandOps) {
       ret: batchResultSchema,
       async run({ event, whos }): Promise<ActionOutcome<BatchGuestsOutcome>> {
         try {
-          const { snap, codes } = await ops.readState();
+          const { snap, now, codes } = await ops.readState();
           const e = resolveEventTarget(snap, codes, event);
           if (!e) return notFoundEvent();
-          const resolved = (await resolveMaybePeople(whos, snap, ops, false, e)) ?? [];
-          const out = await ops.uncheckMany(e.id, resolved);
+          const out = await runGuestBatch(whos, snap, now, ops, e, (resolved) => ops.uncheckMany(e.id, resolved));
           return { ok: true, data: out };
         } catch (err) {
           return fail(err, "Verify host permissions and guest list via events.guests, then retry.");
