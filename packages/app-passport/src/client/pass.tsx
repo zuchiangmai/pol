@@ -193,7 +193,11 @@ export function PassportQuick({ useBooklet, useCode, copyDid, login, signup, clo
                 </span>
                 <b className="pp-q-name">{holderLabel}</b>
                 {handle !== "" ? <span className="pp-q-handle">@{handle}</span> : null}
-                <span className="pp-q-standing">{STANDING[standing](t)}</span>
+                {did !== undefined ? (
+                  <span className="pp-q-standing">{STANDING[standing](t)}</span>
+                ) : (
+                  <span className="pp-q-handle">did:zu</span>
+                )}
                 {cityName !== "" ? <span className="pp-q-city">{cityName}</span> : null}
               </div>
             </div>

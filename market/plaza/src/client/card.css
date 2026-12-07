@@ -205,9 +205,8 @@
   position: relative;
   flex: 1 1 56px;
   min-height: 52px;
-  max-height: 116px;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--ui-soft);
 }
 .pz-w-dusk {

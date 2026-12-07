@@ -129,9 +129,23 @@ export function DeskFrame({
   const me = useMe((value) => value.did);
   const avatar = useAvatar(me ?? "", (a) => a);
   const canLogin = useCanLogin((up) => up);
+  const apps = useApps((list) => list);
   const editing = useStore((state) => state.editing) && me !== undefined;
   const phoneEditing = editing && !wide;
   const [quickOpen, setQuickOpen] = useState(false);
+  useEffect(() => {
+    if (me !== undefined || !activateApp) return;
+    const timer = setTimeout(() => {
+      for (const app of apps) {
+        const fills = (app as { readonly fills?: readonly string[] }).fills;
+        const roles = (app as { readonly for?: readonly string[] }).for ?? [];
+        if (app.enabled && widgetsFrom(app) && roles.length === 0 && (fills === undefined || fills.includes("desk"))) {
+          activateApp(app.id);
+        }
+      }
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [me, apps, activateApp]);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape and a press on a page's bare ground end editing as 完成 does, which stays the control
     <div
