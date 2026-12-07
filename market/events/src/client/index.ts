@@ -3,7 +3,20 @@ import { bindCommands, namesCell, sentence } from "@pol/ui/helpers";
 import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
 import type { Ev, EventsFormsSnap, EventsModel, EvFields, Picture } from "../model.ts";
-import { EventsCard, type EventsCardFace, EventsFeatured, EventsSeasons, nextOptions } from "./card.tsx";
+import {
+  EventsCard,
+  type EventsCardFace,
+  EventsFeatured,
+  EventsFeaturedQuick,
+  EventsNextQuick,
+  EventsSeasons,
+  EventsSeasonsQuick,
+  EventsTimeline,
+  EventsTimelineQuick,
+  EventsWeek,
+  EventsWeekQuick,
+  nextOptions,
+} from "./card.tsx";
 import { CardEventFootprint, type CardFootprintFace } from "./card-footprint.tsx";
 import { type Dump, type EventsActions, type EventsDevice, type EventsFace, eventsUiStore, type NameOf } from "./kit.ts";
 import { EventsPage } from "./page.tsx";
@@ -344,19 +357,23 @@ export function apply(ctx: Context): void {
       CardEventFootprint,
     ),
   );
-  const cardFace: EventsCardFace = { hooks: { events: model.sources.events, clock } };
+  const cardFace: EventsCardFace = {
+    hooks: { events: model.sources.events, clock },
+    join: actions.join,
+    leave: actions.leave,
+  };
   const featured: DeskWidget = {
     shape: "large",
     shapes: ["medium"],
     page: "events",
-    what: () => sentence("events", "The event under way or the next one, with its poster"),
+    what: () => sentence("events", "Live venues and the next session under way"),
   };
   ctx.slots.inject("desk.widget", () =>
     ctx.slots.register(
       {
         name: "desk.widget",
         id: "events/featured",
-        label: () => sentence("events", "Next for You"),
+        label: () => sentence("events", "City Now"),
         order: 0,
         locale: "events",
         inject: () => ({ ...cardFace, widget: featured }),
@@ -364,12 +381,54 @@ export function apply(ctx: Context): void {
       EventsFeatured,
     ),
   );
+  ctx.slots.inject("desk.quick", () =>
+    ctx.slots.register(
+      {
+        name: "desk.quick",
+        id: "events/featured",
+        order: 0,
+        locale: "events",
+        inject: () => cardFace,
+      },
+      EventsFeaturedQuick,
+    ),
+  );
+  const week: DeskWidget = {
+    shape: "medium",
+    shapes: ["large"],
+    page: "events",
+    what: () => sentence("events", "Seven-day rhythm of one-off talks and recurring series"),
+  };
+  ctx.slots.inject("desk.widget", () =>
+    ctx.slots.register(
+      {
+        name: "desk.widget",
+        id: "events/week",
+        label: () => sentence("events", "This Week"),
+        order: 10,
+        locale: "events",
+        inject: () => ({ ...cardFace, widget: week }),
+      },
+      EventsWeek,
+    ),
+  );
+  ctx.slots.inject("desk.quick", () =>
+    ctx.slots.register(
+      {
+        name: "desk.quick",
+        id: "events/week",
+        order: 10,
+        locale: "events",
+        inject: () => cardFace,
+      },
+      EventsWeekQuick,
+    ),
+  );
   const words = cell(0);
   ctx.on("locale/change", (revision) => words.set(revision));
   const next: DeskWidget = {
     shape: "large",
     shapes: ["medium"],
-    page: "events",
     what: () => sentence("events", "What is on next across the city"),
     choose: {
       question: () => sentence("events", "Which events?"),
@@ -382,17 +441,59 @@ export function apply(ctx: Context): void {
         name: "desk.widget",
         id: "events/next",
         label: () => sentence("events", "Up Next"),
-        order: 1,
+        order: 20,
         locale: "events",
         inject: () => ({ ...cardFace, widget: next }),
       },
       EventsCard,
     ),
   );
-  const seasons: DeskWidget = {
-    shape: "row",
-    shapes: ["wide"],
+  ctx.slots.inject("desk.quick", () =>
+    ctx.slots.register(
+      {
+        name: "desk.quick",
+        id: "events/next",
+        order: 20,
+        locale: "events",
+        inject: () => cardFace,
+      },
+      EventsNextQuick,
+    ),
+  );
+  const timeline: DeskWidget = {
+    shape: "wide",
+    shapes: ["large", "medium"],
     page: "events",
+    what: () => sentence("events", "Today’s concurrency curve and venue timeline"),
+  };
+  ctx.slots.inject("desk.widget", () =>
+    ctx.slots.register(
+      {
+        name: "desk.widget",
+        id: "events/timeline",
+        label: () => sentence("events", "Today’s Pulse"),
+        order: 30,
+        locale: "events",
+        inject: () => ({ ...cardFace, widget: timeline }),
+      },
+      EventsTimeline,
+    ),
+  );
+  ctx.slots.inject("desk.quick", () =>
+    ctx.slots.register(
+      {
+        name: "desk.quick",
+        id: "events/timeline",
+        order: 30,
+        locale: "events",
+        inject: () => cardFace,
+      },
+      EventsTimelineQuick,
+    ),
+  );
+  const seasons: DeskWidget = {
+    shape: "medium",
+    shapes: ["wide", "row"],
     what: () => sentence("events", "The city's Seasons on now or coming, with their events"),
   };
   ctx.slots.inject("desk.widget", () =>
@@ -406,6 +507,18 @@ export function apply(ctx: Context): void {
         inject: () => ({ ...cardFace, widget: seasons }),
       },
       EventsSeasons,
+    ),
+  );
+  ctx.slots.inject("desk.quick", () =>
+    ctx.slots.register(
+      {
+        name: "desk.quick",
+        id: "events/seasons",
+        order: 40,
+        locale: "events",
+        inject: () => cardFace,
+      },
+      EventsSeasonsQuick,
     ),
   );
 }

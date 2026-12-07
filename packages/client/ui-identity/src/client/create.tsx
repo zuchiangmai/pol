@@ -105,12 +105,11 @@ function Form({
   const reservedCard = useReservedCard((r) => r);
   const [name, setName] = useState("");
   const [nickname, setNickname] = useState(reservedCard);
-  const prefilled = useRef(reservedCard !== "");
-  useEffect(() => {
-    if (prefilled.current || reservedCard === "") return;
-    prefilled.current = true;
-    setNickname((was) => (was === "" ? reservedCard : was));
-  }, [reservedCard]);
+  const [prefilled, setPrefilled] = useState(reservedCard !== "");
+  if (!prefilled && reservedCard !== "") {
+    setPrefilled(true);
+    if (nickname === "") setNickname(reservedCard);
+  }
   const [said, setSaid] = useState<Said>({ kind: "hint" });
   const [ok, setOk] = useState(false);
   const [made, setMade] = useState(held);

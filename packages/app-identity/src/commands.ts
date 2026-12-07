@@ -1,4 +1,4 @@
-import { type ActionErrorCode, type ActionOutcome, actionErrorOf, defineCommands, s } from "@pol/app-kit";
+import { type ActionErrorCode, type ActionOutcome, actionErrorOf, defineCommands, refused, s } from "@pol/app-kit";
 import type {
   ClaimHandleInput,
   CreateIdentityInput,
@@ -46,29 +46,7 @@ const accountSchema = s.object({
   used: s.optional(s.doc(s.int(), "Timestamp in milliseconds when last used")),
 });
 
-export interface WhoamiOutput {
-  readonly did: string;
-  readonly unlocked: boolean;
-  readonly name?: string;
-  readonly handle?: string;
-  readonly nickname?: string;
-  readonly homeCity?: string;
-  readonly city?: string;
-  readonly recovery: WhoamiView["recovery"];
-}
-
-export interface AccountOutput {
-  readonly did: string;
-  readonly active: boolean;
-  readonly name?: string;
-  readonly handle?: string;
-  readonly homeCity?: string;
-  readonly hasRecoveryKey: boolean;
-  readonly recoverySaved: boolean;
-  readonly used?: number;
-}
-
-function serializeWhoami(view: WhoamiView): WhoamiOutput {
+function serializeWhoami(view: WhoamiView) {
   return {
     did: view.did,
     unlocked: view.unlocked,
@@ -81,7 +59,7 @@ function serializeWhoami(view: WhoamiView): WhoamiOutput {
   };
 }
 
-function serializeAccount(item: IdentityAccount): AccountOutput {
+function serializeAccount(item: IdentityAccount) {
   return {
     did: item.did,
     active: item.active,
@@ -94,24 +72,10 @@ function serializeAccount(item: IdentityAccount): AccountOutput {
   };
 }
 
-function fail(
-  err: unknown,
-  nextStep: string,
-  overrides?: { readonly code?: ActionErrorCode; readonly field?: string },
-): ActionOutcome<never> {
-  const base = actionErrorOf(err);
-  return {
-    ok: false,
-    error: {
-      ...base,
-      ...(overrides?.code !== undefined ? { code: overrides.code } : {}),
-      ...(overrides?.field !== undefined ? { field: overrides.field } : {}),
-      nextStep: base.nextStep ?? nextStep,
-    },
-  };
-}
+export type WhoamiOutput = ReturnType<typeof serializeWhoami>;
+export type AccountOutput = ReturnType<typeof serializeAccount>;
 
-interface IdentityCommandArgs {
+interface Args {
   readonly whoami: Readonly<Record<string, never>>;
   readonly accounts: Readonly<Record<string, never>>;
   readonly create: {
@@ -142,7 +106,7 @@ interface IdentityCommandArgs {
   };
 }
 
-interface IdentityCommandRet {
+interface Ret {
   readonly whoami: { readonly active?: WhoamiOutput };
   readonly accounts: { readonly accounts: readonly AccountOutput[] };
   readonly create: { readonly did: string; readonly name?: string; readonly nickname?: string; readonly recoveryKey: string };
@@ -157,20 +121,34 @@ interface IdentityCommandRet {
   readonly setProfile: { readonly active: WhoamiOutput };
 }
 
+function fail(
+  err: unknown,
+  nextStep: string,
+  overrides?: { readonly code?: ActionErrorCode; readonly field?: string },
+): ActionOutcome<never> {
+  const base = actionErrorOf(err);
+  return {
+    ok: false,
+    error: {
+      ...base,
+      ...(overrides?.code !== undefined ? { code: overrides.code } : {}),
+      ...(overrides?.field !== undefined ? { field: overrides.field } : {}),
+      nextStep: base.nextStep ?? nextStep,
+    },
+  };
+}
+
 export function identityCommands(ops: IdentityCommandOps) {
-  return defineCommands<IdentityCommandArgs, IdentityCommandRet>({
+  return defineCommands<Args, Ret>({
     whoami: {
       doc: "Return the active identity on this device, if any.",
       effect: "read",
       args: s.object({}),
       ret: s.object({ active: s.optional(whoamiSchema) }),
-      async run(): Promise<ActionOutcome<{ readonly active?: WhoamiOutput }>> {
-        try {
-          const active = await ops.whoami();
-          return { ok: true, data: active ? { active: serializeWhoami(active) } : {} };
-        } catch (err) {
-          return fail(err, "Check device storage availability and try identity.whoami again.");
-        }
+      nextStep: "Check device storage availability and try identity.whoami again.",
+      async run() {
+        const active = await ops.whoami();
+        return { ok: true as const, data: { ...(active ? { active: serializeWhoami(active) } : {}) } };
       },
     },
     accounts: {
@@ -178,13 +156,10 @@ export function identityCommands(ops: IdentityCommandOps) {
       effect: "read",
       args: s.object({}),
       ret: s.object({ accounts: s.array(accountSchema) }),
-      async run(): Promise<ActionOutcome<{ readonly accounts: readonly AccountOutput[] }>> {
-        try {
-          const list = await ops.accounts();
-          return { ok: true, data: { accounts: list.map(serializeAccount) } };
-        } catch (err) {
-          return fail(err, "Check device keyring storage and try identity.accounts again.");
-        }
+      nextStep: "Check device keyring storage and try identity.accounts again.",
+      async run() {
+        const list = await ops.accounts();
+        return { ok: true as const, data: { accounts: list.map(serializeAccount) } };
       },
     },
     create: {
@@ -210,28 +185,18 @@ export function identityCommands(ops: IdentityCommandOps) {
         invalid: "The requested short name does not match 2-32 lowercase letters, numbers, or hyphens.",
         offline: "Could not reach the PLC directory to submit the genesis operation.",
       },
-      async run(args): Promise<
-        ActionOutcome<{
-          readonly did: string;
-          readonly name?: string;
-          readonly nickname?: string;
-          readonly recoveryKey: string;
-        }>
-      > {
-        try {
-          const created = await ops.create(args);
-          return {
-            ok: true,
-            data: {
-              did: created.did,
-              ...(created.name !== null ? { name: created.name } : {}),
-              ...(created.nickname !== null ? { nickname: created.nickname } : {}),
-              recoveryKey: created.recoveryKey,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Verify the name format and directory connectivity, then retry identity.create.");
-        }
+      nextStep: "Verify the name format and directory connectivity, then retry identity.create.",
+      async run(args) {
+        const created = await ops.create(args);
+        return {
+          ok: true as const,
+          data: {
+            did: created.did,
+            ...(created.name !== null ? { name: created.name } : {}),
+            ...(created.nickname !== null ? { nickname: created.nickname } : {}),
+            recoveryKey: created.recoveryKey,
+          },
+        };
       },
     },
     unlock: {
@@ -244,7 +209,7 @@ export function identityCommands(ops: IdentityCommandOps) {
       errs: {
         not_found: "The specified DID is not in this device's keyring.",
       },
-      async run({ did }): Promise<ActionOutcome<{ readonly active?: WhoamiOutput }>> {
+      async run({ did }) {
         try {
           const active = await ops.unlock(did);
           return { ok: true, data: active ? { active: serializeWhoami(active) } : {} };
@@ -266,13 +231,10 @@ export function identityCommands(ops: IdentityCommandOps) {
       effect: "write",
       args: s.object({}),
       ret: s.object({ signedOut: s.boolean() }),
-      async run(): Promise<ActionOutcome<{ readonly signedOut: boolean }>> {
-        try {
-          await ops.signOut();
-          return { ok: true, data: { signedOut: true } };
-        } catch (err) {
-          return fail(err, "Retry identity.signOut after checking device keyring access.");
-        }
+      nextStep: "Retry identity.signOut after checking device keyring access.",
+      async run() {
+        await ops.signOut();
+        return { ok: true as const, data: { signedOut: true } };
       },
     },
     removeAccount: {
@@ -287,10 +249,10 @@ export function identityCommands(ops: IdentityCommandOps) {
       errs: {
         conflict: "Recovery key is unsaved; back it up or pass force: true.",
       },
-      async run({ did, force }): Promise<ActionOutcome<{ readonly removed: boolean; readonly did?: string }>> {
+      async run({ did, force }) {
         try {
           await ops.removeAccount(did, { force });
-          return { ok: true, data: { removed: true, ...(did !== undefined ? { did } : {}) } };
+          return { ok: true as const, data: { removed: true, ...(did !== undefined ? { did } : {}) } };
         } catch (err) {
           return fail(err, "Save the recovery key first or pass force: true if you intentionally want to discard it.", {
             code: "conflict",
@@ -311,7 +273,7 @@ export function identityCommands(ops: IdentityCommandOps) {
         unavailable: "Login code expired before another device delivered the key.",
         offline: "Could not reach the relay host.",
       },
-      async run(args, env): Promise<ActionOutcome<{ readonly active: WhoamiOutput }>> {
+      async run(args, env) {
         try {
           const active = await ops.login.receive({
             ...(args.host !== undefined ? { host: args.host } : {}),
@@ -319,7 +281,7 @@ export function identityCommands(ops: IdentityCommandOps) {
             ...(args.intervalMs !== undefined ? { intervalMs: args.intervalMs } : {}),
             ...(env?.signal !== undefined ? { signal: env.signal } : {}),
           });
-          return { ok: true, data: { active: serializeWhoami(active) } };
+          return { ok: true as const, data: { active: serializeWhoami(active) } };
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           const isTimeout = msg.toLowerCase().includes("expired");
@@ -351,10 +313,9 @@ export function identityCommands(ops: IdentityCommandOps) {
         invalid: "The provided string is not a valid login code.",
         forbidden: "No identity is available on this device.",
       },
-      async run({ code, did }): Promise<ActionOutcome<GiveLoginPreview>> {
+      async run({ code, did }) {
         try {
-          const preview = await ops.login.previewGive(code, { did });
-          return { ok: true, data: preview };
+          return { ok: true, data: await ops.login.previewGive(code, { did }) };
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           const isBadCode = msg.includes("not a login code");
@@ -387,10 +348,9 @@ export function identityCommands(ops: IdentityCommandOps) {
         conflict: "This login code was already used.",
         offline: "Could not reach the relay host.",
       },
-      async run({ code, did }): Promise<ActionOutcome<GiveLoginResult>> {
+      async run({ code, did }) {
         try {
-          const result = await ops.login.give(code, { did });
-          return { ok: true, data: result };
+          return { ok: true, data: await ops.login.give(code, { did }) };
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           const isBadCode = msg.includes("not a login code");
@@ -421,10 +381,10 @@ export function identityCommands(ops: IdentityCommandOps) {
         invalid: "The recovery key text is malformed or does not match this account.",
         not_found: "No identity matches the given handle or DID.",
       },
-      async run({ account, recoveryKey, directory, dev }): Promise<ActionOutcome<{ readonly active: WhoamiOutput }>> {
+      async run({ account, recoveryKey, directory, dev }) {
         try {
           const active = await ops.login.recover(account, recoveryKey, { directory, dev });
-          return { ok: true, data: { active: serializeWhoami(active) } };
+          return { ok: true as const, data: { active: serializeWhoami(active) } };
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           const isBadKey = msg.includes("not a recovery key");
@@ -451,13 +411,9 @@ export function identityCommands(ops: IdentityCommandOps) {
         forbidden: "No identity is unlocked on this device.",
         invalid: "The requested handle format is invalid.",
       },
-      async run(args): Promise<ActionOutcome<{ readonly result: ClaimHandleResult }>> {
-        try {
-          const result = await ops.claimHandle(args);
-          return { ok: true, data: { result } };
-        } catch (err) {
-          return fail(err, "Check that an identity is unlocked and the handle is valid, then retry identity.claimHandle.");
-        }
+      nextStep: "Check that an identity is unlocked and the handle is valid, then retry identity.claimHandle.",
+      async run(args) {
+        return { ok: true as const, data: { result: await ops.claimHandle(args) } };
       },
     },
     setProfile: {
@@ -476,34 +432,27 @@ export function identityCommands(ops: IdentityCommandOps) {
         forbidden: "No identity is unlocked on this device.",
         invalid: "avatarBytes requires a non-empty avatarMime.",
       },
-      async run(args): Promise<ActionOutcome<{ readonly active: WhoamiOutput }>> {
+      nextStep: "Ensure an identity is unlocked and retry identity.setProfile.",
+      async run(args) {
         if (args.avatarBytes !== undefined && (!args.avatarMime || args.avatarMime.trim() === "")) {
-          return {
-            ok: false,
-            error: {
-              code: "invalid",
-              field: "avatarMime",
-              retryable: false,
-              messageKey: "Avatar MIME type is required when avatarBytes is provided.",
-              nextStep: "Pass avatarMime (such as 'image/png' or 'image/jpeg') alongside avatarBytes.",
-            },
-          };
+          return refused(
+            "invalid",
+            "Avatar MIME type is required when avatarBytes is provided.",
+            "avatarMime",
+            "Pass avatarMime (such as 'image/png' or 'image/jpeg') alongside avatarBytes.",
+          );
         }
-        try {
-          const active = await ops.setProfile({
-            ...(args.nickname !== undefined ? { nickname: args.nickname } : {}),
-            ...(args.handle !== undefined ? { handle: args.handle } : {}),
-            ...(args.city !== undefined ? { city: args.city } : {}),
-            ...(args.clearAvatar === true
-              ? { avatar: null }
-              : args.avatarBytes !== undefined && args.avatarMime !== undefined
-                ? { avatar: { bytes: args.avatarBytes, mime: args.avatarMime } }
-                : {}),
-          });
-          return { ok: true, data: { active: serializeWhoami(active) } };
-        } catch (err) {
-          return fail(err, "Ensure an identity is unlocked and retry identity.setProfile.");
-        }
+        const active = await ops.setProfile({
+          ...(args.nickname !== undefined ? { nickname: args.nickname } : {}),
+          ...(args.handle !== undefined ? { handle: args.handle } : {}),
+          ...(args.city !== undefined ? { city: args.city } : {}),
+          ...(args.clearAvatar === true
+            ? { avatar: null }
+            : args.avatarBytes !== undefined && args.avatarMime !== undefined
+              ? { avatar: { bytes: args.avatarBytes, mime: args.avatarMime } }
+              : {}),
+        });
+        return { ok: true as const, data: { active: serializeWhoami(active) } };
       },
     },
   });

@@ -1,4 +1,4 @@
-import { type ActionOutcome, actionErrorOf, defineCommands, s } from "@pol/app-kit";
+import { defineCommands, refused, s } from "@pol/app-kit";
 import type { NoteRow } from "./model.ts";
 
 export interface NotesCommandOps {
@@ -16,28 +16,27 @@ const noteRowSchema = s.object({
   unkept: s.doc(s.boolean(), "True if rejected by the city"),
 });
 
-interface NotesCommandArgs {
+interface Args {
   readonly list: Readonly<Record<string, never>>;
   readonly write: { readonly text: string };
   readonly remove: { readonly key: string };
 }
 
-interface NotesCommandRet {
+interface Ret {
   readonly list: { readonly notes: readonly NoteRow[] };
   readonly write: { readonly written: boolean };
   readonly remove: { readonly removed: boolean; readonly key: string };
 }
 
 export function notesCommands(ops: NotesCommandOps) {
-  return defineCommands<NotesCommandArgs, NotesCommandRet>({
+  return defineCommands<Args, Ret>({
     list: {
       doc: "List personal notes stored on this device.",
       effect: "read",
       args: s.object({}),
       ret: s.object({ notes: s.array(noteRowSchema) }),
-      async run(): Promise<ActionOutcome<{ readonly notes: readonly NoteRow[] }>> {
-        const notes = await ops.list();
-        return { ok: true, data: { notes } };
+      async run() {
+        return { ok: true as const, data: { notes: await ops.list() } };
       },
     },
     write: {
@@ -50,31 +49,13 @@ export function notesCommands(ops: NotesCommandOps) {
       errs: {
         forbidden: "No identity is unlocked on this device.",
       },
-      async run({ text }): Promise<ActionOutcome<{ readonly written: boolean }>> {
+      nextStep: "Verify your identity and try writing the note again.",
+      async run({ text }) {
         if (!ops.signedIn()) {
-          return {
-            ok: false,
-            error: {
-              code: "forbidden",
-              retryable: false,
-              messageKey: "Sign in first.",
-              nextStep: "Unlock or create an identity on this device before writing notes.",
-            },
-          };
+          return refused("forbidden", "Sign in first.", undefined, "Unlock or create an identity on this device before writing notes.");
         }
-        try {
-          const { written } = await ops.write(text);
-          return { ok: true, data: { written } };
-        } catch (err) {
-          const base = actionErrorOf(err);
-          return {
-            ok: false,
-            error: {
-              ...base,
-              nextStep: base.nextStep ?? "Verify your identity and try writing the note again.",
-            },
-          };
-        }
+        const { written } = await ops.write(text);
+        return { ok: true as const, data: { written } };
       },
     },
     remove: {
@@ -88,43 +69,16 @@ export function notesCommands(ops: NotesCommandOps) {
         forbidden: "No identity is unlocked on this device.",
         not_found: "No note with the given key exists on this device.",
       },
-      async run({ key }): Promise<ActionOutcome<{ readonly removed: boolean; readonly key: string }>> {
+      nextStep: "Verify the note key via notes.list and try again.",
+      async run({ key }) {
         if (!ops.signedIn()) {
-          return {
-            ok: false,
-            error: {
-              code: "forbidden",
-              retryable: false,
-              messageKey: "Sign in first.",
-              nextStep: "Unlock or create an identity on this device before removing notes.",
-            },
-          };
+          return refused("forbidden", "Sign in first.", undefined, "Unlock or create an identity on this device before removing notes.");
         }
-        try {
-          const { removed } = await ops.remove(key);
-          if (!removed) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "key",
-                retryable: false,
-                messageKey: "Note not found.",
-                nextStep: "Run notes.list to inspect existing note keys before removing.",
-              },
-            };
-          }
-          return { ok: true, data: { removed: true, key: key.trim() } };
-        } catch (err) {
-          const base = actionErrorOf(err);
-          return {
-            ok: false,
-            error: {
-              ...base,
-              nextStep: base.nextStep ?? "Verify the note key via notes.list and try again.",
-            },
-          };
+        const { removed } = await ops.remove(key);
+        if (!removed) {
+          return refused("not_found", "Note not found.", "key", "Run notes.list to inspect existing note keys before removing.");
         }
+        return { ok: true as const, data: { removed: true, key: key.trim() } };
       },
     },
   });

@@ -1,10 +1,10 @@
-import { type ActionOutcome, sameData, unwrapOutcome } from "@pol/app-kit";
+import { sameData } from "@pol/app-kit";
 import { cell } from "@pol/app-kit/source";
 import { decodedRest } from "@pol/contract/routes";
 import * as languages from "@pol/locale/languages";
 import { kindOf } from "@pol/locale/perm";
 import { appTitle, domain } from "@pol/locale/words";
-import { bindCommands, fmt } from "@pol/ui/helpers";
+import { bindUnwrappedCommands, fmt } from "@pol/ui/helpers";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { ThemeService } from "@pol/ui-theme";
 import type { Context } from "cordis";
@@ -121,11 +121,11 @@ async function copy(text: string): Promise<boolean> {
   }
 }
 
-const drop = (call: Promise<ActionOutcome<unknown>>): Promise<void> => unwrapOutcome(call).then(() => undefined);
+const drop = (call: Promise<unknown>): Promise<void> => call.then(() => undefined);
 
 export function apply(ctx: Context): void {
   const model = ctx["model.hall"];
-  const cmds = bindCommands(model.commands, "pol-hall");
+  const cmds = bindUnwrappedCommands(model.commands, "pol-hall");
 
   const langs = cell(languagesNow());
   ctx.on("locale/change", () => {
@@ -181,18 +181,15 @@ export function apply(ctx: Context): void {
     hooks: { hall: model.sources.hall, languages: langs, kept, themes },
     words,
     named: (r) => (r.app && r.appName ? appTitle(r.appName, r.app) : r.app) || kindOf(r.type),
-    recover: () => unwrapOutcome(cmds.recover()),
+    recover: () => cmds.recover(),
     readSpace: () => drop(cmds.readSpace()),
     quiet: (city, on) => drop(cmds.quiet({ city, on })),
-    forgetCity: async (city) => (await unwrapOutcome(cmds.forgetCity({ city }))).removed,
+    forgetCity: async (city) => (await cmds.forgetCity({ city })).removed,
     leave: (city) => drop(cmds.leave({ city })),
     setSyncCity: (city) => drop(cmds.switch({ city })),
     exportCity: async (city) =>
-      download(
-        cityFile(city),
-        new Blob([(await unwrapOutcome(cmds.exportCity({ city }))).car.slice()], { type: "application/vnd.ipld.car" }),
-      ),
-    removeCity: async (city) => (await unwrapOutcome(cmds.removeCity({ city }))).removed,
+      download(cityFile(city), new Blob([(await cmds.exportCity({ city })).car.slice()], { type: "application/vnd.ipld.car" })),
+    removeCity: async (city) => (await cmds.removeCity({ city })).removed,
     setAppEnabled: (id, on) => drop(cmds.setAppEnabled({ id, on })),
     updateApp: (id) => drop(cmds.updateApp({ id })),
     uninstallApp: (id) => drop(cmds.uninstallApp({ id })),

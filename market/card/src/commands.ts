@@ -1,68 +1,20 @@
 import {
   type ActionErrorCode,
   type ActionOutcome,
-  actionErrorOf,
+  type CommandData,
+  type CommandDefinition,
   defineCommands,
   personSlug,
+  refused,
   resolvePersonSlug,
+  runCommand,
+  type Schema,
   s,
   shortName,
 } from "@pol/app-kit";
-import type {
-  CardRoleBadge,
-  CardSnap,
-  ContactKind,
-  PersonCardProfile,
-  ResolvedContact,
-  SaveCardContactInput,
-  SaveCardInput,
-} from "./model.ts";
+import type { CardSnap, PersonCardProfile, ResolvedContact, SaveCardContactInput, SaveCardInput } from "./model.ts";
 
 const CONTACT_KINDS = ["telegram", "wechat", "x", "email", "whatsapp", "discord", "signal", "github", "website", "other"] as const;
-
-export interface SerializedContact {
-  readonly kind: ContactKind;
-  readonly label: string;
-  readonly mode: "open" | "copy" | "email";
-  readonly value: string;
-  readonly href?: string;
-}
-
-export interface CardItemOutput {
-  readonly did: string;
-  readonly slug: string;
-  readonly name: string;
-  readonly cardName: string;
-  readonly handle: string;
-  readonly bio: string;
-  readonly hasAvatar: boolean;
-  readonly hasGarden: boolean;
-  readonly pending: boolean;
-  readonly role: CardRoleBadge;
-  readonly contacts: readonly SerializedContact[];
-}
-
-export interface CardListOutput {
-  readonly me: string;
-  readonly city?: string;
-  readonly cityName: string;
-  readonly closed: boolean;
-  readonly cards: readonly CardItemOutput[];
-}
-
-export interface SetCardOutput {
-  readonly did: string;
-  readonly name: string;
-  readonly bio: string;
-  readonly contactCount: number;
-  readonly hasAvatar: boolean;
-  readonly pending: boolean;
-}
-
-export interface RemoveCardOutput {
-  readonly removed: boolean;
-  readonly did: string;
-}
 
 export interface CardCommandOps {
   readCards(): Promise<CardSnap>;
@@ -98,34 +50,7 @@ const cardItemSchema = s.object({
   contacts: s.array(serializedContactSchema),
 });
 
-interface CardCommandArgs {
-  readonly list: {
-    readonly role?: CardRoleBadge;
-    readonly search?: string;
-    readonly limit?: number;
-  };
-  readonly get: {
-    readonly person?: string;
-  };
-  readonly set: {
-    readonly name?: string;
-    readonly bio?: string;
-    readonly contacts?: readonly SaveCardContactInput[];
-    readonly avatarBytes?: Uint8Array;
-    readonly avatarMime?: string;
-    readonly clearAvatar?: boolean;
-  };
-  readonly remove: Readonly<Record<string, never>>;
-}
-
-interface CardCommandRet {
-  readonly list: CardListOutput;
-  readonly get: CardItemOutput;
-  readonly set: SetCardOutput;
-  readonly remove: RemoveCardOutput;
-}
-
-function serializeContact(c: ResolvedContact): SerializedContact {
+function serializeContact(c: ResolvedContact) {
   if (c.mode === "open") {
     return { kind: c.kind, label: c.label, mode: c.mode, value: c.display, href: c.href };
   }
@@ -135,7 +60,7 @@ function serializeContact(c: ResolvedContact): SerializedContact {
   return { kind: c.kind, label: c.label, mode: c.mode, value: c.value };
 }
 
-function serializeProfile(profile: PersonCardProfile, peers: readonly string[]): CardItemOutput {
+function serializeProfile(profile: PersonCardProfile, peers: readonly string[]) {
   return {
     did: profile.did,
     slug: personSlug(profile.did, profile.handle || undefined, peers),
@@ -168,32 +93,35 @@ function resolveCardPerson(target: string, snap: CardSnap): PersonCardProfile | 
   return did ? snap.people[did] : undefined;
 }
 
-function fail(
-  err: unknown,
-  nextStep: string,
-  overrides?: { readonly code?: ActionErrorCode; readonly field?: string },
-): ActionOutcome<never> {
-  const base = actionErrorOf(err);
-  return {
-    ok: false,
-    error: {
-      ...base,
-      ...(overrides?.code !== undefined ? { code: overrides.code } : {}),
-      ...(overrides?.field !== undefined ? { field: overrides.field } : {}),
-      nextStep: base.nextStep ?? nextStep,
-    },
-  };
-}
-
 function errorCodeOfMessage(msg: string): ActionErrorCode | undefined {
   if (msg.includes("Sign in first") || msg.includes("archived")) return "forbidden";
   if (msg.includes("Not in a city")) return "not_found";
   return undefined;
 }
 
+async function runMapped<T>(fn: () => Promise<T>, nextStep: string) {
+  const res = await runCommand(fn, nextStep);
+  if (res.ok) return res;
+  const code = errorCodeOfMessage(res.error.messageKey);
+  return code ? { ok: false as const, error: { ...res.error, code } } : res;
+}
+
+function cmd<Args = Readonly<Record<never, never>>, Ret = unknown>(
+  def: Omit<CommandDefinition<Args, Ret>, "run"> & { readonly run: (args: NoInfer<Args>) => Promise<ActionOutcome<Ret>> },
+) {
+  return def;
+}
+
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> | undefined } ? A : Readonly<Record<never, never>>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...args: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
+
 export function cardCommands(ops: CardCommandOps) {
-  return defineCommands<CardCommandArgs, CardCommandRet>({
-    list: {
+  const defs = {
+    list: cmd({
       doc: "List public profile cards in the current city.",
       effect: "read",
       args: s.object({
@@ -208,47 +136,44 @@ export function cardCommands(ops: CardCommandOps) {
         closed: s.boolean(),
         cards: s.array(cardItemSchema),
       }),
-      async run(args): Promise<ActionOutcome<CardListOutput>> {
-        try {
-          const snap = await ops.readCards();
-          const profiles = Object.values(snap.people);
-          const peers = profiles.map((p) => p.did);
-          let items = profiles
-            .map((p) => serializeProfile(p, peers))
-            .sort((a, b) => a.name.localeCompare(b.name) || a.did.localeCompare(b.did));
-          if (args.role !== undefined) {
-            items = items.filter((c) => c.role === args.role);
-          }
-          if (args.search !== undefined && args.search.trim() !== "") {
-            const needle = args.search.trim().toLowerCase().replace(/^@+/, "");
-            items = items.filter(
-              (c) =>
-                c.name.toLowerCase().includes(needle) ||
-                c.handle.toLowerCase().includes(needle) ||
-                c.did.toLowerCase().includes(needle) ||
-                c.bio.toLowerCase().includes(needle) ||
-                c.contacts.some((ct) => ct.value.toLowerCase().includes(needle)),
-            );
-          }
-          if (args.limit !== undefined) {
-            items = items.slice(0, Math.max(0, Math.trunc(args.limit)));
-          }
-          return {
-            ok: true,
-            data: {
-              me: snap.me,
-              ...(snap.city !== null ? { city: snap.city } : {}),
-              cityName: snap.cityName,
-              closed: snap.closed,
-              cards: items,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry card.list.");
+      nextStep: "Check local device storage and retry card.list.",
+      async run(args) {
+        const snap = await ops.readCards();
+        const profiles = Object.values(snap.people);
+        const peers = profiles.map((p) => p.did);
+        let items = profiles
+          .map((p) => serializeProfile(p, peers))
+          .sort((a, b) => a.name.localeCompare(b.name) || a.did.localeCompare(b.did));
+        if (args.role !== undefined) {
+          items = items.filter((c) => c.role === args.role);
         }
+        if (args.search !== undefined && args.search.trim() !== "") {
+          const needle = args.search.trim().toLowerCase().replace(/^@+/, "");
+          items = items.filter(
+            (c) =>
+              c.name.toLowerCase().includes(needle) ||
+              c.handle.toLowerCase().includes(needle) ||
+              c.did.toLowerCase().includes(needle) ||
+              c.bio.toLowerCase().includes(needle) ||
+              c.contacts.some((ct) => ct.value.toLowerCase().includes(needle)),
+          );
+        }
+        if (args.limit !== undefined) {
+          items = items.slice(0, Math.max(0, Math.trunc(args.limit)));
+        }
+        return {
+          ok: true,
+          data: {
+            me: snap.me,
+            ...(snap.city !== null ? { city: snap.city } : {}),
+            cityName: snap.cityName,
+            closed: snap.closed,
+            cards: items,
+          },
+        };
       },
-    },
-    get: {
+    }),
+    get: cmd({
       doc: "Show one person's profile card by @handle, u-code, or DID (defaults to the signed-in user).",
       effect: "read",
       args: s.object({
@@ -259,56 +184,36 @@ export function cardCommands(ops: CardCommandOps) {
         forbidden: "Sign in first or pass --person to view someone else's card.",
         not_found: "No matching profile card was found.",
       },
-      async run({ person }): Promise<ActionOutcome<CardItemOutput>> {
-        try {
-          const snap = await ops.readCards();
-          const peers = Object.keys(snap.people);
-          if (person === undefined || person.trim() === "") {
-            if (snap.me === "") {
-              return {
-                ok: false,
-                error: {
-                  code: "forbidden",
-                  retryable: false,
-                  messageKey: "Sign in first.",
-                  nextStep: "Sign in on this device or pass --person <@handle|did>.",
-                },
-              };
-            }
-            const own = snap.people[snap.me] ?? {
-              did: snap.me,
-              name: "",
-              cardName: "",
-              handle: "",
-              bio: "",
-              links: [],
-              contacts: [],
-              hasGarden: false,
-              pending: false,
-              role: "visitor" as const,
-            };
-            return { ok: true, data: serializeProfile(own, peers) };
+      nextStep: "Check local device storage and retry card.get.",
+      async run({ person }) {
+        const snap = await ops.readCards();
+        const peers = Object.keys(snap.people);
+        if (person === undefined || person.trim() === "") {
+          if (snap.me === "") {
+            return refused("forbidden", "Sign in first.", undefined, "Sign in on this device or pass --person <@handle|did>.");
           }
-          const found = resolveCardPerson(person, snap);
-          if (!found) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "person",
-                retryable: false,
-                messageKey: "Card not found.",
-                nextStep: "Run card.list to see available @handles and DIDs in this city.",
-              },
-            };
-          }
-          return { ok: true, data: serializeProfile(found, peers) };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry card.get.");
+          const own = snap.people[snap.me] ?? {
+            did: snap.me,
+            name: "",
+            cardName: "",
+            handle: "",
+            bio: "",
+            links: [],
+            contacts: [],
+            hasGarden: false,
+            pending: false,
+            role: "visitor" as const,
+          };
+          return { ok: true, data: serializeProfile(own, peers) };
         }
+        const found = resolveCardPerson(person, snap);
+        if (!found) {
+          return refused("not_found", "Card not found.", "person", "Run card.list to see available @handles and DIDs in this city.");
+        }
+        return { ok: true, data: serializeProfile(found, peers) };
       },
-    },
-    set: {
+    }),
+    set: cmd({
       doc: "Create or update the signed-in user's public profile card in the current city.",
       effect: "write",
       args: s.object({
@@ -331,8 +236,8 @@ export function cardCommands(ops: CardCommandOps) {
         forbidden: "Sign in first or city has been archived.",
         not_found: "Not in a city right now.",
       },
-      async run(args): Promise<ActionOutcome<SetCardOutput>> {
-        try {
+      run: (args) =>
+        runMapped(async () => {
           const snap = await ops.readCards();
           const current = snap.me !== "" ? snap.people[snap.me] : undefined;
           const existingContacts: SaveCardContactInput[] = (current?.links ?? []).map((link) => ({
@@ -355,26 +260,16 @@ export function cardCommands(ops: CardCommandOps) {
           const updated = await ops.readCards();
           const profile = updated.people[updated.me];
           return {
-            ok: true,
-            data: {
-              did: updated.me,
-              name: profile?.name ?? "",
-              bio: profile?.bio ?? "",
-              contactCount: profile?.contacts.length ?? 0,
-              hasAvatar: Boolean(profile?.avatar),
-              pending: profile?.pending ?? false,
-            },
+            did: updated.me,
+            name: profile?.name ?? "",
+            bio: profile?.bio ?? "",
+            contactCount: profile?.contacts.length ?? 0,
+            hasAvatar: Boolean(profile?.avatar),
+            pending: profile?.pending ?? false,
           };
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          const code = errorCodeOfMessage(msg);
-          return fail(err, "Ensure you are signed in to an active city and retry card.set.", {
-            ...(code ? { code } : {}),
-          });
-        }
-      },
-    },
-    remove: {
+        }, "Ensure you are signed in to an active city and retry card.set."),
+    }),
+    remove: cmd({
       doc: "Remove the signed-in user's public profile card from the current city.",
       effect: "write",
       args: s.object({}),
@@ -386,20 +281,11 @@ export function cardCommands(ops: CardCommandOps) {
         forbidden: "Sign in first or city has been archived.",
         not_found: "Not in a city right now.",
       },
-      async run(): Promise<ActionOutcome<RemoveCardOutput>> {
-        try {
-          const result = await ops.removeCard();
-          return { ok: true, data: result };
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          const code = errorCodeOfMessage(msg);
-          return fail(err, "Ensure you are signed in to an active city and retry card.remove.", {
-            ...(code ? { code } : {}),
-          });
-        }
-      },
-    },
-  });
+      run: () => runMapped(() => ops.removeCard(), "Ensure you are signed in to an active city and retry card.remove."),
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type CardCommands = ReturnType<typeof cardCommands>;
+export type SetCardOutput = CommandData<CardCommands["set"]>;

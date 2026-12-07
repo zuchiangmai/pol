@@ -33,6 +33,7 @@
     "@pol/ui": "*",
     "@pol/ui-city": "*",
     "@pol/ui-kit": "*",
+    "@pol/ui-widgets": "*",
     "cordis": "*",
     "react": "19.3.0"
   }

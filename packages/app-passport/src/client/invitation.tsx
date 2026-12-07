@@ -203,12 +203,15 @@ export function InvitationView({
   calm: _calm,
 }: InvitationViewProps): ReactNode {
   const [latched, setLatched] = useState<HeldVisaInvite | null>(held);
-  useEffect(() => {
-    if (held) setLatched(held);
-  }, [held]);
+  if (held && latched !== held) setLatched(held);
 
   const target = held ?? latched;
   const [stage, setStage] = useState<Stage>(() => (wantsPassportStage(search) ? "passport" : "invite"));
+  const [prevSearch, setPrevSearch] = useState(search);
+  if (prevSearch !== search) {
+    setPrevSearch(search);
+    if (wantsPassportStage(search)) setStage("passport");
+  }
   const [flying, setFlying] = useState(false);
   const [portalState, setPortalState] = useState<"idle" | "expand" | "fade">("idle");
   const [portalOrigin, setPortalOrigin] = useState<{ readonly x: number; readonly y: number }>({ x: 50, y: 34 });
@@ -243,10 +246,6 @@ export function InvitationView({
   useEffect(() => {
     if (!target) go("/passport", { replace: true });
   }, [target, go]);
-
-  useEffect(() => {
-    if (wantsPassportStage(search)) setStage("passport");
-  }, [search]);
 
   const handle = target?.handle ?? "";
   useEffect(() => {

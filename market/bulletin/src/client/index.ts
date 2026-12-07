@@ -3,7 +3,7 @@ import { bindCommands, sentence } from "@pol/ui/helpers";
 import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
 import type { BulletinModel } from "../model.ts";
-import { BulletinCard, type BulletinCardFace } from "./card.tsx";
+import { BulletinCard, type BulletinCardFace, BulletinQuick } from "./card.tsx";
 import { type BulletinFace, BulletinPage } from "./page.tsx";
 import { bulletinStore } from "./store.ts";
 
@@ -33,7 +33,7 @@ export function apply(ctx: Context): void {
   const cardFace: BulletinCardFace = { hooks: { board: model.sources.board, now: minute(ctx) } };
   const widget: DeskWidget = {
     shape: "medium",
-    shapes: ["large"],
+    shapes: ["small"],
     page: "city",
     what: () => sentence("bulletin", "The newest notice and how many more"),
   };
@@ -43,11 +43,22 @@ export function apply(ctx: Context): void {
         name: "desk.widget",
         id: "bulletin/latest",
         label: () => sentence("bulletin", "Latest Notice"),
-        order: 0,
+        order: 10,
         locale: "bulletin",
         inject: () => ({ ...cardFace, widget }),
       },
       BulletinCard,
+    ),
+  );
+  ctx.slots.inject("desk.quick", () =>
+    ctx.slots.register(
+      {
+        name: "desk.quick",
+        id: "bulletin/latest",
+        locale: "bulletin",
+        inject: () => cardFace,
+      },
+      BulletinQuick,
     ),
   );
 }

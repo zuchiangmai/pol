@@ -1,13 +1,17 @@
 import {
   type ActionErrorCode,
   type ActionOutcome,
-  actionErrorOf,
   assignable,
+  type CommandData,
+  type CommandDefinition,
   defineCommands,
   personSlug,
   recordCodeMap,
+  refused,
   resolvePersonSlug,
   resolveRecordSlug,
+  runCommand,
+  type Schema,
   SITE_NAME,
   s,
   seatDid,
@@ -21,63 +25,7 @@ const DAY_MS = 86_400_000;
 
 export type WhoListKind = "all" | "residents" | "guests" | "seats" | "old";
 
-export interface WhoResidentItem {
-  readonly did: string;
-  readonly slug: string;
-  readonly name: string;
-  readonly handle: string;
-  readonly roles: readonly WhoRole[];
-  readonly since?: number;
-}
-
-export interface WhoGuestItem {
-  readonly did: string;
-  readonly slug: string;
-  readonly name: string;
-  readonly handle: string;
-  readonly garden: boolean;
-  readonly services: readonly string[];
-  readonly full: readonly string[];
-  readonly monthMicros: number;
-  readonly at?: number;
-}
-
-export interface WhoSeatClaimItem {
-  readonly by: string;
-  readonly at: number;
-  readonly assigned?: string;
-}
-
-export interface WhoSeatItem {
-  readonly cid: string;
-  readonly code: string;
-  readonly name: string;
-  readonly by: string;
-  readonly at: number;
-  readonly until: number;
-  readonly state: "open" | "claimed" | "expired";
-  readonly claim?: WhoSeatClaimItem;
-  readonly pending: boolean;
-}
-
-export interface WhoOldItem {
-  readonly did: string;
-  readonly slug: string;
-  readonly name: string;
-  readonly handle: string;
-}
-
-export interface WhoListOutput {
-  readonly can: boolean;
-  readonly closed: number;
-  readonly me: string;
-  readonly residents: readonly WhoResidentItem[];
-  readonly guests: readonly WhoGuestItem[];
-  readonly seats: readonly WhoSeatItem[];
-  readonly old: readonly WhoOldItem[];
-}
-
-export interface WhoSearchMatch {
+interface WhoSearchMatch {
   readonly kind: "resident" | "guest" | "seat" | "old";
   readonly id: string;
   readonly did: string;
@@ -88,59 +36,6 @@ export interface WhoSearchMatch {
   readonly seatState?: "open" | "claimed" | "expired";
   readonly seatCid?: string;
   readonly seatCode?: string;
-}
-
-export interface WhoSearchOutput {
-  readonly query: string;
-  readonly count: number;
-  readonly matches: readonly WhoSearchMatch[];
-}
-
-export interface WhoShowOutput {
-  readonly kind: "resident" | "guest" | "seat" | "old";
-  readonly id: string;
-  readonly did: string;
-  readonly slug: string;
-  readonly name: string;
-  readonly handle: string;
-  readonly resident?: WhoResidentItem;
-  readonly guest?: WhoGuestItem;
-  readonly seat?: WhoSeatItem;
-  readonly old?: WhoOldItem;
-  readonly space?: WhoSpace;
-}
-
-export interface IssueSeatOutput {
-  readonly cid: string;
-  readonly code: string;
-  readonly shortCode: string;
-  readonly name: string;
-  readonly until: number;
-}
-
-export interface SeatLinkOutput {
-  readonly cid: string;
-  readonly name: string;
-  readonly code: string;
-  readonly created: boolean;
-}
-
-export interface AssignSeatOutput {
-  readonly cid: string;
-  readonly name: string;
-  readonly did: string;
-}
-
-export interface WithdrawSeatOutput {
-  readonly withdrawn: boolean;
-  readonly cid: string;
-  readonly name: string;
-}
-
-export interface RevokeGardenOutput {
-  readonly revoked: boolean;
-  readonly did: string;
-  readonly reason?: string;
 }
 
 export interface WhoCommandOps {
@@ -220,66 +115,19 @@ const matchSchema = s.object({
   seatCode: s.optional(s.string()),
 });
 
-interface WhoCommandArgs {
-  readonly list: {
-    readonly kind?: WhoListKind;
-    readonly limit?: number;
-  };
-  readonly search: {
-    readonly query: string;
-    readonly kind?: WhoListKind;
-    readonly limit?: number;
-  };
-  readonly show: {
-    readonly target: string;
-  };
-  readonly issue: {
-    readonly name: string;
-    readonly until?: number;
-    readonly days?: number;
-  };
-  readonly link: {
-    readonly seat: string;
-  };
-  readonly assign: {
-    readonly seat: string;
-    readonly person: string;
-  };
-  readonly withdraw: {
-    readonly seat: string;
-  };
-  readonly revokeGarden: {
-    readonly person: string;
-    readonly reason?: string;
-  };
+function errorCodeOfMessage(msg: string): ActionErrorCode | undefined {
+  if (msg.includes("Only coordinators")) return "forbidden";
+  if (msg.includes("already reserved")) return "conflict";
+  if (msg.includes("no longer open")) return "not_found";
+  if (msg.includes("Residents cannot be revoked")) return "invalid";
+  return undefined;
 }
 
-interface WhoCommandRet {
-  readonly list: WhoListOutput;
-  readonly search: WhoSearchOutput;
-  readonly show: WhoShowOutput;
-  readonly issue: IssueSeatOutput;
-  readonly link: SeatLinkOutput;
-  readonly assign: AssignSeatOutput;
-  readonly withdraw: WithdrawSeatOutput;
-  readonly revokeGarden: RevokeGardenOutput;
-}
-
-function fail(
-  err: unknown,
-  nextStep: string,
-  overrides?: { readonly code?: ActionErrorCode; readonly field?: string },
-): ActionOutcome<never> {
-  const base = actionErrorOf(err);
-  return {
-    ok: false,
-    error: {
-      ...base,
-      ...(overrides?.code !== undefined ? { code: overrides.code } : {}),
-      ...(overrides?.field !== undefined ? { field: overrides.field } : {}),
-      nextStep: base.nextStep ?? nextStep,
-    },
-  };
+async function runMapped<T>(fn: () => Promise<T>, nextStep: string) {
+  const res = await runCommand(fn, nextStep);
+  if (res.ok) return res;
+  const code = errorCodeOfMessage(res.error.messageKey);
+  return code ? { ok: false as const, error: { ...res.error, code } } : res;
 }
 
 function allPeopleDids(board: WhoBoard): string[] {
@@ -293,7 +141,7 @@ function displayNameOf(did: string, handle: string, names: ReadonlyMap<string, s
   return shortName(did);
 }
 
-function serializeResident(r: WhoResident, peers: readonly string[], names: ReadonlyMap<string, string>): WhoResidentItem {
+function serializeResident(r: WhoResident, peers: readonly string[], names: ReadonlyMap<string, string>) {
   return {
     did: r.did,
     slug: personSlug(r.did, r.handle || undefined, peers),
@@ -304,7 +152,7 @@ function serializeResident(r: WhoResident, peers: readonly string[], names: Read
   };
 }
 
-function serializeGuest(g: WhoGuest, peers: readonly string[], names: ReadonlyMap<string, string>): WhoGuestItem {
+function serializeGuest(g: WhoGuest, peers: readonly string[], names: ReadonlyMap<string, string>) {
   return {
     did: g.did,
     slug: personSlug(g.did, g.handle || undefined, peers),
@@ -318,7 +166,7 @@ function serializeGuest(g: WhoGuest, peers: readonly string[], names: ReadonlyMa
   };
 }
 
-function serializeSeat(seat: WhoSeat, codes: ReadonlyMap<string, string>): WhoSeatItem {
+function serializeSeat(seat: WhoSeat, codes: ReadonlyMap<string, string>) {
   return {
     cid: seat.cid,
     code: codes.get(seat.cid) ?? shortCodeOfId(seat.cid, codes),
@@ -332,7 +180,7 @@ function serializeSeat(seat: WhoSeat, codes: ReadonlyMap<string, string>): WhoSe
   };
 }
 
-function serializeOld(o: WhoOld, peers: readonly string[], names: ReadonlyMap<string, string>): WhoOldItem {
+function serializeOld(o: WhoOld, peers: readonly string[], names: ReadonlyMap<string, string>) {
   return {
     did: o.did,
     slug: personSlug(o.did, o.handle || undefined, peers),
@@ -363,42 +211,49 @@ function resolvePersonTarget(target: string, board: WhoBoard): string | undefine
   if (raw === "") return undefined;
   const handleByDid = new Map<string, string>();
   const didByHandle = new Map<string, string>();
-  for (const r of board.residents) {
-    if (r.handle) {
-      handleByDid.set(r.did, r.handle);
-      didByHandle.set(r.handle.toLowerCase(), r.did);
+  for (const list of [board.residents, board.guests, board.old]) {
+    for (const entry of list) {
+      if (entry.handle) {
+        handleByDid.set(entry.did, entry.handle);
+        didByHandle.set(entry.handle.toLowerCase(), entry.did);
+      }
     }
   }
-  for (const g of board.guests) {
-    if (g.handle) {
-      handleByDid.set(g.did, g.handle);
-      didByHandle.set(g.handle.toLowerCase(), g.did);
-    }
-  }
-  for (const o of board.old) {
-    if (o.handle) {
-      handleByDid.set(o.did, o.handle);
-      didByHandle.set(o.handle.toLowerCase(), o.did);
-    }
-  }
-  const peers = allPeopleDids(board);
-  const direct = resolvePersonSlug(raw, peers, {
+  const direct = resolvePersonSlug(raw, allPeopleDids(board), {
     handleOf: (did) => handleByDid.get(did),
     didOfHandle: (h) => didByHandle.get(h),
   });
-  if (direct) return direct;
-  const bareHandle = raw.toLowerCase();
-  return didByHandle.get(bareHandle);
+  return direct ?? didByHandle.get(raw.toLowerCase());
 }
 
 function sliceLimit<T>(items: readonly T[], limit: number | undefined): readonly T[] {
-  if (limit === undefined) return items;
-  return items.slice(0, Math.max(0, Math.trunc(limit)));
+  return limit === undefined ? items : items.slice(0, Math.max(0, Math.trunc(limit)));
 }
 
+function resolveSeatRef(seat: string, board: WhoBoard): { readonly cid: string; readonly name: string } {
+  const seatCodes = recordCodeMap(board.seats.map((item) => item.cid));
+  const found = resolveSeatTarget(seat, board.seats, seatCodes);
+  const trimmed = seat.trim();
+  const cid = found?.cid ?? (trimmed.startsWith("visa:") ? trimmed.slice(5) : trimmed);
+  return { cid, name: found?.name ?? "" };
+}
+
+function cmd<Args = Readonly<Record<never, never>>, Ret = unknown>(
+  def: Omit<CommandDefinition<Args, Ret>, "run"> & { readonly run: (args: NoInfer<Args>) => Promise<ActionOutcome<Ret>> },
+) {
+  return def;
+}
+
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> | undefined } ? A : Readonly<Record<never, never>>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...args: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
+
 export function whoCommands(ops: WhoCommandOps) {
-  return defineCommands<WhoCommandArgs, WhoCommandRet>({
-    list: {
+  const defs = {
+    list: cmd({
       doc: "List residents, visitors, reserved visas, and unclaimed V0.2 accounts in the current city.",
       effect: "read",
       args: s.object({
@@ -414,57 +269,54 @@ export function whoCommands(ops: WhoCommandOps) {
         seats: s.array(seatSchema),
         old: s.array(oldSchema),
       }),
-      async run(args): Promise<ActionOutcome<WhoListOutput>> {
-        try {
-          const board = await ops.readBoard();
-          const names = ops.readNames();
-          const peers = allPeopleDids(board);
-          const seatCodes = recordCodeMap(board.seats.map((seat) => seat.cid));
-          const kind = args.kind ?? "all";
-          const residents =
-            kind === "all" || kind === "residents"
-              ? sliceLimit(
-                  board.residents.map((r) => serializeResident(r, peers, names)),
-                  args.limit,
-                )
-              : [];
-          const guests =
-            kind === "all" || kind === "guests"
-              ? sliceLimit(
-                  board.guests.map((g) => serializeGuest(g, peers, names)),
-                  args.limit,
-                )
-              : [];
-          const rawSeats = kind === "all" ? board.seats.filter((seat) => seat.state !== "claimed") : kind === "seats" ? board.seats : [];
-          const seats = sliceLimit(
-            rawSeats.map((seat) => serializeSeat(seat, seatCodes)),
-            args.limit,
-          );
-          const old =
-            kind === "all" || kind === "old"
-              ? sliceLimit(
-                  board.old.map((o) => serializeOld(o, peers, names)),
-                  args.limit,
-                )
-              : [];
-          return {
-            ok: true,
-            data: {
-              can: board.can,
-              closed: board.closed,
-              me: board.me,
-              residents,
-              guests,
-              seats,
-              old,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry who.list.");
-        }
+      nextStep: "Check local device storage and retry who.list.",
+      async run(args) {
+        const board = await ops.readBoard();
+        const names = ops.readNames();
+        const peers = allPeopleDids(board);
+        const seatCodes = recordCodeMap(board.seats.map((seat) => seat.cid));
+        const kind = args.kind ?? "all";
+        const residents =
+          kind === "all" || kind === "residents"
+            ? sliceLimit(
+                board.residents.map((r) => serializeResident(r, peers, names)),
+                args.limit,
+              )
+            : [];
+        const guests =
+          kind === "all" || kind === "guests"
+            ? sliceLimit(
+                board.guests.map((g) => serializeGuest(g, peers, names)),
+                args.limit,
+              )
+            : [];
+        const rawSeats = kind === "all" ? board.seats.filter((seat) => seat.state !== "claimed") : kind === "seats" ? board.seats : [];
+        const seats = sliceLimit(
+          rawSeats.map((seat) => serializeSeat(seat, seatCodes)),
+          args.limit,
+        );
+        const old =
+          kind === "all" || kind === "old"
+            ? sliceLimit(
+                board.old.map((o) => serializeOld(o, peers, names)),
+                args.limit,
+              )
+            : [];
+        return {
+          ok: true,
+          data: {
+            can: board.can,
+            closed: board.closed,
+            me: board.me,
+            residents,
+            guests,
+            seats,
+            old,
+          },
+        };
       },
-    },
-    search: {
+    }),
+    search: cmd({
       doc: "Search residents, visitors, reserved visas, and V0.2 accounts by name, @handle, DID, or visa code.",
       effect: "read",
       args: s.object({
@@ -477,121 +329,80 @@ export function whoCommands(ops: WhoCommandOps) {
         count: s.int(),
         matches: s.array(matchSchema),
       }),
-      async run(args): Promise<ActionOutcome<WhoSearchOutput>> {
-        try {
-          const board = await ops.readBoard();
-          const names = ops.readNames();
-          const peers = allPeopleDids(board);
-          const seatCodes = recordCodeMap(board.seats.map((seat) => seat.cid));
-          const needle = args.query.trim().toLowerCase().replace(/^@+/, "");
-          const kind = args.kind ?? "all";
-          const all: WhoSearchMatch[] = [];
+      nextStep: "Check local device storage and retry who.search.",
+      async run(args) {
+        const board = await ops.readBoard();
+        const names = ops.readNames();
+        const peers = allPeopleDids(board);
+        const seatCodes = recordCodeMap(board.seats.map((seat) => seat.cid));
+        const needle = args.query.trim().toLowerCase().replace(/^@+/, "");
+        const kind = args.kind ?? "all";
+        const all: WhoSearchMatch[] = [];
+        const matchesText = (...fields: readonly string[]) => fields.some((f) => f.toLowerCase().includes(needle));
 
-          if (kind === "all" || kind === "seats") {
-            for (const seat of board.seats) {
-              if (kind === "all" && seat.state === "claimed") continue;
-              const code = seatCodes.get(seat.cid) ?? shortCodeOfId(seat.cid, seatCodes);
-              const did = seatDid(seat.cid);
-              if (
-                seat.name.toLowerCase().includes(needle) ||
-                seat.cid.toLowerCase().includes(needle) ||
-                code.toLowerCase().includes(needle) ||
-                did.toLowerCase().includes(needle)
-              ) {
-                all.push({
-                  kind: "seat",
-                  id: `visa:${seat.cid}`,
-                  did,
-                  slug: `@${seat.name}`,
-                  name: `@${seat.name}`,
-                  handle: seat.name,
-                  seatState: seat.state,
-                  seatCid: seat.cid,
-                  seatCode: code,
-                });
-              }
+        if (kind === "all" || kind === "seats") {
+          for (const seat of board.seats) {
+            if (kind === "all" && seat.state === "claimed") continue;
+            const code = seatCodes.get(seat.cid) ?? shortCodeOfId(seat.cid, seatCodes);
+            const did = seatDid(seat.cid);
+            if (matchesText(seat.name, seat.cid, code, did)) {
+              all.push({
+                kind: "seat",
+                id: `visa:${seat.cid}`,
+                did,
+                slug: `@${seat.name}`,
+                name: `@${seat.name}`,
+                handle: seat.name,
+                seatState: seat.state,
+                seatCid: seat.cid,
+                seatCode: code,
+              });
             }
           }
-
-          if (kind === "all" || kind === "residents") {
-            for (const r of board.residents) {
-              const item = serializeResident(r, peers, names);
-              if (
-                item.name.toLowerCase().includes(needle) ||
-                item.handle.toLowerCase().includes(needle) ||
-                item.did.toLowerCase().includes(needle) ||
-                item.slug.toLowerCase().includes(needle)
-              ) {
-                all.push({
-                  kind: "resident",
-                  id: item.did,
-                  did: item.did,
-                  slug: item.slug,
-                  name: item.name,
-                  handle: item.handle,
-                  roles: item.roles,
-                });
-              }
-            }
-          }
-
-          if (kind === "all" || kind === "guests") {
-            for (const g of board.guests) {
-              const item = serializeGuest(g, peers, names);
-              if (
-                item.name.toLowerCase().includes(needle) ||
-                item.handle.toLowerCase().includes(needle) ||
-                item.did.toLowerCase().includes(needle) ||
-                item.slug.toLowerCase().includes(needle)
-              ) {
-                all.push({
-                  kind: "guest",
-                  id: item.did,
-                  did: item.did,
-                  slug: item.slug,
-                  name: item.name,
-                  handle: item.handle,
-                });
-              }
-            }
-          }
-
-          if (kind === "all" || kind === "old") {
-            for (const o of board.old) {
-              const item = serializeOld(o, peers, names);
-              if (
-                item.name.toLowerCase().includes(needle) ||
-                item.handle.toLowerCase().includes(needle) ||
-                item.did.toLowerCase().includes(needle) ||
-                item.slug.toLowerCase().includes(needle)
-              ) {
-                all.push({
-                  kind: "old",
-                  id: item.did,
-                  did: item.did,
-                  slug: item.slug,
-                  name: item.name,
-                  handle: item.handle,
-                });
-              }
-            }
-          }
-
-          const matches = sliceLimit(all, args.limit);
-          return {
-            ok: true,
-            data: {
-              query: args.query.trim(),
-              count: all.length,
-              matches,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry who.search.");
         }
+        if (kind === "all" || kind === "residents") {
+          for (const r of board.residents) {
+            const item = serializeResident(r, peers, names);
+            if (matchesText(item.name, item.handle, item.did, item.slug)) {
+              all.push({
+                kind: "resident",
+                id: item.did,
+                did: item.did,
+                slug: item.slug,
+                name: item.name,
+                handle: item.handle,
+                roles: item.roles,
+              });
+            }
+          }
+        }
+        if (kind === "all" || kind === "guests") {
+          for (const g of board.guests) {
+            const item = serializeGuest(g, peers, names);
+            if (matchesText(item.name, item.handle, item.did, item.slug)) {
+              all.push({ kind: "guest", id: item.did, did: item.did, slug: item.slug, name: item.name, handle: item.handle });
+            }
+          }
+        }
+        if (kind === "all" || kind === "old") {
+          for (const o of board.old) {
+            const item = serializeOld(o, peers, names);
+            if (matchesText(item.name, item.handle, item.did, item.slug)) {
+              all.push({ kind: "old", id: item.did, did: item.did, slug: item.slug, name: item.name, handle: item.handle });
+            }
+          }
+        }
+        return {
+          ok: true,
+          data: {
+            query: args.query.trim(),
+            count: all.length,
+            matches: sliceLimit(all, args.limit),
+          },
+        };
       },
-    },
-    show: {
+    }),
+    show: cmd({
       doc: "Inspect one resident, visitor, V0.2 account, or reserved visa by @handle, u-code, DID, or visa code.",
       effect: "read",
       args: s.object({
@@ -613,106 +424,90 @@ export function whoCommands(ops: WhoCommandOps) {
       errs: {
         not_found: "No matching person or reserved visa was found.",
       },
-      async run({ target }): Promise<ActionOutcome<WhoShowOutput>> {
-        try {
-          const board = await ops.readBoard();
-          const names = ops.readNames();
-          const spaces = ops.readSpaces();
-          const peers = allPeopleDids(board);
-          const seatCodes = recordCodeMap(board.seats.map((seat) => seat.cid));
+      nextStep: "Check local device storage and retry who.show.",
+      async run({ target }) {
+        const board = await ops.readBoard();
+        const names = ops.readNames();
+        const spaces = ops.readSpaces();
+        const peers = allPeopleDids(board);
+        const seatCodes = recordCodeMap(board.seats.map((seat) => seat.cid));
 
-          const personDid = resolvePersonTarget(target, board);
-          if (personDid !== undefined) {
-            const res = board.residents.find((r) => r.did === personDid);
-            if (res) {
-              const item = serializeResident(res, peers, names);
-              const space = spaces.get(res.did);
-              return {
-                ok: true,
-                data: {
-                  kind: "resident",
-                  id: item.did,
-                  did: item.did,
-                  slug: item.slug,
-                  name: item.name,
-                  handle: item.handle,
-                  resident: item,
-                  ...(space ? { space } : {}),
-                },
-              };
-            }
-            const guest = board.guests.find((g) => g.did === personDid);
-            if (guest) {
-              const item = serializeGuest(guest, peers, names);
-              const space = spaces.get(guest.did);
-              return {
-                ok: true,
-                data: {
-                  kind: "guest",
-                  id: item.did,
-                  did: item.did,
-                  slug: item.slug,
-                  name: item.name,
-                  handle: item.handle,
-                  guest: item,
-                  ...(space ? { space } : {}),
-                },
-              };
-            }
-            const old = board.old.find((o) => o.did === personDid);
-            if (old) {
-              const item = serializeOld(old, peers, names);
-              const space = spaces.get(old.did);
-              return {
-                ok: true,
-                data: {
-                  kind: "old",
-                  id: item.did,
-                  did: item.did,
-                  slug: item.slug,
-                  name: item.name,
-                  handle: item.handle,
-                  old: item,
-                  ...(space ? { space } : {}),
-                },
-              };
-            }
+        let kind: "resident" | "guest" | "seat" | "old" | undefined;
+        let id = "";
+        let did = "";
+        let slug = "";
+        let name = "";
+        let handle = "";
+        let resident: ReturnType<typeof serializeResident> | undefined;
+        let guest: ReturnType<typeof serializeGuest> | undefined;
+        let old: ReturnType<typeof serializeOld> | undefined;
+        let seat: ReturnType<typeof serializeSeat> | undefined;
+        let space: WhoSpace | undefined;
+
+        const personDid = resolvePersonTarget(target, board);
+        if (personDid !== undefined) {
+          const res = board.residents.find((r) => r.did === personDid);
+          const g = res ? undefined : board.guests.find((x) => x.did === personDid);
+          const o = res || g ? undefined : board.old.find((x) => x.did === personDid);
+          if (res) {
+            resident = serializeResident(res, peers, names);
+            kind = "resident";
+            ({ did, slug, name, handle } = resident);
+            id = did;
+            space = spaces.get(did);
+          } else if (g) {
+            guest = serializeGuest(g, peers, names);
+            kind = "guest";
+            ({ did, slug, name, handle } = guest);
+            id = did;
+            space = spaces.get(did);
+          } else if (o) {
+            old = serializeOld(o, peers, names);
+            kind = "old";
+            ({ did, slug, name, handle } = old);
+            id = did;
+            space = spaces.get(did);
           }
-
-          const seat = resolveSeatTarget(target, board.seats, seatCodes);
-          if (seat) {
-            const item = serializeSeat(seat, seatCodes);
-            const did = seatDid(seat.cid);
-            return {
-              ok: true,
-              data: {
-                kind: "seat",
-                id: `visa:${seat.cid}`,
-                did,
-                slug: `@${seat.name}`,
-                name: `@${seat.name}`,
-                handle: seat.name,
-                seat: item,
-              },
-            };
-          }
-
-          return {
-            ok: false,
-            error: {
-              code: "not_found",
-              field: "target",
-              retryable: false,
-              messageKey: "No one here",
-              nextStep: "Run who.list or who.search to find valid @handles, DIDs, or reserved visa codes.",
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry who.show.");
         }
+        if (!kind) {
+          const foundSeat = resolveSeatTarget(target, board.seats, seatCodes);
+          if (foundSeat) {
+            seat = serializeSeat(foundSeat, seatCodes);
+            kind = "seat";
+            id = `visa:${foundSeat.cid}`;
+            did = seatDid(foundSeat.cid);
+            slug = `@${foundSeat.name}`;
+            name = `@${foundSeat.name}`;
+            handle = foundSeat.name;
+          }
+        }
+        if (!kind) {
+          return refused(
+            "not_found",
+            "No one here",
+            "target",
+            "Run who.list or who.search to find valid @handles, DIDs, or reserved visa codes.",
+          );
+        }
+        return {
+          ok: true,
+          data: {
+            kind,
+            id,
+            did,
+            slug,
+            name,
+            handle,
+            ...(resident ? { resident } : {}),
+            ...(guest ? { guest } : {}),
+            ...(seat ? { seat } : {}),
+            ...(old ? { old } : {}),
+            ...(space ? { space } : {}),
+          },
+        };
       },
-    },
-    issue: {
+    }),
+    issue: cmd({
       doc: "Issue a reserved visa for a handle (coordinators only).",
       effect: "write",
       args: s.object({
@@ -732,19 +527,15 @@ export function whoCommands(ops: WhoCommandOps) {
         forbidden: "Only coordinators can manage reserved visas.",
         conflict: "This name is already reserved.",
       },
-      async run(args): Promise<ActionOutcome<IssueSeatOutput>> {
+      async run(args) {
         const handle = args.name.trim().replace(/^@+/, "").toLowerCase();
         if (!SITE_NAME.test(handle)) {
-          return {
-            ok: false,
-            error: {
-              code: "invalid",
-              field: "name",
-              retryable: false,
-              messageKey: "A name is 2 to 32 lowercase letters, numbers or hyphens.",
-              nextStep: "Pass a --name with 2 to 32 lowercase letters, numbers, or hyphens.",
-            },
-          };
+          return refused(
+            "invalid",
+            "A name is 2 to 32 lowercase letters, numbers or hyphens.",
+            "name",
+            "Pass a --name with 2 to 32 lowercase letters, numbers, or hyphens.",
+          );
         }
         const now = ops.now();
         let until: number;
@@ -752,62 +543,40 @@ export function whoCommands(ops: WhoCommandOps) {
           until = args.until;
         } else if (args.days !== undefined && args.days !== 0) {
           if (args.days < 0) {
-            return {
-              ok: false,
-              error: {
-                code: "invalid",
-                field: "days",
-                retryable: false,
-                messageKey: "Choose how long the visa is valid.",
-                nextStep: "Pass a positive --days value or omit both --days and --until for no expiry.",
-              },
-            };
+            return refused(
+              "invalid",
+              "Choose how long the visa is valid.",
+              "days",
+              "Pass a positive --days value or omit both --days and --until for no expiry.",
+            );
           }
           until = now + args.days * DAY_MS;
         } else {
           until = FOREVER;
         }
         if (!Number.isSafeInteger(until) || until <= now) {
-          return {
-            ok: false,
-            error: {
-              code: "invalid",
-              field: "until",
-              retryable: false,
-              messageKey: "Choose how long the visa is valid.",
-              nextStep: "Pass an --until timestamp in the future, a positive --days count, or omit both for no expiry.",
-            },
-          };
+          return refused(
+            "invalid",
+            "Choose how long the visa is valid.",
+            "until",
+            "Pass an --until timestamp in the future, a positive --days count, or omit both for no expiry.",
+          );
         }
-        try {
+        return runMapped(async () => {
           const opened = await ops.issue(handle, until);
           const board = await ops.readBoard();
           const seatCodes = recordCodeMap(board.seats.map((seat) => seat.cid));
-          const shortCode = seatCodes.get(opened.cid) ?? shortCodeOfId(opened.cid, seatCodes);
           return {
-            ok: true,
-            data: {
-              cid: opened.cid,
-              code: opened.code,
-              shortCode,
-              name: handle,
-              until,
-            },
+            cid: opened.cid,
+            code: opened.code,
+            shortCode: seatCodes.get(opened.cid) ?? shortCodeOfId(opened.cid, seatCodes),
+            name: handle,
+            until,
           };
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          const code: ActionErrorCode | undefined = msg.includes("Only coordinators")
-            ? "forbidden"
-            : msg.includes("already reserved")
-              ? "conflict"
-              : undefined;
-          return fail(err, "Verify coordinator permissions, handle availability, and network connection, then retry who.issue.", {
-            ...(code ? { code } : {}),
-          });
-        }
+        }, "Verify coordinator permissions, handle availability, and network connection, then retry who.issue.");
       },
-    },
-    link: {
+    }),
+    link: cmd({
       doc: "Return the invitation code for an open reserved visa, creating a new coordinator link if none is saved on this device.",
       effect: "write",
       args: s.object({
@@ -823,39 +592,15 @@ export function whoCommands(ops: WhoCommandOps) {
         not_found: "Reserved visa not found.",
         forbidden: "Only coordinators can manage reserved visas.",
       },
-      async run({ seat }): Promise<ActionOutcome<SeatLinkOutput>> {
-        try {
-          const board = await ops.readBoard();
-          const seatCodes = recordCodeMap(board.seats.map((item) => item.cid));
-          const found = resolveSeatTarget(seat, board.seats, seatCodes);
-          const cid = found?.cid ?? (seat.trim().startsWith("visa:") ? seat.trim().slice(5) : seat.trim());
-          const name = found?.name ?? "";
+      run: ({ seat }) =>
+        runMapped(async () => {
+          const { cid, name } = resolveSeatRef(seat, await ops.readBoard());
           const existing = await ops.codeOf(cid);
-          if (existing !== undefined) {
-            return {
-              ok: true,
-              data: { cid, name, code: existing, created: false },
-            };
-          }
-          const createdCode = await ops.linkOf(cid);
-          return {
-            ok: true,
-            data: { cid, name, code: createdCode, created: true },
-          };
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          const code: ActionErrorCode | undefined = msg.includes("Only coordinators")
-            ? "forbidden"
-            : msg.includes("no longer open")
-              ? "not_found"
-              : undefined;
-          return fail(err, "Verify the reserved visa is open via who.list and retry who.link as a coordinator.", {
-            ...(code ? { code } : {}),
-          });
-        }
-      },
-    },
-    assign: {
+          if (existing !== undefined) return { cid, name, code: existing, created: false };
+          return { cid, name, code: await ops.linkOf(cid), created: true };
+        }, "Verify the reserved visa is open via who.list and retry who.link as a coordinator."),
+    }),
+    assign: cmd({
       doc: "Assign an open reserved visa to an existing resident or visitor by @handle, u-code, or DID (coordinators only).",
       effect: "write",
       args: s.object({
@@ -872,44 +617,26 @@ export function whoCommands(ops: WhoCommandOps) {
         not_found: "Reserved visa or target person not found.",
         forbidden: "Only coordinators can manage reserved visas.",
       },
-      async run({ seat, person }): Promise<ActionOutcome<AssignSeatOutput>> {
-        try {
-          const board = await ops.readBoard();
-          const seatCodes = recordCodeMap(board.seats.map((item) => item.cid));
-          const found = resolveSeatTarget(seat, board.seats, seatCodes);
-          const cid = found?.cid ?? (seat.trim().startsWith("visa:") ? seat.trim().slice(5) : seat.trim());
-          const resolved = resolvePersonTarget(person, board) ?? person.trim();
-          if (!assignable(resolved)) {
-            return {
-              ok: false,
-              error: {
-                code: "invalid",
-                field: "person",
-                retryable: false,
-                messageKey: "This is not someone's identity.",
-                nextStep: "Pass a registered person's @handle, u-code, or DID (inspect via who.list).",
-              },
-            };
-          }
-          await ops.assign(cid, resolved);
-          return {
-            ok: true,
-            data: { cid, name: found?.name ?? "", did: resolved },
-          };
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          const code: ActionErrorCode | undefined = msg.includes("Only coordinators")
-            ? "forbidden"
-            : msg.includes("no longer open")
-              ? "not_found"
-              : undefined;
-          return fail(err, "Check that the visa is still open via who.list and retry who.assign.", {
-            ...(code ? { code } : {}),
-          });
+      nextStep: "Check that the visa is still open via who.list and retry who.assign.",
+      async run({ seat, person }) {
+        const board = await ops.readBoard();
+        const { cid, name } = resolveSeatRef(seat, board);
+        const resolved = resolvePersonTarget(person, board) ?? person.trim();
+        if (!assignable(resolved)) {
+          return refused(
+            "invalid",
+            "This is not someone's identity.",
+            "person",
+            "Pass a registered person's @handle, u-code, or DID (inspect via who.list).",
+          );
         }
+        return runMapped(async () => {
+          await ops.assign(cid, resolved);
+          return { cid, name, did: resolved };
+        }, "Check that the visa is still open via who.list and retry who.assign.");
       },
-    },
-    withdraw: {
+    }),
+    withdraw: cmd({
       doc: "Withdraw an open reserved visa and clean up its staged site records (coordinators only).",
       effect: "write",
       args: s.object({
@@ -924,31 +651,14 @@ export function whoCommands(ops: WhoCommandOps) {
         not_found: "Reserved visa is no longer open.",
         forbidden: "Only coordinators can manage reserved visas.",
       },
-      async run({ seat }): Promise<ActionOutcome<WithdrawSeatOutput>> {
-        try {
-          const board = await ops.readBoard();
-          const seatCodes = recordCodeMap(board.seats.map((item) => item.cid));
-          const found = resolveSeatTarget(seat, board.seats, seatCodes);
-          const cid = found?.cid ?? (seat.trim().startsWith("visa:") ? seat.trim().slice(5) : seat.trim());
+      run: ({ seat }) =>
+        runMapped(async () => {
+          const { cid, name } = resolveSeatRef(seat, await ops.readBoard());
           await ops.withdraw(cid);
-          return {
-            ok: true,
-            data: { withdrawn: true, cid, name: found?.name ?? "" },
-          };
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          const code: ActionErrorCode | undefined = msg.includes("Only coordinators")
-            ? "forbidden"
-            : msg.includes("no longer open")
-              ? "not_found"
-              : undefined;
-          return fail(err, "Verify the reserved visa is open via who.list and retry who.withdraw.", {
-            ...(code ? { code } : {}),
-          });
-        }
-      },
-    },
-    revokeGarden: {
+          return { withdrawn: true, cid, name };
+        }, "Verify the reserved visa is open via who.list and retry who.withdraw."),
+    }),
+    revokeGarden: cmd({
       doc: "Take down a non-resident visitor's public garden and release their handle (coordinators only).",
       effect: "write",
       args: s.object({
@@ -964,46 +674,32 @@ export function whoCommands(ops: WhoCommandOps) {
         invalid: "Target is not a valid identity or is a city resident.",
         forbidden: "Only coordinators can manage reserved visas.",
       },
-      async run({ person, reason }): Promise<ActionOutcome<RevokeGardenOutput>> {
-        try {
-          const board = await ops.readBoard();
-          const resolved = resolvePersonTarget(person, board) ?? person.trim();
-          if (!assignable(resolved)) {
-            return {
-              ok: false,
-              error: {
-                code: "invalid",
-                field: "person",
-                retryable: false,
-                messageKey: "This is not someone's identity.",
-                nextStep: "Pass a visitor's @handle, u-code, or DID (inspect via who.list --kind guests).",
-              },
-            };
-          }
+      nextStep: "Confirm the target is a non-resident visitor via who.list --kind guests, then retry.",
+      async run({ person, reason }) {
+        const board = await ops.readBoard();
+        const resolved = resolvePersonTarget(person, board) ?? person.trim();
+        if (!assignable(resolved)) {
+          return refused(
+            "invalid",
+            "This is not someone's identity.",
+            "person",
+            "Pass a visitor's @handle, u-code, or DID (inspect via who.list --kind guests).",
+          );
+        }
+        return runMapped(async () => {
           await ops.revokeGarden(resolved, reason);
           const trimmed = (reason ?? "").trim().slice(0, 160);
-          return {
-            ok: true,
-            data: {
-              revoked: true,
-              did: resolved,
-              ...(trimmed === "" ? {} : { reason: trimmed }),
-            },
-          };
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          const code: ActionErrorCode | undefined = msg.includes("Only coordinators")
-            ? "forbidden"
-            : msg.includes("Residents cannot be revoked")
-              ? "invalid"
-              : undefined;
-          return fail(err, "Confirm the target is a non-resident visitor via who.list --kind guests, then retry.", {
-            ...(code ? { code } : {}),
-          });
-        }
+          return { revoked: true, did: resolved, ...(trimmed === "" ? {} : { reason: trimmed }) };
+        }, "Confirm the target is a non-resident visitor via who.list --kind guests, then retry.");
       },
-    },
-  });
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type WhoCommands = ReturnType<typeof whoCommands>;
+export type IssueSeatOutput = CommandData<WhoCommands["issue"]>;
+export type SeatLinkOutput = CommandData<WhoCommands["link"]>;
+export type AssignSeatOutput = CommandData<WhoCommands["assign"]>;
+export type WithdrawSeatOutput = CommandData<WhoCommands["withdraw"]>;
+export type RevokeGardenOutput = CommandData<WhoCommands["revokeGarden"]>;

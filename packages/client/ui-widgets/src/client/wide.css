@@ -47,6 +47,21 @@
   grid-auto-flow: dense;
   gap: 24px;
 }
+
+@media (max-width: 1024px) {
+  #desk .shelf {
+    padding-inline: 44px;
+  }
+  #desk .shelf-grid {
+    gap: 16px;
+  }
+  #desk .turn.back {
+    inset-inline-start: 8px;
+  }
+  #desk .turn.on {
+    inset-inline-end: 8px;
+  }
+}
 #desk .shelf-grid .card-place[data-shape="small"] {
   grid-column: span 1;
   grid-row: span 1;
@@ -178,6 +193,23 @@
 #desk .dock .tile {
   width: 64px;
   gap: 4px;
+}
+#desk .dock .tile-mark {
+  transform: translateY(var(--dy, 0px)) scale(var(--ds, 1));
+  transform-origin: center bottom;
+  transition: transform 90ms var(--ui-ease-out);
+}
+#desk .dock .tile:hover .tile-mark {
+  transform: translateY(var(--dy, 0px)) scale(var(--ds, 1.04));
+}
+#desk .dock .tile:active .tile-mark {
+  transform: translateY(var(--dy, 0px)) scale(calc(var(--ds, 1) * 0.94));
+}
+@media (prefers-reduced-motion: reduce) {
+  #desk .dock .tile-mark {
+    transform: none;
+    transition: none;
+  }
 }
 #desk .dock .tile-name {
   max-width: 64px;

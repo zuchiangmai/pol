@@ -193,7 +193,7 @@ test("a widget an app registers into desk.widget is drawn on its page at its sha
 
   await filling.dispose();
   await vi.waitFor(() => expect(said()).toBeNull());
-  expect(root.slots.entriesOfSlot("desk.widget")).toEqual([]);
+  expect(root.slots.entriesOfSlot("desk.widget").map((entry) => entry.options.id)).toEqual(["city/about"]);
 });
 
 test("a widget whose ID or face is not a widget's is left out", async () => {
@@ -211,8 +211,34 @@ test("a widget whose ID or face is not a widget's is left out", async () => {
   });
   root.layout.go("/");
   await vi.waitFor(() => expect(tile("活动")).not.toBeNull(), { timeout: 5000 });
-  expect(frame.box.querySelector("#desk .card-place")).toBeNull();
-  expect(root.slots.entriesOfSlot("desk.widget")).toHaveLength(2);
+  expect([...frame.box.querySelectorAll("#desk .card-place")].map((el) => el.getAttribute("data-id"))).toEqual(["city/about"]);
+  expect(root.slots.entriesOfSlot("desk.widget")).toHaveLength(3);
+});
+
+test("city/about stands on Page 1 with the city's name, standing and chips, and opens the 3-tab City Guide quick-look sheet", async () => {
+  root.layout.go("/");
+  const aboutCard = (): HTMLElement | null => frame.box.querySelector('#desk .card-place[data-id="city/about"]');
+  await vi.waitFor(() => expect(aboutCard()).not.toBeNull(), { timeout: 5000 });
+  expect(aboutCard()?.querySelector(".dc-head-title")?.textContent).toBe("了解 测试城");
+  expect([...(aboutCard()?.querySelectorAll(".ac-chip") ?? [])].map((el) => el.textContent)).toEqual([
+    "开放日程",
+    "公共空间",
+    "运作方式 →",
+  ]);
+
+  aboutCard()?.querySelector<HTMLElement>(".ac-chip")?.click();
+  await vi.waitFor(() => expect(document.querySelector('.ql-layer[data-widget="city/about"] .ql-sheet')).not.toBeNull());
+  const sheet = document.querySelector('.ql-layer[data-widget="city/about"] .ql-sheet') as HTMLElement;
+  expect(sheet.querySelector(".ac-q-name")?.textContent).toBe("测试城");
+  const tabs = [...sheet.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  expect(tabs.map((tab) => tab.textContent)).toEqual(["概览", "参与", "本地优先"]);
+  tabs[2]?.click();
+  await vi.waitFor(() => expect(sheet.textContent).toContain("did:zu"));
+
+  const plazaPill = [...sheet.querySelectorAll<HTMLButtonElement>(".ac-q-nav-pill")].find((btn) => btn.textContent?.includes("广场"));
+  plazaPill?.click();
+  await vi.waitFor(() => expect(document.querySelector(".ql-sheet")).toBeNull());
+  expect(root.layout.panelInfo.getSnapshot().path).toBe("/plaza");
 });
 
 test("a widget that may be set is drawn showing what the person chose for it; one whose choose is not a question and a source is left out, and one whose options break is drawn with none", async () => {

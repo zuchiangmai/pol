@@ -1,6 +1,7 @@
 import { passportAt } from "@pol/contract/routes";
 import { domain } from "@pol/locale/words";
 import type { EntryProps } from "@pol/ui";
+import { scheduleIdle } from "@pol/ui-kit/host";
 import { PageSkeleton } from "@pol/ui-kit/page-state";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
@@ -19,33 +20,6 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
 
 const KEY = "app-passport";
 const HANDING = "app-passport.handing";
-
-interface IdleHost {
-  readonly requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
-  readonly cancelIdleCallback?: (id: number) => void;
-}
-
-function scheduleIdle(cb: () => void): () => void {
-  let off = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let idleId: number | undefined;
-  const host = globalThis as IdleHost;
-  const run = (): void => {
-    if (off) return;
-    if (typeof document !== "undefined" && document.documentElement.dataset.polBoot && document.documentElement.dataset.polReady !== "1") {
-      timer = setTimeout(run, 200);
-      return;
-    }
-    if (typeof host.requestIdleCallback === "function") idleId = host.requestIdleCallback(() => !off && cb(), { timeout: 2_000 });
-    else timer = setTimeout(() => !off && cb(), 50);
-  };
-  timer = setTimeout(run, 0);
-  return () => {
-    off = true;
-    clearTimeout(timer);
-    if (idleId !== undefined) host.cancelIdleCallback?.(idleId);
-  };
-}
 
 const JOIN_HERE_PATH = /^\/(?:passport\/)?join\/?$/;
 const AT_INVITE_PATH = /^(?:\/[^/?#]+)?\/@[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])\/?$/i;

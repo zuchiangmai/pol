@@ -16,7 +16,7 @@ import {
 } from "./format.ts";
 import type { ScopedPass } from "./pass.ts";
 import { type CreatedApproval, consumeApprovalToken, createApprovalToken } from "./resume.ts";
-import { defaultDataDir, missingAppOutcome, missingCommandOutcome, startCommandRuntime } from "./runtime.ts";
+import { type CommandRuntime, defaultDataDir, missingAppOutcome, missingCommandOutcome, startCommandRuntime } from "./runtime.ts";
 import { type ShapingMeta, type ShapingOptions, shapeOutputData } from "./shaping.ts";
 
 export interface CliIo {
@@ -213,7 +213,11 @@ export async function runSchemaCli(argv: readonly string[], io: CliIo = DEFAULT_
   return 0;
 }
 
-export async function runResumeCli(argv: readonly string[], io: CliIo = DEFAULT_IO): Promise<number> {
+export async function runResumeCli(
+  argv: readonly string[],
+  io: CliIo = DEFAULT_IO,
+  options?: { readonly warmRuntime?: CommandRuntime },
+): Promise<number> {
   let flags: ReturnType<typeof extractGlobalFlags>;
   try {
     flags = extractGlobalFlags(argv);
@@ -243,6 +247,22 @@ export async function runResumeCli(argv: readonly string[], io: CliIo = DEFAULT_
   }
 
   const dataDir = resolve(flags.dir && flags.dir.trim() !== "" ? flags.dir.trim() : defaultDataDir());
+  const warmRuntime = options?.warmRuntime;
+  if (!warmRuntime) {
+    const { stripDaemonFlag, tryResumeViaDaemon } = await import("./daemon.ts");
+    const remoteResult = await tryResumeViaDaemon({
+      dataDir,
+      argv: stripDaemonFlag(argv),
+      ...(flags.local ? { local: true } : {}),
+      ...(flags.city !== undefined ? { city: flags.city } : {}),
+    });
+    if (remoteResult) {
+      for (const line of remoteResult.stdout) io.stdout(line);
+      for (const line of remoteResult.stderr) io.stderr(line);
+      return remoteResult.code;
+    }
+  }
+
   const consumed = consumeApprovalToken(dataDir, token);
   if (!consumed.ok) {
     return emitOutcome(consumed, flags.json, io);
@@ -291,14 +311,16 @@ export async function runResumeCli(argv: readonly string[], io: CliIo = DEFAULT_
     );
   }
 
-  const runtime = await startCommandRuntime({
-    profile: "cli",
-    dir: dataDir,
-    ...(pending.city !== undefined ? { city: pending.city } : flags.city !== undefined ? { city: flags.city } : {}),
-    local: pending.local || flags.local,
-    target: pending.app,
-    confirmPolicy: "approve",
-  });
+  const runtime =
+    warmRuntime ??
+    (await startCommandRuntime({
+      profile: "cli",
+      dir: dataDir,
+      ...(pending.city !== undefined ? { city: pending.city } : flags.city !== undefined ? { city: flags.city } : {}),
+      local: pending.local || flags.local,
+      target: pending.app,
+      confirmPolicy: "approve",
+    }));
   let didWrite = false;
   try {
     const cmds = await runtime.commandsOf(pending.app);
@@ -310,22 +332,48 @@ export async function runResumeCli(argv: readonly string[], io: CliIo = DEFAULT_
       const checked = await enforcePass(pass, pending.app, pending.command, spec.effect, { store: runtime.app.ctx.get("store") });
       if (!checked.ok) return emitOutcome(checked, flags.json, io);
     }
-    didWrite = spec.effect === "write";
-    const outcome = await spec.run({ ...pending.args }, runtime.dispatchEnv(pending.app, flags.idempotencyKey ?? pending.idempotencyKey));
-    const shaping: ShapingOptions | undefined =
-      flags.fields !== undefined || flags.maxItems !== undefined
-        ? {
-            ...(flags.fields !== undefined ? { fields: flags.fields } : {}),
-            ...(flags.maxItems !== undefined ? { maxItems: flags.maxItems } : {}),
-          }
-        : undefined;
-    return emitOutcome(outcome, flags.json, io, shaping ? { shaping } : undefined);
+    const confirm = runtime.app.ctx.get("confirm");
+    const restoreConfirm = confirm && warmRuntime ? confirm.setHandler(() => true) : undefined;
+    try {
+      didWrite = spec.effect === "write";
+      const outcome = await spec.run({ ...pending.args }, runtime.dispatchEnv(pending.app, flags.idempotencyKey ?? pending.idempotencyKey));
+      const shaping: ShapingOptions | undefined =
+        flags.fields !== undefined || flags.maxItems !== undefined
+          ? {
+              ...(flags.fields !== undefined ? { fields: flags.fields } : {}),
+              ...(flags.maxItems !== undefined ? { maxItems: flags.maxItems } : {}),
+            }
+          : undefined;
+      return emitOutcome(outcome, flags.json, io, shaping ? { shaping } : undefined);
+    } finally {
+      restoreConfirm?.();
+    }
   } finally {
-    await runtime.dispose({ flush: didWrite });
+    if (warmRuntime) {
+      if (didWrite) {
+        const identity = warmRuntime.app.ctx.get("identity") as
+          | { readonly keysStore?: () => { readonly load?: () => Promise<unknown> } }
+          | undefined;
+        await identity
+          ?.keysStore?.()
+          .load?.()
+          .catch(() => undefined);
+        await warmRuntime.app.ctx
+          .get("nodeStorage")
+          ?.flush()
+          .catch(() => undefined);
+      }
+    } else {
+      await runtime.dispose({ flush: didWrite });
+    }
   }
 }
 
-export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT_IO): Promise<number> {
+export async function runCommandCli(
+  argv: readonly string[],
+  io: CliIo = DEFAULT_IO,
+  options?: { readonly warmRuntime?: CommandRuntime },
+): Promise<number> {
   let flags: ReturnType<typeof extractGlobalFlags>;
   try {
     flags = extractGlobalFlags(argv);
@@ -506,14 +554,35 @@ export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT
     if (!precheck.ok) return emitOutcome(precheck, flags.json, io);
   }
 
-  const runtime = await startCommandRuntime({
-    profile: "cli",
-    ...(flags.dir !== undefined ? { dir: flags.dir } : {}),
-    ...(flags.city !== undefined ? { city: flags.city } : {}),
-    local: flags.local,
-    target: appName,
-    confirmPolicy: flags.yes ? "approve" : flags.json || io.isTTY !== true ? "deny" : "prompt",
-  });
+  const warmRuntime = options?.warmRuntime;
+  const nonInteractive = flags.json || flags.yes || io.isTTY !== true;
+  if (!warmRuntime && (flags.daemon || process.env.POL_DAEMON === "1") && nonInteractive) {
+    const { stripDaemonFlag, tryExecViaDaemon } = await import("./daemon.ts");
+    const dataDir = resolve(flags.dir && flags.dir.trim() !== "" ? flags.dir.trim() : defaultDataDir());
+    const remoteResult = await tryExecViaDaemon({
+      dataDir,
+      argv: stripDaemonFlag(argv),
+      local: flags.local,
+      ...(flags.city !== undefined ? { city: flags.city } : {}),
+      ...(flags.input === "-" && baseInput !== undefined ? { stdin: JSON.stringify(baseInput) } : {}),
+    });
+    if (remoteResult) {
+      for (const line of remoteResult.stdout) io.stdout(line);
+      for (const line of remoteResult.stderr) io.stderr(line);
+      return remoteResult.code;
+    }
+  }
+
+  const runtime =
+    warmRuntime ??
+    (await startCommandRuntime({
+      profile: "cli",
+      ...(flags.dir !== undefined ? { dir: flags.dir } : {}),
+      ...(flags.city !== undefined ? { city: flags.city } : {}),
+      local: flags.local,
+      target: appName,
+      confirmPolicy: flags.yes ? "approve" : flags.json || io.isTTY !== true ? "deny" : "prompt",
+    }));
 
   let didWrite = false;
   try {
@@ -606,7 +675,9 @@ export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT
             });
             return false;
           })
-        : undefined;
+        : confirm && flags.yes && warmRuntime
+          ? confirm.setHandler(() => true)
+          : undefined;
 
     try {
       didWrite = spec.effect === "write";
@@ -640,6 +711,22 @@ export async function runCommandCli(argv: readonly string[], io: CliIo = DEFAULT
       restoreConfirm?.();
     }
   } finally {
-    await runtime.dispose({ flush: didWrite });
+    if (warmRuntime) {
+      if (didWrite) {
+        const identity = warmRuntime.app.ctx.get("identity") as
+          | { readonly keysStore?: () => { readonly load?: () => Promise<unknown> } }
+          | undefined;
+        await identity
+          ?.keysStore?.()
+          .load?.()
+          .catch(() => undefined);
+        await warmRuntime.app.ctx
+          .get("nodeStorage")
+          ?.flush()
+          .catch(() => undefined);
+      }
+    } else {
+      await runtime.dispose({ flush: didWrite });
+    }
   }
 }

@@ -1,7 +1,8 @@
-import { unwrapOutcome } from "@pol/app-kit";
+import { unwrapCommands } from "@pol/app-kit";
 import { decodedRest } from "@pol/contract/routes";
 import { domain } from "@pol/locale/words";
 import { bindCommands, defineStore } from "@pol/ui/helpers";
+import { scheduleIdle } from "@pol/ui-kit/host";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { createElement, type ReactNode, useEffect } from "react";
@@ -15,34 +16,6 @@ export const inject = ["slots", "layout", "model.log"];
 const KEY = "app-log";
 const PAGE = 200;
 const LOG_TITLE_CTX = { $ctx: "Page title: all signed records on this device" } as const;
-
-type IdleHost = {
-  readonly requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
-  readonly cancelIdleCallback?: (id: number) => void;
-};
-
-function scheduleIdle(cb: () => void): () => void {
-  let off = false;
-  let t: ReturnType<typeof setTimeout> | undefined;
-  let id: number | undefined;
-  const h = globalThis as IdleHost;
-  const run = (): void => {
-    if (off) return;
-    const d = typeof document !== "undefined" ? document.documentElement.dataset : undefined;
-    if (d?.polBoot && d.polReady !== "1") {
-      t = setTimeout(run, 200);
-      return;
-    }
-    if (typeof h.requestIdleCallback === "function") id = h.requestIdleCallback(() => !off && cb(), { timeout: 2_000 });
-    else t = setTimeout(() => !off && cb(), 50);
-  };
-  t = setTimeout(run, 0);
-  return () => {
-    off = true;
-    if (t !== undefined) clearTimeout(t);
-    if (id !== undefined) h.cancelIdleCallback?.(id);
-  };
-}
 
 const targetsLog = (at: PanelInfo): boolean =>
   at.activePanelId === KEY || at.path === "/settings/log" || at.path.startsWith("/settings/log/");
@@ -78,28 +51,29 @@ function logStore() {
 
 export async function apply(ctx: Context): Promise<void> {
   const model = ctx["model.log"];
-  const cmds = bindCommands(model.commands, "log");
+  const rawCmds = bindCommands(model.commands, "log");
+  const cmds = unwrapCommands(rawCmds);
   const scrolled = { list: 0, frame: 0 };
   const face = (): LogFace => ({
     hooks: model.sources,
     kindOf,
     scrolled,
     json: async (id) => {
-      const res = await cmds.inspect({ id });
+      const res = await rawCmds.inspect({ id });
       if (!res.ok) return undefined;
       const parsed: unknown = JSON.parse(res.data.json);
       return parsed;
     },
-    check: () => unwrapOutcome(cmds.verify()),
+    check: () => cmds.verify(),
     give: async () => {
-      await unwrapOutcome(cmds.transfer({ direction: "give" }));
+      await cmds.transfer({ direction: "give" });
     },
     take: async () => {
-      await unwrapOutcome(cmds.transfer({ direction: "take" }));
+      await cmds.transfer({ direction: "take" });
     },
-    importText: (text) => unwrapOutcome(cmds.import({ text })),
-    importFile: async (file) => unwrapOutcome(cmds.import({ text: await file.text() })),
-    exportFile: async (kind, name) => save(name, (await unwrapOutcome(cmds.export({ kind }))).text),
+    importText: (text) => cmds.import({ text }),
+    importFile: async (file) => cmds.import({ text: await file.text() }),
+    exportFile: async (kind, name) => save(name, (await cmds.export({ kind })).text),
     copy,
   });
   const store = logStore();

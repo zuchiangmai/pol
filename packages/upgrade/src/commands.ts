@@ -1,6 +1,6 @@
-import { type ActionOutcome, actionErrorOf, defineCommands, s } from "@pol/app-kit";
+import { actionErrorOf, defineCommands, refused, s } from "@pol/app-kit";
 import type { Found, GuideApi, GuideSnapshot } from "./guide.ts";
-import type { NameCheck, OutcomeKind, StepState } from "./model.ts";
+import type { NameCheck, OutcomeKind } from "./model.ts";
 
 interface UpgradeCommandOps {
   snapshot(): GuideSnapshot;
@@ -10,50 +10,9 @@ interface UpgradeCommandOps {
   readonly setName: GuideApi["setName"];
 }
 
-interface UpgradeStepSummary {
-  readonly id: string;
-  readonly state: StepState;
-  readonly at: number;
-}
+const stepsOf = (snap: GuideSnapshot) => snap.steps.map((st) => ({ id: st.id, state: st.state, at: st.at }));
 
-interface UpgradeFoundSummary {
-  readonly id: string;
-  readonly name?: string;
-  readonly typed?: boolean;
-  readonly member?: boolean;
-  readonly records?: number;
-  readonly waiting?: number;
-  readonly office?: number;
-  readonly linkState?: "linked" | "refused" | "none";
-}
-
-interface UpgradeCommandArgs {
-  readonly status: Readonly<Record<string, never>>;
-  readonly inspect: { readonly id?: string };
-  readonly readKey: { readonly text: string };
-  readonly migrate: { readonly id: string };
-  readonly checkName: { readonly name: string };
-  readonly setName: { readonly name: string };
-}
-
-interface UpgradeCommandRet {
-  readonly status: {
-    readonly old?: { readonly id: string; readonly name?: string };
-    readonly outcome?: OutcomeKind;
-    readonly busy: boolean;
-    readonly foundCount: number;
-    readonly steps: readonly UpgradeStepSummary[];
-  };
-  readonly inspect: { readonly found: readonly UpgradeFoundSummary[]; readonly steps: readonly UpgradeStepSummary[] };
-  readonly readKey: { readonly id: string };
-  readonly migrate: { readonly started: boolean; readonly id: string; readonly outcome?: OutcomeKind; readonly busy: boolean };
-  readonly checkName: { readonly name: string; readonly status: NameCheck };
-  readonly setName: { readonly name: string; readonly claimed: boolean };
-}
-
-const stepsOf = (snap: GuideSnapshot): UpgradeStepSummary[] => snap.steps.map((st) => ({ id: st.id, state: st.state, at: st.at }));
-
-const foundOf = (f: Found): UpgradeFoundSummary => ({
+const foundOf = (f: Found) => ({
   id: f.id,
   ...(f.name !== undefined ? { name: f.name } : {}),
   ...(f.typed !== undefined ? { typed: f.typed } : {}),
@@ -68,115 +27,128 @@ const foundOf = (f: Found): UpgradeFoundSummary => ({
     : {}),
 });
 
-const wrap = async <T>(fn: () => Promise<T>, nextStep: string): Promise<ActionOutcome<T>> => {
-  try {
-    return { ok: true, data: await fn() };
-  } catch (err) {
-    const base = actionErrorOf(err);
-    return { ok: false, error: { ...base, nextStep: base.nextStep ?? nextStep } };
-  }
-};
+interface Args {
+  readonly status: Readonly<Record<string, never>>;
+  readonly inspect: { readonly id?: string };
+  readonly readKey: { readonly text: string };
+  readonly migrate: { readonly id: string };
+  readonly checkName: { readonly name: string };
+  readonly setName: { readonly name: string };
+}
+
+interface Ret {
+  readonly status: {
+    readonly old?: { readonly id: string; readonly name?: string };
+    readonly outcome?: OutcomeKind;
+    readonly busy: boolean;
+    readonly foundCount: number;
+    readonly steps: ReturnType<typeof stepsOf>;
+  };
+  readonly inspect: { readonly found: readonly ReturnType<typeof foundOf>[]; readonly steps: ReturnType<typeof stepsOf> };
+  readonly readKey: { readonly id: string };
+  readonly migrate: { readonly started: boolean; readonly id: string; readonly outcome?: OutcomeKind; readonly busy: boolean };
+  readonly checkName: { readonly name: string; readonly status: NameCheck };
+  readonly setName: { readonly name: string; readonly claimed: boolean };
+}
 
 const { object: obj, optional: opt, string: str, text: txt } = s;
 
 export function upgradeCommands(ops: UpgradeCommandOps) {
-  return defineCommands<UpgradeCommandArgs, UpgradeCommandRet>({
-    status: {
-      doc: "V0.2 upgrade status.",
-      effect: "read",
-      run: () =>
-        wrap(async () => {
+  return defineCommands<Args, Ret>(
+    {
+      status: {
+        doc: "V0.2 upgrade status.",
+        effect: "read",
+        async run() {
           const snap = ops.snapshot();
           return {
-            ...(snap.old ? { old: snap.old } : {}),
-            ...(snap.outcome !== undefined ? { outcome: snap.outcome } : {}),
-            busy: snap.busy,
-            foundCount: snap.found?.length ?? 0,
-            steps: stepsOf(snap),
+            ok: true as const,
+            data: {
+              ...(snap.old ? { old: snap.old } : {}),
+              ...(snap.outcome !== undefined ? { outcome: snap.outcome } : {}),
+              busy: snap.busy,
+              foundCount: snap.found?.length ?? 0,
+              steps: stepsOf(snap),
+            },
           };
-        }, "Retry."),
-    },
-    inspect: {
-      doc: "Inspect V0.2 identities.",
-      effect: "read",
-      args: obj({ id: opt(str(128)) }),
-      run: ({ id }) =>
-        wrap(async () => {
+        },
+      },
+      inspect: {
+        doc: "Inspect V0.2 identities.",
+        effect: "read",
+        args: obj({ id: opt(str(128)) }),
+        async run({ id }) {
           const snap = ops.snapshot();
           const all = snap.found ?? [];
           const q = id?.trim();
-          return { found: (q ? all.filter((f) => f.id === q) : all).map(foundOf), steps: stepsOf(snap) };
-        }, "Retry."),
-    },
-    readKey: {
-      doc: "Parse V0.2 recovery key.",
-      effect: "write",
-      args: obj({ text: str(512) }),
-      async run({ text }): Promise<ActionOutcome<UpgradeCommandRet["readKey"]>> {
-        try {
+          return { ok: true as const, data: { found: (q ? all.filter((f) => f.id === q) : all).map(foundOf), steps: stepsOf(snap) } };
+        },
+      },
+      readKey: {
+        doc: "Parse V0.2 recovery key.",
+        effect: "write",
+        args: obj({ text: str(512) }),
+        nextStep: "Verify key.",
+        async run({ text }) {
           const got = await ops.readKey(text);
-          if ("id" in got) return { ok: true, data: { id: got.id } };
-          return {
-            ok: false,
-            error: {
-              code: "invalid",
-              field: "text",
-              retryable: false,
-              messageKey: got.refused === "empty" ? "Enter your recovery key." : "One character in the recovery key is wrong. Check it.",
-              nextStep: "Pass valid sibian-key-1:... key.",
-            },
-          };
-        } catch (err) {
-          const base = actionErrorOf(err);
-          return { ok: false, error: { ...base, nextStep: base.nextStep ?? "Verify key." } };
-        }
+          if ("id" in got) return { ok: true as const, data: { id: got.id } };
+          return refused(
+            "invalid",
+            got.refused === "empty" ? "Enter your recovery key." : "One character in the recovery key is wrong. Check it.",
+            "text",
+            "Pass valid sibian-key-1:... key.",
+          );
+        },
       },
-    },
-    migrate: {
-      doc: "Migrate V0.2 identity to V0.3.",
-      effect: "write",
-      confirm: true,
-      args: obj({ id: txt(128) }),
-      async run({ id }): Promise<ActionOutcome<UpgradeCommandRet["migrate"]>> {
-        try {
-          const clean = id.trim();
-          await ops.begin(clean);
-          const snap = ops.snapshot();
-          return {
-            ok: true,
-            data: { started: true, id: clean, ...(snap.outcome !== undefined ? { outcome: snap.outcome } : {}), busy: snap.busy },
-          };
-        } catch (err) {
-          const missing = err instanceof Error && err.message.includes("not on this device");
-          const base = actionErrorOf(err);
-          return {
-            ok: false,
-            error: {
-              ...base,
-              ...(missing ? { code: "not_found" as const, field: "id" } : {}),
-              nextStep: missing ? "Run upgrade.inspect or upgrade.readKey." : (base.nextStep ?? "Retry."),
-            },
-          };
-        }
+      migrate: {
+        doc: "Migrate V0.2 identity to V0.3.",
+        effect: "write",
+        confirm: true,
+        args: obj({ id: txt(128) }),
+        async run({ id }) {
+          try {
+            const clean = id.trim();
+            await ops.begin(clean);
+            const snap = ops.snapshot();
+            return {
+              ok: true as const,
+              data: { started: true, id: clean, ...(snap.outcome !== undefined ? { outcome: snap.outcome } : {}), busy: snap.busy },
+            };
+          } catch (err) {
+            const missing = err instanceof Error && err.message.includes("not on this device");
+            const base = actionErrorOf(err);
+            return {
+              ok: false as const,
+              error: {
+                ...base,
+                ...(missing ? { code: "not_found" as const, field: "id" } : {}),
+                nextStep: missing ? "Run upgrade.inspect or upgrade.readKey." : (base.nextStep ?? "Retry."),
+              },
+            };
+          }
+        },
       },
-    },
-    checkName: {
-      doc: "Check handle availability.",
-      effect: "read",
-      args: obj({ name: txt(64) }),
-      run: ({ name }) => wrap(async () => ({ name: name.trim().toLowerCase(), status: await ops.checkName(name) }), "Retry."),
-    },
-    setName: {
-      doc: "Claim short handle.",
-      effect: "write",
-      args: obj({ name: txt(64) }),
-      run: ({ name }) =>
-        wrap(async () => {
+      checkName: {
+        doc: "Check handle availability.",
+        effect: "read",
+        args: obj({ name: txt(64) }),
+        async run({ name }) {
+          return { ok: true as const, data: { name: name.trim().toLowerCase(), status: await ops.checkName(name) } };
+        },
+      },
+      setName: {
+        doc: "Claim short handle.",
+        effect: "write",
+        args: obj({ name: txt(64) }),
+        nextStep: "Run upgrade.checkName.",
+        async run({ name }) {
           await ops.setName(name);
-          return { name: name.trim().toLowerCase(), claimed: true };
-        }, "Run upgrade.checkName."),
+          return { ok: true as const, data: { name: name.trim().toLowerCase(), claimed: true } };
+        },
+      },
     },
-  });
+    { nextStep: "Retry." },
+  );
 }
 
 export type UpgradeCommands = ReturnType<typeof upgradeCommands>;

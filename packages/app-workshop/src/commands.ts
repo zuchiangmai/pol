@@ -1,4 +1,4 @@
-import { type ActionOutcome, actionErrorOf, defineCommands, refused, type Schema, s } from "@pol/app-kit";
+import { type ActionOutcome, defineCommands, refused, s } from "@pol/app-kit";
 import type { AppStatus } from "@pol/apps";
 import type { Listing } from "@pol/contract/market";
 import { type Cities, type Device, type Market, POL } from "./model.ts";
@@ -18,32 +18,37 @@ export interface WorkshopCommandOps {
   setDown(id: string, on: boolean): Promise<void>;
 }
 
-interface ListingItem {
-  readonly id: string;
-  readonly name: string;
-  readonly title: string;
-  readonly summary: string;
-  readonly version: string;
-  readonly category: string;
-  readonly publisher: string;
-  readonly byDefault: boolean;
-  readonly desk: boolean;
-  readonly installed: boolean;
-  readonly down?: boolean;
-}
+const serListing = (
+  m: Market,
+  ids: ReadonlySet<string>,
+  { id, name, title, summary, version, category, publisher }: Listing,
+  down?: boolean,
+) => ({
+  id,
+  name,
+  title,
+  summary,
+  version,
+  category,
+  publisher,
+  byDefault: m.defaults.has(id),
+  desk: m.desk.has(id),
+  installed: ids.has(id),
+  ...(down ? { down: true } : {}),
+});
 
-interface InstalledItem {
-  readonly id: string;
-  readonly name: string;
-  readonly title: string;
-  readonly version: string;
-  readonly publisher: string;
-  readonly city: string;
-  readonly enabled: boolean;
-  readonly byDefault: boolean;
-  readonly error?: string;
-  readonly waitingVersion?: string;
-}
+const serInstalled = ({ id, name, title, version, publisher, city, enabled, byDefault, error, waiting }: AppStatus) => ({
+  id,
+  name,
+  title,
+  version,
+  publisher,
+  city,
+  enabled,
+  byDefault,
+  ...(error !== undefined ? { error } : {}),
+  ...(waiting !== undefined ? { waitingVersion: waiting.version } : {}),
+});
 
 interface Args {
   readonly list: { readonly search?: string; readonly category?: string; readonly includeDown?: boolean };
@@ -60,8 +65,8 @@ interface Args {
 }
 
 interface Ret {
-  readonly list: { readonly city: string; readonly read: boolean; readonly apps: readonly ListingItem[] };
-  readonly installed: { readonly apps: readonly InstalledItem[]; readonly services: readonly string[] };
+  readonly list: { readonly city: string; readonly read: boolean; readonly apps: readonly ReturnType<typeof serListing>[] };
+  readonly installed: { readonly apps: readonly ReturnType<typeof serInstalled>[]; readonly services: readonly string[] };
   readonly visit: { readonly city: string };
   readonly install: { readonly id: string; readonly name: string; readonly installed: boolean };
   readonly enable: { readonly id: string; readonly enabled: boolean };
@@ -78,14 +83,6 @@ const T = s.text(128);
 const AA = s.object({ app: T });
 const TA = s.object({ app: T, on: B });
 
-const cmd = <E extends "read" | "write", A extends Record<string, unknown>, R>(
-  effect: E,
-  doc: string,
-  args: Schema<A>,
-  run: (a: A) => Promise<ActionOutcome<R>>,
-  confirm?: true,
-) => ({ doc, effect, args, run, ...(confirm ? { confirm } : {}) });
-
 const findBy = <TItem extends { readonly id: string; readonly name: string; readonly publisher: string }>(
   ref: string,
   all: readonly TItem[],
@@ -98,137 +95,146 @@ const findBy = <TItem extends { readonly id: string; readonly name: string; read
   return all.find((x) => x.id === q) ?? named.find((x) => x.publisher === POL) ?? (unique && named.length !== 1 ? undefined : named[0]);
 };
 
-const tryRun = async <TRes>(fn: () => Promise<ActionOutcome<TRes>>, nextStep: string, field = "app"): Promise<ActionOutcome<TRes>> => {
-  try {
-    return await fn();
-  } catch (err) {
-    const base = actionErrorOf(err);
-    const raw = err instanceof Error ? err.message : "";
-    return {
-      ok: false,
-      error: {
-        ...base,
-        field,
-        messageKey: raw && base.messageKey === "Something went wrong here." ? raw : base.messageKey,
-        nextStep: base.nextStep ?? nextStep,
-      },
-    };
-  }
-};
-
 export function workshopCommands(ops: WorkshopCommandOps) {
   const step = "workshop.installed";
-  const onInst = <TRes>(
+  const onInst = async <TRes>(
     app: string,
     act: (id: string) => Promise<string | undefined>,
     ok: (id: string) => TRes,
-  ): Promise<ActionOutcome<TRes>> =>
-    tryRun(async () => {
-      if (!ops.market().read) await ops.open();
-      const found = findBy(app, ops.device().apps);
-      if (!found) return refused("not_found", "Not installed.", "app", step);
-      const err = await act(found.id);
-      return err ? refused("unavailable", err, "app", step) : { ok: true, data: ok(found.id) };
-    }, step);
+  ): Promise<ActionOutcome<TRes>> => {
+    if (!ops.market().read) await ops.open();
+    const found = findBy(app, ops.device().apps);
+    if (!found) return refused("not_found", "Not installed.", "app", step);
+    const err = await act(found.id);
+    return err ? refused("unavailable", err, "app", step) : { ok: true, data: ok(found.id) };
+  };
 
-  const toggle = (app: string, on: boolean, act: (id: string, on: boolean) => Promise<void>) =>
-    tryRun(async () => {
-      if (!ops.market().read) await ops.open();
-      const m = ops.market();
-      const id = findBy(app, [...m.listings, ...m.down], true)?.id ?? app.trim();
-      await act(id, on);
-      return { ok: true, data: { id, on } };
-    }, "Check role.");
+  const toggle = async (app: string, on: boolean, act: (id: string, on: boolean) => Promise<void>) => {
+    if (!ops.market().read) await ops.open();
+    const m = ops.market();
+    const id = findBy(app, [...m.listings, ...m.down], true)?.id ?? app.trim();
+    await act(id, on);
+    return { ok: true as const, data: { id, on } };
+  };
 
-  return defineCommands<Args, Ret>({
-    list: cmd(
-      "read",
-      "List.",
-      s.object({ search: s.optional(s.string(128)), category: s.optional(s.string(64)), includeDown: s.optional(B) }),
-      async ({ search, category, includeDown }) => {
-        if (!ops.market().read) await ops.open();
-        const m = ops.market();
-        const ids = new Set(ops.device().apps.map((a) => a.id));
-        const ser = ({ id, name, title, summary, version, category: cat, publisher }: Listing, down?: boolean): ListingItem => ({
-          id,
-          name,
-          title,
-          summary,
-          version,
-          category: cat,
-          publisher,
-          byDefault: m.defaults.has(id),
-          desk: m.desk.has(id),
-          installed: ids.has(id),
-          ...(down ? { down: true } : {}),
-        });
-        let rows = [...m.listings.map((l) => ser(l)), ...(includeDown ? m.down.map((l) => ser(l, true)) : [])];
-        const cat = category?.trim().toLowerCase();
-        if (cat) rows = rows.filter((x) => x.category.toLowerCase() === cat);
-        const q = search?.trim().toLowerCase();
-        if (q) rows = rows.filter((x) => `${x.name} ${x.title} ${x.summary}`.toLowerCase().includes(q));
-        return { ok: true, data: { city: m.city || ops.cities().shown, read: m.read, apps: rows } };
+  return defineCommands<Args, Ret>(
+    {
+      list: {
+        doc: "List.",
+        effect: "read",
+        args: s.object({ search: s.optional(s.string(128)), category: s.optional(s.string(64)), includeDown: s.optional(B) }),
+        async run({ search, category, includeDown }) {
+          if (!ops.market().read) await ops.open();
+          const m = ops.market();
+          const ids = new Set(ops.device().apps.map((a) => a.id));
+          let rows = [
+            ...m.listings.map((l) => serListing(m, ids, l)),
+            ...(includeDown ? m.down.map((l) => serListing(m, ids, l, true)) : []),
+          ];
+          const cat = category?.trim().toLowerCase();
+          if (cat) rows = rows.filter((x) => x.category.toLowerCase() === cat);
+          const q = search?.trim().toLowerCase();
+          if (q) rows = rows.filter((x) => `${x.name} ${x.title} ${x.summary}`.toLowerCase().includes(q));
+          return { ok: true, data: { city: m.city || ops.cities().shown, read: m.read, apps: rows } };
+        },
       },
-    ),
-    installed: cmd("read", "Installed.", s.object({ enabledOnly: s.optional(B) }), async ({ enabledOnly }) => {
-      if (!ops.market().read) await ops.open();
-      const d = ops.device();
-      const apps = (enabledOnly ? d.apps.filter((a) => a.enabled) : d.apps).map(
-        ({ id, name, title, version, publisher, city, enabled, byDefault, error, waiting }: AppStatus): InstalledItem => ({
-          id,
-          name,
-          title,
-          version,
-          publisher,
-          city,
-          enabled,
-          byDefault,
-          ...(error !== undefined ? { error } : {}),
-          ...(waiting !== undefined ? { waitingVersion: waiting.version } : {}),
-        }),
-      );
-      return { ok: true, data: { apps, services: [...d.services].sort() } };
-    }),
-    visit: cmd("write", "Visit.", s.object({ city: T }), ({ city }) =>
-      tryRun(
-        async () => {
+      installed: {
+        doc: "Installed.",
+        effect: "read",
+        args: s.object({ enabledOnly: s.optional(B) }),
+        async run({ enabledOnly }) {
+          if (!ops.market().read) await ops.open();
+          const d = ops.device();
+          const apps = (enabledOnly ? d.apps.filter((a) => a.enabled) : d.apps).map(serInstalled);
+          return { ok: true, data: { apps, services: [...d.services].sort() } };
+        },
+      },
+      visit: {
+        doc: "Visit.",
+        effect: "write",
+        args: s.object({ city: T }),
+        nextStep: "Pass DID.",
+        async run({ city }) {
           const target = city.trim();
           await ops.visit(target);
-          return { ok: true, data: { city: target } };
+          return { ok: true as const, data: { city: target } };
         },
-        "Pass DID.",
-        "city",
-      ),
-    ),
-    install: cmd("write", "Install.", AA, ({ app }) =>
-      tryRun(async () => {
-        if (!ops.market().read) await ops.open();
-        const target = findBy(app, ops.market().listings, true);
-        if (!target) return refused("not_found", "Not in Workshop.", "app", "workshop.list");
-        const err = await ops.install(target.id);
-        return err ? refused("unavailable", err, "app", step) : { ok: true, data: { id: target.id, name: target.name, installed: true } };
-      }, "workshop.list"),
-    ),
-    enable: cmd("write", "Enable.", AA, ({ app }) =>
-      onInst(
-        app,
-        (id) => ops.setEnabled(id, true),
-        (id) => ({ id, enabled: true }),
-      ),
-    ),
-    disable: cmd("write", "Disable.", AA, ({ app }) =>
-      onInst(
-        app,
-        (id) => ops.setEnabled(id, false),
-        (id) => ({ id, enabled: false }),
-      ),
-    ),
-    remove: cmd("write", "Remove.", AA, ({ app }) => onInst(app, ops.uninstall, (id) => ({ id, removed: true })), true),
-    update: cmd("write", "Update.", AA, ({ app }) => onInst(app, ops.update, (id) => ({ id, updated: true }))),
-    setDefault: cmd("write", "Default.", TA, ({ app, on }) => toggle(app, on, ops.setDefault)),
-    setDesk: cmd("write", "Home.", TA, ({ app, on }) => toggle(app, on, ops.setDesk)),
-    setDown: cmd("write", "Takedown.", TA, ({ app, on }) => toggle(app, on, ops.setDown), true),
-  });
+      },
+      install: {
+        doc: "Install.",
+        effect: "write",
+        args: AA,
+        nextStep: "workshop.list",
+        async run({ app }) {
+          if (!ops.market().read) await ops.open();
+          const target = findBy(app, ops.market().listings, true);
+          if (!target) return refused("not_found", "Not in Workshop.", "app", "workshop.list");
+          const err = await ops.install(target.id);
+          return err
+            ? refused("unavailable", err, "app", step)
+            : { ok: true as const, data: { id: target.id, name: target.name, installed: true } };
+        },
+      },
+      enable: {
+        doc: "Enable.",
+        effect: "write",
+        args: AA,
+        run: ({ app }) =>
+          onInst(
+            app,
+            (id) => ops.setEnabled(id, true),
+            (id) => ({ id, enabled: true }),
+          ),
+      },
+      disable: {
+        doc: "Disable.",
+        effect: "write",
+        args: AA,
+        run: ({ app }) =>
+          onInst(
+            app,
+            (id) => ops.setEnabled(id, false),
+            (id) => ({ id, enabled: false }),
+          ),
+      },
+      remove: {
+        doc: "Remove.",
+        effect: "write",
+        confirm: true,
+        args: AA,
+        run: ({ app }) => onInst(app, ops.uninstall, (id) => ({ id, removed: true })),
+      },
+      update: {
+        doc: "Update.",
+        effect: "write",
+        args: AA,
+        run: ({ app }) => onInst(app, ops.update, (id) => ({ id, updated: true })),
+      },
+      setDefault: {
+        doc: "Default.",
+        effect: "write",
+        args: TA,
+        nextStep: "Check role.",
+        run: ({ app, on }) => toggle(app, on, ops.setDefault),
+      },
+      setDesk: {
+        doc: "Home.",
+        effect: "write",
+        args: TA,
+        nextStep: "Check role.",
+        run: ({ app, on }) => toggle(app, on, ops.setDesk),
+      },
+      setDown: {
+        doc: "Takedown.",
+        effect: "write",
+        confirm: true,
+        args: TA,
+        nextStep: "Check role.",
+        run: ({ app, on }) => toggle(app, on, ops.setDown),
+      },
+    },
+    { nextStep: step },
+  );
 }
 
 export type WorkshopCommands = ReturnType<typeof workshopCommands>;

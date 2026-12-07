@@ -1,5 +1,5 @@
-import { type ActionOutcome, actionErrorOf, defineCommands, s } from "@pol/app-kit";
-import type { PersonalAiConfig, PersonalAiInput, ServiceRow, Services, SocialAccountState, SourceCard, SourceKey } from "./model.ts";
+import { defineCommands, refused, s } from "@pol/app-kit";
+import type { PersonalAiInput, ServiceRow, Services } from "./model.ts";
 
 interface ServicesCommandOps {
   snapshot(): Services;
@@ -11,7 +11,7 @@ interface ServicesCommandOps {
   clearPersonalAi?(): Promise<void>;
 }
 
-interface ServicesCommandArgs {
+interface Args {
   readonly status: Readonly<Record<string, never>>;
   readonly list: { readonly service?: string };
   readonly choose: { readonly service: string; readonly source?: string };
@@ -28,14 +28,8 @@ interface ServicesCommandArgs {
   readonly clearPersonalAi: Readonly<Record<string, never>>;
 }
 
-interface ServicesCommandRet {
-  readonly status: {
-    readonly rows: readonly ServiceRow[];
-    readonly cards: readonly SourceCard[];
-    readonly loose: readonly SourceKey[];
-    readonly social?: readonly SocialAccountState[];
-    readonly personalAi?: PersonalAiConfig;
-  };
+interface Ret {
+  readonly status: Services;
   readonly list: { readonly rows: readonly ServiceRow[] };
   readonly choose: { readonly service: string; readonly source?: string };
   readonly setKey: { readonly name: string; readonly set: boolean };
@@ -45,114 +39,98 @@ interface ServicesCommandRet {
   readonly clearPersonalAi: { readonly cleared: boolean };
 }
 
-const wrap = async <T>(fn: () => Promise<T>, nextStep: string): Promise<ActionOutcome<T>> => {
-  try {
-    return { ok: true, data: await fn() };
-  } catch (err) {
-    const base = actionErrorOf(err);
-    return { ok: false, error: { ...base, nextStep: base.nextStep ?? nextStep } };
-  }
-};
-
-const fail = (code: "invalid" | "unavailable", messageKey: string, nextStep: string, field?: string): Promise<ActionOutcome<never>> =>
-  Promise.resolve({ ok: false, error: { code, ...(field ? { field } : {}), retryable: false, messageKey, nextStep } });
-
 const { object: obj, optional: opt, string: str, text: txt } = s;
 
 export function servicesCommands(ops: ServicesCommandOps) {
-  return defineCommands<ServicesCommandArgs, ServicesCommandRet>({
-    status: {
-      doc: "Service providers, keys, and personal AI.",
-      effect: "read",
-      run: () => wrap(async () => ops.snapshot(), "Retry."),
-    },
-    list: {
-      doc: "List services.",
-      effect: "read",
-      args: obj({ service: opt(str(64)) }),
-      run: ({ service }) =>
-        wrap(async () => {
+  return defineCommands<Args, Ret>(
+    {
+      status: {
+        doc: "Service providers, keys, and personal AI.",
+        effect: "read",
+        async run() {
+          return { ok: true as const, data: ops.snapshot() };
+        },
+      },
+      list: {
+        doc: "List services.",
+        effect: "read",
+        args: obj({ service: opt(str(64)) }),
+        async run({ service }) {
           const all = ops.snapshot().rows;
           const q = service?.trim();
-          return { rows: q ? all.filter((r) => r.name === q) : all };
-        }, "Retry."),
-    },
-    choose: {
-      doc: "Choose service source.",
-      effect: "write",
-      args: obj({ service: txt(64), source: opt(str(128)) }),
-      run: ({ service, source }) => {
-        const clean = service.trim();
-        if (!clean) return fail("invalid", "Service name is required.", "Run services.list.", "service");
-        const picked = source?.trim() || undefined;
-        return wrap(async () => {
-          await ops.choose(clean, picked);
-          return picked ? { service: clean, source: picked } : { service: clean };
-        }, "Run services.list.");
+          return { ok: true as const, data: { rows: q ? all.filter((r) => r.name === q) : all } };
+        },
       },
-    },
-    setKey: {
-      doc: "Save local key.",
-      effect: "write",
-      args: obj({ name: txt(128), value: str(10_000) }),
-      run: ({ name, value }) =>
-        wrap(async () => {
+      choose: {
+        doc: "Choose service source.",
+        effect: "write",
+        args: obj({ service: txt(64), source: opt(str(128)) }),
+        nextStep: "Run services.list.",
+        async run({ service, source }) {
+          const clean = service.trim();
+          if (!clean) return refused("invalid", "Service name is required.", "service", "Run services.list.");
+          const picked = source?.trim() || undefined;
+          await ops.choose(clean, picked);
+          return { ok: true as const, data: { service: clean, ...(picked ? { source: picked } : {}) } };
+        },
+      },
+      setKey: {
+        doc: "Save local key.",
+        effect: "write",
+        args: obj({ name: txt(128), value: str(10_000) }),
+        async run({ name, value }) {
           const n = name.trim();
           await ops.setKey(n, value);
-          return { name: n, set: true };
-        }, "Retry."),
-    },
-    deleteKey: {
-      doc: "Delete local key.",
-      effect: "write",
-      args: obj({ name: txt(128) }),
-      run: ({ name }) =>
-        wrap(async () => {
+          return { ok: true as const, data: { name: n, set: true } };
+        },
+      },
+      deleteKey: {
+        doc: "Delete local key.",
+        effect: "write",
+        args: obj({ name: txt(128) }),
+        async run({ name }) {
           const n = name.trim();
           await ops.deleteKey(n);
-          return { name: n, deleted: true };
-        }, "Retry."),
-    },
-    importEnv: {
-      doc: "Import .env pairs.",
-      effect: "write",
-      args: obj({ text: str(100_000) }),
-      run: ({ text }) => wrap(async () => ({ imported: await ops.importEnv(text) }), "Check .env."),
-    },
-    configurePersonalAi: {
-      doc: "Configure personal AI.",
-      effect: "write",
-      args: obj({ label: str(120), baseUrl: txt(512), model: txt(128), key: opt(str(2048)), activate: opt(s.boolean()) }),
-      run: (args) => {
-        const fn = ops.configurePersonalAi;
-        if (!fn) return fail("unavailable", "The city doesn’t offer this.", "Unsupported.");
-        const baseUrl = args.baseUrl.trim();
-        const model = args.model.trim();
-        try {
-          new URL(baseUrl);
-        } catch {
-          return fail("invalid", "Enter a valid http:// or https:// address.", "Pass valid URL.", "baseUrl");
-        }
-        if (!model) return fail("invalid", "Enter a model name.", "Pass model.", "model");
-        return wrap(async () => {
+          return { ok: true as const, data: { name: n, deleted: true } };
+        },
+      },
+      importEnv: {
+        doc: "Import .env pairs.",
+        effect: "write",
+        args: obj({ text: str(100_000) }),
+        nextStep: "Check .env.",
+        async run({ text }) {
+          return { ok: true as const, data: { imported: await ops.importEnv(text) } };
+        },
+      },
+      configurePersonalAi: {
+        doc: "Configure personal AI.",
+        effect: "write",
+        args: obj({ label: str(120), baseUrl: txt(512), model: txt(128), key: opt(str(2048)), activate: opt(s.boolean()) }),
+        async run(args) {
+          const fn = ops.configurePersonalAi;
+          if (!fn) return refused("unavailable", "The city doesn’t offer this.", undefined, "Unsupported.");
+          const baseUrl = args.baseUrl.trim();
+          const model = args.model.trim();
+          if (!URL.canParse(baseUrl)) return refused("invalid", "Enter a valid http:// or https:// address.", "baseUrl", "Pass valid URL.");
+          if (!model) return refused("invalid", "Enter a model name.", "model", "Pass model.");
           await fn(args);
-          return { configured: true, baseUrl, model };
-        }, "Retry.");
+          return { ok: true as const, data: { configured: true, baseUrl, model } };
+        },
       },
-    },
-    clearPersonalAi: {
-      doc: "Remove personal AI.",
-      effect: "write",
-      run: () => {
-        const fn = ops.clearPersonalAi;
-        if (!fn) return fail("unavailable", "The city doesn’t offer this.", "Unsupported.");
-        return wrap(async () => {
+      clearPersonalAi: {
+        doc: "Remove personal AI.",
+        effect: "write",
+        async run() {
+          const fn = ops.clearPersonalAi;
+          if (!fn) return refused("unavailable", "The city doesn’t offer this.", undefined, "Unsupported.");
           await fn();
-          return { cleared: true };
-        }, "Retry.");
+          return { ok: true as const, data: { cleared: true } };
+        },
       },
     },
-  });
+    { nextStep: "Retry." },
+  );
 }
 
 export type ServicesCommands = ReturnType<typeof servicesCommands>;

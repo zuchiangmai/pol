@@ -104,8 +104,27 @@ export function offersOf(ctx: Context, warn: (err: unknown) => void): Source<rea
   };
   ctx.effect(() => ctx.slots.subscribe("desk.widget", read), "ui-widgets.offers");
   ctx.on("locale/change", read);
+  ctx.on("ui-city/named" as keyof import("cordis").Events, read);
   read();
   return offers;
+}
+
+const NO_QUICKS: ReadonlySet<string> = new Set();
+
+export function quicksOf(ctx: Context): Source<ReadonlySet<string>> {
+  const quicks = cell<ReadonlySet<string>>(NO_QUICKS);
+  const read = (): void => {
+    const ids = ctx.slots
+      .entriesOfSlot("desk.quick")
+      .map((entry) => entry.options.id ?? "")
+      .filter((id) => id !== "");
+    const was = quicks.getSnapshot();
+    if (ids.length === was.size && ids.every((id) => was.has(id))) return;
+    quicks.set(ids.length === 0 ? NO_QUICKS : new Set(ids));
+  };
+  ctx.effect(() => ctx.slots.subscribe("desk.quick", read), "ui-widgets.quicks");
+  read();
+  return quicks;
 }
 
 export type WidgetChoices = Readonly<Record<string, readonly WidgetOption[]>>;

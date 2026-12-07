@@ -6,6 +6,7 @@ interface GlobalCliFlags {
   readonly json: boolean;
   readonly dryRun: boolean;
   readonly local: boolean;
+  readonly daemon: boolean;
   readonly schema: boolean;
   readonly list: boolean;
   readonly yes: boolean;
@@ -49,6 +50,7 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
   let json = false;
   let dryRun = false;
   let local = false;
+  let daemon = false;
   let schema = false;
   let list = false;
   let yes = false;
@@ -78,6 +80,10 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
     }
     if (token === "--local") {
       local = true;
+      continue;
+    }
+    if (token === "--daemon") {
+      daemon = true;
       continue;
     }
     if (token === "--schema") {
@@ -189,6 +195,7 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
     json,
     dryRun,
     local,
+    daemon,
     schema,
     list,
     yes,

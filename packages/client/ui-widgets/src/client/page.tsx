@@ -14,7 +14,6 @@ import {
   type ComponentType,
   type CSSProperties,
   type ReactNode,
-  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -59,6 +58,8 @@ import "@pol/ui-kit/kiln.css";
 import "./desk.css";
 import { type Arranging, type Grip, type Sizer, type Spans, useArrange } from "./drag.ts";
 import { useHold } from "./press.ts";
+import { useQuickCaptureClick } from "./quick-keys.ts";
+import { QuickLookSheet, type QuickOpen } from "./quick-look.tsx";
 import { shapeWord } from "./shape-words.ts";
 import type { DeskStoreProps } from "./store.ts";
 
@@ -68,6 +69,7 @@ export interface DeskFace extends DeskModel {
   readonly hooks: DeskModel["hooks"] & {
     readonly turns: Source<Turn>;
     readonly offers: Source<readonly WidgetOffer[]>;
+    readonly quicks: Source<ReadonlySet<string>>;
     readonly choices: Source<WidgetChoices>;
     readonly home: Source<HomeLayout | undefined>;
   };
@@ -80,8 +82,11 @@ export interface Turn {
   readonly by: -1 | 0 | 1;
 }
 
-export type DeskProps = EntryProps<"main", DeskFace, "desk.widget" | "desk.edit", "pol-shell"> & DeskStoreProps;
+export type DeskProps = EntryProps<"main", DeskFace, "desk.widget" | "desk.quick" | "desk.edit", "pol-shell"> & DeskStoreProps;
 type T = DeskProps["t"];
+
+const EMPTY_QUICKS: ReadonlySet<string> = new Set();
+const defaultUseQuicks: SourceHook<ReadonlySet<string>> = (pick) => pick(EMPTY_QUICKS);
 
 export function DeskPage(props: DeskProps): ReactNode {
   return <DeskFrame {...props} Home={Pages} />;
@@ -103,6 +108,7 @@ export function DeskFrame({
   useCanLogin,
   useTurns,
   useOffers,
+  useQuicks = defaultUseQuicks,
   useChoices,
   useHome,
   useStore,
@@ -123,13 +129,29 @@ export function DeskFrame({
   const me = useMe((value) => value.did);
   const avatar = useAvatar(me ?? "", (a) => a);
   const canLogin = useCanLogin((up) => up);
+  const apps = useApps((list) => list);
   const editing = useStore((state) => state.editing) && me !== undefined;
   const phoneEditing = editing && !wide;
+  const [quickOpen, setQuickOpen] = useState(false);
+  useEffect(() => {
+    if (me !== undefined || !activateApp) return;
+    const timer = setTimeout(() => {
+      for (const app of apps) {
+        const fills = (app as { readonly fills?: readonly string[] }).fills;
+        const roles = (app as { readonly for?: readonly string[] }).for ?? [];
+        if (app.enabled && widgetsFrom(app) && roles.length === 0 && (fills === undefined || fills.includes("desk"))) {
+          activateApp(app.id);
+        }
+      }
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [me, apps, activateApp]);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape and a press on a page's bare ground end editing as 完成 does, which stays the control
     <div
       id="desk"
       data-editing={editing ? "" : undefined}
+      data-quick-open={quickOpen ? "" : undefined}
       onKeyDown={
         editing
           ? (event) => {
@@ -189,6 +211,7 @@ export function DeskFrame({
         useLooks={useLooks}
         useTurns={useTurns}
         useOffers={useOffers}
+        useQuicks={useQuicks}
         useChoices={useChoices}
         useHome={useHome}
         useStore={useStore}
@@ -198,6 +221,7 @@ export function DeskFrame({
         {...(warmApp ? { warmApp } : {})}
         {...(activateApp ? { activateApp } : {})}
         arrangeHome={arrangeHome}
+        onQuickScale={setQuickOpen}
         words={words}
         t={t}
         tail={me !== undefined ? <Widgets useWidgets={useWidgets} report={report} after={after} /> : null}
@@ -215,6 +239,7 @@ export type HomeProps = Pick<
   | "useLooks"
   | "useTurns"
   | "useOffers"
+  | "useQuicks"
   | "useChoices"
   | "useHome"
   | "useStore"
@@ -226,7 +251,7 @@ export type HomeProps = Pick<
   | "arrangeHome"
   | "words"
   | "t"
-> & { readonly signed: boolean; readonly tail: ReactNode };
+> & { readonly signed: boolean; readonly tail: ReactNode; readonly onQuickScale: (open: boolean) => void };
 
 interface Place {
   readonly key: string;
@@ -271,19 +296,17 @@ export function useShown(
   );
   const offered = useOffers((list) => list);
   const stored = useHome((home) => home);
+  const viewer = signed ? here : undefined;
   const usable = useMemo(() => {
-    if (!signed) return [];
     const down = new Set(failed.split(" "));
-    const names = new Set([
-      ...Object.keys(BUILT_IN),
-      ...shown.filter((app) => widgetsFrom(app) && !down.has(app.id)).map((app) => app.name),
-    ]);
-    return offered.filter((offer) => names.has(offer.app));
+    const builtIn = Object.keys(BUILT_IN).filter((name) => signed || name !== "vault");
+    const names = new Set([...builtIn, ...shown.filter((app) => widgetsFrom(app) && !down.has(app.id)).map((app) => app.name)]);
+    return offered.filter((offer) => names.has(offer.app) && (signed || forPerson(offer.for ?? [], undefined)));
   }, [offered, shown, signed, failed]);
-  const home = useMemo(() => homeOf(stored, usable), [stored, usable]);
-  const pages = useMemo(() => (signed ? pagesFor(home, usable, here, editing) : []), [signed, home, usable, here, editing]);
-  const offers = useMemo(() => usable.filter((offer) => forPerson(offer.for ?? [], here)), [usable, here]);
-  const rows = useMemo(() => (signed ? pageRowsFor(home, usable, here) : []), [signed, home, usable, here]);
+  const home = useMemo(() => homeOf(signed ? stored : undefined, usable), [signed, stored, usable]);
+  const pages = useMemo(() => pagesFor(home, usable, viewer, editing), [home, usable, viewer, editing]);
+  const offers = useMemo(() => usable.filter((offer) => forPerson(offer.for ?? [], viewer)), [usable, viewer]);
+  const rows = useMemo(() => (signed ? pageRowsFor(home, usable, viewer) : []), [signed, home, usable, viewer]);
   const byName = useMemo(() => new Map(shown.map((app) => [app.name, app])), [shown]);
   return { shown, offers, home, pages, rows, byName };
 }
@@ -302,6 +325,7 @@ export const pageTitle = (page: string, t: T): string => {
 };
 
 export interface HomeEdit {
+  readonly signed: boolean;
   readonly editing: boolean;
   readonly wide: boolean;
   readonly begin: () => void;
@@ -426,6 +450,7 @@ export function useHomeEdit(
     </>
   );
   return {
+    signed,
     editing,
     wide,
     begin: () => actions.setEditing(true),
@@ -540,6 +565,110 @@ export function useTurnToPage(screens: readonly PageScreen[], turn: (at: number)
   }, []);
 }
 
+export interface QuickDesk {
+  readonly activeId: string | undefined;
+  readonly has: (id: string) => boolean;
+  readonly open: (widget: WidgetOffer, el: HTMLElement) => void;
+  readonly sheet: ReactNode;
+}
+
+export function useQuickLook(
+  {
+    renderSlot,
+    useLooks,
+    useQuicks = defaultUseQuicks,
+    go,
+    openApp,
+    onQuickScale,
+    words,
+    t,
+  }: Pick<HomeProps, "renderSlot" | "useLooks" | "useQuicks" | "go" | "openApp" | "onQuickScale" | "words" | "t">,
+  { pages, offers, byName }: Pick<Shown, "pages" | "offers" | "byName">,
+  editing: boolean,
+): QuickDesk {
+  const quicks = useQuicks((set) => set);
+  const looks = useLooks((all) => all);
+  const [picked, setPicked] = useState<
+    | {
+        readonly id: string;
+        readonly fromRect: DOMRect | undefined;
+        readonly readOriginRect: () => DOMRect | undefined;
+      }
+    | undefined
+  >(undefined);
+
+  useEffect(() => {
+    if (editing && picked !== undefined) {
+      onQuickScale(false);
+      setPicked(undefined);
+    }
+  }, [editing, picked, onQuickScale]);
+
+  const activeOpen = useMemo((): QuickOpen | undefined => {
+    if (!picked || editing || !quicks.has(picked.id)) return undefined;
+    const widget = pages.flatMap((page) => page.widgets).find((one) => one.id === picked.id) ?? offers.find((one) => one.id === picked.id);
+    if (!widget) return undefined;
+    const appId = byName.get(widget.app)?.id;
+    const look = (appId !== undefined ? looks[appId] : undefined) ?? BUILT_IN[widget.app];
+    if (!look) return undefined;
+    const mark: DeskMark = { icon: markIcon(look), ground: markClass(look), colors: markColors(look) };
+    const builtHref = BUILT_IN_HREF[widget.app];
+    const openFull = appId !== undefined ? () => openApp(appId) : builtHref !== undefined ? () => go(builtHref) : undefined;
+    return {
+      widget,
+      mark,
+      fromRect: picked.fromRect,
+      readOriginRect: picked.readOriginRect,
+      ...(openFull ? { openFull } : {}),
+    };
+  }, [picked, editing, quicks, pages, offers, byName, looks, openApp, go]);
+
+  useEffect(() => {
+    if (picked !== undefined && activeOpen === undefined) {
+      onQuickScale(false);
+      setPicked(undefined);
+    }
+  }, [picked, activeOpen, onQuickScale]);
+
+  const openById = useCallback(
+    (id: string, el: HTMLElement) => {
+      if (editing || !quicks.has(id)) return;
+      const fromRect = el.getBoundingClientRect();
+      onQuickScale(true);
+      setPicked({
+        id,
+        fromRect,
+        readOriginRect: () => (el.isConnected ? el.getBoundingClientRect() : undefined),
+      });
+    },
+    [editing, quicks, onQuickScale],
+  );
+
+  useQuickCaptureClick(!editing && quicks.size > 0, (id) => !editing && quicks.has(id), openById);
+
+  const sheet = (
+    <QuickLookSheet
+      open={activeOpen}
+      onClosing={() => onQuickScale(false)}
+      onClosed={() => {
+        onQuickScale(false);
+        setPicked(undefined);
+      }}
+      go={go}
+      renderQuick={(id, owner) => renderSlot("desk.quick", owner, { only: id })}
+      openFullLabel={t("Open Full App")}
+      closeLabel={words.os("Close")}
+    />
+  );
+
+  return {
+    activeId: activeOpen?.widget.id,
+    has: (id: string) => !editing && quicks.has(id),
+    open: (widget: WidgetOffer, el: HTMLElement) => openById(widget.id, el),
+    sheet,
+  };
+}
+
 function Pages({
   renderSlot,
   signed,
@@ -548,6 +677,7 @@ function Pages({
   useTile,
   useLooks,
   useOffers,
+  useQuicks,
   useChoices,
   useHome,
   useStore,
@@ -557,6 +687,7 @@ function Pages({
   warmApp,
   activateApp,
   arrangeHome,
+  onQuickScale,
   words,
   t,
   tail,
@@ -565,6 +696,7 @@ function Pages({
   const shownNow = useShown({ useApps, useCity, useLooks, useOffers, useHome }, signed, editingNow);
   const { shown, pages, byName } = shownNow;
   const edit = useHomeEdit({ renderSlot, useStore, useLooks, useChoices, actions, arrangeHome, words, t }, shownNow, signed, PHONE_GRID);
+  const quick = useQuickLook({ renderSlot, useLooks, useQuicks, go, openApp, onQuickScale, words, t }, shownNow, edit.editing);
   const arrange = useArrange(pages, edit.editing, PHONE_GRID, edit);
   const screens = useMemo(() => screensOf(arrange.pages, PHONE_GRID, edit.editing), [arrange.pages, edit.editing]);
   const icons = useMemo(
@@ -599,6 +731,7 @@ function Pages({
                 renderSlot={renderSlot}
                 edit={edit}
                 arrange={arrange}
+                quick={quick}
                 t={t}
               />
             ))}
@@ -677,13 +810,20 @@ function Pages({
       </nav>
       {edit.sheet(target, turnTo)}
       {edit.overlays}
+      {quick.sheet}
     </>
   );
 }
 
 const BUILT_IN: Readonly<Record<string, Pick<Look, "icon" | "color">>> = {
+  city: { icon: "p-acropolis", color: "clay" },
   passport: { icon: "p-passport", color: "blue" },
   vault: { icon: "p-pithos", color: "ink" },
+};
+
+const BUILT_IN_HREF: Readonly<Record<string, string>> = {
+  passport: "/passport",
+  vault: "/vault",
 };
 
 interface CardPlaceProps {
@@ -693,13 +833,28 @@ interface CardPlaceProps {
   readonly size: CardSize;
   readonly useLooks: SourceHook<Looks>;
   readonly draw: (owner: DeskWidgetOwner) => ReactNode;
+  readonly hasQuick?: boolean | undefined;
+  readonly quickOrigin?: boolean | undefined;
   readonly grip?: Grip;
   readonly remove?: { readonly label: string; readonly go: () => void };
   readonly resize?: { readonly label: string; readonly sizer: Sizer };
   readonly menu?: readonly ContextMenuEntry[];
 }
 
-export function CardPlace({ widget, page, appId, size, useLooks, draw, grip, remove, resize, menu }: CardPlaceProps): ReactNode {
+export function CardPlace({
+  widget,
+  page,
+  appId,
+  size,
+  useLooks,
+  draw,
+  hasQuick,
+  quickOrigin,
+  grip,
+  remove,
+  resize,
+  menu,
+}: CardPlaceProps): ReactNode {
   const own = useLooks((looks): Look | undefined => (appId === undefined ? undefined : looks[appId]));
   const look = own ?? BUILT_IN[widget.app];
   if (look === undefined) return null;
@@ -711,10 +866,21 @@ export function CardPlace({ widget, page, appId, size, useLooks, draw, grip, rem
       data-page={page}
       data-size={size}
       data-shape={widget.shape}
+      data-quick={hasQuick ? "" : undefined}
+      data-quick-origin={quickOrigin ? "" : undefined}
       {...grip}
       onPointerDown={(event) => {
         grip?.onPointerDown(event);
         if (remove !== undefined || event.pointerType !== "mouse") event.stopPropagation();
+      }}
+      onPointerMove={(event) => {
+        grip?.onPointerMove(event);
+        if (remove !== undefined || event.pointerType !== "mouse") return;
+        const el = event.currentTarget;
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        el.style.setProperty("--mx", `${Math.round(event.clientX - rect.left)}px`);
+        el.style.setProperty("--my", `${Math.round(event.clientY - rect.top)}px`);
       }}
     >
       <div className={`card-face ${mark.ground}`} style={groundOf(look)} inert={remove ? true : undefined}>
@@ -746,11 +912,12 @@ type HomeCardProps = Pick<CardPlaceProps, "widget" | "page" | "appId" | "useLook
   Pick<DeskProps, "renderSlot"> & {
     readonly edit: HomeEdit;
     readonly arrange: Arranging;
+    readonly quick?: QuickDesk | undefined;
     readonly t: T;
   };
 
 export function widgetMenu(widget: WidgetOffer, edit: HomeEdit, arrange: Arranging, t: T): readonly ContextMenuEntry[] | undefined {
-  if (edit.editing && !edit.wide) return undefined;
+  if (!edit.signed || (edit.editing && !edit.wide)) return undefined;
   const sizes = arrange.sizes(widget);
   const sized: readonly ContextMenuEntry[] =
     sizes.length > 1
@@ -775,9 +942,10 @@ export function widgetMenu(widget: WidgetOffer, edit: HomeEdit, arrange: Arrangi
   return [...set, ...sized, ...begin, { kind: "action", label: t("Remove Widget"), danger: true, onSelect: () => edit.takeOff(widget) }];
 }
 
-export function HomeCard({ widget, page, appId, useLooks, renderSlot, edit, arrange, t }: HomeCardProps): ReactNode {
+export function HomeCard({ widget, page, appId, useLooks, renderSlot, edit, arrange, quick, t }: HomeCardProps): ReactNode {
   const editing = edit.editing;
   const menu = widgetMenu(widget, edit, arrange, t);
+  const canQuick = !editing && quick?.has(widget.id) === true;
   return (
     <CardPlace
       widget={widget}
@@ -786,6 +954,12 @@ export function HomeCard({ widget, page, appId, useLooks, renderSlot, edit, arra
       size={drawnSize(widget.shape)}
       useLooks={useLooks}
       draw={(owner) => renderSlot("desk.widget", owner, { only: widget.id })}
+      {...(canQuick && quick
+        ? {
+            hasQuick: true,
+            quickOrigin: quick.activeId === widget.id,
+          }
+        : {})}
       {...(editing
         ? {
             grip: arrange.grip(page, widget.id),

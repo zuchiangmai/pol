@@ -5,7 +5,7 @@ import type {} from "@pol/ui-layout";
 import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
 import type { Draft, FileRef, SiteFile, StudioDraft } from "../model.ts";
-import { GardenCard, type GardenCardFace, pageOptions } from "./card.tsx";
+import { GardenCard, type GardenCardFace, GardenFacesCard, pageOptions } from "./card.tsx";
 import { dataUrlBytes, importHtml } from "./lib/file.ts";
 import { detectPortraitFocal } from "./lib/focal.ts";
 import { shrink } from "./lib/image.ts";
@@ -14,6 +14,7 @@ import { extractPdfTextLocal } from "./lib/pdf-extract.ts";
 import { strip } from "./lib/strip.ts";
 import { buildStaticPreview, guessMime, readZip } from "./lib/zip.ts";
 import { GardenPage } from "./page.tsx";
+import { GardenFacesQuick, GardenPagesQuick } from "./quick.tsx";
 import { type ReadFace, ReadPage } from "./read.tsx";
 import { type GardenFace, gardenUiStore, type Imported, type SvgNode } from "./store.ts";
 import { type WhoGardenFace, WhoGardenHosted, WhoGardenPage } from "./who.tsx";
@@ -497,6 +498,12 @@ export function apply(ctx: Context): void {
       options: derive([model.sources.garden, words], (g) => pageOptions(g.exhibits, (s, values) => sentence("garden", s, values))),
     },
   };
+  const facesWidget: DeskWidget = {
+    shape: "small",
+    shapes: ["medium"],
+    page: "city",
+    what: () => sentence("garden", "Residents who joined or updated their pages lately"),
+  };
   ctx.slots.inject("desk.widget", () =>
     ctx.slots.register(
       {
@@ -509,5 +516,24 @@ export function apply(ctx: Context): void {
       },
       GardenCard,
     ),
+  );
+  ctx.slots.inject("desk.widget", () =>
+    ctx.slots.register(
+      {
+        name: "desk.widget",
+        id: "garden/faces",
+        label: () => sentence("garden", "New Faces"),
+        order: 20,
+        locale: "garden",
+        inject: () => ({ ...cardFace, widget: facesWidget }),
+      },
+      GardenFacesCard,
+    ),
+  );
+  ctx.slots.inject("desk.quick", () =>
+    ctx.slots.register({ name: "desk.quick", id: "garden/pages", locale: "garden", inject: () => cardFace }, GardenPagesQuick),
+  );
+  ctx.slots.inject("desk.quick", () =>
+    ctx.slots.register({ name: "desk.quick", id: "garden/faces", locale: "garden", inject: () => cardFace }, GardenFacesQuick),
   );
 }

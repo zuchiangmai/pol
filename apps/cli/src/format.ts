@@ -198,12 +198,14 @@ export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
     "  pol mcp [--dir <path>] [--city <url>] [--local] [--pass <token-or-file>]",
     "  pol svc <list|schema|call> --host <url> [options]",
     "  pol host status --dir <data-dir> [--json]",
+    "  pol daemon <start|status|stop> [--dir <path>] [--city <did-or-url>] [--local] [--json]",
     "  pol completion <bash|zsh|fish>",
     "  pol agent <start|get|watch|approve|say|stop|list> --host <url> [options]",
     "  pol --profile <host|dev|device|page|health|cli|mcp> [--patch <layer.json>]... [--dump]",
     "",
     "Global Options:",
     "  --local                  Run offline using local device storage only",
+    "  --daemon                 Route execution through a warm local daemon if running",
     "  --json                   Output strict machine-readable JSON",
     "  --dry-run                Validate arguments and permissions without running",
     "  --fields <a,b,c>         Project output to selected field paths",
@@ -295,8 +297,8 @@ export function formatCommandHelp(entry: AppSchemaEntry, cmdName: string, descri
     "",
     "Global Options:",
     descriptor.effect === "read"
-      ? "  --local  --json  --dry-run  --fields <a,b>  --max-items <n>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --yes  --help"
-      : "  --local  --json  --dry-run  --fields <a,b>  --max-items <n>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --idempotency-key <key>  --yes  --help",
+      ? "  --local  --daemon  --json  --dry-run  --fields <a,b>  --max-items <n>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --yes  --help"
+      : "  --local  --daemon  --json  --dry-run  --fields <a,b>  --max-items <n>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --idempotency-key <key>  --yes  --help",
   ];
   const errs = descriptor.errs ? Object.entries(descriptor.errs) : [];
   if (errs.length > 0) {

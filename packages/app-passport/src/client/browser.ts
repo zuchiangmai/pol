@@ -1,3 +1,4 @@
+import { unwrapCommands } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { bindCommands } from "@pol/ui/helpers";
 import type {} from "@pol/ui-identity";
@@ -164,6 +165,7 @@ export const browser: PassportBrowser = {
 
 export function passportFace(ctx: Context, model: PassportModel): () => PassportFace {
   const cmds = bindCommands(model.commands, "pol-passport");
+  const unwrapped = unwrapCommands(cmds);
   const words = {
     passport: domain("passport"),
     os: domain("os"),
@@ -179,11 +181,7 @@ export function passportFace(ctx: Context, model: PassportModel): () => Passport
     ...browser,
     hooks: model.sources,
     words,
-    code: async (city) => {
-      const res = await cmds.code(city ? { city } : {});
-      if (!res.ok) throw new Error(res.error.messageKey);
-      return res.data.code;
-    },
+    code: async (city) => (await unwrapped.code(city ? { city } : {})).code,
     claim: (city, keep) => cmds.claimInvite({ city, ...(keep !== undefined ? { keepHandle: keep } : {}) }).then(() => undefined),
     settle: (city, keep) => cmds.acceptReserved({ city, keepHandle: keep }).then(() => undefined),
     ask: (city, invitation, note) =>

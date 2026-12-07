@@ -1,7 +1,7 @@
 import type { EntryProps, Source } from "@pol/ui";
 import { DeskCard, DeskCardLead, type DeskCardRow, DeskCardRows, DeskHead, type DeskMark } from "@pol/ui-kit/desk-card";
 import type {} from "@pol/ui-widgets/model";
-import { type ReactNode, type UIEvent, useMemo, useRef, useState } from "react";
+import { type ReactNode, type UIEvent, useId, useMemo, useRef, useState } from "react";
 import type { Plaza, PlazaConfig, PlazaEvent, ShowcaseEvent, ShowcasePhoto } from "../model.ts";
 import { rulesOf } from "../rules.ts";
 import { splitShowcase, under, wall } from "../when.ts";
@@ -22,11 +22,56 @@ export interface CardItem {
   readonly photo?: ShowcasePhoto;
 }
 
+export interface WindowSummary {
+  readonly heroes: readonly ShowcaseEvent[];
+  readonly shownCount: number;
+  readonly daysSince: number | null;
+  readonly stale: boolean;
+}
+
 const CARD_ITEMS = 3;
 const MOMENT_SLIDES = 6;
 const FLASH_ITEMS = 12;
 const FLASH_PHOTOS = 2;
 const FLASH_NOTES = 1;
+const DAY_MS = 86_400_000;
+
+const two = (n: number): string => String(n).padStart(2, "0");
+
+export function CourtyardDuskArt({ className = "pz-w-dusk" }: { readonly className?: string }): ReactNode {
+  const uid = useId();
+  const skyId = `${uid}-sky`;
+  const glowId = `${uid}-glow`;
+  return (
+    <svg className={className} viewBox="0 0 360 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id={skyId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#1b3552" />
+          <stop offset="56%" stopColor="#5a4558" />
+          <stop offset="100%" stopColor="#c8643c" />
+        </linearGradient>
+        <radialGradient id={glowId} cx="0.62" cy="0.58" r="0.48">
+          <stop offset="0%" stopColor="#f6c7a8" stopOpacity="0.82" />
+          <stop offset="100%" stopColor="#c8643c" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <rect width="360" height="180" fill={`url(#${skyId})`} />
+      <circle cx="226" cy="96" r="76" fill={`url(#${glowId})`} />
+      <path d="M0 124 Q88 96 174 118 T360 112 L360 180 L0 180 Z" fill="#182736" opacity="0.52" />
+      <polygon points="58,108 180,62 302,108 282,114 180,76 78,114" fill="#14202b" />
+      <polygon points="84,114 180,80 276,114" fill="#233342" />
+      <rect x="96" y="114" width="7" height="44" fill="#14202b" />
+      <rect x="148" y="114" width="7" height="44" fill="#14202b" />
+      <rect x="205" y="114" width="7" height="44" fill="#14202b" />
+      <rect x="257" y="114" width="7" height="44" fill="#14202b" />
+      <circle cx="125" cy="126" r="5" fill="#f6c7a8" />
+      <circle cx="180" cy="124" r="6" fill="#ffd9ba" />
+      <circle cx="235" cy="126" r="5" fill="#f6c7a8" />
+      <rect x="44" y="156" width="272" height="8" rx="2" fill="#14202b" />
+      <rect x="24" y="164" width="312" height="16" fill="#0f1822" />
+    </svg>
+  );
+}
 
 export function cardItems(
   events: readonly ShowcaseEvent[],
@@ -46,6 +91,17 @@ export function cardItems(
 export function momentSlides(events: readonly ShowcaseEvent[], config: PlazaConfig, now: number): readonly ShowcaseEvent[] {
   const { heroes, scenes } = splitShowcase(events, rulesOf(config), now);
   return [...heroes, ...scenes].filter((event) => event.photos.length > 0).slice(0, MOMENT_SLIDES);
+}
+
+export function windowSummary(events: readonly ShowcaseEvent[], config: PlazaConfig, now: number): WindowSummary {
+  const { heroes, scenes, chronicles, shownCount } = splitShowcase(events, rulesOf(config), now);
+  const all = [...heroes, ...scenes, ...chronicles];
+  if (all.length === 0) {
+    return { heroes, shownCount: 0, daysSince: null, stale: false };
+  }
+  const latest = all.reduce((max, ev) => Math.max(max, Math.min(ev.start, now)), Number.NEGATIVE_INFINITY);
+  const daysSince = Math.max(0, Math.floor((now - (Number.isFinite(latest) ? latest : now)) / DAY_MS));
+  return { heroes, shownCount, daysSince, stale: daysSince > 7 };
 }
 
 export type FlashItem = {
@@ -95,7 +151,11 @@ function MomentSlide({ event, useFile, t }: { readonly event: ShowcaseEvent; rea
     .join(" · ");
   return (
     <a className="pz-w-mo-slide" href={event.href}>
-      {src ? <img className="pz-w-mo-pic" src={src} alt="" loading="lazy" draggable={false} /> : null}
+      {src ? (
+        <img className="pz-w-mo-pic" src={src} alt="" loading="lazy" draggable={false} />
+      ) : (
+        <CourtyardDuskArt className="pz-w-mo-art" />
+      )}
       <span className="pz-w-mo-said">
         <span className="pz-w-mo-date">{date}</span>
         <span className="pz-w-mo-title" dir="auto">
@@ -138,6 +198,7 @@ function Moments({
     if (!box) return;
     box.scrollTo({ left: ((current + 1) % slides.length) * box.clientWidth });
   };
+  const counter = <span className="pz-w-mo-counter">{`${two(current + 1)} / ${two(slides.length)}`}</span>;
   return (
     <div className="dc pz-w-mo">
       <div className="pz-w-mo-track" ref={track} onScroll={onScroll}>
@@ -146,7 +207,7 @@ function Moments({
         ))}
       </div>
       <div className="pz-w-mo-head">
-        <DeskHead mark={mark} name={name} href="/plaza" light />
+        <DeskHead mark={mark} name={name} href="/plaza" light aside={counter} />
       </div>
       {slides.length > 1 ? (
         <>
@@ -155,7 +216,15 @@ function Moments({
               <span key={event.id} className="pz-w-mo-dot" data-on={i === current ? "" : undefined} />
             ))}
           </span>
-          <button type="button" className="pz-w-mo-next" aria-label={t("Next moment")} onClick={next}>
+          <button
+            type="button"
+            className="pz-w-mo-next"
+            aria-label={t("Next moment")}
+            onClick={(e) => {
+              e.stopPropagation();
+              next();
+            }}
+          >
             {NEXT}
           </button>
         </>
@@ -180,6 +249,11 @@ export function PlazaCard({ size, mark, name, usePlaza, useNow, useFile, t }: Pr
     return (
       <DeskCard>
         {head}
+        {loaded ? (
+          <div className="pz-w-dusk-frame" aria-hidden="true">
+            <CourtyardDuskArt />
+          </div>
+        ) : null}
         <DeskCardLead href="/plaza" title={loaded ? t("No events showing") : undefined} />
       </DeskCard>
     );
@@ -196,6 +270,11 @@ export function PlazaCard({ size, mark, name, usePlaza, useNow, useFile, t }: Pr
   return (
     <DeskCard>
       {head}
+      {!cover ? (
+        <div className="pz-w-dusk-frame" aria-hidden="true">
+          <CourtyardDuskArt />
+        </div>
+      ) : null}
       <DeskCardLead
         href={lead.event.href}
         cover={cover}
@@ -245,6 +324,66 @@ export function PlazaFlash({ mark, name, usePlaza, useNow, useFile, t }: Props):
             </span>
           </a>
         ))}
+      </div>
+    </div>
+  );
+}
+
+function WindowTile({
+  event,
+  slot,
+  useFile,
+}: {
+  readonly event: ShowcaseEvent | undefined;
+  readonly slot: number;
+  readonly useFile: UseFile;
+}): ReactNode {
+  const src = usePhotoSrc(event?.photos[0], useFile);
+  if (!event) {
+    return <span className="pz-w-win-tile pz-w-win-empty" data-slot={slot} aria-hidden="true" />;
+  }
+  return (
+    <a className="pz-w-win-tile" href={event.href} data-slot={slot} title={event.title}>
+      {src ? (
+        <img src={src} alt="" loading="lazy" draggable={false} />
+      ) : (
+        <span className="pz-w-win-monogram">{(event.title.trim()[0] ?? "·").toUpperCase()}</span>
+      )}
+    </a>
+  );
+}
+
+export function PlazaWindow({ mark, name, usePlaza, useNow, useFile, t }: Props): ReactNode {
+  const events = usePlaza((plaza) => plaza.events);
+  const config = usePlaza((plaza) => plaza.config);
+  const loaded = usePlaza((plaza) => plaza.loaded !== false);
+  const now = useNow((n) => n);
+  const summary = useMemo(() => windowSummary(events, config, now), [events, config, now]);
+  const slots = [0, 1, 2] as const;
+
+  return (
+    <div className="dc pz-w-win">
+      <DeskHead mark={mark} name={name} href="/plaza" />
+      <div className="pz-w-win-grid">
+        {slots.map((slot) => (
+          <WindowTile key={slot} slot={slot} event={summary.heroes[slot]} useFile={useFile} />
+        ))}
+      </div>
+      <div className="pz-w-win-foot">
+        <b className="pz-w-win-count">
+          {summary.shownCount > 0
+            ? t("{n, plural, one {# featured} other {# featured}}", { n: summary.shownCount })
+            : loaded
+              ? t("No featured events")
+              : ""}
+        </b>
+        {summary.daysSince !== null ? (
+          <span className="pz-w-win-age" data-stale={summary.stale ? "" : undefined}>
+            {summary.daysSince === 0
+              ? t("Updated today")
+              : t("{n, plural, one {# day since last} other {# days since last}}", { n: summary.daysSince })}
+          </span>
+        ) : null}
       </div>
     </div>
   );

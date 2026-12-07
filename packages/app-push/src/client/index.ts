@@ -1,4 +1,5 @@
 import type { MainProps } from "@pol/ui";
+import { scheduleIdle } from "@pol/ui-kit/host";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { createElement, type ReactNode, useEffect } from "react";
@@ -8,33 +9,6 @@ import type { PushPage as PushPageComponent, pushFace, pushStore } from "./page.
 export const inject = ["slots", "layout", "locale", "model.push"];
 
 const KEY = "push";
-
-interface IdleHost {
-  readonly requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
-  readonly cancelIdleCallback?: (id: number) => void;
-}
-
-function scheduleIdle(cb: () => void): () => void {
-  let off = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let idleId: number | undefined;
-  const host = globalThis as IdleHost;
-  const run = (): void => {
-    if (off) return;
-    if (typeof document !== "undefined" && document.documentElement.dataset.polBoot && document.documentElement.dataset.polReady !== "1") {
-      timer = setTimeout(run, 200);
-      return;
-    }
-    if (typeof host.requestIdleCallback === "function") idleId = host.requestIdleCallback(() => !off && cb(), { timeout: 2_000 });
-    else timer = setTimeout(() => !off && cb(), 50);
-  };
-  timer = setTimeout(run, 0);
-  return () => {
-    off = true;
-    clearTimeout(timer);
-    if (idleId !== undefined) host.cancelIdleCallback?.(idleId);
-  };
-}
 
 const targetsPush = (at: PanelInfo): boolean => at.activePanelId === KEY || at.path === "/push" || at.path === "/push/";
 

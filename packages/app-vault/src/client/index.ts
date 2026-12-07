@@ -1,6 +1,7 @@
-import { unwrapOutcome } from "@pol/app-kit";
+import { unwrapCommands } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { bindCommands, defineStore } from "@pol/ui/helpers";
+import { scheduleIdle } from "@pol/ui-kit/host";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { createElement, type ReactNode, useEffect } from "react";
@@ -11,34 +12,6 @@ import type * as PageMod from "./page.tsx";
 export const inject = ["slots", "layout", "model.vault"];
 
 const KEY = "app-vault";
-
-type IdleHost = {
-  readonly requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
-  readonly cancelIdleCallback?: (id: number) => void;
-};
-
-function scheduleIdle(cb: () => void): () => void {
-  let off = false;
-  let t: ReturnType<typeof setTimeout> | undefined;
-  let id: number | undefined;
-  const h = globalThis as IdleHost;
-  const run = (): void => {
-    if (off) return;
-    const d = typeof document !== "undefined" ? document.documentElement.dataset : undefined;
-    if (d?.polBoot && d.polReady !== "1") {
-      t = setTimeout(run, 200);
-      return;
-    }
-    if (typeof h.requestIdleCallback === "function") id = h.requestIdleCallback(() => !off && cb(), { timeout: 2_000 });
-    else t = setTimeout(() => !off && cb(), 50);
-  };
-  t = setTimeout(run, 0);
-  return () => {
-    off = true;
-    if (t !== undefined) clearTimeout(t);
-    if (id !== undefined) h.cancelIdleCallback?.(id);
-  };
-}
 
 const targetsVault = (at: PanelInfo): boolean =>
   at.activePanelId === KEY ||
@@ -77,7 +50,8 @@ const vaultUiStore = () =>
 
 export async function apply(ctx: Context): Promise<void> {
   const model = ctx["model.vault"];
-  const cmds = bindCommands(model.commands, "pol-vault");
+  const rawCmds = bindCommands(model.commands, "pol-vault");
+  const cmds = unwrapCommands(rawCmds);
   const stamp = () => new Date().toISOString().slice(0, 10);
   const filePrefix = () => (model.sources.vault.getSnapshot().me ? model.sources.folder.getSnapshot().didDir.slice(0, 20) : "vault");
 
@@ -88,33 +62,33 @@ export async function apply(ctx: Context): Promise<void> {
 
   const face = (): VaultFace => ({
     hooks: { vault: model.sources.vault, folder: model.sources.folder },
-    readHostSpace: async () => void (await unwrapOutcome(cmds.sync({ action: "hostSpace" }))),
+    readHostSpace: async () => void (await cmds.sync({ action: "hostSpace" })),
     pinMissingFiles: async () => {
-      const r = await unwrapOutcome(cmds.sync({ action: "pinFiles" }));
+      const r = await cmds.sync({ action: "pinFiles" });
       return { fetched: r.fetched ?? 0, stillMissing: r.stillMissing ?? 0 };
     },
-    clearCityCache: async (cityDid) => (await unwrapOutcome(cmds.clear({ cityDid }))).removed,
+    clearCityCache: async (cityDid) => (await cmds.clear({ cityDid })).removed,
     inspectEntry: async (id) => {
-      const r = await cmds.inspect({ id });
+      const r = await rawCmds.inspect({ id });
       if (r.ok) return r.data.entry;
       if (r.error.code === "not_found") return undefined;
       throw new Error(r.error.messageKey);
     },
-    previewFile: async (file) => unwrapOutcome(cmds.previewArchive({ bytes: new Uint8Array(await file.arrayBuffer()) })),
+    previewFile: async (file) => cmds.previewArchive({ bytes: new Uint8Array(await file.arrayBuffer()) }),
     exportCarFile: async (options) => {
-      const { bytes } = await unwrapOutcome(cmds.exportCar(options));
+      const { bytes } = await cmds.exportCar(options);
       const name = `${filePrefix()}-${stamp()}.car`;
       return { bytes: mod ? mod.downloadBinary(name, [bytes], "application/vnd.ipld.car") : bytes.byteLength, name };
     },
     exportReadableFile: async (scope) => {
-      const { json } = await unwrapOutcome(cmds.exportReadable({ scope }));
+      const { json } = await cmds.exportReadable({ scope });
       return mod ? mod.downloadText(`${filePrefix()}-${stamp()}.json`, json) : undefined;
     },
-    importFile: async (file, options) => unwrapOutcome(cmds.importCar({ bytes: new Uint8Array(await file.arrayBuffer()), ...options })),
-    connectFolder: async () => void (await unwrapOutcome(cmds.folder({ action: "connect" }))),
-    reconnectFolder: async () => void (await unwrapOutcome(cmds.folder({ action: "reconnect" }))),
-    syncFolderNow: async () => void (await unwrapOutcome(cmds.folder({ action: "sync" }))),
-    disconnectFolder: async () => void (await unwrapOutcome(cmds.folder({ action: "disconnect" }))),
+    importFile: async (file, options) => cmds.importCar({ bytes: new Uint8Array(await file.arrayBuffer()), ...options }),
+    connectFolder: async () => void (await cmds.folder({ action: "connect" })),
+    reconnectFolder: async () => void (await cmds.folder({ action: "reconnect" })),
+    syncFolderNow: async () => void (await cmds.folder({ action: "sync" })),
+    disconnectFolder: async () => void (await cmds.folder({ action: "disconnect" })),
     copyText: (text) => (mod ? mod.copyToClipboard(text) : Promise.resolve(false)),
   });
 
