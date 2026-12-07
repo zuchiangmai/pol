@@ -6,6 +6,7 @@ import { encodeHeld } from "@pol/contract/identity";
 import { openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
 import { bodyCid, encode, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { APP_CATALOG } from "../src/catalog.ts";
 import { runMcpCli } from "../src/mcp.ts";
 
 let dir: string;
@@ -411,7 +412,8 @@ test("MCP resources/list and resources/read expose app catalog, schemas, pass fi
       description: "All Pol CLI/MCP apps and summaries",
       mimeType: "application/json",
     });
-    expect(resources).toHaveLength(32);
+    expect(resources).toHaveLength(APP_CATALOG.length + 1);
+    expect(resources.slice(1).map((r) => r.uri)).toEqual(APP_CATALOG.map((entry) => `pol://schema/${entry.app}`));
     expect(resources.some((r) => r.uri === "pol://schema/notes")).toBe(true);
 
     const appsRead = await fullClient.request<{
@@ -423,7 +425,7 @@ test("MCP resources/list and resources/read expose app catalog, schemas, pass fi
     const appsPayload = JSON.parse(appsRead.result?.contents[0]?.text ?? "{}") as {
       apps: { app: string; group: string; title: string; summary: string; commandCount: number }[];
     };
-    expect(appsPayload.apps).toHaveLength(31);
+    expect(appsPayload.apps).toHaveLength(APP_CATALOG.length);
     const notesEntry = appsPayload.apps.find((a) => a.app === "notes");
     expect(notesEntry).toEqual({
       app: "notes",
