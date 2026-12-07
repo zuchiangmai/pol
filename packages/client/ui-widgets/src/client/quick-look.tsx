@@ -14,7 +14,7 @@ export interface QuickOpen {
   readonly openFull?: (() => void) | undefined;
 }
 
-export interface QuickLookSheetProps {
+interface QuickLookSheetProps {
   readonly open: QuickOpen | undefined;
   readonly onClosing?: (() => void) | undefined;
   readonly onClosed: () => void;

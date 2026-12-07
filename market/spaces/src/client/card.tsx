@@ -28,7 +28,7 @@ type CardProps = EntryProps<"desk.widget", SpacesCardFace, never, "spaces">;
 type QuickProps = EntryProps<"desk.quick", SpacesQuickFace, never, "spaces">;
 type Say = CardProps["t"];
 
-export const TODAY_WINDOWS = [
+const TODAY_WINDOWS = [
   ["10:00", "12:00"],
   ["14:00", "16:00"],
   ["16:00", "18:00"],
@@ -36,17 +36,17 @@ export const TODAY_WINDOWS = [
   ["20:00", "22:00"],
 ] as const;
 
-export const QUICK_PURPOSES = ["Working Group", "Quiet Study", "Recording"] as const;
+const QUICK_PURPOSES = ["Working Group", "Quiet Study", "Recording"] as const;
 
-export type QuickPurpose = (typeof QUICK_PURPOSES)[number];
+type QuickPurpose = (typeof QUICK_PURPOSES)[number];
 
-export interface RoomWindow {
+interface RoomWindow {
   readonly label: string;
   readonly start: number;
   readonly end: number;
 }
 
-export interface RoomSlotRow {
+interface RoomSlotRow {
   readonly space: CitySpace;
   readonly code: string;
   readonly windows: readonly RoomWindow[];
@@ -112,7 +112,7 @@ export function activeRoomRows(board: Pick<SpacesBoard, "now" | "zone" | "spaces
   }));
 }
 
-export function roomSpecOf(space: CitySpace, t: Say): string {
+function roomSpecOf(space: CitySpace, t: Say): string {
   const cap = space.cap > 0 ? t("{n}p", { n: space.cap }) : "";
   const equip =
     space.highlights && space.highlights.length > 0 ? space.highlights.slice(0, 2).join(" · ") : space.about.trim() || space.place.trim();

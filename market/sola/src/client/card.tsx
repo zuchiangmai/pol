@@ -19,16 +19,16 @@ export interface SolaQuickFace extends SolaCardFace {
 type CardProps = EntryProps<"desk.widget", SolaCardFace, never, "sola">;
 type QuickProps = EntryProps<"desk.quick", SolaQuickFace, never, "sola">;
 
-export type SolaHealthKind = "healthy" | "token" | "disconnected" | "failed";
+type SolaHealthKind = "healthy" | "token" | "disconnected" | "failed";
 
-export interface SolaFailedItem {
+interface SolaFailedItem {
   readonly id: string;
   readonly title: string;
   readonly why: string;
   readonly event: SolaEvent | undefined;
 }
 
-export interface SolaTelemetry {
+interface SolaTelemetry {
   readonly loaded: boolean;
   readonly kind: SolaHealthKind;
   readonly alert: boolean;

@@ -44,9 +44,9 @@ type InboxQuickProps = EntryProps<"desk.quick", CurateInboxFace, never, "curate"
 type GapsProps = EntryProps<"desk.widget", CurateGapsFace, never, "curate">;
 type GapsQuickProps = EntryProps<"desk.quick", CurateGapsFace, never, "curate">;
 
-export type QueueSegmentId = "spaces" | "curate" | "archive" | "embassy" | "echo";
+type QueueSegmentId = "spaces" | "curate" | "archive" | "embassy" | "echo";
 
-export interface QueueRow {
+interface QueueRow {
   readonly id: QueueSegmentId;
   readonly count: number;
   readonly label: string;
@@ -55,7 +55,7 @@ export interface QueueRow {
   readonly warn: boolean;
 }
 
-export function pendingProposalsOf(snap: Pick<CurateSnap, "world">): readonly CurateEvent[] {
+function pendingProposalsOf(snap: Pick<CurateSnap, "world">): readonly CurateEvent[] {
   return cityEvents(snap.world)
     .filter((e) => e.review === "wait")
     .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
@@ -255,13 +255,13 @@ export function CurateInboxQuick({ go, useCurate, useForms, useSiblings, useTile
   );
 }
 
-export interface GapDay {
+interface GapDay {
   readonly key: string;
   readonly shortLabel: string;
   readonly fullLabel: string;
 }
 
-export interface VenueGapRow {
+interface VenueGapRow {
   readonly key: string;
   readonly name: string;
   readonly code: string;
@@ -269,7 +269,7 @@ export interface VenueGapRow {
   readonly emptyDays: readonly GapDay[];
 }
 
-export interface VenueGapMatrix {
+interface VenueGapMatrix {
   readonly days: readonly GapDay[];
   readonly venues: readonly VenueGapRow[];
   readonly gapCount: number;
@@ -277,7 +277,7 @@ export interface VenueGapMatrix {
 
 const CJK_VENUE = /[\u3400-\u9fff]/;
 
-export function venueShortOf(name: string): string {
+function venueShortOf(name: string): string {
   const lower = name.toLowerCase();
   if (lower.includes("library") || name.includes("图书")) return "LIB";
   if (lower.includes("commons") || name.includes("公共")) return "CMN";
