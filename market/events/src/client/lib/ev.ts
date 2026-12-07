@@ -126,6 +126,11 @@ export function weekStart(): number {
 }
 export const clock = (w: Wall): string => fmt.clock(Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi), "UTC");
 export const mdLabel = (w: Wall): string => wallFmt(w, { month: "short", day: "numeric" });
+export function seasonSpan(e: Pick<Ev, "start" | "end" | "tz">): string {
+  const a = wall(e.start, e.tz);
+  const b = wall(Math.max(e.start, (e.end ?? e.start) - 1), e.tz);
+  return a.key === b.key ? mdLabel(a) : `${mdLabel(a)} – ${mdLabel(b)}`;
+}
 export const dayLabel = (w: Wall): string => wallFmt(w, { month: "short", day: "numeric", weekday: "short" });
 export const monthLabel = (w: Wall): string => wallFmt(w, { year: "numeric", month: "long" });
 export function gmt(ts: number, tz: string): string {
@@ -189,11 +194,6 @@ export function tally(e: Ev): {
     if (!p.start) walkIn++;
   }
   return { checked, scan, manual, registered, walkIn, pending, rate: registered ? (checked - walkIn) / registered : null };
-}
-export function csvRows(e: Ev, nameOf: (who: string) => string): [string, string, string, number | "", number | "", number | "", string][] {
-  return [...e.people.values()]
-    .sort((a, b) => (a.joinAt ?? a.checkAt ?? 0) - (b.joinAt ?? b.checkAt ?? 0) || (a.who < b.who ? -1 : 1))
-    .map((p) => [nameOf(p.who), p.who.slice(0, 16), p.status, p.joinAt ?? "", p.okAt ?? "", p.checkAt ?? "", p.kind]);
 }
 
 export const listed = (e: Ev): boolean => e.review === "" || e.review === "ok";

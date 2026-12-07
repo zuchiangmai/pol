@@ -2,11 +2,11 @@ import { fmt } from "@pol/ui/helpers";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import type { EmbassyInvite } from "../model.ts";
-import { type Desk, personSegment, resolvePersonSegment, type T } from "./face.ts";
-import { pipeline } from "./lib/people.ts";
-import { linkLive, stewardsOf } from "./lib/polis.ts";
+import { pipeline } from "../people.ts";
+import { linkLive, stewardsOf } from "../polis.ts";
 import { acct, Face, Head, Ico, InviteButton, ScanButton, sinceText, toReview, viaLine, when } from "./parts.tsx";
 import { showInvite, terms } from "./sheets.tsx";
+import { type Desk, personSegment, resolvePersonSegment, type T } from "./types.ts";
 
 const SEP = " · ";
 
@@ -63,10 +63,10 @@ function Admission({ desk }: { readonly desk: Desk }): ReactNode {
 const gateWord = (t: T): string => t("Joining", { $ctx: "Console section: applications, pending visas, invitation links" });
 
 export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
-  const { c, t, names, base, me, run, open, props, closed, steward } = desk;
+  const { c, t, names, base, run, open, props, closed, steward } = desk;
   const now = Date.now();
   const src = props.useStore((s) => s.intakeSource);
-  const flow = useMemo(() => pipeline(c), [c]);
+  const flow = useMemo(() => pipeline(c, Date.now()), [c]);
   const count = (k: string): number => [...flow.review, ...flow.claim].filter((x) => x.source === k).length;
   const review = src ? flow.review.filter((x) => x.source === src) : flow.review;
   const claim = src ? flow.claim.filter((x) => x.source === src) : flow.claim;

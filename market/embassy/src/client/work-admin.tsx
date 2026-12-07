@@ -3,9 +3,9 @@ import { homeTitle } from "@pol/contract/routes";
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useMemo, useState } from "react";
 import type { EmbassyCity } from "../model.ts";
-import { type Desk, personSegment } from "./face.ts";
-import { DAY, grants } from "./lib/people.ts";
+import { DAY, grants } from "../people.ts";
 import { Card, CityMark, Editable, Face, Head, Ico, KINDS, logText, when } from "./parts.tsx";
+import { type Desk, personSegment } from "./types.ts";
 
 export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, names, base, run, open, props, closed } = desk;

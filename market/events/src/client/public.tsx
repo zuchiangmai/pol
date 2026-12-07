@@ -83,8 +83,8 @@ export function PublicPage(props: PageProps): ReactNode {
         here={`/events/${evSlug(k, e)}`}
         closed={k.closed !== undefined}
         acts={{
-          join: run(() => k.a.join(e)),
-          leave: run(() => k.a.leave(e)),
+          join: run(() => k.a.join(e.id)),
+          leave: run(() => k.a.leave(e.id)),
           calendar: () => saveIcs(k, e),
           scan: () => k.open({ kind: "scan" }),
         }}
@@ -482,12 +482,12 @@ export function Join({ k, e, m, run, role }: PageProps): ReactNode {
   const status = mine?.status || "";
   const head = headOf(t, e);
   const leave = (
-    <button type="button" className="link" onClick={run(() => k.a.leave(e))}>
+    <button type="button" className="link" onClick={run(() => k.a.leave(e.id))}>
       {t("Cancel Sign-Up")}
     </button>
   );
   const join = (name: string): ReactNode => (
-    <button type="button" className="btn primary wide" onClick={run(() => k.a.join(e))}>
+    <button type="button" className="btn primary wide" onClick={run(() => k.a.join(e.id))}>
       {name}
     </button>
   );

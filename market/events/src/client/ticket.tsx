@@ -91,7 +91,7 @@ function Code({ k, e }: Pick<PageProps, "k" | "e">): ReactNode {
       setLeft(EVERY);
       setRound((n) => n + 1);
       try {
-        const signed = await k.a.ticket(evRef.current);
+        const signed = await k.a.ticket(evRef.current.id);
         if (!gone) {
           setCode(signed);
           setErr("");

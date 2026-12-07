@@ -2,11 +2,11 @@ import { hostsEvent } from "@pol/app-kit";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@pol/ui-kit/select";
 import { Calendar, CalendarRange, PenLine } from "lucide-react";
 import type { ReactNode } from "react";
+import { eventsIn, seasonsOf } from "../helpers.ts";
 import type { Ev } from "../model.ts";
 import type { PageProps } from "./event.tsx";
 import { coverOf, evSlug, type Kit, type T } from "./kit.ts";
-import { clock, dayLabel, over, partOf, wall } from "./lib/ev.ts";
-import { eventsIn, seasonSpan, seasonsOf } from "./lib/season.ts";
+import { clock, dayLabel, over, partOf, seasonSpan, wall } from "./lib/ev.ts";
 import { Panel, Row } from "./manage/ui.tsx";
 import { Mark, Poster } from "./parts.tsx";
 
@@ -117,7 +117,7 @@ export function SeasonPick({ k, e, run }: PageProps): ReactNode {
   const { t } = k;
   const options = seasonsOf(k).filter((s) => s.id === e.season || !over(s, k.now));
   if (!options.length) return null;
-  const set = (v: string): void => run(() => k.a.pickSeason(e, v === NONE ? "" : v))();
+  const set = (v: string): void => run(() => k.a.pickSeason(e.id, v === NONE ? "" : v))();
   return (
     <Panel title={t("Season")}>
       <div className="ev-opt">

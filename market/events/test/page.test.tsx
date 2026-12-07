@@ -158,9 +158,12 @@ async function open(sub: string, events: readonly Ev[], over: Partial<Setting> =
     title: "events",
     ...over,
     actions: {
-      join: async (e: Ev) => page.put(joined(e)),
+      join: async (id: string) => {
+        const cur = page.snap.getSnapshot().world.get(id);
+        if (cur) page.put(joined(cur));
+      },
       edit: async () => {},
-      checkIn: async () => true,
+      checkIn: async () => {},
       ...over.actions,
     },
   });
@@ -411,9 +414,9 @@ test("my events: one the person signed up for is under 你的活动 with their s
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
   try {
     const signed: number[] = [];
-    const ticket = async (e: Ev): Promise<string> => {
+    const ticket = async (eventId: string): Promise<string> => {
       signed.push(Date.now());
-      return `os:ticket:${e.id}-${signed.length}`;
+      return `os:ticket:${eventId}-${signed.length}`;
     };
     const tea = joined(ev(TEA, OTHER, "茶会"));
     const home = await open("", [tea], { actions: { ticket } });
@@ -626,11 +629,12 @@ test("English event titles format Notion/Luma-style slug + short code URLs and s
 test("closing and restoring: the row says once what it does, the dialog only asks, and the button is busy until the model has the record", async () => {
   const targets: string[] = [];
   let land = (): void => {};
-  const state = (e: Ev, target: string): Promise<void> =>
+  const state = (eventId: string, target: string): Promise<void> =>
     new Promise<void>((resolve) => {
       targets.push(target);
       land = () => {
-        drawn?.put({ ...e, state: target === "cancelled" ? "cancelled" : "", stateAt: Date.now() });
+        const cur = drawn?.snap.getSnapshot().world.get(eventId);
+        if (cur) drawn?.put({ ...cur, state: target === "cancelled" ? "cancelled" : "", stateAt: Date.now() });
         resolve();
       };
     });
@@ -669,11 +673,12 @@ test("closing and restoring: the row says once what it does, the dialog only ask
 test("a host starts the event before its time and ends it: each asks once, writes the state and goes back to manage", async () => {
   const targets: string[] = [];
   let land = (): void => {};
-  const state = (e: Ev, target: string): Promise<void> =>
+  const state = (eventId: string, target: string): Promise<void> =>
     new Promise<void>((resolve) => {
       targets.push(target);
       land = () => {
-        drawn?.put({ ...e, state: target === "live" || target === "ended" ? target : "", stateAt: Date.now() });
+        const cur = drawn?.snap.getSnapshot().world.get(eventId);
+        if (cur) drawn?.put({ ...cur, state: target === "live" || target === "ended" ? target : "", stateAt: Date.now() });
         resolve();
       };
     });

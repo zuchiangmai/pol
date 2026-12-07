@@ -8,6 +8,8 @@ import { TimePicker } from "@pol/ui-kit/time-picker";
 import { ZonePicker } from "@pol/ui-kit/zone-picker";
 import { CalendarClock, ImagePlus, Link2, MapPin, Minus, Plus, Repeat, Shuffle, Trash2, UserRound, X } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
+import { SHORT_ID, shortlist, twins } from "../guests.ts";
+import { findSpaceConflict, matchCitySpace, type SpaceConflictInfo } from "../helpers.ts";
 import type { PictureRef } from "../model.ts";
 import { type Draft, draftRange, endBad, type Hints, pastOf, uniq, whenWhy } from "./form.tsx";
 import { handleOf, isAccountHost, type Kit, type T } from "./kit.ts";
@@ -31,8 +33,6 @@ import {
   wall,
   zoned,
 } from "./lib/ev.ts";
-import { SHORT_ID, shortlist, twins } from "./lib/people.ts";
-import { findSpaceConflict, matchCitySpace, type SpaceConflictInfo } from "./lib/space.ts";
 import { Mark } from "./parts.tsx";
 import type { Style } from "./sheets.tsx";
 import { SpaceSchedulePanel } from "./space-schedule.tsx";

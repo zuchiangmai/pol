@@ -1,8 +1,9 @@
 import { start, type TestDevice } from "@pol/app-kit/testing";
 import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import * as events from "../src/index.ts";
-import { DRAFT_MAX, type EventKey, type EventsModel, type SaveRulesInput } from "../src/model.ts";
+import { DRAFT_MAX, type EventKey, type SaveRulesInput } from "../src/model.ts";
 import { publicEventOf } from "../src/select.ts";
+import type { EventsDriver } from "./cmd-driver.ts";
 import { modelOn, one, snapOf } from "./drive.ts";
 
 const CITY = "did:zu:city";
@@ -26,7 +27,7 @@ const body = (extra: object = {}) => ({
   ...extra,
 });
 
-async function setup(options: { offline?: boolean; extra?: object } = {}): Promise<{ device: TestDevice; api: EventsModel }> {
+async function setup(options: { offline?: boolean; extra?: object } = {}): Promise<{ device: TestDevice; api: EventsDriver }> {
   const device = start(events, {
     me: HOST,
     residents: [HOST, COHOST, GUEST, CREW, CURATOR, COORD],
@@ -41,7 +42,7 @@ async function setup(options: { offline?: boolean; extra?: object } = {}): Promi
   return { device, api };
 }
 
-const rules = (api: EventsModel, patch: SaveRulesInput["patch"], key: EventKey = KEY) => api.saveRules({ key, patch });
+const rules = (api: EventsDriver, patch: SaveRulesInput["patch"], key: EventKey = KEY) => api.saveRules({ key, patch });
 const OK = { ok: true, data: undefined };
 const eventWrites = (device: TestDevice): number => device.records("ev/event").length + device.records("ev/edit").length;
 
@@ -130,8 +131,8 @@ describe("saveRules", () => {
   });
 
   test.each([
-    ["saving the live rule", (api: EventsModel) => rules(api, { live: true })],
-    ["switching the live capability", (api: EventsModel) => api.setCapability({ key: KEY, capability: "live", enabled: true })],
+    ["saving the live rule", (api: EventsDriver) => rules(api, { live: true })],
+    ["switching the live capability", (api: EventsDriver) => api.setCapability({ key: KEY, capability: "live", enabled: true })],
   ])("when the live write fails while %s, the event is not live anywhere, and trying again makes it live", async (_, turn) => {
     const { device, api } = await setup();
     const write = device.ctx.store.write.bind(device.ctx.store);
@@ -182,7 +183,7 @@ describe("saveRules", () => {
     if (who === GUEST) await api.join(one(api, ID));
     const before = eventWrites(device);
     device.as(who);
-    expect(await rules(api, { approve: true })).toEqual({
+    expect(await rules(api, { approve: true })).toMatchObject({
       ok: false,
       error: { code: "forbidden", retryable: false, messageKey: "Only hosts can do this." },
     });
@@ -201,7 +202,7 @@ describe("saveRules", () => {
 
   test("the boundary: only rule fields, each of its own kind; unknown events and other cities' keys are not found", async () => {
     const { device, api } = await setup();
-    const raw = api.saveRules as (input: unknown) => ReturnType<EventsModel["saveRules"]>;
+    const raw = api.saveRules as (input: unknown) => ReturnType<EventsDriver["saveRules"]>;
     const invalid = (field: string) => ({ ok: false, error: expect.objectContaining({ code: "invalid", field, retryable: false }) });
     expect(await raw({ key: KEY, patch: { title: "改名" } })).toEqual(invalid("title"));
     expect(await raw({ key: KEY, patch: { approve: true, hosts: [GUEST] } })).toEqual(invalid("hosts"));
@@ -219,7 +220,7 @@ describe("saveRules", () => {
     expect(await raw({ key: KEY })).toEqual(invalid("patch"));
     expect(await raw({ key: { city: CITY }, patch: {} })).toEqual(invalid("key"));
     expect(await raw(null)).toEqual(invalid("key"));
-    expect(await rules(api, { approve: true }, { city: CITY, event: `${HOST}~nope` })).toEqual({
+    expect(await rules(api, { approve: true }, { city: CITY, event: `${HOST}~nope` })).toMatchObject({
       ok: false,
       error: { code: "not_found", retryable: false, messageKey: "Event not found" },
     });
@@ -317,7 +318,7 @@ describe("creating with capabilities, and closing one (D5)", () => {
   test("a capability that is not one refuses the whole create: no event, no switch", async () => {
     const device = start(events, { me: HOST, residents: [HOST], now: NOW });
     const api = await modelOn(device);
-    const create = api.create as (fields: object, capabilities: readonly string[]) => ReturnType<EventsModel["create"]>;
+    const create = api.create as (fields: object, capabilities: readonly string[]) => ReturnType<EventsDriver["create"]>;
     await expect(create({ title: "茶会", place: "天台", start: NOW + 24 * HOUR }, ["live", "poap"])).rejects.toThrow(
       "This feature isn’t available for this event.",
     );

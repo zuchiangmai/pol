@@ -1,7 +1,8 @@
 import type { Source } from "@pol/app-kit/source";
 import type { ResolvedSocialEntity, SocialEntityAccount, SocialGrantRole, SocialPlatform } from "@pol/contract/svc/social";
 import type { CityRoutes, ModelTarget } from "@pol/svc-kit/catalog";
-import type { EmbassyQuota, QuotaGrant, QuotaGrantIn } from "./quota.ts";
+import type { EmbassyCommands } from "./commands.ts";
+import type { EmbassyQuota } from "./quota.ts";
 
 export type { SocialGrantRole, SocialPlatform };
 
@@ -159,7 +160,7 @@ export interface EmbassyVisitor {
 
 export type EmbassySocialEntity = ResolvedSocialEntity;
 
-interface EmbassySocialEntityIn {
+export interface EmbassySocialEntityIn {
   readonly key?: string;
   readonly name: string;
   readonly accounts: readonly SocialEntityAccount[];
@@ -172,7 +173,7 @@ export interface EmbassySocialAuthOut {
   readonly publicKey?: string;
 }
 
-interface EmbassySocialLoginIn {
+export interface EmbassySocialLoginIn {
   readonly handle?: string;
   readonly secret: string;
   readonly pds?: string;
@@ -180,7 +181,7 @@ interface EmbassySocialLoginIn {
   readonly apiKey?: string;
 }
 
-interface EmbassySocialGrantIn {
+export interface EmbassySocialGrantIn {
   readonly platform: SocialPlatform;
   readonly account: string;
   readonly handle?: string;
@@ -238,7 +239,7 @@ export interface EmbassyRoutesUpdate {
   readonly stt?: ModelTarget;
 }
 
-interface EmbassyCustomProviderInput {
+export interface EmbassyCustomProviderInput {
   readonly id: string;
   readonly label: string;
   readonly baseUrl: string;
@@ -263,62 +264,12 @@ export interface Embassy {
   readonly socialEntities?: readonly EmbassySocialEntity[];
   readonly config?: EmbassyConfigState;
   readonly visitors?: readonly EmbassyVisitor[];
-}
-
-interface Opened {
-  readonly key: string;
-  readonly code: string;
+  readonly handles?: Readonly<Record<string, string>>;
 }
 
 export interface EmbassyModel {
   readonly sources: { readonly embassy: Source<Embassy>; readonly quota: Source<EmbassyQuota> };
-
-  readQuota(): Promise<void>;
-  readQuotaPerson(did: string): Promise<void>;
-  setQuotaLimit(meter: string, perPerson?: number, perCity?: number): Promise<void>;
-  resetQuota(did: string): Promise<void>;
-  grantQuota(input: QuotaGrantIn): Promise<void>;
-  revokeQuota(grant: QuotaGrant): Promise<void>;
-  revokeGarden?(did: string, reason?: string): Promise<void>;
-
-  invite(): Promise<Opened>;
-  codeOf(inv: EmbassyInvite): Promise<string | undefined>;
-  revoke(inv: EmbassyInvite): Promise<void>;
-  admit(join: EmbassyRecord): Promise<void>;
-
-  appoint(who: string, kind: "curator" | "inviter", on: boolean): Promise<void>;
-  vote(who: string, on: boolean, why?: string): Promise<void>;
-  remove(who: string): Promise<void>;
-  resign(kind: "coordinator" | "curator" | "inviter"): Promise<void>;
-
-  edit(field: "name" | "tagline" | "about", value: string): Promise<void>;
-  setAdmit(mode: "open" | "manual"): Promise<void>;
-  logo(src: string): Promise<void>;
-  setOpen(on: boolean): Promise<void>;
-  setClosed(on: boolean): Promise<void>;
-  setKey(kind: string, value: string): Promise<void>;
-  probeKey(kind: string): Promise<void>;
-  setAppKeys(platform: string, values: Readonly<Record<string, string>>): Promise<void>;
-  setService(id: string, on: boolean): Promise<void>;
-  refreshSocialAccounts(): Promise<void>;
-  startSocialAuth(platform: SocialPlatform, returnTo: string): Promise<EmbassySocialAuthOut>;
-  createSocialConnectLink(platform: SocialPlatform, origin: string): Promise<{ readonly url: string; readonly state: string }>;
-  connectSocialAccount(platform: SocialPlatform, input: EmbassySocialLoginIn): Promise<void>;
-  disconnectSocialAccount(platform: SocialPlatform, account: string): Promise<void>;
-  setSocialGrant(input: EmbassySocialGrantIn): Promise<void>;
-  saveSocialEntity(input: EmbassySocialEntityIn): Promise<string>;
-  removeSocialEntity(key: string): Promise<void>;
-  setProviderCredentials?(provider: string, values: Readonly<Record<string, string>>): Promise<void>;
-  probeProvider?(provider: string): Promise<void>;
-  setRoutes?(input: EmbassyRoutesUpdate): Promise<void>;
-  saveCustomProvider?(input: EmbassyCustomProviderInput): Promise<void>;
-  removeCustomProvider?(id: string): Promise<void>;
-
-  decline(join: EmbassyRecord, why: string): Promise<never>;
-  object(motion: EmbassyMotion, why: string): Promise<never>;
-  rename(who: string, name: string): Promise<never>;
-  visa(who: string): Promise<never>;
-  rekey(from: string, join: EmbassyRecord, why: string): Promise<never>;
+  readonly commands: EmbassyCommands;
 }
 
 export interface EmbassyTodayOwner {

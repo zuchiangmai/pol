@@ -1,10 +1,10 @@
-import { cell, derive, type Source } from "@pol/app-kit";
+import { type ActionOutcome, cell, derive, type Source } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import type { NameService } from "@pol/names";
-import { sentence, withSaid } from "@pol/ui/helpers";
+import { bindCommands, sentence } from "@pol/ui/helpers";
 import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
-import type { Ev, EventsFormsSnap, EventsModel, Picture } from "../model.ts";
+import type { Ev, EventsFormsSnap, EventsModel, EvFields, Picture } from "../model.ts";
 import { EventsCard, type EventsCardFace, EventsFeatured, EventsSeasons, nextOptions } from "./card.tsx";
 import { CardEventFootprint, type CardFootprintFace } from "./card-footprint.tsx";
 import { type Dump, type EventsActions, type EventsDevice, type EventsFace, eventsUiStore, type NameOf } from "./kit.ts";
@@ -179,48 +179,183 @@ function onEscape(fn: () => void): () => void {
   return () => document.removeEventListener("keydown", on);
 }
 
+function fieldArgs(fields: EvFields) {
+  return {
+    ...(fields.title !== undefined ? { title: fields.title } : {}),
+    ...(fields.start !== undefined ? { start: fields.start } : {}),
+    ...(fields.end !== undefined && fields.end !== null ? { end: fields.end } : {}),
+    ...(fields.tz !== undefined ? { tz: fields.tz } : {}),
+    ...(fields.place !== undefined ? { place: fields.place } : {}),
+    ...(fields.about !== undefined ? { about: fields.about } : {}),
+    ...(fields.link !== undefined ? { link: fields.link } : {}),
+    ...(fields.allDay !== undefined ? { allDay: fields.allDay } : {}),
+    ...(fields.live !== undefined ? { live: fields.live } : {}),
+    ...(fields.series !== undefined ? { series: fields.series } : {}),
+    ...(fields.space !== undefined ? { space: fields.space } : {}),
+    ...(fields.hosts !== undefined ? { hosts: fields.hosts } : {}),
+    ...(fields.scope !== undefined ? { scope: fields.scope } : {}),
+    ...(fields.agenda !== undefined ? { agenda: fields.agenda } : {}),
+    ...(fields.cover !== undefined ? { cover: fields.cover } : {}),
+    ...(fields.tint !== undefined ? { tint: fields.tint } : {}),
+    ...(fields.motif !== undefined ? { motif: fields.motif } : {}),
+    ...(fields.crew !== undefined ? { crew: fields.crew } : {}),
+    ...(fields.mods !== undefined ? { mods: fields.mods } : {}),
+    ...(fields.guests !== undefined ? { guests: fields.guests } : {}),
+    ...(fields.plan === null ? { clearPlan: true } : fields.plan !== undefined ? { plan: fields.plan } : {}),
+    ...(fields.approve !== undefined ? { approve: fields.approve } : {}),
+    ...(fields.checkin !== undefined ? { checkin: fields.checkin } : {}),
+    ...(fields.checkinCode !== undefined ? { checkinCode: fields.checkinCode } : {}),
+    ...(fields.tags !== undefined ? { tags: fields.tags } : {}),
+    ...(fields.kind !== undefined ? { kind: fields.kind } : {}),
+    ...(fields.season !== undefined ? { season: fields.season } : {}),
+  };
+}
+
+async function unwrap<T>(pending: Promise<ActionOutcome<T>>): Promise<T> {
+  const res = await pending;
+  if (res.ok) return res.data;
+  const err = new Error(res.error.messageKey);
+  if ("conflict" in res.error) Object.assign(err, { conflict: (res.error as { readonly conflict?: unknown }).conflict });
+  if ("stale" in res.error) Object.assign(err, { stale: (res.error as { readonly stale?: unknown }).stale });
+  throw err;
+}
+
 export function apply(ctx: Context): void {
   const model: EventsModel = ctx["model.events"];
-  const said = withSaid(model, "events");
+  const cmds = bindCommands(model.commands, "events");
   const actions: EventsActions = {
-    inRange: said.inRange,
-    setPref: said.setPref,
-    look: said.look,
+    async setPref(key, value) {
+      await unwrap(cmds.setPref({ key, value }));
+    },
+    async look(eventId) {
+      await unwrap(cmds.look({ event: eventId }));
+    },
     async create(fields, file, capabilities) {
-      const cover = file ? await said.uploadCover(null, await picture(file)) : "";
-      return said.create(cover ? { ...fields, cover } : fields, capabilities);
+      const cover = file ? (await unwrap(cmds.uploadCover(await picture(file)))).cid : "";
+      const next = cover ? { ...fields, cover } : fields;
+      const out = await unwrap(
+        cmds.create({
+          ...fieldArgs(next),
+          title: next.title ?? "",
+          start: next.start ?? Date.now(),
+          ...(capabilities !== undefined ? { capabilities } : {}),
+        }),
+      );
+      return { id: out.id, unfinished: out.unfinished };
     },
-    async copy(e, fields, file, capabilities) {
-      const cover = file ? await said.uploadCover(null, await picture(file)) : "";
-      return said.copy(e, cover ? { ...fields, cover } : fields, capabilities);
+    async copy(eventId, fields, file, capabilities) {
+      const cover = file ? (await unwrap(cmds.uploadCover(await picture(file)))).cid : "";
+      const next = cover ? { ...fields, cover } : fields;
+      const out = await unwrap(
+        cmds.copy({
+          event: eventId,
+          ...fieldArgs(next),
+          ...(capabilities !== undefined ? { capabilities } : {}),
+        }),
+      );
+      return { id: out.id, unfinished: out.unfinished };
     },
-    edit: said.edit,
-    state: said.state,
-    setHosts: said.setHosts,
-    pickSeason: said.pickSeason,
-    hostNow: said.hostNow,
-    join: said.join,
-    leave: said.leave,
-    decide: said.decide,
-    checkIn: said.checkIn,
-    selfCheckIn: said.selfCheckIn,
-    checkInMany: said.checkInMany,
-    undoCheck: said.undoCheck,
-    uncheck: said.uncheck,
-    uncheckMany: said.uncheckMany,
-    ticket: said.ticket,
-    readTicket: said.readTicket,
-    uploadCover: said.uploadCover,
-    covers: said.covers,
-    linkCard: said.linkCard,
-    places: said.places,
-    importFrom: said.importFrom,
-    setCapability: said.setCapability,
-    saveRules: said.saveRules,
-    keepDraft: said.keepDraft,
-    draft: said.draft,
-    pushTo: said.pushTo,
-    submitForm: (opts) => (said.submitForm ? said.submitForm(opts) : Promise.reject(new Error("Form submission is unavailable."))),
+    async edit(eventId, patch) {
+      await unwrap(cmds.update({ event: eventId, ...fieldArgs(patch) }));
+    },
+    async state(eventId, to) {
+      await unwrap(cmds.setState({ event: eventId, state: to }));
+    },
+    async setHosts(eventId, hosts) {
+      await unwrap(cmds.setHosts({ event: eventId, hosts }));
+    },
+    async pickSeason(eventId, season) {
+      await unwrap(cmds.pickSeason({ event: eventId, season }));
+    },
+    async hostNow(eventId) {
+      return (await unwrap(cmds.refreshHost({ event: eventId }))).isHost;
+    },
+    async join(eventId) {
+      await unwrap(cmds.join({ event: eventId }));
+    },
+    async leave(eventId) {
+      await unwrap(cmds.leave({ event: eventId }));
+    },
+    async decide(input) {
+      const res = await cmds.decide({
+        event: input.key.event,
+        whos: input.whos,
+        decision: input.decision,
+        ...(input.decision === "decline" && input.reason !== undefined ? { reason: input.reason } : {}),
+        ...(input.decision === "decline" && input.uncheck !== undefined ? { uncheck: input.uncheck } : {}),
+      });
+      if (res.ok) return res.data;
+      return { items: input.whos.map((who) => ({ who, status: "failed" as const, error: res.error })) };
+    },
+    async checkIn(eventId, who, how = {}) {
+      await unwrap(
+        cmds.checkin({
+          event: eventId,
+          who,
+          ...(how.ticketCode !== undefined ? { ticketCode: how.ticketCode } : {}),
+          ...(how.ok !== undefined ? { approve: how.ok } : {}),
+          ...(how.add !== undefined ? { addWalkin: how.add } : {}),
+        }),
+      );
+    },
+    async selfCheckIn(eventId, code) {
+      await unwrap(cmds.selfCheckin({ event: eventId, code }));
+    },
+    async checkInMany(input) {
+      const res = await cmds.checkinMany({ event: input.key.event, whos: input.whos });
+      if (res.ok) return res.data;
+      return { items: input.whos.map((who) => ({ who, status: "failed" as const, error: res.error })) };
+    },
+    async undoCheck(eventId, who) {
+      await unwrap(cmds.uncheck({ event: eventId, who }));
+    },
+    async uncheck(eventId, who) {
+      await unwrap(cmds.uncheck({ event: eventId, who }));
+    },
+    async uncheckMany(input) {
+      const res = await cmds.uncheckMany({ event: input.key.event, whos: input.whos });
+      if (res.ok) return res.data;
+      return { items: input.whos.map((who) => ({ who, status: "failed" as const, error: res.error })) };
+    },
+    async ticket(eventId) {
+      return (await unwrap(cmds.ticket({ event: eventId }))).code;
+    },
+    readTicket: (eventId, code) => unwrap(cmds.readTicket({ event: eventId, code })),
+    async uploadCover(eventId, pic) {
+      return (await unwrap(cmds.uploadCover({ ...(eventId !== null ? { event: eventId } : {}), ...pic }))).cid;
+    },
+    async covers(eventId) {
+      return (await unwrap(cmds.covers({ event: eventId }))).items;
+    },
+    linkCard: (url) => unwrap(cmds.linkCard({ url })),
+    async places(query, lang) {
+      return (await unwrap(cmds.places({ query, lang }))).items;
+    },
+    async importFrom(source, url) {
+      return (await unwrap(cmds.importFrom({ source, url }))).imported;
+    },
+    async setCapability(input) {
+      const res = await cmds.setCapability({ event: input.key.event, capability: input.capability, enabled: input.enabled });
+      return res.ok ? { ok: true, data: undefined } : res;
+    },
+    async saveRules(input) {
+      const p = input.patch;
+      const res = await cmds.saveRules({
+        event: input.key.event,
+        ...(p.approve !== undefined ? { approve: p.approve } : {}),
+        ...(p.plan === null ? { clearPlan: true } : p.plan !== undefined ? { plan: p.plan } : {}),
+        ...(p.checkin !== undefined ? { checkin: p.checkin } : {}),
+        ...(p.live !== undefined ? { live: p.live } : {}),
+      });
+      return res.ok ? { ok: true, data: undefined } : res;
+    },
+    async keepDraft(key, text) {
+      await unwrap(cmds.keepDraft({ key, text }));
+    },
+    async draft(key) {
+      return (await unwrap(cmds.draft({ key }))).text;
+    },
+    submitForm: (opts) => unwrap(cmds.submitForm(opts)),
   };
   const device: EventsDevice = {
     wide: () => typeof matchMedia === "function" && matchMedia("(min-width: 1024px)").matches,

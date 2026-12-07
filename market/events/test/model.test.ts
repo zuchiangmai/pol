@@ -1,7 +1,6 @@
 import { start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
 import * as events from "../src/index.ts";
-import type { EventsModel } from "../src/model.ts";
 import { arrive, modelOn, one, snapOf } from "./drive.ts";
 
 const CITY = "did:zu:city";
@@ -59,7 +58,7 @@ test("the tile counts the sign-ups waiting in the person's events that are not o
   const device = start(events, { me: HOST, residents: [HOST, GUEST], now: NOW });
   device.seed(HOST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body("小组", { approve: true, approveSince: 0 }) });
   device.seed(GUEST, { type: "ev/join", key: `${HOST}~k1`, to: CITY, at: NOW - 1000, body: {} });
-  const model: EventsModel = await modelOn(device);
+  const model = await modelOn(device);
   expect(model.tile.getSnapshot()).toEqual({
     waiting: 1,
     label: "{n, plural, one {# sign-up pending} other {# sign-ups pending}}",

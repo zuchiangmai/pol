@@ -10,10 +10,10 @@ import { TimePicker } from "@pol/ui-kit/time-picker";
 import { ZonePicker } from "@pol/ui-kit/zone-picker";
 import { AlignLeft, CalendarRange, Hash, Landmark, Link2, MapPin } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
+import { effectiveSpaceEnd, findSpaceConflict, matchCitySpace } from "../helpers.ts";
 import { type Ev, type EvCity, TITLE_MAX } from "../model.ts";
 import type { T } from "./kit.ts";
 import { inputValue, localeNow, placeCounts, placeKey, SCOPE_HINTS, SCOPES, TAG_LEN, TAGS_MAX, tagCounts, zoned } from "./lib/ev.ts";
-import { effectiveSpaceEnd, findSpaceConflict, matchCitySpace } from "./lib/space.ts";
 import { SpaceSchedulePanel } from "./space-schedule.tsx";
 
 type City = EvCity;

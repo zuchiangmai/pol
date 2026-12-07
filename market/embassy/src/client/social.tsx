@@ -2,8 +2,8 @@ import { fmt } from "@pol/ui/helpers";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { ReactNode } from "react";
 import type { Embassy, EmbassySocialAccount, EmbassySocialEntity, SocialPlatform } from "../model.ts";
-import type { Desk, T } from "./face.ts";
 import { Card, Face, Head, Ico, SOCIAL_NAMES, SOCIAL_ORDER } from "./parts.tsx";
+import type { Desk, T } from "./types.ts";
 
 const NO_ACCOUNTS: NonNullable<Embassy["socialAccounts"]> = [];
 const NO_GRANTS: NonNullable<Embassy["socialGrants"]> = [];

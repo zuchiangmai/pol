@@ -26,8 +26,8 @@ import type {
   EmbassyRoutesUpdate,
   EmbassySwitch,
 } from "../model.ts";
-import type { Desk, EmbassyProps, T } from "./face.ts";
 import { Card, Head, Ico, keyMark } from "./parts.tsx";
+import type { Desk, EmbassyProps, T } from "./types.ts";
 
 const SEP = " · ";
 const NO_APPS: NonNullable<Embassy["apps"]> = {};

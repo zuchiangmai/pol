@@ -1,11 +1,11 @@
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { type CheckHow, GUESTS_MAX, type Person } from "../model.ts";
+import { GUESTS_MAX, type Person } from "../model.ts";
 import type { PageProps } from "./event.tsx";
-import { evSlug, type T, walkIns } from "./kit.ts";
+import { type CheckHowUi, evSlug, type T, walkIns } from "./kit.ts";
 import { Box, Count, Mark } from "./parts.tsx";
 
-type How = CheckHow;
+type How = CheckHowUi;
 type Got = { readonly who: string; readonly tone: "ok" | "bad" | "ask"; readonly msg: string; readonly act?: readonly [string, How] };
 
 const WHY = (t: T): Readonly<Record<string, string>> => ({
@@ -49,7 +49,7 @@ function Door({ k, e, run }: PageProps): ReactNode {
     busy = useRef(false);
   const sign = async (who: string, how: How): Promise<Got> => {
     try {
-      await k.a.checkIn(e, who, how);
+      await k.a.checkIn(e.id, who, how);
       return {
         who,
         tone: "ok",
@@ -61,16 +61,16 @@ function Door({ k, e, run }: PageProps): ReactNode {
       };
     } catch (x) {
       if ((x as { stale?: boolean }).stale) {
-        const { ticket: _, ...manual } = how;
+        const { ticketCode: _, ...manual } = how;
         return { who, tone: "ask", msg: (x as Error).message, act: [t("Check In Manually"), manual] };
       }
       return { who, tone: "bad", msg: (x as Error).message };
     }
   };
   const judge = async (code: string): Promise<Got> => {
-    const r = await k.a.readTicket(e, code);
+    const r = await k.a.readTicket(e.id, code);
     if (r.why && r.why !== "unknown") return { who: r.who, tone: "bad", msg: WHY(t)[r.why] || WHY(t).bad || "" };
-    const how: How = r.why === "unknown" ? {} : { ticket: r.ticket },
+    const how: How = r.why === "unknown" ? {} : { ticketCode: r.code },
       note = r.why === "unknown" ? `${WHY(t).unknown} · ` : "";
     const p: Person | undefined = e.people.get(r.who);
     if (p?.status === "checked") return { who: r.who, tone: "ok", msg: t("Already checked in") };
@@ -186,11 +186,11 @@ function Door({ k, e, run }: PageProps): ReactNode {
                 {t("Undo", { $ctx: "Button: undo this person's check-in" })}
               </button>
             ) : p.status === "going" ? (
-              <button type="button" className="btn primary" onClick={run(() => k.a.checkIn(e, p.who, {}))}>
+              <button type="button" className="btn primary" onClick={run(() => k.a.checkIn(e.id, p.who, {}))}>
                 {t("Check In", { $ctx: "Button: check this person in manually" })}
               </button>
             ) : p.status === "pending" ? (
-              <button type="button" className="btn" onClick={run(() => k.a.checkIn(e, p.who, { ok: true }))}>
+              <button type="button" className="btn" onClick={run(() => k.a.checkIn(e.id, p.who, { ok: true }))}>
                 {t("Approve and Check In")}
               </button>
             ) : (
@@ -233,7 +233,7 @@ function Door({ k, e, run }: PageProps): ReactNode {
         cancelLabel={t("Cancel")}
         actionLabel={t("Undo Check-In")}
         className="ev-sheet"
-        onAction={run(() => k.a.undoCheck(e, undo))}
+        onAction={run(() => k.a.undoCheck(e.id, undo))}
       />
     </section>
   );
@@ -252,7 +252,7 @@ export function SelfCheckinPage({ k, e, m, run }: PageProps): ReactNode {
     setBusy(true);
     setErr("");
     try {
-      await k.a.selfCheckIn(e, code);
+      await k.a.selfCheckIn(e.id, code);
       k.toast(t("Checked in", { $ctx: "Check-in page: this person was just checked in" }));
     } catch (x) {
       setErr((x as Error).message);

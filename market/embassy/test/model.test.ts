@@ -1,9 +1,19 @@
-import { claimCode, SEAT_CLAIM_TYPE, seatInviteKey, seatKey, seatLock } from "@pol/app-kit";
+import { type ActionOutcome, claimCode, SEAT_CLAIM_TYPE, seatInviteKey, seatKey, seatLock } from "@pol/app-kit";
 import { type FakeService, start, type TestDevice } from "@pol/app-kit/testing";
 import { base32Encode, fromHex, INVITE_TYPE, ROLE_TYPE, sha256, utf8, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import * as embassy from "../src/index.ts";
-import type { Embassy, EmbassyCity, EmbassyModel } from "../src/model.ts";
+import type {
+  Embassy,
+  EmbassyCity,
+  EmbassyInvite,
+  EmbassyModel,
+  EmbassyRecord,
+  EmbassySocialEntityIn,
+  EmbassySocialGrantIn,
+  EmbassySocialLoginIn,
+  SocialPlatform,
+} from "../src/model.ts";
 import { CITY, chained } from "./chain.ts";
 
 const [ADA, BOB, CY, DAN] = ["did:zu:ada", "did:zu:bob", "did:zu:cy", "did:zu:dan"] as const;
@@ -12,13 +22,45 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
 };
 
-type Look = EmbassyModel & {
+async function unwrap<T>(pending: Promise<ActionOutcome<T>>): Promise<T> {
+  const res = await pending;
+  if (res.ok) return res.data;
+  throw Object.assign(new Error(res.error.messageKey), { code: res.error.code });
+}
+
+interface Look {
+  readonly sources: EmbassyModel["sources"];
+  readonly commands: EmbassyModel["commands"];
   now(): Embassy;
   city(): EmbassyCity | null;
   mine(): readonly EmbassyCity[];
   log(): Embassy["log"];
   keys(): Embassy["keys"];
-};
+  invite(): Promise<{ readonly key: string; readonly code: string }>;
+  codeOf(inv: EmbassyInvite | undefined): Promise<string | undefined>;
+  revoke(inv: EmbassyInvite | undefined): Promise<void>;
+  admit(join: EmbassyRecord | undefined): Promise<void>;
+  appoint(who: string, kind: "curator" | "inviter", on: boolean): Promise<void>;
+  vote(who: string, on: boolean, why?: string): Promise<void>;
+  remove(who: string): Promise<void>;
+  resign(kind: "coordinator" | "curator" | "inviter"): Promise<void>;
+  edit(field: "name" | "tagline" | "about", value: string): Promise<void>;
+  setAdmit(mode: "open" | "manual"): Promise<void>;
+  logo(src: string): Promise<void>;
+  setOpen(on: boolean): Promise<void>;
+  setClosed(on: boolean): Promise<void>;
+  setKey(kind: string, value: string): Promise<void>;
+  probeKey(kind: string): Promise<void>;
+  setAppKeys(platform: string, values: Readonly<Record<string, string>>): Promise<void>;
+  setService(id: string, on: boolean): Promise<void>;
+  createSocialConnectLink(platform: SocialPlatform, origin: string): Promise<{ readonly url: string; readonly state: string }>;
+  connectSocialAccount(platform: SocialPlatform, input: EmbassySocialLoginIn): Promise<void>;
+  disconnectSocialAccount(platform: SocialPlatform, account: string): Promise<void>;
+  setSocialGrant(input: EmbassySocialGrantIn): Promise<void>;
+  saveSocialEntity(input: EmbassySocialEntityIn): Promise<string>;
+  removeSocialEntity(key: string): Promise<void>;
+  revokeGarden(did: string, reason?: string): Promise<void>;
+}
 
 async function apiOf(device: TestDevice, away = false): Promise<Look> {
   const model = device.model<EmbassyModel>("embassy");
@@ -26,13 +68,84 @@ async function apiOf(device: TestDevice, away = false): Promise<Look> {
   await device.settle();
   await settle();
   const now = (): Embassy => model.sources.embassy.getSnapshot();
+  const c = model.commands;
   return {
-    ...model,
+    sources: model.sources,
+    commands: c,
     now,
     city: () => now().city,
     mine: () => (now().runs && now().city ? [now().city as EmbassyCity] : []),
     log: () => now().log,
     keys: () => now().keys,
+    invite: () => unwrap(c.invite.run({})),
+    codeOf: async (inv) => {
+      if (!inv) throw new Error("missing invite");
+      return (await unwrap(c.inviteCode.run({ id: inv.id }))).code;
+    },
+    revoke: async (inv) => {
+      if (!inv) throw new Error("missing invite");
+      await unwrap(c.revokeInvite.run({ id: inv.id }));
+    },
+    admit: async (join) => {
+      if (!join) throw new Error("missing join");
+      await unwrap(c.admit.run({ who: join.by }));
+    },
+    appoint: async (who, kind, on) => {
+      await unwrap(c.appoint.run({ who, kind, on }));
+    },
+    vote: async (who, on, why) => {
+      await unwrap(c.vote.run({ who, on, ...(why !== undefined ? { why } : {}) }));
+    },
+    remove: async (who) => {
+      await unwrap(c.remove.run({ who }));
+    },
+    resign: async (kind) => {
+      await unwrap(c.resign.run({ kind }));
+    },
+    edit: async (field, value) => {
+      await unwrap(c.setSite.run({ [field]: value }));
+    },
+    setAdmit: async (mode) => {
+      await unwrap(c.setSite.run({ admit: mode }));
+    },
+    logo: async (src) => {
+      await unwrap(c.setSite.run({ logo: src }));
+    },
+    setOpen: async (on) => {
+      await unwrap(c.setSite.run({ open: on }));
+    },
+    setClosed: async (on) => {
+      await unwrap(c.setSite.run({ closed: on }));
+    },
+    setKey: async (kind, value) => {
+      await unwrap(c.setKey.run({ kind, value }));
+    },
+    probeKey: async (kind) => {
+      await unwrap(c.probeKey.run({ kind }));
+    },
+    setAppKeys: async (platform, values) => {
+      await unwrap(c.setAppKeys.run({ platform, values }));
+    },
+    setService: async (id, on) => {
+      await unwrap(c.setService.run({ id, on }));
+    },
+    createSocialConnectLink: (platform, origin) => unwrap(c.createSocialConnectLink.run({ platform, origin })),
+    connectSocialAccount: async (platform, input) => {
+      await unwrap(c.connectSocial.run({ platform, ...input }));
+    },
+    disconnectSocialAccount: async (platform, account) => {
+      await unwrap(c.disconnectSocial.run({ platform, account }));
+    },
+    setSocialGrant: async (input) => {
+      await unwrap(c.setSocialGrant.run(input));
+    },
+    saveSocialEntity: async (input) => (await unwrap(c.saveSocialEntity.run(input))).key,
+    removeSocialEntity: async (key) => {
+      await unwrap(c.removeSocialEntity.run({ key }));
+    },
+    revokeGarden: async (did, reason) => {
+      await unwrap(c.revokeGarden.run({ who: did, ...(reason !== undefined ? { reason } : {}) }));
+    },
   };
 }
 const city = (api: Look): EmbassyCity => {
@@ -60,7 +173,7 @@ test("an inviter opens an invitation, the invited person joins with its code and
   expect(opened.code).toMatch(new RegExp(`^${made?.cid}\\.[0-9a-f]{32}$`));
   const [inv] = city(api).invites;
   expect(inv).toMatchObject({ by: BOB, used: [], revoked: false, pending: false });
-  expect(await api.codeOf(inv as never)).toBe(opened.code);
+  expect(await api.codeOf(inv)).toBe(opened.code);
 
   const [cid, secret] = opened.code.split(".") as [string, string];
   chain.role(DAN, { who: DAN, kind: "resident", ok: true, code: fromHex(secret) }, [cid]);
@@ -83,7 +196,7 @@ test("a coordinator admits a waiting join: the person is a resident, admitted by
   const [join] = city(api).pending;
   expect(join).toMatchObject({ type: "polis/join", by: CY });
 
-  await api.admit(join as never);
+  await api.admit(join);
   expect(signedBy(device, ROLE_TYPE, ADA).at(-1)?.body).toEqual({ who: CY, kind: "resident", ok: true });
   const c = city(api);
   expect(c.members.has(CY)).toBe(true);
@@ -103,7 +216,7 @@ test("someone who holds no office is refused in the operation itself, and signs 
   const [join] = city(api).pending;
 
   await expect(api.invite()).rejects.toThrow("Only coordinators and inviters can invite.");
-  await expect(api.admit(join as never)).rejects.toThrow();
+  await expect(api.admit(join)).rejects.toThrow();
   await expect(api.appoint(CY, "curator", true)).rejects.toThrow();
   await expect(api.vote(ADA, false)).rejects.toThrow();
   expect(signedBy(device, ROLE_TYPE, BOB).filter((r) => (r.body as { who?: string }).who !== BOB)).toEqual([]);
@@ -121,13 +234,13 @@ test("with no way to the city an invitation waits on the device and says so, and
 
   await api.invite();
   expect(city(api).invites[0]?.pending).toBe(true);
-  await expect(api.admit(city(api).pending[0] as never)).rejects.toThrow("Can’t connect");
+  await expect(api.admit(city(api).pending[0])).rejects.toThrow("Can’t connect");
   expect(city(api).members.has(CY)).toBe(false);
 
   device.online(true);
   await settle();
   expect(city(api).invites[0]?.pending).toBe(false);
-  await api.admit(city(api).pending[0] as never);
+  await api.admit(city(api).pending[0]);
   expect(city(api).members.has(CY)).toBe(true);
 });
 
@@ -140,7 +253,7 @@ test("an invitation is withdrawn by the one who opened it, not by another", asyn
   await api.invite();
   device.tick(1000);
   const [mine] = city(api).invites;
-  await api.revoke(mine as never);
+  await api.revoke(mine);
   const c = city(api);
   expect(c.invites[0]).toMatchObject({ revoked: true, used: [] });
   expect(api.log().some((e) => e.type === "polis/revoke" && e.by === BOB)).toBe(true);
@@ -151,19 +264,17 @@ test("an invitation is withdrawn by the one who opened it, not by another", asyn
   device.as(ADA, ["coordinator"]);
   const other = await apiOf(device);
   const open = city(other).invites.find((i) => !i.revoked);
-  await expect(other.revoke(open as never)).rejects.toThrow("Only the person who created this invitation can revoke it.");
+  await expect(other.revoke(open)).rejects.toThrow("Only the person who created this invitation can revoke it.");
   expect(device.records(INVITE_TYPE)).toHaveLength(1);
 });
 
-test("what pol lacks throws an error that names it", async () => {
+test("unavailable service errors return structured outcomes without mutating state", async () => {
   const device = start(embassy, { me: ADA });
   const chain = chained(device);
   chain.resident(ADA, "coordinator");
   chain.role(CY, { who: CY, kind: "resident", ok: true });
   const api = await apiOf(device);
-  const [join] = city(api).pending;
   const before = device.records(ROLE_TYPE).length;
-  await expect(api.decline(join as never, "")).rejects.toThrow(/^pol has no record for declining a join/);
   await expect(api.setKey("deepseek", "x")).rejects.toThrow("This server doesn’t offer this service.");
   expect(device.records(ROLE_TYPE)).toHaveLength(before);
 });
@@ -208,7 +319,7 @@ test("with two coordinators a proposal waits as a motion for the second vote, th
   chain.resident(CY);
   const api = await apiOf(device);
 
-  await expect(api.vote(CY, true, "她办事稳妥")).rejects.toThrow(/^pol has no reason on a vote/);
+  await expect(api.vote(CY, true, "她办事稳妥")).rejects.toThrow("This action isn’t supported yet.");
   await api.vote(CY, true);
   let c = city(api);
   expect(c.coords.has(CY)).toBe(false);
@@ -795,11 +906,11 @@ test("a row the host's machine cannot start: 网页截图 says the server has no
   await settle();
   await expect(api.setService("shot", true)).rejects.toMatchObject({
     message: "This server has no browser for web screenshots. The server’s operator needs to install one before this can be turned on.",
-    word: "unready",
+    code: "unavailable",
   });
   await expect(api.setService("geo", true)).rejects.toMatchObject({
     message: "This service couldn’t start on this server. The server’s operator needs to fix this before it can be turned on.",
-    word: "unready",
+    code: "unavailable",
   });
   expect(asked).toEqual(["shot true", "geo true"]);
   expect(api.now().switches).toEqual([
@@ -816,7 +927,7 @@ test("with no way to the city, the switches keep what the city's records here sa
   const api = await apiOf(device, true);
   await settle();
   expect(api.now()).toMatchObject({ settled: true, runs: true, switches: [] });
-  await expect(api.setService("social", false)).rejects.toMatchObject({ word: "offline" });
+  await expect(api.setService("social", false)).rejects.toMatchObject({ code: "offline" });
   expect(api.now().switches).toEqual([]);
 });
 

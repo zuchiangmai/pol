@@ -1,12 +1,12 @@
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useMemo, useRef, useState } from "react";
+import { findSpaceConflict, matchCitySpace } from "../helpers.ts";
 import type { Ev, EvFields } from "../model.ts";
 import type { PageProps } from "./event.tsx";
 import { checkDraft, type Draft, draftOf, draftRange, Fields, hintsOf, Layout, Pills, whenWhy } from "./form.tsx";
 import { NEXT, Raw } from "./icons.tsx";
 import { cityOf, coverOf, evSlug } from "./kit.ts";
 import { cleanTags } from "./lib/ev.ts";
-import { findSpaceConflict, matchCitySpace } from "./lib/space.ts";
 import { Agenda, Poster } from "./parts.tsx";
 
 export function EditPage({ k, e, run }: PageProps): ReactNode {
@@ -67,7 +67,7 @@ export function EditPage({ k, e, run }: PageProps): ReactNode {
     setBusy(true);
     setErr({ msg: "", check: false });
     try {
-      await k.a.edit(e, patch);
+      await k.a.edit(e.id, patch);
       setAt((x) => {
         const { space: prevSpace, ...rest } = x;
         const nextSpace = patch.space === undefined ? prevSpace : patch.space || undefined;

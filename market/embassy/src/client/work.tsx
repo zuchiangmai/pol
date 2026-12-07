@@ -1,9 +1,8 @@
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useMemo } from "react";
 import type { EmbassyCity, EmbassyKey, EmbassyMotion } from "../model.ts";
-import { type Desk, type Names, personSegment, type T } from "./face.ts";
-import { DAY, pipeline, residents } from "./lib/people.ts";
-import { motionsOf, stewardsOf } from "./lib/polis.ts";
+import { DAY, pipeline, residents } from "../people.ts";
+import { motionsOf, stewardsOf } from "../polis.ts";
 import {
   Card,
   daysLeft,
@@ -22,8 +21,9 @@ import {
   viaLine,
   when,
 } from "./parts.tsx";
+import { type Desk, type Names, personSegment, type T } from "./types.ts";
 
-export const myMotions = (c: EmbassyCity, me: string): EmbassyMotion[] => motionsOf(c).filter((m) => !m.votes.has(me));
+export const myMotions = (c: EmbassyCity, me: string): EmbassyMotion[] => motionsOf(c, Date.now()).filter((m) => !m.votes.has(me));
 export function undecided(t: T, names: Names, c: EmbassyCity, m: EmbassyMotion, me: string): string[] {
   const xs = stewardsOf(c).filter((w) => !m.votes.has(w));
   return [
@@ -73,7 +73,7 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, names, base, props, open, me, closed } = desk;
   const now = Date.now();
   const people = useMemo(() => residents(c), [c]);
-  const flow = useMemo(() => pipeline(c), [c]);
+  const flow = useMemo(() => pipeline(c, now), [c, now]);
   const all = props.useEmbassy((s) => s.log);
   const log = useMemo(() => all.filter((e) => e.type !== "polis/join").slice(0, 5), [all]);
   const held = props.useEmbassy((s) => s.keys);

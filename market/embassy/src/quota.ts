@@ -150,6 +150,13 @@ interface QuotaCtx {
   readonly clock: { now(): number };
 }
 
+const SCALE: Readonly<Record<string, number>> = { seconds: 60, bytes: 1_000_000, "usd-micros": 1_000_000 };
+const scale = (unit: string): number => SCALE[unit] ?? 1;
+
+export const shownIn = (n: number, unit: string): number => Math.round((n / scale(unit)) * 100) / 100;
+
+export const nativeOf = (n: number, unit: string): number => Math.round(n * scale(unit));
+
 const EMPTY: EmbassyQuota = { offered: false, now: 0, meters: [], grants: 0, monthMicros: 0, people: [], answered: false };
 const DID = /^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/;
 const MICROS_PER_CENT = 10_000;

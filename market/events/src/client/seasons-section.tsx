@@ -4,10 +4,10 @@ import { Input } from "@pol/ui-kit/input";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { CalendarRange, ChevronLeft, Copy, ImagePlus, Plus, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { eventsIn, seasonsOf } from "../helpers.ts";
 import type { Ev, EvCity, EvFields } from "../model.ts";
 import { type EventsProps, evSlug, isAccountHost, resolveEv, type T } from "./kit.ts";
-import { cleanTags, clock, dayLabel, findEvents, localTz, over, partOf, shiftDay, wall, zoned } from "./lib/ev.ts";
-import { eventsIn, seasonSpan, seasonsOf } from "./lib/season.ts";
+import { cleanTags, clock, dayLabel, findEvents, localTz, over, partOf, seasonSpan, shiftDay, wall, zoned } from "./lib/ev.ts";
 import "./seasons.css";
 
 interface SectionOwner {
@@ -240,7 +240,7 @@ function Convert({ h }: { readonly h: Here }): ReactNode {
       setSure(e.id);
       return;
     }
-    if (await run(() => h.props.edit(e, { kind: "season", place: "", space: "" }))) {
+    if (await run(() => h.props.edit(e.id, { kind: "season", place: "", space: "" }))) {
       h.props.toast(t("It is a Season now"));
       h.props.go(`${h.base}/${evSlug(h, e)}`);
     }
@@ -280,7 +280,7 @@ function Detail({ h, s }: { readonly h: Here; readonly s: Ev }): ReactNode {
   const [mode, setMode] = useState<"" | "add" | "make">("");
   const [busy, run] = useBusy(h);
   const items = eventsIn(h, s.id);
-  const out = (e: Ev): void => void run(() => h.props.pickSeason(e, ""));
+  const out = (e: Ev): void => void run(() => h.props.pickSeason(e.id, ""));
   return (
     <>
       <Head t={t} title={s.title} back={h.base}>
@@ -371,7 +371,7 @@ function Add({ h, s }: { readonly h: Here; readonly s: Ev }): ReactNode {
                 <b>{e.title}</b>
                 <span>{[dayLabel(w), e.place, other ? t("In {name}", { name: other }) : ""].filter((x) => x !== "").join(" · ")}</span>
               </span>
-              <Button variant="secondary" disabled={busy} onClick={() => void run(() => h.props.pickSeason(e, s.id))}>
+              <Button variant="secondary" disabled={busy} onClick={() => void run(() => h.props.pickSeason(e.id, s.id))}>
                 <Plus aria-hidden />
                 {t("Add")}
               </Button>

@@ -10,12 +10,12 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import { offsetText } from "@pol/ui-kit/zone-picker";
 import { ChevronDown, Download, Search, UserPlus, X } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
+import { SHORT_ID, sourceOf, twins } from "../../guests.ts";
 import { type BatchGuestsOutcome, type Ev, type GuestsInput, type Person, WHY_MAX } from "../../model.ts";
 import { eventKeyOf } from "../../select.ts";
 import type { PageProps } from "../event.tsx";
 import { errorText, evSlug, isAccountHost, type Kit, type T } from "../kit.ts";
 import { clock, localTz, mdLabel, wall, wallFmt } from "../lib/ev.ts";
-import { SHORT_ID, sourceOf, twins } from "../lib/people.ts";
 import { Count, Mark, tone } from "../parts.tsx";
 import { exportGuests, KIND } from "./csv.ts";
 import { GuestMark, manageHome, Panel, snapOfKit, type Undone, undone } from "./ui.tsx";
@@ -163,8 +163,8 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
       ? setNo([p.who])
       : run(async () => {
           if (what === "ok") undone(k, await k.a.decide({ key, whos: [p.who], decision: "approve" }));
-          else if (what === "check") await k.a.checkIn(e, p.who, {});
-          else await k.a.uncheck(e, p.who);
+          else if (what === "check") await k.a.checkIn(e.id, p.who, {});
+          else await k.a.uncheck(e.id, p.who);
         })();
   const one = e.people.get(open);
   const csv = (): void => {

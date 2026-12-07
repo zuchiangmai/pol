@@ -12,6 +12,7 @@ import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
+import { embassyCommands } from "../src/commands.ts";
 import type { EmbassyModel, EmbassyTodayOwner } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 
@@ -31,26 +32,29 @@ afterEach(async () => {
 function modelOf() {
   const asked: string[] = [];
   const done = async (): Promise<void> => {};
-  const model: EmbassyModel = {
-    sources: { embassy: cell(data.embassy(data.ADA)), quota: cell(data.QUOTA) },
+  const embassy = cell(data.embassy(data.ADA));
+  const quota = cell(data.QUOTA);
+  const commands = embassyCommands({
+    readState: async () => ({ embassy: embassy.getSnapshot(), quota: quota.getSnapshot(), now: data.NOW }),
     invite: async () => ({ key: "inv-5", code: `inv-5.${"cd".repeat(32)}` }),
     codeOf: async () => undefined,
-    revoke: done,
-    admit: async (join) => void asked.push(`admit ${join.by}`),
+    revokeInvite: done,
+    admit: async (who) => void asked.push(`admit ${who}`),
     appoint: async () => {
       throw new Error("Only coordinators can change the city profile.");
     },
     vote: done,
     remove: done,
     resign: done,
-    edit: done,
-    setAdmit: done,
-    logo: done,
-    setOpen: done,
-    setClosed: done,
+    setSite: done,
     setKey: done,
     probeKey: done,
     setAppKeys: done,
+    setProviderCredentials: done,
+    probeProvider: done,
+    setRoutes: done,
+    saveCustomProvider: done,
+    removeCustomProvider: done,
     setService: done,
     refreshSocialAccounts: done,
     startSocialAuth: async () => ({ kind: "oauth", url: "https://x.example/oauth" }),
@@ -60,17 +64,17 @@ function modelOf() {
     setSocialGrant: done,
     saveSocialEntity: async () => "e1",
     removeSocialEntity: done,
-    decline: done as () => Promise<never>,
-    object: done as () => Promise<never>,
-    rename: done as () => Promise<never>,
-    rekey: done as () => Promise<never>,
-    visa: done as () => Promise<never>,
     readQuota: done,
-    readQuotaPerson: done,
+    readQuotaPerson: async () => undefined,
     setQuotaLimit: done,
     resetQuota: done,
     grantQuota: done,
     revokeQuota: done,
+    revokeGarden: done,
+  });
+  const model: EmbassyModel = {
+    sources: { embassy, quota },
+    commands,
   };
   return { model, asked };
 }

@@ -4,6 +4,7 @@ import { TimePicker } from "@pol/ui-kit/time-picker";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
 import { Link2 } from "lucide-react";
 import { type CSSProperties, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type HostFace, hostFaces } from "../helpers.ts";
 import type { Ev, EvAgendaPart, PictureRef } from "../model.ts";
 import { Editable } from "./editable.tsx";
 import { MAP, PIN, Raw } from "./icons.tsx";
@@ -26,7 +27,6 @@ import {
   wallFmt,
   zoned,
 } from "./lib/ev.ts";
-import { type HostFace, hostFaces } from "./lib/hosts.ts";
 
 export const facesOf = (e: Ev): HostFace[] => hostFaces(e);
 export const faceName = (k: Kit, f: HostFace): string => ("who" in f ? k.nameOf(f.who) : f.name);
@@ -263,7 +263,7 @@ function changeSeg(k: Kit, queue: RefObject<Promise<unknown>>, e: Ev, i: number,
     if (n < 0 || !was) return;
     const y = fn(was);
     if (y === was) return;
-    await k.a.edit(cur, { agenda: y ? list.map((x, j) => (j === n ? y : x)) : list.filter((_, j) => j !== n) });
+    await k.a.edit(cur.id, { agenda: y ? list.map((x, j) => (j === n ? y : x)) : list.filter((_, j) => j !== n) });
   };
   const next = queue.current.catch(() => {}).then(go);
   queue.current = next;
@@ -280,7 +280,7 @@ export function Agenda({ k, e, host, run }: { readonly k: Kit; readonly e: Ev; r
   const change = (i: number, fn: (x: Seg) => Seg | null): Promise<unknown> => changeSeg(k, queue, e, i, list[i]?.at ?? Number.NaN, fn);
   const add = async (): Promise<void> => {
     const last = e.agenda[e.agenda.length - 1];
-    await k.a.edit(e, { agenda: [...e.agenda, { at: last ? last.at + HOUR / 2 : e.start, title: "", who: "" }] });
+    await k.a.edit(e.id, { agenda: [...e.agenda, { at: last ? last.at + HOUR / 2 : e.start, title: "", who: "" }] });
     setTimeout(() => head.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   };
   const field = (i: number) => async (v: string) => {

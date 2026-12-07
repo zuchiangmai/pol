@@ -1,10 +1,10 @@
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EmbassyVisitor } from "../model.ts";
-import { type Desk, personSegment, resolvePersonSegment, type T } from "./face.ts";
-import { ancestors, branchSize, DAY, type Lineage, lineage, type Resident, residents, toCsv } from "./lib/people.ts";
-import { motionsOf } from "./lib/polis.ts";
+import { ancestors, branchSize, DAY, type Lineage, lineage, type Resident, residents, toCsv } from "../people.ts";
+import { motionsOf } from "../polis.ts";
 import { acct, Editable, Face, Head, Ico, RoleTags, roles, sinceText, viaLine, viaTag, when } from "./parts.tsx";
+import { type Desk, personSegment, resolvePersonSegment, type T } from "./types.ts";
 
 const SEP = " · ";
 
@@ -328,8 +328,8 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
   const up = ancestors(tree, p.id);
   const kids = tree.kids.get(p.id) ?? [];
   const total = branchSize(tree, p.id);
-  const coordMotion = motionsOf(c).find((m) => m.kind === "coord" && m.who === p.id);
-  const removal = motionsOf(c).find((m) => m.kind === "remove" && m.who === p.id);
+  const coordMotion = motionsOf(c, now).find((m) => m.kind === "coord" && m.who === p.id);
+  const removal = motionsOf(c, now).find((m) => m.kind === "remove" && m.who === p.id);
   return (
     <aside className="em-card em-detail">
       <div className="em-dtop">

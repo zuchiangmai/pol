@@ -2,10 +2,10 @@ import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { UserPlus } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { SHORT_ID, shortlist, twins } from "../guests.ts";
 import type { PageProps } from "./event.tsx";
 import { handleOf, hostPicks, isAccountHost } from "./kit.ts";
 import { isHost } from "./lib/ev.ts";
-import { SHORT_ID, shortlist, twins } from "./lib/people.ts";
 import { Mark } from "./parts.tsx";
 
 type Props = Pick<PageProps, "k" | "e" | "run">;
@@ -17,7 +17,7 @@ export function HostList({ k, e, run }: Props): ReactNode {
   const canEdit = (isHost(e, k.me) || byReviewer) && k.closed === undefined;
   const accountCount = hosts.filter(isAccountHost).length;
   const [adding, setAdding] = useState(false);
-  const set = (list: readonly string[]): (() => void) => run(() => k.a.setHosts(e, list));
+  const set = (list: readonly string[]): (() => void) => run(() => k.a.setHosts(e.id, list));
   return (
     <section className="ev-hosts">
       <div className="ev-hosts-head">

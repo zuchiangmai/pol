@@ -91,7 +91,6 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
       return then(...args);
     };
   const actions: EventsActions = {
-    inRange: async () => [],
     setPref: wrote("setPref", async (key: string, value: string) => {
       const was = snap.getSnapshot();
       snap.set({ ...was, pref: { ...was.pref, [key]: value } });
@@ -113,14 +112,13 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
     undoCheck: wrote("undoCheck", never),
     uncheck: wrote("uncheck", never),
     uncheckMany: wrote("uncheckMany", never),
-    ticket: async (e) => `os:ticket:${e.id}`,
+    ticket: async (eventId) => `os:ticket:${eventId}`,
     readTicket: wrote("readTicket", never),
     uploadCover: wrote("uploadCover", never),
     covers: async () => [],
     linkCard: wrote("linkCard", never),
     places: async () => [],
     importFrom: wrote("importFrom", never),
-    pushTo: wrote("pushTo", never),
     setCapability: wrote("setCapability", never),
     saveRules: wrote("saveRules", never),
     keepDraft: wrote("keepDraft", async () => {}),

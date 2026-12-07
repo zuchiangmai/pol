@@ -1,15 +1,14 @@
-import { cell } from "@pol/app-kit";
+import { type ActionOutcome, cell, notYet } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import type { NameService } from "@pol/names";
 import { lens } from "@pol/qr";
-import { withSaid } from "@pol/ui/helpers";
+import { bindCommands, sayError } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { EmbassyPlaces, SocialPlatform } from "../model.ts";
-import type { EmbassyFace, EmbassySocialReturn, Names } from "./face.ts";
 import { squareLogo } from "./lib/image.ts";
-import { openLink, publicOrigin, shownHost } from "./lib/site.ts";
 import { EmbassyPage } from "./page.tsx";
 import { embassyStore } from "./store.ts";
+import type { EmbassyFace, EmbassySocialReturn, Names } from "./types.ts";
 
 export const inject = ["slots", "model.embassy"];
 
@@ -22,6 +21,72 @@ const PLACES: { readonly [K in keyof EmbassyPlaces]: { readonly kind: "list"; re
 
 const SOCIAL_RETURN_KEYS = ["connected", "social_err", "platform"] as const;
 const SOCIAL_SET: ReadonlySet<string> = new Set(["x", "ins", "fb", "threads", "bsky", "farcaster"]);
+const SITE_KEY = "sibian:site";
+const ORIGIN_RE = /^https?:\/\/[^/?#\s]+$/;
+const APP_LINK =
+  /^\/(events|live|archive|passport|kiln|workshop|agora|garden|friends|embassy|curate|poap|echo|plaza|spaces|bulletin|sola|clock|tape|health|settings)(\/[^\s]*)?$/;
+
+interface SiteInfo {
+  readonly at: string;
+  readonly canonical: string;
+  readonly aliases: readonly string[];
+}
+
+const hereOrigin = (): string => (typeof location === "undefined" ? "" : location.origin);
+
+function knownSite(): SiteInfo | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(SITE_KEY) ?? "null") as Partial<SiteInfo> | null;
+    if (v && v.at === hereOrigin() && typeof v.canonical === "string" && ORIGIN_RE.test(v.canonical) && Array.isArray(v.aliases)) {
+      return v as SiteInfo;
+    }
+  } catch {}
+  return null;
+}
+
+const publicOrigin = (): string => knownSite()?.canonical ?? hereOrigin();
+
+function shownHost(): string {
+  try {
+    return new URL(publicOrigin()).host;
+  } catch {
+    return "";
+  }
+}
+
+function isOwnOrigin(url: string): boolean {
+  let o: string;
+  try {
+    o = new URL(url).origin;
+  } catch {
+    return false;
+  }
+  if (o === hereOrigin()) return true;
+  const k = knownSite();
+  return !!k && (o === k.canonical || k.aliases.includes(o));
+}
+
+function openLink(code: string): string | boolean {
+  let u: URL;
+  try {
+    u = new URL(code.trim());
+  } catch {
+    return false;
+  }
+  const path = u.pathname.replace(/\/+$/, "");
+  const joinCity = /^\/(?:passport\/)?join\/([^/?#\s]+)$/.exec(path);
+  const joinHere = /^\/(?:passport\/)?join$/.test(path) && u.hash.length > 1;
+  const atInvite = /^\/@[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/i.test(path) && u.hash.length > 1;
+  if (!/^https?:$/.test(u.protocol) || !(joinCity || joinHere || atInvite || APP_LINK.test(path))) return false;
+  if (isOwnOrigin(u.href)) {
+    if (joinCity) return `/passport/join/${joinCity[1]}${u.hash}`;
+    if (joinHere) return `/join${u.hash}`;
+    if (atInvite) return `${path}${u.hash}`;
+    return `${path}${u.search}`;
+  }
+  window.open(u.href, "_blank", "noopener");
+  return true;
+}
 
 function readSocialReturn(search: string): EmbassySocialReturn | null {
   if (!search) return null;
@@ -34,95 +99,51 @@ function readSocialReturn(search: string): EmbassySocialReturn | null {
   return { reason, ...(SOCIAL_SET.has(pl) ? { platform: pl as SocialPlatform } : {}) };
 }
 
+async function unwrap<T>(pending: Promise<ActionOutcome<T>>): Promise<T> {
+  const res = await pending;
+  if (res.ok) return res.data;
+  throw new Error(res.error.messageKey);
+}
+
+async function unsupported(what: string): Promise<never> {
+  throw sayError("embassy", notYet(`pol has no ${what} yet`));
+}
+
 export function apply(ctx: Context): void {
   const model = ctx["model.embassy"];
-  const actions = withSaid(
-    {
-      invite: model.invite,
-      codeOf: model.codeOf,
-      revoke: model.revoke,
-      admit: model.admit,
-      appoint: model.appoint,
-      vote: model.vote,
-      remove: model.remove,
-      resign: model.resign,
-      edit: model.edit,
-      setAdmit: model.setAdmit,
-      logo: model.logo,
-      setOpen: model.setOpen,
-      setClosed: model.setClosed,
-      setKey: model.setKey,
-      probeKey: model.probeKey,
-      setAppKeys: model.setAppKeys,
-      setService: model.setService,
-      ...(model.setProviderCredentials ? { setProviderCredentials: model.setProviderCredentials } : {}),
-      ...(model.probeProvider ? { probeProvider: model.probeProvider } : {}),
-      ...(model.setRoutes ? { setRoutes: model.setRoutes } : {}),
-      ...(model.saveCustomProvider ? { saveCustomProvider: model.saveCustomProvider } : {}),
-      ...(model.removeCustomProvider ? { removeCustomProvider: model.removeCustomProvider } : {}),
-      refreshSocialAccounts: model.refreshSocialAccounts,
-      startSocialAuth: model.startSocialAuth,
-      createSocialConnectLink: model.createSocialConnectLink,
-      connectSocialAccount: model.connectSocialAccount,
-      disconnectSocialAccount: model.disconnectSocialAccount,
-      setSocialGrant: model.setSocialGrant,
-      saveSocialEntity: model.saveSocialEntity,
-      removeSocialEntity: model.removeSocialEntity,
-      decline: model.decline,
-      object: model.object,
-      rename: model.rename,
-      rekey: model.rekey,
-      visa: model.visa,
-      readQuota: model.readQuota,
-      readQuotaPerson: model.readQuotaPerson,
-      setQuotaLimit: model.setQuotaLimit,
-      resetQuota: model.resetQuota,
-      grantQuota: model.grantQuota,
-      revokeQuota: model.revokeQuota,
-      ...(model.revokeGarden ? { revokeGarden: model.revokeGarden } : {}),
-      shrink: (file: File): Promise<string> => squareLogo(file),
-    },
-    "embassy",
-  );
-
+  const cmds = bindCommands(model.commands, "embassy");
   const nameService = (): NameService | undefined => ctx.get("names", false) as NameService | undefined;
-  const gardenSpaces = (): { of(did: string): Promise<{ readonly name: string | null }> } | undefined =>
-    ctx.get("garden", false) as { of(did: string): Promise<{ readonly name: string | null }> } | undefined;
-  const handles = new Map<string, string | null>();
-  let handleRound = 0;
-  const lookUpHandle = (did: string, round: number): void => {
-    const garden = gardenSpaces();
-    if (!garden) return;
-    garden.of(did).then(
-      (space) => {
-        const next = space.name ?? null;
-        if (round !== handleRound || handles.get(did) === next) return;
-        handles.set(did, next);
-        names.set(namesNow());
+
+  const namesNow = (): Names => {
+    const handles = model.sources.embassy.getSnapshot().handles ?? {};
+    const byHandle = new Map<string, string>();
+    for (const [did, handle] of Object.entries(handles)) {
+      const clean = handle.trim().replace(/^@+/, "").toLowerCase();
+      if (clean !== "") byHandle.set(clean, did);
+    }
+    return {
+      of: (did) => nameService()?.of(did) ?? shortName(did),
+      handle(did) {
+        if (did === "") return undefined;
+        return nameService()?.handle(did) ?? handles[did];
       },
-      () => undefined,
-    );
+      didOfHandle(handle) {
+        const clean = handle.trim().replace(/^@+/, "").toLowerCase();
+        return nameService()?.didOfHandle(handle) ?? byHandle.get(clean);
+      },
+    };
   };
-  const namesNow = (): Names => ({
-    of: (did) => nameService()?.of(did) ?? shortName(did),
-    handle(did) {
-      if (did === "") return undefined;
-      const fromNames = nameService()?.handle(did);
-      if (fromNames !== undefined) return fromNames;
-      if (!handles.has(did)) {
-        handles.set(did, null);
-        lookUpHandle(did, handleRound);
-      }
-      return handles.get(did) ?? undefined;
-    },
-    didOfHandle: (handle) => nameService()?.didOfHandle(handle),
-  });
   const names = cell<Names>(namesNow());
-  ctx.on("names/changed", () => {
-    handleRound += 1;
-    for (const did of handles.keys()) lookUpHandle(did, handleRound);
-    names.set(namesNow());
+  let lastHandles = model.sources.embassy.getSnapshot().handles;
+  const stopEmbassy = model.sources.embassy.subscribe(() => {
+    const nextHandles = model.sources.embassy.getSnapshot().handles;
+    if (nextHandles !== lastHandles) {
+      lastHandles = nextHandles;
+      names.set(namesNow());
+    }
   });
+  ctx.effect(() => stopEmbassy, "embassy.handles");
+  ctx.on("names/changed", () => names.set(namesNow()));
 
   const probing = cell<ReadonlySet<string>>(new Set());
   const switching = cell<ReadonlySet<string>>(new Set());
@@ -135,17 +156,126 @@ export function apply(ctx: Context): void {
     for (const k of SOCIAL_RETURN_KEYS) url.searchParams.delete(k);
     globalThis.history.replaceState(globalThis.history.state, "", url.pathname + url.search + url.hash);
   };
+
   const face: EmbassyFace = {
     hooks: { embassy: model.sources.embassy, names, probing, switching, socialReturn, quota: model.sources.quota },
-    ...actions,
-    startSocialAuth: (platform) => actions.startSocialAuth(platform, globalThis.location?.pathname || "/embassy"),
-    createSocialConnectLink: (platform) => actions.createSocialConnectLink(platform, publicOrigin()),
+    invite: () => unwrap(cmds.invite()),
+    codeOf: async (inv) => (await unwrap(cmds.inviteCode({ id: inv.id }))).code,
+    revoke: async (inv) => {
+      await unwrap(cmds.revokeInvite({ id: inv.id }));
+    },
+    admit: async (join) => {
+      await unwrap(cmds.admit({ who: join.by }));
+    },
+    appoint: async (who, kind, on) => {
+      await unwrap(cmds.appoint({ who, kind, on }));
+    },
+    vote: async (who, on, why) => {
+      await unwrap(cmds.vote({ who, on, ...(why !== undefined ? { why } : {}) }));
+    },
+    remove: async (who) => {
+      await unwrap(cmds.remove({ who }));
+    },
+    resign: async (kind) => {
+      await unwrap(cmds.resign({ kind }));
+    },
+    edit: async (field, value) => {
+      await unwrap(cmds.setSite({ [field]: value }));
+    },
+    setAdmit: async (mode) => {
+      await unwrap(cmds.setSite({ admit: mode }));
+    },
+    logo: async (src) => {
+      await unwrap(cmds.setSite({ logo: src }));
+    },
+    setOpen: async (on) => {
+      await unwrap(cmds.setSite({ open: on }));
+    },
+    setClosed: async (on) => {
+      await unwrap(cmds.setSite({ closed: on }));
+    },
+    setKey: async (kind, value) => {
+      await unwrap(cmds.setKey({ kind, value }));
+    },
+    setAppKeys: async (platform, values) => {
+      await unwrap(cmds.setAppKeys({ platform, values }));
+    },
+    setProviderCredentials: async (provider, values) => {
+      await unwrap(cmds.setProviderCredentials({ provider, values }));
+    },
+    probeProvider: async (provider) => {
+      probing.set(new Set([...probing.getSnapshot(), provider]));
+      try {
+        await unwrap(cmds.probeProvider({ provider }));
+      } finally {
+        probing.set(new Set([...probing.getSnapshot()].filter((k) => k !== provider)));
+      }
+    },
+    setRoutes: async (input) => {
+      await unwrap(cmds.setRoutes(input));
+    },
+    saveCustomProvider: async (input) => {
+      await unwrap(cmds.saveCustomProvider(input));
+    },
+    removeCustomProvider: async (id) => {
+      await unwrap(cmds.removeCustomProvider({ id }));
+    },
+    refreshSocialAccounts: async () => {
+      await unwrap(cmds.refreshSocial());
+    },
+    startSocialAuth: (platform) => unwrap(cmds.startSocialAuth({ platform, returnTo: globalThis.location?.pathname || "/embassy" })),
+    createSocialConnectLink: (platform) => unwrap(cmds.createSocialConnectLink({ platform, origin: publicOrigin() })),
+    connectSocialAccount: async (platform, input) => {
+      await unwrap(cmds.connectSocial({ platform, ...input }));
+    },
+    disconnectSocialAccount: async (platform, account) => {
+      await unwrap(cmds.disconnectSocial({ platform, account }));
+    },
+    setSocialGrant: async (input) => {
+      await unwrap(cmds.setSocialGrant(input));
+    },
+    saveSocialEntity: async (input) => (await unwrap(cmds.saveSocialEntity(input))).key,
+    removeSocialEntity: async (key) => {
+      await unwrap(cmds.removeSocialEntity({ key }));
+    },
     clearSocialReturn,
     openExternal: (url) => globalThis.location.assign(url),
+    decline: () => unsupported("record for declining a join (specs/city.md): a join waits until it is admitted"),
+    object: () => unsupported("record for objecting to a proposal"),
+    rename: () => unsupported("record for a coordinator to name a resident"),
+    rekey: () => unsupported("record for moving a resident to a new identity"),
+    visa: () => unsupported("visa code: residency is on the city's chain, read by anyone who holds it"),
+    readQuota: async () => {
+      await unwrap(cmds.quota({ refresh: true }));
+    },
+    readQuotaPerson: async (did) => {
+      await unwrap(cmds.quotaPerson({ who: did }));
+    },
+    setQuotaLimit: async (meter, perPerson, perCity) => {
+      await unwrap(
+        cmds.setQuota({
+          meter,
+          ...(perPerson !== undefined ? { perPerson } : {}),
+          ...(perCity !== undefined ? { perCity } : {}),
+        }),
+      );
+    },
+    resetQuota: async (did) => {
+      await unwrap(cmds.resetQuota({ who: did }));
+    },
+    grantQuota: async (input) => {
+      await unwrap(cmds.grantQuota({ who: input.to, meter: input.meter, amount: input.amount, until: input.until }));
+    },
+    revokeQuota: async (grant) => {
+      await unwrap(cmds.revokeQuota({ id: grant.id, type: grant.type, key: grant.key, to: grant.to, by: grant.by }));
+    },
+    revokeGarden: async (did, reason) => {
+      await unwrap(cmds.revokeGarden({ who: did, ...(reason !== undefined ? { reason } : {}) }));
+    },
     async setService(id, on) {
       switching.set(new Set([...switching.getSnapshot(), id]));
       try {
-        await actions.setService(id, on);
+        await unwrap(cmds.setService({ id, on }));
       } finally {
         switching.set(new Set([...switching.getSnapshot()].filter((k) => k !== id)));
       }
@@ -153,23 +283,12 @@ export function apply(ctx: Context): void {
     async probeKey(kind) {
       probing.set(new Set([...probing.getSnapshot(), kind]));
       try {
-        await actions.probeKey(kind);
+        await unwrap(cmds.probeKey({ kind }));
       } finally {
         probing.set(new Set([...probing.getSnapshot()].filter((k) => k !== kind)));
       }
     },
-    ...(actions.probeProvider
-      ? {
-          async probeProvider(provider: string) {
-            probing.set(new Set([...probing.getSnapshot(), provider]));
-            try {
-              await actions.probeProvider?.(provider);
-            } finally {
-              probing.set(new Set([...probing.getSnapshot()].filter((k) => k !== provider)));
-            }
-          },
-        }
-      : {}),
+    shrink: (file: File): Promise<string> => squareLogo(file),
     origin: publicOrigin,
     host: shownHost,
     canShare: typeof globalThis.navigator?.share === "function",

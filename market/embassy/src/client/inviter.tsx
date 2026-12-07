@@ -2,11 +2,11 @@ import { fmt } from "@pol/ui/helpers";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useMemo, useRef } from "react";
 import type { EmbassyInvite } from "../model.ts";
-import type { Desk } from "./face.ts";
-import { branchSize, lineage } from "./lib/people.ts";
-import { linkLive } from "./lib/polis.ts";
+import { branchSize, lineage } from "../people.ts";
+import { linkLive } from "../polis.ts";
 import { Card, daysSince, Face, Head, Ico, when } from "./parts.tsx";
 import { openInvite, showInvite, terms } from "./sheets.tsx";
+import type { Desk } from "./types.ts";
 
 export function InviterHome({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, names, me, run, props, closed } = desk;

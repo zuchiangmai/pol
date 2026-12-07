@@ -231,8 +231,8 @@ describe("offline: the home page reads this device and keeps its choices here", 
     const device = start(events, { me: ME, residents: [ME], now: AT, ...how });
     const api = await modelOn(device);
     const { id } = await api.create({ title: "离线读书会", place: "天台", start: AT + DAY, end: AT + DAY + 2 * HOUR, tz: "UTC" });
-    await api.setPref("tab", "mine");
-    await api.setPref("view", "compact");
+    await api.commands.setPref.run({ key: "tab", value: "mine" });
+    await api.commands.setPref.run({ key: "view", value: "compact" });
     const snap = snapOf(api);
     expect(snap.pref).toMatchObject({ tab: "mine", view: "compact" });
     const scope: HomeScope = { me: snap.me, city: snap.city, world: snap.world, now: AT, nameOf };
