@@ -5,8 +5,8 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useState } from "react";
 import type { EchoEventReport } from "../model.ts";
 import { echoCodeMap } from "./event.tsx";
-import type { EchoProps, ShareCardRatio } from "./face.ts";
 import { PROVIDER_CATALOG } from "./lib/ev.ts";
+import type { EchoProps, ShareCardRatio } from "./page.tsx";
 
 export function ShareSheet(props: EchoProps & { readonly report: EchoEventReport }): ReactNode {
   const { useEcho, shareCard, go, t, report } = props;

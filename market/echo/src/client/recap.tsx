@@ -5,7 +5,7 @@ import { fmt } from "@pol/ui/helpers";
 import type { EventSlotOwner } from "@pol-market/events";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
-import type { EchoFace } from "./face.ts";
+import type { EchoFace } from "./page.tsx";
 import "./recap.css";
 
 type EchoRecapProps = MainProps<EchoFace, "echo"> & EventSlotOwner;

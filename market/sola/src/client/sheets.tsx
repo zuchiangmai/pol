@@ -3,10 +3,10 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { FROM, type SolaAccount, type SolaFollow, type SolaGroupRef } from "../model.ts";
+import { dayOf, type Group, type MemberGroup } from "../pull.ts";
 import { here, said } from "./common.tsx";
-import type { Names, SolaFace, SolaProps, T } from "./face.ts";
 import { localTz, wall } from "./lib/ev.ts";
-import { dayOf, type Group, type MemberGroup } from "./lib/sola.ts";
+import type { Names, SolaFace, SolaProps, T } from "./page.tsx";
 
 type City = { readonly id: string; readonly name: string };
 const DAY = /^\d{4}-\d{2}-\d{2}$/;

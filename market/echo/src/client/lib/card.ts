@@ -1,7 +1,7 @@
 import { sigilFigure } from "@pol/contract/view";
 import { fmt } from "@pol/ui/helpers";
 import type { EchoCity, EchoEventReport } from "../../model.ts";
-import type { ShareCardRatio } from "../face.ts";
+import type { ShareCardRatio } from "../page.tsx";
 import { mdLabel, platformName, wall } from "./ev.ts";
 
 type T = (key: string, params?: Record<string, unknown>) => string;

@@ -410,7 +410,10 @@ function keptLayer(was: SolaLayer, next: SolaLayer): SolaLayer {
   return (Object.keys(layer) as (keyof SolaLayer)[]).every((k) => layer[k] === was[k]) ? was : layer;
 }
 
-type LayerPart = Omit<SolaModel, "sources" | "save" | "choose"> & { readonly layer: Source<SolaLayer> };
+type LayerPart = Omit<SolaModel, "sources" | "commands" | "save" | "choose"> & {
+  readonly layer: Source<SolaLayer>;
+  readLayer(): Promise<SolaLayer>;
+};
 
 export function layerOf(ctx: Ctx): LayerPart {
   let lastLayer: SolaLayer = EMPTY_LAYER;
@@ -827,6 +830,10 @@ export function layerOf(ctx: Ctx): LayerPart {
 
   return {
     layer,
+    async readLayer() {
+      await localReady(records);
+      return layer.getSnapshot();
+    },
     async setRule(c, patch) {
       mustReview(c);
       const cur = ruleOf(c.id);

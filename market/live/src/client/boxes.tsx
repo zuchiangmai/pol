@@ -7,7 +7,7 @@ import { ChevronRight } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import type { LiveEvent, Room } from "../model.ts";
 import { moderates } from "../phase.ts";
-import type { LiveProps } from "./face.ts";
+import type { LiveProps } from "./page.tsx";
 import { Mini, SeatsSvg } from "./parts.tsx";
 import "./live.css";
 

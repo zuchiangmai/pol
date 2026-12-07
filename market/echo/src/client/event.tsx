@@ -12,8 +12,8 @@ import {
   WatchPostLedgerSection,
 } from "./event-panels.tsx";
 import { CreatorDualTrackChart, TurnoutAndCitySection, UnifiedTimelineChart } from "./event-timeline.tsx";
-import type { EchoProps } from "./face.ts";
 import { creatorRoleText, eventHeadlineText, mdLabel, platformName, wall, watchHeadlineLabel } from "./lib/ev.ts";
+import type { EchoProps } from "./page.tsx";
 import { CreatorSigil } from "./parts.tsx";
 import { CheckSheet, WatchSeedSheet } from "./sheets.tsx";
 import { ShareSheet } from "./sheets-admin.tsx";

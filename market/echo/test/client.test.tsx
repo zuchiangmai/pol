@@ -10,8 +10,9 @@ import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
-import type { EchoFace } from "../src/client/face.ts";
 import * as client from "../src/client/index.ts";
+import type { EchoFace } from "../src/client/page.tsx";
+import { echoCommands } from "../src/commands.ts";
 import { REFUSED } from "../src/echo.ts";
 import type { Echo, EchoModel } from "../src/model.ts";
 import { CREATOR_WATCH, makeEchoState } from "./fixtures.ts";
@@ -33,12 +34,9 @@ function modelOf(state: Echo = makeEchoState()) {
   const denyCoord = async (): Promise<never> => {
     throw new Error(REFUSED.coordinator);
   };
-  const model: EchoModel = {
-    sources: {
-      echo: cell(state),
-      pref: cell({ period: "30d", sort: "start", intro: false }),
-      recap: cell({ loaded: true, rows: new Map() }),
-    },
+  const echoCell = cell(state);
+  const prefCell = cell({ period: "30d" as const, sort: "start" as const, intro: false });
+  const coreOps: Omit<EchoModel, "sources" | "commands"> = {
     setPref: async (...args) => void asked.push(["setPref", ...args]),
     saveSeed: async (...args) => void asked.push(["saveSeed", ...args]),
     saveWatch: async (...args) => {
@@ -63,6 +61,20 @@ function modelOf(state: Echo = makeEchoState()) {
     refreshService: async () => {},
     setProviderKey: denyCoord,
     saveCaps: denyCoord,
+  };
+  const model: EchoModel = {
+    sources: {
+      echo: echoCell,
+      pref: prefCell,
+      recap: cell({ loaded: true, rows: new Map() }),
+    },
+    commands: echoCommands({
+      refused: REFUSED,
+      readEcho: async () => echoCell.getSnapshot(),
+      readPref: async () => prefCell.getSnapshot(),
+      ...coreOps,
+    }),
+    ...coreOps,
   };
   return { model, asked };
 }

@@ -1,4 +1,5 @@
 import type { Source } from "@pol/app-kit";
+import type { SolaCommands } from "./commands.ts";
 
 declare module "cordis" {
   interface Context {
@@ -277,6 +278,7 @@ export interface SolaModel {
     readonly layer: Source<SolaLayer>;
     readonly board: Source<SolaBoard>;
   };
+  readonly commands: SolaCommands;
 
   save(group: string, on: boolean): Promise<void>;
   choose(id: string, send: boolean): Promise<void>;

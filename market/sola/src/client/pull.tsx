@@ -4,10 +4,10 @@ import { fmt } from "@pol/ui/helpers";
 import { Switch } from "@pol/ui-kit/switch";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { FROM, type SolaDrift, type SolaEvent, type SolaFollow, type SolaLayer, type SolaRemote } from "../model.ts";
+import { dayOf, drift, monthCells, type PullContext, type PullState, pullState, seriesRest, shiftMonth } from "../pull.ts";
 import { bindOf, here, reviews, statusAt, useRun } from "./common.tsx";
-import type { Names, SolaPageProps, SolaProps } from "./face.ts";
 import { clock, dayLabel, localTz, mdLabel, wall, wallFmt, wallOf, weekday, weekStart } from "./lib/ev.ts";
-import { dayOf, drift, monthCells, type PullContext, type PullState, pullState, seriesRest, shiftMonth } from "./lib/sola.ts";
+import type { Names, SolaPageProps, SolaProps } from "./page.tsx";
 import { AutoSheet, FollowSheet, StopSheet } from "./sheets.tsx";
 
 interface Here {

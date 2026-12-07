@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 import type { SolaAccount } from "../model.ts";
 import { bindOf, here, manages, statusAt, useRun } from "./common.tsx";
-import type { SolaPageProps } from "./face.ts";
+import type { SolaPageProps } from "./page.tsx";
 import { useGroup } from "./parts.tsx";
 import { GroupSheet, UnbindSheet } from "./sheets.tsx";
 

@@ -2,8 +2,8 @@ import { recordCodeMap, recordSlug } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import type { ReactNode } from "react";
 import type { EchoEventReport, EchoPeriodKey, EchoPeriodSummary, EchoSortKey } from "../model.ts";
-import type { T } from "./face.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
+import type { T } from "./page.tsx";
 import { pctText, Sparkline7d } from "./parts.tsx";
 
 export function PeriodPulseBar({

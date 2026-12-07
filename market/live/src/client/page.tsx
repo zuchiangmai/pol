@@ -1,16 +1,40 @@
 import { recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
+import type { InternalRoute } from "@pol/contract/routes";
+import type { MainProps, Source } from "@pol/ui";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { toneClass } from "@pol/ui-kit/tone";
 import { ChartPie, ChevronRight, MessagesSquare, ThumbsUp } from "lucide-react";
 import { type ReactNode, useEffect, useMemo } from "react";
-import type { LiveEvent, Thought } from "../model.ts";
+import type { Live, LiveEvent, LiveModel, Room, Thought } from "../model.ts";
 import { going, isHost, listed, moderates } from "../phase.ts";
-import type { LivePageProps, LiveProps, RoomProps, T } from "./face.ts";
 import { Flow } from "./flow.tsx";
 import { Arc, clockOf, Legend, useWho } from "./parts.tsx";
+import type { LiveStoreProps } from "./store.ts";
 import { Views } from "./views.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./live.css";
+
+export interface LiveFace {
+  readonly hooks: {
+    readonly live: Source<Live>;
+    readonly now: Source<number>;
+  };
+  readonly say: LiveModel["say"];
+  readonly like: LiveModel["like"];
+  readonly hide: LiveModel["hide"];
+  readonly restore: LiveModel["restore"];
+  readonly mark: LiveModel["mark"];
+  readonly unmark: LiveModel["unmark"];
+  readonly seal: LiveModel["seal"];
+  readonly draftAbout: LiveModel["draftAbout"];
+  follow(id: string): () => void;
+  backTo(fallback: InternalRoute): InternalRoute;
+}
+
+export type LiveProps = MainProps<LiveFace, "live">;
+export type LivePageProps = LiveProps & LiveStoreProps;
+export type RoomProps = LivePageProps & { readonly e: LiveEvent; readonly room: Room };
+export type T = LiveProps["t"];
 
 const BEST_FROM = 8;
 const LIVE_PICTURE = { app: { icon: "p-bema", color: "ink" } } as const;

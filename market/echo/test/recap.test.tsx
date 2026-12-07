@@ -14,8 +14,10 @@ import type { EventPhase, EventRole, EventSlotOwner, EventSurface } from "@pol-m
 import { Context } from "cordis";
 import { act, createElement, type ReactNode, useSyncExternalStore } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { EchoFace } from "../src/client/face.ts";
 import * as client from "../src/client/index.ts";
+import type { EchoFace } from "../src/client/page.tsx";
+import { echoCommands } from "../src/commands.ts";
+import { REFUSED } from "../src/echo.ts";
 import * as echoApp from "../src/index.ts";
 import type { Echo, EchoModel, EchoRecap } from "../src/model.ts";
 import { makeEchoState } from "./fixtures.ts";
@@ -121,9 +123,10 @@ function modelOf(state: Echo, recap: EchoRecap) {
   const nope = async (): Promise<never> => {
     throw new Error("unused");
   };
+  const echoCell = cell(state);
+  const prefCell = cell({ period: "30d" as const, sort: "start" as const, intro: false });
   const recapCell = cell(recap);
-  const model: EchoModel = {
-    sources: { echo: cell(state), pref: cell({ period: "30d", sort: "start", intro: false }), recap: recapCell },
+  const coreOps: Omit<EchoModel, "sources" | "commands"> = {
     setPref: nope,
     saveSeed: nope,
     saveWatch: nope,
@@ -142,6 +145,16 @@ function modelOf(state: Echo, recap: EchoRecap) {
     refreshService: async () => {},
     setProviderKey: nope,
     saveCaps: nope,
+  };
+  const model: EchoModel = {
+    sources: { echo: echoCell, pref: prefCell, recap: recapCell },
+    commands: echoCommands({
+      refused: REFUSED,
+      readEcho: async () => echoCell.getSnapshot(),
+      readPref: async () => prefCell.getSnapshot(),
+      ...coreOps,
+    }),
+    ...coreOps,
   };
   return { model, recapCell };
 }

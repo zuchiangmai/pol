@@ -1,19 +1,50 @@
 import { recordSlug } from "@pol/app-kit";
+import type { InternalRoute } from "@pol/contract/routes";
+import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
-import type { EchoEventReport, EchoPeriodKey, EchoSortKey } from "../model.ts";
+import type { Echo, EchoEventReport, EchoModel, EchoPeriodKey, EchoPref, EchoRecap, EchoSortKey } from "../model.ts";
 import { echoCodeMap, WatchReportView, watchRouteOf } from "./event.tsx";
-import type { EchoProps } from "./face.ts";
 import { mdLabel, wall, watchSubLabel } from "./lib/ev.ts";
 import { CreatorSigil, MiniTrendSvg } from "./parts.tsx";
 import { NewWatchSheet, RulesSheet } from "./sheets.tsx";
 import { SettingsSheet } from "./sheets-admin.tsx";
-import type { EchoRailFilter } from "./store.ts";
+import type { EchoRailFilter, EchoStoreProps } from "./store.ts";
 import { EchoTable, PeriodPulseBar } from "./table.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./echo.css";
+
+export type ShareCardRatio = "card" | "og";
+
+export interface EchoFace {
+  readonly hooks: { readonly echo: Source<Echo>; readonly pref: Source<EchoPref>; readonly recap: Source<EchoRecap> };
+  readonly setPref: EchoModel["setPref"];
+  readonly saveSeed: EchoModel["saveSeed"];
+  readonly saveWatch: EchoModel["saveWatch"];
+  readonly saveEventStructure: EchoModel["saveEventStructure"];
+  readonly addLink: EchoModel["addLink"];
+  readonly judge: EchoModel["judge"];
+  readonly revisit: EchoModel["revisit"];
+  readonly keep: EchoModel["keep"];
+  readonly saveNote: EchoModel["saveNote"];
+  readonly publishNote: EchoModel["publishNote"];
+  readonly suggest: EchoModel["suggest"];
+  readonly listen: EchoModel["listen"];
+  readonly listenWatch: EchoModel["listenWatch"];
+  readonly stop: EchoModel["stop"];
+  readonly refreshService: EchoModel["refreshService"];
+  readonly setProviderKey: EchoModel["setProviderKey"];
+  readonly saveCaps: EchoModel["saveCaps"];
+  shareCard(report: EchoEventReport, ratio: ShareCardRatio): Promise<string>;
+  keys(heard: (e: KeyboardEvent) => void): () => void;
+  print(): void;
+  backTo(fallback: InternalRoute): InternalRoute;
+}
+
+export type EchoProps = MainProps<EchoFace, "echo"> & EchoStoreProps;
+export type T = EchoProps["t"];
 
 const DAY = 86_400_000;
 

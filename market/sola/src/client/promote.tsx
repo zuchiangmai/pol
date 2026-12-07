@@ -5,7 +5,7 @@ import { Switch } from "@pol/ui-kit/switch";
 import type {} from "@pol-market/events";
 import type { ReactNode } from "react";
 import { Mark, Open, reviews, standingOf, standingParts, statusOf, useRun } from "./common.tsx";
-import type { SolaFace, SolaProps } from "./face.ts";
+import type { SolaFace, SolaProps } from "./page.tsx";
 import "./sola.css";
 
 export type PromoteProps = EntryProps<"events.promote", SolaFace, never, "sola">;

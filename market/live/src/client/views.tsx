@@ -6,11 +6,11 @@ import { type LiveEvent, type Room, type RoomView, type Thought, UNDECIDED } fro
 import { moderates } from "../phase.ts";
 import { AUTHORS_MIN, MIN_VOICES } from "../summary.ts";
 import { Compose, useWhy } from "./compose.tsx";
-import type { LiveProps, RoomProps, T } from "./face.ts";
 import { type Bubble, cloud, NARROW, WIDE } from "./lib/bubbles.ts";
 import { slotClass } from "./lib/seats.ts";
 import { answersOf, leaners, ranked, stance, thinking, tops, voiced } from "./lib/views.ts";
 import { Faces, Foot, type Lean, Note, type NoteActs } from "./note.tsx";
+import type { LiveProps, RoomProps, T } from "./page.tsx";
 import { clockOf, type Marking, markingOf, Off, Picking, quoteOf, runner } from "./parts.tsx";
 import type { Mode, Open } from "./store.ts";
 

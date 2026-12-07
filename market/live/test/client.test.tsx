@@ -12,8 +12,9 @@ import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { LiveFace } from "../src/client/face.ts";
 import * as client from "../src/client/index.ts";
+import type { LiveFace } from "../src/client/page.tsx";
+import { liveCommands } from "../src/commands.ts";
 import * as live from "../src/index.ts";
 import { REFUSED } from "../src/live.ts";
 import type { LiveModel } from "../src/model.ts";
@@ -39,8 +40,8 @@ function modelOf(shape: data.Shape = {}) {
     (name: string) =>
     async (...args: unknown[]): Promise<void> =>
       void asked.push([name, ...args]);
-  const model: LiveModel = {
-    sources: { live: cell(liveOf(shape)) },
+  const liveCell = cell(liveOf(shape));
+  const coreOps: Omit<LiveModel, "sources" | "commands"> = {
     say: async (...args) => {
       asked.push(["say", ...args]);
       throw new Error(REFUSED.writer);
@@ -54,6 +55,24 @@ function modelOf(shape: data.Shape = {}) {
     draftAbout: async () => "",
     ask: note("ask"),
     poll: note("poll"),
+  };
+  const model: LiveModel = {
+    sources: { live: liveCell },
+    commands: liveCommands({
+      refused: REFUSED,
+      readLive: async () => liveCell.getSnapshot(),
+      exportPack: async () => undefined,
+      say: coreOps.say,
+      like: coreOps.like,
+      hide: coreOps.hide,
+      restore: coreOps.restore,
+      mark: coreOps.mark,
+      unmark: coreOps.unmark,
+      seal: coreOps.seal,
+      draftAbout: coreOps.draftAbout,
+      ask: coreOps.ask,
+    }),
+    ...coreOps,
   };
   return { model, asked };
 }

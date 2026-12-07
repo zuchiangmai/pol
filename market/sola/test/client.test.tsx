@@ -11,8 +11,9 @@ import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { SolaFace } from "../src/client/face.ts";
 import * as client from "../src/client/index.ts";
+import type { SolaFace } from "../src/client/page.tsx";
+import { solaCommands } from "../src/commands.ts";
 import { NOT_IN_OFFICE, type SolaModel, type SolaRemote } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 import { answered, layerOf } from "./screens/draw.tsx";
@@ -42,11 +43,9 @@ function modelOf() {
       asked.push([name, ...args]);
       return answer as never;
     };
-  const model: SolaModel = {
-    sources: {
-      layer: cell(layerOf()),
-      board: cell({ may: true, served: true, read: { group: "our-city", on: true, events: [] } }),
-    },
+  const layerCell = cell(layerOf());
+  const boardCell = cell({ may: true, served: true, read: { group: "our-city", on: true, events: [] } });
+  const coreOps: Omit<SolaModel, "sources" | "commands" | "refresh"> = {
     save: async () => {
       throw new Error(NOT_IN_OFFICE);
     },
@@ -70,6 +69,18 @@ function modelOf() {
     logout: note("logout"),
     retry: note("retry"),
     pull: note("pull", []),
+  };
+  const model: SolaModel = {
+    sources: {
+      layer: layerCell,
+      board: boardCell,
+    },
+    commands: solaCommands({
+      readLayer: async () => layerCell.getSnapshot(),
+      readBoard: async () => boardCell.getSnapshot(),
+      ...coreOps,
+    }),
+    ...coreOps,
     refresh: note("refresh"),
   };
   return { model, asked };

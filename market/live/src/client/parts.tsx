@@ -5,8 +5,8 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import { CornerDownRight, Ellipsis, EyeOff, Link2, MessageSquareReply, Reply, ThumbsUp } from "lucide-react";
 import type { ReactNode } from "react";
 import { type LiveCity, type LiveEvent, type Placed, type Thought, UNDECIDED, type ViewDoc } from "../model.ts";
-import type { LiveProps, RoomProps, T } from "./face.ts";
 import { hemicycle, slotClass } from "./lib/seats.ts";
+import type { LiveProps, RoomProps, T } from "./page.tsx";
 
 type Run = (act: () => Promise<unknown>) => () => void;
 

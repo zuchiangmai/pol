@@ -1,8 +1,8 @@
 import { fmt } from "@pol/ui/helpers";
 import { type FormEvent, type ReactNode, useState } from "react";
 import type { EchoAddLinkOptions, EchoMentionRole, EchoMentionView, EchoStance } from "../model.ts";
-import type { T } from "./face.ts";
 import { metricName, platformName } from "./lib/ev.ts";
+import type { T } from "./page.tsx";
 
 export function PlatformPill({ pf }: { readonly pf: string }): ReactNode {
   return <span className={`ec-pf ec-pf-${pf}`}>{platformName(pf)}</span>;

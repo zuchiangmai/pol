@@ -1,7 +1,7 @@
 import { SLOT_TAKEN } from "@pol/app-kit";
 import { type ReactNode, useState } from "react";
 import type { SolaBind, SolaEvent, SolaLayer, SolaPicks, SolaRule, SolaStatus } from "../model.ts";
-import type { T } from "./face.ts";
+import type { T } from "./page.tsx";
 
 export function Mark({ size = 20 }: { readonly size?: number }): ReactNode {
   return (

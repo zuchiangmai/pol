@@ -1,5 +1,6 @@
 import type { Source } from "@pol/app-kit/source";
 import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
+import type { EchoCommands } from "./commands.ts";
 
 declare module "cordis" {
   interface Context {
@@ -521,6 +522,7 @@ export interface EchoRecap {
 
 export interface EchoModel {
   readonly sources: { readonly echo: Source<Echo>; readonly pref: Source<EchoPref>; readonly recap: Source<EchoRecap> };
+  readonly commands: EchoCommands;
   setPref<K extends keyof EchoPref>(key: K, value: EchoPref[K]): Promise<void>;
   saveSeed(event: string, seed: Partial<EchoSeed>): Promise<void>;
   saveWatch(input: EchoWatchInput, existingId?: string): Promise<string>;

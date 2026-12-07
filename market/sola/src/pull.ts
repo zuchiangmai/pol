@@ -1,5 +1,4 @@
-import type { SolaDrift, SolaEvent, SolaGroupRef, SolaHost, SolaRemote } from "../../model.ts";
-import { placeKey, wall } from "./ev.ts";
+import type { SolaDrift, SolaEvent, SolaGroupRef, SolaHost, SolaRemote } from "./model.ts";
 
 export type Publish = "everyone" | "member" | "manager";
 
@@ -26,7 +25,31 @@ export interface PullContext {
   readonly skips: ReadonlySet<string>;
 }
 
-export const dayOf = (x: { readonly start: number; readonly tz: string }): string => wall(x.start, x.tz).key;
+const placeKey = (place: string): string =>
+  String(place || "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+
+const localTz = (): string => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+};
+
+export function dayOf(x: { readonly start: number; readonly tz: string }): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: x.tz || localTz(),
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(x.start);
+  const byType = Object.fromEntries(parts.map((p) => [p.type, p.value])) as Record<string, string>;
+  return `${byType.year}-${byType.month}-${byType.day}`;
+}
 
 export function monthCells(
   key: string,

@@ -1,6 +1,6 @@
 import type { SolaHost, SolaRemote } from "../../model.ts";
-import type { SolaFace } from "../face.ts";
-import type { Group, MemberGroup, Peeked, Publish } from "./sola.ts";
+import type { Group, MemberGroup, Peeked, Publish } from "../../pull.ts";
+import type { SolaFace } from "../page.tsx";
 
 const API = "https://api.sola.day/api/v1";
 const WEB = "https://sola.day";

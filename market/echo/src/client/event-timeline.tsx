@@ -1,8 +1,8 @@
 import { fmt } from "@pol/ui/helpers";
 import type { ReactNode } from "react";
 import type { EchoCityRipples, EchoCreatorDailyBin, EchoSpike, EchoTimelineBin, EchoTurnout } from "../model.ts";
-import type { T } from "./face.ts";
 import { spikeLabelText } from "./lib/ev.ts";
+import type { T } from "./page.tsx";
 import { pctText } from "./parts.tsx";
 
 export function TurnoutAndCitySection({

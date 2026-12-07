@@ -19,8 +19,8 @@ import type {
   EchoViewpoint,
   EchoWatchView,
 } from "../model.ts";
-import type { T } from "./face.ts";
 import { platformName, stepDateText, stepDescText, stepTitleText, viewpointText, ymdLabel } from "./lib/ev.ts";
+import type { T } from "./page.tsx";
 import { dayBadgeText, InlineLinkAdder, MetricChips, PlatformPill, pctText, QuoteHighlight, RolePill, StancePill } from "./parts.tsx";
 import type { EchoLedgerRoleFilter, EchoLedgerSort } from "./store.ts";
 

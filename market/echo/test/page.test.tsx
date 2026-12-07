@@ -9,7 +9,7 @@ import { hookOf } from "@pol/ui/testing";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import type { EchoProps } from "../src/client/face.ts";
+import type { EchoProps } from "../src/client/page.tsx";
 import type { Echo, EchoEventReport } from "../src/model.ts";
 import { CREATOR_WATCH, makeEchoState } from "./fixtures.ts";
 

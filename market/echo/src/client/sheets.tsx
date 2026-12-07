@@ -14,8 +14,8 @@ import {
   type EchoWatchView,
 } from "../model.ts";
 import { parseUrlLocally } from "../records.ts";
-import type { EchoProps } from "./face.ts";
 import { ALL_CHANNEL_IDS, CHANNEL_GROUP_LABELS, defaultTermsOf, mdLabel, platformName, wall, ymdLabel } from "./lib/ev.ts";
+import type { EchoProps } from "./page.tsx";
 import { dayBadgeText, MetricChips, PlatformPill, QuoteHighlight, RolePill } from "./parts.tsx";
 
 function splitLinesOrCommas(raw: string): string[] {

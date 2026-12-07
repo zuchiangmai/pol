@@ -1,4 +1,5 @@
 import type { Source } from "@pol/app-kit/source";
+import type { LiveCommands } from "./commands.ts";
 
 declare module "cordis" {
   interface Context {
@@ -142,6 +143,7 @@ interface SayOptions {
 
 export interface LiveModel {
   readonly sources: { readonly live: Source<Live> };
+  readonly commands: LiveCommands;
   say(event: string, text: string, options?: SayOptions): Promise<void>;
   like(event: string, thought: string, on: boolean): Promise<void>;
   prepare?(event: string): Promise<void>;
