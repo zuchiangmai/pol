@@ -231,5 +231,3 @@ export function createPlayer(read: (cid: string) => Promise<Uint8Array | undefin
     },
   };
 }
-
-export type Player = ReturnType<typeof createPlayer>;

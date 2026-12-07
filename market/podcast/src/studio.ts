@@ -32,6 +32,7 @@ import {
   v02FromHeld,
 } from "@pol/app-kit";
 import { sha256, toHex, utf8 } from "@pol/zu";
+import { podcastCommands } from "./commands.ts";
 import { applyEdit } from "./edit.ts";
 import { fromLegacy } from "./legacy.ts";
 import type {
@@ -962,10 +963,28 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     }));
   };
 
-  return {
-    sources: { studio, tile, events },
+  const readStudio = async (): Promise<PodcastSnapshot> => {
+    await Promise.all([
+      loaded,
+      localReady(showsSlice).catch(() => undefined),
+      localReady(episodesSlice).catch(() => undefined),
+      localReady(tapesSlice).catch(() => undefined),
+      localReady(materialsSlice).catch(() => undefined),
+      localReady(spacesSlice).catch(() => undefined),
+      localReady(formsSlice).catch(() => undefined),
+      eventsSlice
+        ? localReady(eventsSlice).catch(() => undefined)
+        : sharedCalendar
+          ? domainCalendarReady(sharedCalendar).catch(() => undefined)
+          : Promise.resolve(),
+    ]);
+    return studio.getSnapshot();
+  };
 
+  const methods: Omit<PodcastModel, "sources" | "commands"> = {
     async saveShow(input: ShowInput): Promise<void> {
+      await loaded;
+      await localReady(showsSlice).catch(() => undefined);
       const city = ctx.city.now();
       const title = input.title.trim();
       if (!title) throw refusal("Enter a show title.");
@@ -991,12 +1010,14 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
 
     async saveSoundKit(kit: SoundKit): Promise<void> {
+      await loaded;
       const clean: SoundKit = { ...(kit.intro ? { intro: kit.intro } : {}), ...(kit.outro ? { outro: kit.outro } : {}) };
       await KitStore.put(ctx.data, "default", clean);
       kitCell.set(clean);
     },
 
     async createDraft(): Promise<string> {
+      await loaded;
       const now = ctx.clock.now();
       const draft = blankDraft(newId("ep"), now);
       await put(draft);
@@ -1004,6 +1025,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
 
     async setFields(draftId: string, fields: DraftFields): Promise<void> {
+      await loaded;
       if (fields.export && !LOUDNESS.has(fields.export.lufs)) throw refusal("Choose -16, -14 or -23 LUFS for loudness.");
       if (fields.pauseRule && !pauseRuleOk(fields.pauseRule)) throw refusal("Check the long pause settings.");
       await enqueue(draftId, async () => {
@@ -1021,10 +1043,12 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
 
     async edit(draftId: string, edit: Edit): Promise<void> {
+      await loaded;
       await change(draftId, (d) => applyEdit(d, edit, () => newId("e"), ctx.clock.now()));
     },
 
     async undo(draftId: string): Promise<void> {
+      await loaded;
       await enqueue(draftId, async () => {
         const stack = past.get(draftId) ?? [];
         const prev = stack.at(-1);
@@ -1038,6 +1062,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
 
     async redo(draftId: string): Promise<void> {
+      await loaded;
       await enqueue(draftId, async () => {
         const stack = future.get(draftId) ?? [];
         const next = stack.at(-1);
@@ -1050,9 +1075,14 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       });
     },
 
-    addSounds,
+    async addSounds(draftId: string, sounds: readonly AddedSound[], as: AddAs): Promise<void> {
+      await loaded;
+      return addSounds(draftId, sounds, as);
+    },
 
     async importTapeTake(draftId: string, takeKey: string): Promise<void> {
+      await loaded;
+      await localReady(tapesSlice).catch(() => undefined);
       const take = studio.getSnapshot().tapeTakes.find((t) => t.key === takeKey);
       if (!take) throw refusal("Couldn’t find this recording.");
       if (take.partCids.length === 0) throw refusal("This recording has no sound.");
@@ -1089,11 +1119,13 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
 
     async bin(draftId: string): Promise<void> {
+      await loaded;
       const now = ctx.clock.now();
       await enqueue(draftId, () => putDirect({ ...find(draftId), binnedAt: now, updatedAt: now }));
     },
 
     async unbin(draftId: string): Promise<void> {
+      await loaded;
       await enqueue(draftId, async () => {
         const { binnedAt: _gone, ...rest } = find(draftId);
         await putDirect({ ...rest, updatedAt: ctx.clock.now() });
@@ -1101,6 +1133,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
 
     async deleteDraft(draftId: string): Promise<void> {
+      await loaded;
       const run = runs.get(draftId);
       if (run) {
         run.cancelled = true;
@@ -1114,6 +1147,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
 
     async recordExport(draftId: string, result: Omit<ExportResult, "cid">, bytes: Uint8Array, mime: string): Promise<void> {
+      await loaded;
       let cid = "";
       try {
         cid = (await ctx.files.put(bytes, mime)).cid;
@@ -1262,5 +1296,37 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       if (!view.me || hold.by !== view.me || hold.eventHold) throw refusal("You can only cancel your own bookings.");
       await SpaceHolds.remove(ctx.store, { key: hold.key, to: view.did });
     },
+  };
+
+  const commands = podcastCommands({
+    readStudio,
+    createDraft: methods.createDraft,
+    setFields: methods.setFields,
+    edit: methods.edit,
+    undo: methods.undo,
+    redo: methods.redo,
+    bin: methods.bin,
+    unbin: methods.unbin,
+    deleteDraft: methods.deleteDraft,
+    addSounds: methods.addSounds,
+    importTapeTake: methods.importTapeTake,
+    createEventDraft: methods.createEventDraft,
+    recordExport: methods.recordExport,
+    saveShow: methods.saveShow,
+    saveSoundKit: methods.saveSoundKit,
+    storeAsset: methods.storeAsset,
+    ...(methods.pickArchiveCover ? { pickArchiveCover: methods.pickArchiveCover } : {}),
+    ...(methods.loadTapeQuotes ? { loadTapeQuotes: methods.loadTapeQuotes } : {}),
+    ...(methods.startTranscript ? { startTranscript: methods.startTranscript } : {}),
+    ...(methods.resumeTranscript ? { resumeTranscript: methods.resumeTranscript } : {}),
+    ...(methods.cancelTranscript ? { cancelTranscript: methods.cancelTranscript } : {}),
+    ...(methods.bookRoom ? { bookRoom: methods.bookRoom } : {}),
+    ...(methods.cancelRoomBooking ? { cancelRoomBooking: methods.cancelRoomBooking } : {}),
+  });
+
+  return {
+    sources: { studio, tile, events },
+    commands,
+    ...methods,
   };
 }

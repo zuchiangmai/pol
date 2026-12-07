@@ -1,21 +1,37 @@
-import { type AppContext, cell, type Grants, local, PAGE_SERVICES, refusal, s } from "@pol/app-kit";
-import { toHex } from "@pol/zu";
-import type { PodcastR2Model, R2BucketConfig, R2ConfigInput } from "./model.ts";
+import {
+  type AppContext,
+  cell,
+  type Grants,
+  local,
+  PAGE_SERVICES,
+  recordCodeMap,
+  refusal,
+  resolveRecordSlug,
+  type Source,
+  s,
+} from "@pol/app-kit";
+import { toHex, utf8 } from "@pol/zu";
+import type { EpisodeDraft, PodcastDomainSnapshot } from "@pol-market/podcast";
+import { podcastR2Commands } from "./commands.ts";
+import { compileR2Bundle } from "./feed.ts";
+import type { PodcastR2Model, R2BucketConfig, R2ConfigInput, R2PushInput, R2PushOutput, R2PushStatus, R2Transport } from "./model.ts";
+import { encryptVaultBytes, pingPodcastIndex, putR2Object, signS3PutRequest } from "./s3-crypto.ts";
 
-export type { PodcastR2Model, R2BucketConfig, R2ConfigInput } from "./model.ts";
+export type { PodcastR2Model, R2BucketConfig, R2ConfigInput, R2PushInput, R2PushOutput, R2PushStatus, R2Transport } from "./model.ts";
 export { types } from "./types.ts";
 
 export const name = "podcast-r2";
 
 export const inject = {
-  required: [...PAGE_SERVICES, "data", "random"],
+  required: [...PAGE_SERVICES, "data", "random", "files"],
+  optional: ["domain.podcast"],
 } as const;
 
 export const grants: Grants = {
   data: { read: ["pod-r2/config"], write: ["pod-r2/config"] },
 };
 
-type R2Ctx = AppContext<(typeof inject.required)[number]>;
+type R2Ctx = AppContext<(typeof inject.required)[number], (typeof inject.optional)[number]>;
 
 const ConfigSchema = s.object({
   endpoint: s.string(500),
@@ -30,6 +46,55 @@ const ConfigSchema = s.object({
 });
 
 const ConfigStore = local("pod-r2/config", ConfigSchema);
+
+function podcastSourceOf(raw: unknown): Source<PodcastDomainSnapshot> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const candidate = (raw as { studio?: unknown }).studio;
+  if (
+    candidate &&
+    typeof candidate === "object" &&
+    typeof (candidate as { getSnapshot?: unknown }).getSnapshot === "function" &&
+    typeof (candidate as { subscribe?: unknown }).subscribe === "function"
+  ) {
+    return candidate as Source<PodcastDomainSnapshot>;
+  }
+  return undefined;
+}
+
+async function awaitPodcastReady(
+  studio: Source<PodcastDomainSnapshot>,
+  clock: R2Ctx["clock"] | undefined,
+  timeoutMs = 200,
+): Promise<PodcastDomainSnapshot> {
+  const current = studio.getSnapshot();
+  if (current.loaded) return current;
+  let stop: (() => void) | undefined;
+  try {
+    const loaded = new Promise<void>((resolve) => {
+      stop = studio.subscribe(() => {
+        if (studio.getSnapshot().loaded) resolve();
+      });
+      if (studio.getSnapshot().loaded) resolve();
+    });
+    const deadline = clock?.pause ? clock.pause(timeoutMs) : Promise.resolve();
+    await Promise.race([loaded, deadline]);
+    return studio.getSnapshot();
+  } finally {
+    stop?.();
+  }
+}
+
+function audioExtension(mime: string, format?: string): string {
+  if (format === "mp3" || mime.includes("mpeg")) return "mp3";
+  if (format === "m4a" || mime.includes("mp4") || mime.includes("aac")) return "m4a";
+  return "wav";
+}
+
+function audioMimeFromFormat(format?: string): string {
+  if (format === "mp3") return "audio/mpeg";
+  if (format === "m4a") return "audio/mp4";
+  return "audio/wav";
+}
 
 export function apply(ctx: R2Ctx): void {
   const freshVaultKey = (): string => toHex(ctx.random.bytes(32));
@@ -46,8 +111,10 @@ export function apply(ctx: R2Ctx): void {
   });
 
   const configCell = cell<R2BucketConfig>(emptyConfig());
+  const statusCell = cell<R2PushStatus>({ busy: false, step: "" });
+  let transport: R2Transport | undefined;
 
-  void (async () => {
+  const ready = (async (): Promise<void> => {
     const list = await ConfigStore.list(ctx.data);
     const saved = list.find((item) => item.key === "primary")?.value;
     if (saved) {
@@ -59,51 +126,223 @@ export function apply(ctx: R2Ctx): void {
     }
   })();
 
+  const readConfig = async (): Promise<R2BucketConfig> => {
+    await ready;
+    return configCell.getSnapshot();
+  };
+
+  const readPodcast = async (): Promise<PodcastDomainSnapshot | undefined> => {
+    const src = podcastSourceOf(ctx["domain.podcast"]);
+    if (!src) return undefined;
+    return awaitPodcastReady(src, ctx.clock);
+  };
+
+  const saveConfig = async (input: R2ConfigInput): Promise<R2BucketConfig> => {
+    await ready;
+    const endpoint = input.endpoint.trim().replace(/\/+$/, "");
+    const bucket = input.bucket.trim();
+    const publicBaseUrl = input.publicBaseUrl.trim().replace(/\/+$/, "");
+    if (endpoint && !/^https?:\/\//i.test(endpoint)) {
+      throw refusal("Enter an endpoint URL that starts with https://.");
+    }
+    if (publicBaseUrl && !/^https?:\/\//i.test(publicBaseUrl)) {
+      throw refusal("Enter a public URL that starts with https://.");
+    }
+    const prev = configCell.getSnapshot();
+    const next: R2BucketConfig = {
+      endpoint: endpoint.slice(0, 500),
+      region: input.region.trim().slice(0, 64) || "auto",
+      bucket: bucket.slice(0, 128) || "podcast",
+      accessKeyId: input.accessKeyId.trim().slice(0, 200),
+      secretAccessKey: input.secretAccessKey.trim().slice(0, 300),
+      publicBaseUrl: publicBaseUrl.slice(0, 500),
+      encryptVault: input.encryptVault,
+      vaultKeyHex: prev.vaultKeyHex.length === 64 ? prev.vaultKeyHex : freshVaultKey(),
+      ...(prev.lastSyncedAt !== undefined ? { lastSyncedAt: prev.lastSyncedAt } : {}),
+    };
+    await ConfigStore.put(ctx.data, "primary", next);
+    configCell.set(next);
+    return next;
+  };
+
+  const markSynced = async (): Promise<number> => {
+    await ready;
+    const prev = configCell.getSnapshot();
+    const now = ctx.clock.now();
+    const next: R2BucketConfig = { ...prev, lastSyncedAt: now };
+    await ConfigStore.put(ctx.data, "primary", next);
+    configCell.set(next);
+    return now;
+  };
+
+  const rotateVaultKey = async (): Promise<string> => {
+    await ready;
+    const prev = configCell.getSnapshot();
+    const vaultKeyHex = freshVaultKey();
+    const next: R2BucketConfig = { ...prev, vaultKeyHex };
+    await ConfigStore.put(ctx.data, "primary", next);
+    configCell.set(next);
+    return vaultKeyHex;
+  };
+
+  const resolveTargetDraft = (pod: PodcastDomainSnapshot | undefined, draftId: string | undefined): EpisodeDraft | undefined => {
+    if (!pod) return undefined;
+    if (draftId !== undefined && draftId.trim() !== "") {
+      const codes = recordCodeMap(pod.drafts.map((d) => d.id));
+      return resolveRecordSlug(draftId.trim(), pod.drafts, (d) => d.id, undefined, codes);
+    }
+    return pod.drafts.find((d) => Boolean(d.lastExport?.cid)) ?? pod.drafts[0];
+  };
+
+  const push = async (input: R2PushInput = {}): Promise<R2PushOutput> => {
+    const cfg = await readConfig();
+    if (!cfg.endpoint || !cfg.bucket || !cfg.accessKeyId || !cfg.secretAccessKey || !cfg.publicBaseUrl) {
+      throw refusal("Fill in all R2 or S3 settings first.");
+    }
+
+    const pod = await readPodcast();
+    const draft = resolveTargetDraft(pod, input.draftId);
+    if ((input.draftId && !draft && !input.audioBytes) || (!draft && !input.audioBytes)) {
+      throw refusal("Choose or create an episode first.");
+    }
+
+    const dryRun = input.dryRun === true;
+    const activeTransport = transport;
+    if (!dryRun && !activeTransport) {
+      throw Object.assign(refusal("Couldn’t create the feed."), { word: "none" });
+    }
+
+    const base = cfg.publicBaseUrl.replace(/\/+$/, "");
+    const epId = draft?.id ?? input.draftId?.trim() ?? `ep-${ctx.clock.now()}`;
+    const epNumber = input.episodeNumber ?? draft?.episodeNumber ?? 1;
+    const slug = `ep-${epNumber || 1}-${epId}`;
+    const audioMime = input.audioMime || audioMimeFromFormat(draft?.lastExport?.format);
+    const ext = audioExtension(audioMime, draft?.lastExport?.format);
+    const audioKey = `episodes/${slug}.${ext}`;
+    const chaptersKey = `episodes/${slug}-chapters.json`;
+    const vttKey = `episodes/${slug}.vtt`;
+    const audioUrl = `${base}/${audioKey}`;
+    const feedUrl = `${base}/feed.xml`;
+
+    statusCell.set({ busy: true, step: "Mixing master…" });
+    try {
+      const audioBytes = input.audioBytes ?? (draft?.lastExport?.cid ? await ctx.files.read(draft.lastExport.cid) : undefined);
+      if (!audioBytes || audioBytes.byteLength === 0) {
+        throw refusal("Couldn’t create the feed.");
+      }
+      const durationSec = input.durationSec ?? Math.round((draft?.lastExport?.durationMs ?? 0) / 1000);
+      const compiled = compileR2Bundle({
+        baseUrl: base,
+        show: pod?.show ?? null,
+        episodes: pod?.episodes ?? [],
+        ...(draft ? { draft } : {}),
+        slug,
+        audioKey,
+        audioMime,
+        audioSize: audioBytes.byteLength,
+        durationSec,
+        ...(input.title ? { title: input.title } : {}),
+        nowMs: ctx.clock.now(),
+      });
+      const feedXml = input.feedXml ?? compiled.feedXml;
+      const chaptersJson = input.chaptersJson ?? compiled.chaptersJson;
+      const transcriptVtt = input.transcriptVtt ?? compiled.transcriptVtt;
+
+      const uploads: { readonly objectKey: string; readonly contentType: string; readonly body: Uint8Array; readonly step: string }[] = [
+        { objectKey: audioKey, contentType: audioMime, body: audioBytes, step: "Uploading episode audio…" },
+        { objectKey: chaptersKey, contentType: "application/json", body: utf8(chaptersJson), step: "Uploading chapters and captions…" },
+        { objectKey: vttKey, contentType: "text/vtt; charset=utf-8", body: utf8(transcriptVtt), step: "Uploading chapters and captions…" },
+      ];
+
+      let encryptedTracks = 0;
+      if (cfg.encryptVault && draft && draft.assets.length > 0) {
+        statusCell.set({ busy: true, step: "Encrypting multitrack master…" });
+        for (const asset of draft.assets) {
+          const rawBytes = await ctx.files.read(asset.cid);
+          if (!rawBytes || rawBytes.byteLength === 0) continue;
+          const cipher = await encryptVaultBytes(rawBytes, cfg.vaultKeyHex, undefined, (n) => ctx.random.bytes(n));
+          uploads.push({
+            objectKey: `vault/${draft.id}/${asset.id}.podv`,
+            contentType: "application/octet-stream",
+            body: cipher,
+            step: "Encrypting multitrack master…",
+          });
+          encryptedTracks += 1;
+        }
+      }
+
+      uploads.push({
+        objectKey: "feed.xml",
+        contentType: "application/rss+xml; charset=utf-8",
+        body: utf8(feedXml),
+        step: "Updating feed.xml…",
+      });
+
+      const objectKeys: string[] = [];
+      for (const item of uploads) {
+        statusCell.set({ busy: true, step: item.step });
+        const nowMs = ctx.clock.now();
+        if (dryRun) {
+          await signS3PutRequest({
+            config: cfg,
+            objectKey: item.objectKey,
+            contentType: item.contentType,
+            body: item.body,
+            nowMs,
+          });
+        } else if (activeTransport) {
+          await putR2Object({
+            config: cfg,
+            objectKey: item.objectKey,
+            contentType: item.contentType,
+            body: item.body,
+            nowMs,
+            fetcher: activeTransport,
+          });
+        }
+        objectKeys.push(item.objectKey);
+      }
+
+      if (!dryRun && activeTransport) {
+        await pingPodcastIndex(feedUrl, activeTransport);
+        await markSynced();
+      }
+
+      return { feedUrl, audioUrl, encryptedTracks, uploaded: !dryRun, objectKeys };
+    } finally {
+      statusCell.set({ busy: false, step: "" });
+    }
+  };
+
+  const attachTransport = (next: R2Transport | undefined): (() => void) => {
+    transport = next;
+    return () => {
+      if (transport === next) transport = undefined;
+    };
+  };
+
+  const commands = podcastR2Commands({
+    readConfig,
+    podcastSummary: async () => {
+      const pod = await readPodcast();
+      return { connected: pod !== undefined, draftCount: pod?.drafts.length ?? 0 };
+    },
+    saveConfig,
+    markSynced,
+    rotateVaultKey,
+    push,
+  });
+
   const model: PodcastR2Model = {
-    sources: { config: configCell },
-
-    async saveConfig(input: R2ConfigInput): Promise<R2BucketConfig> {
-      const endpoint = input.endpoint.trim().replace(/\/+$/, "");
-      const bucket = input.bucket.trim();
-      const publicBaseUrl = input.publicBaseUrl.trim().replace(/\/+$/, "");
-      if (endpoint && !/^https?:\/\//i.test(endpoint)) {
-        throw refusal("Enter an endpoint URL that starts with https://.");
-      }
-      if (publicBaseUrl && !/^https?:\/\//i.test(publicBaseUrl)) {
-        throw refusal("Enter a public URL that starts with https://.");
-      }
-      const prev = configCell.getSnapshot();
-      const next: R2BucketConfig = {
-        endpoint: endpoint.slice(0, 500),
-        region: input.region.trim().slice(0, 64) || "auto",
-        bucket: bucket.slice(0, 128) || "podcast",
-        accessKeyId: input.accessKeyId.trim().slice(0, 200),
-        secretAccessKey: input.secretAccessKey.trim().slice(0, 300),
-        publicBaseUrl: publicBaseUrl.slice(0, 500),
-        encryptVault: input.encryptVault,
-        vaultKeyHex: prev.vaultKeyHex.length === 64 ? prev.vaultKeyHex : freshVaultKey(),
-        ...(prev.lastSyncedAt !== undefined ? { lastSyncedAt: prev.lastSyncedAt } : {}),
-      };
-      await ConfigStore.put(ctx.data, "primary", next);
-      configCell.set(next);
-      return next;
+    sources: { config: configCell, status: statusCell },
+    commands,
+    saveConfig,
+    markSynced: async () => {
+      await markSynced();
     },
-
-    async markSynced(): Promise<void> {
-      const prev = configCell.getSnapshot();
-      const next: R2BucketConfig = { ...prev, lastSyncedAt: ctx.clock.now() };
-      await ConfigStore.put(ctx.data, "primary", next);
-      configCell.set(next);
-    },
-
-    async rotateVaultKey(): Promise<string> {
-      const prev = configCell.getSnapshot();
-      const vaultKeyHex = freshVaultKey();
-      const next: R2BucketConfig = { ...prev, vaultKeyHex };
-      await ConfigStore.put(ctx.data, "primary", next);
-      configCell.set(next);
-      return vaultKeyHex;
-    },
+    rotateVaultKey,
+    push,
+    attachTransport,
   };
 
   ctx.provide("model.podcast-r2", model);

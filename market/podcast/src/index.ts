@@ -1,9 +1,11 @@
-import { type Grants, PAGE_SERVICES } from "@pol/app-kit";
+import { derive, type Grants, PAGE_SERVICES } from "@pol/app-kit";
+import type { PodcastDomainSnapshot } from "./model.ts";
 import { type PodcastCtx, podcastStudio } from "./studio.ts";
 
 export type {
   CompiledFeedArtifacts,
   EpisodeDraft,
+  PodcastDomainSnapshot,
   PodcastHostSlotOwner,
   PodcastModel,
   PodcastPlaces,
@@ -33,5 +35,16 @@ export const grants: Grants = {
 };
 
 export function apply(ctx: PodcastCtx): void {
-  ctx.provide("model.podcast", podcastStudio(ctx));
+  const model = podcastStudio(ctx);
+  ctx.provide("model.podcast", model);
+  const studio = derive(
+    [model.sources.studio],
+    (snap): PodcastDomainSnapshot => ({
+      loaded: snap.loaded,
+      show: snap.show,
+      drafts: snap.drafts,
+      episodes: snap.episodes,
+    }),
+  );
+  ctx.provide("domain.podcast", { studio });
 }

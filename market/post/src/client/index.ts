@@ -1,8 +1,8 @@
-import { backTo, cell } from "@pol/app-kit";
+import { type ActionOutcome, backTo, cell } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import { domain } from "@pol/locale/words";
 import type { NameService } from "@pol/names";
-import { withSaid } from "@pol/ui/helpers";
+import { bindCommands } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { InsTheme, MediaAttachment, MediaOrigin, PostDraft, PostModel, ReplyEntry, SocialPlatform } from "../model.ts";
 import { mediaForPlatform } from "../model.ts";
@@ -15,40 +15,16 @@ import { isLocalVideoFile, readPostVideo } from "./video.ts";
 
 export const inject = ["slots", "model.post"];
 
+async function unwrap<T>(call: Promise<ActionOutcome<T>>): Promise<T> {
+  const res = await call;
+  if (res.ok) return res.data;
+  throw new Error(res.error.messageKey);
+}
+
 export function apply(ctx: Context): void {
   const model: PostModel = ctx["model.post"];
   const tSocial = domain("pol-services");
-  const raw = withSaid(
-    {
-      createDraft: model.createDraft,
-      saveDraft: model.saveDraft,
-      duplicateDraft: model.duplicateDraft,
-      deleteDraft: model.deleteDraft,
-      togglePinDraft: model.togglePinDraft,
-      setSlotTimes: model.setSlotTimes,
-      uploadMedia: model.uploadMedia,
-      publishDraft: model.publishDraft,
-      scheduleDraft: model.scheduleDraft,
-      unscheduleDraft: model.unscheduleDraft,
-      takeDownNote: model.takeDownNote,
-      refreshConnections: model.refreshConnections,
-      startPlatformAuth: model.startPlatformAuth,
-      connectPlatform: model.connectPlatform,
-      disconnectPlatform: model.disconnectPlatform,
-      setAccountGrant: model.setAccountGrant,
-      revokeAccountGrant: model.revokeAccountGrant,
-      refreshReplies: model.refreshReplies,
-      sendReply: model.sendReply,
-      markRepliesSeen: model.markRepliesSeen,
-      polishSegment: model.polishSegment,
-      loadTapeQuotes: model.loadTapeQuotes,
-      updateMaterialPrefs: model.updateMaterialPrefs,
-      createDraftFromRefs: model.createDraftFromRefs,
-      createEventDraft: model.createEventDraft,
-      splitTextToSegments: model.splitTextToSegments,
-    },
-    "post",
-  );
+  const cmds = bindCommands(model.commands, "post");
 
   const nameService = (): NameService | undefined => ctx.get("names", false);
   const namesNow = (): PostNames => ({ of: (did) => nameService()?.of(did) ?? shortName(did) });
@@ -105,7 +81,7 @@ export function apply(ctx: Context): void {
     if (jpegList.length === 0) return undefined;
     const uploaded: MediaAttachment[] = [];
     for (const bytes of jpegList) {
-      uploaded.push(await raw.uploadMedia(bytes, "image/jpeg"));
+      uploaded.push(await unwrap(cmds.uploadMedia({ bytes, mime: "image/jpeg" })));
     }
     return uploaded;
   };
@@ -124,39 +100,101 @@ export function apply(ctx: Context): void {
   const face = (): PostFace => ({
     hooks: { studio: model.sources.studio, names, signIn },
     clearSignIn,
-    createDraft: raw.createDraft,
-    saveDraft: raw.saveDraft,
-    duplicateDraft: raw.duplicateDraft,
-    deleteDraft: raw.deleteDraft,
-    togglePinDraft: raw.togglePinDraft,
-    setSlotTimes: raw.setSlotTimes,
+    createDraft: async (initialText, scheduledAt, targets) => {
+      const payload = {
+        ...(typeof initialText === "string" ? { text: initialText } : Array.isArray(initialText) ? { segments: initialText } : {}),
+        ...(scheduledAt !== undefined ? { scheduledAt } : {}),
+        ...(targets ? { targets } : {}),
+      };
+      return (await unwrap(cmds.create(payload))).id;
+    },
+    saveDraft: async (draft) => {
+      await unwrap(
+        cmds.update({
+          id: draft.id,
+          segments: draft.segments,
+          targets: draft.targets,
+          channel: draft.channel,
+          insDark: draft.insDark,
+          insTheme: draft.insTheme,
+          insCover: draft.insCover,
+          insFrame: draft.insFrame,
+          xNumbered: draft.xNumbered,
+          caption: draft.caption,
+          tag: draft.tag,
+          pinned: draft.pinned,
+          ...(draft.scheduledAt !== undefined ? { scheduledAt: draft.scheduledAt } : {}),
+          ...(draft.event !== undefined ? { event: draft.event } : {}),
+          ...(draft.from !== undefined ? { from: draft.from } : {}),
+          ...(draft.outcomes !== undefined ? { outcomes: draft.outcomes } : {}),
+          ...(draft.submitted !== undefined ? { submitted: draft.submitted } : {}),
+          ...(draft.withdrawn !== undefined ? { withdrawn: draft.withdrawn } : {}),
+        }),
+      );
+    },
+    duplicateDraft: async (draftId) => (await unwrap(cmds.duplicate({ id: draftId }))).id,
+    deleteDraft: async (draftId) => {
+      await unwrap(cmds.remove({ id: draftId }));
+    },
+    togglePinDraft: async (draftId) => {
+      await unwrap(cmds.togglePin({ id: draftId }));
+    },
+    setSlotTimes: async (times) => {
+      await unwrap(cmds.setSlotTimes({ times }));
+    },
     attachFile: async (file: File) => {
       if (isLocalVideoFile(file)) {
         const video = await readPostVideo(file);
         const poster = video.poster
-          ? await raw.uploadMedia(video.poster.bytes, video.poster.mime, `${file.name} cover`, { origin: "local" }).catch(() => undefined)
+          ? await unwrap(
+              cmds.uploadMedia({
+                bytes: video.poster.bytes,
+                mime: video.poster.mime,
+                alt: `${file.name} cover`,
+                origin: "local",
+              }),
+            ).catch(() => undefined)
           : undefined;
-        return raw.uploadMedia(video.bytes, video.mime, file.name, {
-          origin: "local",
-          ...(poster ? { posterCid: poster.cid, posterMime: poster.mime } : {}),
-          ...(video.durationMs !== undefined ? { durationMs: video.durationMs } : {}),
-          ...(video.width !== undefined ? { width: video.width } : {}),
-          ...(video.height !== undefined ? { height: video.height } : {}),
-          size: video.bytes.byteLength,
-        });
+        return unwrap(
+          cmds.uploadMedia({
+            bytes: video.bytes,
+            mime: video.mime,
+            alt: file.name,
+            origin: "local",
+            ...(poster ? { posterCid: poster.cid, posterMime: poster.mime } : {}),
+            ...(video.durationMs !== undefined ? { durationMs: video.durationMs } : {}),
+            ...(video.width !== undefined ? { width: video.width } : {}),
+            ...(video.height !== undefined ? { height: video.height } : {}),
+            size: video.bytes.byteLength,
+          }),
+        );
       }
       const { bytes, mime } = await readFileBytes(file);
-      return raw.uploadMedia(bytes, mime, file.name, {
-        origin: "local",
-        size: bytes.byteLength,
-      });
+      return unwrap(
+        cmds.uploadMedia({
+          bytes,
+          mime,
+          alt: file.name,
+          origin: "local",
+          size: bytes.byteLength,
+        }),
+      );
     },
     saveCroppedMedia: (
       bytes: Uint8Array,
       mime: string,
       alt?: string,
       opts?: { readonly origin?: MediaOrigin; readonly fromRef?: string },
-    ) => raw.uploadMedia(bytes, mime, alt, opts),
+    ) =>
+      unwrap(
+        cmds.uploadMedia({
+          bytes,
+          mime,
+          ...(alt !== undefined ? { alt } : {}),
+          ...(opts?.origin !== undefined ? { origin: opts.origin } : {}),
+          ...(opts?.fromRef !== undefined ? { fromRef: opts.fromRef } : {}),
+        }),
+      ),
     makeWaveCard: async (opts: {
       readonly quote: string;
       readonly speaker: string;
@@ -168,17 +206,19 @@ export function apply(ctx: Context): void {
       readonly fromRef?: string;
     }) => {
       const jpeg = await renderWaveQuoteJpeg(opts);
-      return raw.uploadMedia(jpeg, "image/jpeg", opts.quote.slice(0, 60), {
-        origin: "archive",
-        ...(opts.fromRef ? { fromRef: opts.fromRef } : {}),
-      });
+      return unwrap(
+        cmds.uploadMedia({
+          bytes: jpeg,
+          mime: "image/jpeg",
+          alt: opts.quote.slice(0, 60),
+          origin: "archive",
+          ...(opts.fromRef ? { fromRef: opts.fromRef } : {}),
+        }),
+      );
     },
     publishNow: async (draft: PostDraft, cityHost: string, resolveUrl?: (cid: string, mime: string) => string | undefined) => {
       const insSlides = await uploadInsSlidesIfNeeded(draft, cityHost, resolveUrl);
-      return raw.publishDraft({
-        draftId: draft.id,
-        ...(insSlides ? { insSlides } : {}),
-      });
+      return unwrap(cmds.publish({ id: draft.id, ...(insSlides ? { insSlides } : {}) }));
     },
     scheduleAt: async (
       draft: PostDraft,
@@ -187,38 +227,83 @@ export function apply(ctx: Context): void {
       resolveUrl?: (cid: string, mime: string) => string | undefined,
     ) => {
       const insSlides = await uploadInsSlidesIfNeeded(draft, cityHost, resolveUrl);
-      return raw.scheduleDraft({
-        draftId: draft.id,
-        runAt,
-        ...(insSlides ? { insSlides } : {}),
-      });
+      const res = await unwrap(cmds.schedule({ id: draft.id, runAt, ...(insSlides ? { insSlides } : {}) }));
+      return { sentCount: res.sentCount, errors: res.errors };
     },
-    unscheduleDraft: raw.unscheduleDraft,
-    takeDownNote: raw.takeDownNote,
-    refreshConnections: raw.refreshConnections,
-    startPlatformAuth: (platform, owner) => raw.startPlatformAuth(platform, owner, window.location.pathname || "/post"),
-    connectPlatform: raw.connectPlatform,
-    disconnectPlatform: raw.disconnectPlatform,
-    setAccountGrant: raw.setAccountGrant,
-    revokeAccountGrant: raw.revokeAccountGrant,
+    unscheduleDraft: async (draftId) => {
+      await unwrap(cmds.unschedule({ id: draftId }));
+    },
+    takeDownNote: async (key) => {
+      await unwrap(cmds.takeDown({ id: key }));
+    },
+    refreshConnections: async () => {
+      await unwrap(cmds.refreshConnections());
+    },
+    startPlatformAuth: (platform, owner) =>
+      unwrap(cmds.startAuth({ platform, ...(owner ? { owner } : {}), returnTo: window.location.pathname || "/post" })),
+    connectPlatform: async (platform, input) => {
+      await unwrap(cmds.connect({ platform, ...input }));
+    },
+    disconnectPlatform: async (platform, account) => {
+      await unwrap(
+        cmds.disconnect({
+          platform,
+          ...(account ? { owner: account.owner, id: account.id, ...(account.holder ? { holder: account.holder } : {}) } : {}),
+        }),
+      );
+    },
+    setAccountGrant: async (input) => {
+      await unwrap(cmds.setGrant(input));
+    },
+    revokeAccountGrant: async (account) => {
+      await unwrap(cmds.revokeGrant(account));
+    },
     openExternal: (url: string) => window.location.assign(url),
     tSocial: (key: string, values?: Readonly<Record<string, string | number>>) => tSocial(key, values),
-    refreshReplies: (opts?: { readonly force?: boolean }) => raw.refreshReplies(opts),
-    sendReply: (entry: ReplyEntry, text: string) => raw.sendReply(entry, text),
-    markRepliesSeen: (uids: readonly string[]) => raw.markRepliesSeen(uids),
-    polishSegment: raw.polishSegment,
+    refreshReplies: async (opts?: { readonly force?: boolean }) => {
+      await unwrap(cmds.refreshReplies(opts ?? {}));
+    },
+    sendReply: async (entry: ReplyEntry, text: string) => {
+      await unwrap(
+        cmds.sendReply({
+          uid: entry.uid,
+          text,
+          platform: entry.platform,
+          id: entry.id,
+          postId: entry.postId,
+          ...(entry.owner ? { owner: entry.owner } : {}),
+          ...(entry.holder ? { holder: entry.holder } : {}),
+          ...(entry.account ? { account: entry.account } : {}),
+        }),
+      );
+    },
+    markRepliesSeen: async (uids: readonly string[]) => {
+      await unwrap(cmds.markRepliesSeen({ uids }));
+    },
+    polishSegment: async (text, mode) => (await unwrap(cmds.polish({ text, mode }))).text,
     copyLink: (path: string) => {
       const basePath = window.location.pathname || "/post";
       const resolved = path.startsWith("/post?") ? `${basePath}${path.slice("/post".length)}` : path;
       return copyText(`${origin}${resolved}`);
     },
-    loadTapeQuotes: raw.loadTapeQuotes,
-    updateMaterialPrefs: raw.updateMaterialPrefs,
-    createDraftFromRefs: raw.createDraftFromRefs,
-    createEventDraft: (event, kind, refs) =>
-      raw.createEventDraft({ event, kind, ...(refs.length > 0 ? { refs } : {}), ...(origin ? { link: `${origin}/events/${event}` } : {}) }),
+    loadTapeQuotes: async (itemId) => (await unwrap(cmds.loadTapeQuotes({ itemId }))).quotes,
+    updateMaterialPrefs: async (patch) => {
+      await unwrap(cmds.updateMaterialPrefs(patch));
+    },
+    createDraftFromRefs: async (refs, eventRef) => (await unwrap(cmds.createFromRefs({ refs, ...(eventRef ? { eventRef } : {}) }))).id,
+    createEventDraft: async (event, kind, refs) =>
+      (
+        await unwrap(
+          cmds.createEventDraft({
+            event,
+            kind,
+            ...(refs.length > 0 ? { refs } : {}),
+            ...(origin ? { link: `${origin}/events/${event}` } : {}),
+          }),
+        )
+      ).id,
     backTo,
-    splitTextToSegments: raw.splitTextToSegments,
+    splitTextToSegments: async (title, text) => (await unwrap(cmds.splitText({ title, text }))).segments,
   });
 
   const store = postUiStore();
@@ -244,7 +329,7 @@ export function apply(ctx: Context): void {
       const nowMs = Date.now();
       if (nowMs - lastRefreshAt < minGapMs) return;
       lastRefreshAt = nowMs;
-      void raw.refreshReplies({ force: false }).catch(() => {});
+      void cmds.refreshReplies({ force: false }).catch(() => {});
     };
 
     const onStudioChange = (): void => {

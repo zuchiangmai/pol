@@ -18,6 +18,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { PostNext, PostPromote } from "../src/client/event.tsx";
 import * as client from "../src/client/index.ts";
 import { eventDraftAddress } from "../src/client/route.ts";
+import { postCommands } from "../src/commands.ts";
 import type { PostEventRow, PostEvents, PostModel, PostSnapshot } from "../src/model.ts";
 
 vi.hoisted(() => {
@@ -62,9 +63,10 @@ function modelOf(events: PostEvents) {
   const nope = async (): Promise<never> => {
     throw new Error("unused");
   };
+  const studioCell = cell(SNAP);
   const eventsCell = cell(events);
-  const model: PostModel = {
-    sources: { studio: cell(SNAP), tile: cell({ waiting: 0, label: "", unread: false }), events: eventsCell },
+  const ops = {
+    readStudio: async () => studioCell.getSnapshot(),
     createDraft: nope,
     saveDraft: nope,
     duplicateDraft: nope,
@@ -91,6 +93,11 @@ function modelOf(events: PostEvents) {
     createDraftFromRefs: nope,
     createEventDraft: nope,
     splitTextToSegments: nope,
+  };
+  const model: PostModel = {
+    sources: { studio: studioCell, tile: cell({ waiting: 0, label: "", unread: false }), events: eventsCell },
+    commands: postCommands(ops),
+    ...ops,
   };
   return { model, eventsCell };
 }

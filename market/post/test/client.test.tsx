@@ -11,6 +11,7 @@ import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
+import { postCommands } from "../src/commands.ts";
 import type { PostModel, PostSnapshot } from "../src/model.ts";
 
 vi.hoisted(() => {
@@ -81,12 +82,9 @@ test("post interface plugin registers into main when model arrives and unregiste
   expect(hasMainEntry(root, "post")).toBe(false);
 
   const replyCalls: ({ readonly force?: boolean } | undefined)[] = [];
-  const model: PostModel = {
-    sources: {
-      studio: cell(SNAP),
-      tile: cell({ waiting: 0, label: "", unread: false }),
-      events: cell({ loaded: true, rows: new Map() }),
-    },
+  const studioCell = cell(SNAP);
+  const ops = {
+    readStudio: async () => studioCell.getSnapshot(),
     createDraft: async () => "d2",
     saveDraft: async () => {},
     duplicateDraft: async () => "d3",
@@ -106,7 +104,7 @@ test("post interface plugin registers into main when model arrives and unregiste
     disconnectPlatform: async () => {},
     setAccountGrant: async () => {},
     revokeAccountGrant: async () => {},
-    refreshReplies: async (opts) => {
+    refreshReplies: async (opts?: { readonly force?: boolean }) => {
       replyCalls.push(opts);
     },
     sendReply: async () => {},
@@ -116,7 +114,16 @@ test("post interface plugin registers into main when model arrives and unregiste
     updateMaterialPrefs: async () => {},
     createDraftFromRefs: async () => "d4",
     createEventDraft: async () => "d5",
-    splitTextToSegments: async (_, text) => [text],
+    splitTextToSegments: async (_: string, text: string) => [text],
+  };
+  const model: PostModel = {
+    sources: {
+      studio: studioCell,
+      tile: cell({ waiting: 0, label: "", unread: false }),
+      events: cell({ loaded: true, rows: new Map() }),
+    },
+    commands: postCommands(ops),
+    ...ops,
   };
 
   const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.post", model) }, "post"));

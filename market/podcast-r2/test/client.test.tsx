@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
-import { cell } from "@pol/app-kit";
+import { cell, derive } from "@pol/app-kit";
+import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { domain } from "@pol/locale/words";
@@ -9,16 +10,17 @@ import * as renderer from "@pol/ui/renderer";
 import { hasMainEntry, hookOf, standardKit } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { utf8 } from "@pol/zu";
-import type { PodcastHostSlotOwner } from "@pol-market/podcast";
+import type { PodcastDomainSnapshot } from "@pol-market/podcast";
 import { Context } from "cordis";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { createR2Face } from "../src/client/face.ts";
 import * as client from "../src/client/index.ts";
 import { R2Page } from "../src/client/panel.tsx";
-import { decryptVaultBytes } from "../src/client/s3-crypto.ts";
-import type { PodcastR2Model, R2BucketConfig } from "../src/model.ts";
+import { podcastR2Commands } from "../src/commands.ts";
+import * as r2App from "../src/index.ts";
+import type { PodcastR2Model, R2BucketConfig, R2PushStatus, R2Transport } from "../src/model.ts";
+import { decryptVaultBytes } from "../src/s3-crypto.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
@@ -31,17 +33,75 @@ afterEach(async () => {
 
 const KEY_HEX = "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff";
 
-const COMPILED = {
-  feedXml: "<rss><channel><title>测试订阅</title></channel></rss>",
-  chaptersJson: '{"version":"1.2.0","chapters":[]}',
-  transcriptVtt: "WEBVTT\n",
-  xiaoyuzhouNotes: "",
-  cleanPlainNotes: "",
-  wechatArticle: "",
-};
+test("pushes the episode, chapters, captions, encrypted stems and feed to R2 headlessly via domain.podcast", async () => {
+  const dev = start(r2App, {
+    me: "did:zu:ada",
+    residents: ["did:zu:ada"],
+    now: Date.UTC(2026, 10, 25, 12, 0, 0),
+  });
+  const model = dev.model<PodcastR2Model>("podcast-r2");
+  await dev.settle();
 
-test("pushes the episode, chapters, captions, encrypted stems and feed to R2", async () => {
-  const cfgCell = cell<R2BucketConfig>({
+  const masterBytes = utf8("RIFF_MASTER_WAV");
+  const stemBytes = utf8("RAW_MULTITRACK_STEM_PCM");
+  const masterCid = "bafkreimasterwav0001";
+  const stemCid = "bafkreistemraw0001";
+  dev.files.set(masterCid, { bytes: masterBytes, type: "audio/wav", state: "sent" });
+  dev.files.set(stemCid, { bytes: stemBytes, type: "audio/wav", state: "sent" });
+
+  const podSnapCell = cell<PodcastDomainSnapshot>({
+    loaded: true,
+    show: null,
+    episodes: [],
+    drafts: [
+      {
+        v: 2,
+        id: "ep1",
+        title: "测试单集",
+        about: "简介",
+        episodeNumber: 1,
+        assets: [
+          {
+            id: "trk1",
+            name: "host.wav",
+            kind: "voice",
+            speaker: "Host",
+            session: "s1",
+            offsetMs: 0,
+            source: "file",
+            cid: stemCid,
+            mime: "audio/wav",
+            size: stemBytes.byteLength,
+            durationMs: 2000,
+            peaks: [],
+            muted: false,
+          },
+        ],
+        sessions: [{ id: "s1", at: 0, durationMs: 2000 }],
+        clips: [{ id: "c1", session: "s1", fromMs: 0, toMs: 2000 }],
+        music: [],
+        mutes: [],
+        chapters: [],
+        export: { format: "wav", stereo: false, lufs: -16, chapters: true, tags: true },
+        lastExport: {
+          at: Date.UTC(2026, 10, 25, 11, 0, 0),
+          format: "wav",
+          size: masterBytes.byteLength,
+          durationMs: 2000,
+          lufsTenths: -160,
+          peakTenths: -10,
+          chapters: 0,
+          from: 0,
+          cid: masterCid,
+        },
+        editedAt: 0,
+        updatedAt: Date.UTC(2026, 10, 25, 11, 0, 0),
+      },
+    ],
+  });
+  dev.ctx.provide("domain.podcast", { studio: derive([podSnapCell], (s) => s) });
+
+  await model.saveConfig({
     endpoint: "https://acct.r2.cloudflarestorage.com",
     region: "auto",
     bucket: "pod-bucket",
@@ -49,46 +109,24 @@ test("pushes the episode, chapters, captions, encrypted stems and feed to R2", a
     secretAccessKey: "SECRET456",
     publicBaseUrl: "https://pod.zuchiangmai.org",
     encryptVault: true,
-    vaultKeyHex: KEY_HEX,
   });
-  let synced = false;
-  const r2Model: PodcastR2Model = {
-    sources: { config: cfgCell },
-    saveConfig: async (input) => {
-      const next = { ...cfgCell.getSnapshot(), ...input };
-      cfgCell.set(next);
-      return next;
-    },
-    markSynced: async () => {
-      synced = true;
-    },
-    rotateVaultKey: async () => KEY_HEX,
-  };
+
   const uploaded = new Map<string, Uint8Array>();
-  const fakeFetch: typeof fetch = async (input, init) => {
-    if (init?.method === "PUT" && init.body instanceof ArrayBuffer) uploaded.set(String(input), new Uint8Array(init.body));
-    return new Response("", { status: 200 });
+  const fakeFetch: R2Transport = async (input, init) => {
+    if (init?.method === "PUT" && init.body instanceof ArrayBuffer) uploaded.set(input, new Uint8Array(init.body));
+    return { ok: true, status: 200 };
   };
-  let externalCallbackUrl = "";
-  const owner: PodcastHostSlotOwner = {
-    show: null,
-    activeDraft: { id: "ep1", episodeNumber: 1, tracks: [{ id: "trk1", cid: "bafkreistem1" }] },
-    episodes: [],
-    compiled: COMPILED,
-    compileForBaseUrl: () => COMPILED,
-    renderMasterAudio: async () => ({ bytes: utf8("RIFF_MASTER_WAV"), mime: "audio/wav", durationSec: 2 }),
-    readStemBytes: async () => utf8("RAW_MULTITRACK_STEM_PCM"),
-    onExternalPublished: async (info) => {
-      externalCallbackUrl = info.audioUrl;
-    },
-  };
+  const detach = model.attachTransport(fakeFetch);
 
-  const face = createR2Face(r2Model, { fetcher: fakeFetch });
-  const pushResult = await face.pushToR2(owner);
+  const outcome = await model.commands.push.run({ draftId: "ep1" });
+  detach();
 
-  expect(pushResult).toEqual({ feedUrl: "https://pod.zuchiangmai.org/feed.xml", encryptedTracks: 1 });
-  expect(synced).toBe(true);
-  expect(externalCallbackUrl).toBe("https://pod.zuchiangmai.org/episodes/ep-1-ep1.wav");
+  expect(outcome.ok).toBe(true);
+  if (!outcome.ok) throw new Error("push failed");
+  expect(outcome.data.feedUrl).toBe("https://pod.zuchiangmai.org/feed.xml");
+  expect(outcome.data.encryptedTracks).toBe(1);
+  expect(outcome.data.uploaded).toBe(true);
+  expect(model.sources.config.getSnapshot().lastSyncedAt).toBe(Date.UTC(2026, 10, 25, 12, 0, 0));
   expect([...uploaded.keys()]).toEqual([
     "https://acct.r2.cloudflarestorage.com/pod-bucket/episodes/ep-1-ep1.wav",
     "https://acct.r2.cloudflarestorage.com/pod-bucket/episodes/ep-1-ep1-chapters.json",
@@ -98,8 +136,11 @@ test("pushes the episode, chapters, captions, encrypted stems and feed to R2", a
   ]);
   const vaultBytes = uploaded.get("https://acct.r2.cloudflarestorage.com/pod-bucket/vault/ep1/trk1.podv");
   if (!vaultBytes) throw new Error("missing vault bytes");
+  const activeKey = model.sources.config.getSnapshot().vaultKeyHex;
   expect(new TextDecoder().decode(vaultBytes)).not.toContain("RAW_MULTITRACK_STEM_PCM");
-  expect(new TextDecoder().decode(await decryptVaultBytes(vaultBytes, KEY_HEX))).toBe("RAW_MULTITRACK_STEM_PCM");
+  expect(new TextDecoder().decode(await decryptVaultBytes(vaultBytes, activeKey))).toBe("RAW_MULTITRACK_STEM_PCM");
+
+  dev.dispose();
 });
 
 test("registers main and podcast.host slots with defineStore, renders city.bar and city.line, and falls back to PageBar", async () => {
@@ -113,21 +154,44 @@ test("registers main and podcast.host slots with defineStore, renders city.bar a
     encryptVault: true,
     vaultKeyHex: KEY_HEX,
   });
+  const statusCell = cell<R2PushStatus>({ busy: false, step: "" });
+  const saveConfig = async (input: Omit<R2BucketConfig, "vaultKeyHex" | "lastSyncedAt">) => {
+    const next = { ...cfgCell.getSnapshot(), ...input };
+    cfgCell.set(next);
+    return next;
+  };
   const r2Model: PodcastR2Model = {
-    sources: { config: cfgCell },
-    saveConfig: async (input) => {
-      const next = { ...cfgCell.getSnapshot(), ...input };
-      cfgCell.set(next);
-      return next;
-    },
+    sources: { config: cfgCell, status: statusCell },
+    commands: podcastR2Commands({
+      readConfig: async () => cfgCell.getSnapshot(),
+      podcastSummary: async () => ({ connected: false, draftCount: 0 }),
+      saveConfig,
+      markSynced: async () => Date.now(),
+      rotateVaultKey: async () => KEY_HEX,
+      push: async () => ({
+        feedUrl: "https://pod.zuchiangmai.org/feed.xml",
+        audioUrl: "https://pod.zuchiangmai.org/episodes/ep-1.wav",
+        encryptedTracks: 0,
+        uploaded: true,
+        objectKeys: [],
+      }),
+    }),
+    saveConfig,
     markSynced: async () => {},
     rotateVaultKey: async () => KEY_HEX,
+    push: async () => ({
+      feedUrl: "https://pod.zuchiangmai.org/feed.xml",
+      audioUrl: "https://pod.zuchiangmai.org/episodes/ep-1.wav",
+      encryptedTracks: 0,
+      uploaded: true,
+      objectKeys: [],
+    }),
+    attachTransport: () => () => {},
   };
 
   const standaloneBox = document.createElement("div");
   document.body.append(standaloneBox);
   const reactRoot = createRoot(standaloneBox);
-  const face = createR2Face(r2Model);
   act(() =>
     reactRoot.render(
       <R2Page
@@ -135,12 +199,12 @@ test("registers main and podcast.host slots with defineStore, renders city.bar a
           useApps: hookOf([{ id: "r2", name: "podcast-r2", title: "播客 R2 托管", publisher: "pol", enabled: true }]),
         })}
         sub=""
-        useConfig={hookOf(face.hooks.config)}
-        useStatus={hookOf(face.hooks.status)}
-        saveConfig={face.saveConfig}
-        rotateVaultKey={face.rotateVaultKey}
-        pushToR2={face.pushToR2}
-        copy={face.copy}
+        useConfig={hookOf(r2Model.sources.config)}
+        useStatus={hookOf(r2Model.sources.status)}
+        saveConfig={r2Model.saveConfig}
+        rotateVaultKey={r2Model.rotateVaultKey}
+        pushToR2={async () => ({ feedUrl: "", encryptedTracks: 0 })}
+        copy={async () => true}
         t={domain("podcast-r2")}
       />,
     ),

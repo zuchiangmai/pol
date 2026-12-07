@@ -24,8 +24,8 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { SpaceSchedulePanel } from "@pol/ui-kit/space-schedule";
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import type { PodcastRoomSnapshot, PodcastSnapshot } from "../model.ts";
-import type { PodcastProps, T } from "./face.ts";
 import { Seg } from "./sheets.tsx";
+import type { PodcastProps, T } from "./types.ts";
 
 const EMPTY_ROOM: PodcastRoomSnapshot = {
   spaces: [],

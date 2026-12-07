@@ -5,7 +5,7 @@ import type { EventSlotOwner } from "@pol-market/events";
 import { AudioLines, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import type { PodcastEvents } from "../model.ts";
-import { stamp } from "./face.ts";
+import { stamp } from "./types.ts";
 import "@pol/ui-kit/kiln.css";
 
 export interface PodcastEventFace {

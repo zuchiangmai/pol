@@ -25,6 +25,7 @@ import {
   type SocialPlatform,
 } from "@pol/contract/svc/social";
 import { type AccountBody, AccountTable, accountKey, reconcileAccounts, withRecordedAccounts } from "./accounts.ts";
+import { postCommands } from "./commands.ts";
 import { extractTapeQuotes, postMaterialsUnit } from "./materials.ts";
 import {
   type AccountOwner,
@@ -1154,10 +1155,27 @@ export function postStudio(ctx: PostCtx): PostModel {
     return segments;
   };
 
-  return {
-    sources: { studio, tile, events },
+  const readStudio = async (): Promise<PostSnapshot> => {
+    await Promise.all([
+      loaded,
+      accountRows.ready().catch(() => undefined),
+      localReady(notesSlice).catch(() => undefined),
+      localReady(noteKeysSlice).catch(() => undefined),
+      localReady(materialsSlice).catch(() => undefined),
+      localReady(grantsSlice).catch(() => undefined),
+      localReady(entitiesSlice).catch(() => undefined),
+      eventsSlice
+        ? localReady(eventsSlice).catch(() => undefined)
+        : sharedCalendar
+          ? domainCalendarReady(sharedCalendar).catch(() => undefined)
+          : Promise.resolve(),
+    ]);
+    return studio.getSnapshot();
+  };
 
+  const methods: Omit<PostModel, "sources" | "commands"> = {
     async createDraft(initial = "", scheduledAt, targets) {
+      await loaded;
       const snap = localCell.getSnapshot();
       const rawTexts = typeof initial === "string" ? [initial] : [...initial];
       const hasInitialContent = rawTexts.some((t) => t.trim().length > 0);
@@ -1185,10 +1203,12 @@ export function postStudio(ctx: PostCtx): PostModel {
     },
 
     async saveDraft(draft) {
+      await loaded;
       await putDraft(draft);
     },
 
     async duplicateDraft(draftId) {
+      await loaded;
       const found = localCell.getSnapshot().drafts.find((d) => d.id === draftId);
       if (!found) throw new Error("Couldn’t find this draft.");
       const now = ctx.clock.now();
@@ -1209,16 +1229,19 @@ export function postStudio(ctx: PostCtx): PostModel {
     },
 
     async deleteDraft(draftId) {
+      await loaded;
       await removeDraftLocal(draftId);
     },
 
     async togglePinDraft(draftId) {
+      await loaded;
       const found = localCell.getSnapshot().drafts.find((d) => d.id === draftId);
       if (!found) throw new Error("Couldn’t find this draft.");
       await putDraft({ ...found, pinned: !found.pinned });
     },
 
     async setSlotTimes(times) {
+      await loaded;
       const cleaned = [...new Set(times.map((t) => t.trim()).filter((t) => SLOT_TIME.test(t)))].sort();
       if (cleaned.length === 0) throw new Error("Enter each time as HH:MM, like 12:00.");
       await SlotStore.put(ctx.data, "prefs", { times: cleaned });
@@ -1244,6 +1267,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     },
 
     async publishDraft({ draftId, insSlides }) {
+      await loaded;
       const snap = localCell.getSnapshot();
       const found = snap.drafts.find((d) => d.id === draftId);
       if (!found) throw new Error("Couldn’t find this draft.");
@@ -1429,6 +1453,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     },
 
     async scheduleDraft({ draftId, runAt, insSlides }) {
+      await loaded;
       const snap = localCell.getSnapshot();
       const found = snap.drafts.find((d) => d.id === draftId);
       if (!found) throw new Error("Couldn’t find this draft.");
@@ -1485,6 +1510,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     },
 
     async unscheduleDraft(draftId) {
+      await loaded;
       const draft = localCell.getSnapshot().drafts.find((d) => d.id === draftId);
       if (!draft) throw new Error("Couldn’t find this draft.");
       let told = true;
@@ -1991,5 +2017,16 @@ export function postStudio(ctx: PostCtx): PostModel {
       }
       return splitTextDeterministic(title, trimmed);
     },
+  };
+
+  const commands = postCommands({
+    readStudio,
+    ...methods,
+  });
+
+  return {
+    sources: { studio, tile, events },
+    commands,
+    ...methods,
   };
 }

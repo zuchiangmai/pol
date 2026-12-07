@@ -1,0 +1,199 @@
+import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
+import { utf8 } from "@pol/zu";
+import { expect, test } from "vitest";
+import * as podcastApp from "../src/index.ts";
+import type { PodcastDomainSnapshot, PodcastModel } from "../src/model.ts";
+
+const NOW = Date.UTC(2026, 10, 26, 10, 0, 0);
+
+test("podcast commands pass schema and offline dead-host checks and expose read-only domain.podcast", async () => {
+  const dev = start(podcastApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    residents: ["did:zu:ada"],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  const model = dev.model<PodcastModel>("podcast");
+  expect(checkCommandSchemas("podcast", model.commands)).toEqual([]);
+  expect(await checkCommandsOffline("podcast", model.commands)).toEqual([]);
+
+  const dom = (dev.ctx as unknown as Record<string, unknown>)["domain.podcast"] as
+    | { readonly studio: { getSnapshot(): PodcastDomainSnapshot } }
+    | undefined;
+  expect(dom).toBeDefined();
+  expect(dom?.studio.getSnapshot().drafts).toEqual([]);
+
+  dev.dispose();
+});
+
+test("cold-start headless podcast commands handle create, importAudio, edit, transcript exports, feed export, and exact error codes", async () => {
+  const dev = start(podcastApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    residents: ["did:zu:ada"],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  const model = dev.model<PodcastModel>("podcast");
+
+  const missingShow = await model.commands.show.run({ id: "missing-id" });
+  expect(missingShow.ok).toBe(false);
+  if (!missingShow.ok) {
+    expect(missingShow.error.code).toBe("not_found");
+    expect(missingShow.error.nextStep).toContain("podcast.list");
+  }
+
+  const badCreate = await model.commands.create.run({ title: "Neg", episodeNumber: -1 });
+  expect(badCreate.ok).toBe(false);
+  if (!badCreate.ok) expect(badCreate.error.code).toBe("invalid");
+
+  const created = await model.commands.create.run({ title: "Episode One", about: "Opening notes", episodeNumber: 1 });
+  expect(created.ok).toBe(true);
+  if (!created.ok) throw new Error("create failed");
+
+  const imported = await model.commands.importAudio.run({
+    id: created.data.code,
+    as: "pieces",
+    sounds: [
+      {
+        name: "intro.wav",
+        source: "file",
+        bytes: utf8("RIFF_AUDIO_BYTES"),
+        mime: "audio/wav",
+        durationMs: 12_000,
+        peaks: [10, 40, 80],
+        cues: [{ atMs: 1000, label: "Kickoff" }],
+      },
+    ],
+  });
+  expect(imported.ok).toBe(true);
+
+  const chapterAdded = await model.commands.edit.run({
+    id: created.data.code,
+    op: "chapter",
+    atMs: 5000,
+    title: "Deep Dive",
+  });
+  expect(chapterAdded.ok).toBe(true);
+
+  const badLufs = await model.commands.update.run({ id: created.data.code, exportLufs: -12 });
+  expect(badLufs.ok).toBe(false);
+  if (!badLufs.ok) expect(badLufs.error.code).toBe("invalid");
+
+  const shown = await model.commands.show.run({ id: created.data.code });
+  expect(shown.ok).toBe(true);
+  if (shown.ok) {
+    expect(shown.data.title).toBe("Episode One");
+    expect(shown.data.assets).toHaveLength(1);
+    expect(shown.data.chapters.length).toBeGreaterThanOrEqual(2);
+  }
+
+  const savedShow = await model.commands.saveShow.run({
+    title: "Valley Radio",
+    about: "Community conversations",
+    author: "Ada",
+    feedUrl: "https://pod.zuchiangmai.com/feed.xml",
+  });
+  expect(savedShow.ok).toBe(true);
+
+  const feed = await model.commands.exportFeed.run({ baseUrl: "https://pod.zuchiangmai.com", draftId: created.data.code });
+  expect(feed.ok).toBe(true);
+  if (feed.ok) {
+    expect(feed.data.feedXml).toContain("<title>Valley Radio</title>");
+    expect(feed.data.feedXml).toContain("<title>Episode One</title>");
+    expect(feed.data.chaptersJson).toContain("Deep Dive");
+  }
+
+  const srt = await model.commands.exportSrt.run({ id: created.data.code });
+  expect(srt.ok).toBe(true);
+  const vtt = await model.commands.exportVtt.run({ id: created.data.code });
+  expect(vtt.ok).toBe(true);
+  if (vtt.ok) expect(vtt.data.content).toContain("WEBVTT");
+
+  const binned = await model.commands.bin.run({ id: created.data.code });
+  expect(binned.ok).toBe(true);
+  const removed = await model.commands.remove.run({ id: created.data.code });
+  expect(removed.ok).toBe(true);
+  expect(model.commands.remove.confirm).toBe(true);
+
+  const afterRemove = await model.commands.show.run({ id: created.data.id });
+  expect(afterRemove.ok).toBe(false);
+  if (!afterRemove.ok) expect(afterRemove.error.code).toBe("not_found");
+
+  dev.dispose();
+});
+
+test("podcast.bookRoom maps unknown spaceId to not_found and invalid screening answers to invalid with retryable false", async () => {
+  const HOUR = 3_600_000;
+  const dev = start(podcastApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    residents: ["did:zu:ada", "did:zu:coord"],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  dev.office("coordinator", ["did:zu:coord"]);
+  dev.seed("did:zu:coord", {
+    type: "space/item",
+    key: "sp-pod",
+    to: "did:zu:city",
+    at: NOW - 4 * HOUR,
+    body: {
+      name: "101 Podcast Studio",
+      kind: "room",
+      rule: "direct",
+      screenForm: "space-screen:podcast",
+      order: 0,
+    },
+  });
+
+  const model = dev.model<PodcastModel>("podcast");
+  await dev.settle();
+
+  const missingSpace = await model.commands.bookRoom.run({
+    spaceId: "sp-does-not-exist",
+    start: NOW + HOUR,
+    end: NOW + 2 * HOUR,
+    title: "Session One",
+    answers: { topic: "Topic", background: "Guest" },
+  });
+  expect(missingSpace.ok).toBe(false);
+  if (!missingSpace.ok) {
+    expect(missingSpace.error.code).toBe("not_found");
+    expect(missingSpace.error.field).toBe("spaceId");
+    expect(missingSpace.error.retryable).toBe(false);
+  }
+
+  const missingAnswer = await model.commands.bookRoom.run({
+    spaceId: "sp-pod",
+    start: NOW + HOUR,
+    end: NOW + 2 * HOUR,
+    title: "Session One",
+    answers: { topic: "Topic", background: "" },
+  });
+  expect(missingAnswer.ok).toBe(false);
+  if (!missingAnswer.ok) {
+    expect(missingAnswer.error.code).toBe("invalid");
+    expect(missingAnswer.error.field).toBe("answers");
+    expect(missingAnswer.error.retryable).toBe(false);
+  }
+
+  const booked = await model.commands.bookRoom.run({
+    spaceId: "sp-pod",
+    start: NOW + HOUR,
+    end: NOW + 2 * HOUR,
+    title: "Session One",
+    answers: { topic: "Local-first", background: "Host and guest" },
+  });
+  expect(booked.ok).toBe(true);
+  if (booked.ok) {
+    expect(booked.data.holdId).toContain("did:zu:ada~");
+    expect(booked.data.entryId).toBeTruthy();
+  }
+
+  dev.dispose();
+});

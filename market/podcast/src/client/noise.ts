@@ -144,5 +144,3 @@ export function createNoise(read: (cid: string) => Promise<Uint8Array | undefine
     },
   };
 }
-
-export type Noise = ReturnType<typeof createNoise>;

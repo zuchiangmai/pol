@@ -4,13 +4,8 @@ import { PageBar } from "@pol/ui-kit/page-bar";
 import { Sheet } from "@pol/ui-kit/sheet";
 import type { PodcastHostSlotOwner } from "@pol-market/podcast";
 import { type FormEvent, type ReactNode, useState } from "react";
-import type { R2BucketConfig, R2ConfigInput } from "../model.ts";
+import type { R2BucketConfig, R2ConfigInput, R2PushStatus } from "../model.ts";
 import "./r2.css";
-
-export interface R2PushStatus {
-  readonly busy: boolean;
-  readonly step: string;
-}
 
 export interface R2Face {
   readonly hooks: {
@@ -19,7 +14,7 @@ export interface R2Face {
   };
   saveConfig(input: R2ConfigInput): Promise<R2BucketConfig>;
   rotateVaultKey(): Promise<string>;
-  pushToR2(owner: PodcastHostSlotOwner): Promise<{ readonly feedUrl: string; readonly encryptedTracks: number }>;
+  pushToR2(draftId?: string): Promise<{ readonly feedUrl: string; readonly encryptedTracks: number }>;
   copy(text: string): Promise<boolean>;
 }
 
@@ -172,7 +167,7 @@ function R2ConfigCard({
       return;
     }
     try {
-      const res = await pushToR2(owner);
+      const res = await pushToR2(owner.draftId ?? owner.draftCode);
       toast(
         res.encryptedTracks > 0 ? `${t("RSS feed and encrypted tracks uploaded")} (${res.encryptedTracks})` : t("Uploaded to the R2 feed"),
       );
@@ -219,7 +214,12 @@ function R2ConfigCard({
           {status.busy ? t(status.step) : cfg.encryptVault ? t("AES-256 backup encryption is on") : t("Public RSS feed only")}
         </span>
         {owner && pushToR2 ? (
-          <button type="button" className="pod-r2-btn primary" disabled={status.busy || !owner.activeDraft} onClick={handlePush}>
+          <button
+            type="button"
+            className="pod-r2-btn primary"
+            disabled={status.busy || !(owner.draftId || owner.draftCode)}
+            onClick={handlePush}
+          >
             {status.busy ? t("Uploading…") : ready ? t("Upload to R2") : t("Set Up R2")}
           </button>
         ) : (
@@ -393,18 +393,20 @@ export function R2HostPanel(props: R2PanelProps): ReactNode {
     copy,
     toast,
     t,
-    show,
-    activeDraft,
-    episodes,
-    compiled,
-    compileForBaseUrl,
-    renderMasterAudio,
-    readStemBytes,
-    onExternalPublished,
+    draftId,
+    draftCode,
+    episodeNumber,
+    showTitle,
   } = props;
   const cfg = useConfig((c) => c);
   const status = useStatus((s) => s);
   const { form, openConfig, setSheetOpen, patchField } = useR2FormState(useStore, actions);
+  const owner: PodcastHostSlotOwner = {
+    ...(draftId !== undefined ? { draftId } : {}),
+    ...(draftCode !== undefined ? { draftCode } : {}),
+    ...(episodeNumber !== undefined ? { episodeNumber } : {}),
+    ...(showTitle !== undefined ? { showTitle } : {}),
+  };
   return (
     <R2ConfigCard
       cfg={cfg}
@@ -418,16 +420,7 @@ export function R2HostPanel(props: R2PanelProps): ReactNode {
       copy={copy}
       toast={toast}
       t={t}
-      owner={{
-        show,
-        activeDraft,
-        episodes,
-        compiled,
-        compileForBaseUrl,
-        renderMasterAudio,
-        readStemBytes,
-        onExternalPublished,
-      }}
+      owner={owner}
       pushToR2={pushToR2}
     />
   );

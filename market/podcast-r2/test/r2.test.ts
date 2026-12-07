@@ -1,6 +1,8 @@
 import { start } from "@pol/app-kit/testing";
 import { toHex, utf8 } from "@pol/zu";
 import { expect, test } from "vitest";
+import * as r2App from "../src/index.ts";
+import type { PodcastR2Model, R2Transport } from "../src/model.ts";
 import {
   decryptVaultBytes,
   decryptVaultSingleChunk,
@@ -8,9 +10,7 @@ import {
   pingPodcastIndex,
   putR2Object,
   signS3PutRequest,
-} from "../src/client/s3-crypto.ts";
-import * as r2App from "../src/index.ts";
-import type { PodcastR2Model } from "../src/model.ts";
+} from "../src/s3-crypto.ts";
 
 const NOW = Date.UTC(2026, 10, 25, 9, 30, 0);
 
@@ -99,8 +99,26 @@ test("chunked AES-256-GCM vault encrypts across multiple chunks, supports O(1) s
   const plain = new Uint8Array(3500);
   for (let i = 0; i < plain.length; i++) plain[i] = (i * 31 + 7) & 0xff;
 
-  const encrypted = await encryptVaultBytes(plain, keyHex, chunkSize);
+  const rng = (n: number): Uint8Array => crypto.getRandomValues(new Uint8Array(n));
+  const encrypted = await encryptVaultBytes(plain, keyHex, chunkSize, rng);
   expect(encrypted.byteLength).toBe(24 + 3 * (12 + 1024 + 16) + (12 + 428 + 16));
+
+  const webKey = await crypto.subtle.importKey(
+    "raw",
+    Uint8Array.from(keyHex.match(/../g)?.map((h) => Number.parseInt(h, 16)) ?? []),
+    { name: "AES-GCM" },
+    false,
+    ["decrypt"],
+  );
+  const fileId = encrypted.subarray(8, 24);
+  const aad0 = new Uint8Array(25);
+  aad0.set(fileId, 0);
+  const chunk0Iv = encrypted.slice(24, 24 + 12);
+  const chunk0Body = encrypted.slice(24 + 12, 24 + 12 + chunkSize + 16);
+  const webPlain0 = new Uint8Array(
+    await crypto.subtle.decrypt({ name: "AES-GCM", iv: chunk0Iv, additionalData: aad0, tagLength: 128 }, webKey, chunk0Body),
+  );
+  expect(toHex(webPlain0)).toBe(toHex(plain.subarray(0, chunkSize)));
 
   const chunk2 = await decryptVaultSingleChunk(encrypted, keyHex, 2, chunkSize);
   expect(toHex(chunk2)).toBe(toHex(plain.subarray(2048, 3072)));
@@ -154,9 +172,9 @@ test("signS3PutRequest produces deterministic AWS SigV4 headers and putR2Object 
   expect(s1.headers.authorization).toBe(s2.headers.authorization);
 
   const calls: { url: string; method: string }[] = [];
-  const fakeFetch: typeof fetch = async (input, init) => {
-    calls.push({ url: String(input), method: init?.method ?? "GET" });
-    return new Response("", { status: 200 });
+  const fakeFetch: R2Transport = async (input, init) => {
+    calls.push({ url: input, method: init?.method ?? "GET" });
+    return { ok: true, status: 200 };
   };
 
   await putR2Object({
@@ -164,6 +182,7 @@ test("signS3PutRequest produces deterministic AWS SigV4 headers and putR2Object 
     objectKey: "feed.xml",
     contentType: "application/rss+xml",
     body,
+    nowMs: Date.UTC(2026, 10, 25, 12, 0, 0),
     fetcher: fakeFetch,
   });
   const pingOk = await pingPodcastIndex("https://pod.valley.org/feed.xml", fakeFetch);

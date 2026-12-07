@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { cell } from "@pol/app-kit";
+import { cell, refusal } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
@@ -11,6 +11,7 @@ import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
+import { podcastCommands } from "../src/commands.ts";
 import type { PodcastModel } from "../src/model.ts";
 import { SNAPSHOT } from "./fixture.ts";
 
@@ -36,19 +37,16 @@ test("registers in main, opens an episode in the editor, translates a refusal, a
   expect(hasMainEntry(root, "podcast")).toBe(false);
 
   const edits: unknown[] = [];
-  const model: PodcastModel = {
-    sources: {
-      studio: cell(SNAPSHOT),
-      tile: cell({ waiting: 0, label: "", unread: false }),
-      events: cell({ loaded: true, rows: new Map() }),
-    },
+  const studioCell = cell(SNAPSHOT);
+  const ops = {
+    readStudio: async () => studioCell.getSnapshot(),
     saveShow: async () => {
-      throw new Error("Enter a show title.");
+      throw refusal("Enter a show title.");
     },
     saveSoundKit: async () => {},
     createDraft: async () => "ep-43",
     setFields: async () => {},
-    edit: async (_id, e) => {
+    edit: async (_id: string, e: unknown) => {
       edits.push(e);
     },
     undo: async () => {},
@@ -62,6 +60,15 @@ test("registers in main, opens an episode in the editor, translates a refusal, a
     recordExport: async () => {},
     storeAsset: async () => ({ cid: "bafkrei", hash: "00", mime: "image/png", size: 10, path: "a.png" }),
     readAsset: async () => undefined,
+  };
+  const model: PodcastModel = {
+    sources: {
+      studio: studioCell,
+      tile: cell({ waiting: 0, label: "", unread: false }),
+      events: cell({ loaded: true, rows: new Map() }),
+    },
+    commands: podcastCommands(ops),
+    ...ops,
   };
   const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.podcast", model) }, "podcast"));
   await app;
@@ -112,12 +119,9 @@ test("renders real podcast shell and SectionSkeleton while studio is unhydrated"
   const frame = await framed(root);
   await root.use(client);
 
-  const model: PodcastModel = {
-    sources: {
-      studio: cell({ ...SNAPSHOT, loaded: false, drafts: [], binned: [] }),
-      tile: cell({ waiting: 0, label: "", unread: false }),
-      events: cell({ loaded: true, rows: new Map() }),
-    },
+  const coldStudioCell = cell({ ...SNAPSHOT, loaded: false, drafts: [], binned: [] });
+  const coldOps = {
+    readStudio: async () => coldStudioCell.getSnapshot(),
     saveShow: async () => {},
     saveSoundKit: async () => {},
     createDraft: async () => "ep-43",
@@ -134,6 +138,15 @@ test("renders real podcast shell and SectionSkeleton while studio is unhydrated"
     recordExport: async () => {},
     storeAsset: async () => ({ cid: "bafkrei", hash: "00", mime: "image/png", size: 10, path: "a.png" }),
     readAsset: async () => undefined,
+  };
+  const model: PodcastModel = {
+    sources: {
+      studio: coldStudioCell,
+      tile: cell({ waiting: 0, label: "", unread: false }),
+      events: cell({ loaded: true, rows: new Map() }),
+    },
+    commands: podcastCommands(coldOps),
+    ...coldOps,
   };
   await root.use(guarded({ apply: (c: Context) => void c.provide("model.podcast", model) }, "podcast"));
   await vi.waitFor(() => expect(hasMainEntry(root, "podcast")).toBe(true));
