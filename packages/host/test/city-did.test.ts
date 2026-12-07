@@ -111,6 +111,8 @@ test("a new city's genesis claims its handle and gives its host, and the handle 
   expect(ops).toHaveLength(1);
   expect(ops[0]?.alsoKnownAs).toEqual(["zu://polis.test"]);
   expect(ops[0]?.services).toEqual({ pol: { type: "city", endpoint: origin } });
+  const card = (await (await fetch(`${origin}/.well-known/pol-city`)).json()) as { site?: string };
+  expect(card.site).toBe(origin);
 
   expect(await zuDid("polis.test")).toBe(city);
   expect(await zuDid("POLIS.test")).toBe(city);
