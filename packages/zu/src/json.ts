@@ -4,7 +4,10 @@ import type { Value, ValueMap } from "./drisl.ts";
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
-/** Converts a data-model value to JSON. Integers beyond 2^53 cannot be written as JSON numbers here. */
+/**
+ * Converts a data-model value to JSON. Integers beyond 2^53 cannot be written as JSON numbers here,
+ * and a map with a `$link` or `$bytes` key has no JSON form because those keys mark a link or bytes.
+ */
 export function toJson(value: Value): Json {
   if (value === null || typeof value === "boolean" || typeof value === "string") return value;
   if (typeof value === "number") return value;
@@ -12,6 +15,9 @@ export function toJson(value: Value): Json {
   if (value instanceof Uint8Array) return { $bytes: base64Encode(value) };
   if (Cid.isCid(value)) return { $link: Cid.fromBytes(value.bytes).toString() };
   if (Array.isArray(value)) return value.map(toJson);
+  if (Object.hasOwn(value, "$link") || Object.hasOwn(value, "$bytes")) {
+    throw new Error("a map with a $link or $bytes key has no JSON form");
+  }
   const out: { [key: string]: Json } = {};
   for (const [k, v] of Object.entries(value)) {
     Object.defineProperty(out, k, { value: toJson(v), enumerable: true, writable: true, configurable: true });

@@ -143,18 +143,31 @@ describe("DRISL has exactly one spelling for every value", () => {
     );
   });
 
-  it("a value without a $link or $bytes key keeps its CID through JSON", () => {
-    const plain = (value: Value): boolean => {
+  it("every value toJson writes keeps its CID through JSON, and toJson refuses exactly a big integer or a map with a $link or $bytes key", () => {
+    const writable = (value: Value): boolean => {
       if (typeof value === "bigint") return false;
-      if (Array.isArray(value)) return value.every(plain);
+      if (Array.isArray(value)) return value.every(writable);
       if (value === null || typeof value !== "object" || value instanceof Uint8Array || Cid.isCid(value)) return true;
-      return !("$link" in value) && !("$bytes" in value) && Object.values(value).every(plain);
+      return !Object.hasOwn(value, "$link") && !Object.hasOwn(value, "$bytes") && Object.values(value).every(writable);
     };
+    const arbReserved = fc
+      .tuple(fc.constantFrom("$link", "$bytes"), arbValue, fc.array(fc.tuple(arbKey, arbValue), { maxLength: 2 }))
+      .map(([key, value, rest]) => ownMap([[key, value], ...rest]));
+    const examples: Value[] = [
+      { $bytes: "QQ" },
+      { $bytes: 0 },
+      { $link: "x" },
+      { a: [{ $link: Cid.of(RAW, new Uint8Array()).toString() }] },
+    ];
     fc.assert(
-      fc.property(arbValue.map((value) => decode(encode(value))).filter(plain), (value) => {
-        expect(hexOf(fromJson(JSON.parse(JSON.stringify(toJson(value)))))).toBe(hexOf(value));
-      }),
-      { numRuns: 200 },
+      fc.property(
+        fc.oneof(arbValue, arbReserved, fc.constantFrom(...examples)).map((value) => decode(encode(value))),
+        (value) => {
+          if (writable(value)) expect(hexOf(fromJson(JSON.parse(JSON.stringify(toJson(value)))))).toBe(hexOf(value));
+          else expect(() => toJson(value)).toThrow();
+        },
+      ),
+      { examples: examples.map((value) => [value]), numRuns: 200 },
     );
   });
 });
