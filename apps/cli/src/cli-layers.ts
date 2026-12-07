@@ -17,9 +17,22 @@ export const cliDeviceLayer = {
     { op: "insert", row: { id: "files", name: "@pol/device/files" } },
     { op: "insert", row: { id: "projections", name: "@pol/device/projections" } },
     { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: "", label: "本城" } } },
+    { op: "insert", row: { id: "names", name: "@pol/names" } },
     { op: "insert", row: { id: "clock", name: "@pol/device/clock" } },
     { op: "insert", row: { id: "random", name: "@pol/device/random" } },
+    {
+      op: "insert",
+      row: { id: "garden", name: "@pol/garden/device", config: { origin: "http://127.0.0.1:4100", city: "", label: "本城" } },
+    },
     { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "", target: "", lazy: true } } },
+    {
+      op: "insert",
+      row: {
+        id: "places",
+        name: "@pol/places",
+        config: { directory: "https://plc.zuzalu.ink", dev: false, key: "", background: false, findMs: 0 },
+      },
+    },
     {
       op: "insert",
       row: {
@@ -29,6 +42,10 @@ export const cliDeviceLayer = {
         intercept: { keys: { types: ["me/box"] }, files: { write: ["application/octet-stream"] } },
       },
     },
+    { op: "insert", row: { id: "app-services", name: "@pol/app-services" } },
+    { op: "insert", row: { id: "app-log", name: "@pol/app-log" } },
+    { op: "insert", row: { id: "app-vault", name: "@pol/app-vault" } },
+    { op: "insert", row: { id: "app-hall", name: "@pol/app-hall" } },
     {
       op: "insert",
       row: {
@@ -41,6 +58,84 @@ export const cliDeviceLayer = {
       },
     },
     { op: "insert", row: { id: "app-notes", name: "@pol/app-notes", intercept: { keys: { types: ["pol/note"] } } } },
+    {
+      op: "insert",
+      row: {
+        id: "app-workshop",
+        name: "@pol/app-workshop",
+        config: { city: "", label: "本城" },
+        intercept: { keys: { types: ["app/takedown", "app/default", "app/desk"] } },
+      },
+    },
+    {
+      op: "insert",
+      row: {
+        id: "app-push",
+        name: "@pol/app-push",
+        config: { city: "", label: "本城" },
+        intercept: { keys: { types: ["app/listing", "app/withdrawal"] } },
+      },
+    },
+    {
+      op: "insert",
+      row: {
+        id: "app-passport",
+        name: "@pol/app-passport",
+        config: { city: "", label: "本城" },
+        intercept: { keys: { types: ["city/role", "pol/passport", "seat/claim", "seat/release", "garden/name"] } },
+      },
+    },
+    {
+      op: "insert",
+      row: {
+        id: "upgrade",
+        name: "@pol/upgrade/device",
+        config: {},
+        intercept: {
+          keys: {
+            types: [
+              "v02/from",
+              "city/role",
+              "notice/post",
+              "ev/event",
+              "ev/join",
+              "ev/seen",
+              "ev/review",
+              "ev/hosts",
+              "ev/ok",
+              "ev/places",
+              "arc/item",
+              "arc/comment",
+              "site/card",
+              "site/page",
+              "site/index",
+              "garden/name",
+              "pod/show",
+              "pod/episode",
+              "tape/take",
+              "arc/file",
+              "sola/auto",
+              "sola/follow",
+              "sola/rule",
+              "sola/bind",
+              "sola/pick",
+              "sola/skip",
+              "sola/account",
+              "arc/hide",
+              "arc/deck",
+              "arc/question",
+              "live/say",
+              "live/lean",
+              "live/hide",
+              "live/answer",
+              "arc/channel",
+              "me/box",
+            ],
+          },
+          data: { read: ["upgrade/steps"], write: ["upgrade/steps"] },
+        },
+      },
+    },
   ],
 } as const satisfies Layer;
 

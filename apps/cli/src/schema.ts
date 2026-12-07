@@ -107,6 +107,14 @@ interface MarketDistEntry {
 const BUILTIN_APP_META: Readonly<Record<string, { readonly title: string; readonly summary: string }>> = {
   identity: { title: "Identity", summary: "Headless device identity keyring, login, recovery, and profile" },
   notes: { title: "Notes", summary: "Personal signed notes stored on this device" },
+  passport: { title: "Passport", summary: "Your identity and the cities you live in or visit" },
+  hall: { title: "Language & Data", summary: "Interface language and local storage usage on this device" },
+  workshop: { title: "Workshop", summary: "Browse and install apps in the city" },
+  push: { title: "Publish", summary: "Publish your own apps, release updates, or take them down" },
+  services: { title: "Services", summary: "Configure service providers and their API keys" },
+  vault: { title: "Vault", summary: "Import, export, and mirror your personal Pod data to disk" },
+  log: { title: "Log", summary: "Verify, export, and import all signed records" },
+  upgrade: { title: "Upgrade", summary: "Migrate V0.2 identities and records to V0.3" },
   bulletin: { title: "Bulletin", summary: "City notices, resident count, and today's activity" },
 };
 
@@ -399,9 +407,381 @@ const IDENTITY_STATIC_DESCRIPTORS: CommandDescriptorMap = {
   },
 };
 
+const PASSPORT_STATIC_DESCRIPTORS: CommandDescriptorMap = {
+  show: {
+    doc: "Show.",
+    effect: "read",
+    args: { type: "map", fields: { who: { type: "string" }, city: { type: "string" } } },
+  },
+  listVisas: {
+    doc: "Visas.",
+    effect: "read",
+    args: { type: "map", fields: { kind: { type: "string", enum: ["resident", "past", "held", "waiting", "visit"] } } },
+  },
+  code: {
+    doc: "Code.",
+    effect: "read",
+    args: { type: "map", fields: { city: { type: "string" } } },
+  },
+  joinWith: {
+    doc: "Hold.",
+    effect: "write",
+    args: { type: "map", req: ["code"], fields: { code: { type: "string" } } },
+  },
+  claimInvite: {
+    doc: "Claim.",
+    effect: "write",
+    args: { type: "map", req: ["city"], fields: { city: { type: "string" }, keepHandle: { type: "boolean" } } },
+  },
+  acceptReserved: {
+    doc: "Settle.",
+    effect: "write",
+    args: { type: "map", req: ["city", "keepHandle"], fields: { city: { type: "string" }, keepHandle: { type: "boolean" } } },
+  },
+  ask: {
+    doc: "Ask.",
+    effect: "write",
+    args: {
+      type: "map",
+      req: ["city"],
+      fields: { city: { type: "string" }, invitation: { type: "string" }, note: { type: "string" } },
+    },
+  },
+  take: {
+    doc: "Take.",
+    effect: "write",
+    args: { type: "map", req: ["text"], fields: { text: { type: "string" } } },
+  },
+  leave: {
+    doc: "Leave.",
+    effect: "write",
+    confirm: true,
+    args: { type: "map", req: ["city"], fields: { city: { type: "string" } } },
+  },
+};
+
+const HALL_STATIC_DESCRIPTORS: CommandDescriptorMap = {
+  cities: { doc: "Cities.", effect: "read", args: { type: "map" } },
+  current: { doc: "Current.", effect: "read", args: { type: "map" } },
+  switch: { doc: "Switch.", effect: "write", args: { type: "map", req: ["city"], fields: { city: { type: "string" } } } },
+  addCity: {
+    doc: "Add.",
+    effect: "write",
+    args: {
+      type: "map",
+      req: ["did"],
+      fields: { did: { type: "string" }, name: { type: "string" }, handle: { type: "string" }, host: { type: "string" } },
+    },
+  },
+  quiet: {
+    doc: "Mute.",
+    effect: "write",
+    args: { type: "map", req: ["city", "on"], fields: { city: { type: "string" }, on: { type: "boolean" } } },
+  },
+  forgetCity: { doc: "Forget.", effect: "write", args: { type: "map", req: ["city"], fields: { city: { type: "string" } } } },
+  leave: { doc: "Leave.", effect: "write", confirm: true, args: { type: "map", req: ["city"], fields: { city: { type: "string" } } } },
+  removeCity: {
+    doc: "Remove.",
+    effect: "write",
+    confirm: true,
+    args: { type: "map", req: ["city"], fields: { city: { type: "string" } } },
+  },
+  exportCity: { doc: "Export.", effect: "read", args: { type: "map", req: ["city"], fields: { city: { type: "string" } } } },
+  recover: { doc: "Recover.", effect: "write", args: { type: "map" } },
+  readSpace: { doc: "Quota.", effect: "write", args: { type: "map" } },
+  setAppEnabled: {
+    doc: "Toggle.",
+    effect: "write",
+    args: { type: "map", req: ["id", "on"], fields: { id: { type: "string" }, on: { type: "boolean" } } },
+  },
+  updateApp: { doc: "Update.", effect: "write", args: { type: "map", req: ["id"], fields: { id: { type: "string" } } } },
+  uninstallApp: {
+    doc: "Remove.",
+    effect: "write",
+    confirm: true,
+    args: { type: "map", req: ["id"], fields: { id: { type: "string" } } },
+  },
+};
+
+const WORKSHOP_STATIC_DESCRIPTORS: CommandDescriptorMap = {
+  list: {
+    doc: "List.",
+    effect: "read",
+    args: {
+      type: "map",
+      fields: { search: { type: "string" }, category: { type: "string" }, includeDown: { type: "boolean" } },
+    },
+  },
+  installed: {
+    doc: "Installed.",
+    effect: "read",
+    args: { type: "map", fields: { enabledOnly: { type: "boolean" } } },
+  },
+  visit: { doc: "Visit.", effect: "write", args: { type: "map", req: ["city"], fields: { city: { type: "string" } } } },
+  install: { doc: "Install.", effect: "write", args: { type: "map", req: ["app"], fields: { app: { type: "string" } } } },
+  enable: { doc: "Enable.", effect: "write", args: { type: "map", req: ["app"], fields: { app: { type: "string" } } } },
+  disable: { doc: "Disable.", effect: "write", args: { type: "map", req: ["app"], fields: { app: { type: "string" } } } },
+  remove: { doc: "Remove.", effect: "write", confirm: true, args: { type: "map", req: ["app"], fields: { app: { type: "string" } } } },
+  update: { doc: "Update.", effect: "write", args: { type: "map", req: ["app"], fields: { app: { type: "string" } } } },
+  setDefault: {
+    doc: "Default.",
+    effect: "write",
+    args: { type: "map", req: ["app", "on"], fields: { app: { type: "string" }, on: { type: "boolean" } } },
+  },
+  setDesk: {
+    doc: "Home.",
+    effect: "write",
+    args: { type: "map", req: ["app", "on"], fields: { app: { type: "string" }, on: { type: "boolean" } } },
+  },
+  setDown: {
+    doc: "Takedown.",
+    effect: "write",
+    confirm: true,
+    args: { type: "map", req: ["app", "on"], fields: { app: { type: "string" }, on: { type: "boolean" } } },
+  },
+};
+
+const PUSH_STATIC_DESCRIPTORS: CommandDescriptorMap = {
+  list: {
+    doc: "List.",
+    effect: "read",
+    args: { type: "map", fields: { status: { type: "string", enum: ["published", "withdrawn", "takenDown"] } } },
+  },
+  inspect: {
+    doc: "Inspect.",
+    effect: "read",
+    args: {
+      type: "map",
+      req: ["name"],
+      fields: { name: { type: "string" }, code: { type: "string" }, bytes: { type: "bytes" } },
+    },
+  },
+  publish: {
+    doc: "Publish.",
+    effect: "write",
+    confirm: true,
+    args: {
+      type: "map",
+      req: ["name", "title", "version"],
+      fields: {
+        name: { type: "string" },
+        title: { type: "string" },
+        summary: { type: "string" },
+        category: { type: "string" },
+        version: { type: "string" },
+        color: { type: "string" },
+        icon: { type: "string" },
+        code: { type: "string" },
+        bytes: { type: "bytes" },
+      },
+    },
+  },
+  release: {
+    doc: "Release.",
+    effect: "write",
+    confirm: true,
+    args: {
+      type: "map",
+      req: ["app", "title", "version"],
+      fields: {
+        app: { type: "string" },
+        notes: { type: "string" },
+        title: { type: "string" },
+        summary: { type: "string" },
+        category: { type: "string" },
+        version: { type: "string" },
+        color: { type: "string" },
+        icon: { type: "string" },
+        code: { type: "string" },
+        bytes: { type: "bytes" },
+      },
+    },
+  },
+  unpublish: {
+    doc: "Withdraw.",
+    effect: "write",
+    confirm: true,
+    args: { type: "map", req: ["app"], fields: { app: { type: "string" }, withdraw: { type: "boolean" } } },
+  },
+};
+
+const SERVICES_STATIC_DESCRIPTORS: CommandDescriptorMap = {
+  status: { doc: "Service providers, keys, and personal AI.", effect: "read", args: { type: "map" } },
+  list: { doc: "List services.", effect: "read", args: { type: "map", fields: { service: { type: "string" } } } },
+  choose: {
+    doc: "Choose service source.",
+    effect: "write",
+    args: { type: "map", req: ["service"], fields: { service: { type: "string" }, source: { type: "string" } } },
+  },
+  setKey: {
+    doc: "Save local key.",
+    effect: "write",
+    args: { type: "map", req: ["name", "value"], fields: { name: { type: "string" }, value: { type: "string" } } },
+  },
+  deleteKey: {
+    doc: "Delete local key.",
+    effect: "write",
+    args: { type: "map", req: ["name"], fields: { name: { type: "string" } } },
+  },
+  importEnv: {
+    doc: "Import .env pairs.",
+    effect: "write",
+    args: { type: "map", req: ["text"], fields: { text: { type: "string" } } },
+  },
+  configurePersonalAi: {
+    doc: "Configure personal AI.",
+    effect: "write",
+    args: {
+      type: "map",
+      req: ["label", "baseUrl", "model"],
+      fields: {
+        label: { type: "string" },
+        baseUrl: { type: "string" },
+        model: { type: "string" },
+        key: { type: "string" },
+        activate: { type: "boolean" },
+      },
+    },
+  },
+  clearPersonalAi: { doc: "Remove personal AI.", effect: "write", args: { type: "map" } },
+};
+
+const VAULT_STATIC_DESCRIPTORS: CommandDescriptorMap = {
+  status: { doc: "Local vault counts and folder status.", effect: "read", args: { type: "map" } },
+  exportCar: {
+    doc: "Export vault as CAR bytes.",
+    effect: "read",
+    args: {
+      type: "map",
+      fields: {
+        scope: { type: "string", enum: ["mine", "all"] },
+        includeFiles: { type: "boolean" },
+        includeLocalData: { type: "boolean" },
+        passphrase: { type: "string" },
+      },
+    },
+    ret: { type: "map", req: ["bytes", "byteLength"], fields: { bytes: { type: "bytes" }, byteLength: { type: "integer" } } },
+  },
+  exportReadable: {
+    doc: "Export vault as readable JSON.",
+    effect: "read",
+    args: { type: "map", fields: { scope: { type: "string", enum: ["mine", "all"] } } },
+  },
+  previewArchive: {
+    doc: "Preview CAR or JSON archive bytes.",
+    effect: "read",
+    args: { type: "map", req: ["bytes"], fields: { bytes: { type: "bytes" } } },
+  },
+  importCar: {
+    doc: "Import CAR or JSON archive bytes.",
+    effect: "write",
+    args: {
+      type: "map",
+      req: ["bytes"],
+      fields: { bytes: { type: "bytes" }, syncToCity: { type: "boolean" }, passphrase: { type: "string" } },
+    },
+  },
+  rotateKey: {
+    doc: "Rotate personal vault keyring.",
+    effect: "write",
+    confirm: true,
+    args: { type: "map" },
+    ret: { type: "map", req: ["currentKv", "versions"], fields: { currentKv: { type: "integer" }, versions: { type: "integer" } } },
+  },
+  verify: { doc: "Verify local vault records.", effect: "read", args: { type: "map" } },
+  inspect: {
+    doc: "Inspect vault entry or raw record.",
+    effect: "read",
+    args: { type: "map", req: ["id"], fields: { id: { type: "string" }, raw: { type: "boolean" } } },
+  },
+  sync: {
+    doc: "Sync vault with city host.",
+    effect: "write",
+    args: {
+      type: "map",
+      req: ["action"],
+      fields: { action: { type: "string", enum: ["hostSpace", "pinFiles", "recover", "pushPortable"] } },
+    },
+  },
+  clear: {
+    doc: "Clear city cache or local type.",
+    effect: "write",
+    args: { type: "map", fields: { cityDid: { type: "string" }, space: { type: "string" }, type: { type: "string" } } },
+  },
+  folder: {
+    doc: "Control local disk mirror folder.",
+    effect: "write",
+    args: { type: "map", req: ["action"], fields: { action: { type: "string", enum: ["connect", "reconnect", "sync", "disconnect"] } } },
+  },
+};
+
+const LOG_STATIC_DESCRIPTORS: CommandDescriptorMap = {
+  query: {
+    doc: "Query local signed records.",
+    effect: "read",
+    args: {
+      type: "map",
+      fields: {
+        type: { type: "string" },
+        by: { type: "string" },
+        to: { type: "string" },
+        pendingOnly: { type: "boolean" },
+        limit: { type: "integer" },
+      },
+    },
+  },
+  inspect: { doc: "Inspect record JSON by CID.", effect: "read", args: { type: "map", req: ["id"], fields: { id: { type: "string" } } } },
+  verify: { doc: "Verify all local records.", effect: "read", args: { type: "map" } },
+  export: {
+    doc: "Export pol/records JSON.",
+    effect: "read",
+    args: { type: "map", fields: { kind: { type: "string", enum: ["all", "mine"] } } },
+  },
+  import: {
+    doc: "Import pol/records JSON.",
+    effect: "write",
+    args: { type: "map", req: ["text"], fields: { text: { type: "string" } } },
+  },
+  transfer: {
+    doc: "In-person record transfer.",
+    effect: "write",
+    args: { type: "map", req: ["direction"], fields: { direction: { type: "string", enum: ["give", "take"] } } },
+  },
+};
+
+const UPGRADE_STATIC_DESCRIPTORS: CommandDescriptorMap = {
+  status: { doc: "V0.2 upgrade status.", effect: "read", args: { type: "map" } },
+  inspect: { doc: "Inspect V0.2 identities.", effect: "read", args: { type: "map", fields: { id: { type: "string" } } } },
+  readKey: { doc: "Parse V0.2 recovery key.", effect: "write", args: { type: "map", req: ["text"], fields: { text: { type: "string" } } } },
+  migrate: {
+    doc: "Migrate V0.2 identity to V0.3.",
+    effect: "write",
+    confirm: true,
+    args: { type: "map", req: ["id"], fields: { id: { type: "string" } } },
+  },
+  checkName: {
+    doc: "Check handle availability.",
+    effect: "read",
+    args: { type: "map", req: ["name"], fields: { name: { type: "string" } } },
+  },
+  setName: {
+    doc: "Claim short handle.",
+    effect: "write",
+    args: { type: "map", req: ["name"], fields: { name: { type: "string" } } },
+  },
+};
+
 const STATIC_DESCRIPTORS: Readonly<Record<string, CommandDescriptorMap>> = {
   identity: IDENTITY_STATIC_DESCRIPTORS,
   notes: NOTES_STATIC_DESCRIPTORS,
+  passport: PASSPORT_STATIC_DESCRIPTORS,
+  hall: HALL_STATIC_DESCRIPTORS,
+  workshop: WORKSHOP_STATIC_DESCRIPTORS,
+  push: PUSH_STATIC_DESCRIPTORS,
+  services: SERVICES_STATIC_DESCRIPTORS,
+  vault: VAULT_STATIC_DESCRIPTORS,
+  log: LOG_STATIC_DESCRIPTORS,
+  upgrade: UPGRADE_STATIC_DESCRIPTORS,
   bulletin: BULLETIN_STATIC_DESCRIPTORS,
 };
 
@@ -434,6 +814,10 @@ export function findMarketDistDir(startDir: string = import.meta.dirname): strin
   return undefined;
 }
 
+function isHealthApp(name: string): boolean {
+  return name === "health" || name.startsWith("health-");
+}
+
 function readMarketDistSchemas(marketDistDir: string | undefined): Map<string, AppSchemaEntry> {
   const out = new Map<string, AppSchemaEntry>();
   if (!marketDistDir) return out;
@@ -445,7 +829,7 @@ function readMarketDistSchemas(marketDistDir: string | undefined): Map<string, A
     for (const item of raw) {
       if (item === null || typeof item !== "object" || Array.isArray(item)) continue;
       const entry = item as MarketDistEntry;
-      if (typeof entry.name !== "string" || entry.name === "") continue;
+      if (typeof entry.name !== "string" || entry.name === "" || isHealthApp(entry.name)) continue;
       if (!isDescriptorMap(entry.commands) || Object.keys(entry.commands).length === 0) continue;
       const commands = descriptorsOf(entry.commands);
       out.set(entry.name, {
@@ -462,34 +846,57 @@ function readMarketDistSchemas(marketDistDir: string | undefined): Map<string, A
   return out;
 }
 
+function toSchemaEntry(app: string, title: string, summary: string, commands: CommandDescriptorMap): AppSchemaEntry {
+  return {
+    app,
+    title,
+    summary,
+    commands,
+    tools: toolsSchemaOf(app, commands),
+  };
+}
+
+function readSingleMarketDistSchema(app: string, marketDistDir: string | undefined): AppSchemaEntry | undefined {
+  if (!marketDistDir || isHealthApp(app)) return undefined;
+  const indexPath = join(marketDistDir, "index.json");
+  if (!existsSync(indexPath)) return undefined;
+  try {
+    const raw: unknown = JSON.parse(readFileSync(indexPath, "utf8"));
+    if (!Array.isArray(raw)) return undefined;
+    for (const item of raw) {
+      if (item === null || typeof item !== "object" || Array.isArray(item)) continue;
+      const entry = item as MarketDistEntry;
+      if (entry.name !== app) continue;
+      if (!isDescriptorMap(entry.commands) || Object.keys(entry.commands).length === 0) return undefined;
+      const commands = descriptorsOf(entry.commands);
+      return toSchemaEntry(
+        entry.name,
+        typeof entry.title === "string" ? entry.title : entry.name,
+        typeof entry.summary === "string" ? entry.summary : "",
+        commands,
+      );
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 export function loadAllAppSchemas(marketDistDir: string | undefined = findMarketDistDir()): readonly AppSchemaEntry[] {
   const fromDist = readMarketDistSchemas(marketDistDir);
   for (const [app, descriptors] of Object.entries(STATIC_DESCRIPTORS)) {
     if (fromDist.has(app)) continue;
     const meta = BUILTIN_APP_META[app] ?? { title: app, summary: "" };
-    fromDist.set(app, {
-      app,
-      title: meta.title,
-      summary: meta.summary,
-      commands: descriptors,
-      tools: toolsSchemaOf(app, descriptors),
-    });
+    fromDist.set(app, toSchemaEntry(app, meta.title, meta.summary, descriptors));
   }
   return [...fromDist.values()].sort((a, b) => (a.app < b.app ? -1 : a.app > b.app ? 1 : 0));
 }
 
 export function loadAppSchema(app: string, marketDistDir: string | undefined = findMarketDistDir()): AppSchemaEntry | undefined {
-  const fromDist = readMarketDistSchemas(marketDistDir);
-  const hit = fromDist.get(app);
-  if (hit) return hit;
-  const fallback = STATIC_DESCRIPTORS[app];
-  if (!fallback) return undefined;
-  const meta = BUILTIN_APP_META[app] ?? { title: app, summary: "" };
-  return {
-    app,
-    title: meta.title,
-    summary: meta.summary,
-    commands: fallback,
-    tools: toolsSchemaOf(app, fallback),
-  };
+  const staticHit = STATIC_DESCRIPTORS[app];
+  if (staticHit) {
+    const meta = BUILTIN_APP_META[app] ?? { title: app, summary: "" };
+    return toSchemaEntry(app, meta.title, meta.summary, staticHit);
+  }
+  return readSingleMarketDistSchema(app, marketDistDir);
 }

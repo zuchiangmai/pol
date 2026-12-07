@@ -9,8 +9,15 @@
   },
   "dependencies": {
     "@pol-market/bulletin": "*",
+    "@pol/app-hall": "*",
     "@pol/app-identity": "*",
+    "@pol/app-log": "*",
     "@pol/app-notes": "*",
+    "@pol/app-passport": "*",
+    "@pol/app-push": "*",
+    "@pol/app-services": "*",
+    "@pol/app-vault": "*",
+    "@pol/app-workshop": "*",
     "@pol/apps": "*",
     "@pol/boot": "*",
     "@pol/bundle-base": "*",
@@ -19,12 +26,15 @@
     "@pol/bundle-host": "*",
     "@pol/bundle-page": "*",
     "@pol/contract": "*",
+    "@pol/garden": "*",
+    "@pol/names": "*",
+    "@pol/places": "*",
     "@pol/pod": "*",
+    "@pol/upgrade": "*",
     "@pol/zu": "*"
   },
   "devDependencies": {
     "@pol/app-kit": "*",
-    "@pol/app-passport": "*",
     "@pol/device": "*",
     "@pol/ui": "*"
   }

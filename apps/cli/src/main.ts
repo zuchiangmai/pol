@@ -1,7 +1,3 @@
-import { readFileSync } from "node:fs";
-import { parseArgs } from "node:util";
-import { loadAllAppSchemas, loadAppSchema } from "./schema.ts";
-
 const USAGE = `usage: pol --profile <host|dev|device|page|health|cli|mcp> [--patch <layer.json>]... [--dump]
        pol <app> <cmd> [--flags] [--input -] [--json] [--dry-run] [--local] [--dir <path>] [--city <url>] [--pass <token-or-file>]
        pol [<app>] --schema
@@ -9,7 +5,8 @@ const USAGE = `usage: pol --profile <host|dev|device|page|health|cli|mcp> [--pat
        pol mcp [--dir <path>] [--city <url>] [--local] [--pass <token-or-file>]
        pol agent <start|get|watch|approve|say|stop|list> --host <url> ...`;
 
-function runFastSchema(argv: readonly string[]): number {
+async function runFastSchema(argv: readonly string[]): Promise<number> {
+  const { loadAllAppSchemas, loadAppSchema } = await import("./schema.ts");
   const appName = argv.find((token) => !token.startsWith("-"));
   if (!appName) {
     const apps = loadAllAppSchemas();
@@ -126,10 +123,8 @@ async function main(): Promise<number> {
     return runCommandCli(peek.rest);
   }
 
-  const [{ BootError, boot, ConfigError, compose, dump, parseLayer }, { isProfileName, profiles }] = await Promise.all([
-    import("@pol/boot"),
-    import("./profiles.ts"),
-  ]);
+  const [{ readFileSync }, { parseArgs }, { BootError, boot, ConfigError, compose, dump, parseLayer }, { isProfileName, profiles }] =
+    await Promise.all([import("node:fs"), import("node:util"), import("@pol/boot"), import("./profiles.ts")]);
 
   const readLayer = (path: string) => {
     let value: unknown;
@@ -191,8 +186,17 @@ async function main(): Promise<number> {
   }
 }
 
+async function drainOutput(): Promise<void> {
+  const flush = (stream: NodeJS.WriteStream): Promise<void> =>
+    stream.writableLength > 0 ? new Promise((resolve) => stream.write("", () => resolve())) : Promise.resolve();
+  await Promise.all([flush(process.stdout), flush(process.stderr)]);
+}
+
 if (import.meta.main) {
-  main().then((code) => {
-    if (code >= 0) process.exit(code);
+  main().then(async (code) => {
+    if (code >= 0) {
+      await drainOutput();
+      process.exit(code);
+    }
   });
 }
