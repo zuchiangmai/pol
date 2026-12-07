@@ -1,5 +1,6 @@
 import { type AppContext, cell } from "@pol/app-kit";
 import type { ValueMap } from "@pol/zu";
+import { agentCommands } from "./commands.ts";
 import type { AgentActiveJob, AgentEventItem, AgentJobItem, AgentMode, AgentModel, AgentPending, AgentSnapshot } from "./model.ts";
 
 export type Ctx = AppContext<"clock" | "data" | "random", "svc.agent" | "svc.ai">;
@@ -401,8 +402,19 @@ export function assistantOf(ctx: Ctx): AgentModel {
     };
   }, "agent.lifecycle");
 
+  const commands = agentCommands({
+    snapshot: () => state.getSnapshot(),
+    refresh,
+    open,
+    start,
+    approve,
+    say,
+    stop,
+  });
+
   return {
     sources: { state },
+    commands,
     refresh,
     open,
     clearActive,

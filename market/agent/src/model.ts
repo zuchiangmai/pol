@@ -1,4 +1,5 @@
 import type { Model, Source } from "@pol/app-kit";
+import type { AgentCommands } from "./commands.ts";
 
 export type AgentMode = "agent" | "ai" | "none";
 
@@ -50,6 +51,7 @@ export interface AgentModel extends Model {
   readonly sources: {
     readonly state: Source<AgentSnapshot>;
   };
+  readonly commands: AgentCommands;
   refresh(): Promise<void>;
   open(jobId: string): Promise<void>;
   clearActive(): void;

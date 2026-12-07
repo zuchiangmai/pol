@@ -111,4 +111,14 @@ test("assistant falls back cleanly to single-turn svc.ai when svc.agent is absen
   const snap = model.sources.state.getSnapshot();
   expect(snap.active?.state).toBe("done");
   expect(snap.active?.text).toBe("Single-turn answer");
+
+  const status = await model.commands.status.run({});
+  expect(status.ok).toBe(true);
+  if (status.ok) {
+    expect(status.data.mode).toBe("ai");
+    expect(status.data.totalJobs).toBe(1);
+  }
+  const listed = await model.commands.list.run({ limit: 5 });
+  expect(listed.ok).toBe(true);
+  if (listed.ok) expect(listed.data.jobs).toHaveLength(1);
 });
