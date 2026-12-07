@@ -9,14 +9,11 @@
   },
   "dependencies": {
     "@pol/app-kit": "*",
+    "@pol/app-notes": "*",
     "@pol/contract": "*",
-    "@pol/device": "*",
     "@pol/ui": "*",
-    "@pol/ui-city": "*",
-    "@pol/ui-identity": "*",
     "@pol/ui-kit": "*",
     "@pol/ui-layout": "*",
-    "@pol/zu": "*",
     "cordis": "*",
     "react": "19.3.0"
   },

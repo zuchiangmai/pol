@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./keys": "./src/keys.ts",
     "./modules": "./src/modules.ts",
+    "./node-storage": "./src/node-storage.ts",
     "./sqlite": "./src/sqlite-db.ts"
   },
   "dependencies": {

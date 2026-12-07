@@ -1,6 +1,9 @@
+import type { NoteRow, Notes } from "@pol/app-notes";
+import type { ActionOutcome } from "@pol/contract/outcome";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import type { AppWait } from "./missing.ts";
-import type { Notes, NotesModel } from "./notes.ts";
+
+export type { NoteRow, Notes };
 
 export type Say = (key: string, params?: Readonly<Record<string, unknown>>) => string;
 
@@ -11,7 +14,7 @@ export interface Words {
 
 export interface NotesFace {
   readonly hooks: { readonly notes: Source<Notes> };
-  readonly write: NotesModel["write"];
+  readonly write: (text: string) => Promise<ActionOutcome<{ readonly written: boolean }>>;
   readonly back: () => void;
   readonly words: Words;
 }

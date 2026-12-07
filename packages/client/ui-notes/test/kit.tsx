@@ -4,10 +4,9 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import type { PanelInfo } from "@pol/ui-layout";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import type { NotesProps, Words } from "../src/face.ts";
+import type { Notes, NotesProps, Words } from "../src/face.ts";
 import type { AppWait } from "../src/missing.ts";
 import { MissingPage } from "../src/missing-page.tsx";
-import type { Notes } from "../src/notes.ts";
 import { NotesPage } from "../src/notes-page.tsx";
 
 export const words: Words = { os: domain("os"), log: domain("log") };
@@ -67,7 +66,12 @@ export interface NotesShape {
   readonly info?: PanelInfo;
 }
 
-export function drawNotes({ notes, write = async () => true, draft = cell({ draft: "" }), info = at() }: NotesShape): Drawn {
+export function drawNotes({
+  notes,
+  write = async () => ({ ok: true, data: { written: true } }),
+  draft = cell({ draft: "" }),
+  info = at(),
+}: NotesShape): Drawn {
   return mount((went, back, factories) => (
     <NotesPage
       {...standardKit({

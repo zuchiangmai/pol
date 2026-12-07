@@ -98,6 +98,7 @@ export class CityService extends Service implements AppFacing, AppCity {
       subscribe: (listener) => this.stateCell.subscribe(listener),
     };
     ctx.on("keys/loaded", () => this.publish());
+    ctx.on("keys/unloaded", () => this.publish());
     ctx.on("store/batch", (headers) => {
       const governs = (header: Header): boolean =>
         header.to === this.config.city && (header.type === ROLE_TYPE || header.type === INVITE_TYPE);

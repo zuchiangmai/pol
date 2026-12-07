@@ -1,18 +1,15 @@
+import type { NotesModel } from "@pol/app-notes";
 import { MISSING_PAGE } from "@pol/contract/routes";
-import { withSaid } from "@pol/ui/helpers";
-import type {} from "@pol/ui-city";
+import { bindCommands } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import { notesStore } from "./draft.ts";
 import type { MissingFace, NotesFace, Say, Words } from "./face.ts";
 import { appWait } from "./missing.ts";
 import { MissingPage } from "./missing-page.tsx";
-import { notesModel } from "./notes.ts";
 import { NotesPage } from "./notes-page.tsx";
 
-export { NOTE_TYPE } from "./notes.ts";
-
 export const name = "ui-notes";
-export const inject = ["slots", "layout", "locale", "uiCity", "uiIdentity"];
+export const inject = ["slots", "layout", "locale"];
 
 export function apply(ctx: Context): void {
   const layout = ctx.layout;
@@ -20,17 +17,10 @@ export function apply(ctx: Context): void {
   const back = (): void => layout.back();
 
   layout.page({ key: "shell.notes", exact: ["/notes"], title: () => words.log("Log") });
-  ctx.inject(["store", "projections"], (c) => {
-    const model = notesModel({
-      store: c.store,
-      projections: c.projections,
-      onIdentity: (listener) => c.on("keys/loaded", listener),
-      city: c.uiCity.did,
-      who: () => c.get("keys")?.did(),
-    });
-    c.effect(() => model.stop, "ui-notes.watch");
-    const actions = withSaid({ write: model.write }, "pol-shell");
-    const face = (): NotesFace => ({ hooks: model.sources, write: actions.write, back, words });
+  ctx.inject(["model.notes"], (c) => {
+    const model: NotesModel = c["model.notes"];
+    const cmds = bindCommands(model.commands, "pol-shell");
+    const face = (): NotesFace => ({ hooks: model.sources, write: (text: string) => cmds.write({ text }), back, words });
     const store = notesStore();
     c.slots.inject("main", () =>
       c.slots.register({ name: "main", key: "shell.notes", locale: "pol-shell", store, inject: face }, NotesPage),

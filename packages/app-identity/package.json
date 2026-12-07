@@ -1,0 +1,25 @@
+{
+  "name": "@pol/app-identity",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Headless device identity plugin: multi-account keyring, genesis DID creation, device unlock, login handover, recovery, handle claims, and profile updates.",
+  "pol": {
+    "title": "身份",
+    "role": "boot"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/app-kit": "*",
+    "@pol/boot": "*",
+    "@pol/contract": "*",
+    "@pol/device": "*",
+    "@pol/garden": "*",
+    "@pol/locale": "*",
+    "@pol/pod": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  }
+}

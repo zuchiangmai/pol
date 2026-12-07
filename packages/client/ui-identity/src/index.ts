@@ -1,3 +1,4 @@
+import type {} from "@pol/app-identity";
 import { Names } from "@pol/app-kit";
 import { type Cell, cell, type Source } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
@@ -148,9 +149,10 @@ export class UiIdentityService extends Service {
       own ??= new DidResolver({ directory, dev, refreshMs: 0 });
       return own;
     };
-    const keyring = ctx.bail("identity/keyring");
+    const headless = ctx.get("identity");
+    const keyring = headless ? headless.keyringKv() : ctx.bail("identity/keyring");
     const persistentKeyring = Boolean(keyring) || typeof indexedDB !== "undefined";
-    const keys = keyring ? keysHere(keyring) : keysHere();
+    const keys = headless ? headless.keysStore() : keyring ? keysHere(keyring) : keysHere();
     const me = cell(false);
     this.m = {
       keys,

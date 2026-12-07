@@ -4,8 +4,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import type { Notes } from "../src/face.ts";
 import type { AppWait } from "../src/missing.ts";
-import type { Notes } from "../src/notes.ts";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => {
@@ -41,9 +41,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
     shot(
       drawNotes({
         notes: NOTES,
-        write: async () => {
-          throw new Error(data.REFUSED);
-        },
+        write: async () => ({ ok: false, error: { code: "external_failed", retryable: false, messageKey: data.REFUSED } }),
       }),
       async (box) => (box.querySelector(".acts button") as HTMLButtonElement).click(),
     ),

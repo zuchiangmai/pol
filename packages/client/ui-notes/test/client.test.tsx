@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import * as appNotes from "@pol/app-notes";
 import { ProjectionService } from "@pol/device";
 import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
@@ -63,12 +64,6 @@ class StandInKeys extends Service {
   }
 }
 
-class StandInIdentity extends Service {
-  constructor(ctx: Context) {
-    super(ctx, "uiIdentity");
-  }
-}
-
 async function start() {
   root = new Context();
   await root.use(renderer);
@@ -77,7 +72,7 @@ async function start() {
   await root.use(StandInStore);
   await root.use(ProjectionService);
   await root.use(StandInKeys);
-  await root.use(StandInIdentity);
+  await root.use(appNotes);
   const fiber = root.use(row);
   await fiber;
   return { frame, fiber, store: root.store as unknown as StandInStore };

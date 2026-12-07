@@ -5,8 +5,8 @@ import { appId } from "@pol/device";
 import { applyLanguages } from "@pol/locale/words";
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import type { NoteRow, Notes } from "../src/face.ts";
 import type { AppWait } from "../src/missing.ts";
-import type { NoteRow, Notes } from "../src/notes.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
@@ -59,7 +59,7 @@ test("the box is the store's; 发送 writes what it says and empties it once the
     write: (text) => {
       written.push(text);
       return new Promise((resolve) => {
-        done = resolve;
+        done = (signed) => resolve({ ok: true, data: { written: signed } });
       });
     },
   });
@@ -82,8 +82,10 @@ test("what the write throws is said under the box, and what was typed stays; not
     notes: { by: ME, ready: true, list: [] },
     draft,
     write: async (text) => {
-      if (refuse) throw new Error("本城不接受这一条。");
-      return text.trim() !== "";
+      if (refuse) {
+        return { ok: false, error: { code: "external_failed", retryable: false, messageKey: "本城不接受这一条。" } };
+      }
+      return { ok: true, data: { written: text.trim() !== "" } };
     },
   });
   type(box, "城不收");

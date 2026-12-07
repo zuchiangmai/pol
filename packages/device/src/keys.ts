@@ -33,6 +33,7 @@ declare module "cordis" {
   }
   interface Events {
     "keys/loaded"(did: string): void;
+    "keys/unloaded"(did: string): void;
     "keys/keyring"(): KeyringKv | undefined;
     "identity/keyring"(): KeyringKv | undefined;
     "keys/vault"(did: string, vault: Uint8Array): void;
@@ -72,6 +73,14 @@ export interface SignedEntry {
 
 export class KeyError extends Error {
   override name = "KeyError";
+  readonly word?: string;
+  readonly nextStep?: string;
+
+  constructor(message: string, details?: { readonly word?: string; readonly nextStep?: string }) {
+    super(message);
+    if (details?.word !== undefined) this.word = details.word;
+    if (details?.nextStep !== undefined) this.nextStep = details.nextStep;
+  }
 }
 
 interface KeyVault {
@@ -133,6 +142,16 @@ export class KeyService extends Service implements AppFacing, AppKeys {
     });
   }
 
+  unload(): void {
+    const st = this.state();
+    const prev = st.identity?.did;
+    if (prev === undefined) return;
+    st.identity = undefined;
+    batch(() => {
+      this.ctx.emit("keys/unloaded", prev);
+    });
+  }
+
   /** Kernel only: the DID of the person on this device, once loaded. */
   did(): string | undefined {
     return this.state().identity?.did;
@@ -174,7 +193,12 @@ export class KeyService extends Service implements AppFacing, AppKeys {
       const prompt = this.read(input, body);
       const confirmer = this.ctx.get("confirm") as Confirmer | undefined;
       const yes = (await confirmer?.confirm({ plugin, record: input, ...(prompt ? { prompt } : {}) })) ?? false;
-      if (!yes) throw new KeyError(`the person did not confirm ${input.type} for ${plugin}`);
+      if (!yes) {
+        throw new KeyError(`the person did not confirm ${input.type} for ${plugin}`, {
+          word: "needs_approval",
+          nextStep: `Confirm signing ${input.type} interactively or run with an explicit approval policy.`,
+        });
+      }
     }
     const header = await signRecord(input, identity.signer);
     st.log.push({ plugin, type: input.type, key: input.key, at: Date.now() });

@@ -180,3 +180,23 @@ test("KeyService never stores identity or signer as inspectable fields and seals
   }));
   expect(probe).toEqual({ proto: null, keys: [], desc: undefined });
 });
+
+test("unload clears the active identity, emits keys/unloaded, refuses signing, and is hidden from sandboxed apps", async () => {
+  expect(await asApp("minutes", ["app.minutes.note"], async (ctx) => ctx.keys.unload())).toBeInstanceOf(SandboxError);
+
+  const unloaded: string[] = [];
+  device.on("keys/unloaded", (did) => unloaded.push(did));
+
+  expect(device.keys.did()).toBe(DID);
+  expect(device.keys.pub()).toBe(signer.pub);
+
+  device.keys.unload();
+  device.keys.unload();
+
+  expect(unloaded).toEqual([DID]);
+  expect(device.keys.did()).toBeUndefined();
+  expect(device.keys.pub()).toBeUndefined();
+
+  const out = await asApp("minutes", ["app.minutes.note"], (ctx) => ctx.keys.sign(note()));
+  expect(out).toMatchObject({ name: "KeyError", message: "the keys are locked" });
+});

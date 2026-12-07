@@ -2,8 +2,7 @@ import { backTitle, clockOf } from "@pol/ui/helpers";
 import { PageBar, Picture, ShellPage } from "@pol/ui-kit/page-bar";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useEffect, useState } from "react";
-import type { NotesProps } from "./face.ts";
-import type { NoteRow } from "./notes.ts";
+import type { NoteRow, NotesProps } from "./face.ts";
 import "@pol/ui-kit/kiln.css";
 import "./notes.css";
 
@@ -33,8 +32,6 @@ function Away({ go }: Pick<NotesProps, "go">): ReactNode {
   return null;
 }
 
-const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
 function Compose({ useStore, actions, write, t }: Pick<NotesProps, "useStore" | "actions" | "write" | "t">): ReactNode {
   const draft = useStore((s) => s.draft);
   const [busy, setBusy] = useState(false);
@@ -42,10 +39,13 @@ function Compose({ useStore, actions, write, t }: Pick<NotesProps, "useStore" | 
   const send = async (): Promise<void> => {
     setBusy(true);
     try {
-      if (await write(draft)) actions.sent();
-      setError("");
-    } catch (err) {
-      setError(said(err));
+      const res = await write(draft);
+      if (res.ok) {
+        if (res.data.written) actions.sent();
+        setError("");
+      } else {
+        setError(res.error.messageKey);
+      }
     } finally {
       setBusy(false);
     }

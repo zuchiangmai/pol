@@ -210,7 +210,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
         if (!entry.started || entry.evicted) continue;
         let touched = false;
         for (const h of headers) {
-          if (!entry.allowHeader(h) || !entry.reads.some((q) => recordMatches(q, h))) continue;
+          if (!h || typeof h.type !== "string" || !entry.allowHeader(h) || !entry.reads.some((q) => recordMatches(q, h))) continue;
           touched = true;
           if (entry.changed !== "all") entry.changed.set(pathOf(h), h);
         }
@@ -226,12 +226,14 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
         }
       }
     });
-    ctx.on("keys/loaded", () => {
+    const resetOnKeyChange = (): void => {
       for (const entry of this.units.values()) {
         entry.changed = "all";
         if (entry.started && !entry.evicted) this.schedule(entry);
       }
-    });
+    };
+    ctx.on("keys/loaded", resetOnKeyChange);
+    ctx.on("keys/unloaded", resetOnKeyChange);
     ctx.effect(
       () => () => {
         this.cancelSnapshotTimer?.();

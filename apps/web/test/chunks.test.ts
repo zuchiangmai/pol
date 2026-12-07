@@ -141,9 +141,9 @@ test("播客's MP3 and AAC encoders are fetched when an episode is written with 
 test("page profile kernel and shell modules stay in eager boot chunks while market apps, heavy widgets and the home themes not picked by default and the computer's home stay deferred", () => {
   const { ON_DEMAND, DEFERRED_ROUTE } = swRules();
   const bootPkg =
-    /[\\/]packages[\\/](?:zu|boot|contract|device|pod|places|apps|views|names|near|bundle-base|bundle-device|bundle-page|ui|app-hall|app-workshop|garden|client[\\/](?:ui-theme|ui-layout|ui-city|ui-identity|ui-desk|ui-notes|ui-tree))[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/]client[\\/](?:index\.ts|nav\.tsx)$/;
+    /[\\/]packages[\\/](?:zu|boot|contract|device|pod|places|apps|views|names|near|bundle-base|bundle-device|bundle-page|ui|app-hall|app-identity|app-notes|app-workshop|garden|client[\\/](?:ui-theme|ui-layout|ui-city|ui-identity|ui-desk|ui-notes|ui-tree))[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/]client[\\/](?:index\.ts|nav\.tsx)$/;
   const deskTheme =
-    /[\\/]packages[\\/](?:client[\\/](?:ui-desk[\\/]src[\\/]client[\\/](?:classic|now|now-feed|now-rules)\.(?:tsx?|css)|ui-widgets[\\/])|bundle-page[\\/]src[\\/]preview-modules\.ts$)/;
+    /[\\/]packages[\\/](?:client[\\/](?:ui-desk[\\/]src[\\/]client[\\/](?:classic|now|now-feed|now-rules)\.(?:tsx?|css)|ui-widgets[\\/]|ui-identity[\\/]src[\\/]client[\\/](?:city|create|give|join|journey|key|login|receive|recover|routes|section)\.(?:tsx?|css)$)|bundle-page[\\/]src[\\/]preview-modules\.ts$)/;
   const leaked = chunks
     .filter(
       (chunk) =>
