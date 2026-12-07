@@ -10,7 +10,7 @@ import {
   base64urlDecode,
   base64urlEncode,
 } from "../src/base.ts";
-import { decodeVarint, encodeVarint, readCar, writeCar } from "../src/car.ts";
+import { CarError, decodeVarint, encodeVarint, readCar, writeCar } from "../src/car.ts";
 import {
   bodyCid,
   Cid,
@@ -241,6 +241,30 @@ describe("a CAR archive holds what was written", () => {
         expect(back.blocks.map((b) => [b.cid.toString(), toHex(b.bytes)])).toEqual(blocks.map((b) => [b.cid.toString(), toHex(b.bytes)]));
       }),
       { numRuns: 100 },
+    );
+  });
+
+  it("readCar reads every archive writeCar writes, and writeCar refuses exactly a DRISL block whose bytes are not the one spelling of a value", () => {
+    const spelled = (bytes: Uint8Array): boolean => {
+      try {
+        decode(bytes);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const arbBytes = fc.oneof(fc.uint8Array({ maxLength: 12 }), arbValue.map(encode));
+    const arbBlock = fc.tuple(fc.constantFrom(DRISL, RAW), arbBytes).map(([codec, bytes]) => ({ cid: Cid.of(codec, bytes), bytes }));
+    fc.assert(
+      fc.property(fc.array(arbBlock, { maxLength: 4 }), (blocks) => {
+        if (blocks.some((block) => block.cid.codec === DRISL && !spelled(block.bytes))) {
+          expect(() => writeCar([], blocks)).toThrow(CarError);
+          return;
+        }
+        const back = readCar(writeCar([], blocks));
+        expect(back.blocks.map((b) => [b.cid.toString(), toHex(b.bytes)])).toEqual(blocks.map((b) => [b.cid.toString(), toHex(b.bytes)]));
+      }),
+      { numRuns: 200 },
     );
   });
 });
