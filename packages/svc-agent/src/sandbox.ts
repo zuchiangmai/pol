@@ -40,12 +40,15 @@ export interface ExeDevSandboxOptions {
   readonly token: Live<string | undefined> | (() => string | undefined);
   readonly image: string;
   readonly egress: Live<ExeEgressPolicy>;
+  readonly standalone?: Live<boolean> | (() => boolean);
+  readonly integrations?: Live<readonly string[]> | (() => readonly string[]);
   readonly ironProxy?: Live<IronProxyConfig | undefined> | (() => IronProxyConfig | undefined);
   readonly fetcher?: typeof fetch;
   readonly namePrefix?: string;
 }
 
 const ENV_KEY = /^[A-Z_][A-Z0-9_]{0,63}$/;
+const INTEGRATION_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const DEFAULT_MAX_OUTPUT = 64_000;
 const CLEANUP_TIMEOUT_MS = 10_000;
 
@@ -153,6 +156,53 @@ function parseExitCode(res: Response): number {
   return res.ok ? 0 : 1;
 }
 
+function parseNdjsonBody(
+  raw: string,
+  fallbackExit: number,
+): { readonly stdout: string; readonly stderr: string; readonly exitCode: number } {
+  const outChunks: Buffer[] = [];
+  const errChunks: Buffer[] = [];
+  let exitCode = fallbackExit;
+  let sawFrame = false;
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let frame: unknown;
+    try {
+      frame = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    if (!frame || typeof frame !== "object" || Array.isArray(frame)) continue;
+    const obj = frame as Record<string, unknown>;
+    if (typeof obj.stdout === "string") {
+      outChunks.push(Buffer.from(obj.stdout, "base64"));
+      sawFrame = true;
+    }
+    if (typeof obj.stderr === "string") {
+      errChunks.push(Buffer.from(obj.stderr, "base64"));
+      sawFrame = true;
+    }
+    if (typeof obj.exit_code === "number" && Number.isFinite(obj.exit_code)) {
+      exitCode = obj.exit_code;
+      sawFrame = true;
+    }
+    if (typeof obj.error === "string" && obj.error.length > 0) {
+      errChunks.push(Buffer.from(`${obj.error}\n`, "utf8"));
+      if (exitCode === 0) exitCode = 1;
+      sawFrame = true;
+    }
+  }
+  if (!sawFrame) {
+    return { stdout: raw, stderr: "", exitCode: fallbackExit };
+  }
+  return {
+    stdout: Buffer.concat(outChunks).toString("utf8"),
+    stderr: Buffer.concat(errChunks).toString("utf8"),
+    exitCode,
+  };
+}
+
 function combineSignals(
   timeoutMs: number,
   outer?: AbortSignal,
@@ -189,18 +239,25 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     command: string,
     token: string,
     signal: AbortSignal,
-  ): Promise<{ readonly status: number; readonly exitCode: number; readonly text: string }> => {
+  ): Promise<{ readonly status: number; readonly exitCode: number; readonly stdout: string; readonly stderr: string }> => {
     const res = await fetcher(`${base}/exec`, {
       method: "POST",
       headers: {
         authorization: `Bearer ${token}`,
+        accept: "application/x-ndjson",
         "content-type": "text/plain; charset=utf-8",
       },
       body: command,
       signal,
     });
     const text = await res.text();
-    return { status: res.status, exitCode: parseExitCode(res), text };
+    const fallbackExit = parseExitCode(res);
+    const contentType = res.headers.get("content-type")?.toLowerCase() ?? "";
+    if (contentType.includes("x-ndjson")) {
+      const parsed = parseNdjsonBody(text, fallbackExit);
+      return { status: res.status, exitCode: parsed.exitCode, stdout: parsed.stdout, stderr: parsed.stderr };
+    }
+    return { status: res.status, exitCode: fallbackExit, stdout: text, stderr: "" };
   };
 
   return {
@@ -212,6 +269,11 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       if (egress !== "integrations" && egress !== "none" && egress !== "all") {
         throw new Error(`unsupported exe.dev egress policy: ${String(egress)}`);
       }
+      const standalone =
+        opts.standalone === undefined ? true : typeof opts.standalone === "function" ? opts.standalone() : readLive(opts.standalone);
+      const rawIntegrations =
+        opts.integrations === undefined ? [] : typeof opts.integrations === "function" ? opts.integrations() : readLive(opts.integrations);
+      const integrations = egress === "none" ? [] : rawIntegrations.map((s) => s.trim()).filter((s) => INTEGRATION_NAME.test(s));
       const proxyCfg =
         opts.ironProxy === undefined ? undefined : typeof opts.ironProxy === "function" ? opts.ironProxy() : readLive(opts.ironProxy);
       const proxyEnv = buildIronProxyEnv(proxyCfg);
@@ -226,18 +288,31 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const runSignal = combineSignals(req.timeoutMs, req.signal);
       let created = false;
       try {
-        const createCmd = `new --sandbox --name ${vmName} --image ${shellQuote(opts.image)} --egress=${egress}`;
+        const exeEgress = egress === "all" ? "all" : "integrations";
+        const flags = [
+          "new",
+          ...(standalone ? ["--sandbox"] : []),
+          "--no-email",
+          "--name",
+          vmName,
+          "--image",
+          shellQuote(opts.image),
+          `--egress=${exeEgress}`,
+          ...integrations.map((item) => `--integration=${item}`),
+        ];
+        const createCmd = flags.join(" ");
         const createRes = await postExec(createCmd, token, runSignal.signal);
         if (createRes.status >= 400 || createRes.exitCode !== 0) {
-          throw new Error(`exe.dev create failed (${createRes.status}/${createRes.exitCode}): ${createRes.text.trim()}`);
+          const detail = (createRes.stderr || createRes.stdout).trim();
+          throw new Error(`exe.dev create failed (${createRes.status}/${createRes.exitCode}): ${detail}`);
         }
         created = true;
         const inner = buildRemoteCommand(req, mergedEnv);
         const execCmd = `ssh ${vmName} -- sh -lc ${shellQuote(inner)}`;
         const execRes = await postExec(execCmd, token, runSignal.signal);
         return {
-          stdout: clampOutput(execRes.text, maxBytes),
-          stderr: "",
+          stdout: clampOutput(execRes.stdout, maxBytes),
+          stderr: clampOutput(execRes.stderr, maxBytes),
           exitCode: execRes.exitCode,
           sandboxId: vmName,
         };
