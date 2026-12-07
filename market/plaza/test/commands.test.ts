@@ -158,4 +158,28 @@ describe("plaza commands", () => {
     expect(pinned.ok).toBe(true);
     second.device.dispose();
   });
+
+  test("present, pin, movePin, and setCover return not_found with zero writes for missing events", async () => {
+    const { device, model } = setup();
+    await device.settle();
+    expect(device.records("plaza/show")).toHaveLength(0);
+
+    const outcomes = await Promise.all([
+      model.commands.present.run({ id: "missing-event", on: true }),
+      model.commands.pin.run({ id: "missing-event", on: true }),
+      model.commands.movePin.run({ id: "missing-event", direction: "up" }),
+      model.commands.setCover.run({ id: "missing-event", cover: "bafkreimissing" }),
+    ]);
+
+    for (const out of outcomes) {
+      expect(out.ok).toBe(false);
+      if (!out.ok) {
+        expect(out.error.code).toBe("not_found");
+        expect(out.error.retryable).toBe(false);
+        expect(out.error.nextStep).toBeTruthy();
+      }
+    }
+    expect(device.records("plaza/show")).toHaveLength(0);
+    device.dispose();
+  });
 });

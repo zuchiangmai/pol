@@ -336,6 +336,19 @@ function cityClosedError(): ActionOutcome<never> {
   };
 }
 
+function eventNotFound(): ActionOutcome<never> {
+  return {
+    ok: false,
+    error: {
+      code: "not_found",
+      field: "id",
+      retryable: false,
+      messageKey: "Event not found in plaza.",
+      nextStep: "Run plaza.list to inspect event short codes and IDs.",
+    },
+  };
+}
+
 function allEventIds(snap: Plaza): string[] {
   const ids = new Set<string>();
   for (const e of snap.events) ids.add(e.id);
@@ -344,9 +357,9 @@ function allEventIds(snap: Plaza): string[] {
   return [...ids];
 }
 
-function resolveEventId(target: string, snap: Plaza, codes: ReadonlyMap<string, string>): string {
+function resolveEventId(target: string, snap: Plaza, codes: ReadonlyMap<string, string>): string | undefined {
   const trimmed = target.trim();
-  if (trimmed === "") return "";
+  if (trimmed === "") return undefined;
   const combined: readonly PlazaEvent[] = [...snap.events, ...snap.coming.filter((c) => !snap.events.some((e) => e.id === c.id))];
   const hit = resolveRecordSlug(
     trimmed,
@@ -358,7 +371,7 @@ function resolveEventId(target: string, snap: Plaza, codes: ReadonlyMap<string, 
   if (hit) return hit.id;
   const hiddenHit = (snap.hidden ?? []).find((h) => h.id === trimmed || codes.get(h.id) === trimmed);
   if (hiddenHit) return hiddenHit.id;
-  return trimmed;
+  return undefined;
 }
 
 function serializeEvent(e: ShowcaseEvent, codes: ReadonlyMap<string, string>, now: number, hitReason?: string): PlazaEventSummary {
@@ -497,19 +510,9 @@ export function plazaCommands(ops: PlazaCommandOps) {
           const now = ops.now();
           const codes = recordCodeMap(allEventIds(snap));
           const resolvedId = resolveEventId(id, snap, codes);
+          if (!resolvedId) return eventNotFound();
           const exposure = exposureOf(snap, resolvedId);
-          if (exposure.key === "none") {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "Event not found in plaza.",
-                nextStep: "Run plaza.list to inspect event short codes and IDs.",
-              },
-            };
-          }
+          if (exposure.key === "none") return eventNotFound();
           const ev = snap.events.find((e) => e.id === resolvedId);
           const code = codes.get(resolvedId) ?? shortCodeOfId(resolvedId, codes);
           return {
@@ -584,6 +587,7 @@ export function plazaCommands(ops: PlazaCommandOps) {
       }),
       errs: {
         forbidden: "Only coordinators and curators can curate the plaza.",
+        not_found: "No plaza event matches the given code or ID.",
       },
       async run(args): Promise<ActionOutcome<PlazaPresentOutput>> {
         if (ops.isClosed()) return cityClosedError();
@@ -592,6 +596,7 @@ export function plazaCommands(ops: PlazaCommandOps) {
           const snap = await ops.readPlaza();
           const codes = recordCodeMap(allEventIds(snap));
           const resolvedId = resolveEventId(args.id, snap, codes);
+          if (!resolvedId || exposureOf(snap, resolvedId).key === "none") return eventNotFound();
           const hideSeries = args.hideSeries === true;
           await ops.setVisibility(resolvedId, args.on, hideSeries);
           const code = codes.get(resolvedId) ?? shortCodeOfId(resolvedId, codes);
@@ -615,6 +620,7 @@ export function plazaCommands(ops: PlazaCommandOps) {
       }),
       errs: {
         forbidden: "Only coordinators and curators can curate the plaza.",
+        not_found: "No plaza event matches the given code or ID.",
       },
       async run(args): Promise<ActionOutcome<PlazaPinOutput>> {
         if (ops.isClosed()) return cityClosedError();
@@ -623,6 +629,7 @@ export function plazaCommands(ops: PlazaCommandOps) {
           const snap = await ops.readPlaza();
           const codes = recordCodeMap(allEventIds(snap));
           const resolvedId = resolveEventId(args.id, snap, codes);
+          if (!resolvedId || exposureOf(snap, resolvedId).key === "none") return eventNotFound();
           await ops.setPin(resolvedId, args.on);
           const code = codes.get(resolvedId) ?? shortCodeOfId(resolvedId, codes);
           return { ok: true, data: { id: resolvedId, code, pinned: args.on } };
@@ -654,6 +661,7 @@ export function plazaCommands(ops: PlazaCommandOps) {
           const snap = await ops.readPlaza();
           const codes = recordCodeMap(allEventIds(snap));
           const resolvedId = resolveEventId(args.id, snap, codes);
+          if (!resolvedId || exposureOf(snap, resolvedId).key === "none") return eventNotFound();
           const dir: -1 | 1 = args.direction === "up" ? -1 : 1;
           const { moved } = await ops.reorderPin(resolvedId, dir);
           if (!moved) {
@@ -689,6 +697,7 @@ export function plazaCommands(ops: PlazaCommandOps) {
       }),
       errs: {
         forbidden: "Only coordinators and curators can curate the plaza.",
+        not_found: "No plaza event matches the given code or ID.",
       },
       async run(args): Promise<ActionOutcome<PlazaCoverOutput>> {
         if (ops.isClosed()) return cityClosedError();
@@ -697,6 +706,7 @@ export function plazaCommands(ops: PlazaCommandOps) {
           const snap = await ops.readPlaza();
           const codes = recordCodeMap(allEventIds(snap));
           const resolvedId = resolveEventId(args.id, snap, codes);
+          if (!resolvedId || exposureOf(snap, resolvedId).key === "none") return eventNotFound();
           await ops.setCover(resolvedId, args.cover);
           const code = codes.get(resolvedId) ?? shortCodeOfId(resolvedId, codes);
           return { ok: true, data: { id: resolvedId, code, cover: args.cover } };

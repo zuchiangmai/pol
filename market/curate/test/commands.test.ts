@@ -127,4 +127,83 @@ describe("curate commands", () => {
     expect((await c.model.commands.applications.run({})).ok).toBe(true);
     c.device.dispose();
   });
+
+  test("enforces forbidden for non-curators across all write commands and not_found on missing targets with zero writes", async () => {
+    const { device, model } = setup();
+    device.seed(CUR, {
+      type: "form/def",
+      key: `host-apply:${CITY}`,
+      to: CITY,
+      at: NOW - 80_000,
+      body: {
+        scope: "host-apply",
+        target: CITY,
+        title: "Host application",
+        open: true,
+        fields: [{ id: "bio", kind: "text", label: "About you", required: true }],
+      },
+    });
+    device.seed(VIS, {
+      type: "form/entry",
+      key: "app-1",
+      to: CITY,
+      at: NOW - 40_000,
+      body: {
+        form: `host-apply:${CITY}`,
+        target: CITY,
+        answers: { bio: "Hosting workshops" },
+        at: NOW - 40_000,
+      },
+    });
+    await device.settle();
+    const initialCount = device.records().length;
+
+    const missingOutcomes = await Promise.all([
+      model.commands.approve.run({ ids: ["missing-ev"] }),
+      model.commands.reject.run({ ids: ["missing-ev"], reason: "Missing" }),
+      model.commands.bin.run({ id: "missing-ev", on: true }),
+      model.commands.setHosts.run({ id: "missing-ev", hosts: [VIS] }),
+      model.commands.reviewApplication.run({ id: "missing-app", status: "ok" }),
+    ]);
+
+    for (const out of missingOutcomes) {
+      expect(out.ok).toBe(false);
+      if (!out.ok) {
+        expect(out.error.code).toBe("not_found");
+        expect(out.error.nextStep).toBeTruthy();
+      }
+    }
+    expect(device.records().length).toBe(initialCount);
+
+    device.as(BOB, [], true);
+    await device.settle();
+
+    const forbiddenOutcomes = await Promise.all([
+      model.commands.review.run({ id: `${VIS}~talk`, decision: "approve" }),
+      model.commands.approve.run({ ids: [`${VIS}~talk`] }),
+      model.commands.reject.run({ ids: [`${VIS}~talk`], reason: "No" }),
+      model.commands.bin.run({ id: `${VIS}~talk`, on: true }),
+      model.commands.setHosts.run({ id: `${VIS}~talk`, hosts: [VIS] }),
+      model.commands.addPlace.run({ name: "Annex" }),
+      model.commands.removePlace.run({ name: "Annex" }),
+      model.commands.setAllowVisitors.run({ on: true }),
+      model.commands.reviewApplication.run({ id: `${VIS}~app-1`, status: "ok" }),
+      model.commands.setFormOpen.run({ scope: "host-apply", target: CITY, open: false }),
+    ]);
+
+    for (const out of forbiddenOutcomes) {
+      expect(out.ok).toBe(false);
+      if (!out.ok) {
+        expect(out.error.code).toBe("forbidden");
+        expect(out.error.nextStep).toBeTruthy();
+      }
+    }
+    expect(device.records().length).toBe(initialCount);
+
+    device.as(CUR, ["curator"], true);
+    await device.settle();
+    const reviewedApp = await model.commands.reviewApplication.run({ id: `${VIS}~app-1`, status: "ok", note: "Welcome" });
+    expect(reviewedApp.ok).toBe(true);
+    device.dispose();
+  });
 });

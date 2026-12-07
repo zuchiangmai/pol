@@ -744,6 +744,8 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
       await readyAll();
       return board.getSnapshot();
     },
+    isClosed: () => ctx.city.source.getSnapshot().closed !== undefined,
+    hasFiles: () => ctx.files !== undefined,
     saveSpace,
     removeSpace,
     book,

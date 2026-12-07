@@ -156,4 +156,154 @@ describe("spaces commands", () => {
     expect((await c.model.commands.removeSpace.run({ id: "sp-cold" })).ok).toBe(true);
     c.device.dispose();
   });
+
+  test("refusals map to exact forbidden, not_found, invalid, and conflict error codes with zero writes", async () => {
+    const CHARLIE = "did:zu:charlie";
+    const { device, model } = setup();
+    device.seed(ADA, {
+      type: "space/item",
+      key: "sp-studio",
+      to: CITY,
+      at: NOW - 60_000,
+      body: { name: "Sound Studio", kind: "room", rule: "direct" },
+    });
+    device.seed(BOB, {
+      type: "space/hold",
+      key: "h-bob",
+      to: CITY,
+      at: NOW - 30_000,
+      body: { space: "sp-studio", start: NOW + 2 * HOUR, end: NOW + 3 * HOUR, title: "Bob Session" },
+    });
+    device.seed(ADA, {
+      type: "id/badge",
+      key: "steward",
+      to: CITY,
+      at: NOW - 20_000,
+      body: { title: "Steward" },
+    });
+    await device.settle();
+    const initialCount = device.records().length;
+
+    const missingSpaceBook = await model.commands.book.run({
+      space: "missing-space",
+      start: NOW + 5 * HOUR,
+      end: NOW + 6 * HOUR,
+      title: "Valid Title",
+    });
+    expect(missingSpaceBook.ok).toBe(false);
+    if (!missingSpaceBook.ok) {
+      expect(missingSpaceBook.error.code).toBe("not_found");
+      expect(missingSpaceBook.error.nextStep).toBeTruthy();
+    }
+
+    const badRangeBook = await model.commands.book.run({
+      space: "sp-studio",
+      start: NOW + 6 * HOUR,
+      end: NOW + 6 * HOUR,
+      title: "Zero Length",
+    });
+    expect(badRangeBook.ok).toBe(false);
+    if (!badRangeBook.ok) {
+      expect(badRangeBook.error.code).toBe("invalid");
+      expect(badRangeBook.error.field).toBe("end");
+      expect(badRangeBook.error.nextStep).toBeTruthy();
+    }
+
+    const blankTitleBook = await model.commands.book.run({
+      space: "sp-studio",
+      start: NOW + 5 * HOUR,
+      end: NOW + 6 * HOUR,
+      title: "   ",
+    });
+    expect(blankTitleBook.ok).toBe(false);
+    if (!blankTitleBook.ok) {
+      expect(blankTitleBook.error.code).toBe("invalid");
+      expect(blankTitleBook.error.field).toBe("title");
+      expect(blankTitleBook.error.nextStep).toBeTruthy();
+    }
+
+    const conflictBook = await model.commands.book.run({
+      space: "sp-studio",
+      start: NOW + 2 * HOUR,
+      end: NOW + 3 * HOUR,
+      title: "Overlap",
+    });
+    expect(conflictBook.ok).toBe(false);
+    if (!conflictBook.ok) {
+      expect(conflictBook.error.code).toBe("conflict");
+      expect(conflictBook.error.nextStep).toBeTruthy();
+    }
+
+    const missingRemove = await model.commands.removeSpace.run({ id: "missing-space" });
+    expect(missingRemove.ok).toBe(false);
+    if (!missingRemove.ok) {
+      expect(missingRemove.error.code).toBe("not_found");
+      expect(missingRemove.error.nextStep).toBeTruthy();
+    }
+
+    const blankSpaceName = await model.commands.saveSpace.run({ name: "  ", kind: "room", rule: "direct" });
+    expect(blankSpaceName.ok).toBe(false);
+    if (!blankSpaceName.ok) {
+      expect(blankSpaceName.error.code).toBe("invalid");
+      expect(blankSpaceName.error.field).toBe("name");
+    }
+
+    const missingCancel = await model.commands.cancel.run({ id: "missing-hold" });
+    expect(missingCancel.ok).toBe(false);
+    if (!missingCancel.ok) {
+      expect(missingCancel.error.code).toBe("not_found");
+      expect(missingCancel.error.nextStep).toBeTruthy();
+    }
+
+    const missingCheckIn = await model.commands.checkIn.run({ id: "missing-hold" });
+    expect(missingCheckIn.ok).toBe(false);
+    if (!missingCheckIn.ok) expect(missingCheckIn.error.code).toBe("not_found");
+
+    const badQrCheckIn = await model.commands.checkIn.run({ id: `${BOB}~h-bob`, qrToken: "not-a-valid-token" });
+    expect(badQrCheckIn.ok).toBe(false);
+    if (!badQrCheckIn.ok) {
+      expect(badQrCheckIn.error.code).toBe("invalid");
+      expect(badQrCheckIn.error.field).toBe("qrToken");
+    }
+
+    const missingQrSpace = await model.commands.venueQr.run({ space: "missing-space" });
+    expect(missingQrSpace.ok).toBe(false);
+    if (!missingQrSpace.ok) expect(missingQrSpace.error.code).toBe("not_found");
+
+    const blankBadge = await model.commands.saveBadge.run({ title: "  " });
+    expect(blankBadge.ok).toBe(false);
+    if (!blankBadge.ok) expect(blankBadge.error.code).toBe("invalid");
+
+    const missingBadgeGrant = await model.commands.grantBadge.run({ badge: "missing-badge", subject: BOB });
+    expect(missingBadgeGrant.ok).toBe(false);
+    if (!missingBadgeGrant.ok) expect(missingBadgeGrant.error.code).toBe("not_found");
+
+    const missingBadgeRevoke = await model.commands.revokeBadge.run({ badge: "missing-badge", subject: BOB });
+    expect(missingBadgeRevoke.ok).toBe(false);
+    if (!missingBadgeRevoke.ok) expect(missingBadgeRevoke.error.code).toBe("not_found");
+
+    device.as(CHARLIE, [], true);
+    await device.settle();
+
+    const forbiddenOutcomes = await Promise.all([
+      model.commands.saveSpace.run({ name: "Unauthorized Room", kind: "room", rule: "direct" }),
+      model.commands.removeSpace.run({ id: "sp-studio" }),
+      model.commands.cancel.run({ id: `${BOB}~h-bob` }),
+      model.commands.venueQr.run({ space: "sp-studio" }),
+      model.commands.saveBadge.run({ title: "Unauthorized Role" }),
+      model.commands.grantBadge.run({ badge: "steward", subject: BOB }),
+      model.commands.revokeBadge.run({ badge: "steward", subject: BOB }),
+    ]);
+
+    for (const out of forbiddenOutcomes) {
+      expect(out.ok).toBe(false);
+      if (!out.ok) {
+        expect(out.error.code).toBe("forbidden");
+        expect(out.error.nextStep).toBeTruthy();
+      }
+    }
+
+    expect(device.records().length).toBe(initialCount);
+    device.dispose();
+  });
 });

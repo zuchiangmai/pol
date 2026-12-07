@@ -129,6 +129,7 @@ interface CurateSetFormOpenOutput {
 interface CurateCommandOps {
   readSnap(): Promise<CurateSnap>;
   readForms(): Promise<CurateFormsSnap>;
+  isClosed?(): boolean;
   pass(list: readonly CurateEvent[], note?: string): Promise<void>;
   decline(list: readonly CurateEvent[], why: string, note?: string): Promise<void>;
   bin(e: CurateEvent, on: boolean): Promise<void>;
@@ -266,6 +267,43 @@ interface CurateCommandRet {
   readonly setAllowVisitors: CurateAllowVisitorsOutput;
   readonly reviewApplication: CurateReviewApplicationOutput;
   readonly setFormOpen: CurateSetFormOpenOutput;
+}
+
+function refusedOutcome(code: ActionErrorCode, messageKey: string, nextStep: string, field?: string): ActionOutcome<never> {
+  return {
+    ok: false,
+    error: {
+      code,
+      retryable: false,
+      messageKey,
+      nextStep,
+      ...(field !== undefined ? { field } : {}),
+    },
+  };
+}
+
+function forbiddenOffice(): ActionOutcome<never> {
+  return refusedOutcome(
+    "forbidden",
+    "Only coordinators and curators can open this.",
+    "Sign in with a coordinator or curator identity before running curation writes.",
+  );
+}
+
+function cityClosedError(): ActionOutcome<never> {
+  return refusedOutcome(
+    "forbidden",
+    "This city has closed. You can no longer review events.",
+    "Switch to an active city before running curation writes.",
+  );
+}
+
+function archivedEventError(nextStep: string): ActionOutcome<never> {
+  return refusedOutcome(
+    "forbidden",
+    "This event is from the old version. Its host hasn’t upgraded yet, so the old version’s review stands.",
+    nextStep,
+  );
 }
 
 function fail(
@@ -618,37 +656,32 @@ export function curateCommands(ops: CurateCommandOps) {
         codes: s.array(s.string()),
         decision: s.oneOf("approve", "decline"),
       }),
+      errs: {
+        forbidden: "Only coordinators and curators can open this.",
+        not_found: "This event can’t be found.",
+        invalid: "Choose at least one event.",
+      },
       async run(args): Promise<ActionOutcome<CurateReviewOutput>> {
         if (args.ids.length === 0) {
-          return {
-            ok: false,
-            error: {
-              code: "invalid",
-              field: "ids",
-              retryable: false,
-              messageKey: "Choose at least one event.",
-              nextStep: "Pass one or more event codes or IDs from curate.inbox.",
-            },
-          };
+          return refusedOutcome("invalid", "Choose at least one event.", "Pass one or more event codes or IDs from curate.inbox.", "ids");
         }
         try {
           const snap = await ops.readSnap();
+          if (snap.city === null || snap.office === "") return forbiddenOffice();
+          if (ops.isClosed?.()) return cityClosedError();
           const codes = recordCodeMap(snap.world.keys());
           const targets: CurateEvent[] = [];
           for (const rawId of args.ids) {
             const ev = resolveEvent(rawId, snap.world, codes);
-            if (!ev) {
-              return {
-                ok: false,
-                error: {
-                  code: "not_found",
-                  field: "ids",
-                  retryable: false,
-                  messageKey: "This event can’t be found.",
-                  nextStep: "Run curate.inbox to inspect pending event codes and IDs.",
-                },
-              };
+            if (!ev || ev.trash !== null) {
+              return refusedOutcome(
+                "not_found",
+                "This event can’t be found.",
+                "Run curate.inbox to inspect pending event codes and IDs.",
+                "ids",
+              );
             }
+            if (ev.archived === true) return archivedEventError("Only non-archived events can be approved.");
             targets.push(ev);
           }
           await (args.note !== undefined ? ops.pass(targets, args.note) : ops.pass(targets));
@@ -679,37 +712,32 @@ export function curateCommands(ops: CurateCommandOps) {
         decision: s.oneOf("approve", "decline"),
         reason: s.optional(s.string()),
       }),
+      errs: {
+        forbidden: "Only coordinators and curators can open this.",
+        not_found: "This event can’t be found.",
+        invalid: "Choose at least one event.",
+      },
       async run(args): Promise<ActionOutcome<CurateReviewOutput>> {
         if (args.ids.length === 0) {
-          return {
-            ok: false,
-            error: {
-              code: "invalid",
-              field: "ids",
-              retryable: false,
-              messageKey: "Choose at least one event.",
-              nextStep: "Pass one or more event codes or IDs from curate.inbox.",
-            },
-          };
+          return refusedOutcome("invalid", "Choose at least one event.", "Pass one or more event codes or IDs from curate.inbox.", "ids");
         }
         try {
           const snap = await ops.readSnap();
+          if (snap.city === null || snap.office === "") return forbiddenOffice();
+          if (ops.isClosed?.()) return cityClosedError();
           const codes = recordCodeMap(snap.world.keys());
           const targets: CurateEvent[] = [];
           for (const rawId of args.ids) {
             const ev = resolveEvent(rawId, snap.world, codes);
-            if (!ev) {
-              return {
-                ok: false,
-                error: {
-                  code: "not_found",
-                  field: "ids",
-                  retryable: false,
-                  messageKey: "This event can’t be found.",
-                  nextStep: "Run curate.inbox to inspect pending event codes and IDs.",
-                },
-              };
+            if (!ev || ev.trash !== null) {
+              return refusedOutcome(
+                "not_found",
+                "This event can’t be found.",
+                "Run curate.inbox to inspect pending event codes and IDs.",
+                "ids",
+              );
             }
+            if (ev.archived === true) return archivedEventError("Only non-archived events can be declined.");
             targets.push(ev);
           }
           await (args.note !== undefined ? ops.decline(targets, args.reason, args.note) : ops.decline(targets, args.reason));
@@ -739,22 +767,18 @@ export function curateCommands(ops: CurateCommandOps) {
         code: s.string(),
         trashed: s.boolean(),
       }),
+      errs: {
+        forbidden: "Only coordinators and curators can open this.",
+        not_found: "This event can’t be found.",
+      },
       async run(args): Promise<ActionOutcome<CurateBinOutput>> {
         try {
           const snap = await ops.readSnap();
+          if (snap.city === null || snap.office === "") return forbiddenOffice();
           const codes = recordCodeMap(snap.world.keys());
           const ev = resolveEvent(args.id, snap.world, codes);
           if (!ev) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "This event can’t be found.",
-                nextStep: "Run curate.list to inspect event codes and IDs.",
-              },
-            };
+            return refusedOutcome("not_found", "This event can’t be found.", "Run curate.list to inspect event codes and IDs.", "id");
           }
           await ops.bin(ev, args.on);
           return {
@@ -782,38 +806,27 @@ export function curateCommands(ops: CurateCommandOps) {
         code: s.string(),
         hosts: s.array(s.string()),
       }),
+      errs: {
+        forbidden: "Only coordinators and curators can open this.",
+        not_found: "This event can’t be found.",
+        invalid: "Provide at least one host.",
+      },
       async run(args): Promise<ActionOutcome<CurateSetHostsOutput>> {
         try {
           const snap = await ops.readSnap();
+          if (snap.city === null || snap.office === "") return forbiddenOffice();
           const codes = recordCodeMap(snap.world.keys());
           const ev = resolveEvent(args.id, snap.world, codes);
           if (!ev) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "This event can’t be found.",
-                nextStep: "Run curate.list to inspect event codes and IDs.",
-              },
-            };
+            return refusedOutcome("not_found", "This event can’t be found.", "Run curate.list to inspect event codes and IDs.", "id");
           }
+          if (ev.archived === true) return archivedEventError("Only non-archived events can update hosts.");
           const members = [...(snap.city?.members ?? [])];
           const resolvedHosts = [...new Set(args.hosts.map((raw) => resolvePersonSlug(raw.trim(), members) ?? raw.trim()))].filter(
             (who) => who !== "",
           );
           if (resolvedHosts.length === 0) {
-            return {
-              ok: false,
-              error: {
-                code: "invalid",
-                field: "hosts",
-                retryable: false,
-                messageKey: "Provide at least one host.",
-                nextStep: "Pass one or more host DIDs in --hosts.",
-              },
-            };
+            return refusedOutcome("invalid", "Provide at least one host.", "Pass one or more host DIDs in --hosts.", "hosts");
           }
           await ops.setHosts(ev, resolvedHosts);
           return {
@@ -839,11 +852,22 @@ export function curateCommands(ops: CurateCommandOps) {
         name: s.string(),
         places: s.array(s.string()),
       }),
+      errs: {
+        forbidden: "Only coordinators and curators can open this.",
+        invalid: "Enter a venue name.",
+        conflict: "Usual places limit reached.",
+      },
       async run({ name }): Promise<ActionOutcome<CuratePlaceOutput>> {
         try {
-          await ops.addPlace(name);
+          const before = await ops.readSnap();
+          if (before.city === null || before.office === "") return forbiddenOffice();
+          const clean = name.trim().slice(0, PLACE_MAX);
+          if (clean === "") {
+            return refusedOutcome("invalid", "Enter a venue name.", "Pass a non-empty venue name in --name.", "name");
+          }
+          await ops.addPlace(clean);
           const snap = await ops.readSnap();
-          return { ok: true, data: { name: name.trim().slice(0, PLACE_MAX), places: snap.city?.places ?? [] } };
+          return { ok: true, data: { name: clean, places: snap.city?.places ?? [] } };
         } catch (err) {
           return fail(err, "Verify curator permissions and place limit via curate.list, then retry curate.addPlace.");
         }
@@ -859,8 +883,13 @@ export function curateCommands(ops: CurateCommandOps) {
         name: s.string(),
         places: s.array(s.string()),
       }),
+      errs: {
+        forbidden: "Only coordinators and curators can open this.",
+      },
       async run({ name }): Promise<ActionOutcome<CuratePlaceOutput>> {
         try {
+          const before = await ops.readSnap();
+          if (before.city === null || before.office === "") return forbiddenOffice();
           await ops.removePlace(name);
           const snap = await ops.readSnap();
           return { ok: true, data: { name, places: snap.city?.places ?? [] } };
@@ -878,8 +907,13 @@ export function curateCommands(ops: CurateCommandOps) {
       ret: s.object({
         allowVisitors: s.boolean(),
       }),
+      errs: {
+        forbidden: "Only coordinators and curators can open this.",
+      },
       async run({ on }): Promise<ActionOutcome<CurateAllowVisitorsOutput>> {
         try {
+          const snap = await ops.readSnap();
+          if (snap.city === null || snap.office === "") return forbiddenOffice();
           await ops.setAllowVisitors(on);
           return { ok: true, data: { allowVisitors: on } };
         } catch (err) {
@@ -900,32 +934,41 @@ export function curateCommands(ops: CurateCommandOps) {
         code: s.string(),
         status: s.oneOf(...FORM_REVIEW_STATUSES),
       }),
+      errs: {
+        forbidden: "Only coordinators and curators can open this.",
+        not_found: "Application not found.",
+        unavailable: "Application review is unavailable.",
+      },
       async run(args): Promise<ActionOutcome<CurateReviewApplicationOutput>> {
         if (!ops.reviewApplication) {
-          return {
-            ok: false,
-            error: {
-              code: "unavailable",
-              retryable: false,
-              messageKey: "Application review is unavailable.",
-              nextStep: "Upgrade the curate plugin before reviewing host applications.",
-            },
-          };
+          return refusedOutcome(
+            "unavailable",
+            "Application review is unavailable.",
+            "Upgrade the curate plugin before reviewing host applications.",
+          );
         }
         try {
-          const forms = await ops.readForms();
+          const [snap, forms] = await Promise.all([ops.readSnap(), ops.readForms()]);
+          if (snap.city === null || snap.office === "") return forbiddenOffice();
           const all = forms.vetting ?? forms.applications;
           const codes = recordCodeMap(all.map((a) => a.id));
-          const hit = resolveRecordSlug(args.id, all, (a) => a.id, undefined, codes);
-          const entryId = hit?.id ?? args.id;
+          const hit = resolveRecordSlug(args.id.trim(), all, (a) => a.id, undefined, codes);
+          if (!hit) {
+            return refusedOutcome(
+              "not_found",
+              "Application not found.",
+              "Run curate.applications to inspect application short codes and IDs.",
+              "id",
+            );
+          }
           await (args.note !== undefined
-            ? ops.reviewApplication(entryId, args.status, args.note)
-            : ops.reviewApplication(entryId, args.status));
+            ? ops.reviewApplication(hit.id, args.status, args.note)
+            : ops.reviewApplication(hit.id, args.status));
           return {
             ok: true,
             data: {
-              id: entryId,
-              code: codes.get(entryId) ?? shortCodeOfId(entryId, codes),
+              id: hit.id,
+              code: codes.get(hit.id) ?? shortCodeOfId(hit.id, codes),
               status: args.status,
             },
           };
@@ -949,34 +992,32 @@ export function curateCommands(ops: CurateCommandOps) {
         target: s.string(),
         open: s.boolean(),
       }),
+      errs: {
+        forbidden: "Only coordinators and curators can open this.",
+        not_found: "Form definition not found.",
+        unavailable: "Updating form status is unavailable.",
+      },
       async run(args): Promise<ActionOutcome<CurateSetFormOpenOutput>> {
         if (!ops.setFormOpen) {
-          return {
-            ok: false,
-            error: {
-              code: "unavailable",
-              retryable: false,
-              messageKey: "Updating form status is unavailable.",
-              nextStep: "Upgrade the curate plugin before updating form status.",
-            },
-          };
+          return refusedOutcome(
+            "unavailable",
+            "Updating form status is unavailable.",
+            "Upgrade the curate plugin before updating form status.",
+          );
         }
         try {
-          const forms = await ops.readForms();
+          const [snap, forms] = await Promise.all([ops.readSnap(), ops.readForms()]);
+          if (snap.city === null || snap.office === "") return forbiddenOffice();
           const existing = forms.defs.get(formDefKey(args.scope, args.target));
           const title = args.title ?? existing?.title;
           const fields = args.fields ?? existing?.fields;
           if (!title || !fields) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "target",
-                retryable: false,
-                messageKey: "Form definition not found.",
-                nextStep: "Pass --title and --fields when opening a new form definition.",
-              },
-            };
+            return refusedOutcome(
+              "not_found",
+              "Form definition not found.",
+              "Pass --title and --fields when opening a new form definition.",
+              "target",
+            );
           }
           await ops.setFormOpen({ scope: args.scope, target: args.target, title, fields }, args.open);
           return { ok: true, data: { scope: args.scope, target: args.target, open: args.open } };

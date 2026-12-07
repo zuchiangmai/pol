@@ -547,6 +547,7 @@ export function deskOf(ctx: Ctx): CurateModel {
       await readyAll();
       return formsSnap.getSnapshot();
     },
+    isClosed: () => ctx.city.source.getSnapshot().closed !== undefined,
     pass: async (list, note) => {
       await pass(list, note);
     },

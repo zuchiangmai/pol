@@ -5,9 +5,11 @@ import {
   type CityHold,
   type CitySpace,
   type CohortAtomId,
+  canIssueBadge,
   defineCommands,
   firstFreeSlotStart,
   maxFreeHoursFrom,
+  parseVenueQrToken,
   recordCodeMap,
   resolvePersonSlug,
   resolveRecordSlug,
@@ -214,6 +216,8 @@ interface SaveSpaceCommandInput {
 
 interface SpacesCommandOps {
   readBoard(): Promise<SpacesBoard>;
+  isClosed?(): boolean;
+  hasFiles?(): boolean;
   saveSpace(input: SaveSpaceCommandInput): Promise<string>;
   removeSpace(id: string): Promise<void>;
   book(input: {
@@ -434,6 +438,31 @@ interface SpacesCommandRet {
   readonly saveBadge: SpacesSaveBadgeOutput;
   readonly grantBadge: SpacesBadgeGrantOutput;
   readonly revokeBadge: SpacesBadgeGrantOutput;
+}
+
+function refusedOutcome(code: ActionErrorCode, messageKey: string, nextStep: string, field?: string): ActionOutcome<never> {
+  return {
+    ok: false,
+    error: {
+      code,
+      retryable: false,
+      messageKey,
+      nextStep,
+      ...(field !== undefined ? { field } : {}),
+    },
+  };
+}
+
+function cityClosedError(): ActionOutcome<never> {
+  return refusedOutcome(
+    "forbidden",
+    "This city has closed. You can no longer change bookings.",
+    "Switch to an active city before modifying spaces or bookings.",
+  );
+}
+
+function canManageSpaceOnBoard(snap: SpacesBoard, spaceId: string): boolean {
+  return snap.accessBySpace?.get(spaceId)?.canManage === true || snap.canManageCity === true;
 }
 
 function fail(
@@ -735,17 +764,13 @@ export function spacesCommands(ops: SpacesCommandOps) {
         invalid: "End time must be after start time.",
       },
       async run(args): Promise<ActionOutcome<SpacesAvailabilityOutput>> {
-        if (!(args.end > args.start)) {
-          return {
-            ok: false,
-            error: {
-              code: "invalid",
-              field: "end",
-              retryable: false,
-              messageKey: "Choose an end time after the start time.",
-              nextStep: "Pass --end strictly greater than --start (epoch milliseconds).",
-            },
-          };
+        if (!Number.isFinite(args.start) || !Number.isFinite(args.end) || !(args.end > args.start)) {
+          return refusedOutcome(
+            "invalid",
+            "Choose an end time after the start time.",
+            "Pass --end strictly greater than --start (epoch milliseconds).",
+            "end",
+          );
         }
         try {
           const snap = await ops.readBoard();
@@ -807,15 +832,39 @@ export function spacesCommands(ops: SpacesCommandOps) {
         title: s.string(),
       }),
       errs: {
+        not_found: "Space not found.",
+        forbidden: "This city has closed.",
         invalid: "Missing space, title, or invalid time range.",
         conflict: "This time slot is already booked.",
       },
       async run(args): Promise<ActionOutcome<SpacesBookOutput>> {
+        if (ops.isClosed?.()) return cityClosedError();
+        if (!Number.isFinite(args.start) || !Number.isFinite(args.end) || !(args.end > args.start)) {
+          return refusedOutcome(
+            "invalid",
+            "Choose an end time after the start time.",
+            "Pass --end strictly greater than --start (epoch milliseconds).",
+            "end",
+          );
+        }
+        if (args.title.trim() === "") {
+          return refusedOutcome("invalid", "Enter a purpose.", "Pass a non-empty booking title in --title.", "title");
+        }
         try {
           const snap = await ops.readBoard();
           const spaceCodes = recordCodeMap(snap.spaces.map((sp) => sp.id));
           const sp = resolveSpace(args.space, snap, spaceCodes);
-          const resolvedSpace = sp?.id ?? args.space;
+          if (!sp) {
+            return refusedOutcome("not_found", "Space not found", "Run spaces.list to inspect available space codes and IDs.", "space");
+          }
+          if (spaceConflict(snap.holds, sp.id, args.start, args.end)) {
+            return refusedOutcome(
+              "conflict",
+              "This time slot is already booked.",
+              "Run spaces.availability to find an open time range and retry spaces.book.",
+            );
+          }
+          const resolvedSpace = sp.id;
           const key = await ops.book({
             space: resolvedSpace,
             start: args.start,
@@ -966,17 +1015,28 @@ export function spacesCommands(ops: SpacesCommandOps) {
         forbidden: "You can only cancel your own bookings.",
       },
       async run({ id }): Promise<ActionOutcome<SpacesCancelOutput>> {
+        if (ops.isClosed?.()) return cityClosedError();
         try {
           const snap = await ops.readBoard();
           const holdCodes = recordCodeMap(snap.holds.map((h) => h.id));
           const hold = resolveHold(id, snap, holdCodes);
-          const holdId = hold?.id ?? id;
-          await ops.cancelHold(holdId);
+          if (!hold) {
+            return refusedOutcome("not_found", "Booking not found", "Run spaces.list to inspect booking short codes and IDs.", "id");
+          }
+          const isOwner = snap.me !== "" && hold.by === snap.me && !hold.eventHold;
+          if (!isOwner && !canManageSpaceOnBoard(snap, hold.space)) {
+            return refusedOutcome(
+              "forbidden",
+              "You can only cancel your own bookings.",
+              "Sign in as the booking owner or a space manager before cancelling this booking.",
+            );
+          }
+          await ops.cancelHold(hold.id);
           return {
             ok: true,
             data: {
-              id: holdId,
-              code: holdCodes.get(holdId) ?? shortCodeOfId(holdId, holdCodes),
+              id: hold.id,
+              code: holdCodes.get(hold.id) ?? shortCodeOfId(hold.id, holdCodes),
               canceled: true,
             },
           };
@@ -997,22 +1057,49 @@ export function spacesCommands(ops: SpacesCommandOps) {
         code: s.string(),
         checkedIn: s.boolean(),
       }),
+      errs: {
+        not_found: "Booking or space not found.",
+        forbidden: "This city has closed.",
+        invalid: "Invalid check-in code. Scan the QR code at the room.",
+      },
       async run(args): Promise<ActionOutcome<SpacesCheckInOutput>> {
+        if (ops.isClosed?.()) return cityClosedError();
         try {
           const snap = await ops.readBoard();
           const holdCodes = recordCodeMap(snap.holds.map((h) => h.id));
           const hold = resolveHold(args.id, snap, holdCodes);
-          const holdId = hold?.id ?? args.id;
-          await ops.checkInHold(holdId, args.qrToken);
+          if (!hold) {
+            return refusedOutcome("not_found", "Booking not found", "Run spaces.list to inspect booking short codes and IDs.", "id");
+          }
+          const sp = snap.spaces.find((s) => s.id === hold.space);
+          if (!sp) {
+            return refusedOutcome("not_found", "Space not found", "Run spaces.list to inspect available spaces.", "id");
+          }
+          if (args.qrToken !== undefined && args.qrToken.trim() !== "" && parseVenueQrToken(args.qrToken, sp.id) === null) {
+            return refusedOutcome(
+              "invalid",
+              "Invalid check-in code. Scan the QR code at the room.",
+              "Scan or pass a valid venue QR token for this space and retry spaces.checkIn.",
+              "qrToken",
+            );
+          }
+          await ops.checkInHold(hold.id, args.qrToken);
           return {
             ok: true,
             data: {
-              id: holdId,
-              code: holdCodes.get(holdId) ?? shortCodeOfId(holdId, holdCodes),
+              id: hold.id,
+              code: holdCodes.get(hold.id) ?? shortCodeOfId(hold.id, holdCodes),
               checkedIn: true,
             },
           };
         } catch (err) {
+          const base = actionErrorOf(err);
+          if (base.messageKey.includes("Invalid check-in code")) {
+            return fail(err, "Scan or pass a valid venue QR token for this space and retry spaces.checkIn.", {
+              code: "invalid",
+              field: "qrToken",
+            });
+          }
           return fail(err, "Verify the booking ID and venue QR token, then retry spaces.checkIn.");
         }
       },
@@ -1046,11 +1133,28 @@ export function spacesCommands(ops: SpacesCommandOps) {
         code: s.string(),
         name: s.string(),
       }),
+      errs: {
+        forbidden: "Only coordinators or curators can manage spaces.",
+        invalid: "Enter a space name.",
+      },
       async run(args): Promise<ActionOutcome<SpacesSaveSpaceOutput>> {
+        if (ops.isClosed?.()) return cityClosedError();
         try {
           const snap = await ops.readBoard();
           const spaceCodes = recordCodeMap(snap.spaces.map((sp) => sp.id));
-          const resolvedId = args.id ? (resolveSpace(args.id, snap, spaceCodes)?.id ?? args.id) : undefined;
+          const existing = args.id !== undefined && args.id.trim() !== "" ? resolveSpace(args.id, snap, spaceCodes) : undefined;
+          const allowed = existing ? canManageSpaceOnBoard(snap, existing.id) : snap.canManageCity === true;
+          if (!allowed) {
+            return refusedOutcome(
+              "forbidden",
+              "Only coordinators or curators can manage spaces.",
+              "Sign in with a coordinator, curator, or space steward identity before managing spaces.",
+            );
+          }
+          if (args.name.trim() === "") {
+            return refusedOutcome("invalid", "Enter a space name.", "Pass a non-empty space name in --name.", "name");
+          }
+          const resolvedId = existing?.id ?? (args.id !== undefined && args.id.trim() !== "" ? args.id.trim() : undefined);
           const access: SimpleAccessSpec | undefined = args.access
             ? {
                 baseGroup: args.access.baseGroup,
@@ -1106,17 +1210,32 @@ export function spacesCommands(ops: SpacesCommandOps) {
         code: s.string(),
         removed: s.boolean(),
       }),
+      errs: {
+        forbidden: "Only coordinators or curators can manage spaces.",
+        not_found: "Space not found.",
+      },
       async run({ id }): Promise<ActionOutcome<SpacesRemoveSpaceOutput>> {
+        if (ops.isClosed?.()) return cityClosedError();
         try {
           const snap = await ops.readBoard();
+          if (snap.canManageCity !== true) {
+            return refusedOutcome(
+              "forbidden",
+              "Only coordinators or curators can manage spaces.",
+              "Sign in with a coordinator or curator identity before removing spaces.",
+            );
+          }
           const spaceCodes = recordCodeMap(snap.spaces.map((sp) => sp.id));
-          const resolvedId = resolveSpace(id, snap, spaceCodes)?.id ?? id;
-          await ops.removeSpace(resolvedId);
+          const existing = resolveSpace(id, snap, spaceCodes);
+          if (!existing) {
+            return refusedOutcome("not_found", "Space not found", "Run spaces.list to inspect space short codes and IDs.", "id");
+          }
+          await ops.removeSpace(existing.id);
           return {
             ok: true,
             data: {
-              id: resolvedId,
-              code: spaceCodes.get(resolvedId) ?? shortCodeOfId(resolvedId, spaceCodes),
+              id: existing.id,
+              code: spaceCodes.get(existing.id) ?? shortCodeOfId(existing.id, spaceCodes),
               removed: true,
             },
           };
@@ -1139,7 +1258,17 @@ export function spacesCommands(ops: SpacesCommandOps) {
         size: s.int(),
         caption: s.optional(s.string()),
       }),
+      errs: {
+        unavailable: "Photo storage isn’t available on this device.",
+      },
       async run(args): Promise<ActionOutcome<SpacesUploadPhotoOutput>> {
+        if (ops.hasFiles && !ops.hasFiles()) {
+          return refusedOutcome(
+            "unavailable",
+            "Photo storage isn’t available on this device.",
+            "Enable device file storage before running spaces.uploadPhoto.",
+          );
+        }
         try {
           const draft = await ops.uploadPhoto({
             bytes: args.bytes,
@@ -1171,17 +1300,46 @@ export function spacesCommands(ops: SpacesCommandOps) {
         spaceCode: s.string(),
         token: s.string(),
       }),
+      errs: {
+        forbidden: "Only coordinators, curators, or space stewards can retrieve venue QR tokens.",
+        not_found: "Space not found.",
+        conflict: "Turn on check-in for this space first.",
+      },
       async run({ space }): Promise<ActionOutcome<SpacesVenueQrOutput>> {
         try {
           const snap = await ops.readBoard();
           const spaceCodes = recordCodeMap(snap.spaces.map((sp) => sp.id));
-          const resolvedId = resolveSpace(space, snap, spaceCodes)?.id ?? space;
-          const token = await ops.venueQrToken(resolvedId);
+          const sp = resolveSpace(space, snap, spaceCodes);
+          if (!sp) {
+            if (!snap.canManage) {
+              return refusedOutcome(
+                "forbidden",
+                "Only coordinators or curators can manage spaces.",
+                "Sign in with a coordinator, curator, or space steward identity before fetching venue QR tokens.",
+              );
+            }
+            return refusedOutcome("not_found", "Space not found", "Run spaces.list to inspect space short codes and IDs.", "space");
+          }
+          if (!canManageSpaceOnBoard(snap, sp.id)) {
+            return refusedOutcome(
+              "forbidden",
+              "Only coordinators or curators can manage spaces.",
+              "Sign in with a coordinator, curator, or space steward identity before fetching venue QR tokens.",
+            );
+          }
+          if (!sp.graceMin || !sp.checkinPub) {
+            return refusedOutcome(
+              "conflict",
+              "Turn on check-in for this space first.",
+              "Enable check-in grace minutes via spaces.saveSpace --graceMin, then retry spaces.venueQr.",
+            );
+          }
+          const token = await ops.venueQrToken(sp.id);
           return {
             ok: true,
             data: {
-              spaceId: resolvedId,
-              spaceCode: spaceCodes.get(resolvedId) ?? shortCodeOfId(resolvedId, spaceCodes),
+              spaceId: sp.id,
+              spaceCode: spaceCodes.get(sp.id) ?? shortCodeOfId(sp.id, spaceCodes),
               token,
             },
           };
@@ -1203,8 +1361,24 @@ export function spacesCommands(ops: SpacesCommandOps) {
         slug: s.string(),
         title: s.string(),
       }),
+      errs: {
+        forbidden: "Only coordinators or curators can manage spaces.",
+        invalid: "Enter a role name.",
+      },
       async run(args): Promise<ActionOutcome<SpacesSaveBadgeOutput>> {
+        if (ops.isClosed?.()) return cityClosedError();
         try {
+          const snap = await ops.readBoard();
+          if (snap.canManageCity !== true) {
+            return refusedOutcome(
+              "forbidden",
+              "Only coordinators or curators can manage spaces.",
+              "Sign in with a coordinator or curator identity before managing role badges.",
+            );
+          }
+          if (args.title.trim() === "") {
+            return refusedOutcome("invalid", "Enter a role name.", "Pass a non-empty role title in --title.", "title");
+          }
           const slug = await ops.saveBadge({
             ...(args.slug !== undefined ? { slug: args.slug } : {}),
             title: args.title,
@@ -1231,10 +1405,30 @@ export function spacesCommands(ops: SpacesCommandOps) {
         subject: s.string(),
         active: s.boolean(),
       }),
+      errs: {
+        forbidden: "You don’t have permission to grant this role.",
+        not_found: "Role not found.",
+        invalid: "Select a resident.",
+      },
       async run(args): Promise<ActionOutcome<SpacesBadgeGrantOutput>> {
+        if (ops.isClosed?.()) return cityClosedError();
         try {
           const snap = await ops.readBoard();
+          const badgeDef = snap.cohorts?.badges.find((b) => b.slug === args.badge);
+          if (!badgeDef || !snap.cohorts) {
+            return refusedOutcome("not_found", "Role not found", "Run spaces.list to inspect available role badge slugs.", "badge");
+          }
+          if (!canIssueBadge(badgeDef, snap.cohorts, snap.me)) {
+            return refusedOutcome(
+              "forbidden",
+              "You don’t have permission to grant this role.",
+              "Sign in as a coordinator, curator, or delegated badge issuer before granting this role.",
+            );
+          }
           const resolved = resolvePersonSlug(args.subject.trim(), snap.residents ?? []) ?? args.subject.trim();
+          if (resolved === "") {
+            return refusedOutcome("invalid", "Select a resident.", "Pass a resident DID or @handle in --subject.", "subject");
+          }
           await ops.grantBadge({
             badge: args.badge,
             subject: resolved,
@@ -1259,10 +1453,30 @@ export function spacesCommands(ops: SpacesCommandOps) {
         subject: s.string(),
         active: s.boolean(),
       }),
+      errs: {
+        forbidden: "You don’t have permission to grant this role.",
+        not_found: "Role not found.",
+        invalid: "Select a resident.",
+      },
       async run(args): Promise<ActionOutcome<SpacesBadgeGrantOutput>> {
+        if (ops.isClosed?.()) return cityClosedError();
         try {
           const snap = await ops.readBoard();
+          const badgeDef = snap.cohorts?.badges.find((b) => b.slug === args.badge);
+          if (!badgeDef || !snap.cohorts) {
+            return refusedOutcome("not_found", "Role not found", "Run spaces.list to inspect available role badge slugs.", "badge");
+          }
+          if (!canIssueBadge(badgeDef, snap.cohorts, snap.me)) {
+            return refusedOutcome(
+              "forbidden",
+              "You don’t have permission to grant this role.",
+              "Sign in as a coordinator, curator, or delegated badge issuer before revoking this role.",
+            );
+          }
           const resolved = resolvePersonSlug(args.subject.trim(), snap.residents ?? []) ?? args.subject.trim();
+          if (resolved === "") {
+            return refusedOutcome("invalid", "Select a resident.", "Pass a resident DID or @handle in --subject.", "subject");
+          }
           await ops.revokeBadge(args.badge, resolved);
           return { ok: true, data: { badge: args.badge, subject: resolved, active: false } };
         } catch (err) {
