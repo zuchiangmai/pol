@@ -191,11 +191,13 @@ export function apply(ctx: Context): void {
       if (Array.isArray(input)) {
         return buildStaticPreview(input);
       }
+      const entries = Object.entries(input as Readonly<Record<string, FileRef>>);
       const list: SiteFile[] = [];
-      for (const [path, ref] of Object.entries(input as Readonly<Record<string, FileRef>>)) {
+      for (const [path, ref] of entries) {
         const res = await cmds.readFile({ cid: ref.hash });
         if (res.ok) list.push({ path, bytes: res.data.bytes, type: ref.mime });
       }
+      if (entries.length > 0 && list.length === 0) throw new Error("Couldn’t read the preview files.");
       return buildStaticPreview(list);
     } catch (err) {
       return throwLocalized(err);
