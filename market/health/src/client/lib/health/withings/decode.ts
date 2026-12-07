@@ -60,7 +60,7 @@ export function decode(d: WithingsData, now?: number): ObsRow[] {
   const fallback = d.tz ?? 0;
 
   for (const g of d.groups ?? []) {
-    if (!num(g.date) || g.category !== 1) continue;
+    if (!num(g.date) || g.category !== 1 || g.attrib === 1) continue;
     const at = g.date * 1000;
     const tz = offsetIn(d.groupsZone, at) ?? fallback;
     const detail = { withings: String(g.grpid) };
@@ -101,6 +101,7 @@ export function decode(d: WithingsData, now?: number): ObsRow[] {
   }
 
   for (const a of d.activities ?? []) {
+    if (a.is_tracker === false) continue;
     const midnight0 = dayStart(a.date, 0);
     if (midnight0 === null) continue;
     const tz = offsetIn(a.timezone, midnight0) ?? fallback;

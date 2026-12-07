@@ -2,8 +2,9 @@ import type { Get, Provider } from "../cloud/link.ts";
 import { decode, MEAS_TYPES } from "./decode.ts";
 
 const MAX_PAGES = 40;
+const DAY = 86_400_000;
 const SLEEP_FIELDS =
-  "total_timeinbed,total_sleep_time,lightsleepduration,remsleepduration,deepsleepduration,sleep_efficiency,sleep_latency,wakeupduration,wakeupcount,hr_average,hr_min,rr_average,apnea_hypopnea_index,sleep_score";
+  "total_sleep_time,lightsleepduration,remsleepduration,deepsleepduration,sleep_efficiency,sleep_latency,wakeupduration,wakeupcount,hr_average,hr_min,rr_average,apnea_hypopnea_index,sleep_score";
 const ACTIVITY_FIELDS = "steps,distance,elevation,calories,totalcalories";
 
 const dateOf = (t: number, tz: number): string => new Date(t + tz * 60_000).toISOString().slice(0, 10);
@@ -67,8 +68,8 @@ export const WITHINGS: Provider = {
     if (j.status === 0) return null;
     if (j.status === 601) return "slow";
     const why = typeof j.error === "string" ? j.error : "";
-    if (/client id/i.test(why)) return "client";
-    return /token|code|grant/i.test(why) ? "reauth" : "server";
+    if (/client[ _]?(id|secret)/i.test(why)) return "client";
+    return /invalid[ _](refresh[ _]?token|code|grant)\b/i.test(why) ? "reauth" : "server";
   },
   unwrap: (j) => {
     if (j.status === 0) return j.body && typeof j.body === "object" ? (j.body as Record<string, unknown>) : {};
@@ -89,12 +90,17 @@ export const WITHINGS: Provider = {
       },
       "measuregrps",
     );
-    const sleeps = await pages(
-      get,
-      "v2/sleep",
-      { action: "getsummary", startdateymd: dateOf(from, tz), enddateymd: dateOf(now, tz), data_fields: SLEEP_FIELDS },
-      "series",
-    );
+    const sleeps: Record<string, unknown>[] = [];
+    for (let at = from; at <= now; at += 7 * DAY) {
+      const to = Math.min(at + 6 * DAY, now);
+      const p = await pages(
+        get,
+        "v2/sleep",
+        { action: "getsummary", startdateymd: dateOf(at, tz), enddateymd: dateOf(to, tz), data_fields: SLEEP_FIELDS },
+        "series",
+      );
+      sleeps.push(...p.rows);
+    }
     const acts = await pages(
       get,
       "v2/measure",
@@ -102,7 +108,7 @@ export const WITHINGS: Provider = {
       "activities",
     );
     return decode(
-      { groups: meas.rows, groupsZone: typeof meas.zone === "string" ? meas.zone : null, sleeps: sleeps.rows, activities: acts.rows, tz },
+      { groups: meas.rows, groupsZone: typeof meas.zone === "string" ? meas.zone : null, sleeps, activities: acts.rows, tz },
       now,
     );
   },

@@ -44,8 +44,10 @@ describe("Withings decode", () => {
     expect(rows[0]).toMatchObject({ start_ms: AT * 1000, tz_min: 480, detail: { withings: "42" } });
   });
 
-  it("leaves out user objectives, which Withings files as category 2", () => {
+  it("leaves out user objectives, weigh-ins Withings couldn't tie to this user, and steps it took from a phone", () => {
     expect(decode({ groups: [{ ...group, category: 2 }] }, NOW)).toEqual([]);
+    expect(decode({ groups: [{ ...group, attrib: 1 }] }, NOW)).toEqual([]);
+    expect(decode({ activities: [{ date: "2026-12-06", timezone: "UTC", steps: 5000, is_tracker: false }] }, NOW)).toEqual([]);
   });
 
   it("puts a night's summary at wake time, with sleep efficiency as a percentage", () => {
@@ -148,11 +150,18 @@ describe("Withings link", () => {
     await connect(r.link);
     expect(await r.link.sync({ force: true })).toEqual({ ok: true, written: 4 });
     const data = r.calls.filter((c) => !c.url.endsWith("/token"));
-    expect(data.map((c) => [c.url.replace(`${BASE}/h/1/withings/`, ""), c.init.method, form(c).get("action")])).toEqual([
-      ["measure", "POST", "getmeas"],
-      ["measure", "POST", "getmeas"],
-      ["v2/sleep", "POST", "getsummary"],
-      ["v2/measure", "POST", "getactivity"],
+    const steps = data.map((c) => `${c.url.replace(`${BASE}/h/1/withings/`, "")} ${c.init.method} ${form(c).get("action")}`);
+    expect(steps.slice(0, 2)).toEqual(["measure POST getmeas", "measure POST getmeas"]);
+    expect(steps.at(-1)).toBe("v2/measure POST getactivity");
+    const nights = data
+      .filter((c) => form(c).get("action") === "getsummary")
+      .map((c) => [form(c).get("startdateymd"), form(c).get("enddateymd")]);
+    expect(nights).toEqual([
+      ["2026-11-07", "2026-11-13"],
+      ["2026-11-14", "2026-11-20"],
+      ["2026-11-21", "2026-11-27"],
+      ["2026-11-28", "2026-12-04"],
+      ["2026-12-05", "2026-12-07"],
     ]);
     expect(new Headers(data[0]?.init.headers).get("authorization")).toMatch(/^Bearer a\d+$/);
   });
@@ -172,7 +181,25 @@ describe("Withings link", () => {
     expect(await r.link.sync({ force: true })).toEqual({ ok: false, code: "reauth" });
   });
 
-  it("says the client is wrong when Withings refuses the id and secret", async () => {
+  it("keeps the link when Withings complains about a missing parameter rather than a refused token", async () => {
+    let refreshing = false;
+    const r = rig((c) => {
+      if (c.url.endsWith("/token")) {
+        if (form(c).get("grant_type") !== "refresh_token") return tokens();
+        refreshing = true;
+        return json({ status: 503, body: {}, error: "Invalid Params: Missing parameter refresh_token" });
+      }
+      return json({ status: 401, body: {}, error: "invalid_token" });
+    });
+    await connect(r.link);
+    expect(await r.link.sync({ force: true })).toEqual({ ok: false, code: "server" });
+    expect(refreshing).toBe(true);
+    expect(await r.link.status()).toMatchObject({ state: "connected" });
+  });
+
+  it("says the client is wrong when Withings refuses the id and secret, in either wording", async () => {
+    const underscored = rig(() => json({ status: 503, body: {}, error: "Invalid Params: invalid client_id" }));
+    expect((await connect(underscored.link)).done).toEqual({ ok: false, code: "client" });
     const r = rig(() => json({ status: 503, body: {}, error: "Invalid Params: invalid client id/secret" }));
     const { done } = await connect(r.link);
     expect(done).toEqual({ ok: false, code: "client" });

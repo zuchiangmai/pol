@@ -262,8 +262,7 @@ export function createLink(p: Provider, d: LinkDeps): Link {
             if (j === null) throw new Stop("server");
             return j;
           }));
-        if (uid && !/^[0-9A-Za-z-]{1,64}$/.test(uid)) return { ok: false, code: "server" };
-        if (!uid) return { ok: false, code: "server" };
+        if (!uid || !/^[0-9A-Za-z-]{1,64}$/.test(uid)) return { ok: false, code: "server" };
         const same = s.userId === uid;
         await save({
           clientId: s.clientId,
