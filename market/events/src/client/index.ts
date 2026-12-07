@@ -355,7 +355,8 @@ export function apply(ctx: Context): void {
     async draft(key) {
       return (await unwrap(cmds.draft({ key }))).text;
     },
-    submitForm: (opts) => unwrap(cmds.submitForm(opts)),
+    submitForm: (opts) =>
+      typeof cmds.submitForm === "function" ? unwrap(cmds.submitForm(opts)) : Promise.reject(new Error("Form submission is unavailable.")),
   };
   const device: EventsDevice = {
     wide: () => typeof matchMedia === "function" && matchMedia("(min-width: 1024px)").matches,
