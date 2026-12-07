@@ -1,7 +1,7 @@
 import { latestHostApplyOf, recordCodeMap, recordSlug } from "@pol/app-kit";
 import { isSafeInternalRoute, withFrom } from "@pol/contract/routes";
 import { fmt } from "@pol/ui/helpers";
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
 import type { CurateEvent } from "../model.ts";
 import { Hosts } from "./hosts.tsx";
 import { Ico, type IconName, Mark } from "./icons.tsx";
@@ -64,16 +64,14 @@ export function Drawer({
   const openQr = (mode: "event" | "feedback"): void => k.open({ kind: "qr", title: titleOf(t, e), slug: evSlug, mode, from: here });
 
   const hostVetting = !e.src ? latestHostApplyOf(k.forms.vetting ?? k.forms.applications, e.host, e.id) : undefined;
-  const [note, setNote] = useState(hostVetting?.note ?? "");
+  const noteKey = `${e.id}:${hostVetting?.id ?? ""}:${hostVetting?.note ?? ""}`;
+  const [noteDraft, setNoteDraft] = useState<{ readonly key: string; readonly value: string }>(() => ({
+    key: noteKey,
+    value: hostVetting?.note ?? "",
+  }));
+  const note = noteDraft.key === noteKey ? noteDraft.value : (hostVetting?.note ?? "");
+  const setNote = (value: string): void => setNoteDraft({ key: noteKey, value });
   const [savingNote, setSavingNote] = useState(false);
-  const lastNoteKey = useRef(`${e.id}:${hostVetting?.id ?? ""}:${hostVetting?.note ?? ""}`);
-  useEffect(() => {
-    const nextKey = `${e.id}:${hostVetting?.id ?? ""}:${hostVetting?.note ?? ""}`;
-    if (lastNoteKey.current !== nextKey) {
-      lastNoteKey.current = nextKey;
-      setNote(hostVetting?.note ?? "");
-    }
-  }, [e.id, hostVetting?.id, hostVetting?.note]);
   const vettingBadge = hostVetting ? reviewStatusBadge(t, hostVetting.status) : null;
   const vettingContact = hostVetting ? contactLine(hostVetting.answers.contact) : { label: "", copyValue: "" };
   const vettingName = hostVetting && typeof hostVetting.answers.name === "string" ? hostVetting.answers.name : "";

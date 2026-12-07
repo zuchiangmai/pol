@@ -491,42 +491,51 @@ function StudioView({
   const manageableEvents = useMemo(() => snap.events.filter((e) => e.canManage), [snap.events]);
   const manageableDrops = useMemo(() => snap.drops.filter((d) => d.canManage), [snap.drops]);
 
-  const [title, setTitle] = useState("");
-  const [about, setAbout] = useState("");
-  const [eventId, setEventId] = useState(initialEvent);
-  const [frame, setFrame] = useState<PoapFrame>("stamp");
-  const [mode, setMode] = useState<PoapMode>(initialEvent ? "checkin" : "secret");
-  const [secret, setSecret] = useState("");
-  const [active, setActive] = useState(true);
-  const [image, setImage] = useState<PoapImage | null>(null);
+  const draftKey = current ? `${current.id}:${current.at}` : `new:${initialEvent}`;
+  const baseDraft = (): PoapDropDraft =>
+    current
+      ? {
+          title: current.title,
+          about: current.about,
+          event: current.event,
+          frame: current.frame,
+          mode: current.mode,
+          secret: current.secret,
+          active: current.active,
+          image: current.image,
+        }
+      : {
+          title: "",
+          about: "",
+          event: initialEvent,
+          frame: "stamp",
+          mode: initialEvent ? "checkin" : "secret",
+          secret: "",
+          active: true,
+          image: null,
+        };
+  const [draftState, setDraftState] = useState<{ readonly key: string; readonly draft: PoapDropDraft }>(() => ({
+    key: draftKey,
+    draft: baseDraft(),
+  }));
+  const form = draftState.key === draftKey ? draftState.draft : baseDraft();
+  const patchForm = (patch: Partial<PoapDropDraft>): void =>
+    setDraftState((prev) => ({ key: draftKey, draft: { ...(prev.key === draftKey ? prev.draft : baseDraft()), ...patch } }));
+  const { title, about = "", event: eventId = "", frame, mode, secret = "", active = true, image = null } = form;
+  const setTitle = (v: string): void => patchForm({ title: v });
+  const setAbout = (v: string): void => patchForm({ about: v });
+  const setEventId = (v: string): void => patchForm({ event: v });
+  const setFrame = (v: PoapFrame): void => patchForm({ frame: v });
+  const setMode = (v: PoapMode): void => patchForm({ mode: v });
+  const setSecret = (v: string): void => patchForm({ secret: v });
+  const setActive = (v: boolean): void => patchForm({ active: v });
+  const setImage = (v: PoapImage | null): void => patchForm({ image: v });
   const [artPrompt, setArtPrompt] = useState("");
   const [artList, setArtList] = useState<readonly PoapImage[]>([]);
   const [drawing, setDrawing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [airdropWho, setAirdropWho] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (current) {
-      setTitle(current.title);
-      setAbout(current.about);
-      setEventId(current.event);
-      setFrame(current.frame);
-      setMode(current.mode);
-      setSecret(current.secret);
-      setActive(current.active);
-      setImage(current.image);
-    } else {
-      setTitle("");
-      setAbout("");
-      setEventId(initialEvent);
-      setFrame("stamp");
-      setMode(initialEvent ? "checkin" : "secret");
-      setSecret("");
-      setActive(true);
-      setImage(null);
-    }
-  }, [current, initialEvent]);
 
   const onSave = async (): Promise<void> => {
     setSaving(true);

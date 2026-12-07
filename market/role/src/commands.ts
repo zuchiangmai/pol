@@ -1,14 +1,18 @@
 import {
   type ActionErrorCode,
   type ActionOutcome,
-  actionErrorOf,
   type CohortExpr,
   CohortExprSchema,
+  type CommandData,
+  type CommandDefinition,
   defineCommands,
   evalPersonCohort,
   type FoldedBadge,
   type FoldedCohort,
+  refused,
   resolvePersonSlug,
+  runCommand,
+  type Schema,
   s,
 } from "@pol/app-kit";
 import {
@@ -22,89 +26,6 @@ import {
   type SaveRoleBadgeInput,
   type SaveRoleCohortInput,
 } from "./model.ts";
-
-export interface RoleBadgeHolderItem {
-  readonly subject: string;
-  readonly by: string;
-  readonly at: number;
-  readonly note: string;
-  readonly expiresAt?: number;
-  readonly pending: boolean;
-}
-
-export interface RoleBadgeItem {
-  readonly slug: string;
-  readonly title: string;
-  readonly about: string;
-  readonly issuer: CohortExpr;
-  readonly by: string;
-  readonly at: number;
-  readonly pending: boolean;
-  readonly holders: readonly RoleBadgeHolderItem[];
-}
-
-export interface RoleCohortItem {
-  readonly slug: string;
-  readonly title: string;
-  readonly about: string;
-  readonly expr: CohortExpr;
-  readonly by: string;
-  readonly at: number;
-  readonly pending: boolean;
-  readonly matched: readonly string[];
-  readonly matchedCount: number;
-}
-
-export interface RoleListOutput {
-  readonly city?: {
-    readonly id: string;
-    readonly name: string;
-    readonly closed: boolean;
-  };
-  readonly me: string;
-  readonly canManage: boolean;
-  readonly canIssueAny: boolean;
-  readonly badges: readonly RoleBadgeItem[];
-  readonly cohorts: readonly RoleCohortItem[];
-}
-
-export interface RoleCheckOutput {
-  readonly target: string;
-  readonly person: string;
-  readonly matched: boolean;
-}
-
-export interface SaveBadgeOutput {
-  readonly slug: string;
-  readonly title: string;
-}
-
-export interface RemoveBadgeOutput {
-  readonly removed: boolean;
-  readonly slug: string;
-}
-
-export interface GrantBadgeOutput {
-  readonly granted: boolean;
-  readonly badge: string;
-  readonly subject: string;
-}
-
-export interface RevokeBadgeOutput {
-  readonly revoked: boolean;
-  readonly badge: string;
-  readonly subject: string;
-}
-
-export interface SaveCohortOutput {
-  readonly slug: string;
-  readonly title: string;
-}
-
-export interface RemoveCohortOutput {
-  readonly removed: boolean;
-  readonly slug: string;
-}
 
 export interface RoleCommandOps {
   readBoard(): Promise<RoleBoard>;
@@ -154,56 +75,7 @@ const citySchema = s.object({
   closed: s.boolean(),
 });
 
-interface RoleCommandArgs {
-  readonly list: {
-    readonly kind?: "all" | "badges" | "cohorts";
-  };
-  readonly check: {
-    readonly target: string;
-    readonly person?: string;
-  };
-  readonly saveBadge: {
-    readonly slug?: string;
-    readonly title: string;
-    readonly about?: string;
-    readonly issuer?: CohortExpr;
-  };
-  readonly removeBadge: {
-    readonly slug: string;
-  };
-  readonly grantBadge: {
-    readonly badge: string;
-    readonly subject: string;
-    readonly note?: string;
-    readonly expiresAt?: number;
-  };
-  readonly revokeBadge: {
-    readonly badge: string;
-    readonly subject: string;
-  };
-  readonly saveCohort: {
-    readonly slug?: string;
-    readonly title: string;
-    readonly about?: string;
-    readonly expr: CohortExpr;
-  };
-  readonly removeCohort: {
-    readonly slug: string;
-  };
-}
-
-interface RoleCommandRet {
-  readonly list: RoleListOutput;
-  readonly check: RoleCheckOutput;
-  readonly saveBadge: SaveBadgeOutput;
-  readonly removeBadge: RemoveBadgeOutput;
-  readonly grantBadge: GrantBadgeOutput;
-  readonly revokeBadge: RevokeBadgeOutput;
-  readonly saveCohort: SaveCohortOutput;
-  readonly removeCohort: RemoveCohortOutput;
-}
-
-function serializeBadge(badge: FoldedBadge): RoleBadgeItem {
+function serializeBadge(badge: FoldedBadge) {
   return {
     slug: badge.slug,
     title: badge.title,
@@ -223,7 +95,7 @@ function serializeBadge(badge: FoldedBadge): RoleBadgeItem {
   };
 }
 
-function serializeCohort(cohort: FoldedCohort, board: RoleBoard): RoleCohortItem {
+function serializeCohort(cohort: FoldedCohort, board: RoleBoard) {
   const matched = board.cohorts
     ? board.residents.filter((did) => evalPersonCohort(cohort.expr, board.cohorts as NonNullable<RoleBoard["cohorts"]>, did))
     : [];
@@ -253,27 +125,29 @@ function errorCodeOfMessage(msg: string): ActionErrorCode | undefined {
   return undefined;
 }
 
-function fail(
-  err: unknown,
-  nextStep: string,
-  overrides?: { readonly code?: ActionErrorCode; readonly field?: string },
-): ActionOutcome<never> {
-  const base = actionErrorOf(err);
-  const inferred = overrides?.code ?? errorCodeOfMessage(base.messageKey);
-  return {
-    ok: false,
-    error: {
-      ...base,
-      ...(inferred !== undefined ? { code: inferred } : {}),
-      ...(overrides?.field !== undefined ? { field: overrides.field } : {}),
-      nextStep: base.nextStep ?? nextStep,
-    },
-  };
+async function runMapped<T>(fn: () => Promise<T>, nextStep: string) {
+  const res = await runCommand(fn, nextStep);
+  if (res.ok) return res;
+  const code = errorCodeOfMessage(res.error.messageKey);
+  return code ? { ok: false as const, error: { ...res.error, code } } : res;
 }
 
+function cmd<Args = Readonly<Record<never, never>>, Ret = unknown>(
+  def: Omit<CommandDefinition<Args, Ret>, "run"> & { readonly run: (args: NoInfer<Args>) => Promise<ActionOutcome<Ret>> },
+) {
+  return def;
+}
+
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> | undefined } ? A : Readonly<Record<never, never>>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...args: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
+
 export function roleCommands(ops: RoleCommandOps) {
-  return defineCommands<RoleCommandArgs, RoleCommandRet>({
-    list: {
+  const defs = {
+    list: cmd({
       doc: "List city badge definitions, badge holders, and reusable cohorts.",
       effect: "read",
       args: s.object({
@@ -287,30 +161,26 @@ export function roleCommands(ops: RoleCommandOps) {
         badges: s.array(badgeSchema),
         cohorts: s.array(cohortSchema),
       }),
-      async run(args): Promise<ActionOutcome<RoleListOutput>> {
-        try {
-          const board = await ops.readBoard();
-          const kind = args.kind ?? "all";
-          const badges = kind === "all" || kind === "badges" ? (board.cohorts?.badges ?? []).map(serializeBadge) : [];
-          const cohorts =
-            kind === "all" || kind === "cohorts" ? (board.cohorts?.cohortList ?? []).map((c) => serializeCohort(c, board)) : [];
-          return {
-            ok: true,
-            data: {
-              ...(board.city ? { city: board.city } : {}),
-              me: board.me,
-              canManage: board.canManage,
-              canIssueAny: board.canIssueAny,
-              badges,
-              cohorts,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry role.list.");
-        }
+      nextStep: "Check local device storage and retry role.list.",
+      async run(args) {
+        const board = await ops.readBoard();
+        const kind = args.kind ?? "all";
+        const badges = kind === "all" || kind === "badges" ? (board.cohorts?.badges ?? []).map(serializeBadge) : [];
+        const cohorts = kind === "all" || kind === "cohorts" ? (board.cohorts?.cohortList ?? []).map((c) => serializeCohort(c, board)) : [];
+        return {
+          ok: true,
+          data: {
+            ...(board.city ? { city: board.city } : {}),
+            me: board.me,
+            canManage: board.canManage,
+            canIssueAny: board.canIssueAny,
+            badges,
+            cohorts,
+          },
+        };
       },
-    },
-    check: {
+    }),
+    check: cmd({
       doc: "Evaluate whether a person matches a named cohort or holds a badge.",
       effect: "read",
       args: s.object({
@@ -326,73 +196,44 @@ export function roleCommands(ops: RoleCommandOps) {
         not_found: "No matching cohort or badge was found.",
         forbidden: "Sign in first or pass --person <did>.",
       },
-      async run({ target, person }): Promise<ActionOutcome<RoleCheckOutput>> {
-        try {
-          const board = await ops.readBoard();
-          const did = person !== undefined && person.trim() !== "" ? resolveSubject(person, board.residents) : board.me;
-          if (did === "") {
-            return {
-              ok: false,
-              error: {
-                code: "forbidden",
-                field: "person",
-                retryable: false,
-                messageKey: "Sign in first.",
-                nextStep: "Sign in on this device or pass --person <did>.",
-              },
-            };
-          }
-          const cohorts = board.cohorts;
-          if (!cohorts) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                retryable: false,
-                messageKey: "Not currently in a city.",
-                nextStep: "Select an active city and retry role.check.",
-              },
-            };
-          }
-          const raw = target.trim();
-          let expr: CohortExpr | undefined;
-          if (raw.startsWith("badge:")) {
-            const slug = raw.slice(6);
-            if (cohorts.badges.some((b) => b.slug === slug)) expr = { op: "atom", id: `badge:${slug}` };
-          } else if (raw.startsWith("cohort:")) {
-            const slug = raw.slice(7);
-            if (cohorts.cohorts.has(slug)) expr = { op: "ref", cohort: slug };
-          } else if (cohorts.cohorts.has(raw)) {
-            expr = { op: "ref", cohort: raw };
-          } else if (cohorts.badges.some((b) => b.slug === raw)) {
-            expr = { op: "atom", id: `badge:${raw}` };
-          }
-          if (!expr) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "target",
-                retryable: false,
-                messageKey: "Badge or cohort not found.",
-                nextStep: "Run role.list to inspect available badge and cohort slugs.",
-              },
-            };
-          }
-          return {
-            ok: true,
-            data: {
-              target: raw,
-              person: did,
-              matched: evalPersonCohort(expr, cohorts, did),
-            },
-          };
-        } catch (err) {
-          return fail(err, "Run role.list to inspect available slugs and retry role.check.");
+      nextStep: "Run role.list to inspect available slugs and retry role.check.",
+      async run({ target, person }) {
+        const board = await ops.readBoard();
+        const did = person !== undefined && person.trim() !== "" ? resolveSubject(person, board.residents) : board.me;
+        if (did === "") {
+          return refused("forbidden", "Sign in first.", "person", "Sign in on this device or pass --person <did>.");
         }
+        const cohorts = board.cohorts;
+        if (!cohorts) {
+          return refused("not_found", "Not currently in a city.", undefined, "Select an active city and retry role.check.");
+        }
+        const raw = target.trim();
+        let expr: CohortExpr | undefined;
+        if (raw.startsWith("badge:")) {
+          const slug = raw.slice(6);
+          if (cohorts.badges.some((b) => b.slug === slug)) expr = { op: "atom", id: `badge:${slug}` };
+        } else if (raw.startsWith("cohort:")) {
+          const slug = raw.slice(7);
+          if (cohorts.cohorts.has(slug)) expr = { op: "ref", cohort: slug };
+        } else if (cohorts.cohorts.has(raw)) {
+          expr = { op: "ref", cohort: raw };
+        } else if (cohorts.badges.some((b) => b.slug === raw)) {
+          expr = { op: "atom", id: `badge:${raw}` };
+        }
+        if (!expr) {
+          return refused("not_found", "Badge or cohort not found.", "target", "Run role.list to inspect available badge and cohort slugs.");
+        }
+        return {
+          ok: true,
+          data: {
+            target: raw,
+            person: did,
+            matched: evalPersonCohort(expr, cohorts, did),
+          },
+        };
       },
-    },
-    saveBadge: {
+    }),
+    saveBadge: cmd({
       doc: "Create or update a badge definition (coordinators and curators only).",
       effect: "write",
       args: s.object({
@@ -409,16 +250,13 @@ export function roleCommands(ops: RoleCommandOps) {
         invalid: "Badge title is required.",
         forbidden: "Only city coordinators or curators can manage badge definitions.",
       },
-      async run(args): Promise<ActionOutcome<SaveBadgeOutput>> {
-        try {
-          const slug = await ops.saveBadge(args);
-          return { ok: true, data: { slug, title: args.title.trim().slice(0, ROLE_BADGE_TITLE_MAX) } };
-        } catch (err) {
-          return fail(err, "Verify coordinator/curator role and valid badge title, then retry role.saveBadge.");
-        }
-      },
-    },
-    removeBadge: {
+      run: (args) =>
+        runMapped(
+          async () => ({ slug: await ops.saveBadge(args), title: args.title.trim().slice(0, ROLE_BADGE_TITLE_MAX) }),
+          "Verify coordinator/curator role and valid badge title, then retry role.saveBadge.",
+        ),
+    }),
+    removeBadge: cmd({
       doc: "Deactivate a badge definition by slug (coordinators and curators only).",
       effect: "write",
       args: s.object({
@@ -432,17 +270,14 @@ export function roleCommands(ops: RoleCommandOps) {
         not_found: "Badge not found.",
         forbidden: "Only city coordinators or curators can delete badge definitions.",
       },
-      async run({ slug }): Promise<ActionOutcome<RemoveBadgeOutput>> {
-        try {
+      run: ({ slug }) =>
+        runMapped(async () => {
           const clean = slug.trim();
           await ops.removeBadge(clean);
-          return { ok: true, data: { removed: true, slug: clean } };
-        } catch (err) {
-          return fail(err, "Verify coordinator/curator permissions and slug via role.list, then retry role.removeBadge.");
-        }
-      },
-    },
-    grantBadge: {
+          return { removed: true, slug: clean };
+        }, "Verify coordinator/curator permissions and slug via role.list, then retry role.removeBadge."),
+    }),
+    grantBadge: cmd({
       doc: "Grant a badge to a resident or person by DID or u-code.",
       effect: "write",
       args: s.object({
@@ -461,8 +296,8 @@ export function roleCommands(ops: RoleCommandOps) {
         forbidden: "You don’t have permission to issue this badge.",
         invalid: "Recipient is required.",
       },
-      async run(args): Promise<ActionOutcome<GrantBadgeOutput>> {
-        try {
+      run: (args) =>
+        runMapped(async () => {
           const board = await ops.readBoard();
           const subject = resolveSubject(args.subject, board.residents);
           await ops.grantBadge({
@@ -471,13 +306,10 @@ export function roleCommands(ops: RoleCommandOps) {
             ...(args.note !== undefined ? { note: args.note } : {}),
             ...(args.expiresAt !== undefined ? { expiresAt: args.expiresAt } : {}),
           });
-          return { ok: true, data: { granted: true, badge: args.badge.trim(), subject } };
-        } catch (err) {
-          return fail(err, "Check badge slug and issuer permissions via role.list, then retry role.grantBadge.");
-        }
-      },
-    },
-    revokeBadge: {
+          return { granted: true, badge: args.badge.trim(), subject };
+        }, "Check badge slug and issuer permissions via role.list, then retry role.grantBadge."),
+    }),
+    revokeBadge: cmd({
       doc: "Revoke a previously granted badge from a person by DID or u-code.",
       effect: "write",
       args: s.object({
@@ -493,18 +325,15 @@ export function roleCommands(ops: RoleCommandOps) {
         not_found: "Badge not found.",
         forbidden: "You don’t have permission to revoke this badge.",
       },
-      async run({ badge, subject }): Promise<ActionOutcome<RevokeBadgeOutput>> {
-        try {
+      run: ({ badge, subject }) =>
+        runMapped(async () => {
           const board = await ops.readBoard();
           const resolved = resolveSubject(subject, board.residents);
           await ops.revokeBadge(badge, resolved);
-          return { ok: true, data: { revoked: true, badge: badge.trim(), subject: resolved } };
-        } catch (err) {
-          return fail(err, "Check badge slug and issuer permissions via role.list, then retry role.revokeBadge.");
-        }
-      },
-    },
-    saveCohort: {
+          return { revoked: true, badge: badge.trim(), subject: resolved };
+        }, "Check badge slug and issuer permissions via role.list, then retry role.revokeBadge."),
+    }),
+    saveCohort: cmd({
       doc: "Create or update a reusable cohort expression (coordinators and curators only).",
       effect: "write",
       args: s.object({
@@ -521,16 +350,13 @@ export function roleCommands(ops: RoleCommandOps) {
         invalid: "Cohort title and expression are required.",
         forbidden: "Only city coordinators or curators can manage cohorts.",
       },
-      async run(args): Promise<ActionOutcome<SaveCohortOutput>> {
-        try {
-          const slug = await ops.saveCohort(args);
-          return { ok: true, data: { slug, title: args.title.trim().slice(0, ROLE_COHORT_TITLE_MAX) } };
-        } catch (err) {
-          return fail(err, "Verify coordinator/curator permissions and valid cohort expression, then retry role.saveCohort.");
-        }
-      },
-    },
-    removeCohort: {
+      run: (args) =>
+        runMapped(
+          async () => ({ slug: await ops.saveCohort(args), title: args.title.trim().slice(0, ROLE_COHORT_TITLE_MAX) }),
+          "Verify coordinator/curator permissions and valid cohort expression, then retry role.saveCohort.",
+        ),
+    }),
+    removeCohort: cmd({
       doc: "Deactivate a reusable cohort by slug (coordinators and curators only).",
       effect: "write",
       args: s.object({
@@ -544,17 +370,21 @@ export function roleCommands(ops: RoleCommandOps) {
         not_found: "Cohort not found.",
         forbidden: "Only city coordinators or curators can delete cohorts.",
       },
-      async run({ slug }): Promise<ActionOutcome<RemoveCohortOutput>> {
-        try {
+      run: ({ slug }) =>
+        runMapped(async () => {
           const clean = slug.trim();
           await ops.removeCohort(clean);
-          return { ok: true, data: { removed: true, slug: clean } };
-        } catch (err) {
-          return fail(err, "Verify coordinator/curator permissions and slug via role.list, then retry role.removeCohort.");
-        }
-      },
-    },
-  });
+          return { removed: true, slug: clean };
+        }, "Verify coordinator/curator permissions and slug via role.list, then retry role.removeCohort."),
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type RoleCommands = ReturnType<typeof roleCommands>;
+export type SaveBadgeOutput = CommandData<RoleCommands["saveBadge"]>;
+export type RemoveBadgeOutput = CommandData<RoleCommands["removeBadge"]>;
+export type GrantBadgeOutput = CommandData<RoleCommands["grantBadge"]>;
+export type RevokeBadgeOutput = CommandData<RoleCommands["revokeBadge"]>;
+export type SaveCohortOutput = CommandData<RoleCommands["saveCohort"]>;
+export type RemoveCohortOutput = CommandData<RoleCommands["removeCohort"]>;

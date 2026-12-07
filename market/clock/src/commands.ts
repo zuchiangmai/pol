@@ -1,4 +1,4 @@
-import { type ActionOutcome, actionErrorOf, defineCommands, s } from "@pol/app-kit";
+import { type ActionOutcome, type CommandData, type CommandDefinition, defineCommands, refused, type Schema, s } from "@pol/app-kit";
 import type { ClockEntry } from "./model.ts";
 import { type Boot, csvOf, type Probe, spread, stampOf } from "./perf.ts";
 
@@ -6,37 +6,6 @@ interface ClockStatusCity {
   readonly id: string;
   readonly name: string;
   readonly loaded: boolean;
-}
-
-interface ClockStatusOutput {
-  readonly city?: ClockStatusCity;
-  readonly total: number;
-  readonly boots: number;
-  readonly probes: number;
-  readonly probing: boolean;
-  readonly latestBootAt?: number;
-  readonly latestBootDeskMs?: number;
-  readonly latestBootCold?: boolean;
-  readonly warmP50Ms?: number;
-  readonly coldP50Ms?: number;
-  readonly latestProbeAt?: number;
-  readonly latestProbeRttMs?: number;
-  readonly latestProbeRateKbps?: number;
-}
-
-interface ClockEntrySummary {
-  readonly kind: "boot" | "probe";
-  readonly at: number;
-  readonly cold?: boolean;
-  readonly deskMs?: number;
-  readonly paintMs?: number;
-  readonly rttMs?: number;
-  readonly rateKbps?: number;
-}
-
-interface ClockListOutput {
-  readonly total: number;
-  readonly entries: readonly ClockEntrySummary[];
 }
 
 export interface ClockProbeOutput {
@@ -48,26 +17,6 @@ export interface ClockProbeOutput {
   readonly boardBytes: number;
   readonly noticeCount: number;
   readonly cityDid: string;
-}
-
-interface ClockRecordOutput {
-  readonly recorded: boolean;
-  readonly kind: "boot" | "probe";
-  readonly at: number;
-  readonly total: number;
-}
-
-interface ClockExportOutput {
-  readonly format: "json" | "csv";
-  readonly filename: string;
-  readonly mime: string;
-  readonly content: string;
-  readonly count: number;
-}
-
-export interface ClockClearOutput {
-  readonly cleared: boolean;
-  readonly previousCount: number;
 }
 
 interface ClockCommandOps {
@@ -87,12 +36,12 @@ function finiteInt(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? Math.round(value) : undefined;
 }
 
-function summarizeEntry(entry: ClockEntry): ClockEntrySummary {
+function summarizeEntry(entry: ClockEntry) {
   if (isBootEntry(entry)) {
     const deskMs = finiteInt(entry.t?.desk);
     const paintMs = finiteInt(entry.t?.paint);
     return {
-      kind: "boot",
+      kind: "boot" as const,
       at: entry.at,
       ...(typeof entry.cold === "boolean" ? { cold: entry.cold } : {}),
       ...(deskMs !== undefined ? { deskMs } : {}),
@@ -103,42 +52,11 @@ function summarizeEntry(entry: ClockEntry): ClockEntrySummary {
   const rttMs = finiteInt(probe.rtt);
   const rateKbps = finiteInt(probe.rate);
   return {
-    kind: "probe",
+    kind: "probe" as const,
     at: entry.at,
     ...(rttMs !== undefined ? { rttMs } : {}),
     ...(rateKbps !== undefined ? { rateKbps } : {}),
   };
-}
-
-interface ClockCommandArgs {
-  readonly status: Readonly<Record<string, never>>;
-  readonly list: {
-    readonly kind?: "boot" | "probe";
-    readonly limit?: number;
-  };
-  readonly probe: {
-    readonly rounds?: number;
-  };
-  readonly record: {
-    readonly kind: "boot" | "probe";
-    readonly at?: number;
-    readonly payloadJson?: string;
-    readonly rtt?: number;
-    readonly rate?: number;
-  };
-  readonly export: {
-    readonly format?: "json" | "csv";
-  };
-  readonly clear: Readonly<Record<string, never>>;
-}
-
-interface ClockCommandRet {
-  readonly status: ClockStatusOutput;
-  readonly list: ClockListOutput;
-  readonly probe: ClockProbeOutput;
-  readonly record: ClockRecordOutput;
-  readonly export: ClockExportOutput;
-  readonly clear: ClockClearOutput;
 }
 
 const citySchema = s.object({
@@ -157,9 +75,22 @@ const entrySchema = s.object({
   rateKbps: s.optional(s.doc(s.int(), "Measured transfer rate in KB/s")),
 });
 
+function cmd<Args = Readonly<Record<never, never>>, Ret = unknown>(
+  def: Omit<CommandDefinition<Args, Ret>, "run"> & { readonly run: (args: NoInfer<Args>) => Promise<ActionOutcome<Ret>> },
+) {
+  return def;
+}
+
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> | undefined } ? A : Readonly<Record<never, never>>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...args: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
+
 export function clockCommands(ops: ClockCommandOps) {
-  return defineCommands<ClockCommandArgs, ClockCommandRet>({
-    status: {
+  const defs = {
+    status: cmd({
       doc: "Return local startup, network probe, and city watermark summary offline.",
       effect: "read",
       args: s.object({}),
@@ -178,7 +109,7 @@ export function clockCommands(ops: ClockCommandOps) {
         latestProbeRttMs: s.optional(s.int()),
         latestProbeRateKbps: s.optional(s.int()),
       }),
-      async run(): Promise<ActionOutcome<ClockStatusOutput>> {
+      async run() {
         const list = await ops.readLog();
         const boots = list.filter(isBootEntry);
         const probes = list.filter(isProbeEntry);
@@ -209,8 +140,8 @@ export function clockCommands(ops: ClockCommandOps) {
           },
         };
       },
-    },
-    list: {
+    }),
+    list: cmd({
       doc: "List locally recorded startup and network probe measurements.",
       effect: "read",
       args: s.object({
@@ -221,7 +152,7 @@ export function clockCommands(ops: ClockCommandOps) {
         total: s.int(),
         entries: s.array(entrySchema),
       }),
-      async run(args): Promise<ActionOutcome<ClockListOutput>> {
+      async run(args) {
         const all = await ops.readLog();
         let filtered = args.kind ? all.filter((e) => e.kind === args.kind) : all;
         const total = filtered.length;
@@ -229,16 +160,10 @@ export function clockCommands(ops: ClockCommandOps) {
           const cap = Math.max(0, Math.trunc(args.limit));
           filtered = cap === 0 ? [] : filtered.slice(-cap);
         }
-        return {
-          ok: true,
-          data: {
-            total,
-            entries: filtered.map(summarizeEntry),
-          },
-        };
+        return { ok: true, data: { total, entries: filtered.map(summarizeEntry) } };
       },
-    },
-    probe: {
+    }),
+    probe: cmd({
       doc: "Measure city host sync latency and board watermark via device services and record the probe.",
       effect: "write",
       args: s.object({
@@ -258,7 +183,8 @@ export function clockCommands(ops: ClockCommandOps) {
         conflict: "A network probe is already running.",
         offline: "City host sync failed while running the probe.",
       },
-      async run(args): Promise<ActionOutcome<ClockProbeOutput>> {
+      nextStep: "Verify city connectivity and retry clock.probe.",
+      async run(args) {
         if (ops.isProbing()) {
           return {
             ok: false,
@@ -271,22 +197,10 @@ export function clockCommands(ops: ClockCommandOps) {
           };
         }
         const rounds = args.rounds === undefined ? 3 : Math.max(1, Math.min(5, Math.trunc(args.rounds)));
-        try {
-          const data = await ops.runProbe(rounds);
-          return { ok: true, data };
-        } catch (err) {
-          const base = actionErrorOf(err);
-          return {
-            ok: false,
-            error: {
-              ...base,
-              nextStep: base.nextStep ?? "Verify city connectivity and retry clock.probe.",
-            },
-          };
-        }
+        return { ok: true, data: await ops.runProbe(rounds) };
       },
-    },
-    record: {
+    }),
+    record: cmd({
       doc: "Persist a boot or probe measurement entry in local device storage.",
       effect: "write",
       args: s.object({
@@ -305,7 +219,7 @@ export function clockCommands(ops: ClockCommandOps) {
       errs: {
         invalid: "Measurement entry is malformed or exceeds size limit.",
       },
-      async run(args): Promise<ActionOutcome<ClockRecordOutput>> {
+      async run(args) {
         const at = args.at ?? ops.now();
         let entry: ClockEntry;
         if (args.payloadJson !== undefined && args.payloadJson !== "") {
@@ -313,28 +227,15 @@ export function clockCommands(ops: ClockCommandOps) {
           try {
             parsed = JSON.parse(args.payloadJson);
           } catch {
-            return {
-              ok: false,
-              error: {
-                code: "invalid",
-                field: "payloadJson",
-                retryable: false,
-                messageKey: "Measurement payload must be valid JSON.",
-                nextStep: "Pass a valid JSON object for --payloadJson.",
-              },
-            };
+            return refused(
+              "invalid",
+              "Measurement payload must be valid JSON.",
+              "payloadJson",
+              "Pass a valid JSON object for --payloadJson.",
+            );
           }
           if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-            return {
-              ok: false,
-              error: {
-                code: "invalid",
-                field: "payloadJson",
-                retryable: false,
-                messageKey: "Measurement payload must be a JSON object.",
-                nextStep: "Pass a JSON object for --payloadJson.",
-              },
-            };
+            return refused("invalid", "Measurement payload must be a JSON object.", "payloadJson", "Pass a JSON object for --payloadJson.");
           }
           entry = { ...(parsed as Record<string, unknown>), kind: args.kind, at };
         } else {
@@ -346,18 +247,10 @@ export function clockCommands(ops: ClockCommandOps) {
           };
         }
         const saved = await ops.recordEntry(entry);
-        return {
-          ok: true,
-          data: {
-            recorded: saved.recorded,
-            kind: args.kind,
-            at,
-            total: saved.total,
-          },
-        };
+        return { ok: true, data: { recorded: saved.recorded, kind: args.kind, at, total: saved.total } };
       },
-    },
-    export: {
+    }),
+    export: cmd({
       doc: "Export locally recorded clock measurements as JSON or CSV text offline.",
       effect: "read",
       args: s.object({
@@ -370,35 +263,23 @@ export function clockCommands(ops: ClockCommandOps) {
         content: s.string(),
         count: s.int(),
       }),
-      async run(args): Promise<ActionOutcome<ClockExportOutput>> {
-        const format = args.format ?? "json";
+      async run(args) {
+        const format: "json" | "csv" = args.format ?? "json";
         const list = await ops.readLog();
         const stamp = stampOf(ops.now());
-        if (format === "csv") {
-          return {
-            ok: true,
-            data: {
-              format: "csv",
-              filename: `sibian-clock-${stamp}.csv`,
-              mime: "text/csv;charset=utf-8",
-              content: csvOf(list),
-              count: list.length,
-            },
-          };
-        }
         return {
           ok: true,
           data: {
-            format: "json",
-            filename: `sibian-clock-${stamp}.json`,
-            mime: "application/json",
-            content: `${JSON.stringify(list, null, 2)}\n`,
+            format,
+            filename: `sibian-clock-${stamp}.${format}`,
+            mime: format === "csv" ? "text/csv;charset=utf-8" : "application/json",
+            content: format === "csv" ? csvOf(list) : `${JSON.stringify(list, null, 2)}\n`,
             count: list.length,
           },
         };
       },
-    },
-    clear: {
+    }),
+    clear: cmd({
       doc: "Clear all locally recorded startup and network probe measurements on this device.",
       effect: "write",
       args: s.object({}),
@@ -406,18 +287,14 @@ export function clockCommands(ops: ClockCommandOps) {
         cleared: s.boolean(),
         previousCount: s.int(),
       }),
-      async run(): Promise<ActionOutcome<ClockClearOutput>> {
+      async run() {
         const previousCount = await ops.clearLog();
-        return {
-          ok: true,
-          data: {
-            cleared: true,
-            previousCount,
-          },
-        };
+        return { ok: true, data: { cleared: true, previousCount } };
       },
-    },
-  });
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type ClockCommands = ReturnType<typeof clockCommands>;
+export type ClockClearOutput = CommandData<ClockCommands["clear"]>;

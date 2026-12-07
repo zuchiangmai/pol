@@ -1,10 +1,13 @@
 import {
   type ActionOutcome,
-  actionErrorOf,
+  type CommandData,
+  type CommandDefinition,
   defineCommands,
   recordCodeMap,
+  refused,
   resolvePersonSlug,
   resolveRecordSlug,
+  type Schema,
   s,
   shortCodeOfId,
 } from "@pol/app-kit";
@@ -18,130 +21,8 @@ import {
   type PoapFrame,
   type PoapImage,
   type PoapMode,
-  type PoapOrigin,
   type PoapSnap,
 } from "./model.ts";
-
-interface PoapDropSummary {
-  readonly id: string;
-  readonly code: string;
-  readonly key: string;
-  readonly by: string;
-  readonly at: number;
-  readonly title: string;
-  readonly about: string;
-  readonly event: string;
-  readonly eventCode?: string;
-  readonly eventTitle: string;
-  readonly frame: PoapFrame;
-  readonly image?: PoapImage;
-  readonly mode: PoapMode;
-  readonly secret?: string;
-  readonly active: boolean;
-  readonly pending: boolean;
-  readonly canManage: boolean;
-  readonly owned: boolean;
-  readonly ownedAt?: number;
-  readonly ownedVia?: PoapOrigin;
-  readonly eligible: boolean;
-  readonly revoked: boolean;
-  readonly count: number;
-  readonly holders: readonly {
-    readonly who: string;
-    readonly at: number;
-    readonly via: PoapOrigin;
-    readonly by: string;
-    readonly pending: boolean;
-  }[];
-}
-
-interface PoapEventDropCode {
-  readonly id: string;
-  readonly code: string;
-  readonly title: string;
-  readonly mode: PoapMode;
-  readonly active: boolean;
-  readonly count: number;
-  readonly owned: boolean;
-  readonly secret?: string;
-}
-
-interface PoapEventItem {
-  readonly id: string;
-  readonly code: string;
-  readonly title: string;
-  readonly start: number;
-  readonly tz: string;
-  readonly canManage: boolean;
-  readonly checkedIn: boolean;
-  readonly drops: readonly PoapEventDropCode[];
-}
-
-interface PoapListOutput {
-  readonly city?: { readonly id: string; readonly name: string; readonly canIssueCity: boolean };
-  readonly me: string;
-  readonly artAvailable: boolean;
-  readonly total: number;
-  readonly drops: readonly PoapDropSummary[];
-}
-
-interface PoapShowOutput {
-  readonly drop: PoapDropSummary;
-}
-
-interface PoapEventsOutput {
-  readonly total: number;
-  readonly events: readonly PoapEventItem[];
-}
-
-export interface PoapDropMutationOutput {
-  readonly id: string;
-  readonly code: string;
-  readonly key: string;
-  readonly title: string;
-  readonly event: string;
-  readonly mode: PoapMode;
-  readonly frame: PoapFrame;
-  readonly active: boolean;
-}
-
-export interface PoapRemoveOutput {
-  readonly removed: boolean;
-  readonly id: string;
-  readonly code: string;
-}
-
-export interface PoapClaimOutput {
-  readonly claimed: boolean;
-  readonly alreadyOwned: boolean;
-  readonly id: string;
-  readonly code: string;
-  readonly mode: PoapMode;
-}
-
-export interface PoapGrantOutput {
-  readonly granted: boolean;
-  readonly id: string;
-  readonly code: string;
-  readonly who: string;
-}
-
-export interface PoapRevokeOutput {
-  readonly revoked: boolean;
-  readonly id: string;
-  readonly code: string;
-  readonly who: string;
-}
-
-export interface PoapUploadImageOutput {
-  readonly cid: string;
-  readonly type: string;
-  readonly size: number;
-}
-
-export interface PoapDrawArtOutput {
-  readonly images: readonly PoapImage[];
-}
 
 interface PoapCommandOps {
   readSnap(): Promise<PoapSnap>;
@@ -219,86 +100,18 @@ const eventSchema = s.object({
   drops: s.array(eventDropCodeSchema),
 });
 
-interface PoapCommandArgs {
-  readonly list: {
-    readonly mine?: boolean;
-    readonly event?: string;
-    readonly active?: boolean;
-    readonly mode?: PoapMode;
-    readonly limit?: number;
-  };
-  readonly show: {
-    readonly id: string;
-  };
-  readonly events: {
-    readonly manageable?: boolean;
-  };
-  readonly issue: {
-    readonly title: string;
-    readonly about?: string;
-    readonly event?: string;
-    readonly frame?: PoapFrame;
-    readonly mode?: PoapMode;
-    readonly secret?: string;
-    readonly active?: boolean;
-    readonly imageCid?: string;
-    readonly imageType?: string;
-    readonly imageSize?: number;
-  };
-  readonly update: {
-    readonly id: string;
-    readonly title: string;
-    readonly about?: string;
-    readonly event?: string;
-    readonly frame?: PoapFrame;
-    readonly mode?: PoapMode;
-    readonly secret?: string;
-    readonly active?: boolean;
-    readonly imageCid?: string;
-    readonly imageType?: string;
-    readonly imageSize?: number;
-    readonly clearImage?: boolean;
-  };
-  readonly remove: {
-    readonly id: string;
-  };
-  readonly claim: {
-    readonly id: string;
-    readonly secret?: string;
-  };
-  readonly grant: {
-    readonly id: string;
-    readonly who: string;
-    readonly note?: string;
-  };
-  readonly revoke: {
-    readonly id: string;
-    readonly who: string;
-  };
-  readonly uploadImage: {
-    readonly bytes: Uint8Array;
-    readonly type: string;
-  };
-  readonly drawArt: {
-    readonly prompt: string;
-  };
-}
+const dropMutationRet = s.object({
+  id: s.string(),
+  code: s.string(),
+  key: s.string(),
+  title: s.string(),
+  event: s.string(),
+  mode: s.oneOf("checkin", "secret", "manual"),
+  frame: s.oneOf("stamp", "badge", "date"),
+  active: s.boolean(),
+});
 
-interface PoapCommandRet {
-  readonly list: PoapListOutput;
-  readonly show: PoapShowOutput;
-  readonly events: PoapEventsOutput;
-  readonly issue: PoapDropMutationOutput;
-  readonly update: PoapDropMutationOutput;
-  readonly remove: PoapRemoveOutput;
-  readonly claim: PoapClaimOutput;
-  readonly grant: PoapGrantOutput;
-  readonly revoke: PoapRevokeOutput;
-  readonly uploadImage: PoapUploadImageOutput;
-  readonly drawArt: PoapDrawArtOutput;
-}
-
-function serializeDrop(drop: PoapDrop, dropCodes: ReadonlyMap<string, string>, evCodes: ReadonlyMap<string, string>): PoapDropSummary {
+function serializeDrop(drop: PoapDrop, dropCodes: ReadonlyMap<string, string>, evCodes: ReadonlyMap<string, string>) {
   const code = dropCodes.get(drop.id) ?? shortCodeOfId(drop.id, dropCodes);
   const eventCode = drop.event ? (evCodes.get(drop.event) ?? shortCodeOfId(drop.event, evCodes)) : undefined;
   return {
@@ -379,29 +192,29 @@ function imageFromScalars(
 ): PoapImage | null {
   if (clear) return null;
   if (cid !== undefined && cid.trim() !== "") {
-    return {
-      cid: cid.trim(),
-      type: type?.trim() || "image/png",
-      size: size ?? 0,
-    };
+    return { cid: cid.trim(), type: type?.trim() || "image/png", size: size ?? 0 };
   }
   return fallback;
 }
 
-function fail(err: unknown, nextStep: string): ActionOutcome<never> {
-  const base = actionErrorOf(err);
-  return {
-    ok: false,
-    error: {
-      ...base,
-      nextStep: base.nextStep ?? nextStep,
-    },
-  };
+const dropNotFound = (nextStep: string) => refused("not_found", "POAP not found", "id", nextStep);
+
+function cmd<Args = Readonly<Record<never, never>>, Ret = unknown>(
+  def: Omit<CommandDefinition<Args, Ret>, "run"> & { readonly run: (args: NoInfer<Args>) => Promise<ActionOutcome<Ret>> },
+) {
+  return def;
 }
 
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> | undefined } ? A : Readonly<Record<never, never>>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...args: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
+
 export function poapCommands(ops: PoapCommandOps) {
-  return defineCommands<PoapCommandArgs, PoapCommandRet>({
-    list: {
+  const defs = {
+    list: cmd({
       doc: "List POAP drops in the current city from local device state.",
       effect: "read",
       args: s.object({
@@ -412,134 +225,95 @@ export function poapCommands(ops: PoapCommandOps) {
         limit: s.optional(s.doc(s.int(), "Maximum number of drops to return")),
       }),
       ret: s.object({
-        city: s.optional(
-          s.object({
-            id: s.string(),
-            name: s.string(),
-            canIssueCity: s.boolean(),
-          }),
-        ),
+        city: s.optional(s.object({ id: s.string(), name: s.string(), canIssueCity: s.boolean() })),
         me: s.string(),
         artAvailable: s.boolean(),
         total: s.int(),
         drops: s.array(dropSchema),
       }),
-      async run(args): Promise<ActionOutcome<PoapListOutput>> {
-        try {
-          const snap = await ops.readSnap();
-          const dropCodes = recordCodeMap(snap.drops.map((d) => d.id));
-          const evCodes = recordCodeMap(snap.events.map((e) => e.id));
-          let list = snap.drops;
-          if (args.mine === true) list = list.filter((d) => d.owned);
-          if (args.event !== undefined && args.event.trim() !== "") {
-            const evId = resolveEventRef(args.event, snap, evCodes);
-            list = list.filter((d) => d.event === evId);
-          }
-          if (args.active !== undefined) list = list.filter((d) => d.active === args.active);
-          if (args.mode !== undefined) list = list.filter((d) => d.mode === args.mode);
-          const total = list.length;
-          if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
-          return {
-            ok: true,
-            data: {
-              ...(snap.city ? { city: { id: snap.city.id, name: snap.city.name, canIssueCity: snap.city.canIssueCity } } : {}),
-              me: snap.me,
-              artAvailable: snap.artAvailable,
-              total,
-              drops: list.map((d) => serializeDrop(d, dropCodes, evCodes)),
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check local device state and retry poap.list.");
+      nextStep: "Check local device state and retry poap.list.",
+      async run(args) {
+        const snap = await ops.readSnap();
+        const dropCodes = recordCodeMap(snap.drops.map((d) => d.id));
+        const evCodes = recordCodeMap(snap.events.map((e) => e.id));
+        let list = snap.drops;
+        if (args.mine === true) list = list.filter((d) => d.owned);
+        if (args.event !== undefined && args.event.trim() !== "") {
+          const evId = resolveEventRef(args.event, snap, evCodes);
+          list = list.filter((d) => d.event === evId);
         }
+        if (args.active !== undefined) list = list.filter((d) => d.active === args.active);
+        if (args.mode !== undefined) list = list.filter((d) => d.mode === args.mode);
+        const total = list.length;
+        if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
+        return {
+          ok: true,
+          data: {
+            ...(snap.city ? { city: { id: snap.city.id, name: snap.city.name, canIssueCity: snap.city.canIssueCity } } : {}),
+            me: snap.me,
+            artAvailable: snap.artAvailable,
+            total,
+            drops: list.map((d) => serializeDrop(d, dropCodes, evCodes)),
+          },
+        };
       },
-    },
-    show: {
+    }),
+    show: cmd({
       doc: "Inspect one POAP drop by short code, slug, key, or full did~key ID.",
       effect: "read",
       args: s.object({
         id: s.doc(s.text(256), "POAP drop short code, slug, key, or full did~key ID"),
       }),
-      ret: s.object({
-        drop: dropSchema,
-      }),
-      errs: {
-        not_found: "POAP not found",
+      ret: s.object({ drop: dropSchema }),
+      errs: { not_found: "POAP not found" },
+      nextStep: "Run poap.list and retry poap.show.",
+      async run({ id }) {
+        const snap = await ops.readSnap();
+        const dropCodes = recordCodeMap(snap.drops.map((d) => d.id));
+        const evCodes = recordCodeMap(snap.events.map((e) => e.id));
+        const found = resolveDropTarget(id, snap.drops, dropCodes);
+        if (!found) return dropNotFound("Run poap.list to inspect available POAP drop codes and IDs.");
+        return { ok: true, data: { drop: serializeDrop(found, dropCodes, evCodes) } };
       },
-      async run({ id }): Promise<ActionOutcome<PoapShowOutput>> {
-        try {
-          const snap = await ops.readSnap();
-          const dropCodes = recordCodeMap(snap.drops.map((d) => d.id));
-          const evCodes = recordCodeMap(snap.events.map((e) => e.id));
-          const found = resolveDropTarget(id, snap.drops, dropCodes);
-          if (!found) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "POAP not found",
-                nextStep: "Run poap.list to inspect available POAP drop codes and IDs.",
-              },
-            };
-          }
-          return { ok: true, data: { drop: serializeDrop(found, dropCodes, evCodes) } };
-        } catch (err) {
-          return fail(err, "Run poap.list and retry poap.show.");
-        }
-      },
-    },
-    events: {
+    }),
+    events: cmd({
       doc: "List city events with their short codes and linked POAP drops from local state.",
       effect: "read",
       args: s.object({
         manageable: s.optional(s.doc(s.boolean(), "Only include events the signed-in person can manage")),
       }),
-      ret: s.object({
-        total: s.int(),
-        events: s.array(eventSchema),
-      }),
-      async run(args): Promise<ActionOutcome<PoapEventsOutput>> {
-        try {
-          const snap = await ops.readSnap();
-          const dropCodes = recordCodeMap(snap.drops.map((d) => d.id));
-          const evCodes = recordCodeMap(snap.events.map((e) => e.id));
-          const filtered = args.manageable === true ? snap.events.filter((e) => e.canManage) : snap.events;
-          const items: PoapEventItem[] = filtered.map((ev) => {
-            const evCode = evCodes.get(ev.id) ?? shortCodeOfId(ev.id, evCodes);
-            const linked = snap.drops
-              .filter((d) => d.event === ev.id)
-              .map(
-                (d): PoapEventDropCode => ({
-                  id: d.id,
-                  code: dropCodes.get(d.id) ?? shortCodeOfId(d.id, dropCodes),
-                  title: d.title,
-                  mode: d.mode,
-                  active: d.active,
-                  count: d.count,
-                  owned: d.owned,
-                  ...(d.canManage && d.secret !== "" ? { secret: d.secret } : {}),
-                }),
-              );
-            return {
-              id: ev.id,
-              code: evCode,
-              title: ev.title,
-              start: ev.start,
-              tz: ev.tz,
-              canManage: ev.canManage,
-              checkedIn: ev.checkedIn,
-              drops: linked,
-            };
-          });
-          return { ok: true, data: { total: items.length, events: items } };
-        } catch (err) {
-          return fail(err, "Check local device state and retry poap.events.");
-        }
+      ret: s.object({ total: s.int(), events: s.array(eventSchema) }),
+      nextStep: "Check local device state and retry poap.events.",
+      async run(args) {
+        const snap = await ops.readSnap();
+        const dropCodes = recordCodeMap(snap.drops.map((d) => d.id));
+        const evCodes = recordCodeMap(snap.events.map((e) => e.id));
+        const filtered = args.manageable === true ? snap.events.filter((e) => e.canManage) : snap.events;
+        const items = filtered.map((ev) => ({
+          id: ev.id,
+          code: evCodes.get(ev.id) ?? shortCodeOfId(ev.id, evCodes),
+          title: ev.title,
+          start: ev.start,
+          tz: ev.tz,
+          canManage: ev.canManage,
+          checkedIn: ev.checkedIn,
+          drops: snap.drops
+            .filter((d) => d.event === ev.id)
+            .map((d) => ({
+              id: d.id,
+              code: dropCodes.get(d.id) ?? shortCodeOfId(d.id, dropCodes),
+              title: d.title,
+              mode: d.mode,
+              active: d.active,
+              count: d.count,
+              owned: d.owned,
+              ...(d.canManage && d.secret !== "" ? { secret: d.secret } : {}),
+            })),
+        }));
+        return { ok: true, data: { total: items.length, events: items } };
       },
-    },
-    issue: {
+    }),
+    issue: cmd({
       doc: "Issue a new city or event-linked POAP drop.",
       effect: "write",
       args: s.object({
@@ -554,62 +328,48 @@ export function poapCommands(ops: PoapCommandOps) {
         imageType: s.optional(s.doc(s.string(128), "Uploaded artwork MIME type")),
         imageSize: s.optional(s.doc(s.int(), "Uploaded artwork size in bytes")),
       }),
-      ret: s.object({
-        id: s.string(),
-        code: s.string(),
-        key: s.string(),
-        title: s.string(),
-        event: s.string(),
-        mode: s.oneOf("checkin", "secret", "manual"),
-        frame: s.oneOf("stamp", "badge", "date"),
-        active: s.boolean(),
-      }),
+      ret: dropMutationRet,
       errs: {
         invalid: "Title, event link, or secret is invalid.",
         forbidden: "Only residents, event hosts, or coordinators can issue POAPs.",
       },
-      async run(args): Promise<ActionOutcome<PoapDropMutationOutput>> {
-        try {
-          const snapBefore = await ops.readSnap();
-          const evCodes = recordCodeMap(snapBefore.events.map((e) => e.id));
-          const eventRef = resolveEventRef(args.event, snapBefore, evCodes);
-          const frame: PoapFrame = args.frame ?? "stamp";
-          const mode: PoapMode = args.mode ?? (eventRef ? "checkin" : "secret");
-          const image = imageFromScalars(args.imageCid, args.imageType, args.imageSize, null, false);
-          const id = await ops.createDrop({
-            title: args.title,
-            ...(args.about !== undefined ? { about: args.about } : {}),
-            ...(eventRef !== "" ? { event: eventRef } : {}),
-            frame,
-            image,
+      nextStep: "Verify title, mode, permissions, and linked event via poap.events, then retry poap.issue.",
+      async run(args) {
+        const snapBefore = await ops.readSnap();
+        const evCodes = recordCodeMap(snapBefore.events.map((e) => e.id));
+        const eventRef = resolveEventRef(args.event, snapBefore, evCodes);
+        const frame: PoapFrame = args.frame ?? "stamp";
+        const mode: PoapMode = args.mode ?? (eventRef ? "checkin" : "secret");
+        const image = imageFromScalars(args.imageCid, args.imageType, args.imageSize, null, false);
+        const id = await ops.createDrop({
+          title: args.title,
+          ...(args.about !== undefined ? { about: args.about } : {}),
+          ...(eventRef !== "" ? { event: eventRef } : {}),
+          frame,
+          image,
+          mode,
+          ...(args.secret !== undefined ? { secret: args.secret } : {}),
+          active: args.active !== false,
+        });
+        const snapAfter = await ops.readSnap();
+        const dropCodes = recordCodeMap([...snapAfter.drops.map((d) => d.id), id]);
+        const sep = id.indexOf("~");
+        return {
+          ok: true,
+          data: {
+            id,
+            code: dropCodes.get(id) ?? shortCodeOfId(id, dropCodes),
+            key: sep >= 0 ? id.slice(sep + 1) : id,
+            title: args.title.trim(),
+            event: eventRef,
             mode,
-            ...(args.secret !== undefined ? { secret: args.secret } : {}),
+            frame,
             active: args.active !== false,
-          });
-          const snapAfter = await ops.readSnap();
-          const dropCodes = recordCodeMap([...snapAfter.drops.map((d) => d.id), id]);
-          const code = dropCodes.get(id) ?? shortCodeOfId(id, dropCodes);
-          const sep = id.indexOf("~");
-          const key = sep >= 0 ? id.slice(sep + 1) : id;
-          return {
-            ok: true,
-            data: {
-              id,
-              code,
-              key,
-              title: args.title.trim(),
-              event: eventRef,
-              mode,
-              frame,
-              active: args.active !== false,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Verify title, mode, permissions, and linked event via poap.events, then retry poap.issue.");
-        }
+          },
+        };
       },
-    },
-    update: {
+    }),
+    update: cmd({
       doc: "Update an existing POAP drop by short code, slug, key, or full ID.",
       effect: "write",
       args: s.object({
@@ -626,113 +386,70 @@ export function poapCommands(ops: PoapCommandOps) {
         imageSize: s.optional(s.doc(s.int(), "Updated artwork size in bytes")),
         clearImage: s.optional(s.doc(s.boolean(), "Clear existing artwork image")),
       }),
-      ret: s.object({
-        id: s.string(),
-        code: s.string(),
-        key: s.string(),
-        title: s.string(),
-        event: s.string(),
-        mode: s.oneOf("checkin", "secret", "manual"),
-        frame: s.oneOf("stamp", "badge", "date"),
-        active: s.boolean(),
-      }),
+      ret: dropMutationRet,
       errs: {
         not_found: "POAP not found",
         forbidden: "Only the original issuer can edit this drop.",
       },
-      async run(args): Promise<ActionOutcome<PoapDropMutationOutput>> {
-        try {
-          const snap = await ops.readSnap();
-          const dropCodes = recordCodeMap(snap.drops.map((d) => d.id));
-          const evCodes = recordCodeMap(snap.events.map((e) => e.id));
-          const existing = resolveDropTarget(args.id, snap.drops, dropCodes);
-          if (!existing) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "POAP not found",
-                nextStep: "Run poap.list to find a valid POAP drop code or ID.",
-              },
-            };
-          }
-          const eventRef = args.event !== undefined ? resolveEventRef(args.event, snap, evCodes) : existing.event;
-          const frame: PoapFrame = args.frame ?? existing.frame;
-          const mode: PoapMode = args.mode ?? existing.mode;
-          const active = args.active ?? existing.active;
-          const image = imageFromScalars(args.imageCid, args.imageType, args.imageSize, existing.image, args.clearImage === true);
-          await ops.updateDrop(existing.id, {
-            title: args.title,
-            about: args.about ?? existing.about,
+      nextStep: "Verify issuer permissions and parameters, then retry poap.update.",
+      async run(args) {
+        const snap = await ops.readSnap();
+        const dropCodes = recordCodeMap(snap.drops.map((d) => d.id));
+        const evCodes = recordCodeMap(snap.events.map((e) => e.id));
+        const existing = resolveDropTarget(args.id, snap.drops, dropCodes);
+        if (!existing) return dropNotFound("Run poap.list to find a valid POAP drop code or ID.");
+        const eventRef = args.event !== undefined ? resolveEventRef(args.event, snap, evCodes) : existing.event;
+        const frame: PoapFrame = args.frame ?? existing.frame;
+        const mode: PoapMode = args.mode ?? existing.mode;
+        const active = args.active ?? existing.active;
+        const image = imageFromScalars(args.imageCid, args.imageType, args.imageSize, existing.image, args.clearImage === true);
+        await ops.updateDrop(existing.id, {
+          title: args.title,
+          about: args.about ?? existing.about,
+          event: eventRef,
+          frame,
+          image,
+          mode,
+          secret: args.secret ?? existing.secret,
+          active,
+        });
+        return {
+          ok: true,
+          data: {
+            id: existing.id,
+            code: dropCodes.get(existing.id) ?? shortCodeOfId(existing.id, dropCodes),
+            key: existing.key,
+            title: args.title.trim(),
             event: eventRef,
-            frame,
-            image,
             mode,
-            secret: args.secret ?? existing.secret,
+            frame,
             active,
-          });
-          const code = dropCodes.get(existing.id) ?? shortCodeOfId(existing.id, dropCodes);
-          return {
-            ok: true,
-            data: {
-              id: existing.id,
-              code,
-              key: existing.key,
-              title: args.title.trim(),
-              event: eventRef,
-              mode,
-              frame,
-              active,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Verify issuer permissions and parameters, then retry poap.update.");
-        }
+          },
+        };
       },
-    },
-    remove: {
+    }),
+    remove: cmd({
       doc: "Delete a POAP drop by short code, slug, key, or full ID (original issuer only).",
       effect: "write",
       args: s.object({
         id: s.doc(s.text(256), "POAP drop short code, slug, key, or full did~key ID"),
       }),
-      ret: s.object({
-        removed: s.boolean(),
-        id: s.string(),
-        code: s.string(),
-      }),
+      ret: s.object({ removed: s.boolean(), id: s.string(), code: s.string() }),
       errs: {
         not_found: "POAP not found",
         forbidden: "Only the original issuer can delete this POAP drop.",
       },
-      async run({ id }): Promise<ActionOutcome<PoapRemoveOutput>> {
-        try {
-          const snap = await ops.readSnap();
-          const dropCodes = recordCodeMap(snap.drops.map((d) => d.id));
-          const existing = resolveDropTarget(id, snap.drops, dropCodes);
-          if (!existing) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "POAP not found",
-                nextStep: "Run poap.list to verify the POAP code or ID.",
-              },
-            };
-          }
-          const { removed } = await ops.deleteDrop(existing.id);
-          const code = dropCodes.get(existing.id) ?? shortCodeOfId(existing.id, dropCodes);
-          return { ok: true, data: { removed, id: existing.id, code } };
-        } catch (err) {
-          return fail(err, "Verify you are the original issuer and retry poap.remove.");
-        }
+      nextStep: "Verify you are the original issuer and retry poap.remove.",
+      async run({ id }) {
+        const snap = await ops.readSnap();
+        const dropCodes = recordCodeMap(snap.drops.map((d) => d.id));
+        const existing = resolveDropTarget(id, snap.drops, dropCodes);
+        if (!existing) return dropNotFound("Run poap.list to verify the POAP code or ID.");
+        const { removed } = await ops.deleteDrop(existing.id);
+        return { ok: true, data: { removed, id: existing.id, code: dropCodes.get(existing.id) ?? shortCodeOfId(existing.id, dropCodes) } };
       },
-    },
-    claim: {
+    }),
+    claim: cmd({
       doc: "Claim a POAP drop by short code, slug, key, or ID using event check-in or a venue secret.",
       effect: "write",
       args: s.object({
@@ -751,41 +468,26 @@ export function poapCommands(ops: PoapCommandOps) {
         forbidden: "Cannot claim this POAP (not checked in, paused, manual-only, or revoked).",
         invalid: "Incorrect claim secret.",
       },
-      async run(args): Promise<ActionOutcome<PoapClaimOutput>> {
-        try {
-          const snap = await ops.readSnap();
-          const dropCodes = recordCodeMap(snap.drops.map((d) => d.id));
-          const drop = resolveDropTarget(args.id, snap.drops, dropCodes);
-          if (!drop) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "POAP not found",
-                nextStep: "Run poap.list to find the POAP code or ID.",
-              },
-            };
-          }
-          const code = dropCodes.get(drop.id) ?? shortCodeOfId(drop.id, dropCodes);
-          const { claimed } = await ops.claimDrop(drop.id, args.secret ?? "");
-          return {
-            ok: true,
-            data: {
-              claimed,
-              alreadyOwned: !claimed,
-              id: drop.id,
-              code,
-              mode: drop.mode,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Verify check-in status or --secret and retry poap.claim.");
-        }
+      nextStep: "Verify check-in status or --secret and retry poap.claim.",
+      async run(args) {
+        const snap = await ops.readSnap();
+        const dropCodes = recordCodeMap(snap.drops.map((d) => d.id));
+        const drop = resolveDropTarget(args.id, snap.drops, dropCodes);
+        if (!drop) return dropNotFound("Run poap.list to find the POAP code or ID.");
+        const { claimed } = await ops.claimDrop(drop.id, args.secret ?? "");
+        return {
+          ok: true,
+          data: {
+            claimed,
+            alreadyOwned: !claimed,
+            id: drop.id,
+            code: dropCodes.get(drop.id) ?? shortCodeOfId(drop.id, dropCodes),
+            mode: drop.mode,
+          },
+        };
       },
-    },
-    grant: {
+    }),
+    grant: cmd({
       doc: "Manually airdrop a POAP drop to a person by @handle, u-code, or DID.",
       effect: "write",
       args: s.object({
@@ -793,112 +495,65 @@ export function poapCommands(ops: PoapCommandOps) {
         who: s.doc(s.text(256), "Recipient @handle, u-code, or did:..."),
         note: s.optional(s.doc(s.string(200), "Optional airdrop note")),
       }),
-      ret: s.object({
-        granted: s.boolean(),
-        id: s.string(),
-        code: s.string(),
-        who: s.string(),
-      }),
+      ret: s.object({ granted: s.boolean(), id: s.string(), code: s.string(), who: s.string() }),
       errs: {
         not_found: "POAP or recipient not found.",
         forbidden: "Only the issuer or a coordinator can airdrop this POAP.",
         invalid: "Enter a valid identity DID.",
       },
-      async run(args): Promise<ActionOutcome<PoapGrantOutput>> {
-        try {
-          const snap = await ops.readSnap();
-          const dropCodes = recordCodeMap(snap.drops.map((d) => d.id));
-          const drop = resolveDropTarget(args.id, snap.drops, dropCodes);
-          if (!drop) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "POAP not found",
-                nextStep: "Run poap.list to inspect available POAP drop codes.",
-              },
-            };
-          }
-          const targetDid = await resolvePersonDid(args.who, snap, drop, ops);
-          if (!targetDid?.startsWith("did:")) {
-            return {
-              ok: false,
-              error: {
-                code: "invalid",
-                field: "who",
-                retryable: false,
-                messageKey: "Enter a valid identity DID.",
-                nextStep: "Pass a resident @handle, u-code, or full did:zu:... identifier.",
-              },
-            };
-          }
-          await ops.grantDrop(drop.id, targetDid, args.note ?? "");
-          const code = dropCodes.get(drop.id) ?? shortCodeOfId(drop.id, dropCodes);
-          return { ok: true, data: { granted: true, id: drop.id, code, who: targetDid } };
-        } catch (err) {
-          return fail(err, "Verify issuer permissions and recipient identity, then retry poap.grant.");
+      nextStep: "Verify issuer permissions and recipient identity, then retry poap.grant.",
+      async run(args) {
+        const snap = await ops.readSnap();
+        const dropCodes = recordCodeMap(snap.drops.map((d) => d.id));
+        const drop = resolveDropTarget(args.id, snap.drops, dropCodes);
+        if (!drop) return dropNotFound("Run poap.list to inspect available POAP drop codes.");
+        const targetDid = await resolvePersonDid(args.who, snap, drop, ops);
+        if (!targetDid?.startsWith("did:")) {
+          return refused(
+            "invalid",
+            "Enter a valid identity DID.",
+            "who",
+            "Pass a resident @handle, u-code, or full did:zu:... identifier.",
+          );
         }
+        await ops.grantDrop(drop.id, targetDid, args.note ?? "");
+        return {
+          ok: true,
+          data: { granted: true, id: drop.id, code: dropCodes.get(drop.id) ?? shortCodeOfId(drop.id, dropCodes), who: targetDid },
+        };
       },
-    },
-    revoke: {
+    }),
+    revoke: cmd({
       doc: "Revoke a POAP drop from a holder by @handle, u-code, or DID.",
       effect: "write",
       args: s.object({
         id: s.doc(s.text(256), "POAP drop short code, slug, key, or full did~key ID"),
         who: s.doc(s.text(256), "Holder @handle, u-code, or did:..."),
       }),
-      ret: s.object({
-        revoked: s.boolean(),
-        id: s.string(),
-        code: s.string(),
-        who: s.string(),
-      }),
+      ret: s.object({ revoked: s.boolean(), id: s.string(), code: s.string(), who: s.string() }),
       errs: {
         not_found: "POAP not found",
         forbidden: "Only the issuer or a coordinator can revoke this POAP.",
         invalid: "Enter a valid identity DID.",
       },
-      async run(args): Promise<ActionOutcome<PoapRevokeOutput>> {
-        try {
-          const snap = await ops.readSnap();
-          const dropCodes = recordCodeMap(snap.drops.map((d) => d.id));
-          const drop = resolveDropTarget(args.id, snap.drops, dropCodes);
-          if (!drop) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "POAP not found",
-                nextStep: "Run poap.list to inspect available POAP drop codes.",
-              },
-            };
-          }
-          const targetDid = await resolvePersonDid(args.who, snap, drop, ops);
-          if (!targetDid?.startsWith("did:")) {
-            return {
-              ok: false,
-              error: {
-                code: "invalid",
-                field: "who",
-                retryable: false,
-                messageKey: "Enter a valid identity DID.",
-                nextStep: "Pass a holder @handle, u-code, or full did:zu:... identifier.",
-              },
-            };
-          }
-          await ops.revokeDrop(drop.id, targetDid);
-          const code = dropCodes.get(drop.id) ?? shortCodeOfId(drop.id, dropCodes);
-          return { ok: true, data: { revoked: true, id: drop.id, code, who: targetDid } };
-        } catch (err) {
-          return fail(err, "Verify issuer permissions and holder identity, then retry poap.revoke.");
+      nextStep: "Verify issuer permissions and holder identity, then retry poap.revoke.",
+      async run(args) {
+        const snap = await ops.readSnap();
+        const dropCodes = recordCodeMap(snap.drops.map((d) => d.id));
+        const drop = resolveDropTarget(args.id, snap.drops, dropCodes);
+        if (!drop) return dropNotFound("Run poap.list to inspect available POAP drop codes.");
+        const targetDid = await resolvePersonDid(args.who, snap, drop, ops);
+        if (!targetDid?.startsWith("did:")) {
+          return refused("invalid", "Enter a valid identity DID.", "who", "Pass a holder @handle, u-code, or full did:zu:... identifier.");
         }
+        await ops.revokeDrop(drop.id, targetDid);
+        return {
+          ok: true,
+          data: { revoked: true, id: drop.id, code: dropCodes.get(drop.id) ?? shortCodeOfId(drop.id, dropCodes), who: targetDid },
+        };
       },
-    },
-    uploadImage: {
+    }),
+    uploadImage: cmd({
       doc: "Store POAP artwork image bytes (Uint8Array) in local blob storage and return its CID.",
       effect: "write",
       args: s.object({
@@ -906,41 +561,37 @@ export function poapCommands(ops: PoapCommandOps) {
         type: s.doc(s.text(128), "Image MIME type such as image/png"),
       }),
       ret: imageSchema,
-      errs: {
-        invalid: "Only image files are supported.",
+      errs: { invalid: "Only image files are supported." },
+      nextStep: "Pass valid image bytes (<= 1.5 MB) and image/* MIME type.",
+      async run(args) {
+        return { ok: true, data: await ops.uploadImage({ bytes: args.bytes, type: args.type }) };
       },
-      async run(args): Promise<ActionOutcome<PoapUploadImageOutput>> {
-        try {
-          const img = await ops.uploadImage({ bytes: args.bytes, type: args.type });
-          return { ok: true, data: img };
-        } catch (err) {
-          return fail(err, "Pass valid image bytes (<= 1.5 MB) and image/* MIME type.");
-        }
-      },
-    },
-    drawArt: {
+    }),
+    drawArt: cmd({
       doc: "Generate 4 square POAP artwork candidates using the city's art service.",
       effect: "write",
       args: s.object({
         prompt: s.doc(s.string(POAP_PROMPT_MAX), "Artwork generation prompt"),
       }),
-      ret: s.object({
-        images: s.array(imageSchema),
-      }),
+      ret: s.object({ images: s.array(imageSchema) }),
       errs: {
         invalid: "Enter an artwork prompt first.",
         unavailable: "Artwork drawing is not enabled in this city.",
       },
-      async run(args): Promise<ActionOutcome<PoapDrawArtOutput>> {
-        try {
-          const images = await ops.drawArt(args.prompt);
-          return { ok: true, data: { images } };
-        } catch (err) {
-          return fail(err, "Verify svc.art is enabled in this city and pass a non-empty --prompt.");
-        }
+      nextStep: "Verify svc.art is enabled in this city and pass a non-empty --prompt.",
+      async run(args) {
+        return { ok: true, data: { images: await ops.drawArt(args.prompt) } };
       },
-    },
-  });
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type PoapCommands = ReturnType<typeof poapCommands>;
+export type PoapDropMutationOutput = CommandData<PoapCommands["issue"]>;
+export type PoapRemoveOutput = CommandData<PoapCommands["remove"]>;
+export type PoapClaimOutput = CommandData<PoapCommands["claim"]>;
+export type PoapGrantOutput = CommandData<PoapCommands["grant"]>;
+export type PoapRevokeOutput = CommandData<PoapCommands["revoke"]>;
+export type PoapUploadImageOutput = CommandData<PoapCommands["uploadImage"]>;
+export type PoapDrawArtOutput = CommandData<PoapCommands["drawArt"]>;

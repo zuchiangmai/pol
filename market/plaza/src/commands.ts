@@ -1,135 +1,19 @@
 import {
-  type ActionErrorCode,
   type ActionOutcome,
-  actionErrorOf,
+  type CommandData,
+  type CommandDefinition,
   defineCommands,
   recordCodeMap,
+  refused,
   resolveRecordSlug,
+  type Schema,
   s,
   shortCodeOfId,
 } from "@pol/app-kit";
-import type {
-  ExplicitChoice,
-  Plaza,
-  PlazaCity,
-  PlazaConfig,
-  PlazaEvent,
-  PlazaRule,
-  ShowcaseEvent,
-  ShowcaseMaterial,
-  ShowcasePhoto,
-} from "./model.ts";
+import type { Plaza, PlazaConfig, PlazaEvent, ShowcaseEvent } from "./model.ts";
 import { discoverPresets, matchesRule, rulesOf } from "./rules.ts";
 import { inMaterialLibrary, isRulePresentable, searchPlazaLibrary } from "./search.ts";
 import { exposureOf, soonOf, splitShowcase, startedAt, under } from "./when.ts";
-
-interface PlazaEventSummary {
-  readonly id: string;
-  readonly code: string;
-  readonly title: string;
-  readonly start: number;
-  readonly end: number;
-  readonly tz: string;
-  readonly place: string;
-  readonly state: string;
-  readonly href: string;
-  readonly shown: boolean;
-  readonly pinned: boolean;
-  readonly pinOrder: number;
-  readonly explicit: ExplicitChoice;
-  readonly live: boolean;
-  readonly realPhotos: number;
-  readonly count: number;
-  readonly people: number;
-  readonly organizer?: string;
-  readonly group?: string;
-  readonly ruleId?: string;
-  readonly hitReason?: string;
-}
-
-interface PlazaComingItem {
-  readonly id: string;
-  readonly code: string;
-  readonly title: string;
-  readonly start: number;
-  readonly end: number;
-  readonly tz: string;
-  readonly place: string;
-  readonly href: string;
-  readonly live: boolean;
-}
-
-interface PlazaResidentItem {
-  readonly did: string;
-  readonly name: string;
-  readonly role: string;
-  readonly href: string;
-  readonly at: number;
-}
-
-interface PlazaListOutput {
-  readonly city?: PlazaCity;
-  readonly mine: boolean;
-  readonly shownCount: number;
-  readonly config: PlazaConfig;
-  readonly events: readonly PlazaEventSummary[];
-  readonly coming: readonly PlazaComingItem[];
-  readonly residents: readonly PlazaResidentItem[];
-}
-
-interface PlazaShowOutput {
-  readonly id: string;
-  readonly code: string;
-  readonly exposure: string;
-  readonly event?: PlazaEventSummary;
-  readonly photos: readonly ShowcasePhoto[];
-  readonly materials: readonly ShowcaseMaterial[];
-}
-
-interface PlazaRuleSummary {
-  readonly id: string;
-  readonly label: string;
-  readonly kind: PlazaRule["kind"];
-  readonly value: string;
-  readonly on: boolean;
-  readonly hits: number;
-}
-
-interface PlazaRulesOutput {
-  readonly mode: PlazaConfig["mode"];
-  readonly media: PlazaConfig["media"];
-  readonly rules: readonly PlazaRuleSummary[];
-  readonly presets: readonly PlazaRule[];
-}
-
-export interface PlazaPresentOutput {
-  readonly id: string;
-  readonly code: string;
-  readonly on: boolean;
-  readonly hideSeries: boolean;
-}
-
-export interface PlazaPinOutput {
-  readonly id: string;
-  readonly code: string;
-  readonly pinned: boolean;
-}
-
-export interface PlazaMovePinOutput {
-  readonly id: string;
-  readonly code: string;
-  readonly direction: "up" | "down";
-}
-
-export interface PlazaCoverOutput {
-  readonly id: string;
-  readonly code: string;
-  readonly cover: string;
-}
-
-export interface PlazaConfigureOutput {
-  readonly config: PlazaConfig;
-}
 
 interface PlazaCommandOps {
   readPlaza(): Promise<Plaza>;
@@ -243,111 +127,18 @@ const ruleSummarySchema = s.object({
   hits: s.int(),
 });
 
-interface PlazaCommandArgs {
-  readonly list: {
-    readonly q?: string;
-    readonly tab?: "all" | "shown" | "hidden" | "library" | "heroes" | "scenes";
-    readonly rule?: string;
-    readonly limit?: number;
-  };
-  readonly show: {
-    readonly id: string;
-  };
-  readonly rules: {
-    readonly includePresets?: boolean;
-  };
-  readonly present: {
-    readonly id: string;
-    readonly on: boolean;
-    readonly hideSeries?: boolean;
-  };
-  readonly pin: {
-    readonly id: string;
-    readonly on: boolean;
-  };
-  readonly movePin: {
-    readonly id: string;
-    readonly direction: "up" | "down";
-  };
-  readonly setCover: {
-    readonly id: string;
-    readonly cover: string;
-  };
-  readonly configure: {
-    readonly mode?: "smart" | "manual";
-    readonly media?: "photos" | "covers";
-    readonly dedup?: boolean;
-    readonly showResidents?: boolean;
-    readonly showSoon?: boolean;
-    readonly showStats?: boolean;
-    readonly rules?: readonly PlazaRule[];
-  };
-}
+const forbiddenCurator = () =>
+  refused(
+    "forbidden",
+    "Only coordinators and curators can curate the plaza.",
+    undefined,
+    "Sign in with a curator or coordinator identity before updating plaza presentation.",
+  );
 
-interface PlazaCommandRet {
-  readonly list: PlazaListOutput;
-  readonly show: PlazaShowOutput;
-  readonly rules: PlazaRulesOutput;
-  readonly present: PlazaPresentOutput;
-  readonly pin: PlazaPinOutput;
-  readonly movePin: PlazaMovePinOutput;
-  readonly setCover: PlazaCoverOutput;
-  readonly configure: PlazaConfigureOutput;
-}
+const cityClosedError = () =>
+  refused("forbidden", "This city has closed.", undefined, "Switch to an active city before modifying plaza presentation.");
 
-function fail(
-  err: unknown,
-  nextStep: string,
-  overrides?: { readonly code?: ActionErrorCode; readonly field?: string },
-): ActionOutcome<never> {
-  const base = actionErrorOf(err);
-  return {
-    ok: false,
-    error: {
-      ...base,
-      ...(overrides?.code !== undefined ? { code: overrides.code } : {}),
-      ...(overrides?.field !== undefined ? { field: overrides.field } : {}),
-      nextStep: base.nextStep ?? nextStep,
-    },
-  };
-}
-
-function forbiddenCurator(): ActionOutcome<never> {
-  return {
-    ok: false,
-    error: {
-      code: "forbidden",
-      retryable: false,
-      messageKey: "Only coordinators and curators can curate the plaza.",
-      nextStep: "Sign in with a curator or coordinator identity before updating plaza presentation.",
-    },
-  };
-}
-
-function cityClosedError(): ActionOutcome<never> {
-  return {
-    ok: false,
-    error: {
-      code: "forbidden",
-      retryable: false,
-      messageKey: "This city has closed.",
-      nextStep: "Switch to an active city before modifying plaza presentation.",
-    },
-  };
-}
-
-function eventNotFound(): ActionOutcome<never> {
-  return {
-    ok: false,
-    error: {
-      code: "not_found",
-      field: "id",
-      retryable: false,
-      messageKey: "Event not found in plaza.",
-      nextStep: "Run plaza.list to inspect event short codes and IDs.",
-    },
-  };
-}
+const eventNotFound = () => refused("not_found", "Event not found in plaza.", "id", "Run plaza.list to inspect event short codes and IDs.");
 
 function allEventIds(snap: Plaza): string[] {
   const ids = new Set<string>();
@@ -369,16 +160,13 @@ function resolveEventId(target: string, snap: Plaza, codes: ReadonlyMap<string, 
     codes,
   );
   if (hit) return hit.id;
-  const hiddenHit = (snap.hidden ?? []).find((h) => h.id === trimmed || codes.get(h.id) === trimmed);
-  if (hiddenHit) return hiddenHit.id;
-  return undefined;
+  return (snap.hidden ?? []).find((h) => h.id === trimmed || codes.get(h.id) === trimmed)?.id;
 }
 
-function serializeEvent(e: ShowcaseEvent, codes: ReadonlyMap<string, string>, now: number, hitReason?: string): PlazaEventSummary {
-  const code = codes.get(e.id) ?? shortCodeOfId(e.id, codes);
+function serializeEvent(e: ShowcaseEvent, codes: ReadonlyMap<string, string>, now: number, hitReason?: string) {
   return {
     id: e.id,
-    code,
+    code: codes.get(e.id) ?? shortCodeOfId(e.id, codes),
     title: e.title,
     start: e.start,
     end: e.end,
@@ -401,11 +189,10 @@ function serializeEvent(e: ShowcaseEvent, codes: ReadonlyMap<string, string>, no
   };
 }
 
-function serializeComing(e: PlazaEvent, codes: ReadonlyMap<string, string>, now: number): PlazaComingItem {
-  const code = codes.get(e.id) ?? shortCodeOfId(e.id, codes);
+function serializeComing(e: PlazaEvent, codes: ReadonlyMap<string, string>, now: number) {
   return {
     id: e.id,
-    code,
+    code: codes.get(e.id) ?? shortCodeOfId(e.id, codes),
     title: e.title,
     start: e.start,
     end: e.end,
@@ -416,9 +203,32 @@ function serializeComing(e: PlazaEvent, codes: ReadonlyMap<string, string>, now:
   };
 }
 
+async function resolveMutableEvent(ops: PlazaCommandOps, id: string) {
+  if (ops.isClosed()) return { error: cityClosedError() };
+  if ((await ops.curateCity()) === undefined) return { error: forbiddenCurator() };
+  const snap = await ops.readPlaza();
+  const codes = recordCodeMap(allEventIds(snap));
+  const resolvedId = resolveEventId(id, snap, codes);
+  if (!resolvedId || exposureOf(snap, resolvedId).key === "none") return { error: eventNotFound() };
+  return { resolvedId, code: codes.get(resolvedId) ?? shortCodeOfId(resolvedId, codes) };
+}
+
+function cmd<Args = Readonly<Record<never, never>>, Ret = unknown>(
+  def: Omit<CommandDefinition<Args, Ret>, "run"> & { readonly run: (args: NoInfer<Args>) => Promise<ActionOutcome<Ret>> },
+) {
+  return def;
+}
+
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> | undefined } ? A : Readonly<Record<never, never>>;
+};
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...args: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
+
 export function plazaCommands(ops: PlazaCommandOps) {
-  return defineCommands<PlazaCommandArgs, PlazaCommandRet>({
-    list: {
+  const defs = {
+    list: cmd({
       doc: "List curated plaza events, upcoming events, and resident scholars with optional search and filters.",
       effect: "read",
       args: s.object({
@@ -436,58 +246,51 @@ export function plazaCommands(ops: PlazaCommandOps) {
         coming: s.array(comingSchema),
         residents: s.array(residentSchema),
       }),
-      async run(args): Promise<ActionOutcome<PlazaListOutput>> {
-        try {
-          const snap = await ops.readPlaza();
-          const now = ops.now();
-          const rules = rulesOf(snap.config);
-          const codes = recordCodeMap(allEventIds(snap));
-          const { heroes, scenes, shownCount } = splitShowcase(snap.events, rules, now);
-          const tab = args.tab ?? "all";
-          const query = args.q?.trim() ?? "";
-          const searchResult = query !== "" ? searchPlazaLibrary(snap.events, query, 12) : undefined;
-          let list: readonly ShowcaseEvent[] = tab === "heroes" ? heroes : tab === "scenes" ? scenes : snap.events;
-          if (searchResult) {
-            list = list.filter((e) => searchResult.matchedIds.has(e.id));
-          }
-          if (tab === "shown") {
-            list = list.filter((e) => e.shown && startedAt(e, now));
-          } else if (tab === "hidden") {
-            list = list.filter((e) => e.explicit === "hidden" || e.explicit === "series-hidden");
-          } else if (tab === "library") {
-            const libOnly = list.filter(inMaterialLibrary);
-            list = libOnly.length > 0 || query === "" ? libOnly : list;
-          }
-          if (args.rule !== undefined && args.rule.trim() !== "") {
-            const ruleId = args.rule.trim();
-            const matchedRule = rules.find((r) => r.id === ruleId);
-            list = matchedRule ? list.filter((e) => matchesRule(e, matchedRule)) : [];
-          }
-          if (args.limit !== undefined) {
-            list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
-          }
-          const soon = snap.config.showSoon ? soonOf(snap.coming, now, snap.config.dedup) : [];
-          const residents = snap.config.showResidents
-            ? snap.residents.map((r) => ({ did: r.did, name: r.name, role: r.role, href: r.href, at: r.at }))
-            : [];
-          return {
-            ok: true,
-            data: {
-              ...(snap.city ? { city: snap.city } : {}),
-              mine: snap.mine,
-              shownCount,
-              config: snap.config,
-              events: list.map((e) => serializeEvent(e, codes, now, searchResult?.hitReasons.get(e.id))),
-              coming: soon.map((c) => serializeComing(c, codes, now)),
-              residents,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry plaza.list.");
+      nextStep: "Check local device storage and retry plaza.list.",
+      async run(args) {
+        const snap = await ops.readPlaza();
+        const now = ops.now();
+        const rules = rulesOf(snap.config);
+        const codes = recordCodeMap(allEventIds(snap));
+        const { heroes, scenes, shownCount } = splitShowcase(snap.events, rules, now);
+        const tab = args.tab ?? "all";
+        const query = args.q?.trim() ?? "";
+        const searchResult = query !== "" ? searchPlazaLibrary(snap.events, query, 12) : undefined;
+        let list: readonly ShowcaseEvent[] = tab === "heroes" ? heroes : tab === "scenes" ? scenes : snap.events;
+        if (searchResult) list = list.filter((e) => searchResult.matchedIds.has(e.id));
+        if (tab === "shown") {
+          list = list.filter((e) => e.shown && startedAt(e, now));
+        } else if (tab === "hidden") {
+          list = list.filter((e) => e.explicit === "hidden" || e.explicit === "series-hidden");
+        } else if (tab === "library") {
+          const libOnly = list.filter(inMaterialLibrary);
+          list = libOnly.length > 0 || query === "" ? libOnly : list;
         }
+        if (args.rule !== undefined && args.rule.trim() !== "") {
+          const ruleId = args.rule.trim();
+          const matchedRule = rules.find((r) => r.id === ruleId);
+          list = matchedRule ? list.filter((e) => matchesRule(e, matchedRule)) : [];
+        }
+        if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
+        const soon = snap.config.showSoon ? soonOf(snap.coming, now, snap.config.dedup) : [];
+        const residents = snap.config.showResidents
+          ? snap.residents.map((r) => ({ did: r.did, name: r.name, role: r.role, href: r.href, at: r.at }))
+          : [];
+        return {
+          ok: true,
+          data: {
+            ...(snap.city ? { city: snap.city } : {}),
+            mine: snap.mine,
+            shownCount,
+            config: snap.config,
+            events: list.map((e) => serializeEvent(e, codes, now, searchResult?.hitReasons.get(e.id))),
+            coming: soon.map((c) => serializeComing(c, codes, now)),
+            residents,
+          },
+        };
       },
-    },
-    show: {
+    }),
+    show: cmd({
       doc: "Inspect one plaza event, its exposure state, photos, and materials by short code, slug, or ID.",
       effect: "read",
       args: s.object({
@@ -501,37 +304,31 @@ export function plazaCommands(ops: PlazaCommandOps) {
         photos: s.array(photoSchema),
         materials: s.array(materialSchema),
       }),
-      errs: {
-        not_found: "No plaza event matches the given code or ID.",
+      errs: { not_found: "No plaza event matches the given code or ID." },
+      nextStep: "Run plaza.list to inspect event codes and retry plaza.show.",
+      async run({ id }) {
+        const snap = await ops.readPlaza();
+        const now = ops.now();
+        const codes = recordCodeMap(allEventIds(snap));
+        const resolvedId = resolveEventId(id, snap, codes);
+        if (!resolvedId) return eventNotFound();
+        const exposure = exposureOf(snap, resolvedId);
+        if (exposure.key === "none") return eventNotFound();
+        const ev = snap.events.find((e) => e.id === resolvedId);
+        return {
+          ok: true,
+          data: {
+            id: resolvedId,
+            code: codes.get(resolvedId) ?? shortCodeOfId(resolvedId, codes),
+            exposure: exposure.key,
+            ...(ev ? { event: serializeEvent(ev, codes, now) } : {}),
+            photos: ev?.photos ?? [],
+            materials: ev?.materials ?? [],
+          },
+        };
       },
-      async run({ id }): Promise<ActionOutcome<PlazaShowOutput>> {
-        try {
-          const snap = await ops.readPlaza();
-          const now = ops.now();
-          const codes = recordCodeMap(allEventIds(snap));
-          const resolvedId = resolveEventId(id, snap, codes);
-          if (!resolvedId) return eventNotFound();
-          const exposure = exposureOf(snap, resolvedId);
-          if (exposure.key === "none") return eventNotFound();
-          const ev = snap.events.find((e) => e.id === resolvedId);
-          const code = codes.get(resolvedId) ?? shortCodeOfId(resolvedId, codes);
-          return {
-            ok: true,
-            data: {
-              id: resolvedId,
-              code,
-              exposure: exposure.key,
-              ...(ev ? { event: serializeEvent(ev, codes, now) } : {}),
-              photos: ev?.photos ?? [],
-              materials: ev?.materials ?? [],
-            },
-          };
-        } catch (err) {
-          return fail(err, "Run plaza.list to inspect event codes and retry plaza.show.");
-        }
-      },
-    },
-    rules: {
+    }),
+    rules: cmd({
       doc: "List active and inactive plaza theme rules with matching counts and suggested presets.",
       effect: "read",
       args: s.object({
@@ -543,35 +340,30 @@ export function plazaCommands(ops: PlazaCommandOps) {
         rules: s.array(ruleSummarySchema),
         presets: s.array(ruleSchema),
       }),
-      async run(args): Promise<ActionOutcome<PlazaRulesOutput>> {
-        try {
-          const snap = await ops.readPlaza();
-          const rules = rulesOf(snap.config);
-          const includePosters = snap.config.media === "covers";
-          const summaries: PlazaRuleSummary[] = rules.map((r) => ({
-            id: r.id,
-            label: r.label,
-            kind: r.kind,
-            value: r.value,
-            on: r.on,
-            hits: snap.events.filter((e) => isRulePresentable(e, includePosters) && matchesRule(e, r)).length,
-          }));
-          const presets = args.includePresets === false ? [] : discoverPresets(snap.events, snap.coming, rules, "Hosted by individuals");
-          return {
-            ok: true,
-            data: {
-              mode: snap.config.mode,
-              media: snap.config.media,
-              rules: summaries,
-              presets,
-            },
-          };
-        } catch (err) {
-          return fail(err, "Check local device storage and retry plaza.rules.");
-        }
+      nextStep: "Check local device storage and retry plaza.rules.",
+      async run(args) {
+        const snap = await ops.readPlaza();
+        const rules = rulesOf(snap.config);
+        const includePosters = snap.config.media === "covers";
+        return {
+          ok: true,
+          data: {
+            mode: snap.config.mode,
+            media: snap.config.media,
+            rules: rules.map((r) => ({
+              id: r.id,
+              label: r.label,
+              kind: r.kind,
+              value: r.value,
+              on: r.on,
+              hits: snap.events.filter((e) => isRulePresentable(e, includePosters) && matchesRule(e, r)).length,
+            })),
+            presets: args.includePresets === false ? [] : discoverPresets(snap.events, snap.coming, rules, "Hosted by individuals"),
+          },
+        };
       },
-    },
-    present: {
+    }),
+    present: cmd({
       doc: "Show or hide an event (or its recurring series) on the city plaza (curators/coordinators only).",
       effect: "write",
       args: s.object({
@@ -579,143 +371,89 @@ export function plazaCommands(ops: PlazaCommandOps) {
         on: s.doc(s.boolean(), "True to show on the plaza, false to hide"),
         hideSeries: s.optional(s.doc(s.boolean(), "When hiding, also hide the entire recurring series")),
       }),
-      ret: s.object({
-        id: s.string(),
-        code: s.string(),
-        on: s.boolean(),
-        hideSeries: s.boolean(),
-      }),
+      ret: s.object({ id: s.string(), code: s.string(), on: s.boolean(), hideSeries: s.boolean() }),
       errs: {
         forbidden: "Only coordinators and curators can curate the plaza.",
         not_found: "No plaza event matches the given code or ID.",
       },
-      async run(args): Promise<ActionOutcome<PlazaPresentOutput>> {
-        if (ops.isClosed()) return cityClosedError();
-        if ((await ops.curateCity()) === undefined) return forbiddenCurator();
-        try {
-          const snap = await ops.readPlaza();
-          const codes = recordCodeMap(allEventIds(snap));
-          const resolvedId = resolveEventId(args.id, snap, codes);
-          if (!resolvedId || exposureOf(snap, resolvedId).key === "none") return eventNotFound();
-          const hideSeries = args.hideSeries === true;
-          await ops.setVisibility(resolvedId, args.on, hideSeries);
-          const code = codes.get(resolvedId) ?? shortCodeOfId(resolvedId, codes);
-          return { ok: true, data: { id: resolvedId, code, on: args.on, hideSeries } };
-        } catch (err) {
-          return fail(err, "Verify curator permissions and event ID via plaza.list, then retry plaza.present.");
-        }
+      nextStep: "Verify curator permissions and event ID via plaza.list, then retry plaza.present.",
+      async run(args) {
+        const target = await resolveMutableEvent(ops, args.id);
+        if ("error" in target) return target.error;
+        const hideSeries = args.hideSeries === true;
+        await ops.setVisibility(target.resolvedId, args.on, hideSeries);
+        return { ok: true, data: { id: target.resolvedId, code: target.code, on: args.on, hideSeries } };
       },
-    },
-    pin: {
+    }),
+    pin: cmd({
       doc: "Pin or unpin an event in the plaza hero slots (curators/coordinators only).",
       effect: "write",
       args: s.object({
         id: s.doc(s.text(256), "Event short code, slug, or full did~key ID"),
         on: s.doc(s.boolean(), "True to pin to the top 3 hero slots, false to unpin"),
       }),
-      ret: s.object({
-        id: s.string(),
-        code: s.string(),
-        pinned: s.boolean(),
-      }),
+      ret: s.object({ id: s.string(), code: s.string(), pinned: s.boolean() }),
       errs: {
         forbidden: "Only coordinators and curators can curate the plaza.",
         not_found: "No plaza event matches the given code or ID.",
       },
-      async run(args): Promise<ActionOutcome<PlazaPinOutput>> {
-        if (ops.isClosed()) return cityClosedError();
-        if ((await ops.curateCity()) === undefined) return forbiddenCurator();
-        try {
-          const snap = await ops.readPlaza();
-          const codes = recordCodeMap(allEventIds(snap));
-          const resolvedId = resolveEventId(args.id, snap, codes);
-          if (!resolvedId || exposureOf(snap, resolvedId).key === "none") return eventNotFound();
-          await ops.setPin(resolvedId, args.on);
-          const code = codes.get(resolvedId) ?? shortCodeOfId(resolvedId, codes);
-          return { ok: true, data: { id: resolvedId, code, pinned: args.on } };
-        } catch (err) {
-          return fail(err, "Verify curator permissions and event ID via plaza.list, then retry plaza.pin.");
-        }
+      nextStep: "Verify curator permissions and event ID via plaza.list, then retry plaza.pin.",
+      async run(args) {
+        const target = await resolveMutableEvent(ops, args.id);
+        if ("error" in target) return target.error;
+        await ops.setPin(target.resolvedId, args.on);
+        return { ok: true, data: { id: target.resolvedId, code: target.code, pinned: args.on } };
       },
-    },
-    movePin: {
+    }),
+    movePin: cmd({
       doc: "Move a pinned hero event up or down in the plaza hero order (curators/coordinators only).",
       effect: "write",
       args: s.object({
         id: s.doc(s.text(256), "Pinned event short code, slug, or full did~key ID"),
         direction: s.doc(s.oneOf("up", "down"), "Move direction in hero order"),
       }),
-      ret: s.object({
-        id: s.string(),
-        code: s.string(),
-        direction: s.oneOf("up", "down"),
-      }),
+      ret: s.object({ id: s.string(), code: s.string(), direction: s.oneOf("up", "down") }),
       errs: {
         forbidden: "Only coordinators and curators can curate the plaza.",
         not_found: "Pinned event cannot be moved in that direction.",
       },
-      async run(args): Promise<ActionOutcome<PlazaMovePinOutput>> {
-        if (ops.isClosed()) return cityClosedError();
-        if ((await ops.curateCity()) === undefined) return forbiddenCurator();
-        try {
-          const snap = await ops.readPlaza();
-          const codes = recordCodeMap(allEventIds(snap));
-          const resolvedId = resolveEventId(args.id, snap, codes);
-          if (!resolvedId || exposureOf(snap, resolvedId).key === "none") return eventNotFound();
-          const dir: -1 | 1 = args.direction === "up" ? -1 : 1;
-          const { moved } = await ops.reorderPin(resolvedId, dir);
-          if (!moved) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "Pinned event cannot be moved.",
-                nextStep: "Run plaza.list --tab heroes to check pinned events and their current positions.",
-              },
-            };
-          }
-          const code = codes.get(resolvedId) ?? shortCodeOfId(resolvedId, codes);
-          return { ok: true, data: { id: resolvedId, code, direction: args.direction } };
-        } catch (err) {
-          return fail(err, "Verify pinned events via plaza.list --tab heroes and retry plaza.movePin.");
+      nextStep: "Verify pinned events via plaza.list --tab heroes and retry plaza.movePin.",
+      async run(args) {
+        const target = await resolveMutableEvent(ops, args.id);
+        if ("error" in target) return target.error;
+        const { moved } = await ops.reorderPin(target.resolvedId, args.direction === "up" ? -1 : 1);
+        if (!moved) {
+          return refused(
+            "not_found",
+            "Pinned event cannot be moved.",
+            "id",
+            "Run plaza.list --tab heroes to check pinned events and their current positions.",
+          );
         }
+        return { ok: true, data: { id: target.resolvedId, code: target.code, direction: args.direction } };
       },
-    },
-    setCover: {
+    }),
+    setCover: cmd({
       doc: "Choose the cover photo CID or URL for a plaza event (curators/coordinators only).",
       effect: "write",
       args: s.object({
         id: s.doc(s.text(256), "Event short code, slug, or full did~key ID"),
         cover: s.doc(s.string(600), "Cover photo CID or URL"),
       }),
-      ret: s.object({
-        id: s.string(),
-        code: s.string(),
-        cover: s.string(),
-      }),
+      ret: s.object({ id: s.string(), code: s.string(), cover: s.string() }),
       errs: {
         forbidden: "Only coordinators and curators can curate the plaza.",
         not_found: "No plaza event matches the given code or ID.",
       },
-      async run(args): Promise<ActionOutcome<PlazaCoverOutput>> {
-        if (ops.isClosed()) return cityClosedError();
-        if ((await ops.curateCity()) === undefined) return forbiddenCurator();
-        try {
-          const snap = await ops.readPlaza();
-          const codes = recordCodeMap(allEventIds(snap));
-          const resolvedId = resolveEventId(args.id, snap, codes);
-          if (!resolvedId || exposureOf(snap, resolvedId).key === "none") return eventNotFound();
-          await ops.setCover(resolvedId, args.cover);
-          const code = codes.get(resolvedId) ?? shortCodeOfId(resolvedId, codes);
-          return { ok: true, data: { id: resolvedId, code, cover: args.cover } };
-        } catch (err) {
-          return fail(err, "Verify curator permissions and cover value, then retry plaza.setCover.");
-        }
+      nextStep: "Verify curator permissions and cover value, then retry plaza.setCover.",
+      async run(args) {
+        const target = await resolveMutableEvent(ops, args.id);
+        if ("error" in target) return target.error;
+        await ops.setCover(target.resolvedId, args.cover);
+        return { ok: true, data: { id: target.resolvedId, code: target.code, cover: args.cover } };
       },
-    },
-    configure: {
+    }),
+    configure: cmd({
       doc: "Update plaza curation settings such as mode, media, section visibility, or theme rules.",
       effect: "write",
       args: s.object({
@@ -727,33 +465,31 @@ export function plazaCommands(ops: PlazaCommandOps) {
         showStats: s.optional(s.doc(s.boolean(), "Show city stats header")),
         rules: s.optional(s.doc(s.array(ruleSchema, 24), "Ordered list of plaza theme rules")),
       }),
-      ret: s.object({
-        config: configSchema,
-      }),
-      errs: {
-        forbidden: "Only coordinators and curators can curate the plaza.",
-      },
-      async run(args): Promise<ActionOutcome<PlazaConfigureOutput>> {
+      ret: s.object({ config: configSchema }),
+      errs: { forbidden: "Only coordinators and curators can curate the plaza." },
+      nextStep: "Verify curator permissions and config fields, then retry plaza.configure.",
+      async run(args) {
         if (ops.isClosed()) return cityClosedError();
         if ((await ops.curateCity()) === undefined) return forbiddenCurator();
-        try {
-          const patch: Partial<PlazaConfig> = {
-            ...(args.mode !== undefined ? { mode: args.mode } : {}),
-            ...(args.media !== undefined ? { media: args.media } : {}),
-            ...(args.dedup !== undefined ? { dedup: args.dedup } : {}),
-            ...(args.showResidents !== undefined ? { showResidents: args.showResidents } : {}),
-            ...(args.showSoon !== undefined ? { showSoon: args.showSoon } : {}),
-            ...(args.showStats !== undefined ? { showStats: args.showStats } : {}),
-            ...(args.rules !== undefined ? { rules: args.rules } : {}),
-          };
-          const config = await ops.updateConfig(patch);
-          return { ok: true, data: { config } };
-        } catch (err) {
-          return fail(err, "Verify curator permissions and config fields, then retry plaza.configure.");
-        }
+        const patch: Partial<PlazaConfig> = {
+          ...(args.mode !== undefined ? { mode: args.mode } : {}),
+          ...(args.media !== undefined ? { media: args.media } : {}),
+          ...(args.dedup !== undefined ? { dedup: args.dedup } : {}),
+          ...(args.showResidents !== undefined ? { showResidents: args.showResidents } : {}),
+          ...(args.showSoon !== undefined ? { showSoon: args.showSoon } : {}),
+          ...(args.showStats !== undefined ? { showStats: args.showStats } : {}),
+          ...(args.rules !== undefined ? { rules: args.rules } : {}),
+        };
+        return { ok: true, data: { config: await ops.updateConfig(patch) } };
       },
-    },
-  });
+    }),
+  };
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
 
 export type PlazaCommands = ReturnType<typeof plazaCommands>;
+export type PlazaPresentOutput = CommandData<PlazaCommands["present"]>;
+export type PlazaPinOutput = CommandData<PlazaCommands["pin"]>;
+export type PlazaMovePinOutput = CommandData<PlazaCommands["movePin"]>;
+export type PlazaCoverOutput = CommandData<PlazaCommands["setCover"]>;
+export type PlazaConfigureOutput = CommandData<PlazaCommands["configure"]>;

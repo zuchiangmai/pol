@@ -24,11 +24,11 @@ type T = StripProps["t"];
 
 function useBack(open: boolean): RefObject<HTMLButtonElement | null> {
   const opener = useRef<HTMLButtonElement | null>(null);
-  const [was, setWas] = useState(open);
+  const was = useRef(open);
   useEffect(() => {
-    if (was && !open) opener.current?.focus();
-    setWas(open);
-  }, [open, was]);
+    if (was.current && !open) opener.current?.focus();
+    was.current = open;
+  }, [open]);
   return opener;
 }
 

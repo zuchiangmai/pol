@@ -1,4 +1,4 @@
-import { type ActionOutcome, unwrapOutcome } from "@pol/app-kit";
+import { type ActionOutcome, unwrapCommands } from "@pol/app-kit";
 import { bindCommands, sayError } from "@pol/ui/helpers";
 import type { ReviewHoldInput } from "@pol-market/events";
 import type { Context } from "cordis";
@@ -33,6 +33,7 @@ function deviceHelpers(): Required<SpacesDevice> {
 export function apply(ctx: Context): void {
   const model: SpacesModel = ctx["model.spaces"];
   const cmds = bindCommands(model.commands, "spaces");
+  const api = unwrapCommands(cmds);
   const rawDevice = deviceHelpers();
 
   const reviewHold = async (input: ReviewHoldInput): Promise<ActionOutcome<void>> => {
@@ -55,56 +56,52 @@ export function apply(ctx: Context): void {
     saveSpace: async (input) => {
       const { photos, screenForm, ...rest } = input;
       return (
-        await unwrapOutcome(
-          cmds.saveSpace({
-            ...rest,
-            ...(screenForm !== undefined ? { screenForm } : {}),
-            ...(photos
-              ? {
-                  photos: photos.map((p) => ({
-                    cid: p.cid,
-                    mime: p.mime,
-                    size: p.size,
-                    ...(p.caption !== undefined ? { caption: p.caption } : {}),
-                  })),
-                }
-              : {}),
-          }),
-        )
+        await api.saveSpace({
+          ...rest,
+          ...(screenForm !== undefined ? { screenForm } : {}),
+          ...(photos
+            ? {
+                photos: photos.map((p) => ({
+                  cid: p.cid,
+                  mime: p.mime,
+                  size: p.size,
+                  ...(p.caption !== undefined ? { caption: p.caption } : {}),
+                })),
+              }
+            : {}),
+        })
       ).id;
     },
     removeSpace: async (id) => {
-      await unwrapOutcome(cmds.removeSpace({ id }));
+      await api.removeSpace({ id });
     },
     book: async (input) => {
       const { answers, ...rest } = input;
-      return (await unwrapOutcome(cmds.book({ ...rest, ...(answers !== undefined ? { answers } : {}) }))).key;
+      return (await api.book({ ...rest, ...(answers !== undefined ? { answers } : {}) })).key;
     },
     cancelHold: async (id) => {
-      await unwrapOutcome(cmds.cancel({ id }));
+      await api.cancel({ id });
     },
     reviewHold,
-    uploadPhoto: async (input): Promise<SpacePhotoDraft> => unwrapOutcome(cmds.uploadPhoto(input)),
-    venueQrToken: async (space) => (await unwrapOutcome(cmds.venueQr({ space }))).token,
+    uploadPhoto: (input): Promise<SpacePhotoDraft> => api.uploadPhoto(input),
+    venueQrToken: async (space) => (await api.venueQr({ space })).token,
     checkInHold: async (id, qrToken) => {
-      await unwrapOutcome(cmds.checkIn({ id, ...(qrToken !== undefined ? { qrToken } : {}) }));
+      await api.checkIn({ id, ...(qrToken !== undefined ? { qrToken } : {}) });
     },
     saveBadge: async (input) =>
       (
-        await unwrapOutcome(
-          cmds.saveBadge({
-            ...(input.slug !== undefined ? { slug: input.slug } : {}),
-            title: input.title,
-            ...(input.about !== undefined ? { about: input.about } : {}),
-            ...(input.issuerBadge !== undefined ? { issuerBadge: input.issuerBadge } : {}),
-          }),
-        )
+        await api.saveBadge({
+          ...(input.slug !== undefined ? { slug: input.slug } : {}),
+          title: input.title,
+          ...(input.about !== undefined ? { about: input.about } : {}),
+          ...(input.issuerBadge !== undefined ? { issuerBadge: input.issuerBadge } : {}),
+        })
       ).slug,
     grantBadge: async (input) => {
-      await unwrapOutcome(cmds.grantBadge(input));
+      await api.grantBadge(input);
     },
     revokeBadge: async (badge, subject) => {
-      await unwrapOutcome(cmds.revokeBadge({ badge, subject }));
+      await api.revokeBadge({ badge, subject });
     },
   });
   const store = spacesStore();

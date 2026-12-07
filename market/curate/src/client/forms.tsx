@@ -12,7 +12,7 @@ import { isSafeInternalRoute, withFrom } from "@pol/contract/routes";
 import { fmt } from "@pol/ui/helpers";
 import { Qr } from "@pol/ui-kit/figures";
 import { Switch } from "@pol/ui-kit/switch";
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import type { CurateEvent } from "../model.ts";
 import { Ico, Mark } from "./icons.tsx";
 import type { Kit } from "./kit.ts";
@@ -235,15 +235,13 @@ function ApplicationDrawer({
   readonly next: FoldedFormEntry | null;
 }): ReactNode {
   const { t } = k;
-  const [note, setNote] = useState(entry.note);
+  const [noteDraft, setNoteDraft] = useState<{ readonly id: string; readonly value: string }>(() => ({
+    id: entry.id,
+    value: entry.note,
+  }));
+  const note = noteDraft.id === entry.id ? noteDraft.value : entry.note;
+  const setNote = (value: string): void => setNoteDraft({ id: entry.id, value });
   const [busy, setBusy] = useState(false);
-  const lastId = useRef(entry.id);
-  useEffect(() => {
-    if (lastId.current !== entry.id) {
-      lastId.current = entry.id;
-      setNote(entry.note);
-    }
-  }, [entry.id, entry.note]);
 
   const name = (typeof entry.answers.name === "string" && entry.answers.name) || k.nameOf(entry.by);
   const contactInfo = contactLine(entry.answers.contact);
