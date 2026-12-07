@@ -1,9 +1,20 @@
-import { type ActionOutcome, cell, type Source, unwrapCommands } from "@pol/app-kit";
+import { type ActionOutcome, cell, isSource, type Source, type Tile, unwrapCommands } from "@pol/app-kit";
 import { qrFigure } from "@pol/contract/view";
-import { bindCommands, createObjectUrlPool, namesCell, type ObjectUrlPool } from "@pol/ui/helpers";
+import { bindCommands, createObjectUrlPool, namesCell, type ObjectUrlPool, sentence } from "@pol/ui/helpers";
+import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { ReviewEventInput } from "@pol-market/events";
 import type { Context } from "cordis";
 import type { CurateFormsSnap } from "../model.ts";
+import {
+  CurateGapsCard,
+  type CurateGapsFace,
+  CurateGapsQuick,
+  CurateInboxCard,
+  type CurateInboxFace,
+  CurateInboxQuick,
+  type SiblingQueues,
+  ZERO_SIBLINGS,
+} from "./card.tsx";
 import { CurateBanner, CurateDuty, TodayRow } from "./fills.tsx";
 import type { CurateActions, CurateDevice, CurateFace, EventsFace, FillFace, NameOf } from "./kit.ts";
 import { CuratePage } from "./page.tsx";
@@ -36,6 +47,70 @@ function minute(ctx: Context): Source<number> {
   return now;
 }
 
+const SIBLING_MODELS = ["spaces", "archive", "embassy", "echo"] as const;
+
+function tileWaitingOf(tile: Source<Tile> | undefined): number {
+  if (!tile) return 0;
+  const raw = tile.getSnapshot()?.waiting;
+  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+}
+
+function siblingQueues(ctx: Context): Source<SiblingQueues> {
+  const state = cell<SiblingQueues>(ZERO_SIBLINGS);
+  const stops = new Map<string, { readonly tile: Source<Tile>; readonly off: () => void }>();
+
+  const readTile = (name: string): Source<Tile> | undefined => {
+    const svc: unknown = ctx.get(`model.${name}`, false);
+    if (svc === null || typeof svc !== "object") return undefined;
+    const candidate = (svc as { readonly tile?: unknown }).tile;
+    return isSource(candidate) ? (candidate as Source<Tile>) : undefined;
+  };
+
+  const refresh = (): void => {
+    const prev = state.getSnapshot();
+    const next: SiblingQueues = {
+      spaces: tileWaitingOf(stops.get("spaces")?.tile ?? readTile("spaces")),
+      archive: tileWaitingOf(stops.get("archive")?.tile ?? readTile("archive")),
+      embassy: tileWaitingOf(stops.get("embassy")?.tile ?? readTile("embassy")),
+      echo: tileWaitingOf(stops.get("echo")?.tile ?? readTile("echo")),
+    };
+    if (prev.spaces === next.spaces && prev.archive === next.archive && prev.embassy === next.embassy && prev.echo === next.echo) {
+      return;
+    }
+    state.set(next);
+  };
+
+  const syncOne = (name: (typeof SIBLING_MODELS)[number]): void => {
+    const nextTile = readTile(name);
+    const held = stops.get(name);
+    if (held?.tile === nextTile) {
+      refresh();
+      return;
+    }
+    held?.off();
+    stops.delete(name);
+    if (nextTile) {
+      stops.set(name, { tile: nextTile, off: nextTile.subscribe(refresh) });
+    }
+    refresh();
+  };
+
+  ctx.effect(() => {
+    for (const name of SIBLING_MODELS) syncOne(name);
+    const off = ctx.on("internal/service", (svcName) => {
+      for (const name of SIBLING_MODELS) {
+        if (svcName === `model.${name}`) syncOne(name);
+      }
+    });
+    return () => {
+      off();
+      for (const held of stops.values()) held.off();
+      stops.clear();
+    };
+  }, "curate.siblings");
+
+  return state;
+}
 const SITE = "sibian:site";
 const ORIGIN = /^https?:\/\/[^/?#\s]+$/;
 function canonical(): string {
@@ -185,5 +260,77 @@ export function apply(ctx: Context): void {
   );
   ctx.slots.inject("embassy.today", () =>
     ctx.slots.register({ name: "embassy.today", id: "curate", order: 10, locale: "curate", inject: () => fill }, TodayRow),
+  );
+
+  const forms = model.sources.forms ?? EMPTY_FORMS;
+  const siblings = siblingQueues(ctx);
+  const inboxFace: CurateInboxFace = {
+    hooks: { curate: model.sources.curate, forms, siblings, clock },
+  };
+  const inboxWidget: DeskWidget = {
+    shape: "large",
+    shapes: ["medium"],
+    page: "admin",
+    for: ["coordinator", "curator"],
+    what: () => sentence("curate", "Pending event reviews and city queues"),
+  };
+  ctx.slots.inject("desk.widget", () =>
+    ctx.slots.register(
+      {
+        name: "desk.widget",
+        id: "curate/inbox",
+        label: () => sentence("curate", "Action Inbox"),
+        order: 0,
+        locale: "curate",
+        inject: () => ({ ...inboxFace, widget: inboxWidget }),
+      },
+      CurateInboxCard,
+    ),
+  );
+  ctx.slots.inject("desk.quick", () =>
+    ctx.slots.register(
+      {
+        name: "desk.quick",
+        id: "curate/inbox",
+        locale: "curate",
+        inject: () => inboxFace,
+      },
+      CurateInboxQuick,
+    ),
+  );
+
+  const gapsFace: CurateGapsFace = {
+    hooks: { curate: model.sources.curate, clock },
+  };
+  const gapsWidget: DeskWidget = {
+    shape: "medium",
+    shapes: ["large"],
+    page: "admin",
+    for: ["coordinator", "curator"],
+    what: () => sentence("curate", "Next 7 days across top venues"),
+  };
+  ctx.slots.inject("desk.widget", () =>
+    ctx.slots.register(
+      {
+        name: "desk.widget",
+        id: "curate/gaps",
+        label: () => sentence("curate", "Schedule Gaps"),
+        order: 20,
+        locale: "curate",
+        inject: () => ({ ...gapsFace, widget: gapsWidget }),
+      },
+      CurateGapsCard,
+    ),
+  );
+  ctx.slots.inject("desk.quick", () =>
+    ctx.slots.register(
+      {
+        name: "desk.quick",
+        id: "curate/gaps",
+        locale: "curate",
+        inject: () => gapsFace,
+      },
+      CurateGapsQuick,
+    ),
   );
 }

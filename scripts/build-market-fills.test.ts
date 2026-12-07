@@ -41,7 +41,7 @@ const EXPECTED: Readonly<Record<string, readonly string[]>> = {
   archive: ["desk", "events"],
   bulletin: ["desk"],
   card: ["app-hall", "events", "garden"],
-  curate: ["embassy", "events"],
+  curate: ["desk", "embassy", "events"],
   echo: ["events"],
   events: ["card", "curate", "desk"],
   garden: ["desk", "garden", "passport", "who"],
@@ -52,8 +52,8 @@ const EXPECTED: Readonly<Record<string, readonly string[]>> = {
   "podcast-r2": ["podcast"],
   post: ["events"],
   role: ["embassy"],
-  sola: ["curate", "embassy", "events"],
-  spaces: ["events"],
+  sola: ["curate", "desk", "embassy", "events"],
+  spaces: ["desk", "events"],
   zutalk: ["events"],
 };
 

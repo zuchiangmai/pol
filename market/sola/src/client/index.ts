@@ -1,10 +1,12 @@
 import { cell, unwrapOutcome } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
 import type { NameService } from "@pol/names";
-import { bindCommands } from "@pol/ui/helpers";
+import { bindCommands, sentence } from "@pol/ui/helpers";
+import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
 import type { SolaRemote } from "../model.ts";
 import type { Group, MemberGroup, Peeked } from "../pull.ts";
+import { SolaCard, type SolaCardFace, SolaQuick, type SolaQuickFace } from "./card.tsx";
 import { EmbassyChannels } from "./embassy.tsx";
 import { type Names, type SolaFace, SolaPage } from "./page.tsx";
 import { NewLine, PlaceVenue, ReviewRows, RowTag, TodayRows } from "./parts.tsx";
@@ -361,6 +363,43 @@ export function apply(ctx: Context): void {
     ctx.slots.register(
       { name: "embassy.channels", id: "sola", order: 0, locale: "sola", store: channelsStore, inject: () => face },
       EmbassyChannels,
+    ),
+  );
+
+  const cardFace: SolaCardFace = { hooks: { layer: model.sources.layer } };
+  const quickFace: SolaQuickFace = {
+    hooks: { layer: model.sources.layer },
+    retry: (e) => face.retry(e),
+  };
+  const widget: DeskWidget = {
+    shape: "small",
+    shapes: ["medium"],
+    page: "admin",
+    for: ["coordinator", "curator"],
+    what: () => sentence("sola", "Social Layer connection and delivery health"),
+  };
+  ctx.slots.inject("desk.widget", () =>
+    ctx.slots.register(
+      {
+        name: "desk.widget",
+        id: "sola/status",
+        label: () => sentence("sola", "Social Layer"),
+        order: 30,
+        locale: "sola",
+        inject: () => ({ ...cardFace, widget }),
+      },
+      SolaCard,
+    ),
+  );
+  ctx.slots.inject("desk.quick", () =>
+    ctx.slots.register(
+      {
+        name: "desk.quick",
+        id: "sola/status",
+        locale: "sola",
+        inject: () => quickFace,
+      },
+      SolaQuick,
     ),
   );
 }

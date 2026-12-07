@@ -14,7 +14,14 @@ vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.string
 const {
   EventsCard,
   EventsFeatured,
+  EventsFeaturedQuick,
+  EventsNextQuick,
   EventsSeasons,
+  EventsSeasonsQuick,
+  EventsTimeline,
+  EventsTimelineQuick,
+  EventsWeek,
+  EventsWeekQuick,
   featuredEvent,
   MINE,
   nextEvents,
@@ -23,6 +30,7 @@ const {
   rowState,
   SEASON_TILES,
   shownSeasons,
+  venueCode,
   WHOLE_CITY,
 } = await import("../src/client/card.tsx");
 
@@ -408,4 +416,234 @@ test("接下来 set by 编辑小组件 lists the person's own, or a Season's on 
   const own = draw(EventsCard, snapOf([fest, mine, inFest, other]), {}, MINE);
   expect(text(own, ".dc-head-title")).toBe(t("My Events"));
   expect(texts(own, ".ev-w-name")).toEqual(["Community Dinner"]);
+});
+
+type QuickWidget = typeof EventsFeaturedQuick;
+
+function drawWithFace(
+  Widget: Widget,
+  snap: EventsSnap,
+  opts: {
+    readonly size?: "medium" | "large";
+    readonly join?: (id: string) => void;
+    readonly leave?: (id: string) => void;
+  } = {},
+): HTMLElement {
+  const box = document.createElement("div");
+  document.body.append(box);
+  root = createRoot(box);
+  act(() =>
+    root?.render(
+      <Widget
+        {...standardKit({ useFile: () => undefined })}
+        size={opts.size ?? "large"}
+        mark={MARK}
+        name="Widget"
+        useEvents={hookOf(cell(snap))}
+        useClock={hookOf(cell(NOW))}
+        {...(opts.join ? { join: opts.join } : {})}
+        {...(opts.leave ? { leave: opts.leave } : {})}
+        t={t}
+      />,
+    ),
+  );
+  return box;
+}
+
+function drawQuick(
+  Quick: QuickWidget,
+  snap: EventsSnap,
+  opts: {
+    readonly choice?: string;
+    readonly join?: (id: string) => void;
+    readonly leave?: (id: string) => void;
+    readonly go?: (href: string) => void;
+    readonly close?: () => void;
+  } = {},
+): HTMLElement {
+  const box = document.createElement("div");
+  document.body.append(box);
+  root = createRoot(box);
+  act(() =>
+    root?.render(
+      <Quick
+        {...standardKit({ useFile: () => undefined })}
+        mark={MARK}
+        name="Quick"
+        {...(opts.choice !== undefined ? { choice: opts.choice } : {})}
+        close={opts.close ?? (() => {})}
+        go={opts.go ?? (() => {})}
+        useEvents={hookOf(cell(snap))}
+        useClock={hookOf(cell(NOW))}
+        {...(opts.join ? { join: opts.join } : {})}
+        {...(opts.leave ? { leave: opts.leave } : {})}
+        t={t}
+      />,
+    ),
+  );
+  return box;
+}
+
+test("City Now renders host check-in radial ring, multi-venue live elevation across venues, and boarding stub in-place sign-up", () => {
+  expect(venueCode("Library 3F")).toBe("LIB");
+  expect(venueCode("Shared Kitchen")).toBe("SHK");
+  expect(venueCode("Teak Pavilion Courtyard")).toBe("TPC");
+
+  const people = new Map([[OTHER, person(OTHER, "checked", NOW - HOUR)]]);
+  const hosted = ev("host-gate", "Host Gate", NOW - HOUR, { hosts: [ME], going: goingOf(OTHER, HOST), people });
+  const hostBox = draw(EventsFeatured, snapOf([hosted]));
+  expect(text(hostBox, ".ev-host-ring-pct")).toBe("50%");
+  expect([...hostBox.querySelectorAll(".ev-w-btn")].every((el) => el.hasAttribute("data-no-quick"))).toBe(true);
+  act(() => root?.unmount());
+
+  const liveLib = ev("lib-live", "Reading Salon", NOW - HOUR, { place: "Library 3F" });
+  const livePav = ev("pav-live", "Teak Circle", NOW - 30 * 60_000, { place: "Commons Pavilion" });
+  const nextLab = ev("lab-next", "Biosensor Bench", NOW + 2 * HOUR, { place: "Longevity Hall" });
+  const multiBox = drawWithFace(EventsFeatured, snapOf([liveLib, livePav, nextLab]));
+  expect(multiBox.querySelectorAll(".ev-bldg-col")).toHaveLength(3);
+  expect(texts(multiBox, ".ev-bldg-code")).toEqual(["LIB", "COP", "LOH"]);
+  expect(multiBox.querySelectorAll(".ev-live-dot").length).toBeGreaterThanOrEqual(2);
+  expect(multiBox.querySelectorAll(".ev-mini-prog > i").length).toBe(2);
+  act(() => root?.unmount());
+
+  const joined: string[] = [];
+  const stubLead = ev("stub-lead", "Morning Biomarkers", NOW + 2 * HOUR, { place: "Longevity 3F" });
+  const stubLater1 = ev("stub-l1", "Afternoon Tea", NOW + 26 * HOUR, { place: "Teak Yard" });
+  const stubLater2 = ev("stub-l2", "Night Synth", NOW + 50 * HOUR, { place: "Studio" });
+  const stubBox = drawWithFace(EventsFeatured, snapOf([stubLead, stubLater1, stubLater2]), {
+    join: (id) => joined.push(id),
+  });
+  expect(stubBox.querySelector(".ev-boarding-stub")).not.toBeNull();
+  expect(stubBox.querySelector(".ev-stub-perf")).not.toBeNull();
+  expect(text(stubBox, ".ev-stub-clock")).toBe("11:00");
+  expect(texts(stubBox, ".ev-stub-row-name")).toEqual(["Afternoon Tea", "Night Synth"]);
+  const joinBtn = stubBox.querySelector("button.ev-join-btn") as HTMLButtonElement;
+  expect(joinBtn).not.toBeNull();
+  act(() => joinBtn.click());
+  expect(joined).toEqual([stubLead.id]);
+});
+
+test("This Week draws 7 Mon-Sun stacked bars separating recurring series from one-off talks and marks peak count", () => {
+  const oneOff1 = ev("fri-1", "Longevity Keynote", NOW + HOUR);
+  const oneOff2 = ev("fri-2", "Hardware Demo", NOW + 3 * HOUR);
+  const recSeries = ev("fri-rec", "Morning Run", NOW - HOUR, { series: "run-weekly" });
+  const wedRec = ev("wed-rec", "Tea Standup", NOW - 2 * DAY, { title: "↻ Tea Standup" });
+  const box = drawWithFace(EventsWeek, snapOf([oneOff1, oneOff2, recSeries, wedRec]));
+  expect(box.querySelectorAll(".ev-wk-col")).toHaveLength(7);
+  expect(text(box, ".dc-head-aside")).toBe(t("Peak · {n}", { n: 3 }));
+  expect(texts(box, ".ev-wk-count")).toEqual(["0", "0", "1", "0", "3", "0", "0"]);
+  const friCol = box.querySelectorAll(".ev-wk-col")[4];
+  expect(friCol?.hasAttribute("data-today")).toBe(true);
+  expect(friCol?.hasAttribute("data-peak")).toBe(true);
+  expect(friCol?.querySelector(".ev-wk-series")).not.toBeNull();
+  expect(friCol?.querySelector(".ev-wk-fresh")).not.toBeNull();
+});
+
+test("Today’s Pulse draws the 07:00-22:00 SVG curve, updates scrubber tooltip on pointermove, packs venue lanes, and handles quiet days", () => {
+  const morning = ev("tl-1", "Biomarkers", NOW + HOUR, { place: "Library 3F" });
+  const eclipsed = ev("tl-2", "Eclipsed Subsession", NOW + HOUR + 10 * 60_000, {
+    end: NOW + 2 * HOUR,
+    place: "Library 3F",
+  });
+  const recurringAfternoon = ev("tl-3", "Reading Group", NOW + 4 * HOUR, { place: "Library 3F", series: "read" });
+  const pavilion = ev("tl-4", "Pavilion Circle", NOW + 6 * HOUR, { place: "Teak Pavilion" });
+  const box = drawWithFace(EventsTimeline, snapOf([morning, eclipsed, recurringAfternoon, pavilion]));
+
+  expect(box.querySelector(".ev-pulse-svg polyline.ev-pulse-line")).not.toBeNull();
+  expect(box.querySelector(".ev-pulse-orb")).not.toBeNull();
+  expect(box.querySelectorAll(".ev-pulse-lane")).toHaveLength(2);
+  expect(box.querySelectorAll(".ev-pulse-lane")[0]?.querySelectorAll(".ev-pulse-pill")).toHaveLength(2);
+  expect(box.querySelector('.ev-pulse-pill[data-kind="series"]')?.textContent).toContain("↻");
+
+  const stage = box.querySelector(".ev-pulse-stage") as HTMLElement;
+  vi.spyOn(stage, "getBoundingClientRect").mockReturnValue({
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    right: 600,
+    bottom: 40,
+    width: 600,
+    height: 40,
+    toJSON: () => ({}),
+  });
+  const EvCtor = typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
+  act(() => {
+    stage.dispatchEvent(new EvCtor("pointermove", { bubbles: true, clientX: 120 }));
+  });
+  expect(box.querySelector(".ev-pulse-wrap")?.hasAttribute("data-scrubbing")).toBe(true);
+  expect(text(box, ".ev-pulse-tip")).toContain("10:00");
+  act(() => {
+    stage.dispatchEvent(new EvCtor("pointerout", { bubbles: true, relatedTarget: document.body }));
+  });
+  expect(box.querySelector(".ev-pulse-wrap")?.hasAttribute("data-scrubbing")).toBe(false);
+
+  act(() => root?.unmount());
+  const tomorrowTalk = ev("tmr", "Tomorrow Salon", NOW + 28 * HOUR);
+  const quiet = drawWithFace(EventsTimeline, snapOf([tomorrowTalk]));
+  expect(quiet.querySelector(".ev-pulse-lane")).toBeNull();
+  expect(text(quiet, ".ev-pulse-next")).toContain("Tomorrow Salon");
+});
+
+test("Seasons renders the Braun precision day-tick ruler with active day readout and today's tick lit", () => {
+  const active = season("s-on", "Winter Residency", NOW - 11 * DAY, 30);
+  const milestone = ev("s-ev", "Summit", NOW + 5 * DAY, { season: active.id });
+  const box = drawWithFace(EventsSeasons, snapOf([active, milestone]));
+  expect(text(box, ".ev-braun-day")).toBe(t("Day {d} of {total}", { d: 12, total: 30 }));
+  expect(box.querySelectorAll(".ev-braun-tick")).toHaveLength(30);
+  expect(box.querySelectorAll('.ev-braun-tick[data-state="today"]')).toHaveLength(1);
+  expect(box.querySelectorAll('.ev-braun-tick[data-state="event"]')).toHaveLength(1);
+});
+
+test("all five quick-look sheets switch tabs or filters, invoke join in-place, and navigate via owner.go", () => {
+  const joined: string[] = [];
+  const visited: string[] = [];
+  const activeSeason = season("qs", "Longevity Season", NOW - 3 * DAY, 20);
+  const e1 = ev("q1", "Library Talk", NOW + HOUR, {
+    place: "Library 3F",
+    about: "Deep dive on metabolic markers.",
+    season: activeSeason.id,
+  });
+  const e2 = ev("q2", "Weekly Tea", NOW + 3 * HOUR, {
+    place: "Commons",
+    series: "tea-weekly",
+  });
+  const snap = snapOf([activeSeason, e1, e2]);
+
+  const qFeat = drawQuick(EventsFeaturedQuick, snap, {
+    join: (id) => joined.push(id),
+    go: (href) => visited.push(href),
+  });
+  expect(text(qFeat, ".ev-q-about")).toBe("Deep dive on metabolic markers.");
+  const tabs = qFeat.querySelectorAll(".ev-q-tab");
+  expect(tabs).toHaveLength(2);
+  act(() => (tabs[1] as HTMLButtonElement).click());
+  expect(text(qFeat, ".ev-q-hero-title")).toBe("Weekly Tea");
+  act(() => (qFeat.querySelector('.ev-pill-btn[data-variant="primary"]') as HTMLButtonElement).click());
+  expect(joined).toEqual([e2.id]);
+  act(() => root?.unmount());
+
+  const qWeek = drawQuick(EventsWeekQuick, snap, { go: (href) => visited.push(href) });
+  expect(qWeek.querySelectorAll(".ev-q-row")).toHaveLength(2);
+  const hideBtn = [...qWeek.querySelectorAll("button")].find((b) => b.textContent === t("Hide Recurring")) as HTMLButtonElement;
+  act(() => hideBtn.click());
+  expect(qWeek.querySelectorAll(".ev-q-row")).toHaveLength(1);
+  act(() => (qWeek.querySelector(".ev-q-row-main") as HTMLButtonElement).click());
+  expect(visited.at(-1)).toMatch(/^\/events\/.+/);
+  act(() => root?.unmount());
+
+  const qTime = drawQuick(EventsTimelineQuick, snap);
+  expect(qTime.querySelectorAll(".ev-q-row")).toHaveLength(2);
+  const venueBtn = [...qTime.querySelectorAll("button")].find((b) => b.textContent === "Library 3F") as HTMLButtonElement;
+  act(() => venueBtn.click());
+  expect(qTime.querySelectorAll(".ev-q-row")).toHaveLength(1);
+  act(() => root?.unmount());
+
+  const qSeason = drawQuick(EventsSeasonsQuick, snap);
+  expect(text(qSeason, ".ev-braun-day")).toBe(t("Day {d} of {total}", { d: 4, total: 20 }));
+  expect(qSeason.querySelectorAll(".ev-q-row")).toHaveLength(1);
+  act(() => root?.unmount());
+
+  const qNext = drawQuick(EventsNextQuick, snap);
+  expect(qNext.querySelectorAll(".ev-q-row")).toHaveLength(2);
 });

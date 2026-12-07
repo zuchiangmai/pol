@@ -67,9 +67,11 @@ interface Setup {
   readonly wide?: boolean;
   readonly turns?: Cell<Turn>;
   readonly offers?: readonly WidgetOffer[];
+  readonly quicks?: ReadonlySet<string>;
   readonly choices?: WidgetChoices;
   readonly stored?: Cell<HomeLayout | undefined>;
   readonly arrangeHome?: (home: HomeLayout, animate?: boolean) => void;
+  readonly drawCard?: (id: string) => ReactNode;
 }
 
 interface Ui {
@@ -126,6 +128,8 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
         words={{ os: domain("os") }}
         t={domain("pol-shell")}
       />
+    ) : name === "desk.widget" && setup.drawCard && opts?.only ? (
+      setup.drawCard(opts.only)
     ) : (
       <i data-place={name} data-card={opts?.only} data-size={sizeIn(owner)} data-owner={JSON.stringify(owner)} />
     )) as unknown as Props["renderSlot"];
@@ -139,6 +143,7 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
         sub=""
         useLooks={looks}
         useOffers={hookOf(setup.offers ?? OFFERS)}
+        useQuicks={hookOf(setup.quicks ?? new Set<string>())}
         useChoices={hookOf(setup.choices ?? {})}
         useHome={hookOf(setup.stored ?? cell<HomeLayout | undefined>(undefined))}
         arrangeHome={setup.arrangeHome ?? (() => {})}
@@ -341,8 +346,17 @@ test("someone signed in has the home's pages of widgets first, each drawn by its
   expect(box.querySelector(".card-place")?.textContent).toBe("");
 });
 
-test("someone with no identity has no widgets; an app that failed, one another publisher made, and one turned off have none", async () => {
-  expect(cards(await draw({ me: undefined, apps: HOME_APPS }))).toEqual([]);
+test("someone with no identity sees public widgets including city and passport, while vault and resident-only widgets are excluded and context menus stay disabled; an app that failed, one another publisher made, and one turned off have none", async () => {
+  const visitorOffers: readonly WidgetOffer[] = [
+    { ...offer("city/about", "了解测试城", "medium", "events"), order: 5 },
+    { ...offer("passport/pass", "护照", "small", "events"), order: 45 },
+    offer("vault/records", "数据舱", "small", "share"),
+    { ...offer("events/next", "接下来", "large", "events"), order: 10 },
+    { ...offer("plaza/resident", "居民动态", "medium", "share"), for: ["resident"] },
+  ];
+  const visitorBox = await draw({ me: undefined, apps: HOME_APPS, offers: visitorOffers });
+  expect(cards(visitorBox)).toEqual(["city/about:medium", "events/next:large", "passport/pass:small"]);
+  expect(await opensMenu(visitorBox.querySelector('.card-place[data-id="city/about"]') as Element)).toBe(false);
   act(() => root?.unmount());
 
   const failed: Looks = { ...LOOKS, "id-plaza": { icon: "p-orchestra", color: "blue", error: "boom", for: [], desk: true } };
@@ -353,18 +367,20 @@ test("someone with no identity has no widgets; an app that failed, one another p
   expect(cards(await draw({ apps: [theirs, entry("events", "活动", false)] }))).toEqual([]);
 });
 
-test("the passport's and 数据舱's widgets are drawn with their own marks though those apps have no tile; another app's without a tile is not", async () => {
+test("the city's, passport's and 数据舱's widgets are drawn with their own marks though those apps have no tile; another app's without a tile is not", async () => {
   const offers = [
+    offer("city/about", "了解测试城", "medium", "events"),
     offer("passport/pass", "护照", "small", "events"),
     offer("vault/records", "数据舱", "small", "share"),
     offer("ghost/w", "幽灵", "small", "share"),
   ];
   const box = await draw({ apps: [], offers });
-  expect(cards(box)).toEqual(["passport/pass:small", "vault/records:small"]);
+  expect(cards(box)).toEqual(["city/about:medium", "passport/pass:small", "vault/records:small"]);
   const marks = [...box.querySelectorAll(".card-place [data-owner]")].map(
     (place) => JSON.parse(place.getAttribute("data-owner") ?? "").mark,
   );
   expect(marks).toEqual([
+    { icon: "p-acropolis", ground: "p-acropolis" },
     { icon: "p-passport", ground: "p-passport" },
     { icon: "p-pithos", ground: "p-pithos" },
   ]);
@@ -1066,4 +1082,121 @@ test("on a computer the arrows and the keys that turn the home's page turn it, a
   (box.querySelector(".turn.back") as HTMLButtonElement).click();
   expect(turned).toEqual([pages[1], pages[1]]);
   spy.mockRestore();
+});
+
+test("clicking a card with desk.quick opens the Quick-Look FLIP sheet, scales #desk, bypasses buttons and [data-no-quick], opens the full app, and animates reverse FLIP on close", async () => {
+  const opened: string[] = [];
+  const inlineClicks: string[] = [];
+  const animations: { readonly keyframes: unknown; readonly options: unknown }[] = [];
+  const proto = HTMLElement.prototype as HTMLElement & Record<string, unknown>;
+  const prevAnimate = proto.animate;
+  Object.assign(proto, {
+    animate: (keyframes: unknown, options: unknown) => {
+      animations.push({ keyframes, options });
+      return { finished: Promise.resolve(), cancel: () => {} };
+    },
+  });
+  const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains("ql-sheet")) return new DOMRect(400, 180, 640, 480);
+    if (this.classList.contains("card-place")) return new DOMRect(80, 120, 300, 200);
+    return new DOMRect(0, 0, 100, 40);
+  });
+
+  try {
+    const box = await draw({
+      wide: true,
+      apps: HOME_APPS,
+      quicks: new Set(["events/next"]),
+      openApp: (id) => void opened.push(id),
+      drawCard: (id) => (
+        <div>
+          <a className="card-link" href={`/${id}`}>
+            查看
+          </a>
+          <a className="direct-link" href="/direct" data-no-quick="">
+            直达
+          </a>
+          <button className="inline-btn" type="button" onClick={() => inlineClicks.push("play")}>
+            播放
+          </button>
+        </div>
+      ),
+    });
+
+    const eventsCard = box.querySelector<HTMLElement>('.card-place[data-id="events/next"]') as HTMLElement;
+    const plazaCard = box.querySelector<HTMLElement>('.card-place[data-id="plaza/moments"]') as HTMLElement;
+    expect(eventsCard.hasAttribute("data-quick")).toBe(true);
+    expect(plazaCard.hasAttribute("data-quick")).toBe(false);
+
+    await act(async () => (eventsCard.querySelector(".inline-btn") as HTMLButtonElement).click());
+    expect(inlineClicks).toEqual(["play"]);
+    expect(document.querySelector(".ql-sheet")).toBeNull();
+
+    const directClick = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    await act(async () => eventsCard.querySelector(".direct-link")?.dispatchEvent(directClick));
+    expect(directClick.defaultPrevented).toBe(false);
+    expect(document.querySelector(".ql-sheet")).toBeNull();
+
+    const linkClick = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    await act(async () => eventsCard.querySelector(".card-link")?.dispatchEvent(linkClick));
+    expect(linkClick.defaultPrevented).toBe(true);
+    expect(box.querySelector("#desk")?.hasAttribute("data-quick-open")).toBe(true);
+    const sheet = document.querySelector(".ql-sheet");
+    expect(sheet).not.toBeNull();
+    expect(sheet?.querySelector(".ql-title")?.textContent).toBe("接下来");
+    expect(sheet?.querySelector('[data-place="desk.quick"]')?.getAttribute("data-card")).toBe("events/next");
+    expect(animations).toHaveLength(1);
+    expect(animations[0]?.options).toMatchObject({ duration: 360 });
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(animations).toHaveLength(2);
+    expect(animations[1]?.options).toMatchObject({ duration: 220 });
+    await vi.waitFor(() => expect(document.querySelector(".ql-sheet")).toBeNull());
+    expect(box.querySelector("#desk")?.hasAttribute("data-quick-open")).toBe(false);
+
+    await act(async () =>
+      eventsCard.querySelector(".card-link")?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })),
+    );
+    const openFull = document.querySelector<HTMLButtonElement>(".ql-open-app");
+    expect(openFull?.textContent).toBe("打开完整应用");
+    await act(async () => openFull?.click());
+    expect(opened).toEqual(["id-events"]);
+    expect(document.querySelector(".ql-sheet")).toBeNull();
+  } finally {
+    rectSpy.mockRestore();
+    if (prevAnimate === undefined) Reflect.deleteProperty(proto, "animate");
+    else proto.animate = prevAnimate;
+  }
+});
+
+test("pointer movement tracks radial sheen on cards and parabolic magnification up to 1.24x on the computer Dock", async () => {
+  const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains("card-place")) return new DOMRect(100, 50, 280, 180);
+    if (this.classList.contains("tile")) return new DOMRect(300, 800, 64, 64);
+    return new DOMRect(0, 0, 100, 40);
+  });
+  try {
+    const box = await draw({ wide: true, apps: HOME_APPS });
+    const card = box.querySelector<HTMLElement>(".card-place") as HTMLElement;
+    await act(async () => {
+      card.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX: 160, clientY: 95 }));
+    });
+    expect(card.style.getPropertyValue("--mx")).toBe("60px");
+    expect(card.style.getPropertyValue("--my")).toBe("45px");
+
+    const dock = box.querySelector<HTMLElement>(".dock") as HTMLElement;
+    const firstMark = dock.querySelector<HTMLElement>(".tile .tile-mark") as HTMLElement;
+    await act(async () => {
+      dock.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX: 332, clientY: 820 }));
+    });
+    expect(firstMark.style.getPropertyValue("--ds")).toBe("1.240");
+    await act(async () => {
+      dock.dispatchEvent(new PointerEvent("pointerout", { bubbles: true, pointerType: "mouse", relatedTarget: document.body }));
+    });
+    expect(firstMark.style.getPropertyValue("--ds")).toBe("");
+  } finally {
+    rectSpy.mockRestore();
+  }
 });

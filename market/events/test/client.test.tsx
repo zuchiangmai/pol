@@ -260,47 +260,82 @@ interface WidgetOwner {
   readonly mark: { readonly icon: string; readonly ground: string };
   readonly name: string;
 }
-type DrawsWidget = (name: "desk.widget", owner: WidgetOwner, opts: { readonly only: string }) => ReactNode;
+interface QuickOwner {
+  readonly mark: { readonly icon: string; readonly ground: string };
+  readonly name: string;
+  readonly close: () => void;
+  readonly go: (href: string) => void;
+}
+type DrawsWidget = {
+  (name: "desk.widget", owner: WidgetOwner, opts: { readonly only: string }): ReactNode;
+  (name: "desk.quick", owner: QuickOwner, opts: { readonly only: string }): ReactNode;
+};
 
 const MARK = { icon: "p-theatre", ground: "p-theatre" };
 
-function deskOf(slots: DeskPlace, ids: readonly string[], size: string): () => string[] {
+function deskOf(slots: DeskPlace, ids: readonly string[], size: string): { widgets: () => string[]; quicks: () => string[] } {
   slots.register(
-    { name: "main", key: "Desk", children: { "desk.widget": { kind: "list", scope: "root" } }, inject: () => ({}) },
+    {
+      name: "main",
+      key: "Desk",
+      children: {
+        "desk.widget": { kind: "list", scope: "root" },
+        "desk.quick": { kind: "list", scope: "root" },
+      },
+      inject: () => ({}),
+    },
     ({ renderSlot }: { readonly renderSlot: DrawsWidget }) =>
       createElement(
         "div",
         { className: "desk-test" },
         ids.map((id) =>
-          createElement("div", { key: id, "data-widget": id }, renderSlot("desk.widget", { size, mark: MARK, name: id }, { only: id })),
+          createElement(
+            "div",
+            { key: id, "data-widget": id },
+            renderSlot("desk.widget", { size, mark: MARK, name: id }, { only: id }),
+            createElement(
+              "div",
+              { "data-quick": id },
+              renderSlot("desk.quick", { mark: MARK, name: id, close: () => {}, go: () => {} }, { only: id }),
+            ),
+          ),
         ),
       ),
   );
-  return () =>
-    slots.entriesOfSlot("desk.widget").map((e) => {
-      const { label } = e.options;
-      const face = e.inject?.() as { readonly widget?: { readonly shape: string; readonly page?: string; readonly what: () => string } };
-      const said = typeof label === "function" ? label() : label;
-      return `${e.options.id}:${said}:${face.widget?.shape}:${face.widget?.page}:${face.widget?.what()}`;
-    });
+  return {
+    widgets: () =>
+      slots.entriesOfSlot("desk.widget").map((e) => {
+        const { label } = e.options;
+        const face = e.inject?.() as { readonly widget?: { readonly shape: string; readonly page?: string; readonly what: () => string } };
+        const said = typeof label === "function" ? label() : label;
+        return `${e.options.id}:${said}:${face.widget?.shape}:${face.widget?.page}:${face.widget?.what()}`;
+      }),
+    quicks: () => slots.entriesOfSlot("desk.quick").map((e) => String(e.options.id ?? "")),
+  };
 }
 
-test("its widgets 下一场, 接下来 and 主题季 go into the desktop's desk.widget place, are drawn there, and leave with the app", async () => {
+test("its five widgets and companion quick-look sheets go into desk.widget and desk.quick, are drawn there, and leave with the app", async () => {
   const { app, frame } = await up(modelOf());
-  const keys = deskOf(root?.slots as unknown as DeskPlace, ["events/featured", "events/next", "events/seasons"], "large");
+  const ids = ["events/featured", "events/week", "events/next", "events/timeline", "events/seasons"] as const;
+  const { widgets, quicks } = deskOf(root?.slots as unknown as DeskPlace, ids, "large");
   await vi.waitFor(() =>
-    expect(keys()).toEqual([
-      "events/featured:Next for You:large:events:The event under way or the next one, with its poster",
-      "events/next:Up Next:large:events:What is on next across the city",
-      "events/seasons:Seasons:row:events:The city's Seasons on now or coming, with their events",
+    expect(widgets()).toEqual([
+      "events/featured:City Now:large:events:Live venues and the next session under way",
+      "events/week:This Week:medium:events:Seven-day rhythm of one-off talks and recurring series",
+      "events/next:Up Next:large:undefined:What is on next across the city",
+      "events/timeline:Today’s Pulse:wide:events:Today’s concurrency curve and venue timeline",
+      "events/seasons:Seasons:medium:undefined:The city's Seasons on now or coming, with their events",
     ]),
   );
+  expect(quicks()).toEqual([...ids]);
   frame.open("Desk");
-  await vi.waitFor(() => expect(frame.box.querySelector('[data-widget="events/next"] .dc .dc-head')).not.toBeNull(), { timeout: 5000 });
-  await vi.waitFor(() => expect(frame.box.querySelector('[data-widget="events/featured"] .dc .dc-head')).not.toBeNull(), { timeout: 5000 });
-  await vi.waitFor(() => expect(frame.box.querySelector('[data-widget="events/seasons"] .dc .dc-head')).not.toBeNull(), { timeout: 5000 });
+  for (const id of ids) {
+    await vi.waitFor(() => expect(frame.box.querySelector(`[data-widget="${id}"] .dc .dc-head`)).not.toBeNull(), { timeout: 5000 });
+    await vi.waitFor(() => expect(frame.box.querySelector(`[data-quick="${id}"] .ev-q`)).not.toBeNull(), { timeout: 5000 });
+  }
   expect(frame.box.querySelector('[data-widget="events/next"] .dc-head-title')?.textContent).toBe("events/next");
   await app.dispose();
-  await vi.waitFor(() => expect(keys()).toEqual([]));
+  await vi.waitFor(() => expect(widgets()).toEqual([]));
+  expect(quicks()).toEqual([]);
   expect(frame.box.querySelector(".desk-test .dc")).toBeNull();
 });

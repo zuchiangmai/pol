@@ -3,9 +3,10 @@ import { bindCommands, sentence } from "@pol/ui/helpers";
 import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
 import type { PlazaConfig } from "../model.ts";
-import { PlazaCard, type PlazaCardFace, PlazaFlash } from "./card.tsx";
+import { PlazaCard, type PlazaCardFace, PlazaFlash, PlazaWindow } from "./card.tsx";
 import { type PlazaFace, PlazaPage } from "./page.tsx";
 import { EventShowcase } from "./promote.tsx";
+import { PlazaMomentsQuick, PlazaWindowQuick } from "./quick.tsx";
 import { plazaStore } from "./store.ts";
 
 export const inject = ["slots", "model.plaza"];
@@ -48,15 +49,21 @@ export function apply(ctx: Context): void {
   const cardFace: PlazaCardFace = { hooks: { plaza: model.sources.plaza, now } };
   const moments: DeskWidget = {
     shape: "large",
-    shapes: ["wide"],
+    shapes: ["medium", "small"],
     page: "share",
     what: () => sentence("plaza", "Pinned events in the plaza and the photos of the day"),
   };
   const flash: DeskWidget = {
     shape: "wide",
     shapes: ["row"],
-    page: "events",
     what: () => sentence("plaza", "Photos and notes people shared at recent events"),
+  };
+  const windowWidget: DeskWidget = {
+    shape: "small",
+    shapes: ["medium"],
+    page: "admin",
+    for: ["coordinator", "curator"],
+    what: () => sentence("plaza", "Featured showcase events and days since the last update"),
   };
   ctx.slots.inject("desk.widget", () =>
     ctx.slots.register(
@@ -83,5 +90,27 @@ export function apply(ctx: Context): void {
       },
       PlazaFlash,
     ),
+  );
+  ctx.slots.inject("desk.widget", () =>
+    ctx.slots.register(
+      {
+        name: "desk.widget",
+        id: "plaza/window",
+        label: () => sentence("plaza", "Plaza Showcase"),
+        order: 40,
+        locale: "plaza",
+        inject: () => ({ ...cardFace, widget: windowWidget }),
+      },
+      PlazaWindow,
+    ),
+  );
+  ctx.slots.inject("desk.quick", () =>
+    ctx.slots.register({ name: "desk.quick", id: "plaza/moments", locale: "plaza", inject: () => cardFace }, PlazaMomentsQuick),
+  );
+  ctx.slots.inject("desk.quick", () =>
+    ctx.slots.register({ name: "desk.quick", id: "plaza/flash", locale: "plaza", inject: () => cardFace }, PlazaMomentsQuick),
+  );
+  ctx.slots.inject("desk.quick", () =>
+    ctx.slots.register({ name: "desk.quick", id: "plaza/window", locale: "plaza", inject: () => cardFace }, PlazaWindowQuick),
   );
 }

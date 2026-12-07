@@ -11,6 +11,14 @@ export interface DeskWidgetOwner {
   readonly choice?: string;
 }
 
+export interface DeskQuickOwner {
+  readonly mark: DeskMark;
+  readonly name: string;
+  readonly choice?: string;
+  readonly close: () => void;
+  readonly go: (href: string) => void;
+}
+
 /** One thing a widget may be set to show, as its app names it: a topic, a Season, a part of the city. */
 export interface WidgetOption {
   readonly value: string;
@@ -77,12 +85,14 @@ export interface WidgetOffer extends DeskWidget {
 
 export interface DeskPlaces {
   "desk.widget": { kind: "list"; scope: "root"; owner: DeskWidgetOwner };
+  "desk.quick": { kind: "list"; scope: "root"; owner: DeskQuickOwner };
   "desk.edit": { kind: "list"; scope: "root"; owner: DeskEditOwner };
 }
 
 declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface SlotMap {
     "desk.widget": { kind: "list"; scope: "root"; owner: DeskWidgetOwner };
+    "desk.quick": { kind: "list"; scope: "root"; owner: DeskQuickOwner };
     "desk.edit": { kind: "list"; scope: "root"; owner: DeskEditOwner };
   }
 }

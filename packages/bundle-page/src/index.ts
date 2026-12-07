@@ -35,6 +35,7 @@ export const bundle = {
 export const previewBundle = {
   source: "pol-preview-page",
   patches: [
+    { op: "config", id: "ui-theme", config: { default: "pol.pages" } },
     { op: "config", id: "ui-desk", config: { now: true } },
     { op: "insert", row: { id: "ui-widgets", name: "@pol/ui-widgets/client" } },
   ],

@@ -242,7 +242,7 @@ test("with no network: an app installed gets its tile, what its model says follo
   expect([...box.querySelectorAll("#desk-classic .grid .tile > span")].map((s) => s.textContent)).toEqual(["护照", "布告栏", "添加应用"]);
 }, 30_000);
 
-test("previewBundle defaults to classic and only switches to Cards when manually chosen", async () => {
+test("previewBundle defaults to Cards and switches to classic when manually chosen", async () => {
   expect(isPolisOrigin("zuchiangmai.com", "https://plc.zuzalu.ink", false)).toBe(false);
   expect(isPolisOrigin("zuchiangmai.com", "https://devplc.zuzalu.ink", false)).toBe(false);
   expect(isPolisOrigin("dev.zuchiangmai.com", "https://devplc.zuzalu.ink", false)).toBe(false);
@@ -260,8 +260,8 @@ test("previewBundle defaults to classic and only switches to Cards when manually
   document.body.append(box);
   ctx.effect(() => ctx.uiRenderer.mount(box), "test.mount");
   ctx.layout.go("/");
-  await vi.waitFor(() => expect(box.querySelector("#desk-classic .grid .tile.add")).not.toBeNull(), { timeout: 5000 });
-  expect(ctx.get("theme")?.choose("pol.pages")).toBe(true);
   await vi.waitFor(() => expect(box.querySelector("#desk .pages .tile.add")).not.toBeNull(), { timeout: 5000 });
+  expect(ctx.get("theme")?.choose("pol.classic")).toBe(true);
+  await vi.waitFor(() => expect(box.querySelector("#desk-classic .grid .tile.add")).not.toBeNull(), { timeout: 5000 });
   localStorage.removeItem("pol.theme");
 }, 30_000);

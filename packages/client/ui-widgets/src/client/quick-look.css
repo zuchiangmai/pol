@@ -1,0 +1,238 @@
+.ql-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  box-sizing: border-box;
+}
+
+.ql-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--ui-overlay);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  animation: ql-fade-in 200ms var(--ui-ease-out) both;
+}
+
+.ql-layer[data-closing] .ql-backdrop {
+  animation: ql-fade-out 220ms var(--ui-ease-out) forwards;
+}
+
+.ql-sheet {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  width: min(640px, calc(100vw - 32px));
+  max-width: 640px;
+  max-height: min(640px, calc(100dvh - 40px));
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--ui-ink) 16%, transparent);
+  border-radius: 24px;
+  background: var(--ui-raised);
+  color: var(--ui-ink);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ui-raised) 88%, transparent),
+    var(--ui-shadow-3);
+  transform-origin: center center;
+  will-change: transform, opacity;
+}
+
+.ql-sheet:focus {
+  outline: none;
+}
+
+.ql-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 18px 12px;
+  border-bottom: 1px solid var(--ui-line);
+  background: color-mix(in srgb, var(--ui-raised) 92%, var(--ui-soft));
+}
+
+.ql-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--c, var(--ui-accent));
+  color: var(--l, var(--ui-on-accent));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ui-on-accent) 28%, transparent);
+}
+
+.ql-mark svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+.ql-mark.app svg {
+  width: 16px;
+  height: 16px;
+}
+
+.ql-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--ui-text-md);
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ql-open-app {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 0 13px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-soft);
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--ui-ease-out),
+    transform 120ms var(--ui-ease-out);
+}
+
+.ql-open-app:hover {
+  background: color-mix(in srgb, var(--ui-ink) 10%, var(--ui-soft));
+}
+
+.ql-open-app:active {
+  transform: scale(var(--ui-press-scale));
+}
+
+.ql-open-app:focus-visible,
+.ql-close:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+.ql-close {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-soft);
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--ui-ease-out),
+    transform 120ms var(--ui-ease-out);
+}
+
+.ql-close:hover {
+  background: color-mix(in srgb, var(--ui-ink) 12%, var(--ui-soft));
+}
+
+.ql-close:active {
+  transform: scale(0.93);
+}
+
+.ql-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 16px 18px 18px;
+  overflow-y: auto;
+}
+
+@keyframes ql-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ql-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .ql-layer {
+    align-items: end;
+    padding: 16px 0 0;
+  }
+  .ql-sheet {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: min(86dvh, calc(100dvh - 32px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    border-inline: 0;
+    border-bottom: 0;
+    border-radius: 24px 24px 0 0;
+    transform-origin: center bottom;
+  }
+  .ql-bar {
+    position: relative;
+    padding: 20px 16px 12px;
+  }
+  .ql-bar::before {
+    position: absolute;
+    top: 7px;
+    left: 50%;
+    width: 36px;
+    height: 4px;
+    border-radius: var(--ui-radius-full);
+    background: color-mix(in srgb, var(--ui-ink) 22%, transparent);
+    transform: translateX(-50%);
+    content: "";
+  }
+  .ql-open-app {
+    min-height: 38px;
+    padding: 0 14px;
+  }
+  .ql-close {
+    width: 38px;
+    height: 38px;
+  }
+  .ql-body {
+    padding: 14px 16px 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ql-backdrop,
+  .ql-layer[data-closing] .ql-backdrop {
+    animation: none;
+  }
+  .ql-open-app,
+  .ql-close {
+    transition: none;
+  }
+}

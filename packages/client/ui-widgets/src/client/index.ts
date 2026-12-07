@@ -5,7 +5,8 @@ import type {} from "@pol/ui-layout";
 import type {} from "@pol/ui-theme";
 import type { Context } from "cordis";
 import { flushSync } from "react-dom";
-import { choicesOf, offersOf } from "../offers.ts";
+import { choicesOf, offersOf, quicksOf } from "../offers.ts";
+import { registerAboutCity } from "./about-city-widget.ts";
 import type { EditFace } from "./edit.tsx";
 import { type DeskFace, DeskPage, type Say, type Turn } from "./page.tsx";
 import { deskStore } from "./store.ts";
@@ -29,10 +30,12 @@ export function apply(ctx: Context): void {
   ctx.effect(() => watchWide(wide), "ui-widgets.wide");
   const turns = cell<Turn>({ n: 0, by: 0 });
   const offers = offersOf(ctx, warn);
+  const quicks = quicksOf(ctx);
+  ctx.effect(() => registerAboutCity(ctx, tShell), "ui-widgets.about-city");
 
   const face: DeskFace = {
     ...model,
-    hooks: { ...model.hooks, turns, offers, choices: choicesOf(ctx, offers), home: homeOf(ctx) },
+    hooks: { ...model.hooks, turns, offers, quicks, choices: choicesOf(ctx, offers), home: homeOf(ctx) },
     arrangeHome: (home, animate = true) => {
       const keep = (): void => (ctx.get("apps") as AppsService | undefined)?.arrangeHome(home);
       if (animate) moved(keep);
@@ -50,7 +53,11 @@ export function apply(ctx: Context): void {
     name: "main",
     key: DESK,
     locale: "pol-shell",
-    children: { "desk.widget": { kind: "list", scope: "root" }, "desk.edit": { kind: "list", scope: "root" } },
+    children: {
+      "desk.widget": { kind: "list", scope: "root" },
+      "desk.quick": { kind: "list", scope: "root" },
+      "desk.edit": { kind: "list", scope: "root" },
+    },
     store,
     inject: () => face,
   } as const;
