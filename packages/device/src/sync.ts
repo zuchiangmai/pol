@@ -214,9 +214,8 @@ export class SyncService extends Service {
       let resumed: ReturnType<typeof setTimeout> | undefined;
       const seen = (): void => {
         if ((globalThis as { document?: { visibilityState?: string } }).document?.visibilityState === "hidden") return;
-        const wallNow = wallClockNow();
-        const dueAt = wallNow + config.liveResumeMs;
         this.resume(this.clockNow());
+        const dueAt = wallClockNow() + config.liveResumeMs;
         clearTimeout(resumed);
         const check = (): void => {
           const left = dueAt - wallClockNow();
