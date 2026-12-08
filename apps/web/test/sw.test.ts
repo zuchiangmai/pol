@@ -78,6 +78,7 @@ test("on install, the worker keeps the release's files, but not 同网's script 
   const added: string[] = [];
   const cache = {
     add: async (request: { url: string }) => void added.push(new URL(request.url).pathname),
+    put: async (key: { url: string } | string) => void added.push(typeof key === "string" ? key : new URL(key.url).pathname),
     keys: async () => added.map((path) => ({ url: `${origin}${path}` })),
     delete: async () => true,
   };
@@ -93,7 +94,20 @@ test("on install, the worker keeps the release's files, but not 同网's script 
     skipWaiting: async () => {},
     location: { origin },
   };
-  const fetch = async (path: string) => ({ ok: path === "/precache.json", json: async () => listed });
+  const shell = {
+    ok: true,
+    body: '<!doctype html><main id="app"></main>',
+    headers: { get: () => "text/html; charset=utf-8" },
+    clone() {
+      return shell;
+    },
+  };
+  const fetch = async (input: string | { url: string }) => {
+    const path = typeof input === "string" ? input : new URL(input.url).pathname;
+    if (path === "/precache.json") return { ok: true, json: async () => listed };
+    if (path === "/") return shell;
+    return { ok: false };
+  };
   runInNewContext(SOURCE, { self, caches: { open: async () => cache }, fetch, Request, URL, Promise, Math, setTimeout, clearTimeout });
   let done: Promise<unknown> = Promise.resolve();
   listeners.get("install")?.({
@@ -153,9 +167,9 @@ test("navigating an app route never caches non-HTML into '/' and retries when a 
     if (url.endsWith("/podcast")) {
       podcastCalls += 1;
       if (podcastCalls === 1) return makeRes(".ui-menu{box-sizing:border-box}", "text/css");
-      return makeRes("<!doctype html><title>Pol</title>", "text/html; charset=utf-8");
+      return makeRes('<!doctype html><title>Pol</title><main id="app"></main>', "text/html; charset=utf-8");
     }
-    return makeRes("<!doctype html>", "text/html");
+    return makeRes('<!doctype html><main id="app"></main>', "text/html");
   };
 
   const self = {
@@ -215,6 +229,9 @@ test("on install, apps' heavy parts wait until asked, concurrency stays bounded,
       inFlight -= 1;
       added.push({ path: new URL(request.url).pathname, cache: request.cache });
     },
+    put: async (key: { url: string } | string) => {
+      added.push({ path: typeof key === "string" ? key : new URL(key.url).pathname, cache: "reload" });
+    },
     keys: async () => added.map((x) => ({ url: `${origin}${x.path}` })),
     delete: async () => true,
   };
@@ -250,7 +267,20 @@ test("on install, apps' heavy parts wait until asked, concurrency stays bounded,
     skipWaiting: async () => {},
     location: { origin },
   };
-  const fetch = async (path: string) => ({ ok: path === "/precache.json", json: async () => listed });
+  const shell = {
+    ok: true,
+    body: '<!doctype html><main id="app"></main>',
+    headers: { get: () => "text/html; charset=utf-8" },
+    clone() {
+      return shell;
+    },
+  };
+  const fetch = async (input: string | { url: string }) => {
+    const path = typeof input === "string" ? input : new URL(input.url).pathname;
+    if (path === "/precache.json") return { ok: true, json: async () => listed };
+    if (path === "/") return shell;
+    return { ok: false };
+  };
   runInNewContext(SOURCE, { self, caches: { open: async () => cache }, fetch, Request, URL, Promise, Math, setTimeout, clearTimeout });
   let done: Promise<unknown> = Promise.resolve();
   listeners.get("install")?.({
@@ -304,7 +334,13 @@ test("the version document is left to the network: the worker answers other file
 test("the PhysiMind WHOOP hand-off page is left to the network: it is never answered from, or kept as, the page", async () => {
   const origin = "https://zuchiangmai.com";
   const listeners = new Map<string, (event: unknown) => void>();
-  const page = { ok: true, headers: { get: () => "text/html" }, clone: () => page, json: async () => ({ files: [] }) };
+  const page = {
+    ok: true,
+    body: '<!doctype html><main id="app"></main>',
+    headers: { get: () => "text/html" },
+    clone: () => page,
+    json: async () => ({ files: [] }),
+  };
   const cache = { match: async () => page, put: async () => {} };
   const self = {
     addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
@@ -330,7 +366,13 @@ test("the PhysiMind WHOOP hand-off page is left to the network: it is never answ
 test("the legal pages are left to the network: an installed page never answers them with, or keeps them as, the app", async () => {
   const origin = "https://zuchiangmai.com";
   const listeners = new Map<string, (event: unknown) => void>();
-  const page = { ok: true, headers: { get: () => "text/html" }, clone: () => page, json: async () => ({ files: [] }) };
+  const page = {
+    ok: true,
+    body: '<!doctype html><main id="app"></main>',
+    headers: { get: () => "text/html" },
+    clone: () => page,
+    json: async () => ({ files: [] }),
+  };
   const cache = { match: async () => page, put: async () => {} };
   const self = {
     addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
@@ -360,7 +402,7 @@ test("navigating to /garden or /plaza falls back to the cached shell when the ho
   const cachedHome = {
     ok: true,
     status: 200,
-    body: "<!doctype html><title>Pol Cached</title>",
+    body: '<!doctype html><title>Pol Cached</title><main id="app"></main>',
     headers: { get: (h: string) => (h.toLowerCase() === "content-type" ? "text/html; charset=utf-8" : null) },
   };
   const cache = {
@@ -433,6 +475,9 @@ test("deferred route chunks wait until post-boot pol:idle message while ondemand
       }
       added.push(new URL(request.url).pathname);
     },
+    put: async (key: { url: string } | string) => {
+      added.push(typeof key === "string" ? key : new URL(key.url).pathname);
+    },
     keys: async () => added.map((path) => ({ url: `${origin}${path}` })),
     delete: async () => true,
   };
@@ -462,7 +507,20 @@ test("deferred route chunks wait until post-boot pol:idle message while ondemand
     skipWaiting: async () => {},
     location: { origin },
   };
-  const fetch = async (path: string) => ({ ok: path === "/precache.json", json: async () => listed });
+  const shell = {
+    ok: true,
+    body: '<!doctype html><main id="app"></main>',
+    headers: { get: () => "text/html; charset=utf-8" },
+    clone() {
+      return shell;
+    },
+  };
+  const fetch = async (input: string | { url: string }) => {
+    const path = typeof input === "string" ? input : new URL(input.url).pathname;
+    if (path === "/precache.json") return { ok: true, json: async () => listed };
+    if (path === "/") return shell;
+    return { ok: false };
+  };
   runInNewContext(SOURCE, { self, caches: { open: async () => cache }, fetch, Request, URL, Promise, Math, setTimeout, clearTimeout });
 
   let installDone: Promise<unknown> = Promise.resolve();
@@ -515,7 +573,7 @@ test("cached shell HTML returns immediately on slow network while revalidating i
     json: async () => [],
   });
   const stored = new Map<string, ReturnType<typeof makeRes>>([
-    ["/", makeRes("<!doctype html><title>Cached Shell</title>", "text/html; charset=utf-8")],
+    ["/", makeRes('<!doctype html><title>Cached Shell</title><main id="app"></main>', "text/html; charset=utf-8")],
   ]);
   const cache = {
     add: async () => {},
@@ -580,7 +638,9 @@ test("cached shell HTML returns immediately on slow network while revalidating i
   expect(pageRes.body).toContain("Cached Shell");
   expect(fetched).toContain(`${origin}/events`);
 
-  resolvers.get(`${origin}/events`)?.(makeRes("<!doctype html><title>Fresh Shell</title>", "text/html; charset=utf-8"));
+  resolvers.get(`${origin}/events`)?.(
+    makeRes('<!doctype html><title>Fresh Shell</title><main id="app"></main>', "text/html; charset=utf-8"),
+  );
   await Promise.all(waits);
 
   expect(stored.get("/")?.body).toContain("Fresh Shell");
@@ -612,7 +672,7 @@ test("navigation holds off precache refresh until pol:idle and deduplicates in-f
     networkHits.set(pathname, (networkHits.get(pathname) ?? 0) + 1);
     await new Promise((r) => setTimeout(r, 15));
     if (pathname === "/precache.json") return makeRes(JSON.stringify(listed), "application/json");
-    if (pathname === "/") return makeRes("<!doctype html><title>Pol</title>", "text/html; charset=utf-8");
+    if (pathname === "/") return makeRes('<!doctype html><title>Pol</title><main id="app"></main>', "text/html; charset=utf-8");
     return makeRes("export default 1;", "application/javascript");
   };
 
@@ -729,7 +789,7 @@ test("reload navigation fetches fresh HTML on first reload while background refr
     json: async () => JSON.parse(body),
   });
   const stored = new Map<string, ReturnType<typeof makeRes>>([
-    ["/", makeRes("<!doctype html><title>Old Shell</title>", "text/html; charset=utf-8")],
+    ["/", makeRes('<!doctype html><title>Old Shell</title><main id="app"></main>', "text/html; charset=utf-8")],
     [`${origin}/assets/routes/old-route-AbCd1234.js`, makeRes("export const oldRoute = 1;")],
   ]);
   const cache = {
@@ -808,7 +868,7 @@ test("reload navigation fetches fresh HTML on first reload while background refr
       if (u.pathname === "/") {
         await Promise.resolve();
         for (const t of [...timers]) if (t.ms > 0 && t.ms <= shellDelayMs) t.fn();
-        return makeRes("<!doctype html><title>New Shell</title>", "text/html; charset=utf-8");
+        return makeRes('<!doctype html><title>New Shell</title><main id="app"></main>', "text/html; charset=utf-8");
       }
       return makeRes(`fresh-${u.pathname}`);
     },
@@ -841,7 +901,7 @@ test("reload navigation fetches fresh HTML on first reload while background refr
   expect(stored.has(`${origin}/assets/routes/old-route-AbCd1234.js`)).toBe(true);
   expect(posted).toContainEqual({ type: "pol:stale" });
 
-  stored.set("/", makeRes("<!doctype html><title>Stale Again</title>", "text/html; charset=utf-8"));
+  stored.set("/", makeRes('<!doctype html><title>Stale Again</title><main id="app"></main>', "text/html; charset=utf-8"));
   shellDelayMs = 100;
   let reloadAnswer: Promise<ReturnType<typeof makeRes>> = Promise.resolve(makeRes(""));
   listeners.get("fetch")?.({
@@ -897,4 +957,273 @@ test("standalone web manifests declare stable app ids, English metadata, and nav
   expect(healthManifest.description).toBeTruthy();
   expect(han.test(`${healthManifest.name} ${healthManifest.short_name} ${healthManifest.description}`)).toBe(false);
   expect(healthManifest.launch_handler).toEqual({ client_mode: ["navigate-existing", "auto"] });
+});
+
+test("captive-portal HTML and cross-origin login redirects never poison '/' and serve the cached shell when available while returning the portal uncached on a cold first visit", async () => {
+  const origin = "https://zuchiangmai.com";
+  const listeners = new Map<string, (event: unknown) => void>();
+  type MockRes = {
+    ok: boolean;
+    status: number;
+    url: string;
+    body: string;
+    headers: { get: (name: string) => string | null };
+    text: () => Promise<string>;
+    json: () => Promise<unknown>;
+    clone: () => MockRes;
+  };
+  const makeRes = (body: string, type: string, url = `${origin}/`, status = 200): MockRes => ({
+    ok: status >= 200 && status < 300,
+    status,
+    url,
+    body,
+    headers: { get: (name: string) => (name.toLowerCase() === "content-type" ? type : null) },
+    text: async () => body,
+    json: async () => JSON.parse(body),
+    clone: () => makeRes(body, type, url, status),
+  });
+  const stored = new Map<string, MockRes>();
+  const cache = {
+    add: async (req: { url: string } | string) => {
+      const target = typeof req === "string" ? new URL(req, origin).href : req.url;
+      const res = await fetch(target);
+      if (res.ok) stored.set(new URL(target).pathname === "/" ? "/" : target, res);
+    },
+    put: async (key: { url: string } | string, res: MockRes) => {
+      const k = typeof key === "string" ? key : new URL(key.url).pathname === "/" ? "/" : key.url;
+      stored.set(k, res);
+    },
+    match: async (key: { url: string } | string) => {
+      const k = typeof key === "string" ? key : new URL(key.url).pathname === "/" ? "/" : key.url;
+      return stored.get(k);
+    },
+    keys: async () => [...stored.keys()].map((k) => ({ url: k.startsWith("http") ? k : `${origin}${k}` })),
+    delete: async (key: { url: string } | string) => {
+      const k = typeof key === "string" ? key : new URL(key.url).pathname === "/" ? "/" : key.url;
+      return stored.delete(k);
+    },
+  };
+  class SwRequest {
+    readonly url: string;
+    readonly method = "GET";
+    readonly mode: string;
+    readonly cache: RequestCache;
+    constructor(input: string, init?: { mode?: string; cache?: RequestCache }) {
+      this.url = new URL(input, origin).href;
+      this.mode = init?.mode ?? "cors";
+      this.cache = init?.cache ?? "default";
+    }
+  }
+  let mode: "portal" | "redirect" | "valid" = "portal";
+  const portalHtml = "<html><body>Venue Wi-Fi Login</body></html>";
+  const validHtml = '<!doctype html><title>Pol Shell</title><main id="app"></main>';
+  const fetch = async (input: SwRequest | string): Promise<MockRes> => {
+    const href = typeof input === "string" ? new URL(input, origin).href : input.url;
+    const pathname = new URL(href).pathname;
+    if (mode === "portal") {
+      return makeRes(portalHtml, "text/html; charset=utf-8", href);
+    }
+    if (mode === "redirect") {
+      return makeRes('<html><body><main id="app"></main></body></html>', "text/html; charset=utf-8", "http://10.0.0.1/login");
+    }
+    if (pathname === "/precache.json") return makeRes("[]", "application/json", href);
+    return makeRes(validHtml, "text/html; charset=utf-8", href);
+  };
+  runInNewContext(SOURCE, {
+    self: {
+      addEventListener: (type: string, fn: (event: unknown) => void) => listeners.set(type, fn),
+      skipWaiting: async () => {},
+      location: { origin },
+    },
+    caches: { open: async () => cache },
+    fetch,
+    Request: SwRequest,
+    Response: { error: () => makeRes("", "text/plain", `${origin}/`, 504) },
+    URL,
+    Promise,
+    Set,
+    Map,
+    Math,
+    setTimeout,
+    clearTimeout,
+  });
+
+  let installWork: Promise<unknown> = Promise.resolve();
+  listeners.get("install")?.({ waitUntil: (w: Promise<unknown>) => (installWork = w) });
+  await installWork;
+  expect(stored.get("/")).toBeUndefined();
+
+  const navigate = async (path: string, reqCache: RequestCache = "default"): Promise<MockRes> => {
+    const waits: Promise<unknown>[] = [];
+    let answer: Promise<MockRes> = Promise.resolve(makeRes("", "text/plain"));
+    listeners.get("fetch")?.({
+      request: new SwRequest(`${origin}${path}`, { mode: "navigate", cache: reqCache }),
+      respondWith: (p: Promise<MockRes>) => {
+        answer = p;
+      },
+      waitUntil: (w: Promise<unknown>) => waits.push(w),
+    });
+    const out = await answer;
+    await Promise.all(waits);
+    return out;
+  };
+
+  const coldPortal = await navigate("/");
+  expect(coldPortal.body).toBe(portalHtml);
+  expect(stored.get("/")).toBeUndefined();
+
+  mode = "redirect";
+  const coldRedirect = await navigate("/events");
+  expect(coldRedirect.url).toBe("http://10.0.0.1/login");
+  expect(stored.get("/")).toBeUndefined();
+
+  mode = "valid";
+  const seeded = await navigate("/");
+  expect(seeded.body).toBe(validHtml);
+  expect(stored.get("/")?.body).toBe(validHtml);
+
+  for (const hostile of ["portal", "redirect"] as const) {
+    mode = hostile;
+    const bgRes = await navigate("/events", "default");
+    expect(bgRes.body).toBe(validHtml);
+    expect(stored.get("/")?.body).toBe(validHtml);
+
+    const reloadRes = await navigate("/events", "reload");
+    expect(reloadRes.body).toBe(validHtml);
+    expect(stored.get("/")?.body).toBe(validHtml);
+
+    let refreshWork: Promise<unknown> = Promise.resolve();
+    listeners.get("message")?.({
+      data: { type: "pol:refresh" },
+      waitUntil: (w: Promise<unknown>) => (refreshWork = w),
+    });
+    await refreshWork;
+    expect(stored.get("/")?.body).toBe(validHtml);
+  }
+});
+
+test("host 502 and 503 during pol:refresh and reload preserve and serve the cached shell and non-hashed files", async () => {
+  const origin = "https://zuchiangmai.com";
+  const listeners = new Map<string, (event: unknown) => void>();
+  type MockRes = {
+    ok: boolean;
+    status: number;
+    url: string;
+    body: string;
+    headers: { get: (name: string) => string | null };
+    text: () => Promise<string>;
+    json: () => Promise<unknown>;
+    clone: () => MockRes;
+  };
+  const makeRes = (body: string, type: string, status = 200, url = `${origin}/`): MockRes => ({
+    ok: status >= 200 && status < 300,
+    status,
+    url,
+    body,
+    headers: { get: (name: string) => (name.toLowerCase() === "content-type" ? type : null) },
+    text: async () => body,
+    json: async () => JSON.parse(body),
+    clone: () => makeRes(body, type, status, url),
+  });
+  const validHtml = '<!doctype html><title>Kept Shell</title><main id="app"></main>';
+  const keptManifest = '{"name":"Polis"}';
+  const stored = new Map<string, MockRes>([
+    ["/", makeRes(validHtml, "text/html; charset=utf-8")],
+    [`${origin}/manifest.webmanifest`, makeRes(keptManifest, "application/manifest+json", 200, `${origin}/manifest.webmanifest`)],
+  ]);
+  const cache = {
+    add: async () => {},
+    put: async (key: { url: string } | string, res: MockRes) => {
+      const k = typeof key === "string" ? key : new URL(key.url).pathname === "/" ? "/" : key.url;
+      stored.set(k, res);
+    },
+    match: async (key: { url: string } | string) => {
+      const k = typeof key === "string" ? key : new URL(key.url).pathname === "/" ? "/" : key.url;
+      return stored.get(k);
+    },
+    keys: async () => [...stored.keys()].map((k) => ({ url: k.startsWith("http") ? k : `${origin}${k}` })),
+    delete: async (key: { url: string } | string) => {
+      const k = typeof key === "string" ? key : new URL(key.url).pathname === "/" ? "/" : key.url;
+      return stored.delete(k);
+    },
+  };
+  class SwRequest {
+    readonly url: string;
+    readonly method = "GET";
+    readonly mode: string;
+    readonly cache: RequestCache;
+    constructor(input: string, init?: { mode?: string; cache?: RequestCache }) {
+      this.url = new URL(input, origin).href;
+      this.mode = init?.mode ?? "cors";
+      this.cache = init?.cache ?? "default";
+    }
+  }
+  let status = 502;
+  let throwNetwork = false;
+  const fetch = async (input: SwRequest | string): Promise<MockRes> => {
+    if (throwNetwork) throw new TypeError("network down");
+    const href = typeof input === "string" ? new URL(input, origin).href : input.url;
+    return makeRes("<html><body>Bad Gateway</body></html>", "text/html; charset=utf-8", status, href);
+  };
+  runInNewContext(SOURCE, {
+    self: {
+      addEventListener: (type: string, fn: (event: unknown) => void) => listeners.set(type, fn),
+      skipWaiting: async () => {},
+      location: { origin },
+    },
+    caches: { open: async () => cache },
+    fetch,
+    Request: SwRequest,
+    Response: { error: () => makeRes("", "text/plain", 504) },
+    URL,
+    Promise,
+    Set,
+    Map,
+    Math,
+    setTimeout,
+    clearTimeout,
+  });
+
+  let refreshWork: Promise<unknown> = Promise.resolve();
+  listeners.get("message")?.({
+    data: { type: "pol:refresh" },
+    waitUntil: (w: Promise<unknown>) => (refreshWork = w),
+  });
+  await refreshWork;
+  expect(stored.get("/")?.body).toBe(validHtml);
+
+  status = 503;
+  const waits: Promise<unknown>[] = [];
+  let reloadNav: Promise<MockRes> = Promise.resolve(makeRes("", "text/plain"));
+  listeners.get("fetch")?.({
+    request: new SwRequest(`${origin}/plaza`, { mode: "navigate", cache: "reload" }),
+    respondWith: (p: Promise<MockRes>) => {
+      reloadNav = p;
+    },
+    waitUntil: (w: Promise<unknown>) => waits.push(w),
+  });
+  expect((await reloadNav).body).toBe(validHtml);
+  await Promise.all(waits);
+  expect(stored.get("/")?.body).toBe(validHtml);
+
+  let reloadFile502: Promise<MockRes> = Promise.resolve(makeRes("", "text/plain"));
+  listeners.get("fetch")?.({
+    request: new SwRequest(`${origin}/manifest.webmanifest`, { mode: "cors", cache: "reload" }),
+    respondWith: (p: Promise<MockRes>) => {
+      reloadFile502 = p;
+    },
+    waitUntil: (w: Promise<unknown>) => waits.push(w),
+  });
+  expect((await reloadFile502).body).toBe(keptManifest);
+
+  throwNetwork = true;
+  let reloadFileOffline: Promise<MockRes> = Promise.resolve(makeRes("", "text/plain"));
+  listeners.get("fetch")?.({
+    request: new SwRequest(`${origin}/manifest.webmanifest`, { mode: "cors", cache: "reload" }),
+    respondWith: (p: Promise<MockRes>) => {
+      reloadFileOffline = p;
+    },
+    waitUntil: (w: Promise<unknown>) => waits.push(w),
+  });
+  expect((await reloadFileOffline).body).toBe(keptManifest);
 });

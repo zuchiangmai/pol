@@ -704,6 +704,10 @@ export class SyncService extends Service {
     if (this.home.link.state === "down") return must ? "offline" : "pending";
     const held = this.held();
     if (held !== undefined) return must ? held : "pending";
+    if (!must && this.home.link.state !== "up") {
+      this.drain();
+      return "pending";
+    }
     const word = new Promise<string>((resolve) => this.s.waiting.set(id, resolve));
     this.drain();
     const said = must ? await word : await Promise.race([word, sleep(this.config.settleMs).then(() => "pending")]);

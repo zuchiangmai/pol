@@ -2,7 +2,7 @@ import { decode, encode, type Header, recordCid, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Arrival, RecordError } from "../src/index.ts";
-import { ALICE, alice, BOB, bob, CITY, city, type Made, make, type Rig, rig, T } from "./rig.ts";
+import { ALICE, alice, BOB, bob, CITY, city, LINK, type Made, make, type Rig, rig, T } from "./rig.ts";
 
 const SET = { to: CITY, type: "ev/*" };
 const EVENT = "ev/event";
@@ -390,4 +390,57 @@ test("what counts only with the host's word, and two records of one path, are no
     .catch((err: RecordError) => err);
   expect(twice).toMatchObject({ name: "RecordError", word: "bad" });
   expect(await r.device.store.query({ type: POST, to: CITY })).toEqual([]);
+});
+
+test("while the link is retrying after a 502, an unconfirmed write commits at once as pending and drains when the host answers 200 again", async () => {
+  let degraded = true;
+  let releaseStalledPost: (() => void) | undefined;
+  const stalledPost = new Promise<void>((resolve) => {
+    releaseStalledPost = resolve;
+  });
+  const prevDownAfter = LINK.downAfterMs;
+  const prevDeadline = LINK.deadlineMs;
+  LINK.downAfterMs = 5_000;
+  LINK.deadlineMs = 2_500;
+  try {
+    r = await rig({
+      intercept: async (call, _url, _answer, request) => {
+        if (!degraded) {
+          await note(call, request);
+          return undefined;
+        }
+        if (call === "POST zu-recs") {
+          await stalledPost;
+          return new Response("Bad Gateway", { status: 502 });
+        }
+        return new Response("Bad Gateway", { status: 502 });
+      },
+      sync: { settleMs: 1_500 },
+    });
+  } finally {
+    LINK.downAfterMs = prevDownAfter;
+    LINK.deadlineMs = prevDeadline;
+  }
+
+  const probeRes = await r.device.link.fetch("http://host.test/.well-known/zu-svc");
+  expect(probeRes.status).toBe(502);
+  expect(r.device.link.state).toBe("retrying");
+
+  const startedAt = performance.now();
+  const header = await write("retrying-fast");
+  const elapsedMs = performance.now() - startedAt;
+
+  expect(elapsedMs).toBeLessThan(100);
+  expect(r.device.link.state).toBe("retrying");
+  const [pendingRec] = await r.device.store.query({ type: POST, to: CITY });
+  expect(pendingRec?.header.key).toBe("retrying-fast");
+  expect(pendingRec?.pending).toBe(true);
+  expect(r.device.sync.status().pending).toBe(1);
+
+  degraded = false;
+  releaseStalledPost?.();
+  await delivered();
+  await vi.waitFor(() => expect(r.device.link.state).toBe("up"));
+  expect(onHost([{ header }])).toBe(1);
+  expect((await r.device.store.query({ type: POST, to: CITY }))[0]?.pending).toBeUndefined();
 });
