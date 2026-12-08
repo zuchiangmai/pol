@@ -122,6 +122,7 @@
 <button type="button" class="ps-cat-pill ui-mp-chip">音频</button>
 <button type="button" class="ps-cat-pill ui-mp-chip">照片</button>
 <button type="button" class="ps-cat-pill ui-mp-chip">视频</button>
+<button type="button" class="ps-cat-pill ui-mp-chip" style="margin-left: auto;">多选</button>
 </div>
 </div>
 <div class="ps-shelf-scroll">
@@ -129,6 +130,46 @@
 </div>
 </aside>
 <main class="ps-center-well">
+<div class="ps-draft-meta-bar">
+<button type="button" class="ps-meta-chip">
+<svg xmlns="http://www.w3.org/2000/svg" width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-tag" aria-hidden="true">
+<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z">
+</path>
+<circle cx="7.5" cy="7.5" r=".5" fill="currentColor">
+</circle>
+</svg>
+<span>#协议思考</span>
+</button>
+<div style="margin-left: auto; display: inline-flex; align-items: center; gap: 4px;">
+<button type="button" class="ps-meta-chip on">
+<svg xmlns="http://www.w3.org/2000/svg" width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-star" aria-hidden="true">
+<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z">
+</path>
+</svg>
+<span>置顶</span>
+</button>
+<button type="button" class="ps-meta-chip">
+<svg xmlns="http://www.w3.org/2000/svg" width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-copy" aria-hidden="true">
+<rect width="14" height="14" x="8" y="8" rx="2" ry="2">
+</rect>
+<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2">
+</path>
+</svg>
+<span>复制副本</span>
+</button>
+<button type="button" class="ps-meta-chip">
+<svg xmlns="http://www.w3.org/2000/svg" width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-link-2" aria-hidden="true">
+<path d="M9 17H7A5 5 0 0 1 7 7h2">
+</path>
+<path d="M15 7h2a5 5 0 1 1 0 10h-2">
+</path>
+<line x1="8" x2="16" y1="12" y2="12">
+</line>
+</svg>
+<span>复制链接</span>
+</button>
+</div>
+</div>
 <div class="ps-paper-card">
 <div class="ps-composer-head">
 <div class="ps-mode-group" role="tablist">
@@ -182,7 +223,9 @@
 <div>
 <textarea rows="1" class="ps-node-textarea" placeholder="直接动笔，或点击左侧素材摘入…" style="height: auto;">为什么我们把签名密钥留在浏览器本机，而不是托管给服务器？</textarea>
 <div class="ps-node-footer">
+<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
 <span class="ps-char-meter">62/280</span>
+</div>
 <div style="display: flex; align-items: center; gap: 6px;">
 <button type="button" class="ps-mat-btn" style="display: inline-flex; align-items: center; gap: 4px;">
 <svg xmlns="http://www.w3.org/2000/svg" width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles lucide-stars" aria-hidden="true">
@@ -224,7 +267,9 @@
 <div>
 <textarea rows="1" class="ps-node-textarea" placeholder="继续写下一条…" style="height: auto;">一次排好连帖与 4:5 轮播卡片，直接同步发往多个社交平台。</textarea>
 <div class="ps-node-footer">
+<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
 <span class="ps-char-meter">61/280</span>
+</div>
 <div style="display: flex; align-items: center; gap: 6px;">
 <button type="button" class="ps-mat-btn" style="display: inline-flex; align-items: center; gap: 4px;">
 <svg xmlns="http://www.w3.org/2000/svg" width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles lucide-stars" aria-hidden="true">
@@ -282,14 +327,19 @@
 </div>
 <div class="ps-device-card">
 <div>
-<div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px;">
+<div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; padding: 10px 14px;">
 <strong style="font-size: 13px;">@ada.studio</strong>
-<div style="display: flex; gap: 4px;">
+<div style="display: flex; flex-wrap: wrap; gap: 4px;">
 <button type="button" class="ps-mat-btn on">paper</button>
 <button type="button" class="ps-mat-btn">noir</button>
 <button type="button" class="ps-mat-btn">sand</button>
 <button type="button" class="ps-mat-btn">emerald</button>
 </div>
+</div>
+<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 0px 14px 8px;">
+<button type="button" class="ps-cat-pill on">✓ 首图标题卡</button>
+<button type="button" class="ps-cat-pill on">留白装裱</button>
+<button type="button" class="ps-cat-pill">4:5 铺满</button>
 </div>
 <div class="ps-ig-photo">
 <div class="ps-ig-typo">为什么我们把签名密钥留在浏览器本机，而不是托管给服务器？</div>
@@ -298,6 +348,21 @@
 <button type="button" class="ps-mat-btn" disabled="">‹</button>
 <span style="font-family: var(--ps-mono); font-size: 11.5px;">1 / 2</span>
 <button type="button" class="ps-mat-btn">›</button>
+</div>
+<div class="ps-ig-caption-box">
+<div style="display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; margin-bottom: 4px;">
+<strong>Instagram 专属文案</strong>
+<span class="ps-char-meter">60/2200 · #0/30</span>
+</div>
+<textarea class="ps-ig-caption-input" rows="3" placeholder="为什么我们把签名密钥留在浏览器本机，而不是托管给服务器？
+
+一次排好连帖与 4:5 轮播卡片，直接同步发往多个社交平台。">
+</textarea>
+<div style="display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px;">
+<button type="button" class="ps-mat-btn">+ #zuzalu</button>
+<button type="button" class="ps-mat-btn">+ #chiangmai</button>
+<button type="button" class="ps-mat-btn">+ #community</button>
+</div>
 </div>
 </div>
 </div>

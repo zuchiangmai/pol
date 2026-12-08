@@ -11,6 +11,7 @@ import type {
   SetAccountGrantInput,
   SocialAccount,
   SocialGrantEntry,
+  SocialGrantRole,
   SocialPlatform,
 } from "../model.ts";
 import type { PostTranslate } from "./loupe.tsx";
@@ -253,18 +254,35 @@ interface InboxModuleProps {
   readonly posted: readonly PublishedNote[];
   readonly loading: boolean;
   readonly activeReplyUid: string;
+  readonly replyErrors?: Readonly<Record<string, string>>;
+  readonly aiAvailable?: boolean;
   readonly t: PostTranslate;
   readonly onSelectReply: (uid: string) => void;
   readonly onRefresh: () => void;
   readonly onSendReply: (entry: ReplyEntry, text: string) => Promise<void>;
+  readonly onDraftReply?: (commentText: string) => Promise<string>;
   readonly onOpenExternal: (url: string) => void;
 }
 
 export function InboxModule(props: InboxModuleProps): ReactNode {
-  const { replies, posted, loading, activeReplyUid, t, onSelectReply, onRefresh, onSendReply } = props;
+  const {
+    replies,
+    posted,
+    loading,
+    activeReplyUid,
+    replyErrors,
+    aiAvailable = false,
+    t,
+    onSelectReply,
+    onRefresh,
+    onSendReply,
+    onDraftReply,
+  } = props;
   const [platformFilter, setPlatformFilter] = useState<"all" | SocialPlatform>("all");
   const [replyText, setReplyText] = useState("");
   const [sending, setSending] = useState(false);
+  const [draftingReply, setDraftingReply] = useState(false);
+  const errorEntries = useMemo(() => Object.entries(replyErrors ?? {}), [replyErrors]);
 
   const visibleReplies = useMemo(
     () => (platformFilter === "all" ? replies : replies.filter((r) => r.platform === platformFilter)),
@@ -326,6 +344,18 @@ export function InboxModule(props: InboxModuleProps): ReactNode {
             {loading ? t("Syncing…") : t("Refresh")}
           </button>
         </div>
+
+        {errorEntries.length > 0 ? (
+          <div className="ps-alert-strip" style={{ marginBottom: 10, borderRadius: 6 }}>
+            <div style={{ display: "grid", gap: 2 }}>
+              {errorEntries.map(([label, msg]) => (
+                <span key={label}>
+                  <strong>{label}:</strong> {msg}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
         {visibleReplies.length === 0 ? (
           <div style={{ padding: "24px 12px", fontSize: 13.5, color: "var(--ps-ink-2)" }}>{t("No comments yet.")}</div>
@@ -397,7 +427,26 @@ export function InboxModule(props: InboxModuleProps): ReactNode {
                 onChange={(e) => setReplyText(e.target.value)}
                 placeholder={t("Write a reply…")}
               />
-              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 10 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 10 }}>
+                {aiAvailable && onDraftReply ? (
+                  <button
+                    type="button"
+                    className="ps-ghost-btn accent"
+                    disabled={draftingReply || sending}
+                    onClick={() => {
+                      setDraftingReply(true);
+                      void onDraftReply(selected.text)
+                        .then((drafted) => {
+                          if (drafted.trim()) setReplyText(drafted.trim());
+                        })
+                        .finally(() => setDraftingReply(false));
+                    }}
+                  >
+                    ✦ {draftingReply ? t("Polishing…") : t("Draft Reply")}
+                  </button>
+                ) : (
+                  <span />
+                )}
                 <button type="submit" className="ps-primary-cta" disabled={sending || !replyText.trim()}>
                   {sending ? t("Sending…") : t("Reply")}
                 </button>
@@ -423,6 +472,7 @@ interface SentModuleProps {
 
 export function SentModule(props: SentModuleProps): ReactNode {
   const { notes, closed = false, t, onRepurposeToThread, onDeleteNote } = props;
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState("");
 
   return (
     <div className="ps-module-page">
@@ -467,9 +517,27 @@ export function SentModule(props: SentModuleProps): ReactNode {
                 {t("To Thread")}
               </button>
               {!closed ? (
-                <button type="button" className="ps-ghost-btn danger" onClick={() => onDeleteNote(n.key)}>
-                  {t("Delete")}
-                </button>
+                confirmDeleteKey === n.key ? (
+                  <>
+                    <button type="button" className="ps-ghost-btn" onClick={() => setConfirmDeleteKey("")}>
+                      {t("Cancel")}
+                    </button>
+                    <button
+                      type="button"
+                      className="ps-ghost-btn danger"
+                      onClick={() => {
+                        setConfirmDeleteKey("");
+                        onDeleteNote(n.key);
+                      }}
+                    >
+                      {t("Confirm Delete")}
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="ps-ghost-btn danger" onClick={() => setConfirmDeleteKey(n.key)}>
+                    {t("Delete")}
+                  </button>
+                )
               ) : null}
             </div>
           </div>
@@ -485,6 +553,15 @@ interface EntityMatrixModalProps {
   readonly grants: readonly SocialGrantEntry[];
   readonly scope: PostScope;
   readonly isCoordinator: boolean;
+  readonly cityName?: string;
+  readonly canManageCity?: boolean;
+  readonly me?: string | null;
+  readonly residents?: readonly string[];
+  readonly holders?: {
+    readonly coordinator: readonly string[];
+    readonly curator: readonly string[];
+  };
+  readonly nameOf?: (did: string) => string;
   readonly t: PostTranslate;
   readonly onClose: () => void;
   readonly onSelectScope: (scope: PostScope) => void;
@@ -492,6 +569,11 @@ interface EntityMatrixModalProps {
   readonly onConnectPassword: (platform: SocialPlatform, input: ConnectPlatformInput) => Promise<void>;
   readonly onDisconnect: (platform: SocialPlatform, account: SocialAccount) => Promise<void>;
   readonly onToggleTeamShare: (input: SetAccountGrantInput) => Promise<void>;
+  readonly onRevokeGrant?: (input: {
+    readonly platform: SocialPlatform;
+    readonly owner: AccountOwner;
+    readonly account: string;
+  }) => Promise<void>;
   readonly onGoEmbassy: (to: InternalRoute) => void;
 }
 
@@ -502,6 +584,12 @@ export function EntityMatrixModal(props: EntityMatrixModalProps): ReactNode {
     grants,
     scope,
     isCoordinator,
+    cityName,
+    canManageCity = false,
+    me,
+    residents = [],
+    holders,
+    nameOf,
     t,
     onClose,
     onSelectScope,
@@ -509,16 +597,24 @@ export function EntityMatrixModal(props: EntityMatrixModalProps): ReactNode {
     onConnectPassword,
     onDisconnect,
     onToggleTeamShare,
+    onRevokeGrant,
     onGoEmbassy,
   } = props;
 
   const maskRef = useRef<HTMLDivElement>(null);
-  const [ownerMode, setOwnerMode] = useState<"me" | "city">("me");
+  const [ownerMode, setOwnerMode] = useState<"me" | "city">(() => (scope === "city" || scope.startsWith("entity:") ? "city" : "me"));
   const [credFormPlatform, setCredFormPlatform] = useState<SocialPlatform | null>(null);
   const [handleInput, setHandleInput] = useState("");
   const [secretInput, setSecretInput] = useState("");
+  const [pdsInput, setPdsInput] = useState("");
   const [fidInput, setFidInput] = useState("");
+  const [neynarKeyInput, setNeynarKeyInput] = useState("");
   const [errText, setErrText] = useState("");
+  const [confirmDisconnectKey, setConfirmDisconnectKey] = useState("");
+  const [openShareKey, setOpenShareKey] = useState("");
+  const [shareRoles, setShareRoles] = useState<readonly SocialGrantRole[]>([]);
+  const [shareMembers, setShareMembers] = useState<readonly string[]>([]);
+  const [manualDidInput, setManualDidInput] = useState("");
 
   useEffect(() => {
     maskRef.current?.focus();
@@ -541,15 +637,32 @@ export function EntityMatrixModal(props: EntityMatrixModalProps): ReactNode {
         owner: ownerMode,
         handle: handleInput.trim(),
         secret: secretInput.trim(),
-        ...(fidInput.trim() ? { fid: fidInput.trim(), apiKey: secretInput.trim() } : {}),
+        ...(credFormPlatform === "bsky" && pdsInput.trim() ? { pds: pdsInput.trim() } : {}),
+        ...(credFormPlatform === "farcaster" && fidInput.trim() ? { fid: fidInput.trim() } : {}),
+        ...(credFormPlatform === "farcaster" && (neynarKeyInput.trim() || fidInput.trim())
+          ? { apiKey: neynarKeyInput.trim() || secretInput.trim() }
+          : {}),
       });
       setCredFormPlatform(null);
       setHandleInput("");
       setSecretInput("");
+      setPdsInput("");
       setFidInput("");
+      setNeynarKeyInput("");
     } catch (err) {
       setErrText(err instanceof Error ? err.message : String(err));
     }
+  };
+
+  const openShareDrawer = (accKey: string, grant: SocialGrantEntry | undefined): void => {
+    if (openShareKey === accKey) {
+      setOpenShareKey("");
+      return;
+    }
+    setOpenShareKey(accKey);
+    setShareRoles(grant?.roles ?? ["coordinator", "curator"]);
+    setShareMembers(grant?.members ?? []);
+    setManualDidInput("");
   };
 
   return (
@@ -590,19 +703,42 @@ export function EntityMatrixModal(props: EntityMatrixModalProps): ReactNode {
             }}
           >
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {canManageCity || entityViews.length > 0 ? (
+                <button type="button" className={`ps-dest-pill${scope === "all" ? " on" : ""}`} onClick={() => onSelectScope("all")}>
+                  {t("All Accounts")}
+                </button>
+              ) : null}
               <button
                 type="button"
                 className={`ps-dest-pill${scope === "me" || scope === "" ? " on" : ""}`}
-                onClick={() => onSelectScope("me")}
+                onClick={() => {
+                  setOwnerMode("me");
+                  onSelectScope("me");
+                }}
               >
                 {t("Personal")}
               </button>
+              {canManageCity ? (
+                <button
+                  type="button"
+                  className={`ps-dest-pill${scope === "city" ? " on" : ""}`}
+                  onClick={() => {
+                    setOwnerMode("city");
+                    onSelectScope("city");
+                  }}
+                >
+                  {cityName || t("City")} ({platforms.flatMap((p) => p.accounts.filter((a) => a.owner === "city")).length})
+                </button>
+              ) : null}
               {entityViews.map((ev) => (
                 <button
                   key={ev.scope}
                   type="button"
                   className={`ps-dest-pill${scope === ev.scope ? " on" : ""}`}
-                  onClick={() => onSelectScope(ev.scope)}
+                  onClick={() => {
+                    setOwnerMode("city");
+                    onSelectScope(ev.scope);
+                  }}
                 >
                   {ev.entity.name} ({ev.accounts.length})
                 </button>
@@ -634,6 +770,15 @@ export function EntityMatrixModal(props: EntityMatrixModalProps): ReactNode {
                   onChange={(e) => setHandleInput(e.target.value)}
                   placeholder={credFormPlatform === "bsky" ? "alice.bsky.social" : "@handle"}
                 />
+                {credFormPlatform === "bsky" ? (
+                  <input
+                    type="url"
+                    className="ps-filter-select"
+                    value={pdsInput}
+                    onChange={(e) => setPdsInput(e.target.value)}
+                    placeholder={t("PDS URL (optional, defaults to https://bsky.social)")}
+                  />
+                ) : null}
                 {credFormPlatform === "farcaster" ? (
                   <input
                     type="text"
@@ -648,8 +793,23 @@ export function EntityMatrixModal(props: EntityMatrixModalProps): ReactNode {
                   className="ps-filter-select"
                   value={secretInput}
                   onChange={(e) => setSecretInput(e.target.value)}
-                  placeholder={credFormPlatform === "bsky" ? t("App Password") : t("Token or Signer Key")}
+                  placeholder={
+                    credFormPlatform === "bsky"
+                      ? t("App Password")
+                      : credFormPlatform === "farcaster"
+                        ? t("Signer UUID")
+                        : t("Token or Signer Key")
+                  }
                 />
+                {credFormPlatform === "farcaster" ? (
+                  <input
+                    type="password"
+                    className="ps-filter-select"
+                    value={neynarKeyInput}
+                    onChange={(e) => setNeynarKeyInput(e.target.value)}
+                    placeholder={t("Neynar API key (optional if set by host)")}
+                  />
+                ) : null}
               </div>
               {errText ? <div style={{ color: "var(--ps-danger)", fontSize: 12.5, marginTop: 6 }}>{errText}</div> : null}
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 10 }}>
@@ -695,6 +855,9 @@ export function EntityMatrixModal(props: EntityMatrixModalProps): ReactNode {
                     visibleAccs.map((acc) => {
                       const grant = grants.find((g) => g.platform === pl.platform && g.account === acc.id);
                       const isShared = Boolean(grant?.shared);
+                      const accKey = `${pl.platform}:${acc.owner}:${acc.id}`;
+                      const shareOpen = openShareKey === accKey;
+                      const eligibleResidents = residents.filter((did) => did && did !== me);
                       return (
                         <div
                           key={`${acc.owner}-${acc.id}`}
@@ -727,7 +890,7 @@ export function EntityMatrixModal(props: EntityMatrixModalProps): ReactNode {
                               <>
                                 <button
                                   type="button"
-                                  className="ps-mat-btn"
+                                  className={`ps-mat-btn${isShared ? " on" : ""}`}
                                   onClick={() =>
                                     void onToggleTeamShare({
                                       platform: pl.platform,
@@ -745,17 +908,172 @@ export function EntityMatrixModal(props: EntityMatrixModalProps): ReactNode {
                                 </button>
                                 <button
                                   type="button"
-                                  className="ps-ghost-btn danger"
-                                  style={{ minHeight: 24, padding: "0 6px", fontSize: 11.5 }}
-                                  onClick={() => void onDisconnect(pl.platform, acc)}
+                                  className={`ps-mat-btn${shareOpen ? " on" : ""}`}
+                                  onClick={() => openShareDrawer(accKey, grant)}
                                 >
-                                  {t("Disconnect")}
+                                  {t("Permissions…")}
                                 </button>
+                                {confirmDisconnectKey === accKey ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="ps-ghost-btn"
+                                      style={{ minHeight: 24, padding: "0 6px", fontSize: 11.5 }}
+                                      onClick={() => setConfirmDisconnectKey("")}
+                                    >
+                                      {t("Cancel")}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="ps-ghost-btn danger"
+                                      style={{ minHeight: 24, padding: "0 6px", fontSize: 11.5 }}
+                                      onClick={() => {
+                                        setConfirmDisconnectKey("");
+                                        void onDisconnect(pl.platform, acc);
+                                      }}
+                                    >
+                                      {t("Confirm Disconnect")}
+                                    </button>
+                                  </>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="ps-ghost-btn danger"
+                                    style={{ minHeight: 24, padding: "0 6px", fontSize: 11.5 }}
+                                    onClick={() => setConfirmDisconnectKey(accKey)}
+                                  >
+                                    {t("Disconnect")}
+                                  </button>
+                                )}
                               </>
                             ) : (
                               <span style={{ fontSize: 11.5, color: "var(--ps-ink-2)" }}>{t("Delegated")}</span>
                             )}
                           </div>
+
+                          {shareOpen && acc.owner !== "delegated" ? (
+                            <div className="ps-context-box" style={{ marginTop: 6, display: "grid", gap: 8 }}>
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: 10, fontSize: 12.5 }}>
+                                {(["coordinator", "curator"] as const).map((role) => {
+                                  const checked = shareRoles.includes(role);
+                                  return (
+                                    <label key={role} style={{ display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer" }}>
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() =>
+                                          setShareRoles((prev) => (checked ? prev.filter((r) => r !== role) : [...prev, role]))
+                                        }
+                                      />
+                                      <span>{role === "coordinator" ? t("Coordinator") : t("Curator")}</span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+
+                              {eligibleResidents.length > 0 || shareMembers.length > 0 ? (
+                                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                  {[...new Set([...eligibleResidents, ...shareMembers])].slice(0, 24).map((did) => {
+                                    const checked = shareMembers.includes(did);
+                                    const roleBadge = holders?.coordinator.includes(did)
+                                      ? t("Coordinator")
+                                      : holders?.curator.includes(did)
+                                        ? t("Curator")
+                                        : "";
+                                    const label = nameOf ? nameOf(did) : did.slice(0, 18);
+                                    return (
+                                      <button
+                                        key={did}
+                                        type="button"
+                                        className={`ps-cat-pill${checked ? " on" : ""}`}
+                                        onClick={() =>
+                                          setShareMembers((prev) => (checked ? prev.filter((m) => m !== did) : [...prev, did]))
+                                        }
+                                      >
+                                        {checked ? "✓ " : "+ "}
+                                        {label}
+                                        {roleBadge ? ` · ${roleBadge}` : ""}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              ) : null}
+
+                              <div style={{ display: "flex", gap: 6 }}>
+                                <input
+                                  type="text"
+                                  className="ps-filter-select"
+                                  value={manualDidInput}
+                                  onChange={(e) => setManualDidInput(e.target.value)}
+                                  placeholder="did:zu:…"
+                                />
+                                <button
+                                  type="button"
+                                  className="ps-mat-btn"
+                                  onClick={() => {
+                                    const cleanDid = manualDidInput.trim();
+                                    if (!cleanDid) return;
+                                    if (!shareMembers.includes(cleanDid)) setShareMembers((prev) => [...prev, cleanDid]);
+                                    setManualDidInput("");
+                                  }}
+                                >
+                                  {t("Add")}
+                                </button>
+                              </div>
+
+                              <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
+                                {isShared ? (
+                                  <button
+                                    type="button"
+                                    className="ps-ghost-btn danger"
+                                    style={{ minHeight: 26, padding: "0 8px", fontSize: 12 }}
+                                    onClick={() => {
+                                      if (onRevokeGrant) {
+                                        void onRevokeGrant({ platform: pl.platform, owner: acc.owner, account: acc.id });
+                                      } else {
+                                        void onToggleTeamShare({
+                                          platform: pl.platform,
+                                          owner: acc.owner,
+                                          account: acc.id,
+                                          handle: acc.handle,
+                                          name: acc.name,
+                                          shared: false,
+                                          members: [],
+                                          roles: [],
+                                        });
+                                      }
+                                      setOpenShareKey("");
+                                    }}
+                                  >
+                                    {t("Revoke All")}
+                                  </button>
+                                ) : (
+                                  <span />
+                                )}
+                                <button
+                                  type="button"
+                                  className="ps-primary-cta"
+                                  style={{ minHeight: 28, padding: "0 10px", fontSize: 12 }}
+                                  onClick={() => {
+                                    const nextShared = shareRoles.length > 0 || shareMembers.length > 0;
+                                    void onToggleTeamShare({
+                                      platform: pl.platform,
+                                      owner: acc.owner,
+                                      account: acc.id,
+                                      handle: acc.handle,
+                                      name: acc.name,
+                                      shared: nextShared,
+                                      members: shareMembers,
+                                      roles: shareRoles,
+                                    });
+                                    setOpenShareKey("");
+                                  }}
+                                >
+                                  {t("Save")}
+                                </button>
+                              </div>
+                            </div>
+                          ) : null}
                         </div>
                       );
                     })

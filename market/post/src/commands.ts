@@ -1205,13 +1205,10 @@ export function postCommands(ops: PostCommandOps) {
         chapters: s.array(deckChapterSchema),
       }),
       run: ({ itemId, preferredLang }) =>
-        guard("Verify deck item ID and retry post.loadDeckChapters.", async () => {
-          await ops.readStudio();
-          return {
-            ok: true,
-            data: { itemId, chapters: ops.loadDeckChapters ? await ops.loadDeckChapters(itemId, preferredLang) : [] },
-          };
-        }),
+        guard("Verify deck item ID and retry post.loadDeckChapters.", async () => ({
+          ok: true,
+          data: { itemId, chapters: ops.loadDeckChapters ? await ops.loadDeckChapters(itemId, preferredLang) : [] },
+        })),
     }),
     createFromDeck: cmd({
       doc: "Convert an Archive Illustrated Deck into a structured long-form article or thread draft.",

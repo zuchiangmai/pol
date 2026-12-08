@@ -1733,4 +1733,73 @@ test("X Articles API v2 /2/articles/draft and /2/articles/{id}/publish upload al
     status: "sent",
     url: "https://x.com/ada_zu/status/1919000000000000002",
   });
+
+  const hugeTail = "C".repeat(32_000);
+  const richDraftOut = await xProv.call(
+    "publish",
+    {
+      posts: [{ text: "Short fallback preview" }],
+      article: {
+        title: "Substack Rich Essay to X Drafts",
+        blocks: [
+          {
+            kind: "paragraph",
+            text: "Read ZuChiangMai notes and posture trials.",
+            html: 'Read <strong>ZuChiangMai</strong> <em>notes</em> and <a href="https://zuchiangmai.com/post">posture trials</a>.',
+          },
+          {
+            kind: "paragraph",
+            text: "• First takeaway\n• Second takeaway",
+            html: "<ul><li><p><strong>First</strong> takeaway</p></li><li><p>Second takeaway</p></li></ul>",
+          },
+          {
+            kind: "paragraph",
+            text: hugeTail,
+          },
+        ],
+        draftOnly: true,
+      },
+    },
+    { asker: ADA, to: CITY },
+  );
+  expect(richDraftOut.items).toEqual([{ id: "1890000000000000004", url: "https://x.com/compose/articles" }]);
+  expect(draftBodies[3]).toEqual({
+    title: "Substack Rich Essay to X Drafts",
+    content_state: {
+      blocks: [
+        {
+          text: "Read ZuChiangMai notes and posture trials.",
+          type: "unstyled",
+          inline_style_ranges: [
+            { offset: 5, length: 11, style: "bold" },
+            { offset: 17, length: 5, style: "italic" },
+          ],
+          entity_ranges: [{ key: 0, offset: 27, length: 14 }],
+        },
+        {
+          text: "First takeaway",
+          type: "unordered-list-item",
+          inline_style_ranges: [{ offset: 0, length: 5, style: "bold" }],
+        },
+        {
+          text: "Second takeaway",
+          type: "unordered-list-item",
+        },
+        {
+          text: hugeTail,
+          type: "unstyled",
+        },
+      ],
+      entities: [
+        {
+          key: "0",
+          value: {
+            type: "link",
+            mutability: "mutable",
+            data: { url: "https://zuchiangmai.com/post" },
+          },
+        },
+      ],
+    },
+  });
 });

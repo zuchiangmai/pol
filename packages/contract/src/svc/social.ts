@@ -264,6 +264,7 @@ const ARTICLE_BLOCK_IN = {
   fields: {
     kind: { type: "string", doc: "heading, paragraph, quote, or image." },
     text: { type: "string" },
+    html: { type: "string", doc: "Optional sanitized inline rich HTML (bold, italic, links, bullet/ordered lists) for X Articles." },
     media: MEDIA_IN,
     caption: { type: "string" },
   },

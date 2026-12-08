@@ -52,6 +52,7 @@ export type SocialArticleBlockKind = "heading" | "paragraph" | "quote" | "image"
 export interface SocialArticleBlockIn {
   readonly kind: SocialArticleBlockKind;
   readonly text?: string;
+  readonly html?: string;
   readonly media?: SocialMediaIn;
   readonly caption?: string;
 }

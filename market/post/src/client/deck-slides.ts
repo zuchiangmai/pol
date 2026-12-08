@@ -191,34 +191,44 @@ async function canvasToJpegBytes(canvas: HTMLCanvasElement): Promise<Uint8Array 
   return new Uint8Array(await blob.arrayBuffer());
 }
 
-async function openPdfDeckSlides(bytes: Uint8Array): Promise<OpenedDeckSlides> {
+async function openPdfDeckSlidesWorker(bytes: Uint8Array): Promise<OpenedDeckSlides> {
   const worker = new Worker(new URL("./pdf.worker.ts", import.meta.url), { type: "module" });
   const channel = new MessageChannel();
   const port = channel.port1;
-  const waiting = new Map<number, { ok(a: PostPdfAnswer): void; no(e: Error): void }>();
+  const waiting = new Map<number, { ok(a: PostPdfAnswer): void; no(e: Error): void; timer: ReturnType<typeof setTimeout> }>();
   let next = 0;
   let closed = false;
   const failAll = (e: Error): void => {
-    for (const w of waiting.values()) w.no(e);
+    for (const w of waiting.values()) {
+      clearTimeout(w.timer);
+      w.no(e);
+    }
     waiting.clear();
   };
   port.onmessage = (ev: MessageEvent<PostPdfAnswer>) => {
     const a = ev.data;
     const w = waiting.get(a.id);
     if (!w) return;
+    clearTimeout(w.timer);
     waiting.delete(a.id);
     if (a.kind === "failed") w.no(new Error(a.message));
     else w.ok(a);
   };
+  port.onmessageerror = () => failAll(new Error("PDF worker message error"));
   worker.addEventListener("error", () => failAll(new Error("PDF worker failed")));
   const hello: PostPdfHello = { port: channel.port2 };
   worker.postMessage(hello, [channel.port2]);
 
-  const ask = (make: (id: number) => PostPdfAsk, transfer: Transferable[] = []): Promise<PostPdfAnswer> =>
+  const ask = (make: (id: number) => PostPdfAsk, transfer: Transferable[] = [], timeoutMs = 8_000): Promise<PostPdfAnswer> =>
     new Promise((ok, no) => {
       if (closed) return no(new Error("PDF closed"));
       const id = next++;
-      waiting.set(id, { ok, no });
+      const timer = setTimeout(() => {
+        if (!waiting.has(id)) return;
+        waiting.delete(id);
+        no(new Error("PDF worker timed out"));
+      }, timeoutMs);
+      waiting.set(id, { ok, no, timer });
       port.postMessage(make(id), transfer);
     });
 
@@ -241,11 +251,18 @@ async function openPdfDeckSlides(bytes: Uint8Array): Promise<OpenedDeckSlides> {
   }
 
   const slideTexts = new Map<number, string>();
-  const textLimit = Math.min(opened.count, 40);
-  for (let i = 0; i < textLimit; i++) {
-    const ans = await ask((id) => ({ id, op: "text", page: i })).catch(() => undefined);
-    if (ans?.kind === "text" && ans.text.trim()) {
-      slideTexts.set(i + 1, ans.text.trim());
+  const textLimit = Math.min(opened.count, 24);
+  for (let start = 0; start < textLimit; start += 6) {
+    const batch = Array.from({ length: Math.min(6, textLimit - start) }, (_, offset) => start + offset);
+    const answers = await Promise.all(
+      batch.map((pageIdx) => ask((id) => ({ id, op: "text", page: pageIdx }), [], 4_000).catch(() => undefined)),
+    );
+    for (let j = 0; j < batch.length; j++) {
+      const ans = answers[j];
+      const pageIdx = batch[j];
+      if (pageIdx !== undefined && ans?.kind === "text" && ans.text.trim()) {
+        slideTexts.set(pageIdx + 1, ans.text.trim());
+      }
     }
   }
 
@@ -277,6 +294,73 @@ async function openPdfDeckSlides(bytes: Uint8Array): Promise<OpenedDeckSlides> {
     },
     close,
   };
+}
+
+async function openPdfDeckSlidesDirect(bytes: Uint8Array): Promise<OpenedDeckSlides> {
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  await import("./pdf.worker.ts");
+  const task = pdfjs.getDocument({
+    data: bytes.slice(),
+    enableXfa: false,
+    disableAutoFetch: true,
+    disableFontFace: true,
+  });
+  const doc = await task.promise;
+  const firstPage = await doc.getPage(1);
+  const firstViewport = firstPage.getViewport({ scale: 1 });
+  const ratio = firstViewport.width > 0 ? firstViewport.height / firstViewport.width : 9 / 16;
+  const slideTexts = new Map<number, string>();
+  const textLimit = Math.min(doc.numPages, 24);
+  for (let p = 1; p <= textLimit; p++) {
+    const pg = p === 1 ? firstPage : await doc.getPage(p);
+    const content = await pg.getTextContent().catch(() => undefined);
+    if (content) {
+      const line = content.items
+        .map((it) => ("str" in it && typeof it.str === "string" ? it.str : ""))
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (line) slideTexts.set(p, line.slice(0, 20_000));
+    }
+  }
+  const renderPageToCanvas = async (page: number, canvas: HTMLCanvasElement, targetWidth: number): Promise<void> => {
+    const clamped = Math.max(1, Math.min(doc.numPages, page));
+    const pg = await doc.getPage(clamped);
+    const v1 = pg.getViewport({ scale: 1 });
+    const vp = pg.getViewport({ scale: Math.max(200, targetWidth) / Math.max(1, v1.width) });
+    canvas.width = Math.max(1, Math.floor(vp.width));
+    canvas.height = Math.max(1, Math.floor(vp.height));
+    await pg.render({ canvas, viewport: vp, annotationMode: pdfjs.AnnotationMode.DISABLE }).promise;
+  };
+  return {
+    count: doc.numPages,
+    ratio,
+    slideTexts,
+    async drawToCanvas(page, canvas, width) {
+      const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
+      await renderPageToCanvas(page, canvas, Math.round(width * dpr));
+    },
+    async renderSlideJpeg(page, width = 1600) {
+      if (typeof document === "undefined") return undefined;
+      const canvas = document.createElement("canvas");
+      await renderPageToCanvas(page, canvas, width);
+      const jpeg = await canvasToJpegBytes(canvas);
+      if (!jpeg) return undefined;
+      return { bytes: jpeg, width: canvas.width, height: canvas.height };
+    },
+    close() {
+      void task.destroy().catch(() => {});
+    },
+  };
+}
+
+async function openPdfDeckSlides(bytes: Uint8Array): Promise<OpenedDeckSlides> {
+  if (typeof Worker !== "undefined") {
+    try {
+      return await openPdfDeckSlidesWorker(bytes);
+    } catch {}
+  }
+  return openPdfDeckSlidesDirect(bytes);
 }
 
 async function openPptxDeckSlides(bytes: Uint8Array): Promise<OpenedDeckSlides> {

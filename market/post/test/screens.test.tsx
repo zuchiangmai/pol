@@ -529,7 +529,7 @@ test("Illustrated Deck opens In-Place Loupe, converts to Article, and supports 1
   await act(async () => pushXDraftBtn.click());
   expect(pushedXDrafts).toEqual(["draft-deck"]);
   expect(openedTabs).toEqual([]);
-  expect(toasts).toContain("已将全文与全部配图推送至 X 草稿箱。");
+  expect(toasts).toContain("已发往 @ada_zu 的 X 草稿箱。");
   expect(pushXDraftBtn.textContent).toContain("已推至 X 草稿箱");
 
   const copyBodyBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-paste-actions button")].find((b) =>
@@ -897,15 +897,142 @@ test("Substack Article Editor renders borderless Tiptap canvas, toggles Wide fig
     b.textContent?.includes("开幕圆桌全场录音"),
   )!;
   await act(async () => audioCard.click());
+  const loupeModal = box.querySelector<HTMLElement>(".ps-loupe-mask")!;
+  expect(loupeModal).not.toBeNull();
+  await vi.waitFor(() => expect(loupeModal.textContent).toContain("公共记忆归城邦，私人草稿归个人 Pod。"));
+
+  const modalQuoteBtn = [...loupeModal.querySelectorAll<HTMLButtonElement>(".ps-chapter-blk .ps-mat-btn")].find((b) =>
+    b.textContent?.includes("引文"),
+  )!;
+  await act(async () => modalQuoteBtn.click());
+  expect(savedDrafts.at(-1)?.blocks?.some((b) => b.kind === "quote" && b.text?.includes("公共记忆归城邦"))).toBe(true);
+
+  const sideReaderBtn = [...loupeModal.querySelectorAll<HTMLButtonElement>(".ps-loupe-head button")].find((b) =>
+    b.textContent?.includes("侧栏对照"),
+  )!;
+  await act(async () => sideReaderBtn.click());
   expect(box.querySelector(".ps-loupe-mask")).toBeNull();
   expect(box.querySelector(".ps-ref-reader")).not.toBeNull();
-  await vi.waitFor(() => expect(box.textContent).toContain("公共记忆归城邦，私人草稿归个人 Pod。"));
 
-  const insertQuoteBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-ref-quote .ps-mat-btn")].find(
-    (b) => !b.textContent?.includes("卡"),
+  act(() => root.unmount());
+});
+
+test("coordinators always see City (zuchiangmai.com) and All Accounts scopes even with zero Embassy entities, can manage granular team sharing with two-step disconnect, push directly to X Drafts, and open non-hanging Deck chapters in SourceLoupe", async () => {
+  const coordinatorSnap: PostSnapshot = {
+    ...SAMPLE,
+    entities: [],
+    residents: ["did:zu:ada", "did:zu:bob"],
+    holders: { coordinator: ["did:zu:ada"], curator: ["did:zu:bob"] },
+    replyErrors: { "Facebook @Dev": "cannot reach fb" },
+    platforms: SAMPLE.platforms.map((p) =>
+      p.platform === "x"
+        ? {
+            ...p,
+            accounts: [...p.accounts, cityAccount("x", "x-city-raw", "zuchiangmai_city")],
+          }
+        : p,
+    ),
+    drafts: [
+      {
+        ...(SAMPLE.drafts[0] as PostDraft),
+        id: "draft-stopped",
+        event: "ev-1",
+        segments: [{ id: "st-1", text: "首发帖含外链 https://zuchiangmai.com/events/1 欢迎参加", media: [] }],
+        outcomes: [{ platform: "x", owner: "me", account: "x-ada", state: "partial", sent: 1, total: 2, error: "rate limit" }],
+      },
+    ],
+    archiveMaterials: [
+      {
+        id: "arc:deck:slow-pdf",
+        ref: "did:zu:bob~d1",
+        source: "archive",
+        kind: "file",
+        title: "Pain, Posture & the Nervous System",
+        excerpt: "Physical Stress on the Body",
+        cid: "bafy-deck-cover",
+        mime: "image/jpeg",
+        tags: [],
+        at: NOW - 5_000,
+        deck: {
+          key: "deck-1",
+          pages: 15,
+          files: [{ cid: "bafy-slow-pdf", type: "application/pdf", name: "slides.pdf", size: 120_000 }],
+          articles: [],
+        },
+      },
+    ],
+  };
+
+  const { box, root, pushedXDrafts, toasts, savedDrafts, disconnected, grantSaved, published } = await draw([], coordinatorSnap, {
+    roles: ["coordinator"],
+  });
+
+  expect(box.querySelector(".ps-recovery-card")?.textContent).toContain("rate limit");
+  expect(box.querySelector(".ps-linked-pill")?.textContent).toContain("关联活动");
+  expect(box.querySelector(".ps-reach-tip")?.textContent).toContain("将链接移至末帖");
+
+  const moveLinkBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-reach-tip button")][0]!;
+  await act(async () => moveLinkBtn.click());
+  expect(savedDrafts.at(-1)?.segments).toHaveLength(2);
+  expect(savedDrafts.at(-1)?.segments[1]?.text).toContain("https://zuchiangmai.com/events/1");
+
+  const resumeBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-recovery-card .ps-primary-cta")][0]!;
+  await act(async () => resumeBtn.click());
+  expect(published).toContain("draft-stopped");
+
+  const entityPill = box.querySelector<HTMLButtonElement>(".ps-entity-pill")!;
+  await act(async () => entityPill.click());
+  const popItems = [...box.querySelectorAll<HTMLButtonElement>(".ps-pop-item")].map((b) => b.textContent ?? "");
+  expect(popItems.some((txt) => txt.includes("全部账号"))).toBe(true);
+  expect(popItems.some((txt) => txt.includes("zuchiangmai.com") && txt.includes("城邦"))).toBe(true);
+
+  const cityOpt = [...box.querySelectorAll<HTMLButtonElement>(".ps-pop-item")].find((b) => b.textContent?.includes("zuchiangmai.com"))!;
+  await act(async () => cityOpt.click());
+  expect(box.querySelector(".ps-entity-pill")?.textContent).toContain("zuchiangmai.com");
+  expect(box.textContent).toContain("@zuchiangmai_city");
+
+  const deckCard = [...box.querySelectorAll<HTMLButtonElement>(".ps-source-hit")].find((b) =>
+    b.textContent?.includes("Pain, Posture & the Nervous System"),
   )!;
-  await act(async () => insertQuoteBtn.click());
-  expect(savedDrafts.at(-1)?.blocks?.some((b) => b.kind === "quote" && b.text?.includes("公共记忆归城邦"))).toBe(true);
+  await act(async () => deckCard.click());
+  const loupe = box.querySelector<HTMLElement>(".ps-loupe-mask")!;
+  expect(loupe).not.toBeNull();
+  await vi.waitFor(() => expect(loupe.textContent).toContain("从公共物品到信息金融"));
+  expect(loupe.textContent).not.toContain("正在载入章节");
+  const doneLoupe = [...loupe.querySelectorAll<HTMLButtonElement>(".ps-loupe-head button")].find((b) => b.textContent === "完成")!;
+  await act(async () => doneLoupe.click());
+
+  const articleTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-mode-pill")].find((b) => b.textContent === "长文")!;
+  await act(async () => articleTab.click());
+  const sendXDraftBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar button")].find((b) =>
+    b.textContent?.includes("推送至 X 草稿箱"),
+  )!;
+  expect(sendXDraftBtn).not.toBeUndefined();
+  await act(async () => sendXDraftBtn.click());
+  expect(pushedXDrafts.length).toBe(1);
+  expect(toasts.at(-1)).toContain("@ada_zu");
+
+  const openMatrixBtn = () => {
+    entityPill.click();
+  };
+  await act(async () => openMatrixBtn());
+  const manageBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-pop-item")].find((b) => b.textContent?.includes("管理账号"))!;
+  await act(async () => manageBtn.click());
+  const matrixModal = box.querySelector<HTMLElement>('[role="dialog"]')!;
+  const permBtn = [...matrixModal.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("共享权限"))!;
+  await act(async () => permBtn.click());
+  const savePermBtn = [...matrixModal.querySelectorAll<HTMLButtonElement>(".ps-context-box .ps-primary-cta")][0]!;
+  await act(async () => savePermBtn.click());
+  expect(grantSaved.length).toBeGreaterThan(0);
+
+  const disconnectBtn = matrixModal.querySelector<HTMLButtonElement>(".ps-ghost-btn.danger")!;
+  await act(async () => disconnectBtn.click());
+  expect(disconnected).toHaveLength(0);
+  const confirmDisconnectBtn = [...matrixModal.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+    b.textContent?.includes("确认解绑"),
+  )!;
+  await act(async () => confirmDisconnectBtn.click());
+  expect(disconnected).toHaveLength(1);
 
   act(() => root.unmount());
 });

@@ -11571,9 +11571,6 @@
       "en": "Links"
     },
     {
-      "s": "Article exceeds X’s 25,000-character limit."
-    },
-    {
       "s": "Couldn’t find this material item."
     },
     {
@@ -12121,6 +12118,129 @@
     },
     {
       "s": "No matching quotes."
+    },
+    {
+      "s": "Attribution"
+    },
+    {
+      "s": "Credit author on Archive quotes"
+    },
+    {
+      "s": "Select"
+    },
+    {
+      "s": "{n} selected"
+    },
+    {
+      "s": "Merge"
+    },
+    {
+      "s": "Unpin"
+    },
+    {
+      "s": "Pin"
+    },
+    {
+      "s": "Copy Link"
+    },
+    {
+      "s": "Side Reader"
+    },
+    {
+      "s": "All Accounts"
+    },
+    {
+      "s": "Merged {n} sources"
+    },
+    {
+      "s": "Created thread from {n} sources."
+    },
+    {
+      "s": "Copied draft link."
+    },
+    {
+      "s": "Duplicated draft."
+    },
+    {
+      "s": "Sent to @{handle}’s X Drafts."
+    },
+    {
+      "s": "Personal & city accounts"
+    },
+    {
+      "s": "Connect city accounts"
+    },
+    {
+      "s": "Submit Again"
+    },
+    {
+      "s": "Send Remaining"
+    },
+    {
+      "s": "Event"
+    },
+    {
+      "s": "Unlinked event"
+    },
+    {
+      "s": "Tag…"
+    },
+    {
+      "s": "Add Tag"
+    },
+    {
+      "s": "Custom…"
+    },
+    {
+      "s": "External link in post #1 reduces feed reach."
+    },
+    {
+      "s": "Moved link to end"
+    },
+    {
+      "s": "Move Link to End"
+    },
+    {
+      "s": "Cover Headline"
+    },
+    {
+      "s": "Matte"
+    },
+    {
+      "s": "4:5 Fill"
+    },
+    {
+      "s": "Instagram Caption"
+    },
+    {
+      "s": "Write an Instagram caption & hashtags…"
+    },
+    {
+      "s": "Draft Reply"
+    },
+    {
+      "s": "Confirm Delete"
+    },
+    {
+      "s": "PDS URL (optional, defaults to https://bsky.social)"
+    },
+    {
+      "s": "Signer UUID"
+    },
+    {
+      "s": "Neynar API key (optional if set by host)"
+    },
+    {
+      "s": "Permissions…"
+    },
+    {
+      "s": "Confirm Disconnect"
+    },
+    {
+      "s": "Revoke All"
+    },
+    {
+      "s": "Article exceeds X’s 100,000-character limit."
     }
   ],
   "spaces": [

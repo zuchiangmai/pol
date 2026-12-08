@@ -34,7 +34,9 @@ interface SourceLoupeProps {
     opts?: { readonly origin?: MediaOrigin; readonly fromRef?: string; readonly width?: number; readonly height?: number },
   ) => Promise<MediaAttachment>;
   readonly onInsertText: (text: string, fromRef?: string) => void;
+  readonly onInsertQuote?: (text: string, cite?: string, fromRef?: string) => void;
   readonly onInsertMedia: (media: MediaAttachment, caption?: string) => void;
+  readonly onPinSideReader?: (item: MaterialItem) => void;
   readonly onConvertDeck: (input: {
     readonly item: MaterialItem;
     readonly format: DraftFormat;
@@ -67,7 +69,9 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
     onReadMaterialFile,
     onSaveMedia,
     onInsertText,
+    onInsertQuote,
     onInsertMedia,
+    onPinSideReader,
     onConvertDeck,
     onOpenCrop,
     onMakeQuoteCard,
@@ -92,12 +96,24 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
   const [showCaptions, setShowCaptions] = useState(true);
   const [selPop, setSelPop] = useState<SelectionPopoverState | null>(null);
 
-  const coverCid = item.posterCid ?? item.cid ?? "";
-  const coverMime = item.posterMime ?? item.mime ?? "image/jpeg";
+  const deckImageFiles = useMemo(
+    () => (item.deck?.files ?? []).filter((f) => f.type.toLowerCase().startsWith("image/")),
+    [item.deck?.files],
+  );
+  const activeSlideImage = deckImageFiles[slidePage - 1];
+  const coverCid = activeSlideImage?.cid ?? item.posterCid ?? item.cid ?? "";
+  const coverMime = activeSlideImage?.type ?? item.posterMime ?? item.mime ?? "image/jpeg";
   const coverUrl = useFile(coverCid, coverMime);
   const primaryMediaCid = item.fileCid ?? item.cid ?? "";
   const primaryMediaMime = item.fileMime ?? item.mime ?? "application/octet-stream";
   const primaryMediaUrl = useFile(primaryMediaCid, primaryMediaMime);
+
+  const itemRef = useRef(item);
+  itemRef.current = item;
+  const loadDeckChaptersRef = useRef(onLoadDeckChapters);
+  loadDeckChaptersRef.current = onLoadDeckChapters;
+  const readMaterialFileRef = useRef(onReadMaterialFile);
+  readMaterialFileRef.current = onReadMaterialFile;
 
   useEffect(() => {
     maskRef.current?.focus();
@@ -126,46 +142,59 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
   }, [item.id, item.kind, onLoadQuotes, quotes.length]);
 
   useEffect(() => {
-    if (!isDeck) {
+    const activeItemId = item.id;
+    if (!isDeck || !activeItemId) {
       setOpenedDeck(undefined);
       setChapters([]);
+      setLoadingDeck(false);
       return;
     }
+    const currentItem = itemRef.current;
     let cancelled = false;
     let activeSlides: OpenedDeckSlides | undefined;
+    setOpenedDeck(undefined);
     setLoadingDeck(true);
+
+    const buildFallback = (slides?: OpenedDeckSlides): readonly DeckChapter[] =>
+      buildDeckChapters({
+        title: currentItem.title,
+        ...(currentItem.excerpt ? { about: currentItem.excerpt } : {}),
+        pages: slides?.count ?? currentItem.deck?.pages ?? Math.max(1, currentItem.deck?.files.length ?? 1),
+        ...(currentItem.deck?.flips ? { flips: currentItem.deck.flips } : {}),
+        ...(currentItem.deck?.flipEnd !== undefined ? { flipEnd: currentItem.deck.flipEnd } : {}),
+        ...(slides && slides.slideTexts.size > 0 ? { slideTexts: slides.slideTexts } : {}),
+      });
 
     const loadAll = async (): Promise<void> => {
       let remoteChapters: readonly DeckChapter[] = [];
-      if (onLoadDeckChapters) {
-        remoteChapters = await onLoadDeckChapters(item.id).catch(() => []);
-      }
-      const firstFile = item.deck?.files?.[0];
-      if (firstFile && onReadMaterialFile) {
-        const bytes = await onReadMaterialFile(firstFile.cid).catch(() => undefined);
-        if (bytes && !cancelled) {
-          activeSlides = await openDeckSlides(bytes, firstFile.type);
+      try {
+        if (loadDeckChaptersRef.current) {
+          remoteChapters = await loadDeckChaptersRef.current(activeItemId).catch(() => []);
         }
+        if (!cancelled) {
+          setChapters(remoteChapters.length > 0 ? remoteChapters : buildFallback());
+        }
+      } finally {
+        if (!cancelled) setLoadingDeck(false);
       }
+
+      const firstFile = currentItem.deck?.files?.[0];
+      if (!firstFile || firstFile.type.toLowerCase().startsWith("image/") || !readMaterialFileRef.current) {
+        return;
+      }
+      const bytes = await readMaterialFileRef.current(firstFile.cid).catch(() => undefined);
+      if (!bytes || cancelled) return;
+      activeSlides = await openDeckSlides(bytes, firstFile.type);
       if (cancelled) {
         activeSlides?.close();
         return;
       }
-      setOpenedDeck(activeSlides);
-      if (remoteChapters.length > 0 && !(remoteChapters.length === 1 && activeSlides && activeSlides.slideTexts.size > 1)) {
-        setChapters(remoteChapters);
-      } else {
-        const built = buildDeckChapters({
-          title: item.title,
-          ...(item.excerpt ? { about: item.excerpt } : {}),
-          pages: activeSlides?.count ?? item.deck?.pages ?? 1,
-          ...(item.deck?.flips ? { flips: item.deck.flips } : {}),
-          ...(item.deck?.flipEnd !== undefined ? { flipEnd: item.deck.flipEnd } : {}),
-          ...(activeSlides && activeSlides.slideTexts.size > 0 ? { slideTexts: activeSlides.slideTexts } : {}),
-        });
-        setChapters(built);
+      if (activeSlides) {
+        setOpenedDeck(activeSlides);
+        if (remoteChapters.length <= 1 && activeSlides.slideTexts.size > 1) {
+          setChapters(buildFallback(activeSlides));
+        }
       }
-      setLoadingDeck(false);
     };
 
     void loadAll();
@@ -173,9 +202,9 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
       cancelled = true;
       activeSlides?.close();
     };
-  }, [isDeck, item, onLoadDeckChapters, onReadMaterialFile]);
+  }, [isDeck, item.id]);
 
-  const totalPages = Math.max(1, openedDeck?.count ?? item.deck?.pages ?? 1);
+  const totalPages = Math.max(1, openedDeck?.count ?? item.deck?.pages ?? Math.max(1, deckImageFiles.length));
 
   useEffect(() => {
     if (!isDeck || !openedDeck || !deckCanvasRef.current) return;
@@ -215,6 +244,18 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
     const clean = txt.trim();
     if (!clean) return;
     onInsertText(clean, item.ref);
+    setClippedCount((c) => c + 1);
+    setSelPop(null);
+  };
+
+  const clipQuote = (txt: string, cite?: string): void => {
+    const clean = txt.trim();
+    if (!clean) return;
+    if (onInsertQuote) {
+      onInsertQuote(clean, cite ?? item.title, item.ref);
+    } else {
+      onInsertText(cite ? `「${clean}」 — ${cite}` : `「${clean}」`, item.ref);
+    }
     setClippedCount((c) => c + 1);
     setSelPop(null);
   };
@@ -353,14 +394,19 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
       }}
     >
       {selPop ? (
-        <button
-          type="button"
+        <div
           className="ps-sel-pop"
-          style={{ left: `${Math.round(selPop.x)}px`, top: `${Math.round(selPop.y)}px` }}
-          onClick={() => clipText(selPop.text)}
+          style={{ left: `${Math.round(selPop.x)}px`, top: `${Math.round(selPop.y)}px`, display: "inline-flex", gap: 6 }}
         >
-          {t("+ Clip to Draft")}
-        </button>
+          {onInsertQuote ? (
+            <button type="button" className="ps-mat-btn" onClick={() => clipQuote(selPop.text, item.title)}>
+              {t("Quote")}
+            </button>
+          ) : null}
+          <button type="button" className="ps-mat-btn accent" onClick={() => clipText(selPop.text)}>
+            {t("+ Clip to Draft")}
+          </button>
+        </div>
       ) : null}
 
       <div className={`ps-loupe-box${item.kind === "text" || item.kind === "link" || item.kind === "audio" ? " medium" : ""}`}>
@@ -380,9 +426,23 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
             <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title}</strong>
             {clippedCount > 0 ? <span className="ps-tag-used">{t("Clipped {n}", { n: clippedCount })}</span> : null}
           </div>
-          <button type="button" className="ps-ghost-btn" onClick={onClose}>
-            {t("Done")}
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            {onPinSideReader ? (
+              <button
+                type="button"
+                className="ps-ghost-btn"
+                onClick={() => {
+                  onPinSideReader(item);
+                  onClose();
+                }}
+              >
+                {t("Side Reader")}
+              </button>
+            ) : null}
+            <button type="button" className="ps-ghost-btn" onClick={onClose}>
+              {t("Done")}
+            </button>
+          </div>
         </div>
 
         <div className="ps-loupe-scroll">
@@ -467,13 +527,29 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
                           >
                             P{ch.slide} · {ch.timeLabel}
                           </button>
-                          <button
-                            type="button"
-                            className="ps-mat-btn"
-                            onClick={() => clipText([...(showHeading ? [cleanH] : []), ...ch.paragraphs].filter(Boolean).join("\n\n"))}
-                          >
-                            + {t("Clip")}
-                          </button>
+                          <div style={{ display: "flex", gap: 4 }}>
+                            {onInsertQuote ? (
+                              <button
+                                type="button"
+                                className="ps-mat-btn"
+                                onClick={() =>
+                                  clipQuote(
+                                    ch.quote || [...(showHeading ? [cleanH] : []), ...ch.paragraphs].filter(Boolean).join("\n\n"),
+                                    `${item.title} · P${ch.slide}`,
+                                  )
+                                }
+                              >
+                                {t("Quote")}
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              className="ps-mat-btn"
+                              onClick={() => clipText([...(showHeading ? [cleanH] : []), ...ch.paragraphs].filter(Boolean).join("\n\n"))}
+                            >
+                              + {t("Clip")}
+                            </button>
+                          </div>
                         </div>
                         {showHeading ? <div style={{ fontWeight: 650, fontSize: 14.5, marginBottom: 6 }}>{cleanH}</div> : null}
                         {keyedStrings(ch.paragraphs).map((entry) => (
@@ -597,6 +673,11 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
                         <div style={{ fontSize: 14, lineHeight: 1.58 }}>{q.text}</div>
                       </div>
                       <div style={{ display: "flex", gap: 4 }}>
+                        {onInsertQuote ? (
+                          <button type="button" className="ps-mat-btn" onClick={() => clipQuote(q.text, `${q.speaker} · ${q.timeLabel}`)}>
+                            {t("Quote")}
+                          </button>
+                        ) : null}
                         <button type="button" className="ps-mat-btn" onClick={() => clipText(`「${q.text}」 — ${q.speaker}`)}>
                           + {t("Clip")}
                         </button>
