@@ -141,27 +141,14 @@
 #desk .edit-bar::-webkit-scrollbar {
   display: none;
 }
-#desk .edit-bar button {
+#desk .edit-bar .ui-button {
   flex: none;
   min-height: 34px;
   height: 34px;
-  padding-inline: 13px;
+  padding: 0 14px;
+  border-radius: var(--ui-radius-full);
   font-size: 13px;
   white-space: nowrap;
-}
-#desk .edit-hint {
-  min-width: 0;
-  padding-inline: 10px 4px;
-  overflow: hidden;
-  color: var(--ui-muted);
-  font-size: 12.5px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-@media (max-width: 1120px) {
-  #desk .edit-hint {
-    display: none;
-  }
 }
 #desk[data-editing] .card-face {
   outline: 2px dashed color-mix(in srgb, var(--ui-ink) 16%, transparent);

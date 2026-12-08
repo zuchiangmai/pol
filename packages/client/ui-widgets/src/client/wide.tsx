@@ -133,7 +133,6 @@ function Shelves({
     <div className="shelves-home">
       {edit.editing ? (
         <div className="edit-bar" role="toolbar" aria-label={t("Editing the home")}>
-          <span className="edit-hint">{t("Drag to move · drag the corner to resize · click − to take off")}</span>
           <Button onClick={() => actions.setAdding(true)}>{t("Add Widget")}</Button>
           <Button onClick={() => turnTo(edit.addPage())}>{t("Add Page")}</Button>
           <Button onClick={edit.editPages}>{t("Edit Pages")}</Button>

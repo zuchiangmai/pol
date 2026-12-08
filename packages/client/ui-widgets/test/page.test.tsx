@@ -957,7 +957,7 @@ test("on a computer the menu of a page or a widget edits the home: a bar to add 
   const clicked = new MouseEvent("click", { bubbles: true, cancelable: true });
   await act(async () => box.querySelector(".card-place")?.dispatchEvent(clicked));
   expect(ui.getSnapshot().editing).toBe(true);
-  expect(box.querySelector(".edit-bar .edit-hint")?.textContent).toBe("拖动换位置 · 拖右下角改大小 · 点 − 拿掉");
+  expect(box.querySelector(".edit-bar .edit-hint")).toBeNull();
   expect([...(box.querySelector(".edit-bar")?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual([
     "添加小组件",
     "加一页",
