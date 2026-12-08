@@ -23,6 +23,7 @@ const ALLOWED_NODE_FILES = new Set([
   "scripts/test-affected.ts",
   "scripts/test-local.ts",
   "scripts/verify-static.ts",
+  "scripts/pack-cli.ts",
 ]);
 
 const LAUNCHER = "packages/boot/src/boot.ts";
