@@ -15,6 +15,7 @@ import { type FdSession, sessionsOf } from "./fd-model.ts";
 import { FdReport } from "./fd-report.tsx";
 import { DbNotice, DbPage, Home, TakeCtx } from "./home.tsx";
 import { Identity } from "./identity.tsx";
+import { LibraryPage } from "./library.tsx";
 import { Licenses } from "./licenses.tsx";
 import { LinkGive, LinkHub, LinkJoin } from "./link.tsx";
 import { LinkRecords } from "./link-records.tsx";
@@ -262,6 +263,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     sub === "sources" ||
     sub === "sync" ||
     sub === "ai" ||
+    sub === "ai/library" ||
     sub === "chat" ||
     sub.startsWith("chat/") ||
     sub.startsWith("sources/") ||
@@ -329,6 +331,8 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (sub === "stats") page = <StatsPage deps={deps} back={toMore} />;
   else if (sub === "ai") page = <AiSettings deps={deps} db={ready} back={toMore} />;
   else if (sub === "ai/trust") page = <AiTrust deps={deps} back={() => shell.go("health/ai")} />;
+  else if (sub === "ai/library")
+    page = <LibraryPage rpc={deps.db.rpc} db={ready} back={() => shell.go("health/ai")} toast={(text, bad) => shell.toast(text, bad)} />;
   else if (sub === "chat" || sub.startsWith("chat/")) {
     if (sub !== "chat/list") at = "chat";
     page = <Chat deps={deps} sub={sub} db={ready} changed={refresh} />;

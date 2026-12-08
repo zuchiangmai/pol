@@ -63,6 +63,8 @@ describe("the days a health query asks for, over generated months and time zones
             aiReadReport: async () => null,
             aiListReports: async () => [],
             roomSeries: async () => [],
+            libSearch: async () => [],
+            libList: async () => [],
           };
           const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
           await inZone(zone, async () => {
@@ -104,6 +106,8 @@ describe("the days a health query asks for, over generated months and time zones
             aiReadReport: async () => null,
             aiListReports: async () => [],
             roomSeries: async () => [],
+            libSearch: async () => [],
+            libList: async () => [],
           };
           const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
           const first = dayOf(year, month, 1);

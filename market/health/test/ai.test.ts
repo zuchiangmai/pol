@@ -333,6 +333,8 @@ function toolDb(): ToolDb {
       id === "imp-1" ? { import: id, name: "OCR", at: NOW, total: 3, from: 1, lines: ["a", "b", "c"] } : null,
     aiListReports: async () => [],
     roomSeries: async () => [],
+    libSearch: async () => [],
+    libList: async () => [],
   };
 }
 

@@ -25,6 +25,7 @@ import {
 import type { Db } from "../lib/health/db/engine.ts";
 import { erase, recoverCrashed, withoutKeyChecks } from "../lib/health/db/erase.ts";
 import { type IngestOutcome, ingestResult, type ResultCandidates } from "../lib/health/db/ingest.ts";
+import { addDoc, type LibDoc, type LibHit, listDocs, removeDoc, searchLibrary } from "../lib/health/db/library.ts";
 import { editManual, enterManual, type ManualEntry, type ManualKey, removeManual } from "../lib/health/db/manual.ts";
 import { exportPlain, type MergeReport, mergeFrom, upgradeForMerge } from "../lib/health/db/merge.ts";
 import {
@@ -72,6 +73,8 @@ export interface PlainFiles {
 
 export interface HandlerEnv {
   files?: PlainFiles;
+  library?: Db;
+  libraryReset?: boolean;
   now?: () => number;
   progress?: (p: { op: string; done: number; total: number }) => void;
 }
@@ -763,6 +766,30 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
 
     aiListReports() {
       return listReports(db);
+    },
+
+    libList(): LibDoc[] {
+      if (!env.library) throw new HealthDbError("no_library");
+      return listDocs(env.library);
+    },
+
+    libWasReset(): boolean {
+      const was = !!env.libraryReset;
+      env.libraryReset = false;
+      return was;
+    },
+
+    libAdd(a: { sha: string; name: string; text: string }): { id: number; parts: number; fresh: boolean } {
+      if (!env.library) throw new HealthDbError("no_library");
+      return addDoc(env.library, { ...a, now: now() });
+    },
+
+    libRemove(a: { id: number }): boolean {
+      return env.library ? removeDoc(env.library, a.id) : false;
+    },
+
+    libSearch(a: { groups: string[][]; limit?: number }): LibHit[] {
+      return env.library ? searchLibrary(env.library, a.groups, a.limit) : [];
     },
 
     syncInventory(a: { settings: string[] }): Inventory {

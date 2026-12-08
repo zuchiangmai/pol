@@ -1,7 +1,7 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
-import { ShieldCheck } from "lucide-react";
+import { BookOpen, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { AiUsage, VerifyResult, VerifyStep } from "./ai-flow.ts";
 import { checkLabel, failLabel } from "./ai-trust.tsx";
@@ -36,6 +36,7 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
   const [has, setHas] = useState<{ model: string } | null | undefined>(undefined);
   const [shared, setShared] = useState(false);
   const [usage, setUsage] = useState<AiUsage | null>(null);
+  const [docs, setDocs] = useState<number | null>(null);
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState(false);
   const [step, setStep] = useState<VerifyStep | null>(null);
@@ -45,6 +46,12 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
     setHas(k ? { model: k.model } : null);
     setShared(await deps.ai.hasShared().catch(() => false));
     setUsage(await deps.ai.usage());
+    setDocs(
+      await deps.db.rpc.libList().then(
+        (l) => l.length,
+        () => null,
+      ),
+    );
   }, [deps]);
   useEffect(() => {
     if (db) void load();
@@ -176,6 +183,14 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
         ) : null}
       </section>
       <ul className="h-rows">
+        <li>
+          <RowButton
+            icon={<BookOpen />}
+            label={t("Reference Library")}
+            value={docs === null ? "" : docs ? t("{n, plural, one {# document} other {# documents}}", { n: docs }) : t("Add")}
+            onClick={() => deps.shell.go("health/ai/library")}
+          />
+        </li>
         <li>
           <RowButton
             icon={<ShieldCheck />}
