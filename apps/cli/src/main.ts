@@ -164,6 +164,10 @@ async function main(): Promise<number> {
         const { runDaemonCli } = await import("./daemon.ts");
         return runDaemonCli([...rest, "--help"]);
       }
+      if (target === "plugin") {
+        const { runPluginCli } = await import("./plugin-dev.ts");
+        return runPluginCli([...rest, "--help"]);
+      }
       if (target === "completion") {
         const { runCompletionCli } = await import("./completion.ts");
         return runCompletionCli(["--help"]);
@@ -239,6 +243,11 @@ async function main(): Promise<number> {
   if (first === "daemon") {
     const { runDaemonCli } = await import("./daemon.ts");
     return runDaemonCli(argv.slice(1));
+  }
+
+  if (first === "plugin") {
+    const { runPluginCli } = await import("./plugin-dev.ts");
+    return runPluginCli(argv.slice(1));
   }
 
   if (first === "completion") {
