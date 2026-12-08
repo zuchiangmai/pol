@@ -45,16 +45,18 @@ export function servicesCommands(ops: ServicesCommandOps) {
   return defineCommands<Args, Ret>(
     {
       status: {
-        doc: "Service providers, keys, and personal AI.",
+        doc: "Show full service provider status, source cards, local API keys, and personal AI settings.",
         effect: "read",
         async run() {
           return { ok: true as const, data: ops.snapshot() };
         },
       },
       list: {
-        doc: "List services.",
+        doc: "List configured city and personal service providers.",
         effect: "read",
-        args: obj({ service: opt(str(64)) }),
+        args: obj({
+          service: opt(s.doc(str(64), "Optional service capability name to filter (for example llm or ai)")),
+        }),
         async run({ service }) {
           const all = ops.snapshot().rows;
           const q = service?.trim();
@@ -62,9 +64,12 @@ export function servicesCommands(ops: ServicesCommandOps) {
         },
       },
       choose: {
-        doc: "Choose service source.",
+        doc: "Select the active provider source for a named service capability, or omit source to reset.",
         effect: "write",
-        args: obj({ service: txt(64), source: opt(str(128)) }),
+        args: obj({
+          service: s.doc(txt(64), "Service capability name (for example llm)"),
+          source: opt(s.doc(str(128), "Provider source ID to activate; omit or pass empty string to reset")),
+        }),
         nextStep: "Run services.list.",
         async run({ service, source }) {
           const clean = service.trim();
@@ -75,9 +80,12 @@ export function servicesCommands(ops: ServicesCommandOps) {
         },
       },
       setKey: {
-        doc: "Save local key.",
+        doc: "Save or update a local service API key on this device.",
         effect: "write",
-        args: obj({ name: txt(128), value: str(10_000) }),
+        args: obj({
+          name: s.doc(txt(128), "Environment key name (for example OPENAI_API_KEY)"),
+          value: s.doc(str(10_000), "Secret key or configuration value"),
+        }),
         async run({ name, value }) {
           const n = name.trim();
           await ops.setKey(n, value);
@@ -85,9 +93,11 @@ export function servicesCommands(ops: ServicesCommandOps) {
         },
       },
       deleteKey: {
-        doc: "Delete local key.",
+        doc: "Delete a saved local service API key from this device.",
         effect: "write",
-        args: obj({ name: txt(128) }),
+        args: obj({
+          name: s.doc(txt(128), "Environment key name to delete"),
+        }),
         async run({ name }) {
           const n = name.trim();
           await ops.deleteKey(n);
@@ -95,18 +105,26 @@ export function servicesCommands(ops: ServicesCommandOps) {
         },
       },
       importEnv: {
-        doc: "Import .env pairs.",
+        doc: "Import one or more KEY=VALUE service credentials from .env text into local device storage.",
         effect: "write",
-        args: obj({ text: str(100_000) }),
+        args: obj({
+          text: s.doc(str(100_000), "Multiline .env text containing KEY=VALUE pairs"),
+        }),
         nextStep: "Check .env.",
         async run({ text }) {
           return { ok: true as const, data: { imported: await ops.importEnv(text) } };
         },
       },
       configurePersonalAi: {
-        doc: "Configure personal AI.",
+        doc: "Configure a personal OpenAI-compatible AI endpoint and model for this device.",
         effect: "write",
-        args: obj({ label: str(120), baseUrl: txt(512), model: txt(128), key: opt(str(2048)), activate: opt(s.boolean()) }),
+        args: obj({
+          label: s.doc(str(120), "Display label for the personal AI provider"),
+          baseUrl: s.doc(txt(512), "OpenAI-compatible base URL starting with http:// or https://"),
+          model: s.doc(txt(128), "Default model identifier (for example qwen3:8b)"),
+          key: opt(s.doc(str(2048), "Optional API key for the endpoint")),
+          activate: opt(s.doc(s.boolean(), "Set true to immediately select this personal AI provider")),
+        }),
         async run(args) {
           const fn = ops.configurePersonalAi;
           if (!fn) return refused("unavailable", "The city doesn’t offer this.", undefined, "Unsupported.");
@@ -119,7 +137,7 @@ export function servicesCommands(ops: ServicesCommandOps) {
         },
       },
       clearPersonalAi: {
-        doc: "Remove personal AI.",
+        doc: "Remove the configured personal AI endpoint and credentials from this device.",
         effect: "write",
         async run() {
           const fn = ops.clearPersonalAi;

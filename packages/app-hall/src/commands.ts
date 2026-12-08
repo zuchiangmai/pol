@@ -82,9 +82,11 @@ interface Ret {
 
 const B = s.boolean();
 const T = s.text(128);
+const CITY_REF = s.doc(T, "City DID, domain handle, or display name");
+const APP_ID = s.doc(T, "Installed app ID");
 const E = s.object({});
-const CA = s.object({ city: T });
-const IA = s.object({ id: T });
+const CA = s.object({ city: CITY_REF });
+const IA = s.object({ id: APP_ID });
 
 const joinBytes = (chunks: readonly Uint8Array[]): Uint8Array => {
   const out = new Uint8Array(chunks.reduce((n, c) => n + c.byteLength, 0));
@@ -146,7 +148,7 @@ export function hallCommands(ops: HallCommandOps) {
   const onId = <TRes>(fn: () => Promise<TRes>) => tryRun(fn, "Check ID.", "id");
   return defineCommands<Args, Ret>({
     cities: {
-      doc: "Cities.",
+      doc: "List known cities on this device and the active Sync city.",
       effect: "read",
       args: E,
       async run() {
@@ -155,7 +157,7 @@ export function hallCommands(ops: HallCommandOps) {
       },
     },
     current: {
-      doc: "Current.",
+      doc: "Show the current city, Sync anchor, local record counts, storage quota, and active services.",
       effect: "read",
       args: E,
       async run() {
@@ -176,15 +178,22 @@ export function hallCommands(ops: HallCommandOps) {
       },
     },
     switch: {
-      doc: "Switch.",
+      doc: "Switch the active Sync city anchor by city DID, handle, or display name.",
       effect: "write",
-      args: s.object({ city: s.string(128) }),
+      args: s.object({
+        city: s.doc(s.string(128), "Target Sync city DID, handle, or display name (empty string clears Sync)"),
+      }),
       run: ({ city }) => onCity(city, (syncCity) => ops.setSyncCity(syncCity).then(() => ({ syncCity }))),
     },
     addCity: {
-      doc: "Add.",
+      doc: "Add a city DID to this device with an optional display name, handle, and host URL.",
       effect: "write",
-      args: s.object({ did: T, name: s.optional(s.string(80)), handle: s.optional(s.string(128)), host: s.optional(s.string(256)) }),
+      args: s.object({
+        did: s.doc(T, "City DID starting with did:"),
+        name: s.optional(s.doc(s.string(80), "Optional city display name")),
+        handle: s.optional(s.doc(s.string(128), "Optional city domain handle")),
+        host: s.optional(s.doc(s.string(256), "Optional city host URL")),
+      }),
       async run(input) {
         const did = input.did.trim();
         if (!did.startsWith("did:")) return refused("invalid", "Invalid DID.", "did", "Pass did:.");
@@ -192,33 +201,36 @@ export function hallCommands(ops: HallCommandOps) {
       },
     },
     quiet: {
-      doc: "Mute.",
+      doc: "Mute or unmute notifications and activity for a city on this device.",
       effect: "write",
-      args: s.object({ city: T, on: B }),
+      args: s.object({
+        city: CITY_REF,
+        on: s.doc(B, "True to mute the city, false to unmute"),
+      }),
       run: ({ city, on }) => onCity(city, (did) => ops.quiet(did, on).then(() => ({ city: did, quiet: on }))),
     },
     forgetCity: {
-      doc: "Forget.",
+      doc: "Remove a visited city bookmark from this device without revoking residency.",
       effect: "write",
       args: CA,
       run: ({ city }) => onCity(city, async (did) => ({ city: did, removed: (await ops.forgetCity(did)).removed })),
     },
     leave: {
-      doc: "Leave.",
+      doc: "Leave residency in a city and switch Sync if it was the active Sync anchor.",
       effect: "write",
       confirm: true,
       args: CA,
       run: ({ city }) => onCity(city, (did) => ops.leave(did).then(() => ({ city: did, left: true }))),
     },
     removeCity: {
-      doc: "Remove.",
+      doc: "Delete local Vault records and files for a closed city from this device.",
       effect: "write",
       confirm: true,
       args: CA,
       run: ({ city }) => onCity(city, async (did) => ({ city: did, removed: await ops.removeCity(did) }), "Switch Sync."),
     },
     exportCity: {
-      doc: "Export.",
+      doc: "Export all local Vault records and files for a closed city as CAR bytes.",
       effect: "read",
       args: CA,
       run: ({ city }) =>
@@ -232,13 +244,13 @@ export function hallCommands(ops: HallCommandOps) {
         ),
     },
     recover: {
-      doc: "Recover.",
+      doc: "Recover missing records for the active identity from the Sync city host.",
       effect: "write",
       args: E,
       run: () => tryRun(() => ops.recover(), "Reconnect."),
     },
     readSpace: {
-      doc: "Quota.",
+      doc: "Refresh and return the storage quota and usage reported by the Sync city host.",
       effect: "write",
       args: E,
       run: () =>
@@ -249,19 +261,22 @@ export function hallCommands(ops: HallCommandOps) {
         }, "Reconnect."),
     },
     setAppEnabled: {
-      doc: "Toggle.",
+      doc: "Enable or disable an installed app on this device by app ID.",
       effect: "write",
-      args: s.object({ id: T, on: B }),
+      args: s.object({
+        id: APP_ID,
+        on: s.doc(B, "True to enable the app, false to disable"),
+      }),
       run: ({ id, on }) => onId(() => ops.setAppEnabled(id, on).then(() => ({ id, enabled: on }))),
     },
     updateApp: {
-      doc: "Update.",
+      doc: "Apply a pending update for an installed app on this device by app ID.",
       effect: "write",
       args: IA,
       run: ({ id }) => onId(() => ops.updateApp(id).then(() => ({ id, updated: true }))),
     },
     uninstallApp: {
-      doc: "Remove.",
+      doc: "Uninstall an app from this device by app ID.",
       effect: "write",
       confirm: true,
       args: IA,
