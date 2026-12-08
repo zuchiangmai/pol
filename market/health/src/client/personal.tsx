@@ -154,7 +154,7 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
 
   return (
     <div className="h-page">
-      <TopBar title={t("Profile")} back="page" onBack={back} />
+      <TopBar title={t("Personal Details")} back="page" onBack={back} />
       <h2 className="h-group-t" id="h-profile-basic">
         {t("Basic Info")}
       </h2>

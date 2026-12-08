@@ -12,6 +12,7 @@ const GAP_MS = 2_000;
 const when = (ms: number) => fmt.dateTime(ms, { dateStyle: "medium", timeStyle: "short" });
 const num = (v: number | null | undefined, digits = 0): string =>
   v === null || v === undefined ? "–" : fmt.number(v, { maximumFractionDigits: digits });
+const withW = (v: number | null | undefined, digits = 0): string => (v === null || v === undefined ? "–" : `${num(v, digits)} W`);
 
 function figures(r: BikeRide): [string, string, string][] {
   const v = r.values;
@@ -127,7 +128,7 @@ export function BikeReport({
                 <Button variant="ghost" className="h-sec-hi" aria-current={n === at ? "true" : undefined} onClick={() => pick(n)}>
                   <span>{when(r.start_ms)}</span>
                   <span className="h-note">
-                    {clockOf(r.end_ms - r.start_ms)} · {num(r.values["x:bike/power_avg"], 1)} W
+                    {clockOf(r.end_ms - r.start_ms)} · {withW(r.values["x:bike/power_avg"], 1)}
                   </span>
                   {n === 0 ? <span className="h-tag">{t("Latest")}</span> : null}
                   {n === at ? <Check /> : null}
@@ -144,7 +145,7 @@ export function BikeReport({
               <div key={label}>
                 <dt>{label}</dt>
                 <dd>
-                  <b>{v}</b> {unit}
+                  <b>{v}</b> {v === "–" ? null : unit}
                 </dd>
               </div>
             ))}
@@ -173,12 +174,14 @@ export function BikeReportRow({ ride, go }: { ride: BikeRide; go: (path: string)
       <span className="h-report-v">
         <span>
           <small>{t("Average power")}</small>
-          <b>{num(ride.values["x:bike/power_avg"], 1)} W</b>
+          <b>{withW(ride.values["x:bike/power_avg"], 1)}</b>
         </span>
-        <span>
-          <small>NP</small>
-          <b>{num(ride.np)} W</b>
-        </span>
+        {ride.np === null || ride.np === undefined ? null : (
+          <span>
+            <small>NP</small>
+            <b>{withW(ride.np)}</b>
+          </span>
+        )}
       </span>
       <ChevronRight aria-hidden="true" className="h-report-go" />
     </button>

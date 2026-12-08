@@ -5,6 +5,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpFromLine,
+  BedDouble,
   ChevronDown,
   ChevronRight,
   CircleCheck,
@@ -84,11 +85,18 @@ const toolName = (n: string) =>
           ? t("List reports")
           : n === "propose_records"
             ? t("Prepare records")
-            : n;
+            : n === "query_sleep_room"
+              ? t("Check the Sleep Room")
+              : n;
 
 const keyed = <T,>(list: readonly T[]): [string, T][] => list.map((v, i) => [String(i), v]);
 
-const sourceName = (name: string) => (name === "OCR" ? t("Photo scan") : name);
+const sourceName = (name: string) => {
+  if (name === "OCR") return t("Photo scan");
+  const bed = /^(.+)\/(left|right)$/.exec(name);
+  if (!bed) return name;
+  return t("{room}, {side}", { room: bed[1] ?? "", side: bed[2] === "left" ? t("Left side") : t("Right side") });
+};
 
 type ReadLines = (a: { import: string; from: number; count: number }) => Promise<ReportLines | null>;
 
@@ -663,7 +671,18 @@ function AssistantMsg({
   );
 }
 
-function Empty({ fill, pick, trust }: { fill: (s: string) => void; pick: () => void; trust: () => void }) {
+function Empty({ deps, fill, pick, trust }: { deps: Deps; fill: (s: string) => void; pick: () => void; trust: () => void }) {
+  const [room, setRoom] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void deps.room.stays().then(
+      (s) => live && setRoom(s.length > 0),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [deps]);
   return (
     <div className="h-hello">
       <h2>{t("Helps you understand your body's data")}</h2>
@@ -675,6 +694,14 @@ function Empty({ fill, pick, trust }: { fill: (s: string) => void; pick: () => v
             <span>{t("How has my blood glucose been lately?")}</span>
           </button>
         </li>
+        {room ? (
+          <li>
+            <button type="button" onClick={() => fill(t("How was the Sleep Room over my last few nights?"))}>
+              <BedDouble aria-hidden="true" />
+              <span>{t("How was the Sleep Room over my last few nights?")}</span>
+            </button>
+          </li>
+        ) : null}
         <li>
           <button type="button" onClick={() => fill(t("Record today's weight: "))}>
             <PencilLine aria-hidden="true" />
@@ -1416,7 +1443,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
           {db ? null : <small>{t("The more data, the longer it takes to open")}</small>}
         </div>
       ) : null}
-      {ready && empty ? <Empty fill={fill} pick={pick} trust={trust} /> : null}
+      {ready && empty ? <Empty deps={deps} fill={fill} pick={pick} trust={trust} /> : null}
       <p className="visually-hidden" role="status">
         {said}
       </p>

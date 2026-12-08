@@ -163,6 +163,73 @@ export interface MetricTerm {
   loinc: string | null;
 }
 
+const LAB_NAMES: Record<string, () => string> = {
+  "Basophil count": () => t("Basophil count"),
+  "Eosinophil count": () => t("Eosinophil count"),
+  "Lymphocyte count": () => t("Lymphocyte count"),
+  "Monocyte count": () => t("Monocyte count"),
+  "Neutrophil count": () => t("Neutrophil count"),
+  "Mean platelet volume": () => t("Mean platelet volume"),
+  "Red cell distribution width": () => t("Red cell distribution width"),
+  "Albumin/globulin ratio": () => t("Albumin/globulin ratio"),
+  Amylase: () => t("Amylase"),
+  "Alpha-fetoprotein": () => t("Alpha-fetoprotein"),
+  "Anion gap": () => t("Anion gap"),
+  Bicarbonate: () => t("Bicarbonate"),
+  "Direct bilirubin": () => t("Direct bilirubin"),
+  "Total bilirubin": () => t("Total bilirubin"),
+  "C-reactive protein": () => t("C-reactive protein"),
+  "25-hydroxyvitamin D3": () => t("25-hydroxyvitamin D3"),
+  Calcium: () => t("Calcium"),
+  "Carbon dioxide": () => t("Carbon dioxide"),
+  "Carcinoembryonic antigen": () => t("Carcinoembryonic antigen"),
+  Chloride: () => t("Chloride"),
+  "Creatine kinase": () => t("Creatine kinase"),
+  Ferritin: () => t("Ferritin"),
+  Folate: () => t("Folate"),
+  "Gamma-glutamyl transferase": () => t("Gamma-glutamyl transferase"),
+  Globulin: () => t("Globulin"),
+  Homocysteine: () => t("Homocysteine"),
+  Iron: () => t("Iron"),
+  Magnesium: () => t("Magnesium"),
+  Phosphorus: () => t("Phosphorus"),
+  Potassium: () => t("Potassium"),
+  "Prostate-specific antigen": () => t("Prostate-specific antigen"),
+  Albumin: () => t("Albumin"),
+  "Total protein": () => t("Total protein"),
+  Sodium: () => t("Sodium"),
+  "Thyroid-stimulating hormone": () => t("Thyroid-stimulating hormone"),
+  "Free thyroxine": () => t("Free thyroxine"),
+  Thyroxine: () => t("Thyroxine"),
+  Transferrin: () => t("Transferrin"),
+  Lipase: () => t("Lipase"),
+  "Free triiodothyronine": () => t("Free triiodothyronine"),
+  Triiodothyronine: () => t("Triiodothyronine"),
+  Urea: () => t("Urea"),
+  "Activated partial thromboplastin time": () => t("Activated partial thromboplastin time"),
+  Fibrinogen: () => t("Fibrinogen"),
+  Insulin: () => t("Insulin"),
+  "Erythrocyte sedimentation rate": () => t("Erythrocyte sedimentation rate"),
+  "Prothrombin time": () => t("Prothrombin time"),
+  "International normalized ratio": () => t("International normalized ratio"),
+  "Cardiac troponin I": () => t("Cardiac troponin I"),
+  Triglycerides: () => t("Triglycerides"),
+  Creatinine: () => t("Creatinine"),
+  Glucose: () => t("Glucose"),
+  "Lactate dehydrogenase": () => t("Lactate dehydrogenase"),
+  Hemoglobin: () => t("Hemoglobin"),
+  "High-sensitivity C-reactive protein": () => t("High-sensitivity C-reactive protein"),
+  Hematocrit: () => t("Hematocrit"),
+  "N-terminal pro-B-type natriuretic peptide": () => t("N-terminal pro-B-type natriuretic peptide"),
+  "Cystatin C": () => t("Cystatin C"),
+  "D-dimer": () => t("D-dimer"),
+};
+
+const siblingName = (en: string): string | undefined => {
+  for (const [code, term] of Object.entries(LAB_TERMS)) if (term[1] === en && Object.hasOwn(NAMES, code)) return NAMES[code]?.();
+  return undefined;
+};
+
 const englishOf = (name: string): string => {
   const cut = name.indexOf(" [");
   return cut > 0 ? name.slice(0, cut) : name;
@@ -175,7 +242,8 @@ export function metricTerm(code: string, name: string): MetricTerm {
   const loinc = code.startsWith("loinc:") ? code.slice(6) : null;
   const en = known ? known[1] : loinc ? englishOf(name) : null;
   const abbr = known ? known[0] : null;
-  const local = known && !Object.hasOwn(NAMES, code) ? known[1] : metricName(code, name);
+  const local =
+    known && !Object.hasOwn(NAMES, code) ? (siblingName(known[1]) ?? LAB_NAMES[known[1]]?.() ?? known[1]) : metricName(code, name);
   return { local: withoutAbbr(local, abbr, en), abbr, en, loinc };
 }
 

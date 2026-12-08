@@ -18,7 +18,7 @@ export function termOfRow(index: Index, row: Row): MetricTerm | null {
   const { analyte: _, ...printed } = row;
   if (matchRow(index, printed) !== code) return null;
   const known = metricTerm(code, term.name);
-  return { ...known, local: withoutAbbr(row.name, known.abbr, known.en ?? known.local) };
+  return { ...known, local: withoutAbbr(row.name, known.abbr, known.local) };
 }
 
 export type ReportTerms = (rows: readonly Row[]) => Promise<(MetricTerm | null)[]>;

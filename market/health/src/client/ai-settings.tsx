@@ -1,4 +1,4 @@
-import { domain } from "@pol/locale/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { ShieldCheck } from "lucide-react";
@@ -188,8 +188,8 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
       {usage && usage.calls ? (
         <p className="h-help">
           {t("This month on this device: {calls} calls, {tokens} tokens, about ${cost}", {
-            calls: usage.calls,
-            tokens: usage.prompt + usage.completion,
+            calls: fmt.number(usage.calls),
+            tokens: fmt.number(usage.prompt + usage.completion),
             cost: usage.cost.toFixed(3),
           })}
         </p>

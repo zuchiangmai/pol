@@ -1142,3 +1142,56 @@ test("when the report text can't be read for now it says so and reads again on �
   await tick();
   expect(document.querySelector(".h-cite-quote")?.textContent).toBe("结论：正常");
 });
+
+test("asked about the bedroom, the assistant calls query_sleep_room, gets each night of the stay, and cites a bed side by name", async () => {
+  const H = 3_600_000;
+  const night = Math.floor(Date.now() / (24 * H)) * 24 * H - 23 * H;
+  const seed = async (deps: Deps) => {
+    const row = (t: number, metric: string, value: number, side?: "left") => ({
+      metric,
+      start_ms: t,
+      end_ms: null,
+      tz_min: 0,
+      value,
+      unit: "Cel",
+      ...(side ? { side } : {}),
+    });
+    await deps.db.rpc.importRoom({
+      room: "e1-west",
+      name: "E1 West",
+      stay: "AAAAAAAAAAAAAAAAAAAAAQ",
+      rows: [row(night, "x:room_temperature", 23), row(night + H, "x:room_temperature", 25), row(night, "x:bed_temperature", 31, "left")],
+    });
+  };
+  const { box, deps } = await open("chat", seed);
+  const asked: string[] = [];
+  let n = 0;
+  deps.ai.call = async (req) => {
+    asked.push(JSON.stringify(req));
+    n++;
+    return n === 1
+      ? {
+          turn: {
+            content: "",
+            reasoning: "",
+            toolCalls: [{ id: "c1", name: "query_sleep_room", args: "{}" }],
+            finish: "tool_calls" as const,
+          },
+          receipt: { id: "rc", ok: true, checks: [] },
+        }
+      : answer("Room [r1], bed [r2].");
+  };
+  await type(box, "How did my room do?");
+  await submit(box);
+  await until(() => box.querySelectorAll(".h-cite").length === 2);
+  expect(asked[1]).toContain('"role":"tool","tool_call_id":"c1"');
+  expect(asked[1]).toMatch(/\[r1\] night of \d{4}-\d\d-\d\d \| E1 West \| Room Temperature \| avg [\d.]+ Cel, min 23, max 25/);
+  expect(asked[1]).toContain("E1 West (left side of the bed) | Bed Temperature | avg 31 Cel, min 31, max 31");
+  const marks = [...box.querySelectorAll<HTMLButtonElement>(".h-cite")];
+  await act(async () => marks[1]?.click());
+  await tick();
+  expect(document.querySelector(".h-cite-value")?.textContent).toBe("31 (31–31) °C");
+  const meta = document.querySelector(".h-cite-meta")?.textContent ?? "";
+  expect(meta).toContain("E1 West");
+  expect(meta).not.toContain("/left");
+});

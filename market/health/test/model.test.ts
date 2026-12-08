@@ -1,3 +1,4 @@
+import { fmt } from "@pol/locale/words";
 import { describe, expect, it, vi } from "vitest";
 import type { LatestRow, MetricHit } from "../src/client/db/handlers.ts";
 import { CATALOG } from "../src/client/lib/health/metrics/catalog.data.ts";
@@ -97,7 +98,7 @@ describe("display", () => {
       unit: "ms",
     });
   });
-  it("rounds to what a person reads: whole numbers from 100 up, one decimal from 10, three below 10, and never a lab value", () => {
+  it("rounds to what a person reads: whole numbers from 100 up, one decimal from 10, three below 10, and a lab value only below 1, to three significant digits", () => {
     expect([916.219, 98.367, 14.303, 1.74, 0.001, 4.5, 13.67, 1234.5, 1.025].map((v) => digits(v))).toEqual([
       { maximumFractionDigits: 0 },
       { maximumFractionDigits: 1 },
@@ -110,6 +111,7 @@ describe("display", () => {
       { maximumFractionDigits: 3 },
     ]);
     expect(digits(1.025, true)).toEqual({ maximumFractionDigits: 6 });
+    expect([0.809169, 0.0012, -0.45678].map((v) => fmt.number(v, digits(v, true)))).toEqual(["0.809", "0.0012", "-0.457"]);
   });
   it("puts recovery and strain with the heart and activity cards, skin temperature with the body, and orders key values first", () => {
     expect(categoryOf({ code: "x:recovery_score", name: "Recovery Score", unit: "%" })).toBe("cardio");

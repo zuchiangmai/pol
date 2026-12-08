@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { domain } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -70,12 +71,14 @@ test("a row whose recognized analyte disagrees with the lexicon match shows only
   expect(termOfRow(index, { name: "XQ-77", analyte: "Hemoglobin", unit: "g/L", v: 145 })).toBeNull();
 });
 
-test("a row printed only as its abbreviation is named in short English, never by the catalog's long name", () => {
+test("a row printed only as its abbreviation gets the short name in the person's language, never the catalog's long name", () => {
   expect(termOfRow(index, { name: "CO2", analyte: "Carbon dioxide", unit: "mmol/L", v: 24 })).toMatchObject({
-    local: "Carbon dioxide",
+    local: domain("health")("Carbon dioxide"),
     abbr: "CO2",
   });
-  expect(metricTerm("loinc:2028-9", "Carbon dioxide, total [Moles/volume] in Serum or Plasma").local).toBe("Carbon dioxide");
+  const local = metricTerm("loinc:2028-9", "Carbon dioxide, total [Moles/volume] in Serum or Plasma").local;
+  expect(local).toBe(domain("health")("Carbon dioxide"));
+  expect(local).not.toBe("Carbon dioxide");
 });
 
 test("the namer loads the lexicon once and tries again after a failed load", async () => {
@@ -117,4 +120,10 @@ test("clicking the abbreviation copies the whole line without opening the row; w
   expect(plain?.tagName).toBe("SPAN");
   document.body.removeEventListener("click", opened);
   act(() => root.unmount());
+});
+
+test("every code for one test shares one name, so a person never sees the same test named two ways", () => {
+  const names = ["loinc:1742-6", "loinc:1743-4", "loinc:1744-2"].map((code) => metricTerm(code, "x").local);
+  expect(new Set(names).size).toBe(1);
+  expect(names[0]).not.toBe("Alanine aminotransferase");
 });

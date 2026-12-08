@@ -496,7 +496,9 @@ export function More({
         </li>
         <li>
           <div className="h-rowbtn h-rowstatic">
-            <Info aria-hidden="true" />
+            <span className="h-rowbtn-i" aria-hidden="true">
+              <Info />
+            </span>
             <span className="h-rowbtn-l">{t("Version")}</span>
             <span className="h-rowbtn-v">{VERSION}</span>
           </div>
