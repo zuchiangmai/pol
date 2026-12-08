@@ -1,7 +1,7 @@
 import { clockNow, declareTypes, POL_TYPES, type TypeDecl } from "@pol/app-kit";
 import type { PolLoader } from "@pol/boot";
 import { ConfigIssue, type Field, field, fields } from "@pol/boot/config";
-import { guarded } from "@pol/boot/sandbox";
+import { guarded, type PreparedWorkerPlugin, type WorkerCommandDescriptor } from "@pol/boot/sandbox";
 import {
   type Audience,
   appId,
@@ -10,6 +10,7 @@ import {
   type Listing,
   manifestFromExports,
   outdated,
+  RESERVED_NAMES,
   SHORT_NAME,
   type ShippedCatalog,
   type ShippedEntry,
@@ -31,6 +32,7 @@ import {
   laterArranged,
   mergeChoices,
 } from "./choices.ts";
+import { grantsBeyond, servicesBeyond } from "./covers.ts";
 import { VERSION } from "./version.ts";
 
 export { type Arranged, arrangedOf, type Choice, type HomeLayout, type HomePage, inOrder, keepOrder, later, laterArranged, mergeChoices };
@@ -162,12 +164,14 @@ export interface AppsConfig {
   readonly shipped: readonly ShippedEntry[];
   readonly target: string;
   readonly lazy: boolean;
+  readonly workerTimeoutMs?: number;
 }
 
 export interface ActivateTargetOptions {
   readonly withClient?: boolean;
   readonly includeOptionalDomains?: boolean;
   readonly city?: string;
+  readonly handleResolver?: (handle: string) => string | undefined;
 }
 
 function parseShippedEntry(raw: unknown, index: number): ShippedEntry {
@@ -231,6 +235,44 @@ export class AppsError extends Error {
   override name = "AppsError";
 }
 
+export class AppsPermissionError extends AppsError {
+  readonly code: "forbidden" | "needs_approval" | "conflict";
+  readonly app: AppStatus | undefined;
+
+  constructor(code: "forbidden" | "needs_approval" | "conflict", message: string, app?: AppStatus) {
+    super(message);
+    this.name = "AppsPermissionError";
+    this.code = code;
+    this.app = app;
+  }
+}
+
+export interface MountedWorkerCommands {
+  readonly app: AppStatus;
+  readonly commands: () => Readonly<Record<string, WorkerCommandDescriptor>>;
+  invokeCommand(command: string, args?: unknown): Promise<unknown>;
+}
+
+export type ThirdPartyResolution =
+  | { readonly kind: "ok"; readonly app: AppStatus }
+  | { readonly kind: "disabled"; readonly app: AppStatus }
+  | { readonly kind: "needs_approval"; readonly app: AppStatus }
+  | { readonly kind: "ambiguous"; readonly matches: readonly AppStatus[] }
+  | { readonly kind: "not_found" };
+
+const SYSTEM_APP_NAMES: ReadonlySet<string> = new Set([
+  "hall",
+  "identity",
+  "log",
+  "notes",
+  "passport",
+  "push",
+  "services",
+  "upgrade",
+  "vault",
+  "workshop",
+]);
+
 const PREFIX = "@app/";
 const POL = "pol";
 const objectOf = (name: string): string => `@pol-market/${name}`;
@@ -283,6 +325,10 @@ interface CityMirror {
   };
 }
 
+interface NamesMirror {
+  didOfHandle?(handle: string): string | undefined;
+}
+
 export class AppsService extends Service {
   static readonly about = { title: "应用名册", summary: "本机装了哪些应用", version: VERSION };
 
@@ -291,17 +337,19 @@ export class AppsService extends Service {
     shipped: shippedField,
     target: field.string(""),
     lazy: field.boolean(false),
+    workerTimeoutMs: field.integer(0, 600_000, 0),
   });
 
   private readonly key: string;
   private readonly target: string;
   private readonly lazy: boolean;
+  private readonly workerTimeoutMs: number;
   private readonly shippedEntries: ShippedCatalog;
   private roster: Roster = { apps: [], removed: [], wanted: [], chosen: {} };
   private readonly scopedApps = new Map<string, Installed>();
   private readonly errors = new Map<string, string>();
   private readonly declaredTypes = new Map<string, readonly TypeDecl[]>();
-  private readonly preparedWorkers = new Map<string, () => Promise<void>>();
+  private readonly preparedWorkers = new Map<string, PreparedWorkerPlugin>();
   private readonly warmedClients = new Set<string>();
   private readonly mounting = new Map<string, Promise<void>>();
   private tileTimer: ReturnType<typeof setTimeout> | undefined;
@@ -324,6 +372,7 @@ export class AppsService extends Service {
     this.key = config.key;
     this.target = config.target.trim();
     this.lazy = config.lazy;
+    this.workerTimeoutMs = config.workerTimeoutMs ?? 0;
     this.shippedEntries = shippedCatalogOf(config.shipped);
   }
 
@@ -391,7 +440,7 @@ export class AppsService extends Service {
     yield () => {
       this.disposed = true;
       this.warmAgain = false;
-      for (const stop of this.preparedWorkers.values()) void stop();
+      for (const prepared of this.preparedWorkers.values()) void prepared.dispose();
       this.preparedWorkers.clear();
       if (this.tileTimer !== undefined) clearTimeout(this.tileTimer);
       this.tileTimer = undefined;
@@ -502,6 +551,139 @@ export class AppsService extends Service {
     return this.list().find((app) => app.id === id);
   }
 
+  installedThirdPartyApps(): readonly AppStatus[] {
+    return this.list().filter((app) => app.publisher !== POL);
+  }
+
+  isReservedAppName(name: string): boolean {
+    return (
+      RESERVED_NAMES.has(name) ||
+      SYSTEM_APP_NAMES.has(name) ||
+      this.shippedEntries.listings.some((l) => l.name === name) ||
+      Boolean(this.loader?.has(objectOf(name))) ||
+      this.roster.apps.some((a) => a.publisher === POL && a.name === name)
+    );
+  }
+
+  resolveThirdPartyApp(idOrName: string, handleResolver?: (handle: string) => string | undefined): ThirdPartyResolution {
+    const q = idOrName.trim();
+    if (q === "") return { kind: "not_found" };
+    const thirdParty = this.installedThirdPartyApps();
+    const classify = (found: AppStatus): ThirdPartyResolution => {
+      if (found.enabled === false) return { kind: "disabled", app: found };
+      if (found.waiting !== undefined) return { kind: "needs_approval", app: found };
+      return { kind: "ok", app: found };
+    };
+    const byId = thirdParty.find((a) => a.id === q);
+    if (byId) return classify(byId);
+    if (q.startsWith("@") && q.includes("/")) {
+      const slash = q.indexOf("/");
+      const handle = q.slice(1, slash).trim().toLowerCase();
+      const short = q.slice(slash + 1).trim();
+      if (handle === "" || short === "") return { kind: "not_found" };
+      const did = handleResolver?.(handle) ?? (this.ctx.get("names", false) as NamesMirror | undefined)?.didOfHandle?.(handle);
+      if (!did) return { kind: "not_found" };
+      const found = thirdParty.find((a) => a.publisher === did && a.name === short);
+      return found ? classify(found) : { kind: "not_found" };
+    }
+    if (q.includes("/")) {
+      const slash = q.indexOf("/");
+      const pub = q.slice(0, slash).trim();
+      const short = q.slice(slash + 1).trim();
+      if (pub === "" || pub === POL || short === "") return { kind: "not_found" };
+      const targetId = appId(pub, short);
+      const found = thirdParty.find((a) => a.id === targetId || (a.publisher === pub && a.name === short));
+      return found ? classify(found) : { kind: "not_found" };
+    }
+    if (!SHORT_NAME.test(q) || this.isReservedAppName(q)) return { kind: "not_found" };
+    const enabledMatches = thirdParty.filter((a) => a.name === q && a.enabled !== false);
+    if (enabledMatches.length > 1) return { kind: "ambiguous", matches: enabledMatches };
+    if (enabledMatches.length === 1) return classify(enabledMatches[0] as AppStatus);
+    const disabledMatches = thirdParty.filter((a) => a.name === q && a.enabled === false);
+    if (disabledMatches.length === 1) return { kind: "disabled", app: disabledMatches[0] as AppStatus };
+    if (disabledMatches.length > 1) return { kind: "ambiguous", matches: disabledMatches };
+    return { kind: "not_found" };
+  }
+
+  workerCommandsOf(idOrName: string, handleResolver?: (handle: string) => string | undefined): MountedWorkerCommands | undefined {
+    const resolved = this.resolveThirdPartyApp(idOrName, handleResolver);
+    if (resolved.kind === "not_found") return undefined;
+    if (resolved.kind === "disabled") {
+      throw new AppsPermissionError("forbidden", `App "${resolved.app.name}" is disabled.`, resolved.app);
+    }
+    if (resolved.kind === "needs_approval") {
+      throw new AppsPermissionError(
+        "needs_approval",
+        `App "${resolved.app.name}" has unapproved permission changes waiting (${resolved.app.waiting?.version ?? "update"}).`,
+        resolved.app,
+      );
+    }
+    if (resolved.kind === "ambiguous") {
+      throw new AppsPermissionError(
+        "conflict",
+        `Multiple third-party apps share the name "${idOrName.trim()}". Use <publisher>/<name> or app ID.`,
+      );
+    }
+    const prepared = this.preparedWorkers.get(resolved.app.id);
+    if (!prepared) return undefined;
+    return {
+      app: resolved.app,
+      commands: () => prepared.commands(),
+      invokeCommand: (command: string, args: unknown = {}) => prepared.invokeCommand(command, args),
+    };
+  }
+
+  holdUpdate(listing: Listing): Waiting | undefined {
+    if (listing.publisher === POL) return undefined;
+    const app = this.roster.apps.find((a) => a.id === listing.id);
+    if (!app) return undefined;
+    if (app.listing === listing.cid) {
+      if (this.waiting.delete(app.id)) this.changed();
+      return undefined;
+    }
+    if (app.byDefault) return undefined;
+    const grants = grantsBeyond(app.grants, listing.grants);
+    const services = servicesBeyond(app.services ?? [], listing.services);
+    if (Object.keys(grants).length === 0 && services.length === 0) return undefined;
+    const more: Waiting = { version: listing.version, listing: listing.cid, grants, services };
+    if (this.waiting.get(app.id)?.listing.cid !== listing.cid) {
+      this.waiting.set(app.id, { listing, more });
+      this.changed();
+    }
+    return more;
+  }
+
+  async unmountWorker(id: string): Promise<void> {
+    await this.unmount(id);
+  }
+
+  hydrateRoster(text: string): void {
+    this.roster = this.parseRosterText(text);
+    this.waiting.clear();
+    try {
+      const raw = JSON.parse(text) as { waiting?: unknown };
+      if (raw.waiting !== null && typeof raw.waiting === "object" && !Array.isArray(raw.waiting)) {
+        for (const [id, entry] of Object.entries(raw.waiting as Record<string, unknown>)) {
+          if (entry !== null && typeof entry === "object" && "listing" in entry && "more" in entry) {
+            const typed = entry as { listing: Listing; more: Waiting };
+            if (typed.listing && typed.more && typeof typed.more.version === "string") {
+              this.waiting.set(id, typed);
+            }
+          }
+        }
+      }
+    } catch {}
+    this.reconcileShipped();
+  }
+
+  serializeRoster(): string {
+    if (this.waiting.size === 0) return JSON.stringify(this.roster);
+    return JSON.stringify({
+      ...this.roster,
+      waiting: Object.fromEntries(this.waiting),
+    });
+  }
+
   /** Runtime table of all known record and local data types: pol's own plus every evaluated installed app's (zumind 0168). */
   types(): ReadonlyMap<string, KnownType> {
     const out = new Map<string, KnownType>();
@@ -577,10 +759,16 @@ export class AppsService extends Service {
     return this.roster.apps.find((a) => a.id === id) ?? this.scopedApps.get(id);
   }
 
-  private async resolveTargetApp(nameOrId: string, city: string): Promise<Installed | undefined> {
+  private async resolveTargetApp(
+    nameOrId: string,
+    city: string,
+    handleResolver?: (handle: string) => string | undefined,
+  ): Promise<Installed | undefined> {
     if (nameOrId === "") return undefined;
-    const installed = this.roster.apps.find((a) => (a.id === nameOrId || a.name === nameOrId) && a.enabled !== false);
-    if (installed) return installed;
+    const installedFirstParty = this.roster.apps.find(
+      (a) => a.publisher === POL && (a.id === nameOrId || a.name === nameOrId) && a.enabled !== false,
+    );
+    if (installedFirstParty) return installedFirstParty;
     const existingScoped =
       this.scopedApps.get(nameOrId) ?? [...this.scopedApps.values()].find((a) => a.name === nameOrId && a.enabled !== false);
     if (existingScoped) return existingScoped;
@@ -612,37 +800,52 @@ export class AppsService extends Service {
       this.scopedApps.set(app.id, app);
       return app;
     }
-    if (!SHORT_NAME.test(nameOrId)) return undefined;
-    const modName = objectOf(nameOrId);
-    if (!this.loader?.has(modName)) return undefined;
-    const raw = await this.loader.import(modName);
-    const exports = raw !== null && typeof raw === "object" && "default" in raw ? (raw as { default: unknown }).default : raw;
-    const manifest = manifestFromExports(exports);
-    const types = readDeclaredTypes(exports);
-    const id = appId(POL, nameOrId);
-    const app: Installed = {
-      id,
-      city,
-      publisher: POL,
-      name: nameOrId,
-      title: nameOrId,
-      version: "0.0.0",
-      listing: "",
-      code: "",
-      grants: manifest.grants,
-      services: manifest.services,
-      byDefault: false,
-      icon: "a-sheet",
-      color: "blue",
-      ...(types.length > 0 ? { types } : {}),
-      enabled: true,
-    };
-    this.scopedApps.set(app.id, app);
-    return app;
+    if (SHORT_NAME.test(nameOrId) && this.loader?.has(objectOf(nameOrId))) {
+      const modName = objectOf(nameOrId);
+      const raw = await this.loader.import(modName);
+      const exports = raw !== null && typeof raw === "object" && "default" in raw ? (raw as { default: unknown }).default : raw;
+      const manifest = manifestFromExports(exports);
+      const types = readDeclaredTypes(exports);
+      const id = appId(POL, nameOrId);
+      const app: Installed = {
+        id,
+        city,
+        publisher: POL,
+        name: nameOrId,
+        title: nameOrId,
+        version: "0.0.0",
+        listing: "",
+        code: "",
+        grants: manifest.grants,
+        services: manifest.services,
+        byDefault: false,
+        icon: "a-sheet",
+        color: "blue",
+        ...(types.length > 0 ? { types } : {}),
+        enabled: true,
+      };
+      this.scopedApps.set(app.id, app);
+      return app;
+    }
+    const thirdParty = this.resolveThirdPartyApp(nameOrId, handleResolver);
+    if (thirdParty.kind === "ok") {
+      return this.roster.apps.find((a) => a.id === thirdParty.app.id);
+    }
+    return undefined;
   }
 
   private async domainDepsOf(app: Installed, includeOptional: boolean): Promise<readonly string[]> {
-    if (app.publisher !== POL || !this.loader) return [];
+    if (app.publisher !== POL) {
+      if (app.code === "" || !app.code.includes("domain.")) return [];
+      try {
+        const { inspectBundleInWorker } = await import("@pol/boot/sandbox");
+        const inspected = await inspectBundleInWorker(app.code, this.workerTimeoutMs > 0 ? { timeoutMs: this.workerTimeoutMs } : {});
+        return extractDomainDeps(inspected.inject, includeOptional).filter((dep) => dep !== app.name);
+      } catch {
+        return [];
+      }
+    }
+    if (!this.loader) return [];
     const modName = objectOf(app.name);
     if (this.loader.hasModuleTable && !this.loader.has(modName)) return [];
     try {
@@ -660,7 +863,7 @@ export class AppsService extends Service {
     options: ActivateTargetOptions,
     visited: Set<string>,
   ): Promise<AppStatus | undefined> {
-    const app = await this.resolveTargetApp(nameOrId, options.city ?? "");
+    const app = await this.resolveTargetApp(nameOrId, options.city ?? "", options.handleResolver);
     if (!app) return undefined;
     if (visited.has(app.id)) return this.statusOf(app);
     visited.add(app.id);
@@ -1304,12 +1507,13 @@ export class AppsService extends Service {
       const print = (line: string): void => this.ctx.logger("apps").info(line);
       if (app.publisher !== POL) {
         if (app.code === "") throw new AppsError(`${app.name} has no bundle code`);
-        await this.preparedWorkers.get(id)?.();
+        await this.preparedWorkers.get(id)?.dispose();
         this.preparedWorkers.delete(id);
         const { prepareWorkerPlugin } = await import("@pol/boot/sandbox");
         const prepared = await prepareWorkerPlugin(app.name, app.code, {
           publisher: app.publisher,
           print,
+          ...(this.workerTimeoutMs > 0 ? { timeoutMs: this.workerTimeoutMs } : {}),
           validateInject: (inject) => {
             const old = outdated(inject);
             if (old !== undefined) throw new AppsError(`${app.name} ${old}`);
@@ -1319,7 +1523,7 @@ export class AppsService extends Service {
             if (found.length > 0) this.declaredTypes.set(id, found);
           },
         });
-        this.preparedWorkers.set(id, () => prepared.dispose());
+        this.preparedWorkers.set(id, prepared);
         return prepared.plugin;
       }
       const modName = objectOf(app.name);
@@ -1472,10 +1676,10 @@ export class AppsService extends Service {
   private unmount(id: string): Promise<void> {
     this.declaredTypes.delete(id);
     const unloading: Promise<unknown>[] = [];
-    const disposePrepared = this.preparedWorkers.get(id);
-    if (disposePrepared) {
+    const prepared = this.preparedWorkers.get(id);
+    if (prepared) {
       this.preparedWorkers.delete(id);
-      unloading.push(disposePrepared().catch(() => undefined));
+      unloading.push(prepared.dispose().catch(() => undefined));
     }
     const loader = this.loader;
     if (!loader) return Promise.all(unloading).then(() => undefined);
@@ -1486,10 +1690,7 @@ export class AppsService extends Service {
     return Promise.all(unloading).then(() => undefined);
   }
 
-  private read(): Roster {
-    if (this.key === "") return this.roster;
-    const text = storage()?.getItem(this.key);
-    if (!text) return this.roster;
+  private parseRosterText(text: string): Roster {
     const parsed = JSON.parse(text) as Partial<Roster>;
     const apps: Installed[] = Array.isArray(parsed.apps) ? parsed.apps : [];
     const removed: string[] = Array.isArray(parsed.removed) ? parsed.removed : [];
@@ -1514,6 +1715,13 @@ export class AppsService extends Service {
       };
     }
     return { apps, removed, wanted, chosen };
+  }
+
+  private read(): Roster {
+    if (this.key === "") return this.roster;
+    const text = storage()?.getItem(this.key);
+    if (!text) return this.roster;
+    return this.parseRosterText(text);
   }
 
   private write(): void {
