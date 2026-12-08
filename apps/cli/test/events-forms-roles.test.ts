@@ -122,7 +122,7 @@ test("signed-out visitor, signed-in visitor, pending waiting member, and officia
             { op: "config", id: "link", config: { origin } },
             { op: "config", id: "store", config: { directory, dev: true } },
             { op: "config", id: "city", config: { city, label: "测试城" } },
-            { op: "config", id: "sync", config: { city, firstReadMs: 0, staleMs: 50, settleMs: 10, tickMs: 50 } },
+            { op: "config", id: "sync", config: { city, firstReadMs: 0, settleMs: 10 } },
           ],
         },
       ],

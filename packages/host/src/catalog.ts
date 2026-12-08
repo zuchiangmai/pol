@@ -678,6 +678,23 @@ export class Catalog {
     return row ? { by: row.by_did as string, header: row.header as Uint8Array } : undefined;
   }
 
+  packRow(cid: Cid): { by: string; header: Uint8Array; body: Uint8Array | null } | undefined {
+    const row = this.stmt(
+      `select h.by_did, h.header, b.bytes as body
+       from heads h
+       left join body_owners o on h.is_gone = 0 and h.body_cid is not null and o.by_did = h.by_did and o.body_cid = h.body_cid
+       left join bodies b on b.cid = o.body_cid
+       where h.cid = ?`,
+    ).get(cid.bytes);
+    return row
+      ? {
+          by: row.by_did as string,
+          header: row.header as Uint8Array,
+          body: (row.body as Uint8Array | null) ?? null,
+        }
+      : undefined;
+  }
+
   headerOf(by: string, cid: Cid): Uint8Array | undefined {
     const row = this.stmt("select header from heads where cid = ? and by_did = ?").get(cid.bytes, by);
     return row ? (row.header as Uint8Array) : undefined;

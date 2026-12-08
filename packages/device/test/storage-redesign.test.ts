@@ -247,7 +247,6 @@ describe("Part 1: Multi-tab OPFS Worker direct bus, DeltaEnvelope, freeze handov
           ...SYNC,
           city: cityDid,
           live: false,
-          tickMs: 60_000,
           settleMs: 500,
           firstReadMs: 5_000,
         });

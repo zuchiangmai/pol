@@ -221,7 +221,7 @@ test("a removal follows the record it removes, so the host discards that record'
 test("when the host answers `stale`, the device reads the set again before the write fails, so signing again starts from what the host holds", async () => {
   let once = true;
   r = await rig({
-    sync: { live: false, staleMs: 3_600_000 },
+    sync: { live: false },
     check: (header) => {
       if (header.key !== "late" || !once) return undefined;
       once = false;
@@ -318,7 +318,8 @@ test("more records at once than fetchLimit, not carried: each set that holds the
   expect(after.filter((c) => c === "POST zu-diff")).toHaveLength(2);
   expect(after[0]).toBe("POST zu-diff");
   expect(after.filter((c) => c === "GET rasl")).toHaveLength(0);
-  expect(after.filter((c) => c === "GET zu-recs").length).toBeGreaterThan(0);
+  expect(after.filter((c) => c === "GET zu-recs")).toHaveLength(0);
+  expect(after.filter((c) => c === "POST zu-pack").length).toBeGreaterThan(0);
 });
 
 test("an event that carries no record is followed after a wait of its own, up to liveJitterMs", async () => {
@@ -361,29 +362,33 @@ test("a record the stream told of just before the network was cut is found by co
   }
 });
 
-test("missing records of a set the device holds part of are fetched by CID; of a set it holds nothing of, read with queries", async () => {
-  r = await rig({ sync: { fetchLimit: 2, live: false, staleMs: 3_600_000 } });
+test("missing records uncovered by compare are fetched in zu-pack batches without GET zu-recs or GET rasl", async () => {
+  r = await rig({ sync: { fetchLimit: 2, live: false } });
   await r.hostGets(await post("first", T, "first"));
   expect(await texts()).toEqual(["first"]);
   expect(await r.device.store.query({ type: "ev/other", to: CITY })).toEqual([]);
   const reads = count("GET zu-recs");
   const rasl = count("GET rasl");
+  const packs = count("POST zu-pack");
 
   await r.hostGets(...(await Promise.all([1, 2].map((i) => post(`k${i}`, T + i, `post ${i}`)))));
   await r.device.sync.now({ type: POST, to: CITY });
   expect(await texts()).toHaveLength(3);
   expect(count("GET zu-recs")).toBe(reads);
-  expect(count("GET rasl") - rasl).toBe(4);
+  expect(count("GET rasl") - rasl).toBe(0);
+  expect(count("POST zu-pack") - packs).toBe(1);
 
   const other = (key: string, at: number) => make(bob, { by: BOB, to: CITY, type: "ev/other", key, at }, { text: key });
   await r.hostGets(...(await Promise.all([1, 2, 3].map((i) => other(`o${i}`, T + i)))));
   await r.device.sync.now({ type: "ev/other", to: CITY });
   expect(await r.device.store.query({ type: "ev/other", to: CITY })).toHaveLength(3);
-  expect(count("GET zu-recs")).toBe(reads + 2);
+  expect(count("GET zu-recs")).toBe(reads);
+  expect(count("GET rasl") - rasl).toBe(0);
+  expect(count("POST zu-pack") - packs).toBe(3);
 });
 
 test("a set larger than maxPages pages is held in part and said so; each comparison fetches at most as many records", async () => {
-  r = await rig({ sync: { maxPages: 1, live: false, staleMs: 3_600_000 } });
+  r = await rig({ sync: { maxPages: 1, live: false } });
   await r.hostGets(await post("a", T, "one"), await post("b", T + 1, "two"), await post("c", T + 2, "three"));
   expect(await texts()).toEqual(["three", "two"]);
   expect(r.device.sync.status().cut).toEqual([{ to: CITY, type: POST }]);
@@ -565,4 +570,62 @@ test("status().syncedAt ignores declined sets instead of pinning the watermark a
   await sleep(50);
 
   expect(r.device.sync.status().syncedAt).toBeGreaterThanOrEqual(firstSyncedAt);
+});
+
+test("compare catches up 64 missing records and bodies in 1 POST zu-pack request instead of 128 GET rasl requests, and authenticates private me/box packs", async () => {
+  r = await rig({ sync: { live: false, fetchLimit: 64 } });
+  await r.hostGets(
+    await post("seed", T, "seed"),
+    await make(alice, { by: ALICE, type: "me/box", key: "slot-0", at: T }, { v: 1, box: new Uint8Array([1]) }),
+  );
+  expect(await texts()).toEqual(["seed"]);
+  expect(await r.device.store.query({ by: ALICE, type: "me/box" })).toHaveLength(1);
+
+  const missingPublic = await Promise.all(Array.from({ length: 64 }, (_, i) => post(`m${i}`, T + 10 + i, `msg ${i}`)));
+  const missingPrivate = await Promise.all(
+    Array.from({ length: 5 }, (_, i) =>
+      make(alice, { by: ALICE, type: "me/box", key: `slot-${i + 1}`, at: T + 100 + i }, { v: 1, box: new Uint8Array([i + 2]) }),
+    ),
+  );
+  await r.hostGets(...missingPublic, ...missingPrivate);
+
+  const beforeCalls = r.calls.length;
+  await r.device.sync.now({ to: CITY, type: POST });
+  expect(await texts()).toHaveLength(65);
+  const publicCalls = r.calls.slice(beforeCalls);
+  expect(publicCalls.filter((c) => c === "POST zu-pack")).toHaveLength(1);
+  expect(publicCalls.filter((c) => c === "GET rasl")).toHaveLength(0);
+  expect(publicCalls.filter((c) => c === "GET zu-recs")).toHaveLength(0);
+
+  const beforePrivate = r.calls.length;
+  await r.device.sync.now({ by: ALICE, type: "me/box" });
+  const privateHeld = await r.device.store.query({ by: ALICE, type: "me/box" });
+  expect(privateHeld).toHaveLength(6);
+  expect(privateHeld.every((h) => h.body !== undefined)).toBe(true);
+  const privateCalls = r.calls.slice(beforePrivate);
+  expect(privateCalls.filter((c) => c === "POST zu-pack")).toHaveLength(1);
+  expect(privateCalls.filter((c) => c === "GET rasl")).toHaveLength(0);
+});
+
+test("compare falls back to GET rasl when a legacy host responds 404 or 405 to POST zu-pack", async () => {
+  let packStatus = 404;
+  r = await rig({
+    sync: { live: false },
+    intercept: (call) => (call === "POST zu-pack" ? new Response("not found", { status: packStatus }) : undefined),
+  });
+  await r.hostGets(await post("seed", T, "seed"));
+  expect(await texts()).toEqual(["seed"]);
+
+  await r.hostGets(await post("p1", T + 1, "one"), await post("p2", T + 2, "two"));
+  let raslBefore = count("GET rasl");
+  await r.device.sync.now({ to: CITY, type: POST });
+  expect(await texts()).toEqual(["two", "one", "seed"]);
+  expect(count("GET rasl") - raslBefore).toBe(4);
+
+  packStatus = 405;
+  await r.hostGets(await post("p3", T + 3, "three"));
+  raslBefore = count("GET rasl");
+  await r.device.sync.now({ to: CITY, type: POST });
+  expect(await texts()).toEqual(["three", "two", "one", "seed"]);
+  expect(count("GET rasl") - raslBefore).toBe(2);
 });

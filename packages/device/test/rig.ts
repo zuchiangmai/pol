@@ -49,8 +49,6 @@ export const LINK = {
 export const SYNC = {
   firstReadMs: 400,
   settleMs: 200,
-  staleMs: 60_000,
-  tickMs: 20,
   page: 2,
   maxPages: 1_000,
   fetchLimit: 64,
@@ -60,10 +58,9 @@ export const SYNC = {
   liveJitterMs: 0,
   liveQuietMs: 2_000,
   liveCarry: true,
-  liveRetryMs: 500,
+  liveRetryMs: 20,
   liveRetryMaxMs: 30_000,
   liveSpreadMs: 0,
-  liveResumeMs: 2_000,
   keepSorted: 200_000,
   city: "",
 };

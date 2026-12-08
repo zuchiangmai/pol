@@ -103,7 +103,7 @@ test("a city's public set is read with queries, compared after, kept up by the s
 test("a first reading cut off goes on from where it stopped when the page is opened again, and then compares the set", async () => {
   let cut = true;
   r = await rig({
-    sync: { live: false, staleMs: 3_600_000 },
+    sync: { live: false },
     intercept: (call, url) => {
       if (!cut || call !== "GET zu-recs" || !url.searchParams.has("from")) return undefined;
       cut = false;

@@ -23,7 +23,6 @@ import {
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { LinkError, wordOfStatus } from "./link-error.ts";
-import { wallClockNow } from "./now.ts";
 import type { MultiTabCoordEnv, OpfsChannelLike } from "./opfs-db.ts";
 import type { Arrival, Entry, RecordQuery } from "./records.ts";
 import {
@@ -31,6 +30,7 @@ import {
   covers,
   idOf,
   isMap,
+  isPrivateSet,
   mayHoldRecord,
   paramsOf,
   type RecordHint,
@@ -92,6 +92,7 @@ declare module "cordis" {
 }
 
 const { boolean: b, integer: i, string: s, volatile: v } = field;
+const MAX_PACK_BATCH = 500;
 
 export class SyncService extends Service {
   static readonly about = {
@@ -105,8 +106,6 @@ export class SyncService extends Service {
   static readonly Config = fields<SyncConfig>({
     firstReadMs: v(i(0, 600_000, 8_000)),
     settleMs: v(i(0, 600_000, 1_500)),
-    staleMs: v(i(0, 86_400_000, 30_000)),
-    tickMs: v(i(10, 600_000, 5_000)),
     page: v(i(1, 10_000, 100)),
     maxPages: v(i(1, 1_000_000, 1_000)),
     fetchLimit: v(i(0, 100_000, 64)),
@@ -119,7 +118,6 @@ export class SyncService extends Service {
     liveRetryMs: v(i(1, 600_000, 500)),
     liveRetryMaxMs: v(i(1, 3_600_000, 30_000)),
     liveSpreadMs: v(i(0, 600_000, 3_000)),
-    liveResumeMs: v(i(0, 600_000, 2_000)),
     keepSorted: v(i(0, 100_000_000, 200_000)),
     city: s(""),
     bootKickMs: i(0, 60_000, 0),
@@ -141,10 +139,13 @@ export class SyncService extends Service {
     drainWork: undefined as Promise<void> | undefined,
     lot: 1,
     stopped: false,
-    liveAfter: 0,
+    seq: 0,
+    pageHidden: false,
     liveFailures: 0,
     liveRetryTimer: undefined as ReturnType<typeof setTimeout> | undefined,
-    lost: new Map<string, number>(),
+    busyFailures: 0,
+    busyTimer: undefined as ReturnType<typeof setTimeout> | undefined,
+    busyRuns: new Set<Run>(),
     due: new Set<ReturnType<typeof setTimeout>>(),
     sorted: new Map<string, NegentropyView>(),
     sortedItems: 0,
@@ -167,8 +168,16 @@ export class SyncService extends Service {
     this.s.lot = config.deliverLimit;
     ctx.on("link/state", (state, _was, origin) => {
       if (origin !== undefined && origin !== this.home.link.origin) return;
-      if (state === "up") this.kick();
-      else if (state === "down") this.release("pending");
+      if (state === "up") {
+        for (const run of this.s.runs.values()) {
+          if (run.declined) continue;
+          const filter = this.streamOf(run.set);
+          if (!config.live || !filter || this.s.unwatched.has(idOf(filter))) run.again = true;
+        }
+        this.kick();
+      } else if (state === "down") {
+        this.release("pending");
+      }
       this.home.emit("sync/status");
     });
     ctx.on("sync/go", () => {
@@ -177,17 +186,15 @@ export class SyncService extends Service {
     });
     ctx.on("keys/loaded", (did) => {
       let reopened = false;
-      for (const [id, stream] of this.s.streams) {
+      for (const [id, stream] of [...this.s.streams]) {
         if (stream.ctrl.signal.aborted) continue;
-        if (id.startsWith(`by=${did}`)) {
-          stream.quiet = true;
-          stream.ctrl.abort();
-          this.s.streams.delete(id);
+        if (stream.filter.by === did) {
+          this.closeStream(id, stream);
           reopened = true;
         }
       }
       for (const run of this.s.runs.values()) {
-        if (run.set.by === did || run.set.type === "me" || run.set.type?.startsWith("me/")) {
+        if (run.set.by === did || isPrivateSet(run.set)) {
           run.declined = false;
           run.again = true;
           reopened = true;
@@ -196,12 +203,6 @@ export class SyncService extends Service {
       if (reopened) this.kick();
     });
     ctx.on("store/batch", (headers) => this.changed(headers));
-    let timer: ReturnType<typeof setInterval> | undefined;
-    const armTick = (): void => {
-      clearInterval(timer);
-      if (this.s.stopped) return;
-      timer = setInterval(() => this.kick(), config.tickMs);
-    };
     ctx.on("loader/volatile-update", () => {
       if (this.s.stopped) return;
       this.s.lot = Math.min(config.deliverLimit, this.s.lot);
@@ -210,36 +211,40 @@ export class SyncService extends Service {
         this.s.sorted.delete(id);
         this.s.sortedItems -= view.size;
       }
-      armTick();
       if (!config.live) {
-        for (const stream of this.s.streams.values()) stream.ctrl.abort();
-        this.s.streams.clear();
+        this.closeAllStreams();
       } else {
         this.watch();
       }
     });
     ctx.effect(() => {
-      armTick();
+      this.s.pageHidden = this.isPageHidden();
       const target = globalThis as { addEventListener?: typeof addEventListener; removeEventListener?: typeof removeEventListener };
-      let resumed: ReturnType<typeof setTimeout> | undefined;
-      const seen = (): void => {
-        if ((globalThis as { document?: { visibilityState?: string } }).document?.visibilityState === "hidden") return;
-        const now = wallClockNow();
-        const dueAt = now + config.liveResumeMs;
-        this.resume(now);
-        clearTimeout(resumed);
-        const check = (): void => {
-          const left = dueAt - wallClockNow();
-          if (left > 0) {
-            resumed = setTimeout(check, left);
-            return;
-          }
-          resumed = undefined;
-          this.kick();
-        };
-        resumed = setTimeout(check, config.liveResumeMs);
+      const doc = (
+        globalThis as {
+          document?: {
+            visibilityState?: string;
+            addEventListener?: typeof addEventListener;
+            removeEventListener?: typeof removeEventListener;
+          };
+        }
+      ).document;
+      const onVisibility = (): void => {
+        if (this.isPageHidden()) this.enterHidden();
+        else this.enterVisible();
       };
-      target.addEventListener?.("visibilitychange", seen);
+      const onPageHide = (): void => {
+        this.enterHidden();
+      };
+      const onPageShow = (): void => {
+        if (!this.isPageHidden()) this.enterVisible();
+      };
+      target.addEventListener?.("visibilitychange", onVisibility);
+      target.addEventListener?.("pagehide", onPageHide);
+      target.addEventListener?.("pageshow", onPageShow);
+      if (doc && !Object.is(doc, target)) {
+        doc.addEventListener?.("visibilitychange", onVisibility);
+      }
       let bootKick: ReturnType<typeof setTimeout> | undefined;
       let finishElect: (() => void) | undefined;
       this.s.syncElectDone = new Promise<void>((resolve) => {
@@ -273,14 +278,15 @@ export class SyncService extends Service {
         this.s.stopped = true;
         finishElect?.();
         this.stopSyncCoordination();
-        clearInterval(timer);
-        clearTimeout(resumed);
         clearTimeout(bootKick);
-        for (const wait of this.s.due) clearTimeout(wait);
-        this.s.due.clear();
-        this.s.liveRetryTimer = undefined;
-        target.removeEventListener?.("visibilitychange", seen);
-        for (const stream of this.s.streams.values()) stream.ctrl.abort();
+        target.removeEventListener?.("visibilitychange", onVisibility);
+        target.removeEventListener?.("pagehide", onPageHide);
+        target.removeEventListener?.("pageshow", onPageShow);
+        if (doc && !Object.is(doc, target)) {
+          doc.removeEventListener?.("visibilitychange", onVisibility);
+        }
+        this.clearDueTimers();
+        this.closeAllStreams();
         this.release("pending");
       };
     }, "sync");
@@ -352,8 +358,8 @@ export class SyncService extends Service {
         syncedAt: from === undefined ? syncedAt : undefined,
         running: undefined,
         again: false,
-        begunAt: undefined,
-        agreedFrom: undefined,
+        begunSeq: undefined,
+        agreedSeq: undefined,
         declined: false,
         cut: false,
         from,
@@ -534,15 +540,79 @@ export class SyncService extends Service {
     } catch {}
   }
 
-  private yieldLeadership(): void {
+  private clearDueTimers(): void {
     for (const wait of this.s.due) clearTimeout(wait);
     this.s.due.clear();
     this.s.liveRetryTimer = undefined;
-    for (const [id, stream] of this.s.streams) {
-      stream.quiet = false;
-      stream.ctrl.abort();
-      this.s.streams.delete(id);
+    this.s.busyTimer = undefined;
+    this.s.busyRuns.clear();
+  }
+
+  private scheduleBusyRetry(run?: Run): void {
+    if (run) this.s.busyRuns.add(run);
+    if (this.s.stopped || this.s.pageHidden || this.isPageHidden() || this.home.link.state !== "up") return;
+    if (this.s.busyTimer !== undefined) return;
+    this.s.busyFailures += 1;
+    const delay = Math.min(this.config.liveRetryMaxMs, this.config.liveRetryMs * 2 ** Math.min(this.s.busyFailures - 1, 20));
+    const timer = setTimeout(() => {
+      this.s.due.delete(timer);
+      if (this.s.busyTimer === timer) this.s.busyTimer = undefined;
+      for (const pendingRun of this.s.busyRuns) {
+        if (!pendingRun.declined) pendingRun.again = true;
+      }
+      this.s.busyRuns.clear();
+      this.kick();
+    }, delay);
+    this.s.busyTimer = timer;
+    this.s.due.add(timer);
+  }
+
+  private closeStream(id: string, stream: Stream): void {
+    stream.timedOut = false;
+    if (stream.idleTimer !== undefined) {
+      clearTimeout(stream.idleTimer);
+      this.s.due.delete(stream.idleTimer);
+      stream.idleTimer = undefined;
     }
+    stream.open = false;
+    stream.ctrl.abort();
+    this.s.streams.delete(id);
+  }
+
+  private closeAllStreams(): void {
+    for (const [id, stream] of [...this.s.streams]) {
+      this.closeStream(id, stream);
+    }
+  }
+
+  private enterHidden(): void {
+    if (this.s.stopped) return;
+    this.s.pageHidden = true;
+    const hadStreams = this.s.streams.size > 0;
+    this.clearDueTimers();
+    this.closeAllStreams();
+    if (hadStreams) this.home.emit("sync/status");
+  }
+
+  private enterVisible(): void {
+    if (!this.s.pageHidden || this.s.stopped) return;
+    this.s.pageHidden = false;
+    this.s.liveFailures = 0;
+    this.s.busyFailures = 0;
+    if (this.s.liveRetryTimer !== undefined) {
+      clearTimeout(this.s.liveRetryTimer);
+      this.s.due.delete(this.s.liveRetryTimer);
+      this.s.liveRetryTimer = undefined;
+    }
+    for (const run of this.s.runs.values()) {
+      if (!run.declined) run.again = true;
+    }
+    this.kick(true);
+  }
+
+  private yieldLeadership(): void {
+    this.clearDueTimers();
+    this.closeAllStreams();
     this.home.emit("sync/status");
   }
 
@@ -586,10 +656,7 @@ export class SyncService extends Service {
       return;
     }
     const known = [...this.s.runs.values()].find((run) => run.syncedAt !== undefined && covers(run.set, set));
-    if (known) {
-      if (this.stale(known)) void this.run(known);
-      return;
-    }
+    if (known) return;
     const covering = [...this.s.runs.values()].find(
       (r) => !r.declined && r.id !== idOf(set) && r.running !== undefined && covers(r.set, set),
     );
@@ -822,8 +889,8 @@ export class SyncService extends Service {
       syncedAt: undefined,
       running: undefined,
       again: false,
-      begunAt: undefined,
-      agreedFrom: undefined,
+      begunSeq: undefined,
+      agreedSeq: undefined,
       declined: false,
       cut: false,
       from: undefined,
@@ -834,37 +901,28 @@ export class SyncService extends Service {
     return run;
   }
 
-  private kick(): void {
+  private kick(resuming = false): void {
     if (this.s.stopped || this.home.link.state !== "up") return;
     if (!this.leads()) {
       if (this.s.streams.size > 0) this.yieldLeadership();
       return;
     }
     this.drain();
-    for (const stream of this.s.streams.values()) {
-      if (stream.open && wallClockNow() - stream.heardAt >= this.config.liveQuietMs) {
-        stream.quiet = true;
-        stream.ctrl.abort();
+    this.watch(resuming);
+    for (const run of this.s.runs.values()) {
+      if (run.declined) continue;
+      if (run.syncedAt === undefined || run.again) {
+        if (!run.running) run.again = false;
+        this.rerun(run);
       }
     }
-    this.watch();
-    for (const run of this.s.runs.values()) {
-      if (!run.declined && (run.syncedAt === undefined || this.stale(run))) void this.run(run);
-    }
-  }
-
-  private stale(run: Run): boolean {
-    if (run.syncedAt === undefined) return true;
-    if (this.watched(run.set)) return false;
-    const id = idOf(this.streamOf(run.set));
-    if (this.s.streams.has(id)) return false;
-    return wallClockNow() - Math.max(run.syncedAt, this.s.lost.get(id) ?? 0) > this.config.staleMs;
   }
 
   private run(run: Run): Promise<void> {
     if (run.running) return run.running;
-    run.begunAt = wallClockNow();
-    const work = this.agree(run)
+    const begunSeq = ++this.s.seq;
+    run.begunSeq = begunSeq;
+    const work = this.agree(run, begunSeq)
       .catch((err: unknown) => this.report(run, err))
       .finally(() => {
         run.running = undefined;
@@ -880,8 +938,7 @@ export class SyncService extends Service {
     return work;
   }
 
-  private async agree(run: Run): Promise<void> {
-    const began = run.begunAt ?? wallClockNow();
+  private async agree(run: Run, begunSeq: number): Promise<void> {
     await this.home.store.ready();
     if (run.syncedAt === undefined) {
       const resumed = run.from !== undefined;
@@ -889,13 +946,15 @@ export class SyncService extends Service {
       if (resumed) run.again = true;
     } else await this.compare(run);
     run.from = undefined;
-    run.syncedAt = wallClockNow();
-    run.agreedFrom = began;
+    run.syncedAt = Date.now();
+    run.agreedSeq = begunSeq;
+    this.s.busyRuns.delete(run);
+    if (this.s.busyRuns.size === 0) this.s.busyFailures = 0;
     await this.keep(run);
   }
 
   private async keep(run: Run): Promise<void> {
-    const syncedAt = run.syncedAt ?? wallClockNow();
+    const syncedAt = run.syncedAt ?? Date.now();
     await this.home.store.markSynced({
       id: run.id,
       ...run.set,
@@ -913,7 +972,10 @@ export class SyncService extends Service {
   }
 
   private report(run: Run, err: unknown): void {
-    if (err instanceof LinkError && err.step === "wait") return;
+    if (err instanceof LinkError && err.step === "wait") {
+      this.scheduleBusyRetry(run);
+      return;
+    }
     if (err instanceof LinkError && err.step === "no") run.declined = true;
     const detail = err instanceof LinkError ? err.detail : err instanceof Error ? err.message : String(err);
     this.home.logger("sync").warn("the set %s was not brought in line: %s", run.id, detail);
@@ -1000,27 +1062,16 @@ export class SyncService extends Service {
       if (e && e.delivery === undefined) lacked.push(e);
     }
     if (lacked.length > 0 && !frontier) await this.offer(lacked);
-    const batch = this.config.fetchLimit;
-    if (diff.need.length > batch && (items.size === 0 || batch === 0)) return this.read(run);
+    const batch = Math.min(MAX_PACK_BATCH, this.config.fetchLimit > 0 ? this.config.fetchLimit : 100);
     const most = this.config.maxPages * this.config.page;
     let given = false;
     let whole = true;
-    let byCid = diff.need;
-    const since = diff.need.length > batch ? this.stretchOf(items, diff) : undefined;
-    if (since !== undefined) {
-      const wanted = new Map<string, Uint8Array>();
-      const rest: Uint8Array[] = [];
-      for (const [i, id] of diff.need.entries()) {
-        if ((diff.needSince[i] as bigint) >= since) wanted.set(recordCidOfId(id).toString(), id);
-        else rest.push(id);
-      }
-      whole = await this.readSince(run, since, wanted);
-      given = true;
-      byCid = [...rest, ...wanted.values()];
-    }
-    const need = byCid.slice(0, most);
+    const need = diff.need.slice(0, most);
     for (let i = 0; i < need.length; i += batch) {
-      const got = await this.fetchAll(need.slice(i, i + batch).map((id) => recordCidOfId(id)));
+      const got = await this.fetchPack(
+        need.slice(i, i + batch).map((id) => recordCidOfId(id)),
+        run.set,
+      );
       if (got.some((one) => one !== "none")) given = true;
       else if (!given) return this.read(run);
       whole = !got.includes(false) && whole;
@@ -1075,62 +1126,58 @@ export class SyncService extends Service {
     }
   }
 
-  private stretchOf(items: NegentropyView, diff: Diff): bigint | undefined {
-    const page = this.config.page;
-    const floors = [...diff.needSince].sort((a, b) => (a > b ? -1 : a < b ? 1 : 0));
-    const n = floors.length;
-    let best = 2 * n;
-    let since: bigint | undefined;
-    for (let k = 0; k < n; k++) {
-      const floor = floors[k] as bigint;
-      if (k + 1 < n && floors[k + 1] === floor) continue;
-      const held = items.size - items.lowerBound(0, items.size, { timestamp: floor, prefix: new Uint8Array(0) });
-      const cost = Math.ceil((held + k + 1) / page) + 2 * (n - k - 1);
-      if (cost < best) {
-        best = cost;
-        since = floor;
-      }
-    }
-    return since;
-  }
-
-  private async readSince(run: Run, since: bigint, wanted: Map<string, Uint8Array>): Promise<boolean> {
-    const store = this.home.store;
-    const from = run.set.since !== undefined && BigInt(run.set.since) > since ? BigInt(run.set.since) : since;
-    let cursor: string | undefined;
-    let whole = true;
-    for (let page = 0; page < this.config.maxPages && wanted.size > 0; page++) {
-      const params = paramsOf(run.set);
-      params.set("since", String(from));
-      params.set(comparesFrontier(run.set) ? "frontier" : "all", "");
-      params.set("n", String(this.config.page));
-      if (cursor !== undefined) params.set("from", cursor);
-      const path = `/.well-known/zu-recs?${params}`;
-      const res = await this.home.link.request(path, await this.authInit(path, run.set), { always: true });
-      const answer = decode(new Uint8Array(await res.arrayBuffer()));
-      if (!isMap(answer) || !Array.isArray(answer.recs))
-        throw new LinkError("broken", res.status, "the answer to a query is not a map with `recs`");
-      const fresh: Value[] = [];
-      for (const rec of answer.recs) {
-        const header = asHeader(rec);
-        if (typeof header === "string") continue;
-        const id = recordCid(header).toString();
-        wanted.delete(id);
-        if (!store.has(id)) fresh.push(rec);
-      }
-      whole = (await this.takeAll(fresh, isMap(answer.blocks) ? answer.blocks : {})).every((settled) => settled) && whole;
-      if (typeof answer.next !== "string") break;
-      cursor = answer.next;
-    }
-    return whole;
-  }
-
   private cutShort(run: Run, cut: boolean): void {
     if (cut && !run.cut) {
       const most = this.config.maxPages * this.config.page;
       this.home.logger("sync").warn("the set %s holds more than %d records: this device holds part of it (maxPages)", run.id, most);
     }
     run.cut = cut;
+  }
+
+  private async fetchPack(cids: readonly Cid[], set: SyncSet): Promise<(boolean | "none")[]> {
+    if (cids.length === 0) return [];
+    const path = "/.well-known/zu-pack";
+    let res: Response;
+    try {
+      res = await this.home.link.request(
+        path,
+        await this.authInit(path, set, {
+          method: "POST",
+          headers: { "content-type": "application/cbor" },
+          body: encode({ cids: [...cids] }).slice(),
+        }),
+        { retry: false },
+      );
+    } catch (err) {
+      if (err instanceof LinkError && (err.status === 404 || err.status === 405)) {
+        return this.fetchAll(cids);
+      }
+      throw err;
+    }
+    const answer = decode(new Uint8Array(await res.arrayBuffer()));
+    if (!isMap(answer) || !Array.isArray(answer.recs)) {
+      throw new LinkError("broken", res.status, "the answer to a pack request is not a map with `recs`");
+    }
+    const indexById = new Map<string, number>();
+    for (const [i, cid] of cids.entries()) indexById.set(cid.toString(), i);
+    const out: (boolean | "none")[] = cids.map(() => "none");
+    const matched: Value[] = [];
+    const positions: number[] = [];
+    for (const rec of answer.recs) {
+      const header = asHeader(rec);
+      if (typeof header === "string") continue;
+      const key = recordCid(header).toString();
+      const pos = indexById.get(key);
+      if (pos === undefined) continue;
+      indexById.delete(key);
+      matched.push(rec);
+      positions.push(pos);
+    }
+    if (matched.length === 0) return out;
+    const blocks = isMap(answer.blocks) ? answer.blocks : {};
+    const settled = await this.takeAll(matched, blocks);
+    for (const [k, pos] of positions.entries()) out[pos] = settled[k] as boolean;
+    return out;
   }
 
   private async rasl(cid: Cid): Promise<Uint8Array | undefined> {
@@ -1209,8 +1256,9 @@ export class SyncService extends Service {
     for (const [i, value] of values.entries()) {
       const header = asHeader(value);
       if (typeof header === "string") continue;
-      const block = header.body === null ? undefined : blocks[header.body.toString()];
-      arrivals.push(isMap(block) ? { header, body: block } : { header });
+      const rawBlock = header.body === null ? undefined : blocks[header.body.toString()];
+      const block = isMap(rawBlock) && header.body?.matches(encode(rawBlock)) ? rawBlock : undefined;
+      arrivals.push(block ? { header, body: block } : { header });
       from.push(i);
     }
     const taken = await store.acceptAll(arrivals);
@@ -1240,60 +1288,90 @@ export class SyncService extends Service {
   }
 
   private watched(set: SyncSet): boolean {
-    return this.s.streams.get(idOf(this.streamOf(set)))?.open === true;
+    const filter = this.streamOf(set);
+    if (!filter) return false;
+    return this.s.streams.get(idOf(filter))?.open === true;
   }
 
-  private streamOf(set: SyncSet): SyncSet {
+  private streamOf(set: SyncSet): SyncSet | undefined {
+    if (isPrivateSet(set)) {
+      const by = set.by ?? this.home.get("keys")?.did();
+      return by === undefined ? undefined : { by };
+    }
     if (set.to !== undefined) return { to: set.to };
     if (set.by !== undefined) return { by: set.by };
-    return { type: set.type as string };
+    if (set.type === undefined) return undefined;
+    const slash = set.type.indexOf("/");
+    return { type: slash > 0 ? `${set.type.slice(0, slash)}/*` : set.type };
   }
 
-  private watch(): void {
-    if (!this.config.live || !this.leads()) return;
-    const wait = this.s.liveAfter - wallClockNow();
-    if (wait > 0) {
-      const needsStream = [...this.s.runs.values()].some((run) => {
-        const id = idOf(this.streamOf(run.set));
-        return !this.s.streams.has(id) && !this.s.unwatched.has(id);
-      });
-      if (needsStream && this.s.liveRetryTimer === undefined) {
-        const timer = setTimeout(() => {
-          this.s.due.delete(timer);
-          if (this.s.liveRetryTimer === timer) this.s.liveRetryTimer = undefined;
-          this.kick();
-        }, wait);
-        this.s.liveRetryTimer = timer;
-        this.s.due.add(timer);
-      }
-      return;
-    }
+  private scheduleLiveRetry(delayMs: number): void {
+    if (this.s.stopped || this.s.pageHidden || this.isPageHidden() || this.s.liveRetryTimer !== undefined) return;
+    const timer = setTimeout(() => {
+      this.s.due.delete(timer);
+      if (this.s.liveRetryTimer === timer) this.s.liveRetryTimer = undefined;
+      this.kick();
+    }, delayMs);
+    this.s.liveRetryTimer = timer;
+    this.s.due.add(timer);
+  }
+
+  private watch(resuming = false): void {
+    if (!this.config.live || !this.leads() || this.s.pageHidden || this.isPageHidden()) return;
+    if (this.s.liveRetryTimer !== undefined) return;
     for (const run of this.s.runs.values()) {
+      if (run.declined) continue;
       const filter = this.streamOf(run.set);
+      if (!filter) continue;
       const id = idOf(filter);
-      if (!this.s.streams.has(id) && !this.s.unwatched.has(id)) this.listen(id, filter);
+      if (!this.s.streams.has(id) && !this.s.unwatched.has(id)) this.listen(id, filter, resuming);
     }
   }
 
-  private listen(id: string, filter: SyncSet): void {
+  private listen(id: string, filter: SyncSet, resuming = false): void {
     const link = this.home.link;
-    const stream: Stream = { ctrl: new AbortController(), open: false, heardAt: wallClockNow(), quiet: false };
+    const stream: Stream = { ctrl: new AbortController(), filter, open: false, timedOut: false, idleTimer: undefined };
     this.s.streams.set(id, stream);
-    const started = wallClockNow();
+    const clearIdle = (): void => {
+      if (stream.idleTimer !== undefined) {
+        clearTimeout(stream.idleTimer);
+        this.s.due.delete(stream.idleTimer);
+        stream.idleTimer = undefined;
+      }
+    };
+    const armIdle = (): void => {
+      clearIdle();
+      if (this.s.stopped || stream.ctrl.signal.aborted) return;
+      const timer = setTimeout(() => {
+        this.s.due.delete(timer);
+        if (stream.idleTimer === timer) stream.idleTimer = undefined;
+        if (!stream.open || this.s.stopped || stream.ctrl.signal.aborted) return;
+        stream.timedOut = true;
+        stream.ctrl.abort();
+      }, this.config.liveQuietMs);
+      stream.idleTimer = timer;
+      this.s.due.add(timer);
+    };
     const opening: typeof fetch = async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const res = await link.fetch(input, await this.authInit(url, filter, init));
       if (res.status === 400) this.s.unwatched.add(id);
       if (!res.ok || !res.body) return res;
       stream.open = true;
-      stream.heardAt = wallClockNow();
-      this.s.lost.delete(id);
+      armIdle();
       this.home.emit("sync/status");
-      const opened = wallClockNow();
-      for (const run of this.s.runs.values()) if (covers(filter, run.set)) this.due(run, opened);
+      if (!resuming) {
+        const openedSeq = ++this.s.seq;
+        for (const run of this.s.runs.values()) {
+          if (!run.declined && covers(filter, run.set)) this.due(run, openedSeq);
+        }
+      }
+      let chunks = 0;
       const heard = new TransformStream<Uint8Array, Uint8Array>({
         transform: (chunk, controller) => {
-          stream.heardAt = wallClockNow();
+          chunks += 1;
+          if (chunks >= 2) this.s.liveFailures = 0;
+          armIdle();
           controller.enqueue(chunk);
         },
       });
@@ -1306,14 +1384,14 @@ export class SyncService extends Service {
         });
         for await (const event of events) this.heard(event);
       } catch {}
+      clearIdle();
       const was = stream.open;
       stream.open = false;
-      this.s.streams.delete(id);
-      if (was) this.s.lost.set(id, wallClockNow());
-      if (this.s.stopped || (stream.ctrl.signal.aborted && !stream.quiet)) return;
-      this.s.liveFailures = was && !stream.quiet && wallClockNow() - started > 30_000 ? 0 : this.s.liveFailures + 1;
+      if (this.s.streams.get(id) === stream) this.s.streams.delete(id);
+      if (this.s.stopped || this.s.pageHidden || (stream.ctrl.signal.aborted && !stream.timedOut)) return;
+      this.s.liveFailures += 1;
       const ceiling = Math.min(this.config.liveRetryMaxMs, this.config.liveRetryMs * 2 ** Math.min(this.s.liveFailures, 20));
-      this.s.liveAfter = wallClockNow() + Math.random() * ceiling;
+      this.scheduleLiveRetry(Math.random() * ceiling);
       if (was) link.lost();
       this.home.emit("sync/status");
     })();
@@ -1439,11 +1517,11 @@ export class SyncService extends Service {
     else void this.run(run);
   }
 
-  private due(run: Run, opened: number): void {
+  private due(run: Run, openedSeq: number): void {
     const go = (): void => {
       if (this.s.stopped) return;
-      if (run.agreedFrom !== undefined && run.agreedFrom >= opened) return;
-      if (run.running !== undefined && run.begunAt !== undefined && run.begunAt >= opened) return;
+      if (run.agreedSeq !== undefined && run.agreedSeq >= openedSeq) return;
+      if (run.running !== undefined && run.begunSeq !== undefined && run.begunSeq >= openedSeq) return;
       this.rerun(run);
     };
     const wait = Math.random() * this.config.liveSpreadMs;
@@ -1456,12 +1534,6 @@ export class SyncService extends Service {
       go();
     }, wait);
     this.s.due.add(timer);
-  }
-
-  private resume(now = wallClockNow()): void {
-    const floor = now - this.config.liveQuietMs + this.config.liveResumeMs;
-    for (const stream of this.s.streams.values()) if (stream.open && stream.heardAt < floor) stream.heardAt = floor;
-    this.kick();
   }
 
   private held(): string | undefined {
@@ -1486,7 +1558,10 @@ export class SyncService extends Service {
     await store.ready();
     for (;;) {
       const queue = store.pending().filter((e) => this.carries(e.header.to, true));
-      if (queue.length === 0 || this.s.stopped || this.held() !== undefined) return;
+      if (queue.length === 0 || this.s.stopped || this.held() !== undefined) {
+        if (queue.length === 0 && this.s.busyRuns.size === 0) this.s.busyFailures = 0;
+        return;
+      }
       const { batch, blocks } = await this.batchOf(queue);
       const said = await this.deliver(batch, blocks);
       let words: readonly (string | undefined)[];
@@ -1513,6 +1588,7 @@ export class SyncService extends Service {
       if (settled.length > 0) this.home.emit("sync/status");
       if (stop >= 0 && words[stop] === "pending") {
         this.release("pending");
+        this.scheduleBusyRetry();
         return;
       }
     }

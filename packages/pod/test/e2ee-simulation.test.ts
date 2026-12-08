@@ -293,7 +293,7 @@ describe("stateful multi-device E2EE simulation (fast-check asyncModelRun)", () 
                         row: {
                           id: "sync",
                           name: "@pol/device/sync",
-                          config: { firstReadMs: 300, settleMs: 25, tickMs: 20, live: true, liveJitterMs: 0, liveSpreadMs: 0 },
+                          config: { firstReadMs: 300, settleMs: 25, live: true, liveJitterMs: 0, liveSpreadMs: 0 },
                         },
                       },
                       { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: CITY_A, label: "City A" } } },
