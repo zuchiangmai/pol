@@ -194,6 +194,7 @@ export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
     "  pol --list [--json]",
     "  pol --version [--json]",
     "  pol [<app>] --schema",
+    "  pol config <set|get|list|unset> [key] [value] [--dir <path>] [--json]",
     "  pol resume <token> [--dir <path>] [--json]",
     "  pol mcp [--dir <path>] [--city <url>] [--local] [--pass <token-or-file>]",
     "  pol svc <list|schema|call> --host <url> [options]",

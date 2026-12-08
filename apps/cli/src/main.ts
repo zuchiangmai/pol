@@ -1,5 +1,6 @@
 import "./suppress-sqlite-warning.ts";
 import pkg from "../package.json" with { type: "json" };
+import { suggestClosest } from "./args.ts";
 import { APP_CATALOG, loadAllAppSchemas, loadAppSchema } from "./catalog.ts";
 import { formatAppList, formatMainHelp } from "./format.ts";
 
@@ -22,6 +23,13 @@ async function runFastSchema(argv: readonly string[]): Promise<number> {
   }
   const entry = await loadAppSchema(appName);
   if (!entry) {
+    const suggestion = suggestClosest(
+      appName,
+      APP_CATALOG.map((item) => item.app),
+    );
+    const nextStep = suggestion
+      ? `Did you mean "pol ${suggestion} --schema"? Run "pol --list" to see available apps.`
+      : 'Run "pol --list" to see available apps.';
     process.stdout.write(
       `${JSON.stringify({
         ok: false,
@@ -29,7 +37,7 @@ async function runFastSchema(argv: readonly string[]): Promise<number> {
           code: "not_found",
           retryable: false,
           messageKey: `Unknown app "${appName}".`,
-          nextStep: 'Run "pol --list" to see available apps.',
+          nextStep,
         },
       })}\n`,
     );
@@ -66,20 +74,38 @@ function stripProfileFlag(argv: readonly string[]): { readonly profile?: string;
   return { ...(profile !== undefined ? { profile } : {}), rest };
 }
 
-function isLocalAgentCommand(rest: readonly string[]): boolean {
+async function isLocalAgentCommand(rest: readonly string[]): Promise<boolean> {
   const hasHost = rest.some((token) => token === "--host" || token.startsWith("--host="));
   if (hasHost) return false;
   const sub = rest[0];
   if (sub === "status" || sub === "open") return true;
-  return rest.some(
-    (token) =>
-      token === "--local" ||
-      token === "--dir" ||
-      token.startsWith("--dir=") ||
-      token === "--dry-run" ||
-      token === "--pass" ||
-      token.startsWith("--pass="),
+  if (sub === "get" || sub === "watch") return false;
+  const hasLocalOnlyFlag = rest.some(
+    (token) => token === "--local" || token === "--no-local" || token === "--dry-run" || token === "--pass" || token.startsWith("--pass="),
   );
+  if (hasLocalOnlyFlag) return true;
+  let explicitDir: string | undefined;
+  for (let i = 0; i < rest.length; i++) {
+    const token = rest[i] ?? "";
+    if (token === "--dir") {
+      explicitDir = rest[i + 1];
+      i += 1;
+    } else if (token.startsWith("--dir=")) {
+      explicitDir = token.slice("--dir=".length);
+    }
+  }
+  if (explicitDir !== undefined) {
+    if (process.env.POL_HOST?.trim()) return false;
+    const { readCliConfig, resolveConfigDataDir } = await import("./config-store.ts");
+    try {
+      const cfg = readCliConfig(resolveConfigDataDir(explicitDir));
+      if (cfg.host !== undefined) return false;
+    } catch {
+      return false;
+    }
+    return true;
+  }
+  return false;
 }
 
 function errorCodeOf(err: unknown): string {
@@ -150,6 +176,10 @@ async function main(): Promise<number> {
         const { runResumeCli } = await import("./command.ts");
         return runResumeCli(["--help"]);
       }
+      if (target === "config") {
+        const { runConfigCli } = await import("./config-store.ts");
+        return runConfigCli([...rest, "--help"]);
+      }
       const { runCommandCli } = await import("./command.ts");
       return runCommandCli([...nonFlags, "--help"]);
     }
@@ -173,12 +203,17 @@ async function main(): Promise<number> {
 
   if (first === "agent") {
     const rest = argv.slice(1);
-    if (isLocalAgentCommand(rest)) {
+    if (await isLocalAgentCommand(rest)) {
       const { runCommandCli } = await import("./command.ts");
       return runCommandCli(argv);
     }
     const { runAgentCli } = await import("./agent.ts");
     return runAgentCli(rest);
+  }
+
+  if (first === "config") {
+    const { runConfigCli } = await import("./config-store.ts");
+    return runConfigCli(argv.slice(1));
   }
 
   if (first === "resume") {
@@ -247,7 +282,9 @@ async function main(): Promise<number> {
     });
     if (values.profile === undefined || !isProfileName(values.profile)) {
       const bad = values.profile !== undefined ? `unknown profile "${values.profile}"` : "missing --profile";
-      process.stderr.write(`pol: ${bad}. Run "pol --help" for usage.\n`);
+      const suggestion = values.profile !== undefined ? suggestClosest(values.profile, Object.keys(profiles)) : undefined;
+      const hint = suggestion ? `Did you mean "${suggestion}"? ` : "";
+      process.stderr.write(`pol: ${bad}. ${hint}Run "pol --help" for usage.\n`);
       return 2;
     }
     const profile = profiles[values.profile];
@@ -284,7 +321,11 @@ async function main(): Promise<number> {
   } catch (err) {
     if (errorCodeOf(err).startsWith("ERR_PARSE_ARGS_")) {
       const msg = err instanceof Error ? err.message : String(err);
-      process.stderr.write(`pol: ${msg}. Run "pol --help" for usage.\n`);
+      const flagCandidate = first.startsWith("--")
+        ? suggestClosest(first, ["--help", "--version", "--list", "--schema", "--profile", "--patch", "--dump"], 3)
+        : undefined;
+      const hint = flagCandidate ? `Did you mean "${flagCandidate}"? ` : "";
+      process.stderr.write(`pol: ${msg}. ${hint}Run "pol --help" for usage.\n`);
       return 2;
     }
     if (err instanceof BootError || err instanceof ConfigError) {

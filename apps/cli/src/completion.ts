@@ -14,6 +14,7 @@ const DEFAULT_IO: CompletionCliIo = {
 
 const BUILTIN_SUBCOMMANDS = [
   { name: "agent", summary: "Drive host agent jobs over zu-svc" },
+  { name: "config", summary: "Read or update persistent CLI user defaults" },
   { name: "resume", summary: "Approve and execute a pending command token" },
   { name: "mcp", summary: "Start the stdio Model Context Protocol server" },
   { name: "svc", summary: "Inspect and call host zu-svc services" },
@@ -42,6 +43,8 @@ const GLOBAL_FLAGS = [
 ] as const;
 
 const AGENT_SUBS = ["start", "get", "watch", "approve", "say", "stop", "list"] as const;
+const CONFIG_SUBS = ["set", "get", "list", "unset"] as const;
+const CONFIG_KEYS = ["city", "host", "local", "daemon"] as const;
 const SVC_SUBS = ["list", "schema", "call"] as const;
 const HOST_SUBS = ["status"] as const;
 const DAEMON_SUBS = ["start", "status", "stop"] as const;
@@ -84,6 +87,16 @@ function renderBash(apps: readonly AppCatalogMeta[]): string {
     agent)
       if [[ \${COMP_CWORD} -eq 2 ]]; then
         COMPREPLY=( $(compgen -W "${AGENT_SUBS.join(" ")} --help" -- "\${cur}") )
+        return 0
+      fi
+      ;;
+    config)
+      if [[ \${COMP_CWORD} -eq 2 ]]; then
+        COMPREPLY=( $(compgen -W "${CONFIG_SUBS.join(" ")} --help" -- "\${cur}") )
+        return 0
+      fi
+      if [[ \${COMP_CWORD} -eq 3 && ( "\${prev}" == "set" || "\${prev}" == "get" || "\${prev}" == "unset" ) ]]; then
+        COMPREPLY=( $(compgen -W "${CONFIG_KEYS.join(" ")}" -- "\${cur}") )
         return 0
       fi
       ;;
@@ -150,6 +163,16 @@ ${flagItems}
         return
       fi
       ;;
+    config)
+      if (( CURRENT == 3 )); then
+        compadd -- ${CONFIG_SUBS.join(" ")} --help
+        return
+      fi
+      if (( CURRENT == 4 )) && [[ "\${words[3]}" == "set" || "\${words[3]}" == "get" || "\${words[3]}" == "unset" ]]; then
+        compadd -- ${CONFIG_KEYS.join(" ")}
+        return
+      fi
+      ;;
     svc)
       if (( CURRENT == 3 )); then
         compadd -- ${SVC_SUBS.join(" ")} --help
@@ -193,6 +216,12 @@ function renderFish(apps: readonly AppCatalogMeta[]): string {
   }
   for (const sub of AGENT_SUBS) {
     lines.push(`complete -c pol -n '__fish_seen_subcommand_from agent' -a '${sub}'`);
+  }
+  for (const sub of CONFIG_SUBS) {
+    lines.push(`complete -c pol -n '__fish_seen_subcommand_from config' -a '${sub}'`);
+  }
+  for (const key of CONFIG_KEYS) {
+    lines.push(`complete -c pol -n '__fish_seen_subcommand_from set get unset' -a '${key}'`);
   }
   for (const sub of SVC_SUBS) {
     lines.push(`complete -c pol -n '__fish_seen_subcommand_from svc' -a '${sub}'`);

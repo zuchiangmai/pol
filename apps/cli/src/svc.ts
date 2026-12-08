@@ -20,6 +20,7 @@ import {
   type Value,
   type ValueMap,
 } from "@pol/zu";
+import { ConfigSecurityError, ConfigValidationError, nonEmptyEnv, readCliConfig, resolveConfigDataDir } from "./config-store.ts";
 import { formatHumanData, formatTable } from "./format.ts";
 import { containsControlChar, parseFieldsFlag, parseMaxItemsFlag, type ShapingMeta, shapeOutputData } from "./shaping.ts";
 
@@ -42,20 +43,20 @@ const DEFAULT_IO: SvcCliIo = {
 };
 
 const SVC_USAGE = `Usage:
-  pol svc list --host <url> [--city <did>] [--key-file <file>] [--json]
-  pol svc schema <service> --host <url> [--city <did>] [--key-file <file>] [--json]
-  pol svc call <service> <call> --host <url> [--input <json|->] [--dry-run] [--fields <a,b>] [--max-items <n>] [--key-file <file>] [--city <did>] [--json]
+  pol svc list --host <url> [--city <did>] [--key-file <file>] [--dir <path>] [--json]
+  pol svc schema <service> --host <url> [--city <did>] [--key-file <file>] [--dir <path>] [--json]
+  pol svc call <service> <call> --host <url> [--input <json|->] [--dry-run] [--fields <a,b>] [--max-items <n>] [--key-file <file>] [--city <did>] [--dir <path>] [--json]
 
 Inspect and call host zu-svc services.`;
 
 const SVC_SUB_USAGE: Readonly<Record<string, string>> = {
-  list: `Usage: pol svc list --host <url> [--city <did>] [--key-file <file>] [--json]
+  list: `Usage: pol svc list --host <url> [--city <did>] [--key-file <file>] [--dir <path>] [--json]
 
 List services advertised by a Pol host at /.well-known/zu-svc.`,
-  schema: `Usage: pol svc schema <service> --host <url> [--city <did>] [--key-file <file>] [--json]
+  schema: `Usage: pol svc schema <service> --host <url> [--city <did>] [--key-file <file>] [--dir <path>] [--json]
 
 Convert a host service description into JSON Schema for each call.`,
-  call: `Usage: pol svc call <service> <call> --host <url> [--input <json|->] [--dry-run] [--fields <a,b>] [--max-items <n>] [--key-file <file>] [--city <did>] [--json]
+  call: `Usage: pol svc call <service> <call> --host <url> [--input <json|->] [--dry-run] [--fields <a,b>] [--max-items <n>] [--key-file <file>] [--city <did>] [--dir <path>] [--json]
 
 Call any host zu-svc service endpoint with optional JSON input, dry-run validation, and output shaping.`,
 };
@@ -233,6 +234,7 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
       options: {
         host: { type: "string" },
         city: { type: "string" },
+        dir: { type: "string" },
         "key-file": { type: "string" },
         input: { type: "string" },
         "dry-run": { type: "boolean" },
@@ -250,12 +252,32 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
       return 0;
     }
 
-    if (!values.host) {
+    let savedConfig: ReturnType<typeof readCliConfig>;
+    try {
+      savedConfig = readCliConfig(resolveConfigDataDir(values.dir));
+    } catch (err) {
+      if (err instanceof ConfigSecurityError) {
+        return emitError("forbidden", err.message, "Remove any symlinks in the CLI data directory and retry.", false, jsonMode, io, 1);
+      }
+      const isValidation = err instanceof ConfigValidationError;
+      return emitError(
+        "invalid",
+        err instanceof Error ? err.message : String(err),
+        isValidation ? 'Run "pol config list" or pass a valid --dir path.' : 'Run "pol svc --help" for usage.',
+        false,
+        jsonMode,
+        io,
+        2,
+      );
+    }
+
+    const rawHost = values.host ?? nonEmptyEnv(process.env.POL_HOST) ?? savedConfig.host;
+    if (!rawHost) {
       return emitError("invalid", "--host <url> is required.", `Run "pol svc ${sub} --help" for usage.`, false, jsonMode, io, 2);
     }
     let host: string;
     try {
-      host = validateHostUrl(values.host);
+      host = validateHostUrl(rawHost);
     } catch (err) {
       return emitError(
         "invalid",
@@ -268,7 +290,8 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
       );
     }
 
-    if (values.city !== undefined && containsControlChar(values.city)) {
+    const effectiveCity = values.city ?? nonEmptyEnv(process.env.POL_CITY) ?? savedConfig.city;
+    if (effectiveCity !== undefined && containsControlChar(effectiveCity)) {
       return emitError(
         "invalid",
         "--city contains invalid control characters.",
@@ -322,7 +345,7 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
       }
       const auth = identity ? await authorize(identity.did, host, secretKeySigner(fromHex(identity.secret))) : undefined;
       const listed = await listServices(host, {
-        ...(values.city !== undefined ? { to: values.city } : {}),
+        ...(effectiveCity !== undefined ? { to: effectiveCity } : {}),
         ...(auth !== undefined ? { authorization: auth } : {}),
         ...(io.fetch !== undefined ? { fetch: io.fetch } : {}),
       });
@@ -382,7 +405,7 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
       }
       const auth = identity ? await authorize(identity.did, host, secretKeySigner(fromHex(identity.secret))) : undefined;
       const listed = await listServices(host, {
-        ...(values.city !== undefined ? { to: values.city } : {}),
+        ...(effectiveCity !== undefined ? { to: effectiveCity } : {}),
         ...(auth !== undefined ? { authorization: auth } : {}),
         ...(io.fetch !== undefined ? { fetch: io.fetch } : {}),
       });
@@ -542,7 +565,7 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
         host,
         service,
         call,
-        ...(values.city !== undefined ? { city: values.city } : {}),
+        ...(effectiveCity !== undefined ? { city: effectiveCity } : {}),
         ...(identity !== undefined ? { as: identity.did } : {}),
         input: rawInputObj,
       };
@@ -556,7 +579,7 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
 
     const auth = identity ? await authorize(identity.did, host, secretKeySigner(fromHex(identity.secret))) : undefined;
     const rawResult = await callService(host, service, call, drislInput, {
-      ...(values.city !== undefined ? { to: values.city } : {}),
+      ...(effectiveCity !== undefined ? { to: effectiveCity } : {}),
       ...(auth !== undefined ? { authorization: auth } : {}),
       ...(io.fetch !== undefined ? { fetch: io.fetch } : {}),
     });
