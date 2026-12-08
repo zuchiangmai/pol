@@ -2,6 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, closeSync, constants, fchmodSync, lstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ActionOutcome, Prompt } from "@pol/contract/outcome";
+import { stringifyJson } from "./json-codec.ts";
 
 const APPROVALS_DIR = "approvals";
 const SECRET_FILE = "approval-secret.key";
@@ -92,7 +93,7 @@ function readSecret(dataDir: string): Buffer | undefined {
 }
 
 function canonicalPayload(record: Omit<PendingApproval, "mac">): string {
-  return JSON.stringify({
+  return stringifyJson({
     id: record.id,
     app: record.app,
     command: record.command,
@@ -152,7 +153,7 @@ export function createApprovalToken(
   };
   const mac = computeMac(secret, base);
   const full: PendingApproval = { ...base, mac };
-  writePrivateFile(join(dir, `${id}.json`), JSON.stringify(full));
+  writePrivateFile(join(dir, `${id}.json`), stringifyJson(full));
   return {
     token: `${id}.${mac}`,
     id,
@@ -299,6 +300,6 @@ export function consumeApprovalToken(dataDir: string, token: string, now: number
     };
   }
   const consumed: PendingApproval = { ...parsed, used: true };
-  writePrivateFile(filePath, JSON.stringify(consumed));
+  writePrivateFile(filePath, stringifyJson(consumed));
   return { ok: true, data: parsed };
 }

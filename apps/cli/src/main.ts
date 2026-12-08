@@ -1,13 +1,254 @@
 import "./suppress-sqlite-warning.ts";
+import { lstatSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import pkg from "../package.json" with { type: "json" };
-import { suggestClosest } from "./args.ts";
-import { APP_CATALOG, loadAllAppSchemas, loadAppSchema } from "./catalog.ts";
+import { APP_CATALOG, type AppCatalogMeta, type AppSchemaEntry, loadAllAppSchemas, loadAppSchema } from "./catalog.ts";
 import { formatAppList, formatMainHelp } from "./format.ts";
+import { suggestClosest } from "./suggest.ts";
+
+const FAST_VALUE_FLAGS: ReadonlySet<string> = new Set([
+  "--dir",
+  "--city",
+  "--pass",
+  "--input",
+  "--out",
+  "--idempotency-key",
+  "--fields",
+  "--max-items",
+]);
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function resolveFastDataDir(explicitDir?: string): string {
+  if (explicitDir !== undefined && explicitDir.trim() !== "") {
+    return resolve(explicitDir.trim());
+  }
+  const xdg = process.env.XDG_DATA_HOME?.trim();
+  const base = xdg && xdg !== "" ? xdg : join(homedir(), ".local", "share");
+  return resolve(join(base, "pol"));
+}
+
+async function hasDynamicMarketplaceApps(dataDir: string): Promise<boolean> {
+  const cliAppsPath = join(dataDir, "cli-apps.json");
+  const appsSt = lstatSync(cliAppsPath, { throwIfNoEntry: false });
+  if (appsSt && !appsSt.isSymbolicLink() && appsSt.isFile()) {
+    try {
+      const parsed = JSON.parse(readFileSync(cliAppsPath, "utf8")) as { apps?: unknown };
+      if (
+        Array.isArray(parsed.apps) &&
+        parsed.apps.some(
+          (entry) =>
+            entry !== null &&
+            typeof entry === "object" &&
+            !Array.isArray(entry) &&
+            typeof (entry as { publisher?: unknown }).publisher === "string" &&
+            (entry as { publisher: string }).publisher !== "pol",
+        )
+      ) {
+        return true;
+      }
+    } catch {}
+  }
+  const recordsDbPath = join(dataDir, "records-pol-records.sqlite");
+  const recSt = lstatSync(recordsDbPath, { throwIfNoEntry: false });
+  if (!recSt || recSt.isSymbolicLink() || !recSt.isFile()) return false;
+  const { DatabaseSync } = await import("node:sqlite");
+  let db: InstanceType<typeof DatabaseSync> | undefined;
+  try {
+    db = new DatabaseSync(recordsDbPath, { readOnly: true });
+    const row = db.prepare("SELECT 1 AS ok FROM records WHERE type = 'app/listing' LIMIT 1").get();
+    return row !== undefined;
+  } catch {
+    return false;
+  } finally {
+    try {
+      db?.close();
+    } catch {}
+  }
+}
+
+async function loadDynamicSchemas(dataDir: string, city?: string): Promise<readonly AppSchemaEntry[]> {
+  const { startCommandRuntime } = await import("./runtime.ts");
+  const runtime = await startCommandRuntime({
+    profile: "cli",
+    dir: dataDir,
+    ...(city !== undefined ? { city } : {}),
+    local: true,
+    confirmPolicy: "deny",
+  });
+  try {
+    return await runtime.schemas();
+  } finally {
+    await runtime.dispose({ flush: false });
+  }
+}
+
+function emitFastUsageError(message: string, jsonMode: boolean): number {
+  if (jsonMode) {
+    process.stdout.write(
+      `${JSON.stringify({
+        ok: false,
+        error: {
+          code: "invalid",
+          retryable: false,
+          messageKey: message,
+          nextStep: 'Run "pol --help" for usage.',
+        },
+      })}\n`,
+    );
+  } else {
+    process.stderr.write(`pol: ${message}. Run "pol --help" for usage.\n`);
+  }
+  return 2;
+}
+
+function isFastListInvocation(argv: readonly string[]): boolean {
+  if (
+    !argv.includes("--list") ||
+    argv.includes("--schema") ||
+    argv.includes("--profile") ||
+    argv.includes("--help") ||
+    argv.includes("-h")
+  ) {
+    return false;
+  }
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i] ?? "";
+    if (token === "--") return false;
+    if (FAST_VALUE_FLAGS.has(token)) {
+      i += 1;
+      continue;
+    }
+    if (!token.startsWith("-")) return false;
+  }
+  return true;
+}
+
+async function runFastList(argv: readonly string[]): Promise<number> {
+  const jsonMode = argv.includes("--json");
+  let dir: string | undefined;
+  let city: string | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i] ?? "";
+    if (token === "--list" || token === "--json" || token === "--local" || token === "--no-local") {
+      continue;
+    }
+    if (token === "--dir") {
+      const val = argv[i + 1];
+      if (val === undefined) return emitFastUsageError("--dir requires a value", jsonMode);
+      if (hasControlChar(val)) return emitFastUsageError("--dir contains invalid control characters", jsonMode);
+      dir = val;
+      i += 1;
+      continue;
+    }
+    if (token.startsWith("--dir=")) {
+      const val = token.slice("--dir=".length);
+      if (hasControlChar(val)) return emitFastUsageError("--dir contains invalid control characters", jsonMode);
+      dir = val;
+      continue;
+    }
+    if (token === "--city") {
+      const val = argv[i + 1];
+      if (val === undefined) return emitFastUsageError("--city requires a value", jsonMode);
+      if (hasControlChar(val)) return emitFastUsageError("--city contains invalid control characters", jsonMode);
+      city = val;
+      i += 1;
+      continue;
+    }
+    if (token.startsWith("--city=")) {
+      const val = token.slice("--city=".length);
+      if (hasControlChar(val)) return emitFastUsageError("--city contains invalid control characters", jsonMode);
+      city = val;
+      continue;
+    }
+    return emitFastUsageError(`unknown option "${token}"`, jsonMode);
+  }
+
+  const dataDir = resolveFastDataDir(dir);
+  let apps: readonly AppCatalogMeta[] = APP_CATALOG;
+  if (await hasDynamicMarketplaceApps(dataDir)) {
+    const schemas = await loadDynamicSchemas(dataDir, city);
+    apps = schemas.map((entry) => ({
+      app: entry.app,
+      group: entry.group,
+      title: entry.title,
+      summary: entry.summary,
+    }));
+  }
+  process.stdout.write(`${formatAppList(apps, jsonMode)}\n`);
+  return 0;
+}
 
 async function runFastSchema(argv: readonly string[]): Promise<number> {
-  const appName = argv.find((token) => !token.startsWith("-"));
+  let dir: string | undefined;
+  let city: string | undefined;
+  let local = true;
+  const positionals: string[] = [];
+
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i] ?? "";
+    if (token === "--") {
+      positionals.push(...argv.slice(i + 1));
+      break;
+    }
+    if (token === "--dir") {
+      const val = argv[i + 1];
+      if (val === undefined) return emitFastUsageError("--dir requires a value", true);
+      if (hasControlChar(val)) return emitFastUsageError("--dir contains invalid control characters", true);
+      dir = val;
+      i += 1;
+      continue;
+    }
+    if (token.startsWith("--dir=")) {
+      const val = token.slice("--dir=".length);
+      if (hasControlChar(val)) return emitFastUsageError("--dir contains invalid control characters", true);
+      dir = val;
+      continue;
+    }
+    if (token === "--city") {
+      const val = argv[i + 1];
+      if (val === undefined) return emitFastUsageError("--city requires a value", true);
+      if (hasControlChar(val)) return emitFastUsageError("--city contains invalid control characters", true);
+      city = val;
+      i += 1;
+      continue;
+    }
+    if (token.startsWith("--city=")) {
+      const val = token.slice("--city=".length);
+      if (hasControlChar(val)) return emitFastUsageError("--city contains invalid control characters", true);
+      city = val;
+      continue;
+    }
+    if (token === "--no-local") {
+      local = false;
+      continue;
+    }
+    if (token === "--local") {
+      local = true;
+      continue;
+    }
+    if (FAST_VALUE_FLAGS.has(token)) {
+      i += 1;
+      continue;
+    }
+    if (!token.startsWith("-")) {
+      positionals.push(token);
+    }
+  }
+
+  const appName = positionals[0];
+  const dataDir = resolveFastDataDir(dir);
+  const hasDynamic = await hasDynamicMarketplaceApps(dataDir);
+
   if (!appName) {
-    const apps = await loadAllAppSchemas();
+    const apps = hasDynamic ? await loadDynamicSchemas(dataDir, city) : await loadAllAppSchemas();
     process.stdout.write(
       `${JSON.stringify({
         apps: apps.map((entry) => ({
@@ -21,12 +262,19 @@ async function runFastSchema(argv: readonly string[]): Promise<number> {
     );
     return 0;
   }
-  const entry = await loadAppSchema(appName);
+
+  let entry = await loadAppSchema(appName);
+  if (!entry && hasDynamic) {
+    const { loadInstalledAppSchema } = await import("./runtime.ts");
+    entry = await loadInstalledAppSchema(appName, {
+      dir: dataDir,
+      ...(city !== undefined ? { city } : {}),
+      local,
+    });
+  }
   if (!entry) {
-    const suggestion = suggestClosest(
-      appName,
-      APP_CATALOG.map((item) => item.app),
-    );
+    const candidates = hasDynamic ? (await loadDynamicSchemas(dataDir, city)).map((item) => item.app) : APP_CATALOG.map((item) => item.app);
+    const suggestion = suggestClosest(appName, candidates);
     const nextStep = suggestion
       ? `Did you mean "pol ${suggestion} --schema"? Run "pol --list" to see available apps.`
       : 'Run "pol --list" to see available apps.';
@@ -191,14 +439,8 @@ async function main(): Promise<number> {
     return 0;
   }
 
-  if (first === "--list") {
-    const extra = argv.slice(1).find((token) => token !== "--json");
-    if (extra !== undefined) {
-      process.stderr.write(`pol: unknown option "${extra}". Run "pol --help" for usage.\n`);
-      return 2;
-    }
-    process.stdout.write(`${formatAppList(APP_CATALOG, argv.includes("--json"))}\n`);
-    return 0;
+  if (first === "--list" || isFastListInvocation(argv)) {
+    return runFastList(argv);
   }
 
   if (argv.includes("--schema") && !argv.includes("--profile")) {

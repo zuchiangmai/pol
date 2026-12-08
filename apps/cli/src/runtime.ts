@@ -1143,7 +1143,7 @@ export function missingAppOutcome(appName: string): ActionOutcome<never> {
   };
 }
 
-function hasMarketplaceStateOnDisk(dataDir: string): boolean {
+export function hasMarketplaceStateOnDisk(dataDir: string): boolean {
   const cliAppsPath = join(dataDir, CLI_APPS_FILE);
   if (isRegularFile(cliAppsPath)) {
     try {
