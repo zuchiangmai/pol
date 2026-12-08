@@ -725,7 +725,6 @@ export class PodService extends Service implements AppFacing, AppPod {
       const liveAnchorSync = this.anchorSync();
       if (liveAnchorSync) this.s.pulledAnchorSync = liveAnchorSync;
     }
-    if (activeCity !== "") void shownSync?.want({ to: activeCity, by: did }).catch(() => undefined);
 
     await this.settleKeychain().catch(() => undefined);
     if (this.me() === did && this.home.get("keys")?.vaultKeyring()) {
