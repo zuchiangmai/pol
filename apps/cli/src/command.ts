@@ -17,7 +17,14 @@ import {
 } from "./format.ts";
 import type { ScopedPass } from "./pass.ts";
 import { type CreatedApproval, consumeApprovalToken, createApprovalToken } from "./resume.ts";
-import { type CommandRuntime, defaultDataDir, missingAppOutcome, missingCommandOutcome, startCommandRuntime } from "./runtime.ts";
+import {
+  type CommandRuntime,
+  defaultDataDir,
+  loadInstalledAppSchema,
+  missingAppOutcome,
+  missingCommandOutcome,
+  startCommandRuntime,
+} from "./runtime.ts";
 import { type ShapingMeta, type ShapingOptions, shapeOutputData } from "./shaping.ts";
 
 export interface CliIo {
@@ -480,7 +487,7 @@ export async function runCommandCli(
       io.stdout(formatMainHelp(APP_CATALOG));
       return 0;
     }
-    const schemaEntry = await loadAppSchema(appName);
+    const schemaEntry = (await loadAppSchema(appName)) ?? (await loadInstalledAppSchema(appName, flags));
     if (!schemaEntry) {
       return emitUsageError(`unknown app "${appName}".`, unknownAppNextStep(appName, cmdName), flags.json, io, "not_found");
     }
@@ -507,13 +514,13 @@ export async function runCommandCli(
   }
 
   if (!cmdName) {
-    if (!findAppMeta(appName)) {
+    if (!findAppMeta(appName) && !(await loadInstalledAppSchema(appName, flags))) {
       return emitUsageError(`unknown app "${appName}".`, unknownAppNextStep(appName), flags.json, io, "not_found");
     }
     return emitUsageError(`missing command for "${appName}".`, `Run "pol ${appName} --help" to list available commands.`, flags.json, io);
   }
 
-  const schemaEntry = await loadAppSchema(appName);
+  const schemaEntry = (await loadAppSchema(appName)) ?? (await loadInstalledAppSchema(appName, flags));
   if (!schemaEntry) {
     return emitUsageError(`unknown app "${appName}".`, unknownAppNextStep(appName, cmdName), flags.json, io, "not_found");
   }
