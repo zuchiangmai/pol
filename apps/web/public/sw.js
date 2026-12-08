@@ -42,6 +42,37 @@ function isHtml(res) {
   return typeof type === "string" ? type.toLowerCase().includes("text/html") : true;
 }
 
+async function isPolShell(res) {
+  if (!res?.ok || !isHtml(res)) return false;
+  if (typeof res.url === "string" && res.url !== "") {
+    try {
+      if (new URL(res.url, self.location.origin).origin !== self.location.origin) return false;
+    } catch {
+      return false;
+    }
+  }
+  if (typeof res.clone === "function") {
+    const copy = res.clone();
+    if (typeof copy?.text === "function") {
+      const html = await copy.text().catch(() => "");
+      return html.includes('id="app"');
+    }
+  }
+  if (typeof res.body === "string") {
+    return res.body.includes('id="app"');
+  }
+  return false;
+}
+
+async function fetchAndCacheShell(cache) {
+  try {
+    const res = await within(REFRESH_SHELL_MS, fetch(new Request("/", { cache: "reload" })));
+    if (await isPolShell(res)) {
+      await cache.put("/", res.clone());
+    }
+  } catch {}
+}
+
 function isStaticAssetPath(pathname) {
   return (
     pathname.startsWith("/assets/") ||
@@ -51,10 +82,9 @@ function isStaticAssetPath(pathname) {
 }
 
 async function readPrecacheList() {
-  const listed = await fetch("/precache.json", { cache: "no-store" }).then(
-    (res) => (res.ok ? res.json() : []),
-    () => [],
-  );
+  const listed = await fetch("/precache.json", { cache: "no-store" })
+    .then((res) => (res.ok ? res.json() : []))
+    .catch(() => []);
   const files = Array.isArray(listed) ? listed.filter((path) => typeof path === "string") : [];
   if (files.length > 0) lastListedFiles = files;
   return files;
@@ -64,7 +94,7 @@ async function runKeepRelease(pageFresh) {
   const cache = await caches.open(KEPT);
   const files = await readPrecacheList();
   if (!pageFresh) {
-    await cache.add(new Request("/", { cache: "reload" })).catch(() => undefined);
+    await fetchAndCacheShell(cache);
   }
   const held = new Set((await cache.keys()).map((request) => request.url));
   const here = (path) => new URL(path, self.location.origin).href;
@@ -160,7 +190,7 @@ self.addEventListener("message", (event) => {
   if (event?.data?.type === "pol:refresh") {
     const work = caches
       .open(KEPT)
-      .then((cache) => cache.add(new Request("/", { cache: "reload" })).catch(() => undefined))
+      .then((cache) => fetchAndCacheShell(cache))
       .then(() => keepRelease(true));
     if (typeof event.waitUntil === "function") event.waitUntil(work);
   }
@@ -208,7 +238,7 @@ async function refreshShell(cache, request) {
   if (res.ok && !isHtml(res) && !isStaticAssetPath(url.pathname)) {
     res = await within(REFRESH_SHELL_MS, fetch(new Request(request.url, { cache: "reload" })));
   }
-  if (res.ok && isHtml(res)) {
+  if (await isPolShell(res)) {
     await cache.put("/", res.clone());
     await scheduleKeepRelease();
     return res;
@@ -229,17 +259,15 @@ async function page(event) {
     let res = await within(3000, fetch(event.request));
     if (res.ok && !isHtml(res) && !isStaticAssetPath(url.pathname)) {
       res = await within(3000, fetch(new Request(event.request.url, { cache: "reload" })));
-      if (!res.ok || !isHtml(res)) {
-        return (await cache.match("/", ANY)) ?? res;
-      }
     }
-    if (!res.ok) {
+    if (res.ok && !isHtml(res) && isStaticAssetPath(url.pathname)) {
+      return res;
+    }
+    if (!res.ok || !(await isPolShell(res))) {
       return (await cache.match("/", ANY)) ?? res;
     }
-    if (isHtml(res)) {
-      event.waitUntil(cache.put("/", res.clone()));
-      event.waitUntil(scheduleKeepRelease());
-    }
+    event.waitUntil(cache.put("/", res.clone()));
+    event.waitUntil(scheduleKeepRelease());
     return res;
   } catch {
     return (await cache.match("/", ANY)) ?? Response.error();
@@ -251,11 +279,15 @@ async function file(event) {
   const url = new URL(event.request.url);
   const kept = await cache.match(event.request, ANY);
   if (kept && HASHED.test(url.pathname)) return kept;
+  const isCaptiveAsset = (res) => {
+    const type = res?.headers?.get?.("content-type");
+    return isStaticAssetPath(url.pathname) && typeof type === "string" && type.toLowerCase().includes("text/html");
+  };
   if (!kept && HASHED.test(url.pathname)) {
     let pending = inflightFiles.get(event.request.url);
     if (!pending) {
       const saving = fetch(event.request).then(async (res) => {
-        if (res.ok) await cache.put(event.request, res.clone());
+        if (res.ok && !isCaptiveAsset(res)) await cache.put(event.request, res.clone());
         return res;
       });
       pending = saving.finally(() => {
@@ -267,10 +299,16 @@ async function file(event) {
     return pending.then((res) => (typeof res?.clone === "function" ? res.clone() : res));
   }
   const fresh = fetch(event.request).then((res) => {
-    if (res.ok) event.waitUntil(cache.put(event.request, res.clone()));
+    if (res.ok && !isCaptiveAsset(res)) event.waitUntil(cache.put(event.request, res.clone()));
     return res;
   });
   if (!kept) return fresh;
+  if (event.request.cache === "reload") {
+    return fresh.then(
+      (res) => (!res || res.status >= 500 || isCaptiveAsset(res) ? kept : res),
+      () => kept,
+    );
+  }
   event.waitUntil(fresh.catch(() => undefined));
   return kept;
 }
