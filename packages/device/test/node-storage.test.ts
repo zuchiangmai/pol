@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { encodeHeld } from "@pol/contract/identity";
 import { EMPTY_PATHS, entriesOf, latest, type Paths, type Unit } from "@pol/contract/projection";
 import { randomSecretKey, utf8 } from "@pol/zu";
@@ -314,5 +315,22 @@ test("NodeStorageService idempotencyStore persists outcomes in views.db with 060
     expect(reopened.get("notes", "write", "missing")).toBeUndefined();
   } finally {
     reopened.close();
+  }
+});
+
+test("opens an existing device SQLite database containing legacy cells tables cleanly", async () => {
+  const dir = makeTempDir();
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const dbPath = join(dir, "legacy.sqlite");
+  const raw = new DatabaseSync(dbPath);
+  raw.exec("create table cells (by_did text not null, slot text not null, cid blob not null, bytes blob not null)");
+  raw.close();
+  chmodSync(dbPath, 0o600);
+
+  const recDb = openNodeRecordDb(dbPath);
+  try {
+    expect((await recDb.open()).ids).toEqual([]);
+  } finally {
+    recDb.close();
   }
 });

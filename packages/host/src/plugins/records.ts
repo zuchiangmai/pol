@@ -6,7 +6,6 @@ import { type CredentialStore, cityKeys, type KeyStore, solaCredentials } from "
 import { type Cid, type Header, NonceStore, type Value } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { type MadeBlobs, madeBlobs, openBlob, putBlob, type Upload } from "../blobs.ts";
-import { cells } from "../cells.ts";
 import { deliver, type HostOptions, type KeyResolver, type Stat } from "../deliver.ts";
 import { LiveBus } from "../live.ts";
 import { personDir } from "../person.ts";
@@ -88,18 +87,6 @@ export default class RecordsService extends Service {
       dev: this.dev,
       check: (header, cid) => ctx.bail("records/check", header, cid),
       kept: this.emitKept,
-    });
-    mountEndpoints(ctx, [cells], {
-      storage,
-      keys: this.keys,
-      get nonces() {
-        return recordsSvc.nonces;
-      },
-      get origins() {
-        return ctx.http.origins;
-      },
-      live: this.live,
-      dev: this.dev,
     });
     log.info("data in %s", root);
   }

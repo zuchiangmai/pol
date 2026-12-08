@@ -144,7 +144,7 @@ function toTimestamp(t: number | bigint): bigint {
 
 /**
  * A party's set as a comparison reads it: its items in Negentropy's order (specs/sync.md "The Order"), by index.
- * `NegentropyStorage` is a set built once; `NegentropyIndex` one that grows and answers many comparisons.
+ * `NegentropyStorage` is a set built once; `NegentropyIndex` one that updates in place and answers many comparisons.
  */
 export interface NegentropyView {
   readonly size: number;
@@ -257,11 +257,10 @@ export class NegentropyStorage implements NegentropyView {
 }
 
 /**
- * A set that grows, kept in Negentropy's order, for a party that answers many comparisons of the same set and only
- * adds to it: a host, whose headers are never discarded (specs/sync.md "The Set"). Beside the IDs it keeps their
- * running sums, so the fingerprint of any range is the difference of two sums mod 2^256 and costs the same however
- * many items the range holds. An item added in the middle shifts the ones after it; their sums are worked out again
- * when a fingerprint first reaches them.
+ * A mutable set kept in Negentropy's order, for a party that answers many comparisons as items arrive or leave
+ * (specs/sync.md "The Set"). Beside the IDs it keeps their running sums, so the fingerprint of any range is the
+ * difference of two sums mod 2^256 and costs the same however many items the range holds. An item added or removed
+ * shifts the ones after it; their sums are worked out again when a fingerprint first reaches them.
  */
 export class NegentropyIndex implements NegentropyView {
   private timestamps: BigUint64Array;
@@ -326,6 +325,19 @@ export class NegentropyIndex implements NegentropyView {
     this.ids.set(item.id, at * ID_SIZE);
     this.count++;
     if (this.summed > at) this.summed = at;
+    return true;
+  }
+
+  /** Removes an item if present. False when it is not held. */
+  remove(item: NegentropyItem): boolean {
+    if (item.id.length !== ID_SIZE) throw new RangeError(`an ID is ${ID_SIZE} bytes, got ${item.id.length}`);
+    const t = toTimestamp(item.timestamp);
+    const at = this.lowerBound(0, this.count, { timestamp: t, prefix: item.id });
+    if (at >= this.count || this.timestamp(at) !== t || !equalBytes(this.id(at), item.id)) return false;
+    this.timestamps.copyWithin(at, at + 1, this.count);
+    this.ids.copyWithin(at * ID_SIZE, (at + 1) * ID_SIZE, this.count * ID_SIZE);
+    this.count--;
+    this.summed = Math.min(this.summed, at);
     return true;
   }
 

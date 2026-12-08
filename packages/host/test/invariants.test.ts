@@ -5,11 +5,9 @@ import {
   blobRef,
   bodyCid,
   Cid,
-  compactAntichain,
   compareRecent,
   DRISL,
   decode,
-  decodeCell,
   encode,
   fromHex,
   type Header,
@@ -20,18 +18,13 @@ import {
   recordCid,
   resolvePath,
   type Signer,
-  type StateCell,
   secretKeySigner,
   service,
-  signCell,
   signRecord,
-  tickVv,
   toHex,
   utf8,
   type Value,
   type ValueMap,
-  type VersionVector,
-  vvOrder,
 } from "@pol/zu";
 import fc from "fast-check";
 import { afterEach, describe, expect, test } from "vitest";
@@ -41,7 +34,6 @@ import {
   createHandler,
   DiffSets,
   deliver,
-  deliverCells,
   diffSet,
   type HostOptions,
   parseQuery,
@@ -588,13 +580,13 @@ describe("host request parsing: arbitrary input is refused with the endpoint's o
     );
   });
 
-  test("GET zu-recs, zu-diff and zu-cells answer every query string with a status below 500, cursors inside signed 64 bits included", async () => {
+  test("GET zu-recs and zu-diff answer every query string with a status below 500, cursors inside signed 64 bits included", async () => {
     const storage = openStorage();
     const made = await build([{ path: 2, kind: "write", val: 1, bump: 0, link: undefined }]);
     await send({ storage, keys: KEYS }, made);
     const handler = createHandler({ storage, keys: KEYS });
     const cid = (made[0] as Made).id;
-    const names = fc.constantFrom("by", "to", "type", "key", "since", "until", "n", "from", "all", "frontier", "mode", "after", "slot");
+    const names = fc.constantFrom("by", "to", "type", "key", "since", "until", "n", "from", "all", "frontier", "mode");
     const values = fc.oneof(
       printable,
       int64.map(String),
@@ -602,16 +594,12 @@ describe("host request parsing: arbitrary input is refused with the endpoint's o
       fc.constantFrom(ALICE, "ev/event", "app/*", "frontier", "all", `.${cid}`, `x.${cid}`),
     );
     await fc.assert(
-      fc.asyncProperty(
-        fc.constantFrom("zu-recs", "zu-diff", "zu-cells"),
-        fc.array(fc.tuple(names, values), { maxLength: 6 }),
-        async (path, pairs) => {
-          const method = path === "zu-diff" ? "POST" : "GET";
-          const url = `${HOST}/.well-known/${path}?${new URLSearchParams(pairs)}`;
-          const res = await handler(new Request(url, method === "POST" ? { method, body: new Uint8Array([0x61]) } : { method }));
-          expect(res.status).toBeLessThan(500);
-        },
-      ),
+      fc.asyncProperty(fc.constantFrom("zu-recs", "zu-diff"), fc.array(fc.tuple(names, values), { maxLength: 6 }), async (path, pairs) => {
+        const method = path === "zu-diff" ? "POST" : "GET";
+        const url = `${HOST}/.well-known/${path}?${new URLSearchParams(pairs)}`;
+        const res = await handler(new Request(url, method === "POST" ? { method, body: new Uint8Array([0x61]) } : { method }));
+        expect(res.status).toBeLessThan(500);
+      }),
       { numRuns: 200 },
     );
   });
@@ -619,7 +607,6 @@ describe("host request parsing: arbitrary input is refused with the endpoint's o
   const keyArb = fc.constantFrom(
     "recs",
     "blocks",
-    "cells",
     "by",
     "to",
     "type",
@@ -673,18 +660,17 @@ describe("host request parsing: arbitrary input is refused with the endpoint's o
     );
   });
 
-  test("POST zu-recs and zu-cells answer any DRISL value and any bytes with a status below 500, and keep nothing that does not check", async () => {
+  test("POST zu-recs answers any DRISL value and any bytes with a status below 500, and keeps nothing that does not check", async () => {
     const storage = openStorage();
     const handler = createHandler({ storage, keys: KEYS });
     const bodyArb = fc.oneof(
       valueArb.map((v) => encode(v)),
       fc.array(valueArb, { maxLength: 3 }).map((recs) => encode({ recs })),
-      fc.array(fc.uint8Array({ maxLength: 40 }), { maxLength: 3 }).map((cells) => encode({ cells })),
       fc.uint8Array({ maxLength: 40 }),
     );
     await fc.assert(
-      fc.asyncProperty(fc.constantFrom("zu-recs", "zu-cells"), bodyArb, async (path, bytes) => {
-        const res = await handler(new Request(`${HOST}/.well-known/${path}`, { method: "POST", body: bytes.slice() }));
+      fc.asyncProperty(bodyArb, async (bytes) => {
+        const res = await handler(new Request(`${HOST}/.well-known/zu-recs`, { method: "POST", body: bytes.slice() }));
         expect(res.status).toBeLessThan(500);
         expect(storage.catalog.lastAdded()).toBe(0);
         expect(storage.dids()).toEqual([]);
@@ -707,101 +693,6 @@ describe("host request parsing: arbitrary input is refused with the endpoint's o
         expect(res.status).toBe(404);
       }),
       { numRuns: 100 },
-    );
-  });
-});
-
-const signers = [alice, bob, secretKeySigner(fromHex("c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7"))] as const;
-const CELL_OWNER = "did:web:alice.example";
-const cellKeys = staticKeys({ [CELL_OWNER]: signers.map((s) => s.pub) });
-
-interface CellOp {
-  readonly actor: number;
-  readonly base: number;
-  readonly bump: number;
-  readonly tomb: boolean;
-}
-
-const cellOpArb: fc.Arbitrary<CellOp> = fc.record({
-  actor: fc.integer({ min: 0, max: 2 }),
-  base: fc.integer({ min: -1, max: 15 }),
-  bump: fc.integer({ min: 0, max: 1 }),
-  tomb: fc.boolean(),
-});
-
-async function makeCells(ops: readonly CellOp[]): Promise<StateCell[]> {
-  const out: StateCell[] = [];
-  for (const op of ops) {
-    const signer = signers[op.actor] as Signer;
-    const base = op.base >= 0 && out.length > 0 ? out[op.base % out.length] : undefined;
-    const vv: VersionVector = tickVv(base ? base.vv : {}, signer.pub);
-    const at = Number(base?.at ?? 2_000) + op.bump;
-    out.push(
-      await signCell({ by: CELL_OWNER, slot: "s", vv, at, kv: 1, box: op.tomb ? null : new Uint8Array([out.length & 0xff]) }, signer),
-    );
-  }
-  return out;
-}
-
-const cellId = (cell: StateCell): string => Cid.of(DRISL, encode(cell)).toString();
-const byRecency = (a: StateCell, b: StateCell): number => {
-  const at = BigInt(a.at) - BigInt(b.at);
-  return at !== 0n ? (at > 0n ? 1 : -1) : Cid.of(DRISL, encode(a)).compare(Cid.of(DRISL, encode(b)));
-};
-
-describe("host state cells", () => {
-  test("the stored cells of a slot are always compactAntichain over everything delivered, whatever the order and with repeats", async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(cellOpArb, { minLength: 1, maxLength: 12 }),
-        fc.array(fc.nat({ max: 40 }), { minLength: 1, maxLength: 24 }),
-        async (ops, picks) => {
-          const cells = await makeCells(ops);
-          const storage = openStorage();
-          const delivered: StateCell[] = [];
-          for (const pick of picks) {
-            const cell = cells[pick % cells.length] as StateCell;
-            delivered.push(cell);
-            await deliverCells({ storage, keys: cellKeys }, { cells: [encode(cell)] });
-            const stored = storage.catalog.listCells(CELL_OWNER, 0, "s").cells.map((b) => decodeCell(b) as StateCell);
-            const expected = compactAntichain(delivered, (c) => c.vv, byRecency);
-            expect(stored.map(cellId).sort()).toEqual(expected.map(cellId).sort());
-            for (const a of stored) for (const b of stored) if (a !== b) expect(vvOrder(a.vv, b.vv)).toBe("concurrent");
-          }
-        },
-      ),
-      { numRuns: 20 },
-    );
-  });
-
-  test("the cell sequence of a writer moves up by one for each cell kept and never otherwise, and a listing after s holds only what was kept after s", async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(cellOpArb, { minLength: 1, maxLength: 10 }),
-        fc.array(fc.nat({ max: 40 }), { minLength: 1, maxLength: 16 }),
-        async (ops, picks) => {
-          const cells = await makeCells(ops);
-          const storage = openStorage();
-          const keptAt = new Map<string, number>();
-          let seq = 0;
-          for (const pick of picks) {
-            const cell = cells[pick % cells.length] as StateCell;
-            const before = storage.catalog.listCells(CELL_OWNER, 0).cells.map((b) => cellId(decodeCell(b) as StateCell));
-            await deliverCells({ storage, keys: cellKeys }, { cells: [encode(cell)] });
-            const listing = storage.catalog.listCells(CELL_OWNER, 0);
-            const now = listing.cells.map((b) => cellId(decodeCell(b) as StateCell));
-            const isKept = !before.includes(cellId(cell)) && now.includes(cellId(cell));
-            expect(listing.seq).toBe(isKept ? seq + 1 : seq);
-            seq = listing.seq;
-            if (isKept) keptAt.set(cellId(cell), seq);
-            for (let after = 0; after <= seq; after++) {
-              const later = storage.catalog.listCells(CELL_OWNER, after).cells.map((b) => cellId(decodeCell(b) as StateCell));
-              expect(later.sort()).toEqual(now.filter((id) => (keptAt.get(id) ?? 0) > after).sort());
-            }
-          }
-        },
-      ),
-      { numRuns: 15 },
     );
   });
 });

@@ -139,9 +139,6 @@ export class SyncService extends Service {
     fetching: new Map<string, Promise<boolean | "none">>(),
     draining: false,
     drainWork: undefined as Promise<void> | undefined,
-    syncingCells: undefined as Promise<void> | undefined,
-    cellsAgain: false,
-    cellsUnsupported: false,
     lot: 1,
     stopped: false,
     liveAfter: 0,
@@ -197,12 +194,8 @@ export class SyncService extends Service {
         }
       }
       if (reopened) this.kick();
-      if (this.leads()) void this.syncCells();
     });
     ctx.on("store/batch", (headers) => this.changed(headers));
-    ctx.on("store/cell", () => {
-      if (this.leads() && this.home.link.state !== "down") void this.syncCells();
-    });
     let timer: ReturnType<typeof setInterval> | undefined;
     const armTick = (): void => {
       clearInterval(timer);
@@ -694,7 +687,7 @@ export class SyncService extends Service {
     const set = q && setOf(q);
     const runs = [...this.s.runs.values()].filter((run) => !set || setsOverlap(run.set, set));
     this.drain();
-    await Promise.all([...runs.map((run) => this.run(run)), this.syncCells(true)]);
+    await Promise.all(runs.map((run) => this.run(run)));
   }
 
   private async raceBarrier(work: Promise<unknown>, timeoutMs: number, signal?: AbortSignal): Promise<"done" | "timeout" | "aborted"> {
@@ -754,7 +747,7 @@ export class SyncService extends Service {
       if (!this.s.runs.has(id)) this.add(set);
     }
     const runs = [...this.s.runs.values()].filter((run) => !run.declined);
-    const work = Promise.all([...runs.map((run) => this.run(run)), this.syncCells(true)]);
+    const work = Promise.all(runs.map((run) => this.run(run)));
     const remaining = Math.max(1, deadline - Date.now());
     const outcome = await this.raceBarrier(work, remaining, options.signal);
     const offline = this.s.stopped || this.home.link.state !== "up";
@@ -768,10 +761,6 @@ export class SyncService extends Service {
     const timeoutMs = options.timeoutMs ?? 5_000;
     const deadline = Date.now() + timeoutMs;
     const pendingRecords = (): number => this.home.store.pending().filter((e) => this.carries(e.header.to, true)).length;
-    const pendingCells = (): number => {
-      const did = this.home.get("keys")?.did();
-      return did ? this.home.store.pendingCells(did).length : 0;
-    };
     if (this.s.syncElectDone) {
       const waited = await this.raceBarrier(this.s.syncElectDone, Math.max(0, deadline - Date.now()), options.signal);
       if (waited !== "done") {
@@ -795,18 +784,14 @@ export class SyncService extends Service {
     }
     for (let pass = 0; pass < 2; pass++) {
       const recCount = pendingRecords();
-      const cellCount = pendingCells();
-      if (recCount === 0 && cellCount === 0 && !this.s.draining) break;
+      if (recCount === 0 && !this.s.draining) break;
       if (this.s.stopped || this.home.link.state !== "up" || this.held() !== undefined) break;
       if (recCount > 0 && !this.s.draining) this.drain();
-      const tasks: Promise<unknown>[] = [];
-      if (this.s.drainWork) tasks.push(this.s.drainWork);
-      if (cellCount > 0) tasks.push(this.syncCells(true));
-      if (tasks.length === 0) break;
+      if (!this.s.drainWork) break;
       const remaining = Math.max(1, deadline - Date.now());
-      const outcome = await this.raceBarrier(Promise.all(tasks), remaining, options.signal);
+      const outcome = await this.raceBarrier(this.s.drainWork, remaining, options.signal);
       if (outcome !== "done") break;
-      if (pendingRecords() === 0 && pendingCells() === 0) break;
+      if (pendingRecords() === 0) break;
     }
     const pending = pendingRecords();
     const offline = this.s.stopped || this.home.link.state !== "up";
@@ -856,7 +841,6 @@ export class SyncService extends Service {
       return;
     }
     this.drain();
-    void this.syncCells();
     for (const stream of this.s.streams.values()) {
       if (stream.open && wallClockNow() - stream.heardAt >= this.config.liveQuietMs) {
         stream.quiet = true;
@@ -1319,9 +1303,6 @@ export class SyncService extends Service {
       try {
         const events = liveEvents(liveUrl(link.origin, filter), stream.ctrl.signal, opening, {
           carry: this.config.liveCarry,
-          onCell: () => {
-            void this.syncCells();
-          },
         });
         for await (const event of events) this.heard(event);
       } catch {}
@@ -1596,91 +1577,6 @@ export class SyncService extends Service {
 
   private release(word: string): void {
     for (const answer of this.s.waiting.values()) answer(word);
-  }
-
-  /** Pushes pending local `StateCell`s and pulls owner delta cells from `/.well-known/zu-cells`. */
-  syncCells(force = false): Promise<void> {
-    if (this.s.stopped || this.s.cellsUnsupported || !this.leads() || !this.home.store.cellsActive()) {
-      return Promise.resolve();
-    }
-    if (!force && this.home.link.state === "down") {
-      return Promise.resolve();
-    }
-    if (this.s.syncingCells) {
-      this.s.cellsAgain = true;
-      return this.s.syncingCells;
-    }
-    const work = this.runSyncCells(force).finally(() => {
-      this.s.syncingCells = undefined;
-      if (this.s.cellsAgain && !this.s.stopped) {
-        this.s.cellsAgain = false;
-        void this.syncCells();
-      }
-    });
-    this.s.syncingCells = work;
-    return work;
-  }
-
-  private async runSyncCells(force: boolean): Promise<void> {
-    const keys = this.home.get("keys");
-    const did = keys?.did();
-    if (!keys || did === undefined || !this.carries(undefined, false)) return;
-
-    const send = async (path: string, init: RequestInit): Promise<Response> => {
-      if (force) {
-        const res = await this.home.link.fetch(new URL(path, this.home.link.origin), init);
-        if (!res.ok) throw new LinkError(wordOfStatus(res.status), res.status, `${init.method ?? "GET"} ${path}: ${res.status}`);
-        return res;
-      }
-      return this.home.link.request(path, init, { retry: false });
-    };
-
-    const pending = this.home.store.pendingCells(did);
-    if (pending.length > 0) {
-      try {
-        const res = await send("/.well-known/zu-cells", {
-          method: "POST",
-          headers: { "content-type": "application/cbor" },
-          body: encode({ cells: pending.map((p) => p.raw) }).slice(),
-        });
-        const answer = decode(new Uint8Array(await res.arrayBuffer()));
-        const stat = isMap(answer) && isMap(answer.stat) ? answer.stat : {};
-        for (const item of pending) {
-          const word = stat[item.id];
-          if (word === "ok" || word === "dominated") {
-            this.home.store.markCellSettled(item.id);
-          }
-        }
-      } catch (err) {
-        if (err instanceof LinkError && (err.status === 404 || err.status === 405)) {
-          this.s.cellsUnsupported = true;
-          return;
-        }
-        return;
-      }
-    }
-
-    const after = this.home.store.cellSeq(did);
-    const path = `/.well-known/zu-cells?by=${encodeURIComponent(did)}&after=${after}`;
-    const auth = await keys.authorize(new URL(path, this.home.link.origin).toString());
-    if (!auth) return;
-    try {
-      const res = await send(path, { method: "GET", headers: { authorization: auth } });
-      const answer = decode(new Uint8Array(await res.arrayBuffer()));
-      if (!isMap(answer)) return;
-      const list = Array.isArray(answer.cells) ? answer.cells : [];
-      for (const raw of list) {
-        if (raw instanceof Uint8Array) await this.home.store.takeCell(raw);
-      }
-      const nextSeq = typeof answer.seq === "bigint" ? Number(answer.seq) : typeof answer.seq === "number" ? answer.seq : after;
-      if (Number.isSafeInteger(nextSeq) && nextSeq > after) {
-        this.home.store.setCellSeq(did, nextSeq);
-      }
-    } catch (err) {
-      if (err instanceof LinkError && (err.status === 404 || err.status === 405)) {
-        this.s.cellsUnsupported = true;
-      }
-    }
   }
 }
 

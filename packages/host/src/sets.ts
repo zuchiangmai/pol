@@ -26,6 +26,7 @@ export class DiffSets {
   private readonly catchUpRows: number;
   private readonly kept = new Map<string, Kept>();
   private applied: number;
+  private appliedFrontier: number;
   private items = 0;
 
   /**
@@ -38,6 +39,7 @@ export class DiffSets {
     this.maxItems = maxItems;
     this.catchUpRows = catchUpRows;
     this.applied = storage.catalog.lastAdded();
+    this.appliedFrontier = storage.catalog.lastFrontierSeq();
   }
 
   /** How many sets, and how many items of them, are kept now. */
@@ -90,33 +92,81 @@ export class DiffSets {
     return f.frontier ? this.storage.catalog.frontierItems(query) : this.storage.catalog.items(query);
   }
 
+  private dropFrontierSets(): void {
+    for (const [key, set] of this.kept) {
+      if (!set.frontier) continue;
+      this.kept.delete(key);
+      this.items -= set.index.size;
+    }
+  }
+
   private catchUp(): void {
     const catalog = this.storage.catalog;
     const last = catalog.lastAdded();
-    if (last <= this.applied) return;
+    const lastFrontier = catalog.lastFrontierSeq();
+    if (last <= this.applied && lastFrontier <= this.appliedFrontier) return;
     if (last - this.applied > this.catchUpRows || this.kept.size === 0) {
       this.kept.clear();
       this.items = 0;
       this.applied = last;
+      this.appliedFrontier = lastFrontier;
       return;
     }
-    while (this.applied < last) {
-      const rows = catalog.addedAfter(this.applied, 1_000);
-      if (rows.length === 0) break;
-      for (const row of rows) {
-        if (row.at < 0n) continue;
-        for (const [setKey, set] of [...this.kept]) {
-          if (!holds(set, row)) continue;
-          if (set.frontier) {
-            this.kept.delete(setKey);
-            this.items -= set.index.size;
-          } else if (set.index.insert({ timestamp: row.at, id: row.id })) {
-            this.items++;
+
+    let hasHistorySet = false;
+    let hasFrontierSet = false;
+    for (const set of this.kept.values()) {
+      if (set.frontier) hasFrontierSet = true;
+      else hasHistorySet = true;
+    }
+
+    if (this.applied < last) {
+      if (!hasHistorySet) {
+        this.applied = last;
+      } else {
+        while (this.applied < last) {
+          const rows = catalog.addedAfter(this.applied, 1_000);
+          if (rows.length === 0) break;
+          for (const row of rows) {
+            if (row.at < 0n) continue;
+            for (const set of this.kept.values()) {
+              if (set.frontier || !holds(set, row)) continue;
+              if (set.index.insert({ timestamp: row.at, id: row.id })) {
+                this.items++;
+              }
+            }
           }
+          this.applied = (rows.at(-1) as { row: number }).row;
         }
       }
-      this.applied = (rows.at(-1) as { row: number }).row;
     }
+
+    if (this.appliedFrontier < lastFrontier) {
+      if (!hasFrontierSet) {
+        this.appliedFrontier = lastFrontier;
+      } else if (
+        this.appliedFrontier < catalog.minFrontierSeq() ||
+        lastFrontier - this.appliedFrontier > Math.max(this.catchUpRows * 4, 64)
+      ) {
+        this.dropFrontierSets();
+        this.appliedFrontier = lastFrontier;
+      } else {
+        for (const change of catalog.frontierChangesAfter(this.appliedFrontier)) {
+          for (const set of this.kept.values()) {
+            if (!set.frontier || !holds(set, change)) continue;
+            if (change.kind === "remove") {
+              if (set.index.remove({ timestamp: change.at, id: change.id })) {
+                this.items--;
+              }
+            } else if (set.index.insert({ timestamp: change.at, id: change.id })) {
+              this.items++;
+            }
+          }
+          this.appliedFrontier = change.seq;
+        }
+      }
+    }
+
     this.evict(undefined);
   }
 
