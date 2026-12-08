@@ -20,6 +20,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import type { CliIo } from "./command.ts";
 import { formatHumanData } from "./format.ts";
+import { stringifyJson } from "./json-codec.ts";
 import type { CommandRuntime } from "./runtime.ts";
 import { containsControlChar } from "./shaping.ts";
 
@@ -287,7 +288,7 @@ function sendSocketRequest<T>(sockPath: string, payload: DaemonRequest, timeoutM
     };
 
     socket.once("connect", () => {
-      socket.write(`${JSON.stringify(payload)}\n`);
+      socket.write(`${stringifyJson(payload)}\n`);
     });
 
     socket.on("data", (chunk: Buffer) => {
@@ -410,7 +411,7 @@ function resolveDaemonEntrypoint(): string {
 function emitDaemonError(code: string, messageKey: string, nextStep: string, jsonMode: boolean, io: DaemonCliIo, exitCode: number): number {
   if (jsonMode) {
     io.stdout(
-      JSON.stringify({
+      stringifyJson({
         ok: false,
         error: {
           code,
@@ -429,7 +430,7 @@ function emitDaemonError(code: string, messageKey: string, nextStep: string, jso
 
 function emitDaemonData(data: Record<string, unknown>, jsonMode: boolean, io: DaemonCliIo): number {
   if (jsonMode) {
-    io.stdout(JSON.stringify({ ok: true, data }));
+    io.stdout(stringifyJson({ ok: true, data }));
   } else {
     io.stdout(formatHumanData(data));
   }
@@ -658,7 +659,7 @@ async function runDaemonServer(options: {
 
     const writeReply = (payload: unknown, endAfter = false): void => {
       if (socket.destroyed) return;
-      const line = `${JSON.stringify(payload)}\n`;
+      const line = `${stringifyJson(payload)}\n`;
       if (endAfter) {
         socket.end(line);
       } else {
@@ -814,7 +815,7 @@ async function runDaemonServer(options: {
             idleMs: options.idleMs,
             startedAt,
           };
-          writePrivateFile(metaPath, JSON.stringify(meta));
+          writePrivateFile(metaPath, stringifyJson(meta));
           resolveListen();
         } catch (err) {
           rejectListen(err);

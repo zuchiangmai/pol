@@ -3,7 +3,6 @@ import { parseArgs } from "node:util";
 import {
   argsOf,
   authorize,
-  Cid,
   callService,
   type Description,
   descriptionProblem,
@@ -15,13 +14,13 @@ import {
   retOf,
   SvcError,
   secretKeySigner,
-  toJson,
   toJsonSchema,
-  type Value,
   type ValueMap,
 } from "@pol/zu";
 import { ConfigSecurityError, ConfigValidationError, nonEmptyEnv, readCliConfig, resolveConfigDataDir } from "./config-store.ts";
 import { formatHumanData, formatTable } from "./format.ts";
+import { normalizeForJson, stringifyJson } from "./json-codec.ts";
+import { type KeyringIdentity, loadDefaultKeyringIdentity } from "./keyring-auth.ts";
 import { containsControlChar, parseFieldsFlag, parseMaxItemsFlag, type ShapingMeta, shapeOutputData } from "./shaping.ts";
 
 export interface SvcCliIo {
@@ -29,17 +28,14 @@ export interface SvcCliIo {
   readonly stderr: (line: string) => void;
   readonly readStdin?: () => string;
   readonly fetch?: typeof fetch;
-}
-
-interface KeyIdentity {
-  readonly did: string;
-  readonly secret: string;
+  readonly isTTY?: boolean;
 }
 
 const DEFAULT_IO: SvcCliIo = {
   stdout: (line) => process.stdout.write(`${line}\n`),
   stderr: (line) => process.stderr.write(`${line}\n`),
   readStdin: () => readFileSync(0, "utf8"),
+  isTTY: Boolean(process.stdout.isTTY),
 };
 
 const SVC_USAGE = `Usage:
@@ -72,7 +68,7 @@ function emitError(
 ): number {
   if (jsonMode) {
     io.stdout(
-      JSON.stringify({
+      stringifyJson({
         ok: false,
         error: {
           code,
@@ -89,13 +85,43 @@ function emitError(
   return exitCode;
 }
 
-function loadIdentity(path: string): KeyIdentity {
+function loadIdentity(path: string): KeyringIdentity {
   const parsed = JSON.parse(readFileSync(path, "utf8")) as { did?: unknown; secret?: unknown };
   if (typeof parsed.did !== "string" || parsed.did.trim() === "" || typeof parsed.secret !== "string" || parsed.secret.trim() === "") {
     throw new Error(`${path}: key file must contain non-empty string fields "did" and "secret"`);
   }
-  fromHex(parsed.secret);
-  return { did: parsed.did, secret: parsed.secret };
+  return { did: parsed.did, secret: fromHex(parsed.secret) };
+}
+
+function isUnrecognizedKeyringAuthError(err: unknown): boolean {
+  return (err instanceof SvcError && err.status === 401) || (err instanceof Error && err.name === "Unauthorized");
+}
+
+async function runWithOptionalKeyringAuth<T>(
+  identity: KeyringIdentity | undefined,
+  fromKeyring: boolean,
+  host: string,
+  fn: (authorization: string | undefined) => Promise<T>,
+): Promise<T> {
+  if (!identity) {
+    return fn(undefined);
+  }
+  const auth = await authorize(identity.did, host, secretKeySigner(identity.secret));
+  try {
+    return await fn(auth);
+  } catch (err) {
+    if (!fromKeyring || !isUnrecognizedKeyringAuthError(err)) {
+      throw err;
+    }
+    try {
+      return await fn(undefined);
+    } catch (anonErr) {
+      if (isUnrecognizedKeyringAuthError(anonErr)) {
+        throw err;
+      }
+      throw anonErr;
+    }
+  }
 }
 
 function validateHostUrl(host: string): string {
@@ -112,25 +138,6 @@ function validateHostUrl(host: string): string {
     throw new Error(`--host must use http or https, got "${parsed.protocol}"`);
   }
   return host;
-}
-
-function safeToJson(value: Value): unknown {
-  try {
-    return toJson(value);
-  } catch {
-    if (typeof value === "bigint") return value.toString();
-    if (value instanceof Uint8Array) return { $bytes: Buffer.from(value).toString("base64") };
-    if (Cid.isCid(value)) return { $link: Cid.fromBytes(value.bytes).toString() };
-    if (Array.isArray(value)) return value.map(safeToJson);
-    if (value !== null && typeof value === "object") {
-      const out: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(value)) {
-        out[k] = safeToJson(v);
-      }
-      return out;
-    }
-    return value;
-  }
 }
 
 function mapSvcError(err: SvcError): { readonly code: string; readonly retryable: boolean } {
@@ -314,7 +321,8 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
       );
     }
 
-    let identity: KeyIdentity | undefined;
+    let identity: KeyringIdentity | undefined;
+    let fromKeyring = false;
     if (values["key-file"] !== undefined) {
       try {
         identity = loadIdentity(values["key-file"]);
@@ -329,7 +337,12 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
           1,
         );
       }
+    } else {
+      identity = await loadDefaultKeyringIdentity(values.dir);
+      fromKeyring = identity !== undefined;
     }
+
+    const truncateHuman = io === DEFAULT_IO ? Boolean(process.stdout.isTTY) : Boolean(io.isTTY);
 
     if (sub === "list") {
       if (positionals.length > 0) {
@@ -343,12 +356,13 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
           2,
         );
       }
-      const auth = identity ? await authorize(identity.did, host, secretKeySigner(fromHex(identity.secret))) : undefined;
-      const listed = await listServices(host, {
-        ...(effectiveCity !== undefined ? { to: effectiveCity } : {}),
-        ...(auth !== undefined ? { authorization: auth } : {}),
-        ...(io.fetch !== undefined ? { fetch: io.fetch } : {}),
-      });
+      const listed = await runWithOptionalKeyringAuth(identity, fromKeyring, host, (auth) =>
+        listServices(host, {
+          ...(effectiveCity !== undefined ? { to: effectiveCity } : {}),
+          ...(auth !== undefined ? { authorization: auth } : {}),
+          ...(io.fetch !== undefined ? { fetch: io.fetch } : {}),
+        }),
+      );
       const services = Object.entries(listed.svcs)
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([name, cid]) => {
@@ -365,7 +379,7 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
           };
         });
       if (jsonMode) {
-        io.stdout(JSON.stringify({ ok: true, data: { host, services } }));
+        io.stdout(stringifyJson({ ok: true, data: { host, services } }));
         return 0;
       }
       if (services.length === 0) {
@@ -379,6 +393,7 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
             calls: entry.calls.join(", "),
             doc: entry.doc ?? "-",
           })),
+          { truncate: truncateHuman },
         ),
       );
       return 0;
@@ -403,12 +418,13 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
           2,
         );
       }
-      const auth = identity ? await authorize(identity.did, host, secretKeySigner(fromHex(identity.secret))) : undefined;
-      const listed = await listServices(host, {
-        ...(effectiveCity !== undefined ? { to: effectiveCity } : {}),
-        ...(auth !== undefined ? { authorization: auth } : {}),
-        ...(io.fetch !== undefined ? { fetch: io.fetch } : {}),
-      });
+      const listed = await runWithOptionalKeyringAuth(identity, fromKeyring, host, (auth) =>
+        listServices(host, {
+          ...(effectiveCity !== undefined ? { to: effectiveCity } : {}),
+          ...(auth !== undefined ? { authorization: auth } : {}),
+          ...(io.fetch !== undefined ? { fetch: io.fetch } : {}),
+        }),
+      );
       const cid = listed.svcs[service];
       if (!cid) {
         return emitError(
@@ -466,7 +482,7 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
       }
       if (jsonMode) {
         io.stdout(
-          JSON.stringify({
+          stringifyJson({
             ok: true,
             data: {
               service,
@@ -570,21 +586,22 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
         input: rawInputObj,
       };
       if (jsonMode) {
-        io.stdout(JSON.stringify({ ok: true, dryRun: true, data: dryData }));
+        io.stdout(stringifyJson({ ok: true, dryRun: true, data: dryData }));
       } else {
-        io.stdout(formatHumanData({ "dry-run": `${service}.${call}`, ...dryData }));
+        io.stdout(formatHumanData({ "dry-run": `${service}.${call}`, ...dryData }, { truncate: truncateHuman }));
       }
       return 0;
     }
 
-    const auth = identity ? await authorize(identity.did, host, secretKeySigner(fromHex(identity.secret))) : undefined;
-    const rawResult = await callService(host, service, call, drislInput, {
-      ...(effectiveCity !== undefined ? { to: effectiveCity } : {}),
-      ...(auth !== undefined ? { authorization: auth } : {}),
-      ...(io.fetch !== undefined ? { fetch: io.fetch } : {}),
-    });
+    const rawResult = await runWithOptionalKeyringAuth(identity, fromKeyring, host, (auth) =>
+      callService(host, service, call, drislInput, {
+        ...(effectiveCity !== undefined ? { to: effectiveCity } : {}),
+        ...(auth !== undefined ? { authorization: auth } : {}),
+        ...(io.fetch !== undefined ? { fetch: io.fetch } : {}),
+      }),
+    );
 
-    const jsonResult = safeToJson(rawResult);
+    const jsonResult = normalizeForJson(rawResult);
     const shaped =
       fields !== undefined || maxItems !== undefined
         ? shapeOutputData(jsonResult, {
@@ -595,7 +612,7 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
 
     if (jsonMode) {
       io.stdout(
-        JSON.stringify({
+        stringifyJson({
           ok: true,
           data: shaped.data,
           ...(shaped.meta !== undefined ? { meta: shaped.meta } : {}),
@@ -603,7 +620,7 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
       );
       return 0;
     }
-    const rendered = formatHumanData(shaped.data);
+    const rendered = formatHumanData(shaped.data, { truncate: truncateHuman });
     const note = formatTruncationNote(shaped.meta);
     io.stdout(note ? `${rendered}\n${note}` : rendered);
     return 0;

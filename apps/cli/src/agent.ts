@@ -3,6 +3,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { authorize, callService, fromHex, SvcError, secretKeySigner, type ValueMap } from "@pol/zu";
 import { ConfigSecurityError, ConfigValidationError, nonEmptyEnv, readCliConfig, resolveConfigDataDir } from "./config-store.ts";
+import { stringifyJson } from "./json-codec.ts";
+import { type KeyringIdentity, loadDefaultKeyringIdentity } from "./keyring-auth.ts";
 import { containsControlChar } from "./shaping.ts";
 
 interface AgentCliIo {
@@ -11,40 +13,35 @@ interface AgentCliIo {
   readonly fetch?: typeof fetch;
 }
 
-interface KeyIdentity {
-  readonly did: string;
-  readonly secret: string;
-}
-
 const AGENT_USAGE = `usage:
-  pol agent start --host <url> --ask <prompt> [--key-file <file>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--sandbox] [--think] [--max-steps <n>] [--watch] [--json]
-  pol agent get --host <url> --job <id> [--after <seq>] [--key-file <file>] [--city <did>] [--json]
-  pol agent watch --host <url> --job <id> [--after <seq>] [--interval <ms>] [--key-file <file>] [--city <did>] [--json]
-  pol agent approve --host <url> --job <id> --call <callId> (--allow | --deny) [--input <json>] [--key-file <file>] [--city <did>] [--json]
-  pol agent say --host <url> --job <id> --text <msg> [--key-file <file>] [--city <did>] [--json]
-  pol agent stop --host <url> --job <id> [--key-file <file>] [--city <did>] [--json]
-  pol agent list --host <url> [--limit <n>] [--key-file <file>] [--city <did>] [--json]`;
+  pol agent start --host <url> --ask <prompt> [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--sandbox] [--think] [--max-steps <n>] [--watch] [--json]
+  pol agent get --host <url> --job <id> [--after <seq>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol agent watch --host <url> --job <id> [--after <seq>] [--interval <ms>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol agent approve --host <url> --job <id> --call <callId> (--allow | --deny) [--input <json>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol agent say --host <url> --job <id> --text <msg> [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol agent stop --host <url> --job <id> [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol agent list --host <url> [--limit <n>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]`;
 
 const AGENT_SUB_USAGE: Readonly<Record<string, string>> = {
-  start: `Usage: pol agent start --host <url> --ask <prompt> [--key-file <file>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--sandbox] [--think] [--max-steps <n>] [--watch] [--interval <ms>] [--json]
+  start: `Usage: pol agent start --host <url> --ask <prompt> [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--sandbox] [--think] [--max-steps <n>] [--watch] [--interval <ms>] [--json]
 
 Start a new host agent job.`,
-  get: `Usage: pol agent get --host <url> --job <id> [--after <seq>] [--key-file <file>] [--city <did>] [--json]
+  get: `Usage: pol agent get --host <url> --job <id> [--after <seq>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
 Fetch current status and events for an agent job.`,
-  watch: `Usage: pol agent watch --host <url> --job <id> [--after <seq>] [--interval <ms>] [--key-file <file>] [--city <did>] [--json]
+  watch: `Usage: pol agent watch --host <url> --job <id> [--after <seq>] [--interval <ms>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
 Stream events for an agent job until it reaches a terminal state.`,
-  approve: `Usage: pol agent approve --host <url> --job <id> --call <callId> (--allow | --deny) [--input <json>] [--key-file <file>] [--city <did>] [--json]
+  approve: `Usage: pol agent approve --host <url> --job <id> --call <callId> (--allow | --deny) [--input <json>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
 Approve or deny a pending tool call for an agent job.`,
-  say: `Usage: pol agent say --host <url> --job <id> --text <msg> [--key-file <file>] [--city <did>] [--json]
+  say: `Usage: pol agent say --host <url> --job <id> --text <msg> [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
 Send a follow-up message to an agent job.`,
-  stop: `Usage: pol agent stop --host <url> --job <id> [--key-file <file>] [--city <did>] [--json]
+  stop: `Usage: pol agent stop --host <url> --job <id> [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
 Stop a running agent job.`,
-  list: `Usage: pol agent list --host <url> [--limit <n>] [--key-file <file>] [--city <did>] [--json]
+  list: `Usage: pol agent list --host <url> [--limit <n>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
 List recent agent jobs on the host.`,
 };
@@ -62,7 +59,7 @@ function emitAgentError(
 ): number {
   if (jsonMode) {
     io.stdout(
-      JSON.stringify({
+      stringifyJson({
         ok: false,
         error: {
           code,
@@ -87,26 +84,50 @@ function mapSvcError(err: SvcError): { readonly code: string; readonly retryable
   return { code: err.err || "unavailable", retryable: false };
 }
 
-function loadIdentity(path: string): KeyIdentity {
+function loadIdentity(path: string): KeyringIdentity {
   const parsed = JSON.parse(readFileSync(path, "utf8")) as { did?: unknown; secret?: unknown };
   if (typeof parsed.did !== "string" || typeof parsed.secret !== "string") {
     throw new Error(`${path}: key file must contain string fields "did" and "secret"`);
   }
-  return { did: parsed.did, secret: parsed.secret };
+  return { did: parsed.did, secret: fromHex(parsed.secret) };
+}
+
+function isUnrecognizedKeyringAuthError(err: unknown): boolean {
+  return (err instanceof SvcError && err.status === 401) || (err instanceof Error && err.name === "Unauthorized");
 }
 
 async function invokeAgent(
   host: string,
   call: string,
   input: ValueMap,
-  opts: { readonly city?: string; readonly identity?: KeyIdentity; readonly fetch?: typeof fetch },
+  opts: { readonly city?: string; readonly identity?: KeyringIdentity; readonly fromKeyring?: boolean; readonly fetch?: typeof fetch },
 ): Promise<ValueMap> {
-  const auth = opts.identity ? await authorize(opts.identity.did, host, secretKeySigner(fromHex(opts.identity.secret))) : undefined;
-  return callService(host, "agent", call, input, {
-    ...(opts.city !== undefined ? { to: opts.city } : {}),
-    ...(auth !== undefined ? { authorization: auth } : {}),
-    ...(opts.fetch !== undefined ? { fetch: opts.fetch } : {}),
-  });
+  const send = (auth: string | undefined): Promise<ValueMap> =>
+    callService(host, "agent", call, input, {
+      ...(opts.city !== undefined ? { to: opts.city } : {}),
+      ...(auth !== undefined ? { authorization: auth } : {}),
+      ...(opts.fetch !== undefined ? { fetch: opts.fetch } : {}),
+    });
+
+  if (!opts.identity) {
+    return send(undefined);
+  }
+  const auth = await authorize(opts.identity.did, host, secretKeySigner(opts.identity.secret));
+  try {
+    return await send(auth);
+  } catch (err) {
+    if (!opts.fromKeyring || !isUnrecognizedKeyringAuthError(err)) {
+      throw err;
+    }
+    try {
+      return await send(undefined);
+    } catch (anonErr) {
+      if (isUnrecognizedKeyringAuthError(anonErr)) {
+        throw err;
+      }
+      throw anonErr;
+    }
+  }
 }
 
 function formatEvent(ev: ValueMap): string {
@@ -118,7 +139,7 @@ function formatEvent(ev: ValueMap): string {
 
 function printGetResult(res: ValueMap, jsonMode: boolean, io: AgentCliIo): void {
   if (jsonMode) {
-    io.stdout(JSON.stringify(res));
+    io.stdout(stringifyJson(res));
     return;
   }
   const events = Array.isArray(res.events) ? (res.events as ValueMap[]) : [];
@@ -141,7 +162,7 @@ async function watchJob(
   startAfter: number,
   intervalMs: number,
   jsonMode: boolean,
-  opts: { readonly city?: string; readonly identity?: KeyIdentity; readonly fetch?: typeof fetch },
+  opts: { readonly city?: string; readonly identity?: KeyringIdentity; readonly fromKeyring?: boolean; readonly fetch?: typeof fetch },
   io: AgentCliIo,
 ): Promise<number> {
   let cursor = startAfter;
@@ -151,12 +172,12 @@ async function watchJob(
     for (const ev of events) {
       const seq = Number(ev.seq ?? 0);
       if (seq > cursor) cursor = seq;
-      io.stdout(jsonMode ? JSON.stringify(ev) : formatEvent(ev));
+      io.stdout(jsonMode ? stringifyJson(ev) : formatEvent(ev));
     }
     const state = String(res.state ?? "");
     if (TERMINAL_STATES.has(state)) {
       if (jsonMode) {
-        io.stdout(JSON.stringify({ ...res, events: [] }));
+        io.stdout(stringifyJson({ ...res, events: [] }));
       } else {
         io.stdout(`job=${job} state=${state} steps=${Number(res.steps ?? 0)} tokens=${Number(res.tokens ?? 0)}`);
         if (res.pending && typeof res.pending === "object" && !Array.isArray(res.pending)) {
@@ -327,10 +348,11 @@ export async function runAgentCli(
       );
     }
 
-    const identity = values["key-file"] ? loadIdentity(values["key-file"]) : undefined;
+    const identity = values["key-file"] ? loadIdentity(values["key-file"]) : await loadDefaultKeyringIdentity(values.dir);
+    const fromKeyring = !values["key-file"] && identity !== undefined;
     const callOpts = {
       ...(effectiveCity !== undefined ? { city: effectiveCity } : {}),
-      ...(identity !== undefined ? { identity } : {}),
+      ...(identity !== undefined ? { identity, ...(fromKeyring ? { fromKeyring: true } : {}) } : {}),
       ...(io.fetch !== undefined ? { fetch: io.fetch } : {}),
     };
 
@@ -367,7 +389,7 @@ export async function runAgentCli(
         const interval = values.interval !== undefined ? Math.max(50, Number.parseInt(values.interval, 10) || 400) : 400;
         return watchJob(host, String(res.job), 0, interval, jsonMode, callOpts, io);
       }
-      io.stdout(jsonMode ? JSON.stringify(res) : `job=${String(res.job)} state=${String(res.state)}`);
+      io.stdout(jsonMode ? stringifyJson(res) : `job=${String(res.job)} state=${String(res.state)}`);
       return 0;
     }
 
@@ -418,7 +440,7 @@ export async function runAgentCli(
         },
         callOpts,
       );
-      io.stdout(jsonMode ? JSON.stringify(res) : `job=${String(res.job)} state=${String(res.state)}`);
+      io.stdout(jsonMode ? stringifyJson(res) : `job=${String(res.job)} state=${String(res.state)}`);
       return 0;
     }
 
@@ -435,7 +457,7 @@ export async function runAgentCli(
         );
       }
       const res = await invokeAgent(host, "say", { job: values.job, text: values.text }, callOpts);
-      io.stdout(jsonMode ? JSON.stringify(res) : `job=${String(res.job)} state=${String(res.state)}`);
+      io.stdout(jsonMode ? stringifyJson(res) : `job=${String(res.job)} state=${String(res.state)}`);
       return 0;
     }
 
@@ -444,14 +466,14 @@ export async function runAgentCli(
         return emitAgentError("invalid", "--job <id> is required.", 'Run "pol agent stop --help" for usage.', false, jsonMode, io, 2);
       }
       const res = await invokeAgent(host, "stop", { job: values.job }, callOpts);
-      io.stdout(jsonMode ? JSON.stringify(res) : `job=${String(res.job)} state=${String(res.state)}`);
+      io.stdout(jsonMode ? stringifyJson(res) : `job=${String(res.job)} state=${String(res.state)}`);
       return 0;
     }
 
     const limit = values.limit !== undefined ? Number.parseInt(values.limit, 10) || 20 : 20;
     const res = await invokeAgent(host, "list", { limit }, callOpts);
     if (jsonMode) {
-      io.stdout(JSON.stringify(res));
+      io.stdout(stringifyJson(res));
       return 0;
     }
     const jobs = Array.isArray(res.jobs) ? (res.jobs as ValueMap[]) : [];

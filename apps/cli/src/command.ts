@@ -1,10 +1,10 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import type { ActionErrorCode, ActionOutcome, CommandSpec, Prompt } from "@pol/contract/outcome";
+import { closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import type { ActionErrorCode, ActionOutcome, CommandEnv, CommandSpec, Prompt } from "@pol/contract/outcome";
 import { commandDescriptorOf, commandToolsJsonSchema } from "@pol/contract/outcome";
 import { bodyCid, Cid, type Value, type ValueMap, valueProblem } from "@pol/zu";
-import { assertNoControlChars, CliUsageError, extractGlobalFlags, parseCommandFlags, suggestClosest } from "./args.ts";
-import { APP_CATALOG, findAppMeta, loadAllAppSchemas, loadAppSchema } from "./catalog.ts";
+import { assertNoControlChars, CliUsageError, coerceJsonInput, extractGlobalFlags, parseCommandFlags, suggestClosest } from "./args.ts";
+import { APP_CATALOG, type AppCatalogMeta, type AppSchemaEntry, findAppMeta, loadAllAppSchemas, loadAppSchema } from "./catalog.ts";
 import { type CliConfig, ConfigSecurityError, nonEmptyEnv, parseEnvBoolean, readCliConfig } from "./config-store.ts";
 import {
   formatAppHelp,
@@ -15,11 +15,13 @@ import {
   formatHumanError,
   formatMainHelp,
 } from "./format.ts";
+import { normalizeForJson, stringifyJson } from "./json-codec.ts";
 import type { ScopedPass } from "./pass.ts";
 import { type CreatedApproval, consumeApprovalToken, createApprovalToken } from "./resume.ts";
 import {
   type CommandRuntime,
   defaultDataDir,
+  hasMarketplaceStateOnDisk,
   loadInstalledAppSchema,
   missingAppOutcome,
   missingCommandOutcome,
@@ -32,6 +34,7 @@ export interface CliIo {
   readonly stderr: (line: string) => void;
   readonly readStdin?: () => string;
   readonly isTTY?: boolean;
+  readonly stdoutIsTTY?: boolean;
 }
 
 const DEFAULT_IO: CliIo = {
@@ -39,7 +42,12 @@ const DEFAULT_IO: CliIo = {
   stderr: (line) => process.stderr.write(`${line}\n`),
   readStdin: () => readFileSync(0, "utf8"),
   isTTY: Boolean(process.stdin.isTTY && process.stderr.isTTY),
+  stdoutIsTTY: Boolean(process.stdout.isTTY),
 };
+
+function shouldTruncateHumanOutput(io: CliIo): boolean {
+  return io.stdoutIsTTY ?? Boolean(io.isTTY);
+}
 
 const RESUME_USAGE = `Usage: pol resume <token> [--dir <path>] [--city <did-or-url>] [--local] [--pass <token-or-file>] [--json]
 
@@ -147,7 +155,7 @@ function applyLocalDefaults(appName: string, cmdName: string, args: Record<strin
 function emitUsageError(message: string, nextStep: string, jsonMode: boolean, io: CliIo, code: ActionErrorCode = "invalid"): number {
   if (jsonMode) {
     io.stdout(
-      JSON.stringify({
+      stringifyJson({
         ok: false,
         error: {
           code,
@@ -162,6 +170,155 @@ function emitUsageError(message: string, nextStep: string, jsonMode: boolean, io
     if (nextStep !== "") io.stderr(`Next: ${nextStep}`);
   }
   return 2;
+}
+
+function precheckOutputFile(rawOutPath: string): ActionOutcome<never> | undefined {
+  const targetPath = resolve(rawOutPath);
+  const parentDir = dirname(targetPath);
+  const parentSt = lstatSync(parentDir, { throwIfNoEntry: false });
+  if (parentSt && (parentSt.isSymbolicLink() || !parentSt.isDirectory())) {
+    return {
+      ok: false,
+      error: {
+        code: "forbidden",
+        retryable: false,
+        messageKey: `Refusing to write into symlink or non-directory "${parentDir}".`,
+        nextStep: "Pass a regular output file path inside a real directory to --out.",
+      },
+    };
+  }
+  const existing = lstatSync(targetPath, { throwIfNoEntry: false });
+  if (existing?.isSymbolicLink()) {
+    return {
+      ok: false,
+      error: {
+        code: "forbidden",
+        retryable: false,
+        messageKey: `Refusing to overwrite symlink "${targetPath}".`,
+        nextStep: "Pass a regular file path (not a symlink) to --out.",
+      },
+    };
+  }
+  if (existing && !existing.isFile()) {
+    return {
+      ok: false,
+      error: {
+        code: "invalid",
+        retryable: false,
+        messageKey: `Output path "${targetPath}" is not a regular file.`,
+        nextStep: "Pass a regular file path to --out.",
+      },
+    };
+  }
+  return undefined;
+}
+
+function writeOutcomeOutputFile(outcome: ActionOutcome<unknown>, rawOutPath: string): ActionOutcome<unknown> {
+  if (!outcome.ok) return outcome;
+  const blocked = precheckOutputFile(rawOutPath);
+  if (blocked) return blocked;
+
+  const targetPath = resolve(rawOutPath);
+  const parentDir = dirname(targetPath);
+  let bytes: Uint8Array;
+  let nextData: Record<string, unknown>;
+
+  if (outcome.data instanceof Uint8Array) {
+    bytes = outcome.data;
+    nextData = { writtenFile: targetPath, byteLength: bytes.byteLength };
+  } else if (outcome.data !== null && typeof outcome.data === "object" && !Array.isArray(outcome.data) && !Cid.isCid(outcome.data)) {
+    const rec = outcome.data as Record<string, unknown>;
+    const byteEntries = Object.entries(rec).filter((entry): entry is [string, Uint8Array] => entry[1] instanceof Uint8Array);
+    if (byteEntries.length === 1) {
+      const onlyByteEntry = byteEntries[0];
+      if (!onlyByteEntry) {
+        bytes = new Uint8Array(0);
+        nextData = { writtenFile: targetPath, byteLength: 0 };
+      } else {
+        const [byteKey, byteVal] = onlyByteEntry;
+        bytes = byteVal;
+        const metaEntries: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(rec)) {
+          if (k !== byteKey && v !== undefined) {
+            metaEntries[k] = v;
+          }
+        }
+        nextData = {
+          ...metaEntries,
+          writtenFile: targetPath,
+          byteLength: bytes.byteLength,
+        };
+      }
+    } else {
+      const formatted = `${stringifyJson(outcome.data, 2)}\n`;
+      bytes = Buffer.from(formatted, "utf8");
+      nextData = { writtenFile: targetPath, byteLength: bytes.byteLength };
+    }
+  } else if (typeof outcome.data === "string") {
+    bytes = Buffer.from(outcome.data, "utf8");
+    nextData = { writtenFile: targetPath, byteLength: bytes.byteLength };
+  } else {
+    const formatted = `${stringifyJson(outcome.data, 2)}\n`;
+    bytes = Buffer.from(formatted, "utf8");
+    nextData = { writtenFile: targetPath, byteLength: bytes.byteLength };
+  }
+
+  try {
+    const parentSt = lstatSync(parentDir, { throwIfNoEntry: false });
+    if (!parentSt) {
+      mkdirSync(parentDir, { recursive: true });
+      const created = lstatSync(parentDir);
+      if (created.isSymbolicLink() || !created.isDirectory()) {
+        return {
+          ok: false,
+          error: {
+            code: "forbidden",
+            retryable: false,
+            messageKey: `Refusing to write into symlink or non-directory "${parentDir}".`,
+            nextStep: "Pass a regular output file path inside a real directory to --out.",
+          },
+        };
+      }
+    }
+    const noFollow = typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
+    const fd = openSync(targetPath, constants.O_CREAT | constants.O_TRUNC | constants.O_WRONLY | noFollow, 0o644);
+    try {
+      writeFileSync(fd, bytes);
+    } finally {
+      closeSync(fd);
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      error: {
+        code: "unavailable",
+        retryable: false,
+        messageKey: `Failed to write output file "${targetPath}": ${err instanceof Error ? err.message : String(err)}`,
+        nextStep: "Check target directory permissions and pass a writable regular file path to --out.",
+      },
+    };
+  }
+
+  return { ok: true, data: nextData };
+}
+
+async function loadSchemasForDir(flags: { readonly dir?: string; readonly city?: string }): Promise<readonly AppSchemaEntry[]> {
+  const dataDir = resolve(flags.dir && flags.dir.trim() !== "" ? flags.dir.trim() : defaultDataDir());
+  if (!hasMarketplaceStateOnDisk(dataDir)) {
+    return loadAllAppSchemas();
+  }
+  const runtime = await startCommandRuntime({
+    profile: "cli",
+    dir: dataDir,
+    ...(flags.city !== undefined && flags.city.trim() !== "" ? { city: flags.city.trim() } : {}),
+    local: true,
+    confirmPolicy: "deny",
+  });
+  try {
+    return await runtime.schemas();
+  } finally {
+    await runtime.dispose({ flush: false });
+  }
 }
 
 function formatTruncationNote(meta: ShapingMeta | undefined): string | undefined {
@@ -193,7 +350,7 @@ function emitOutcome(
         }
       : effectiveOutcome;
   if (jsonMode) {
-    io.stdout(JSON.stringify(payload));
+    io.stdout(stringifyJson(payload));
     return effectiveOutcome.ok ? 0 : 1;
   }
   if (effectiveOutcome.ok) {
@@ -219,7 +376,7 @@ function emitOutcome(
         ),
       );
     } else {
-      const rendered = formatHumanData(effectiveOutcome.data);
+      const rendered = formatHumanData(effectiveOutcome.data, { truncate: shouldTruncateHumanOutput(io) });
       const note = formatTruncationNote(meta);
       io.stdout(note ? `${rendered}\n${note}` : rendered);
     }
@@ -243,9 +400,9 @@ export async function runSchemaCli(argv: readonly string[], io: CliIo = DEFAULT_
   }
   const appName = flags.rest[0];
   if (!appName) {
-    const apps = await loadAllAppSchemas();
+    const apps = await loadSchemasForDir(flags);
     io.stdout(
-      JSON.stringify({
+      stringifyJson({
         apps: apps.map((entry) => ({
           app: entry.app,
           title: entry.title,
@@ -257,13 +414,14 @@ export async function runSchemaCli(argv: readonly string[], io: CliIo = DEFAULT_
     );
     return 0;
   }
-  const entry = await loadAppSchema(appName);
+  const entry = (await loadAppSchema(appName)) ?? (await loadInstalledAppSchema(appName, flags));
   if (!entry) {
     const outcome = missingAppOutcome(appName);
-    const suggestion = suggestClosest(
-      appName,
-      APP_CATALOG.map((item) => item.app),
-    );
+    const dataDir = resolve(flags.dir && flags.dir.trim() !== "" ? flags.dir.trim() : defaultDataDir());
+    const candidates = hasMarketplaceStateOnDisk(dataDir)
+      ? (await loadSchemasForDir(flags)).map((item) => item.app)
+      : APP_CATALOG.map((item) => item.app);
+    const suggestion = suggestClosest(appName, candidates);
     if (!suggestion || outcome.ok) return emitOutcome(outcome, true, io);
     return emitOutcome(
       {
@@ -278,7 +436,7 @@ export async function runSchemaCli(argv: readonly string[], io: CliIo = DEFAULT_
     );
   }
   io.stdout(
-    JSON.stringify({
+    stringifyJson({
       app: entry.app,
       title: entry.title,
       summary: entry.summary,
@@ -417,9 +575,24 @@ export async function runResumeCli(
     }
     const confirm = runtime.app.ctx.get("confirm");
     const restoreConfirm = confirm && warmRuntime ? confirm.setHandler(() => true) : undefined;
+    const controller = new AbortController();
+    const onSigint = (): void => {
+      controller.abort();
+    };
+    process.once("SIGINT", onSigint);
     try {
+      const resumedArgs = coerceJsonInput(pending.args, spec.args);
       didWrite = spec.effect === "write";
-      const outcome = await spec.run({ ...pending.args }, runtime.dispatchEnv(pending.app, flags.idempotencyKey ?? pending.idempotencyKey));
+      const rawEnv = (runtime.dispatchEnv as (app: string, key?: string, opts?: { readonly signal?: AbortSignal }) => CommandEnv)(
+        pending.app,
+        flags.idempotencyKey ?? pending.idempotencyKey,
+        { signal: controller.signal },
+      );
+      const dispatchEnv: CommandEnv = rawEnv.signal ? rawEnv : { ...rawEnv, signal: controller.signal };
+      let outcome = await spec.run(resumedArgs, dispatchEnv);
+      if (flags.out !== undefined && outcome.ok) {
+        outcome = writeOutcomeOutputFile(outcome, flags.out);
+      }
       const shaping: ShapingOptions | undefined =
         flags.fields !== undefined || flags.maxItems !== undefined
           ? {
@@ -429,6 +602,7 @@ export async function runResumeCli(
           : undefined;
       return emitOutcome(outcome, flags.json, io, shaping ? { shaping } : undefined);
     } finally {
+      process.off("SIGINT", onSigint);
       restoreConfirm?.();
     }
   } finally {
@@ -478,7 +652,18 @@ export async function runCommandCli(
   }
 
   if (flags.list && !appName) {
-    io.stdout(formatAppList(APP_CATALOG, flags.json));
+    const dataDir = resolve(flags.dir && flags.dir.trim() !== "" ? flags.dir.trim() : defaultDataDir());
+    let catalog: readonly AppCatalogMeta[] = APP_CATALOG;
+    if (hasMarketplaceStateOnDisk(dataDir)) {
+      const schemas = await loadSchemasForDir(flags);
+      catalog = schemas.map((entry) => ({
+        app: entry.app,
+        group: entry.group,
+        title: entry.title,
+        summary: entry.summary,
+      }));
+    }
+    io.stdout(formatAppList(catalog, flags.json));
     return 0;
   }
 
@@ -650,6 +835,13 @@ export async function runCommandCli(
     if (!precheck.ok) return emitOutcome(precheck, flags.json, io);
   }
 
+  if (flags.out !== undefined) {
+    const precheckErr = precheckOutputFile(flags.out);
+    if (precheckErr) {
+      return emitOutcome(precheckErr, flags.json, io);
+    }
+  }
+
   const nonInteractive = flags.json || flags.yes || io.isTTY !== true;
   if (!warmRuntime && effectiveDaemon && nonInteractive) {
     const { stripDaemonFlag, tryExecViaDaemon } = await import("./daemon.ts");
@@ -658,7 +850,7 @@ export async function runCommandCli(
       argv: stripDaemonFlag(argv),
       local: effectiveLocal,
       ...(effectiveCity !== undefined ? { city: effectiveCity } : {}),
-      ...(flags.input === "-" && baseInput !== undefined ? { stdin: JSON.stringify(baseInput) } : {}),
+      ...(flags.input === "-" && baseInput !== undefined ? { stdin: stringifyJson(baseInput) } : {}),
     });
     if (remoteResult) {
       for (const line of remoteResult.stdout) io.stdout(line);
@@ -699,7 +891,7 @@ export async function runCommandCli(
         const approval = createApprovalToken(runtime.dataDir, {
           app: appName,
           command: cmdName,
-          args: parsedArgs,
+          args: normalizeForJson(parsedArgs) as Record<string, unknown>,
           ...(effectiveCity !== undefined ? { city: effectiveCity } : runtime.cityDid !== "" ? { city: runtime.cityDid } : {}),
           local: runtime.local,
           ...(pass ? { passDigest: pass.rawDigest } : {}),
@@ -760,7 +952,7 @@ export async function runCommandCli(
             capturedApproval = createApprovalToken(runtime.dataDir, {
               app: appName,
               command: cmdName,
-              args: parsedArgs,
+              args: normalizeForJson(parsedArgs) as Record<string, unknown>,
               ...(effectiveCity !== undefined ? { city: effectiveCity } : runtime.cityDid !== "" ? { city: runtime.cityDid } : {}),
               local: runtime.local,
               ...(pass ? { passDigest: pass.rawDigest } : {}),
@@ -773,9 +965,20 @@ export async function runCommandCli(
           ? confirm.setHandler(() => true)
           : undefined;
 
+    const controller = new AbortController();
+    const onSigint = (): void => {
+      controller.abort();
+    };
+    process.once("SIGINT", onSigint);
     try {
       didWrite = spec.effect === "write";
-      const outcome = await spec.run(parsedArgs, runtime.dispatchEnv(appName, flags.idempotencyKey));
+      const rawEnv = (runtime.dispatchEnv as (app: string, key?: string, opts?: { readonly signal?: AbortSignal }) => CommandEnv)(
+        appName,
+        flags.idempotencyKey,
+        { signal: controller.signal },
+      );
+      const dispatchEnv: CommandEnv = rawEnv.signal ? rawEnv : { ...rawEnv, signal: controller.signal };
+      let outcome = await spec.run(parsedArgs, dispatchEnv);
       if (!outcome.ok && capturedApproval) {
         didWrite = false;
         return emitOutcome(
@@ -793,6 +996,9 @@ export async function runCommandCli(
           { approval: capturedApproval },
         );
       }
+      if (flags.out !== undefined && outcome.ok) {
+        outcome = writeOutcomeOutputFile(outcome, flags.out);
+      }
       const shaping: ShapingOptions | undefined =
         flags.fields !== undefined || flags.maxItems !== undefined
           ? {
@@ -802,6 +1008,7 @@ export async function runCommandCli(
           : undefined;
       return emitOutcome(outcome, flags.json, io, shaping ? { shaping } : undefined);
     } finally {
+      process.off("SIGINT", onSigint);
       restoreConfirm?.();
     }
   } finally {

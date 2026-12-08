@@ -3,22 +3,57 @@ import type { AppCatalogMeta, AppSchemaEntry } from "./catalog.ts";
 import type { CreatedApproval } from "./resume.ts";
 
 const MAX_CELL_WIDTH = 56;
+const MIN_SAFE_BIGINT = BigInt(Number.MIN_SAFE_INTEGER);
+const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
+
+const CID_BRAND = Symbol.for("pol.zu.cid");
+
+interface HumanFormatOptions {
+  readonly truncate?: boolean;
+}
+
+function isCidLike(value: unknown): value is { readonly bytes: Uint8Array; readonly toString: () => string } {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as {
+    readonly [CID_BRAND]?: unknown;
+    readonly bytes?: unknown;
+    readonly toString?: unknown;
+    readonly constructor?: { readonly name?: unknown };
+  };
+  if (candidate[CID_BRAND] !== true && candidate.constructor?.name !== "Cid") return false;
+  return candidate.bytes instanceof Uint8Array && candidate.bytes.byteLength === 36 && typeof candidate.toString === "function";
+}
+
+function safeInlineJson(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) => {
+    if (typeof item === "bigint") {
+      return item >= MIN_SAFE_BIGINT && item <= MAX_SAFE_BIGINT ? Number(item) : item.toString();
+    }
+    if (item instanceof Uint8Array) {
+      return `<bytes:${item.length}>`;
+    }
+    if (isCidLike(item)) {
+      return item.toString();
+    }
+    return item;
+  });
+}
 
 function toKebab(name: string): string {
   return name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+  return value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof Uint8Array) && !isCidLike(value);
 }
 
 function isRecordArray(value: readonly unknown[]): value is readonly Record<string, unknown>[] {
   return value.length > 0 && value.every(isRecord);
 }
 
-function truncateCell(raw: string, max: number = MAX_CELL_WIDTH): string {
+function truncateCell(raw: string, truncate = true, max: number = MAX_CELL_WIDTH): string {
   const single = raw.replace(/\s+/g, " ").trim();
-  if (single.length <= max) return single;
+  if (!truncate || single.length <= max) return single;
   return `${single.slice(0, max - 1)}…`;
 }
 
@@ -27,12 +62,13 @@ function formatScalarValue(value: unknown): string {
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") return String(value);
   if (value instanceof Uint8Array) return `<bytes:${value.length}>`;
+  if (isCidLike(value)) return value.toString();
   if (Array.isArray(value)) {
     if (value.length === 0) return "(none)";
     if (value.every((item) => item === null || typeof item !== "object")) {
       return value.map((item) => String(item)).join(", ");
     }
-    return JSON.stringify(value);
+    return safeInlineJson(value);
   }
   if (isRecord(value)) {
     const entries = Object.entries(value).filter(([, v]) => v !== undefined);
@@ -40,12 +76,12 @@ function formatScalarValue(value: unknown): string {
     if (entries.every(([, v]) => v === null || typeof v !== "object")) {
       return entries.map(([k, v]) => `${k}=${String(v)}`).join(" ");
     }
-    return JSON.stringify(value);
+    return safeInlineJson(value);
   }
   return String(value);
 }
 
-export function formatTable(rows: readonly Record<string, unknown>[]): string {
+export function formatTable(rows: readonly Record<string, unknown>[], options?: HumanFormatOptions): string {
   if (rows.length === 0) return "(none)";
   const columns: string[] = [];
   for (const row of rows) {
@@ -54,8 +90,9 @@ export function formatTable(rows: readonly Record<string, unknown>[]): string {
     }
   }
   if (columns.length === 0) return "(none)";
+  const truncate = options?.truncate ?? Boolean(process.stdout.isTTY);
   const header = columns.map((col) => col.toUpperCase());
-  const matrix = rows.map((row) => columns.map((col) => truncateCell(formatScalarValue(row[col]))));
+  const matrix = rows.map((row) => columns.map((col) => truncateCell(formatScalarValue(row[col]), truncate)));
   const widths = columns.map((_, idx) => {
     let w = header[idx]?.length ?? 0;
     for (const line of matrix) {
@@ -78,13 +115,15 @@ function formatKeyValue(entries: readonly (readonly [string, unknown])[]): strin
   return entries.map(([key, value]) => `${key.padEnd(width)}  ${formatScalarValue(value)}`).join("\n");
 }
 
-export function formatHumanData(data: unknown): string {
+export function formatHumanData(data: unknown, options?: HumanFormatOptions): string {
   if (data === null || data === undefined) return "OK";
   if (typeof data !== "object") return String(data);
+  if (data instanceof Uint8Array) return `<bytes:${data.length}>`;
+  if (isCidLike(data)) return data.toString();
   if (Array.isArray(data)) {
     const items: readonly unknown[] = data;
     if (items.length === 0) return "(none)";
-    if (isRecordArray(items)) return formatTable(items);
+    if (isRecordArray(items)) return formatTable(items, options);
     return items.map((item) => formatScalarValue(item)).join("\n");
   }
   if (!isRecord(data)) return String(data);
@@ -112,7 +151,7 @@ export function formatHumanData(data: unknown): string {
 
   if (scalarEntries.length === 0 && tableSections.length === 1 && emptyArrayKeys.length === 0) {
     const only = tableSections[0];
-    return only ? formatTable(only[1]) : "(none)";
+    return only ? formatTable(only[1], options) : "(none)";
   }
   if (scalarEntries.length === 0 && tableSections.length === 0 && emptyArrayKeys.length === 1) {
     return "(none)";
@@ -123,7 +162,7 @@ export function formatHumanData(data: unknown): string {
     blocks.push(formatKeyValue(scalarEntries));
   }
   for (const [key, rows] of tableSections) {
-    blocks.push(`${key} (${rows.length}):\n${formatTable(rows)}`);
+    blocks.push(`${key} (${rows.length}):\n${formatTable(rows, options)}`);
   }
   for (const key of emptyArrayKeys) {
     blocks.push(`${key}:\n(none)`);
@@ -163,7 +202,7 @@ export function formatDryRunHuman(data: {
     ["dry-run", `${data.app}.${data.command}`],
     ["effect", data.effect],
     ["confirm", data.confirm],
-    ["args", Object.keys(data.args).length > 0 ? JSON.stringify(data.args) : "{}"],
+    ["args", Object.keys(data.args).length > 0 ? safeInlineJson(data.args) : "{}"],
   ]);
 }
 
@@ -216,6 +255,7 @@ export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
     "  --city <did-or-url>      Select target city DID or host URL",
     "  --pass <token-or-file>   Scope execution with a cap/grant pass",
     "  --input <json|->         Read command input object from JSON or stdin",
+    "  --out <path>             Write binary or formatted output payload to a file",
     "  --idempotency-key <key>  Deduplicate write retries across invocations",
     "  --yes                    Approve confirmation prompts non-interactively",
     "  --list                   List all available apps",
@@ -258,7 +298,7 @@ function fieldValueHint(desc: FieldDescription): string {
     case "integer":
       return "<integer>";
     case "bytes":
-      return "<base64url>";
+      return "<base64url|@file>";
     case "list":
       return "<items>";
     case "map":
@@ -299,8 +339,8 @@ export function formatCommandHelp(entry: AppSchemaEntry, cmdName: string, descri
     "",
     "Global Options:",
     descriptor.effect === "read"
-      ? "  --local  --daemon  --json  --dry-run  --fields <a,b>  --max-items <n>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --yes  --help"
-      : "  --local  --daemon  --json  --dry-run  --fields <a,b>  --max-items <n>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --idempotency-key <key>  --yes  --help",
+      ? "  --local  --daemon  --json  --dry-run  --fields <a,b>  --max-items <n>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --out <path>  --yes  --help"
+      : "  --local  --daemon  --json  --dry-run  --fields <a,b>  --max-items <n>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --out <path>  --idempotency-key <key>  --yes  --help",
   ];
   const errs = descriptor.errs ? Object.entries(descriptor.errs) : [];
   if (errs.length > 0) {

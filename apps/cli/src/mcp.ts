@@ -3,8 +3,9 @@ import type { Readable, Writable } from "node:stream";
 import { type ActionOutcome, type CommandDescriptor, type CommandToolJsonSchema, commandDescriptorOf } from "@pol/contract/outcome";
 import { Cid, type Value, valueProblem } from "@pol/zu";
 import pkg from "../package.json" with { type: "json" };
-import { extractGlobalFlags } from "./args.ts";
+import { CliUsageError, coerceJsonInput, extractGlobalFlags } from "./args.ts";
 import type { AppSchemaEntry } from "./catalog.ts";
+import { normalizeForJson, stringifyJson } from "./json-codec.ts";
 import { enforcePass, formatPassError, parsePass, passAllows, type ScopedPass } from "./pass.ts";
 import { createApprovalToken } from "./resume.ts";
 import { type CommandRuntime, missingAppOutcome, missingCommandOutcome, startCommandRuntime } from "./runtime.ts";
@@ -82,6 +83,7 @@ const VALUE_GLOBAL_FLAGS: ReadonlySet<string> = new Set([
   "--city",
   "--pass",
   "--input",
+  "--out",
   "--idempotency-key",
   "--fields",
   "--max-items",
@@ -145,7 +147,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 function writeJsonRpc(stdout: Writable, payload: unknown): void {
-  stdout.write(`${JSON.stringify(payload)}\n`);
+  stdout.write(`${stringifyJson(payload)}\n`);
 }
 
 function rpcOk(id: string | number | null, result: unknown): Record<string, unknown> {
@@ -157,9 +159,10 @@ function rpcErr(id: string | number | null, code: number, message: string): Reco
 }
 
 function toolResult(structuredContent: Record<string, unknown>, isError: boolean): McpToolResult {
+  const normalized = normalizeForJson(structuredContent) as Record<string, unknown>;
   return {
-    content: [{ type: "text", text: JSON.stringify(structuredContent) }],
-    structuredContent,
+    content: [{ type: "text", text: stringifyJson(normalized) }],
+    structuredContent: normalized,
     isError,
   };
 }
@@ -499,7 +502,7 @@ async function readMcpResource(
           {
             uri,
             mimeType: "application/json",
-            text: JSON.stringify(payload),
+            text: stringifyJson(payload),
           },
         ],
       },
@@ -523,7 +526,7 @@ async function readMcpResource(
             {
               uri,
               mimeType: "application/json",
-              text: JSON.stringify(payload),
+              text: stringifyJson(payload),
             },
           ],
         },
@@ -914,10 +917,20 @@ async function handleToolCall(
   if (!metaParsed.ok) return metaParsed.errorResult;
   const { idempotencyKey, fields, maxItems, dryRun } = metaParsed.meta;
 
-  const args =
+  const baseArgs =
     runtime.local && appName === "identity" && cmdName === "create" && !Object.hasOwn(cleanArgs, "submitPlc")
       ? { ...cleanArgs, submitPlc: false }
       : cleanArgs;
+
+  let args: Record<string, unknown>;
+  try {
+    args = coerceJsonInput(baseArgs, spec.args);
+  } catch (err) {
+    if (err instanceof CliUsageError) {
+      return invalidToolError(undefined, err.message, `Provide valid base64url bytes matching ${appName}.${cmdName}.`);
+    }
+    throw err;
+  }
 
   if (pass) {
     const checked = await enforcePass(pass, appName, cmdName, spec.effect, { store: runtime.app.ctx.get("store") });
@@ -957,7 +970,7 @@ async function handleToolCall(
     const approval = createApprovalToken(runtime.dataDir, {
       app: appName,
       command: cmdName,
-      args,
+      args: normalizeForJson(args) as Record<string, unknown>,
       ...(runtime.cityDid !== "" ? { city: runtime.cityDid } : {}),
       local: runtime.local,
       ...(pass ? { passDigest: pass.rawDigest } : {}),

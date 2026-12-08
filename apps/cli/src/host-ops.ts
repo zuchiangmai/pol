@@ -23,6 +23,7 @@ import { DatabaseSync, backup as sqliteBackup } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { formatHumanData } from "./format.ts";
+import { stringifyJson } from "./json-codec.ts";
 import { containsControlChar } from "./shaping.ts";
 
 export interface HostCliIo {
@@ -125,7 +126,7 @@ function isHostSubcommand(value: string): value is HostSubcommand {
 function emitError(code: string, messageKey: string, nextStep: string, jsonMode: boolean, io: HostCliIo, exitCode: number): number {
   if (jsonMode) {
     io.stdout(
-      JSON.stringify({
+      stringifyJson({
         ok: false,
         error: {
           code,
@@ -819,7 +820,7 @@ function handleStatusSubcommand(rest: readonly string[], jsonHint: boolean, io: 
 
   const status = inspectHostDataDir(dirOrCode);
   if (jsonMode) {
-    io.stdout(JSON.stringify({ ok: true, data: status }));
+    io.stdout(stringifyJson({ ok: true, data: status }));
     return 0;
   }
   io.stdout(formatHumanData(status));
@@ -901,7 +902,7 @@ async function handleBackupSubcommand(rest: readonly string[], jsonHint: boolean
       roomOk: plan.roomOk,
       existingSnapshots: listSnapshots(outDir).length,
     };
-    io.stdout(jsonMode ? JSON.stringify({ ok: true, data: payload }) : formatHumanData(payload));
+    io.stdout(jsonMode ? stringifyJson({ ok: true, data: payload }) : formatHumanData(payload));
     return 0;
   }
 
@@ -928,7 +929,7 @@ async function handleBackupSubcommand(rest: readonly string[], jsonHint: boolean
     kept: status.kept,
     at: status.at,
   };
-  io.stdout(jsonMode ? JSON.stringify({ ok: true, data: payload }) : formatHumanData(payload));
+  io.stdout(jsonMode ? stringifyJson({ ok: true, data: payload }) : formatHumanData(payload));
   return 0;
 }
 
@@ -1008,7 +1009,7 @@ function handleVerifySubcommand(rest: readonly string[], jsonHint: boolean, io: 
       filesVerified: verified.filesVerified,
       liveChecked: verified.liveChecked,
     };
-    io.stdout(jsonMode ? JSON.stringify({ ok: true, data: payload }) : formatHumanData(payload));
+    io.stdout(jsonMode ? stringifyJson({ ok: true, data: payload }) : formatHumanData(payload));
     return 0;
   } catch (err) {
     return emitError(
@@ -1111,7 +1112,7 @@ function handleRestoreSubcommand(rest: readonly string[], jsonHint: boolean, io:
         filesRestored: manifest.size,
         totalBytes,
       };
-      io.stdout(jsonMode ? JSON.stringify({ ok: true, data: payload }) : formatHumanData(payload));
+      io.stdout(jsonMode ? stringifyJson({ ok: true, data: payload }) : formatHumanData(payload));
       return 0;
     }
 
@@ -1129,7 +1130,7 @@ function handleRestoreSubcommand(rest: readonly string[], jsonHint: boolean, io:
       filesRestored: manifest.size,
       totalBytes,
     };
-    io.stdout(jsonMode ? JSON.stringify({ ok: true, data: payload }) : formatHumanData(payload));
+    io.stdout(jsonMode ? stringifyJson({ ok: true, data: payload }) : formatHumanData(payload));
     return 0;
   } catch (err) {
     return emitError(
@@ -1224,7 +1225,7 @@ async function handleCopySubcommand(rest: readonly string[], jsonHint: boolean, 
       linked: blobCount,
       copied: filePaths.length - blobCount,
     };
-    io.stdout(jsonMode ? JSON.stringify({ ok: true, data: payload }) : formatHumanData(payload));
+    io.stdout(jsonMode ? stringifyJson({ ok: true, data: payload }) : formatHumanData(payload));
     return 0;
   }
 
@@ -1266,7 +1267,7 @@ async function handleCopySubcommand(rest: readonly string[], jsonHint: boolean, 
     linked,
     copied,
   };
-  io.stdout(jsonMode ? JSON.stringify({ ok: true, data: payload }) : formatHumanData(payload));
+  io.stdout(jsonMode ? stringifyJson({ ok: true, data: payload }) : formatHumanData(payload));
   return 0;
 }
 
@@ -1332,7 +1333,7 @@ function handlePushSubcommand(rest: readonly string[], jsonHint: boolean, io: Ho
       to: to ?? null,
       snapshots: listSnapshots(backupRoot).length,
     };
-    io.stdout(jsonMode ? JSON.stringify({ ok: true, data: payload }) : formatHumanData(payload));
+    io.stdout(jsonMode ? stringifyJson({ ok: true, data: payload }) : formatHumanData(payload));
     return 0;
   }
 
@@ -1378,7 +1379,7 @@ function handlePushSubcommand(rest: readonly string[], jsonHint: boolean, io: Ho
     dir: backupRoot,
     ...status,
   };
-  io.stdout(jsonMode ? JSON.stringify({ ok: true, data: payload }) : formatHumanData(payload));
+  io.stdout(jsonMode ? stringifyJson({ ok: true, data: payload }) : formatHumanData(payload));
   return 0;
 }
 

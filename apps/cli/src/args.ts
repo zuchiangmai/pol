@@ -1,6 +1,10 @@
+import { lstatSync, readFileSync } from "node:fs";
 import type { FieldDescription, MapFieldDescription } from "@pol/contract/outcome";
 import { base64urlDecode } from "@pol/zu";
 import { containsControlChar, parseFieldsFlag, parseMaxItemsFlag } from "./shaping.ts";
+import { suggestClosest } from "./suggest.ts";
+
+export { suggestClosest };
 
 interface GlobalCliFlags {
   readonly json: boolean;
@@ -17,6 +21,7 @@ interface GlobalCliFlags {
   readonly city?: string;
   readonly pass?: string;
   readonly input?: string;
+  readonly out?: string;
   readonly idempotencyKey?: string;
   readonly fields?: readonly string[];
   readonly maxItems?: number;
@@ -63,6 +68,7 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
   let city: string | undefined;
   let pass: string | undefined;
   let input: string | undefined;
+  let out: string | undefined;
   let idempotencyKey: string | undefined;
   let fields: readonly string[] | undefined;
   let maxItems: number | undefined;
@@ -157,6 +163,18 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
       input = token.slice("--input=".length);
       continue;
     }
+    if (token === "--out") {
+      const val = rejectControlChars("--out", takeVal("--out")).trim();
+      if (val === "") throw new CliUsageError("--out requires a non-empty path");
+      out = val;
+      continue;
+    }
+    if (token.startsWith("--out=")) {
+      const val = rejectControlChars("--out", token.slice("--out=".length)).trim();
+      if (val === "") throw new CliUsageError("--out requires a non-empty path");
+      out = val;
+      continue;
+    }
     if (token === "--idempotency-key") {
       const val = rejectControlChars("--idempotency-key", takeVal("--idempotency-key")).trim();
       if (val === "") throw new CliUsageError("--idempotency-key requires a non-empty value");
@@ -223,6 +241,7 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
     ...(city !== undefined ? { city } : {}),
     ...(pass !== undefined ? { pass } : {}),
     ...(input !== undefined ? { input } : {}),
+    ...(out !== undefined ? { out } : {}),
     ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
     ...(fields !== undefined ? { fields } : {}),
     ...(maxItems !== undefined ? { maxItems } : {}),
@@ -230,73 +249,16 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
   };
 }
 
-function levenshteinDistance(a: string, b: string): number {
-  if (a === b) return 0;
-  if (a.length === 0) return b.length;
-  if (b.length === 0) return a.length;
-  const prev = new Array<number>(b.length + 1);
-  const curr = new Array<number>(b.length + 1);
-  for (let j = 0; j <= b.length; j++) {
-    prev[j] = j;
+function readRegularFileBytes(fieldName: string, filePath: string): Uint8Array {
+  const cleanPath = rejectControlChars(`--${fieldName}`, filePath);
+  const st = lstatSync(cleanPath, { throwIfNoEntry: false });
+  if (!st) {
+    throw new CliUsageError(`--${fieldName} file not found: "${cleanPath}"`);
   }
-  for (let i = 1; i <= a.length; i++) {
-    curr[0] = i;
-    const ca = a.charCodeAt(i - 1);
-    for (let j = 1; j <= b.length; j++) {
-      const cost = ca === b.charCodeAt(j - 1) ? 0 : 1;
-      const del = (prev[j] ?? 0) + 1;
-      const ins = (curr[j - 1] ?? 0) + 1;
-      const sub = (prev[j - 1] ?? 0) + cost;
-      curr[j] = Math.min(del, ins, sub);
-    }
-    for (let j = 0; j <= b.length; j++) {
-      prev[j] = curr[j] ?? 0;
-    }
+  if (st.isSymbolicLink() || !st.isFile()) {
+    throw new CliUsageError(`--${fieldName} requires a regular file (not a symlink or directory): "${cleanPath}"`);
   }
-  return prev[b.length] ?? a.length;
-}
-
-export function suggestClosest(input: string, candidates: readonly string[], maxDistance = 2): string | undefined {
-  const needle = input.trim().toLowerCase();
-  if (needle === "") return undefined;
-  const effectiveMax = needle.length <= 2 ? Math.min(maxDistance, 1) : maxDistance;
-
-  let bestCandidate: string | undefined;
-  let bestDistance = Number.POSITIVE_INFINITY;
-  let bestSameFirst = false;
-  let tied = false;
-
-  for (const candidate of candidates) {
-    const lower = candidate.toLowerCase();
-    if (lower === needle) return candidate;
-    const dist = levenshteinDistance(needle, lower);
-    const sameFirst = lower[0] === needle[0];
-    if (dist < bestDistance || (dist === bestDistance && sameFirst && !bestSameFirst)) {
-      bestDistance = dist;
-      bestCandidate = candidate;
-      bestSameFirst = sameFirst;
-      tied = false;
-    } else if (dist === bestDistance && sameFirst === bestSameFirst && candidate !== bestCandidate) {
-      tied = true;
-    }
-  }
-
-  if (!tied && bestCandidate !== undefined && bestDistance <= 1 && bestDistance <= effectiveMax) {
-    return bestCandidate;
-  }
-
-  if (needle.length >= 3) {
-    const prefixMatches = candidates.filter((candidate) => candidate.toLowerCase().startsWith(needle));
-    if (prefixMatches.length === 1) {
-      return prefixMatches[0];
-    }
-  }
-
-  if (!tied && bestCandidate !== undefined && bestDistance <= effectiveMax) {
-    return bestCandidate;
-  }
-
-  return undefined;
+  return new Uint8Array(readFileSync(cleanPath));
 }
 
 function isScalarField(desc: FieldDescription | undefined): desc is FieldDescription {
@@ -318,28 +280,104 @@ function coerceScalar(fieldName: string, desc: FieldDescription, raw: string): u
       }
       return parsed;
     }
-    case "string":
+    case "string": {
+      if (fieldName === "code" && raw.startsWith("@") && raw.length > 1) {
+        const candidatePath = raw.slice(1);
+        if (!containsControlChar(candidatePath)) {
+          const st = lstatSync(candidatePath, { throwIfNoEntry: false });
+          if (st) {
+            if (st.isSymbolicLink() || !st.isFile()) {
+              throw new CliUsageError(`--code requires a regular file (not a symlink or directory): "${candidatePath}"`);
+            }
+            return readFileSync(candidatePath, "utf8");
+          }
+        }
+      }
       return raw;
-    case "bytes":
-      return base64urlDecode(raw);
+    }
+    case "bytes": {
+      if (raw.startsWith("@") && raw.length > 1) {
+        return readRegularFileBytes(fieldName, raw.slice(1));
+      }
+      try {
+        return base64urlDecode(raw);
+      } catch {
+        throw new CliUsageError(`--${fieldName} expects valid base64url bytes or @<filepath>`);
+      }
+    }
     case "list": {
       if (raw.trimStart().startsWith("[")) {
         const parsed: unknown = JSON.parse(raw);
         if (!Array.isArray(parsed)) throw new CliUsageError(`--${fieldName} expects a JSON array`);
-        return parsed;
+        return coerceJsonField(fieldName, desc, parsed);
       }
-      return raw === "" ? [] : raw.split(",");
+      const items = raw === "" ? [] : raw.split(",");
+      return coerceJsonField(fieldName, desc, items);
     }
     case "map": {
       const parsed: unknown = JSON.parse(raw);
       if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
         throw new CliUsageError(`--${fieldName} expects a JSON object`);
       }
-      return parsed;
+      return coerceJsonField(fieldName, desc, parsed);
     }
     default:
       return raw;
   }
+}
+
+function isFieldDescription(value: unknown): value is FieldDescription {
+  return value !== null && typeof value === "object" && !Array.isArray(value) && typeof (value as { type?: unknown }).type === "string";
+}
+
+function coerceJsonField(fieldName: string, desc: FieldDescription, value: unknown): unknown {
+  if (value === undefined || value === null) return value;
+  if (desc.type === "bytes") {
+    if (value instanceof Uint8Array) return value;
+    if (typeof value === "string") {
+      try {
+        return base64urlDecode(value);
+      } catch {
+        throw new CliUsageError(`Field "${fieldName}" expects valid base64url bytes`);
+      }
+    }
+    return value;
+  }
+  if (desc.type === "list" && isFieldDescription(desc.items) && Array.isArray(value)) {
+    const itemDesc = desc.items;
+    return value.map((item, idx) => coerceJsonField(`${fieldName}[${idx}]`, itemDesc, item));
+  }
+  if (
+    desc.type === "map" &&
+    desc.fields !== null &&
+    typeof desc.fields === "object" &&
+    !Array.isArray(desc.fields) &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    !(value instanceof Uint8Array)
+  ) {
+    const rec = value as Record<string, unknown>;
+    const out: Record<string, unknown> = { ...rec };
+    for (const [subKey, subDesc] of Object.entries(desc.fields as Record<string, unknown>)) {
+      if (isFieldDescription(subDesc) && Object.hasOwn(out, subKey) && out[subKey] !== undefined) {
+        out[subKey] = coerceJsonField(`${fieldName}.${subKey}`, subDesc, out[subKey]);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+export function coerceJsonInput(input: Readonly<Record<string, unknown>>, schema: MapFieldDescription): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...input };
+  const fields = schema.fields;
+  if (!fields) return out;
+  for (const [name, desc] of Object.entries(fields)) {
+    if (Object.hasOwn(out, name) && out[name] !== undefined) {
+      out[name] = coerceJsonField(name, desc, out[name]);
+    }
+  }
+  return out;
 }
 
 export function parseCommandFlags(
@@ -347,7 +385,7 @@ export function parseCommandFlags(
   schema: MapFieldDescription,
   baseInput?: Readonly<Record<string, unknown>>,
 ): Record<string, unknown> {
-  const out: Record<string, unknown> = baseInput ? { ...baseInput } : {};
+  const out: Record<string, unknown> = baseInput ? coerceJsonInput(baseInput, schema) : {};
   const fields = schema.fields ?? {};
   const lookup = new Map<string, { readonly name: string; readonly desc: FieldDescription }>();
   const kebabFlags: string[] = [];
