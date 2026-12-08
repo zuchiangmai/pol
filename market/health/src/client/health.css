@@ -613,7 +613,7 @@
   .h-cards[data-masonry] { grid-auto-rows: 1px; row-gap: 0; }
   @media print {
     .h-cards[data-masonry] { grid-auto-rows: auto; row-gap: 16px; }
-    .h-cards[data-masonry] > * { grid-row-end: auto !important; }
+    .h-cards[data-masonry] > * { grid-row: auto !important; grid-column: auto !important; }
   }
   @container app (min-width: 1100px) { .h-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
