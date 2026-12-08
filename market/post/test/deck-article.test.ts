@@ -496,3 +496,109 @@ test("Pain, Posture & the Nervous System regression: zero duplicate title/lead, 
   const polished = await model.polishSegment(blocks.find((b) => b.kind === "paragraph")!.text!, "article");
   expect(polished).toContain("Diaphragmatic Breathing");
 });
+
+test("pushXArticleDraft skips re-uploading host-only slides, bounds timeout retries, and surfaces upstream X refusal detail", async () => {
+  const uploadedSizes: number[] = [];
+  let publishAttempts = 0;
+  let publishMode: "timeout" | "refused" = "timeout";
+
+  const device = start(postApp, {
+    me: ADA,
+    city: CITY,
+    now: NOW,
+    roles: [],
+    services: {
+      x: async (call: string, input: ValueMap): Promise<ValueMap> => {
+        if (call === "state") {
+          return {
+            on: true,
+            broken: false,
+            authKind: "oauth",
+            queued: 0,
+            account: { id: "x-ada", handle: "ada_notes", name: "Ada" },
+          };
+        }
+        if (call === "upload") {
+          uploadedSizes.push((input.bytes as Uint8Array).byteLength);
+          return {};
+        }
+        if (call === "publish") {
+          publishAttempts += 1;
+          if (publishMode === "timeout") {
+            const timeoutErr = Object.assign(new Error("The city’s server didn’t respond in time."), {
+              word: "timeout",
+              detail: "x/publish: timed out",
+            });
+            throw timeoutErr;
+          }
+          const refusedErr = Object.assign(new Error("The city doesn’t accept this entry."), {
+            word: "refused",
+            detail: "x/publish answered 403: x refused the request: X Premium subscription is required to create Articles.",
+          });
+          throw refusedErr;
+        }
+        return {};
+      },
+    },
+  });
+
+  device.seed(CITY, {
+    type: "city/role",
+    key: "r-ada",
+    to: CITY,
+    at: NOW - 60_000,
+    body: { who: ADA, kind: "resident", ok: true },
+  });
+
+  const localSlide = await device.ctx.files.put(new Uint8Array([0xff, 0xd8, 0xff, 0x11]), "image/jpeg");
+  const hostOnlySlideCids = Array.from({ length: 10 }, (_, idx) => `bafkreihostslide000${idx}`);
+
+  device.seed(ADA, {
+    type: "arc/deck",
+    key: "deck-11",
+    to: CITY,
+    at: NOW - 30_000,
+    body: {
+      title: "11-Slide Host Deck",
+      pages: 11,
+      files: [{ cid: "bafkreipdf11", type: "application/pdf", size: 4096 }],
+    },
+  });
+
+  await device.settle();
+  device.online(true);
+  await device.settle();
+
+  let fileReadCalls = 0;
+  const origRead = device.ctx.files.read.bind(device.ctx.files);
+  device.ctx.files.read = async (cid: string) => {
+    fileReadCalls += 1;
+    return origRead(cid);
+  };
+
+  const model = modelOf(device);
+  const slides = [
+    { page: 1, media: { cid: localSlide.cid, mime: "image/jpeg", alt: "Slide 1" } },
+    ...hostOnlySlideCids.map((cid, idx) => ({
+      page: idx + 2,
+      media: { cid, mime: "image/jpeg", alt: `Slide ${idx + 2}` },
+    })),
+  ];
+  const draftId = await model.createDraftFromDeck({
+    itemId: `arc:${ADA}~deck-11`,
+    format: "article",
+    slides,
+    slideTexts: Object.fromEntries(slides.map((s) => [s.page, `Paragraph for slide ${s.page}.`])),
+  });
+
+  fileReadCalls = 0;
+  await expect(model.pushXArticleDraft(draftId)).rejects.toThrow("didn’t respond in time");
+  expect(fileReadCalls).toBe(1);
+  expect(uploadedSizes).toHaveLength(1);
+  expect(publishAttempts).toBe(4);
+
+  publishAttempts = 0;
+  publishMode = "refused";
+  await expect(model.pushXArticleDraft(draftId)).rejects.toThrow("X Premium subscription is required");
+  expect(publishAttempts).toBe(1);
+});

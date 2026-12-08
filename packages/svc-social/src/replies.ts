@@ -107,7 +107,9 @@ function failureMessage(platform: SocialPlatform, err: unknown): string {
 
 function isAuthGone(err: unknown): boolean {
   const root = err instanceof PartialPublish ? err.cause : err;
-  return root instanceof ProviderError && root.status === 401;
+  if (!(root instanceof ProviderError)) return false;
+  if (root.status === 401) return true;
+  return root.status === 403 && /user used for authentication is suspended|account is suspended/i.test(root.said);
 }
 
 export function createReplySyncer(opts: ReplySyncOptions): ReplySyncer {

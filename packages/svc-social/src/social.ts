@@ -171,7 +171,16 @@ function signInGone(err: unknown): boolean {
   const root = err instanceof PartialPublish ? err.cause : err;
   if (!(root instanceof ProviderError)) return false;
   if (root.status === 401) return true;
+  if (root.status === 403 && /user used for authentication is suspended|account is suspended/i.test(root.said)) return true;
   return root.status === 400 && /invalid oauth|error validating access token|session has expired/i.test(root.said);
+}
+
+const RECENT_PUBLISH_FAILURE_TTL_MS = 60_000;
+
+function isTerminalPublishFailure(failure: SvcFailure): boolean {
+  return (
+    failure.word === "refused" || failure.word === "bad" || failure.word === "big" || failure.word === "deny" || failure.word === "auth"
+  );
 }
 
 function normalizePosts(
@@ -314,6 +323,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
   const now = opts.now ?? Date.now;
   const platform = adapter.platform;
   const publishInflight = new Map<string, Promise<{ items: { id: string; url: string }[]; error?: string }>>();
+  const recentPublishFailures = new Map<string, { readonly err: SvcFailure; readonly until: number }>();
   const replyInflight = new Map<string, Promise<{ id: string; url: string }>>();
 
   const cleanIdempotencyKey = (raw: string | undefined): string | undefined => {
@@ -553,6 +563,9 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
           creds.write(platform, holder, saved);
           opts.replySync?.touchRead(platform, holder, saved.account.id);
         }
+        for (const key of recentPublishFailures.keys()) {
+          if (key.startsWith(`${by}\u0000`)) recentPublishFailures.delete(key);
+        }
         return { account: accountOut(first) };
       },
       async logout(input, ctx) {
@@ -593,14 +606,23 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
         const article = normalizeArticle(input.article);
         const replyToId = input.replyToId?.trim() || undefined;
         if (reqId) {
-          const cached = idempotency.readPublish(platform, by, reqId, now());
+          const stampNow = now();
+          for (const [k, entry] of recentPublishFailures) {
+            if (entry.until <= stampNow) recentPublishFailures.delete(k);
+          }
+          const cached = idempotency.readPublish(platform, by, reqId, stampNow);
           if (cached) {
             return {
               items: cached.items.map((x) => ({ id: x.id, url: x.url })),
               ...(cached.error ? { error: cached.error } : {}),
             };
           }
-          const inflight = publishInflight.get(`${by}\u0000${reqId}`);
+          const key = `${by}\u0000${reqId}`;
+          const recentErr = recentPublishFailures.get(key);
+          if (recentErr && recentErr.until > stampNow) {
+            throw recentErr.err;
+          }
+          const inflight = publishInflight.get(key);
           if (inflight) return inflight;
         }
         const runPublish = async (): Promise<{ items: { id: string; url: string }[]; error?: string }> => {
@@ -626,12 +648,22 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
             const outItems = items.map((x) => ({ id: x.id, url: x.url }));
             if (reqId) {
               const stamp = now();
+              recentPublishFailures.delete(`${by}\u0000${reqId}`);
               idempotency.writePublish({ kind: "publish", platform, by, id: reqId, items: outItems, at: stamp }, stamp);
             }
             return { items: outItems };
           } catch (err) {
             if (!(err instanceof PartialPublish)) {
               meter.giveBack(by, posts.length);
+              if (reqId) {
+                const mapped = socialFailure(platform, err);
+                if (isTerminalPublishFailure(mapped)) {
+                  recentPublishFailures.set(`${by}\u0000${reqId}`, {
+                    err: mapped,
+                    until: now() + RECENT_PUBLISH_FAILURE_TTL_MS,
+                  });
+                }
+              }
               throw err;
             }
             meter.giveBack(by, posts.length - err.items.length);
