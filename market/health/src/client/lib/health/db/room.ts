@@ -198,6 +198,67 @@ const MAX_BUCKETS = 2000;
 
 const MAX_HOLD = 2 * 3_600_000;
 
+export interface RoomPastStay {
+  stay: string;
+  room: string;
+  name: string;
+  from: number;
+  to: number;
+  tz_min: number;
+  bed: boolean;
+}
+
+export function roomStays(db: Db): RoomPastStay[] {
+  const rows = db.all<{ stay: string; ext: string; name: string; source_id: number; metric_id: number; lo: number; hi: number }>(
+    `SELECT json_extract(i.meta, '$.stay') AS stay, s.external_id AS ext, s.name AS name, s.id AS source_id,
+        CAST(e.key AS INTEGER) AS metric_id, json_extract(e.value, '$[0]') AS lo, json_extract(e.value, '$[1]') AS hi
+       FROM import i JOIN source s ON s.id = i.source_id, json_each(i.meta, '$.span') e
+      WHERE s.connector = 'room' AND i.parser = '${PARSER}' AND i.status IN ('running', 'done') AND json_valid(i.meta)
+        AND json_type(i.meta, '$.stay') = 'text'`,
+  );
+  const bed = db.all<{ id: number }>("SELECT id FROM metric WHERE code = 'x:bed_temperature'")[0]?.id;
+  const tz = db.prepare("SELECT tz_min FROM observation WHERE metric_id = ? AND start_ms = ? AND source_id = ?");
+  const by = new Map<string, RoomPastStay & { last: [number, number, number] }>();
+  try {
+    for (const r of rows) {
+      const lo = Number(r.lo);
+      const hi = Number(r.hi);
+      if (!STAY.test(r.stay) || !Number.isSafeInteger(lo) || !Number.isSafeInteger(hi)) continue;
+      const [room = "", side] = r.ext.split("/");
+      if (!ROOM.test(room)) continue;
+      const cur = by.get(r.stay);
+      if (!cur) {
+        by.set(r.stay, {
+          stay: r.stay,
+          room,
+          name: r.name,
+          from: lo,
+          to: hi,
+          tz_min: 0,
+          bed: Number(r.metric_id) === bed,
+          last: [r.metric_id, hi, r.source_id],
+        });
+        continue;
+      }
+      if (!side) cur.name = r.name;
+      if (Number(r.metric_id) === bed) cur.bed = true;
+      cur.from = Math.min(cur.from, lo);
+      if (hi > cur.to) {
+        cur.to = hi;
+        cur.last = [r.metric_id, hi, r.source_id];
+      }
+    }
+    const out: RoomPastStay[] = [];
+    for (const { last, ...s } of by.values()) {
+      const t = tz.all<{ tz_min: number }>(last)[0]?.tz_min;
+      out.push({ ...s, tz_min: t === undefined ? 0 : Number(t) });
+    }
+    return out.sort((a, b) => b.from - a.from);
+  } finally {
+    tz.finalize();
+  }
+}
+
 export function roomSeries(
   db: Db,
   a: { room?: string | undefined; from: number; to: number; size: number; shift?: number | undefined; until?: number | undefined },

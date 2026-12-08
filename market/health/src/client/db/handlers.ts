@@ -42,7 +42,16 @@ import {
 } from "../lib/health/db/ocr.ts";
 import { initDb, pragmas } from "../lib/health/db/open.ts";
 import { confirmReview, lookupAlias } from "../lib/health/db/review.ts";
-import { importRoom, type RoomImport, roomFirst, roomLatest, roomSeries, SIDE_PRIORITY, setRoomFirst } from "../lib/health/db/room.ts";
+import {
+  importRoom,
+  type RoomImport,
+  roomFirst,
+  roomLatest,
+  roomSeries,
+  roomStays,
+  SIDE_PRIORITY,
+  setRoomFirst,
+} from "../lib/health/db/room.ts";
 import type { Cursor } from "../lib/health/db/subset.ts";
 import { type Inventory, inventory, nextAt } from "../lib/health/db/sync.ts";
 import { exportJob, type Job, type PackCheck, packCheck } from "../lib/health/db/sync-pack.ts";
@@ -546,6 +555,9 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return importRoom(db, a, now());
     },
 
+    roomStays() {
+      return roomStays(db);
+    },
     roomLatest(a: { room: string }) {
       return roomLatest(db, a.room);
     },

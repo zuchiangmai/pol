@@ -27,7 +27,8 @@ import { Privacy } from "./privacy.tsx";
 import { Progress, progressOf } from "./progress.tsx";
 import { EditRecord } from "./record.tsx";
 import { Review } from "./review.tsx";
-import { RoomCard, RoomNotices, useRoom } from "./room-self.tsx";
+import { PastStayPage, RoomHistory, RoomPastCard } from "./room-history.tsx";
+import { liveStayOf, RoomCard, RoomIntro, RoomNotices, usePastStays, useRoom } from "./room-self.tsx";
 import { ScanSheet } from "./scan-sheet.tsx";
 import { SecaReport } from "./seca.tsx";
 import { SelfService } from "./self.tsx";
@@ -125,6 +126,10 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   }, [deps]);
   useEffect(() => deps.onLanSynced(() => setVersion((n) => n + 1)), [deps]);
   const room = useRoom(deps, ready, refresh);
+  const liveStay = liveStayOf(room.stays, Date.now());
+  const allStays = usePastStays(deps, ready, `${version}|${room.stays.map((s) => `${s.stay}:${s.winTo ?? ""}:${s.to ?? ""}`).join(",")}`);
+  const pastStays = allStays?.filter((s) => s.stay !== liveStay?.stay) ?? null;
+  const navRoom = liveStay ? { room: liveStay.room, name: liveStay.name } : null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: version is how a refresh asks for a new reading
   useEffect(() => {
     if (!ready) return;
@@ -260,6 +265,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     sub === "chat" ||
     sub.startsWith("chat/") ||
     sub.startsWith("sources/") ||
+    sub.startsWith("sleep-room/history") ||
     device !== null ||
     secaDevice !== null;
   if (needsDb && view !== "opening" && view !== "ready") {
@@ -298,7 +304,21 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     );
   else if (onWhoopPage) page = <WhoopReturn deps={deps} ready={ready} done={whoopDone} back={toMore} />;
   else if (cloud) page = <CloudReturn key={sub} deps={deps} cloud={cloud} ready={ready} done={whoopDone} back={toMore} />;
-  else if (sub === "id") page = <Identity deps={deps} onShown={boost} back={up} />;
+  else if (sub === "sleep-room") page = <RoomIntro back={up} scan={() => scanDevice(deps)} />;
+  else if (sub === "sleep-room/history")
+    page = (
+      <RoomHistory deps={deps} stays={pastStays} current={navRoom} back={navRoom ? () => go(`health/s/${navRoom.room}`) : up} go={go} />
+    );
+  else if (sub.startsWith("sleep-room/history/")) {
+    const id = sub.slice("sleep-room/history/".length);
+    page = (
+      <PastStayPage
+        deps={deps}
+        stay={pastStays === null ? undefined : (pastStays.find((s) => s.stay === id) ?? null)}
+        back={() => go("health/sleep-room/history")}
+      />
+    );
+  } else if (sub === "id") page = <Identity deps={deps} onShown={boost} back={up} />;
   else if (sub === "link") page = <LinkHub deps={deps} back={toMore} />;
   else if (sub === "link/join") page = <LinkJoin deps={deps} back={toLink} />;
   else if (sub === "link/give") page = <LinkGive deps={deps} back={toLink} />;
@@ -370,12 +390,9 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           open={setEditing}
           apple={<AppleRow deps={deps} changed={refresh} dbReady={ready} onOpen={setAppleSheet} />}
           keepStart={appleSheet}
-          room={
-            <>
-              <RoomNotices deps={deps} room={room} />
-              <RoomCard deps={deps} room={room} rows={rows ?? undefined} />
-            </>
-          }
+          room={<RoomNotices deps={deps} room={room} />}
+          roomLive={liveStay ? <RoomCard deps={deps} room={room} /> : null}
+          roomPast={!liveStay && pastStays?.length ? <RoomPastCard deps={deps} stays={pastStays} go={go} /> : null}
         />
         <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
       </>
@@ -394,14 +411,16 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
             <SideNav
               here={
                 at ??
-                (sub === "seca" || sub === "fd" || sub === "bike" || sub === "sync" || sub === "id"
+                (sub === "seca" || sub === "fd" || sub === "bike"
                   ? sub
-                  : sub === "link" || sub === "link/join" || sub === "link/give"
-                    ? "link"
+                  : (navRoom !== null && secaDevice === navRoom.room) || sub === "sleep-room" || sub.startsWith("sleep-room/history")
+                    ? "room"
                     : null)
               }
               go={go}
-              scan={() => scanDevice(deps)}
+              room={navRoom}
+              roomPast={!!pastStays?.length}
+              roomKnown={room.loaded && (pastStays !== null || (!ready && view !== "opening"))}
               reports={{ seca: ready && !!scans?.length, fd: ready && !!fd?.length, bike: ready && !!rides?.length }}
             />
             <div className="h-body">{page}</div>

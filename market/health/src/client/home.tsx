@@ -19,7 +19,7 @@ import {
   Shapes,
   SmartphoneNfc,
 } from "lucide-react";
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type BikeRide, cardRow } from "./bike-model.ts";
 import { BikeReportRow } from "./bike-report.tsx";
 import type { BodyScan, Counts, LastLab, LatestRow } from "./db/handlers.ts";
@@ -209,6 +209,8 @@ interface HomeProps {
   apple?: ReactNode;
   keepStart?: boolean;
   room?: ReactNode;
+  roomPast?: ReactNode;
+  roomLive?: ReactNode;
 }
 
 function Start({ go, apple, upload }: { go(path: string): void; apple?: ReactNode; upload?(file: File): void }) {
@@ -289,7 +291,8 @@ export function Home(p: HomeProps) {
         ]
       : withBody;
   const latest = p.rows?.length ? Math.max(...p.rows.map(when)) : 0;
-  const empty = view === "ready" && !!p.rows && !groups.length && !scans.length;
+  const empty = view === "ready" && !!p.rows && !groups.length && !scans.length && !p.roomPast;
+  const cards = useMasonry();
   const start = empty || (view === "ready" && !!p.rows && !!p.keepStart);
   return (
     <div className="h-page h-dash">
@@ -377,8 +380,9 @@ export function Home(p: HomeProps) {
 
       {start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
 
-      {view === "ready" && groups.length ? (
-        <div className="h-cards">
+      {view === "ready" && (groups.length || p.roomPast || p.roomLive) ? (
+        <div className="h-cards" ref={cards}>
+          {p.roomLive}
           {groups.map((g) => (
             <CategoryCard
               key={g.category}
@@ -395,6 +399,7 @@ export function Home(p: HomeProps) {
               open={p.open}
             />
           ))}
+          {p.roomPast}
         </div>
       ) : null}
     </div>
@@ -402,6 +407,40 @@ export function Home(p: HomeProps) {
 }
 
 const SHOWN = 4;
+
+function useMasonry() {
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (!box || typeof ResizeObserver === "undefined") return;
+    const lay = () => {
+      const items = [...box.children].filter((c): c is HTMLElement => c instanceof HTMLElement);
+      const style = getComputedStyle(box);
+      if (style.gridTemplateColumns.split(" ").filter(Boolean).length < 2) {
+        delete box.dataset.masonry;
+        for (const el of items) el.style.gridRowEnd = "";
+        return;
+      }
+      box.dataset.masonry = "";
+      const row = Number.parseFloat(getComputedStyle(box).gridAutoRows) || 1;
+      const gap = Number.parseFloat(style.columnGap) || 0;
+      for (const el of items) el.style.gridRowEnd = `span ${Math.ceil((el.offsetHeight + gap) / row)}`;
+    };
+    const sizes = new ResizeObserver(lay);
+    const watch = () => {
+      sizes.disconnect();
+      for (const el of box.children) sizes.observe(el);
+      lay();
+    };
+    const kids = new MutationObserver(watch);
+    kids.observe(box, { childList: true });
+    watch();
+    return () => {
+      kids.disconnect();
+      sizes.disconnect();
+    };
+  }, [box]);
+  return setBox;
+}
 
 function UploadLab({ upload }: { upload: (file: File) => void }) {
   const fileIn = useRef<HTMLInputElement>(null);

@@ -411,7 +411,7 @@ export function More({
         {t("Data Sources")}
       </h2>
       <ul className="h-rows" aria-labelledby="h-more-src">
-        <RoomRow deps={deps} />
+        <RoomRow deps={deps} ready={dbReady} />
         <li>
           <RowButton
             icon={<History />}

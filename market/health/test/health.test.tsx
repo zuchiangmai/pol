@@ -376,39 +376,58 @@ test("the getting-started card is there with the network down: every way in is o
   expect(went).toEqual(["health/chat/new"]);
 });
 
-test("the wide screen's side panel: the pages, 报告 only once there is one, 其他设备, 身份码; each goes where it says, and marks where you are", () => {
+test("the wide screen's side panel keeps to the pages, offers the Sleep Room to everyone, lists reports only once there is one, and keeps More at the bottom", () => {
+  const h = domain("health");
   const went: string[] = [];
-  const labels = (box: Element) => [...box.querySelectorAll(".h-side-i")].map((b) => b.textContent);
+  const labels = (box: Element) => [...box.querySelectorAll(".h-side-i .h-side-l")].map((b) => b.textContent);
   const none = mount(<SideNav here="home" go={(p) => went.push(p)} />);
   expect(none.querySelector(".h-side-t")?.textContent).toBe("PhysiMind");
   expect(none.querySelector("[data-home]")).not.toBeNull();
-  expect(none.textContent).not.toContain("报告");
-  expect(labels(none)).toEqual(["看板", "健康助理", "更多", "局域网同步", "连接其他设备", "身份码"]);
-  const both = mount(<SideNav here="fd" go={(p) => went.push(p)} reports={{ seca: true, fd: true }} />);
+  expect(none.textContent).not.toContain(h("Reports"));
+  expect(none.textContent).not.toContain(h("Local Network Sync"));
+  expect(none.textContent).not.toContain(h("Identity code"));
+  expect(labels(none)).toEqual([h("Dashboard"), h("Assistant"), h("About the Sleep Room"), h("More")]);
+  const both = mount(
+    <SideNav
+      here="fd"
+      go={(p) => went.push(p)}
+      room={{ room: "e1-west", name: "E1 West" }}
+      reports={{ seca: true, fd: true, bike: false }}
+    />,
+  );
   expect(labels(both)).toEqual([
-    "看板",
-    "健康助理",
-    "更多",
-    "身体成分报告",
-    "VALD ForceDecks 测试记录",
-    "局域网同步",
-    "连接其他设备",
-    "身份码",
+    h("Dashboard"),
+    h("Assistant"),
+    "E1 West",
+    h("Body Composition Report"),
+    h("VALD ForceDecks Test Records"),
+    h("More"),
   ]);
-  expect(both.querySelector('[aria-current="page"]')?.textContent).toBe("VALD ForceDecks 测试记录");
+  expect(both.querySelector(".h-side-n")?.textContent).toBe(`, ${h("Checked in")}`);
+  expect(both.querySelector('[aria-current="page"] .h-side-l')?.textContent).toBe(h("VALD ForceDecks Test Records"));
   for (const b of both.querySelectorAll<HTMLButtonElement>(".h-side-i")) act(() => b.click());
-  expect(went).toEqual(["health", "health/chat", "health/more", "health/seca", "health/fd", "health/sync", "health/link", "health/id"]);
+  expect(went).toEqual(["health", "health/chat", "health/s/e1-west", "health/seca", "health/fd", "health/more"]);
+  const before = [...went];
+  const left = mount(<SideNav here="room" go={(p) => went.push(p)} roomPast />);
+  expect(left.querySelector(".h-side-n")).toBeNull();
+  expect(left.textContent).not.toContain("E1 West");
+  expect(left.querySelector('[aria-current="page"] .h-side-l')?.textContent).toBe(h("Stay History"));
+  act(() => left.querySelector<HTMLButtonElement>('[aria-current="page"]')?.click());
+  expect(went.slice(before.length)).toEqual(["health/sleep-room/history"]);
+  const loading = mount(<SideNav here="home" go={() => {}} roomKnown={false} />);
+  expect(loading.textContent).not.toContain(h("About the Sleep Room"));
 });
 
-test("the app tells its side panel where you are, and lists 报告 only with a report", async () => {
+test("the app tells its side panel where you are, and lists Reports only with a report", async () => {
   const { deps } = await openDeps();
-  const sync = mount(<App deps={deps} sub="sync" />);
+  const intro = mount(<App deps={deps} sub="sleep-room" />);
   await settle(5);
-  expect(sync.querySelector('.h-side [aria-current="page"]')?.textContent).toBe("局域网同步");
-  expect(sync.querySelector(".h-side")?.textContent).not.toContain("报告");
+  expect(intro.querySelector('.h-side [aria-current="page"] .h-side-l')?.textContent).toBe(domain("health")("About the Sleep Room"));
+  expect(intro.querySelector(".h-side")?.textContent).not.toContain(domain("health")("Reports"));
+  expect(intro.querySelector(".h-room-page h1")?.textContent).toContain(domain("health")("Sleep Room"));
   const home = mount(<App deps={deps} sub="" />);
   await settle(5);
-  expect(home.querySelector('.h-side [aria-current="page"]')?.textContent).toBe("看板");
+  expect(home.querySelector('.h-side [aria-current="page"] .h-side-l')?.textContent).toBe(domain("health")("Dashboard"));
   expect(home.querySelector(".h-top h1 .h-top-w")?.textContent).toBe("看板");
   await deps.db.rpc.ingest({
     doc: {
@@ -427,7 +446,7 @@ test("the app tells its side panel where you are, and lists 报告 only with a r
   const seca = mount(<App deps={deps} sub="seca" />);
   await settle(5);
   expect(seca.querySelector(".h-side")?.textContent).toContain("报告");
-  expect(seca.querySelector('.h-side [aria-current="page"]')?.textContent).toBe("身体成分报告");
+  expect(seca.querySelector('.h-side [aria-current="page"] .h-side-l')?.textContent).toBe(domain("health")("Body Composition Report"));
   expect(seca.querySelector(".h-side")?.textContent).not.toContain("VALD ForceDecks");
 });
 
