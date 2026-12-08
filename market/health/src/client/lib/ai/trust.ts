@@ -18,8 +18,12 @@ export const PHALA = {
   reviewedGateway: ["e5b009c0d5c3dd7bb543d890b935463f49d892deadc6bda341c80ba9e1ae2e08"],
   upstreamKmsCa: [
     "3059301306072a8648ce3d020106082a8648ce3d03010703420004e8e325a477b0bf22800dc927a46c68638938d283fe73d1f9028eeac7028193f3470122193875f598b7addc503e534712ab437b4120776bbac32ddf8897f844ee",
+    "3059301306072a8648ce3d020106082a8648ce3d03010703420004ea1c6e8bc884ba04d64ca8ffe6ceb7d9e23d8e85fb261f31e31dd60bde7a28181ce327c6989d3263a2ca9abbe81dfa218dd7027df22eab479176396b0f4c637e",
   ],
-  upstreamCompose: ["3672176ea6df3e6f565235c867038991eb6ad8764a30d75b9fc96cc0ede40c9f"],
+  upstreamCompose: [
+    "3672176ea6df3e6f565235c867038991eb6ad8764a30d75b9fc96cc0ede40c9f",
+    "7e1bbd1d88b07c688458ae9199644adf6ef8e81c77ee1819c2400de7a63ac579",
+  ],
   upstreamVerifier: "private-ai-verifier/phala-direct/v1",
   nrasProxy: `${HEALTH_BACKEND}/h/1/nras/gpu`,
   nrasIssuer: "https://nras.attestation.nvidia.com",
