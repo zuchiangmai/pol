@@ -56,6 +56,7 @@ import { ChoiceSheet } from "./choice-sheet.tsx";
 import { PageSheet } from "./page-sheet.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./desk.css";
+import "./edit.css";
 import { type Arranging, type Grip, type Sizer, type Spans, useArrange } from "./drag.ts";
 import { useHold } from "./press.ts";
 import { useQuickCaptureClick } from "./quick-keys.ts";
