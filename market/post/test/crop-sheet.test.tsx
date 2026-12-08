@@ -476,9 +476,13 @@ test("PostPage exposes crop entries on media thumbs, Material Studio cards, and 
     expect(document.body.querySelector('.ps-crop-preset[aria-selected="true"]')?.textContent).toBe("1.91:1 FB");
     await act(async () => (document.body.querySelector(".ui-sheet-close") as HTMLButtonElement).click());
 
-    const matCropBtn = [...box.querySelectorAll(".ps-source-row .ps-mat-btn")].find((b) => b.textContent === "裁切") as HTMLButtonElement;
-    expect(matCropBtn).not.toBeUndefined();
-    await act(async () => matCropBtn.click());
+    expect(box.querySelector(".ps-source-row .ps-mat-btn")).toBeNull();
+    const quickAddBtn = box.querySelector<HTMLButtonElement>(".ps-source-row .ps-hover-add")!;
+    await act(async () => quickAddBtn.click());
+
+    const cropThumbs = [...box.querySelectorAll<HTMLButtonElement>(".ps-media-crop")];
+    expect(cropThumbs).toHaveLength(2);
+    await act(async () => cropThumbs[1]!.click());
     await act(async () => fireImageLoad(document.body.querySelector(".ps-crop-img") as HTMLImageElement, 1200, 1200));
     await act(async () =>
       ([...document.body.querySelectorAll("button")].find((b) => b.textContent === "确认裁切") as HTMLButtonElement).click(),

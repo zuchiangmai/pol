@@ -47,6 +47,22 @@ export interface SocialPostIn {
   readonly media?: readonly SocialMediaIn[];
 }
 
+export type SocialArticleBlockKind = "heading" | "paragraph" | "quote" | "image";
+
+export interface SocialArticleBlockIn {
+  readonly kind: SocialArticleBlockKind;
+  readonly text?: string;
+  readonly media?: SocialMediaIn;
+  readonly caption?: string;
+}
+
+export interface SocialArticleIn {
+  readonly title: string;
+  readonly lead?: string;
+  readonly blocks: readonly SocialArticleBlockIn[];
+  readonly draftOnly?: boolean;
+}
+
 export interface SentItem {
   readonly id: string;
   readonly url: string;
@@ -61,6 +77,7 @@ export interface ScheduledJob {
   readonly handle?: string;
   readonly runAt: number;
   readonly posts: readonly SocialPostIn[];
+  readonly article?: SocialArticleIn;
   readonly channel?: string;
   readonly caption?: string;
   readonly preview: string;

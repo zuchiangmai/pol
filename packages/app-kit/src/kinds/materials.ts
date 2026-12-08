@@ -400,6 +400,13 @@ function stripHeadingPunct(raw: string): string {
   return raw.replace(/[。！？!?；;，,、：:.\s—–-]+$/u, "").trim();
 }
 
+function normalizeTranscriptProse(raw: string): string {
+  return raw
+    .replace(/\s+/g, " ")
+    .replace(/([.!?])([A-Z])/g, "$1 $2")
+    .trim();
+}
+
 function truncateHeadingAtBoundary(text: string, maxLen: number): string {
   const clean = stripHeadingPunct(text);
   if (clean.length <= maxLen) return clean;
@@ -446,8 +453,8 @@ function deriveChapterHeading(
 function pickChapterQuote(
   t0: number,
   t1: number,
-  paragraphs: readonly string[],
-  heading: string,
+  _paragraphs: readonly string[],
+  _heading: string,
   take?: Take,
   transcript?: TranscriptFile,
 ): string | undefined {
@@ -468,29 +475,13 @@ function pickChapterQuote(
           }
         }
         if (best && bestDist <= 30_000) {
-          const segText = best.text.replace(/\s+/g, " ").trim();
+          const segText = normalizeTranscriptProse(best.text);
           const note = matchedMark.text?.trim();
           return note ? `${segText} (${note})` : segText;
         }
       }
       if (matchedMark.text?.trim()) return matchedMark.text.trim();
     }
-  }
-
-  const sentences: string[] = [];
-  for (const para of paragraphs) {
-    const matches = para.match(/[^。！？!?.…]+[。！？!?.…]?/gu) ?? [];
-    for (const raw of matches) {
-      const clean = raw.replace(/\s+/g, " ").trim();
-      if (clean.length > 0) sentences.push(clean);
-    }
-  }
-  if (sentences.length < 2) return undefined;
-  const headingNorm = stripHeadingPunct(heading).toLowerCase();
-  for (const sent of sentences) {
-    const norm = stripHeadingPunct(sent).toLowerCase();
-    if (norm === headingNorm) continue;
-    if (sent.length >= 24 && sent.length <= 140) return sent;
   }
   return undefined;
 }
@@ -502,7 +493,7 @@ function mergeSegsIntoParagraphs(segs: readonly TranscriptSeg[]): string[] {
   let prevEnd = Number.NEGATIVE_INFINITY;
 
   for (const seg of segs) {
-    const piece = seg.text.replace(/\s+/g, " ").trim();
+    const piece = normalizeTranscriptProse(seg.text);
     if (!piece) continue;
     if (!cur) {
       cur = piece;
@@ -552,7 +543,7 @@ export function readDeckArticle(bytes: Uint8Array): DeckArticleContent | undefin
     const paragraphs: DeckArticlePara[] = [];
     for (const p of Array.isArray(sec.paragraphs) ? sec.paragraphs : []) {
       if (!isPlainObject(p) || typeof p.text !== "string") continue;
-      const clean = p.text.replace(/\s+/g, " ").trim().slice(0, 4000);
+      const clean = normalizeTranscriptProse(p.text).slice(0, 4000);
       if (clean !== "") paragraphs.push({ t: nonNegMs(p.t) ?? at, text: clean });
     }
     if (paragraphs.length === 0) continue;
@@ -1097,7 +1088,7 @@ export function archiveMaterialsUnit(
 
             const resolvedTitle = editedTitle ?? (deck.body.title.trim() || slideFiles[0]?.name || "Illustrated Deck");
             const about = editedAbout !== undefined ? editedAbout : (deck.body.about ?? "").trim();
-            const excerpt = about || inlineQuotes[0]?.text || resolvedTitle;
+            const excerpt = about || inlineQuotes[0]?.text || "";
             const auth =
               source === "archive"
                 ? authorizedSharer?.who?.trim()

@@ -19,6 +19,7 @@ function modelOf(device: ReturnType<typeof start>): PostDriver {
 test("converts Illustrated Deck (with arc/article) offline into article & thread drafts, stages media, and exports watermark-free rich HTML", async () => {
   const uploadedBlobs: { mime: string; size: number }[] = [];
   const xPublished: unknown[] = [];
+  const xArticlesReceived: unknown[] = [];
 
   const device = start(postApp, {
     me: ADA,
@@ -43,6 +44,11 @@ test("converts Illustrated Deck (with arc/article) offline into article & thread
         }
         if (call === "publish") {
           xPublished.push(input.posts);
+          if (input.article) xArticlesReceived.push(input.article);
+          const art = input.article as { draftOnly?: boolean } | undefined;
+          if (art?.draftOnly) {
+            return { items: [{ id: "art-draft-77", url: "https://x.com/compose/articles" }] };
+          }
           return { items: [{ id: "tw-long-1", url: "https://x.com/ada_notes/status/9001" }] };
         }
         return {};
@@ -163,11 +169,23 @@ test("converts Illustrated Deck (with arc/article) offline into article & thread
   expect(rich.html).not.toContain("SWIPE");
   expect(rich.html).not.toContain("@ada_notes");
 
+  const pushedDraft = await model.pushXArticleDraft(draftId);
+  expect(pushedDraft).toEqual({ id: "art-draft-77", url: "https://x.com/compose/articles", handle: "ada_notes" });
+  expect(model.sources.studio.getSnapshot().drafts.some((d) => d.id === draftId)).toBe(true);
+  expect(xArticlesReceived[0]).toMatchObject({
+    title: "从预测市场到信息金融",
+    draftOnly: true,
+  });
+
   const outcome = await model.publishDraft({ draftId });
   expect(outcome.sentCount).toBe(1);
   expect(outcome.errors).toEqual([]);
-  expect(xPublished.length).toBe(1);
-  const sentBatch = xPublished[0] as { text: string; media?: { cid: string }[] }[];
+  expect(xPublished.length).toBe(2);
+  expect(xArticlesReceived[1]).toMatchObject({
+    title: "从预测市场到信息金融",
+  });
+  expect((xArticlesReceived[1] as { draftOnly?: boolean }).draftOnly).toBeUndefined();
+  const sentBatch = xPublished[1] as { text: string; media?: { cid: string }[] }[];
   expect(sentBatch.length).toBe(1);
   expect(sentBatch[0]?.text.length).toBeGreaterThan(150);
   expect(sentBatch[0]?.media?.map((m) => m.cid)).toEqual([coverPic.cid, slide2Pic.cid]);
@@ -329,4 +347,152 @@ test("falls back automatically from X Long Post to chapter-aligned illustrated X
   expect(noteKey.length).toBeGreaterThan(0);
   await device.settle();
   expect(device.records("post/note").length).toBe(2);
+});
+
+test("Pain, Posture & the Nervous System regression: zero duplicate title/lead, zero triplicated spoken headings/captions, clean X Articles root HTML without <article> wrapper, and AI article polish preserving slide figures", async () => {
+  const device = start(postApp, {
+    me: ADA,
+    city: CITY,
+    now: NOW,
+    roles: [],
+    services: {
+      ai: async (call: string, input: ValueMap): Promise<ValueMap> => {
+        if (call === "chat") {
+          const msgs = input.messages as { content: string }[];
+          const prompt = msgs[0]?.content ?? "";
+          if (prompt.includes("shallow breathing")) {
+            return {
+              text: "## Diaphragmatic Breathing\n\nChronic neck and chest breathing overloads accessory muscles around the cervical spine.\n\nShifting back to diaphragmatic respiration restores baseline ribcage mechanics.",
+            };
+          }
+          return {
+            text: "## Postural Alignment\n\nWhen the skull drifts forward by every two centimeters, cervical load doubles across the upper trapezius and suboccipital muscles.",
+          };
+        }
+        return {};
+      },
+    },
+  });
+
+  device.seed(CITY, {
+    type: "city/role",
+    key: "r-ada",
+    to: CITY,
+    at: NOW - 60_000,
+    body: { who: ADA, kind: "resident", ok: true },
+  });
+
+  const rawTalkBytes = utf8(
+    JSON.stringify({
+      v: 1,
+      segs: [
+        {
+          t: 0,
+          d: 7_000,
+          sp: "s1",
+          text: "Next is shallow breathing. Also see this on the title: Breathing from the neck and the shoulders instead of the diaphragm.",
+        },
+        {
+          t: 8_000,
+          d: 9_000,
+          sp: "s1",
+          text: "Thank you.What's your name? Alan. Alan. Thank you for this.",
+        },
+        {
+          t: 40_000,
+          d: 10_000,
+          sp: "s1",
+          text: "So we want the shoulder in the middle of the chest and the back.So here on Alan, his ear is 4 to 5 cm forwards.",
+        },
+      ],
+    }),
+  );
+  const rawTalkCid = "bafkreipainposturerawtalk";
+  device.files.set(rawTalkCid, { bytes: rawTalkBytes, type: "application/json", state: "sent" });
+  const p1Pic = await device.ctx.files.put(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), "image/jpeg");
+  const p2Pic = await device.ctx.files.put(new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0xff, 0xd9]), "image/jpeg");
+
+  device.seed(ADA, {
+    type: "tape/take",
+    key: "take-posture",
+    to: CITY,
+    at: NOW - 50_000,
+    body: {
+      event: "",
+      title: "Pain, Posture & the Nervous System",
+      start: NOW - 120_000,
+      end: NOW - 50_000,
+      parts: [{ n: 0, file: "bafkreiaudioposture", size: 1024, t0: 0, dur: 70_000, mime: "audio/webm", lv: "357864" }],
+      speakers: [{ sp: "s1", name: "Speaker" }],
+      text: { file: rawTalkCid, size: rawTalkBytes.byteLength },
+    },
+  });
+
+  device.seed(ADA, {
+    type: "arc/deck",
+    key: "deck-posture",
+    to: CITY,
+    at: NOW - 40_000,
+    body: {
+      title: "Pain, Posture & the Nervous System",
+      pages: 2,
+      files: [{ cid: "bafkreiposturepdf", type: "application/pdf", size: 4096 }],
+      take: `${ADA}~take-posture`,
+      cover: { cid: p1Pic.cid, type: "image/jpeg", size: 4, w: 1200, h: 675 },
+    },
+  });
+
+  device.seed(ADA, {
+    type: "arc/flip",
+    key: `${ADA}~deck-posture`,
+    to: CITY,
+    at: NOW - 35_000,
+    body: {
+      flips: [
+        { t: 0, page: 1 },
+        { t: 38_000, page: 2 },
+      ],
+      end: 70_000,
+      src: "hand",
+    },
+  });
+
+  await device.settle();
+  const model = modelOf(device);
+  const draftId = await model.createDraftFromDeck({
+    itemId: `arc:${ADA}~deck-posture`,
+    format: "article",
+    slides: [
+      { page: 1, media: { cid: p1Pic.cid, mime: "image/jpeg", alt: "Slide 1" } },
+      { page: 2, media: { cid: p2Pic.cid, mime: "image/jpeg", alt: "Slide 2" } },
+    ],
+  });
+
+  const created = model.sources.studio.getSnapshot().drafts.find((d) => d.id === draftId)!;
+  expect(created.title).toBe("Pain, Posture & the Nervous System");
+  expect(created.lead).toBe("");
+
+  const blocks = created.blocks ?? [];
+  expect(blocks.filter((b) => b.kind === "heading")).toEqual([]);
+  expect(blocks.filter((b) => b.kind === "quote")).toEqual([]);
+  const imageBlocks = blocks.filter((b) => b.kind === "image");
+  expect(imageBlocks.length).toBe(2);
+  expect(imageBlocks[0]?.caption ?? "").toBe("");
+  expect(imageBlocks[1]?.caption ?? "").toBe("");
+
+  const allParaText = blocks
+    .filter((b) => b.kind === "paragraph")
+    .map((b) => b.text ?? "")
+    .join("\n\n");
+  expect(allParaText).toContain("Thank you. What's your name?");
+  expect(allParaText).toContain("the back. So here on Alan");
+
+  const xRich = articleToRichHtml(created, undefined, { mode: "x-articles" });
+  expect(xRich.html).not.toContain("<article>");
+  expect(xRich.html).not.toContain("<h1>");
+  expect(xRich.html).not.toContain("[Figure");
+  expect(xRich.plainText).not.toContain("[Figure");
+
+  const polished = await model.polishSegment(blocks.find((b) => b.kind === "paragraph")!.text!, "article");
+  expect(polished).toContain("Diaphragmatic Breathing");
 });

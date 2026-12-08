@@ -71,6 +71,9 @@ import {
   QUEUED_PER_ASKER,
   type QueueStore,
   type ScheduledJob,
+  type SocialArticleBlockIn,
+  type SocialArticleBlockKind,
+  type SocialArticleIn,
   type SocialAuditAction,
   type SocialAuditEntry,
   type SocialCred,
@@ -186,9 +189,59 @@ function normalizePosts(
       ...(m.alt ? { alt: m.alt.slice(0, 1000) } : {}),
     }));
     if (!text && media.length === 0) throw new SvcFailure("bad", "each post needs text or media");
-    if (text.length > 5000) throw new SvcFailure("big", "post text exceeds 5000 characters");
+    if (text.length > 25_000) throw new SvcFailure("big", "post text exceeds 25000 characters");
     return { text, ...(media.length > 0 ? { media } : {}) };
   });
+}
+
+const ARTICLE_KINDS = new Set<SocialArticleBlockKind>(["heading", "paragraph", "quote", "image"]);
+
+function normalizeArticle(
+  raw:
+    | {
+        readonly title: string;
+        readonly lead?: string;
+        readonly blocks: readonly {
+          readonly kind: string;
+          readonly text?: string;
+          readonly media?: { readonly cid: string; readonly mime: string; readonly alt?: string };
+          readonly caption?: string;
+        }[];
+        readonly draftOnly?: boolean;
+      }
+    | undefined,
+): SocialArticleIn | undefined {
+  if (!raw) return undefined;
+  const title = raw.title.trim().slice(0, 500) || "Untitled";
+  const lead = raw.lead?.trim().slice(0, 2_000);
+  if (raw.blocks.length > 200) throw new SvcFailure("big", "article exceeds 200 blocks");
+  const blocks: SocialArticleBlockIn[] = [];
+  for (const b of raw.blocks) {
+    const kind = b.kind.trim() as SocialArticleBlockKind;
+    if (!ARTICLE_KINDS.has(kind)) throw new SvcFailure("bad", `unknown article block kind ${b.kind}`);
+    const text = b.text?.trim();
+    if (text && text.length > 25_000) throw new SvcFailure("big", "article block exceeds 25000 characters");
+    const caption = b.caption?.trim().slice(0, 1_000);
+    const media = b.media
+      ? {
+          cid: b.media.cid.trim(),
+          mime: b.media.mime.trim(),
+          ...(b.media.alt ? { alt: b.media.alt.slice(0, 1000) } : {}),
+        }
+      : undefined;
+    if (kind === "image") {
+      if (!media?.cid) continue;
+      blocks.push({ kind, media, ...(caption ? { caption } : {}) });
+    } else if (text) {
+      blocks.push({ kind, text });
+    }
+  }
+  return {
+    title,
+    ...(lead ? { lead } : {}),
+    blocks,
+    ...(raw.draftOnly ? { draftOnly: true } : {}),
+  };
 }
 
 const accountOut = (c: SocialCred) => ({
@@ -532,6 +585,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
         const { holder, cred } = resolvePostTarget(by, input.owner, input.holder, input.account);
         const reqId = cleanIdempotencyKey(input.id);
         const posts = normalizePosts(input.posts);
+        const article = normalizeArticle(input.article);
         const replyToId = input.replyToId?.trim() || undefined;
         if (reqId) {
           const cached = idempotency.readPublish(platform, by, reqId, now());
@@ -553,6 +607,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
                   cred,
                   {
                     posts,
+                    ...(article ? { article } : {}),
                     ...(input.channel ? { channel: input.channel } : {}),
                     ...(input.caption ? { caption: input.caption } : {}),
                     ...(replyToId ? { replyToId } : {}),
@@ -615,8 +670,9 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
           throw new SvcFailure("bad", "scheduled time must be in the future");
         }
         const posts = normalizePosts(input.posts);
+        const article = normalizeArticle(input.article);
         if (queue.countQueued(platform, by) >= QUEUED_PER_ASKER) throw new SvcFailure("full", "too many scheduled posts queued");
-        const preview = (posts[0]?.text ?? input.caption ?? "").slice(0, 140);
+        const preview = (article?.title ?? posts[0]?.text ?? input.caption ?? "").slice(0, 140);
         queue.upsert({
           id,
           platform,
@@ -626,6 +682,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
           handle: cred.account.handle,
           runAt,
           posts,
+          ...(article ? { article } : {}),
           ...(input.channel ? { channel: input.channel } : {}),
           ...(input.caption ? { caption: input.caption } : {}),
           preview,
@@ -845,6 +902,7 @@ export function startSocialScheduler(opts: {
         cred,
         {
           posts: job.posts,
+          ...(job.article ? { article: job.article } : {}),
           ...(job.channel ? { channel: job.channel } : {}),
           ...(job.caption ? { caption: job.caption } : {}),
         },

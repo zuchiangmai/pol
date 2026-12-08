@@ -2,7 +2,7 @@ import { buildDeckChapters, type DeckChapter, formatMaterialClock, isDeckMateria
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { DeckSlideAttachment, DraftFormat, InsTheme, MaterialItem, MediaAttachment, MediaOrigin, TapeQuote } from "../model.ts";
 import { formatVideoDuration } from "../video.ts";
-import { type OpenedDeckSlides, openDeckSlides } from "./deck-slides.ts";
+import { extractDeckAssetsForDraft, type OpenedDeckSlides, openDeckSlides } from "./deck-slides.ts";
 
 export type PostTranslate = (key: string, values?: Readonly<Record<string, string | number>>) => string;
 
@@ -257,37 +257,21 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
   const handleDeckConversion = async (format: DraftFormat): Promise<void> => {
     setConverting(true);
     try {
-      const targetPages = [...new Set(chapters.map((c) => c.slide).filter((p) => p >= 1 && p <= totalPages))].slice(
-        0,
-        format === "article" ? 12 : 6,
-      );
-      if (targetPages.length === 0) targetPages.push(1);
-      const slides: DeckSlideAttachment[] = [];
-      if (openedDeck) {
-        for (const page of targetPages) {
-          const rendered = await openedDeck.renderSlideJpeg(page, 1600);
-          if (!rendered) continue;
-          const saved = await onSaveMedia(rendered.bytes, "image/jpeg", `${item.title} — P${page}`, {
-            origin: item.source === "private" ? "pod" : "archive",
-            fromRef: item.ref,
-            width: rendered.width,
-            height: rendered.height,
-          });
-          slides.push({ page, media: saved });
-        }
-      }
-      const slideTextsObj: Record<number, string> = {};
-      if (openedDeck) {
-        for (const [k, v] of openedDeck.slideTexts.entries()) {
-          slideTextsObj[k] = v;
-        }
-      }
+      const extracted = await extractDeckAssetsForDraft({
+        item,
+        format,
+        preloadedChapters: chapters,
+        ...(openedDeck ? { openedDeck } : {}),
+        ...(onLoadDeckChapters ? { loadDeckChapters: onLoadDeckChapters } : {}),
+        ...(onReadMaterialFile ? { readMaterialFile: onReadMaterialFile } : {}),
+        saveMedia: onSaveMedia,
+      });
       await onConvertDeck({
         item,
         format,
-        chapters,
-        slides,
-        slideTexts: slideTextsObj,
+        chapters: extracted.chapters,
+        slides: extracted.slides,
+        slideTexts: extracted.slideTexts,
       });
       onClose();
     } finally {
@@ -465,6 +449,13 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
                 ) : (
                   chapters.map((ch) => {
                     const synced = ch.slide === slidePage;
+                    const firstP = (ch.paragraphs[0] ?? "").trim().toLowerCase();
+                    const cleanH = ch.heading.trim();
+                    const showHeading =
+                      cleanH.length > 0 &&
+                      cleanH.toLowerCase() !== item.title.trim().toLowerCase() &&
+                      !/^slide\s+\d+$/i.test(cleanH) &&
+                      !firstP.startsWith(cleanH.toLowerCase());
                     return (
                       <div key={`${ch.index}-${ch.slide}`} className={`ps-chapter-blk${synced ? " synced" : ""}`}>
                         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
@@ -479,12 +470,12 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
                           <button
                             type="button"
                             className="ps-mat-btn"
-                            onClick={() => clipText([ch.heading, ...ch.paragraphs].filter(Boolean).join("\n\n"))}
+                            onClick={() => clipText([...(showHeading ? [cleanH] : []), ...ch.paragraphs].filter(Boolean).join("\n\n"))}
                           >
                             + {t("Clip")}
                           </button>
                         </div>
-                        <div style={{ fontWeight: 650, fontSize: 14.5, marginBottom: 6 }}>{ch.heading}</div>
+                        {showHeading ? <div style={{ fontWeight: 650, fontSize: 14.5, marginBottom: 6 }}>{cleanH}</div> : null}
                         {keyedStrings(ch.paragraphs).map((entry) => (
                           <p key={entry.key} style={{ margin: "0 0 8px", fontSize: 13.5, lineHeight: 1.62 }}>
                             {entry.text}

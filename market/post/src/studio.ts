@@ -35,6 +35,7 @@ import {
   articleToLongPostText,
   articleToPlatformPosts,
   articleToThreadSegments,
+  articleToXArticlePayload,
   articleToXFallbackPosts,
   deckChaptersToArticle,
   deckChaptersToThreadSegments,
@@ -1107,11 +1108,17 @@ export function postStudio(ctx: PostCtx): PostModel {
     if (!svc || !account || account.broken) return { ...base, state: "undelivered" };
     try {
       const posts = postsFor(draft, target.platform, insSlides);
-      await stagePostsMedia(svc, target.platform, posts, staged ?? new Map());
+      const xArticle = draft.format === "article" && target.platform === "x" ? articleToXArticlePayload(draft) : undefined;
+      const stageTarget = staged ?? new Map();
+      await stagePostsMedia(svc, target.platform, posts, stageTarget);
+      if (xArticle && xArticle.media.length > 0) {
+        await stagePostsMedia(svc, target.platform, [{ text: "", media: [...xArticle.media] }], stageTarget);
+      }
       await svc.call("schedule", {
         id: draft.id,
         runAt: Math.round(runAt),
         posts,
+        ...(xArticle ? { article: xArticle.article } : {}),
         ...extrasFor(draft, target.platform),
         ...accountArgs(target, account),
       });
@@ -1435,17 +1442,23 @@ export function postStudio(ctx: PostCtx): PostModel {
           continue;
         }
         try {
+          const xArticle =
+            draft.format === "article" && target.platform === "x" && skip === 0 ? articleToXArticlePayload(draft) : undefined;
           await stagePostsMedia(svc, target.platform, posts, staged);
+          if (xArticle && xArticle.media.length > 0) {
+            await stagePostsMedia(svc, target.platform, [{ text: "", media: [...xArticle.media] }], staged);
+          }
           const replyToId = prev?.state === "partial" && prev.lastId ? prev.lastId : undefined;
           const extras = extrasFor(draft, target.platform);
           let activePosts = posts;
           let activeAllLength = all.length;
-          const sendBatch = (batch: SocialPost[]) => {
+          const sendBatch = (batch: SocialPost[], includeArticle: boolean) => {
             const id = publishIdempotencyKey(draft.id, target, skip, replyToId, extras, batch);
             return askSameSendAgainWhenLate(() =>
               svc.call("publish", {
                 id,
                 posts: batch,
+                ...(includeArticle && xArticle ? { article: xArticle.article } : {}),
                 ...(replyToId ? { replyToId } : {}),
                 ...extras,
                 ...accountArgs(target, account),
@@ -1454,7 +1467,7 @@ export function postStudio(ctx: PostCtx): PostModel {
           };
           let res: Awaited<ReturnType<typeof sendBatch>>;
           try {
-            res = await sendBatch(activePosts);
+            res = await sendBatch(activePosts, Boolean(xArticle));
           } catch (firstErr) {
             const firstText = activePosts[0]?.text ?? "";
             const errDetail =
@@ -1467,7 +1480,7 @@ export function postStudio(ctx: PostCtx): PostModel {
               target.platform === "x" &&
               skip === 0 &&
               activePosts.length === 1 &&
-              measureXPost(firstText).over &&
+              (Boolean(xArticle) || measureXPost(firstText).over) &&
               isXLongPostTierRejection(combinedErrText);
             if (!canFallbackThread) throw firstErr;
             const fallbackPosts = articleToXFallbackPosts(draft, now, (texts) => formatXPosts({ texts, numbered: draft.xNumbered })).map(
@@ -1479,7 +1492,7 @@ export function postStudio(ctx: PostCtx): PostModel {
             await stagePostsMedia(svc, target.platform, fallbackPosts, staged);
             activePosts = fallbackPosts;
             activeAllLength = fallbackPosts.length;
-            res = await sendBatch(fallbackPosts);
+            res = await sendBatch(fallbackPosts, false);
           }
           const first = res.items[0];
           const targetHolder = target.owner === "delegated" ? (target.holder ?? account?.holder) : undefined;
@@ -2067,9 +2080,11 @@ export function postStudio(ctx: PostCtx): PostModel {
       const trimmed = text.trim();
       if (!trimmed) throw new Error("Write something first.");
       const prompt =
-        mode === "polish"
-          ? `Polish the following social media post in its original language. Preserve its meaning and keep a restrained, measured tone within 260 Latin characters (or 130 CJK characters). Output only the rewritten post text:\n\n${trimmed}`
-          : `Write the next segment of a social media thread continuing directly from the text below, in the same language as the input. Keep a natural, restrained tone within 260 Latin characters (or 130 CJK characters). Output only the continuation text:\n\n${trimmed}`;
+        mode === "article"
+          ? `Rewrite the following spoken talk transcript section into clean, publication-ready article prose in its original language. Preserve the speaker's core arguments, concrete examples, and measurements, remove stage filler, audience greetings, and transcription glitches, and separate paragraphs with a blank line. Do not add markdown fences or commentary:\n\n${trimmed.slice(0, 12_000)}`
+          : mode === "polish"
+            ? `Polish the following social media post in its original language. Preserve its meaning and keep a restrained, measured tone within 260 Latin characters (or 130 CJK characters). Output only the rewritten post text:\n\n${trimmed}`
+            : `Write the next segment of a social media thread continuing directly from the text below, in the same language as the input. Keep a natural, restrained tone within 260 Latin characters (or 130 CJK characters). Output only the continuation text:\n\n${trimmed}`;
       const res = await ai.call("chat", { messages: [{ role: "user", content: prompt }] });
       return res.text.trim();
     },
@@ -2367,6 +2382,73 @@ export function postStudio(ctx: PostCtx): PostModel {
       const trimmed = cid.trim();
       if (!trimmed) return undefined;
       return ctx.files.read(trimmed).catch(() => undefined);
+    },
+
+    async pushXArticleDraft(draftId, requestedTarget) {
+      await loaded;
+      const found = localCell.getSnapshot().drafts.find((d) => d.id === draftId);
+      if (!found) throw new Error("Couldn’t find this draft.");
+      const draft = pinDraft(found, platformsNow());
+      if (contentOf(draft).length === 0) throw new Error("Write something first.");
+      assertXWithinLimit(draft);
+      assertVideoWithinLimits(draft, ["x"]);
+
+      const svc = socialBridge(ctx, "x");
+      if (!svc) throw new Error("X service is offline.");
+
+      const platforms = platformsNow();
+      let chosenTarget: DraftTarget | undefined = requestedTarget;
+      let account = chosenTarget ? accountOf(platforms, chosenTarget) : undefined;
+      if (!account || account.broken) {
+        for (const tg of draft.targets) {
+          if (tg.platform !== "x") continue;
+          const acc = accountOf(platforms, tg);
+          if (acc && !acc.broken) {
+            chosenTarget = tg;
+            account = acc;
+            break;
+          }
+        }
+      }
+      if (!account || account.broken) {
+        const firstX = platforms.find((p) => p.platform === "x")?.accounts.find((a) => !a.broken);
+        if (firstX) {
+          chosenTarget = {
+            platform: "x",
+            owner: firstX.owner,
+            ...(firstX.holder ? { holder: firstX.holder } : {}),
+            account: firstX.id,
+          };
+          account = firstX;
+        }
+      }
+      if (!chosenTarget || !account || account.broken) {
+        throw refusal("Connect an X account first.");
+      }
+
+      const xArticle = articleToXArticlePayload(draft, { draftOnly: true });
+      const fallbackPosts = postsFor(draft, "x", undefined);
+      const staged = new Map<SocialPlatform, Set<string>>();
+      await stagePostsMedia(svc, "x", fallbackPosts, staged);
+      if (xArticle.media.length > 0) {
+        await stagePostsMedia(svc, "x", [{ text: "", media: [...xArticle.media] }], staged);
+      }
+
+      const id = `xdraft-${digestHex(JSON.stringify([draft.id, draft.updatedAt, targetKey(chosenTarget), xArticle.article]))}`;
+      const res = await askSameSendAgainWhenLate(() =>
+        svc.call("publish", {
+          id,
+          posts: fallbackPosts,
+          article: xArticle.article,
+          ...accountArgs(chosenTarget, account),
+        }),
+      );
+      const first = res.items[0];
+      return {
+        id: first?.id ?? draft.id,
+        url: first?.url ?? "https://x.com/compose/articles",
+        ...(account.handle ? { handle: account.handle } : {}),
+      };
     },
   });
 

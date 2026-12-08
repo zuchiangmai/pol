@@ -70,7 +70,7 @@ export interface PostDriver {
   refreshReplies(opts?: { readonly force?: boolean }): Promise<void>;
   sendReply(entry: ReplyEntry, text: string): Promise<void>;
   markRepliesSeen(uids: readonly string[]): Promise<void>;
-  polishSegment(text: string, mode: "polish" | "continue"): Promise<string>;
+  polishSegment(text: string, mode: "polish" | "continue" | "article"): Promise<string>;
   loadTapeQuotes(itemId: string): Promise<readonly TapeQuote[]>;
   updateMaterialPrefs(patch: Partial<MaterialPrefs>): Promise<void>;
   createDraftFromRefs(refs: readonly string[], eventRef?: string): Promise<string>;
@@ -80,6 +80,10 @@ export interface PostDriver {
   createDraftFromDeck(input: CreateDeckDraftInput): Promise<string>;
   stageDraftMedia(draftId: string): Promise<Readonly<Record<string, string>>>;
   recordManualPublish(input: RecordManualPublishInput): Promise<string>;
+  pushXArticleDraft(
+    draftId: string,
+    target?: DraftTarget,
+  ): Promise<{ readonly id: string; readonly url: string; readonly handle?: string }>;
 }
 
 export function drivePost(model: PostModel): PostDriver {
@@ -267,6 +271,9 @@ export function drivePost(model: PostModel): PostDriver {
           }),
         )
       ).key;
+    },
+    async pushXArticleDraft(draftId, target) {
+      return await unwrapOutcome(c.pushXDraft.run({ id: draftId, ...(target ? { target } : {}) }));
     },
   };
 }
