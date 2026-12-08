@@ -380,7 +380,7 @@ export function Home(p: HomeProps) {
 
       {start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
 
-      {view === "ready" && (groups.length || p.roomPast || p.roomLive) ? (
+      {view === "ready" && p.rows && (groups.length || p.roomPast || p.roomLive) ? (
         <div className="h-cards" ref={cards}>
           {p.roomLive}
           {groups.map((g) => (
