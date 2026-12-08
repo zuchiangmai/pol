@@ -1,6 +1,6 @@
 import { buildDeckChapters, type DeckChapter, formatMaterialClock, isDeckMaterial } from "@pol/app-kit";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
-import { ArrowLeft, Check, PanelLeftClose, Plus, Search, SlidersHorizontal, Upload, X } from "lucide-react";
+import { ArrowLeft, Check, Copy, Link2, Maximize2, PanelLeftClose, Plus, Search, SlidersHorizontal, Star, Upload, X } from "lucide-react";
 import { type DragEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { DeckSlideAttachment, DraftFormat, MaterialItem, MediaAttachment, MediaOrigin, PostDraft, TapeQuote } from "../model.ts";
 import { extractDeckAssetsForDraft, type OpenedDeckSlides, openDeckSlides } from "./deck-slides.ts";
@@ -100,6 +100,7 @@ interface ArticleSideArchiveProps {
   readonly usedRefs: ReadonlySet<string>;
   readonly tapeQuotes: Readonly<Record<string, readonly TapeQuote[]>>;
   readonly focusedItem: MaterialItem | null;
+  readonly autoCredit?: boolean;
   readonly t: PostTranslate;
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly onRememberUrl: (cid: string, mime: string, url: string) => void;
@@ -110,11 +111,19 @@ interface ArticleSideArchiveProps {
   readonly onSetSourcePool: (pool: "archive" | "private") => void;
   readonly onSetEventFilter: (ev: string) => void;
   readonly onSetTopicFilter: (tp: string) => void;
+  readonly onToggleAutoCredit?: (next: boolean) => void;
   readonly onSelectDraft: (id: string) => void;
   readonly onNewDraft: () => void;
   readonly onDeleteDraft: (id: string) => void;
+  readonly onTogglePinDraft?: (id: string) => void;
+  readonly onDuplicateDraft?: (id: string) => void;
+  readonly onCopyDraftLink?: (id: string) => void;
   readonly onTriggerUpload: () => void;
   readonly onFocusItem: (item: MaterialItem | null) => void;
+  readonly onOpenLoupe: (item: MaterialItem) => void;
+  readonly onQuickInsertItem?: (item: MaterialItem) => void;
+  readonly onBatchMergeItems?: (items: readonly MaterialItem[]) => void;
+  readonly onBatchSplitItems?: (items: readonly MaterialItem[]) => void;
   readonly onInsertText: (text: string, fromRef?: string) => void;
   readonly onInsertQuote: (text: string, cite?: string, fromRef?: string) => void;
   readonly onInsertMedia: (media: MediaAttachment, caption?: string) => void;
@@ -161,6 +170,7 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
     usedRefs,
     tapeQuotes,
     focusedItem,
+    autoCredit = false,
     t,
     useFile,
     onRememberUrl,
@@ -171,11 +181,19 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
     onSetSourcePool,
     onSetEventFilter,
     onSetTopicFilter,
+    onToggleAutoCredit,
     onSelectDraft,
     onNewDraft,
     onDeleteDraft,
+    onTogglePinDraft,
+    onDuplicateDraft,
+    onCopyDraftLink,
     onTriggerUpload,
     onFocusItem,
+    onOpenLoupe,
+    onQuickInsertItem,
+    onBatchMergeItems,
+    onBatchSplitItems,
     onInsertText,
     onInsertQuote,
     onInsertMedia,
@@ -188,6 +206,21 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
     onConvertDeck,
   } = props;
 
+  const [batchMode, setBatchMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
+  const [pinnedOnly, setPinnedOnly] = useState(false);
+
+  const toggleSelectId = (id: string): void => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const selectedBatchItems = useMemo(() => filteredMaterials.filter((m) => selectedIds.includes(m.id)), [filteredMaterials, selectedIds]);
+
+  const visibleDrafts = useMemo(
+    () => (pinnedOnly ? unscheduledDrafts.filter((d) => d.pinned) : unscheduledDrafts),
+    [pinnedOnly, unscheduledDrafts],
+  );
+
   if (focusedItem && shelfPane === "sources") {
     return (
       <aside className="ps-ed-side">
@@ -198,6 +231,7 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
           useFile={useFile}
           onRememberUrl={onRememberUrl}
           onBack={() => onFocusItem(null)}
+          onExpandModal={() => onOpenLoupe(focusedItem)}
           onCloseSidebar={onCloseSidebar}
           onInsertText={onInsertText}
           onInsertQuote={onInsertQuote}
@@ -354,6 +388,20 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
                     </div>
                   ) : null}
 
+                  {onToggleAutoCredit ? (
+                    <div className="ps-filter-sec">
+                      <div className="ps-filter-lbl">{t("Attribution")}</div>
+                      <button
+                        type="button"
+                        className={`ps-filter-opt${autoCredit ? " on" : ""}`}
+                        onClick={() => onToggleAutoCredit(!autoCredit)}
+                      >
+                        <span>{t("Credit author on Archive quotes")}</span>
+                        {autoCredit ? <Check size={13} aria-hidden="true" /> : null}
+                      </button>
+                    </div>
+                  ) : null}
+
                   {filterCount > 0 ? (
                     <button
                       type="button"
@@ -391,16 +439,72 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
                   {label}
                 </button>
               ))}
+              {onBatchMergeItems || onBatchSplitItems ? (
+                <button
+                  type="button"
+                  className={`ps-cat-pill ui-mp-chip${batchMode ? " on" : ""}`}
+                  style={{ marginLeft: "auto" }}
+                  onClick={() => {
+                    setBatchMode((v) => !v);
+                    setSelectedIds([]);
+                  }}
+                >
+                  {batchMode ? t("Cancel") : t("Select")}
+                </button>
+              ) : null}
             </div>
           </>
+        ) : unscheduledDrafts.some((d) => d.pinned) ? (
+          <div className="ps-cat-pills" style={{ marginTop: 8 }}>
+            <button type="button" className={`ps-cat-pill ui-mp-chip${!pinnedOnly ? " on" : ""}`} onClick={() => setPinnedOnly(false)}>
+              {t("All")} ({unscheduledDrafts.length})
+            </button>
+            <button type="button" className={`ps-cat-pill ui-mp-chip${pinnedOnly ? " on" : ""}`} onClick={() => setPinnedOnly(true)}>
+              ★ {t("Pinned")} ({unscheduledDrafts.filter((d) => d.pinned).length})
+            </button>
+          </div>
         ) : null}
       </div>
+
+      {batchMode && selectedBatchItems.length > 0 ? (
+        <div className="ps-batch-bar">
+          <span>{t("{n} selected", { n: selectedBatchItems.length })}</span>
+          <div style={{ display: "flex", gap: 6 }}>
+            {onBatchMergeItems ? (
+              <button
+                type="button"
+                className="ps-mat-btn accent"
+                onClick={() => {
+                  onBatchMergeItems(selectedBatchItems);
+                  setSelectedIds([]);
+                  setBatchMode(false);
+                }}
+              >
+                {t("Merge")}
+              </button>
+            ) : null}
+            {onBatchSplitItems ? (
+              <button
+                type="button"
+                className="ps-mat-btn"
+                onClick={() => {
+                  onBatchSplitItems(selectedBatchItems);
+                  setSelectedIds([]);
+                  setBatchMode(false);
+                }}
+              >
+                {t("To Thread")}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       <div className="ps-shelf-scroll">
         {shelfPane === "sources" ? (
           filteredMaterials.length === 0 ? (
             <div className="ps-empty-note">{t("No matching materials.")}</div>
-          ) : sourceCat === "image" ? (
+          ) : sourceCat === "image" && !batchMode ? (
             <div className="ps-contact-grid">
               {filteredMaterials.map((item) => (
                 <ContactPhotoTile
@@ -414,7 +518,7 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
                     const media = mediaAttachmentFromItem(item);
                     if (media) onInsertMedia(media);
                   }}
-                  onInspect={() => onFocusItem(item)}
+                  onInspect={() => onOpenLoupe(item)}
                 />
               ))}
             </div>
@@ -424,13 +528,23 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
                 key={item.id}
                 item={item}
                 used={usedRefs.has(item.ref)}
+                batchMode={batchMode}
+                selected={selectedIds.includes(item.id)}
                 t={t}
                 useFile={useFile}
                 onRememberUrl={onRememberUrl}
-                onOpenReader={() => onFocusItem(item)}
+                onOpenReader={() => (batchMode ? toggleSelectId(item.id) : onOpenLoupe(item))}
                 onQuickInsert={() => {
+                  if (batchMode) {
+                    toggleSelectId(item.id);
+                    return;
+                  }
+                  if (onQuickInsertItem) {
+                    onQuickInsertItem(item);
+                    return;
+                  }
                   if (isDeckMaterial(item) || item.kind === "audio") {
-                    onFocusItem(item);
+                    onOpenLoupe(item);
                     return;
                   }
                   if (item.kind === "image" || item.kind === "video") {
@@ -445,7 +559,7 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
             ))
           )
         ) : (
-          unscheduledDrafts.map((d) => {
+          visibleDrafts.map((d) => {
             const summary =
               d.format === "article" ? d.title || d.lead || t("Untitled Article") : d.segments[0]?.text.trim() || t("Untitled Draft");
             return (
@@ -454,14 +568,56 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
                   <div className="ps-row-meta">
                     <span className="ps-kind-tag">{d.format === "article" ? t("Article") : t("Thread")}</span>
                     {d.pinned ? <span>★</span> : null}
+                    {d.tag ? <span className="ps-tag-used">#{d.tag}</span> : null}
                   </div>
                   <div className="ps-row-title">{summary.slice(0, 80)}</div>
                 </button>
-                {unscheduledDrafts.length > 1 ? (
-                  <button type="button" className="ps-hover-add" aria-label={t("Delete")} onClick={() => onDeleteDraft(d.id)}>
-                    <X size={13} aria-hidden="true" />
-                  </button>
-                ) : null}
+                <div className="ps-draft-actions">
+                  {onTogglePinDraft ? (
+                    <button
+                      type="button"
+                      className={`ps-icon-mini${d.pinned ? " on" : ""}`}
+                      title={d.pinned ? t("Unpin") : t("Pin")}
+                      aria-label={d.pinned ? t("Unpin") : t("Pin")}
+                      onClick={() => onTogglePinDraft(d.id)}
+                    >
+                      <Star size={12} aria-hidden="true" />
+                    </button>
+                  ) : null}
+                  {onDuplicateDraft ? (
+                    <button
+                      type="button"
+                      className="ps-icon-mini"
+                      title={t("Duplicate")}
+                      aria-label={t("Duplicate")}
+                      onClick={() => onDuplicateDraft(d.id)}
+                    >
+                      <Copy size={12} aria-hidden="true" />
+                    </button>
+                  ) : null}
+                  {onCopyDraftLink ? (
+                    <button
+                      type="button"
+                      className="ps-icon-mini"
+                      title={t("Copy Link")}
+                      aria-label={t("Copy Link")}
+                      onClick={() => onCopyDraftLink(d.id)}
+                    >
+                      <Link2 size={12} aria-hidden="true" />
+                    </button>
+                  ) : null}
+                  {unscheduledDrafts.length > 1 ? (
+                    <button
+                      type="button"
+                      className="ps-icon-mini danger"
+                      title={t("Delete")}
+                      aria-label={t("Delete")}
+                      onClick={() => onDeleteDraft(d.id)}
+                    >
+                      <X size={12.5} aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </div>
               </div>
             );
           })
@@ -500,8 +656,8 @@ function ContactPhotoTile(props: {
         onDragStart={(e) => {
           if (media) encodeDragPayload(e, { kind: "media", media });
         }}
-        onClick={onInsert}
-        title={t("Insert")}
+        onClick={onInspect}
+        title={title}
       >
         {url ? <img src={url} alt={title} /> : <span className="ps-contact-fallback">{title.slice(0, 24)}</span>}
         {used ? <span className="ps-contact-used">{t("Used")}</span> : null}
@@ -521,13 +677,15 @@ function ContactPhotoTile(props: {
 function ArticleSourceCard(props: {
   readonly item: MaterialItem;
   readonly used: boolean;
+  readonly batchMode?: boolean;
+  readonly selected?: boolean;
   readonly t: PostTranslate;
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly onRememberUrl: (cid: string, mime: string, url: string) => void;
   readonly onOpenReader: () => void;
   readonly onQuickInsert: () => void;
 }): ReactNode {
-  const { item, used, t, useFile, onRememberUrl, onOpenReader, onQuickInsert } = props;
+  const { item, used, batchMode = false, selected = false, t, useFile, onRememberUrl, onOpenReader, onQuickInsert } = props;
   const isDeck = isDeckMaterial(item);
   const previewCid = item.posterCid ?? item.cid ?? "";
   const previewMime = item.posterMime ?? item.mime ?? "image/jpeg";
@@ -549,11 +707,11 @@ function ArticleSourceCard(props: {
   const isMediaThumb = !isDeck && (item.kind === "image" || item.kind === "video") && Boolean(previewUrl);
 
   return (
-    <div className="ps-source-row ui-mp-card">
+    <div className={`ps-source-row ui-mp-card${selected ? " on" : ""}`}>
       <button
         type="button"
         className="ps-source-hit"
-        draggable={Boolean(media || quoteSnippet)}
+        draggable={!batchMode && Boolean(media || quoteSnippet)}
         onDragStart={(e) => {
           if (media) {
             encodeDragPayload(e, { kind: "media", media });
@@ -608,11 +766,19 @@ function ArticleSourceCard(props: {
       <button
         type="button"
         className="ps-hover-add"
-        title={isDeck || item.kind === "audio" ? t("Open") : t("Insert")}
-        aria-label={isDeck || item.kind === "audio" ? t("Open") : t("Insert")}
+        title={batchMode ? t("Select") : isDeck || item.kind === "audio" ? t("Open") : t("Insert")}
+        aria-label={batchMode ? t("Select") : isDeck || item.kind === "audio" ? t("Open") : t("Insert")}
         onClick={onQuickInsert}
       >
-        <Plus size={14} aria-hidden="true" />
+        {batchMode ? (
+          selected ? (
+            <Check size={13.5} aria-hidden="true" />
+          ) : (
+            <Plus size={14} aria-hidden="true" />
+          )
+        ) : (
+          <Plus size={14} aria-hidden="true" />
+        )}
       </button>
     </div>
   );
@@ -625,6 +791,7 @@ function SideReferenceReader(props: {
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly onRememberUrl: (cid: string, mime: string, url: string) => void;
   readonly onBack: () => void;
+  readonly onExpandModal?: () => void;
   readonly onCloseSidebar: () => void;
   readonly onInsertText: (text: string, fromRef?: string) => void;
   readonly onInsertQuote: (text: string, cite?: string, fromRef?: string) => void;
@@ -655,6 +822,7 @@ function SideReferenceReader(props: {
     useFile,
     onRememberUrl,
     onBack,
+    onExpandModal,
     onCloseSidebar,
     onInsertText,
     onInsertQuote,
@@ -683,9 +851,21 @@ function SideReferenceReader(props: {
   const [fetchedQuotes, setFetchedQuotes] = useState<readonly TapeQuote[]>([]);
   const [selPop, setSelPop] = useState<ReaderSelectionState | null>(null);
 
-  const coverCid = item.posterCid ?? item.cid ?? "";
-  const coverMime = item.posterMime ?? item.mime ?? "image/jpeg";
+  const deckImageFiles = useMemo(
+    () => (item.deck?.files ?? []).filter((f) => f.type.toLowerCase().startsWith("image/")),
+    [item.deck?.files],
+  );
+  const activeSlideImage = deckImageFiles[slidePage - 1];
+  const coverCid = activeSlideImage?.cid ?? item.posterCid ?? item.cid ?? "";
+  const coverMime = activeSlideImage?.type ?? item.posterMime ?? item.mime ?? "image/jpeg";
   const coverUrl = useFile(coverCid, coverMime);
+
+  const itemRef = useRef(item);
+  itemRef.current = item;
+  const loadDeckChaptersRef = useRef(onLoadDeckChapters);
+  loadDeckChaptersRef.current = onLoadDeckChapters;
+  const readMaterialFileRef = useRef(onReadMaterialFile);
+  readMaterialFileRef.current = onReadMaterialFile;
 
   useEffect(() => {
     if (coverCid && coverUrl) onRememberUrl(coverCid, coverMime, coverUrl);
@@ -714,47 +894,59 @@ function SideReferenceReader(props: {
   }, [item.id, item.kind, onLoadQuotes, quotes.length]);
 
   useEffect(() => {
-    if (!isDeck) {
+    const activeItemId = item.id;
+    if (!isDeck || !activeItemId) {
       setOpenedDeck(undefined);
       setChapters([]);
+      setLoadingDeck(false);
       return;
     }
+    const currentItem = itemRef.current;
     let cancelled = false;
     let activeSlides: OpenedDeckSlides | undefined;
+    setOpenedDeck(undefined);
     setLoadingDeck(true);
+
+    const buildFallback = (slides?: OpenedDeckSlides): readonly DeckChapter[] =>
+      buildDeckChapters({
+        title: currentItem.title,
+        ...(currentItem.excerpt ? { about: currentItem.excerpt } : {}),
+        pages: slides?.count ?? currentItem.deck?.pages ?? Math.max(1, currentItem.deck?.files.length ?? 1),
+        ...(currentItem.deck?.flips ? { flips: currentItem.deck.flips } : {}),
+        ...(currentItem.deck?.flipEnd !== undefined ? { flipEnd: currentItem.deck.flipEnd } : {}),
+        ...(slides && slides.slideTexts.size > 0 ? { slideTexts: slides.slideTexts } : {}),
+      });
 
     const loadAll = async (): Promise<void> => {
       let remoteChapters: readonly DeckChapter[] = [];
-      if (onLoadDeckChapters) {
-        remoteChapters = await onLoadDeckChapters(item.id).catch(() => []);
-      }
-      const firstFile = item.deck?.files?.[0];
-      if (firstFile && onReadMaterialFile) {
-        const bytes = await onReadMaterialFile(firstFile.cid).catch(() => undefined);
-        if (bytes && !cancelled) {
-          activeSlides = await openDeckSlides(bytes, firstFile.type);
+      try {
+        if (loadDeckChaptersRef.current) {
+          remoteChapters = await loadDeckChaptersRef.current(activeItemId).catch(() => []);
         }
+        if (!cancelled) {
+          setChapters(remoteChapters.length > 0 ? remoteChapters : buildFallback());
+        }
+      } finally {
+        if (!cancelled) setLoadingDeck(false);
       }
+
+      const firstFile = currentItem.deck?.files?.[0];
+      if (!firstFile || firstFile.type.toLowerCase().startsWith("image/") || !readMaterialFileRef.current) {
+        return;
+      }
+      const bytes = await readMaterialFileRef.current(firstFile.cid).catch(() => undefined);
+      if (!bytes || cancelled) return;
+      activeSlides = await openDeckSlides(bytes, firstFile.type);
       if (cancelled) {
         activeSlides?.close();
         return;
       }
-      setOpenedDeck(activeSlides);
-      if (remoteChapters.length > 0 && !(remoteChapters.length === 1 && activeSlides && activeSlides.slideTexts.size > 1)) {
-        setChapters(remoteChapters);
-      } else {
-        setChapters(
-          buildDeckChapters({
-            title: item.title,
-            ...(item.excerpt ? { about: item.excerpt } : {}),
-            pages: activeSlides?.count ?? item.deck?.pages ?? 1,
-            ...(item.deck?.flips ? { flips: item.deck.flips } : {}),
-            ...(item.deck?.flipEnd !== undefined ? { flipEnd: item.deck.flipEnd } : {}),
-            ...(activeSlides && activeSlides.slideTexts.size > 0 ? { slideTexts: activeSlides.slideTexts } : {}),
-          }),
-        );
+      if (activeSlides) {
+        setOpenedDeck(activeSlides);
+        if (remoteChapters.length <= 1 && activeSlides.slideTexts.size > 1) {
+          setChapters(buildFallback(activeSlides));
+        }
       }
-      setLoadingDeck(false);
     };
 
     void loadAll();
@@ -762,9 +954,9 @@ function SideReferenceReader(props: {
       cancelled = true;
       activeSlides?.close();
     };
-  }, [isDeck, item, onLoadDeckChapters, onReadMaterialFile]);
+  }, [isDeck, item.id]);
 
-  const totalPages = Math.max(1, openedDeck?.count ?? item.deck?.pages ?? 1);
+  const totalPages = Math.max(1, openedDeck?.count ?? item.deck?.pages ?? Math.max(1, deckImageFiles.length));
 
   useEffect(() => {
     if (!isDeck || !openedDeck || !deckCanvasRef.current) return;
@@ -880,6 +1072,11 @@ function SideReferenceReader(props: {
         </button>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           {clippedCount > 0 ? <span className="ps-tag-used">{t("Clipped {n}", { n: clippedCount })}</span> : null}
+          {onExpandModal ? (
+            <button type="button" className="ps-icon-btn" title={t("Inspect")} aria-label={t("Inspect")} onClick={onExpandModal}>
+              <Maximize2 size={13.5} aria-hidden="true" />
+            </button>
+          ) : null}
           <button type="button" className="ps-icon-btn" title={t("Hide Archive")} aria-label={t("Hide Archive")} onClick={onCloseSidebar}>
             <PanelLeftClose size={14} aria-hidden="true" />
           </button>

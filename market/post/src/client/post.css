@@ -2970,8 +2970,222 @@
   .ps-sub-fig-btn,
   .ps-margin-plus,
   .ps-ref-back,
-  .ps-contact-ins {
+  .ps-contact-ins,
+  .ps-meta-chip {
     min-height: 44px;
     min-width: 44px;
   }
+}
+
+.ps-substack-title,
+.ps-substack-subtitle {
+  field-sizing: content;
+}
+
+.ps-left-shelf .ps-cat-pills,
+.ps-ed-side .ps-cat-pills {
+  flex-wrap: wrap;
+}
+
+.ps-acct-role {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--ps-tint);
+  color: var(--ps-ink-2);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.ps-dest-pill.on .ps-acct-role {
+  background: color-mix(in srgb, var(--ps-on-accent) 18%, transparent);
+  color: inherit;
+}
+
+.ps-batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  background: var(--ps-accent-soft);
+  color: var(--ps-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: 0 1px 0 var(--ps-edge);
+}
+
+.ps-source-row.on {
+  background: var(--ps-accent-soft);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ps-accent) 40%, transparent);
+}
+
+.ps-draft-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--ps-sheet);
+  box-shadow: 0 0 0 1px var(--ps-edge);
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.ps-draft-wrap:hover .ps-draft-actions,
+.ps-draft-wrap:focus-within .ps-draft-actions {
+  opacity: 1;
+}
+
+.ps-icon-mini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ps-ink-2);
+  cursor: pointer;
+}
+
+.ps-icon-mini:hover,
+.ps-icon-mini.on {
+  background: var(--ps-hover);
+  color: var(--ps-accent);
+}
+
+.ps-icon-mini.danger:hover {
+  color: var(--ps-danger);
+}
+
+.ps-draft-meta-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  max-width: 684px;
+  margin: 0 auto 8px;
+  padding: 4px 2px;
+}
+
+.ps-center-well.is-article .ps-draft-meta-bar {
+  padding: 8px 18px 0;
+}
+
+.ps-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ps-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ps-meta-chip:hover,
+.ps-meta-chip.on {
+  background: var(--ps-hover);
+  color: var(--ps-ink);
+}
+
+.ps-meta-chip.on {
+  color: var(--ps-accent);
+}
+
+.ps-linked-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--ps-accent-soft);
+  color: var(--ps-accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ps-link-inline {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 11.5px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ps-fc-channel-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 0 10px;
+  margin-bottom: 6px;
+  box-shadow: 0 1px 0 var(--ps-edge);
+}
+
+.ps-fc-lbl {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ps-ink-2);
+  margin-right: 2px;
+}
+
+.ps-reach-tip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--ps-clay-soft);
+  color: var(--ps-ink);
+  font-size: 12px;
+}
+
+.ps-ig-photo.is-reels {
+  aspect-ratio: 9 / 16;
+  max-height: 440px;
+}
+
+.ps-ig-photo.is-matte img {
+  object-fit: contain;
+  padding: 16px;
+  background: var(--ps-canvas);
+}
+
+.ps-ig-caption-box {
+  padding: 10px 14px 14px;
+  box-shadow: 0 -1px 0 var(--ps-edge);
+}
+
+.ps-ig-caption-input {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  min-height: 60px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--ps-canvas);
+  box-shadow: 0 0 0 1px var(--ps-edge);
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: var(--ps-ink);
 }

@@ -747,6 +747,126 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
     return { mediaId, mediaCategory: category };
   };
 
+  const decodeHtmlEntity = (raw: string): string =>
+    raw
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&amp;/gi, "&");
+
+  const parseRichFragment = (
+    fragment: string,
+    blockType: string,
+    entities: Record<string, unknown>[],
+  ): Record<string, unknown> | undefined => {
+    let text = "";
+    const styleRanges: { readonly offset: number; readonly length: number; readonly style: string }[] = [];
+    const entityRanges: { readonly key: number; readonly offset: number; readonly length: number }[] = [];
+    let boldStart: number | undefined;
+    let italicStart: number | undefined;
+    let linkStart: { readonly offset: number; readonly url: string } | undefined;
+
+    const tagRe = /<(\/?)(strong|b|em|i|a|br)\b([^>]*)>/gi;
+    let cursor = 0;
+    for (let m = tagRe.exec(fragment); m !== null; m = tagRe.exec(fragment)) {
+      if (m.index > cursor) {
+        text += decodeHtmlEntity(fragment.slice(cursor, m.index).replace(/<[^>]*>/g, ""));
+      }
+      cursor = m.index + m[0].length;
+      const closing = m[1] === "/";
+      const tag = (m[2] ?? "").toLowerCase();
+      const attrs = m[3] ?? "";
+      if (tag === "br") {
+        text += "\n";
+      } else if (tag === "strong" || tag === "b") {
+        if (!closing && boldStart === undefined) boldStart = text.length;
+        else if (closing && boldStart !== undefined) {
+          if (text.length > boldStart) styleRanges.push({ offset: boldStart, length: text.length - boldStart, style: "bold" });
+          boldStart = undefined;
+        }
+      } else if (tag === "em" || tag === "i") {
+        if (!closing && italicStart === undefined) italicStart = text.length;
+        else if (closing && italicStart !== undefined) {
+          if (text.length > italicStart) styleRanges.push({ offset: italicStart, length: text.length - italicStart, style: "italic" });
+          italicStart = undefined;
+        }
+      } else if (tag === "a") {
+        if (!closing && linkStart === undefined) {
+          const hrefMatch = /\bhref\s*=\s*(?:"([^"]+)"|'([^']+)')/i.exec(attrs);
+          const href = decodeHtmlEntity((hrefMatch?.[1] ?? hrefMatch?.[2] ?? "").trim());
+          if (/^https?:\/\//i.test(href)) linkStart = { offset: text.length, url: href };
+        } else if (closing && linkStart !== undefined) {
+          if (text.length > linkStart.offset) {
+            const entityIndex = entities.length;
+            entities.push({
+              key: String(entityIndex),
+              value: {
+                type: "link",
+                mutability: "mutable",
+                data: { url: linkStart.url },
+              },
+            });
+            entityRanges.push({ key: entityIndex, offset: linkStart.offset, length: text.length - linkStart.offset });
+          }
+          linkStart = undefined;
+        }
+      }
+    }
+    if (cursor < fragment.length) {
+      text += decodeHtmlEntity(fragment.slice(cursor).replace(/<[^>]*>/g, ""));
+    }
+    if (boldStart !== undefined && text.length > boldStart) {
+      styleRanges.push({ offset: boldStart, length: text.length - boldStart, style: "bold" });
+    }
+    if (italicStart !== undefined && text.length > italicStart) {
+      styleRanges.push({ offset: italicStart, length: text.length - italicStart, style: "italic" });
+    }
+
+    const leadTrim = text.length - text.trimStart().length;
+    const trimmed = text.trim();
+    if (!trimmed) return undefined;
+    const clampRanges = <T extends { readonly offset: number; readonly length: number }>(list: readonly T[]): T[] =>
+      list
+        .map((r) => {
+          const start = Math.max(0, r.offset - leadTrim);
+          const end = Math.min(trimmed.length, r.offset + r.length - leadTrim);
+          return end > start ? ({ ...r, offset: start, length: end - start } as T) : undefined;
+        })
+        .filter((r): r is T => r !== undefined);
+
+    const cleanStyles = clampRanges(styleRanges);
+    const cleanEntities = clampRanges(entityRanges);
+    return {
+      text: trimmed,
+      type: blockType,
+      ...(cleanStyles.length > 0 ? { inline_style_ranges: cleanStyles } : {}),
+      ...(cleanEntities.length > 0 ? { entity_ranges: cleanEntities } : {}),
+    };
+  };
+
+  const richBlocksForXArticle = (
+    html: string,
+    defaultType: "unstyled" | "header-two" | "blockquote",
+    entities: Record<string, unknown>[],
+  ): Record<string, unknown>[] => {
+    const trimmedHtml = html.trim();
+    if (/^<(ul|ol)\b/i.test(trimmedHtml)) {
+      const listType = /^<ol\b/i.test(trimmedHtml) ? "ordered-list-item" : "unordered-list-item";
+      const out: Record<string, unknown>[] = [];
+      const liRe = /<li\b[^>]*>([\s\S]*?)<\/li>/gi;
+      for (let m = liRe.exec(trimmedHtml); m !== null; m = liRe.exec(trimmedHtml)) {
+        const inner = (m[1] ?? "").replace(/<\/?p\b[^>]*>/gi, " ").trim();
+        const blk = parseRichFragment(inner, listType, entities);
+        if (blk) out.push(blk);
+      }
+      if (out.length > 0) return out;
+    }
+    const single = parseRichFragment(trimmedHtml, defaultType, entities);
+    return single ? [single] : [];
+  };
+
   const publishXArticle = async (
     active: SocialCred,
     article: SocialArticleIn,
@@ -825,6 +945,14 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
 
       const rawText = (b.text ?? "").trim();
       if (!rawText) continue;
+      if (b.html?.trim()) {
+        const blockType = b.kind === "heading" ? "header-two" : b.kind === "quote" ? "blockquote" : "unstyled";
+        const convertedRich = richBlocksForXArticle(b.html, blockType, entities);
+        if (convertedRich.length > 0) {
+          draftBlocks.push(...convertedRich);
+          continue;
+        }
+      }
       if (b.kind === "heading") {
         draftBlocks.push({ text: rawText, type: "header-two" });
       } else if (b.kind === "quote") {

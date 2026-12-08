@@ -204,6 +204,7 @@ function normalizeArticle(
         readonly blocks: readonly {
           readonly kind: string;
           readonly text?: string;
+          readonly html?: string;
           readonly media?: { readonly cid: string; readonly mime: string; readonly alt?: string };
           readonly caption?: string;
         }[];
@@ -214,13 +215,17 @@ function normalizeArticle(
   if (!raw) return undefined;
   const title = raw.title.trim().slice(0, 500) || "Untitled";
   const lead = raw.lead?.trim().slice(0, 2_000);
-  if (raw.blocks.length > 200) throw new SvcFailure("big", "article exceeds 200 blocks");
+  if (raw.blocks.length > 500) throw new SvcFailure("big", "article exceeds 500 blocks");
   const blocks: SocialArticleBlockIn[] = [];
+  let totalChars = 0;
   for (const b of raw.blocks) {
     const kind = b.kind.trim() as SocialArticleBlockKind;
     if (!ARTICLE_KINDS.has(kind)) throw new SvcFailure("bad", `unknown article block kind ${b.kind}`);
     const text = b.text?.trim();
-    if (text && text.length > 25_000) throw new SvcFailure("big", "article block exceeds 25000 characters");
+    if (text && text.length > 50_000) throw new SvcFailure("big", "article block exceeds 50000 characters");
+    totalChars += text?.length ?? 0;
+    if (totalChars > 100_000) throw new SvcFailure("big", "article exceeds 100000 characters");
+    const html = b.html?.trim().slice(0, 75_000);
     const caption = b.caption?.trim().slice(0, 1_000);
     const media = b.media
       ? {
@@ -233,7 +238,7 @@ function normalizeArticle(
       if (!media?.cid) continue;
       blocks.push({ kind, media, ...(caption ? { caption } : {}) });
     } else if (text) {
-      blocks.push({ kind, text });
+      blocks.push({ kind, text, ...(html ? { html } : {}) });
     }
   }
   return {

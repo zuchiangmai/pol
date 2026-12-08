@@ -1065,8 +1065,8 @@ export function postStudio(ctx: PostCtx): PostModel {
   const assertXWithinLimit = (draft: PostDraft): void => {
     if (draft.format === "article") {
       const longText = articleToLongPostText(draft).text;
-      if (longText.length > 25_000) {
-        throw refusal("Article exceeds X’s 25,000-character limit.");
+      if (longText.length > 100_000) {
+        throw refusal("Article exceeds X’s 100,000-character limit.");
       }
       return;
     }
@@ -2189,7 +2189,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     },
 
     async loadDeckChapters(itemId, preferredLang) {
-      await readStudio();
+      await Promise.all([loaded, localReady(materialsSlice).catch(() => undefined)]);
       const { chapters } = await readDeckChaptersInternal(itemId, preferredLang);
       return chapters;
     },

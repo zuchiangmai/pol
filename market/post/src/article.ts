@@ -636,6 +636,7 @@ export function articleToRichHtml(
 interface XArticlePayloadBlock {
   kind: "heading" | "paragraph" | "quote" | "image";
   text?: string;
+  html?: string;
   media?: { cid: string; mime: string; alt?: string };
   caption?: string;
 }
@@ -698,9 +699,12 @@ export function articleToXArticlePayload(
     const txt = cleanLine(b.text);
     if (!txt) continue;
     const cleanCite = cleanLine(b.cite);
+    const rawHtml = b.html?.trim();
+    const richHtml = rawHtml ? (b.kind === "quote" && cleanCite ? `${rawHtml}<br />— ${escHtml(cleanCite)}` : rawHtml) : undefined;
     outBlocks.push({
       kind: b.kind === "heading" ? "heading" : b.kind === "quote" ? "quote" : "paragraph",
       text: b.kind === "quote" && cleanCite ? `${txt}\n— ${cleanCite}` : txt,
+      ...(richHtml ? { html: richHtml } : {}),
     });
   }
 

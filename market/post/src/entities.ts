@@ -10,7 +10,7 @@ import {
   type SocialAccount,
 } from "./model.ts";
 
-export type PostScope = "" | "me" | `entity:${string}`;
+export type PostScope = "" | "all" | "me" | "city" | `entity:${string}`;
 
 export interface EntityView {
   readonly entity: PostEntity;
@@ -32,6 +32,19 @@ const targetIn = (platforms: readonly PlatformStatus[], accounts: readonly Socia
 const replyIn = (accounts: readonly SocialAccount[], reply: ReplyEntry): boolean =>
   reply.owner === "city" && accounts.some((a) => a.platform === reply.platform && (!reply.account || a.id === reply.account));
 
+export function cityAccounts(platforms: readonly PlatformStatus[]): readonly SocialAccount[] {
+  return platforms.flatMap((p) => p.accounts.filter((a) => a.owner === "city"));
+}
+
+export function cityWaiting(platforms: readonly PlatformStatus[], drafts: readonly PostDraft[], replies: readonly ReplyEntry[]): number {
+  const accounts = cityAccounts(platforms);
+  const unanswered = replies.filter((r) => replyWaiting(r) && (accounts.length === 0 ? r.owner === "city" : replyIn(accounts, r))).length;
+  const stopped = drafts.filter((d) =>
+    (d.outcomes ?? []).some((o) => (accounts.length === 0 ? o.owner === "city" : targetIn(platforms, accounts, o))),
+  ).length;
+  return unanswered + stopped;
+}
+
 export function entityViews(
   entities: readonly PostEntity[] | undefined,
   platforms: readonly PlatformStatus[],
@@ -39,10 +52,10 @@ export function entityViews(
   replies: readonly ReplyEntry[],
 ): readonly EntityView[] {
   if (!entities || entities.length === 0) return [];
-  const cityAccounts = platforms.flatMap((p) => p.accounts.filter((a) => a.owner === "city"));
+  const allCity = cityAccounts(platforms);
   const out: EntityView[] = [];
   for (const entity of entities) {
-    const accounts = cityAccounts.filter((a) => inEntity(entity, a));
+    const accounts = allCity.filter((a) => inEntity(entity, a));
     if (accounts.length === 0) continue;
     const unanswered = replies.filter((r) => replyWaiting(r) && replyIn(accounts, r)).length;
     const stopped = drafts.filter((d) => (d.outcomes ?? []).some((o) => targetIn(platforms, accounts, o))).length;
@@ -51,8 +64,10 @@ export function entityViews(
   return out;
 }
 
-export function liveScope(scope: string, views: readonly EntityView[]): PostScope {
+export function liveScope(scope: string, views: readonly EntityView[], allowCity = false): PostScope {
   if (scope === "me") return "me";
+  if (scope === "all") return "all";
+  if (scope === "city" && (allowCity || views.length > 0)) return "city";
   const found = views.find((v) => v.scope === scope);
   return found ? found.scope : "";
 }
@@ -68,8 +83,9 @@ function scopeAccounts(
   views: readonly EntityView[],
   platforms: readonly PlatformStatus[],
 ): readonly SocialAccount[] | undefined {
-  if (scope === "") return undefined;
+  if (scope === "" || scope === "all") return undefined;
   if (scope === "me") return platforms.flatMap((p) => p.accounts.filter((a) => a.owner === "me"));
+  if (scope === "city") return cityAccounts(platforms);
   return views.find((v) => v.scope === scope)?.accounts ?? [];
 }
 
@@ -79,8 +95,13 @@ export function scopeDrafts(
   platforms: readonly PlatformStatus[],
   drafts: readonly PostDraft[],
 ): readonly PostDraft[] {
-  if (scope === "") return drafts;
+  if (scope === "" || scope === "all") return drafts;
   if (scope === "me") return drafts.filter((d) => d.targets.length === 0 || d.targets.some((tg) => tg.owner === "me"));
+  if (scope === "city") {
+    const accounts = cityAccounts(platforms);
+    if (accounts.length === 0) return drafts.filter((d) => d.targets.length === 0 || d.targets.some((tg) => tg.owner === "city"));
+    return drafts.filter((d) => d.targets.some((tg) => tg.owner === "city" || targetIn(platforms, accounts, tg)));
+  }
   const accounts = scopeAccounts(scope, views, platforms) ?? [];
   return drafts.filter((d) => d.targets.some((tg) => targetIn(platforms, accounts, tg)));
 }
@@ -91,8 +112,13 @@ export function scopeReplies(
   platforms: readonly PlatformStatus[],
   replies: readonly ReplyEntry[],
 ): readonly ReplyEntry[] {
-  if (scope === "") return replies;
+  if (scope === "" || scope === "all") return replies;
   if (scope === "me") return replies.filter((r) => r.owner === undefined || r.owner === "me");
+  if (scope === "city") {
+    const accounts = cityAccounts(platforms);
+    if (accounts.length === 0) return replies.filter((r) => r.owner === "city");
+    return replies.filter((r) => r.owner === "city" || replyIn(accounts, r));
+  }
   const accounts = scopeAccounts(scope, views, platforms) ?? [];
   return replies.filter((r) => replyIn(accounts, r));
 }
@@ -103,9 +129,10 @@ export function scopeNotes(
   platforms: readonly PlatformStatus[],
   notes: readonly PublishedNote[],
 ): readonly PublishedNote[] {
-  if (scope === "") return notes;
+  if (scope === "" || scope === "all") return notes;
   if (scope === "me")
     return notes.filter((n) => n.receipts.length === 0 || n.receipts.some((r) => r.owner === undefined || r.owner === "me"));
+  if (scope === "city") return notes.filter((n) => n.receipts.some((r) => r.owner === "city"));
   const accounts = scopeAccounts(scope, views, platforms) ?? [];
   return notes.filter((n) =>
     n.receipts.some(
@@ -114,8 +141,19 @@ export function scopeNotes(
   );
 }
 
-export function scopeTargets(scope: PostScope, views: readonly EntityView[]): readonly DraftTarget[] | undefined {
-  if (scope === "" || scope === "me") return undefined;
+export function scopeTargets(
+  scope: PostScope,
+  views: readonly EntityView[],
+  platforms?: readonly PlatformStatus[],
+): readonly DraftTarget[] | undefined {
+  if (scope === "" || scope === "all" || scope === "me") return undefined;
+  if (scope === "city") {
+    if (!platforms) return undefined;
+    const targets = cityAccounts(platforms)
+      .filter((a) => !a.broken)
+      .map((a) => ({ platform: a.platform, owner: a.owner, account: a.id }));
+    return targets.length > 0 ? targets : undefined;
+  }
   const view = views.find((v) => v.scope === scope);
   if (!view) return undefined;
   return view.accounts.filter((a) => !a.broken).map((a) => ({ platform: a.platform, owner: a.owner, account: a.id }));

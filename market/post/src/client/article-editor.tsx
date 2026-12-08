@@ -382,6 +382,8 @@ interface SubstackArticleEditorProps {
   readonly now: number;
   readonly aiAvailable: boolean;
   readonly polishing: boolean;
+  readonly pushingXDraft?: boolean;
+  readonly hasArticleContent?: boolean;
   readonly sidebarOpen: boolean;
   readonly distributeOpen: boolean;
   readonly activeTargetsCount: number;
@@ -395,6 +397,7 @@ interface SubstackArticleEditorProps {
   readonly onSwitchToThread: () => void;
   readonly onToggleSidebar: () => void;
   readonly onToggleDistribute: () => void;
+  readonly onPushToXDrafts?: () => void;
   readonly onOpenSourceInSidebar: (item: MaterialItem) => void;
   readonly onChangeDraft: (next: PostDraft, undoLabel?: string) => void;
   readonly onPolishArticle: () => void;
@@ -419,6 +422,8 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
     now,
     aiAvailable,
     polishing,
+    pushingXDraft = false,
+    hasArticleContent = true,
     sidebarOpen,
     distributeOpen,
     activeTargetsCount,
@@ -432,6 +437,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
     onSwitchToThread,
     onToggleSidebar,
     onToggleDistribute,
+    onPushToXDrafts,
     onOpenSourceInSidebar,
     onChangeDraft,
     onPolishArticle,
@@ -1098,6 +1104,17 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
             <Plus size={15} aria-hidden="true" />
           </button>
           {reading.units > 0 ? <span className="ps-ed-meter ps-hide-mob">{t("{n} min read", { n: reading.minutes })}</span> : null}
+          {onPushToXDrafts ? (
+            <button
+              type="button"
+              className={`ps-ed-tool ps-hide-mob${copiedKey === "x-api-draft" ? " on" : ""}`}
+              disabled={pushingXDraft || !hasArticleContent}
+              onClick={onPushToXDrafts}
+            >
+              <Send size={13} aria-hidden="true" />
+              <span>{pushingXDraft ? t("Sending…") : copiedKey === "x-api-draft" ? t("Sent to X Drafts") : t("Send to X Drafts")}</span>
+            </button>
+          ) : null}
           <button
             type="button"
             className={`ps-ed-distribute ps-hide-mob${distributeOpen ? " on" : ""}`}
