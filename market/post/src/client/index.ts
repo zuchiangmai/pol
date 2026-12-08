@@ -310,9 +310,9 @@ export function apply(ctx: Context): void {
         })
       ).key,
     readMaterialFile: async (cid) => (await cmds.readFile({ cid })).bytes,
+    pushXArticleDraft: async (draftId, target) => cmds.pushXDraft({ id: draftId, ...(target ? { target } : {}) }),
     openNewTab: (url: string) => {
-      const opened = window.open(url, "_blank", "noopener,noreferrer");
-      if (!opened) window.location.assign(url);
+      window.open(url, "_blank", "noopener,noreferrer");
     },
   });
 

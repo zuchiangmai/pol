@@ -261,7 +261,7 @@ interface InboxModuleProps {
 }
 
 export function InboxModule(props: InboxModuleProps): ReactNode {
-  const { replies, posted, loading, activeReplyUid, t, onSelectReply, onRefresh, onSendReply, onOpenExternal } = props;
+  const { replies, posted, loading, activeReplyUid, t, onSelectReply, onRefresh, onSendReply } = props;
   const [platformFilter, setPlatformFilter] = useState<"all" | SocialPlatform>("all");
   const [replyText, setReplyText] = useState("");
   const [sending, setSending] = useState(false);
@@ -363,14 +363,15 @@ export function InboxModule(props: InboxModuleProps): ReactNode {
                   : `${PLATFORM_NAMES[selected.platform]} · #${selected.postId.slice(0, 24)}`}
               </div>
               {selected.url ? (
-                <button
-                  type="button"
+                <a
+                  href={selected.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="ps-ghost-btn accent"
-                  style={{ padding: "2px 0", minHeight: 24, marginTop: 4 }}
-                  onClick={() => onOpenExternal(selected.url!)}
+                  style={{ padding: "2px 0", minHeight: 24, marginTop: 4, textDecoration: "none" }}
                 >
                   {t("Open on {platform}", { platform: PLATFORM_NAMES[selected.platform] })} ↗
-                </button>
+                </a>
               ) : null}
             </div>
 
@@ -421,7 +422,7 @@ interface SentModuleProps {
 }
 
 export function SentModule(props: SentModuleProps): ReactNode {
-  const { notes, closed = false, t, onRepurposeToThread, onDeleteNote, onOpenExternal } = props;
+  const { notes, closed = false, t, onRepurposeToThread, onDeleteNote } = props;
 
   return (
     <div className="ps-module-page">
@@ -447,9 +448,16 @@ export function SentModule(props: SentModuleProps): ReactNode {
               </div>
               <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
                 {n.receipts.map((r) => (
-                  <button key={`${r.platform}-${r.id}-${r.url}`} type="button" className="ps-mat-btn" onClick={() => onOpenExternal(r.url)}>
+                  <a
+                    key={`${r.platform}-${r.id}-${r.url}`}
+                    href={r.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ps-mat-btn"
+                    style={{ textDecoration: "none" }}
+                  >
                     {PLATFORM_NAMES[r.platform]} {r.handle ? `@${r.handle.replace(/^@/, "")}` : ""} ↗
-                  </button>
+                  </a>
                 ))}
               </div>
             </div>

@@ -16,7 +16,10 @@
 <span class="ps-entity-badge">A</span>
 <span>ada</span>
 <span class="ps-entity-handles">@ada_zu · @ada.studio</span>
-<span>▾</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true">
+<path d="m6 9 6 6 6-6">
+</path>
+</svg>
 </button>
 <div class="ps-pop-panel">
 <button type="button" class="ps-pop-item on">
@@ -54,7 +57,23 @@
 <button type="button" class="ps-nav-btn">已发出</button>
 </nav>
 <div class="ps-topbar-right">
-<button type="button" class="ps-ghost-btn">排期…</button>
+<button type="button" class="ps-outline-btn">
+<svg xmlns="http://www.w3.org/2000/svg" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-calendar-clock" aria-hidden="true">
+<path d="M16 14v2.2l1.6 1">
+</path>
+<path d="M16 2v3">
+</path>
+<path d="M21 7.338V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2h2.338">
+</path>
+<path d="M3 9h5.859">
+</path>
+<path d="M8 2v3">
+</path>
+<circle cx="16" cy="16" r="6">
+</circle>
+</svg>
+<span>排期…</span>
+</button>
 <button type="button" class="ps-primary-cta">发布</button>
 </div>
 </div>
@@ -70,28 +89,70 @@
 <div class="ps-studio-layout" data-mpane="write">
 <aside class="ps-left-shelf">
 <div class="ps-shelf-top">
+<div class="ps-shelf-head">
 <div class="ps-shelf-seg" role="tablist">
 <button type="button" role="tab" aria-selected="true" class="ps-seg-btn on">素材 (0)</button>
 <button type="button" role="tab" aria-selected="false" class="ps-seg-btn">草稿 (2)</button>
-<button type="button" class="ps-seg-btn" title="新草稿" aria-label="新草稿">+</button>
 </div>
+<button type="button" class="ps-icon-btn" title="上传文件" aria-label="上传文件">
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-upload" aria-hidden="true">
+<path d="M12 3v12">
+</path>
+<path d="m17 8-5-5-5 5">
+</path>
+<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4">
+</path>
+</svg>
+</button>
+<button type="button" class="ps-icon-btn" title="新草稿" aria-label="新草稿">
+<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="M12 5v14">
+</path>
+</svg>
+</button>
+</div>
+<div class="ps-search-bar">
 <div class="ps-search-row">
+<svg xmlns="http://www.w3.org/2000/svg" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-search ps-search-ic" aria-hidden="true">
+<path d="m21 21-4.34-4.34">
+</path>
+<circle cx="11" cy="11" r="8">
+</circle>
+</svg>
 <input class="ps-search-input" placeholder="搜索图文稿、视频、金句…" type="search" value="">
 </div>
-<div class="ps-filter-row">
-<select class="ps-filter-select" aria-label="素材来源">
-<option value="archive">本城档案</option>
-<option value="private">私人素材</option>
-</select>
+<button type="button" class="ps-filter-btn" aria-label="筛选" title="筛选" aria-haspopup="dialog" aria-expanded="false" data-state="closed">
+<svg xmlns="http://www.w3.org/2000/svg" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sliders-horizontal" aria-hidden="true">
+<path d="M10 5H3">
+</path>
+<path d="M12 19H3">
+</path>
+<path d="M14 3v4">
+</path>
+<path d="M16 17v4">
+</path>
+<path d="M21 12h-9">
+</path>
+<path d="M21 19h-5">
+</path>
+<path d="M21 5h-7">
+</path>
+<path d="M8 10v4">
+</path>
+<path d="M8 12H3">
+</path>
+</svg>
+</button>
 </div>
 <div class="ps-cat-pills">
 <button type="button" class="ps-cat-pill ui-mp-chip on">全部</button>
 <button type="button" class="ps-cat-pill ui-mp-chip">图文稿</button>
-<button type="button" class="ps-cat-pill ui-mp-chip">视频</button>
+<button type="button" class="ps-cat-pill ui-mp-chip">手记</button>
 <button type="button" class="ps-cat-pill ui-mp-chip">音频</button>
 <button type="button" class="ps-cat-pill ui-mp-chip">照片</button>
-<button type="button" class="ps-cat-pill ui-mp-chip">手记</button>
-<button type="button" class="ps-cat-pill">+ 上传文件</button>
+<button type="button" class="ps-cat-pill ui-mp-chip">视频</button>
 </div>
 </div>
 <div class="ps-shelf-scroll">
@@ -105,22 +166,42 @@
 <button type="button" role="tab" aria-selected="true" class="ps-mode-pill on">短帖 / 连帖</button>
 <button type="button" role="tab" aria-selected="false" class="ps-mode-pill">长文</button>
 </div>
-<div style="display: flex; align-items: center; gap: 6px;">
-<button type="button" class="ps-ghost-btn">+ 媒体</button>
-</div>
-</div>
-<div class="ps-dest-pills">
+<div class="ps-composer-tools">
 <button type="button" class="ps-dest-pill on">
-<span>✓</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check" aria-hidden="true">
+<path d="M20 6 9 17l-5-5">
+</path>
+</svg>
 <span>X</span>
 <span>@ada_zu</span>
 </button>
 <button type="button" class="ps-dest-pill on">
-<span>✓</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check" aria-hidden="true">
+<path d="M20 6 9 17l-5-5">
+</path>
+</svg>
 <span>Instagram</span>
 <span>@ada.studio</span>
 </button>
-<button type="button" class="ps-dest-pill">账号…</button>
+<button type="button" class="ps-dest-pill">
+<span>账号…</span>
+</button>
+<button type="button" class="ps-ghost-btn">
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-image-plus" aria-hidden="true">
+<path d="M16 5h6">
+</path>
+<path d="M19 2v6">
+</path>
+<path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5">
+</path>
+<path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21">
+</path>
+<circle cx="9" cy="9" r="2">
+</circle>
+</svg>
+<span>媒体</span>
+</button>
+</div>
 </div>
 <div>
 <div class="ps-thread-node focused">
@@ -130,12 +211,37 @@
 </span>
 </div>
 <div>
-<textarea class="ps-node-textarea" placeholder="直接动笔，或点击左侧素材摘入…">为什么我们把签名密钥留在浏览器本机，而不是托管给服务器？</textarea>
+<textarea rows="1" class="ps-node-textarea" placeholder="直接动笔，或点击左侧素材摘入…" style="height: auto;">为什么我们把签名密钥留在浏览器本机，而不是托管给服务器？</textarea>
 <div class="ps-node-footer">
 <span class="ps-char-meter">62/280</span>
 <div style="display: flex; align-items: center; gap: 6px;">
-<button type="button" class="ps-mat-btn">润色</button>
-<button type="button" class="ps-mat-btn">删除</button>
+<button type="button" class="ps-mat-btn" style="display: inline-flex; align-items: center; gap: 4px;">
+<svg xmlns="http://www.w3.org/2000/svg" width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles lucide-stars" aria-hidden="true">
+<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z">
+</path>
+<path d="M20 2v4">
+</path>
+<path d="M22 4h-4">
+</path>
+<circle cx="4" cy="20" r="2">
+</circle>
+</svg>
+<span>润色</span>
+</button>
+<button type="button" class="ps-mat-btn" aria-label="删除">
+<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trash lucide-trash-2" aria-hidden="true">
+<path d="M10 11v6">
+</path>
+<path d="M14 11v6">
+</path>
+<path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6">
+</path>
+<path d="M3 6h18">
+</path>
+<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2">
+</path>
+</svg>
+</button>
 </div>
 </div>
 </div>
@@ -147,18 +253,51 @@
 </span>
 </div>
 <div>
-<textarea class="ps-node-textarea" placeholder="继续写下一条…">一次排好连帖与 4:5 轮播卡片，直接同步发往多个社交平台。</textarea>
+<textarea rows="1" class="ps-node-textarea" placeholder="继续写下一条…" style="height: auto;">一次排好连帖与 4:5 轮播卡片，直接同步发往多个社交平台。</textarea>
 <div class="ps-node-footer">
 <span class="ps-char-meter">61/280</span>
 <div style="display: flex; align-items: center; gap: 6px;">
-<button type="button" class="ps-mat-btn">润色</button>
-<button type="button" class="ps-mat-btn">删除</button>
+<button type="button" class="ps-mat-btn" style="display: inline-flex; align-items: center; gap: 4px;">
+<svg xmlns="http://www.w3.org/2000/svg" width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles lucide-stars" aria-hidden="true">
+<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z">
+</path>
+<path d="M20 2v4">
+</path>
+<path d="M22 4h-4">
+</path>
+<circle cx="4" cy="20" r="2">
+</circle>
+</svg>
+<span>润色</span>
+</button>
+<button type="button" class="ps-mat-btn" aria-label="删除">
+<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trash lucide-trash-2" aria-hidden="true">
+<path d="M10 11v6">
+</path>
+<path d="M14 11v6">
+</path>
+<path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6">
+</path>
+<path d="M3 6h18">
+</path>
+<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2">
+</path>
+</svg>
+</button>
 </div>
 </div>
 </div>
 </div>
 <div style="display: flex; justify-content: space-between; margin-top: 8px;">
-<button type="button" class="ps-ghost-btn accent">+ 加一段</button>
+<button type="button" class="ps-ghost-btn accent">
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="M12 5v14">
+</path>
+</svg>
+<span>加一段</span>
+</button>
 </div>
 </div>
 </div>
@@ -175,15 +314,37 @@
 <div class="ps-device-card">
 <div class="ps-paste-banner">
 <div class="ps-paste-actions">
-<button type="button" class="ps-ghost-btn accent">一键复制去 X ↗</button>
+<button type="button" class="ps-primary-cta">
+<svg xmlns="http://www.w3.org/2000/svg" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-copy" aria-hidden="true">
+<rect width="14" height="14" x="8" y="8" rx="2" ry="2">
+</rect>
+<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2">
+</path>
+</svg>
+<span>复制正文</span>
+</button>
+<a href="https://x.com/compose/post" target="_blank" rel="noopener noreferrer" class="ps-ghost-btn accent">
+<span>打开 X</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-external-link" aria-hidden="true">
+<path d="M15 3h6v6">
+</path>
+<path d="M10 14 21 3">
+</path>
+<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6">
+</path>
+</svg>
+</a>
 </div>
 </div>
 <div class="ps-x-feed">
 <div class="ps-x-post">
 <div class="ps-x-ava">A</div>
 <div>
-<div style="font-size: 13px;">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px;">
+<div>
 <strong>ada</strong> <span style="color: var(--ps-ink-2);">@ada_zu</span>
+</div>
+<button type="button" class="ps-mat-btn">复制</button>
 </div>
 <div class="ps-x-body">为什么我们把签名密钥留在浏览器本机，而不是托管给服务器？ (1/2)</div>
 </div>
@@ -191,8 +352,11 @@
 <div class="ps-x-post">
 <div class="ps-x-ava">A</div>
 <div>
-<div style="font-size: 13px;">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px;">
+<div>
 <strong>ada</strong> <span style="color: var(--ps-ink-2);">@ada_zu</span>
+</div>
+<button type="button" class="ps-mat-btn">复制</button>
 </div>
 <div class="ps-x-body">一次排好连帖与 4:5 轮播卡片，直接同步发往多个社交平台。 (2/2)</div>
 </div>

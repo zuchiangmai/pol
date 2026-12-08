@@ -7,6 +7,7 @@ import {
   MAX_SOCIAL_VIDEO_BYTES,
   type PendingAuthTable,
   type SocialAccount,
+  type SocialArticleIn,
   type SocialCred,
   type SocialMediaIn,
   type SocialPostIn,
@@ -101,7 +102,13 @@ export interface SocialAdapter {
   completeLoginAll?(by: string, input: LoginInput): Promise<readonly SocialCred[]>;
   publish(
     cred: SocialCred,
-    input: { readonly posts: readonly SocialPostIn[]; readonly channel?: string; readonly caption?: string; readonly replyToId?: string },
+    input: {
+      readonly posts: readonly SocialPostIn[];
+      readonly article?: SocialArticleIn;
+      readonly channel?: string;
+      readonly caption?: string;
+      readonly replyToId?: string;
+    },
     saveCred?: SaveCredFn,
   ): Promise<PublishedOut[]>;
   remove(cred: SocialCred, id: string, saveCred?: SaveCredFn): Promise<void>;
@@ -671,7 +678,10 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
     }
   };
 
-  const uploadXMedia = async (token: string, item: { readonly cid: string; readonly mime: string }): Promise<string> => {
+  const uploadXMediaAsset = async (
+    token: string,
+    item: { readonly cid: string; readonly mime: string },
+  ): Promise<{ readonly mediaId: string; readonly mediaCategory: string }> => {
     const bytes = env.readBlob(item.cid);
     if (!bytes) throw new SvcFailure("bad", `missing media blob ${item.cid}`);
     const rawMime = (item.mime || "image/jpeg").trim().toLowerCase();
@@ -734,7 +744,129 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
     if (proc && str(proc.state) === "failed") {
       throw new SvcFailure("refused", "X media processing failed");
     }
-    return mediaId;
+    return { mediaId, mediaCategory: category };
+  };
+
+  const publishXArticle = async (
+    active: SocialCred,
+    article: SocialArticleIn,
+    uploadCached: (item: { readonly cid: string; readonly mime: string }) => Promise<{
+      readonly mediaId: string;
+      readonly mediaCategory: string;
+    }>,
+  ): Promise<PublishedOut[]> => {
+    const title = article.title.trim() || "Untitled";
+    const lead = (article.lead ?? "").trim();
+
+    const draftBlocks: Record<string, unknown>[] = [];
+    const entities: Record<string, unknown>[] = [];
+    let coverMedia: { readonly media_category: string; readonly media_id: string } | undefined;
+
+    const firstBlock = article.blocks[0];
+    const hasTrailingContent =
+      (lead.length > 0 && lead !== title) ||
+      article.blocks.slice(1).some((b) => (b.kind === "image" ? Boolean(b.media?.cid) : Boolean(b.text?.trim())));
+    let startIndex = 0;
+    if (firstBlock?.kind === "image" && firstBlock.media?.cid) {
+      const uploadedCover = await uploadCached(firstBlock.media);
+      coverMedia = {
+        media_category: uploadedCover.mediaCategory,
+        media_id: uploadedCover.mediaId,
+      };
+      if (!firstBlock.caption?.trim() && hasTrailingContent) {
+        startIndex = 1;
+      }
+    }
+
+    if (lead && lead !== title) {
+      draftBlocks.push({
+        text: lead,
+        type: "unstyled",
+        inline_style_ranges: [{ offset: 0, length: lead.length, style: "italic" }],
+      });
+    }
+
+    for (let i = startIndex; i < article.blocks.length; i++) {
+      const b = article.blocks[i];
+      if (!b) continue;
+      if (b.kind === "image" && b.media?.cid) {
+        const uploaded = await uploadCached(b.media);
+        if (!coverMedia) {
+          coverMedia = {
+            media_category: uploaded.mediaCategory,
+            media_id: uploaded.mediaId,
+          };
+        }
+        const entityIndex = entities.length;
+        const caption = (b.caption ?? "").trim();
+        entities.push({
+          key: String(entityIndex),
+          value: {
+            type: "image",
+            mutability: "immutable",
+            data: {
+              media_items: [
+                {
+                  media_category: uploaded.mediaCategory,
+                  media_id: uploaded.mediaId,
+                },
+              ],
+              ...(caption ? { caption } : {}),
+            },
+          },
+        });
+        draftBlocks.push({
+          text: " ",
+          type: "atomic",
+          entity_ranges: [{ key: entityIndex, offset: 0, length: 1 }],
+        });
+        continue;
+      }
+
+      const rawText = (b.text ?? "").trim();
+      if (!rawText) continue;
+      if (b.kind === "heading") {
+        draftBlocks.push({ text: rawText, type: "header-two" });
+      } else if (b.kind === "quote") {
+        const cleanQuote = rawText.replace(/^[「“"]+|[」”"]+$/g, "").trim() || rawText;
+        draftBlocks.push({ text: cleanQuote, type: "blockquote" });
+      } else {
+        const subParas = rawText
+          .split(/\n{2,}/)
+          .map((p) => p.trim())
+          .filter(Boolean);
+        for (const sp of subParas) {
+          draftBlocks.push({ text: sp, type: "unstyled" });
+        }
+      }
+    }
+
+    if (draftBlocks.length === 0) {
+      draftBlocks.push({ text: title, type: "unstyled" });
+    }
+
+    const reqBody: Record<string, unknown> = {
+      title,
+      content_state: {
+        blocks: draftBlocks,
+        entities,
+      },
+      ...(coverMedia ? { cover_media: coverMedia } : {}),
+    };
+
+    const draftRes = asObject(await callX("POST", "/2/articles/draft", active.token, reqBody));
+    const draftData = asObject(draftRes?.data);
+    const articleId = str(draftData?.id);
+    if (!articleId) throw new ProviderError(P, 502, "missing X article draft id");
+
+    if (article.draftOnly) {
+      return [{ id: articleId, url: "https://x.com/compose/articles" }];
+    }
+
+    const pubRes = asObject(await callX("POST", `/2/articles/${encodeURIComponent(articleId)}/publish`, active.token));
+    const pubData = asObject(pubRes?.data);
+    const postId = str(pubData?.post_id) || str(pubData?.id) || articleId;
+    return [{ id: postId, url: `https://x.com/${active.account.handle}/status/${postId}` }];
   };
 
   return {
@@ -813,9 +945,20 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
         broken: false,
       };
     },
-    async publish(cred, { posts, replyToId: initialReplyToId }, saveCred) {
-      if (posts.length === 0) throw new SvcFailure("bad", "nothing to publish");
+    async publish(cred, { posts, article, replyToId: initialReplyToId }, saveCred) {
+      if (posts.length === 0 && !article) throw new SvcFailure("bad", "nothing to publish");
       return withXCred(cred, saveCred, async (active) => {
+        const uploadedCache = new Map<string, { readonly mediaId: string; readonly mediaCategory: string }>();
+        const uploadCached = async (item: { readonly cid: string; readonly mime: string }) => {
+          const hit = uploadedCache.get(item.cid);
+          if (hit) return hit;
+          const res = await uploadXMediaAsset(active.token, item);
+          uploadedCache.set(item.cid, res);
+          return res;
+        };
+        if (article && !initialReplyToId) {
+          return publishXArticle(active, article, uploadCached);
+        }
         const out: PublishedOut[] = [];
         let replyToId: string | undefined = initialReplyToId;
         await inOrder(posts, out, async (post) => {
@@ -825,7 +968,7 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
           }
           const mediaIds: string[] = [];
           for (const m of mediaSlice) {
-            mediaIds.push(await uploadXMedia(active.token, m));
+            mediaIds.push((await uploadCached(m)).mediaId);
           }
           const body: Record<string, unknown> = { text: post.text };
           if (mediaIds.length > 0) body.media = { media_ids: mediaIds };

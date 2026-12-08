@@ -258,6 +258,31 @@ const POST_IN = {
   },
 } as const satisfies FieldShape;
 
+const ARTICLE_BLOCK_IN = {
+  type: "map",
+  req: ["kind"],
+  fields: {
+    kind: { type: "string", doc: "heading, paragraph, quote, or image." },
+    text: { type: "string" },
+    media: MEDIA_IN,
+    caption: { type: "string" },
+  },
+} as const satisfies FieldShape;
+
+const ARTICLE_IN = {
+  type: "map",
+  req: ["title", "blocks"],
+  fields: {
+    title: { type: "string" },
+    lead: { type: "string" },
+    blocks: { type: "list", items: ARTICLE_BLOCK_IN },
+    draftOnly: {
+      type: "boolean",
+      doc: "When true, creates an X Article draft in the account's drafts without publishing immediately.",
+    },
+  },
+} as const satisfies FieldShape;
+
 const PUBLISHED_ITEM = {
   type: "map",
   req: ["id", "url"],
@@ -424,6 +449,7 @@ const SOCIAL_CALLS = {
       fields: {
         id: REQUEST_ID,
         posts: { type: "list", items: POST_IN },
+        article: ARTICLE_IN,
         channel: { type: "string", doc: "Optional channel identifier (e.g. Farcaster channel)." },
         caption: { type: "string", doc: "Merged caption for Instagram carousel posts." },
         replyToId: { type: "string", doc: "Remote id of the parent post when continuing a stopped thread." },
@@ -456,6 +482,7 @@ const SOCIAL_CALLS = {
         id: { type: "string" },
         runAt: { type: "integer", doc: "Milliseconds since 1970." },
         posts: { type: "list", items: POST_IN },
+        article: ARTICLE_IN,
         channel: { type: "string" },
         caption: { type: "string" },
         owner: OWNER,

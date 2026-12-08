@@ -11652,37 +11652,7 @@
       "s": "Converting…"
     },
     {
-      "s": "Copied article & figures — press ⌘V in X Articles."
-    },
-    {
-      "s": "Copied clean HTML for Substack — press ⌘V to paste."
-    },
-    {
-      "s": "Copied figure image — press ⌘V in X."
-    },
-    {
-      "s": "Copied text — press ⌘V in X."
-    },
-    {
-      "s": "Copy & Open Substack"
-    },
-    {
-      "s": "Copy & Open X"
-    },
-    {
-      "s": "Copy & Open X Articles"
-    },
-    {
-      "s": "Copy HTML"
-    },
-    {
       "s": "Copy Image"
-    },
-    {
-      "s": "Copy for X Articles"
-    },
-    {
-      "s": "Copy for X Post"
     },
     {
       "s": "Couldn’t copy image."
@@ -11713,9 +11683,6 @@
     },
     {
       "s": "Entity"
-    },
-    {
-      "s": "Figure caption…"
     },
     {
       "s": "Filter transcript…"
@@ -11763,9 +11730,6 @@
       "s": "Interrupted thread ({sent}/{total} sent)"
     },
     {
-      "s": "Lead summary or editorial deck…"
-    },
-    {
       "s": "Loading chapters…"
     },
     {
@@ -11803,9 +11767,6 @@
     },
     {
       "s": "Open slot"
-    },
-    {
-      "s": "Paragraph"
     },
     {
       "s": "Passed"
@@ -11902,9 +11863,6 @@
     },
     {
       "s": "Signed"
-    },
-    {
-      "s": "Slide / Photo"
     },
     {
       "s": "Slide {n}"
@@ -12007,6 +11965,105 @@
     },
     {
       "s": "Events"
+    },
+    {
+      "s": "Add caption (optional)…"
+    },
+    {
+      "s": "Subtitle (optional)…"
+    },
+    {
+      "s": "Copy Body"
+    },
+    {
+      "s": "Copied Body"
+    },
+    {
+      "s": "Copy Title"
+    },
+    {
+      "s": "Copied Title"
+    },
+    {
+      "s": "Copy Text"
+    },
+    {
+      "s": "Copy Rich Text"
+    },
+    {
+      "s": "Copy"
+    },
+    {
+      "s": "Copied"
+    },
+    {
+      "s": "Copy Figure {n}"
+    },
+    {
+      "s": "Copied Figure {n}"
+    },
+    {
+      "s": "Open X Articles"
+    },
+    {
+      "s": "Open X"
+    },
+    {
+      "s": "Open Substack"
+    },
+    {
+      "s": "Polish"
+    },
+    {
+      "s": "Polishing…"
+    },
+    {
+      "s": "Polished article"
+    },
+    {
+      "s": "Polished article."
+    },
+    {
+      "s": "Copied article body."
+    },
+    {
+      "s": "Copied title."
+    },
+    {
+      "s": "Copied post text."
+    },
+    {
+      "s": "Copied rich text."
+    },
+    {
+      "s": "Copied image — press ⌘V to paste."
+    },
+    {
+      "s": "Filter"
+    },
+    {
+      "s": "Text"
+    },
+    {
+      "s": "Image"
+    },
+    {
+      "s": "Send to X Drafts"
+    },
+    {
+      "s": "Sent to X Drafts"
+    },
+    {
+      "s": "Sent article & images to X Drafts."
+    },
+    {
+      "s": "Connect an X account first."
+    },
+    {
+      "s": "X service is offline."
+    },
+    {
+      "s": "X Articles draft push is unavailable."
     }
   ],
   "spaces": [

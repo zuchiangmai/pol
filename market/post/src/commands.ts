@@ -89,7 +89,7 @@ interface PostCommandOps {
   refreshReplies(opts?: { readonly force?: boolean }): Promise<void>;
   sendReply(entry: ReplyEntry, text: string): Promise<void>;
   markRepliesSeen(uids: readonly string[]): Promise<void>;
-  polishSegment(text: string, mode: "polish" | "continue"): Promise<string>;
+  polishSegment(text: string, mode: "polish" | "continue" | "article"): Promise<string>;
   loadTapeQuotes(itemId: string): Promise<readonly TapeQuote[]>;
   updateMaterialPrefs(patch: Partial<MaterialPrefs>): Promise<void>;
   createDraftFromRefs(refs: readonly string[], eventRef?: string): Promise<string>;
@@ -100,6 +100,10 @@ interface PostCommandOps {
   stageDraftMedia?(draftId: string): Promise<Readonly<Record<string, string>>>;
   recordManualPublish?(input: RecordManualPublishInput): Promise<string>;
   readMaterialFile?(cid: string): Promise<Uint8Array | undefined>;
+  pushXArticleDraft?(
+    draftId: string,
+    target?: DraftTarget,
+  ): Promise<{ readonly id: string; readonly url: string; readonly handle?: string }>;
 }
 
 const SLOT_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -144,7 +148,7 @@ const draftFormatSchema = s.oneOf("short", "article");
 const articleBlockSchema = s.object({
   id: s.string(120),
   kind: s.oneOf("heading", "paragraph", "quote", "image"),
-  text: s.optional(s.string(5000)),
+  text: s.optional(s.string(25_000)),
   media: s.optional(mediaAttachmentSchema),
   caption: s.optional(s.string(400)),
   slide: s.optional(s.int()),
@@ -1052,8 +1056,8 @@ export function postCommands(ops: PostCommandOps) {
       doc: "Polish or continue a post segment using the city AI service.",
       effect: "write",
       args: s.object({
-        text: s.string(5000),
-        mode: s.oneOf("polish", "continue"),
+        text: s.string(20_000),
+        mode: s.oneOf("polish", "continue", "article"),
       }),
       ret: s.object({ text: s.string() }),
       errs: {
@@ -1288,6 +1292,31 @@ export function postCommands(ops: PostCommandOps) {
         guard("Verify blob CID and retry post.readFile.", async () => {
           const bytes = ops.readMaterialFile ? await ops.readMaterialFile(cid) : undefined;
           const data: { readonly cid: string; readonly bytes?: Uint8Array } = { cid, ...(bytes ? { bytes } : {}) };
+          return { ok: true, data };
+        }),
+    }),
+    pushXDraft: cmd({
+      doc: "Upload an Article draft with all inline figures directly into X Articles Drafts via official X API v2.",
+      effect: "write",
+      args: s.object({
+        id: s.doc(s.text(128), "Draft short code or ID"),
+        target: s.optional(targetSchema),
+      }),
+      ret: s.object({
+        id: s.string(),
+        url: s.string(),
+        handle: s.optional(s.string()),
+      }),
+      errs: { not_found: "Couldn’t find this draft." },
+      run: ({ id, target }) =>
+        withDraft(id, "Connect an X Premium account and retry post.pushXDraft.", async (draft) => {
+          if (!ops.pushXArticleDraft) {
+            return fail(new Error("X Articles draft push is unavailable."), "Update Post studio and retry post.pushXDraft.");
+          }
+          const data: { readonly id: string; readonly url: string; readonly handle?: string } = await ops.pushXArticleDraft(
+            draft.id,
+            target,
+          );
           return { ok: true, data };
         }),
     }),

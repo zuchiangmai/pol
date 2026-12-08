@@ -386,45 +386,132 @@ export async function copyText(text: string): Promise<boolean> {
       return true;
     }
   } catch {}
+  try {
+    if (typeof document !== "undefined") {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.append(ta);
+      ta.select();
+      const copied = typeof document.execCommand === "function" ? document.execCommand("copy") : true;
+      ta.remove();
+      return copied;
+    }
+  } catch {}
   return false;
 }
 
-export async function copyRichClipboard(opts: { readonly html: string; readonly plainText: string }): Promise<boolean> {
+export async function copyRichClipboard(opts: {
+  readonly html: string | Promise<string>;
+  readonly plainText: string | Promise<string>;
+}): Promise<boolean> {
   try {
     if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+      const htmlBlob = Promise.resolve(opts.html).then((h) => new Blob([h], { type: "text/html" }));
+      const plainBlob = Promise.resolve(opts.plainText).then((p) => new Blob([p], { type: "text/plain" }));
       const item = new ClipboardItem({
-        "text/html": new Blob([opts.html], { type: "text/html" }),
-        "text/plain": new Blob([opts.plainText], { type: "text/plain" }),
+        "text/html": htmlBlob,
+        "text/plain": plainBlob,
       });
       await navigator.clipboard.write([item]);
       return true;
     }
   } catch {}
-  return copyText(opts.plainText);
+  const resolvedPlain = await Promise.resolve(opts.plainText).catch(() => "");
+  return copyText(resolvedPlain);
 }
 
-export async function copyImageUrlToClipboard(imageUrl: string): Promise<boolean> {
+async function blobToPngBlob(sourceBlob: Blob): Promise<Blob | null> {
+  if (sourceBlob.type === "image/png") return sourceBlob;
+  if (typeof document === "undefined") return null;
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bmp = await createImageBitmap(sourceBlob);
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = bmp.width;
+        canvas.height = bmp.height;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(bmp, 0, 0);
+          const png = await new Promise<Blob | null>((resolve) =>
+            typeof canvas.toBlob === "function" ? canvas.toBlob((b) => resolve(b), "image/png") : resolve(null),
+          );
+          if (png) return png;
+        }
+      } finally {
+        bmp.close();
+      }
+    } catch {}
+  }
+  if (typeof URL.createObjectURL !== "function") return null;
+  const tempUrl = URL.createObjectURL(sourceBlob);
   try {
-    if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write || typeof document === "undefined") {
-      return false;
-    }
-    const img = await loadImageElement(imageUrl);
-    if (!img || img.naturalWidth === 0 || img.naturalHeight === 0) return false;
+    const img = await loadImageElement(tempUrl);
+    if (!img || img.naturalWidth === 0 || img.naturalHeight === 0) return null;
     const canvas = document.createElement("canvas");
     canvas.width = img.naturalWidth;
     canvas.height = img.naturalHeight;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return false;
+    if (!ctx) return null;
     ctx.drawImage(img, 0, 0);
-    const pngBlob = await new Promise<Blob | null>((resolve) => {
-      if (typeof canvas.toBlob !== "function") {
-        resolve(null);
-        return;
+    return await new Promise<Blob | null>((resolve) =>
+      typeof canvas.toBlob === "function" ? canvas.toBlob((b) => resolve(b), "image/png") : resolve(null),
+    );
+  } finally {
+    URL.revokeObjectURL(tempUrl);
+  }
+}
+
+export async function copyImageSourceToClipboard(input: {
+  readonly readBytes?: () => Promise<Uint8Array | undefined>;
+  readonly mime?: string;
+  readonly imageUrl?: string;
+}): Promise<boolean> {
+  try {
+    if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write || typeof document === "undefined") {
+      return false;
+    }
+    const buildPng = async (): Promise<Blob> => {
+      if (input.readBytes) {
+        const bytes = await input.readBytes().catch(() => undefined);
+        if (bytes && bytes.byteLength > 0) {
+          const copy = new Uint8Array(bytes.byteLength);
+          copy.set(bytes);
+          const rawBlob = new Blob([copy], { type: input.mime || "image/jpeg" });
+          const png = await blobToPngBlob(rawBlob);
+          if (png) return png;
+        }
       }
-      canvas.toBlob((b) => resolve(b), "image/png");
-    });
-    if (!pngBlob) return false;
-    await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+      if (input.imageUrl) {
+        if (typeof fetch === "function") {
+          const res = await fetch(input.imageUrl).catch(() => undefined);
+          if (res?.ok) {
+            const fetched = await res.blob();
+            const png = await blobToPngBlob(fetched);
+            if (png) return png;
+          }
+        }
+        const img = await loadImageElement(input.imageUrl);
+        if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+          const canvas = document.createElement("canvas");
+          canvas.width = img.naturalWidth;
+          canvas.height = img.naturalHeight;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(img, 0, 0);
+            const png = await new Promise<Blob | null>((resolve) =>
+              typeof canvas.toBlob === "function" ? canvas.toBlob((b) => resolve(b), "image/png") : resolve(null),
+            );
+            if (png) return png;
+          }
+        }
+      }
+      throw new Error("Could not encode PNG");
+    };
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": buildPng() })]);
     return true;
   } catch {
     return false;

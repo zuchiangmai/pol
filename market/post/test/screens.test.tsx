@@ -157,6 +157,7 @@ async function draw(
   const grantRevoked: { platform: string; owner: string; id: string; holder?: string }[] = [];
   const deckConversions: CreateDeckDraftInput[] = [];
   const manualReceipts: RecordManualPublishInput[] = [];
+  const pushedXDrafts: string[] = [];
   const openedTabs: string[] = [];
   const t = domain("post");
   const tSocial = domain("pol-services");
@@ -339,6 +340,10 @@ async function draw(
           manualReceipts.push(input);
           return "manual-1";
         }}
+        pushXArticleDraft={async (draftId) => {
+          pushedXDrafts.push(draftId);
+          return { id: "art-draft-1", url: "https://x.com/compose/articles", handle: "ada_zu" };
+        }}
         t={(s, v) => t(s, v)}
       />,
     ),
@@ -365,6 +370,7 @@ async function draw(
     seen,
     deckConversions,
     manualReceipts,
+    pushedXDrafts,
     openedTabs,
   };
 }
@@ -373,7 +379,10 @@ test("post Studio write screen matches kept HTML, shows single primary Publish C
   const { box, root, published } = await draw();
   checkOrWriteScreen("write", lines(box.innerHTML));
   expect(box.textContent).not.toContain("园地");
-  expect(box.textContent).toContain("一键复制去 X");
+  expect(box.textContent).toContain("复制正文");
+  const openXLink = box.querySelector<HTMLAnchorElement>('a[href="https://x.com/compose/post"]')!;
+  expect(openXLink.getAttribute("target")).toBe("_blank");
+  expect(openXLink.getAttribute("rel")).toBe("noopener noreferrer");
 
   const pubBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-topbar-right .ps-primary-cta")][0]!;
   expect(pubBtn.textContent).toBe("发布");
@@ -481,7 +490,7 @@ test("Illustrated Deck opens In-Place Loupe, converts to Article, and supports 1
     ],
   };
 
-  const { box, root, deckConversions, openedTabs, manualReceipts, toasts } = await draw([], snapWithDeck);
+  const { box, root, deckConversions, pushedXDrafts, openedTabs, manualReceipts, toasts } = await draw([], snapWithDeck);
   expect(box.textContent).toContain("图文稿");
   expect(box.textContent).toContain("18 页");
 
@@ -506,13 +515,41 @@ test("Illustrated Deck opens In-Place Loupe, converts to Article, and supports 1
   expect(deckConversions[0]?.format).toBe("article");
   expect(box.querySelector(".ps-loupe-mask")).toBeNull();
 
-  expect(box.textContent).toContain("一键复制去 X 长文");
-  const copyOpenXBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-paste-actions .ps-primary-cta")].find((b) =>
-    b.textContent?.includes("一键复制去 X 长文"),
+  expect(box.textContent).toContain("推送至 X 草稿箱");
+  expect(box.textContent).toContain("复制正文");
+  expect(box.textContent).toContain("复制标题");
+  expect(box.textContent).toContain("复制图 1");
+  const openXArticlesLink = box.querySelector<HTMLAnchorElement>('a[href="https://x.com/compose/articles"]')!;
+  expect(openXArticlesLink.getAttribute("target")).toBe("_blank");
+  expect(openXArticlesLink.getAttribute("rel")).toBe("noopener noreferrer");
+
+  const pushXDraftBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-paste-actions .ps-primary-cta")].find((b) =>
+    b.textContent?.includes("推送至 X 草稿箱"),
   )!;
-  await act(async () => copyOpenXBtn.click());
-  expect(openedTabs).toContain("https://x.com/compose/articles");
-  expect(toasts).toContain("已复制全文与配图，请在 X 长文按 ⌘V 粘贴。");
+  await act(async () => pushXDraftBtn.click());
+  expect(pushedXDrafts).toEqual(["draft-deck"]);
+  expect(openedTabs).toEqual([]);
+  expect(toasts).toContain("已将全文与全部配图推送至 X 草稿箱。");
+  expect(pushXDraftBtn.textContent).toContain("已推至 X 草稿箱");
+
+  const copyBodyBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-paste-actions button")].find((b) =>
+    b.textContent?.includes("复制正文"),
+  )!;
+  await act(async () => copyBodyBtn.click());
+  expect(openedTabs).toEqual([]);
+  expect(toasts).toContain("已复制长文正文。");
+  expect(copyBodyBtn.textContent).toContain("已复制正文");
+
+  const polishBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-composer-head .ps-ghost-btn")].find((b) =>
+    b.textContent?.includes("润色成文"),
+  )!;
+  await act(async () => polishBtn.click());
+  expect(toasts).toContain("已完成长文润色。");
+
+  const recordToggleBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-paste-actions .ps-ghost-btn")].find((b) =>
+    b.textContent?.includes("登记已发"),
+  )!;
+  await act(async () => recordToggleBtn.click());
 
   const receiptInput = box.querySelector<HTMLInputElement>('input[placeholder="https://x.com/…/status/…"]')!;
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
@@ -584,11 +621,12 @@ test("Audio & private Note materials open in Source Loupe, generate watermark-fr
   const closeLoupe = box.querySelector<HTMLButtonElement>(".ps-loupe-head .ps-ghost-btn")!;
   await act(async () => closeLoupe.click());
 
-  const sourceSelect = box.querySelector<HTMLSelectElement>('select[aria-label="素材来源"]')!;
-  await act(async () => {
-    sourceSelect.value = "private";
-    sourceSelect.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  const filterBtn = box.querySelector<HTMLButtonElement>('button[aria-label="筛选"]')!;
+  await act(async () => filterBtn.click());
+  const privateOpt = [...document.body.querySelectorAll<HTMLButtonElement>(".ps-filter-opt")].find((b) =>
+    b.textContent?.includes("私人素材"),
+  )!;
+  await act(async () => privateOpt.click());
   expect(box.textContent).toContain("深夜私人草稿灵感");
   await act(async () => box.querySelector<HTMLButtonElement>(".ps-hover-add")!.click());
   expect(savedDrafts.at(-1)?.segments.some((s) => s.text.includes("仅自己可见的档案馆不公开手记"))).toBe(true);

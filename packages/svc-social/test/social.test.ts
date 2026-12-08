@@ -1536,3 +1536,201 @@ test("Instagram API with Facebook Login (without configId) discovers page-linked
   );
   expect(pub.items).toEqual([{ id: "ig-post-9", url: "https://www.instagram.com/p/FBIG9/" }]);
 });
+
+test("X Articles API v2 /2/articles/draft and /2/articles/{id}/publish upload all inline figures, promote cover slide, and support draftOnly + scheduled publishing", async () => {
+  const root = makeRoot();
+  let clock = 1_764_000_000_000;
+  const media = fileSocialMedia(root, CITY);
+  const coverCid = media.put(new Uint8Array([0xff, 0xd8, 0xff, 0x01]), "image/jpeg", clock);
+  const slide2Cid = media.put(new Uint8Array([0xff, 0xd8, 0xff, 0x02]), "image/png", clock);
+  const slide3Cid = media.put(new Uint8Array([0xff, 0xd8, 0xff, 0x03]), "image/jpeg", clock);
+
+  let uploadSeq = 0;
+  const draftBodies: Record<string, unknown>[] = [];
+  const publishCalls: { readonly path: string; readonly body: string | undefined }[] = [];
+
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const u = new URL(String(input));
+    if (u.pathname === "/2/users/me") {
+      return jsonResponse({ data: { id: "x-ada-1", username: "ada_zu", name: "Ada" } });
+    }
+    if (u.pathname === "/2/media/upload/initialize") {
+      uploadSeq += 1;
+      return jsonResponse({ data: { id: `99000${uploadSeq}` } });
+    }
+    if (u.pathname.endsWith("/append")) {
+      return jsonResponse({});
+    }
+    if (u.pathname.endsWith("/finalize")) {
+      return jsonResponse({ data: { id: "done" } });
+    }
+    if (u.pathname === "/2/articles/draft") {
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      draftBodies.push(parsed);
+      return jsonResponse({ data: { id: `189000000000000000${draftBodies.length}`, title: String(parsed.title ?? "") } }, 201);
+    }
+    const pubMatch = /^\/2\/articles\/([0-9]+)\/publish$/.exec(u.pathname);
+    if (pubMatch) {
+      publishCalls.push({ path: u.pathname, body: init?.body === undefined ? undefined : String(init.body) });
+      return jsonResponse({ data: { post_id: `191900000000000000${publishCalls.length}` } });
+    }
+    throw new Error(`unexpected X fetch ${u.pathname}`);
+  };
+
+  const creds = fileAccountCreds(root, CITY);
+  const queue = fileQueueStore(root, CITY);
+  const adapter = xAdapter({
+    fetcher: fakeFetch,
+    timeoutMs: 5_000,
+    pollDelayMs: 0,
+    publicOrigin: "https://zuchiangmai.com",
+    readBlob: (cid) => media.read(cid),
+    pending: new PendingAuthTable(() => clock),
+    now: () => clock,
+    bskyDefaultPds: "https://bsky.social",
+    farcasterHub: "https://api.neynar.com",
+  });
+  const meter = dayMeter(
+    memoryQuota(() => clock),
+    20,
+    200,
+  );
+  const xProv = socialPlatformProvider({
+    city: CITY,
+    description: descriptions.x,
+    adapter,
+    creds,
+    queue,
+    media,
+    meter,
+    running: new Running(4),
+    is: (asker) => asker === ADA,
+    who: "resident",
+    now: () => clock,
+  });
+
+  await xProv.call("login", { kind: "password", handle: "ada_zu", secret: "x-user-oauth-tok" }, { asker: ADA, to: CITY });
+
+  const longParagraph = `${"A".repeat(3200)}\n\n${"B".repeat(3200)}`;
+  const articleBlocks = [
+    { kind: "image", media: { cid: coverCid, mime: "image/jpeg" } },
+    { kind: "paragraph", text: longParagraph },
+    { kind: "heading", text: "Physical Stress on the Body" },
+    { kind: "image", media: { cid: slide2Cid, mime: "image/png" }, caption: "Slide 2 diagram" },
+    { kind: "quote", text: "「Posture shapes breathing mechanics.」" },
+    { kind: "image", media: { cid: slide3Cid, mime: "image/jpeg" } },
+  ];
+
+  const draftOut = await xProv.call(
+    "publish",
+    {
+      posts: [{ text: longParagraph }],
+      article: {
+        title: "Pain, Posture & the Nervous System",
+        lead: "Editorial notes from Chiang Mai",
+        blocks: articleBlocks,
+        draftOnly: true,
+      },
+    },
+    { asker: ADA, to: CITY },
+  );
+  expect(draftOut.items).toEqual([{ id: "1890000000000000001", url: "https://x.com/compose/articles" }]);
+  expect(publishCalls).toHaveLength(0);
+  expect(draftBodies).toHaveLength(1);
+  expect(draftBodies[0]).toEqual({
+    title: "Pain, Posture & the Nervous System",
+    cover_media: { media_category: "tweet_image", media_id: "990001" },
+    content_state: {
+      blocks: [
+        {
+          text: "Editorial notes from Chiang Mai",
+          type: "unstyled",
+          inline_style_ranges: [{ offset: 0, length: "Editorial notes from Chiang Mai".length, style: "italic" }],
+        },
+        { text: "A".repeat(3200), type: "unstyled" },
+        { text: "B".repeat(3200), type: "unstyled" },
+        { text: "Physical Stress on the Body", type: "header-two" },
+        { text: " ", type: "atomic", entity_ranges: [{ key: 0, offset: 0, length: 1 }] },
+        { text: "Posture shapes breathing mechanics.", type: "blockquote" },
+        { text: " ", type: "atomic", entity_ranges: [{ key: 1, offset: 0, length: 1 }] },
+      ],
+      entities: [
+        {
+          key: "0",
+          value: {
+            type: "image",
+            mutability: "immutable",
+            data: {
+              media_items: [{ media_category: "tweet_image", media_id: "990002" }],
+              caption: "Slide 2 diagram",
+            },
+          },
+        },
+        {
+          key: "1",
+          value: {
+            type: "image",
+            mutability: "immutable",
+            data: {
+              media_items: [{ media_category: "tweet_image", media_id: "990003" }],
+            },
+          },
+        },
+      ],
+    },
+  });
+
+  const liveOut = await xProv.call(
+    "publish",
+    {
+      posts: [{ text: longParagraph }],
+      article: {
+        title: "Pain, Posture & the Nervous System",
+        blocks: articleBlocks,
+      },
+    },
+    { asker: ADA, to: CITY },
+  );
+  expect(liveOut.items).toEqual([{ id: "1919000000000000001", url: "https://x.com/ada_zu/status/1919000000000000001" }]);
+  expect(publishCalls).toEqual([{ path: "/2/articles/1890000000000000002/publish", body: undefined }]);
+
+  await xProv.call(
+    "schedule",
+    {
+      id: "sched-x-art-1",
+      runAt: clock + 60_000,
+      posts: [{ text: longParagraph }],
+      article: {
+        title: "Scheduled Illustrated Article",
+        blocks: articleBlocks,
+      },
+    },
+    { asker: ADA, to: CITY },
+  );
+  clock += 65_000;
+  const sched = startSocialScheduler({
+    city: CITY,
+    queue,
+    creds,
+    media,
+    adapters: {
+      x: adapter,
+      bsky: adapter,
+      farcaster: adapter,
+      ins: adapter,
+      fb: adapter,
+      threads: adapter,
+    },
+    meters: { x: meter, bsky: meter, farcaster: meter, ins: meter, fb: meter, threads: meter },
+    tickMs: 60_000,
+    now: () => clock,
+  });
+  await sched.soon();
+  sched.stop();
+  expect(publishCalls).toHaveLength(2);
+  expect(queue.list("x", ADA)[0]).toMatchObject({
+    id: "sched-x-art-1",
+    status: "sent",
+    url: "https://x.com/ada_zu/status/1919000000000000002",
+  });
+});

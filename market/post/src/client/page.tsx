@@ -1,10 +1,33 @@
-import { type DeckChapter, formatMaterialClock, isDeckMaterial, newKey } from "@pol/app-kit";
+import { type DeckChapter, isDeckMaterial, newKey } from "@pol/app-kit";
 import { type InternalRoute, withFrom } from "@pol/contract/routes";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
+import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  CalendarClock,
+  Check,
+  ChevronDown,
+  Copy,
+  ExternalLink,
+  Heading2,
+  ImagePlus,
+  Link2,
+  Pilcrow,
+  Plus,
+  Quote,
+  Search,
+  Send,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
+import { type ChangeEvent, type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   articleToLongPostText,
   articleToRichHtml,
@@ -53,8 +76,9 @@ import {
 import { draftHasVideo, formatVideoDuration, validateDraftVideo } from "../video.ts";
 import { buildXSegmentTexts, measureXPost, splitIntoXThread } from "../x-text.ts";
 import "./post.css";
-import { copyImageUrlToClipboard, copyRichClipboard, copyText, downloadTextFile } from "./cards.ts";
+import { copyImageSourceToClipboard, copyRichClipboard, copyText, downloadTextFile } from "./cards.ts";
 import { type CropApplyScope, type CropRequest, type CropResult, CropSheet } from "./crop-sheet.tsx";
+import { extractDeckAssetsForDraft } from "./deck-slides.ts";
 import { SourceLoupe } from "./loupe.tsx";
 import { SendResults } from "./results.tsx";
 import { type EventDraftMode, postRouteOf } from "./route.ts";
@@ -133,7 +157,7 @@ export interface PostFace {
   readonly refreshReplies: (opts?: { readonly force?: boolean }) => Promise<void>;
   readonly sendReply: (entry: ReplyEntry, text: string) => Promise<void>;
   readonly markRepliesSeen: (uids: readonly string[]) => Promise<void>;
-  readonly polishSegment: (text: string, mode: "polish" | "continue") => Promise<string>;
+  readonly polishSegment: (text: string, mode: "polish" | "continue" | "article") => Promise<string>;
   readonly copyLink: (path: string) => Promise<boolean>;
   readonly loadTapeQuotes: (itemId: string) => Promise<readonly TapeQuote[]>;
   readonly updateMaterialPrefs: (patch: Partial<MaterialPrefs>) => Promise<void>;
@@ -146,6 +170,10 @@ export interface PostFace {
   readonly stageDraftMedia?: (draftId: string) => Promise<Readonly<Record<string, string>>>;
   readonly recordManualPublish?: (input: RecordManualPublishInput) => Promise<string>;
   readonly readMaterialFile?: (cid: string) => Promise<Uint8Array | undefined>;
+  readonly pushXArticleDraft?: (
+    draftId: string,
+    target?: DraftTarget,
+  ) => Promise<{ readonly id: string; readonly url: string; readonly handle?: string }>;
   readonly openNewTab?: (url: string) => void;
 }
 
@@ -386,7 +414,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     stageDraftMedia,
     recordManualPublish,
     readMaterialFile,
-    openNewTab,
+    pushXArticleDraft,
   } = props;
 
   const snap = useStudio((s) => s);
@@ -430,10 +458,23 @@ export function PostPage(props: PostPageProps): ReactNode {
   const [manualReceiptUrl, setManualReceiptUrl] = useState("");
   const [cropTarget, setCropTarget] = useState<CropTarget | null>(null);
   const [undoEntry, setUndoEntry] = useState<{ readonly label: string; readonly prev: PostDraft } | null>(null);
+  const [copiedKey, setCopiedKey] = useState("");
+  const [polishingArticle, setPolishingArticle] = useState(false);
+  const [pushingXDraft, setPushingXDraft] = useState(false);
+  const [receiptFormOpen, setReceiptFormOpen] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const copiedTimerRef = useRef<number | undefined>(undefined);
   const mediaUrlsRef = useRef<Map<string, string>>(new Map());
   const handledSubRef = useRef("");
+
+  const flashCopied = (key: string): void => {
+    setCopiedKey(key);
+    if (typeof window !== "undefined") {
+      if (copiedTimerRef.current !== undefined) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => setCopiedKey(""), 2200);
+    }
+  };
 
   const views = useMemo(
     () => entityViews(snap.entities, snap.platforms, snap.drafts, snap.replies),
@@ -675,9 +716,18 @@ export function PostPage(props: PostPageProps): ReactNode {
     if (isDeckMaterial(item)) {
       if (createDraftFromDeck) {
         const targets = scopeTargets(scope, views);
+        const extracted = await extractDeckAssetsForDraft({
+          item,
+          format: "article",
+          ...(loadDeckChapters ? { loadDeckChapters } : {}),
+          ...(readMaterialFile ? { readMaterialFile } : {}),
+          saveMedia: saveCroppedMedia,
+        });
         const id = await createDraftFromDeck({
           itemId: item.id,
           format: "article",
+          ...(extracted.slides.length > 0 ? { slides: extracted.slides } : {}),
+          ...(Object.keys(extracted.slideTexts).length > 0 ? { slideTexts: extracted.slideTexts } : {}),
           ...(targets ? { targets } : {}),
         });
         uiActions.setSelectedId(id);
@@ -804,7 +854,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     for (const file of files) {
       try {
         const uploaded = await attachFile(file);
-        insertMediaIntoDraft(uploaded, file.name.replace(/\.[^.]+$/, ""));
+        insertMediaIntoDraft(uploaded);
       } catch (err) {
         toast(err instanceof Error ? err.message : String(err));
       }
@@ -816,6 +866,9 @@ export function PostPage(props: PostPageProps): ReactNode {
   const handlePublish = async (targetDraft = activeDraft): Promise<void> => {
     if (!targetDraft || busy || closed) return;
     if (targetDraft.targets.length === 0) {
+      if (activeEntityAccounts.length === 0) {
+        setMatrixOpen(true);
+      }
       toast(t("Choose at least one destination."));
       return;
     }
@@ -870,53 +923,164 @@ export function PostPage(props: PostPageProps): ReactNode {
     }
   };
 
-  const launchTab = (url: string): void => {
-    if (openNewTab) openNewTab(url);
-    else openExternal(url);
+  const copyDraftMediaImage = async (media: MediaAttachment, copyKey: string, urlHint?: string): Promise<void> => {
+    const knownUrl = urlHint ?? resolveKnownMediaUrl(media.cid, media.mime);
+    const ok = await copyImageSourceToClipboard({
+      ...(readMaterialFile ? { readBytes: () => readMaterialFile(media.cid) } : {}),
+      mime: media.mime,
+      ...(knownUrl ? { imageUrl: knownUrl } : {}),
+    });
+    if (ok) {
+      flashCopied(copyKey);
+      toast(t("Copied image — press ⌘V to paste."));
+    } else {
+      toast(t("Couldn’t copy image."));
+    }
   };
 
-  const handleCopyAndOpenX = async (mode: "articles" | "post"): Promise<void> => {
-    if (!activeDraft) return;
-    let stagedUrls: Readonly<Record<string, string>> = {};
-    if (stageDraftMedia) {
-      stagedUrls = await stageDraftMedia(activeDraft.id).catch(() => ({}));
+  const handlePolishArticle = async (): Promise<void> => {
+    if (!activeDraft || activeDraft.format !== "article" || polishingArticle) return;
+    const blocks = activeDraft.blocks ?? [];
+    const hasParagraph = blocks.some((b) => b.kind === "paragraph" && (b.text ?? "").trim().length > 0);
+    if (!hasParagraph) return;
+    setPolishingArticle(true);
+    try {
+      const nextBlocks: ArticleBlock[] = [];
+      let seq = 1;
+      const now = snap.now || Date.now();
+      for (let i = 0; i < blocks.length; i++) {
+        const blk = blocks[i]!;
+        if (blk.kind !== "paragraph" || !(blk.text ?? "").trim()) {
+          nextBlocks.push(blk);
+          continue;
+        }
+        const rewritten = (await polishSegment(blk.text!, "article")).trim();
+        if (!rewritten) {
+          nextBlocks.push(blk);
+          continue;
+        }
+        const headingMatch = /^#{1,3}\s+([^\n]+)\n+([\s\S]+)$/.exec(rewritten);
+        const prevKind = nextBlocks.at(-1)?.kind;
+        if (headingMatch?.[1] && headingMatch[2] && prevKind !== "heading") {
+          nextBlocks.push({
+            id: newKey(now + seq++, "bh"),
+            kind: "heading",
+            text: headingMatch[1].trim(),
+            ...(blk.slide ? { slide: blk.slide } : {}),
+            ...(blk.timeLabel ? { timeLabel: blk.timeLabel } : {}),
+          });
+          nextBlocks.push({ ...blk, text: headingMatch[2].trim() });
+        } else {
+          nextBlocks.push({ ...blk, text: rewritten.replace(/^#{1,3}\s+/, "").trim() });
+        }
+      }
+      commitDraft(
+        {
+          ...activeDraft,
+          blocks: nextBlocks,
+          segments: articleToThreadSegments({ ...activeDraft, blocks: nextBlocks }, now + 200),
+        },
+        t("Polished article"),
+      );
+      toast(t("Polished article."));
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPolishingArticle(false);
     }
-    const baseOrigin = typeof window !== "undefined" && window.location?.origin ? window.location.origin : `https://${cityName}`;
-    if (mode === "articles") {
-      const rich = articleToRichHtml(activeDraft, (m) => {
-        const rel = stagedUrls[m.cid];
-        if (rel) return `${baseOrigin}${rel}`;
-        return resolveKnownMediaUrl(m.cid, m.mime);
-      });
-      await copyRichClipboard({ html: rich.html, plainText: rich.plainText });
-      toast(t("Copied article & figures — press ⌘V in X Articles."));
-      launchTab("https://x.com/compose/articles");
+  };
+
+  const handleCopyXArticlesBody = async (): Promise<void> => {
+    if (!activeDraft) return;
+    const rich = articleToRichHtml(activeDraft, undefined, { mode: "x-articles" });
+    const ok = await copyRichClipboard({ html: rich.html, plainText: rich.plainText });
+    if (ok) {
+      flashCopied("x-body");
+      toast(t("Copied article body."));
+    } else {
+      toast(t("Couldn’t copy."));
+    }
+  };
+
+  const handlePushToXDrafts = async (): Promise<void> => {
+    if (!activeDraft || !pushXArticleDraft || pushingXDraft) return;
+    const entityX = activeEntityAccounts.find((a) => a.platform === "x" && !a.broken);
+    const anyX = entityX ?? snap.platforms.find((p) => p.platform === "x")?.accounts.find((a) => !a.broken);
+    if (!anyX) {
+      setMatrixOpen(true);
+      toast(t("Connect an X account first."));
       return;
     }
+    const chosenTarget: DraftTarget = activeDraft.targets.find(
+      (tg) => tg.platform === "x" && accountOf(snap.platforms, tg) && !accountOf(snap.platforms, tg)?.broken,
+    ) ?? {
+      platform: "x",
+      owner: anyX.owner,
+      ...(anyX.holder ? { holder: anyX.holder } : {}),
+      account: anyX.id,
+    };
+    setPushingXDraft(true);
+    try {
+      await pushXArticleDraft(activeDraft.id, chosenTarget);
+      flashCopied("x-api-draft");
+      toast(t("Sent article & images to X Drafts."));
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPushingXDraft(false);
+    }
+  };
+
+  const handleCopyXTitle = async (): Promise<void> => {
+    if (!activeDraft) return;
+    const cleanTitle = (activeDraft.title ?? "").trim();
+    if (!cleanTitle) return;
+    const ok = await copyText(cleanTitle);
+    if (ok) {
+      flashCopied("x-title");
+      toast(t("Copied title."));
+    } else {
+      toast(t("Couldn’t copy."));
+    }
+  };
+
+  const handleCopyXPostText = async (): Promise<void> => {
+    if (!activeDraft) return;
     const plain =
       activeDraft.format === "article"
         ? articleToLongPostText(activeDraft).text
         : buildXSegmentTexts(activeDraft.segments, activeDraft.xNumbered).join("\n\n");
-    await copyText(plain);
-    toast(t("Copied text — press ⌘V in X."));
-    launchTab("https://x.com/compose/post");
+    const ok = await copyText(plain);
+    if (ok) {
+      flashCopied("x-post");
+      toast(t("Copied post text."));
+    } else {
+      toast(t("Couldn’t copy."));
+    }
   };
 
-  const handleCopyAndOpenSubstack = async (openEditor: boolean): Promise<void> => {
+  const handleCopySubstackRich = async (): Promise<void> => {
     if (!activeDraft) return;
-    let stagedUrls: Readonly<Record<string, string>> = {};
-    if (stageDraftMedia) {
-      stagedUrls = await stageDraftMedia(activeDraft.id).catch(() => ({}));
-    }
+    const draftSnap = activeDraft;
     const baseOrigin = typeof window !== "undefined" && window.location?.origin ? window.location.origin : `https://${cityName}`;
-    const rich = articleToRichHtml(activeDraft, (m) => {
-      const rel = stagedUrls[m.cid];
-      if (rel) return `${baseOrigin}${rel}`;
-      return resolveKnownMediaUrl(m.cid, m.mime);
+    const exportPromise = (stageDraftMedia ? stageDraftMedia(draftSnap.id).catch(() => ({})) : Promise.resolve({})).then(
+      (stagedUrls: Readonly<Record<string, string>>) =>
+        articleToRichHtml(draftSnap, (m) => {
+          const rel = stagedUrls[m.cid];
+          if (rel) return `${baseOrigin}${rel}`;
+          return resolveKnownMediaUrl(m.cid, m.mime);
+        }),
+    );
+    const ok = await copyRichClipboard({
+      html: exportPromise.then((r) => r.html),
+      plainText: exportPromise.then((r) => r.markdown),
     });
-    await copyRichClipboard({ html: rich.html, plainText: rich.markdown });
-    toast(t("Copied clean HTML for Substack — press ⌘V to paste."));
-    if (openEditor) launchTab("https://substack.com/publish/post");
+    if (ok) {
+      flashCopied("substack-html");
+      toast(t("Copied rich text."));
+    } else {
+      toast(t("Couldn’t copy."));
+    }
   };
 
   const handleRecordManualReceipt = async (e: FormEvent, platform: SocialPlatform): Promise<void> => {
@@ -1135,7 +1299,15 @@ export function PostPage(props: PostPageProps): ReactNode {
       <div className="ps-topbar">
         <div className="ps-topbar-left">
           <div className="ps-entity-wrap">
-            <button type="button" className="ps-entity-pill" aria-expanded={entityPopOpen} onClick={() => setEntityPopOpen((v) => !v)}>
+            <button
+              type="button"
+              className="ps-entity-pill"
+              aria-expanded={entityPopOpen}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setEntityPopOpen(false);
+              }}
+              onClick={() => setEntityPopOpen((v) => !v)}
+            >
               <span className="ps-entity-badge">{activeEntityName.slice(0, 1).toUpperCase()}</span>
               <span>{activeEntityName}</span>
               {activeEntityAccounts.length > 0 ? (
@@ -1147,7 +1319,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                 </span>
               ) : null}
               {activeEntityAccounts.some((a) => a.broken) ? <span className="ps-dot-alert" /> : null}
-              <span>▾</span>
+              <ChevronDown size={13} aria-hidden="true" />
             </button>
 
             {entityPopOpen ? (
@@ -1245,14 +1417,15 @@ export function PostPage(props: PostPageProps): ReactNode {
             <>
               <button
                 type="button"
-                className="ps-ghost-btn"
+                className="ps-outline-btn"
                 disabled={!activeDraft || busy}
                 onClick={() => {
                   setSchedInput(toLocalDatetimeValue((snap.now || Date.now()) + 3_600_000));
                   setSchedSheetOpen(true);
                 }}
               >
-                {t("Schedule…")}
+                <CalendarClock size={13.5} aria-hidden="true" />
+                <span>{t("Schedule…")}</span>
               </button>
               <button
                 type="button"
@@ -1312,28 +1485,40 @@ export function PostPage(props: PostPageProps): ReactNode {
           <div className="ps-studio-layout" data-mpane={mobilePane}>
             <aside className="ps-left-shelf">
               <div className="ps-shelf-top">
-                <div className="ps-shelf-seg" role="tablist">
+                <div className="ps-shelf-head">
+                  <div className="ps-shelf-seg" role="tablist">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={shelfPane === "sources"}
+                      className={`ps-seg-btn${shelfPane === "sources" ? " on" : ""}`}
+                      onClick={() => uiActions.setShelfPane("sources")}
+                    >
+                      {t("Sources")} ({archiveMaterials.length + privateMaterials.length})
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={shelfPane === "drafts"}
+                      className={`ps-seg-btn${shelfPane === "drafts" ? " on" : ""}`}
+                      onClick={() => uiActions.setShelfPane("drafts")}
+                    >
+                      {t("Drafts")} ({unscheduledDrafts.length})
+                    </button>
+                  </div>
+
                   <button
                     type="button"
-                    role="tab"
-                    aria-selected={shelfPane === "sources"}
-                    className={`ps-seg-btn${shelfPane === "sources" ? " on" : ""}`}
-                    onClick={() => uiActions.setShelfPane("sources")}
+                    className="ps-icon-btn"
+                    title={t("Upload")}
+                    aria-label={t("Upload")}
+                    onClick={() => fileInputRef.current?.click()}
                   >
-                    {t("Sources")} ({archiveMaterials.length + privateMaterials.length})
+                    <Upload size={14} aria-hidden="true" />
                   </button>
                   <button
                     type="button"
-                    role="tab"
-                    aria-selected={shelfPane === "drafts"}
-                    className={`ps-seg-btn${shelfPane === "drafts" ? " on" : ""}`}
-                    onClick={() => uiActions.setShelfPane("drafts")}
-                  >
-                    {t("Drafts")} ({unscheduledDrafts.length})
-                  </button>
-                  <button
-                    type="button"
-                    className="ps-seg-btn"
+                    className="ps-icon-btn"
                     title={t("New Draft")}
                     aria-label={t("New Draft")}
                     onClick={() => {
@@ -1343,75 +1528,165 @@ export function PostPage(props: PostPageProps): ReactNode {
                       });
                     }}
                   >
-                    +
+                    <Plus size={15} aria-hidden="true" />
                   </button>
                 </div>
 
                 {shelfPane === "sources" ? (
                   <>
-                    <div className="ps-search-row">
-                      <input
-                        type="search"
-                        className="ps-search-input"
-                        value={query}
-                        onChange={(e) => uiActions.setQuery(e.target.value)}
-                        placeholder={t("Search decks, videos, quotes…")}
-                      />
+                    <div className="ps-search-bar">
+                      <div className="ps-search-row">
+                        <Search size={13.5} className="ps-search-ic" aria-hidden="true" />
+                        <input
+                          type="search"
+                          className="ps-search-input"
+                          value={query}
+                          onChange={(e) => uiActions.setQuery(e.target.value)}
+                          placeholder={t("Search decks, videos, quotes…")}
+                        />
+                        {query ? (
+                          <button type="button" className="ps-search-clear" aria-label={t("Close")} onClick={() => uiActions.setQuery("")}>
+                            <X size={12.5} aria-hidden="true" />
+                          </button>
+                        ) : null}
+                      </div>
+
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            className={`ps-filter-btn${sourcePool === "private" || eventFilter !== "" || topicFilter !== "" ? " on" : ""}`}
+                            aria-label={t("Filter")}
+                            title={t("Filter")}
+                          >
+                            <SlidersHorizontal size={13.5} aria-hidden="true" />
+                            {(sourcePool === "private" ? 1 : 0) + (eventFilter ? 1 : 0) + (topicFilter ? 1 : 0) > 0 ? (
+                              <span className="ps-filter-badge">
+                                {(sourcePool === "private" ? 1 : 0) + (eventFilter ? 1 : 0) + (topicFilter ? 1 : 0)}
+                              </span>
+                            ) : null}
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent className="ps-filter-pop" align="end">
+                          <div className="ps-filter-sec">
+                            <div className="ps-filter-lbl">{t("Source space")}</div>
+                            <button
+                              type="button"
+                              className={`ps-filter-opt${sourcePool === "archive" ? " on" : ""}`}
+                              onClick={() => uiActions.setSourcePool("archive")}
+                            >
+                              <span>{t("City Archive")}</span>
+                              {sourcePool === "archive" ? <Check size={13} aria-hidden="true" /> : null}
+                            </button>
+                            <button
+                              type="button"
+                              className={`ps-filter-opt${sourcePool === "private" ? " on" : ""}`}
+                              onClick={() => uiActions.setSourcePool("private")}
+                            >
+                              <span>{t("My Private")}</span>
+                              {sourcePool === "private" ? <Check size={13} aria-hidden="true" /> : null}
+                            </button>
+                          </div>
+
+                          {eventChannels.length > 0 ? (
+                            <div className="ps-filter-sec">
+                              <div className="ps-filter-lbl">{t("Events")}</div>
+                              <button
+                                type="button"
+                                className={`ps-filter-opt${eventFilter === "" ? " on" : ""}`}
+                                onClick={() => uiActions.setEventFilter("")}
+                              >
+                                <span>{t("All Events")}</span>
+                                {eventFilter === "" ? <Check size={13} aria-hidden="true" /> : null}
+                              </button>
+                              {eventChannels.slice(0, 12).map((ev) => (
+                                <button
+                                  key={ev.id}
+                                  type="button"
+                                  className={`ps-filter-opt${eventFilter === ev.id ? " on" : ""}`}
+                                  onClick={() => uiActions.setEventFilter(ev.id)}
+                                >
+                                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ev.title}</span>
+                                  {eventFilter === ev.id ? <Check size={13} aria-hidden="true" /> : null}
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+
+                          {topicChannels.length > 0 ? (
+                            <div className="ps-filter-sec">
+                              <div className="ps-filter-lbl">{t("Collections")}</div>
+                              <button
+                                type="button"
+                                className={`ps-filter-opt${topicFilter === "" ? " on" : ""}`}
+                                onClick={() => uiActions.setTopicFilter("")}
+                              >
+                                <span>{t("All Collections")}</span>
+                                {topicFilter === "" ? <Check size={13} aria-hidden="true" /> : null}
+                              </button>
+                              {topicChannels.slice(0, 12).map((tp) => (
+                                <button
+                                  key={tp.id}
+                                  type="button"
+                                  className={`ps-filter-opt${topicFilter === tp.id ? " on" : ""}`}
+                                  onClick={() => uiActions.setTopicFilter(tp.id)}
+                                >
+                                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tp.title}</span>
+                                  {topicFilter === tp.id ? <Check size={13} aria-hidden="true" /> : null}
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+
+                          {sourcePool === "private" || eventFilter !== "" || topicFilter !== "" ? (
+                            <button
+                              type="button"
+                              className="ps-ghost-btn"
+                              onClick={() => {
+                                uiActions.setSourcePool("archive");
+                                uiActions.setEventFilter("");
+                                uiActions.setTopicFilter("");
+                              }}
+                            >
+                              {t("Reset")}
+                            </button>
+                          ) : null}
+                        </PopoverContent>
+                      </Popover>
                     </div>
 
-                    <div className="ps-filter-row">
-                      <select
-                        className="ps-filter-select"
-                        aria-label={t("Source space")}
-                        value={sourcePool}
-                        onChange={(e) => uiActions.setSourcePool(e.target.value === "private" ? "private" : "archive")}
-                      >
-                        <option value="archive">{t("City Archive")}</option>
-                        <option value="private">{t("My Private")}</option>
-                      </select>
-
-                      {eventChannels.length > 0 ? (
-                        <select
-                          className="ps-filter-select"
-                          aria-label={t("Events")}
-                          value={eventFilter}
-                          onChange={(e) => uiActions.setEventFilter(e.target.value)}
-                        >
-                          <option value="">{t("All Events")}</option>
-                          {eventChannels.map((ev) => (
-                            <option key={ev.id} value={ev.id}>
-                              {ev.title}
-                            </option>
-                          ))}
-                        </select>
-                      ) : null}
-
-                      {topicChannels.length > 0 ? (
-                        <select
-                          className="ps-filter-select"
-                          aria-label={t("Collections")}
-                          value={topicFilter}
-                          onChange={(e) => uiActions.setTopicFilter(e.target.value)}
-                        >
-                          <option value="">{t("All Collections")}</option>
-                          {topicChannels.map((tp) => (
-                            <option key={tp.id} value={tp.id}>
-                              {tp.title}
-                            </option>
-                          ))}
-                        </select>
-                      ) : null}
-                    </div>
+                    {sourcePool === "private" || eventFilter !== "" || topicFilter !== "" ? (
+                      <div className="ps-active-filters">
+                        {sourcePool === "private" ? (
+                          <button type="button" className="ps-active-chip" onClick={() => uiActions.setSourcePool("archive")}>
+                            <span>{t("My Private")}</span>
+                            <X size={11} aria-hidden="true" />
+                          </button>
+                        ) : null}
+                        {eventFilter ? (
+                          <button type="button" className="ps-active-chip" onClick={() => uiActions.setEventFilter("")}>
+                            <span>{eventChannels.find((e) => e.id === eventFilter)?.title ?? t("Events")}</span>
+                            <X size={11} aria-hidden="true" />
+                          </button>
+                        ) : null}
+                        {topicFilter ? (
+                          <button type="button" className="ps-active-chip" onClick={() => uiActions.setTopicFilter("")}>
+                            <span>{topicChannels.find((c) => c.id === topicFilter)?.title ?? t("Collections")}</span>
+                            <X size={11} aria-hidden="true" />
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
 
                     <div className="ps-cat-pills">
                       {(
                         [
                           ["all", t("All")],
                           ["deck", t("Decks")],
-                          ["video", t("Video")],
+                          ["text", t("Notes")],
                           ["audio", t("Audio")],
                           ["image", t("Photos")],
-                          ["text", t("Notes")],
+                          ["video", t("Video")],
                         ] as const
                       ).map(([cat, label]) => (
                         <button
@@ -1423,9 +1698,6 @@ export function PostPage(props: PostPageProps): ReactNode {
                           {label}
                         </button>
                       ))}
-                      <button type="button" className="ps-cat-pill" onClick={() => fileInputRef.current?.click()}>
-                        + {t("Upload")}
-                      </button>
                     </div>
                   </>
                 ) : null}
@@ -1446,28 +1718,6 @@ export function PostPage(props: PostPageProps): ReactNode {
                         onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
                         onOpenLoupe={() => setLoupeItem(item)}
                         onQuickAdd={() => void handleQuickAddMaterial(item)}
-                        onOpenCrop={() => {
-                          const cid = item.cid ?? item.fileCid;
-                          const mime = item.mime ?? item.fileMime ?? "image/jpeg";
-                          if (!cid) return;
-                          setCropTarget({
-                            kind: "material",
-                            item,
-                            request: {
-                              id: `mat-${item.id}`,
-                              sourceCid: cid,
-                              sourceMime: mime,
-                              currentCid: cid,
-                              currentMime: mime,
-                              alt: item.title,
-                              origin: item.source === "private" ? "pod" : "archive",
-                              fromRef: item.ref,
-                              fallbackPlatform: "x",
-                              hasGlobalCrop: false,
-                              hasPlatformCrop: () => false,
-                            },
-                          });
-                        }}
                       />
                     ))
                   )
@@ -1478,7 +1728,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                         ? d.title || d.lead || t("Untitled Article")
                         : d.segments[0]?.text.trim() || t("Untitled Draft");
                     return (
-                      <div key={d.id} style={{ position: "relative" }}>
+                      <div key={d.id} className="ps-draft-wrap" style={{ position: "relative" }}>
                         <button
                           type="button"
                           className={`ps-draft-item${activeDraft?.id === d.id ? " on" : ""}`}
@@ -1492,7 +1742,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                         </button>
                         {unscheduledDrafts.length > 1 ? (
                           <button type="button" className="ps-hover-add" aria-label={t("Delete")} onClick={() => void deleteDraft(d.id)}>
-                            ×
+                            <X size={13} aria-hidden="true" />
                           </button>
                         ) : null}
                       </div>
@@ -1527,74 +1777,85 @@ export function PostPage(props: PostPageProps): ReactNode {
                       </button>
                     </div>
 
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      {isArticle ? (
-                        <button type="button" className="ps-ghost-btn accent" onClick={() => switchFormat("short")}>
-                          {t("To Thread")}
+                    <div className="ps-composer-tools">
+                      {activeEntityAccounts.map((acc) => {
+                        const candidate: DraftTarget = {
+                          platform: acc.platform,
+                          owner: acc.owner,
+                          ...(acc.holder ? { holder: acc.holder } : {}),
+                          account: acc.id,
+                        };
+                        const active = activeDraft.targets.some((tg) => sameTarget(snap.platforms, tg, candidate));
+                        return (
+                          <button
+                            key={`${acc.platform}-${acc.owner}-${acc.id}`}
+                            type="button"
+                            className={`ps-dest-pill${active ? " on" : ""}`}
+                            onClick={() => {
+                              const nextTargets = active
+                                ? activeDraft.targets.filter((tg) => !sameTarget(snap.platforms, tg, candidate))
+                                : [...activeDraft.targets, candidate];
+                              commitDraft({ ...activeDraft, targets: nextTargets });
+                            }}
+                          >
+                            {active ? <Check size={12} aria-hidden="true" /> : <Plus size={12} aria-hidden="true" />}
+                            <span>{PLATFORM_NAMES[acc.platform]}</span>
+                            <span>@{acc.handle.replace(/^@/, "")}</span>
+                          </button>
+                        );
+                      })}
+                      <button type="button" className="ps-dest-pill" onClick={() => setMatrixOpen(true)}>
+                        {activeEntityAccounts.length === 0 ? (
+                          <>
+                            <Plus size={12.5} aria-hidden="true" />
+                            <span>{t("Connect Account")}</span>
+                          </>
+                        ) : (
+                          <span>{t("Accounts…")}</span>
+                        )}
+                      </button>
+                      {elsewhereAccounts.length > 0 ? (
+                        <span className="ps-dest-pill" data-dest-elsewhere="true">
+                          <span>
+                            {t("Also to", {
+                              $ctx: "Publish page sync target: this draft also has other entities or my own accounts selected",
+                            })}
+                          </span>
+                          <span>{elsewhereAccounts.map((a) => `@${a.handle.replace(/^@/, "")}`).join(" · ")}</span>
+                        </span>
+                      ) : null}
+
+                      {isArticle && snap.aiAvailable ? (
+                        <button
+                          type="button"
+                          className="ps-ghost-btn accent"
+                          disabled={polishingArticle}
+                          onClick={() => void handlePolishArticle()}
+                        >
+                          <Sparkles size={13.5} aria-hidden="true" />
+                          <span>{polishingArticle ? t("Polishing…") : t("Polish")}</span>
                         </button>
                       ) : null}
                       <button type="button" className="ps-ghost-btn" onClick={() => fileInputRef.current?.click()}>
-                        + {t("Media")}
+                        <ImagePlus size={14} aria-hidden="true" />
+                        <span>{t("Media")}</span>
                       </button>
                     </div>
                   </div>
 
-                  <div className="ps-dest-pills">
-                    {activeEntityAccounts.map((acc) => {
-                      const candidate: DraftTarget = {
-                        platform: acc.platform,
-                        owner: acc.owner,
-                        ...(acc.holder ? { holder: acc.holder } : {}),
-                        account: acc.id,
-                      };
-                      const active = activeDraft.targets.some((tg) => sameTarget(snap.platforms, tg, candidate));
-                      return (
-                        <button
-                          key={`${acc.platform}-${acc.owner}-${acc.id}`}
-                          type="button"
-                          className={`ps-dest-pill${active ? " on" : ""}`}
-                          onClick={() => {
-                            const nextTargets = active
-                              ? activeDraft.targets.filter((tg) => !sameTarget(snap.platforms, tg, candidate))
-                              : [...activeDraft.targets, candidate];
-                            commitDraft({ ...activeDraft, targets: nextTargets });
-                          }}
-                        >
-                          <span>{active ? "✓" : "+"}</span>
-                          <span>{PLATFORM_NAMES[acc.platform]}</span>
-                          <span>@{acc.handle.replace(/^@/, "")}</span>
-                        </button>
-                      );
-                    })}
-                    <button type="button" className="ps-dest-pill" onClick={() => setMatrixOpen(true)}>
-                      {activeEntityAccounts.length === 0 ? `+ ${t("Connect Account")}` : t("Accounts…")}
-                    </button>
-                    {elsewhereAccounts.length > 0 ? (
-                      <span className="ps-dest-pill" data-dest-elsewhere="true">
-                        <span>
-                          {t("Also to", {
-                            $ctx: "Publish page sync target: this draft also has other entities or my own accounts selected",
-                          })}
-                        </span>
-                        <span>{elsewhereAccounts.map((a) => `@${a.handle.replace(/^@/, "")}`).join(" · ")}</span>
-                      </span>
-                    ) : null}
-                  </div>
-
                   {isArticle ? (
                     <div>
-                      <input
-                        type="text"
+                      <AutoTextarea
                         className="ps-article-headline"
                         value={activeDraft.title ?? ""}
-                        onChange={(e) => commitDraft({ ...activeDraft, title: e.target.value })}
+                        onChange={(title) => commitDraft({ ...activeDraft, title })}
                         placeholder={t("Article headline…")}
                       />
-                      <textarea
+                      <AutoTextarea
                         className="ps-article-lead"
                         value={activeDraft.lead ?? ""}
-                        onChange={(e) => commitDraft({ ...activeDraft, lead: e.target.value })}
-                        placeholder={t("Lead summary or editorial deck…")}
+                        onChange={(lead) => commitDraft({ ...activeDraft, lead })}
+                        placeholder={t("Subtitle (optional)…")}
                       />
 
                       {(activeDraft.blocks ?? []).map((blk, bIdx, allBlocks) => (
@@ -1609,6 +1870,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                               <button
                                 type="button"
                                 className="ps-mat-btn"
+                                aria-label={t("Previous")}
                                 onClick={() => {
                                   const next = [...allBlocks];
                                   const prev = next[bIdx - 1]!;
@@ -1617,13 +1879,14 @@ export function PostPage(props: PostPageProps): ReactNode {
                                   commitDraft({ ...activeDraft, blocks: next });
                                 }}
                               >
-                                ↑
+                                <ArrowUp size={12.5} aria-hidden="true" />
                               </button>
                             ) : null}
                             {bIdx < allBlocks.length - 1 ? (
                               <button
                                 type="button"
                                 className="ps-mat-btn"
+                                aria-label={t("Next")}
                                 onClick={() => {
                                   const next = [...allBlocks];
                                   const after = next[bIdx + 1]!;
@@ -1632,38 +1895,38 @@ export function PostPage(props: PostPageProps): ReactNode {
                                   commitDraft({ ...activeDraft, blocks: next });
                                 }}
                               >
-                                ↓
+                                <ArrowDown size={12.5} aria-hidden="true" />
                               </button>
                             ) : null}
                             <button
                               type="button"
                               className="ps-mat-btn"
+                              aria-label={t("Remove")}
                               onClick={() => {
                                 const next = allBlocks.filter((x) => x.id !== blk.id);
                                 commitDraft({ ...activeDraft, blocks: next }, t("Removed block"));
                               }}
                             >
-                              ×
+                              <X size={12.5} aria-hidden="true" />
                             </button>
                           </div>
 
                           {blk.kind === "heading" ? (
-                            <input
-                              type="text"
+                            <AutoTextarea
                               className="ps-flow-h2"
                               value={blk.text ?? ""}
-                              onChange={(e) => {
-                                const next = allBlocks.map((x) => (x.id === blk.id ? { ...x, text: e.target.value } : x));
+                              onChange={(text) => {
+                                const next = allBlocks.map((x) => (x.id === blk.id ? { ...x, text } : x));
                                 commitDraft({ ...activeDraft, blocks: next });
                               }}
                               placeholder={t("Section heading…")}
                             />
                           ) : blk.kind === "quote" ? (
                             <div className="ps-flow-quote">
-                              <textarea
+                              <AutoTextarea
                                 value={blk.text ?? ""}
-                                onChange={(e) => {
-                                  const next = allBlocks.map((x) => (x.id === blk.id ? { ...x, text: e.target.value } : x));
+                                onChange={(text) => {
+                                  const next = allBlocks.map((x) => (x.id === blk.id ? { ...x, text } : x));
                                   commitDraft({ ...activeDraft, blocks: next });
                                 }}
                                 placeholder={t("Highlighted quote…")}
@@ -1673,6 +1936,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                             <ArticleFigureBlock
                               block={blk}
                               media={blk.media}
+                              copied={copiedKey === `blk-img-${blk.id}`}
                               t={t}
                               useFile={useFile}
                               onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
@@ -1680,6 +1944,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                                 const next = allBlocks.map((x) => (x.id === blk.id ? { ...x, caption } : x));
                                 commitDraft({ ...activeDraft, blocks: next });
                               }}
+                              onCopyImage={(url) => void copyDraftMediaImage(blk.media!, `blk-img-${blk.id}`, url)}
                               onCrop={() => {
                                 const src = sourceMediaOf(blk.media!);
                                 setCropTarget({
@@ -1701,11 +1966,11 @@ export function PostPage(props: PostPageProps): ReactNode {
                               }}
                             />
                           ) : (
-                            <textarea
+                            <AutoTextarea
                               className="ps-flow-p"
                               value={blk.text ?? ""}
-                              onChange={(e) => {
-                                const next = allBlocks.map((x) => (x.id === blk.id ? { ...x, text: e.target.value } : x));
+                              onChange={(text) => {
+                                const next = allBlocks.map((x) => (x.id === blk.id ? { ...x, text } : x));
                                 commitDraft({ ...activeDraft, blocks: next });
                               }}
                               placeholder={t("Write paragraph…")}
@@ -1717,11 +1982,11 @@ export function PostPage(props: PostPageProps): ReactNode {
                       <div className="ps-flow-insert">
                         {(
                           [
-                            ["heading", `+ ${t("Heading")}`],
-                            ["paragraph", `+ ${t("Paragraph")}`],
-                            ["quote", `+ ${t("Quote")}`],
+                            ["heading", t("Heading"), <Heading2 key="ic" size={13.5} aria-hidden="true" />],
+                            ["paragraph", t("Text"), <Pilcrow key="ic" size={13.5} aria-hidden="true" />],
+                            ["quote", t("Quote"), <Quote key="ic" size={13.5} aria-hidden="true" />],
                           ] as const
-                        ).map(([kind, label]) => (
+                        ).map(([kind, label, icon]) => (
                           <button
                             key={kind}
                             type="button"
@@ -1738,11 +2003,13 @@ export function PostPage(props: PostPageProps): ReactNode {
                               commitDraft({ ...activeDraft, blocks: next });
                             }}
                           >
-                            {label}
+                            {icon}
+                            <span>{label}</span>
                           </button>
                         ))}
                         <button type="button" className="ps-ghost-btn" onClick={() => fileInputRef.current?.click()}>
-                          + {t("Slide / Photo")}
+                          <ImagePlus size={13.5} aria-hidden="true" />
+                          <span>{t("Image")}</span>
                         </button>
                       </div>
                     </div>
@@ -1758,12 +2025,12 @@ export function PostPage(props: PostPageProps): ReactNode {
                               <span className="ps-node-stem" />
                             </div>
                             <div>
-                              <textarea
+                              <AutoTextarea
                                 className="ps-node-textarea"
                                 value={seg.text}
                                 onFocus={() => setFocusedIdx(sIdx)}
-                                onChange={(e) => {
-                                  const next = activeDraft.segments.map((x, i) => (i === sIdx ? { ...x, text: e.target.value } : x));
+                                onChange={(text) => {
+                                  const next = activeDraft.segments.map((x, i) => (i === sIdx ? { ...x, text } : x));
                                   commitDraft({ ...activeDraft, segments: next });
                                 }}
                                 placeholder={sIdx === 0 ? t("Start writing or pick a source from the shelf…") : t("Continue thread…")}
@@ -1823,6 +2090,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                                     <button
                                       type="button"
                                       className="ps-mat-btn"
+                                      style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
                                       onClick={() => {
                                         void polishSegment(seg.text, "polish")
                                           .then((polished) => {
@@ -1832,19 +2100,21 @@ export function PostPage(props: PostPageProps): ReactNode {
                                           .catch((err: unknown) => toast(err instanceof Error ? err.message : String(err)));
                                       }}
                                     >
-                                      {t("Refine")}
+                                      <Sparkles size={11.5} aria-hidden="true" />
+                                      <span>{t("Refine")}</span>
                                     </button>
                                   ) : null}
                                   {activeDraft.segments.length > 1 ? (
                                     <button
                                       type="button"
                                       className="ps-mat-btn"
+                                      aria-label={t("Delete")}
                                       onClick={() => {
                                         const next = activeDraft.segments.filter((_, i) => i !== sIdx);
                                         commitDraft({ ...activeDraft, segments: next }, t("Removed post"));
                                       }}
                                     >
-                                      {t("Delete")}
+                                      <Trash2 size={12} aria-hidden="true" />
                                     </button>
                                   ) : null}
                                 </div>
@@ -1867,7 +2137,8 @@ export function PostPage(props: PostPageProps): ReactNode {
                             setFocusedIdx(next.length - 1);
                           }}
                         >
-                          + {t("Add Post")}
+                          <Plus size={14} aria-hidden="true" />
+                          <span>{t("Add Post")}</span>
                         </button>
                       </div>
                     </div>
@@ -1921,14 +2192,71 @@ export function PostPage(props: PostPageProps): ReactNode {
                     <>
                       <div className="ps-paste-banner">
                         <div className="ps-paste-actions">
-                          <button type="button" className="ps-primary-cta" onClick={() => void handleCopyAndOpenX("articles")}>
-                            {t("Copy & Open X Articles")} ↗
+                          {pushXArticleDraft ? (
+                            <button
+                              type="button"
+                              className="ps-primary-cta"
+                              disabled={pushingXDraft || !draftHasArticleContent(activeDraft)}
+                              onClick={() => void handlePushToXDrafts()}
+                            >
+                              {copiedKey === "x-api-draft" ? (
+                                <Check size={13.5} aria-hidden="true" />
+                              ) : (
+                                <Send size={13.5} aria-hidden="true" />
+                              )}
+                              <span>
+                                {pushingXDraft
+                                  ? t("Sending…")
+                                  : copiedKey === "x-api-draft"
+                                    ? t("Sent to X Drafts")
+                                    : t("Send to X Drafts")}
+                              </span>
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            className={pushXArticleDraft ? "ps-ghost-btn" : "ps-primary-cta"}
+                            onClick={() => void handleCopyXArticlesBody()}
+                          >
+                            {copiedKey === "x-body" ? <Check size={13.5} aria-hidden="true" /> : <Copy size={13.5} aria-hidden="true" />}
+                            <span>{copiedKey === "x-body" ? t("Copied Body") : t("Copy Body")}</span>
                           </button>
-                          <button type="button" className="ps-ghost-btn accent" onClick={() => void handleCopyAndOpenX("post")}>
-                            {t("Copy for X Post")} ↗
-                          </button>
+                          {(activeDraft.title ?? "").trim() ? (
+                            <button type="button" className="ps-ghost-btn" onClick={() => void handleCopyXTitle()}>
+                              {copiedKey === "x-title" ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                              <span>{copiedKey === "x-title" ? t("Copied Title") : t("Copy Title")}</span>
+                            </button>
+                          ) : null}
+                          <a
+                            href="https://x.com/compose/articles"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="ps-ghost-btn accent"
+                          >
+                            <span>{t("Open X Articles")}</span>
+                            <ExternalLink size={13} aria-hidden="true" />
+                          </a>
+                          {recordManualPublish ? (
+                            <button
+                              type="button"
+                              className="ps-ghost-btn"
+                              style={{ marginLeft: "auto" }}
+                              onClick={() => setReceiptFormOpen((v) => !v)}
+                            >
+                              <Link2 size={13} aria-hidden="true" />
+                              <span>{t("Record Sent")}</span>
+                            </button>
+                          ) : null}
                         </div>
-                        {recordManualPublish ? (
+                        <DraftFigureStrip
+                          draft={activeDraft}
+                          copiedKey={copiedKey}
+                          t={t}
+                          useFile={useFile}
+                          onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
+                          onCopyMedia={(m, key, url) => void copyDraftMediaImage(m, key, url)}
+                        />
+                        {recordManualPublish && receiptFormOpen ? (
                           <form onSubmit={(e) => void handleRecordManualReceipt(e, "x")} style={{ display: "flex", gap: 6 }}>
                             <input
                               type="url"
@@ -1937,29 +2265,32 @@ export function PostPage(props: PostPageProps): ReactNode {
                               onChange={(e) => setManualReceiptUrl(e.target.value)}
                               placeholder="https://x.com/…/status/…"
                             />
-                            <button type="submit" className="ps-mat-btn">
-                              {t("Record Sent")}
+                            <button type="submit" className="ps-primary-cta">
+                              {t("Save")}
                             </button>
                           </form>
                         ) : null}
                       </div>
                       <ArticleLiveProof
                         draft={activeDraft}
+                        copiedKey={copiedKey}
                         t={t}
                         useFile={useFile}
                         onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
-                        onToast={toast}
+                        onCopyMedia={(m, key, url) => void copyDraftMediaImage(m, key, url)}
                       />
                     </>
                   ) : proofTab === "substack" ? (
                     <>
                       <div className="ps-paste-banner">
                         <div className="ps-paste-actions">
-                          <button type="button" className="ps-primary-cta" onClick={() => void handleCopyAndOpenSubstack(true)}>
-                            {t("Copy & Open Substack")} ↗
-                          </button>
-                          <button type="button" className="ps-ghost-btn" onClick={() => void handleCopyAndOpenSubstack(false)}>
-                            {t("Copy HTML")}
+                          <button type="button" className="ps-primary-cta" onClick={() => void handleCopySubstackRich()}>
+                            {copiedKey === "substack-html" ? (
+                              <Check size={13.5} aria-hidden="true" />
+                            ) : (
+                              <Copy size={13.5} aria-hidden="true" />
+                            )}
+                            <span>{copiedKey === "substack-html" ? t("Copied") : t("Copy Rich Text")}</span>
                           </button>
                           <button
                             type="button"
@@ -1975,14 +2306,24 @@ export function PostPage(props: PostPageProps): ReactNode {
                           >
                             .md
                           </button>
+                          <a
+                            href="https://substack.com/publish/post"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="ps-ghost-btn accent"
+                          >
+                            <span>{t("Open Substack")}</span>
+                            <ExternalLink size={13} aria-hidden="true" />
+                          </a>
                         </div>
                       </div>
                       <ArticleLiveProof
                         draft={activeDraft}
+                        copiedKey={copiedKey}
                         t={t}
                         useFile={useFile}
                         onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
-                        onToast={toast}
+                        onCopyMedia={(m, key, url) => void copyDraftMediaImage(m, key, url)}
                       />
                     </>
                   ) : proofTab === "ins" ? (
@@ -2002,15 +2343,23 @@ export function PostPage(props: PostPageProps): ReactNode {
                       {proofTab === "x" ? (
                         <div className="ps-paste-banner">
                           <div className="ps-paste-actions">
-                            <button type="button" className="ps-ghost-btn accent" onClick={() => void handleCopyAndOpenX("post")}>
-                              {t("Copy & Open X")} ↗
+                            <button type="button" className="ps-primary-cta" onClick={() => void handleCopyXPostText()}>
+                              {copiedKey === "x-post" ? <Check size={13.5} aria-hidden="true" /> : <Copy size={13.5} aria-hidden="true" />}
+                              <span>{copiedKey === "x-post" ? t("Copied") : t("Copy Text")}</span>
                             </button>
-                            {isArticle ? (
-                              <button type="button" className="ps-ghost-btn" onClick={() => void handleCopyAndOpenX("articles")}>
-                                {t("Copy for X Articles")} ↗
-                              </button>
-                            ) : null}
+                            <a href="https://x.com/compose/post" target="_blank" rel="noopener noreferrer" className="ps-ghost-btn accent">
+                              <span>{t("Open X")}</span>
+                              <ExternalLink size={13} aria-hidden="true" />
+                            </a>
                           </div>
+                          <DraftFigureStrip
+                            draft={activeDraft}
+                            copiedKey={copiedKey}
+                            t={t}
+                            useFile={useFile}
+                            onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
+                            onCopyMedia={(m, key, url) => void copyDraftMediaImage(m, key, url)}
+                          />
                         </div>
                       ) : null}
                       <FeedLiveProof
@@ -2028,10 +2377,19 @@ export function PostPage(props: PostPageProps): ReactNode {
                         }
                         handle={proofHandle}
                         name={activeEntityName}
+                        copiedKey={copiedKey}
                         t={t}
                         useFile={useFile}
                         onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
                         onCrop={(segIdx, mediaIdx, m, pl) => openCropForDraftMedia(segIdx, mediaIdx, m, pl)}
+                        onCopyText={(text, key) => {
+                          void copyText(text).then((ok) => {
+                            if (ok) {
+                              flashCopied(key);
+                              toast(t("Copied post text."));
+                            }
+                          });
+                        }}
                       />
                     </>
                   )}
@@ -2222,6 +2580,24 @@ export function PostPage(props: PostPageProps): ReactNode {
   );
 }
 
+function formatShelfDuration(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function cleanShelfTitle(item: MaterialItem): string {
+  const raw = item.title.trim();
+  const contextTitle = (item.eventTitle || item.channelTitle || "").trim();
+  if (/^(IMG|DSC|PXL|MOV|VID|MVI)[-_]?\d+$/i.test(raw) && contextTitle) {
+    return contextTitle;
+  }
+  return raw;
+}
+
 function MaterialShelfCard(props: {
   readonly item: MaterialItem;
   readonly used: boolean;
@@ -2230,9 +2606,8 @@ function MaterialShelfCard(props: {
   readonly onRememberUrl: (cid: string, mime: string, url: string) => void;
   readonly onOpenLoupe: () => void;
   readonly onQuickAdd: () => void;
-  readonly onOpenCrop: () => void;
 }): ReactNode {
-  const { item, used, t, useFile, onRememberUrl, onOpenLoupe, onQuickAdd, onOpenCrop } = props;
+  const { item, used, t, useFile, onRememberUrl, onOpenLoupe, onQuickAdd } = props;
   const isDeck = isDeckMaterial(item);
   const previewCid = item.posterCid ?? item.cid ?? "";
   const previewMime = item.posterMime ?? item.mime ?? "image/jpeg";
@@ -2242,40 +2617,59 @@ function MaterialShelfCard(props: {
     if (previewCid && previewUrl) onRememberUrl(previewCid, previewMime, previewUrl);
   }, [onRememberUrl, previewCid, previewMime, previewUrl]);
 
-  const durationText =
-    item.kind === "video" && item.durationMs
-      ? formatVideoDuration(item.durationMs)
-      : item.tapeDurationMs
-        ? formatMaterialClock(item.tapeDurationMs)
-        : "";
+  const rawDurMs = item.kind === "video" ? item.durationMs : item.tapeDurationMs;
+  const durationText = rawDurMs && rawDurMs > 0 ? formatShelfDuration(rawDurMs) : "";
+  const displayTitle = cleanShelfTitle(item);
+  const quoteSnippet = item.inlineQuotes?.[0]?.text?.trim() ?? "";
+  const snippet = quoteSnippet || (item.excerpt && item.excerpt.trim() !== item.title.trim() ? item.excerpt.trim() : "");
+  const isCompactMedia = !isDeck && (item.kind === "image" || item.kind === "video") && Boolean(previewUrl);
+
+  const metaRow = (
+    <div className="ps-row-meta">
+      <span className={`ps-kind-tag${isDeck ? " deck" : ""}`}>
+        {isDeck
+          ? t("Deck")
+          : item.kind === "video"
+            ? t("Video")
+            : item.kind === "audio"
+              ? t("Audio")
+              : item.kind === "image"
+                ? t("Photo")
+                : t("Note")}
+      </span>
+      {isDeck && item.deck ? <span>{t("{n} slides", { n: item.deck.pages })}</span> : null}
+      {durationText ? <span style={{ fontFamily: "var(--ps-mono)" }}>{durationText}</span> : null}
+      {used ? <span className="ps-tag-used">{t("Used")}</span> : null}
+    </div>
+  );
 
   return (
     <div className="ps-source-row ui-mp-card">
       <button type="button" className="ps-source-hit" onClick={onOpenLoupe}>
-        <div className="ps-row-meta">
-          <span className={`ps-kind-tag${isDeck ? " deck" : ""}`}>
-            {isDeck
-              ? t("Deck")
-              : item.kind === "video"
-                ? t("Video")
-                : item.kind === "audio"
-                  ? t("Audio")
-                  : item.kind === "image"
-                    ? t("Photo")
-                    : t("Note")}
-          </span>
-          {isDeck && item.deck ? <span>{t("{n} slides", { n: item.deck.pages })}</span> : null}
-          {durationText ? <span>{durationText}</span> : null}
-          {used ? <span className="ps-tag-used">{t("Used")}</span> : null}
-        </div>
-        {item.title ? <div className="ps-row-title">{item.title}</div> : null}
-        {item.excerpt && item.excerpt !== item.title ? <div className="ps-row-snippet">{item.excerpt.slice(0, 110)}</div> : null}
-        {previewUrl && (isDeck || item.kind === "image" || item.kind === "video") ? (
-          <div className="ps-media-169">
-            <img src={previewUrl} alt={item.title} />
-            {durationText ? <span className="ps-time-pill">{durationText}</span> : null}
+        {isCompactMedia ? (
+          <div className="ps-source-compact">
+            <div className="ps-thumb-64">
+              <img src={previewUrl} alt={displayTitle} />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              {metaRow}
+              {displayTitle ? <div className="ps-row-title">{displayTitle}</div> : null}
+              {snippet && snippet !== displayTitle ? <div className="ps-row-snippet">{snippet.slice(0, 100)}</div> : null}
+            </div>
           </div>
-        ) : null}
+        ) : (
+          <>
+            {metaRow}
+            {displayTitle ? <div className="ps-row-title">{displayTitle}</div> : null}
+            {snippet && snippet !== displayTitle ? <div className="ps-row-snippet">{snippet.slice(0, 120)}</div> : null}
+            {previewUrl && isDeck ? (
+              <div className="ps-media-169">
+                <img src={previewUrl} alt={displayTitle} />
+                {durationText ? <span className="ps-time-pill">{durationText}</span> : null}
+              </div>
+            ) : null}
+          </>
+        )}
       </button>
 
       <button
@@ -2285,16 +2679,8 @@ function MaterialShelfCard(props: {
         aria-label={isDeck ? t("To Article") : t("Insert")}
         onClick={onQuickAdd}
       >
-        +
+        <Plus size={14} aria-hidden="true" />
       </button>
-
-      {item.kind === "image" && previewUrl ? (
-        <div className="ps-source-actions">
-          <button type="button" className="ps-mat-btn" onClick={onOpenCrop}>
-            {t("Crop")}
-          </button>
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -2350,16 +2736,118 @@ function DraftAttachmentThumb(props: {
   );
 }
 
+function AutoTextarea(props: {
+  readonly className?: string;
+  readonly value: string;
+  readonly placeholder?: string;
+  readonly onFocus?: () => void;
+  readonly onChange: (value: string) => void;
+}): ReactNode {
+  const { className, value, placeholder, onFocus, onChange } = props;
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    if (el.scrollHeight > 0) {
+      el.style.height = `${el.scrollHeight}px`;
+    }
+  });
+
+  return (
+    <textarea
+      ref={ref}
+      rows={1}
+      className={className}
+      value={value}
+      placeholder={placeholder}
+      onFocus={onFocus}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
+
+function DraftFigureStrip(props: {
+  readonly draft: PostDraft;
+  readonly copiedKey: string;
+  readonly t: (k: string, v?: Readonly<Record<string, string | number>>) => string;
+  readonly useFile: (cid: string, type: string) => string | undefined;
+  readonly onRememberUrl: (cid: string, mime: string, url: string) => void;
+  readonly onCopyMedia: (media: MediaAttachment, copyKey: string, url?: string) => void;
+}): ReactNode {
+  const { draft, copiedKey, t, useFile, onRememberUrl, onCopyMedia } = props;
+  const images = useMemo(() => {
+    const list =
+      draft.format === "article"
+        ? (draft.blocks ?? []).flatMap((b) => (b.kind === "image" && b.media && !isVideoMime(b.media.mime) ? [b.media] : []))
+        : draft.segments.flatMap((s) => s.media.filter((m) => !isVideoMime(m.mime)));
+    const seen = new Set<string>();
+    return list.filter((m) => {
+      if (!m.cid || seen.has(m.cid)) return false;
+      seen.add(m.cid);
+      return true;
+    });
+  }, [draft]);
+
+  if (images.length === 0) return null;
+
+  return (
+    <div className="ps-fig-strip">
+      {images.map((m, idx) => {
+        const copyKey = `strip-fig-${m.cid}`;
+        return (
+          <FigureCopyChip
+            key={m.cid}
+            index={idx + 1}
+            media={m}
+            copied={copiedKey === copyKey}
+            t={t}
+            useFile={useFile}
+            onRememberUrl={onRememberUrl}
+            onCopy={(url) => onCopyMedia(m, copyKey, url)}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+function FigureCopyChip(props: {
+  readonly index: number;
+  readonly media: MediaAttachment;
+  readonly copied: boolean;
+  readonly t: (k: string, v?: Readonly<Record<string, string | number>>) => string;
+  readonly useFile: (cid: string, type: string) => string | undefined;
+  readonly onRememberUrl: (cid: string, mime: string, url: string) => void;
+  readonly onCopy: (url?: string) => void;
+}): ReactNode {
+  const { index, media, copied, t, useFile, onRememberUrl, onCopy } = props;
+  const url = useFile(media.cid, media.mime);
+  useEffect(() => {
+    if (url) onRememberUrl(media.cid, media.mime, url);
+  }, [media.cid, media.mime, onRememberUrl, url]);
+
+  return (
+    <button type="button" className={`ps-fig-chip${copied ? " copied" : ""}`} onClick={() => onCopy(url)}>
+      {url ? <img src={url} alt="" /> : null}
+      <span>{copied ? `✓ ${t("Copied Figure {n}", { n: index })}` : t("Copy Figure {n}", { n: index })}</span>
+    </button>
+  );
+}
+
 function ArticleFigureBlock(props: {
   readonly block: ArticleBlock;
   readonly media: MediaAttachment;
+  readonly copied: boolean;
   readonly t: (k: string, v?: Readonly<Record<string, string | number>>) => string;
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly onRememberUrl: (cid: string, mime: string, url: string) => void;
   readonly onCaptionChange: (caption: string) => void;
+  readonly onCopyImage: (url?: string) => void;
   readonly onCrop: () => void;
 }): ReactNode {
-  const { block, media, t, useFile, onRememberUrl, onCaptionChange, onCrop } = props;
+  const { block, media, copied, t, useFile, onRememberUrl, onCaptionChange, onCopyImage, onCrop } = props;
   const url = useFile(media.cid, media.mime);
   useEffect(() => {
     if (url) onRememberUrl(media.cid, media.mime, url);
@@ -2367,19 +2855,24 @@ function ArticleFigureBlock(props: {
 
   return (
     <div className="ps-flow-figure">
-      {url ? <img src={url} alt={block.caption ?? media.alt ?? ""} /> : null}
-      <div style={{ display: "flex", alignItems: "center", gap: 6, background: "var(--ps-pane)", paddingRight: 8 }}>
+      {url ? <img src={url} alt={block.caption || media.alt || ""} /> : null}
+      <div className="ps-flow-figure-bar">
         <input
           type="text"
           className="ps-flow-caption"
           value={block.caption ?? ""}
           onChange={(e) => onCaptionChange(e.target.value)}
-          placeholder={t("Figure caption…")}
+          placeholder={t("Add caption (optional)…")}
         />
         {!isVideoMime(media.mime) ? (
-          <button type="button" className="ps-media-crop" onClick={onCrop}>
-            {t("Crop")}
-          </button>
+          <>
+            <button type="button" className="ps-media-crop" onClick={() => onCopyImage(url)}>
+              {copied ? `✓ ${t("Copied")}` : t("Copy Image")}
+            </button>
+            <button type="button" className="ps-media-crop" onClick={onCrop}>
+              {t("Crop")}
+            </button>
+          </>
         ) : null}
       </div>
     </div>
@@ -2388,34 +2881,51 @@ function ArticleFigureBlock(props: {
 
 function ArticleLiveProof(props: {
   readonly draft: PostDraft;
+  readonly copiedKey: string;
   readonly t: (k: string, v?: Readonly<Record<string, string | number>>) => string;
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly onRememberUrl: (cid: string, mime: string, url: string) => void;
-  readonly onToast: (msg: string) => void;
+  readonly onCopyMedia: (media: MediaAttachment, copyKey: string, url?: string) => void;
 }): ReactNode {
-  const { draft, t, useFile, onRememberUrl, onToast } = props;
+  const { draft, copiedKey, t, useFile, onRememberUrl, onCopyMedia } = props;
   const blocks = draft.blocks ?? [];
+  const cleanTitle = (draft.title ?? "").trim();
+  const cleanLead = (draft.lead ?? "").trim();
   return (
     <div className="ps-article-proof">
-      {draft.title ? <h2>{draft.title}</h2> : null}
-      {draft.lead ? <p style={{ color: "var(--ps-ink-2)", fontStyle: "italic" }}>{draft.lead}</p> : null}
+      {cleanTitle ? <h2>{cleanTitle}</h2> : null}
+      {cleanLead && cleanLead.toLowerCase() !== cleanTitle.toLowerCase() ? (
+        <p style={{ color: "var(--ps-ink-2)", fontStyle: "italic" }}>{cleanLead}</p>
+      ) : null}
       {blocks.map((b) => {
         if (b.kind === "heading") return b.text ? <h3 key={b.id}>{b.text}</h3> : null;
         if (b.kind === "quote") return b.text ? <blockquote key={b.id}>{b.text}</blockquote> : null;
         if (b.kind === "image" && b.media) {
+          const copyKey = `proof-img-${b.id}`;
           return (
             <ProofFigure
               key={b.id}
               media={b.media}
               caption={b.caption}
+              copied={copiedKey === copyKey}
               t={t}
               useFile={useFile}
               onRememberUrl={onRememberUrl}
-              onToast={onToast}
+              onCopy={(url) => onCopyMedia(b.media!, copyKey, url)}
             />
           );
         }
-        return b.text ? <p key={b.id}>{b.text}</p> : null;
+        if (!b.text) return null;
+        const paras = b.text
+          .split(/\n{2,}/)
+          .map((p) => p.trim())
+          .filter(Boolean);
+        const seenPara = new Map<string, number>();
+        return paras.map((p) => {
+          const count = (seenPara.get(p) ?? 0) + 1;
+          seenPara.set(p, count);
+          return <p key={`${b.id}-${count}-${p.slice(0, 24)}`}>{p}</p>;
+        });
       })}
     </div>
   );
@@ -2424,12 +2934,13 @@ function ArticleLiveProof(props: {
 function ProofFigure(props: {
   readonly media: MediaAttachment;
   readonly caption: string | undefined;
+  readonly copied: boolean;
   readonly t: (k: string, v?: Readonly<Record<string, string | number>>) => string;
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly onRememberUrl: (cid: string, mime: string, url: string) => void;
-  readonly onToast: (msg: string) => void;
+  readonly onCopy: (url?: string) => void;
 }): ReactNode {
-  const { media, caption, t, useFile, onRememberUrl, onToast } = props;
+  const { media, caption, copied, t, useFile, onRememberUrl, onCopy } = props;
   const url = useFile(media.cid, media.mime);
   useEffect(() => {
     if (url) onRememberUrl(media.cid, media.mime, url);
@@ -2437,22 +2948,12 @@ function ProofFigure(props: {
 
   return (
     <figure className="ps-proof-fig">
-      {url ? <img src={url} alt={caption ?? media.alt ?? ""} /> : null}
+      {url ? <img src={url} alt={caption || media.alt || ""} /> : null}
       <figcaption className="ps-proof-fig-foot">
         <span>{caption ?? ""}</span>
-        {url ? (
-          <button
-            type="button"
-            className="ps-mat-btn"
-            onClick={() => {
-              void copyImageUrlToClipboard(url).then((ok) => {
-                onToast(ok ? t("Copied figure image — press ⌘V in X.") : t("Couldn’t copy image."));
-              });
-            }}
-          >
-            {t("Copy Image")}
-          </button>
-        ) : null}
+        <button type="button" className="ps-mat-btn" onClick={() => onCopy(url)}>
+          {copied ? `✓ ${t("Copied")}` : t("Copy Image")}
+        </button>
       </figcaption>
     </figure>
   );
@@ -2553,12 +3054,14 @@ function FeedLiveProof(props: {
   readonly platform: SocialPlatform;
   readonly handle: string;
   readonly name: string;
+  readonly copiedKey?: string;
   readonly t: (k: string, v?: Readonly<Record<string, string | number>>) => string;
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly onRememberUrl: (cid: string, mime: string, url: string) => void;
   readonly onCrop: (segIdx: number, mediaIdx: number, m: MediaAttachment, pl: SocialPlatform) => void;
+  readonly onCopyText?: (text: string, copyKey: string) => void;
 }): ReactNode {
-  const { draft, platform, handle, name, t, useFile, onRememberUrl, onCrop } = props;
+  const { draft, platform, handle, name, copiedKey, t, useFile, onRememberUrl, onCrop, onCopyText } = props;
 
   if (draft.format === "article" && (platform === "x" || platform === "fb")) {
     const long = articleToLongPostText(draft);
@@ -2597,33 +3100,44 @@ function FeedLiveProof(props: {
 
   return (
     <div className={`ps-x-feed${platform === "fb" ? " ps-fb-preview" : ""}`}>
-      {segs.map((seg, sIdx) => (
-        <div key={seg.id} className="ps-x-post">
-          <div className="ps-x-ava">{name.slice(0, 1).toUpperCase()}</div>
-          <div>
-            <div style={{ fontSize: 13 }}>
-              <strong>{name}</strong> <span style={{ color: "var(--ps-ink-2)" }}>{handle}</span>
-            </div>
-            <div className="ps-x-body">{xTexts?.[sIdx] ?? seg.text}</div>
-            {seg.media.length > 0 ? (
-              <div className="ps-x-grid">
-                {keyedMedia(seg.media).map((entry) => (
-                  <PlatformMediaCell
-                    key={entry.key}
-                    className="ps-x-grid-cell"
-                    media={entry.media}
-                    platform={platform}
-                    t={t}
-                    useFile={useFile}
-                    onRememberUrl={onRememberUrl}
-                    {...(draft.format !== "article" ? { onCrop: () => onCrop(sIdx, entry.mediaIdx, entry.media, platform) } : {})}
-                  />
-                ))}
+      {segs.map((seg, sIdx) => {
+        const postText = xTexts?.[sIdx] ?? seg.text;
+        const copyKey = `x-seg-${sIdx}`;
+        return (
+          <div key={seg.id} className="ps-x-post">
+            <div className="ps-x-ava">{name.slice(0, 1).toUpperCase()}</div>
+            <div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 13 }}>
+                <div>
+                  <strong>{name}</strong> <span style={{ color: "var(--ps-ink-2)" }}>{handle}</span>
+                </div>
+                {platform === "x" && segs.length > 1 && onCopyText && postText.trim() ? (
+                  <button type="button" className="ps-mat-btn" onClick={() => onCopyText(postText, copyKey)}>
+                    {copiedKey === copyKey ? `✓ ${t("Copied")}` : t("Copy")}
+                  </button>
+                ) : null}
               </div>
-            ) : null}
+              <div className="ps-x-body">{postText}</div>
+              {seg.media.length > 0 ? (
+                <div className="ps-x-grid">
+                  {keyedMedia(seg.media).map((entry) => (
+                    <PlatformMediaCell
+                      key={entry.key}
+                      className="ps-x-grid-cell"
+                      media={entry.media}
+                      platform={platform}
+                      t={t}
+                      useFile={useFile}
+                      onRememberUrl={onRememberUrl}
+                      {...(draft.format !== "article" ? { onCrop: () => onCrop(sIdx, entry.mediaIdx, entry.media, platform) } : {})}
+                    />
+                  ))}
+                </div>
+              ) : null}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
