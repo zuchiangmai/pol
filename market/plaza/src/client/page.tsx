@@ -18,6 +18,7 @@ import {
 } from "../model.ts";
 import { matchesRule, rulesOf } from "../rules.ts";
 import { isStageReady, soonOf, splitShowcase, under, wall } from "../when.ts";
+import { CourtyardDuskArt } from "./card.tsx";
 import { wallFmt, whenOf } from "./format.ts";
 import { CLOSE_ICON, NEXT_ICON, PREV_ICON } from "./icons.tsx";
 import { Pick } from "./pick.tsx";
@@ -539,7 +540,9 @@ function HeroCard({
           <img alt="" loading="lazy" draggable={false} src={coverSrc} />
         ) : mats.length > 0 ? (
           <StageFallback mats={mats} t={t} />
-        ) : null}
+        ) : (
+          <CourtyardDuskArt className="pz-hero-art" />
+        )}
         <span className="pz-hero-top">
           {live ? <span className="pz-live-pill">{t("Happening now")}</span> : <span />}
           {badgeCount > 0 ? <span className="pz-count-pill">{badgeCount}</span> : null}
@@ -622,7 +625,9 @@ function SceneCard({
             <img alt="" loading="lazy" draggable={false} src={coverSrc} />
           ) : mats.length > 0 ? (
             <StageFallback mats={mats} t={t} />
-          ) : null}
+          ) : (
+            <CourtyardDuskArt className="pz-hero-art" />
+          )}
           {live ? <span className="pz-scene-badge">{t("Happening now")}</span> : null}
           {badgeCount > 0 ? <span className="pz-scene-count">{badgeCount}</span> : null}
         </button>

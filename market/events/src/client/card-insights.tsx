@@ -24,7 +24,13 @@ export function EventsWeek({ mark, name, useEvents, useClock, t }: WidgetProps):
         {week.days.map((d) => {
           const totalPct = d.total === 0 ? 0 : Math.max(16, Math.round((d.total / week.maxTotal) * 100));
           return (
-            <div key={d.key} className="ev-wk-col" data-today={d.isToday ? "" : undefined} data-peak={d.isPeak ? "" : undefined}>
+            <div
+              key={d.key}
+              className="ev-wk-col"
+              data-quick-item={d.key}
+              data-today={d.isToday ? "" : undefined}
+              data-peak={d.isPeak ? "" : undefined}
+            >
               <span className="ev-wk-count">{d.total}</span>
               <div className="ev-wk-track">
                 {d.total > 0 ? (
@@ -51,6 +57,7 @@ export function EventsTimeline({ mark, name, useEvents, useClock, t }: WidgetPro
   const world = useEvents((snap) => snap.world);
   const city = useEvents((snap) => snap.city);
   const loaded = useEvents((snap) => snap.loaded);
+  const syncing = useEvents((snap) => snap.syncing === true);
   const now = useClock((n) => n);
   const [scrubMin, setScrubMin] = useState<number | null>(null);
   const rawId = useId();
@@ -123,7 +130,7 @@ export function EventsTimeline({ mark, name, useEvents, useClock, t }: WidgetPro
       {pulse.lanes.length > 0 ? (
         <div className="ev-pulse-lanes">
           {pulse.lanes.map((lane) => (
-            <div key={lane.key} className="ev-pulse-lane">
+            <div key={lane.key} className="ev-pulse-lane" data-quick-item={lane.key}>
               <span className="ev-pulse-venue">{lane.name || t("Whole City")}</span>
               <div className="ev-pulse-track">
                 {lane.pills.map((pill) => {
@@ -147,7 +154,9 @@ export function EventsTimeline({ mark, name, useEvents, useClock, t }: WidgetPro
         </div>
       ) : (
         <div className="ev-pulse-quiet">
-          {!loaded ? null : soonest ? (
+          {!loaded || syncing ? (
+            <span className="ev-pulse-shimmer" aria-hidden="true" />
+          ) : soonest ? (
             <a className="ev-pulse-next" href={`/events/${evSlug({ world }, soonest)}`}>
               {`${whenWord(t, soonest, now)} · ${soonest.title || t("No name")}`}
             </a>

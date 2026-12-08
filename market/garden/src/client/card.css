@@ -131,6 +131,21 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.gd-w-resting {
+  display: grid;
+  flex: 1 1 0;
+  place-items: center;
+  border: 1px solid var(--ui-line);
+  border-radius: 14px;
+  background-color: var(--desk-well, color-mix(in srgb, var(--ui-ink) 4%, var(--ui-bg)));
+  background-image: repeating-linear-gradient(
+    180deg,
+    transparent 0px,
+    transparent 21px,
+    color-mix(in srgb, var(--ui-line) 72%, transparent) 21px,
+    color-mix(in srgb, var(--ui-line) 72%, transparent) 22px
+  );
+}
 .gd-w-none {
   display: grid;
   flex: 1 1 0;

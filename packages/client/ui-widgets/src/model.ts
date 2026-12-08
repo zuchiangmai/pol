@@ -15,6 +15,7 @@ export interface DeskQuickOwner {
   readonly mark: DeskMark;
   readonly name: string;
   readonly choice?: string;
+  readonly item?: string;
   readonly close: () => void;
   readonly go: (href: string) => void;
 }

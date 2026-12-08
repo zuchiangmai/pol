@@ -285,7 +285,7 @@ export function EventsSeasons({ mark, name, useEvents, useClock, useFile, t }: P
           const on = phase(e, now);
           const count = t("{n, plural, one {# event} other {# events}}", { n: eventsIn({ world, city }, e.id).length });
           return (
-            <a key={e.id} className="ev-w-season" href={`/events/${evSlug({ world }, e)}`}>
+            <a key={e.id} className="ev-w-season" href={`/events/${evSlug({ world }, e)}`} data-quick-item={e.id}>
               <span className="ev-w-season-cover">
                 <CardCover e={e} useFile={useFile} />
                 {on === "live" || on === "due" ? <span className="ev-w-season-on">{t("Happening now")}</span> : null}
@@ -338,11 +338,71 @@ function HostCheckRing({ pct }: { readonly pct: number }): ReactNode {
   );
 }
 
+function VenueFacadeArt({ kind }: { readonly kind: number }): ReactNode {
+  const variant = kind % 3;
+  if (variant === 0) {
+    return (
+      <svg className="ev-bldg-art" viewBox="0 0 160 56" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <polygon points="10,20 80,4 150,20" fill="currentColor" opacity="0.24" />
+        <rect x="24" y="20" width="112" height="36" fill="currentColor" opacity="0.14" />
+        <rect x="36" y="26" width="14" height="22" rx="2" fill="currentColor" opacity="0.28" />
+        <rect x="58" y="26" width="14" height="22" rx="2" fill="currentColor" opacity="0.28" />
+        <rect x="88" y="26" width="14" height="22" rx="2" fill="currentColor" opacity="0.28" />
+        <rect x="110" y="26" width="14" height="22" rx="2" fill="currentColor" opacity="0.28" />
+      </svg>
+    );
+  }
+  if (variant === 1) {
+    return (
+      <svg className="ev-bldg-art" viewBox="0 0 160 56" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <polygon points="4,22 80,2 156,22" fill="currentColor" opacity="0.25" />
+        <polygon points="22,26 80,10 138,26" fill="currentColor" opacity="0.16" />
+        <rect x="34" y="26" width="8" height="30" fill="currentColor" opacity="0.26" />
+        <rect x="76" y="26" width="8" height="30" fill="currentColor" opacity="0.26" />
+        <rect x="118" y="26" width="8" height="30" fill="currentColor" opacity="0.26" />
+        <circle cx="58" cy="36" r="4" fill="var(--ui-clay)" opacity="0.72" />
+        <circle cx="102" cy="36" r="4" fill="var(--ui-clay)" opacity="0.72" />
+      </svg>
+    );
+  }
+  return (
+    <svg className="ev-bldg-art" viewBox="0 0 160 56" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <rect x="18" y="14" width="124" height="42" rx="4" fill="currentColor" opacity="0.15" />
+      <path d="M40 56 V30 A16 16 0 0 1 72 30 V56 Z" fill="currentColor" opacity="0.26" />
+      <path d="M88 56 V30 A16 16 0 0 1 120 30 V56 Z" fill="currentColor" opacity="0.26" />
+    </svg>
+  );
+}
+
+function CalmCampusResting({ loading, children }: { readonly loading: boolean; readonly children: ReactNode }): ReactNode {
+  const codes = ["LIB", "CMN", "LNG"] as const;
+  return (
+    <div className="ev-calm-wrap" data-loading={loading ? "" : undefined}>
+      <div className="ev-calm-campus" aria-hidden="true">
+        {codes.map((code, idx) => (
+          <div key={code} className="ev-calm-col">
+            <div className="ev-calm-roof">
+              <VenueFacadeArt kind={idx} />
+              <span className="ev-calm-code">{code}</span>
+            </div>
+            <div className="ev-calm-lines">
+              <span className="ev-calm-bar" />
+              <span className="ev-calm-bar" data-short="" />
+            </div>
+          </div>
+        ))}
+      </div>
+      {children}
+    </div>
+  );
+}
+
 export function EventsFeatured({ size, mark, name, useEvents, useClock, useFile, join, t }: Props): ReactNode {
   const world = useEvents((snap) => snap.world);
   const city = useEvents((snap) => snap.city);
   const me = useEvents((snap) => snap.me);
   const loaded = useEvents((snap) => snap.loaded);
+  const syncing = useEvents((snap) => snap.syncing === true);
   const now = useClock((n) => n);
   const e = useMemo(() => featuredEvent(world, city, me, now), [world, city, me, now]);
   const host = e !== undefined && isHost(e, me);
@@ -353,10 +413,13 @@ export function EventsFeatured({ size, mark, name, useEvents, useClock, useFile,
   );
 
   if (e === undefined) {
+    const ready = loaded && !syncing;
     return (
       <DeskCard>
         <DeskHead mark={mark} name={name} href="/events" />
-        <p className="ev-w-none">{loaded ? t("No upcoming events") : null}</p>
+        <CalmCampusResting loading={!ready}>
+          <p className="ev-w-none">{ready ? t("No upcoming events") : null}</p>
+        </CalmCampusResting>
         <DeskMore href="/events">{t("All Events")}</DeskMore>
       </DeskCard>
     );
@@ -410,12 +473,14 @@ export function EventsFeatured({ size, mark, name, useEvents, useClock, useFile,
         <div className="ev-campus-grid" data-cols={venues.length}>
           {venues.map((col, colIdx) => (
             <div key={col.key} className="ev-bldg-col">
-              <div className="ev-bldg-head">
+              <div className="ev-bldg-head" data-tone={colIdx % 3}>
                 {col.coverEvent ? (
                   <span className="ev-bldg-bg">
                     <CardCover e={col.coverEvent} useFile={useFile} />
                   </span>
-                ) : null}
+                ) : (
+                  <VenueFacadeArt kind={colIdx} />
+                )}
                 <span className="ev-bldg-bar">
                   <span className="ev-bldg-name">{col.name}</span>
                   {col.code ? <span className="ev-bldg-code">{col.code}</span> : null}
@@ -426,7 +491,13 @@ export function EventsFeatured({ size, mark, name, useEvents, useClock, useFile,
                 const sTime = s.ev.allDay ? t("All day") : clock(wall(s.ev.start, s.ev.tz));
                 if (s.live) {
                   return (
-                    <a key={s.ev.id} className="ev-floor-slot" data-lit={colIdx === 0 ? "clay" : "blue"} href={sHref}>
+                    <a
+                      key={s.ev.id}
+                      className="ev-floor-slot"
+                      data-lit={colIdx === 0 ? "clay" : "blue"}
+                      data-quick-item={s.ev.id}
+                      href={sHref}
+                    >
                       <span className="ev-floor-tag">
                         <span>{sTime}</span>
                         <span>{`${s.pct}%`}</span>
@@ -442,7 +513,7 @@ export function EventsFeatured({ size, mark, name, useEvents, useClock, useFile,
                   );
                 }
                 return (
-                  <a key={s.ev.id} className="ev-floor-slot" href={sHref}>
+                  <a key={s.ev.id} className="ev-floor-slot" data-quick-item={s.ev.id} href={sHref}>
                     <span className="ev-floor-tag">
                       <span>{sTime}</span>
                       <span>{t("Up Next")}</span>
@@ -503,7 +574,7 @@ export function EventsFeatured({ size, mark, name, useEvents, useClock, useFile,
       {upcomingRows.length > 0 ? (
         <div className="ev-stub-next">
           {upcomingRows.map((u) => (
-            <a key={u.id} className="ev-stub-row" href={`/events/${evSlug({ world }, u)}`}>
+            <a key={u.id} className="ev-stub-row" data-quick-item={u.id} href={`/events/${evSlug({ world }, u)}`}>
               <span className="ev-stub-row-t">{u.allDay ? t("All day") : clock(wall(u.start, u.tz))}</span>
               <span className="ev-stub-row-name">{u.title || t("No name")}</span>
               {u.place ? <span className="ev-stub-row-place">{u.place}</span> : null}

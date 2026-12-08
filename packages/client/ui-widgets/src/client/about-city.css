@@ -12,7 +12,72 @@
   padding: 13px 15px;
   background:
     radial-gradient(280px 140px at 96% 0%, color-mix(in srgb, var(--ui-clay) 14%, transparent), transparent 72%),
-    linear-gradient(160deg, var(--ui-raised) 0%, color-mix(in srgb, var(--ui-clay) 6%, var(--ui-raised)) 100%);
+    linear-gradient(
+      160deg,
+      var(--desk-card, var(--ui-raised)) 0%,
+      color-mix(in srgb, var(--ui-clay) 7%, var(--desk-card, var(--ui-raised))) 100%
+    );
+}
+
+.ac-card-body {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ac-w[data-size="large"] .ac-card-body {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.ac-copy {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.ac-live-line {
+  overflow: hidden;
+  color: var(--ui-clay);
+  font-family: var(--ui-font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ac-art-box {
+  flex: 0 0 42%;
+  height: 100%;
+  min-height: 54px;
+  max-height: 82px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--ui-ink) 10%, transparent);
+  border-radius: 13px;
+}
+
+.ac-w[data-size="large"] .ac-art-box {
+  flex: 1 1 0;
+  max-height: 150px;
+}
+
+.ac-panorama {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@container (max-width: 350px) {
+  .ac-art-box {
+    flex-basis: 36%;
+  }
 }
 
 .ac-badge {
@@ -47,9 +112,9 @@
   margin: 0;
   overflow: hidden;
   color: var(--ui-ink);
-  font-size: 14px;
-  font-weight: 550;
-  line-height: 1.42;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.38;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -154,6 +219,19 @@
     color-mix(in srgb, var(--ui-soft) 55%, var(--ui-raised));
 }
 
+.ac-q-banner {
+  height: 84px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--ui-ink) 10%, transparent);
+  border-radius: 12px;
+}
+
+.ac-q-banner-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .ac-q-top {
   display: flex;
   align-items: center;
@@ -252,14 +330,13 @@
   gap: 8px;
 }
 
-.ac-q-row {
+.ac-q-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   width: 100%;
-  min-height: 44px;
-  padding: 10px 14px;
+  padding: 12px 14px;
   box-sizing: border-box;
   border: 1px solid var(--ui-line);
   border-radius: 14px;
@@ -269,38 +346,73 @@
   text-align: start;
 }
 
-button.ac-q-row {
+button.ac-q-card {
   cursor: pointer;
   transition:
     background-color 150ms var(--ui-ease-out),
+    border-color 150ms var(--ui-ease-out),
     transform 120ms var(--ui-ease-out);
 }
 
-button.ac-q-row:hover {
+button.ac-q-card:hover {
+  border-color: color-mix(in srgb, var(--ui-clay) 36%, var(--ui-line));
   background: var(--ui-soft);
 }
 
-button.ac-q-row:active {
+button.ac-q-card:active {
   transform: scale(var(--ui-press-scale));
 }
 
-button.ac-q-row:focus-visible {
+button.ac-q-card:focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
 }
 
-.ac-q-row b {
+.ac-q-step {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ui-clay) 15%, var(--ui-raised));
+  color: var(--ui-clay);
+  font-family: var(--ui-font-mono);
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.ac-q-card-main {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ac-q-card-main b {
   font-size: 13.5px;
   font-weight: 700;
   color: var(--ui-ink);
 }
 
-.ac-q-row span {
-  flex: none;
-  font-family: var(--ui-font-mono);
-  font-size: 12px;
-  font-weight: 650;
+.ac-q-card-main p {
+  margin: 0;
   color: var(--ui-muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.ac-q-card-cta {
+  flex: none;
+  padding: 4px 9px;
+  border-radius: var(--ui-radius-full);
+  background: color-mix(in srgb, var(--ui-ink) 6%, var(--ui-raised));
+  color: var(--ui-ink);
+  font-family: var(--ui-font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .ac-q-nav {

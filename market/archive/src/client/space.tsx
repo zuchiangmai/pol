@@ -243,7 +243,8 @@ export function SpacePage({
   const eventChan = event ? w.chans.get(event) : undefined;
   const onEvent = eventChan?.kind === "event" ? eventChan : undefined;
   const eventItems = useMemo(() => (onEvent ? itemsOf(w, onEvent) : []), [w, onEvent]);
-  const view = onEvent ? "blocks" : look.view;
+  const autoBlocks = who === null && !look.viewPicked && !rows.some((r) => r.topic) && blocks.length > 0;
+  const view = onEvent || autoBlocks ? "blocks" : look.view;
   const leaveEvent = (): void => {
     select.stop();
     pickEvent?.("");

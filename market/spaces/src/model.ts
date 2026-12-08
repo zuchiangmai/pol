@@ -58,6 +58,7 @@ export interface SpacePhotoDraft {
 
 export interface SpacesBoard {
   readonly loaded: boolean;
+  readonly syncing?: boolean | undefined;
   readonly city: SpacesCity | null;
   readonly me: string;
   readonly canManage: boolean;

@@ -158,6 +158,7 @@ test("renders SpacesCard header strip, venue codes, and next 1–2 open 2-hour w
   act(() =>
     reactRoot?.render(
       <SpacesQuick
+        key="signed-in-teak"
         {...standardKit()}
         mark={{ icon: "p-tholos", ground: "p-tholos" }}
         name="Spaces & Rooms"
@@ -190,8 +191,25 @@ test("renders SpacesCard header strip, venue codes, and next 1–2 open 2-hour w
     },
   ]);
 
-  const openBtn = [...quickBox.querySelectorAll("button")].find((b) => b.textContent === "Open Spaces ↗");
-  await act(async () => openBtn?.click());
+  act(() =>
+    reactRoot?.render(
+      <SpacesQuick
+        key="guest-study"
+        {...standardKit()}
+        mark={{ icon: "p-tholos", ground: "p-tholos" }}
+        name="Spaces & Rooms"
+        item="sp-study|16:00–18:00"
+        close={() => {}}
+        go={(href) => visited.push(href)}
+        useBoard={hookOf({ ...board, me: "" })}
+        book={async () => "hold-2"}
+        t={domain("spaces")}
+      />,
+    ),
+  );
+  expect(quickBox.querySelector(".sp-q-title")?.textContent).toBe("Reading Study A");
+  const signInBtn = [...quickBox.querySelectorAll("button")].find((b) => b.textContent === "Sign In");
+  await act(async () => signInBtn?.click());
   expect(visited).toEqual(["/spaces"]);
 });
 

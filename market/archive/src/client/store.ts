@@ -9,6 +9,7 @@ import type { WallView } from "./lib/wall.ts";
 export interface SpaceLook {
   readonly view: "chans" | "blocks";
   readonly kind: WallView;
+  readonly viewPicked?: boolean;
 }
 
 interface ArchiveUiState {
@@ -28,7 +29,7 @@ export const archiveStore = () =>
     }),
     actions: {
       setLook(state, look: SpaceLook) {
-        state.look = look;
+        state.look = { ...look, viewPicked: look.viewPicked ?? state.look.viewPicked ?? look.view !== state.look.view };
       },
       setQuery(state, query: string) {
         state.query = query;

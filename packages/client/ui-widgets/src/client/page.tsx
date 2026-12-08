@@ -135,16 +135,13 @@ export function DeskFrame({
   const [quickOpen, setQuickOpen] = useState(false);
   useEffect(() => {
     if (me !== undefined || !activateApp) return;
-    const timer = setTimeout(() => {
-      for (const app of apps) {
-        const fills = (app as { readonly fills?: readonly string[] }).fills;
-        const roles = (app as { readonly for?: readonly string[] }).for ?? [];
-        if (app.enabled && widgetsFrom(app) && roles.length === 0 && (fills === undefined || fills.includes("desk"))) {
-          activateApp(app.id);
-        }
+    for (const app of apps) {
+      const roles = (app as { readonly for?: readonly string[] }).for ?? [];
+      const onDesk = (app as { readonly desk?: boolean }).desk;
+      if (app.enabled && widgetsFrom(app) && roles.length === 0 && onDesk !== false) {
+        activateApp(app.id);
       }
-    }, 120);
-    return () => clearTimeout(timer);
+    }
   }, [me, apps, activateApp]);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape and a press on a page's bare ground end editing as 完成 does, which stays the control
@@ -565,10 +562,64 @@ export function useTurnToPage(screens: readonly PageScreen[], turn: (at: number)
   }, []);
 }
 
+export function SectionTabs({
+  screens,
+  at,
+  turn,
+  t,
+}: {
+  readonly screens: readonly PageScreen[];
+  readonly at: number;
+  readonly turn: (index: number) => void;
+  readonly t: T;
+}): ReactNode {
+  const groups = useMemo(() => {
+    const seen = new Map<string, number>();
+    for (let i = 0; i < screens.length; i++) {
+      const p = screens[i]?.page;
+      if (p && !seen.has(p)) seen.set(p, i);
+    }
+    return [...seen.entries()].map(([id, index]) => ({ id, index, label: pageTitle(id, t) }));
+  }, [screens, t]);
+  if (groups.length === 0) return null;
+  const activePage = at < screens.length ? screens[at]?.page : undefined;
+  const onApps = at >= screens.length;
+  return (
+    <div className="page-tabs">
+      <div className="page-tabs-track">
+        {groups.map((g) => {
+          const active = !onApps && activePage === g.id;
+          return (
+            <button
+              key={g.id}
+              type="button"
+              className="page-tab"
+              data-active={active ? "" : undefined}
+              aria-pressed={active}
+              onClick={() => turn(g.index)}
+            >
+              {g.label}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          className="page-tab"
+          data-active={onApps ? "" : undefined}
+          aria-pressed={onApps}
+          onClick={() => turn(screens.length)}
+        >
+          {t("Apps")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export interface QuickDesk {
   readonly activeId: string | undefined;
   readonly has: (id: string) => boolean;
-  readonly open: (widget: WidgetOffer, el: HTMLElement) => void;
+  readonly open: (widget: WidgetOffer, el: HTMLElement, item?: string) => void;
   readonly sheet: ReactNode;
 }
 
@@ -591,6 +642,7 @@ export function useQuickLook(
   const [picked, setPicked] = useState<
     | {
         readonly id: string;
+        readonly item?: string | undefined;
         readonly fromRect: DOMRect | undefined;
         readonly readOriginRect: () => DOMRect | undefined;
       }
@@ -608,20 +660,25 @@ export function useQuickLook(
     if (!picked || editing || !quicks.has(picked.id)) return undefined;
     const widget = pages.flatMap((page) => page.widgets).find((one) => one.id === picked.id) ?? offers.find((one) => one.id === picked.id);
     if (!widget) return undefined;
-    const appId = byName.get(widget.app)?.id;
+    const appEntry = byName.get(widget.app);
+    const appId = appEntry?.id;
     const look = (appId !== undefined ? looks[appId] : undefined) ?? BUILT_IN[widget.app];
     if (!look) return undefined;
     const mark: DeskMark = { icon: markIcon(look), ground: markClass(look), colors: markColors(look) };
     const builtHref = BUILT_IN_HREF[widget.app];
     const openFull = appId !== undefined ? () => openApp(appId) : builtHref !== undefined ? () => go(builtHref) : undefined;
+    const appTitle = appEntry?.title ?? (widget.app === "passport" ? words.passport("Passport") : undefined);
+    const openFullTitle = appTitle ? `${t("Open {app}", { app: appTitle })} ↗` : undefined;
     return {
       widget,
       mark,
+      ...(picked.item !== undefined ? { item: picked.item } : {}),
+      ...(openFullTitle ? { openFullTitle } : {}),
       fromRect: picked.fromRect,
       readOriginRect: picked.readOriginRect,
       ...(openFull ? { openFull } : {}),
     };
-  }, [picked, editing, quicks, pages, offers, byName, looks, openApp, go]);
+  }, [picked, editing, quicks, pages, offers, byName, looks, openApp, go, words, t]);
 
   useEffect(() => {
     if (picked !== undefined && activeOpen === undefined) {
@@ -631,12 +688,13 @@ export function useQuickLook(
   }, [picked, activeOpen, onQuickScale]);
 
   const openById = useCallback(
-    (id: string, el: HTMLElement) => {
+    (id: string, el: HTMLElement, item?: string) => {
       if (editing || !quicks.has(id)) return;
       const fromRect = el.getBoundingClientRect();
       onQuickScale(true);
       setPicked({
         id,
+        ...(item !== undefined ? { item } : {}),
         fromRect,
         readOriginRect: () => (el.isConnected ? el.getBoundingClientRect() : undefined),
       });
@@ -664,7 +722,7 @@ export function useQuickLook(
   return {
     activeId: activeOpen?.widget.id,
     has: (id: string) => !editing && quicks.has(id),
-    open: (widget: WidgetOffer, el: HTMLElement) => openById(widget.id, el),
+    open: (widget: WidgetOffer, el: HTMLElement, item?: string) => openById(widget.id, el, item),
     sheet,
   };
 }
@@ -718,6 +776,7 @@ function Pages({
   };
   return (
     <>
+      {!edit.editing ? <SectionTabs screens={screens} at={page} turn={turn} t={t} /> : null}
       <div className="pages" style={GRID} ref={hold} onScroll={turned}>
         {screens.map((screen, at) => (
           <section key={screen.key} className="page" aria-label={label(at + 1)} {...held}>

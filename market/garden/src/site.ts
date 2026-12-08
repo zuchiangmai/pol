@@ -891,6 +891,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       me: me(),
       short: me(),
       read: read !== undefined && opened,
+      ...(records.status.getSnapshot().syncing ? { syncing: true } : {}),
       handle: handle(),
       hosted: hosted(),
       space: lastSpace,

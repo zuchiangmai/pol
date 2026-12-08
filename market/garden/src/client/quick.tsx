@@ -6,11 +6,18 @@ import { type GardenCardFace, notebookBlocks, pageExcerpt, pageTitle, recentFace
 
 type QuickProps = EntryProps<"desk.quick", GardenCardFace, never, "garden">;
 
-export function GardenPagesQuick({ choice, go, useGarden, useNow, useFile, t }: QuickProps): ReactNode {
+export function GardenPagesQuick({ choice, item, go, useGarden, useNow, useFile, t }: QuickProps): ReactNode {
   const exhibits = useGarden((g) => g.exhibits);
   const now = useNow((n) => n);
   const pages = useMemo(() => recentPages(shownPages(exhibits, choice), 6), [exhibits, choice]);
-  const [idx, setIdx] = useState(0);
+  const [idx, setIdx] = useState(() =>
+    item
+      ? Math.max(
+          0,
+          pages.findIndex((p) => p.owner === item || p.handle === item),
+        )
+      : 0,
+  );
   const cur = pages[Math.min(idx, Math.max(0, pages.length - 1))];
   const blocks = useMemo(() => (cur ? notebookBlocks(cur) : []), [cur]);
 
@@ -18,11 +25,6 @@ export function GardenPagesQuick({ choice, go, useGarden, useNow, useFile, t }: 
     return (
       <div className="gd-quick">
         <p className="gd-q-empty">{t("No pages yet")}</p>
-        <div className="gd-q-actions">
-          <button type="button" className="gd-q-btn" data-variant="primary" onClick={() => go("/garden")}>
-            {t("Open Garden")}
-          </button>
-        </div>
       </div>
     );
   }
@@ -95,12 +97,6 @@ export function GardenPagesQuick({ choice, go, useGarden, useNow, useFile, t }: 
           <p className="gd-q-empty">{t("Nothing in this garden yet")}</p>
         )}
       </article>
-
-      <div className="gd-q-actions">
-        <button type="button" className="gd-q-btn" data-variant="soft" onClick={() => go("/garden")}>
-          {t("Open Garden")}
-        </button>
-      </div>
     </div>
   );
 }
@@ -141,12 +137,6 @@ export function GardenFacesQuick({ go, useGarden, useNow, useFile, t }: QuickPro
       ) : (
         <p className="gd-q-empty">{t("No pages yet")}</p>
       )}
-
-      <div className="gd-q-actions">
-        <button type="button" className="gd-q-btn" data-variant="primary" onClick={() => go("/garden")}>
-          {t("Open Garden")}
-        </button>
-      </div>
     </div>
   );
 }

@@ -154,6 +154,7 @@ function keptBoard(was: SpacesBoard, next: SpacesBoard): SpacesBoard {
   const keep = <T>(a: T, b: T): T => (sameData(a, b) ? a : b);
   const out: SpacesBoard = {
     loaded: next.loaded,
+    ...(next.syncing ? { syncing: true } : {}),
     city: keep(was.city, next.city),
     me: next.me,
     canManage: next.canManage,
@@ -171,7 +172,9 @@ function keptBoard(was: SpacesBoard, next: SpacesBoard): SpacesBoard {
     screenDefs: keep(was.screenDefs, next.screenDefs),
     screenEntries: keep(was.screenEntries, next.screenEntries),
   };
-  return (Object.keys(out) as (keyof SpacesBoard)[]).every((k) => out[k] === was[k]) ? was : out;
+  return Boolean(out.syncing) === Boolean(was.syncing) && (Object.keys(out) as (keyof SpacesBoard)[]).every((k) => out[k] === was[k])
+    ? was
+    : out;
 }
 
 export function spacesOf(ctx: SpacesCtx): SpacesModel {
@@ -240,6 +243,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
 
       const next: SpacesBoard = {
         loaded: true,
+        ...(status.syncing ? { syncing: true } : {}),
         city: view.did ? { id: view.did, name: view.label } : null,
         me: view.me ?? "",
         canManage,

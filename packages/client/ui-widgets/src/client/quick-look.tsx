@@ -9,6 +9,8 @@ import "./quick-look.css";
 export interface QuickOpen {
   readonly widget: WidgetOffer;
   readonly mark: DeskMark;
+  readonly item?: string | undefined;
+  readonly openFullTitle?: string | undefined;
   readonly fromRect: DOMRect | undefined;
   readonly readOriginRect?: (() => DOMRect | undefined) | undefined;
   readonly openFull?: (() => void) | undefined;
@@ -132,12 +134,13 @@ export function QuickLookSheet({ open, onClosing, onClosed, go, renderQuick, ope
 
   if (!open || typeof document === "undefined") return null;
 
-  const { widget, mark, openFull } = open;
+  const { widget, mark, item, openFull, openFullTitle } = open;
   const ground = mark.colors ? ({ "--c": mark.colors.c, "--l": mark.colors.l } as CSSProperties) : undefined;
   const owner: DeskQuickOwner = {
     mark,
     name: widget.name,
     ...(widget.choice !== undefined ? { choice: widget.choice } : {}),
+    ...(item !== undefined ? { item } : {}),
     close: () => dismiss(true),
     go: (href: string) => {
       dismiss(false);
@@ -165,7 +168,7 @@ export function QuickLookSheet({ open, onClosing, onClosed, go, renderQuick, ope
                 openFull();
               }}
             >
-              {openFullLabel}
+              {openFullTitle ?? openFullLabel}
             </button>
           ) : null}
           <button
@@ -179,7 +182,9 @@ export function QuickLookSheet({ open, onClosing, onClosed, go, renderQuick, ope
             <span aria-hidden="true">✕</span>
           </button>
         </header>
-        <div className="ql-body">{renderQuick(widget.id, owner)}</div>
+        <div key={`${widget.id}:${item ?? ""}`} className="ql-body">
+          {renderQuick(widget.id, owner)}
+        </div>
       </div>
     </div>,
     document.body,

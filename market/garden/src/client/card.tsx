@@ -3,6 +3,7 @@ import type { EntryProps } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import { DeskCard, DeskHead, DeskMore } from "@pol/ui-kit/desk-card";
 import { PersonAvatar } from "@pol/ui-kit/figures";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import type { WidgetOption } from "@pol/ui-widgets/model";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
 import type { Exhibit, Garden, Run } from "../model.ts";
@@ -152,7 +153,7 @@ function Tile({
   const ground = { "--gd-w-c": stripColor(ex) } as CSSProperties;
   const excerpt = pageExcerpt(ex);
   return (
-    <a className="gd-w-tile" href={`/@${ex.handle}`}>
+    <a className="gd-w-tile" href={`/@${ex.handle}`} data-quick-item={ex.owner}>
       <span className="gd-w-strip" style={ground}>
         {cover.cid && src ? <img className="gd-w-cover" src={src} alt="" loading="lazy" /> : null}
         <span className="gd-w-title" dir="auto">
@@ -181,6 +182,7 @@ function Tile({
 export function GardenCard({ mark, name, choice, useGarden, useNow, useFile, t }: Props): ReactNode {
   const exhibits = useGarden((g) => g.exhibits);
   const read = useGarden((g) => g.read);
+  const syncing = useGarden((g) => g.syncing === true);
   const now = useNow((n) => n);
   const pages = useMemo(() => recentPages(shownPages(exhibits, choice)), [exhibits, choice]);
   const aside =
@@ -189,6 +191,7 @@ export function GardenCard({ mark, name, choice, useGarden, useNow, useFile, t }
       : choice === FEATURED
         ? t("Featured · Recently updated")
         : t("Whole city · Recently updated");
+  const ready = read && !syncing;
   return (
     <DeskCard>
       <DeskHead mark={mark} name={name} href="/garden" aside={aside} />
@@ -198,8 +201,12 @@ export function GardenCard({ mark, name, choice, useGarden, useNow, useFile, t }
             <Tile key={ex.owner} ex={ex} now={now} useFile={useFile} t={t} />
           ))}
         </div>
+      ) : !ready ? (
+        <SectionSkeleton variant="cards" rows={2} />
       ) : (
-        <p className="gd-w-none">{read ? t("No pages yet") : null}</p>
+        <div className="gd-w-resting">
+          <p className="gd-w-none">{t("No pages yet")}</p>
+        </div>
       )}
       {exhibits.length > 0 ? (
         <DeskMore href="/garden">{t("{n, plural, one {All # person} other {All # people}}", { n: exhibits.length })}</DeskMore>

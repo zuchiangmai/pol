@@ -1160,7 +1160,7 @@ test("clicking a card with desk.quick opens the Quick-Look FLIP sheet, scales #d
       eventsCard.querySelector(".card-link")?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })),
     );
     const openFull = document.querySelector<HTMLButtonElement>(".ql-open-app");
-    expect(openFull?.textContent).toBe("打开完整应用");
+    expect(openFull?.textContent).toBe("打开活动 ↗");
     await act(async () => openFull?.click());
     expect(opened).toEqual(["id-events"]);
     expect(document.querySelector(".ql-sheet")).toBeNull();

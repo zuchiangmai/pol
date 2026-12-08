@@ -175,6 +175,27 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.arc-w-resting,
+.arc-w-rec-rest {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 13px;
+  background: var(--desk-well, color-mix(in srgb, var(--ui-ink) 4%, var(--ui-bg)));
+}
+.arc-w-rest-wave {
+  width: min(192px, 82%);
+  height: 24px;
+}
+.arc-w-resting .arc-w-none,
+.arc-w-rec-rest .arc-w-none {
+  flex: none;
+}
 .arc-w-none {
   display: grid;
   flex: 1 1 0;

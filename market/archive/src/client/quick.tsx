@@ -22,11 +22,18 @@ type QuickProps = EntryProps<"desk.quick", ArchiveCardFace, never, "archive">;
 
 const SPEEDS = [1, 1.25, 1.5] as const;
 
-export function ArchiveRecordingsQuick({ go, useArchive, useNames, useFile, loadTapes, t }: QuickProps): ReactNode {
+export function ArchiveRecordingsQuick({ item, go, useArchive, useNames, useFile, loadTapes, t }: QuickProps): ReactNode {
   const w = useArchive((a) => a);
   const names = useNames((n) => n);
   const recordings = useMemo(() => recentRecordings(w, 6), [w]);
-  const [recIdx, setRecIdx] = useState(0);
+  const [recIdx, setRecIdx] = useState(() =>
+    item
+      ? Math.max(
+          0,
+          recordings.findIndex((r) => r.b.id === item),
+        )
+      : 0,
+  );
   const [langCode, setLangCode] = useState("");
   const [rate, setRate] = useState<(typeof SPEEDS)[number]>(1);
   const [playing, setPlaying] = useState(false);
@@ -84,11 +91,6 @@ export function ArchiveRecordingsQuick({ go, useArchive, useNames, useFile, load
     return (
       <div className="arc-quick">
         <p className="arc-q-empty">{t("No recordings yet.")}</p>
-        <div className="arc-q-actions">
-          <button type="button" className="arc-q-btn" data-variant="primary" onClick={() => go("/archive")}>
-            {t("Open Archive")}
-          </button>
-        </div>
       </div>
     );
   }
@@ -273,9 +275,6 @@ export function ArchiveRecordingsQuick({ go, useArchive, useNames, useFile, load
       )}
 
       <div className="arc-q-actions">
-        <button type="button" className="arc-q-btn" data-variant="soft" onClick={() => go("/archive")}>
-          {t("Open Archive")}
-        </button>
         <button type="button" className="arc-q-btn" data-variant="primary" onClick={() => go(itemHref)}>
           {t("Open Recording")}
         </button>
@@ -362,27 +361,28 @@ function SharedReaderBody({
   );
 }
 
-export function ArchiveLatestQuick({ choice, go, useArchive, useNames, useFile, t }: QuickProps): ReactNode {
+export function ArchiveLatestQuick({ choice, item, go, useArchive, useNames, useFile, t }: QuickProps): ReactNode {
   const w = useArchive((a) => a);
   const names = useNames((n) => n);
   const topic = useMemo(() => topicOf(w, choice), [w, choice]);
   const items = useMemo(() => latestShared(w, 6, topic), [w, topic]);
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
   const blockCodes = useMemo(() => blockCodesOf(w), [w]);
-  const [idx, setIdx] = useState(0);
+  const [idx, setIdx] = useState(() =>
+    item
+      ? Math.max(
+          0,
+          items.findIndex((entry) => entry.b.id === item),
+        )
+      : 0,
+  );
 
-  const to = topic ? chanHrefById(w, topic.id, chanCodes) : "/archive";
   const cur = items[Math.min(idx, Math.max(0, items.length - 1))];
 
   if (!cur) {
     return (
       <div className="arc-quick">
         <p className="arc-q-empty">{t("Nothing shared yet")}</p>
-        <div className="arc-q-actions">
-          <button type="button" className="arc-q-btn" data-variant="primary" onClick={() => go(to)}>
-            {t("Open Archive")}
-          </button>
-        </div>
       </div>
     );
   }
@@ -410,9 +410,6 @@ export function ArchiveLatestQuick({ choice, go, useArchive, useNames, useFile, 
       <SharedReaderBody item={cur} who={whoOf(cur.b, names)} useFile={useFile} t={t} />
 
       <div className="arc-q-actions">
-        <button type="button" className="arc-q-btn" data-variant="soft" onClick={() => go(to)}>
-          {t("Open Archive")}
-        </button>
         <button type="button" className="arc-q-btn" data-variant="primary" onClick={() => go(itemHref)}>
           {t("Open Item")}
         </button>
@@ -478,12 +475,6 @@ export function ArchiveRecapsQuick({ go, useArchive, useNow, t }: QuickProps): R
       ) : (
         <p className="arc-q-empty">{t("All past events archived.")}</p>
       )}
-
-      <div className="arc-q-actions">
-        <button type="button" className="arc-q-btn" data-variant="primary" onClick={() => go("/archive")}>
-          {t("Open Archive")}
-        </button>
-      </div>
     </div>
   );
 }

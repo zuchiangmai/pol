@@ -8,15 +8,22 @@
 
 #desk {
   --mark: 96px;
+  --desk-ground: color-mix(in srgb, var(--ui-clay) 6%, color-mix(in srgb, var(--ui-ink) 5%, var(--ui-bg)));
+  --desk-card: color-mix(in srgb, var(--ui-raised) 84%, var(--ui-bg));
+  --desk-well: color-mix(in srgb, var(--ui-ink) 4.5%, var(--ui-bg));
+  --desk-rim: color-mix(in srgb, var(--ui-ink) 10%, transparent);
+  --desk-shadow:
+    inset 0 1px 0 var(--ui-raised), 0 1px 2px color-mix(in srgb, var(--ui-ink) 6%, transparent),
+    0 12px 28px -12px color-mix(in srgb, var(--ui-ink) 14%, transparent);
   display: flex;
   flex-direction: column;
   min-height: 100vh;
   /* biome-ignore lint/suspicious/noDuplicateProperties: 100vh is the fallback where svh is not known */
   min-height: 100svh;
-  background-color: var(--bg);
+  background-color: var(--desk-ground);
   background-image:
-    radial-gradient(1100px 600px at 12% 4%, color-mix(in srgb, var(--ui-accent) 9%, transparent), transparent 68%),
-    radial-gradient(920px 560px at 88% 96%, color-mix(in srgb, var(--ui-clay) 8%, transparent), transparent 68%);
+    radial-gradient(1100px 620px at 10% 2%, color-mix(in srgb, var(--ui-raised) 56%, transparent), transparent 68%),
+    radial-gradient(960px 560px at 90% 96%, color-mix(in srgb, var(--ui-clay) 9%, transparent), transparent 68%);
   color: var(--ink);
   font:
     400 16px / 1.55 system-ui,
@@ -28,6 +35,30 @@
   -webkit-font-smoothing: antialiased;
   transform-origin: center 46%;
   transition: transform 320ms var(--ui-ease-out);
+}
+:root[data-theme="dark"] #desk {
+  --desk-ground: var(--ui-bg);
+  --desk-card: color-mix(in srgb, var(--ui-raised) 94%, var(--ui-ink));
+  --desk-well: color-mix(in srgb, var(--ui-bg) 56%, var(--ui-raised));
+  --desk-rim: color-mix(in srgb, var(--ui-ink) 12%, transparent);
+  --desk-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ui-ink) 13%, transparent), 0 14px 32px -12px color-mix(in srgb, var(--ui-bg) 82%, transparent);
+  background-image:
+    radial-gradient(1100px 600px at 12% 4%, color-mix(in srgb, var(--ui-accent) 11%, transparent), transparent 68%),
+    radial-gradient(920px 560px at 88% 96%, color-mix(in srgb, var(--ui-clay) 9%, transparent), transparent 68%);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) #desk {
+    --desk-ground: var(--ui-bg);
+    --desk-card: color-mix(in srgb, var(--ui-raised) 94%, var(--ui-ink));
+    --desk-well: color-mix(in srgb, var(--ui-bg) 56%, var(--ui-raised));
+    --desk-rim: color-mix(in srgb, var(--ui-ink) 12%, transparent);
+    --desk-shadow:
+      inset 0 1px 0 color-mix(in srgb, var(--ui-ink) 13%, transparent), 0 14px 32px -12px color-mix(in srgb, var(--ui-bg) 82%, transparent);
+    background-image:
+      radial-gradient(1100px 600px at 12% 4%, color-mix(in srgb, var(--ui-accent) 11%, transparent), transparent 68%),
+      radial-gradient(920px 560px at 88% 96%, color-mix(in srgb, var(--ui-clay) 9%, transparent), transparent 68%);
+  }
 }
 #desk[data-quick-open] {
   transform: scale(0.985);
@@ -49,19 +80,16 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 8px;
-  width: min(1160px, 100% - 32px);
+  justify-content: space-between;
+  gap: 12px;
+  width: min(1056px, 100% - 40px);
   margin: 0 auto;
-  padding-top: calc(28px + env(safe-area-inset-top, 0px));
+  padding-top: calc(20px + env(safe-area-inset-top, 0px));
 }
 
-#desk .top::before {
-  content: "";
-  flex: 0 1000 44px;
-}
 #desk .top .city-btn {
   flex: 0 1 auto;
-  margin-inline: auto;
+  margin-inline: 0;
 }
 #desk .top .me-slot {
   display: flex;
@@ -70,10 +98,84 @@
   gap: 8px;
   justify-content: flex-end;
   min-width: 44px;
+  margin-inline-start: auto;
 }
 
-#desk .top:not(:has(.city-btn)) .me-slot {
-  margin-inline-start: auto;
+#desk .page-tabs {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  width: min(1056px, 100% - 32px);
+  margin: 10px auto 0;
+}
+
+#desk .page-tabs-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border: 1px solid var(--desk-rim);
+  border-radius: var(--ui-radius-full);
+  background: color-mix(in srgb, var(--desk-well) 86%, var(--desk-card));
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--ui-ink) 6%, transparent);
+}
+
+#desk .page-tabs-track::-webkit-scrollbar {
+  display: none;
+}
+
+#desk .page-tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: var(--ui-radius-full);
+  color: var(--ui-muted);
+  font-size: 13px;
+  font-weight: 620;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background-color 160ms var(--ui-ease-out),
+    color 160ms var(--ui-ease-out),
+    box-shadow 160ms var(--ui-ease-out);
+}
+
+#desk .page-tab:hover {
+  color: var(--ui-ink);
+}
+
+#desk .page-tab[data-active] {
+  background: var(--desk-card);
+  color: var(--ui-ink);
+  font-weight: 700;
+  box-shadow:
+    0 1px 3px color-mix(in srgb, var(--ui-ink) 12%, transparent),
+    inset 0 1px 0 var(--ui-raised);
+}
+
+:root[data-theme="dark"] #desk .page-tab[data-active] {
+  box-shadow:
+    0 2px 6px color-mix(in srgb, var(--ui-bg) 70%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--ui-ink) 14%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) #desk .page-tab[data-active] {
+    box-shadow:
+      0 2px 6px color-mix(in srgb, var(--ui-bg) 70%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--ui-ink) 14%, transparent);
+  }
+}
+
+#desk .page-tab:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
 }
 
 #desk .login-btn,
@@ -274,12 +376,10 @@
   align-self: stretch;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--ui-ink) 8%, transparent);
+  border: 1px solid var(--desk-rim);
   border-radius: 22px;
-  background: var(--ui-raised);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--ui-raised) 88%, var(--ui-on-accent)),
-    var(--ui-shadow-1);
+  background: var(--desk-card);
+  box-shadow: var(--desk-shadow);
   container-type: size;
   transition:
     transform 180ms var(--ui-ease-out),
@@ -302,9 +402,7 @@
   transition: opacity 200ms var(--ui-ease-out);
 }
 :root[data-theme="dark"] #desk .card-face {
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--ui-ink) 10%, transparent),
-    var(--ui-shadow-1);
+  box-shadow: var(--desk-shadow);
 }
 :root[data-theme="dark"] #desk .card-face::after {
   background: radial-gradient(
@@ -315,9 +413,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) #desk .card-face {
-    box-shadow:
-      inset 0 1px 0 color-mix(in srgb, var(--ui-ink) 10%, transparent),
-      var(--ui-shadow-1);
+    box-shadow: var(--desk-shadow);
   }
   :root:not([data-theme="light"]) #desk .card-face::after {
     background: radial-gradient(
@@ -516,7 +612,7 @@ body:has(.save-remind) #desk .pages {
     justify-content: center;
     column-gap: var(--gap);
     row-gap: clamp(8px, calc((100cqb - 28px - var(--rows) * var(--cell)) / (var(--rows) - 1)), 26px);
-    padding: 20px var(--pad) 8px;
+    padding: 12px var(--pad) 8px;
     overflow-y: auto;
     scroll-snap-align: start;
     scroll-snap-stop: always;
