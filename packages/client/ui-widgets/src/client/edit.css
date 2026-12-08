@@ -113,23 +113,55 @@
 #desk .page > :is(.add-page, .remove-page) {
   grid-column: 1 / -1;
   justify-self: center;
-  align-self: end;
+  align-self: center;
+  min-height: 34px;
+  height: 34px;
+  padding-inline: 14px;
+  font-size: 13px;
 }
 #desk .edit-bar {
+  box-sizing: border-box;
   display: flex;
+  flex: none;
   align-items: center;
   align-self: center;
-  gap: 10px;
-  margin: 8px auto 0;
-  padding: 6px 6px 6px 16px;
-  border: 1px solid var(--ui-line);
+  gap: 6px;
+  max-width: min(1056px, calc(100% - 32px));
+  margin: 6px auto 0;
+  padding: 5px 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border: 1px solid var(--desk-rim, var(--ui-line));
   border-radius: var(--ui-radius-full);
-  background: color-mix(in srgb, var(--ui-raised) 88%, transparent);
+  background: color-mix(in srgb, var(--desk-card, var(--ui-raised)) 90%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   box-shadow: var(--ui-shadow-1);
 }
+#desk .edit-bar::-webkit-scrollbar {
+  display: none;
+}
+#desk .edit-bar button {
+  flex: none;
+  min-height: 34px;
+  height: 34px;
+  padding-inline: 13px;
+  font-size: 13px;
+  white-space: nowrap;
+}
 #desk .edit-hint {
+  min-width: 0;
+  padding-inline: 10px 4px;
+  overflow: hidden;
   color: var(--ui-muted);
-  font-size: var(--ui-text-sm);
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (max-width: 1120px) {
+  #desk .edit-hint {
+    display: none;
+  }
 }
 #desk[data-editing] .card-face {
   outline: 2px dashed color-mix(in srgb, var(--ui-ink) 16%, transparent);
@@ -354,9 +386,11 @@
 }
 .widget-sheet-wide .widget-preview[data-shape="wide"] {
   width: calc(var(--cw) * 3 + var(--gap) * 2);
+  zoom: 0.58;
 }
 .widget-sheet-wide .widget-preview[data-shape="row"] {
   width: calc(var(--cw) * 4 + var(--gap) * 3);
+  zoom: 0.44;
 }
 .widget-sheet .card-place {
   display: flex;
