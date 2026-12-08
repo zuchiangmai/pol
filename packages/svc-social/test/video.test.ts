@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { memoryQuota, Running, type Who } from "@pol/svc-kit";
+import { Cid, RAW, toHex } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
 import {
   type AdapterEnv,
@@ -397,4 +398,74 @@ test("X chunked video upload, Instagram Reels container publish, Facebook Page v
   await expect(
     fcProv.call("publish", { posts: [{ text: "No video", media: [{ cid: vidCid, mime: "video/mp4" }] }] }, { asker: ADA, to: CITY }),
   ).rejects.toMatchObject({ word: "refused" });
+});
+
+test("upload stages an existing host raw blob by CID with zero byte payload, enforces magic header and size limits, and answers not-found when absent", async () => {
+  const root = makeRoot();
+  const clock = Date.UTC(2026, 10, 26, 12, 0, 0);
+  const media = fileSocialMedia(root, CITY, () => clock);
+  const creds = fileAccountCreds(root, CITY);
+  const queue = fileQueueStore(root, CITY);
+  const env: AdapterEnv = {
+    fetcher: async () => jsonResponse({}, 404),
+    timeoutMs: 5_000,
+    publicOrigin: "https://polis.exe.xyz",
+    readBlob: (cid) => media.read(cid),
+    pending: new PendingAuthTable(() => clock),
+    now: () => clock,
+    bskyDefaultPds: "https://bsky.social",
+    farcasterHub: "https://api.neynar.com",
+  };
+  const xProv = socialPlatformProvider({
+    city: CITY,
+    description: descriptions.x,
+    adapter: xAdapter(env),
+    creds,
+    queue,
+    media,
+    meter: dayMeter(
+      memoryQuota(() => clock),
+      20,
+      200,
+    ),
+    running: new Running(4),
+    now: () => clock,
+    is: (asker, who: Who) => asker === ADA && who === "resident",
+    who: "resident",
+  });
+
+  const clip = mp4Sample(4_096);
+  const clipCid = Cid.of(RAW, clip);
+  await expect(xProv.call("upload", { cid: clipCid.toString(), mime: "video/mp4" }, { asker: ADA, to: CITY })).rejects.toMatchObject({
+    word: "not-found",
+  });
+
+  const writeHostBlob = (payload: Uint8Array): { cid: Cid; path: string } => {
+    const cid = Cid.of(RAW, payload);
+    const bucket = join(root, "blobs", toHex(cid.digest.subarray(0, 1)));
+    mkdirSync(bucket, { recursive: true });
+    const path = join(bucket, cid.toString());
+    writeFileSync(path, payload);
+    chmodSync(path, 0o444);
+    return { cid, path };
+  };
+
+  const storedClip = writeHostBlob(clip);
+  const stagedRes = await xProv.call("upload", { cid: storedClip.cid.toString(), mime: "video/mp4" }, { asker: ADA, to: CITY });
+  expect(stagedRes).toEqual({ cid: storedClip.cid.toString() });
+
+  rmSync(storedClip.path, { force: true });
+  expect(media.read(storedClip.cid.toString())).toEqual(clip);
+
+  const notAnImage = writeHostBlob(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]));
+  await expect(xProv.call("upload", { cid: notAnImage.cid.toString(), mime: "image/png" }, { asker: ADA, to: CITY })).rejects.toMatchObject(
+    { word: "bad" },
+  );
+
+  const overImage = new Uint8Array(5 * 1024 * 1024 + 32);
+  overImage.set([0xff, 0xd8, 0xff, 0xe0], 0);
+  const storedOverImage = writeHostBlob(overImage);
+  await expect(
+    xProv.call("upload", { cid: storedOverImage.cid.toString(), mime: "image/jpeg" }, { asker: ADA, to: CITY }),
+  ).rejects.toMatchObject({ word: "big" });
 });

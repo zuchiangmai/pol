@@ -372,3 +372,73 @@ test("an unreferred 403 blob backs off exponentially, ignores unrelated record s
   await vi.waitFor(async () => expect(await r.device.files.state(orphan.cid)).toBe("sent"), { timeout: 3_000 });
   expect(await onHost(orphan.cid)).toEqual(bytes);
 });
+
+test("FileService runs without a background setInterval, probes HEAD rasl before > 64 KiB uploads, and uses uploadMs deadline for remote rasl fetches", async () => {
+  const { Context } = await import("cordis");
+  const { createHandler } = await import("@pol/host");
+  const { LinkService } = await import("../src/index.ts");
+  const { LINK } = await import("./rig.ts");
+
+  r = await rig({ offline: true });
+  const handler = createHandler(r.opts);
+  fetchHost = (path, init) => handler(new Request(`http://host.test${path}`, init));
+
+  const intervalSpy = vi.spyOn(globalThis, "setInterval");
+  let filesIntervals = 0;
+  try {
+    const beforeCount = intervalSpy.mock.calls.length;
+    const db = new MemoryFileDb();
+    await withFiles(r.device, db, { maxBytes: 512 * 1024, maxReadBytes: 512 * 1024, uploadMs: 1_500 });
+    filesIntervals = intervalSpy.mock.calls.length - beforeCount;
+  } finally {
+    intervalSpy.mockRestore();
+  }
+  expect(filesIntervals).toBe(0);
+
+  const alreadyHeld = new Uint8Array(80 * 1024).fill(0x61);
+  const alreadyRef = blobRef(alreadyHeld, "image/jpeg");
+  const bobRec = await make(bob, { by: BOB, type: PIC, key: "held-big", at: T, to: CITY }, { picture: alreadyRef });
+  await r.hostGets(bobRec);
+  expect((await fetchHost(`/.well-known/zu-blob/${alreadyRef.ref}`, { method: "PUT", body: alreadyHeld.slice() })).status).toBe(201);
+
+  r.online(true);
+  r.calls.length = 0;
+  const keptExisting = await asApp(r.device, ["image/*"], (ctx) => ctx.files.put(alreadyHeld, "image/jpeg"));
+  await vi.waitFor(async () => expect(await r.device.files.state(keptExisting.cid)).toBe("sent"), { timeout: 3_000 });
+  expect(r.calls).toContain("HEAD rasl");
+  expect(r.calls.filter((c) => c === "PUT zu-blob")).toEqual([]);
+
+  const freshBig = new Uint8Array(72 * 1024).fill(0x62);
+  r.calls.length = 0;
+  const keptFresh = await asApp(r.device, ["image/*"], async (ctx) => {
+    const file = await ctx.files.put(freshBig, "image/jpeg");
+    await ctx.store.write({ type: PIC, key: "fresh-big", body: { picture: file.ref }, to: CITY });
+    return file;
+  });
+  await vi.waitFor(async () => expect(await r.device.files.state(keptFresh.cid)).toBe("sent"), { timeout: 3_000 });
+  expect(r.calls).toContain("HEAD rasl");
+  expect(r.calls).toContain("PUT zu-blob");
+  expect(await onHost(keptFresh.cid)).toEqual(freshBig);
+
+  const slowDownload = new Uint8Array(96 * 1024).fill(0x63);
+  const slowRef = blobRef(slowDownload, "video/mp4");
+  const slowCtx = new Context();
+  try {
+    slowCtx.on("link/fetch", async (req) => {
+      const u = new URL(req.url);
+      if (u.pathname.startsWith("/.well-known/rasl/")) {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        return new Response(slowDownload.slice(), {
+          status: 200,
+          headers: { "content-length": String(slowDownload.byteLength) },
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+    await slowCtx.use(LinkService, { ...LINK, deadlineMs: 20 });
+    await withFiles(slowCtx, new MemoryFileDb(), { maxBytes: 512 * 1024, maxReadBytes: 512 * 1024, uploadMs: 1_000 });
+    expect(await slowCtx.files.read(slowRef.ref.toString())).toEqual(slowDownload);
+  } finally {
+    await slowCtx.fiber.dispose().catch(() => undefined);
+  }
+});

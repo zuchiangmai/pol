@@ -42,6 +42,7 @@ const CACHE_BYTES = 256 * 1024 * 1024;
 const PUBLIC_CACHE_DAYS = 30;
 const TOUCH_MS = 3_600_000;
 const MAX_RECHECK_MS = 6 * 3_600_000;
+const LARGE_BLOB_PROBE_BYTES = 64 * 1024;
 
 export interface FileSource {
   readonly url: string;
@@ -150,6 +151,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     files: new Map<string, StoredFile>(),
     later: new Map<string, number>(),
     laterTries: new Map<string, number>(),
+    laterTimer: undefined as ReturnType<typeof setTimeout> | undefined,
     fetching: new Map<string, Promise<Uint8Array | undefined>>(),
     shown: new Map<string, Shown>(),
     watchers: new Set<(cid: string) => void>(),
@@ -174,23 +176,17 @@ export class FileService extends Service implements AppFacing, AppFiles {
     });
     ctx.on("store/changed", (header) => void this.recordMoved(header));
     ctx.on("store/written", (header) => void this.recordWritten(header));
-    let timer: ReturnType<typeof setInterval> | undefined;
-    const arm = (): void => {
-      clearInterval(timer);
-      if (this.m.stopped) return;
-      timer = setInterval(() => this.drain(), config.tickMs);
-    };
     ctx.on("loader/volatile-update", () => {
-      arm();
+      this.armLater();
       if (this.opened !== undefined) void this.trim();
     });
     ctx.effect(() => {
-      arm();
       const unwatch = this.db.watch((cid) => void this.reread(cid));
       if (this.hasPendingHint()) this.drain();
       return () => {
         this.m.stopped = true;
-        clearInterval(timer);
+        clearTimeout(this.m.laterTimer);
+        this.m.laterTimer = undefined;
         unwatch();
         for (const shown of this.m.shown.values()) URL.revokeObjectURL(shown.url);
         this.m.shown.clear();
@@ -495,7 +491,9 @@ export class FileService extends Service implements AppFacing, AppFiles {
       return;
     }
     this.m.files.set(cid, file);
+    this.syncPendingHint();
     this.changed(cid);
+    if (file.delivery === "pending") this.drain();
   }
 
   private rememberLink(link: Context["link"] | undefined): Context["link"] | undefined {
@@ -554,7 +552,8 @@ export class FileService extends Service implements AppFacing, AppFiles {
   }
 
   private async recordMoved(header: Header): Promise<void> {
-    if ((this.m.later.size === 0 && !this.m.draining) || header.body === null) return;
+    if ((this.m.later.size === 0 && !this.m.draining && (this.opened === undefined || this.pending().length === 0)) || header.body === null)
+      return;
     const me = this.home.get("keys")?.did();
     if (me === undefined || header.by !== me) return;
     const store = this.home.get("store");
@@ -618,6 +617,22 @@ export class FileService extends Service implements AppFacing, AppFiles {
     if (queuedAny) this.drain();
   }
 
+  private armLater(): void {
+    clearTimeout(this.m.laterTimer);
+    this.m.laterTimer = undefined;
+    if (this.m.stopped || this.m.later.size === 0) return;
+    let earliest = Number.POSITIVE_INFINITY;
+    for (const due of this.m.later.values()) {
+      if (due < earliest) earliest = due;
+    }
+    if (!Number.isFinite(earliest)) return;
+    const delay = Math.max(0, earliest - deviceClockNow(this.home));
+    this.m.laterTimer = setTimeout(() => {
+      this.m.laterTimer = undefined;
+      this.drain();
+    }, delay);
+  }
+
   private drain(): void {
     if (this.m.stopped) return;
     if (this.opened === undefined && !this.hasPendingHint()) return;
@@ -626,6 +641,8 @@ export class FileService extends Service implements AppFacing, AppFiles {
       return;
     }
     if (this.candidateReadLinks().every((link) => link.state === "down")) return;
+    clearTimeout(this.m.laterTimer);
+    this.m.laterTimer = undefined;
     this.m.draining = true;
     void this.uploadAll()
       .catch((err: unknown) => this.home.logger("files").warn(err))
@@ -634,7 +651,9 @@ export class FileService extends Service implements AppFacing, AppFiles {
         if (this.m.again) {
           this.m.again = false;
           this.drain();
+          return;
         }
+        this.armLater();
       });
   }
 
@@ -694,14 +713,28 @@ export class FileService extends Service implements AppFacing, AppFiles {
         this.m.later.set(file.cid, deviceClockNow(this.home) + delay);
         continue;
       }
-      if (!sawWait) {
-        this.m.later.delete(file.cid);
-        this.m.laterTries.delete(file.cid);
+      if (sawWait) {
+        const anyUp = unsent.some((origin) => this.resolveOriginLink(origin)?.state === "up");
+        if (anyUp) {
+          this.m.later.set(file.cid, deviceClockNow(this.home) + this.config.recheckMs);
+        }
+        continue;
       }
+      this.m.later.delete(file.cid);
+      this.m.laterTries.delete(file.cid);
     }
   }
 
   private async upload(file: StoredFile, link: Context["link"]): Promise<string> {
+    if (file.size > LARGE_BLOB_PROBE_BYTES) {
+      try {
+        await link.request(`/.well-known/rasl/${file.cid}`, { method: "HEAD", credentials: "omit" }, { retry: false });
+        return "ok";
+      } catch (err) {
+        if (!(err instanceof LinkError)) throw err;
+        if (err.step === "wait") return "wait";
+      }
+    }
     const bytes = await this.db.bytes(file.cid);
     if (!bytes) return "none";
     try {
@@ -725,7 +758,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     for (const link of links) {
       let res: Response;
       try {
-        res = await link.request(`/.well-known/rasl/${cid}`, { credentials: "omit" }, { retry: false });
+        res = await link.request(`/.well-known/rasl/${cid}`, { credentials: "omit" }, { retry: false, deadlineMs: this.config.uploadMs });
       } catch (err) {
         if (err instanceof LinkError) continue;
         throw err;

@@ -584,6 +584,19 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
       async upload(input, ctx) {
         requireAsker(ctx.asker);
         if (!opts.media) throw new SvcFailure("busy", "media staging is not enabled on this host");
+        if (input.bytes === undefined) {
+          if (input.uploadId !== undefined) throw new SvcFailure("bad", "bytes required for chunked media upload");
+          if (input.cid === undefined) throw new SvcFailure("bad", "upload requires bytes or cid");
+          const stamp = now();
+          const staged = opts.media.stageExisting
+            ? opts.media.stageExisting(input.cid, input.mime, stamp)
+            : (() => {
+                const existing = opts.media.read(input.cid);
+                return existing ? opts.media.put(existing, input.mime, stamp) : undefined;
+              })();
+          if (!staged) throw new SvcFailure("not-found", "blob is not on host yet");
+          return { cid: staged };
+        }
         if (input.uploadId !== undefined) {
           const cid = opts.media.putChunk({
             uploadId: input.uploadId,
@@ -594,9 +607,16 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
             done: input.done === true,
             now: now(),
           });
+          if (input.cid !== undefined && input.done === true && cid !== input.cid.trim()) {
+            throw new SvcFailure("bad", "uploaded bytes do not match cid");
+          }
           return { cid };
         }
-        return { cid: opts.media.put(input.bytes, input.mime, now()) };
+        const cid = opts.media.put(input.bytes, input.mime, now());
+        if (input.cid !== undefined && cid !== input.cid.trim()) {
+          throw new SvcFailure("bad", "uploaded bytes do not match cid");
+        }
+        return { cid };
       },
       async publish(input, ctx) {
         const by = requireAsker(ctx.asker);

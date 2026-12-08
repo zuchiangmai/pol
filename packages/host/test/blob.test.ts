@@ -289,14 +289,107 @@ describe("over HTTP", () => {
     expect(got.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
     expect(got.headers.get("x-content-type-options")).toBe("nosniff");
     expect(got.headers.get("access-control-allow-origin")).toBe("*");
+    expect(got.headers.get("accept-ranges")).toBe("bytes");
     expect(got.headers.get("content-length")).toBe(String(photo.length));
     const bytes = new Uint8Array(await got.arrayBuffer());
     expect(photoRef.ref.matches(bytes)).toBe(true);
 
     const head = await fetch(`${base}/.well-known/rasl/${photoRef.ref}`, { method: "HEAD" });
     expect(head.status).toBe(200);
+    expect(head.headers.get("accept-ranges")).toBe("bytes");
     expect(head.headers.get("content-length")).toBe(String(photo.length));
     expect((await head.arrayBuffer()).byteLength).toBe(0);
+  });
+
+  test("RASL serves HTTP Range 206 Partial Content and 416 Range Not Satisfiable for raw blobs and DRISL blocks", async () => {
+    const empty = new Uint8Array(0);
+    const emptyRef = blobRef(empty, "application/octet-stream");
+    const p = await post("p-range", { text: "range-test", image: photoRef, empty: emptyRef });
+    await send([p]);
+    await uploadBlob(base, photo);
+    await uploadBlob(base, empty);
+
+    const url = `${base}/.well-known/rasl/${photoRef.ref}`;
+    const total = photo.length;
+
+    const mid = await fetch(url, { headers: { range: "bytes=4-8" } });
+    expect(mid.status).toBe(206);
+    expect(mid.headers.get("accept-ranges")).toBe("bytes");
+    expect(mid.headers.get("content-range")).toBe(`bytes 4-8/${total}`);
+    expect(mid.headers.get("content-length")).toBe("5");
+    expect(mid.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
+    expect(mid.headers.get("access-control-allow-origin")).toBe("*");
+    expect(new Uint8Array(await mid.arrayBuffer())).toEqual(photo.slice(4, 9));
+
+    const openEnd = await fetch(url, { headers: { range: "bytes=15-" } });
+    expect(openEnd.status).toBe(206);
+    expect(openEnd.headers.get("content-range")).toBe(`bytes 15-${total - 1}/${total}`);
+    expect(openEnd.headers.get("content-length")).toBe(String(total - 15));
+    expect(new Uint8Array(await openEnd.arrayBuffer())).toEqual(photo.slice(15));
+
+    const clamped = await fetch(url, { headers: { range: "bytes=20-9999" } });
+    expect(clamped.status).toBe(206);
+    expect(clamped.headers.get("content-range")).toBe(`bytes 20-${total - 1}/${total}`);
+    expect(new Uint8Array(await clamped.arrayBuffer())).toEqual(photo.slice(20));
+
+    const suffix = await fetch(url, { headers: { range: "bytes=-10" } });
+    expect(suffix.status).toBe(206);
+    expect(suffix.headers.get("content-range")).toBe(`bytes ${total - 10}-${total - 1}/${total}`);
+    expect(suffix.headers.get("content-length")).toBe("10");
+    expect(new Uint8Array(await suffix.arrayBuffer())).toEqual(photo.slice(total - 10));
+
+    const fullSuffix = await fetch(url, { headers: { range: "bytes=-999" } });
+    expect(fullSuffix.status).toBe(206);
+    expect(fullSuffix.headers.get("content-range")).toBe(`bytes 0-${total - 1}/${total}`);
+    expect(new Uint8Array(await fullSuffix.arrayBuffer())).toEqual(photo);
+
+    const unknownUnit = await fetch(url, { headers: { range: "items=0-3" } });
+    expect(unknownUnit.status).toBe(200);
+    expect(new Uint8Array(await unknownUnit.arrayBuffer())).toEqual(photo);
+
+    const multi = await fetch(url, { headers: { range: "bytes=0-1, 4-5" } });
+    expect(multi.status).toBe(200);
+    expect(new Uint8Array(await multi.arrayBuffer())).toEqual(photo);
+
+    for (const badRange of [`bytes=${total}-${total + 5}`, "bytes=10-4", "bytes=-0", "bytes=-", "bytes=0-1, nope"]) {
+      const bad = await fetch(url, { headers: { range: badRange } });
+      expect(bad.status).toBe(416);
+      expect(bad.headers.get("content-range")).toBe(`bytes */${total}`);
+      expect(bad.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
+      expect(bad.headers.get("access-control-allow-origin")).toBe("*");
+      expect((await bad.arrayBuffer()).byteLength).toBe(0);
+    }
+
+    const emptyRes = await fetch(`${base}/.well-known/rasl/${emptyRef.ref}`, { headers: { range: "bytes=0-0" } });
+    expect(emptyRes.status).toBe(416);
+    expect(emptyRes.headers.get("content-range")).toBe("bytes */0");
+    const emptySuffix = await fetch(`${base}/.well-known/rasl/${emptyRef.ref}`, { headers: { range: "bytes=-1" } });
+    expect(emptySuffix.status).toBe(416);
+    expect(emptySuffix.headers.get("content-range")).toBe("bytes */0");
+
+    const canceled = await fetch(url, { headers: { range: "bytes=0-12" } });
+    expect(canceled.status).toBe(206);
+    await canceled.body?.cancel();
+
+    const drislCid = bodyCid(p.body as ValueMap);
+    const drislBytes = encode(p.body as ValueMap);
+    const drislUrl = `${base}/.well-known/rasl/${drislCid}`;
+    const drislHead = await fetch(drislUrl, { method: "HEAD" });
+    expect(drislHead.status).toBe(200);
+    expect(drislHead.headers.get("accept-ranges")).toBe("bytes");
+
+    const drislMid = await fetch(drislUrl, { headers: { range: "bytes=2-7" } });
+    expect(drislMid.status).toBe(206);
+    expect(drislMid.headers.get("content-range")).toBe(`bytes 2-7/${drislBytes.length}`);
+    expect(new Uint8Array(await drislMid.arrayBuffer())).toEqual(drislBytes.slice(2, 8));
+
+    const drislSuffix = await fetch(drislUrl, { headers: { range: "bytes=-5" } });
+    expect(drislSuffix.status).toBe(206);
+    expect(new Uint8Array(await drislSuffix.arrayBuffer())).toEqual(drislBytes.slice(drislBytes.length - 5));
+
+    const drisl416 = await fetch(drislUrl, { headers: { range: `bytes=${drislBytes.length}-` } });
+    expect(drisl416.status).toBe(416);
+    expect(drisl416.headers.get("content-range")).toBe(`bytes */${drislBytes.length}`);
   });
 
   test("RASL: 404 for what the host does not hold, 400 for what is not a CID, 405 for PUT", async () => {

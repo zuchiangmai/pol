@@ -17,6 +17,8 @@ import {
   KEYRING_DB,
   KeyService,
   OPFS_AUX_ROOT,
+  OPFS_FILE_BLOBS_ROOT,
+  OPFS_INLINE_BLOB_MAX_BYTES,
   OPFS_RECORDS_ROOT,
   OpfsDataDb,
   OpfsDidStore,
@@ -649,6 +651,113 @@ test("FileService defers opening its OPFS worker on visitor boot and opens on de
     expect(await ctx.files.state(ref.ref.toString())).toBe("absent");
     expect(spawns).toBe(1);
     await ctx.fiber.dispose();
+  } finally {
+    world.dispose();
+  }
+});
+
+test("OpfsFileDb stores > 16 KiB blobs as standalone OPFS files, reads legacy inline SQLite rows, and cleans up standalone blobs on remove, eviction, clear, and purge", async () => {
+  const world = await opfsWorld();
+  const dbName = `pol-files:${ALICE}`;
+  try {
+    vi.stubGlobal("indexedDB", world.idb);
+    vi.stubGlobal("IDBKeyRange", FakeKeyRange);
+
+    const idbLargeBytes = new Uint8Array(OPFS_INLINE_BLOB_MAX_BYTES + 2_048);
+    for (let i = 0; i < idbLargeBytes.length; i++) idbLargeBytes[i] = (i * 17) & 0xff;
+    const idbLargeFile = makeStoredFile(idbLargeBytes, "video/mp4", { kept: "copy", usedAt: 500 });
+    const legacyIdb = new IndexedFileDb(dbName);
+    await legacyIdb.put(idbLargeFile, idbLargeBytes);
+    legacyIdb.close();
+
+    const db = new OpfsFileDb(dbName, world.auxEnv(new Page()));
+    await db.ready();
+
+    const store = world.auxStore(dbName);
+    expect(store?.kind).toBe("files");
+    if (store?.kind !== "files") throw new Error("expected files aux store");
+
+    expect(store.core.bytes(idbLargeFile.cid)?.byteLength).toBe(0);
+    expect(world.auxBlobFiles(dbName).get(opfsRecordSubdir(idbLargeFile.cid))).toEqual(idbLargeBytes);
+    expect(await db.bytes(idbLargeFile.cid)).toEqual(idbLargeBytes);
+
+    const inlineLimitBytes = new Uint8Array(OPFS_INLINE_BLOB_MAX_BYTES).fill(0x42);
+    const inlineLimitFile = makeStoredFile(inlineLimitBytes, "image/png", { kept: "copy", usedAt: 1_000 });
+    await db.put(inlineLimitFile, inlineLimitBytes);
+    expect(store.core.bytes(inlineLimitFile.cid)?.byteLength).toBe(OPFS_INLINE_BLOB_MAX_BYTES);
+    expect(world.auxBlobFiles(dbName).has(opfsRecordSubdir(inlineLimitFile.cid))).toBe(false);
+    expect(await db.bytes(inlineLimitFile.cid)).toEqual(inlineLimitBytes);
+
+    const emptyBytes = new Uint8Array(0);
+    const emptyFile = makeStoredFile(emptyBytes, "text/plain");
+    await db.put(emptyFile, emptyBytes);
+    expect(await db.bytes(emptyFile.cid)).toEqual(emptyBytes);
+
+    const largeBytes = new Uint8Array(OPFS_INLINE_BLOB_MAX_BYTES + 8_192);
+    for (let i = 0; i < largeBytes.length; i++) largeBytes[i] = (i * 31 + 7) & 0xff;
+    const largeFile = makeStoredFile(largeBytes, "video/mp4", { kept: "copy", usedAt: 2_000 });
+    await db.put(largeFile, largeBytes);
+    expect(store.core.bytes(largeFile.cid)?.byteLength).toBe(0);
+    expect(world.auxBlobFiles(dbName).get(opfsRecordSubdir(largeFile.cid))).toEqual(largeBytes);
+    expect(await db.bytes(largeFile.cid)).toEqual(largeBytes);
+
+    const legacyInlineLargeBytes = new Uint8Array(OPFS_INLINE_BLOB_MAX_BYTES + 4_096).fill(0x9a);
+    const legacyInlineLargeFile = makeStoredFile(legacyInlineLargeBytes, "image/jpeg");
+    store.core.put(legacyInlineLargeFile, legacyInlineLargeBytes);
+    expect(world.auxBlobFiles(dbName).has(opfsRecordSubdir(legacyInlineLargeFile.cid))).toBe(false);
+    expect(await db.bytes(legacyInlineLargeFile.cid)).toEqual(legacyInlineLargeBytes);
+
+    await db.remove(largeFile.cid);
+    expect(await db.file(largeFile.cid)).toBeUndefined();
+    expect(await db.bytes(largeFile.cid)).toBeUndefined();
+    expect(world.auxBlobFiles(dbName).has(opfsRecordSubdir(largeFile.cid))).toBe(false);
+
+    const fetchedLarge = new Uint8Array(OPFS_INLINE_BLOB_MAX_BYTES + 6_000).fill(0x55);
+    const fetchedRef = blobRef(fetchedLarge, "application/octet-stream");
+    const ctx = new Context();
+    ctx.provide("link", {
+      origin: "https://city.test",
+      state: "up",
+      request: async () =>
+        new Response(fetchedLarge.slice(), {
+          status: 200,
+          headers: { "content-length": String(fetchedLarge.byteLength) },
+        }),
+    });
+    ctx.on("files/db", () => db);
+    await ctx.use(FileService, {
+      maxBytes: 1_000_000,
+      maxReadBytes: 1_000_000,
+      keep: "opfs",
+      name: dbName,
+      tickMs: 60_000,
+      recheckMs: 60_000,
+      uploadMs: 60_000,
+      cacheBytes: fetchedLarge.byteLength + 100,
+    });
+    expect(await ctx.files.read(fetchedRef.ref.toString())).toEqual(fetchedLarge);
+    expect(world.auxBlobFiles(dbName).has(opfsRecordSubdir(idbLargeFile.cid))).toBe(false);
+    expect(world.auxBlobFiles(dbName).has(opfsRecordSubdir(fetchedRef.ref.toString()))).toBe(true);
+
+    await db.clear();
+    expect(await db.load()).toEqual([]);
+    expect(world.auxBlobFiles(dbName).size).toBe(0);
+
+    const purgeBytes = new Uint8Array(OPFS_INLINE_BLOB_MAX_BYTES + 1_024).fill(0x33);
+    const purgeFile = makeStoredFile(purgeBytes, "video/mp4");
+    await db.put(purgeFile, purgeBytes);
+    expect(world.auxBlobFiles(dbName).has(opfsRecordSubdir(purgeFile.cid))).toBe(true);
+    await ctx.fiber.dispose();
+    await db.closeAsync();
+
+    vi.stubGlobal("navigator", {
+      locks: world.locks,
+      storage: {
+        getDirectory: async () => world.opfsRoot,
+      },
+    });
+    await purgeOpfsAccountStores(ALICE, 1_000);
+    expect(world.opfsRoot.dirs.get(OPFS_FILE_BLOBS_ROOT)?.dirs.has(opfsRecordSubdir(dbName))).toBe(false);
   } finally {
     world.dispose();
   }
