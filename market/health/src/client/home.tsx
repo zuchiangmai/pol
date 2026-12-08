@@ -441,7 +441,6 @@ function useMasonry() {
     const sizes = new ResizeObserver(lay);
     const watch = () => {
       sizes.disconnect();
-      sizes.observe(box);
       for (const el of box.children) sizes.observe(el);
       lay();
     };
