@@ -501,17 +501,21 @@ export class IdentityService extends Service implements IdentityModel {
   }
 
   private resolverFor(directory: string, dev: boolean, customFetch?: typeof fetch): DidResolver {
+    const cleanDirectory = directory.replace(/\/$/, "");
+    if (customFetch) {
+      return new DidResolver({ directory: cleanDirectory, dev, refreshMs: 0, fetch: customFetch });
+    }
     const store = this.home.get("store") as RecordClient | undefined;
-    if (!customFetch && store?.resolver && store.directory.replace(/\/$/, "") === directory) {
+    if (store && typeof store.resolverFor === "function") {
+      return store.resolverFor(cleanDirectory, dev);
+    }
+    if (store?.resolver && store.directory.replace(/\/$/, "") === cleanDirectory) {
       return store.resolver;
     }
-    if (customFetch) {
-      return new DidResolver({ directory, dev, refreshMs: 0, fetch: customFetch });
-    }
-    const cacheKey = `${directory}|${dev ? "1" : "0"}`;
+    const cacheKey = `${cleanDirectory}|${dev ? "1" : "0"}`;
     let cached = this.m.resolvers.get(cacheKey);
     if (!cached) {
-      cached = new DidResolver({ directory, dev, refreshMs: 0 });
+      cached = new DidResolver({ directory: cleanDirectory, dev, refreshMs: 0 });
       this.m.resolvers.set(cacheKey, cached);
     }
     return cached;

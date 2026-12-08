@@ -158,3 +158,43 @@ test("nickname and avatar distinguish card profile from garden handle and update
   await vi.waitFor(() => expect(names.nickname(X)).toBe("新贝"));
   await vi.waitFor(() => expect(names.avatar(X)).toBeUndefined());
 });
+
+test("triggers background store.want once per city for all NAMED_BY types while keeping 0ms localOnly projection reads", async () => {
+  root = new Context();
+  const wanted: { to?: string; type?: string }[] = [];
+  let activeCity = CITY;
+  const baseStore = storeOf(root, [{ type: "site/card", by: C, key: "card", at: 30, body: card("Cara") }]);
+  const storeWithWant = {
+    ...baseStore,
+    async localQuery(q: { type?: string; by?: string; to?: string; key?: string }) {
+      return baseStore.query(q);
+    },
+    async want(q: { to?: string; type?: string }) {
+      wanted.push(q);
+    },
+  };
+  for (const name of ["store", "city", "garden"]) root.provide(name);
+  root.set("store", storeWithWant);
+  root.set("city", { now: () => ({ did: activeCity, label: "City One" }) });
+  root.set("garden", { of: async () => ({ name: null }) });
+  await root.use(ProjectionService);
+  await root.use(NameService);
+
+  expect(root.names.of(C)).toBeUndefined();
+  await vi.waitFor(() => expect(root.names.of(C)).toBe("Cara"));
+  expect(wanted.map((q) => `${q.to}:${q.type}`).sort()).toEqual([
+    `${CITY}:city/invite`,
+    `${CITY}:city/role`,
+    `${CITY}:garden/name`,
+    `${CITY}:site/card`,
+    `${CITY}:v02/link`,
+  ]);
+
+  root.names.nickname(C);
+  root.names.handle(C);
+  expect(wanted).toHaveLength(5);
+
+  activeCity = "did:zu:city2";
+  root.names.of(C);
+  expect(wanted).toHaveLength(10);
+});

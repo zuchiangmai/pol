@@ -182,6 +182,7 @@ export class NameService extends Service {
     cardsFor: string;
     unit: ProjectionSource<Cardbook> | undefined;
     unitCity: string;
+    wantedCity: string;
     round: number;
     watching: boolean;
   } = {
@@ -199,6 +200,7 @@ export class NameService extends Service {
     cardsFor: "",
     unit: undefined,
     unitCity: "",
+    wantedCity: "",
     round: 0,
     watching: false,
   };
@@ -313,9 +315,18 @@ export class NameService extends Service {
     return this.m.known;
   }
 
+  private wantCityNames(city: string): void {
+    if (city === "" || this.m.wantedCity === city) return;
+    const store = this.home.get("store") as Partial<RecordClient> | undefined;
+    if (!store || typeof store.want !== "function") return;
+    this.m.wantedCity = city;
+    for (const type of NAMED_BY) void store.want({ to: city, type }).catch(() => undefined);
+  }
+
   private watch(): void {
     const projections = this.home.get("projections") as ProjectionService | undefined;
     const city = this.city()?.did ?? "";
+    this.wantCityNames(city);
     if (!projections || (this.m.watching && this.m.unitCity === city)) return;
     this.m.watching = true;
     this.m.unit?.dispose();
@@ -456,6 +467,7 @@ export class NameService extends Service {
     const store = this.home.get("store") as RecordClient | undefined;
     const city = this.city()?.did ?? "";
     if (!store || city === "") return Promise.resolve(NO_CARDS);
+    this.wantCityNames(city);
     const remember = (promise: Promise<Cardbook>): Promise<Cardbook> =>
       promise.then((book) => {
         if (this.city()?.did === city) {

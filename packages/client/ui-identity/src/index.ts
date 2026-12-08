@@ -145,8 +145,13 @@ export class UiIdentityService extends Service {
     let own: DidResolver | undefined;
     const resolver = (): DidResolver => {
       const store = ctx.get("store") as RecordClient | undefined;
-      if (store?.resolver && store.directory === directory) return store.resolver;
-      own ??= new DidResolver({ directory, dev, refreshMs: 0 });
+      if (store && typeof store.resolverFor === "function") {
+        return store.resolverFor(directory, dev);
+      }
+      if (store?.resolver && store.directory.replace(/\/$/, "") === directory.replace(/\/$/, "")) {
+        return store.resolver;
+      }
+      own ??= new DidResolver({ directory: directory.replace(/\/$/, ""), dev, refreshMs: 0 });
       return own;
     };
     const headless = ctx.get("identity");
