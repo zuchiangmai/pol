@@ -247,6 +247,18 @@ test("the dashboard card draws the temperature trend only once there are two hou
   expect(trend?.querySelector("p")?.lastElementChild?.textContent).toBe("22 °C");
 });
 
+test("the stay card waits until the health data has been read, like every other card", async () => {
+  vi.setSystemTime(NOW);
+  const { box } = await open("", (d) => {
+    fakeRoom(d, [stayOf()]);
+    const rpc = d.db.rpc;
+    const never = () => new Promise<never>(() => {});
+    d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (k === "latest" ? never : Reflect.get(o, k)) }) };
+  });
+  expect(box.querySelector(".h-sroom")).toBeNull();
+  expect(box.querySelector(".h-cards")).toBeNull();
+});
+
 test("leaving asks first, then checks out and says so", async () => {
   vi.setSystemTime(NOW);
   const stays = [stayOf()];
