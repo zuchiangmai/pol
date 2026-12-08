@@ -367,6 +367,7 @@ export interface Garden {
   readonly me: string;
   readonly short: string;
   readonly read: boolean;
+  readonly syncing?: boolean;
   readonly handle: string;
   readonly hosted: boolean;
   readonly space: SpaceInfo | null;

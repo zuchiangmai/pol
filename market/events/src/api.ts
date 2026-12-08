@@ -615,6 +615,7 @@ export function eventsBundleOf(ctx: Ctx): {
             };
       const next: EventsSnap = {
         loaded: read !== undefined,
+        ...(status.syncing ? { syncing: true } : {}),
         me: who,
         world,
         gone: read ? keep(was.gone, read.gone) : was.gone,
@@ -623,7 +624,8 @@ export function eventsBundleOf(ctx: Ctx): {
         reviewSeen: marks?.review ?? NOTHING_SEEN,
         joinSeen: marks?.join ?? NOTHING_SEEN,
       };
-      const changed = (Object.keys(next) as (keyof EventsSnap)[]).some((k) => next[k] !== was[k]);
+      const changed =
+        Boolean(next.syncing) !== Boolean(was.syncing) || (Object.keys(next) as (keyof EventsSnap)[]).some((k) => next[k] !== was[k]);
       if (changed) lastSnap = next;
       return lastSnap;
     },

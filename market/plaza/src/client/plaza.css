@@ -172,11 +172,14 @@
   cursor: pointer;
 }
 
-.pz-hero-card img {
+.pz-hero-card img,
+.pz-hero-card .pz-hero-art,
+.pz-scene-pic .pz-hero-art {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  display: block;
   object-fit: cover;
   object-position: 50% 24%;
   transition: transform 0.55s cubic-bezier(0.16, 1, 0.3, 1);

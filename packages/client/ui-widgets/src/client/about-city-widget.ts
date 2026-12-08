@@ -52,20 +52,69 @@ function countFromSource(src: unknown, field?: string): number | undefined {
   return undefined;
 }
 
-function readEventCounts(ctx: Context): { readonly eventCount?: number | undefined; readonly spaceCount?: number | undefined } {
+function readCityCounts(ctx: Context): {
+  readonly residentCount?: number | undefined;
+  readonly eventCount?: number | undefined;
+  readonly spaceCount?: number | undefined;
+} {
   const eventsModel = ctx.get("model.events", false) as { readonly sources?: Readonly<Record<string, unknown>> } | undefined;
   const spacesModel = ctx.get("model.spaces", false) as { readonly sources?: Readonly<Record<string, unknown>> } | undefined;
+  const plazaModel = ctx.get("model.plaza", false) as { readonly sources?: Readonly<Record<string, unknown>> } | undefined;
+  const citySvc = ctx.get("city", false) as { now?(): { readonly residents?: readonly string[] } } | undefined;
   const evSources = eventsModel?.sources;
   const spSources = spacesModel?.sources;
-  const eventCount =
-    countFromSource(evSources?.events, "events") ??
-    countFromSource(evSources?.upcoming, "events") ??
-    countFromSource(evSources?.list, "items");
+  const pzSources = plazaModel?.sources;
+
+  let residentCount: number | undefined;
+  if (isSource(pzSources?.plaza)) {
+    try {
+      const snap = pzSources.plaza.getSnapshot() as { readonly city?: { readonly count?: number } | null };
+      if (typeof snap?.city?.count === "number" && snap.city.count > 0) residentCount = snap.city.count;
+    } catch {}
+  }
+  if (residentCount === undefined) {
+    const resLen = citySvc?.now?.()?.residents?.length;
+    if (typeof resLen === "number" && resLen > 0) residentCount = resLen;
+  }
+
+  let eventCount: number | undefined;
+  if (isSource(pzSources?.plaza)) {
+    try {
+      const snap = pzSources.plaza.getSnapshot() as { readonly city?: { readonly eventsTotal?: number } | null };
+      if (typeof snap?.city?.eventsTotal === "number" && snap.city.eventsTotal > 0) eventCount = snap.city.eventsTotal;
+    } catch {}
+  }
+  if (eventCount === undefined && isSource(evSources?.events)) {
+    try {
+      const snap = evSources.events.getSnapshot() as {
+        readonly world?: ReadonlyMap<string, { readonly kind?: string; readonly removed?: boolean }>;
+      };
+      if (snap?.world instanceof Map) {
+        let count = 0;
+        for (const ev of snap.world.values()) {
+          if (ev.kind !== "season" && !ev.removed) count += 1;
+        }
+        if (count > 0) eventCount = count;
+      }
+    } catch {}
+  }
+  if (eventCount === undefined) {
+    eventCount =
+      countFromSource(evSources?.events, "events") ??
+      countFromSource(evSources?.upcoming, "events") ??
+      countFromSource(evSources?.list, "items");
+  }
+
   const spaceCount =
+    countFromSource(spSources?.board, "spaces") ??
     countFromSource(evSources?.spaces, "spaces") ??
     countFromSource(spSources?.spaces, "spaces") ??
     countFromSource(spSources?.rooms, "rooms");
-  return { eventCount, spaceCount };
+  return {
+    ...(residentCount !== undefined && residentCount > 0 ? { residentCount } : {}),
+    ...(eventCount !== undefined && eventCount > 0 ? { eventCount } : {}),
+    ...(spaceCount !== undefined && spaceCount > 0 ? { spaceCount } : {}),
+  };
 }
 
 function toStanding(raw: string | undefined, markVisit: "visitor" | "waiting" | undefined): AboutStanding {
@@ -100,7 +149,7 @@ export function registerAboutCity(ctx: Context, tShell: (key: string, params?: R
     const visiting = !signedOut && (Boolean(sheet?.visiting) || standing === "visiting" || standing === "waiting");
     const apps = (ctx.get("apps", false) as AppsService | undefined)?.list() ?? [];
     const appCount = apps.filter((app) => app.enabled).length;
-    const { eventCount, spaceCount } = readEventCounts(ctx);
+    const { residentCount, eventCount, spaceCount } = readCityCounts(ctx);
     return {
       did,
       name,
@@ -110,6 +159,7 @@ export function registerAboutCity(ctx: Context, tShell: (key: string, params?: R
       waiting,
       signedOut,
       appCount,
+      ...(residentCount !== undefined ? { residentCount } : {}),
       ...(eventCount !== undefined ? { eventCount } : {}),
       ...(spaceCount !== undefined ? { spaceCount } : {}),
     };
@@ -128,6 +178,7 @@ export function registerAboutCity(ctx: Context, tShell: (key: string, params?: R
       prev.waiting === next.waiting &&
       prev.signedOut === next.signedOut &&
       prev.appCount === next.appCount &&
+      prev.residentCount === next.residentCount &&
       prev.eventCount === next.eventCount &&
       prev.spaceCount === next.spaceCount
     ) {
@@ -162,15 +213,27 @@ export function registerAboutCity(ctx: Context, tShell: (key: string, params?: R
   let offSheet: (() => void) | undefined;
   let offMark: (() => void) | undefined;
   let offCity: (() => void) | undefined;
+  let offEventsSrc: (() => void) | undefined;
+  let offSpacesSrc: (() => void) | undefined;
+  let offPlazaSrc: (() => void) | undefined;
 
   const wireSources = (): void => {
     offSheet?.();
     offMark?.();
     offCity?.();
+    offEventsSrc?.();
+    offSpacesSrc?.();
+    offPlazaSrc?.();
     const uiCity = getUiCity();
     offSheet = uiCity?.model?.sources?.sheet?.subscribe(sync);
     offMark = uiCity?.model?.sources?.mark?.subscribe(sync);
     offCity = uiCity?.city?.subscribe(sync);
+    const evSrc = (ctx.get("model.events", false) as { readonly sources?: { readonly events?: unknown } } | undefined)?.sources?.events;
+    const spSrc = (ctx.get("model.spaces", false) as { readonly sources?: { readonly board?: unknown } } | undefined)?.sources?.board;
+    const pzSrc = (ctx.get("model.plaza", false) as { readonly sources?: { readonly plaza?: unknown } } | undefined)?.sources?.plaza;
+    offEventsSrc = isSource(evSrc) ? evSrc.subscribe(sync) : undefined;
+    offSpacesSrc = isSource(spSrc) ? spSrc.subscribe(sync) : undefined;
+    offPlazaSrc = isSource(pzSrc) ? pzSrc.subscribe(sync) : undefined;
   };
 
   const updateRegistration = (): void => {
@@ -214,7 +277,10 @@ export function registerAboutCity(ctx: Context, tShell: (key: string, params?: R
   };
 
   updateRegistration();
-  const offApps = ctx.on("apps/changed", sync);
+  const offApps = ctx.on("apps/changed", () => {
+    wireSources();
+    sync();
+  });
   const offCityChanged = ctx.on("city/changed" as keyof import("cordis").Events, sync);
   const offKeys = ctx.on("keys/loaded" as keyof import("cordis").Events, sync);
   const offNamed = ctx.on("ui-city/named" as keyof import("cordis").Events, sync);
@@ -226,7 +292,8 @@ export function registerAboutCity(ctx: Context, tShell: (key: string, params?: R
       serviceName === "places" ||
       serviceName === "keys" ||
       serviceName === "model.events" ||
-      serviceName === "model.spaces"
+      serviceName === "model.spaces" ||
+      serviceName === "model.plaza"
     ) {
       updateRegistration();
     }
@@ -242,6 +309,9 @@ export function registerAboutCity(ctx: Context, tShell: (key: string, params?: R
     offSheet?.();
     offMark?.();
     offCity?.();
+    offEventsSrc?.();
+    offSpacesSrc?.();
+    offPlazaSrc?.();
     offWidget?.();
     offQuick?.();
   };

@@ -795,6 +795,7 @@ function kept(was: Plaza, next: Plaza): Plaza {
   });
   const plaza: Plaza = {
     ...(next.loaded !== undefined ? { loaded: next.loaded } : {}),
+    ...(next.syncing ? { syncing: true } : {}),
     city: keep(was.city, next.city),
     config: keep(was.config, next.config),
     coming: keep(was.coming, next.coming),
@@ -803,7 +804,9 @@ function kept(was: Plaza, next: Plaza): Plaza {
     mine: next.mine,
     ...(next.hidden ? { hidden: keep(was.hidden ?? next.hidden, next.hidden) } : {}),
   };
-  return (Object.keys(plaza) as (keyof Plaza)[]).every((k) => plaza[k] === was[k]) ? was : plaza;
+  return Boolean(plaza.syncing) === Boolean(was.syncing) && (Object.keys(plaza) as (keyof Plaza)[]).every((k) => plaza[k] === was[k])
+    ? was
+    : plaza;
 }
 
 export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
@@ -856,6 +859,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
 
     const next: Plaza = {
       loaded: true,
+      ...(status.syncing ? { syncing: true } : {}),
       city: citySummary,
       config,
       coming: comingOf(calendar, now, activeChoices, data.names, cardNames),

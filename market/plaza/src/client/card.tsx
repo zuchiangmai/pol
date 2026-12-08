@@ -150,7 +150,7 @@ function MomentSlide({ event, useFile, t }: { readonly event: ShowcaseEvent; rea
     .filter(Boolean)
     .join(" · ");
   return (
-    <a className="pz-w-mo-slide" href={event.href}>
+    <a className="pz-w-mo-slide" href={event.href} data-quick-item={event.id}>
       {src ? (
         <img className="pz-w-mo-pic" src={src} alt="" loading="lazy" draggable={false} />
       ) : (
@@ -238,6 +238,8 @@ export function PlazaCard({ size, mark, name, usePlaza, useNow, useFile, t }: Pr
   const config = usePlaza((plaza) => plaza.config);
   const coming = usePlaza((plaza) => plaza.coming);
   const loaded = usePlaza((plaza) => plaza.loaded !== false);
+  const syncing = usePlaza((plaza) => plaza.syncing === true);
+  const ready = loaded && !syncing;
   const now = useNow((n) => n);
   const slides = useMemo(() => momentSlides(events, config, now), [events, config, now]);
   const items = useMemo(() => cardItems(events, config, coming, now), [events, config, coming, now]);
@@ -254,7 +256,7 @@ export function PlazaCard({ size, mark, name, usePlaza, useNow, useFile, t }: Pr
             <CourtyardDuskArt />
           </div>
         ) : null}
-        <DeskCardLead href="/plaza" title={loaded ? t("No events showing") : undefined} />
+        <DeskCardLead href="/plaza" title={ready ? t("No events showing") : undefined} />
       </DeskCard>
     );
   }

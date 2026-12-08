@@ -17,6 +17,7 @@ export interface AboutCityData {
   readonly waiting: boolean;
   readonly signedOut: boolean;
   readonly appCount: number;
+  readonly residentCount?: number | undefined;
   readonly eventCount?: number | undefined;
   readonly spaceCount?: number | undefined;
 }
@@ -50,10 +51,45 @@ function standingLabel(standing: AboutStanding, t: Say): string {
   }
 }
 
+function CampusPanoramaArt({ className = "ac-panorama" }: { readonly className?: string }): ReactNode {
+  return (
+    <svg className={className} viewBox="0 0 320 96" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <rect width="320" height="96" fill="color-mix(in srgb, var(--ui-clay) 12%, var(--ui-bg))" />
+      <circle cx="256" cy="28" r="22" fill="color-mix(in srgb, var(--ui-clay) 28%, var(--ui-raised))" />
+      <path d="M0 64 Q58 34 118 52 T236 44 T320 56 L320 96 L0 96 Z" fill="color-mix(in srgb, var(--ui-ok) 18%, var(--ui-soft))" />
+      <path d="M0 74 Q82 54 168 68 T320 64 L320 96 L0 96 Z" fill="color-mix(in srgb, var(--ui-ink) 10%, var(--ui-soft))" />
+      <g transform="translate(22 46)">
+        <polygon points="0,16 32,2 64,16" fill="color-mix(in srgb, var(--ui-clay) 76%, var(--ui-ink))" />
+        <rect x="7" y="16" width="50" height="24" rx="2" fill="var(--ui-raised)" />
+        <rect x="14" y="22" width="9" height="12" rx="1.5" fill="color-mix(in srgb, var(--ui-clay) 45%, var(--ui-soft))" />
+        <rect x="28" y="22" width="9" height="12" rx="1.5" fill="color-mix(in srgb, var(--ui-clay) 45%, var(--ui-soft))" />
+        <rect x="42" y="22" width="9" height="12" rx="1.5" fill="color-mix(in srgb, var(--ui-clay) 45%, var(--ui-soft))" />
+      </g>
+      <g transform="translate(114 40)">
+        <polygon points="0,18 44,0 88,18" fill="color-mix(in srgb, var(--ui-ink) 78%, var(--ui-accent))" />
+        <rect x="9" y="18" width="70" height="28" rx="2" fill="var(--ui-raised)" />
+        <rect x="18" y="24" width="14" height="16" rx="2" fill="color-mix(in srgb, var(--ui-accent) 34%, var(--ui-soft))" />
+        <rect x="37" y="24" width="14" height="16" rx="2" fill="color-mix(in srgb, var(--ui-clay) 52%, var(--ui-raised))" />
+        <rect x="56" y="24" width="14" height="16" rx="2" fill="color-mix(in srgb, var(--ui-accent) 34%, var(--ui-soft))" />
+      </g>
+      <g transform="translate(224 48)">
+        <polygon points="0,15 34,2 68,15" fill="color-mix(in srgb, var(--ui-ok) 68%, var(--ui-ink))" />
+        <rect x="8" y="15" width="52" height="23" rx="2" fill="var(--ui-raised)" />
+        <circle cx="34" cy="26" r="6" fill="color-mix(in srgb, var(--ui-ok) 36%, var(--ui-soft))" />
+      </g>
+    </svg>
+  );
+}
+
 export function AboutCityCard({ size, mark, name, useAbout, t }: WidgetProps): ReactNode {
   const data = useAbout((now) => now);
   const tagline = data.about.trim() !== "" ? data.about.trim() : t("Walkable spaces, open sessions, and local-first community memory.");
   const badge = standingLabel(data.standing, t);
+  const metrics = [
+    data.residentCount !== undefined ? t("{count} residents", { count: data.residentCount }) : "",
+    data.eventCount !== undefined ? t("{count} sessions", { count: data.eventCount }) : "",
+    data.spaceCount !== undefined ? t("{count} spaces", { count: data.spaceCount }) : "",
+  ].filter(Boolean);
 
   return (
     <div className="ac-w" data-size={size}>
@@ -68,35 +104,25 @@ export function AboutCityCard({ size, mark, name, useAbout, t }: WidgetProps): R
             </span>
           }
         />
-        <p className="ac-tagline">{tagline}</p>
-        {size === "large" ? (
-          <div className="ac-stats">
-            <span className="ac-stat">
-              <b>{data.appCount}</b>
-              <span>{t("Apps")}</span>
-            </span>
-            {data.eventCount !== undefined ? (
-              <span className="ac-stat">
-                <b>{data.eventCount}</b>
-                <span>{t("Sessions")}</span>
-              </span>
-            ) : null}
-            {data.spaceCount !== undefined ? (
-              <span className="ac-stat">
-                <b>{data.spaceCount}</b>
-                <span>{t("Space")}</span>
-              </span>
-            ) : null}
+        <div className="ac-card-body">
+          <div className="ac-copy">
+            <p className="ac-tagline">{tagline}</p>
+            {metrics.length > 0 ? <div className="ac-live-line">{metrics.join(" · ")}</div> : null}
           </div>
-        ) : null}
+          {size !== "small" ? (
+            <div className="ac-art-box">
+              <CampusPanoramaArt />
+            </div>
+          ) : null}
+        </div>
         <div className="ac-chips">
-          <a className="ac-chip" href="/events">
+          <a className="ac-chip" href="/events" data-quick-item="overview">
             {t("Open Sessions")}
           </a>
-          <a className="ac-chip" href="/spaces">
+          <a className="ac-chip" href="/spaces" data-quick-item="participate">
             {t("Shared Spaces")}
           </a>
-          <a className="ac-chip" href="/plaza" data-accent="">
+          <a className="ac-chip" href="/plaza" data-accent="" data-quick-item="local">
             {t("How It Works →")}
           </a>
         </div>
@@ -107,8 +133,8 @@ export function AboutCityCard({ size, mark, name, useAbout, t }: WidgetProps): R
 
 type GuideTab = "overview" | "participate" | "local";
 
-export function AboutCityQuick({ useAbout, login, signup, openCity, kernelSay, close, go, t }: QuickProps): ReactNode {
-  const [tab, setTab] = useState<GuideTab>("overview");
+export function AboutCityQuick({ item, useAbout, login, signup, openCity, kernelSay, close, go, t }: QuickProps): ReactNode {
+  const [tab, setTab] = useState<GuideTab>(() => (item === "participate" || item === "local" ? item : "overview"));
   const data = useAbout((now) => now);
   const cityTitle = data.name !== "" ? data.name : t("This city");
   const tagline = data.about.trim() !== "" ? data.about.trim() : t("Walkable spaces, open sessions, and local-first community memory.");
@@ -124,6 +150,9 @@ export function AboutCityQuick({ useAbout, login, signup, openCity, kernelSay, c
   return (
     <div className="ac-q">
       <section className="ac-q-hero">
+        <div className="ac-q-banner">
+          <CampusPanoramaArt className="ac-q-banner-art" />
+        </div>
         <div className="ac-q-top">
           <Sigil value={data.did || "did:zu:city"} size={44} className="ac-q-sigil" />
           <div className="ac-q-heading">
@@ -134,9 +163,10 @@ export function AboutCityQuick({ useAbout, login, signup, openCity, kernelSay, c
               </span>
             </div>
             <div className="ac-q-meta">
-              <span>{t("{count} apps", { count: data.appCount })}</span>
+              {data.residentCount !== undefined ? <span>{t("{count} residents", { count: data.residentCount })}</span> : null}
               {data.eventCount !== undefined ? <span>{t("{count} sessions", { count: data.eventCount })}</span> : null}
               {data.spaceCount !== undefined ? <span>{t("{count} spaces", { count: data.spaceCount })}</span> : null}
+              <span>{t("{count} apps", { count: data.appCount })}</span>
             </div>
           </div>
         </div>
@@ -190,47 +220,79 @@ export function AboutCityQuick({ useAbout, login, signup, openCity, kernelSay, c
 
       {tab === "overview" ? (
         <div className="ac-q-panel" role="tabpanel">
-          <button className="ac-q-row" type="button" onClick={() => go("/events")}>
-            <b>{t("Open Sessions")}</b>
-            <span>{t("Schedule →")}</span>
+          <button className="ac-q-card" type="button" onClick={() => go("/events")}>
+            <div className="ac-q-card-main">
+              <b>{t("Open Sessions")}</b>
+              <p>{t("Daily roundtables, longevity labs, and open tea hours across walkable campus venues.")}</p>
+            </div>
+            <span className="ac-q-card-cta">{t("Schedule →")}</span>
           </button>
-          <button className="ac-q-row" type="button" onClick={() => go("/spaces")}>
-            <b>{t("Shared Spaces")}</b>
-            <span>{t("Rooms →")}</span>
+          <button className="ac-q-card" type="button" onClick={() => go("/spaces")}>
+            <div className="ac-q-card-main">
+              <b>{t("Shared Spaces")}</b>
+              <p>{t("Library halls, commons lounges, and recording studios bookable in two-hour blocks.")}</p>
+            </div>
+            <span className="ac-q-card-cta">{t("Rooms →")}</span>
           </button>
-          <button className="ac-q-row" type="button" onClick={() => go("/plaza")}>
-            <b>{t("Community Memory")}</b>
-            <span>{t("Moments →")}</span>
+          <button className="ac-q-card" type="button" onClick={() => go("/plaza")}>
+            <div className="ac-q-card-main">
+              <b>{t("Community Memory")}</b>
+              <p>{t("Event photos, multilingual audio transcripts, and resident field notes kept together.")}</p>
+            </div>
+            <span className="ac-q-card-cta">{t("Moments →")}</span>
           </button>
         </div>
       ) : tab === "participate" ? (
         <div className="ac-q-panel" role="tabpanel">
-          <button className="ac-q-row" type="button" onClick={() => go("/events")}>
-            <b>{t("Join or Host a Session")}</b>
-            <span>{t("Events →")}</span>
+          <button className="ac-q-card" type="button" onClick={() => go("/events")}>
+            <span className="ac-q-step">01</span>
+            <div className="ac-q-card-main">
+              <b>{t("Join or Host a Session")}</b>
+              <p>{t("Drop into public sessions as a visitor, or propose a workshop and invite co-hosts.")}</p>
+            </div>
+            <span className="ac-q-card-cta">{t("Events →")}</span>
           </button>
-          <button className="ac-q-row" type="button" onClick={() => go("/spaces")}>
-            <b>{t("Book a Space")}</b>
-            <span>{t("Spaces →")}</span>
+          <button className="ac-q-card" type="button" onClick={() => go("/spaces")}>
+            <span className="ac-q-step">02</span>
+            <div className="ac-q-card-main">
+              <b>{t("Book a Space")}</b>
+              <p>{t("Reserve a quiet study room, gallery floor, or podcast studio directly from the schedule.")}</p>
+            </div>
+            <span className="ac-q-card-cta">{t("Spaces →")}</span>
           </button>
-          <button className="ac-q-row" type="button" onClick={() => go("/garden")}>
-            <b>{t("Write in Garden")}</b>
-            <span>{t("Garden →")}</span>
+          <button className="ac-q-card" type="button" onClick={() => go("/garden")}>
+            <span className="ac-q-step">03</span>
+            <div className="ac-q-card-main">
+              <b>{t("Write in Garden")}</b>
+              <p>{t("Publish your personal page, research notes, and ongoing projects at your own @handle.")}</p>
+            </div>
+            <span className="ac-q-card-cta">{t("Garden →")}</span>
           </button>
         </div>
       ) : (
         <div className="ac-q-panel" role="tabpanel">
-          <button className="ac-q-row" type="button" onClick={() => go("/passport")}>
-            <b>{t("Self-Certifying Passport")}</b>
-            <span>did:zu</span>
+          <button className="ac-q-card" type="button" onClick={() => go("/passport")}>
+            <div className="ac-q-card-main">
+              <b>{t("Self-Certifying Passport")}</b>
+              <p>{t("Your did:zu identity key stays on your device, with no central password and offline QR check-in.")}</p>
+            </div>
+            <span className="ac-q-card-cta">did:zu</span>
           </button>
-          <div className="ac-q-row">
-            <b>{t("Offline-First Sync")}</b>
-            <span>0 ms</span>
+          <div className="ac-q-card">
+            <div className="ac-q-card-main">
+              <b>{t("Offline-First Sync")}</b>
+              <p>{t("Schedules, recordings, and notes cache locally first so pages open fast even on weak Wi-Fi.")}</p>
+            </div>
+            <span className="ac-q-card-cta">0 ms</span>
           </div>
-          <button className="ac-q-row" type="button" onClick={() => go("/workshop")}>
-            <b>{t("Workshop Plugins")}</b>
-            <span>{t("{count} apps", { count: data.appCount })}</span>
+          <button className="ac-q-card" type="button" onClick={() => go("/archive")}>
+            <div className="ac-q-card-main">
+              <b>{t("Shared Archive")}</b>
+              <p>
+                {t("Browse slides, bilingual audio transcripts, and shared references across {count} city apps.", { count: data.appCount })}
+              </p>
+            </div>
+            <span className="ac-q-card-cta">{t("Archive →")}</span>
           </button>
         </div>
       )}

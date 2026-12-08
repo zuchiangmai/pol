@@ -29,14 +29,21 @@ function eventCounts(event: ShowcaseEvent, t: T): string {
     .join(" · ");
 }
 
-export function PlazaMomentsQuick({ go, usePlaza, useNow, useFile, t }: QuickProps): ReactNode {
+export function PlazaMomentsQuick({ item, go, usePlaza, useNow, useFile, t }: QuickProps): ReactNode {
   const events = usePlaza((plaza) => plaza.events);
   const config = usePlaza((plaza) => plaza.config);
   const coming = usePlaza((plaza) => plaza.coming);
   const now = useNow((n) => n);
   const slides = useMemo(() => momentSlides(events, config, now), [events, config, now]);
   const fallback = useMemo(() => cardItems(events, config, coming, now), [events, config, coming, now]);
-  const [slideIdx, setSlideIdx] = useState(0);
+  const [slideIdx, setSlideIdx] = useState(() =>
+    item
+      ? Math.max(
+          0,
+          slides.findIndex((ev) => ev.id === item),
+        )
+      : 0,
+  );
   const [photoIdx, setPhotoIdx] = useState(0);
 
   const cur = slides[Math.min(slideIdx, Math.max(0, slides.length - 1))];
@@ -73,11 +80,6 @@ export function PlazaMomentsQuick({ go, usePlaza, useNow, useFile, t }: QuickPro
             ))}
           </div>
         ) : null}
-        <div className="pz-q-actions">
-          <button type="button" className="pz-q-btn" data-variant="primary" onClick={() => go("/plaza")}>
-            {t("Open Plaza")}
-          </button>
-        </div>
       </div>
     );
   }
@@ -145,9 +147,6 @@ export function PlazaMomentsQuick({ go, usePlaza, useNow, useFile, t }: QuickPro
           {counts ? <span className="pz-q-meta-counts">{counts}</span> : null}
         </div>
         <div className="pz-q-actions">
-          <button type="button" className="pz-q-btn" data-variant="soft" onClick={() => go("/plaza")}>
-            {t("Open Plaza")}
-          </button>
           <button type="button" className="pz-q-btn" data-variant="primary" onClick={() => go(cur.href)}>
             {t("Open Event")}
           </button>
@@ -210,16 +209,13 @@ export function PlazaWindowQuick({ go, usePlaza, useNow, useFile, t }: QuickProp
         <p className="pz-q-empty">{t("No events showing")}</p>
       )}
 
-      <div className="pz-q-actions">
-        {mine ? (
-          <button type="button" className="pz-q-btn" data-variant="soft" onClick={() => go("/plaza/pick")}>
+      {mine ? (
+        <div className="pz-q-actions">
+          <button type="button" className="pz-q-btn" data-variant="primary" onClick={() => go("/plaza/pick")}>
             {t("Curate")}
           </button>
-        ) : null}
-        <button type="button" className="pz-q-btn" data-variant="primary" onClick={() => go("/plaza")}>
-          {t("Open Plaza")}
-        </button>
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 }

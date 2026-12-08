@@ -467,6 +467,7 @@ export interface SpaceSlotConflict {
 
 export interface EventsSnap {
   readonly loaded: boolean;
+  readonly syncing?: boolean;
   readonly me: string;
   readonly world: ReadonlyMap<string, Ev>;
   readonly gone: ReadonlySet<string>;

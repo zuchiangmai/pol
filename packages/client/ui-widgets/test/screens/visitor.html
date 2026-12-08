@@ -55,6 +55,12 @@
 <button type="button" data-variant="primary" class="ui-button signup-btn">注册</button>
 </div>
 </header>
+<div class="page-tabs">
+<div class="page-tabs-track">
+<button type="button" class="page-tab" data-active="" aria-pressed="true">活动</button>
+<button type="button" class="page-tab" aria-pressed="false">应用</button>
+</div>
+</div>
 <div class="pages" style="--cols: 4; --rows: 6;">
 <section class="page" aria-label="第 1 页：活动">
 <div class="ui-context-trigger card-place" data-id="city/about" data-page="events" data-size="medium" data-shape="medium" data-quick="">
@@ -76,11 +82,59 @@
 <span class="ac-badge" data-standing="visiting">参观</span>
 </span>
 </div>
+<div class="ac-card-body">
+<div class="ac-copy">
 <p class="ac-tagline">步行可达的公共空间、开放日程与本地优先的城邦记忆。</p>
+</div>
+<div class="ac-art-box">
+<svg class="ac-panorama" viewBox="0 0 320 96" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<rect width="320" height="96" fill="color-mix(in srgb, var(--ui-clay) 12%, var(--ui-bg))">
+</rect>
+<circle cx="256" cy="28" r="22" fill="color-mix(in srgb, var(--ui-clay) 28%, var(--ui-raised))">
+</circle>
+<path d="M0 64 Q58 34 118 52 T236 44 T320 56 L320 96 L0 96 Z" fill="color-mix(in srgb, var(--ui-ok) 18%, var(--ui-soft))">
+</path>
+<path d="M0 74 Q82 54 168 68 T320 64 L320 96 L0 96 Z" fill="color-mix(in srgb, var(--ui-ink) 10%, var(--ui-soft))">
+</path>
+<g transform="translate(22 46)">
+<polygon points="0,16 32,2 64,16" fill="color-mix(in srgb, var(--ui-clay) 76%, var(--ui-ink))">
+</polygon>
+<rect x="7" y="16" width="50" height="24" rx="2" fill="var(--ui-raised)">
+</rect>
+<rect x="14" y="22" width="9" height="12" rx="1.5" fill="color-mix(in srgb, var(--ui-clay) 45%, var(--ui-soft))">
+</rect>
+<rect x="28" y="22" width="9" height="12" rx="1.5" fill="color-mix(in srgb, var(--ui-clay) 45%, var(--ui-soft))">
+</rect>
+<rect x="42" y="22" width="9" height="12" rx="1.5" fill="color-mix(in srgb, var(--ui-clay) 45%, var(--ui-soft))">
+</rect>
+</g>
+<g transform="translate(114 40)">
+<polygon points="0,18 44,0 88,18" fill="color-mix(in srgb, var(--ui-ink) 78%, var(--ui-accent))">
+</polygon>
+<rect x="9" y="18" width="70" height="28" rx="2" fill="var(--ui-raised)">
+</rect>
+<rect x="18" y="24" width="14" height="16" rx="2" fill="color-mix(in srgb, var(--ui-accent) 34%, var(--ui-soft))">
+</rect>
+<rect x="37" y="24" width="14" height="16" rx="2" fill="color-mix(in srgb, var(--ui-clay) 52%, var(--ui-raised))">
+</rect>
+<rect x="56" y="24" width="14" height="16" rx="2" fill="color-mix(in srgb, var(--ui-accent) 34%, var(--ui-soft))">
+</rect>
+</g>
+<g transform="translate(224 48)">
+<polygon points="0,15 34,2 68,15" fill="color-mix(in srgb, var(--ui-ok) 68%, var(--ui-ink))">
+</polygon>
+<rect x="8" y="15" width="52" height="23" rx="2" fill="var(--ui-raised)">
+</rect>
+<circle cx="34" cy="26" r="6" fill="color-mix(in srgb, var(--ui-ok) 36%, var(--ui-soft))">
+</circle>
+</g>
+</svg>
+</div>
+</div>
 <div class="ac-chips">
-<a class="ac-chip" href="/events">开放日程</a>
-<a class="ac-chip" href="/spaces">公共空间</a>
-<a class="ac-chip" href="/plaza" data-accent="">运作方式 →</a>
+<a class="ac-chip" href="/events" data-quick-item="overview">开放日程</a>
+<a class="ac-chip" href="/spaces" data-quick-item="participate">公共空间</a>
+<a class="ac-chip" href="/plaza" data-accent="" data-quick-item="local">运作方式 →</a>
 </div>
 </div>
 </div>

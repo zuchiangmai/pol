@@ -20,7 +20,7 @@ export function useQuickEscape(active: boolean, onEscape: () => void): void {
 export function useQuickCaptureClick(
   enabled: boolean,
   hasQuick: (id: string) => boolean,
-  openById: (id: string, el: HTMLElement) => void,
+  openById: (id: string, el: HTMLElement, item?: string) => void,
 ): void {
   const handlersRef = useRef({ hasQuick, openById });
   handlersRef.current = { hasQuick, openById };
@@ -37,8 +37,10 @@ export function useQuickCaptureClick(
       if (!place) return;
       const id = place.dataset.id ?? "";
       if (id === "" || !handlersRef.current.hasQuick(id)) return;
+      const itemEl = event.target.closest<HTMLElement>("[data-quick-item]");
+      const rawItem = itemEl && place.contains(itemEl) ? itemEl.dataset.quickItem : undefined;
       event.preventDefault();
-      handlersRef.current.openById(id, place);
+      handlersRef.current.openById(id, place, rawItem && rawItem !== "" ? rawItem : undefined);
     };
     window.addEventListener("click", onClick, true);
     return () => window.removeEventListener("click", onClick, true);

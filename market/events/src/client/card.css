@@ -500,6 +500,121 @@
   color: var(--c, var(--ui-accent));
 }
 
+.ev-bldg-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+@keyframes ev-shimmer {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.92;
+  }
+}
+
+.ev-calm-wrap {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ev-calm-campus {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  min-height: 68px;
+}
+
+.ev-calm-col {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--desk-well, color-mix(in srgb, var(--ui-ink) 4%, var(--ui-bg)));
+}
+
+.ev-calm-roof {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  height: 36px;
+  padding: 5px 7px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--ui-line);
+  background: color-mix(in srgb, var(--ui-clay) 9%, var(--desk-card, var(--ui-raised)));
+  color: var(--ui-ink);
+}
+
+.ev-calm-col:nth-child(2) .ev-calm-roof {
+  background: color-mix(in srgb, var(--ui-accent) 10%, var(--desk-card, var(--ui-raised)));
+}
+
+.ev-calm-col:nth-child(3) .ev-calm-roof {
+  background: color-mix(in srgb, var(--ui-ok) 10%, var(--desk-card, var(--ui-raised)));
+}
+
+.ev-calm-code {
+  position: relative;
+  z-index: 1;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--ui-ink) 10%, var(--desk-card, var(--ui-raised)));
+  color: var(--ui-muted);
+  font-family: var(--ui-font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+}
+
+.ev-calm-lines {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 9px;
+}
+
+.ev-calm-bar {
+  display: block;
+  width: 82%;
+  height: 6px;
+  border-radius: var(--ui-radius-full);
+  background: color-mix(in srgb, var(--ui-ink) 8%, transparent);
+}
+
+.ev-calm-bar[data-short] {
+  width: 54%;
+}
+
+.ev-calm-wrap[data-loading] .ev-calm-bar {
+  animation: ev-shimmer 1.5s ease-in-out infinite;
+}
+
+.ev-calm-wrap .ev-w-none {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+@container (max-height: 200px) {
+  .ev-calm-campus {
+    display: none;
+  }
+}
+
 .ev-campus-grid {
   display: grid;
   flex: 1 1 0;
@@ -522,18 +637,24 @@
   background: color-mix(in srgb, var(--ui-soft) 50%, var(--ui-raised));
 }
 .ev-bldg-head {
-  --ev-bldg-shade: var(--ui-ink);
+  --ev-bldg-shade: color-mix(in srgb, var(--ui-ink) 88%, var(--ui-clay));
   --ev-bldg-fg: var(--ui-raised);
   position: relative;
   display: flex;
   flex: none;
   align-items: flex-end;
-  height: 44px;
+  height: 46px;
   padding: 6px 8px;
   overflow: hidden;
   border-bottom: 1px solid var(--ui-line);
-  background: linear-gradient(145deg, color-mix(in srgb, var(--ev-bldg-shade) 86%, var(--ui-accent)), var(--ev-bldg-shade));
+  background: linear-gradient(145deg, color-mix(in srgb, var(--ev-bldg-shade) 82%, var(--ui-accent)), var(--ev-bldg-shade));
   color: var(--ev-bldg-fg);
+}
+.ev-bldg-head[data-tone="1"] {
+  --ev-bldg-shade: color-mix(in srgb, var(--ui-ink) 86%, var(--ui-accent));
+}
+.ev-bldg-head[data-tone="2"] {
+  --ev-bldg-shade: color-mix(in srgb, var(--ui-ink) 86%, var(--ui-ok));
 }
 :root[data-theme="dark"] .ev-bldg-head {
   --ev-bldg-shade: color-mix(in srgb, var(--ui-bg) 82%, var(--ui-accent));
@@ -689,12 +810,22 @@
   font-weight: 800;
 }
 .ev-wk-track {
+  box-sizing: border-box;
   display: flex;
   flex: 1 1 0;
   align-items: flex-end;
   justify-content: center;
   width: 100%;
-  min-height: 36px;
+  max-width: 30px;
+  min-height: 38px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--desk-well, color-mix(in srgb, var(--ui-ink) 5%, var(--ui-bg)));
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--ui-ink) 7%, transparent);
+}
+.ev-wk-col[data-today] .ev-wk-track {
+  background: color-mix(in srgb, var(--ui-clay) 11%, var(--desk-well, var(--ui-soft)));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-clay) 28%, transparent);
 }
 .ev-wk-stack {
   display: flex;
@@ -780,6 +911,10 @@
   position: relative;
   flex: 1 1 0;
   min-width: 0;
+  padding: 4px 6px 2px;
+  border-radius: 10px;
+  background: var(--desk-well, color-mix(in srgb, var(--ui-ink) 4.5%, var(--ui-bg)));
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--ui-ink) 6%, transparent);
   touch-action: pan-y;
 }
 .ev-pulse-tip {
@@ -899,10 +1034,19 @@
   min-width: 0;
   margin-top: auto;
   padding: 6px 10px;
-  border: 1px dashed var(--ui-line);
+  border: 1px solid color-mix(in srgb, var(--ui-ink) 8%, transparent);
   border-radius: 10px;
+  background: var(--desk-well, color-mix(in srgb, var(--ui-ink) 4%, var(--ui-bg)));
   color: var(--ui-muted);
   font-size: 12px;
+}
+.ev-pulse-shimmer {
+  display: block;
+  width: 62%;
+  height: 8px;
+  border-radius: var(--ui-radius-full);
+  background: color-mix(in srgb, var(--ui-ink) 10%, transparent);
+  animation: ev-shimmer 1.5s ease-in-out infinite;
 }
 .dc .ev-pulse-next,
 .ev-pulse-calm {

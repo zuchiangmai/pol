@@ -130,6 +130,7 @@ export interface PlazaCity {
 
 export interface Plaza {
   readonly loaded?: boolean;
+  readonly syncing?: boolean;
   readonly city: PlazaCity | null;
   readonly config: PlazaConfig;
   readonly coming: readonly PlazaEvent[];

@@ -119,6 +119,21 @@ function roomSpecOf(space: CitySpace, t: Say): string {
   return [cap, equip].filter(Boolean).join(" · ");
 }
 
+function RoomsBlueprintArt(): ReactNode {
+  return (
+    <svg className="sp-w-blueprint" viewBox="0 0 320 68" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <g fill="none" stroke="currentColor" strokeWidth="1.2" opacity="0.22">
+        <rect x="14" y="10" width="84" height="48" rx="4" />
+        <line x1="56" y1="10" x2="56" y2="42" />
+        <rect x="114" y="10" width="92" height="48" rx="4" />
+        <circle cx="160" cy="34" r="13" />
+        <rect x="222" y="10" width="84" height="48" rx="4" />
+        <path d="M242 42 Q264 20 286 42" />
+      </g>
+    </svg>
+  );
+}
+
 function StripCover({
   photo,
   useFile,
@@ -132,7 +147,7 @@ function StripCover({
   const hasPhoto = Boolean(photo?.cid && src);
   return (
     <div className="sp-w-strip" data-photo={hasPhoto ? "" : undefined}>
-      {hasPhoto ? <img className="sp-w-photo" src={src} alt="" loading="lazy" /> : null}
+      {hasPhoto ? <img className="sp-w-photo" src={src} alt="" loading="lazy" /> : <RoomsBlueprintArt />}
       {hasPhoto ? <span className="sp-w-shade" aria-hidden="true" /> : null}
       <div className="sp-w-arch-head">{children}</div>
     </div>
@@ -149,7 +164,7 @@ export function SpacesCard({ size, mark, name, useBoard, useFile, t }: CardProps
   }, [board.spaces]);
   const openCount = useMemo(() => activeRoomRows(board, board.spaces.length).filter((r) => r.windows.length > 0).length, [board]);
 
-  if (!board.loaded && board.spaces.length === 0) {
+  if ((!board.loaded || board.syncing) && board.spaces.length === 0) {
     return (
       <DeskCard>
         <DeskHead mark={mark} name={name} href="/spaces" />
@@ -162,7 +177,10 @@ export function SpacesCard({ size, mark, name, useBoard, useFile, t }: CardProps
     return (
       <DeskCard>
         <DeskHead mark={mark} name={name} href="/spaces" />
-        <p className="sp-w-none">{t("No spaces yet.")}</p>
+        <div className="sp-w-resting">
+          <RoomsBlueprintArt />
+          <p className="sp-w-none">{t("No spaces yet.")}</p>
+        </div>
         <DeskMore href="/spaces">{t("Open Spaces")}</DeskMore>
       </DeskCard>
     );
@@ -180,7 +198,7 @@ export function SpacesCard({ size, mark, name, useBoard, useFile, t }: CardProps
       </StripCover>
       <div className="sp-w-rows">
         {rows.map(({ space, code, windows }) => (
-          <a key={space.id} className="sp-w-row" href="/spaces">
+          <a key={space.id} className="sp-w-row" href="/spaces" data-quick-item={space.id}>
             <span className="sp-w-main">
               <span className="sp-w-code">{code}</span>
               <span className="sp-w-info">
@@ -191,7 +209,7 @@ export function SpacesCard({ size, mark, name, useBoard, useFile, t }: CardProps
             <span className="sp-w-slots">
               {windows.length > 0 ? (
                 windows.slice(0, 2).map((w) => (
-                  <span key={w.label} className="sp-w-slot">
+                  <span key={w.label} className="sp-w-slot" data-quick-item={`${space.id}|${w.label}`}>
                     {w.label}
                   </span>
                 ))
@@ -219,13 +237,14 @@ function requiresSpacesForm(board: SpacesBoard, space: CitySpace): boolean {
   return access.blockedByCooldown || (!access.instant && access.missingAny.length > 0 && space.rule === "direct");
 }
 
-export function SpacesQuick({ go, useBoard, useCity, toast, book, t }: QuickProps): ReactNode {
+export function SpacesQuick({ item, go, useBoard, useCity, toast, book, t }: QuickProps): ReactNode {
   const board = useBoard((b) => b);
   const closed = useCity((c) => c.closed !== undefined);
   const rows = useMemo(() => activeRoomRows(board, 6), [board]);
   const defaultSpaceId = rows.find((r) => r.windows.length > 0)?.space.id ?? rows[0]?.space.id ?? "";
-  const [spaceId, setSpaceId] = useState<string>("");
-  const [slotLabel, setSlotLabel] = useState<string>("");
+  const [initSpace = "", initSlot = ""] = (item ?? "").split("|");
+  const [spaceId, setSpaceId] = useState<string>(initSpace);
+  const [slotLabel, setSlotLabel] = useState<string>(initSlot);
   const [purpose, setPurpose] = useState<QuickPurpose>("Working Group");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -238,11 +257,6 @@ export function SpacesQuick({ go, useBoard, useCity, toast, book, t }: QuickProp
     return (
       <div className="sp-q">
         <p className="sp-w-none">{t("No spaces yet.")}</p>
-        <div className="sp-q-foot">
-          <button type="button" className="sp-q-link" onClick={() => go("/spaces")}>
-            {t("Open Spaces ↗")}
-          </button>
-        </div>
       </div>
     );
   }
@@ -354,9 +368,7 @@ export function SpacesQuick({ go, useBoard, useCity, toast, book, t }: QuickProp
       ) : null}
 
       <div className="sp-q-foot">
-        <button type="button" className="sp-q-link" onClick={() => go("/spaces")}>
-          {t("Open Spaces ↗")}
-        </button>
+        <span className="sp-q-meta">{selectedSlot ? `${activeRow.code} · ${selectedSlot.label}` : activeRow.code}</span>
         {closed ? (
           <span className="sp-q-meta">{t("This city has closed.")}</span>
         ) : !signedIn ? (

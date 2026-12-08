@@ -42,6 +42,17 @@ const STAMP: Readonly<Record<Standing, (t: Say) => string>> = {
   visiting: (t) => t("VISITING"),
 };
 
+function CivicSealWatermark(): ReactNode {
+  return (
+    <svg className="pp-seal-svg" viewBox="0 0 120 120" aria-hidden="true">
+      <circle cx="60" cy="60" r="52" fill="none" stroke="currentColor" strokeWidth="1.2" strokeDasharray="3 3" />
+      <circle cx="60" cy="60" r="40" fill="none" stroke="currentColor" strokeWidth="1" />
+      <circle cx="60" cy="60" r="26" fill="none" stroke="currentColor" strokeWidth="0.8" strokeDasharray="2 2" />
+      <polygon points="60,22 72,56 60,48 48,56" fill="none" stroke="currentColor" strokeWidth="1" />
+    </svg>
+  );
+}
+
 export function PassportPass({ mark, name, useBooklet, useCode, login, signup, t }: Props): ReactNode {
   const did = useBooklet((booklet) => booklet.holder.did);
   const holder = useBooklet((booklet) => booklet.holder.name);
@@ -53,6 +64,7 @@ export function PassportPass({ mark, name, useBooklet, useCode, login, signup, t
     return (
       <div className="pp-w" data-guest="">
         <DeskCard>
+          <CivicSealWatermark />
           <span className="pp-notch pp-notch-left" aria-hidden="true" />
           <span className="pp-notch pp-notch-right" aria-hidden="true" />
           <DeskHead
@@ -67,8 +79,13 @@ export function PassportPass({ mark, name, useBooklet, useCode, login, signup, t
             }
           />
           <div className="pp-guest-stub">
-            <b className="pp-w-name">{t("Civic Visa · Visiting")}</b>
-            <span className="pp-w-standing">did:zu</span>
+            <span className="pp-guest-sigil" aria-hidden="true">
+              <Sigil value="did:zu:guest" size={34} />
+            </span>
+            <div className="pp-guest-copy">
+              <b className="pp-w-name">{t("Civic Visa · Visiting")}</b>
+              <span className="pp-w-standing">did:zu</span>
+            </div>
           </div>
           <div className="pp-guest-acts">
             <a
@@ -111,6 +128,7 @@ export function PassportPass({ mark, name, useBooklet, useCode, login, signup, t
   return (
     <div className="pp-w">
       <DeskCard>
+        <CivicSealWatermark />
         <span className="pp-notch pp-notch-left" aria-hidden="true" />
         <span className="pp-notch pp-notch-right" aria-hidden="true" />
         <a className="pp-w-qr" href="/passport#code" aria-label={t("Identity code")}>

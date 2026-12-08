@@ -438,7 +438,7 @@ function Item({
 
   if (photo) {
     return (
-      <a className="arc-w-item arc-w-item-photo" href={href}>
+      <a className="arc-w-item arc-w-item-photo" href={href} data-quick-item={b.id}>
         <span className="arc-w-photo-box">
           {src ? (
             <img className="arc-w-pic" src={src} alt={title} loading="lazy" draggable={false} />
@@ -461,7 +461,7 @@ function Item({
   }
 
   return (
-    <a className="arc-w-item" href={href}>
+    <a className="arc-w-item" href={href} data-quick-item={b.id}>
       <span className={`arc-w-doc arc-w-k-${b.kind}`}>
         <span className="arc-w-kind">{kindWord(b, t)}</span>
         <span className="arc-w-text" dir="auto">
@@ -513,7 +513,9 @@ export function ArchiveCard({ mark, name, choice, useArchive, useNames, useNow, 
           ))}
         </div>
       ) : (
-        <p className="arc-w-none">{w.read ? t("Nothing shared yet") : null}</p>
+        <div className="arc-w-resting" data-loading={!w.read || w.syncing ? "" : undefined}>
+          <p className="arc-w-none">{w.read && !w.syncing ? t("Nothing shared yet") : null}</p>
+        </div>
       )}
     </DeskCard>
   );
@@ -570,10 +572,29 @@ export function ArchiveRecordingsCard({ size, mark, name, useArchive, useNames, 
   }, [playing, totalMs]);
 
   if (!lead) {
+    const restBars = waveformBars("archive-resting", 24);
+    const ready = w.read && !w.syncing;
     return (
       <DeskCard>
         <DeskHead mark={mark} name={name} href="/archive" />
-        <p className="arc-w-none">{w.read ? t("No recordings yet.") : null}</p>
+        <div className="arc-w-rec-rest" data-loading={!ready ? "" : undefined}>
+          <svg className="arc-w-rest-wave" viewBox={`0 0 ${restBars.length * 8} 28`} aria-hidden="true">
+            {restBars
+              .map((h, step) => ({ id: `rest-${step}`, h: Math.max(4, Math.round(h * 0.55)), step }))
+              .map((bar) => (
+                <rect
+                  key={bar.id}
+                  x={bar.step * 8}
+                  y={26 - bar.h}
+                  width="4.4"
+                  height={bar.h}
+                  rx="2.2"
+                  fill="color-mix(in srgb, var(--ui-ink) 16%, var(--ui-line))"
+                />
+              ))}
+          </svg>
+          <p className="arc-w-none">{ready ? t("No recordings yet.") : null}</p>
+        </div>
       </DeskCard>
     );
   }

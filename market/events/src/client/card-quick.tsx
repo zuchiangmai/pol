@@ -1,8 +1,6 @@
 import { EVENT_SPAN_MS } from "@pol/app-kit";
 import type { EntryProps } from "@pol/ui";
-import type { DeskMark } from "@pol/ui-kit/desk-card";
-import { Icon } from "@pol/ui-kit/figures";
-import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { eventsIn } from "../helpers.ts";
 import type { Ev } from "../model.ts";
 import {
@@ -39,44 +37,6 @@ type Say = QuickProps["t"];
 function safeInvoke(fn: ((eventId: string) => Promise<void> | void) | undefined, id: string): void {
   if (!fn) return;
   void Promise.resolve(fn(id)).catch(() => undefined);
-}
-
-function QuickBar({
-  mark,
-  title,
-  href = "/events",
-  openLabel,
-  closeLabel,
-  go,
-  close,
-}: {
-  readonly mark: DeskMark;
-  readonly title: string;
-  readonly href?: string;
-  readonly openLabel: string;
-  readonly closeLabel: string;
-  readonly go: (href: string) => void;
-  readonly close: () => void;
-}): ReactNode {
-  const ground = mark.colors ? ({ "--c": mark.colors.c, "--l": mark.colors.l } as CSSProperties) : undefined;
-  return (
-    <div className="ev-q-head">
-      <span className="ev-q-brand">
-        <span className={`dc-mark ${mark.ground}`} style={ground} aria-hidden="true">
-          <Icon name={mark.icon} />
-        </span>
-        <strong className="ev-q-title">{title}</strong>
-      </span>
-      <span className="ev-q-head-acts">
-        <button type="button" className="ev-q-link" onClick={() => go(href)}>
-          {openLabel}
-        </button>
-        <button type="button" className="ev-q-close" aria-label={closeLabel} onClick={close}>
-          ✕
-        </button>
-      </span>
-    </div>
-  );
 }
 
 function QuickJoinAction({
@@ -143,7 +103,7 @@ export function BraunRuler({ progress, t }: { readonly progress: SeasonProgress;
   );
 }
 
-export function EventsFeaturedQuick({ mark, name, close, go, useEvents, useClock, useFile, join, leave, t }: QuickProps): ReactNode {
+export function EventsFeaturedQuick({ item, go, useEvents, useClock, useFile, join, leave, t }: QuickProps): ReactNode {
   const world = useEvents((snap) => snap.world);
   const city = useEvents((snap) => snap.city);
   const me = useEvents((snap) => snap.me);
@@ -151,14 +111,13 @@ export function EventsFeaturedQuick({ mark, name, close, go, useEvents, useClock
 
   const list = useMemo(() => quickFeaturedList(world, city, me, now), [world, city, me, now]);
   const repeated = useMemo(() => recurringTitlesOf(world.values()), [world]);
-  const [selectedId, setSelectedId] = useState<string>("");
+  const [selectedId, setSelectedId] = useState<string>(item ?? "");
 
   const cur = list.find((e) => e.id === selectedId) ?? list[0];
 
   if (!cur) {
     return (
       <div className="ev-q">
-        <QuickBar mark={mark} title={name} openLabel={t("All Events")} closeLabel={t("Close")} go={go} close={close} />
         <p className="ev-q-empty">{t("No upcoming events")}</p>
       </div>
     );
@@ -174,7 +133,6 @@ export function EventsFeaturedQuick({ mark, name, close, go, useEvents, useClock
 
   return (
     <div className="ev-q">
-      <QuickBar mark={mark} title={name} href="/events" openLabel={t("All Events")} closeLabel={t("Close")} go={go} close={close} />
       {list.length > 1 ? (
         <div className="ev-q-tabs" role="tablist">
           {list.map((item) => {
@@ -246,7 +204,7 @@ export function EventsFeaturedQuick({ mark, name, close, go, useEvents, useClock
   );
 }
 
-export function EventsWeekQuick({ mark, name, close, go, useEvents, useClock, join, leave, t }: QuickProps): ReactNode {
+export function EventsWeekQuick({ item, go, useEvents, useClock, join, leave, t }: QuickProps): ReactNode {
   const world = useEvents((snap) => snap.world);
   const city = useEvents((snap) => snap.city);
   const me = useEvents((snap) => snap.me);
@@ -260,18 +218,17 @@ export function EventsWeekQuick({ mark, name, close, go, useEvents, useClock, jo
     return peakBucket?.key ?? todayBucket?.key ?? week.days[0]?.key ?? "";
   }, [week]);
 
-  const [pickedKey, setPickedKey] = useState<string>("");
+  const [pickedKey, setPickedKey] = useState<string>(item ?? "");
   const [hideRecurring, setHideRecurring] = useState(false);
 
   const activeDay = week.days.find((d) => d.key === pickedKey) ?? week.days.find((d) => d.key === defaultDay) ?? week.days[0];
   const items = useMemo(
-    () => (activeDay ? activeDay.items.filter((item) => !hideRecurring || !item.recurring) : []),
+    () => (activeDay ? activeDay.items.filter((entry) => !hideRecurring || !entry.recurring) : []),
     [activeDay, hideRecurring],
   );
 
   return (
     <div className="ev-q">
-      <QuickBar mark={mark} title={name} href="/events" openLabel={t("All Events")} closeLabel={t("Close")} go={go} close={close} />
       <div className="ev-q-week-strip" role="tablist">
         {week.days.map((d) => {
           const active = d.key === activeDay?.key;
@@ -328,14 +285,14 @@ export function EventsWeekQuick({ mark, name, close, go, useEvents, useClock, jo
   );
 }
 
-export function EventsTimelineQuick({ mark, name, close, go, useEvents, useClock, join, leave, t }: QuickProps): ReactNode {
+export function EventsTimelineQuick({ item, go, useEvents, useClock, join, leave, t }: QuickProps): ReactNode {
   const world = useEvents((snap) => snap.world);
   const city = useEvents((snap) => snap.city);
   const me = useEvents((snap) => snap.me);
   const now = useClock((n) => n);
 
   const pulse = useMemo(() => pulseTodayOf(world, city, now), [world, city, now]);
-  const [venueFilter, setVenueFilter] = useState<string>("");
+  const [venueFilter, setVenueFilter] = useState<string>(item ?? "");
   const [hideRecurring, setHideRecurring] = useState(false);
 
   const venues = useMemo(() => {
@@ -362,7 +319,6 @@ export function EventsTimelineQuick({ mark, name, close, go, useEvents, useClock
 
   return (
     <div className="ev-q">
-      <QuickBar mark={mark} title={name} href="/events" openLabel={t("All Events")} closeLabel={t("Close")} go={go} close={close} />
       <div className="ev-q-filter-bar">
         <div className="ev-q-tabs">
           <button
@@ -425,20 +381,19 @@ export function EventsTimelineQuick({ mark, name, close, go, useEvents, useClock
   );
 }
 
-export function EventsSeasonsQuick({ mark, name, close, go, useEvents, useClock, join, leave, t }: QuickProps): ReactNode {
+export function EventsSeasonsQuick({ item, go, useEvents, useClock, join, leave, t }: QuickProps): ReactNode {
   const world = useEvents((snap) => snap.world);
   const city = useEvents((snap) => snap.city);
   const me = useEvents((snap) => snap.me);
   const now = useClock((n) => n);
 
   const seasons = useMemo(() => shownSeasons(world, city, now), [world, city, now]);
-  const [pickedId, setPickedId] = useState<string>("");
+  const [pickedId, setPickedId] = useState<string>(item ?? "");
   const cur = seasons.find((s) => s.id === pickedId) ?? seasons[0];
 
   if (!cur) {
     return (
       <div className="ev-q">
-        <QuickBar mark={mark} title={name} openLabel={t("All Events")} closeLabel={t("Close")} go={go} close={close} />
         <p className="ev-q-empty">{t("No Seasons on now or coming")}</p>
       </div>
     );
@@ -450,15 +405,6 @@ export function EventsSeasonsQuick({ mark, name, close, go, useEvents, useClock,
 
   return (
     <div className="ev-q">
-      <QuickBar
-        mark={mark}
-        title={cur.title || name}
-        href={seasonHref}
-        openLabel={t("Open Season")}
-        closeLabel={t("Close")}
-        go={go}
-        close={close}
-      />
       {seasons.length > 1 ? (
         <div className="ev-q-tabs" role="tablist">
           {seasons.map((s) => {
@@ -482,7 +428,9 @@ export function EventsSeasonsQuick({ mark, name, close, go, useEvents, useClock,
       <div className="ev-q-season-box">
         <div className="ev-q-season-top">
           <span className="ev-q-season-span">{seasonSpan(cur)}</span>
-          <span className="ev-tag-soft">{t("{n, plural, one {# event} other {# events}}", { n: children.length })}</span>
+          <button type="button" className="ev-pill-btn" data-variant="soft" onClick={() => go(seasonHref)}>
+            {t("Open Season")}
+          </button>
         </div>
         <BraunRuler progress={progress} t={t} />
       </div>
@@ -511,7 +459,7 @@ export function EventsSeasonsQuick({ mark, name, close, go, useEvents, useClock,
   );
 }
 
-export function EventsNextQuick({ mark, name, choice, close, go, useEvents, useClock, join, leave, t }: QuickProps): ReactNode {
+export function EventsNextQuick({ choice, go, useEvents, useClock, join, leave, t }: QuickProps): ReactNode {
   const world = useEvents((snap) => snap.world);
   const city = useEvents((snap) => snap.city);
   const me = useEvents((snap) => snap.me);
@@ -526,7 +474,6 @@ export function EventsNextQuick({ mark, name, choice, close, go, useEvents, useC
 
   return (
     <div className="ev-q">
-      <QuickBar mark={mark} title={name} href="/events" openLabel={t("All Events")} closeLabel={t("Close")} go={go} close={close} />
       <div className="ev-q-tabs" role="tablist">
         {options.map((opt) => {
           const active = opt.value === activeScope;

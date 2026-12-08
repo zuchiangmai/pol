@@ -1,24 +1,49 @@
 .pp-w {
-  --pp-ground: var(--ui-ink);
-  --pp-ink: var(--ui-raised);
+  --pp-ground: linear-gradient(155deg, var(--desk-card, var(--ui-raised)) 0%, color-mix(in srgb, var(--ui-clay) 8%, var(--ui-bg)) 100%);
+  --pp-ink: var(--ui-ink);
   --pp-paper: var(--ui-raised);
   --pp-print: var(--ui-ink);
-  --pp-notch-bg: var(--ui-bg);
+  --pp-qr-paper: var(--ui-raised);
+  --pp-qr-print: var(--ui-ink);
+  --pp-notch-bg: var(--desk-ground, var(--ui-bg));
   height: 100%;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .pp-w {
-    --pp-ground: color-mix(in srgb, var(--ui-accent) 18%, var(--ui-bg));
+    --pp-ground: linear-gradient(
+      155deg,
+      color-mix(in srgb, var(--ui-accent) 16%, var(--desk-card, var(--ui-raised))) 0%,
+      var(--desk-card, var(--ui-raised)) 100%
+    );
     --pp-ink: var(--ui-ink);
-    --pp-paper: var(--ui-ink);
-    --pp-print: var(--ui-bg);
+    --pp-paper: color-mix(in srgb, var(--ui-ink) 8%, var(--ui-raised));
+    --pp-print: var(--ui-ink);
+    --pp-qr-paper: var(--ui-ink);
+    --pp-qr-print: var(--ui-bg);
   }
 }
 :root[data-theme="dark"] .pp-w {
-  --pp-ground: color-mix(in srgb, var(--ui-accent) 18%, var(--ui-bg));
+  --pp-ground: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--ui-accent) 16%, var(--desk-card, var(--ui-raised))) 0%,
+    var(--desk-card, var(--ui-raised)) 100%
+  );
   --pp-ink: var(--ui-ink);
-  --pp-paper: var(--ui-ink);
-  --pp-print: var(--ui-bg);
+  --pp-paper: color-mix(in srgb, var(--ui-ink) 8%, var(--ui-raised));
+  --pp-print: var(--ui-ink);
+  --pp-qr-paper: var(--ui-ink);
+  --pp-qr-print: var(--ui-bg);
+}
+
+.pp-seal-svg {
+  position: absolute;
+  inset-inline-end: -22px;
+  bottom: -24px;
+  width: 118px;
+  height: 118px;
+  color: var(--pp-ink);
+  opacity: 0.07;
+  pointer-events: none;
 }
 
 .pp-w > .dc {
@@ -87,9 +112,10 @@
   color: color-mix(in srgb, var(--ui-ok) 82%, var(--pp-ink));
 }
 
-.pp-w .dc-head {
+.pp-w .dc-head,
+.pp-w .dc-head[data-light] {
   grid-area: head;
-  color: color-mix(in srgb, var(--pp-ink) 84%, transparent);
+  color: color-mix(in srgb, var(--pp-ink) 86%, transparent);
 }
 
 .dc .pp-w-qr {
@@ -99,9 +125,11 @@
   width: min(calc(100cqh - 24px), 46cqw);
   aspect-ratio: 1;
   padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--pp-ink) 12%, transparent);
   border-radius: 10px;
-  background: var(--pp-paper);
-  color: var(--pp-print);
+  background: var(--pp-qr-paper);
+  color: var(--pp-qr-print);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--ui-ink) 6%, transparent);
 }
 .pp-w-qr svg {
   display: block;
@@ -161,12 +189,37 @@
 }
 
 .pp-guest-stub {
+  position: relative;
+  z-index: 1;
   display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0 6px;
+  border-top: 1px dashed color-mix(in srgb, var(--pp-ink) 18%, transparent);
+  border-bottom: 1px dashed color-mix(in srgb, var(--pp-ink) 18%, transparent);
+}
+
+.pp-guest-sigil {
+  display: grid;
+  flex: none;
+  place-items: center;
+  padding: 3px;
+  border: 1px solid color-mix(in srgb, var(--pp-ink) 10%, transparent);
+  border-radius: 9px;
+  background: var(--pp-paper);
+}
+
+.pp-guest-sigil > * {
+  display: block;
+  border-radius: 6px;
+}
+
+.pp-guest-copy {
+  display: flex;
+  flex: 1 1 0;
   flex-direction: column;
-  gap: 2px;
-  padding: 6px 0 4px;
-  border-top: 1px dashed color-mix(in srgb, var(--pp-ink) 22%, transparent);
-  border-bottom: 1px dashed color-mix(in srgb, var(--pp-ink) 22%, transparent);
+  gap: 1px;
+  min-width: 0;
 }
 
 .pp-guest-stub .pp-w-standing {
@@ -174,6 +227,8 @@
 }
 
 .pp-guest-acts {
+  position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
@@ -183,8 +238,9 @@
   display: grid;
   place-items: center;
   height: 28px;
+  border: 1px solid color-mix(in srgb, var(--pp-ink) 14%, transparent);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--pp-ink) 14%, transparent);
+  background: color-mix(in srgb, var(--pp-ink) 6%, var(--pp-paper));
   color: var(--pp-ink);
   font-size: 12px;
   font-weight: 650;
@@ -192,6 +248,7 @@
 }
 
 .dc .pp-guest-btn[data-primary] {
+  border-color: transparent;
   background: var(--ui-clay);
   color: var(--ui-on-accent);
 }
