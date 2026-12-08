@@ -26,6 +26,7 @@ import type { BodyScan, Counts, LastLab, LatestRow } from "./db/handlers.ts";
 import type { TakeState } from "./db/handoff.ts";
 import { type FdSession, withBestJump } from "./fd-model.ts";
 import { FdReportRow } from "./fd-report.tsx";
+import { placeCards } from "./masonry.ts";
 import { type Category, type DbShut, type DbView, digits, groupLatest, type Shown, shownOf, sourceKind } from "./model.ts";
 import { metricName, metricTerm, resultText } from "./names.ts";
 import { Banner, MetricName, RowButton, TopBar } from "./parts.tsx";
@@ -408,6 +409,8 @@ export function Home(p: HomeProps) {
 
 const SHOWN = 4;
 
+const SNAP = 48;
+
 function useMasonry() {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
@@ -415,19 +418,30 @@ function useMasonry() {
     const lay = () => {
       const items = [...box.children].filter((c): c is HTMLElement => c instanceof HTMLElement);
       const style = getComputedStyle(box);
-      if (style.gridTemplateColumns.split(" ").filter(Boolean).length < 2) {
+      const cols = Number.parseInt(style.getPropertyValue("--h-cols"), 10) || 1;
+      for (const el of items) {
+        el.style.gridColumn = "";
+        el.style.gridRow = "";
+      }
+      if (cols < 2) {
         delete box.dataset.masonry;
-        for (const el of items) el.style.gridRowEnd = "";
         return;
       }
       box.dataset.masonry = "";
-      const row = Number.parseFloat(getComputedStyle(box).gridAutoRows) || 1;
       const gap = Number.parseFloat(style.columnGap) || 0;
-      for (const el of items) el.style.gridRowEnd = `span ${Math.ceil((el.offsetHeight + gap) / row)}`;
+      const heights = items.map((el) => Math.max(1, el.offsetHeight));
+      const slots = placeCards(heights, cols, gap, SNAP);
+      items.forEach((el, i) => {
+        const slot = slots[i];
+        if (!slot) return;
+        el.style.gridColumn = String(slot.col + 1);
+        el.style.gridRow = `${slot.top + 1} / span ${heights[i]}`;
+      });
     };
     const sizes = new ResizeObserver(lay);
     const watch = () => {
       sizes.disconnect();
+      sizes.observe(box);
       for (const el of box.children) sizes.observe(el);
       lay();
     };

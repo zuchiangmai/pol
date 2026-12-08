@@ -465,10 +465,10 @@
   @media (prefers-reduced-motion: reduce) { .h-hold-ico[data-pulse], .h-skel span { animation: none; } }
 
   
-  .h-cards { display: grid; grid-template-columns: 1fr; gap: 12px; align-items: start; }
-  .h-cat { background: var(--h-card); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 16px; box-shadow: var(--h-card-shadow); }
+  .h-cards { --h-cols: 1; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+  .h-cat { min-inline-size: 0; background: var(--h-card); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 16px; box-shadow: var(--h-card-shadow); }
   .h-cat-h { display: flex; align-items: center; gap: 12px; }
-  .h-cat-h h2 { margin: 0; flex: 1; font-size: 17px; line-height: 1.35; font-weight: 600; white-space: nowrap; }
+  .h-cat-h h2 { margin: 0; flex: 1; font-size: 17px; line-height: 1.35; font-weight: 600; word-break: keep-all; text-wrap: balance; }
   .h-cat-d { font-size: 12px; color: var(--h-muted); font-variant-numeric: tabular-nums; }
   .h-cat-h:has(.h-up) { flex-wrap: wrap; }
   .h-up { display: inline-flex; align-items: center; gap: 6px; block-size: 36px; padding-inline: 12px 14px; border: 0; border-radius: 999px; background: var(--h-accent); color: var(--h-on); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: filter .15s, scale .15s ease-out; }
@@ -609,13 +609,13 @@
     .h-dash .h-top-r { display: none; }
   }
   
-  @container app (min-width: 880px) { .h-cards { grid-template-columns: repeat(2, 1fr); } }
+  @container app (min-width: 880px) { .h-cards { --h-cols: 2; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .h-cards[data-masonry] { grid-auto-rows: 1px; row-gap: 0; }
   @media print {
     .h-cards[data-masonry] { grid-auto-rows: auto; row-gap: 16px; }
-    .h-cards[data-masonry] > * { grid-row-end: auto !important; }
+    .h-cards[data-masonry] > * { grid-row: auto !important; grid-column: auto !important; }
   }
-  @container app (min-width: 1100px) { .h-cards { grid-template-columns: repeat(3, 1fr); } }
+  @container app (min-width: 1100px) { .h-cards { --h-cols: 3; grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
   
   .h-secs { display: grid; grid-template-columns: 1fr; gap: 12px; }
