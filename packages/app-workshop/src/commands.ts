@@ -80,8 +80,14 @@ interface Ret {
 
 const B = s.boolean();
 const T = s.text(128);
-const AA = s.object({ app: T });
-const TA = s.object({ app: T, on: B });
+const CATALOG_APP = s.doc(T, "Workshop app ID or short name");
+const INSTALLED_APP = s.doc(T, "Installed app ID or short name");
+const AA = s.object({ app: CATALOG_APP });
+const IA = s.object({ app: INSTALLED_APP });
+const TA = s.object({
+  app: CATALOG_APP,
+  on: s.doc(B, "True to set the city catalog flag, false to clear it"),
+});
 
 const findBy = <TItem extends { readonly id: string; readonly name: string; readonly publisher: string }>(
   ref: string,
@@ -120,9 +126,13 @@ export function workshopCommands(ops: WorkshopCommandOps) {
   return defineCommands<Args, Ret>(
     {
       list: {
-        doc: "List.",
+        doc: "List apps available in the current city Workshop catalog, with optional search and category filters.",
         effect: "read",
-        args: s.object({ search: s.optional(s.string(128)), category: s.optional(s.string(64)), includeDown: s.optional(B) }),
+        args: s.object({
+          search: s.optional(s.doc(s.string(128), "Optional keyword filter matching app name, title, or summary")),
+          category: s.optional(s.doc(s.string(64), "Optional category filter")),
+          includeDown: s.optional(s.doc(B, "Include listings taken down by city coordinators")),
+        }),
         async run({ search, category, includeDown }) {
           if (!ops.market().read) await ops.open();
           const m = ops.market();
@@ -139,9 +149,11 @@ export function workshopCommands(ops: WorkshopCommandOps) {
         },
       },
       installed: {
-        doc: "Installed.",
+        doc: "List Workshop apps installed on this device along with active host services.",
         effect: "read",
-        args: s.object({ enabledOnly: s.optional(B) }),
+        args: s.object({
+          enabledOnly: s.optional(s.doc(B, "Return only currently enabled apps")),
+        }),
         async run({ enabledOnly }) {
           if (!ops.market().read) await ops.open();
           const d = ops.device();
@@ -150,9 +162,11 @@ export function workshopCommands(ops: WorkshopCommandOps) {
         },
       },
       visit: {
-        doc: "Visit.",
+        doc: "Switch the Workshop catalog view to browse another city by DID.",
         effect: "write",
-        args: s.object({ city: T }),
+        args: s.object({
+          city: s.doc(T, "Target city DID to browse"),
+        }),
         nextStep: "Pass DID.",
         async run({ city }) {
           const target = city.trim();
@@ -161,7 +175,7 @@ export function workshopCommands(ops: WorkshopCommandOps) {
         },
       },
       install: {
-        doc: "Install.",
+        doc: "Install an app from the current city Workshop catalog onto this device.",
         effect: "write",
         args: AA,
         nextStep: "workshop.list",
@@ -176,9 +190,9 @@ export function workshopCommands(ops: WorkshopCommandOps) {
         },
       },
       enable: {
-        doc: "Enable.",
+        doc: "Enable a disabled app that is already installed on this device.",
         effect: "write",
-        args: AA,
+        args: IA,
         run: ({ app }) =>
           onInst(
             app,
@@ -187,9 +201,9 @@ export function workshopCommands(ops: WorkshopCommandOps) {
           ),
       },
       disable: {
-        doc: "Disable.",
+        doc: "Disable an installed app on this device without removing its local data.",
         effect: "write",
-        args: AA,
+        args: IA,
         run: ({ app }) =>
           onInst(
             app,
@@ -198,34 +212,34 @@ export function workshopCommands(ops: WorkshopCommandOps) {
           ),
       },
       remove: {
-        doc: "Remove.",
+        doc: "Uninstall an app from this device by app ID or short name.",
         effect: "write",
         confirm: true,
-        args: AA,
+        args: IA,
         run: ({ app }) => onInst(app, ops.uninstall, (id) => ({ id, removed: true })),
       },
       update: {
-        doc: "Update.",
+        doc: "Update an installed app on this device to the latest approved Workshop release.",
         effect: "write",
-        args: AA,
+        args: IA,
         run: ({ app }) => onInst(app, ops.update, (id) => ({ id, updated: true })),
       },
       setDefault: {
-        doc: "Default.",
+        doc: "Add or remove a Workshop app from the city default auto-installed app set (coordinator only).",
         effect: "write",
         args: TA,
         nextStep: "Check role.",
         run: ({ app, on }) => toggle(app, on, ops.setDefault),
       },
       setDesk: {
-        doc: "Home.",
+        doc: "Pin or unpin a Workshop app on the city home desk for residents (coordinator only).",
         effect: "write",
         args: TA,
         nextStep: "Check role.",
         run: ({ app, on }) => toggle(app, on, ops.setDesk),
       },
       setDown: {
-        doc: "Takedown.",
+        doc: "Take down a Workshop app listing from the city catalog or restore it (coordinator only).",
         effect: "write",
         confirm: true,
         args: TA,

@@ -64,8 +64,7 @@ interface Ret {
 }
 
 const B = s.boolean();
-const S128 = s.optional(s.string(128));
-const C128 = s.text(128);
+const C128 = s.doc(s.text(128), "City DID, handle, or display name");
 const T2K = s.text(2048);
 
 const ser = ({ about: _a, hue: _h, busy: _b, error: _e, from, until, ...rest }: VisaPage): VisaOut => ({
@@ -98,9 +97,12 @@ export function passportCommands(ops: PassportCommandOps) {
   return defineCommands<Args, Ret>(
     {
       show: {
-        doc: "Show.",
+        doc: "Show passport holder details, city visas, and any held invite for the active identity or a looked-up resident.",
         effect: "read",
-        args: s.object({ who: S128, city: S128 }),
+        args: s.object({
+          who: s.optional(s.doc(s.string(128), "Optional DID or @handle to look up; defaults to the active identity")),
+          city: s.optional(s.doc(s.string(128), "Optional city DID, handle, or display name to filter visas")),
+        }),
         async run({ who, city }) {
           await ops.ready?.();
           const book = ops.booklet();
@@ -124,9 +126,16 @@ export function passportCommands(ops: PassportCommandOps) {
         },
       },
       listVisas: {
-        doc: "Visas.",
+        doc: "List passport visas for the active identity, optionally filtered by visa standing.",
         effect: "read",
-        args: s.object({ kind: s.optional(s.oneOf("resident", "past", "held", "waiting", "visit")) }),
+        args: s.object({
+          kind: s.optional(
+            s.doc(
+              s.oneOf("resident", "past", "held", "waiting", "visit"),
+              "Optional visa kind filter (resident, past, held, waiting, or visit)",
+            ),
+          ),
+        }),
         async run({ kind }) {
           await ops.ready?.();
           const list = ops.booklet().pages;
@@ -134,9 +143,11 @@ export function passportCommands(ops: PassportCommandOps) {
         },
       },
       code: {
-        doc: "Code.",
+        doc: "Generate a signed passport proof code for the active identity, optionally scoped to a city.",
         effect: "read",
-        args: s.object({ city: S128 }),
+        args: s.object({
+          city: s.optional(s.doc(s.string(128), "Optional city DID, handle, or display name to include in the proof")),
+        }),
         nextStep: "Sign in.",
         async run({ city }) {
           if (!ops.signedIn()) return noId();
@@ -145,9 +156,11 @@ export function passportCommands(ops: PassportCommandOps) {
         },
       },
       joinWith: {
-        doc: "Hold.",
+        doc: "Accept or hold a city invitation link or invite code on this device.",
         effect: "write",
-        args: s.object({ code: T2K }),
+        args: s.object({
+          code: s.doc(T2K, "City invitation URL or invite code"),
+        }),
         nextStep: "Check invite.",
         async run({ code }) {
           const r = await ops.joinWith(code);
@@ -155,9 +168,12 @@ export function passportCommands(ops: PassportCommandOps) {
         },
       },
       claimInvite: {
-        doc: "Claim.",
+        doc: "Claim a held city invitation to join as a resident and optionally adopt its reserved handle.",
         effect: "write",
-        args: s.object({ city: C128, keepHandle: s.optional(B) }),
+        args: s.object({
+          city: C128,
+          keepHandle: s.optional(s.doc(B, "Set true to keep your existing handle instead of claiming the reserved handle")),
+        }),
         run: ({ city, keepHandle }) =>
           onCity(
             city,
@@ -167,9 +183,12 @@ export function passportCommands(ops: PassportCommandOps) {
           ),
       },
       acceptReserved: {
-        doc: "Settle.",
+        doc: "Accept or release a reserved handle seat assigned to the active identity in a city.",
         effect: "write",
-        args: s.object({ city: C128, keepHandle: B }),
+        args: s.object({
+          city: C128,
+          keepHandle: s.doc(B, "True to keep your current handle and release the seat, false to claim the reserved handle"),
+        }),
         run: ({ city, keepHandle }) =>
           onCity(
             city,
@@ -179,9 +198,13 @@ export function passportCommands(ops: PassportCommandOps) {
           ),
       },
       ask: {
-        doc: "Ask.",
+        doc: "Request residency in a city with an optional invitation token and note to coordinators.",
         effect: "write",
-        args: s.object({ city: C128, invitation: s.optional(s.string(2048)), note: s.optional(s.string(200)) }),
+        args: s.object({
+          city: C128,
+          invitation: s.optional(s.doc(s.string(2048), "Optional invitation URL or code")),
+          note: s.optional(s.doc(s.string(200), "Optional short note to city coordinators")),
+        }),
         run: ({ city, invitation, note }) =>
           onCity(
             city,
@@ -191,9 +214,11 @@ export function passportCommands(ops: PassportCommandOps) {
           ),
       },
       take: {
-        doc: "Take.",
+        doc: "Inspect and handle a scanned QR payload, login link, city invite, or signed passport proof code.",
         effect: "write",
-        args: s.object({ text: T2K }),
+        args: s.object({
+          text: s.doc(T2K, "Scanned QR text, login link, city invitation URL, or passport proof code"),
+        }),
         nextStep: "Pass code.",
         async run({ text }) {
           const r = await ops.take(text);
@@ -210,7 +235,7 @@ export function passportCommands(ops: PassportCommandOps) {
         },
       },
       leave: {
-        doc: "Leave.",
+        doc: "Relinquish residency in a city for the active identity.",
         effect: "write",
         confirm: true,
         args: s.object({ city: C128 }),

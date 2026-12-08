@@ -706,7 +706,7 @@ describe("check ratchet and plugin gates", () => {
     const clean = findCommandDocViolations(`
       const cmd = (effect: "read" | "write", doc: string) => ({ doc, effect });
       export const okCommands = () => defineCommands({
-        list: { doc: "List entries.", effect: "read" },
+        list: { doc: "List all entries.", effect: "read" },
         create: cmd("write", "Create an entry."),
       });
     `);
@@ -717,18 +717,28 @@ describe("check ratchet and plugin gates", () => {
       export const badCommands = () => defineCommands({
         noDoc: { effect: "read" },
         emptyDoc: { doc: "   ", effect: "write" },
-        noEffect: { doc: "Read state." },
-        badEffect: { doc: "Delete state.", effect: "delete" },
+        oneWordStub: { doc: "List.", effect: "read" },
+        publishStub: { doc: "Publish.", effect: "write" },
+        twoWordStub: { doc: "List services.", effect: "read" },
+        shortThreeWord: { doc: "Do a job.", effect: "write" },
+        noEffect: { doc: "Read current state." },
+        badEffect: { doc: "Delete current state.", effect: "delete" },
         helperEmptyDoc: cmd("read", ""),
-        helperBadEffect: cmd("mutate", "Mutate state."),
+        helperStubDoc: cmd("write", "Publish."),
+        helperBadEffect: cmd("mutate", "Mutate current state."),
       });
     `);
     expect(bad.map((h) => `${h.command}:${h.kind}`)).toEqual([
       "noDoc:missing-doc",
       "emptyDoc:empty-doc",
+      "oneWordStub:stub-doc",
+      "publishStub:stub-doc",
+      "twoWordStub:stub-doc",
+      "shortThreeWord:stub-doc",
       "noEffect:missing-effect",
       "badEffect:invalid-effect",
       "helperEmptyDoc:empty-doc",
+      "helperStubDoc:stub-doc",
       "helperBadEffect:invalid-effect",
     ]);
 
@@ -739,16 +749,32 @@ describe("check ratchet and plugin gates", () => {
           export const demoCommands = () => defineCommands({
             missingDoc: { effect: "read" },
             emptyDoc: { doc: "", effect: "write" },
-            missingEffect: { doc: "Inspect demo." },
+            listStub: { doc: "List.", effect: "read" },
+            publishStub: { doc: "Publish.", effect: "write" },
+            missingEffect: { doc: "Inspect demo state." },
           });
         `,
       },
       [],
     );
     const problems = check(root, []).filter((p) => p.startsWith("[command-doc-required]"));
-    expect(problems).toHaveLength(3);
+    expect(problems).toHaveLength(5);
     expect(problems.some((p) => p.includes("'missingDoc'") && p.includes("missing a 'doc'"))).toBe(true);
     expect(problems.some((p) => p.includes("'emptyDoc'") && p.includes("empty or non-literal 'doc'"))).toBe(true);
+    expect(
+      problems.some(
+        (p) =>
+          p.includes("'listStub'") &&
+          p.includes('command doc "List." is a 1-2 word stub; write a concise action sentence (>= 3 words, >= 12 chars)'),
+      ),
+    ).toBe(true);
+    expect(
+      problems.some(
+        (p) =>
+          p.includes("'publishStub'") &&
+          p.includes('command doc "Publish." is a 1-2 word stub; write a concise action sentence (>= 3 words, >= 12 chars)'),
+      ),
+    ).toBe(true);
     expect(problems.some((p) => p.includes("'missingEffect'") && p.includes("missing an explicit 'effect'"))).toBe(true);
     expect(problems.every((p) => p.includes("Fix:"))).toBe(true);
   });

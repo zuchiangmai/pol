@@ -1178,7 +1178,8 @@ export function checkCliCatalogSync(root: string, pkgFiles?: ReadonlyMap<string,
 
 export interface CommandDocHit {
   readonly command: string;
-  readonly kind: "missing-doc" | "empty-doc" | "missing-effect" | "invalid-effect";
+  readonly kind: "missing-doc" | "empty-doc" | "stub-doc" | "missing-effect" | "invalid-effect";
+  readonly doc?: string;
   readonly line: number;
   readonly col: number;
 }
@@ -1224,9 +1225,9 @@ export function findCommandDocViolations(text: string, path?: string): CommandDo
   });
 
   const hits: CommandDocHit[] = [];
-  const pushHit = (command: string, kind: CommandDocHit["kind"], offset: number): void => {
+  const pushHit = (command: string, kind: CommandDocHit["kind"], offset: number, doc?: string): void => {
     const loc = lineColOf(text, offset);
-    hits.push({ command, kind, line: loc.line, col: loc.col });
+    hits.push({ command, kind, ...(doc !== undefined ? { doc } : {}), line: loc.line, col: loc.col });
   };
 
   const inspectSpecObject = (
@@ -1254,6 +1255,11 @@ export function findCommandDocViolations(text: string, path?: string): CommandDo
         const val = staticStringValue(resolved.expr);
         if (val === undefined || val.trim() === "") {
           pushHit(command, "empty-doc", resolved.offset);
+        } else {
+          const trimmed = val.trim();
+          if (trimmed.length < 12 || trimmed.split(/\s+/).length < 3) {
+            pushHit(command, "stub-doc", resolved.offset, trimmed);
+          }
         }
       }
     }
@@ -2308,6 +2314,11 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
         } else if (hit.kind === "empty-doc") {
           problems.push(
             `[command-doc-required] ${file.path}:${hit.line}:${hit.col} — command '${hit.command}' in defineCommands(...) has an empty or non-literal 'doc' description\n  Fix: set doc to a concise non-empty string literal on '${hit.command}'`,
+          );
+        } else if (hit.kind === "stub-doc") {
+          const trimmed = hit.doc ?? "";
+          problems.push(
+            `[command-doc-required] ${file.path}:${hit.line}:${hit.col} — command '${hit.command}' in defineCommands(...) has a 1-2 word stub 'doc' description ("${trimmed}")\n  Fix: command doc "${trimmed}" is a 1-2 word stub; write a concise action sentence (>= 3 words, >= 12 chars) so CLI --help and MCP tools are self-explanatory`,
           );
         } else if (hit.kind === "missing-effect") {
           problems.push(
