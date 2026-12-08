@@ -200,6 +200,7 @@ export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
     "  pol svc <list|schema|call> --host <url> [options]",
     "  pol host status --dir <data-dir> [--json]",
     "  pol daemon <start|status|stop> [--dir <path>] [--city <did-or-url>] [--local] [--json]",
+    "  pol plugin <init|build|check> [options]",
     "  pol completion <bash|zsh|fish>",
     "  pol agent <start|get|watch|approve|say|stop|list> --host <url> [options]",
     "  pol --profile <host|dev|device|page|health|cli|mcp> [--patch <layer.json>]... [--dump]",

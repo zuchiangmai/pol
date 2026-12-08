@@ -20,6 +20,7 @@ const BUILTIN_SUBCOMMANDS = [
   { name: "svc", summary: "Inspect and call host zu-svc services" },
   { name: "host", summary: "Inspect a host data directory read-only" },
   { name: "daemon", summary: "Manage local warm CLI daemon" },
+  { name: "plugin", summary: "Scaffold, build, and check workshop plugins" },
   { name: "completion", summary: "Generate bash, zsh, or fish shell completions" },
 ] as const;
 
@@ -48,6 +49,7 @@ const CONFIG_KEYS = ["city", "host", "local", "daemon"] as const;
 const SVC_SUBS = ["list", "schema", "call"] as const;
 const HOST_SUBS = ["status"] as const;
 const DAEMON_SUBS = ["start", "status", "stop"] as const;
+const PLUGIN_SUBS = ["init", "build", "check"] as const;
 const COMPLETION_SHELLS = ["bash", "zsh", "fish"] as const;
 
 const COMPLETION_USAGE = `Usage: pol completion <bash|zsh|fish>
@@ -115,6 +117,12 @@ function renderBash(apps: readonly AppCatalogMeta[]): string {
     daemon)
       if [[ \${COMP_CWORD} -eq 2 ]]; then
         COMPREPLY=( $(compgen -W "${DAEMON_SUBS.join(" ")} --help" -- "\${cur}") )
+        return 0
+      fi
+      ;;
+    plugin)
+      if [[ \${COMP_CWORD} -eq 2 ]]; then
+        COMPREPLY=( $(compgen -W "${PLUGIN_SUBS.join(" ")} --help" -- "\${cur}") )
         return 0
       fi
       ;;
@@ -191,6 +199,12 @@ ${flagItems}
         return
       fi
       ;;
+    plugin)
+      if (( CURRENT == 3 )); then
+        compadd -- ${PLUGIN_SUBS.join(" ")} --help
+        return
+      fi
+      ;;
     completion)
       if (( CURRENT == 3 )); then
         compadd -- ${COMPLETION_SHELLS.join(" ")} --help
@@ -231,6 +245,9 @@ function renderFish(apps: readonly AppCatalogMeta[]): string {
   }
   for (const sub of DAEMON_SUBS) {
     lines.push(`complete -c pol -n '__fish_seen_subcommand_from daemon' -a '${sub}'`);
+  }
+  for (const sub of PLUGIN_SUBS) {
+    lines.push(`complete -c pol -n '__fish_seen_subcommand_from plugin' -a '${sub}'`);
   }
   for (const shell of COMPLETION_SHELLS) {
     lines.push(`complete -c pol -n '__fish_seen_subcommand_from completion' -a '${shell}'`);
