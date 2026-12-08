@@ -147,10 +147,15 @@ const draftFormatSchema = s.oneOf("short", "article");
 
 const articleBlockSchema = s.object({
   id: s.string(120),
-  kind: s.oneOf("heading", "paragraph", "quote", "image"),
+  kind: s.oneOf("heading", "paragraph", "quote", "image", "divider"),
   text: s.optional(s.string(25_000)),
+  html: s.optional(s.string(25_000)),
+  level: s.optional(s.int()),
   media: s.optional(mediaAttachmentSchema),
+  gallery: s.optional(s.array(mediaAttachmentSchema, 4)),
+  width: s.optional(s.oneOf("column", "wide")),
   caption: s.optional(s.string(400)),
+  cite: s.optional(s.string(200)),
   slide: s.optional(s.int()),
   timeLabel: s.optional(s.string(32)),
 });

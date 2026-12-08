@@ -2287,7 +2287,10 @@ export function postStudio(ctx: PostCtx): PostModel {
         seen.add(m.cid);
         mediaList.push(m);
       };
-      for (const b of found.blocks ?? []) push(b.media);
+      for (const b of found.blocks ?? []) {
+        push(b.media);
+        for (const gm of b.gallery ?? []) push(gm);
+      }
       for (const s of found.segments) {
         for (const m of s.media) push(m);
       }

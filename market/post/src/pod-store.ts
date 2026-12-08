@@ -2,6 +2,7 @@ import { type Infer, local, newKey, s } from "@pol/app-kit";
 import {
   type ArticleBlock,
   type ArticleBlockKind,
+  type ArticleFigureWidth,
   DEFAULT_MATERIAL_PREFS,
   type DraftFormat,
   type DraftTarget,
@@ -75,10 +76,15 @@ const OutcomeLocal = s.object({
 
 const ArticleBlockLocal = s.object({
   id: s.string(64),
-  kind: s.oneOf("heading", "paragraph", "quote", "image"),
+  kind: s.oneOf("heading", "paragraph", "quote", "image", "divider"),
   text: s.optional(s.string(5000)),
+  html: s.optional(s.string(12000)),
+  level: s.optional(s.int()),
   media: s.optional(MediaLocal),
+  gallery: s.optional(s.array(MediaLocal, 4)),
+  width: s.optional(s.oneOf("column", "wide")),
   caption: s.optional(s.string(400)),
+  cite: s.optional(s.string(200)),
   slide: s.optional(s.int()),
   timeLabel: s.optional(s.string(32)),
 });
@@ -315,7 +321,11 @@ function storedTargets(raw: Infer<typeof DraftSchema>): DraftTarget[] {
 }
 
 function isBlockKind(x: unknown): x is ArticleBlockKind {
-  return x === "heading" || x === "paragraph" || x === "quote" || x === "image";
+  return x === "heading" || x === "paragraph" || x === "quote" || x === "image" || x === "divider";
+}
+
+function isFigureWidth(x: unknown): x is ArticleFigureWidth {
+  return x === "column" || x === "wide";
 }
 
 function cleanArticleBlocks(list: readonly ArticleBlock[] | undefined, now: number): ArticleBlock[] | undefined {
@@ -325,16 +335,26 @@ function cleanArticleBlocks(list: readonly ArticleBlock[] | undefined, now: numb
     const b = list[i];
     if (!b || !isBlockKind(b.kind)) continue;
     const text = b.text !== undefined ? b.text.slice(0, 5000) : undefined;
+    const html = b.html?.trim() ? b.html.trim().slice(0, 12000) : undefined;
+    const level: 2 | 3 | undefined = b.level === 3 ? 3 : b.level === 2 ? 2 : undefined;
     const media = b.media ? cleanMediaItem(b.media) : undefined;
+    const gallery = b.gallery && b.gallery.length > 0 ? b.gallery.slice(0, 4).map(cleanMediaItem) : undefined;
+    const width = isFigureWidth(b.width) ? b.width : undefined;
     const caption = b.caption?.trim() ? b.caption.trim().slice(0, 400) : undefined;
+    const cite = b.cite?.trim() ? b.cite.trim().slice(0, 200) : undefined;
     const slide = b.slide !== undefined && Number.isFinite(b.slide) && b.slide >= 0 ? Math.round(b.slide) : undefined;
     const timeLabel = b.timeLabel?.trim() ? b.timeLabel.trim().slice(0, 32) : undefined;
     out.push({
       id: (b.id || newKey(now + i + 1, `blk${i}`)).slice(0, 64),
       kind: b.kind,
       ...(text !== undefined ? { text } : {}),
+      ...(html ? { html } : {}),
+      ...(level ? { level } : {}),
       ...(media ? { media } : {}),
+      ...(gallery ? { gallery } : {}),
+      ...(width ? { width } : {}),
       ...(caption ? { caption } : {}),
+      ...(cite ? { cite } : {}),
       ...(slide !== undefined ? { slide } : {}),
       ...(timeLabel ? { timeLabel } : {}),
     });
@@ -349,7 +369,14 @@ export function storedDraft(draft: PostDraft): Infer<typeof DraftSchema> {
     ...(format ? { format } : {}),
     ...(title !== undefined ? { title: title.slice(0, 300) } : {}),
     ...(lead !== undefined ? { lead: lead.slice(0, 1000) } : {}),
-    ...(blocks && blocks.length > 0 ? { blocks: blocks.map((b) => ({ ...b })) } : {}),
+    ...(blocks && blocks.length > 0
+      ? {
+          blocks: blocks.map((b) => ({
+            ...b,
+            ...(b.gallery ? { gallery: [...b.gallery] } : {}),
+          })),
+        }
+      : {}),
     targets: [...new Set(targets.map((t) => t.platform))],
     to: targets.map((t) => ({
       platform: t.platform,
