@@ -248,6 +248,28 @@ describe("importRoom", () => {
     expect(() => h.setRoomFirst({ room: "e2-west", side: "left", first: true, set_at: "1", set_by: "" })).toThrow(/source/);
   });
 
+  it("lists every stay kept on this device, newest first, with its room, span, zone and whether it had a bed", () => {
+    const { h } = setup();
+    const OLD = "AAAAAAAAAAAAAAAAAAAAAg";
+    h.importRoom({
+      room: "e2-west",
+      name: "West 2",
+      stay: OLD,
+      rows: [pt("x:room_temperature", DAY0 - 5 * 24 * H, 22), pt("x:room_temperature", DAY0 - 4 * 24 * H, 23)],
+    });
+    h.importRoom({
+      room: "e1-east",
+      name: "East 1",
+      stay: STAY,
+      rows: [pt("x:room_temperature", DAY0, 24), pt("x:bed_temperature", DAY0 + H, 30, "left"), pt("x:room_humidity", DAY0 + 30 * H, 50)],
+      end: { ms: DAY0 + 40 * H, tz_min: 0 },
+    });
+    expect(h.roomStays()).toEqual([
+      { stay: STAY, room: "e1-east", name: "East 1", from: DAY0, to: DAY0 + 40 * H, tz_min: 0, bed: true },
+      { stay: OLD, room: "e2-west", name: "West 2", from: DAY0 - 5 * 24 * H, to: DAY0 - 4 * 24 * H, tz_min: 0, bed: false },
+    ]);
+  });
+
   it("gives each side's newest reading, and the shared ones, for the stay details", () => {
     const { h } = setup();
     h.importRoom({

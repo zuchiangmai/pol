@@ -5,17 +5,15 @@ import { Chevron } from "@pol/ui-kit/chevron";
 import { Input } from "@pol/ui-kit/input";
 import {
   ArrowUpFromLine,
+  BedDouble,
   Bike,
   ChevronLeft,
   ChevronRight,
   Ellipsis,
+  History,
   LayoutDashboard,
   MessageCircle,
   PersonStanding,
-  QrCode,
-  ScanLine,
-  SmartphoneNfc,
-  Wifi,
 } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import type { MetricHit } from "./db/handlers.ts";
@@ -180,26 +178,45 @@ export function Tabs({ at, go }: { at: At | null; go: (path: string) => void }) 
   );
 }
 
-type Here = At | "seca" | "fd" | "bike" | "sync" | "link" | "id" | null;
+type Here = At | "room" | "seca" | "fd" | "bike" | null;
+
+interface NavRoom {
+  room: string;
+  name: string;
+}
 
 export function SideNav({
   here,
   go,
-  scan,
+  room = null,
+  roomPast = false,
+  roomKnown = true,
   reports = { seca: false, fd: false, bike: false },
 }: {
   here: Here;
   go: (path: string) => void;
-  scan?: (() => void) | undefined;
+  room?: NavRoom | null;
+  roomPast?: boolean;
+  roomKnown?: boolean;
   reports?: { seca: boolean; fd: boolean; bike: boolean };
 }) {
   const live = useContext(LiveCtx);
-  const item = (id: Here, path: string, icon: ReactNode, label: string) => (
+  const item = (id: Here, path: string, icon: ReactNode, label: string, note?: string) => (
     <Button key={path} variant="ghost" className="h-side-i" aria-current={here === id ? "page" : undefined} onClick={() => go(path)}>
       {icon}
-      <span>{label}</span>
+      <span className="h-side-l" title={label}>
+        {label}
+      </span>
+      {note ? (
+        <small className="h-side-n">
+          <span className="visually-hidden">, </span>
+          {note}
+        </small>
+      ) : null}
     </Button>
   );
+  const top = NAV.filter((n) => n.id !== "more");
+  const more = NAV.find((n) => n.id === "more");
   return (
     <nav className="h-side" aria-label={t("Navigation")}>
       <div className="h-side-top">
@@ -212,7 +229,15 @@ export function SideNav({
           </>
         )}
       </div>
-      {NAV.map((n) => item(n.id, n.path, n.icon, navLabel(n.id)))}
+      {top.map((n) => item(n.id, n.path, n.icon, navLabel(n.id)))}
+      {roomKnown ? <p className="h-side-g">{t("Sleep Room")}</p> : null}
+      {!roomKnown
+        ? null
+        : room
+          ? item("room", `health/s/${room.room}`, <BedDouble />, room.name, t("Checked in"))
+          : roomPast
+            ? item("room", "health/sleep-room/history", <History />, t("Stay History"))
+            : item("room", "health/sleep-room", <BedDouble />, t("About the Sleep Room"))}
       {reports.seca || reports.fd || reports.bike ? (
         <>
           <p className="h-side-g">{t("Reports")}</p>
@@ -221,17 +246,8 @@ export function SideNav({
           {reports.bike ? item("bike", "health/bike", <Bike />, t("Rides")) : null}
         </>
       ) : null}
-      <p className="h-side-g">{t("Other Devices")}</p>
-      {item("sync", "health/sync", <Wifi />, t("Local Network Sync"))}
-      {item("link", "health/link", <SmartphoneNfc />, t("Connect Another Device"))}
       <span className="h-side-sp" />
-      {scan ? (
-        <Button variant="ghost" className="h-side-i" onClick={scan}>
-          <ScanLine />
-          <span>{t("Scan to test")}</span>
-        </Button>
-      ) : null}
-      {item("id", "health/id", <QrCode />, t("Identity code"))}
+      {more ? item(more.id, more.path, more.icon, navLabel(more.id)) : null}
     </nav>
   );
 }

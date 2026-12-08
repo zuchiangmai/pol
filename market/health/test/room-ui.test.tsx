@@ -15,6 +15,7 @@ import type { Live } from "../src/client/face.ts";
 import { LiveCtx } from "../src/client/parts.tsx";
 import { comfortOf, RoomChart, zoneOf } from "../src/client/room-chart.tsx";
 import type { RoomStay } from "../src/client/room-flow.ts";
+import { nightsOf } from "../src/client/room-history.tsx";
 import type { ScanAsk } from "../src/client/scan-sheet.tsx";
 import type { HealthModel } from "../src/model.ts";
 import { loopback } from "./loopback.ts";
@@ -211,11 +212,39 @@ test("the dashboard shows the stay on top with the room's latest readings, and s
   expect(card?.textContent).toContain("22.5 °C");
   expect(card?.textContent).toContain("48%");
   expect(card?.textContent).not.toContain("31");
+  expect(card?.parentElement?.classList.contains("h-cards")).toBe(true);
+  expect(card?.parentElement?.firstElementChild).toBe(card);
+  expect(card?.querySelectorAll(".h-gauge")).toHaveLength(2);
+  expect(card?.querySelector(".h-sroom-trend")).toBeNull();
 
   const late = await open("", (d) => {
     fakeRoom(d, [stayOf({ winTo: NOW - 3 * 3_600_000 })]);
   });
   expect(late.box.querySelector(".h-sroom .h-warn")?.textContent).toContain("Room sensors haven’t uploaded since");
+});
+
+test("the dashboard card draws the temperature trend only once there are two hours of it, and gives one figure when it held steady", async () => {
+  vi.setSystemTime(NOW);
+  const withSeries = (hours: number, flat: boolean) => (d: Deps) => {
+    fakeRoom(d, [stayOf({ from: NOW - 6 * 3_600_000 })]);
+    const rpc = d.db.rpc;
+    const series = async (a: { from: number; to: number; size: number }) => {
+      const n = Math.ceil((hours * 3_600_000) / a.size);
+      const start = a.to - n * a.size;
+      const buckets = Array.from({ length: n }, (_, i) => {
+        const v = flat ? 22 : 21 + i / n;
+        return { at: start + i * a.size, avg: v, min: v, max: v, ms: a.size };
+      });
+      return [{ room: "e1-east", name: "E1 East", side: null, code: "x:room_temperature", unit: "Cel", tz_min: 420, buckets }];
+    };
+    d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (k === "roomSeries" ? series : Reflect.get(o, k)) }) };
+  };
+  const short = await open("", withSeries(1, false));
+  expect(short.box.querySelector(".h-sroom .h-sroom-trend")).toBeNull();
+  const steady = await open("", withSeries(3, true));
+  const trend = steady.box.querySelector(".h-sroom .h-sroom-trend");
+  expect(trend?.querySelector("figure")).toBeTruthy();
+  expect(trend?.querySelector("p")?.lastElementChild?.textContent).toBe("22 °C");
 });
 
 test("leaving asks first, then checks out and says so", async () => {
@@ -225,13 +254,13 @@ test("leaving asks first, then checks out and says so", async () => {
   const { box, toasts } = await open("", (d) => {
     calls = fakeRoom(d, stays);
   });
-  await click(box.querySelector(".h-sroom .h-report"));
+  await click(box.querySelector(".h-sroom .h-sroom-go"));
   await click(button(document.body, "I’ve Left"));
   expect(document.body.textContent).toContain("Leave E1 East?");
   await click(button(document.body, "Leave Room"));
   expect(calls.filter((c) => c.startsWith("out"))).toEqual(["out AAAAAAAAAAAAAAAAAAAAAQ"]);
   expect(toasts).toContain("Left E1 East");
-  expect(box.querySelector(".h-sroom")?.textContent).toContain("Last stay · E1 East");
+  expect(box.querySelector(".h-sroom")).toBeNull();
   expect(button(box, "I’ve Left")).toBeUndefined();
 });
 
@@ -259,7 +288,7 @@ test("a bed side can be put first from the stay details, and the More page leads
     d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (typeof k === "string" && k in fake ? fake[k] : Reflect.get(o, k)) }) };
     d.sync = { ...d.sync, stamp: async () => ({ set_at: "1", set_by: "dev-a" }) };
   });
-  await click(box.querySelector(".h-sroom .h-report"));
+  await click(box.querySelector(".h-sroom .h-sroom-go"));
   const sides = document.body.querySelectorAll(".h-bed");
   expect(sides).toHaveLength(2);
   await click(button(sides[1] ?? document.body, "Set as Priority"));
@@ -396,4 +425,187 @@ test("room charts tell time in the room's own zone, whatever zone the device is 
   expect(fmt.clock(from, "+07:00")).not.toBe(fmt.clock(from, "-05:00"));
   await act(async () => root.unmount());
   host.remove();
+});
+
+const PAST = [
+  {
+    stay: "AAAAAAAAAAAAAAAAAAAAAg",
+    room: "e2-west",
+    name: "E2 West",
+    from: NOW - 4 * 86_400_000,
+    to: NOW - 2 * 86_400_000,
+    tz_min: 420,
+    bed: true,
+  },
+  {
+    stay: "AAAAAAAAAAAAAAAAAAAAAw",
+    room: "e1-east",
+    name: "E1 East",
+    from: NOW - 20 * 86_400_000,
+    to: NOW - 19 * 86_400_000,
+    tz_min: 420,
+    bed: false,
+  },
+  {
+    stay: "AAAAAAAAAAAAAAAAAAAABA",
+    room: "e3-west",
+    name: "E3 West",
+    from: NOW - 30 * 86_400_000,
+    to: NOW - 30 * 86_400_000 + 4 * 3_600_000,
+    tz_min: 420,
+    bed: false,
+  },
+];
+
+function fakePast(d: Deps, asked: { room?: string; from: number; to: number; size: number }[] = []) {
+  const rpc = d.db.rpc;
+  const fake: Record<string, unknown> = {
+    roomStays: async () => PAST.map((s) => ({ ...s })),
+    roomSeries: async (a: { room?: string; from: number; to: number; size: number }) => {
+      asked.push(a);
+      const buckets = [0, 1].map((i) => ({ at: a.from + i * a.size, avg: 22 + i, min: 21 + i, max: 23 + i, ms: a.size }));
+      return [
+        { room: a.room, name: "", side: null, code: "x:room_temperature", unit: "Cel", tz_min: 420, buckets },
+        { room: a.room, name: "", side: "left", code: "x:bed_temperature", unit: "Cel", tz_min: 420, buckets },
+      ];
+    },
+  };
+  d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (typeof k === "string" && k in fake ? fake[k] : Reflect.get(o, k)) }) };
+}
+
+test("after checking out, the home screen shows the last stay in a small card that leads to the stay history", async () => {
+  vi.setSystemTime(NOW);
+  const { box, went } = await open("", (d) => {
+    fakeRoom(d, []);
+    fakePast(d);
+  });
+  expect(box.querySelector(".h-sroom")).toBeNull();
+  const card = box.querySelector('.h-cat[data-cat="room"]');
+  expect(card?.textContent).toContain("E2 West");
+  expect(card?.textContent).toContain("2 stays");
+  expect(card?.textContent).toContain("2 nights");
+  expect(card?.textContent).toContain("22.5 °C");
+  await click(card?.querySelector(".h-report"));
+  expect(went.at(-1)).toBe("health/sleep-room/history/AAAAAAAAAAAAAAAAAAAAAg");
+  await click(button(card ?? box, "All stays"));
+  expect(went.at(-1)).toBe("health/sleep-room/history");
+});
+
+test("the stay history lists past stays of five hours or more, newest first, and opens one", async () => {
+  vi.setSystemTime(NOW);
+  const { box, went } = await open("sleep-room/history", (d) => {
+    fakeRoom(d, []);
+    fakePast(d);
+  });
+  expect(box.querySelector("h1")?.textContent).toBe("Stay History");
+  const rows = [...box.querySelectorAll(".h-hist-list .h-report")];
+  expect(rows.map((r) => r.querySelector("b")?.textContent)).toEqual(["E2 West", "E1 East"]);
+  expect(box.textContent).not.toContain("Checked in");
+  await click(rows[1]);
+  expect(went.at(-1)).toBe("health/sleep-room/history/AAAAAAAAAAAAAAAAAAAAAw");
+});
+
+test("a past stay shows its averages and charts over the whole stay, with nothing to change", async () => {
+  vi.setSystemTime(NOW);
+  const asked: { from: number; to: number; size: number }[] = [];
+  const { box } = await open("sleep-room/history/AAAAAAAAAAAAAAAAAAAAAg", (d) => {
+    fakeRoom(d, []);
+    fakePast(d, asked);
+  });
+  expect(box.querySelector("h1")?.textContent).toBe("E2 West");
+  expect(box.textContent).toContain("Averages for this stay");
+  expect(box.querySelector(".h-trend h3")?.textContent).toBe("Room temperature");
+  expect(asked.length).toBeGreaterThan(0);
+  expect(asked.every((a) => a.from === PAST[0]?.from)).toBe(true);
+  expect(box.querySelector(".h-trend")?.textContent).toContain("Mean22.5 °C");
+  expect(box.textContent).toContain("Stay average");
+  expect(button(box, "This stay")).toBeUndefined();
+  expect(button(box, "Set as Priority")).toBeUndefined();
+  expect(button(box, "I’ve Left")).toBeUndefined();
+});
+
+test("nights count the evenings slept, with an arrival after midnight counting for the night before", () => {
+  const H = 3_600_000;
+  const at = (d: number, h: number) => Date.UTC(2026, 11, d, h) - 7 * H;
+  const of = (from: number, to: number) => nightsOf({ ...(PAST[0] as (typeof PAST)[number]), from, to });
+  expect(of(at(3, 15), at(5, 11))).toBe(2);
+  expect(of(at(3, 23), at(4, 10))).toBe(1);
+  expect(of(at(4, 1), at(4, 9))).toBe(1);
+  expect(of(at(3, 19), at(5, 19))).toBe(2);
+});
+
+test("with only one past stay, the home card still leads to the stay history", async () => {
+  vi.setSystemTime(NOW);
+  const { box, went } = await open("", (d) => {
+    fakeRoom(d, []);
+    fakePast(d);
+    const rpc = d.db.rpc;
+    const one = async () => PAST.slice(0, 1).map((x) => ({ ...x }));
+    d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (k === "roomStays" ? one : Reflect.get(o, k)) }) };
+  });
+  const card = box.querySelector('.h-cat[data-cat="room"]');
+  expect(card?.textContent).toContain("1 stay");
+  await click(button(card ?? box, "All stays"));
+  expect(went.at(-1)).toBe("health/sleep-room/history");
+});
+
+test("the stay in progress isn't shown as a past stay, even by its address", async () => {
+  vi.setSystemTime(NOW);
+  const { box } = await open("sleep-room/history/AAAAAAAAAAAAAAAAAAAAAQ", (d) => {
+    fakeRoom(d, [stayOf()]);
+    const rpc = d.db.rpc;
+    const all = async () => [{ ...(PAST[0] as (typeof PAST)[number]), stay: "AAAAAAAAAAAAAAAAAAAAAQ", from: NOW - 6 * 3_600_000, to: NOW }];
+    d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (k === "roomStays" ? all : Reflect.get(o, k)) }) };
+  });
+  expect(box.textContent).toContain("Can’t find this stay");
+});
+
+test("a stay from an earlier year shows its year, and this year's stays don't", async () => {
+  vi.setSystemTime(NOW);
+  const { box } = await open("sleep-room/history", (d) => {
+    fakeRoom(d, []);
+    fakePast(d);
+    const rpc = d.db.rpc;
+    const old = Date.UTC(2025, 2, 10, 14);
+    const all = async () => [
+      ...PAST.slice(0, 1).map((x) => ({ ...x })),
+      { ...(PAST[1] as (typeof PAST)[number]), from: old, to: old + 20 * 3_600_000 },
+    ];
+    d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (k === "roomStays" ? all : Reflect.get(o, k)) }) };
+  });
+  const lines = [...box.querySelectorAll(".h-hist-list .h-report-t small")].map((x) => x.textContent ?? "");
+  expect(lines[0]).not.toContain("2026");
+  expect(lines[1]).toContain("2025");
+});
+
+test("while checked in, Back from the stay history returns to the stay", async () => {
+  vi.setSystemTime(NOW);
+  const { box, went } = await open("sleep-room/history", (d) => {
+    fakeRoom(d, [stayOf()]);
+    fakePast(d);
+  });
+  await click(box.querySelector(".h-top button"));
+  expect(went.at(-1)).toBe("health/s/e1-east");
+});
+
+test("an unknown stay says it can't be found", async () => {
+  vi.setSystemTime(NOW);
+  const { box } = await open("sleep-room/history/AAAAAAAAAAAAAAAAAAAAAA", (d) => {
+    fakeRoom(d, []);
+    fakePast(d);
+  });
+  expect(box.textContent).toContain("Can’t find this stay");
+});
+
+test("while checked in, the stay page leads to earlier stays", async () => {
+  vi.setSystemTime(NOW);
+  const { box, went } = await open("s/e1-east", (d) => {
+    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: ["left", "right"] });
+    fakeRoom(d, [stayOf()]);
+    fakePast(d);
+  });
+  const row = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("Stay History"));
+  expect(row?.textContent).toContain("2 stays");
+  await click(row);
+  expect(went.at(-1)).toBe("health/sleep-room/history");
 });

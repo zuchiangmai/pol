@@ -18,6 +18,7 @@ export const ROOM_CODES: ReadonlySet<string> = new Set([...AIR_CODES, "x:bed_tem
 type Tone = "ok" | "fair" | "poor";
 
 interface Band {
+  scale: [number, number];
   ok: [number, number];
   below?: () => string;
   above: () => string;
@@ -26,11 +27,19 @@ interface Band {
 }
 
 const COMFORT: Record<string, Band> = {
-  "x:room_temperature": { ok: [18, 25], below: () => t("Cool"), above: () => t("Warm"), good: () => t("Comfortable") },
-  "x:room_humidity": { ok: [30, 60], below: () => t("Dry"), above: () => t("Humid"), good: () => t("Comfortable") },
-  "x:room_co2": { ok: [0, 800], above: () => t("Fair"), poor: 1200, good: () => t("Good") },
-  "x:room_pm25": { ok: [0, 15], above: () => t("Fair"), poor: 35, good: () => t("Good") },
+  "x:room_temperature": { scale: [12, 32], ok: [18, 25], below: () => t("Cool"), above: () => t("Warm"), good: () => t("Comfortable") },
+  "x:room_humidity": { scale: [0, 100], ok: [30, 60], below: () => t("Dry"), above: () => t("Humid"), good: () => t("Comfortable") },
+  "x:room_co2": { scale: [400, 2000], ok: [0, 800], above: () => t("Fair"), poor: 1200, good: () => t("Good") },
+  "x:room_pm25": { scale: [0, 50], ok: [0, 15], above: () => t("Fair"), poor: 35, good: () => t("Good") },
 };
+
+export function gaugeOf(code: string, v: number): { ok: [number, number]; at: number } | null {
+  const b = COMFORT[code];
+  if (!b) return null;
+  const [lo, hi] = b.scale;
+  const pos = (x: number) => Math.min(100, Math.max(0, ((x - lo) / (hi - lo)) * 100));
+  return { ok: [pos(b.ok[0]), pos(b.ok[1])], at: pos(v) };
+}
 
 export function comfortOf(code: string, v: number): { tone: Tone; text: string } | null {
   const b = COMFORT[code];
