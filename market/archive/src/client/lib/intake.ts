@@ -1,3 +1,4 @@
+import { isCameraPhotoFileLike, isImageFileLike } from "@pol/app-kit";
 import { hostOf, linkParts } from "./link.ts";
 
 export const ATTACH_MAX = 50 * 1024 * 1024;
@@ -140,14 +141,15 @@ export function addFiles(items: IntakeItem[], files: Iterable<File>, newId: () =
   for (const f of files) {
     if (have.has(sig(f))) continue;
     have.add(sig(f));
-    const image = /^image\//.test(f.type);
+    const image = isImageFileLike(f);
+    const camera = image && isCameraPhotoFileLike(f);
     const video = !image && isVideoLike(f);
     out.push({
       id: newId(),
       kind: image ? "image" : video ? "video" : "file",
       title: f.name.replace(/\.[^.]+$/, "").slice(0, 60),
       file: f,
-      ...((image || (video && videoType(f) !== "")) && preview ? { src: preview(f) } : {}),
+      ...(((!camera && image) || (video && videoType(f) !== "")) && preview ? { src: preview(f) } : {}),
     });
   }
   return out;

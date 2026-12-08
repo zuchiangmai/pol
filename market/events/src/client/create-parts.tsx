@@ -1,4 +1,5 @@
 import type { CitySpace } from "@pol/app-kit";
+import { CAMERA_IMAGE_ACCEPT } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { DatePicker } from "@pol/ui-kit/date-picker";
 import { Input } from "@pol/ui-kit/input";
@@ -926,7 +927,7 @@ export function PosterWorkbench({
       <input
         ref={fileRef}
         type="file"
-        accept="image/*"
+        accept={CAMERA_IMAGE_ACCEPT}
         hidden
         onChange={(x) => {
           const picked = x.target.files?.[0];

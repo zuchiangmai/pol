@@ -2,7 +2,10 @@ import {
   type AppContext,
   cell,
   derive,
+  detectCameraContainer,
+  extractCameraPhotoJpeg,
   FileMaterials,
+  isCameraPhotoFileLike,
   type LivePackFile,
   type LiveReport,
   localReady,
@@ -11,6 +14,7 @@ import {
   Materials,
   newKey,
   type PAGE_SERVICES,
+  probeImageMeta,
   readLivePack,
   readTranscript,
   readTranslation,
@@ -843,15 +847,41 @@ export function archiveOf(
       let key: string;
       if (it.kind === "image" || it.kind === "video" || it.kind === "file") {
         if ((it.kind === "file" || it.kind === "video") && !fileOk(chanId)) throw new Error("Only images can be added here.");
-        const bytes = it.kind === "image" ? it.picture?.bytes : it.bytes;
+        let bytes: Uint8Array | undefined;
+        let type: string;
+        let imgW: number | undefined;
+        let imgH: number | undefined;
+        if (it.kind === "image") {
+          const rawImage = it.picture?.bytes ?? it.bytes;
+          if (!rawImage || rawImage.byteLength === 0) throw new Error("Can’t read this file.");
+          const extracted = extractCameraPhotoJpeg(rawImage);
+          const rawKind = detectCameraContainer(rawImage);
+          const rawMime = it.picture?.type ?? it.type;
+          const isCameraContainer =
+            rawKind === "cr3" ||
+            rawKind === "cr2" ||
+            rawKind === "crw" ||
+            rawKind === "tiff-raw" ||
+            rawKind === "heif" ||
+            (rawKind === undefined &&
+              isCameraPhotoFileLike({
+                ...(rawMime !== undefined ? { type: rawMime } : {}),
+                ...(it.name !== undefined ? { name: it.name } : {}),
+              }));
+          if (!extracted && isCameraContainer) throw new Error("Can’t read this file.");
+          const probed = extracted ?? probeImageMeta(rawImage);
+          bytes = extracted ? extracted.bytes : rawImage;
+          type = extracted
+            ? extracted.type
+            : (it.picture?.type ?? probed?.type ?? (it.type?.startsWith("image/") ? it.type : "image/jpeg"));
+          imgW = extracted ? extracted.w : (it.picture?.w ?? it.w ?? probed?.w);
+          imgH = extracted ? extracted.h : (it.picture?.h ?? it.h ?? probed?.h);
+        } else {
+          bytes = it.bytes;
+          type = it.kind === "video" ? normalizeVideoMime(it.type) : (it.type ?? "application/pdf");
+        }
         if (!bytes || bytes.byteLength === 0) throw new Error("Can’t read this file.");
         if (bytes.byteLength > MAX_FILE_BYTES) throw new Error("This file is over the 50 MB limit.");
-        const type =
-          it.kind === "image"
-            ? (it.picture?.type ?? "image/jpeg")
-            : it.kind === "video"
-              ? normalizeVideoMime(it.type)
-              : (it.type ?? "application/pdf");
         if (!type) throw new Error("Only images, videos, PDF and PPTX are supported.");
         const kept = await files.keep(bytes, type);
         const cover = it.kind === "file" || it.kind === "video" ? await keepPicture(it.picture).catch(() => undefined) : undefined;
@@ -860,9 +890,9 @@ export function archiveOf(
           (it.name ?? "").replace(/\.[^.]+$/, "").slice(0, 60) ||
           (it.kind === "image" ? "图片" : it.kind === "video" ? "视频" : "文件");
         const dur = it.kind === "video" && it.dur !== undefined && Number.isFinite(it.dur) && it.dur > 0 ? Math.round(it.dur) : undefined;
-        const w = it.kind === "image" ? it.picture?.w : it.kind === "video" ? (it.w ?? cover?.w) : undefined;
-        const h = it.kind === "image" ? it.picture?.h : it.kind === "video" ? (it.h ?? cover?.h) : undefined;
-        key = newKey(now, title);
+        const w = it.kind === "image" ? imgW : it.kind === "video" ? (it.w ?? cover?.w) : undefined;
+        const h = it.kind === "image" ? imgH : it.kind === "video" ? (it.h ?? cover?.h) : undefined;
+        key = newKey(now, `${title}\u0000${kept.cid}`);
         await FileMaterials.put(ctx.store, {
           key,
           to: to(),

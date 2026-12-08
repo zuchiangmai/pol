@@ -1,3 +1,5 @@
+import { drawOrientedImageOnCanvas, prepareCameraImageBlob } from "@pol/ui/helpers";
+
 interface Small {
   readonly src: string;
   readonly w: number;
@@ -36,7 +38,13 @@ export async function shrink(
     bad = "Couldn’t read this image.",
   }: { max?: number; bytes?: number; type?: string; bad?: string } = {},
 ): Promise<Small> {
-  const url = URL.createObjectURL(file);
+  const prepared = await prepareCameraImageBlob(file, file instanceof File ? file.name : undefined, {
+    neutralizeExif: true,
+  }).catch(() => {
+    throw new Error(bad);
+  });
+  const source = prepared.blob;
+  const url = URL.createObjectURL(source);
   try {
     const img = await new Promise<HTMLImageElement>((ok, no) => {
       const i = new Image();
@@ -44,18 +52,15 @@ export async function shrink(
       i.onerror = () => no(new Error(bad));
       i.src = url;
     });
-    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const k = Math.min(1, max / Math.max(1, img.naturalWidth, img.naturalHeight));
     const c = document.createElement("canvas");
-    c.width = Math.max(1, Math.round(img.naturalWidth * k));
-    c.height = Math.max(1, Math.round(img.naturalHeight * k));
-    const g = c.getContext("2d");
+    const g = drawOrientedImageOnCanvas(c, img, img.naturalWidth * k, img.naturalHeight * k, prepared.orientation);
     if (!g) throw new Error(bad);
-    g.drawImage(img, 0, 0, c.width, c.height);
     const src = pack(
       {
         encode: (ty, q) => c.toDataURL(ty, q),
         seeThrough: () => {
-          if (file.type === "image/jpeg") return false;
+          if (source.type === "image/jpeg") return false;
           const d = g.getImageData(0, 0, c.width, c.height).data;
           for (let i = 3; i < d.length; i += 4) if ((d[i] ?? 255) < 255) return true;
           return false;

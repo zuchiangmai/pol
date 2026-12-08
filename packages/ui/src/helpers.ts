@@ -9,6 +9,12 @@ import type { Context } from "cordis";
 export { defineStore } from "@deepseek-ai/dsh-client-store";
 export { sayError, sentence, withSaid } from "@pol/locale/said";
 export { fmt } from "@pol/locale/words";
+export {
+  drawOrientedImageOnCanvas,
+  type PrepareCameraImageOptions,
+  type PreparedCameraImage,
+  prepareCameraImageBlob,
+} from "./camera-photo.ts";
 export { VERSION as PAGE_VERSION } from "./version.ts";
 
 const tOs = domain("os");

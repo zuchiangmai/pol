@@ -1,4 +1,4 @@
-import { hostsEvent, isStandIn } from "@pol/app-kit";
+import { CAMERA_IMAGE_ACCEPT, hostsEvent, isStandIn } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Textarea } from "@pol/ui-kit/textarea";
@@ -157,7 +157,7 @@ function Poster({ t, file, set }: { readonly t: T; readonly file: File | null; r
       <label className="cu-b">
         <ImagePlus aria-hidden />
         <span>{file ? file.name : t("Poster")}</span>
-        <input type="file" accept="image/*" hidden onChange={(x) => set(x.currentTarget.files?.[0] ?? null)} />
+        <input type="file" accept={CAMERA_IMAGE_ACCEPT} hidden onChange={(x) => set(x.currentTarget.files?.[0] ?? null)} />
       </label>
       {file ? (
         <button type="button" className="se-x" aria-label={t("Remove")} onClick={() => set(null)}>

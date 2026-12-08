@@ -1,5 +1,6 @@
 export { personSlug, type ResolvePersonOptions, resolvePersonSlug, shortName } from "@pol/contract/names";
 export { recordCodeMap, recordSlug, resolveRecordSlug, shortCodeOfId, titleSlug } from "@pol/contract/routes";
+export * from "./camera-photo.ts";
 export * from "./commands.ts";
 export * from "./context.ts";
 export * from "./keep.ts";

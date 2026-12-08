@@ -1,4 +1,4 @@
-import { cell, derive, type Source } from "@pol/app-kit";
+import { cell, derive, isImageFileLike, type Source } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { bindUnwrappedCommands, createObjectUrlPool, namesCell, sayError, sentence } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
@@ -205,7 +205,7 @@ export function apply(ctx: Context): void {
     return res.id;
   };
   const upload = async (chanId: string, file: File, priv: boolean, title: string, sharer: ArcSharer | null): Promise<string> => {
-    if (!/^image\//.test(file.type)) {
+    if (!isImageFileLike(file)) {
       if (canFile(chanId) && videoType(file)) return addVideo(chanId, file, priv, title, sharer);
       if (canFile(chanId) && docType(file)) return addFile(chanId, file, priv, title, sharer);
       throw new Error(
