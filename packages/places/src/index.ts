@@ -411,8 +411,13 @@ export class PlacesService extends Service {
 
   private resolver(): DidResolver {
     const store = this.home.get("store");
-    if (store?.resolver && store.directory === this.config.directory) return store.resolver;
-    this.s.resolver ??= new DidResolver({ directory: this.config.directory, dev: this.config.dev, refreshMs: 0 });
+    if (store && typeof store.resolverFor === "function") {
+      return store.resolverFor(this.config.directory, this.config.dev);
+    }
+    if (store?.resolver && store.directory.replace(/\/$/, "") === this.config.directory.replace(/\/$/, "")) {
+      return store.resolver;
+    }
+    this.s.resolver ??= new DidResolver({ directory: this.config.directory.replace(/\/$/, ""), dev: this.config.dev, refreshMs: 0 });
     return this.s.resolver;
   }
 

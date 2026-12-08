@@ -8,7 +8,7 @@ import { NodeStorageService } from "@pol/device/node-storage";
 import { randomSecretKey } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
-import { ALICE, CITY, type Rig, rig } from "../../device/test/rig.ts";
+import { ALICE, alice, CITY, make, type Rig, rig, T } from "../../device/test/rig.ts";
 import * as appNotes from "../src/index.ts";
 import { NOTE_TYPE, type NotesModel, notesModel, readNotes, writeNote } from "../src/index.ts";
 
@@ -153,4 +153,22 @@ test("app-notes plugin provides model.notes headlessly and persists across NodeS
   const reopened = (await unwrapOutcome(model2.commands.list.run({}))).notes;
   expect(reopened.map((n) => n.text)).toEqual(["persisted note 2", "persisted note 1"]);
   await root2.fiber.dispose();
+});
+
+test("notesModel fires background store.want alongside localOnly unit so notes written on another device sync automatically", async () => {
+  r = await rig({ city: true });
+  const remotePortable = await make(alice, { by: ALICE, type: NOTE_TYPE, key: "remote-portable", at: T + 10 }, { text: "from phone" });
+  const remoteCity = await make(alice, { by: ALICE, to: CITY, type: NOTE_TYPE, key: "remote-city", at: T + 20 }, { text: "from city" });
+  await r.hostGets(remotePortable, remoteCity);
+
+  const wantSpy = vi.spyOn(r.device.store, "want");
+  const model = await modelOn(r);
+  const stop = model.sources.notes.subscribe(() => undefined);
+
+  await vi.waitFor(() => {
+    expect(model.sources.notes.getSnapshot().list.map((n) => n.text)).toEqual(["from city", "from phone"]);
+  });
+  expect(wantSpy).toHaveBeenCalledWith({ by: ALICE, type: NOTE_TYPE });
+  expect(wantSpy).toHaveBeenCalledWith({ to: CITY, by: ALICE, type: NOTE_TYPE });
+  stop();
 });

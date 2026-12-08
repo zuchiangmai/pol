@@ -22,6 +22,7 @@ interface Note {
 
 export type NotesStore = Pick<RecordClient, "query" | "write" | "remove" | "refused" | "bodyOf"> & {
   readonly localQuery?: RecordClient["localQuery"];
+  readonly want?: RecordClient["want"];
 };
 
 export async function writeNote(store: Pick<NotesStore, "write">, type: string, city: string, text: string): Promise<boolean> {
@@ -156,6 +157,7 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
   let subscribers = 0;
   let activeUnit: ProjectionSource<readonly FoldedNote[]> | undefined;
   let unsubUnit: (() => void) | undefined;
+  let wantedScope = "";
   let disposed = false;
 
   const getUnit = (): ProjectionSource<readonly FoldedNote[]> | undefined => {
@@ -166,7 +168,19 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
 
   const read = async (): Promise<Notes> => {
     const by = store ? env.who() : undefined;
-    if (!store || by === undefined) return { by: undefined, ready: true, list: [] };
+    if (!store || by === undefined) {
+      wantedScope = "";
+      return { by: undefined, ready: true, list: [] };
+    }
+    if (typeof store.want === "function") {
+      const city = resolveCity();
+      const scope = `${by}\u0000${city}`;
+      if (wantedScope !== scope) {
+        wantedScope = scope;
+        void store.want({ by, type: NOTE_TYPE }).catch(() => undefined);
+        if (city !== "") void store.want({ to: city, by, type: NOTE_TYPE }).catch(() => undefined);
+      }
+    }
     const unit = getUnit();
     if (unit) {
       const folded = await unit.settled();
@@ -228,7 +242,10 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
     if (disposed) return;
     const was = notes.getSnapshot();
     const by = store ? env.who() : undefined;
-    if (by !== was.by) notes.set({ by, ready: by === undefined, list: [] });
+    if (by !== was.by) {
+      wantedScope = "";
+      notes.set({ by, ready: by === undefined, list: [] });
+    }
     if (!woken) {
       woken = true;
       reload();
@@ -239,7 +256,10 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
     if (disposed) return;
     const was = notes.getSnapshot();
     const by = store ? env.who() : undefined;
-    if (by !== was.by) notes.set({ by, ready: by === undefined, list: [] });
+    if (by !== was.by) {
+      wantedScope = "";
+      notes.set({ by, ready: by === undefined, list: [] });
+    }
     if (woken || subscribers > 0) reload();
   };
 
@@ -304,6 +324,7 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
     commands,
     stop() {
       disposed = true;
+      wantedScope = "";
       unsubUnit?.();
       unsubUnit = undefined;
       activeUnit?.dispose();

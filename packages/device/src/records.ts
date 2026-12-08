@@ -144,6 +144,10 @@ export interface Arrival {
 
 export type Taken = "kept" | "held" | "bad" | "later";
 
+function isPrivateRecordType(type: string | undefined): boolean {
+  return type === "me" || Boolean(type?.startsWith("me/"));
+}
+
 export class RecordError extends Error {
   override name = "RecordError";
   /** The host's word for the record, such as "stale" or "deny"; "offline" when the host had to answer and could not be reached. */
@@ -400,6 +404,9 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
   readonly [appSurface] = ["query", "write", "remove", "verify"];
   private readonly dev: boolean;
+  private readonly keep: string;
+  private readonly didCache: LiveFields<RecordsConfig>["did"];
+  private readonly didStore: ReturnType<typeof openDidStore>;
   /** Kernel only: the device's one DID resolver, its answers kept on this device (did-cache.ts); whatever checks keys uses it. */
   readonly resolver: DidResolver;
   private readonly home: Context;
@@ -440,6 +447,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     watchers: new Set<Watcher>(),
     sealedNames: new Set<string>(["apps", "own", "people", "places"]),
     dataSpaces: new Map<string, DataSpaceHandle>(),
+    extraResolvers: new Map<string, DidResolver>(),
     rejected: 0,
     serial: 0,
     backend: undefined as Backend | undefined,
@@ -455,8 +463,11 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     super(ctx, "store");
     this.home = ctx;
     this.dev = config.dev;
+    this.keep = config.keep;
+    this.didCache = config.did;
     this.directory = config.directory;
     const didStore = openDidStore(config.keep, DID_DB);
+    this.didStore = didStore;
     this.resolver = deviceResolver(config, didStore);
     const bodiesHeld = config.bodiesHeld ?? TUNED.bodiesHeld;
     const idleSetDays = config.idleSetDays ?? TUNED.idleSetDays;
@@ -556,6 +567,27 @@ export class RecordClient extends Service implements AppFacing, AppStore {
         );
       };
     }, "store");
+  }
+
+  /** Kernel only: returns a persistent `pol-did`-backed `DidResolver` for `directory` (reusing `this.resolver` when directories match). */
+  resolverFor(directory: string, dev: boolean = this.dev): DidResolver {
+    const clean = directory.replace(/\/$/, "");
+    if (clean === this.directory.replace(/\/$/, "") && dev === this.dev) return this.resolver;
+    const key = `${clean}|${dev ? "1" : "0"}`;
+    let found = this.m.extraResolvers.get(key);
+    if (!found) {
+      found = deviceResolver(
+        {
+          directory: clean,
+          dev,
+          keep: this.keep,
+          ...(this.didCache === undefined ? {} : { did: this.didCache }),
+        },
+        this.didStore,
+      );
+      this.m.extraResolvers.set(key, found);
+    }
+    return found;
   }
 
   /** Kernel only: cross-tab coordination primitives exposed by OPFS-backed record storage. */
@@ -752,7 +784,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const scoped = this.scopeCallerQuery(q);
     if (scoped.blocked) return [];
     this.touchSets(scoped.query);
-    await this.syncFor(scoped.query.to, false)?.want(scoped.query);
+    await Promise.all(this.syncsForRead(scoped.query).map((s) => s.want(scoped.query)));
     return this.readLocal(scoped.query, (e) => scoped.allowHeader(e.header));
   }
 
@@ -851,7 +883,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   async want(q: RecordQuery): Promise<void> {
     await this.opened;
     this.touchSets(q);
-    await this.syncFor(q.to, false)?.want(q);
+    await Promise.all(this.syncsForRead(q).map((s) => s.want(q)));
   }
 
   /**
@@ -2413,6 +2445,35 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const entry = this.m.held.get(mine.id) as Entry;
     this.home.emit("store/written", header);
     const sync = this.syncFor(header.to, true);
+    if (header.to === undefined && !isPrivateRecordType(header.type)) {
+      const places = this.home.get("places");
+      if (places && places.shown !== "" && places.shown !== places.carrier(undefined, true)) {
+        const shownPlace = places.get(places.shown);
+        const shownSync = places.syncOf(places.shown);
+        if (
+          shownSync &&
+          shownSync !== sync &&
+          shownPlace?.closed === undefined &&
+          (shownPlace?.standing === "coordinator" || shownPlace?.standing === "curator" || shownPlace?.standing === "resident") &&
+          shownSync.link.state !== "down"
+        ) {
+          void shownSync.link
+            .request(
+              "/.well-known/zu-recs",
+              {
+                method: "POST",
+                headers: { "content-type": "application/cbor" },
+                body: encode({
+                  recs: [header],
+                  blocks: body !== undefined && header.body !== null ? { [header.body.toString()]: body } : {},
+                }).slice(),
+              },
+              { retry: false, always: true },
+            )
+            .catch(() => undefined);
+        }
+      }
+    }
     if (!sync) return;
     const word = await sync.send(entry.id, confirmed || header.type === ROLE_TYPE);
     if (word === "ok" || word === "pending") return;
@@ -2435,6 +2496,28 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const places = this.home.get("places");
     if (!places || places.shown === "") return this.ctx.get("sync");
     return places.syncOf(places.carrier(to, write));
+  }
+
+  private syncsForRead(q: RecordQuery): NonNullable<Context["sync"]>[] {
+    const places = this.home.get("places");
+    if (!places || places.shown === "" || q.to !== undefined) {
+      const s = this.syncFor(q.to, false);
+      return s ? [s] : [];
+    }
+    if (isPrivateRecordType(q.type)) {
+      const s = places.syncOf(places.anchor);
+      return s ? [s] : [];
+    }
+    const me = this.home.get("keys")?.did();
+    if (q.by !== undefined && q.by !== "" && q.by !== me) {
+      const s = places.syncOf(places.shown) ?? places.syncOf(places.anchor);
+      return s ? [s] : [];
+    }
+    const out: NonNullable<Context["sync"]>[] = [];
+    for (const s of [places.syncOf(places.anchor), places.syncOf(places.shown)]) {
+      if (s && !out.includes(s)) out.push(s);
+    }
+    return out;
   }
 
   private local(q: RecordQuery, allow?: (e: Entry) => boolean): Entry[] {

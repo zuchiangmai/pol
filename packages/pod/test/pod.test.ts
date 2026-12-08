@@ -1,8 +1,12 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { cell, checkUnit, type Unit } from "@pol/app-kit";
 import { boot, type Profile } from "@pol/boot";
 import { onPodAccountPurge, podFsDbName, purgePodStorage } from "@pol/contract/pod";
 import type { HeldRecord } from "@pol/contract/records";
-import { type DataService, deviceModules, identityOf } from "@pol/device";
+import { type DataService, deviceModules, identityOf, LinkError } from "@pol/device";
+import { createHandler, DiffSets, LiveBus, Storage, staticKeys } from "@pol/host";
 import { PlacesService } from "@pol/places";
 import {
   blobRef,
@@ -787,5 +791,252 @@ describe("@pol/pod unified kernel service", () => {
       expect(app.ctx.pod.anchor()).toBe(CITY_D);
       expect(app.ctx.places.anchor).toBe(CITY_D);
     });
+  });
+
+  it("initializes pre-loaded keys on boot and automatically fails over anchor to the next open resident city when the active anchor closes", async () => {
+    let appCtx: Context | undefined;
+    const profile: Profile = {
+      name: "test-pod-closed-failover-preloaded",
+      kind: "device",
+      layers: [
+        {
+          source: "test",
+          patches: [
+            { op: "insert", row: { id: "keys", name: "@pol/device/keys", config: { sensitive: [] } } },
+            { op: "insert", row: { id: "preload-keys", name: "test/preload-keys" } },
+            { op: "insert", row: { id: "link", name: "@pol/device/link", config: { origin: NOWHERE } } },
+            { op: "insert", row: { id: "store", name: "@pol/device/store", config: { directory: NOWHERE, dev: true, keep: "memory" } } },
+            { op: "insert", row: { id: "files", name: "@pol/device/files", config: { keep: "memory" } } },
+            { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: CITY_A, label: "City A" } } },
+            {
+              op: "insert",
+              row: {
+                id: "places",
+                name: "@pol/places",
+                config: { home: CITY_A, current: CITY_A, anchor: CITY_A, key: "", background: false, findMs: 0, dev: true },
+              },
+            },
+            { op: "insert", row: { id: "pod", name: "@pol/pod", config: { anchor: CITY_A }, intercept: { keys: { types: ["me/box"] } } } },
+            {
+              op: "insert",
+              row: {
+                id: "app-desk",
+                name: "test/app-desk",
+                intercept: { keys: { types: ["me/box", "note/item"] } },
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const app = await boot(profile, [], {
+      modules: {
+        ...deviceModules,
+        "@pol/places": async () => PlacesService,
+        "@pol/pod": async () => PodService,
+        "test/preload-keys": async () => ({
+          name: "preload-keys",
+          inject: ["keys"],
+          apply(ctx: Context) {
+            ctx.on("store/is-key", async (by, pub) => by === ALICE && pub === aliceId.signer.pub);
+            ctx.keys.load(aliceId);
+          },
+        }),
+        "test/app-desk": async () => ({
+          name: "app-desk",
+          inject: ["store"],
+          apply(ctx: Context) {
+            appCtx = ctx;
+          },
+        }),
+      },
+    });
+    running.push(() => app.dispose());
+    if (!appCtx) throw new Error("missing app-desk");
+
+    expect(app.ctx.pod.me()).toBe(ALICE);
+    app.ctx.places.note(CITY_A, { standing: "resident", host: "http://city-a.test" });
+    app.ctx.places.add({ did: CITY_B, standing: "resident", host: "http://city-b.test" });
+    app.ctx.places.add({ did: CITY_C, standing: "visitor", host: "http://city-c.test" });
+
+    await vi.waitFor(async () => {
+      const versions = await app.ctx.store.sealed(PLACES_SLOT).read();
+      expect(foldPlacesVersions(versions).anchor).toBe(CITY_A);
+    });
+
+    const portableHeader = await appCtx.store.write({ type: "note/item", key: "portable-1", body: { title: "Roaming Note" } });
+    const portableId = recordCid(portableHeader).toString();
+    const blobBytes = utf8("failover-blob-bytes");
+    const ref = blobRef(blobBytes, "application/octet-stream");
+    await app.ctx.files.accept(ref.ref.toString(), blobBytes, "application/octet-stream", false);
+    await appCtx.store.sealed("desk").write({ v: 1, icon: ref });
+
+    const queueRecordsSpy = vi.spyOn(app.ctx.store, "queueAll");
+    const queueFilesSpy = vi.spyOn(app.ctx.files, "queueAll");
+
+    app.ctx.places.note(CITY_A, { closed: T0 });
+
+    await vi.waitFor(async () => {
+      expect(app.ctx.pod.anchor()).toBe(CITY_B);
+      expect(app.ctx.places.anchor).toBe(CITY_B);
+      const afterFailover = await app.ctx.store.sealed(PLACES_SLOT).read();
+      expect(foldPlacesVersions(afterFailover).anchor).toBe(CITY_B);
+      expect(queueRecordsSpy.mock.calls.flatMap((c) => c[0])).toContain(portableId);
+      expect(queueFilesSpy).toHaveBeenCalledWith([ref.ref.toString()], "http://city-b.test");
+    });
+  });
+
+  it("discovers me/box(places) anchor failover on a second device when the stale saved anchor host is completely offline", async () => {
+    const dirA = mkdtempSync(join(tmpdir(), "pol-pod-city-a-"));
+    const dirB = mkdtempSync(join(tmpdir(), "pol-pod-city-b-"));
+    const storageA = new Storage(dirA);
+    const storageB = new Storage(dirB);
+    running.push(async () => {
+      storageA.close();
+      storageB.close();
+      rmSync(dirA, { recursive: true, force: true });
+      rmSync(dirB, { recursive: true, force: true });
+    });
+
+    const keysMap = staticKeys({ [ALICE]: [aliceId.signer.pub] });
+    const hostA = createHandler({
+      storage: storageA,
+      keys: keysMap,
+      live: new LiveBus(),
+      diffSets: new DiffSets(storageA, 100_000),
+      dev: true,
+    });
+    const hostB = createHandler({
+      storage: storageB,
+      keys: keysMap,
+      live: new LiveBus(),
+      diffSets: new DiffSets(storageB, 100_000),
+      dev: true,
+    });
+
+    const ORIGIN_A = "http://city-a.test";
+    const ORIGIN_B = "http://city-b.test";
+    let onlineA = true;
+    const onlineB = true;
+
+    const routeFetch = async (req: Request): Promise<Response> => {
+      const origin = new URL(req.url).origin;
+      if (origin === ORIGIN_A) {
+        if (!onlineA) throw new LinkError("offline", 0, "city A offline");
+        return hostA(req);
+      }
+      if (origin === ORIGIN_B && onlineB) {
+        return hostB(req);
+      }
+      throw new LinkError("offline", 0, `unreachable ${origin}`);
+    };
+
+    const bootDevice = async (name: string, homeCity: string, currentCity: string, savedAnchor: string) => {
+      let deskCtx: Context | undefined;
+      const origin = currentCity === CITY_A ? ORIGIN_A : ORIGIN_B;
+      const profile: Profile = {
+        name,
+        kind: "device",
+        layers: [
+          {
+            source: "test",
+            patches: [
+              { op: "insert", row: { id: "keys", name: "@pol/device/keys", config: { sensitive: [] } } },
+              {
+                op: "insert",
+                row: {
+                  id: "link",
+                  name: "@pol/device/link",
+                  config: { origin, deadlineMs: 400, downAfterMs: 40, retryBaseMs: 10, retryMaxMs: 25 },
+                },
+              },
+              { op: "insert", row: { id: "store", name: "@pol/device/store", config: { directory: NOWHERE, dev: true, keep: "memory" } } },
+              { op: "insert", row: { id: "files", name: "@pol/device/files", config: { keep: "memory" } } },
+              {
+                op: "insert",
+                row: {
+                  id: "sync",
+                  name: "@pol/device/sync",
+                  config: { city: currentCity, firstReadMs: 150, settleMs: 40, live: true, liveJitterMs: 0, liveSpreadMs: 0 },
+                },
+              },
+              { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: currentCity, label: "City" } } },
+              {
+                op: "insert",
+                row: {
+                  id: "places",
+                  name: "@pol/places",
+                  config: { home: homeCity, current: currentCity, anchor: savedAnchor, key: "", background: true, findMs: 0, dev: true },
+                },
+              },
+              {
+                op: "insert",
+                row: { id: "pod", name: "@pol/pod", config: { anchor: savedAnchor }, intercept: { keys: { types: ["me/box"] } } },
+              },
+              {
+                op: "insert",
+                row: { id: "app-desk", name: "test/app-desk", intercept: { keys: { types: ["me/box"] } } },
+              },
+            ],
+          },
+        ],
+      };
+
+      const dev = await boot(profile, [], {
+        modules: {
+          ...deviceModules,
+          "@pol/places": async () => PlacesService,
+          "@pol/pod": async () => PodService,
+          "test/app-desk": async () => ({
+            name: "app-desk",
+            inject: ["store"],
+            apply(c: Context) {
+              deskCtx = c;
+            },
+          }),
+        },
+      });
+      running.push(() => dev.dispose());
+      dev.ctx.on("link/fetch", routeFetch);
+      dev.ctx.on("store/is-key", async (by, pub) => by === ALICE && pub === aliceId.signer.pub);
+      return { dev, deskCtx: deskCtx as Context };
+    };
+
+    const phone = await bootDevice("phone-failover", CITY_A, CITY_B, CITY_A);
+    phone.dev.ctx.places.note(CITY_A, { standing: "resident", host: ORIGIN_A });
+    phone.dev.ctx.places.note(CITY_B, { standing: "resident", host: ORIGIN_B });
+    phone.dev.ctx.keys.load(aliceId);
+
+    await vi.waitFor(async () => {
+      const versions = await phone.dev.ctx.store.sealed(PLACES_SLOT).read();
+      expect(foldPlacesVersions(versions).anchor).toBe(CITY_A);
+    });
+    await phone.deskCtx.store.sealed("desk").write({ v: 1, layout: "nomad-grid" });
+
+    phone.dev.ctx.places.note(CITY_A, { closed: T0 });
+    await vi.waitFor(async () => {
+      expect(phone.dev.ctx.pod.anchor()).toBe(CITY_B);
+      const versions = await phone.dev.ctx.store.sealed(PLACES_SLOT).read();
+      expect(foldPlacesVersions(versions).anchor).toBe(CITY_B);
+    });
+    await phone.dev.ctx.sync.flushOutbox({ timeoutMs: 2_000 });
+
+    onlineA = false;
+
+    const laptop = await bootDevice("laptop-stale-anchor", CITY_B, CITY_B, CITY_A);
+    laptop.dev.ctx.places.note(CITY_A, { standing: "resident", host: ORIGIN_A });
+    laptop.dev.ctx.places.note(CITY_B, { standing: "resident", host: ORIGIN_B });
+    laptop.dev.ctx.keys.load(aliceId);
+
+    await vi.waitFor(
+      async () => {
+        expect(laptop.dev.ctx.pod.anchor()).toBe(CITY_B);
+        expect(laptop.dev.ctx.places.anchor).toBe(CITY_B);
+        const desk = await laptop.deskCtx.store.sealed("desk").read();
+        expect(desk[0]).toMatchObject({ v: 1, layout: "nomad-grid" });
+      },
+      { timeout: 4_000 },
+    );
   });
 });
