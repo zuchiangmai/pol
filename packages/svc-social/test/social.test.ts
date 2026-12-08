@@ -1803,3 +1803,141 @@ test("X Articles API v2 /2/articles/draft and /2/articles/{id}/publish upload al
     },
   });
 });
+
+test("12-slide X Article draft uploads figures concurrently without finalize body and deduplicates terminal 4xx failures across late retries", async () => {
+  const root = makeRoot();
+  const clock = 1_764_000_000_000;
+  const media = fileSocialMedia(root, CITY);
+  const slideCids = Array.from({ length: 12 }, (_, idx) => media.put(new Uint8Array([0xff, 0xd8, 0xff, idx + 1]), "image/jpeg", clock));
+
+  let activeInits = 0;
+  let maxConcurrentUploads = 0;
+  let totalInitCalls = 0;
+  const finalizeBodies: (string | undefined)[] = [];
+  let draftMode: "forbid" | "ok" = "forbid";
+
+  const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const u = new URL(String(input));
+    if (u.pathname === "/2/users/me") {
+      return jsonResponse({ data: { id: "x-ada-12", username: "ada_zu", name: "Ada" } });
+    }
+    if (u.pathname === "/2/media/upload/initialize") {
+      totalInitCalls += 1;
+      activeInits += 1;
+      if (activeInits > maxConcurrentUploads) maxConcurrentUploads = activeInits;
+      await delay(25);
+      activeInits -= 1;
+      return jsonResponse({ data: { id: `9910${totalInitCalls}` } });
+    }
+    if (u.pathname.endsWith("/append")) {
+      await delay(10);
+      return jsonResponse({});
+    }
+    if (u.pathname.endsWith("/finalize")) {
+      finalizeBodies.push(init?.body === undefined ? undefined : String(init.body));
+      return jsonResponse({ data: { id: "done" } });
+    }
+    if (u.pathname === "/2/articles/draft") {
+      if (draftMode === "forbid") {
+        return jsonResponse(
+          {
+            title: "Forbidden",
+            detail: "One or more parameters to your request was invalid.",
+            errors: [{ message: "X Premium subscription is required to create Articles." }],
+          },
+          403,
+        );
+      }
+      return jsonResponse({ data: { id: "1890000000000099999", title: "12 Slides" } }, 201);
+    }
+    throw new Error(`unexpected X fetch ${u.pathname}`);
+  };
+
+  const creds = fileAccountCreds(root, CITY);
+  const queue = fileQueueStore(root, CITY);
+  const adapter = xAdapter({
+    fetcher: fakeFetch,
+    timeoutMs: 5_000,
+    pollDelayMs: 0,
+    publicOrigin: "https://zuchiangmai.com",
+    readBlob: (cid) => media.read(cid),
+    pending: new PendingAuthTable(() => clock),
+    now: () => clock,
+    bskyDefaultPds: "https://bsky.social",
+    farcasterHub: "https://api.neynar.com",
+  });
+  const xProv = socialPlatformProvider({
+    city: CITY,
+    description: descriptions.x,
+    adapter,
+    creds,
+    queue,
+    media,
+    meter: dayMeter(
+      memoryQuota(() => clock),
+      20,
+      200,
+    ),
+    running: new Running(4),
+    is: (asker) => asker === ADA,
+    who: "resident",
+    now: () => clock,
+  });
+
+  await xProv.call("login", { kind: "password", handle: "ada_zu", secret: "x-user-oauth-tok" }, { asker: ADA, to: CITY });
+
+  const blocks = slideCids.flatMap((cid, i) => [
+    { kind: "image", media: { cid, mime: "image/jpeg" } },
+    { kind: "paragraph", text: `Slide ${i + 1} notes.` },
+  ]);
+
+  const err1 = await xProv
+    .call(
+      "publish",
+      {
+        id: "xdraft-same-key-1",
+        posts: [{ text: "Fallback preview" }],
+        article: { title: "12 Slides", blocks, draftOnly: true },
+      },
+      { asker: ADA, to: CITY },
+    )
+    .catch((e: unknown) => e);
+
+  expect(err1).toBeInstanceOf(SvcFailure);
+  expect((err1 as SvcFailure).message).toContain("X Premium subscription is required");
+  expect(maxConcurrentUploads).toBeGreaterThanOrEqual(3);
+  expect(maxConcurrentUploads).toBeLessThanOrEqual(4);
+  expect(finalizeBodies.every((b) => b === undefined)).toBe(true);
+  expect(totalInitCalls).toBe(12);
+
+  const err2 = await xProv
+    .call(
+      "publish",
+      {
+        id: "xdraft-same-key-1",
+        posts: [{ text: "Fallback preview" }],
+        article: { title: "12 Slides", blocks, draftOnly: true },
+      },
+      { asker: ADA, to: CITY },
+    )
+    .catch((e: unknown) => e);
+
+  expect(err2).toBeInstanceOf(SvcFailure);
+  expect((err2 as SvcFailure).message).toContain("X Premium subscription is required");
+  expect(totalInitCalls).toBe(12);
+
+  draftMode = "ok";
+  const okOut = await xProv.call(
+    "publish",
+    {
+      id: "xdraft-fresh-key-2",
+      posts: [{ text: "Fallback preview" }],
+      article: { title: "12 Slides", blocks, draftOnly: true },
+    },
+    { asker: ADA, to: CITY },
+  );
+  expect(okOut.items).toEqual([{ id: "1890000000000099999", url: "https://x.com/compose/articles" }]);
+  expect(totalInitCalls).toBe(24);
+});

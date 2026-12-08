@@ -731,7 +731,7 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
       segmentIndex += 1;
     }
 
-    const finRes = asObject(await callX("POST", `/2/media/upload/${encodeURIComponent(mediaId)}/finalize`, token, {}));
+    const finRes = asObject(await callX("POST", `/2/media/upload/${encodeURIComponent(mediaId)}/finalize`, token));
     const finData = asObject(finRes?.data) ?? finRes;
     let proc = asObject(finData?.processing_info);
     let attempts = 0;
@@ -867,6 +867,8 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
     return single ? [single] : [];
   };
 
+  const X_ARTICLE_MEDIA_CONCURRENCY = 4;
+
   const publishXArticle = async (
     active: SocialCred,
     article: SocialArticleIn,
@@ -877,6 +879,27 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
   ): Promise<PublishedOut[]> => {
     const title = article.title.trim() || "Untitled";
     const lead = (article.lead ?? "").trim();
+
+    const uniqueMedia: { readonly cid: string; readonly mime: string }[] = [];
+    const seenMedia = new Set<string>();
+    for (const b of article.blocks) {
+      if (b.kind === "image" && b.media?.cid && !seenMedia.has(b.media.cid)) {
+        seenMedia.add(b.media.cid);
+        uniqueMedia.push(b.media);
+      }
+    }
+    if (uniqueMedia.length > 1) {
+      let nextMediaIdx = 0;
+      const workers = Array.from({ length: Math.min(X_ARTICLE_MEDIA_CONCURRENCY, uniqueMedia.length) }, async () => {
+        for (;;) {
+          const item = uniqueMedia[nextMediaIdx];
+          nextMediaIdx += 1;
+          if (!item) break;
+          await uploadCached(item);
+        }
+      });
+      await Promise.all(workers);
+    }
 
     const draftBlocks: Record<string, unknown>[] = [];
     const entities: Record<string, unknown>[] = [];
@@ -1076,13 +1099,16 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
     async publish(cred, { posts, article, replyToId: initialReplyToId }, saveCred) {
       if (posts.length === 0 && !article) throw new SvcFailure("bad", "nothing to publish");
       return withXCred(cred, saveCred, async (active) => {
-        const uploadedCache = new Map<string, { readonly mediaId: string; readonly mediaCategory: string }>();
-        const uploadCached = async (item: { readonly cid: string; readonly mime: string }) => {
+        const uploadedCache = new Map<string, Promise<{ readonly mediaId: string; readonly mediaCategory: string }>>();
+        const uploadCached = (item: { readonly cid: string; readonly mime: string }) => {
           const hit = uploadedCache.get(item.cid);
           if (hit) return hit;
-          const res = await uploadXMediaAsset(active.token, item);
-          uploadedCache.set(item.cid, res);
-          return res;
+          const pending = uploadXMediaAsset(active.token, item).catch((err: unknown) => {
+            uploadedCache.delete(item.cid);
+            throw err;
+          });
+          uploadedCache.set(item.cid, pending);
+          return pending;
         };
         if (article && !initialReplyToId) {
           return publishXArticle(active, article, uploadCached);

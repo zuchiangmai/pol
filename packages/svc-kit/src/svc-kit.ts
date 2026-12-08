@@ -628,6 +628,12 @@ function said(text: string): string {
     for (const k of ["error", "message", "err", "errors", "detail"]) {
       const v = j[k];
       if (typeof v === "string") return v.slice(0, 200);
+      if (Array.isArray(v)) {
+        const first = v.find((item) => item && typeof item === "object" && typeof (item as { message?: unknown }).message === "string") as
+          | { message: string }
+          | undefined;
+        if (first) return first.message.slice(0, 200);
+      }
       if (v && typeof v === "object" && typeof (v as { message?: unknown }).message === "string")
         return String((v as { message: string }).message).slice(0, 200);
     }

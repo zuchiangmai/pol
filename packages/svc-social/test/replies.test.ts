@@ -413,3 +413,59 @@ test("inactive accounts stop background polling after the active window and resu
   await syncer.pollDue();
   expect(polls).toBe(2);
 });
+
+test("suspended X account returning 403 is marked broken and stops repeated background polling", async () => {
+  const root = makeRoot();
+  let clock = T0;
+  let polls = 0;
+
+  const env: AdapterEnv = {
+    fetcher: async (input) => {
+      const url = String(input);
+      if (url.includes("/2/users/u-susp/mentions")) {
+        polls += 1;
+        return jsonResponse({ status: 403, detail: "The user used for authentication is suspended" }, 403);
+      }
+      return jsonResponse({}, 404);
+    },
+    timeoutMs: 5_000,
+    publicOrigin: "https://zuchiangmai.com",
+    readBlob: () => undefined,
+    pending: new PendingAuthTable(() => clock),
+    now: () => clock,
+    bskyDefaultPds: "https://bsky.social",
+    farcasterHub: "https://api.neynar.com",
+  };
+  const creds = fileAccountCreds(root, CITY);
+  const inbox = fileReplyInbox(root, CITY);
+  creds.write("x", ADA, {
+    token: "x-suspended-tok",
+    account: { id: "u-susp", handle: "suspended_demo", name: "Suspended Demo" },
+    at: T0,
+    broken: false,
+  });
+  inbox.merge("x", ADA, "u-susp", [], { syncedAt: T0 - 600_000 });
+  inbox.touchRead("x", ADA, "u-susp", T0);
+
+  const syncer = createReplySyncer({
+    inbox,
+    creds,
+    adapters: {
+      bsky: bskyAdapter(env),
+      farcaster: farcasterAdapter(env),
+      x: xAdapter(env),
+      ins: insAdapter(env),
+      fb: fbAdapter(env),
+      threads: threadsAdapter(env),
+    },
+    now: () => clock,
+  });
+
+  await syncer.pollDue();
+  expect(polls).toBe(1);
+  expect(creds.read("x", ADA, "u-susp")?.broken).toBe(true);
+
+  clock += 30_000;
+  await syncer.pollDue();
+  expect(polls).toBe(1);
+});

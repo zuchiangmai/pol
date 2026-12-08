@@ -125,8 +125,17 @@ function publishIdempotencyKey(
   replyToId: string | undefined,
   extras: Record<string, string>,
   posts: readonly { readonly text: string; readonly media?: readonly { readonly cid: string; readonly alt?: string }[] }[],
+  article?: unknown,
 ): string {
-  const payload = JSON.stringify([draftId, targetKey(target), skip, replyToId ?? "", extras, posts]);
+  const payload = JSON.stringify([
+    draftId,
+    targetKey(target),
+    skip,
+    replyToId ?? "",
+    extras,
+    posts,
+    ...(article !== undefined ? [article] : []),
+  ]);
   const safeDraft = draftId.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 48);
   return `pub-${digestHex(payload)}-${safeDraft}`.slice(0, 128);
 }
@@ -168,13 +177,15 @@ function troubleOf(err: unknown): string {
 }
 
 const LATE_ASKS = 15;
+const X_DRAFT_LATE_ASKS = 4;
+const STAGE_MEDIA_CONCURRENCY = 4;
 
-async function askSameSendAgainWhenLate<T>(ask: () => Promise<T>): Promise<T> {
+async function askSameSendAgainWhenLate<T>(ask: () => Promise<T>, maxAsks = LATE_ASKS): Promise<T> {
   for (let asked = 1; ; asked += 1) {
     try {
       return await ask();
     } catch (err) {
-      if (troubleOf(err) !== "timeout" || asked >= LATE_ASKS) throw err;
+      if (troubleOf(err) !== "timeout" || asked >= maxAsks) throw err;
     }
   }
 }
@@ -1031,9 +1042,28 @@ export function postStudio(ctx: PostCtx): PostModel {
       sent = new Set<string>();
       staged.set(platform, sent);
     }
+    const pendingItems: { readonly cid: string; readonly mime: string }[] = [];
+    const seenBatch = new Set<string>();
     for (const p of posts) {
       for (const m of p.media ?? []) {
-        if (sent.has(m.cid)) continue;
+        if (!m.cid || sent.has(m.cid) || seenBatch.has(m.cid)) continue;
+        seenBatch.add(m.cid);
+        pendingItems.push({ cid: m.cid, mime: m.mime });
+      }
+    }
+    if (pendingItems.length === 0) return;
+
+    let nextIdx = 0;
+    const workers = Array.from({ length: Math.min(STAGE_MEDIA_CONCURRENCY, pendingItems.length) }, async () => {
+      for (;;) {
+        const m = pendingItems[nextIdx];
+        nextIdx += 1;
+        if (!m) break;
+        const fileState = await ctx.files.state(m.cid).catch(() => "absent" as const);
+        if (fileState === "absent") {
+          sent.add(m.cid);
+          continue;
+        }
         const bytes = await ctx.files.read(m.cid).catch(() => undefined);
         if (!bytes) continue;
         const isVideo = isVideoMime(m.mime);
@@ -1042,24 +1072,29 @@ export function postStudio(ctx: PostCtx): PostModel {
           throw refusal(isVideo ? "Short video cannot exceed 50 MB" : "Each image must be 5 MB or smaller.");
         }
         if (bytes.byteLength <= SOCIAL_UPLOAD_CHUNK_BYTES) {
-          await svc.call("upload", { bytes, mime: m.mime });
+          await askSameSendAgainWhenLate(() => svc.call("upload", { bytes, mime: m.mime }), 2);
         } else {
           const uploadId = `up-${digestHex(`${platform}:${m.cid}:${bytes.byteLength}`)}`;
           for (let offset = 0; offset < bytes.byteLength; offset += SOCIAL_UPLOAD_CHUNK_BYTES) {
             const end = Math.min(bytes.byteLength, offset + SOCIAL_UPLOAD_CHUNK_BYTES);
-            await svc.call("upload", {
-              bytes: bytes.subarray(offset, end),
-              mime: m.mime,
-              uploadId,
-              offset,
-              total: bytes.byteLength,
-              done: end >= bytes.byteLength,
-            });
+            await askSameSendAgainWhenLate(
+              () =>
+                svc.call("upload", {
+                  bytes: bytes.subarray(offset, end),
+                  mime: m.mime,
+                  uploadId,
+                  offset,
+                  total: bytes.byteLength,
+                  done: end >= bytes.byteLength,
+                }),
+              2,
+            );
           }
         }
         sent.add(m.cid);
       }
-    }
+    });
+    await Promise.all(workers);
   };
 
   const assertXWithinLimit = (draft: PostDraft): void => {
@@ -1453,16 +1488,26 @@ export function postStudio(ctx: PostCtx): PostModel {
           let activePosts = posts;
           let activeAllLength = all.length;
           const sendBatch = (batch: SocialPost[], includeArticle: boolean) => {
-            const id = publishIdempotencyKey(draft.id, target, skip, replyToId, extras, batch);
-            return askSameSendAgainWhenLate(() =>
-              svc.call("publish", {
-                id,
-                posts: batch,
-                ...(includeArticle && xArticle ? { article: xArticle.article } : {}),
-                ...(replyToId ? { replyToId } : {}),
-                ...extras,
-                ...accountArgs(target, account),
-              }),
+            const id = publishIdempotencyKey(
+              draft.id,
+              target,
+              skip,
+              replyToId,
+              extras,
+              batch,
+              includeArticle && xArticle ? xArticle.article : undefined,
+            );
+            return askSameSendAgainWhenLate(
+              () =>
+                svc.call("publish", {
+                  id,
+                  posts: batch,
+                  ...(includeArticle && xArticle ? { article: xArticle.article } : {}),
+                  ...(replyToId ? { replyToId } : {}),
+                  ...extras,
+                  ...accountArgs(target, account),
+                }),
+              includeArticle && xArticle ? X_DRAFT_LATE_ASKS : LATE_ASKS,
             );
           };
           let res: Awaited<ReturnType<typeof sendBatch>>;
@@ -2438,14 +2483,28 @@ export function postStudio(ctx: PostCtx): PostModel {
       }
 
       const id = `xdraft-${digestHex(JSON.stringify([draft.id, draft.updatedAt, targetKey(chosenTarget), xArticle.article]))}`;
-      const res = await askSameSendAgainWhenLate(() =>
-        svc.call("publish", {
-          id,
-          posts: fallbackPosts,
-          article: xArticle.article,
-          ...accountArgs(chosenTarget, account),
-        }),
-      );
+      let res: { readonly items: readonly { readonly id: string; readonly url: string }[]; readonly error?: string };
+      try {
+        res = await askSameSendAgainWhenLate(
+          () =>
+            svc.call("publish", {
+              id,
+              posts: fallbackPosts,
+              article: xArticle.article,
+              ...accountArgs(chosenTarget, account),
+            }),
+          X_DRAFT_LATE_ASKS,
+        );
+      } catch (err) {
+        const trouble = troubleOf(err);
+        const rawDetail =
+          typeof err === "object" && err !== null && "detail" in err && typeof err.detail === "string" ? err.detail.trim() : "";
+        if ((trouble === "refused" || trouble === "bad" || trouble === "auth") && rawDetail) {
+          const stripped = rawDetail.replace(/^[a-z0-9_.-]+\/[a-z0-9_.-]+\s+answered\s+\d+\s*:\s*/i, "").trim();
+          if (stripped) throw new Error(stripped);
+        }
+        throw err;
+      }
       const first = res.items[0];
       return {
         id: first?.id ?? draft.id,
