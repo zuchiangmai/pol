@@ -10,12 +10,13 @@ export function tiledIds(
   apps: readonly Tiled[],
   looks: Readonly<Record<string, OnDesk | undefined>>,
   here: Standing | undefined,
+  ordered?: ReadonlySet<string>,
 ): string[] {
   const tiled = apps.filter((app) => {
     const look = looks[app.id];
     return app.enabled && look !== undefined && hasTile(look) && tileFor(look, here);
   });
-  const later = (app: Tiled): boolean => forSome(looks[app.id] ?? {});
+  const later = (app: Tiled): boolean => !ordered?.has(app.id) && forSome(looks[app.id] ?? {});
   return [...tiled.filter((app) => !later(app)), ...tiled.filter(later)].map((app) => app.id);
 }
 

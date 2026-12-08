@@ -31,7 +31,9 @@ let deskRow: Fiber;
 let row: Fiber;
 let apps: AppStatus[];
 let arranged: HomeLayout | undefined;
+let appOrder: readonly string[] = [];
 const kept: HomeLayout[] = [];
+const keptOrder: (readonly string[])[] = [];
 
 beforeEach(async () => {
   viewport("phone");
@@ -43,12 +45,18 @@ beforeEach(async () => {
   await root.use(theme);
   root.provide("apps");
   arranged = undefined;
+  appOrder = [];
   kept.length = 0;
+  keptOrder.length = 0;
   root.set("apps", {
     list: () => apps,
     installed: (id: string) => apps.find((a) => a.id === id),
-    arrangement: () => (arranged ? { at: 1, order: [], home: arranged } : undefined),
+    arrangement: () => (arranged || appOrder.length > 0 ? { at: 1, order: appOrder, ...(arranged ? { home: arranged } : {}) } : undefined),
     arrangeHome: (home: HomeLayout) => void kept.push(home),
+    arrange: (order: readonly string[]) => {
+      appOrder = order;
+      keptOrder.push(order);
+    },
   });
   root.provide("keys");
   root.set("keys", { did: () => ME });
@@ -390,4 +398,26 @@ test("on a computer the home is pages of widgets, and the keys left and right tu
   spy.mockRestore();
   viewport("phone");
   await vi.waitFor(() => expect(frame.box.querySelector("#desk .pages")).not.toBeNull(), { timeout: 5000 });
+});
+
+test("dragging an app tile in the computer Dock writes the new order to apps.arrange", async () => {
+  viewport("computer");
+  root.layout.go("/");
+  await vi.waitFor(() => expect(frame.box.querySelector('#desk .dock .tile-place[data-app-id="id-archive"]')).not.toBeNull(), {
+    timeout: 5000,
+  });
+  const archivePlace = frame.box.querySelector<HTMLElement>('#desk .dock .tile-place[data-app-id="id-archive"]') as HTMLElement;
+  const eventsPlace = frame.box.querySelector<HTMLElement>('#desk .dock .tile-place[data-app-id="id-events"]') as HTMLElement;
+  Object.assign(document, { elementsFromPoint: () => [eventsPlace] });
+  vi.useFakeTimers();
+  try {
+    archivePlace.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 3, clientX: 220, clientY: 820 }));
+    vi.advanceTimersByTime(340);
+    archivePlace.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, button: 0, pointerId: 3, clientX: 120, clientY: 820 }));
+    archivePlace.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 3, clientX: 120, clientY: 820 }));
+  } finally {
+    vi.useRealTimers();
+    Reflect.deleteProperty(document, "elementsFromPoint");
+  }
+  expect(keptOrder).toEqual([["id-archive", "id-events"]]);
 });

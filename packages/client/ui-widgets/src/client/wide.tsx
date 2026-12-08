@@ -17,6 +17,7 @@ import {
   useTurnToPage,
 } from "./page.tsx";
 import { useMouseHold } from "./press.ts";
+import { useTileArrange } from "./tile-drag.ts";
 import { DOCK_APPS, SHELF_GRID } from "./wide-shelves.ts";
 import "./wide.css";
 
@@ -40,6 +41,7 @@ function Shelves({
   useQuicks,
   useChoices,
   useHome,
+  useAppOrder,
   useStore,
   actions,
   go,
@@ -47,13 +49,14 @@ function Shelves({
   warmApp,
   activateApp,
   arrangeHome,
+  arrangeApps,
   onQuickScale,
   words,
   t,
   tail,
 }: HomeProps): ReactNode {
   const editingNow = useStore((state) => state.editing) && signed;
-  const shownNow = useShown({ useApps, useCity, useLooks, useOffers, useHome }, signed, editingNow);
+  const shownNow = useShown({ useApps, useCity, useLooks, useOffers, useHome, useAppOrder }, signed, editingNow);
   const { shown, pages, byName } = shownNow;
   const edit = useHomeEdit(
     { renderSlot, useStore, useLooks, useChoices, actions, arrangeHome, words, t },
@@ -64,6 +67,21 @@ function Shelves({
   );
   const quick = useQuickLook({ renderSlot, useLooks, useQuicks, go, openApp, onQuickScale, words, t }, shownNow, edit.editing);
   const arrange = useArrange(pages, edit.editing, SHELF_GRID, edit);
+  const dockShown = useMemo(() => shown.slice(0, DOCK_APPS), [shown]);
+  const allShownIds = useMemo(() => shown.map((app) => app.id), [shown]);
+  const dockArrange = useTileArrange({
+    apps: dockShown,
+    allIds: allShownIds,
+    signed,
+    editing: edit.editing,
+    holdMs: 320,
+    zone: "#desk .dock .tile-place[data-app-id]",
+    commit: (order) => arrangeApps?.(order, false),
+  });
+  const dockRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (dockArrange.dragging && dockRef.current) clearDockMagnify(dockRef.current);
+  }, [dockArrange.dragging]);
   const screens = useMemo(() => screensOf(arrange.pages, SHELF_GRID, edit.editing), [arrange.pages, edit.editing]);
   const { page, hold, turned, turn, box } = usePager({ useStore, actions });
   const turnTo = useTurnToPage(screens, turn);
@@ -84,7 +102,17 @@ function Shelves({
     if (next >= 0 && next < count) turn(next);
   }, [press, count, turn]);
   const tile = (app: HomeApp): ReactNode => (
-    <AppTile key={app.id} app={app} useLooks={useLooks} useTile={useTile} openApp={openApp} warmApp={warmApp} activateApp={activateApp} />
+    <AppTile
+      key={app.id}
+      app={app}
+      useLooks={useLooks}
+      useTile={useTile}
+      openApp={openApp}
+      warmApp={warmApp}
+      activateApp={activateApp}
+      still={edit.editing}
+      grip={signed ? dockArrange.grip(app.id) : undefined}
+    />
   );
   const held = useMouseHold(edit.begin, () => signed && !edit.editing);
   const target = screens[at]?.page ?? "city";
@@ -193,14 +221,21 @@ function Shelves({
           onClick={() => turn(count - 1)}
         />
       </nav>
-      <nav className="dock" aria-label={t("Apps in the Dock")} onPointerMove={magnifyDock} onPointerLeave={resetDock}>
+      <nav
+        ref={dockRef}
+        className="dock"
+        aria-label={t("Apps in the Dock")}
+        data-dock-dragging={dockArrange.dragging ? "" : undefined}
+        onPointerMove={magnifyDock}
+        onPointerLeave={resetDock}
+      >
         <button className="tile" type="button" onClick={() => go("/passport")}>
           <span className="tile-mark p-passport">
             <Icon name="p-passport" />
           </span>
           <span className="tile-name">{words.passport("Passport")}</span>
         </button>
-        {shown.slice(0, DOCK_APPS).map(tile)}
+        {dockArrange.apps.map(tile)}
         <span className="dock-gap" aria-hidden="true" />
         <button className="tile all" type="button" aria-current={at === count - 1 ? "page" : undefined} onClick={() => turn(count - 1)}>
           <span className="tile-mark">
@@ -219,7 +254,7 @@ function Shelves({
 }
 
 function magnifyDock(event: PointerEvent<HTMLElement>): void {
-  if (event.pointerType !== "mouse") return;
+  if (event.pointerType !== "mouse" || event.currentTarget.hasAttribute("data-dock-dragging")) return;
   if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const tiles = event.currentTarget.querySelectorAll<HTMLElement>(".tile");
   for (const item of tiles) {
@@ -238,9 +273,13 @@ function magnifyDock(event: PointerEvent<HTMLElement>): void {
   }
 }
 
-function resetDock(event: PointerEvent<HTMLElement>): void {
-  for (const mark of event.currentTarget.querySelectorAll<HTMLElement>(".tile-mark")) {
+function clearDockMagnify(dock: HTMLElement): void {
+  for (const mark of dock.querySelectorAll<HTMLElement>(".tile-mark")) {
     mark.style.removeProperty("--ds");
     mark.style.removeProperty("--dy");
   }
+}
+
+function resetDock(event: PointerEvent<HTMLElement>): void {
+  clearDockMagnify(event.currentTarget);
 }

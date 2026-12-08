@@ -70,7 +70,9 @@ interface Setup {
   readonly quicks?: ReadonlySet<string>;
   readonly choices?: WidgetChoices;
   readonly stored?: Cell<HomeLayout | undefined>;
+  readonly appOrder?: Cell<readonly string[]>;
   readonly arrangeHome?: (home: HomeLayout, animate?: boolean) => void;
+  readonly arrangeApps?: (order: readonly string[], animate?: boolean) => void;
   readonly drawCard?: (id: string) => ReactNode;
 }
 
@@ -146,7 +148,9 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
         useQuicks={hookOf(setup.quicks ?? new Set<string>())}
         useChoices={hookOf(setup.choices ?? {})}
         useHome={hookOf(setup.stored ?? cell<HomeLayout | undefined>(undefined))}
+        useAppOrder={hookOf(setup.appOrder ?? cell<readonly string[]>([]))}
         arrangeHome={setup.arrangeHome ?? (() => {})}
+        {...(setup.arrangeApps ? { arrangeApps: setup.arrangeApps } : {})}
         useWidgets={hookOf(setup.widgets ?? [])}
         useCanLogin={hookOf(setup.canLogin ?? true)}
         useTurns={hookOf(setup.turns ?? cell<Turn>({ n: 0, by: 0 }))}
@@ -1198,5 +1202,93 @@ test("pointer movement tracks radial sheen on cards and parabolic magnification 
     expect(firstMark.style.getPropertyValue("--ds")).toBe("");
   } finally {
     rectSpy.mockRestore();
+  }
+});
+
+test("long-pressing an app tile on phone enters editing and drags to reorder in one gesture, and computer Dock tiles long-press drag while keeping trailing apps", async () => {
+  vi.useFakeTimers();
+  const arrangedPhone: [readonly string[], boolean | undefined][] = [];
+  const openedPhone: string[] = [];
+  const ui = cell<Ui>(UI);
+  const threeApps = [entry("events", "活动"), entry("archive", "档案馆"), entry("plaza", "广场")];
+  const box = await draw({
+    apps: threeApps,
+    ui,
+    openApp: (id) => void openedPhone.push(id),
+    arrangeApps: (order, animate) => void arrangedPhone.push([order, animate]),
+  });
+  const phoneTile = (id: string): HTMLElement => box.querySelector(`.pages .tile-place[data-app-id="${id}"]`) as HTMLElement;
+  let hoverTarget: HTMLElement | undefined;
+  Object.assign(document, { elementsFromPoint: () => (hoverTarget ? [hoverTarget] : []) });
+  try {
+    await act(async () => pointer("pointerdown", phoneTile("id-plaza"), 200, 300));
+    await act(async () => {
+      vi.advanceTimersByTime(520);
+    });
+    expect(ui.getSnapshot().editing).toBe(true);
+    expect(phoneTile("id-plaza").hasAttribute("data-held")).toBe(true);
+    hoverTarget = phoneTile("id-events");
+    await act(async () => pointer("pointermove", phoneTile("id-plaza"), 40, 300));
+    expect(phoneTile("id-plaza").hasAttribute("data-dragging")).toBe(true);
+    expect([...box.querySelectorAll(".pages .tile-place")].map((el) => el.getAttribute("data-app-id"))).toEqual([
+      "id-plaza",
+      "id-events",
+      "id-archive",
+    ]);
+    await act(async () => pointer("pointerup", phoneTile("id-plaza"), 40, 300));
+    expect(arrangedPhone).toEqual([[["id-plaza", "id-events", "id-archive"], false]]);
+    expect(openedPhone).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+    Reflect.deleteProperty(document, "elementsFromPoint");
+  }
+
+  act(() => root?.unmount());
+  root = undefined;
+  document.body.replaceChildren();
+
+  vi.useFakeTimers();
+  const arrangedDock: [readonly string[], boolean | undefined][] = [];
+  const openedDock: string[] = [];
+  const extraLooks: Looks = Object.fromEntries(
+    Array.from({ length: 10 }, (_, idx) => [`id-app${idx}`, { icon: "p-theatre", color: "blue", error: undefined, for: [], desk: true }]),
+  );
+  const tenApps = Array.from({ length: 10 }, (_, idx) => entry(`app${idx}`, `应用${idx}`));
+  const wideBox = await draw({
+    wide: true,
+    apps: tenApps,
+    looks: extraLooks,
+    openApp: (id) => void openedDock.push(id),
+    arrangeApps: (order, animate) => void arrangedDock.push([order, animate]),
+  });
+  const dockTile = (id: string): HTMLElement => wideBox.querySelector(`.dock .tile-place[data-app-id="${id}"]`) as HTMLElement;
+  let dockHover: HTMLElement | undefined;
+  Object.assign(document, { elementsFromPoint: () => (dockHover ? [dockHover] : []) });
+  try {
+    await act(async () => dockTile("id-app1").querySelector<HTMLButtonElement>(".tile")?.click());
+    expect(openedDock).toEqual(["id-app1"]);
+
+    await act(async () => pointer("pointerdown", dockTile("id-app2"), 260, 820));
+    await act(async () => {
+      vi.advanceTimersByTime(340);
+    });
+    expect(dockTile("id-app2").hasAttribute("data-held")).toBe(true);
+    dockHover = dockTile("id-app0");
+    await act(async () => pointer("pointermove", dockTile("id-app2"), 120, 820));
+    expect(wideBox.querySelector(".dock")?.hasAttribute("data-dock-dragging")).toBe(true);
+    expect([...wideBox.querySelectorAll(".dock .tile-place")].map((el) => el.getAttribute("data-app-id")).slice(0, 3)).toEqual([
+      "id-app2",
+      "id-app0",
+      "id-app1",
+    ]);
+    await act(async () => pointer("pointerup", dockTile("id-app2"), 120, 820));
+    expect(arrangedDock).toEqual([
+      [["id-app2", "id-app0", "id-app1", "id-app3", "id-app4", "id-app5", "id-app6", "id-app7", "id-app8", "id-app9"], false],
+    ]);
+    await act(async () => dockTile("id-app2").querySelector<HTMLButtonElement>(".tile")?.click());
+    expect(openedDock).toEqual(["id-app1"]);
+  } finally {
+    vi.useRealTimers();
+    Reflect.deleteProperty(document, "elementsFromPoint");
   }
 });

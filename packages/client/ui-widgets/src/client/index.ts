@@ -35,9 +35,14 @@ export function apply(ctx: Context): void {
 
   const face: DeskFace = {
     ...model,
-    hooks: { ...model.hooks, turns, offers, quicks, choices: choicesOf(ctx, offers), home: homeOf(ctx) },
+    hooks: { ...model.hooks, turns, offers, quicks, choices: choicesOf(ctx, offers), home: homeOf(ctx), appOrder: appOrderOf(ctx) },
     arrangeHome: (home, animate = true) => {
       const keep = (): void => (ctx.get("apps") as AppsService | undefined)?.arrangeHome(home);
+      if (animate) moved(keep);
+      else keep();
+    },
+    arrangeApps: (order, animate = false) => {
+      const keep = (): void => (ctx.get("apps") as AppsService | undefined)?.arrange(order);
       if (animate) moved(keep);
       else keep();
     },
@@ -178,6 +183,24 @@ function homeOf(ctx: Context): Cell<HomeLayout | undefined> {
   });
   read();
   return home;
+}
+
+const NO_APP_ORDER: readonly string[] = [];
+
+function appOrderOf(ctx: Context): Cell<readonly string[]> {
+  const order = cell<readonly string[]>(NO_APP_ORDER);
+  const read = (): void => {
+    const raw = (ctx.get("apps", false) as AppsService | undefined)?.arrangement()?.order;
+    const now = raw && raw.length > 0 ? raw : NO_APP_ORDER;
+    const prev = order.getSnapshot();
+    if (now.length !== prev.length || now.some((id, idx) => id !== prev[idx])) order.set(now);
+  };
+  ctx.on("apps/changed", read);
+  ctx.on("internal/service", (name) => {
+    if (name === "apps") read();
+  });
+  read();
+  return order;
 }
 
 function later<T>(loading: Promise<T>, start: (loaded: T) => () => void, warn: (err: unknown) => void): () => void {

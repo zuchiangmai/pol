@@ -9,6 +9,11 @@ test("the apps with a tile are those turned on, known, with a tile by their list
   const looks: Record<string, OnDesk> = { curate: { for: ["curator"] }, events: {}, off: {}, live: { desk: false }, archive: {} };
   expect(tiledIds(apps, looks, undefined)).toEqual(["events", "archive"]);
   expect(tiledIds(apps, looks, { resident: true, roles: new Set(["curator"]) })).toEqual(["events", "archive", "curate"]);
+  expect(tiledIds(apps, looks, { resident: true, roles: new Set(["curator"]) }, new Set(["curate", "events", "archive"]))).toEqual([
+    "curate",
+    "events",
+    "archive",
+  ]);
   expect(tiledIds([], looks, undefined)).toEqual([]);
 });
 
