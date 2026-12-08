@@ -50,7 +50,7 @@ function isDistinctChapterHeading(heading: string, title: string, paragraphs: re
   const normH = normCompare(heading);
   if (!normH || normH === normCompare(title) || /^slide\s+\d+$/i.test(heading.trim())) return false;
   const firstPara = normCompare(paragraphs[0] ?? "");
-  if (firstPara && firstPara.startsWith(normH)) return false;
+  if (firstPara?.startsWith(normH)) return false;
   return true;
 }
 
@@ -60,7 +60,8 @@ export function draftHasArticleContent(draft: Pick<PostDraft, "format" | "title"
   }
   if (cleanLine(draft.title).length > 0 || cleanLine(draft.lead).length > 0) return true;
   for (const b of draft.blocks ?? []) {
-    if (cleanLine(b.text).length > 0 || b.media !== undefined) return true;
+    if (b.kind === "divider") return true;
+    if (cleanLine(b.text).length > 0 || b.media !== undefined || (b.gallery?.length ?? 0) > 0) return true;
   }
   return draft.segments.some((s) => s.text.trim().length > 0 || s.media.length > 0);
 }
@@ -240,7 +241,7 @@ export function articleToLongPostText(draft: Pick<PostDraft, "title" | "lead" | 
   const seenCids = new Set<string>();
 
   const pushMedia = (m: MediaAttachment | undefined): void => {
-    if (!m || !m.cid || seenCids.has(m.cid)) return;
+    if (!m?.cid || seenCids.has(m.cid)) return;
     seenCids.add(m.cid);
     media.push(m);
   };
@@ -253,8 +254,10 @@ export function articleToLongPostText(draft: Pick<PostDraft, "title" | "lead" | 
   const blocks = draft.blocks ?? [];
   if (blocks.length > 0) {
     for (const b of blocks) {
+      if (b.kind === "divider") continue;
       if (b.kind === "image") {
         pushMedia(b.media);
+        for (const gm of b.gallery ?? []) pushMedia(gm);
         continue;
       }
       const txt = cleanLine(b.text);
@@ -262,7 +265,9 @@ export function articleToLongPostText(draft: Pick<PostDraft, "title" | "lead" | 
       if (b.kind === "heading") {
         parts.push(`▎${txt}`);
       } else if (b.kind === "quote") {
-        parts.push(`「${txt.replace(/^[「“"]+|[」”"]+$/g, "")}」`);
+        const q = `「${txt.replace(/^[「“"]+|[」”"]+$/g, "")}」`;
+        const cite = cleanLine(b.cite);
+        parts.push(cite ? `${q} — ${cite}` : q);
       } else {
         parts.push(txt);
       }
@@ -326,13 +331,21 @@ function groupArticleBlocks(draft: Pick<PostDraft, "title" | "lead" | "blocks" |
       }
       continue;
     }
+    if (b.kind === "divider") continue;
     if (b.kind === "image") {
       if (b.media) current.media.push(b.media);
+      for (const gm of b.gallery ?? []) current.media.push(gm);
       continue;
     }
     const t = cleanLine(b.text);
     if (!t) continue;
-    current.texts.push(b.kind === "quote" ? `「${t.replace(/^[「“"]+|[」”"]+$/g, "")}」` : t);
+    if (b.kind === "quote") {
+      const q = `「${t.replace(/^[「“"]+|[」”"]+$/g, "")}」`;
+      const cite = cleanLine(b.cite);
+      current.texts.push(cite ? `${q} — ${cite}` : q);
+    } else {
+      current.texts.push(t);
+    }
   }
   flush();
   return groups;
@@ -545,8 +558,14 @@ export function articleToRichHtml(
 
   const blocks = draft.blocks && draft.blocks.length > 0 ? draft.blocks : threadSegmentsToArticle({ ...draft, tag: "" }, 0).blocks;
   for (const b of blocks) {
-    if (b.kind === "image" && b.media) {
+    if (b.kind === "divider") {
+      htmlParts.push("<hr />");
+      mdParts.push("---");
+      continue;
+    }
+    if (b.kind === "image" && (b.media || (b.gallery?.length ?? 0) > 0)) {
       const cleanCap = cleanLine(b.caption);
+      const allMedia = [...(b.media ? [b.media] : []), ...(b.gallery ?? [])];
       if (mode === "x-articles") {
         if (cleanCap) {
           htmlParts.push(`<p><em>${escHtml(cleanCap)}</em></p>`);
@@ -555,26 +574,44 @@ export function articleToRichHtml(
         }
         continue;
       }
-      const url = resolveMediaUrl?.(b.media);
-      const alt = cleanCap || cleanLine(b.media.alt ?? title);
-      if (url && !url.startsWith("blob:")) {
+      const imgTags: string[] = [];
+      for (const itemMedia of allMedia) {
+        const url = resolveMediaUrl?.(itemMedia);
+        const alt = cleanCap || cleanLine(itemMedia.alt ?? title);
+        if (url && !url.startsWith("blob:")) {
+          imgTags.push(`<img src="${escHtml(url)}" alt="${escHtml(alt)}" />`);
+          mdParts.push(`![${alt}](${url})`);
+        }
+      }
+      if (imgTags.length > 0) {
         const capHtml = cleanCap ? `<figcaption>${escHtml(cleanCap)}</figcaption>` : "";
-        htmlParts.push(`<figure><img src="${escHtml(url)}" alt="${escHtml(alt)}" />${capHtml}</figure>`);
-        mdParts.push(`![${alt}](${url})`);
+        htmlParts.push(`<figure>${imgTags.join("")}${capHtml}</figure>`);
       }
       continue;
     }
     const txt = cleanLine(b.text);
-    if (!txt) continue;
+    if (!txt && !b.html) continue;
     if (b.kind === "heading") {
-      htmlParts.push(`<h2>${escHtml(txt)}</h2>`);
-      mdParts.push(`## ${txt}`);
+      const tag = b.level === 3 ? "h3" : "h2";
+      const hashes = b.level === 3 ? "###" : "##";
+      htmlParts.push(`<${tag}>${b.html || escHtml(txt)}</${tag}>`);
+      mdParts.push(`${hashes} ${txt}`);
       plainParts.push(`▎${txt}`);
     } else if (b.kind === "quote") {
       const cleanQuote = txt.replace(/^[「“"]+|[」”"]+$/g, "");
-      htmlParts.push(`<blockquote><p>${escHtml(cleanQuote)}</p></blockquote>`);
-      mdParts.push(`> ${cleanQuote}`);
-      plainParts.push(`「${cleanQuote}」`);
+      const cleanCite = cleanLine(b.cite);
+      const citeHtml = cleanCite ? `<cite>${escHtml(cleanCite)}</cite>` : "";
+      htmlParts.push(`<blockquote><p>${b.html || escHtml(cleanQuote)}</p>${citeHtml}</blockquote>`);
+      mdParts.push(cleanCite ? `> ${cleanQuote}\n> — ${cleanCite}` : `> ${cleanQuote}`);
+      plainParts.push(cleanCite ? `「${cleanQuote}」 — ${cleanCite}` : `「${cleanQuote}」`);
+    } else if (b.html && /^<(?:ul|ol)\b/i.test(b.html.trim())) {
+      htmlParts.push(b.html);
+      mdParts.push(txt);
+      plainParts.push(txt);
+    } else if (b.html) {
+      htmlParts.push(`<p>${b.html}</p>`);
+      mdParts.push(txt);
+      plainParts.push(txt);
     } else {
       const subParas = txt
         .split(/\n{2,}/)
@@ -633,32 +670,37 @@ export function articleToXArticlePayload(
   const seenCids = new Set<string>();
 
   for (const b of converted.blocks) {
-    if (b.kind === "image" && b.media) {
-      const resolved = mediaForPlatform(b.media, "x");
-      if (!resolved.cid) continue;
-      const alt = cleanLine(b.caption) || cleanLine(b.media.alt);
-      const mediaEntry = {
-        cid: resolved.cid,
-        mime: resolved.mime,
-        ...(alt ? { alt: alt.slice(0, 1000) } : {}),
-      };
-      if (!seenCids.has(mediaEntry.cid)) {
-        seenCids.add(mediaEntry.cid);
-        mediaList.push(mediaEntry);
-      }
+    if (b.kind === "divider") continue;
+    if (b.kind === "image" && (b.media || (b.gallery?.length ?? 0) > 0)) {
+      const allMedia = [...(b.media ? [b.media] : []), ...(b.gallery ?? [])];
       const cleanCap = cleanLine(b.caption);
-      outBlocks.push({
-        kind: "image",
-        media: mediaEntry,
-        ...(cleanCap ? { caption: cleanCap.slice(0, 1000) } : {}),
-      });
+      for (const itemMedia of allMedia) {
+        const resolved = mediaForPlatform(itemMedia, "x");
+        if (!resolved.cid) continue;
+        const alt = cleanCap || cleanLine(itemMedia.alt);
+        const mediaEntry = {
+          cid: resolved.cid,
+          mime: resolved.mime,
+          ...(alt ? { alt: alt.slice(0, 1000) } : {}),
+        };
+        if (!seenCids.has(mediaEntry.cid)) {
+          seenCids.add(mediaEntry.cid);
+          mediaList.push(mediaEntry);
+        }
+        outBlocks.push({
+          kind: "image",
+          media: mediaEntry,
+          ...(cleanCap && itemMedia === allMedia.at(-1) ? { caption: cleanCap.slice(0, 1000) } : {}),
+        });
+      }
       continue;
     }
     const txt = cleanLine(b.text);
     if (!txt) continue;
+    const cleanCite = cleanLine(b.cite);
     outBlocks.push({
       kind: b.kind === "heading" ? "heading" : b.kind === "quote" ? "quote" : "paragraph",
-      text: txt,
+      text: b.kind === "quote" && cleanCite ? `${txt}\n— ${cleanCite}` : txt,
     });
   }
 

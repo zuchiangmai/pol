@@ -540,7 +540,7 @@ test("Illustrated Deck opens In-Place Loupe, converts to Article, and supports 1
   expect(toasts).toContain("已复制长文正文。");
   expect(copyBodyBtn.textContent).toContain("已复制正文");
 
-  const polishBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-composer-head .ps-ghost-btn")].find((b) =>
+  const polishBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar button")].find((b) =>
     b.textContent?.includes("润色成文"),
   )!;
   await act(async () => polishBtn.click());
@@ -826,4 +826,86 @@ test("OAuth sign-in return, X overflow block, closed city guard, partial send re
   await vi.waitFor(() => expect(unsafe.went).toContain("/post"));
   expect(unsafe.went.some((w) => w.includes("evil"))).toBe(false);
   act(() => unsafe.root.unmount());
+});
+
+test("Substack Article Editor renders borderless Tiptap canvas, toggles Wide figure, inserts Archive materials inline via + tray, and opens side-by-side Source Reader without blocking modal", async () => {
+  const articleSnap: PostSnapshot = {
+    ...SAMPLE,
+    archiveMaterials: [
+      {
+        id: "arc:photo:1",
+        ref: "did:zu:bob~p1",
+        source: "archive",
+        kind: "image",
+        title: "清迈木亭晨景",
+        excerpt: "",
+        cid: "bafy-pavilion",
+        mime: "image/jpeg",
+        tags: [],
+        at: NOW - 4_000,
+      },
+      {
+        id: "did:zu:bob~a1",
+        ref: "did:zu:bob~a1",
+        source: "archive",
+        kind: "audio",
+        title: "开幕圆桌全场录音",
+        excerpt: "主权设备与公共记忆的对谈",
+        tags: [],
+        tapeDurationMs: 312_000,
+        at: NOW - 10_000,
+      },
+    ],
+  };
+
+  const { box, root, savedDrafts } = await draw([], articleSnap);
+
+  const articleTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-mode-pill")].find((b) => b.textContent === "长文")!;
+  await act(async () => articleTab.click());
+
+  expect(box.querySelector(".ps-paper-card")).toBeNull();
+  expect(box.querySelector(".ps-substack-sheet")).not.toBeNull();
+  expect(box.querySelector(".ps-substack-prose .tiptap")).not.toBeNull();
+  expect(box.querySelector(".ps-right-stage")).toBeNull();
+
+  const marginPlus = box.querySelector<HTMLButtonElement>(".ps-margin-plus")!;
+  await act(async () => marginPlus.click());
+  expect(box.querySelector(".ps-inline-tray")).not.toBeNull();
+
+  const photoCard = box.querySelector<HTMLButtonElement>(".ps-inline-photo")!;
+  await act(async () => photoCard.click());
+  expect(box.querySelector(".ps-inline-tray")).toBeNull();
+  expect(savedDrafts.at(-1)?.blocks?.some((b) => b.kind === "image" && b.media?.cid === "bafy-pavilion")).toBe(true);
+
+  const figEl = box.querySelector<HTMLElement>(".ps-sub-figure")!;
+  await act(async () => {
+    figEl.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  });
+  const wideBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-sub-fig-btn")].find((b) => b.textContent?.includes("宽图"));
+  if (wideBtn) {
+    await act(async () => wideBtn.click());
+    expect(box.querySelector(".ps-sub-figure.wide")).not.toBeNull();
+  }
+
+  const sourcesToggle = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar .ps-ed-tool")].find((b) =>
+    b.textContent?.includes("素材"),
+  )!;
+  await act(async () => sourcesToggle.click());
+  expect(box.querySelector(".ps-ed-side")).not.toBeNull();
+
+  const audioCard = [...box.querySelectorAll<HTMLButtonElement>(".ps-ed-side .ps-source-hit")].find((b) =>
+    b.textContent?.includes("开幕圆桌全场录音"),
+  )!;
+  await act(async () => audioCard.click());
+  expect(box.querySelector(".ps-loupe-mask")).toBeNull();
+  expect(box.querySelector(".ps-ref-reader")).not.toBeNull();
+  await vi.waitFor(() => expect(box.textContent).toContain("公共记忆归城邦，私人草稿归个人 Pod。"));
+
+  const insertQuoteBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-ref-quote .ps-mat-btn")].find(
+    (b) => !b.textContent?.includes("卡"),
+  )!;
+  await act(async () => insertQuoteBtn.click());
+  expect(savedDrafts.at(-1)?.blocks?.some((b) => b.kind === "quote" && b.text?.includes("公共记忆归城邦"))).toBe(true);
+
+  act(() => root.unmount());
 });

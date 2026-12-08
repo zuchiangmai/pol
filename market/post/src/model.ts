@@ -1,4 +1,4 @@
-import type { ArchiveMaterialItem, DeckChapter, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
+import type { ArchiveMaterialItem, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
 import type { ResolvedSocialEntity, SocialGrantRole, SocialPlatform } from "@pol/contract/svc/social";
 import type { PostCommands } from "./commands.ts";
 
@@ -92,14 +92,20 @@ export interface TargetOutcome {
 }
 
 export type DraftFormat = "short" | "article";
-export type ArticleBlockKind = "heading" | "paragraph" | "quote" | "image";
+export type ArticleBlockKind = "heading" | "paragraph" | "quote" | "image" | "divider";
+export type ArticleFigureWidth = "column" | "wide";
 
 export interface ArticleBlock {
   readonly id: string;
   readonly kind: ArticleBlockKind;
   readonly text?: string;
+  readonly html?: string;
+  readonly level?: number;
   readonly media?: MediaAttachment;
+  readonly gallery?: readonly MediaAttachment[];
+  readonly width?: ArticleFigureWidth;
   readonly caption?: string;
+  readonly cite?: string;
   readonly slide?: number;
   readonly timeLabel?: string;
 }
