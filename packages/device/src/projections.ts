@@ -235,6 +235,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     };
     ctx.on("keys/loaded", resetOnKeyChange);
     ctx.on("keys/unloaded", resetOnKeyChange);
+    ctx.on("store/reset", resetOnKeyChange);
     ctx.effect(
       () => () => {
         this.cancelSnapshotTimer?.();
@@ -399,7 +400,6 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     };
   }
 
-  /** Kernel only: flushes dirty unit watermark snapshots (`<= 2 MiB`) to disposable `views.db`. */
   async flushSnapshots(): Promise<void> {
     if (this.cancelSnapshotTimer !== undefined) {
       this.cancelSnapshotTimer();
@@ -417,7 +417,29 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     await work;
   }
 
-  /** Kernel only: evicts in-memory state of started units with zero subscribers after saving snapshots. */
+  registeredReads(): readonly RecordQuery[] {
+    const out: RecordQuery[] = [];
+    for (const entry of this.units.values()) {
+      if (entry.disposed || entry.unit.localOnly) continue;
+      for (const q of entry.reads) out.push(q);
+    }
+    return dedupLocalReads(out);
+  }
+
+  async drainPendingFolds(): Promise<void> {
+    const pending: Promise<void>[] = [];
+    for (const entry of [...this.units.values()]) {
+      if (entry.disposed || entry.evicted || !entry.started) continue;
+      if (entry.cancelTimer !== undefined) {
+        entry.cancelTimer();
+        entry.cancelTimer = undefined;
+        this.schedule(entry);
+      }
+      pending.push(entry.running.catch(() => undefined));
+    }
+    if (pending.length > 0) await Promise.all(pending);
+  }
+
   async evictInactive(): Promise<number> {
     let count = 0;
     for (const entry of [...this.units.values()]) {

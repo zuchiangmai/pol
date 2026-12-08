@@ -499,12 +499,14 @@ describe("s.* schema FieldDescription metadata and defineCommands", () => {
           },
         },
         rejectInvalid: {
-          doc: "Deterministic domain rejection.",
+          doc: "Deterministic domain rejection until preconditions are fixed.",
           effect: "write",
           args: s.object({ id: s.string(40) }),
-          async run() {
+          async run({ id }) {
             invalidRuns += 1;
-            return refused("not_found", "Missing target.");
+            if (invalidRuns === 1) return refused("forbidden", "Sign in first.");
+            if (invalidRuns === 2) return refused("not_found", "Missing target.");
+            return { ok: true, data: { id, attempt: invalidRuns } };
           },
         },
       },
@@ -552,13 +554,21 @@ describe("s.* schema FieldDescription metadata and defineCommands", () => {
     expect(resumedGate).toEqual({ ok: true, data: { id: "g", approved: true } });
     expect(approvalRuns).toBe(2);
 
-    const firstMissing = await commands.rejectInvalid.run({ id: "m" }, { idempotencyKey: "k-missing" });
+    const firstForbidden = await commands.rejectInvalid.run({ id: "m" }, { idempotencyKey: "k-missing" });
+    expect(firstForbidden).toMatchObject({ ok: false, error: { code: "forbidden" } });
     const secondMissing = await commands.rejectInvalid.run({ id: "m" }, { idempotencyKey: "k-missing" });
-    expect(firstMissing).toEqual(secondMissing);
-    expect(invalidRuns).toBe(1);
+    expect(secondMissing).toMatchObject({ ok: false, error: { code: "not_found" } });
+    const thirdSuccess = await commands.rejectInvalid.run({ id: "m" }, { idempotencyKey: "k-missing" });
+    expect(thirdSuccess).toEqual({ ok: true, data: { id: "m", attempt: 3 } });
+    const fourthReplay = await commands.rejectInvalid.run({ id: "m" }, { idempotencyKey: "k-missing" });
+    expect(fourthReplay).toEqual(thirdSuccess);
+    expect(invalidRuns).toBe(3);
 
     expect(isFinalizedOutcome({ ok: true, data: undefined })).toBe(true);
-    expect(isFinalizedOutcome(refused("forbidden", "Denied."))).toBe(true);
+    expect(isFinalizedOutcome(refused("forbidden", "Denied."))).toBe(false);
+    expect(isFinalizedOutcome(refused("invalid", "Bad input."))).toBe(false);
+    expect(isFinalizedOutcome(refused("not_found", "Missing."))).toBe(false);
+    expect(isFinalizedOutcome(refused("conflict", "Conflict."))).toBe(false);
     expect(isFinalizedOutcome({ ok: false, error: { code: "needs_approval", retryable: false, messageKey: "Confirm." } })).toBe(false);
     expect(isFinalizedOutcome({ ok: false, error: { code: "unavailable", retryable: true, messageKey: "Busy." } })).toBe(false);
 

@@ -33,7 +33,7 @@ class NodeSqlDriver implements SqlDriver {
   constructor(path: string) {
     this.db = new DatabaseSync(path);
     if (path !== ":memory:") {
-      this.db.exec("pragma journal_mode = wal;");
+      this.db.exec("pragma journal_mode = wal; pragma busy_timeout = 5000;");
     }
   }
 

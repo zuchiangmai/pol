@@ -1,7 +1,13 @@
 import { clockNow, declareTypes, POL_TYPES, type TypeDecl } from "@pol/app-kit";
 import type { PolLoader } from "@pol/boot";
 import { ConfigIssue, type Field, field, fields } from "@pol/boot/config";
-import { guarded, type PreparedWorkerPlugin, type WorkerCommandDescriptor } from "@pol/boot/sandbox";
+import {
+  guarded,
+  inspectBundleInWorker,
+  type PreparedWorkerPlugin,
+  prepareWorkerPlugin,
+  type WorkerCommandDescriptor,
+} from "@pol/boot/sandbox";
 import {
   type Audience,
   appId,
@@ -838,7 +844,6 @@ export class AppsService extends Service {
     if (app.publisher !== POL) {
       if (app.code === "" || !app.code.includes("domain.")) return [];
       try {
-        const { inspectBundleInWorker } = await import("@pol/boot/sandbox");
         const inspected = await inspectBundleInWorker(app.code, this.workerTimeoutMs > 0 ? { timeoutMs: this.workerTimeoutMs } : {});
         return extractDomainDeps(inspected.inject, includeOptional).filter((dep) => dep !== app.name);
       } catch {
@@ -1509,7 +1514,6 @@ export class AppsService extends Service {
         if (app.code === "") throw new AppsError(`${app.name} has no bundle code`);
         await this.preparedWorkers.get(id)?.dispose();
         this.preparedWorkers.delete(id);
-        const { prepareWorkerPlugin } = await import("@pol/boot/sandbox");
         const prepared = await prepareWorkerPlugin(app.name, app.code, {
           publisher: app.publisher,
           print,

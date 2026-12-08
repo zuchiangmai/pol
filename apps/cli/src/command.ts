@@ -1,6 +1,7 @@
 import { closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import type { ActionErrorCode, ActionOutcome, CommandEnv, CommandSpec, Prompt } from "@pol/contract/outcome";
+import type { CommandProgressEvent } from "@pol/app-kit";
+import type { ActionErrorCode, ActionOutcome, CommandSpec, Prompt } from "@pol/contract/outcome";
 import { commandDescriptorOf, commandToolsJsonSchema } from "@pol/contract/outcome";
 import { bodyCid, Cid, type Value, type ValueMap, valueProblem } from "@pol/zu";
 import { assertNoControlChars, CliUsageError, coerceJsonInput, extractGlobalFlags, parseCommandFlags, suggestClosest } from "./args.ts";
@@ -47,6 +48,55 @@ const DEFAULT_IO: CliIo = {
 
 function shouldTruncateHumanOutput(io: CliIo): boolean {
   return io.stdoutIsTTY ?? Boolean(io.isTTY);
+}
+
+function createCommandSignal(external?: AbortSignal): { readonly signal: AbortSignal; readonly cleanup: () => void } {
+  const controller = new AbortController();
+  const abort = (): void => {
+    if (!controller.signal.aborted) controller.abort();
+  };
+  if (external?.aborted) {
+    abort();
+    return { signal: controller.signal, cleanup: () => undefined };
+  }
+  external?.addEventListener("abort", abort, { once: true });
+  process.on("SIGINT", abort);
+  process.on("SIGTERM", abort);
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      external?.removeEventListener("abort", abort);
+      process.off("SIGINT", abort);
+      process.off("SIGTERM", abort);
+    },
+  };
+}
+
+function createProgressEmitter(json: boolean, io: CliIo): (event: CommandProgressEvent) => void {
+  return (event) => {
+    if (json) {
+      io.stderr(stringifyJson({ event: "progress", ...event }));
+      return;
+    }
+    if (event.type === "login_code" && typeof event.url === "string") {
+      io.stderr(`Login code URL: ${event.url}`);
+      if (typeof event.checkNumber === "string" && event.checkNumber !== "") {
+        io.stderr(`Check number: ${event.checkNumber}`);
+      }
+      io.stderr("Waiting for another device to approve login... (Ctrl-C to cancel)");
+      return;
+    }
+    if (event.type === "login_check" && typeof event.checkNumber === "string") {
+      const who = typeof event.did === "string" && event.did !== "" ? ` (${event.did})` : "";
+      io.stderr(`Check number: ${event.checkNumber}${who}`);
+      return;
+    }
+    if (typeof event.message === "string" && event.message !== "") {
+      io.stderr(event.message);
+      return;
+    }
+    io.stderr(stringifyJson(event));
+  };
 }
 
 const RESUME_USAGE = `Usage: pol resume <token> [--dir <path>] [--city <did-or-url>] [--local] [--pass <token-or-file>] [--json]
@@ -450,7 +500,7 @@ export async function runSchemaCli(argv: readonly string[], io: CliIo = DEFAULT_
 export async function runResumeCli(
   argv: readonly string[],
   io: CliIo = DEFAULT_IO,
-  options?: { readonly warmRuntime?: CommandRuntime },
+  options?: { readonly warmRuntime?: CommandRuntime; readonly signal?: AbortSignal },
 ): Promise<number> {
   let flags: ReturnType<typeof extractGlobalFlags>;
   try {
@@ -563,7 +613,10 @@ export async function runResumeCli(
       confirmPolicy: "approve",
     }));
   let didWrite = false;
+  const { signal, cleanup: cleanupSignal } = createCommandSignal(options?.signal);
+  const emit = createProgressEmitter(flags.json, io);
   try {
+    if (warmRuntime) await runtime.catchUp();
     const cmds = await runtime.commandsOf(pending.app);
     if (!cmds) return emitOutcome(missingAppOutcome(pending.app), flags.json, io);
     const spec = cmds[pending.command];
@@ -573,23 +626,22 @@ export async function runResumeCli(
       const checked = await enforcePass(pass, pending.app, pending.command, spec.effect, { store: runtime.app.ctx.get("store") });
       if (!checked.ok) return emitOutcome(checked, flags.json, io);
     }
+    if (spec.effect === "read" && !runtime.local) {
+      await runtime.settleReads({ signal });
+    }
     const confirm = runtime.app.ctx.get("confirm");
     const restoreConfirm = confirm && warmRuntime ? confirm.setHandler(() => true) : undefined;
-    const controller = new AbortController();
-    const onSigint = (): void => {
-      controller.abort();
-    };
-    process.once("SIGINT", onSigint);
     try {
       const resumedArgs = coerceJsonInput(pending.args, spec.args);
       didWrite = spec.effect === "write";
-      const rawEnv = (runtime.dispatchEnv as (app: string, key?: string, opts?: { readonly signal?: AbortSignal }) => CommandEnv)(
-        pending.app,
-        flags.idempotencyKey ?? pending.idempotencyKey,
-        { signal: controller.signal },
+      let outcome = await spec.run(
+        resumedArgs,
+        runtime.dispatchEnv(pending.app, {
+          idempotencyKey: flags.idempotencyKey ?? pending.idempotencyKey,
+          signal,
+          emit,
+        }),
       );
-      const dispatchEnv: CommandEnv = rawEnv.signal ? rawEnv : { ...rawEnv, signal: controller.signal };
-      let outcome = await spec.run(resumedArgs, dispatchEnv);
       if (flags.out !== undefined && outcome.ok) {
         outcome = writeOutcomeOutputFile(outcome, flags.out);
       }
@@ -602,19 +654,14 @@ export async function runResumeCli(
           : undefined;
       return emitOutcome(outcome, flags.json, io, shaping ? { shaping } : undefined);
     } finally {
-      process.off("SIGINT", onSigint);
       restoreConfirm?.();
     }
   } finally {
+    cleanupSignal();
     if (warmRuntime) {
       if (didWrite) {
-        const identity = warmRuntime.app.ctx.get("identity") as
-          | { readonly keysStore?: () => { readonly load?: () => Promise<unknown> } }
-          | undefined;
-        await identity
-          ?.keysStore?.()
-          .load?.()
-          .catch(() => undefined);
+        await warmRuntime.flushOutbox().catch(() => undefined);
+        await warmRuntime.catchUp().catch(() => undefined);
         await warmRuntime.app.ctx
           .get("nodeStorage")
           ?.flush()
@@ -629,7 +676,7 @@ export async function runResumeCli(
 export async function runCommandCli(
   argv: readonly string[],
   io: CliIo = DEFAULT_IO,
-  options?: { readonly warmRuntime?: CommandRuntime },
+  options?: { readonly warmRuntime?: CommandRuntime; readonly signal?: AbortSignal },
 ): Promise<number> {
   let flags: ReturnType<typeof extractGlobalFlags>;
   try {
@@ -871,7 +918,10 @@ export async function runCommandCli(
     }));
 
   let didWrite = false;
+  const { signal, cleanup: cleanupSignal } = createCommandSignal(options?.signal);
+  const emit = createProgressEmitter(flags.json, io);
   try {
+    if (warmRuntime) await runtime.catchUp();
     const cmds = await runtime.commandsOf(appName);
     if (!cmds) return emitOutcome(missingAppOutcome(appName), flags.json, io);
     const spec = cmds[cmdName];
@@ -881,6 +931,10 @@ export async function runCommandCli(
       const { enforcePass } = await import("./pass.ts");
       const checked = await enforcePass(pass, appName, cmdName, spec.effect, { store: runtime.app.ctx.get("store") });
       if (!checked.ok) return emitOutcome(checked, flags.json, io);
+    }
+
+    if (spec.effect === "read" && !runtime.local) {
+      await runtime.settleReads({ signal });
     }
 
     const descriptor = commandDescriptorOf(spec);
@@ -965,20 +1019,16 @@ export async function runCommandCli(
           ? confirm.setHandler(() => true)
           : undefined;
 
-    const controller = new AbortController();
-    const onSigint = (): void => {
-      controller.abort();
-    };
-    process.once("SIGINT", onSigint);
     try {
       didWrite = spec.effect === "write";
-      const rawEnv = (runtime.dispatchEnv as (app: string, key?: string, opts?: { readonly signal?: AbortSignal }) => CommandEnv)(
-        appName,
-        flags.idempotencyKey,
-        { signal: controller.signal },
+      let outcome = await spec.run(
+        parsedArgs,
+        runtime.dispatchEnv(appName, {
+          idempotencyKey: flags.idempotencyKey,
+          signal,
+          emit,
+        }),
       );
-      const dispatchEnv: CommandEnv = rawEnv.signal ? rawEnv : { ...rawEnv, signal: controller.signal };
-      let outcome = await spec.run(parsedArgs, dispatchEnv);
       if (!outcome.ok && capturedApproval) {
         didWrite = false;
         return emitOutcome(
@@ -1008,19 +1058,14 @@ export async function runCommandCli(
           : undefined;
       return emitOutcome(outcome, flags.json, io, shaping ? { shaping } : undefined);
     } finally {
-      process.off("SIGINT", onSigint);
       restoreConfirm?.();
     }
   } finally {
+    cleanupSignal();
     if (warmRuntime) {
       if (didWrite) {
-        const identity = warmRuntime.app.ctx.get("identity") as
-          | { readonly keysStore?: () => { readonly load?: () => Promise<unknown> } }
-          | undefined;
-        await identity
-          ?.keysStore?.()
-          .load?.()
-          .catch(() => undefined);
+        await warmRuntime.flushOutbox().catch(() => undefined);
+        await warmRuntime.catchUp().catch(() => undefined);
         await warmRuntime.app.ctx
           .get("nodeStorage")
           ?.flush()

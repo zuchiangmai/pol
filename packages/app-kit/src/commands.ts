@@ -59,7 +59,12 @@ export {
   toJsonSchema,
 };
 
-/** Resolves a fallback `nextStep` string for a failed command outcome. */
+export type CommandProgressEvent = Readonly<Record<string, unknown>>;
+
+export interface CommandRunContext extends CommandEnv {
+  readonly emit?: ((event: CommandProgressEvent) => void) | undefined;
+}
+
 export type NextStepResolver = string | ((code: ActionErrorCode, error: ActionError) => string | undefined);
 
 /** Options passed to `defineCommands` for app scoping and write-idempotency persistence. */
@@ -136,7 +141,7 @@ export type CommandData<S> =
   S extends CommandSpec<infer _Args, infer Ret> ? Ret : S extends (...args: never[]) => Promise<ActionOutcome<infer Ret>> ? Ret : never;
 
 /** Direct async callable that unwraps a command's `ActionOutcome<Ret>` into `Promise<Ret>`. */
-export type UnwrappedCommand<Args, Ret, Opts = CommandContext> = [Record<never, never>] extends [Args]
+export type UnwrappedCommand<Args, Ret, Opts = CommandRunContext> = [Record<never, never>] extends [Args]
   ? (args?: Args, opts?: Opts) => Promise<Ret>
   : (args: Args, opts?: Opts) => Promise<Ret>;
 
@@ -149,7 +154,7 @@ type UnwrapBoundEntry<F> = F extends (args: infer Args, opts?: infer Opts) => Pr
 /** Mapped record of throwing async command callers produced by `unwrapCommands`. */
 export type UnwrappedCommands<C extends Readonly<Record<string, AnyCommandEntry>>> = {
   readonly [K in keyof C]: C[K] extends CommandSpec<infer Args, infer Ret>
-    ? UnwrappedCommand<Args, Ret, CommandContext>
+    ? UnwrappedCommand<Args, Ret, CommandRunContext>
     : UnwrapBoundEntry<C[K]>;
 };
 
@@ -164,7 +169,7 @@ export function unwrapCommands<C extends Readonly<Record<string, AnyCommandEntry
       const call = entry as (args?: Record<string, unknown>, opts?: unknown) => Promise<ActionOutcome<unknown>>;
       out[name] = (rawArgs?: Record<string, unknown>, opts?: unknown): Promise<unknown> => unwrapOutcome(call(rawArgs, opts));
     } else {
-      out[name] = (rawArgs?: Record<string, unknown>, env?: CommandContext): Promise<unknown> => {
+      out[name] = (rawArgs?: Record<string, unknown>, env?: CommandRunContext): Promise<unknown> => {
         const resolvedEnv = app !== undefined && env?.app === undefined ? { ...env, app } : env;
         return unwrapOutcome(entry.run(rawArgs ?? {}, resolvedEnv));
       };
@@ -174,18 +179,14 @@ export function unwrapCommands<C extends Readonly<Record<string, AnyCommandEntry
 }
 
 const IDEMPOTENCY_CONFLICT_MESSAGE = "Idempotency key already used with different input.";
-const FINALIZED_ERROR_CODES = new Set<ActionErrorCode>(["invalid", "forbidden", "not_found", "conflict"]);
 const TAG_BYTES = "__pol_bytes__";
 const TAG_BIGINT = "__pol_bigint__";
 const TAG_CID = "__pol_cid__";
 const TAG_OBJECT = "__pol_obj__";
 const RESERVED_TAGS = new Set<string>([TAG_BYTES, TAG_BIGINT, TAG_CID, TAG_OBJECT]);
 
-/** True when a command outcome is finalized and safe to cache for idempotent replays. */
 export function isFinalizedOutcome(outcome: ActionOutcome<unknown>): boolean {
-  if (outcome.ok) return true;
-  if (outcome.error.retryable) return false;
-  return FINALIZED_ERROR_CODES.has(outcome.error.code);
+  return outcome.ok;
 }
 
 function canonicalString(value: unknown): string {
@@ -311,7 +312,7 @@ export interface CommandDefinition<Args = EmptyArgs, Ret = unknown> {
   readonly errs?: Readonly<Record<string, string>> | undefined;
   readonly confirm?: CommandConfirm<Args> | undefined;
   readonly nextStep?: NextStepResolver | undefined;
-  readonly run: (args: Args, env?: CommandEnv) => Promise<ActionOutcome<Ret>>;
+  readonly run: (args: Args, env?: CommandRunContext) => Promise<ActionOutcome<Ret>>;
 }
 
 const COMMAND_NAME = /^[a-z][a-zA-Z0-9-]{0,31}$/;
@@ -441,7 +442,7 @@ export function defineCommands<A extends { readonly [K in keyof A]: unknown }, R
       readonly errs?: Readonly<Record<string, string>> | undefined;
       readonly confirm?: CommandConfirm<NoInfer<ResolvedArgs<A[K]>>> | undefined;
       readonly nextStep?: NextStepResolver | undefined;
-      readonly run: (args: NoInfer<ResolvedArgs<A[K]>>, env?: CommandEnv) => Promise<ActionOutcome<R[K]>>;
+      readonly run: (args: NoInfer<ResolvedArgs<A[K]>>, env?: CommandRunContext) => Promise<ActionOutcome<R[K]>>;
     };
   },
   options?: DefineCommandsOptions,
@@ -464,7 +465,7 @@ export function defineCommands<A extends { readonly [K in keyof A]: unknown }, R
       ...(retField ? { ret: retField } : {}),
       ...(def.errs ? { errs: { ...def.errs } } : {}),
       ...(def.confirm !== undefined ? { confirm: def.confirm } : {}),
-      async run(rawArgs: unknown, env?: CommandEnv): Promise<ActionOutcome<unknown>> {
+      async run(rawArgs: unknown, env?: CommandRunContext): Promise<ActionOutcome<unknown>> {
         const candidate: unknown = rawArgs === undefined ? {} : rawArgs;
         if (!isPlainRecord(candidate)) {
           return {

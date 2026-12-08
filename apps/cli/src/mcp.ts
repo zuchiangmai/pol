@@ -932,6 +932,7 @@ async function handleToolCall(
     throw err;
   }
 
+  await runtime.catchUp();
   if (pass) {
     const checked = await enforcePass(pass, appName, cmdName, spec.effect, { store: runtime.app.ctx.get("store") });
     if (!checked.ok) {
@@ -992,7 +993,13 @@ async function handleToolCall(
     );
   }
 
+  if (spec.effect === "read" && !runtime.local) {
+    await runtime.settleReads();
+  }
   const outcome = await spec.run(args, runtime.dispatchEnv(appName, idempotencyKey));
+  if (spec.effect === "write" && !runtime.local) {
+    await runtime.flushOutbox();
+  }
   if (!outcome.ok) {
     return toolResult({ ok: false, error: outcome.error }, true);
   }
