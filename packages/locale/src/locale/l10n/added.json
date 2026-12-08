@@ -5268,6 +5268,93 @@
     },
     {
       "s": "You haven’t backed up yet, and you have {n, plural, one {# record} other {# records}} so far. Your data is lost if the browser’s cache is cleared, so back it up now."
+    },
+    {
+      "s": "Reference Library"
+    },
+    {
+      "s": "{n, plural, one {# document} other {# documents}}"
+    },
+    {
+      "s": "Add"
+    },
+    {
+      "s": "Reference library"
+    },
+    {
+      "s": "No text was found in this file."
+    },
+    {
+      "s": "Couldn't save it on this device."
+    },
+    {
+      "s": "{n, plural, one {# document added} other {# documents added}}"
+    },
+    {
+      "s": "Already in the library"
+    },
+    {
+      "s": "Removed “{name}”"
+    },
+    {
+      "s": "Couldn't remove it. Try again."
+    },
+    {
+      "s": "Remove “{name}”?"
+    },
+    {
+      "s": "The assistant stops using it. Import the file again to bring it back."
+    },
+    {
+      "s": "Remove"
+    },
+    {
+      "s": "Choose documents to import"
+    },
+    {
+      "s": "Import Documents"
+    },
+    {
+      "s": "Importing “{name}”…"
+    },
+    {
+      "s": "“{name}” was not imported: {why}"
+    },
+    {
+      "s": "{n, plural, one {# passage} other {# passages}}"
+    },
+    {
+      "s": "Remove “{name}”"
+    },
+    {
+      "s": "No documents yet"
+    },
+    {
+      "s": "Medical knowledge in answers then comes from the model alone."
+    },
+    {
+      "s": "Search the library"
+    },
+    {
+      "s": "Only Markdown files (.md) can be imported."
+    },
+    {
+      "s": "This file isn't UTF-8 text, so it can't be read."
+    },
+    {
+      "s": "The file is larger than 8 MB. Split it into smaller files."
+    },
+    {
+      "s": "Import guidelines, textbooks or drug labels as Markdown files (.md). The Health Assistant can search them on this device when it answers, and cites the passages it uses."
+    },
+    {
+      "s": "Documents are encrypted and stay on this device; they are not part of backups or sync. Searching happens here. Only the passages it retrieves are sent with your question, and passages an answer cites are kept with that conversation."
+    },
+    {
+      "s": "The library can't be opened on this device right now. Reload the page; if it keeps failing, free up storage on this device."
+    },
+    {
+      "s": "The library file on this device was damaged and has been cleared. Import your documents again."
     }
   ],
   "hall": [

@@ -3,6 +3,7 @@ import { type CheckGate, checkGate } from "./db/check-gate.ts";
 import { createHandlers, openPrepared, type PlainFiles, quickCheck } from "./db/handlers.ts";
 import { dirOf, opfsUsable } from "./db/key.ts";
 import { dispatch, type FailCode, type HandlerMap, type InitMsg, isWire, type Reply, transfersOf, type WorkerEvent } from "./db/rpc.ts";
+import { initLibrary } from "./lib/health/db/library.ts";
 import { openWasm, type Sqlite3Like } from "./lib/health/db/wasm.ts";
 
 const WASM = new URL("../../../../node_modules/@aztec/sqlite3mc-wasm/vendor/jswasm/sqlite3.wasm", import.meta.url).href;
@@ -43,6 +44,7 @@ const lock = (uid: string): Promise<boolean> =>
 
 let handlers: HandlerMap | null = null;
 let openDb: { close(): void } | null = null;
+let openLib: { close(): void } | null = null;
 let openPool: Pool | null = null;
 
 function letGo() {
@@ -51,6 +53,10 @@ function letGo() {
     openDb?.close();
   } catch {}
   openDb = null;
+  try {
+    openLib?.close();
+  } catch {}
+  openLib = null;
   try {
     openPool?.pauseVfs();
   } catch {}
@@ -134,7 +140,35 @@ async function start(uid: string, hexkey: string, check: boolean) {
         await files.remove(files.path(name));
       } catch {}
     }
-    handlers = Object.fromEntries(Object.entries(createHandlers(db, { files, progress: (p) => post({ evt: "progress", ...p }) })));
+    let library: ReturnType<typeof openWasm> | undefined;
+    let libraryReset = false;
+    for (const fresh of [false, true]) {
+      try {
+        if (fresh) {
+          files.remove("/library.db");
+          libraryReset = true;
+        }
+        await pool.reserveMinimumCapacity(14);
+        library = openWasm(sqlite3, { filename: "file:/library.db", hexkey, baseVfs: "health" });
+        initLibrary(library);
+        openLib = library;
+        break;
+      } catch (e) {
+        try {
+          library?.close();
+        } catch {}
+        library = undefined;
+        libraryReset = false;
+        console.warn("health: reference library unavailable", e);
+        if (!/not a database|malformed|corrupt/i.test(e instanceof Error ? e.message : String(e))) break;
+      }
+    }
+    lap("library");
+    handlers = Object.fromEntries(
+      Object.entries(
+        createHandlers(db, { files, progress: (p) => post({ evt: "progress", ...p }), ...(library ? { library, libraryReset } : {}) }),
+      ),
+    );
     ms.total = Math.round(performance.now() - t0);
     post({ evt: "ready", ms });
     if (check)

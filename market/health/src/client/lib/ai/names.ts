@@ -1,8 +1,8 @@
-import { codesNamed as shownAs } from "../../names.ts";
+import { metricTerm, codesNamed as shownAs } from "../../names.ts";
 import { CATALOG } from "../health/metrics/catalog.data.ts";
 import { COMMON_CODES, LAB_METRICS } from "../health/metrics/lab.ts";
 import { codesNamed } from "../health/ocr/codes.ts";
-import { codesIn, type Index, indexOf } from "../health/ocr/loinc.ts";
+import { codesIn, type Index, indexOf, type Lexicon } from "../health/ocr/loinc.ts";
 
 export type NameLookup = (words: readonly string[]) => Promise<string[]>;
 
@@ -27,5 +27,52 @@ export function createNameLookup(
       throw e;
     });
     return [...new Set(words.flatMap((w) => [...codesNamed(w), ...shownAs(w), ...codesIn(ix, w)]))];
+  };
+}
+
+export type TermLookup = (words: readonly string[]) => Promise<string[][]>;
+
+const PAREN = /\s*[(\uff08][^)\uff09]*[)\uff09]\s*/gu;
+const CODES_PER_WORD = 2;
+const FORMS_PER_WORD = 8;
+const ALSO = /^[A-Za-z][a-z-]+(?: [a-z-]+)+$/;
+const NOISE = /\b(?:total|totl|calc|calculation|alpha|ratio)\b|^l-/i;
+
+export function createTermLookup(
+  names: NameLookup,
+  load: () => Promise<{ default: Lexicon }> = () => import("../health/ocr/loinc.json"),
+): TermLookup {
+  let lex: Promise<Lexicon | null> | null = null;
+  return async (words) => {
+    lex ??= load().then(
+      (m) => m.default,
+      () => null,
+    );
+    const dict = await lex;
+    const out: string[][] = [];
+    for (const word of words) {
+      const forms = [word];
+      const codes = (await names([word]).catch(() => [])).filter((c) => metricTerm(c, "").abbr).slice(0, CODES_PER_WORD);
+      for (const code of codes) {
+        const m = metricTerm(code, "");
+        const entry = dict?.codes[code.replace(/^loinc:/, "")];
+        forms.push(
+          m.abbr ?? "",
+          m.en ?? "",
+          m.local,
+          ...(entry ? [entry.analyte, ...entry.head, ...entry.en.filter((e) => ALSO.test(e) && !NOISE.test(e))] : []),
+        );
+      }
+      const clean = [
+        ...new Set(
+          [word.trim(), ...forms.slice(1).map((f) => f.replace(PAREN, " ").trim())].filter((f, i) => f && (!i || !/[./]/.test(f))),
+        ),
+      ];
+      const low = clean.map((f) => f.toLowerCase());
+      const kept = clean.filter((f, i) => !i || !low.some((o, j) => j !== i && o !== low[i] && o.includes(low[i] ?? "")));
+      const seen = new Set<string>();
+      out.push(kept.filter((f) => !seen.has(f.toLowerCase()) && !!seen.add(f.toLowerCase())).slice(0, FORMS_PER_WORD));
+    }
+    return out;
   };
 }

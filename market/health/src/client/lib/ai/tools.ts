@@ -1,9 +1,11 @@
 import type { ObsHit, ReportHit, ReportLines } from "../health/db/ai-query.ts";
+import type { LibHit } from "../health/db/library.ts";
 import type { RoomSeries } from "../health/db/room.ts";
 import { CATALOG } from "../health/metrics/catalog.data.ts";
 import { unitFits } from "../health/ocr/unit.ts";
 import type { ToolSpec } from "./call.ts";
-import { createNameLookup, type NameLookup } from "./names.ts";
+import type { Extracted } from "./extract.ts";
+import { createNameLookup, createTermLookup, type NameLookup, type TermLookup } from "./names.ts";
 
 const FUTURE_SLACK_MS = 5 * 60_000;
 const MAX_PROPOSED = 20;
@@ -41,7 +43,8 @@ export type Cite =
       unit: string;
       source: string;
     }
-  | { kind: "report"; import: string; name: string; at: number; lines: [number, number] };
+  | { kind: "report"; import: string; name: string; at: number; lines: [number, number] }
+  | { kind: "lib"; doc: number; name: string; part: number; text: string };
 
 export interface ToolDb {
   aiFindMetrics(a: {
@@ -55,6 +58,8 @@ export interface ToolDb {
   aiListReports(): Promise<{ import: string; name: string; at: number; lines: number }[]>;
   searchMetrics(a: { q: string; manual?: boolean; limit?: number }): Promise<{ code: string; name: string; units: string[] }[]>;
   roomSeries(a: { from: number; to: number; size: number; shift?: number; until?: number }): Promise<RoomSeries[]>;
+  libSearch(a: { groups: string[][]; limit?: number }): Promise<LibHit[]>;
+  libList(): Promise<unknown[]>;
 }
 
 export interface Proposed {
@@ -147,6 +152,20 @@ export const TOOLS: ToolSpec[] = [
   {
     type: "function",
     function: {
+      name: "search_library",
+      description:
+        "Search the medical reference library the person imported into this app (guidelines, textbooks, drug labels). Use it for what a result, condition, test or medicine means before relying on memory. Give 2 to 4 short keywords, one concept each, such as a test name, a condition or a drug: e.g. ALT, fatty liver, metformin. Lab test names are expanded to their abbreviations and English and Chinese names automatically; for other concepts add the term in English and in the person's language. Returns the best passages, each with a cite id like [r3] and its document and section. If none is about the question, search once more with other words before answering without the library.",
+      parameters: obj(
+        {
+          keywords: { type: "array", items: { type: "string" }, description: "2 to 4 short keywords or phrases, one concept each" },
+        },
+        ["keywords"],
+      ),
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "list_reports",
       description: "List the person's saved report documents (lab reports, checkups), newest first, with their report_id.",
       parameters: obj({}, []),
@@ -184,6 +203,23 @@ const NOON_MS = 12 * HOUR_MS;
 const MAX_ROOM_LINES = 400;
 const EDGE_MS = 6 * HOUR_MS;
 
+const LIB_CHARS = 1400;
+const DIGEST_ITEMS = 24;
+const EARLIER_ROWS = 30;
+const data = (s: string) => s.replace(/<\s*\/?\s*(history|report)\b[^>]*>/gi, " ");
+const AROUND_BEFORE_MS = 183 * DAY_MS;
+const AROUND_AFTER_MS = 31 * DAY_MS;
+const AROUND_ROWS = 10;
+const KEY_CODES = new Set([
+  "loinc:29463-7",
+  "loinc:39156-5",
+  "loinc:41982-0",
+  "loinc:8480-6",
+  "loinc:8462-4",
+  "loinc:40443-4",
+  "loinc:2339-0",
+]);
+
 const ABSENCE = "An indicator with no row was never recorded here; that is not evidence the condition is absent.";
 
 const ymd = (ms: number, tz = -new Date(ms).getTimezoneOffset()) => new Date(ms + tz * 60_000).toISOString().slice(0, 10);
@@ -196,7 +232,12 @@ const dayMs = (s: unknown, end = false): number | null => {
 };
 const fmt = (v: unknown) => (typeof v === "number" ? String(Math.round(v * 1000) / 1000) : String(v ?? "").slice(0, 200));
 
-export function createToolbox(db: ToolDb, now: () => number, names: NameLookup = createNameLookup()) {
+export function createToolbox(
+  db: ToolDb,
+  now: () => number,
+  names: NameLookup = createNameLookup(),
+  terms: TermLookup = createTermLookup(names),
+) {
   const cites = new Map<string, Cite>();
   const cite = (c: Cite) => {
     const id = `r${cites.size + 1}`;
@@ -333,6 +374,119 @@ export function createToolbox(db: ToolDb, now: () => number, names: NameLookup =
       ok: true,
     };
   }
+  const libLine = (h: LibHit) => {
+    const text = data(h.text.slice(0, LIB_CHARS));
+    const id = cite({ kind: "lib", doc: h.doc, name: h.name, part: h.part, text });
+    return `[${id}] ${data(h.name)}, part ${h.part}:\n${text}`;
+  };
+  const obsCite = (r: ObsHit) =>
+    cite({
+      kind: "obs",
+      import: r.import,
+      code: r.code,
+      name: r.name,
+      at: r.start_ms,
+      tz_min: r.tz_min,
+      value: `${r.cmp ?? ""}${fmt(r.value)}`,
+      unit: r.unit,
+      source: r.source,
+    });
+  const obsText = (r: ObsHit) => {
+    const unit = r.unit === "{ratio}" || typeof r.value === "string" ? "" : ` ${r.unit}`;
+    return `[${obsCite(r)}] ${ymd(r.start_ms, r.tz_min)} ${data(`${r.cmp ?? ""}${fmt(r.value)}${unit}${r.flag ? ` ${r.flag}` : ""}`)}`;
+  };
+  async function history(codes: string[], from: number, to: number, perCode: number): Promise<ObsHit[]> {
+    const out: ObsHit[] = [];
+    for (let i = 0; i < codes.length; i += 20) out.push(...(await db.aiObservations({ codes: codes.slice(i, i + 20), from, to, perCode })));
+    return out;
+  }
+  async function digest(got: Extracted): Promise<string> {
+    const today = now();
+    const at = got.day ? new Date(got.day.y, got.day.m - 1, got.day.d, 12).getTime() : null;
+    const day = at === null ? null : ymd(at);
+    const items = [...got.items].sort((x, y) => (y.flag ? 1 : 0) - (x.flag ? 1 : 0)).slice(0, DIGEST_ITEMS);
+    const picked = new Map<string, (typeof items)[number]>();
+    const unknown: string[] = [];
+    const same: string[] = [];
+    for (const it of items) {
+      const words = [it.analyte, it.name].filter((w): w is string => !!w?.trim());
+      const codes = words.length ? await names(words) : [];
+      const found = codes.length
+        ? await db.aiFindMetrics({ words: [], codes, limit: 6 })
+        : (await db.aiFindMetrics({ words: [it.name], limit: 6 })).filter((m) => m.name === it.name);
+      const hit =
+        found.find((m) => !picked.has(m.code) && it.unit && unitFits(it.unit, [m.unit])) ?? found.find((m) => !picked.has(m.code));
+      if (hit) picked.set(hit.code, it);
+      else if (found.length) same.push(it.name);
+      else unknown.push(it.name);
+    }
+    const codes = [...picked.keys()];
+    const rows =
+      at === null
+        ? await history(codes, 0, today + DAY_MS, EARLIER_ROWS)
+        : [...(await history(codes, 0, at, EARLIER_ROWS)), ...(await history(codes, at, today + DAY_MS, 2))];
+    const byCode = new Map<string, ObsHit[]>();
+    for (const r of rows) byCode.set(r.code, [...(byCode.get(r.code) ?? []), r]);
+    const lines: string[] = [];
+    let later = 0;
+    for (const [code, it] of picked) {
+      const list = (byCode.get(code) ?? []).filter((r) => day === null || ymd(r.start_ms, r.tz_min) !== day);
+      const before = at === null ? list : list.filter((r) => r.start_ms < at);
+      const after = at === null ? [] : list.filter((r) => r.start_ms > at);
+      if (after.length) later++;
+      const value = `${it.cmp ?? ""}${it.v}${it.unit ? ` ${it.unit}` : ""}${it.flag ? ` ${it.flag}` : ""}${it.ref ? ` (printed range ${it.ref})` : ""}`;
+      const many = before.length >= EARLIER_ROWS ? "at least " : "";
+      const parts = [
+        `- ${data(it.name)}: this report ${data(value)}`,
+        before.length
+          ? `earlier: ${before.slice(0, 3).map(obsText).join("; ")}${before.length > 3 ? ` (+${many}${before.length - 3} older)` : ""}`
+          : "earlier: none recorded",
+        ...(after.length ? [`later: ${after.slice(0, 2).map(obsText).join("; ")}`] : []),
+        ...(before.length ? [`earlier flagged: ${before.filter((r) => r.flag).length} of ${many}${before.length}`] : []),
+      ];
+      lines.push(parts.join(" | "));
+    }
+    const around: string[] = [];
+    if (at !== null || items.length) {
+      const centre = at ?? today;
+      const common = (await db.aiFindMetrics({ words: [], limit: 60 })).map((m) => m.code).filter((c) => !picked.has(c));
+      const near = await history(common, centre - AROUND_BEFORE_MS, centre + AROUND_AFTER_MS, 1);
+      const keep = near.filter((r) => r.flag || KEY_CODES.has(r.code)).sort((x, y) => (y.flag ? 1 : 0) - (x.flag ? 1 : 0));
+      for (const r of keep.slice(0, AROUND_ROWS)) around.push(`- ${data(r.name)}: ${obsText(r)}`);
+    }
+    const lib: string[] = [];
+    const seen = new Set<string>();
+    for (const it of items.filter((x) => x.flag).slice(0, 4)) {
+      const words = [it.name, it.analyte].filter((w): w is string => !!w?.trim());
+      const group = [...new Set((await terms(words).catch(() => [words])).flat())].slice(0, 8);
+      for (const h of await db.libSearch({ groups: [group], limit: 2 }).catch(() => [])) {
+        const k = `${h.doc}:${h.part}`;
+        if (seen.has(k) || lib.length >= 4) continue;
+        seen.add(k);
+        lib.push(libLine(h));
+      }
+    }
+    const age = at === null ? null : Math.round((today - at) / (30 * DAY_MS));
+    return [
+      "<history>",
+      `Report date: ${day ?? "not printed"}; today: ${ymd(today)}${age !== null && age >= 2 ? `; the report is about ${age} months old` : ""}.`,
+      ...(later ? [`${later} indicator(s) have results recorded after this report: it is not the newest picture for them.`] : []),
+      "Each line: the report's value, then the person's own records of the same indicator (newest first, units as recorded; compare only like units).",
+      ...(lines.length ? lines : ["No indicator in this report has earlier records here."]),
+      ...(unknown.length ? [`Not matched to a known indicator: ${data(unknown.slice(0, 12).join(", "))}.`] : []),
+      ...(same.length ? [`Same indicator as a row above, not looked up again: ${data(same.slice(0, 12).join(", "))}.`] : []),
+      ...(around.length
+        ? [
+            at === null
+              ? "Other records from the last six months:"
+              : "Other records within six months before to one month after the report date:",
+            ...around,
+          ]
+        : []),
+      ...(lib.length ? ["Passages from the person's reference library about the flagged results:", ...lib] : []),
+      "</history>",
+    ].join("\n");
+  }
   async function run(name: string, argsText: string): Promise<ToolOut> {
     let a: Record<string, unknown>;
     try {
@@ -420,6 +574,18 @@ export function createToolbox(db: ToolDb, now: () => number, names: NameLookup =
       };
     }
     if (name === "query_sleep_room") return sleepRoom(a);
+    if (name === "search_library") {
+      const words = Array.isArray(a.keywords) ? a.keywords.filter((w): w is string => typeof w === "string").slice(0, 8) : [];
+      if (!words.length) return { text: "Error: keywords is required.", rows: 0, ok: false };
+      const hits = await db.libSearch({ groups: await terms(words).catch(() => words.map((w) => [w])), limit: 5 });
+      if (!hits.length)
+        return {
+          text: `No passage in the reference library matches ${JSON.stringify(words)}. Answer from general knowledge and say so.`,
+          rows: 0,
+          ok: true,
+        };
+      return { text: hits.map(libLine).join("\n\n"), rows: hits.length, ok: true };
+    }
     if (name === "list_reports") {
       const list = await db.aiListReports();
       if (!list.length) return { text: "No saved reports.", rows: 0, ok: true };
@@ -456,5 +622,5 @@ export function createToolbox(db: ToolDb, now: () => number, names: NameLookup =
     if (name === "propose_records") return propose(a.records);
     return { text: `Error: there is no tool named ${JSON.stringify(name)}.`, rows: 0, ok: false };
   }
-  return { run, cites, proposed };
+  return { run, cites, proposed, digest };
 }

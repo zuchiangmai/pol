@@ -87,7 +87,9 @@ const toolName = (n: string) =>
             ? t("Prepare records")
             : n === "query_sleep_room"
               ? t("Check the Sleep Room")
-              : n;
+              : n === "search_library"
+                ? t("Search the library")
+                : n;
 
 const keyed = <T,>(list: readonly T[]): [string, T][] => list.map((v, i) => [String(i), v]);
 
@@ -140,6 +142,14 @@ function CiteCard({ c, read }: { c: Cite; read: ReadLines }) {
       </>
     );
   }
+  if (c.kind === "lib")
+    return (
+      <>
+        <p className="h-cite-name">{t("Reference library")}</p>
+        <p className="h-cite-meta">{c.name}</p>
+        <blockquote className="h-cite-quote">{c.text}</blockquote>
+      </>
+    );
   const more = c.lines[1] - c.lines[0] + 1 - QUOTED_LINES;
   const date = citeDay(c.at);
   return (
@@ -1128,7 +1138,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       (l) => deps.chat.live(ctl, { ...l, blocks: [card, ...before, ...l.blocks] }),
       ctl.signal,
       (s) => deps.chat.step(ctl, s),
-      { kind: "report", scan },
+      { kind: "report", scan, got: r.got },
     );
     const cut: Block[] =
       r.input.total > r.input.pages.length
