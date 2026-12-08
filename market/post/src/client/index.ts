@@ -1,4 +1,4 @@
-import { backTo, cell } from "@pol/app-kit";
+import { backTo, cell, probeImageMeta } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { bindUnwrappedCommands, namesCell } from "@pol/ui/helpers";
 import type { Context } from "cordis";
@@ -164,7 +164,16 @@ export function apply(ctx: Context): void {
         });
       }
       const { bytes, mime } = await readFileBytes(file);
-      return cmds.uploadMedia({ bytes, mime, alt: file.name, origin: "local", size: bytes.byteLength });
+      const meta = probeImageMeta(bytes);
+      return cmds.uploadMedia({
+        bytes,
+        mime,
+        alt: file.name,
+        origin: "local",
+        ...(meta?.w ? { width: meta.w } : {}),
+        ...(meta?.h ? { height: meta.h } : {}),
+        size: bytes.byteLength,
+      });
     },
     saveCroppedMedia: (
       bytes: Uint8Array,

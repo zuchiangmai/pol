@@ -1,3 +1,5 @@
+import { detectCameraContainer, isCameraPhotoFileLike, probeImageMeta, withJpegOrientation } from "@pol/app-kit";
+import { drawOrientedImageOnCanvas, prepareCameraImageBlob } from "@pol/ui/helpers";
 import { type InsFrame, type InsTheme, mediaForPlatform, type ThreadSegment } from "../model.ts";
 
 const MINIMAL_JPEG = new Uint8Array([
@@ -373,9 +375,123 @@ export async function renderCarouselPack(opts: {
   return out;
 }
 
+const POST_MAX_IMAGE_DIM = 2048;
+const POST_MAX_IMAGE_BYTES = 1_500_000;
+
+function toArrayBufBytes(raw: Uint8Array): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(raw.byteLength);
+  out.set(raw);
+  return out;
+}
+
+async function encodeCanvasJpegUnderLimit(canvas: HTMLCanvasElement, maxBytes: number): Promise<Uint8Array | null> {
+  if (typeof canvas.toBlob === "function") {
+    let last: Blob | null = null;
+    for (let q = 0.86; q >= 0.44; q -= 0.14) {
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob((b) => resolve(b), "image/jpeg", q));
+      if (!blob || blob.size === 0) break;
+      last = blob;
+      if (blob.size <= maxBytes) return new Uint8Array(await blob.arrayBuffer());
+    }
+    if (last) return new Uint8Array(await last.arrayBuffer());
+  }
+  if (typeof canvas.toDataURL === "function") {
+    for (let q = 0.86; q >= 0.44; q -= 0.14) {
+      const src = canvas.toDataURL("image/jpeg", q);
+      const m = /^data:image\/jpeg;base64,(.*)$/.exec(src);
+      if (!m) break;
+      const raw = atob(m[1] ?? "");
+      if (raw.length <= maxBytes || q - 0.14 < 0.44) {
+        return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+      }
+    }
+  }
+  return null;
+}
+
+async function shrinkBlobToJpegBytes(
+  blob: Blob,
+  orientation: number,
+  maxDim = POST_MAX_IMAGE_DIM,
+  maxBytes = POST_MAX_IMAGE_BYTES,
+): Promise<Uint8Array | null> {
+  if (typeof document === "undefined") return null;
+  const probe = document.createElement("canvas");
+  if (!probe.getContext("2d")) return null;
+
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bmp = await createImageBitmap(blob);
+      try {
+        if (bmp.width > 0 && bmp.height > 0) {
+          const k = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+          const ctx = drawOrientedImageOnCanvas(probe, bmp, bmp.width * k, bmp.height * k, orientation);
+          if (ctx) {
+            if (blob.type !== "image/jpeg") {
+              ctx.globalCompositeOperation = "destination-over";
+              ctx.fillStyle = "#FFFFFF";
+              ctx.fillRect(0, 0, probe.width, probe.height);
+            }
+            const encoded = await encodeCanvasJpegUnderLimit(probe, maxBytes);
+            if (encoded && encoded.byteLength > 0) return encoded;
+          }
+        }
+      } finally {
+        bmp.close();
+      }
+    } catch {}
+  }
+
+  if (typeof URL.createObjectURL !== "function") return null;
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await loadImageElement(url);
+    if (!img || img.naturalWidth <= 0 || img.naturalHeight <= 0) return null;
+    const k = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+    const ctx = drawOrientedImageOnCanvas(probe, img, img.naturalWidth * k, img.naturalHeight * k, orientation);
+    if (!ctx) return null;
+    if (blob.type !== "image/jpeg") {
+      ctx.globalCompositeOperation = "destination-over";
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(0, 0, probe.width, probe.height);
+    }
+    return await encodeCanvasJpegUnderLimit(probe, maxBytes);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export async function readFileBytes(file: File): Promise<{ bytes: Uint8Array; mime: string }> {
+  const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
+  const kind = detectCameraContainer(head);
+  const isCamera =
+    kind === "cr3" ||
+    kind === "cr2" ||
+    kind === "crw" ||
+    kind === "tiff-raw" ||
+    kind === "heif" ||
+    (kind === undefined && isCameraPhotoFileLike(file));
+
+  if (isCamera) {
+    const prepared = await prepareCameraImageBlob(file, file.name, { neutralizeExif: true });
+    const shrunk = await shrinkBlobToJpegBytes(prepared.blob, prepared.orientation);
+    if (shrunk) return { bytes: shrunk, mime: "image/jpeg" };
+    const rawJpeg = new Uint8Array(await prepared.blob.arrayBuffer());
+    const oriented = prepared.orientation !== 1 ? withJpegOrientation(rawJpeg, prepared.orientation) : rawJpeg;
+    return { bytes: oriented, mime: "image/jpeg" };
+  }
+
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const mime = file.type?.startsWith("image/") ? file.type : "image/jpeg";
+  const meta = probeImageMeta(bytes);
+  const mime = file.type?.startsWith("image/") ? file.type : (meta?.type ?? "image/jpeg");
+  const oversized =
+    bytes.byteLength > POST_MAX_IMAGE_BYTES || (meta !== undefined && (meta.w > POST_MAX_IMAGE_DIM || meta.h > POST_MAX_IMAGE_DIM));
+  if (oversized) {
+    const orientation = kind === "jpeg" && meta ? meta.orientation : 1;
+    const neutral = orientation !== 1 ? withJpegOrientation(bytes, 1) : bytes;
+    const shrunk = await shrinkBlobToJpegBytes(new Blob([toArrayBufBytes(neutral)], { type: mime }), orientation);
+    if (shrunk) return { bytes: shrunk, mime: "image/jpeg" };
+  }
   return { bytes, mime };
 }
 

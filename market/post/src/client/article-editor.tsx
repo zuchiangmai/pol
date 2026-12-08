@@ -1,4 +1,4 @@
-import { formatMaterialClock, isDeckMaterial, newKey } from "@pol/app-kit";
+import { CAMERA_IMAGE_ACCEPT, formatMaterialClock, isDeckMaterial, isImageFileLike, newKey } from "@pol/app-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import {
   type Editor,
@@ -795,7 +795,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
 
   const handlePaste = async (e: ClipboardEvent<HTMLDivElement>): Promise<void> => {
     const files = e.clipboardData?.files ? [...e.clipboardData.files] : [];
-    const mediaFiles = files.filter((f) => f.type.startsWith("image/") || f.type.startsWith("video/"));
+    const mediaFiles = files.filter((f) => isImageFileLike(f) || f.type.startsWith("video/"));
     if (mediaFiles.length === 0) return;
     e.preventDefault();
     for (const file of mediaFiles) {
@@ -828,7 +828,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
     }
 
     const files = e.dataTransfer?.files ? [...e.dataTransfer.files] : [];
-    const mediaFiles = files.filter((f) => f.type.startsWith("image/") || f.type.startsWith("video/"));
+    const mediaFiles = files.filter((f) => isImageFileLike(f) || f.type.startsWith("video/"));
     if (mediaFiles.length === 0) return;
     e.preventDefault();
     for (const file of mediaFiles) {
@@ -944,7 +944,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
       <input
         ref={pairFileInputRef}
         type="file"
-        accept="image/*"
+        accept={CAMERA_IMAGE_ACCEPT}
         style={{ display: "none" }}
         onChange={(e) => {
           const file = e.target.files?.[0];

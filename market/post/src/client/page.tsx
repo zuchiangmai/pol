@@ -1,4 +1,4 @@
-import { type DeckChapter, isDeckMaterial, newKey } from "@pol/app-kit";
+import { CAMERA_IMAGE_ACCEPT, type DeckChapter, isDeckMaterial, newKey } from "@pol/app-kit";
 import { type InternalRoute, withFrom } from "@pol/contract/routes";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
@@ -1523,7 +1523,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*,video/mp4,video/quicktime"
+        accept={`${CAMERA_IMAGE_ACCEPT},video/mp4,video/quicktime`}
         multiple
         style={{ display: "none" }}
         onChange={(e) => void handleFileUpload(e)}

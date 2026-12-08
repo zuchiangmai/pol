@@ -10,11 +10,13 @@ import {
   domainCalendarOf,
   domainCalendarReady,
   eventDraftTag,
+  extractCameraPhotoJpeg,
   type HeldRecord,
   isDeckMaterial,
   localReady,
   newKey,
   type PAGE_SERVICES,
+  probeImageMeta,
   readDeckArticle,
   readTranscript,
   refusal,
@@ -1410,7 +1412,11 @@ export function postStudio(ctx: PostCtx): PostModel {
       updateLocal({ slotTimes: cleaned });
     },
 
-    async uploadMedia(bytes, mime, alt, opts) {
+    async uploadMedia(rawBytes, rawMime, alt, opts) {
+      const extracted = !rawMime.startsWith("video/") ? extractCameraPhotoJpeg(rawBytes) : undefined;
+      const bytes = extracted ? extracted.bytes : rawBytes;
+      const mime = extracted ? extracted.type : rawMime;
+      const probed = !mime.startsWith("video/") ? (extracted ?? probeImageMeta(bytes)) : undefined;
       const kept = await ctx.files.put(bytes, mime);
       const origin = opts?.origin ?? "local";
       const fromRef = opts?.fromRef;
@@ -1422,9 +1428,9 @@ export function postStudio(ctx: PostCtx): PostModel {
         ...(fromRef ? { fromRef } : {}),
         ...(opts?.posterCid ? { posterCid: opts.posterCid, ...(opts.posterMime ? { posterMime: opts.posterMime } : {}) } : {}),
         ...(opts?.durationMs !== undefined ? { durationMs: opts.durationMs } : {}),
-        ...(opts?.width !== undefined ? { width: opts.width } : {}),
-        ...(opts?.height !== undefined ? { height: opts.height } : {}),
-        size: opts?.size ?? bytes.byteLength,
+        ...(opts?.width !== undefined ? { width: opts.width } : probed?.w ? { width: probed.w } : {}),
+        ...(opts?.height !== undefined ? { height: opts.height } : probed?.h ? { height: probed.h } : {}),
+        size: extracted ? bytes.byteLength : (opts?.size ?? bytes.byteLength),
       };
     },
 

@@ -683,7 +683,12 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         desc: s.optional(s.doc(s.string(400), "Optional link description")),
         site: s.optional(s.doc(s.string(80), "Optional link site name")),
         tr: s.optional(s.doc(s.string(1000), "Optional translated summary")),
-        bytes: s.optional(s.doc(s.bytes(MAX_FILE_BYTES), "Raw bytes for video or document file")),
+        bytes: s.optional(
+          s.doc(
+            s.bytes(MAX_FILE_BYTES),
+            "Raw bytes for image (including Canon CR3/CR2/CRW/HIF, HEIC, DNG/NEF/ARW, JPEG, PNG, WebP), video, or PDF/PPTX file",
+          ),
+        ),
         type: s.optional(s.doc(s.string(120), "MIME type for bytes payload")),
         name: s.optional(s.doc(s.string(120), "Original filename")),
         w: s.optional(s.doc(s.int(), "Width in pixels")),

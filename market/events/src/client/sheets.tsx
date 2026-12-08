@@ -1,3 +1,4 @@
+import { CAMERA_IMAGE_ACCEPT } from "@pol/app-kit";
 import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -310,7 +311,7 @@ function CoverPicker({
         <input
           ref={file}
           type="file"
-          accept="image/*"
+          accept={CAMERA_IMAGE_ACCEPT}
           hidden
           onChange={(x) => {
             const f = x.target.files?.[0];

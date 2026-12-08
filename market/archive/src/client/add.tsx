@@ -1,4 +1,5 @@
-import { fmt } from "@pol/ui/helpers";
+import { CAMERA_IMAGE_ACCEPT, isCameraPhotoFileLike } from "@pol/app-kit";
+import { fmt, prepareCameraImageBlob } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Switch } from "@pol/ui-kit/switch";
@@ -79,8 +80,7 @@ type Fail = { item: IntakeItem; err: string };
 type Run = { done: number; total: number; added: number; failed: Fail[]; busy: boolean };
 
 const CARDS_AT_ONCE = 3;
-const ACCEPT =
-  "image/*,video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,.pdf,.pptx,.ppt,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation";
+const ACCEPT = `${CAMERA_IMAGE_ACCEPT},video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,.pdf,.pptx,.ppt,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation`;
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const whyNot = (v: Verdict, d: Dest | null, t: T): string =>
   v === "dest"
@@ -182,6 +182,42 @@ export function AddSheet({
   const previews = useRef<string[]>([]);
   const unpreviewRef = useRef(api.unpreview);
   unpreviewRef.current = api.unpreview;
+  const previewAsked = useRef(new Set<string>());
+  const previewActive = useRef(0);
+  const [previewTick, setPreviewTick] = useState(0);
+  useEffect(() => {
+    void previewTick;
+    for (const i of raw) {
+      if (previewActive.current >= CARDS_AT_ONCE) break;
+      if (i.kind !== "image" || i.src || !i.file || !isCameraPhotoFileLike(i.file) || previewAsked.current.has(i.id)) continue;
+      previewAsked.current.add(i.id);
+      previewActive.current++;
+      const id = i.id;
+      const file = i.file;
+      prepareCameraImageBlob(file, file.name)
+        .then(({ blob }) => {
+          previewActive.current--;
+          if (!alive.current) return;
+          const url = api.preview(new File([blob], "preview.jpg", { type: blob.type || "image/jpeg" }));
+          if (!url) {
+            setPreviewTick((n) => n + 1);
+            return;
+          }
+          setRaw((xs) => {
+            if (!xs.some((x) => x.id === id)) {
+              unpreviewRef.current(url);
+              return xs;
+            }
+            previews.current.push(url);
+            return xs.map((x) => (x.id === id ? { ...x, src: url } : x));
+          });
+        })
+        .catch(() => {
+          previewActive.current--;
+          if (alive.current) setPreviewTick((n) => n + 1);
+        });
+    }
+  }, [raw, api, previewTick]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -287,6 +323,7 @@ export function AddSheet({
     for (const u of previews.current) api.unpreview(u);
     previews.current = [];
     asked.current.clear();
+    previewAsked.current.clear();
     setRaw([]);
     setRun(null);
     setDeckDoc(null);

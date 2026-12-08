@@ -3,6 +3,8 @@ import {
   type CapabilityId,
   CONTACT_CHANNELS,
   defaultHostApplyDef,
+  isCameraPhotoFileLike,
+  isImageFileLike,
   isStandIn,
   recordSlug,
   validateFormAnswers,
@@ -10,6 +12,7 @@ import {
 } from "@pol/app-kit";
 import type { InternalRoute } from "@pol/contract/routes";
 import { shortName } from "@pol/ui";
+import { prepareCameraImageBlob } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { FormRenderer } from "@pol/ui-kit/form-renderer";
 import { TagInput } from "@pol/ui-kit/tag-input";
@@ -723,8 +726,17 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
         hostLine={hostLine}
         repeatBadge={repeatBadge}
         onPickFile={(pickedFile) => {
-          if (!/^image\//.test(pickedFile.type)) {
+          if (!isImageFileLike(pickedFile)) {
             k.toast(t("Images only"), true);
+            return;
+          }
+          if (isCameraPhotoFileLike(pickedFile)) {
+            void prepareCameraImageBlob(pickedFile, pickedFile.name)
+              .then(({ blob }) => {
+                const stem = pickedFile.name.replace(/\.[^.]+$/, "") || "cover";
+                setFile(new File([blob], `${stem}.jpg`, { type: "image/jpeg" }));
+              })
+              .catch(() => k.toast(t("Couldn’t read this image."), true));
             return;
           }
           setFile(pickedFile);
