@@ -14,7 +14,7 @@ for (let i = 0; i < N; i++) {
   recs.push(await make(signer, { by: did, to: CITY, type: "ev/event", key: `e${i}`, at: T + i }, { text: `event ${i}` }));
 }
 
-const r = await rig({ city: true, sync: { page: 100, tickMs: 5_000 } });
+const r = await rig({ city: true, sync: { page: 100 } });
 const device = r.device;
 await device.store.query(SET);
 await device.city.refresh();

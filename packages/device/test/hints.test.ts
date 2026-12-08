@@ -110,7 +110,7 @@ test("what a host carries is checked: a header that is not the event's CID is fe
   expect(count("GET rasl") - rasl).toBe(2);
 });
 
-test("a device that was away reads what it lacks from where that begins, bodies along, not one by one", async () => {
+test("a device that was away fetches missing records and bodies in zu-pack batches, without per-CID rasl storms or heuristic queries", async () => {
   r = await rig({ sync: { page: 10, fetchLimit: 4 } });
   await r.hostGets(...(await Promise.all(Array.from({ length: 100 }, (_, i) => post(`old${i}`, T + i, `old ${i}`)))));
   await vi.waitFor(async () => expect(await texts()).toHaveLength(100), SYNCED);
@@ -121,17 +121,14 @@ test("a device that was away reads what it lacks from where that begins, bodies 
   await r.hostGets(...(await Promise.all(Array.from({ length: 20 }, (_, i) => post(`new${i}`, T + 1000 + i, `new ${i}`)))));
   expect(await texts()).toHaveLength(100);
   const before = r.calls.length;
-  const urls = r.urls.length;
 
   r.online(true);
   await vi.waitFor(async () => expect(await texts()).toHaveLength(120), SYNCED);
   await settled();
   const after = r.calls.slice(before);
   expect(after.filter((c) => c === "GET rasl")).toHaveLength(0);
-  const reads = r.urls.slice(urls).filter((url) => url.pathname.endsWith("/zu-recs"));
-  expect(reads.length).toBeGreaterThanOrEqual(2);
-  expect(reads.length).toBeLessThanOrEqual(4);
-  expect(reads.every((url) => Number(url.searchParams.get("since")) > T + 50 && url.searchParams.has("all"))).toBe(true);
+  expect(after.filter((c) => c === "GET zu-recs")).toHaveLength(0);
+  expect(after.filter((c) => c === "POST zu-pack")).toHaveLength(5);
 });
 
 test("a stream that broke is opened again after a wait chosen at random, up to liveRetryMs doubled", async () => {
@@ -207,7 +204,7 @@ test("when a stream opens, each set it watches is compared after a wait of its o
 });
 
 test("a page opened again compares each set once, when its stream opens, not also on the timer", async () => {
-  r = await rig({ sync: { staleMs: 0 } });
+  r = await rig();
   await r.hostGets(await post("a", T, "one"));
   expect(await texts()).toEqual(["one"]);
   expect(await r.device.store.query({ by: BOB, type: POST })).toHaveLength(1);
@@ -220,7 +217,7 @@ test("a page opened again compares each set once, when its stream opens, not als
 });
 
 test("a set compared again with nothing changed in it is not read from the store again", async () => {
-  r = await rig({ sync: { live: false, staleMs: 3_600_000 } });
+  r = await rig({ sync: { live: false } });
   await r.hostGets(await post("a", T, "one"));
   expect(await texts()).toEqual(["one"]);
   const items = vi.spyOn(r.device.store, "items");
@@ -234,15 +231,46 @@ test("a set compared again with nothing changed in it is not read from the store
   expect(items).toHaveBeenCalledTimes(2);
 });
 
-test("when the page comes back to the front, a stream that only looks silent is given time to show it is alive", async () => {
+test("going hidden immediately closes zu-live streams with zero background traffic, and returning visible reopens and reconciles via zu-diff + zu-pack", async () => {
   const page = new EventTarget();
+  const doc = { visibilityState: "visible" };
   vi.stubGlobal("addEventListener", page.addEventListener.bind(page));
   vi.stubGlobal("removeEventListener", page.removeEventListener.bind(page));
-  vi.stubGlobal("document", { visibilityState: "visible" });
+  vi.stubGlobal("document", doc);
+  r = await rig({ sync: { liveSpreadMs: 3_000 } });
+  await r.hostGets(await post("seed", T, "seed"));
+  expect(await texts()).toEqual(["seed"]);
+  await settled(1);
+
+  doc.visibilityState = "hidden";
+  page.dispatchEvent(new Event("visibilitychange"));
+  expect(r.device.sync.status().live).toBe(false);
+  expect(r.device.sync.inspect().openStreams).toBe(0);
+  await vi.waitFor(() => expect(r.opts.live?.size).toBe(0), SYNCED);
+
+  const callsWhileHidden = r.calls.length;
+  await r.hostGets(...(await Promise.all(Array.from({ length: 10 }, (_, i) => post(`bg${i}`, T + 10 + i, `bg ${i}`)))));
+  await sleep(100);
+  expect(r.calls.slice(callsWhileHidden)).toEqual([]);
+  expect(await texts()).toEqual(["seed"]);
+
+  const beforeResume = r.calls.length;
+  doc.visibilityState = "visible";
+  page.dispatchEvent(new Event("visibilitychange"));
+  await vi.waitFor(async () => expect(await texts()).toHaveLength(11), { timeout: 1_500 });
+  await settled(1);
+  const resumeCalls = r.calls.slice(beforeResume);
+  expect(resumeCalls.filter((c) => c === "GET zu-live")).toHaveLength(1);
+  expect(resumeCalls.filter((c) => c === "POST zu-diff")).toHaveLength(1);
+  expect(resumeCalls.filter((c) => c === "POST zu-pack")).toHaveLength(1);
+  expect(resumeCalls.filter((c) => c === "GET rasl")).toHaveLength(0);
+});
+
+test("an open foreground stream silent past liveQuietMs is aborted by its idle-byte timeout and reopened, while incoming bytes reset the timer", async () => {
   let speak: (() => void) | undefined;
   let streams = 0;
   r = await rig({
-    sync: { tickMs: 600_000, liveQuietMs: 300, liveResumeMs: 200 },
+    sync: { liveQuietMs: 250, liveRetryMs: 50, liveRetryMaxMs: 50 },
     intercept: (call, _url, answer, request) => {
       if (call !== "GET zu-live") return undefined;
       streams += 1;
@@ -261,69 +289,27 @@ test("when the page comes back to the front, a stream that only looks silent is 
   vi.spyOn(Math, "random").mockReturnValue(0);
   expect(await texts()).toEqual([]);
   await vi.waitFor(() => expect(r.device.sync.status()).toMatchObject({ live: true, syncing: false }), SYNCED);
-  await sleep(400);
-  const diffs = count("POST zu-diff");
 
-  page.dispatchEvent(new Event("visibilitychange"));
-  await sleep(50);
+  await sleep(140);
   speak?.();
-  await sleep(300);
+  await sleep(150);
   expect(streams).toBe(1);
-  expect(count("POST zu-diff")).toBe(diffs);
 
-  await sleep(400);
-  page.dispatchEvent(new Event("visibilitychange"));
-  await sleep(100);
-  expect(streams).toBe(1);
-  await vi.waitFor(() => expect(streams).toBe(2), SYNCED);
-  await vi.waitFor(() => expect(count("POST zu-diff")).toBeGreaterThan(diffs), SYNCED);
+  await vi.waitFor(() => expect(streams).toBe(2), { timeout: 2_000 });
+  await settled(1);
 });
 
-test("when a visibilitychange resume timer fires 1ms early from clock truncation, a silent stream still reopens without waiting on tickMs", async () => {
-  const page = new EventTarget();
-  vi.stubGlobal("addEventListener", page.addEventListener.bind(page));
-  vi.stubGlobal("removeEventListener", page.removeEventListener.bind(page));
-  vi.stubGlobal("document", { visibilityState: "visible" });
-  let streams = 0;
-  r = await rig({
-    sync: { tickMs: 600_000, liveQuietMs: 300, liveResumeMs: 200, liveRetryMs: 400, liveRetryMaxMs: 400 },
-    intercept: (call, _url, answer, request) => {
-      if (call !== "GET zu-live") return undefined;
-      streams += 1;
-      if (streams > 1) return answer();
-      const body = new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.enqueue(new TextEncoder().encode(":\n\n"));
-          request.signal.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError")));
-        },
-      });
-      return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
-    },
-  });
-  vi.spyOn(Math, "random").mockReturnValue(0.9);
-  expect(await texts()).toEqual([]);
-  await vi.waitFor(() => expect(r.device.sync.status()).toMatchObject({ live: true, syncing: false }), SYNCED);
-  await sleep(400);
+test("multiple public sets for the same city share one city-wide zu-live stream plus at most one authenticated by=<did> stream for private me/* sets", async () => {
+  r = await rig();
+  await r.device.store.query({ to: CITY, type: "ev/event" });
+  await r.device.store.query({ to: CITY, type: "bu/post" });
+  await r.device.store.query({ to: CITY, type: "app/listing" });
+  await settled(1);
 
-  const realNow = Date.now.bind(Date);
-  const realSetTimeout = globalThis.setTimeout;
-  let truncatedOnce = false;
-  vi.spyOn(globalThis, "setTimeout").mockImplementation(((cb: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
-    if (!truncatedOnce && ms === 200) {
-      truncatedOnce = true;
-      const scheduledAt = realNow();
-      return realSetTimeout(() => {
-        const nowSpy = vi.spyOn(Date, "now").mockReturnValue(scheduledAt + 199);
-        try {
-          cb(...args);
-        } finally {
-          nowSpy.mockRestore();
-        }
-      }, 190);
-    }
-    return realSetTimeout(cb, ms, ...args);
-  }) as typeof setTimeout);
+  const liveUrls = () => r.urls.filter((u) => u.pathname.endsWith("/zu-live")).map((u) => u.search);
+  expect(liveUrls()).toEqual([`?to=${encodeURIComponent(CITY)}`]);
 
-  page.dispatchEvent(new Event("visibilitychange"));
-  await vi.waitFor(() => expect(streams).toBe(2), { timeout: 2_500 });
+  await r.device.store.query({ type: "me/box" });
+  await settled(2);
+  expect(liveUrls()).toEqual([`?to=${encodeURIComponent(CITY)}`, `?by=${encodeURIComponent("did:zu:ewvi7nxzyoun6zhxrhs64oiz")}`]);
 });

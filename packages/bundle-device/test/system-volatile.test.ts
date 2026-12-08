@@ -78,8 +78,6 @@ test("device system plugin Config schemas wrap runtime limits and intervals in V
   expect([
     isVolatile(syncCfg.firstReadMs),
     isVolatile(syncCfg.settleMs),
-    isVolatile(syncCfg.staleMs),
-    isVolatile(syncCfg.tickMs),
     isVolatile(syncCfg.page),
     isVolatile(syncCfg.maxPages),
     isVolatile(syncCfg.fetchLimit),
@@ -87,7 +85,7 @@ test("device system plugin Config schemas wrap runtime limits and intervals in V
     isVolatile(syncCfg.deliverBytes),
     isVolatile(syncCfg.live),
     isVolatile(syncCfg.keepSorted),
-  ]).toEqual([true, true, true, true, true, true, true, true, true, true, true]);
+  ]).toEqual([true, true, true, true, true, true, true, true, true]);
 
   const nearCfg = NearService.Config({});
   expect([isVolatile(nearCfg.module), isVolatile(nearCfg.directMs), isVolatile(nearCfg.retryMs), isVolatile(nearCfg.pollMs)]).toEqual([

@@ -170,7 +170,7 @@ await device.use(KeyService, { sensitive: [] });
 await device.use(LinkService, { ...LINK, deadlineMs: 60_000 });
 await device.use(RecordClient, STORE);
 await device.use(ProjectionService);
-await device.use(SyncService, { ...SYNC, page: 100, tickMs: 5_000, firstReadMs: 60_000, live: false });
+await device.use(SyncService, { ...SYNC, page: 100, firstReadMs: 60_000, live: false });
 let batches = 0;
 device.on("store/batch", () => {
   batches++;

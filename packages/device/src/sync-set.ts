@@ -6,8 +6,6 @@ import type { RecordQuery } from "./records.ts";
 export interface SyncConfig {
   readonly firstReadMs: Volatile<number>;
   readonly settleMs: Volatile<number>;
-  readonly staleMs: Volatile<number>;
-  readonly tickMs: Volatile<number>;
   readonly page: Volatile<number>;
   readonly maxPages: Volatile<number>;
   readonly fetchLimit: Volatile<number>;
@@ -20,7 +18,6 @@ export interface SyncConfig {
   readonly liveRetryMs: Volatile<number>;
   readonly liveRetryMaxMs: Volatile<number>;
   readonly liveSpreadMs: Volatile<number>;
-  readonly liveResumeMs: Volatile<number>;
   readonly keepSorted: Volatile<number>;
   readonly city: string;
   readonly bootKickMs?: number;
@@ -78,8 +75,8 @@ export interface Run {
   syncedAt: number | undefined;
   running: Promise<void> | undefined;
   again: boolean;
-  begunAt: number | undefined;
-  agreedFrom: number | undefined;
+  begunSeq: number | undefined;
+  agreedSeq: number | undefined;
   declined: boolean;
   cut: boolean;
   from: string | undefined;
@@ -88,9 +85,14 @@ export interface Run {
 
 export interface Stream {
   readonly ctrl: AbortController;
+  readonly filter: SyncSet;
   open: boolean;
-  heardAt: number;
-  quiet: boolean;
+  timedOut: boolean;
+  idleTimer: ReturnType<typeof setTimeout> | undefined;
+}
+
+export function isPrivateSet(set: SyncSet): boolean {
+  return set.type === "me" || set.type?.startsWith("me/") === true;
 }
 
 export const idOf = (set: SyncSet): string =>
@@ -105,6 +107,7 @@ function typeCovers(wide: string | undefined, narrow: string | undefined): boole
 }
 
 export function covers(wide: SyncSet, narrow: SyncSet): boolean {
+  if (isPrivateSet(narrow) && !isPrivateSet(wide) && (wide.by === undefined || wide.by !== narrow.by)) return false;
   if (wide.by !== undefined && wide.by !== narrow.by) return false;
   if (wide.to !== undefined && wide.to !== narrow.to) return false;
   if (!typeCovers(wide.type, narrow.type)) return false;

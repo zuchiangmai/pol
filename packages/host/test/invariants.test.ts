@@ -679,6 +679,38 @@ describe("host request parsing: arbitrary input is refused with the endpoint's o
     );
   });
 
+  test("POST zu-pack answers any DRISL value, over-limit list, auth header, and arbitrary bytes with a status below 500", async () => {
+    const storage = openStorage();
+    const made = await build([{ path: 2, kind: "write", val: 1, bump: 0, link: undefined }]);
+    await send({ storage, keys: KEYS }, made);
+    const knownCid = recordCid((made[0] as Made).header);
+    const handler = createHandler({ storage, keys: KEYS });
+    const cidsArb = fc.oneof(
+      fc.array(fc.oneof(valueArb, fc.constantFrom(knownCid, knownCid.toString())), { maxLength: 6 }),
+      fc.constant(Array.from({ length: 501 }, () => knownCid.toString())),
+    );
+    const bodyArb = fc.oneof(
+      valueArb.map((v) => encode(v)),
+      cidsArb.map((cids) => encode({ cids })),
+      fc.uint8Array({ maxLength: 48 }),
+    );
+    const authArb = fc.option(fc.oneof(printable, fc.constant("Zu not-a-token")), { nil: undefined });
+    await fc.assert(
+      fc.asyncProperty(bodyArb, authArb, async (bytes, auth) => {
+        const headers = auth === undefined ? undefined : { authorization: auth };
+        const res = await handler(
+          new Request(`${HOST}/.well-known/zu-pack`, {
+            method: "POST",
+            ...(headers ? { headers } : {}),
+            body: bytes.slice(),
+          }),
+        );
+        expect(res.status).toBeLessThan(500);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
   test("POST zu-svc answers 404 for every call a service does not describe, with or without wards, and never throws", async () => {
     const d = service({ $type: "svc", v: 1, name: "echo", calls: { say: { args: { type: "map" }, ret: { type: "map" } } } });
     const services = new Services();

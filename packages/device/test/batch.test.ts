@@ -161,7 +161,7 @@ test("a page with records whose signer's keys cannot be read now: the rest is ke
   expect(r.device.sync.status().syncedAt).toBeDefined();
 });
 
-test("what a comparison finds missing is fetched by CID and kept together: told of once for the records, once for their bodies", async () => {
+test("what a comparison finds missing is fetched in one zu-pack batch with bodies and told of once", async () => {
   r = await rig({ sync: { page: 20, live: false } });
   await r.hostGets(...(await events(3)));
   await r.device.store.query(PUBLIC);
@@ -170,9 +170,11 @@ test("what a comparison finds missing is fetched by CID and kept together: told 
   await r.hostGets(...more);
   const seen = watching(r.device);
   const rasl = count("GET rasl");
+  const packs = count("POST zu-pack");
   await r.device.sync.now(PUBLIC);
-  expect(count("GET rasl") - rasl).toBe(12);
-  expect(seen).toEqual({ watcher: 2, changed: 12, batches: [6, 6] });
+  expect(count("GET rasl") - rasl).toBe(0);
+  expect(count("POST zu-pack") - packs).toBe(1);
+  expect(seen).toEqual({ watcher: 1, changed: 6, batches: [6] });
   expect(await texts(r.device)).toHaveLength(9);
 });
 
@@ -244,7 +246,7 @@ test("a removal counts for the whole batch, wherever it stands in it: the body o
 test("with no network the pages that were read are all there, also when the page is opened again; the rest comes when the host is back", async () => {
   let cut = true;
   r = await rig({
-    sync: { page: 20, live: false, staleMs: 3_600_000 },
+    sync: { page: 20, live: false },
     intercept: (call, url) => {
       if (!cut || call !== "GET zu-recs" || !url.searchParams.has("from")) return undefined;
       cut = false;

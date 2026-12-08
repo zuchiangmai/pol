@@ -140,7 +140,6 @@ describe("multi-device multi-signing-key E2EE sync, vault rotation, encrypted bl
                 config: {
                   firstReadMs: 500,
                   settleMs: 50,
-                  tickMs: 25,
                   live: !opts.offline,
                   liveJitterMs: 0,
                   liveSpreadMs: 0,
@@ -461,7 +460,7 @@ describe("multi-device multi-signing-key E2EE sync, vault rotation, encrypted bl
                     row: {
                       id: "sync",
                       name: "@pol/device/sync",
-                      config: { firstReadMs: 500, settleMs: 40, tickMs: 25, live: true, liveJitterMs: 0, liveSpreadMs: 0 },
+                      config: { firstReadMs: 500, settleMs: 40, live: true, liveJitterMs: 0, liveSpreadMs: 0 },
                     },
                   },
                   { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: CITY_A, label: "City A" } } },
@@ -878,7 +877,7 @@ describe("multi-device multi-signing-key E2EE sync, vault rotation, encrypted bl
                     row: {
                       id: "sync",
                       name: "@pol/device/sync",
-                      config: { firstReadMs: 300, settleMs: 40, tickMs: 25, live: false, liveJitterMs: 0, liveSpreadMs: 0 },
+                      config: { firstReadMs: 300, settleMs: 40, live: false, liveJitterMs: 0, liveSpreadMs: 0 },
                     },
                   },
                   { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: CITY_A, label: "City A" } } },
