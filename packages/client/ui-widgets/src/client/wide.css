@@ -14,15 +14,6 @@
   #desk:has(> .shelves-home) .top {
     width: min(1056px, 100% - 176px);
   }
-  #desk .shelves-home > .page-tabs {
-    position: absolute;
-    top: -41px;
-    left: 50%;
-    z-index: 4;
-    width: auto;
-    margin: 0;
-    transform: translateX(-50%);
-  }
 }
 #desk .shelves {
   display: flex;
@@ -150,17 +141,7 @@
 
 #desk .shelves-home .dots {
   display: flex;
-  height: 18px;
-  align-items: center;
   padding-bottom: 0;
-  opacity: 0.65;
-}
-#desk .shelves-home .dot {
-  width: 16px;
-  height: 18px;
-}
-#desk .shelves-home .dot::before {
-  width: 5px;
 }
 #desk .turn {
   position: absolute;

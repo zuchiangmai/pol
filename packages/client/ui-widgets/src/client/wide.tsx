@@ -11,7 +11,6 @@ import {
   HomeCard,
   type HomeProps,
   pageTitle,
-  SectionTabs,
   useHomeEdit,
   useQuickLook,
   useShown,
@@ -104,7 +103,6 @@ function Shelves({
   ];
   return (
     <div className="shelves-home">
-      {!edit.editing ? <SectionTabs screens={screens} at={at} turn={turn} t={t} /> : null}
       {edit.editing ? (
         <div className="edit-bar" role="toolbar" aria-label={t("Editing the home")}>
           <span className="edit-hint">{t("Drag to move · drag the corner to resize · click − to take off")}</span>

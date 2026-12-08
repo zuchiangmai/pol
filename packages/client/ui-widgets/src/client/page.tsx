@@ -562,60 +562,6 @@ export function useTurnToPage(screens: readonly PageScreen[], turn: (at: number)
   }, []);
 }
 
-export function SectionTabs({
-  screens,
-  at,
-  turn,
-  t,
-}: {
-  readonly screens: readonly PageScreen[];
-  readonly at: number;
-  readonly turn: (index: number) => void;
-  readonly t: T;
-}): ReactNode {
-  const groups = useMemo(() => {
-    const seen = new Map<string, number>();
-    for (let i = 0; i < screens.length; i++) {
-      const p = screens[i]?.page;
-      if (p && !seen.has(p)) seen.set(p, i);
-    }
-    return [...seen.entries()].map(([id, index]) => ({ id, index, label: pageTitle(id, t) }));
-  }, [screens, t]);
-  if (groups.length === 0) return null;
-  const activePage = at < screens.length ? screens[at]?.page : undefined;
-  const onApps = at >= screens.length;
-  return (
-    <div className="page-tabs">
-      <div className="page-tabs-track">
-        {groups.map((g) => {
-          const active = !onApps && activePage === g.id;
-          return (
-            <button
-              key={g.id}
-              type="button"
-              className="page-tab"
-              data-active={active ? "" : undefined}
-              aria-pressed={active}
-              onClick={() => turn(g.index)}
-            >
-              {g.label}
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          className="page-tab"
-          data-active={onApps ? "" : undefined}
-          aria-pressed={onApps}
-          onClick={() => turn(screens.length)}
-        >
-          {t("Apps")}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 export interface QuickDesk {
   readonly activeId: string | undefined;
   readonly has: (id: string) => boolean;
@@ -776,7 +722,6 @@ function Pages({
   };
   return (
     <>
-      {!edit.editing ? <SectionTabs screens={screens} at={page} turn={turn} t={t} /> : null}
       <div className="pages" style={GRID} ref={hold} onScroll={turned}>
         {screens.map((screen, at) => (
           <section key={screen.key} className="page" aria-label={label(at + 1)} {...held}>
