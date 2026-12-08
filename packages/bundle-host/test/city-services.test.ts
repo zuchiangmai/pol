@@ -34,7 +34,21 @@ let dir: string;
 let host: App | undefined;
 let origin: string;
 
-function freePort(): Promise<number> {
+function canBind(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const server = createServer();
+    server.once("error", () => resolve(false));
+    server.listen(port, "127.0.0.1", () => {
+      server.close(() => resolve(true));
+    });
+  });
+}
+
+async function freePort(exclude?: number): Promise<number> {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const candidate = 18000 + Math.floor(Math.random() * 14000);
+    if (candidate !== exclude && (await canBind(candidate))) return candidate;
+  }
   return new Promise((resolve, reject) => {
     const server = createServer().listen(0, "127.0.0.1", () => {
       const address = server.address();
@@ -45,7 +59,8 @@ function freePort(): Promise<number> {
 
 async function start(patches: Patch[]): Promise<string> {
   dir = mkdtempSync(join(tmpdir(), "pol-city-svc-"));
-  const [hostPort, dirPort] = [await freePort(), await freePort()];
+  const hostPort = await freePort();
+  const dirPort = await freePort(hostPort);
   origin = `http://127.0.0.1:${hostPort}`;
   const directory = `http://127.0.0.1:${dirPort}`;
   host = await boot(profiles.dev, [
@@ -148,7 +163,7 @@ test("ai asks its provider about the key as it loads, with the key from the envi
     await new Promise((r) => setTimeout(r, 100));
     expect(asked).toHaveLength(1);
   } finally {
-    provider.close();
+    await new Promise<void>((r) => provider.close(() => r()));
   }
 });
 
@@ -187,7 +202,7 @@ test("art through the loader: a round drawn by a stand-in for OpenRouter, each p
     await host?.loader.update("art", { disabled: true });
     expect(host?.ctx.get("svc")?.services.get(city, "art")).toBeUndefined();
   } finally {
-    openrouter.close();
+    await new Promise<void>((r) => openrouter.close(() => r()));
   }
 });
 
