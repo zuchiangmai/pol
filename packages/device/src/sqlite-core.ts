@@ -200,7 +200,7 @@ export class SqliteCore {
   private readonly now: () => number;
   private readonly views: SqliteViews;
   private readonly stmts = new Map<string, SqlStatement>();
-  private readonly dbEpoch: string;
+  private dbEpoch: string;
   private localSeq: number;
   private lastReceipt: MutationReceipt | undefined;
   private nextHeldBackReleaseAt: bigint | undefined;
@@ -248,7 +248,21 @@ export class SqliteCore {
     return receipt;
   }
 
+  private syncMetadataFromDb(): void {
+    const diskEpoch = this.getMeta("db_epoch");
+    if (diskEpoch && diskEpoch.length > 0 && diskEpoch !== this.dbEpoch) {
+      this.dbEpoch = diskEpoch;
+    }
+    const rawSeq = this.getMeta("local_seq");
+    const parsedSeq = rawSeq !== undefined ? Number(rawSeq) : 0;
+    if (Number.isInteger(parsedSeq) && parsedSeq >= 0 && parsedSeq !== this.localSeq) {
+      this.localSeq = parsedSeq;
+      this.refreshNextHeldBack();
+    }
+  }
+
   private appendPutLogs(cids: readonly string[]): { readonly seqFrom: number; readonly seqTo: number } {
+    this.syncMetadataFromDb();
     if (cids.length === 0) return { seqFrom: this.localSeq, seqTo: this.localSeq };
     const seqFrom = this.localSeq + 1;
     const seqTo = this.localSeq + cids.length;
@@ -273,6 +287,7 @@ export class SqliteCore {
   }
 
   private appendDelLogs(removed: readonly StoredRecord[]): { readonly seqFrom: number; readonly seqTo: number } {
+    this.syncMetadataFromDb();
     if (removed.length === 0) return { seqFrom: this.localSeq, seqTo: this.localSeq };
     const seqFrom = this.localSeq + 1;
     const seqTo = this.localSeq + removed.length;
@@ -301,6 +316,7 @@ export class SqliteCore {
   }
 
   deltaSince(fromSeq: number): DeltaSinceResult {
+    this.syncMetadataFromDb();
     const nextHeldBackAt = this.earliestHeldBackReleaseAt();
     if (fromSeq === this.localSeq) {
       return {

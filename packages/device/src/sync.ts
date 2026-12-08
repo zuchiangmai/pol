@@ -57,6 +57,22 @@ export interface SyncInspectSnapshot {
   readonly pendingWaiting: number;
 }
 
+export interface SyncBarrierOptions {
+  readonly timeoutMs?: number | undefined;
+  readonly signal?: AbortSignal | undefined;
+}
+
+export interface SyncSettleResult {
+  readonly settled: boolean;
+  readonly offline: boolean;
+}
+
+export interface SyncFlushResult {
+  readonly pending: number;
+  readonly flushed: boolean;
+  readonly offline: boolean;
+}
+
 type SyncBusMessage =
   | { readonly kind: "want"; readonly query: RecordQuery }
   | { readonly kind: "now"; readonly query?: RecordQuery }
@@ -122,6 +138,7 @@ export class SyncService extends Service {
     keeping: false,
     fetching: new Map<string, Promise<boolean | "none">>(),
     draining: false,
+    drainWork: undefined as Promise<void> | undefined,
     syncingCells: undefined as Promise<void> | undefined,
     cellsAgain: false,
     cellsUnsupported: false,
@@ -667,7 +684,6 @@ export class SyncService extends Service {
     };
   }
 
-  /** Compares now: the sets that overlap `q`, or every set. Resolves when they have been compared, or could not be. */
   async now(q?: RecordQuery): Promise<void> {
     if (this.s.syncElectDone) await this.s.syncElectDone;
     if (this.s.stopped) return;
@@ -679,6 +695,122 @@ export class SyncService extends Service {
     const runs = [...this.s.runs.values()].filter((run) => !set || setsOverlap(run.set, set));
     this.drain();
     await Promise.all([...runs.map((run) => this.run(run)), this.syncCells(true)]);
+  }
+
+  private async raceBarrier(work: Promise<unknown>, timeoutMs: number, signal?: AbortSignal): Promise<"done" | "timeout" | "aborted"> {
+    if (signal?.aborted) return "aborted";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
+    const racers: Promise<"done" | "timeout" | "aborted">[] = [
+      work.then(
+        () => "done" as const,
+        () => "done" as const,
+      ),
+    ];
+    if (timeoutMs > 0) {
+      racers.push(
+        new Promise<"timeout">((resolve) => {
+          timer = setTimeout(() => resolve("timeout"), timeoutMs);
+        }),
+      );
+    }
+    if (signal !== undefined) {
+      racers.push(
+        new Promise<"aborted">((resolve) => {
+          onAbort = () => resolve("aborted");
+          signal.addEventListener("abort", onAbort, { once: true });
+        }),
+      );
+    }
+    try {
+      return await Promise.race(racers);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      if (signal !== undefined && onAbort !== undefined) signal.removeEventListener("abort", onAbort);
+    }
+  }
+
+  async settleReads(
+    options: SyncBarrierOptions & { readonly queries?: readonly RecordQuery[] | undefined } = {},
+  ): Promise<SyncSettleResult> {
+    const timeoutMs = options.timeoutMs ?? Math.min(this.config.firstReadMs, 4_000);
+    const deadline = Date.now() + timeoutMs;
+    if (this.s.stopped) return { settled: false, offline: true };
+    if (options.signal?.aborted) return { settled: false, offline: false };
+    if (this.s.syncElectDone) {
+      const waited = await this.raceBarrier(this.s.syncElectDone, Math.max(0, deadline - Date.now()), options.signal);
+      if (waited !== "done") return { settled: false, offline: this.s.stopped || this.home.link.state !== "up" };
+    }
+    if (this.s.stopped) return { settled: false, offline: true };
+    if (!this.leads()) {
+      this.postSyncBus({ kind: "now" });
+      return { settled: false, offline: false };
+    }
+    if (this.home.link.state === "down") return { settled: false, offline: true };
+    for (const q of options.queries ?? []) {
+      const set = setOf(q);
+      if (!set) continue;
+      const id = idOf(set);
+      if (!this.s.runs.has(id)) this.add(set);
+    }
+    const runs = [...this.s.runs.values()].filter((run) => !run.declined);
+    const work = Promise.all([...runs.map((run) => this.run(run)), this.syncCells(true)]);
+    const remaining = Math.max(1, deadline - Date.now());
+    const outcome = await this.raceBarrier(work, remaining, options.signal);
+    const offline = this.s.stopped || this.home.link.state !== "up";
+    return {
+      settled: outcome === "done" && !offline,
+      offline,
+    };
+  }
+
+  async flushOutbox(options: SyncBarrierOptions = {}): Promise<SyncFlushResult> {
+    const timeoutMs = options.timeoutMs ?? 5_000;
+    const deadline = Date.now() + timeoutMs;
+    const pendingRecords = (): number => this.home.store.pending().filter((e) => this.carries(e.header.to, true)).length;
+    const pendingCells = (): number => {
+      const did = this.home.get("keys")?.did();
+      return did ? this.home.store.pendingCells(did).length : 0;
+    };
+    if (this.s.syncElectDone) {
+      const waited = await this.raceBarrier(this.s.syncElectDone, Math.max(0, deadline - Date.now()), options.signal);
+      if (waited !== "done") {
+        const pending = pendingRecords();
+        return { pending, flushed: pending === 0, offline: this.s.stopped || this.home.link.state !== "up" };
+      }
+    }
+    await this.home.store.ready();
+    if (this.s.stopped) {
+      const pending = pendingRecords();
+      return { pending, flushed: pending === 0, offline: true };
+    }
+    if (!this.leads()) {
+      this.postSyncBus({ kind: "kick" });
+      const pending = pendingRecords();
+      return { pending, flushed: pending === 0, offline: false };
+    }
+    if (this.home.link.state === "down" || this.held() !== undefined) {
+      const pending = pendingRecords();
+      return { pending, flushed: pending === 0, offline: this.home.link.state === "down" };
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      const recCount = pendingRecords();
+      const cellCount = pendingCells();
+      if (recCount === 0 && cellCount === 0 && !this.s.draining) break;
+      if (this.s.stopped || this.home.link.state !== "up" || this.held() !== undefined) break;
+      if (recCount > 0 && !this.s.draining) this.drain();
+      const tasks: Promise<unknown>[] = [];
+      if (this.s.drainWork) tasks.push(this.s.drainWork);
+      if (cellCount > 0) tasks.push(this.syncCells(true));
+      if (tasks.length === 0) break;
+      const remaining = Math.max(1, deadline - Date.now());
+      const outcome = await this.raceBarrier(Promise.all(tasks), remaining, options.signal);
+      if (outcome !== "done") break;
+      if (pendingRecords() === 0 && pendingCells() === 0) break;
+    }
+    const pending = pendingRecords();
+    const offline = this.s.stopped || this.home.link.state !== "up";
+    return { pending, flushed: pending === 0, offline };
   }
 
   /** Puts a refused record back in the queue: the person tries again (after making room, say). */
@@ -1358,12 +1490,14 @@ export class SyncService extends Service {
   private drain(): void {
     if (this.s.draining || this.s.stopped || this.held() !== undefined) return;
     this.s.draining = true;
-    void this.deliverAll()
+    const work = this.deliverAll()
       .catch((err: unknown) => this.home.logger("sync").warn(err))
       .finally(() => {
         this.s.draining = false;
+        if (this.s.drainWork === work) this.s.drainWork = undefined;
         this.home.emit("sync/status");
       });
+    this.s.drainWork = work;
   }
 
   private async deliverAll(): Promise<void> {

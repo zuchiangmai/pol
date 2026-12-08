@@ -13,6 +13,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { CommandProgressEvent, CommandRunContext } from "@pol/app-kit";
 import type { AppStatus } from "@pol/apps";
 import { type App, boot, type Layer, type ModuleTable, type Patch, type Profile } from "@pol/boot";
 import { inspectBundleInWorker, SandboxError, type WorkerCommandDescriptor } from "@pol/boot/sandbox";
@@ -35,9 +36,10 @@ import {
   isCommandMap,
   type MapFieldDescription,
 } from "@pol/contract/outcome";
+import type { RecordQuery } from "@pol/contract/records";
 import { deviceModules as kernelModules } from "@pol/device/modules";
 import type { UpgradeService } from "@pol/upgrade/device";
-import { Cid, sha256, toHex, utf8, type Value, valueProblem } from "@pol/zu";
+import { Cid, deriveInitialVault, sha256, submitOperation, toHex, utf8, type Value, valueProblem } from "@pol/zu";
 import { type AppSchemaEntry, loadAllAppSchemas } from "./catalog.ts";
 import { cliDeviceLayer, mcpLayer } from "./cli-layers.ts";
 import type { ProfileName } from "./profiles.ts";
@@ -71,6 +73,24 @@ interface RuntimeOptions {
   readonly target?: string;
   readonly confirmPolicy?: "prompt" | "deny" | "approve";
   readonly patches?: readonly Layer[];
+  readonly syncTimeoutMs?: number;
+}
+
+export interface DispatchEnvOptions {
+  readonly idempotencyKey?: string | undefined;
+  readonly signal?: AbortSignal | undefined;
+  readonly emit?: ((event: CommandProgressEvent) => void) | undefined;
+}
+
+export interface RuntimeSyncResult {
+  readonly settled: boolean;
+  readonly offline: boolean;
+}
+
+export interface RuntimeFlushResult {
+  readonly pending: number;
+  readonly flushed: boolean;
+  readonly offline: boolean;
 }
 
 export interface CommandRuntime {
@@ -79,7 +99,10 @@ export interface CommandRuntime {
   readonly cityDid: string;
   readonly local: boolean;
   commandsOf(appName: string): Promise<CommandMap | undefined>;
-  dispatchEnv(appName: string, idempotencyKey?: string): CommandEnv;
+  dispatchEnv(appName: string, idempotencyKeyOrOptions?: string | DispatchEnvOptions): CommandRunContext;
+  catchUp(): Promise<number>;
+  settleReads(options?: { readonly timeoutMs?: number; readonly signal?: AbortSignal }): Promise<RuntimeSyncResult>;
+  flushOutbox(options?: { readonly timeoutMs?: number; readonly signal?: AbortSignal }): Promise<RuntimeFlushResult>;
   schemas(): Promise<readonly AppSchemaEntry[]>;
   dispose(options?: { readonly flush?: boolean }): Promise<void>;
 }
@@ -204,7 +227,7 @@ async function resolveCityOption(
     const origin = new URL(candidate).origin;
     if (!local) {
       try {
-        const res = await fetch(`${origin}/.well-known/pol-city`);
+        const res = await fetch(`${origin}/.well-known/pol-city`, { signal: AbortSignal.timeout(3_000) });
         if (res.ok) {
           const info = (await res.json()) as { did?: unknown; name?: unknown };
           if (typeof info.did === "string" && info.did !== "") {
@@ -242,7 +265,6 @@ const VALID_ERROR_CODES: ReadonlySet<ActionErrorCode> = new Set([
   "outcome_unknown",
   "needs_approval",
 ]);
-const FINALIZED_ERROR_CODES: ReadonlySet<ActionErrorCode> = new Set(["invalid", "forbidden", "not_found", "conflict"]);
 const DEFAULT_NEXT_STEPS: Readonly<Record<ActionErrorCode, string>> = {
   invalid: "Fix the input arguments and retry.",
   forbidden: "Review permissions or sign in with a resident account and retry.",
@@ -352,9 +374,7 @@ function createMemoryIdempotencyStore(): IdempotencyStore {
 }
 
 function isFinalizedWorkerOutcome(outcome: ActionOutcome<unknown>): boolean {
-  if (outcome.ok) return true;
-  if (outcome.error.retryable) return false;
-  return FINALIZED_ERROR_CODES.has(outcome.error.code);
+  return outcome.ok;
 }
 
 function extractFaultyField(problem: string): string | undefined {
@@ -608,7 +628,7 @@ export async function startCommandRuntime(options: RuntimeOptions): Promise<Comm
     patches.push({ op: "config", id: "places", config: { home: cityInfo.did, current: cityInfo.did } });
   }
   if (!excluded.has("sync")) {
-    patches.push({ op: "config", id: "sync", config: { city: cityInfo.did } });
+    patches.push({ op: "config", id: "sync", config: { city: excluded.has("places") ? "" : cityInfo.did } });
   }
   if (cityInfo.origin !== undefined) {
     if (!excluded.has("link")) patches.push({ op: "config", id: "link", config: { origin: cityInfo.origin } });
@@ -928,7 +948,6 @@ export async function startCommandRuntime(options: RuntimeOptions): Promise<Comm
     if (!upgrade) return;
     const store = app.ctx.get("store");
     const directory = store?.directory ?? "https://plc.zuzalu.ink";
-    const { deriveInitialVault, submitOperation } = await import("@pol/zu");
     upgrade.model({
       city: resolvedCityDid,
       submit: async (did, op) => {
@@ -1037,9 +1056,91 @@ export async function startCommandRuntime(options: RuntimeOptions): Promise<Comm
     return wrapped;
   };
 
+  const hasRemoteHost =
+    !local &&
+    (cityInfo.origin !== undefined ||
+      (options.patches?.some((layer) => layer.patches.some((patch) => patch.op === "config" && patch.id === "link")) ?? false));
+  const defaultSyncTimeoutMs = options.syncTimeoutMs ?? 3_500;
+
   if (target !== "") {
     await ensureCommands(target);
   }
+
+  const catchUp = async (): Promise<number> => {
+    const store = app.ctx.get("store");
+    const caughtUp = store && typeof store.catchUpExternal === "function" ? await store.catchUpExternal().catch(() => 0) : 0;
+    const identity = app.ctx.get("identity") as { readonly syncFromDisk?: () => Promise<void> } | undefined;
+    await identity?.syncFromDisk?.().catch(() => undefined);
+    if (caughtUp > 0) {
+      if (resolvedCityDid !== "") {
+        await app.ctx
+          .get("city")
+          ?.refresh()
+          .catch(() => undefined);
+      }
+      await app.ctx
+        .get("projections")
+        ?.drainPendingFolds?.()
+        .catch(() => undefined);
+    }
+    return caughtUp;
+  };
+
+  const settleReads = async (settleOptions?: {
+    readonly timeoutMs?: number;
+    readonly signal?: AbortSignal;
+  }): Promise<RuntimeSyncResult> => {
+    if (local || !hasRemoteHost) return { settled: true, offline: false };
+    const sync = app.ctx.get("sync");
+    if (!sync || typeof sync.settleReads !== "function") return { settled: true, offline: false };
+    const queries: RecordQuery[] = [];
+    const projections = app.ctx.get("projections");
+    if (projections && typeof projections.registeredReads === "function") {
+      for (const q of projections.registeredReads()) queries.push(q);
+    }
+    if (resolvedCityDid !== "") {
+      queries.push({ to: resolvedCityDid, type: "city/*" });
+    }
+    const result = await sync
+      .settleReads({
+        queries,
+        timeoutMs: settleOptions?.timeoutMs ?? defaultSyncTimeoutMs,
+        ...(settleOptions?.signal !== undefined ? { signal: settleOptions.signal } : {}),
+      })
+      .catch(() => ({ settled: false, offline: true }));
+    if (resolvedCityDid !== "") {
+      await app.ctx
+        .get("city")
+        ?.refresh()
+        .catch(() => undefined);
+    }
+    await projections?.drainPendingFolds?.().catch(() => undefined);
+    return result;
+  };
+
+  const flushOutbox = async (flushOptions?: {
+    readonly timeoutMs?: number;
+    readonly signal?: AbortSignal;
+  }): Promise<RuntimeFlushResult> => {
+    if (local || !hasRemoteHost) {
+      const pending = app.ctx.get("store")?.pending().length ?? 0;
+      return { pending, flushed: pending === 0, offline: local };
+    }
+    const sync = app.ctx.get("sync");
+    if (!sync || typeof sync.flushOutbox !== "function") {
+      const pending = app.ctx.get("store")?.pending().length ?? 0;
+      return { pending, flushed: pending === 0, offline: false };
+    }
+    return sync
+      .flushOutbox({
+        timeoutMs: flushOptions?.timeoutMs ?? defaultSyncTimeoutMs,
+        ...(flushOptions?.signal !== undefined ? { signal: flushOptions.signal } : {}),
+      })
+      .catch(() => {
+        const pending = app.ctx.get("store")?.pending().length ?? 0;
+        return { pending, flushed: pending === 0, offline: true };
+      });
+  };
 
   return {
     app,
@@ -1047,8 +1148,10 @@ export async function startCommandRuntime(options: RuntimeOptions): Promise<Comm
     cityDid: resolvedCityDid,
     local,
     commandsOf: ensureCommands,
-    dispatchEnv(appName: string, idempotencyKey?: string): CommandEnv {
-      const trimmed = idempotencyKey?.trim();
+    dispatchEnv(appName: string, idempotencyKeyOrOptions?: string | DispatchEnvOptions): CommandRunContext {
+      const opts: DispatchEnvOptions =
+        typeof idempotencyKeyOrOptions === "string" ? { idempotencyKey: idempotencyKeyOrOptions } : (idempotencyKeyOrOptions ?? {});
+      const trimmed = opts.idempotencyKey?.trim();
       const hasKey = trimmed !== undefined && trimmed !== "";
       const idempotencyStore = hasKey ? app.ctx.get("nodeStorage")?.idempotencyStore() : undefined;
       const clock = app.ctx.get("clock");
@@ -1057,8 +1160,13 @@ export async function startCommandRuntime(options: RuntimeOptions): Promise<Comm
         ...(hasKey ? { idempotencyKey: trimmed } : {}),
         ...(idempotencyStore ? { idempotencyStore } : {}),
         ...(clock ? { now: () => clock.now() } : {}),
+        ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+        ...(opts.emit !== undefined ? { emit: opts.emit } : {}),
       };
     },
+    catchUp,
+    settleReads,
+    flushOutbox,
     async schemas(): Promise<readonly AppSchemaEntry[]> {
       const base = await loadAllAppSchemas();
       const currentApps = app.ctx.get("apps");
@@ -1109,6 +1217,13 @@ export async function startCommandRuntime(options: RuntimeOptions): Promise<Comm
     },
     async dispose(disposeOptions?: { readonly flush?: boolean }): Promise<void> {
       if (disposeOptions?.flush !== false) {
+        if (!local && hasRemoteHost) {
+          await flushOutbox().catch(() => undefined);
+        }
+        await app.ctx
+          .get("projections")
+          ?.flushSnapshots?.()
+          .catch(() => undefined);
         await app.ctx
           .get("nodeStorage")
           ?.flush()

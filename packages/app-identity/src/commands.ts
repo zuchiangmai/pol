@@ -280,10 +280,42 @@ export function identityCommands(ops: IdentityCommandOps) {
             ...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {}),
             ...(args.intervalMs !== undefined ? { intervalMs: args.intervalMs } : {}),
             ...(env?.signal !== undefined ? { signal: env.signal } : {}),
+            ...(env?.emit !== undefined
+              ? {
+                  onCode: (info) => {
+                    env.emit?.({
+                      type: "login_code",
+                      url: info.url,
+                      roomUrl: info.roomUrl,
+                      until: info.until,
+                    });
+                  },
+                  confirm: (comparison) => {
+                    env.emit?.({
+                      type: "login_check",
+                      did: comparison.did,
+                      checkNumber: comparison.checkNumber,
+                      replaces: comparison.replaces,
+                    });
+                    return true;
+                  },
+                }
+              : {}),
           });
           return { ok: true as const, data: { active: serializeWhoami(active) } };
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
+          if (env?.signal?.aborted || msg.toLowerCase().includes("cancelled")) {
+            return {
+              ok: false as const,
+              error: {
+                code: "unavailable" as const,
+                retryable: true,
+                messageKey: "Login cancelled.",
+                nextStep: "Start identity.receiveLogin again when ready.",
+              },
+            };
+          }
           const isTimeout = msg.toLowerCase().includes("expired");
           return fail(
             err,

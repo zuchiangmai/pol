@@ -417,6 +417,37 @@ export class IdentityService extends Service implements IdentityModel {
     });
   }
 
+  async syncFromDisk(): Promise<void> {
+    if (this.m.disposed || this.m.config.passive) return;
+    const keys = this.keysStore();
+    let held: Held | undefined;
+    try {
+      held = await keys.load();
+    } catch {
+      held = undefined;
+    }
+    if (this.m.disposed) return;
+    const loadedDid = this.home.get("keys")?.did();
+    if (held) {
+      if (held.did !== loadedDid) {
+        this.m.signedOut = false;
+        const hydrated = await this.ensureVault(held);
+        if (this.m.disposed) return;
+        this.home.get("keys")?.load(identityOf(hydrated.did, hydrated.secret, hydrated.vault, hydrated.recoveryAge));
+        if (hydrated.vault !== undefined) {
+          void this.home
+            .get("pod")
+            ?.syncKeychain()
+            .catch(() => undefined);
+        }
+        await this.refreshSnapshot().catch(() => undefined);
+      }
+    } else if (loadedDid !== undefined) {
+      this.home.get("keys")?.unload();
+      await this.refreshSnapshot().catch(() => undefined);
+    }
+  }
+
   private nowMs(): number {
     return clockNow(this.home.get("clock") as ClockLike | undefined);
   }
@@ -795,12 +826,32 @@ export class IdentityService extends Service implements IdentityModel {
     options.onCode?.(info);
     this.home.emit("identity/login-code", info);
 
-    const sealed = await waitForSealed(code.roomUrl, {
+    const waitPromise = waitForSealed(code.roomUrl, {
       ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
       ...(options.intervalMs !== undefined ? { intervalMs: options.intervalMs } : {}),
       ...(options.signal !== undefined ? { signal: options.signal } : {}),
       fetch: fetchFn,
     });
+    let sealed: Uint8Array | undefined;
+    if (options.signal !== undefined) {
+      const signal = options.signal;
+      if (signal.aborted) {
+        throw new Error("Login handover cancelled.");
+      }
+      let onAbort: (() => void) | undefined;
+      const abortedPromise = new Promise<undefined>((resolve) => {
+        onAbort = () => resolve(undefined);
+        signal.addEventListener("abort", onAbort, { once: true });
+      });
+      try {
+        sealed = await Promise.race([waitPromise, abortedPromise]);
+      } finally {
+        if (onAbort) signal.removeEventListener("abort", onAbort);
+      }
+      if (signal.aborted) throw new Error("Login handover cancelled.");
+    } else {
+      sealed = await waitPromise;
+    }
     if (!sealed) throw new Error("Login code expired before receiving key.");
 
     const bytes = await unsealKey(code, sealed);

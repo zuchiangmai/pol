@@ -99,6 +99,7 @@ declare module "cordis" {
     "store/written"(header: Header): void;
     "store/changed"(header: Header): void;
     "store/batch"(headers: readonly Header[], local?: boolean): void;
+    "store/reset"(): void;
     "store/cell"(by: string, slot: string): void;
     "store/is-key"(by: string, pub: string, at: number | bigint): Promise<boolean> | undefined;
     "store/db"(name: string): RecordDb | undefined;
@@ -619,7 +620,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     await this.checkpointStore?.clear();
   }
 
-  /** Kernel only: refreshes cached synced set watermarks from SQLite (used on cross-tab sync leader promotion). */
   async refreshSets(): Promise<void> {
     await this.ready();
     const listSets = this.pagedDb?.listSets;
@@ -627,6 +627,65 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const latest = await listSets.call(this.pagedDb);
     this.m.sets.clear();
     for (const set of latest) this.m.sets.set(set.id, set);
+  }
+
+  async catchUpExternal(): Promise<number> {
+    await this.ready();
+    if (this.m.disposed) return 0;
+    const paged = this.pagedDb;
+    if (!paged || typeof paged.deltaSince !== "function") return 0;
+    const fromSeq = this.m.lastSeq ?? 0;
+    const delta = await paged.deltaSince(fromSeq);
+    if (this.m.disposed) return 0;
+    const epochChanged = this.m.dbEpoch !== undefined && delta.dbEpoch !== this.m.dbEpoch;
+    if (!epochChanged && !delta.gap && delta.currentSeq <= fromSeq) return 0;
+    if (epochChanged || delta.gap) {
+      const reopened = await this.db.open();
+      if (this.m.disposed) return 0;
+      this.m.dbEpoch = reopened.dbEpoch;
+      this.m.lastSeq = reopened.seq;
+      this.m.ids.clear();
+      this.m.held.clear();
+      this.m.waiting.clear();
+      this.m.pathWinners.clear();
+      this.m.bodies.clear();
+      this.m.sets.clear();
+      for (const stored of reopened.waiting) {
+        this.rememberId(stored.cid);
+        this.cachePagedEntry(Entry.kept(stored));
+      }
+      for (const set of reopened.sets) this.m.sets.set(set.id, set);
+      if ("nextHeldBackAt" in reopened) {
+        this.m.pagedReleaseAt = reopened.nextHeldBackAt;
+        this.syncHeldBackAlarm();
+      }
+      this.home.emit("store/reset");
+      for (const watcher of [...this.m.watchers]) {
+        try {
+          watcher.changed();
+        } catch (err) {
+          this.home.logger("store").warn(err);
+        }
+      }
+      return Math.max(1, (reopened.seq ?? fromSeq) - fromSeq);
+    }
+    this.m.dbEpoch = delta.dbEpoch;
+    this.m.lastSeq = delta.currentSeq;
+    this.m.pagedReleaseAt = delta.nextHeldBackAt;
+    this.syncHeldBackAlarm();
+    this.m.pathWinners.clear();
+    const removedMap = delta.removed.length > 0 ? new Map(delta.removed) : undefined;
+    const moved = await this.ingestPagedDeltaPayload(
+      delta.cids,
+      delta.records,
+      delta.bodies,
+      removedMap,
+      undefined,
+      delta.truncated === true,
+    );
+    await this.refreshSets().catch(() => undefined);
+    if (moved.length > 0) this.changed(moved, true);
+    return moved.length;
   }
 
   /** Kernel only: read-only diagnostic snapshot of record storage state (zero secrets or record bodies). */
