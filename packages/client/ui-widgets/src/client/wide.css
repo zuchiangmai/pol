@@ -1,7 +1,10 @@
 #desk:has(> .shelves-home) {
+  --shelf-pad: 80px;
+  min-height: 0;
   height: 100vh;
   /* biome-ignore lint/suspicious/noDuplicateProperties: 100vh is the fallback where svh is not known */
   height: 100svh;
+  overflow: hidden;
 }
 #desk .shelves-home {
   position: relative;
@@ -10,10 +13,8 @@
   flex-direction: column;
   min-height: 0;
 }
-@media (min-width: 860px) {
-  #desk:has(> .shelves-home) .top {
-    width: min(1056px, 100% - 176px);
-  }
+#desk:has(> .shelves-home) .top {
+  width: min(1056px, calc(100% - 2 * var(--shelf-pad)));
 }
 #desk .shelves {
   display: flex;
@@ -35,8 +36,8 @@
   flex: 0 0 100%;
   flex-direction: column;
   align-items: center;
-  gap: 18px;
-  padding: clamp(14px, 2.4vh, 24px) 88px 12px;
+  gap: 16px;
+  padding: clamp(12px, 2vh, 20px) var(--shelf-pad) 12px;
   overflow-y: auto;
   scroll-snap-align: start;
   scroll-snap-stop: always;
@@ -46,25 +47,38 @@
   width: min(1056px, 100%);
 }
 #desk .shelf-grid {
+  --grid-gap: clamp(14px, 1.8vh, 20px);
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-auto-rows: clamp(148px, 20vh, 190px);
+  grid-auto-rows: clamp(134px, calc((100svh - 232px - 2 * var(--grid-gap)) / 3), 188px);
   grid-auto-flow: dense;
-  gap: 20px;
+  gap: var(--grid-gap);
+}
+#desk[data-editing] .shelf-grid {
+  grid-auto-rows: clamp(126px, calc((100svh - 282px - 2 * var(--grid-gap)) / 3), 178px);
 }
 
-@media (max-width: 1024px) {
-  #desk .shelf {
-    padding-inline: 44px;
+@media (max-width: 1120px) {
+  #desk:has(> .shelves-home) {
+    --shelf-pad: 40px;
   }
-  #desk .shelf-grid {
-    gap: 16px;
+  #desk .turn {
+    width: 40px;
+    height: 40px;
   }
   #desk .turn.back {
-    inset-inline-start: 8px;
+    inset-inline-start: 6px;
   }
   #desk .turn.on {
-    inset-inline-end: 8px;
+    inset-inline-end: 6px;
+  }
+}
+@media (max-width: 900px) {
+  #desk:has(> .shelves-home) {
+    --shelf-pad: 20px;
+  }
+  #desk .shelf-grid {
+    --grid-gap: 14px;
   }
 }
 #desk .shelf-grid .card-place[data-shape="small"] {
@@ -251,6 +265,26 @@
 #desk .dock .tile.all[aria-current] .tile-mark {
   background: var(--ui-ink);
   color: var(--ui-bg);
+}
+@media (max-width: 880px) {
+  #desk .dock {
+    --mark: 42px;
+    gap: 4px;
+    max-width: calc(100% - 24px);
+    padding: 7px 10px 6px;
+    border-radius: 20px;
+  }
+  #desk .dock .tile {
+    width: 54px;
+  }
+  #desk .dock .tile-name {
+    max-width: 54px;
+    font-size: 10.5px;
+  }
+  #desk .dock-gap {
+    height: 34px;
+    margin-bottom: 16px;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   #desk .shelves {

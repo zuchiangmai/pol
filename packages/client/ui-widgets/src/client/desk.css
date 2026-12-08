@@ -509,9 +509,15 @@ body:has(.save-remind) #desk .pages {
   }
   #desk {
     box-sizing: border-box;
+    min-height: 0;
     height: 100vh;
     /* biome-ignore lint/suspicious/noDuplicateProperties: 100vh is the fallback where svh is not known */
     height: 100svh;
+    overflow: hidden;
+  }
+  #desk .top {
+    width: calc(100% - 32px);
+    padding-top: calc(12px + env(safe-area-inset-top, 0px));
   }
   #desk .pages {
     display: flex;
@@ -530,19 +536,20 @@ body:has(.save-remind) #desk .pages {
   #desk .page {
     box-sizing: border-box;
     flex: 0 0 100%;
-    --pad: 20px;
-    --gap: 14px;
-    --mark: calc((100cqi - 2 * var(--pad) - (var(--cols) - 1) * var(--gap)) / var(--cols));
-    --cell: calc(var(--mark) + 24px);
+    --pad: 18px;
+    --gap: 13px;
+    --max-cell: calc((100cqb - 24px - (var(--rows) - 1) * 8px) / var(--rows));
+    --mark: min(82px, calc((100cqi - 2 * var(--pad) - (var(--cols) - 1) * var(--gap)) / var(--cols)), calc(var(--max-cell) - 22px));
+    --cell: calc(var(--mark) + 22px);
     display: grid;
     grid-template-columns: repeat(var(--cols), var(--mark));
     grid-template-rows: repeat(var(--rows), var(--cell));
-    grid-auto-rows: var(--cell);
+    grid-auto-rows: auto;
     align-content: start;
     justify-content: center;
     column-gap: var(--gap);
-    row-gap: clamp(8px, calc((100cqb - 28px - var(--rows) * var(--cell)) / (var(--rows) - 1)), 26px);
-    padding: 12px var(--pad) 8px;
+    row-gap: clamp(8px, calc((100cqb - 24px - var(--rows) * var(--cell)) / (var(--rows) - 1)), 22px);
+    padding: 12px var(--pad);
     overflow-y: auto;
     scroll-snap-align: start;
     scroll-snap-stop: always;
@@ -563,6 +570,12 @@ body:has(.save-remind) #desk .pages {
   }
   body:has(.save-remind) #desk .pages {
     margin-block-end: 0;
+  }
+}
+@media (max-width: 374px) {
+  #desk .page {
+    --pad: 14px;
+    --gap: 10px;
   }
 }
 @media (max-width: 760px) and (prefers-reduced-motion: no-preference) {
