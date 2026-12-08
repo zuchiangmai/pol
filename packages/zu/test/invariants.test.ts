@@ -16,13 +16,11 @@ import {
   Cid,
   type ClEntry,
   type ClMap,
-  cellCid,
   compactAntichain,
   createVaultKeyring,
   DecodeError,
   DRISL,
   decode,
-  decodeCell,
   decodeVaultKeyring,
   encode,
   encodeVaultKeyring,
@@ -42,7 +40,6 @@ import {
   NegentropyStorage,
   nextAt,
   normalizeVv,
-  padCellPlain,
   parseVv,
   parseZuUri,
   RAW,
@@ -51,16 +48,12 @@ import {
   resolvePath,
   rotateVaultKeyring,
   secretKeySigner,
-  signCell,
-  signMap,
   signRecord,
   tickVv,
   toHex,
-  unpadCellPlain,
   type Value,
   type VaultKeyring,
   type VersionVector,
-  verifyCell,
   vvOrder,
   type ZuUri,
 } from "../src/index.ts";
@@ -345,19 +338,6 @@ describe("time and causal order", () => {
       { numRuns: 200 },
     );
   });
-
-  it("a cell's padding hides its length within one block and comes off again", () => {
-    fc.assert(
-      fc.property(fc.uint8Array({ maxLength: 3000 }), fc.integer({ min: 8, max: 2048 }), (plain, block) => {
-        const padded = padCellPlain(plain, block);
-        expect(padded.length % block).toBe(0);
-        expect(padded.length).toBeGreaterThanOrEqual(plain.length + 4);
-        expect(padded.length).toBeLessThan(plain.length + 4 + block);
-        expect(unpadCellPlain(padded)).toEqual(plain);
-      }),
-      { numRuns: 100 },
-    );
-  });
 });
 
 describe("version vectors and causal-length maps keep every key, whatever its name", () => {
@@ -445,51 +425,6 @@ describe("version vectors and causal-length maps keep every key, whatever its na
         for (const key of alive) expect(Object.hasOwn(live, key) && live[key]).toBe(entryOf(a, key)?.v);
       }),
       { numRuns: 200 },
-    );
-  });
-
-  it("the CID verifyCell answers with is the hash of the cell's bytes, and signCell signs every counter it is given", async () => {
-    const signer = secretKeySigner(randomSecretKey());
-    await fc.assert(
-      fc.asyncProperty(arbVv, fc.integer({ min: 1, max: 4 }), async (others, own) => {
-        const vv = ownMap([...Object.entries(others), [signer.pub, own]]) as VersionVector;
-        const signed = await signMap(
-          { $type: "cell", v: 1, by: "did:web:alice.example", slot: "s", vv, at: 1, kv: 1, box: null, pub: signer.pub },
-          signer,
-        );
-        const bytes = encode(signed);
-        const cid = Cid.of(DRISL, bytes).toString();
-        const verdict = await verifyCell(decode(bytes), { isCurrentKey: () => true });
-        expect(verdict.ok && verdict.cid.toString()).toBe(cid);
-        const cell = decodeCell(bytes);
-        expect(typeof cell !== "string" && cellCid(cell).toString()).toBe(cid);
-        const made = await signCell({ by: "did:web:alice.example", slot: "s", vv, at: 1, kv: 1, box: null }, signer);
-        expect(toHex(encode(made))).toBe(toHex(bytes));
-      }),
-      { numRuns: 40 },
-    );
-  });
-
-  it("a cell whose pub has no counter in its vv is refused for its vv, also when pub names what every object inherits", async () => {
-    await fc.assert(
-      fc.asyncProperty(fc.constantFrom("__proto__", "constructor", "toString", "valueOf", "hasOwnProperty"), arbVv, async (pub, others) => {
-        const counters = Object.entries(others).filter(([key]) => key !== pub);
-        const vv = ownMap(counters.length > 0 ? counters : [["a", 1]]);
-        const cell = {
-          $type: "cell",
-          v: 1,
-          by: "did:web:alice.example",
-          slot: "s",
-          vv,
-          at: 1,
-          kv: 1,
-          box: null,
-          pub,
-          sig: new Uint8Array(64),
-        };
-        expect(await verifyCell(cell, { isCurrentKey: () => true })).toMatchObject({ ok: false, invalid: "vv" });
-      }),
-      { numRuns: 60 },
     );
   });
 });

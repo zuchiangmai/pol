@@ -6,13 +6,10 @@ import { batch } from "@pol/contract/source";
 import {
   authorize,
   bodyCid,
-  type CellInput,
   encodeVaultKeyring,
   type Header,
   openVaultKeychain,
   type RecordInput,
-  type StateCell,
-  signCell,
   signRecord,
   type ValueMap,
   type VaultKeyring,
@@ -204,14 +201,6 @@ export class KeyService extends Service implements AppFacing, AppKeys {
     const header = await signRecord(input, identity.signer);
     st.log.push({ plugin, type: input.type, key: input.key, at: deviceClockNow(this.ctx) });
     return header;
-  }
-
-  /** Kernel only: signs a private `StateCell` as the loaded person; apps never reach this (not in `appSurface`). */
-  async signCell(input: CellInput): Promise<StateCell> {
-    const identity = this.state().identity;
-    if (!identity) throw new KeyError("the keys are locked");
-    if (input.by !== identity.did) throw new KeyError(`asked to sign cell as ${input.by}`);
-    return signCell(input, identity.signer);
   }
 
   /**

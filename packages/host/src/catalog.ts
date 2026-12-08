@@ -4,7 +4,6 @@ import {
   Cid,
   DecodeError,
   decode,
-  decodeCell,
   decodeHeader,
   findBlobRefs,
   type Header,
@@ -13,13 +12,13 @@ import {
   isHeldBack,
   type Lookup,
   resolvePath,
-  type StateCell,
   toHex,
-  vvOrder,
 } from "@pol/zu";
 
 const LAYOUT = "2";
 const ITER_STEP = 500;
+const MAX_FRONTIER_CHANGES = 32_768;
+const FRONTIER_TRIM_SLOP = 4_096;
 
 const TRUTH_SCHEMA = `
   create table if not exists heads (
@@ -67,33 +66,6 @@ const TRUTH_SCHEMA = `
     primary key (by_did, body_cid, blob_cid)
   ) strict, without rowid;
   create index if not exists blob_refs_blob on blob_refs(blob_cid, by_did);
-
-  create table if not exists cells (
-    by_did   text not null,
-    slot     text not null,
-    cid      blob not null,
-    seq      integer not null,
-    at       integer not null,
-    is_gone  integer not null default 0,
-    bytes    blob not null,
-    primary key (by_did, slot, cid)
-  ) strict;
-  create index if not exists cells_by_seq on cells(by_did, seq);
-
-  create table if not exists cell_seq (
-    by_did   text primary key,
-    last_seq integer not null
-  ) strict, without rowid;
-
-  create table if not exists cell_blob_refs (
-    by_did   text not null,
-    slot     text not null,
-    cell_cid blob not null,
-    blob_cid blob not null,
-    size     integer not null,
-    primary key (by_did, slot, cell_cid, blob_cid)
-  ) strict, without rowid;
-  create index if not exists cell_blob_refs_blob on cell_blob_refs(blob_cid, by_did);
 
   create table if not exists meta (k text primary key, v text not null) strict;
 `;
@@ -179,6 +151,16 @@ export interface CatalogRow {
   readonly body: Uint8Array | null;
 }
 
+interface FrontierChange {
+  readonly seq: number;
+  readonly kind: "insert" | "remove";
+  readonly by: string;
+  readonly to: string | undefined;
+  readonly type: string;
+  readonly at: bigint;
+  readonly id: Uint8Array;
+}
+
 interface CurrentWinner {
   readonly cid: Cid;
   readonly header: Header;
@@ -214,6 +196,12 @@ export class Catalog {
   private readonly stmts = new Map<string, StatementSync>();
   private readonly now: () => number;
   private nextHeldBackReleaseAt: bigint | undefined;
+  private frontierSeq = 0;
+  private frontierMinSeq = 0;
+  private readonly frontierLog: FrontierChange[] = [];
+  private readonly stagedFrontier: Omit<FrontierChange, "seq">[] = [];
+  private stagedFrontierReset = false;
+  private rebuildingDerived = false;
 
   constructor(path: string, nowMs?: number, now: () => number = () => Date.now()) {
     this.now = now;
@@ -283,8 +271,19 @@ export class Catalog {
         const h = decodeHeader(got.header);
         return typeof h === "string" ? undefined : h;
       };
-      for (const p of this.stmt("select distinct by_did, type, key from heads").all()) {
-        this.syncCurrentPath(p.by_did as string, p.type as string, p.key as string, lookup, nowMs);
+      this.rebuildingDerived = true;
+      try {
+        for (const p of this.stmt("select distinct by_did, type, key from heads").all()) {
+          this.syncCurrentPath(p.by_did as string, p.type as string, p.key as string, lookup, nowMs);
+        }
+      } finally {
+        this.rebuildingDerived = false;
+      }
+      if (this.db.isTransaction) {
+        this.stagedFrontier.length = 0;
+        this.stagedFrontierReset = true;
+      } else {
+        this.applyFrontierReset();
       }
       this.setMeta("layout", LAYOUT);
       this.setMeta("filled", "yes");
@@ -435,6 +434,25 @@ export class Catalog {
     return replaced;
   }
 
+  private appendFrontierChange(entry: Omit<FrontierChange, "seq">): void {
+    this.frontierLog.push({ ...entry, seq: ++this.frontierSeq });
+    if (this.frontierLog.length > MAX_FRONTIER_CHANGES + FRONTIER_TRIM_SLOP) {
+      this.frontierLog.splice(0, this.frontierLog.length - MAX_FRONTIER_CHANGES);
+      this.frontierMinSeq = (this.frontierLog[0] as FrontierChange).seq - 1;
+    }
+  }
+
+  private applyFrontierReset(): void {
+    this.frontierLog.length = 0;
+    this.frontierSeq++;
+    this.frontierMinSeq = this.frontierSeq;
+  }
+
+  private recordFrontierChange(entry: Omit<FrontierChange, "seq">): void {
+    if (this.db.isTransaction) this.stagedFrontier.push(entry);
+    else this.appendFrontierChange(entry);
+  }
+
   private setFrontier(
     by: string,
     type: string,
@@ -443,20 +461,87 @@ export class Catalog {
     byId: ReadonlyMap<string, Uint8Array>,
     heldBack: readonly { cid: Cid; header: Header; bytes: Uint8Array }[],
   ): void {
+    let prevRows: Record<string, unknown>[] = [];
+    if (!this.rebuildingDerived) {
+      const prevStmt = this.stmt("select cid, to_did, at from frontier where by_did = ? and type = ? and key = ?");
+      prevStmt.setReadBigInts(true);
+      prevRows = prevStmt.all(by, type, key);
+    }
     this.stmt("delete from frontier where by_did = ? and type = ? and key = ?").run(by, type, key);
-    if (current.length === 0 && heldBack.length === 0) return;
-    const cls = classOf(type);
-    const ins = this.stmt(
-      `insert into frontier (by_did, type, key, cid, to_did, cls, at, body_cid, is_held, header)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    );
+    const nextEntries: {
+      cidBytes: Uint8Array;
+      hex: string;
+      to: string | undefined;
+      at: bigint;
+      bodyBytes: Uint8Array | null;
+      isHeld: 0 | 1;
+      bytes: Uint8Array;
+    }[] = [];
     for (const r of current) {
       const bytes = byId.get(r.cid.toString());
       if (!bytes) continue;
-      ins.run(by, type, key, r.cid.bytes, r.header.to ?? null, cls, BigInt(r.header.at), r.header.body?.bytes ?? null, 0, bytes);
+      nextEntries.push({
+        cidBytes: r.cid.bytes,
+        hex: toHex(r.cid.bytes),
+        to: r.header.to,
+        at: BigInt(r.header.at),
+        bodyBytes: r.header.body?.bytes ?? null,
+        isHeld: 0,
+        bytes,
+      });
     }
     for (const hb of heldBack) {
-      ins.run(by, type, key, hb.cid.bytes, hb.header.to ?? null, cls, BigInt(hb.header.at), hb.header.body?.bytes ?? null, 1, hb.bytes);
+      nextEntries.push({
+        cidBytes: hb.cid.bytes,
+        hex: toHex(hb.cid.bytes),
+        to: hb.header.to,
+        at: BigInt(hb.header.at),
+        bodyBytes: hb.header.body?.bytes ?? null,
+        isHeld: 1,
+        bytes: hb.bytes,
+      });
+    }
+    if (nextEntries.length > 0) {
+      const cls = classOf(type);
+      const ins = this.stmt(
+        `insert into frontier (by_did, type, key, cid, to_did, cls, at, body_cid, is_held, header)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const e of nextEntries) {
+        ins.run(by, type, key, e.cidBytes, e.to ?? null, cls, e.at, e.bodyBytes, e.isHeld, e.bytes);
+      }
+    }
+    if (!this.rebuildingDerived) {
+      const nextHex = new Set(nextEntries.map((e) => e.hex));
+      const prevHex = new Set<string>();
+      for (const row of prevRows) {
+        const cidBytes = row.cid as Uint8Array;
+        const hex = toHex(cidBytes);
+        prevHex.add(hex);
+        const at = row.at as bigint;
+        if (at >= 0n && !nextHex.has(hex)) {
+          this.recordFrontierChange({
+            kind: "remove",
+            by,
+            to: (row.to_did as string | null) ?? undefined,
+            type,
+            at,
+            id: cidBytes.slice(4),
+          });
+        }
+      }
+      for (const e of nextEntries) {
+        if (e.at >= 0n && !prevHex.has(e.hex)) {
+          this.recordFrontierChange({
+            kind: "insert",
+            by,
+            to: e.to,
+            type,
+            at: e.at,
+            id: e.cidBytes.slice(4),
+          });
+        }
+      }
     }
   }
 
@@ -530,17 +615,21 @@ export class Catalog {
     const ownedBodies = this.stmt("select body_cid from body_owners where by_did = ?")
       .all(by)
       .map((r) => r.body_cid as Uint8Array);
-    for (const table of [
-      "blob_refs",
-      "body_owners",
-      "current",
-      "frontier",
-      "held_back_paths",
-      "heads",
-      "cell_blob_refs",
-      "cells",
-      "cell_seq",
-    ]) {
+    if (!this.rebuildingDerived) {
+      const forgetFrontier = this.stmt("select cid, to_did, type, at from frontier where by_did = ? and at >= 0");
+      forgetFrontier.setReadBigInts(true);
+      for (const row of forgetFrontier.all(by)) {
+        this.recordFrontierChange({
+          kind: "remove",
+          by,
+          to: (row.to_did as string | null) ?? undefined,
+          type: row.type as string,
+          at: row.at as bigint,
+          id: (row.cid as Uint8Array).slice(4),
+        });
+      }
+    }
+    for (const table of ["blob_refs", "body_owners", "current", "frontier", "held_back_paths", "heads"]) {
       this.stmt(`delete from ${table} where by_did = ?`).run(by);
     }
     const dropBody = this.stmt("delete from bodies where cid = ? and not exists (select 1 from body_owners where body_cid = ?)");
@@ -931,17 +1020,27 @@ export class Catalog {
   begin(): void {
     this.db.exec("begin immediate");
     this.moved.clear();
+    this.stagedFrontier.length = 0;
+    this.stagedFrontierReset = false;
   }
 
   commit(): void {
     this.db.exec("commit");
     this.moved.clear();
+    if (this.stagedFrontierReset) {
+      this.stagedFrontierReset = false;
+      this.applyFrontierReset();
+    }
+    for (const entry of this.stagedFrontier) this.appendFrontierChange(entry);
+    this.stagedFrontier.length = 0;
   }
 
   rollback(): void {
     if (this.db.isTransaction) this.db.exec("rollback");
     this.bytesByDid.clear();
     this.refreshHeldBack();
+    this.stagedFrontier.length = 0;
+    this.stagedFrontierReset = false;
     const moved = [...this.moved];
     this.moved.clear();
     for (const k of moved) this.move(k);
@@ -982,102 +1081,18 @@ export class Catalog {
       }));
   }
 
-  hasCells(by: string): boolean {
-    return this.stmt("select 1 from cells where by_did = ? limit 1").get(by) !== undefined;
+  lastFrontierSeq(): number {
+    return this.frontierSeq;
   }
 
-  putCell(cell: StateCell, cid: Cid, bytes: Uint8Array): { status: "ok" | "dominated"; seq: number; kept: boolean; replacedBlobs: Cid[] } {
-    const seqRow = this.stmt("select last_seq from cell_seq where by_did = ?").get(cell.by);
-    const currentSeq = Number(seqRow?.last_seq ?? 0);
-    const existingRows = this.stmt("select cid, seq, at, bytes from cells where by_did = ? and slot = ?").all(cell.by, cell.slot);
-    const replacedCids: Uint8Array[] = [];
-
-    for (const row of existingRows) {
-      const existingCidBytes = row.cid as Uint8Array;
-      const existingCid = Cid.fromBytes(existingCidBytes);
-      if (existingCid.equals(cid)) {
-        return { status: "ok", seq: Number(row.seq), kept: false, replacedBlobs: [] };
-      }
-      const existingCell = decodeCell(row.bytes as Uint8Array);
-      if (typeof existingCell === "string") continue;
-      const order = vvOrder(cell.vv, existingCell.vv);
-      if (order === "dominated") {
-        return { status: "dominated", seq: currentSeq, kept: false, replacedBlobs: [] };
-      }
-      if (order === "equal") {
-        const cmpAt = BigInt(cell.at) - BigInt(existingCell.at);
-        const wins = cmpAt !== 0n ? cmpAt > 0n : cid.compare(existingCid) > 0;
-        if (!wins) return { status: "dominated", seq: currentSeq, kept: false, replacedBlobs: [] };
-        replacedCids.push(existingCidBytes);
-      } else if (order === "dominates") {
-        replacedCids.push(existingCidBytes);
-      }
-    }
-
-    const replacedBlobs: Cid[] = [];
-    if (replacedCids.length > 0) {
-      const seenBlobs = new Set<string>();
-      const readBlobRefs = this.stmt("select blob_cid from cell_blob_refs where by_did = ? and slot = ? and cell_cid = ?");
-      const dropBlobRefs = this.stmt("delete from cell_blob_refs where by_did = ? and slot = ? and cell_cid = ?");
-      const dropCell = this.stmt("delete from cells where by_did = ? and slot = ? and cid = ?");
-      for (const oldCid of replacedCids) {
-        for (const r of readBlobRefs.all(cell.by, cell.slot, oldCid)) {
-          const bCid = Cid.fromBytes(r.blob_cid as Uint8Array);
-          const id = bCid.toString();
-          if (!seenBlobs.has(id)) {
-            seenBlobs.add(id);
-            replacedBlobs.push(bCid);
-          }
-        }
-        dropBlobRefs.run(cell.by, cell.slot, oldCid);
-        dropCell.run(cell.by, cell.slot, oldCid);
-      }
-    }
-
-    const nextSeq = currentSeq + 1;
-    this.stmt("insert into cell_seq (by_did, last_seq) values (?, ?) on conflict(by_did) do update set last_seq = excluded.last_seq").run(
-      cell.by,
-      nextSeq,
-    );
-    this.stmt("insert into cells (by_did, slot, cid, seq, at, is_gone, bytes) values (?, ?, ?, ?, ?, ?, ?)").run(
-      cell.by,
-      cell.slot,
-      cid.bytes,
-      nextSeq,
-      BigInt(cell.at),
-      cell.box === null ? 1 : 0,
-      bytes,
-    );
-
-    if (cell.box !== null && cell.blobs && cell.blobs.length > 0) {
-      const putBlobRef = this.stmt("insert or replace into cell_blob_refs (by_did, slot, cell_cid, blob_cid, size) values (?, ?, ?, ?, ?)");
-      for (const ref of cell.blobs) {
-        putBlobRef.run(cell.by, cell.slot, cid.bytes, ref.ref.bytes, BigInt(ref.size));
-      }
-    }
-
-    return { status: "ok", seq: nextSeq, kept: true, replacedBlobs };
+  minFrontierSeq(): number {
+    return this.frontierMinSeq;
   }
 
-  listCells(by: string, after = 0, slot?: string): { seq: number; cells: Uint8Array[] } {
-    const seqRow = this.stmt("select last_seq from cell_seq where by_did = ?").get(by);
-    const seq = Number(seqRow?.last_seq ?? 0);
-    const rows =
-      slot === undefined
-        ? this.stmt("select bytes from cells where by_did = ? and seq > ? order by seq asc, cid asc").all(by, after)
-        : this.stmt("select bytes from cells where by_did = ? and slot = ? and seq > ? order by seq asc, cid asc").all(by, slot, after);
-    return { seq, cells: rows.map((r) => r.bytes as Uint8Array) };
-  }
-
-  cellBlobReferrers(blob: Cid): { did: string; size: bigint }[] {
-    const s = this.stmt("select by_did, max(size) as size from cell_blob_refs where blob_cid = ? group by by_did");
-    s.setReadBigInts(true);
-    return s.all(blob.bytes).map((r) => ({ did: r.by_did as string, size: r.size as bigint }));
-  }
-
-  cellReferredBlobs(by: string): Cid[] {
-    return this.stmt("select distinct blob_cid from cell_blob_refs where by_did = ?")
-      .all(by)
-      .map((r) => Cid.fromBytes(r.blob_cid as Uint8Array));
+  frontierChangesAfter(after: number): FrontierChange[] {
+    if (after >= this.frontierSeq || this.frontierLog.length === 0) return [];
+    const firstSeq = (this.frontierLog[0] as FrontierChange).seq;
+    const start = Math.max(0, after - firstSeq + 1);
+    return this.frontierLog.slice(start);
   }
 }

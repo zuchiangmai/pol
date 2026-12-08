@@ -485,4 +485,65 @@ describe("a set that grows (NegentropyIndex)", { timeout: 120_000 }, () => {
     const close = diff.need.filter((id, i) => (at.get(toHex(id)) as bigint) - (diff.needSince[i] as bigint) < 86_400_000n / 100n);
     expect(close.length).toBeGreaterThan(diff.need.length / 2);
   });
+
+  test("interleaved inserts and removals match NegentropyIndex.of fingerprints and wire reconciliation", () => {
+    const rand = random(45);
+    const makeItem = (): NegentropyItem => ({ timestamp: MS_2026 + BigInt(Math.floor(rand() * 35)), id: randomId(rand) });
+    const initial = Array.from({ length: 80 }, makeItem);
+    const index = NegentropyIndex.of(initial);
+    const held = new Map<string, NegentropyItem>();
+    const keyOf = (it: NegentropyItem): string => `${BigInt(it.timestamp)}:${toHex(it.id)}`;
+    for (const it of initial) held.set(keyOf(it), it);
+
+    expect(() => index.remove({ timestamp: 0n, id: new Uint8Array(31) })).toThrow(RangeError);
+    expect(index.remove(makeItem())).toBe(false);
+
+    for (let round = 0; round < 40; round++) {
+      const current = [...held.values()];
+      if (current.length > 0) {
+        const dropCount = round === 19 ? current.length : Math.min(current.length, 1 + Math.floor(rand() * 12));
+        for (let i = 0; i < dropCount; i++) {
+          const entries = [...held.values()];
+          const pickIdx = i === 0 ? 0 : i === 1 ? entries.length - 1 : Math.floor(rand() * entries.length);
+          const victim = entries[pickIdx] as NegentropyItem;
+          expect(index.remove(victim)).toBe(true);
+          expect(index.remove(victim)).toBe(false);
+          held.delete(keyOf(victim));
+          if (index.size > 0) index.fingerprint(0, index.size);
+        }
+      }
+      const addCount = 1 + Math.floor(rand() * 14);
+      for (let i = 0; i < addCount; i++) {
+        const fresh = makeItem();
+        const k = keyOf(fresh);
+        expect(index.insert(fresh)).toBe(!held.has(k));
+        held.set(k, fresh);
+        index.fingerprint(0, index.size);
+      }
+      const scratch = NegentropyIndex.of(held.values());
+      same(index, scratch, rand);
+    }
+
+    const clientItems = [...held.values()].filter((_, idx) => idx % 3 !== 0).concat(Array.from({ length: 25 }, makeItem));
+    const runReconcile = (serverView: NegentropyView) => {
+      const ne = new Negentropy(NegentropyStorage.of(clientItems), 4096);
+      const wire: string[] = [];
+      const have: string[] = [];
+      const need: string[] = [];
+      let msg: Uint8Array | null = ne.initiate();
+      while (msg !== null) {
+        const reply = new Negentropy(serverView, 4096).respond(msg);
+        wire.push(toHex(reply));
+        const step = ne.reconcile(reply);
+        for (const id of step.have) have.push(toHex(id));
+        for (const id of step.need) need.push(toHex(id));
+        msg = step.output;
+      }
+      return { wire, have: have.sort(), need: need.sort() };
+    };
+
+    const fromMutated = runReconcile(index);
+    const fromScratch = runReconcile(NegentropyIndex.of(held.values()));
+    expect(fromMutated).toEqual(fromScratch);
+  });
 });

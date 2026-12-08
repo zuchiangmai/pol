@@ -19,7 +19,6 @@ import {
   Cid,
   type DidResolver,
   decode,
-  decodeCell,
   encode,
   type Header,
   type Held,
@@ -33,14 +32,11 @@ import {
   ROLE_TYPE,
   recordCid,
   resolvePath,
-  type StateCell,
   sortPrev,
   type ValueMap,
-  verifyCell,
   verifyRecord,
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import { type CellSlot, CellStore, cellSlot, type HeldCellEntry } from "./cells.ts";
 import { CheckpointOpfs, type OpfsDirLike } from "./checkpoint-opfs.ts";
 import type { DataSpaceHandle } from "./data.ts";
 import { DID_DB, type DidCacheConfig, deviceResolver, didCacheField, openDidStore } from "./did-cache.ts";
@@ -100,7 +96,6 @@ declare module "cordis" {
     "store/changed"(header: Header): void;
     "store/batch"(headers: readonly Header[], local?: boolean): void;
     "store/reset"(): void;
-    "store/cell"(by: string, slot: string): void;
     "store/is-key"(by: string, pub: string, at: number | bigint): Promise<boolean> | undefined;
     "store/db"(name: string): RecordDb | undefined;
     "store/verifier"(): (() => VerifyWorkerLike) | undefined;
@@ -421,7 +416,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   private readonly leadsCell: Cell<boolean>;
   /** Reactive source reporting whether this tab currently leads multi-tab coordination (always `true` when single-tab). */
   readonly leadsSource: Source<boolean>;
-  private readonly cellsStore = new CellStore();
   private rereadQueue: Promise<void> = Promise.resolve();
   private readonly m = {
     ids: new Set<string>(),
@@ -715,65 +709,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   sealed(name: string): Slot {
     this.m.sealedNames.add(name);
     return sealedSlot(this.ctx, name);
-  }
-
-  /**
-   * Kernel only: the person's non-log mergeable `StateCell` slot with this name (cells.ts),
-   * falling back to legacy `me/box` reads when no state cell exists yet.
-   */
-  cell(name: string): CellSlot {
-    this.m.sealedNames.add(name);
-    this.cellsStore.activate();
-    return cellSlot(this.ctx, name);
-  }
-
-  /** Kernel only: whether any `CellSlot` has been opened or any `StateCell` is held on this device. */
-  cellsActive(): boolean {
-    return this.cellsStore.isActive();
-  }
-
-  /** Kernel only: locally held causal-maximal `StateCell` antichain for `(by, slot)`, newest first. */
-  cellAntichain(by: string, slot: string): StateCell[] {
-    return this.cellsStore.antichain(by, slot);
-  }
-
-  /** Kernel only: inserts a signed `StateCell` into the local antichain and emits `store/cell` when kept. */
-  putCell(cell: StateCell, raw: Uint8Array, pending: boolean): boolean {
-    const { kept } = this.cellsStore.put(cell, raw, pending);
-    if (kept) this.home.emit("store/cell", cell.by, cell.slot);
-    return kept;
-  }
-
-  /** Kernel only: decodes, verifies, and stores a remote `StateCell` received from `zu-cells`. */
-  async takeCell(raw: Uint8Array): Promise<boolean> {
-    const parsed = decodeCell(raw);
-    if (typeof parsed === "string") return false;
-    const verdict = await verifyCell(parsed, {
-      isCurrentKey: (by, pub) => this.isCurrentKey(by, pub),
-      dev: this.dev,
-    });
-    if (!verdict.ok) return false;
-    return this.putCell(parsed, raw, false);
-  }
-
-  /** Kernel only: locally written `StateCell`s waiting to be pushed to the host. */
-  pendingCells(by?: string): HeldCellEntry[] {
-    return this.cellsStore.pending(by);
-  }
-
-  /** Kernel only: marks a locally queued `StateCell` as accepted or superseded by the host. */
-  markCellSettled(cid: string): void {
-    this.cellsStore.markSettled(cid);
-  }
-
-  /** Kernel only: last host `zu-cells` watermark synced for `by`. */
-  cellSeq(by: string): number {
-    return this.cellsStore.seqOf(by);
-  }
-
-  /** Kernel only: advances the host `zu-cells` watermark for `by`. */
-  setCellSeq(by: string, seq: number): void {
-    this.cellsStore.setSeq(by, seq);
   }
 
   /** Kernel only: known `me/box` slot names registered on this device. */

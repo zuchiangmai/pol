@@ -36,17 +36,13 @@ export function referrers(storage: Storage, blob: Cid): Referrer[] {
       if (known === undefined || known < r.size) out.set(store.did, r.size);
     }
   }
-  for (const r of storage.catalog.cellBlobReferrers(blob)) {
-    const known = out.get(r.did);
-    if (known === undefined || known < r.size) out.set(r.did, r.size);
-  }
   return [...out].map(([did, size]) => ({ did, size }));
 }
 
 export function usage(storage: Storage, did: string): number {
   const seen = new Set<string>();
   let total = 0;
-  for (const blob of [...(storage.existing(did)?.referredBlobs() ?? []), ...storage.catalog.cellReferredBlobs(did)]) {
+  for (const blob of storage.existing(did)?.referredBlobs() ?? []) {
     const id = blob.toString();
     if (seen.has(id)) continue;
     seen.add(id);

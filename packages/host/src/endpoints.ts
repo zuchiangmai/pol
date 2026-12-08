@@ -1,4 +1,3 @@
-import { cells } from "./cells.ts";
 import { diff } from "./diff.ts";
 import { zuDid } from "./handles.ts";
 import { live } from "./live.ts";
@@ -9,4 +8,4 @@ import type { Endpoint } from "./respond.ts";
 import { svcCall, svcList } from "./svc.ts";
 import { upload } from "./upload.ts";
 
-export const endpoints: Endpoint[] = [recs, cells, diff, upload, rasl, live, zuDid, svcList, svcCall, relay, zuLogin];
+export const endpoints: Endpoint[] = [recs, diff, upload, rasl, live, zuDid, svcList, svcCall, relay, zuLogin];

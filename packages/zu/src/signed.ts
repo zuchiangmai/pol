@@ -2,7 +2,7 @@ import { encode, type Value, type ValueMap } from "./drisl.ts";
 import { fromMultikey, type Signer, verify } from "./ed25519.ts";
 
 /** The kinds of signed data defined so far, with their version. */
-export const SIGNED_KINDS = { record: 1, auth: 1, cell: 1 } as const;
+export const SIGNED_KINDS = { record: 1, auth: 1 } as const;
 export type SignedKind = keyof typeof SIGNED_KINDS;
 
 export type Unsigned<T extends ValueMap> = Omit<T, "sig">;

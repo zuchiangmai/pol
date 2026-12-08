@@ -11,13 +11,6 @@ export interface LiveEvent {
   block?: Uint8Array;
 }
 
-/** Private state cell change hint carried as an `event: cell` SSE frame on `zu-live`. */
-export interface CellLiveEvent {
-  readonly by: string;
-  readonly slot: string;
-  readonly seq: number;
-}
-
 export interface LiveFilterParams {
   by?: string;
   to?: string;
@@ -76,21 +69,9 @@ function parse(data: string): LiveEvent | undefined {
   }
 }
 
-function parseCellEvent(data: string): CellLiveEvent | undefined {
-  try {
-    const v = JSON.parse(data) as Record<string, unknown>;
-    if (typeof v.by !== "string" || typeof v.slot !== "string" || typeof v.seq !== "number") return undefined;
-    return { by: v.by, slot: v.slot, seq: v.seq };
-  } catch {
-    return undefined;
-  }
-}
-
 export interface LiveEventsOptions {
   /** Ask the host to carry each record in its event (LIVE_CARRY_ACCEPT). */
   carry?: boolean;
-  /** Invoked when the host emits an `event: cell` state cell change hint on a private owner stream. */
-  onCell?: (event: CellLiveEvent) => void;
 }
 
 /**
@@ -110,7 +91,6 @@ export async function* liveEvents(
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   let data: string[] = [];
-  let eventName = "";
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -122,19 +102,10 @@ export async function* liveEvents(
         buffer = buffer.slice(buffer[nl] === "\r" && buffer[nl + 1] === "\n" ? nl + 2 : nl + 1);
         if (line === "") {
           if (data.length > 0) {
-            const payload = data.join("\n");
-            if (eventName === "cell") {
-              const cellEvent = parseCellEvent(payload);
-              if (cellEvent) opts.onCell?.(cellEvent);
-            } else {
-              const event = parse(payload);
-              if (event) yield event;
-            }
+            const event = parse(data.join("\n"));
+            if (event) yield event;
           }
           data = [];
-          eventName = "";
-        } else if (line.startsWith("event:")) {
-          eventName = line.slice(line[6] === " " ? 7 : 6).trim();
         } else if (line.startsWith("data:")) {
           data.push(line.slice(line[5] === " " ? 6 : 5));
         }

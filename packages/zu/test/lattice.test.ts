@@ -2,14 +2,10 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   betweenKeys,
-  blobRef,
   type ClEntry,
   type ClMap,
-  cellCid,
   compactAntichain,
-  decodeCell,
   deleteClEntry,
-  encode,
   isClAlive,
   joinVv,
   type LwwReg,
@@ -18,21 +14,12 @@ import {
   mergeClMap,
   mergeLww,
   mergeMax,
-  padCellPlain,
   putClEntry,
-  randomSecretKey,
-  SIGNED_KINDS,
-  secretKeySigner,
-  signCell,
-  tickVv,
-  unpadCellPlain,
   type VersionVector,
-  verifyCell,
   vvOrder,
   writeLww,
 } from "../src/index.ts";
 
-const ALICE = "did:web:alice.example";
 const ACTORS = ["z6MkA", "z6MkB", "z6MkC", "z6MkD"] as const;
 
 const arbVv: fc.Arbitrary<VersionVector> = fc
@@ -188,109 +175,5 @@ describe("lattice version vectors and semilattices", () => {
       }),
       { numRuns: 80 },
     );
-  });
-});
-
-describe("StateCell signing, padding, and verification", () => {
-  it("registers cell in SIGNED_KINDS and pads/unpads plaintexts to block multiples", () => {
-    expect(SIGNED_KINDS.cell).toBe(1);
-    fc.assert(
-      fc.property(fc.uint8Array({ minLength: 0, maxLength: 3_000 }), (plain) => {
-        const padded = padCellPlain(plain);
-        expect(padded.length % 1024).toBe(0);
-        expect(padded.length).toBeGreaterThanOrEqual(1024);
-        const recovered = unpadCellPlain(padded);
-        expect(recovered).toEqual(plain);
-      }),
-      { numRuns: 50 },
-    );
-    expect(unpadCellPlain(new Uint8Array([0, 0]))).toBeUndefined();
-  });
-
-  it("signs, decodes, and verifies live cells and tombstones while rejecting invalid ones", async () => {
-    const signer = secretKeySigner(randomSecretKey());
-    const pub = signer.pub;
-    const otherPub = secretKeySigner(randomSecretKey()).pub;
-
-    const ref = blobRef(new Uint8Array([1, 2, 3, 4]), "application/octet-stream");
-    const vv = tickVv({}, pub);
-    const cell = await signCell(
-      {
-        by: ALICE,
-        slot: "slot-alpha",
-        vv,
-        at: 1_700_000_000_000,
-        kv: 1,
-        box: new Uint8Array([9, 8, 7]),
-        blobs: [ref],
-      },
-      signer,
-    );
-
-    const decoded = decodeCell(encode(cell));
-    expect(typeof decoded).not.toBe("string");
-    const ok = await verifyCell(decoded as typeof cell, {
-      isCurrentKey: (by, k) => by === ALICE && k === pub,
-    });
-    expect(ok.ok).toBe(true);
-    if (ok.ok) expect(ok.cid.equals(cellCid(cell))).toBe(true);
-
-    const revoked = await verifyCell(cell, {
-      isCurrentKey: () => false,
-    });
-    expect(revoked.ok).toBe(false);
-    if (!revoked.ok) expect(revoked.invalid).toBe("pub");
-
-    const tampered = { ...cell, box: new Uint8Array([1, 2, 3]) };
-    const badSig = await verifyCell(tampered, {
-      isCurrentKey: () => true,
-    });
-    expect(badSig.ok).toBe(false);
-    if (!badSig.ok) expect(badSig.invalid).toBe("sig");
-
-    const missingSelfVv = await signCell(
-      {
-        by: ALICE,
-        slot: "slot-beta",
-        vv: { [pub]: 2, [otherPub]: 1 },
-        at: 1_700_000_000_001,
-        kv: 2,
-        box: null,
-      },
-      signer,
-    );
-    const okTombstone = await verifyCell(missingSelfVv, {
-      isCurrentKey: (by, k) => by === ALICE && k === pub,
-    });
-    expect(okTombstone.ok).toBe(true);
-
-    await expect(
-      signCell(
-        {
-          by: ALICE,
-          slot: "slot-gamma",
-          vv: { [otherPub]: 1 },
-          at: 1_700_000_000_002,
-          kv: 1,
-          box: new Uint8Array([1]),
-        },
-        signer,
-      ),
-    ).rejects.toThrow();
-
-    await expect(
-      signCell(
-        {
-          by: ALICE,
-          slot: "slot-delta",
-          vv,
-          at: 1_700_000_000_003,
-          kv: 1,
-          box: null,
-          blobs: [ref],
-        },
-        signer,
-      ),
-    ).rejects.toThrow();
   });
 });

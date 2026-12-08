@@ -1,13 +1,11 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { deliverCells, parseDiffFilter, query, Storage, staticKeys } from "@pol/host";
+import { parseDiffFilter, query } from "@pol/host";
 import {
   Cid,
-  compactAntichain,
   compareRecent,
   DRISL,
-  decodeCell,
   encode,
   fromHex,
   type Header,
@@ -15,27 +13,13 @@ import {
   type RecordInput,
   recordCid,
   type Signer,
-  type StateCell,
-  secretKeySigner,
-  signCell,
-  tickVv,
   toHex,
   type ValueMap,
-  vvOrder,
 } from "@pol/zu";
 import { Context } from "cordis";
 import fc from "fast-check";
 import { afterEach, describe, expect, test } from "vitest";
-import {
-  CellStore,
-  KeyService,
-  LinkService,
-  type RecordClient,
-  type RecordQuery,
-  RecordClient as Records,
-  reconcile,
-  selfKey,
-} from "../src/index.ts";
+import { KeyService, LinkService, type RecordClient, type RecordQuery, RecordClient as Records, reconcile, selfKey } from "../src/index.ts";
 import { openNodeRecordDb } from "../src/node-storage.ts";
 import { covers, idOf, mayHoldRecord, paramsOf, type RecordHint, type SyncSet, setOf, setsOverlap } from "../src/sync-set.ts";
 import { ALICE, alice, BOB, bob, CITY, LINK, type Made, make, type Rig, rig, STORE, T } from "./rig.ts";
@@ -394,180 +378,6 @@ describe("device record store", () => {
         }
       }),
       { numRuns: 150 },
-    );
-  });
-
-  test("takeCell answers false for any bytes that are not a cell signed by a current key, and never throws", async () => {
-    const r = await storeOnly();
-    const store = r.device.store;
-    const good = await signCell({ by: ALICE, slot: "s", vv: tickVv({}, alice.pub), at: 1, kv: 1, box: null }, alice);
-    const forged = await signCell({ by: ALICE, slot: "s", vv: tickVv({}, bob.pub), at: 1, kv: 1, box: null }, bob);
-    const bytesArb = fc.oneof(
-      fc.uint8Array({ maxLength: 60 }),
-      fc.integer({ min: 0, max: encode(good).length - 1 }).map((cut) => encode(good).slice(0, cut)),
-      fc.constant(encode(forged)),
-      fc.constant(encode({ ...good, slot: "other" })),
-    );
-    await fc.assert(
-      fc.asyncProperty(bytesArb, async (bytes) => {
-        expect(await store.takeCell(bytes)).toBe(false);
-        expect(store.cellAntichain(ALICE, "other")).toEqual([]);
-      }),
-      { numRuns: 150 },
-    );
-    expect(await store.takeCell(encode(good))).toBe(true);
-    expect(await store.takeCell(encode(good))).toBe(false);
-  });
-});
-
-const actors = [alice, bob, secretKeySigner(fromHex("c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7"))] as const;
-const OWNER = "did:web:alice.example";
-
-interface CellOp {
-  readonly actor: number;
-  readonly base: number;
-  readonly bump: number;
-  readonly tomb: boolean;
-}
-
-const cellOpArb: fc.Arbitrary<CellOp> = fc.record({
-  actor: fc.integer({ min: 0, max: 2 }),
-  base: fc.integer({ min: -1, max: 15 }),
-  bump: fc.integer({ min: 0, max: 1 }),
-  tomb: fc.boolean(),
-});
-
-async function makeCells(ops: readonly CellOp[], by = OWNER, slot = "s"): Promise<StateCell[]> {
-  const out: StateCell[] = [];
-  for (const op of ops) {
-    const signer = actors[op.actor] as Signer;
-    const base = op.base >= 0 && out.length > 0 ? out[op.base % out.length] : undefined;
-    const at = Number(base?.at ?? 2_000) + op.bump;
-    const box = op.tomb ? null : new Uint8Array([out.length & 0xff]);
-    out.push(await signCell({ by, slot, vv: tickVv(base ? base.vv : {}, signer.pub), at, kv: 1, box }, signer));
-  }
-  return out;
-}
-
-const cellId = (cell: StateCell): string => Cid.of(DRISL, encode(cell)).toString();
-const byRecency = (a: StateCell, b: StateCell): number => {
-  const at = BigInt(a.at) - BigInt(b.at);
-  return at !== 0n ? (at > 0n ? 1 : -1) : Cid.of(DRISL, encode(a)).compare(Cid.of(DRISL, encode(b)));
-};
-
-describe("device state cells", () => {
-  test("the antichain of a slot is compactAntichain over every cell put, in any order with repeats, newest first", async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(cellOpArb, { minLength: 1, maxLength: 12 }),
-        fc.array(fc.nat({ max: 40 }), { minLength: 1, maxLength: 24 }),
-        async (ops, picks) => {
-          const cells = await makeCells(ops);
-          const store = new CellStore();
-          const put: StateCell[] = [];
-          for (const pick of picks) {
-            const cell = cells[pick % cells.length] as StateCell;
-            put.push(cell);
-            store.put(cell, encode(cell), false);
-            const chain = store.antichain(OWNER, "s");
-            expect(chain.map(cellId).sort()).toEqual(
-              compactAntichain(put, (c) => c.vv, byRecency)
-                .map(cellId)
-                .sort(),
-            );
-            expect([...chain].sort((a, b) => byRecency(b, a))).toEqual(chain);
-            for (const a of chain) for (const b of chain) if (a !== b) expect(vvOrder(a.vv, b.vv)).toBe("concurrent");
-          }
-        },
-      ),
-      { numRuns: 30 },
-    );
-  });
-
-  test("the device keeps for a slot exactly the cells the host keeps for the same cells in any order", async () => {
-    const keys = staticKeys({ [OWNER]: actors.map((s) => s.pub) });
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(cellOpArb, { minLength: 1, maxLength: 10 }),
-        fc.array(fc.nat({ max: 40 }), { minLength: 1, maxLength: 16 }),
-        fc.array(fc.nat({ max: 40 }), { minLength: 1, maxLength: 16 }),
-        async (ops, hostPicks, devicePicks) => {
-          const cells = await makeCells(ops);
-          const order = (picks: readonly number[]) => [...picks.map((p) => cells[p % cells.length] as StateCell), ...cells];
-          const root = mkdtempSync(join(tmpdir(), "pol-device-inv-"));
-          const storage = new Storage(root, { now: () => T });
-          try {
-            for (const cell of order(hostPicks)) await deliverCells({ storage, keys }, { cells: [encode(cell)] });
-            const store = new CellStore();
-            for (const cell of order(devicePicks)) store.put(cell, encode(cell), false);
-            const host = storage.catalog.listCells(OWNER, 0, "s").cells.map((b) => cellId(decodeCell(b) as StateCell));
-            expect(store.antichain(OWNER, "s").map(cellId).sort()).toEqual(host.sort());
-          } finally {
-            storage.close();
-            rmSync(root, { recursive: true, force: true });
-          }
-        },
-      ),
-      { numRuns: 15 },
-    );
-  });
-
-  test("a cell put as settled is never waiting again, and what waits is always in the antichain", async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(cellOpArb, { minLength: 1, maxLength: 10 }),
-        fc.array(fc.record({ pick: fc.nat({ max: 40 }), pending: fc.boolean(), settle: fc.boolean() }), { minLength: 1, maxLength: 20 }),
-        async (ops, puts) => {
-          const cells = await makeCells(ops);
-          const store = new CellStore();
-          const settled = new Set<string>();
-          for (const { pick, pending, settle } of puts) {
-            const cell = cells[pick % cells.length] as StateCell;
-            const { cid } = store.put(cell, encode(cell), pending);
-            if (!pending) settled.add(cid.toString());
-            if (settle) {
-              store.markSettled(cid.toString());
-              settled.add(cid.toString());
-            }
-            const chain = new Set(store.antichain(OWNER, "s").map(cellId));
-            for (const entry of store.pending()) {
-              expect(settled.has(entry.id)).toBe(false);
-              expect(chain.has(entry.id)).toBe(true);
-            }
-          }
-        },
-      ),
-      { numRuns: 30 },
-    );
-  });
-
-  test("the cell watermark of a writer only moves up, and forgetting one writer leaves every other writer's cells and watermark, a writer named by a prefix of it included", async () => {
-    const writers = ["did:web:a.example", "did:web:a.example:x", "did:web:b.example"];
-    const cellsOf = await Promise.all(writers.map((by) => makeCells([{ actor: 0, base: -1, bump: 0, tomb: false }], by)));
-    await fc.assert(
-      fc.property(
-        fc.array(fc.tuple(fc.integer({ min: 0, max: 2 }), fc.integer({ min: -5, max: 50 })), { maxLength: 20 }),
-        fc.integer({ min: 0, max: 2 }),
-        (seqs, gone) => {
-          const store = new CellStore();
-          for (const cells of cellsOf) for (const cell of cells) store.put(cell, encode(cell), false);
-          const top = writers.map(() => 0);
-          for (const [w, seq] of seqs) {
-            const by = writers[w] as string;
-            const before = store.seqOf(by);
-            store.setSeq(by, seq);
-            top[w] = Math.max(top[w] as number, seq);
-            expect(store.seqOf(by)).toBe(Math.max(before, seq));
-            expect(store.seqOf(by)).toBe(top[w]);
-          }
-          store.forget(writers[gone] as string);
-          for (const [i, by] of writers.entries()) {
-            expect(store.antichain(by, "s").length).toBe(i === gone ? 0 : 1);
-            expect(store.seqOf(by)).toBe(i === gone ? 0 : top[i]);
-          }
-        },
-      ),
-      { numRuns: 100 },
     );
   });
 });
