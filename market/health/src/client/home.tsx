@@ -418,13 +418,13 @@ function useMasonry() {
     const lay = () => {
       const items = [...box.children].filter((c): c is HTMLElement => c instanceof HTMLElement);
       const style = getComputedStyle(box);
-      const cols = style.gridTemplateColumns.split(" ").filter(Boolean).length;
+      const cols = Number.parseInt(style.getPropertyValue("--h-cols"), 10) || 1;
+      for (const el of items) {
+        el.style.gridColumn = "";
+        el.style.gridRow = "";
+      }
       if (cols < 2) {
         delete box.dataset.masonry;
-        for (const el of items) {
-          el.style.gridColumn = "";
-          el.style.gridRow = "";
-        }
         return;
       }
       box.dataset.masonry = "";
@@ -441,6 +441,7 @@ function useMasonry() {
     const sizes = new ResizeObserver(lay);
     const watch = () => {
       sizes.disconnect();
+      sizes.observe(box);
       for (const el of box.children) sizes.observe(el);
       lay();
     };
