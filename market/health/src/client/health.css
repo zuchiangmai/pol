@@ -2,7 +2,9 @@
   --h-accent: #0b6b63; --h-soft: #dff0ed; --h-on: #ffffff;
   --h-warn: #9a5b00; --h-warn-soft: #fbefd9; --h-bad: #a63a2b;
   --h-bg: #f2f0eb; --h-card: #fdfcfa; --h-inset: #f4f2ee; --h-ink: #1d2124; --h-muted: #62696f; --h-muted2: #50575c; --h-line: rgb(0 0 0 / .07);
-  --h-card-shadow: 0 1px 2px rgb(40 35 20 / .04), 0 4px 16px rgb(40 35 20 / .04);
+  --h-card-shadow: inset 0 1px 0 rgb(255 255 255 / .95), inset 0 -1px 0 rgb(60 50 30 / .05), 0 1px 1px rgb(40 35 20 / .05), 0 3px 8px -2px rgb(40 35 20 / .07), 0 16px 32px -14px rgb(40 35 20 / .18);
+  --h-card-rim: linear-gradient(155deg, rgb(255 255 255 / .95) 0%, rgb(178 185 192 / .6) 26%, rgb(252 252 253 / .95) 50%, rgb(132 141 150 / .5) 76%, rgb(212 216 221 / .8) 100%);
+  --h-card-sheen: linear-gradient(118deg, rgb(255 255 255 / 0) 28%, rgb(255 255 255 / .5) 44%, rgb(255 255 255 / 0) 60%), linear-gradient(180deg, rgb(255 255 255 / .75) 0%, rgb(255 255 255 / 0) 30%, rgb(255 255 255 / 0) 72%, rgb(60 50 30 / .035) 100%);
   --h-shadow: 0 6px 24px rgb(40 35 20 / .12), 0 0 0 1px rgb(0 0 0 / .04);
   --h-pad: 20px;
   
@@ -17,9 +19,9 @@
   overflow: hidden; overscroll-behavior: none; touch-action: pan-x pan-y;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .health { --h-accent: #4cc2b5; --h-soft: #163633; --h-on: #06211e; --h-warn: #e5b15c; --h-warn-soft: #3a2d12; --h-bad: #ef8a7a; --h-bg: #121413; --h-card: #1c1f1e; --h-inset: #252928; --h-ink: #e9ece9; --h-muted: #98a09d; --h-muted2: #b3bab7; --h-line: rgb(255 255 255 / .08); --h-card-shadow: none; --h-shadow: 0 8px 28px rgb(0 0 0 / .5), 0 0 0 1px rgb(255 255 255 / .06); --h-crystal: radial-gradient(120% 55% at 0% 0%, rgb(255 255 255 / .1), transparent 60%), linear-gradient(150deg, rgb(44 48 46 / .58), rgb(18 20 19 / .62) 55%, rgb(18 20 19 / .7)); --h-crystal-edge: inset 0 1px 0 rgb(255 255 255 / .3), inset 1px 0 0 rgb(255 255 255 / .14), inset 0 -1px 0 rgb(255 255 255 / .05), inset 0 0 0 1px rgb(255 255 255 / .07), 0 0 0 1px rgb(0 0 0 / .3), 0 20px 50px -10px rgb(0 0 0 / .6); }
+  :root:not([data-theme="light"]) .health { --h-accent: #4cc2b5; --h-soft: #163633; --h-on: #06211e; --h-warn: #e5b15c; --h-warn-soft: #3a2d12; --h-bad: #ef8a7a; --h-bg: #121413; --h-card: #1c1f1e; --h-inset: #252928; --h-ink: #e9ece9; --h-muted: #98a09d; --h-muted2: #b3bab7; --h-line: rgb(255 255 255 / .08); --h-card-shadow: inset 0 1px 0 rgb(255 255 255 / .08), inset 0 -1px 0 rgb(0 0 0 / .35), 0 1px 2px rgb(0 0 0 / .35), 0 14px 30px -12px rgb(0 0 0 / .65); --h-card-rim: linear-gradient(155deg, rgb(255 255 255 / .28) 0%, rgb(255 255 255 / .06) 28%, rgb(255 255 255 / .17) 52%, rgb(255 255 255 / .03) 78%, rgb(255 255 255 / .11) 100%); --h-card-sheen: linear-gradient(118deg, rgb(255 255 255 / 0) 28%, rgb(255 255 255 / .035) 44%, rgb(255 255 255 / 0) 60%), linear-gradient(180deg, rgb(255 255 255 / .055) 0%, rgb(255 255 255 / 0) 36%, rgb(0 0 0 / 0) 70%, rgb(0 0 0 / .14) 100%); --h-shadow: 0 8px 28px rgb(0 0 0 / .5), 0 0 0 1px rgb(255 255 255 / .06); --h-crystal: radial-gradient(120% 55% at 0% 0%, rgb(255 255 255 / .1), transparent 60%), linear-gradient(150deg, rgb(44 48 46 / .58), rgb(18 20 19 / .62) 55%, rgb(18 20 19 / .7)); --h-crystal-edge: inset 0 1px 0 rgb(255 255 255 / .3), inset 1px 0 0 rgb(255 255 255 / .14), inset 0 -1px 0 rgb(255 255 255 / .05), inset 0 0 0 1px rgb(255 255 255 / .07), 0 0 0 1px rgb(0 0 0 / .3), 0 20px 50px -10px rgb(0 0 0 / .6); }
 }
-:root[data-theme="dark"] .health { --h-accent: #4cc2b5; --h-soft: #163633; --h-on: #06211e; --h-warn: #e5b15c; --h-warn-soft: #3a2d12; --h-bad: #ef8a7a; --h-bg: #121413; --h-card: #1c1f1e; --h-inset: #252928; --h-ink: #e9ece9; --h-muted: #98a09d; --h-muted2: #b3bab7; --h-line: rgb(255 255 255 / .08); --h-card-shadow: none; --h-shadow: 0 8px 28px rgb(0 0 0 / .5), 0 0 0 1px rgb(255 255 255 / .06); --h-crystal: radial-gradient(120% 55% at 0% 0%, rgb(255 255 255 / .1), transparent 60%), linear-gradient(150deg, rgb(44 48 46 / .58), rgb(18 20 19 / .62) 55%, rgb(18 20 19 / .7)); --h-crystal-edge: inset 0 1px 0 rgb(255 255 255 / .3), inset 1px 0 0 rgb(255 255 255 / .14), inset 0 -1px 0 rgb(255 255 255 / .05), inset 0 0 0 1px rgb(255 255 255 / .07), 0 0 0 1px rgb(0 0 0 / .3), 0 20px 50px -10px rgb(0 0 0 / .6); }
+:root[data-theme="dark"] .health { --h-accent: #4cc2b5; --h-soft: #163633; --h-on: #06211e; --h-warn: #e5b15c; --h-warn-soft: #3a2d12; --h-bad: #ef8a7a; --h-bg: #121413; --h-card: #1c1f1e; --h-inset: #252928; --h-ink: #e9ece9; --h-muted: #98a09d; --h-muted2: #b3bab7; --h-line: rgb(255 255 255 / .08); --h-card-shadow: inset 0 1px 0 rgb(255 255 255 / .08), inset 0 -1px 0 rgb(0 0 0 / .35), 0 1px 2px rgb(0 0 0 / .35), 0 14px 30px -12px rgb(0 0 0 / .65); --h-card-rim: linear-gradient(155deg, rgb(255 255 255 / .28) 0%, rgb(255 255 255 / .06) 28%, rgb(255 255 255 / .17) 52%, rgb(255 255 255 / .03) 78%, rgb(255 255 255 / .11) 100%); --h-card-sheen: linear-gradient(118deg, rgb(255 255 255 / 0) 28%, rgb(255 255 255 / .035) 44%, rgb(255 255 255 / 0) 60%), linear-gradient(180deg, rgb(255 255 255 / .055) 0%, rgb(255 255 255 / 0) 36%, rgb(0 0 0 / 0) 70%, rgb(0 0 0 / .14) 100%); --h-shadow: 0 8px 28px rgb(0 0 0 / .5), 0 0 0 1px rgb(255 255 255 / .06); --h-crystal: radial-gradient(120% 55% at 0% 0%, rgb(255 255 255 / .1), transparent 60%), linear-gradient(150deg, rgb(44 48 46 / .58), rgb(18 20 19 / .62) 55%, rgb(18 20 19 / .7)); --h-crystal-edge: inset 0 1px 0 rgb(255 255 255 / .3), inset 1px 0 0 rgb(255 255 255 / .14), inset 0 -1px 0 rgb(255 255 255 / .05), inset 0 0 0 1px rgb(255 255 255 / .07), 0 0 0 1px rgb(0 0 0 / .3), 0 20px 50px -10px rgb(0 0 0 / .6); }
 
 .health:has(.h-dash) { background: url("./backdrop/meadow-light.webp") center / 100% 100% no-repeat, var(--h-bg); }
 @media (prefers-color-scheme: dark) {
@@ -1072,6 +1074,52 @@
   
   @container app (min-width: 880px) { .h-secs { grid-template-columns: repeat(2, 1fr); gap: 16px; } }
   @container app (min-width: 1100px) { .h-secs { grid-template-columns: repeat(3, 1fr); } }
+
+  :scope :where(.h-card, .h-rows, .h-cat, .h-trend, .h-beds, .h-sec, .h-sec-hist, .h-room-what, .h-hist-list .h-report, .h-ocr-l, .h-hello-list, .h-sync > .h-sync-ask, .h-lic-texts details, .h-bike-live > div, .h-lib-empty, .h-start):not([data-soon]) {
+    position: relative;
+    isolation: isolate;
+    background-image: var(--h-card-sheen);
+    box-shadow: var(--h-card-shadow);
+  }
+  :scope :where(.h-card, .h-rows, .h-cat, .h-trend, .h-beds, .h-sec, .h-sec-hist, .h-room-what, .h-hist-list .h-report, .h-ocr-l, .h-hello-list, .h-sync > .h-sync-ask, .h-lic-texts details, .h-bike-live > div, .h-lib-empty, .h-start):not([data-soon])::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    padding: 1px;
+    border-radius: inherit;
+    background: var(--h-card-rim);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    pointer-events: none;
+  }
+  @media (prefers-contrast: more) {
+    :scope :where(.h-card, .h-rows, .h-cat, .h-trend, .h-beds, .h-sec, .h-sec-hist, .h-room-what, .h-hist-list .h-report, .h-ocr-l, .h-hello-list, .h-sync > .h-sync-ask, .h-lic-texts details, .h-bike-live > div, .h-lib-empty, .h-start):not([data-soon]) { background-image: none; }
+    :scope :where(.h-card, .h-rows, .h-cat, .h-trend, .h-beds, .h-sec, .h-sec-hist, .h-room-what, .h-hist-list .h-report, .h-ocr-l, .h-hello-list, .h-sync > .h-sync-ask, .h-lic-texts details, .h-bike-live > div, .h-lib-empty, .h-start):not([data-soon])::before { background: var(--h-ink); }
+  }
+  @media (forced-colors: active) {
+    :scope :where(.h-card, .h-rows, .h-cat, .h-trend, .h-beds, .h-sec, .h-sec-hist, .h-room-what, .h-hist-list .h-report, .h-ocr-l, .h-hello-list, .h-sync > .h-sync-ask, .h-lic-texts details, .h-bike-live > div, .h-lib-empty, .h-start):not([data-soon]) { border: 1px solid CanvasText; background-image: none; }
+    :scope :where(.h-card, .h-rows, .h-cat, .h-trend, .h-beds, .h-sec, .h-sec-hist, .h-room-what, .h-hist-list .h-report, .h-ocr-l, .h-hello-list, .h-sync > .h-sync-ask, .h-lic-texts details, .h-bike-live > div, .h-lib-empty, .h-start):not([data-soon])::before { content: none; }
+  }
+
+  .h-lib { display: flex; flex-direction: column; gap: 12px; }
+  .h-lib .h-actions .ui-button svg { inline-size: 18px; block-size: 18px; }
+  .h-lib-failed { display: grid; gap: 4px; }
+  .h-lib-failed p { margin: 0; }
+  .h-lib-doc { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 8px 12px 18px; }
+  .h-rows li + li.h-lib-doc { padding-inline-start: 0; }
+  .h-lib-i { display: grid; place-items: center; inline-size: 36px; block-size: 36px; border-radius: 10px; background: var(--h-soft); color: var(--h-accent); }
+  .h-lib-i svg { inline-size: 18px; block-size: 18px; }
+  .h-lib-t { min-inline-size: 0; display: grid; gap: 2px; }
+  .h-lib-t p { margin: 0; }
+  .h-lib-name { margin: 0; font-size: 15px; font-weight: 500; color: var(--h-ink); overflow-wrap: anywhere; }
+  .h-lib-x { all: unset; box-sizing: border-box; display: grid; place-items: center; inline-size: 44px; block-size: 44px; border-radius: 12px; color: var(--h-muted); cursor: pointer; }
+  .h-lib-x:focus-visible { outline: 2px solid var(--h-accent); outline-offset: 2px; }
+  .h-lib-x svg { inline-size: 18px; block-size: 18px; }
+  @media (hover: hover) { .h-lib-x:hover { background: var(--h-inset); color: var(--h-bad); } }
+  .h-lib-empty { display: grid; gap: 4px; padding: 18px; border-radius: 20px; background-color: var(--h-card); }
+  .h-lib-empty p { margin: 0; }
 }
 
 @media (width < 740px) {
