@@ -7,6 +7,12 @@ import type { SqlDriver, SqlStatement } from "./sqlite-core.ts";
 
 export const OPFS_AUX_ROOT = "pol-sqlite";
 
+export const OPFS_FILE_BLOBS_ROOT = "pol-files-blobs";
+
+export const OPFS_INLINE_BLOB_MAX_BYTES = 16 * 1024;
+
+const EMPTY_BLOB_SENTINEL = new Uint8Array(0);
+
 export const KEYRING_DB = "pol-keys";
 
 export const LEGACY_KEYRING_IDB = "pol";
@@ -43,6 +49,7 @@ export type AuxOp =
   | "files.file"
   | "files.bytes"
   | "files.remove"
+  | "files.clear"
   | "files.reconcile"
   | "data.key"
   | "data.load"
@@ -102,13 +109,149 @@ export function accountOwnerOfDb(dbName: string): string | undefined {
   return undefined;
 }
 
+export interface AuxBlobStore {
+  put(cid: string, bytes: Uint8Array): Promise<void>;
+  get(cid: string): Promise<Uint8Array | undefined>;
+  remove(cid: string): Promise<void>;
+  clear?(): Promise<void>;
+}
+
+export interface OpfsSyncAccessLike {
+  getSize(): number;
+  read(buffer: Uint8Array, options?: { at?: number }): number;
+  write(buffer: Uint8Array, options?: { at?: number }): number;
+  truncate(newSize: number): void;
+  flush(): void;
+  close(): void;
+}
+
+export interface OpfsWritableLike {
+  write(data: Uint8Array<ArrayBuffer>): Promise<void>;
+  close(): Promise<void>;
+}
+
+export interface OpfsFileHandleLike {
+  getFile?(): Promise<{ arrayBuffer(): Promise<ArrayBuffer> }>;
+  createSyncAccessHandle?(): Promise<OpfsSyncAccessLike>;
+  createWritable?(): Promise<OpfsWritableLike>;
+}
+
+export interface OpfsDirectoryHandleLike {
+  getDirectoryHandle(name: string, options?: { create?: boolean }): Promise<OpfsDirectoryHandleLike>;
+  getFileHandle(name: string, options?: { create?: boolean }): Promise<OpfsFileHandleLike>;
+  removeEntry(name: string, options?: { recursive?: boolean }): Promise<void>;
+}
+
+function isOpfsNotFound(err: unknown): boolean {
+  if (err !== null && typeof err === "object" && "name" in err && err.name === "NotFoundError") return true;
+  return err instanceof Error && /NotFoundError|not found|no such/i.test(err.message);
+}
+
+export function createOpfsBlobStore(root: OpfsDirectoryHandleLike, dbName: string): AuxBlobStore {
+  const subdir = opfsRecordSubdir(dbName);
+  const entryOf = (cid: string): string => opfsRecordSubdir(cid);
+  const existingSubdir = async (): Promise<OpfsDirectoryHandleLike | undefined> => {
+    try {
+      const blobsRoot = await root.getDirectoryHandle(OPFS_FILE_BLOBS_ROOT);
+      return await blobsRoot.getDirectoryHandle(subdir);
+    } catch (err) {
+      if (isOpfsNotFound(err)) return undefined;
+      throw err;
+    }
+  };
+  return {
+    async put(cid, bytes) {
+      const blobsRoot = await root.getDirectoryHandle(OPFS_FILE_BLOBS_ROOT, { create: true });
+      const dir = await blobsRoot.getDirectoryHandle(subdir, { create: true });
+      const fileHandle = await dir.getFileHandle(entryOf(cid), { create: true });
+      if (typeof fileHandle.createSyncAccessHandle === "function") {
+        const access = await fileHandle.createSyncAccessHandle();
+        try {
+          access.truncate(0);
+          if (bytes.byteLength > 0) access.write(bytes, { at: 0 });
+          access.flush();
+        } finally {
+          access.close();
+        }
+        return;
+      }
+      if (typeof fileHandle.createWritable === "function") {
+        const writable = await fileHandle.createWritable();
+        await writable.write(bytes.slice());
+        await writable.close();
+        return;
+      }
+      throw new Error("OPFS FileSystemFileHandle cannot write standalone blob");
+    },
+    async get(cid) {
+      const dir = await existingSubdir();
+      if (!dir) return undefined;
+      let fileHandle: OpfsFileHandleLike;
+      try {
+        fileHandle = await dir.getFileHandle(entryOf(cid));
+      } catch (err) {
+        if (isOpfsNotFound(err)) return undefined;
+        throw err;
+      }
+      if (typeof fileHandle.getFile === "function") {
+        const file = await fileHandle.getFile();
+        return new Uint8Array(await file.arrayBuffer());
+      }
+      if (typeof fileHandle.createSyncAccessHandle === "function") {
+        const access = await fileHandle.createSyncAccessHandle();
+        try {
+          const size = access.getSize();
+          const out = new Uint8Array(size);
+          let at = 0;
+          while (at < size) {
+            const read = access.read(out.subarray(at), { at });
+            if (read <= 0) break;
+            at += read;
+          }
+          return at === size ? out : out.subarray(0, at);
+        } finally {
+          access.close();
+        }
+      }
+      return undefined;
+    },
+    async remove(cid) {
+      const dir = await existingSubdir();
+      if (!dir) return;
+      try {
+        await dir.removeEntry(entryOf(cid));
+      } catch (err) {
+        if (!isOpfsNotFound(err)) throw err;
+      }
+    },
+    async clear() {
+      try {
+        const blobsRoot = await root.getDirectoryHandle(OPFS_FILE_BLOBS_ROOT);
+        await blobsRoot.removeEntry(subdir, { recursive: true });
+      } catch (err) {
+        if (!isOpfsNotFound(err)) throw err;
+      }
+    },
+  };
+}
+
 export async function removeOpfsAuxDir(dbName: string): Promise<void> {
   const getDir = globalThis.navigator?.storage?.getDirectory;
   if (typeof getDir !== "function") return;
+  const sub = opfsRecordSubdir(dbName);
+  let root: FileSystemDirectoryHandle;
   try {
-    const root = await getDir.call(globalThis.navigator.storage);
+    root = await getDir.call(globalThis.navigator.storage);
+  } catch {
+    return;
+  }
+  try {
     const auxRoot = await root.getDirectoryHandle(OPFS_AUX_ROOT);
-    await auxRoot.removeEntry(opfsRecordSubdir(dbName), { recursive: true });
+    await auxRoot.removeEntry(sub, { recursive: true });
+  } catch {}
+  try {
+    const blobsRoot = await root.getDirectoryHandle(OPFS_FILE_BLOBS_ROOT);
+    await blobsRoot.removeEntry(sub, { recursive: true });
   } catch {}
 }
 
@@ -133,23 +276,36 @@ export async function purgeOpfsAccountStores(did: string, waitMs = 5_000): Promi
   await purgeOpfsRecordDb(`pol-records:${did}`, waitMs);
   const getDir = globalThis.navigator?.storage?.getDirectory;
   if (typeof getDir !== "function") return;
-  let auxNames: string[] = [];
+  const foundNames = new Set<string>();
+  let root: FileSystemDirectoryHandle;
   try {
-    const root = await getDir.call(globalThis.navigator.storage);
+    root = await getDir.call(globalThis.navigator.storage);
+  } catch {
+    return;
+  }
+  try {
     const auxRoot = await root.getDirectoryHandle(OPFS_AUX_ROOT);
     const iter = (auxRoot as { entries?: () => AsyncIterable<[string, unknown]> }).entries;
     if (typeof iter === "function") {
       for await (const [subdir] of iter.call(auxRoot)) {
         const dbName = decodeOpfsSubdir(subdir);
-        if (belongsToAccount(dbName, did)) auxNames.push(dbName);
+        if (belongsToAccount(dbName, did)) foundNames.add(dbName);
       }
     } else {
-      auxNames = [`pol-files:${did}`, `pol-data:${did}`, `pol-data:${did}:personal`];
+      for (const fallback of [`pol-files:${did}`, `pol-data:${did}`, `pol-data:${did}:personal`]) foundNames.add(fallback);
     }
-  } catch {
-    return;
-  }
-  await Promise.all(auxNames.map((name) => purgeOpfsAuxDb(name, waitMs)));
+  } catch {}
+  try {
+    const blobsRoot = await root.getDirectoryHandle(OPFS_FILE_BLOBS_ROOT);
+    const iter = (blobsRoot as { entries?: () => AsyncIterable<[string, unknown]> }).entries;
+    if (typeof iter === "function") {
+      for await (const [subdir] of iter.call(blobsRoot)) {
+        const dbName = decodeOpfsSubdir(subdir);
+        if (belongsToAccount(dbName, did)) foundNames.add(dbName);
+      }
+    }
+  } catch {}
+  await Promise.all([...foundNames].map((name) => purgeOpfsAuxDb(name, waitMs)));
 }
 
 class StmtCache {
@@ -257,6 +413,12 @@ export class SqliteFilesCore {
     return typeof row?.json === "string" ? (JSON.parse(row.json) as StoredFile) : undefined;
   }
 
+  row(cid: string): { readonly file: StoredFile; readonly bytes: Uint8Array } | undefined {
+    const found = this.sql.stmt("select json, bytes from files where cid = ?").get(cid);
+    if (!found || typeof found.json !== "string") return undefined;
+    return { file: JSON.parse(found.json) as StoredFile, bytes: asBytes(found.bytes) };
+  }
+
   bytes(cid: string): Uint8Array | undefined {
     const row = this.sql.stmt("select bytes from files where cid = ?").get(cid);
     return row ? asBytes(row.bytes) : undefined;
@@ -264,6 +426,14 @@ export class SqliteFilesCore {
 
   remove(cid: string): void {
     this.sql.stmt("delete from files where cid = ?").run(cid);
+  }
+
+  clear(): string[] {
+    return this.sql.tx(() => {
+      const rows = this.sql.stmt("select cid from files").all();
+      this.sql.stmt("delete from files").run();
+      return rows.map((r) => String(r.cid));
+    });
   }
 
   close(): void {
@@ -525,15 +695,15 @@ export class SqliteKeysCore {
 }
 
 export type SqliteAuxStore =
-  | { readonly kind: "files"; readonly core: SqliteFilesCore }
+  | { readonly kind: "files"; readonly core: SqliteFilesCore; readonly blobs?: AuxBlobStore | undefined }
   | { readonly kind: "data"; readonly core: SqliteDataCore }
   | { readonly kind: "did"; readonly core: SqliteDidCore }
   | { readonly kind: "keys"; readonly core: SqliteKeysCore };
 
-export function openSqliteAuxStore(driver: SqlDriver, kind: AuxKind): SqliteAuxStore {
+export function openSqliteAuxStore(driver: SqlDriver, kind: AuxKind, blobs?: AuxBlobStore): SqliteAuxStore {
   switch (kind) {
     case "files":
-      return { kind: "files", core: new SqliteFilesCore(driver) };
+      return { kind: "files", core: new SqliteFilesCore(driver), ...(blobs ? { blobs } : {}) };
     case "data":
       return { kind: "data", core: new SqliteDataCore(driver) };
     case "did":
@@ -543,14 +713,64 @@ export function openSqliteAuxStore(driver: SqlDriver, kind: AuxKind): SqliteAuxS
   }
 }
 
-export function executeAuxRpc(store: SqliteAuxStore, op: AuxOp, args: readonly unknown[]): unknown {
+async function putAuxFile(store: Extract<SqliteAuxStore, { readonly kind: "files" }>, file: StoredFile, bytes: Uint8Array): Promise<void> {
+  if (store.blobs && bytes.byteLength > OPFS_INLINE_BLOB_MAX_BYTES && file.size > 0) {
+    const hadBefore = store.core.file(file.cid) !== undefined;
+    await store.blobs.put(file.cid, bytes);
+    try {
+      store.core.put(file, EMPTY_BLOB_SENTINEL);
+    } catch (err) {
+      if (!hadBefore) await store.blobs.remove(file.cid).catch(() => undefined);
+      throw err;
+    }
+    return;
+  }
+  store.core.put(file, bytes);
+  if (store.blobs) await store.blobs.remove(file.cid);
+}
+
+async function readAuxFileBytes(store: Extract<SqliteAuxStore, { readonly kind: "files" }>, cid: string): Promise<Uint8Array | undefined> {
+  const row = store.core.row(cid);
+  if (!row) return undefined;
+  if (row.bytes.byteLength > 0 || row.file.size === 0 || !store.blobs) return row.bytes;
+  return store.blobs.get(cid);
+}
+
+async function reconcileAuxFiles(
+  store: Extract<SqliteAuxStore, { readonly kind: "files" }>,
+  entries: readonly ReconcileFileInput[],
+): Promise<string[]> {
+  if (!store.blobs || entries.length === 0) return store.core.reconcileBatch(entries);
+  const prepared: ReconcileFileInput[] = [];
+  const writtenStandalone: string[] = [];
+  for (const entry of entries) {
+    const { file, bytes } = entry;
+    if (bytes && bytes.byteLength > OPFS_INLINE_BLOB_MAX_BYTES && file.size > 0 && !store.core.file(file.cid)) {
+      await store.blobs.put(file.cid, bytes);
+      writtenStandalone.push(file.cid);
+      prepared.push({ file, bytes: EMPTY_BLOB_SENTINEL });
+    } else {
+      prepared.push(entry);
+    }
+  }
+  try {
+    return store.core.reconcileBatch(prepared);
+  } catch (err) {
+    for (const cid of writtenStandalone) {
+      if (!store.core.file(cid)) await store.blobs.remove(cid).catch(() => undefined);
+    }
+    throw err;
+  }
+}
+
+export async function executeAuxRpc(store: SqliteAuxStore, op: AuxOp, args: readonly unknown[]): Promise<unknown> {
   switch (op) {
     case "files.load":
       if (store.kind !== "files") throw new Error(`wrong store kind ${store.kind} for ${op}`);
       return store.core.load();
     case "files.put":
       if (store.kind !== "files") throw new Error(`wrong store kind ${store.kind} for ${op}`);
-      store.core.put(args[0] as StoredFile, args[1] as Uint8Array);
+      await putAuxFile(store, args[0] as StoredFile, args[1] as Uint8Array);
       return undefined;
     case "files.update":
       if (store.kind !== "files") throw new Error(`wrong store kind ${store.kind} for ${op}`);
@@ -561,14 +781,24 @@ export function executeAuxRpc(store: SqliteAuxStore, op: AuxOp, args: readonly u
       return store.core.file(args[0] as string);
     case "files.bytes":
       if (store.kind !== "files") throw new Error(`wrong store kind ${store.kind} for ${op}`);
-      return store.core.bytes(args[0] as string);
+      return readAuxFileBytes(store, args[0] as string);
     case "files.remove":
       if (store.kind !== "files") throw new Error(`wrong store kind ${store.kind} for ${op}`);
       store.core.remove(args[0] as string);
+      if (store.blobs) await store.blobs.remove(args[0] as string);
       return undefined;
+    case "files.clear": {
+      if (store.kind !== "files") throw new Error(`wrong store kind ${store.kind} for ${op}`);
+      const removed = store.core.clear();
+      if (store.blobs?.clear) await store.blobs.clear();
+      else if (store.blobs) {
+        for (const cid of removed) await store.blobs.remove(cid);
+      }
+      return removed;
+    }
     case "files.reconcile":
       if (store.kind !== "files") throw new Error(`wrong store kind ${store.kind} for ${op}`);
-      return store.core.reconcileBatch(args[0] as readonly ReconcileFileInput[]);
+      return reconcileAuxFiles(store, args[0] as readonly ReconcileFileInput[]);
     case "data.key":
       if (store.kind !== "data") throw new Error(`wrong store kind ${store.kind} for ${op}`);
       return store.core.ensureRawKey();
@@ -1303,7 +1533,7 @@ export async function moveAuxIndexedDb(store: SqliteAuxStore, init: AuxInit, opt
       }
       const changed = await reconcileFilesFromIdbDb(
         db,
-        (batch) => store.core.reconcileBatch(batch),
+        (batch) => reconcileAuxFiles(store, batch),
         (cid) => store.core.file(cid) !== undefined,
         options.progress,
       );

@@ -139,14 +139,14 @@ export function serveAux(scope: AuxWorkerScopeLike, deps: ServeAuxDeps): void {
       return;
     }
     if (msg.kind === "rpc") {
-      queue = queue.then(() => {
+      queue = queue.then(async () => {
         const store = opened?.store;
         if (!store) {
           post({ kind: "reply", id: msg.id, ok: false, message: "OPFS SQLite Worker is not ready" });
           return;
         }
         try {
-          const value = executeAuxRpc(store, msg.op, msg.args);
+          const value = await executeAuxRpc(store, msg.op, msg.args);
           post({ kind: "reply", id: msg.id, ok: true, value }, collectAuxTransfers(value));
         } catch (err) {
           post({ kind: "reply", id: msg.id, ok: false, message: errorMessageOf(err) });

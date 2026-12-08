@@ -1,8 +1,8 @@
 import { checkUnit } from "@pol/app-kit";
 import { failure, start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
-import { utf8 } from "@pol/zu";
-import { expect, test } from "vitest";
+import { blobRef, utf8 } from "@pol/zu";
+import { expect, test, vi } from "vitest";
 import * as postApp from "../src/index.ts";
 import { postMaterialsUnit } from "../src/materials.ts";
 import type { PostModel } from "../src/model.ts";
@@ -719,4 +719,101 @@ test("a reply the host answers later than the device waits is asked for again un
   expect(host.seen.replyIds).toHaveLength(2);
   expect(new Set(host.seen.replyIds).size).toBe(1);
   expect(host.seen.repliesSent).toBe(1);
+});
+
+test("stagePostsMedia stages host-held Archive media by CID with zero local reads or byte reuploads and falls back to byte upload on not-found", async () => {
+  const archiveVideo = new Uint8Array(64);
+  archiveVideo.set([0, 0, 0, 0x10, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d], 0);
+  const archiveCid = blobRef(archiveVideo, "video/mp4").ref.toString();
+
+  const uploadInputs: ValueMap[] = [];
+  const hostHeld = new Set<string>([archiveCid]);
+
+  const device = start(postApp, {
+    me: ADA,
+    now: NOW,
+    services: {
+      x: async (call: string, input: ValueMap): Promise<ValueMap> => {
+        if (call === "state") {
+          return {
+            on: true,
+            broken: false,
+            authKind: "oauth",
+            queued: 0,
+            account: { id: "x-1", handle: "ada_x", name: "Ada" },
+            accounts: [{ id: "x-1", handle: "ada_x", name: "Ada", owner: "me", broken: false }],
+          };
+        }
+        if (call === "upload") {
+          uploadInputs.push(input);
+          if (input.bytes === undefined) {
+            const cid = String(input.cid ?? "");
+            if (hostHeld.has(cid)) return { cid };
+            throw failure("not-found", "blob is not on host yet", "x", "upload");
+          }
+          const bytes = input.bytes as Uint8Array;
+          const cid = blobRef(bytes, String(input.mime)).ref.toString();
+          hostHeld.add(cid);
+          return { cid };
+        }
+        if (call === "publish") {
+          return { items: [{ id: "tw-zero-1", url: "https://x.com/ada_x/status/zero-1" }] };
+        }
+        if (call === "queue") return { jobs: [] };
+        return {};
+      },
+    },
+  });
+
+  const model = drivePost(device.model<PostModel>("post"));
+  await device.settle();
+  await model.refreshConnections();
+
+  const readSpy = vi.spyOn(device.ctx.files, "read");
+  const arcDraftId = await model.createDraft("Archive video post without reupload");
+  const arcDraft = model.sources.studio.getSnapshot().drafts.find((d) => d.id === arcDraftId);
+  if (!arcDraft) throw new Error("missing arcDraft");
+  await model.saveDraft({
+    ...arcDraft,
+    segments: [
+      {
+        id: "s1",
+        text: "Archive video post without reupload",
+        media: [
+          {
+            cid: archiveCid,
+            mime: "video/mp4",
+            origin: "archive",
+            durationMs: 12_000,
+            width: 1080,
+            height: 1920,
+            size: 38_000_000,
+          },
+        ],
+      },
+    ],
+  });
+
+  const arcPub = await model.publishDraft({ draftId: arcDraftId });
+  expect(arcPub).toMatchObject({ sentCount: 1, errors: [] });
+  expect(uploadInputs).toEqual([{ cid: archiveCid, mime: "video/mp4" }]);
+  expect(readSpy).not.toHaveBeenCalled();
+
+  uploadInputs.length = 0;
+  const localPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x55]);
+  const localAtt = await model.uploadMedia(localPng, "image/png", "Offline local chart");
+  const localDraftId = await model.createDraft("Local unsynced image fallback");
+  const localDraft = model.sources.studio.getSnapshot().drafts.find((d) => d.id === localDraftId);
+  if (!localDraft) throw new Error("missing localDraft");
+  await model.saveDraft({
+    ...localDraft,
+    segments: [{ id: "s1", text: "Local unsynced image fallback", media: [localAtt] }],
+  });
+
+  const localPub = await model.publishDraft({ draftId: localDraftId });
+  expect(localPub).toMatchObject({ sentCount: 1, errors: [] });
+  expect(uploadInputs).toHaveLength(2);
+  expect(uploadInputs[0]).toEqual({ cid: localAtt.cid, mime: "image/png" });
+  expect(uploadInputs[1]?.bytes).toEqual(localPng);
+  readSpy.mockRestore();
 });

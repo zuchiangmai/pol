@@ -1024,6 +1024,7 @@ export function postStudio(ctx: PostCtx): PostModel {
   const withNoteBlobs = async <T extends { readonly cid: string; readonly mime: string }>(items: readonly T[]) =>
     Promise.all(
       items.map(async (m) => {
+        if ((await ctx.files.state(m.cid).catch(() => "absent")) === "absent") return m;
         const bytes = await ctx.files.read(m.cid).catch(() => undefined);
         if (!bytes) return m;
         const kept = await ctx.files.put(bytes, m.mime).catch(() => undefined);
@@ -1059,6 +1060,20 @@ export function postStudio(ctx: PostCtx): PostModel {
         const m = pendingItems[nextIdx];
         nextIdx += 1;
         if (!m) break;
+        try {
+          const existing = await svc.call("upload", { cid: m.cid, mime: m.mime });
+          if (existing.cid === m.cid) {
+            sent.add(m.cid);
+            continue;
+          }
+        } catch (err) {
+          const word = typeof (err as { word?: unknown })?.word === "string" ? (err as { word: string }).word : undefined;
+          const isFileErr = (err as { name?: unknown })?.name === "FileError";
+          if (word && !isFileErr && word !== "not-found" && word !== "none") {
+            const detail = typeof (err as { detail?: unknown })?.detail === "string" ? (err as { detail: string }).detail : "";
+            if (!(word === "bad" && detail.includes("input.bytes"))) throw err;
+          }
+        }
         const fileState = await ctx.files.state(m.cid).catch(() => "absent" as const);
         if (fileState === "absent") {
           sent.add(m.cid);

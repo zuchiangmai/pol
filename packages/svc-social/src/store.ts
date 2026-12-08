@@ -1,10 +1,15 @@
 import {
   appendFileSync,
   chmodSync,
+  closeSync,
+  copyFileSync,
   existsSync,
+  linkSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   rmSync,
   statSync,
   utimesSync,
@@ -13,7 +18,7 @@ import {
 import { join } from "node:path";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 import { StateFile, SvcFailure, writeAtomic } from "@pol/svc-kit";
-import { Cid, RAW } from "@pol/zu";
+import { Cid, RAW, toHex } from "@pol/zu";
 
 export interface SocialAccount {
   readonly id: string;
@@ -363,23 +368,27 @@ export function isQuickTimeBytes(bytes: Uint8Array): boolean {
   return atom === "ftyp" && brand === "qt  ";
 }
 
-function validateStagedMedia(bytes: Uint8Array, mime: string): void {
+function validateStagedHeader(header: Uint8Array, totalBytes: number, mime: string): void {
   const cleanMime = mime.trim().toLowerCase();
   if (cleanMime.startsWith("video/")) {
-    if ((cleanMime !== "video/mp4" && cleanMime !== "video/quicktime") || !isIsoVideoBytes(bytes)) {
+    if ((cleanMime !== "video/mp4" && cleanMime !== "video/quicktime") || totalBytes < 8 || !isIsoVideoBytes(header)) {
       throw new SvcFailure("bad", "video must be a valid MP4 or MOV file");
     }
-    if (bytes.byteLength > MAX_SOCIAL_VIDEO_BYTES) {
+    if (totalBytes > MAX_SOCIAL_VIDEO_BYTES) {
       throw new SvcFailure("big", "social media video exceeds 50 MB limit");
     }
     return;
   }
-  if (!/^image\/(jpeg|png|webp|gif)$/.test(cleanMime) || !isSupportedImageBytes(bytes)) {
+  if (!/^image\/(jpeg|png|webp|gif)$/.test(cleanMime) || !isSupportedImageBytes(header)) {
     throw new SvcFailure("bad", "media must be a valid JPEG, PNG, WebP, GIF image, or MP4/MOV video");
   }
-  if (bytes.byteLength > MAX_SOCIAL_MEDIA_BYTES) {
+  if (totalBytes > MAX_SOCIAL_MEDIA_BYTES) {
     throw new SvcFailure("big", "social media image exceeds 5 MB limit");
   }
+}
+
+function validateStagedMedia(bytes: Uint8Array, mime: string): void {
+  validateStagedHeader(bytes, bytes.byteLength, mime);
 }
 
 export interface SocialMediaChunkIn {
@@ -395,6 +404,7 @@ export interface SocialMediaChunkIn {
 export interface SocialMediaStore {
   put(bytes: Uint8Array, mime: string, now?: number): string;
   putChunk(input: SocialMediaChunkIn): string;
+  stageExisting?(cidText: string, mime: string, now?: number): string | undefined;
   read(cidText: string): Uint8Array | undefined;
   sweep(referenced: ReadonlySet<string>, before: number): void;
 }
@@ -402,6 +412,7 @@ export interface SocialMediaStore {
 export function fileSocialMedia(root: string, city: string, clockNow: () => number = () => Date.now()): SocialMediaStore {
   const dir = join(root, "social", safeName(city), "media");
   const partsDir = join(dir, "_parts");
+  const hostBlobFile = (parsed: Cid): string => join(root, "blobs", toHex(parsed.digest.subarray(0, 1)), parsed.toString());
   const saveComplete = (bytes: Uint8Array, mime: string, now: number): string => {
     validateStagedMedia(bytes, mime);
     const cid = Cid.of(RAW, bytes).toString();
@@ -416,6 +427,48 @@ export function fileSocialMedia(root: string, city: string, clockNow: () => numb
   return {
     put(bytes, mime, now = clockNow()) {
       return saveComplete(bytes, mime, now);
+    },
+    stageExisting(cidText, mime, now = clockNow()) {
+      let parsed: Cid;
+      try {
+        parsed = Cid.parse(cidText.trim());
+      } catch {
+        throw new SvcFailure("bad", "invalid media blob CID");
+      }
+      if (parsed.codec !== RAW) throw new SvcFailure("bad", "invalid media blob CID");
+      const cid = parsed.toString();
+      const stagedFile = join(dir, cid);
+      const hostFile = hostBlobFile(parsed);
+      const stagedStat = statSync(stagedFile, { throwIfNoEntry: false });
+      const hostStat = stagedStat ? undefined : statSync(hostFile, { throwIfNoEntry: false });
+      const sourceFile = stagedStat ? stagedFile : hostStat ? hostFile : undefined;
+      const sourceSize = stagedStat?.size ?? hostStat?.size;
+      if (!sourceFile || sourceSize === undefined) return undefined;
+      const header = new Uint8Array(16);
+      const fd = openSync(sourceFile, "r");
+      let readLen = 0;
+      try {
+        readLen = readSync(fd, header, 0, header.byteLength, 0);
+      } finally {
+        closeSync(fd);
+      }
+      validateStagedHeader(header.subarray(0, readLen), sourceSize, mime);
+      const sec = now / 1000;
+      if (!stagedStat) {
+        mkdirSync(dir, { recursive: true, mode: 0o700 });
+        try {
+          linkSync(sourceFile, stagedFile);
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== "EEXIST") {
+            copyFileSync(sourceFile, stagedFile);
+            chmodSync(stagedFile, 0o600);
+          }
+        }
+      }
+      try {
+        utimesSync(stagedFile, sec, sec);
+      } catch {}
+      return cid;
     },
     putChunk({ uploadId, bytes, mime, offset, total, done, now = clockNow() }) {
       const cleanId = uploadId.trim();
@@ -460,7 +513,8 @@ export function fileSocialMedia(root: string, city: string, clockNow: () => numb
         return undefined;
       }
       if (parsed.codec !== RAW) return undefined;
-      const file = join(dir, parsed.toString());
+      const stagedFile = join(dir, parsed.toString());
+      const file = existsSync(stagedFile) ? stagedFile : hostBlobFile(parsed);
       if (!existsSync(file)) return undefined;
       try {
         return new Uint8Array(readFileSync(file));

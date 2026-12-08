@@ -424,11 +424,12 @@ const SOCIAL_CALLS = {
     args: { type: "map", fields: { owner: OWNER, account: ACCOUNT_ID } },
   },
   upload: {
-    doc: "Stages an image or short video blob on the host (single call or <= 4 MiB chunks) for an upcoming post.",
+    doc: "Stages an image or short video blob on the host (single call, <= 4 MiB chunks, or existing host blob CID) for an upcoming post.",
     args: {
       type: "map",
-      req: ["bytes", "mime"],
+      req: ["mime"],
       fields: {
+        cid: { type: "string", doc: "CID of a raw blob already stored on the city host, staged without re-uploading bytes." },
         bytes: { type: "bytes" },
         mime: { type: "string" },
         uploadId: { type: "string", doc: "Client staging id when uploading a media blob across multiple chunks." },
@@ -440,6 +441,9 @@ const SOCIAL_CALLS = {
     ret: {
       type: "map",
       fields: { cid: { type: "string" } },
+    },
+    errs: {
+      "not-found": "The referenced blob is not stored on this host yet.",
     },
   },
   publish: {

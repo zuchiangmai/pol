@@ -36,6 +36,7 @@ export interface FileDb {
   file(cid: string): Promise<StoredFile | undefined>;
   bytes(cid: string): Promise<Uint8Array | undefined>;
   remove(cid: string): Promise<void>;
+  clear?(): Promise<void>;
   watch(changed: (cid: string) => void): () => void;
   close(): void;
 }
@@ -63,6 +64,10 @@ export class MemoryFileDb implements FileDb {
   async remove(cid: string): Promise<void> {
     this.files.delete(cid);
     this.blobs.delete(cid);
+  }
+  async clear(): Promise<void> {
+    this.files.clear();
+    this.blobs.clear();
   }
   watch(): () => void {
     return () => {};
@@ -165,6 +170,16 @@ export class IndexedFileDb implements FileDb {
     await finished(tx);
     this.channel?.postMessage(cid);
   }
+  async clear(): Promise<void> {
+    const existing = await this.load();
+    const tx = (await this.db).transaction([FILES, BYTES], "readwrite");
+    tx.objectStore(BYTES).clear();
+    const files = tx.objectStore(FILES);
+    files.clear();
+    if (this.dirtyOnWrite) files.put({ cid: IDB_FILE_DIRTY_CID, v: "1" });
+    await finished(tx);
+    for (const f of existing) this.channel?.postMessage(f.cid);
+  }
   watch(changed: (cid: string) => void): () => void {
     const channel = this.channel;
     if (!channel) return () => {};
@@ -226,6 +241,11 @@ export class OpfsFileDb implements FileDb {
   async remove(cid: string): Promise<void> {
     await this.client.call("files.remove", cid);
     this.channel?.postMessage(cid);
+  }
+
+  async clear(): Promise<void> {
+    const removed = await this.client.call<string[]>("files.clear");
+    for (const cid of removed) this.channel?.postMessage(cid);
   }
 
   async reconcile(entries: readonly ReconcileFileInput[]): Promise<string[]> {
@@ -300,6 +320,7 @@ export function openFileDb(
       file: (cid) => mem.file(cid),
       bytes: (cid) => mem.bytes(cid),
       remove: (cid) => mem.remove(cid),
+      clear: () => mem.clear(),
       watch: () => mem.watch(),
       close: () => mem.close(),
       closeAsync: async () => mem.close(),
@@ -316,6 +337,10 @@ export function openFileDb(
       file: (cid) => db.file(cid),
       bytes: (cid) => db.bytes(cid),
       remove: (cid) => db.remove(cid),
+      clear: async () => {
+        if (db.clear) await db.clear();
+        else for (const f of await db.load()) await db.remove(f.cid);
+      },
       watch: (changed) => db.watch(changed),
       close: () => db.close(),
       closeAsync: async () => db.close(),
@@ -334,6 +359,10 @@ export function openFileDb(
       file: (cid) => db.file(cid),
       bytes: (cid) => db.bytes(cid),
       remove: (cid) => db.remove(cid),
+      clear: async () => {
+        if (db.clear) await db.clear();
+        else for (const f of await db.load()) await db.remove(f.cid);
+      },
       watch: (changed) => db.watch(changed),
       close: () => db.close(),
       closeAsync: async () => db.close(),
@@ -455,6 +484,11 @@ export function openFileDb(
     file: (cid) => runOp((store) => store.file(cid)),
     bytes: (cid) => runOp((store) => store.bytes(cid)),
     remove: (cid) => runOp((store) => store.remove(cid)),
+    clear: () =>
+      runOp(async (store) => {
+        if (store.clear) await store.clear();
+        else for (const f of await store.load()) await store.remove(f.cid);
+      }),
     watch: (changed) => {
       watchers.add(changed);
       return () => {
