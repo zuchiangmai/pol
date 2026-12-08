@@ -20,17 +20,26 @@
   width: 22px;
   height: 22px;
 }
-#desk[data-editing] .card-place {
+#desk[data-editing] :is(.card-place, .tile-place) {
   position: relative;
   cursor: grab;
   touch-action: none;
   user-select: none;
 }
-#desk .card-place[data-dragging] {
+#desk .dock .tile-place {
+  position: relative;
+}
+#desk :is(.card-place, .tile-place)[data-dragging],
+#desk .tile-place[data-held] {
   z-index: 3;
   cursor: grabbing;
+  touch-action: none;
 }
-#desk[data-editing] .card-place[data-dragging] {
+#desk .tile-place:is([data-held], [data-dragging]) .tile-mark {
+  transform: scale(1.08);
+  box-shadow: 0 14px 28px -6px color-mix(in srgb, var(--ui-ink) 32%, transparent);
+}
+#desk[data-editing] :is(.card-place[data-dragging], .tile-place[data-dragging], .tile-place[data-held]) {
   animation: none;
 }
 #desk .card-size {
@@ -163,15 +172,15 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  #desk[data-editing] :is(.card-place, .page .tile) {
+  #desk[data-editing] :is(.card-place, .page .tile-place, .page > .tile) {
     --wiggle: 0.35deg;
     animation: desk-jiggle 0.3s ease-in-out infinite alternate;
   }
-  #desk[data-editing] .page .tile {
+  #desk[data-editing] :is(.page .tile-place, .page > .tile, .dock .tile-place) {
     --wiggle: 1.6deg;
-    animation-duration: 0.24s;
+    animation: desk-jiggle 0.24s ease-in-out infinite alternate;
   }
-  #desk[data-editing] :is(.card-place, .tile):nth-child(even) {
+  #desk[data-editing] :is(.card-place, .tile-place, .page > .tile):nth-child(even) {
     animation-delay: -0.15s;
   }
   #desk :is(.card-remove, .card-size) {

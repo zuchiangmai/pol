@@ -4,6 +4,7 @@ import { AppLibrary, AddTile as PlusTile, AppTile as Tile } from "@pol/ui-kit/ap
 import { type Pager, usePager as usePages } from "@pol/ui-kit/pager";
 import type { ReactNode } from "react";
 import type { DeskFace, DeskProps } from "./page.tsx";
+import type { TileGrip } from "./tile-drag.ts";
 
 type T = DeskProps["t"];
 
@@ -14,14 +15,21 @@ interface AppTileProps {
   readonly openApp: DeskFace["openApp"];
   readonly warmApp?: DeskFace["warmApp"];
   readonly activateApp?: DeskFace["activateApp"];
-  readonly still?: boolean;
+  readonly still?: boolean | undefined;
+  readonly grip?: TileGrip | undefined;
 }
 
-export function AppTile({ app, useLooks, useTile, openApp, warmApp, activateApp, still }: AppTileProps): ReactNode {
+export function AppTile({ app, useLooks, useTile, openApp, warmApp, activateApp, still, grip }: AppTileProps): ReactNode {
   const look = useLooks((looks): Look | undefined => looks[app.id]);
   const said = useTile(app.name, (tile) => tile);
   if (look === undefined) return null;
-  return <Tile app={app} look={look} said={said} open={openApp} warm={warmApp} activate={activateApp} still={still} />;
+  const tile = <Tile app={app} look={look} said={said} open={openApp} warm={warmApp} activate={activateApp} still={still} />;
+  if (!grip) return tile;
+  return (
+    <div className="tile-place" data-app-id={app.id} {...grip}>
+      {tile}
+    </div>
+  );
 }
 
 export function AddTile({ go, words, t, still }: Pick<DeskProps, "go" | "words"> & { readonly t: T; readonly still?: boolean }): ReactNode {

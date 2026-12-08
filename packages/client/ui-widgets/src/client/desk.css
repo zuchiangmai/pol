@@ -158,6 +158,13 @@
   display: none;
 }
 
+#desk .tile-place {
+  display: flex;
+  justify-content: center;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
 #desk .tile {
   display: flex;
   flex-direction: column;

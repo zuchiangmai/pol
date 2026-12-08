@@ -62,6 +62,7 @@ import { useQuickCaptureClick } from "./quick-keys.ts";
 import { QuickLookSheet, type QuickOpen } from "./quick-look.tsx";
 import { shapeWord } from "./shape-words.ts";
 import type { DeskStoreProps } from "./store.ts";
+import { useTileArrange } from "./tile-drag.ts";
 
 export type Say = (key: string, params?: Readonly<Record<string, unknown>>) => string;
 
@@ -72,8 +73,10 @@ export interface DeskFace extends DeskModel {
     readonly quicks: Source<ReadonlySet<string>>;
     readonly choices: Source<WidgetChoices>;
     readonly home: Source<HomeLayout | undefined>;
+    readonly appOrder: Source<readonly string[]>;
   };
   readonly arrangeHome: (home: HomeLayout, animate?: boolean) => void;
+  readonly arrangeApps?: (order: readonly string[], animate?: boolean) => void;
   readonly words: { readonly os: Say; readonly passport: Say; readonly hall: Say; readonly kernel: Say };
 }
 
@@ -87,6 +90,8 @@ type T = DeskProps["t"];
 
 const EMPTY_QUICKS: ReadonlySet<string> = new Set();
 const defaultUseQuicks: SourceHook<ReadonlySet<string>> = (pick) => pick(EMPTY_QUICKS);
+const EMPTY_APP_ORDER: readonly string[] = [];
+const defaultUseAppOrder: SourceHook<readonly string[]> = (pick) => pick(EMPTY_APP_ORDER);
 
 export function DeskPage(props: DeskProps): ReactNode {
   return <DeskFrame {...props} Home={Pages} />;
@@ -111,6 +116,7 @@ export function DeskFrame({
   useQuicks = defaultUseQuicks,
   useChoices,
   useHome,
+  useAppOrder = defaultUseAppOrder,
   useStore,
   actions,
   go,
@@ -121,6 +127,7 @@ export function DeskFrame({
   login,
   signup,
   arrangeHome,
+  arrangeApps,
   report,
   after,
   words,
@@ -211,6 +218,7 @@ export function DeskFrame({
         useQuicks={useQuicks}
         useChoices={useChoices}
         useHome={useHome}
+        useAppOrder={useAppOrder}
         useStore={useStore}
         actions={actions}
         go={go}
@@ -218,6 +226,7 @@ export function DeskFrame({
         {...(warmApp ? { warmApp } : {})}
         {...(activateApp ? { activateApp } : {})}
         arrangeHome={arrangeHome}
+        {...(arrangeApps ? { arrangeApps } : {})}
         onQuickScale={setQuickOpen}
         words={words}
         t={t}
@@ -239,6 +248,7 @@ export type HomeProps = Pick<
   | "useQuicks"
   | "useChoices"
   | "useHome"
+  | "useAppOrder"
   | "useStore"
   | "actions"
   | "go"
@@ -246,6 +256,7 @@ export type HomeProps = Pick<
   | "warmApp"
   | "activateApp"
   | "arrangeHome"
+  | "arrangeApps"
   | "words"
   | "t"
 > & { readonly signed: boolean; readonly tail: ReactNode; readonly onQuickScale: (open: boolean) => void };
@@ -272,7 +283,14 @@ export interface Shown {
 }
 
 export function useShown(
-  { useApps, useCity, useLooks, useOffers, useHome }: Pick<DeskProps, "useApps" | "useCity" | "useLooks" | "useOffers" | "useHome">,
+  {
+    useApps,
+    useCity,
+    useLooks,
+    useOffers,
+    useHome,
+    useAppOrder = defaultUseAppOrder,
+  }: Pick<DeskProps, "useApps" | "useCity" | "useLooks" | "useOffers" | "useHome" | "useAppOrder">,
   signed: boolean,
   editing: boolean,
 ): Shown {
@@ -280,11 +298,16 @@ export function useShown(
   const loaded = useCity((city) => city.loaded);
   const resident = useCity((city) => city.resident);
   const roles = useCity((city) => city.roles);
+  const appOrder = useAppOrder((list) => list.join(" "));
+  const orderedIds = useMemo(
+    (): ReadonlySet<string> | undefined => (signed && appOrder !== "" ? new Set(appOrder.split(" ")) : undefined),
+    [signed, appOrder],
+  );
   const here = useMemo(
     (): Standing | undefined => (loaded ? { resident, roles: new Set<string>(roles) } : undefined),
     [loaded, resident, roles],
   );
-  const tiled = useLooks((looks) => tiledIds(apps, looks, here).join(" "));
+  const tiled = useLooks((looks) => tiledIds(apps, looks, here, orderedIds).join(" "));
   const shown = useMemo(() => tiled.split(" ").flatMap((id) => apps.find((app) => app.id === id) ?? []), [apps, tiled]);
   const failed = useLooks((looks) =>
     Object.keys(looks)
@@ -684,6 +707,7 @@ function Pages({
   useQuicks,
   useChoices,
   useHome,
+  useAppOrder,
   useStore,
   actions,
   go,
@@ -691,21 +715,31 @@ function Pages({
   warmApp,
   activateApp,
   arrangeHome,
+  arrangeApps,
   onQuickScale,
   words,
   t,
   tail,
 }: HomeProps): ReactNode {
   const editingNow = useStore((state) => state.editing) && signed;
-  const shownNow = useShown({ useApps, useCity, useLooks, useOffers, useHome }, signed, editingNow);
+  const shownNow = useShown({ useApps, useCity, useLooks, useOffers, useHome, useAppOrder }, signed, editingNow);
   const { shown, pages, byName } = shownNow;
   const edit = useHomeEdit({ renderSlot, useStore, useLooks, useChoices, actions, arrangeHome, words, t }, shownNow, signed, PHONE_GRID);
   const quick = useQuickLook({ renderSlot, useLooks, useQuicks, go, openApp, onQuickScale, words, t }, shownNow, edit.editing);
   const arrange = useArrange(pages, edit.editing, PHONE_GRID, edit);
+  const tileArrange = useTileArrange({
+    apps: shown,
+    signed,
+    editing: edit.editing,
+    holdMs: 500,
+    zone: "#desk .pages .tile-place[data-app-id]",
+    onHold: () => actions.setEditing(true),
+    commit: (order) => arrangeApps?.(order, false),
+  });
   const screens = useMemo(() => screensOf(arrange.pages, PHONE_GRID, edit.editing), [arrange.pages, edit.editing]);
   const icons = useMemo(
-    () => pagesOf([PASSPORT, ...shown.map((app): Place => ({ key: app.id, size: "icon", app })), ADD], PER_PAGE),
-    [shown],
+    () => pagesOf([PASSPORT, ...tileArrange.apps.map((app): Place => ({ key: app.id, size: "icon", app })), ADD], PER_PAGE),
+    [tileArrange.apps],
   );
   const { page, hold, turned, turn } = usePager({ useStore, actions });
   const turnTo = useTurnToPage(screens, turn);
@@ -768,6 +802,7 @@ function Pages({
                   warmApp={warmApp}
                   activateApp={activateApp}
                   still={edit.editing}
+                  grip={signed ? tileArrange.grip(place.app.id) : undefined}
                 />
               ) : (
                 <AddTile key={place.key} go={go} words={words} t={t} still={edit.editing} />
