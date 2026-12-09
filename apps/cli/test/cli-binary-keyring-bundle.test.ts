@@ -2,9 +2,12 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { runAgentCli } from "@pol/command/agent";
 import { CliUsageError, coerceJsonInput, parseCommandFlags } from "@pol/command/args";
 import { formatHumanData, formatTable } from "@pol/command/format";
 import { normalizeForJson, stringifyJson } from "@pol/command/json-codec";
+import { loadDefaultKeyringIdentity } from "@pol/command/keyring-auth";
+import { runSvcCli } from "@pol/command/svc";
 import { encodeHeld } from "@pol/contract/identity";
 import { LISTING_TYPE, listingBody } from "@pol/contract/market";
 import { openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
@@ -23,10 +26,7 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
-import { runAgentCli } from "../src/agent.ts";
 import { runCommandCli } from "../src/command.ts";
-import { loadDefaultKeyringIdentity } from "../src/keyring-auth.ts";
-import { runSvcCli } from "../src/svc.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..", "..", "..");
 const POL_BIN = join(REPO_ROOT, "apps", "cli", "dist", "pol.mjs");
@@ -691,7 +691,9 @@ test("built CLI entry bundle apps/cli/dist/pol.mjs stays <= 30 kB and main.ts ke
 
   const mainSource = readFileSync(MAIN_SRC, "utf8");
   expect(mainSource).toContain('from "@pol/command/suggest"');
-  expect(mainSource).not.toMatch(/^import\s.*from\s+["']@pol\/command(?:\/(?:args|json-codec|pass|resume|service))?["']/m);
-  expect(mainSource).not.toMatch(/^import\s.*from\s+["']\.\/keyring-auth\.ts["']/m);
+  expect(mainSource).not.toMatch(
+    /^import\s.*from\s+["']@pol\/command(?:\/(?:args|json-codec|pass|resume|service|agent|svc|host-ops|plugin-dev|completion|keyring-auth|cli-tools))?["']/m,
+  );
+  expect(mainSource).not.toMatch(/^import\s.*from\s+["']\.\/(?:agent|svc|host-ops|plugin-dev|completion|keyring-auth)\.ts["']/m);
   expect(mainSource).not.toMatch(/^import\s.*from\s+["']@pol\/zu["']/m);
 });

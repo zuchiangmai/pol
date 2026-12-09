@@ -22,10 +22,11 @@ import { dirname, join, resolve, sep } from "node:path";
 import { DatabaseSync, backup as sqliteBackup } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { formatHumanData } from "@pol/command/format";
-import { stringifyJson } from "@pol/command/json-codec";
-import { containsControlChar } from "@pol/command/shaping";
+import { formatHumanData } from "./format.ts";
+import { stringifyJson } from "./json-codec.ts";
+import { containsControlChar } from "./shaping.ts";
 
+/** IO hooks and injectable system probes for `pol host` subcommands. */
 export interface HostCliIo {
   readonly stdout: (line: string) => void;
   readonly stderr: (line: string) => void;
@@ -34,6 +35,7 @@ export interface HostCliIo {
   readonly rsync?: (args: string[]) => { readonly status: number | null; readonly stderr: string };
 }
 
+/** Read-only summary of a Pol host data directory and its SQLite store. */
 export interface HostStatus {
   readonly dir: string;
   readonly dbExists: boolean;
@@ -45,6 +47,7 @@ export interface HostStatus {
   readonly blobs: number;
 }
 
+/** Persisted status record emitted after a `pol host backup` run. */
 export interface HostBackupStatus {
   readonly at: string;
   readonly ok: boolean;
@@ -54,6 +57,7 @@ export interface HostBackupStatus {
   readonly kept: number;
 }
 
+/** Persisted status record emitted after a `pol host push` run. */
 export interface HostPushStatus {
   readonly at: string;
   readonly to: string | null;
@@ -198,6 +202,7 @@ function tableHasColumn(db: DatabaseSync, table: string, column: string): boolea
   }
 }
 
+/** Inspects a Pol host data directory read-only and returns database/blob counts. */
 export function inspectHostDataDir(rawDir: string): HostStatus {
   const dir = resolve(rawDir);
   const dbPath = join(dir, "host.sqlite");
@@ -1383,6 +1388,7 @@ function handlePushSubcommand(rest: readonly string[], jsonHint: boolean, io: Ho
   return 0;
 }
 
+/** Runs the `pol host` operational subcommands (status, backup, verify, restore, copy, push). */
 export async function runHostCli(argv: readonly string[], io: HostCliIo = DEFAULT_IO): Promise<number> {
   const [sub, ...rest] = argv;
   const jsonHint = argv.includes("--json");

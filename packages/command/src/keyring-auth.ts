@@ -1,14 +1,22 @@
 import { existsSync, lstatSync } from "node:fs";
 import { join } from "node:path";
-import { resolveConfigDataDir } from "@pol/command/config-store";
 import { decodeHeld } from "@pol/contract/identity";
 import { decode } from "@pol/zu";
+import { resolveConfigDataDir } from "./config-store.ts";
 
 export interface KeyringIdentity {
   readonly did: string;
   readonly secret: Uint8Array;
 }
 
+function asBytes(val: unknown): Uint8Array | undefined {
+  if (val instanceof Uint8Array) return new Uint8Array(val);
+  if (ArrayBuffer.isView(val)) return new Uint8Array(val.buffer, val.byteOffset, val.byteLength).slice();
+  if (val instanceof ArrayBuffer) return new Uint8Array(val.slice(0));
+  return undefined;
+}
+
+/** Loads the active unlocked identity from the local CLI SQLite keyring read-only. */
 export async function loadDefaultKeyringIdentity(dir?: string): Promise<KeyringIdentity | undefined> {
   let dataDir: string;
   try {
@@ -22,15 +30,18 @@ export async function loadDefaultKeyringIdentity(dir?: string): Promise<KeyringI
   if (!dirStat || dirStat.isSymbolicLink() || !dirStat.isDirectory()) return undefined;
   const dbStat = lstatSync(dbPath, { throwIfNoEntry: false });
   if (!dbStat || dbStat.isSymbolicLink() || !dbStat.isFile()) return undefined;
-  const { openNodeKeyringKv } = await import("@pol/device/node-storage");
-  let kv: ReturnType<typeof openNodeKeyringKv> | undefined;
+  const { DatabaseSync } = await import("node:sqlite");
+  let db: InstanceType<typeof DatabaseSync> | undefined;
   try {
-    kv = openNodeKeyringKv(dbPath);
-    const currentRaw = await kv.get("current");
+    db = new DatabaseSync(dbPath, { readOnly: true });
+    const stmt = db.prepare("select v from kv where k = ?");
+    const currentRow = stmt.get("current") as { v?: unknown } | undefined;
+    const currentRaw = asBytes(currentRow?.v);
     if (!currentRaw) return undefined;
     const currentDid = decode(currentRaw);
     if (typeof currentDid !== "string" || currentDid === "") return undefined;
-    const heldRaw = await kv.get(`account:${currentDid}`);
+    const heldRow = stmt.get(`account:${currentDid}`) as { v?: unknown } | undefined;
+    const heldRaw = asBytes(heldRow?.v);
     if (!heldRaw) return undefined;
     const held = decodeHeld(heldRaw);
     if (!held || !(held.secret instanceof Uint8Array) || held.secret.byteLength === 0) return undefined;
@@ -39,7 +50,7 @@ export async function loadDefaultKeyringIdentity(dir?: string): Promise<KeyringI
     return undefined;
   } finally {
     try {
-      kv?.close();
+      db?.close();
     } catch {}
   }
 }

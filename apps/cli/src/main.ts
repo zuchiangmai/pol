@@ -378,15 +378,15 @@ async function main(): Promise<number> {
           const { runCommandCli } = await import("./command.ts");
           return runCommandCli([...nonFlags, "--help"]);
         }
-        const { runAgentCli } = await import("./agent.ts");
+        const { runAgentCli } = await import("@pol/command/agent");
         return runAgentCli([...rest, "--help"]);
       }
       if (target === "svc") {
-        const { runSvcCli } = await import("./svc.ts");
+        const { runSvcCli } = await import("@pol/command/svc");
         return runSvcCli([...rest, "--help"]);
       }
       if (target === "host") {
-        const { runHostCli } = await import("./host-ops.ts");
+        const { runHostCli } = await import("@pol/command/host-ops");
         return runHostCli([...rest, "--help"]);
       }
       if (target === "daemon") {
@@ -394,12 +394,12 @@ async function main(): Promise<number> {
         return runDaemonCli([...rest, "--help"]);
       }
       if (target === "plugin") {
-        const { runPluginCli } = await import("./plugin-dev.ts");
+        const { runPluginCli } = await import("@pol/command/plugin-dev");
         return runPluginCli([...rest, "--help"]);
       }
       if (target === "completion") {
-        const { runCompletionCli } = await import("./completion.ts");
-        return runCompletionCli(["--help"]);
+        const { runCompletionCli } = await import("@pol/command/completion");
+        return runCompletionCli(["--help"], undefined, APP_CATALOG);
       }
       if (target === "mcp") {
         const { runMcpCli } = await import("./mcp.ts");
@@ -434,7 +434,7 @@ async function main(): Promise<number> {
       const { runCommandCli } = await import("./command.ts");
       return runCommandCli(argv);
     }
-    const { runAgentCli } = await import("./agent.ts");
+    const { runAgentCli } = await import("@pol/command/agent");
     return runAgentCli(rest);
   }
 
@@ -454,12 +454,12 @@ async function main(): Promise<number> {
   }
 
   if (first === "svc") {
-    const { runSvcCli } = await import("./svc.ts");
+    const { runSvcCli } = await import("@pol/command/svc");
     return runSvcCli(argv.slice(1));
   }
 
   if (first === "host") {
-    const { runHostCli } = await import("./host-ops.ts");
+    const { runHostCli } = await import("@pol/command/host-ops");
     return runHostCli(argv.slice(1));
   }
 
@@ -469,13 +469,13 @@ async function main(): Promise<number> {
   }
 
   if (first === "plugin") {
-    const { runPluginCli } = await import("./plugin-dev.ts");
+    const { runPluginCli } = await import("@pol/command/plugin-dev");
     return runPluginCli(argv.slice(1));
   }
 
   if (first === "completion") {
-    const { runCompletionCli } = await import("./completion.ts");
-    return runCompletionCli(argv.slice(1));
+    const { runCompletionCli } = await import("@pol/command/completion");
+    return runCompletionCli(argv.slice(1), undefined, APP_CATALOG);
   }
 
   if (!first.startsWith("-")) {

@@ -8,7 +8,6 @@ interface TruncatedArrayInfo {
   readonly total: number;
 }
 
-/** Metadata describing applied output projection and truncation. */
 export interface ShapingMeta {
   readonly fields?: readonly string[];
   readonly maxItems?: number;

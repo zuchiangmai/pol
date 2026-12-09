@@ -1,4 +1,4 @@
-import { APP_CATALOG, type AppCatalogMeta } from "@pol/bundle-cli/catalog";
+import type { AppCatalogMeta } from "./types.ts";
 
 export type CompletionShell = "bash" | "zsh" | "fish";
 
@@ -30,7 +30,9 @@ const GLOBAL_FLAGS = [
   "--list",
   "--schema",
   "--local",
+  "--no-local",
   "--daemon",
+  "--no-daemon",
   "--json",
   "--dry-run",
   "--fields",
@@ -41,6 +43,7 @@ const GLOBAL_FLAGS = [
   "--city",
   "--yes",
   "--input",
+  "--out",
 ] as const;
 
 const AGENT_SUBS = ["start", "get", "watch", "approve", "say", "stop", "list"] as const;
@@ -258,13 +261,15 @@ function renderFish(apps: readonly AppCatalogMeta[]): string {
   return lines.join("\n");
 }
 
-export function renderCompletion(shell: CompletionShell, apps: readonly AppCatalogMeta[] = APP_CATALOG): string {
+/** Renders a bash, zsh, or fish completion script for `pol` and the given app catalog. */
+export function renderCompletion(shell: CompletionShell, apps: readonly AppCatalogMeta[] = []): string {
   if (shell === "bash") return renderBash(apps);
   if (shell === "zsh") return renderZsh(apps);
   return renderFish(apps);
 }
 
-export function runCompletionCli(argv: readonly string[], io: CompletionCliIo = DEFAULT_IO): number {
+/** Runs the `pol completion` subcommand using the provided app catalog. */
+export function runCompletionCli(argv: readonly string[], io: CompletionCliIo = DEFAULT_IO, apps: readonly AppCatalogMeta[] = []): number {
   const [shell, extra] = argv;
   if (!shell) {
     io.stderr(COMPLETION_USAGE);
@@ -282,6 +287,6 @@ export function runCompletionCli(argv: readonly string[], io: CompletionCliIo = 
     io.stderr(`pol completion: unsupported shell "${shell}". Expected bash, zsh, or fish.`);
     return 2;
   }
-  io.stdout(renderCompletion(shell));
+  io.stdout(renderCompletion(shell, apps));
   return 0;
 }

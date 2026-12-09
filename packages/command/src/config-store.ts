@@ -64,12 +64,10 @@ List all persisted CLI settings from config.json without modifying disk.`,
 Remove a persisted CLI setting from config.json.`,
 };
 
-/** Thrown when CLI config storage hits a symlink or unsafe file type. */
 export class ConfigSecurityError extends Error {
   override name = "ConfigSecurityError";
 }
 
-/** Thrown when a CLI config key or value fails validation. */
 export class ConfigValidationError extends Error {
   override name = "ConfigValidationError";
 }
@@ -78,7 +76,6 @@ export function isCliConfigKey(value: string): value is CliConfigKey {
   return value === "city" || value === "host" || value === "local" || value === "daemon";
 }
 
-/** Trims an environment variable and returns `undefined` when empty. */
 export function nonEmptyEnv(raw: string | undefined): string | undefined {
   const trimmed = raw?.trim();
   return trimmed !== undefined && trimmed !== "" ? trimmed : undefined;
@@ -92,7 +89,6 @@ export function parseEnvBoolean(raw: string | undefined): boolean | undefined {
   return undefined;
 }
 
-/** Resolves and validates `--dir` or XDG data directory for CLI storage. */
 export function resolveConfigDataDir(rawDir?: string, env: Readonly<Record<string, string | undefined>> = process.env): string {
   if (rawDir !== undefined) {
     if (containsControlChar(rawDir)) {

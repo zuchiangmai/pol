@@ -4,9 +4,9 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sy
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { runCompletionCli } from "@pol/command/completion";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { type CliIo, runCommandCli, runResumeCli } from "../src/command.ts";
-import { runCompletionCli } from "../src/completion.ts";
 import { runDaemonCli } from "../src/daemon.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..", "..", "..");

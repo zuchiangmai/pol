@@ -1,0 +1,144 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type App, boot, compose, dump, type Layer } from "@pol/boot";
+import { buildCliModules } from "@pol/bundle-cli/modules";
+import { profiles } from "@pol/profiles";
+import type { Context } from "cordis";
+import { afterEach, describe, expect, test } from "vitest";
+import { type CliToolIo, CliToolsService } from "../src/cli-tools.ts";
+import { renderCompletion } from "../src/completion.ts";
+
+function localDeviceOverlay(dir: string): Layer {
+  return {
+    source: "test-local-device",
+    patches: [
+      { op: "disabled", id: "sync", disabled: true },
+      { op: "disabled", id: "host", disabled: true },
+      { op: "config", id: "node-storage", config: { dir } },
+      { op: "config", id: "commands", config: { dir, city: "", local: true, target: "" } },
+      { op: "config", id: "app-identity", config: { city: "", local: true, registerUpgrade: true } },
+    ],
+  };
+}
+
+function captureIo(): { readonly io: CliToolIo; readonly out: string[]; readonly err: string[] } {
+  const out: string[] = [];
+  const err: string[] = [];
+  return {
+    out,
+    err,
+    io: {
+      stdout: (line) => out.push(line),
+      stderr: (line) => err.push(line),
+    },
+  };
+}
+
+describe("CliToolsService Cordis plugin", () => {
+  const tempDirs: string[] = [];
+  let app: App | undefined;
+
+  const makeTempDir = (prefix: string): string => {
+    const dir = mkdtempSync(join(tmpdir(), prefix));
+    tempDirs.push(dir);
+    return dir;
+  };
+
+  afterEach(async () => {
+    await app?.dispose();
+    app = undefined;
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop();
+      if (dir) rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("profiles.cli includes cli-tools row and mounts CliToolsService with all 5 built-in tools", async () => {
+    const cliDump = dump(compose(profiles.cli.layers));
+    expect(cliDump).toContain("cli-tools  @pol/command/cli-tools");
+
+    const dir = makeTempDir("pol-cli-tools-");
+    app = await boot(profiles.cli, [localDeviceOverlay(dir)], { modules: buildCliModules() });
+    expect(app.ctx.cliTools).toBeInstanceOf(CliToolsService);
+
+    const names = app.ctx.cliTools.list().map((entry) => entry.name);
+    expect(names).toEqual(["agent", "svc", "host", "plugin", "completion"]);
+    for (const name of names) {
+      expect(app.ctx.cliTools.get(name)?.name).toBe(name);
+    }
+
+    const unknownCap = captureIo();
+    expect(await app.ctx.cliTools.run("nonexistent", [], unknownCap.io)).toBe(2);
+    expect(unknownCap.err.join("\n")).toContain('unknown CLI tool "nonexistent"');
+  }, 15_000);
+
+  test("dynamic register() attaches to caller fiber and cleans up on fiber unload", async () => {
+    const dir = makeTempDir("pol-cli-tools-dyn-");
+    app = await boot(profiles.cli, [localDeviceOverlay(dir)], { modules: buildCliModules() });
+
+    const fiber = app.ctx.plugin({
+      name: "test-custom-tool",
+      inject: ["cliTools"],
+      apply(ctx: Context): void {
+        ctx.cliTools.register({
+          name: "echo-tool",
+          summary: "Echo arguments back",
+          run(argv, io) {
+            io?.stdout(`echo:${argv.join(",")}`);
+            return 0;
+          },
+        });
+      },
+    });
+    await fiber;
+
+    expect(app.ctx.cliTools.get("echo-tool")?.summary).toBe("Echo arguments back");
+    const runCap = captureIo();
+    expect(await app.ctx.cliTools.run("echo-tool", ["hello", "world"], runCap.io)).toBe(0);
+    expect(runCap.out).toEqual(["echo:hello,world"]);
+
+    await fiber.dispose();
+    expect(app.ctx.cliTools.get("echo-tool")).toBeUndefined();
+    expect(app.ctx.cliTools.list().map((entry) => entry.name)).toEqual(["agent", "svc", "host", "plugin", "completion"]);
+  }, 15_000);
+
+  test("executes host status and completion zsh through ctx.cliTools.run with commandCatalog and new global flags", async () => {
+    const dir = makeTempDir("pol-cli-tools-run-");
+    const hostDir = join(dir, "host-data");
+    mkdirSync(hostDir, { recursive: true });
+
+    app = await boot(profiles.cli, [localDeviceOverlay(dir)], { modules: buildCliModules() });
+
+    const hostCap = captureIo();
+    const hostCode = await app.ctx.cliTools.run("host", ["status", "--dir", hostDir, "--json"], hostCap.io);
+    expect(hostCode, hostCap.err.join("\n")).toBe(0);
+    const hostParsed = JSON.parse(hostCap.out[0] ?? "{}") as {
+      readonly ok: boolean;
+      readonly data: { readonly dir: string; readonly dbExists: boolean; readonly cityKeyExists: boolean };
+    };
+    expect(hostParsed.ok).toBe(true);
+    expect(hostParsed.data.dir).toBe(hostDir);
+    expect(hostParsed.data.dbExists).toBe(false);
+    expect(hostParsed.data.cityKeyExists).toBe(false);
+
+    const zshCap = captureIo();
+    const zshCode = await app.ctx.cliTools.run("completion", ["zsh"], zshCap.io);
+    expect(zshCode, zshCap.err.join("\n")).toBe(0);
+    const zshScript = zshCap.out.join("\n");
+    expect(zshScript).toContain("#compdef pol");
+    expect(zshScript).toContain("'notes:");
+    expect(zshScript).toContain("'identity:");
+    expect(zshScript).toContain("'--out'");
+    expect(zshScript).toContain("'--no-local'");
+    expect(zshScript).toContain("'--no-daemon'");
+
+    for (const shell of ["bash", "zsh", "fish"] as const) {
+      const rendered = renderCompletion(shell);
+      const flags = shell === "fish" ? ["'out'", "'no-local'", "'no-daemon'"] : ["--out", "--no-local", "--no-daemon"];
+      for (const flag of flags) {
+        expect(rendered).toContain(flag);
+      }
+    }
+  }, 15_000);
+});
