@@ -65,6 +65,7 @@ describe("the days a health query asks for, over generated months and time zones
             roomSeries: async () => [],
             libSearch: async () => [],
             libList: async () => [],
+            libRead: async () => null,
           };
           const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
           await inZone(zone, async () => {
@@ -108,6 +109,7 @@ describe("the days a health query asks for, over generated months and time zones
             roomSeries: async () => [],
             libSearch: async () => [],
             libList: async () => [],
+            libRead: async () => null,
           };
           const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
           const first = dayOf(year, month, 1);

@@ -21,6 +21,7 @@ const READS = new Set([
   "aiReadReport",
   "aiListReports",
   "libList",
+  "libRead",
   "libSearch",
   "libWasReset",
   "syncJoinable",

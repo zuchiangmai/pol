@@ -4,7 +4,7 @@ import { BookOpen, Trash2, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LibDoc } from "./lib/health/db/library.ts";
 import { addToLibrary, type LibraryAdded, type LibraryFail, type LibraryRpc } from "./library-flow.ts";
-import { Confirm, TopBar } from "./parts.tsx";
+import { Banner, Confirm, TopBar } from "./parts.tsx";
 
 const t = domain("health");
 
@@ -54,14 +54,16 @@ export function LibraryPage({
     }
     setBusy(null);
     setFailed(bad);
-    if (added) toast(t("{n, plural, one {# document added} other {# documents added}}", { n: added }));
-    else if (!bad.length) toast(t("Already in the library"));
+    if (added) {
+      setReset(false);
+      toast(t("{n, plural, one {# document added} other {# documents added}}", { n: added }));
+    } else if (!bad.length) toast(t("Already in the library"));
     await load();
   };
   const remove = async (d: LibDoc) => {
     const gone = await rpc.libRemove({ id: d.id }).catch(() => false);
     pick.current?.nextElementSibling?.querySelector("button")?.focus();
-    if (gone) toast(t("Removed “{name}”", { name: d.name }));
+    if (gone) toast(t("Removed “{name}”", { name: d.title ?? d.name }));
     else toast(t("Couldn't remove it. Try again."), true);
     await load();
   };
@@ -79,7 +81,7 @@ export function LibraryPage({
         onOpenChange={(o) => {
           if (!o) setAsking(null);
         }}
-        title={t("Remove “{name}”?", { name: asking?.name ?? "" })}
+        title={t("Remove “{name}”?", { name: asking?.title ?? asking?.name ?? "" })}
         description={t("The assistant stops using it. Import the file again to bring it back.")}
         cancelLabel={t("Cancel")}
         actionLabel={t("Remove")}
@@ -113,9 +115,22 @@ export function LibraryPage({
         {busy ? t("Importing “{name}”…", { name: busy }) : ""}
       </p>
       {reset ? (
-        <p className="h-warn" role="alert">
-          {t("The library file on this device was damaged and has been cleared. Import your documents again.")}
-        </p>
+        <Banner
+          tone="warn"
+          action={
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setReset(false);
+                void rpc.libResetSeen().catch(() => {});
+              }}
+            >
+              {t("Got it")}
+            </Button>
+          }
+        >
+          {t("The library on this device was cleared. Import your documents again.")}
+        </Banner>
       ) : null}
       {failed.length ? (
         <div role="alert" className="h-lib-failed">
@@ -138,12 +153,19 @@ export function LibraryPage({
                 <BookOpen />
               </span>
               <div className="h-lib-t">
-                <p className="h-lib-name">{d.name}</p>
+                <p className="h-lib-name">{d.title ?? d.name}</p>
                 <p className="h-m">
-                  {t("{n, plural, one {# passage} other {# passages}}", { n: d.parts })} · {fmt.date(d.added)}
+                  {[d.source, d.date, t("{n, plural, one {# passage} other {# passages}}", { n: d.parts }), fmt.date(d.added)]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </p>
               </div>
-              <button type="button" className="h-lib-x" aria-label={t("Remove “{name}”", { name: d.name })} onClick={() => setAsking(d)}>
+              <button
+                type="button"
+                className="h-lib-x"
+                aria-label={t("Remove “{name}”", { name: d.title ?? d.name })}
+                onClick={() => setAsking(d)}
+              >
                 <Trash2 aria-hidden="true" />
               </button>
             </li>
@@ -157,7 +179,7 @@ export function LibraryPage({
       )}
       <p className="h-help">
         {t(
-          "Documents are encrypted and stay on this device; they are not part of backups or sync. Searching happens here. Only the passages it retrieves are sent with your question, and passages an answer cites are kept with that conversation.",
+          "Documents stay on this device unencrypted, for fast search, and are not part of backups or sync. Import only reference material, not personal records. Searching happens here. Only the passages it retrieves are sent with your question, and passages an answer cites are kept with that conversation.",
         )}
       </p>
     </div>

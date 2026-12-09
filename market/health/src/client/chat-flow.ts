@@ -106,7 +106,7 @@ export function scenePrompt(scene: Scene, now: number, library = false): string 
   const today = new Date(now - new Date(now).getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
   const lib = library
     ? [
-        "The person imported a medical reference library. For what a result, condition or medicine means, call search_library and prefer its passages over memory; cite them like any other row. Use only passages that are really about the point; when none is, say the library has nothing on it and mark what follows as general knowledge.",
+        "The person imported a medical reference library. For what a result, condition or medicine means, call search_library and prefer its passages over memory; cite them like any other row. Use only passages that are really about the point; when none is, say the library has nothing on it and mark what follows as general knowledge. When a passage is cut off or the answer needs the text around it, call read_library with its cite id.",
       ]
     : [];
   if (scene.kind === "ask")
@@ -203,7 +203,9 @@ export async function runTurn(
     { role: "user", content: context ? `${question}\n\n${context}` : question },
   ];
   const offered = TOOLS.filter(
-    (t) => !(scene.kind === "report" && t.function.name === "propose_records") && (library || t.function.name !== "search_library"),
+    (t) =>
+      !(scene.kind === "report" && t.function.name === "propose_records") &&
+      (library || (t.function.name !== "search_library" && t.function.name !== "read_library")),
   );
   let nudged = false;
   const runs = new Map<string, number>();

@@ -411,7 +411,6 @@ export function More({
         {t("Data Sources")}
       </h2>
       <ul className="h-rows" aria-labelledby="h-more-src">
-        <RoomRow deps={deps} ready={dbReady} />
         <li>
           <RowButton
             icon={<History />}
@@ -419,6 +418,10 @@ export function More({
             value={t("View and Delete")}
             onClick={() => deps.shell.go("health/sources")}
           />
+        </li>
+        <RoomRow deps={deps} ready={dbReady} />
+        <li>
+          <AppleRow deps={deps} changed={changed} dbReady={dbReady} last={last ? (last.apple_health ?? null) : undefined} />
         </li>
         <li>
           <WhoopRow deps={deps} changed={changed} stamp={stamp} dbReady={dbReady} />
@@ -434,9 +437,6 @@ export function More({
         </li>
         <li>
           <CloudRow deps={deps} cloud={wahoo} changed={changed} stamp={stamp} dbReady={dbReady} />
-        </li>
-        <li>
-          <AppleRow deps={deps} changed={changed} dbReady={dbReady} last={last ? (last.apple_health ?? null) : undefined} />
         </li>
         <li>
           <RowButton

@@ -1,16 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { createToolbox, type ToolDb } from "../src/client/lib/ai/tools.ts";
-import { addDoc, initLibrary, searchLibrary } from "../src/client/lib/health/db/library.ts";
+import { addDoc, initLibrary, readSection, searchLibrary } from "../src/client/lib/health/db/library.ts";
 import { CORPUS, QUERIES } from "./library-corpus.ts";
 import { nodeDb } from "./sqlite.ts";
 
+const utf8 = (s: string) => new TextEncoder().encode(s);
 const NOW = Date.UTC(2026, 11, 8, 4);
 
 const library = () => {
   const db = nodeDb();
   initLibrary(db);
   let n = 0;
-  for (const [name, text] of Object.entries(CORPUS)) addDoc(db, { sha: String(++n).padStart(64, "0"), name, text, now: NOW });
+  for (const [name, text] of Object.entries(CORPUS)) addDoc(db, { sha: String(++n).padStart(64, "0"), name, raw: utf8(text), now: NOW });
   return db;
 };
 
@@ -23,6 +24,7 @@ const toolDb = (db: ReturnType<typeof library>): ToolDb => ({
   aiListReports: async () => [],
   roomSeries: async () => [],
   libSearch: async (a) => searchLibrary(db, a.groups, a.limit),
+  libRead: async (a) => readSection(db, a),
   libList: async () => [{}],
 });
 
@@ -64,16 +66,16 @@ describe("reference library retrieval quality", () => {
       { length: 260 },
       (_, i) => `## Note ${i}\n\nThe \u8840\u7cd6 diary helps. ${"Although salt alters health and bitsh notes, it helps. ".repeat(12)}`,
     ).join("\n\n");
-    addDoc(db, { sha: "f".repeat(64), name: "Noise", text: `# Noise\n\n${noise}`, now: NOW });
+    addDoc(db, { sha: "f".repeat(64), name: "Noise", raw: utf8(`# Noise\n\n${noise}`), now: NOW });
     expect(searchLibrary(db, [["ALT"], ["fatty liver"]])[0]?.name).toBe("Liver function tests");
     expect(searchLibrary(db, [["tsh"]])[0]?.name).toBe("Thyroid tests");
     const late = nodeDb();
     initLibrary(late);
-    addDoc(late, { sha: "e".repeat(64), name: "Noise", text: `# Noise\n\n${noise}`, now: NOW });
+    addDoc(late, { sha: "e".repeat(64), name: "Noise", raw: utf8(`# Noise\n\n${noise}`), now: NOW });
     addDoc(late, {
       sha: "d".repeat(64),
       name: "Glucose",
-      text: "# \u8840\u7cd6\n\n\u7a7a\u8179\u8840\u7cd6\u8d85\u8fc7 7.0 mmol/L \u63d0\u793a\u7cd6\u5c3f\u75c5\u3002",
+      raw: utf8("# \u8840\u7cd6\n\n\u7a7a\u8179\u8840\u7cd6\u8d85\u8fc7 7.0 mmol/L \u63d0\u793a\u7cd6\u5c3f\u75c5\u3002"),
       now: NOW,
     });
     expect(searchLibrary(late, [["\u8840\u7cd6"]])[0]?.name).toBe("Glucose");

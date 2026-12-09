@@ -9,9 +9,10 @@ export type LibraryAdded = { ok: true; name: string; parts: number; fresh: boole
 
 export interface LibraryRpc {
   libList(): Promise<LibDoc[]>;
-  libAdd(a: { sha: string; name: string; text: string }): Promise<{ id: number; parts: number; fresh: boolean }>;
+  libAdd(a: { sha: string; name: string; raw: Uint8Array }): Promise<{ id: number; parts: number; fresh: boolean }>;
   libRemove(a: { id: number }): Promise<boolean>;
   libWasReset(): Promise<boolean>;
+  libResetSeen(): Promise<void>;
 }
 
 class Fail extends Error {
@@ -29,7 +30,7 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
 
 const isMarkdown = (f: File) => /\.(md|markdown)$/i.test(f.name);
 
-async function libraryText(file: File): Promise<{ sha: string; text: string }> {
+async function libraryText(file: File): Promise<{ sha: string; raw: Uint8Array }> {
   if (!isMarkdown(file)) throw new Fail("unsupported");
   if (file.size > MAX_BYTES) throw new Fail("too_big");
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -41,19 +42,19 @@ async function libraryText(file: File): Promise<{ sha: string; text: string }> {
   }
   if (text.length > MAX_CHARS) throw new Fail("too_big");
   if (!text.trim()) throw new Fail("empty");
-  return { sha: await sha256Hex(bytes), text };
+  return { sha: await sha256Hex(bytes), raw: bytes };
 }
 
 export async function addToLibrary(rpc: LibraryRpc, file: File): Promise<LibraryAdded> {
   const name = file.name.replace(/\.(md|markdown)$/i, "") || file.name;
-  let got: { sha: string; text: string };
+  let got: { sha: string; raw: Uint8Array };
   try {
     got = await libraryText(file);
   } catch (e) {
     return { ok: false, name, code: e instanceof Fail ? e.code : "unreadable" };
   }
   try {
-    const r = await rpc.libAdd({ sha: got.sha, name, text: got.text });
+    const r = await rpc.libAdd({ sha: got.sha, name, raw: got.raw });
     if (!r.parts) return { ok: false, name, code: "empty" };
     return { ok: true, name, parts: r.parts, fresh: r.fresh };
   } catch {

@@ -40,6 +40,66 @@ describe("why a model has no verified node", () => {
     );
   });
 
+  it("falls back to a session in its last minutes when every longer-lived node fails verification, and prefers a longer-lived one that passes", async () => {
+    const records = async (url: string) => {
+      if (url.includes("/sessions?"))
+        return new Response(
+          JSON.stringify({
+            sessions: [
+              session(PHALA.upstreamVerifier, 50, "b"),
+              session(PHALA.upstreamVerifier, 3, "a"),
+              session(PHALA.upstreamVerifier, 40, "c"),
+            ],
+          }),
+        );
+      const id = url.slice(url.lastIndexOf("/") + 1);
+      return new Response(JSON.stringify(session(PHALA.upstreamVerifier, id === "a" ? 3 : id === "b" ? 50 : 40, id)));
+    };
+    const passing = (ok: string[]) => async (_r: unknown, id: string) => [
+      { id: "up-4", status: ok.includes(id) ? ("pass" as const) : ("fail" as const), detail: "compose-hash" },
+    ];
+    const only = await nodesFor(
+      "phala/m",
+      records,
+      () => NOW,
+      () => {},
+      passing(["a"]),
+    );
+    expect(only.pinned.map((p) => p.id)).toEqual(["a"]);
+    expect(only.why).toContain("1 expiring within 5 min, used only if no other passes");
+    const both = await nodesFor(
+      "phala/m",
+      records,
+      () => NOW,
+      () => {},
+      passing(["a", "c"]),
+    );
+    expect(both.pinned.map((p) => p.id)).toEqual(["c"]);
+    expect(both.why).toContain("1/2 verified");
+    const many = async (url: string) => {
+      const ids = ["l1", "l2", "l3", "l4", "e"];
+      const mins = (id: string) => (id === "e" ? 3 : 50);
+      if (url.includes("/sessions?"))
+        return new Response(JSON.stringify({ sessions: ids.map((id) => session(PHALA.upstreamVerifier, mins(id), id)) }));
+      const id = url.slice(url.lastIndexOf("/") + 1);
+      return new Response(JSON.stringify(session(PHALA.upstreamVerifier, mins(id), id)));
+    };
+    const tried: string[] = [];
+    const last = await nodesFor(
+      "phala/m",
+      many,
+      () => NOW,
+      () => {},
+      async (r, id) => {
+        tried.push(id);
+        return passing(["e"])(r, id);
+      },
+    );
+    expect(last.pinned.map((p) => p.id)).toEqual(["e"]);
+    expect(tried).toEqual(["l1", "l2", "l3", "e"]);
+    expect(last.why).toContain("1/4 verified");
+  });
+
   it("uses sessions in their last minutes when no other is listed, since Phala lists a node's next session only when the last ends", async () => {
     const asked: string[] = [];
     const fetchImpl = async (url: string) => {

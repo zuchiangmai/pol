@@ -93,6 +93,7 @@ export async function nodesFor(
   fetchImpl: Fetch,
   now: () => number,
   tell: (cs: readonly Check[], node?: string) => void,
+  verify: typeof verifyUpstream = verifyUpstream,
 ): Promise<{ pinned: Pinned[]; refused: Check[]; why: string }> {
   const list = (await getJson(fetchImpl, `${PHALA.root}/v1/aci/sessions?model=${encodeURIComponent(model)}`)) as {
     sessions?: SessionRecord[];
@@ -101,45 +102,51 @@ export async function nodesFor(
   const direct = all.filter((s) => s.verifier_id === PHALA.upstreamVerifier && typeof s.session_id === "string");
   const left = (s: SessionRecord) => (s.expires_at ?? 0) * 1000 - now();
   const live = direct.filter((s) => left(s) > MIN_LEFT_MS);
-  const ending = live.length ? [] : direct.filter((s) => left(s) > LAST_LEFT_MS);
-  const candidates = (live.length ? live : ending).slice(0, MAX_NODES);
+  const ending = direct.filter((s) => left(s) > LAST_LEFT_MS && left(s) <= MIN_LEFT_MS);
   const pinned: Pinned[] = [];
   const refused: Check[] = [];
   const unreachable: unknown[] = [];
-  const verified = await Promise.all(
-    candidates.map(async (s) => {
-      const id = s.session_id as string;
-      let record: SessionRecord;
-      try {
-        record = (await getJson(fetchImpl, `${PHALA.root}/v1/aci/sessions/${id}`)) as SessionRecord;
-      } catch (e) {
-        unreachable.push(e);
-        const checks: Check[] = [{ id: "up-0", status: "fail", detail: `session record: ${msg(e)}` }];
-        tell(checks, id.slice(0, 12));
-        return { id, record: s, checks };
-      }
-      const checks = await verifyUpstream(record, id, fetchImpl, now());
-      tell(checks, id.slice(0, 12));
-      return { id, record, checks };
-    }),
-  );
-  if (candidates.length && unreachable.length === candidates.length) throw unreachable[0];
   const failed: string[] = [];
-  for (const { id, record, checks } of verified) {
-    const bad = checks.filter((c) => c.status === "fail");
-    const where = record.endpoint ?? id.slice(0, 12);
-    if (bad.length) {
-      refused.push(...bad.map((c) => ({ ...c, detail: `${model} ${where}: ${c.detail ?? ""}` })));
-      failed.push(`${where} failed ${bad.map((c) => `${c.id}${c.detail ? ` (${c.detail})` : ""}`).join(", ")}`);
-    } else pinned.push({ id, endpoint: record.endpoint ?? "", expiresAt: (record.expires_at ?? 0) * 1000, checks });
-  }
+  const candidates: SessionRecord[] = [];
+  const round = async (group: readonly SessionRecord[]) => {
+    candidates.push(...group);
+    const verified = await Promise.all(
+      group.map(async (s) => {
+        const id = s.session_id as string;
+        let record: SessionRecord;
+        try {
+          record = (await getJson(fetchImpl, `${PHALA.root}/v1/aci/sessions/${id}`)) as SessionRecord;
+        } catch (e) {
+          unreachable.push(e);
+          const checks: Check[] = [{ id: "up-0", status: "fail", detail: `session record: ${msg(e)}` }];
+          tell(checks, id.slice(0, 12));
+          return { id, record: s, checks };
+        }
+        const checks = await verify(record, id, fetchImpl, now());
+        tell(checks, id.slice(0, 12));
+        return { id, record, checks };
+      }),
+    );
+    for (const { id, record, checks } of verified) {
+      const bad = checks.filter((c) => c.status === "fail");
+      const where = record.endpoint ?? id.slice(0, 12);
+      if (bad.length) {
+        refused.push(...bad.map((c) => ({ ...c, detail: `${model} ${where}: ${c.detail ?? ""}` })));
+        failed.push(`${where} failed ${bad.map((c) => `${c.id}${c.detail ? ` (${c.detail})` : ""}`).join(", ")}`);
+      } else pinned.push({ id, endpoint: record.endpoint ?? "", expiresAt: (record.expires_at ?? 0) * 1000, checks });
+    }
+  };
+  await round(live.slice(0, MAX_NODES));
+  if (!pinned.length) await round(ending.slice(0, MAX_NODES));
+  if (candidates.length && unreachable.length === candidates.length) throw unreachable[0];
   const others = [...new Set(all.filter((s) => s.verifier_id !== PHALA.upstreamVerifier).map((s) => s.verifier_id ?? "?"))];
   const why = [
     `${model}: ${all.length} session(s) listed`,
     others.length ? `${all.length - direct.length} by other verifiers (${others.join(", ")}), not ${PHALA.upstreamVerifier}` : "",
-    live.length && direct.length > live.length ? `${direct.length - live.length} skipped, expiring within ${MIN_LEFT_MS / 60_000} min` : "",
-    ending.length ? `${ending.length} expiring within ${MIN_LEFT_MS / 60_000} min, used as no other is listed` : "",
-    !live.length && direct.length > ending.length ? `${direct.length - ending.length} expiring within ${LAST_LEFT_MS / 1000} s` : "",
+    ending.length ? `${ending.length} expiring within ${MIN_LEFT_MS / 60_000} min, used only if no other passes` : "",
+    direct.length > live.length + ending.length
+      ? `${direct.length - live.length - ending.length} expiring within ${LAST_LEFT_MS / 1000} s`
+      : "",
     candidates.length ? `${pinned.length}/${candidates.length} verified` : "none to verify",
     ...failed,
   ]

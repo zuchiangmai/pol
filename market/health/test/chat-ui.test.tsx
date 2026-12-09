@@ -967,6 +967,42 @@ test("a key that passed verification but couldn't be stored says so and the form
   expect(box.querySelector('[role="status"]')).toBeNull();
 });
 
+test("More lists the data sources as Manage Data, Apple Health, WHOOP, Oura, Withings, Polar, Wahoo and the testing room", async () => {
+  const { box } = await open("more");
+  const rows = [...box.querySelectorAll('[aria-labelledby="h-more-src"] > li')].map((li) => li.textContent ?? "");
+  const at = (name: string) => rows.findIndex((r) => r.includes(name));
+  const brands = ["Apple", "WHOOP", "Oura", "Withings", "Polar", "Wahoo"].map(at);
+  expect(brands.every((i) => i > 0)).toBe(true);
+  expect([...brands].sort((a, b) => a - b)).toEqual(brands);
+  expect(rows).toHaveLength(8);
+  expect(brands[0]).toBe(1);
+  expect(brands.at(-1)).toBe(6);
+});
+
+test("the dashboard, the Health Assistant and More each keep their own scroll position when switching between them", async () => {
+  const { box, draw } = await open("more");
+  const pane = box.querySelector<HTMLElement>(".h-shell");
+  if (!pane) throw new Error("no shell");
+  const scrollTo = async (y: number) => {
+    pane.scrollTop = y;
+    await act(async () => void pane.dispatchEvent(new Event("scroll")));
+  };
+  await scrollTo(500);
+  await draw("chat/new");
+  await scrollTo(40);
+  await draw("");
+  expect(pane.scrollTop).toBe(0);
+  await scrollTo(300);
+  await draw("more");
+  expect(pane.scrollTop).toBe(500);
+  await draw("");
+  expect(pane.scrollTop).toBe(300);
+  await draw("chat/new");
+  expect(pane.scrollTop).toBe(40);
+  await draw("profile");
+  expect(pane.scrollTop).toBe(0);
+});
+
 test("a cite is numbered in the answer and opens a card beside it with the value or the quoted report lines", async () => {
   const at = Date.UTC(2026, 2, 23, 4);
   const seed = async (deps: Deps) => {
@@ -1009,6 +1045,91 @@ test("a cite is numbered in the answer and opens a card beside it with the value
   await tick();
   expect(document.querySelector(".h-cite-quote")?.textContent).toContain("临床诊断：乏力");
   expect(document.body.textContent).not.toContain("第 1–3 行");
+});
+
+test("with a mouse a cite card opens on hover and closes when the pointer leaves, a click keeps it open, and touch still needs a tap", async () => {
+  const at = Date.UTC(2026, 2, 23, 4);
+  const seed = async (deps: Deps) => {
+    await deps.db.rpc.chatAdd({ session_uid: SID, uid: uid(1), role: "user", blocks: JSON.stringify([{ type: "text", text: "q" }]) });
+    await deps.db.rpc.chatAdd({
+      session_uid: SID,
+      uid: uid(2),
+      role: "assistant",
+      blocks: JSON.stringify([
+        { type: "text", text: "a [r40]" },
+        {
+          type: "cites",
+          map: { r40: { kind: "obs", import: "i1", code: "loinc:2823-3", name: "K", at, value: "3.48", unit: "mmol/L", source: "OCR" } },
+        },
+        { type: "end", reason: "done" },
+      ]),
+    });
+  };
+  const { box } = await open(`chat/${SID}`, seed);
+  const mark = box.querySelector<HTMLButtonElement>(".h-cite");
+  if (!mark) throw new Error("no cite");
+  const point = async (el: Element, type: "pointerover" | "pointerout", pointerType: string) => {
+    const e = new MouseEvent(type, { bubbles: true });
+    Object.defineProperty(e, "pointerType", { value: pointerType });
+    await act(async () => void el.dispatchEvent(e));
+  };
+  const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+  const card = () => document.querySelector(".h-cite-value");
+  await point(mark, "pointerover", "touch");
+  await wait(150);
+  expect(card()).toBeNull();
+  await point(mark, "pointerover", "mouse");
+  await wait(150);
+  expect(card()?.textContent).toBe("3.48 mmol/L");
+  expect(document.activeElement?.closest(".h-cite-pop")).toBeNull();
+  await point(mark, "pointerout", "mouse");
+  const pop = document.querySelector(".h-cite-pop");
+  if (pop) await point(pop, "pointerover", "mouse");
+  await wait(300);
+  expect(card()).not.toBeNull();
+  if (pop) await point(pop, "pointerout", "mouse");
+  await wait(300);
+  expect(card()).toBeNull();
+  await point(mark, "pointerover", "mouse");
+  await wait(150);
+  await act(async () => mark.click());
+  await point(mark, "pointerout", "mouse");
+  await wait(300);
+  expect(card()?.textContent).toBe("3.48 mmol/L");
+  const esc = () =>
+    act(async () => void document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  await esc();
+  await wait(50);
+  expect(card()).toBeNull();
+  const typing = box.querySelector<HTMLTextAreaElement>("textarea");
+  if (!typing) throw new Error("no composer");
+  typing.focus();
+  await point(mark, "pointerover", "mouse");
+  await wait(150);
+  await point(mark, "pointerout", "mouse");
+  await wait(300);
+  expect(card()).toBeNull();
+  expect(document.activeElement).toBe(typing);
+  await point(mark, "pointerover", "mouse");
+  await wait(150);
+  expect(card()).not.toBeNull();
+  await esc();
+  await wait(50);
+  expect(card()).toBeNull();
+  expect(document.activeElement).toBe(typing);
+  typing.blur();
+  await point(mark, "pointerover", "mouse");
+  await wait(150);
+  await point(mark, "pointerout", "mouse");
+  await wait(300);
+  expect(document.activeElement).toBe(document.body);
+  mark.focus();
+  await act(async () => mark.click());
+  await wait(50);
+  expect(document.activeElement?.closest(".h-cite-pop")).not.toBeNull();
+  await esc();
+  await wait(50);
+  expect(document.activeElement).toBe(mark);
 });
 
 test("a failed answer is explained by its own alert with 重试, with no verification line or link under it", async () => {
