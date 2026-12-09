@@ -21,6 +21,7 @@ import {
 import { exportGuestsData } from "./guests.ts";
 import { eventsIn, hostFaces, isHost, isOver, ofCity, phaseOf, seasonsOf } from "./helpers.ts";
 import type {
+  AttendanceCounts,
   BatchGuestsOutcome,
   BatchPersonResult,
   CheckinMode,
@@ -320,6 +321,17 @@ function withNextStep<T>(out: ActionOutcome<T>, nextStep: string): ActionOutcome
   return out.ok ? out : failWithNextStep(out, nextStep);
 }
 
+function serializeCounts(counts: AttendanceCounts) {
+  return {
+    approved: counts.approved,
+    checked: counts.checked,
+    walkIn: counts.walkIn,
+    pending: counts.pending,
+    rejected: counts.rejected,
+    ...(counts.rate !== null ? { rate: counts.rate } : {}),
+  };
+}
+
 function serializeSummary(e: Ev, codes: ReadonlyMap<string, string>, now: number) {
   return {
     id: e.id,
@@ -327,7 +339,7 @@ function serializeSummary(e: Ev, codes: ReadonlyMap<string, string>, now: number
     slug: recordSlug(e.id, e.title, codes),
     title: e.title,
     start: e.start,
-    end: e.end,
+    ...(e.end !== null ? { end: e.end } : {}),
     tz: e.tz,
     place: e.place,
     scope: e.scope,
@@ -337,7 +349,7 @@ function serializeSummary(e: Ev, codes: ReadonlyMap<string, string>, now: number
     hosts: e.hosts,
     tags: e.tags,
     going: e.going.size,
-    cap: e.cap,
+    ...(e.cap !== null ? { cap: e.cap } : {}),
     approve: e.approve,
     checkin: e.checkin,
     ...(e.kind === "season" ? { kind: "season" as const } : {}),
@@ -687,7 +699,7 @@ export function eventsCommands(ops: EventsCommandOps) {
               view,
               hostFaces: hostFaces(e),
               ...(sp ? { space: { id: sp.spaceId, name: sp.spaceName, state: sp.standing } } : {}),
-              ...(view.access.canManageGuests ? { counts: attendanceCounts(e) } : {}),
+              ...(view.access.canManageGuests ? { counts: serializeCounts(attendanceCounts(e)) } : {}),
             },
           };
         }),
@@ -730,7 +742,7 @@ export function eventsCommands(ops: EventsCommandOps) {
                   slug: recordSlug(season.id, season.title, codes),
                   title: season.title,
                   start: season.start,
-                  end: season.end,
+                  ...(season.end !== null ? { end: season.end } : {}),
                   tz: season.tz,
                   eventCount: members.length,
                   ...(args.includeEvents === true ? { events: members.map((m) => serializeSummary(m, codes, now)) } : {}),
@@ -819,7 +831,8 @@ export function eventsCommands(ops: EventsCommandOps) {
             },
             (who) => handles.get(who) ?? who,
           );
-          return withNextStep(out, "Verify host permissions and filter parameters, then retry events.guests.");
+          if (!out.ok) return failWithNextStep(out, "Verify host permissions and filter parameters, then retry events.guests.");
+          return { ok: true, data: { counts: serializeCounts(out.data.counts), recent: out.data.recent } };
         }),
     }),
     exportGuests: cmd({
@@ -1426,7 +1439,7 @@ export function eventsCommands(ops: EventsCommandOps) {
       args: s.object({
         key: s.doc(s.text(200), "Draft storage key"),
       }),
-      ret: s.object({ key: s.string(), text: s.string() }),
+      ret: s.object({ key: s.string(), text: s.string(64_000) }),
       run: ({ key }) =>
         guard("Check local device storage and retry events.draft.", async () => ({
           ok: true,

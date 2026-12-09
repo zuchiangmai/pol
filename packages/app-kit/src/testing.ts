@@ -33,6 +33,7 @@ import {
   signRecord,
   type Value,
   type ValueMap,
+  valueProblem,
 } from "@pol/zu";
 import type { AppContext, AppServices, Grants, Inject, ServiceBridge, ServiceFailure, Space } from "./context.ts";
 import { keepSame } from "./keep.ts";
@@ -1270,39 +1271,120 @@ export function checkCommandSchemas(appName: string, commands: CommandMap): stri
   return problems;
 }
 
+export interface OfflineCheckOptions {
+  readonly probeWrites?: boolean;
+  readonly allowHungWrites?: ReadonlySet<string>;
+}
+
+async function raceTimeout<T>(work: () => Promise<T>, timeoutMs: number): Promise<T | "__timeout__"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work(),
+      new Promise<"__timeout__">((resolve) => {
+        timer = setTimeout(() => resolve("__timeout__"), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 /**
- * Runs every zero-required-arg `effect: "read"` command while offline/hung-host and verifies it resolves `{ ok: true }` (`[command-offline-ready]`).
+ * Verifies offline cold-start readiness (`[command-offline-ready]`):
+ * - Zero-required-arg `read` commands must resolve `{ ok: true }` within `timeoutMs`.
+ * - Zero-required-arg `write` commands must validate empty `{}` schema, resolve non-hanging `confirm` callbacks
+ *   and `--dry-run` paths, and (when `probeWrites: true` and not in `allowHungWrites`) complete `run({})` without hanging or throwing.
  */
-export async function checkCommandsOffline(appName: string, commands: CommandMap, timeoutMs = 500): Promise<string[]> {
+export async function checkCommandsOffline(
+  appName: string,
+  commands: CommandMap,
+  timeoutMs = 500,
+  options?: OfflineCheckOptions,
+): Promise<string[]> {
   const problems: string[] = [];
   for (const [cmdName, spec] of Object.entries(commands)) {
-    if (spec.effect !== "read") continue;
     const req = spec.args.req;
     if (Array.isArray(req) && req.length > 0) continue;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const outcome = await Promise.race([
-        spec.run({}),
-        new Promise<"__timeout__">((resolve) => {
-          timer = setTimeout(() => resolve("__timeout__"), timeoutMs);
-        }),
-      ]);
-      if (outcome === "__timeout__") {
+    if (spec.effect === "read") {
+      try {
+        const outcome = await raceTimeout(() => spec.run({}), timeoutMs);
+        if (outcome === "__timeout__") {
+          problems.push(
+            `[command-offline-ready] ${appName}.${cmdName} hung for >${timeoutMs}ms while offline with dead host\n  Fix: answer zero-required-arg read commands from local projection snapshots or local store/pod instead of awaiting city.refresh(), svc.*, or projection.settled()`,
+          );
+        } else if (!outcome || outcome.ok !== true) {
+          const code = outcome && "error" in outcome ? outcome.error.code : "unknown";
+          problems.push(
+            `[command-offline-ready] ${appName}.${cmdName} resolved ok=false (${code}) while offline\n  Fix: return { ok: true, data } from local state for zero-required-arg read commands when offline`,
+          );
+        }
+      } catch (err) {
         problems.push(
-          `[command-offline-ready] ${appName}.${cmdName} hung for >${timeoutMs}ms while offline with dead host\n  Fix: answer zero-required-arg read commands from local projection snapshots or local store/pod instead of awaiting city.refresh(), svc.*, or projection.settled()`,
-        );
-      } else if (!outcome || outcome.ok !== true) {
-        const code = outcome && "error" in outcome ? outcome.error.code : "unknown";
-        problems.push(
-          `[command-offline-ready] ${appName}.${cmdName} resolved ok=false (${code}) while offline\n  Fix: return { ok: true, data } from local state for zero-required-arg read commands when offline`,
+          `[command-offline-ready] ${appName}.${cmdName} threw while offline (${err instanceof Error ? err.message : String(err)})\n  Fix: wrap commands with defineCommands(...) and read local state without throwing when offline`,
         );
       }
-    } catch (err) {
-      problems.push(
-        `[command-offline-ready] ${appName}.${cmdName} threw while offline (${err instanceof Error ? err.message : String(err)})\n  Fix: wrap commands with defineCommands(...) and read local state without throwing when offline`,
-      );
-    } finally {
-      if (timer !== undefined) clearTimeout(timer);
+      continue;
+    }
+
+    if (spec.effect === "write") {
+      const vp = valueProblem(spec.args, {}, "input");
+      if (vp !== undefined) {
+        problems.push(
+          `[command-offline-ready] ${appName}.${cmdName} zero-required-arg schema rejected {} (${vp})\n  Fix: align args.req and field definitions in defineCommands(...) so empty input validates cleanly`,
+        );
+      }
+      if (typeof spec.confirm === "function") {
+        const confirmFn = spec.confirm as (args: Readonly<Record<string, unknown>>) => unknown;
+        try {
+          const res = await raceTimeout(() => Promise.resolve(confirmFn({})), timeoutMs);
+          if (res === "__timeout__") {
+            problems.push(
+              `[command-offline-ready] ${appName}.${cmdName} confirm handler hung for >${timeoutMs}ms while offline\n  Fix: build confirm prompts synchronously from arguments and local snapshots instead of awaiting host calls`,
+            );
+          }
+        } catch (err) {
+          problems.push(
+            `[command-offline-ready] ${appName}.${cmdName} confirm handler threw while offline (${err instanceof Error ? err.message : String(err)})\n  Fix: guard confirm prompt inputs when offline or absent`,
+          );
+        }
+      }
+      if (isPlainRecord(spec.args.fields) && Object.hasOwn(spec.args.fields, "dryRun")) {
+        try {
+          const dryOutcome = await raceTimeout(() => spec.run({ dryRun: true }), timeoutMs);
+          if (dryOutcome === "__timeout__") {
+            problems.push(
+              `[command-offline-ready] ${appName}.${cmdName} --dry-run hung for >${timeoutMs}ms while offline with dead host\n  Fix: resolve dryRun writes locally without awaiting host RPC or city.refresh()`,
+            );
+          } else if (!dryOutcome || typeof dryOutcome.ok !== "boolean") {
+            problems.push(
+              `[command-offline-ready] ${appName}.${cmdName} --dry-run returned malformed outcome while offline\n  Fix: return ActionOutcome from defineCommands(...) for dryRun probes`,
+            );
+          }
+        } catch (err) {
+          problems.push(
+            `[command-offline-ready] ${appName}.${cmdName} --dry-run threw while offline (${err instanceof Error ? err.message : String(err)})\n  Fix: handle dryRun locally via defineCommands(...) without throwing`,
+          );
+        }
+      }
+      if (options?.probeWrites === true && !options.allowHungWrites?.has(cmdName)) {
+        try {
+          const writeOutcome = await raceTimeout(() => spec.run({}), timeoutMs);
+          if (writeOutcome === "__timeout__") {
+            problems.push(
+              `[command-offline-ready] ${appName}.${cmdName} write command hung for >${timeoutMs}ms while offline with dead host\n  Fix: perform local offline writes via ctx.store/pod/data or fail fast with refused("offline", ...) when a host service is unavailable`,
+            );
+          } else if (!writeOutcome || typeof writeOutcome.ok !== "boolean") {
+            problems.push(
+              `[command-offline-ready] ${appName}.${cmdName} returned malformed outcome while offline\n  Fix: return ActionOutcome ({ ok: true, data } or refused(...)) from defineCommands(...)`,
+            );
+          }
+        } catch (err) {
+          problems.push(
+            `[command-offline-ready] ${appName}.${cmdName} write command threw while offline (${err instanceof Error ? err.message : String(err)})\n  Fix: wrap commands with defineCommands(...) and return structured ActionOutcome when offline`,
+          );
+        }
+      }
     }
   }
   return problems;

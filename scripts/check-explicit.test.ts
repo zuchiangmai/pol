@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import {
   check,
   checkCliCatalogSync,
+  checkCommandMetadataDebtShrink,
   countAsUnknown,
   type ExplicitExempt,
   exportedUnitNames,
@@ -13,12 +14,15 @@ import {
   extractDefinedCommandNames,
   findBareDateNow,
   findCommandDocViolations,
+  findCommandMetadataViolations,
   findMarketAmbientAccess,
   findModelCommandShadows,
   findRequiredSvcInject,
+  findVolatileStartupCache,
   hasDomainWatch,
   hasProjectionSettledCall,
   isUnitCheckedInTests,
+  LEGACY_COMMAND_METADATA_DEBT,
   mixesPluginExportShape,
   registeredUnitCalleeNames,
   writesGlobalThis,
@@ -949,4 +953,322 @@ describe("check ratchet and plugin gates", () => {
     );
     expect(cleanClassHits).toEqual([]);
   });
+
+  test("enforces [no-volatile-startup-cache] for direct and aliased .get() in top-level apply() while allowing nested callbacks", () => {
+    const directHits = findVolatileStartupCache(`
+      import { field, fields, type LiveFields, type Volatile } from "@pol/boot/config";
+      export interface Config {
+        readonly limit: Volatile<number>;
+        readonly enabled: Volatile<boolean>;
+      }
+      export const Config = fields<Config>({
+        limit: field.volatile(field.integer(1, 100, 10)),
+        enabled: field.volatile(field.boolean(true)),
+      });
+      export function apply(ctx: { get(k: string): unknown }, config: LiveFields<Config>) {
+        const startupLimit = config.limit.get();
+        if (config.enabled.get()) {
+          ctx.get("clock");
+        }
+        return startupLimit;
+      }
+    `);
+    expect(directHits.map((h) => h.field)).toEqual(["limit", "enabled"]);
+
+    const aliasedHits = findVolatileStartupCache(`
+      import type { Volatile } from "cordis";
+      export interface Config {
+        readonly limit: Volatile<number>;
+        readonly timeoutMs: Volatile<number>;
+        readonly retries: Volatile<number>;
+      }
+      export function apply(ctx: unknown, config: Config) {
+        const cfg = config;
+        const n = cfg.limit.get();
+        const box = config.timeoutMs;
+        const t = box.get();
+        const { retries: retryBox } = cfg;
+        const r = retryBox.get();
+        return [n, t, r];
+      }
+    `);
+    expect(aliasedHits.map((h) => h.field)).toEqual(["limit", "timeoutMs", "retries"]);
+
+    const destructuredParamHits = findVolatileStartupCache(`
+      import type { Volatile } from "@pol/boot/config";
+      interface Config {
+        readonly batchSize: Volatile<number>;
+      }
+      export function apply(ctx: unknown, { batchSize }: Config) {
+        return batchSize.get();
+      }
+    `);
+    expect(destructuredParamHits.map((h) => h.field)).toEqual(["batchSize"]);
+
+    const allowedNested = findVolatileStartupCache(`
+      import { field, fields, type LiveFields, type Volatile } from "@pol/boot/config";
+      export interface Config {
+        readonly limit: Volatile<number>;
+      }
+      export const Config = fields<Config>({
+        limit: field.volatile(field.integer(1, 100, 10)),
+      });
+      export function apply(
+        ctx: { get(k: string): Map<string, number>; effect(fn: () => () => void): void; on(e: string, cb: () => void): void },
+        config: LiveFields<Config>,
+      ) {
+        const store = ctx.get("clock");
+        const fromMap = store.get("now");
+        const retained = config.limit;
+        ctx.effect(() => {
+          const cur = retained.get();
+          return () => void cur;
+        });
+        ctx.on("change", () => {
+          void config.limit.get();
+        });
+        class Helper {
+          read() {
+            return config.limit.get();
+          }
+        }
+        return {
+          helper: new Helper(),
+          fromMap,
+          get currentLimit() {
+            return config.limit.get();
+          },
+          run() {
+            return config.limit.get();
+          },
+        };
+      }
+    `);
+    expect(allowedNested).toEqual([]);
+
+    const root = fixture(
+      {
+        "packages/svc-demo/package.json": JSON.stringify({ name: "@pol/svc-demo" }),
+        "packages/svc-demo/src/index.ts": `
+          import { field, fields, type Volatile } from "@pol/boot/config";
+          export interface Config {
+            readonly rate: Volatile<number>;
+          }
+          export const Config = fields<Config>({
+            rate: field.volatile(field.integer(1, 60, 10)),
+          });
+          export function apply(ctx: unknown, config: Config) {
+            const cachedRate = config.rate.get();
+            return cachedRate;
+          }
+        `,
+      },
+      [],
+    );
+    const problems = check(root, []).filter((p) => p.startsWith("[no-volatile-startup-cache]"));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/^\[no-volatile-startup-cache\] packages\/svc-demo\/src\/index\.ts:\d+:\d+ — /);
+    expect(problems[0]).toContain(
+      "Fix: retain the Volatile<T> handle and call .get() inside each command, listener, or operation so hot updates take effect",
+    );
+  });
+
+  test("enforces [command-ret-required] and [command-confirm-required] with a strict monotonic ratchet baseline", () => {
+    const violations = findCommandMetadataViolations(
+      `
+      import { defineCommands, s } from "@pol/app-kit";
+      const transcriptExport = () => ({ ret: s.object({ body: s.string() }) });
+      const cmd = <T>(spec: T) => spec;
+      const defs = {
+        status: {
+          doc: "Read plugin readiness without host.",
+          effect: "read",
+          args: s.object({}),
+          ret: s.object({ ready: s.boolean() }),
+          async run() { return { ok: true, data: { ready: true } }; },
+        },
+        missingRetRead: {
+          doc: "Read status without declaring return schema.",
+          effect: "read",
+          args: s.object({}),
+          async run() { return { ok: true, data: {} }; },
+        },
+        removeRecord: {
+          doc: "Delete record without confirm flag.",
+          effect: "write",
+          args: s.object({ id: s.text(32) }),
+          ret: s.object({ removed: s.boolean() }),
+          async run() { return { ok: true, data: { removed: true } }; },
+        },
+        deleteItem: cmd({
+          doc: "Delete item with false confirm.",
+          effect: "write",
+          confirm: false,
+          args: s.object({ id: s.text(32) }),
+          ret: s.object({ deleted: s.boolean() }),
+          async run() { return { ok: true, data: { deleted: true } }; },
+        }),
+        revokeGrant: {
+          doc: "Revoke grant safely with confirmation.",
+          effect: "write",
+          confirm: true,
+          args: s.object({ id: s.text(32) }),
+          ret: s.object({ revoked: s.boolean() }),
+          async run() { return { ok: true, data: { revoked: true } }; },
+        },
+        withdrawPreview: {
+          doc: "Preview withdrawal without write confirmation.",
+          effect: "read",
+          args: s.object({}),
+          ret: s.object({ ok: s.boolean() }),
+          async run() { return { ok: true, data: { ok: true } }; },
+        },
+        exportSrt: cmd({
+          doc: "Export captions through spread ret helper.",
+          effect: "read",
+          ...transcriptExport(),
+        }),
+      };
+      export const demoCommands = () => defineCommands(defs);
+    `,
+      "market/demo/src/commands.ts",
+    );
+    expect(violations.map((v) => `${v.command}:${v.kind}`)).toEqual([
+      "missingRetRead:missing-ret",
+      "removeRecord:missing-confirm",
+      "deleteItem:missing-confirm",
+    ]);
+
+    const debt = {
+      "market/demo/src/commands.ts": {
+        missingRet: ["legacyRead"],
+        missingConfirm: ["removeLegacy"],
+      },
+    };
+    const rootCompliantWithDebt = fixture(
+      {
+        "market/demo/package.json": JSON.stringify({ name: "@pol-market/demo", pol: { name: "demo" } }),
+        "market/demo/src/commands.ts": `
+          import { defineCommands, s } from "@pol/app-kit";
+          export const demoCommands = () => defineCommands({
+            legacyRead: {
+              doc: "Read legacy item without return schema.",
+              effect: "read",
+              args: s.object({}),
+              async run() { return { ok: true, data: {} }; },
+            },
+            removeLegacy: {
+              doc: "Remove legacy entry without confirmation flag.",
+              effect: "write",
+              args: s.object({ id: s.text(32) }),
+              ret: s.object({ removed: s.boolean() }),
+              async run() { return { ok: true, data: { removed: true } }; },
+            },
+          });
+        `,
+      },
+      [],
+    );
+    expect(
+      check(rootCompliantWithDebt, [], debt).filter(
+        (p) => p.startsWith("[command-ret-required]") || p.startsWith("[command-confirm-required]"),
+      ),
+    ).toEqual([]);
+
+    const rootDebtShrunk = fixture(
+      {
+        "market/demo/package.json": JSON.stringify({ name: "@pol-market/demo", pol: { name: "demo" } }),
+        "market/demo/src/commands.ts": `
+          import { defineCommands, s } from "@pol/app-kit";
+          export const demoCommands = () => defineCommands({
+            legacyRead: {
+              doc: "Read legacy item with added return schema.",
+              effect: "read",
+              args: s.object({}),
+              ret: s.object({ count: s.int() }),
+              async run() { return { ok: true, data: { count: 0 } }; },
+            },
+            removeLegacy: {
+              doc: "Remove legacy entry with added confirmation flag.",
+              effect: "write",
+              confirm: true,
+              args: s.object({ id: s.text(32) }),
+              ret: s.object({ removed: s.boolean() }),
+              async run() { return { ok: true, data: { removed: true } }; },
+            },
+          });
+        `,
+      },
+      [],
+    );
+    expect(
+      check(rootDebtShrunk, [], debt).filter((p) => p.startsWith("[command-ret-required]") || p.startsWith("[command-confirm-required]")),
+    ).toEqual([]);
+
+    const rootNewRegression = fixture(
+      {
+        "market/demo/package.json": JSON.stringify({ name: "@pol-market/demo", pol: { name: "demo" } }),
+        "market/demo/src/commands.ts": `
+          import { defineCommands, s } from "@pol/app-kit";
+          export const demoCommands = () => defineCommands({
+            freshNoRet: {
+              doc: "Read fresh command without ret schema.",
+              effect: "read",
+              args: s.object({}),
+              async run() { return { ok: true, data: {} }; },
+            },
+            expelMember: {
+              doc: "Expel member without confirm guard.",
+              effect: "write",
+              args: s.object({ who: s.text(32) }),
+              ret: s.object({ expelled: s.boolean() }),
+              async run() { return { ok: true, data: { expelled: true } }; },
+            },
+          });
+        `,
+      },
+      [],
+    );
+    const regressionProblems = check(rootNewRegression, [], debt).filter(
+      (p) => p.startsWith("[command-ret-required]") || p.startsWith("[command-confirm-required]"),
+    );
+    expect(regressionProblems).toHaveLength(2);
+    expect(regressionProblems.some((p) => p.includes("[command-ret-required]") && p.includes("freshNoRet"))).toBe(true);
+    expect(regressionProblems.some((p) => p.includes("[command-confirm-required]") && p.includes("expelMember"))).toBe(true);
+
+    expect(checkCommandMetadataDebtShrink({}, debt)).toEqual([]);
+    expect(
+      checkCommandMetadataDebtShrink(
+        {
+          ...debt,
+          "market/other/src/commands.ts": { missingRet: ["inspect"] },
+        },
+        debt,
+      ),
+    ).toHaveLength(1);
+    expect(
+      checkCommandMetadataDebtShrink(
+        {
+          "market/demo/src/commands.ts": { missingRet: ["legacyRead", "added"], missingConfirm: ["removeLegacy", "deleteOther"] },
+        },
+        debt,
+      ),
+    ).toHaveLength(2);
+  });
+
+  test("repository passes [no-volatile-startup-cache], [command-ret-required], and [command-confirm-required]", () => {
+    const repoRoot = join(import.meta.dirname, "..");
+    const problems = check(repoRoot, []);
+    expect(
+      problems.filter(
+        (p) =>
+          p.startsWith("[no-volatile-startup-cache]") ||
+          p.startsWith("[command-ret-required]") ||
+          p.startsWith("[command-confirm-required]"),
+      ),
+    ).toEqual([]);
+    for (const file of Object.keys(LEGACY_COMMAND_METADATA_DEBT)) {
+      expect(readFileSync(join(repoRoot, file), "utf8").length).toBeGreaterThan(0);
+    }
+  }, 15_000);
 });

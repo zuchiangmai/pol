@@ -12,6 +12,12 @@ const TEST_CITY = "did:zu:city";
 const TEST_ME = "did:zu:me";
 const SUMMARY_MAX_CHARS = 40;
 export const CLI_FIRST_EXEMPT_MARKET: ReadonlySet<string> = new Set(["health", "health-desk"]);
+export const LEGACY_HUNG_OFFLINE_WRITES: Readonly<Record<string, ReadonlySet<string>>> = {
+  clock: new Set(["probe"]),
+  post: new Set(["refreshConnections", "refreshReplies"]),
+  sola: new Set(["connectWallet", "logout"]),
+  zutalk: new Set(["refresh"]),
+};
 
 export function requiredCityServicesOf(inject: unknown): string[] {
   const req = Array.isArray(inject)
@@ -180,7 +186,11 @@ export async function checkAllMarket(only: readonly string[] = []): Promise<numb
         if (model.commands !== undefined) {
           const schemaProblems = checkCommandSchemas(app.name, model.commands);
           if (schemaProblems.length > 0) throw new Error(schemaProblems.join("\n"));
-          const offlineProblems = await checkCommandsOffline(app.name, model.commands);
+          const allowHungWrites = LEGACY_HUNG_OFFLINE_WRITES[app.name];
+          const offlineProblems = await checkCommandsOffline(app.name, model.commands, undefined, {
+            probeWrites: true,
+            ...(allowHungWrites ? { allowHungWrites } : {}),
+          });
           if (offlineProblems.length > 0) throw new Error(offlineProblems.join("\n"));
         } else if (!CLI_FIRST_EXEMPT_MARKET.has(app.name)) {
           throw new Error(

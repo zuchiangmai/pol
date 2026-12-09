@@ -750,4 +750,133 @@ describe("s.* schema FieldDescription metadata and defineCommands", () => {
     expect(typed.code).toBe("forbidden");
     expect(typed.nextStep).toBe(defaultNextStepFor("forbidden"));
   });
+
+  test("defineCommands validates ok:true data against declared ret schema and avoids caching invalid output", async () => {
+    let returnBad = true;
+    const commands = defineCommands({
+      badType: {
+        doc: "Return wrong field type.",
+        effect: "read",
+        ret: s.object({ count: s.int(), label: s.text(40) }),
+        run: async () => ({ ok: true, data: { count: 1.5, label: "ok" } }) as unknown as ActionOutcome<{ count: number; label: string }>,
+      },
+      blankText: {
+        doc: "Return blank text field.",
+        effect: "read",
+        ret: s.object({ label: s.text(40) }),
+        run: async () => ({ ok: true, data: { label: "   " } }),
+      },
+      nonMap: {
+        doc: "Return non-object payload.",
+        effect: "read",
+        ret: s.object({ ok: s.boolean() }),
+        run: async () => ({ ok: true, data: "bad" }) as unknown as ActionOutcome<{ ok: boolean }>,
+      },
+      rawMapRet: {
+        doc: "Validate raw MapFieldDescription ret.",
+        effect: "read",
+        ret: { type: "map", fields: { count: { type: "integer" } }, req: ["count"] },
+        run: async () => ({ ok: true, data: {} }),
+      },
+      flakyWrite: {
+        doc: "Write with ret validation and idempotency.",
+        effect: "write",
+        ret: s.object({ key: s.text(32) }),
+        run: async () => (returnBad ? { ok: true, data: { key: "   " } } : { ok: true, data: { key: "k-1" } }),
+      },
+    });
+
+    expect(await commands.badType.run({})).toMatchObject({
+      ok: false,
+      error: {
+        code: "invalid",
+        field: "count",
+        retryable: false,
+        messageKey: "The content isn’t in the right format.",
+      },
+    });
+    expect(await commands.blankText.run({})).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "label", retryable: false },
+    });
+    expect(await commands.nonMap.run({})).toMatchObject({
+      ok: false,
+      error: { code: "invalid", retryable: false },
+    });
+    expect(await commands.rawMapRet.run({})).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "count", retryable: false },
+    });
+
+    const first = await commands.flakyWrite.run({}, { idempotencyKey: "ret-idem-1" });
+    expect(first).toMatchObject({ ok: false, error: { code: "invalid", field: "key" } });
+    returnBad = false;
+    const second = await commands.flakyWrite.run({}, { idempotencyKey: "ret-idem-1" });
+    expect(second).toEqual({ ok: true, data: { key: "k-1" } });
+  });
+
+  test("checkCommandsOffline verifies zero-required-arg write confirm, --dry-run, and probeWrites offline readiness", async () => {
+    const commands = defineCommands({
+      localWrite: {
+        doc: "Write record locally without blocking on host.",
+        effect: "write",
+        args: s.object({}),
+        ret: s.object({ saved: s.boolean() }),
+        run: async () => ({ ok: true, data: { saved: true } }),
+      },
+      refuseWrite: {
+        doc: "Refuse cleanly when host service is offline.",
+        effect: "write",
+        args: s.object({}),
+        ret: s.object({ synced: s.boolean() }),
+        run: async () => refused("offline", "You’re offline."),
+      },
+      hungConfirm: {
+        doc: "Block confirm handler awaiting remote host.",
+        effect: "write",
+        confirm: (() => new Promise(() => {})) as unknown as () => { title: string; rows: readonly [string, string][]; yes: string },
+        args: s.object({}),
+        ret: s.object({ ok: s.boolean() }),
+        run: async () => ({ ok: true, data: { ok: true } }),
+      },
+      hungDryRun: {
+        doc: "Block dryRun probe awaiting remote host.",
+        effect: "write",
+        args: s.object({ dryRun: s.optional(s.boolean()) }),
+        ret: s.object({ ok: s.boolean() }),
+        run: ({ dryRun }) => (dryRun ? new Promise(() => {}) : Promise.resolve({ ok: true, data: { ok: true } })),
+      },
+      hungWrite: {
+        doc: "Block write execution awaiting remote host.",
+        effect: "write",
+        args: s.object({}),
+        ret: s.object({ synced: s.boolean() }),
+        run: () => new Promise(() => {}),
+      },
+      legacyHungWrite: {
+        doc: "Legacy host-backed refresh command.",
+        effect: "write",
+        args: s.object({}),
+        ret: s.object({ synced: s.boolean() }),
+        run: () => new Promise(() => {}),
+      },
+    });
+
+    const defaultProblems = await checkCommandsOffline("demo", commands, 30);
+    expect(defaultProblems).toHaveLength(2);
+    expect(defaultProblems.some((p) => p.includes("demo.hungConfirm confirm handler hung"))).toBe(true);
+    expect(defaultProblems.some((p) => p.includes("demo.hungDryRun --dry-run hung"))).toBe(true);
+
+    const fullWriteProblems = await checkCommandsOffline("demo", commands, 30, {
+      probeWrites: true,
+      allowHungWrites: new Set(["legacyHungWrite"]),
+    });
+    expect(fullWriteProblems).toHaveLength(3);
+    expect(fullWriteProblems.some((p) => p.includes("demo.hungConfirm"))).toBe(true);
+    expect(fullWriteProblems.some((p) => p.includes("demo.hungDryRun"))).toBe(true);
+    expect(fullWriteProblems.some((p) => p.includes("demo.hungWrite write command hung"))).toBe(true);
+    expect(fullWriteProblems.some((p) => p.includes("demo.legacyHungWrite"))).toBe(false);
+    expect(fullWriteProblems.some((p) => p.includes("demo.localWrite"))).toBe(false);
+    expect(fullWriteProblems.some((p) => p.includes("demo.refuseWrite"))).toBe(false);
+  });
 });
