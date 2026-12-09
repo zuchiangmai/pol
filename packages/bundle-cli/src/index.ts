@@ -14,6 +14,7 @@ export const cliDeviceOverlay = {
     { op: "inject", id: "store", inject: ["nodeStorage"] },
     { op: "inject", id: "files", inject: ["nodeStorage"] },
     { op: "inject", id: "app-identity", inject: ["nodeStorage", "keys"] },
+    { op: "config", id: "app-identity", config: { registerUpgrade: true } },
     { op: "inject", id: "app-notes", inject: ["projections"] },
     { op: "disabled", id: "views", disabled: true },
     { op: "disabled", id: "health", disabled: true },

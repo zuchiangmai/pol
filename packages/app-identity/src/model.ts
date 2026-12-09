@@ -90,6 +90,7 @@ export interface HeadlessIdentityConfig {
   readonly city: string;
   readonly passive: boolean;
   readonly local: boolean;
+  readonly registerUpgrade: boolean;
 }
 
 export interface IdentityAccount {
@@ -297,6 +298,7 @@ export class IdentityService extends Service implements IdentityModel {
     city: field.string(""),
     passive: field.boolean(false),
     local: field.boolean(false),
+    registerUpgrade: field.boolean(false),
   });
   static readonly about = {
     title: "Identity",

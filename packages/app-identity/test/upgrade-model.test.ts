@@ -22,7 +22,7 @@ const MODULES: ModuleTable = {
 
 function buildHeadlessUpgradeProfile(
   dir: string,
-  identityConfig: { readonly passive?: boolean; readonly local?: boolean; readonly city?: string },
+  identityConfig: { readonly passive?: boolean; readonly local?: boolean; readonly city?: string; readonly registerUpgrade?: boolean },
 ): Profile {
   return {
     name: "headless-upgrade-test",
@@ -81,6 +81,7 @@ function buildHeadlessUpgradeProfile(
                 city: identityConfig.city ?? CITY,
                 passive: identityConfig.passive ?? false,
                 local: identityConfig.local ?? false,
+                registerUpgrade: identityConfig.registerUpgrade ?? true,
               },
             },
           },
@@ -135,6 +136,14 @@ describe("@pol/app-identity self-registering model.upgrade", () => {
         keep: async () => undefined,
       }),
     ).toThrow(CITY);
+  });
+
+  test("does not self-register model.upgrade when registerUpgrade is false (default)", async () => {
+    vi.stubGlobal("fetch", async () => new Response("offline", { status: 503 }));
+    const dir = makeTempDir();
+    app = await boot(buildHeadlessUpgradeProfile(dir, { passive: false, registerUpgrade: false }), [], { modules: MODULES });
+
+    expect(app.ctx.get("model.upgrade")).toBeUndefined();
   });
 
   test("does not self-register model.upgrade when passive is true", async () => {

@@ -60,7 +60,7 @@ export async function apply(ctx: Context, config: HeadlessIdentityConfig): Promi
   ctx.inject(["identity"], (inner) => {
     inner.provide("model.identity", inner.identity);
   });
-  if (!config.passive) {
+  if (!config.passive && config.registerUpgrade) {
     ctx.inject(["identity", "upgrade", "store"], (inner) => {
       const directory = (config.directory !== "" ? config.directory : inner.store.directory || "https://plc.zuzalu.ink").replace(/\/$/, "");
       const city = config.city || inner.get("city")?.now().did || "";

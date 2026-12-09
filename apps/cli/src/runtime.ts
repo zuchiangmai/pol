@@ -150,7 +150,7 @@ export async function startCommandRuntime(options: RuntimeOptions): Promise<Comm
     });
   }
   if (!excluded.has("app-identity")) {
-    patches.push({ op: "config", id: "app-identity", config: { city: cityInfo.did, local } });
+    patches.push({ op: "config", id: "app-identity", config: { city: cityInfo.did, local, registerUpgrade: true } });
   }
   for (const rowId of CITY_CONFIGURED_ROWS) {
     if (!excluded.has(rowId)) {
