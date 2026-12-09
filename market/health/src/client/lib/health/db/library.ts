@@ -1,3 +1,4 @@
+import { isPackId } from "../packs.ts";
 import type { Db } from "./engine.ts";
 
 export interface LibDoc {
@@ -11,11 +12,17 @@ export interface LibDoc {
   parts: number;
 }
 
+export type LibKind = "user" | "public" | "expert";
+
 export interface LibHit {
   doc: number;
+  pack: string;
+  kind: LibKind;
+  topic: string;
   sha: string;
   name: string;
   date: string | null;
+  audience?: string;
   part: number;
   sec: number;
   at: number;
@@ -54,7 +61,8 @@ interface Sec {
   parts: number;
 }
 
-const SCHEMA = 5;
+const SCHEMA = 6;
+const RESET_BELOW = 5;
 const INDEX = 1;
 const SHAPE = 1;
 const SPAN = 2 ** 24;
@@ -79,6 +87,9 @@ const MIN_SHARE = 0.3;
 const LAMBDA = 0.7;
 const MERGE_CHARS = 1400;
 const PER_DOC = 3;
+const PER_KIND = 3;
+
+const USER = "user";
 
 const DDL = [
   `CREATE TABLE IF NOT EXISTS lib_doc (
@@ -93,7 +104,8 @@ const DDL = [
      bytes  INTEGER NOT NULL,
      chars  INTEGER NOT NULL,
      parts  INTEGER NOT NULL,
-     idx    INTEGER NOT NULL
+     idx    INTEGER NOT NULL,
+     meta   TEXT
    ) STRICT`,
   "CREATE TABLE IF NOT EXISTS lib_src (doc INTEGER PRIMARY KEY, raw BLOB NOT NULL) STRICT",
   `CREATE TABLE IF NOT EXISTS lib_sec (
@@ -109,7 +121,33 @@ const DDL = [
    ) STRICT, WITHOUT ROWID`,
   "CREATE VIRTUAL TABLE IF NOT EXISTS lib_part USING fts5 (head, body, doc UNINDEXED, part UNINDEXED, sec UNINDEXED, at UNINDEXED, tokenize = 'trigram')",
   "CREATE TABLE IF NOT EXISTS lib_flag (name TEXT PRIMARY KEY, n INTEGER NOT NULL) STRICT, WITHOUT ROWID",
+  `CREATE TABLE IF NOT EXISTS lib_member (
+     doc   INTEGER NOT NULL,
+     pack  TEXT    NOT NULL,
+     topic TEXT    NOT NULL,
+     PRIMARY KEY (doc, pack, topic)
+   ) STRICT, WITHOUT ROWID`,
+  "CREATE INDEX IF NOT EXISTS lib_member_pack ON lib_member (pack, topic)",
+  `CREATE TABLE IF NOT EXISTS lib_pack (
+     id       TEXT    PRIMARY KEY,
+     kind     TEXT    NOT NULL,
+     version  INTEGER NOT NULL,
+     state    TEXT    NOT NULL,
+     missing  INTEGER,
+     manifest TEXT    NOT NULL,
+     updated  INTEGER NOT NULL
+   ) STRICT, WITHOUT ROWID`,
+  "CREATE TABLE IF NOT EXISTS lib_catalog (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL, fetched INTEGER NOT NULL) STRICT",
 ];
+
+const columns = (db: Db, table: string): string[] => db.all<{ name: string }>(`PRAGMA table_info("${table}")`).map((c) => String(c.name));
+
+const MIGRATIONS: Record<number, (db: Db) => void> = {
+  6: (db) => {
+    if (!columns(db, "lib_doc").includes("meta")) db.exec("ALTER TABLE lib_doc ADD COLUMN meta TEXT");
+    db.exec(`INSERT OR IGNORE INTO lib_member (doc, pack, topic) SELECT id, '${USER}', '' FROM lib_doc`);
+  },
+};
 
 const has = (db: Db, table: string): boolean => db.all("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", [table]).length > 0;
 
@@ -121,9 +159,10 @@ const setFlag = (db: Db, name: string, n: number) =>
 export function initLibrary(db: Db): void {
   const v = Number(db.all<{ user_version: number }>("PRAGMA user_version")[0]?.user_version ?? 0);
   let lost = false;
-  if (v < SCHEMA) {
+  if (v < RESET_BELOW) {
     lost = has(db, "lib_doc") && db.all("SELECT 1 FROM lib_doc LIMIT 1").length > 0;
-    for (const t of ["lib_part", "lib_sec", "lib_src", "lib_doc", "lib_flag"]) db.exec(`DROP TABLE IF EXISTS ${t}`);
+    for (const t of ["lib_part", "lib_sec", "lib_src", "lib_doc", "lib_flag", "lib_member", "lib_pack", "lib_catalog"])
+      db.exec(`DROP TABLE IF EXISTS ${t}`);
   } else if (has(db, "lib_flag") && flag(db, "shape") < SHAPE) {
     db.exec("DROP TABLE IF EXISTS lib_part");
     db.exec("DROP TABLE IF EXISTS lib_sec");
@@ -132,7 +171,29 @@ export function initLibrary(db: Db): void {
   for (const s of DDL) db.exec(s);
   setFlag(db, "shape", SHAPE);
   if (lost) markCleared(db);
-  if (v < SCHEMA) db.exec(`PRAGMA user_version = ${SCHEMA}`);
+  if (v >= SCHEMA) return;
+  if (v < RESET_BELOW) {
+    db.exec(`PRAGMA user_version = ${SCHEMA}`);
+    return;
+  }
+  for (let n = v + 1; n <= SCHEMA; n++)
+    db.tx(() => {
+      MIGRATIONS[n]?.(db);
+      db.exec(`PRAGMA user_version = ${n}`);
+    });
+}
+
+export function libFlags(db: Db): { asked: boolean; autoOff: string[] } {
+  const rows = db.all<{ name: string; n: number }>("SELECT name, n FROM lib_flag WHERE name = 'asked' OR name LIKE 'auto:%'");
+  return {
+    asked: rows.some((r) => r.name === "asked" && Number(r.n) > 0),
+    autoOff: rows.filter((r) => r.name.startsWith("auto:") && Number(r.n) === 0).map((r) => r.name.slice(5)),
+  };
+}
+
+export function setLibFlag(db: Db, f: { asked: true } | { pack: string; auto: boolean }): void {
+  if ("asked" in f) setFlag(db, "asked", 1);
+  else if (isPackId(f.pack)) setFlag(db, `auto:${f.pack}`, f.auto ? 1 : 0);
 }
 
 export function markCleared(db: Db): void {
@@ -449,11 +510,46 @@ const metaValue = (v: string): string | null => {
   return x || null;
 };
 
+interface Extra {
+  lang?: string;
+  audience?: string;
+  topics?: string[];
+  metrics?: string[];
+}
+
 interface Meta {
   title: string | null;
   source: string | null;
   date: string | null;
+  extra?: Extra;
 }
+
+const EXTRA_ONE: Record<string, "lang" | "audience"> = { lang: "lang", language: "lang", audience: "audience" };
+const EXTRA_LIST: Record<string, "topics" | "metrics"> = { topics: "topics", tags: "topics", metrics: "metrics" };
+const MAX_LIST = 16;
+
+const metaList = (v: string): string[] => {
+  const inner = /^\s*\[(.*)\]\s*$/.exec(v)?.[1] ?? v;
+  const out: string[] = [];
+  for (const part of inner.split(",")) {
+    const x = metaValue(part);
+    if (x && !out.includes(x)) out.push(x);
+    if (out.length >= MAX_LIST) break;
+  }
+  return out;
+};
+
+const audienceOf = (json: string | null): { audience?: string } => {
+  if (!json) return {};
+  try {
+    const v: unknown = JSON.parse(json);
+    return v && typeof v === "object" && "audience" in v && typeof v.audience === "string" ? { audience: v.audience } : {};
+  } catch {
+    return {};
+  }
+};
+
+const metaJson = (m: Meta): string | null => (m.extra && Object.keys(m.extra).length ? JSON.stringify(m.extra) : null);
 
 export function frontMatter(text: string): { meta: Meta; skip: number } {
   const none = { meta: { title: null, source: null, date: null }, skip: 0 };
@@ -476,7 +572,23 @@ export function frontMatter(text: string): { meta: Meta; skip: number } {
     if (!line.trim() || /^\s/.test(line) || /^-\s/.test(line)) continue;
     const kv = /^([A-Za-z][\w-]*)\s*:\s*(.*)$/.exec(line);
     if (!kv) return none;
-    const key = FRONT_KEYS[(kv[1] as string).toLowerCase()];
+    const name = (kv[1] as string).toLowerCase();
+    const one = EXTRA_ONE[name];
+    const many = EXTRA_LIST[name];
+    if (one || many) {
+      known = true;
+      meta.extra ??= {};
+      const extra: Extra = meta.extra;
+      if (one && extra[one] === undefined) {
+        const x = metaValue(kv[2] as string);
+        if (x) extra[one] = x;
+      } else if (many && extra[many] === undefined) {
+        const xs = metaList(kv[2] as string);
+        if (xs.length) extra[many] = xs;
+      }
+      continue;
+    }
+    const key = FRONT_KEYS[name];
     if (!key) continue;
     known = true;
     meta[key] ??= metaValue(kv[2] as string);
@@ -511,23 +623,31 @@ function indexDoc(db: Db, id: number, raw: Uint8Array): { meta: Meta; parts: Par
   return { meta, parts };
 }
 
+const member = (db: Db, doc: number, pack: string, topic: string): boolean => {
+  db.exec("INSERT OR IGNORE INTO lib_member (doc, pack, topic) VALUES (?, ?, ?)", [doc, pack, topic]);
+  return Number(db.all<{ n: number }>("SELECT changes() AS n")[0]?.n ?? 0) > 0;
+};
+
 export function addDoc(
   db: Db,
-  a: { sha: string; name: string; raw: Uint8Array; now: number; origin?: "user" | "official" },
+  a: { sha: string; name: string; raw: Uint8Array; now: number; pack?: string; topic?: string },
 ): { id: number; parts: number; fresh: boolean } {
-  const had = db.all<{ id: number; parts: number; idx: number }>("SELECT id, parts, idx FROM lib_doc WHERE sha = ?", [a.sha])[0];
-  if (had) {
-    const id = Number(had.id);
-    if (Number(had.idx) < INDEX) reindexDoc(db, id);
-    const parts = Number(db.all<{ parts: number }>("SELECT parts FROM lib_doc WHERE id = ?", [id])[0]?.parts ?? 0);
-    return { id, parts, fresh: false };
-  }
+  const pack = a.pack ?? USER;
+  const topic = pack === USER ? "" : (a.topic ?? "");
   let out = { id: 0, parts: 0, fresh: false };
   db.tx(() => {
+    const had = db.all<{ id: number; idx: number }>("SELECT id, idx FROM lib_doc WHERE sha = ?", [a.sha])[0];
+    if (had) {
+      const id = Number(had.id);
+      if (Number(had.idx) < INDEX) reindexDoc(db, id);
+      const parts = Number(db.all<{ parts: number }>("SELECT parts FROM lib_doc WHERE id = ?", [id])[0]?.parts ?? 0);
+      out = { id, parts, fresh: parts > 0 && member(db, id, pack, topic) };
+      return;
+    }
     db.exec("INSERT INTO lib_doc (sha, name, origin, added, bytes, chars, parts, idx) VALUES (?, ?, ?, ?, ?, 0, 0, ?)", [
       a.sha,
       a.name.slice(0, 200) || "untitled",
-      a.origin ?? "user",
+      pack === USER ? "user" : "official",
       Math.floor(a.now),
       a.raw.length,
       INDEX,
@@ -540,10 +660,12 @@ export function addDoc(
       return;
     }
     db.exec("INSERT INTO lib_src (doc, raw) VALUES (?, ?)", [id, a.raw]);
-    db.exec("UPDATE lib_doc SET title = ?, source = ?, date = ?, chars = ?, parts = ? WHERE id = ?", [
+    member(db, id, pack, topic);
+    db.exec("UPDATE lib_doc SET title = ?, source = ?, date = ?, meta = ?, chars = ?, parts = ? WHERE id = ?", [
       meta.title,
       meta.source,
       meta.date,
+      metaJson(meta),
       parts.reduce((n, p) => n + p.body.length, 0),
       parts.length,
       id,
@@ -559,10 +681,11 @@ export function reindexDoc(db: Db, id: number): boolean {
   if (!raw) return false;
   db.tx(() => {
     const { meta, parts } = indexDoc(db, id, raw);
-    db.exec("UPDATE lib_doc SET title = ?, source = ?, date = ?, chars = ?, parts = ?, idx = ? WHERE id = ?", [
+    db.exec("UPDATE lib_doc SET title = ?, source = ?, date = ?, meta = ?, chars = ?, parts = ?, idx = ? WHERE id = ?", [
       meta.title,
       meta.source,
       meta.date,
+      metaJson(meta),
       parts.reduce((n, p) => n + p.body.length, 0),
       parts.length,
       INDEX,
@@ -589,28 +712,212 @@ export function rebuildStale(db: Db, o: { open: () => boolean; run: (job: () => 
 }
 
 export function listDocs(db: Db): LibDoc[] {
-  return db.all<LibDoc>("SELECT id, name, title, source, date, added, chars, parts FROM lib_doc ORDER BY added DESC, id DESC").map((r) => ({
-    id: Number(r.id),
-    name: r.name,
-    title: r.title ?? null,
-    source: r.source ?? null,
-    date: r.date ?? null,
-    added: Number(r.added),
-    chars: Number(r.chars),
-    parts: Number(r.parts),
-  }));
+  return db
+    .all<LibDoc>(
+      `SELECT id, name, title, source, date, added, chars, parts FROM lib_doc
+       WHERE id IN (SELECT doc FROM lib_member WHERE pack = '${USER}') ORDER BY added DESC, id DESC`,
+    )
+    .map((r) => ({
+      id: Number(r.id),
+      name: r.name,
+      title: r.title ?? null,
+      source: r.source ?? null,
+      date: r.date ?? null,
+      added: Number(r.added),
+      chars: Number(r.chars),
+      parts: Number(r.parts),
+    }));
+}
+
+export interface MineFile {
+  sha: string;
+  name: string;
+  added: number;
+  raw: Uint8Array;
+}
+
+export function exportMine(db: Db, cap: number): { files: MineFile[]; left: number } {
+  const files: MineFile[] = [];
+  let used = 0;
+  let left = 0;
+  for (const r of db.all<{ id: number; sha: string; name: string; added: number; bytes: number }>(
+    `SELECT id, sha, name, added, bytes FROM lib_doc WHERE id IN (SELECT doc FROM lib_member WHERE pack = '${USER}')
+     ORDER BY added DESC, id DESC`,
+  )) {
+    const size = Number(r.bytes);
+    if (used + size > cap) {
+      left++;
+      continue;
+    }
+    const raw = db.all<{ raw: Uint8Array }>("SELECT raw FROM lib_src WHERE doc = ?", [r.id])[0]?.raw;
+    if (!raw) continue;
+    used += size;
+    files.push({ sha: r.sha, name: r.name, added: Number(r.added), raw });
+  }
+  return { files, left };
+}
+
+function dropDoc(db: Db, id: number): void {
+  db.exec("DELETE FROM lib_part WHERE rowid >= ? AND rowid < ?", [id * SPAN, (id + 1) * SPAN]);
+  db.exec("DELETE FROM lib_sec WHERE doc = ?", [id]);
+  db.exec("DELETE FROM lib_src WHERE doc = ?", [id]);
+  db.exec("DELETE FROM lib_doc WHERE id = ?", [id]);
+}
+
+function sweep(db: Db): number {
+  const lone = db.all<{ id: number }>("SELECT id FROM lib_doc WHERE id NOT IN (SELECT doc FROM lib_member)").map((r) => Number(r.id));
+  for (const id of lone) dropDoc(db, id);
+  return lone.length;
 }
 
 export function removeDoc(db: Db, id: number): boolean {
   let gone = false;
   db.tx(() => {
-    db.exec("DELETE FROM lib_part WHERE rowid >= ? AND rowid < ?", [id * SPAN, (id + 1) * SPAN]);
-    db.exec("DELETE FROM lib_sec WHERE doc = ?", [id]);
-    db.exec("DELETE FROM lib_src WHERE doc = ?", [id]);
-    db.exec("DELETE FROM lib_doc WHERE id = ?", [id]);
+    db.exec(`DELETE FROM lib_member WHERE doc = ? AND pack = '${USER}'`, [id]);
     gone = Number(db.all<{ n: number }>("SELECT changes() AS n")[0]?.n ?? 0) > 0;
+    sweep(db);
   });
   return gone;
+}
+
+type PackState = "installing" | "active" | "withdrawn";
+
+export interface LibPack {
+  id: string;
+  kind: "public" | "expert";
+  version: number;
+  state: PackState;
+  missing: number | null;
+  manifest: string;
+  updated: number;
+  docs: number;
+  bytes: number;
+}
+
+const USABLE = `SELECT doc FROM lib_member WHERE pack = '${USER}' OR pack IN (SELECT id FROM lib_pack WHERE state = 'active')`;
+
+const changed = (db: Db): number => Number(db.all<{ n: number }>("SELECT changes() AS n")[0]?.n ?? 0);
+
+export function packBegin(db: Db, a: { id: string; kind: "public" | "expert"; version: number; manifest: string; now: number }): void {
+  db.exec(
+    `INSERT INTO lib_pack (id, kind, version, state, missing, manifest, updated) VALUES (?, ?, ?, 'installing', NULL, ?, ?)
+     ON CONFLICT (id) DO NOTHING`,
+    [a.id, a.kind, a.version, a.manifest, Math.floor(a.now)],
+  );
+}
+
+export function packMembers(db: Db, pack: string): { sha: string; topic: string }[] {
+  return db.all<{ sha: string; topic: string }>(
+    "SELECT d.sha AS sha, m.topic AS topic FROM lib_member m JOIN lib_doc d ON d.id = m.doc WHERE m.pack = ? ORDER BY m.topic, d.sha",
+    [pack],
+  );
+}
+
+export function packDone(db: Db, a: { id: string; version: number; manifest: string; now: number }): boolean {
+  db.exec(
+    `UPDATE lib_pack SET state = CASE state WHEN 'installing' THEN 'active' ELSE state END, version = ?, manifest = ?, updated = ?
+     WHERE id = ? AND version <= ?`,
+    [a.version, a.manifest, Math.floor(a.now), a.id, a.version],
+  );
+  return changed(db) > 0;
+}
+
+export function packSetState(db: Db, a: { id: string; state: "active" | "withdrawn"; missing: number | null }): void {
+  db.exec("UPDATE lib_pack SET state = ?, missing = ? WHERE id = ? AND state <> 'installing'", [a.state, a.missing, a.id]);
+}
+
+export function packDrop(
+  db: Db,
+  a: { pack: string; topics?: readonly string[]; shas?: readonly string[]; members?: readonly { topic: string; sha: string }[] },
+): number {
+  let n = 0;
+  db.tx(() => {
+    for (const t of a.topics ?? []) {
+      db.exec("DELETE FROM lib_member WHERE pack = ? AND topic = ?", [a.pack, t]);
+      n += changed(db);
+    }
+    for (const m of a.members ?? []) {
+      db.exec("DELETE FROM lib_member WHERE pack = ? AND topic = ? AND doc IN (SELECT id FROM lib_doc WHERE sha = ?)", [
+        a.pack,
+        m.topic,
+        m.sha,
+      ]);
+      n += changed(db);
+    }
+    for (const sha of a.shas ?? []) {
+      db.exec("DELETE FROM lib_member WHERE pack = ? AND doc IN (SELECT id FROM lib_doc WHERE sha = ?)", [a.pack, sha]);
+      n += changed(db);
+    }
+    sweep(db);
+  });
+  return n;
+}
+
+export function packRemove(db: Db, id: string): void {
+  if (id === USER) return;
+  db.tx(() => {
+    db.exec("DELETE FROM lib_member WHERE pack = ?", [id]);
+    db.exec("DELETE FROM lib_pack WHERE id = ?", [id]);
+    sweep(db);
+  });
+}
+
+export function listPacks(db: Db): LibPack[] {
+  return db
+    .all<LibPack>(
+      `SELECT p.id, p.kind, p.version, p.state, p.missing, p.manifest, p.updated,
+         (SELECT count(DISTINCT m.doc) FROM lib_member m WHERE m.pack = p.id) AS docs,
+         (SELECT coalesce(sum(d.bytes), 0) FROM lib_doc d WHERE d.id IN (SELECT m.doc FROM lib_member m WHERE m.pack = p.id)) AS bytes
+       FROM lib_pack p ORDER BY p.id`,
+    )
+    .map((r) => ({
+      id: r.id,
+      kind: r.kind === "expert" ? "expert" : "public",
+      version: Number(r.version),
+      state: r.state === "active" || r.state === "withdrawn" ? r.state : "installing",
+      missing: r.missing === null ? null : Number(r.missing),
+      manifest: r.manifest,
+      updated: Number(r.updated),
+      docs: Number(r.docs),
+      bytes: Number(r.bytes),
+    }));
+}
+
+export function saveCatalog(db: Db, body: string, now: number): void {
+  db.exec(
+    "INSERT INTO lib_catalog (id, body, fetched) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET body = excluded.body, fetched = excluded.fetched",
+    [body, Math.floor(now)],
+  );
+}
+
+export function loadCatalog(db: Db): { body: string; fetched: number } | null {
+  const r = db.all<{ body: string; fetched: number }>("SELECT body, fetched FROM lib_catalog WHERE id = 1")[0];
+  return r ? { body: r.body, fetched: Number(r.fetched) } : null;
+}
+
+export function hasUsable(db: Db): boolean {
+  return db.all(`${USABLE} LIMIT 1`).length > 0;
+}
+
+interface Owner {
+  pack: string;
+  kind: LibKind;
+  topic: string;
+}
+
+function owners(db: Db): Map<number, Owner> {
+  const out = new Map<number, Owner>();
+  const rank = (k: LibKind) => (k === "public" ? 0 : k === "expert" ? 1 : 2);
+  for (const r of db.all<{ doc: number; pack: string; kind: string | null; topic: string }>(
+    `SELECT m.doc AS doc, m.pack AS pack, p.kind AS kind, m.topic AS topic FROM lib_member m LEFT JOIN lib_pack p ON p.id = m.pack
+     WHERE m.pack = '${USER}' OR p.state = 'active' ORDER BY m.pack, m.topic`,
+  )) {
+    const kind: LibKind = r.pack === USER ? "user" : r.kind === "expert" ? "expert" : "public";
+    const doc = Number(r.doc);
+    const had = out.get(doc);
+    if (!had || rank(kind) < rank(had.kind)) out.set(doc, { pack: r.pack, kind, topic: r.topic });
+  }
+  return out;
 }
 
 const norm = (s: string) =>
@@ -704,7 +1011,9 @@ interface Row {
 export function searchLibrary(db: Db, groups: readonly (readonly string[])[], limit = 5): LibHit[] {
   const terms = termsOf(groups);
   if (!terms.length) return [];
-  const stat = db.all<{ n: number; c: number }>("SELECT sum(parts) AS n, sum(chars) AS c FROM lib_doc")[0];
+  const own = owners(db);
+  if (!own.size) return [];
+  const stat = db.all<{ n: number; c: number }>(`SELECT sum(parts) AS n, sum(chars) AS c FROM lib_doc WHERE id IN (${USABLE})`)[0];
   const total = Math.max(1, Number(stat?.n ?? 0));
   const avg = Math.max(1, Number(stat?.c ?? 0) / total);
   const pool = new Map<number, Row>();
@@ -724,6 +1033,7 @@ export function searchLibrary(db: Db, groups: readonly (readonly string[])[], li
       );
       seen += page.length;
       for (const r of page) {
+        if (!own.has(Number(r.doc))) continue;
         const n = HEAD_WEIGHT * positions(r.head.toLowerCase(), t).length + positions(r.body.toLowerCase(), t).length;
         if (n)
           hits.push({
@@ -794,6 +1104,8 @@ export function searchLibrary(db: Db, groups: readonly (readonly string[])[], li
     g: Set<string>;
   }[] = [];
   const left = cands.map((c) => ({ ...c, g: grams(c.r.body) }));
+  const kindOf = (doc: number): LibKind => own.get(doc)?.kind ?? "user";
+  const mixed = new Set(cands.map((c) => kindOf(c.r.doc))).size > 1;
   while (left.length) {
     let bi = 0;
     let bv = Number.NEGATIVE_INFINITY;
@@ -840,6 +1152,7 @@ export function searchLibrary(db: Db, groups: readonly (readonly string[])[], li
       }
     }
     if (picked.length >= want || picked.filter((p) => p.doc === c.r.doc).length >= PER_DOC) continue;
+    if (mixed && picked.filter((p) => kindOf(p.doc) === kindOf(c.r.doc)).length >= PER_KIND) continue;
     picked.push({
       doc: c.r.doc,
       from: c.r.part,
@@ -855,8 +1168,8 @@ export function searchLibrary(db: Db, groups: readonly (readonly string[])[], li
   }
   const docs = new Map(
     db
-      .all<{ id: number; sha: string; name: string; title: string | null; date: string | null }>(
-        "SELECT id, sha, name, title, date FROM lib_doc",
+      .all<{ id: number; sha: string; name: string; title: string | null; date: string | null; meta: string | null }>(
+        "SELECT id, sha, name, title, date, meta FROM lib_doc",
       )
       .map((r) => [Number(r.id), r]),
   );
@@ -864,11 +1177,16 @@ export function searchLibrary(db: Db, groups: readonly (readonly string[])[], li
     Number(db.all<{ n: number }>("SELECT chars AS n FROM lib_sec WHERE doc = ? AND ord = ?", [doc, sec])[0]?.n ?? 0);
   return picked.map((p) => {
     const d = docs.get(p.doc);
+    const o = own.get(p.doc) ?? { pack: USER, kind: "user" as const, topic: "" };
     return {
       doc: p.doc,
+      pack: o.pack,
+      kind: o.kind,
+      topic: o.topic,
       sha: d?.sha ?? "",
       name: d?.title ?? d?.name ?? "",
       date: d?.date ?? null,
+      ...audienceOf(d?.meta ?? null),
       part: p.from,
       sec: p.sec,
       at: p.at,
@@ -895,7 +1213,10 @@ export function readSection(
   db: Db,
   a: { sha: string; sec: number; at?: number; from?: number; go?: "here" | "next" | "prev" },
 ): LibRead | null {
-  const d = db.all<{ id: number; name: string; title: string | null }>("SELECT id, name, title FROM lib_doc WHERE sha = ?", [a.sha])[0];
+  const d = db.all<{ id: number; name: string; title: string | null }>(
+    `SELECT id, name, title FROM lib_doc WHERE sha = ? AND id IN (${USABLE})`,
+    [a.sha],
+  )[0];
   if (!d) return null;
   const id = Number(d.id);
   const name = d.title ?? d.name;

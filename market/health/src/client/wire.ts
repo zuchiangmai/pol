@@ -64,6 +64,7 @@ export async function wire(o: {
   offs.push(deps.room.subscribe(() => sinks.rooms.set(sinks.rooms.getSnapshot() + 1)));
   offs.push(deps.runLan());
   offs.push(deps.runCount());
+  offs.push(deps.library.run());
   const stop = () => {
     deps.chat.close();
     deps.ai.client.close();

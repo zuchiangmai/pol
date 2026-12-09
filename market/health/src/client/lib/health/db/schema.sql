@@ -349,3 +349,22 @@ CREATE TABLE api_key (
   -- 引用：無    被引用：無
   model  TEXT    NOT NULL
 ) STRICT, WITHOUT ROWID;
+
+-- ===================================================================
+-- 補丁 002（user_version 4）：醫學資料庫的訂閱與勾選。只新增表，不改既有的表、索引、視圖。
+-- 老庫由 merge.ts upgradeForMerge 的 user_version < 4 步驟建這張表（從本文件取同一段 DDL），新庫在這裡建。
+-- ===================================================================
+
+-- lib_sub：本人添加了哪些資料庫、勾選了哪些疾病。資料庫的內容在不加密的 /reference.db，可以重新下載；這裡只記選擇。
+-- 隨備份與局域網同步。同步合併：at 大者勝；at 相同時未退訂勝過退訂，再比 picked。
+CREATE TABLE lib_sub (
+  -- 意圖：資料庫 id（如 'public.zh-hans'），跨設備相同
+  -- 引用：無    被引用：無
+  pack   TEXT    NOT NULL PRIMARY KEY,
+  -- 意圖：HLC 時間戳（nextAt 產生，與 correction.at 同一時鐘），改勾選、退訂都更新它
+  -- 引用：無    被引用：無（nextAt 讀取）
+  at     INTEGER NOT NULL,
+  -- 意圖：'"all"' 或疾病 id 的 JSON 數組；NULL = 已退訂（保留這一行作墓碑）
+  -- 引用：無    被引用：無
+  picked TEXT
+) STRICT, WITHOUT ROWID;

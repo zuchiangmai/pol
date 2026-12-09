@@ -1,5 +1,6 @@
 import { hasChat } from "./chat.ts";
 import type { Db } from "./engine.ts";
+import { hasLibSub } from "./lib-sub.ts";
 import { type Cursor, exportPart, exportSubset } from "./subset.ts";
 import { HealthDbError } from "./write.ts";
 
@@ -27,7 +28,7 @@ export function packCheck(c: PackCheck): (db: Db, schema: string) => void {
   const shown = new Set(c.shownErased);
   return (db, schema) => {
     if (!c.chat && hasChat(db, schema))
-      for (const t of ["chat_message", "chat_erased", "api_key"])
+      for (const t of ["chat_message", "chat_erased", "api_key", ...(hasLibSub(db, schema) ? ["lib_sub"] : [])])
         if (db.all(`SELECT 1 FROM ${schema}."${t}" LIMIT 1`).length)
           throw new HealthDbError("sync_pack", "a pack with chat nobody asked for");
     const rows = db.all<{ uid: string; status: string }>(`SELECT uid, status FROM ${schema}.import`);

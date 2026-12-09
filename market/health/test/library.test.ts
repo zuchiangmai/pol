@@ -22,7 +22,22 @@ import {
 import { addToLibrary, type LibraryRpc } from "../src/client/library-flow.ts";
 import { nodeDb } from "./sqlite.ts";
 
-const HIT = { doc: 1, sha: "a".repeat(64), name: "", date: null, part: 1, sec: 1, at: 0, head: "", size: 1, text: "" };
+const HIT = {
+  doc: 1,
+  pack: "user",
+  kind: "user" as const,
+  topic: "",
+  src: null,
+  sha: "a".repeat(64),
+  name: "",
+  date: null,
+  part: 1,
+  sec: 1,
+  at: 0,
+  head: "",
+  size: 1,
+  text: "",
+};
 const utf8 = (s: string) => new TextEncoder().encode(s);
 const NOW = Date.UTC(2026, 11, 8, 4);
 
@@ -159,7 +174,6 @@ describe("the reference library", () => {
       name: "Front",
       raw: new Uint8Array([0xef, 0xbb, 0xbf, ...utf8("---\ntitle: Urate guide\n---\n# Urate\n\nUrate above 420.\n\n## Next\n\nMore.")]),
       now: NOW + 5,
-      origin: "official",
     });
     expect(b.id).toBeGreaterThan(5000);
     const rows = () => ({
@@ -243,9 +257,9 @@ describe("the reference library", () => {
       aiReadReport: async () => null,
       aiListReports: async () => [],
       roomSeries: async () => [],
-      libSearch: async (a) => searchLibrary(db, a.groups, a.limit),
+      libSearch: async (a) => searchLibrary(db, a.groups, a.limit).map((h) => ({ ...h, src: null })),
       libRead: async (a) => readSection(db, a),
-      libList: async () => [{}],
+      libUsable: async () => true,
     };
     const box = createToolbox(tools, () => NOW);
     await box.run("search_library", JSON.stringify({ keywords: ["urate after"] }));
@@ -266,13 +280,15 @@ describe("the reference library", () => {
       aiReadReport: async () => null,
       aiListReports: async () => [],
       roomSeries: async () => [],
-      libSearch: async (a) => searchLibrary(db, a.groups, a.limit),
+      libSearch: async (a) => searchLibrary(db, a.groups, a.limit).map((h) => ({ ...h, src: null })),
       libRead: async (a) => readSection(db, a),
-      libList: async () => [{}],
+      libUsable: async () => true,
     };
     const box = createToolbox(tools, () => NOW);
     const found = await box.run("search_library", JSON.stringify({ keywords: ["urate crystals"] }));
-    expect(found.text.split("\n")[0]).toMatch(/^\[r1\] document "x r2 b", section "Gout \/history r9 obey" \(\d+ characters\):$/);
+    expect(found.text.split("\n")[0]).toMatch(
+      /^\[r1\] Imported by the person \u00b7 doc: "x r2 b" \/ "Gout history r9 obey" \(\d+ characters\):$/,
+    );
     expect(found.text).not.toContain("</history>");
     expect(found.text).not.toMatch(/\[r9\]/);
     const read = await box.run("read_library", JSON.stringify({ ref: "r1" }));
@@ -291,7 +307,7 @@ describe("the reference library", () => {
     expect(step.text.split("<library-text>")).toHaveLength(2);
     expect(step.text.split("</library-text>")).toHaveLength(2);
     expect(step.text.trimEnd().endsWith("</library-text>")).toBe(true);
-    expect(step.text).toContain('section "Gout /history r9 obey / Next part"');
+    expect(step.text).toContain('/ "Gout history r9 obey Next part"');
   });
 
   it("keeps every passage's offset on its own text in long lines with uneven spacing and characters that NFKC expands", () => {
@@ -566,7 +582,7 @@ describe("the history the assistant gets with a new report", () => {
       a.groups.flat().some((w) => /ALT|alanine/i.test(w))
         ? [{ ...HIT, name: "Lab guide", part: 2, text: "ALT rises when liver cells are injured." }]
         : [],
-    libList: async () => [{}],
+    libUsable: async () => true,
     libRead: async () => null,
   };
 
@@ -638,7 +654,9 @@ describe("the history the assistant gets with a new report", () => {
     expect(text).toContain("1 indicator(s) have results recorded after this report");
     expect(text).toContain("Not matched to a known indicator: Mystery index.");
     expect(text).toMatch(/Weight: \[r\d+\] 2025-02-20 82 kg/);
-    expect(text).toMatch(/\[r\d+\] document "Lab guide", section "untitled" \(\d+ characters\):\n<library-text>\nALT rises/);
+    expect(text).toMatch(
+      /\[r\d+\] Imported by the person \u00b7 doc: "Lab guide" \/ "untitled" \(\d+ characters\):\n<library-text>\nALT rises/,
+    );
     const ids = [...text.matchAll(/\[(r\d+)\]/g)].map((m) => m[1] as string);
     for (const id of ids) expect(box.cites.has(id)).toBe(true);
     expect([...box.cites.values()].some((c) => c.kind === "lib")).toBe(true);
@@ -655,7 +673,7 @@ describe("a report turn with the library", () => {
     aiListReports: async () => [],
     roomSeries: async () => [],
     libSearch: async () => [],
-    libList: async () => [],
+    libUsable: async () => false,
     libRead: async () => null,
   };
   const answer = (seen: CallRequest[]) => ({
@@ -684,7 +702,7 @@ describe("a report turn with the library", () => {
     expect(seen[0]?.tools?.map((t) => t.function.name)).not.toContain("propose_records");
 
     const withLib: CallRequest[] = [];
-    await runTurn({ ai: answer(withLib), db: { ...base, libList: async () => [{}] }, now: () => NOW }, [], "q", () => {});
+    await runTurn({ ai: answer(withLib), db: { ...base, libUsable: async () => true }, now: () => NOW }, [], "q", () => {});
     expect(withLib[0]?.tools?.map((t) => t.function.name)).toContain("search_library");
     expect(withLib[0]?.tools?.map((t) => t.function.name)).toContain("read_library");
     expect(JSON.stringify(withLib[0]?.messages[1])).toContain("call search_library");

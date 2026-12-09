@@ -2,6 +2,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { BIRTH, ETHNICITIES } from "../profile-values.ts";
 import type { Db } from "./engine.ts";
 import { HLC_SHIFT } from "./hlc.ts";
+import { hasLibSub } from "./lib-sub.ts";
 import { MAX_SKEW_MS, metaObj, setAtOf } from "./merge.ts";
 
 const utf8 = new TextEncoder();
@@ -213,6 +214,9 @@ function chatLines(db: Db): string[] {
     "SELECT vendor, CAST(at AS TEXT) AS at, key, model FROM api_key",
   ))
     out.push(`h k ${text(r.vendor)} ${r.at} ${hex(sha256(utf8.encode(JSON.stringify([r.key, r.model]))))}`);
+  if (hasLibSub(db))
+    for (const r of db.all<{ pack: string; at: string; picked: string | null }>("SELECT pack, CAST(at AS TEXT) AS at, picked FROM lib_sub"))
+      out.push(`h l ${text(r.pack)} ${r.at} ${hex(sha256(utf8.encode(JSON.stringify(r.picked))))}`);
   const sessions = new Map<string, string[]>();
   for (const r of db.all<{ session_uid: string; uid: string; role: string; blocks: string }>(
     "SELECT session_uid, uid, role, blocks FROM chat_message ORDER BY session_uid, uid",
@@ -504,11 +508,12 @@ export function nextAt(db: Db, now: number): bigint {
   const row = db.all<{ m: string | null }>(
     `SELECT CAST(max(m) AS TEXT) AS m FROM (SELECT max(at) AS m FROM correction
        UNION ALL SELECT max(at) FROM api_key WHERE at <= CAST(? AS INTEGER)
+       UNION ALL SELECT max(at) FROM lib_sub WHERE at <= CAST(? AS INTEGER)
        UNION ALL SELECT max(s) FROM (
          SELECT CAST(v AS INTEGER) AS s FROM (
            SELECT CASE WHEN json_valid(meta) AND json_type(meta, '$.set_at') = 'text' THEN json_extract(meta, '$.set_at') END AS v FROM source)
           WHERE v GLOB '[1-9]*' AND v NOT GLOB '*[^0-9]*' AND length(v) <= 19) WHERE s <= CAST(? AS INTEGER))`,
-    [limit.toString(), limit.toString()],
+    [limit.toString(), limit.toString(), limit.toString()],
   )[0];
   const last = row?.m ? BigInt(row.m) : 0n;
   const wall = BigInt(Math.max(0, Math.floor(now))) << HLC_SHIFT;

@@ -23,9 +23,9 @@ const toolDb = (db: ReturnType<typeof library>): ToolDb => ({
   aiReadReport: async () => null,
   aiListReports: async () => [],
   roomSeries: async () => [],
-  libSearch: async (a) => searchLibrary(db, a.groups, a.limit),
+  libSearch: async (a) => searchLibrary(db, a.groups, a.limit).map((h) => ({ ...h, src: null })),
   libRead: async (a) => readSection(db, a),
-  libList: async () => [{}],
+  libUsable: async () => true,
 });
 
 async function evaluate() {

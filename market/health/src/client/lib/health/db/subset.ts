@@ -50,7 +50,9 @@ export function exportSubset(db: Db, uids: readonly string[], corrections: boole
         db.exec("INSERT INTO plain.report_text (rowid, text) SELECT rowid, text FROM main.report_text WHERE rowid = ?", [id]);
       }
       if (corrections) db.exec("INSERT INTO plain.correction SELECT * FROM main.correction");
-      if (chat) for (const t of ["chat_message", "chat_erased", "api_key"]) db.exec(`INSERT INTO plain."${t}" SELECT * FROM main."${t}"`);
+      if (chat)
+        for (const t of ["chat_message", "chat_erased", "api_key", "lib_sub"])
+          db.exec(`INSERT INTO plain."${t}" SELECT * FROM main."${t}"`);
     } finally {
       db.exec("DROP TABLE temp.subset_uid");
     }
