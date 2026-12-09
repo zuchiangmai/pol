@@ -1,5 +1,5 @@
 import { domain } from "@pol/locale/words";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AiSettings } from "./ai-settings.tsx";
 import { AiTrust } from "./ai-trust.tsx";
 import { AppleRow } from "./apple-import.tsx";
@@ -196,6 +196,9 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const go = useCallback((path: string) => shell.go(path), [shell]);
   const home = useCallback(() => shell.go("health"), [shell]);
   const tab = useRef<Tab>("home");
+  const pane = useRef<HTMLDivElement>(null);
+  const spots = useRef(new Map<string, number>());
+  const spot = useRef(sub);
   const up = useCallback(() => shell.go(TAB_PATH[tab.current]), [shell]);
   const toMore = useCallback(() => shell.go("health/more"), [shell]);
   const toLink = useCallback(() => shell.go("health/link"), [shell]);
@@ -406,12 +409,20 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   useEffect(() => {
     if (at) tab.current = at;
   });
+  useLayoutEffect(() => {
+    const el = pane.current;
+    if (!el || spot.current === sub) return;
+    spot.current = sub;
+    const saved = spots.current.get(sub);
+    if (saved !== undefined) el.scrollTop = saved;
+    else if (sub !== "chat" && !sub.startsWith("chat/")) el.scrollTop = 0;
+  }, [sub]);
   const shown = deps.receiving && ready ? progressOf(inbox) : null;
   return (
     <div className="frame health" data-db={view} ref={setRoot}>
       <SheetHost.Provider value={root}>
         <TakeCtx.Provider value={{ state: takeState, take }}>
-          <div className="h-shell">
+          <div className="h-shell" ref={pane} onScroll={(e) => spots.current.set(spot.current, e.currentTarget.scrollTop)}>
             <SideNav
               here={
                 at ??

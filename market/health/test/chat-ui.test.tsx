@@ -967,6 +967,30 @@ test("a key that passed verification but couldn't be stored says so and the form
   expect(box.querySelector('[role="status"]')).toBeNull();
 });
 
+test("the dashboard, the Health Assistant and More each keep their own scroll position when switching between them", async () => {
+  const { box, draw } = await open("more");
+  const pane = box.querySelector<HTMLElement>(".h-shell");
+  if (!pane) throw new Error("no shell");
+  const scrollTo = async (y: number) => {
+    pane.scrollTop = y;
+    await act(async () => void pane.dispatchEvent(new Event("scroll")));
+  };
+  await scrollTo(500);
+  await draw("chat/new");
+  await scrollTo(40);
+  await draw("");
+  expect(pane.scrollTop).toBe(0);
+  await scrollTo(300);
+  await draw("more");
+  expect(pane.scrollTop).toBe(500);
+  await draw("");
+  expect(pane.scrollTop).toBe(300);
+  await draw("chat/new");
+  expect(pane.scrollTop).toBe(40);
+  await draw("profile");
+  expect(pane.scrollTop).toBe(0);
+});
+
 test("a cite is numbered in the answer and opens a card beside it with the value or the quoted report lines", async () => {
   const at = Date.UTC(2026, 2, 23, 4);
   const seed = async (deps: Deps) => {
