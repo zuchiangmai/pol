@@ -17,6 +17,13 @@ import {
 import type { ArcArticle, ArcCard, ArcFlip, Archive, ArcKind, ArcMarkTo, ArcNewItem, ArcSharer, Block, Chan } from "./model.ts";
 import { formatTranscriptExport, orderedChannelBlocks, parseIntakeText, wallKindOf } from "./query.ts";
 
+interface ArchiveDeckAudioPartInput {
+  readonly bytes: Uint8Array;
+  readonly mime: string;
+  readonly dur: number;
+  readonly lv?: string;
+}
+
 interface ArchiveDeckInput {
   readonly title: string;
   readonly bytes: Uint8Array;
@@ -26,6 +33,7 @@ interface ArchiveDeckInput {
   readonly picture?: { readonly bytes: Uint8Array; readonly type: string; readonly w: number; readonly h: number };
   readonly take?: string;
   readonly audio?: { readonly bytes: Uint8Array; readonly mime: string; readonly dur: number; readonly name?: string };
+  readonly audioParts?: readonly ArchiveDeckAudioPartInput[];
   readonly flips?: readonly ArcFlip[];
   readonly end?: number;
 }
@@ -766,6 +774,17 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             name: s.optional(s.string(120)),
           }),
         ),
+        audioParts: s.optional(
+          s.array(
+            s.object({
+              bytes: s.bytes(MAX_FILE_BYTES),
+              mime: s.text(120),
+              dur: s.int(),
+              lv: s.optional(s.string(3600)),
+            }),
+            200,
+          ),
+        ),
         flips: s.optional(s.array(flipSchema, 2000)),
         end: s.optional(s.int()),
         private: s.optional(s.boolean()),
@@ -798,6 +817,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
                 ...(args.picture ? { picture: args.picture } : {}),
                 ...(args.take ? { take: args.take } : {}),
                 ...(args.audio ? { audio: args.audio } : {}),
+                ...(args.audioParts ? { audioParts: args.audioParts } : {}),
                 ...(args.flips ? { flips: args.flips } : {}),
                 ...(args.end !== undefined ? { end: args.end } : {}),
               },

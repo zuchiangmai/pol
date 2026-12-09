@@ -274,13 +274,72 @@ const ALLOWED_PROTOTYPES: ReadonlySet<object> = new Set(
   ].filter((p): p is object => typeof p === "object" && p !== null),
 );
 
-function checkedDeep(value: unknown, name: string, seen = new WeakSet<object>()): unknown {
+const INLINE_BYTES_KEY_CHECK_MAX = 65_536;
+
+function checkedBytes(value: Uint8Array, name: string, seen: Map<object, unknown>): Uint8Array {
+  let proto: unknown;
+  let syms: symbol[];
+  try {
+    proto = Object.getPrototypeOf(value);
+    syms = Object.getOwnPropertySymbols(value);
+  } catch {
+    throw new SandboxError(`service ${name} exposed a revoked or trapping Proxy`);
+  }
+  if (proto !== null && !ALLOWED_PROTOTYPES.has(proto as object)) {
+    checkedDeep(proto, name, seen);
+  }
+  for (const sym of syms) {
+    let desc: PropertyDescriptor | undefined;
+    try {
+      desc = Object.getOwnPropertyDescriptor(value, sym);
+    } catch {
+      throw new SandboxError(`service ${name} exposed a revoked or trapping Proxy`);
+    }
+    if (!desc) continue;
+    if (desc.get !== undefined || desc.set !== undefined) {
+      throw new SandboxError(`service ${name} exposed an accessor property ${String(sym)}`);
+    }
+    checkedDeep(desc.value, name, seen);
+  }
+  if (value.byteLength > INLINE_BYTES_KEY_CHECK_MAX) {
+    const clean = value.slice();
+    seen.set(value, clean);
+    return clean;
+  }
+  let names: string[];
+  try {
+    names = Object.getOwnPropertyNames(value);
+  } catch {
+    throw new SandboxError(`service ${name} exposed a revoked or trapping Proxy`);
+  }
+  for (const key of names) {
+    const idx = Number(key);
+    if (Number.isInteger(idx) && idx >= 0 && idx < value.length && String(idx) === key) continue;
+    let desc: PropertyDescriptor | undefined;
+    try {
+      desc = Object.getOwnPropertyDescriptor(value, key);
+    } catch {
+      throw new SandboxError(`service ${name} exposed a revoked or trapping Proxy`);
+    }
+    if (!desc) continue;
+    if (desc.get !== undefined || desc.set !== undefined) {
+      throw new SandboxError(`service ${name} exposed an accessor property ${key}`);
+    }
+    checkedDeep(desc.value, name, seen);
+  }
+  return value;
+}
+
+function checkedDeep(value: unknown, name: string, seen = new Map<object, unknown>()): unknown {
   checked(value, name);
   if (value === null || (typeof value !== "object" && typeof value !== "function")) return value;
-  if (seen.has(value)) return value;
-  seen.add(value);
+  if (seen.has(value)) return seen.get(value);
+  seen.set(value, value);
   if (value instanceof WeakMap || value instanceof WeakSet) {
     throw new SandboxError(`service ${name} exposed a WeakMap or WeakSet`);
+  }
+  if (value instanceof Uint8Array) {
+    return checkedBytes(value, name, seen);
   }
   if (typeof value === "function") {
     let fnKeys: (string | symbol)[];
@@ -318,26 +377,35 @@ function checkedDeep(value: unknown, name: string, seen = new WeakSet<object>())
   if (isSignal) {
     checkedDeep(value.reason, name, seen);
   }
+  let mapChanged = false;
+  let nextMapEntries: [unknown, unknown][] | undefined;
+  let setChanged = false;
+  let nextSetItems: unknown[] | undefined;
   if (value instanceof Map) {
+    nextMapEntries = [];
     for (const [k, v] of value) {
-      checkedDeep(k, name, seen);
-      checkedDeep(v, name, seen);
+      const ck = checkedDeep(k, name, seen);
+      const cv = checkedDeep(v, name, seen);
+      if (!Object.is(ck, k) || !Object.is(cv, v)) mapChanged = true;
+      nextMapEntries.push([ck, cv]);
     }
   } else if (value instanceof Set) {
-    for (const item of value) checkedDeep(item, name, seen);
+    nextSetItems = [];
+    for (const item of value) {
+      const ci = checkedDeep(item, name, seen);
+      if (!Object.is(ci, item)) setChanged = true;
+      nextSetItems.push(ci);
+    }
   }
-  const isBytes = value instanceof Uint8Array;
   let keys: (string | symbol)[];
   try {
     keys = Reflect.ownKeys(value);
   } catch {
     throw new SandboxError(`service ${name} exposed a revoked or trapping Proxy`);
   }
+  let propChanged = false;
+  const descs: [string | symbol, PropertyDescriptor][] = [];
   for (const key of keys) {
-    if (isBytes && typeof key === "string") {
-      const idx = Number(key);
-      if (Number.isInteger(idx) && idx >= 0 && idx < value.length && String(idx) === key) continue;
-    }
     if (isSignal && typeof key === "symbol" && NATIVE_SIGNAL_SYMBOLS.has(key)) continue;
     let desc: PropertyDescriptor | undefined;
     try {
@@ -354,11 +422,18 @@ function checkedDeep(value: unknown, name: string, seen = new WeakSet<object>())
         desc.get === NATIVE_STACK_GET &&
         desc.set === NATIVE_STACK_SET
       ) {
+        descs.push([key, desc]);
         continue;
       }
       throw new SandboxError(`service ${name} exposed an accessor property ${String(key)}`);
     }
-    checkedDeep(desc.value, name, seen);
+    const cv = checkedDeep(desc.value, name, seen);
+    if (!Object.is(cv, desc.value)) {
+      propChanged = true;
+      descs.push([key, { ...desc, value: cv }]);
+    } else {
+      descs.push([key, desc]);
+    }
   }
   let proto: unknown;
   try {
@@ -368,6 +443,45 @@ function checkedDeep(value: unknown, name: string, seen = new WeakSet<object>())
   }
   if (proto !== null && !ALLOWED_PROTOTYPES.has(proto as object)) {
     checkedDeep(proto, name, seen);
+  }
+  if (mapChanged && nextMapEntries && proto === Map.prototype && descs.length === 0) {
+    const cleanMap = new Map(nextMapEntries);
+    seen.set(value, cleanMap);
+    return cleanMap;
+  }
+  if (setChanged && nextSetItems && proto === Set.prototype && descs.length === 0) {
+    const cleanSet = new Set(nextSetItems);
+    seen.set(value, cleanSet);
+    return cleanSet;
+  }
+  if (propChanged) {
+    if (Array.isArray(value) && proto === Array.prototype) {
+      const copy: unknown[] = new Array(value.length);
+      seen.set(value, copy);
+      for (const [k, d] of descs) {
+        if (k === "length") continue;
+        Object.defineProperty(copy, k, d);
+      }
+      return copy;
+    }
+    if (proto === Object.prototype || proto === null) {
+      const copy = Object.create(proto as object | null) as object;
+      seen.set(value, copy);
+      for (const [k, d] of descs) {
+        Object.defineProperty(copy, k, d);
+      }
+      return copy;
+    }
+    for (const [k, d] of descs) {
+      const cur = Object.getOwnPropertyDescriptor(value, k);
+      if (cur && !Object.is(cur.value, d.value)) {
+        try {
+          Object.defineProperty(value, k, d);
+        } catch {
+          throw new SandboxError(`service ${name} exposed a non-configurable large byte buffer on ${String(k)}`);
+        }
+      }
+    }
   }
   return value;
 }
@@ -391,10 +505,10 @@ function wrapCommandMap(name: string, commands: Record<string, unknown>): Record
     const wrappedConfirm =
       typeof spec.confirm === "function"
         ? (args: unknown) => {
-            checkedDeep(args, label);
+            const cleanArgs = checkedDeep(args, label);
             let res: unknown;
             try {
-              res = Reflect.apply(spec.confirm as (a: unknown) => unknown, spec, [args]);
+              res = Reflect.apply(spec.confirm as (a: unknown) => unknown, spec, [cleanArgs]);
             } catch (err) {
               checkedDeep(err, label);
               throw err;
@@ -419,11 +533,11 @@ function wrapCommandMap(name: string, commands: Record<string, unknown>): Record
       ...(spec.errs !== undefined ? { errs: spec.errs } : {}),
       ...(wrappedConfirm !== undefined ? { confirm: wrappedConfirm } : {}),
       async run(args: unknown, env?: unknown) {
-        checkedDeep(args, label);
-        if (env !== undefined) checkedDeep(env, label);
+        const cleanArgs = checkedDeep(args, label);
+        const cleanEnv = env !== undefined ? checkedDeep(env, label) : undefined;
         let pending: unknown;
         try {
-          pending = Reflect.apply(spec.run, spec, env === undefined ? [args] : [args, env]);
+          pending = Reflect.apply(spec.run, spec, env === undefined ? [cleanArgs] : [cleanArgs, cleanEnv]);
         } catch (err) {
           checkedDeep(err, label);
           throw err;

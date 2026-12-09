@@ -10,6 +10,12 @@ interface ArcNewDeck {
   readonly picture?: { readonly bytes: Uint8Array; readonly type: string; readonly w: number; readonly h: number };
   readonly take?: string;
   readonly audio?: { readonly bytes: Uint8Array; readonly mime: string; readonly dur: number; readonly name?: string };
+  readonly audioParts?: readonly {
+    readonly bytes: Uint8Array;
+    readonly mime: string;
+    readonly dur: number;
+    readonly lv?: string;
+  }[];
   readonly flips?: readonly ArcFlip[];
   readonly end?: number;
 }
@@ -105,6 +111,7 @@ export function driveArchive(model: ArchiveModel): ArchiveDriver {
             ...(deck.picture !== undefined ? { picture: deck.picture } : {}),
             ...(deck.take !== undefined ? { take: deck.take } : {}),
             ...(deck.audio !== undefined ? { audio: deck.audio } : {}),
+            ...(deck.audioParts !== undefined ? { audioParts: deck.audioParts } : {}),
             ...(deck.flips !== undefined ? { flips: deck.flips } : {}),
             ...(deck.end !== undefined ? { end: deck.end } : {}),
             ...(priv !== undefined ? { private: priv } : {}),

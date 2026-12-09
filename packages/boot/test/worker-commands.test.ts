@@ -355,3 +355,42 @@ test("Worker guest exposes refusal, preserves canonical SAID protocol words and 
     },
   });
 });
+
+test("prepareWorkerPlugin accepts >16 MB Uint8Array command arguments without property-enumeration RangeError", async () => {
+  const root = await createHost();
+  const code = `(require) => {
+    const { defineCommands, s } = require("@pol/app-kit");
+    return {
+      name: "largebytes",
+      inject: ["commands"],
+      apply(ctx) {
+        ctx.commands.register(defineCommands({
+          ingest: {
+            doc: "Ingest a >16 MB binary payload.",
+            effect: "write",
+            args: s.object({ bytes: s.bytes(50 * 1024 * 1024) }),
+            run: async ({ bytes }) => ({
+              ok: true,
+              data: { len: bytes.byteLength, head: bytes[0], tail: bytes[bytes.byteLength - 1] },
+            }),
+          },
+        }));
+      },
+    };
+  }`;
+
+  const prepared = await prepareWorkerPlugin("largebytes", code);
+  cleanups.push(() => prepared.dispose());
+  await root.use(prepared.plugin);
+
+  const size = 17 * 1024 * 1024;
+  const payload = new Uint8Array(size);
+  payload[0] = 0x25;
+  payload[size - 1] = 0x46;
+
+  const res = await prepared.invokeCommand("ingest", { bytes: payload });
+  expect(res).toEqual({
+    ok: true,
+    data: { len: size, head: 0x25, tail: 0x46 },
+  });
+});
