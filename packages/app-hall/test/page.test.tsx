@@ -29,6 +29,16 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i++) await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 10)));
 };
 
+const waitUntil = async <T,>(read: () => T | null | undefined, limitMs = 10_000): Promise<T> => {
+  const deadline = performance.now() + limitMs;
+  while (true) {
+    const hit = read();
+    if (hit) return hit;
+    if (performance.now() >= deadline) throw new Error("timed out waiting for element");
+    await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 10)));
+  }
+};
+
 const HALL: Hall = {
   settled: true,
   data: data.DATA,
@@ -207,13 +217,15 @@ test("语言 counts how far each language is covered as it is shown, shows only 
     "/settings/hall/lang/zh-Hant",
   ]);
   expect([...box.querySelectorAll(".hl-langs .hl-pct")].map((s) => s.textContent)).toEqual(["50%", "50%", "100%", "50%"]);
-  const trigger = box.querySelector("button.hl-lang-pick") as HTMLButtonElement;
+  const trigger = await waitUntil(() => box.querySelector<HTMLButtonElement>('button.hl-lang-pick[role="combobox"]'));
   expect(trigger.textContent).toBe("跟随浏览器");
   await act(async () => {
     trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
   });
-  await settle();
-  const items = [...document.querySelectorAll<HTMLElement>(".ui-select-item")];
+  const items = await waitUntil(() => {
+    const found = [...document.querySelectorAll<HTMLElement>(".ui-select-item")];
+    return found.length > 0 ? found : null;
+  });
   expect(items[0]?.querySelector(".ui-select-hint")?.textContent).toBe("简体中文");
   const en = items.find((el) => el.textContent?.includes("English"));
   await act(async () => {
