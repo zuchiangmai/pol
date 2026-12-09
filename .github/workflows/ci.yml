@@ -12,6 +12,7 @@ permissions:
   contents: read
   pull-requests: read
   checks: read
+  actions: read
 
 # The runs of one pull request share a group, and a newer one cancels the
 # older. A run on main is alone in its group (its run id), so no later commit
@@ -72,7 +73,9 @@ jobs:
 
       - name: Compute content-addressed test digests
         if: github.event_name == 'pull_request'
-        run: node scripts/test-cache.ts --write-manifest "$RUNNER_TEMP/test-digests.json"
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/test-cache.ts --write-manifest "$RUNNER_TEMP/test-digests.json" --head "$PR_HEAD" --tree "$(git rev-parse HEAD^{tree})"
 
       - name: Cache node_modules
         id: deps
@@ -85,7 +88,16 @@ jobs:
             packages/client/*/node_modules
             market/*/node_modules
             vendor/*/node_modules
-          key: pol-nm-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'packages/client/*/package.json', 'market/*/package.json', 'vendor/*/package.json') }}
+          key: pol-nm-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json') }}
+
+      - name: Restore npm cache
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: pol-npm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            pol-npm-v1-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install dependencies
         if: steps.deps.outputs.cache-hit != 'true'
@@ -135,7 +147,7 @@ jobs:
 
       - name: Plan uncached tests for this shard
         id: plan
-        run: node scripts/test-shard.ts "${{ matrix.part }}/8" --cache-file .cache/test-pass/digests.json --plan-out "$RUNNER_TEMP/shard-plan.json" >> "$GITHUB_OUTPUT"
+        run: node scripts/test-shard.ts "${{ matrix.part }}/8" --cache-file .cache/test-pass/digests.json --timings-file .cache/test-pass/timings.json --plan-out "$RUNNER_TEMP/shard-plan.json" >> "$GITHUB_OUTPUT"
 
       - name: Cache node_modules
         id: deps
@@ -149,7 +161,16 @@ jobs:
             packages/client/*/node_modules
             market/*/node_modules
             vendor/*/node_modules
-          key: pol-nm-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'packages/client/*/package.json', 'market/*/package.json', 'vendor/*/package.json') }}
+          key: pol-nm-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json') }}
+
+      - name: Restore npm cache
+        if: steps.plan.outputs.empty != 'true' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: pol-npm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            pol-npm-v1-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install dependencies
         if: steps.plan.outputs.empty != 'true' && steps.deps.outputs.cache-hit != 'true'
@@ -157,7 +178,17 @@ jobs:
 
       - name: Run this part of the tests
         if: steps.plan.outputs.empty != 'true'
-        run: node scripts/test-shard.ts --run-plan "$RUNNER_TEMP/shard-plan.json"
+        run: node scripts/test-shard.ts --run-plan "$RUNNER_TEMP/shard-plan.json" --timings-out "$RUNNER_TEMP/shard-${{ matrix.part }}.json"
+
+      - name: Upload shard timings
+        if: steps.plan.outputs.empty != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pol-test-timings-${{ github.run_id }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/shard-${{ matrix.part }}.json
+          if-no-files-found: ignore
+          retention-days: 1
+          overwrite: true
 
   verify:
     name: Verify
@@ -184,6 +215,15 @@ jobs:
             [ "$GATES" = success ] && [ "$TESTS" = success ]
           fi
 
+      - name: Download shard timings
+        if: (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && needs.tests.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: pol-test-timings-${{ github.run_id }}-*
+          path: ${{ runner.temp }}/timings
+          merge-multiple: true
+        continue-on-error: true
+
       - name: Restore verified test cache (PR)
         if: github.event_name == 'pull_request'
         uses: actions/cache/restore@v4
@@ -200,11 +240,12 @@ jobs:
           name: pol-test-digests-${{ github.run_id }}
           path: ${{ runner.temp }}/digests
 
-      - name: Merge verified test digests (PR)
+      - name: Merge verified test digests and timings (PR)
         id: merge_pr
         if: github.event_name == 'pull_request'
         env:
           MANIFEST: ${{ runner.temp }}/digests/test-digests.json
+          TIMINGS_DIR: ${{ runner.temp }}/timings
         run: |
           python3 - <<'PY'
           import json, os, pathlib, re
@@ -233,9 +274,40 @@ jobs:
           trimmed = ordered[-12000:]
           cache_path.parent.mkdir(parents=True, exist_ok=True)
           cache_path.write_text(json.dumps({"version": 1, "schema": schema, "digests": trimmed}) + "\n", "utf-8")
-          print(f"test-cache: merged {len(incoming)} digest(s) ({added} new)")
+
+          valid_files = set(manifest["files"].keys())
+          timings_path = pathlib.Path(".cache/test-pass/timings.json")
+          existing_timings = {}
+          if timings_path.is_file():
+              try:
+                  parsed_t = json.loads(timings_path.read_text("utf-8"))
+                  if parsed_t.get("version") == 1 and isinstance(parsed_t.get("timings"), dict):
+                      existing_timings = {k: round(v) for k, v in parsed_t["timings"].items() if isinstance(v, (int, float)) and v >= 0}
+              except Exception:
+                  existing_timings = {}
+          merged_timings = {k: v for k, v in existing_timings.items() if k in valid_files}
+          measured = 0
+          timings_dir = pathlib.Path(os.environ["TIMINGS_DIR"])
+          if timings_dir.is_dir():
+              for shard_file in sorted(timings_dir.glob("*.json")):
+                  try:
+                      shard_data = json.loads(shard_file.read_text("utf-8"))
+                      if shard_data.get("version") == 1 and isinstance(shard_data.get("timings"), dict):
+                          for k, v in shard_data["timings"].items():
+                              if k in valid_files and isinstance(v, (int, float)) and v >= 0:
+                                  prev = merged_timings.get(k)
+                                  merged_timings[k] = round(prev * 0.6 + v * 0.4) if prev is not None else round(v)
+                                  measured += 1
+                  except Exception:
+                      pass
+          sorted_timings = dict(sorted(merged_timings.items()))
+          timings_changed = sorted_timings != existing_timings
+          if sorted_timings and (timings_changed or not timings_path.is_file()):
+              timings_path.write_text(json.dumps({"version": 1, "timings": sorted_timings}) + "\n", "utf-8")
+
+          print(f"test-cache: merged {len(incoming)} digest(s) ({added} new), {measured} timing(s) ({len(sorted_timings)} total)")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write(f"changed={'true' if added > 0 else 'false'}\n")
+              out.write(f"changed={'true' if (added > 0 or timings_changed) else 'false'}\n")
           PY
 
       - name: Save verified test cache (PR)
@@ -266,10 +338,10 @@ jobs:
           restore-keys: |
             pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Record verified test digests (main)
+      - name: Record verified test digests and timings (main)
         id: merge_main
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: node scripts/test-cache.ts --record .cache/test-pass/digests.json >> "$GITHUB_OUTPUT"
+        run: node scripts/test-cache.ts --record .cache/test-pass/digests.json --timings-file .cache/test-pass/timings.json --timings-dir "$RUNNER_TEMP/timings" >> "$GITHUB_OUTPUT"
 
       - name: Save verified test cache (main)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.merge_main.outputs.changed == 'true'
@@ -290,7 +362,16 @@ jobs:
             packages/client/*/node_modules
             market/*/node_modules
             vendor/*/node_modules
-          key: pol-nm-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'packages/client/*/package.json', 'market/*/package.json', 'vendor/*/package.json') }}
+          key: pol-nm-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json') }}
+
+      - name: Restore npm cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: pol-npm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            pol-npm-v1-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install dependencies
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
