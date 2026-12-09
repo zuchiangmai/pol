@@ -1,5 +1,5 @@
 import type { Grants } from "@pol/app-kit";
-import { PAGE_SERVICES } from "@pol/app-kit";
+import { derive, PAGE_SERVICES } from "@pol/app-kit";
 import { type CardCtx, cardOf } from "./card.ts";
 
 export { types } from "./types.ts";
@@ -12,5 +12,9 @@ export const grants: Grants = {
 };
 
 export function apply(ctx: CardCtx): void {
-  ctx.provide("model.card", cardOf(ctx));
+  const model = cardOf(ctx);
+  ctx.provide("model.card", model);
+  ctx.provide("domain.card", {
+    cards: derive([model.sources.cards], (snap) => snap),
+  });
 }

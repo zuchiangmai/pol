@@ -6,9 +6,12 @@ export type { ShowChoice } from "./records.ts";
 export { types } from "./types.ts";
 
 export const name = "plaza";
-export const inject = PAGE_SERVICES;
+export const inject = {
+  required: PAGE_SERVICES,
+  optional: ["domain.events", "domain.archive"],
+} as const;
 export const grants: Grants = { keys: { types: ["plaza/show"] } };
 
-export function apply(ctx: AppContext<(typeof PAGE_SERVICES)[number]>): void {
+export function apply(ctx: AppContext<(typeof PAGE_SERVICES)[number], "domain.events" | "domain.archive">): void {
   ctx.provide("model.plaza", plazaOf(ctx, Shows));
 }
