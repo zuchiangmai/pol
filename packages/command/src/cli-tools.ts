@@ -1,6 +1,13 @@
+import { type CommandMap, commandDescriptorsOf, commandToolsJsonSchema } from "@pol/contract/outcome";
 import { type Context, Service } from "cordis";
+import { createHostAgentCommands, runAgentCli } from "./agent.ts";
 import type {} from "./cli-runner.ts";
+import { createCompletionCommands, runCompletionCli } from "./completion.ts";
+import { createHostCommands, runHostCli } from "./host-ops.ts";
+import { createPluginCommands, runPluginCli } from "./plugin-dev.ts";
 import type {} from "./service.ts";
+import { createSvcCommands, runSvcCli } from "./svc.ts";
+import type { AppCatalogMeta, AppSchemaEntry } from "./types.ts";
 
 declare module "cordis" {
   interface Context {
@@ -22,8 +29,95 @@ export interface CliToolIo {
 
 export interface CliToolEntry {
   readonly name: string;
+  readonly title?: string;
   readonly summary: string;
+  readonly commands?: CommandMap;
   readonly run: (argv: readonly string[], io?: CliToolIo) => number | Promise<number>;
+}
+
+export const BUILTIN_CLI_TOOL_NAMES = ["host-agent", "svc", "host", "plugin", "completion"] as const;
+
+export function cliToolSchemaOf(entry: CliToolEntry): AppSchemaEntry | undefined {
+  if (!entry.commands || Object.keys(entry.commands).length === 0) return undefined;
+  const commands = commandDescriptorsOf(entry.commands);
+  return {
+    app: entry.name,
+    group: "system",
+    title: entry.title ?? entry.name,
+    summary: entry.summary,
+    commands,
+    tools: commandToolsJsonSchema(entry.name, commands),
+  };
+}
+
+function buildBuiltinCliToolEntries(ctx?: Context): readonly CliToolEntry[] {
+  const getCliIo = (): CliToolIo | undefined => (ctx ? (ctx.get("cliIo", false) as CliToolIo | undefined) : undefined);
+  const getDataDir = (): string | undefined => ctx?.get("commands", false)?.dataDir;
+  const getCity = (): string | undefined => {
+    const city = ctx?.get("commands", false)?.cityDid;
+    return city && city !== "" ? city : undefined;
+  };
+  const getFetch = (): typeof fetch | undefined => getCliIo()?.fetch;
+  const getCatalog = (): readonly AppCatalogMeta[] => ctx?.get("commandCatalog", false)?.catalog ?? [];
+
+  return [
+    {
+      name: "host-agent",
+      title: "Host Agent",
+      summary: "Drive host agent jobs over zu-svc",
+      commands: createHostAgentCommands({ getDataDir, getCity, getFetch }),
+      run: (argv, io) => runAgentCli(argv, io),
+    },
+    {
+      name: "svc",
+      title: "Host Services",
+      summary: "Inspect and call host zu-svc services",
+      commands: createSvcCommands({ getDataDir, getCity, getFetch }),
+      run: (argv, io) => runSvcCli(argv, io),
+    },
+    {
+      name: "host",
+      title: "Host Operations",
+      summary: "Inspect, back up, verify, restore, copy, and sync host data directories",
+      commands: createHostCommands({
+        getDataDir,
+        now: () => getCliIo()?.now?.() ?? new Date(),
+        freeBytes: (dir) => getCliIo()?.freeBytes?.(dir),
+        rsync: (args) => getCliIo()?.rsync?.(args),
+      }),
+      run: (argv, io) => runHostCli(argv, io),
+    },
+    {
+      name: "plugin",
+      title: "Plugin Developer Tools",
+      summary: "Scaffold, build, and check workshop plugins",
+      commands: createPluginCommands({
+        cwd: () => getCliIo()?.cwd?.() ?? process.cwd(),
+      }),
+      run: (argv, io) => runPluginCli(argv, io),
+    },
+    {
+      name: "completion",
+      title: "Shell Completions",
+      summary: "Generate bash, zsh, or fish shell completions",
+      commands: createCompletionCommands(getCatalog),
+      run: (argv, io) => runCompletionCli(argv, io, getCatalog()),
+    },
+  ];
+}
+
+let staticToolSchemasCache: readonly AppSchemaEntry[] | undefined;
+
+export function loadAllCliToolSchemas(): readonly AppSchemaEntry[] {
+  if (staticToolSchemasCache) return staticToolSchemasCache;
+  staticToolSchemasCache = buildBuiltinCliToolEntries()
+    .map(cliToolSchemaOf)
+    .filter((entry): entry is AppSchemaEntry => entry !== undefined);
+  return staticToolSchemasCache;
+}
+
+export function loadCliToolSchema(name: string): AppSchemaEntry | undefined {
+  return loadAllCliToolSchemas().find((entry) => entry.app === name);
 }
 
 export class CliToolsService extends Service {
@@ -33,54 +127,13 @@ export class CliToolsService extends Service {
     version: "0.1.0",
   };
 
-  private readonly serviceCtx: Context;
   private readonly entries = new Map<string, CliToolEntry>();
 
   constructor(ctx: Context) {
     super(ctx, "cliTools");
-    this.serviceCtx = ctx;
-
-    this.register({
-      name: "agent",
-      summary: "Drive host agent jobs over zu-svc",
-      run: async (argv, io) => {
-        const { runAgentCli } = await import("./agent.ts");
-        return runAgentCli(argv, io);
-      },
-    });
-    this.register({
-      name: "svc",
-      summary: "Inspect and call host zu-svc services",
-      run: async (argv, io) => {
-        const { runSvcCli } = await import("./svc.ts");
-        return runSvcCli(argv, io);
-      },
-    });
-    this.register({
-      name: "host",
-      summary: "Inspect, back up, verify, restore, copy, and sync host data directories",
-      run: async (argv, io) => {
-        const { runHostCli } = await import("./host-ops.ts");
-        return runHostCli(argv, io);
-      },
-    });
-    this.register({
-      name: "plugin",
-      summary: "Scaffold, build, and check workshop plugins",
-      run: async (argv, io) => {
-        const { runPluginCli } = await import("./plugin-dev.ts");
-        return runPluginCli(argv, io);
-      },
-    });
-    this.register({
-      name: "completion",
-      summary: "Generate bash, zsh, or fish shell completions",
-      run: async (argv, io) => {
-        const { runCompletionCli } = await import("./completion.ts");
-        const catalog = this.serviceCtx.get("commandCatalog", false)?.catalog ?? [];
-        return runCompletionCli(argv, io, catalog);
-      },
-    });
+    for (const entry of buildBuiltinCliToolEntries(ctx)) {
+      this.register(entry);
+    }
   }
 
   register(entry: CliToolEntry): () => void {

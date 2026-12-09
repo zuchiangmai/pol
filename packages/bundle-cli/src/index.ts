@@ -6,6 +6,7 @@ export const cliDeviceOverlay = {
     { op: "config", id: "log", config: { level: 0 } },
     { op: "insert", row: { id: "node-storage", name: "@pol/device/node-storage", config: { dir: "" } } },
     { op: "insert", row: { id: "command-catalog", name: "@pol/bundle-cli/catalog-plugin" } },
+    { op: "insert", row: { id: "cli-tools", name: "@pol/command/cli-tools" } },
     { op: "insert", row: { id: "commands", name: "@pol/command" } },
     { op: "config", id: "confirm", config: { policy: "prompt" } },
     { op: "config", id: "link", config: {} },
@@ -37,10 +38,7 @@ export const cliDeviceOverlay = {
 
 export const cliLayer = {
   source: "pol-cli-runner",
-  patches: [
-    { op: "insert", row: { id: "cli-runner", name: "@pol/command/cli-runner" } },
-    { op: "insert", row: { id: "cli-tools", name: "@pol/command/cli-tools" } },
-  ],
+  patches: [{ op: "insert", row: { id: "cli-runner", name: "@pol/command/cli-runner" } }],
 } as const satisfies Layer;
 
 export const mcpLayer = {

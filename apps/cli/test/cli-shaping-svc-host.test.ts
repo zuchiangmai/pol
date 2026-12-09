@@ -7,9 +7,9 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { APP_CATALOG } from "@pol/bundle-cli/catalog";
 import { runAgentCli } from "@pol/command/agent";
-import { runCompletionCli } from "@pol/command/completion";
+import { AGENT_SUBS, HOST_AGENT_SUBS, HOST_SUBS, runCompletionCli } from "@pol/command/completion";
 import { runHostCli } from "@pol/command/host-ops";
-import { containsControlChar, parseFieldsFlag, parseMaxItemsFlag, shapeOutputData } from "@pol/command/shaping";
+import { containsControlChar, parseCursorFlag, parseFieldsFlag, parseMaxItemsFlag, shapeOutputData } from "@pol/command/shaping";
 import { runSvcCli } from "@pol/command/svc";
 import { Services, svcCall, svcList } from "@pol/host";
 import { NonceStore, randomSecretKey, secretKeySigner, service, toHex, type ValueMap } from "@pol/zu";
@@ -128,7 +128,7 @@ test("browser-only profiles allow --dump and reject Node execution cleanly with 
   }
 }, 30_000);
 
-test("pol agent supports --help on all subcommands and emits structured JSON errors on failure", async () => {
+test("pol host-agent supports --help on all subcommands and emits structured JSON errors on failure", async () => {
   const subcommands = ["start", "get", "watch", "approve", "say", "stop", "list"] as const;
   for (const sub of subcommands) {
     const out: string[] = [];
@@ -138,7 +138,7 @@ test("pol agent supports --help on all subcommands and emits structured JSON err
       stderr: (line) => err.push(line),
     });
     expect(code).toBe(0);
-    expect(out.join("\n")).toContain(`pol agent ${sub}`);
+    expect(out.join("\n")).toContain(`pol host-agent ${sub}`);
     expect(err).toEqual([]);
   }
 
@@ -165,7 +165,7 @@ test("pol agent supports --help on all subcommands and emits structured JSON err
     error: { code: "invalid", retryable: false },
   });
   expect(missingHostJson.error.messageKey).toContain("--host");
-  expect(missingHostJson.error.nextStep).toContain("pol agent list --help");
+  expect(missingHostJson.error.nextStep).toContain("pol host-agent list --help");
 
   const missingAsk = await runCap(["start", "--host", "http://127.0.0.1:9999", "--json"]);
   expect(missingAsk.code).toBe(2);
@@ -209,6 +209,14 @@ test("shaping helpers parse flags, project smartly with dot-paths, and cap array
   expect(() => parseMaxItemsFlag("-2")).toThrow();
   expect(() => parseMaxItemsFlag("3.5")).toThrow();
 
+  expect(parseCursorFlag("0")).toBe(0);
+  expect(parseCursorFlag("5")).toBe(5);
+  expect(() => parseCursorFlag("-1")).toThrow();
+  expect(() => parseCursorFlag("")).toThrow();
+  expect(() => parseCursorFlag("1.5")).toThrow();
+  expect(() => parseCursorFlag("abc")).toThrow();
+  expect(() => parseCursorFlag("2\x00")).toThrow();
+
   const untouched = shapeOutputData({ a: 1, b: [1, 2, 3] }, {});
   expect(untouched).toEqual({ data: { a: 1, b: [1, 2, 3] } });
   expect(untouched.meta).toBeUndefined();
@@ -234,8 +242,32 @@ test("shaping helpers parse flags, project smartly with dot-paths, and cap array
   expect(smartWrapped.meta).toEqual({
     fields: ["id", "title", "author.name"],
     maxItems: 2,
+    nextCursor: "2",
     truncated: true,
     truncatedArrays: { events: { shown: 2, total: 3 } },
+  });
+
+  const smartPage2 = shapeOutputData(
+    {
+      events: [
+        { id: "e1", title: "Alpha", body: "long text" },
+        { id: "e2", title: "Beta", body: "more text" },
+        { id: "e3", title: "Gamma", body: "third text" },
+      ],
+      total: 50,
+    },
+    { fields: ["id", "title"], maxItems: 2, cursor: 2 },
+  );
+  expect(smartPage2.data).toEqual({
+    events: [{ id: "e3", title: "Gamma" }],
+    total: 50,
+  });
+  expect(smartPage2.meta).toEqual({
+    fields: ["id", "title"],
+    maxItems: 2,
+    cursor: 2,
+    truncated: true,
+    truncatedArrays: { events: { shown: 1, total: 3 } },
   });
 
   const topLevelOnly = shapeOutputData({ id: "1", meta: { id: "m1", hidden: "x" }, extra: "drop" }, { fields: ["id", "meta.id"] });
@@ -252,6 +284,7 @@ test("shaping helpers parse flags, project smartly with dot-paths, and cap array
   expect(arrayTop.meta).toEqual({
     fields: ["name"],
     maxItems: 1,
+    nextCursor: "1",
     truncated: true,
     truncatedArrays: { $: { shown: 1, total: 2 } },
   });
@@ -288,9 +321,39 @@ test("--fields and --max-items shape real notes list and events list outputs via
   expect(shapedJson.meta).toEqual({
     fields: ["text"],
     maxItems: 2,
+    nextCursor: "2",
     truncated: true,
     truncatedArrays: { notes: { shown: 2, total: 3 } },
   });
+
+  const page2Notes = runPol(["notes", "list", "--local", "--json", "--fields", "text", "--max-items", "2", "--cursor", "2", "--dir", dir]);
+  expect(page2Notes.status, page2Notes.stderr).toBe(0);
+  const page2Json = JSON.parse(page2Notes.stdout) as {
+    ok: boolean;
+    data: { notes: Record<string, unknown>[] };
+    meta: {
+      fields: string[];
+      maxItems: number;
+      cursor: number;
+      nextCursor?: string;
+      truncated: boolean;
+      truncatedArrays: Record<string, { shown: number; total: number }>;
+    };
+  };
+  expect(page2Json.ok).toBe(true);
+  expect(page2Json.data.notes).toHaveLength(1);
+  expect(page2Json.meta).toEqual({
+    fields: ["text"],
+    maxItems: 2,
+    cursor: 2,
+    truncated: true,
+    truncatedArrays: { notes: { shown: 1, total: 3 } },
+  });
+  expect(page2Json.data.notes[0]?.text).not.toBe(shapedJson.data.notes[0]?.text);
+  expect(page2Json.data.notes[0]?.text).not.toBe(shapedJson.data.notes[1]?.text);
+
+  const badCursor = runPol(["notes", "list", "--local", "--json", "--max-items", "2", "--cursor", "-1", "--dir", dir]);
+  expect(badCursor.status).toBe(2);
 
   const cityDid = "did:zu:city00000000000000000001";
   for (const [title, start] of [
@@ -334,9 +397,11 @@ test("--fields and --max-items shape real notes list and events list outputs via
   const helpMain = runPol(["--help"]);
   expect(helpMain.stdout).toContain("--fields");
   expect(helpMain.stdout).toContain("--max-items");
+  expect(helpMain.stdout).toContain("--cursor");
   const helpCmd = runPol(["notes", "list", "--help"]);
   expect(helpCmd.stdout).toContain("--fields");
   expect(helpCmd.stdout).toContain("--max-items");
+  expect(helpCmd.stdout).toContain("--cursor");
 }, 30_000);
 
 test("control characters are rejected with exit 2 across protected flags and names", () => {
@@ -532,6 +597,37 @@ test("pol svc list, schema, call, and --dry-run work against a live zu-svc HTTP 
     expect(calledJson.meta.truncated).toBe(true);
     expect(calledJson.meta.truncatedArrays.items).toEqual({ shown: 2, total: 3 });
 
+    const calledPage2 = await captureSvc(
+      [
+        "call",
+        "demo",
+        "ping",
+        "--host",
+        host,
+        "--input",
+        "-",
+        "--key-file",
+        keyFile,
+        "--fields",
+        "id,label",
+        "--max-items",
+        "2",
+        "--cursor",
+        "2",
+        "--json",
+      ],
+      '{"who":"alice"}',
+    );
+    expect(calledPage2.code, calledPage2.err.join("\n")).toBe(0);
+    const calledPage2Json = JSON.parse(calledPage2.out[0] ?? "{}") as {
+      ok: boolean;
+      data: { greeting: string; items: { id: string; label: string }[] };
+      meta: { cursor: number; nextCursor?: string; truncated: boolean };
+    };
+    expect(calledPage2Json.data.items).toEqual([{ id: "i3", label: "Third" }]);
+    expect(calledPage2Json.meta.cursor).toBe(2);
+    expect(calledPage2Json.meta.nextCursor).toBeUndefined();
+
     const viaBin = await runPolAsync(["svc", "list", "--host", host, "--key-file", keyFile]);
     expect(viaBin.status, viaBin.stderr).toBe(0);
     expect(viaBin.stdout).toContain("demo");
@@ -637,8 +733,8 @@ test("pol host status inspects host.sqlite, city.json, and blobs read-only witho
   expect(JSON.parse(missingDir.stdout)).toMatchObject({ ok: false, error: { code: "not_found" } });
 });
 
-test("pol completion generates bash, zsh, and fish scripts covering built-ins, all 32 apps, and global flags", () => {
-  const builtins = ["agent", "resume", "mcp", "svc", "host", "completion"] as const;
+test("pol completion generates bash, zsh, and fish scripts covering built-ins, all 32 apps, level-2 subcommands, and global flags", () => {
+  const builtins = ["host-agent", "resume", "mcp", "svc", "host", "plugin", "completion"] as const;
   const expectedFlags = [
     "--help",
     "--version",
@@ -649,6 +745,7 @@ test("pol completion generates bash, zsh, and fish scripts covering built-ins, a
     "--dry-run",
     "--fields",
     "--max-items",
+    "--cursor",
     "--idempotency-key",
     "--pass",
     "--dir",
@@ -662,6 +759,15 @@ test("pol completion generates bash, zsh, and fish scripts covering built-ins, a
     expect(res.status, res.stderr).toBe(0);
     for (const builtin of builtins) {
       expect(res.stdout).toContain(builtin);
+    }
+    for (const sub of HOST_SUBS) {
+      expect(res.stdout).toContain(sub);
+    }
+    for (const sub of HOST_AGENT_SUBS) {
+      expect(res.stdout).toContain(sub);
+    }
+    for (const sub of AGENT_SUBS) {
+      expect(res.stdout).toContain(sub);
     }
     for (const app of APP_CATALOG) {
       expect(res.stdout).toContain(app.app);

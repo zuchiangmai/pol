@@ -13,7 +13,7 @@ import { expect, test } from "vitest";
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 
-test("pol agent CLI drives start, watch, approve, and list over authenticated zu-svc HTTP", async () => {
+test("pol host-agent CLI drives start, watch, approve, and list over authenticated zu-svc HTTP", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-cli-agent-"));
   const secret = randomSecretKey();
   const signer = secretKeySigner(secret);

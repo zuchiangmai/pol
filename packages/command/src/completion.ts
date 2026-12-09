@@ -1,3 +1,4 @@
+import { type CommandMap, defineCommands, s } from "@pol/app-kit";
 import type { AppCatalogMeta } from "./types.ts";
 
 export type CompletionShell = "bash" | "zsh" | "fish";
@@ -13,12 +14,12 @@ const DEFAULT_IO: CompletionCliIo = {
 };
 
 const BUILTIN_SUBCOMMANDS = [
-  { name: "agent", summary: "Drive host agent jobs over zu-svc" },
+  { name: "host-agent", summary: "Drive host agent jobs over zu-svc" },
   { name: "config", summary: "Read or update persistent CLI user defaults" },
   { name: "resume", summary: "Approve and execute a pending command token" },
   { name: "mcp", summary: "Start the stdio Model Context Protocol server" },
   { name: "svc", summary: "Inspect and call host zu-svc services" },
-  { name: "host", summary: "Inspect a host data directory read-only" },
+  { name: "host", summary: "Inspect, back up, verify, restore, copy, and sync host data directories" },
   { name: "daemon", summary: "Manage local warm CLI daemon" },
   { name: "plugin", summary: "Scaffold, build, and check workshop plugins" },
   { name: "completion", summary: "Generate bash, zsh, or fish shell completions" },
@@ -37,6 +38,7 @@ const GLOBAL_FLAGS = [
   "--dry-run",
   "--fields",
   "--max-items",
+  "--cursor",
   "--idempotency-key",
   "--pass",
   "--dir",
@@ -46,11 +48,12 @@ const GLOBAL_FLAGS = [
   "--out",
 ] as const;
 
-const AGENT_SUBS = ["start", "get", "watch", "approve", "say", "stop", "list"] as const;
+export const HOST_AGENT_SUBS = ["start", "get", "watch", "approve", "say", "stop", "list"] as const;
+export const AGENT_SUBS = ["status", "list", "open", "start", "approve", "say", "stop"] as const;
 const CONFIG_SUBS = ["set", "get", "list", "unset"] as const;
 const CONFIG_KEYS = ["city", "host", "local", "daemon"] as const;
 const SVC_SUBS = ["list", "schema", "call"] as const;
-const HOST_SUBS = ["status"] as const;
+export const HOST_SUBS = ["status", "backup", "verify", "restore", "copy", "push"] as const;
 const DAEMON_SUBS = ["start", "status", "stop"] as const;
 const PLUGIN_SUBS = ["init", "build", "check"] as const;
 const COMPLETION_SHELLS = ["bash", "zsh", "fish"] as const;
@@ -89,9 +92,15 @@ function renderBash(apps: readonly AppCatalogMeta[]): string {
   fi
 
   case "\${cmd}" in
+    host-agent)
+      if [[ \${COMP_CWORD} -eq 2 ]]; then
+        COMPREPLY=( $(compgen -W "${HOST_AGENT_SUBS.join(" ")} --help --schema" -- "\${cur}") )
+        return 0
+      fi
+      ;;
     agent)
       if [[ \${COMP_CWORD} -eq 2 ]]; then
-        COMPREPLY=( $(compgen -W "${AGENT_SUBS.join(" ")} --help" -- "\${cur}") )
+        COMPREPLY=( $(compgen -W "${AGENT_SUBS.join(" ")} --help --schema" -- "\${cur}") )
         return 0
       fi
       ;;
@@ -168,9 +177,15 @@ ${flagItems}
   fi
 
   case "\${words[2]}" in
+    host-agent)
+      if (( CURRENT == 3 )); then
+        compadd -- ${HOST_AGENT_SUBS.join(" ")} --help --schema
+        return
+      fi
+      ;;
     agent)
       if (( CURRENT == 3 )); then
-        compadd -- ${AGENT_SUBS.join(" ")} --help
+        compadd -- ${AGENT_SUBS.join(" ")} --help --schema
         return
       fi
       ;;
@@ -231,6 +246,9 @@ function renderFish(apps: readonly AppCatalogMeta[]): string {
     if (BUILTIN_NAMES.has(entry.app)) continue;
     lines.push(`complete -c pol -n '__fish_use_subcommand' -a '${entry.app}' -d '${escapeSingleQuoted(entry.summary)}'`);
   }
+  for (const sub of HOST_AGENT_SUBS) {
+    lines.push(`complete -c pol -n '__fish_seen_subcommand_from host-agent' -a '${sub}'`);
+  }
   for (const sub of AGENT_SUBS) {
     lines.push(`complete -c pol -n '__fish_seen_subcommand_from agent' -a '${sub}'`);
   }
@@ -289,4 +307,32 @@ export function runCompletionCli(argv: readonly string[], io: CompletionCliIo = 
   }
   io.stdout(renderCompletion(shell, apps));
   return 0;
+}
+
+export function createCompletionCommands(getApps: () => readonly AppCatalogMeta[] = () => []): CommandMap {
+  return defineCommands({
+    generate: {
+      doc: "Generate a bash, zsh, or fish shell completion script for pol.",
+      effect: "read",
+      args: s.object({
+        shell: s.doc(s.oneOf("bash", "zsh", "fish"), "Target shell (bash, zsh, or fish)"),
+      }),
+      ret: s.object({
+        shell: s.oneOf("bash", "zsh", "fish"),
+        script: s.string(500_000),
+      }),
+      errs: {
+        invalid: "Unsupported shell; expected bash, zsh, or fish.",
+      },
+      async run(args) {
+        return {
+          ok: true,
+          data: {
+            shell: args.shell,
+            script: renderCompletion(args.shell, getApps()),
+          },
+        };
+      },
+    },
+  });
 }

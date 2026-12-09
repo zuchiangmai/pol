@@ -7,7 +7,7 @@ import { profiles } from "@pol/profiles";
 import type { Context } from "cordis";
 import { afterEach, describe, expect, test } from "vitest";
 import { type CliToolIo, CliToolsService } from "../src/cli-tools.ts";
-import { renderCompletion } from "../src/completion.ts";
+import { AGENT_SUBS, HOST_AGENT_SUBS, HOST_SUBS, renderCompletion } from "../src/completion.ts";
 
 function localDeviceOverlay(dir: string): Layer {
   return {
@@ -54,19 +54,30 @@ describe("CliToolsService Cordis plugin", () => {
     }
   });
 
-  test("profiles.cli includes cli-tools row and mounts CliToolsService with all 5 built-in tools", async () => {
-    const cliDump = dump(compose(profiles.cli.layers));
-    expect(cliDump).toContain("cli-tools  @pol/command/cli-tools");
+  test("profiles.cli, profiles.mcp, and profiles.daemon include cli-tools row and mount CliToolsService with all 5 built-in tools", async () => {
+    for (const profileName of ["cli", "mcp", "daemon"] as const) {
+      const profileDump = dump(compose(profiles[profileName].layers));
+      expect(profileDump).toContain("cli-tools  @pol/command/cli-tools");
+    }
 
     const dir = makeTempDir("pol-cli-tools-");
     app = await boot(profiles.cli, [localDeviceOverlay(dir)], { modules: buildCliModules() });
     expect(app.ctx.cliTools).toBeInstanceOf(CliToolsService);
 
     const names = app.ctx.cliTools.list().map((entry) => entry.name);
-    expect(names).toEqual(["agent", "svc", "host", "plugin", "completion"]);
+    expect(names).toEqual(["host-agent", "svc", "host", "plugin", "completion"]);
     for (const name of names) {
-      expect(app.ctx.cliTools.get(name)?.name).toBe(name);
+      const entry = app.ctx.cliTools.get(name);
+      expect(entry?.name).toBe(name);
+      expect(entry?.commands).toBeDefined();
+      expect(Object.keys(entry?.commands ?? {}).length).toBeGreaterThan(0);
+      const viaCommands = await app.ctx.commands.commandsOf(name);
+      expect(viaCommands).toBe(entry?.commands);
     }
+
+    const hostCmds = await app.ctx.commands.commandsOf("host");
+    expect(Boolean(hostCmds?.restore?.confirm)).toBe(true);
+    expect(Boolean(hostCmds?.push?.confirm)).toBe(true);
 
     const unknownCap = captureIo();
     expect(await app.ctx.cliTools.run("nonexistent", [], unknownCap.io)).toBe(2);
@@ -100,7 +111,7 @@ describe("CliToolsService Cordis plugin", () => {
 
     await fiber.dispose();
     expect(app.ctx.cliTools.get("echo-tool")).toBeUndefined();
-    expect(app.ctx.cliTools.list().map((entry) => entry.name)).toEqual(["agent", "svc", "host", "plugin", "completion"]);
+    expect(app.ctx.cliTools.list().map((entry) => entry.name)).toEqual(["host-agent", "svc", "host", "plugin", "completion"]);
   }, 15_000);
 
   test("executes host status and completion zsh through ctx.cliTools.run with commandCatalog and new global flags", async () => {
@@ -135,10 +146,14 @@ describe("CliToolsService Cordis plugin", () => {
 
     for (const shell of ["bash", "zsh", "fish"] as const) {
       const rendered = renderCompletion(shell);
-      const flags = shell === "fish" ? ["'out'", "'no-local'", "'no-daemon'"] : ["--out", "--no-local", "--no-daemon"];
+      const flags =
+        shell === "fish" ? ["'out'", "'cursor'", "'no-local'", "'no-daemon'"] : ["--out", "--cursor", "--no-local", "--no-daemon"];
       for (const flag of flags) {
         expect(rendered).toContain(flag);
       }
+      for (const sub of HOST_SUBS) expect(rendered).toContain(sub);
+      for (const sub of HOST_AGENT_SUBS) expect(rendered).toContain(sub);
+      for (const sub of AGENT_SUBS) expect(rendered).toContain(sub);
     }
   }, 15_000);
 });

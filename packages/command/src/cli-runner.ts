@@ -31,7 +31,7 @@ import { normalizeForJson, stringifyJson } from "./json-codec.ts";
 import type { ScopedPass } from "./pass.ts";
 import { type CreatedApproval, consumeApprovalToken, createApprovalToken, type PendingApproval } from "./resume.ts";
 import { defaultDataDir, hasMarketplaceStateOnDisk, missingAppOutcome, missingCommandOutcome } from "./service.ts";
-import { type ShapingMeta, type ShapingOptions, shapeOutputData } from "./shaping.ts";
+import { parseCursorFlag, type ShapingMeta, type ShapingOptions, shapeOutputData } from "./shaping.ts";
 import type { AppCatalogMeta, AppSchemaEntry, CommandCatalog } from "./types.ts";
 
 declare module "cordis" {
@@ -116,7 +116,7 @@ export const DEFAULT_CLI_IO: CliIo = {
   stdoutIsTTY: Boolean(process.stdout.isTTY),
 };
 
-const EXTRA_TOP_LEVEL_COMMANDS = ["config", "resume", "mcp", "svc", "host", "daemon", "completion"] as const;
+const EXTRA_TOP_LEVEL_COMMANDS = ["host-agent", "config", "resume", "mcp", "svc", "host", "daemon", "plugin", "completion"] as const;
 
 const RESUME_USAGE = `Usage: pol resume <token> [--dir <path>] [--city <did-or-url>] [--local] [--pass <token-or-file>] [--json]
 
@@ -428,7 +428,11 @@ function emitOutcome(
 ): number {
   let effectiveOutcome = outcome;
   let meta: ShapingMeta | undefined;
-  if (outcome.ok && extra?.shaping && (extra.shaping.fields !== undefined || extra.shaping.maxItems !== undefined)) {
+  if (
+    outcome.ok &&
+    extra?.shaping &&
+    (extra.shaping.fields !== undefined || extra.shaping.maxItems !== undefined || extra.shaping.cursor !== undefined)
+  ) {
     const shaped = shapeOutputData(outcome.data, extra.shaping);
     effectiveOutcome = { ok: true, data: shaped.data };
     meta = shaped.meta;
@@ -874,9 +878,30 @@ export async function prepareCliCommand(
     }
   }
 
+  const specFields = staticDescriptor.args.fields ?? {};
+  const routeCursorToCommand = flags.cursorRaw !== undefined && flags.maxItems === undefined && Object.hasOwn(specFields, "cursor");
+  let shapingCursor: number | undefined;
+  if (flags.cursorRaw !== undefined && !routeCursorToCommand) {
+    try {
+      shapingCursor = parseCursorFlag(flags.cursorRaw);
+    } catch (err) {
+      return {
+        kind: "done",
+        code: emitUsageError(err instanceof Error ? err.message : String(err), 'Run "pol --help" for usage.', flags.json, io),
+      };
+    }
+  }
+  const effectiveCmdTokens =
+    routeCursorToCommand && flags.cursorRaw !== undefined ? ["--cursor", flags.cursorRaw, ...cmdTokens] : cmdTokens;
+  const { cursor: _origCursor, ...flagsWithoutCursor } = flags;
+  const effectiveFlags: GlobalCliFlags = {
+    ...(routeCursorToCommand ? flagsWithoutCursor : flags),
+    ...(shapingCursor !== undefined ? { cursor: shapingCursor } : {}),
+  };
+
   let parsedArgs: Record<string, unknown>;
   try {
-    parsedArgs = parseCommandFlags(cmdTokens, staticDescriptor.args, baseInput);
+    parsedArgs = parseCommandFlags(effectiveCmdTokens, staticDescriptor.args, baseInput);
   } catch (err) {
     return {
       kind: "done",
@@ -980,7 +1005,7 @@ export async function prepareCliCommand(
   return {
     kind: "execute",
     argv,
-    flags,
+    flags: effectiveFlags,
     appName,
     cmdName,
     parsedArgs,
@@ -1035,11 +1060,13 @@ export class CliRunnerService extends Service {
 
   private resolver(): CliSchemaResolver {
     const catalog = this.ctx.get("commandCatalog", false);
+    const cliTools = this.ctx.get("cliTools", false);
     return {
       catalog: catalog?.catalog ?? [],
       findAppMeta: (app) => catalog?.findAppMeta(app),
-      loadAppSchema: async (app) => catalog?.loadAppSchema(app),
-      loadAllAppSchemas: async () => (catalog ? catalog.loadAllAppSchemas() : []),
+      loadAppSchema: async (app) =>
+        (await catalog?.loadAppSchema(app)) ?? (cliTools ? this.ctx.commands.installedAppSchema(app) : undefined),
+      loadAllAppSchemas: async () => this.ctx.commands.schemas(),
       loadInstalledAppSchema: async (app) => this.ctx.commands.installedAppSchema(app),
       loadDynamicSchemas: async () => this.ctx.commands.schemas(),
     };
@@ -1091,10 +1118,11 @@ export class CliRunnerService extends Service {
           outcome = writeOutcomeOutputFile(outcome, flags.out);
         }
         const shaping: ShapingOptions | undefined =
-          flags.fields !== undefined || flags.maxItems !== undefined
+          flags.fields !== undefined || flags.maxItems !== undefined || flags.cursor !== undefined
             ? {
                 ...(flags.fields !== undefined ? { fields: flags.fields } : {}),
                 ...(flags.maxItems !== undefined ? { maxItems: flags.maxItems } : {}),
+                ...(flags.cursor !== undefined ? { cursor: flags.cursor } : {}),
               }
             : undefined;
         return emitOutcome(outcome, flags.json, io, shaping ? { shaping } : undefined);
@@ -1271,10 +1299,11 @@ export class CliRunnerService extends Service {
           outcome = writeOutcomeOutputFile(outcome, flags.out);
         }
         const shaping: ShapingOptions | undefined =
-          flags.fields !== undefined || flags.maxItems !== undefined
+          flags.fields !== undefined || flags.maxItems !== undefined || flags.cursor !== undefined
             ? {
                 ...(flags.fields !== undefined ? { fields: flags.fields } : {}),
                 ...(flags.maxItems !== undefined ? { maxItems: flags.maxItems } : {}),
+                ...(flags.cursor !== undefined ? { cursor: flags.cursor } : {}),
               }
             : undefined;
         return emitOutcome(outcome, flags.json, io, shaping ? { shaping } : undefined);

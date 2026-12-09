@@ -42,6 +42,7 @@ import type {} from "@pol/device";
 import type {} from "@pol/device/node-storage";
 import { Cid, sha256, toHex, utf8, type Value, valueProblem } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import type { CliToolEntry } from "./cli-tools.ts";
 import type { AppSchemaEntry, CommandCatalog } from "./types.ts";
 
 declare module "cordis" {
@@ -196,6 +197,19 @@ export async function resolveCityOption(
     return { did: "", label: origin, origin };
   }
   return { did: candidate, label: candidate };
+}
+
+function schemaOfCliTool(entry: CliToolEntry): AppSchemaEntry | undefined {
+  if (!entry.commands || Object.keys(entry.commands).length === 0) return undefined;
+  const commands = commandDescriptorsOf(entry.commands);
+  return {
+    app: entry.name,
+    group: "system",
+    title: entry.title ?? entry.name,
+    summary: entry.summary,
+    commands,
+    tools: commandToolsJsonSchema(entry.name, commands),
+  };
 }
 
 function modelCommandsOf(value: unknown): CommandMap | undefined {
@@ -599,7 +613,7 @@ export class CommandService extends Service {
     this.initializing = true;
     try {
       const loader = this.ctx.loader as PolLoader;
-      for (const depId of ["command-catalog", "apps", "city"] as const) {
+      for (const depId of ["command-catalog", "cli-tools", "apps", "city"] as const) {
         const dep = loader.store[depId];
         if (dep && !dep.options.disabled && dep.inertia) {
           await dep.inertia.then(ignore, ignore);
@@ -1006,6 +1020,9 @@ export class CommandService extends Service {
   }
 
   async commandsOf(appName: string): Promise<CommandMap | undefined> {
+    const cliToolCmds = this.ctx.get("cliTools", false)?.get(appName)?.commands;
+    if (cliToolCmds) return cliToolCmds;
+
     const cached = this.activated.get(appName);
     if (cached) return cached;
 
@@ -1184,7 +1201,21 @@ export class CommandService extends Service {
 
   async schemas(): Promise<readonly AppSchemaEntry[]> {
     const catalog = this.ctx.get("commandCatalog", false);
-    const base = catalog ? await catalog.loadAllAppSchemas() : [];
+    const catalogBase = catalog ? await catalog.loadAllAppSchemas() : [];
+    const cliTools = this.ctx.get("cliTools", false);
+    const cliToolSchemas: AppSchemaEntry[] = [];
+    if (cliTools) {
+      const seen = new Set(catalogBase.map((entry) => entry.app));
+      for (const tool of cliTools.list()) {
+        if (seen.has(tool.name)) continue;
+        const schema = schemaOfCliTool(tool);
+        if (schema) {
+          seen.add(tool.name);
+          cliToolSchemas.push(schema);
+        }
+      }
+    }
+    const base = cliToolSchemas.length > 0 ? [...catalogBase, ...cliToolSchemas] : catalogBase;
     const currentApps = this.ctx.get("apps", false) as AppsService | undefined;
     if (!currentApps) return base;
     if (existsSync(join(this.dataDir, "records-pol-records.sqlite"))) {
@@ -1234,6 +1265,11 @@ export class CommandService extends Service {
   async installedAppSchema(appName: string): Promise<AppSchemaEntry | undefined> {
     const trimmed = appName.trim();
     if (trimmed === "") return undefined;
+    const cliTool = this.ctx.get("cliTools", false)?.get(trimmed);
+    if (cliTool) {
+      const toolSchema = schemaOfCliTool(cliTool);
+      if (toolSchema) return toolSchema;
+    }
     const cmds = await this.commandsOf(trimmed);
     if (!cmds) return undefined;
     const apps = this.ctx.get("apps", false) as AppsService | undefined;
