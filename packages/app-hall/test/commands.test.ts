@@ -4,6 +4,7 @@ import PodService from "@pol/pod";
 import { bodyCid, fromHex, secretKeySigner, signRecord } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
+import { hallCommands } from "../src/commands.ts";
 import * as hall from "../src/index.ts";
 import type { HallModel } from "../src/model.ts";
 
@@ -200,4 +201,62 @@ test("cold headless hall commands hydrate local counts and skip hung garden.mine
   const space = await model.commands.readSpace.run({});
   expect(space).toEqual({ ok: true, data: {} });
   expect(mine).not.toHaveBeenCalled();
+});
+
+test("hall commands declare ret schemas, enforce runtime ret validation, and paginate cities and current services", async () => {
+  const { ctx, model } = await setup();
+  for (const spec of Object.values(model.commands)) {
+    expect(spec.ret?.type).toBe("map");
+  }
+
+  await model.commands.addCity.run({ did: "did:zu:citycccccccccccccccccccc", name: "River" });
+
+  const page1 = await model.commands.cities.run({ limit: 2 });
+  expect(page1.ok).toBe(true);
+  if (!page1.ok) return;
+  expect(page1.data.cities.map((c) => c.did)).toEqual([CITY_A, CITY_B]);
+  expect(page1.data.nextCursor).toBe(CITY_B);
+
+  const page2 = await model.commands.cities.run({ limit: 2, cursor: page1.data.nextCursor ?? "" });
+  expect(page2.ok).toBe(true);
+  if (!page2.ok) return;
+  expect(page2.data.cities.map((c) => c.did)).toEqual(["did:zu:citycccccccccccccccccccc"]);
+  expect(page2.data.nextCursor).toBeUndefined();
+
+  const offsetPage = await model.commands.cities.run({ limit: 1, cursor: "offset:1" });
+  expect(offsetPage.ok && offsetPage.data.cities.map((c) => c.did)).toEqual([CITY_B]);
+
+  ctx.provide("services");
+  Reflect.apply(ctx.set, ctx, [
+    "services",
+    {
+      list: () => [
+        { name: "ai", active: { id: "city" } },
+        { name: "link", active: { id: "city" } },
+        { name: "stt", active: { id: "city" } },
+      ],
+    },
+  ]);
+  await model.commands.addCity.run({ did: "did:zu:citydddddddddddddddddddd", name: "Peak" });
+
+  const cur1 = await model.commands.current.run({ limit: 2 });
+  expect(cur1.ok).toBe(true);
+  if (!cur1.ok) return;
+  expect(cur1.data.services).toEqual(["ai", "link"]);
+  expect(cur1.data.nextCursor).toBe("link");
+
+  const cur2 = await model.commands.current.run({ limit: 2, cursor: cur1.data.nextCursor ?? "" });
+  expect(cur2.ok).toBe(true);
+  if (!cur2.ok) return;
+  expect(cur2.data.services).toEqual(["stt"]);
+  expect(cur2.data.nextCursor).toBeUndefined();
+
+  const broken: ReturnType<typeof hallCommands> = Reflect.apply(hallCommands, undefined, [
+    {
+      snapshot: () => JSON.parse('{"cities":"not-a-list"}'),
+    },
+  ]);
+  const rejected = await broken.cities.run({});
+  expect(rejected.ok).toBe(false);
+  if (!rejected.ok) expect(rejected.error.code).toBe("invalid");
 });

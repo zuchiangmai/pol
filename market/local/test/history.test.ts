@@ -1,6 +1,7 @@
 import { type AppServices, unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
+import { localCommands } from "../src/commands.ts";
 import { pack } from "../src/frame.ts";
 import { historyOf } from "../src/history.ts";
 import * as local from "../src/index.ts";
@@ -280,4 +281,85 @@ test("cold-start commands await delayed ctx.data.read before returning persisted
     expect(received.data.total).toBe(1);
     expect(received.data.items[0]?.id).toBe(persisted.id);
   }
+});
+
+test("local peers, history, and receive paginate with limit and cursor and enforce runtime ret validation", async () => {
+  const fake = nearby();
+  const device = start(local, { me: "did:zu:ada", now: NOW, near: fake.near });
+  const model = device.model<LocalModel>("local");
+  await unwrapOutcome(model.commands.open.run({}));
+
+  const [, how] = fake.opened[0] ?? [];
+  const ep1 = "11".repeat(32);
+  const ep2 = "22".repeat(32);
+  const ep3 = "33".repeat(32);
+  how?.onPeers?.([
+    { endpoint: ep1, who: "did:zu:p1", name: "P1", role: "take", topic: "local", how: "net" },
+    { endpoint: ep2, who: "did:zu:p2", name: "P2", role: "take", topic: "local", how: "net" },
+    { endpoint: ep3, who: "did:zu:p3", name: "P3", role: "take", topic: "local", how: "net" },
+  ]);
+
+  const p1 = await model.commands.peers.run({ limit: 2 });
+  expect(p1.ok).toBe(true);
+  if (!p1.ok) return;
+  expect(p1.data.peers.map((p) => p.endpoint)).toEqual([ep1, ep2]);
+  expect(p1.data.nextCursor).toBe(ep2);
+
+  const p2 = await model.commands.peers.run({ limit: 2, cursor: p1.data.nextCursor ?? "" });
+  expect(p2.ok).toBe(true);
+  if (!p2.ok) return;
+  expect(p2.data.peers.map((p) => p.endpoint)).toEqual([ep3]);
+  expect(p2.data.nextCursor).toBeUndefined();
+
+  for (const msg of ["m1", "m2", "m3"]) {
+    how?.onGot?.({
+      who: "did:zu:p1",
+      name: "P1",
+      endpoint: ep1,
+      data: pack({ kind: "text" }, new TextEncoder().encode(msg)),
+      via: "direct",
+    });
+  }
+  await device.settle();
+
+  const hAll = await model.commands.history.run({});
+  expect(hAll.ok).toBe(true);
+  if (!hAll.ok) return;
+  expect(hAll.data.entries).toHaveLength(3);
+  expect(hAll.data.nextCursor).toBeUndefined();
+  const ids = hAll.data.entries.map((e) => e.id);
+
+  const h1 = await model.commands.history.run({ limit: 2 });
+  expect(h1.ok).toBe(true);
+  if (!h1.ok) return;
+  expect(h1.data.total).toBe(3);
+  expect(h1.data.entries.map((e) => e.id)).toEqual(ids.slice(0, 2));
+  expect(h1.data.nextCursor).toBe(ids[1]);
+
+  const h2 = await model.commands.history.run({ limit: 2, cursor: h1.data.nextCursor ?? "" });
+  expect(h2.ok).toBe(true);
+  if (!h2.ok) return;
+  expect(h2.data.entries.map((e) => e.id)).toEqual(ids.slice(2));
+  expect(h2.data.nextCursor).toBeUndefined();
+
+  const r1 = await model.commands.receive.run({ limit: 2 });
+  expect(r1.ok).toBe(true);
+  if (!r1.ok) return;
+  expect(r1.data.items.map((e) => e.id)).toEqual(ids.slice(0, 2));
+  expect(r1.data.nextCursor).toBe(ids[1]);
+
+  const r2 = await model.commands.receive.run({ limit: 2, cursor: r1.data.nextCursor ?? "" });
+  expect(r2.ok).toBe(true);
+  if (!r2.ok) return;
+  expect(r2.data.items.map((e) => e.id)).toEqual(ids.slice(2));
+  expect(r2.data.nextCursor).toBeUndefined();
+
+  const broken: ReturnType<typeof localCommands> = Reflect.apply(localCommands, undefined, [
+    {
+      readNearby: () => JSON.parse('{"state":"open","code":123,"spot":"","peers":[]}'),
+    },
+  ]);
+  const rejected = await broken.peers.run({});
+  expect(rejected.ok).toBe(false);
+  if (!rejected.ok) expect(rejected.error.code).toBe("invalid");
 });

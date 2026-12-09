@@ -38,8 +38,8 @@ export interface HallCommandOps {
 }
 
 interface Args {
-  readonly cities: Readonly<Record<string, never>>;
-  readonly current: Readonly<Record<string, never>>;
+  readonly cities: { readonly limit?: number; readonly cursor?: string };
+  readonly current: { readonly limit?: number; readonly cursor?: string };
   readonly switch: { readonly city: string };
   readonly addCity: HallAddCityInput;
   readonly quiet: { readonly city: string; readonly on: boolean };
@@ -55,7 +55,7 @@ interface Args {
 }
 
 interface Ret {
-  readonly cities: { readonly cities: readonly HallCity[]; readonly syncCity?: string };
+  readonly cities: { readonly cities: readonly HallCity[]; readonly syncCity?: string; readonly nextCursor?: string };
   readonly current: {
     readonly city: string;
     readonly host: string;
@@ -65,6 +65,7 @@ interface Ret {
     readonly files?: HallFiles;
     readonly space?: HallSpace;
     readonly services: readonly string[];
+    readonly nextCursor?: string;
   };
   readonly switch: { readonly syncCity: string };
   readonly addCity: { readonly did: string };
@@ -80,13 +81,75 @@ interface Ret {
   readonly uninstallApp: { readonly id: string; readonly uninstalled: boolean };
 }
 
+const MAX = Number.MAX_SAFE_INTEGER;
 const B = s.boolean();
 const T = s.text(128);
 const CITY_REF = s.doc(T, "City DID, domain handle, or display name");
 const APP_ID = s.doc(T, "Installed app ID");
 const E = s.object({});
+const PAGE_ARGS = s.object({
+  limit: s.optional(s.doc(s.int(), "Maximum number of items to return")),
+  cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+});
 const CA = s.object({ city: CITY_REF });
 const IA = s.object({ id: APP_ID });
+
+const hallStandingSchema = s.oneOf("coordinator", "curator", "resident", "waiting", "visitor");
+const hallCitySchema = s.object({
+  did: s.string(),
+  name: s.string(),
+  handle: s.optional(s.string()),
+  about: s.optional(s.string()),
+  host: s.optional(s.string()),
+  standing: s.optional(hallStandingSchema),
+  own: B,
+  shown: B,
+  quiet: B,
+  records: s.int(),
+  lastCoordinator: B,
+  closed: s.optional(s.int()),
+  days: s.optional(s.int()),
+});
+const hallDataSchema = s.object({
+  records: s.int(),
+  mine: s.int(),
+  pending: s.int(),
+  refused: s.int(),
+});
+const hallFilesSchema = s.object({
+  kept: s.int(),
+  pending: s.int(),
+});
+const hallSpaceSchema = s.object({
+  used: s.int(),
+  quota: s.int(),
+});
+
+function paginate<T>(
+  all: readonly T[],
+  args: { readonly limit?: number; readonly cursor?: string },
+  keyOf: (item: T) => string,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const raw = args.cursor?.trim() ?? "";
+  if (args.limit === undefined && raw === "") return { items: all };
+  let start = 0;
+  if (raw !== "") {
+    const idx = all.findIndex((item) => keyOf(item) === raw);
+    if (idx >= 0) {
+      start = idx + 1;
+    } else {
+      const m = /^(?:offset:)?(\d+)$/.exec(raw);
+      start = m ? Math.min(all.length, Number.parseInt(m[1] ?? "0", 10)) : all.length;
+    }
+  }
+  const cap = args.limit !== undefined ? Math.max(1, Math.trunc(args.limit)) : undefined;
+  const items = cap !== undefined ? all.slice(start, start + cap) : all.slice(start);
+  if (start + items.length >= all.length) return { items };
+  const last = items.at(-1);
+  const key = last !== undefined ? keyOf(last) : "";
+  const nextCursor = key !== "" && all.filter((item) => keyOf(item) === key).length === 1 ? key : String(start + items.length);
+  return { items, nextCursor };
+}
 
 const joinBytes = (chunks: readonly Uint8Array[]): Uint8Array => {
   const out = new Uint8Array(chunks.reduce((n, c) => n + c.byteLength, 0));
@@ -150,18 +213,43 @@ export function hallCommands(ops: HallCommandOps) {
     cities: {
       doc: "List known cities on this device and the active Sync city.",
       effect: "read",
-      args: E,
-      async run() {
+      args: PAGE_ARGS,
+      ret: s.object({
+        cities: s.array(hallCitySchema, MAX),
+        syncCity: s.optional(s.string()),
+        nextCursor: s.optional(s.string()),
+      }),
+      async run(args) {
         const { cities, syncCity } = await prep();
-        return { ok: true as const, data: { cities, ...(syncCity !== undefined ? { syncCity } : {}) } };
+        const page = paginate(cities, args, (c) => c.did);
+        return {
+          ok: true as const,
+          data: {
+            cities: page.items,
+            ...(syncCity !== undefined ? { syncCity } : {}),
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
       },
     },
     current: {
       doc: "Show the current city, Sync anchor, local record counts, storage quota, and active services.",
       effect: "read",
-      args: E,
-      async run() {
+      args: PAGE_ARGS,
+      ret: s.object({
+        city: s.string(),
+        host: s.string(),
+        syncCity: s.optional(s.string()),
+        settled: B,
+        data: hallDataSchema,
+        files: s.optional(hallFilesSchema),
+        space: s.optional(hallSpaceSchema),
+        services: s.array(s.string(), MAX),
+        nextCursor: s.optional(s.string()),
+      }),
+      async run(args) {
         const { city, host, syncCity, settled, data, files, space, services } = await prep();
+        const page = paginate(services, args, (svc) => svc);
         return {
           ok: true as const,
           data: {
@@ -169,10 +257,11 @@ export function hallCommands(ops: HallCommandOps) {
             host,
             settled,
             data,
-            services,
+            services: page.items,
             ...(syncCity !== undefined ? { syncCity } : {}),
             ...(files !== undefined ? { files } : {}),
             ...(space !== undefined ? { space } : {}),
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
           },
         };
       },
@@ -183,6 +272,7 @@ export function hallCommands(ops: HallCommandOps) {
       args: s.object({
         city: s.doc(s.string(128), "Target Sync city DID, handle, or display name (empty string clears Sync)"),
       }),
+      ret: s.object({ syncCity: s.string() }),
       run: ({ city }) => onCity(city, (syncCity) => ops.setSyncCity(syncCity).then(() => ({ syncCity }))),
     },
     addCity: {
@@ -194,6 +284,7 @@ export function hallCommands(ops: HallCommandOps) {
         handle: s.optional(s.doc(s.string(128), "Optional city domain handle")),
         host: s.optional(s.doc(s.string(256), "Optional city host URL")),
       }),
+      ret: s.object({ did: s.string() }),
       async run(input) {
         const did = input.did.trim();
         if (!did.startsWith("did:")) return refused("invalid", "Invalid DID.", "did", "Pass did:.");
@@ -207,12 +298,14 @@ export function hallCommands(ops: HallCommandOps) {
         city: CITY_REF,
         on: s.doc(B, "True to mute the city, false to unmute"),
       }),
+      ret: s.object({ city: s.string(), quiet: B }),
       run: ({ city, on }) => onCity(city, (did) => ops.quiet(did, on).then(() => ({ city: did, quiet: on }))),
     },
     forgetCity: {
       doc: "Remove a visited city bookmark from this device without revoking residency.",
       effect: "write",
       args: CA,
+      ret: s.object({ city: s.string(), removed: B }),
       run: ({ city }) => onCity(city, async (did) => ({ city: did, removed: (await ops.forgetCity(did)).removed })),
     },
     leave: {
@@ -220,6 +313,7 @@ export function hallCommands(ops: HallCommandOps) {
       effect: "write",
       confirm: true,
       args: CA,
+      ret: s.object({ city: s.string(), left: B }),
       run: ({ city }) => onCity(city, (did) => ops.leave(did).then(() => ({ city: did, left: true }))),
     },
     removeCity: {
@@ -227,12 +321,14 @@ export function hallCommands(ops: HallCommandOps) {
       effect: "write",
       confirm: true,
       args: CA,
+      ret: s.object({ city: s.string(), removed: s.int() }),
       run: ({ city }) => onCity(city, async (did) => ({ city: did, removed: await ops.removeCity(did) }), "Switch Sync."),
     },
     exportCity: {
       doc: "Export all local Vault records and files for a closed city as CAR bytes.",
       effect: "read",
       args: CA,
+      ret: s.object({ city: s.string(), car: s.bytes(MAX), bytes: s.int() }),
       run: ({ city }) =>
         onCity(
           city,
@@ -247,12 +343,14 @@ export function hallCommands(ops: HallCommandOps) {
       doc: "Recover missing records for the active identity from the Sync city host.",
       effect: "write",
       args: E,
+      ret: s.object({ before: s.int(), after: s.int() }),
       run: () => tryRun(() => ops.recover(), "Reconnect."),
     },
     readSpace: {
       doc: "Refresh and return the storage quota and usage reported by the Sync city host.",
       effect: "write",
       args: E,
+      ret: s.object({ space: s.optional(hallSpaceSchema) }),
       run: () =>
         tryRun(async () => {
           await ops.readSpace();
@@ -267,12 +365,14 @@ export function hallCommands(ops: HallCommandOps) {
         id: APP_ID,
         on: s.doc(B, "True to enable the app, false to disable"),
       }),
+      ret: s.object({ id: s.string(), enabled: B }),
       run: ({ id, on }) => onId(() => ops.setAppEnabled(id, on).then(() => ({ id, enabled: on }))),
     },
     updateApp: {
       doc: "Apply a pending update for an installed app on this device by app ID.",
       effect: "write",
       args: IA,
+      ret: s.object({ id: s.string(), updated: B }),
       run: ({ id }) => onId(() => ops.updateApp(id).then(() => ({ id, updated: true }))),
     },
     uninstallApp: {
@@ -280,6 +380,7 @@ export function hallCommands(ops: HallCommandOps) {
       effect: "write",
       confirm: true,
       args: IA,
+      ret: s.object({ id: s.string(), uninstalled: B }),
       run: ({ id }) => onId(() => ops.uninstallApp(id).then(() => ({ id, uninstalled: true }))),
     },
   });

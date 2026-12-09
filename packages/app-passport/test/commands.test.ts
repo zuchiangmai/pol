@@ -14,6 +14,7 @@ import {
 } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
+import { passportCommands } from "../src/commands.ts";
 import * as passport from "../src/index.ts";
 import { invitationLink } from "../src/index.ts";
 import type { PassportModel } from "../src/model.ts";
@@ -268,4 +269,80 @@ test("cold headless passport commands hydrate immediately with a dead host and r
     expect(missingSeat.error.code).toBe("not_found");
     expect(missingSeat.error.nextStep).toBeTruthy();
   }
+});
+
+test("passport commands declare ret schemas, enforce runtime ret validation, and paginate show and listVisas", async () => {
+  const { model } = await setup(true);
+  for (const spec of Object.values(model.commands)) {
+    expect(spec.ret?.type).toBe("map");
+  }
+
+  const mkPage = (city: string, name: string) => ({
+    city,
+    name,
+    about: "",
+    hue: 120,
+    kind: "resident" as const,
+    coordinator: false,
+    here: city === "did:zu:c1",
+    handle: "alice",
+    from: 1_700_000_000_000,
+    until: undefined,
+    inviter: "",
+    busy: false,
+    error: "",
+    offline: false,
+  });
+
+  const cmds = passportCommands({
+    booklet: () => ({
+      holder: { did: ALICE, name: "Alice" },
+      pages: [mkPage("did:zu:c1", "C1"), mkPage("did:zu:c2", "C2"), mkPage("did:zu:c3", "C3")],
+      now: 1_700_000_000_000,
+    }),
+    held: () => null,
+    lookup: () => undefined,
+    code: async () => "proof",
+    joinWith: async () => ({ city: CITY, state: "resident" }),
+    claim: async () => undefined,
+    settle: async () => undefined,
+    ask: async () => undefined,
+    take: async () => ({ kind: "city", city: CITY }),
+    leave: async () => {},
+    signedIn: () => true,
+  });
+
+  const s1 = await cmds.show.run({ limit: 2 });
+  expect(s1.ok).toBe(true);
+  if (!s1.ok) return;
+  expect(s1.data.visas.map((v) => v.city)).toEqual(["did:zu:c1", "did:zu:c2"]);
+  expect(s1.data.nextCursor).toBe("did:zu:c2");
+
+  const s2 = await cmds.show.run({ limit: 2, cursor: s1.data.nextCursor ?? "" });
+  expect(s2.ok).toBe(true);
+  if (!s2.ok) return;
+  expect(s2.data.visas.map((v) => v.city)).toEqual(["did:zu:c3"]);
+  expect(s2.data.nextCursor).toBeUndefined();
+
+  const v1 = await cmds.listVisas.run({ limit: 2 });
+  expect(v1.ok).toBe(true);
+  if (!v1.ok) return;
+  expect(v1.data.visas.map((v) => v.city)).toEqual(["did:zu:c1", "did:zu:c2"]);
+  expect(v1.data.nextCursor).toBe("did:zu:c2");
+
+  const v2 = await cmds.listVisas.run({ limit: 2, cursor: v1.data.nextCursor ?? "" });
+  expect(v2.ok).toBe(true);
+  if (!v2.ok) return;
+  expect(v2.data.visas.map((v) => v.city)).toEqual(["did:zu:c3"]);
+  expect(v2.data.nextCursor).toBeUndefined();
+
+  const broken: ReturnType<typeof passportCommands> = Reflect.apply(passportCommands, undefined, [
+    {
+      signedIn: () => true,
+      code: async () => JSON.parse("123"),
+    },
+  ]);
+  const rejected = await broken.code.run({});
+  expect(rejected.ok).toBe(false);
+  if (!rejected.ok) expect(rejected.error.code).toBe("invalid");
 });

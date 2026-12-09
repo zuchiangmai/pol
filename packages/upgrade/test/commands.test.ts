@@ -1,6 +1,8 @@
 import { checkCommandSchemas, checkCommandsOffline } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
+import { upgradeCommands } from "../src/commands.ts";
 import { guideModel, upgradeGuide } from "../src/guide.ts";
+import type { Step } from "../src/model.ts";
 import type { OldEntry } from "../src/old.ts";
 import { parseOldKey } from "../src/oldKey.ts";
 import { fakeGuide, LOGAN, OLD_ID } from "./client/fake.ts";
@@ -97,4 +99,68 @@ test("upgrade commands execute status, inspect, readKey, migrate, checkName, set
   expect(claimed).toEqual(["logan"]);
 
   guide.stop();
+});
+
+test("upgrade commands declare ret schemas, enforce runtime ret validation, and paginate status and inspect", async () => {
+  const steps: readonly Step[] = [
+    { id: "identity", state: "done", detail: {}, at: 1 },
+    { id: "name", state: "done", detail: {}, at: 2 },
+    { id: "standing", state: "waiting", detail: { resident: false, roles: [], given: [] }, at: 3 },
+  ];
+  const cmds = upgradeCommands({
+    snapshot: () => ({
+      old: { id: OLD_ID, name: "Logan" },
+      outcome: "new",
+      busy: false,
+      found: [
+        { id: "v02-1", name: "One" },
+        { id: "v02-2", name: "Two" },
+        { id: "v02-3", name: "Three" },
+      ],
+      steps,
+    }),
+    readKey: async () => ({ id: OLD_ID }),
+    begin: async () => {},
+    checkName: async () => "free",
+    setName: async () => {},
+  });
+
+  for (const spec of Object.values(cmds)) {
+    expect(spec.ret?.type).toBe("map");
+  }
+
+  const st1 = await cmds.status.run({ limit: 2 });
+  expect(st1.ok).toBe(true);
+  if (!st1.ok) return;
+  expect(st1.data.steps.map((s) => s.id)).toEqual(["identity", "name"]);
+  expect(st1.data.nextCursor).toBe("name");
+
+  const st2 = await cmds.status.run({ limit: 2, cursor: st1.data.nextCursor ?? "" });
+  expect(st2.ok).toBe(true);
+  if (!st2.ok) return;
+  expect(st2.data.steps.map((s) => s.id)).toEqual(["standing"]);
+  expect(st2.data.nextCursor).toBeUndefined();
+
+  const in1 = await cmds.inspect.run({ limit: 2 });
+  expect(in1.ok).toBe(true);
+  if (!in1.ok) return;
+  expect(in1.data.found.map((f) => f.id)).toEqual(["v02-1", "v02-2"]);
+  expect(in1.data.steps.map((s) => s.id)).toEqual(["identity", "name"]);
+  expect(in1.data.nextCursor).toBe("2");
+
+  const in2 = await cmds.inspect.run({ limit: 2, cursor: in1.data.nextCursor ?? "" });
+  expect(in2.ok).toBe(true);
+  if (!in2.ok) return;
+  expect(in2.data.found.map((f) => f.id)).toEqual(["v02-3"]);
+  expect(in2.data.steps.map((s) => s.id)).toEqual(["standing"]);
+  expect(in2.data.nextCursor).toBeUndefined();
+
+  const broken: ReturnType<typeof upgradeCommands> = Reflect.apply(upgradeCommands, undefined, [
+    {
+      checkName: async () => JSON.parse('"not-a-valid-status"'),
+    },
+  ]);
+  const rejected = await broken.checkName.run({ name: "logan" });
+  expect(rejected.ok).toBe(false);
+  if (!rejected.ok) expect(rejected.error.code).toBe("invalid");
 });

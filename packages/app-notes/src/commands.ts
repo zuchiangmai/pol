@@ -17,15 +17,39 @@ const noteRowSchema = s.object({
 });
 
 interface Args {
-  readonly list: Readonly<Record<string, never>>;
+  readonly list: { readonly limit?: number; readonly cursor?: string };
   readonly write: { readonly text: string };
   readonly remove: { readonly key: string };
 }
 
 interface Ret {
-  readonly list: { readonly notes: readonly NoteRow[] };
+  readonly list: { readonly notes: readonly NoteRow[]; readonly nextCursor?: string };
   readonly write: { readonly written: boolean };
   readonly remove: { readonly removed: boolean; readonly key: string };
+}
+
+function paginateNotes(
+  all: readonly NoteRow[],
+  args: { readonly limit?: number; readonly cursor?: string },
+): { readonly notes: readonly NoteRow[]; readonly nextCursor?: string } {
+  const raw = args.cursor?.trim() ?? "";
+  if (args.limit === undefined && raw === "") return { notes: all };
+  let start = 0;
+  if (raw !== "") {
+    const idx = all.findIndex((item) => item.key === raw);
+    if (idx >= 0) {
+      start = idx + 1;
+    } else {
+      const m = /^(?:offset:)?(\d+)$/.exec(raw);
+      start = m ? Math.min(all.length, Number.parseInt(m[1] ?? "0", 10)) : all.length;
+    }
+  }
+  const cap = args.limit !== undefined ? Math.max(1, Math.trunc(args.limit)) : undefined;
+  const notes = cap !== undefined ? all.slice(start, start + cap) : all.slice(start);
+  if (start + notes.length >= all.length) return { notes };
+  const last = notes.at(-1)?.key ?? "";
+  const nextCursor = last !== "" && all.filter((item) => item.key === last).length === 1 ? last : String(start + notes.length);
+  return { notes, nextCursor };
 }
 
 export function notesCommands(ops: NotesCommandOps) {
@@ -33,10 +57,23 @@ export function notesCommands(ops: NotesCommandOps) {
     list: {
       doc: "List personal notes stored on this device.",
       effect: "read",
-      args: s.object({}),
-      ret: s.object({ notes: s.array(noteRowSchema) }),
-      async run() {
-        return { ok: true as const, data: { notes: await ops.list() } };
+      args: s.object({
+        limit: s.optional(s.doc(s.int(), "Maximum number of items to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+      }),
+      ret: s.object({
+        notes: s.array(noteRowSchema, Number.MAX_SAFE_INTEGER),
+        nextCursor: s.optional(s.string()),
+      }),
+      async run(args) {
+        const page = paginateNotes(await ops.list(), args);
+        return {
+          ok: true as const,
+          data: {
+            notes: page.notes,
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
       },
     },
     write: {

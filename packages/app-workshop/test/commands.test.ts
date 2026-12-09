@@ -5,6 +5,7 @@ import { KeyService, ProjectionService, RecordClient } from "@pol/device";
 import { bodyCid, fromHex, ROLE_TYPE, recordCid, secretKeySigner, signRecord } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, expect, test } from "vitest";
+import { workshopCommands } from "../src/commands.ts";
 import * as workshop from "../src/index.ts";
 import type { WorkshopModel } from "../src/model.ts";
 import * as data from "./screens/data.ts";
@@ -215,4 +216,101 @@ test("cold headless workshop commands hydrate local listings with a dead host an
       expect(res.error.nextStep).toBeTruthy();
     }
   }
+});
+
+test("workshop commands declare ret schemas, enforce runtime ret validation, and paginate list and installed", async () => {
+  const { model } = await setup();
+  for (const spec of Object.values(model.commands)) {
+    expect(spec.ret?.type).toBe("map");
+  }
+
+  const mkListing = (id: string, name: string): Listing => ({
+    ...data.NOTES,
+    id,
+    name,
+    title: name.toUpperCase(),
+  });
+  const mkInstalled = (id: string, name: string): AppStatus => ({
+    id,
+    name,
+    title: name.toUpperCase(),
+    version: "1.0.0",
+    publisher: "pol",
+    city: CITY,
+    icon: "a-sheet",
+    color: "blue",
+    byDefault: false,
+    enabled: true,
+    grants: {},
+    services: [],
+    code: data.NOTES.code,
+    error: undefined,
+    waiting: undefined,
+    client: false,
+    listing: data.NOTES.cid,
+  });
+
+  const cmds = workshopCommands({
+    cities: () => model.sources.cities.getSnapshot(),
+    market: () => ({
+      ...model.sources.market.getSnapshot(),
+      city: CITY,
+      read: true,
+      listings: [mkListing("id-a", "alpha"), mkListing("id-b", "beta"), mkListing("id-c", "gamma")],
+      down: [],
+      defaults: new Set(),
+      desk: new Set(),
+    }),
+    device: () => ({
+      ...model.sources.device.getSnapshot(),
+      apps: [mkInstalled("id-a", "alpha"), mkInstalled("id-b", "beta"), mkInstalled("id-c", "gamma")],
+      services: new Set(["ai", "stt"]),
+    }),
+    open: async () => {},
+    visit: async () => {},
+    install: async () => undefined,
+    uninstall: async () => undefined,
+    setEnabled: async () => undefined,
+    update: async () => undefined,
+    setDefault: async () => {},
+    setDesk: async () => {},
+    setDown: async () => {},
+  });
+
+  const l1 = await cmds.list.run({ limit: 2 });
+  expect(l1.ok).toBe(true);
+  if (!l1.ok) return;
+  expect(l1.data.apps.map((a) => a.id)).toEqual(["id-a", "id-b"]);
+  expect(l1.data.nextCursor).toBe("id-b");
+
+  const l2 = await cmds.list.run({ limit: 2, cursor: l1.data.nextCursor ?? "" });
+  expect(l2.ok).toBe(true);
+  if (!l2.ok) return;
+  expect(l2.data.apps.map((a) => a.id)).toEqual(["id-c"]);
+  expect(l2.data.nextCursor).toBeUndefined();
+
+  const i1 = await cmds.installed.run({ limit: 2 });
+  expect(i1.ok).toBe(true);
+  if (!i1.ok) return;
+  expect(i1.data.apps.map((a) => a.id)).toEqual(["id-a", "id-b"]);
+  expect(i1.data.services).toEqual(["ai", "stt"]);
+  expect(i1.data.nextCursor).toBe("2");
+
+  const i2 = await cmds.installed.run({ limit: 2, cursor: i1.data.nextCursor ?? "" });
+  expect(i2.ok).toBe(true);
+  if (!i2.ok) return;
+  expect(i2.data.apps.map((a) => a.id)).toEqual(["id-c"]);
+  expect(i2.data.services).toEqual([]);
+  expect(i2.data.nextCursor).toBeUndefined();
+
+  const broken: ReturnType<typeof workshopCommands> = Reflect.apply(workshopCommands, undefined, [
+    {
+      market: () => ({ read: true }),
+      visit: async () => {},
+      device: () => JSON.parse('{"apps":[{"id":123}],"services":[]}'),
+    },
+  ]);
+  const rejected = await broken.installed.run({});
+  expect(rejected.ok).toBe(false);
+  if (!rejected.ok) expect(rejected.error.code).toBe("invalid");
 });

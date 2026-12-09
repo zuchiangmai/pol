@@ -136,6 +136,32 @@ type RetOf<D> = {
   readonly [K in keyof D]: D[K] extends { readonly run: (...args: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
 };
 
+function paginate<T>(
+  all: readonly T[],
+  args: { readonly limit?: number; readonly cursor?: string },
+  keyOf: (item: T) => string,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const raw = args.cursor?.trim() ?? "";
+  if (args.limit === undefined && raw === "") return { items: all };
+  let start = 0;
+  if (raw !== "") {
+    const idx = all.findIndex((item) => keyOf(item) === raw);
+    if (idx >= 0) {
+      start = idx + 1;
+    } else {
+      const m = /^(?:offset:)?(\d+)$/.exec(raw);
+      start = m ? Math.min(all.length, Number.parseInt(m[1] ?? "0", 10)) : all.length;
+    }
+  }
+  const cap = args.limit !== undefined ? Math.max(1, Math.trunc(args.limit)) : undefined;
+  const items = cap !== undefined ? all.slice(start, start + cap) : all.slice(start);
+  if (start + items.length >= all.length) return { items };
+  const last = items.at(-1);
+  const key = last !== undefined ? keyOf(last) : "";
+  const nextCursor = key !== "" && all.filter((item) => keyOf(item) === key).length === 1 ? key : String(start + items.length);
+  return { items, nextCursor };
+}
+
 export function localCommands(ops: LocalCommandOps) {
   const defs = {
     status: cmd({
@@ -171,16 +197,30 @@ export function localCommands(ops: LocalCommandOps) {
     peers: cmd({
       doc: "List currently visible nearby peers on the local encrypted transfer channel.",
       effect: "read",
-      args: s.object({}),
+      args: s.object({
+        limit: s.optional(s.doc(s.int(), "Maximum number of items to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+      }),
       ret: s.object({
         state: s.oneOf("opening", "open", "none", "crowded"),
         code: s.string(),
         spot: s.oneOf("", "wait", "on", "none"),
-        peers: s.array(peerSchema),
+        peers: s.array(peerSchema, Number.MAX_SAFE_INTEGER),
+        nextCursor: s.optional(s.string()),
       }),
-      async run() {
+      async run(args) {
         const near = ops.readNearby();
-        return { ok: true, data: { state: near.state, code: near.code, spot: near.spot, peers: near.peers } };
+        const page = paginate(near.peers, args, (p) => p.endpoint);
+        return {
+          ok: true,
+          data: {
+            state: near.state,
+            code: near.code,
+            spot: near.spot,
+            peers: page.items,
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
       },
     }),
     history: cmd({
@@ -190,18 +230,27 @@ export function localCommands(ops: LocalCommandOps) {
         dir: s.optional(s.doc(s.oneOf("in", "out"), "Filter by direction (in or out)")),
         kind: s.optional(s.doc(s.oneOf("file", "text"), "Filter by payload kind (file or text)")),
         limit: s.optional(s.doc(s.int(), "Maximum number of newest entries to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         total: s.int(),
-        entries: s.array(entrySchema),
+        entries: s.array(entrySchema, Number.MAX_SAFE_INTEGER),
+        nextCursor: s.optional(s.string()),
       }),
       async run(args) {
         let list = await ops.readHistory();
         if (args.dir) list = list.filter((e) => e.dir === args.dir);
         if (args.kind) list = list.filter((e) => e.kind === args.kind);
         const total = list.length;
-        if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
-        return { ok: true, data: { total, entries: list } };
+        const page = paginate(list, args, (e) => e.id);
+        return {
+          ok: true,
+          data: {
+            total,
+            entries: page.items,
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
       },
     }),
     receive: cmd({
@@ -210,12 +259,14 @@ export function localCommands(ops: LocalCommandOps) {
       args: s.object({
         id: s.optional(s.doc(s.string(64), "Received entry ID to fetch payload bytes for")),
         limit: s.optional(s.doc(s.int(), "Maximum number of received entries to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         total: s.int(),
-        items: s.array(receivedItemSchema),
+        items: s.array(receivedItemSchema, Number.MAX_SAFE_INTEGER),
         item: s.optional(receivedItemSchema),
         bytes: s.optional(s.bytes(LOCAL_MAX_BYTES)),
+        nextCursor: s.optional(s.string()),
       }),
       errs: {
         not_found: "No received transfer matches the given ID.",
@@ -226,6 +277,7 @@ export function localCommands(ops: LocalCommandOps) {
         let item: ReturnType<typeof toItem> | undefined;
         let bytes: Uint8Array | undefined;
         let items: readonly ReturnType<typeof toItem>[];
+        let nextCursor: string | undefined;
         if (args.id !== undefined && args.id.trim() !== "") {
           const id = args.id.trim();
           const found = incoming.find((e) => e.id === id);
@@ -241,8 +293,9 @@ export function localCommands(ops: LocalCommandOps) {
           item = toItem(found);
           items = [item];
         } else {
-          const slice = args.limit !== undefined ? incoming.slice(0, Math.max(0, Math.trunc(args.limit))) : incoming;
-          items = slice.map(toItem);
+          const page = paginate(incoming, args, (e) => e.id);
+          items = page.items.map(toItem);
+          nextCursor = page.nextCursor;
         }
         return {
           ok: true,
@@ -251,6 +304,7 @@ export function localCommands(ops: LocalCommandOps) {
             items,
             ...(item !== undefined ? { item } : {}),
             ...(bytes !== undefined ? { bytes } : {}),
+            ...(nextCursor !== undefined ? { nextCursor } : {}),
           },
         };
       },
