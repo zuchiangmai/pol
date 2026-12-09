@@ -75,6 +75,29 @@ describe("why a model has no verified node", () => {
       passing(["a", "c"]),
     );
     expect(both.pinned.map((p) => p.id)).toEqual(["c"]);
+    expect(both.why).toContain("1/2 verified");
+    const many = async (url: string) => {
+      const ids = ["l1", "l2", "l3", "l4", "e"];
+      const mins = (id: string) => (id === "e" ? 3 : 50);
+      if (url.includes("/sessions?"))
+        return new Response(JSON.stringify({ sessions: ids.map((id) => session(PHALA.upstreamVerifier, mins(id), id)) }));
+      const id = url.slice(url.lastIndexOf("/") + 1);
+      return new Response(JSON.stringify(session(PHALA.upstreamVerifier, mins(id), id)));
+    };
+    const tried: string[] = [];
+    const last = await nodesFor(
+      "phala/m",
+      many,
+      () => NOW,
+      () => {},
+      async (r, id) => {
+        tried.push(id);
+        return passing(["e"])(r, id);
+      },
+    );
+    expect(last.pinned.map((p) => p.id)).toEqual(["e"]);
+    expect(tried).toEqual(["l1", "l2", "l3", "e"]);
+    expect(last.why).toContain("1/4 verified");
   });
 
   it("uses sessions in their last minutes when no other is listed, since Phala lists a node's next session only when the last ends", async () => {
