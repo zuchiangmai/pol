@@ -1106,12 +1106,11 @@ export function postCommands(ops: PostCommandOps) {
         itemId: s.string(),
         quotes: s.array(
           s.object({
-            id: s.string(),
-            text: s.string(),
-            speaker: s.string(),
             timeMs: s.int(),
             timeLabel: s.string(),
-            kind: s.oneOf("mark", "quote"),
+            speaker: s.string(),
+            text: s.string(),
+            marked: s.boolean(),
           }),
         ),
       }),
