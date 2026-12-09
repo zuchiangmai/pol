@@ -91,6 +91,9 @@
       "s": "Only images, videos, PDF and PPTX are supported."
     },
     {
+      "s": "Only images, videos, audio, PDF and PPTX are supported."
+    },
+    {
       "s": "Image",
       "ctx": "View: filter by kind, all items of this kind",
       "en": "Images"
@@ -160,12 +163,6 @@
     },
     {
       "s": "Files, links & text"
-    },
-    {
-      "s": "Upload local audio file…"
-    },
-    {
-      "s": "Choose audio file (MP3 / M4A / WAV)"
     },
     {
       "s": "Choose PDF or PPTX file"
@@ -523,9 +520,6 @@
     },
     {
       "s": "Choose slides (PDF / PPTX)"
-    },
-    {
-      "s": "Choose a recording (one already here or a local audio file)"
     },
     {
       "s": "Slide transcript title"

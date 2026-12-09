@@ -155,11 +155,49 @@ export function sentenceBatches<S extends { readonly text: string }>(
   return out;
 }
 const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime"]);
+const AUDIO_MIME_BY_EXT: Readonly<Record<string, string>> = {
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  aac: "audio/aac",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  opus: "audio/ogg",
+  webm: "audio/webm",
+  flac: "audio/flac",
+};
+const AUDIO_TYPES = new Set([
+  "audio/mpeg",
+  "audio/mp3",
+  "audio/mp4",
+  "audio/x-m4a",
+  "audio/m4a",
+  "audio/aac",
+  "audio/wav",
+  "audio/wave",
+  "audio/x-wav",
+  "audio/ogg",
+  "audio/opus",
+  "audio/webm",
+  "audio/flac",
+]);
 
 function normalizeVideoMime(raw: string | undefined): string {
   const essence = (raw?.split(";")[0] ?? "").trim().toLowerCase();
   if (essence === "video/x-m4v") return "video/mp4";
   return VIDEO_TYPES.has(essence) ? essence : "";
+}
+
+function normalizeAudioMime(raw: string | undefined, name: string | undefined): string {
+  const essence = (raw?.split(";")[0] ?? "").trim().toLowerCase();
+  if (AUDIO_TYPES.has(essence)) {
+    if (essence === "audio/mp3") return "audio/mpeg";
+    if (essence === "audio/x-m4a" || essence === "audio/m4a") return "audio/mp4";
+    if (essence === "audio/wave" || essence === "audio/x-wav") return "audio/wav";
+    if (essence === "audio/opus") return "audio/ogg";
+    return essence;
+  }
+  const ext = /\.([a-z0-9]+)$/i.exec(name ?? "")?.[1]?.toLowerCase() ?? "";
+  return AUDIO_MIME_BY_EXT[ext] ?? "";
 }
 
 const NO = {
@@ -205,7 +243,9 @@ const tokensOf = (raw: readonly unknown[]): SpeechToken[] =>
     return [typeof speaker === "string" ? { text, start, end, speaker } : { text, start, end }];
   });
 
-type Clean<T> = { [K in keyof T as undefined extends T[K] ? never : K]: T[K] } & {
+type Clean<T> = {
+  [K in keyof T as undefined extends T[K] ? never : K]: T[K];
+} & {
   [K in keyof T as undefined extends T[K] ? K : never]?: Exclude<T[K], undefined>;
 };
 const clean = <T extends object>(body: T): Clean<T> =>
@@ -265,7 +305,11 @@ function kept(was: Archive, next: Archive): Archive {
     ai: next.ai,
     cards: next.cards,
     ...(next.transcribe ? { transcribe: true } : {}),
-    ...(next.stt ? { stt: was.stt !== undefined && same(was.stt, next.stt) ? was.stt : next.stt } : {}),
+    ...(next.stt
+      ? {
+          stt: was.stt !== undefined && same(was.stt, next.stt) ? was.stt : next.stt,
+        }
+      : {}),
   };
   return Object.keys(archive).length === Object.keys(was).length &&
     (Object.keys(archive) as (keyof Archive)[]).every((k) => archive[k] === was[k])
@@ -357,7 +401,10 @@ export function archiveOf(
   const breath = (ms?: number): Promise<void> => ctx.clock.pause?.(ms) ?? Promise.resolve();
 
   const tapeMemo: TapeMemo = new Map();
-  const fileExtras = cell<{ readonly waiting: ReadonlySet<string>; readonly revision: number }>({ waiting: new Set(), revision: 0 });
+  const fileExtras = cell<{
+    readonly waiting: ReadonlySet<string>;
+    readonly revision: number;
+  }>({ waiting: new Set(), revision: 0 });
   const readReportFiles = async (reports: readonly LiveReport[], remote: boolean): Promise<boolean> => {
     const cids = [...new Set(reports.map((r) => r.body.pack.file).filter((cid) => cid !== "" && !packs.has(cid)))];
     let loaded = false;
@@ -498,7 +545,11 @@ export function archiveOf(
       reviewers: [...reviewersOf(view)],
     };
     const tapes = { takes: data.takes, transcripts, translations };
-    const reports = { reports: data.reports, packs, liveHides: data.liveHides };
+    const reports = {
+      reports: data.reports,
+      packs,
+      liveHides: data.liveHides,
+    };
     const records: Records = {
       channels: data.channels,
       items: data.items,
@@ -528,9 +579,19 @@ export function archiveOf(
       tapes: tapeMemo,
     });
     const here =
-      view.did === "" ? null : { id: view.did, name: view.label, member: view.resident, steward: view.roles.includes("coordinator") };
+      view.did === ""
+        ? null
+        : {
+            id: view.did,
+            name: view.label,
+            member: view.resident,
+            steward: view.roles.includes("coordinator"),
+          };
     const next: Archive = {
-      ...archiveFrom(world, view.me ?? "", here, { ai: ctx["svc.ai"] !== undefined, cards: ctx["svc.link"] !== undefined }),
+      ...archiveFrom(world, view.me ?? "", here, {
+        ai: ctx["svc.ai"] !== undefined,
+        cards: ctx["svc.link"] !== undefined,
+      }),
       ...(status.syncing ? { syncing: true } : {}),
       ...(services.transcribing() ? { transcribe: true } : {}),
       ...(stt.size > 0 ? { stt } : {}),
@@ -592,7 +653,11 @@ export function archiveOf(
 
   const place = async (c: ArcChan, targetRef: string, off = false): Promise<void> => {
     const key = `${idOf(c.ref).slice(0, 24)}${idOf(targetRef).slice(0, 24)}`;
-    await Connects.put(ctx.store, { key, to: to(), body: clean({ chan: c.ref, to: targetRef, off: off ? true : undefined }) });
+    await Connects.put(ctx.store, {
+      key,
+      to: to(),
+      body: clean({ chan: c.ref, to: targetRef, off: off ? true : undefined }),
+    });
   };
   const sharerOf = (sharer: ArcSharer | null | undefined): Material["sharer"] => {
     const s = cleanSharer(sharer);
@@ -602,7 +667,14 @@ export function archiveOf(
   const keepPicture = async (p: ArcNewItem["picture"]): Promise<(KeptFile & { w: number; h: number }) | undefined> => {
     if (!p) return undefined;
     const kept = await files.keep(p.bytes, p.type);
-    return { cid: kept.cid, type: kept.type, size: kept.size, blob: kept.blob, w: p.w, h: p.h };
+    return {
+      cid: kept.cid,
+      type: kept.type,
+      size: kept.size,
+      blob: kept.blob,
+      w: p.w,
+      h: p.h,
+    };
   };
   const myTake = (takeId: string): Take => {
     const who = me();
@@ -648,7 +720,9 @@ export function archiveOf(
       .catch(() => undefined)
       .then(async () => {
         const others = (await sttJobs()).filter((x) => x.take !== takeId);
-        await Prefs.put(ctx.data, STT_KEY, { stt: [...others, ...jobs].slice(-2000) });
+        await Prefs.put(ctx.data, STT_KEY, {
+          stt: [...others, ...jobs].slice(-2000),
+        });
       });
     return jobsWrite;
   };
@@ -845,7 +919,48 @@ export function archiveOf(
         from: from.length > 0 ? from.slice(0, 60) : undefined,
       };
       let key: string;
-      if (it.kind === "image" || it.kind === "video" || it.kind === "file") {
+      let autoTranscribeTake = "";
+      if (it.kind === "audio") {
+        if (!fileOk(chanId)) throw new Error("Only images can be added here.");
+        if (!it.bytes || it.bytes.byteLength === 0) throw new Error("Can’t read this file.");
+        if (it.bytes.byteLength > MAX_FILE_BYTES) throw new Error("This file is over the 50 MB limit.");
+        const audioMime = normalizeAudioMime(it.type, it.name);
+        if (!audioMime) throw new Error("Audio file is invalid or exceeds the 50 MB limit.");
+        const keptAudio = await files.keep(it.bytes, audioMime);
+        const title = (it.title ?? "").trim().slice(0, 80) || (it.name ?? "").replace(/\.[^.]+$/, "").slice(0, 80) || "Recording";
+        const durMs = it.dur !== undefined && Number.isFinite(it.dur) && it.dur > 0 ? Math.max(1000, Math.round(it.dur)) : 60_000;
+        const takeKey = newKey(now, `${title}\u0000${keptAudio.cid}`);
+        await Takes.put(ctx.store, {
+          key: takeKey,
+          to: to(),
+          body: clean({
+            event: event ?? "",
+            title,
+            start: now,
+            end: now + durMs,
+            mime: audioMime.slice(0, 60),
+            parts: [
+              {
+                n: 0,
+                file: keptAudio.cid,
+                size: keptAudio.size,
+                t0: 0,
+                dur: durMs,
+                mime: audioMime.slice(0, 60),
+                lv: "5".repeat(Math.min(3600, Math.max(1, Math.round(durMs / 1000)))),
+                blob: keptAudio.blob,
+              },
+            ],
+          }),
+        });
+        autoTranscribeTake = `${me()}~${takeKey}`;
+        key = `tape-${takeKey}`;
+        await Materials.put(ctx.store, {
+          key,
+          to: to(),
+          body: clean({ kind: "note" as const, title, text: "", ...common }),
+        });
+      } else if (it.kind === "image" || it.kind === "video" || it.kind === "file") {
         if ((it.kind === "file" || it.kind === "video") && !fileOk(chanId)) throw new Error("Only images can be added here.");
         let bytes: Uint8Array | undefined;
         let type: string;
@@ -899,7 +1014,13 @@ export function archiveOf(
           body: clean({
             kind: it.kind,
             title,
-            file: clean({ cid: kept.cid, type: kept.type, size: kept.size, name: it.name?.slice(0, 120), blob: kept.blob }),
+            file: clean({
+              cid: kept.cid,
+              type: kept.type,
+              size: kept.size,
+              name: it.name?.slice(0, 120),
+              blob: kept.blob,
+            }),
             w,
             h,
             dur,
@@ -936,12 +1057,18 @@ export function archiveOf(
         await Materials.put(ctx.store, {
           key,
           to: to(),
-          body: clean({ kind: "note" as const, title, text: text.slice(0, 20_000), ...common }),
+          body: clean({
+            kind: "note" as const,
+            title,
+            text: text.slice(0, 20_000),
+            ...common,
+          }),
         });
       }
       const ref = `${me()}~${key}`;
       if (!event) await place(c, ref);
       await load();
+      if (autoTranscribeTake !== "" && services.transcribing()) void transcribe(autoTranscribeTake, []).catch(() => undefined);
       return idOf(ref);
     },
 
@@ -1018,7 +1145,15 @@ export function archiveOf(
         body: clean({
           title,
           pages: Math.max(1, Math.min(Math.round(deck.pages || 1), 2000)),
-          files: [clean({ cid: keptDoc.cid, type: keptDoc.type, size: keptDoc.size, name: deck.name.slice(0, 120), blob: keptDoc.blob })],
+          files: [
+            clean({
+              cid: keptDoc.cid,
+              type: keptDoc.type,
+              size: keptDoc.size,
+              name: deck.name.slice(0, 120),
+              blob: keptDoc.blob,
+            }),
+          ],
           take: takeRef || undefined,
           cover,
           event,
@@ -1030,7 +1165,15 @@ export function archiveOf(
       if (deck.flips && deck.flips.length > 0 && deck.end !== undefined) {
         const cleaned = cleanFlipSet(deck.flips, deck.pages, deck.end, "hand");
         if (cleaned) {
-          await Flips.put(ctx.store, { key: deckRef, to: to(), body: { flips: [...cleaned.flips], end: cleaned.end, src: cleaned.src } });
+          await Flips.put(ctx.store, {
+            key: deckRef,
+            to: to(),
+            body: {
+              flips: [...cleaned.flips],
+              end: cleaned.end,
+              src: cleaned.src,
+            },
+          });
         }
       }
       if (!event) await place(c, deckRef);
@@ -1066,7 +1209,13 @@ export function archiveOf(
       await Articles.put(ctx.store, {
         key: `${idOf(b.ref).slice(0, 32)}-${lang || "orig"}`,
         to: to(),
-        body: clean({ deck: b.ref, lang, file: file.cid, size: file.size, blob: file.blob }),
+        body: clean({
+          deck: b.ref,
+          lang,
+          file: file.cid,
+          size: file.size,
+          blob: file.blob,
+        }),
       });
       await load();
     },
@@ -1096,7 +1245,13 @@ export function archiveOf(
         await Translations.put(ctx.store, {
           key,
           to: to(),
-          body: clean({ take: takeId, lang, file: kept.cid, size: kept.size, blob: kept.blob }),
+          body: clean({
+            take: takeId,
+            lang,
+            file: kept.cid,
+            size: kept.size,
+            blob: kept.blob,
+          }),
         });
         await load();
       };
@@ -1107,7 +1262,10 @@ export function archiveOf(
         for (const part of sentenceBatches(pending)) {
           if (stop?.aborted === true) break;
           const origByT = new Map(part.map((s) => [s.t, s.text]));
-          const ans = await services.translate({ lang, segs: part.map((s) => ({ t: s.t, text: s.text })) });
+          const ans = await services.translate({
+            lang,
+            segs: part.map((s) => ({ t: s.t, text: s.text })),
+          });
           for (const row of ans.segs) {
             const orig = origByT.get(row.t);
             if (orig !== undefined) merged.set(row.t, { t: row.t, text: row.text, of: orig });
@@ -1175,7 +1333,11 @@ export function archiveOf(
         const tag = raw.trim().replace(/^#+/, "").trim().slice(0, AUTO_TAG_LENGTH);
         if (tag !== "" && !named.has(tag.toLowerCase())) named.set(tag.toLowerCase(), tag);
       }
-      await AutoCollects.put(ctx.store, { key: c.ref, to: to(), body: { events: refs, tags: [...named.values()].slice(0, AUTO_TAGS) } });
+      await AutoCollects.put(ctx.store, {
+        key: c.ref,
+        to: to(),
+        body: { events: refs, tags: [...named.values()].slice(0, AUTO_TAGS) },
+      });
       await load();
     },
 
@@ -1196,7 +1358,11 @@ export function archiveOf(
         const ref = (world.blocks.get(x) ?? world.chans.get(x))?.ref;
         return ref === undefined ? [] : [ref];
       });
-      await Orders.put(ctx.store, { key: c.ref, to: to(), body: { items: refs.slice(0, ORDER_MAX) } });
+      await Orders.put(ctx.store, {
+        key: c.ref,
+        to: to(),
+        body: { items: refs.slice(0, ORDER_MAX) },
+      });
       await load();
     },
 
@@ -1211,7 +1377,11 @@ export function archiveOf(
         else if (key === "about" && typeof value === "string") body.about = value.slice(0, 400);
         else if (key === "status" && (value === "open" || value === "closed") && body.set !== true) body.status = value;
         else return;
-        await Channels.put(ctx.store, { key: mine.key, to: to(), body: clean(body) });
+        await Channels.put(ctx.store, {
+          key: mine.key,
+          to: to(),
+          body: clean(body),
+        });
         await load();
         return;
       }
@@ -1222,7 +1392,9 @@ export function archiveOf(
         await Sharers.put(ctx.store, {
           key: b.ref,
           to: to(),
-          body: { sharer: s ? ("by" in s ? { by: s.by } : clean({ who: s.who, url: s.url })) : {} },
+          body: {
+            sharer: s ? ("by" in s ? { by: s.by } : clean({ who: s.who, url: s.url })) : {},
+          },
         });
         await load();
         return;
@@ -1230,7 +1402,10 @@ export function archiveOf(
       if (b.by !== me() && !(key === "title" && mayRename(world, b, me()))) throw new Error(NO.edit);
       if (typeof value !== "string" || (key !== "title" && key !== "body")) return;
       const was = await myEdit(b.ref);
-      const body: Edit = { ...was, [key]: key === "title" ? value.trim().slice(0, 120) : value.slice(0, 20_000) };
+      const body: Edit = {
+        ...was,
+        [key]: key === "title" ? value.trim().slice(0, 120) : value.slice(0, 20_000),
+      };
       await Edits.put(ctx.store, { key: b.ref, to: to(), body: clean(body) });
       await load();
     },
@@ -1249,7 +1424,11 @@ export function archiveOf(
       const said = text.trim();
       if (said === "") throw new Error(NO.empty);
       if (!mayTalk(world, b, me())) throw new Error(NO.talk);
-      await Comments.put(ctx.store, { key: newKey(ctx.clock.now(), said), to: to(), body: { item: b.ref, text: said.slice(0, 2000) } });
+      await Comments.put(ctx.store, {
+        key: newKey(ctx.clock.now(), said),
+        to: to(),
+        body: { item: b.ref, text: said.slice(0, 2000) },
+      });
       await load();
     },
 

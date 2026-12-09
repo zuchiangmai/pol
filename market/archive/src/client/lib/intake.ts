@@ -3,7 +3,7 @@ import { hostOf, linkParts } from "./link.ts";
 
 export const ATTACH_MAX = 50 * 1024 * 1024;
 
-type IntakeKind = "image" | "video" | "file" | "link" | "text";
+type IntakeKind = "image" | "video" | "audio" | "file" | "link" | "text";
 export type IntakeItem = {
   id: string;
   kind: IntakeKind;
@@ -24,10 +24,25 @@ export type IntakeItem = {
   ask?: boolean;
   orig?: string;
 };
-export type Card = { title?: string; desc?: string; site?: string; src?: string };
+export type Card = {
+  title?: string;
+  desc?: string;
+  site?: string;
+  src?: string;
+};
 export type Verdict = "" | "dest" | "ppt" | "format" | "size";
-type Tally = { image: number; video: number; file: number; link: number; text: number; dup: number; ask: number; add: number };
-export type GroupKey = "ask" | "image" | "video" | "file" | "link" | "text" | "dup";
+type Tally = {
+  image: number;
+  video: number;
+  audio: number;
+  file: number;
+  link: number;
+  text: number;
+  dup: number;
+  ask: number;
+  add: number;
+};
+export type GroupKey = "ask" | "image" | "video" | "audio" | "file" | "link" | "text" | "dup";
 type Group = { key: GroupKey; items: IntakeItem[] };
 
 const TRACK = /^(utm_\w*|fbclid|gclid)$/i;
@@ -110,7 +125,13 @@ export function addPaste(items: IntakeItem[], text: string, newId: () => string)
     const k = urlKey(url);
     if (have.has(k)) continue;
     have.add(k);
-    out.push({ id: newId(), kind: "link", title: urlTitle(url), url, loading: true });
+    out.push({
+      id: newId(),
+      kind: "link",
+      title: urlTitle(url),
+      url,
+      loading: true,
+    });
   }
   if (rest && !items.some((i) => i.kind === "text" && i.body === rest))
     out.push({ id: newId(), kind: "text", title: firstLine(rest), body: rest });
@@ -120,6 +141,46 @@ export function addPaste(items: IntakeItem[], text: string, newId: () => string)
 const PDF = "application/pdf";
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime", "video/x-m4v"]);
+const AUDIO_EXT_MAP: Readonly<Record<string, string>> = {
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  aac: "audio/aac",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  opus: "audio/ogg",
+  flac: "audio/flac",
+};
+const AUDIO_TYPES = new Set([
+  "audio/mpeg",
+  "audio/mp3",
+  "audio/mp4",
+  "audio/x-m4a",
+  "audio/m4a",
+  "audio/aac",
+  "audio/wav",
+  "audio/wave",
+  "audio/x-wav",
+  "audio/ogg",
+  "audio/opus",
+  "audio/webm",
+  "audio/flac",
+]);
+
+export function audioType(f: { readonly type: string; readonly name: string }): string {
+  const t = (f.type.split(";")[0] ?? "").trim().toLowerCase();
+  if (AUDIO_TYPES.has(t)) {
+    if (t === "audio/mp3") return "audio/mpeg";
+    if (t === "audio/x-m4a" || t === "audio/m4a") return "audio/mp4";
+    if (t === "audio/wave" || t === "audio/x-wav") return "audio/wav";
+    if (t === "audio/opus") return "audio/ogg";
+    return t;
+  }
+  const ext = /\.([a-z0-9]+)$/i.exec(f.name)?.[1]?.toLowerCase() ?? "";
+  return AUDIO_EXT_MAP[ext] ?? "";
+}
+
+const isAudioLike = (f: { readonly type: string; readonly name: string }): boolean =>
+  audioType(f) !== "" || /^audio\//i.test(f.type) || /\.(mp3|m4a|aac|wav|ogg|opus|flac|wma|aiff)$/i.test(f.name);
 
 export function videoType(f: { readonly type: string; readonly name: string }): string {
   const t = (f.type.split(";")[0] ?? "").trim().toLowerCase();
@@ -143,10 +204,11 @@ export function addFiles(items: IntakeItem[], files: Iterable<File>, newId: () =
     have.add(sig(f));
     const image = isImageFileLike(f);
     const camera = image && isCameraPhotoFileLike(f);
-    const video = !image && isVideoLike(f);
+    const audio = !image && isAudioLike(f);
+    const video = !image && !audio && isVideoLike(f);
     out.push({
       id: newId(),
-      kind: image ? "image" : video ? "video" : "file",
+      kind: image ? "image" : video ? "video" : audio ? "audio" : "file",
       title: f.name.replace(/\.[^.]+$/, "").slice(0, 60),
       file: f,
       ...(((!camera && image) || (video && videoType(f) !== "")) && preview ? { src: preview(f) } : {}),
@@ -158,7 +220,13 @@ export function addFiles(items: IntakeItem[], files: Iterable<File>, newId: () =
 const isDoc = (f: File) => f.type === PDF || f.type === PPTX || /\.(pdf|pptx)$/i.test(f.name);
 export function verdict(item: IntakeItem, files: boolean | null): Verdict {
   const f = item.file;
-  if ((item.kind !== "file" && item.kind !== "video") || !f) return "";
+  if ((item.kind !== "file" && item.kind !== "video" && item.kind !== "audio") || !f) return "";
+  if (item.kind === "audio") {
+    if (!audioType(f)) return "format";
+    if (files === false) return "dest";
+    if (f.size > ATTACH_MAX) return "size";
+    return "";
+  }
   if (item.kind === "video") {
     if (!videoType(f)) return "format";
     if (files === false) return "dest";
@@ -207,16 +275,20 @@ export const remove = (items: IntakeItem[], id: string): IntakeItem[] => items.f
 const needsTitle = (i: IntakeItem): boolean => !!i.ask && !i.edited;
 export const addable = (items: IntakeItem[]): IntakeItem[] => items.filter((i) => !i.dup && !i.skip);
 
-const ORDER: GroupKey[] = ["ask", "image", "video", "file", "link", "text", "dup"];
+const ORDER: GroupKey[] = ["ask", "image", "video", "audio", "file", "link", "text", "dup"];
 export function groups(items: IntakeItem[]): Group[] {
   const keyOf = (i: IntakeItem): GroupKey => (i.dup ? "dup" : needsTitle(i) ? "ask" : i.kind);
-  return ORDER.map((key) => ({ key, items: items.filter((i) => keyOf(i) === key) })).filter((g) => g.items.length);
+  return ORDER.map((key) => ({
+    key,
+    items: items.filter((i) => keyOf(i) === key),
+  })).filter((g) => g.items.length);
 }
 export function tally(items: IntakeItem[]): Tally {
   const n = (k: IntakeKind) => items.filter((i) => i.kind === k).length;
   return {
     image: n("image"),
     video: n("video"),
+    audio: n("audio"),
     file: n("file"),
     link: n("link"),
     text: n("text"),

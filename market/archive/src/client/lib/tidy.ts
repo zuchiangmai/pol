@@ -1,6 +1,6 @@
 export type TidyItem = {
   id: string;
-  kind: "image" | "video" | "file" | "link" | "text";
+  kind: "image" | "video" | "audio" | "file" | "link" | "text";
   title: string;
   edited?: boolean;
   url?: string;
@@ -16,7 +16,13 @@ export type TidyItem = {
 };
 
 const TIDY_BATCH = 40;
-const TIDY_MAX = { title: 300, desc: 400, site: 80, host: 100, text: 600 } as const;
+const TIDY_MAX = {
+  title: 300,
+  desc: 400,
+  site: 80,
+  host: 100,
+  text: 600,
+} as const;
 const TIDY_TR = 120;
 const TIDY_TITLE = 60;
 
@@ -29,7 +35,13 @@ type TidyPayloadItem = {
   host?: string;
   text?: string;
 };
-type TidyPayload = { v: 1; mode: "tidy"; polis: string; lang: string; items: TidyPayloadItem[] };
+type TidyPayload = {
+  v: 1;
+  mode: "tidy";
+  polis: string;
+  lang: string;
+  items: TidyPayloadItem[];
+};
 type TidyRequest = { payload: TidyPayload; ids: Record<string, string> };
 type TidyOut = { id: string; tr?: string; generic?: true; title?: string };
 export type TidyResult = { ids: string[]; items: TidyOut[] };
@@ -61,7 +73,15 @@ export function tidyTodo<T extends TidyItem>(items: readonly T[], done: Readonly
 
 function tidyPayload(
   items: readonly TidyItem[],
-  { polis, lang, texts = {} }: { polis: string; lang: string; texts?: Readonly<Record<string, string>> | ReadonlyMap<string, string> },
+  {
+    polis,
+    lang,
+    texts = {},
+  }: {
+    polis: string;
+    lang: string;
+    texts?: Readonly<Record<string, string>> | ReadonlyMap<string, string>;
+  },
 ): TidyRequest[] {
   const textOf = (id: string) => (texts instanceof Map ? texts.get(id) : own(texts, id) ? (texts as Record<string, string>)[id] : "");
   const pick = items.filter(sendable);
@@ -71,7 +91,11 @@ function tidyPayload(
     const list = pick.slice(b * TIDY_BATCH, (b + 1) * TIDY_BATCH).map((x, i) => {
       const id = `i${i + 1}`;
       ids[id] = x.id;
-      const y: TidyPayloadItem = { id, kind: x.kind, title: clip(x.edited ? x.title : (x.orig ?? x.title), TIDY_MAX.title) };
+      const y: TidyPayloadItem = {
+        id,
+        kind: x.kind,
+        title: clip(x.edited ? x.title : (x.orig ?? x.title), TIDY_MAX.title),
+      };
       const more = {
         desc: clip(x.desc, TIDY_MAX.desc),
         site: clip(x.site, TIDY_MAX.site),
@@ -81,7 +105,10 @@ function tidyPayload(
       for (const [k, v] of Object.entries(more)) if (v) y[k as keyof typeof more] = v;
       return y;
     });
-    out.push({ ids, payload: { v: 1, mode: "tidy", polis, lang, items: list } });
+    out.push({
+      ids,
+      payload: { v: 1, mode: "tidy", polis, lang, items: list },
+    });
   }
   return out;
 }
@@ -115,7 +142,10 @@ function cleanTidy(result: unknown, req: TidyRequest): TidyResult {
 }
 
 function joinTidy(results: readonly TidyResult[]): TidyResult {
-  return { ids: results.flatMap((r) => r.ids), items: results.flatMap((r) => r.items) };
+  return {
+    ids: results.flatMap((r) => r.ids),
+    items: results.flatMap((r) => r.items),
+  };
 }
 
 export function applyTidy<T extends TidyItem>(items: readonly T[], result: TidyResult): T[] {
@@ -159,7 +189,11 @@ interface TidyAsk {
 
 export async function askTidy({ design, polis, lang, items, texts, ok = () => true }: TidyAsk): Promise<TidyResult | null> {
   try {
-    const reqs = tidyPayload(items, { polis, lang, ...(texts ? { texts } : {}) });
+    const reqs = tidyPayload(items, {
+      polis,
+      lang,
+      ...(texts ? { texts } : {}),
+    });
     if (!polis || !reqs.length) return null;
     const done: TidyResult[] = [];
     for (const req of reqs) {

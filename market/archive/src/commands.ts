@@ -15,7 +15,7 @@ import {
   shortCodeOfId,
 } from "@pol/app-kit";
 import type { ArcArticle, ArcCard, ArcFlip, Archive, ArcKind, ArcMarkTo, ArcNewItem, ArcSharer, Block, Chan } from "./model.ts";
-import { formatTranscriptExport, orderedChannelBlocks, parseIntakeText, wallKindOf } from "./query.ts";
+import { formatTranscriptExport, orderedChannelBlocks, parseIntakeText, queryRecordingOptions, wallKindOf } from "./query.ts";
 
 interface ArchiveDeckAudioPartInput {
   readonly bytes: Uint8Array;
@@ -30,9 +30,19 @@ interface ArchiveDeckInput {
   readonly type: string;
   readonly name: string;
   readonly pages: number;
-  readonly picture?: { readonly bytes: Uint8Array; readonly type: string; readonly w: number; readonly h: number };
+  readonly picture?: {
+    readonly bytes: Uint8Array;
+    readonly type: string;
+    readonly w: number;
+    readonly h: number;
+  };
   readonly take?: string;
-  readonly audio?: { readonly bytes: Uint8Array; readonly mime: string; readonly dur: number; readonly name?: string };
+  readonly audio?: {
+    readonly bytes: Uint8Array;
+    readonly mime: string;
+    readonly dur: number;
+    readonly name?: string;
+  };
   readonly audioParts?: readonly ArchiveDeckAudioPartInput[];
   readonly flips?: readonly ArcFlip[];
   readonly end?: number;
@@ -171,7 +181,11 @@ function classifyArchiveError(err: unknown, messageKey: string): { readonly code
 function fail(
   err: unknown,
   nextStep: string,
-  overrides?: { readonly code?: ActionErrorCode; readonly retryable?: boolean; readonly field?: string },
+  overrides?: {
+    readonly code?: ActionErrorCode;
+    readonly retryable?: boolean;
+    readonly field?: string;
+  },
 ): ErrOutcome {
   const base = actionErrorOf(err);
   const messageKey =
@@ -299,7 +313,10 @@ function normalizeSharer(raw: { readonly by?: string; readonly who?: string; rea
   if (!raw) return null;
   if (raw.by !== undefined && raw.by.trim() !== "") return { by: raw.by.trim() };
   if (raw.who !== undefined && raw.who.trim() !== "") {
-    return { who: raw.who.trim(), ...(raw.url !== undefined && raw.url.trim() !== "" ? { url: raw.url.trim() } : {}) };
+    return {
+      who: raw.who.trim(),
+      ...(raw.url !== undefined && raw.url.trim() !== "" ? { url: raw.url.trim() } : {}),
+    };
   }
   return null;
 }
@@ -327,7 +344,11 @@ type ArgsOf<D> = {
     : Record<never, never>;
 };
 type RetOf<D> = {
-  readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+  readonly [K in keyof D]: D[K] extends {
+    readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>>;
+  }
+    ? R
+    : never;
 };
 
 export function archiveCommands(ops: ArchiveCommandOps) {
@@ -406,7 +427,10 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
           return {
             ok: true,
-            data: { count: list.length, channels: list.map((c) => serializeChannel(c, snap, codes)) },
+            data: {
+              count: list.length,
+              channels: list.map((c) => serializeChannel(c, snap, codes)),
+            },
           };
         }),
     }),
@@ -513,8 +537,13 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             readonly channelTitle?: string;
             readonly snippet?: string;
           }[] = [];
-          const lines: { readonly id: string; readonly code: string; readonly title: string; readonly t: number; readonly text: string }[] =
-            [];
+          const lines: {
+            readonly id: string;
+            readonly code: string;
+            readonly title: string;
+            readonly t: number;
+            readonly text: string;
+          }[] = [];
           if (q === "") return { ok: true, data: { query: "", items, lines } };
           const needle = q.toLowerCase();
           const codes = blockCodeMap(snap);
@@ -549,7 +578,13 @@ export function archiveCommands(ops: ArchiveCommandOps) {
                 for (const seg of tape.segs) {
                   if (lines.length >= cap) break;
                   if (seg.text.toLowerCase().includes(needle)) {
-                    lines.push({ id: b.id, code, title: b.title, t: seg.t, text: seg.text });
+                    lines.push({
+                      id: b.id,
+                      code,
+                      title: b.title,
+                      t: seg.t,
+                      text: seg.text,
+                    });
                   }
                 }
               }
@@ -572,7 +607,12 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           readonly entity: "block" | "channel";
           readonly block?: ReturnType<typeof serializeBlock>;
           readonly channel?: ReturnType<typeof serializeChannel>;
-          readonly comments?: readonly { readonly id: string; readonly by: string; readonly at: number; readonly text: string }[];
+          readonly comments?: readonly {
+            readonly id: string;
+            readonly by: string;
+            readonly at: number;
+            readonly text: string;
+          }[];
           readonly files?: Block["files"];
           readonly items?: readonly ReturnType<typeof serializeBlock>[];
           readonly tapeSegments?: number;
@@ -581,7 +621,12 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           const b = resolveBlock(id, snap);
           if (b) {
             const codes = blockCodeMap(snap);
-            const comments = (snap.comments.get(b.id) ?? []).map((c) => ({ id: c.id, by: c.by, at: c.at, text: c.body.text }));
+            const comments = (snap.comments.get(b.id) ?? []).map((c) => ({
+              id: c.id,
+              by: c.by,
+              at: c.at,
+              text: c.body.text,
+            }));
             const tape = b.take ? snap.tapes.get(b.take) : undefined;
             return {
               ok: true,
@@ -642,7 +687,10 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           } else {
             for (const b of snap.blocks.values()) if (b.may.see && b.url) existingUrls.push(b.url);
           }
-          return { ok: true, data: { items: parseIntakeText(text, existingUrls) } };
+          return {
+            ok: true,
+            data: { items: parseIntakeText(text, existingUrls) },
+          };
         }),
     }),
     newChannel: cmd({
@@ -680,11 +728,11 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         }),
     }),
     addItem: cmd({
-      doc: "Add a text note, link, image, video, or PDF/PPTX file to an archive channel.",
+      doc: "Add a text note, link, image, video, audio recording, or PDF/PPTX file to an archive channel.",
       effect: "write",
       args: s.object({
         channel: s.doc(s.text(256), "Destination channel ID, short code, slug, or title"),
-        kind: s.doc(s.oneOf("text", "link", "image", "video", "file"), "Material kind"),
+        kind: s.doc(s.oneOf("text", "link", "image", "video", "file", "audio"), "Material kind"),
         title: s.optional(s.doc(s.string(120), "Optional title")),
         body: s.optional(s.doc(s.string(20_000), "Body text for note items")),
         url: s.optional(s.doc(s.string(2000), "HTTP(S) URL for link items")),
@@ -749,7 +797,12 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             const codes = blockCodeMap(after);
             return {
               ok: true,
-              data: { id, code: codes.get(id) ?? shortCodeOfId(id, codes), channelId: chan.id, kind: args.kind },
+              data: {
+                id,
+                code: codes.get(id) ?? shortCodeOfId(id, codes),
+                channelId: chan.id,
+                kind: args.kind,
+              },
             };
           },
         ),
@@ -826,7 +879,14 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             );
             const after = await ops.readArchive();
             const codes = blockCodeMap(after);
-            return { ok: true, data: { id, code: codes.get(id) ?? shortCodeOfId(id, codes), channelId: chan.id } };
+            return {
+              ok: true,
+              data: {
+                id,
+                code: codes.get(id) ?? shortCodeOfId(id, codes),
+                channelId: chan.id,
+              },
+            };
           },
         ),
     }),
@@ -857,7 +917,14 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             if (!resolvedTarget) return notFound("target", "Run archive.list or archive.channels to verify the target ID or code.");
             const flag = on !== false;
             await ops.connect(chan.id, resolvedTarget, flag);
-            return { ok: true, data: { channelId: chan.id, targetId: resolvedTarget, connected: flag } };
+            return {
+              ok: true,
+              data: {
+                channelId: chan.id,
+                targetId: resolvedTarget,
+                connected: flag,
+              },
+            };
           },
         ),
     }),
@@ -904,7 +971,10 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           }
           let applied = 0;
           let skipped = 0;
-          const pairs: { readonly channelId: string; readonly targetId: string }[] = [];
+          const pairs: {
+            readonly channelId: string;
+            readonly targetId: string;
+          }[] = [];
           for (const c of resolvedChans) {
             for (const tid of resolvedTargets) {
               const exists = snap.conns.has(`${c.id}|${tid}`);
@@ -937,24 +1007,31 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         not_found: "Item not found",
       },
       run: ({ id, mode }) =>
-        guard<{ readonly entity: "block" | "channel"; readonly id: string; readonly mode: string }>(
-          "Verify author or curator permissions and retry archive.remove.",
-          async () => {
-            const snap = await ops.readArchive();
-            const b = resolveBlock(id, snap);
-            if (b) {
-              const to: ArcMarkTo = mode ?? "drop";
-              await ops.mark(b.id, to);
-              return { ok: true, data: { entity: "block" as const, id: b.id, mode: to } };
-            }
-            const c = resolveChannel(id, snap);
-            if (c) {
-              await ops.dropChannel(c.id);
-              return { ok: true, data: { entity: "channel" as const, id: c.id, mode: "drop" } };
-            }
-            return notFound("id", "Run archive.list or archive.channels to verify the ID or short code.");
-          },
-        ),
+        guard<{
+          readonly entity: "block" | "channel";
+          readonly id: string;
+          readonly mode: string;
+        }>("Verify author or curator permissions and retry archive.remove.", async () => {
+          const snap = await ops.readArchive();
+          const b = resolveBlock(id, snap);
+          if (b) {
+            const to: ArcMarkTo = mode ?? "drop";
+            await ops.mark(b.id, to);
+            return {
+              ok: true,
+              data: { entity: "block" as const, id: b.id, mode: to },
+            };
+          }
+          const c = resolveChannel(id, snap);
+          if (c) {
+            await ops.dropChannel(c.id);
+            return {
+              ok: true,
+              data: { entity: "channel" as const, id: c.id, mode: "drop" },
+            };
+          }
+          return notFound("id", "Run archive.list or archive.channels to verify the ID or short code.");
+        }),
     }),
     edit: cmd({
       doc: "Edit a block's title, body, or sharer, or a channel's title, about text, or status.",
@@ -1020,7 +1097,10 @@ export function archiveCommands(ops: ArchiveCommandOps) {
                   })
               : (args.value ?? "");
           await ops.edit(args.kind, resolvedId, args.key, payload);
-          return { ok: true, data: { kind: args.kind, id: resolvedId, key: args.key } };
+          return {
+            ok: true,
+            data: { kind: args.kind, id: resolvedId, key: args.key },
+          };
         }),
     }),
     comment: cmd({
@@ -1075,7 +1155,14 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           async (chan, snap) => {
             const eventIds = events.map((raw) => resolveChannel(raw, snap)?.id ?? raw);
             await ops.autoCollect(chan.id, eventIds, tags);
-            return { ok: true, data: { channelId: chan.id, events: eventIds.length, tags: tags.length } };
+            return {
+              ok: true,
+              data: {
+                channelId: chan.id,
+                events: eventIds.length,
+                tags: tags.length,
+              },
+            };
           },
         ),
     }),
@@ -1177,7 +1264,10 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           "Verify deck permissions and article sections, then retry archive.saveArticle.",
           async (b) => {
             await ops.saveArticle(b.id, lang, { sections });
-            return { ok: true, data: { id: b.id, lang, sections: sections.length } };
+            return {
+              ok: true,
+              data: { id: b.id, lang, sections: sections.length },
+            };
           },
           (err) =>
             err instanceof Error && err.message === "Couldn’t generate. Try again."
@@ -1188,6 +1278,95 @@ export function archiveCommands(ops: ArchiveCommandOps) {
                 })
               : undefined,
         ),
+    }),
+    recordings: cmd({
+      doc: "List and search archive recordings by own name, linked event, date, or transcript text.",
+      effect: "read",
+      args: s.object({
+        channel: s.optional(s.doc(s.string(256), "Optional event or topic channel ID, short code, or slug")),
+        onlyChannel: s.optional(s.doc(s.boolean(), "Restrict results strictly to the specified channel")),
+        day: s.optional(s.doc(s.string(16), "Optional YYYY-MM-DD wall-clock date filter")),
+        query: s.optional(s.doc(s.string(256), "Search query matching recording name, event title, or transcript lines")),
+        includeShort: s.optional(s.doc(s.boolean(), "Include short clips under 1 minute")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of recordings to return (default 50)")),
+        cursor: s.optional(s.doc(s.string(128), "Pagination cursor from a previous recordings call")),
+      }),
+      ret: s.object({
+        count: s.int(),
+        shortHidden: s.int(),
+        nextCursor: s.optional(s.string()),
+        items: s.array(
+          s.object({
+            takeId: s.string(),
+            blockId: s.string(),
+            code: s.string(),
+            ownName: s.string(),
+            eventId: s.string(),
+            eventTitle: s.string(),
+            dayKey: s.string(),
+            startClock: s.string(),
+            at: s.int(),
+            dur: s.int(),
+            short: s.boolean(),
+            segments: s.int(),
+            wordCount: s.int(),
+            matchCount: s.int(),
+            preview: s.optional(s.object({ t: s.int(), text: s.string(), matched: s.boolean() })),
+          }),
+        ),
+      }),
+      errs: {
+        not_found: "Channel not found.",
+      },
+      run: (args) =>
+        guard("Check local device storage and retry archive.recordings.", async () => {
+          await ops.loadTapes().catch(() => undefined);
+          const snap = await ops.readArchive();
+          let channelId = "";
+          if (args.channel !== undefined && args.channel.trim() !== "") {
+            const chan = resolveChannel(args.channel, snap);
+            if (!chan)
+              return notFound("channel", "Run archive.channels to inspect valid channel IDs and short codes.", "Channel not found.");
+            channelId = chan.id;
+          }
+          const res = queryRecordingOptions(snap, {
+            ...(channelId ? { channel: channelId } : {}),
+            ...(args.onlyChannel === true ? { onlyChannel: true } : {}),
+            ...(args.day ? { day: args.day.trim() } : {}),
+            ...(args.query ? { query: args.query } : {}),
+            ...(args.includeShort === true ? { includeShort: true } : {}),
+          });
+          const codes = blockCodeMap(snap);
+          const startIdx = args.cursor ? Math.max(0, res.items.findIndex((x) => x.takeId === args.cursor) + 1) : 0;
+          const cap = args.limit !== undefined ? Math.max(1, Math.min(200, Math.trunc(args.limit))) : 50;
+          const page = res.items.slice(startIdx, startIdx + cap);
+          const next = startIdx + cap < res.items.length ? page.at(-1)?.takeId : undefined;
+          return {
+            ok: true,
+            data: {
+              count: page.length,
+              shortHidden: res.shortHidden,
+              ...(next !== undefined ? { nextCursor: next } : {}),
+              items: page.map((item) => ({
+                takeId: item.takeId,
+                blockId: item.blockId,
+                code: codes.get(item.blockId) ?? shortCodeOfId(item.blockId, codes),
+                ownName: item.ownName,
+                eventId: item.eventId,
+                eventTitle: item.eventTitle,
+                dayKey: item.dayKey,
+                startClock: item.startClock,
+                at: item.at,
+                dur: item.dur,
+                short: item.short,
+                segments: item.segs.length,
+                wordCount: item.wordCount,
+                matchCount: item.matchCount,
+                ...(item.preview ? { preview: item.preview } : {}),
+              })),
+            },
+          };
+        }),
     }),
     exportTranscript: cmd({
       doc: "Export a recording or deck transcript as plain text, SRT, or WebVTT.",
@@ -1297,7 +1476,15 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           const snap = await ops.readArchive();
           const resolvedTake = resolveBlock(takeId, snap)?.take || takeId.trim();
           const res = await ops.translateTake(resolvedTake, lang, env?.signal);
-          return { ok: true, data: { takeId: resolvedTake, lang, done: res.done, total: res.total } };
+          return {
+            ok: true,
+            data: {
+              takeId: resolvedTake,
+              lang,
+              done: res.done,
+              total: res.total,
+            },
+          };
         }),
     }),
     card: cmd({
@@ -1316,7 +1503,12 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         guard("Check link service connectivity and retry archive.card.", async () => {
           await ops.readArchive();
           const got = await ops.card(url);
-          const data: { readonly found: boolean; readonly title?: string; readonly desc?: string; readonly site?: string } = got
+          const data: {
+            readonly found: boolean;
+            readonly title?: string;
+            readonly desc?: string;
+            readonly site?: string;
+          } = got
             ? {
                 found: true,
                 ...(got.title !== undefined ? { title: got.title } : {}),
@@ -1370,7 +1562,10 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           await ops.readArchive();
           const bytes = await ops.readFile(cid);
           if (!bytes) return notFound("cid", "Verify the CID is cached locally or reachable on the city host.", "File not found.");
-          return { ok: true, data: { cid, bytes, byteLength: bytes.byteLength } };
+          return {
+            ok: true,
+            data: { cid, bytes, byteLength: bytes.byteLength },
+          };
         }),
     }),
     setPref: cmd({

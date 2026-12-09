@@ -200,7 +200,7 @@ interface ArcPicture {
 }
 
 export interface ArcNewItem {
-  readonly kind: "text" | "link" | "image" | "video" | "file";
+  readonly kind: "text" | "link" | "image" | "video" | "file" | "audio";
   readonly title?: string;
   readonly body?: string;
   readonly url?: string;
