@@ -1184,6 +1184,77 @@ export interface CommandDocHit {
   readonly col: number;
 }
 
+export interface CommandMetadataHit {
+  readonly command: string;
+  readonly kind: "missing-ret" | "missing-confirm";
+  readonly line: number;
+  readonly col: number;
+}
+
+export interface CommandMetadataDebtEntry {
+  readonly missingRet?: readonly string[];
+  readonly missingConfirm?: readonly string[];
+}
+
+export interface VolatileStartupCacheHit {
+  readonly field: string;
+  readonly line: number;
+  readonly col: number;
+}
+
+const DESTRUCTIVE_COMMAND_NAME = /^(?:remove|delete|revoke|expel|takedown|withdraw)/i;
+
+export const LEGACY_COMMAND_METADATA_DEBT: Readonly<Record<string, CommandMetadataDebtEntry>> = {
+  "market/archive/src/commands.ts": { missingRet: ["design", "show"], missingConfirm: ["remove"] },
+  "market/bulletin/src/commands.ts": { missingConfirm: ["takeDown"] },
+  "market/card/src/commands.ts": { missingConfirm: ["remove"] },
+  "market/curate/src/commands.ts": { missingConfirm: ["removePlace"] },
+  "market/embassy/src/commands.ts": {
+    missingConfirm: ["remove", "removeCustomProvider", "removeSocialEntity", "revokeGarden", "revokeInvite", "revokeQuota"],
+  },
+  "market/garden/src/commands.ts": { missingRet: ["loadTapeQuotes", "open"] },
+  "market/poap/src/commands.ts": { missingConfirm: ["remove", "revoke"] },
+  "market/role/src/commands.ts": { missingConfirm: ["removeBadge", "removeCohort", "revokeBadge"] },
+  "market/spaces/src/commands.ts": { missingConfirm: ["removeSpace", "revokeBadge"] },
+  "market/who/src/commands.ts": { missingConfirm: ["revokeGarden", "withdraw"] },
+  "market/zutalk/src/commands.ts": { missingConfirm: ["revoke"] },
+  "packages/app-hall/src/commands.ts": {
+    missingRet: [
+      "addCity",
+      "cities",
+      "current",
+      "exportCity",
+      "forgetCity",
+      "leave",
+      "quiet",
+      "readSpace",
+      "recover",
+      "removeCity",
+      "setAppEnabled",
+      "switch",
+      "uninstallApp",
+      "updateApp",
+    ],
+  },
+  "packages/app-log/src/commands.ts": { missingRet: ["export", "import", "inspect", "query", "transfer", "verify"] },
+  "packages/app-notes/src/commands.ts": { missingConfirm: ["remove"] },
+  "packages/app-passport/src/commands.ts": {
+    missingRet: ["acceptReserved", "ask", "claimInvite", "code", "joinWith", "leave", "listVisas", "show", "take"],
+  },
+  "packages/app-push/src/commands.ts": { missingRet: ["inspect", "list", "publish", "release", "unpublish"] },
+  "packages/app-services/src/commands.ts": {
+    missingRet: ["choose", "clearPersonalAi", "configurePersonalAi", "deleteKey", "importEnv", "list", "setKey", "status"],
+    missingConfirm: ["deleteKey"],
+  },
+  "packages/app-vault/src/commands.ts": {
+    missingRet: ["clear", "exportReadable", "folder", "importCar", "inspect", "previewArchive", "status", "sync", "verify"],
+  },
+  "packages/app-workshop/src/commands.ts": {
+    missingRet: ["disable", "enable", "install", "installed", "list", "remove", "setDefault", "setDesk", "setDown", "update", "visit"],
+  },
+  "packages/upgrade/src/commands.ts": { missingRet: ["checkName", "inspect", "migrate", "readKey", "setName", "status"] },
+};
+
 function returnedObjectExpression(fn: AstNode): AstNode | undefined {
   const body = unwrapExpr(fn.body);
   if (!body) return undefined;
@@ -1199,24 +1270,44 @@ function returnedObjectExpression(fn: AstNode): AstNode | undefined {
   return undefined;
 }
 
-export function findCommandDocViolations(text: string, path?: string): CommandDocHit[] {
+interface ResolvedSpecValue {
+  readonly expr: AstNode | undefined;
+  readonly offset: number;
+}
+
+interface CollectedCommandSpec {
+  readonly command: string;
+  readonly fallbackOffset: number;
+  readonly props: ReadonlyMap<string, ResolvedSpecValue>;
+}
+
+function paramIndexMap(fnNode: AstNode): Map<string, number> {
+  const paramIdx = new Map<string, number>();
+  const params = (fnNode.params as unknown[] | undefined) ?? [];
+  for (let i = 0; i < params.length; i++) {
+    const p = params[i] as AstNode | undefined;
+    const id = p?.type === "AssignmentPattern" ? (p.left as AstNode | undefined) : p;
+    if (id?.type === "Identifier" && typeof id.name === "string") paramIdx.set(id.name, i);
+  }
+  return paramIdx;
+}
+
+function collectDefinedCommandSpecs(text: string, path?: string): CollectedCommandSpec[] {
   const ast = safeParse(text, path);
   if (!ast) return [];
   const defineNames = new Set<string>(["defineCommands"]);
   for (const [local, info] of collectImportedBindings(ast)) {
     if (!info.typeOnly && info.imported === "defineCommands") defineNames.add(local);
   }
+  const localObjects = new Map<string, AstNode>();
   const helpers = new Map<string, AstNode>();
   walkAst(ast, (node) => {
     if (node.type === "VariableDeclarator") {
       const id = node.id as AstNode | undefined;
       const init = unwrapExpr(node.init);
-      if (
-        id?.type === "Identifier" &&
-        typeof id.name === "string" &&
-        (init?.type === "ArrowFunctionExpression" || init?.type === "FunctionExpression")
-      ) {
-        helpers.set(id.name, init);
+      if (id?.type === "Identifier" && typeof id.name === "string" && init) {
+        if (init.type === "ObjectExpression") localObjects.set(id.name, init);
+        else if (init.type === "ArrowFunctionExpression" || init.type === "FunctionExpression") helpers.set(id.name, init);
       }
     } else if (node.type === "FunctionDeclaration") {
       const id = node.id as AstNode | undefined;
@@ -1224,55 +1315,123 @@ export function findCommandDocViolations(text: string, path?: string): CommandDo
     }
   });
 
-  const hits: CommandDocHit[] = [];
-  const pushHit = (command: string, kind: CommandDocHit["kind"], offset: number, doc?: string): void => {
-    const loc = lineColOf(text, offset);
-    hits.push({ command, kind, ...(doc !== undefined ? { doc } : {}), line: loc.line, col: loc.col });
-  };
+  type ValueResolver = (expr: unknown) => ResolvedSpecValue;
 
-  const inspectSpecObject = (
-    command: string,
-    obj: AstNode,
-    fallbackOffset: number,
-    resolveExpr: (expr: unknown) => { readonly expr: AstNode | undefined; readonly offset: number },
-  ): void => {
-    let docProp: AstNode | undefined;
-    let effectProp: AstNode | undefined;
+  const collectSpecProps = (obj: AstNode, resolve: ValueResolver, seen: Set<AstNode>, out: Map<string, ResolvedSpecValue>): void => {
+    if (seen.has(obj)) return;
+    seen.add(obj);
     for (const raw of (obj.properties as unknown[] | undefined) ?? []) {
       const prop = raw as AstNode | undefined;
       if (!prop) continue;
-      const key = objectPatternKeyName(prop);
-      if (key === "doc") docProp = prop;
-      else if (key === "effect") effectProp = prop;
-    }
-    if (!docProp) {
-      pushHit(command, "missing-doc", fallbackOffset);
-    } else {
-      const resolved = resolveExpr(docProp.value);
-      if (!resolved.expr) {
-        pushHit(command, "missing-doc", resolved.offset);
-      } else {
-        const val = staticStringValue(resolved.expr);
-        if (val === undefined || val.trim() === "") {
-          pushHit(command, "empty-doc", resolved.offset);
-        } else {
-          const trimmed = val.trim();
-          if (trimmed.length < 12 || trimmed.split(/\s+/).length < 3) {
-            pushHit(command, "stub-doc", resolved.offset, trimmed);
+      if (prop.type === "Property") {
+        const key = objectPatternKeyName(prop);
+        if (key) out.set(key, resolve(prop.value));
+      } else if (prop.type === "SpreadElement") {
+        const spreadArg = unwrapExpr(prop.argument);
+        if (!spreadArg) continue;
+        if (spreadArg.type === "ObjectExpression") {
+          collectSpecProps(spreadArg, resolve, seen, out);
+        } else if (spreadArg.type === "Identifier" && typeof spreadArg.name === "string") {
+          const target = localObjects.get(spreadArg.name);
+          if (target) collectSpecProps(target, resolve, seen, out);
+        } else if (spreadArg.type === "CallExpression") {
+          const fnCallee = unwrapExpr(spreadArg.callee);
+          const fnName = fnCallee?.type === "Identifier" && typeof fnCallee.name === "string" ? fnCallee.name : undefined;
+          const fnNode = fnName ? helpers.get(fnName) : undefined;
+          const retObj = fnNode ? returnedObjectExpression(fnNode) : undefined;
+          if (fnNode && retObj) {
+            const pMap = paramIndexMap(fnNode);
+            const cArgs = (spreadArg.arguments as unknown[] | undefined) ?? [];
+            collectSpecProps(
+              retObj,
+              (expr) => {
+                const inner = unwrapExpr(expr);
+                const idx = inner?.type === "Identifier" && typeof inner.name === "string" ? pMap.get(inner.name) : undefined;
+                if (idx !== undefined) {
+                  const arg = unwrapExpr(cArgs[idx]);
+                  return { expr: arg, offset: arg?.start ?? spreadArg.start };
+                }
+                return { expr: inner, offset: spreadArg.start };
+              },
+              seen,
+              out,
+            );
           }
         }
       }
     }
-    if (!effectProp) {
-      pushHit(command, "missing-effect", fallbackOffset);
-    } else {
-      const resolved = resolveExpr(effectProp.value);
-      if (!resolved.expr) {
-        pushHit(command, "missing-effect", resolved.offset);
-      } else {
-        const val = staticStringValue(resolved.expr);
-        if (val !== "read" && val !== "write") {
-          pushHit(command, "invalid-effect", resolved.offset);
+  };
+
+  const results: CollectedCommandSpec[] = [];
+  const collectFromMapObj = (mapObj: AstNode, seenObj: Set<AstNode>): void => {
+    if (seenObj.has(mapObj)) return;
+    seenObj.add(mapObj);
+    for (const raw of (mapObj.properties as unknown[] | undefined) ?? []) {
+      const prop = raw as AstNode | undefined;
+      if (!prop) continue;
+      if (prop.type === "SpreadElement") {
+        const spreadArg = unwrapExpr(prop.argument);
+        if (spreadArg?.type === "ObjectExpression") {
+          collectFromMapObj(spreadArg, seenObj);
+        } else if (spreadArg?.type === "Identifier" && typeof spreadArg.name === "string") {
+          const target = localObjects.get(spreadArg.name);
+          if (target) collectFromMapObj(target, seenObj);
+        }
+        continue;
+      }
+      if (prop.type !== "Property") continue;
+      const command = objectPatternKeyName(prop) ?? "<anonymous>";
+      const val = unwrapExpr(prop.value);
+      if (!val) continue;
+      const props = new Map<string, ResolvedSpecValue>();
+      if (val.type === "ObjectExpression") {
+        collectSpecProps(
+          val,
+          (expr) => {
+            const inner = unwrapExpr(expr);
+            return { expr: inner, offset: inner?.start ?? prop.start };
+          },
+          new Set(),
+          props,
+        );
+        results.push({ command, fallbackOffset: prop.start, props });
+      } else if (val.type === "CallExpression") {
+        const helperCallee = unwrapExpr(val.callee);
+        const helperName = helperCallee?.type === "Identifier" && typeof helperCallee.name === "string" ? helperCallee.name : undefined;
+        const helperFn = helperName ? helpers.get(helperName) : undefined;
+        const retObj = helperFn ? returnedObjectExpression(helperFn) : undefined;
+        if (helperFn && retObj) {
+          const pMap = paramIndexMap(helperFn);
+          const callArgs = (val.arguments as unknown[] | undefined) ?? [];
+          collectSpecProps(
+            retObj,
+            (expr) => {
+              const inner = unwrapExpr(expr);
+              const idx = inner?.type === "Identifier" && typeof inner.name === "string" ? pMap.get(inner.name) : undefined;
+              if (idx !== undefined) {
+                const arg = unwrapExpr(callArgs[idx]);
+                return { expr: arg, offset: arg?.start ?? val.start };
+              }
+              return { expr: inner, offset: val.start };
+            },
+            new Set(),
+            props,
+          );
+          results.push({ command, fallbackOffset: val.start, props });
+          continue;
+        }
+        const firstArg = unwrapExpr((val.arguments as unknown[] | undefined)?.[0]);
+        if (firstArg?.type === "ObjectExpression") {
+          collectSpecProps(
+            firstArg,
+            (expr) => {
+              const inner = unwrapExpr(expr);
+              return { expr: inner, offset: inner?.start ?? firstArg.start };
+            },
+            new Set(),
+            props,
+          );
+          results.push({ command, fallbackOffset: firstArg.start, props });
         }
       }
     }
@@ -1282,45 +1441,427 @@ export function findCommandDocViolations(text: string, path?: string): CommandDo
     if (node.type !== "CallExpression") return;
     const callee = unwrapExpr(node.callee);
     if (callee?.type !== "Identifier" || !defineNames.has(callee.name as string)) return;
-    const specArg = unwrapExpr((node.arguments as unknown[] | undefined)?.[0]);
+    const rawArg = unwrapExpr((node.arguments as unknown[] | undefined)?.[0]);
+    const specArg =
+      rawArg?.type === "ObjectExpression"
+        ? rawArg
+        : rawArg?.type === "Identifier" && typeof rawArg.name === "string"
+          ? localObjects.get(rawArg.name)
+          : undefined;
     if (specArg?.type !== "ObjectExpression") return;
-    for (const raw of (specArg.properties as unknown[] | undefined) ?? []) {
-      const prop = raw as AstNode | undefined;
-      if (prop?.type !== "Property") continue;
-      const command = objectPatternKeyName(prop) ?? "<anonymous>";
-      const val = unwrapExpr(prop.value);
-      if (!val) continue;
-      if (val.type === "ObjectExpression") {
-        inspectSpecObject(command, val, prop.start, (expr) => {
-          const inner = unwrapExpr(expr);
-          return { expr: inner, offset: inner?.start ?? prop.start };
-        });
-      } else if (val.type === "CallExpression") {
-        const helperCallee = unwrapExpr(val.callee);
-        const helperFn =
-          helperCallee?.type === "Identifier" && typeof helperCallee.name === "string" ? helpers.get(helperCallee.name) : undefined;
-        const retObj = helperFn ? returnedObjectExpression(helperFn) : undefined;
-        if (!helperFn || !retObj) continue;
-        const paramIdx = new Map<string, number>();
-        const params = (helperFn.params as unknown[] | undefined) ?? [];
-        for (let i = 0; i < params.length; i++) {
-          const p = params[i] as AstNode | undefined;
-          const id = p?.type === "AssignmentPattern" ? (p.left as AstNode | undefined) : p;
-          if (id?.type === "Identifier" && typeof id.name === "string") paramIdx.set(id.name, i);
+    collectFromMapObj(specArg, new Set());
+  });
+
+  return results;
+}
+
+export function findCommandDocViolations(text: string, path?: string): CommandDocHit[] {
+  const hits: CommandDocHit[] = [];
+  const pushHit = (command: string, kind: CommandDocHit["kind"], offset: number, doc?: string): void => {
+    const loc = lineColOf(text, offset);
+    hits.push({ command, kind, ...(doc !== undefined ? { doc } : {}), line: loc.line, col: loc.col });
+  };
+
+  for (const spec of collectDefinedCommandSpecs(text, path)) {
+    const docVal = spec.props.get("doc");
+    if (!docVal) {
+      pushHit(spec.command, "missing-doc", spec.fallbackOffset);
+    } else if (!docVal.expr) {
+      pushHit(spec.command, "missing-doc", docVal.offset);
+    } else {
+      const val = staticStringValue(docVal.expr);
+      if (val === undefined || val.trim() === "") {
+        pushHit(spec.command, "empty-doc", docVal.offset);
+      } else {
+        const trimmed = val.trim();
+        if (trimmed.length < 12 || trimmed.split(/\s+/).length < 3) {
+          pushHit(spec.command, "stub-doc", docVal.offset, trimmed);
         }
-        const callArgs = (val.arguments as unknown[] | undefined) ?? [];
-        inspectSpecObject(command, retObj, val.start, (expr) => {
-          const inner = unwrapExpr(expr);
-          const idx = inner?.type === "Identifier" && typeof inner.name === "string" ? paramIdx.get(inner.name) : undefined;
-          if (idx !== undefined) {
-            const arg = unwrapExpr(callArgs[idx]);
-            return { expr: arg, offset: arg?.start ?? val.start };
-          }
-          return { expr: inner, offset: val.start };
-        });
+      }
+    }
+    const effectVal = spec.props.get("effect");
+    if (!effectVal) {
+      pushHit(spec.command, "missing-effect", spec.fallbackOffset);
+    } else if (!effectVal.expr) {
+      pushHit(spec.command, "missing-effect", effectVal.offset);
+    } else {
+      const val = staticStringValue(effectVal.expr);
+      if (val !== "read" && val !== "write") {
+        pushHit(spec.command, "invalid-effect", effectVal.offset);
+      }
+    }
+  }
+
+  return hits;
+}
+
+export function findCommandMetadataViolations(text: string, path?: string): CommandMetadataHit[] {
+  const hits: CommandMetadataHit[] = [];
+  for (const spec of collectDefinedCommandSpecs(text, path)) {
+    const retVal = spec.props.get("ret");
+    const isUndefinedRet = !retVal?.expr || (retVal.expr.type === "Identifier" && retVal.expr.name === "undefined");
+    if (isUndefinedRet) {
+      const loc = lineColOf(text, spec.fallbackOffset);
+      hits.push({ command: spec.command, kind: "missing-ret", line: loc.line, col: loc.col });
+    }
+    const effectVal = spec.props.get("effect");
+    const effect = effectVal?.expr ? staticStringValue(effectVal.expr) : undefined;
+    if (effect === "write" && DESTRUCTIVE_COMMAND_NAME.test(spec.command)) {
+      const confirmVal = spec.props.get("confirm");
+      const expr = confirmVal?.expr;
+      const hasConfirm =
+        expr !== undefined &&
+        !(expr.type === "Literal" && (expr.value === false || expr.value === null)) &&
+        !(expr.type === "Identifier" && expr.name === "undefined");
+      if (!hasConfirm) {
+        const loc = lineColOf(text, spec.fallbackOffset);
+        hits.push({ command: spec.command, kind: "missing-confirm", line: loc.line, col: loc.col });
+      }
+    }
+  }
+  return hits;
+}
+
+export function checkCommandMetadataDebtShrink(
+  current: Readonly<Record<string, CommandMetadataDebtEntry>>,
+  previous: Readonly<Record<string, CommandMetadataDebtEntry>>,
+): string[] {
+  const problems: string[] = [];
+  for (const [file, entry] of Object.entries(current)) {
+    const prev = previous[file];
+    if (!prev) {
+      problems.push(
+        `[command-metadata-ratchet] ${file} added to LEGACY_COMMAND_METADATA_DEBT; legacy debt baseline may only shrink toward zero`,
+      );
+      continue;
+    }
+    const prevRet = new Set(prev.missingRet ?? []);
+    for (const cmd of entry.missingRet ?? []) {
+      if (!prevRet.has(cmd)) {
+        problems.push(`[command-metadata-ratchet] ${file}: command '${cmd}' added to missingRet; the ratchet only shrinks`);
+      }
+    }
+    const prevConfirm = new Set(prev.missingConfirm ?? []);
+    for (const cmd of entry.missingConfirm ?? []) {
+      if (!prevConfirm.has(cmd)) {
+        problems.push(`[command-metadata-ratchet] ${file}: command '${cmd}' added to missingConfirm; the ratchet only shrinks`);
+      }
+    }
+  }
+  return problems;
+}
+
+function typeContainsVolatileRef(node: AstNode | undefined, volatileNames: ReadonlySet<string>): boolean {
+  if (!node) return false;
+  let found = false;
+  walkAst(node, (n) => {
+    if (found || n.type !== "TSTypeReference") return;
+    const name = typeRefName(n);
+    if (name && volatileNames.has(name)) found = true;
+  });
+  return found;
+}
+
+function collectLiteralVolatileFields(typeLiteral: AstNode, volatileNames: ReadonlySet<string>, out: Set<string>): void {
+  const members = (typeLiteral.members as unknown[] | undefined) ?? (typeLiteral.body as unknown[] | undefined) ?? [];
+  for (const raw of members) {
+    const member = raw as AstNode | undefined;
+    if (member?.type !== "TSPropertySignature") continue;
+    const key = memberKeyName(member);
+    if (!key) continue;
+    const ann = (member.typeAnnotation as AstNode | undefined)?.typeAnnotation as AstNode | undefined;
+    if (typeContainsVolatileRef(ann, volatileNames)) out.add(key);
+  }
+}
+
+function collectTypeRefTargetNames(node: AstNode | undefined, out: Set<string>): void {
+  if (!node) return;
+  walkAst(node, (n) => {
+    if (n.type !== "TSTypeReference") return;
+    const name = typeRefName(n);
+    if (name && name !== "LiveFields" && name !== "Partial" && name !== "Readonly" && name !== "Required") {
+      out.add(name);
+    }
+  });
+}
+
+function findApplyFunctionNodes(ast: AstNode): AstNode[] {
+  const fns: AstNode[] = [];
+  const checkDeclarator = (decl: AstNode): void => {
+    const id = decl.id as AstNode | undefined;
+    const init = unwrapExpr(decl.init);
+    if (
+      id?.type === "Identifier" &&
+      id.name === "apply" &&
+      init &&
+      (init.type === "FunctionExpression" || init.type === "ArrowFunctionExpression")
+    ) {
+      fns.push(init);
+    }
+  };
+  for (const raw of (ast.body as unknown[] | undefined) ?? []) {
+    const stmt = raw as AstNode | undefined;
+    if (!stmt) continue;
+    const inner = stmt.type === "ExportNamedDeclaration" ? (stmt.declaration as AstNode | undefined) : stmt;
+    if (inner?.type === "FunctionDeclaration") {
+      const id = inner.id as AstNode | undefined;
+      if (id?.type === "Identifier" && id.name === "apply") fns.push(inner);
+    } else if (inner?.type === "VariableDeclaration") {
+      for (const d of (inner.declarations as unknown[] | undefined) ?? []) {
+        if (d) checkDeclarator(d as AstNode);
+      }
+    } else if (stmt.type === "ExportDefaultDeclaration") {
+      const def = unwrapExpr(stmt.declaration);
+      if (def?.type === "ObjectExpression") {
+        for (const pRaw of (def.properties as unknown[] | undefined) ?? []) {
+          const p = pRaw as AstNode | undefined;
+          if (p?.type !== "Property" || objectPatternKeyName(p) !== "apply") continue;
+          const v = unwrapExpr(p.value);
+          if (v && (v.type === "FunctionExpression" || v.type === "ArrowFunctionExpression")) fns.push(v);
+        }
+      }
+    }
+  }
+  return fns;
+}
+
+export function findVolatileStartupCache(text: string, path?: string): VolatileStartupCacheHit[] {
+  if ((!text.includes("Volatile") && !text.includes("volatile")) || !text.includes("apply")) return [];
+  const ast = safeParse(text, path);
+  if (!ast) return [];
+  const imports = collectImportedBindings(ast);
+  const volatileTypeNames = new Set<string>(["Volatile"]);
+  const fieldsFnNames = new Set<string>(["fields"]);
+  const fieldObjNames = new Set<string>(["field"]);
+  const volatileFnNames = new Set<string>();
+  for (const [local, info] of imports) {
+    if (info.imported === "Volatile") volatileTypeNames.add(local);
+    if (!info.typeOnly && info.imported === "fields") fieldsFnNames.add(local);
+    if (!info.typeOnly && info.imported === "field") fieldObjNames.add(local);
+    if (!info.typeOnly && info.imported === "volatile") volatileFnNames.add(local);
+  }
+
+  walkAst(ast, (node) => {
+    if (node.type !== "VariableDeclarator" || !node.init) return;
+    const init = unwrapExpr(node.init);
+    const id = node.id as AstNode | undefined;
+    if (
+      id?.type === "Identifier" &&
+      typeof id.name === "string" &&
+      init?.type === "MemberExpression" &&
+      memberPropName(init) === "volatile"
+    ) {
+      const base = unwrapExpr(init.object);
+      if (base?.type === "Identifier" && fieldObjNames.has(base.name as string)) {
+        volatileFnNames.add(id.name);
+      }
+    } else if (id?.type === "ObjectPattern" && init?.type === "Identifier" && fieldObjNames.has(init.name as string)) {
+      for (const raw of (id.properties as unknown[] | undefined) ?? []) {
+        const prop = raw as AstNode | undefined;
+        if (prop && objectPatternKeyName(prop) === "volatile") {
+          for (const bound of patternBoundNames(prop.value)) volatileFnNames.add(bound);
+        }
       }
     }
   });
+
+  const isVolatileBuilderCall = (expr: AstNode | undefined): boolean => {
+    if (expr?.type !== "CallExpression") return false;
+    const callee = unwrapExpr(expr.callee);
+    if (callee?.type === "Identifier" && volatileFnNames.has(callee.name as string)) return true;
+    if (callee?.type === "MemberExpression" && memberPropName(callee) === "volatile") {
+      const base = unwrapExpr(callee.object);
+      return Boolean(base?.type === "Identifier" && fieldObjNames.has(base.name as string));
+    }
+    return false;
+  };
+
+  const typeVolatileFields = new Map<string, Set<string>>();
+  const allTypedVolatileFields = new Set<string>();
+  const schemaVolatileFields = new Set<string>();
+
+  for (const raw of (ast.body as unknown[] | undefined) ?? []) {
+    const stmt = raw as AstNode | undefined;
+    const decl = stmt?.type === "ExportNamedDeclaration" ? (stmt.declaration as AstNode | undefined) : stmt;
+    if (decl?.type === "TSInterfaceDeclaration") {
+      const id = decl.id as AstNode | undefined;
+      if (id?.type === "Identifier" && typeof id.name === "string") {
+        const set = new Set<string>();
+        const bodyNode = decl.body as AstNode | undefined;
+        if (bodyNode) collectLiteralVolatileFields(bodyNode, volatileTypeNames, set);
+        typeVolatileFields.set(id.name, set);
+        for (const f of set) allTypedVolatileFields.add(f);
+      }
+    } else if (decl?.type === "TSTypeAliasDeclaration") {
+      const id = decl.id as AstNode | undefined;
+      if (id?.type === "Identifier" && typeof id.name === "string") {
+        const set = new Set<string>();
+        const ann = decl.typeAnnotation as AstNode | undefined;
+        if (ann) {
+          walkAst(ann, (n) => {
+            if (n.type === "TSTypeLiteral") collectLiteralVolatileFields(n, volatileTypeNames, set);
+          });
+        }
+        typeVolatileFields.set(id.name, set);
+        for (const f of set) allTypedVolatileFields.add(f);
+      }
+    }
+  }
+
+  walkAst(ast, (node) => {
+    if (node.type !== "CallExpression") return;
+    const callee = unwrapExpr(node.callee);
+    if (callee?.type !== "Identifier" || !fieldsFnNames.has(callee.name as string)) return;
+    const shapeArg = unwrapExpr((node.arguments as unknown[] | undefined)?.[0]);
+    if (shapeArg?.type !== "ObjectExpression") return;
+    for (const rawProp of (shapeArg.properties as unknown[] | undefined) ?? []) {
+      const prop = rawProp as AstNode | undefined;
+      if (prop?.type !== "Property") continue;
+      const key = objectPatternKeyName(prop);
+      if (key && isVolatileBuilderCall(unwrapExpr(prop.value))) {
+        schemaVolatileFields.add(key);
+      }
+    }
+  });
+
+  const hits: VolatileStartupCacheHit[] = [];
+  const recorded = new Set<string>();
+  const recordHit = (fieldName: string, offset: number): void => {
+    const loc = lineColOf(text, offset);
+    const k = `${loc.line}:${loc.col}:${fieldName}`;
+    if (recorded.has(k)) return;
+    recorded.add(k);
+    hits.push({ field: fieldName, line: loc.line, col: loc.col });
+  };
+
+  for (const applyFn of findApplyFunctionNodes(ast)) {
+    const params = (applyFn.params as unknown[] | undefined) ?? [];
+    if (params.length < 2) continue;
+    const rawParam = params[1] as AstNode | undefined;
+    if (!rawParam) continue;
+    const paramPattern = rawParam.type === "AssignmentPattern" ? (rawParam.left as AstNode | undefined) : rawParam;
+    if (!paramPattern) continue;
+
+    const targetFields = new Set<string>(schemaVolatileFields);
+    const typeAnn = (rawParam.typeAnnotation ?? paramPattern.typeAnnotation) as AstNode | undefined;
+    if (typeAnn) {
+      walkAst(typeAnn, (n) => {
+        if (n.type === "TSTypeLiteral") collectLiteralVolatileFields(n, volatileTypeNames, targetFields);
+      });
+      const refs = new Set<string>();
+      collectTypeRefTargetNames(typeAnn, refs);
+      let matchedNamedType = false;
+      for (const refName of refs) {
+        const known = typeVolatileFields.get(refName);
+        if (known !== undefined) {
+          matchedNamedType = true;
+          for (const f of known) targetFields.add(f);
+        }
+      }
+      if (!matchedNamedType && targetFields.size === 0) {
+        for (const f of allTypedVolatileFields) targetFields.add(f);
+      }
+    } else {
+      for (const f of allTypedVolatileFields) targetFields.add(f);
+    }
+
+    if (targetFields.size === 0) continue;
+
+    const configAliases = new Set<string>();
+    const handleAliases = new Map<string, string>();
+    if (paramPattern.type === "Identifier" && typeof paramPattern.name === "string") {
+      configAliases.add(paramPattern.name);
+    } else if (paramPattern.type === "ObjectPattern") {
+      for (const rawProp of (paramPattern.properties as unknown[] | undefined) ?? []) {
+        const prop = rawProp as AstNode | undefined;
+        if (prop?.type !== "Property") continue;
+        const fieldName = objectPatternKeyName(prop);
+        if (!fieldName || !targetFields.has(fieldName)) continue;
+        for (const bound of patternBoundNames(prop.value)) {
+          handleAliases.set(bound, fieldName);
+        }
+      }
+    }
+
+    const visitTopLevel = (node: AstNode): void => {
+      if (
+        node.type === "FunctionDeclaration" ||
+        node.type === "FunctionExpression" ||
+        node.type === "ArrowFunctionExpression" ||
+        node.type === "ClassDeclaration" ||
+        node.type === "ClassExpression"
+      ) {
+        return;
+      }
+
+      if (node.type === "CallExpression") {
+        const callArgs = (node.arguments as unknown[] | undefined) ?? [];
+        const callee = unwrapExpr(node.callee);
+        if (callArgs.length === 0 && callee?.type === "MemberExpression" && memberPropName(callee) === "get") {
+          const recv = unwrapExpr(callee.object);
+          if (recv?.type === "Identifier" && typeof recv.name === "string") {
+            const fieldName = handleAliases.get(recv.name);
+            if (fieldName !== undefined) recordHit(fieldName, node.start);
+          } else if (recv?.type === "MemberExpression") {
+            const base = unwrapExpr(recv.object);
+            const fieldName = memberPropName(recv);
+            if (base?.type === "Identifier" && configAliases.has(base.name as string) && fieldName && targetFields.has(fieldName)) {
+              recordHit(fieldName, node.start);
+            }
+          }
+        }
+      }
+
+      for (const key in node) {
+        if (key === "type" || key === "start" || key === "end") continue;
+        const val = node[key];
+        if (val === null || val === undefined || typeof val !== "object") continue;
+        if (Array.isArray(val)) {
+          for (const item of val) {
+            if (item && typeof item === "object" && typeof (item as { type?: unknown }).type === "string") {
+              visitTopLevel(item as AstNode);
+            }
+          }
+        } else if (typeof (val as { type?: unknown }).type === "string") {
+          visitTopLevel(val as AstNode);
+        }
+      }
+
+      if (node.type === "VariableDeclarator") {
+        const id = node.id as AstNode | undefined;
+        const init = unwrapExpr(node.init);
+        if (id?.type === "Identifier" && typeof id.name === "string") {
+          configAliases.delete(id.name);
+          handleAliases.delete(id.name);
+          if (init?.type === "Identifier" && configAliases.has(init.name as string)) {
+            configAliases.add(id.name);
+          } else if (init?.type === "Identifier" && handleAliases.has(init.name as string)) {
+            const fieldName = handleAliases.get(init.name as string);
+            if (fieldName !== undefined) handleAliases.set(id.name, fieldName);
+          } else if (init?.type === "MemberExpression") {
+            const base = unwrapExpr(init.object);
+            const fieldName = memberPropName(init);
+            if (base?.type === "Identifier" && configAliases.has(base.name as string) && fieldName && targetFields.has(fieldName)) {
+              handleAliases.set(id.name, fieldName);
+            }
+          }
+        } else if (id?.type === "ObjectPattern" && init?.type === "Identifier" && configAliases.has(init.name as string)) {
+          for (const rawProp of (id.properties as unknown[] | undefined) ?? []) {
+            const prop = rawProp as AstNode | undefined;
+            if (prop?.type !== "Property") continue;
+            const fieldName = objectPatternKeyName(prop);
+            if (!fieldName || !targetFields.has(fieldName)) continue;
+            for (const bound of patternBoundNames(prop.value)) {
+              handleAliases.set(bound, fieldName);
+            }
+          }
+        }
+      }
+    };
+
+    const body = applyFn.body as AstNode | undefined;
+    if (body) visitTopLevel(body);
+  }
 
   return hits;
 }
@@ -2133,7 +2674,11 @@ export function scanBaseline(root: string): ExplicitExempt[] {
   return out.sort((a, b) => (a.rule !== b.rule ? (a.rule < b.rule ? -1 : 1) : a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
 }
 
-export function check(root: string, before: readonly ExplicitExempt[] | undefined): string[] {
+export function check(
+  root: string,
+  before: readonly ExplicitExempt[] | undefined,
+  commandMetadataDebt: Readonly<Record<string, CommandMetadataDebtEntry>> = LEGACY_COMMAND_METADATA_DEBT,
+): string[] {
   const problems: string[] = [];
 
   for (const budget of DOC_BUDGETS) {
@@ -2243,6 +2788,11 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
   problems.push(...checkCliCatalogSync(root, pkgFiles));
 
   for (const file of sources) {
+    for (const hit of findVolatileStartupCache(file.text, file.path)) {
+      problems.push(
+        `[no-volatile-startup-cache] ${file.path}:${hit.line}:${hit.col} — reads Volatile config field '${hit.field}' via .get() eagerly inside top-level apply()\n  Fix: retain the Volatile<T> handle and call .get() inside each command, listener, or operation so hot updates take effect`,
+      );
+    }
     if (mixesPluginExportShape(file.text, file.path)) {
       problems.push(
         `${file.path}: plugin-export-shape: mixes export default with named apply (Cordis drops inject) — Fix: export named { name, inject, Config, apply } only, or default-export a Service class alone`,
@@ -2327,6 +2877,20 @@ export function check(root: string, before: readonly ExplicitExempt[] | undefine
         } else {
           problems.push(
             `[command-doc-required] ${file.path}:${hit.line}:${hit.col} — command '${hit.command}' in defineCommands(...) has invalid 'effect' (expected "read" or "write")\n  Fix: set effect: "read" or effect: "write" on '${hit.command}'`,
+          );
+        }
+      }
+      const debt = commandMetadataDebt[file.path];
+      for (const hit of findCommandMetadataViolations(file.text, file.path)) {
+        if (hit.kind === "missing-ret") {
+          if (debt?.missingRet?.includes(hit.command)) continue;
+          problems.push(
+            `[command-ret-required] ${file.path}:${hit.line}:${hit.col} — command '${hit.command}' in defineCommands(...) is missing a 'ret' schema\n  Fix: declare ret: s.object({...}) on '${hit.command}' so CLI/MCP output is validated against its schema`,
+          );
+        } else {
+          if (debt?.missingConfirm?.includes(hit.command)) continue;
+          problems.push(
+            `[command-confirm-required] ${file.path}:${hit.line}:${hit.col} — destructive write command '${hit.command}' in defineCommands(...) is missing confirm: true\n  Fix: add confirm: true on '${hit.command}' so destructive actions require explicit user confirmation`,
           );
         }
       }
