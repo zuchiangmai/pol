@@ -25,13 +25,13 @@ Production deployment for `pol` on https://zuchiangmai.com (VM: `sibian-os.exe.x
 ## Rehearsal, Release & Rollback
 
 - **Local rehearsal**: `scripts/rehearse-release.sh` (runs entirely on `127.0.0.1` ephemeral ports).
-- **Manual deploy / rollback** (owner order required):
+- **Primary (GitHub Actions)** ([deploy-production.yml](../../.github/workflows/deploy-production.yml)): `gh workflow run deploy-production.yml --repo zuchiangmai/pol -f action=deploy`. `plan` verifies `origin/main` + `CI / Verify` + live preview (`scripts/prod-gate.ts`); `deploy` requires owner approval in `environment: production` (`PROD_SSH_KEY`, `PROD_SSH_KNOWN_HOSTS`, `PROD_VALUES_ENV`), restores cached `node_modules`, uploads over datacenter bandwidth, and auto-rolls back on post-switch smoke failure. Check live SHA at `https://zuchiangmai.com/version.json`.
+- **Fallback (local deploy / rollback)** (owner order required):
   ```sh
   deploy/zuchiangmai.com/deploy.sh --dry-run
-  deploy/zuchiangmai.com/deploy.sh
+  deploy/zuchiangmai.com/deploy.sh --skip-verify
   deploy/zuchiangmai.com/rollback.sh
   ```
-- **GitHub Actions** ([deploy-production.yml](../../.github/workflows/deploy-production.yml)): `plan` verifies `origin/main` + `CI / Verify` + live preview (`scripts/prod-gate.ts`); `deploy` requires owner approval in `environment: production` (`PROD_SSH_KEY`, `PROD_SSH_KNOWN_HOSTS`, `PROD_VALUES_ENV`) and auto-rolls back on post-switch smoke failure. Check live SHA at `https://zuchiangmai.com/version.json`.
 
 ## Backups & Restore
 

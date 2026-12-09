@@ -444,8 +444,14 @@ rm -rf "$RELEASE"
 mkdir -p "$RELEASE"
 REMOTE
 
-send "source archive for $sha" "git -C $(printf %q "$root") archive --format=tar.gz $sha | $ssh_cmd $(printf %q "$HOST") tar -xz -C $(printf %q "$release")"
-send "built site assets for $sha (hardlinking unchanged /srv/pol/site blobs)" "rsync -rlpgoDcz --delete --link-dest=/srv/pol/site -e '$ssh_cmd' $(printf %q "$stage/site/") $(printf %q "$HOST:$release/site/")"
+mkdir -p "$stage/src"
+git -C "$root" archive --format=tar "$sha" | tar -x -C "$stage/src"
+rm -rf "$stage/src/docs" "$stage/src/vectors" "$stage/src/.github" "$stage/src/.agents"
+find "$stage/src" -type d -name test -prune -exec rm -rf {} +
+find "$stage/src" -type f -name '*.test.*' -delete
+
+send "source tree for $sha (hardlinking unchanged /srv/pol files)" "rsync -rlptDcz --delete --link-dest=/srv/pol --exclude='/site/' --exclude='node_modules/' --exclude='**/node_modules/' -e '$ssh_cmd' $(printf %q "$stage/src/") $(printf %q "$HOST:$release/")"
+send "built site assets for $sha (hardlinking unchanged /srv/pol/site blobs, generating .gz remotely)" "rsync -rlptDc --compress --skip-compress=gz/png/webp/woff2/zip/tgz --delete --exclude='*.gz' --link-dest=/srv/pol/site -e '$ssh_cmd' $(printf %q "$stage/site/") $(printf %q "$HOST:$release/site/")"
 send "rendered layers and systemd units for $sha" "scp -q -o ControlMaster=no -o ControlPath=none $(printf %q "$stage/layer.rendered.json") $(printf %q "$stage/layer.smoke.json") $(printf %q "$stage/layer.create.json") $(printf %q "$stage/pol.service") $(printf %q "$stage/pol-iroh-relay.service") $(printf %q "$stage/pol-backup.service") $(printf %q "$stage/pol-backup.timer") $(printf %q "$HOST:$release/deploy/zuchiangmai.com/")"
 
 # ---- 5. set up the release ------------------------------------------------------------
@@ -611,6 +617,7 @@ else
   npm ci --omit=dev --no-audit --no-fund
   node "$RELEASE/scripts/preview-deps.ts" store /srv/pol-releases "$RELEASE"
 fi
+node "$RELEASE/scripts/gzip-site.ts" "$RELEASE/site" /srv/pol/site
 # A page opened before this release still asks for the scripts of its own
 # build. Carry the outgoing build and recent /assets/ (plus any legacy
 # /market/*.js) via hardlinks so tabs open across rapid releases never hit
