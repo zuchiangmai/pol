@@ -467,7 +467,6 @@ function getUntyped<T>(ctx: Context, name: string): T | undefined {
   return Reflect.apply(getter, ctx, [name, false]) as T | undefined;
 }
 
-/** Builds a structured `not_found` outcome for an unknown command on `appName`. */
 export function missingCommandOutcome(appName: string, command: string): ActionOutcome<never> {
   return {
     ok: false,
@@ -480,7 +479,6 @@ export function missingCommandOutcome(appName: string, command: string): ActionO
   };
 }
 
-/** Builds a structured `not_found` outcome for an unknown app. */
 export function missingAppOutcome(appName: string): ActionOutcome<never> {
   return {
     ok: false,

@@ -688,3 +688,48 @@ test("bin/pol.mjs prefers dist/pol.mjs when fresh, falls back to src/main.ts whe
   expect(packagedOnlyRun.status, packagedOnlyRun.stderr).toBe(0);
   expect(packagedOnlyRun.stdout.trim()).toBe("from-dist");
 });
+
+test("bin/pol.mjs falls back to src/main.ts when a workspace plugin file under packages/command/src is newer than dist/pol.mjs", () => {
+  const sandboxRepo = join(dir, "workspace-repo");
+  const binDir = join(sandboxRepo, "apps", "cli", "bin");
+  const distDir = join(sandboxRepo, "apps", "cli", "dist");
+  const srcDir = join(sandboxRepo, "apps", "cli", "src");
+  const commandSrcDir = join(sandboxRepo, "packages", "command", "src");
+  mkdirSync(binDir, { recursive: true });
+  mkdirSync(distDir, { recursive: true });
+  mkdirSync(srcDir, { recursive: true });
+  mkdirSync(commandSrcDir, { recursive: true });
+
+  const binPath = join(binDir, "pol.mjs");
+  const distPath = join(distDir, "pol.mjs");
+  const srcMainPath = join(srcDir, "main.ts");
+  const commandFile = join(commandSrcDir, "service.ts");
+
+  copyFileSync(WRAPPER_BIN, binPath);
+  writeFileSync(distPath, 'process.stdout.write("from-dist\\n");\n');
+  writeFileSync(srcMainPath, 'process.stdout.write("from-src\\n");\n');
+  writeFileSync(commandFile, "export const version = 1;\n");
+
+  const tBase = new Date("2026-06-01T00:00:00Z");
+  const tBuilt = new Date("2026-06-01T00:01:00Z");
+  const tEdited = new Date("2026-06-01T00:02:00Z");
+
+  utimesSync(srcMainPath, tBase, tBase);
+  utimesSync(commandFile, tBase, tBase);
+  utimesSync(distPath, tBuilt, tBuilt);
+
+  const runSandboxBin = () =>
+    spawnSync(process.execPath, [binPath], {
+      cwd: sandboxRepo,
+      encoding: "utf8",
+    });
+
+  const freshRun = runSandboxBin();
+  expect(freshRun.status, freshRun.stderr).toBe(0);
+  expect(freshRun.stdout.trim()).toBe("from-dist");
+
+  utimesSync(commandFile, tEdited, tEdited);
+  const staleRun = runSandboxBin();
+  expect(staleRun.status, staleRun.stderr).toBe(0);
+  expect(staleRun.stdout.trim()).toBe("from-src");
+});

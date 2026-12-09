@@ -8,24 +8,12 @@ import {
   type DispatchEnvOptions,
   defaultDataDir,
   hasMarketplaceStateOnDisk,
-  missingAppOutcome,
-  missingCommandOutcome,
   type RuntimeFlushResult,
   type RuntimeSyncResult,
   resolveCityOption,
 } from "@pol/command/service";
 import type { CommandMap } from "@pol/contract/outcome";
 import { type ProfileName, profiles } from "@pol/profiles";
-
-export {
-  type DispatchEnvOptions,
-  defaultDataDir,
-  hasMarketplaceStateOnDisk,
-  missingAppOutcome,
-  missingCommandOutcome,
-  type RuntimeFlushResult,
-  type RuntimeSyncResult,
-};
 
 const CITY_CONFIGURED_ROWS = ["app-passport", "app-workshop", "app-push"] as const;
 

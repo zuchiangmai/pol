@@ -1,16 +1,6 @@
 import { existsSync } from "node:fs";
 import { basename, resolve } from "node:path";
-import {
-  type DaemonCliIo,
-  DEFAULT_DAEMON_IO,
-  type ForegroundDaemonOptions,
-  runDaemonClientCli,
-  stripDaemonFlag,
-  tryExecViaDaemon,
-  tryResumeViaDaemon,
-} from "@pol/command/daemon-client";
-
-export { stripDaemonFlag, tryExecViaDaemon, tryResumeViaDaemon };
+import { type DaemonCliIo, DEFAULT_DAEMON_IO, type ForegroundDaemonOptions, runDaemonClientCli } from "@pol/command/daemon-client";
 
 function resolveDaemonEntrypoint(): string {
   const arg1 = process.argv[1];

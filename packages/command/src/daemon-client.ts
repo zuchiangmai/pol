@@ -460,7 +460,6 @@ export function matchesDaemonConfig(
   return meta.city === requestedCity || meta.cityInput === requestedCity;
 }
 
-/** Strips `--daemon` flags before forwarding `argv` to a running daemon server. */
 export function stripDaemonFlag(argv: readonly string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < argv.length; i++) {
@@ -475,7 +474,6 @@ export function stripDaemonFlag(argv: readonly string[]): string[] {
   return out;
 }
 
-/** Attempts to execute a CLI invocation over a warm local daemon without booting Cordis. */
 export async function tryExecViaDaemon(options: {
   readonly dataDir: string;
   readonly argv: readonly string[];
@@ -538,7 +536,6 @@ export async function tryExecViaDaemon(options: {
   };
 }
 
-/** Attempts to execute `pol resume` over a warm local daemon without booting Cordis. */
 export async function tryResumeViaDaemon(options: {
   readonly dataDir: string;
   readonly argv: readonly string[];
