@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
+import type { PdfAnswer, PdfAsk } from "@pol/ui-kit/pdf-worker";
 import { afterEach, expect, test, vi } from "vitest";
-import type { PdfAnswer, PdfAsk } from "../src/client/lib/pdf.worker.ts";
 
 const onePagePdf = (): Uint8Array =>
   new TextEncoder().encode(
@@ -28,7 +28,7 @@ test("the deck worker parses a PDF on its own, fetching no second script, so a h
   vi.stubGlobal("Worker", undefined);
   const channel = new MessageChannel();
   vi.stubGlobal("MessagePort", channel.port2.constructor);
-  await import("../src/client/lib/pdf.worker.ts");
+  await import("@pol/ui-kit/pdf.worker");
   globalThis.dispatchEvent(new MessageEvent("message", { data: { port: channel.port2 } }));
   const answer = await new Promise<PdfAnswer>((ok) => {
     channel.port1.onmessage = (e: MessageEvent<PdfAnswer>) => ok(e.data);

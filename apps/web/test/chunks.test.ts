@@ -222,6 +222,14 @@ test("the build ships no .mjs file, since hosts type .mjs unevenly and a browser
   expect(mjs).toEqual([]);
 });
 
+test("the build externalizes the DeepFilterNet WASM model and emits a single shared PDF worker bundle", () => {
+  const all = readdirSync(out, { recursive: true, encoding: "utf8" });
+  const dfWasm = all.filter((name) => /df_bg.*\.wasm(?:\.gz)?$/.test(name));
+  expect(dfWasm).toEqual([]);
+  const pdfWorkers = all.filter((name) => /(?:^|\/)pdf(?:-parser)?\.worker-[^/]+\.js$/.test(name));
+  expect(pdfWorkers.length).toBe(1);
+});
+
 test("built sw.js carries a deterministic release stamp so browser update checks detect every release", () => {
   const builtSw = readFileSync(join(out, "sw.js"), "utf8");
   expect(builtSw).toMatch(/^self\.__POL_RELEASE__ = "[0-9a-f]{16}";\n/);

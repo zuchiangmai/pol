@@ -28,6 +28,8 @@
     "./page-bar": "./src/page-bar.tsx",
     "./page-state": "./src/page-state.tsx",
     "./pager": "./src/pager.ts",
+    "./pdf-worker": "./src/pdf-worker.ts",
+    "./pdf.worker": "./src/pdf.worker.ts",
     "./popover": "./src/popover.tsx",
     "./reason-sheet": "./src/reason-sheet.tsx",
     "./select": "./src/select.tsx",
@@ -52,6 +54,7 @@
     "@pol/ui-theme": "*",
     "cmdk": "1.1.1",
     "lucide-react": "1.50.0",
+    "pdfjs-dist": "6.4.299",
     "radix-ui": "1.6.7",
     "react": "19.3.0",
     "react-day-picker": "9.14.0"

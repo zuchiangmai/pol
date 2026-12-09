@@ -1,8 +1,9 @@
+import { createPdfWorker } from "@pol/ui-kit/pdf-worker";
+
 export async function extractPdfTextLocal(file: File, maxPages = 20, maxChars = 15_000): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  if (!pdfjs.GlobalWorkerOptions.workerPort)
-    pdfjs.GlobalWorkerOptions.workerPort = new Worker(new URL("./pdf-parser.worker.ts", import.meta.url), { type: "module" });
+  if (!pdfjs.GlobalWorkerOptions.workerPort) pdfjs.GlobalWorkerOptions.workerPort = createPdfWorker();
   const task = pdfjs.getDocument({ data: bytes, enableXfa: false, disableAutoFetch: true });
   const chunks: string[] = [];
   try {
