@@ -11100,6 +11100,12 @@
   ],
   "post": [
     {
+      "s": "External receipt upsert is unavailable."
+    },
+    {
+      "s": "Enter a valid channel identifier."
+    },
+    {
       "s": "发布",
       "ctx": "manifest.name",
       "en": "Post"

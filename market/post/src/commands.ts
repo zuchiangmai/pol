@@ -33,6 +33,7 @@ import type {
   ReplyEntry,
   SetAccountGrantInput,
   SocialPlatform,
+  UpsertExternalReceiptInput,
 } from "./model.ts";
 
 interface PostCommandOps {
@@ -99,6 +100,7 @@ interface PostCommandOps {
   createDraftFromDeck?(input: CreateDeckDraftInput): Promise<string>;
   stageDraftMedia?(draftId: string): Promise<Readonly<Record<string, string>>>;
   recordManualPublish?(input: RecordManualPublishInput): Promise<string>;
+  upsertExternalReceipt?(input: UpsertExternalReceiptInput): Promise<{ readonly noteKey: string; readonly receiptCount: number }>;
   readMaterialFile?(cid: string): Promise<Uint8Array | undefined>;
   pushXArticleDraft?(
     draftId: string,
@@ -1395,6 +1397,44 @@ export function postCommands(ops: PostCommandOps) {
               : draft.id,
           },
         })),
+    }),
+    upsertReceipt: cmd({
+      doc: "Append or update an external channel receipt on a unified post/note without deleting the active draft prematurely.",
+      effect: "write",
+      args: s.object({
+        draftId: s.optional(s.text(128)),
+        noteKey: s.optional(s.string(200)),
+        platform: s.string(32),
+        url: s.string(2000),
+        handle: s.optional(s.string(200)),
+        owner: s.optional(ownerSchema),
+        title: s.optional(s.string(300)),
+        text: s.optional(s.string(20_000)),
+        event: s.optional(s.string(600)),
+        from: s.optional(s.array(s.string(600), 40)),
+        archiveDraft: s.optional(s.boolean()),
+      }),
+      ret: s.object({ noteKey: s.string(), receiptCount: s.int() }),
+      run: (args) =>
+        guard("Verify channel ID and URL, then retry post.upsertReceipt.", async () => {
+          if (!ops.upsertExternalReceipt) {
+            return fail(new Error("External receipt upsert is unavailable."), "Update Post studio and retry post.upsertReceipt.");
+          }
+          const data = await ops.upsertExternalReceipt({
+            ...(args.draftId ? { draftId: args.draftId } : {}),
+            ...(args.noteKey ? { noteKey: args.noteKey } : {}),
+            platform: args.platform,
+            url: args.url,
+            ...(args.handle ? { handle: args.handle } : {}),
+            ...(args.owner ? { owner: args.owner } : {}),
+            ...(args.title ? { title: args.title } : {}),
+            ...(args.text ? { text: args.text } : {}),
+            ...(args.event ? { event: args.event } : {}),
+            ...(args.from ? { from: args.from } : {}),
+            ...(args.archiveDraft !== undefined ? { archiveDraft: args.archiveDraft } : {}),
+          });
+          return { ok: true, data };
+        }),
     }),
     readFile: cmd({
       doc: "Read raw bytes of an archive or local file blob by CID.",

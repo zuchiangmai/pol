@@ -67,6 +67,7 @@ import {
   type PostModel,
   type PostSnapshot,
   type PublishResult,
+  RECEIPT_CHANNEL_PATTERN,
   type RecordManualPublishInput,
   type ReplyEntry,
   replyWaiting,
@@ -75,6 +76,7 @@ import {
   type TargetOutcome,
   type ThreadSegment,
   targetKey,
+  type UpsertExternalReceiptInput,
 } from "./model.ts";
 import {
   cleanDraft,
@@ -2445,6 +2447,96 @@ export function postStudio(ctx: PostCtx): PostModel {
       });
       await removeDraftLocal(found.id);
       return noteKey;
+    },
+
+    async upsertExternalReceipt(input: UpsertExternalReceiptInput) {
+      await loaded;
+      if (!RECEIPT_CHANNEL_PATTERN.test(input.platform)) {
+        throw refusal("Enter a valid channel identifier.");
+      }
+      const cleanedUrl = safeUrl(input.url);
+      if (!cleanedUrl) throw refusal("Enter a valid https:// post URL.");
+      const city = ctx.city.now().did;
+      if (!city) throw refusal("No city selected.");
+
+      const now = ctx.clock.now();
+      const existing = input.noteKey ? notesSlice.getSnapshot().find((n) => n.key === input.noteKey) : undefined;
+      const draft = input.draftId ? localCell.getSnapshot().drafts.find((d) => d.id === input.draftId) : undefined;
+      const noteKey = existing?.key ?? input.noteKey ?? newKey(now, (input.title ?? draft?.title ?? input.text ?? "post").slice(0, 16));
+
+      const receiptId = cleanedUrl.split("/").filter(Boolean).at(-1)?.slice(0, 200) || noteKey;
+      const incomingReceipt = {
+        platform: input.platform,
+        id: receiptId,
+        url: cleanedUrl,
+        ...(input.handle ? { handle: input.handle.replace(/^@/, "").slice(0, 200) } : {}),
+        owner: input.owner ?? "me",
+      };
+
+      const mergedReceipts = [...(existing?.receipts ?? [])].filter(
+        (r) => !(r.platform === incomingReceipt.platform && r.url === incomingReceipt.url),
+      );
+      mergedReceipts.push(incomingReceipt);
+
+      const draftSegments = draft ? contentOf(draft) : [];
+      const fallbackText =
+        input.text?.trim() ||
+        input.title?.trim() ||
+        (draft?.format === "article"
+          ? articleToLongPostText(draft).text
+          : draftSegments
+              .map((s) => s.text)
+              .join("\n\n")
+              .trim()) ||
+        "Post";
+
+      const noteSegments =
+        existing && existing.segments.length > 0
+          ? [...existing.segments]
+          : draftSegments.length > 0
+            ? draftSegments
+                .map((s) => s.text.slice(0, 5000))
+                .filter((t) => t.trim().length > 0)
+                .slice(0, 25)
+            : [fallbackText.slice(0, 5000)];
+
+      const rawMedia = existing
+        ? existing.media
+        : draft
+          ? draft.format === "article"
+            ? articleToLongPostText(draft).media.slice(0, 20)
+            : draftSegments.flatMap((s) => s.media).slice(0, 20)
+          : [];
+      const allMedia = await withNoteBlobs(rawMedia);
+
+      const fromRefs = [
+        ...new Set([
+          ...(existing?.from ?? []),
+          ...(draft?.from ?? []),
+          ...(input.from ?? []),
+          ...allMedia.map((m) => m.fromRef ?? "").filter(Boolean),
+        ]),
+      ].slice(0, 40);
+      const eventRef = existing?.event ?? input.event ?? draft?.event;
+
+      await Notes.put(ctx.store, {
+        to: city,
+        key: noteKey,
+        at: existing?.at ?? now,
+        body: {
+          text: fallbackText.slice(0, 20_000),
+          segments: noteSegments.length > 0 ? noteSegments : ["Post"],
+          ...(allMedia.length > 0 ? { media: allMedia } : {}),
+          receipts: mergedReceipts.slice(0, 30),
+          ...(eventRef ? { event: eventRef } : {}),
+          ...(fromRefs.length > 0 ? { from: fromRefs } : {}),
+        },
+      });
+
+      if (input.archiveDraft && draft) {
+        await removeDraftLocal(draft.id);
+      }
+      return { noteKey, receiptCount: mergedReceipts.length };
     },
 
     async readMaterialFile(cid) {

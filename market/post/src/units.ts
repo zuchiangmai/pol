@@ -22,9 +22,15 @@ import {
   SOCIAL_ENTITY_TYPE,
   SOCIAL_GRANT_TYPE,
   type SocialEntityVersion,
-  type SocialPlatform,
 } from "@pol/contract/svc/social";
-import type { ExternalReceipt, MediaAttachment, MediaOrigin, PublishedNote, SocialGrantEntry } from "./model.ts";
+import {
+  type ExternalReceipt,
+  type MediaAttachment,
+  type MediaOrigin,
+  type PublishedNote,
+  RECEIPT_CHANNEL_PATTERN,
+  type SocialGrantEntry,
+} from "./model.ts";
 
 const MediaItemBody = s.object({
   cid: s.string(200),
@@ -42,7 +48,7 @@ const MediaItemBody = s.object({
 });
 
 const ReceiptBody = s.object({
-  platform: s.oneOf("bsky", "farcaster", "x", "ins", "fb", "threads"),
+  platform: s.string(32),
   id: s.string(300),
   url: s.string(2000),
   handle: s.optional(s.string(200)),
@@ -67,7 +73,7 @@ const NoteBody = s.object({
   text: s.optional(s.string(20_000)),
   segments: s.array(s.string(5000), 25),
   media: s.optional(s.array(MediaItemBody, 20)),
-  receipts: s.optional(s.array(ReceiptBody, 10)),
+  receipts: s.optional(s.array(ReceiptBody, 30)),
   event: s.optional(s.string(600)),
   from: s.optional(s.array(s.string(600), 40)),
 });
@@ -89,14 +95,16 @@ function toPublishedNote(item: Item<NoteRecord>): PublishedNote {
     ...(m.height !== undefined ? { height: m.height } : {}),
     ...(m.size !== undefined ? { size: m.size } : {}),
   }));
-  const receipts: ExternalReceipt[] = (item.body.receipts ?? []).map((r) => ({
-    platform: r.platform as SocialPlatform,
-    id: r.id,
-    url: r.url,
-    ...(r.handle !== undefined ? { handle: r.handle } : {}),
-    ...(r.owner === "me" || r.owner === "city" || r.owner === "delegated" ? { owner: r.owner } : {}),
-    ...(r.owner === "delegated" && r.holder !== undefined ? { holder: r.holder } : {}),
-  }));
+  const receipts: ExternalReceipt[] = (item.body.receipts ?? [])
+    .filter((r) => RECEIPT_CHANNEL_PATTERN.test(r.platform))
+    .map((r) => ({
+      platform: r.platform,
+      id: r.id,
+      url: r.url,
+      ...(r.handle !== undefined ? { handle: r.handle } : {}),
+      ...(r.owner === "me" || r.owner === "city" || r.owner === "delegated" ? { owner: r.owner } : {}),
+      ...(r.owner === "delegated" && r.holder !== undefined ? { holder: r.holder } : {}),
+    }));
   return {
     key: item.key,
     cid: item.cid,
@@ -115,7 +123,7 @@ export function postNotesUnit(city: string): Unit<Paths<HeldRecord>, readonly Pu
   return {
     key: "post.notes",
     reads: [{ to: city, type: "post/note" }],
-    version: 2,
+    version: 3,
     init: () => EMPTY_PATHS,
     apply(state, rec, draft) {
       if (rec.header.to !== city || rec.header.type !== "post/note") return state;
