@@ -5,6 +5,9 @@ import { dirname, join, posix } from "node:path";
 
 export const CACHE_SCHEMA = "pol-test-cache-v1";
 export const DEFAULT_MAX_DIGESTS = 12_000;
+export const TIMINGS_VERSION = 1;
+export const TIMINGS_EMA_ALPHA = 0.4;
+const FULL_SHA = /^[0-9a-f]{40}$/;
 
 const GROUPS = ["apps", "packages", "packages/client", "market", "vendor"] as const;
 const TEST_ROOTS = ["apps", "packages", "market", "scripts"] as const;
@@ -42,7 +45,14 @@ export interface PassCacheFile {
 export interface DigestManifest {
   readonly version: 1;
   readonly schema: string;
+  readonly head?: string;
+  readonly tree?: string;
   readonly files: Readonly<Record<string, string>>;
+}
+
+export interface TestTimingsFile {
+  readonly version: 1;
+  readonly timings: Readonly<Record<string, number>>;
 }
 
 function sha256Bytes(buf: Buffer | string): string {
@@ -659,6 +669,123 @@ export function writePassCacheFile(cacheFile: string, incoming: readonly string[
   return added;
 }
 
+export function buildDigestManifest(
+  root: string,
+  meta?: { readonly head?: string | undefined; readonly tree?: string | undefined },
+): DigestManifest {
+  if (meta?.head !== undefined && !FULL_SHA.test(meta.head)) {
+    throw new Error(`Invalid --head SHA: ${meta.head}`);
+  }
+  if (meta?.tree !== undefined && !FULL_SHA.test(meta.tree)) {
+    throw new Error(`Invalid --tree SHA: ${meta.tree}`);
+  }
+  const digests = computeAllTestDigests(root);
+  return {
+    version: 1,
+    schema: CACHE_SCHEMA,
+    ...(meta?.head !== undefined ? { head: meta.head } : {}),
+    ...(meta?.tree !== undefined ? { tree: meta.tree } : {}),
+    files: Object.fromEntries([...digests.entries()].sort(([a], [b]) => a.localeCompare(b))),
+  };
+}
+
+export function loadTimingsFile(timingsFile: string): Record<string, number> {
+  if (!statSync(timingsFile, { throwIfNoEntry: false })?.isFile()) return {};
+  try {
+    const parsed = JSON.parse(readFileSync(timingsFile, "utf8")) as Partial<TestTimingsFile>;
+    if (parsed.version !== TIMINGS_VERSION || typeof parsed.timings !== "object" || parsed.timings === null) return {};
+    const out: Record<string, number> = {};
+    for (const [relPath, value] of Object.entries(parsed.timings)) {
+      if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+        out[relPath] = Math.round(value);
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function mergeTimings(
+  existing: Readonly<Record<string, number>>,
+  incoming: Readonly<Record<string, number>>,
+  validFiles?: ReadonlySet<string>,
+  alpha: number = TIMINGS_EMA_ALPHA,
+): { readonly timings: Record<string, number>; readonly changed: boolean } {
+  const merged: Record<string, number> = {};
+  for (const [relPath, value] of Object.entries(existing)) {
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) continue;
+    if (validFiles !== undefined && !validFiles.has(relPath)) continue;
+    merged[relPath] = Math.round(value);
+  }
+  for (const [relPath, value] of Object.entries(incoming)) {
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) continue;
+    if (validFiles !== undefined && !validFiles.has(relPath)) continue;
+    const prev = merged[relPath];
+    merged[relPath] = prev !== undefined ? Math.round(prev * (1 - alpha) + value * alpha) : Math.round(value);
+  }
+  const sortedEntries = Object.entries(merged).sort(([a], [b]) => a.localeCompare(b));
+  const sorted = Object.fromEntries(sortedEntries);
+  const existingKeys = Object.keys(existing);
+  let changed = sortedEntries.length !== existingKeys.length;
+  if (!changed) {
+    for (const [relPath, value] of sortedEntries) {
+      if (existing[relPath] !== value) {
+        changed = true;
+        break;
+      }
+    }
+  }
+  return { timings: sorted, changed };
+}
+
+export function writeTimingsFile(timingsFile: string, timings: Readonly<Record<string, number>>): void {
+  const sorted = Object.fromEntries(
+    Object.entries(timings)
+      .filter(([, value]) => typeof value === "number" && Number.isFinite(value) && value >= 0)
+      .map(([relPath, value]) => [relPath, Math.round(value)] as const)
+      .sort(([a], [b]) => a.localeCompare(b)),
+  );
+  mkdirSync(dirname(timingsFile), { recursive: true });
+  const out: TestTimingsFile = { version: TIMINGS_VERSION, timings: sorted };
+  writeFileSync(timingsFile, `${JSON.stringify(out)}\n`);
+}
+
+export function mergeTimingsDir(
+  cacheFile: string,
+  timingsDir: string | undefined,
+  validFiles?: ReadonlySet<string>,
+  alpha: number = TIMINGS_EMA_ALPHA,
+): { readonly total: number; readonly measured: number; readonly changed: boolean } {
+  const existing = loadTimingsFile(cacheFile);
+  const incoming: Record<string, number> = {};
+  let measured = 0;
+  if (timingsDir && statSync(timingsDir, { throwIfNoEntry: false })?.isDirectory()) {
+    for (const name of readdirSync(timingsDir).sort()) {
+      if (!name.endsWith(".json")) continue;
+      const shardTimings = loadTimingsFile(join(timingsDir, name));
+      for (const [relPath, value] of Object.entries(shardTimings)) {
+        incoming[relPath] = value;
+        measured++;
+      }
+    }
+  }
+  const { timings, changed } = mergeTimings(existing, incoming, validFiles, alpha);
+  const total = Object.keys(timings).length;
+  if ((changed || (total > 0 && !statSync(cacheFile, { throwIfNoEntry: false })?.isFile())) && total > 0) {
+    writeTimingsFile(cacheFile, timings);
+  }
+  return { total, measured, changed };
+}
+
+function flagValue(args: readonly string[], flag: string): string | undefined {
+  const idx = args.indexOf(flag);
+  if (idx === -1) return undefined;
+  const value = args[idx + 1];
+  if (!value || value.startsWith("--")) throw new Error(`Missing value after ${flag}`);
+  return value;
+}
+
 if (import.meta.main) {
   const root = join(import.meta.dirname, "..");
   const args = process.argv.slice(2);
@@ -669,25 +796,31 @@ if (import.meta.main) {
   if (idxWrite !== -1) {
     const outPath = args[idxWrite + 1];
     if (!outPath) throw new Error("Missing path after --write-manifest");
-    const digests = computeAllTestDigests(root);
-    const manifest: DigestManifest = {
-      version: 1,
-      schema: CACHE_SCHEMA,
-      files: Object.fromEntries([...digests.entries()].sort(([a], [b]) => a.localeCompare(b))),
-    };
+    const head = flagValue(args, "--head");
+    const tree = flagValue(args, "--tree");
+    const manifest = buildDigestManifest(root, { head, tree });
     mkdirSync(dirname(outPath), { recursive: true });
     writeFileSync(outPath, `${JSON.stringify(manifest)}\n`);
-    console.error(`test-cache: wrote ${digests.size} test digest(s) to ${outPath}`);
+    console.error(`test-cache: wrote ${Object.keys(manifest.files).length} test digest(s) to ${outPath}`);
     process.exit(0);
   }
 
   if (idxRecord !== -1) {
     const cachePath = args[idxRecord + 1];
     if (!cachePath) throw new Error("Missing path after --record");
+    const timingsFile = flagValue(args, "--timings-file");
+    const timingsDir = flagValue(args, "--timings-dir");
     const digests = computeAllTestDigests(root);
     const added = writePassCacheFile(cachePath, [...digests.values()]);
-    console.error(`test-cache: recorded ${digests.size} digest(s) (${added} new) in ${cachePath}`);
-    console.log(`changed=${added > 0 ? "true" : "false"}`);
+    let timingsChanged = false;
+    if (timingsFile) {
+      const merged = mergeTimingsDir(timingsFile, timingsDir, new Set(digests.keys()));
+      timingsChanged = merged.changed;
+      console.error(`test-cache: recorded ${digests.size} digest(s) (${added} new), ${merged.measured} timing(s) (${merged.total} total)`);
+    } else {
+      console.error(`test-cache: recorded ${digests.size} digest(s) (${added} new) in ${cachePath}`);
+    }
+    console.log(`changed=${added > 0 || timingsChanged ? "true" : "false"}`);
     process.exit(0);
   }
 
@@ -695,14 +828,23 @@ if (import.meta.main) {
     const manifestPath = args[idxMergeManifest + 1];
     const cachePath = args[idxMergeManifest + 2];
     if (!manifestPath || !cachePath) throw new Error("Usage: --merge-manifest <manifest.json> <digests.json>");
+    const timingsFile = flagValue(args, "--timings-file");
+    const timingsDir = flagValue(args, "--timings-dir");
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as DigestManifest;
     if (manifest.version !== 1 || manifest.schema !== CACHE_SCHEMA) {
       throw new Error(`Incompatible digest manifest schema: ${manifest.schema}`);
     }
     const incoming = Object.values(manifest.files);
     const added = writePassCacheFile(cachePath, incoming);
-    console.error(`test-cache: merged ${incoming.length} digest(s) (${added} new) into ${cachePath}`);
-    console.log(`changed=${added > 0 ? "true" : "false"}`);
+    let timingsChanged = false;
+    if (timingsFile) {
+      const merged = mergeTimingsDir(timingsFile, timingsDir, new Set(Object.keys(manifest.files)));
+      timingsChanged = merged.changed;
+      console.error(`test-cache: merged ${incoming.length} digest(s) (${added} new), ${merged.measured} timing(s) (${merged.total} total)`);
+    } else {
+      console.error(`test-cache: merged ${incoming.length} digest(s) (${added} new) into ${cachePath}`);
+    }
+    console.log(`changed=${added > 0 || timingsChanged ? "true" : "false"}`);
     process.exit(0);
   }
 

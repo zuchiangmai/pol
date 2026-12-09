@@ -4,14 +4,19 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { importsOf } from "./check-deps.ts";
 import {
+  buildDigestManifest,
   CACHE_SCHEMA,
   computeAllTestDigests,
   loadPassSet,
+  loadTimingsFile,
   mergePassCache,
+  mergeTimings,
+  mergeTimingsDir,
   packageNameOfSpecifier,
   scanModuleText,
   stripCommentsPreserveStrings,
   writePassCacheFile,
+  writeTimingsFile,
 } from "./test-cache.ts";
 
 const REPO_ROOT = join(import.meta.dirname, "..");
@@ -176,6 +181,41 @@ describe("scripts/test-cache", () => {
 
       writeFileSync(cachePath, JSON.stringify({ version: 1, schema: `${CACHE_SCHEMA}-other`, digests: [h1] }));
       expect(loadPassSet(cachePath).size).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("merges shard timings with EMA smoothing, prunes removed files, and validates manifest SHAs", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pol-timings-"));
+    try {
+      mkdirSync(join(dir, "packages/a/src"), { recursive: true });
+      mkdirSync(join(dir, "packages/a/test"), { recursive: true });
+      writeFileSync(join(dir, "packages/a/package.json"), JSON.stringify({ name: "@pol/a" }));
+      writeFileSync(join(dir, "packages/a/src/index.ts"), "export const X = 1;\n");
+      writeFileSync(join(dir, "packages/a/test/a.test.ts"), "export const T = 1;\n");
+
+      const head = "a".repeat(40);
+      const tree = "b".repeat(40);
+      const manifest = buildDigestManifest(dir, { head, tree });
+      expect(manifest.head).toBe(head);
+      expect(manifest.tree).toBe(tree);
+      expect(() => buildDigestManifest(dir, { head: "bad" })).toThrow(/Invalid --head/);
+
+      const ema = mergeTimings(
+        { "a.test.ts": 1000, "old.test.ts": 500 },
+        { "a.test.ts": 2000, "b.test.ts": 400 },
+        new Set(["a.test.ts", "b.test.ts"]),
+        0.4,
+      );
+      expect(ema).toEqual({ timings: { "a.test.ts": 1400, "b.test.ts": 400 }, changed: true });
+
+      const shardDir = join(dir, "shards");
+      writeTimingsFile(join(shardDir, "shard-1.json"), { "packages/a/test/a.test.ts": 3200 });
+      const cacheTimings = join(dir, "timings.json");
+      const first = mergeTimingsDir(cacheTimings, shardDir, new Set(["packages/a/test/a.test.ts"]));
+      expect(first).toEqual({ total: 1, measured: 1, changed: true });
+      expect(loadTimingsFile(cacheTimings)).toEqual({ "packages/a/test/a.test.ts": 3200 });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

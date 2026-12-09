@@ -2,8 +2,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { computeAllTestDigests, writePassCacheFile } from "./test-cache.ts";
-import { buildShardPlan, discoverTestFiles, estimateTestWeight, parseShardSpec, partitionShards } from "./test-shard.ts";
+import { computeAllTestDigests, writePassCacheFile, writeTimingsFile } from "./test-cache.ts";
+import {
+  buildShardPlan,
+  discoverTestFiles,
+  estimateTestWeight,
+  extractVitestTimings,
+  parseShardSpec,
+  partitionShards,
+} from "./test-shard.ts";
 
 test("partitionShards covers 100% of repository test files with zero duplicates and balanced weights", () => {
   const root = join(import.meta.dirname, "..");
@@ -58,6 +65,44 @@ test("buildShardPlan skips cached digests and partitions only uncached test file
     expect(p1.uncached).toBe(3);
     expect(p4.assigned).toEqual([]);
     expect([...p1.assigned, ...p2.assigned, ...p3.assigned, ...p4.assigned].sort()).toEqual([...keepUncached].sort());
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("buildShardPlan prefers measured timings over byte heuristics and extractVitestTimings parses JSON output", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-shard-timings-"));
+  try {
+    mkdirSync(join(dir, "packages/a/test"), { recursive: true });
+    for (const n of ["slow1", "slow2", "fast1", "fast2"]) {
+      writeFileSync(join(dir, `packages/a/test/${n}.test.ts`), "export const X = 1;\n");
+    }
+    const timingsFile = join(dir, "timings.json");
+    writeTimingsFile(timingsFile, {
+      "packages/a/test/slow1.test.ts": 25_000,
+      "packages/a/test/slow2.test.ts": 24_000,
+      "packages/a/test/fast1.test.ts": 300,
+      "packages/a/test/fast2.test.ts": 300,
+    });
+    const s1 = buildShardPlan(dir, "1/2", undefined, [], timingsFile);
+    const s2 = buildShardPlan(dir, "2/2", undefined, [], timingsFile);
+    expect(s1.assigned.includes("packages/a/test/slow1.test.ts")).not.toBe(s1.assigned.includes("packages/a/test/slow2.test.ts"));
+    expect(s2.assigned.includes("packages/a/test/slow1.test.ts")).not.toBe(s2.assigned.includes("packages/a/test/slow2.test.ts"));
+
+    const reportPath = join(dir, "vitest.json");
+    writeFileSync(
+      reportPath,
+      JSON.stringify({
+        testResults: [
+          { name: join(dir, "packages/a/test/slow1.test.ts"), startTime: 1000, endTime: 4520 },
+          { name: join(dir, "packages/a/test/fast1.test.ts"), startTime: 2000, endTime: 2150 },
+        ],
+      }),
+    );
+    expect(extractVitestTimings(reportPath, dir)).toEqual({
+      "packages/a/test/slow1.test.ts": 3520,
+      "packages/a/test/fast1.test.ts": 150,
+    });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
