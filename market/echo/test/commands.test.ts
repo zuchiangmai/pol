@@ -207,4 +207,106 @@ describe("echo headless commands", () => {
     expect(elapsed).toBeLessThan(200);
     device.dispose();
   });
+
+  test("echo summary, ledger, and quota paginate deterministically via limit and cursor", async () => {
+    const device = start(echo, {
+      me: COORD,
+      roles: ["coordinator"],
+      residents: [COORD, HOST, RES],
+      now: NOW,
+      services: {
+        echo: async () => ({
+          channels: [
+            { id: "x", group: "social", free: false, on: true, provider: "twitterapi" },
+            { id: "gh", group: "code", free: true, on: true, provider: "github" },
+            { id: "web", group: "web", free: false, on: true, provider: "brave" },
+          ],
+          providers: [
+            { id: "twitterapi", status: "ready", from: "city" },
+            { id: "github", status: "ready", from: "city" },
+            { id: "brave", status: "ready", from: "city" },
+          ],
+          caps: { run: 30, month: 300 },
+          usage: { month: "2026-11", calls: 1 },
+        }),
+      },
+    });
+    device.office("coordinator", [COORD]);
+    seedTalk(device);
+    for (const k of ["1002", "1003"]) {
+      device.seed(COORD, {
+        type: "echo/mention",
+        key: `x:${k}`,
+        to: CITY,
+        at: START + 3_600_000,
+        body: {
+          of: TALK,
+          url: `https://x.com/ada/status/${k}`,
+          pf: "x",
+          author: "ada",
+          title: `Recap ${k}`,
+          quote: "Local-first",
+          via: "hand",
+          snaps: [{ at: START + 3_600_000, n: [["like", Number(k)]] }],
+        },
+      });
+    }
+    for (const n of [1, 2]) {
+      const evKey = `talk-${n}`;
+      const evRef = `${HOST}~${evKey}`;
+      device.seed(HOST, {
+        type: "ev/event",
+        key: evKey,
+        to: CITY,
+        body: { title: `Event ${n}`, start: START + n * 3_600_000, end: START + (n + 1) * 3_600_000, place: "Hall", about: "" },
+      });
+      device.seed(COORD, { type: "ev/review", key: evRef, to: CITY, body: { ok: true } });
+    }
+    await device.settle();
+    const model = device.model<EchoModel>("echo");
+
+    for (const spec of Object.values(model.commands)) {
+      expect(spec.ret).toBeDefined();
+    }
+
+    await model.commands.saveWatch.run({ kind: "creator", title: "Creator One" });
+    await model.commands.saveWatch.run({ kind: "creator", title: "Creator Two" });
+
+    const sum1 = await model.commands.summary.run({ limit: 2 });
+    expect(sum1.ok).toBe(true);
+    if (!sum1.ok) return;
+    expect(sum1.data.watches).toHaveLength(2);
+    expect(sum1.data.nextCursor).toBe("2");
+    const sum2 = await model.commands.summary.run({ limit: 2, cursor: sum1.data.nextCursor ?? "" });
+    expect(sum2.ok).toBe(true);
+    if (!sum2.ok) return;
+    expect(sum2.data.watches).toHaveLength(1);
+    expect(sum2.data.nextCursor).toBeUndefined();
+
+    const led1 = await model.commands.ledger.run({ verdict: "all", limit: 2 });
+    expect(led1.ok).toBe(true);
+    if (!led1.ok) return;
+    expect(led1.data.items).toHaveLength(2);
+    expect(led1.data.nextCursor).toBe("2");
+    const led2 = await model.commands.ledger.run({ verdict: "all", limit: 2, cursor: led1.data.nextCursor ?? "" });
+    expect(led2.ok).toBe(true);
+    if (!led2.ok) return;
+    expect(led2.data.items).toHaveLength(1);
+    expect(led2.data.nextCursor).toBeUndefined();
+
+    const q1 = await model.commands.quota.run({ refresh: true, limit: 2 });
+    expect(q1.ok).toBe(true);
+    if (!q1.ok) return;
+    expect(q1.data.providers).toHaveLength(2);
+    expect(q1.data.channels).toHaveLength(2);
+    expect(q1.data.nextCursor).toBe("2");
+    const q2 = await model.commands.quota.run({ limit: 2, cursor: q1.data.nextCursor ?? "" });
+    expect(q2.ok).toBe(true);
+    if (!q2.ok) return;
+    expect(q2.data.providers).toHaveLength(1);
+    expect(q2.data.channels).toHaveLength(1);
+    expect(q2.data.nextCursor).toBeUndefined();
+
+    device.dispose();
+  });
 });

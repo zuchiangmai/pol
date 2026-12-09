@@ -235,3 +235,77 @@ test("admit rejects unknown DIDs with not_found and existing residents with conf
   expect(device.records("city/role").length).toBe(rolesBefore);
   device.dispose();
 });
+
+test("embassy read commands paginate deterministically via limit and cursor", async () => {
+  const device = start(embassy, { me: ADA, offline: true, hangHost: true });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB);
+  chain.resident(CY);
+  device.seed(BOB, { type: "garden/name", key: "bob", to: CITY, body: {} });
+  device.seed(CY, { type: "garden/name", key: "cy", to: CITY, body: {} });
+  chain.role(GUEST, { who: GUEST, kind: "resident", ok: true, note: "Let me in" });
+  chain.role("did:zu:gst5555555555555555555555", {
+    who: "did:zu:gst5555555555555555555555",
+    kind: "resident",
+    ok: true,
+    note: "Me too",
+  });
+  const model = device.model<EmbassyModel>("embassy");
+
+  for (const spec of Object.values(model.commands)) {
+    expect(spec.ret).toBeDefined();
+  }
+
+  await model.commands.invite.run({});
+  device.tick(1_000);
+  await model.commands.invite.run({});
+  device.tick(1_000);
+  await model.commands.invite.run({});
+
+  const ppl1 = await model.commands.people.run({ limit: 2 });
+  expect(ppl1.ok).toBe(true);
+  if (!ppl1.ok) return;
+  expect(ppl1.data.residents).toHaveLength(2);
+  expect(ppl1.data.nextCursor).toBeTruthy();
+  const ppl2 = await model.commands.people.run({ limit: 2, cursor: ppl1.data.nextCursor ?? "" });
+  expect(ppl2.ok).toBe(true);
+  if (!ppl2.ok) return;
+  expect(ppl2.data.residents).toHaveLength(1);
+  expect(ppl2.data.nextCursor).toBeUndefined();
+
+  const pend1 = await model.commands.pending.run({ limit: 1 });
+  expect(pend1.ok).toBe(true);
+  if (!pend1.ok) return;
+  expect(pend1.data.items).toHaveLength(1);
+  expect(pend1.data.nextCursor).toBeTruthy();
+  const pend2 = await model.commands.pending.run({ limit: 1, cursor: pend1.data.nextCursor ?? "" });
+  expect(pend2.ok).toBe(true);
+  if (!pend2.ok) return;
+  expect(pend2.data.items).toHaveLength(1);
+  expect(pend2.data.nextCursor).toBeUndefined();
+
+  const inv1 = await model.commands.invites.run({ limit: 2 });
+  expect(inv1.ok).toBe(true);
+  if (!inv1.ok) return;
+  expect(inv1.data.items).toHaveLength(2);
+  expect(inv1.data.nextCursor).toBeTruthy();
+  const inv2 = await model.commands.invites.run({ limit: 2, cursor: inv1.data.nextCursor ?? "" });
+  expect(inv2.ok).toBe(true);
+  if (!inv2.ok) return;
+  expect(inv2.data.items).toHaveLength(1);
+  expect(inv2.data.nextCursor).toBeUndefined();
+
+  const log1 = await model.commands.log.run({ limit: 2 });
+  expect(log1.ok).toBe(true);
+  if (!log1.ok) return;
+  expect(log1.data.items).toHaveLength(2);
+  expect(log1.data.nextCursor).toBeTruthy();
+  const log2 = await model.commands.log.run({ limit: 100, cursor: log1.data.nextCursor ?? "" });
+  expect(log2.ok).toBe(true);
+  if (!log2.ok) return;
+  expect(log2.data.items.length).toBeGreaterThanOrEqual(1);
+  expect(log2.data.nextCursor).toBeUndefined();
+
+  device.dispose();
+});

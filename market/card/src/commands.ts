@@ -36,7 +36,7 @@ const serializedContactSchema = s.object({
   href: s.optional(s.string()),
 });
 
-const cardItemSchema = s.object({
+const cardItemFields = {
   did: s.doc(s.string(), "Person DID"),
   slug: s.doc(s.string(), "Person @handle or short u-code"),
   name: s.doc(s.string(), "Resolved display name"),
@@ -48,7 +48,44 @@ const cardItemSchema = s.object({
   pending: s.boolean(),
   role: s.oneOf("coordinator", "curator", "resident", "visitor"),
   contacts: s.array(serializedContactSchema),
+};
+
+const cardItemSchema = s.object(cardItemFields);
+
+const cardGetRetSchema = s.object({
+  ...cardItemFields,
+  nextCursor: s.optional(s.string()),
 });
+
+function paginateItems<T>(
+  all: readonly T[],
+  limit: number | undefined,
+  cursor: string | undefined,
+  keyOf?: (item: T) => string,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  let start = 0;
+  if (trimmed !== "") {
+    const matched = keyOf ? all.findIndex((item) => keyOf(item) === trimmed) : -1;
+    if (matched >= 0) {
+      start = matched + 1;
+    } else {
+      const match = /^(?:offset:)?(\d+)$/.exec(trimmed);
+      start = match ? Math.min(all.length, Number.parseInt(match[1] ?? "0", 10)) : all.length;
+    }
+  }
+  if (limit === undefined && trimmed === "") {
+    return { items: all };
+  }
+  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : all.length;
+  const page = cap === 0 ? [] : all.slice(start, start + cap);
+  if (cap === 0 || start + page.length >= all.length) {
+    return { items: page };
+  }
+  const last = page.at(-1);
+  const lastKey = last !== undefined && keyOf ? keyOf(last) : "";
+  return { items: page, nextCursor: lastKey !== "" ? lastKey : String(start + page.length) };
+}
 
 function serializeContact(c: ResolvedContact) {
   if (c.mode === "open") {
@@ -128,6 +165,7 @@ export function cardCommands(ops: CardCommandOps) {
         role: s.optional(s.doc(s.oneOf("coordinator", "curator", "resident", "visitor"), "Filter by city role")),
         search: s.optional(s.doc(s.string(256), "Filter cards by name, @handle, bio, or contact value")),
         limit: s.optional(s.doc(s.int(), "Maximum number of cards to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         me: s.string(),
@@ -135,6 +173,7 @@ export function cardCommands(ops: CardCommandOps) {
         cityName: s.string(),
         closed: s.boolean(),
         cards: s.array(cardItemSchema),
+        nextCursor: s.optional(s.string()),
       }),
       nextStep: "Check local device storage and retry card.list.",
       async run(args) {
@@ -158,9 +197,7 @@ export function cardCommands(ops: CardCommandOps) {
               c.contacts.some((ct) => ct.value.toLowerCase().includes(needle)),
           );
         }
-        if (args.limit !== undefined) {
-          items = items.slice(0, Math.max(0, Math.trunc(args.limit)));
-        }
+        const page = paginateItems(items, args.limit, args.cursor, (c) => c.did);
         return {
           ok: true,
           data: {
@@ -168,7 +205,8 @@ export function cardCommands(ops: CardCommandOps) {
             ...(snap.city !== null ? { city: snap.city } : {}),
             cityName: snap.cityName,
             closed: snap.closed,
-            cards: items,
+            cards: page.items,
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
           },
         };
       },
@@ -178,16 +216,27 @@ export function cardCommands(ops: CardCommandOps) {
       effect: "read",
       args: s.object({
         person: s.optional(s.doc(s.text(256), "Person @handle, u-code, or DID (omit for own card)")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of contacts to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
-      ret: cardItemSchema,
+      ret: cardGetRetSchema,
       errs: {
         forbidden: "Sign in first or pass --person to view someone else's card.",
         not_found: "No matching profile card was found.",
       },
       nextStep: "Check local device storage and retry card.get.",
-      async run({ person }) {
+      async run({ person, limit, cursor }) {
         const snap = await ops.readCards();
         const peers = Object.keys(snap.people);
+        const formatCard = (profile: PersonCardProfile) => {
+          const base = serializeProfile(profile, peers);
+          const page = paginateItems(base.contacts, limit, cursor);
+          return {
+            ...base,
+            contacts: page.items,
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          };
+        };
         if (person === undefined || person.trim() === "") {
           if (snap.me === "") {
             return refused("forbidden", "Sign in first.", undefined, "Sign in on this device or pass --person <@handle|did>.");
@@ -204,13 +253,13 @@ export function cardCommands(ops: CardCommandOps) {
             pending: false,
             role: "visitor" as const,
           };
-          return { ok: true, data: serializeProfile(own, peers) };
+          return { ok: true, data: formatCard(own) };
         }
         const found = resolveCardPerson(person, snap);
         if (!found) {
           return refused("not_found", "Card not found.", "person", "Run card.list to see available @handles and DIDs in this city.");
         }
-        return { ok: true, data: serializeProfile(found, peers) };
+        return { ok: true, data: formatCard(found) };
       },
     }),
     set: cmd({

@@ -147,20 +147,36 @@ export function clockCommands(ops: ClockCommandOps) {
       args: s.object({
         kind: s.optional(s.doc(s.oneOf("boot", "probe"), "Filter by measurement kind")),
         limit: s.optional(s.doc(s.int(), "Maximum number of newest entries to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         total: s.int(),
         entries: s.array(entrySchema),
+        nextCursor: s.optional(s.string()),
       }),
       async run(args) {
         const all = await ops.readLog();
-        let filtered = args.kind ? all.filter((e) => e.kind === args.kind) : all;
+        const filtered = args.kind ? all.filter((e) => e.kind === args.kind) : all;
         const total = filtered.length;
-        if (args.limit !== undefined) {
-          const cap = Math.max(0, Math.trunc(args.limit));
-          filtered = cap === 0 ? [] : filtered.slice(-cap);
+        const trimmed = args.cursor?.trim() ?? "";
+        if (args.limit === undefined && trimmed === "") {
+          return { ok: true, data: { total, entries: filtered.map(summarizeEntry) } };
         }
-        return { ok: true, data: { total, entries: filtered.map(summarizeEntry) } };
+        const offsetMatch = trimmed === "" ? undefined : /^(?:offset:)?(\d+)$/.exec(trimmed);
+        const offset = trimmed === "" ? 0 : offsetMatch ? Math.min(total, Number.parseInt(offsetMatch[1] ?? "0", 10)) : total;
+        const end = Math.max(0, total - offset);
+        const cap = args.limit !== undefined ? Math.max(0, Math.trunc(args.limit)) : end;
+        const start = cap === 0 ? end : Math.max(0, end - cap);
+        const slice = cap === 0 ? [] : filtered.slice(start, end);
+        const hasMore = cap > 0 && start > 0;
+        return {
+          ok: true,
+          data: {
+            total,
+            entries: slice.map(summarizeEntry),
+            ...(hasMore ? { nextCursor: String(offset + slice.length) } : {}),
+          },
+        };
       },
     }),
     probe: cmd({

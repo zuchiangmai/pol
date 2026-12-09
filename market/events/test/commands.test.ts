@@ -358,3 +358,107 @@ test("fail maps unoffered host services to unavailable (non-retryable) and keeps
   }
   device.dispose();
 });
+
+test("events list, seasons, spaces, guests, and exportGuests paginate via limit and cursor", async () => {
+  const GUEST2 = "did:zu:guest4444444444444444444444";
+  const GUEST3 = "did:zu:guest5555555555555555555555";
+  const device = start(events, {
+    me: HOST,
+    roles: ["coordinator"],
+    residents: [HOST, GUEST, COHOST, GUEST2, GUEST3],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  for (const k of ["sp-1", "sp-2", "sp-3"]) {
+    device.seed(HOST, {
+      type: "space/item",
+      key: k,
+      to: CITY,
+      at: NOW - 90_000,
+      body: { name: `Space ${k}`, kind: "public", rule: "direct", cap: 30 },
+    });
+  }
+  for (let i = 0; i < 3; i++) {
+    device.seed(HOST, {
+      type: "ev/event",
+      key: `season-${i}`,
+      to: CITY,
+      at: NOW - 80_000 + i,
+      body: { title: `Season ${i}`, kind: "season", start: at(19 + i, 0), end: at(25 + i, 23), place: "Hall", about: "" },
+    });
+    device.seed(HOST, {
+      type: "ev/event",
+      key: `ev-${i}`,
+      to: CITY,
+      at: NOW - 60_000 + i,
+      body: { title: `Event ${i}`, start: at(20 + i, 18), end: at(20 + i, 20), place: "Hall", about: "" },
+    });
+  }
+  for (const [idx, g] of [GUEST, GUEST2, GUEST3].entries()) {
+    device.seed(g, { type: "ev/join", key: `${HOST}~ev-0`, to: CITY, at: NOW - 30_000 + idx * 1_000, body: {} });
+  }
+  const model = device.model<EventsModel>("events");
+
+  for (const spec of Object.values(model.commands)) {
+    expect(spec.ret).toBeDefined();
+  }
+
+  const ev1 = await model.commands.list.run({ limit: 2 });
+  expect(ev1.ok).toBe(true);
+  if (!ev1.ok) return;
+  expect(ev1.data.items).toHaveLength(2);
+  expect(ev1.data.nextCursor).toBeTruthy();
+  const ev2 = await model.commands.list.run({ limit: 2, cursor: ev1.data.nextCursor ?? "" });
+  expect(ev2.ok).toBe(true);
+  if (!ev2.ok) return;
+  expect(ev2.data.items).toHaveLength(1);
+  expect(ev2.data.nextCursor).toBeUndefined();
+
+  const sn1 = await model.commands.seasons.run({ limit: 2 });
+  expect(sn1.ok).toBe(true);
+  if (!sn1.ok) return;
+  expect(sn1.data.seasons).toHaveLength(2);
+  expect(sn1.data.nextCursor).toBeTruthy();
+  const sn2 = await model.commands.seasons.run({ limit: 2, cursor: sn1.data.nextCursor ?? "" });
+  expect(sn2.ok).toBe(true);
+  if (!sn2.ok) return;
+  expect(sn2.data.seasons).toHaveLength(1);
+  expect(sn2.data.nextCursor).toBeUndefined();
+
+  const sp1 = await model.commands.spaces.run({ limit: 2 });
+  expect(sp1.ok).toBe(true);
+  if (!sp1.ok) return;
+  expect(sp1.data.spaces).toHaveLength(2);
+  expect(sp1.data.nextCursor).toBeTruthy();
+  const sp2 = await model.commands.spaces.run({ limit: 2, cursor: sp1.data.nextCursor ?? "" });
+  expect(sp2.ok).toBe(true);
+  if (!sp2.ok) return;
+  expect(sp2.data.spaces).toHaveLength(1);
+  expect(sp2.data.nextCursor).toBeUndefined();
+
+  const gst1 = await model.commands.guests.run({ event: "ev-0", limit: 2 });
+  expect(gst1.ok).toBe(true);
+  if (!gst1.ok) return;
+  expect(gst1.data.recent.items).toHaveLength(2);
+  expect(gst1.data.nextCursor).toBeTruthy();
+  expect(gst1.data.nextCursor).toBe(gst1.data.recent.nextCursor);
+  const gst2 = await model.commands.guests.run({ event: "ev-0", limit: 2, cursor: gst1.data.nextCursor ?? "" });
+  expect(gst2.ok).toBe(true);
+  if (!gst2.ok) return;
+  expect(gst2.data.recent.items).toHaveLength(1);
+  expect(gst2.data.nextCursor).toBeUndefined();
+
+  const exp1 = await model.commands.exportGuests.run({ event: "ev-0", limit: 2 });
+  expect(exp1.ok).toBe(true);
+  if (!exp1.ok) return;
+  expect(exp1.data.guests).toHaveLength(2);
+  expect(exp1.data.nextCursor).toBeTruthy();
+  const exp2 = await model.commands.exportGuests.run({ event: "ev-0", limit: 2, cursor: exp1.data.nextCursor ?? "" });
+  expect(exp2.ok).toBe(true);
+  if (!exp2.ok) return;
+  expect(exp2.data.guests).toHaveLength(1);
+  expect(exp2.data.nextCursor).toBeUndefined();
+
+  device.dispose();
+});

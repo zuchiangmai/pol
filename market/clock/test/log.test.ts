@@ -256,3 +256,36 @@ test("cold-start commands await delayed ctx.data.read before reading or clearing
   if (cleared.ok) expect(cleared.data).toEqual({ cleared: true, previousCount: 1 });
   expect(keptClear.get("clock/log\u0000all")).toEqual({ entries: [] });
 });
+
+test("clock.list paginates newest-first windows across pages via limit and cursor", async () => {
+  const device = start(clock, { me: "did:zu:me", city: "did:zu:city", now: NOW, offline: true, hangHost: true });
+  const model = device.model<ClockModel>("clock");
+  for (let i = 0; i < 5; i++) {
+    await record(model, { kind: "probe", at: NOW + i * 1_000, rtt: 10 + i });
+  }
+
+  for (const spec of Object.values(model.commands)) {
+    expect(spec.ret).toBeDefined();
+  }
+
+  const p1 = await model.commands.list.run({ limit: 2 });
+  expect(p1.ok).toBe(true);
+  if (!p1.ok) return;
+  expect(p1.data.total).toBe(5);
+  expect(p1.data.entries.map((e) => (e.kind === "probe" ? e.rttMs : undefined))).toEqual([13, 14]);
+  expect(p1.data.nextCursor).toBe("2");
+
+  const p2 = await model.commands.list.run({ limit: 2, cursor: p1.data.nextCursor ?? "" });
+  expect(p2.ok).toBe(true);
+  if (!p2.ok) return;
+  expect(p2.data.entries.map((e) => (e.kind === "probe" ? e.rttMs : undefined))).toEqual([11, 12]);
+  expect(p2.data.nextCursor).toBe("4");
+
+  const p3 = await model.commands.list.run({ limit: 2, cursor: p2.data.nextCursor ?? "" });
+  expect(p3.ok).toBe(true);
+  if (!p3.ok) return;
+  expect(p3.data.entries.map((e) => (e.kind === "probe" ? e.rttMs : undefined))).toEqual([10]);
+  expect(p3.data.nextCursor).toBeUndefined();
+
+  device.dispose();
+});

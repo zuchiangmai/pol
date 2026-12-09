@@ -329,6 +329,61 @@ function serializeQuota(quota: EmbassyQuota, handles: Readonly<Record<string, st
   };
 }
 
+function parseCursorOffset(cursor: string | undefined, totalLen: number): number {
+  const trimmed = cursor?.trim() ?? "";
+  if (trimmed === "") return 0;
+  const match = /^(?:offset:)?(\d+)$/.exec(trimmed);
+  return match ? Math.min(totalLen, Number.parseInt(match[1] ?? "0", 10)) : totalLen;
+}
+
+function paginateItems<T>(
+  all: readonly T[],
+  limit: number | undefined,
+  cursor: string | undefined,
+  keyOf?: (item: T) => string,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  let start = 0;
+  if (trimmed !== "") {
+    const matched = keyOf ? all.findIndex((item) => keyOf(item) === trimmed) : -1;
+    start = matched >= 0 ? matched + 1 : parseCursorOffset(trimmed, all.length);
+  }
+  if (limit === undefined && trimmed === "") {
+    return { items: all };
+  }
+  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : all.length;
+  const page = cap === 0 ? [] : all.slice(start, start + cap);
+  if (cap === 0 || start + page.length >= all.length) {
+    return { items: page };
+  }
+  const last = page.at(-1);
+  const lastKey = last !== undefined && keyOf ? keyOf(last) : "";
+  return { items: page, nextCursor: lastKey !== "" ? lastKey : String(start + page.length) };
+}
+
+function paginatePair<A, B>(
+  firstAll: readonly A[],
+  secondAll: readonly B[],
+  limit: number | undefined,
+  cursor: string | undefined,
+): { readonly first: readonly A[]; readonly second: readonly B[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  if (limit === undefined && trimmed === "") {
+    return { first: firstAll, second: secondAll };
+  }
+  const maxLen = Math.max(firstAll.length, secondAll.length);
+  const start = parseCursorOffset(trimmed, maxLen);
+  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : maxLen;
+  const first = cap === 0 ? [] : firstAll.slice(start, start + cap);
+  const second = cap === 0 ? [] : secondAll.slice(start, start + cap);
+  const hasMore = cap > 0 && (start + first.length < firstAll.length || start + second.length < secondAll.length);
+  return {
+    first,
+    second,
+    ...(hasMore ? { nextCursor: String(start + cap) } : {}),
+  };
+}
+
 type ErrOutcome = Readonly<{ readonly ok: false; readonly error: ActionError }>;
 
 function cmd<A = Record<never, never>, R = never>(spec: {
@@ -409,7 +464,10 @@ export function embassyCommands(ops: EmbassyCommandOps) {
     status: cmd({
       doc: "Return the city's governance status, your standing, counts, and enabled services from local state.",
       effect: "read",
-      args: s.object({}),
+      args: s.object({
+        limit: s.optional(s.doc(s.int(), "Maximum number of services and switches to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+      }),
       ret: s.object({
         me: s.string(),
         settled: s.boolean(),
@@ -438,11 +496,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         ),
         services: s.array(s.string()),
         switches: s.array(switchSchema),
+        nextCursor: s.optional(s.string()),
       }),
-      run: () =>
+      run: (args) =>
         guard("Check local device storage and retry embassy.status.", async () => {
           const { embassy, now } = await ops.readState();
           const c = embassy.city;
+          const paged = paginatePair(embassy.services ?? [], embassy.switches ?? [], args.limit, args.cursor);
           return {
             ok: true,
             data: {
@@ -473,8 +533,9 @@ export function embassyCommands(ops: EmbassyCommandOps) {
                     },
                   }
                 : {}),
-              services: embassy.services ?? [],
-              switches: embassy.switches ?? [],
+              services: paged.first,
+              switches: paged.second,
+              ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
             },
           };
         }),
@@ -487,12 +548,14 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         query: s.optional(s.doc(s.string(160), "Filter by DID or @handle")),
         includeVisitors: s.optional(s.doc(s.boolean(), "Include non-resident visitors who use city garden or quotas")),
         limit: s.optional(s.doc(s.int(), "Maximum number of residents to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         total: s.int(),
         residents: s.array(personItemSchema),
         visitors: s.array(visitorItemSchema),
         csv: s.string(),
+        nextCursor: s.optional(s.string()),
       }),
       run: (args) =>
         guard("Check local device storage and retry embassy.people.", async () => {
@@ -525,8 +588,7 @@ export function embassyCommands(ops: EmbassyCommandOps) {
             items = items.filter((p) => p.did.toLowerCase().includes(rawQuery) || p.handle?.toLowerCase().includes(rawQuery));
           }
           const total = items.length;
-          if (args.limit !== undefined) items = items.slice(0, Math.max(0, Math.trunc(args.limit)));
-          const visitors =
+          const allVisitors =
             args.includeVisitors === true
               ? (embassy.visitors ?? [])
                   .filter((v) => rawQuery === "" || v.id.toLowerCase().includes(rawQuery) || v.handle.toLowerCase().includes(rawQuery))
@@ -538,11 +600,34 @@ export function embassyCommands(ops: EmbassyCommandOps) {
                     at: v.at,
                   }))
               : [];
+          let residents: readonly (typeof items)[number][];
+          let visitors: readonly (typeof allVisitors)[number][];
+          let nextCursor: string | undefined;
+          if (args.includeVisitors === true) {
+            const paged = paginatePair(items, allVisitors, args.limit, args.cursor);
+            residents = paged.first;
+            visitors = paged.second;
+            nextCursor = paged.nextCursor;
+          } else {
+            const paged = paginateItems(items, args.limit, args.cursor, (p) => p.did);
+            residents = paged.items;
+            visitors = allVisitors;
+            nextCursor = paged.nextCursor;
+          }
           const rows: (readonly unknown[])[] = [
             ["did", "handle", "role", "curator", "inviter", "joined_at", "via", "via_by", "brought"],
-            ...items.map((p) => [p.did, p.handle ?? "", p.role, p.curator, p.inviter, p.at, p.via.kind, p.via.by, p.brought]),
+            ...residents.map((p) => [p.did, p.handle ?? "", p.role, p.curator, p.inviter, p.at, p.via.kind, p.via.by, p.brought]),
           ];
-          return { ok: true, data: { total, residents: items, visitors, csv: toCsv(rows) } };
+          return {
+            ok: true,
+            data: {
+              total,
+              residents,
+              visitors,
+              csv: toCsv(rows),
+              ...(nextCursor !== undefined ? { nextCursor } : {}),
+            },
+          };
         }),
     }),
     person: cmd({
@@ -550,6 +635,8 @@ export function embassyCommands(ops: EmbassyCommandOps) {
       effect: "read",
       args: s.object({
         who: s.doc(s.text(256), "Person @handle, u-code, or DID"),
+        limit: s.optional(s.doc(s.int(), "Maximum number of lineage ancestors to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         did: s.string(),
@@ -571,9 +658,10 @@ export function embassyCommands(ops: EmbassyCommandOps) {
           }),
         ),
         visitor: s.optional(visitorItemSchema),
+        nextCursor: s.optional(s.string()),
       }),
       errs: { not_found: "No matching person found in local city state." },
-      run: ({ who }) =>
+      run: ({ who, limit, cursor }) =>
         withWho(
           who,
           {
@@ -588,6 +676,7 @@ export function embassyCommands(ops: EmbassyCommandOps) {
             const pendingCodes = c ? recordCodeMap(c.pending.map((j) => j.id)) : new Map<string, string>();
             const pendingJoin = c?.pending.find((j) => j.by === did);
             const vis = (embassy.visitors ?? []).find((v) => v.id === did);
+            const ancPage = paginateItems(tree ? ancestors(tree, did) : [], limit, cursor);
             return {
               ok: true,
               data: {
@@ -598,7 +687,7 @@ export function embassyCommands(ops: EmbassyCommandOps) {
                 curator: found?.curator ?? false,
                 inviter: found?.inviter ?? false,
                 ...(found ? { at: found.at, days: found.days, brought: tree ? branchSize(tree, did) : found.brought } : {}),
-                ancestors: tree ? ancestors(tree, did) : [],
+                ancestors: ancPage.items,
                 ...(pendingJoin
                   ? {
                       pendingJoin: {
@@ -620,6 +709,7 @@ export function embassyCommands(ops: EmbassyCommandOps) {
                       },
                     }
                   : {}),
+                ...(ancPage.nextCursor !== undefined ? { nextCursor: ancPage.nextCursor } : {}),
               },
             };
           },
@@ -628,7 +718,10 @@ export function embassyCommands(ops: EmbassyCommandOps) {
     pending: cmd({
       doc: "List pending join applications awaiting coordinator admission.",
       effect: "read",
-      args: s.object({}),
+      args: s.object({
+        limit: s.optional(s.doc(s.int(), "Maximum number of pending applications to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+      }),
       ret: s.object({
         total: s.int(),
         items: s.array(
@@ -642,18 +735,20 @@ export function embassyCommands(ops: EmbassyCommandOps) {
             pending: s.boolean(),
           }),
         ),
+        nextCursor: s.optional(s.string()),
       }),
-      run: () =>
+      run: (args) =>
         guard("Check local device storage and retry embassy.pending.", async () => {
           const { embassy } = await ops.readState();
           const handles = embassy.handles ?? {};
           const list = embassy.city ? [...embassy.city.pending].sort((a, b) => a.at - b.at) : [];
           const codes = recordCodeMap(list.map((j) => j.id));
+          const page = paginateItems(list, args.limit, args.cursor, (j) => j.id);
           return {
             ok: true,
             data: {
               total: list.length,
-              items: list.map((j) => {
+              items: page.items.map((j) => {
                 const handle = handles[j.by];
                 return {
                   id: j.id,
@@ -665,6 +760,7 @@ export function embassyCommands(ops: EmbassyCommandOps) {
                   pending: j.pending,
                 };
               }),
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
             },
           };
         }),
@@ -674,6 +770,8 @@ export function embassyCommands(ops: EmbassyCommandOps) {
       effect: "read",
       args: s.object({
         liveOnly: s.optional(s.doc(s.boolean(), "Return only active, unclaimed invitations")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of invitations to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         total: s.int(),
@@ -699,6 +797,7 @@ export function embassyCommands(ops: EmbassyCommandOps) {
             ),
           }),
         ),
+        nextCursor: s.optional(s.string()),
       }),
       run: (args) =>
         guard("Check local device storage and retry embassy.invites.", async () => {
@@ -707,12 +806,13 @@ export function embassyCommands(ops: EmbassyCommandOps) {
           const codes = recordCodeMap(all.map((i) => i.id));
           const liveCount = all.filter((i) => linkLive(i)).length;
           const filtered = args.liveOnly === true ? all.filter((i) => linkLive(i)) : all;
+          const page = paginateItems(filtered, args.limit, args.cursor, (i) => i.id);
           return {
             ok: true,
             data: {
               total: all.length,
               live: liveCount,
-              items: filtered.map((i) => ({
+              items: page.items.map((i) => ({
                 id: i.id,
                 code: codes.get(i.id) ?? shortCodeOfId(i.id, codes),
                 key: i.key,
@@ -724,6 +824,7 @@ export function embassyCommands(ops: EmbassyCommandOps) {
                 pending: i.pending,
                 ...(i.seat ? { seat: i.seat } : {}),
               })),
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
             },
           };
         }),
@@ -753,7 +854,10 @@ export function embassyCommands(ops: EmbassyCommandOps) {
     motions: cmd({
       doc: "List active coordinator appointment and resident removal motions.",
       effect: "read",
-      args: s.object({}),
+      args: s.object({
+        limit: s.optional(s.doc(s.int(), "Maximum number of motions to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+      }),
       ret: s.object({
         total: s.int(),
         items: s.array(
@@ -770,17 +874,19 @@ export function embassyCommands(ops: EmbassyCommandOps) {
             need: s.int(),
           }),
         ),
+        nextCursor: s.optional(s.string()),
       }),
-      run: () =>
+      run: (args) =>
         guard("Check local device storage and retry embassy.motions.", async () => {
           const { embassy, now } = await ops.readState();
           const handles = embassy.handles ?? {};
           const list = embassy.city ? motionsOf(embassy.city, now) : [];
+          const page = paginateItems(list, args.limit, args.cursor, (m) => m.id);
           return {
             ok: true,
             data: {
               total: list.length,
-              items: list.map((m) => {
+              items: page.items.map((m) => {
                 const handle = handles[m.who];
                 return {
                   id: m.id,
@@ -795,6 +901,7 @@ export function embassyCommands(ops: EmbassyCommandOps) {
                   need: m.need,
                 };
               }),
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
             },
           };
         }),
@@ -802,7 +909,10 @@ export function embassyCommands(ops: EmbassyCommandOps) {
     services: cmd({
       doc: "List city host services, service switches, and API credential statuses from local state.",
       effect: "read",
-      args: s.object({}),
+      args: s.object({
+        limit: s.optional(s.doc(s.int(), "Maximum number of services and switches to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+      }),
       ret: s.object({
         services: s.array(s.string()),
         switches: s.array(switchSchema),
@@ -823,17 +933,25 @@ export function embassyCommands(ops: EmbassyCommandOps) {
             }),
           ),
         ),
+        nextCursor: s.optional(s.string()),
       }),
-      run: () =>
+      run: (args) =>
         guard("Check local device storage and retry embassy.services.", async () => {
           const { embassy } = await ops.readState();
           const keys: Record<string, { readonly state: string; readonly at: number; readonly from: string; readonly model?: string }> = {};
           for (const [k, v] of Object.entries(embassy.keys)) {
             keys[k] = { state: v.state, at: v.at, from: v.from, ...(v.model !== undefined ? { model: v.model } : {}) };
           }
+          const paged = paginatePair(embassy.services ?? [], embassy.switches ?? [], args.limit, args.cursor);
           return {
             ok: true,
-            data: { services: embassy.services ?? [], switches: embassy.switches ?? [], keys, apps: embassy.apps ?? {} },
+            data: {
+              services: paged.first,
+              switches: paged.second,
+              keys,
+              apps: embassy.apps ?? {},
+              ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
+            },
           };
         }),
     }),
@@ -844,6 +962,7 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         kind: s.optional(s.doc(s.string(40), "Filter log entries by kind (e.g. gate, coord, invite, look, server)")),
         query: s.optional(s.doc(s.string(160), "Filter log entries matching DID, type, title, or name")),
         limit: s.optional(s.doc(s.int(), "Maximum number of log entries to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         total: s.int(),
@@ -865,6 +984,7 @@ export function embassyCommands(ops: EmbassyCommandOps) {
             name: s.optional(s.string()),
           }),
         ),
+        nextCursor: s.optional(s.string()),
       }),
       run: (args) =>
         guard("Check local device storage and retry embassy.log.", async () => {
@@ -886,12 +1006,12 @@ export function embassyCommands(ops: EmbassyCommandOps) {
             );
           }
           const total = list.length;
-          if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
+          const page = paginateItems(list, args.limit, args.cursor, (e) => e.id);
           return {
             ok: true,
             data: {
               total,
-              items: list.map((e) => ({
+              items: page.items.map((e) => ({
                 id: e.id,
                 type: e.type,
                 at: e.at,
@@ -907,6 +1027,7 @@ export function embassyCommands(ops: EmbassyCommandOps) {
                 ...(e.title !== undefined ? { title: e.title } : {}),
                 ...(e.name !== undefined ? { name: e.name } : {}),
               })),
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
             },
           };
         }),
@@ -916,6 +1037,8 @@ export function embassyCommands(ops: EmbassyCommandOps) {
       effect: "read",
       args: s.object({
         refresh: s.optional(s.doc(s.boolean(), "Query live quota usage from the city host before returning")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of meters and people to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         offered: s.boolean(),
@@ -947,12 +1070,23 @@ export function embassyCommands(ops: EmbassyCommandOps) {
             monthMicros: s.number(),
           }),
         ),
+        nextCursor: s.optional(s.string()),
       }),
       run: (args) =>
         guard("Check host connectivity and coordinator permissions, then retry embassy.quota.", async () => {
           if (args.refresh === true) await ops.readQuota();
           const { embassy, quota } = await ops.readState();
-          return { ok: true, data: serializeQuota(quota, embassy.handles) };
+          const raw = serializeQuota(quota, embassy.handles);
+          const paged = paginatePair(raw.meters, raw.people, args.limit, args.cursor);
+          return {
+            ok: true,
+            data: {
+              ...raw,
+              meters: paged.first,
+              people: paged.second,
+              ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
+            },
+          };
         }),
     }),
     quotaPerson: cmd({

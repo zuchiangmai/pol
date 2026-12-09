@@ -130,4 +130,68 @@ describe("live headless commands", () => {
     }
     device.dispose();
   });
+
+  test("live.list and live.show paginate via limit and cursor", async () => {
+    const device = start(live, {
+      me: HOST,
+      roles: ["coordinator"],
+      residents: [HOST, GUEST],
+      now: NOW,
+      offline: true,
+      hangHost: true,
+    });
+    seedRoom(device);
+    for (const k of ["talk2", "talk3"]) {
+      device.seed(HOST, {
+        type: "ev/event",
+        key: k,
+        to: CITY,
+        body: { title: `Salon ${k}`, start: NOW + 3_600_000, end: NOW + 7_200_000, place: "Hall", about: "", live: true },
+      });
+    }
+    device.seed(GUEST, {
+      type: "live/say",
+      key: "q2",
+      to: CITY,
+      at: NOW - 50_000,
+      body: { event: EVENT, text: "Second thought" },
+    });
+    device.seed(GUEST, {
+      type: "live/say",
+      key: "q3",
+      to: CITY,
+      at: NOW - 40_000,
+      body: { event: EVENT, text: "Third thought" },
+    });
+
+    const model = device.model<LiveModel>("live");
+
+    for (const spec of Object.values(model.commands)) {
+      expect(spec.ret).toBeDefined();
+    }
+
+    const ls1 = await model.commands.list.run({ limit: 2 });
+    expect(ls1.ok).toBe(true);
+    if (!ls1.ok) return;
+    expect(ls1.data.events).toHaveLength(2);
+    expect(ls1.data.nextCursor).toBeTruthy();
+    const ls2 = await model.commands.list.run({ limit: 2, cursor: ls1.data.nextCursor ?? "" });
+    expect(ls2.ok).toBe(true);
+    if (!ls2.ok) return;
+    expect(ls2.data.events).toHaveLength(1);
+    expect(ls2.data.nextCursor).toBeUndefined();
+
+    const sh1 = await model.commands.show.run({ event: EVENT, limit: 2 });
+    expect(sh1.ok).toBe(true);
+    if (!sh1.ok) return;
+    expect(sh1.data.thoughts).toHaveLength(2);
+    expect(sh1.data.nextCursor).toBe("2");
+    const sh2 = await model.commands.show.run({ event: EVENT, limit: 2, cursor: sh1.data.nextCursor ?? "" });
+    expect(sh2.ok).toBe(true);
+    if (!sh2.ok) return;
+    expect(sh2.data.thoughts).toHaveLength(1);
+    expect(sh2.data.nextCursor).toBeUndefined();
+
+    device.dispose();
+  });
 });

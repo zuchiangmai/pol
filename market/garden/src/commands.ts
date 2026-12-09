@@ -19,7 +19,19 @@ import {
 } from "@pol/app-kit";
 import { bytesToDataUrl } from "./bytes.ts";
 import { blocksText } from "./draft.ts";
-import type { CardLink, Draft, Exhibit, Garden, Named, Opened, PublishResult, SiteFile, StudioGenerateInput } from "./model.ts";
+import type {
+  CardLink,
+  Draft,
+  Exhibit,
+  Garden,
+  Named,
+  Opened,
+  Published,
+  PublishResult,
+  SiteFile,
+  StudioGenerateInput,
+  Unpublished,
+} from "./model.ts";
 import { exportPageMarkdown, exportSiteMarkdown, exportSiteSourceJson, markdownToBlocks, parseGardenImportBytes } from "./portable.ts";
 import { readZip } from "./zip-archive.ts";
 
@@ -96,6 +108,166 @@ const siteFileSchema = s.object({
   bytes: s.doc(s.bytes(MAX_BYTES), "Raw file bytes"),
   type: s.doc(s.string(120), "MIME type"),
 });
+
+const anyDefinedSchema: Schema<unknown> = {
+  is: (value: unknown): value is unknown => value !== undefined,
+  field: { type: "any" },
+};
+
+const unpublishedSiteSchema = s.object({
+  id: s.string(),
+  at: s.int(),
+  by: s.string(),
+  off: s.boolean(),
+  pending: s.boolean(),
+});
+
+const publishedSiteSchema = s.object({
+  id: s.string(),
+  at: s.int(),
+  by: s.string(),
+  plot: s.string(),
+  prev: s.string(),
+  off: s.optional(s.boolean()),
+  root: s.string(),
+  pages: s.record(
+    s.object({
+      title: s.string(),
+      blocks: s.array(
+        s.object({
+          id: s.string(),
+          type: s.string(),
+          indent: s.optional(s.int()),
+          content: s.optional(
+            s.array(
+              s.object({
+                text: s.string(100_000),
+                bold: s.optional(s.boolean()),
+                italic: s.optional(s.boolean()),
+                strike: s.optional(s.boolean()),
+                code: s.optional(s.boolean()),
+                href: s.optional(s.string()),
+              }),
+              10_000,
+            ),
+          ),
+          props: s.optional(s.record(anyDefinedSchema)),
+        }),
+        10_000,
+      ),
+    }),
+  ),
+  style: s.object({}),
+  cites: s.array(s.string(), 10_000),
+  files: s.record(
+    s.object({
+      hash: s.string(),
+      mime: s.string(),
+      size: s.int(),
+    }),
+  ),
+  name: s.string(),
+  proofs: s.object({
+    stamps: s.array(
+      s.object({
+        id: s.string(),
+        title: s.string(),
+        start: s.int(),
+        tz: s.optional(s.string()),
+        host: s.string(),
+        hostName: s.string(),
+      }),
+      10_000,
+    ),
+    cities: s.array(s.object({ id: s.string(), name: s.string() }), 10_000),
+    channels: s.array(s.object({ id: s.string(), title: s.string() }), 10_000),
+    programs: s.array(
+      s.object({
+        id: s.string(),
+        title: s.string(),
+        city: s.string(),
+        from: s.int(),
+        to: s.int(),
+      }),
+      10_000,
+    ),
+  }),
+  versions: s.int(),
+  forks: s.int(),
+  pending: s.boolean(),
+});
+
+const openedSiteSchema: Schema<Published | Unpublished | null> = {
+  is: (value: unknown): value is Published | Unpublished | null => {
+    if (value === null) return true;
+    if (publishedSiteSchema.is(value)) return true;
+    return unpublishedSiteSchema.is(value) && value.off === true;
+  },
+  field: { type: "any" },
+};
+
+const tapeQuoteSchema = s.object({
+  timeMs: s.int(),
+  timeLabel: s.string(),
+  speaker: s.string(),
+  text: s.string(),
+  marked: s.boolean(),
+});
+
+function parseCursorOffset(cursor: string | undefined, totalLen: number): number {
+  const trimmed = cursor?.trim() ?? "";
+  if (trimmed === "") return 0;
+  const match = /^(?:offset:)?(\d+)$/.exec(trimmed);
+  return match ? Math.min(totalLen, Number.parseInt(match[1] ?? "0", 10)) : totalLen;
+}
+
+function paginateItems<T>(
+  all: readonly T[],
+  limit: number | undefined,
+  cursor: string | undefined,
+  keyOf?: (item: T) => string,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  let start = 0;
+  if (trimmed !== "") {
+    const matched = keyOf ? all.findIndex((item) => keyOf(item) === trimmed) : -1;
+    start = matched >= 0 ? matched + 1 : parseCursorOffset(trimmed, all.length);
+  }
+  if (limit === undefined && trimmed === "") {
+    return { items: all };
+  }
+  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : all.length;
+  const page = cap === 0 ? [] : all.slice(start, start + cap);
+  if (cap === 0 || start + page.length >= all.length) {
+    return { items: page };
+  }
+  const last = page.at(-1);
+  const lastKey = last !== undefined && keyOf ? keyOf(last) : "";
+  return { items: page, nextCursor: lastKey !== "" ? lastKey : String(start + page.length) };
+}
+
+function paginatePair<A, B>(
+  firstAll: readonly A[],
+  secondAll: readonly B[],
+  limit: number | undefined,
+  cursor: string | undefined,
+): { readonly first: readonly A[]; readonly second: readonly B[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  if (limit === undefined && trimmed === "") {
+    return { first: firstAll, second: secondAll };
+  }
+  const maxLen = Math.max(firstAll.length, secondAll.length);
+  const start = parseCursorOffset(trimmed, maxLen);
+  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : maxLen;
+  const first = cap === 0 ? [] : firstAll.slice(start, start + cap);
+  const second = cap === 0 ? [] : secondAll.slice(start, start + cap);
+  const hasMore = cap > 0 && (start + first.length < firstAll.length || start + second.length < secondAll.length);
+  return {
+    first,
+    second,
+    ...(hasMore ? { nextCursor: String(start + cap) } : {}),
+  };
+}
 
 const FORBIDDEN_MESSAGES = new Set<string>(["Only coordinators or curators can feature gardens"]);
 
@@ -276,6 +448,7 @@ export function gardenCommands(ops: GardenCommandOps) {
         residentOnly: s.optional(s.doc(s.boolean(), "Only include resident gardens")),
         featuredOnly: s.optional(s.doc(s.boolean(), "Only include featured gardens")),
         limit: s.optional(s.doc(s.int(), "Maximum number of gardens to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         me: s.string(),
@@ -283,6 +456,7 @@ export function gardenCommands(ops: GardenCommandOps) {
         count: s.int(),
         featuredHandles: s.array(s.string()),
         exhibits: s.array(exhibitSchema),
+        nextCursor: s.optional(s.string()),
       }),
       run: (args) =>
         guard("Check local storage and retry garden.list.", async () => {
@@ -298,15 +472,16 @@ export function gardenCommands(ops: GardenCommandOps) {
                 e.handle.toLowerCase().includes(needle) || e.name.toLowerCase().includes(needle) || e.bio.toLowerCase().includes(needle),
             );
           }
-          if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
+          const page = paginateItems(list, args.limit, args.cursor, (e) => e.owner);
           return {
             ok: true,
             data: {
               me: garden.me,
               handle: garden.handle,
-              count: list.length,
+              count: page.items.length,
               featuredHandles: garden.featuredHandles,
-              exhibits: list.map((e) => serializeExhibit(e, codes)),
+              exhibits: page.items.map((e) => serializeExhibit(e, codes)),
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
             },
           };
         }),
@@ -359,6 +534,8 @@ export function gardenCommands(ops: GardenCommandOps) {
         target: s.optional(s.doc(s.string(256), "Optional @handle, handle, DID, or short code")),
         version: s.optional(s.doc(s.string(256), "Optional version CID or short code")),
         page: s.optional(s.doc(s.string(64), "Optional page ID to filter")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of pages and versions to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         owner: s.string(),
@@ -372,6 +549,7 @@ export function gardenCommands(ops: GardenCommandOps) {
         uploadSrc: s.optional(s.string()),
         pages: s.array(pageSummarySchema),
         versions: s.array(versionSummarySchema),
+        nextCursor: s.optional(s.string()),
       }),
       errs: {
         not_found: "No garden or page matches the given target or page ID.",
@@ -395,6 +573,7 @@ export function gardenCommands(ops: GardenCommandOps) {
             const view = garden.people.get(garden.me);
             const sourcePages = mine ? mine.pages : draft.pages;
             if (requestedPage !== undefined && !Object.hasOwn(sourcePages, requestedPage)) return pageNotFound();
+            const paged = paginatePair(summarizePages(sourcePages, requestedPage), serializedVersions, args.limit, args.cursor);
             return {
               ok: true as const,
               data: {
@@ -406,8 +585,9 @@ export function gardenCommands(ops: GardenCommandOps) {
                 off: garden.shown.off,
                 published: mine !== null || garden.shown.kind === "static",
                 ...(mine ? { versionId: mine.id } : {}),
-                pages: summarizePages(sourcePages, requestedPage),
-                versions: serializedVersions,
+                pages: paged.first,
+                versions: paged.second,
+                ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
               },
             };
           };
@@ -431,6 +611,9 @@ export function gardenCommands(ops: GardenCommandOps) {
           if (requestedPage !== undefined && (!found.site || !Object.hasOwn(found.site.pages, requestedPage))) {
             return pageNotFound();
           }
+          const allPages = found.site ? summarizePages(found.site.pages, requestedPage) : [];
+          const allVersions = found.owner === garden.me ? serializedVersions : [];
+          const paged = paginatePair(allPages, allVersions, args.limit, args.cursor);
           return {
             ok: true,
             data: {
@@ -443,8 +626,9 @@ export function gardenCommands(ops: GardenCommandOps) {
               published: true,
               ...(found.site ? { versionId: found.site.id } : {}),
               ...(found.uploadSrc !== undefined ? { uploadSrc: found.uploadSrc } : {}),
-              pages: found.site ? summarizePages(found.site.pages, requestedPage) : [],
-              versions: found.owner === garden.me ? serializedVersions : [],
+              pages: paged.first,
+              versions: paged.second,
+              ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
             },
           };
         }),
@@ -455,6 +639,11 @@ export function gardenCommands(ops: GardenCommandOps) {
       args: s.object({
         name: s.doc(s.text(128), "Handle (with or without leading @)"),
         version: s.optional(s.doc(s.string(256), "Optional version CID")),
+      }),
+      ret: s.object({
+        owner: s.optional(s.string()),
+        site: openedSiteSchema,
+        upload: s.optional(s.object({ src: s.string(), name: s.string() })),
       }),
       run: ({ name, version }) =>
         guard("Check connectivity or handle spelling and retry garden.open.", async () => ({
@@ -1017,11 +1206,24 @@ export function gardenCommands(ops: GardenCommandOps) {
       effect: "read",
       args: s.object({
         itemId: s.doc(s.text(256), "Archive material item ID"),
+        limit: s.optional(s.doc(s.int(), "Maximum number of quotes to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
-      run: ({ itemId }) =>
+      ret: s.object({
+        quotes: s.array(tapeQuoteSchema, 10_000),
+        nextCursor: s.optional(s.string()),
+      }),
+      run: ({ itemId, limit, cursor }) =>
         guard("Verify the item ID and retry garden.loadTapeQuotes.", async () => {
           await ops.readState();
-          return { ok: true, data: { quotes: await ops.loadTapeQuotes(itemId) } };
+          const page = paginateItems(await ops.loadTapeQuotes(itemId), limit, cursor);
+          return {
+            ok: true,
+            data: {
+              quotes: page.items,
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+            },
+          };
         }),
     }),
   };
