@@ -1,9 +1,10 @@
 const TREE_SHAKEABLE = /[\\/](?:packages[\\/](?:app-kit|command|contract|zu|boot)|node_modules[\\/](?:@noble|@scure|age-encryption))[\\/]/;
 const ENTRY_MAIN = /[\\/](?:apps[\\/]cli[\\/]src[\\/](?:main|suppress-sqlite-warning)|packages[\\/]command[\\/]src[\\/]suggest)\.ts$/;
 const ENTRY_CATALOG = /[\\/](?:packages[\\/]command[\\/]src[\\/]format|packages[\\/]bundle-cli[\\/]src[\\/]catalog)\.ts$/;
+const DAEMON_CLIENT = /[\\/]packages[\\/]command[\\/]src[\\/]daemon-client\.ts$/;
 const LAZY_PLUGIN = /[\\/](?:market[\\/][^\\/]+[\\/]src[\\/]|packages[\\/](?:app-[^\\/]+|upgrade)[\\/]src[\\/]commands\.ts$)/;
 const STRICTLY_COLD =
-  /[\\/](?:apps[\\/]cli[\\/]src[\\/](?:agent|mcp|svc|keyring-auth|host-ops|completion|daemon|plugin-dev)\.ts|packages[\\/]command[\\/]src[\\/]pass\.ts|packages[\\/]bundle-cli[\\/]src[\\/]market-bundle\.ts|packages[\\/]profiles[\\/]|packages[\\/]apps[\\/]src[\\/]roster\.ts|packages[\\/]boot[\\/]src[\\/]sandbox[\\/]worker-(?:host|guest)\.ts|packages[\\/](?:app-(?:identity|notes|passport|hall|workshop|push|services|vault|log)|upgrade|places|garden|names|near|pod|views|locale|bundle-(?:host|dev|page))|packages[\\/]app-kit[\\/]src[\\/](?:platform\.ts|kinds[\\/](?:spaces|cohorts|materials|forms|site)\.ts)|packages[\\/]device[\\/]src[\\/](?:keys|sync|files|data|link|host-link|confirm|services|env|random|registration|index)\.ts|packages[\\/]zu[\\/]src[\\/](?:vault|login|plc)\.ts|node_modules[\\/](?:@noble[\\/]post-quantum|age-encryption))/;
+  /[\\/](?:apps[\\/]cli[\\/]src[\\/](?:agent|mcp|svc|keyring-auth|host-ops|completion|daemon|plugin-dev)\.ts|packages[\\/]command[\\/]src[\\/](?:pass|mcp|daemon)\.ts|packages[\\/]bundle-cli[\\/]src[\\/]market-bundle\.ts|packages[\\/]profiles[\\/]|packages[\\/]apps[\\/]src[\\/]roster\.ts|packages[\\/]boot[\\/]src[\\/]sandbox[\\/]worker-(?:host|guest)\.ts|packages[\\/](?:app-(?:identity|notes|passport|hall|workshop|push|services|vault|log)|upgrade|places|garden|names|near|pod|views|locale|bundle-(?:host|dev|page))|packages[\\/]app-kit[\\/]src[\\/](?:platform\.ts|kinds[\\/](?:spaces|cohorts|materials|forms|site)\.ts)|packages[\\/]device[\\/]src[\\/](?:keys|sync|files|data|link|host-link|confirm|services|env|random|registration|index)\.ts|packages[\\/]zu[\\/]src[\\/](?:vault|login|plc)\.ts|node_modules[\\/](?:@noble[\\/]post-quantum|age-encryption))/;
 
 const NODE_BROWSER_STUBS = {
   "opfs-db.ts": `export const mayKeepOpfs = () => false; export const browserOpfsPage = () => undefined; export class OpfsRecordDb { constructor() { throw new Error("OPFS unavailable in Node CLI"); } }`,
@@ -90,8 +91,15 @@ export default {
           minSize: 0,
         },
         {
+          name: "daemon-client",
+          test: (id) => DAEMON_CLIENT.test(id),
+          priority: 35,
+          minSize: 0,
+        },
+        {
           name: "cli-core",
-          test: (id) => !ENTRY_MAIN.test(id) && !ENTRY_CATALOG.test(id) && !LAZY_PLUGIN.test(id) && !STRICTLY_COLD.test(id),
+          test: (id) =>
+            !ENTRY_MAIN.test(id) && !ENTRY_CATALOG.test(id) && !DAEMON_CLIENT.test(id) && !LAZY_PLUGIN.test(id) && !STRICTLY_COLD.test(id),
           priority: 30,
           minSize: 0,
         },

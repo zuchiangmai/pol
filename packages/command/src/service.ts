@@ -556,7 +556,7 @@ export class CommandService extends Service {
   constructor(ctx: Context, config: CommandServiceConfig) {
     super(ctx, "commands");
     this.config = config;
-    this.dataDir = resolve(config.dir.trim() !== "" ? config.dir.trim() : defaultDataDir());
+    this.dataDir = resolve(config.dir.trim() !== "" ? config.dir.trim() : (ctx.get("nodeStorage", false)?.dir ?? defaultDataDir()));
     this.local = config.local;
     this.handleResolver = (handle: string): string | undefined =>
       this.resolvedHandles.get(handle) ?? getUntyped<NamesMirror>(this.ctx, "names")?.didOfHandle?.(handle);

@@ -7,9 +7,13 @@
   "exports": {
     ".": "./src/index.ts",
     "./args": "./src/args.ts",
+    "./cli-runner": "./src/cli-runner.ts",
     "./config-store": "./src/config-store.ts",
+    "./daemon": "./src/daemon.ts",
+    "./daemon-client": "./src/daemon-client.ts",
     "./format": "./src/format.ts",
     "./json-codec": "./src/json-codec.ts",
+    "./mcp": "./src/mcp.ts",
     "./pass": "./src/pass.ts",
     "./resume": "./src/resume.ts",
     "./service": "./src/service.ts",

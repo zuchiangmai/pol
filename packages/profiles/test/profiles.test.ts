@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { isProfileName, profiles } from "../src/index.ts";
 
 test("all profiles compose cleanly with zero warnings onto host or device trees", () => {
-  expect(Object.keys(profiles)).toEqual(["host", "dev", "device", "page", "health", "cli", "mcp"]);
+  expect(Object.keys(profiles)).toEqual(["host", "dev", "device", "page", "health", "cli", "mcp", "daemon"]);
   for (const [key, profile] of Object.entries(profiles)) {
     expect(isProfileName(key)).toBe(true);
     expect(["host", "device"]).toContain(profile.kind);
@@ -19,14 +19,17 @@ test("all profiles compose cleanly with zero warnings onto host or device trees"
   expect(profiles.dev.runtime).toBe("node");
   expect(profiles.cli.runtime).toBe("node");
   expect(profiles.mcp.runtime).toBe("node");
+  expect(profiles.daemon.runtime).toBe("node");
 });
 
-test("cli and mcp profiles overlay bundle-device with nodeStorage injections, disabled browser rows, and intact upgrade grants", () => {
+test("cli, mcp, and daemon profiles overlay bundle-device with runner plugins, nodeStorage injections, disabled browser rows, and intact upgrade grants", () => {
   const cli = compose(profiles.cli.layers);
   const byId = new Map(cli.rows.map((row) => [row.id, row]));
 
   expect(byId.get("log")?.config).toEqual({ level: 0 });
   expect(byId.get("node-storage")?.name).toBe("@pol/device/node-storage");
+  expect(byId.get("commands")?.name).toBe("@pol/command");
+  expect(byId.get("cli-runner")?.name).toBe("@pol/command/cli-runner");
   expect(byId.get("confirm")?.config).toEqual({ policy: "prompt" });
 
   for (const id of ["keys", "data", "store", "files"]) {
@@ -45,4 +48,10 @@ test("cli and mcp profiles overlay bundle-device with nodeStorage injections, di
 
   const mcp = compose(profiles.mcp.layers);
   expect(mcp.rows.find((row) => row.id === "confirm")?.config).toEqual({ policy: "deny" });
+  expect(mcp.rows.find((row) => row.id === "mcp")?.name).toBe("@pol/command/mcp");
+
+  const daemon = compose(profiles.daemon.layers);
+  expect(daemon.rows.find((row) => row.id === "confirm")?.config).toEqual({ policy: "deny" });
+  expect(daemon.rows.find((row) => row.id === "cli-runner")?.name).toBe("@pol/command/cli-runner");
+  expect(daemon.rows.find((row) => row.id === "daemon")?.name).toBe("@pol/command/daemon");
 });

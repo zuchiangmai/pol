@@ -37,7 +37,7 @@ export {
 } from "./format.ts";
 export { normalizeForJson, stringifyJson } from "./json-codec.ts";
 export { enforcePass, formatPassError, loadPassText, type PassStoreCheck, parsePass, passAllows, type ScopedPass } from "./pass.ts";
-export { type CreatedApproval, consumeApprovalToken, createApprovalToken } from "./resume.ts";
+export { type CreatedApproval, consumeApprovalToken, createApprovalToken, type PendingApproval } from "./resume.ts";
 export {
   CommandService,
   type CommandServiceConfig,
