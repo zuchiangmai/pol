@@ -2,6 +2,12 @@
 
 `pol` runs two Cordis plugin trees (`host` and `device`) booted from declarative profiles ([packages/profiles](packages/profiles/src/index.ts)) by [packages/boot](packages/boot/src/boot.ts) on top of vendored `cordis` ([vendor/cordis](vendor/cordis/README.md)), `@cordisjs/spec` ([vendor/cordis-spec](vendor/cordis-spec/README.md)), `@cordisjs/group` ([vendor/cordis-group](vendor/cordis-group/README.md)), and the client UI slot/store/renderer layer ([vendor/dsh-client-store](vendor/dsh-client-store/README.md), [vendor/dsh-client-ui-slots](vendor/dsh-client-ui-slots/README.md), [vendor/dsh-client-ui-renderer](vendor/dsh-client-ui-renderer/README.md)).
 
+## Trees, Profiles & Command Runtime
+
+- **Two trees (`host` and `device`)**: `@pol/profiles` (`packages/profiles/src/index.ts`) declares Node `host` profiles (`host`, `dev`), browser `device` profiles (`device`, `page`, `health`), and Node `device` profiles (`cli`, `mcp`, `daemon`).
+- **Node device bundle & command plugins**: `@pol/bundle-cli` (`packages/bundle-cli/src/index.ts`) overlays `@pol/bundle-device` with Node storage, module tables (`packages/bundle-cli/src/modules.ts`), and the static command catalog (`packages/bundle-cli/src/catalog.ts`). `@pol/command` (`packages/command/src/index.ts`) provides `CommandService` (`ctx.commands`) plus the `cli-runner` (`packages/command/src/cli-runner.ts`), `mcp` (`packages/command/src/mcp.ts`), and `daemon` (`packages/command/src/daemon.ts`) plugins alongside the zero-boot `daemon-client` (`packages/command/src/daemon-client.ts`).
+- **Thin CLI carrier**: `apps/cli` (`apps/cli/src/main.ts`) handles fast-path `--help`/`--list`/`--schema`, process signals, stdio wiring, and profile boot overlays without embedding command dispatch or server loops.
+
 ## Runtime Invariants
 
 - **Declarative, zero-eval trees**: Profile layers in `packages/boot/src/rows.ts` compose into plain `SpecConfig` rows reconciled by `PolLoader` (`packages/boot/src/loader.ts`) over `Group` and `Spec`. Config data never executes JavaScript (`evaluate()` throws and `isJsExpr()` is always `false`; `{ __rawValue }` wraps nested `Group` child arrays only). Browser `device` profiles (`device`, `page`, `health`) resolve modules per tree through `SpecHost.import` with zero `node:*` imports.

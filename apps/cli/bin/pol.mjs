@@ -3,6 +3,13 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+const WORKSPACE_SRC_DIRS = [
+  ["packages", "command", "src"],
+  ["packages", "bundle-cli", "src"],
+  ["packages", "profiles", "src"],
+  ["packages", "boot", "src"],
+];
+
 function latestSrcMtimeMs(dir) {
   let max = 0;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -28,6 +35,13 @@ function resolveEntry(hereDir) {
     const builtMtimeMs = statSync(built).mtimeMs;
     if (latestSrcMtimeMs(srcDir) > builtMtimeMs) {
       return srcMain;
+    }
+    const repoRoot = join(hereDir, "..", "..", "..");
+    for (const segments of WORKSPACE_SRC_DIRS) {
+      const candidate = join(repoRoot, ...segments);
+      if (statSync(candidate, { throwIfNoEntry: false })?.isDirectory() && latestSrcMtimeMs(candidate) > builtMtimeMs) {
+        return srcMain;
+      }
     }
   } catch {
     return srcMain;
