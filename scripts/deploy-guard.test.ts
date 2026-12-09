@@ -107,10 +107,14 @@ test("deploy.sh and rollback.sh isolate every SSH, SCP, and rsync call from Cont
   }
 
   const rsyncLines = deployLines.filter((line) => /\brsync\s+-/.test(line));
-  expect(rsyncLines.length).toBe(1);
-  expect(rsyncLines[0]).toContain("-e '$ssh_cmd'");
-  expect(rsyncLines[0]).toContain("--link-dest=/srv/pol/site");
-  expect(deployLines.some((line) => line.includes("archive --format=tar.gz"))).toBe(true);
+  expect(rsyncLines.length).toBe(2);
+  for (const line of rsyncLines) {
+    expect(line).toContain("-e '$ssh_cmd'");
+    expect(line).not.toMatch(/\brsync\s+-[A-Za-z]*[ago]/);
+  }
+  expect(rsyncLines[0]).toContain("--link-dest=/srv/pol");
+  expect(rsyncLines[1]).toContain("--link-dest=/srv/pol/site");
+  expect(rsyncLines[1]).toContain("--exclude='*.gz'");
 
   expect(deployLines).toContain('echo "== upload: $what"');
   const sendCalls = deployLines.filter((line) => /^\s*send\s+"/.test(line));
@@ -120,11 +124,12 @@ test("deploy.sh and rollback.sh isolate every SSH, SCP, and rsync call from Cont
   }
 });
 
-test("deploy.sh reuses cached node_modules and hardlinks carried site assets across releases", () => {
+test("deploy.sh reuses cached node_modules, generates site .gz remotely, and hardlinks carried site assets across releases", () => {
   const deployLines = activeLines(DEPLOY);
   expect(deployLines).toContain('if node "$RELEASE/scripts/preview-deps.ts" restore /srv/pol-releases "$RELEASE"; then');
   expect(deployLines).toContain('node "$RELEASE/scripts/preview-deps.ts" store /srv/pol-releases "$RELEASE"');
   expect(deployLines).toContain("node /srv/pol/scripts/preview-deps.ts prune /srv/pol-releases");
+  expect(deployLines).toContain('node "$RELEASE/scripts/gzip-site.ts" "$RELEASE/site" /srv/pol/site');
   expect(deployLines).toContain('node "$RELEASE/scripts/preview-assets.ts" /srv/pol/site "$RELEASE/site"');
   expect(deployLines.filter((line) => line.includes("copyFileSync"))).toEqual([]);
 });

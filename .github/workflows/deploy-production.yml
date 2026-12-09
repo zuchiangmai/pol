@@ -163,10 +163,23 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-          cache: npm
+
+      - name: Cache node_modules
+        id: deps
+        if: needs.plan.outputs.mode == 'deploy' || (needs.plan.outputs.mode == 'commit' && steps.kept.outputs.exists == 'false')
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            apps/*/node_modules
+            packages/*/node_modules
+            packages/client/*/node_modules
+            market/*/node_modules
+            vendor/*/node_modules
+          key: pol-nm-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json') }}
 
       - name: Install build dependencies
-        if: needs.plan.outputs.mode == 'deploy' || (needs.plan.outputs.mode == 'commit' && steps.kept.outputs.exists == 'false')
+        if: (needs.plan.outputs.mode == 'deploy' || (needs.plan.outputs.mode == 'commit' && steps.kept.outputs.exists == 'false')) && steps.deps.outputs.cache-hit != 'true'
         run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Deploy verified commit with side-port smoke check and auto-rollback

@@ -14,11 +14,23 @@ description: Deploy the latest verified main branch of pol to production (zuchia
    - Never wrap `deploy.sh` in custom shell scripts, and never enable SSH `ControlMaster` / `ControlPersist` across tool steps (agent tool runners terminate step process groups on exit, leaving orphan dead `/tmp/pol-cm-*` sockets that hang subsequent `ssh`/`rsync` calls; `deploy.sh` passes `-o ControlMaster=no -o ControlPath=none`).
    - Never pass `--first`, `--fresh`, `--create-city`, or `--to-v02` on routine releases (`zuchiangmai.com` switched from V0.2 on 2026-11-22).
 3. **Never modify host VPN, proxy, or `~/.ssh/config` settings**: Production deploys work normally over the operator's existing VPN/TUN setup. If `ssh` fails, check read-only whether another deploy is saturating the link or report the exact error to the owner and stop.
-4. **Respect expected upload duration (10–25 min)**: Uploading the source archive and `site/` (~100 MB including WASM and audio models) over VPN legitimately takes **10–25 minutes**. Set long command notification timeouts (`1800`s). To check progress mid-upload, run read-only `ssh -o ControlMaster=no -o ControlPath=none sibian-os.exe.xyz "du -sh /srv/pol-releases/<sha12>"` — as long as directory size grows, **never kill and restart a healthy upload**.
+4. **Prefer GitHub Actions cloud deploy (`deploy-production.yml`)**: Routine releases should dispatch `.github/workflows/deploy-production.yml` (datacenter bandwidth, cached `node_modules`, `--skip-verify`, `--auto-rollback`, typically **1–2 min**). Use local `deploy.sh` only as a fallback when Actions is unavailable or deploying a cherry-picked branch not yet on preview; local `deploy.sh` now syncs source and `site/` incrementally via `--link-dest` without `-go` and generates `.gz` remotely (typically **30–90s** instead of the old 10–25 min). Pass `--skip-verify` on the real local push once `--dry-run` (or CI `Verify`) already passed on the exact commit so `npm run verify` does not run twice.
 5. **Never hand-guess `~/.config/pol/zuchiangmai.com.env`**: Omitting `HANDLES=on`, `SOLA_INTAKE=on`, or `V02_*` silently disables subdomain handles, Social Layer intake, or V0.2 resident migration on production. Always verify zero unintended diff against live `/srv/pol/deploy/zuchiangmai.com/layer.rendered.json` first (Step 2).
 6. **Default to classic desktop everywhere; gate experimental desk themes behind Developer mode**: All sites (`polis.exe.xyz` and `zuchiangmai.com`) must default to the classic desktop (`pol.classic`) and keep `@pol/ui-widgets` and `now` deferred in on-demand `assets/routes/` chunks (`apps/web/test/chunks.test.ts` enforces this) so regular users pay zero eager boot cost and only unlock the Theme switcher (`pol.pages`, `pol.now`) after turning on Developer mode in Settings. When deploying a cherry-picked `release/v0.3.x` commit instead of `main` HEAD, record it on `main` via `git merge -s ours` first and pass `--commit <40-hex>` to `deploy/zuchiangmai.com/deploy.sh`.
 
-## 1. Precheck concurrency, SSH, and clean `main` checkout
+## 1. Primary path: GitHub Actions cloud deploy (`deploy-production.yml`)
+
+When releasing the commit already verified on preview (`https://polis.exe.xyz/version.json`) or a verified `main` SHA, trigger the approval-gated cloud workflow instead of uploading over a laptop VPN:
+
+```sh
+gh workflow run deploy-production.yml --repo zuchiangmai/pol -f action=deploy
+# Or target a specific verified main commit:
+# gh workflow run deploy-production.yml --repo zuchiangmai/pol -f action=deploy -f ref=<40-hex>
+```
+
+The `plan` job verifies `origin/main`, `CI / Verify`, and live preview (`scripts/prod-gate.ts`), then pauses for owner approval in GitHub Environment `production`. Once approved, the `deploy` job deploys from GitHub's datacenter runner with `--skip-verify --auto-rollback`. Follow the run with `gh run list --repo zuchiangmai/pol --workflow deploy-production.yml --limit 3` and `gh run watch <run-id>`, then jump straight to **Step 5 (Post-deploy health verification)** and **Step 6 (Tag & GitHub Release)**.
+
+## 2. Fallback path: local `deploy.sh` (only when cloud workflow cannot be used)
 
 Use a clean `main` checkout or dedicated release worktree (never `git reset` another session's dirty checkout):
 
@@ -61,10 +73,12 @@ deploy/zuchiangmai.com/deploy.sh --dry-run
 
 Confirm exit code `0` and trailing `dry run: nothing was sent to the machine`. If `npm run verify` fails, fix forward via a normal PR ([pol-pr](../pol-pr/SKILL.md) → [pol-merge](../pol-merge/SKILL.md)), fast-forward `main`, and re-run.
 
-## 4. Deploy to `zuchiangmai.com`
+## 4. Deploy to `zuchiangmai.com` (local fallback)
+
+Since Step 3 (`--dry-run`) or CI `Verify` already verified this exact commit, pass `--skip-verify` so `npm run verify` does not run twice:
 
 ```sh
-deploy/zuchiangmai.com/deploy.sh
+deploy/zuchiangmai.com/deploy.sh --skip-verify
 ```
 
 Wait for `== <sha12> is live at https://zuchiangmai.com; the previous release stays for: deploy/zuchiangmai.com/rollback.sh`.
