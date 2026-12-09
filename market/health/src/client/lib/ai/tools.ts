@@ -618,7 +618,7 @@ export function createToolbox(
     if (name === "read_library") {
       const ref = typeof a.ref === "string" ? a.ref.replace(/[[\]\s]/g, "") : "";
       const c = cites.get(ref);
-      if (!c || c.kind !== "lib" || !c.sha)
+      if (c?.kind !== "lib" || !c.sha)
         return {
           text: `Error: ${JSON.stringify(ref)} is not a library passage from this turn. Use a ref like r3 from search_library.`,
           rows: 0,
