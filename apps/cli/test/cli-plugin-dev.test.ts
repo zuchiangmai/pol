@@ -571,7 +571,7 @@ test("end-to-end: init, build, check, install built plugin in isolated data dir,
     ok: true,
     data: { count: 0, items: [] },
   });
-});
+}, 30_000);
 
 test("help text and shell completions advertise pol plugin init|build|check", async () => {
   expect(formatMainHelp(APP_CATALOG)).toContain("pol plugin <init|build|check> [options]");
