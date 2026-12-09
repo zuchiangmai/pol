@@ -8,9 +8,9 @@ import { Notice } from "./home.tsx";
 import type { ResultCandidates } from "./lib/health/db/ingest.ts";
 import type { OcrCandidates } from "./lib/health/db/ocr.ts";
 import { unitLabel } from "./model.ts";
-import { metricName } from "./names.ts";
+import { lineCode, metricName } from "./names.ts";
 import { Confirm, MetricPicker, TopBar, UnitChoice, useLive } from "./parts.tsx";
-import { duplicateLines, initLines, type LineState, reviewReady, reviewRows, unitOf } from "./review-form.ts";
+import { duplicateLines, initLines, type LineState, lineName, reviewReady, reviewRows, unitOf } from "./review-form.ts";
 import { OcrCard } from "./review-ocr.tsx";
 
 const t = domain("health");
@@ -63,10 +63,11 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
             <li key={i} className="h-line" data-skip={s.skip || undefined}>
               <div className="h-line-h">
                 <div>
-                  <div className="h-n">{s.metric ? metricName(s.metric.code, s.metric.name) : l.code}</div>
+                  <div className="h-n">{s.metric ? metricName(s.metric.code, s.metric.name) : lineName(l.code) || t("Unmatched item")}</div>
                   <div className="h-m">
                     {l.v === null ? "–" : typeof l.v === "number" ? fmt.number(l.v, { maximumFractionDigits: 6 }) : l.v}
-                    {l.u ? ` ${l.u}` : ""} · {l.code}
+                    {l.u ? ` ${l.u}` : ""}
+                    {lineCode(l.code) ? ` · ${lineCode(l.code)}` : ""}
                   </div>
                 </div>
                 <Button variant="ghost" aria-pressed={s.skip} onClick={() => set(i, { skip: !s.skip })}>

@@ -340,3 +340,7 @@ export function resultText(text: string): string {
   const f = Object.hasOwn(RESULTS, k) ? RESULTS[k] : undefined;
   return f ? f() : text;
 }
+
+export function lineCode(code: string): string | null {
+  return code.startsWith("loinc:") ? null : code;
+}
