@@ -806,7 +806,7 @@ const hintLines = (): string[] => [
 const touchKeys = (): boolean => window.matchMedia?.("(pointer: coarse)").matches ?? false;
 
 function useHint(on: boolean): string {
-  const still = t("Discuss your health");
+  const still = t("Discuss a healthy lifestyle");
   const [text, setText] = useState(still);
   useEffect(() => {
     if (!on) return setText(still);
