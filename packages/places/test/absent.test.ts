@@ -1,7 +1,7 @@
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
-import { profiles } from "@pol/cli";
 import type { KeyService, RecordClient } from "@pol/device";
+import { profiles } from "@pol/profiles";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
 

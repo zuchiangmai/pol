@@ -4,7 +4,7 @@ import { unwrapOutcome } from "@pol/app-kit";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
-import { profiles } from "@pol/cli";
+import { profiles } from "@pol/profiles";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 

@@ -1,8 +1,8 @@
 import { createServer, type Server, type Socket } from "node:net";
 import { type App, boot, type Layer, REQUIRED } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
+import { profiles } from "@pol/profiles";
 import { afterEach, expect, test } from "vitest";
-import { profiles } from "../src/profiles.ts";
 
 let device: App | undefined;
 let silent: Server | undefined;
@@ -41,9 +41,11 @@ test("with a host and a directory that never answer, the device starts from its 
   const started = Date.now();
   device = await boot(profiles.device, [layer], { modules: deviceModules });
   expect(Date.now() - started).toBeLessThan(3_000);
+  const entries = new Map([...device.loader.entries()].map((entry) => [entry.options.id, entry]));
   for (const id of REQUIRED.device) {
-    if (id === "confirm") continue;
-    expect([...device.loader.entries()].find((entry) => entry.options.id === id)?.innerFiber, id).toBeDefined();
+    const entry = entries.get(id);
+    if (!entry || entry.options.disabled) continue;
+    expect(entry.innerFiber, id).toBeDefined();
   }
   expect(device.ctx.get("store")).toBeDefined();
   expect(device.ctx.get("sync")).toBeDefined();

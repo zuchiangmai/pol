@@ -52,14 +52,38 @@ test("inserting an id twice, an expression, or a broken row fails loudly", () =>
 });
 
 test("dump shows each row, its config and the layers it came from", () => {
-  const text = dump(compose([base, { source: "pol-dev", patches: [{ op: "config", id: "host", config: { dev: true } }] }]));
+  const text = dump(
+    compose([
+      base,
+      {
+        source: "pol-dev",
+        patches: [
+          { op: "config", id: "host", config: { dev: true } },
+          { op: "inject", id: "host", inject: ["svc"] },
+        ],
+      },
+    ]),
+  );
   expect(text).toContain("host  @pol/host/server  ← pol-host → pol-dev");
   expect(text).toContain('config {"dev":true}');
+  expect(text).toContain('inject ["svc"]');
+});
+
+test("an inject patch replaces a row's service list and refuses group rows", () => {
+  const { rows, sources } = compose([base, { source: "pol-cli", patches: [{ op: "inject", id: "svc", inject: ["nodeStorage", "keys"] }] }]);
+  expect(rows.find((r) => r.id === "svc")?.inject).toEqual(["nodeStorage", "keys"]);
+  expect(sources.get("svc")).toEqual(["pol-host", "pol-cli"]);
+  expect(() => compose([base, { source: "pol-cli", patches: [{ op: "inject", id: "apps", inject: ["nodeStorage"] }] }])).toThrow(
+    /apps is a group/,
+  );
 });
 
 test("a layer read from JSON is checked before it is used", () => {
   expect(parseLayer({ source: "f", patches: [{ op: "disabled", id: "host", disabled: true }] }, "f.json").patches).toHaveLength(1);
+  expect(parseLayer({ source: "f", patches: [{ op: "inject", id: "host", inject: ["svc"] }] }, "f.json").patches).toHaveLength(1);
   expect(() => parseLayer({ patches: [] }, "f.json")).toThrow(/a layer is/);
   expect(() => parseLayer({ source: "f", patches: [{ op: "remove", id: "host" }] }, "f.json")).toThrow(/op is insert/);
   expect(() => parseLayer({ source: "f", patches: [{ op: "disabled", id: "host", disabled: "yes" }] }, "f.json")).toThrow(/true or false/);
+  expect(() => parseLayer({ source: "f", patches: [{ op: "inject", id: "host", inject: "svc" }] }, "f.json")).toThrow(/array of service/);
+  expect(() => parseLayer({ source: "f", patches: [{ op: "inject", id: "host", inject: [123] }] }, "f.json")).toThrow(/array of service/);
 });

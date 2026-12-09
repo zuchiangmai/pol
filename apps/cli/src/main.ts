@@ -2,8 +2,8 @@ import "./suppress-sqlite-warning.ts";
 import { lstatSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { APP_CATALOG, type AppCatalogMeta, type AppSchemaEntry, loadAllAppSchemas, loadAppSchema } from "@pol/bundle-cli/catalog";
 import pkg from "../package.json" with { type: "json" };
-import { APP_CATALOG, type AppCatalogMeta, type AppSchemaEntry, loadAllAppSchemas, loadAppSchema } from "./catalog.ts";
 import { formatAppList, formatMainHelp } from "./format.ts";
 import { suggestClosest } from "./suggest.ts";
 
@@ -513,7 +513,7 @@ async function main(): Promise<number> {
   }
 
   const [{ readFileSync }, { parseArgs }, { BootError, boot, ConfigError, compose, dump, parseLayer }, { isProfileName, profiles }] =
-    await Promise.all([import("node:fs"), import("node:util"), import("@pol/boot"), import("./profiles.ts")]);
+    await Promise.all([import("node:fs"), import("node:util"), import("@pol/boot"), import("@pol/profiles")]);
 
   const readLayer = (path: string) => {
     let value: unknown;
@@ -544,7 +544,7 @@ async function main(): Promise<number> {
       console.log(dump(compose([...profile.layers, ...overlays])));
       return 0;
     }
-    if (profile.kind === "device" || profile.kind === "page") {
+    if (profile.runtime === "browser") {
       process.stderr.write(`pol: the ${values.profile} profile starts in the browser (apps/web), not here\n`);
       return 2;
     }

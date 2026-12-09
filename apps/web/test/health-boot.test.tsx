@@ -3,7 +3,7 @@
 import { boot } from "@pol/boot";
 import { cachedCityLabel, isHealthStandalonePath } from "@pol/bundle-page";
 import { healthModules } from "@pol/bundle-page/health-modules";
-import { profiles } from "@pol/cli";
+import { profiles } from "@pol/profiles";
 import { afterEach, expect, test, vi } from "vitest";
 
 afterEach(() => {

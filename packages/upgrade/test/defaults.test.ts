@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
-import { profiles } from "@pol/cli";
 import type { ShippedEntry } from "@pol/contract/market";
 import { appId, type RecordClient } from "@pol/device";
 import type CitiesService from "@pol/host/cities";
+import { profiles } from "@pol/profiles";
 import {
   createGenesis,
   decode,

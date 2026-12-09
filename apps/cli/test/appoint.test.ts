@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { type App, boot } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { type RecordClient, readCityName } from "@pol/device";
+import { profiles } from "@pol/profiles";
 import {
   bodyCid,
   type Cid,
@@ -25,7 +26,6 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { afterEach, expect, test, vi } from "vitest";
-import { profiles } from "../src/profiles.ts";
 
 type Person = { did: string; signer: ReturnType<typeof secretKeySigner>; publish: () => Promise<void> };
 

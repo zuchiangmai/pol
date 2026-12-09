@@ -4,15 +4,15 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { compose } from "@pol/boot";
+import { loadAllAppSchemas } from "@pol/bundle-cli/catalog";
 import { encodeHeld } from "@pol/contract/identity";
 import { openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
+import { isProfileName, profiles } from "@pol/profiles";
 import { base64urlEncode, bodyCid, encode, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
-import { loadAllAppSchemas } from "../src/catalog.ts";
 import { type CliIo, runCommandCli, runResumeCli, runSchemaCli } from "../src/command.ts";
 import { runMcpCli } from "../src/mcp.ts";
 import { enforcePass, parsePass } from "../src/pass.ts";
-import { isProfileName, profiles } from "../src/profiles.ts";
 import { consumeApprovalToken, createApprovalToken } from "../src/resume.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..", "..", "..");

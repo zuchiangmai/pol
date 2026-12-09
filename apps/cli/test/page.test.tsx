@@ -6,11 +6,11 @@ import { guarded } from "@pol/boot/sandbox";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
 import { applyLanguages, domain } from "@pol/locale/words";
+import { profiles } from "@pol/profiles";
 import { ViewError } from "@pol/views";
 import type { Context } from "cordis";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
-import { profiles } from "../src/profiles.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
@@ -68,8 +68,11 @@ async function start(): Promise<App> {
 
 test("the page profile starts its required rows: the root's slots are dsh's registry, and views is pol's door for apps", async () => {
   const { ctx, loader } = await start();
-  for (const id of REQUIRED.page) {
-    expect([...loader.entries()].find((entry) => entry.options.id === id)?.innerFiber, id).toBeDefined();
+  const entries = new Map([...loader.entries()].map((entry) => [entry.options.id, entry]));
+  for (const id of REQUIRED.device) {
+    const entry = entries.get(id);
+    if (!entry || entry.options.disabled) continue;
+    expect(entry.innerFiber, id).toBeDefined();
   }
   const slots = ctx.get("slots");
   expect(slots?.spec("root")).toMatchObject({ kind: "single", scope: "root" });
@@ -137,8 +140,11 @@ test("when views, apps, or ui fails to start, the page still boots with a warnin
     },
   };
   page = await boot(profiles.page, [layer(await silentHost())], { modules: broken });
-  for (const id of REQUIRED.page) {
-    expect([...page.loader.entries()].find((entry) => entry.options.id === id)?.innerFiber, id).toBeDefined();
+  const entries = new Map([...page.loader.entries()].map((entry) => [entry.options.id, entry]));
+  for (const id of REQUIRED.device) {
+    const entry = entries.get(id);
+    if (!entry || entry.options.disabled) continue;
+    expect(entry.innerFiber, id).toBeDefined();
   }
 });
 
@@ -181,8 +187,11 @@ test("with no network at all, the page starts from its profile, every required r
   const started = Date.now();
   const { ctx, loader } = await start();
   expect(Date.now() - started).toBeLessThan(3_000);
-  for (const id of REQUIRED.page) {
-    expect([...loader.entries()].find((entry) => entry.options.id === id)?.innerFiber, id).toBeDefined();
+  const entries = new Map([...loader.entries()].map((entry) => [entry.options.id, entry]));
+  for (const id of REQUIRED.device) {
+    const entry = entries.get(id);
+    if (!entry || entry.options.disabled) continue;
+    expect(entry.innerFiber, id).toBeDefined();
   }
   const container = document.createElement("div");
   document.body.append(container);

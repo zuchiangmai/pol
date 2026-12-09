@@ -6,6 +6,7 @@ import { type ActionOutcome, defaultEventFeedbackDef, defaultHostApplyDef, foldF
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { appId, codeCid, type Listing, manifestOf, type RecordClient, readCity } from "@pol/device";
+import { profiles } from "@pol/profiles";
 import {
   Cid,
   createGenesis,
@@ -20,7 +21,6 @@ import {
 import type { Context } from "cordis";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { buildApp } from "../../../scripts/build-market.ts";
-import { profiles } from "../src/profiles.ts";
 
 const MARKET = join(import.meta.dirname, "..", "..", "..", "market");
 

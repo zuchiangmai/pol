@@ -16,7 +16,7 @@ import {
 import { kindOf } from "./check-deps.ts";
 
 const EXEMPT_FILE = "scripts/check-explicit-exempt.json";
-const CLI_CATALOG_FILE = "apps/cli/src/catalog.ts";
+const CLI_CATALOG_FILE = "packages/bundle-cli/src/catalog.ts";
 const CLI_FIRST_EXEMPT_PKGS = new Set(["market/health", "market/health-desk", "packages/app-kit"]);
 const CLOCK_PROVIDER_FILES = new Set(["packages/device/src/clock.ts", "packages/app-kit/src/time.ts"]);
 
@@ -1069,7 +1069,7 @@ export function extractCliCatalogEntries(text: string, path = CLI_CATALOG_FILE):
     let commandsPath: string | undefined;
     let pkgDir: string | undefined;
     if (importSpec?.startsWith(".")) {
-      const normalized = posix.normalize(posix.join("apps/cli/src", importSpec));
+      const normalized = posix.normalize(posix.join(posix.dirname(path), importSpec));
       if (!normalized.startsWith("..") && normalized.endsWith("/src/commands.ts")) {
         commandsPath = normalized;
         pkgDir = normalized.slice(0, -"/src/commands.ts".length);
@@ -1089,7 +1089,9 @@ export function extractCliCatalogEntries(text: string, path = CLI_CATALOG_FILE):
 export function checkCliCatalogSync(root: string, pkgFiles?: ReadonlyMap<string, ReadonlySet<string>>): string[] {
   const problems: string[] = [];
   const hasCliCatalog = statSync(join(root, CLI_CATALOG_FILE), { throwIfNoEntry: false })?.isFile() ?? false;
-  const hasCliPackage = statSync(join(root, "apps/cli/package.json"), { throwIfNoEntry: false })?.isFile() ?? false;
+  const hasCliPackage =
+    (statSync(join(root, "packages/bundle-cli/package.json"), { throwIfNoEntry: false })?.isFile() ?? false) ||
+    (statSync(join(root, "apps/cli/package.json"), { throwIfNoEntry: false })?.isFile() ?? false);
   if (!hasCliCatalog && !hasCliPackage) return problems;
   if (!hasCliCatalog) {
     problems.push(

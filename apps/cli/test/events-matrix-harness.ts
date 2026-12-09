@@ -7,11 +7,11 @@ import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
 import { cell, type Source } from "@pol/contract/source";
 import { appId, type CityView, codeCid, type Listing, manifestOf } from "@pol/device";
+import { profiles } from "@pol/profiles";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { afterEach, beforeAll, expect, vi } from "vitest";
 import { buildApp } from "../../../scripts/build-market.ts";
-import { profiles } from "../src/profiles.ts";
 
 export const APPS = ["poap", "live", "archive", "zutalk", "curate", "spaces", "sola", "plaza", "echo", "post", "podcast"] as const;
 export type EventMatrixApp = (typeof APPS)[number];

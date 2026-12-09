@@ -27,7 +27,7 @@
   },
   "devDependencies": {
     "@pol/bundle-page": "*",
-    "@pol/cli": "*",
+    "@pol/profiles": "*",
     "@types/react": "19.3.0",
     "react-dom": "19.3.0"
   }

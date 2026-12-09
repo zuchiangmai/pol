@@ -6,11 +6,11 @@ import { type ActionOutcome, unwrapOutcome } from "@pol/app-kit";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { appId, codeCid, type Listing, manifestOf, type RecordClient, readCity } from "@pol/device";
+import { profiles } from "@pol/profiles";
 import { createGenesis, ROLE_TYPE, randomRotationSecret, randomSecretKey, rotationKey, secretKeySigner, submitOperation } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { buildApp } from "../../../scripts/build-market.ts";
-import { profiles } from "../src/profiles.ts";
 
 const MARKET = join(import.meta.dirname, "..", "..", "..", "market");
 const HOUR = 3_600_000;

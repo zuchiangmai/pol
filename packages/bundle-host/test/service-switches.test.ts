@@ -3,7 +3,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, audit, boot, type Patch } from "@pol/boot";
-import { profiles } from "@pol/cli";
+import { profiles } from "@pol/profiles";
 import { fileQueueStore, MISSED_WHILE_OFF } from "@pol/svc-social";
 import {
   authorize,

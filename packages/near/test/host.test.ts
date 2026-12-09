@@ -4,8 +4,8 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
-import { profiles } from "@pol/cli";
 import { staticKeys } from "@pol/host";
+import { profiles } from "@pol/profiles";
 import {
   base64urlDecode,
   base64urlEncode,

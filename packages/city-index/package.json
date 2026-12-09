@@ -15,7 +15,7 @@
     "cordis": "*"
   },
   "devDependencies": {
-    "@pol/cli": "*",
-    "@pol/devdir": "*"
+    "@pol/devdir": "*",
+    "@pol/profiles": "*"
   }
 }

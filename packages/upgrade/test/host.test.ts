@@ -3,8 +3,8 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot } from "@pol/boot";
-import { profiles } from "@pol/cli";
 import type CitiesService from "@pol/host/cities";
+import { profiles } from "@pol/profiles";
 import {
   bodyCid,
   createGenesis,

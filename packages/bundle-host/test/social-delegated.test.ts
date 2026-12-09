@@ -3,8 +3,8 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot } from "@pol/boot";
-import { profiles } from "@pol/cli";
 import { grantKey, SOCIAL_GRANT_TYPE } from "@pol/contract/svc/social";
+import { profiles } from "@pol/profiles";
 import {
   authorize,
   bodyCid,

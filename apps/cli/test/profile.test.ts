@@ -3,8 +3,8 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, BootError, boot, type Layer } from "@pol/boot";
+import { profiles } from "@pol/profiles";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { profiles } from "../src/profiles.ts";
 
 let dir: string;
 let app: App | undefined;

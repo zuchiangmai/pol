@@ -2,19 +2,32 @@ import { Context, type FiberState } from "cordis";
 import { type ModuleTable, type PolEntry, PolLoader } from "./loader.ts";
 import { type Composition, compose, type Layer } from "./rows.ts";
 
-export type TreeKind = "host" | "device" | "page";
-
-const DEVICE = ["keys", "services", "env", "confirm", "data", "link", "store", "sync", "files", "projections"] as const;
+export type TreeKind = "host" | "device";
 
 export const REQUIRED = {
   host: ["http", "did", "auth", "records", "sync", "blobs", "cities", "svc"],
-  device: DEVICE,
-  page: [...DEVICE, "ui-renderer", "locale", "ui-layout", "ui-city"],
+  device: [
+    "keys",
+    "services",
+    "env",
+    "confirm",
+    "data",
+    "link",
+    "store",
+    "sync",
+    "files",
+    "projections",
+    "ui-renderer",
+    "locale",
+    "ui-layout",
+    "ui-city",
+  ],
 } as const satisfies Record<TreeKind, readonly string[]>;
 
 export interface Profile {
   readonly name: string;
   readonly kind: TreeKind;
+  readonly runtime?: "node" | "browser";
   readonly layers: readonly Layer[];
 }
 

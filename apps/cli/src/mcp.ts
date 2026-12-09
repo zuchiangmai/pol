@@ -1,10 +1,10 @@
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
+import type { AppSchemaEntry } from "@pol/bundle-cli/catalog";
 import { type ActionOutcome, type CommandDescriptor, type CommandToolJsonSchema, commandDescriptorOf } from "@pol/contract/outcome";
 import { Cid, type Value, valueProblem } from "@pol/zu";
 import pkg from "../package.json" with { type: "json" };
 import { CliUsageError, coerceJsonInput, extractGlobalFlags } from "./args.ts";
-import type { AppSchemaEntry } from "./catalog.ts";
 import { normalizeForJson, stringifyJson } from "./json-codec.ts";
 import { enforcePass, formatPassError, parsePass, passAllows, type ScopedPass } from "./pass.ts";
 import { createApprovalToken } from "./resume.ts";

@@ -3,8 +3,8 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot } from "@pol/boot";
-import { profiles } from "@pol/cli";
 import { QUOTA_GRANT_TYPE, QUOTA_LOG_TYPE } from "@pol/contract/svc/quota";
+import { profiles } from "@pol/profiles";
 import {
   authorize,
   bodyCid,

@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { compose } from "@pol/boot";
+import { profiles } from "@pol/profiles";
 import { describe, expect, it } from "vitest";
-import { profiles } from "../apps/cli/src/profiles.ts";
 import { buildBombadilArgs, buildDevPatchLayer, parseFuzzUiArgs } from "./fuzz-ui.ts";
 
 describe("fuzz-ui runner configuration", () => {

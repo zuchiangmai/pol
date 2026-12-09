@@ -1,9 +1,9 @@
 import { type App, boot, type PolLoader } from "@pol/boot";
 import { cachedCityLabel, isHealthStandalonePath, isPolisOrigin, previewBundle } from "@pol/bundle-page";
 import { healthModules } from "@pol/bundle-page/health-modules";
-import { profiles } from "@pol/cli";
 import { setBootProgress } from "@pol/landing";
 import { domain } from "@pol/locale/words";
+import { profiles } from "@pol/profiles";
 import { keepFresh } from "@pol/ui/fresh";
 import type { Named, Running } from "@pol/ui-city/start";
 import type { Context } from "cordis";
@@ -298,15 +298,6 @@ const bootCityPage = async (): Promise<App> => {
           ...pageModules,
           "@pol/ui-widgets/client": () =>
             import("@pol/bundle-page/preview-modules").then((m) => m.previewModules["@pol/ui-widgets/client"]()),
-          "@pol/app-services": () => import("@pol/app-services"),
-          "@pol/app-log": () => import("@pol/app-log"),
-          "@pol/app-vault": () => import("@pol/app-vault"),
-          "@pol/app-hall": () => import("@pol/app-hall"),
-          "@pol/app-workshop": () => import("@pol/app-workshop"),
-          "@pol/app-push": () => import("@pol/app-push"),
-          "@pol/app-passport": () => import("@pol/app-passport"),
-          "@pol/garden/device": () => import("@pol/garden/device"),
-          "@pol/upgrade/device": () => import("@pol/upgrade/device"),
         },
       },
     );

@@ -17,8 +17,8 @@ import {
 } from "@pol/app-kit";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
-import { profiles } from "@pol/cli";
 import { type RecordClient, readCity } from "@pol/device";
+import { profiles } from "@pol/profiles";
 import {
   base64urlEncode,
   bodyCid,

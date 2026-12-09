@@ -57,6 +57,7 @@ export type Patch =
   | { readonly op: "insert"; readonly row: Row; readonly parent?: string }
   | { readonly op: "config"; readonly id: string; readonly config: Json }
   | { readonly op: "disabled"; readonly id: string; readonly disabled: boolean }
+  | { readonly op: "inject"; readonly id: string; readonly inject: readonly string[] }
   | { readonly op: "intercept"; readonly id: string; readonly intercept: { readonly [service: string]: Json } };
 
 /** A bundle, a city's patch, a person's patch: patches with the name they are reported under. */
@@ -110,6 +111,10 @@ export function compose(layers: readonly Layer[]): Composition {
           break;
         case "disabled":
           slot.row.disabled = patch.disabled;
+          break;
+        case "inject":
+          if (slot.row.group) throw new ConfigError(`${where}: ${patch.id} is a group; insert or change its rows instead`);
+          slot.row.inject = [...patch.inject];
           break;
         case "intercept":
           refuseExpressions(patch.intercept, where);
@@ -169,6 +174,7 @@ export function dump(composition: Composition): string {
       } else if (row.config !== undefined) {
         lines.push(`${pad}  config ${JSON.stringify(row.config)}`);
       }
+      if (row.inject !== undefined) lines.push(`${pad}  inject ${JSON.stringify(row.inject)}`);
       if (row.intercept !== undefined) lines.push(`${pad}  intercept ${JSON.stringify(row.intercept)}`);
     }
   };
@@ -199,11 +205,16 @@ export function parseLayer(value: unknown, where: string): Layer {
         if (typeof patch.id !== "string" || typeof patch.disabled !== "boolean")
           throw new ConfigError(`${at}: disabled needs an id and true or false`);
         return patch as Patch;
+      case "inject":
+        if (typeof patch.id !== "string" || !Array.isArray(patch.inject) || !patch.inject.every((item) => typeof item === "string")) {
+          throw new ConfigError(`${at}: inject needs an id and an array of service names`);
+        }
+        return patch as Patch;
       case "intercept":
         if (typeof patch.id !== "string" || !isObject(patch.intercept)) throw new ConfigError(`${at}: intercept needs an id and an object`);
         return patch as Patch;
       default:
-        throw new ConfigError(`${at}: op is insert, config, disabled or intercept`);
+        throw new ConfigError(`${at}: op is insert, config, disabled, inject or intercept`);
     }
   });
   return { source: value.source, patches };

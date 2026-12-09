@@ -1,11 +1,18 @@
 import { closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import type { CommandProgressEvent } from "@pol/app-kit";
+import {
+  APP_CATALOG,
+  type AppCatalogMeta,
+  type AppSchemaEntry,
+  findAppMeta,
+  loadAllAppSchemas,
+  loadAppSchema,
+} from "@pol/bundle-cli/catalog";
 import type { ActionErrorCode, ActionOutcome, CommandSpec, Prompt } from "@pol/contract/outcome";
 import { commandDescriptorOf, commandToolsJsonSchema } from "@pol/contract/outcome";
 import { bodyCid, Cid, type Value, type ValueMap, valueProblem } from "@pol/zu";
 import { assertNoControlChars, CliUsageError, coerceJsonInput, extractGlobalFlags, parseCommandFlags, suggestClosest } from "./args.ts";
-import { APP_CATALOG, type AppCatalogMeta, type AppSchemaEntry, findAppMeta, loadAllAppSchemas, loadAppSchema } from "./catalog.ts";
 import { type CliConfig, ConfigSecurityError, nonEmptyEnv, parseEnvBoolean, readCliConfig } from "./config-store.ts";
 import {
   formatAppHelp,

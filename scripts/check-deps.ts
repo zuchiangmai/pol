@@ -68,11 +68,13 @@ export const KINDS = {
   ],
   compose: [
     "@pol/bundle-base",
+    "@pol/bundle-cli",
     "@pol/bundle-dev",
     "@pol/bundle-device",
     "@pol/bundle-host",
     "@pol/bundle-page",
     "@pol/page-testing",
+    "@pol/profiles",
     "@pol/cli",
     "@pol/web",
   ],

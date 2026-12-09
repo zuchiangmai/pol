@@ -72,6 +72,7 @@ test("checkDocs catches diverged CLAUDE.md, broken links/anchors, dead inline pa
         "Retired UI shims `UiService` and `ctx.ui.register` must not return.",
         "Stale i18n rule: keep canonical Chinese source keys verbatim.",
         "Legacy client wrapper: keep actions inside src/client/face.ts.",
+        "Retired boot architecture: pol runs three Cordis plugin trees with REQUIRED.page.",
         "```ts",
         "const ignoredInsideCodeFence = 'packages/does-not-exist/foo.ts';",
         "```",
@@ -92,6 +93,8 @@ test("checkDocs catches diverged CLAUDE.md, broken links/anchors, dead inline pa
     expect(hits.some((h) => h.rule === "tombstone-term" && h.message.includes("UiService"))).toBe(true);
     expect(hits.some((h) => h.rule === "tombstone-term" && h.message.includes("ctx.ui."))).toBe(true);
     expect(hits.some((h) => h.rule === "tombstone-term" && h.message.includes("src/client/face.ts"))).toBe(true);
+    expect(hits.some((h) => h.rule === "tombstone-term" && h.message.includes("three Cordis plugin trees"))).toBe(true);
+    expect(hits.some((h) => h.rule === "tombstone-term" && h.message.includes("REQUIRED.page"))).toBe(true);
     expect(hits.some((h) => h.message.includes("check:unwired") && h.file === "package.json")).toBe(true);
     expect(hits.some((h) => h.file.includes("unlisted-skill") && h.message.includes("frontmatter"))).toBe(true);
   } finally {
