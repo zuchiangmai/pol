@@ -1,5 +1,6 @@
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
+import type { CommandProgressEvent } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
 import { type ActionOutcome, type CommandDescriptor, type CommandToolJsonSchema, commandDescriptorOf } from "@pol/contract/outcome";
 import type {} from "@pol/device";
@@ -9,6 +10,7 @@ import { CliUsageError, coerceJsonInput } from "./args.ts";
 import { normalizeForJson, stringifyJson } from "./json-codec.ts";
 import { enforcePass, formatPassError, parsePass, passAllows, type ScopedPass } from "./pass.ts";
 import { createApprovalToken } from "./resume.ts";
+import { ReadWriteLock } from "./rwlock.ts";
 import { type CommandService, missingAppOutcome, missingCommandOutcome } from "./service.ts";
 import { containsControlChar, parseFieldsFlag, parseMaxItemsFlag, shapeOutputData } from "./shaping.ts";
 import type { AppSchemaEntry } from "./types.ts";
@@ -80,6 +82,11 @@ interface DescribedToolSchema {
   readonly confirm: boolean;
   readonly inputSchema: Record<string, unknown>;
   readonly outputSchema?: Record<string, unknown>;
+}
+
+interface ToolCallExecutionContext {
+  readonly signal?: AbortSignal;
+  readonly emit?: (event: CommandProgressEvent) => void;
 }
 
 const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
@@ -159,6 +166,25 @@ const COMPACT_META_TOOLS: readonly McpTool[] = [
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function extractProgressToken(params: unknown): string | number | undefined {
+  if (!isObject(params) || !isObject(params._meta)) return undefined;
+  const token = params._meta.progressToken;
+  if (typeof token === "string" || (typeof token === "number" && Number.isFinite(token))) {
+    return token;
+  }
+  return undefined;
+}
+
+function formatProgressMessage(event: CommandProgressEvent): string {
+  if (typeof event.message === "string" && event.message !== "") return event.message;
+  if (typeof event.type === "string" && event.type !== "") return event.type;
+  try {
+    return stringifyJson(event);
+  } catch {
+    return "progress";
+  }
 }
 
 function writeJsonRpc(stdout: Writable, payload: unknown): void {
@@ -885,11 +911,55 @@ export class McpServerService extends Service {
     );
   }
 
+  private async classifyToolCall(params: unknown, allowedApps: ReadonlySet<string> | undefined): Promise<"read" | "write"> {
+    const rec = isObject(params) ? params : {};
+    let rawName = typeof rec.name === "string" ? rec.name.trim() : "";
+    let parsedArgs = isObject(rec.arguments) ? rec.arguments : {};
+
+    if (rawName === "pol.apps" || rawName === "pol.describe") {
+      return "read";
+    }
+    if (rawName === "pol.call") {
+      if (typeof parsedArgs.tool !== "string" || parsedArgs.tool.trim() === "") return "read";
+      rawName = parsedArgs.tool.trim();
+      if (rawName === "pol.call" || rawName === "pol.apps" || rawName === "pol.describe") return "read";
+      const nestedArgs = isObject(parsedArgs.arguments) ? { ...parsedArgs.arguments } : {};
+      if (Object.hasOwn(parsedArgs, "_dryRun") && parsedArgs._dryRun !== undefined && !Object.hasOwn(nestedArgs, "_dryRun")) {
+        nestedArgs._dryRun = parsedArgs._dryRun;
+      }
+      parsedArgs = nestedArgs;
+    }
+
+    const dot = rawName.indexOf(".");
+    if (dot <= 0 || dot === rawName.length - 1) return "read";
+    const appName = rawName.slice(0, dot);
+    const cmdName = rawName.slice(dot + 1);
+    if (appName === "pol") return "read";
+    if (allowedApps !== undefined && !allowedApps.has(appName)) return "read";
+
+    const catalog = this.ctx.get("commandCatalog", false);
+    const staticEntry = catalog ? await catalog.loadAppSchema(appName).catch(() => undefined) : undefined;
+    const staticDesc = staticEntry?.commands[cmdName];
+    if (staticDesc) {
+      const specFields = staticDesc.args.fields ?? {};
+      if (!Object.hasOwn(specFields, "_dryRun") && parsedArgs._dryRun === true) return "read";
+      return staticDesc.effect === "read" ? "read" : "write";
+    }
+
+    const cmds = await this.ctx.commands.commandsOf(appName).catch(() => undefined);
+    const spec = cmds?.[cmdName];
+    if (!spec) return "read";
+    const specFields = spec.args.fields ?? {};
+    if (!Object.hasOwn(specFields, "_dryRun") && parsedArgs._dryRun === true) return "read";
+    return spec.effect === "read" ? "read" : "write";
+  }
+
   private async handlePolCall(
     parsedArgs: Record<string, unknown>,
     pass: ScopedPass | undefined,
     allowedApps: ReadonlySet<string> | undefined,
-  ): Promise<McpToolResult> {
+    execCtx?: ToolCallExecutionContext,
+  ): Promise<McpToolResult | undefined> {
     if (typeof parsedArgs.tool !== "string" || parsedArgs.tool.trim() === "") {
       return invalidToolError(
         "tool",
@@ -922,14 +992,17 @@ export class McpServerService extends Service {
     ) {
       mergedArgs._idempotencyKey = parsedArgs._idempotencyKey;
     }
-    return this.handleToolCall({ name: targetTool, arguments: mergedArgs }, pass, allowedApps);
+    return this.handleToolCall({ name: targetTool, arguments: mergedArgs }, pass, allowedApps, execCtx);
   }
 
   private async handleToolCall(
     params: unknown,
     pass: ScopedPass | undefined,
     allowedApps: ReadonlySet<string> | undefined,
-  ): Promise<McpToolResult> {
+    execCtx?: ToolCallExecutionContext,
+  ): Promise<McpToolResult | undefined> {
+    const signal = execCtx?.signal;
+    if (signal?.aborted) return undefined;
     const commands = this.ctx.commands;
     const rec = isObject(params) ? params : {};
     const rawName = typeof rec.name === "string" ? rec.name.trim() : "";
@@ -949,7 +1022,7 @@ export class McpServerService extends Service {
     if (appName === "pol") {
       if (cmdName === "apps") return this.handlePolApps(parsedArgs, pass, allowedApps);
       if (cmdName === "describe") return this.handlePolDescribe(parsedArgs, pass, allowedApps);
-      if (cmdName === "call") return this.handlePolCall(parsedArgs, pass, allowedApps);
+      if (cmdName === "call") return this.handlePolCall(parsedArgs, pass, allowedApps, execCtx);
       return toolResult(outcomeToRecord(missingCommandOutcome("pol", cmdName)), true);
     }
 
@@ -958,6 +1031,7 @@ export class McpServerService extends Service {
     }
 
     const cmds = await commands.commandsOf(appName);
+    if (signal?.aborted) return undefined;
     if (!cmds) {
       return toolResult(outcomeToRecord(missingAppOutcome(appName)), true);
     }
@@ -988,8 +1062,10 @@ export class McpServerService extends Service {
     }
 
     await commands.catchUp();
+    if (signal?.aborted) return undefined;
     if (pass) {
       const checked = await enforcePass(pass, appName, cmdName, spec.effect, { store: this.ctx.get("store", false) });
+      if (signal?.aborted) return undefined;
       if (!checked.ok) {
         return toolResult(outcomeToRecord(checked), true);
       }
@@ -1048,12 +1124,23 @@ export class McpServerService extends Service {
       );
     }
 
+    if (signal?.aborted) return undefined;
     if (spec.effect === "read" && !commands.local) {
-      await commands.settleReads();
+      await commands.settleReads(signal ? { signal } : undefined);
+      if (signal?.aborted) return undefined;
     }
-    const outcome = await spec.run(args, commands.dispatchEnv(appName, idempotencyKey));
+    const outcome = await spec.run(
+      args,
+      commands.dispatchEnv(appName, {
+        ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
+        ...(signal !== undefined ? { signal } : {}),
+        ...(execCtx?.emit !== undefined ? { emit: execCtx.emit } : {}),
+      }),
+    );
+    if (signal?.aborted) return undefined;
     if (spec.effect === "write" && !commands.local) {
-      await commands.flushOutbox();
+      await commands.flushOutbox(signal ? { signal } : undefined);
+      if (signal?.aborted) return undefined;
     }
     if (!outcome.ok) {
       return toolResult({ ok: false, error: outcome.error }, true);
@@ -1124,7 +1211,9 @@ export class McpServerService extends Service {
       allowedApps = new Set(normalizedApps);
     }
 
-    const handleRequest = async (req: JsonRpcRequest): Promise<void> => {
+    const handleRequest = async (req: JsonRpcRequest, execCtx?: ToolCallExecutionContext): Promise<void> => {
+      const signal = execCtx?.signal;
+      if (signal?.aborted) return;
       const hasId = req.id !== undefined;
       const id = req.id ?? null;
       if (req.jsonrpc !== "2.0" || typeof req.method !== "string") {
@@ -1153,69 +1242,164 @@ export class McpServerService extends Service {
         return;
       }
       if (req.method === "tools/list") {
-        writeJsonRpc(stdout, rpcOk(id, { tools: await listMcpTools(commands, pass, allowedApps, compact) }));
+        const tools = await listMcpTools(commands, pass, allowedApps, compact);
+        if (!signal?.aborted) writeJsonRpc(stdout, rpcOk(id, { tools }));
         return;
       }
       if (req.method === "tools/call") {
-        const result = await this.handleToolCall(req.params, pass, allowedApps);
-        writeJsonRpc(stdout, rpcOk(id, result));
+        const result = await this.handleToolCall(req.params, pass, allowedApps, execCtx);
+        if (result !== undefined && !signal?.aborted) {
+          writeJsonRpc(stdout, rpcOk(id, result));
+        }
         return;
       }
       if (req.method === "resources/list") {
-        if (hasId) writeJsonRpc(stdout, rpcOk(id, { resources: await listMcpResources(commands, pass, allowedApps) }));
+        const resources = await listMcpResources(commands, pass, allowedApps);
+        if (hasId && !signal?.aborted) writeJsonRpc(stdout, rpcOk(id, { resources }));
         return;
       }
       if (req.method === "resources/read") {
         const readRes = await readMcpResource(commands, req.params, pass, allowedApps);
-        if (hasId) {
+        if (hasId && !signal?.aborted) {
           writeJsonRpc(stdout, readRes.ok ? rpcOk(id, readRes.result) : rpcErr(id, -32602, readRes.message));
         }
         return;
       }
-      if (hasId) {
+      if (hasId && !signal?.aborted) {
         writeJsonRpc(stdout, rpcErr(id, -32601, `Method not found: ${req.method}`));
       }
     };
 
     this.ctx.effect(() => {
-      let chain: Promise<void> = Promise.resolve();
+      const rwlock = new ReadWriteLock();
+      const inFlight = new Map<string | number, AbortController>();
+      const activeTasks = new Set<Promise<void>>();
+      let dispatchGate: Promise<void> = Promise.resolve();
+      let disposed = false;
       const rl = createInterface({ input: stdin, crlfDelay: Number.POSITIVE_INFINITY });
+
+      const trackTask = (task: Promise<void>): void => {
+        activeTasks.add(task);
+        void task.finally(() => {
+          activeTasks.delete(task);
+        });
+      };
 
       rl.on("line", (line) => {
         const trimmed = line.trim();
         if (trimmed === "") return;
-        chain = chain.then(async () => {
-          let parsed: unknown;
-          try {
-            parsed = JSON.parse(trimmed);
-          } catch {
-            writeJsonRpc(stdout, rpcErr(null, -32700, "Parse error"));
-            return;
-          }
-          if (!isObject(parsed)) {
-            writeJsonRpc(stdout, rpcErr(null, -32600, "Invalid Request"));
-            return;
-          }
-          try {
-            await handleRequest(parsed as JsonRpcRequest);
-          } catch (err) {
-            const reqId = (parsed as JsonRpcRequest).id;
-            if (reqId !== undefined) {
-              writeJsonRpc(stdout, rpcErr(reqId, -32603, err instanceof Error ? err.message : "Internal error"));
+
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(trimmed);
+        } catch {
+          dispatchGate = dispatchGate.then(() => {
+            if (!disposed) writeJsonRpc(stdout, rpcErr(null, -32700, "Parse error"));
+          });
+          return;
+        }
+        if (!isObject(parsed)) {
+          dispatchGate = dispatchGate.then(() => {
+            if (!disposed) writeJsonRpc(stdout, rpcErr(null, -32600, "Invalid Request"));
+          });
+          return;
+        }
+
+        const req = parsed as JsonRpcRequest;
+        if (req.jsonrpc === "2.0" && req.method === "notifications/cancelled") {
+          const cancelParams = isObject(req.params) ? req.params : {};
+          const reqId = cancelParams.requestId;
+          if (typeof reqId === "string" || typeof reqId === "number") {
+            const controller = inFlight.get(reqId);
+            if (controller && !controller.signal.aborted) {
+              controller.abort(typeof cancelParams.reason === "string" ? cancelParams.reason : undefined);
             }
           }
+          return;
+        }
+
+        const trackableId = typeof req.id === "string" || typeof req.id === "number" ? req.id : undefined;
+        const controller = new AbortController();
+        if (trackableId !== undefined) {
+          inFlight.set(trackableId, controller);
+        }
+
+        const releaseTrackedId = (): void => {
+          if (trackableId !== undefined && inFlight.get(trackableId) === controller) {
+            inFlight.delete(trackableId);
+          }
+        };
+
+        const runRequest = async (): Promise<void> => {
+          let completed = false;
+          let progress = 0;
+          const progressToken = req.method === "tools/call" ? extractProgressToken(req.params) : undefined;
+          const emit =
+            progressToken !== undefined
+              ? (event: CommandProgressEvent): void => {
+                  if (completed || controller.signal.aborted || disposed) return;
+                  progress += 1;
+                  writeJsonRpc(stdout, {
+                    jsonrpc: "2.0",
+                    method: "notifications/progress",
+                    params: {
+                      progressToken,
+                      progress,
+                      message: formatProgressMessage(event),
+                    },
+                  });
+                }
+              : undefined;
+          try {
+            if (controller.signal.aborted || disposed) return;
+            await handleRequest(req, {
+              signal: controller.signal,
+              ...(emit !== undefined ? { emit } : {}),
+            });
+          } catch (err) {
+            if (!controller.signal.aborted && !disposed && req.id !== undefined) {
+              writeJsonRpc(stdout, rpcErr(req.id, -32603, err instanceof Error ? err.message : "Internal error"));
+            }
+          } finally {
+            completed = true;
+            releaseTrackedId();
+          }
+        };
+
+        dispatchGate = dispatchGate.then(async () => {
+          if (controller.signal.aborted || disposed) {
+            releaseTrackedId();
+            return;
+          }
+          const effect =
+            req.jsonrpc === "2.0" && req.method === "tools/call" ? await this.classifyToolCall(req.params, allowedApps) : "read";
+          if (controller.signal.aborted || disposed) {
+            releaseTrackedId();
+            return;
+          }
+          const task = effect === "write" ? rwlock.runWrite(runRequest) : rwlock.runRead(runRequest);
+          trackTask(task);
         });
       });
 
       rl.once("close", () => {
-        void chain.finally(() => {
+        void (async () => {
+          await dispatchGate.catch(() => undefined);
+          await Promise.allSettled([...activeTasks]);
+          await rwlock.drain();
           this.finish(0);
-        });
+        })();
       });
 
       return async () => {
+        disposed = true;
         rl.close();
-        await chain.catch(() => undefined);
+        for (const controller of inFlight.values()) {
+          if (!controller.signal.aborted) controller.abort("Server shutting down");
+        }
+        await dispatchGate.catch(() => undefined);
+        await Promise.allSettled([...activeTasks]);
+        await rwlock.drain();
         await commands.flush().catch(() => undefined);
         this.finish(0);
       };

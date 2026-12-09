@@ -3,6 +3,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { field, fields } from "@pol/boot/config";
 import { type Context, Service } from "cordis";
+import { extractGlobalFlags } from "./args.ts";
 import type { CliIo } from "./cli-runner.ts";
 import {
   cleanupStaleDaemon,
@@ -20,6 +21,7 @@ import {
   writePrivateFile,
 } from "./daemon-client.ts";
 import { stringifyJson } from "./json-codec.ts";
+import { ReadWriteLock } from "./rwlock.ts";
 
 declare module "cordis" {
   interface Context {
@@ -55,7 +57,8 @@ export class DaemonServerService extends Service {
   private metaPath = "";
   private server: Server | undefined;
   private readonly activeSockets = new Set<Socket>();
-  private execQueue: Promise<void> = Promise.resolve();
+  private readonly rwlock = new ReadWriteLock();
+  private classifyQueue: Promise<void> = Promise.resolve();
   private activeExecs = 0;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private closing = false;
@@ -92,6 +95,31 @@ export class DaemonServerService extends Service {
     }, this.config.idleMs);
   }
 
+  private async classifyOperation(op: "exec" | "resume", argv: readonly string[]): Promise<"read" | "write"> {
+    if (op === "resume") return "write";
+    let flags: ReturnType<typeof extractGlobalFlags>;
+    try {
+      flags = extractGlobalFlags(argv);
+    } catch {
+      return "write";
+    }
+    if (flags.dryRun || flags.help || flags.list || flags.schema) return "read";
+    const [appName, cmdName] = flags.rest;
+    if (!appName || !cmdName) return "write";
+    const catalog = this.ctx.get("commandCatalog", false);
+    const staticEntry = catalog ? await catalog.loadAppSchema(appName).catch(() => undefined) : undefined;
+    const staticDesc = staticEntry?.commands[cmdName];
+    if (staticDesc) {
+      return staticDesc.effect === "read" ? "read" : "write";
+    }
+    const cmds = await this.ctx.commands.commandsOf(appName).catch(() => undefined);
+    const spec = cmds?.[cmdName];
+    if (spec) {
+      return spec.effect === "read" ? "read" : "write";
+    }
+    return "write";
+  }
+
   shutdown(): Promise<void> {
     if (this.shutdownPromise) return this.shutdownPromise;
     this.closing = true;
@@ -106,7 +134,8 @@ export class DaemonServerService extends Service {
             server.close(() => res());
           })
         : Promise.resolve();
-      await this.execQueue.catch(() => undefined);
+      await this.classifyQueue.catch(() => undefined);
+      await this.rwlock.drain();
       for (const sock of [...this.activeSockets]) {
         if (!sock.destroyed) sock.end();
       }
@@ -217,8 +246,8 @@ export class DaemonServerService extends Service {
           const stdinText = op === "exec" && typeof req.stdin === "string" ? req.stdin : "";
           this.activeExecs += 1;
           this.clearIdleTimer();
-          this.execQueue = this.execQueue
-            .then(async () => {
+          const runTask = async (): Promise<void> => {
+            try {
               const stdoutLines: string[] = [];
               const stderrLines: string[] = [];
               const capturedIo: CliIo = {
@@ -238,11 +267,16 @@ export class DaemonServerService extends Service {
                 code = 1;
               }
               writeReply({ code, stdout: stdoutLines, stderr: stderrLines });
-            })
-            .finally(() => {
+            } finally {
               this.activeExecs -= 1;
               if (this.activeExecs === 0 && !this.closing) this.resetIdleTimer();
-            });
+            }
+          };
+          this.classifyQueue = this.classifyQueue.then(async () => {
+            const effect = await this.classifyOperation(op, argv).catch(() => "write" as const);
+            const task = effect === "read" ? this.rwlock.runRead(runTask) : this.rwlock.runWrite(runTask);
+            void task.catch(() => undefined);
+          });
           return;
         }
         writeReply({ ok: false, error: "unsupported_operation" }, true);
