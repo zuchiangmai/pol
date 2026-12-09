@@ -25,6 +25,23 @@ const PLATFORM_NAMES: Readonly<Record<SocialPlatform, string>> = {
   farcaster: "Farcaster",
 };
 
+const EXTENDED_CHANNEL_NAMES: Readonly<Record<string, string>> = {
+  ...PLATFORM_NAMES,
+  "x-article": "X Articles",
+  substack: "Substack",
+  "substack-note": "Substack Notes",
+  medium: "Medium",
+  linkedin: "LinkedIn",
+  "linkedin-article": "LinkedIn Article",
+  instagram: "Instagram",
+  reddit: "Reddit",
+  youtube: "YouTube",
+};
+
+function receiptChannelLabel(platform: string): string {
+  return EXTENDED_CHANNEL_NAMES[platform] ?? platform;
+}
+
 function formatStamp(ms: number): string {
   const dt = new Date(ms);
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -506,7 +523,7 @@ export function SentModule(props: SentModuleProps): ReactNode {
                     className="ps-mat-btn"
                     style={{ textDecoration: "none" }}
                   >
-                    {PLATFORM_NAMES[r.platform]} {r.handle ? `@${r.handle.replace(/^@/, "")}` : ""} ↗
+                    {receiptChannelLabel(r.platform)} {r.handle ? `@${r.handle.replace(/^@/, "")}` : ""} ↗
                   </a>
                 ))}
               </div>

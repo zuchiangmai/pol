@@ -124,12 +124,29 @@ export interface CreateDeckDraftInput {
   readonly preferredLang?: string;
 }
 
+export const RECEIPT_CHANNEL_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
+type ReceiptChannel = string;
+
 export interface RecordManualPublishInput {
   readonly draftId: string;
   readonly platform: SocialPlatform;
   readonly url: string;
   readonly handle?: string;
   readonly owner?: AccountOwner;
+}
+
+export interface UpsertExternalReceiptInput {
+  readonly draftId?: string;
+  readonly noteKey?: string;
+  readonly platform: ReceiptChannel;
+  readonly url: string;
+  readonly handle?: string;
+  readonly owner?: AccountOwner;
+  readonly title?: string;
+  readonly text?: string;
+  readonly event?: string;
+  readonly from?: readonly string[];
+  readonly archiveDraft?: boolean;
 }
 
 export interface PostDraft {
@@ -159,7 +176,7 @@ export interface PostDraft {
 }
 
 export interface ExternalReceipt {
-  readonly platform: SocialPlatform;
+  readonly platform: ReceiptChannel;
   readonly id: string;
   readonly url: string;
   readonly handle?: string;

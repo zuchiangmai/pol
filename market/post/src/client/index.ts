@@ -21,6 +21,7 @@ import { type PostEventFace, PostNext, PostPromote } from "./event.tsx";
 import { type PostFace, PostPage, postUiStore } from "./page.tsx";
 import { SIGN_IN_PARAMS, type SignInReturn, signInFrom } from "./sign-in.ts";
 import { isLocalVideoFile, readPostVideo } from "./video.ts";
+import { attachZuPostBridge } from "./zupost-bridge.ts";
 
 export const inject = ["slots", "model.post"];
 
@@ -376,4 +377,31 @@ export function apply(ctx: Context): void {
       window.clearInterval(timer);
     };
   }, "post.replies.poll");
+
+  ctx.effect(
+    () =>
+      attachZuPostBridge(
+        () => model.sources.studio.getSnapshot(),
+        (fn) => model.sources.studio.subscribe(fn),
+        {
+          readFile: async (cid) => (await cmds.readFile({ cid })).bytes,
+          upsertReceipt: async (input) =>
+            cmds.upsertReceipt({
+              ...(input.draftId ? { draftId: input.draftId } : {}),
+              ...(input.noteKey ? { noteKey: input.noteKey } : {}),
+              platform: input.platform,
+              url: input.url,
+              ...(input.handle ? { handle: input.handle } : {}),
+              ...(input.owner ? { owner: input.owner } : {}),
+              ...(input.title ? { title: input.title } : {}),
+              ...(input.text ? { text: input.text } : {}),
+              ...(input.event ? { event: input.event } : {}),
+              ...(input.from ? { from: input.from } : {}),
+              ...(input.archiveDraft !== undefined ? { archiveDraft: input.archiveDraft } : {}),
+            }),
+          loadTapeQuotes: async (itemId) => (await cmds.loadTapeQuotes({ itemId })).quotes,
+        },
+      ),
+    "post.zupost.bridge",
+  );
 }
