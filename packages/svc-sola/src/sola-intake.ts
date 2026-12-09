@@ -77,6 +77,7 @@ interface Remote {
   image: string;
   plan: number | null;
   hosts: SourceHost[];
+  tags: string[];
   full: boolean;
   owner: string;
   external?: string;
@@ -90,6 +91,23 @@ const account = (v: unknown): string => {
 };
 const imageOf = (v: unknown): string => (typeof v === "string" && v.length <= 500 && IMAGE.test(v) ? v : "");
 const https = (v: unknown): string => (typeof v === "string" && HTTPS.test(v) ? v : "");
+
+function intakeTagsOf(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of v) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (trimmed.length < 1 || trimmed.length > 20) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+    if (out.length === 3) break;
+  }
+  return out;
+}
 
 function msOf(v: unknown): number | undefined {
   const s = str(v);
@@ -193,6 +211,7 @@ export function remoteOf(v: unknown, web: string): Remote | undefined {
     image: imageOf(x.image_url),
     plan: typeof cap === "number" && Number.isSafeInteger(cap) && cap >= 1 ? cap : null,
     hosts: hostsOf(x, web, groupLabel),
+    tags: intakeTagsOf(x.tags),
     full: Array.isArray(x.event_roles),
     owner: [account(owner.id), str(owner.nickname) || str(owner.name), imageOf(owner.image_url)].join("|"),
     ...(str(x.external_url) ? { external: str(x.external_url).slice(0, 2000) } : {}),
@@ -201,9 +220,9 @@ export function remoteOf(v: unknown, web: string): Remote | undefined {
 
 const V02_PAGE = /\/events\/([0-9a-f]{64})\/?$/;
 
-const FIELDS = ["title", "start", "end", "place", "tz", "plan", "image"] as const;
+const FIELDS = ["title", "start", "end", "place", "tz", "plan", "image", "tags"] as const;
 type Field = (typeof FIELDS)[number];
-type Form = { title: string; start: number; end: number; place: string; tz: string; plan: number | null; image: string };
+type Form = { title: string; start: number; end: number; place: string; tz: string; plan: number | null; image: string; tags: string[] };
 
 type Seen = Form & { owner?: string; cancelled: boolean };
 
@@ -216,6 +235,7 @@ const formOf = (x: Remote): Form => ({
   tz: x.tz,
   plan: x.plan,
   image: x.image,
+  tags: x.tags,
 });
 const bodyForm = (b: Record<string, unknown>): Form => ({
   title: str(b.title),
@@ -225,9 +245,12 @@ const bodyForm = (b: Record<string, unknown>): Form => ({
   tz: str(b.tz) || "UTC",
   plan: typeof b.plan === "number" ? b.plan : null,
   image: str(b.image),
+  tags: intakeTagsOf(b.tags),
 });
 const placeKey = (p: unknown): string => str(p).trim().replace(/\s+/g, " ").toLowerCase();
-const same = (k: Field, a: unknown, b: unknown): boolean => (k === "place" ? placeKey(a) === placeKey(b) : a === b);
+const tagsKey = (v: unknown): string => intakeTagsOf(v).join("\n");
+const same = (k: Field, a: unknown, b: unknown): boolean =>
+  k === "place" ? placeKey(a) === placeKey(b) : k === "tags" ? tagsKey(a) === tagsKey(b) : a === b;
 const seenOf = (x: Remote | "gone", was: Seen | undefined): Seen =>
   x === "gone" ? { ...(was as Seen), cancelled: true } : { ...formOf(x), owner: x.owner, cancelled: x.cancelled };
 
@@ -317,6 +340,7 @@ function snapshot(x: Remote, group: { id: string; name: string }, now: number, r
     scope: "public",
     ...(f.plan !== null ? { plan: f.plan } : {}),
     ...(f.image ? { image: f.image } : {}),
+    ...(f.tags.length > 0 ? { tags: [...f.tags] } : {}),
     ...(hosts.length
       ? {
           srcHosts: hosts.map(

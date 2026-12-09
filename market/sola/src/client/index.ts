@@ -38,6 +38,7 @@ function toRemoteArg(x: SolaRemote) {
     image: x.image,
     ...(x.plan !== null ? { plan: x.plan } : {}),
     hosts: x.hosts,
+    ...(x.tags && x.tags.length > 0 ? { tags: [...x.tags] } : {}),
     full: x.full,
   };
 }
@@ -62,6 +63,7 @@ function fromRemoteOut(x: {
   readonly image: string;
   readonly plan?: number;
   readonly hosts: SolaRemote["hosts"];
+  readonly tags?: readonly string[];
   readonly full: boolean;
 }): SolaRemote {
   return {
@@ -82,6 +84,7 @@ function fromRemoteOut(x: {
     image: x.image,
     plan: x.plan ?? null,
     hosts: x.hosts,
+    ...(x.tags && x.tags.length > 0 ? { tags: [...x.tags] } : {}),
     full: x.full,
   };
 }

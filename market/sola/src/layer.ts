@@ -21,6 +21,7 @@ import {
 import type { SolaCommandOps } from "./commands.ts";
 import {
   FROM,
+  inferSolaKind,
   NO_EVENT,
   SERVICE_MISSING,
   type SolaAccount,
@@ -67,6 +68,40 @@ const placeKey = (place: string): string =>
 
 const str = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
 const https = (v: unknown): string => (typeof v === "string" && HTTPS.test(v) ? v : "");
+
+function cleanEventTags(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of v) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (trimmed.length < 1 || trimmed.length > 20) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+    if (out.length === 3) break;
+  }
+  return out;
+}
+
+function cleanRemoteTags(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of v) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (trimmed.length < 1 || trimmed.length > 60) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+    if (out.length === 8) break;
+  }
+  return out;
+}
 
 function cleanHosts(list: unknown, fallback = ""): SolaHost[] {
   const out: SolaHost[] = [];
@@ -139,6 +174,7 @@ function eventOf(h: Happening, city: string, pending: boolean, space: SolaSpace 
     trash: h.binned !== undefined,
     plan: extra.plan !== undefined && extra.plan >= 1 ? extra.plan : null,
     image: https(extra.image),
+    tags: cleanEventTags(extra.tags),
     pending,
     space,
   };
@@ -198,6 +234,7 @@ function snapshot(
   const fallback = groupLabel || FROM;
   const hosts = resolvedHostsOf(x.hosts, fallback);
   const hostLabel = (x.host || hosts[0]?.name || fallback).slice(0, 200);
+  const tags = cleanEventTags(x.tags);
   return {
     title,
     start,
@@ -208,6 +245,7 @@ function snapshot(
     ...(x.tz ? { tz: x.tz.slice(0, 64) } : {}),
     ...(x.plan != null ? { plan: x.plan } : {}),
     ...(x.image ? { image: x.image } : {}),
+    ...(tags.length > 0 ? { tags } : {}),
     ...(hosts.length ? { srcHosts: hosts.map((h) => ({ ...h })) } : {}),
     src: {
       from: FROM,
@@ -264,13 +302,15 @@ function outgoing(e: SolaEvent, kind: string, venue: string | undefined, via = "
   const backlink = via && HTTPS.test(via) ? `${via.replace(/\/$/, "")}/events/${recordSlug(e.id, e.title)}` : "";
   if (backlink) lines.push(backlink);
   const place = e.place.trim().slice(0, 120);
+  const tags = e.tags ?? [];
   return {
     title: e.title,
     about: lines.join("\n\n").slice(0, 4000),
     start: e.start,
     ...(e.end !== null && e.end > e.start ? { end: e.end } : {}),
     ...(e.tz ? { tz: e.tz } : {}),
-    kind,
+    ...(kind ? { kind } : {}),
+    ...(tags.length > 0 ? { tags: [...tags] } : {}),
     ...(place ? { place } : {}),
     ...(venue ? { venue } : {}),
     ...(backlink ? { url: backlink } : {}),
@@ -313,6 +353,7 @@ function remoteOf(x: Record<string, unknown>, group: string): SolaRemote | undef
     image: https(x.image),
     plan,
     hosts,
+    ...(Array.isArray(x.tags) ? { tags: cleanRemoteTags(x.tags) } : {}),
     full: x.full === true,
   };
 }
@@ -779,7 +820,9 @@ export function layerOf(ctx: Ctx): LayerPart {
     const was = r.sent.get(e.id);
     if (by === "self" && was === undefined && r.bodies.get(e.id)?.v02 !== undefined) return false;
     const what = want(e, rule, picks);
-    const kind = picks.kind || rule.kind || "other";
+    const autoKind = inferSolaKind(e.title, e.tags ?? []);
+    const fallbackKind = rule.kind && rule.kind !== "other" ? rule.kind : "";
+    const kind = picks.kind || autoKind || fallbackKind;
     const spaceName = e.spaceId ? r.spaces.find((sp) => sp.id === e.spaceId)?.name : undefined;
     const matchedVenue =
       rule.venues[placeKey(e.place)] ||

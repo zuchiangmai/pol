@@ -665,3 +665,19 @@ test("nameless Social Layer owners and anonymous events fall back to the group n
     src: { id: "401", group: "Builders", host: "Real Name" },
   });
 });
+
+test("intake carries up to three <=20-char tags from Social Layer and backfills tag changes", async () => {
+  const s = setup();
+  s.sola.add("501", 2, {
+    tags: ["Longevity", "Biohacking", "longevity", "ThisTagIsWayTooLongForPolSchemaLimits", "Sleep", "AI"],
+  });
+  s.follow();
+  s.grant();
+  expect(await s.job.round()).toMatchObject({ groups: 1, took: 1, fixed: 0, ok: true });
+  expect(body(s, "501")?.tags).toEqual(["Longevity", "Biohacking", "Sleep"]);
+
+  (s.sola.events.get("501") as Record<string, unknown>).tags = ["AI", "Wellness"];
+  s.tick();
+  expect(await s.job.round()).toMatchObject({ took: 0, fixed: 1, ok: true });
+  expect(body(s, "501")?.tags).toEqual(["AI", "Wellness"]);
+});

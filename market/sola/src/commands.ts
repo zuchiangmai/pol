@@ -137,6 +137,7 @@ const remoteEventOutputSchema = s.object({
       own: s.optional(s.boolean()),
     }),
   ),
+  tags: s.optional(s.array(s.string())),
   full: s.boolean(),
 });
 
@@ -168,6 +169,7 @@ const remoteEventSchema = s.object({
   image: s.optional(s.string(500)),
   plan: s.optional(s.int()),
   hosts: s.optional(s.array(hostSchema, 8)),
+  tags: s.optional(s.array(s.string(60), 8)),
   full: s.optional(s.boolean()),
 });
 
@@ -291,6 +293,7 @@ function serializeRemote(x: SolaRemote) {
     image: x.image,
     ...(x.plan !== null ? { plan: x.plan } : {}),
     hosts: x.hosts,
+    ...(x.tags && x.tags.length > 0 ? { tags: [...x.tags] } : {}),
     full: x.full,
   };
 }
@@ -318,6 +321,7 @@ function toSolaRemote(arg: Infer<typeof remoteEventSchema>): SolaRemote {
     image: arg.image ?? "",
     plan: arg.plan ?? null,
     hosts: arg.hosts ?? [],
+    ...(arg.tags && arg.tags.length > 0 ? { tags: [...arg.tags] } : {}),
     full: arg.full === true,
   };
 }
