@@ -945,7 +945,7 @@ test("an empty conversation types example questions into the box's hint, and sto
   await type(box, "血压");
   await tick(10);
   expect(ta.value).toBe("血压");
-  expect(ta.placeholder).toBe("问问你的记录");
+  expect(ta.placeholder).toBe("\u8ba8\u8bba\u5065\u5eb7\u751f\u6d3b\u65b9\u5f0f");
 });
 
 test("a key that passed verification but couldn't be stored says so and the form is usable again", async () => {
