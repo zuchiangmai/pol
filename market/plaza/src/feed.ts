@@ -1,7 +1,10 @@
 import {
   type AppContext,
   type Material as ArchiveItem,
+  cell,
+  type DomainCalendarSnap,
   derive,
+  domainCalendarOf,
   type FileMaterial,
   fileCid,
   type Happening,
@@ -12,6 +15,7 @@ import {
   recordCodeMap,
   recordSlug,
   ref,
+  type Source,
   safeUrl,
   type Take,
   type V02Links,
@@ -39,9 +43,19 @@ import {
 import { CONFIG_KEY, SERIES_PREFIX, type ShowChoice } from "./records.ts";
 import { ruleMatchOf } from "./rules.ts";
 import { buildEventSearchText } from "./search.ts";
-import { type DeckMaterial, type PlazaCard, type PlazaIndex, type PlazaSitePage, plazaUnit, toResidentAvatar } from "./units.ts";
+import {
+  type ArchiveDomainSnap,
+  type DeckMaterial,
+  domainArchiveOf,
+  type PlazaCard,
+  type PlazaIndex,
+  type PlazaSitePage,
+  plazaUnit,
+  projectDomainArchive,
+  toResidentAvatar,
+} from "./units.ts";
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "domain.events" | "domain.archive">;
 
 const EVENTS_MAX = 240;
 const PHOTOS_MAX = 16;
@@ -811,21 +825,70 @@ function kept(was: Plaza, next: Plaza): Plaza {
 
 export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
   const cityDid = ctx.city.now().did;
-  const slice = ctx.projections.register(plazaUnit(cityDid, Shows));
+  const sharedCalendar = domainCalendarOf(ctx["domain.events"]);
+  const calendarSource = sharedCalendar ?? cell<DomainCalendarSnap>({ ready: true, happenings: [] });
+  const sharedArchive = domainArchiveOf(ctx["domain.archive"]);
+  const archiveSource = sharedArchive ?? cell<ArchiveDomainSnap | undefined>(undefined);
+  const slice = ctx.projections.register(
+    plazaUnit(cityDid, Shows, {
+      includeEvents: sharedCalendar === undefined,
+      includeArchive: sharedArchive === undefined,
+    }),
+  );
   void ctx.city.refresh().catch(() => undefined);
+
+  let disposed = false;
+  const barrierStops = new Set<() => void>();
+  ctx.effect(
+    () => () => {
+      disposed = true;
+      for (const stop of barrierStops) stop();
+      barrierStops.clear();
+    },
+    "plaza.barriers",
+  );
+
+  const waitSourceReady = async <T>(source: Source<T>, isReady: (value: T) => boolean): Promise<void> => {
+    if (disposed || isReady(source.getSnapshot())) return;
+    await new Promise<void>((resolve) => {
+      if (disposed || isReady(source.getSnapshot())) {
+        resolve();
+        return;
+      }
+      const finish = (): void => {
+        barrierStops.delete(finish);
+        stop();
+        resolve();
+      };
+      const stop = source.subscribe(() => {
+        if (disposed || isReady(source.getSnapshot())) finish();
+      });
+      barrierStops.add(finish);
+    });
+  };
+
+  const readyAll = async (): Promise<void> => {
+    await Promise.all([
+      localReady(slice),
+      sharedCalendar ? waitSourceReady(sharedCalendar, (c) => c.ready) : Promise.resolve(),
+      sharedArchive ? waitSourceReady(sharedArchive, (a) => a.read) : Promise.resolve(),
+    ]);
+  };
 
   let choices: ReadonlyMap<string, Item<ShowChoice>> = new Map();
   let offices: ReadonlySet<string> = new Set();
   let last: Plaza = EMPTY;
 
-  const plaza = derive([slice, slice.status, ctx.city.source], (data, status, city): Plaza => {
-    if (!status.ready) return last;
+  const plaza = derive([slice, slice.status, ctx.city.source, calendarSource, archiveSource], (data, status, city, cal, arc): Plaza => {
+    if (!status.ready || (sharedCalendar !== undefined && !cal.ready) || (sharedArchive !== undefined && !arc?.read)) return last;
     const now = ctx.clock.now();
-    const calendar = data.calendar(city);
-    const archive = data.archive(city);
-    const files = data.files(city);
-    const decks = data.decks(city);
-    const takes = data.takes(city);
+    const calendar = sharedCalendar ? cal.happenings : data.calendar(city);
+    const domainArc = sharedArchive && arc ? projectDomainArchive(arc, city, data.links) : undefined;
+    const calHint = sharedCalendar ? cal : undefined;
+    const archive = domainArc ? domainArc.archive : data.archive(city, calHint);
+    const files = domainArc ? domainArc.files : data.files(city, calHint);
+    const decks = domainArc ? domainArc.decks : data.decks(city, calHint);
+    const takes = domainArc ? domainArc.takes : data.takes(city, calHint);
     offices = new Set([...city.holders.curator, ...city.holders.coordinator]);
     const activeChoices = choicesOf(data.shows, offices);
     choices = activeChoices;
@@ -873,7 +936,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
   });
 
   async function ensureOffice(): Promise<string | undefined> {
-    await localReady(slice);
+    await readyAll();
     plaza.getSnapshot();
     const me = ctx.city.source.getSnapshot().me;
     if (me === undefined || !offices.has(me)) return undefined;
@@ -1010,7 +1073,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
 
   const commands = plazaCommands({
     async readPlaza(): Promise<Plaza> {
-      await localReady(slice);
+      await readyAll();
       return plaza.getSnapshot();
     },
     now: () => ctx.clock.now(),

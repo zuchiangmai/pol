@@ -1,5 +1,5 @@
 import type { Grants } from "@pol/app-kit";
-import { PAGE_SERVICES } from "@pol/app-kit";
+import { derive, PAGE_SERVICES } from "@pol/app-kit";
 import { filesOf } from "./files.ts";
 import { LOCAL, TYPES } from "./records.ts";
 import { type Ctx, gardenOf } from "./site.ts";
@@ -18,5 +18,9 @@ export const grants: Grants = {
 };
 
 export function apply(ctx: Ctx): void {
-  ctx.provide("model.garden", gardenOf(ctx, filesOf(ctx.files)));
+  const model = gardenOf(ctx, filesOf(ctx.files));
+  ctx.provide("model.garden", model);
+  ctx.provide("domain.garden", {
+    garden: derive([model.sources.garden], (snap) => snap),
+  });
 }

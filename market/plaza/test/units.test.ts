@@ -146,3 +146,32 @@ test("plazaUnit is order-invariant across events, V0.2 arc/file continuations, c
   expect(res.takes(view).map((t) => [t.body.title, t.body.event])).toEqual([["Vitalik Buterin", `${ALICE}~ev1`]]);
   expect(res.archive(view).map((it) => [it.body.title, it.body.event])).toEqual([["现场讨论", `${ALICE}~ev1`]]);
 });
+
+test("plazaUnit omits ev/* and arc/* reads when includeEvents/includeArchive are disabled", () => {
+  const unit = plazaUnit(CITY, Shows, { includeEvents: false, includeArchive: false });
+  const types = new Set(unit.reads.map((r) => r.type));
+  expect(types.has("ev/*")).toBe(false);
+  expect(types.has("arc/*")).toBe(false);
+  expect(types.has("tape/*")).toBe(false);
+  expect(types.has("live/report")).toBe(false);
+  expect(types.has("plaza/show")).toBe(true);
+  expect(types.has("site/*")).toBe(true);
+  expect(types.has("garden/name")).toBe(true);
+
+  const res = checkUnit(
+    unit,
+    [
+      rec(1, "plaza/show", `${ALICE}~ev1`, { on: true, pin: true, order: 1 }),
+      rec(2, "site/card", "card", { name: "Andy", bio: "Bio", links: [] }),
+      rec(3, "garden/name", "andy", {}),
+    ],
+    [
+      rec(4, "ev/event", "ev1", { title: "Ignored Event", start: 2000, end: 3000, place: "Hall", about: "" }),
+      rec(5, "arc/item", "i1", { kind: "note", title: "Ignored Note", text: "Hello" }),
+      rec(6, "tape/take", "t1", { event: `${ALICE}~ev1`, title: "Ignored Take", start: 2000, parts: [] }),
+    ],
+  );
+  expect(res.shows).toHaveLength(1);
+  expect(res.cards).toHaveLength(1);
+  expect(res.names.get(ALICE)).toBe("andy");
+});

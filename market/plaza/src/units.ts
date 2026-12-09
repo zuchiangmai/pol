@@ -1,9 +1,13 @@
 import {
   archiveFromHeld,
   blobSchema,
+  type Card,
+  type CardAvatar,
+  Cards,
   type CityView,
   calendarFromHeld,
   compareCid,
+  type DomainCalendarSnap,
   EMPTY_PATHS,
   entriesOf,
   type FileMaterial,
@@ -14,19 +18,23 @@ import {
   Hidden,
   type Infer,
   type Item,
+  isSource,
   LiveReports,
+  type LiveReportViewSummary,
   latest,
   liveReportArchiveKey,
   Marks,
   type Material,
   Names,
+  Pages,
   type Paths,
   parseHeld,
   type RecordType,
   record,
   ref,
   retractPath,
-  type Schema,
+  type SitePage,
+  type Source,
   s,
   type Take,
   Takes,
@@ -41,44 +49,8 @@ import type { ShowChoice } from "./records.ts";
 export const CITY_CARD_TYPE = "pol/city";
 export const CITY_CARD_KEY = "card";
 
-const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
-
-const AvatarField: Schema<ResidentAvatar> = {
-  is: (x): x is ResidentAvatar => {
-    if (!isObj(x)) return false;
-    if (x.kind === "art") return typeof x.style === "string" && typeof x.seed === "string";
-    if (x.kind === "file") return typeof x.cid === "string" && typeof x.mime === "string";
-    return false;
-  },
-};
-
-type CardAvatarRaw =
-  | { readonly style: string; readonly seed: string }
-  | { readonly file: { readonly hash: string; readonly mime: string; readonly size: number; readonly blob?: unknown } };
-
-const CardAvatarSchema: Schema<CardAvatarRaw> = {
-  is: (x): x is CardAvatarRaw => {
-    if (!isObj(x)) return false;
-    if (typeof x.style === "string" && typeof x.seed === "string") return /^[A-Za-z0-9]{1,32}$/.test(x.seed);
-    const f = x.file;
-    return (
-      isObj(f) &&
-      typeof f.hash === "string" &&
-      typeof f.mime === "string" &&
-      typeof f.size === "number" &&
-      (f.blob === undefined || blobSchema.is(f.blob))
-    );
-  },
-};
-
-const PlazaCardBody = s.object({
-  name: s.string(40),
-  bio: s.string(400),
-  direction: s.optional(s.string(200)),
-  avatar: s.optional(CardAvatarSchema),
-});
-export type PlazaCard = Infer<typeof PlazaCardBody>;
-const PlazaCards = record("site/card", PlazaCardBody);
+export type PlazaCard = Card;
+export type PlazaSitePage = SitePage & { readonly home?: boolean | undefined };
 
 const PlazaIndexBody = s.object({
   kind: s.optional(s.oneOf("garden", "static")),
@@ -88,19 +60,13 @@ const PlazaIndexBody = s.object({
 export type PlazaIndex = Infer<typeof PlazaIndexBody>;
 const PlazaIndexes = record("site/index", PlazaIndexBody);
 
-const PlazaPageBody = s.object({
-  title: s.text(120),
-  text: s.string(20_000),
-  home: s.optional(s.boolean()),
-});
-export type PlazaSitePage = Infer<typeof PlazaPageBody>;
-const PlazaPages = record("site/page", PlazaPageBody);
-
-export function toResidentAvatar(raw: CardAvatarRaw | undefined): ResidentAvatar | undefined {
+export function toResidentAvatar(raw: CardAvatar | undefined): ResidentAvatar | undefined {
   if (!raw) return undefined;
   if ("style" in raw) return { kind: "art", style: raw.style, seed: raw.seed };
-  const resolved: ResidentAvatar = { kind: "file", cid: raw.file.hash, mime: raw.file.mime };
-  return AvatarField.is(resolved) ? resolved : undefined;
+  const hash = raw.file.hash;
+  const mime = raw.file.mime;
+  if (typeof hash !== "string" || hash === "" || typeof mime !== "string" || mime === "") return undefined;
+  return { kind: "file", cid: hash, mime };
 }
 
 const DeckCoverBody = s.object({
@@ -138,6 +104,347 @@ const ArcEditBody = s.object({
 });
 type PlazaArcEdit = Infer<typeof ArcEditBody>;
 const PlazaArcEdits = record("arc/edit", ArcEditBody);
+
+export interface ArchiveDomainSnap {
+  readonly read: boolean;
+  readonly chans: ReadonlyMap<
+    string,
+    {
+      readonly id: string;
+      readonly ref: string;
+      readonly kind: "channel" | "set" | "event";
+    }
+  >;
+  readonly blocks: ReadonlyMap<
+    string,
+    {
+      readonly id: string;
+      readonly ref: string;
+      readonly by: string;
+      readonly at: number;
+      readonly kind: "text" | "link" | "image" | "video" | "file" | "audio" | "deck" | "report";
+      readonly title: string;
+      readonly body: string;
+      readonly url: string;
+      readonly pic: string;
+      readonly picType: string;
+      readonly desc: string;
+      readonly site: string;
+      readonly w: number;
+      readonly h: number;
+      readonly take: string;
+      readonly report?: string;
+      readonly dur: number;
+      readonly files?: readonly { readonly file: string; readonly size: number; readonly type: string; readonly name: string }[];
+      readonly pages?: number;
+      readonly event?: string;
+      readonly in: readonly { readonly chan: string; readonly at: number }[];
+      readonly state: "open" | "hide" | "drop";
+      readonly private: boolean;
+      readonly pending: boolean;
+      readonly archived?: boolean;
+    }
+  >;
+  readonly tapes: ReadonlyMap<
+    string,
+    {
+      readonly id: string;
+      readonly by: string;
+      readonly event: string;
+      readonly at: number;
+      readonly dur: number;
+      readonly parts: readonly {
+        readonly n: number;
+        readonly file: string;
+        readonly size: number;
+        readonly t0: number;
+        readonly dur: number;
+        readonly mime: string;
+        readonly lv: string;
+      }[];
+      readonly names: ReadonlyMap<string, string>;
+      readonly archived?: boolean;
+    }
+  >;
+  readonly reports?: ReadonlyMap<
+    string,
+    {
+      readonly id: string;
+      readonly by: string;
+      readonly event: string;
+      readonly title: string;
+      readonly about: string;
+      readonly archivedAt: number;
+      readonly people: number;
+      readonly says: number;
+      readonly undecided: number;
+      readonly agree: string;
+      readonly views: readonly LiveReportViewSummary[];
+    }
+  >;
+}
+
+export function domainArchiveOf(domainArchive: unknown): Source<ArchiveDomainSnap> | undefined {
+  if (domainArchive === null || typeof domainArchive !== "object") return undefined;
+  const candidate = (domainArchive as { readonly archive?: unknown }).archive;
+  return isSource(candidate) ? (candidate as Source<ArchiveDomainSnap>) : undefined;
+}
+
+interface ProjectedArchive {
+  readonly archive: readonly Item<Material>[];
+  readonly files: readonly Item<FileMaterial>[];
+  readonly decks: readonly Item<DeckMaterial>[];
+  readonly takes: readonly Take[];
+}
+
+function splitKey(fullRef: string, by: string, fallback: string): string {
+  if (fullRef.startsWith(`${by}~`)) return fullRef.slice(by.length + 1);
+  const tilde = fullRef.indexOf("~");
+  return tilde >= 0 ? fullRef.slice(tilde + 1) : fallback;
+}
+
+export function projectDomainArchive(arc: ArchiveDomainSnap, city: CityView, links: V02Links): ProjectedArchive {
+  const eventRefByChanId = new Map<string, string>();
+  for (const ch of arc.chans.values()) {
+    if (ch.kind === "event") eventRefByChanId.set(ch.id, ch.ref);
+  }
+
+  const eventRefOfBlock = (b: ArchiveDomainSnap["blocks"] extends ReadonlyMap<string, infer B> ? B : never): string | undefined => {
+    if (b.event) {
+      const direct = eventRefByChanId.get(b.event);
+      if (direct !== undefined) return direct;
+    }
+    let bestRef: string | undefined;
+    let bestAt = -1;
+    for (const conn of b.in) {
+      const evRef = eventRefByChanId.get(conn.chan);
+      if (evRef === undefined) continue;
+      if (conn.at > bestAt || (conn.at === bestAt && (bestRef === undefined || evRef < bestRef))) {
+        bestAt = conn.at;
+        bestRef = evRef;
+      }
+    }
+    return bestRef;
+  };
+
+  const archive: Item<Material>[] = [];
+  const files: Item<FileMaterial>[] = [];
+  const decks: Item<DeckMaterial>[] = [];
+  const audioByTake = new Map<string, { readonly title: string; readonly at: number; readonly event?: string }>();
+
+  for (const b of arc.blocks.values()) {
+    if (b.archived !== true && (b.private || b.state !== "open")) continue;
+    const event = eventRefOfBlock(b);
+    const key = splitKey(b.ref, b.by, b.id);
+    const archivedFlag = b.archived === true ? { archived: true as const } : {};
+
+    if (b.kind === "audio") {
+      if (b.take !== "") {
+        const cleanTitle = b.title === "录音" ? "" : b.title;
+        const hasTakeLead = /^(?:recording|录音)\s*[·•:-]\s*/i.test(cleanTitle);
+        audioByTake.set(b.take, {
+          title: hasTakeLead ? "" : cleanTitle,
+          at: b.at,
+          ...(event !== undefined ? { event } : {}),
+        });
+        if (hasTakeLead) {
+          archive.push({
+            cid: b.id,
+            by: b.by,
+            key,
+            at: b.at,
+            to: city.did,
+            pending: b.pending,
+            ...archivedFlag,
+            body: {
+              kind: "note",
+              title: cleanTitle,
+              ...(event !== undefined ? { event } : {}),
+            },
+          });
+        }
+      }
+      continue;
+    }
+
+    if (b.kind === "image") {
+      files.push({
+        cid: b.id,
+        by: b.by,
+        key,
+        at: b.at,
+        to: city.did,
+        pending: b.pending,
+        ...archivedFlag,
+        body: {
+          kind: "image",
+          title: b.title,
+          ...(b.body !== "" ? { about: b.body } : {}),
+          file: { cid: b.pic, type: b.picType, size: 0 },
+          ...(b.w > 0 ? { w: b.w } : {}),
+          ...(b.h > 0 ? { h: b.h } : {}),
+          ...(event !== undefined ? { event } : {}),
+        },
+      });
+      continue;
+    }
+
+    if (b.kind === "file" || b.kind === "video") {
+      const f = b.files?.[0];
+      files.push({
+        cid: b.id,
+        by: b.by,
+        key,
+        at: b.at,
+        to: city.did,
+        pending: b.pending,
+        ...archivedFlag,
+        body: {
+          kind: b.kind,
+          title: b.title,
+          ...(b.body !== "" ? { about: b.body } : {}),
+          file: {
+            cid: f?.file ?? "",
+            type: f?.type ?? "",
+            size: f?.size ?? 0,
+            ...(f?.name ? { name: f.name } : {}),
+          },
+          ...(b.w > 0 ? { w: b.w } : {}),
+          ...(b.h > 0 ? { h: b.h } : {}),
+          ...(b.dur > 0 ? { dur: b.dur } : {}),
+          ...(b.pages !== undefined && b.pages > 0 ? { pages: b.pages } : {}),
+          ...(b.pic !== "" ? { cover: { cid: b.pic, type: b.picType, size: 0, w: b.w, h: b.h } } : {}),
+          ...(event !== undefined ? { event } : {}),
+        },
+      });
+      continue;
+    }
+
+    if (b.kind === "deck") {
+      decks.push({
+        cid: b.id,
+        by: b.by,
+        key,
+        at: b.at,
+        to: city.did,
+        pending: b.pending,
+        ...archivedFlag,
+        body: {
+          title: b.title,
+          pages: b.pages ?? 0,
+          ...(b.pic !== "" ? { cover: { cid: b.pic, type: b.picType, size: 0, w: b.w, h: b.h } } : {}),
+          ...(event !== undefined ? { event } : {}),
+        },
+      });
+      continue;
+    }
+
+    if (b.kind === "link") {
+      archive.push({
+        cid: b.id,
+        by: b.by,
+        key,
+        at: b.at,
+        to: city.did,
+        pending: b.pending,
+        ...archivedFlag,
+        body: {
+          kind: "link",
+          title: b.title,
+          ...(b.url !== "" ? { url: b.url } : {}),
+          ...(b.body !== "" ? { about: b.body } : {}),
+          ...(b.desc !== "" ? { desc: b.desc } : {}),
+          ...(b.site !== "" ? { site: b.site } : {}),
+          ...(event !== undefined ? { event } : {}),
+        },
+      });
+      continue;
+    }
+
+    if (b.kind === "report") {
+      const rep = b.report ? arc.reports?.get(b.report) : undefined;
+      const text = rep
+        ? formatLiveReportSummary({
+            title: rep.title,
+            ...(rep.about !== "" ? { about: rep.about } : {}),
+            people: rep.people,
+            says: rep.says,
+            ...(rep.agree !== "" ? { agree: rep.agree } : {}),
+            ...(rep.views.length > 0 ? { views: rep.views } : {}),
+          })
+        : b.desc;
+      archive.push({
+        cid: b.id,
+        by: b.by,
+        key,
+        at: b.at,
+        to: city.did,
+        pending: b.pending,
+        ...archivedFlag,
+        body: {
+          kind: "note",
+          title: b.title,
+          ...(text !== "" ? { text } : {}),
+          ...(event !== undefined ? { event } : {}),
+        },
+      });
+      continue;
+    }
+
+    archive.push({
+      cid: b.id,
+      by: b.by,
+      key,
+      at: b.at,
+      to: city.did,
+      pending: b.pending,
+      ...archivedFlag,
+      body: {
+        kind: "note",
+        title: b.title,
+        ...(b.body !== "" ? { text: b.body } : {}),
+        ...(event !== undefined ? { event } : {}),
+      },
+    });
+  }
+
+  const residents = new Set(city.residents);
+  const takes: Take[] = [];
+  for (const t of arc.tapes.values()) {
+    if (t.archived !== true && !residents.has(links.did(t.by))) continue;
+    const key = splitKey(t.id, t.by, t.id);
+    const audio = audioByTake.get(t.id);
+    const speakers = [...t.names.entries()].map(([sp, name]) => ({ sp, name }));
+    takes.push({
+      cid: t.id,
+      by: t.by,
+      key,
+      at: audio?.at ?? t.at,
+      to: city.did,
+      pending: false,
+      ...(t.archived === true ? { archived: true as const } : {}),
+      body: {
+        event: audio?.event ?? t.event,
+        title: audio?.title ?? "",
+        start: t.at,
+        ...(t.dur > 0 ? { end: t.at + t.dur } : {}),
+        parts: t.parts,
+        ...(speakers.length > 0 ? { speakers } : {}),
+      },
+    });
+  }
+
+  return { archive, files, decks, takes };
+}
+
+function withCalendarV02(v02: V02Archive, sharedCalendar?: DomainCalendarSnap): V02Archive {
+  const hereEvent = sharedCalendar?.hereEvent;
+  if (!hereEvent) return v02;
+  return {
+    ...v02,
+    here: (raw) => hereEvent(v02.here(raw)),
+  };
+}
 
 function connectedEventsMap(connects: readonly Item<PlazaConnect>[], v02: V02Archive): Map<string, string> {
   const active = new Map<string, { readonly chan: string; readonly to: string; readonly at: number }>();
@@ -232,8 +539,9 @@ function itemsWithConnectsAndEdits(
   v02: V02Archive,
   connectedEvents: ReadonlyMap<string, string>,
   edits: ReadonlyMap<string, Item<PlazaArcEdit>>,
+  sharedCalendar?: DomainCalendarSnap,
 ): Item<Material>[] {
-  const cal = calendarFromHeld(held, city, v02);
+  const cal = sharedCalendar ? sharedCalendar.happenings : calendarFromHeld(held, city, v02);
   const calByRef = new Map(cal.map((e) => [e.ref, e]));
   const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
   const coordinators = new Set(city.holders.coordinator);
@@ -343,10 +651,10 @@ function takesWithV02(held: readonly HeldRecord[], city: CityView, v02: V02Archi
 interface PlazaSlice {
   readonly cityName: string | undefined;
   readonly calendar: (city: CityView) => readonly Happening[];
-  readonly archive: (city: CityView) => readonly Item<Material>[];
-  readonly files: (city: CityView) => readonly Item<FileMaterial>[];
-  readonly decks: (city: CityView) => readonly Item<DeckMaterial>[];
-  readonly takes: (city: CityView) => readonly Take[];
+  readonly archive: (city: CityView, sharedCalendar?: DomainCalendarSnap) => readonly Item<Material>[];
+  readonly files: (city: CityView, sharedCalendar?: DomainCalendarSnap) => readonly Item<FileMaterial>[];
+  readonly decks: (city: CityView, sharedCalendar?: DomainCalendarSnap) => readonly Item<DeckMaterial>[];
+  readonly takes: (city: CityView, sharedCalendar?: DomainCalendarSnap) => readonly Take[];
   readonly shows: readonly Item<ShowChoice>[];
   readonly cards: readonly Item<PlazaCard>[];
   readonly indexes: readonly Item<PlazaIndex>[];
@@ -355,37 +663,68 @@ interface PlazaSlice {
   readonly links: V02Links;
 }
 
-const RELEVANT = new Set(["plaza/show", "live/report", "sola/auto", "sola/account", "v02/link", "garden/name", CITY_CARD_TYPE]);
-
-function isRelevant(type: string): boolean {
-  return RELEVANT.has(type) || type.startsWith("ev/") || type.startsWith("arc/") || type.startsWith("tape/") || type.startsWith("site/");
+interface PlazaUnitOptions {
+  readonly includeEvents?: boolean;
+  readonly includeArchive?: boolean;
 }
 
-export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Paths<HeldRecord>, PlazaSlice> {
+const RELEVANT_BASE = new Set(["plaza/show", "v02/link", "garden/name", CITY_CARD_TYPE]);
+const RELEVANT_EVENTS = new Set(["sola/auto", "sola/account"]);
+
+function isRelevant(type: string, includeEvents: boolean, includeArchive: boolean): boolean {
+  if (RELEVANT_BASE.has(type) || type.startsWith("site/")) return true;
+  if (includeEvents && (RELEVANT_EVENTS.has(type) || type.startsWith("ev/"))) return true;
+  if (includeArchive && (type === "live/report" || type.startsWith("arc/") || type.startsWith("tape/"))) return true;
+  return false;
+}
+
+function asPlazaPages(items: readonly Item<SitePage>[]): Item<PlazaSitePage>[] {
+  return items.map((item) => {
+    const rawHome: unknown = Reflect.get(item.body, "home");
+    return typeof rawHome === "boolean" ? { ...item, body: { ...item.body, home: rawHome } } : item;
+  });
+}
+
+export function plazaUnit(
+  city: string,
+  Shows: RecordType<ShowChoice>,
+  options: PlazaUnitOptions = {},
+): Unit<Paths<HeldRecord>, PlazaSlice> {
+  const includeEvents = options.includeEvents ?? true;
+  const includeArchive = options.includeArchive ?? true;
+  const key = `plaza.records${includeEvents ? "" : ":noev"}${includeArchive ? "" : ":noarc"}`;
   return {
-    key: "plaza.records",
+    key,
     reads: [
-      { to: city, type: "ev/*" },
-      { to: city, type: "arc/*" },
-      { to: city, type: "tape/*" },
-      { to: city, type: "live/report" },
+      ...(includeEvents
+        ? [
+            { to: city, type: "ev/*" },
+            { to: city, type: "sola/auto" },
+            { to: city, type: "sola/account" },
+            { to: city, by: city, type: "ev/*" },
+          ]
+        : []),
+      ...(includeArchive
+        ? [
+            { to: city, type: "arc/*" },
+            { to: city, type: "tape/*" },
+            { to: city, type: "live/report" },
+            { to: city, by: city, type: "arc/*" },
+            { to: city, by: city, type: "tape/*" },
+          ]
+        : []),
       { to: city, type: "plaza/show" },
-      { to: city, type: "sola/auto" },
-      { to: city, type: "sola/account" },
       { to: city, type: "site/*" },
       { to: city, type: "garden/name" },
       { to: city, by: city, type: CITY_CARD_TYPE },
       { to: city, by: city, type: "v02/link" },
-      { to: city, by: city, type: "ev/*" },
-      { to: city, by: city, type: "arc/*" },
-      { to: city, by: city, type: "tape/*" },
       { to: city, by: city, type: "site/*" },
       { to: city, by: city, type: "garden/name" },
     ],
-    version: 8,
+    version: 9,
     init: () => EMPTY_PATHS,
     apply(state, rec, draft) {
-      if (rec.header.to !== city || !isRelevant(rec.header.type)) return state;
+      if (rec.header.to !== city || !isRelevant(rec.header.type, includeEvents, includeArchive)) return state;
       return latest(state, rec, (r) => r, draft);
     },
     retract: retractPath,
@@ -393,14 +732,12 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
       const all = entriesOf(state).map((e) => e.value);
       const v02 = v02FromHeld(all, city);
       const shows = parseHeld(all, Shows, city);
-      const connects = v02.with(PlazaConnects, parseHeld(all, PlazaConnects, city));
-      const arcEdits = v02.with(PlazaArcEdits, parseHeld(all, PlazaArcEdits, city));
-      const connectedEvents = connectedEventsMap(connects, v02);
-      const editsMap = newestEditsMap(arcEdits, v02);
+      const connects = includeArchive ? v02.with(PlazaConnects, parseHeld(all, PlazaConnects, city)) : [];
+      const arcEdits = includeArchive ? v02.with(PlazaArcEdits, parseHeld(all, PlazaArcEdits, city)) : [];
       const cards = v02
         .with(
-          PlazaCards,
-          parseHeld(all, PlazaCards, city).filter((c) => c.key === "card"),
+          Cards,
+          parseHeld(all, Cards, city).filter((c) => c.key === "card"),
         )
         .filter((c) => c.key === "card");
       const indexes = v02
@@ -409,7 +746,7 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
           parseHeld(all, PlazaIndexes, city).filter((i) => i.key === "site"),
         )
         .filter((i) => i.key === "site");
-      const pages = v02.with(PlazaPages, parseHeld(all, PlazaPages, city));
+      const pages = asPlazaPages(v02.with(Pages, parseHeld(all, Pages, city)));
 
       const names = new Map<string, string>();
       const namedAt = new Map<string, number>();
@@ -433,11 +770,34 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
 
       return {
         cityName,
-        calendar: (view) => calendarFromHeld(all, view, v02),
-        archive: (view) => itemsWithConnectsAndEdits(all, view, v02, connectedEvents, editsMap),
-        files: (view) => filesWithV02(all, view, v02, connectedEvents, editsMap),
-        decks: (view) => decksWithV02(all, view, v02, connectedEvents),
-        takes: (view) => takesWithV02(all, view, v02, connectedEvents),
+        calendar: (view) => (includeEvents ? calendarFromHeld(all, view, v02) : []),
+        archive: (view, sharedCalendar) => {
+          if (!includeArchive) return [];
+          const mergedV02 = withCalendarV02(v02, sharedCalendar);
+          return itemsWithConnectsAndEdits(
+            all,
+            view,
+            mergedV02,
+            connectedEventsMap(connects, mergedV02),
+            newestEditsMap(arcEdits, mergedV02),
+            sharedCalendar,
+          );
+        },
+        files: (view, sharedCalendar) => {
+          if (!includeArchive) return [];
+          const mergedV02 = withCalendarV02(v02, sharedCalendar);
+          return filesWithV02(all, view, mergedV02, connectedEventsMap(connects, mergedV02), newestEditsMap(arcEdits, mergedV02));
+        },
+        decks: (view, sharedCalendar) => {
+          if (!includeArchive) return [];
+          const mergedV02 = withCalendarV02(v02, sharedCalendar);
+          return decksWithV02(all, view, mergedV02, connectedEventsMap(connects, mergedV02));
+        },
+        takes: (view, sharedCalendar) => {
+          if (!includeArchive) return [];
+          const mergedV02 = withCalendarV02(v02, sharedCalendar);
+          return takesWithV02(all, view, mergedV02, connectedEventsMap(connects, mergedV02));
+        },
         shows,
         cards,
         indexes,

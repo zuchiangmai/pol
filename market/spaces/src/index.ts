@@ -1,4 +1,4 @@
-import { type Grants, PAGE_SERVICES } from "@pol/app-kit";
+import { derive, type Grants, PAGE_SERVICES } from "@pol/app-kit";
 import { type SpacesCtx, spacesOf } from "./spaces.ts";
 
 export { types } from "./types.ts";
@@ -31,5 +31,9 @@ export const grants: Grants = {
 };
 
 export function apply(ctx: SpacesCtx): void {
-  ctx.provide("model.spaces", spacesOf(ctx));
+  const model = spacesOf(ctx);
+  ctx.provide("model.spaces", model);
+  ctx.provide("domain.spaces", {
+    board: derive([model.sources.board], (snap) => snap),
+  });
 }
