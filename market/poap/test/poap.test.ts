@@ -266,3 +266,61 @@ test("commands support event-code listing, short-code issue/show/update/claim/gr
   expect(removed.ok).toBe(true);
   if (removed.ok) expect(removed.data.removed).toBe(true);
 });
+
+test("poap.list and poap.events support deterministic limit and cursor pagination", async () => {
+  const device = start(poap, {
+    me: HOST,
+    roles: ["coordinator"],
+    residents: [HOST, GUEST],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  const model = device.model<PoapModel>("poap");
+  for (const key of ["ev1", "ev2", "ev3"]) {
+    device.seed(HOST, {
+      type: "ev/event",
+      key,
+      to: CITY,
+      at: NOW - 60_000,
+      body: { title: `Event ${key}`, start: NOW, end: NOW + 3_600_000, place: "Hall", about: "", tz: "UTC" },
+    });
+  }
+  await device.settle();
+  for (const title of ["Badge A", "Badge B", "Badge C"]) {
+    device.tick(1000);
+    const out = await model.commands.issue.run({ title, mode: "manual" });
+    expect(out.ok).toBe(true);
+  }
+  await device.settle();
+
+  const d1 = await model.commands.list.run({ limit: 2 });
+  expect(d1.ok).toBe(true);
+  if (d1.ok) {
+    expect(d1.data.total).toBe(3);
+    expect(d1.data.drops).toHaveLength(2);
+    expect(d1.data.nextCursor).toBeTruthy();
+    const d2 = await model.commands.list.run({ limit: 2, cursor: d1.data.nextCursor ?? "" });
+    expect(d2.ok).toBe(true);
+    if (d2.ok) {
+      expect(d2.data.drops).toHaveLength(1);
+      expect(d2.data.nextCursor).toBeUndefined();
+      expect(new Set([...d1.data.drops, ...d2.data.drops].map((d) => d.id)).size).toBe(3);
+    }
+  }
+
+  const e1 = await model.commands.events.run({ limit: 2 });
+  expect(e1.ok).toBe(true);
+  if (e1.ok) {
+    expect(e1.data.total).toBe(3);
+    expect(e1.data.events).toHaveLength(2);
+    expect(e1.data.nextCursor).toBeTruthy();
+    const e2 = await model.commands.events.run({ limit: 2, cursor: e1.data.nextCursor ?? "" });
+    expect(e2.ok).toBe(true);
+    if (e2.ok) {
+      expect(e2.data.events).toHaveLength(1);
+      expect(e2.data.nextCursor).toBeUndefined();
+    }
+  }
+  device.dispose();
+});

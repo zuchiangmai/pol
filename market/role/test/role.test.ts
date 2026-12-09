@@ -353,3 +353,40 @@ test("cold-start removeBadge, removeCohort, grantBadge, and revokeBadge fold loc
   });
   coldRevoke.dispose();
 });
+
+test("role.list paginates badges and cohorts via limit and cursor", async () => {
+  const dev = start(roleApp, {
+    me: COORD,
+    city: CITY,
+    roles: ["coordinator"],
+    residents: [COORD, ALICE],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  for (const key of ["b1", "b2", "b3"]) {
+    dev.seed(COORD, {
+      type: "id/badge",
+      key,
+      to: CITY,
+      at: NOW - 1_000,
+      body: { title: `Badge ${key}` },
+    });
+  }
+  const model = dev.model<RoleModel>("role");
+  await dev.settle();
+
+  const p1 = await model.commands.list.run({ limit: 2 });
+  expect(p1.ok).toBe(true);
+  if (p1.ok) {
+    expect(p1.data.badges).toHaveLength(2);
+    expect(p1.data.nextCursor).toBe("2");
+    const p2 = await model.commands.list.run({ limit: 2, cursor: p1.data.nextCursor ?? "" });
+    expect(p2.ok).toBe(true);
+    if (p2.ok) {
+      expect(p2.data.badges).toHaveLength(1);
+      expect(p2.data.nextCursor).toBeUndefined();
+    }
+  }
+  dev.dispose();
+});

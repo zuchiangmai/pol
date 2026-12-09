@@ -226,6 +226,30 @@ type RetOf<D> = {
   readonly [K in keyof D]: D[K] extends { readonly run: (...args: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
 };
 
+const LIMIT_ARG = s.optional(s.doc(s.int(), "Maximum number of items to return"));
+const CURSOR_ARG = s.optional(s.doc(s.string(256), "Pagination cursor from a previous call"));
+
+function multiPageWindow(
+  lengths: readonly number[],
+  limit: number | undefined,
+  cursor: string | undefined,
+): { readonly active: boolean; readonly start: number; readonly end?: number; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  if (limit === undefined && trimmed === "") return { active: false, start: 0 };
+  const maxLen = lengths.reduce((m, n) => Math.max(m, n), 0);
+  const m = trimmed === "" ? undefined : /^(?:offset:)?(\d+)$/.exec(trimmed);
+  const start = trimmed === "" ? 0 : m ? Math.min(maxLen, Number.parseInt(m[1] ?? "0", 10)) : maxLen;
+  const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
+  const end = cap !== undefined ? start + cap : undefined;
+  const nextCursor = end !== undefined && end < maxLen ? String(end) : undefined;
+  return {
+    active: true,
+    start,
+    ...(end !== undefined ? { end } : {}),
+    ...(nextCursor !== undefined ? { nextCursor } : {}),
+  };
+}
+
 export function plazaCommands(ops: PlazaCommandOps) {
   const defs = {
     list: cmd({
@@ -236,6 +260,7 @@ export function plazaCommands(ops: PlazaCommandOps) {
         tab: s.optional(s.doc(s.oneOf("all", "shown", "hidden", "library", "heroes", "scenes"), "Subset filter (default all)")),
         rule: s.optional(s.doc(s.string(80), "Filter events matching the given theme rule ID")),
         limit: s.optional(s.doc(s.int(), "Maximum number of events to return")),
+        cursor: CURSOR_ARG,
       }),
       ret: s.object({
         city: s.optional(citySchema),
@@ -245,6 +270,7 @@ export function plazaCommands(ops: PlazaCommandOps) {
         events: s.array(eventSummarySchema),
         coming: s.array(comingSchema),
         residents: s.array(residentSchema),
+        nextCursor: s.optional(s.string()),
       }),
       nextStep: "Check local device storage and retry plaza.list.",
       async run(args) {
@@ -271,11 +297,13 @@ export function plazaCommands(ops: PlazaCommandOps) {
           const matchedRule = rules.find((r) => r.id === ruleId);
           list = matchedRule ? list.filter((e) => matchesRule(e, matchedRule)) : [];
         }
-        if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
         const soon = snap.config.showSoon ? soonOf(snap.coming, now, snap.config.dedup) : [];
-        const residents = snap.config.showResidents
+        const allResidents = snap.config.showResidents
           ? snap.residents.map((r) => ({ did: r.did, name: r.name, role: r.role, href: r.href, at: r.at }))
           : [];
+        const allEvents = list.map((e) => serializeEvent(e, codes, now, searchResult?.hitReasons.get(e.id)));
+        const allComing = soon.map((c) => serializeComing(c, codes, now));
+        const win = multiPageWindow([allEvents.length, allComing.length, allResidents.length], args.limit, args.cursor);
         return {
           ok: true,
           data: {
@@ -283,9 +311,10 @@ export function plazaCommands(ops: PlazaCommandOps) {
             mine: snap.mine,
             shownCount,
             config: snap.config,
-            events: list.map((e) => serializeEvent(e, codes, now, searchResult?.hitReasons.get(e.id))),
-            coming: soon.map((c) => serializeComing(c, codes, now)),
-            residents,
+            events: win.active ? allEvents.slice(win.start, win.end) : allEvents,
+            coming: win.active ? allComing.slice(win.start, win.end) : allComing,
+            residents: win.active ? allResidents.slice(win.start, win.end) : allResidents,
+            ...(win.nextCursor !== undefined ? { nextCursor: win.nextCursor } : {}),
           },
         };
       },
@@ -295,6 +324,8 @@ export function plazaCommands(ops: PlazaCommandOps) {
       effect: "read",
       args: s.object({
         id: s.doc(s.text(256), "Event short code, slug, or full did~key ID"),
+        limit: LIMIT_ARG,
+        cursor: CURSOR_ARG,
       }),
       ret: s.object({
         id: s.string(),
@@ -303,10 +334,11 @@ export function plazaCommands(ops: PlazaCommandOps) {
         event: s.optional(eventSummarySchema),
         photos: s.array(photoSchema),
         materials: s.array(materialSchema),
+        nextCursor: s.optional(s.string()),
       }),
       errs: { not_found: "No plaza event matches the given code or ID." },
       nextStep: "Run plaza.list to inspect event codes and retry plaza.show.",
-      async run({ id }) {
+      async run({ id, limit, cursor }) {
         const snap = await ops.readPlaza();
         const now = ops.now();
         const codes = recordCodeMap(allEventIds(snap));
@@ -315,6 +347,9 @@ export function plazaCommands(ops: PlazaCommandOps) {
         const exposure = exposureOf(snap, resolvedId);
         if (exposure.key === "none") return eventNotFound();
         const ev = snap.events.find((e) => e.id === resolvedId);
+        const allPhotos = ev?.photos ?? [];
+        const allMaterials = ev?.materials ?? [];
+        const win = multiPageWindow([allPhotos.length, allMaterials.length], limit, cursor);
         return {
           ok: true,
           data: {
@@ -322,8 +357,9 @@ export function plazaCommands(ops: PlazaCommandOps) {
             code: codes.get(resolvedId) ?? shortCodeOfId(resolvedId, codes),
             exposure: exposure.key,
             ...(ev ? { event: serializeEvent(ev, codes, now) } : {}),
-            photos: ev?.photos ?? [],
-            materials: ev?.materials ?? [],
+            photos: win.active ? allPhotos.slice(win.start, win.end) : allPhotos,
+            materials: win.active ? allMaterials.slice(win.start, win.end) : allMaterials,
+            ...(win.nextCursor !== undefined ? { nextCursor: win.nextCursor } : {}),
           },
         };
       },
@@ -333,32 +369,39 @@ export function plazaCommands(ops: PlazaCommandOps) {
       effect: "read",
       args: s.object({
         includePresets: s.optional(s.doc(s.boolean(), "Include discovered preset rules (default true)")),
+        limit: LIMIT_ARG,
+        cursor: CURSOR_ARG,
       }),
       ret: s.object({
         mode: s.oneOf("smart", "manual"),
         media: s.oneOf("photos", "covers"),
         rules: s.array(ruleSummarySchema),
         presets: s.array(ruleSchema),
+        nextCursor: s.optional(s.string()),
       }),
       nextStep: "Check local device storage and retry plaza.rules.",
       async run(args) {
         const snap = await ops.readPlaza();
         const rules = rulesOf(snap.config);
         const includePosters = snap.config.media === "covers";
+        const allRules = rules.map((r) => ({
+          id: r.id,
+          label: r.label,
+          kind: r.kind,
+          value: r.value,
+          on: r.on,
+          hits: snap.events.filter((e) => isRulePresentable(e, includePosters) && matchesRule(e, r)).length,
+        }));
+        const allPresets = args.includePresets === false ? [] : discoverPresets(snap.events, snap.coming, rules, "Hosted by individuals");
+        const win = multiPageWindow([allRules.length, allPresets.length], args.limit, args.cursor);
         return {
           ok: true,
           data: {
             mode: snap.config.mode,
             media: snap.config.media,
-            rules: rules.map((r) => ({
-              id: r.id,
-              label: r.label,
-              kind: r.kind,
-              value: r.value,
-              on: r.on,
-              hits: snap.events.filter((e) => isRulePresentable(e, includePosters) && matchesRule(e, r)).length,
-            })),
-            presets: args.includePresets === false ? [] : discoverPresets(snap.events, snap.coming, rules, "Hosted by individuals"),
+            rules: win.active ? allRules.slice(win.start, win.end) : allRules,
+            presets: win.active ? allPresets.slice(win.start, win.end) : allPresets,
+            ...(win.nextCursor !== undefined ? { nextCursor: win.nextCursor } : {}),
           },
         };
       },

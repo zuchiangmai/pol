@@ -1,6 +1,7 @@
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
 import { utf8 } from "@pol/zu";
 import { expect, test } from "vitest";
+import { postCommands } from "../src/commands.ts";
 import * as postApp from "../src/index.ts";
 import type { PostModel } from "../src/model.ts";
 
@@ -143,4 +144,128 @@ test("cold-start headless post commands handle create, update, uploadMedia, sche
   expect(model.commands.takeDown.confirm).toBe(true);
 
   dev.dispose();
+});
+
+test("post read commands support cursor pagination across list, show, accounts, quotes, and deck chapters", async () => {
+  const dev = start(postApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    residents: ["did:zu:ada"],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  const model = dev.model<PostModel>("post");
+  dev.tick(1000);
+  const d1 = await model.commands.create.run({ segments: ["Seg A", "Seg B", "Seg C"] });
+  dev.tick(1000);
+  const d2 = await model.commands.create.run({ text: "Second draft" });
+  dev.tick(1000);
+  const d3 = await model.commands.create.run({ text: "Third draft" });
+  expect(d1.ok && d2.ok && d3.ok).toBe(true);
+  if (!d1.ok) throw new Error("create failed");
+
+  const list1 = await model.commands.list.run({ limit: 1 });
+  expect(list1.ok).toBe(true);
+  if (list1.ok) {
+    expect(list1.data.drafts).toHaveLength(1);
+    expect(list1.data.nextCursor).toBe("1");
+    const list2 = await model.commands.list.run({ limit: 10, cursor: list1.data.nextCursor ?? "" });
+    expect(list2.ok).toBe(true);
+    if (list2.ok) {
+      expect(list2.data.drafts.length).toBeGreaterThanOrEqual(1);
+      expect(list2.data.nextCursor).toBeUndefined();
+    }
+  }
+
+  const show1 = await model.commands.show.run({ id: d1.data.id, limit: 2 });
+  expect(show1.ok).toBe(true);
+  if (show1.ok) {
+    expect(show1.data.segments).toHaveLength(2);
+    expect(show1.data.nextCursor).toBe("2");
+    const show2 = await model.commands.show.run({ id: d1.data.id, limit: 2, cursor: show1.data.nextCursor ?? "" });
+    expect(show2.ok).toBe(true);
+    if (show2.ok) {
+      expect(show2.data.segments).toHaveLength(1);
+      expect(show2.data.nextCursor).toBeUndefined();
+    }
+  }
+
+  const acc1 = await model.commands.accounts.run({ limit: 4 });
+  expect(acc1.ok).toBe(true);
+  if (acc1.ok) {
+    expect(acc1.data.platforms).toHaveLength(4);
+    expect(acc1.data.nextCursor).toBeTruthy();
+    const acc2 = await model.commands.accounts.run({ limit: 4, cursor: acc1.data.nextCursor ?? "" });
+    expect(acc2.ok).toBe(true);
+    if (acc2.ok) {
+      expect(acc2.data.platforms).toHaveLength(2);
+      expect(acc2.data.nextCursor).toBeUndefined();
+    }
+  }
+  const snap = model.sources.studio.getSnapshot();
+  dev.dispose();
+
+  const stub = postCommands({
+    readStudio: async () => snap,
+    createDraft: async () => "d1",
+    saveDraft: async () => {},
+    duplicateDraft: async () => "d2",
+    deleteDraft: async () => {},
+    togglePinDraft: async () => {},
+    setSlotTimes: async () => {},
+    uploadMedia: async () => ({ cid: "c", mime: "image/png" }),
+    publishDraft: async () => ({ sentCount: 0, errors: [], results: [] }),
+    scheduleDraft: async () => ({ sentCount: 0, errors: [] }),
+    unscheduleDraft: async () => {},
+    takeDownNote: async () => {},
+    refreshConnections: async () => {},
+    startPlatformAuth: async () => ({ kind: "none" }),
+    connectPlatform: async () => {},
+    disconnectPlatform: async () => {},
+    setAccountGrant: async () => {},
+    revokeAccountGrant: async () => {},
+    refreshReplies: async () => {},
+    sendReply: async () => {},
+    markRepliesSeen: async () => {},
+    polishSegment: async (t) => t,
+    loadTapeQuotes: async () => [
+      { timeMs: 0, timeLabel: "00:00", speaker: "Ada", text: "First", marked: false },
+      { timeMs: 1000, timeLabel: "00:01", speaker: "Bob", text: "Second", marked: true },
+    ],
+    updateMaterialPrefs: async () => {},
+    createDraftFromRefs: async () => "d3",
+    createEventDraft: async () => "d4",
+    splitTextToSegments: async () => [],
+    loadDeckChapters: async () => [
+      { index: 0, slide: 1, timeMs: 0, timeLabel: "00:00", heading: "Ch1", paragraphs: ["P1"] },
+      { index: 1, slide: 2, timeMs: 5000, timeLabel: "00:05", heading: "Ch2", paragraphs: ["P2"] },
+    ],
+  });
+
+  const q1 = await stub.loadTapeQuotes.run({ itemId: "arc-1", limit: 1 });
+  expect(q1.ok).toBe(true);
+  if (q1.ok) {
+    expect(q1.data.quotes).toHaveLength(1);
+    expect(q1.data.nextCursor).toBe("1");
+    const q2 = await stub.loadTapeQuotes.run({ itemId: "arc-1", limit: 1, cursor: q1.data.nextCursor ?? "" });
+    expect(q2.ok).toBe(true);
+    if (q2.ok) {
+      expect(q2.data.quotes).toHaveLength(1);
+      expect(q2.data.nextCursor).toBeUndefined();
+    }
+  }
+
+  const ch1 = await stub.loadDeckChapters.run({ itemId: "deck-1", limit: 1 });
+  expect(ch1.ok).toBe(true);
+  if (ch1.ok) {
+    expect(ch1.data.chapters).toHaveLength(1);
+    expect(ch1.data.nextCursor).toBe("1");
+    const ch2 = await stub.loadDeckChapters.run({ itemId: "deck-1", limit: 1, cursor: ch1.data.nextCursor ?? "" });
+    expect(ch2.ok).toBe(true);
+    if (ch2.ok) {
+      expect(ch2.data.chapters).toHaveLength(1);
+      expect(ch2.data.nextCursor).toBeUndefined();
+    }
+  }
 });

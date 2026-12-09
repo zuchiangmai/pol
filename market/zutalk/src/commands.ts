@@ -168,6 +168,35 @@ type RetOf<D> = {
   readonly [K in keyof D]: D[K] extends { readonly run: (...args: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
 };
 
+const CURSOR_ARG = s.optional(s.doc(s.string(256), "Pagination cursor from a previous call"));
+
+function paginateItems<T>(
+  all: readonly T[],
+  limit: number | undefined,
+  cursor: string | undefined,
+  keyOf: (item: T) => string,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  if (limit === undefined && trimmed === "") return { items: all };
+  let start = 0;
+  if (trimmed !== "") {
+    const byKey = all.findIndex((item) => keyOf(item) === trimmed);
+    if (byKey >= 0) {
+      start = byKey + 1;
+    } else {
+      const m = /^(?:offset:)?(\d+)$/.exec(trimmed);
+      start = m ? Math.min(all.length, Number.parseInt(m[1] ?? "0", 10)) : all.length;
+    }
+  }
+  const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
+  const items = cap !== undefined ? all.slice(start, start + cap) : all.slice(start);
+  const end = start + items.length;
+  if (end >= all.length || items.length === 0) return { items };
+  const last = items.at(-1);
+  const token = last !== undefined ? keyOf(last) : String(end);
+  return { items, nextCursor: token !== "" ? token : String(end) };
+}
+
 export function zutalkCommands(ops: ZutalkCommandOps) {
   const defs = {
     status: cmd({
@@ -220,9 +249,11 @@ export function zutalkCommands(ops: ZutalkCommandOps) {
         to: s.optional(s.doc(s.string(256), "Filter grants by recipient DID or u-code")),
         activeOnly: s.optional(s.doc(s.boolean(), "Only include active (unexpired) grants")),
         limit: s.optional(s.doc(s.int(), "Maximum number of grants to return")),
+        cursor: CURSOR_ARG,
       }),
       ret: s.object({
         grants: s.array(grantSchema),
+        nextCursor: s.optional(s.string()),
       }),
       nextStep: "Check local device storage and retry zutalk.grants.",
       async run(args) {
@@ -235,8 +266,15 @@ export function zutalkCommands(ops: ZutalkCommandOps) {
           const did = resolvePersonSlug(args.to.trim(), desk.residents) ?? args.to.trim();
           list = list.filter((g) => g.to === did);
         }
-        if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
-        return { ok: true, data: { grants: list.map((g) => serializeGrant(g, codes, rateMicros)) } };
+        const mapped = list.map((g) => serializeGrant(g, codes, rateMicros));
+        const page = paginateItems(mapped, args.limit, args.cursor, (g) => g.id);
+        return {
+          ok: true,
+          data: {
+            grants: page.items,
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
       },
     }),
     accounts: cmd({
@@ -245,9 +283,11 @@ export function zutalkCommands(ops: ZutalkCommandOps) {
       args: s.object({
         filter: s.optional(s.doc(s.oneOf("all", "used", "granted", "live"), "Filter accounts by usage or grant status")),
         limit: s.optional(s.doc(s.int(), "Maximum number of account rows to return")),
+        cursor: CURSOR_ARG,
       }),
       ret: s.object({
         accounts: s.array(accountSchema),
+        nextCursor: s.optional(s.string()),
       }),
       nextStep: "Check local device storage and retry zutalk.accounts.",
       async run(args) {
@@ -258,9 +298,15 @@ export function zutalkCommands(ops: ZutalkCommandOps) {
           grants: desk.grants,
           overview: desk.overview,
         });
-        let filtered = rows.filter((row) => matchesAccountFilter(row, args.filter ?? "all"));
-        if (args.limit !== undefined) filtered = filtered.slice(0, Math.max(0, Math.trunc(args.limit)));
-        return { ok: true, data: { accounts: filtered.map(serializeAccount) } };
+        const filtered = rows.filter((row) => matchesAccountFilter(row, args.filter ?? "all")).map(serializeAccount);
+        const page = paginateItems(filtered, args.limit, args.cursor, (a) => a.did);
+        return {
+          ok: true,
+          data: {
+            accounts: page.items,
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
       },
     }),
     grant: cmd({

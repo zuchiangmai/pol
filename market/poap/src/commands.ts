@@ -212,6 +212,36 @@ type RetOf<D> = {
   readonly [K in keyof D]: D[K] extends { readonly run: (...args: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
 };
 
+const LIMIT_ARG = s.optional(s.doc(s.int(), "Maximum number of items to return"));
+const CURSOR_ARG = s.optional(s.doc(s.string(256), "Pagination cursor from a previous call"));
+
+function paginateItems<T>(
+  all: readonly T[],
+  limit: number | undefined,
+  cursor: string | undefined,
+  keyOf: (item: T) => string,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  if (limit === undefined && trimmed === "") return { items: all };
+  let start = 0;
+  if (trimmed !== "") {
+    const byKey = all.findIndex((item) => keyOf(item) === trimmed);
+    if (byKey >= 0) {
+      start = byKey + 1;
+    } else {
+      const m = /^(?:offset:)?(\d+)$/.exec(trimmed);
+      start = m ? Math.min(all.length, Number.parseInt(m[1] ?? "0", 10)) : all.length;
+    }
+  }
+  const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
+  const items = cap !== undefined ? all.slice(start, start + cap) : all.slice(start);
+  const end = start + items.length;
+  if (end >= all.length || items.length === 0) return { items };
+  const last = items.at(-1);
+  const token = last !== undefined ? keyOf(last) : String(end);
+  return { items, nextCursor: token !== "" ? token : String(end) };
+}
+
 export function poapCommands(ops: PoapCommandOps) {
   const defs = {
     list: cmd({
@@ -223,6 +253,7 @@ export function poapCommands(ops: PoapCommandOps) {
         active: s.optional(s.doc(s.boolean(), "Filter by active claiming status")),
         mode: s.optional(s.doc(s.oneOf("checkin", "secret", "manual"), "Filter by distribution mode")),
         limit: s.optional(s.doc(s.int(), "Maximum number of drops to return")),
+        cursor: CURSOR_ARG,
       }),
       ret: s.object({
         city: s.optional(s.object({ id: s.string(), name: s.string(), canIssueCity: s.boolean() })),
@@ -230,6 +261,7 @@ export function poapCommands(ops: PoapCommandOps) {
         artAvailable: s.boolean(),
         total: s.int(),
         drops: s.array(dropSchema),
+        nextCursor: s.optional(s.string()),
       }),
       nextStep: "Check local device state and retry poap.list.",
       async run(args) {
@@ -245,7 +277,7 @@ export function poapCommands(ops: PoapCommandOps) {
         if (args.active !== undefined) list = list.filter((d) => d.active === args.active);
         if (args.mode !== undefined) list = list.filter((d) => d.mode === args.mode);
         const total = list.length;
-        if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
+        const page = paginateItems(list, args.limit, args.cursor, (d) => d.id);
         return {
           ok: true,
           data: {
@@ -253,7 +285,8 @@ export function poapCommands(ops: PoapCommandOps) {
             me: snap.me,
             artAvailable: snap.artAvailable,
             total,
-            drops: list.map((d) => serializeDrop(d, dropCodes, evCodes)),
+            drops: page.items.map((d) => serializeDrop(d, dropCodes, evCodes)),
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
           },
         };
       },
@@ -281,8 +314,10 @@ export function poapCommands(ops: PoapCommandOps) {
       effect: "read",
       args: s.object({
         manageable: s.optional(s.doc(s.boolean(), "Only include events the signed-in person can manage")),
+        limit: LIMIT_ARG,
+        cursor: CURSOR_ARG,
       }),
-      ret: s.object({ total: s.int(), events: s.array(eventSchema) }),
+      ret: s.object({ total: s.int(), events: s.array(eventSchema), nextCursor: s.optional(s.string()) }),
       nextStep: "Check local device state and retry poap.events.",
       async run(args) {
         const snap = await ops.readSnap();
@@ -310,7 +345,15 @@ export function poapCommands(ops: PoapCommandOps) {
               ...(d.canManage && d.secret !== "" ? { secret: d.secret } : {}),
             })),
         }));
-        return { ok: true, data: { total: items.length, events: items } };
+        const page = paginateItems(items, args.limit, args.cursor, (e) => e.id);
+        return {
+          ok: true,
+          data: {
+            total: items.length,
+            events: page.items,
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
       },
     }),
     issue: cmd({

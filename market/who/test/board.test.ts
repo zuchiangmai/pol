@@ -290,3 +290,39 @@ test("who.commands supports list, search, show by @handle/short code, issue, lin
   if (!revoked.ok) throw new Error("expected revoke ok");
   expect(revoked.data).toEqual({ revoked: true, did: GUEST, reason: "spam" });
 });
+
+test("who.list and who.search support cursor pagination and omit nextCursor on final page", async () => {
+  const CHARLIE = "did:zu:charlie";
+  const device = start(who, { me: ADA, roles: ["coordinator"], residents: [ADA, BOB, CHARLIE] });
+  device.seed(ADA, { type: "garden/name", key: "ada", to: CITY, body: {} });
+  device.seed(BOB, { type: "garden/name", key: "bob", to: CITY, body: {} });
+  device.seed(CHARLIE, { type: "garden/name", key: "charlie", to: CITY, body: {} });
+  const api = await modelOf(device);
+
+  const l1 = await api.commands.list.run({ limit: 2 });
+  expect(l1.ok).toBe(true);
+  if (l1.ok) {
+    expect(l1.data.residents).toHaveLength(2);
+    expect(l1.data.nextCursor).toBe("2");
+    const l2 = await api.commands.list.run({ limit: 2, cursor: l1.data.nextCursor ?? "" });
+    expect(l2.ok).toBe(true);
+    if (l2.ok) {
+      expect(l2.data.residents).toHaveLength(1);
+      expect(l2.data.nextCursor).toBeUndefined();
+    }
+  }
+
+  const s1 = await api.commands.search.run({ query: "did:zu:", limit: 2 });
+  expect(s1.ok).toBe(true);
+  if (s1.ok) {
+    expect(s1.data.count).toBe(3);
+    expect(s1.data.matches).toHaveLength(2);
+    expect(s1.data.nextCursor).toBeTruthy();
+    const s2 = await api.commands.search.run({ query: "did:zu:", limit: 2, cursor: s1.data.nextCursor ?? "" });
+    expect(s2.ok).toBe(true);
+    if (s2.ok) {
+      expect(s2.data.matches).toHaveLength(1);
+      expect(s2.data.nextCursor).toBeUndefined();
+    }
+  }
+});

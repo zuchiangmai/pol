@@ -384,6 +384,36 @@ type RetOf<D> = {
   readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
 };
 
+const LIMIT_ARG = s.optional(s.doc(s.int(), "Maximum number of items to return"));
+const CURSOR_ARG = s.optional(s.doc(s.string(256), "Pagination cursor from a previous call"));
+
+function paginateItems<T>(
+  all: readonly T[],
+  limit: number | undefined,
+  cursor: string | undefined,
+  keyOf: (item: T) => string,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  if (limit === undefined && trimmed === "") return { items: all };
+  let start = 0;
+  if (trimmed !== "") {
+    const byKey = all.findIndex((item) => keyOf(item) === trimmed);
+    if (byKey >= 0) {
+      start = byKey + 1;
+    } else {
+      const m = /^(?:offset:)?(\d+)$/.exec(trimmed);
+      start = m ? Math.min(all.length, Number.parseInt(m[1] ?? "0", 10)) : all.length;
+    }
+  }
+  const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
+  const items = cap !== undefined ? all.slice(start, start + cap) : all.slice(start);
+  const end = start + items.length;
+  if (end >= all.length || items.length === 0) return { items };
+  const last = items.at(-1);
+  const token = last !== undefined ? keyOf(last) : String(end);
+  return { items, nextCursor: token !== "" ? token : String(end) };
+}
+
 export function solaCommands(ops: SolaCommandOps) {
   const guard = async <T>(nextStep: string, fn: () => Promise<ActionOutcome<T>>): Promise<ActionOutcome<T>> => {
     try {
@@ -507,6 +537,7 @@ export function solaCommands(ops: SolaCommandOps) {
       args: s.object({
         filter: s.optional(s.doc(s.oneOf("all", "outgoing", "imported", "failed", "sent", "queued"), "Filter events by sync status")),
         limit: s.optional(s.doc(s.int(), "Maximum number of events to return")),
+        cursor: CURSOR_ARG,
       }),
       ret: s.object({
         city: s.optional(s.object({ id: s.string(), name: s.string() })),
@@ -532,6 +563,7 @@ export function solaCommands(ops: SolaCommandOps) {
             cityPick: s.optional(s.boolean()),
           }),
         ),
+        nextCursor: s.optional(s.string()),
       }),
       nextStep: "Check local device storage and retry sola.list.",
       async run(args) {
@@ -571,8 +603,16 @@ export function solaCommands(ops: SolaCommandOps) {
         else if (filter === "queued") items = items.filter((e) => e.sendState === "queued" || e.sendState === "pending");
 
         const total = items.length;
-        if (args.limit !== undefined) items = items.slice(0, Math.max(0, Math.trunc(args.limit)));
-        return { ok: true, data: { ...(layer.city ? { city: layer.city } : {}), total, events: items } };
+        const page = paginateItems(items, args.limit, args.cursor, (e) => e.id);
+        return {
+          ok: true,
+          data: {
+            ...(layer.city ? { city: layer.city } : {}),
+            total,
+            events: page.items,
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
       },
     }),
     pull: cmd({
@@ -1225,17 +1265,27 @@ export function solaCommands(ops: SolaCommandOps) {
       effect: "read",
       args: s.object({
         query: s.doc(s.text(120), "Search keyword or group handle"),
+        limit: LIMIT_ARG,
+        cursor: CURSOR_ARG,
       }),
       ret: s.object({
         groups: s.array(groupOutputSchema),
+        nextCursor: s.optional(s.string()),
       }),
       errs: {
         unavailable: "This server doesn't have Social Layer Outbox turned on.",
       },
       run: (args) =>
         withCity("Verify svc.sola availability and retry sola.searchGroups.", async (city) => {
-          const groups = await ops.searchGroups(city, args.query.trim());
-          return { ok: true, data: { groups: groups.map(serializeGroup) } };
+          const groups = (await ops.searchGroups(city, args.query.trim())).map(serializeGroup);
+          const page = paginateItems(groups, args.limit, args.cursor, (g) => g.id);
+          return {
+            ok: true,
+            data: {
+              groups: page.items,
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+            },
+          };
         }),
     }),
     accountGroups: cmd({
@@ -1244,9 +1294,12 @@ export function solaCommands(ops: SolaCommandOps) {
       args: s.object({
         id: s.optional(s.doc(s.string(80), "Social Layer account ID")),
         name: s.optional(s.doc(s.string(120), "Social Layer account handle")),
+        limit: LIMIT_ARG,
+        cursor: CURSOR_ARG,
       }),
       ret: s.object({
         groups: s.array(memberGroupOutputSchema),
+        nextCursor: s.optional(s.string()),
       }),
       errs: {
         unavailable: "This server doesn't have Social Layer Outbox turned on.",
@@ -1260,7 +1313,15 @@ export function solaCommands(ops: SolaCommandOps) {
             ...(id !== "" ? { id } : {}),
             ...(name !== "" ? { name } : {}),
           });
-          return { ok: true, data: { groups: groups.map((g) => ({ ...serializeGroup(g), role: g.role })) } };
+          const mapped = groups.map((g) => ({ ...serializeGroup(g), role: g.role }));
+          const page = paginateItems(mapped, args.limit, args.cursor, (g) => g.id);
+          return {
+            ok: true,
+            data: {
+              groups: page.items,
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+            },
+          };
         }),
     }),
     peek: cmd({
@@ -1309,9 +1370,12 @@ export function solaCommands(ops: SolaCommandOps) {
         from: s.optional(s.doc(s.int(), "Optional window start timestamp in milliseconds")),
         to: s.optional(s.doc(s.int(), "Optional window end timestamp in milliseconds")),
         tags: s.optional(s.doc(s.array(s.string(60), 8), "Optional tag filters")),
+        limit: LIMIT_ARG,
+        cursor: CURSOR_ARG,
       }),
       ret: s.object({
         events: s.array(remoteEventOutputSchema),
+        nextCursor: s.optional(s.string()),
       }),
       errs: {
         invalid: "Invalid Social Layer group ID.",
@@ -1320,8 +1384,15 @@ export function solaCommands(ops: SolaCommandOps) {
       run: (args) =>
         withCity("Verify svc.sola availability and group ID, then retry sola.remoteEvents.", async (city) => {
           const between = args.from !== undefined && args.to !== undefined ? { from: args.from, to: args.to } : undefined;
-          const events = await ops.pull(city, args.group.trim(), between, args.tags);
-          return { ok: true, data: { events: events.map(serializeRemote) } };
+          const events = (await ops.pull(city, args.group.trim(), between, args.tags)).map(serializeRemote);
+          const page = paginateItems(events, args.limit, args.cursor, (e) => e.id);
+          return {
+            ok: true,
+            data: {
+              events: page.items,
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+            },
+          };
         }),
     }),
   };

@@ -302,6 +302,57 @@ type RetOf<D> = {
   readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
 };
 
+const LIMIT_ARG = s.optional(s.doc(s.int(), "Maximum number of items to return"));
+const CURSOR_ARG = s.optional(s.doc(s.string(256), "Pagination cursor from a previous call"));
+
+function paginateItems<T>(
+  all: readonly T[],
+  limit: number | undefined,
+  cursor: string | undefined,
+  keyOf?: (item: T) => string,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  if (limit === undefined && trimmed === "") return { items: all };
+  let start = 0;
+  if (trimmed !== "") {
+    const byKey = keyOf ? all.findIndex((item) => keyOf(item) === trimmed) : -1;
+    if (byKey >= 0) {
+      start = byKey + 1;
+    } else {
+      const m = /^(?:offset:)?(\d+)$/.exec(trimmed);
+      start = m ? Math.min(all.length, Number.parseInt(m[1] ?? "0", 10)) : all.length;
+    }
+  }
+  const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
+  const items = cap !== undefined ? all.slice(start, start + cap) : all.slice(start);
+  const end = start + items.length;
+  if (end >= all.length || items.length === 0) return { items };
+  const last = items.at(-1);
+  const token = keyOf && last !== undefined ? keyOf(last) : String(end);
+  return { items, nextCursor: token !== "" ? token : String(end) };
+}
+
+function multiPageWindow(
+  lengths: readonly number[],
+  limit: number | undefined,
+  cursor: string | undefined,
+): { readonly active: boolean; readonly start: number; readonly end?: number; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  if (limit === undefined && trimmed === "") return { active: false, start: 0 };
+  const maxLen = lengths.reduce((m, n) => Math.max(m, n), 0);
+  const m = trimmed === "" ? undefined : /^(?:offset:)?(\d+)$/.exec(trimmed);
+  const start = trimmed === "" ? 0 : m ? Math.min(maxLen, Number.parseInt(m[1] ?? "0", 10)) : maxLen;
+  const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
+  const end = cap !== undefined ? start + cap : undefined;
+  const nextCursor = end !== undefined && end < maxLen ? String(end) : undefined;
+  return {
+    active: true,
+    start,
+    ...(end !== undefined ? { end } : {}),
+    ...(nextCursor !== undefined ? { nextCursor } : {}),
+  };
+}
+
 export function postCommands(ops: PostCommandOps) {
   const guard = async <T>(nextStep: string, fn: () => Promise<ActionOutcome<T>>, classify?: ErrorMapper): Promise<ActionOutcome<T>> => {
     try {
@@ -342,6 +393,7 @@ export function postCommands(ops: PostCommandOps) {
       args: s.object({
         scheduledOnly: s.optional(s.doc(s.boolean(), "Only include scheduled drafts")),
         limit: s.optional(s.doc(s.int(), "Maximum number of drafts and published notes to return")),
+        cursor: CURSOR_ARG,
       }),
       ret: s.object({
         me: s.optional(s.string()),
@@ -369,34 +421,33 @@ export function postCommands(ops: PostCommandOps) {
           }),
         ),
         slotTimes: s.array(s.string()),
+        nextCursor: s.optional(s.string()),
       }),
       run: (args) =>
         guard("Check local device storage and retry post.list.", async () => {
           const snap = await ops.readStudio();
           const draftCodes = recordCodeMap(snap.drafts.map((d) => d.id));
           const noteCodes = recordCodeMap(snap.posted.map((n) => n.key));
-          let drafts = args.scheduledOnly ? snap.drafts.filter((d) => d.scheduledAt !== undefined) : snap.drafts;
-          let posted = snap.posted;
-          if (args.limit !== undefined) {
-            const cap = Math.max(0, Math.trunc(args.limit));
-            drafts = drafts.slice(0, cap);
-            posted = posted.slice(0, cap);
-          }
+          const rawDrafts = args.scheduledOnly ? snap.drafts.filter((d) => d.scheduledAt !== undefined) : snap.drafts;
+          const allDrafts = rawDrafts.map((d) => summarizeDraft(d, draftCodes));
+          const allPosted = snap.posted.map((n) => ({
+            key: n.key,
+            code: noteCodes.get(n.key) ?? shortCodeOfId(n.key, noteCodes),
+            by: n.by,
+            at: n.at,
+            pending: n.pending,
+            text: n.segments.join("\n\n").slice(0, 500),
+            receiptCount: n.receipts.length,
+          }));
+          const win = multiPageWindow([allDrafts.length, allPosted.length], args.limit, args.cursor);
           return {
             ok: true,
             data: {
               ...(snap.me ? { me: snap.me } : {}),
-              drafts: drafts.map((d) => summarizeDraft(d, draftCodes)),
-              posted: posted.map((n) => ({
-                key: n.key,
-                code: noteCodes.get(n.key) ?? shortCodeOfId(n.key, noteCodes),
-                by: n.by,
-                at: n.at,
-                pending: n.pending,
-                text: n.segments.join("\n\n").slice(0, 500),
-                receiptCount: n.receipts.length,
-              })),
+              drafts: win.active ? allDrafts.slice(win.start, win.end) : allDrafts,
+              posted: win.active ? allPosted.slice(win.start, win.end) : allPosted,
               slotTimes: snap.slotTimes,
+              ...(win.nextCursor !== undefined ? { nextCursor: win.nextCursor } : {}),
             },
           };
         }),
@@ -404,7 +455,11 @@ export function postCommands(ops: PostCommandOps) {
     show: cmd({
       doc: "Inspect one post draft by short code or ID.",
       effect: "read",
-      args: s.object({ id: s.doc(s.text(128), "Draft short code or ID") }),
+      args: s.object({
+        id: s.doc(s.text(128), "Draft short code or ID"),
+        limit: LIMIT_ARG,
+        cursor: CURSOR_ARG,
+      }),
       ret: s.object({
         id: s.string(),
         code: s.string(),
@@ -427,18 +482,44 @@ export function postCommands(ops: PostCommandOps) {
         scheduledAt: s.optional(s.int()),
         event: s.optional(s.string()),
         from: s.optional(s.array(s.string())),
+        nextCursor: s.optional(s.string()),
       }),
       errs: { not_found: "Couldn’t find this draft." },
-      run: ({ id }) =>
-        withDraft(id, "Run post.list to inspect draft IDs, then retry post.show.", async (draft, code) => ({
-          ok: true,
-          data: { ...draft, code },
-        })),
+      run: ({ id, limit, cursor }) =>
+        withDraft(id, "Run post.list to inspect draft IDs, then retry post.show.", async (draft, code) => {
+          const lengths = [
+            draft.segments.length,
+            draft.targets.length,
+            ...(draft.blocks ? [draft.blocks.length] : []),
+            ...(draft.from ? [draft.from.length] : []),
+          ];
+          const win = multiPageWindow(lengths, limit, cursor);
+          return {
+            ok: true,
+            data: {
+              ...draft,
+              code,
+              ...(win.active
+                ? {
+                    segments: draft.segments.slice(win.start, win.end),
+                    targets: draft.targets.slice(win.start, win.end),
+                    ...(draft.blocks ? { blocks: draft.blocks.slice(win.start, win.end) } : {}),
+                    ...(draft.from ? { from: draft.from.slice(win.start, win.end) } : {}),
+                  }
+                : {}),
+              ...(win.nextCursor !== undefined ? { nextCursor: win.nextCursor } : {}),
+            },
+          };
+        }),
     }),
     accounts: cmd({
       doc: "Inspect connected social publishing platforms, personal/city/delegated accounts, and AI availability.",
       effect: "read",
-      args: s.object({ platform: s.optional(platformSchema) }),
+      args: s.object({
+        platform: s.optional(platformSchema),
+        limit: LIMIT_ARG,
+        cursor: CURSOR_ARG,
+      }),
       ret: s.object({
         me: s.optional(s.string()),
         aiAvailable: s.boolean(),
@@ -462,14 +543,21 @@ export function postCommands(ops: PostCommandOps) {
             ),
           }),
         ),
+        nextCursor: s.optional(s.string()),
       }),
-      run: ({ platform }) =>
+      run: ({ platform, limit, cursor }) =>
         guard("Check local device state and retry post.accounts.", async () => {
           const snap = await ops.readStudio();
-          const list = platform ? snap.platforms.filter((p) => p.platform === platform) : snap.platforms;
+          const list = (platform ? snap.platforms.filter((p) => p.platform === platform) : snap.platforms).map(serializePlatform);
+          const page = paginateItems(list, limit, cursor, (p) => p.platform);
           return {
             ok: true,
-            data: { ...(snap.me ? { me: snap.me } : {}), aiAvailable: snap.aiAvailable, platforms: list.map(serializePlatform) },
+            data: {
+              ...(snap.me ? { me: snap.me } : {}),
+              aiAvailable: snap.aiAvailable,
+              platforms: page.items,
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+            },
           };
         }),
     }),
@@ -1101,7 +1189,11 @@ export function postCommands(ops: PostCommandOps) {
     loadTapeQuotes: cmd({
       doc: "Extract timestamped transcript quotes from an archived audio material item.",
       effect: "read",
-      args: s.object({ itemId: s.doc(s.text(200), "Archive material item ID") }),
+      args: s.object({
+        itemId: s.doc(s.text(200), "Archive material item ID"),
+        limit: LIMIT_ARG,
+        cursor: CURSOR_ARG,
+      }),
       ret: s.object({
         itemId: s.string(),
         quotes: s.array(
@@ -1113,11 +1205,20 @@ export function postCommands(ops: PostCommandOps) {
             marked: s.boolean(),
           }),
         ),
+        nextCursor: s.optional(s.string()),
       }),
-      run: ({ itemId }) =>
+      run: ({ itemId, limit, cursor }) =>
         guard("Verify material item ID and retry post.loadTapeQuotes.", async () => {
           await ops.readStudio();
-          return { ok: true, data: { itemId, quotes: await ops.loadTapeQuotes(itemId) } };
+          const page = paginateItems(await ops.loadTapeQuotes(itemId), limit, cursor);
+          return {
+            ok: true,
+            data: {
+              itemId,
+              quotes: page.items,
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+            },
+          };
         }),
     }),
     updateMaterialPrefs: cmd({
@@ -1198,16 +1299,27 @@ export function postCommands(ops: PostCommandOps) {
       args: s.object({
         itemId: s.doc(s.text(256), "Archive Illustrated Deck item ID"),
         preferredLang: s.optional(s.string(40)),
+        limit: LIMIT_ARG,
+        cursor: CURSOR_ARG,
       }),
       ret: s.object({
         itemId: s.string(),
         chapters: s.array(deckChapterSchema),
+        nextCursor: s.optional(s.string()),
       }),
-      run: ({ itemId, preferredLang }) =>
-        guard("Verify deck item ID and retry post.loadDeckChapters.", async () => ({
-          ok: true,
-          data: { itemId, chapters: ops.loadDeckChapters ? await ops.loadDeckChapters(itemId, preferredLang) : [] },
-        })),
+      run: ({ itemId, preferredLang, limit, cursor }) =>
+        guard("Verify deck item ID and retry post.loadDeckChapters.", async () => {
+          const allChapters = ops.loadDeckChapters ? await ops.loadDeckChapters(itemId, preferredLang) : [];
+          const page = paginateItems(allChapters, limit, cursor);
+          return {
+            ok: true,
+            data: {
+              itemId,
+              chapters: page.items,
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+            },
+          };
+        }),
     }),
     createFromDeck: cmd({
       doc: "Convert an Archive Illustrated Deck into a structured long-form article or thread draft.",
