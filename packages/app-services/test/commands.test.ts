@@ -5,6 +5,7 @@ import type { Source } from "@pol/device";
 import { profiles } from "@pol/profiles";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
+import { servicesCommands } from "../src/commands.ts";
 import type { ServicesModel } from "../src/model.ts";
 
 let app: App | undefined;
@@ -101,4 +102,60 @@ test("services commands list, choose, manage keys, and configure personal AI wit
   expect(status.ok && status.data.personalAi?.model).toBe("qwen3:8b");
 
   expect(await model.commands.clearPersonalAi.run({})).toEqual({ ok: true, data: { cleared: true } });
+});
+
+test("services commands declare ret schemas, enforce runtime ret validation, and paginate list and status", async () => {
+  const model = await startModel();
+  for (const spec of Object.values(model.commands)) {
+    expect(spec.ret?.type).toBe("map");
+  }
+
+  await app?.ctx.use({
+    name: "multi-offers",
+    inject: ["services"],
+    apply(ctx: Context) {
+      ctx.services.offer("ai", stubSource("city-ai", "city"));
+      ctx.services.offer("link", stubSource("city-link", "city"));
+      ctx.services.offer("stt", stubSource("city-stt", "city"));
+    },
+  });
+  await app?.ctx.get("services")?.settled();
+
+  const all = await model.commands.list.run({});
+  expect(all.ok).toBe(true);
+  if (!all.ok) return;
+  const names = all.data.rows.map((r) => r.name);
+  expect(names.length).toBeGreaterThanOrEqual(3);
+
+  const l1 = await model.commands.list.run({ limit: 2 });
+  expect(l1.ok).toBe(true);
+  if (!l1.ok) return;
+  expect(l1.data.rows.map((r) => r.name)).toEqual(names.slice(0, 2));
+  expect(l1.data.nextCursor).toBe(names[1]);
+
+  const l2 = await model.commands.list.run({ limit: 2, cursor: l1.data.nextCursor ?? "" });
+  expect(l2.ok).toBe(true);
+  if (!l2.ok) return;
+  expect(l2.data.rows.map((r) => r.name)).toEqual(names.slice(2, 4));
+
+  const st1 = await model.commands.status.run({ limit: 2 });
+  expect(st1.ok).toBe(true);
+  if (!st1.ok) return;
+  expect(st1.data.rows).toHaveLength(2);
+  expect(st1.data.nextCursor).toBe("2");
+
+  const st2 = await model.commands.status.run({ limit: 10, cursor: st1.data.nextCursor ?? "" });
+  expect(st2.ok).toBe(true);
+  if (!st2.ok) return;
+  expect(st2.data.rows.map((r) => r.name)).toEqual(names.slice(2));
+  expect(st2.data.nextCursor).toBeUndefined();
+
+  const broken: ReturnType<typeof servicesCommands> = Reflect.apply(servicesCommands, undefined, [
+    {
+      snapshot: () => JSON.parse('{"rows":"not-array","cards":[],"loose":[]}'),
+    },
+  ]);
+  const rejected = await broken.status.run({});
+  expect(rejected.ok).toBe(false);
+  if (!rejected.ok) expect(rejected.error.code).toBe("invalid");
 });

@@ -77,7 +77,7 @@ export type AccountOutput = ReturnType<typeof serializeAccount>;
 
 interface Args {
   readonly whoami: Readonly<Record<string, never>>;
-  readonly accounts: Readonly<Record<string, never>>;
+  readonly accounts: { readonly limit?: number; readonly cursor?: string };
   readonly create: {
     readonly name?: string;
     readonly nickname?: string;
@@ -108,7 +108,7 @@ interface Args {
 
 interface Ret {
   readonly whoami: { readonly active?: WhoamiOutput };
-  readonly accounts: { readonly accounts: readonly AccountOutput[] };
+  readonly accounts: { readonly accounts: readonly AccountOutput[]; readonly nextCursor?: string };
   readonly create: { readonly did: string; readonly name?: string; readonly nickname?: string; readonly recoveryKey: string };
   readonly unlock: { readonly active?: WhoamiOutput };
   readonly signOut: { readonly signedOut: boolean };
@@ -138,6 +138,30 @@ function fail(
   };
 }
 
+function paginateAccounts(
+  all: readonly AccountOutput[],
+  args: { readonly limit?: number; readonly cursor?: string },
+): { readonly accounts: readonly AccountOutput[]; readonly nextCursor?: string } {
+  const raw = args.cursor?.trim() ?? "";
+  if (args.limit === undefined && raw === "") return { accounts: all };
+  let start = 0;
+  if (raw !== "") {
+    const idx = all.findIndex((item) => item.did === raw);
+    if (idx >= 0) {
+      start = idx + 1;
+    } else {
+      const m = /^(?:offset:)?(\d+)$/.exec(raw);
+      start = m ? Math.min(all.length, Number.parseInt(m[1] ?? "0", 10)) : all.length;
+    }
+  }
+  const cap = args.limit !== undefined ? Math.max(1, Math.trunc(args.limit)) : undefined;
+  const accounts = cap !== undefined ? all.slice(start, start + cap) : all.slice(start);
+  if (start + accounts.length >= all.length) return { accounts };
+  const last = accounts.at(-1)?.did ?? "";
+  const nextCursor = last !== "" && all.filter((item) => item.did === last).length === 1 ? last : String(start + accounts.length);
+  return { accounts, nextCursor };
+}
+
 export function identityCommands(ops: IdentityCommandOps) {
   return defineCommands<Args, Ret>({
     whoami: {
@@ -154,12 +178,25 @@ export function identityCommands(ops: IdentityCommandOps) {
     accounts: {
       doc: "List all accounts stored in this device's keyring.",
       effect: "read",
-      args: s.object({}),
-      ret: s.object({ accounts: s.array(accountSchema) }),
+      args: s.object({
+        limit: s.optional(s.doc(s.int(), "Maximum number of items to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+      }),
+      ret: s.object({
+        accounts: s.array(accountSchema, Number.MAX_SAFE_INTEGER),
+        nextCursor: s.optional(s.string()),
+      }),
       nextStep: "Check device keyring storage and try identity.accounts again.",
-      async run() {
-        const list = await ops.accounts();
-        return { ok: true as const, data: { accounts: list.map(serializeAccount) } };
+      async run(args) {
+        const list = (await ops.accounts()).map(serializeAccount);
+        const page = paginateAccounts(list, args);
+        return {
+          ok: true as const,
+          data: {
+            accounts: page.accounts,
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
       },
     },
     create: {

@@ -4,6 +4,7 @@ import { deviceModules, identityOf } from "@pol/device";
 import { PodService } from "@pol/pod";
 import { bodyCid, decodeVaultKeyring, deriveInitialVault, fromHex, signRecord } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
+import { vaultCommands } from "../src/commands.ts";
 import * as vaultPlugin from "../src/index.ts";
 import type { VaultModel } from "../src/model.ts";
 
@@ -143,4 +144,43 @@ test("vault CAR export -> clean device import round-trip and rotateKey execution
     expect(rotated.data.versions).toBe(2);
     expect(initialRing.currentKv).toBe(1);
   }
+});
+
+test("vault commands declare ret schemas, enforce runtime ret validation, and paginate verify failures", async () => {
+  const { model } = await makeDevice();
+  for (const spec of Object.values(model.commands)) {
+    expect(spec.ret?.type).toBe("map");
+  }
+
+  const stubbed: ReturnType<typeof vaultCommands> = Reflect.apply(vaultCommands, undefined, [
+    {
+      verifyAll: async () => ({
+        passed: 4,
+        unchecked: 1,
+        failed: [
+          { id: "cid-1", type: "pol/note", why: "bad 1" },
+          { id: "cid-2", type: "pol/note", why: "bad 2" },
+          { id: "cid-3", type: "pol/note", why: "bad 3" },
+        ],
+      }),
+      exportReadable: async () => JSON.parse("42"),
+    },
+  ]);
+
+  const v1 = await stubbed.verify.run({ limit: 2 });
+  expect(v1.ok).toBe(true);
+  if (!v1.ok) return;
+  expect(v1.data.passed).toBe(4);
+  expect(v1.data.failed.map((f) => f.id)).toEqual(["cid-1", "cid-2"]);
+  expect(v1.data.nextCursor).toBe("cid-2");
+
+  const v2 = await stubbed.verify.run({ limit: 2, cursor: v1.data.nextCursor ?? "" });
+  expect(v2.ok).toBe(true);
+  if (!v2.ok) return;
+  expect(v2.data.failed.map((f) => f.id)).toEqual(["cid-3"]);
+  expect(v2.data.nextCursor).toBeUndefined();
+
+  const rejected = await stubbed.exportReadable.run({});
+  expect(rejected.ok).toBe(false);
+  if (!rejected.ok) expect(rejected.error.code).toBe("invalid");
 });

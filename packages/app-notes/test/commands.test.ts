@@ -5,6 +5,7 @@ import { checkCommandSchemas, checkCommandsOffline } from "@pol/app-kit/testing"
 import { openNodeIdempotencyStore } from "@pol/device/node-storage";
 import { afterEach, expect, test } from "vitest";
 import { ALICE, CITY, type Rig, rig } from "../../device/test/rig.ts";
+import { notesCommands } from "../src/commands.ts";
 import { NOTE_TYPE, type NotesModel, notesModel } from "../src/index.ts";
 
 let r: Rig | undefined;
@@ -146,4 +147,41 @@ test("notes write idempotency replays identically, detects input conflicts, and 
     expect(listed.data.notes).toHaveLength(1);
     expect(listed.data.notes[0]?.text).toBe("idempotent note");
   }
+});
+
+test("notes.list paginates with limit and cursor and enforces runtime ret validation", async () => {
+  r = await rig({ city: true });
+  const model = await modelOn(r);
+
+  await model.commands.write.run({ text: "first note" });
+  await model.commands.write.run({ text: "second note" });
+  await model.commands.write.run({ text: "third note" });
+
+  const full = await model.commands.list.run({});
+  expect(full.ok).toBe(true);
+  if (!full.ok) return;
+  expect(full.data.notes).toHaveLength(3);
+  expect(full.data.nextCursor).toBeUndefined();
+  const keys = full.data.notes.map((n) => n.key);
+
+  const p1 = await model.commands.list.run({ limit: 2 });
+  expect(p1.ok).toBe(true);
+  if (!p1.ok) return;
+  expect(p1.data.notes.map((n) => n.key)).toEqual(keys.slice(0, 2));
+  expect(p1.data.nextCursor).toBe(keys[1]);
+
+  const p2 = await model.commands.list.run({ limit: 2, cursor: p1.data.nextCursor ?? "" });
+  expect(p2.ok).toBe(true);
+  if (!p2.ok) return;
+  expect(p2.data.notes.map((n) => n.key)).toEqual(keys.slice(2));
+  expect(p2.data.nextCursor).toBeUndefined();
+
+  const broken: ReturnType<typeof notesCommands> = Reflect.apply(notesCommands, undefined, [
+    {
+      list: async () => JSON.parse('[{"key":123}]'),
+    },
+  ]);
+  const rejected = await broken.list.run({});
+  expect(rejected.ok).toBe(false);
+  if (!rejected.ok) expect(rejected.error.code).toBe("invalid");
 });

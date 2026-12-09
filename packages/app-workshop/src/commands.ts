@@ -51,8 +51,14 @@ const serInstalled = ({ id, name, title, version, publisher, city, enabled, byDe
 });
 
 interface Args {
-  readonly list: { readonly search?: string; readonly category?: string; readonly includeDown?: boolean };
-  readonly installed: { readonly enabledOnly?: boolean };
+  readonly list: {
+    readonly search?: string;
+    readonly category?: string;
+    readonly includeDown?: boolean;
+    readonly limit?: number;
+    readonly cursor?: string;
+  };
+  readonly installed: { readonly enabledOnly?: boolean; readonly limit?: number; readonly cursor?: string };
   readonly visit: { readonly city: string };
   readonly install: { readonly app: string };
   readonly enable: { readonly app: string };
@@ -65,8 +71,17 @@ interface Args {
 }
 
 interface Ret {
-  readonly list: { readonly city: string; readonly read: boolean; readonly apps: readonly ReturnType<typeof serListing>[] };
-  readonly installed: { readonly apps: readonly ReturnType<typeof serInstalled>[]; readonly services: readonly string[] };
+  readonly list: {
+    readonly city: string;
+    readonly read: boolean;
+    readonly apps: readonly ReturnType<typeof serListing>[];
+    readonly nextCursor?: string;
+  };
+  readonly installed: {
+    readonly apps: readonly ReturnType<typeof serInstalled>[];
+    readonly services: readonly string[];
+    readonly nextCursor?: string;
+  };
   readonly visit: { readonly city: string };
   readonly install: { readonly id: string; readonly name: string; readonly installed: boolean };
   readonly enable: { readonly id: string; readonly enabled: boolean };
@@ -78,6 +93,7 @@ interface Ret {
   readonly setDown: { readonly id: string; readonly on: boolean };
 }
 
+const MAX = Number.MAX_SAFE_INTEGER;
 const B = s.boolean();
 const T = s.text(128);
 const CATALOG_APP = s.doc(T, "Workshop app ID or short name");
@@ -88,6 +104,59 @@ const TA = s.object({
   app: CATALOG_APP,
   on: s.doc(B, "True to set the city catalog flag, false to clear it"),
 });
+const TOGGLE_RET = s.object({ id: s.string(), on: B });
+const ENABLED_RET = s.object({ id: s.string(), enabled: B });
+
+const listingOutSchema = s.object({
+  id: s.string(),
+  name: s.string(),
+  title: s.string(),
+  summary: s.string(),
+  version: s.string(),
+  category: s.string(),
+  publisher: s.string(),
+  byDefault: B,
+  desk: B,
+  installed: B,
+  down: s.optional(B),
+});
+
+const installedOutSchema = s.object({
+  id: s.string(),
+  name: s.string(),
+  title: s.string(),
+  version: s.string(),
+  publisher: s.string(),
+  city: s.string(),
+  enabled: B,
+  byDefault: B,
+  error: s.optional(s.string(MAX)),
+  waitingVersion: s.optional(s.string()),
+});
+
+function paginateApps<T extends { readonly id: string }>(
+  all: readonly T[],
+  args: { readonly limit?: number | undefined; readonly cursor?: string | undefined },
+): { readonly apps: readonly T[]; readonly nextCursor?: string } {
+  const raw = args.cursor?.trim() ?? "";
+  if (args.limit === undefined && raw === "") return { apps: all };
+  let start = 0;
+  if (raw !== "") {
+    const idx = all.findIndex((item) => item.id === raw);
+    if (idx >= 0) {
+      start = idx + 1;
+    } else {
+      const m = /^(?:offset:)?(\d+)$/.exec(raw);
+      start = m ? Math.min(all.length, Number.parseInt(m[1] ?? "0", 10)) : all.length;
+    }
+  }
+  const cap = args.limit !== undefined ? Math.max(1, Math.trunc(args.limit)) : undefined;
+  const apps = cap !== undefined ? all.slice(start, start + cap) : all.slice(start);
+  if (start + apps.length >= all.length) return { apps };
+  const last = apps.at(-1)?.id ?? "";
+  const nextCursor = last !== "" && all.filter((item) => item.id === last).length === 1 ? last : String(start + apps.length);
+  return { apps, nextCursor };
+}
 
 const findBy = <TItem extends { readonly id: string; readonly name: string; readonly publisher: string }>(
   ref: string,
@@ -132,8 +201,16 @@ export function workshopCommands(ops: WorkshopCommandOps) {
           search: s.optional(s.doc(s.string(128), "Optional keyword filter matching app name, title, or summary")),
           category: s.optional(s.doc(s.string(64), "Optional category filter")),
           includeDown: s.optional(s.doc(B, "Include listings taken down by city coordinators")),
+          limit: s.optional(s.doc(s.int(), "Maximum number of items to return")),
+          cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
         }),
-        async run({ search, category, includeDown }) {
+        ret: s.object({
+          city: s.string(),
+          read: B,
+          apps: s.array(listingOutSchema, MAX),
+          nextCursor: s.optional(s.string()),
+        }),
+        async run({ search, category, includeDown, limit, cursor }) {
           if (!ops.market().read) await ops.open();
           const m = ops.market();
           const ids = new Set(ops.device().apps.map((a) => a.id));
@@ -145,7 +222,16 @@ export function workshopCommands(ops: WorkshopCommandOps) {
           if (cat) rows = rows.filter((x) => x.category.toLowerCase() === cat);
           const q = search?.trim().toLowerCase();
           if (q) rows = rows.filter((x) => `${x.name} ${x.title} ${x.summary}`.toLowerCase().includes(q));
-          return { ok: true, data: { city: m.city || ops.cities().shown, read: m.read, apps: rows } };
+          const page = paginateApps(rows, { limit, cursor });
+          return {
+            ok: true,
+            data: {
+              city: m.city || ops.cities().shown,
+              read: m.read,
+              apps: page.apps,
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+            },
+          };
         },
       },
       installed: {
@@ -153,12 +239,45 @@ export function workshopCommands(ops: WorkshopCommandOps) {
         effect: "read",
         args: s.object({
           enabledOnly: s.optional(s.doc(B, "Return only currently enabled apps")),
+          limit: s.optional(s.doc(s.int(), "Maximum number of items to return")),
+          cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
         }),
-        async run({ enabledOnly }) {
+        ret: s.object({
+          apps: s.array(installedOutSchema, MAX),
+          services: s.array(s.string(), MAX),
+          nextCursor: s.optional(s.string()),
+        }),
+        async run({ enabledOnly, limit, cursor }) {
           if (!ops.market().read) await ops.open();
           const d = ops.device();
-          const apps = (enabledOnly ? d.apps.filter((a) => a.enabled) : d.apps).map(serInstalled);
-          return { ok: true, data: { apps, services: [...d.services].sort() } };
+          const allApps = (enabledOnly ? d.apps.filter((a) => a.enabled) : d.apps).map(serInstalled);
+          const allServices = [...d.services].sort();
+          const raw = cursor?.trim() ?? "";
+          if (limit === undefined && raw === "") {
+            return { ok: true, data: { apps: allApps, services: allServices } };
+          }
+          const maxLen = Math.max(allApps.length, allServices.length);
+          let start = 0;
+          if (raw !== "") {
+            const idx = allApps.findIndex((a) => a.id === raw);
+            if (idx >= 0) {
+              start = idx + 1;
+            } else {
+              const m = /^(?:offset:)?(\d+)$/.exec(raw);
+              start = m ? Math.min(maxLen, Number.parseInt(m[1] ?? "0", 10)) : maxLen;
+            }
+          }
+          const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
+          const end = cap !== undefined ? start + cap : undefined;
+          const nextCursor = end !== undefined && end < maxLen ? String(end) : undefined;
+          return {
+            ok: true,
+            data: {
+              apps: allApps.slice(start, end),
+              services: allServices.slice(start, end),
+              ...(nextCursor !== undefined ? { nextCursor } : {}),
+            },
+          };
         },
       },
       visit: {
@@ -167,6 +286,7 @@ export function workshopCommands(ops: WorkshopCommandOps) {
         args: s.object({
           city: s.doc(T, "Target city DID to browse"),
         }),
+        ret: s.object({ city: s.string() }),
         nextStep: "Pass DID.",
         async run({ city }) {
           const target = city.trim();
@@ -178,6 +298,7 @@ export function workshopCommands(ops: WorkshopCommandOps) {
         doc: "Install an app from the current city Workshop catalog onto this device.",
         effect: "write",
         args: AA,
+        ret: s.object({ id: s.string(), name: s.string(), installed: B }),
         nextStep: "workshop.list",
         async run({ app }) {
           if (!ops.market().read) await ops.open();
@@ -193,6 +314,7 @@ export function workshopCommands(ops: WorkshopCommandOps) {
         doc: "Enable a disabled app that is already installed on this device.",
         effect: "write",
         args: IA,
+        ret: ENABLED_RET,
         run: ({ app }) =>
           onInst(
             app,
@@ -204,6 +326,7 @@ export function workshopCommands(ops: WorkshopCommandOps) {
         doc: "Disable an installed app on this device without removing its local data.",
         effect: "write",
         args: IA,
+        ret: ENABLED_RET,
         run: ({ app }) =>
           onInst(
             app,
@@ -216,18 +339,21 @@ export function workshopCommands(ops: WorkshopCommandOps) {
         effect: "write",
         confirm: true,
         args: IA,
+        ret: s.object({ id: s.string(), removed: B }),
         run: ({ app }) => onInst(app, ops.uninstall, (id) => ({ id, removed: true })),
       },
       update: {
         doc: "Update an installed app on this device to the latest approved Workshop release.",
         effect: "write",
         args: IA,
+        ret: s.object({ id: s.string(), updated: B }),
         run: ({ app }) => onInst(app, ops.update, (id) => ({ id, updated: true })),
       },
       setDefault: {
         doc: "Add or remove a Workshop app from the city default auto-installed app set (coordinator only).",
         effect: "write",
         args: TA,
+        ret: TOGGLE_RET,
         nextStep: "Check role.",
         run: ({ app, on }) => toggle(app, on, ops.setDefault),
       },
@@ -235,6 +361,7 @@ export function workshopCommands(ops: WorkshopCommandOps) {
         doc: "Pin or unpin a Workshop app on the city home desk for residents (coordinator only).",
         effect: "write",
         args: TA,
+        ret: TOGGLE_RET,
         nextStep: "Check role.",
         run: ({ app, on }) => toggle(app, on, ops.setDesk),
       },
@@ -243,6 +370,7 @@ export function workshopCommands(ops: WorkshopCommandOps) {
         effect: "write",
         confirm: true,
         args: TA,
+        ret: TOGGLE_RET,
         nextStep: "Check role.",
         run: ({ app, on }) => toggle(app, on, ops.setDown),
       },

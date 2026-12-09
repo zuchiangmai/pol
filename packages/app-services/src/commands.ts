@@ -12,8 +12,8 @@ interface ServicesCommandOps {
 }
 
 interface Args {
-  readonly status: Readonly<Record<string, never>>;
-  readonly list: { readonly service?: string };
+  readonly status: { readonly limit?: number; readonly cursor?: string };
+  readonly list: { readonly service?: string; readonly limit?: number; readonly cursor?: string };
   readonly choose: { readonly service: string; readonly source?: string };
   readonly setKey: { readonly name: string; readonly value: string };
   readonly deleteKey: { readonly name: string };
@@ -29,8 +29,8 @@ interface Args {
 }
 
 interface Ret {
-  readonly status: Services;
-  readonly list: { readonly rows: readonly ServiceRow[] };
+  readonly status: Services & { readonly nextCursor?: string };
+  readonly list: { readonly rows: readonly ServiceRow[]; readonly nextCursor?: string };
   readonly choose: { readonly service: string; readonly source?: string };
   readonly setKey: { readonly name: string; readonly set: boolean };
   readonly deleteKey: { readonly name: string; readonly deleted: boolean };
@@ -39,7 +39,82 @@ interface Ret {
   readonly clearPersonalAi: { readonly cleared: boolean };
 }
 
+const MAX = Number.MAX_SAFE_INTEGER;
 const { object: obj, optional: opt, string: str, text: txt } = s;
+
+const sourceSchema = obj({
+  id: str(),
+  kind: s.oneOf("city", "local", "app"),
+  label: str(),
+});
+
+const serviceRowSchema = obj({
+  name: str(),
+  sources: s.array(sourceSchema, MAX),
+  chosen: opt(str()),
+  active: opt(str()),
+});
+
+const sourceKeySchema = obj({
+  name: str(),
+  secret: s.boolean(),
+  value: opt(str(MAX)),
+  set: s.boolean(),
+  hosts: s.array(str(), MAX),
+});
+
+const sourceCardSchema = obj({
+  source: sourceSchema,
+  services: s.array(str(), MAX),
+  keys: s.array(sourceKeySchema, MAX),
+});
+
+const socialAccountSchema = obj({
+  platform: s.oneOf("x", "ins", "fb", "threads", "bsky", "farcaster"),
+  on: s.boolean(),
+  broken: s.boolean(),
+  authKind: str(),
+  queued: s.int(),
+  account: opt(
+    obj({
+      id: str(),
+      handle: str(),
+      name: str(),
+      avatar: opt(str(2048)),
+    }),
+  ),
+});
+
+const personalAiSchema = obj({
+  label: str(),
+  baseUrl: str(2048),
+  model: str(),
+  hasKey: s.boolean(),
+});
+
+function paginateRows(
+  all: readonly ServiceRow[],
+  args: { readonly limit?: number | undefined; readonly cursor?: string | undefined },
+): { readonly rows: readonly ServiceRow[]; readonly nextCursor?: string } {
+  const raw = args.cursor?.trim() ?? "";
+  if (args.limit === undefined && raw === "") return { rows: all };
+  let start = 0;
+  if (raw !== "") {
+    const idx = all.findIndex((item) => item.name === raw);
+    if (idx >= 0) {
+      start = idx + 1;
+    } else {
+      const m = /^(?:offset:)?(\d+)$/.exec(raw);
+      start = m ? Math.min(all.length, Number.parseInt(m[1] ?? "0", 10)) : all.length;
+    }
+  }
+  const cap = args.limit !== undefined ? Math.max(1, Math.trunc(args.limit)) : undefined;
+  const rows = cap !== undefined ? all.slice(start, start + cap) : all.slice(start);
+  if (start + rows.length >= all.length) return { rows };
+  const last = rows.at(-1)?.name ?? "";
+  const nextCursor = last !== "" && all.filter((item) => item.name === last).length === 1 ? last : String(start + rows.length);
+  return { rows, nextCursor };
+}
 
 export function servicesCommands(ops: ServicesCommandOps) {
   return defineCommands<Args, Ret>(
@@ -47,8 +122,49 @@ export function servicesCommands(ops: ServicesCommandOps) {
       status: {
         doc: "Show full service provider status, source cards, local API keys, and personal AI settings.",
         effect: "read",
-        async run() {
-          return { ok: true as const, data: ops.snapshot() };
+        args: obj({
+          limit: opt(s.doc(s.int(), "Maximum number of items to return")),
+          cursor: opt(s.doc(str(256), "Pagination cursor from a previous call")),
+        }),
+        ret: obj({
+          rows: s.array(serviceRowSchema, MAX),
+          cards: s.array(sourceCardSchema, MAX),
+          loose: s.array(sourceKeySchema, MAX),
+          social: opt(s.array(socialAccountSchema, MAX)),
+          personalAi: opt(personalAiSchema),
+          nextCursor: opt(str()),
+        }),
+        async run({ limit, cursor }) {
+          const snap = ops.snapshot();
+          const raw = cursor?.trim() ?? "";
+          if (limit === undefined && raw === "") {
+            return { ok: true as const, data: snap };
+          }
+          const maxLen = Math.max(snap.rows.length, snap.cards.length, snap.loose.length, snap.social?.length ?? 0);
+          let start = 0;
+          if (raw !== "") {
+            const idx = snap.rows.findIndex((r) => r.name === raw);
+            if (idx >= 0) {
+              start = idx + 1;
+            } else {
+              const m = /^(?:offset:)?(\d+)$/.exec(raw);
+              start = m ? Math.min(maxLen, Number.parseInt(m[1] ?? "0", 10)) : maxLen;
+            }
+          }
+          const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
+          const end = cap !== undefined ? start + cap : undefined;
+          const nextCursor = end !== undefined && end < maxLen ? String(end) : undefined;
+          return {
+            ok: true as const,
+            data: {
+              rows: snap.rows.slice(start, end),
+              cards: snap.cards.slice(start, end),
+              loose: snap.loose.slice(start, end),
+              ...(snap.social !== undefined ? { social: snap.social.slice(start, end) } : {}),
+              ...(snap.personalAi !== undefined ? { personalAi: snap.personalAi } : {}),
+              ...(nextCursor !== undefined ? { nextCursor } : {}),
+            },
+          };
         },
       },
       list: {
@@ -56,11 +172,25 @@ export function servicesCommands(ops: ServicesCommandOps) {
         effect: "read",
         args: obj({
           service: opt(s.doc(str(64), "Optional service capability name to filter (for example llm or ai)")),
+          limit: opt(s.doc(s.int(), "Maximum number of items to return")),
+          cursor: opt(s.doc(str(256), "Pagination cursor from a previous call")),
         }),
-        async run({ service }) {
+        ret: obj({
+          rows: s.array(serviceRowSchema, MAX),
+          nextCursor: opt(str()),
+        }),
+        async run({ service, limit, cursor }) {
           const all = ops.snapshot().rows;
           const q = service?.trim();
-          return { ok: true as const, data: { rows: q ? all.filter((r) => r.name === q) : all } };
+          const filtered = q ? all.filter((r) => r.name === q) : all;
+          const page = paginateRows(filtered, { limit, cursor });
+          return {
+            ok: true as const,
+            data: {
+              rows: page.rows,
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+            },
+          };
         },
       },
       choose: {
@@ -70,6 +200,7 @@ export function servicesCommands(ops: ServicesCommandOps) {
           service: s.doc(txt(64), "Service capability name (for example llm)"),
           source: opt(s.doc(str(128), "Provider source ID to activate; omit or pass empty string to reset")),
         }),
+        ret: obj({ service: str(), source: opt(str()) }),
         nextStep: "Run services.list.",
         async run({ service, source }) {
           const clean = service.trim();
@@ -86,6 +217,7 @@ export function servicesCommands(ops: ServicesCommandOps) {
           name: s.doc(txt(128), "Environment key name (for example OPENAI_API_KEY)"),
           value: s.doc(str(10_000), "Secret key or configuration value"),
         }),
+        ret: obj({ name: str(), set: s.boolean() }),
         async run({ name, value }) {
           const n = name.trim();
           await ops.setKey(n, value);
@@ -98,6 +230,7 @@ export function servicesCommands(ops: ServicesCommandOps) {
         args: obj({
           name: s.doc(txt(128), "Environment key name to delete"),
         }),
+        ret: obj({ name: str(), deleted: s.boolean() }),
         async run({ name }) {
           const n = name.trim();
           await ops.deleteKey(n);
@@ -110,6 +243,7 @@ export function servicesCommands(ops: ServicesCommandOps) {
         args: obj({
           text: s.doc(str(100_000), "Multiline .env text containing KEY=VALUE pairs"),
         }),
+        ret: obj({ imported: s.int() }),
         nextStep: "Check .env.",
         async run({ text }) {
           return { ok: true as const, data: { imported: await ops.importEnv(text) } };
@@ -125,6 +259,7 @@ export function servicesCommands(ops: ServicesCommandOps) {
           key: opt(s.doc(str(2048), "Optional API key for the endpoint")),
           activate: opt(s.doc(s.boolean(), "Set true to immediately select this personal AI provider")),
         }),
+        ret: obj({ configured: s.boolean(), baseUrl: str(2048), model: str() }),
         async run(args) {
           const fn = ops.configurePersonalAi;
           if (!fn) return refused("unavailable", "The city doesn’t offer this.", undefined, "Unsupported.");
@@ -139,6 +274,7 @@ export function servicesCommands(ops: ServicesCommandOps) {
       clearPersonalAi: {
         doc: "Remove the configured personal AI endpoint and credentials from this device.",
         effect: "write",
+        ret: obj({ cleared: s.boolean() }),
         async run() {
           const fn = ops.clearPersonalAi;
           if (!fn) return refused("unavailable", "The city doesn’t offer this.", undefined, "Unsupported.");

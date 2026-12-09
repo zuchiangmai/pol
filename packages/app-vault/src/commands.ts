@@ -1,4 +1,4 @@
-import { defineCommands, refused, s } from "@pol/app-kit";
+import { defineCommands, refused, type Schema, s } from "@pol/app-kit";
 import type { PodFolderSnapshot } from "@pol/contract/pod";
 import { concatAll } from "@pol/zu";
 import type {
@@ -62,7 +62,7 @@ interface Args {
   readonly previewArchive: { readonly bytes: Uint8Array };
   readonly importCar: { readonly bytes: Uint8Array; readonly syncToCity?: boolean; readonly passphrase?: string };
   readonly rotateKey: Readonly<Record<string, never>>;
-  readonly verify: Readonly<Record<string, never>>;
+  readonly verify: { readonly limit?: number; readonly cursor?: string };
   readonly inspect: { readonly id: string; readonly raw?: boolean };
   readonly sync: { readonly action: "hostSpace" | "pinFiles" | "recover" | "pushPortable" };
   readonly clear: { readonly cityDid?: string; readonly space?: string; readonly type?: string };
@@ -76,7 +76,7 @@ interface Ret {
   readonly previewArchive: VaultImportPreview;
   readonly importCar: VaultImportResult;
   readonly rotateKey: VaultRotateResult;
-  readonly verify: VaultCheckResult;
+  readonly verify: VaultCheckResult & { readonly nextCursor?: string };
   readonly inspect: { readonly entry?: VaultEntryDetail; readonly json: string };
   readonly sync: {
     readonly action: string;
@@ -91,6 +91,7 @@ interface Ret {
   readonly folder: { readonly status: PodFolderSnapshot["status"] };
 }
 
+const MAX = Number.MAX_SAFE_INTEGER;
 const { object: obj, optional: opt, string: str, oneOf: one } = s;
 const bool = s.boolean();
 const scopeOpt = opt(one("mine", "all"));
@@ -98,12 +99,83 @@ const carBytes = s.bytes(200_000_000);
 const passOpt = opt(str(256));
 const notFound = () => refused("not_found", "Record Not Found", "id", "Run vault.status.");
 
+const folderStatusSchema = one("unsupported", "idle", "needs-permission", "syncing", "active", "error");
+
+const wordValueSchema: Schema<string | number> = {
+  is: (v): v is string | number => typeof v === "string" || (typeof v === "number" && Number.isFinite(v)),
+  field: { type: "any" },
+};
+
+const wordsSchema = obj({
+  s: str(MAX),
+  values: opt(s.record(wordValueSchema)),
+});
+
+const vaultRefusalSchema = obj({
+  id: str(),
+  why: str(MAX),
+  words: opt(wordsSchema),
+});
+
+const vaultEntryDetailSchema = obj({
+  id: str(),
+  ref: str(),
+  title: str(MAX),
+  at: s.int(),
+  bytes: s.int(),
+  rows: s.array(obj({ label: str(), value: str(MAX) }), MAX),
+  json: str(MAX),
+});
+
+const vaultFailedSchema = obj({
+  id: str(),
+  type: str(),
+  why: str(MAX),
+});
+
+function paginateFailed(
+  all: VaultCheckResult["failed"],
+  args: { readonly limit?: number; readonly cursor?: string },
+): { readonly failed: VaultCheckResult["failed"]; readonly nextCursor?: string } {
+  const raw = args.cursor?.trim() ?? "";
+  if (args.limit === undefined && raw === "") return { failed: all };
+  let start = 0;
+  if (raw !== "") {
+    const idx = all.findIndex((item) => item.id === raw);
+    if (idx >= 0) {
+      start = idx + 1;
+    } else {
+      const m = /^(?:offset:)?(\d+)$/.exec(raw);
+      start = m ? Math.min(all.length, Number.parseInt(m[1] ?? "0", 10)) : all.length;
+    }
+  }
+  const cap = args.limit !== undefined ? Math.max(1, Math.trunc(args.limit)) : undefined;
+  const failed = cap !== undefined ? all.slice(start, start + cap) : all.slice(start);
+  if (start + failed.length >= all.length) return { failed };
+  const last = failed.at(-1)?.id ?? "";
+  const nextCursor = last !== "" && all.filter((item) => item.id === last).length === 1 ? last : String(start + failed.length);
+  return { failed, nextCursor };
+}
+
 export function vaultCommands(ops: VaultCommandOps) {
   return defineCommands<Args, Ret>(
     {
       status: {
         doc: "Local vault counts and folder status.",
         effect: "read",
+        ret: obj({
+          me: str(),
+          seals: bool,
+          cityDid: str(),
+          cityName: str(),
+          entries: s.int(),
+          records: s.int(),
+          mediaCached: s.int(),
+          mediaMissing: s.int(),
+          deviceItems: s.int(),
+          folderStatus: folderStatusSchema,
+          folderDidDir: str(),
+        }),
         async run() {
           return { ok: true, data: statusOf(await ops.snapshot(), ops.folderSnapshot()) };
         },
@@ -112,7 +184,7 @@ export function vaultCommands(ops: VaultCommandOps) {
         doc: "Export vault as CAR bytes.",
         effect: "read",
         args: obj({ scope: scopeOpt, includeFiles: opt(bool), includeLocalData: opt(bool), passphrase: passOpt }),
-        ret: obj({ bytes: s.bytes(), byteLength: s.int() }),
+        ret: obj({ bytes: s.bytes(MAX), byteLength: s.int() }),
         async run(args) {
           const bytes = concatAll(await ops.exportCar(args));
           return { ok: true as const, data: { bytes, byteLength: bytes.byteLength } };
@@ -122,6 +194,7 @@ export function vaultCommands(ops: VaultCommandOps) {
         doc: "Export vault as readable JSON.",
         effect: "read",
         args: obj({ scope: scopeOpt }),
+        ret: obj({ json: str(MAX) }),
         async run({ scope }) {
           return { ok: true as const, data: { json: await ops.exportReadable(scope ?? "mine") } };
         },
@@ -130,6 +203,13 @@ export function vaultCommands(ops: VaultCommandOps) {
         doc: "Preview CAR or JSON archive bytes.",
         effect: "read",
         args: obj({ bytes: carBytes }),
+        ret: obj({
+          totalItems: s.int(),
+          syncCount: s.int(),
+          localOnlyCount: s.int(),
+          cityName: str(),
+          needsPassphrase: bool,
+        }),
         nextStep: "Pass valid archive.",
         async run({ bytes }) {
           return { ok: true as const, data: await ops.previewArchive(bytes) };
@@ -139,6 +219,18 @@ export function vaultCommands(ops: VaultCommandOps) {
         doc: "Import CAR or JSON archive bytes.",
         effect: "write",
         args: obj({ bytes: carBytes, syncToCity: opt(bool), passphrase: passOpt }),
+        ret: obj({
+          format: one("car", "records-json", "disk"),
+          recordsKept: s.int(),
+          recordsHeld: s.int(),
+          blobsKept: s.int(),
+          blobsHeld: s.int(),
+          localItemsRestored: s.int(),
+          syncedRecords: s.int(),
+          localOnlyRecords: s.int(),
+          needsPassphrase: bool,
+          refused: s.array(vaultRefusalSchema, MAX),
+        }),
         nextStep: "Verify archive.",
         async run({ bytes, syncToCity, passphrase }) {
           return {
@@ -163,14 +255,35 @@ export function vaultCommands(ops: VaultCommandOps) {
       verify: {
         doc: "Verify local vault records.",
         effect: "read",
-        async run() {
-          return { ok: true as const, data: await ops.verifyAll() };
+        args: obj({
+          limit: opt(s.doc(s.int(), "Maximum number of items to return")),
+          cursor: opt(s.doc(str(256), "Pagination cursor from a previous call")),
+        }),
+        ret: obj({
+          passed: s.int(),
+          unchecked: s.int(),
+          failed: s.array(vaultFailedSchema, MAX),
+          nextCursor: opt(str()),
+        }),
+        async run(args) {
+          const checked = await ops.verifyAll();
+          const page = paginateFailed(checked.failed, args);
+          return {
+            ok: true as const,
+            data: {
+              passed: checked.passed,
+              unchecked: checked.unchecked,
+              failed: page.failed,
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+            },
+          };
         },
       },
       inspect: {
         doc: "Inspect vault entry or raw record.",
         effect: "read",
         args: obj({ id: s.text(512), raw: opt(bool) }),
+        ret: obj({ entry: opt(vaultEntryDetailSchema), json: str(MAX) }),
         nextStep: "Verify ID.",
         async run({ id, raw }) {
           if (raw) {
@@ -185,6 +298,15 @@ export function vaultCommands(ops: VaultCommandOps) {
         doc: "Sync vault with city host.",
         effect: "write",
         args: obj({ action: one("hostSpace", "pinFiles", "recover", "pushPortable") }),
+        ret: obj({
+          action: str(),
+          fetched: opt(s.int()),
+          stillMissing: opt(s.int()),
+          before: opt(s.int()),
+          after: opt(s.int()),
+          queuedRecords: opt(s.int()),
+          queuedFiles: opt(s.int()),
+        }),
         nextStep: "Check host.",
         async run({ action }) {
           if (action === "hostSpace") {
@@ -200,6 +322,7 @@ export function vaultCommands(ops: VaultCommandOps) {
         doc: "Clear city cache or local type.",
         effect: "write",
         args: obj({ cityDid: opt(str(128)), space: opt(str(64)), type: opt(str(128)) }),
+        ret: obj({ removed: s.int() }),
         nextStep: "Verify cityDid or space/type.",
         async run({ cityDid, space, type }) {
           if (cityDid) return { ok: true as const, data: { removed: await ops.clearCityCache(cityDid) } };
@@ -211,6 +334,7 @@ export function vaultCommands(ops: VaultCommandOps) {
         doc: "Control local disk mirror folder.",
         effect: "write",
         args: obj({ action: one("connect", "reconnect", "sync", "disconnect") }),
+        ret: obj({ status: folderStatusSchema }),
         nextStep: "Grant directory access.",
         async run({ action }) {
           if (action === "connect") await ops.connectFolder();

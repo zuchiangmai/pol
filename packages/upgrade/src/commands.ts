@@ -28,8 +28,8 @@ const foundOf = (f: Found) => ({
 });
 
 interface Args {
-  readonly status: Readonly<Record<string, never>>;
-  readonly inspect: { readonly id?: string };
+  readonly status: { readonly limit?: number; readonly cursor?: string };
+  readonly inspect: { readonly id?: string; readonly limit?: number; readonly cursor?: string };
   readonly readKey: { readonly text: string };
   readonly migrate: { readonly id: string };
   readonly checkName: { readonly name: string };
@@ -43,15 +43,66 @@ interface Ret {
     readonly busy: boolean;
     readonly foundCount: number;
     readonly steps: ReturnType<typeof stepsOf>;
+    readonly nextCursor?: string;
   };
-  readonly inspect: { readonly found: readonly ReturnType<typeof foundOf>[]; readonly steps: ReturnType<typeof stepsOf> };
+  readonly inspect: {
+    readonly found: readonly ReturnType<typeof foundOf>[];
+    readonly steps: ReturnType<typeof stepsOf>;
+    readonly nextCursor?: string;
+  };
   readonly readKey: { readonly id: string };
   readonly migrate: { readonly started: boolean; readonly id: string; readonly outcome?: OutcomeKind; readonly busy: boolean };
   readonly checkName: { readonly name: string; readonly status: NameCheck };
   readonly setName: { readonly name: string; readonly claimed: boolean };
 }
 
+const MAX = Number.MAX_SAFE_INTEGER;
 const { object: obj, optional: opt, string: str, text: txt } = s;
+
+const outcomeSchema = s.oneOf("new", "same", "taken", "wait");
+
+const stepSchema = obj({
+  id: s.oneOf("identity", "name", "standing", "records", "intake"),
+  state: s.oneOf("waiting", "running", "done", "failed", "offline"),
+  at: s.int(),
+});
+
+const foundSchema = obj({
+  id: str(),
+  name: opt(str()),
+  typed: opt(s.boolean()),
+  member: opt(s.boolean()),
+  records: opt(s.int()),
+  waiting: opt(s.int()),
+  office: opt(s.int()),
+  linkState: opt(s.oneOf("linked", "refused", "none")),
+});
+
+function paginateList<T>(
+  all: readonly T[],
+  args: { readonly limit?: number; readonly cursor?: string },
+  keyOf: (item: T) => string,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const raw = args.cursor?.trim() ?? "";
+  if (args.limit === undefined && raw === "") return { items: all };
+  let start = 0;
+  if (raw !== "") {
+    const idx = all.findIndex((item) => keyOf(item) === raw);
+    if (idx >= 0) {
+      start = idx + 1;
+    } else {
+      const m = /^(?:offset:)?(\d+)$/.exec(raw);
+      start = m ? Math.min(all.length, Number.parseInt(m[1] ?? "0", 10)) : all.length;
+    }
+  }
+  const cap = args.limit !== undefined ? Math.max(1, Math.trunc(args.limit)) : undefined;
+  const items = cap !== undefined ? all.slice(start, start + cap) : all.slice(start);
+  if (start + items.length >= all.length) return { items };
+  const last = items.at(-1);
+  const key = last !== undefined ? keyOf(last) : "";
+  const nextCursor = key !== "" && all.filter((item) => keyOf(item) === key).length === 1 ? key : String(start + items.length);
+  return { items, nextCursor };
+}
 
 export function upgradeCommands(ops: UpgradeCommandOps) {
   return defineCommands<Args, Ret>(
@@ -59,8 +110,21 @@ export function upgradeCommands(ops: UpgradeCommandOps) {
       status: {
         doc: "V0.2 upgrade status.",
         effect: "read",
-        async run() {
+        args: obj({
+          limit: opt(s.doc(s.int(), "Maximum number of items to return")),
+          cursor: opt(s.doc(str(256), "Pagination cursor from a previous call")),
+        }),
+        ret: obj({
+          old: opt(obj({ id: str(), name: opt(str()) })),
+          outcome: opt(outcomeSchema),
+          busy: s.boolean(),
+          foundCount: s.int(),
+          steps: s.array(stepSchema, MAX),
+          nextCursor: opt(str()),
+        }),
+        async run(args) {
           const snap = ops.snapshot();
+          const page = paginateList(stepsOf(snap), args, (st) => st.id);
           return {
             ok: true as const,
             data: {
@@ -68,7 +132,8 @@ export function upgradeCommands(ops: UpgradeCommandOps) {
               ...(snap.outcome !== undefined ? { outcome: snap.outcome } : {}),
               busy: snap.busy,
               foundCount: snap.found?.length ?? 0,
-              steps: stepsOf(snap),
+              steps: [...page.items],
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
             },
           };
         },
@@ -76,18 +141,55 @@ export function upgradeCommands(ops: UpgradeCommandOps) {
       inspect: {
         doc: "Inspect V0.2 identities.",
         effect: "read",
-        args: obj({ id: opt(str(128)) }),
-        async run({ id }) {
+        args: obj({
+          id: opt(str(128)),
+          limit: opt(s.doc(s.int(), "Maximum number of items to return")),
+          cursor: opt(s.doc(str(256), "Pagination cursor from a previous call")),
+        }),
+        ret: obj({
+          found: s.array(foundSchema, MAX),
+          steps: s.array(stepSchema, MAX),
+          nextCursor: opt(str()),
+        }),
+        async run({ id, limit, cursor }) {
           const snap = ops.snapshot();
           const all = snap.found ?? [];
           const q = id?.trim();
-          return { ok: true as const, data: { found: (q ? all.filter((f) => f.id === q) : all).map(foundOf), steps: stepsOf(snap) } };
+          const foundAll = (q ? all.filter((f) => f.id === q) : all).map(foundOf);
+          const stepsAll = stepsOf(snap);
+          const raw = cursor?.trim() ?? "";
+          if (limit === undefined && raw === "") {
+            return { ok: true as const, data: { found: foundAll, steps: stepsAll } };
+          }
+          const maxLen = Math.max(foundAll.length, stepsAll.length);
+          let start = 0;
+          if (raw !== "") {
+            const idx = foundAll.findIndex((f) => f.id === raw);
+            if (idx >= 0) {
+              start = idx + 1;
+            } else {
+              const m = /^(?:offset:)?(\d+)$/.exec(raw);
+              start = m ? Math.min(maxLen, Number.parseInt(m[1] ?? "0", 10)) : maxLen;
+            }
+          }
+          const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
+          const end = cap !== undefined ? start + cap : undefined;
+          const nextCursor = end !== undefined && end < maxLen ? String(end) : undefined;
+          return {
+            ok: true as const,
+            data: {
+              found: foundAll.slice(start, end),
+              steps: stepsAll.slice(start, end),
+              ...(nextCursor !== undefined ? { nextCursor } : {}),
+            },
+          };
         },
       },
       readKey: {
         doc: "Parse V0.2 recovery key.",
         effect: "write",
         args: obj({ text: str(512) }),
+        ret: obj({ id: str() }),
         nextStep: "Verify key.",
         async run({ text }) {
           const got = await ops.readKey(text);
@@ -105,6 +207,12 @@ export function upgradeCommands(ops: UpgradeCommandOps) {
         effect: "write",
         confirm: true,
         args: obj({ id: txt(128) }),
+        ret: obj({
+          started: s.boolean(),
+          id: str(),
+          outcome: opt(outcomeSchema),
+          busy: s.boolean(),
+        }),
         async run({ id }) {
           try {
             const clean = id.trim();
@@ -132,6 +240,7 @@ export function upgradeCommands(ops: UpgradeCommandOps) {
         doc: "Check handle availability.",
         effect: "read",
         args: obj({ name: txt(64) }),
+        ret: obj({ name: str(), status: s.oneOf("free", "taken", "bad", "unknown") }),
         async run({ name }) {
           return { ok: true as const, data: { name: name.trim().toLowerCase(), status: await ops.checkName(name) } };
         },
@@ -140,6 +249,7 @@ export function upgradeCommands(ops: UpgradeCommandOps) {
         doc: "Claim short handle.",
         effect: "write",
         args: obj({ name: txt(64) }),
+        ret: obj({ name: str(), claimed: s.boolean() }),
         nextStep: "Run upgrade.checkName.",
         async run({ name }) {
           await ops.setName(name);

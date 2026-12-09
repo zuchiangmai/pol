@@ -20,6 +20,7 @@ import * as names from "@pol/names";
 import { type AuditEntry, checkLog, newLoginCode, operationCid, type PlcOperation } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { identityCommands } from "../src/commands.ts";
 import * as appIdentity from "../src/index.ts";
 
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
@@ -441,5 +442,47 @@ describe("@pol/app-identity commands", () => {
     } finally {
       unsubNotes();
     }
+  });
+
+  test("paginates identity.accounts with limit and cursor and enforces runtime ret validation", async () => {
+    const net = createMockNetwork(false);
+    const dev = await bootDevice(makeDir(), net);
+    harnesses.push(dev);
+    const cmds = dev.ctx["model.identity"].commands;
+
+    const a1 = await cmds.create.run({ name: "ada" });
+    await cmds.signOut.run({});
+    const a2 = await cmds.create.run({ name: "ben" });
+    await cmds.signOut.run({});
+    const a3 = await cmds.create.run({ name: "cara" });
+    expect(a1.ok && a2.ok && a3.ok).toBe(true);
+
+    const all = await cmds.accounts.run({});
+    expect(all.ok).toBe(true);
+    if (!all.ok) return;
+    expect(all.data.accounts).toHaveLength(3);
+    expect(all.data.nextCursor).toBeUndefined();
+    const expectedDids = all.data.accounts.map((a) => a.did);
+
+    const page1 = await cmds.accounts.run({ limit: 2 });
+    expect(page1.ok).toBe(true);
+    if (!page1.ok) return;
+    expect(page1.data.accounts.map((a) => a.did)).toEqual(expectedDids.slice(0, 2));
+    expect(page1.data.nextCursor).toBe(expectedDids[1]);
+
+    const page2 = await cmds.accounts.run({ limit: 2, cursor: page1.data.nextCursor ?? "" });
+    expect(page2.ok).toBe(true);
+    if (!page2.ok) return;
+    expect(page2.data.accounts.map((a) => a.did)).toEqual(expectedDids.slice(2));
+    expect(page2.data.nextCursor).toBeUndefined();
+
+    const broken: ReturnType<typeof identityCommands> = Reflect.apply(identityCommands, undefined, [
+      {
+        accounts: async () => JSON.parse('[{"did":123}]'),
+      },
+    ]);
+    const rejected = await broken.accounts.run({});
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) expect(rejected.error.code).toBe("invalid");
   });
 });
