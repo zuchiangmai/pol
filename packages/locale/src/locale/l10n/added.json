@@ -4196,9 +4196,6 @@
       "s": "Please help me read this lab report."
     },
     {
-      "s": "Ask about your records"
-    },
-    {
       "s": "(Untitled)"
     },
     {
@@ -5345,19 +5342,22 @@
       "s": "The file is larger than 8 MB. Split it into smaller files."
     },
     {
-      "s": "Import guidelines, textbooks or drug labels as Markdown files (.md). The Health Assistant can search them on this device when it answers, and cites the passages it uses."
-    },
-    {
       "s": "The library can't be opened on this device right now. Reload the page; if it keeps failing, free up storage on this device."
     },
     {
       "s": "The library on this device was cleared. Import your documents again."
     },
     {
-      "s": "Documents stay on this device unencrypted, for fast search, and are not part of backups or sync. Import only reference material, not personal records. Searching happens here. Only the passages it retrieves are sent with your question, and passages an answer cites are kept with that conversation."
+      "s": "Read the library"
     },
     {
-      "s": "Read the library"
+      "s": "Import guidelines, textbooks or drug labels in Markdown format (.md). The Health Assistant can search them on this device when it answers."
+    },
+    {
+      "s": "Documents are stored on this device in plain text, for faster search. To protect your privacy, do not import personal records."
+    },
+    {
+      "s": "Discuss your health"
     }
   ],
   "hall": [

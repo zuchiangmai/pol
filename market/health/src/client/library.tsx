@@ -73,7 +73,7 @@ export function LibraryPage({
       <TopBar title={t("Reference Library")} back="page" onBack={back} />
       <p className="h-help">
         {t(
-          "Import guidelines, textbooks or drug labels as Markdown files (.md). The Health Assistant can search them on this device when it answers, and cites the passages it uses.",
+          "Import guidelines, textbooks or drug labels in Markdown format (.md). The Health Assistant can search them on this device when it answers.",
         )}
       </p>
       <Confirm
@@ -179,7 +179,7 @@ export function LibraryPage({
       )}
       <p className="h-help">
         {t(
-          "Documents stay on this device unencrypted, for fast search, and are not part of backups or sync. Import only reference material, not personal records. Searching happens here. Only the passages it retrieves are sent with your question, and passages an answer cites are kept with that conversation.",
+          "Documents are stored on this device in plain text, for faster search. To protect your privacy, do not import personal records.",
         )}
       </p>
     </div>
