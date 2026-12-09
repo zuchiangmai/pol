@@ -43,7 +43,9 @@ const MARKET_APPS = [
   "who",
   "zutalk",
 ] as const;
+const OPS_TOOL_APPS = ["completion", "host", "host-agent", "plugin", "svc"] as const;
 const ALL_NON_HEALTH_APPS = [...SYSTEM_APPS, ...MARKET_APPS].sort();
+const ALL_CLI_MCP_APPS = [...ALL_NON_HEALTH_APPS, ...OPS_TOOL_APPS].sort();
 
 beforeAll(() => {
   if (!existsSync(POL_BIN)) {
@@ -620,7 +622,7 @@ test("stdio MCP server handles initialize, tools/list, tools/call, pass scoping,
   expect(await serverPromise).toBe(0);
 });
 
-test("loadAllAppSchemas and pol --schema expose all 32 non-health apps (10 system + 22 market, 0 health)", async () => {
+test("loadAllAppSchemas exposes all 32 catalog apps and pol --schema includes all 5 operational tool suites (37 total, 0 health)", async () => {
   const schemas = await loadAllAppSchemas();
   const names = schemas.map((entry) => entry.app);
   expect(schemas).toHaveLength(32);
@@ -630,9 +632,9 @@ test("loadAllAppSchemas and pol --schema expose all 32 non-health apps (10 syste
   const all = captureIo();
   expect(await runSchemaCli(["--schema"], all.io)).toBe(0);
   const allJson = JSON.parse(all.out.join("\n")) as { apps: { app: string; tools: { name: string }[] }[] };
-  expect(allJson.apps.map((entry) => entry.app)).toEqual(ALL_NON_HEALTH_APPS);
+  expect(allJson.apps.map((entry) => entry.app).sort()).toEqual(ALL_CLI_MCP_APPS);
 
-  for (const appName of ["passport", "hall", "workshop", "push", "services", "vault", "log", "upgrade"]) {
+  for (const appName of ["passport", "hall", "workshop", "push", "services", "vault", "log", "upgrade", ...OPS_TOOL_APPS]) {
     const single = captureIo();
     expect(await runSchemaCli([appName, "--schema"], single.io)).toBe(0);
     const singleJson = JSON.parse(single.out.join("\n")) as { app: string; tools: { name: string }[] };
@@ -641,7 +643,7 @@ test("loadAllAppSchemas and pol --schema expose all 32 non-health apps (10 syste
   }
 });
 
-test("MCP tools/list covers all 32 apps and tools/call executes read commands on all 8 newly wired system apps", async () => {
+test("MCP tools/list covers all 37 CLI/MCP apps (32 catalog + 5 ops) and tools/call executes read commands on all 8 newly wired system apps", async () => {
   const { cityDid } = await seedCoordinator(dir);
 
   const stdin = new PassThrough();
@@ -680,7 +682,7 @@ test("MCP tools/list covers all 32 apps and tools/call executes read commands on
     result: { tools: { name: string }[] };
   };
   const advertisedApps = [...new Set(listRes.result.tools.map((tool) => tool.name.split(".")[0] ?? ""))].sort();
-  expect(advertisedApps).toEqual(ALL_NON_HEALTH_APPS);
+  expect(advertisedApps).toEqual(ALL_CLI_MCP_APPS);
 
   const readCalls = [
     "hall.cities",
@@ -719,7 +721,7 @@ test("built pol.mjs executes one-shot vault status, log query, and full --schema
     maxBuffer: 10 * 1024 * 1024,
   });
   const schemaJson = JSON.parse(schemaOut) as { apps: { app: string }[] };
-  expect(schemaJson.apps.map((entry) => entry.app)).toEqual(ALL_NON_HEALTH_APPS);
+  expect(schemaJson.apps.map((entry) => entry.app).sort()).toEqual(ALL_CLI_MCP_APPS);
 
   const vaultOut = execFileSync(process.execPath, [POL_BIN, "vault", "status", "--local", "--json", "--dir", dir], {
     cwd: REPO_ROOT,

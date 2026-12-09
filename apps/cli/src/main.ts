@@ -16,6 +16,7 @@ const FAST_VALUE_FLAGS: ReadonlySet<string> = new Set([
   "--idempotency-key",
   "--fields",
   "--max-items",
+  "--cursor",
 ]);
 
 function hasControlChar(value: string): boolean {
@@ -248,7 +249,13 @@ async function runFastSchema(argv: readonly string[]): Promise<number> {
   const hasDynamic = await hasDynamicMarketplaceApps(dataDir);
 
   if (!appName) {
-    const apps = hasDynamic ? await loadDynamicSchemas(dataDir, city) : await loadAllAppSchemas();
+    let apps: readonly AppSchemaEntry[];
+    if (hasDynamic) {
+      apps = await loadDynamicSchemas(dataDir, city);
+    } else {
+      const [catalogSchemas, { loadAllCliToolSchemas }] = await Promise.all([loadAllAppSchemas(), import("@pol/command/cli-tools")]);
+      apps = [...catalogSchemas, ...loadAllCliToolSchemas()];
+    }
     process.stdout.write(
       `${JSON.stringify({
         apps: apps.map((entry) => ({
@@ -264,6 +271,10 @@ async function runFastSchema(argv: readonly string[]): Promise<number> {
   }
 
   let entry = await loadAppSchema(appName);
+  if (!entry) {
+    const { loadCliToolSchema } = await import("@pol/command/cli-tools");
+    entry = loadCliToolSchema(appName);
+  }
   if (!entry && hasDynamic) {
     const { loadInstalledAppSchema } = await import("./runtime.ts");
     entry = await loadInstalledAppSchema(appName, {
@@ -273,7 +284,10 @@ async function runFastSchema(argv: readonly string[]): Promise<number> {
     });
   }
   if (!entry) {
-    const candidates = hasDynamic ? (await loadDynamicSchemas(dataDir, city)).map((item) => item.app) : APP_CATALOG.map((item) => item.app);
+    const { BUILTIN_CLI_TOOL_NAMES } = await import("@pol/command/cli-tools");
+    const candidates = hasDynamic
+      ? (await loadDynamicSchemas(dataDir, city)).map((item) => item.app)
+      : [...APP_CATALOG.map((item) => item.app), ...BUILTIN_CLI_TOOL_NAMES];
     const suggestion = suggestClosest(appName, candidates);
     const nextStep = suggestion
       ? `Did you mean "pol ${suggestion} --schema"? Run "pol --list" to see available apps.`
@@ -301,40 +315,6 @@ async function runFastSchema(argv: readonly string[]): Promise<number> {
     })}\n`,
   );
   return 0;
-}
-
-async function isLocalAgentCommand(rest: readonly string[]): Promise<boolean> {
-  const hasHost = rest.some((token) => token === "--host" || token.startsWith("--host="));
-  if (hasHost) return false;
-  const sub = rest[0];
-  if (sub === "status" || sub === "open") return true;
-  if (sub === "get" || sub === "watch") return false;
-  const hasLocalOnlyFlag = rest.some(
-    (token) => token === "--local" || token === "--no-local" || token === "--dry-run" || token === "--pass" || token.startsWith("--pass="),
-  );
-  if (hasLocalOnlyFlag) return true;
-  let explicitDir: string | undefined;
-  for (let i = 0; i < rest.length; i++) {
-    const token = rest[i] ?? "";
-    if (token === "--dir") {
-      explicitDir = rest[i + 1];
-      i += 1;
-    } else if (token.startsWith("--dir=")) {
-      explicitDir = token.slice("--dir=".length);
-    }
-  }
-  if (explicitDir !== undefined) {
-    if (process.env.POL_HOST?.trim()) return false;
-    const { readCliConfig, resolveConfigDataDir } = await import("@pol/command/config-store");
-    try {
-      const cfg = readCliConfig(resolveConfigDataDir(explicitDir));
-      if (cfg.host !== undefined) return false;
-    } catch {
-      return false;
-    }
-    return true;
-  }
-  return false;
 }
 
 function errorCodeOf(err: unknown): string {
@@ -373,11 +353,7 @@ async function main(): Promise<number> {
     if (nonFlags.length > 0) {
       const target = nonFlags[0];
       const rest = nonFlags.slice(1);
-      if (target === "agent") {
-        if (rest[0] === "status" || rest[0] === "open") {
-          const { runCommandCli } = await import("./command.ts");
-          return runCommandCli([...nonFlags, "--help"]);
-        }
+      if (target === "host-agent") {
         const { runAgentCli } = await import("@pol/command/agent");
         return runAgentCli([...rest, "--help"]);
       }
@@ -428,14 +404,9 @@ async function main(): Promise<number> {
     return runFastSchema(argv);
   }
 
-  if (first === "agent") {
-    const rest = argv.slice(1);
-    if (await isLocalAgentCommand(rest)) {
-      const { runCommandCli } = await import("./command.ts");
-      return runCommandCli(argv);
-    }
+  if (first === "host-agent") {
     const { runAgentCli } = await import("@pol/command/agent");
-    return runAgentCli(rest);
+    return runAgentCli(argv.slice(1));
   }
 
   if (first === "config") {
@@ -479,6 +450,11 @@ async function main(): Promise<number> {
   }
 
   if (!first.startsWith("-")) {
+    if (argv.includes("--daemon") || process.env.POL_DAEMON) {
+      const { tryFastDaemonCli } = await import("@pol/command/daemon-client");
+      const fastCode = await tryFastDaemonCli(argv);
+      if (fastCode !== undefined) return fastCode;
+    }
     const { runCommandCli } = await import("./command.ts");
     return runCommandCli(argv);
   }

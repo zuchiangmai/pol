@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { APP_CATALOG } from "@pol/bundle-cli/catalog";
+import { BUILTIN_CLI_TOOL_NAMES } from "@pol/command/cli-tools";
 import { encodeHeld } from "@pol/contract/identity";
 import { openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
 import { bodyCid, encode, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
@@ -205,11 +206,13 @@ test("MCP tools expose meta-arguments and execute _dryRun without mutating state
 
     expect(readTool?.inputSchema.properties?._fields?.type).toBe("string");
     expect(readTool?.inputSchema.properties?._maxItems?.type).toBe("integer");
+    expect(readTool?.inputSchema.properties?._cursor?.type).toBe("integer");
     expect(readTool?.inputSchema.properties?._dryRun).toBeUndefined();
     expect(readTool?.inputSchema.properties?._idempotencyKey).toBeUndefined();
 
     expect(writeTool?.inputSchema.properties?._fields?.type).toBe("string");
     expect(writeTool?.inputSchema.properties?._maxItems?.type).toBe("integer");
+    expect(writeTool?.inputSchema.properties?._cursor?.type).toBe("integer");
     expect(writeTool?.inputSchema.properties?._idempotencyKey?.type).toBe("string");
     expect(writeTool?.inputSchema.properties?._dryRun?.type).toBe("boolean");
     expect(confirmWriteTool?.inputSchema.properties?._dryRun?.type).toBe("boolean");
@@ -353,6 +356,7 @@ test("MCP _fields and _maxItems shape notes.list output, emit truncation meta, a
     expect(shapedArrayAndMax.result?.structuredContent.meta).toEqual({
       fields: ["key", "text"],
       maxItems: 2,
+      nextCursor: "2",
       truncated: true,
       truncatedArrays: {
         notes: { shown: 2, total: 3 },
@@ -365,6 +369,33 @@ test("MCP _fields and _maxItems shape notes.list output, emit truncation meta, a
       expect(Object.keys(note).sort()).toEqual(["key", "text"]);
     }
     expect(JSON.parse(shapedArrayAndMax.result?.content[0]?.text ?? "{}")).toEqual(shapedArrayAndMax.result?.structuredContent);
+
+    const shapedPage2 = await client.request<ToolCallRpcResult>("tools/call", {
+      name: "notes.list",
+      arguments: { _fields: ["key", "text"], _maxItems: 2, _cursor: 2 },
+    });
+    expect(shapedPage2.result?.isError).toBe(false);
+    expect(shapedPage2.result?.structuredContent.meta).toEqual({
+      fields: ["key", "text"],
+      maxItems: 2,
+      cursor: 2,
+      truncated: true,
+      truncatedArrays: {
+        notes: { shown: 1, total: 3 },
+      },
+    });
+    const page2Notes = (shapedPage2.result?.structuredContent.data as { notes?: Record<string, unknown>[] } | undefined)?.notes ?? [];
+    expect(page2Notes).toHaveLength(1);
+
+    for (const invalidCursor of [-1, 1.5, "", "bad", true]) {
+      const res = await client.request<ToolCallRpcResult>("tools/call", {
+        name: "notes.list",
+        arguments: { _maxItems: 2, _cursor: invalidCursor },
+      });
+      expect(res.result?.isError).toBe(true);
+      expect(res.result?.structuredContent.error?.code).toBe("invalid");
+      expect(res.result?.structuredContent.error?.field).toBe("_cursor");
+    }
 
     const nonTruncatedMax = await client.request<ToolCallRpcResult>("tools/call", {
       name: "notes.list",
@@ -412,9 +443,14 @@ test("MCP resources/list and resources/read expose app catalog, schemas, pass fi
       description: "All Pol CLI/MCP apps and summaries",
       mimeType: "application/json",
     });
-    expect(resources).toHaveLength(APP_CATALOG.length + 1);
-    expect(resources.slice(1).map((r) => r.uri)).toEqual(APP_CATALOG.map((entry) => `pol://schema/${entry.app}`));
+    const expectedSchemaUris = [
+      ...APP_CATALOG.map((entry) => `pol://schema/${entry.app}`),
+      ...BUILTIN_CLI_TOOL_NAMES.map((name) => `pol://schema/${name}`),
+    ];
+    expect(resources).toHaveLength(APP_CATALOG.length + BUILTIN_CLI_TOOL_NAMES.length + 1);
+    expect(resources.slice(1).map((r) => r.uri)).toEqual(expectedSchemaUris);
     expect(resources.some((r) => r.uri === "pol://schema/notes")).toBe(true);
+    expect(resources.some((r) => r.uri === "pol://schema/host-agent")).toBe(true);
 
     const appsRead = await fullClient.request<{
       contents: { uri: string; mimeType: string; text: string }[];
@@ -425,7 +461,7 @@ test("MCP resources/list and resources/read expose app catalog, schemas, pass fi
     const appsPayload = JSON.parse(appsRead.result?.contents[0]?.text ?? "{}") as {
       apps: { app: string; group: string; title: string; summary: string; commandCount: number }[];
     };
-    expect(appsPayload.apps).toHaveLength(APP_CATALOG.length);
+    expect(appsPayload.apps).toHaveLength(APP_CATALOG.length + BUILTIN_CLI_TOOL_NAMES.length);
     const notesEntry = appsPayload.apps.find((a) => a.app === "notes");
     expect(notesEntry).toEqual({
       app: "notes",

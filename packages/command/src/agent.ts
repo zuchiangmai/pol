@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
+import { type ActionErrorCode, type ActionOutcome, type CommandMap, type CommandRunContext, defineCommands, s } from "@pol/app-kit";
 import { authorize, callService, fromHex, SvcError, secretKeySigner, type ValueMap } from "@pol/zu";
 import { ConfigSecurityError, ConfigValidationError, nonEmptyEnv, readCliConfig, resolveConfigDataDir } from "./config-store.ts";
 import { stringifyJson } from "./json-codec.ts";
@@ -14,34 +15,34 @@ interface AgentCliIo {
 }
 
 const AGENT_USAGE = `usage:
-  pol agent start --host <url> --ask <prompt> [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--sandbox] [--think] [--max-steps <n>] [--watch] [--json]
-  pol agent get --host <url> --job <id> [--after <seq>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
-  pol agent watch --host <url> --job <id> [--after <seq>] [--interval <ms>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
-  pol agent approve --host <url> --job <id> --call <callId> (--allow | --deny) [--input <json>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
-  pol agent say --host <url> --job <id> --text <msg> [--key-file <file>] [--dir <path>] [--city <did>] [--json]
-  pol agent stop --host <url> --job <id> [--key-file <file>] [--dir <path>] [--city <did>] [--json]
-  pol agent list --host <url> [--limit <n>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]`;
+  pol host-agent start --host <url> --ask <prompt> [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--sandbox] [--think] [--max-steps <n>] [--watch] [--json]
+  pol host-agent get --host <url> --job <id> [--after <seq>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol host-agent watch --host <url> --job <id> [--after <seq>] [--interval <ms>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol host-agent approve --host <url> --job <id> --call <callId> (--allow | --deny) [--input <json>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol host-agent say --host <url> --job <id> --text <msg> [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol host-agent stop --host <url> --job <id> [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol host-agent list --host <url> [--limit <n>] [--cursor <cursor>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]`;
 
 const AGENT_SUB_USAGE: Readonly<Record<string, string>> = {
-  start: `Usage: pol agent start --host <url> --ask <prompt> [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--sandbox] [--think] [--max-steps <n>] [--watch] [--interval <ms>] [--json]
+  start: `Usage: pol host-agent start --host <url> --ask <prompt> [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--sandbox] [--think] [--max-steps <n>] [--watch] [--interval <ms>] [--json]
 
 Start a new host agent job.`,
-  get: `Usage: pol agent get --host <url> --job <id> [--after <seq>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  get: `Usage: pol host-agent get --host <url> --job <id> [--after <seq>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
 Fetch current status and events for an agent job.`,
-  watch: `Usage: pol agent watch --host <url> --job <id> [--after <seq>] [--interval <ms>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  watch: `Usage: pol host-agent watch --host <url> --job <id> [--after <seq>] [--interval <ms>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
 Stream events for an agent job until it reaches a terminal state.`,
-  approve: `Usage: pol agent approve --host <url> --job <id> --call <callId> (--allow | --deny) [--input <json>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  approve: `Usage: pol host-agent approve --host <url> --job <id> --call <callId> (--allow | --deny) [--input <json>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
 Approve or deny a pending tool call for an agent job.`,
-  say: `Usage: pol agent say --host <url> --job <id> --text <msg> [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  say: `Usage: pol host-agent say --host <url> --job <id> --text <msg> [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
 Send a follow-up message to an agent job.`,
-  stop: `Usage: pol agent stop --host <url> --job <id> [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  stop: `Usage: pol host-agent stop --host <url> --job <id> [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
 Stop a running agent job.`,
-  list: `Usage: pol agent list --host <url> [--limit <n>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  list: `Usage: pol host-agent list --host <url> [--limit <n>] [--cursor <cursor>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
 List recent agent jobs on the host.`,
 };
@@ -70,7 +71,7 @@ function emitAgentError(
       }),
     );
   } else {
-    io.stderr(`pol agent: ${messageKey}`);
+    io.stderr(`pol host-agent: ${messageKey}`);
     if (nextStep !== "") io.stderr(`Next: ${nextStep}`);
   }
   return exitCode;
@@ -192,7 +193,7 @@ async function watchJob(
   }
 }
 
-/** Runs the `pol agent` subcommand against a host zu-svc endpoint. */
+/** Runs the `pol host-agent` subcommand against a host zu-svc endpoint. */
 export async function runAgentCli(
   argv: readonly string[],
   io: AgentCliIo = { stdout: (line) => console.log(line), stderr: (line) => console.error(line) },
@@ -209,7 +210,7 @@ export async function runAgentCli(
     return 0;
   }
   if (sub.startsWith("-")) {
-    return emitAgentError("invalid", "Missing agent subcommand.", 'Run "pol agent --help" for usage.', false, jsonHint, io, 2);
+    return emitAgentError("invalid", "Missing host-agent subcommand.", 'Run "pol host-agent --help" for usage.', false, jsonHint, io, 2);
   }
 
   const subHelp = AGENT_SUB_USAGE[sub];
@@ -218,12 +219,28 @@ export async function runAgentCli(
       io.stdout(subHelp);
       return 0;
     }
-    return emitAgentError("invalid", `Unknown agent subcommand "${sub}".`, 'Run "pol agent --help" for usage.', false, jsonHint, io, 2);
+    return emitAgentError(
+      "invalid",
+      `Unknown host-agent subcommand "${sub}".`,
+      'Run "pol host-agent --help" for usage.',
+      false,
+      jsonHint,
+      io,
+      2,
+    );
   }
 
   if (!subHelp) {
     if (jsonHint) {
-      return emitAgentError("invalid", `Unknown agent subcommand "${sub}".`, 'Run "pol agent --help" for usage.', false, true, io, 2);
+      return emitAgentError(
+        "invalid",
+        `Unknown host-agent subcommand "${sub}".`,
+        'Run "pol host-agent --help" for usage.',
+        false,
+        true,
+        io,
+        2,
+      );
     }
     io.stderr(AGENT_USAGE);
     return 2;
@@ -253,6 +270,7 @@ export async function runAgentCli(
         input: { type: "string" },
         text: { type: "string" },
         limit: { type: "string" },
+        cursor: { type: "string" },
         json: { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
@@ -276,7 +294,7 @@ export async function runAgentCli(
       return emitAgentError(
         "invalid",
         err instanceof Error ? err.message : String(err),
-        isValidation ? 'Run "pol config list" or pass a valid --dir path.' : 'Run "pol agent --help" for usage.',
+        isValidation ? 'Run "pol config list" or pass a valid --dir path.' : 'Run "pol host-agent --help" for usage.',
         false,
         jsonMode,
         io,
@@ -286,7 +304,15 @@ export async function runAgentCli(
 
     const host = values.host ?? nonEmptyEnv(process.env.POL_HOST) ?? savedConfig.host;
     if (!host) {
-      return emitAgentError("invalid", "--host <url> is required.", `Run "pol agent ${sub} --help" for usage.`, false, jsonMode, io, 2);
+      return emitAgentError(
+        "invalid",
+        "--host <url> is required.",
+        `Run "pol host-agent ${sub} --help" for usage.`,
+        false,
+        jsonMode,
+        io,
+        2,
+      );
     }
     if (containsControlChar(host)) {
       return emitAgentError(
@@ -359,7 +385,15 @@ export async function runAgentCli(
 
     if (sub === "start") {
       if (!values.ask) {
-        return emitAgentError("invalid", "--ask <prompt> is required.", 'Run "pol agent start --help" for usage.', false, jsonMode, io, 2);
+        return emitAgentError(
+          "invalid",
+          "--ask <prompt> is required.",
+          'Run "pol host-agent start --help" for usage.',
+          false,
+          jsonMode,
+          io,
+          2,
+        );
       }
       const maxSteps = values["max-steps"] !== undefined ? Number.parseInt(values["max-steps"], 10) : undefined;
       if (maxSteps !== undefined && (!Number.isFinite(maxSteps) || maxSteps < 1)) {
@@ -396,7 +430,7 @@ export async function runAgentCli(
 
     if (sub === "get") {
       if (!values.job) {
-        return emitAgentError("invalid", "--job <id> is required.", 'Run "pol agent get --help" for usage.', false, jsonMode, io, 2);
+        return emitAgentError("invalid", "--job <id> is required.", 'Run "pol host-agent get --help" for usage.', false, jsonMode, io, 2);
       }
       const after = values.after !== undefined ? Number.parseInt(values.after, 10) || 0 : 0;
       const res = await invokeAgent(host, "get", { job: values.job, after }, callOpts);
@@ -406,7 +440,7 @@ export async function runAgentCli(
 
     if (sub === "watch") {
       if (!values.job) {
-        return emitAgentError("invalid", "--job <id> is required.", 'Run "pol agent watch --help" for usage.', false, jsonMode, io, 2);
+        return emitAgentError("invalid", "--job <id> is required.", 'Run "pol host-agent watch --help" for usage.', false, jsonMode, io, 2);
       }
       const after = values.after !== undefined ? Number.parseInt(values.after, 10) || 0 : 0;
       const interval = values.interval !== undefined ? Math.max(50, Number.parseInt(values.interval, 10) || 400) : 400;
@@ -423,7 +457,7 @@ export async function runAgentCli(
         return emitAgentError(
           "invalid",
           "--job <id>, --call <callId>, and exactly one of --allow or --deny are required.",
-          'Run "pol agent approve --help" for usage.',
+          'Run "pol host-agent approve --help" for usage.',
           false,
           jsonMode,
           io,
@@ -450,7 +484,7 @@ export async function runAgentCli(
         return emitAgentError(
           "invalid",
           "--job <id> and --text <msg> are required.",
-          'Run "pol agent say --help" for usage.',
+          'Run "pol host-agent say --help" for usage.',
           false,
           jsonMode,
           io,
@@ -464,20 +498,33 @@ export async function runAgentCli(
 
     if (sub === "stop") {
       if (!values.job) {
-        return emitAgentError("invalid", "--job <id> is required.", 'Run "pol agent stop --help" for usage.', false, jsonMode, io, 2);
+        return emitAgentError("invalid", "--job <id> is required.", 'Run "pol host-agent stop --help" for usage.', false, jsonMode, io, 2);
       }
       const res = await invokeAgent(host, "stop", { job: values.job }, callOpts);
       io.stdout(jsonMode ? stringifyJson(res) : `job=${String(res.job)} state=${String(res.state)}`);
       return 0;
     }
 
-    const limit = values.limit !== undefined ? Number.parseInt(values.limit, 10) || 20 : 20;
-    const res = await invokeAgent(host, "list", { limit }, callOpts);
+    const cap = values.limit !== undefined ? Math.max(1, Math.min(100, Number.parseInt(values.limit, 10) || 20)) : 20;
+    const cursorTrimmed = values.cursor?.trim() ?? "";
+    const hasPagination = values.limit !== undefined || cursorTrimmed !== "";
+    const fetchLimit = hasPagination ? 100 : cap;
+    const res = await invokeAgent(host, "list", { limit: fetchLimit }, callOpts);
+    const rawJobs = Array.isArray(res.jobs) ? (res.jobs as ValueMap[]) : [];
+    const sliced = hasPagination
+      ? paginateKeyedItems(rawJobs, cap, cursorTrimmed, (item) => String(item.job ?? ""))
+      : { items: rawJobs.slice(0, cap), nextCursor: undefined };
     if (jsonMode) {
-      io.stdout(stringifyJson(res));
+      io.stdout(
+        stringifyJson({
+          ...res,
+          jobs: sliced.items,
+          ...(sliced.nextCursor !== undefined ? { nextCursor: sliced.nextCursor } : {}),
+        }),
+      );
       return 0;
     }
-    const jobs = Array.isArray(res.jobs) ? (res.jobs as ValueMap[]) : [];
+    const jobs = sliced.items;
     if (jobs.length === 0) {
       io.stdout("no agent jobs");
       return 0;
@@ -504,11 +551,651 @@ export async function runAgentCli(
     return emitAgentError(
       isParseErr ? "invalid" : "unavailable",
       err instanceof Error ? err.message : String(err),
-      isParseErr ? `Run "pol agent ${sub} --help" for usage.` : "Check network connectivity and key file.",
+      isParseErr ? `Run "pol host-agent ${sub} --help" for usage.` : "Check network connectivity and key file.",
       !isParseErr,
       jsonHint,
       io,
       isParseErr ? 2 : 1,
     );
   }
+}
+
+export interface HostAgentCommandDefaults {
+  readonly getDataDir?: () => string | undefined;
+  readonly getCity?: () => string | undefined;
+  readonly getFetch?: () => typeof fetch | undefined;
+}
+
+function paginateKeyedItems<T>(
+  all: readonly T[],
+  cap: number | undefined,
+  cursor: string | undefined,
+  keyOf: (item: T) => string,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  let startIndex = 0;
+  if (trimmed !== "") {
+    const matched = all.findIndex((item) => keyOf(item) === trimmed);
+    if (matched >= 0) {
+      startIndex = matched + 1;
+    } else {
+      const m = /^(?:offset:)?(\d+)$/.exec(trimmed);
+      startIndex = m?.[1] !== undefined ? Math.min(all.length, Number.parseInt(m[1], 10)) : all.length;
+    }
+  }
+  const end = cap !== undefined ? startIndex + cap : undefined;
+  const items = all.slice(startIndex, end);
+  if (startIndex + items.length < all.length && items.length > 0) {
+    const last = items[items.length - 1];
+    return {
+      items,
+      nextCursor: last !== undefined ? keyOf(last) : String(startIndex + items.length),
+    };
+  }
+  return { items };
+}
+
+function mapSvcActionCode(err: SvcError): { readonly code: ActionErrorCode; readonly retryable: boolean } {
+  if (err.status === 401 || err.status === 403 || err.err === "deny") return { code: "forbidden", retryable: false };
+  if (err.status === 404 || err.err === "none") return { code: "not_found", retryable: false };
+  if (err.status === 400 || err.err === "bad") return { code: "invalid", retryable: false };
+  if (err.status === 429 || err.status >= 500 || err.err === "busy" || err.err === "full") return { code: "unavailable", retryable: true };
+  return { code: "unavailable", retryable: false };
+}
+
+async function resolveAgentConnection(
+  args: {
+    readonly host?: string | undefined;
+    readonly city?: string | undefined;
+    readonly keyFile?: string | undefined;
+    readonly dir?: string | undefined;
+  },
+  defaults: HostAgentCommandDefaults,
+): Promise<
+  | {
+      readonly ok: true;
+      readonly host: string;
+      readonly callOpts: {
+        readonly city?: string;
+        readonly identity?: KeyringIdentity;
+        readonly fromKeyring?: boolean;
+        readonly fetch?: typeof fetch;
+      };
+    }
+  | Extract<ActionOutcome<never>, { readonly ok: false }>
+> {
+  const effectiveDir = args.dir ?? defaults.getDataDir?.();
+  let savedConfig: ReturnType<typeof readCliConfig>;
+  try {
+    savedConfig = readCliConfig(resolveConfigDataDir(effectiveDir));
+  } catch (err) {
+    const isForbidden = err instanceof ConfigSecurityError;
+    return {
+      ok: false,
+      error: {
+        code: isForbidden ? "forbidden" : "invalid",
+        retryable: false,
+        messageKey: err instanceof Error ? err.message : String(err),
+        nextStep: isForbidden
+          ? "Remove any symlinks in the CLI data directory and retry."
+          : 'Run "pol config list" or pass a valid dir path.',
+      },
+    };
+  }
+
+  const host = args.host?.trim() || nonEmptyEnv(process.env.POL_HOST) || savedConfig.host;
+  if (!host) {
+    return {
+      ok: false,
+      error: {
+        code: "invalid",
+        field: "host",
+        retryable: false,
+        messageKey: "Target host http(s) URL is required.",
+        nextStep: 'Pass "host" or configure a default host with "pol config set host <url>".',
+      },
+    };
+  }
+  if (containsControlChar(host)) {
+    return {
+      ok: false,
+      error: {
+        code: "invalid",
+        field: "host",
+        retryable: false,
+        messageKey: "Host URL contains invalid control characters.",
+        nextStep: "Pass a valid http(s) URL for host.",
+      },
+    };
+  }
+  let parsedHost: URL;
+  try {
+    parsedHost = new URL(host);
+  } catch {
+    return {
+      ok: false,
+      error: {
+        code: "invalid",
+        field: "host",
+        retryable: false,
+        messageKey: `Host must be a valid http(s) URL, got "${host}".`,
+        nextStep: "Pass a valid http(s) URL for host.",
+      },
+    };
+  }
+  if (parsedHost.protocol !== "http:" && parsedHost.protocol !== "https:") {
+    return {
+      ok: false,
+      error: {
+        code: "invalid",
+        field: "host",
+        retryable: false,
+        messageKey: `Host must use http or https, got "${parsedHost.protocol}".`,
+        nextStep: "Pass a valid http(s) URL for host.",
+      },
+    };
+  }
+
+  const fallbackCity = defaults.getCity?.();
+  const effectiveCity =
+    args.city?.trim() ||
+    nonEmptyEnv(process.env.POL_CITY) ||
+    savedConfig.city ||
+    (fallbackCity && fallbackCity !== "" ? fallbackCity : undefined);
+  if (effectiveCity !== undefined && containsControlChar(effectiveCity)) {
+    return {
+      ok: false,
+      error: {
+        code: "invalid",
+        field: "city",
+        retryable: false,
+        messageKey: "City DID contains invalid control characters.",
+        nextStep: "Pass a valid city DID.",
+      },
+    };
+  }
+  if (args.keyFile !== undefined && containsControlChar(args.keyFile)) {
+    return {
+      ok: false,
+      error: {
+        code: "invalid",
+        field: "keyFile",
+        retryable: false,
+        messageKey: "Key file path contains invalid control characters.",
+        nextStep: "Pass a valid JSON key file path.",
+      },
+    };
+  }
+
+  let identity: KeyringIdentity | undefined;
+  let fromKeyring = false;
+  if (args.keyFile !== undefined && args.keyFile.trim() !== "") {
+    try {
+      identity = loadIdentity(args.keyFile.trim());
+    } catch (err) {
+      return {
+        ok: false,
+        error: {
+          code: "invalid",
+          field: "keyFile",
+          retryable: false,
+          messageKey: err instanceof Error ? err.message : String(err),
+          nextStep: "Provide a readable JSON key file containing string fields did and hex secret.",
+        },
+      };
+    }
+  } else {
+    identity = await loadDefaultKeyringIdentity(effectiveDir);
+    fromKeyring = identity !== undefined;
+  }
+
+  const fetchImpl = defaults.getFetch?.();
+  return {
+    ok: true,
+    host,
+    callOpts: {
+      ...(effectiveCity !== undefined ? { city: effectiveCity } : {}),
+      ...(identity !== undefined ? { identity, ...(fromKeyring ? { fromKeyring: true } : {}) } : {}),
+      ...(fetchImpl !== undefined ? { fetch: fetchImpl } : {}),
+    },
+  };
+}
+
+function catchAgentCallError(err: unknown): ActionOutcome<never> {
+  if (err instanceof SvcError) {
+    const mapped = mapSvcActionCode(err);
+    return {
+      ok: false,
+      error: {
+        code: mapped.code,
+        retryable: mapped.retryable,
+        messageKey: `${err.err} (${err.status}): ${err.message}`,
+        nextStep: "Verify host URL, job ID, and credentials.",
+      },
+    };
+  }
+  return {
+    ok: false,
+    error: {
+      code: "unavailable",
+      retryable: true,
+      messageKey: err instanceof Error ? err.message : String(err),
+      nextStep: "Check host network connectivity and retry.",
+    },
+  };
+}
+
+const agentEventSchema = s.object({
+  seq: s.int(),
+  kind: s.string(64),
+  at: s.int(),
+  data: s.string(200_000),
+});
+
+const agentPendingSchema = s.object({
+  callId: s.string(256),
+  tool: s.string(256),
+  input: s.string(200_000),
+});
+
+const agentJobDetailSchema = s.object({
+  job: s.string(256),
+  state: s.string(64),
+  steps: s.int(),
+  tokens: s.int(),
+  model: s.optional(s.string(256)),
+  text: s.optional(s.string(200_000)),
+  error: s.optional(s.string(20_000)),
+  pending: s.optional(agentPendingSchema),
+  events: s.array(agentEventSchema, 10_000),
+  nextCursor: s.optional(s.string(256)),
+});
+
+const agentJobSummarySchema = s.object({
+  job: s.string(256),
+  state: s.string(64),
+  ask: s.string(100_000),
+  steps: s.int(),
+  tokens: s.int(),
+  model: s.optional(s.string(256)),
+  createdAt: s.int(),
+  updatedAt: s.int(),
+});
+
+function normalizeAgentEvents(
+  raw: unknown,
+): readonly { readonly seq: number; readonly kind: string; readonly at: number; readonly data: string }[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((ev) => {
+    const rec = ev !== null && typeof ev === "object" && !Array.isArray(ev) ? (ev as ValueMap) : {};
+    return {
+      seq: Math.trunc(Number(rec.seq ?? 0)),
+      kind: String(rec.kind ?? ""),
+      at: Math.trunc(Number(rec.at ?? 0)),
+      data: String(rec.data ?? ""),
+    };
+  });
+}
+
+function normalizeAgentJobDetail(
+  res: ValueMap,
+  fallbackJob: string,
+  limit?: number,
+  cursor?: string,
+): {
+  readonly job: string;
+  readonly state: string;
+  readonly steps: number;
+  readonly tokens: number;
+  readonly model?: string;
+  readonly text?: string;
+  readonly error?: string;
+  readonly pending?: { readonly callId: string; readonly tool: string; readonly input: string };
+  readonly events: readonly { readonly seq: number; readonly kind: string; readonly at: number; readonly data: string }[];
+  readonly nextCursor?: string;
+} {
+  const allEvents = normalizeAgentEvents(res.events);
+  const hasPage = limit !== undefined || (cursor !== undefined && cursor.trim() !== "");
+  const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
+  const paged = hasPage ? paginateKeyedItems(allEvents, cap, cursor, (ev) => String(ev.seq)) : { items: allEvents };
+  const rawPending = res.pending && typeof res.pending === "object" && !Array.isArray(res.pending) ? (res.pending as ValueMap) : undefined;
+  return {
+    job: typeof res.job === "string" && res.job !== "" ? res.job : fallbackJob,
+    state: String(res.state ?? ""),
+    steps: Math.trunc(Number(res.steps ?? 0)),
+    tokens: Math.trunc(Number(res.tokens ?? 0)),
+    ...(typeof res.model === "string" ? { model: res.model } : {}),
+    ...(typeof res.text === "string" ? { text: res.text } : {}),
+    ...(typeof res.error === "string" ? { error: res.error } : {}),
+    ...(rawPending
+      ? {
+          pending: {
+            callId: String(rawPending.callId ?? ""),
+            tool: String(rawPending.tool ?? ""),
+            input: String(rawPending.input ?? ""),
+          },
+        }
+      : {}),
+    events: paged.items,
+    ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
+  };
+}
+
+export function createHostAgentCommands(defaults: HostAgentCommandDefaults = {}): CommandMap {
+  const connFields = {
+    host: s.optional(s.doc(s.string(2048), "Target Pol host http(s) URL (falls back to POL_HOST or saved config.host)")),
+    city: s.optional(s.doc(s.string(256), "Optional target city DID")),
+    keyFile: s.optional(s.doc(s.string(4096), "Optional JSON key file containing did and hex secret")),
+    dir: s.optional(s.doc(s.string(4096), "Optional local CLI data directory for saved config and keyring lookup")),
+  };
+
+  return defineCommands({
+    start: {
+      doc: "Queue a new remote host agent job over zu-svc and return its job identifier.",
+      effect: "write",
+      args: s.object({
+        ...connFields,
+        ask: s.doc(s.text(100_000), "Prompt describing the task"),
+        id: s.optional(s.doc(s.string(256), "Optional client idempotency key")),
+        slot: s.optional(s.doc(s.oneOf("main", "fast", "vision"), "Optional AI router slot")),
+        think: s.optional(s.doc(s.boolean(), "Enable model reasoning mode")),
+        sandbox: s.optional(s.doc(s.boolean(), "Request access to the host sandbox execution tool")),
+        maxSteps: s.optional(s.doc(s.int(), "Optional positive step limit")),
+      }),
+      ret: s.object({
+        job: s.string(256),
+        state: s.string(64),
+      }),
+      errs: {
+        invalid: "Host URL, prompt, or step limit is invalid.",
+        forbidden: "Host rejected caller credentials or permissions.",
+        unavailable: "Host agent service is unreachable or busy.",
+      },
+      async run(args) {
+        if (args.maxSteps !== undefined && args.maxSteps < 1) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "maxSteps",
+              retryable: false,
+              messageKey: "maxSteps must be a positive integer.",
+              nextStep: "Pass a positive integer for maxSteps.",
+            },
+          };
+        }
+        const conn = await resolveAgentConnection(args, defaults);
+        if (!conn.ok) return conn;
+        try {
+          const res = await invokeAgent(
+            conn.host,
+            "start",
+            {
+              ask: args.ask,
+              ...(args.id !== undefined ? { id: args.id } : {}),
+              ...(args.slot !== undefined ? { slot: args.slot } : {}),
+              ...(args.think === true ? { think: true } : {}),
+              ...(args.sandbox === true ? { sandbox: true } : {}),
+              ...(args.maxSteps !== undefined ? { maxSteps: args.maxSteps } : {}),
+            },
+            conn.callOpts,
+          );
+          return { ok: true, data: { job: String(res.job ?? ""), state: String(res.state ?? "") } };
+        } catch (err) {
+          return catchAgentCallError(err);
+        }
+      },
+    },
+    get: {
+      doc: "Fetch current state and incremental events for a host agent job.",
+      effect: "read",
+      args: s.object({
+        ...connFields,
+        job: s.doc(s.text(256), "Agent job identifier"),
+        after: s.optional(s.doc(s.int(), "Return only events with sequence number greater than after")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of events to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+      }),
+      ret: agentJobDetailSchema,
+      errs: {
+        invalid: "Host URL or job identifier is invalid.",
+        forbidden: "Caller is not permitted to inspect this job.",
+        not_found: "Agent job was not found on the host.",
+        unavailable: "Host agent service is unreachable.",
+      },
+      async run(args) {
+        const conn = await resolveAgentConnection(args, defaults);
+        if (!conn.ok) return conn;
+        try {
+          const res = await invokeAgent(conn.host, "get", { job: args.job, after: args.after ?? 0 }, conn.callOpts);
+          return { ok: true, data: normalizeAgentJobDetail(res, args.job, args.limit, args.cursor) };
+        } catch (err) {
+          return catchAgentCallError(err);
+        }
+      },
+    },
+    watch: {
+      doc: "Poll a host agent job until it reaches a terminal or approval-waiting state.",
+      effect: "read",
+      args: s.object({
+        ...connFields,
+        job: s.doc(s.text(256), "Agent job identifier"),
+        after: s.optional(s.doc(s.int(), "Initial event sequence cursor")),
+        intervalMs: s.optional(s.doc(s.int(), "Polling interval in milliseconds")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of events to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+      }),
+      ret: agentJobDetailSchema,
+      errs: {
+        invalid: "Host URL or job identifier is invalid.",
+        forbidden: "Caller is not permitted to watch this job.",
+        not_found: "Agent job was not found on the host.",
+        unavailable: "Host agent service is unreachable or watch was cancelled.",
+      },
+      async run(args, env?: CommandRunContext) {
+        const conn = await resolveAgentConnection(args, defaults);
+        if (!conn.ok) return conn;
+        const intervalMs = Math.max(50, args.intervalMs ?? 400);
+        let seqCursor = args.after ?? 0;
+        const collected: ValueMap[] = [];
+        try {
+          while (true) {
+            if (env?.signal?.aborted) {
+              return {
+                ok: false,
+                error: {
+                  code: "unavailable",
+                  retryable: true,
+                  messageKey: "Agent watch was cancelled.",
+                  nextStep: "Re-run host-agent.get or host-agent.watch to inspect job state.",
+                },
+              };
+            }
+            const res = await invokeAgent(conn.host, "get", { job: args.job, after: seqCursor }, conn.callOpts);
+            const events = Array.isArray(res.events) ? (res.events as ValueMap[]) : [];
+            for (const ev of events) {
+              const seq = Number(ev.seq ?? 0);
+              if (seq > seqCursor) seqCursor = seq;
+              collected.push(ev);
+              env?.emit?.({
+                type: "agent_event",
+                job: args.job,
+                seq,
+                kind: String(ev.kind ?? ""),
+                message: formatEvent(ev),
+              });
+            }
+            const state = String(res.state ?? "");
+            if (TERMINAL_STATES.has(state)) {
+              return {
+                ok: true,
+                data: normalizeAgentJobDetail({ ...res, events: collected }, args.job, args.limit, args.cursor),
+              };
+            }
+            await sleep(intervalMs, undefined, env?.signal ? { signal: env.signal } : undefined);
+          }
+        } catch (err) {
+          if (env?.signal?.aborted) {
+            return {
+              ok: false,
+              error: {
+                code: "unavailable",
+                retryable: true,
+                messageKey: "Agent watch was cancelled.",
+                nextStep: "Re-run host-agent.get or host-agent.watch to inspect job state.",
+              },
+            };
+          }
+          return catchAgentCallError(err);
+        }
+      },
+    },
+    approve: {
+      doc: "Approve or reject a pending tool call on a paused host agent job.",
+      effect: "write",
+      args: s.object({
+        ...connFields,
+        job: s.doc(s.text(256), "Agent job identifier"),
+        callId: s.doc(s.text(256), "Pending tool call identifier"),
+        allow: s.doc(s.boolean(), "Whether to approve the tool call"),
+        input: s.optional(s.doc(s.string(200_000), "Optional JSON arguments overriding the proposed tool input")),
+      }),
+      ret: s.object({
+        job: s.string(256),
+        state: s.string(64),
+      }),
+      errs: {
+        invalid: "Host URL, job identifier, or call identifier is invalid.",
+        forbidden: "Caller is not permitted to approve this job.",
+        not_found: "Agent job or pending tool call was not found.",
+        unavailable: "Host agent service is unreachable.",
+      },
+      async run(args) {
+        const conn = await resolveAgentConnection(args, defaults);
+        if (!conn.ok) return conn;
+        try {
+          const res = await invokeAgent(
+            conn.host,
+            "approve",
+            {
+              job: args.job,
+              callId: args.callId,
+              allow: args.allow,
+              ...(args.input !== undefined ? { input: args.input } : {}),
+            },
+            conn.callOpts,
+          );
+          return { ok: true, data: { job: String(res.job ?? args.job), state: String(res.state ?? "") } };
+        } catch (err) {
+          return catchAgentCallError(err);
+        }
+      },
+    },
+    say: {
+      doc: "Send a mid-run steering message or follow-up prompt to a host agent job.",
+      effect: "write",
+      args: s.object({
+        ...connFields,
+        job: s.doc(s.text(256), "Agent job identifier"),
+        text: s.doc(s.text(100_000), "Message text to send"),
+      }),
+      ret: s.object({
+        job: s.string(256),
+        state: s.string(64),
+      }),
+      errs: {
+        invalid: "Host URL, job identifier, or message text is invalid.",
+        forbidden: "Caller is not permitted to message this job.",
+        not_found: "Agent job was not found on the host.",
+        unavailable: "Host agent service is unreachable.",
+      },
+      async run(args) {
+        const conn = await resolveAgentConnection(args, defaults);
+        if (!conn.ok) return conn;
+        try {
+          const res = await invokeAgent(conn.host, "say", { job: args.job, text: args.text }, conn.callOpts);
+          return { ok: true, data: { job: String(res.job ?? args.job), state: String(res.state ?? "") } };
+        } catch (err) {
+          return catchAgentCallError(err);
+        }
+      },
+    },
+    stop: {
+      doc: "Request cancellation of a running or paused host agent job.",
+      effect: "write",
+      args: s.object({
+        ...connFields,
+        job: s.doc(s.text(256), "Agent job identifier"),
+      }),
+      ret: s.object({
+        job: s.string(256),
+        state: s.string(64),
+      }),
+      errs: {
+        invalid: "Host URL or job identifier is invalid.",
+        forbidden: "Caller is not permitted to stop this job.",
+        not_found: "Agent job was not found on the host.",
+        unavailable: "Host agent service is unreachable.",
+      },
+      async run(args) {
+        const conn = await resolveAgentConnection(args, defaults);
+        if (!conn.ok) return conn;
+        try {
+          const res = await invokeAgent(conn.host, "stop", { job: args.job }, conn.callOpts);
+          return { ok: true, data: { job: String(res.job ?? args.job), state: String(res.state ?? "") } };
+        } catch (err) {
+          return catchAgentCallError(err);
+        }
+      },
+    },
+    list: {
+      doc: "List recent cloud agent jobs on the target Pol host with cursor pagination.",
+      effect: "read",
+      args: s.object({
+        ...connFields,
+        limit: s.optional(s.doc(s.int(), "Maximum number of jobs to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+      }),
+      ret: s.object({
+        jobs: s.array(agentJobSummarySchema, 1000),
+        nextCursor: s.optional(s.string(256)),
+      }),
+      errs: {
+        invalid: "Host URL or pagination parameters are invalid.",
+        forbidden: "Host rejected caller credentials.",
+        unavailable: "Host agent service is unreachable.",
+      },
+      async run(args) {
+        const conn = await resolveAgentConnection(args, defaults);
+        if (!conn.ok) return conn;
+        const cap = args.limit !== undefined ? Math.max(1, Math.min(100, Math.trunc(args.limit))) : 20;
+        const hasCursor = args.cursor !== undefined && args.cursor.trim() !== "";
+        const fetchLimit = args.limit !== undefined || hasCursor ? 100 : Math.min(100, cap + 1);
+        try {
+          const res = await invokeAgent(conn.host, "list", { limit: fetchLimit }, conn.callOpts);
+          const rawJobs = Array.isArray(res.jobs) ? (res.jobs as ValueMap[]) : [];
+          const normalized = rawJobs.map((j) => ({
+            job: String(j.job ?? ""),
+            state: String(j.state ?? ""),
+            ask: String(j.ask ?? ""),
+            steps: Math.trunc(Number(j.steps ?? 0)),
+            tokens: Math.trunc(Number(j.tokens ?? 0)),
+            ...(typeof j.model === "string" ? { model: j.model } : {}),
+            createdAt: Math.trunc(Number(j.createdAt ?? 0)),
+            updatedAt: Math.trunc(Number(j.updatedAt ?? 0)),
+          }));
+          const paged = paginateKeyedItems(normalized, cap, args.cursor, (j) => j.job);
+          return {
+            ok: true,
+            data: {
+              jobs: paged.items,
+              ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
+            },
+          };
+        } catch (err) {
+          return catchAgentCallError(err);
+        }
+      },
+    },
+  });
 }

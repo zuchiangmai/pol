@@ -19,7 +19,6 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { formatHumanData } from "./format.ts";
-import { stringifyJson } from "./json-codec.ts";
 import { containsControlChar } from "./shaping.ts";
 
 /** Line-oriented stdout/stderr sink for daemon management subcommands. */
@@ -353,7 +352,7 @@ export function sendSocketRequest<T>(sockPath: string, payload: DaemonRequest, t
     };
 
     socket.once("connect", () => {
-      socket.write(`${stringifyJson(payload)}\n`);
+      socket.write(`${JSON.stringify(payload)}\n`);
     });
 
     socket.on("data", (chunk: Buffer) => {
@@ -597,6 +596,137 @@ export async function tryResumeViaDaemon(options: {
   };
 }
 
+function parseFastBool(raw: string | undefined): boolean | undefined {
+  if (raw === undefined) return undefined;
+  const norm = raw.trim().toLowerCase();
+  if (norm === "1" || norm === "true" || norm === "yes" || norm === "on") return true;
+  if (norm === "0" || norm === "false" || norm === "no" || norm === "off") return false;
+  return undefined;
+}
+
+function readFastSavedConfig(dataDir: string): { readonly city?: string; readonly local?: boolean; readonly daemon?: boolean } | null {
+  const dirStat = lstatSync(dataDir, { throwIfNoEntry: false });
+  if (dirStat && (dirStat.isSymbolicLink() || !dirStat.isDirectory())) return null;
+  const cfgPath = join(dataDir, "config.json");
+  const st = lstatSync(cfgPath, { throwIfNoEntry: false });
+  if (!st) return {};
+  if (st.isSymbolicLink() || !st.isFile()) return null;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(cfgPath, "utf8"));
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const rec = parsed as Record<string, unknown>;
+    for (const [k, v] of Object.entries(rec)) {
+      if (k === "host" || k === "city") {
+        if (v !== undefined && (typeof v !== "string" || containsControlChar(v))) return null;
+      } else if (k === "local" || k === "daemon") {
+        if (v !== undefined && typeof v !== "boolean") return null;
+      } else {
+        return null;
+      }
+    }
+    return {
+      ...(typeof rec.city === "string" && rec.city.trim() !== "" ? { city: rec.city.trim() } : {}),
+      ...(typeof rec.local === "boolean" ? { local: rec.local } : {}),
+      ...(typeof rec.daemon === "boolean" ? { daemon: rec.daemon } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function tryFastDaemonCli(argv: readonly string[]): Promise<number | undefined> {
+  const nonInteractive = argv.includes("--json") || argv.includes("--yes") || process.stdout.isTTY !== true;
+  if (!nonInteractive) return undefined;
+
+  let daemonFlag: boolean | undefined;
+  let localFlag: boolean | undefined;
+  let dirFlag: string | undefined;
+  let cityFlag: string | undefined;
+
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i] ?? "";
+    if (token === "--") break;
+    if (
+      token === "--no-daemon" ||
+      token === "--help" ||
+      token === "-h" ||
+      token === "--schema" ||
+      token === "--list" ||
+      token === "--dry-run" ||
+      token === "--input" ||
+      token === "--out" ||
+      token === "--pass" ||
+      token.startsWith("--input=") ||
+      token.startsWith("--out=") ||
+      token.startsWith("--pass=")
+    ) {
+      return undefined;
+    }
+    if (token === "--daemon") {
+      daemonFlag = true;
+      continue;
+    }
+    if (token === "--local") {
+      localFlag = true;
+      continue;
+    }
+    if (token === "--no-local") {
+      localFlag = false;
+      continue;
+    }
+    if (token === "--dir") {
+      const next = argv[i + 1];
+      if (next === undefined || containsControlChar(next)) return undefined;
+      dirFlag = next;
+      i += 1;
+      continue;
+    }
+    if (token.startsWith("--dir=")) {
+      const val = token.slice("--dir=".length);
+      if (containsControlChar(val)) return undefined;
+      dirFlag = val;
+      continue;
+    }
+    if (token === "--city") {
+      const next = argv[i + 1];
+      if (next === undefined || containsControlChar(next)) return undefined;
+      cityFlag = next;
+      i += 1;
+      continue;
+    }
+    if (token.startsWith("--city=")) {
+      const val = token.slice("--city=".length);
+      if (containsControlChar(val)) return undefined;
+      cityFlag = val;
+    }
+  }
+
+  const dataDir = resolveDaemonDataDir(dirFlag);
+  const saved = readFastSavedConfig(dataDir);
+  if (saved === null) return undefined;
+
+  const effectiveDaemon = daemonFlag ?? parseFastBool(process.env.POL_DAEMON) ?? saved.daemon ?? false;
+  if (!effectiveDaemon) return undefined;
+
+  const effectiveLocal = localFlag ?? parseFastBool(process.env.POL_LOCAL) ?? saved.local ?? false;
+  const envCity = process.env.POL_CITY?.trim();
+  const effectiveCity =
+    (cityFlag !== undefined && cityFlag.trim() !== "" ? cityFlag.trim() : undefined) ??
+    (envCity && envCity !== "" ? envCity : undefined) ??
+    saved.city;
+
+  const remote = await tryExecViaDaemon({
+    dataDir,
+    argv: stripDaemonFlag(argv),
+    local: effectiveLocal,
+    ...(effectiveCity !== undefined ? { city: effectiveCity } : {}),
+  });
+  if (!remote) return undefined;
+  for (const line of remote.stdout) process.stdout.write(`${line}\n`);
+  for (const line of remote.stderr) process.stderr.write(`${line}\n`);
+  return remote.code;
+}
+
 export async function daemonStatus(dataDir: string): Promise<DaemonStatusResult> {
   const resolved = resolve(dataDir);
   const active = await probeActiveDaemon(resolved);
@@ -787,7 +917,7 @@ export function emitDaemonError(
 ): number {
   if (jsonMode) {
     io.stdout(
-      stringifyJson({
+      JSON.stringify({
         ok: false,
         error: {
           code,
@@ -806,7 +936,7 @@ export function emitDaemonError(
 
 export function emitDaemonData(data: Record<string, unknown>, jsonMode: boolean, io: DaemonCliIo): number {
   if (jsonMode) {
-    io.stdout(stringifyJson({ ok: true, data }));
+    io.stdout(JSON.stringify({ ok: true, data }));
   } else {
     io.stdout(formatHumanData(data));
   }

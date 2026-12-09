@@ -1,7 +1,7 @@
 import { lstatSync, readFileSync } from "node:fs";
 import type { FieldDescription, MapFieldDescription } from "@pol/contract/outcome";
 import { base64urlDecode } from "@pol/zu";
-import { containsControlChar, parseFieldsFlag, parseMaxItemsFlag } from "./shaping.ts";
+import { containsControlChar, parseCursorFlag, parseFieldsFlag, parseMaxItemsFlag } from "./shaping.ts";
 import { suggestClosest } from "./suggest.ts";
 
 export { suggestClosest };
@@ -25,6 +25,8 @@ export interface GlobalCliFlags {
   readonly idempotencyKey?: string;
   readonly fields?: readonly string[];
   readonly maxItems?: number;
+  readonly cursor?: number;
+  readonly cursorRaw?: string;
   readonly rest: readonly string[];
 }
 
@@ -74,6 +76,8 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
   let idempotencyKey: string | undefined;
   let fields: readonly string[] | undefined;
   let maxItems: number | undefined;
+  let cursor: number | undefined;
+  let cursorRaw: string | undefined;
   const rest: string[] = [];
 
   for (let i = 0; i < argv.length; i++) {
@@ -225,6 +229,28 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
       }
       continue;
     }
+    if (token === "--cursor") {
+      const raw = rejectControlChars("--cursor", takeVal("--cursor"));
+      if (raw.trim() === "") throw new CliUsageError("--cursor requires a non-empty value");
+      cursorRaw = raw;
+      try {
+        cursor = parseCursorFlag(raw);
+      } catch {
+        cursor = undefined;
+      }
+      continue;
+    }
+    if (token.startsWith("--cursor=")) {
+      const raw = rejectControlChars("--cursor", token.slice("--cursor=".length));
+      if (raw.trim() === "") throw new CliUsageError("--cursor requires a non-empty value");
+      cursorRaw = raw;
+      try {
+        cursor = parseCursorFlag(raw);
+      } catch {
+        cursor = undefined;
+      }
+      continue;
+    }
     rest.push(token);
   }
 
@@ -247,6 +273,8 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
     ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
     ...(fields !== undefined ? { fields } : {}),
     ...(maxItems !== undefined ? { maxItems } : {}),
+    ...(cursor !== undefined ? { cursor } : {}),
+    ...(cursorRaw !== undefined ? { cursorRaw } : {}),
     rest,
   };
 }

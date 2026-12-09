@@ -54,6 +54,7 @@ export {
 } from "./service.ts";
 export {
   containsControlChar,
+  parseCursorFlag,
   parseFieldsFlag,
   parseMaxItemsFlag,
   type ShapingMeta,

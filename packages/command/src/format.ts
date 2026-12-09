@@ -244,11 +244,11 @@ export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
     "  pol resume <token> [--dir <path>] [--json]",
     "  pol mcp [--dir <path>] [--city <url>] [--local] [--pass <token-or-file>]",
     "  pol svc <list|schema|call> --host <url> [options]",
-    "  pol host status --dir <data-dir> [--json]",
+    "  pol host <status|backup|verify|restore|copy|push> [options]",
     "  pol daemon <start|status|stop> [--dir <path>] [--city <did-or-url>] [--local] [--json]",
     "  pol plugin <init|build|check> [options]",
     "  pol completion <bash|zsh|fish>",
-    "  pol agent <start|get|watch|approve|say|stop|list> --host <url> [options]",
+    "  pol host-agent <start|get|watch|approve|say|stop|list> --host <url> [options]",
     "  pol --profile <host|dev|device|page|health|cli|mcp|daemon> [--patch <layer.json>]... [--dump]",
     "",
     "Global Options:",
@@ -258,6 +258,7 @@ export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
     "  --dry-run                Validate arguments and permissions without running",
     "  --fields <a,b,c>         Project output to selected field paths",
     "  --max-items <n>          Cap output arrays to at most n items",
+    "  --cursor <offset>        Start output array slicing at 0-based offset",
     "  --dir <path>             Override local data directory",
     "  --city <did-or-url>      Select target city DID or host URL",
     "  --pass <token-or-file>   Scope execution with a cap/grant pass",
@@ -346,8 +347,8 @@ export function formatCommandHelp(entry: AppSchemaEntry, cmdName: string, descri
     "",
     "Global Options:",
     descriptor.effect === "read"
-      ? "  --local  --daemon  --json  --dry-run  --fields <a,b>  --max-items <n>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --out <path>  --yes  --help"
-      : "  --local  --daemon  --json  --dry-run  --fields <a,b>  --max-items <n>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --out <path>  --idempotency-key <key>  --yes  --help",
+      ? "  --local  --daemon  --json  --dry-run  --fields <a,b>  --max-items <n>  --cursor <offset>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --out <path>  --yes  --help"
+      : "  --local  --daemon  --json  --dry-run  --fields <a,b>  --max-items <n>  --cursor <offset>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --out <path>  --idempotency-key <key>  --yes  --help",
   ];
   const errs = descriptor.errs ? Object.entries(descriptor.errs) : [];
   if (errs.length > 0) {

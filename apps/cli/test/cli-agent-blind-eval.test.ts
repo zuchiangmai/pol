@@ -365,6 +365,7 @@ test("journey 2: safe mutation loop with --dry-run, --idempotency-key replay/con
   expect(shapedJson.meta).toEqual({
     fields: ["text"],
     maxItems: 2,
+    nextCursor: "2",
     truncated: true,
     truncatedArrays: { notes: { shown: 2, total: 5 } },
   });

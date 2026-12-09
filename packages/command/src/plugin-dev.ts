@@ -4,6 +4,7 @@ import { builtinModules, createRequire, stripTypeScriptTypes } from "node:module
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { type CommandMap, defineCommands, s } from "@pol/app-kit";
 import { type App, boot } from "@pol/boot";
 import { type WorkerCommandDescriptor, WorkerSandbox } from "@pol/boot/sandbox";
 import { APP_ART, APP_ICONS, CATEGORIES, COLORS, outdated, RESERVED_NAMES, SHORT_NAME } from "@pol/contract/market";
@@ -1985,4 +1986,206 @@ export async function runPluginCli(argv: readonly string[], io: PluginCliIo = DE
   if (sub === "init") return runInitCli(rest, io);
   if (sub === "build") return runBuildCli(rest, io);
   return runCheckCli(rest, io);
+}
+
+export interface PluginCommandDefaults {
+  readonly cwd?: () => string;
+}
+
+function parseOffsetCursor(cursor: string | undefined, maxLen: number): number {
+  const trimmed = cursor?.trim() ?? "";
+  if (trimmed === "") return 0;
+  const m = /^(?:offset:)?(\d+)$/.exec(trimmed);
+  if (m?.[1] !== undefined) {
+    return Math.min(maxLen, Number.parseInt(m[1], 10));
+  }
+  return maxLen;
+}
+
+export function createPluginCommands(defaults: PluginCommandDefaults = {}): CommandMap {
+  return defineCommands({
+    init: {
+      doc: "Scaffold a zero-comment Pol workshop plugin project with manifest.json, src/index.ts, and README.md.",
+      effect: "write",
+      args: s.object({
+        id: s.doc(s.text(64), "Workshop plugin short identifier"),
+        dir: s.optional(s.doc(s.string(4096), "Target project directory (defaults to ./<id>)")),
+        force: s.optional(s.doc(s.boolean(), "Overwrite existing files in non-empty target directory")),
+      }),
+      ret: s.object({
+        id: s.string(64),
+        dir: s.string(4096),
+        files: s.array(s.string(256), 64),
+      }),
+      errs: {
+        invalid: "Plugin identifier is invalid, reserved, or target directory is non-empty without force.",
+      },
+      async run(args) {
+        try {
+          const result = initPluginProject({
+            id: args.id,
+            ...(args.dir !== undefined ? { dir: args.dir } : {}),
+            force: args.force === true,
+            cwd: defaults.cwd?.() ?? process.cwd(),
+          });
+          return {
+            ok: true,
+            data: {
+              id: result.id,
+              dir: result.dir,
+              files: result.files,
+            },
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              retryable: false,
+              messageKey: err instanceof Error ? err.message : String(err),
+              nextStep: "Pass a valid non-reserved plugin id and an empty target directory (or force: true).",
+            },
+          };
+        }
+      },
+    },
+    build: {
+      doc: "Bundle a workshop plugin entry into a single-file Pol Worker bundle.",
+      effect: "write",
+      args: s.object({
+        dir: s.optional(s.doc(s.string(4096), "Plugin project directory")),
+        entry: s.optional(s.doc(s.string(4096), "Entry TypeScript or JavaScript path")),
+        outFile: s.optional(s.doc(s.string(4096), "Output bundle path relative to project directory")),
+        out: s.optional(s.doc(s.string(4096), "Alias for output bundle path")),
+        minify: s.optional(s.doc(s.boolean(), "Minify output bundle (defaults to true)")),
+      }),
+      ret: s.object({
+        dir: s.string(4096),
+        entry: s.string(4096),
+        outFile: s.string(4096),
+        bytes: s.int(),
+        sha256: s.string(128),
+        bundler: s.oneOf("rolldown", "builtin"),
+      }),
+      errs: {
+        invalid: "Plugin directory, manifest.json, or entry file is missing or failed to bundle.",
+      },
+      async run(args) {
+        try {
+          const outFile = args.outFile ?? args.out;
+          const result = await buildPluginProject({
+            ...(args.dir !== undefined ? { dir: args.dir } : {}),
+            ...(args.entry !== undefined ? { entry: args.entry } : {}),
+            ...(outFile !== undefined ? { outFile } : {}),
+            minify: args.minify ?? true,
+            cwd: defaults.cwd?.() ?? process.cwd(),
+          });
+          return {
+            ok: true,
+            data: {
+              dir: result.dir,
+              entry: result.entry,
+              outFile: result.outFile,
+              bytes: result.bytes,
+              sha256: result.sha256,
+              bundler: result.bundler,
+            },
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              retryable: false,
+              messageKey: err instanceof Error ? err.message : String(err),
+              nextStep: "Verify manifest.json and entry source file, then retry plugin.build.",
+            },
+          };
+        }
+      },
+    },
+    check: {
+      doc: "Validate manifest.json, static security rules, and headless Worker sandbox execution for a plugin.",
+      effect: "read",
+      args: s.object({
+        dir: s.optional(s.doc(s.string(4096), "Plugin project directory or manifest/bundle file path")),
+        target: s.optional(s.doc(s.string(4096), "Alias for target plugin directory or file path")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of checks, errors, and commands to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+      }),
+      ret: s.object({
+        ok: s.boolean(),
+        dir: s.string(4096),
+        manifest: s.optional(s.string(4096)),
+        bundle: s.optional(s.string(4096)),
+        plugin: s.optional(s.string(128)),
+        version: s.optional(s.string(128)),
+        checks: s.array(
+          s.object({
+            name: s.string(128),
+            ok: s.boolean(),
+            detail: s.string(4096),
+          }),
+          256,
+        ),
+        errors: s.array(s.string(4096), 256),
+        commands: s.array(
+          s.object({
+            name: s.string(128),
+            effect: s.oneOf("read", "write"),
+            doc: s.string(4096),
+            confirm: s.optional(s.boolean()),
+          }),
+          256,
+        ),
+        nextCursor: s.optional(s.string(256)),
+      }),
+      errs: {
+        invalid: "Conflicting target/dir paths or invalid arguments.",
+      },
+      async run(args) {
+        if (args.dir !== undefined && args.target !== undefined && args.dir !== args.target) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "target",
+              retryable: false,
+              messageKey: "Pass either dir or target, not conflicting paths.",
+              nextStep: "Pass a single plugin directory path via dir.",
+            },
+          };
+        }
+        const resolvedTarget = args.target ?? args.dir;
+        const result = await checkPluginProject({
+          ...(resolvedTarget !== undefined ? { target: resolvedTarget } : {}),
+          cwd: defaults.cwd?.() ?? process.cwd(),
+        });
+        const hasPagination = args.limit !== undefined || (args.cursor !== undefined && args.cursor.trim() !== "");
+        if (!hasPagination) {
+          return { ok: true, data: result };
+        }
+        const maxLen = Math.max(result.checks.length, result.errors.length, result.commands.length);
+        const startIndex = parseOffsetCursor(args.cursor, maxLen);
+        const cap = args.limit !== undefined ? Math.max(1, Math.trunc(args.limit)) : undefined;
+        const end = cap !== undefined ? startIndex + cap : undefined;
+        const checks = result.checks.slice(startIndex, end);
+        const errors = result.errors.slice(startIndex, end);
+        const commands = result.commands.slice(startIndex, end);
+        const hasMore =
+          cap !== undefined &&
+          (startIndex + cap < result.checks.length || startIndex + cap < result.errors.length || startIndex + cap < result.commands.length);
+        return {
+          ok: true,
+          data: {
+            ...result,
+            checks,
+            errors,
+            commands,
+            ...(hasMore ? { nextCursor: String(startIndex + cap) } : {}),
+          },
+        };
+      },
+    },
+  });
 }

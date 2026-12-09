@@ -1,6 +1,7 @@
 export interface ShapingOptions {
   readonly fields?: readonly string[];
   readonly maxItems?: number;
+  readonly cursor?: number;
 }
 
 interface TruncatedArrayInfo {
@@ -11,6 +12,8 @@ interface TruncatedArrayInfo {
 export interface ShapingMeta {
   readonly fields?: readonly string[];
   readonly maxItems?: number;
+  readonly cursor?: number;
+  readonly nextCursor?: string;
   readonly truncated?: boolean;
   readonly truncatedArrays?: Readonly<Record<string, TruncatedArrayInfo>>;
 }
@@ -77,15 +80,47 @@ export function parseMaxItemsFlag(raw: string): number {
   return parsed;
 }
 
+/** Parses and validates a non-negative integer `--cursor` offset flag. */
+export function parseCursorFlag(raw: string): number {
+  if (containsControlChar(raw)) {
+    throw new Error("--cursor contains invalid control characters");
+  }
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    throw new Error("--cursor expects a non-negative integer");
+  }
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
+    throw new Error("--cursor expects a non-negative integer");
+  }
+  return parsed;
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof Uint8Array);
 }
 
-function truncateValue(value: unknown, maxItems: number, prefix: string, truncatedArrays: Record<string, TruncatedArrayInfo>): unknown {
+function sliceValue(
+  value: unknown,
+  offset: number,
+  maxItems: number | undefined,
+  prefix: string,
+  truncatedArrays: Record<string, TruncatedArrayInfo>,
+  state: { hasMore: boolean },
+): unknown {
   if (Array.isArray(value)) {
-    if (value.length > maxItems) {
-      truncatedArrays[prefix === "" ? "$" : prefix] = { shown: maxItems, total: value.length };
-      return value.slice(0, maxItems);
+    const total = value.length;
+    const end = maxItems !== undefined ? offset + maxItems : undefined;
+    if (offset > 0 || (maxItems !== undefined && total > maxItems)) {
+      const sliced = value.slice(offset, end);
+      if (maxItems !== undefined && offset + maxItems < total) {
+        state.hasMore = true;
+      }
+      if (sliced.length < total) {
+        truncatedArrays[prefix === "" ? "$" : prefix] = { shown: sliced.length, total };
+        return sliced;
+      }
+      return value;
     }
     return value;
   }
@@ -94,7 +129,7 @@ function truncateValue(value: unknown, maxItems: number, prefix: string, truncat
   const out: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
     const nextPath = prefix === "" ? key : `${prefix}.${key}`;
-    const nextVal = truncateValue(entry, maxItems, nextPath, truncatedArrays);
+    const nextVal = sliceValue(entry, offset, maxItems, nextPath, truncatedArrays, state);
     if (nextVal !== entry) changed = true;
     out[key] = nextVal;
   }
@@ -240,22 +275,28 @@ function applyFields(data: unknown, fields: readonly string[]): unknown {
 export function shapeOutputData(data: unknown, opts: ShapingOptions): ShapedResult {
   const fields = opts.fields && opts.fields.length > 0 ? opts.fields : undefined;
   const maxItems = opts.maxItems;
-  if (fields === undefined && maxItems === undefined) {
+  const cursor = opts.cursor;
+  if (fields === undefined && maxItems === undefined && cursor === undefined) {
     return { data };
   }
 
   let current = data;
   const truncatedArrays: Record<string, TruncatedArrayInfo> = {};
-  if (maxItems !== undefined) {
-    current = truncateValue(current, maxItems, "", truncatedArrays);
+  const state = { hasMore: false };
+  const offset = cursor ?? 0;
+  if (maxItems !== undefined || cursor !== undefined) {
+    current = sliceValue(current, offset, maxItems, "", truncatedArrays, state);
   }
   if (fields !== undefined) {
     current = applyFields(current, fields);
   }
   const hasTruncation = Object.keys(truncatedArrays).length > 0;
+  const nextCursor = state.hasMore && maxItems !== undefined ? String(offset + maxItems) : undefined;
   const meta: ShapingMeta = {
     ...(fields !== undefined ? { fields } : {}),
     ...(maxItems !== undefined ? { maxItems } : {}),
+    ...(cursor !== undefined ? { cursor } : {}),
+    ...(nextCursor !== undefined ? { nextCursor } : {}),
     ...(hasTruncation ? { truncated: true, truncatedArrays } : {}),
   };
   return { data: current, meta };

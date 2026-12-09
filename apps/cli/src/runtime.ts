@@ -98,7 +98,10 @@ export async function buildDeviceRuntimeBoot(options: RuntimeOptions): Promise<D
       if (appName !== undefined) systemApps.set(appName, row.id);
     }
     const isSystemTarget = systemApps.has(target);
-    const needsMarketServices = !isSystemTarget && target !== "bulletin";
+    const isCliToolTarget =
+      target === "host-agent" || target === "svc" || target === "host" || target === "plugin" || target === "completion";
+    if (!isCliToolTarget) excluded.add("cli-tools");
+    const needsMarketServices = !isSystemTarget && !isCliToolTarget && target !== "bulletin";
     const needsIdentity = target === "identity" || target === "upgrade" || hasKeyring;
     const needsPassport = target === "passport" || target === "hall";
     for (const [appName, rowId] of systemApps) {

@@ -401,7 +401,7 @@ test("pol config set/get/list/unset enforces 0700/0600 permissions, symlink reje
   }
 });
 
-test("precedence flag > env > config.json drives command.ts, pol svc, and pol agent without touching disk when absent", async () => {
+test("precedence flag > env > config.json drives command.ts, pol svc, and pol host-agent without touching disk when absent", async () => {
   const absentXdg = join(dir, "absent-xdg");
   const dryNoDisk = runPol(dir, ["notes", "write", "Dry test", "--dry-run", "--json"], {
     XDG_DATA_HOME: absentXdg,
@@ -558,9 +558,13 @@ test("precedence flag > env > config.json drives command.ts, pol svc, and pol ag
     data: { host: hostFlagUrl, city: cityFlag },
   });
 
-  const agentSubRouted = runPol(dir, ["agent", "get", "--dir", cfgDir, "--json"]);
-  expect(agentSubRouted.status).toBe(2);
-  expect((JSON.parse(agentSubRouted.stdout) as { error: { messageKey: string } }).error.messageKey).toBe("--job <id> is required.");
+  const hostAgentSubRouted = runPol(dir, ["host-agent", "get", "--dir", cfgDir, "--json"]);
+  expect(hostAgentSubRouted.status).toBe(2);
+  expect((JSON.parse(hostAgentSubRouted.stdout) as { error: { messageKey: string } }).error.messageKey).toBe("--job <id> is required.");
+
+  const localAgentRouted = runPol(dir, ["agent", "list", "--dir", cfgDir, "--json"]);
+  expect(localAgentRouted.status, localAgentRouted.stderr).toBe(0);
+  expect(JSON.parse(localAgentRouted.stdout)).toEqual({ ok: true, data: { total: 0, jobs: [] } });
 
   const svcOutCfg: string[] = [];
   expect(

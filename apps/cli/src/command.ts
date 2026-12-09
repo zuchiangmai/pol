@@ -1,4 +1,3 @@
-import { boot } from "@pol/boot";
 import { APP_CATALOG, findAppMeta, loadAllAppSchemas, loadAppSchema } from "@pol/bundle-cli/catalog";
 import {
   type CliIo,
@@ -10,17 +9,29 @@ import {
   runSchemaWithCatalog,
 } from "@pol/command/cli-runner";
 import { stringifyJson } from "@pol/command/json-codec";
-import { buildDeviceRuntimeBoot, type CommandRuntime, loadInstalledAppSchema, startCommandRuntime } from "./runtime.ts";
+import type { CommandRuntime } from "./runtime.ts";
 
 export type { CliIo };
 
 const STATIC_SCHEMA_RESOLVER: CliSchemaResolver = {
   catalog: APP_CATALOG,
   findAppMeta,
-  loadAppSchema,
-  loadAllAppSchemas,
-  loadInstalledAppSchema,
+  loadAppSchema: async (app) => {
+    const found = await loadAppSchema(app);
+    if (found) return found;
+    const { loadCliToolSchema } = await import("@pol/command/cli-tools");
+    return loadCliToolSchema(app);
+  },
+  loadAllAppSchemas: async () => {
+    const [catalogSchemas, { loadAllCliToolSchemas }] = await Promise.all([loadAllAppSchemas(), import("@pol/command/cli-tools")]);
+    return [...catalogSchemas, ...loadAllCliToolSchemas()];
+  },
+  loadInstalledAppSchema: async (app, options) => {
+    const { loadInstalledAppSchema } = await import("./runtime.ts");
+    return loadInstalledAppSchema(app, options);
+  },
   loadDynamicSchemas: async (flags) => {
+    const { startCommandRuntime } = await import("./runtime.ts");
     const runtime = await startCommandRuntime({
       profile: "cli",
       ...(flags.dir !== undefined ? { dir: flags.dir } : {}),
@@ -72,6 +83,7 @@ export async function runResumeCli(
   if (prepared.kind === "done") return prepared.code;
 
   const { pending, dataDir, effectiveCity, effectiveLocal } = prepared;
+  const [{ boot }, { buildDeviceRuntimeBoot }] = await Promise.all([import("@pol/boot"), import("./runtime.ts")]);
   const bootSpec = await buildDeviceRuntimeBoot({
     profile: "cli",
     dir: dataDir,
@@ -122,6 +134,7 @@ export async function runCommandCli(
     }
   }
 
+  const [{ boot }, { buildDeviceRuntimeBoot }] = await Promise.all([import("@pol/boot"), import("./runtime.ts")]);
   const bootSpec = await buildDeviceRuntimeBoot({
     profile: "cli",
     ...(prepared.flags.dir !== undefined ? { dir: prepared.flags.dir } : {}),

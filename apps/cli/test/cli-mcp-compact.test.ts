@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { APP_CATALOG } from "@pol/bundle-cli/catalog";
+import { BUILTIN_CLI_TOOL_NAMES } from "@pol/command/cli-tools";
 import { encodeHeld } from "@pol/contract/identity";
 import { openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
 import { bodyCid, encode, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
@@ -264,8 +265,8 @@ test("--compact tools/list exposes exactly 3 meta-tools in <= 2500 bytes and sup
         commands: { name: string; effect: string; confirm?: boolean; doc: string }[];
       }[];
     };
-    expect(allAppsData.totalApps).toBe(APP_CATALOG.length);
-    expect(allAppsData.apps).toHaveLength(APP_CATALOG.length);
+    expect(allAppsData.totalApps).toBe(APP_CATALOG.length + BUILTIN_CLI_TOOL_NAMES.length);
+    expect(allAppsData.apps).toHaveLength(APP_CATALOG.length + BUILTIN_CLI_TOOL_NAMES.length);
     const vaultApp = allAppsData.apps.find((entry) => entry.app === "vault");
     expect(vaultApp?.commands.find((cmd) => cmd.name === "rotateKey")?.confirm).toBe(true);
     const notesApp = allAppsData.apps.find((entry) => entry.app === "notes");
@@ -435,6 +436,7 @@ test("--compact tools/list exposes exactly 3 meta-tools in <= 2500 bytes and sup
     expect(shapedList.result?.structuredContent.meta).toEqual({
       fields: ["key", "text"],
       maxItems: 1,
+      nextCursor: "1",
       truncated: true,
       truncatedArrays: {
         notes: { shown: 1, total: 2 },
@@ -443,6 +445,29 @@ test("--compact tools/list exposes exactly 3 meta-tools in <= 2500 bytes and sup
     const shapedNotes = toolData<{ notes: Record<string, unknown>[] }>(shapedList).notes;
     expect(shapedNotes).toHaveLength(1);
     expect(Object.keys(shapedNotes[0] ?? {}).sort()).toEqual(["key", "text"]);
+
+    const shapedListPage2 = await client.request<ToolCallRpcResult>("tools/call", {
+      name: "pol.call",
+      arguments: {
+        tool: "notes.list",
+        _fields: "key,text",
+        _maxItems: 1,
+        _cursor: 1,
+      },
+    });
+    expect(shapedListPage2.result?.isError).toBe(false);
+    expect(shapedListPage2.result?.structuredContent.meta).toEqual({
+      fields: ["key", "text"],
+      maxItems: 1,
+      cursor: 1,
+      truncated: true,
+      truncatedArrays: {
+        notes: { shown: 1, total: 2 },
+      },
+    });
+    const shapedNotesPage2 = toolData<{ notes: Record<string, unknown>[] }>(shapedListPage2).notes;
+    expect(shapedNotesPage2).toHaveLength(1);
+    expect(shapedNotesPage2[0]?.key).not.toBe(shapedNotes[0]?.key);
 
     const innerWinsDryRun = await client.request<ToolCallRpcResult>("tools/call", {
       name: "pol.call",

@@ -177,7 +177,22 @@ test("identity create --local defaults submitPlc to false and standalone events 
 
   const agentHelp = runPol(["agent", "--help"]);
   expect(agentHelp.status).toBe(0);
-  expect(agentHelp.stdout).toContain("pol agent start --host <url>");
+  expect(agentHelp.stdout).toContain("Usage: pol agent <command> [options]");
+  expect(agentHelp.stdout).toContain("status");
+  expect(agentHelp.stdout).toContain("open");
+  expect(agentHelp.stdout).not.toContain("--host <url>");
+
+  const helpAgent = runPol(["--help", "agent"]);
+  expect(helpAgent.status).toBe(0);
+  expect(helpAgent.stdout).toContain("Usage: pol agent <command> [options]");
+
+  const hostAgentHelp = runPol(["host-agent", "--help"]);
+  expect(hostAgentHelp.status).toBe(0);
+  expect(hostAgentHelp.stdout).toContain("pol host-agent start --host <url>");
+
+  const helpHostAgent = runPol(["--help", "host-agent"]);
+  expect(helpHostAgent.status).toBe(0);
+  expect(helpHostAgent.stdout).toContain("pol host-agent start --host <url>");
 
   const agentSchema = runPol(["agent", "--schema"]);
   expect(agentSchema.status).toBe(0);
@@ -185,13 +200,28 @@ test("identity create --local defaults submitPlc to false and standalone events 
   expect(agentSchemaJson.app).toBe("agent");
   expect(Object.keys(agentSchemaJson.commands)).toContain("status");
 
+  const hostAgentSchema = runPol(["host-agent", "--schema"]);
+  expect(hostAgentSchema.status).toBe(0);
+  const hostAgentSchemaJson = JSON.parse(hostAgentSchema.stdout) as { app: string; commands: Record<string, unknown> };
+  expect(hostAgentSchemaJson.app).toBe("host-agent");
+  expect(Object.keys(hostAgentSchemaJson.commands).sort()).toEqual(["approve", "get", "list", "say", "start", "stop", "watch"]);
+
   const agentStatus = runPol(["agent", "status", "--local", "--json", "--dir", dir]);
   expect(agentStatus.status, agentStatus.stderr).toBe(0);
   expect(JSON.parse(agentStatus.stdout)).toEqual({
     ok: true,
     data: { mode: "none", busy: false, totalJobs: 0 },
   });
-});
+
+  const agentListWithPolHost = runPol(["agent", "list", "--local", "--json", "--dir", dir], {
+    POL_HOST: "https://remote.polis.example",
+  });
+  expect(agentListWithPolHost.status, agentListWithPolHost.stderr).toBe(0);
+  expect(JSON.parse(agentListWithPolHost.stdout)).toEqual({
+    ok: true,
+    data: { total: 0, jobs: [] },
+  });
+}, 30_000);
 
 test("vault rotateKey --local -> pol resume works end-to-end on built pol.mjs", () => {
   const created = runPol(["identity", "create", "--name", "Alice", "--local", "--json", "--dir", dir]);
@@ -218,7 +248,7 @@ test("vault rotateKey --local -> pol resume works end-to-end on built pol.mjs", 
   const resumedJson = JSON.parse(resumed.stdout) as { ok: boolean; data: { currentKv: number; versions: number } };
   expect(resumedJson.ok).toBe(true);
   expect(resumedJson.data.currentKv).toBe(2);
-});
+}, 30_000);
 
 test("notes write --idempotency-key deduplicates retries and rejects mismatched input across separate pol.mjs subprocesses", () => {
   const help = runPol(["notes", "write", "--help"]);
@@ -251,7 +281,7 @@ test("notes write --idempotency-key deduplicates retries and rejects mismatched 
   expect(listedJson.ok).toBe(true);
   expect(listedJson.data.notes).toHaveLength(1);
   expect(listedJson.data.notes[0]?.text).toBe("hi");
-});
+}, 30_000);
 
 test("stateful CLI subprocess suppresses Node SQLite ExperimentalWarning while preserving other warnings", () => {
   const res = runPol(["notes", "list", "--local", "--json", "--dir", dir]);

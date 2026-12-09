@@ -22,6 +22,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { DatabaseSync, backup as sqliteBackup } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { type ActionOutcome, type CommandMap, defineCommands, s } from "@pol/app-kit";
 import { formatHumanData } from "./format.ts";
 import { stringifyJson } from "./json-codec.ts";
 import { containsControlChar } from "./shaping.ts";
@@ -1437,4 +1438,591 @@ export async function runHostCli(argv: readonly string[], io: HostCliIo = DEFAUL
       isParseErr ? 2 : 1,
     );
   }
+}
+
+export interface HostCommandDefaults {
+  readonly getDataDir?: () => string | undefined;
+  readonly now?: () => Date;
+  readonly freeBytes?: (dir: string) => number | undefined;
+  readonly rsync?: (args: string[]) => { readonly status: number | null; readonly stderr: string } | undefined;
+}
+
+function validateCleanPath(
+  field: string,
+  raw: string | undefined,
+): { readonly ok: true; readonly path: string } | Extract<ActionOutcome<never>, { readonly ok: false }> {
+  if (!raw || raw.trim() === "") {
+    return {
+      ok: false,
+      error: {
+        code: "invalid",
+        field,
+        retryable: false,
+        messageKey: `Argument "${field}" is required.`,
+        nextStep: `Pass a valid filesystem path for "${field}".`,
+      },
+    };
+  }
+  if (containsControlChar(raw)) {
+    return {
+      ok: false,
+      error: {
+        code: "invalid",
+        field,
+        retryable: false,
+        messageKey: `Argument "${field}" contains invalid control characters.`,
+        nextStep: `Pass a valid filesystem path for "${field}".`,
+      },
+    };
+  }
+  return { ok: true, path: resolve(raw) };
+}
+
+function paginateStringArray(
+  all: readonly string[],
+  limit: number | undefined,
+  cursor: string | undefined,
+): { readonly items: readonly string[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  let startIndex = 0;
+  if (trimmed !== "") {
+    const matched = all.indexOf(trimmed);
+    if (matched >= 0) {
+      startIndex = matched + 1;
+    } else {
+      const m = /^(?:offset:)?(\d+)$/.exec(trimmed);
+      startIndex = m?.[1] !== undefined ? Math.min(all.length, Number.parseInt(m[1], 10)) : all.length;
+    }
+  }
+  const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
+  const end = cap !== undefined ? startIndex + cap : undefined;
+  const items = all.slice(startIndex, end);
+  if (startIndex + items.length < all.length && items.length > 0) {
+    const last = items[items.length - 1];
+    return {
+      items,
+      ...(last !== undefined ? { nextCursor: last } : {}),
+    };
+  }
+  return { items };
+}
+
+export function createHostCommands(defaults: HostCommandDefaults = {}): CommandMap {
+  return defineCommands({
+    status: {
+      doc: "Inspect a Pol host data directory read-only without exposing secret keys.",
+      effect: "read",
+      args: s.object({
+        dir: s.optional(s.doc(s.string(4096), "Path to the Pol host data directory (defaults to current runtime directory)")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of table names to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+      }),
+      ret: s.object({
+        dir: s.string(4096),
+        dbExists: s.boolean(),
+        cityKeyExists: s.boolean(),
+        cityDid: s.optional(s.string(256)),
+        tables: s.array(s.string(256), 1000),
+        actors: s.int(),
+        records: s.int(),
+        blobs: s.int(),
+        nextCursor: s.optional(s.string(256)),
+      }),
+      errs: {
+        invalid: "Directory path is missing or contains invalid control characters.",
+        not_found: "Host data directory does not exist.",
+      },
+      async run(args) {
+        const candidateDir = args.dir ?? defaults.getDataDir?.();
+        const checked = validateCleanPath("dir", candidateDir);
+        if (!checked.ok) return checked;
+        if (!lstatSync(checked.path, { throwIfNoEntry: false })?.isDirectory()) {
+          return {
+            ok: false,
+            error: {
+              code: "not_found",
+              field: "dir",
+              retryable: false,
+              messageKey: `Host data directory does not exist: ${checked.path}`,
+              nextStep: "Pass an existing Pol host data directory to dir.",
+            },
+          };
+        }
+        const status = inspectHostDataDir(checked.path);
+        const hasPagination = args.limit !== undefined || (args.cursor !== undefined && args.cursor.trim() !== "");
+        const paged = hasPagination ? paginateStringArray(status.tables, args.limit, args.cursor) : { items: status.tables };
+        return {
+          ok: true,
+          data: {
+            ...status,
+            tables: paged.items,
+            ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
+          },
+        };
+      },
+    },
+    backup: {
+      doc: "Create an online SQLite and hardlinked blob snapshot with MANIFEST.sha256.",
+      effect: "write",
+      args: s.object({
+        dir: s.doc(s.text(4096), "Path to the live Pol host data directory"),
+        out: s.doc(s.text(4096), "Path to the backup root directory"),
+      }),
+      ret: s.object({
+        dryRun: s.boolean(),
+        dir: s.string(4096),
+        out: s.string(4096),
+        snapshot: s.string(128),
+        snapshotDir: s.string(4096),
+        snapshotAt: s.optional(s.string(128)),
+        kept: s.int(),
+        at: s.string(128),
+      }),
+      errs: {
+        invalid: "Data directory or backup root path is invalid or overlapping.",
+        not_found: "Host data directory does not exist.",
+        unavailable: "Snapshot creation failed due to free space or SQLite integrity checks.",
+      },
+      async run(args) {
+        const dataCheck = validateCleanPath("dir", args.dir);
+        if (!dataCheck.ok) return dataCheck;
+        const outCheck = validateCleanPath("out", args.out);
+        if (!outCheck.ok) return outCheck;
+        if (!lstatSync(dataCheck.path, { throwIfNoEntry: false })?.isDirectory()) {
+          return {
+            ok: false,
+            error: {
+              code: "not_found",
+              field: "dir",
+              retryable: false,
+              messageKey: `Host data directory does not exist: ${dataCheck.path}`,
+              nextStep: "Pass an existing Pol host data directory to dir.",
+            },
+          };
+        }
+        if (pathsOverlap(dataCheck.path, outCheck.path)) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "out",
+              retryable: false,
+              messageKey: `Backup root (${outCheck.path}) and data directory (${dataCheck.path}) must not overlap.`,
+              nextStep: "Choose a backup root outside the live data directory.",
+            },
+          };
+        }
+        const nowDate = defaults.now ? defaults.now() : new Date();
+        const freeFn = (dir: string): number => defaults.freeBytes?.(dir) ?? defaultFreeBytes(dir);
+        const status = await runLiveBackup(dataCheck.path, outCheck.path, nowDate, freeFn);
+        if (!status.ok || status.snapshot === null) {
+          return {
+            ok: false,
+            error: {
+              code: "unavailable",
+              retryable: false,
+              messageKey: status.error ?? "Snapshot creation failed.",
+              nextStep: `Inspect ${join(outCheck.path, STATUS_FILE)} and check SQLite integrity and free disk space.`,
+            },
+          };
+        }
+        return {
+          ok: true,
+          data: {
+            dryRun: false,
+            dir: dataCheck.path,
+            out: outCheck.path,
+            snapshot: status.snapshot,
+            snapshotDir: join(outCheck.path, status.snapshot),
+            ...(status.snapshotAt !== null ? { snapshotAt: status.snapshotAt } : {}),
+            kept: status.kept,
+            at: status.at,
+          },
+        };
+      },
+    },
+    verify: {
+      doc: "Verify a host backup snapshot against MANIFEST.sha256 and optional live data directory.",
+      effect: "read",
+      args: s.object({
+        snapshot: s.doc(s.text(4096), "Path to the snapshot directory"),
+        dir: s.optional(s.doc(s.string(4096), "Optional live Pol host data directory to compare against")),
+      }),
+      ret: s.object({
+        snapshot: s.string(4096),
+        dir: s.optional(s.string(4096)),
+        filesVerified: s.int(),
+        liveChecked: s.boolean(),
+      }),
+      errs: {
+        invalid: "Snapshot or directory path contains invalid characters.",
+        not_found: "Snapshot or host data directory does not exist.",
+        conflict: "Snapshot failed SHA-256 or live database content verification.",
+      },
+      async run(args) {
+        const snapCheck = validateCleanPath("snapshot", args.snapshot);
+        if (!snapCheck.ok) return snapCheck;
+        if (!lstatSync(snapCheck.path, { throwIfNoEntry: false })?.isDirectory()) {
+          return {
+            ok: false,
+            error: {
+              code: "not_found",
+              field: "snapshot",
+              retryable: false,
+              messageKey: `Snapshot directory does not exist: ${snapCheck.path}`,
+              nextStep: "Pass an existing snapshot directory containing MANIFEST.sha256.",
+            },
+          };
+        }
+        let dataDir: string | undefined;
+        if (args.dir !== undefined && args.dir.trim() !== "") {
+          const dirCheck = validateCleanPath("dir", args.dir);
+          if (!dirCheck.ok) return dirCheck;
+          if (!lstatSync(dirCheck.path, { throwIfNoEntry: false })?.isDirectory()) {
+            return {
+              ok: false,
+              error: {
+                code: "not_found",
+                field: "dir",
+                retryable: false,
+                messageKey: `Host data directory does not exist: ${dirCheck.path}`,
+                nextStep: "Pass an existing Pol host data directory to dir.",
+              },
+            };
+          }
+          dataDir = dirCheck.path;
+        }
+        try {
+          const verified = verifySnapshotDir(snapCheck.path, dataDir);
+          return {
+            ok: true,
+            data: {
+              snapshot: snapCheck.path,
+              ...(dataDir !== undefined ? { dir: dataDir } : {}),
+              filesVerified: verified.filesVerified,
+              liveChecked: verified.liveChecked,
+            },
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            error: {
+              code: "conflict",
+              retryable: false,
+              messageKey: err instanceof Error ? err.message : String(err),
+              nextStep: "Select an intact snapshot before restoring.",
+            },
+          };
+        }
+      },
+    },
+    restore: {
+      doc: "Verify MANIFEST.sha256 and restore a host backup snapshot into an empty target directory.",
+      effect: "write",
+      confirm: true,
+      args: s.object({
+        snapshot: s.doc(s.text(4096), "Path to the snapshot directory"),
+        out: s.doc(s.text(4096), "Empty or new target directory to restore into"),
+      }),
+      ret: s.object({
+        dryRun: s.boolean(),
+        snapshot: s.string(4096),
+        out: s.string(4096),
+        filesRestored: s.int(),
+        totalBytes: s.int(),
+      }),
+      errs: {
+        invalid: "Snapshot or target directory path is invalid or overlapping.",
+        not_found: "Snapshot directory does not exist.",
+        conflict: "Snapshot verification failed or target directory is not empty.",
+        needs_approval: "Restoring a host snapshot requires explicit confirmation.",
+      },
+      async run(args) {
+        const snapCheck = validateCleanPath("snapshot", args.snapshot);
+        if (!snapCheck.ok) return snapCheck;
+        const outCheck = validateCleanPath("out", args.out);
+        if (!outCheck.ok) return outCheck;
+        if (!lstatSync(snapCheck.path, { throwIfNoEntry: false })?.isDirectory()) {
+          return {
+            ok: false,
+            error: {
+              code: "not_found",
+              field: "snapshot",
+              retryable: false,
+              messageKey: `Snapshot directory does not exist: ${snapCheck.path}`,
+              nextStep: "Pass an existing snapshot directory to snapshot.",
+            },
+          };
+        }
+        if (pathsOverlap(snapCheck.path, outCheck.path)) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "out",
+              retryable: false,
+              messageKey: `Target directory (${outCheck.path}) and snapshot directory (${snapCheck.path}) must not overlap.`,
+              nextStep: "Pass an empty restore destination outside the snapshot directory.",
+            },
+          };
+        }
+        try {
+          const manifestPath = join(snapCheck.path, MANIFEST_FILE);
+          if (!statSync(manifestPath, { throwIfNoEntry: false })?.isFile()) {
+            throw new Error(`Snapshot manifest not found: ${manifestPath}`);
+          }
+          const fromData = join(snapCheck.path, "data");
+          const manifest = readManifest(manifestPath);
+          checkAgainst(manifest, fromData);
+          assertEmptyOrNewTargetDir(outCheck.path);
+
+          let totalBytes = 0;
+          for (const relPath of manifest.keys()) {
+            totalBytes += statSync(join(fromData, relPath)).size;
+          }
+          mkdirSync(outCheck.path, { recursive: true });
+          for (const relPath of manifest.keys()) {
+            copyInto(fromData, outCheck.path, relPath);
+            chmodSync(join(outCheck.path, relPath), (statSync(join(fromData, relPath)).mode & 0o777) | 0o200);
+          }
+          checkAgainst(manifest, outCheck.path);
+          return {
+            ok: true,
+            data: {
+              dryRun: false,
+              snapshot: snapCheck.path,
+              out: outCheck.path,
+              filesRestored: manifest.size,
+              totalBytes,
+            },
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            error: {
+              code: "conflict",
+              retryable: false,
+              messageKey: err instanceof Error ? err.message : String(err),
+              nextStep: "Verify snapshot integrity and ensure out points to an empty directory.",
+            },
+          };
+        }
+      },
+    },
+    copy: {
+      doc: "Create a working copy of a live host data directory with online SQLite backup and linked blobs.",
+      effect: "write",
+      args: s.object({
+        dir: s.doc(s.text(4096), "Path to the live Pol host data directory"),
+        out: s.doc(s.text(4096), "Empty or new target directory"),
+      }),
+      ret: s.object({
+        dryRun: s.boolean(),
+        dir: s.string(4096),
+        out: s.string(4096),
+        databases: s.int(),
+        linked: s.int(),
+        copied: s.int(),
+      }),
+      errs: {
+        invalid: "Data directory or target path is invalid or overlapping.",
+        not_found: "Host data directory does not exist.",
+        conflict: "Target directory already exists and is not empty.",
+      },
+      async run(args) {
+        const dataCheck = validateCleanPath("dir", args.dir);
+        if (!dataCheck.ok) return dataCheck;
+        const outCheck = validateCleanPath("out", args.out);
+        if (!outCheck.ok) return outCheck;
+        if (!lstatSync(dataCheck.path, { throwIfNoEntry: false })?.isDirectory()) {
+          return {
+            ok: false,
+            error: {
+              code: "not_found",
+              field: "dir",
+              retryable: false,
+              messageKey: `Host data directory does not exist: ${dataCheck.path}`,
+              nextStep: "Pass an existing Pol host data directory to dir.",
+            },
+          };
+        }
+        if (pathsOverlap(dataCheck.path, outCheck.path)) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "out",
+              retryable: false,
+              messageKey: `Target directory (${outCheck.path}) and data directory (${dataCheck.path}) must not overlap.`,
+              nextStep: "Pass an empty destination outside the live data directory.",
+            },
+          };
+        }
+        try {
+          assertEmptyOrNewTargetDir(outCheck.path);
+        } catch (err) {
+          return {
+            ok: false,
+            error: {
+              code: "conflict",
+              retryable: false,
+              messageKey: err instanceof Error ? err.message : String(err),
+              nextStep: "Pass an empty or non-existent target directory to out.",
+            },
+          };
+        }
+        const migrated = hasMigratedHostDb(dataCheck.path);
+        const listed = filesUnder(dataCheck.path);
+        const dbPaths = catalogFirst(listed.filter((path) => kindOf(path, migrated) === "database"));
+        const filePaths = listed.filter((path) => kindOf(path, migrated) === "file");
+        mkdirSync(outCheck.path, { recursive: true, mode: 0o700 });
+        let databases = 0;
+        let linked = 0;
+        let copied = 0;
+        for (const path of dbPaths) {
+          if (seenOf(join(dataCheck.path, path)) === undefined) continue;
+          mkdirSync(dirname(join(outCheck.path, path)), { recursive: true });
+          await takeDatabase(join(dataCheck.path, path), join(outCheck.path, path));
+          databases += 1;
+        }
+        for (const path of filePaths) {
+          const from = join(dataCheck.path, path);
+          const to = join(outCheck.path, path);
+          mkdirSync(dirname(to), { recursive: true });
+          if (path.startsWith("blobs/")) {
+            try {
+              linkSync(from, to);
+              linked += 1;
+              continue;
+            } catch (err) {
+              if (err instanceof Error && "code" in err && err.code === "ENOENT") continue;
+            }
+          }
+          if (copyStill(dataCheck.path, outCheck.path, path) !== undefined) {
+            copied += 1;
+          }
+        }
+        return {
+          ok: true,
+          data: {
+            dryRun: false,
+            dir: dataCheck.path,
+            out: outCheck.path,
+            databases,
+            linked,
+            copied,
+          },
+        };
+      },
+    },
+    push: {
+      doc: "Sync host backup snapshots to a remote rsync destination and record pushed.json.",
+      effect: "write",
+      confirm: true,
+      args: s.object({
+        dir: s.doc(s.text(4096), "Path to the backup root directory"),
+        to: s.optional(s.doc(s.string(2048), "Optional remote rsync destination [user@]host:path")),
+      }),
+      ret: s.object({
+        dryRun: s.boolean(),
+        dir: s.string(4096),
+        at: s.string(128),
+        to: s.optional(s.string(2048)),
+        ok: s.boolean(),
+      }),
+      errs: {
+        invalid: "Backup root or rsync destination is invalid.",
+        not_found: "Backup root directory does not exist.",
+        unavailable: "Remote snapshot sync via rsync failed.",
+        needs_approval: "Pushing host snapshots to a remote destination requires explicit confirmation.",
+      },
+      async run(args) {
+        const rootCheck = validateCleanPath("dir", args.dir);
+        if (!rootCheck.ok) return rootCheck;
+        if (!lstatSync(rootCheck.path, { throwIfNoEntry: false })?.isDirectory()) {
+          return {
+            ok: false,
+            error: {
+              code: "not_found",
+              field: "dir",
+              retryable: false,
+              messageKey: `Backup root directory does not exist: ${rootCheck.path}`,
+              nextStep: "Pass an existing backup root directory to dir.",
+            },
+          };
+        }
+        if (args.to !== undefined && containsControlChar(args.to)) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "to",
+              retryable: false,
+              messageKey: "Destination contains invalid control characters.",
+              nextStep: "Pass a valid [user@]host:path destination.",
+            },
+          };
+        }
+        const to = args.to !== undefined && args.to.trim() !== "" ? args.to.trim() : undefined;
+        if (to !== undefined && !RSYNC_DESTINATION.test(to)) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "to",
+              retryable: false,
+              messageKey: `${to} is not a valid rsync destination [user@]host:path.`,
+              nextStep: "Format to as [user@]host:path.",
+            },
+          };
+        }
+        const runRsync = (rsyncArgs: string[]): { readonly status: number | null; readonly stderr: string } =>
+          defaults.rsync?.(rsyncArgs) ?? defaultRsync(rsyncArgs);
+        let status: HostPushStatus;
+        if (to === undefined) {
+          status = { at: new Date().toISOString(), to: null, ok: true, error: null };
+        } else {
+          const done = runRsync([
+            "-aH",
+            "--delete",
+            "--delay-updates",
+            "--exclude=.partial-*",
+            "-e",
+            "ssh -o BatchMode=yes",
+            `${rootCheck.path}/`,
+            to,
+          ]);
+          const error =
+            done.status === 0
+              ? null
+              : `rsync ended with ${done.status ?? "a signal"}: ${done.stderr.trim().split("\n").slice(-3).join(" ")}`;
+          status = { at: new Date().toISOString(), to, ok: error === null, error };
+        }
+        const tmpPush = join(rootCheck.path, `${PUSHED_FILE}.tmp`);
+        writeFileSync(tmpPush, `${JSON.stringify(status, null, 2)}\n`);
+        renameSync(tmpPush, join(rootCheck.path, PUSHED_FILE));
+        if (!status.ok) {
+          return {
+            ok: false,
+            error: {
+              code: "unavailable",
+              retryable: true,
+              messageKey: status.error ?? "Remote snapshot sync failed.",
+              nextStep: "Verify SSH BatchMode connectivity and destination format [user@]host:path.",
+            },
+          };
+        }
+        return {
+          ok: true,
+          data: {
+            dryRun: false,
+            dir: rootCheck.path,
+            at: status.at,
+            ...(status.to !== null ? { to: status.to } : {}),
+            ok: true,
+          },
+        };
+      },
+    },
+  });
 }

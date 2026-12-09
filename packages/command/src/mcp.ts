@@ -12,7 +12,7 @@ import { enforcePass, formatPassError, parsePass, passAllows, type ScopedPass } 
 import { createApprovalToken } from "./resume.ts";
 import { ReadWriteLock } from "./rwlock.ts";
 import { type CommandService, missingAppOutcome, missingCommandOutcome } from "./service.ts";
-import { containsControlChar, parseFieldsFlag, parseMaxItemsFlag, shapeOutputData } from "./shaping.ts";
+import { containsControlChar, parseCursorFlag, parseFieldsFlag, parseMaxItemsFlag, shapeOutputData } from "./shaping.ts";
 import type { AppSchemaEntry } from "./types.ts";
 
 declare module "cordis" {
@@ -72,6 +72,7 @@ interface ParsedMetaArgs {
   readonly idempotencyKey?: string;
   readonly fields?: readonly string[];
   readonly maxItems?: number;
+  readonly cursor?: number;
   readonly dryRun: boolean;
 }
 
@@ -109,6 +110,7 @@ const VALUE_GLOBAL_FLAGS: ReadonlySet<string> = new Set([
   "--idempotency-key",
   "--fields",
   "--max-items",
+  "--cursor",
 ]);
 
 const COMPACT_META_TOOLS: readonly McpTool[] = [
@@ -153,6 +155,7 @@ const COMPACT_META_TOOLS: readonly McpTool[] = [
         _dryRun: { type: "boolean", description: "Validate without mutating state." },
         _fields: { type: "string", description: "Comma-separated output field paths." },
         _maxItems: { type: "integer", description: "Positive cap on output array items." },
+        _cursor: { type: "integer", description: "Zero-based array offset." },
         _idempotencyKey: { type: "string", description: "Idempotency key for safe write retries." },
       },
       required: ["tool"],
@@ -435,6 +438,12 @@ function augmentInputSchema(inputSchema: Record<string, unknown>, effect: Comman
       description: "Optional positive integer cap on array lengths in output data.",
     };
   }
+  if (!Object.hasOwn(props, "_cursor")) {
+    extraProps._cursor = {
+      type: "integer",
+      description: "Optional non-negative integer offset for output array slicing.",
+    };
+  }
   if (effect !== "read") {
     if (!Object.hasOwn(props, "_idempotencyKey")) {
       extraProps._idempotencyKey = {
@@ -667,6 +676,49 @@ function parseMetaArgs(
     }
   }
 
+  let cursor: number | undefined;
+  if (!Object.hasOwn(specFields, "_cursor") && Object.hasOwn(cleanArgs, "_cursor")) {
+    const rawVal = cleanArgs._cursor;
+    delete cleanArgs._cursor;
+    if (rawVal !== undefined) {
+      if (typeof rawVal === "number") {
+        if (!Number.isSafeInteger(rawVal) || rawVal < 0) {
+          return {
+            ok: false,
+            errorResult: invalidToolError(
+              "_cursor",
+              "_cursor must be a non-negative integer.",
+              "Pass a non-negative integer (>= 0) for _cursor.",
+            ),
+          };
+        }
+        cursor = rawVal;
+      } else if (typeof rawVal === "string") {
+        try {
+          cursor = parseCursorFlag(rawVal);
+        } catch (err) {
+          return {
+            ok: false,
+            errorResult: invalidToolError(
+              "_cursor",
+              err instanceof Error ? err.message : String(err),
+              "Pass a non-negative integer (>= 0) for _cursor.",
+            ),
+          };
+        }
+      } else {
+        return {
+          ok: false,
+          errorResult: invalidToolError(
+            "_cursor",
+            "_cursor must be a non-negative integer.",
+            "Pass a non-negative integer (>= 0) for _cursor.",
+          ),
+        };
+      }
+    }
+  }
+
   let dryRun = false;
   if (!Object.hasOwn(specFields, "_dryRun") && Object.hasOwn(cleanArgs, "_dryRun")) {
     const rawVal = cleanArgs._dryRun;
@@ -688,6 +740,7 @@ function parseMetaArgs(
       ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
       ...(fieldsOpt !== undefined ? { fields: fieldsOpt } : {}),
       ...(maxItems !== undefined ? { maxItems } : {}),
+      ...(cursor !== undefined ? { cursor } : {}),
       dryRun,
     },
   };
@@ -979,7 +1032,7 @@ export class McpServerService extends Service {
       );
     }
     const mergedArgs: Record<string, unknown> = isObject(parsedArgs.arguments) ? { ...parsedArgs.arguments } : {};
-    for (const key of ["_dryRun", "_fields", "_maxItems"] as const) {
+    for (const key of ["_dryRun", "_fields", "_maxItems", "_cursor"] as const) {
       if (Object.hasOwn(parsedArgs, key) && parsedArgs[key] !== undefined && !Object.hasOwn(mergedArgs, key)) {
         mergedArgs[key] = parsedArgs[key];
       }
@@ -1044,7 +1097,7 @@ export class McpServerService extends Service {
     const cleanArgs: Record<string, unknown> = { ...parsedArgs };
     const metaParsed = parseMetaArgs(cleanArgs, specFields);
     if (!metaParsed.ok) return metaParsed.errorResult;
-    const { idempotencyKey, fields: fieldsOpt, maxItems, dryRun } = metaParsed.meta;
+    const { idempotencyKey, fields: fieldsOpt, maxItems, cursor, dryRun } = metaParsed.meta;
 
     const baseArgs =
       commands.local && appName === "identity" && cmdName === "create" && !Object.hasOwn(cleanArgs, "submitPlc")
@@ -1145,10 +1198,11 @@ export class McpServerService extends Service {
     if (!outcome.ok) {
       return toolResult({ ok: false, error: outcome.error }, true);
     }
-    if (fieldsOpt !== undefined || maxItems !== undefined) {
+    if (fieldsOpt !== undefined || maxItems !== undefined || cursor !== undefined) {
       const shaped = shapeOutputData(outcome.data, {
         ...(fieldsOpt !== undefined ? { fields: fieldsOpt } : {}),
         ...(maxItems !== undefined ? { maxItems } : {}),
+        ...(cursor !== undefined ? { cursor } : {}),
       });
       return toolResult(
         {
