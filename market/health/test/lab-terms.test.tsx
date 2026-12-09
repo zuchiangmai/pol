@@ -7,9 +7,10 @@ import { afterEach, expect, test, vi } from "vitest";
 import lex from "../src/client/lib/health/ocr/loinc.json" with { type: "json" };
 import { indexOf, type Lexicon } from "../src/client/lib/health/ocr/loinc.ts";
 import { REPORT_METRICS } from "../src/client/lib/health/ocr/metrics.ts";
-import { metricTerm, termLine, termTag, withoutAbbr } from "../src/client/names.ts";
+import { lineCode, metricTerm, termLine, termTag, withoutAbbr } from "../src/client/names.ts";
 import { MetricName } from "../src/client/parts.tsx";
 import { reportTerms, termOfRow } from "../src/client/report-terms.ts";
+import { lineName } from "../src/client/review-form.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
@@ -19,17 +20,17 @@ afterEach(() => document.body.replaceChildren());
 
 const index = indexOf(lex as Lexicon, REPORT_METRICS);
 
-test("a known lab result carries its local name, abbreviation, English name and LOINC code on one line", () => {
+test("a known lab result carries its local name, abbreviation and English name on one line, without its LOINC code", () => {
   const hb = metricTerm("loinc:718-7", "Hemoglobin [Mass/volume] in Blood");
   expect(hb).toEqual({ local: "血红蛋白", abbr: "HGB", en: "Hemoglobin", loinc: "718-7" });
   expect(termTag(hb)).toBe("HGB");
-  expect(termLine(hb)).toBe("血红蛋白 · HGB · Hemoglobin · LOINC 718-7");
+  expect(termLine(hb)).toBe("血红蛋白 · HGB · Hemoglobin");
 });
 
 test("an abbreviation already in the local name is not said twice", () => {
   const alt = metricTerm("loinc:1742-6", "Alanine aminotransferase");
   expect(alt.local).toBe("谷丙转氨酶");
-  expect(termLine(alt)).toBe("谷丙转氨酶 · ALT · Alanine aminotransferase · LOINC 1742-6");
+  expect(termLine(alt)).toBe("谷丙转氨酶 · ALT · Alanine aminotransferase");
 });
 
 test("a mass or molar twin shares its seed's names", () => {
@@ -49,7 +50,7 @@ test("a report row gets the same international names as the saved metric, under 
   const row = termOfRow(index, { name: "血红蛋白(HGB)", analyte: "Hemoglobin", unit: "g/L", v: 145 });
   const saved = metricTerm("loinc:718-7", "Hemoglobin");
   expect(row).toEqual(saved);
-  expect(termLine(row ?? saved)).toBe("血红蛋白 · HGB · Hemoglobin · LOINC 718-7");
+  expect(termLine(row ?? saved)).toBe("血红蛋白 · HGB · Hemoglobin");
 });
 
 test("an abbreviation the name already carries in brackets or after a slash is taken out of it", () => {
@@ -113,9 +114,11 @@ test("clicking the abbreviation copies the whole line without opening the row; w
   const [chip, plain] = [...host.querySelectorAll(".h-mn-x")];
   expect(chip?.tagName).toBe("BUTTON");
   expect(chip?.textContent).toBe("HGB");
-  expect(chip?.getAttribute("data-tip")).toContain("Hemoglobin · LOINC 718-7");
+  expect(chip?.getAttribute("data-tip")).toContain("Hemoglobin");
+  for (const shown of [chip?.getAttribute("data-tip"), chip?.getAttribute("aria-label"), plain?.getAttribute("title"), host.textContent])
+    expect(shown).not.toMatch(/LOINC|718-7/);
   act(() => (chip as HTMLButtonElement).click());
-  expect(copied).toEqual(["血红蛋白 · HGB · Hemoglobin · LOINC 718-7"]);
+  expect(copied).toEqual(["血红蛋白 · HGB · Hemoglobin"]);
   expect(opened).not.toHaveBeenCalled();
   expect(plain?.tagName).toBe("SPAN");
   document.body.removeEventListener("click", opened);
@@ -126,4 +129,13 @@ test("every code for one test shares one name, so a person never sees the same t
   const names = ["loinc:1742-6", "loinc:1743-4", "loinc:1744-2"].map((code) => metricTerm(code, "x").local);
   expect(new Set(names).size).toBe(1);
   expect(names[0]).not.toBe("Alanine aminotransferase");
+});
+
+test("report review lines name a LOINC-coded item without its code and keep other source codes", () => {
+  expect(lineCode("loinc:718-7")).toBeNull();
+  expect(lineName("loinc:718-7")).toBe(domain("health")("Hemoglobin"));
+  expect(lineName("loinc:718-7")).not.toMatch(/718-7/);
+  expect(lineName("loinc:99999-9")).toBe("");
+  expect(lineCode("lab:hb")).toBe("lab:hb");
+  expect(lineName("lab:hb")).toBe("lab:hb");
 });

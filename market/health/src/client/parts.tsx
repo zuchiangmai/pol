@@ -20,7 +20,7 @@ import type { MetricHit } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { Live } from "./face.ts";
 import { unitLabel } from "./model.ts";
-import { codesNamed, type MetricTerm, metricName, termLine, termTag } from "./names.ts";
+import { codesNamed, lineCode, type MetricTerm, metricName, termLine, termTag } from "./names.ts";
 
 const t = domain("health");
 
@@ -289,10 +289,7 @@ export function MetricPicker({ db, onPick, label }: { db: Deps["db"]; onPick: (m
             <li key={m.code}>
               <Button variant="ghost" className="h-hit" onClick={() => onPick(m)}>
                 <span className="h-hit-n">{metricName(m.code, m.name)}</span>
-                <span className="h-hit-c">
-                  {m.code}
-                  {m.unit ? ` · ${unitLabel(m.unit)}` : ""}
-                </span>
+                <span className="h-hit-c">{[lineCode(m.code), m.unit ? unitLabel(m.unit) : null].filter(Boolean).join(" · ")}</span>
               </Button>
             </li>
           ))}
@@ -344,7 +341,7 @@ export function QrBox({ svg, label, className = "h-qr" }: { svg: string; label: 
 
 export function MetricName({ term, copy }: { term: MetricTerm; copy?: ((line: string) => void) | undefined }) {
   const tag = termTag(term);
-  const full = [term.en && term.en !== tag ? term.en : null, term.loinc ? `LOINC ${term.loinc}` : null].filter(Boolean).join(" · ") || tag;
+  const full = term.en && term.en !== tag ? term.en : tag;
   return (
     <span className="h-mn">
       {term.local}

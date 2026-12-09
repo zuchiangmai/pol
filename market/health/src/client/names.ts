@@ -283,7 +283,6 @@ export function termTag(m: MetricTerm): string | null {
 export function termLine(m: MetricTerm): string {
   const parts: string[] = [];
   for (const p of [m.local, m.abbr, m.en]) if (p && !parts.some((q) => same(q, p))) parts.push(p);
-  if (m.loinc) parts.push(`LOINC ${m.loinc}`);
   return parts.join(" · ");
 }
 
@@ -339,4 +338,8 @@ export function resultText(text: string): string {
   const k = text.trim().toLowerCase().replace(/\s+/g, " ");
   const f = Object.hasOwn(RESULTS, k) ? RESULTS[k] : undefined;
   return f ? f() : text;
+}
+
+export function lineCode(code: string): string | null {
+  return code.startsWith("loinc:") ? null : code;
 }

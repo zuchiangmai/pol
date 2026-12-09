@@ -2,6 +2,7 @@ import type { MetricHit } from "./db/handlers.ts";
 import type { ResultCandidates, ResultLine } from "./lib/health/db/ingest.ts";
 import { checkRow, type ObsRow } from "./lib/health/db/write.ts";
 import { pickUnit } from "./lib/health/ocr/unit.ts";
+import { lineCode, metricTerm } from "./names.ts";
 
 export interface LineState {
   metric: MetricHit | null;
@@ -61,4 +62,8 @@ export function reviewRows(c: ResultCandidates, states: readonly LineState[]): O
     rows.push(rowOf(c, l, s, s.metric));
   });
   return rows;
+}
+
+export function lineName(code: string): string {
+  return lineCode(code) ?? metricTerm(code, "").local;
 }
