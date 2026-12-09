@@ -10,6 +10,7 @@ import {
   listDocs,
   markCleared,
   readSection,
+  rebuildStale,
   reindexDoc,
   removeDoc,
   scanMarkdown,
@@ -391,6 +392,35 @@ describe("the reference library", () => {
     expect(again).toMatchObject({ fresh: false });
     expect(again.parts).toBeGreaterThan(0);
     expect(staleDocs(db)).toEqual([]);
+  });
+
+  it("rebuilds every waiting document in the background, carries on past a failed step and stops once the library closes", async () => {
+    const db = lib();
+    for (const c of "abc") addDoc(db, { sha: c.repeat(64), name: c, raw: utf8(LIVER), now: NOW });
+    db.exec("UPDATE lib_flag SET n = 0 WHERE name = 'shape'");
+    initLibrary(db);
+    let n = 0;
+    const built = await rebuildStale(db, {
+      open: () => true,
+      run: async (job) => {
+        if (n++ === 0) throw new Error("busy");
+        job();
+      },
+    });
+    expect(built).toBe(2);
+    expect(staleDocs(db)).toHaveLength(1);
+    db.exec("UPDATE lib_flag SET n = 0 WHERE name = 'shape'");
+    initLibrary(db);
+    let open = true;
+    const some = await rebuildStale(db, {
+      open: () => open,
+      run: async (job) => {
+        job();
+        open = false;
+      },
+    });
+    expect(some).toBe(1);
+    expect(staleDocs(db)).toHaveLength(2);
   });
 
   it("remembers that a non-empty library was cleared until a document is imported again", () => {

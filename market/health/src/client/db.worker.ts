@@ -3,7 +3,7 @@ import { type CheckGate, checkGate } from "./db/check-gate.ts";
 import { createHandlers, openPrepared, type PlainFiles, quickCheck } from "./db/handlers.ts";
 import { dirOf, opfsUsable } from "./db/key.ts";
 import { dispatch, type FailCode, type HandlerMap, type InitMsg, isWire, type Reply, transfersOf, type WorkerEvent } from "./db/rpc.ts";
-import { initLibrary, markCleared, reindexDoc, staleDocs } from "./lib/health/db/library.ts";
+import { initLibrary, markCleared, rebuildStale } from "./lib/health/db/library.ts";
 import { openWasm, type Sqlite3Like } from "./lib/health/db/wasm.ts";
 
 const WASM = new URL("../../../../node_modules/@aztec/sqlite3mc-wasm/vendor/jswasm/sqlite3.wasm", import.meta.url).href;
@@ -181,18 +181,17 @@ async function start(uid: string, hexkey: string, check: boolean) {
     post({ evt: "ready", ms });
     if (library) {
       const lib = library;
-      const stale = staleDocs(lib);
-      const step = () => {
-        const id = stale.shift();
-        if (id === undefined || openLib !== lib) return;
-        queue = queue
-          .then(() => {
-            if (openLib === lib) reindexDoc(lib, id);
-          })
-          .catch((e) => console.warn("health: library rebuild failed", e))
-          .then(() => void setTimeout(step, 0));
-      };
-      if (stale.length) setTimeout(step, 0);
+      void rebuildStale(lib, {
+        open: () => openLib === lib,
+        run: (job) =>
+          new Promise<void>((done, fail) =>
+            setTimeout(() => {
+              const next = queue.then(job);
+              queue = next.catch(() => {});
+              next.then(done, fail);
+            }, 0),
+          ),
+      });
     }
     if (check)
       setTimeout(() => {

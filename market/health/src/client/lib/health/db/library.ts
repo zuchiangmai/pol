@@ -572,6 +572,22 @@ export function reindexDoc(db: Db, id: number): boolean {
   return true;
 }
 
+export function rebuildStale(db: Db, o: { open: () => boolean; run: (job: () => void) => Promise<void> }): Promise<number> {
+  const stale = staleDocs(db);
+  let done = 0;
+  const step = async (): Promise<number> => {
+    const id = stale.shift();
+    if (id === undefined || !o.open()) return done;
+    await o
+      .run(() => {
+        if (o.open() && reindexDoc(db, id)) done++;
+      })
+      .catch((e: unknown) => console.warn("health: library rebuild failed", e));
+    return step();
+  };
+  return step();
+}
+
 export function listDocs(db: Db): LibDoc[] {
   return db.all<LibDoc>("SELECT id, name, title, source, date, added, chars, parts FROM lib_doc ORDER BY added DESC, id DESC").map((r) => ({
     id: Number(r.id),
