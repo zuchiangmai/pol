@@ -1,10 +1,40 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import type { Layer } from "@pol/boot";
+import { CITY_CARD_KEY, CITY_CARD_TYPE } from "@pol/contract/city";
+import { appId, DEFAULT_TYPE } from "@pol/contract/market";
+import {
+  asHeader,
+  bodyCid,
+  type Cid,
+  createGenesis,
+  decode,
+  encode,
+  fromHex,
+  type Header,
+  isValueMap,
+  type PlcOperation,
+  ROLE_TYPE,
+  randomRotationSecret,
+  randomSecretKey,
+  recordCid,
+  rotationKey,
+  type Signer,
+  secretKeySigner,
+  signRecord,
+  submitOperation,
+  toHex,
+  type ValueMap,
+} from "@pol/zu";
 import { createServer as createViteServer, type ViteDevServer } from "vite";
+
+export const MOBILE_VIEWPORT = { width: 390, height: 844 } as const;
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
 
 export interface FuzzUiOptions {
   readonly url: string | undefined;
@@ -12,6 +42,9 @@ export interface FuzzUiOptions {
   readonly specFile: string;
   readonly headless: boolean;
   readonly exitOnViolation: boolean;
+  readonly seedCity: boolean;
+  readonly width: number | undefined;
+  readonly height: number | undefined;
   readonly outputPath: string | undefined;
   readonly extraArgs: readonly string[];
 }
@@ -22,12 +55,70 @@ export interface DevFuzzPorts {
   readonly webPort: number;
 }
 
+export interface FuzzSeedIdentity {
+  readonly role: "coordinator" | "resident";
+  readonly handle: string;
+  readonly name: string;
+  readonly did: string;
+  readonly secret: string;
+  readonly pub: string;
+  readonly op: PlcOperation;
+}
+
+export interface SignedFuzzRecord {
+  readonly label: string;
+  readonly cid: Cid;
+  readonly header: Header;
+  readonly body: ValueMap;
+}
+
+export interface BuildFuzzCitySeedInput {
+  readonly cityDid: string;
+  readonly citySecret: string;
+  readonly now?: number;
+  readonly initialHead?: { readonly cid: Cid; readonly at: number };
+}
+
+export interface FuzzCitySeedPlan {
+  readonly cityDid: string;
+  readonly coordinator: FuzzSeedIdentity;
+  readonly resident: FuzzSeedIdentity;
+  readonly governance: readonly SignedFuzzRecord[];
+  readonly content: readonly SignedFuzzRecord[];
+}
+
+export interface SeedFuzzCityOptions {
+  readonly hostOrigin: string;
+  readonly dirOrigin: string;
+  readonly cityDid: string;
+  readonly cityKeyFile: string;
+  readonly now?: number;
+}
+
+export interface SeedFuzzCityResult {
+  readonly cityDid: string;
+  readonly coordinatorDid: string;
+  readonly residentDid: string;
+  readonly operations: number;
+  readonly records: number;
+}
+
+function parseViewportDimension(raw: string | undefined, flag: string): number {
+  if (raw === undefined || !/^[1-9][0-9]{0,4}$/.test(raw)) {
+    throw new Error(`${flag} expects a positive integer pixel value`);
+  }
+  return Number(raw);
+}
+
 export function parseFuzzUiArgs(argv: readonly string[], envUrl?: string): FuzzUiOptions {
   let url = envUrl && envUrl.trim().length > 0 ? envUrl.trim() : undefined;
   let timeLimit = "30s";
   let specFile = "scripts/bombadil-ui.ts";
   let headless = true;
   let exitOnViolation = true;
+  let seedCity = true;
+  let width: number | undefined;
+  let height: number | undefined;
   let outputPath: string | undefined;
   const extraArgs: string[] = [];
 
@@ -58,12 +149,25 @@ export function parseFuzzUiArgs(argv: readonly string[], envUrl?: string): FuzzU
       exitOnViolation = false;
     } else if (arg === "--exit-on-violation") {
       exitOnViolation = true;
+    } else if (arg === "--seed-city") {
+      seedCity = true;
+    } else if (arg === "--empty-city" || arg === "--no-seed-city") {
+      seedCity = false;
+    } else if (arg === "--mobile") {
+      width = MOBILE_VIEWPORT.width;
+      height = MOBILE_VIEWPORT.height;
+    } else if (arg === "--width") {
+      width = parseViewportDimension(argv[i + 1], "--width");
+      i += 1;
+    } else if (arg === "--height") {
+      height = parseViewportDimension(argv[i + 1], "--height");
+      i += 1;
     } else {
       extraArgs.push(arg);
     }
   }
 
-  return { url, timeLimit, specFile, headless, exitOnViolation, outputPath, extraArgs };
+  return { url, timeLimit, specFile, headless, exitOnViolation, seedCity, width, height, outputPath, extraArgs };
 }
 
 export function buildDevPatchLayer(dataDir: string, ports: DevFuzzPorts): Layer {
@@ -95,6 +199,8 @@ export function buildBombadilArgs(rootDir: string, origin: string, options: Fuzz
   if (options.headless) args.push("--headless");
   if (options.exitOnViolation) args.push("--exit-on-violation");
   args.push("--time-limit", options.timeLimit);
+  if (options.width !== undefined) args.push("--width", String(options.width));
+  if (options.height !== undefined) args.push("--height", String(options.height));
   if (options.outputPath) {
     args.push("--output-path", options.outputPath, "--output-path-overwrite");
   }
@@ -102,6 +208,439 @@ export function buildBombadilArgs(rootDir: string, origin: string, options: Fuzz
   const resolvedSpec = isAbsolute(options.specFile) ? options.specFile : resolve(rootDir, options.specFile);
   args.push(origin, resolvedSpec);
   return args;
+}
+
+async function mintSeedIdentity(
+  role: "coordinator" | "resident",
+  handle: string,
+  name: string,
+): Promise<{ readonly identity: FuzzSeedIdentity; readonly signer: Signer }> {
+  const secret = randomSecretKey();
+  const signer = secretKeySigner(secret);
+  const rotation = randomRotationSecret("p256");
+  const { did, op } = await createGenesis({
+    rotation: rotationKey("p256", rotation),
+    zuKeys: [signer.pub],
+  });
+  return {
+    identity: { role, handle, name, did, secret: toHex(secret), pub: signer.pub, op },
+    signer,
+  };
+}
+
+async function signSeedRecord(
+  label: string,
+  signer: Signer,
+  draft: {
+    readonly by: string;
+    readonly to: string;
+    readonly type: string;
+    readonly key: string;
+    readonly at: number;
+    readonly prev?: readonly Cid[];
+    readonly body: ValueMap;
+  },
+): Promise<SignedFuzzRecord> {
+  const header = await signRecord(
+    {
+      by: draft.by,
+      to: draft.to,
+      type: draft.type,
+      key: draft.key,
+      at: draft.at,
+      prev: draft.prev ? [...draft.prev] : [],
+      body: bodyCid(draft.body),
+    },
+    signer,
+  );
+  return { label, cid: recordCid(header), header, body: draft.body };
+}
+
+export async function buildFuzzCitySeed(input: BuildFuzzCitySeedInput): Promise<FuzzCitySeedPlan> {
+  const now = Math.trunc(input.now ?? Date.now());
+  const citySigner = secretKeySigner(fromHex(input.citySecret));
+  const coordinatorPair = await mintSeedIdentity("coordinator", "fuzz-coordinator", "City Coordinator");
+  const residentPair = await mintSeedIdentity("resident", "fuzz-resident", "City Resident");
+  const coordinator = coordinatorPair.identity;
+  const resident = residentPair.identity;
+
+  let cursorAt = Math.max((input.initialHead?.at ?? 0) + 1, now - 5_000);
+  const stepAt = (): number => {
+    const at = cursorAt;
+    cursorAt += 1;
+    return at;
+  };
+
+  const joinCoordinator = await signSeedRecord("join-coordinator", coordinatorPair.signer, {
+    by: coordinator.did,
+    to: input.cityDid,
+    type: ROLE_TYPE,
+    key: "fuzz-join-coordinator",
+    at: stepAt(),
+    ...(input.initialHead ? { prev: [input.initialHead.cid] } : {}),
+    body: { who: coordinator.did, kind: "resident", ok: true },
+  });
+  const admitCoordinator = await signSeedRecord("admit-coordinator", citySigner, {
+    by: input.cityDid,
+    to: input.cityDid,
+    type: ROLE_TYPE,
+    key: "fuzz-admit-coordinator",
+    at: stepAt(),
+    prev: [joinCoordinator.cid],
+    body: { who: coordinator.did, kind: "resident", ok: true },
+  });
+  const grantCoordinator = await signSeedRecord("grant-coordinator", citySigner, {
+    by: input.cityDid,
+    to: input.cityDid,
+    type: ROLE_TYPE,
+    key: "fuzz-grant-coordinator",
+    at: stepAt(),
+    prev: [admitCoordinator.cid],
+    body: { who: coordinator.did, kind: "coordinator", ok: true },
+  });
+  const grantCurator = await signSeedRecord("grant-curator", citySigner, {
+    by: input.cityDid,
+    to: input.cityDid,
+    type: ROLE_TYPE,
+    key: "fuzz-grant-curator",
+    at: stepAt(),
+    prev: [grantCoordinator.cid],
+    body: { who: coordinator.did, kind: "curator", ok: true },
+  });
+  const joinResident = await signSeedRecord("join-resident", residentPair.signer, {
+    by: resident.did,
+    to: input.cityDid,
+    type: ROLE_TYPE,
+    key: "fuzz-join-resident",
+    at: stepAt(),
+    prev: [grantCurator.cid],
+    body: { who: resident.did, kind: "resident", ok: true },
+  });
+  const admitResident = await signSeedRecord("admit-resident", citySigner, {
+    by: input.cityDid,
+    to: input.cityDid,
+    type: ROLE_TYPE,
+    key: "fuzz-admit-resident",
+    at: stepAt(),
+    prev: [joinResident.cid],
+    body: { who: resident.did, kind: "resident", ok: true },
+  });
+
+  const governance: readonly SignedFuzzRecord[] = [
+    joinCoordinator,
+    admitCoordinator,
+    grantCoordinator,
+    grantCurator,
+    joinResident,
+    admitResident,
+  ];
+
+  const bulletinAppId = appId("pol", "bulletin");
+  const liveStart = Math.floor(now / HOUR_MS) * HOUR_MS;
+  const upcomingStart = liveStart + DAY_MS;
+  const liveEventKey = "fuzz-open-forum";
+  const liveEventRef = `${resident.did}~${liveEventKey}`;
+  const upcomingEventKey = "fuzz-interface-clinic";
+  const upcomingEventRef = `${coordinator.did}~${upcomingEventKey}`;
+
+  const content: readonly SignedFuzzRecord[] = [
+    await signSeedRecord("city-card", citySigner, {
+      by: input.cityDid,
+      to: input.cityDid,
+      type: CITY_CARD_TYPE,
+      key: CITY_CARD_KEY,
+      at: stepAt(),
+      body: { name: "ZuChiangMai", tagline: "Open city workspace", admit: "open" },
+    }),
+    await signSeedRecord("default-bulletin", citySigner, {
+      by: input.cityDid,
+      to: input.cityDid,
+      type: DEFAULT_TYPE,
+      key: bulletinAppId,
+      at: stepAt(),
+      body: { app: bulletinAppId, ok: true },
+    }),
+    await signSeedRecord("coordinator-handle", coordinatorPair.signer, {
+      by: coordinator.did,
+      to: input.cityDid,
+      type: "garden/name",
+      key: coordinator.handle,
+      at: stepAt(),
+      body: {},
+    }),
+    await signSeedRecord("coordinator-card", coordinatorPair.signer, {
+      by: coordinator.did,
+      to: input.cityDid,
+      type: "site/card",
+      key: "card",
+      at: stepAt(),
+      body: { name: coordinator.name, bio: "Coordinates city spaces and notices.", links: [] },
+    }),
+    await signSeedRecord("resident-handle", residentPair.signer, {
+      by: resident.did,
+      to: input.cityDid,
+      type: "garden/name",
+      key: resident.handle,
+      at: stepAt(),
+      body: {},
+    }),
+    await signSeedRecord("resident-card", residentPair.signer, {
+      by: resident.did,
+      to: input.cityDid,
+      type: "site/card",
+      key: "card",
+      at: stepAt(),
+      body: { name: resident.name, bio: "Hosts open sessions and writes shared notes.", links: [] },
+    }),
+    await signSeedRecord("resident-garden-page", residentPair.signer, {
+      by: resident.did,
+      to: input.cityDid,
+      type: "site/page",
+      key: "home",
+      at: stepAt(),
+      body: { title: "Session Notes", text: "Notes from weekly open forum discussions.", order: 0 },
+    }),
+    await signSeedRecord("bulletin-notice", coordinatorPair.signer, {
+      by: coordinator.did,
+      to: input.cityDid,
+      type: "notice/post",
+      key: "fuzz-welcome",
+      at: stepAt(),
+      body: { title: "Weekly Assembly", text: "Open hall check-in starts at 10:00 in Main Commons.", pinned: true },
+    }),
+    await signSeedRecord("space-commons", coordinatorPair.signer, {
+      by: coordinator.did,
+      to: input.cityDid,
+      type: "space/item",
+      key: "fuzz-commons",
+      at: stepAt(),
+      body: {
+        name: "Main Commons",
+        place: "First Floor",
+        kind: "public",
+        category: "commons",
+        cap: 40,
+        hours: "09:00-21:00",
+        rule: "open",
+        about: "Shared hall for talks and working sessions.",
+        order: 0,
+      },
+    }),
+    await signSeedRecord("space-studio", coordinatorPair.signer, {
+      by: coordinator.did,
+      to: input.cityDid,
+      type: "space/item",
+      key: "fuzz-studio",
+      at: stepAt(),
+      body: {
+        name: "Audio Studio",
+        place: "Second Floor",
+        kind: "room",
+        category: "studio",
+        cap: 6,
+        hours: "09:00-21:00",
+        rule: "direct",
+        about: "Quiet room for recording and small meetings.",
+        order: 1,
+      },
+    }),
+    await signSeedRecord("space-hold", residentPair.signer, {
+      by: resident.did,
+      to: input.cityDid,
+      type: "space/hold",
+      key: "fuzz-hold-1",
+      at: stepAt(),
+      body: {
+        space: "fuzz-studio",
+        start: upcomingStart,
+        end: upcomingStart + HOUR_MS,
+        tz: "UTC",
+        title: "Recording Check",
+        note: "Microphone level check",
+      },
+    }),
+    await signSeedRecord("event-live", residentPair.signer, {
+      by: resident.did,
+      to: input.cityDid,
+      type: "ev/event",
+      key: liveEventKey,
+      at: stepAt(),
+      body: {
+        title: "Open Protocol Forum",
+        start: liveStart,
+        end: liveStart + 2 * HOUR_MS,
+        place: "Main Commons",
+        space: "fuzz-commons",
+        about: "Weekly technical roundtable and open Q&A.",
+        tz: "UTC",
+        scope: "public",
+      },
+    }),
+    await signSeedRecord("event-live-review", coordinatorPair.signer, {
+      by: coordinator.did,
+      to: input.cityDid,
+      type: "ev/review",
+      key: liveEventRef,
+      at: stepAt(),
+      body: { ok: true },
+    }),
+    await signSeedRecord("event-live-join", coordinatorPair.signer, {
+      by: coordinator.did,
+      to: input.cityDid,
+      type: "ev/join",
+      key: liveEventRef,
+      at: stepAt(),
+      body: {},
+    }),
+    await signSeedRecord("event-upcoming", coordinatorPair.signer, {
+      by: coordinator.did,
+      to: input.cityDid,
+      type: "ev/event",
+      key: upcomingEventKey,
+      at: stepAt(),
+      body: {
+        title: "Interface Clinic",
+        start: upcomingStart,
+        end: upcomingStart + 2 * HOUR_MS,
+        place: "Main Commons",
+        space: "fuzz-commons",
+        about: "Hands-on layout and accessibility review.",
+        tz: "UTC",
+        scope: "public",
+      },
+    }),
+    await signSeedRecord("event-upcoming-review", coordinatorPair.signer, {
+      by: coordinator.did,
+      to: input.cityDid,
+      type: "ev/review",
+      key: upcomingEventRef,
+      at: stepAt(),
+      body: { ok: true },
+    }),
+    await signSeedRecord("event-upcoming-join", residentPair.signer, {
+      by: resident.did,
+      to: input.cityDid,
+      type: "ev/join",
+      key: upcomingEventRef,
+      at: stepAt(),
+      body: {},
+    }),
+    await signSeedRecord("archive-note", residentPair.signer, {
+      by: resident.did,
+      to: input.cityDid,
+      type: "arc/item",
+      key: "fuzz-forum-note",
+      at: stepAt(),
+      body: {
+        kind: "note",
+        title: "Forum Takeaways",
+        text: "Summary of sync and offline-first invariants.",
+        event: liveEventRef,
+        tags: ["protocol", "notes"],
+      },
+    }),
+    await signSeedRecord("plaza-config", coordinatorPair.signer, {
+      by: coordinator.did,
+      to: input.cityDid,
+      type: "plaza/show",
+      key: "_config",
+      at: stepAt(),
+      body: { showResidents: true, showSoon: true, showStats: true },
+    }),
+    await signSeedRecord("plaza-pin", coordinatorPair.signer, {
+      by: coordinator.did,
+      to: input.cityDid,
+      type: "plaza/show",
+      key: liveEventRef,
+      at: stepAt(),
+      body: { on: true, pin: true, order: 1 },
+    }),
+  ];
+
+  return { cityDid: input.cityDid, coordinator, resident, governance, content };
+}
+
+function readCitySecret(cityKeyFile: string, expectedDid: string): string {
+  const parsed: unknown = JSON.parse(readFileSync(cityKeyFile, "utf8"));
+  if (!isValueMap(parsed) || typeof parsed.did !== "string" || typeof parsed.secret !== "string") {
+    throw new Error(`Invalid city key file at ${cityKeyFile}`);
+  }
+  if (parsed.did !== expectedDid) {
+    throw new Error(`City key file DID ${parsed.did} does not match running city ${expectedDid}`);
+  }
+  return parsed.secret;
+}
+
+async function fetchLatestRoleHead(hostOrigin: string, cityDid: string): Promise<{ readonly cid: Cid; readonly at: number } | undefined> {
+  const res = await fetch(`${hostOrigin}/.well-known/zu-recs?to=${encodeURIComponent(cityDid)}&type=${encodeURIComponent(ROLE_TYPE)}&n=1`, {
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to query latest governance head (${res.status})`);
+  }
+  const decoded = decode(new Uint8Array(await res.arrayBuffer()));
+  if (!isValueMap(decoded) || !Array.isArray(decoded.recs) || decoded.recs[0] === undefined) {
+    return undefined;
+  }
+  const header = asHeader(decoded.recs[0]);
+  if (typeof header === "string") return undefined;
+  return { cid: recordCid(header), at: Number(header.at) };
+}
+
+async function deliverSeedBatch(hostOrigin: string, records: readonly SignedFuzzRecord[]): Promise<void> {
+  if (records.length === 0) return;
+  const blocks: ValueMap = {};
+  for (const item of records) {
+    blocks[bodyCid(item.body).toString()] = item.body;
+  }
+  const payload = encode({ recs: records.map((item) => item.header), blocks });
+  const res = await fetch(`${hostOrigin}/.well-known/zu-recs`, {
+    method: "POST",
+    headers: { "content-type": "application/cbor" },
+    body: payload.slice(),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) {
+    throw new Error(`zu-recs POST failed with status ${res.status}`);
+  }
+  const decoded = decode(new Uint8Array(await res.arrayBuffer()));
+  const stat = isValueMap(decoded) && isValueMap(decoded.stat) ? decoded.stat : undefined;
+  if (!stat) {
+    throw new Error("zu-recs POST returned malformed stat response");
+  }
+  for (const item of records) {
+    const outcome = stat[item.cid.toString()];
+    if (outcome !== "ok") {
+      throw new Error(`Host rejected seeded record ${item.label} (${item.header.type} ${item.header.key}): ${String(outcome)}`);
+    }
+  }
+}
+
+export async function seedFuzzCity(options: SeedFuzzCityOptions): Promise<SeedFuzzCityResult> {
+  const hostOrigin = options.hostOrigin.replace(/\/$/, "");
+  const dirOrigin = options.dirOrigin.replace(/\/$/, "");
+  const citySecret = readCitySecret(options.cityKeyFile, options.cityDid);
+  const initialHead = await fetchLatestRoleHead(hostOrigin, options.cityDid);
+  const plan = await buildFuzzCitySeed({
+    cityDid: options.cityDid,
+    citySecret,
+    ...(options.now !== undefined ? { now: options.now } : {}),
+    ...(initialHead !== undefined ? { initialHead } : {}),
+  });
+
+  await submitOperation(dirOrigin, plan.coordinator.did, plan.coordinator.op);
+  await submitOperation(dirOrigin, plan.resident.did, plan.resident.op);
+
+  const allRecords = [...plan.governance, ...plan.content];
+  await deliverSeedBatch(hostOrigin, allRecords);
+
+  return {
+    cityDid: plan.cityDid,
+    coordinatorDid: plan.coordinator.did,
+    residentDid: plan.resident.did,
+    operations: 2,
+    records: allRecords.length,
+  };
 }
 
 function tryBindPort(port: number, host: string): Promise<number | null> {
@@ -180,8 +719,8 @@ async function waitForPolCity(hostOrigin: string, hostProc: ChildProcess, timeou
     try {
       const res = await fetch(`${hostOrigin}/.well-known/pol-city`);
       if (res.ok) {
-        const body = (await res.json()) as { did?: unknown };
-        if (typeof body.did === "string" && body.did.length > 0) return body.did;
+        const body: unknown = await res.json();
+        if (isValueMap(body) && typeof body.did === "string" && body.did.length > 0) return body.did;
       }
     } catch {
       await new Promise<void>((r) => setTimeout(r, 150));
@@ -233,6 +772,15 @@ async function main(): Promise<number> {
       stdio: ["ignore", "ignore", "inherit"],
     });
     const cityDid = await waitForPolCity(hostOrigin, hostProc);
+
+    if (options.seedCity) {
+      await seedFuzzCity({
+        hostOrigin,
+        dirOrigin,
+        cityDid,
+        cityKeyFile: join(tempDir, "city.json"),
+      });
+    }
 
     viteServer = await createViteServer({
       configFile: join(rootDir, "apps/web/vite.config.ts"),
