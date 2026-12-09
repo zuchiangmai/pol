@@ -51,6 +51,7 @@ export default class DidService extends Service {
     this.resolver = new DidResolver({
       directory: config.directory,
       refreshMs: config.dev ? 0 : RESOLVER_DEFAULTS.refreshMs,
+      retryMs: config.dev ? 50 : 1_500,
       dev: config.dev,
       ttlMs: config.ttlMs,
       maxStaleMs: config.maxStaleMs,

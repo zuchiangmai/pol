@@ -22,6 +22,7 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import type { LinkState } from "./link.ts";
 import { LinkError, wordOfStatus } from "./link-error.ts";
 import type { MultiTabCoordEnv, OpfsChannelLike } from "./opfs-db.ts";
 import type { Arrival, Entry, RecordQuery } from "./records.ts";
@@ -54,6 +55,7 @@ export interface SyncInspectSnapshot {
   readonly leader: boolean;
   readonly openStreams: number;
   readonly runCount: number;
+  readonly runs?: readonly string[];
   readonly pendingWaiting: number;
 }
 
@@ -137,6 +139,7 @@ export class SyncService extends Service {
     fetching: new Map<string, Promise<boolean | "none">>(),
     draining: false,
     drainWork: undefined as Promise<void> | undefined,
+    mirrored: new Set<string>(),
     lot: 1,
     stopped: false,
     seq: 0,
@@ -150,8 +153,10 @@ export class SyncService extends Service {
     sorted: new Map<string, NegentropyView>(),
     sortedItems: 0,
     touched: new Map<string, number>(),
-    syncLeader: true,
+    syncLeader: false,
     syncSuspended: false,
+    syncReelect: false,
+    syncElectInFlight: undefined as Promise<void> | undefined,
     syncLockKey: undefined as string | undefined,
     syncBus: undefined as OpfsChannelLike | undefined,
     syncStandby: undefined as AbortController | undefined,
@@ -272,6 +277,7 @@ export class SyncService extends Service {
           }
         })
         .catch(() => {
+          if (!this.s.stopped) this.s.syncLeader = true;
           finishElect?.();
         });
       return () => {
@@ -298,6 +304,37 @@ export class SyncService extends Service {
     return this.home.link;
   }
 
+  /** Kernel only: queues a best-effort replica of a kept unaddressed public record to this city host across retries. */
+  mirror(id: string): void {
+    if (this.s.stopped) return;
+    if (this.s.mirrored.has(id)) this.s.mirrored.delete(id);
+    this.s.mirrored.add(id);
+    while (this.s.mirrored.size > 512) {
+      const oldest = this.s.mirrored.values().next().value;
+      if (oldest === undefined) break;
+      this.s.mirrored.delete(oldest);
+    }
+    if (this.leads() && this.home.link.state !== "down") this.drain();
+  }
+
+  /** Kernel only: subscribes to `link/state` transitions inside this sync's isolated city context. */
+  onLinkState(listener: (state: LinkState, was: LinkState, origin: string) => void): () => void {
+    return this.home.on("link/state", listener);
+  }
+
+  /** Kernel only: performs one final read-only pull of existing sets before a newly closed city's background sync is retired. */
+  async drainFinalReads(timeoutMs = 1_500): Promise<void> {
+    const isOffline = (): boolean => this.s.stopped || this.home.link.state === "down";
+    if (isOffline()) return;
+    if (this.s.syncElectDone) {
+      const waited = await this.raceBarrier(this.s.syncElectDone, timeoutMs);
+      if (waited !== "done" || isOffline()) return;
+    }
+    const runs = [...this.s.runs.values()].filter((run) => !run.declined);
+    if (runs.length === 0) return;
+    await this.raceBarrier(Promise.all(runs.map((run) => this.run(run))), timeoutMs);
+  }
+
   private city(): string {
     return this.config.city || this.home.get("places")?.shown || (this.home.get("city")?.now().did ?? "");
   }
@@ -321,6 +358,7 @@ export class SyncService extends Service {
       leader: this.s.syncLeader,
       openStreams,
       runCount: this.s.runs.size,
+      runs: [...this.s.runs.keys()],
       pendingWaiting: this.s.waiting.size,
     };
   }
@@ -408,24 +446,23 @@ export class SyncService extends Service {
     };
     bus?.addEventListener("message", onBus);
 
+    const tryResumeLeadership = (): void => {
+      if (this.s.stopped || !this.s.syncSuspended || this.isPageHidden(env)) return;
+      this.s.syncSuspended = false;
+      void this.electSyncLock(env, lockKey);
+    };
     const onPageHide = (event: { readonly persisted?: boolean }): void => {
       if (event.persisted === true) this.suspendSyncLeadership();
       else this.stopSyncCoordination();
     };
     const onPageShow = (event: { readonly persisted?: boolean }): void => {
-      if (event.persisted === true && this.s.syncSuspended && !this.s.stopped) {
-        this.s.syncSuspended = false;
-        void this.electSyncLock(env, lockKey);
-      }
+      if (event.persisted === true) tryResumeLeadership();
     };
     const onFreeze = (): void => {
       this.suspendSyncLeadership();
     };
     const onResume = (): void => {
-      if (this.s.syncSuspended && !this.s.stopped) {
-        this.s.syncSuspended = false;
-        void this.electSyncLock(env, lockKey);
-      }
+      tryResumeLeadership();
     };
     const onVisibility = (): void => {
       if (this.s.stopped) return;
@@ -433,10 +470,7 @@ export class SyncService extends Service {
         this.suspendSyncLeadership();
         return;
       }
-      if (this.s.syncSuspended) {
-        this.s.syncSuspended = false;
-        void this.electSyncLock(env, lockKey);
-      }
+      tryResumeLeadership();
     };
     env.page?.addEventListener("pagehide", onPageHide);
     env.page?.addEventListener("pageshow", onPageShow);
@@ -463,31 +497,54 @@ export class SyncService extends Service {
 
   private async electSyncLock(env: MultiTabCoordEnv, lockKey: string): Promise<void> {
     if (!env.locks || this.s.stopped || this.s.syncSuspended) return;
-    this.s.syncStandby?.abort();
-    this.s.syncStandby = undefined;
-    const acquired = await new Promise<boolean>((resolve) => {
-      void env.locks
-        ?.request(lockKey, { ifAvailable: true }, (lock) => {
-          if (!lock || this.s.stopped || this.s.syncSuspended) {
-            resolve(false);
-            return undefined;
-          }
-          return new Promise<void>((release) => {
-            this.s.releaseSyncLock = release;
-            this.s.syncLeader = true;
-            resolve(true);
-          });
-        })
-        .catch(() => resolve(false));
-    });
-    if (this.s.stopped || this.s.syncSuspended) return;
-    if (acquired) {
-      this.adoptLeader();
+    if (this.s.releaseSyncLock !== undefined) {
+      if (!this.s.syncLeader) {
+        this.s.syncLeader = true;
+        this.adoptLeader();
+      }
       return;
     }
-    this.s.syncLeader = false;
-    this.yieldLeadership();
-    this.queueSyncStandby(env, lockKey);
+    if (this.s.syncElectInFlight) {
+      this.s.syncReelect = true;
+      return this.s.syncElectInFlight;
+    }
+    const attempt = (async () => {
+      do {
+        this.s.syncReelect = false;
+        if (!env.locks || this.s.stopped || this.s.syncSuspended || this.s.releaseSyncLock !== undefined) return;
+        this.s.syncStandby?.abort();
+        this.s.syncStandby = undefined;
+        const acquired = await new Promise<boolean>((resolve) => {
+          void env.locks
+            ?.request(lockKey, { ifAvailable: true }, (lock) => {
+              if (!lock || this.s.stopped || this.s.syncSuspended) {
+                resolve(false);
+                return undefined;
+              }
+              return new Promise<void>((release) => {
+                this.s.releaseSyncLock = release;
+                this.s.syncLeader = true;
+                resolve(true);
+              });
+            })
+            .catch(() => resolve(false));
+        });
+        if (this.s.stopped || this.s.syncSuspended) return;
+        if (acquired) {
+          this.s.syncReelect = false;
+          this.adoptLeader();
+          return;
+        }
+      } while (this.s.syncReelect && !this.s.stopped && !this.s.syncSuspended);
+      if (this.s.stopped || this.s.syncSuspended || this.s.releaseSyncLock !== undefined) return;
+      this.s.syncLeader = false;
+      this.yieldLeadership();
+      this.queueSyncStandby(env, lockKey);
+    })().finally(() => {
+      if (this.s.syncElectInFlight === attempt) this.s.syncElectInFlight = undefined;
+    });
+    this.s.syncElectInFlight = attempt;
+    return attempt;
   }
 
   private queueSyncStandby(env: MultiTabCoordEnv, lockKey: string): void {
@@ -510,6 +567,7 @@ export class SyncService extends Service {
   private suspendSyncLeadership(): void {
     if (this.s.syncSuspended) return;
     this.s.syncSuspended = true;
+    this.s.syncReelect = false;
     this.s.syncLeader = false;
     this.s.syncStandby?.abort();
     this.s.syncStandby = undefined;
@@ -521,6 +579,7 @@ export class SyncService extends Service {
 
   private stopSyncCoordination(): void {
     this.s.syncSuspended = true;
+    this.s.syncReelect = false;
     this.s.syncLeader = false;
     this.s.syncStandby?.abort();
     this.s.syncStandby = undefined;
@@ -605,7 +664,11 @@ export class SyncService extends Service {
       this.s.liveRetryTimer = undefined;
     }
     for (const run of this.s.runs.values()) {
-      if (!run.declined) run.again = true;
+      if (run.declined) continue;
+      const filter = this.streamOf(run.set);
+      if (!this.config.live || !filter || this.s.unwatched.has(idOf(filter))) {
+        run.again = true;
+      }
     }
     this.kick(true);
   }
@@ -710,9 +773,32 @@ export class SyncService extends Service {
     }
     const word = new Promise<string>((resolve) => this.s.waiting.set(id, resolve));
     this.drain();
-    const said = must ? await word : await Promise.race([word, sleep(this.config.settleMs).then(() => "pending")]);
-    this.s.waiting.delete(id);
-    return said === "pending" && must ? "offline" : said;
+    if (must) {
+      try {
+        const said = await word;
+        return said === "pending" ? "offline" : said;
+      } finally {
+        this.s.waiting.delete(id);
+      }
+    }
+    let offLink: (() => void) | undefined;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const degraded = new Promise<string>((resolve) => {
+        offLink = this.home.on("link/state", (state) => {
+          if (state !== "up") resolve("pending");
+        });
+        if (this.home.link.state !== "up") resolve("pending");
+      });
+      const settled = new Promise<string>((resolve) => {
+        settleTimer = setTimeout(() => resolve("pending"), this.config.settleMs);
+      });
+      return await Promise.race([word, degraded, settled]);
+    } finally {
+      offLink?.();
+      if (settleTimer !== undefined) clearTimeout(settleTimer);
+      this.s.waiting.delete(id);
+    }
   }
 
   status(): SyncStatus {
@@ -831,7 +917,8 @@ export class SyncService extends Service {
   async flushOutbox(options: SyncBarrierOptions = {}): Promise<SyncFlushResult> {
     const timeoutMs = options.timeoutMs ?? 5_000;
     const deadline = Date.now() + timeoutMs;
-    const pendingRecords = (): number => this.home.store.pending().filter((e) => this.carries(e.header.to, true)).length;
+    const pendingRecords = (): number =>
+      this.home.store.pending().filter((e) => this.carries(e.header.to, true)).length + this.s.mirrored.size;
     if (this.s.syncElectDone) {
       const waited = await this.raceBarrier(this.s.syncElectDone, Math.max(0, deadline - Date.now()), options.signal);
       if (waited !== "done") {
@@ -932,7 +1019,7 @@ export class SyncService extends Service {
         run.running = undefined;
         for (const done of run.paged.splice(0)) done();
         this.home.emit("sync/status");
-        if (run.again && !this.s.stopped) {
+        if (run.again && !this.s.stopped && !this.s.busyRuns.has(run) && this.home.link.state === "up") {
           run.again = false;
           void this.run(run);
         }
@@ -999,6 +1086,20 @@ export class SyncService extends Service {
     return { ...base, headers };
   }
 
+  private decodeCborResponse(res: Response, bytes: Uint8Array, what: string): Value {
+    const ct = (res.headers.get("content-type") ?? "").toLowerCase();
+    if (ct.includes("text/html")) {
+      this.home.link.lost();
+      throw new LinkError("timeout", res.status, `${what} returned unexpected HTML`);
+    }
+    try {
+      return decode(bytes);
+    } catch (err) {
+      this.home.link.lost();
+      throw new LinkError("timeout", res.status, `${what} returned invalid CBOR: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   private async read(run: Run): Promise<void> {
     const first = run.syncedAt === undefined;
     let from = first ? run.from : undefined;
@@ -1020,9 +1121,11 @@ export class SyncService extends Service {
         }
         throw err;
       }
-      const answer = decode(new Uint8Array(await res.arrayBuffer()));
-      if (!isMap(answer) || !Array.isArray(answer.recs))
-        throw new LinkError("broken", res.status, "the answer to a query is not a map with `recs`");
+      const answer = this.decodeCborResponse(res, new Uint8Array(await res.arrayBuffer()), "GET /.well-known/zu-recs");
+      if (!isMap(answer) || !Array.isArray(answer.recs)) {
+        this.home.link.lost();
+        throw new LinkError("timeout", res.status, "the answer to a query is not a map with `recs`");
+      }
       const blocks = isMap(answer.blocks) ? answer.blocks : {};
       whole = (await this.takeAll(answer.recs, blocks)).every((settled) => settled) && whole;
       more = typeof answer.next === "string";
@@ -1051,12 +1154,19 @@ export class SyncService extends Service {
       diff = await diffWithHost(`${link.origin}/.well-known/zu-diff${frontier ? "?mode=frontier" : ""}`, run.set, items, {
         fetch: async (input, init) => {
           const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-          return link.fetch(input, await this.authInit(url, run.set, init));
+          const res = await link.fetch(input, await this.authInit(url, run.set, init));
+          if (res.ok && (res.headers.get("content-type") ?? "").toLowerCase().includes("text/html")) {
+            link.lost();
+            throw new LinkError("timeout", res.status, "POST /.well-known/zu-diff returned unexpected HTML");
+          }
+          return res;
         },
       });
     } catch (err) {
+      if (err instanceof LinkError) throw err;
       if (err instanceof DiffRequestError) throw new LinkError(wordOfStatus(err.status, true), err.status, err.message);
-      throw err;
+      link.lost();
+      throw new LinkError("timeout", 200, err instanceof Error ? err.message : String(err));
     }
     const lacked: Entry[] = [];
     for (const id of diff.have) {
@@ -1090,21 +1200,50 @@ export class SyncService extends Service {
 
   private async offer(lacked: readonly Entry[]): Promise<void> {
     if (lacked.length === 0) return;
-    await this.home.store.queueAll([...lacked].sort((a, b) => compareRecent(b, a)).map((e) => e.id));
-    this.drain();
+    const ordered = [...lacked].sort((a, b) => compareRecent(b, a));
+    const carried: Entry[] = [];
+    const mirrored: string[] = [];
+    const me = this.home.get("keys")?.did();
+    const places = this.home.get("places");
+    const thisCity = this.city();
+    const shownPlace = thisCity !== "" ? places?.get(thisCity) : undefined;
+    const mayMirror =
+      shownPlace === undefined ||
+      (shownPlace.closed === undefined &&
+        (shownPlace.standing === "coordinator" || shownPlace.standing === "curator" || shownPlace.standing === "resident"));
+    for (const e of ordered) {
+      if (this.carries(e.header.to, true)) {
+        carried.push(e);
+      } else if (
+        mayMirror &&
+        e.header.to === undefined &&
+        !isPrivateSet({ type: e.header.type }) &&
+        me !== undefined &&
+        e.header.by === me
+      ) {
+        mirrored.push(e.id);
+      }
+    }
+    if (carried.length > 0) {
+      await this.home.store.queueAll(carried.map((e) => e.id));
+    }
+    for (const id of mirrored) this.s.mirrored.add(id);
+    if (carried.length > 0 || mirrored.length > 0) this.drain();
   }
 
   private async itemsOf(run: Run, pending: ReadonlySet<string>): Promise<NegentropyView> {
-    const kept = this.s.sorted.get(run.id);
-    if (kept) {
-      this.s.sorted.delete(run.id);
-      this.s.sorted.set(run.id, kept);
-      return kept;
+    if (pending.size === 0) {
+      const kept = this.s.sorted.get(run.id);
+      if (kept) {
+        this.s.sorted.delete(run.id);
+        this.s.sorted.set(run.id, kept);
+        return kept;
+      }
     }
     const touched = this.s.touched.get(run.id) ?? 0;
     const read = comparesFrontier(run.set) ? await this.home.store.frontierItems(run.set) : await this.home.store.items(run.set);
     const items = NegentropyStorage.of(pending.size === 0 ? read : read.filter((item) => !pending.has(recordCidOfId(item.id).toString())));
-    if (items.size <= this.config.keepSorted && (this.s.touched.get(run.id) ?? 0) === touched) {
+    if (pending.size === 0 && items.size <= this.config.keepSorted && (this.s.touched.get(run.id) ?? 0) === touched) {
       this.s.sorted.set(run.id, items);
       this.s.sortedItems += items.size;
       for (const [id, view] of this.s.sorted) {
@@ -1158,9 +1297,10 @@ export class SyncService extends Service {
       }
       throw err;
     }
-    const answer = decode(new Uint8Array(await res.arrayBuffer()));
+    const answer = this.decodeCborResponse(res, new Uint8Array(await res.arrayBuffer()), "POST /.well-known/zu-pack");
     if (!isMap(answer) || !Array.isArray(answer.recs)) {
-      throw new LinkError("broken", res.status, "the answer to a pack request is not a map with `recs`");
+      this.home.link.lost();
+      throw new LinkError("timeout", res.status, "the answer to a pack request is not a map with `recs`");
     }
     const indexById = new Map<string, number>();
     for (const [i, cid] of cids.entries()) indexById.set(cid.toString(), i);
@@ -1361,14 +1501,16 @@ export class SyncService extends Service {
       const res = await link.fetch(input, await this.authInit(url, filter, init));
       if (res.status === 400) this.s.unwatched.add(id);
       if (!res.ok || !res.body) return res;
+      if ((res.headers.get("content-type") ?? "").toLowerCase().includes("text/html")) {
+        link.lost();
+        throw new LinkError("timeout", res.status, "GET /.well-known/zu-live returned unexpected HTML");
+      }
       stream.open = true;
       armIdle();
       this.home.emit("sync/status");
-      if (!resuming) {
-        const openedSeq = ++this.s.seq;
-        for (const run of this.s.runs.values()) {
-          if (!run.declined && covers(filter, run.set)) this.due(run, openedSeq);
-        }
+      const openedSeq = ++this.s.seq;
+      for (const run of this.s.runs.values()) {
+        if (!run.declined && covers(filter, run.set)) this.due(run, openedSeq, !resuming);
       }
       let chunks = 0;
       const heard = new TransformStream<Uint8Array, Uint8Array>({
@@ -1392,6 +1534,11 @@ export class SyncService extends Service {
       const was = stream.open;
       stream.open = false;
       if (this.s.streams.get(id) === stream) this.s.streams.delete(id);
+      if (resuming && !was && !this.s.stopped && !this.s.pageHidden && !(stream.ctrl.signal.aborted && !stream.timedOut)) {
+        for (const run of this.s.runs.values()) {
+          if (!run.declined && covers(filter, run.set)) this.rerun(run);
+        }
+      }
       if (this.s.stopped || this.s.pageHidden || (stream.ctrl.signal.aborted && !stream.timedOut)) return;
       this.s.liveFailures += 1;
       const ceiling = Math.min(this.config.liveRetryMaxMs, this.config.liveRetryMs * 2 ** Math.min(this.s.liveFailures, 20));
@@ -1521,14 +1668,14 @@ export class SyncService extends Service {
     else void this.run(run);
   }
 
-  private due(run: Run, openedSeq: number): void {
+  private due(run: Run, openedSeq: number, spread = true): void {
     const go = (): void => {
       if (this.s.stopped) return;
       if (run.agreedSeq !== undefined && run.agreedSeq >= openedSeq) return;
       if (run.running !== undefined && run.begunSeq !== undefined && run.begunSeq >= openedSeq) return;
       this.rerun(run);
     };
-    const wait = Math.random() * this.config.liveSpreadMs;
+    const wait = spread ? Math.random() * this.config.liveSpreadMs : 0;
     if (wait <= 0) {
       go();
       return;
@@ -1563,7 +1710,35 @@ export class SyncService extends Service {
     for (;;) {
       const queue = store.pending().filter((e) => this.carries(e.header.to, true));
       if (queue.length === 0 || this.s.stopped || this.held() !== undefined) {
-        if (queue.length === 0 && this.s.busyRuns.size === 0) this.s.busyFailures = 0;
+        if (!this.s.stopped && this.held() === undefined && this.s.mirrored.size > 0) {
+          const mirrorEntries: Entry[] = [];
+          for (const id of [...this.s.mirrored]) {
+            const e = await store.entryOf(id);
+            if (!e) this.s.mirrored.delete(id);
+            else mirrorEntries.push(e);
+          }
+          while (mirrorEntries.length > 0 && !this.s.stopped && this.held() === undefined) {
+            const { batch, blocks } = await this.batchOf(mirrorEntries);
+            if (batch.length === 0) break;
+            const said = await this.deliver(batch, blocks);
+            if (said instanceof LinkError) {
+              if (said.step === "wait") this.scheduleBusyRetry();
+              else for (const e of batch) this.s.mirrored.delete(e.id);
+              return;
+            }
+            let sawPending = false;
+            for (const [i, e] of batch.entries()) {
+              if (said[i] === "pending") sawPending = true;
+              else this.s.mirrored.delete(e.id);
+            }
+            mirrorEntries.splice(0, batch.length);
+            if (sawPending) {
+              this.scheduleBusyRetry();
+              return;
+            }
+          }
+        }
+        if (queue.length === 0 && this.s.mirrored.size === 0 && this.s.busyRuns.size === 0) this.s.busyFailures = 0;
         return;
       }
       const { batch, blocks } = await this.batchOf(queue);
@@ -1618,6 +1793,7 @@ export class SyncService extends Service {
 
   private async deliver(batch: readonly Entry[], blocks: ValueMap): Promise<(string | undefined)[] | LinkError> {
     let answer: Value;
+    let status = 200;
     try {
       const res = await this.home.link.request(
         "/.well-known/zu-recs",
@@ -1628,12 +1804,17 @@ export class SyncService extends Service {
         },
         { retry: false, always: true },
       );
-      answer = decode(new Uint8Array(await res.arrayBuffer()));
+      status = res.status;
+      answer = this.decodeCborResponse(res, new Uint8Array(await res.arrayBuffer()), "POST /.well-known/zu-recs");
     } catch (err) {
       if (!(err instanceof LinkError)) throw err;
       return err;
     }
-    const stat = isMap(answer) && isMap(answer.stat) ? answer.stat : {};
+    if (!isMap(answer) || !isMap(answer.stat)) {
+      this.home.link.lost();
+      return new LinkError("timeout", status, "POST /.well-known/zu-recs answer lacked `stat` map");
+    }
+    const stat = answer.stat;
     return batch.map((e) => {
       const word = stat[e.id];
       if (typeof word !== "string") return undefined;
@@ -1644,6 +1825,7 @@ export class SyncService extends Service {
 
   private delivered(headers: readonly Header[]): void {
     if (headers.length === 0) return;
+    this.changed(headers);
     const records: RecordHint[] = headers.map((h) => ({
       by: h.by,
       type: h.type,

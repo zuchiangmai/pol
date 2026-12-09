@@ -5,7 +5,7 @@ import { CITY_CARD_KEY, CITY_CARD_TYPE, cardOf } from "@pol/contract/city";
 import { type CityStanding, type FoundPlace, findCity, groupId, type KeptCity, readPlaces, refOf } from "@pol/contract/places";
 import type { PodKernelBridge } from "@pol/contract/pod";
 import type { CityService, LinkState, SyncService } from "@pol/device";
-import { DidResolver, isDid } from "@pol/zu";
+import { DidResolver, isDid, ROLE_TYPE } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { VERSION } from "./version.ts";
 
@@ -104,6 +104,7 @@ export class PlacesService extends Service {
     syncs: new Map<string, SyncService>(),
     cities: new Map<string, CityService>(),
     groups: new Map<string, string>(),
+    drainingClosed: new Set<string>(),
     loader: undefined as PolLoader | undefined,
     stopped: false,
     asked: new Map<string, number>(),
@@ -197,7 +198,7 @@ export class PlacesService extends Service {
     const prevAnchor = this.s.anchor;
     this.s.unanchored = nextUnanchored;
     this.s.anchor = nextAnchor;
-    if (prevAnchor !== "" && prevAnchor !== nextAnchor && this.s.groups.has(prevAnchor)) {
+    if (prevAnchor !== "" && prevAnchor !== nextAnchor && this.s.groups.has(prevAnchor) && !this.s.drainingClosed.has(prevAnchor)) {
       const prevEntry = this.s.kept.find((c) => c.did === prevAnchor);
       if (!prevEntry || !this.wants(prevEntry)) this.close(prevAnchor);
     }
@@ -249,6 +250,7 @@ export class PlacesService extends Service {
    * sync that started before the city service did may not know its city yet.
    */
   syncOf(did: string): SyncService | undefined {
+    if (did !== this.shown && this.s.kept.find((c) => c.did === did)?.closed !== undefined) return undefined;
     return this.s.syncs.get(did) ?? (did !== "" && did === this.shown ? this.home.get("sync") : undefined);
   }
 
@@ -264,8 +266,16 @@ export class PlacesService extends Service {
     if (did === "") return () => undefined;
     const map = (part === "sync" ? this.s.syncs : this.s.cities) as Map<string, SyncService | CityService>;
     map.set(did, service);
+    const offLink =
+      part === "sync"
+        ? (service as SyncService).onLinkState((state, was, origin) => {
+            if (state === "down" && was !== "down") this.lost(origin);
+            this.home.emit("places/changed");
+          })
+        : undefined;
     this.home.emit("places/changed");
     return () => {
+      offLink?.();
       if (map.get(did) === service) map.delete(did);
     };
   }
@@ -300,10 +310,29 @@ export class PlacesService extends Service {
     const closed = said.closed === undefined ? before.closed : said.closed > 0 ? said.closed : undefined;
     const next: KeptCity = closed === undefined ? merged : { ...merged, closed };
     if (JSON.stringify(next) === JSON.stringify(before)) return;
+    const closingSync = before.closed === undefined && next.closed !== undefined ? this.s.syncs.get(did) : undefined;
     this.s.kept = this.s.kept.map((c) => (c.did === did ? next : c));
     this.save();
     if (this.wants(next) && !this.s.groups.has(did)) void this.open(next);
-    else if (!this.wants(next) && this.s.groups.has(did)) this.close(did);
+    else if (!this.wants(next) && this.s.groups.has(did)) {
+      if (this.s.drainingClosed.has(did)) {
+        this.home.emit("places/changed");
+        return;
+      }
+      if (closingSync && !this.s.stopped) {
+        this.s.drainingClosed.add(did);
+        void closingSync
+          .drainFinalReads(1_500)
+          .catch(() => undefined)
+          .finally(() => {
+            this.s.drainingClosed.delete(did);
+            const current = this.s.kept.find((c) => c.did === did);
+            if (this.s.stopped || !current || !this.wants(current)) this.close(did);
+          });
+      } else {
+        this.close(did);
+      }
+    }
     this.home.emit("places/changed");
   }
 
@@ -357,6 +386,8 @@ export class PlacesService extends Service {
     if (view.roles.includes("coordinator")) return "coordinator";
     if (view.roles.includes("curator")) return "curator";
     if (view.resident) return "resident";
+    const sync = this.syncOf(city.did);
+    if (sync && !sync.hasSynced({ to: city.did, type: ROLE_TYPE })) return city.standing;
     return city.standing === "waiting" ? "waiting" : "visitor";
   }
 
@@ -462,6 +493,19 @@ export class PlacesService extends Service {
     if (!loader || city.host === undefined || this.s.groups.has(city.did) || this.s.stopped) return;
     const id = groupId(city.did);
     this.s.groups.set(city.did, city.host);
+    const linkRow = Object.values(loader.store).find((entry) => entry.options.name === "@pol/device/link");
+    const syncRow = Object.values(loader.store).find((entry) => entry.options.name === "@pol/device/sync");
+    const baseLink =
+      linkRow?.options.config !== null && typeof linkRow?.options.config === "object" && !Array.isArray(linkRow.options.config)
+        ? { ...(linkRow.options.config as Record<string, unknown>) }
+        : {};
+    delete baseLink.origin;
+    const baseSync =
+      syncRow?.options.config !== null && typeof syncRow?.options.config === "object" && !Array.isArray(syncRow.options.config)
+        ? { ...(syncRow.options.config as Record<string, unknown>) }
+        : {};
+    delete baseSync.city;
+    delete baseSync.bootKickMs;
     try {
       await loader.create({
         id,
@@ -469,9 +513,9 @@ export class PlacesService extends Service {
         group: true,
         isolate: { link: true, city: true, sync: true },
         config: [
-          { id: `${id}-link`, name: "@pol/device/link", config: { origin: city.host } },
+          { id: `${id}-link`, name: "@pol/device/link", config: { ...baseLink, origin: city.host } },
           { id: `${id}-city`, name: "@pol/device/city", config: { city: city.did, label: city.name ?? "" } },
-          { id: `${id}-sync`, name: "@pol/device/sync", config: { city: city.did } },
+          { id: `${id}-sync`, name: "@pol/device/sync", config: { ...baseSync, city: city.did } },
         ],
       } as Parameters<PolLoader["create"]>[0]);
     } catch (err) {
@@ -481,6 +525,7 @@ export class PlacesService extends Service {
   }
 
   private close(did: string): void {
+    this.s.drainingClosed.delete(did);
     if (!this.s.groups.delete(did)) return;
     try {
       this.s.loader?.remove(groupId(did));

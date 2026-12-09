@@ -78,7 +78,7 @@ export default class HttpService extends Service {
     return [...this.routes.keys()].sort();
   }
 
-  private async answer(req: Request, peer: Peer): Promise<Response> {
+  async answer(req: Request, peer: Peer = { address: "127.0.0.1" }): Promise<Response> {
     const { pathname } = new URL(req.url);
     const hit = pathname.startsWith(WELL_KNOWN) ? findEndpoint(this.routes.values(), pathname.slice(WELL_KNOWN.length)) : undefined;
     if (!hit) return problem(404, "not found");

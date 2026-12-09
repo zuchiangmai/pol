@@ -64,6 +64,26 @@ function finished(tx: IDBTransaction): Promise<void> {
   });
 }
 
+class MemoryDidStore implements DidStore {
+  private readonly rows = new Map<string, KeptDid>();
+
+  async get(did: string): Promise<unknown> {
+    return this.rows.get(did);
+  }
+
+  async put(kept: KeptDid): Promise<void> {
+    this.rows.set(kept.did, kept);
+  }
+
+  async delete(did: string): Promise<void> {
+    this.rows.delete(did);
+  }
+
+  close(): void {
+    this.rows.clear();
+  }
+}
+
 export class IndexedDidStore implements DidStore {
   private readonly name: string;
   private readonly now: () => number;
@@ -213,9 +233,9 @@ export function openDidStore(
   name: string = DID_DB,
   options: OpenDidStoreOptions = {},
 ): (DidStore & { close(): void }) | undefined {
-  if (keep === "memory") return undefined;
+  if (keep === "memory") return new MemoryDidStore();
   const indexed = (): (DidStore & { close(): void }) | undefined =>
-    options.indexedDb?.(name) ?? (typeof indexedDB === "undefined" ? undefined : new IndexedDidStore(name));
+    options.indexedDb?.(name) ?? (typeof indexedDB === "undefined" ? new MemoryDidStore() : new IndexedDidStore(name));
   if (keep === "indexeddb") return indexed();
   const canTryOpfs = options.opfs?.createWorker !== undefined || mayKeepOpfs();
   if (!canTryOpfs) {
@@ -299,6 +319,7 @@ export function deviceResolver(
     directory: config.directory,
     dev: config.dev,
     refreshMs: 0,
+    retryMs: config.dev ? 50 : 500,
     ...(did === undefined
       ? {}
       : isVolatile(did)

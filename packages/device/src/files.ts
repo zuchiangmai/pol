@@ -728,8 +728,15 @@ export class FileService extends Service implements AppFacing, AppFiles {
   private async upload(file: StoredFile, link: Context["link"]): Promise<string> {
     if (file.size > LARGE_BLOB_PROBE_BYTES) {
       try {
-        await link.request(`/.well-known/rasl/${file.cid}`, { method: "HEAD", credentials: "omit" }, { retry: false });
-        return "ok";
+        const headRes = await link.request(`/.well-known/rasl/${file.cid}`, { method: "HEAD", credentials: "omit" }, { retry: false });
+        const headCt = (headRes.headers.get("content-type") ?? "").toLowerCase();
+        if (headRes.status === 200 && !headCt.includes("text/html")) {
+          return "ok";
+        }
+        if (headCt.includes("text/html")) {
+          link.lost();
+          return "wait";
+        }
       } catch (err) {
         if (!(err instanceof LinkError)) throw err;
         if (err.step === "wait") return "wait";
@@ -738,11 +745,16 @@ export class FileService extends Service implements AppFacing, AppFiles {
     const bytes = await this.db.bytes(file.cid);
     if (!bytes) return "none";
     try {
-      await link.request(
+      const putRes = await link.request(
         `/.well-known/zu-blob/${file.cid}`,
         { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: bytes as Uint8Array<ArrayBuffer> },
         { retry: false, deadlineMs: this.config.uploadMs },
       );
+      const putCt = (putRes.headers.get("content-type") ?? "").toLowerCase();
+      if ((putRes.status !== 201 && putRes.status !== 204) || putCt.includes("text/html")) {
+        link.lost();
+        return "wait";
+      }
       return "ok";
     } catch (err) {
       if (!(err instanceof LinkError)) throw err;
