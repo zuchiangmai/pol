@@ -6,6 +6,7 @@ import { calendarFromHeld } from "@pol/app-kit/kinds";
 import { type App, boot } from "@pol/boot";
 import type { CityView } from "@pol/contract/city";
 import type { HeldRecord } from "@pol/contract/records";
+import { profiles } from "@pol/profiles";
 import {
   type AuditEntry,
   base64urlDecode,
@@ -30,7 +31,6 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { profiles } from "../apps/cli/src/profiles.ts";
 import { CITY_NAME, credentials, EVENTS, type Identities, makeIdentities, PEOPLE, seed } from "./preview-seed.ts";
 
 let dir: string;

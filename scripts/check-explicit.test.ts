@@ -600,8 +600,8 @@ describe("check ratchet and plugin gates", () => {
   test("enforces [cli-catalog-sync] for registered, missing, dangling, and duplicate apps", () => {
     const cleanRoot = fixture(
       {
-        "apps/cli/package.json": JSON.stringify({ name: "@pol/cli" }),
-        "apps/cli/src/catalog.ts": `
+        "packages/bundle-cli/package.json": JSON.stringify({ name: "@pol/bundle-cli" }),
+        "packages/bundle-cli/src/catalog.ts": `
           const APP_SPECS = [
             { app: "demo", loadCommands: () => import("../../../market/demo/src/commands.ts") },
             { app: "notes", loadCommands: () => import("../../../packages/app-notes/src/commands.ts") },
@@ -652,8 +652,8 @@ describe("check ratchet and plugin gates", () => {
 
     const missingRoot = fixture(
       {
-        "apps/cli/package.json": JSON.stringify({ name: "@pol/cli" }),
-        "apps/cli/src/catalog.ts": `
+        "packages/bundle-cli/package.json": JSON.stringify({ name: "@pol/bundle-cli" }),
+        "packages/bundle-cli/src/catalog.ts": `
           const APP_SPECS = [
             { app: "demo", loadCommands: () => import("../../../market/demo/src/commands.ts") },
           ];
@@ -681,8 +681,8 @@ describe("check ratchet and plugin gates", () => {
 
     const brokenCatalogRoot = fixture(
       {
-        "apps/cli/package.json": JSON.stringify({ name: "@pol/cli" }),
-        "apps/cli/src/catalog.ts": `
+        "packages/bundle-cli/package.json": JSON.stringify({ name: "@pol/bundle-cli" }),
+        "packages/bundle-cli/src/catalog.ts": `
           const APP_SPECS = [
             { app: "demo", loadCommands: () => import("../../../market/demo/src/commands.ts") },
             { app: "demo", loadCommands: () => import("../../../market/demo/src/commands.ts") },
@@ -786,7 +786,7 @@ describe("check ratchet and plugin gates", () => {
   test("repository passes [cli-catalog-sync] and [command-doc-required] cleanly", () => {
     const repoRoot = join(import.meta.dirname, "..");
     expect(checkCliCatalogSync(repoRoot)).toEqual([]);
-    const catalog = extractCliCatalogEntries(readFileSync(join(repoRoot, "apps/cli/src/catalog.ts"), "utf8"));
+    const catalog = extractCliCatalogEntries(readFileSync(join(repoRoot, "packages/bundle-cli/src/catalog.ts"), "utf8"));
     expect(catalog.found).toBe(true);
     expect(catalog.entries.length).toBeGreaterThan(0);
     for (const entry of catalog.entries) {

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
-import { profiles } from "@pol/cli";
+import { profiles } from "@pol/profiles";
 import { authorize, DidResolver, loginRequest, publicKeyOf, secretKeySigner, toMultikey } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";

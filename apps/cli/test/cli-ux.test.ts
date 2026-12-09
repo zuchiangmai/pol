@@ -2,8 +2,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { APP_CATALOG, loadAllAppSchemas } from "@pol/bundle-cli/catalog";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
-import { APP_CATALOG, loadAllAppSchemas } from "../src/catalog.ts";
 import { formatHumanData, formatHumanError, formatTable } from "../src/format.ts";
 import { isSqliteExperimentalWarning } from "../src/suppress-sqlite-warning.ts";
 

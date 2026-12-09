@@ -1,5 +1,5 @@
+import type { AppCatalogMeta, AppSchemaEntry } from "@pol/bundle-cli/catalog";
 import type { ActionOutcome, CommandDescriptor, FieldDescription } from "@pol/contract/outcome";
-import type { AppCatalogMeta, AppSchemaEntry } from "./catalog.ts";
 import type { CreatedApproval } from "./resume.ts";
 
 const MAX_CELL_WIDTH = 56;

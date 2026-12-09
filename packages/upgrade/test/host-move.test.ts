@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readEntry } from "@pol/app-kit";
 import { type App, boot } from "@pol/boot";
-import { profiles } from "@pol/cli";
 import { blobSize, type PersonStore } from "@pol/host";
 import type CitiesService from "@pol/host/cities";
+import { profiles } from "@pol/profiles";
 import {
   base64Encode,
   bodyCid,

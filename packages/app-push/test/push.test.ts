@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { unwrapOutcome } from "@pol/app-kit";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
-import { profiles } from "@pol/cli";
 import {
   appId,
   type Confirmer,
@@ -18,6 +17,7 @@ import {
   readCity,
   TAKEDOWN_TYPE,
 } from "@pol/device";
+import { profiles } from "@pol/profiles";
 import {
   createGenesis,
   fromHex,

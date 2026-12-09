@@ -3,7 +3,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot, type Patch } from "@pol/boot";
-import { profiles } from "@pol/cli";
+import { profiles } from "@pol/profiles";
 import { afterEach, expect, test } from "vitest";
 
 let dir: string;

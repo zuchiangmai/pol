@@ -19,20 +19,22 @@ const brokenLoader = (reason: string) => async () => {
   throw new Error(reason);
 };
 
-test("REQUIRED keeps only kernel/platform rows and excludes views, apps, and ui", () => {
-  expect(REQUIRED.device).toEqual(["keys", "services", "env", "confirm", "data", "link", "store", "sync", "files", "projections"]);
+const HEADLESS_DEVICE_ROWS = ["keys", "services", "env", "confirm", "data", "link", "store", "sync", "files", "projections"] as const;
+
+test("REQUIRED unifies device kernel and page UI rows while excluding views, apps, and ui", () => {
+  expect(REQUIRED.device).toEqual([...HEADLESS_DEVICE_ROWS, "ui-renderer", "locale", "ui-layout", "ui-city"]);
   expect(REQUIRED.device).not.toContain("views");
   expect(REQUIRED.device).not.toContain("apps");
-  expect(REQUIRED.page).toEqual([...REQUIRED.device, "ui-renderer", "locale", "ui-layout", "ui-city"]);
-  expect(REQUIRED.page).not.toContain("ui");
+  expect(REQUIRED.device).not.toContain("ui");
   expect(logAbout).toMatchObject({ title: "Log", summary: "Prints the log of this tree" });
 });
 
-test("device tree still boots with warnings when views or apps fails to start", async () => {
-  const rows = [...REQUIRED.device, "views", "apps"];
+test("headless device profile without UI rows boots with warnings when views or apps fails to start", async () => {
+  const rows = [...HEADLESS_DEVICE_ROWS, "views", "apps"];
   const profile: Profile = {
     name: "test-device",
     kind: "device",
+    runtime: "node",
     layers: [
       {
         source: "test",
@@ -48,9 +50,13 @@ test("device tree still boots with warnings when views or apps fails to start", 
 
   app = await boot(profile, [], { modules });
 
+  const entries = new Map([...app.loader.entries()].map((e) => [e.options.id, e]));
   for (const id of REQUIRED.device) {
-    expect([...app.loader.entries()].find((e) => e.options.id === id)?.innerFiber, id).toBeDefined();
+    const entry = entries.get(id);
+    if (!entry || entry.options.disabled) continue;
+    expect(entry.innerFiber, id).toBeDefined();
   }
+  expect(entries.has("ui-renderer")).toBe(false);
   const failures = await audit(app.loader, REQUIRED.device);
   expect(failures.find((f) => f.id === "views")).toMatchObject({ required: false });
   expect(failures.find((f) => f.id === "apps")).toMatchObject({ required: false });
@@ -59,11 +65,12 @@ test("device tree still boots with warnings when views or apps fails to start", 
   expect(bootWarns.some((w) => w.startsWith("apps:"))).toBe(true);
 });
 
-test("page tree still boots with warnings when views, apps, or ui fails to start", async () => {
-  const rows = [...REQUIRED.page, "views", "apps", "ui"];
+test("browser device profile with UI rows boots with warnings when views, apps, or ui fails to start", async () => {
+  const rows = [...REQUIRED.device, "views", "apps", "ui"];
   const profile: Profile = {
     name: "test-page",
-    kind: "page",
+    kind: "device",
+    runtime: "browser",
     layers: [
       {
         source: "test",
@@ -80,10 +87,10 @@ test("page tree still boots with warnings when views, apps, or ui fails to start
 
   app = await boot(profile, [], { modules });
 
-  for (const id of REQUIRED.page) {
+  for (const id of REQUIRED.device) {
     expect([...app.loader.entries()].find((e) => e.options.id === id)?.innerFiber, id).toBeDefined();
   }
-  const failures = await audit(app.loader, REQUIRED.page);
+  const failures = await audit(app.loader, REQUIRED.device);
   expect(failures.find((f) => f.id === "views")).toMatchObject({ required: false });
   expect(failures.find((f) => f.id === "apps")).toMatchObject({ required: false });
   expect(failures.find((f) => f.id === "ui")).toMatchObject({ required: false });
@@ -96,16 +103,17 @@ test("page tree still boots with warnings when views, apps, or ui fails to start
 test("tree still throws BootError when a required kernel row fails to start", async () => {
   const profile: Profile = {
     name: "test-page-fail",
-    kind: "page",
+    kind: "device",
+    runtime: "browser",
     layers: [
       {
         source: "test",
-        patches: REQUIRED.page.map((id) => ({ op: "insert" as const, row: { id, name: `mod-${id}` } })),
+        patches: REQUIRED.device.map((id) => ({ op: "insert" as const, row: { id, name: `mod-${id}` } })),
       },
     ],
   };
   const modules: ModuleTable = {
-    ...Object.fromEntries(REQUIRED.page.map((id) => [`mod-${id}`, async () => okPlugin(id)])),
+    ...Object.fromEntries(REQUIRED.device.map((id) => [`mod-${id}`, async () => okPlugin(id)])),
     "mod-ui-renderer": brokenLoader("renderer failed"),
   };
 

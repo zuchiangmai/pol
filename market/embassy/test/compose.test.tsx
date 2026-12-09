@@ -11,6 +11,7 @@ import { pageModules } from "@pol/bundle-page/modules";
 import { cell, type Source } from "@pol/contract/source";
 import { MemoryDirectory } from "@pol/devdir";
 import { appId, type CityView, codeCid, type Listing, manifestOf } from "@pol/device";
+import { profiles } from "@pol/profiles";
 import { hasMainEntry } from "@pol/ui/testing";
 import {
   bodyCid,
@@ -30,7 +31,6 @@ import {
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
-import { profiles } from "../../../apps/cli/src/profiles.ts";
 import { buildApp } from "../../../scripts/build-market.ts";
 import { ASK_TYPE, CARD_KEY, CARD_TYPE } from "../src/card.ts";
 

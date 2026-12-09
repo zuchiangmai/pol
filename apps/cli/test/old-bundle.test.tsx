@@ -9,11 +9,11 @@ import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
 import { cell, type Source } from "@pol/contract/source";
 import { appId, type CityView, codeCid, type Listing, manifestOf } from "@pol/device";
+import { profiles } from "@pol/profiles";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { buildApp } from "../../../scripts/build-market.ts";
-import { profiles } from "../src/profiles.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 

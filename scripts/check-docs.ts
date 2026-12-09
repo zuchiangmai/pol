@@ -52,6 +52,16 @@ const TOMBSTONE_RULES: readonly TombstoneRule[] = [
     label: "retired thick client facade 'src/client/face.ts'",
     fix: "Expose commands in src/commands.ts via defineCommands(...) and bind them in src/client/index.ts with bindCommands(model.commands, '<domain>').",
   },
+  {
+    pattern: /\bthree Cordis plugin trees\b/i,
+    label: "retired three-tree architecture phrase 'three Cordis plugin trees'",
+    fix: "Document pol's two Cordis plugin trees ('host' and 'device') booted from declarative profiles in @pol/profiles.",
+  },
+  {
+    pattern: /\bREQUIRED\.page\b/,
+    label: "retired 'REQUIRED.page' boot table",
+    fix: "Reference REQUIRED.device (which unifies kernel and UI rows across device profiles) instead of the retired REQUIRED.page.",
+  },
 ];
 
 const REPO_PATH_PREFIX = /^(?:apps|packages|market|scripts|docs|vendor|\.agents)\//;

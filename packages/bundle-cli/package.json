@@ -1,0 +1,19 @@
+{
+  "name": "@pol/bundle-cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The pol-cli overlay bundle, module table, and static command catalog.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./modules": "./src/modules.ts",
+    "./catalog": "./src/catalog.ts"
+  },
+  "dependencies": {
+    "@pol/app-kit": "*",
+    "@pol/boot": "*",
+    "@pol/bundle-device": "*",
+    "@pol/contract": "*",
+    "@pol/device": "*"
+  }
+}

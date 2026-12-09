@@ -1,4 +1,4 @@
-import { APP_CATALOG, type AppCatalogMeta } from "./catalog.ts";
+import { APP_CATALOG, type AppCatalogMeta } from "@pol/bundle-cli/catalog";
 
 export type CompletionShell = "bash" | "zsh" | "fish";
 

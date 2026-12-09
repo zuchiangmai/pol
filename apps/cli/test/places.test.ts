@@ -7,6 +7,7 @@ import { deviceModules } from "@pol/bundle-device/modules";
 import { findCity } from "@pol/contract/places";
 import type { RecordClient } from "@pol/device";
 import type { PlacesService } from "@pol/places";
+import { profiles } from "@pol/profiles";
 import {
   bodyCid,
   createGenesis,
@@ -26,7 +27,6 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { profiles } from "../src/profiles.ts";
 
 let dir: string;
 let directory: string;

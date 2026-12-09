@@ -7,9 +7,6 @@
   "bin": {
     "pol": "./bin/pol.mjs"
   },
-  "exports": {
-    ".": "./src/profiles.ts"
-  },
   "dependencies": {
     "@pol-market/agent": "*",
     "@pol-market/archive": "*",
@@ -45,6 +42,7 @@
     "@pol/apps": "*",
     "@pol/boot": "*",
     "@pol/bundle-base": "*",
+    "@pol/bundle-cli": "*",
     "@pol/bundle-dev": "*",
     "@pol/bundle-device": "*",
     "@pol/bundle-host": "*",
@@ -54,6 +52,7 @@
     "@pol/names": "*",
     "@pol/places": "*",
     "@pol/pod": "*",
+    "@pol/profiles": "*",
     "@pol/upgrade": "*",
     "@pol/zu": "*"
   },

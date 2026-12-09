@@ -3,8 +3,8 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, audit, boot, type Layer, REQUIRED } from "@pol/boot";
-import { profiles } from "@pol/cli";
 import { CITY_CARD_KEY, CITY_CARD_TYPE } from "@pol/host/cities";
+import { profiles } from "@pol/profiles";
 import { afterEach, expect, test } from "vitest";
 
 const PAGE = `<!doctype html>

@@ -6,11 +6,11 @@ import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
 import { appId, codeCid, type Listing, manifestOf } from "@pol/device";
+import { profiles } from "@pol/profiles";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { buildApp } from "../../../scripts/build-market.ts";
-import { profiles } from "../src/profiles.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 

@@ -6,9 +6,9 @@ import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
 import { applyLanguages, domain } from "@pol/locale/words";
 import { viewport } from "@pol/page-testing";
+import { profiles } from "@pol/profiles";
 import type { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { profiles } from "../src/profiles.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 

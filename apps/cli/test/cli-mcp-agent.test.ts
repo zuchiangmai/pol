@@ -2,11 +2,11 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
+import { APP_CATALOG } from "@pol/bundle-cli/catalog";
 import { encodeHeld } from "@pol/contract/identity";
 import { openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
 import { bodyCid, encode, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { APP_CATALOG } from "../src/catalog.ts";
 import { runMcpCli } from "../src/mcp.ts";
 
 let dir: string;

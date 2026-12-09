@@ -16,6 +16,7 @@ import {
   type RecordClient,
   readCity,
 } from "@pol/device";
+import { profiles } from "@pol/profiles";
 import {
   createGenesis,
   type Header,
@@ -28,7 +29,6 @@ import {
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { profiles } from "../src/profiles.ts";
 
 let dir: string;
 let host: App;

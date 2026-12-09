@@ -15,10 +15,15 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { CommandProgressEvent, CommandRunContext } from "@pol/app-kit";
 import type { AppStatus } from "@pol/apps";
-import { type App, boot, type Layer, type ModuleTable, type Patch, type Profile } from "@pol/boot";
+import { type App, boot, type Layer, type Patch, type Profile } from "@pol/boot";
 import { inspectBundleInWorker, SandboxError, type WorkerCommandDescriptor } from "@pol/boot/sandbox";
+import { bundle as base } from "@pol/bundle-base";
+import { cliDeviceOverlay, mcpLayer } from "@pol/bundle-cli";
+import { type AppSchemaEntry, loadAllAppSchemas } from "@pol/bundle-cli/catalog";
+import { buildCliModules, readShippedEntries } from "@pol/bundle-cli/modules";
+import { bundle as device } from "@pol/bundle-device";
 import { readCityLocal } from "@pol/contract/city";
-import { codeCid, marketOf, SHORT_NAME, type ShippedEntry } from "@pol/contract/market";
+import { codeCid, marketOf } from "@pol/contract/market";
 import {
   type ActionError,
   type ActionErrorCode,
@@ -37,12 +42,9 @@ import {
   type MapFieldDescription,
 } from "@pol/contract/outcome";
 import type { RecordQuery } from "@pol/contract/records";
-import { deviceModules as kernelModules } from "@pol/device/modules";
+import type { ProfileName } from "@pol/profiles";
 import type { UpgradeService } from "@pol/upgrade/device";
 import { Cid, deriveInitialVault, sha256, submitOperation, toHex, utf8, type Value, valueProblem } from "@pol/zu";
-import { type AppSchemaEntry, loadAllAppSchemas } from "./catalog.ts";
-import { cliDeviceLayer, mcpLayer } from "./cli-layers.ts";
-import type { ProfileName } from "./profiles.ts";
 
 export function defaultDataDir(env: Readonly<Record<string, string | undefined>> = process.env): string {
   const xdg = env.XDG_DATA_HOME?.trim();
@@ -119,79 +121,6 @@ function findMarketDistDir(startDir: string = import.meta.dirname): string | und
   const cwdCandidate = join(process.cwd(), "market", "dist");
   if (existsSync(join(cwdCandidate, "index.json"))) return cwdCandidate;
   return undefined;
-}
-
-function readShippedEntries(marketDistDir: string | undefined): ShippedEntry[] {
-  if (!marketDistDir) return [];
-  const indexPath = join(marketDistDir, "index.json");
-  if (!existsSync(indexPath)) return [];
-  try {
-    const raw: unknown = JSON.parse(readFileSync(indexPath, "utf8"));
-    return Array.isArray(raw) ? (raw as ShippedEntry[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function buildCliModules(marketDistDir: string | undefined): ModuleTable {
-  const table: Record<string, () => Promise<unknown>> = {
-    ...kernelModules,
-    "@pol/boot/log": () => import("@pol/boot/log"),
-    "@pol/device/node-storage": async () => (await import("@pol/device/node-storage")).NodeStorageService,
-    "@pol/apps": async () => (await import("@pol/apps")).AppsService,
-    "@pol/garden/device": () => import("@pol/garden/device"),
-    "@pol/names": async () => (await import("@pol/names")).NameService,
-    "@pol/places": async () => (await import("@pol/places")).PlacesService,
-    "@pol/pod": async () => (await import("@pol/pod")).PodService,
-    "@pol/app-hall": () => import("@pol/app-hall"),
-    "@pol/app-identity": () => import("@pol/app-identity"),
-    "@pol/app-log": () => import("@pol/app-log"),
-    "@pol/app-notes": () => import("@pol/app-notes"),
-    "@pol/app-passport": () => import("@pol/app-passport"),
-    "@pol/app-push": () => import("@pol/app-push"),
-    "@pol/app-services": () => import("@pol/app-services"),
-    "@pol/app-vault": () => import("@pol/app-vault"),
-    "@pol/app-workshop": () => import("@pol/app-workshop"),
-    "@pol/upgrade/device": () => import("@pol/upgrade/device"),
-    "@pol-market/agent": () => import("@pol-market/agent"),
-    "@pol-market/archive": () => import("@pol-market/archive"),
-    "@pol-market/bulletin": () => import("@pol-market/bulletin"),
-    "@pol-market/card": () => import("@pol-market/card"),
-    "@pol-market/clock": () => import("@pol-market/clock"),
-    "@pol-market/curate": () => import("@pol-market/curate"),
-    "@pol-market/echo": () => import("@pol-market/echo"),
-    "@pol-market/embassy": () => import("@pol-market/embassy"),
-    "@pol-market/events": () => import("@pol-market/events"),
-    "@pol-market/garden": () => import("@pol-market/garden"),
-    "@pol-market/live": () => import("@pol-market/live"),
-    "@pol-market/local": () => import("@pol-market/local"),
-    "@pol-market/plaza": () => import("@pol-market/plaza"),
-    "@pol-market/poap": () => import("@pol-market/poap"),
-    "@pol-market/podcast": () => import("@pol-market/podcast"),
-    "@pol-market/podcast-r2": () => import("@pol-market/podcast-r2"),
-    "@pol-market/post": () => import("@pol-market/post"),
-    "@pol-market/role": () => import("@pol-market/role"),
-    "@pol-market/sola": () => import("@pol-market/sola"),
-    "@pol-market/spaces": () => import("@pol-market/spaces"),
-    "@pol-market/who": () => import("@pol-market/who"),
-    "@pol-market/zutalk": () => import("@pol-market/zutalk"),
-  };
-  if (marketDistDir) {
-    const entries = readShippedEntries(marketDistDir);
-    for (const entry of entries) {
-      const modKey = `@pol-market/${entry.name}`;
-      if (!SHORT_NAME.test(entry.name) || Object.hasOwn(table, modKey) || entry.name === "health" || entry.name.startsWith("health-")) {
-        continue;
-      }
-      const file = join(marketDistDir, `${entry.name}.js`);
-      if (!existsSync(file)) continue;
-      table[modKey] = async () => {
-        const { loadCompiledMarketBundle } = await import("./market-bundle.ts");
-        return loadCompiledMarketBundle(entry.name, file);
-      };
-    }
-  }
-  return table;
 }
 
 function readSavedCity(dataDir: string): { readonly did: string; readonly label: string; readonly origin?: string } | undefined {
@@ -547,20 +476,15 @@ function buildBlockedCommandMap(descriptors: CommandDescriptorMap, error: Action
 }
 
 function buildScopedProfile(profileName: Extract<ProfileName, "cli" | "mcp">, excluded: ReadonlySet<string>): Profile {
-  const filteredPatches = cliDeviceLayer.patches.filter((patch) => {
-    if (patch.op === "insert") return !excluded.has(patch.row.id);
-    return !excluded.has(patch.id);
-  });
-  const baseLayer: Layer = {
-    source: "pol-cli-base",
-    patches: [{ op: "insert", row: { id: "log", name: "@pol/boot/log", config: { level: 0 } } }],
-  };
-  const scopedLayer: Layer = {
-    source: cliDeviceLayer.source,
-    patches: filteredPatches,
-  };
-  const layers: Layer[] = profileName === "mcp" ? [baseLayer, scopedLayer, mcpLayer] : [baseLayer, scopedLayer];
-  return { name: profileName, kind: "device", layers };
+  const layers: Layer[] = [base, device, cliDeviceOverlay];
+  if (profileName === "mcp") layers.push(mcpLayer);
+  if (excluded.size > 0) {
+    layers.push({
+      source: "pol-cli-scope",
+      patches: [...excluded].map((id) => ({ op: "disabled", id, disabled: true })),
+    });
+  }
+  return { name: profileName, kind: "device", runtime: "node", layers };
 }
 
 export async function startCommandRuntime(options: RuntimeOptions): Promise<CommandRuntime> {
@@ -683,7 +607,7 @@ export async function startCommandRuntime(options: RuntimeOptions): Promise<Comm
         resolvedCityDid = found;
         await app.loader.update("city", { config: { city: found, label: found } });
         for (const rowId of ["garden", ...CITY_CONFIGURED_ROWS] as const) {
-          if (app.loader.store[rowId]) {
+          if (app.loader.store[rowId] && !app.loader.store[rowId]?.options.disabled) {
             await app.loader.update(rowId, { config: { city: found, label: found } });
           }
         }

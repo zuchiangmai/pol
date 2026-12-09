@@ -1,0 +1,19 @@
+{
+  "name": "@pol/profiles",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Declarative runtime profiles for pol host and device trees.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/boot": "*",
+    "@pol/bundle-base": "*",
+    "@pol/bundle-cli": "*",
+    "@pol/bundle-dev": "*",
+    "@pol/bundle-device": "*",
+    "@pol/bundle-host": "*",
+    "@pol/bundle-page": "*"
+  }
+}

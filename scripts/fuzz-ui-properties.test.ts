@@ -1,8 +1,8 @@
 import { isAbsolute, join } from "node:path";
 import { compose } from "@pol/boot";
+import { profiles } from "@pol/profiles";
 import fc from "fast-check";
 import { expect, test } from "vitest";
-import { profiles } from "../apps/cli/src/profiles.ts";
 import { buildBombadilArgs, buildDevPatchLayer, type FuzzUiOptions, parseFuzzUiArgs } from "./fuzz-ui.ts";
 
 const portArb = fc.integer({ min: 1024, max: 65535 });
