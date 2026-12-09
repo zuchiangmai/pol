@@ -2,6 +2,7 @@ import type { Net } from "./lib/health/proto/request.ts";
 import { type PackRpc, type SyncReport, syncLibrary } from "./pack-flow.ts";
 
 const BACKOFF = 3_600_000;
+const HOUR = 3_600_000;
 
 export interface LibrarySync {
   sync(force?: boolean): Promise<SyncReport | null>;
@@ -68,8 +69,10 @@ export function createLibrarySync(o: {
         if (o.ready()) go();
       });
       const offOnline = o.online(go);
+      const tick = setInterval(go, HOUR);
       go();
       return () => {
+        clearInterval(tick);
         offReady();
         offOnline();
       };

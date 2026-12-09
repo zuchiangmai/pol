@@ -413,7 +413,7 @@ export function parseInventory(bytes: Uint8Array): Inventory {
           const h = p.word();
           return !!h && h.length === 64 && h.every(isHex);
         };
-        ok = k === "e" ? p.text() : k === "k" ? p.text() && p.int() && sha() : k === "m" ? p.text() && p.int() && sha() : false;
+        ok = k === "e" ? p.text() : k === "k" || k === "l" || k === "m" ? p.text() && p.int() && sha() : false;
         break;
       }
       default: {

@@ -137,6 +137,7 @@ function BackupRow({
         .catch(() => {});
     close();
     changed();
+    void deps.library.sync();
     const done = t("Imported. Added {n, number} new batches.", { n: r.report.addedImports });
     const skipped = r.report.skippedMetrics.length;
     const lines = [
@@ -144,7 +145,7 @@ function BackupRow({
       r.lib.added ? t("Restored {n, number} library files.", { n: r.lib.added }) : "",
       r.lib.failed ? t("{n, number} library files couldn’t be restored.", { n: r.lib.failed }) : "",
     ].filter(Boolean);
-    setMsg({ bad: false, text: lines.length ? `${done}\u3002${lines.join(" ")}` : done });
+    setMsg({ bad: false, text: [done, ...lines].join(" ") });
   };
   const confirmed = wipeConfirmed(typed);
   const doWipe = async () => {

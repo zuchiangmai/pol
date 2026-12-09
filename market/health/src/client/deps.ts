@@ -327,6 +327,7 @@ export function createDeps(
       return () => removeEventListener("online", fn);
     },
   });
+  lanSynced.add(() => void library.sync());
   return {
     count,
     library,

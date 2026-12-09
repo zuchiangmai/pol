@@ -6,7 +6,7 @@ import { HLC_SHIFT } from "../src/client/lib/health/db/hlc.ts";
 import { listSubs, setSub } from "../src/client/lib/health/db/lib-sub.ts";
 import { exportPlain, mergeFrom, upgradeForMerge } from "../src/client/lib/health/db/merge.ts";
 import { exportSubset } from "../src/client/lib/health/db/subset.ts";
-import { inventory, nextAt } from "../src/client/lib/health/db/sync.ts";
+import { inventory, nextAt, parseInventory, wire } from "../src/client/lib/health/db/sync.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { freshDb, type NodeDb } from "./sqlite.ts";
 
@@ -68,6 +68,9 @@ describe("patch 002: library subscriptions", () => {
     expect(listSubs(a)).toEqual(want);
     expect(listSubs(b)).toEqual(want);
     expect(inventory(a, () => true, []).chat).toEqual(inventory(b, () => true, []).chat);
+    const sent = inventory(a, () => true, []);
+    expect(sent.chat.some((l) => l.startsWith("h l "))).toBe(true);
+    expect(parseInventory(new TextEncoder().encode(wire(sent))).chat).toEqual(sent.chat);
     expect(nextAt(a, T - 1000)).toBeGreaterThan(at(T - 5));
     const path = file("backup");
     exportPlain(a, path);
