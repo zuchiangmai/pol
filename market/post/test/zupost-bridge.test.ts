@@ -1,5 +1,6 @@
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
+import { buildZuPostCityPayload } from "../src/client/zupost-bridge.ts";
 import * as postApp from "../src/index.ts";
 import type { PostModel } from "../src/model.ts";
 
@@ -81,5 +82,63 @@ test("upsertReceipt merges multi-platform overseas receipts into one post/note w
   expect(badChannel.ok).toBe(false);
 
   expect(dev.records("post/note")).toHaveLength(1);
+  dev.dispose();
+});
+
+test("buildZuPostCityPayload exports entities, events, real drafts, and posted receipts", async () => {
+  const dev = start(postApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    residents: ["did:zu:ada"],
+    now: NOW,
+  });
+  const model = dev.model<PostModel>("post");
+
+  const created = await model.commands.create.run({
+    text: "ZuChiangMai Field Report",
+    targets: [],
+  });
+  expect(created.ok).toBe(true);
+  if (!created.ok) throw new Error("create failed");
+
+  await model.commands.upsertReceipt.run({
+    draftId: created.data.id,
+    platform: "substack",
+    url: "https://zuchiangmai.substack.com/p/field-report",
+    text: "ZuChiangMai Field Report",
+    archiveDraft: false,
+  });
+
+  const payload = buildZuPostCityPayload(
+    model.sources.studio.getSnapshot(),
+    {
+      loaded: true,
+      rows: new Map([
+        [
+          "ev-1",
+          {
+            event: "ev-1",
+            title: "Longevity Roundtable",
+            start: NOW,
+            end: NOW + 3_600_000,
+            place: "Hall A",
+            cancelled: false,
+            materials: [],
+          },
+        ],
+      ]),
+    },
+    "Ada",
+  );
+
+  expect(Array.isArray(payload.entities)).toBe(true);
+  expect((payload.entities as readonly unknown[]).length).toBeGreaterThanOrEqual(2);
+  expect(Array.isArray(payload.events)).toBe(true);
+  expect((payload.events as readonly { readonly id: string }[])[0]?.id).toBe("ev-1");
+  expect(Array.isArray(payload.drafts)).toBe(true);
+  expect((payload.drafts as readonly unknown[]).length).toBe(1);
+  expect(Array.isArray(payload.posted)).toBe(true);
+  expect((payload.posted as readonly unknown[]).length).toBe(1);
+
   dev.dispose();
 });

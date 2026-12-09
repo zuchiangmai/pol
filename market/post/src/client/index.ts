@@ -401,6 +401,14 @@ export function apply(ctx: Context): void {
             }),
           loadTapeQuotes: async (itemId) => (await cmds.loadTapeQuotes({ itemId })).quotes,
         },
+        {
+          readEvents: () => model.sources.events.getSnapshot(),
+          subscribeEvents: (fn) => model.sources.events.subscribe(fn),
+          readViewerName: () => {
+            const me = model.sources.studio.getSnapshot().me;
+            return me ? names.getSnapshot().of(me) : "";
+          },
+        },
       ),
     "post.zupost.bridge",
   );

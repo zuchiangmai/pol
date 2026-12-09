@@ -1,4 +1,12 @@
-import type { MaterialItem, PostSnapshot, UpsertExternalReceiptInput } from "../model.ts";
+import type {
+  MaterialItem,
+  PostDraft,
+  PostEvents,
+  PostSnapshot,
+  PublishedNote,
+  SocialAccount,
+  UpsertExternalReceiptInput,
+} from "../model.ts";
 
 const BRIDGE_CHANNEL = "zupost-city-bridge";
 
@@ -25,6 +33,38 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+async function resizeImageBytes(
+  bytes: Uint8Array,
+  mime: string,
+  maxDim: number,
+): Promise<{ readonly bytes: Uint8Array; readonly mime: string }> {
+  if (!mime.startsWith("image/") || typeof createImageBitmap !== "function" || typeof document === "undefined") {
+    return { bytes, mime };
+  }
+  const safeCopy = new Uint8Array(bytes.byteLength);
+  safeCopy.set(bytes);
+  const blob = new Blob([safeCopy], { type: mime });
+  const bitmap = await createImageBitmap(blob).catch(() => null);
+  if (!bitmap) return { bytes, mime };
+  try {
+    const scale = Math.min(1, maxDim / Math.max(1, bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return { bytes, mime };
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    const outBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.78));
+    if (!outBlob) return { bytes, mime };
+    const buf = await outBlob.arrayBuffer();
+    return { bytes: new Uint8Array(buf), mime: "image/jpeg" };
+  } finally {
+    bitmap.close();
+  }
+}
+
 function mimeExtension(mime: string | undefined): string {
   if (!mime) return "jpg";
   if (mime.includes("png")) return "png";
@@ -41,36 +81,57 @@ function parseUpsertPayload(raw: unknown): UpsertExternalReceiptInput | null {
   if (!raw || typeof raw !== "object") return null;
   const obj: Record<string, unknown> = Object.fromEntries(Object.entries(raw));
   if (typeof obj.platform !== "string" || typeof obj.url !== "string") return null;
-  const externalId = typeof obj.externalId === "string" ? obj.externalId : undefined;
   const draftId = typeof obj.draftId === "string" ? obj.draftId : undefined;
   const noteKey = typeof obj.noteKey === "string" ? obj.noteKey : undefined;
+  const handle = typeof obj.handle === "string" ? obj.handle : undefined;
+  const owner = obj.owner === "city" || obj.owner === "me" || obj.owner === "delegated" ? obj.owner : undefined;
+  const title = typeof obj.title === "string" ? obj.title : undefined;
   const text = typeof obj.text === "string" ? obj.text : undefined;
-  const eventId = typeof obj.eventId === "string" ? obj.eventId : undefined;
+  const event = typeof obj.event === "string" ? obj.event : undefined;
+  const from = Array.isArray(obj.from) ? obj.from.filter((v): v is string => typeof v === "string") : undefined;
   const archiveDraft = typeof obj.archiveDraft === "boolean" ? obj.archiveDraft : undefined;
-  const publishedAt = typeof obj.publishedAt === "number" ? obj.publishedAt : undefined;
   return {
     platform: obj.platform,
     url: obj.url,
-    ...(externalId ? { externalId } : {}),
     ...(draftId ? { draftId } : {}),
     ...(noteKey ? { noteKey } : {}),
+    ...(handle ? { handle } : {}),
+    ...(owner ? { owner } : {}),
+    ...(title ? { title } : {}),
     ...(text ? { text } : {}),
-    ...(eventId ? { eventId } : {}),
+    ...(event ? { event } : {}),
+    ...(from && from.length > 0 ? { from } : {}),
     ...(archiveDraft !== undefined ? { archiveDraft } : {}),
-    ...(publishedAt !== undefined ? { publishedAt } : {}),
   };
+}
+
+function handlesForAccounts(accounts: readonly SocialAccount[]): Readonly<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const acc of accounts) {
+    if (acc.broken || !acc.handle) continue;
+    if (!out[acc.platform]) {
+      out[acc.platform] = acc.handle;
+      if (acc.platform === "x") out["x-article"] = acc.handle;
+      if (acc.platform === "ins") out.instagram = acc.handle;
+    }
+  }
+  return out;
 }
 
 function mapMaterialForZuPost(item: MaterialItem, pool: "archive" | "private"): Readonly<Record<string, unknown>> {
   const mime = item.mime ?? item.fileMime ?? "image/jpeg";
   const ext = mimeExtension(mime);
   const cid = item.cid ?? item.fileCid;
+  const thumbCid = item.posterCid ?? (mime.startsWith("image/") ? cid : undefined);
+  const thumbMime = item.posterMime ?? (mime.startsWith("image/") ? mime : undefined);
   return {
     id: item.id,
     ref: item.ref,
     pool,
     kind: item.deck ? "deck" : item.kind,
     title: item.title,
+    at: item.at,
+    ...(item.authorNameOverride ? { authorName: item.authorNameOverride } : {}),
     ...(item.eventRef ? { eventId: item.eventRef } : {}),
     ...(item.eventTitle ? { eventTitle: item.eventTitle } : {}),
     ...(item.channelRef ? { collectionId: item.channelRef } : {}),
@@ -78,6 +139,7 @@ function mapMaterialForZuPost(item: MaterialItem, pool: "archive" | "private"): 
     ...(item.deck?.pages !== undefined ? { deckPages: item.deck.pages } : {}),
     ...(item.inlineQuotes && item.inlineQuotes.length > 0 ? { inlineQuotes: item.inlineQuotes } : {}),
     ...(item.excerpt ? { excerpt: item.excerpt } : {}),
+    ...(thumbCid ? { thumbCid, thumbMime: thumbMime ?? "image/jpeg" } : {}),
     ...(cid
       ? {
           asset: {
@@ -96,32 +158,152 @@ function mapMaterialForZuPost(item: MaterialItem, pool: "archive" | "private"): 
   };
 }
 
-function buildCityPayload(snap: PostSnapshot): Readonly<Record<string, unknown>> {
-  const expectedHandles: Record<string, string> = {};
-  for (const pl of snap.platforms) {
-    const cityAcc = pl.accounts.find((a) => !a.broken && a.owner === "city") ?? pl.accounts.find((a) => !a.broken);
-    const handle = cityAcc?.handle ?? pl.handle;
-    if (handle) {
-      expectedHandles[pl.platform] = handle;
-      if (pl.platform === "x") expectedHandles["x-article"] = handle;
-      if (pl.platform === "ins") expectedHandles.instagram = handle;
+function mapDraftForZuPost(draft: PostDraft): Readonly<Record<string, unknown>> {
+  const segText = draft.segments
+    .map((s) => s.text.trim())
+    .filter(Boolean)
+    .join("\n\n");
+  const blockText = (draft.blocks ?? [])
+    .map((b) => (b.text ?? "").trim())
+    .filter(Boolean)
+    .join("\n\n");
+  const plainText = draft.format === "article" ? blockText || segText : segText || blockText;
+  const title = draft.title?.trim() || plainText.split("\n")[0]?.slice(0, 80) || "";
+  const media = draft.segments.flatMap((s) => s.media);
+  return {
+    id: draft.id,
+    format: draft.format === "article" ? "article" : "short",
+    title,
+    lead: draft.lead ?? "",
+    plainText,
+    ...(draft.event ? { eventId: draft.event } : {}),
+    ...(draft.from && draft.from.length > 0 ? { fromRefs: draft.from } : {}),
+    mediaCount: media.length,
+    updatedAt: draft.updatedAt,
+  };
+}
+
+function mapPostedForZuPost(note: PublishedNote): Readonly<Record<string, unknown>> {
+  const combined = note.segments.join("\n\n").trim();
+  const title = combined.split("\n")[0]?.slice(0, 90) || "Published Post";
+  return {
+    key: note.key,
+    at: note.at,
+    title,
+    excerpt: combined.slice(0, 240),
+    ...(note.event ? { eventId: note.event } : {}),
+    ...(note.from && note.from.length > 0 ? { fromRefs: note.from } : {}),
+    receipts: note.receipts.map((r) => ({
+      platform: r.platform,
+      url: r.url,
+      ...(r.handle ? { handle: r.handle } : {}),
+      ...(r.owner ? { owner: r.owner } : {}),
+    })),
+  };
+}
+
+export function buildZuPostCityPayload(snap: PostSnapshot, events?: PostEvents, viewerName?: string): Readonly<Record<string, unknown>> {
+  const allAccounts = snap.platforms.flatMap((p) => p.accounts);
+  const cityHandles = handlesForAccounts(allAccounts.filter((a) => a.owner === "city"));
+  const meHandles = handlesForAccounts(allAccounts.filter((a) => a.owner === "me"));
+  const fallbackHandles = handlesForAccounts(allAccounts);
+
+  const meDid = snap.me ?? "";
+  const cityHost = typeof window !== "undefined" ? window.location.host : "zuchiangmai.com";
+
+  const entitiesList: Readonly<Record<string, unknown>>[] = [];
+  if (meDid) {
+    entitiesList.push({
+      id: `me:${meDid}`,
+      kind: "me",
+      name: viewerName?.trim() || "Me",
+      expectedHandles: Object.keys(meHandles).length > 0 ? meHandles : fallbackHandles,
+    });
+  }
+  const seenEntityKeys = new Set<string>();
+  for (const ent of snap.entities ?? []) {
+    if (seenEntityKeys.has(ent.key)) continue;
+    seenEntityKeys.add(ent.key);
+    const entHandles: Record<string, string> = {};
+    for (const ref of ent.accounts) {
+      const matched = allAccounts.find((a) => !a.broken && a.platform === ref.platform && a.id === ref.account);
+      if (matched?.handle) {
+        entHandles[matched.platform] = matched.handle;
+        if (matched.platform === "x") entHandles["x-article"] = matched.handle;
+        if (matched.platform === "ins") entHandles.instagram = matched.handle;
+      }
+    }
+    entitiesList.push({
+      id: `entity:${ent.key}`,
+      kind: "city",
+      name: ent.name,
+      expectedHandles: Object.keys(entHandles).length > 0 ? entHandles : cityHandles,
+    });
+  }
+  if (entitiesList.every((e) => e.kind !== "city")) {
+    entitiesList.push({
+      id: "city:main",
+      kind: "city",
+      name: "ZuChiangMai",
+      expectedHandles: Object.keys(cityHandles).length > 0 ? cityHandles : fallbackHandles,
+    });
+  }
+
+  const defaultEntity =
+    entitiesList.find((e) => e.kind === "city" && String(e.name).toLowerCase().includes("zuchiangmai")) ??
+    entitiesList.find((e) => e.kind === "city") ??
+    entitiesList[0];
+
+  const eventMap = new Map<string, { readonly id: string; readonly title: string; readonly at: number; readonly place?: string }>();
+  if (events) {
+    for (const row of events.rows.values()) {
+      if (row.cancelled) continue;
+      eventMap.set(row.event, {
+        id: row.event,
+        title: row.title,
+        at: row.start,
+        ...(row.place ? { place: row.place } : {}),
+      });
     }
   }
-  const cityEntity = snap.entities?.[0];
-  const meDid = snap.me ?? "";
+  for (const ch of snap.channels ?? []) {
+    if (ch.kind === "event" && !eventMap.has(ch.id)) {
+      eventMap.set(ch.id, { id: ch.id, title: ch.title, at: ch.at });
+    }
+  }
+  for (const item of [...(snap.archiveMaterials ?? []), ...(snap.privateMaterials ?? [])]) {
+    if (item.eventRef && item.eventTitle && !eventMap.has(item.eventRef)) {
+      eventMap.set(item.eventRef, { id: item.eventRef, title: item.eventTitle, at: item.eventStart ?? item.at });
+    }
+  }
+  const eventList = [...eventMap.values()].sort((a, b) => b.at - a.at).slice(0, 80);
+
   const archiveItems = (snap.archiveMaterials ?? []).map((m) => mapMaterialForZuPost(m, "archive"));
   const privateItems = (snap.privateMaterials ?? []).map((m) => mapMaterialForZuPost(m, "private"));
+  const drafts = snap.drafts
+    .filter((d) => d.title?.trim() || d.segments.some((s) => s.text.trim().length > 0 || s.media.length > 0))
+    .map(mapDraftForZuPost);
+  const posted = snap.posted.slice(0, 60).map(mapPostedForZuPost);
+
   return {
     session: {
-      cityHost: typeof window !== "undefined" ? window.location.host : "zuchiangmai.com",
-      cityDid: cityEntity?.key ?? "",
+      cityHost,
+      cityDid: snap.entities?.[0]?.key ?? "",
       viewerDid: meDid,
-      activeEntityId: cityEntity ? `entity:${cityEntity.key}` : `me:${meDid}`,
-      activeEntityKind: cityEntity ? "city" : "me",
-      activeEntityName: cityEntity?.name || "ZuChiangMai",
+      viewerName: viewerName?.trim() || "",
+      activeEntityId: typeof defaultEntity?.id === "string" ? defaultEntity.id : `me:${meDid}`,
+      activeEntityKind: defaultEntity?.kind === "city" ? "city" : "me",
+      activeEntityName: typeof defaultEntity?.name === "string" ? defaultEntity.name : "ZuChiangMai",
       autoCredit: snap.materialPrefs?.autoCredit ?? true,
-      expectedHandles,
+      expectedHandles:
+        defaultEntity && typeof defaultEntity.expectedHandles === "object" && defaultEntity.expectedHandles !== null
+          ? defaultEntity.expectedHandles
+          : fallbackHandles,
     },
+    entities: entitiesList,
+    events: eventList,
+    drafts,
+    posted,
     materials: [...archiveItems, ...privateItems],
   };
 }
@@ -130,6 +312,11 @@ export function attachZuPostBridge(
   readSnap: () => PostSnapshot,
   subscribeSnap: (fn: () => void) => () => void,
   rpc: ZuPostBridgeRpc,
+  extras?: {
+    readonly readEvents?: () => PostEvents;
+    readonly subscribeEvents?: (fn: () => void) => () => void;
+    readonly readViewerName?: () => string;
+  },
 ): () => void {
   if (typeof window === "undefined") return () => {};
 
@@ -141,7 +328,7 @@ export function attachZuPostBridge(
         channel: BRIDGE_CHANNEL,
         direction: "from-city",
         type: "ZUPOST_CITY_STATE",
-        payload: buildCityPayload(snap),
+        payload: buildZuPostCityPayload(snap, extras?.readEvents?.(), extras?.readViewerName?.()),
       },
       window.location.origin,
     );
@@ -158,9 +345,26 @@ export function attachZuPostBridge(
       return;
     }
     if (msg.type === "ZUPOST_READ_BLOB" && typeof msg.reqId === "string" && typeof msg.cid === "string") {
+      const maxDim = typeof msg.maxDim === "number" && msg.maxDim >= 64 && msg.maxDim <= 1024 ? msg.maxDim : 0;
+      const hintMime = typeof msg.mime === "string" ? msg.mime : "image/jpeg";
       void rpc
         .readFile(msg.cid)
-        .then((bytes) => {
+        .then(async (rawBytes) => {
+          if (!rawBytes) {
+            window.postMessage(
+              {
+                channel: BRIDGE_CHANNEL,
+                direction: "from-city",
+                type: "ZUPOST_RPC_RESULT",
+                reqId: msg.reqId,
+                ok: true,
+                data: { bytesBase64: "", mime: hintMime },
+              },
+              window.location.origin,
+            );
+            return;
+          }
+          const final = maxDim > 0 ? await resizeImageBytes(rawBytes, hintMime, maxDim) : { bytes: rawBytes, mime: hintMime };
           window.postMessage(
             {
               channel: BRIDGE_CHANNEL,
@@ -168,7 +372,7 @@ export function attachZuPostBridge(
               type: "ZUPOST_RPC_RESULT",
               reqId: msg.reqId,
               ok: true,
-              data: { bytesBase64: bytes ? bytesToBase64(bytes) : "" },
+              data: { bytesBase64: bytesToBase64(final.bytes), mime: final.mime },
             },
             window.location.origin,
           );
@@ -237,12 +441,14 @@ export function attachZuPostBridge(
 
   window.addEventListener("message", onMessage);
   window.addEventListener("zupost:ready", pushState);
-  const unsub = subscribeSnap(pushState);
+  const unsubStudio = subscribeSnap(pushState);
+  const unsubEvents = extras?.subscribeEvents ? extras.subscribeEvents(pushState) : () => {};
   pushState();
 
   return () => {
     window.removeEventListener("message", onMessage);
     window.removeEventListener("zupost:ready", pushState);
-    unsub();
+    unsubStudio();
+    unsubEvents();
   };
 }
