@@ -35,6 +35,7 @@ import { SelectBar, SelectButton, useSelecting } from "./select.tsx";
 import { type Ask, type SheetAsk, Sheets } from "./sheets.tsx";
 import { SetPart, SpacePage, SpaceSwitch, type SpaceTabs } from "./space.tsx";
 import type { ArchiveFace, ArchiveProps, Dropped, Names, T } from "./store.ts";
+import { deckSlidesOf, deckTakesOf, readSlideFile } from "./take-pick.tsx";
 import { type TidyApi, TidyFooter } from "./tidy.tsx";
 import { Looks, Wall } from "./wall.tsx";
 import "@pol/ui-kit/kiln.css";
@@ -49,7 +50,9 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const read = useArchive((a) => a);
   const closed = useCity((c) => c.closed !== undefined);
   const shellName = useCity((c) => c.name);
-  const thisCity = t("This city", { $ctx: "Stand-in for the city name before it has loaded" });
+  const thisCity = t("This city", {
+    $ctx: "Stand-in for the city name before it has loaded",
+  });
   const w = useMemo(() => {
     const named = withCityName(read, shellName, thisCity);
     return closed ? viewOnly(named) : named;
@@ -129,7 +132,11 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const backRef = useRef(back);
   backRef.current = back;
 
-  const [adding, setAdding] = useState<{ readonly dest: string; readonly n: number; readonly initial?: IntakeItem[] } | null>(null);
+  const [adding, setAdding] = useState<{
+    readonly dest: string;
+    readonly n: number;
+    readonly initial?: IntakeItem[];
+  } | null>(null);
   const [sheet, setSheet] = useState<SheetAsk | null>(null);
   const over = useRef(false);
   over.current = !!adding || !!sheet;
@@ -291,7 +298,12 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   takeRef.current = takeDropped;
   const { drops } = props;
   useEffect(
-    () => drops({ want: () => dropTo.current !== "" && !over.current, over: setHint, take: (got) => takeRef.current(got) }),
+    () =>
+      drops({
+        want: () => dropTo.current !== "" && !over.current,
+        over: setHint,
+        take: (got) => takeRef.current(got),
+      }),
     [drops],
   );
   const unpreview = useRef(props.unpreview);
@@ -323,7 +335,10 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     <PageBar
       title={subTitle ?? title}
       picture={null}
-      back={{ label: root ? t("Home") : t("Back", { $ctx: "Button: go back to the previous page" }), go: root ? () => go("/") : back }}
+      back={{
+        label: root ? t("Home") : t("Back", { $ctx: "Button: go back to the previous page" }),
+        go: root ? () => go("/") : back,
+      }}
       {...(barActs ? { actions: barActs } : {})}
     />
   );
@@ -354,19 +369,13 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       card: props.card,
       addItem: props.add,
       ...(props.addDeck ? { addDeck: props.addDeck } : {}),
-      takes: (chanId) => {
-        const inTarget = (b: Block): boolean => chanId !== "" && (b.event === chanId || b.in.some((k) => k.chan === chanId));
-        const list = [...w.blocks.values()]
-          .filter((b) => b.kind === "audio" && b.take !== "" && b.may.see)
-          .sort((a, b) => Number(inTarget(b)) - Number(inTarget(a)) || b.at - a.at);
-        return list.map((b) => ({
-          id: b.take,
-          title: b.title || t("Recording"),
-          dur: b.dur,
-          ...(b.event ? { event: w.chans.get(b.event)?.title || "" } : {}),
-          ...(inTarget(b) ? { inDest: true } : {}),
-        }));
-      },
+      takes: (chanId) => deckTakesOf(w, chanId, t),
+      slides: (chanId) => deckSlidesOf(w, chanId),
+      readSlide: (sl) => readSlideFile(sl, props.readBytes),
+      firstPage: props.firstPage,
+      ...(props.loadTapes ? { loadTapes: () => props.loadTapes?.() ?? Promise.resolve() } : {}),
+      ...(props.transcribeTake ? { transcribeTake: props.transcribeTake } : {}),
+      fileUrl: props.fileUrl,
       me: w.me,
       people: (chanId) => {
         const x = w.chans.get(chanId);
@@ -376,7 +385,21 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       preview: props.preview,
       unpreview: props.unpreview,
     }),
-    [w, names, props.card, props.add, props.addDeck, props.preview, props.unpreview, t],
+    [
+      w,
+      names,
+      props.card,
+      props.add,
+      props.addDeck,
+      props.readBytes,
+      props.firstPage,
+      props.loadTapes,
+      props.transcribeTake,
+      props.fileUrl,
+      props.preview,
+      props.unpreview,
+      t,
+    ],
   );
   const tidyApi: TidyApi = {
     on: pref.tidy !== false,
@@ -624,7 +647,9 @@ function Channel({
             ) : null}
             {c.may.auto && !closed ? (
               <button type="button" className="btn" onClick={() => ask({ kind: "auto", chan: c.id })}>
-                {t("Auto-Collect…", { $ctx: "Button: choose the events and tags a collection collects from by itself" })}
+                {t("Auto-Collect…", {
+                  $ctx: "Button: choose the events and tags a collection collects from by itself",
+                })}
               </button>
             ) : null}
             {c.kind !== "set" && setsOf(w).length ? (
@@ -641,7 +666,13 @@ function Channel({
                     <Ellipsis />
                   </button>
                 }
-                items={[{ label: t("Delete…"), danger: true, onSelect: () => ask({ kind: "dropChan", chan: c.id }) }]}
+                items={[
+                  {
+                    label: t("Delete…"),
+                    danger: true,
+                    onSelect: () => ask({ kind: "dropChan", chan: c.id }),
+                  },
+                ]}
               />
             ) : null}
             {closed && (own || w.here?.member) ? (
@@ -661,7 +692,11 @@ function Channel({
               {t("Included in")}{" "}
               {inSets.map((s, i) => (
                 <Fragment key={s.id}>
-                  {i ? t(", ", { $ctx: "Separator between several names in a list" }) : ""}
+                  {i
+                    ? t(", ", {
+                        $ctx: "Separator between several names in a list",
+                      })
+                    : ""}
                   <a href={chanHref(w, s, chanCodes)}>{s.title}</a>
                 </Fragment>
               ))}

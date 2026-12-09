@@ -29,7 +29,10 @@ export const archiveStore = () =>
     }),
     actions: {
       setLook(state, look: SpaceLook) {
-        state.look = { ...look, viewPicked: look.viewPicked ?? state.look.viewPicked ?? look.view !== state.look.view };
+        state.look = {
+          ...look,
+          viewPicked: look.viewPicked ?? state.look.viewPicked ?? look.view !== state.look.view,
+        };
       },
       setQuery(state, query: string) {
         state.query = query;
@@ -84,7 +87,11 @@ export interface Shown {
 }
 
 export interface ArchiveFace {
-  readonly hooks: { readonly archive: Source<Archive>; readonly pref: Source<ArchivePref>; readonly names: Source<Names> };
+  readonly hooks: {
+    readonly archive: Source<Archive>;
+    readonly pref: Source<ArchivePref>;
+    readonly names: Source<Names>;
+  };
 
   setPref(key: "space" | "tidy" | "tr", value: string | boolean): Promise<void>;
   newChannel(title: string, set?: boolean): Promise<string>;
@@ -120,6 +127,7 @@ export interface ArchiveFace {
   firstPage(file: File): Promise<string>;
   tidy(polis: string, items: readonly TidyItem[], texts: ReadonlyMap<string, string>, ok: () => boolean): Promise<TidyResult | null>;
   fileUrl(cid: string, type: string): Promise<Shown | undefined>;
+  readBytes?(cid: string): Promise<Uint8Array | undefined>;
   missing(cid: string, type: string): Promise<boolean>;
   preview(file: File): string;
   unpreview(url: string): void;

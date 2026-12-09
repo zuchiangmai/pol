@@ -13,6 +13,7 @@ import { viewOnly } from "./lib/shut.ts";
 import { countsOf, kindOf } from "./lib/wall.ts";
 import { Pic, PlusIcon } from "./parts.tsx";
 import type { ArchiveFace, Names, T } from "./store.ts";
+import { deckSlidesOf, deckTakesOf, readSlideFile } from "./take-pick.tsx";
 import { type TidyApi, TidyFooter } from "./tidy.tsx";
 import "./archive.css";
 
@@ -24,11 +25,16 @@ export interface MaterialsFace {
   };
   readonly setPref: ArchiveFace["setPref"];
   readonly add: ArchiveFace["add"];
+  readonly addDeck?: ArchiveFace["addDeck"];
   readonly card: ArchiveFace["card"];
   readonly preview: ArchiveFace["preview"];
   readonly unpreview: ArchiveFace["unpreview"];
   readonly tidy: ArchiveFace["tidy"];
   readonly firstPage: ArchiveFace["firstPage"];
+  readonly fileUrl?: ArchiveFace["fileUrl"];
+  readonly readBytes?: ArchiveFace["readBytes"];
+  readonly loadTapes?: ArchiveFace["loadTapes"];
+  readonly transcribeTake?: ArchiveFace["transcribeTake"];
 }
 
 export type MaterialsProps = MainProps<MaterialsFace, "archive"> & EventSlotOwner;
@@ -72,7 +78,25 @@ function Adding({
   readonly c: Chan;
   readonly close: () => void;
 }): ReactNode {
-  const { usePref, useNames, setPref, add, card, preview, unpreview, tidy, firstPage, go, toast, t } = p;
+  const {
+    usePref,
+    useNames,
+    setPref,
+    add,
+    addDeck,
+    card,
+    preview,
+    unpreview,
+    tidy,
+    firstPage,
+    fileUrl,
+    readBytes,
+    loadTapes,
+    transcribeTake,
+    go,
+    toast,
+    t,
+  } = p;
   const pref = usePref((x) => x);
   const names = useNames((n) => n);
   const addApi: AddApi = useMemo(
@@ -88,6 +112,14 @@ function Adding({
       },
       card,
       addItem: add,
+      ...(addDeck ? { addDeck } : {}),
+      takes: (chanId) => deckTakesOf(w, chanId, t),
+      slides: (chanId) => deckSlidesOf(w, chanId),
+      readSlide: (sl) => readSlideFile(sl, readBytes),
+      firstPage,
+      ...(loadTapes ? { loadTapes: () => loadTapes() } : {}),
+      ...(transcribeTake ? { transcribeTake } : {}),
+      ...(fileUrl ? { fileUrl } : {}),
       me: w.me,
       people: (chanId) => {
         const x = w.chans.get(chanId);
@@ -97,7 +129,7 @@ function Adding({
       preview,
       unpreview,
     }),
-    [w, names, card, add, preview, unpreview],
+    [w, names, card, add, addDeck, readBytes, firstPage, loadTapes, transcribeTake, fileUrl, preview, unpreview, t],
   );
   const tidyApi: TidyApi = {
     on: pref.tidy !== false,
@@ -121,7 +153,9 @@ function Adding({
         toast(
           resident || (c.ev ? (c.ev.hosts ?? [c.ev.host]).includes(w.me) : false)
             ? t("{n, plural, one {Added # item} other {Added # items}}", { n })
-            : t("Sent {n}. They’ll be public once the host approves them.", { n }),
+            : t("Sent {n}. They’ll be public once the host approves them.", {
+                n,
+              }),
         );
       }}
       onSee={(to) => {
@@ -170,7 +204,11 @@ function Entry({ p, here, wide }: { readonly p: MaterialsProps; readonly here: H
           <span className="arc-mat-t">
             <span className="arc-mat-n">
               {t("Material")}
-              <span className="m">{t("{n, plural, one {# item} other {# items}}", { n: items.length })}</span>
+              <span className="m">
+                {t("{n, plural, one {# item} other {# items}}", {
+                  n: items.length,
+                })}
+              </span>
               {waiting ? <span className="m">{t("{n} awaiting approval", { n: waiting })}</span> : null}
             </span>
             {wide && kinds ? <span className="arc-mat-k">{kinds}</span> : null}

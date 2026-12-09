@@ -91,6 +91,9 @@
       "s": "Only images, videos, PDF and PPTX are supported."
     },
     {
+      "s": "Only images, videos, audio, PDF and PPTX are supported."
+    },
+    {
       "s": "Image",
       "ctx": "View: filter by kind, all items of this kind",
       "en": "Images"

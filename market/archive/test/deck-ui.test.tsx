@@ -872,7 +872,7 @@ test("the event calendar opens on the month of the latest event with material, n
   }
 });
 
-test("AddSheet offers standalone Slide Transcript synthesis tab, renders select chevron, auto-selects current event recording, and allows switching to local WAV upload", async () => {
+test("AddSheet offers standalone Slide Transcript synthesis tab, auto-selects current event recording in finder, and allows switching to local WAV upload", async () => {
   const addDeck = vi.fn(async () => "deck-new");
   const api: AddApi = {
     dests: () => WORLD.dests,
@@ -899,33 +899,23 @@ test("AddSheet offers standalone Slide Transcript synthesis tab, renders select 
   expect(document.body.textContent).toContain("InfoFi Talk");
   expect(document.body.textContent).toContain("生成图文稿");
 
-  const trigger = document.body.querySelector("#aa-deck-take") as HTMLButtonElement;
-  expect(trigger).toBeTruthy();
-  expect(trigger.textContent).toContain("InfoFi Talk (2:00) · The Future Is Tradable");
-  expect(trigger.querySelector(".ui-select-chevron")).toBeTruthy();
-  expect(document.body.querySelector(".aa-deck-f input[accept*='audio']")).toBeNull();
+  const finder = document.body.querySelector(".aa-finder") as HTMLElement;
+  expect(finder).toBeTruthy();
+  expect(finder.textContent).toContain("本场活动 · 1");
+  const selectedCard = finder.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]');
+  expect(selectedCard).toBeTruthy();
+  expect(selectedCard?.textContent).toContain("InfoFi Talk");
+  expect(selectedCard?.textContent).toContain("2:00");
 
-  await act(async () => {
-    trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
-    trigger.click();
-  });
-  const localOption = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find((el) =>
-    el.textContent?.includes("上传本地音频"),
-  );
-  expect(localOption).toBeTruthy();
-  await act(async () => {
-    localOption?.click();
-  });
-  expect(trigger.textContent).toContain("上传本地音频");
-
-  const audioInput = document.body.querySelector("input[accept*='audio']") as HTMLInputElement;
+  const audioInput = finder.querySelector("input[accept*='audio']") as HTMLInputElement;
   expect(audioInput).toBeTruthy();
   const wavFile = new File([new Uint8Array(2048)], "Full recording.wav", { type: "audio/wav" });
   await act(async () => {
     Object.defineProperty(audioInput, "files", { value: [wavFile], configurable: true });
     audioInput.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  expect(document.body.textContent).toContain("Full recording.wav (WAV · 2 KB)");
+  expect(finder.querySelector(".aa-tk-local")?.textContent).toContain("Full recording.wav");
+  expect(finder.querySelector('[role="option"][aria-selected="true"]')).toBeNull();
 });
 
 test("DeckRead downloads slides, translated transcript, and recording, aligns page turns with AI, and switches to the edited transcript", async () => {

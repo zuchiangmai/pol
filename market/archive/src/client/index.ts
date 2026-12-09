@@ -9,7 +9,7 @@ import { ArchiveCard, type ArchiveCardFace, ArchiveRecapsCard, ArchiveRecordings
 import { openDeck } from "./lib/deck.ts";
 import { draftFlips } from "./lib/flip.ts";
 import { bytesOf, shrink } from "./lib/image.ts";
-import { ATTACH_MAX, type Card, type IntakeItem, videoType } from "./lib/intake.ts";
+import { ATTACH_MAX, audioType, type Card, type IntakeItem, videoType } from "./lib/intake.ts";
 import { linkParts } from "./lib/link.ts";
 import { type AudioUploadPart, audioPartFileName, cleanDownloadStem, encodeWav16, prepareDeckAudioParts } from "./lib/tape.ts";
 import { askTidy, type TidyResult } from "./lib/tidy.ts";
@@ -123,7 +123,10 @@ function sharerArg(
 ): { readonly by?: string; readonly who?: string; readonly url?: string } | undefined {
   if (!sharer) return undefined;
   if ("by" in sharer) return { by: sharer.by };
-  return { who: sharer.who, ...(sharer.url !== undefined ? { url: sharer.url } : {}) };
+  return {
+    who: sharer.who,
+    ...(sharer.url !== undefined ? { url: sharer.url } : {}),
+  };
 }
 
 export function apply(ctx: Context): void {
@@ -204,16 +207,53 @@ export function apply(ctx: Context): void {
     });
     return res.id;
   };
+  const probeAudioDuration = async (file: Blob): Promise<number> => {
+    if (typeof Audio === "undefined" || typeof URL.createObjectURL !== "function") return 60_000;
+    const u = URL.createObjectURL(file);
+    try {
+      return await new Promise<number>((resolve) => {
+        const el = new Audio();
+        el.preload = "metadata";
+        el.onloadedmetadata = () => resolve(Number.isFinite(el.duration) && el.duration > 0 ? Math.round(el.duration * 1000) : 60_000);
+        el.onerror = () => resolve(60_000);
+        el.src = u;
+      });
+    } finally {
+      URL.revokeObjectURL(u);
+    }
+  };
+  const addAudio = async (chanId: string, file: File, priv: boolean, title: string, sharer: ArcSharer | null): Promise<string> => {
+    const mime = audioType(file);
+    if (!mime) throw new Error("Only images, videos, audio, PDF and PPTX are supported.");
+    if (file.size > ATTACH_MAX) throw new Error("This file is over the 50 MB limit.");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.byteLength === 0) throw new Error("Can’t read this file.");
+    const dur = await probeAudioDuration(file);
+    const sh = sharerArg(sharer);
+    const res = await cmds.addItem({
+      channel: chanId,
+      kind: "audio",
+      title: (title.trim() || file.name.replace(/\.[^.]+$/, "")).slice(0, 80),
+      bytes,
+      type: mime,
+      name: file.name.slice(0, 120),
+      dur,
+      ...(priv ? { private: true } : {}),
+      ...(sh ? { sharer: sh } : {}),
+    });
+    return res.id;
+  };
   const upload = async (chanId: string, file: File, priv: boolean, title: string, sharer: ArcSharer | null): Promise<string> => {
     if (!isImageFileLike(file)) {
       if (canFile(chanId) && videoType(file)) return addVideo(chanId, file, priv, title, sharer);
+      if (canFile(chanId) && audioType(file)) return addAudio(chanId, file, priv, title, sharer);
       if (canFile(chanId) && docType(file)) return addFile(chanId, file, priv, title, sharer);
       throw new Error(
         !canFile(chanId)
           ? "Only images can be added here."
           : /\.ppt$/i.test(file.name)
             ? "Save it as PPTX or PDF first."
-            : "Only images, videos, PDF and PPTX are supported.",
+            : "Only images, videos, audio, PDF and PPTX are supported.",
       );
     }
     const pic = await picture(file);
@@ -259,7 +299,7 @@ export function apply(ctx: Context): void {
   };
   const add = async (chanId: string, it: IntakeItem, priv: boolean, sharer: ArcSharer | null): Promise<string> => {
     try {
-      if (it.kind === "image" || it.kind === "video" || it.kind === "file") {
+      if (it.kind === "image" || it.kind === "video" || it.kind === "audio" || it.kind === "file") {
         if (!it.file) throw new Error("Can’t read this file.");
         return await upload(chanId, it.file, priv, it.title || "", sharer);
       }
@@ -368,7 +408,16 @@ export function apply(ctx: Context): void {
   let turn: Promise<unknown> = Promise.resolve();
   const tidy: ArchiveFace["tidy"] = (polis, items, texts, ok) => {
     const l = lang();
-    const run: Promise<TidyResult | null> = turn.then(() => askTidy({ design, polis, lang: l === "en-XA" ? "en" : l, items, texts, ok }));
+    const run: Promise<TidyResult | null> = turn.then(() =>
+      askTidy({
+        design,
+        polis,
+        lang: l === "en-XA" ? "en" : l,
+        items,
+        texts,
+        ok,
+      }),
+    );
     turn = run.catch(() => undefined);
     return run;
   };
@@ -384,12 +433,20 @@ export function apply(ctx: Context): void {
           ? { clearSharer: true }
           : "by" in sh
             ? { sharerBy: sh.by }
-            : { sharerWho: sh.who, ...(sh.url !== undefined ? { sharerUrl: sh.url } : {}) }),
+            : {
+                sharerWho: sh.who,
+                ...(sh.url !== undefined ? { sharerUrl: sh.url } : {}),
+              }),
       });
       return;
     }
     if (key === "title" || key === "body" || key === "about" || key === "status") {
-      await cmds.edit({ kind, id, key, value: typeof value === "string" ? value : "" });
+      await cmds.edit({
+        kind,
+        id,
+        key,
+        value: typeof value === "string" ? value : "",
+      });
     }
   };
 
@@ -408,14 +465,24 @@ export function apply(ctx: Context): void {
     setStatus: async (id, status) => void (await cmds.edit({ kind: "c", id, key: "status", value: status })),
     dropChannel: async (id) => void (await cmds.remove({ id })),
     autoCollect: async (channel, events, tags) => void (await cmds.autoCollect({ channel, events, tags })),
-    reorder: async (channel, id, before) => void (await cmds.reorder({ channel, id, ...(before !== null ? { before } : {}) })),
+    reorder: async (channel, id, before) =>
+      void (await cmds.reorder({
+        channel,
+        id,
+        ...(before !== null ? { before } : {}),
+      })),
     comment: async (id, text) => void (await cmds.comment({ id, text })),
     mark: async (id, to) => void (await cmds.remove({ id, mode: to })),
     design,
     add,
     addDeck,
     saveFlips: async (id, flips, end) => void (await cmds.saveFlips({ id, flips, end })),
-    saveArticle: async (id, articleLang, article) => void (await cmds.saveArticle({ id, lang: articleLang, sections: article.sections })),
+    saveArticle: async (id, articleLang, article) =>
+      void (await cmds.saveArticle({
+        id,
+        lang: articleLang,
+        sections: article.sections,
+      })),
     translateTake: async (takeId, trLang, onProgress, stop) => {
       const progress = model.sources.translateProgress;
       const stopWatch =
@@ -435,7 +502,16 @@ export function apply(ctx: Context): void {
     transcribeTake: async (takeId) => void (await cmds.transcribe({ takeId })),
     importTranscript: async (takeId: string, file: File) => (await cmds.importTranscript({ takeId, captions: await file.text() })).segments,
     addText: async (channel, title, body, from, priv) =>
-      (await cmds.addItem({ channel, kind: "text", title, body, from, ...(priv ? { private: true } : {}) })).id,
+      (
+        await cmds.addItem({
+          channel,
+          kind: "text",
+          title,
+          body,
+          from,
+          ...(priv ? { private: true } : {}),
+        })
+      ).id,
     addCanvas: async (channel, canvas, title, from, priv) => {
       try {
         const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/jpeg", 0.9));
@@ -446,7 +522,11 @@ export function apply(ctx: Context): void {
             channel,
             kind: "image",
             title,
-            picture: { ...bytesOf(img.src, "Can’t read this file."), w: img.w, h: img.h },
+            picture: {
+              ...bytesOf(img.src, "Can’t read this file."),
+              w: img.w,
+              h: img.h,
+            },
             from,
             ...(priv ? { private: true } : {}),
           })
@@ -472,10 +552,14 @@ export function apply(ctx: Context): void {
         () => undefined,
       ),
     ...(model.loadTapes
-      ? { loadTapes: (takeIds?: readonly string[]) => model.loadTapes?.(takeIds).catch(() => undefined) ?? Promise.resolve() }
+      ? {
+          loadTapes: (takeIds?: readonly string[]) => model.loadTapes?.(takeIds).catch(() => undefined) ?? Promise.resolve(),
+        }
       : {}),
     ...(model.loadReports
-      ? { loadReports: (reportIds?: readonly string[]) => model.loadReports?.(reportIds).catch(() => undefined) ?? Promise.resolve() }
+      ? {
+          loadReports: (reportIds?: readonly string[]) => model.loadReports?.(reportIds).catch(() => undefined) ?? Promise.resolve(),
+        }
       : {}),
     card,
     async firstPage(file) {
@@ -493,6 +577,10 @@ export function apply(ctx: Context): void {
     },
     tidy,
     fileUrl,
+    async readBytes(cid) {
+      const res = await model.commands.readFile.run({ cid });
+      return res.ok ? res.data.bytes : undefined;
+    },
     async missing(cid) {
       return !(await model.commands.readFile.run({ cid })).ok;
     },
@@ -614,30 +702,57 @@ export function apply(ctx: Context): void {
   };
   const store = archiveStore();
   ctx.slots.inject("main", () =>
-    ctx.slots.register({ name: "main", key: "archive", locale: "archive", store, inject: () => face }, ArchivePage),
+    ctx.slots.register(
+      {
+        name: "main",
+        key: "archive",
+        locale: "archive",
+        store,
+        inject: () => face,
+      },
+      ArchivePage,
+    ),
   );
 
   const block: MaterialsFace = {
     hooks: { archive, pref: model.sources.pref, names },
     setPref: face.setPref,
     add: face.add,
+    ...(face.addDeck ? { addDeck: face.addDeck } : {}),
     card,
     preview: face.preview,
     unpreview: face.unpreview,
     tidy,
     firstPage: face.firstPage,
+    fileUrl: face.fileUrl,
+    ...(face.readBytes ? { readBytes: face.readBytes } : {}),
+    ...(face.loadTapes ? { loadTapes: face.loadTapes } : {}),
+    ...(face.transcribeTake ? { transcribeTake: face.transcribeTake } : {}),
   };
   const places = [
     ["events.strip", ArchiveStrip],
     ["events.recap", ArchiveRecap],
   ] as const;
   for (const [name, part] of places)
-    ctx.slots.inject(name, () => ctx.slots.register({ name, id: "archive", order: 20, locale: "archive", inject: () => block }, part));
+    ctx.slots.inject(name, () =>
+      ctx.slots.register(
+        {
+          name,
+          id: "archive",
+          order: 20,
+          locale: "archive",
+          inject: () => block,
+        },
+        part,
+      ),
+    );
 
   const cardFace: ArchiveCardFace = {
     hooks: { archive, names, now: minute(ctx) },
     ...(model.loadTapes
-      ? { loadTapes: (ids?: readonly string[]) => model.loadTapes?.(ids).catch(() => undefined) ?? Promise.resolve() }
+      ? {
+          loadTapes: (ids?: readonly string[]) => model.loadTapes?.(ids).catch(() => undefined) ?? Promise.resolve(),
+        }
       : {}),
   };
   const words = cell(0);
@@ -705,12 +820,36 @@ export function apply(ctx: Context): void {
     ),
   );
   ctx.slots.inject("desk.quick", () =>
-    ctx.slots.register({ name: "desk.quick", id: "archive/recordings", locale: "archive", inject: () => cardFace }, ArchiveRecordingsQuick),
+    ctx.slots.register(
+      {
+        name: "desk.quick",
+        id: "archive/recordings",
+        locale: "archive",
+        inject: () => cardFace,
+      },
+      ArchiveRecordingsQuick,
+    ),
   );
   ctx.slots.inject("desk.quick", () =>
-    ctx.slots.register({ name: "desk.quick", id: "archive/latest", locale: "archive", inject: () => cardFace }, ArchiveLatestQuick),
+    ctx.slots.register(
+      {
+        name: "desk.quick",
+        id: "archive/latest",
+        locale: "archive",
+        inject: () => cardFace,
+      },
+      ArchiveLatestQuick,
+    ),
   );
   ctx.slots.inject("desk.quick", () =>
-    ctx.slots.register({ name: "desk.quick", id: "archive/recaps", locale: "archive", inject: () => cardFace }, ArchiveRecapsQuick),
+    ctx.slots.register(
+      {
+        name: "desk.quick",
+        id: "archive/recaps",
+        locale: "archive",
+        inject: () => cardFace,
+      },
+      ArchiveRecapsQuick,
+    ),
   );
 }
