@@ -515,8 +515,13 @@ export function addDoc(
   db: Db,
   a: { sha: string; name: string; raw: Uint8Array; now: number; origin?: "user" | "official" },
 ): { id: number; parts: number; fresh: boolean } {
-  const had = db.all<{ id: number; parts: number }>("SELECT id, parts FROM lib_doc WHERE sha = ?", [a.sha])[0];
-  if (had) return { id: Number(had.id), parts: Number(had.parts), fresh: false };
+  const had = db.all<{ id: number; parts: number; idx: number }>("SELECT id, parts, idx FROM lib_doc WHERE sha = ?", [a.sha])[0];
+  if (had) {
+    const id = Number(had.id);
+    if (Number(had.idx) < INDEX) reindexDoc(db, id);
+    const parts = Number(db.all<{ parts: number }>("SELECT parts FROM lib_doc WHERE id = ?", [id])[0]?.parts ?? 0);
+    return { id, parts, fresh: false };
+  }
   let out = { id: 0, parts: 0, fresh: false };
   db.tx(() => {
     db.exec("INSERT INTO lib_doc (sha, name, origin, added, bytes, chars, parts, idx) VALUES (?, ?, ?, ?, ?, 0, 0, ?)", [
@@ -924,7 +929,7 @@ export function readSection(
     const junk = piece !== kept && !piece.replace(/[\w+/=.:%;,?&#~-]*\u2026/g, "").trim();
     if (!(junk && text.endsWith("\u2026"))) text += piece;
     to = Math.min(stop, to + utf8Len(kept));
-    if (junk) {
+    if (junk && isJunk(kept.charCodeAt(kept.length - 1))) {
       const look = bytes(to, Math.min(stop - to, JUMP_BYTES));
       const k = look.findIndex((b) => !isJunk(b));
       to = Math.min(stop, to + (k >= 0 ? k : look.length));

@@ -332,6 +332,24 @@ describe("the reference library", () => {
       expect(r?.text).toContain("\u75db\u98a8\u662f\u4e00\u7a2e\u75c5\u3002 tail.");
       expect(r?.text).toContain("Allopurinol lowers urate.");
     }
+    for (const [n, gap] of [
+      [2000, "\n"],
+      [2500, "\n\n"],
+      [2900, "\n"],
+      [5000, "\n"],
+      [9000, "\n\n"],
+    ] as const) {
+      const sha = `e${n}`.padEnd(64, "0");
+      const prose = "Allopurinol lowers urate in most people. ".repeat(60);
+      addDoc(db, { sha, name: `Line ${n}`, raw: utf8(`# Line\n\nIntro words here.\n\n${"Q".repeat(n)}${gap}${prose}`), now: NOW });
+      let r = readSection(db, { sha, sec: 1, from: 0 });
+      let all = r?.text ?? "";
+      for (let k = 0; r?.more && k < 50; k++) {
+        r = readSection(db, { sha, sec: 1, from: r.to });
+        all += r?.text ?? "";
+      }
+      expect(all.split("Allopurinol")).toHaveLength(61);
+    }
     const big = addDoc(db, { sha: "f".repeat(64), name: "Big", raw: utf8(`# Big\n\n${"Q".repeat(6 << 20)} after.`), now: NOW });
     expect(big.parts).toBe(1);
   });
@@ -367,6 +385,12 @@ describe("the reference library", () => {
     expect(staleDocs(db)).toEqual([]);
     expect(db.all("SELECT rowid AS r, head, body, doc, part, sec, at FROM lib_part ORDER BY rowid")).toEqual(fresh);
     expect(wasCleared(db)).toBe(false);
+    db.exec("UPDATE lib_flag SET n = 0 WHERE name = 'shape'");
+    initLibrary(db);
+    const again = addDoc(db, { sha: "a".repeat(64), name: "Liver", raw: utf8(LIVER), now: NOW });
+    expect(again).toMatchObject({ fresh: false });
+    expect(again.parts).toBeGreaterThan(0);
+    expect(staleDocs(db)).toEqual([]);
   });
 
   it("remembers that a non-empty library was cleared until a document is imported again", () => {
