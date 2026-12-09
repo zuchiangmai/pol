@@ -8,7 +8,7 @@ import { type App, boot } from "@pol/boot";
 import { type WorkerCommandDescriptor, WorkerSandbox } from "@pol/boot/sandbox";
 import { APP_ART, APP_ICONS, CATEGORIES, COLORS, outdated, RESERVED_NAMES, SHORT_NAME } from "@pol/contract/market";
 import { type CommandDescriptorMap, commandToolsJsonSchema, type MapFieldDescription } from "@pol/contract/outcome";
-import { descriptionProblem, type FieldDescription, type FieldType } from "@pol/zu";
+import { Cid, descriptionProblem, type FieldDescription, type FieldType, type Value, type ValueMap, valueProblem } from "@pol/zu";
 import { formatHumanData } from "./format.ts";
 
 export interface PluginCliIo {
@@ -117,6 +117,7 @@ const DEFAULT_ICON = "a-sheet";
 const DEFAULT_COLOR = "blue";
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const COMMAND_NAME_PATTERN = /^[a-z][a-zA-Z0-9-]{0,31}$/;
+const DESTRUCTIVE_WRITE_NAME = /^(?:remove|delete|revoke|expel|takedown|withdraw)/i;
 
 const WORKER_ALLOWED_IMPORTS: ReadonlySet<string> = new Set([
   "@pol/app-kit",
@@ -249,26 +250,106 @@ function buildScaffoldManifest(id: string): PluginManifest {
 function buildScaffoldSource(id: string): string {
   const title = toDisplayTitle(id);
   const recordType = `${id}/item`;
-  return `import { PAGE_SERVICES, declareTypes, defineCommands, definePage, newKey, s, ui } from "@pol/app-kit";
+  return `import { PAGE_SERVICES, declareTypes, defineCommands, definePage, newKey, refused, s, ui } from "@pol/app-kit";
+import type { HeldRecord, Unit } from "@pol/app-kit";
 
 const RECORD_TYPE = ${JSON.stringify(recordType)};
 
+type PageContext = Parameters<typeof definePage>[0] & PluginContext;
+
 interface PluginStoreRow {
-  readonly header: { readonly key: string; readonly by: string; readonly at: number };
-  readonly body?: Readonly<Record<string, unknown>>;
+  readonly header: { readonly key: string; readonly by: string; readonly at: number | bigint };
+  readonly body?: Readonly<Record<string, unknown>> | undefined;
+  readonly pending?: boolean | undefined;
 }
 
 interface PluginContext {
-  readonly city: { now(): { readonly did: string; readonly label: string } };
+  readonly city: { now(): { readonly did: string; readonly label: string; readonly me?: string } };
   readonly clock: { now(): number };
   readonly store: {
-    localQuery(q: { readonly to?: string; readonly type?: string }): Promise<readonly PluginStoreRow[]>;
+    localQuery(q: {
+      readonly to?: string;
+      readonly type?: string;
+      readonly key?: string;
+      readonly by?: string;
+    }): Promise<readonly PluginStoreRow[]>;
     write(input: {
       readonly type: string;
       readonly key: string;
       readonly to: string;
       readonly body: Readonly<Record<string, unknown>>;
     }): Promise<unknown>;
+    remove(input: { readonly type: string; readonly key: string; readonly to: string }): Promise<unknown>;
+  };
+}
+
+interface ItemView {
+  readonly key: string;
+  readonly by: string;
+  readonly text: string;
+  readonly at: number;
+  readonly pending: boolean;
+}
+
+function foldItem(row: PluginStoreRow): ItemView | undefined {
+  if (!row.body || typeof row.body.text !== "string") return undefined;
+  const text = row.body.text.trim();
+  if (text === "") return undefined;
+  return {
+    key: String(row.header.key),
+    by: String(row.header.by),
+    text,
+    at: Number(row.header.at),
+    pending: row.pending === true,
+  };
+}
+
+function entryIdOf(by: string, key: string): string {
+  return \`\${by}\\u0000\${key}\`;
+}
+
+function compareItems(a: ItemView, b: ItemView): number {
+  if (a.at !== b.at) return b.at - a.at;
+  return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+}
+
+function projectItems(rows: ReadonlyMap<string, ItemView>): readonly ItemView[] {
+  return [...rows.values()].sort(compareItems);
+}
+
+function foldRows(rows: readonly PluginStoreRow[]): readonly ItemView[] {
+  const acc = new Map<string, ItemView>();
+  for (const row of rows) {
+    const item = foldItem(row);
+    const id = entryIdOf(row.header.by, row.header.key);
+    if (item) acc.set(id, item);
+    else acc.delete(id);
+  }
+  return projectItems(acc);
+}
+
+function itemsUnit(cityDid: string): Unit<ReadonlyMap<string, ItemView>, readonly ItemView[]> {
+  return {
+    key: \`\${name}:items:\${cityDid}\`,
+    version: 1,
+    reads: [{ to: cityDid, type: RECORD_TYPE }],
+    init: () => new Map<string, ItemView>(),
+    apply(state: ReadonlyMap<string, ItemView>, rec: HeldRecord) {
+      const id = entryIdOf(rec.header.by, rec.header.key);
+      const item = foldItem(rec);
+      const next = new Map(state);
+      if (item) next.set(id, item);
+      else next.delete(id);
+      return next;
+    },
+    retract(state: ReadonlyMap<string, ItemView>, path: { readonly by: string; readonly key: string }) {
+      const id = entryIdOf(path.by, path.key);
+      if (!state.has(id)) return state;
+      const next = new Map(state);
+      next.delete(id);
+      return next;
+    },
+    view: projectItems,
   };
 }
 
@@ -279,25 +360,39 @@ export const types = declareTypes([
   { type: RECORD_TYPE, word: ${JSON.stringify(`${title} item`)}, reach: "public", growth: "event" },
 ]);
 
+const itemViewSchema = s.object({
+  key: s.string(64),
+  by: s.string(128),
+  text: s.string(280),
+  at: s.int(),
+  pending: s.boolean(),
+});
+
 export function commands(ctx: PluginContext) {
   return defineCommands({
     status: {
-      doc: "Return current plugin metadata and local city status.",
+      doc: "Return current plugin metadata and local item count.",
       effect: "read",
       args: s.object({}),
       ret: s.object({
         plugin: s.string(64),
         city: s.string(128),
         label: s.string(128),
+        count: s.int(),
+        offlineReady: s.boolean(),
       }),
       async run() {
         const city = ctx.city.now();
+        const rows = await ctx.store.localQuery({ to: city.did, type: RECORD_TYPE });
+        const items = foldRows(rows);
         return {
           ok: true,
           data: {
             plugin: name,
             city: city.did,
             label: city.label,
+            count: items.length,
+            offlineReady: true,
           },
         };
       },
@@ -311,17 +406,32 @@ export function commands(ctx: PluginContext) {
       ret: s.object({
         key: s.string(64),
         text: s.string(280),
+        by: s.string(128),
+        at: s.int(),
       }),
+      errs: {
+        forbidden: "Sign in to a city identity before creating items.",
+      },
       async run({ text }: { readonly text: string }) {
         const city = ctx.city.now();
-        const key = newKey(ctx.clock.now(), text);
+        if (!city.me) {
+          return refused(
+            "forbidden",
+            "Sign in to a city identity before creating items.",
+            undefined,
+            "Unlock or select an identity and retry.",
+          );
+        }
+        const trimmed = text.trim();
+        const at = ctx.clock.now();
+        const key = newKey(at, trimmed);
         await ctx.store.write({
           type: RECORD_TYPE,
           key,
           to: city.did,
-          body: { text },
+          body: { text: trimmed },
         });
-        return { ok: true, data: { key, text } };
+        return { ok: true, data: { key, text: trimmed, by: city.me, at } };
       },
     },
     list: {
@@ -332,35 +442,124 @@ export function commands(ctx: PluginContext) {
       }),
       ret: s.object({
         count: s.int(),
-        items: s.array(
-          s.object({
-            key: s.string(64),
-            by: s.string(128),
-            text: s.string(280),
-          }),
-        ),
+        items: s.array(itemViewSchema),
       }),
       async run({ limit }: { readonly limit?: number }) {
         const city = ctx.city.now();
         const rows = await ctx.store.localQuery({ to: city.did, type: RECORD_TYPE });
-        const all = rows
-          .filter((row) => row && row.body)
-          .map((row) => ({
-            key: String(row.header.key),
-            by: String(row.header.by),
-            text: String(row.body?.text ?? ""),
-          }));
+        const all = foldRows(rows);
         const items = limit !== undefined ? all.slice(0, Math.max(0, Math.trunc(limit))) : all;
         return { ok: true, data: { count: items.length, items } };
+      },
+    },
+    remove: {
+      doc: "Remove an item record you authored from the active city.",
+      effect: "write",
+      confirm: true,
+      args: s.object({
+        key: s.doc(s.text(64), "Key of the item record to remove"),
+      }),
+      ret: s.object({
+        key: s.string(64),
+        removed: s.boolean(),
+      }),
+      errs: {
+        forbidden: "Sign in to a city identity before removing items.",
+        not_found: "No matching item record exists for your identity.",
+      },
+      async run({ key }: { readonly key: string }) {
+        const city = ctx.city.now();
+        if (!city.me) {
+          return refused(
+            "forbidden",
+            "Sign in to a city identity before removing items.",
+            undefined,
+            "Unlock or select an identity and retry.",
+          );
+        }
+        const trimmedKey = key.trim();
+        const rows = await ctx.store.localQuery({ to: city.did, type: RECORD_TYPE, key: trimmedKey, by: city.me });
+        if (!rows.some((row) => row && row.body !== undefined)) {
+          return refused(
+            "not_found",
+            \`Item "\${trimmedKey}" was not found for this identity.\`,
+            "key",
+            \`Run "\${name} list" to inspect your keys.\`,
+          );
+        }
+        await ctx.store.remove({ type: RECORD_TYPE, key: trimmedKey, to: city.did });
+        return { ok: true, data: { key: trimmedKey, removed: true } };
       },
     },
   });
 }
 
-export function apply(ctx: unknown): void {
-  definePage(ctx, {
-    state: {},
-    render: () => ui.page({ title: ${JSON.stringify(title)} }, ui.prose("Ready for local-first commands and city views.")),
+export function apply(ctx: PageContext): void {
+  definePage<{ readonly draft: string }, { readonly items: readonly ItemView[] }>(ctx, {
+    state: { draft: "" },
+    units: (register, cityDid) => ({
+      items: register(itemsUnit(cityDid)),
+    }),
+    render(page) {
+      const items = page.slices.items;
+      const canWrite = Boolean(page.city.me);
+      const trimmedDraft = page.state.draft.trim();
+      return ui.page(
+        { title: ${JSON.stringify(title)}, sub: page.city.label || "Local city" },
+        ui.section(
+          "Add item",
+          ui.form(
+            ui.field("Text", ui.input(page.state.draft, (draft) => page.set({ draft }), { placeholder: "Write an item" })),
+            ui.actions(
+              ui.button(
+                "Save",
+                () =>
+                  page.run(async () => {
+                    if (trimmedDraft === "" || !page.city.me) return;
+                    const key = newKey(ctx.clock.now(), trimmedDraft);
+                    await ctx.store.write({
+                      type: RECORD_TYPE,
+                      key,
+                      to: page.city.did,
+                      body: { text: trimmedDraft },
+                    });
+                    page.set({ draft: "" });
+                  }),
+                { tone: "accent", disabled: page.busy || !canWrite || trimmedDraft === "" },
+              ),
+            ),
+          ),
+          !canWrite ? ui.note("Sign in to add or remove items.", "warn") : null,
+        ),
+        ui.section(
+          "Items",
+          !page.ready
+            ? ui.note("Loading local items...")
+            : items.length === 0
+              ? ui.empty("No items yet.")
+              : ui.list(
+                  ...items.map((item) =>
+                    ui.row({
+                      title: item.text,
+                      sub: [item.by, item.pending ? " · " : false, ui.unsent(item)],
+                      ...(item.by === page.city.me
+                        ? {
+                            end: ui.button(
+                              "Remove",
+                              () =>
+                                page.run(async () => {
+                                  await ctx.store.remove({ type: RECORD_TYPE, key: item.key, to: page.city.did });
+                                }),
+                              { tone: "bad", small: true, disabled: page.busy },
+                            ),
+                          }
+                        : {}),
+                    }),
+                  ),
+                ),
+        ),
+      );
+    },
   });
 }
 `;
@@ -380,10 +579,17 @@ pol plugin check --json
 pol push publish --name ${id} --title "${title}" --version 0.1.0 --code "$(cat dist/plugin.js)"
 \`\`\`
 
+## Commands
+
+- \`pol ${id} status\` — Return plugin metadata and local item count (read, offline-ready)
+- \`pol ${id} list [--limit <n>]\` — List signed item records from local store (read)
+- \`pol ${id} create --text "<item>"\` — Create a signed item record (write)
+- \`pol ${id} remove --key <key> --yes\` — Remove your item record (destructive write, \`confirm: true\`)
+
 ## Structure
 
 - \`manifest.json\` — Workshop metadata, entry path, and declared permissions
-- \`src/index.ts\` — Worker-compatible plugin source exporting \`commands\` and \`apply\`
+- \`src/index.ts\` — Local-first projection unit, typed \`commands\`, and Apple HIG \`apply\` UI
 - \`dist/plugin.js\` — Single-file Worker bundle generated by \`pol plugin build\`
 `;
 }
@@ -1040,10 +1246,11 @@ async function startHeadlessCheckHost(): Promise<App> {
       const provide = (name: string, svc: unknown): void => {
         Reflect.apply(ctx.provide, ctx, [name, svc]);
       };
+      const neverSettle = <T>(): Promise<T> => new Promise<T>(() => {});
       provide("city", {
         now: () => emptyCity,
-        refresh: async () => emptyCity,
-        settled: async () => emptyCity,
+        refresh: () => neverSettle(),
+        settled: () => neverSettle(),
       });
       provide("clock", {
         now: () => 1_700_000_000_000,
@@ -1077,9 +1284,9 @@ async function startHeadlessCheckHost(): Promise<App> {
         watch: () => () => {},
       });
       provide("garden", {
-        find: async () => undefined,
-        of: async () => undefined,
-        mine: async () => undefined,
+        find: () => neverSettle(),
+        of: () => neverSettle(),
+        mine: () => neverSettle(),
       });
       provide("keys", {
         sign: async () => {
@@ -1111,13 +1318,14 @@ async function startHeadlessCheckHost(): Promise<App> {
 function validateWorkerCommands(
   pluginId: string,
   commands: Readonly<Record<string, WorkerCommandDescriptor>>,
-): { readonly errors: string[]; readonly summaries: PluginCommandSummary[] } {
+): { readonly errors: string[]; readonly summaries: PluginCommandSummary[]; readonly retFields: ReadonlyMap<string, MapFieldDescription> } {
   const errors: string[] = [];
   const summaries: PluginCommandSummary[] = [];
+  const retFields = new Map<string, MapFieldDescription>();
   const entries = Object.entries(commands);
   if (entries.length === 0) {
     errors.push("Plugin must export at least one command via defineCommands(...).");
-    return { errors, summaries };
+    return { errors, summaries, retFields };
   }
 
   const svcName = toSvcWord(pluginId);
@@ -1139,16 +1347,27 @@ function validateWorkerCommands(
       errors.push(`Command "${cmdName}" doc "${desc.doc}" has ${words} meaningful word(s); minimum is ${MIN_DOC_WORDS} words.`);
     }
 
+    if (desc.effect === "write" && DESTRUCTIVE_WRITE_NAME.test(cmdName) && desc.confirm !== true) {
+      errors.push(
+        `Command "${cmdName}" is a destructive write and must declare confirm: true so CLI and MCP callers require explicit confirmation.`,
+      );
+    }
+
     const argsField = parseMapFieldDescription(desc.args);
     if (!argsField) {
       errors.push(`Command "${cmdName}" args schema must be a valid map FieldDescription.`);
       continue;
     }
-    const retField = desc.ret !== undefined ? parseMapFieldDescription(desc.ret) : undefined;
-    if (desc.ret !== undefined && !retField) {
-      errors.push(`Command "${cmdName}" ret schema must be a valid map FieldDescription.`);
+    const retField = parseMapFieldDescription(desc.ret);
+    if (!retField) {
+      errors.push(
+        desc.ret === undefined
+          ? `Command "${cmdName}" must declare a ret schema via s.object({...}) so output is validated.`
+          : `Command "${cmdName}" ret schema must be a valid map FieldDescription.`,
+      );
       continue;
     }
+    retFields.set(cmdName, retField);
 
     const callKey = toSvcWord(cmdName);
     const errs = desc.errs ? Object.fromEntries(Object.entries(desc.errs).map(([word, text]) => [toSvcWord(word), text])) : undefined;
@@ -1160,7 +1379,7 @@ function validateWorkerCommands(
         [callKey]: {
           doc: desc.doc,
           args: argsField,
-          ...(retField ? { ret: retField } : {}),
+          ret: retField,
           ...(errs && Object.keys(errs).length > 0 ? { errs } : {}),
         },
       },
@@ -1175,7 +1394,7 @@ function validateWorkerCommands(
         doc: desc.doc,
         effect: desc.effect,
         args: argsField,
-        ...(retField ? { ret: retField } : {}),
+        ret: retField,
         ...(desc.errs ? { errs: desc.errs } : {}),
         ...(desc.confirm === true ? { confirm: true } : {}),
       },
@@ -1191,7 +1410,95 @@ function validateWorkerCommands(
     }
   }
 
-  return { errors, summaries };
+  return { errors, summaries, retFields };
+}
+
+function toZuValue(value: unknown): Value {
+  if (
+    value === null ||
+    typeof value === "boolean" ||
+    typeof value === "number" ||
+    typeof value === "bigint" ||
+    typeof value === "string" ||
+    value instanceof Uint8Array ||
+    Cid.isCid(value)
+  ) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => toZuValue(item));
+  }
+  if (isPlainRecord(value)) {
+    const out: ValueMap = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v !== undefined) out[k] = toZuValue(v);
+    }
+    return out;
+  }
+  return null;
+}
+
+async function probeWorkerOfflineReadiness(
+  box: WorkerSandbox,
+  commands: Readonly<Record<string, WorkerCommandDescriptor>>,
+  retFields: ReadonlyMap<string, MapFieldDescription>,
+  timeoutMs: number,
+): Promise<{ readonly errors: string[]; readonly probedCount: number }> {
+  const errors: string[] = [];
+  let probedCount = 0;
+  for (const [cmdName, desc] of Object.entries(commands)) {
+    const req = desc.args.req;
+    if (Array.isArray(req) && req.length > 0) continue;
+    probedCount += 1;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const outcome = await Promise.race([
+        box.invokeCommand(cmdName, {}),
+        new Promise<"__timeout__">((resolve) => {
+          timer = setTimeout(() => resolve("__timeout__"), timeoutMs);
+        }),
+      ]);
+      if (outcome === "__timeout__") {
+        errors.push(`Command "${cmdName}" timed out after ${timeoutMs}ms during cold-start offline check.`);
+        break;
+      }
+      if (!isPlainRecord(outcome) || typeof outcome.ok !== "boolean") {
+        errors.push(`Command "${cmdName}" did not return an ActionOutcome object during offline check.`);
+        continue;
+      }
+      if (desc.effect === "read") {
+        if (!outcome.ok) {
+          const errObj = isPlainRecord(outcome.error) ? outcome.error : undefined;
+          const code = typeof errObj?.code === "string" ? errObj.code : "unknown";
+          errors.push(`Read command "${cmdName}" failed while offline with hung host (${code}).`);
+          continue;
+        }
+        const retField = retFields.get(cmdName);
+        if (retField) {
+          const problem = valueProblem(retField, toZuValue(outcome.data), "output");
+          if (problem !== undefined) {
+            errors.push(`Read command "${cmdName}" returned data failing its ret schema: ${problem}.`);
+          }
+        }
+      } else if (outcome.ok) {
+        const retField = retFields.get(cmdName);
+        if (retField) {
+          const problem = valueProblem(retField, toZuValue(outcome.data), "output");
+          if (problem !== undefined) {
+            errors.push(`Write command "${cmdName}" returned data failing its ret schema: ${problem}.`);
+          }
+        }
+      }
+    } catch (err) {
+      errors.push(
+        `Command "${cmdName}" timed out or threw during cold-start offline check: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      break;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+  return { errors, probedCount };
 }
 
 function locateCheckTargets(
@@ -1362,6 +1669,20 @@ export async function checkPluginProject(options: {
           ok: true,
           detail: `${commands.length} valid command(s) with >=${MIN_DOC_WORDS}-word docs`,
         });
+        if (uniqueSecurityErrors.length === 0 && permErrors.length === 0) {
+          const probeTimeout = Math.min(options.timeoutMs ?? 400, 1_500);
+          const offlineProbe = await probeWorkerOfflineReadiness(box, box.commands, cmdCheck.retFields, probeTimeout);
+          if (offlineProbe.errors.length > 0) {
+            errors.push(...offlineProbe.errors);
+            checks.push({ name: "offline-ready", ok: false, detail: offlineProbe.errors.join("; ") });
+          } else {
+            checks.push({
+              name: "offline-ready",
+              ok: true,
+              detail: `${offlineProbe.probedCount} zero-arg command(s) completed without hanging offline`,
+            });
+          }
+        }
       }
     } catch (err) {
       const msg = `Sandbox load failed: ${err instanceof Error ? err.message : String(err)}`;
@@ -1400,7 +1721,8 @@ function formatCheckHuman(result: PluginCheckResult): string {
     lines.push("", "Commands:");
     const width = result.commands.reduce((max, cmd) => Math.max(max, cmd.name.length), 0);
     for (const cmd of result.commands) {
-      lines.push(`  ${cmd.name.padEnd(width)}  [${cmd.effect.padEnd(5)}]  ${cmd.doc}`);
+      const badge = cmd.confirm ? `${cmd.effect.padEnd(5)} confirm` : cmd.effect.padEnd(5);
+      lines.push(`  ${cmd.name.padEnd(width)}  [${badge}]  ${cmd.doc}`);
     }
   }
   if (result.errors.length > 0) {
