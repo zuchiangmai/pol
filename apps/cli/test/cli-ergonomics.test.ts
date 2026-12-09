@@ -14,15 +14,15 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { APP_CATALOG } from "@pol/bundle-cli/catalog";
+import { CliUsageError, extractGlobalFlags, parseCommandFlags, suggestClosest } from "@pol/command/args";
+import { readCliConfig, runConfigCli, setCliConfigValue, unsetCliConfigValue } from "@pol/command/config-store";
+import { formatMainHelp } from "@pol/command/format";
 import { Services, svcCall, svcList } from "@pol/host";
 import { NonceStore, service, type ValueMap } from "@pol/zu";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { runAgentCli } from "../src/agent.ts";
-import { CliUsageError, extractGlobalFlags, parseCommandFlags, suggestClosest } from "../src/args.ts";
 import { runCommandCli } from "../src/command.ts";
 import { renderCompletion } from "../src/completion.ts";
-import { readCliConfig, runConfigCli, setCliConfigValue, unsetCliConfigValue } from "../src/config-store.ts";
-import { formatMainHelp } from "../src/format.ts";
 import { runSvcCli } from "../src/svc.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..", "..", "..");

@@ -18,11 +18,11 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
+import { formatHumanData } from "@pol/command/format";
+import { stringifyJson } from "@pol/command/json-codec";
+import { containsControlChar } from "@pol/command/shaping";
 import type { CliIo } from "./command.ts";
-import { formatHumanData } from "./format.ts";
-import { stringifyJson } from "./json-codec.ts";
 import type { CommandRuntime } from "./runtime.ts";
-import { containsControlChar } from "./shaping.ts";
 
 interface DaemonCliIo {
   readonly stdout: (line: string) => void;

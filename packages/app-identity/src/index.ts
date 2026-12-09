@@ -1,3 +1,6 @@
+import type {} from "@pol/device";
+import type {} from "@pol/upgrade/device";
+import { deriveInitialVault, submitOperation } from "@pol/zu";
 import type { Context } from "cordis";
 import { type HeadlessIdentityConfig, IdentityService } from "./model.ts";
 
@@ -57,4 +60,28 @@ export async function apply(ctx: Context, config: HeadlessIdentityConfig): Promi
   ctx.inject(["identity"], (inner) => {
     inner.provide("model.identity", inner.identity);
   });
+  if (!config.passive && config.registerUpgrade) {
+    ctx.inject(["identity", "upgrade", "store"], (inner) => {
+      const directory = (config.directory !== "" ? config.directory : inner.store.directory || "https://plc.zuzalu.ink").replace(/\/$/, "");
+      const city = config.city || inner.get("city")?.now().did || "";
+      inner.upgrade.model({
+        city,
+        submit: async (did, op) => {
+          if (config.local) throw new Error("offline (--local mode)");
+          await submitOperation(directory, did, op);
+        },
+        isCurrentKey: async (did, pub) => {
+          if (config.local) return false;
+          return inner.store.resolver.isCurrentKey(did, pub);
+        },
+        async keep(held) {
+          const vault = held.rotation !== undefined ? await deriveInitialVault(held.did, held.rotation.secret) : undefined;
+          await inner.identity.keysStore().save({ ...held, ...(vault !== undefined ? { vault } : {}) });
+          await inner.identity.commands.unlock.run({ did: held.did });
+        },
+        olds: async () => [],
+        readOld: async () => [],
+      });
+    });
+  }
 }

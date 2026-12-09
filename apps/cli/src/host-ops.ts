@@ -22,9 +22,9 @@ import { dirname, join, resolve, sep } from "node:path";
 import { DatabaseSync, backup as sqliteBackup } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { formatHumanData } from "./format.ts";
-import { stringifyJson } from "./json-codec.ts";
-import { containsControlChar } from "./shaping.ts";
+import { formatHumanData } from "@pol/command/format";
+import { stringifyJson } from "@pol/command/json-codec";
+import { containsControlChar } from "@pol/command/shaping";
 
 export interface HostCliIo {
   readonly stdout: (line: string) => void;

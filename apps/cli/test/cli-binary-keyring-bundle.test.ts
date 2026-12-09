@@ -2,6 +2,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { CliUsageError, coerceJsonInput, parseCommandFlags } from "@pol/command/args";
+import { formatHumanData, formatTable } from "@pol/command/format";
+import { normalizeForJson, stringifyJson } from "@pol/command/json-codec";
 import { encodeHeld } from "@pol/contract/identity";
 import { LISTING_TYPE, listingBody } from "@pol/contract/market";
 import { openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
@@ -21,10 +24,7 @@ import {
 } from "@pol/zu";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { runAgentCli } from "../src/agent.ts";
-import { CliUsageError, coerceJsonInput, parseCommandFlags } from "../src/args.ts";
 import { runCommandCli } from "../src/command.ts";
-import { formatHumanData, formatTable } from "../src/format.ts";
-import { normalizeForJson, stringifyJson } from "../src/json-codec.ts";
 import { loadDefaultKeyringIdentity } from "../src/keyring-auth.ts";
 import { runSvcCli } from "../src/svc.ts";
 
@@ -690,9 +690,8 @@ test("built CLI entry bundle apps/cli/dist/pol.mjs stays <= 30 kB and main.ts ke
   expect(sizeBytes).toBeLessThanOrEqual(30 * 1024);
 
   const mainSource = readFileSync(MAIN_SRC, "utf8");
-  expect(mainSource).toContain('from "./suggest.ts"');
-  expect(mainSource).not.toMatch(/^import\s.*from\s+["']\.\/args\.ts["']/m);
-  expect(mainSource).not.toMatch(/^import\s.*from\s+["']\.\/json-codec\.ts["']/m);
+  expect(mainSource).toContain('from "@pol/command/suggest"');
+  expect(mainSource).not.toMatch(/^import\s.*from\s+["']@pol\/command(?:\/(?:args|json-codec|pass|resume|service))?["']/m);
   expect(mainSource).not.toMatch(/^import\s.*from\s+["']\.\/keyring-auth\.ts["']/m);
   expect(mainSource).not.toMatch(/^import\s.*from\s+["']@pol\/zu["']/m);
 });

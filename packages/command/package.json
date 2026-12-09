@@ -1,0 +1,28 @@
+{
+  "name": "@pol/command",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cordis command dispatch service and framework CLI helpers for device trees.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./args": "./src/args.ts",
+    "./config-store": "./src/config-store.ts",
+    "./format": "./src/format.ts",
+    "./json-codec": "./src/json-codec.ts",
+    "./pass": "./src/pass.ts",
+    "./resume": "./src/resume.ts",
+    "./service": "./src/service.ts",
+    "./shaping": "./src/shaping.ts",
+    "./suggest": "./src/suggest.ts"
+  },
+  "dependencies": {
+    "@pol/app-kit": "*",
+    "@pol/apps": "*",
+    "@pol/boot": "*",
+    "@pol/contract": "*",
+    "@pol/device": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  }
+}

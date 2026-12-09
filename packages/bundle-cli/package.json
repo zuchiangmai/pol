@@ -7,13 +7,16 @@
   "exports": {
     ".": "./src/index.ts",
     "./modules": "./src/modules.ts",
-    "./catalog": "./src/catalog.ts"
+    "./catalog": "./src/catalog.ts",
+    "./catalog-plugin": "./src/catalog-plugin.ts"
   },
   "dependencies": {
     "@pol/app-kit": "*",
     "@pol/boot": "*",
     "@pol/bundle-device": "*",
+    "@pol/command": "*",
     "@pol/contract": "*",
-    "@pol/device": "*"
+    "@pol/device": "*",
+    "cordis": "*"
   }
 }

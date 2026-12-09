@@ -1,22 +1,11 @@
-import type { CommandDescriptorMap, CommandToolJsonSchema } from "@pol/contract/outcome";
+import type { AppCatalogMeta, AppSchemaEntry } from "@pol/command";
+import type { CommandDescriptorMap } from "@pol/contract/outcome";
 
-type AppGroup = "system" | "market";
-
-export interface AppCatalogMeta {
-  readonly app: string;
-  readonly group: AppGroup;
-  readonly title: string;
-  readonly summary: string;
-}
+export type { AppCatalogMeta, AppSchemaEntry };
 
 interface AppCatalogSpec extends AppCatalogMeta {
   readonly exportName: string;
   readonly loadCommands: () => Promise<object>;
-}
-
-export interface AppSchemaEntry extends AppCatalogMeta {
-  readonly commands: CommandDescriptorMap;
-  readonly tools: readonly CommandToolJsonSchema[];
 }
 
 const APP_SPECS: readonly AppCatalogSpec[] = [

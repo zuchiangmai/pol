@@ -24,6 +24,7 @@ function levenshteinDistance(a: string, b: string): number {
   return prev[b.length] ?? a.length;
 }
 
+/** Suggests the closest matching candidate within `maxDistance` edits. */
 export function suggestClosest(input: string, candidates: readonly string[], maxDistance = 2): string | undefined {
   const needle = input.trim().toLowerCase();
   if (needle === "") return undefined;

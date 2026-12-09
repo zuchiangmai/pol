@@ -1,3 +1,4 @@
+/** Options for output field projection and array truncation. */
 export interface ShapingOptions {
   readonly fields?: readonly string[];
   readonly maxItems?: number;
@@ -8,6 +9,7 @@ interface TruncatedArrayInfo {
   readonly total: number;
 }
 
+/** Metadata describing applied output projection and truncation. */
 export interface ShapingMeta {
   readonly fields?: readonly string[];
   readonly maxItems?: number;
@@ -20,6 +22,7 @@ interface ShapedResult {
   readonly meta?: ShapingMeta;
 }
 
+/** Returns true when `value` contains disallowed ASCII control characters. */
 export function containsControlChar(value: string): boolean {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
@@ -30,6 +33,7 @@ export function containsControlChar(value: string): boolean {
   return false;
 }
 
+/** Parses and validates a comma-separated `--fields` projection flag. */
 export function parseFieldsFlag(raw: string): readonly string[] {
   if (containsControlChar(raw)) {
     throw new Error("--fields contains invalid control characters");
@@ -59,6 +63,7 @@ export function parseFieldsFlag(raw: string): readonly string[] {
   return out;
 }
 
+/** Parses and validates a positive integer `--max-items` flag. */
 export function parseMaxItemsFlag(raw: string): number {
   if (containsControlChar(raw)) {
     throw new Error("--max-items contains invalid control characters");
@@ -233,6 +238,7 @@ function applyFields(data: unknown, fields: readonly string[]): unknown {
   return projectObject(data, fields);
 }
 
+/** Truncates nested arrays and projects requested field paths on output data. */
 export function shapeOutputData(data: unknown, opts: ShapingOptions): ShapedResult {
   const fields = opts.fields && opts.fields.length > 0 ? opts.fields : undefined;
   const maxItems = opts.maxItems;

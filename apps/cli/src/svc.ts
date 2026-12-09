@@ -1,5 +1,9 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { ConfigSecurityError, ConfigValidationError, nonEmptyEnv, readCliConfig, resolveConfigDataDir } from "@pol/command/config-store";
+import { formatHumanData, formatTable } from "@pol/command/format";
+import { normalizeForJson, stringifyJson } from "@pol/command/json-codec";
+import { containsControlChar, parseFieldsFlag, parseMaxItemsFlag, type ShapingMeta, shapeOutputData } from "@pol/command/shaping";
 import {
   argsOf,
   authorize,
@@ -17,11 +21,7 @@ import {
   toJsonSchema,
   type ValueMap,
 } from "@pol/zu";
-import { ConfigSecurityError, ConfigValidationError, nonEmptyEnv, readCliConfig, resolveConfigDataDir } from "./config-store.ts";
-import { formatHumanData, formatTable } from "./format.ts";
-import { normalizeForJson, stringifyJson } from "./json-codec.ts";
 import { type KeyringIdentity, loadDefaultKeyringIdentity } from "./keyring-auth.ts";
-import { containsControlChar, parseFieldsFlag, parseMaxItemsFlag, type ShapingMeta, shapeOutputData } from "./shaping.ts";
 
 export interface SvcCliIo {
   readonly stdout: (line: string) => void;

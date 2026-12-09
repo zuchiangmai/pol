@@ -18,6 +18,7 @@ export const KINDS = {
   kit: ["@pol/app-kit", "@pol/health-kit", "@pol/landing", "@pol/locale", "@pol/qr", "@pol/svc-kit", "@pol/ui-kit", "@pol/ui"],
   framework: [
     "@pol/apps",
+    "@pol/command",
     "@pol/device",
     "@pol/host",
     "@pol/places",

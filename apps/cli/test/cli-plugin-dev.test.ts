@@ -4,13 +4,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { APP_CATALOG } from "@pol/bundle-cli/catalog";
+import { formatMainHelp } from "@pol/command/format";
 import { encodeHeld } from "@pol/contract/identity";
 import { appId, LISTING_TYPE, listingBody } from "@pol/contract/market";
 import { openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
 import { bodyCid, encode, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { renderCompletion } from "../src/completion.ts";
-import { formatMainHelp } from "../src/format.ts";
 import {
   buildPluginProject,
   checkPluginProject,

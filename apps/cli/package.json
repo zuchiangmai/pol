@@ -47,6 +47,7 @@
     "@pol/bundle-device": "*",
     "@pol/bundle-host": "*",
     "@pol/bundle-page": "*",
+    "@pol/command": "*",
     "@pol/contract": "*",
     "@pol/garden": "*",
     "@pol/names": "*",
