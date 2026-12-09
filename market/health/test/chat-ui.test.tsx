@@ -1084,6 +1084,34 @@ test("with a mouse a cite card opens on hover and closes when the pointer leaves
   await point(mark, "pointerout", "mouse");
   await wait(300);
   expect(card()?.textContent).toBe("3.48 mmol/L");
+  const esc = () =>
+    act(async () => void document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  await esc();
+  await wait(50);
+  expect(card()).toBeNull();
+  const typing = box.querySelector<HTMLTextAreaElement>("textarea");
+  if (!typing) throw new Error("no composer");
+  typing.focus();
+  await point(mark, "pointerover", "mouse");
+  await wait(150);
+  await point(mark, "pointerout", "mouse");
+  await wait(300);
+  expect(card()).toBeNull();
+  expect(document.activeElement).toBe(typing);
+  await point(mark, "pointerover", "mouse");
+  await wait(150);
+  expect(card()).not.toBeNull();
+  await esc();
+  await wait(50);
+  expect(card()).toBeNull();
+  expect(document.activeElement).toBe(typing);
+  mark.focus();
+  await act(async () => mark.click());
+  await wait(50);
+  expect(document.activeElement?.closest(".h-cite-pop")).not.toBeNull();
+  await esc();
+  await wait(50);
+  expect(document.activeElement).toBe(mark);
 });
 
 test("a failed answer is explained by its own alert with 重试, with no verification line or link under it", async () => {

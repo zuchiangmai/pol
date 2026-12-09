@@ -3,7 +3,7 @@ import { type CheckGate, checkGate } from "./db/check-gate.ts";
 import { createHandlers, openPrepared, type PlainFiles, quickCheck } from "./db/handlers.ts";
 import { dirOf, opfsUsable } from "./db/key.ts";
 import { dispatch, type FailCode, type HandlerMap, type InitMsg, isWire, type Reply, transfersOf, type WorkerEvent } from "./db/rpc.ts";
-import { initLibrary } from "./lib/health/db/library.ts";
+import { initLibrary, markCleared, reindexDoc, staleDocs } from "./lib/health/db/library.ts";
 import { openWasm, type Sqlite3Like } from "./lib/health/db/wasm.ts";
 
 const WASM = new URL("../../../../node_modules/@aztec/sqlite3mc-wasm/vendor/jswasm/sqlite3.wasm", import.meta.url).href;
@@ -142,16 +142,13 @@ async function start(uid: string, hexkey: string, check: boolean) {
       } catch {}
     }
     let library: ReturnType<typeof openWasm> | undefined;
-    let libraryReset = false;
     for (const fresh of [false, true]) {
       try {
-        if (fresh) {
-          files.remove("/reference.db");
-          libraryReset = true;
-        }
+        if (fresh) files.remove("/reference.db");
         await pool.reserveMinimumCapacity(14);
         library = openWasm(sqlite3, { filename: "file:/reference.db", baseVfs: "health" });
         initLibrary(library);
+        if (fresh) markCleared(library);
         openLib = library;
         break;
       } catch (e) {
@@ -159,23 +156,44 @@ async function start(uid: string, hexkey: string, check: boolean) {
           library?.close();
         } catch {}
         library = undefined;
-        libraryReset = false;
         console.warn("health: reference library unavailable", e);
         if (!/not a database|malformed|corrupt/i.test(e instanceof Error ? e.message : String(e))) break;
       }
     }
-    if (pool.getFileNames().includes("/library.db")) {
+    if (library && pool.getFileNames().includes("/library.db")) {
+      let had = true;
+      let old: ReturnType<typeof openWasm> | undefined;
+      try {
+        old = openWasm(sqlite3, { filename: "file:/library.db", hexkey, baseVfs: "health" });
+        had = old.all("SELECT 1 FROM lib_doc LIMIT 1").length > 0;
+      } catch {}
+      try {
+        old?.close();
+      } catch {}
+      if (had) markCleared(library);
       files.remove("/library.db");
-      libraryReset = true;
     }
     lap("library");
     handlers = Object.fromEntries(
-      Object.entries(
-        createHandlers(db, { files, progress: (p) => post({ evt: "progress", ...p }), ...(library ? { library, libraryReset } : {}) }),
-      ),
+      Object.entries(createHandlers(db, { files, progress: (p) => post({ evt: "progress", ...p }), ...(library ? { library } : {}) })),
     );
     ms.total = Math.round(performance.now() - t0);
     post({ evt: "ready", ms });
+    if (library) {
+      const lib = library;
+      const stale = staleDocs(lib);
+      const step = () => {
+        const id = stale.shift();
+        if (id === undefined || openLib !== lib) return;
+        queue = queue
+          .then(() => {
+            if (openLib === lib) reindexDoc(lib, id);
+          })
+          .catch((e) => console.warn("health: library rebuild failed", e))
+          .then(() => void setTimeout(step, 0));
+      };
+      if (stale.length) setTimeout(step, 0);
+    }
     if (check)
       setTimeout(() => {
         queue = queue.then(() => checkLater()).catch(() => {});

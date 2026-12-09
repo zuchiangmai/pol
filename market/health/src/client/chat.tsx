@@ -252,6 +252,10 @@ function CiteMark({ id, ctx }: { id: string; ctx: CiteCtx }) {
         onOpenAutoFocus={(e) => {
           if (hovered.current) e.preventDefault();
         }}
+        onCloseAutoFocus={(e) => {
+          const on = document.activeElement;
+          if (on && on !== document.body && !on.closest(".h-cite-pop") && !on.classList.contains("h-cite")) e.preventDefault();
+        }}
       >
         <CiteCard c={c} read={ctx.read} />
       </PopoverContent>

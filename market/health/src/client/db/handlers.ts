@@ -34,6 +34,7 @@ import {
   readSection,
   removeDoc,
   searchLibrary,
+  wasCleared,
 } from "../lib/health/db/library.ts";
 import { editManual, enterManual, type ManualEntry, type ManualKey, removeManual } from "../lib/health/db/manual.ts";
 import { exportPlain, type MergeReport, mergeFrom, upgradeForMerge } from "../lib/health/db/merge.ts";
@@ -83,7 +84,6 @@ export interface PlainFiles {
 export interface HandlerEnv {
   files?: PlainFiles;
   library?: Db;
-  libraryReset?: boolean;
   now?: () => number;
   progress?: (p: { op: string; done: number; total: number }) => void;
 }
@@ -783,9 +783,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
     },
 
     libWasReset(): boolean {
-      const was = !!env.libraryReset;
-      env.libraryReset = false;
-      return was;
+      return env.library ? wasCleared(env.library) : false;
     },
 
     libAdd(a: { sha: string; name: string; raw: Uint8Array }): { id: number; parts: number; fresh: boolean } {
