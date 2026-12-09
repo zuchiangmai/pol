@@ -115,6 +115,17 @@ test("browser-only profiles allow --dump and reject Node execution cleanly with 
     expect(rejected.stderr).not.toContain("ERR_UNKNOWN_FILE_EXTENSION");
     expect(rejected.stderr).not.toContain("SyntaxError");
   }
+
+  for (const [name, expectedRow] of [
+    ["cli", "cli-runner  @pol/command/cli-runner"],
+    ["mcp", "mcp  @pol/command/mcp"],
+    ["daemon", "daemon  @pol/command/daemon"],
+  ] as const) {
+    const dumped = runPol(["--profile", name, "--dump"]);
+    expect(dumped.status, dumped.stderr).toBe(0);
+    expect(dumped.stdout).toContain("commands  @pol/command");
+    expect(dumped.stdout).toContain(expectedRow);
+  }
 }, 30_000);
 
 test("pol agent supports --help on all subcommands and emits structured JSON errors on failure", async () => {

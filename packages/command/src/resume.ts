@@ -9,7 +9,7 @@ const SECRET_FILE = "approval-secret.key";
 const DEFAULT_TTL_MS = 5 * 60_000;
 const TOKEN_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 
-interface PendingApproval {
+export interface PendingApproval {
   readonly id: string;
   readonly app: string;
   readonly command: string;
@@ -25,7 +25,6 @@ interface PendingApproval {
   readonly mac: string;
 }
 
-/** HMAC-authenticated single-use approval token minted for `needs_approval` commands. */
 export interface CreatedApproval {
   readonly token: string;
   readonly id: string;

@@ -55,7 +55,8 @@
     "@pol/pod": "*",
     "@pol/profiles": "*",
     "@pol/upgrade": "*",
-    "@pol/zu": "*"
+    "@pol/zu": "*",
+    "cordis": "*"
   },
   "devDependencies": {
     "@pol/app-kit": "*",

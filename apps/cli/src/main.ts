@@ -303,25 +303,6 @@ async function runFastSchema(argv: readonly string[]): Promise<number> {
   return 0;
 }
 
-function stripProfileFlag(argv: readonly string[]): { readonly profile?: string; readonly rest: string[] } {
-  let profile: string | undefined;
-  const rest: string[] = [];
-  for (let i = 0; i < argv.length; i++) {
-    const token = argv[i] ?? "";
-    if (token === "--profile") {
-      profile = argv[i + 1];
-      i += 1;
-      continue;
-    }
-    if (token.startsWith("--profile=")) {
-      profile = token.slice("--profile=".length);
-      continue;
-    }
-    rest.push(token);
-  }
-  return { ...(profile !== undefined ? { profile } : {}), rest };
-}
-
 async function isLocalAgentCommand(rest: readonly string[]): Promise<boolean> {
   const hasHost = rest.some((token) => token === "--host" || token.startsWith("--host="));
   if (hasHost) return false;
@@ -502,16 +483,6 @@ async function main(): Promise<number> {
     return runCommandCli(argv);
   }
 
-  const peek = stripProfileFlag(argv);
-  if (peek.profile === "mcp" && !argv.includes("--dump")) {
-    const { runMcpCli } = await import("./mcp.ts");
-    return runMcpCli(peek.rest);
-  }
-  if (peek.profile === "cli" && !argv.includes("--dump")) {
-    const { runCommandCli } = await import("./command.ts");
-    return runCommandCli(peek.rest);
-  }
-
   const [{ readFileSync }, { parseArgs }, { BootError, boot, ConfigError, compose, dump, parseLayer }, { isProfileName, profiles }] =
     await Promise.all([import("node:fs"), import("node:util"), import("@pol/boot"), import("@pol/profiles")]);
 
@@ -548,6 +519,17 @@ async function main(): Promise<number> {
       process.stderr.write(`pol: the ${values.profile} profile starts in the browser (apps/web), not here\n`);
       return 2;
     }
+    let bootOverlays = overlays;
+    let bootOptions: Parameters<typeof boot>[2];
+    if (profile.kind === "device") {
+      const { buildDeviceRuntimeBoot } = await import("./runtime.ts");
+      const prepared = await buildDeviceRuntimeBoot({
+        profile: values.profile as "cli" | "mcp" | "daemon",
+        explicitDir: false,
+      });
+      bootOverlays = [prepared.overlay, ...overlays];
+      bootOptions = { modules: prepared.modules };
+    }
     let stopping = false;
     let app: Awaited<ReturnType<typeof boot>> | undefined;
     const close = (started: NonNullable<typeof app>): void => {
@@ -566,8 +548,29 @@ async function main(): Promise<number> {
     };
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);
-    app = await boot(profile, overlays);
-    if (stopping) close(app);
+    app = await boot(profile, bootOverlays, bootOptions);
+    if (stopping) {
+      close(app);
+      return -1;
+    }
+    const mcpSvc = app.ctx.get("mcp", false) as { readonly done: Promise<number> } | undefined;
+    if (mcpSvc) {
+      const code = await mcpSvc.done;
+      await app.dispose();
+      return code;
+    }
+    const daemonSvc = app.ctx.get("daemon", false) as { readonly done: Promise<void> } | undefined;
+    if (daemonSvc) {
+      await daemonSvc.done;
+      await app.dispose();
+      return 0;
+    }
+    const cliRunner = app.ctx.get("cliRunner", false) as { readonly done?: Promise<number> } | undefined;
+    if (cliRunner?.done) {
+      const code = await cliRunner.done;
+      await app.dispose();
+      return code;
+    }
     return -1;
   } catch (err) {
     if (errorCodeOf(err).startsWith("ERR_PARSE_ARGS_")) {

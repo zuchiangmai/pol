@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { CommandRunContext } from "@pol/app-kit";
-import { type App, boot, compose, type Layer, type Patch } from "@pol/boot";
+import { type App, boot, compose, type Layer, type ModuleTable, type Patch, type Profile } from "@pol/boot";
 import { buildCliModules, readShippedEntries } from "@pol/bundle-cli/modules";
 import type { AppSchemaEntry } from "@pol/command";
 import {
@@ -29,15 +29,28 @@ export {
 
 const CITY_CONFIGURED_ROWS = ["app-passport", "app-workshop", "app-push"] as const;
 
-interface RuntimeOptions {
-  readonly profile: Extract<ProfileName, "cli" | "mcp">;
+export type DeviceNodeProfileName = Extract<ProfileName, "cli" | "mcp" | "daemon">;
+
+export interface RuntimeOptions {
+  readonly profile: DeviceNodeProfileName;
   readonly dir?: string;
   readonly city?: string;
   readonly local?: boolean;
   readonly target?: string;
   readonly confirmPolicy?: "prompt" | "deny" | "approve";
   readonly patches?: readonly Layer[];
+  readonly extraModules?: ModuleTable;
   readonly syncTimeoutMs?: number;
+  readonly explicitDir?: boolean;
+}
+
+export interface DeviceRuntimeBoot {
+  readonly profile: Profile;
+  readonly overlay: Layer;
+  readonly modules: ModuleTable;
+  readonly dataDir: string;
+  readonly cityDid: string;
+  readonly local: boolean;
 }
 
 export interface CommandRuntime {
@@ -74,14 +87,14 @@ function appNameOfRow(rowId: string): string | undefined {
   return undefined;
 }
 
-export async function startCommandRuntime(options: RuntimeOptions): Promise<CommandRuntime> {
-  const dataDir = resolve(options.dir && options.dir.trim() !== "" ? options.dir.trim() : defaultDataDir());
+export async function buildDeviceRuntimeBoot(options: RuntimeOptions): Promise<DeviceRuntimeBoot> {
+  const hasExplicitDir = options.explicitDir !== false && options.dir !== undefined && options.dir.trim() !== "";
+  const dataDir = resolve(hasExplicitDir ? (options.dir?.trim() ?? "") : defaultDataDir());
   const local = options.local === true;
   const target = options.target?.trim() ?? "";
   const marketDistDir = findMarketDistDir();
   const cityInfo = await resolveCityOption(options.city, dataDir, local);
   const hasKeyring = existsSync(join(dataDir, "keys-pol-keys.sqlite"));
-  const isMcp = options.profile === "mcp";
   const profile = profiles[options.profile];
 
   const excluded = new Set<string>();
@@ -89,7 +102,7 @@ export async function startCommandRuntime(options: RuntimeOptions): Promise<Comm
     excluded.add("sync");
     excluded.add("host");
   }
-  if (!isMcp && target !== "") {
+  if (options.profile === "cli" && target !== "") {
     const profileRows = compose(profile.layers).rows;
     const systemApps = new Map<string, string>();
     for (const row of profileRows) {
@@ -121,16 +134,17 @@ export async function startCommandRuntime(options: RuntimeOptions): Promise<Comm
     if (!needsMarketServices) excluded.add("names");
   }
 
+  const configuredDir = options.explicitDir === false ? "" : dataDir;
   const patches: Patch[] = [
     ...[...excluded].map((id): Patch => ({ op: "disabled", id, disabled: true })),
-    { op: "config", id: "node-storage", config: { dir: dataDir } },
+    ...(configuredDir !== "" ? [{ op: "config" as const, id: "node-storage", config: { dir: configuredDir } }] : []),
     { op: "config", id: "city", config: { city: cityInfo.did, label: cityInfo.label } },
     { op: "config", id: "apps", config: { key: "", target: "", lazy: true, shipped: readShippedEntries(marketDistDir) } },
     {
       op: "config",
       id: "commands",
       config: {
-        dir: dataDir,
+        dir: configuredDir,
         city: cityInfo.did,
         local,
         target,
@@ -171,9 +185,29 @@ export async function startCommandRuntime(options: RuntimeOptions): Promise<Comm
     patches.push({ op: "config", id: "confirm", config: { policy: options.confirmPolicy } });
   }
 
-  const runtimeOverlay: Layer = { source: "pol-cli-runtime", patches };
-  const modules = buildCliModules(marketDistDir);
-  const app = await boot(profile, [runtimeOverlay, ...(options.patches ?? [])], { modules });
+  const baseModules = buildCliModules(marketDistDir);
+  const modules: ModuleTable = options.extraModules ? { ...baseModules, ...options.extraModules } : baseModules;
+  return {
+    profile,
+    overlay: { source: "pol-cli-runtime", patches },
+    modules,
+    dataDir,
+    cityDid: cityInfo.did,
+    local,
+  };
+}
+
+export async function startCommandRuntime(options: RuntimeOptions): Promise<CommandRuntime> {
+  const prepared = await buildDeviceRuntimeBoot(options);
+  const overlays: Layer[] = [prepared.overlay];
+  if (options.profile === "mcp") {
+    overlays.push({
+      source: "pol-cli-runtime-mcp-idle",
+      patches: [{ op: "config", id: "mcp", config: { autoStart: false } }],
+    });
+  }
+  if (options.patches) overlays.push(...options.patches);
+  const app = await boot(prepared.profile, overlays, { modules: prepared.modules });
   const commands = app.ctx.commands;
 
   return {

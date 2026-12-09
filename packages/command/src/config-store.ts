@@ -22,7 +22,6 @@ export const CONFIG_SUBCOMMANDS = ["set", "get", "list", "unset"] as const;
 
 export type CliConfigKey = (typeof CONFIG_KEYS)[number];
 
-/** Persistent CLI user configuration stored in `config.json`. */
 export interface CliConfig {
   readonly city?: string;
   readonly host?: string;
@@ -85,7 +84,6 @@ export function nonEmptyEnv(raw: string | undefined): string | undefined {
   return trimmed !== undefined && trimmed !== "" ? trimmed : undefined;
 }
 
-/** Parses truthy (`1`, `true`, `yes`) and falsy (`0`, `false`, `no`) boolean env strings. */
 export function parseEnvBoolean(raw: string | undefined): boolean | undefined {
   const trimmed = raw?.trim().toLowerCase();
   if (trimmed === undefined || trimmed === "") return undefined;

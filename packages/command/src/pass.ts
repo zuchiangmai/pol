@@ -285,7 +285,6 @@ function normalizeScopePattern(pattern: string): string {
   return pattern.trim().replace(/\//g, ".");
 }
 
-/** Checks whether `pass` permits calling `app.command` with `effect`. */
 export function passAllows(pass: ScopedPass, app: string, command: string, effect?: CommandEffect): boolean {
   if (pass.effects !== undefined) {
     if (pass.effects.length === 0) return false;

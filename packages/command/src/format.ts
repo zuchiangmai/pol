@@ -196,7 +196,6 @@ export function formatHumanError(outcome: Extract<ActionOutcome<unknown>, { read
   return lines.join("\n");
 }
 
-/** Formats a `--dry-run` validation summary for human output. */
 export function formatDryRunHuman(data: {
   readonly app: string;
   readonly command: string;
@@ -250,7 +249,7 @@ export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
     "  pol plugin <init|build|check> [options]",
     "  pol completion <bash|zsh|fish>",
     "  pol agent <start|get|watch|approve|say|stop|list> --host <url> [options]",
-    "  pol --profile <host|dev|device|page|health|cli|mcp> [--patch <layer.json>]... [--dump]",
+    "  pol --profile <host|dev|device|page|health|cli|mcp|daemon> [--patch <layer.json>]... [--dump]",
     "",
     "Global Options:",
     "  --local                  Run offline using local device storage only",
@@ -275,7 +274,6 @@ export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
   ].join("\n");
 }
 
-/** Renders per-app `pol <app> --help` command overview text. */
 export function formatAppHelp(entry: AppSchemaEntry): string {
   const names = Object.keys(entry.commands);
   const width = names.reduce((max, name) => Math.max(max, name.length), 0);
@@ -317,7 +315,6 @@ function fieldValueHint(desc: FieldDescription): string {
   }
 }
 
-/** Renders per-command `pol <app> <command> --help` option and error documentation. */
 export function formatCommandHelp(entry: AppSchemaEntry, cmdName: string, descriptor: CommandDescriptor): string {
   const fields = descriptor.args.fields ?? {};
   const required = new Set(descriptor.args.req ?? []);

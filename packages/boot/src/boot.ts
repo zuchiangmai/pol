@@ -22,6 +22,9 @@ export const REQUIRED = {
     "ui-layout",
     "ui-city",
     "commands",
+    "cli-runner",
+    "mcp",
+    "daemon",
   ],
 } as const satisfies Record<TreeKind, readonly string[]>;
 

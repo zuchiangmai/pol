@@ -35,7 +35,24 @@ export const cliDeviceOverlay = {
   ],
 } as const satisfies Layer;
 
+export const cliLayer = {
+  source: "pol-cli-runner",
+  patches: [{ op: "insert", row: { id: "cli-runner", name: "@pol/command/cli-runner" } }],
+} as const satisfies Layer;
+
 export const mcpLayer = {
   source: "pol-mcp",
-  patches: [{ op: "config", id: "confirm", config: { policy: "deny" } }],
+  patches: [
+    { op: "config", id: "confirm", config: { policy: "deny" } },
+    { op: "insert", row: { id: "mcp", name: "@pol/command/mcp" } },
+  ],
+} as const satisfies Layer;
+
+export const daemonLayer = {
+  source: "pol-daemon",
+  patches: [
+    { op: "config", id: "confirm", config: { policy: "deny" } },
+    { op: "insert", row: { id: "cli-runner", name: "@pol/command/cli-runner" } },
+    { op: "insert", row: { id: "daemon", name: "@pol/command/daemon" } },
+  ],
 } as const satisfies Layer;

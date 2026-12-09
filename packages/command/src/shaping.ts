@@ -1,4 +1,3 @@
-/** Options for output field projection and array truncation. */
 export interface ShapingOptions {
   readonly fields?: readonly string[];
   readonly maxItems?: number;

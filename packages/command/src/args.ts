@@ -40,7 +40,6 @@ function rejectControlChars(label: string, value: string): string {
   return value;
 }
 
-/** Rejects strings containing disallowed ASCII control characters with `CliUsageError`. */
 export function assertNoControlChars(label: string, value: string): void {
   if (containsControlChar(value)) {
     throw new CliUsageError(`${label} contains invalid control characters`);

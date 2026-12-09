@@ -22,7 +22,17 @@ const brokenLoader = (reason: string) => async () => {
 const HEADLESS_DEVICE_ROWS = ["keys", "services", "env", "confirm", "data", "link", "store", "sync", "files", "projections"] as const;
 
 test("REQUIRED unifies device kernel and page UI rows while excluding views, apps, and ui", () => {
-  expect(REQUIRED.device).toEqual([...HEADLESS_DEVICE_ROWS, "ui-renderer", "locale", "ui-layout", "ui-city", "commands"]);
+  expect(REQUIRED.device).toEqual([
+    ...HEADLESS_DEVICE_ROWS,
+    "ui-renderer",
+    "locale",
+    "ui-layout",
+    "ui-city",
+    "commands",
+    "cli-runner",
+    "mcp",
+    "daemon",
+  ]);
   expect(REQUIRED.device).not.toContain("views");
   expect(REQUIRED.device).not.toContain("apps");
   expect(REQUIRED.device).not.toContain("ui");
