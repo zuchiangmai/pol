@@ -144,7 +144,15 @@ const SCREENS: Readonly<Record<string, () => Promise<Element>>> = {
   "no-one": () => open({ me: false }),
   "me-key": () => open({ sub: "me/key" }),
   services: () => open({ sub: "services" }),
-  lang: () => open({ sub: "lang" }),
+  lang: async () => {
+    const box = await open({ sub: "lang" });
+    const deadline = performance.now() + 10_000;
+    while (!box.querySelector('button.hl-lang-pick[role="combobox"]')) {
+      if (performance.now() >= deadline) throw new Error("timed out waiting for language select");
+      await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 10)));
+    }
+    return box;
+  },
   "lang-open": () => open({ sub: "lang/ja" }),
   data: () => open({ sub: "data" }),
   "data-counting": () => open({ sub: "data", settled: false }),
