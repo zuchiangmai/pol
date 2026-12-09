@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type Live, readLive } from "@pol/boot/config";
+import { asObject } from "@pol/svc-kit";
 
 export type SandboxLanguage = "sh" | "js" | "py";
 
@@ -12,6 +13,8 @@ export interface SandboxExecRequest {
   readonly maxOutputBytes?: number;
   readonly signal?: AbortSignal;
   readonly env?: Readonly<Record<string, string>>;
+  readonly sessionId?: string;
+  readonly cwd?: string;
 }
 
 export interface SandboxExecResult {
@@ -25,6 +28,8 @@ export interface SandboxExecResult {
 export interface SandboxBackend {
   readonly name: string;
   exec(req: SandboxExecRequest): Promise<SandboxExecResult>;
+  closeSession?(sessionId: string): Promise<void>;
+  dispose?(): Promise<void>;
 }
 
 export interface IronProxyConfig {
@@ -45,12 +50,17 @@ export interface ExeDevSandboxOptions {
   readonly ironProxy?: Live<IronProxyConfig | undefined> | (() => IronProxyConfig | undefined);
   readonly fetcher?: typeof fetch;
   readonly namePrefix?: string;
+  readonly sessionIdleTtlMs?: Live<number> | (() => number);
+  readonly maxSessions?: Live<number> | (() => number);
+  readonly onCleanupError?: (vmName: string, err: unknown) => void;
 }
 
 const ENV_KEY = /^[A-Z_][A-Z0-9_]{0,63}$/;
 const INTEGRATION_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
-const DEFAULT_MAX_OUTPUT = 64_000;
+const DEFAULT_MAX_OUTPUT_BYTES = 64_000;
 const CLEANUP_TIMEOUT_MS = 10_000;
+const DEFAULT_SESSION_IDLE_TTL_MS = 600_000;
+const DEFAULT_MAX_SESSIONS = 16;
 
 export function isBlockedHost(raw: string): boolean {
   const host = raw
@@ -79,11 +89,12 @@ export function parseProxyTokens(raw: string | undefined): Record<string, string
   } catch {
     throw new Error("iron-proxy tokens must be a valid JSON object");
   }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+  const obj = asObject(parsed);
+  if (!obj) {
     throw new Error("iron-proxy tokens must be a JSON object");
   }
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+  for (const [k, v] of Object.entries(obj)) {
     if (!ENV_KEY.test(k)) throw new Error(`invalid iron-proxy token env key: ${k}`);
     if (typeof v !== "string" || v.length === 0) throw new Error(`iron-proxy token for ${k} must be a non-empty string`);
     out[k] = v;
@@ -131,20 +142,23 @@ function clampOutput(text: string, limit: number): string {
   return `${text.slice(0, limit)}\n[truncated ${text.length - limit} chars]`;
 }
 
-function buildRemoteCommand(req: SandboxExecRequest, env: Readonly<Record<string, string>>): string {
+function buildRemoteCommand(req: SandboxExecRequest, env: Readonly<Record<string, string>>, runId?: string): string {
   const b64 = Buffer.from(req.code, "utf8").toString("base64");
   const exports = Object.entries(env)
     .filter(([k]) => ENV_KEY.test(k))
     .map(([k, v]) => `export ${k}=${shellQuote(v)}`)
     .join("; ");
   const prefix = exports ? `${exports}; ` : "";
-  const runner =
-    req.language === "js"
-      ? `printf %s ${shellQuote(b64)} | base64 -d > /tmp/run.mjs && node /tmp/run.mjs`
-      : req.language === "py"
-        ? `printf %s ${shellQuote(b64)} | base64 -d > /tmp/run.py && python3 /tmp/run.py`
-        : `printf %s ${shellQuote(b64)} | base64 -d > /tmp/run.sh && sh /tmp/run.sh`;
-  return `${prefix}${runner}`;
+  const cwd = req.cwd ?? "/workspace";
+  const cdPart = `mkdir -p /workspace && cd ${shellQuote(cwd)} && `;
+  const ext = req.language === "js" ? "mjs" : req.language === "py" ? "py" : "sh";
+  const bin = req.language === "js" ? "node" : req.language === "py" ? "python3" : "sh";
+  if (!runId) {
+    const scriptPath = `/tmp/run.${ext}`;
+    return `${prefix}${cdPart}printf %s ${shellQuote(b64)} | base64 -d > ${scriptPath} && ${bin} ${scriptPath}`;
+  }
+  const scriptPath = `./.pol-run-${runId}.${ext}`;
+  return `${prefix}${cdPart}printf %s ${shellQuote(b64)} | base64 -d > ${scriptPath} && { ${bin} ${scriptPath}; __rc=$?; rm -f ${scriptPath}; exit $__rc; }`;
 }
 
 function parseExitCode(res: Response): number {
@@ -173,8 +187,8 @@ function parseNdjsonBody(
     } catch {
       continue;
     }
-    if (!frame || typeof frame !== "object" || Array.isArray(frame)) continue;
-    const obj = frame as Record<string, unknown>;
+    const obj = asObject(frame);
+    if (!obj) continue;
     if (typeof obj.stdout === "string") {
       outChunks.push(Buffer.from(obj.stdout, "base64"));
       sawFrame = true;
@@ -213,6 +227,7 @@ function combineSignals(
     timedOut = true;
     controller.abort(new Error(`sandbox timed out after ${timeoutMs}ms`));
   }, timeoutMs);
+  timer.unref?.();
   const onOuter = (): void => {
     controller.abort(outer?.reason ?? new Error("aborted"));
   };
@@ -230,10 +245,49 @@ function combineSignals(
   };
 }
 
+interface SessionEntry {
+  readonly sessionId: string;
+  readonly vmName: string;
+  lastToken: string;
+  lastUsedAt: number;
+  activeCount: number;
+  closed: boolean;
+  idleTimer: ReturnType<typeof setTimeout> | undefined;
+}
+
 export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   const fetcher = opts.fetcher ?? fetch;
   const base = opts.baseUrl.replace(/\/+$/, "");
   const prefix = (opts.namePrefix ?? "pol-sbx").replace(/[^a-z0-9-]/gi, "-").toLowerCase();
+
+  const sessions = new Map<string, SessionEntry>();
+  const booting = new Map<string, Promise<SessionEntry>>();
+  const closedDuringBoot = new Set<string>();
+  const closingByVm = new Map<string, Promise<void>>();
+  const closingBySession = new Map<string, Promise<void>>();
+  let disposed = false;
+
+  const readToken = (): string | undefined => (typeof opts.token === "function" ? opts.token() : readLive(opts.token));
+
+  const readIdleTtlMs = (): number => {
+    const raw =
+      opts.sessionIdleTtlMs === undefined
+        ? DEFAULT_SESSION_IDLE_TTL_MS
+        : typeof opts.sessionIdleTtlMs === "function"
+          ? opts.sessionIdleTtlMs()
+          : readLive(opts.sessionIdleTtlMs);
+    return Number.isFinite(raw) && raw > 0 ? Math.trunc(raw) : DEFAULT_SESSION_IDLE_TTL_MS;
+  };
+
+  const readMaxSessions = (): number => {
+    const raw =
+      opts.maxSessions === undefined
+        ? DEFAULT_MAX_SESSIONS
+        : typeof opts.maxSessions === "function"
+          ? opts.maxSessions()
+          : readLive(opts.maxSessions);
+    return Number.isFinite(raw) && raw >= 1 ? Math.trunc(raw) : DEFAULT_MAX_SESSIONS;
+  };
 
   const postExec = async (
     command: string,
@@ -260,56 +314,291 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     return { status: res.status, exitCode: fallbackExit, stdout: text, stderr: "" };
   };
 
+  const removeVm = async (vmName: string, fallbackToken: string): Promise<void> => {
+    const existing = closingByVm.get(vmName);
+    if (existing) return existing;
+    const task = (async () => {
+      const tok = readToken() ?? fallbackToken;
+      if (!tok) {
+        opts.onCleanupError?.(vmName, new Error("exe.dev sandbox token is not configured"));
+        return;
+      }
+      const rmSignal = combineSignals(CLEANUP_TIMEOUT_MS);
+      try {
+        const res = await postExec(`rm ${vmName}`, tok, rmSignal.signal);
+        if (res.status >= 400 || res.exitCode !== 0) {
+          const detail = (res.stderr || res.stdout).trim();
+          throw new Error(`exe.dev rm failed (${res.status}/${res.exitCode}): ${detail}`);
+        }
+      } catch (err) {
+        opts.onCleanupError?.(vmName, err);
+      } finally {
+        rmSignal.cleanup();
+      }
+    })().finally(() => {
+      closingByVm.delete(vmName);
+    });
+    closingByVm.set(vmName, task);
+    return task;
+  };
+
+  const destroyEntry = (entry: SessionEntry): Promise<void> => {
+    if (entry.idleTimer !== undefined) {
+      clearTimeout(entry.idleTimer);
+      entry.idleTimer = undefined;
+    }
+    entry.closed = true;
+    if (sessions.get(entry.sessionId) === entry) {
+      sessions.delete(entry.sessionId);
+    }
+    const task = removeVm(entry.vmName, entry.lastToken).finally(() => {
+      if (closingBySession.get(entry.sessionId) === task) {
+        closingBySession.delete(entry.sessionId);
+      }
+    });
+    closingBySession.set(entry.sessionId, task);
+    return task;
+  };
+
+  const armIdleTimer = (entry: SessionEntry): void => {
+    if (entry.idleTimer !== undefined) {
+      clearTimeout(entry.idleTimer);
+      entry.idleTimer = undefined;
+    }
+    if (entry.closed || disposed || entry.activeCount > 0) return;
+    const ttlMs = readIdleTtlMs();
+    const timer = setTimeout(() => {
+      entry.idleTimer = undefined;
+      void destroyEntry(entry);
+    }, ttlMs);
+    timer.unref?.();
+    entry.idleTimer = timer;
+  };
+
+  const readVmConfig = () => {
+    const token = readToken();
+    if (!token) throw new Error("exe.dev sandbox token is not configured");
+    const egress = readLive(opts.egress);
+    if (egress !== "integrations" && egress !== "none" && egress !== "all") {
+      throw new Error(`unsupported exe.dev egress policy: ${String(egress)}`);
+    }
+    const standalone =
+      opts.standalone === undefined ? true : typeof opts.standalone === "function" ? opts.standalone() : readLive(opts.standalone);
+    const rawIntegrations =
+      opts.integrations === undefined ? [] : typeof opts.integrations === "function" ? opts.integrations() : readLive(opts.integrations);
+    const integrations = egress === "none" ? [] : rawIntegrations.map((s) => s.trim()).filter((s) => INTEGRATION_NAME.test(s));
+    const proxyCfg =
+      opts.ironProxy === undefined ? undefined : typeof opts.ironProxy === "function" ? opts.ironProxy() : readLive(opts.ironProxy);
+    const proxyEnv = buildIronProxyEnv(proxyCfg);
+    return { token, egress, standalone, integrations, proxyEnv };
+  };
+
+  const createVm = async (
+    cfg: {
+      readonly token: string;
+      readonly egress: ExeEgressPolicy;
+      readonly standalone: boolean;
+      readonly integrations: readonly string[];
+    },
+    signal: AbortSignal,
+  ): Promise<string> => {
+    const vmName = `${prefix}-${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    const flags = [
+      "new",
+      ...(cfg.standalone ? ["--sandbox"] : []),
+      "--no-email",
+      "--name",
+      vmName,
+      "--image",
+      shellQuote(opts.image),
+      `--egress=${cfg.egress}`,
+      ...cfg.integrations.map((item) => `--integration=${item}`),
+    ];
+    const createRes = await postExec(flags.join(" "), cfg.token, signal);
+    if (createRes.status >= 400 || createRes.exitCode !== 0) {
+      const detail = (createRes.stderr || createRes.stdout).trim();
+      throw new Error(`exe.dev create failed (${createRes.status}/${createRes.exitCode}): ${detail}`);
+    }
+    return vmName;
+  };
+
+  const evictOldestIfFull = async (): Promise<void> => {
+    const maxSessions = readMaxSessions();
+    while (sessions.size >= maxSessions) {
+      let victim: SessionEntry | undefined;
+      for (const candidate of sessions.values()) {
+        if (candidate.activeCount === 0) {
+          if (!victim || victim.activeCount > 0 || candidate.lastUsedAt < victim.lastUsedAt) {
+            victim = candidate;
+          }
+        } else if (!victim || (victim.activeCount > 0 && candidate.lastUsedAt < victim.lastUsedAt)) {
+          victim = candidate;
+        }
+      }
+      if (!victim) break;
+      await destroyEntry(victim);
+    }
+  };
+
+  const acquireSession = async (
+    sessionId: string,
+    cfg: {
+      readonly token: string;
+      readonly egress: ExeEgressPolicy;
+      readonly standalone: boolean;
+      readonly integrations: readonly string[];
+    },
+    timeoutMs: number,
+    outerSignal?: AbortSignal,
+  ): Promise<SessionEntry> => {
+    if (disposed) throw new Error("exe.dev sandbox backend has been disposed");
+    const inflightClose = closingBySession.get(sessionId);
+    if (inflightClose) await inflightClose;
+
+    const existing = sessions.get(sessionId);
+    if (existing && !existing.closed) {
+      if (existing.idleTimer !== undefined) {
+        clearTimeout(existing.idleTimer);
+        existing.idleTimer = undefined;
+      }
+      existing.lastToken = cfg.token;
+      existing.lastUsedAt = Date.now();
+      existing.activeCount += 1;
+      return existing;
+    }
+
+    const pending = booting.get(sessionId);
+    if (pending) {
+      const booted = await pending;
+      if (booted.closed || disposed) throw new Error("exe.dev sandbox session closed during startup");
+      if (booted.idleTimer !== undefined) {
+        clearTimeout(booted.idleTimer);
+        booted.idleTimer = undefined;
+      }
+      booted.lastToken = cfg.token;
+      booted.lastUsedAt = Date.now();
+      booted.activeCount += 1;
+      return booted;
+    }
+
+    closedDuringBoot.delete(sessionId);
+    const bootTask = (async (): Promise<SessionEntry> => {
+      await evictOldestIfFull();
+      const bootSignal = combineSignals(timeoutMs, outerSignal);
+      let vmName: string | undefined;
+      try {
+        vmName = await createVm(cfg, bootSignal.signal);
+        const initRes = await postExec(`ssh ${vmName} -- sh -lc 'mkdir -p /workspace'`, cfg.token, bootSignal.signal);
+        if (initRes.status >= 400 || initRes.exitCode !== 0) {
+          const detail = (initRes.stderr || initRes.stdout).trim();
+          throw new Error(`exe.dev workspace init failed (${initRes.status}/${initRes.exitCode}): ${detail}`);
+        }
+        const entry: SessionEntry = {
+          sessionId,
+          vmName,
+          lastToken: cfg.token,
+          lastUsedAt: Date.now(),
+          activeCount: 0,
+          closed: false,
+          idleTimer: undefined,
+        };
+        if (disposed || closedDuringBoot.has(sessionId)) {
+          closedDuringBoot.delete(sessionId);
+          entry.closed = true;
+          await removeVm(vmName, cfg.token);
+          throw new Error("exe.dev sandbox session closed during startup");
+        }
+        sessions.set(sessionId, entry);
+        return entry;
+      } catch (err) {
+        if (vmName && !sessions.has(sessionId) && !closingByVm.has(vmName)) {
+          await removeVm(vmName, cfg.token);
+        }
+        throw err;
+      } finally {
+        bootSignal.cleanup();
+      }
+    })().finally(() => {
+      if (booting.get(sessionId) === bootTask) booting.delete(sessionId);
+    });
+
+    booting.set(sessionId, bootTask);
+    const entry = await bootTask;
+    entry.activeCount += 1;
+    entry.lastUsedAt = Date.now();
+    return entry;
+  };
+
   return {
     name: "exe.dev",
     async exec(req) {
-      const token = typeof opts.token === "function" ? opts.token() : readLive(opts.token);
-      if (!token) throw new Error("exe.dev sandbox token is not configured");
-      const egress = readLive(opts.egress);
-      if (egress !== "integrations" && egress !== "none" && egress !== "all") {
-        throw new Error(`unsupported exe.dev egress policy: ${String(egress)}`);
-      }
-      const standalone =
-        opts.standalone === undefined ? true : typeof opts.standalone === "function" ? opts.standalone() : readLive(opts.standalone);
-      const rawIntegrations =
-        opts.integrations === undefined ? [] : typeof opts.integrations === "function" ? opts.integrations() : readLive(opts.integrations);
-      const integrations = egress === "none" ? [] : rawIntegrations.map((s) => s.trim()).filter((s) => INTEGRATION_NAME.test(s));
-      const proxyCfg =
-        opts.ironProxy === undefined ? undefined : typeof opts.ironProxy === "function" ? opts.ironProxy() : readLive(opts.ironProxy);
-      const proxyEnv = buildIronProxyEnv(proxyCfg);
-      const mergedEnv: Record<string, string> = { ...proxyEnv };
+      const cfg = readVmConfig();
+      const mergedEnv: Record<string, string> = { ...cfg.proxyEnv };
       if (req.env) {
         for (const [k, v] of Object.entries(req.env)) {
           if (ENV_KEY.test(k) && !(k in mergedEnv)) mergedEnv[k] = v;
         }
       }
-      const vmName = `${prefix}-${randomUUID().replace(/-/g, "").slice(0, 12)}`;
-      const maxBytes = req.maxOutputBytes ?? DEFAULT_MAX_OUTPUT;
-      const runSignal = combineSignals(req.timeoutMs, req.signal);
-      let created = false;
-      try {
-        const exeEgress = egress === "all" ? "all" : "integrations";
-        const flags = [
-          "new",
-          ...(standalone ? ["--sandbox"] : []),
-          "--no-email",
-          "--name",
-          vmName,
-          "--image",
-          shellQuote(opts.image),
-          `--egress=${exeEgress}`,
-          ...integrations.map((item) => `--integration=${item}`),
-        ];
-        const createCmd = flags.join(" ");
-        const createRes = await postExec(createCmd, token, runSignal.signal);
-        if (createRes.status >= 400 || createRes.exitCode !== 0) {
-          const detail = (createRes.stderr || createRes.stdout).trim();
-          throw new Error(`exe.dev create failed (${createRes.status}/${createRes.exitCode}): ${detail}`);
+      const maxBytes = req.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
+      const sessionId = req.sessionId?.trim();
+
+      if (sessionId) {
+        const bootGuard = combineSignals(req.timeoutMs, req.signal);
+        let entry: SessionEntry;
+        try {
+          entry = await acquireSession(sessionId, cfg, req.timeoutMs, req.signal);
+        } catch (err) {
+          if (bootGuard.didTimeout()) {
+            return {
+              stdout: "",
+              stderr: `sandbox timed out after ${req.timeoutMs}ms`,
+              exitCode: 124,
+              timedOut: true,
+            };
+          }
+          throw err;
+        } finally {
+          bootGuard.cleanup();
         }
-        created = true;
+
+        const runSignal = combineSignals(req.timeoutMs, req.signal);
+        try {
+          const runId = randomUUID().replace(/-/g, "").slice(0, 8);
+          const inner = buildRemoteCommand(req, mergedEnv, runId);
+          const execCmd = `ssh ${entry.vmName} -- sh -lc ${shellQuote(inner)}`;
+          const execRes = await postExec(execCmd, cfg.token, runSignal.signal);
+          return {
+            stdout: clampOutput(execRes.stdout, maxBytes),
+            stderr: clampOutput(execRes.stderr, maxBytes),
+            exitCode: execRes.exitCode,
+            sandboxId: entry.vmName,
+          };
+        } catch (err) {
+          if (runSignal.didTimeout()) {
+            return {
+              stdout: "",
+              stderr: `sandbox timed out after ${req.timeoutMs}ms`,
+              exitCode: 124,
+              timedOut: true,
+              sandboxId: entry.vmName,
+            };
+          }
+          throw err;
+        } finally {
+          runSignal.cleanup();
+          entry.activeCount = Math.max(0, entry.activeCount - 1);
+          entry.lastUsedAt = Date.now();
+          armIdleTimer(entry);
+        }
+      }
+
+      const runSignal = combineSignals(req.timeoutMs, req.signal);
+      let vmName: string | undefined;
+      try {
+        vmName = await createVm(cfg, runSignal.signal);
         const inner = buildRemoteCommand(req, mergedEnv);
         const execCmd = `ssh ${vmName} -- sh -lc ${shellQuote(inner)}`;
-        const execRes = await postExec(execCmd, token, runSignal.signal);
+        const execRes = await postExec(execCmd, cfg.token, runSignal.signal);
         return {
           stdout: clampOutput(execRes.stdout, maxBytes),
           stderr: clampOutput(execRes.stderr, maxBytes),
@@ -323,23 +612,49 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
             stderr: `sandbox timed out after ${req.timeoutMs}ms`,
             exitCode: 124,
             timedOut: true,
-            sandboxId: vmName,
+            ...(vmName ? { sandboxId: vmName } : {}),
           };
         }
         throw err;
       } finally {
         runSignal.cleanup();
-        if (created) {
-          const rmSignal = combineSignals(CLEANUP_TIMEOUT_MS);
-          try {
-            await postExec(`rm ${vmName}`, token, rmSignal.signal);
-          } catch {
-            undefined;
-          } finally {
-            rmSignal.cleanup();
-          }
+        if (vmName) {
+          await removeVm(vmName, cfg.token);
         }
       }
+    },
+
+    async closeSession(sessionId: string): Promise<void> {
+      const key = sessionId.trim();
+      if (!key) return;
+      if (booting.has(key)) {
+        closedDuringBoot.add(key);
+      }
+      const existing = sessions.get(key);
+      if (existing) {
+        await destroyEntry(existing);
+      }
+      const pendingBoot = booting.get(key);
+      if (pendingBoot) {
+        await pendingBoot.catch(() => undefined);
+      }
+      const pendingClose = closingBySession.get(key);
+      if (pendingClose) {
+        await pendingClose;
+      }
+    },
+
+    async dispose(): Promise<void> {
+      disposed = true;
+      for (const key of booting.keys()) {
+        closedDuringBoot.add(key);
+      }
+      const entries = [...sessions.values()];
+      await Promise.allSettled([
+        ...entries.map((entry) => destroyEntry(entry)),
+        ...[...booting.values()].map((p) => p.catch(() => undefined)),
+        ...closingByVm.values(),
+      ]);
     },
   };
 }

@@ -1,6 +1,9 @@
+import { posix } from "node:path";
 import { type Live, readLive } from "@pol/boot/config";
 import type { Storage } from "@pol/host";
+import { asArray, asObject } from "@pol/svc-kit";
 import { decode, resolvePath } from "@pol/zu";
+import { CodemodeScratchpad, DEFAULT_CODEMODE_MAX_OUTPUT_BYTES, MAX_CODEMODE_TIMEOUT_MS, runCodemode } from "./codemode.ts";
 import type { SandboxBackend, SandboxLanguage } from "./sandbox.ts";
 
 export interface ToolRunContext {
@@ -8,14 +11,30 @@ export interface ToolRunContext {
   readonly asker: string;
   readonly jobId: string;
   readonly signal: AbortSignal;
+  readonly includeSandbox?: boolean;
 }
 
 export interface AgentTool {
   readonly name: string;
   readonly description: string;
   readonly parameters: Record<string, unknown>;
+  readonly requiresSandbox?: boolean;
   readonly needsApproval?: boolean | ((input: Record<string, unknown>, ctx: ToolRunContext) => boolean);
   execute(input: Record<string, unknown>, ctx: ToolRunContext): Promise<unknown>;
+}
+
+export interface ServiceCallSummary {
+  readonly name: string;
+  readonly doc?: string;
+  readonly args?: unknown;
+  readonly ret?: unknown;
+  readonly errs?: Readonly<Record<string, string>>;
+}
+
+export interface ServiceSummary {
+  readonly name: string;
+  readonly doc?: string;
+  readonly calls: readonly ServiceCallSummary[];
 }
 
 export interface OpenAiToolSpec {
@@ -42,6 +61,31 @@ export function isPrivateRecordType(type: string | undefined): boolean {
   return type === "me" || (type?.startsWith("me/") ?? false);
 }
 
+export interface ResolvedWorkspacePath {
+  readonly relPath: string;
+  readonly absPath: string;
+}
+
+export function resolveWorkspacePath(rawPath: unknown, allowRoot = true): ResolvedWorkspacePath {
+  if (rawPath !== undefined && typeof rawPath !== "string") {
+    throw new Error("workspace path must be a string");
+  }
+  const raw = typeof rawPath === "string" ? rawPath.trim() : "";
+  if (raw.includes("\u0000")) {
+    throw new Error("workspace path must not contain null bytes");
+  }
+  const effective = raw === "" ? "." : raw;
+  const absPath = effective.startsWith("/") ? posix.normalize(effective) : posix.resolve("/workspace", effective);
+  if (absPath !== "/workspace" && !absPath.startsWith("/workspace/")) {
+    throw new Error(`path "${raw}" escapes /workspace`);
+  }
+  const relPath = absPath === "/workspace" ? "." : absPath.slice("/workspace/".length);
+  if (!allowRoot && relPath === ".") {
+    throw new Error("a file path inside /workspace is required");
+  }
+  return { relPath, absPath };
+}
+
 function toJsonSafe(value: unknown): unknown {
   return JSON.parse(
     JSON.stringify(value, (_key, item: unknown) => {
@@ -62,54 +106,375 @@ function matchesQuery(value: unknown, query: string): boolean {
   }
 }
 
+function encodeSearchCursor(by: string, type: string, key: string): string {
+  return Buffer.from(JSON.stringify([by, type, key]), "utf8").toString("base64url");
+}
+
+function decodeSearchCursor(raw: string): readonly [string, string, string] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+  } catch {
+    throw new Error("invalid search_records cursor");
+  }
+  const arr = asArray(parsed);
+  if (!arr || arr.length !== 3 || typeof arr[0] !== "string" || typeof arr[1] !== "string" || typeof arr[2] !== "string") {
+    throw new Error("invalid search_records cursor");
+  }
+  return [arr[0], arr[1], arr[2]];
+}
+
+function tokenizeSearchText(text: string): string[] {
+  const normalized = text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
+  const parts = normalized.split(/[^a-z0-9_]+/).filter((t) => t.length > 0);
+  const out: string[] = [];
+  for (const part of parts) {
+    out.push(part);
+    if (part.includes("_")) {
+      for (const sub of part.split("_")) {
+        if (sub.length > 0) out.push(sub);
+      }
+    }
+  }
+  return out;
+}
+
+function schemaText(schema: unknown): string {
+  const obj = asObject(schema);
+  if (!obj) return "";
+  const chunks: string[] = [];
+  if (typeof obj.description === "string") chunks.push(obj.description);
+  if (typeof obj.doc === "string") chunks.push(obj.doc);
+  const props = asObject(obj.properties) ?? asObject(obj.fields);
+  if (props) {
+    for (const [key, val] of Object.entries(props)) {
+      chunks.push(key);
+      chunks.push(schemaText(val));
+    }
+  }
+  return chunks.join(" ");
+}
+
+interface SearchableCapability {
+  readonly kind: "tool" | "service";
+  readonly name: string;
+  readonly service?: string;
+  readonly call?: string;
+  readonly description: string;
+  readonly parameters: unknown;
+  readonly tokens: readonly string[];
+}
+
+function rankCapabilities(items: readonly SearchableCapability[], rawQuery: string, limit: number): Array<Record<string, unknown>> {
+  const queryTokens = tokenizeSearchText(rawQuery);
+  if (queryTokens.length === 0) {
+    return [...items]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .slice(0, limit)
+      .map((item) => ({
+        kind: item.kind,
+        name: item.name,
+        ...(item.service ? { service: item.service } : {}),
+        ...(item.call ? { call: item.call } : {}),
+        description: item.description,
+        parameters: item.parameters,
+        score: 1,
+      }));
+  }
+
+  const docCount = Math.max(1, items.length);
+  const avgDocLen = items.reduce((sum, d) => sum + Math.max(1, d.tokens.length), 0) / docCount;
+  const docFreq = new Map<string, number>();
+  for (const q of new Set(queryTokens)) {
+    let df = 0;
+    for (const item of items) {
+      if (item.tokens.some((tok) => tok === q || tok.startsWith(q) || tok.includes(q))) df++;
+    }
+    docFreq.set(q, df);
+  }
+
+  const k1 = 1.2;
+  const b = 0.75;
+  const scored: Array<{ readonly item: SearchableCapability; readonly score: number }> = [];
+
+  for (const item of items) {
+    const tfMap = new Map<string, number>();
+    for (const tok of item.tokens) {
+      tfMap.set(tok, (tfMap.get(tok) ?? 0) + 1);
+    }
+    const docLen = Math.max(1, item.tokens.length);
+    let score = 0;
+    for (const q of queryTokens) {
+      let tf = tfMap.get(q) ?? 0;
+      if (tf === 0) {
+        for (const [tok, count] of tfMap) {
+          if (tok.startsWith(q)) tf += count * 0.7;
+          else if (q.length >= 3 && tok.includes(q)) tf += count * 0.4;
+        }
+      }
+      if (tf <= 0) continue;
+      const df = docFreq.get(q) ?? 0;
+      const idf = Math.log(1 + (docCount - df + 0.5) / (df + 0.5));
+      const numer = tf * (k1 + 1);
+      const denom = tf + k1 * (1 - b + b * (docLen / avgDocLen));
+      score += idf * (numer / denom);
+    }
+    if (item.name.toLowerCase() === rawQuery.trim().toLowerCase()) {
+      score += 5;
+    }
+    if (score > 0) {
+      scored.push({ item, score: Math.round(score * 1000) / 1000 });
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name));
+  return scored.slice(0, limit).map(({ item, score }) => ({
+    kind: item.kind,
+    name: item.name,
+    ...(item.service ? { service: item.service } : {}),
+    ...(item.call ? { call: item.call } : {}),
+    description: item.description,
+    parameters: item.parameters,
+    score,
+  }));
+}
+
+const WORKSPACE_FS_PRELUDE = `
+const rootReal = fs.realpathSync(process.cwd());
+const ensureInsideRoot = (candidate) => {
+  if (candidate !== rootReal && !candidate.startsWith(rootReal + path.sep)) {
+    throw new Error("resolved path escapes /workspace");
+  }
+};
+const resolveExisting = (rel) => {
+  const full = path.resolve(rootReal, rel);
+  ensureInsideRoot(full);
+  const real = fs.realpathSync(full);
+  ensureInsideRoot(real);
+  return real;
+};
+const resolveForWrite = (rel) => {
+  const full = path.resolve(rootReal, rel);
+  ensureInsideRoot(full);
+  let probe = full;
+  while (!fs.existsSync(probe)) {
+    const parent = path.dirname(probe);
+    if (parent === probe) break;
+    probe = parent;
+  }
+  ensureInsideRoot(fs.realpathSync(probe));
+  let stat = null;
+  try {
+    stat = fs.lstatSync(full);
+  } catch {
+    stat = null;
+  }
+  if (stat && stat.isSymbolicLink()) {
+    ensureInsideRoot(fs.realpathSync(full));
+  }
+  return full;
+};
+const globToRegex = (glob) => {
+  let out = "^";
+  for (let i = 0; i < glob.length; i++) {
+    const ch = glob[i];
+    if (ch === "*") {
+      if (glob[i + 1] === "*") {
+        if (glob[i + 2] === "/") {
+          out += "(?:.+/)?";
+          i += 2;
+        } else {
+          out += ".*";
+          i += 1;
+        }
+      } else {
+        out += "[^/]*";
+      }
+    } else if (ch === "?") {
+      out += "[^/]";
+    } else if (ch === "{") {
+      const close = glob.indexOf("}", i + 1);
+      if (close !== -1) {
+        const alts = glob
+          .slice(i + 1, close)
+          .split(",")
+          .map((s) => s.replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&"));
+        out += "(?:" + alts.join("|") + ")";
+        i = close;
+      } else {
+        out += "\\\\{";
+      }
+    } else if (".+^$()|[]\\\\".includes(ch)) {
+      out += "\\\\" + ch;
+    } else {
+      out += ch;
+    }
+  }
+  out += "$";
+  return new RegExp(out, "i");
+};
+const matchesGlob = (relPosix, glob) => {
+  const rx = globToRegex(glob);
+  if (glob.includes("/")) return rx.test(relPosix);
+  const base = path.posix.basename(relPosix);
+  return rx.test(base) || rx.test(relPosix);
+};
+const SKIP_DIRS = new Set([".git", "node_modules"]);
+const isInternalTempFile = (name) => name.startsWith(".pol-run-");
+const walkFiles = (startReal, out = []) => {
+  const st = fs.statSync(startReal);
+  if (st.isFile()) {
+    if (isInternalTempFile(path.basename(startReal))) return out;
+    const rel = path.relative(rootReal, startReal).split(path.sep).join("/");
+    out.push({ real: startReal, rel });
+    return out;
+  }
+  if (!st.isDirectory()) return out;
+  const entries = fs.readdirSync(startReal, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    if (SKIP_DIRS.has(entry.name) || isInternalTempFile(entry.name)) continue;
+    const childFull = path.join(startReal, entry.name);
+    let childReal;
+    try {
+      childReal = fs.realpathSync(childFull);
+      ensureInsideRoot(childReal);
+    } catch {
+      continue;
+    }
+    let childStat;
+    try {
+      childStat = fs.statSync(childReal);
+    } catch {
+      continue;
+    }
+    if (childStat.isDirectory()) {
+      walkFiles(childReal, out);
+    } else if (childStat.isFile()) {
+      const rel = path.relative(rootReal, childReal).split(path.sep).join("/");
+      out.push({ real: childReal, rel });
+    }
+  }
+  return out;
+};
+`;
+
+const boundRegistries = new WeakMap<AgentTool, ToolRegistry>();
+
 export interface BuiltinToolOptions {
   readonly storage?: Storage;
   readonly getSandbox: () => SandboxBackend | undefined;
   readonly sandboxTimeoutMs: Live<number>;
   readonly sandboxMaxOutputBytes?: Live<number>;
   readonly sandboxAutoApprove: Live<boolean>;
+  readonly listServices?: (asker: string) => readonly ServiceSummary[];
+  readonly getActiveTools?: (includeSandbox: boolean) => readonly AgentTool[];
+  readonly scratchpad?: CodemodeScratchpad;
 }
 
 export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool[] {
+  const scratchpad = opts.scratchpad ?? new CodemodeScratchpad();
+  let builtinTools: readonly AgentTool[] = [];
+
+  const sandboxNeedsApproval = (): boolean => !readLive(opts.sandboxAutoApprove);
+
+  const runWorkspaceJs = async (ctx: ToolRunContext, payload: Record<string, unknown>, scriptBody: string): Promise<unknown> => {
+    const backend = opts.getSandbox();
+    if (!backend) throw new Error("sandbox backend is not configured");
+    const timeoutMs = readLive(opts.sandboxTimeoutMs);
+    const maxBytes = opts.sandboxMaxOutputBytes ? readLive(opts.sandboxMaxOutputBytes) : 64_000;
+    const b64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64");
+    const code = [
+      'import fs from "node:fs";',
+      'import path from "node:path";',
+      `const args = JSON.parse(Buffer.from("${b64}", "base64").toString("utf8"));`,
+      WORKSPACE_FS_PRELUDE,
+      "try {",
+      scriptBody,
+      "} catch (err) {",
+      '  process.stderr.write((err instanceof Error ? err.message : String(err)) + "\\n");',
+      "  process.exit(1);",
+      "}",
+    ].join("\n");
+
+    const res = await backend.exec({
+      language: "js",
+      code,
+      timeoutMs,
+      maxOutputBytes: Math.max(maxBytes * 2 + 8_192, 131_072),
+      signal: ctx.signal,
+      sessionId: ctx.jobId,
+      cwd: "/workspace",
+    });
+    if (res.timedOut) {
+      throw new Error(res.stderr.trim() || `workspace operation timed out after ${timeoutMs}ms`);
+    }
+    if (res.exitCode !== 0) {
+      const detail = (res.stderr || res.stdout).trim();
+      throw new Error(detail || `workspace operation failed with exit code ${res.exitCode}`);
+    }
+    return JSON.parse(res.stdout);
+  };
+
   const searchRecords: AgentTool = {
     name: "search_records",
-    description: "Search public city records and your own records by optional type and substring query.",
+    description: "Search public city records and your own records with optional type, author DID, text query, and cursor pagination.",
     parameters: {
       type: "object",
       properties: {
         type: { type: "string", description: "Optional Zu record type filter (for example `note/item`)." },
+        by: { type: "string", description: "Optional author DID filter." },
         query: { type: "string", description: "Optional case-insensitive text query." },
         limit: { type: "integer", description: "Maximum results to return (1 to 20, default 10)." },
+        cursor: { type: "string", description: "Optional pagination cursor returned as `nextCursor` by a prior call." },
       },
     },
     needsApproval: false,
     async execute(input, ctx) {
       if (!opts.storage) return { records: [] };
       const type = typeof input.type === "string" && input.type.trim() !== "" ? input.type.trim() : undefined;
+      const byFilter = typeof input.by === "string" && input.by.trim() !== "" ? input.by.trim() : undefined;
       const query = typeof input.query === "string" ? input.query.trim() : "";
       const rawLimit = typeof input.limit === "number" && Number.isFinite(input.limit) ? Math.trunc(input.limit) : 10;
       const limit = Math.max(1, Math.min(20, rawLimit));
+      const rawCursor = typeof input.cursor === "string" && input.cursor.trim() !== "" ? input.cursor.trim() : undefined;
+      const cursorTuple = rawCursor ? decodeSearchCursor(rawCursor) : undefined;
+
       const storage = opts.storage;
+      const didOrderKey = (did: string): string => (did === ctx.asker ? `0\u0000${did}` : `1\u0000${did}`);
+      const cursorDidOrder = cursorTuple ? didOrderKey(cursorTuple[0]) : undefined;
+      const cursorComposite = cursorTuple ? `${cursorTuple[1]}\u0000${cursorTuple[2]}` : undefined;
+
       const seen = new Set<string>();
-      const out: Array<{ readonly by: string; readonly type: string; readonly key: string; readonly at: number; readonly body: unknown }> =
-        [];
+      const matches: Array<{
+        readonly by: string;
+        readonly type: string;
+        readonly key: string;
+        readonly at: number;
+        readonly body: unknown;
+      }> = [];
+      const targetCount = limit + 1;
 
       const scanStore = (did: string, includePrivate: boolean): void => {
-        if (out.length >= limit) return;
+        if (matches.length >= targetCount) return;
+        const order = didOrderKey(did);
+        if (cursorDidOrder !== undefined && order < cursorDidOrder) return;
         const store = storage.existing(did);
         if (!store) return;
-        const keys = new Set<string>();
+        const keySet = new Set<string>();
         const rows = store.select({
           ...(type !== undefined ? { type } : {}),
-          ...(includePrivate ? {} : { to: ctx.city }),
+          ...(includePrivate ? { includePrivate: true } : { to: ctx.city, includePrivate: false }),
         });
         for (const row of rows) {
           if (!includePrivate && isPrivateRecordType(row.header.type)) continue;
           if (row.header.to !== undefined && row.header.to !== ctx.city) continue;
-          keys.add(`${row.header.type}\u0000${row.header.key}`);
+          keySet.add(`${row.header.type}\u0000${row.header.key}`);
         }
-        for (const composite of keys) {
-          if (out.length >= limit) break;
+        const sortedComposites = [...keySet].sort();
+        const isSameCursorDid = cursorTuple !== undefined && did === cursorTuple[0];
+        for (const composite of sortedComposites) {
+          if (matches.length >= targetCount) break;
+          if (isSameCursorDid && cursorComposite !== undefined && composite <= cursorComposite) continue;
           const sep = composite.indexOf("\u0000");
           const recType = composite.slice(0, sep);
           const recKey = composite.slice(sep + 1);
@@ -128,22 +493,33 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             continue;
           }
           if (!matchesQuery({ type: recType, key: recKey, body: decoded }, query)) continue;
-          out.push({ by: did, type: recType, key: recKey, at: Number(top.header.at), body: decoded });
+          matches.push({ by: did, type: recType, key: recKey, at: Number(top.header.at), body: decoded });
         }
       };
 
-      if (ctx.asker) scanStore(ctx.asker, true);
-      const holders = storage.holders({
-        to: ctx.city,
-        ...(type !== undefined ? { type } : {}),
-        includePrivate: false,
-      });
-      for (const store of holders) {
-        if (out.length >= limit) break;
-        if (store.did === ctx.asker) continue;
-        scanStore(store.did, false);
+      if (byFilter !== undefined) {
+        scanStore(byFilter, byFilter === ctx.asker);
+      } else {
+        if (ctx.asker) scanStore(ctx.asker, true);
+        const holders = storage.holders({
+          to: ctx.city,
+          ...(type !== undefined ? { type } : {}),
+          includePrivate: false,
+        });
+        const otherDids = holders
+          .map((s) => s.did)
+          .filter((did) => did !== ctx.asker)
+          .sort();
+        for (const did of otherDids) {
+          if (matches.length >= targetCount) break;
+          scanStore(did, false);
+        }
       }
-      return { records: out };
+
+      const hasMore = matches.length > limit;
+      const records = hasMore ? matches.slice(0, limit) : matches;
+      const last = records[records.length - 1];
+      return hasMore && last ? { records, nextCursor: encodeSearchCursor(last.by, last.type, last.key) } : { records };
     },
   };
 
@@ -187,6 +563,101 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
+  const listServices: AgentTool = {
+    name: "list_services",
+    description: "List host city services and their RPC call schemas available to the caller.",
+    parameters: {
+      type: "object",
+      properties: {
+        service: { type: "string", description: "Optional service name filter." },
+      },
+    },
+    needsApproval: false,
+    async execute(input, ctx) {
+      const all = opts.listServices ? opts.listServices(ctx.asker) : [];
+      const filter = typeof input.service === "string" && input.service.trim() !== "" ? input.service.trim() : undefined;
+      const services = all
+        .filter((svc) => svc.name !== "agent" && (filter === undefined || svc.name === filter))
+        .slice()
+        .sort((a, b) => a.name.localeCompare(b.name));
+      return { services };
+    },
+  };
+
+  const resolveActiveList = (ctx: ToolRunContext): readonly AgentTool[] => {
+    const includeSandbox = ctx.includeSandbox ?? opts.getSandbox() !== undefined;
+    if (opts.getActiveTools) return opts.getActiveTools(includeSandbox);
+    const reg = boundRegistries.get(searchRecords);
+    if (reg) return reg.list(includeSandbox);
+    return builtinTools.filter((t) => includeSandbox || !t.requiresSandbox);
+  };
+
+  const toolSearch: AgentTool = {
+    name: "tool_search",
+    description: "Search active agent tools and host city services by keyword query.",
+    parameters: {
+      type: "object",
+      required: ["query"],
+      properties: {
+        query: { type: "string", description: "Keywords describing the capability or tool you need." },
+        limit: { type: "integer", description: "Maximum matches to return (1 to 50, default 8)." },
+      },
+    },
+    needsApproval: false,
+    async execute(input, ctx) {
+      const query = typeof input.query === "string" ? input.query : "";
+      const rawLimit = typeof input.limit === "number" && Number.isFinite(input.limit) ? Math.trunc(input.limit) : 8;
+      const limit = Math.max(1, Math.min(50, rawLimit));
+
+      const corpus: SearchableCapability[] = [];
+      for (const tool of resolveActiveList(ctx)) {
+        const nameTokens = tokenizeSearchText(tool.name);
+        const tokens = [
+          ...nameTokens,
+          ...nameTokens,
+          ...nameTokens,
+          ...tokenizeSearchText(tool.description),
+          ...tokenizeSearchText(schemaText(tool.parameters)),
+        ];
+        corpus.push({
+          kind: "tool",
+          name: tool.name,
+          description: tool.description,
+          parameters: tool.parameters,
+          tokens,
+        });
+      }
+
+      const services = opts.listServices ? opts.listServices(ctx.asker) : [];
+      for (const svc of services) {
+        if (svc.name === "agent") continue;
+        for (const call of svc.calls) {
+          const fullName = `${svc.name}.${call.name}`;
+          const nameTokens = [...tokenizeSearchText(svc.name), ...tokenizeSearchText(call.name)];
+          const desc = call.doc ?? svc.doc ?? "";
+          const tokens = [
+            ...nameTokens,
+            ...nameTokens,
+            ...nameTokens,
+            ...tokenizeSearchText(desc),
+            ...tokenizeSearchText(schemaText(call.args)),
+          ];
+          corpus.push({
+            kind: "service",
+            name: fullName,
+            service: svc.name,
+            call: call.name,
+            description: desc,
+            parameters: call.args ?? {},
+            tokens,
+          });
+        }
+      }
+
+      return { matches: rankCapabilities(corpus, query, limit) };
+    },
+  };
+
   const proposeDraft: AgentTool = {
     name: "propose_draft",
     description: "Propose a structured draft record for user review and approval before writing or publishing.",
@@ -214,18 +685,62 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
+  const codemode: AgentTool = {
+    name: "codemode",
+    description:
+      "Execute an isolated async JavaScript orchestration script calling non-approval tools via `tools.<name>(args)` (including parallel `Promise.all`), logging via `text(...)`, and persisting per-job JSON state with `store(key, value)` and `load(key)`.",
+    parameters: {
+      type: "object",
+      required: ["code"],
+      properties: {
+        code: {
+          type: "string",
+          description:
+            "Async JavaScript function body using `tools`, `text(val)`, `store(key, val)`, `load(key)`, and `return` for the final value.",
+        },
+        timeoutMs: {
+          type: "integer",
+          description: `Optional script timeout in milliseconds (100 to ${MAX_CODEMODE_TIMEOUT_MS}, default 10000).`,
+        },
+      },
+    },
+    needsApproval: false,
+    async execute(input, ctx) {
+      const code = typeof input.code === "string" ? input.code : "";
+      if (!code.trim()) throw new Error("codemode requires non-empty code");
+      const rawTimeout = typeof input.timeoutMs === "number" && Number.isFinite(input.timeoutMs) ? input.timeoutMs : undefined;
+      const maxOutputBytes = opts.sandboxMaxOutputBytes ? readLive(opts.sandboxMaxOutputBytes) : DEFAULT_CODEMODE_MAX_OUTPUT_BYTES;
+      const activeTools = resolveActiveList(ctx);
+      const activeByName = new Map<string, AgentTool>();
+      for (const tool of activeTools) activeByName.set(tool.name, tool);
+      const reg = boundRegistries.get(searchRecords);
+
+      return runCodemode({
+        code,
+        ...(rawTimeout !== undefined ? { timeoutMs: rawTimeout } : {}),
+        maxOutputBytes,
+        ctx,
+        scratchpad,
+        resolveTool: (name) => activeByName.get(name) ?? reg?.get(name) ?? builtinTools.find((t) => t.name === name),
+        isToolAllowed: (tool) => activeByName.has(tool.name),
+      });
+    },
+  };
+
   const sandboxExec: AgentTool = {
     name: "sandbox_exec",
-    description: "Run isolated sh, js, or py code in an ephemeral cloud sandbox with restricted egress.",
+    description: "Run sh, js, or py code inside the job's persistent `/workspace` cloud sandbox.",
+    requiresSandbox: true,
     parameters: {
       type: "object",
       required: ["language", "code"],
       properties: {
         language: { type: "string", enum: ["sh", "js", "py"], description: "Script runtime language." },
-        code: { type: "string", description: "Source code to run inside the isolated sandbox." },
+        code: { type: "string", description: "Source code to run inside the sandbox." },
+        cwd: { type: "string", description: "Optional working directory inside `/workspace` (defaults to `/workspace`)." },
       },
     },
-    needsApproval: () => !readLive(opts.sandboxAutoApprove),
+    needsApproval: sandboxNeedsApproval,
     async execute(input, ctx) {
       const backend = opts.getSandbox();
       if (!backend) throw new Error("sandbox backend is not configured");
@@ -233,6 +748,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const language: SandboxLanguage = rawLang === "js" || rawLang === "py" || rawLang === "sh" ? rawLang : "sh";
       const code = typeof input.code === "string" ? input.code : "";
       if (!code.trim()) throw new Error("sandbox_exec requires non-empty code");
+      const resolvedCwd = input.cwd !== undefined ? resolveWorkspacePath(input.cwd, true).absPath : "/workspace";
       const timeoutMs = readLive(opts.sandboxTimeoutMs);
       const maxOutputBytes = opts.sandboxMaxOutputBytes ? readLive(opts.sandboxMaxOutputBytes) : undefined;
       return backend.exec({
@@ -241,22 +757,357 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         timeoutMs,
         ...(maxOutputBytes !== undefined ? { maxOutputBytes } : {}),
         signal: ctx.signal,
+        sessionId: ctx.jobId,
+        cwd: resolvedCwd,
       });
     },
   };
 
-  return [searchRecords, getRecord, proposeDraft, sandboxExec];
+  const readFileTool: AgentTool = {
+    name: "read_file",
+    description: "Read a UTF-8 file from the job's `/workspace` sandbox with optional 1-based line offset and limit.",
+    requiresSandbox: true,
+    parameters: {
+      type: "object",
+      required: ["path"],
+      properties: {
+        path: { type: "string", description: "File path relative to `/workspace`." },
+        offset: { type: "integer", description: "Optional 1-based start line (default 1)." },
+        limit: { type: "integer", description: "Optional maximum number of lines to return (default 500)." },
+      },
+    },
+    needsApproval: sandboxNeedsApproval,
+    async execute(input, ctx) {
+      const { relPath, absPath } = resolveWorkspacePath(input.path, false);
+      const rawOffset = typeof input.offset === "number" && Number.isFinite(input.offset) ? Math.trunc(input.offset) : 1;
+      const offset = Math.max(1, rawOffset);
+      const rawLimit = typeof input.limit === "number" && Number.isFinite(input.limit) ? Math.trunc(input.limit) : 500;
+      const limit = Math.max(1, Math.min(5_000, rawLimit));
+      const maxBytes = opts.sandboxMaxOutputBytes ? readLive(opts.sandboxMaxOutputBytes) : 64_000;
+
+      return runWorkspaceJs(
+        ctx,
+        { relPath, absPath, offset, limit, maxBytes },
+        `
+        const real = resolveExisting(args.relPath);
+        const st = fs.statSync(real);
+        if (!st.isFile()) throw new Error(args.absPath + " is not a regular file");
+        const raw = fs.readFileSync(real, "utf8");
+        const allLines = raw.length === 0 ? [] : raw.split(/\\r?\\n/);
+        const totalLines = allLines.length;
+        const startIdx = Math.min(totalLines, args.offset - 1);
+        const slice = allLines.slice(startIdx, startIdx + args.limit);
+        let content = slice.join("\\n");
+        let truncated = startIdx + slice.length < totalLines;
+        if (Buffer.byteLength(content, "utf8") > args.maxBytes) {
+          content = Buffer.from(content, "utf8").subarray(0, args.maxBytes).toString("utf8");
+          truncated = true;
+        }
+        const startLine = totalLines === 0 ? 0 : startIdx + 1;
+        const endLine = totalLines === 0 || slice.length === 0 ? 0 : startIdx + slice.length;
+        process.stdout.write(JSON.stringify({ path: args.absPath, content, totalLines, startLine, endLine, truncated }));
+        `,
+      );
+    },
+  };
+
+  const writeFileTool: AgentTool = {
+    name: "write_file",
+    description: "Write UTF-8 text content to a file under `/workspace`, creating parent directories automatically.",
+    requiresSandbox: true,
+    parameters: {
+      type: "object",
+      required: ["path", "content"],
+      properties: {
+        path: { type: "string", description: "Target file path relative to `/workspace`." },
+        content: { type: "string", description: "UTF-8 file contents to write." },
+      },
+    },
+    needsApproval: sandboxNeedsApproval,
+    async execute(input, ctx) {
+      const { relPath, absPath } = resolveWorkspacePath(input.path, false);
+      if (typeof input.content !== "string") {
+        throw new Error("write_file requires string content");
+      }
+      return runWorkspaceJs(
+        ctx,
+        { relPath, absPath, content: input.content },
+        `
+        const full = resolveForWrite(args.relPath);
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        const parentReal = fs.realpathSync(path.dirname(full));
+        ensureInsideRoot(parentReal);
+        const target = path.join(parentReal, path.basename(full));
+        ensureInsideRoot(target);
+        fs.writeFileSync(target, args.content, "utf8");
+        const bytesWritten = Buffer.byteLength(args.content, "utf8");
+        const lines = args.content.length === 0 ? 0 : args.content.split(/\\r?\\n/).length;
+        process.stdout.write(JSON.stringify({ path: args.absPath, bytesWritten, lines }));
+        `,
+      );
+    },
+  };
+
+  const editFileTool: AgentTool = {
+    name: "edit_file",
+    description: "Replace an exact target string in a `/workspace` file (must match uniquely unless `replaceAll` is true).",
+    requiresSandbox: true,
+    parameters: {
+      type: "object",
+      required: ["path", "target", "replacement"],
+      properties: {
+        path: { type: "string", description: "File path relative to `/workspace`." },
+        target: { type: "string", description: "Exact string to find in the file." },
+        replacement: { type: "string", description: "Replacement string." },
+        replaceAll: { type: "boolean", description: "Replace every occurrence instead of requiring a single unique match." },
+      },
+    },
+    needsApproval: sandboxNeedsApproval,
+    async execute(input, ctx) {
+      const { relPath, absPath } = resolveWorkspacePath(input.path, false);
+      const target = typeof input.target === "string" ? input.target : "";
+      if (target.length === 0) throw new Error("edit_file requires a non-empty target string");
+      if (typeof input.replacement !== "string") throw new Error("edit_file requires a string replacement");
+      const replaceAll = input.replaceAll === true;
+
+      return runWorkspaceJs(
+        ctx,
+        { relPath, absPath, target, replacement: input.replacement, replaceAll },
+        `
+        const real = resolveExisting(args.relPath);
+        const st = fs.statSync(real);
+        if (!st.isFile()) throw new Error(args.absPath + " is not a regular file");
+        const original = fs.readFileSync(real, "utf8");
+        let count = 0;
+        let searchFrom = 0;
+        let firstIdx = -1;
+        while (true) {
+          const idx = original.indexOf(args.target, searchFrom);
+          if (idx === -1) break;
+          if (firstIdx === -1) firstIdx = idx;
+          count++;
+          searchFrom = idx + args.target.length;
+        }
+        if (count === 0) {
+          throw new Error("target string not found in " + args.absPath);
+        }
+        if (count > 1 && !args.replaceAll) {
+          throw new Error("target string matched " + count + " times in " + args.absPath + "; set replaceAll to true or add context");
+        }
+        const updated = args.replaceAll
+          ? original.split(args.target).join(args.replacement)
+          : original.replace(args.target, () => args.replacement);
+        fs.writeFileSync(real, updated, "utf8");
+        const firstChangedLine = original.slice(0, firstIdx).split(/\\r?\\n/).length;
+        const linesBefore = original.length === 0 ? 0 : original.split(/\\r?\\n/).length;
+        const linesAfter = updated.length === 0 ? 0 : updated.split(/\\r?\\n/).length;
+        process.stdout.write(
+          JSON.stringify({
+            path: args.absPath,
+            replacements: args.replaceAll ? count : 1,
+            firstChangedLine,
+            linesBefore,
+            linesAfter,
+            lineDelta: linesAfter - linesBefore,
+          }),
+        );
+        `,
+      );
+    },
+  };
+
+  const lsTool: AgentTool = {
+    name: "ls",
+    description: "List directory entries inside the job's `/workspace` sandbox.",
+    requiresSandbox: true,
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Directory path relative to `/workspace` (defaults to `.`)." },
+      },
+    },
+    needsApproval: sandboxNeedsApproval,
+    async execute(input, ctx) {
+      const { relPath, absPath } = resolveWorkspacePath(input.path ?? ".", true);
+      return runWorkspaceJs(
+        ctx,
+        { relPath, absPath },
+        `
+        const real = resolveExisting(args.relPath);
+        const st = fs.statSync(real);
+        if (!st.isDirectory()) throw new Error(args.absPath + " is not a directory");
+        const entries = fs
+          .readdirSync(real, { withFileTypes: true })
+          .filter((d) => !isInternalTempFile(d.name))
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map((d) => ({
+            name: d.name,
+            kind: d.isDirectory() ? "directory" : d.isSymbolicLink() ? "symlink" : "file",
+          }));
+        process.stdout.write(JSON.stringify({ path: args.absPath, entries }));
+        `,
+      );
+    },
+  };
+
+  const findTool: AgentTool = {
+    name: "find",
+    description: "Search file paths under `/workspace` matching a glob or substring pattern (skips `.git` and `node_modules`).",
+    requiresSandbox: true,
+    parameters: {
+      type: "object",
+      required: ["pattern"],
+      properties: {
+        pattern: { type: "string", description: "Glob (such as `*.ts` or `src/**/*.json`) or case-insensitive path substring." },
+        path: { type: "string", description: "Optional base directory relative to `/workspace` (defaults to `.`)." },
+        limit: { type: "integer", description: "Maximum matching file paths to return (1 to 500, default 100)." },
+      },
+    },
+    needsApproval: sandboxNeedsApproval,
+    async execute(input, ctx) {
+      const pattern = typeof input.pattern === "string" ? input.pattern.trim() : "";
+      if (!pattern) throw new Error("find requires a non-empty pattern");
+      const { relPath, absPath } = resolveWorkspacePath(input.path ?? ".", true);
+      const rawLimit = typeof input.limit === "number" && Number.isFinite(input.limit) ? Math.trunc(input.limit) : 100;
+      const limit = Math.max(1, Math.min(500, rawLimit));
+
+      return runWorkspaceJs(
+        ctx,
+        { relPath, absPath, pattern, limit },
+        `
+        const startReal = resolveExisting(args.relPath);
+        const all = walkFiles(startReal);
+        const isGlob = /[*?{]/.test(args.pattern);
+        const needle = args.pattern.toLowerCase();
+        const matched = [];
+        for (const item of all) {
+          const ok = isGlob ? matchesGlob(item.rel, args.pattern) : item.rel.toLowerCase().includes(needle);
+          if (ok) matched.push(item.rel);
+        }
+        const truncated = matched.length > args.limit;
+        const files = matched.slice(0, args.limit);
+        process.stdout.write(JSON.stringify({ path: args.absPath, files, count: files.length, truncated }));
+        `,
+      );
+    },
+  };
+
+  const grepTool: AgentTool = {
+    name: "grep",
+    description: "Search file contents under `/workspace` by regular expression or literal string.",
+    requiresSandbox: true,
+    parameters: {
+      type: "object",
+      required: ["pattern"],
+      properties: {
+        pattern: { type: "string", description: "Regular expression or literal string to search for." },
+        path: { type: "string", description: "Optional file or directory relative to `/workspace` (defaults to `.`)." },
+        glob: { type: "string", description: "Optional filename glob filter (for example `*.ts`)." },
+        literal: { type: "boolean", description: "Treat `pattern` as a literal string rather than a regular expression." },
+        ignoreCase: { type: "boolean", description: "Match case-insensitively." },
+        context: { type: "integer", description: "Optional number of surrounding context lines (0 to 10, default 0)." },
+        limit: { type: "integer", description: "Maximum line matches to return (1 to 500, default 100)." },
+      },
+    },
+    needsApproval: sandboxNeedsApproval,
+    async execute(input, ctx) {
+      const pattern = typeof input.pattern === "string" ? input.pattern : "";
+      if (!pattern) throw new Error("grep requires a non-empty pattern");
+      const { relPath, absPath } = resolveWorkspacePath(input.path ?? ".", true);
+      const glob = typeof input.glob === "string" && input.glob.trim() !== "" ? input.glob.trim() : undefined;
+      const literal = input.literal === true;
+      const ignoreCase = input.ignoreCase === true;
+      const rawContext = typeof input.context === "number" && Number.isFinite(input.context) ? Math.trunc(input.context) : 0;
+      const context = Math.max(0, Math.min(10, rawContext));
+      const rawLimit = typeof input.limit === "number" && Number.isFinite(input.limit) ? Math.trunc(input.limit) : 100;
+      const limit = Math.max(1, Math.min(500, rawLimit));
+
+      if (!literal) {
+        try {
+          new RegExp(pattern, ignoreCase ? "i" : "");
+        } catch (err) {
+          throw new Error(`invalid grep regex: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+
+      return runWorkspaceJs(
+        ctx,
+        { relPath, absPath, pattern, glob, literal, ignoreCase, context, limit },
+        `
+        const startReal = resolveExisting(args.relPath);
+        const escaped = args.literal ? args.pattern.replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&") : args.pattern;
+        const rx = new RegExp(escaped, args.ignoreCase ? "i" : "");
+        const files = walkFiles(startReal);
+        const matches = [];
+        let truncated = false;
+        for (const item of files) {
+          if (args.glob && !matchesGlob(item.rel, args.glob)) continue;
+          let buf;
+          try {
+            buf = fs.readFileSync(item.real);
+          } catch {
+            continue;
+          }
+          const sample = buf.subarray(0, Math.min(buf.length, 4096));
+          if (sample.includes(0)) continue;
+          const lines = buf.toString("utf8").split(/\\r?\\n/);
+          for (let i = 0; i < lines.length; i++) {
+            if (!rx.test(lines[i])) continue;
+            if (matches.length >= args.limit) {
+              truncated = true;
+              break;
+            }
+            const hit = {
+              file: item.rel,
+              line: i + 1,
+              text: lines[i].slice(0, 1000),
+            };
+            if (args.context > 0) {
+              hit.before = lines.slice(Math.max(0, i - args.context), i).map((l) => l.slice(0, 500));
+              hit.after = lines.slice(i + 1, Math.min(lines.length, i + 1 + args.context)).map((l) => l.slice(0, 500));
+            }
+            matches.push(hit);
+          }
+          if (truncated) break;
+        }
+        process.stdout.write(JSON.stringify({ matches, count: matches.length, truncated }));
+        `,
+      );
+    },
+  };
+
+  builtinTools = [
+    searchRecords,
+    getRecord,
+    listServices,
+    toolSearch,
+    proposeDraft,
+    codemode,
+    sandboxExec,
+    readFileTool,
+    writeFileTool,
+    editFileTool,
+    lsTool,
+    findTool,
+    grepTool,
+  ];
+
+  return builtinTools;
 }
 
 export class ToolRegistry {
   private readonly tools = new Map<string, AgentTool>();
 
   constructor(initial: readonly AgentTool[] = []) {
-    for (const tool of initial) this.tools.set(tool.name, tool);
+    for (const tool of initial) {
+      this.tools.set(tool.name, tool);
+      boundRegistries.set(tool, this);
+    }
   }
 
   register(tool: AgentTool): () => void {
     this.tools.set(tool.name, tool);
+    boundRegistries.set(tool, this);
     return () => {
       if (this.tools.get(tool.name) === tool) this.tools.delete(tool.name);
     };
@@ -269,7 +1120,7 @@ export class ToolRegistry {
   list(includeSandbox: boolean): AgentTool[] {
     const out: AgentTool[] = [];
     for (const tool of this.tools.values()) {
-      if (!includeSandbox && tool.name === "sandbox_exec") continue;
+      if (!includeSandbox && (tool.requiresSandbox === true || tool.name === "sandbox_exec")) continue;
       out.push(tool);
     }
     return out;
