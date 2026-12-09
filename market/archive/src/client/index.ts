@@ -11,7 +11,7 @@ import { draftFlips } from "./lib/flip.ts";
 import { bytesOf, shrink } from "./lib/image.ts";
 import { ATTACH_MAX, type Card, type IntakeItem, videoType } from "./lib/intake.ts";
 import { linkParts } from "./lib/link.ts";
-import { audioPartFileName, cleanDownloadStem, encodeWav16 } from "./lib/tape.ts";
+import { type AudioUploadPart, audioPartFileName, cleanDownloadStem, encodeWav16, prepareDeckAudioParts } from "./lib/tape.ts";
 import { askTidy, type TidyResult } from "./lib/tidy.ts";
 import { readVideo } from "./lib/video.ts";
 import { ArchiveRecap, ArchiveStrip, type MaterialsFace } from "./materials.tsx";
@@ -332,26 +332,9 @@ export function apply(ctx: Context): void {
       } finally {
         d.close();
       }
-      let audioPayload: { readonly bytes: Uint8Array; readonly mime: string; readonly dur: number; readonly name?: string } | undefined;
+      let audioParts: AudioUploadPart[] | undefined;
       if (!input.take && input.audio) {
-        const aBytes = new Uint8Array(await input.audio.arrayBuffer());
-        let dur = 60_000;
-        if (typeof Audio !== "undefined" && typeof URL.createObjectURL === "function") {
-          const u = URL.createObjectURL(input.audio);
-          try {
-            dur = await new Promise<number>((resolve) => {
-              const el = new Audio();
-              el.preload = "metadata";
-              el.onloadedmetadata = () =>
-                resolve(Number.isFinite(el.duration) && el.duration > 0 ? Math.round(el.duration * 1000) : 60_000);
-              el.onerror = () => resolve(60_000);
-              el.src = u;
-            });
-          } finally {
-            URL.revokeObjectURL(u);
-          }
-        }
-        audioPayload = { bytes: aBytes, mime: input.audio.type || "audio/mpeg", dur, name: input.audio.name };
+        audioParts = await prepareDeckAudioParts(input.audio, ATTACH_MAX);
       }
       const existingTake = input.take ? archive.getSnapshot().tapes.get(input.take) : undefined;
       const auto = existingTake && existingTake.segs.length > 0 && texts.length > 0 ? draftFlips(texts, existingTake.segs) : null;
@@ -366,7 +349,7 @@ export function apply(ctx: Context): void {
         pages,
         ...(cover ? { picture: cover } : {}),
         ...(input.take ? { take: input.take } : {}),
-        ...(audioPayload ? { audio: audioPayload } : {}),
+        ...(audioParts ? { audioParts } : {}),
         ...(auto ? { flips: auto.flips, end: auto.end } : {}),
         ...(priv ? { private: true } : {}),
         ...(sh ? { sharer: sh } : {}),

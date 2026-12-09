@@ -200,6 +200,8 @@ function validateCommandArgs(value: unknown, label: string, active = new Set<obj
     active.delete(value);
     return;
   }
+  const INLINE_BYTES_KEY_CHECK_MAX = 65_536;
+
   if (value instanceof Uint8Array) {
     if (Object.getPrototypeOf(value) !== Uint8Array.prototype) {
       throw new SandboxError(`${label} arguments must use plain Uint8Array bytes`);
@@ -210,14 +212,16 @@ function validateCommandArgs(value: unknown, label: string, active = new Set<obj
       if (desc?.value !== undefined) checkNoCapability(desc.value, label);
       throw new SandboxError(`${label} arguments must not contain symbol properties`);
     }
-    for (const key of Object.getOwnPropertyNames(value)) {
-      const idx = Number(key);
-      if (Number.isInteger(idx) && idx >= 0 && idx < len && String(idx) === key) continue;
-      const desc = Object.getOwnPropertyDescriptor(value, key);
-      if (!desc || desc.get !== undefined || desc.set !== undefined) {
-        throw new SandboxError(`${label} arguments must not contain accessor properties`);
+    if (len <= INLINE_BYTES_KEY_CHECK_MAX) {
+      for (const key of Object.getOwnPropertyNames(value)) {
+        const idx = Number(key);
+        if (Number.isInteger(idx) && idx >= 0 && idx < len && String(idx) === key) continue;
+        const desc = Object.getOwnPropertyDescriptor(value, key);
+        if (!desc || desc.get !== undefined || desc.set !== undefined) {
+          throw new SandboxError(`${label} arguments must not contain accessor properties`);
+        }
+        validateCommandArgs(desc.value, label, active);
       }
-      validateCommandArgs(desc.value, label, active);
     }
     return;
   }
@@ -281,7 +285,7 @@ function validateCommandArgs(value: unknown, label: string, active = new Set<obj
 function encodeWire(v: unknown): unknown {
   if (v === null || v === undefined || typeof v !== "object") return v;
   if (Cid.isCid(v)) return { $cid: v.bytes };
-  if (v instanceof Uint8Array) return v;
+  if (v instanceof Uint8Array) return v.byteLength > 65_536 ? v.slice() : v;
   if (v instanceof Map) return new Map([...v.entries()].map(([k, val]) => [encodeWire(k), encodeWire(val)]));
   if (v instanceof Set) return new Set([...v.values()].map((val) => encodeWire(val)));
   if (Array.isArray(v)) return v.map((item) => encodeWire(item));

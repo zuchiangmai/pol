@@ -997,10 +997,13 @@ button.ar-check:hover .ar-check-o { background: color-mix(in srgb, var(--ui-ink)
 .ar-dband { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--ui-line); background: var(--ui-raised); color: var(--ui-ink); font-size: 12.5px; font-weight: 600; text-decoration: none; }
 .ar-dband:hover { background: var(--ui-soft); }
 
-.aa-mode { margin-bottom: 14px; }
+.aa-mode { display: flex; max-width: 100%; margin-bottom: 14px; }
+.aa-mode > button { flex: 1 1 auto; justify-content: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .aa-deck { display: grid; gap: 14px; }
-.aa-deck-f { display: grid; gap: 6px; }
-.aa-deck-pick { display: flex; align-items: center; gap: 8px; }
+.aa-deck-f { display: grid; gap: 6px; min-width: 0; }
+.aa-deck-pick { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.aa-deck-sel.ui-select { width: 100%; min-width: 0; }
+.aa-deck-sel.ui-select > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @container app (max-width: 699px) {
   .ar-dk-stage, .ar-dk-read.full .ar-dk-stage { grid-template-columns: minmax(0, 1fr); gap: 14px; }

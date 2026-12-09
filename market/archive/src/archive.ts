@@ -958,13 +958,44 @@ export function archiveOf(
       const cover = await keepPicture(deck.picture).catch(() => undefined);
       let takeRef = deck.take?.trim() ?? "";
       let audioTake = "";
-      if (!takeRef && deck.audio) {
-        if (deck.audio.bytes.byteLength === 0 || deck.audio.bytes.byteLength > MAX_FILE_BYTES)
-          throw new Error("Audio file is invalid or exceeds the 50 MB limit.");
-        const audioMime = (deck.audio.mime.split(";")[0] ?? "audio/mpeg").trim().toLowerCase() || "audio/mpeg";
-        const keptAudio = await files.keep(deck.audio.bytes, audioMime);
+      const rawAudioParts: readonly {
+        readonly bytes: Uint8Array;
+        readonly mime: string;
+        readonly dur: number;
+        readonly lv?: string;
+      }[] = deck.audioParts && deck.audioParts.length > 0 ? deck.audioParts : deck.audio ? [deck.audio] : [];
+      if (!takeRef && rawAudioParts.length > 0) {
+        for (const p of rawAudioParts) {
+          if (p.bytes.byteLength === 0 || p.bytes.byteLength > MAX_FILE_BYTES) {
+            throw new Error("Audio file is invalid or exceeds the 50 MB limit.");
+          }
+        }
+        const firstMime = ((rawAudioParts[0]?.mime ?? "audio/mpeg").split(";")[0] ?? "audio/mpeg").trim().toLowerCase() || "audio/mpeg";
+        const parts: TakePart[] = [];
+        let totalDurMs = 0;
+        for (let n = 0; n < rawAudioParts.length; n++) {
+          const p = rawAudioParts[n];
+          if (!p) continue;
+          const partMime = (p.mime.split(";")[0] ?? firstMime).trim().toLowerCase() || firstMime;
+          const keptAudio = await files.keep(p.bytes, partMime);
+          const durMs = Math.max(1000, Math.round(p.dur || 0));
+          const lv =
+            typeof p.lv === "string" && p.lv.length > 0
+              ? p.lv.slice(0, 3600)
+              : "5".repeat(Math.min(3600, Math.max(1, Math.round(durMs / 1000))));
+          parts.push({
+            n: parts.length,
+            file: keptAudio.cid,
+            size: keptAudio.size,
+            t0: totalDurMs,
+            dur: durMs,
+            mime: partMime.slice(0, 60),
+            lv,
+            blob: keptAudio.blob,
+          });
+          totalDurMs += durMs;
+        }
         const takeKey = newKey(now, title);
-        const durMs = Math.max(1000, Math.round(deck.audio.dur || 0));
         await Takes.put(ctx.store, {
           key: takeKey,
           to: to(),
@@ -972,20 +1003,9 @@ export function archiveOf(
             event: event ?? "",
             title: title.slice(0, 80),
             start: now,
-            end: now + durMs,
-            mime: audioMime.slice(0, 60),
-            parts: [
-              {
-                n: 0,
-                file: keptAudio.cid,
-                size: keptAudio.size,
-                t0: 0,
-                dur: durMs,
-                mime: audioMime.slice(0, 60),
-                lv: "5".repeat(Math.min(3600, Math.max(1, Math.round(durMs / 1000)))),
-                blob: keptAudio.blob,
-              },
-            ],
+            end: now + totalDurMs,
+            mime: firstMime.slice(0, 60),
+            parts,
           }),
         });
         takeRef = `${me()}~${takeKey}`;

@@ -466,3 +466,62 @@ test("model.<name> blocks thrown/rejected capabilities, Error.cause, non-enumera
   await expect(provided.commands.leakGetter?.run({})).rejects.toBeInstanceOf(SandboxError);
   await expect(provided.commands.leakProto?.run({})).rejects.toBeInstanceOf(SandboxError);
 });
+
+test("wrapCommandMap accepts >16 MB Uint8Array command payloads without enumerating indices while stripping hidden expandos", async () => {
+  const symKey = Symbol("cap");
+  let seenHiddenInCommand: unknown = "unset";
+  await root.use(
+    guarded(
+      {
+        inject: ["echo"],
+        apply(ctx: Context) {
+          ctx.provide("model.big", {
+            sources: {},
+            commands: {
+              upload: {
+                doc: "Accept and echo a >16 MB byte buffer",
+                effect: "write",
+                args: { type: "map" },
+                run: async (args: { bytes: Uint8Array; leakReturn?: boolean }) => {
+                  seenHiddenInCommand = (args.bytes as unknown as { hidden?: unknown }).hidden;
+                  const out = new Uint8Array(args.bytes.byteLength);
+                  out[0] = args.bytes[0] ?? 0;
+                  out[out.byteLength - 1] = args.bytes[args.bytes.byteLength - 1] ?? 0;
+                  if (args.leakReturn) {
+                    Object.defineProperty(out, "hidden", { value: root.echo, configurable: true });
+                  }
+                  return { ok: true, data: { bytes: out, byteLength: out.byteLength } };
+                },
+              },
+            },
+          });
+        },
+      },
+      "big",
+    ),
+  );
+
+  const provided = root.get("model.big") as {
+    readonly commands: {
+      readonly upload: { run(args: unknown): Promise<{ ok: boolean; data: { bytes: Uint8Array; byteLength: number } }> };
+    };
+  };
+
+  const size = 17 * 1024 * 1024;
+  const large = new Uint8Array(size);
+  large[0] = 0x52;
+  large[size - 1] = 0x7a;
+  Object.defineProperty(large, "hidden", { value: root.fiber, configurable: true });
+
+  const res = await provided.commands.upload.run({ bytes: large, leakReturn: true });
+  expect(res.ok).toBe(true);
+  expect(res.data.byteLength).toBe(size);
+  expect(res.data.bytes[0]).toBe(0x52);
+  expect(res.data.bytes[size - 1]).toBe(0x7a);
+  expect(seenHiddenInCommand).toBeUndefined();
+  expect((res.data.bytes as unknown as { hidden?: unknown }).hidden).toBeUndefined();
+
+  const symbolTainted = new Uint8Array(size);
+  Object.defineProperty(symbolTainted, symKey, { value: root.echo, configurable: true });
+  await expect(provided.commands.upload.run({ bytes: symbolTainted })).rejects.toBeInstanceOf(SandboxError);
+});

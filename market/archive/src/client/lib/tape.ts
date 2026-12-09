@@ -91,6 +91,264 @@ export function formatTranscriptText(tp: ArcTape, title: string, t: T, trHeading
   return `${lines.join("\n")}\n`;
 }
 
+export interface AudioUploadPart {
+  readonly bytes: Uint8Array;
+  readonly mime: string;
+  readonly dur: number;
+  readonly lv?: string;
+}
+
+const WAV_PART_MAX_BYTES = 20 * 1024 * 1024;
+const MAX_WAV_PARTS = 200;
+const AUDIO_LIMIT_ERR = "Audio file is invalid or exceeds the 50 MB limit.";
+
+interface ParsedWavFmt {
+  readonly rawChunk: Uint8Array;
+  readonly chunkSize: number;
+  readonly effectiveTag: number;
+  readonly channels: number;
+  readonly sampleRate: number;
+  readonly blockAlign: number;
+  readonly bitsPerSample: number;
+}
+
+function readAscii(bytes: Uint8Array, offset: number, len: number): string {
+  let out = "";
+  for (let i = 0; i < len; i++) out += String.fromCharCode(bytes[offset + i] ?? 0);
+  return out;
+}
+
+function writeAsciiBytes(view: DataView, offset: number, text: string): void {
+  for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
+}
+
+function computePcmLevels(
+  pcm: Uint8Array,
+  fmt: Pick<ParsedWavFmt, "effectiveTag" | "channels" | "sampleRate" | "blockAlign" | "bitsPerSample">,
+  frameCount: number,
+): string {
+  const totalSec = Math.min(3600, Math.max(1, Math.round(frameCount / fmt.sampleRate)));
+  if ((fmt.effectiveTag !== 1 || fmt.bitsPerSample !== 16) && (fmt.effectiveTag !== 3 || fmt.bitsPerSample !== 32)) {
+    return "5".repeat(totalSec);
+  }
+  const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  const step = Math.max(1, Math.floor(fmt.sampleRate / 400));
+  const isFloat32 = fmt.effectiveTag === 3 && fmt.bitsPerSample === 32;
+  const sampleBytes = isFloat32 ? 4 : 2;
+  let lv = "";
+  for (let sec = 0; sec < totalSec; sec++) {
+    const startFrame = sec * fmt.sampleRate;
+    if (startFrame >= frameCount) {
+      lv += "0";
+      continue;
+    }
+    const endFrame = Math.min(frameCount, startFrame + fmt.sampleRate);
+    let sumSq = 0;
+    let count = 0;
+    for (let f = startFrame; f < endFrame; f += step) {
+      const base = f * fmt.blockAlign;
+      for (let ch = 0; ch < fmt.channels; ch++) {
+        const off = base + ch * sampleBytes;
+        if (off + sampleBytes > pcm.byteLength) break;
+        const sample = isFloat32 ? view.getFloat32(off, true) : view.getInt16(off, true) / 32768;
+        const safe = Number.isFinite(sample) ? Math.max(-1, Math.min(1, sample)) : 0;
+        sumSq += safe * safe;
+        count += 1;
+      }
+    }
+    const rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
+    const bucket = rms <= 0.001 ? 0 : Math.min(9, Math.max(1, Math.round(Math.sqrt(rms) * 14)));
+    lv += String(bucket);
+  }
+  return lv;
+}
+
+function buildWavPartBytes(fmt: ParsedWavFmt, pcmSlice: Uint8Array): Uint8Array {
+  const fmtPad = fmt.chunkSize % 2;
+  const dataLen = pcmSlice.byteLength;
+  const dataPad = dataLen % 2;
+  const riffBodyBytes = 4 + fmt.rawChunk.byteLength + fmtPad + 8 + dataLen + dataPad;
+  const out = new Uint8Array(8 + riffBodyBytes);
+  const view = new DataView(out.buffer);
+  writeAsciiBytes(view, 0, "RIFF");
+  view.setUint32(4, riffBodyBytes, true);
+  writeAsciiBytes(view, 8, "WAVE");
+  out.set(fmt.rawChunk, 12);
+  const dataHeaderOffset = 12 + fmt.rawChunk.byteLength + fmtPad;
+  writeAsciiBytes(view, dataHeaderOffset, "data");
+  view.setUint32(dataHeaderOffset + 4, dataLen, true);
+  out.set(pcmSlice, dataHeaderOffset + 8);
+  return out;
+}
+
+export async function splitWavBlob(
+  blob: Blob,
+  maxPartBytes = WAV_PART_MAX_BYTES,
+  singleFileMax = 50 * 1024 * 1024,
+): Promise<AudioUploadPart[] | null> {
+  if (blob.size < 44) return null;
+  const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+  if (head.byteLength < 12 || readAscii(head, 0, 4) !== "RIFF" || readAscii(head, 8, 4) !== "WAVE") {
+    return null;
+  }
+  let fmt: ParsedWavFmt | undefined;
+  let dataOffset = -1;
+  let rawDataBytes = 0;
+  let pos = 12;
+  while (pos + 8 <= blob.size) {
+    const hdr = new Uint8Array(await blob.slice(pos, pos + 8).arrayBuffer());
+    if (hdr.byteLength < 8) break;
+    const hdrView = new DataView(hdr.buffer, hdr.byteOffset, 8);
+    const id = readAscii(hdr, 0, 4);
+    const chunkSize = hdrView.getUint32(4, true);
+    if (id === "fmt ") {
+      if (chunkSize < 16 || chunkSize > 4096 || pos + 8 + chunkSize > blob.size) {
+        throw new Error(AUDIO_LIMIT_ERR);
+      }
+      const rawChunk = new Uint8Array(await blob.slice(pos, pos + 8 + chunkSize).arrayBuffer());
+      const fv = new DataView(rawChunk.buffer, rawChunk.byteOffset + 8, chunkSize);
+      const formatTag = fv.getUint16(0, true);
+      const channels = fv.getUint16(2, true);
+      const sampleRate = fv.getUint32(4, true);
+      const blockAlign = fv.getUint16(12, true);
+      const bitsPerSample = fv.getUint16(14, true);
+      const effectiveTag = formatTag === 0xfffe && chunkSize >= 40 ? fv.getUint16(24, true) : formatTag;
+      if (channels < 1 || channels > 32 || sampleRate < 800 || sampleRate > 384_000 || blockAlign < 1 || blockAlign > 256) {
+        throw new Error(AUDIO_LIMIT_ERR);
+      }
+      fmt = { rawChunk, chunkSize, effectiveTag, channels, sampleRate, blockAlign, bitsPerSample };
+      if (dataOffset >= 0) break;
+    } else if (id === "data") {
+      dataOffset = pos + 8;
+      const available = Math.max(0, blob.size - dataOffset);
+      rawDataBytes = chunkSize === 0xffffffff ? available : Math.min(chunkSize, available);
+      if (fmt !== undefined) break;
+    }
+    const step = 8 + chunkSize + (chunkSize % 2);
+    if (step <= 0 || pos + step <= pos) break;
+    pos += step;
+  }
+  if (!fmt || dataOffset < 0) {
+    throw new Error(AUDIO_LIMIT_ERR);
+  }
+  if (fmt.effectiveTag !== 1 && fmt.effectiveTag !== 3) {
+    if (blob.size <= singleFileMax) return null;
+    throw new Error(AUDIO_LIMIT_ERR);
+  }
+  const usableBytes = rawDataBytes - (rawDataBytes % fmt.blockAlign);
+  const totalFrames = Math.floor(usableBytes / fmt.blockAlign);
+  if (totalFrames <= 0) {
+    throw new Error(AUDIO_LIMIT_ERR);
+  }
+  const headerOverhead = 12 + fmt.rawChunk.byteLength + (fmt.chunkSize % 2) + 8 + 2;
+  const maxDataBytes = Math.max(fmt.blockAlign, maxPartBytes - headerOverhead);
+  const maxFrames = Math.max(1, Math.floor(maxDataBytes / fmt.blockAlign));
+  const wholeSeconds = Math.floor(maxFrames / fmt.sampleRate);
+  const framesPerPart = wholeSeconds >= 1 ? wholeSeconds * fmt.sampleRate : maxFrames;
+  const partCount = Math.ceil(totalFrames / framesPerPart);
+  if (partCount > MAX_WAV_PARTS) {
+    throw new Error(AUDIO_LIMIT_ERR);
+  }
+  const parts: AudioUploadPart[] = [];
+  for (let startFrame = 0; startFrame < totalFrames; startFrame += framesPerPart) {
+    const partFrames = Math.min(framesPerPart, totalFrames - startFrame);
+    const byteStart = dataOffset + startFrame * fmt.blockAlign;
+    const byteLen = partFrames * fmt.blockAlign;
+    const pcmSlice = new Uint8Array(await blob.slice(byteStart, byteStart + byteLen).arrayBuffer());
+    const wavBytes = buildWavPartBytes(fmt, pcmSlice);
+    const dur = Math.max(1000, Math.round((partFrames / fmt.sampleRate) * 1000));
+    const lv = computePcmLevels(pcmSlice, fmt, partFrames);
+    parts.push({ bytes: wavBytes, mime: "audio/wav", dur, lv });
+  }
+  return parts;
+}
+
+async function probeAudioDurationMs(file: Blob): Promise<number> {
+  if (typeof Audio === "undefined" || typeof URL.createObjectURL !== "function") return 60_000;
+  const u = URL.createObjectURL(file);
+  try {
+    return await new Promise<number>((resolve) => {
+      let settled = false;
+      const done = (ms: number): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(ms);
+      };
+      const timer = setTimeout(() => done(60_000), 3_000);
+      const el = new Audio();
+      el.preload = "metadata";
+      el.onloadedmetadata = () => done(Number.isFinite(el.duration) && el.duration > 0 ? Math.round(el.duration * 1000) : 60_000);
+      el.onerror = () => done(60_000);
+      el.src = u;
+    });
+  } finally {
+    URL.revokeObjectURL(u);
+  }
+}
+
+async function decodeLargeAudioToWavParts(file: Blob): Promise<AudioUploadPart[]> {
+  if (typeof AudioContext === "undefined" || typeof OfflineAudioContext === "undefined" || file.size > 250 * 1024 * 1024) {
+    throw new Error(AUDIO_LIMIT_ERR);
+  }
+  const ctxAudio = new AudioContext();
+  try {
+    const raw = await file.arrayBuffer();
+    const decoded = await ctxAudio.decodeAudioData(raw);
+    const targetRate = 16_000;
+    const totalOutFrames = Math.max(1, Math.round(decoded.duration * targetRate));
+    const offline = new OfflineAudioContext(1, totalOutFrames, targetRate);
+    const src = offline.createBufferSource();
+    src.buffer = decoded;
+    src.connect(offline.destination);
+    src.start(0);
+    const rendered = await offline.startRendering();
+    const mono = rendered.getChannelData(0);
+    const framesPerPart = 5 * 60 * targetRate;
+    const parts: AudioUploadPart[] = [];
+    for (let start = 0; start < mono.length; start += framesPerPart) {
+      const slice = mono.subarray(start, Math.min(mono.length, start + framesPerPart));
+      const wavBytes = encodeWav16([slice], targetRate);
+      const dur = Math.max(1000, Math.round((slice.length / targetRate) * 1000));
+      const pcmView = wavBytes.subarray(44);
+      const lv = computePcmLevels(
+        pcmView,
+        { effectiveTag: 1, channels: 1, sampleRate: targetRate, blockAlign: 2, bitsPerSample: 16 },
+        slice.length,
+      );
+      parts.push({ bytes: wavBytes, mime: "audio/wav", dur, lv });
+    }
+    if (parts.length === 0 || parts.length > MAX_WAV_PARTS) throw new Error(AUDIO_LIMIT_ERR);
+    return parts;
+  } catch {
+    throw new Error(AUDIO_LIMIT_ERR);
+  } finally {
+    void ctxAudio.close().catch(() => undefined);
+  }
+}
+
+export async function prepareDeckAudioParts(
+  file: File,
+  maxSingleBytes: number,
+  maxWavPartBytes = WAV_PART_MAX_BYTES,
+): Promise<AudioUploadPart[]> {
+  if (file.size <= 0) throw new Error(AUDIO_LIMIT_ERR);
+  const wavParts = await splitWavBlob(file, maxWavPartBytes, maxSingleBytes);
+  if (wavParts !== null) return wavParts;
+  if (/\.wav$/i.test(file.name) && file.size > maxSingleBytes) {
+    throw new Error(AUDIO_LIMIT_ERR);
+  }
+  if (file.size > maxSingleBytes) {
+    return decodeLargeAudioToWavParts(file);
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.byteLength === 0 || bytes.byteLength > maxSingleBytes) {
+    throw new Error(AUDIO_LIMIT_ERR);
+  }
+  const dur = await probeAudioDurationMs(file);
+  return [{ bytes, mime: file.type || "audio/mpeg", dur }];
+}
+
 export function encodeWav16(channels: readonly Float32Array[], sampleRate: number): Uint8Array {
   const numChannels = Math.max(1, channels.length);
   const frameCount = channels[0]?.length ?? 0;

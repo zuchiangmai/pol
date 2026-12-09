@@ -355,14 +355,16 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       addItem: props.add,
       ...(props.addDeck ? { addDeck: props.addDeck } : {}),
       takes: (chanId) => {
+        const inTarget = (b: Block): boolean => chanId !== "" && (b.event === chanId || b.in.some((k) => k.chan === chanId));
         const list = [...w.blocks.values()]
           .filter((b) => b.kind === "audio" && b.take !== "" && b.may.see)
-          .sort((a, b) => Number(b.event === chanId) - Number(a.event === chanId) || b.at - a.at);
+          .sort((a, b) => Number(inTarget(b)) - Number(inTarget(a)) || b.at - a.at);
         return list.map((b) => ({
           id: b.take,
           title: b.title || t("Recording"),
           dur: b.dur,
           ...(b.event ? { event: w.chans.get(b.event)?.title || "" } : {}),
+          ...(inTarget(b) ? { inDest: true } : {}),
         }));
       },
       me: w.me,

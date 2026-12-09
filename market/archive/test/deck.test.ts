@@ -18,6 +18,7 @@ import {
   sections,
   trLines,
 } from "../src/client/lib/flip.ts";
+import { encodeWav16, prepareDeckAudioParts, splitWavBlob } from "../src/client/lib/tape.ts";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
 import type { Archive, ArchiveModel, ArcTape } from "../src/model.ts";
@@ -203,6 +204,81 @@ describe("slide transcript (arc/deck), collaborative flips (arc/flip), and AI tr
     expect(created?.take).toBeTruthy();
     expect(created?.flip?.flips).toHaveLength(3);
     expect(created?.event).toBe(EVENT);
+  });
+
+  test("prepareDeckAudioParts stream-splits >50 MB WAV recordings and addDeck ingests >16 MB PDF + multi-part WAV offline", async () => {
+    const sampleRate = 16_000;
+    const baseWav = encodeWav16([new Float32Array(sampleRate * 3)], sampleRate);
+    const junkHeader = new Uint8Array([0x4a, 0x55, 0x4e, 0x4b, 0x04, 0x00, 0x00, 0x00, 1, 2, 3, 4]);
+    const fmtAndData = baseWav.subarray(12);
+    const riffWithJunk = new Uint8Array(12 + junkHeader.byteLength + fmtAndData.byteLength);
+    riffWithJunk.set(baseWav.subarray(0, 12), 0);
+    new DataView(riffWithJunk.buffer).setUint32(4, 4 + junkHeader.byteLength + fmtAndData.byteLength, true);
+    riffWithJunk.set(junkHeader, 12);
+    riffWithJunk.set(fmtAndData, 12 + junkHeader.byteLength);
+
+    const smallSplit = await splitWavBlob(new Blob([riffWithJunk], { type: "audio/wav" }), 32_100);
+    expect(smallSplit).not.toBeNull();
+    expect(smallSplit?.length).toBe(3);
+    expect(smallSplit?.map((p) => p.dur)).toEqual([1000, 1000, 1000]);
+
+    const hugeDataBytes = 54 * 1024 * 1024;
+    const hugeHeader = new Uint8Array(44);
+    const hv = new DataView(hugeHeader.buffer);
+    hugeHeader.set([0x52, 0x49, 0x46, 0x46], 0);
+    hv.setUint32(4, 36 + hugeDataBytes, true);
+    hugeHeader.set([0x57, 0x41, 0x56, 0x45, 0x66, 0x6d, 0x74, 0x20], 8);
+    hv.setUint32(16, 16, true);
+    hv.setUint16(20, 1, true);
+    hv.setUint16(22, 1, true);
+    hv.setUint32(24, 48_000, true);
+    hv.setUint32(28, 96_000, true);
+    hv.setUint16(32, 2, true);
+    hv.setUint16(34, 16, true);
+    hugeHeader.set([0x64, 0x61, 0x74, 0x61], 36);
+    hv.setUint32(40, hugeDataBytes, true);
+
+    const chunk18Mb = new Uint8Array(18 * 1024 * 1024);
+    chunk18Mb[0] = 0x10;
+    chunk18Mb[1] = 0x20;
+    const hugeWavFile = new File([hugeHeader, chunk18Mb, chunk18Mb, chunk18Mb], "Full recording.wav", { type: "audio/wav" });
+    expect(hugeWavFile.size).toBe(44 + hugeDataBytes);
+
+    const audioParts = await prepareDeckAudioParts(hugeWavFile, 50 * 1024 * 1024);
+    expect(audioParts.length).toBe(3);
+    for (const part of audioParts) {
+      expect(part.mime).toBe("audio/wav");
+      expect(part.bytes.byteLength).toBeLessThanOrEqual(20 * 1024 * 1024);
+      expect(String.fromCharCode(...part.bytes.subarray(0, 4))).toBe("RIFF");
+      expect(String.fromCharCode(...part.bytes.subarray(8, 12))).toBe("WAVE");
+    }
+
+    const largePdf = new Uint8Array(17 * 1024 * 1024);
+    largePdf.set(PDF, 0);
+
+    const { api, read } = open({ me: ALICE, offline: true });
+    await read();
+    const deckId = await api.addDeck(EVENT, {
+      title: "The Sleep Stack Food, Timing and Supplements",
+      bytes: largePdf,
+      type: "application/pdf",
+      name: "The Sleep Stack.pdf",
+      pages: 24,
+      audioParts,
+    });
+
+    const w = await read();
+    const created = w.blocks.get(deckId);
+    expect(created?.kind).toBe("deck");
+    expect(created?.files?.[0]?.size).toBe(largePdf.byteLength);
+    const tape = created?.take ? w.tapes.get(created.take) : undefined;
+    expect(tape?.parts).toHaveLength(3);
+    expect(tape?.parts.map((p) => p.n)).toEqual([0, 1, 2]);
+    expect((tape?.parts[1]?.t0 ?? 0) > 0).toBe(true);
+    expect(tape?.parts[2]?.t0).toBe((tape?.parts[0]?.dur ?? 0) + (tape?.parts[1]?.dur ?? 0));
+
+    const overNonWav = new File([chunk18Mb, chunk18Mb, chunk18Mb], "oversized.bin", { type: "audio/mpeg" });
+    await expect(prepareDeckAudioParts(overNonWav, 50 * 1024 * 1024)).rejects.toThrow("Audio file is invalid or exceeds the 50 MB limit.");
   });
 
   test("translateTake translates transcript via svc.ai and persists arc/tr overlay into ArcTape.langs", async () => {

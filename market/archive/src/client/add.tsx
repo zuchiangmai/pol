@@ -1,6 +1,7 @@
 import { CAMERA_IMAGE_ACCEPT, isCameraPhotoFileLike } from "@pol/app-kit";
 import { fmt, prepareCameraImageBlob } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@pol/ui-kit/select";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Switch } from "@pol/ui-kit/switch";
 import { FileText, Film, ImageIcon, Link as LinkIcon, Paperclip, Type, X } from "lucide-react";
@@ -45,6 +46,7 @@ interface DeckTakeOption {
   readonly title: string;
   readonly dur: number;
   readonly event?: string;
+  readonly inDest?: boolean;
 }
 export type AddApi = {
   readonly dests: (keep: string) => readonly Dest[];
@@ -80,6 +82,7 @@ type Fail = { item: IntakeItem; err: string };
 type Run = { done: number; total: number; added: number; failed: Fail[]; busy: boolean };
 
 const CARDS_AT_ONCE = 3;
+const LOCAL_AUDIO_TAKE = "__local__";
 const ACCEPT = `${CAMERA_IMAGE_ACCEPT},video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,.pdf,.pptx,.ppt,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation`;
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const whyNot = (v: Verdict, d: Dest | null, t: T): string =>
@@ -136,7 +139,6 @@ export function AddSheet({
   const [quit, setQuit] = useState(false);
   const [mode, setMode] = useState<"items" | "deck">("items");
   const [deckDoc, setDeckDoc] = useState<File | null>(null);
-  const [deckTake, setDeckTake] = useState("");
   const [deckAudio, setDeckAudio] = useState<File | null>(null);
   const [deckTitle, setDeckTitle] = useState("");
   const [deckBusy, setDeckBusy] = useState(false);
@@ -144,6 +146,7 @@ export function AddSheet({
   const [deckDone, setDeckDone] = useState(false);
   const deckDocPicker = useRef<HTMLInputElement>(null);
   const deckAudioPicker = useRef<HTMLInputElement>(null);
+  const manualTakeDest = useRef<string | null>(null);
   const seq = useRef(0);
   const newId = useCallback(() => `t${seq.current++}`, []);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -154,6 +157,23 @@ export function AddSheet({
   const people = useMemo(() => api.people(dest), [api, dest]);
   const takeOptions = useMemo(() => api.takes?.(dest) ?? [], [api, dest]);
   const target = options.find((o) => o.id === dest) || null;
+  const defaultTake = useMemo(() => {
+    if (!dest) return "";
+    const direct = takeOptions.find((tk) => tk.inDest === true);
+    if (direct) return direct.id;
+    const targetTitle = options.find((o) => o.id === dest)?.title;
+    if (targetTitle) {
+      const byTitle = takeOptions.find((tk) => tk.event === targetTitle);
+      if (byTitle) return byTitle.id;
+    }
+    return "";
+  }, [dest, options, takeOptions]);
+  const [deckTake, setDeckTake] = useState(() => defaultTake);
+  useEffect(() => {
+    if (manualTakeDest.current === dest) return;
+    if (deckAudio) return;
+    setDeckTake(defaultTake);
+  }, [dest, defaultTake, deckAudio]);
   const ctx = { files: target ? target.files : null, have: dest ? api.have(dest) : [] };
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
@@ -328,6 +348,8 @@ export function AddSheet({
     setRun(null);
     setDeckDoc(null);
     setDeckAudio(null);
+    manualTakeDest.current = null;
+    setDeckTake(defaultTake);
     setDeckTitle("");
     setDeckErr("");
     setDeckDone(false);
@@ -542,6 +564,7 @@ export function AddSheet({
               options={options}
               value={dest}
               onPick={(v) => {
+                manualTakeDest.current = null;
                 setDest(v);
                 setWarn(false);
               }}
@@ -649,30 +672,35 @@ export function AddSheet({
             {mode === "deck" && api.addDeck ? (
               <div className="aa-deck">
                 <div className="aa-deck-f">
-                  <label className="aa-dest-l" htmlFor="aa-deck-take">
+                  <span className="aa-dest-l" id="aa-deck-take-l">
                     {t("Choose a recording (one already here or a local audio file)")}
-                  </label>
-                  <select
-                    id="aa-deck-take"
-                    className="ar-sheet-in"
-                    value={deckTake}
-                    onChange={(e) => {
-                      setDeckTake(e.target.value);
-                      if (e.target.value) setDeckAudio(null);
+                  </span>
+                  <Select
+                    value={deckTake || LOCAL_AUDIO_TAKE}
+                    onValueChange={(val) => {
+                      const next = val === LOCAL_AUDIO_TAKE ? "" : val;
+                      manualTakeDest.current = dest;
+                      setDeckTake(next);
+                      if (next) setDeckAudio(null);
                     }}
                   >
-                    <option value="">{t("Upload local audio file…")}</option>
-                    {takeOptions.map((tk) => (
-                      <option key={tk.id} value={tk.id}>
-                        {`${tk.title}${tk.dur ? ` (${clock(tk.dur)})` : ""}${tk.event ? ` · ${tk.event}` : ""}`}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger id="aa-deck-take" className="aa-deck-sel" aria-labelledby="aa-deck-take-l">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={LOCAL_AUDIO_TAKE}>{t("Upload local audio file…")}</SelectItem>
+                      {takeOptions.map((tk) => (
+                        <SelectItem key={tk.id} value={tk.id}>
+                          {`${tk.title}${tk.dur ? ` (${clock(tk.dur)})` : ""}${tk.event ? ` · ${tk.event}` : ""}`}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   {!deckTake ? (
                     <div className="aa-deck-pick">
                       <Button onClick={() => deckAudioPicker.current?.click()}>
                         <Paperclip aria-hidden />
-                        {deckAudio ? deckAudio.name : t("Choose audio file (MP3 / M4A / WAV)")}
+                        {deckAudio ? `${deckAudio.name} (${fileLine(deckAudio)})` : t("Choose audio file (MP3 / M4A / WAV)")}
                       </Button>
                       <input
                         ref={deckAudioPicker}
@@ -681,6 +709,7 @@ export function AddSheet({
                         accept="audio/*,.mp3,.m4a,.wav,.ogg,.webm,.aac"
                         onChange={(e) => {
                           const f = e.currentTarget.files?.[0] ?? null;
+                          if (f) manualTakeDest.current = dest;
                           setDeckAudio(f);
                           e.currentTarget.value = "";
                         }}
