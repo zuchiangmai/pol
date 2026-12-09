@@ -6,19 +6,26 @@
   "description": "Cordis command dispatch service and framework CLI helpers for device trees.",
   "exports": {
     ".": "./src/index.ts",
+    "./agent": "./src/agent.ts",
     "./args": "./src/args.ts",
     "./cli-runner": "./src/cli-runner.ts",
+    "./cli-tools": "./src/cli-tools.ts",
+    "./completion": "./src/completion.ts",
     "./config-store": "./src/config-store.ts",
     "./daemon": "./src/daemon.ts",
     "./daemon-client": "./src/daemon-client.ts",
     "./format": "./src/format.ts",
+    "./host-ops": "./src/host-ops.ts",
     "./json-codec": "./src/json-codec.ts",
+    "./keyring-auth": "./src/keyring-auth.ts",
     "./mcp": "./src/mcp.ts",
     "./pass": "./src/pass.ts",
+    "./plugin-dev": "./src/plugin-dev.ts",
     "./resume": "./src/resume.ts",
     "./service": "./src/service.ts",
     "./shaping": "./src/shaping.ts",
-    "./suggest": "./src/suggest.ts"
+    "./suggest": "./src/suggest.ts",
+    "./svc": "./src/svc.ts"
   },
   "dependencies": {
     "@pol/app-kit": "*",

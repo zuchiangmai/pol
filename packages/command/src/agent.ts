@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { ConfigSecurityError, ConfigValidationError, nonEmptyEnv, readCliConfig, resolveConfigDataDir } from "@pol/command/config-store";
-import { stringifyJson } from "@pol/command/json-codec";
-import { containsControlChar } from "@pol/command/shaping";
 import { authorize, callService, fromHex, SvcError, secretKeySigner, type ValueMap } from "@pol/zu";
+import { ConfigSecurityError, ConfigValidationError, nonEmptyEnv, readCliConfig, resolveConfigDataDir } from "./config-store.ts";
+import { stringifyJson } from "./json-codec.ts";
 import { type KeyringIdentity, loadDefaultKeyringIdentity } from "./keyring-auth.ts";
+import { containsControlChar } from "./shaping.ts";
 
 interface AgentCliIo {
   readonly stdout: (line: string) => void;
@@ -192,6 +192,7 @@ async function watchJob(
   }
 }
 
+/** Runs the `pol agent` subcommand against a host zu-svc endpoint. */
 export async function runAgentCli(
   argv: readonly string[],
   io: AgentCliIo = { stdout: (line) => console.log(line), stderr: (line) => console.error(line) },

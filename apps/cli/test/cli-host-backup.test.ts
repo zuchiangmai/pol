@@ -3,7 +3,6 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import {
   type HostBackupStatus,
   type HostCliIo,
@@ -11,7 +10,8 @@ import {
   type HostStatus,
   inspectHostDataDir,
   runHostCli,
-} from "../src/host-ops.ts";
+} from "@pol/command/host-ops";
+import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..", "..", "..");
 const POL_BIN = join(REPO_ROOT, "apps", "cli", "dist", "pol.mjs");

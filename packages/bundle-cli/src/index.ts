@@ -37,7 +37,10 @@ export const cliDeviceOverlay = {
 
 export const cliLayer = {
   source: "pol-cli-runner",
-  patches: [{ op: "insert", row: { id: "cli-runner", name: "@pol/command/cli-runner" } }],
+  patches: [
+    { op: "insert", row: { id: "cli-runner", name: "@pol/command/cli-runner" } },
+    { op: "insert", row: { id: "cli-tools", name: "@pol/command/cli-tools" } },
+  ],
 } as const satisfies Layer;
 
 export const mcpLayer = {

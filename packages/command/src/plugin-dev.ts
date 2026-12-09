@@ -6,10 +6,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { type App, boot } from "@pol/boot";
 import { type WorkerCommandDescriptor, WorkerSandbox } from "@pol/boot/sandbox";
-import { formatHumanData } from "@pol/command/format";
 import { APP_ART, APP_ICONS, CATEGORIES, COLORS, outdated, RESERVED_NAMES, SHORT_NAME } from "@pol/contract/market";
 import { type CommandDescriptorMap, commandToolsJsonSchema, type MapFieldDescription } from "@pol/contract/outcome";
 import { Cid, descriptionProblem, type FieldDescription, type FieldType, type Value, type ValueMap, valueProblem } from "@pol/zu";
+import { formatHumanData } from "./format.ts";
 
 export interface PluginCliIo {
   readonly stdout: (line: string) => void;
@@ -40,6 +40,7 @@ export interface PluginManifest {
   readonly permissions?: PluginManifestPermissions;
 }
 
+/** Result returned by `initPluginProject` after scaffolding a workshop plugin. */
 export interface PluginInitResult {
   readonly ok: true;
   readonly id: string;
@@ -47,6 +48,7 @@ export interface PluginInitResult {
   readonly files: readonly string[];
 }
 
+/** Result returned by `buildPluginProject` after bundling a workshop plugin. */
 export interface PluginBuildResult {
   readonly ok: true;
   readonly dir: string;
@@ -70,6 +72,7 @@ export interface PluginCommandSummary {
   readonly confirm?: boolean;
 }
 
+/** Result returned by `checkPluginProject` after validating manifest, bundle, and commands. */
 export interface PluginCheckResult {
   readonly ok: boolean;
   readonly dir: string;
@@ -185,6 +188,7 @@ function emitError(code: string, messageKey: string, nextStep: string, jsonMode:
   return exitCode;
 }
 
+/** Validates a workshop plugin short ID and returns an error reason if invalid. */
 export function validatePluginId(id: string): string | undefined {
   const trimmed = id.trim();
   if (trimmed === "") return "Plugin id is required.";
@@ -594,6 +598,7 @@ pol push publish --name ${id} --title "${title}" --version 0.1.0 --code "$(cat d
 `;
 }
 
+/** Scaffolds a new workshop plugin project directory with manifest, source, and README. */
 export function initPluginProject(options: {
   readonly id: string;
   readonly dir?: string;
@@ -739,6 +744,7 @@ function transpileSingleFileFallback(entryPath: string): string {
   return wrapWorkerFactory(`${body.trimEnd()}\n${footer}`);
 }
 
+/** Bundles a workshop plugin entry into a worker-ready single-file script. */
 export async function buildPluginProject(options: {
   readonly dir?: string;
   readonly entry?: string;
@@ -1066,6 +1072,7 @@ function scanCodeSecurity(code: string, label: string, allowedNetworkHosts: Read
   return [...issues];
 }
 
+/** Counts meaningful non-trivial words in a command documentation string. */
 export function countMeaningfulWords(doc: string): number {
   const tokens = doc.trim().split(/\s+/);
   let count = 0;
@@ -1529,6 +1536,7 @@ function locateCheckTargets(
   return { dir: resolved, manifestPath: join(resolved, "manifest.json") };
 }
 
+/** Runs static manifest, bundle, sandbox, and command checks on a workshop plugin project. */
 export async function checkPluginProject(options: {
   readonly target?: string;
   readonly cwd?: string;
@@ -1946,6 +1954,7 @@ async function runCheckCli(rest: readonly string[], io: PluginCliIo): Promise<nu
   return result.ok ? 0 : 1;
 }
 
+/** Runs the `pol plugin` developer CLI subcommands (`init`, `build`, `check`). */
 export async function runPluginCli(argv: readonly string[], io: PluginCliIo = DEFAULT_IO): Promise<number> {
   const sub = argv[0];
   if (!sub) {

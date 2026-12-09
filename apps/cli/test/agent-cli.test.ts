@@ -3,12 +3,12 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runAgentCli } from "@pol/command/agent";
 import { Services, svcCall, svcList } from "@pol/host";
 import { AgentStore, agentDbPath, agentMeter, agentProvider, Config, createBuiltinTools, ToolRegistry } from "@pol/svc-agent";
 import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { NonceStore, randomSecretKey, secretKeySigner, toHex } from "@pol/zu";
 import { expect, test } from "vitest";
-import { runAgentCli } from "../src/agent.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";

@@ -6,14 +6,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { APP_CATALOG } from "@pol/bundle-cli/catalog";
+import { runAgentCli } from "@pol/command/agent";
+import { runCompletionCli } from "@pol/command/completion";
+import { runHostCli } from "@pol/command/host-ops";
 import { containsControlChar, parseFieldsFlag, parseMaxItemsFlag, shapeOutputData } from "@pol/command/shaping";
+import { runSvcCli } from "@pol/command/svc";
 import { Services, svcCall, svcList } from "@pol/host";
 import { NonceStore, randomSecretKey, secretKeySigner, service, toHex, type ValueMap } from "@pol/zu";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
-import { runAgentCli } from "../src/agent.ts";
-import { runCompletionCli } from "../src/completion.ts";
-import { runHostCli } from "../src/host-ops.ts";
-import { runSvcCli } from "../src/svc.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..", "..", "..");
 const POL_BIN = join(REPO_ROOT, "apps", "cli", "dist", "pol.mjs");
