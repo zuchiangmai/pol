@@ -1011,6 +1011,57 @@ test("a cite is numbered in the answer and opens a card beside it with the value
   expect(document.body.textContent).not.toContain("第 1–3 行");
 });
 
+test("with a mouse a cite card opens on hover and closes when the pointer leaves, a click keeps it open, and touch still needs a tap", async () => {
+  const at = Date.UTC(2026, 2, 23, 4);
+  const seed = async (deps: Deps) => {
+    await deps.db.rpc.chatAdd({ session_uid: SID, uid: uid(1), role: "user", blocks: JSON.stringify([{ type: "text", text: "q" }]) });
+    await deps.db.rpc.chatAdd({
+      session_uid: SID,
+      uid: uid(2),
+      role: "assistant",
+      blocks: JSON.stringify([
+        { type: "text", text: "a [r40]" },
+        {
+          type: "cites",
+          map: { r40: { kind: "obs", import: "i1", code: "loinc:2823-3", name: "K", at, value: "3.48", unit: "mmol/L", source: "OCR" } },
+        },
+        { type: "end", reason: "done" },
+      ]),
+    });
+  };
+  const { box } = await open(`chat/${SID}`, seed);
+  const mark = box.querySelector<HTMLButtonElement>(".h-cite");
+  if (!mark) throw new Error("no cite");
+  const point = async (el: Element, type: "pointerover" | "pointerout", pointerType: string) => {
+    const e = new MouseEvent(type, { bubbles: true });
+    Object.defineProperty(e, "pointerType", { value: pointerType });
+    await act(async () => void el.dispatchEvent(e));
+  };
+  const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+  const card = () => document.querySelector(".h-cite-value");
+  await point(mark, "pointerover", "touch");
+  await wait(150);
+  expect(card()).toBeNull();
+  await point(mark, "pointerover", "mouse");
+  await wait(150);
+  expect(card()?.textContent).toBe("3.48 mmol/L");
+  expect(document.activeElement?.closest(".h-cite-pop")).toBeNull();
+  await point(mark, "pointerout", "mouse");
+  const pop = document.querySelector(".h-cite-pop");
+  if (pop) await point(pop, "pointerover", "mouse");
+  await wait(300);
+  expect(card()).not.toBeNull();
+  if (pop) await point(pop, "pointerout", "mouse");
+  await wait(300);
+  expect(card()).toBeNull();
+  await point(mark, "pointerover", "mouse");
+  await wait(150);
+  await act(async () => mark.click());
+  await point(mark, "pointerout", "mouse");
+  await wait(300);
+  expect(card()?.textContent).toBe("3.48 mmol/L");
+});
+
 test("a failed answer is explained by its own alert with 重试, with no verification line or link under it", async () => {
   const failed = (code: string) => [
     { type: "error", code, detail: `${code} detail` },

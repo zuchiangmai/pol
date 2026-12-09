@@ -13,6 +13,7 @@ interface Pool {
   importDb(name: string, bytes: Uint8Array): number | Promise<number>;
   unlink(name: string): boolean;
   reserveMinimumCapacity(n: number): Promise<number>;
+  getFileNames(): string[];
   pauseVfs(): unknown;
 }
 type WithPool = Sqlite3Like & {
@@ -145,11 +146,11 @@ async function start(uid: string, hexkey: string, check: boolean) {
     for (const fresh of [false, true]) {
       try {
         if (fresh) {
-          files.remove("/library.db");
+          files.remove("/reference.db");
           libraryReset = true;
         }
         await pool.reserveMinimumCapacity(14);
-        library = openWasm(sqlite3, { filename: "file:/library.db", hexkey, baseVfs: "health" });
+        library = openWasm(sqlite3, { filename: "file:/reference.db", baseVfs: "health" });
         initLibrary(library);
         openLib = library;
         break;
@@ -162,6 +163,10 @@ async function start(uid: string, hexkey: string, check: boolean) {
         console.warn("health: reference library unavailable", e);
         if (!/not a database|malformed|corrupt/i.test(e instanceof Error ? e.message : String(e))) break;
       }
+    }
+    if (pool.getFileNames().includes("/library.db")) {
+      files.remove("/library.db");
+      libraryReset = true;
     }
     lap("library");
     handlers = Object.fromEntries(

@@ -5348,13 +5348,13 @@
       "s": "Import guidelines, textbooks or drug labels as Markdown files (.md). The Health Assistant can search them on this device when it answers, and cites the passages it uses."
     },
     {
-      "s": "Documents are encrypted and stay on this device; they are not part of backups or sync. Searching happens here. Only the passages it retrieves are sent with your question, and passages an answer cites are kept with that conversation."
-    },
-    {
       "s": "The library can't be opened on this device right now. Reload the page; if it keeps failing, free up storage on this device."
     },
     {
-      "s": "The library file on this device was damaged and has been cleared. Import your documents again."
+      "s": "The library on this device was cleared. Import your documents again."
+    },
+    {
+      "s": "Documents stay on this device unencrypted, for fast search, and are not part of backups or sync. Import only reference material, not personal records. Searching happens here. Only the passages it retrieves are sent with your question, and passages an answer cites are kept with that conversation."
     }
   ],
   "hall": [

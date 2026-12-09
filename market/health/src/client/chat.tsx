@@ -184,19 +184,73 @@ interface CiteCtx {
   link: (url: string) => void;
 }
 
+const HOVER_OPEN_MS = 80;
+const HOVER_CLOSE_MS = 200;
+
 function CiteMark({ id, ctx }: { id: string; ctx: CiteCtx }) {
   const c = ctx.cites[id];
   const n = ctx.numbers.get(id) ?? 0;
   const host = useSheetHost();
+  const [open, setOpen] = useState(false);
+  const hovered = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const later = (fn: () => void, ms: number) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(fn, ms);
+  };
+  useEffect(() => () => clearTimeout(timer.current), []);
   if (!c) return null;
+  const enter = (e: { pointerType: string }) => {
+    if (e.pointerType !== "mouse") return;
+    if (open) return clearTimeout(timer.current);
+    later(() => {
+      hovered.current = true;
+      setOpen(true);
+    }, HOVER_OPEN_MS);
+  };
+  const leave = (e: { pointerType: string }) => {
+    if (e.pointerType !== "mouse") return;
+    if (!open) return clearTimeout(timer.current);
+    if (hovered.current) later(() => setOpen(false), HOVER_CLOSE_MS);
+  };
   return (
-    <Popover>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        clearTimeout(timer.current);
+        hovered.current = false;
+        setOpen(next);
+      }}
+    >
       <PopoverTrigger asChild>
-        <button type="button" className="h-cite" aria-label={t("Source {n}", { n })}>
+        <button
+          type="button"
+          className="h-cite"
+          aria-label={t("Source {n}", { n })}
+          onPointerEnter={enter}
+          onPointerLeave={leave}
+          onClick={(e) => {
+            if (!open || !hovered.current) return;
+            e.preventDefault();
+            clearTimeout(timer.current);
+            hovered.current = false;
+          }}
+        >
           {n}
         </button>
       </PopoverTrigger>
-      <PopoverContent className="h-cite-pop" side="top" align="center" collisionPadding={12} container={host}>
+      <PopoverContent
+        className="h-cite-pop"
+        side="top"
+        align="center"
+        collisionPadding={12}
+        container={host}
+        onPointerEnter={enter}
+        onPointerLeave={leave}
+        onOpenAutoFocus={(e) => {
+          if (hovered.current) e.preventDefault();
+        }}
+      >
         <CiteCard c={c} read={ctx.read} />
       </PopoverContent>
     </Popover>

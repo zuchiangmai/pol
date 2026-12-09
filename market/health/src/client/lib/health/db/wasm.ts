@@ -59,7 +59,7 @@ interface WasmDb extends Db {
 export function openWasm(sqlite3: Sqlite3Like, o: WasmOptions = {}): WasmDb {
   const key = o.hexkey;
   if (key !== undefined && !HEXKEY.test(key)) throw new RangeError("hexkey must be 64 lowercase hex characters");
-  const vfs = key === undefined ? undefined : ensureCipherVfs(sqlite3, o.baseVfs ?? "unix");
+  const vfs = key === undefined ? o.baseVfs : ensureCipherVfs(sqlite3, o.baseVfs ?? "unix");
   const raw = new sqlite3.oo1.DB({ filename: o.filename ?? ":memory:", flags: "c", ...(vfs ? { vfs } : {}) });
   if (key !== undefined) {
     try {

@@ -114,7 +114,7 @@ export function LibraryPage({
       </p>
       {reset ? (
         <p className="h-warn" role="alert">
-          {t("The library file on this device was damaged and has been cleared. Import your documents again.")}
+          {t("The library on this device was cleared. Import your documents again.")}
         </p>
       ) : null}
       {failed.length ? (
@@ -157,7 +157,7 @@ export function LibraryPage({
       )}
       <p className="h-help">
         {t(
-          "Documents are encrypted and stay on this device; they are not part of backups or sync. Searching happens here. Only the passages it retrieves are sent with your question, and passages an answer cites are kept with that conversation.",
+          "Documents stay on this device unencrypted, for fast search, and are not part of backups or sync. Import only reference material, not personal records. Searching happens here. Only the passages it retrieves are sent with your question, and passages an answer cites are kept with that conversation.",
         )}
       </p>
     </div>
