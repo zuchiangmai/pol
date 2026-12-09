@@ -3,9 +3,9 @@ import { lstatSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { APP_CATALOG, type AppCatalogMeta, type AppSchemaEntry, loadAllAppSchemas, loadAppSchema } from "@pol/bundle-cli/catalog";
+import { formatAppList, formatMainHelp } from "@pol/command/format";
+import { suggestClosest } from "@pol/command/suggest";
 import pkg from "../package.json" with { type: "json" };
-import { formatAppList, formatMainHelp } from "./format.ts";
-import { suggestClosest } from "./suggest.ts";
 
 const FAST_VALUE_FLAGS: ReadonlySet<string> = new Set([
   "--dir",
@@ -344,7 +344,7 @@ async function isLocalAgentCommand(rest: readonly string[]): Promise<boolean> {
   }
   if (explicitDir !== undefined) {
     if (process.env.POL_HOST?.trim()) return false;
-    const { readCliConfig, resolveConfigDataDir } = await import("./config-store.ts");
+    const { readCliConfig, resolveConfigDataDir } = await import("@pol/command/config-store");
     try {
       const cfg = readCliConfig(resolveConfigDataDir(explicitDir));
       if (cfg.host !== undefined) return false;
@@ -429,7 +429,7 @@ async function main(): Promise<number> {
         return runResumeCli(["--help"]);
       }
       if (target === "config") {
-        const { runConfigCli } = await import("./config-store.ts");
+        const { runConfigCli } = await import("@pol/command/config-store");
         return runConfigCli([...rest, "--help"]);
       }
       const { runCommandCli } = await import("./command.ts");
@@ -458,7 +458,7 @@ async function main(): Promise<number> {
   }
 
   if (first === "config") {
-    const { runConfigCli } = await import("./config-store.ts");
+    const { runConfigCli } = await import("@pol/command/config-store");
     return runConfigCli(argv.slice(1));
   }
 

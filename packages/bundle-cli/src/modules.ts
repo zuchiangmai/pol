@@ -20,6 +20,8 @@ export function buildCliModules(marketDistDir?: string): ModuleTable {
   const table: Record<string, () => Promise<unknown>> = {
     ...deviceModules,
     "@pol/boot/log": () => import("@pol/boot/log"),
+    "@pol/bundle-cli/catalog-plugin": () => import("./catalog-plugin.ts"),
+    "@pol/command": async () => (await import("@pol/command")).CommandService,
     "@pol/device/node-storage": async () => (await import("@pol/device/node-storage")).NodeStorageService,
   };
   if (marketDistDir) {

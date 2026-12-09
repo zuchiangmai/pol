@@ -21,6 +21,7 @@ export const REQUIRED = {
     "locale",
     "ui-layout",
     "ui-city",
+    "commands",
   ],
 } as const satisfies Record<TreeKind, readonly string[]>;
 

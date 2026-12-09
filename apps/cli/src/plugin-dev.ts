@@ -6,10 +6,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { type App, boot } from "@pol/boot";
 import { type WorkerCommandDescriptor, WorkerSandbox } from "@pol/boot/sandbox";
+import { formatHumanData } from "@pol/command/format";
 import { APP_ART, APP_ICONS, CATEGORIES, COLORS, outdated, RESERVED_NAMES, SHORT_NAME } from "@pol/contract/market";
 import { type CommandDescriptorMap, commandToolsJsonSchema, type MapFieldDescription } from "@pol/contract/outcome";
 import { Cid, descriptionProblem, type FieldDescription, type FieldType, type Value, type ValueMap, valueProblem } from "@pol/zu";
-import { formatHumanData } from "./format.ts";
 
 export interface PluginCliIo {
   readonly stdout: (line: string) => void;

@@ -6,7 +6,7 @@ import { suggestClosest } from "./suggest.ts";
 
 export { suggestClosest };
 
-interface GlobalCliFlags {
+export interface GlobalCliFlags {
   readonly json: boolean;
   readonly dryRun: boolean;
   readonly local: boolean;
@@ -28,6 +28,7 @@ interface GlobalCliFlags {
   readonly rest: readonly string[];
 }
 
+/** Thrown when CLI flags or arguments violate syntax or schema constraints. */
 export class CliUsageError extends Error {
   override name = "CliUsageError";
 }
@@ -39,6 +40,7 @@ function rejectControlChars(label: string, value: string): string {
   return value;
 }
 
+/** Rejects strings containing disallowed ASCII control characters with `CliUsageError`. */
 export function assertNoControlChars(label: string, value: string): void {
   if (containsControlChar(value)) {
     throw new CliUsageError(`${label} contains invalid control characters`);
@@ -53,6 +55,7 @@ function toCamel(flag: string): string {
   return flag.replace(/-([a-z0-9])/g, (_, ch: string) => ch.toUpperCase());
 }
 
+/** Extracts global `pol` CLI options and returns remaining positional/command tokens. */
 export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
   let json = false;
   let dryRun = false;
@@ -368,6 +371,7 @@ function coerceJsonField(fieldName: string, desc: FieldDescription, value: unkno
   return value;
 }
 
+/** Coerces base64url `bytes` fields in a parsed JSON input object matching `schema`. */
 export function coerceJsonInput(input: Readonly<Record<string, unknown>>, schema: MapFieldDescription): Record<string, unknown> {
   const out: Record<string, unknown> = { ...input };
   const fields = schema.fields;
@@ -380,6 +384,7 @@ export function coerceJsonInput(input: Readonly<Record<string, unknown>>, schema
   return out;
 }
 
+/** Parses command-specific CLI flags and single-argument positionals against `schema`. */
 export function parseCommandFlags(
   tokens: readonly string[],
   schema: MapFieldDescription,

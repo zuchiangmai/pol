@@ -1,8 +1,8 @@
 import { existsSync, lstatSync } from "node:fs";
 import { join } from "node:path";
+import { resolveConfigDataDir } from "@pol/command/config-store";
 import { decodeHeld } from "@pol/contract/identity";
 import { decode } from "@pol/zu";
-import { resolveConfigDataDir } from "./config-store.ts";
 
 export interface KeyringIdentity {
   readonly did: string;

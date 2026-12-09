@@ -13,15 +13,16 @@ import {
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { suggestClosest } from "./args.ts";
 import { formatHumanData } from "./format.ts";
 import { containsControlChar } from "./shaping.ts";
+import { suggestClosest } from "./suggest.ts";
 
 export const CONFIG_KEYS = ["city", "host", "local", "daemon"] as const;
 export const CONFIG_SUBCOMMANDS = ["set", "get", "list", "unset"] as const;
 
 export type CliConfigKey = (typeof CONFIG_KEYS)[number];
 
+/** Persistent CLI user configuration stored in `config.json`. */
 export interface CliConfig {
   readonly city?: string;
   readonly host?: string;
@@ -64,10 +65,12 @@ List all persisted CLI settings from config.json without modifying disk.`,
 Remove a persisted CLI setting from config.json.`,
 };
 
+/** Thrown when CLI config storage hits a symlink or unsafe file type. */
 export class ConfigSecurityError extends Error {
   override name = "ConfigSecurityError";
 }
 
+/** Thrown when a CLI config key or value fails validation. */
 export class ConfigValidationError extends Error {
   override name = "ConfigValidationError";
 }
@@ -76,11 +79,13 @@ export function isCliConfigKey(value: string): value is CliConfigKey {
   return value === "city" || value === "host" || value === "local" || value === "daemon";
 }
 
+/** Trims an environment variable and returns `undefined` when empty. */
 export function nonEmptyEnv(raw: string | undefined): string | undefined {
   const trimmed = raw?.trim();
   return trimmed !== undefined && trimmed !== "" ? trimmed : undefined;
 }
 
+/** Parses truthy (`1`, `true`, `yes`) and falsy (`0`, `false`, `no`) boolean env strings. */
 export function parseEnvBoolean(raw: string | undefined): boolean | undefined {
   const trimmed = raw?.trim().toLowerCase();
   if (trimmed === undefined || trimmed === "") return undefined;
@@ -89,6 +94,7 @@ export function parseEnvBoolean(raw: string | undefined): boolean | undefined {
   return undefined;
 }
 
+/** Resolves and validates `--dir` or XDG data directory for CLI storage. */
 export function resolveConfigDataDir(rawDir?: string, env: Readonly<Record<string, string | undefined>> = process.env): string {
   if (rawDir !== undefined) {
     if (containsControlChar(rawDir)) {
@@ -220,6 +226,7 @@ function writePrivateConfigText(dataDir: string, content: string): void {
   }
 }
 
+/** Reads and validates persistent CLI settings from `config.json` in `dataDir`. */
 export function readCliConfig(dataDir: string): CliConfig {
   const rawText = readPrivateConfigText(dataDir);
   if (rawText === undefined) return {};
@@ -272,6 +279,7 @@ function serializeConfig(config: CliConfig): string {
   return `${JSON.stringify(ordered, null, 2)}\n`;
 }
 
+/** Validates and writes a single CLI configuration key into `config.json` (`0600`). */
 export function setCliConfigValue(dataDir: string, key: CliConfigKey, rawValue: string): string | boolean {
   let parsedValue: string | boolean;
   if (key === "city") {
@@ -290,6 +298,7 @@ export function setCliConfigValue(dataDir: string, key: CliConfigKey, rawValue: 
   return parsedValue;
 }
 
+/** Removes a single CLI configuration key from `config.json` (`0600`). */
 export function unsetCliConfigValue(dataDir: string, key: CliConfigKey): boolean {
   const existingText = readPrivateConfigText(dataDir);
   if (existingText === undefined) return false;
@@ -338,6 +347,7 @@ function invalidKeyNextStep(rawKey: string, sub: string): string {
   return suggestion ? `Did you mean "pol config ${sub} ${suggestion}"? ${validList}` : validList;
 }
 
+/** Executes the `pol config <set|get|list|unset>` subcommand. */
 export function runConfigCli(argv: readonly string[], io: ConfigCliIo = DEFAULT_IO): number {
   const jsonHint = argv.includes("--json");
 

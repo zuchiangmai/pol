@@ -3,6 +3,7 @@ import { lstatSync, readFileSync } from "node:fs";
 import type { ActionOutcome, CommandEffect } from "@pol/contract/outcome";
 import { base64urlDecode, bodyCid, Cid, checkSignature, decode, isValueMap, type Value, type ValueMap } from "@pol/zu";
 
+/** Parsed `cap/grant` capability pass scoping allowed apps, commands, effects, and expiry. */
 export interface ScopedPass {
   readonly rawDigest: string;
   readonly issuer?: string;
@@ -178,6 +179,7 @@ function fsErrorCode(err: unknown): string | undefined {
   return undefined;
 }
 
+/** Formats a pass parsing error without leaking host filesystem paths. */
 export function formatPassError(err: unknown): string {
   if (err instanceof Error && !("path" in err) && !("syscall" in err)) {
     return err.message;
@@ -214,6 +216,7 @@ export function loadPassText(tokenOrFile: string): string {
   return trimmed;
 }
 
+/** Parses and verifies a signed or unsigned `cap/grant` pass token or regular file. */
 export function parsePass(tokenOrFile: string): ScopedPass {
   const rawText = loadPassText(tokenOrFile);
   const rawDigest = createHash("sha256").update(rawText).digest("hex").slice(0, 32);
@@ -282,6 +285,7 @@ function normalizeScopePattern(pattern: string): string {
   return pattern.trim().replace(/\//g, ".");
 }
 
+/** Checks whether `pass` permits calling `app.command` with `effect`. */
 export function passAllows(pass: ScopedPass, app: string, command: string, effect?: CommandEffect): boolean {
   if (pass.effects !== undefined) {
     if (pass.effects.length === 0) return false;
@@ -295,6 +299,7 @@ export function passAllows(pass: ScopedPass, app: string, command: string, effec
   return false;
 }
 
+/** Validates expiry, local tombstone revocation, and scope of `pass` for `app.command`. */
 export async function enforcePass(
   pass: ScopedPass,
   app: string,

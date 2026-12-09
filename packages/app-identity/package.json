@@ -19,6 +19,7 @@
     "@pol/garden": "*",
     "@pol/locale": "*",
     "@pol/pod": "*",
+    "@pol/upgrade": "*",
     "@pol/zu": "*",
     "cordis": "*"
   }

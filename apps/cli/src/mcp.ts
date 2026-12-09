@@ -1,15 +1,15 @@
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import type { AppSchemaEntry } from "@pol/bundle-cli/catalog";
+import { CliUsageError, coerceJsonInput, extractGlobalFlags } from "@pol/command/args";
+import { normalizeForJson, stringifyJson } from "@pol/command/json-codec";
+import { enforcePass, formatPassError, parsePass, passAllows, type ScopedPass } from "@pol/command/pass";
+import { createApprovalToken } from "@pol/command/resume";
+import { containsControlChar, parseFieldsFlag, parseMaxItemsFlag, shapeOutputData } from "@pol/command/shaping";
 import { type ActionOutcome, type CommandDescriptor, type CommandToolJsonSchema, commandDescriptorOf } from "@pol/contract/outcome";
 import { Cid, type Value, valueProblem } from "@pol/zu";
 import pkg from "../package.json" with { type: "json" };
-import { CliUsageError, coerceJsonInput, extractGlobalFlags } from "./args.ts";
-import { normalizeForJson, stringifyJson } from "./json-codec.ts";
-import { enforcePass, formatPassError, parsePass, passAllows, type ScopedPass } from "./pass.ts";
-import { createApprovalToken } from "./resume.ts";
 import { type CommandRuntime, missingAppOutcome, missingCommandOutcome, startCommandRuntime } from "./runtime.ts";
-import { containsControlChar, parseFieldsFlag, parseMaxItemsFlag, shapeOutputData } from "./shaping.ts";
 
 interface JsonRpcRequest {
   readonly jsonrpc?: unknown;

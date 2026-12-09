@@ -1,6 +1,8 @@
-import type { AppCatalogMeta, AppSchemaEntry } from "@pol/bundle-cli/catalog";
 import type { ActionOutcome, CommandDescriptor, FieldDescription } from "@pol/contract/outcome";
 import type { CreatedApproval } from "./resume.ts";
+import type { AppCatalogMeta, AppSchemaEntry } from "./types.ts";
+
+export type { AppCatalogMeta, AppGroup, AppSchemaEntry, CommandCatalog } from "./types.ts";
 
 const MAX_CELL_WIDTH = 56;
 const MIN_SAFE_BIGINT = BigInt(Number.MIN_SAFE_INTEGER);
@@ -81,6 +83,7 @@ function formatScalarValue(value: unknown): string {
   return String(value);
 }
 
+/** Renders an array of plain records as a fixed-width aligned plain-text table. */
 export function formatTable(rows: readonly Record<string, unknown>[], options?: HumanFormatOptions): string {
   if (rows.length === 0) return "(none)";
   const columns: string[] = [];
@@ -115,6 +118,7 @@ function formatKeyValue(entries: readonly (readonly [string, unknown])[]): strin
   return entries.map(([key, value]) => `${key.padEnd(width)}  ${formatScalarValue(value)}`).join("\n");
 }
 
+/** Formats command return payloads into human-readable key-value blocks and tables. */
 export function formatHumanData(data: unknown, options?: HumanFormatOptions): string {
   if (data === null || data === undefined) return "OK";
   if (typeof data !== "object") return String(data);
@@ -170,6 +174,7 @@ export function formatHumanData(data: unknown, options?: HumanFormatOptions): st
   return blocks.join("\n\n");
 }
 
+/** Formats a failed command outcome or pending approval token into human-readable text. */
 export function formatHumanError(outcome: Extract<ActionOutcome<unknown>, { readonly ok: false }>, approval?: CreatedApproval): string {
   const lines: string[] = [];
   if (outcome.error.code === "needs_approval" && approval) {
@@ -191,6 +196,7 @@ export function formatHumanError(outcome: Extract<ActionOutcome<unknown>, { read
   return lines.join("\n");
 }
 
+/** Formats a `--dry-run` validation summary for human output. */
 export function formatDryRunHuman(data: {
   readonly app: string;
   readonly command: string;
@@ -211,6 +217,7 @@ function formatAppRows(apps: readonly AppCatalogMeta[]): string {
   return apps.map((entry) => `  ${entry.app.padEnd(width)}  ${entry.summary}`).join("\n");
 }
 
+/** Renders the app catalog for `pol --list` in plain text or JSON. */
 export function formatAppList(apps: readonly AppCatalogMeta[], jsonMode: boolean): string {
   if (jsonMode) {
     return JSON.stringify({ apps });
@@ -222,6 +229,7 @@ export function formatAppList(apps: readonly AppCatalogMeta[], jsonMode: boolean
   );
 }
 
+/** Renders top-level `pol --help` text with global options and available apps. */
 export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
   return [
     "Pol — local-first city platform CLI",
@@ -267,6 +275,7 @@ export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
   ].join("\n");
 }
 
+/** Renders per-app `pol <app> --help` command overview text. */
 export function formatAppHelp(entry: AppSchemaEntry): string {
   const names = Object.keys(entry.commands);
   const width = names.reduce((max, name) => Math.max(max, name.length), 0);
@@ -308,6 +317,7 @@ function fieldValueHint(desc: FieldDescription): string {
   }
 }
 
+/** Renders per-command `pol <app> <command> --help` option and error documentation. */
 export function formatCommandHelp(entry: AppSchemaEntry, cmdName: string, descriptor: CommandDescriptor): string {
   const fields = descriptor.args.fields ?? {};
   const required = new Set(descriptor.args.req ?? []);

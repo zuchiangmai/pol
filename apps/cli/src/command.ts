@@ -9,11 +9,15 @@ import {
   loadAllAppSchemas,
   loadAppSchema,
 } from "@pol/bundle-cli/catalog";
-import type { ActionErrorCode, ActionOutcome, CommandSpec, Prompt } from "@pol/contract/outcome";
-import { commandDescriptorOf, commandToolsJsonSchema } from "@pol/contract/outcome";
-import { bodyCid, Cid, type Value, type ValueMap, valueProblem } from "@pol/zu";
-import { assertNoControlChars, CliUsageError, coerceJsonInput, extractGlobalFlags, parseCommandFlags, suggestClosest } from "./args.ts";
-import { type CliConfig, ConfigSecurityError, nonEmptyEnv, parseEnvBoolean, readCliConfig } from "./config-store.ts";
+import {
+  assertNoControlChars,
+  CliUsageError,
+  coerceJsonInput,
+  extractGlobalFlags,
+  parseCommandFlags,
+  suggestClosest,
+} from "@pol/command/args";
+import { type CliConfig, ConfigSecurityError, nonEmptyEnv, parseEnvBoolean, readCliConfig } from "@pol/command/config-store";
 import {
   formatAppHelp,
   formatAppList,
@@ -22,10 +26,14 @@ import {
   formatHumanData,
   formatHumanError,
   formatMainHelp,
-} from "./format.ts";
-import { normalizeForJson, stringifyJson } from "./json-codec.ts";
-import type { ScopedPass } from "./pass.ts";
-import { type CreatedApproval, consumeApprovalToken, createApprovalToken } from "./resume.ts";
+} from "@pol/command/format";
+import { normalizeForJson, stringifyJson } from "@pol/command/json-codec";
+import type { ScopedPass } from "@pol/command/pass";
+import { type CreatedApproval, consumeApprovalToken, createApprovalToken } from "@pol/command/resume";
+import { type ShapingMeta, type ShapingOptions, shapeOutputData } from "@pol/command/shaping";
+import type { ActionErrorCode, ActionOutcome, CommandSpec, Prompt } from "@pol/contract/outcome";
+import { commandDescriptorOf, commandToolsJsonSchema } from "@pol/contract/outcome";
+import { bodyCid, Cid, type Value, type ValueMap, valueProblem } from "@pol/zu";
 import {
   type CommandRuntime,
   defaultDataDir,
@@ -35,7 +43,6 @@ import {
   missingCommandOutcome,
   startCommandRuntime,
 } from "./runtime.ts";
-import { type ShapingMeta, type ShapingOptions, shapeOutputData } from "./shaping.ts";
 
 export interface CliIo {
   readonly stdout: (line: string) => void;
@@ -569,7 +576,7 @@ export async function runResumeCli(
 
   let pass: ScopedPass | undefined;
   if (flags.pass !== undefined) {
-    const { enforcePass, formatPassError, parsePass } = await import("./pass.ts");
+    const { enforcePass, formatPassError, parsePass } = await import("@pol/command/pass");
     try {
       pass = parsePass(flags.pass);
     } catch (err) {
@@ -629,7 +636,7 @@ export async function runResumeCli(
     const spec = cmds[pending.command];
     if (!spec) return emitOutcome(missingCommandOutcome(pending.app, pending.command), flags.json, io);
     if (pass) {
-      const { enforcePass } = await import("./pass.ts");
+      const { enforcePass } = await import("@pol/command/pass");
       const checked = await enforcePass(pass, pending.app, pending.command, spec.effect, { store: runtime.app.ctx.get("store") });
       if (!checked.ok) return emitOutcome(checked, flags.json, io);
     }
@@ -776,7 +783,7 @@ export async function runCommandCli(
 
   let pass: ScopedPass | undefined;
   if (flags.pass !== undefined) {
-    const { formatPassError, parsePass } = await import("./pass.ts");
+    const { formatPassError, parsePass } = await import("@pol/command/pass");
     try {
       pass = parsePass(flags.pass);
     } catch (err) {
@@ -859,7 +866,7 @@ export async function runCommandCli(
 
   if (flags.dryRun) {
     if (pass) {
-      const { enforcePass } = await import("./pass.ts");
+      const { enforcePass } = await import("@pol/command/pass");
       const checked = await enforcePass(pass, appName, cmdName, staticDescriptor.effect);
       if (!checked.ok) return emitOutcome(checked, flags.json, io);
     }
@@ -884,7 +891,7 @@ export async function runCommandCli(
   }
 
   if (pass) {
-    const { enforcePass } = await import("./pass.ts");
+    const { enforcePass } = await import("@pol/command/pass");
     const precheck = await enforcePass(pass, appName, cmdName, staticDescriptor.effect);
     if (!precheck.ok) return emitOutcome(precheck, flags.json, io);
   }
@@ -935,7 +942,7 @@ export async function runCommandCli(
     if (!spec) return emitOutcome(missingCommandOutcome(appName, cmdName), flags.json, io);
 
     if (pass) {
-      const { enforcePass } = await import("./pass.ts");
+      const { enforcePass } = await import("@pol/command/pass");
       const checked = await enforcePass(pass, appName, cmdName, spec.effect, { store: runtime.app.ctx.get("store") });
       if (!checked.ok) return emitOutcome(checked, flags.json, io);
     }

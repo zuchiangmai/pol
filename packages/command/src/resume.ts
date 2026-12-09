@@ -25,6 +25,7 @@ interface PendingApproval {
   readonly mac: string;
 }
 
+/** HMAC-authenticated single-use approval token minted for `needs_approval` commands. */
 export interface CreatedApproval {
   readonly token: string;
   readonly id: string;
@@ -117,6 +118,7 @@ function macMatches(expected: string, actual: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/** Creates and persists a `0600` HMAC-signed approval token under `dataDir`. */
 export function createApprovalToken(
   dataDir: string,
   input: {
@@ -164,6 +166,7 @@ export function createApprovalToken(
   };
 }
 
+/** Verifies and atomically marks an approval token as consumed. */
 export function consumeApprovalToken(dataDir: string, token: string, now: number = Date.now()): ActionOutcome<PendingApproval> {
   const dot = token.indexOf(".");
   if (dot <= 0 || dot === token.length - 1) {
