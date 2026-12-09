@@ -779,7 +779,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return was;
     },
 
-    libAdd(a: { sha: string; name: string; text: string }): { id: number; parts: number; fresh: boolean } {
+    libAdd(a: { sha: string; name: string; raw: Uint8Array }): { id: number; parts: number; fresh: boolean } {
       if (!env.library) throw new HealthDbError("no_library");
       return addDoc(env.library, { ...a, now: now() });
     },

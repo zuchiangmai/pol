@@ -3,6 +3,9 @@ import type { Db } from "./engine.ts";
 export interface LibDoc {
   id: number;
   name: string;
+  title: string | null;
+  source: string | null;
+  date: string | null;
   added: number;
   chars: number;
   parts: number;
@@ -10,17 +13,35 @@ export interface LibDoc {
 
 export interface LibHit {
   doc: number;
+  sha: string;
   name: string;
+  date: string | null;
   part: number;
+  sec: number;
+  at: number;
+  head: string;
   text: string;
 }
 
 interface Part {
   head: string;
   body: string;
+  sec: number;
+  at: number;
 }
 
-const VERSION = 2;
+interface Sec {
+  ord: number;
+  level: number;
+  head: string;
+  start: number;
+  stop: number;
+}
+
+const SCHEMA = 4;
+const INDEX = 1;
+const SPAN = 2 ** 24;
+const META_CHARS = 120;
 const PART_CHARS = 700;
 const OVERLAP = 160;
 const MAX_TEXT = 8_000_000;
@@ -42,33 +63,54 @@ const PER_DOC = 3;
 
 const DDL = [
   `CREATE TABLE IF NOT EXISTS lib_doc (
-     id    INTEGER PRIMARY KEY,
-     sha   TEXT    NOT NULL UNIQUE,
-     name  TEXT    NOT NULL,
-     added INTEGER NOT NULL,
-     chars INTEGER NOT NULL,
-     parts INTEGER NOT NULL
+     id     INTEGER PRIMARY KEY AUTOINCREMENT,
+     sha    TEXT    NOT NULL UNIQUE,
+     name   TEXT    NOT NULL,
+     title  TEXT,
+     source TEXT,
+     date   TEXT,
+     origin TEXT    NOT NULL,
+     added  INTEGER NOT NULL,
+     bytes  INTEGER NOT NULL,
+     chars  INTEGER NOT NULL,
+     parts  INTEGER NOT NULL,
+     idx    INTEGER NOT NULL
    ) STRICT`,
-  "CREATE VIRTUAL TABLE IF NOT EXISTS lib_part USING fts5 (head, body, doc UNINDEXED, part UNINDEXED, tokenize = 'trigram')",
+  "CREATE TABLE IF NOT EXISTS lib_src (doc INTEGER PRIMARY KEY, raw BLOB NOT NULL) STRICT",
+  `CREATE TABLE IF NOT EXISTS lib_sec (
+     doc   INTEGER NOT NULL,
+     ord   INTEGER NOT NULL,
+     level INTEGER NOT NULL,
+     head  TEXT    NOT NULL,
+     start INTEGER NOT NULL,
+     stop  INTEGER NOT NULL,
+     PRIMARY KEY (doc, ord)
+   ) STRICT, WITHOUT ROWID`,
+  "CREATE VIRTUAL TABLE IF NOT EXISTS lib_part USING fts5 (head, body, doc UNINDEXED, part UNINDEXED, sec UNINDEXED, at UNINDEXED, tokenize = 'trigram')",
 ];
 
 export function initLibrary(db: Db): void {
   const v = Number(db.all<{ user_version: number }>("PRAGMA user_version")[0]?.user_version ?? 0);
-  if (v < VERSION) {
-    db.exec("DROP TABLE IF EXISTS lib_part");
-    db.exec("DROP TABLE IF EXISTS lib_doc");
-  }
+  if (v < SCHEMA) for (const t of ["lib_part", "lib_sec", "lib_src", "lib_doc"]) db.exec(`DROP TABLE IF EXISTS ${t}`);
   for (const s of DDL) db.exec(s);
-  if (v < VERSION) db.exec(`PRAGMA user_version = ${VERSION}`);
+  if (v < SCHEMA) db.exec(`PRAGMA user_version = ${SCHEMA}`);
 }
 
-const clean = (s: string) =>
-  s
-    .normalize("NFKC")
-    .replace(/\r\n?/g, "\n")
-    .replace(/[^\S\n]+/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+const tidy = (s: string) => s.normalize("NFKC").replace(/[^\S\n]+/g, " ");
+
+const utf8Len = (s: string): number => {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c < 0xdc00 && i + 1 < s.length) {
+      n += 4;
+      i++;
+    } else n += 3;
+  }
+  return n;
+};
 
 const FENCE = /^(?:```|~~~)/;
 const HEADING = /^(#{1,6}) +(.+?)(?: +#+)?$/;
@@ -102,93 +144,273 @@ function tail(body: string): string {
   return out;
 }
 
-export function splitMarkdown(text: string): Part[] {
-  const out: Part[] = [];
+export function scanMarkdown(raw: string, base = 0): { secs: Sec[]; parts: Part[] } {
+  const parts: Part[] = [];
+  const secs: Sec[] = [{ ord: 0, level: 0, head: "", start: base, stop: base }];
   const path: string[] = [];
   let head = "";
   let cur = "";
   let fresh = false;
   let fence = false;
+  let at = base;
+  let para: { text: string; raw: string; at: number }[] = [];
   const flush = (carry: boolean) => {
     const body = cur.trim();
-    if (fresh && body) out.push({ head, body });
+    if (fresh && body) parts.push({ head, body, sec: secs.length - 1, at });
     cur = carry && body ? tail(body) : "";
     fresh = false;
   };
-  const add = (s: string, sep: string | null) => {
+  const add = (s: string, sep: string | null, from: number) => {
     if (cur && cur.length + 1 + s.length > PART_CHARS && fresh) flush(true);
+    if (!fresh) at = from;
     cur = !cur ? s : sep === null ? glue(cur, s) : `${cur}${sep}${s}`;
     fresh = true;
   };
-  for (const block of clean(text)
-    .slice(0, MAX_TEXT)
-    .split(/\n{2,}/)) {
-    const lines = block.split("\n");
-    let para: string[] = [];
-    const takePara = () => {
-      const p = para.join("\n").trim();
-      para = [];
-      if (!p) return;
-      if (p.length <= PART_CHARS) add(p, "\n");
-      else for (const [i, s] of sentences(p).entries()) add(s, i ? null : "\n");
-    };
-    for (const line of lines) {
-      const mark = FENCE.test(line.trim());
-      const h = fence || mark ? null : HEADING.exec(line.trim());
-      if (mark) fence = !fence;
-      if (!h) {
-        para.push(line);
-        continue;
+  const takePara = () => {
+    const joined = para.map((l) => l.text).join("\n");
+    const p = joined.trim();
+    if (p) {
+      const first = para[0]?.at ?? at;
+      if (p.length <= PART_CHARS) add(p, "\n", first);
+      else {
+        const lead = joined.length - joined.trimStart().length;
+        let li = 0;
+        let lineAt = 0;
+        let ci = 0;
+        let ciBytes = 0;
+        const byteOf = (k: number): number => {
+          let l = para[li];
+          while (l && li + 1 < para.length && k > lineAt + l.text.length) {
+            lineAt += l.text.length + 1;
+            li++;
+            l = para[li];
+            ci = 0;
+            ciBytes = 0;
+          }
+          if (!l) return first;
+          let want = Math.min(l.raw.length, Math.floor((Math.max(0, k - lineAt) / Math.max(1, l.text.length)) * l.raw.length));
+          const c = l.raw.charCodeAt(want);
+          if (c >= 0xdc00 && c < 0xe000) want--;
+          if (want > ci) {
+            ciBytes += utf8Len(l.raw.slice(ci, want));
+            ci = want;
+          }
+          return l.at + ciBytes;
+        };
+        let from = 0;
+        for (const [i, s] of sentences(p).entries()) {
+          const k = p.indexOf(s, from);
+          const here = k >= 0 ? k : from;
+          from = here + s.length;
+          add(s, i ? null : "\n", byteOf(lead + here));
+        }
       }
+    }
+    para = [];
+  };
+  const LINE = /\r\n|\r|\n/g;
+  let pos = 0;
+  let bytes = base;
+  let chars = 0;
+  while (pos <= raw.length && chars < MAX_TEXT) {
+    LINE.lastIndex = pos;
+    const m = LINE.exec(raw);
+    const end = m ? m.index : raw.length;
+    const line = raw.slice(pos, end);
+    const start = bytes;
+    bytes += utf8Len(line) + (m ? m[0].length : 0);
+    chars += line.length + 1;
+    pos = m ? end + m[0].length : raw.length + 1;
+    const text = tidy(line);
+    if (!text) {
       takePara();
-      flush(false);
-      const level = h[1]?.length ?? 1;
-      path.length = Math.min(path.length, level - 1);
-      while (path.length < level - 1) path.push("");
-      path.push((h[2] ?? "").replace(/[*_`]/g, "").trim());
-      head = path.filter(Boolean).join(" > ");
+      continue;
+    }
+    const mark = FENCE.test(text.trim());
+    const h = fence || mark ? null : HEADING.exec(text.trim());
+    if (mark) fence = !fence;
+    if (!h) {
+      para.push({ text, raw: line, at: start });
+      continue;
     }
     takePara();
+    flush(false);
+    const level = h[1]?.length ?? 1;
+    path.length = Math.min(path.length, level - 1);
+    while (path.length < level - 1) path.push("");
+    path.push((h[2] ?? "").replace(/[*_`]/g, "").trim());
+    head = path.filter(Boolean).join(" > ");
+    const last = secs[secs.length - 1];
+    if (last) last.stop = start;
+    secs.push({ ord: secs.length, level, head, start, stop: start });
   }
+  takePara();
   flush(false);
+  const last = secs[secs.length - 1];
+  if (last) last.stop = bytes;
+  return { secs, parts };
+}
+
+export function splitMarkdown(text: string): Part[] {
+  return scanMarkdown(text).parts;
+}
+
+const FRONT_KEYS: Record<string, "title" | "source" | "date"> = {
+  title: "title",
+  source: "source",
+  publisher: "source",
+  author: "source",
+  date: "date",
+  published: "date",
+  updated: "date",
+};
+
+const metaValue = (v: string): string | null => {
+  const x = tidy(v)
+    .replace(/^\s*(["'])(.*)\1\s*$/, "$2")
+    .replace(/[\p{Cc}\u2028\u2029[\]<>{}]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, META_CHARS);
+  return x || null;
+};
+
+interface Meta {
+  title: string | null;
+  source: string | null;
+  date: string | null;
+}
+
+export function frontMatter(text: string): { meta: Meta; skip: number } {
+  const none = { meta: { title: null, source: null, date: null }, skip: 0 };
+  const lines = text.split(/\r\n|\r|\n/, 42);
+  if (lines[0]?.trimEnd() !== "---") return none;
+  const meta: Meta = { title: null, source: null, date: null };
+  let known = false;
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i] as string;
+    if (line.trimEnd() === "---" || line.trimEnd() === "...") {
+      if (!known) return none;
+      let skip = 0;
+      for (let k = 0; k <= i; k++) {
+        skip += (lines[k] as string).length;
+        const sep = /^\r\n|^\r|^\n/.exec(text.slice(skip, skip + 2));
+        skip += sep ? sep[0].length : 0;
+      }
+      return { meta, skip };
+    }
+    if (!line.trim() || /^\s/.test(line) || /^-\s/.test(line)) continue;
+    const kv = /^([A-Za-z][\w-]*)\s*:\s*(.*)$/.exec(line);
+    if (!kv) return none;
+    const key = FRONT_KEYS[(kv[1] as string).toLowerCase()];
+    if (!key) continue;
+    known = true;
+    meta[key] ??= metaValue(kv[2] as string);
+  }
+  return none;
+}
+
+const BOM = [0xef, 0xbb, 0xbf];
+const hasBom = (raw: Uint8Array) => BOM.every((b, i) => raw[i] === b);
+const decode = (raw: Uint8Array) => new TextDecoder("utf-8", { fatal: true }).decode(raw);
+
+function indexDoc(db: Db, id: number, raw: Uint8Array): { meta: Meta; parts: Part[] } {
+  const text = decode(raw);
+  const { meta, skip } = frontMatter(text);
+  const base = (hasBom(raw) ? 3 : 0) + utf8Len(text.slice(0, skip));
+  const { secs, parts } = scanMarkdown(text.slice(skip), base);
+  if (parts.length >= SPAN) throw new RangeError("too many passages");
+  db.exec("DELETE FROM lib_part WHERE rowid >= ? AND rowid < ?", [id * SPAN, (id + 1) * SPAN]);
+  db.exec("DELETE FROM lib_sec WHERE doc = ?", [id]);
+  const sec = db.prepare("INSERT INTO lib_sec (doc, ord, level, head, start, stop) VALUES (?, ?, ?, ?, ?, ?)");
+  try {
+    for (const s of secs) sec.run([id, s.ord, s.level, s.head, s.start, s.stop]);
+  } finally {
+    sec.finalize();
+  }
+  const st = db.prepare("INSERT INTO lib_part (rowid, head, body, doc, part, sec, at) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  try {
+    for (const [i, p] of parts.entries()) st.run([id * SPAN + i + 1, p.head, p.body, id, i + 1, p.sec, p.at]);
+  } finally {
+    st.finalize();
+  }
+  return { meta, parts };
+}
+
+export function addDoc(
+  db: Db,
+  a: { sha: string; name: string; raw: Uint8Array; now: number; origin?: "user" | "official" },
+): { id: number; parts: number; fresh: boolean } {
+  const had = db.all<{ id: number; parts: number }>("SELECT id, parts FROM lib_doc WHERE sha = ?", [a.sha])[0];
+  if (had) return { id: Number(had.id), parts: Number(had.parts), fresh: false };
+  let out = { id: 0, parts: 0, fresh: false };
+  db.tx(() => {
+    db.exec("INSERT INTO lib_doc (sha, name, origin, added, bytes, chars, parts, idx) VALUES (?, ?, ?, ?, ?, 0, 0, ?)", [
+      a.sha,
+      a.name.slice(0, 200) || "untitled",
+      a.origin ?? "user",
+      Math.floor(a.now),
+      a.raw.length,
+      INDEX,
+    ]);
+    const id = Number(db.all<{ id: number }>("SELECT last_insert_rowid() AS id")[0]?.id ?? 0);
+    const { meta, parts } = indexDoc(db, id, a.raw);
+    if (!parts.length) {
+      db.exec("DELETE FROM lib_sec WHERE doc = ?", [id]);
+      db.exec("DELETE FROM lib_doc WHERE id = ?", [id]);
+      return;
+    }
+    db.exec("INSERT INTO lib_src (doc, raw) VALUES (?, ?)", [id, a.raw]);
+    db.exec("UPDATE lib_doc SET title = ?, source = ?, date = ?, chars = ?, parts = ? WHERE id = ?", [
+      meta.title,
+      meta.source,
+      meta.date,
+      parts.reduce((n, p) => n + p.body.length, 0),
+      parts.length,
+      id,
+    ]);
+    out = { id, parts: parts.length, fresh: true };
+  });
   return out;
 }
 
-export function addDoc(db: Db, a: { sha: string; name: string; text: string; now: number }): { id: number; parts: number; fresh: boolean } {
-  const had = db.all<{ id: number; parts: number }>("SELECT id, parts FROM lib_doc WHERE sha = ?", [a.sha])[0];
-  if (had) return { id: Number(had.id), parts: Number(had.parts), fresh: false };
-  const parts = splitMarkdown(a.text);
-  if (!parts.length) return { id: 0, parts: 0, fresh: false };
-  let id = 0;
+export function reindexDoc(db: Db, id: number): boolean {
+  const raw = db.all<{ raw: Uint8Array }>("SELECT raw FROM lib_src WHERE doc = ?", [id])[0]?.raw;
+  if (!raw) return false;
   db.tx(() => {
-    db.exec("INSERT INTO lib_doc (sha, name, added, chars, parts) VALUES (?, ?, ?, ?, ?)", [
-      a.sha,
-      a.name.slice(0, 200) || "untitled",
-      Math.floor(a.now),
+    const { meta, parts } = indexDoc(db, id, raw);
+    db.exec("UPDATE lib_doc SET title = ?, source = ?, date = ?, chars = ?, parts = ?, idx = ? WHERE id = ?", [
+      meta.title,
+      meta.source,
+      meta.date,
       parts.reduce((n, p) => n + p.body.length, 0),
       parts.length,
+      INDEX,
+      id,
     ]);
-    id = Number(db.all<{ id: number }>("SELECT last_insert_rowid() AS id")[0]?.id ?? 0);
-    const st = db.prepare("INSERT INTO lib_part (head, body, doc, part) VALUES (?, ?, ?, ?)");
-    try {
-      for (const [i, p] of parts.entries()) st.run([p.head, p.body, id, i + 1]);
-    } finally {
-      st.finalize();
-    }
   });
-  return { id, parts: parts.length, fresh: true };
+  return true;
 }
 
 export function listDocs(db: Db): LibDoc[] {
-  return db
-    .all<LibDoc>("SELECT id, name, added, chars, parts FROM lib_doc ORDER BY added DESC, id DESC")
-    .map((r) => ({ id: Number(r.id), name: r.name, added: Number(r.added), chars: Number(r.chars), parts: Number(r.parts) }));
+  return db.all<LibDoc>("SELECT id, name, title, source, date, added, chars, parts FROM lib_doc ORDER BY added DESC, id DESC").map((r) => ({
+    id: Number(r.id),
+    name: r.name,
+    title: r.title ?? null,
+    source: r.source ?? null,
+    date: r.date ?? null,
+    added: Number(r.added),
+    chars: Number(r.chars),
+    parts: Number(r.parts),
+  }));
 }
 
 export function removeDoc(db: Db, id: number): boolean {
   let gone = false;
   db.tx(() => {
-    db.exec("DELETE FROM lib_part WHERE doc = ?", [id]);
+    db.exec("DELETE FROM lib_part WHERE rowid >= ? AND rowid < ?", [id * SPAN, (id + 1) * SPAN]);
+    db.exec("DELETE FROM lib_sec WHERE doc = ?", [id]);
+    db.exec("DELETE FROM lib_src WHERE doc = ?", [id]);
     db.exec("DELETE FROM lib_doc WHERE id = ?", [id]);
     gone = Number(db.all<{ n: number }>("SELECT changes() AS n")[0]?.n ?? 0) > 0;
   });
@@ -196,7 +418,8 @@ export function removeDoc(db: Db, id: number): boolean {
 }
 
 const norm = (s: string) =>
-  clean(s)
+  tidy(s)
+    .trim()
     .toLowerCase()
     .replace(/[\s"\u201c\u201d'\u2018\u2019,\uff0c\u3001;\uff1b:\uff1a?\uff1f!\uff01]+/gu, " ")
     .trim();
@@ -278,6 +501,8 @@ interface Row {
   body: string;
   doc: number;
   part: number;
+  sec: number;
+  at: number;
 }
 
 export function searchLibrary(db: Db, groups: readonly (readonly string[])[], limit = 5): LibHit[] {
@@ -298,13 +523,25 @@ export function searchLibrary(db: Db, groups: readonly (readonly string[])[], li
     let done = false;
     while (seen < SCAN && !(long && hits.length >= POOL)) {
       const page = db.all<Row>(
-        `SELECT rowid AS id, head, body, doc, part FROM lib_part WHERE ${where}${long ? " ORDER BY rank" : ""} LIMIT ? OFFSET ?`,
+        `SELECT rowid AS id, head, body, doc, part, sec, at FROM lib_part WHERE ${where}${long ? " ORDER BY rank" : ""} LIMIT ? OFFSET ?`,
         [...args, PAGE, seen],
       );
       seen += page.length;
       for (const r of page) {
         const n = HEAD_WEIGHT * positions(r.head.toLowerCase(), t).length + positions(r.body.toLowerCase(), t).length;
-        if (n) hits.push({ r: { id: Number(r.id), head: r.head, body: r.body, doc: Number(r.doc), part: Number(r.part) }, n });
+        if (n)
+          hits.push({
+            r: {
+              id: Number(r.id),
+              head: r.head,
+              body: r.body,
+              doc: Number(r.doc),
+              part: Number(r.part),
+              sec: Number(r.sec),
+              at: Number(r.at),
+            },
+            n,
+          });
       }
       if (page.length < PAGE) {
         done = true;
@@ -348,7 +585,18 @@ export function searchLibrary(db: Db, groups: readonly (readonly string[])[], li
   const top = scored[0]?.score ?? 0;
   const cands = scored.filter((s) => s.score >= top * MIN_SHARE).slice(0, 40);
   const want = Math.min(Math.max(1, limit), 12);
-  const picked: { doc: number; from: number; to: number; body: string; head: string; tail: string; score: number; g: Set<string> }[] = [];
+  const picked: {
+    doc: number;
+    from: number;
+    to: number;
+    sec: number;
+    at: number;
+    body: string;
+    head: string;
+    tail: string;
+    score: number;
+    g: Set<string>;
+  }[] = [];
   const left = cands.map((c) => ({ ...c, g: grams(c.r.body) }));
   while (left.length) {
     let bi = 0;
@@ -370,7 +618,11 @@ export function searchLibrary(db: Db, groups: readonly (readonly string[])[], li
         ? stitch(near.body, c.r.body, c.r.head === near.tail ? null : last(c.r.head))
         : stitch(c.r.body, near.body, c.r.head === near.head ? null : last(near.head));
       if (body.length <= MERGE_CHARS) {
-        if (c.r.part < near.from) near.head = c.r.head || near.head;
+        if (c.r.part < near.from) {
+          near.head = c.r.head || near.head;
+          near.sec = c.r.sec;
+          near.at = c.r.at;
+        }
         near.body = body;
         near.from = Math.min(near.from, c.r.part);
         near.to = Math.max(near.to, c.r.part);
@@ -392,8 +644,38 @@ export function searchLibrary(db: Db, groups: readonly (readonly string[])[], li
       }
     }
     if (picked.length >= want || picked.filter((p) => p.doc === c.r.doc).length >= PER_DOC) continue;
-    picked.push({ doc: c.r.doc, from: c.r.part, to: c.r.part, body: c.r.body, head: c.r.head, tail: c.r.head, score: c.score, g: c.g });
+    picked.push({
+      doc: c.r.doc,
+      from: c.r.part,
+      to: c.r.part,
+      sec: c.r.sec,
+      at: c.r.at,
+      body: c.r.body,
+      head: c.r.head,
+      tail: c.r.head,
+      score: c.score,
+      g: c.g,
+    });
   }
-  const names = new Map(db.all<{ id: number; name: string }>("SELECT id, name FROM lib_doc").map((r) => [Number(r.id), r.name]));
-  return picked.map((p) => ({ doc: p.doc, name: names.get(p.doc) ?? "", part: p.from, text: p.head ? `${p.head}\n${p.body}` : p.body }));
+  const docs = new Map(
+    db
+      .all<{ id: number; sha: string; name: string; title: string | null; date: string | null }>(
+        "SELECT id, sha, name, title, date FROM lib_doc",
+      )
+      .map((r) => [Number(r.id), r]),
+  );
+  return picked.map((p) => {
+    const d = docs.get(p.doc);
+    return {
+      doc: p.doc,
+      sha: d?.sha ?? "",
+      name: d?.title ?? d?.name ?? "",
+      date: d?.date ?? null,
+      part: p.from,
+      sec: p.sec,
+      at: p.at,
+      head: p.head,
+      text: p.head ? `${p.head}\n${p.body}` : p.body,
+    };
+  });
 }

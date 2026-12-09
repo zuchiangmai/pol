@@ -61,7 +61,7 @@ export function LibraryPage({
   const remove = async (d: LibDoc) => {
     const gone = await rpc.libRemove({ id: d.id }).catch(() => false);
     pick.current?.nextElementSibling?.querySelector("button")?.focus();
-    if (gone) toast(t("Removed “{name}”", { name: d.name }));
+    if (gone) toast(t("Removed “{name}”", { name: d.title ?? d.name }));
     else toast(t("Couldn't remove it. Try again."), true);
     await load();
   };
@@ -79,7 +79,7 @@ export function LibraryPage({
         onOpenChange={(o) => {
           if (!o) setAsking(null);
         }}
-        title={t("Remove “{name}”?", { name: asking?.name ?? "" })}
+        title={t("Remove “{name}”?", { name: asking?.title ?? asking?.name ?? "" })}
         description={t("The assistant stops using it. Import the file again to bring it back.")}
         cancelLabel={t("Cancel")}
         actionLabel={t("Remove")}
@@ -138,12 +138,14 @@ export function LibraryPage({
                 <BookOpen />
               </span>
               <div className="h-lib-t">
-                <p className="h-lib-name">{d.name}</p>
+                <p className="h-lib-name">{d.title ?? d.name}</p>
                 <p className="h-m">
-                  {t("{n, plural, one {# passage} other {# passages}}", { n: d.parts })} · {fmt.date(d.added)}
+                  {[d.source, d.date, t("{n, plural, one {# passage} other {# passages}}", { n: d.parts }), fmt.date(d.added)]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </p>
               </div>
-              <button type="button" className="h-lib-x" aria-label={t("Remove “{name}”", { name: d.name })} onClick={() => setAsking(d)}>
+              <button type="button" className="h-lib-x" aria-label={t("Remove “{name}”", { name: d.title ?? d.name })} onClick={() => setAsking(d)}>
                 <Trash2 aria-hidden="true" />
               </button>
             </li>
