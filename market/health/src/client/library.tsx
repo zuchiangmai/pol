@@ -145,7 +145,12 @@ export function LibraryPage({
                     .join(" · ")}
                 </p>
               </div>
-              <button type="button" className="h-lib-x" aria-label={t("Remove “{name}”", { name: d.title ?? d.name })} onClick={() => setAsking(d)}>
+              <button
+                type="button"
+                className="h-lib-x"
+                aria-label={t("Remove “{name}”", { name: d.title ?? d.name })}
+                onClick={() => setAsking(d)}
+              >
                 <Trash2 aria-hidden="true" />
               </button>
             </li>

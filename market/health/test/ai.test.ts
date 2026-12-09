@@ -335,6 +335,7 @@ function toolDb(): ToolDb {
     roomSeries: async () => [],
     libSearch: async () => [],
     libList: async () => [],
+    libRead: async () => null,
   };
 }
 

@@ -89,7 +89,9 @@ const toolName = (n: string) =>
               ? t("Check the Sleep Room")
               : n === "search_library"
                 ? t("Search the library")
-                : n;
+                : n === "read_library"
+                  ? t("Read the library")
+                  : n;
 
 const keyed = <T,>(list: readonly T[]): [string, T][] => list.map((v, i) => [String(i), v]);
 

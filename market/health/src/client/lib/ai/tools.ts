@@ -1,5 +1,5 @@
 import type { ObsHit, ReportHit, ReportLines } from "../health/db/ai-query.ts";
-import type { LibHit } from "../health/db/library.ts";
+import type { LibHit, LibRead } from "../health/db/library.ts";
 import type { RoomSeries } from "../health/db/room.ts";
 import { CATALOG } from "../health/metrics/catalog.data.ts";
 import { unitFits } from "../health/ocr/unit.ts";
@@ -44,7 +44,7 @@ export type Cite =
       source: string;
     }
   | { kind: "report"; import: string; name: string; at: number; lines: [number, number] }
-  | { kind: "lib"; doc: number; name: string; part: number; text: string };
+  | { kind: "lib"; doc: number; name: string; part: number; text: string; sha?: string; sec?: number; at?: number; head?: string };
 
 export interface ToolDb {
   aiFindMetrics(a: {
@@ -59,6 +59,7 @@ export interface ToolDb {
   searchMetrics(a: { q: string; manual?: boolean; limit?: number }): Promise<{ code: string; name: string; units: string[] }[]>;
   roomSeries(a: { from: number; to: number; size: number; shift?: number; until?: number }): Promise<RoomSeries[]>;
   libSearch(a: { groups: string[][]; limit?: number }): Promise<LibHit[]>;
+  libRead(a: { sha: string; sec: number; at?: number; from?: number; go?: "here" | "next" | "prev" }): Promise<LibRead | null>;
   libList(): Promise<unknown[]>;
 }
 
@@ -136,6 +137,26 @@ export const TOOLS: ToolSpec[] = [
   {
     type: "function",
     function: {
+      name: "read_library",
+      description:
+        "Read more around a library passage found in this turn: its section from where the passage starts, a continuation, or the next or previous section. Use it when a passage is cut off or the answer needs the text around it. Returns up to about 3000 characters with a new cite id.",
+      parameters: obj(
+        {
+          ref: { type: "string", description: "cite id of a library passage from this turn, e.g. r3" },
+          go: {
+            type: "string",
+            enum: ["here", "next", "prev"],
+            description: "here (default): the passage's section from the passage on; next or prev: the neighbouring section",
+          },
+          from: { type: "number", description: "continue the section from this position, as the previous read said" },
+        },
+        ["ref"],
+      ),
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "query_sleep_room",
       description:
         "Read the sensors of the rooms the person slept in (room temperature, humidity, CO2, PM2.5, and bed temperature for each side of the bed), summarised so long stays fit. detail=nights gives one row per indicator per night, a night running from 12:00 to 12:00 the next day in the room's time, with the time-weighted average, the lowest and highest value and how many hours had data; these rows include the daytime hours, so do not call them overnight figures, and use detail=hours for what happened during sleep. detail=hours gives hourly rows for at most 2 days. Each row has a cite id like [r3].",
@@ -207,6 +228,13 @@ const LIB_CHARS = 1400;
 const DIGEST_ITEMS = 24;
 const EARLIER_ROWS = 30;
 const data = (s: string) => s.replace(/<\s*\/?\s*(history|report)\b[^>]*>/gi, " ");
+const libText = (s: string) => data(s).replace(/\[\s*(r\d+)\s*\]/gi, "($1)");
+const label = (s: string) =>
+  s
+    .replace(/[\p{Cc}\u2028\u2029[\]<>{}"]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
 const AROUND_BEFORE_MS = 183 * DAY_MS;
 const AROUND_AFTER_MS = 31 * DAY_MS;
 const AROUND_ROWS = 10;
@@ -375,9 +403,10 @@ export function createToolbox(
     };
   }
   const libLine = (h: LibHit) => {
-    const text = data(h.text.slice(0, LIB_CHARS));
-    const id = cite({ kind: "lib", doc: h.doc, name: h.name, part: h.part, text });
-    return `[${id}] ${data(h.name)}, part ${h.part}:\n${text}`;
+    const text = libText(h.text.slice(0, LIB_CHARS));
+    const id = cite({ kind: "lib", doc: h.doc, name: h.name, part: h.part, text, sha: h.sha, sec: h.sec, at: h.at, head: h.head });
+    const date = h.date ? ` (${label(h.date)})` : "";
+    return `[${id}] ${label(h.name)}${date}, section "${label(h.head) || "untitled"}" (${h.size} characters):\n${text}`;
   };
   const obsCite = (r: ObsHit) =>
     cite({
@@ -585,6 +614,45 @@ export function createToolbox(
           ok: true,
         };
       return { text: hits.map(libLine).join("\n\n"), rows: hits.length, ok: true };
+    }
+    if (name === "read_library") {
+      const ref = typeof a.ref === "string" ? a.ref.replace(/[[\]\s]/g, "") : "";
+      const c = cites.get(ref);
+      if (!c || c.kind !== "lib" || !c.sha)
+        return {
+          text: `Error: ${JSON.stringify(ref)} is not a library passage from this turn. Use a ref like r3 from search_library.`,
+          rows: 0,
+          ok: false,
+        };
+      const go = a.go === "next" || a.go === "prev" ? a.go : "here";
+      const from = go === "here" && typeof a.from === "number" && Number.isFinite(a.from) ? a.from : undefined;
+      const r = await db.libRead({
+        sha: c.sha,
+        sec: c.sec ?? 0,
+        go,
+        ...(c.at === undefined ? {} : { at: c.at }),
+        ...(from === undefined ? {} : { from }),
+      });
+      if (!r)
+        return go === "here"
+          ? { text: "Error: that passage can no longer be read; its document was removed.", rows: 0, ok: false }
+          : { text: `There is no ${go === "next" ? "later" : "earlier"} section in this document.`, rows: 0, ok: true };
+      if (!r.text)
+        return {
+          text: r.next
+            ? `That section has no more text. The next section is "${label(r.next)}": call read_library with ref ${ref} and go next.`
+            : "That section has no more text, and it is the end of the document.",
+          rows: 0,
+          ok: true,
+        };
+      const text = libText(r.text);
+      const id = cite({ kind: "lib", doc: c.doc, name: r.name, part: c.part, text, sha: r.sha, sec: r.sec, at: r.from, head: r.head });
+      const after = r.more
+        ? `More of this section follows: call read_library with ref ${id} and from ${r.to}.`
+        : r.next
+          ? `End of this section. The next section is "${label(r.next)}": call read_library with ref ${id} and go next.`
+          : "End of the document.";
+      return { text: `[${id}] ${label(r.name)}, section "${label(r.head) || "untitled"}":\n${text}\n${after}`, rows: 1, ok: true };
     }
     if (name === "list_reports") {
       const list = await db.aiListReports();

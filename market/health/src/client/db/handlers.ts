@@ -25,7 +25,16 @@ import {
 import type { Db } from "../lib/health/db/engine.ts";
 import { erase, recoverCrashed, withoutKeyChecks } from "../lib/health/db/erase.ts";
 import { type IngestOutcome, ingestResult, type ResultCandidates } from "../lib/health/db/ingest.ts";
-import { addDoc, type LibDoc, type LibHit, listDocs, removeDoc, searchLibrary } from "../lib/health/db/library.ts";
+import {
+  addDoc,
+  type LibDoc,
+  type LibHit,
+  type LibRead,
+  listDocs,
+  readSection,
+  removeDoc,
+  searchLibrary,
+} from "../lib/health/db/library.ts";
 import { editManual, enterManual, type ManualEntry, type ManualKey, removeManual } from "../lib/health/db/manual.ts";
 import { exportPlain, type MergeReport, mergeFrom, upgradeForMerge } from "../lib/health/db/merge.ts";
 import {
@@ -790,6 +799,10 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
 
     libSearch(a: { groups: string[][]; limit?: number }): LibHit[] {
       return env.library ? searchLibrary(env.library, a.groups, a.limit) : [];
+    },
+
+    libRead(a: { sha: string; sec: number; at?: number; from?: number; go?: "here" | "next" | "prev" }): LibRead | null {
+      return env.library ? readSection(env.library, a) : null;
     },
 
     syncInventory(a: { settings: string[] }): Inventory {

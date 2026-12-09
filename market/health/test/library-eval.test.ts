@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createToolbox, type ToolDb } from "../src/client/lib/ai/tools.ts";
-import { addDoc, initLibrary, searchLibrary } from "../src/client/lib/health/db/library.ts";
+import { addDoc, initLibrary, readSection, searchLibrary } from "../src/client/lib/health/db/library.ts";
 import { CORPUS, QUERIES } from "./library-corpus.ts";
 import { nodeDb } from "./sqlite.ts";
 
@@ -24,6 +24,7 @@ const toolDb = (db: ReturnType<typeof library>): ToolDb => ({
   aiListReports: async () => [],
   roomSeries: async () => [],
   libSearch: async (a) => searchLibrary(db, a.groups, a.limit),
+  libRead: async (a) => readSection(db, a),
   libList: async () => [{}],
 });
 

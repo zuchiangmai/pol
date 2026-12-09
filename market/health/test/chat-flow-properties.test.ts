@@ -29,6 +29,7 @@ describe("a turn the person stops, over generated tool rounds", () => {
           roomSeries: async () => [],
           libSearch: async () => [],
           libList: async () => [],
+          libRead: async () => null,
           aiListReports: async () => {
             tools++;
             if (tools === stopAt) ctl.abort();

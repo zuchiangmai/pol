@@ -5355,6 +5355,9 @@
     },
     {
       "s": "Documents stay on this device unencrypted, for fast search, and are not part of backups or sync. Import only reference material, not personal records. Searching happens here. Only the passages it retrieves are sent with your question, and passages an answer cites are kept with that conversation."
+    },
+    {
+      "s": "Read the library"
     }
   ],
   "hall": [

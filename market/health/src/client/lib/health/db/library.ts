@@ -20,6 +20,20 @@ export interface LibHit {
   sec: number;
   at: number;
   head: string;
+  size: number;
+  text: string;
+}
+
+export interface LibRead {
+  sha: string;
+  name: string;
+  head: string;
+  sec: number;
+  from: number;
+  to: number;
+  more: boolean;
+  next: string | null;
+  prev: string | null;
   text: string;
 }
 
@@ -36,12 +50,16 @@ interface Sec {
   head: string;
   start: number;
   stop: number;
+  chars: number;
+  parts: number;
 }
 
-const SCHEMA = 4;
+const SCHEMA = 5;
 const INDEX = 1;
 const SPAN = 2 ** 24;
 const META_CHARS = 120;
+const READ_CHARS = 3000;
+const BACK_BYTES = 400;
 const PART_CHARS = 700;
 const OVERLAP = 160;
 const MAX_TEXT = 8_000_000;
@@ -84,6 +102,8 @@ const DDL = [
      head  TEXT    NOT NULL,
      start INTEGER NOT NULL,
      stop  INTEGER NOT NULL,
+     chars INTEGER NOT NULL,
+     parts INTEGER NOT NULL,
      PRIMARY KEY (doc, ord)
    ) STRICT, WITHOUT ROWID`,
   "CREATE VIRTUAL TABLE IF NOT EXISTS lib_part USING fts5 (head, body, doc UNINDEXED, part UNINDEXED, sec UNINDEXED, at UNINDEXED, tokenize = 'trigram')",
@@ -146,7 +166,8 @@ function tail(body: string): string {
 
 export function scanMarkdown(raw: string, base = 0): { secs: Sec[]; parts: Part[] } {
   const parts: Part[] = [];
-  const secs: Sec[] = [{ ord: 0, level: 0, head: "", start: base, stop: base }];
+  const secs: Sec[] = [{ ord: 0, level: 0, head: "", start: base, stop: base, chars: 0, parts: 0 }];
+  let secChar = 0;
   const path: string[] = [];
   let head = "";
   let cur = "";
@@ -218,6 +239,7 @@ export function scanMarkdown(raw: string, base = 0): { secs: Sec[]; parts: Part[
     const end = m ? m.index : raw.length;
     const line = raw.slice(pos, end);
     const start = bytes;
+    const lineChar = pos;
     bytes += utf8Len(line) + (m ? m[0].length : 0);
     chars += line.length + 1;
     pos = m ? end + m[0].length : raw.length + 1;
@@ -241,13 +263,24 @@ export function scanMarkdown(raw: string, base = 0): { secs: Sec[]; parts: Part[
     path.push((h[2] ?? "").replace(/[*_`]/g, "").trim());
     head = path.filter(Boolean).join(" > ");
     const last = secs[secs.length - 1];
-    if (last) last.stop = start;
-    secs.push({ ord: secs.length, level, head, start, stop: start });
+    if (last) {
+      last.stop = start;
+      last.chars = lineChar - secChar;
+    }
+    secChar = lineChar;
+    secs.push({ ord: secs.length, level, head, start, stop: start, chars: 0, parts: 0 });
   }
   takePara();
   flush(false);
   const last = secs[secs.length - 1];
-  if (last) last.stop = bytes;
+  if (last) {
+    last.stop = bytes;
+    last.chars = Math.min(raw.length, pos) - secChar;
+  }
+  for (const p of parts) {
+    const sec = secs[p.sec];
+    if (sec) sec.parts++;
+  }
   return { secs, parts };
 }
 
@@ -322,9 +355,9 @@ function indexDoc(db: Db, id: number, raw: Uint8Array): { meta: Meta; parts: Par
   if (parts.length >= SPAN) throw new RangeError("too many passages");
   db.exec("DELETE FROM lib_part WHERE rowid >= ? AND rowid < ?", [id * SPAN, (id + 1) * SPAN]);
   db.exec("DELETE FROM lib_sec WHERE doc = ?", [id]);
-  const sec = db.prepare("INSERT INTO lib_sec (doc, ord, level, head, start, stop) VALUES (?, ?, ?, ?, ?, ?)");
+  const sec = db.prepare("INSERT INTO lib_sec (doc, ord, level, head, start, stop, chars, parts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
   try {
-    for (const s of secs) sec.run([id, s.ord, s.level, s.head, s.start, s.stop]);
+    for (const s of secs) sec.run([id, s.ord, s.level, s.head, s.start, s.stop, s.chars, s.parts]);
   } finally {
     sec.finalize();
   }
@@ -664,6 +697,8 @@ export function searchLibrary(db: Db, groups: readonly (readonly string[])[], li
       )
       .map((r) => [Number(r.id), r]),
   );
+  const sizeOf = (doc: number, sec: number): number =>
+    Number(db.all<{ n: number }>("SELECT chars AS n FROM lib_sec WHERE doc = ? AND ord = ?", [doc, sec])[0]?.n ?? 0);
   return picked.map((p) => {
     const d = docs.get(p.doc);
     return {
@@ -675,7 +710,93 @@ export function searchLibrary(db: Db, groups: readonly (readonly string[])[], li
       sec: p.sec,
       at: p.at,
       head: p.head,
+      size: sizeOf(p.doc, p.sec),
       text: p.head ? `${p.head}\n${p.body}` : p.body,
     };
   });
+}
+
+const ELIDE = /data:[^\s)"']{40,}|[\w+/=.:%;,?&#~-]{200,}/g;
+
+function cut(text: string): string {
+  if (text.length <= READ_CHARS) return text;
+  const head = text.slice(0, READ_CHARS);
+  for (const sep of ["\n\n", "\n", "\u3002", ". "]) {
+    const k = head.lastIndexOf(sep);
+    if (k >= READ_CHARS / 2) return head.slice(0, k + sep.length);
+  }
+  return head;
+}
+
+export function readSection(
+  db: Db,
+  a: { sha: string; sec: number; at?: number; from?: number; go?: "here" | "next" | "prev" },
+): LibRead | null {
+  const d = db.all<{ id: number; name: string; title: string | null }>("SELECT id, name, title FROM lib_doc WHERE sha = ?", [a.sha])[0];
+  if (!d) return null;
+  const id = Number(d.id);
+  const secs = db.all<{ ord: number; head: string; start: number; stop: number; parts: number }>(
+    "SELECT ord, head, start, stop, parts FROM lib_sec WHERE doc = ? ORDER BY ord",
+    [id],
+  );
+  const filled = secs.filter((r) => Number(r.parts) > 0).map((r) => Number(r.ord));
+  if (!filled.length) return null;
+  const go = a.go ?? "here";
+  const sec =
+    go === "next"
+      ? filled.find((n) => n > a.sec)
+      : go === "prev"
+        ? filled.filter((n) => n < a.sec).at(-1)
+        : filled.includes(a.sec)
+          ? a.sec
+          : undefined;
+  if (sec === undefined) return null;
+  const row = secs.find((r) => Number(r.ord) === sec);
+  if (!row) return null;
+  const start = Number(row.start);
+  const stop = Number(row.stop);
+  const want = go === "here" ? (a.from ?? a.at ?? start) : start;
+  let from = Math.min(Math.max(start, Math.floor(want)), stop);
+  const bytes = (off: number, len: number): Uint8Array =>
+    db.all<{ b: Uint8Array }>("SELECT substr(raw, ?, ?) AS b FROM lib_src WHERE doc = ?", [off + 1, len, id])[0]?.b ?? new Uint8Array();
+  if (go === "here" && a.from === undefined && from > start) {
+    let back = Math.max(start, from - BACK_BYTES);
+    const raw = bytes(back, from - back);
+    let i = 0;
+    while (i < raw.length && ((raw[i] ?? 0) & 0xc0) === 0x80) i++;
+    back += i;
+    const before = new TextDecoder("utf-8").decode(raw.subarray(i));
+    const dot = before.lastIndexOf(". ");
+    const k = Math.max(before.lastIndexOf("\n"), dot >= 0 ? dot + 1 : -1, before.lastIndexOf("\u3002"));
+    from = k >= 0 ? back + utf8Len(before.slice(0, k + 1)) : back;
+  }
+  const lead = bytes(from, Math.min(4, stop - from));
+  let skip = 0;
+  while (skip < lead.length && ((lead[skip] ?? 0) & 0xc0) === 0x80) skip++;
+  from += skip;
+  let text = "";
+  let to = from;
+  for (let round = 0; to < stop && round < 64 && text.length < READ_CHARS / 2; round++) {
+    const kept = cut(new TextDecoder("utf-8").decode(bytes(to, Math.min(stop - to, READ_CHARS * 4)), { stream: true }));
+    if (!kept) break;
+    const piece = kept.replace(ELIDE, (m) => `${m.slice(0, 40)}\u2026`);
+    if (text && text.length + piece.length > READ_CHARS) break;
+    const junk = piece !== kept && !piece.replace(/[\w+/=.:%;,?&#~-]*\u2026/g, "").trim();
+    if (!(junk && text.endsWith("\u2026"))) text += piece;
+    to = Math.min(stop, to + utf8Len(kept));
+  }
+  const at = filled.indexOf(sec);
+  const headOf = (n: number | undefined) => (n === undefined ? null : (secs.find((r) => Number(r.ord) === n)?.head ?? null));
+  return {
+    sha: a.sha,
+    name: d.title ?? d.name,
+    head: row.head,
+    sec,
+    from,
+    to,
+    more: to < stop,
+    next: at + 1 < filled.length ? headOf(filled[at + 1]) || "untitled" : null,
+    prev: at > 0 ? headOf(filled[at - 1]) || "untitled" : null,
+    text: text.trim(),
+  };
 }
