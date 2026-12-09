@@ -27,6 +27,7 @@ import { erase, recoverCrashed, withoutKeyChecks } from "../lib/health/db/erase.
 import { type IngestOutcome, ingestResult, type ResultCandidates } from "../lib/health/db/ingest.ts";
 import {
   addDoc,
+  clearCleared,
   type LibDoc,
   type LibHit,
   type LibRead,
@@ -784,6 +785,10 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
 
     libWasReset(): boolean {
       return env.library ? wasCleared(env.library) : false;
+    },
+
+    libResetSeen(): void {
+      if (env.library) clearCleared(env.library);
     },
 
     libAdd(a: { sha: string; name: string; raw: Uint8Array }): { id: number; parts: number; fresh: boolean } {

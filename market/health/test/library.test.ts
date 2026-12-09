@@ -322,6 +322,20 @@ describe("the reference library", () => {
     expect(r?.more).toBe(false);
   });
 
+  it("reads the text right after a long unbroken run, whatever follows it, and imports a run of several megabytes", () => {
+    const db = lib();
+    for (const [i, n] of [2000, 2500, 2900, 5000, 9000, 13000].entries()) {
+      const sha = `${i}`.repeat(64);
+      const text = `# Run\n\n${"Q".repeat(n)}\u75db\u98a8\u662f\u4e00\u7a2e\u75c5\u3002 tail.\n${"R".repeat(n)}\nAllopurinol lowers urate.`;
+      addDoc(db, { sha, name: `Run ${n}`, raw: utf8(text), now: NOW });
+      const r = readSection(db, { sha, sec: 1, from: 0 });
+      expect(r?.text).toContain("\u75db\u98a8\u662f\u4e00\u7a2e\u75c5\u3002 tail.");
+      expect(r?.text).toContain("Allopurinol lowers urate.");
+    }
+    const big = addDoc(db, { sha: "f".repeat(64), name: "Big", raw: utf8(`# Big\n\n${"Q".repeat(6 << 20)} after.`), now: NOW });
+    expect(big.parts).toBe(1);
+  });
+
   it("reads text with a byte order mark inside it without repeating or losing any of it", () => {
     const db = lib();
     const body = Array.from({ length: 300 }, (_, i) => `Line ${i}\ufeff of urate notes.`).join("\n");
@@ -431,6 +445,7 @@ describe("the reference library", () => {
       libAdd: async (a) => addDoc(db, { ...a, now: NOW }),
       libRemove: async (a) => removeDoc(db, a.id),
       libWasReset: async () => false,
+      libResetSeen: async () => {},
     };
     const ok = await addToLibrary(rpc, new File([LIVER], "guide.md", { type: "text/markdown" }));
     expect(ok).toMatchObject({ ok: true, name: "guide", fresh: true });

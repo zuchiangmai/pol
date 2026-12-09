@@ -127,7 +127,7 @@ export function initLibrary(db: Db): void {
   } else if (has(db, "lib_flag") && flag(db, "shape") < SHAPE) {
     db.exec("DROP TABLE IF EXISTS lib_part");
     db.exec("DROP TABLE IF EXISTS lib_sec");
-    if (has(db, "lib_doc")) db.exec("UPDATE lib_doc SET idx = 0");
+    if (has(db, "lib_doc")) db.exec("UPDATE lib_doc SET idx = 0, parts = 0");
   }
   for (const s of DDL) db.exec(s);
   setFlag(db, "shape", SHAPE);
@@ -137,6 +137,10 @@ export function initLibrary(db: Db): void {
 
 export function markCleared(db: Db): void {
   setFlag(db, "cleared", 1);
+}
+
+export function clearCleared(db: Db): void {
+  db.exec("DELETE FROM lib_flag WHERE name = 'cleared'");
 }
 
 export function wasCleared(db: Db): boolean {
@@ -149,9 +153,74 @@ export function staleDocs(db: Db): number[] {
 
 const tidy = (s: string) => s.normalize("NFKC").replace(/[^\S\n]+/g, " ");
 
-const JUNK = /data:[^\s)"']{40,}|[\w+/=.:%;,?&#~-]{200,}/g;
-const shorten = (m: string) => `${m.slice(0, 40)}\u2026`;
-const tidyLine = (line: string) => tidy(line).replace(JUNK, shorten);
+const JUNK_RUN = 200;
+const DATA_RUN = 40;
+const STUB = 40;
+const isJunk = (c: number) =>
+  (c >= 0x30 && c <= 0x3b) ||
+  (c >= 0x41 && c <= 0x5a) ||
+  (c >= 0x61 && c <= 0x7a) ||
+  c === 0x5f ||
+  c === 0x2b ||
+  c === 0x2f ||
+  c === 0x3d ||
+  c === 0x2e ||
+  c === 0x25 ||
+  c === 0x2c ||
+  c === 0x3f ||
+  c === 0x26 ||
+  c === 0x23 ||
+  c === 0x7e ||
+  c === 0x2d;
+const isSpace = (c: number) =>
+  c === 0x20 ||
+  (c >= 0x09 && c <= 0x0d) ||
+  c === 0x85 ||
+  c === 0xa0 ||
+  c === 0x1680 ||
+  (c >= 0x2000 && c <= 0x200a) ||
+  c === 0x2028 ||
+  c === 0x2029 ||
+  c === 0x202f ||
+  c === 0x205f ||
+  c === 0x3000 ||
+  c === 0xfeff;
+const isDataEnd = (c: number) => c === 0x29 || c === 0x22 || c === 0x27 || isSpace(c);
+const stub = (s: string) => `${s.slice(0, STUB)}\u2026`;
+
+function shortenJunk(s: string): string {
+  let out = "";
+  let i = 0;
+  let from = 0;
+  while (i < s.length) {
+    if (s.startsWith("data:", i)) {
+      let j = i + 5;
+      while (j < s.length && !isDataEnd(s.charCodeAt(j))) j++;
+      if (j - i - 5 >= DATA_RUN) {
+        out += s.slice(from, i) + stub(s.slice(i, j));
+        i = j;
+        from = j;
+        continue;
+      }
+    }
+    if (isJunk(s.charCodeAt(i))) {
+      let j = i + 1;
+      while (j < s.length && isJunk(s.charCodeAt(j))) j++;
+      if (j - i >= JUNK_RUN) {
+        out += s.slice(from, i) + stub(s.slice(i, j));
+        i = j;
+        from = j;
+        continue;
+      }
+      const d = s.slice(i + 1, j).indexOf("data:");
+      i = d >= 0 ? i + 1 + d : j;
+      continue;
+    }
+    i++;
+  }
+  return from ? out + s.slice(from) : s;
+}
+const tidyLine = (line: string) => shortenJunk(tidy(line));
 
 function lineMap(raw: string, text: string): (off: number) => number {
   const tStart: number[] = [];
@@ -161,7 +230,7 @@ function lineMap(raw: string, text: string): (off: number) => number {
   let joined = "";
   for (const m of raw.matchAll(/\s+|\S+/g)) {
     const tok = m[0];
-    const piece = /^\s/.test(tok) ? " " : tok.normalize("NFKC").replace(JUNK, shorten);
+    const piece = /^\s/.test(tok) ? " " : shortenJunk(tok.normalize("NFKC"));
     tStart.push(t);
     rStart.push(m.index ?? 0);
     same.push(piece === tok);
@@ -474,7 +543,7 @@ export function addDoc(
       parts.length,
       id,
     ]);
-    db.exec("DELETE FROM lib_flag WHERE name = 'cleared'");
+    clearCleared(db);
     out = { id, parts: parts.length, fresh: true };
   });
   return out;
@@ -799,7 +868,6 @@ function cut(text: string): string {
   return head;
 }
 
-const WS = new Set([0x20, 0x09, 0x0a, 0x0d]);
 const JUMP_BYTES = 1 << 20;
 
 export function readSection(
@@ -851,14 +919,14 @@ export function readSection(
   for (let round = 0; to < stop && round < 64 && text.length < READ_CHARS / 2; round++) {
     const kept = cut(decode(bytes(to, Math.min(stop - to, READ_CHARS * 4)), true));
     if (!kept) break;
-    const piece = kept.replace(JUNK, shorten);
+    const piece = shortenJunk(kept);
     if (text && text.length + piece.length > READ_CHARS) break;
     const junk = piece !== kept && !piece.replace(/[\w+/=.:%;,?&#~-]*\u2026/g, "").trim();
     if (!(junk && text.endsWith("\u2026"))) text += piece;
     to = Math.min(stop, to + utf8Len(kept));
     if (junk) {
       const look = bytes(to, Math.min(stop - to, JUMP_BYTES));
-      const k = look.findIndex((b) => WS.has(b));
+      const k = look.findIndex((b) => !isJunk(b));
       to = Math.min(stop, to + (k >= 0 ? k : look.length));
     }
   }

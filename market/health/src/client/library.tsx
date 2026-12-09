@@ -4,7 +4,7 @@ import { BookOpen, Trash2, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LibDoc } from "./lib/health/db/library.ts";
 import { addToLibrary, type LibraryAdded, type LibraryFail, type LibraryRpc } from "./library-flow.ts";
-import { Confirm, TopBar } from "./parts.tsx";
+import { Banner, Confirm, TopBar } from "./parts.tsx";
 
 const t = domain("health");
 
@@ -54,8 +54,10 @@ export function LibraryPage({
     }
     setBusy(null);
     setFailed(bad);
-    if (added) toast(t("{n, plural, one {# document added} other {# documents added}}", { n: added }));
-    else if (!bad.length) toast(t("Already in the library"));
+    if (added) {
+      setReset(false);
+      toast(t("{n, plural, one {# document added} other {# documents added}}", { n: added }));
+    } else if (!bad.length) toast(t("Already in the library"));
     await load();
   };
   const remove = async (d: LibDoc) => {
@@ -113,9 +115,22 @@ export function LibraryPage({
         {busy ? t("Importing “{name}”…", { name: busy }) : ""}
       </p>
       {reset ? (
-        <p className="h-warn" role="alert">
+        <Banner
+          tone="warn"
+          action={
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setReset(false);
+                void rpc.libResetSeen().catch(() => {});
+              }}
+            >
+              {t("Got it")}
+            </Button>
+          }
+        >
           {t("The library on this device was cleared. Import your documents again.")}
-        </p>
+        </Banner>
       ) : null}
       {failed.length ? (
         <div role="alert" className="h-lib-failed">

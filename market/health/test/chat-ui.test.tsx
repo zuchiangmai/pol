@@ -1105,6 +1105,12 @@ test("with a mouse a cite card opens on hover and closes when the pointer leaves
   await wait(50);
   expect(card()).toBeNull();
   expect(document.activeElement).toBe(typing);
+  typing.blur();
+  await point(mark, "pointerover", "mouse");
+  await wait(150);
+  await point(mark, "pointerout", "mouse");
+  await wait(300);
+  expect(document.activeElement).toBe(document.body);
   mark.focus();
   await act(async () => mark.click());
   await wait(50);

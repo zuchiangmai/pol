@@ -12,6 +12,7 @@ export interface LibraryRpc {
   libAdd(a: { sha: string; name: string; raw: Uint8Array }): Promise<{ id: number; parts: number; fresh: boolean }>;
   libRemove(a: { id: number }): Promise<boolean>;
   libWasReset(): Promise<boolean>;
+  libResetSeen(): Promise<void>;
 }
 
 class Fail extends Error {

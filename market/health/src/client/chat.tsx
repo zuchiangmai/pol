@@ -195,6 +195,11 @@ function CiteMark({ id, ctx }: { id: string; ctx: CiteCtx }) {
   const host = useSheetHost();
   const [open, setOpen] = useState(false);
   const hovered = useRef(false);
+  const inCard = useRef(false);
+  const show = (next: boolean) => {
+    if (!next) inCard.current = !!document.activeElement?.closest(".h-cite-pop");
+    setOpen(next);
+  };
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const later = (fn: () => void, ms: number) => {
     clearTimeout(timer.current);
@@ -213,7 +218,7 @@ function CiteMark({ id, ctx }: { id: string; ctx: CiteCtx }) {
   const leave = (e: { pointerType: string }) => {
     if (e.pointerType !== "mouse") return;
     if (!open) return clearTimeout(timer.current);
-    if (hovered.current) later(() => setOpen(false), HOVER_CLOSE_MS);
+    if (hovered.current) later(() => show(false), HOVER_CLOSE_MS);
   };
   return (
     <Popover
@@ -221,7 +226,7 @@ function CiteMark({ id, ctx }: { id: string; ctx: CiteCtx }) {
       onOpenChange={(next) => {
         clearTimeout(timer.current);
         hovered.current = false;
-        setOpen(next);
+        show(next);
       }}
     >
       <PopoverTrigger asChild>
@@ -253,8 +258,7 @@ function CiteMark({ id, ctx }: { id: string; ctx: CiteCtx }) {
           if (hovered.current) e.preventDefault();
         }}
         onCloseAutoFocus={(e) => {
-          const on = document.activeElement;
-          if (on && on !== document.body && !on.closest(".h-cite-pop") && !on.classList.contains("h-cite")) e.preventDefault();
+          if (!inCard.current) e.preventDefault();
         }}
       >
         <CiteCard c={c} read={ctx.read} />
