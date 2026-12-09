@@ -92,10 +92,12 @@ import {
 } from "./folder.ts";
 import {
   foldPlacesVersions,
+  foldPlacesVersionsWithMeta,
   keptCityFromChoice,
   PLACES_SLOT,
   POD_ANCHOR_NONE,
   parsePlacesVersion,
+  parsePlacesVersionAt,
   readSavedPodAnchor,
   serializePlacesState,
   stablePlacesJson,
@@ -283,6 +285,42 @@ function isOpenResidentCity(p: { readonly closed?: number; readonly standing?: s
   return p.closed === undefined && (p.standing === "coordinator" || p.standing === "curator" || p.standing === "resident");
 }
 
+type ObservedPlaceBase = Omit<PodPlaceChoice, "at">;
+
+function samePlaceBase(a: ObservedPlaceBase, b: ObservedPlaceBase): boolean {
+  return (
+    a.on === b.on &&
+    a.since === b.since &&
+    a.standing === b.standing &&
+    a.quiet === b.quiet &&
+    a.host === b.host &&
+    a.handle === b.handle &&
+    a.name === b.name &&
+    a.about === b.about
+  );
+}
+
+function observedPlaceBase(p: {
+  readonly since: number;
+  readonly standing?: PodPlaceChoice["standing"];
+  readonly quiet?: boolean;
+  readonly host?: string;
+  readonly handle?: string;
+  readonly name?: string;
+  readonly about?: string;
+}): ObservedPlaceBase {
+  return {
+    on: true,
+    since: p.since,
+    ...(p.standing === undefined ? {} : { standing: p.standing }),
+    ...(p.quiet === undefined ? {} : { quiet: p.quiet }),
+    ...(p.host === undefined ? {} : { host: p.host }),
+    ...(p.handle === undefined ? {} : { handle: p.handle }),
+    ...(p.name === undefined ? {} : { name: p.name }),
+    ...(p.about === undefined ? {} : { about: p.about }),
+  };
+}
+
 export function isPortableForCity(header: Header, me: string, cityDid: string): boolean {
   if (me === "" || header.by !== me) return false;
   return header.to === undefined || (cityDid !== "" && header.to === cityDid);
@@ -306,14 +344,22 @@ export class PodService extends Service implements AppFacing, AppPod {
   private readonly s = {
     anchor: "",
     unanchored: false,
+    localAnchorAt: 0,
     pendingAnchor: undefined as string | undefined,
     owner: undefined as string | undefined,
     localChoices: {} as Record<string, PodPlaceChoice>,
+    lastObservedPlaces: {} as Record<string, ObservedPlaceBase>,
     seededPlaces: false,
     signedPlaces: undefined as string | undefined,
     refusedPlacesAtOnce: false,
     settlingPlaces: Promise.resolve(),
     settlingKeychain: Promise.resolve(),
+    pullingPersonal: undefined as Promise<void> | undefined,
+    pullingFlightKey: undefined as string | undefined,
+    pullingFlight: undefined as Promise<void> | undefined,
+    discoveringShownKey: undefined as string | undefined,
+    lastShownDiscoveryAt: 0,
+    schedulePlaces: undefined as (() => void) | undefined,
     adoptingPlaces: false,
     stopped: false,
     bootedIdentity: undefined as string | undefined,
@@ -333,11 +379,14 @@ export class PodService extends Service implements AppFacing, AppPod {
     }
 
     const schedulePlaces = (): void => {
-      if (this.s.stopped || this.s.adoptingPlaces) return;
+      if (this.s.stopped || this.s.adoptingPlaces || (this.s.pullingPersonal !== undefined && this.s.pendingAnchor === undefined)) {
+        return;
+      }
       this.s.settlingPlaces = this.s.settlingPlaces
         .then(() => this.settlePlaces())
         .catch((err: unknown) => this.home.logger("pod").debug(err));
     };
+    this.s.schedulePlaces = schedulePlaces;
 
     const scheduleKeychain = (): void => {
       if (this.s.stopped) return;
@@ -348,20 +397,37 @@ export class PodService extends Service implements AppFacing, AppPod {
 
     const onIdentityLoaded = (did: string, force = false): void => {
       if (!did || (!force && this.s.bootedIdentity === did)) return;
-      if (this.s.bootedIdentity !== did) this.s.pulledAnchorSync = undefined;
+      if (this.s.bootedIdentity !== did) {
+        this.s.pulledAnchorSync = undefined;
+        this.s.localAnchorAt = 0;
+        this.s.lastObservedPlaces = {};
+        this.s.discoveringShownKey = undefined;
+      }
       this.s.bootedIdentity = did;
       this.meCell.set(did);
       const cached = readSavedPodAnchor(did, webStorage());
       if (cached !== undefined) {
         this.applyAnchor(cached);
       } else if (!this.s.unanchored && this.s.anchor === "") {
-        const initial = this.pickInitialAnchor();
+        const loader = this.home.get("loader") as PolLoader | undefined;
+        const placesCfg = (loader?.store.places?.options.config ?? {}) as { readonly anchor?: unknown };
+        const configuredAnchor = typeof placesCfg.anchor === "string" && isDid(placesCfg.anchor) ? placesCfg.anchor : undefined;
+        const initial = configuredAnchor ?? this.pickInitialAnchor();
         if (initial !== undefined) this.applyAnchor(initial);
       }
       scheduleKeychain();
-      if (!this.s.unanchored) void this.pullPersonalRecords(did);
       this.reconcileAnchorHealth();
-      schedulePlaces();
+      if (!this.s.unanchored) {
+        const pull = this.pullPersonalRecords(did)
+          .catch((err: unknown) => this.home.logger("pod").debug(err))
+          .finally(() => {
+            if (this.s.pullingPersonal === pull) this.s.pullingPersonal = undefined;
+            schedulePlaces();
+          });
+        this.s.pullingPersonal = pull;
+      } else {
+        schedulePlaces();
+      }
     };
 
     ctx.on("keys/loaded", (did) => {
@@ -371,6 +437,9 @@ export class PodService extends Service implements AppFacing, AppPod {
     ctx.on("keys/unloaded", () => {
       this.s.bootedIdentity = undefined;
       this.s.pulledAnchorSync = undefined;
+      this.s.localAnchorAt = 0;
+      this.s.pullingPersonal = undefined;
+      this.s.discoveringShownKey = undefined;
       this.meCell.set("");
     });
 
@@ -388,7 +457,14 @@ export class PodService extends Service implements AppFacing, AppPod {
 
     ctx.on("sync/status", () => {
       const who = this.me();
-      if (who === "" || this.s.stopped || !this.home.get("keys")?.hasRecoveryAge()) return;
+      if (who === "" || this.s.stopped) return;
+      if (!this.s.unanchored) {
+        const currentAnchorSync = this.anchorSync();
+        if (!currentAnchorSync || currentAnchorSync.link.state !== "up") {
+          void this.discoverPersonalFromShown(who, true).catch((err: unknown) => this.home.logger("pod").debug(err));
+        }
+      }
+      if (!this.home.get("keys")?.hasRecoveryAge()) return;
       if (this.anchorSync()?.hasSynced({ by: who, type: SEALED_TYPE })) {
         void this.s.settlingKeychain
           .then(() => this.syncKeychain({ pulled: true }))
@@ -396,10 +472,23 @@ export class PodService extends Service implements AppFacing, AppPod {
       }
     });
 
-    ctx.on("link/state", (state) => {
+    ctx.on("link/state", (state, _was, origin) => {
       const who = this.me();
-      if (state === "up" && who !== "" && !this.s.unanchored && this.home.get("keys")?.hasRecoveryAge()) {
-        void this.pullPersonalRecords(who);
+      if (who === "" || this.s.unanchored) return;
+      const anchorOrigin = this.anchorSync()?.link.origin;
+      if (state === "up") {
+        if (origin === undefined || origin === anchorOrigin) {
+          void this.pullPersonalRecords(who).catch((err: unknown) => this.home.logger("pod").debug(err));
+        } else {
+          const currentAnchorSync = this.anchorSync();
+          if (!currentAnchorSync || currentAnchorSync.link.state !== "up") {
+            void this.discoverPersonalFromShown(who).catch((err: unknown) => this.home.logger("pod").debug(err));
+          }
+        }
+        return;
+      }
+      if (origin === undefined || origin === anchorOrigin) {
+        void this.discoverPersonalFromShown(who).catch((err: unknown) => this.home.logger("pod").debug(err));
       }
     });
 
@@ -412,7 +501,9 @@ export class PodService extends Service implements AppFacing, AppPod {
         const currentAnchorSync = this.anchorSync();
         if (currentAnchorSync && currentAnchorSync !== this.s.pulledAnchorSync) {
           this.s.pulledAnchorSync = currentAnchorSync;
-          void this.pullPersonalRecords(who);
+          void this.pullPersonalRecords(who).catch((err: unknown) => this.home.logger("pod").debug(err));
+        } else if (!currentAnchorSync || currentAnchorSync.link.state !== "up") {
+          void this.discoverPersonalFromShown(who, true).catch((err: unknown) => this.home.logger("pod").debug(err));
         }
       }
       schedulePlaces();
@@ -430,7 +521,9 @@ export class PodService extends Service implements AppFacing, AppPod {
         if (who !== "") {
           if (svc === "store") {
             scheduleKeychain();
-            if (!this.s.unanchored) void this.pullPersonalRecords(who);
+            if (!this.s.unanchored) {
+              void this.pullPersonalRecords(who).catch((err: unknown) => this.home.logger("pod").debug(err));
+            }
           }
           if (svc === "places") this.reconcileAnchorHealth();
         }
@@ -503,14 +596,14 @@ export class PodService extends Service implements AppFacing, AppPod {
   /** Currently displayed city DID (`""` when none). */
   activeCity(): string {
     const places = this.home.get("places");
-    if (places && places.shown !== "") return places.shown;
+    if (places && typeof places.shown === "string" && places.shown !== "") return places.shown;
     return this.home.get("city")?.now().did ?? "";
   }
 
   /** The host origin's own city DID (`""` when none). */
   ownCity(): string {
     const places = this.home.get("places");
-    if (places && places.own !== "") return places.own;
+    if (places && typeof places.own === "string" && places.own !== "") return places.own;
     return this.activeCity();
   }
 
@@ -527,12 +620,13 @@ export class PodService extends Service implements AppFacing, AppPod {
   /** Updates the account's sync anchor city DID (`"did:..."` or `""` when unanchored), queuing personal records to a new city. */
   async setAnchor(cityDid: string): Promise<void> {
     if (cityDid !== "" && !isDid(cityDid)) throw new RangeError(`not a city DID: ${cityDid}`);
+    this.s.localAnchorAt = Math.max(this.s.localAnchorAt, clockNow(this.home.get("clock"))) + 1;
     this.s.pendingAnchor = cityDid;
     try {
       this.applyAnchor(cityDid);
       const who = this.me();
       if (cityDid !== "" && who !== "") {
-        const targetSync = this.home.get("places")?.syncOf(cityDid);
+        const targetSync = this.home.get("places")?.syncOf?.(cityDid);
         if (targetSync) await targetSync.want({ by: who, type: SEALED_TYPE }).catch(() => undefined);
         else await this.pullPersonalRecords(who);
       }
@@ -551,7 +645,7 @@ export class PodService extends Service implements AppFacing, AppPod {
   private pickInitialAnchor(): string | undefined {
     const places = this.home.get("places") as PlacesService | undefined;
     const candidate = this.ownCity() || this.activeCity();
-    if (!places) return isDid(candidate) ? candidate : undefined;
+    if (!places || typeof places.list !== "function") return isDid(candidate) ? candidate : undefined;
     const list = places.list();
     if (isDid(candidate)) {
       const entry = list.find((p) => p.did === candidate);
@@ -570,7 +664,7 @@ export class PodService extends Service implements AppFacing, AppPod {
   private reconcileAnchorHealth(): void {
     if (this.s.stopped || this.me() === "" || this.s.pendingAnchor !== undefined) return;
     const places = this.home.get("places") as PlacesService | undefined;
-    if (!places) return;
+    if (!places || typeof places.list !== "function") return;
     const list = places.list();
     if (this.s.unanchored) {
       const found = list.find(isOpenResidentCity);
@@ -625,7 +719,7 @@ export class PodService extends Service implements AppFacing, AppPod {
     if (filesSvc && blobCids.size > 0) {
       const places = this.home.get("places");
       const anchorOrigin =
-        this.s.anchor !== "" ? places?.syncOf(this.s.anchor)?.link.origin || places?.get(this.s.anchor)?.host : undefined;
+        this.s.anchor !== "" ? places?.syncOf?.(this.s.anchor)?.link.origin || places?.get?.(this.s.anchor)?.host : undefined;
       if (anchorOrigin) await filesSvc.queueAll([...blobCids], anchorOrigin);
       else await filesSvc.queueAll([...blobCids]);
     }
@@ -639,7 +733,7 @@ export class PodService extends Service implements AppFacing, AppPod {
     this.s.anchor = cityDid;
     const who = this.me();
     if (who !== "") writeSavedPodAnchor(who, cityDid, webStorage());
-    this.home.get("places")?.setAnchor(cityDid);
+    this.home.get("places")?.setAnchor?.(cityDid);
     this.home.emit("pod/anchor", cityDid);
   }
 
@@ -647,79 +741,80 @@ export class PodService extends Service implements AppFacing, AppPod {
     if (this.s.unanchored) return undefined;
     const places = this.home.get("places");
     const anchorDid = this.anchor();
-    if (places && places.shown !== "") {
-      return anchorDid !== "" ? places.syncOf(anchorDid) : undefined;
+    if (places && typeof places.shown === "string" && places.shown !== "") {
+      return anchorDid !== "" ? places.syncOf?.(anchorDid) : undefined;
     }
-    if (anchorDid !== "" && places) {
+    if (anchorDid !== "" && places && typeof places.syncOf === "function") {
       return places.syncOf(anchorDid) ?? this.home.get("sync");
     }
     return this.home.get("sync");
   }
 
-  private async pullPersonalRecords(did: string): Promise<void> {
+  private pullPersonalRecords(did: string): Promise<void> {
+    if (!did) return Promise.resolve();
+    const flightKey = `${did}|${this.anchor()}|${this.activeCity()}`;
+    if (this.s.pullingFlight && this.s.pullingFlightKey === flightKey) {
+      return this.s.pullingFlight;
+    }
+    const run = this.runPullPersonalRecords(did).finally(() => {
+      if (this.s.pullingFlight === run) {
+        this.s.pullingFlight = undefined;
+        this.s.pullingFlightKey = undefined;
+      }
+    });
+    this.s.pullingFlightKey = flightKey;
+    this.s.pullingFlight = run;
+    return run;
+  }
+
+  private async runPullPersonalRecords(did: string): Promise<void> {
     if (!did) return;
     const store = this.home.get("store");
     if (!store) return;
     const initialAnchor = this.anchor();
     const initialAnchorSync = this.anchorSync();
     if (initialAnchorSync) this.s.pulledAnchorSync = initialAnchorSync;
+    const warmCachedSet = initialAnchorSync?.hasSynced({ by: did, type: SEALED_TYPE }) === true;
     const wantSealed = store.want({ by: did, type: SEALED_TYPE }).catch(() => undefined);
+    const probeAnchor =
+      warmCachedSet && initialAnchorSync && this.activeCity() !== "" && this.activeCity() !== initialAnchor
+        ? Promise.race([
+            initialAnchorSync.now({ by: did, type: SEALED_TYPE }).catch(() => undefined),
+            new Promise<void>((resolve) => setTimeout(resolve, 1_500)),
+          ])
+        : wantSealed;
+    let anchorLinkFailed = false;
     if (initialAnchorSync && initialAnchorSync.link.state === "up" && this.activeCity() !== "" && this.activeCity() !== initialAnchor) {
-      let offLink: (() => void) | undefined;
+      let offHomeLink: (() => void) | undefined;
+      let offAnchorLink: (() => void) | undefined;
       const linkFailed = new Promise<void>((resolve) => {
-        offLink = this.home.on("link/state", (state, _was, origin) => {
-          if (origin === initialAnchorSync.link.origin && state !== "up") resolve();
-        });
+        const onState = (state: string, _was: string, origin: string) => {
+          if (origin === initialAnchorSync.link.origin && state !== "up") {
+            anchorLinkFailed = true;
+            resolve();
+          }
+        };
+        offHomeLink = this.home.on("link/state", onState);
+        offAnchorLink = initialAnchorSync.onLinkState(onState);
       });
       try {
-        await Promise.race([wantSealed, linkFailed]);
+        await Promise.race([probeAnchor, linkFailed]);
       } finally {
-        offLink?.();
+        offHomeLink?.();
+        offAnchorLink?.();
       }
     } else {
       await wantSealed;
     }
 
-    const activeCity = this.activeCity();
-    const currentAnchor = this.anchor();
-    const anchorSync = this.anchorSync();
-    const places = this.home.get("places");
-    const shownSync = (activeCity !== "" ? places?.syncOf(activeCity) : undefined) ?? this.home.get("sync");
-    if (
-      activeCity !== "" &&
-      activeCity !== currentAnchor &&
-      shownSync &&
-      shownSync !== anchorSync &&
-      (!anchorSync || anchorSync.link.state !== "up") &&
-      shownSync.link.state !== "down"
-    ) {
-      try {
-        const path = `/.well-known/zu-recs?by=${encodeURIComponent(did)}&type=${encodeURIComponent(SEALED_TYPE)}&frontier=&n=100`;
-        const token = await this.home.get("keys")?.authorize(`${shownSync.link.origin}${path}`);
-        const res = await shownSync.link.request(path, token ? { headers: { authorization: token } } : {}, { retry: false, always: true });
-        const answer = decode(new Uint8Array(await res.arrayBuffer()));
-        if (isValueMap(answer) && Array.isArray(answer.recs)) {
-          const blocks = isValueMap(answer.blocks) ? answer.blocks : {};
-          const arrivals: Arrival[] = [];
-          for (const rec of answer.recs) {
-            const header = asHeader(rec);
-            if (typeof header === "string") continue;
-            const rawBlock = header.body === null ? undefined : blocks[header.body.toString()];
-            const block = isValueMap(rawBlock) && header.body?.matches(encode(rawBlock)) ? rawBlock : undefined;
-            arrivals.push(block ? { header, body: block } : { header });
-          }
-          if (arrivals.length > 0) {
-            await store.acceptAll(arrivals);
-            await this.s.settlingPlaces.catch(() => undefined);
-            if (!this.s.unanchored && this.anchor() !== currentAnchor) {
-              const nextSync = this.anchorSync();
-              if (nextSync) this.s.pulledAnchorSync = nextSync;
-              void nextSync?.want({ by: did, type: SEALED_TYPE }).catch(() => undefined);
-            }
-          }
-        }
-      } catch {}
-    }
+    const postAnchorSync = this.anchorSync();
+    const anchorVerified =
+      postAnchorSync !== undefined &&
+      postAnchorSync.link.state === "up" &&
+      !anchorLinkFailed &&
+      postAnchorSync.hasSynced({ by: did, type: SEALED_TYPE }) &&
+      initialAnchorSync !== undefined;
+    await this.discoverPersonalFromShown(did, false, !anchorVerified);
 
     if (!this.s.unanchored) {
       const liveAnchorSync = this.anchorSync();
@@ -729,6 +824,80 @@ export class PodService extends Service implements AppFacing, AppPod {
     await this.settleKeychain().catch(() => undefined);
     if (this.me() === did && this.home.get("keys")?.vaultKeyring()) {
       await this.syncKeychain({ pulled: true }).catch(() => undefined);
+    }
+  }
+
+  private async discoverPersonalFromShown(did: string, throttled = false, forceWhenUnverified = false): Promise<void> {
+    const store = this.home.get("store");
+    if (!did || !store || this.s.stopped || this.s.unanchored) return;
+    const activeCity = this.activeCity();
+    const currentAnchor = this.anchor();
+    const anchorSync = this.anchorSync();
+    const places = this.home.get("places");
+    const shownSync = (activeCity !== "" ? places?.syncOf?.(activeCity) : undefined) ?? this.home.get("sync");
+    const anchorHealthy =
+      anchorSync !== undefined &&
+      anchorSync.link.state === "up" &&
+      !forceWhenUnverified &&
+      anchorSync.hasSynced({ by: did, type: SEALED_TYPE });
+    if (
+      activeCity === "" ||
+      activeCity === currentAnchor ||
+      !shownSync ||
+      shownSync === anchorSync ||
+      anchorHealthy ||
+      shownSync.link.state === "down"
+    ) {
+      return;
+    }
+    const now = Date.now();
+    if (throttled && now - this.s.lastShownDiscoveryAt < 150) return;
+    const flightKey = `${did}|${activeCity}|${currentAnchor}`;
+    if (this.s.discoveringShownKey === flightKey) return;
+    this.s.discoveringShownKey = flightKey;
+    this.s.lastShownDiscoveryAt = now;
+    try {
+      const path = `/.well-known/zu-recs?by=${encodeURIComponent(did)}&type=${encodeURIComponent(SEALED_TYPE)}&frontier=&n=100`;
+      const token = await this.home.get("keys")?.authorize(`${shownSync.link.origin}${path}`);
+      const res = await shownSync.link.request(path, token ? { headers: { authorization: token } } : {}, { retry: false, always: true });
+      const ct = (res.headers.get("content-type") ?? "").toLowerCase();
+      if (ct.includes("text/html")) {
+        shownSync.link.lost();
+        return;
+      }
+      const answer = decode(new Uint8Array(await res.arrayBuffer()));
+      if (isValueMap(answer) && Array.isArray(answer.recs)) {
+        const blocks = isValueMap(answer.blocks) ? answer.blocks : {};
+        const arrivals: Arrival[] = [];
+        for (const rec of answer.recs) {
+          const header = asHeader(rec);
+          if (typeof header === "string") continue;
+          const rawBlock = header.body === null ? undefined : blocks[header.body.toString()];
+          const block = isValueMap(rawBlock) && header.body?.matches(encode(rawBlock)) ? rawBlock : undefined;
+          arrivals.push(block ? { header, body: block } : { header });
+        }
+        if (arrivals.length > 0) {
+          this.s.pullingPersonal = undefined;
+          await store.acceptAll(arrivals);
+          await this.settleKeychain().catch(() => undefined);
+          this.s.schedulePlaces?.();
+          await this.s.settlingPlaces.catch(() => undefined);
+          if (!this.s.unanchored && this.anchor() !== currentAnchor) {
+            const nextSync = this.anchorSync();
+            if (nextSync) {
+              this.s.pulledAnchorSync = nextSync;
+              await this.queueUnaddressedPersonalRecords(did).catch(() => undefined);
+              await nextSync.want({ by: did, type: SEALED_TYPE }).catch(() => undefined);
+              await this.settleKeychain().catch(() => undefined);
+              this.s.schedulePlaces?.();
+              await this.s.settlingPlaces.catch(() => undefined);
+            }
+          }
+        }
+      }
+    } catch {
+    } finally {
+      if (this.s.discoveringShownKey === flightKey) this.s.discoveringShownKey = undefined;
     }
   }
 
@@ -987,6 +1156,7 @@ export class PodService extends Service implements AppFacing, AppPod {
     if (!isDid(cityDid)) return;
     const prev = this.s.localChoices[cityDid];
     const at = Math.max(this.now(), (prev?.at ?? 0) + 1);
+    delete this.s.lastObservedPlaces[cityDid];
     this.s.localChoices = {
       ...this.s.localChoices,
       [cityDid]: {
@@ -999,9 +1169,13 @@ export class PodService extends Service implements AppFacing, AppPod {
 
   private captureLocalPlaces(): void {
     const places = this.home.get("places");
-    if (!places) return;
+    if (!places || typeof places.list !== "function") return;
     const list = places.list();
     for (const p of list) {
+      const observed = observedPlaceBase(p);
+      const lastObs = this.s.lastObservedPlaces[p.did];
+      if (lastObs !== undefined && samePlaceBase(lastObs, observed)) continue;
+      this.s.lastObservedPlaces[p.did] = observed;
       const prev = this.s.localChoices[p.did];
       const standing = p.standing ?? prev?.standing;
       const quiet = p.quiet ?? prev?.quiet;
@@ -1010,7 +1184,7 @@ export class PodService extends Service implements AppFacing, AppPod {
       const name = p.name ?? prev?.name;
       const about = p.about ?? prev?.about;
       const since = prev?.on === true ? prev.since : p.since;
-      const nextBase = {
+      const nextBase: ObservedPlaceBase = {
         on: true,
         since,
         ...(standing === undefined ? {} : { standing }),
@@ -1020,19 +1194,7 @@ export class PodService extends Service implements AppFacing, AppPod {
         ...(name === undefined ? {} : { name }),
         ...(about === undefined ? {} : { about }),
       };
-      if (
-        prev &&
-        prev.on === true &&
-        prev.since === nextBase.since &&
-        prev.standing === nextBase.standing &&
-        prev.quiet === nextBase.quiet &&
-        prev.host === nextBase.host &&
-        prev.handle === nextBase.handle &&
-        prev.name === nextBase.name &&
-        prev.about === nextBase.about
-      ) {
-        continue;
-      }
+      if (prev && samePlaceBase(prev, nextBase)) continue;
       const at = Math.max(this.now(), (prev?.at ?? 0) + 1);
       this.s.localChoices = {
         ...this.s.localChoices,
@@ -1047,79 +1209,137 @@ export class PodService extends Service implements AppFacing, AppPod {
     const store = this.home.get("store");
     const places = this.home.get("places") as PlacesService | undefined;
     const did = keys?.did();
-    if (!did || !keys?.seals() || !store || !places) return;
-    if (places.shown === "" && places.own === "" && this.s.anchor === "" && !this.s.unanchored) return;
+    if (!did || !keys?.seals() || !store || !places || typeof places.list !== "function") return;
+    if (!places.shown && !places.own && this.s.anchor === "" && !this.s.unanchored) return;
 
     this.s.owner ??= did;
     if (did !== this.s.owner) return;
 
     const slot = store.sealed(PLACES_SLOT);
-    const versions = await slot.read();
-    const folded = foldPlacesVersions(versions);
+    const versions = await slot.read({ localOnly: true });
+    const { state: folded, anchorAt: foldedAnchorAt } = foldPlacesVersionsWithMeta(versions);
+    const foldedAnchorClosed = folded.anchor !== undefined && folded.anchor !== "" && places.get?.(folded.anchor)?.closed !== undefined;
 
-    const resolvedAnchor =
-      this.s.pendingAnchor !== undefined
-        ? this.s.pendingAnchor
-        : folded.anchor !== undefined
-          ? folded.anchor
-          : this.s.unanchored
-            ? ""
-            : this.s.anchor !== ""
-              ? this.s.anchor
-              : this.pickInitialAnchor();
+    let nextAnchorAt = Math.max(this.s.localAnchorAt, foldedAnchorAt);
+    let resolvedAnchor: string | undefined;
+    if (this.s.pendingAnchor !== undefined) {
+      resolvedAnchor = this.s.pendingAnchor;
+    } else if (folded.anchor !== undefined && !foldedAnchorClosed && (foldedAnchorAt >= this.s.localAnchorAt || this.s.anchor === "")) {
+      resolvedAnchor = folded.anchor;
+    } else if (foldedAnchorClosed) {
+      resolvedAnchor =
+        this.s.anchor !== "" && places.get?.(this.s.anchor)?.closed === undefined ? this.s.anchor : (this.pickInitialAnchor() ?? "");
+      if (resolvedAnchor !== "" && resolvedAnchor !== folded.anchor) {
+        nextAnchorAt = Math.max(nextAnchorAt, clockNow(this.home.get("clock"))) + 1;
+      }
+    } else if (this.s.unanchored) {
+      resolvedAnchor = "";
+    } else if (this.s.anchor !== "") {
+      resolvedAnchor = this.s.anchor;
+    } else {
+      resolvedAnchor = this.pickInitialAnchor();
+    }
+    const prevAnchor = this.s.anchor;
+    const prevUnanchored = this.s.unanchored;
+    this.s.localAnchorAt = nextAnchorAt;
     if (resolvedAnchor !== undefined && (resolvedAnchor === "" || isDid(resolvedAnchor))) {
       this.applyAnchor(resolvedAnchor);
     }
+    const anchorMovedToCity = !this.s.unanchored && this.s.anchor !== "" && (prevUnanchored || prevAnchor !== this.s.anchor);
+    const syncMovedAnchor = (): void => {
+      if (!anchorMovedToCity) return;
+      void this.queueUnaddressedPersonalRecords(did)
+        .then(() => this.pullPersonalRecords(did))
+        .catch((err: unknown) => this.home.logger("pod").debug(err));
+    };
 
-    this.s.localChoices = mergePodPlaceChoices(folded.cities, this.s.localChoices);
-    this.s.seededPlaces = true;
-    this.captureLocalPlaces();
-    const mergedCities = mergePodPlaceChoices(folded.cities, this.s.localChoices);
-    this.s.localChoices = mergedCities;
+    const preMergedCities = mergePodPlaceChoices(folded.cities, this.s.localChoices);
+    this.s.localChoices = preMergedCities;
 
     this.s.adoptingPlaces = true;
     try {
       const currentDids = new Set(places.list().map((p) => p.did));
-      for (const [cityDid, choice] of Object.entries(mergedCities)) {
+      for (const [cityDid, choice] of Object.entries(preMergedCities)) {
         if (choice.on) {
           if (!currentDids.has(cityDid)) {
-            places.add(keptCityFromChoice(cityDid, choice));
-          } else if (choice.quiet !== undefined || choice.host !== undefined || choice.handle !== undefined || choice.name !== undefined) {
-            places.note(cityDid, {
+            places.add?.(keptCityFromChoice(cityDid, choice));
+          } else if (
+            choice.standing !== undefined ||
+            choice.quiet !== undefined ||
+            choice.host !== undefined ||
+            choice.handle !== undefined ||
+            choice.name !== undefined ||
+            choice.about !== undefined
+          ) {
+            places.note?.(cityDid, {
+              ...(choice.standing === undefined ? {} : { standing: choice.standing }),
               ...(choice.quiet === undefined ? {} : { quiet: choice.quiet }),
               ...(choice.host === undefined ? {} : { host: choice.host }),
               ...(choice.handle === undefined ? {} : { handle: choice.handle }),
               ...(choice.name === undefined ? {} : { name: choice.name }),
+              ...(choice.about === undefined ? {} : { about: choice.about }),
             });
           }
         } else if (currentDids.has(cityDid) && cityDid !== places.own && cityDid !== places.shown && cityDid !== this.s.anchor) {
-          places.remove(cityDid);
+          places.remove?.(cityDid);
+          delete this.s.lastObservedPlaces[cityDid];
         }
       }
     } finally {
       this.s.adoptingPlaces = false;
     }
 
+    for (const p of places.list()) {
+      if (preMergedCities[p.did]?.on === true || (!this.s.seededPlaces && folded.cities[p.did] !== undefined)) {
+        this.s.lastObservedPlaces[p.did] = observedPlaceBase(p);
+      }
+    }
+    this.s.seededPlaces = true;
+    this.captureLocalPlaces();
+    const mergedCities = mergePodPlaceChoices(folded.cities, this.s.localChoices);
+    this.s.localChoices = mergedCities;
+
     const nextState: PodPlacesState = {
       ...(this.s.unanchored ? { anchor: "" } : this.s.anchor !== "" ? { anchor: this.s.anchor } : {}),
       cities: mergedCities,
     };
-    const newestVersion = versions[0] ? parsePlacesVersion(versions[0]) : { cities: {} };
-    const whole = stablePlacesJson(nextState);
-    if ((nextState.anchor === undefined && Object.keys(mergedCities).length === 0) || whole === stablePlacesJson(newestVersion)) {
+    const whole = stablePlacesJson(nextState, nextAnchorAt);
+    const allVersionsAgree =
+      versions.length > 0 && versions.every((v) => stablePlacesJson(parsePlacesVersion(v), parsePlacesVersionAt(v)) === whole);
+    if ((nextState.anchor === undefined && Object.keys(mergedCities).length === 0) || allVersionsAgree) {
       this.s.pendingAnchor = undefined;
+      syncMovedAnchor();
+      return;
+    }
+    const currentAnchorSync = this.anchorSync();
+    if (
+      versions.length === 0 &&
+      this.s.pendingAnchor === undefined &&
+      !this.s.unanchored &&
+      this.s.anchor !== "" &&
+      this.activeCity() !== "" &&
+      this.s.anchor !== this.activeCity() &&
+      currentAnchorSync !== undefined &&
+      !currentAnchorSync.hasSynced({ by: did, type: SEALED_TYPE })
+    ) {
+      syncMovedAnchor();
       return;
     }
 
-    if (whole === this.s.signedPlaces && (this.s.refusedPlacesAtOnce || ((await slot.refused()) ?? "stale") !== "stale")) {
+    if (
+      whole === this.s.signedPlaces &&
+      (this.s.refusedPlacesAtOnce || ((await slot.refused({ localOnly: true })) ?? "stale") !== "stale")
+    ) {
       this.s.pendingAnchor = undefined;
+      syncMovedAnchor();
       return;
     }
     this.s.signedPlaces = whole;
     this.s.refusedPlacesAtOnce = false;
     try {
-      await slot.write(serializePlacesState(nextState));
+      await slot.write(serializePlacesState(nextState, nextAnchorAt));
       this.s.pendingAnchor = undefined;
+      syncMovedAnchor();
     } catch (err) {
       const word = (err as { word?: unknown } | null)?.word;
       if (err instanceof Error && err.message.includes("may not sign")) {
@@ -1582,7 +1802,7 @@ export class PodService extends Service implements AppFacing, AppPod {
   async recoverFromHost(): Promise<{ readonly before: number; readonly after: number }> {
     const places = this.home.get("places");
     const anchorDid = this.anchor();
-    const anchorSync = anchorDid !== "" ? places?.syncOf(anchorDid) : undefined;
+    const anchorSync = anchorDid !== "" ? places?.syncOf?.(anchorDid) : undefined;
     const shownSync = this.home.get("sync");
     if (!shownSync || this.home.get("link")?.state === "down") throw new Error(OFFLINE);
     const before = (await this.foldRecords()).items.length;

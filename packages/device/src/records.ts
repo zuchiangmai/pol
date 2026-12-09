@@ -407,8 +407,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   private readonly keep: string;
   private readonly didCache: LiveFields<RecordsConfig>["did"];
   private readonly didStore: ReturnType<typeof openDidStore>;
+  private readonly resolverConfig: Parameters<typeof deviceResolver>[0];
+  private primaryResolver: DidResolver;
   /** Kernel only: the device's one DID resolver, its answers kept on this device (did-cache.ts); whatever checks keys uses it. */
-  readonly resolver: DidResolver;
+  get resolver(): DidResolver {
+    return this.primaryResolver;
+  }
   private readonly home: Context;
   /** Kernel only: the did:zu directory this device checks signatures against, as its row is configured. */
   readonly directory: string;
@@ -448,6 +452,9 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     sealedNames: new Set<string>(["apps", "own", "people", "places"]),
     dataSpaces: new Map<string, DataSpaceHandle>(),
     extraResolvers: new Map<string, DidResolver>(),
+    wantedQueries: new Map<string, RecordQuery>(),
+    wantedPlacedSyncs: new WeakMap<object, Set<string>>(),
+    discarding: new Set<string>(),
     rejected: 0,
     serial: 0,
     backend: undefined as Backend | undefined,
@@ -468,7 +475,19 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     this.directory = config.directory;
     const didStore = openDidStore(config.keep, DID_DB);
     this.didStore = didStore;
-    this.resolver = deviceResolver(config, didStore);
+    const didCfg = config.did;
+    this.resolverConfig = {
+      directory: config.directory,
+      dev: config.dev,
+      keep: config.keep,
+      ...(didCfg === undefined ? {} : { did: didCfg }),
+    };
+    this.primaryResolver = deviceResolver(this.resolverConfig, didStore);
+    const resetResolvers = (): void => {
+      if (this.m.disposed || !this.didStore) return;
+      this.primaryResolver = deviceResolver(this.resolverConfig, this.didStore);
+      this.m.extraResolvers.clear();
+    };
     const bodiesHeld = config.bodiesHeld ?? TUNED.bodiesHeld;
     const idleSetDays = config.idleSetDays ?? TUNED.idleSetDays;
     const publicCacheDays = config.publicCacheDays ?? TUNED.publicCacheDays;
@@ -524,8 +543,39 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       void this.forgetIdle().catch((err: unknown) => this.home.logger("store").warn(err));
       notifyWatchers();
     });
-    ctx.on("keys/unloaded", notifyWatchers);
+    ctx.on("keys/unloaded", () => {
+      this.m.wantedQueries.clear();
+      notifyWatchers();
+    });
+    ctx.on("link/state", (state) => {
+      if (state === "up") resetResolvers();
+    });
+    ctx.on("places/changed", () => {
+      if (this.m.disposed || this.m.wantedQueries.size === 0) return;
+      for (const [key, wanted] of this.m.wantedQueries) {
+        for (const s of this.syncsForRead(wanted)) {
+          let seen = this.m.wantedPlacedSyncs.get(s);
+          if (!seen) {
+            seen = new Set<string>();
+            this.m.wantedPlacedSyncs.set(s, seen);
+          }
+          if (!seen.has(key)) {
+            seen.add(key);
+            void s.want(wanted).catch(() => undefined);
+          }
+        }
+      }
+    });
     ctx.effect(() => {
+      const target = globalThis as { addEventListener?: typeof addEventListener; removeEventListener?: typeof removeEventListener };
+      const onOnline = (): void => resetResolvers();
+      const onVisibility = (): void => {
+        if ((globalThis as { document?: { visibilityState?: string } }).document?.visibilityState !== "hidden") {
+          resetResolvers();
+        }
+      };
+      target.addEventListener?.("online", onOnline);
+      target.addEventListener?.("visibilitychange", onVisibility);
       let unwatch: (() => void) | undefined;
       let stopLeads: (() => void) | undefined;
       let stopped = false;
@@ -549,6 +599,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
         () => undefined,
       );
       return () => {
+        target.removeEventListener?.("online", onOnline);
+        target.removeEventListener?.("visibilitychange", onVisibility);
         stopped = true;
         this.m.disposed = true;
         this.m.pathWinners.clear();
@@ -784,7 +836,9 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const scoped = this.scopeCallerQuery(q);
     if (scoped.blocked) return [];
     this.touchSets(scoped.query);
-    await Promise.all(this.syncsForRead(scoped.query).map((s) => s.want(scoped.query)));
+    const syncs = this.syncsForRead(scoped.query);
+    this.rememberWanted(scoped.query, syncs);
+    await Promise.all(syncs.map((s) => s.want(scoped.query)));
     return this.readLocal(scoped.query, (e) => scoped.allowHeader(e.header));
   }
 
@@ -845,7 +899,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
   private activeCityForCaller(): string {
     const places = this.home.get("places");
-    if (places && places.shown !== "") return places.shown;
+    if (places && typeof places.shown === "string" && places.shown !== "") return places.shown;
     return this.home.get("city")?.now().did ?? "";
   }
 
@@ -883,7 +937,30 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   async want(q: RecordQuery): Promise<void> {
     await this.opened;
     this.touchSets(q);
-    await Promise.all(this.syncsForRead(q).map((s) => s.want(q)));
+    const syncs = this.syncsForRead(q);
+    this.rememberWanted(q, syncs);
+    await Promise.all(syncs.map((s) => s.want(q)));
+  }
+
+  private rememberWanted(q: RecordQuery, syncs: readonly NonNullable<Context["sync"]>[]): void {
+    const wanted = setOf(q);
+    if (!wanted) return;
+    const key = JSON.stringify(wanted);
+    for (const s of syncs) {
+      let seen = this.m.wantedPlacedSyncs.get(s);
+      if (!seen) {
+        seen = new Set<string>();
+        this.m.wantedPlacedSyncs.set(s, seen);
+      }
+      seen.add(key);
+    }
+    if (this.m.wantedQueries.has(key)) this.m.wantedQueries.delete(key);
+    this.m.wantedQueries.set(key, wanted);
+    while (this.m.wantedQueries.size > 128) {
+      const oldest = this.m.wantedQueries.keys().next().value;
+      if (oldest === undefined) break;
+      this.m.wantedQueries.delete(oldest);
+    }
   }
 
   /**
@@ -1123,7 +1200,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const byPath = new Map<string, Held[]>();
     const byCid = new Map<string, Header>();
     const out: NegentropyItem[] = [];
+    const restored: Entry[] = [];
     for (const row of await this.db.slices([partOf(filter)])) {
+      if (!this.pagedDb && !this.m.held.has(row.cid) && !this.m.discarding.has(row.cid)) {
+        const e = this.restore(row);
+        if (e) restored.push(e);
+      }
       if (row.delivery !== undefined || BigInt(row.at) < 0n) continue;
       if (filter.to !== undefined && row.to !== filter.to) continue;
       const header = asHeader(decode(row.header));
@@ -1138,6 +1220,10 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       const list = byPath.get(path);
       if (list) list.push({ cid, header });
       else byPath.set(path, [{ cid, header }]);
+    }
+    if (restored.length > 0) {
+      this.syncPaths(restored);
+      this.changed(restored.filter((e) => !isHeldBack(e.header.at, nowMs)).map((e) => e.header));
     }
     const lookup: Lookup = (id) => {
       const h = byCid.get(id);
@@ -1194,11 +1280,16 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   async discard(id: string): Promise<void> {
     const e = await this.entryOf(id);
     if (!e) return;
-    this.forget(e);
-    if (!this.pagedDb) this.syncPaths([e]);
-    await this.db.deleteRecord(id, this.now());
-    if (this.pagedDb) await this.finishPagedMutation(this.pagedDb);
-    await this.dropBodyIfUnused(e.bodyId);
+    this.m.discarding.add(id);
+    try {
+      this.forget(e);
+      if (!this.pagedDb) this.syncPaths([e]);
+      await this.db.deleteRecord(id, this.now());
+      if (this.pagedDb) await this.finishPagedMutation(this.pagedDb);
+      await this.dropBodyIfUnused(e.bodyId);
+    } finally {
+      this.m.discarding.delete(id);
+    }
     this.changed([e.header]);
   }
 
@@ -1243,9 +1334,14 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     if (victims.length === 0) return 0;
     const now = this.now();
     for (const e of victims) {
-      this.forget(e);
-      await this.db.deleteRecord(e.id, now);
-      await this.dropBodyIfUnused(e.bodyId);
+      this.m.discarding.add(e.id);
+      try {
+        this.forget(e);
+        await this.db.deleteRecord(e.id, now);
+        await this.dropBodyIfUnused(e.bodyId);
+      } finally {
+        this.m.discarding.delete(e.id);
+      }
     }
     this.syncPaths(victims);
     for (const set of [...this.m.sets.values()]) {
@@ -1695,7 +1791,8 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   private restore(stored: StoredRecord): Entry | undefined {
     const held = this.m.held.get(stored.cid);
     if (held) return held;
-    if (!this.m.ids.has(stored.cid)) return undefined;
+    if (this.m.discarding.has(stored.cid)) return undefined;
+    this.m.ids.add(stored.cid);
     const entry = Entry.kept(stored);
     this.index(entry);
     return entry;
@@ -1763,7 +1860,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       }
       return;
     }
-    const missing = ids.filter((id) => this.m.ids.has(id) && !this.m.held.has(id));
+    const missing = ids.filter((id) => !this.m.discarding.has(id) && !this.m.held.has(id));
     if (missing.length === 0) return;
     const touched: Entry[] = [];
     for (const row of await this.db.records(missing)) {
@@ -2347,6 +2444,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     delivery: string | undefined,
     local?: boolean,
   ): Promise<Set<string>> {
+    if (this.m.disposed) return new Set();
     if (this.pagedDb) return this.keepAllPaged(this.pagedDb, checked, late, delivery, local);
     const given = [...checked, ...late];
     await this.fetch(given.map((g) => g.id));
@@ -2447,30 +2545,23 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const sync = this.syncFor(header.to, true);
     if (header.to === undefined && !isPrivateRecordType(header.type)) {
       const places = this.home.get("places");
-      if (places && places.shown !== "" && places.shown !== places.carrier(undefined, true)) {
-        const shownPlace = places.get(places.shown);
+      if (
+        places &&
+        typeof places.shown === "string" &&
+        places.shown !== "" &&
+        typeof places.carrier === "function" &&
+        typeof places.syncOf === "function" &&
+        places.shown !== places.carrier(undefined, true)
+      ) {
+        const shownPlace = places.get?.(places.shown);
         const shownSync = places.syncOf(places.shown);
         if (
           shownSync &&
           shownSync !== sync &&
           shownPlace?.closed === undefined &&
-          (shownPlace?.standing === "coordinator" || shownPlace?.standing === "curator" || shownPlace?.standing === "resident") &&
-          shownSync.link.state !== "down"
+          (shownPlace?.standing === "coordinator" || shownPlace?.standing === "curator" || shownPlace?.standing === "resident")
         ) {
-          void shownSync.link
-            .request(
-              "/.well-known/zu-recs",
-              {
-                method: "POST",
-                headers: { "content-type": "application/cbor" },
-                body: encode({
-                  recs: [header],
-                  blocks: body !== undefined && header.body !== null ? { [header.body.toString()]: body } : {},
-                }).slice(),
-              },
-              { retry: false, always: true },
-            )
-            .catch(() => undefined);
+          shownSync.mirror(entry.id);
         }
       }
     }
@@ -2494,13 +2585,21 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
   private syncFor(to: string | undefined, write: boolean): Context["sync"] | undefined {
     const places = this.home.get("places");
-    if (!places || places.shown === "") return this.ctx.get("sync");
+    if (
+      !places ||
+      typeof places.shown !== "string" ||
+      places.shown === "" ||
+      typeof places.syncOf !== "function" ||
+      typeof places.carrier !== "function"
+    ) {
+      return this.ctx.get("sync");
+    }
     return places.syncOf(places.carrier(to, write));
   }
 
   private syncsForRead(q: RecordQuery): NonNullable<Context["sync"]>[] {
     const places = this.home.get("places");
-    if (!places || places.shown === "" || q.to !== undefined) {
+    if (!places || typeof places.shown !== "string" || places.shown === "" || typeof places.syncOf !== "function" || q.to !== undefined) {
       const s = this.syncFor(q.to, false);
       return s ? [s] : [];
     }

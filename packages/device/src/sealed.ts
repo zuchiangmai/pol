@@ -5,10 +5,10 @@ import type { Context } from "cordis";
 export const SEALED_TYPE = "me/box";
 
 export interface Slot {
-  read(): Promise<ValueMap[]>;
+  read(options?: { readonly localOnly?: boolean }): Promise<ValueMap[]>;
   write(value: ValueMap, blobs?: readonly BlobRef[]): Promise<void>;
   watch(changed: () => void): () => void;
-  refused(): Promise<string | undefined>;
+  refused(options?: { readonly localOnly?: boolean }): Promise<string | undefined>;
 }
 
 function isMap(v: Value | undefined): v is ValueMap {
@@ -36,12 +36,13 @@ export function sealedSlot(ctx: Context, name: string): Slot {
     return cached;
   };
   return {
-    async read() {
+    async read(options?: { readonly localOnly?: boolean }) {
       const at = await place();
       const keys = ctx.get("keys");
       const store = ctx.get("store");
       if (!at || !keys || !store) return [];
-      const allHeld = await store.query({ by: at.did, type: SEALED_TYPE, key: at.key, all: true });
+      const q = { by: at.did, type: SEALED_TYPE, key: at.key, all: true };
+      const allHeld = options?.localOnly ? await store.localQuery(q) : await store.query(q);
       const decodedEntries: { at: bigint; cid: string; value: ValueMap }[] = [];
 
       if (allHeld.length > 0) {
@@ -73,7 +74,8 @@ export function sealedSlot(ctx: Context, name: string): Slot {
       }
 
       if (at.legacyKey !== undefined) {
-        const legacyHeld = await store.query({ by: at.did, type: SEALED_TYPE, key: at.legacyKey, all: true });
+        const legacyQ = { by: at.did, type: SEALED_TYPE, key: at.legacyKey, all: true };
+        const legacyHeld = options?.localOnly ? await store.localQuery(legacyQ) : await store.query(legacyQ);
         if (legacyHeld.length > 0) {
           const byCid = new Map<string, Header>();
           const pathLegacy = [];
@@ -181,7 +183,7 @@ export function sealedSlot(ctx: Context, name: string): Slot {
         off();
       };
     },
-    async refused() {
+    async refused(options?: { readonly localOnly?: boolean }) {
       const at = await place();
       const store = ctx.get("store");
       if (!at || !store) return undefined;
@@ -193,7 +195,8 @@ export function sealedSlot(ctx: Context, name: string): Slot {
       }
       if (!newest) return undefined;
       const since = newest.at;
-      const held = await store.query({ by: at.did, type: SEALED_TYPE, key: at.key, all: true });
+      const q = { by: at.did, type: SEALED_TYPE, key: at.key, all: true };
+      const held = options?.localOnly ? await store.localQuery(q) : await store.query(q);
       return held.some((r) => BigInt(r.header.at) > since) ? undefined : newest.word;
     },
   };

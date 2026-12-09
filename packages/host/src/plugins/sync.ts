@@ -2,6 +2,7 @@ import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/bo
 import { type Context, Service } from "cordis";
 import { diff } from "../diff.ts";
 import { live } from "../live.ts";
+import { pack } from "../pack.ts";
 import { DiffSets } from "../sets.ts";
 import { mountEndpoints } from "./http.ts";
 
@@ -29,6 +30,17 @@ export default class SyncService extends Service {
       get diffSets() {
         return readLive(config.diffSetItems) > 0 ? sets : undefined;
       },
+      keys: ctx.records.keys,
+      get nonces() {
+        return ctx.records.nonces;
+      },
+      get origins() {
+        return ctx.http.origins;
+      },
+      dev: ctx.records.dev,
+    });
+    mountEndpoints(ctx, [pack], {
+      storage,
       keys: ctx.records.keys,
       get nonces() {
         return ctx.records.nonces;

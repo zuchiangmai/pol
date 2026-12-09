@@ -197,6 +197,16 @@ export class LinkService extends Service {
       });
       stopped.catch(() => undefined);
       const res = await Promise.race([this.home.bail("link/fetch", request) ?? fetch(request), stopped]);
+      const pathname = new URL(request.url).pathname;
+      const unexpectedHtml =
+        res.status < 500 &&
+        pathname.startsWith("/.well-known/") &&
+        !pathname.endsWith("/zu-login") &&
+        (res.headers.get("content-type") ?? "").toLowerCase().includes("text/html");
+      if (unexpectedHtml) {
+        this.fail(false);
+        throw new LinkError("timeout", res.status, `${request.method} ${pathname} answered with unexpected HTML`);
+      }
       if (res.status < 500) this.reached();
       else this.fail(false);
       const date = Date.parse(res.headers.get("date") ?? "");

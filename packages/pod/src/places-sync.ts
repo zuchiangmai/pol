@@ -75,23 +75,43 @@ export function parsePlacesVersion(version: ValueMap): PodPlacesState {
   };
 }
 
-export function foldPlacesVersions(versions: readonly ValueMap[]): PodPlacesState {
+export function parsePlacesVersionAt(version: ValueMap): number {
+  const raw = typeof version.anchorAt === "bigint" ? Number(version.anchorAt) : version.anchorAt;
+  return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0 ? raw : 0;
+}
+
+export function foldPlacesVersionsWithMeta(versions: readonly ValueMap[]): {
+  readonly state: PodPlacesState;
+  readonly anchorAt: number;
+} {
   let cities: Record<string, PodPlaceChoice> = {};
   let anchor: string | undefined;
+  let anchorAt = -1;
   for (let i = versions.length - 1; i >= 0; i--) {
     const v = versions[i];
     if (!v) continue;
     const parsed = parsePlacesVersion(v);
-    if (parsed.anchor !== undefined) anchor = parsed.anchor;
+    const verAnchorAt = parsePlacesVersionAt(v);
+    if (parsed.anchor !== undefined && verAnchorAt >= anchorAt) {
+      anchor = parsed.anchor;
+      anchorAt = verAnchorAt;
+    }
     cities = mergePodPlaceChoices(cities, parsed.cities);
   }
   return {
-    ...(anchor === undefined ? {} : { anchor }),
-    cities,
+    state: {
+      ...(anchor === undefined ? {} : { anchor }),
+      cities,
+    },
+    anchorAt: Math.max(0, anchorAt),
   };
 }
 
-export function serializePlacesState(state: PodPlacesState): ValueMap {
+export function foldPlacesVersions(versions: readonly ValueMap[]): PodPlacesState {
+  return foldPlacesVersionsWithMeta(versions).state;
+}
+
+export function serializePlacesState(state: PodPlacesState, anchorAt?: number): ValueMap {
   const citiesMap: ValueMap = {};
   for (const did of Object.keys(state.cities).sort()) {
     const c = state.cities[did];
@@ -111,11 +131,12 @@ export function serializePlacesState(state: PodPlacesState): ValueMap {
   return {
     v: 1,
     ...(state.anchor === undefined ? {} : { anchor: state.anchor }),
+    ...(anchorAt !== undefined && anchorAt > 0 ? { anchorAt } : {}),
     cities: citiesMap,
   };
 }
 
-export function stablePlacesJson(state: PodPlacesState): string {
+export function stablePlacesJson(state: PodPlacesState, anchorAt?: number): string {
   const entries = Object.entries(state.cities)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([did, c]) => [
@@ -132,7 +153,11 @@ export function stablePlacesJson(state: PodPlacesState): string {
         about: c.about ?? null,
       },
     ]);
-  return JSON.stringify({ anchor: state.anchor ?? null, cities: entries });
+  return JSON.stringify({
+    anchor: state.anchor ?? null,
+    ...(anchorAt !== undefined ? { anchorAt: anchorAt > 0 ? anchorAt : 0 } : {}),
+    cities: entries,
+  });
 }
 
 export function keptCityFromChoice(did: string, choice: PodPlaceChoice): KeptCity {

@@ -453,11 +453,13 @@ export class PodTableEngine {
   private readonly selfPulledDids = new Set<string>();
   private selfSyncChain: Promise<void> = Promise.resolve();
   private selfWatchWired = false;
+  private selfIncomplete = false;
   private selfOwner = "";
 
   private resetSelfAccount(nextOwner: string): void {
     if (this.selfOwner === nextOwner) return;
     this.selfOwner = nextOwner;
+    this.selfIncomplete = false;
     this.selfStates.clear();
     this.decodedMeBox.clear();
     this.selfSealing.clear();
@@ -545,6 +547,7 @@ export class PodTableEngine {
     }
 
     const discovered = new Map<string, Record<string, CausalRow>>();
+    let incomplete = false;
     for (const [slotKey, records] of bySlotKey) {
       const byCid = new Map<string, Header>();
       const pathRecords: HeldRecord[] = [];
@@ -565,13 +568,20 @@ export class PodTableEngine {
         let value = this.decodedMeBox.get(tipId);
         if (value === undefined) {
           const held = heldByCid.get(tipId);
-          const box = held?.body?.box;
+          if (!held || held.body === undefined) {
+            incomplete = true;
+            continue;
+          }
+          const box = held.body.box;
           if (!(box instanceof Uint8Array)) {
             this.decodedMeBox.set(tipId, null);
             continue;
           }
           const plain = (await keys.openOwn(box, bound, kvOfBody(held?.body))) ?? (await keys.openLegacyOwn(box, bound));
-          if (!plain) continue;
+          if (!plain) {
+            incomplete = true;
+            continue;
+          }
           try {
             const parsed = decode(plain);
             value = isValueMap(parsed) ? parsed : null;
@@ -609,6 +619,7 @@ export class PodTableEngine {
       }
     }
 
+    this.selfIncomplete = incomplete;
     for (const t of discovered.keys()) typesToProject.add(t);
     for (const t of typesToProject) {
       const local = this.selfStates.get(t) ?? {};
@@ -661,11 +672,12 @@ export class PodTableEngine {
       subs,
       status: { ready: false },
       initPromise: undefined,
-      ensureReady: () => {
-        if (!table.initPromise) {
+      ensureReady: async () => {
+        if (!table.initPromise || this.selfIncomplete) {
           table.initPromise = this.scheduleSelfSync(spec.type);
         }
-        return table.initPromise;
+        await table.initPromise;
+        await this.selfSyncChain;
       },
       dispose: () => {
         this.selfProjectors.delete(spec.type);
@@ -680,8 +692,9 @@ export class PodTableEngine {
     const cached = this.decodedMeBox.get(tipId);
     if (cached !== undefined) return cached;
     const keys = this.home.get("keys");
-    const box = held?.body?.box;
-    if (!keys || !held || !(box instanceof Uint8Array)) {
+    if (!keys || !held || held.body === undefined) return null;
+    const box = held.body.box;
+    if (!(box instanceof Uint8Array)) {
       this.decodedMeBox.set(tipId, null);
       return null;
     }
