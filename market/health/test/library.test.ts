@@ -423,6 +423,63 @@ describe("the reference library", () => {
     expect(staleDocs(db)).toHaveLength(2);
   });
 
+  it("keeps every imported file when a library already on this schema opens again", () => {
+    const db = lib();
+    const a = addDoc(db, { sha: "a".repeat(64), name: "Liver", raw: utf8(LIVER), now: NOW });
+    const before = db.all("SELECT d.id, d.sha, d.name, d.parts, s.raw FROM lib_doc d JOIN lib_src s ON s.doc = d.id");
+    initLibrary(db);
+    expect(db.all("SELECT d.id, d.sha, d.name, d.parts, s.raw FROM lib_doc d JOIN lib_src s ON s.doc = d.id")).toEqual(before);
+    expect(listDocs(db).map((d) => d.id)).toEqual([a.id]);
+    expect(wasCleared(db)).toBe(false);
+  });
+
+  it("upgrades a later schema step by step, adding to the library and never dropping an imported file", () => {
+    const db = lib();
+    addDoc(db, { sha: "a".repeat(64), name: "Liver", raw: utf8(LIVER), now: NOW });
+    initLibrary(db, {
+      schema: 7,
+      steps: {
+        6: (d) => d.exec("CREATE TABLE lib_extra (n INTEGER) STRICT"),
+        7: (d) => {
+          d.exec("ALTER TABLE lib_doc ADD COLUMN extra TEXT");
+          d.exec("INSERT INTO lib_extra VALUES (7)");
+        },
+      },
+    });
+    expect(db.all("PRAGMA user_version")).toEqual([{ user_version: 7 }]);
+    expect(db.all("SELECT n FROM lib_extra")).toEqual([{ n: 7 }]);
+    expect(listDocs(db)).toHaveLength(1);
+    expect(searchLibrary(db, [["ALT"]])).toHaveLength(1);
+    expect(wasCleared(db)).toBe(false);
+    const half = lib();
+    addDoc(half, { sha: "b".repeat(64), name: "Liver", raw: utf8(LIVER), now: NOW });
+    expect(() =>
+      initLibrary(half, {
+        schema: 7,
+        steps: {
+          6: (d) => d.exec("CREATE TABLE lib_extra (n INTEGER) STRICT"),
+          7: () => {
+            throw new Error("step 7");
+          },
+        },
+      }),
+    ).toThrow("step 7");
+    expect(half.all("PRAGMA user_version")).toEqual([{ user_version: 6 }]);
+    expect(listDocs(half)).toHaveLength(1);
+  });
+
+  it("leaves a library written by a newer version as it is, without clearing or lowering it", () => {
+    const db = lib();
+    addDoc(db, { sha: "a".repeat(64), name: "Liver", raw: utf8(LIVER), now: NOW });
+    db.exec("PRAGMA user_version = 9");
+    db.exec("UPDATE lib_flag SET n = 99 WHERE name = 'shape'");
+    initLibrary(db);
+    expect(db.all("PRAGMA user_version")).toEqual([{ user_version: 9 }]);
+    expect(db.all("SELECT n FROM lib_flag WHERE name = 'shape'")).toEqual([{ n: 99 }]);
+    expect(listDocs(db)).toHaveLength(1);
+    expect(wasCleared(db)).toBe(false);
+  });
+
   it("remembers that a non-empty library was cleared until a document is imported again", () => {
     const db = nodeDb();
     db.exec("CREATE TABLE lib_doc (id INTEGER PRIMARY KEY, name TEXT)");

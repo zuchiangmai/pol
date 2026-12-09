@@ -55,6 +55,7 @@ interface Sec {
 }
 
 const SCHEMA = 5;
+const RESET_BELOW = 5;
 const INDEX = 1;
 const SHAPE = 1;
 const SPAN = 2 ** 24;
@@ -111,6 +112,8 @@ const DDL = [
   "CREATE TABLE IF NOT EXISTS lib_flag (name TEXT PRIMARY KEY, n INTEGER NOT NULL) STRICT, WITHOUT ROWID",
 ];
 
+const MIGRATIONS: Readonly<Record<number, (db: Db) => void>> = {};
+
 const has = (db: Db, table: string): boolean => db.all("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", [table]).length > 0;
 
 const flag = (db: Db, name: string): number => Number(db.all<{ n: number }>("SELECT n FROM lib_flag WHERE name = ?", [name])[0]?.n ?? 0);
@@ -118,21 +121,34 @@ const flag = (db: Db, name: string): number => Number(db.all<{ n: number }>("SEL
 const setFlag = (db: Db, name: string, n: number) =>
   db.exec("INSERT INTO lib_flag (name, n) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET n = excluded.n", [name, n]);
 
-export function initLibrary(db: Db): void {
+interface LibraryPlan {
+  schema: number;
+  steps: Readonly<Record<number, (db: Db) => void>>;
+}
+
+export function initLibrary(db: Db, plan: LibraryPlan = { schema: SCHEMA, steps: MIGRATIONS }): void {
   const v = Number(db.all<{ user_version: number }>("PRAGMA user_version")[0]?.user_version ?? 0);
+  if (v > plan.schema) return;
   let lost = false;
-  if (v < SCHEMA) {
+  if (v < RESET_BELOW) {
     lost = has(db, "lib_doc") && db.all("SELECT 1 FROM lib_doc LIMIT 1").length > 0;
     for (const t of ["lib_part", "lib_sec", "lib_src", "lib_doc", "lib_flag"]) db.exec(`DROP TABLE IF EXISTS ${t}`);
-  } else if (has(db, "lib_flag") && flag(db, "shape") < SHAPE) {
-    db.exec("DROP TABLE IF EXISTS lib_part");
-    db.exec("DROP TABLE IF EXISTS lib_sec");
-    if (has(db, "lib_doc")) db.exec("UPDATE lib_doc SET idx = 0, parts = 0");
+  } else {
+    for (let n = v + 1; n <= plan.schema; n++)
+      db.tx(() => {
+        plan.steps[n]?.(db);
+        db.exec(`PRAGMA user_version = ${n}`);
+      });
+    if (has(db, "lib_flag") && flag(db, "shape") < SHAPE) {
+      db.exec("DROP TABLE IF EXISTS lib_part");
+      db.exec("DROP TABLE IF EXISTS lib_sec");
+      if (has(db, "lib_doc")) db.exec("UPDATE lib_doc SET idx = 0, parts = 0");
+    }
   }
   for (const s of DDL) db.exec(s);
   setFlag(db, "shape", SHAPE);
   if (lost) markCleared(db);
-  if (v < SCHEMA) db.exec(`PRAGMA user_version = ${SCHEMA}`);
+  if (v < RESET_BELOW) db.exec(`PRAGMA user_version = ${plan.schema}`);
 }
 
 export function markCleared(db: Db): void {
