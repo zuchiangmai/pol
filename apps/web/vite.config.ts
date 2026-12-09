@@ -125,6 +125,19 @@ function inlineImportMap(): Plugin {
   };
 }
 
+function externalizeDeepFilterWasm(): Plugin {
+  return {
+    name: "pol-externalize-deepfilter-wasm",
+    transform(code, id) {
+      if (!/[\\/]@lofcz[\\/]deepfilternet-web[\\/]/.test(id)) return null;
+      const stripped = code
+        .replace(/new URL\(["'](?:\.\/)?df_bg\.wasm["'],\s*import\.meta\.url\)\.href/g, '""')
+        .replace(/new URL\(["'](?:\.\/)?df_bg\.wasm["'],\s*import\.meta\.url\)/g, '""');
+      return stripped === code ? null : { code: stripped, map: null };
+    },
+  };
+}
+
 const VIRTUAL_SHIPPED = "virtual:pol-shipped";
 const RESOLVED_SHIPPED = "\0virtual:pol-shipped";
 const MARKET_ROOT = resolve(import.meta.dirname, "..", "..", "market");
@@ -217,12 +230,13 @@ export default defineConfig({
       "/ping": { target: relay, changeOrigin: false },
     },
   },
-  plugins: [shippedCatalog(), versionStamp(), precacheList(), inlineImportMap()],
+  plugins: [externalizeDeepFilterWasm(), shippedCatalog(), versionStamp(), precacheList(), inlineImportMap()],
   optimizeDeps: {
     entries: ["index.html", "../../market/*/src/**/*.worker.ts", "../../packages/*/src/**/*.worker.ts"],
   },
   worker: {
     format: "es",
+    plugins: () => [externalizeDeepFilterWasm()],
     rolldownOptions: {
       output: {
         entryFileNames: (chunk) =>

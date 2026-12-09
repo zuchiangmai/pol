@@ -1,7 +1,7 @@
 import { DeepFilter } from "@lofcz/deepfilternet-web";
 
 export interface NoiseRequest {
-  readonly wasmUrl: string;
+  readonly wasmBytes: Uint8Array;
   readonly samples: Float32Array;
   readonly attenuationDb: number;
 }
@@ -14,8 +14,9 @@ export type NoiseReply =
 const reply = (m: NoiseReply, transfer: Transferable[] = []): void => postMessage(m, { transfer });
 
 addEventListener("message", (event: MessageEvent<NoiseRequest>) => {
-  const { wasmUrl, samples, attenuationDb } = event.data;
+  const { wasmBytes, samples, attenuationDb } = event.data;
   void (async () => {
+    const wasmUrl = URL.createObjectURL(new Blob([wasmBytes as BlobPart], { type: "application/wasm" }));
     try {
       const df = await DeepFilter.create({ wasmUrl, attenuationLimit: attenuationDb });
       const n = df.frameLength;
@@ -33,6 +34,8 @@ addEventListener("message", (event: MessageEvent<NoiseRequest>) => {
       reply({ kind: "done", samples: out }, [out.buffer]);
     } catch (err) {
       reply({ kind: "failed", message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      URL.revokeObjectURL(wasmUrl);
     }
   })();
 });

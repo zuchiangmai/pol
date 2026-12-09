@@ -1,6 +1,6 @@
+import type { PdfAnswer, PdfAsk, PdfHello } from "@pol/ui-kit/pdf-worker";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { openDeck } from "../src/client/lib/deck.ts";
-import type { PdfAnswer, PdfAsk, PdfHello } from "../src/client/lib/pdf.worker.ts";
 
 vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => {
   throw new Error("pdf.js was imported on the page");
@@ -55,7 +55,7 @@ const bytes = (): Uint8Array => new TextEncoder().encode("%PDF-1.7 stand-in");
 test("a PDF opens in its own worker: pages, shape, words and cover come back over its channel", async () => {
   const deck = await openDeck(bytes(), "application/pdf");
   const [worker] = StandInPdfWorker.made;
-  expect(worker?.url).toMatch(/\/lib\/pdf\.worker\.ts(\?|$)/);
+  expect(worker?.url).toMatch(/\/pdf\.worker\.ts(\?|$)/);
   expect(deck.kind).toBe("pdf");
   expect(deck.count).toBe(3);
   expect(deck.ratio(0)).toBeCloseTo(792 / 612);

@@ -1,20 +1,22 @@
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import "pdfjs-dist/legacy/build/pdf.worker.mjs";
 
-export type PostPdfAsk =
+export type PdfAsk =
   | { readonly id: number; readonly op: "open"; readonly bytes: Uint8Array }
   | { readonly id: number; readonly op: "draw"; readonly page: number; readonly width: number }
-  | { readonly id: number; readonly op: "jpeg"; readonly page: number; readonly width: number }
-  | { readonly id: number; readonly op: "text"; readonly page: number };
+  | { readonly id: number; readonly op: "text"; readonly page: number }
+  | { readonly id: number; readonly op: "cover"; readonly width: number }
+  | { readonly id: number; readonly op: "jpeg"; readonly page: number; readonly width: number };
 
-export type PostPdfAnswer =
+export type PdfAnswer =
   | { readonly id: number; readonly kind: "opened"; readonly count: number; readonly width: number; readonly height: number }
   | { readonly id: number; readonly kind: "drawn"; readonly bitmap: ImageBitmap }
-  | { readonly id: number; readonly kind: "jpeg"; readonly bytes: Uint8Array; readonly width: number; readonly height: number }
   | { readonly id: number; readonly kind: "text"; readonly text: string }
+  | { readonly id: number; readonly kind: "cover"; readonly blob: Blob | null }
+  | { readonly id: number; readonly kind: "jpeg"; readonly bytes: Uint8Array; readonly width: number; readonly height: number }
   | { readonly id: number; readonly kind: "failed"; readonly message: string };
 
-export interface PostPdfHello {
+export interface PdfHello {
   readonly port: MessagePort;
 }
 
@@ -99,7 +101,7 @@ const serve = (port: MessagePort): void => {
     return canvas;
   };
 
-  const answer = async (ask: PostPdfAsk): Promise<void> => {
+  const answer = async (ask: PdfAsk): Promise<void> => {
     try {
       if (ask.op === "open") {
         const options = {
@@ -113,24 +115,18 @@ const serve = (port: MessagePort): void => {
         };
         doc = await pdfjs.getDocument(options as Parameters<typeof pdfjs.getDocument>[0]).promise;
         const first = (await page(0)).getViewport({ scale: 1 });
-        port.postMessage({
-          id: ask.id,
-          kind: "opened",
-          count: doc.numPages,
-          width: first.width,
-          height: first.height,
-        } satisfies PostPdfAnswer);
+        port.postMessage({ id: ask.id, kind: "opened", count: doc.numPages, width: first.width, height: first.height } satisfies PdfAnswer);
       } else if (ask.op === "draw") {
         const bitmap = (await drawnAtWidth(ask.page, ask.width)).transferToImageBitmap();
-        port.postMessage({ id: ask.id, kind: "drawn", bitmap } satisfies PostPdfAnswer, [bitmap]);
+        port.postMessage({ id: ask.id, kind: "drawn", bitmap } satisfies PdfAnswer, [bitmap]);
       } else if (ask.op === "jpeg") {
         const canvas = await drawnAtWidth(ask.page, ask.width);
         const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.92 });
         const bytes = new Uint8Array(await blob.arrayBuffer());
-        port.postMessage({ id: ask.id, kind: "jpeg", bytes, width: canvas.width, height: canvas.height } satisfies PostPdfAnswer, [
+        port.postMessage({ id: ask.id, kind: "jpeg", bytes, width: canvas.width, height: canvas.height } satisfies PdfAnswer, [
           bytes.buffer,
         ]);
-      } else {
+      } else if (ask.op === "text") {
         const content = await (await page(ask.page)).getTextContent();
         const text = content.items
           .map((x) => ("str" in x ? x.str : ""))
@@ -138,17 +134,20 @@ const serve = (port: MessagePort): void => {
           .replace(/\s+/g, " ")
           .trim()
           .slice(0, 20000);
-        port.postMessage({ id: ask.id, kind: "text", text } satisfies PostPdfAnswer);
+        port.postMessage({ id: ask.id, kind: "text", text } satisfies PdfAnswer);
+      } else {
+        const blob = await (await drawnAtWidth(0, ask.width)).convertToBlob({ type: "image/webp", quality: 0.82 });
+        port.postMessage({ id: ask.id, kind: "cover", blob } satisfies PdfAnswer);
       }
     } catch (err) {
-      port.postMessage({ id: ask.id, kind: "failed", message: err instanceof Error ? err.message : String(err) } satisfies PostPdfAnswer);
+      port.postMessage({ id: ask.id, kind: "failed", message: err instanceof Error ? err.message : String(err) } satisfies PdfAnswer);
     }
   };
 
-  port.onmessage = (e: MessageEvent<PostPdfAsk>) => void answer(e.data);
+  port.onmessage = (e: MessageEvent<PdfAsk>) => void answer(e.data);
 };
 
-const awaitPageHello = (event: MessageEvent<Partial<PostPdfHello>>): void => {
+const awaitPageHello = (event: MessageEvent<Partial<PdfHello>>): void => {
   const handed = event.data?.port;
   if (!(handed instanceof MessagePort)) return;
   removeEventListener("message", awaitPageHello);

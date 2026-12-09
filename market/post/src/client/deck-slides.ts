@@ -1,6 +1,6 @@
 import { buildDeckChapters, type DeckChapter } from "@pol/app-kit";
+import { createPdfWorker, type PdfAnswer, type PdfAsk, type PdfHello } from "@pol/ui-kit/pdf-worker";
 import type { DeckSlideAttachment, DraftFormat, MaterialItem, MediaAttachment, MediaOrigin } from "../model.ts";
-import type { PostPdfAnswer, PostPdfAsk, PostPdfHello } from "./pdf.worker.ts";
 
 export interface OpenedDeckSlides {
   readonly count: number;
@@ -192,10 +192,10 @@ async function canvasToJpegBytes(canvas: HTMLCanvasElement): Promise<Uint8Array 
 }
 
 async function openPdfDeckSlidesWorker(bytes: Uint8Array): Promise<OpenedDeckSlides> {
-  const worker = new Worker(new URL("./pdf.worker.ts", import.meta.url), { type: "module" });
+  const worker = createPdfWorker();
   const channel = new MessageChannel();
   const port = channel.port1;
-  const waiting = new Map<number, { ok(a: PostPdfAnswer): void; no(e: Error): void; timer: ReturnType<typeof setTimeout> }>();
+  const waiting = new Map<number, { ok(a: PdfAnswer): void; no(e: Error): void; timer: ReturnType<typeof setTimeout> }>();
   let next = 0;
   let closed = false;
   const failAll = (e: Error): void => {
@@ -205,7 +205,7 @@ async function openPdfDeckSlidesWorker(bytes: Uint8Array): Promise<OpenedDeckSli
     }
     waiting.clear();
   };
-  port.onmessage = (ev: MessageEvent<PostPdfAnswer>) => {
+  port.onmessage = (ev: MessageEvent<PdfAnswer>) => {
     const a = ev.data;
     const w = waiting.get(a.id);
     if (!w) return;
@@ -216,10 +216,10 @@ async function openPdfDeckSlidesWorker(bytes: Uint8Array): Promise<OpenedDeckSli
   };
   port.onmessageerror = () => failAll(new Error("PDF worker message error"));
   worker.addEventListener("error", () => failAll(new Error("PDF worker failed")));
-  const hello: PostPdfHello = { port: channel.port2 };
+  const hello: PdfHello = { port: channel.port2 };
   worker.postMessage(hello, [channel.port2]);
 
-  const ask = (make: (id: number) => PostPdfAsk, transfer: Transferable[] = [], timeoutMs = 8_000): Promise<PostPdfAnswer> =>
+  const ask = (make: (id: number) => PdfAsk, transfer: Transferable[] = [], timeoutMs = 8_000): Promise<PdfAnswer> =>
     new Promise((ok, no) => {
       if (closed) return no(new Error("PDF closed"));
       const id = next++;
@@ -298,7 +298,9 @@ async function openPdfDeckSlidesWorker(bytes: Uint8Array): Promise<OpenedDeckSli
 
 async function openPdfDeckSlidesDirect(bytes: Uint8Array): Promise<OpenedDeckSlides> {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  await import("./pdf.worker.ts");
+  if (!pdfjs.GlobalWorkerOptions.workerPort && typeof Worker !== "undefined") {
+    pdfjs.GlobalWorkerOptions.workerPort = createPdfWorker();
+  }
   const task = pdfjs.getDocument({
     data: bytes.slice(),
     enableXfa: false,

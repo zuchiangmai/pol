@@ -1,3 +1,4 @@
+import { createPdfWorker } from "@pol/ui-kit/pdf-worker";
 import { imageShare, type TextRun, textLines, usable } from "./lib/health/ocr/pdf-text.ts";
 import type { Img, OcrLine } from "./lib/health/ocr/types.ts";
 
@@ -60,8 +61,7 @@ const realDecoders: Decoders = {
   },
   async pdf(bytes) {
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-    if (!pdfjs.GlobalWorkerOptions.workerPort)
-      pdfjs.GlobalWorkerOptions.workerPort = new Worker(new URL("./pdf-parser.worker.ts", import.meta.url), { type: "module" });
+    if (!pdfjs.GlobalWorkerOptions.workerPort) pdfjs.GlobalWorkerOptions.workerPort = createPdfWorker();
     const { PDF_ASSET_OPTIONS } = await import("./pdf-assets.ts");
     const task = pdfjs.getDocument({ data: bytes.slice(), enableXfa: false, disableAutoFetch: true, ...PDF_ASSET_OPTIONS });
     const out: Page[] = [];

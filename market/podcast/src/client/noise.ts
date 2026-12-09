@@ -1,4 +1,3 @@
-import wasmUrl from "@lofcz/deepfilternet-web/df_bg.wasm?url";
 import { cell, type Source } from "@pol/app-kit";
 import type { Denoise } from "../model.ts";
 import { encodeWav, resampleMono } from "./audio.ts";
@@ -8,6 +7,12 @@ import type { NoiseReply, NoiseRequest } from "./noise.worker.ts";
 const NOISE_RATE = 48_000;
 export const ATTENUATION: Readonly<Record<Exclude<Denoise, "off">, number>> = { light: 12, standard: 100 };
 export const NOISE_DELAY = 1440;
+export const NOISE_MODEL_SHA256 = "596034b83a03b546f33daa14b791bcdb59655cb3a07053ac39ddb0ba42c52fa4";
+export const NOISE_MODEL_CACHE_KEY = "/podcast-noise/model/df_bg-0.1.0.wasm";
+export const NOISE_MODEL_URLS: readonly string[] = [
+  "https://cdn.jsdelivr.net/npm/@lofcz/deepfilternet-web@0.1.0/dist/df_bg.wasm",
+  "https://unpkg.com/@lofcz/deepfilternet-web@0.1.0/dist/df_bg.wasm",
+];
 
 export function aligned(out: Float32Array, delay: number = NOISE_DELAY): Float32Array {
   const moved = new Float32Array(out.length);
@@ -25,12 +30,47 @@ export interface NoiseState {
   readonly tracks: ReadonlyMap<string, { readonly state: TrackState; readonly share: number }>;
 }
 
+interface NoiseOptions {
+  readonly modelUrls?: readonly string[];
+  readonly modelSha256?: string;
+}
+
 export const noiseKey = (cid: string, level: Denoise): string => `${cid}|${level}`;
 const stored = (key: string): string => `/podcast-noise/${encodeURIComponent(key)}.wav`;
 
-export function createNoise(read: (cid: string) => Promise<Uint8Array | undefined>) {
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function readResponseBytes(res: Response, onProgress: (share: number) => void): Promise<Uint8Array> {
+  if (!res.body) return new Uint8Array(await res.arrayBuffer());
+  const total = Number(res.headers.get("content-length")) || 0;
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    got += value.length;
+    if (total > 0) onProgress(Math.min(0.99, got / total));
+  }
+  const out = new Uint8Array(got);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return out;
+}
+
+export function createNoise(read: (cid: string) => Promise<Uint8Array | undefined>, options: NoiseOptions = {}) {
+  const modelUrls = options.modelUrls ?? NOISE_MODEL_URLS;
+  const expectedSha256 = options.modelSha256 ?? NOISE_MODEL_SHA256;
   const state = cell<NoiseState>({ model: { state: "missing", share: 0 }, tracks: new Map() });
   let modelFetch: Promise<boolean> | null = null;
+  let memoryModel: Uint8Array | null = null;
   let queue: Promise<void> = Promise.resolve();
   let worker: Worker | null = null;
   let disposed = false;
@@ -43,25 +83,47 @@ export function createNoise(read: (cid: string) => Promise<Uint8Array | undefine
   const store = (): Promise<Cache | undefined> =>
     typeof caches === "undefined" ? Promise.resolve(undefined) : caches.open(STORE).catch(() => undefined);
 
+  const loadCachedModel = async (): Promise<Uint8Array | undefined> => {
+    if (memoryModel) return memoryModel.slice();
+    const cache = await store();
+    const hit = await cache?.match(NOISE_MODEL_CACHE_KEY);
+    if (!hit) return undefined;
+    return new Uint8Array(await hit.arrayBuffer());
+  };
+
   const fetchModel = (): Promise<boolean> => {
     if (modelFetch) return modelFetch;
     modelFetch = (async () => {
       try {
-        if (typeof caches !== "undefined" && (await caches.match(wasmUrl))) {
+        const cache = await store();
+        if (memoryModel || (await cache?.match(NOISE_MODEL_CACHE_KEY))) {
           setModel({ state: "ready", share: 1 });
           return true;
         }
         setModel({ state: "loading", share: 0 });
-        const res = await fetch(wasmUrl);
-        if (!res.ok || !res.body) throw new Error(String(res.status));
-        const total = Number(res.headers.get("content-length")) || 0;
-        const reader = res.body.getReader();
-        let got = 0;
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          got += value.length;
-          if (total > 0) setModel({ state: "loading", share: Math.min(0.99, got / total) });
+        let verified: Uint8Array | null = null;
+        for (const url of modelUrls) {
+          try {
+            const res = await fetch(url);
+            if (!res.ok) continue;
+            const bytes = await readResponseBytes(res, (share) => setModel({ state: "loading", share }));
+            if ((await sha256Hex(bytes)) !== expectedSha256) continue;
+            verified = bytes;
+            break;
+          } catch {}
+        }
+        if (!verified) {
+          setModel({ state: "failed", share: 0 });
+          modelFetch = null;
+          return false;
+        }
+        if (cache) {
+          await cache.put(
+            NOISE_MODEL_CACHE_KEY,
+            new Response(verified.slice().buffer, { headers: { "content-type": "application/wasm" } }),
+          );
+        } else {
+          memoryModel = verified;
         }
         setModel({ state: "ready", share: 1 });
         return true;
@@ -74,7 +136,12 @@ export function createNoise(read: (cid: string) => Promise<Uint8Array | undefine
     return modelFetch;
   };
 
-  const clean = (samples: Float32Array, level: Exclude<Denoise, "off">, onShare: (s: number) => void): Promise<Float32Array> =>
+  const clean = (
+    wasmBytes: Uint8Array,
+    samples: Float32Array,
+    level: Exclude<Denoise, "off">,
+    onShare: (s: number) => void,
+  ): Promise<Float32Array> =>
     new Promise((resolve, reject) => {
       worker?.terminate();
       const w = new Worker(new URL("./noise.worker.ts", import.meta.url), { type: "module" });
@@ -90,8 +157,8 @@ export function createNoise(read: (cid: string) => Promise<Uint8Array | undefine
         }
       });
       w.addEventListener("error", () => reject(new Error("Couldn’t finish noise reduction.")));
-      const request: NoiseRequest = { wasmUrl, samples, attenuationDb: ATTENUATION[level] };
-      w.postMessage(request, [samples.buffer]);
+      const request: NoiseRequest = { wasmBytes, samples, attenuationDb: ATTENUATION[level] };
+      w.postMessage(request, [wasmBytes.buffer, samples.buffer]);
     });
 
   const process = async (cid: string, level: Exclude<Denoise, "off">): Promise<void> => {
@@ -99,12 +166,14 @@ export function createNoise(read: (cid: string) => Promise<Uint8Array | undefine
     if (disposed) return;
     try {
       if (!(await fetchModel())) throw new Error("The noise reduction model hasn’t finished downloading.");
+      const wasmBytes = await loadCachedModel();
+      if (!wasmBytes) throw new Error("The noise reduction model hasn’t finished downloading.");
       setTrack(key, { state: "working", share: 0 });
       const bytes = await read(cid);
       if (!bytes) throw new Error("This track isn’t on this device.");
       const sound = await decodeSound(bytes);
       const input = new Float32Array(resampleMono(sound.samples, sound.sampleRate, NOISE_RATE));
-      const out = await clean(input, level, (share) => setTrack(key, { state: "working", share }));
+      const out = await clean(wasmBytes, input, level, (share) => setTrack(key, { state: "working", share }));
       const cache = await store();
       await cache?.put(stored(key), new Response(encodeWav(aligned(out), NOISE_RATE, false), { headers: { "content-type": "audio/wav" } }));
       setTrack(key, { state: "done", share: 1 });

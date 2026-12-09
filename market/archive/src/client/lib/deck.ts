@@ -1,4 +1,4 @@
-import type { PdfAnswer, PdfAsk, PdfHello } from "./pdf.worker.ts";
+import { createPdfWorker, type PdfAnswer, type PdfAsk, type PdfHello } from "@pol/ui-kit/pdf-worker";
 
 export interface Deck {
   readonly kind: "pdf" | "pptx";
@@ -243,7 +243,7 @@ export async function openDeck(bytes: Uint8Array, type: string): Promise<Deck> {
 }
 
 async function openPdf(bytes: Uint8Array): Promise<Deck> {
-  const worker = new Worker(new URL("./pdf.worker.ts", import.meta.url), { type: "module" });
+  const worker = createPdfWorker();
   const channel = new MessageChannel();
   const port = channel.port1;
   const waiting = new Map<number, { ok(a: PdfAnswer): void; no(e: Error): void }>();
