@@ -378,11 +378,66 @@ function toDrislCandidate(value: unknown): Value {
   return null;
 }
 
-function extractFaultyField(problem: string): string | undefined {
-  if (!problem.startsWith("input.")) return undefined;
-  const rest = problem.slice("input.".length);
+function extractFaultyField(problem: string, prefix = "input."): string | undefined {
+  if (!problem.startsWith(prefix)) return undefined;
+  const rest = problem.slice(prefix.length);
   const token = /^([^\s.[\]]+)/.exec(rest)?.[1];
   return token && token.length > 0 ? token : undefined;
+}
+
+interface BoundaryMessages {
+  readonly nonMap: string;
+  readonly valueMismatch: (problem: string, field: string | undefined) => string;
+  readonly shapeMismatch: (field: string | undefined, fieldDoc: string | undefined) => string;
+}
+
+function validateBoundaryMap(
+  candidate: unknown,
+  fieldDesc: MapFieldDescription,
+  schema: Schema<unknown> | undefined,
+  at: "input" | "output",
+  messages: BoundaryMessages,
+): ActionOutcome<never> | undefined {
+  if (!isPlainRecord(candidate)) {
+    return {
+      ok: false,
+      error: {
+        code: "invalid",
+        retryable: false,
+        messageKey: MALFORMED,
+        nextStep: messages.nonMap,
+      },
+    };
+  }
+  const vp = valueProblem(fieldDesc, toDrislCandidate(candidate), at);
+  if (vp !== undefined) {
+    const field = extractFaultyField(vp, `${at}.`);
+    return {
+      ok: false,
+      error: {
+        code: "invalid",
+        ...(field !== undefined ? { field } : {}),
+        retryable: false,
+        messageKey: MALFORMED,
+        nextStep: messages.valueMismatch(vp, field),
+      },
+    };
+  }
+  if (schema && !schema.is(candidate)) {
+    const field = findFailedShapeField(schema, candidate);
+    const fieldDoc = docOfField(fieldDesc, field);
+    return {
+      ok: false,
+      error: {
+        code: "invalid",
+        ...(field !== undefined ? { field } : {}),
+        retryable: false,
+        messageKey: MALFORMED,
+        nextStep: messages.shapeMismatch(field, fieldDoc),
+      },
+    };
+  }
+  return undefined;
 }
 
 function findFailedShapeField(schema: Schema<unknown> | undefined, candidate: unknown): string | undefined {
@@ -455,8 +510,33 @@ export function defineCommands<A extends { readonly [K in keyof A]: unknown }, R
     const argsField: MapFieldDescription = argsSchema
       ? (resolveMapField(argsSchema, `command "${name}" args`) as MapFieldDescription)
       : { type: "map" };
+    const retSchema = isSchemaObject(def.ret) ? def.ret : undefined;
     const retField = resolveMapField(def.ret, `command "${name}" ret`);
     const fallbackNextStep = def.nextStep ?? options?.nextStep;
+
+    const executeValidated = async (candidate: unknown, env?: CommandRunContext): Promise<ActionOutcome<unknown>> => {
+      let outcome: ActionOutcome<unknown>;
+      try {
+        outcome = await def.run(candidate, env);
+      } catch (err) {
+        return catchCommandError(err, fallbackNextStep);
+      }
+      if (outcome.ok && retField) {
+        const retError = validateBoundaryMap(outcome.data, retField, retSchema, "output", {
+          nonMap: `Command "${name}" returned non-object data violating its ret schema.`,
+          valueMismatch: (vp, field) =>
+            field !== undefined
+              ? `Command "${name}" returned invalid "${field}" output (${vp}).`
+              : `Command "${name}" returned data violating its ret schema (${vp}).`,
+          shapeMismatch: (field, fieldDoc) =>
+            field !== undefined
+              ? `Command "${name}" returned invalid "${field}" output${fieldDoc ? ` (${fieldDoc})` : ""}.`
+              : `Command "${name}" returned data violating its ret schema.`,
+        });
+        if (retError) return retError;
+      }
+      return attachExplicitNextStep(outcome, fallbackNextStep);
+    };
 
     const spec: CommandSpec<unknown, unknown> = {
       doc: def.doc,
@@ -466,8 +546,8 @@ export function defineCommands<A extends { readonly [K in keyof A]: unknown }, R
       ...(def.errs ? { errs: { ...def.errs } } : {}),
       ...(def.confirm !== undefined ? { confirm: def.confirm } : {}),
       async run(rawArgs: unknown, env?: CommandRunContext): Promise<ActionOutcome<unknown>> {
-        const candidate: unknown = rawArgs === undefined ? {} : rawArgs;
-        if (!isPlainRecord(candidate)) {
+        const candidateRaw: unknown = rawArgs === undefined ? {} : rawArgs;
+        if (!isPlainRecord(candidateRaw)) {
           return {
             ok: false,
             error: {
@@ -478,46 +558,21 @@ export function defineCommands<A extends { readonly [K in keyof A]: unknown }, R
             },
           };
         }
-        const vp = valueProblem(argsField, toDrislCandidate(candidate), "input");
-        if (vp !== undefined) {
-          const field = extractFaultyField(vp);
-          return {
-            ok: false,
-            error: {
-              code: "invalid",
-              ...(field !== undefined ? { field } : {}),
-              retryable: false,
-              messageKey: MALFORMED,
-              nextStep:
-                field !== undefined ? `Pass a valid "${field}" argument (${vp}).` : `Pass arguments matching the command schema (${vp}).`,
-            },
-          };
-        }
-        if (argsSchema && !argsSchema.is(candidate)) {
-          const field = findFailedShapeField(argsSchema, candidate);
-          const fieldDoc = docOfField(argsField, field);
-          return {
-            ok: false,
-            error: {
-              code: "invalid",
-              ...(field !== undefined ? { field } : {}),
-              retryable: false,
-              messageKey: MALFORMED,
-              nextStep:
-                field !== undefined
-                  ? `Pass a valid "${field}" argument${fieldDoc ? ` (${fieldDoc})` : ""}.`
-                  : "Pass arguments matching the command schema.",
-            },
-          };
-        }
+        const candidate: Readonly<Record<string, unknown>> = candidateRaw;
+        const argsError = validateBoundaryMap(candidate, argsField, argsSchema, "input", {
+          nonMap: "Pass an arguments object matching the command schema (input is not a map).",
+          valueMismatch: (vp, field) =>
+            field !== undefined ? `Pass a valid "${field}" argument (${vp}).` : `Pass arguments matching the command schema (${vp}).`,
+          shapeMismatch: (field, fieldDoc) =>
+            field !== undefined
+              ? `Pass a valid "${field}" argument${fieldDoc ? ` (${fieldDoc})` : ""}.`
+              : "Pass arguments matching the command schema.",
+        });
+        if (argsError) return argsError;
         const rawKey = spec.effect !== "read" ? env?.idempotencyKey?.trim() : undefined;
         const idemKey = rawKey && rawKey.length > 0 ? rawKey : undefined;
         if (!idemKey) {
-          try {
-            return attachExplicitNextStep(await def.run(candidate, env), fallbackNextStep);
-          } catch (err) {
-            return catchCommandError(err, fallbackNextStep);
-          }
+          return executeValidated(candidate, env);
         }
         const store = env?.idempotencyStore ?? defaultStore;
         const appName = env?.app ?? options?.app ?? "";
@@ -545,12 +600,7 @@ export function defineCommands<A extends { readonly [K in keyof A]: unknown }, R
               },
             };
           }
-          let outcome: ActionOutcome<unknown>;
-          try {
-            outcome = attachExplicitNextStep(await def.run(candidate, env), fallbackNextStep);
-          } catch (err) {
-            outcome = catchCommandError(err, fallbackNextStep);
-          }
+          const outcome = await executeValidated(candidate, env);
           if (isFinalizedOutcome(outcome)) {
             const createdAt = (env?.now ?? options?.now ?? clockNow)();
             await store.set({
