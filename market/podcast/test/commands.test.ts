@@ -1,6 +1,7 @@
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
 import { utf8 } from "@pol/zu";
 import { expect, test } from "vitest";
+import { podcastCommands } from "../src/commands.ts";
 import * as podcastApp from "../src/index.ts";
 import type { PodcastDomainSnapshot, PodcastModel } from "../src/model.ts";
 
@@ -196,4 +197,104 @@ test("podcast.bookRoom maps unknown spaceId to not_found and invalid screening a
   }
 
   dev.dispose();
+});
+
+test("podcast list, show, and loadTapeQuotes paginate cleanly with limit and cursor", async () => {
+  const dev = start(podcastApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    residents: ["did:zu:ada"],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  const model = dev.model<PodcastModel>("podcast");
+  const c1 = await model.commands.create.run({ title: "Ep 1" });
+  dev.tick(1000);
+  const c2 = await model.commands.create.run({ title: "Ep 2" });
+  dev.tick(1000);
+  const c3 = await model.commands.create.run({ title: "Ep 3" });
+  expect(c1.ok && c2.ok && c3.ok).toBe(true);
+  if (!c1.ok) throw new Error("create failed");
+
+  await model.commands.importAudio.run({
+    id: c1.data.id,
+    as: "pieces",
+    sounds: [
+      {
+        name: "intro.wav",
+        source: "file",
+        bytes: utf8("RIFF_AUDIO_BYTES"),
+        mime: "audio/wav",
+        durationMs: 12_000,
+        peaks: [10, 40, 80],
+        cues: [{ atMs: 1000, label: "Intro" }],
+      },
+    ],
+  });
+  await model.commands.edit.run({ id: c1.data.id, op: "chapter", atMs: 5000, title: "Part 2" });
+
+  const p1 = await model.commands.list.run({ limit: 2 });
+  expect(p1.ok).toBe(true);
+  if (p1.ok) {
+    expect(p1.data.drafts).toHaveLength(2);
+    expect(p1.data.nextCursor).toBeTruthy();
+    const p2 = await model.commands.list.run({ limit: 2, cursor: p1.data.nextCursor ?? "" });
+    expect(p2.ok).toBe(true);
+    if (p2.ok) {
+      expect(p2.data.drafts).toHaveLength(1);
+      expect(p2.data.nextCursor).toBeUndefined();
+    }
+  }
+
+  const s1 = await model.commands.show.run({ id: c1.data.id, limit: 1 });
+  expect(s1.ok).toBe(true);
+  if (s1.ok) {
+    expect(s1.data.chapters).toHaveLength(1);
+    expect(s1.data.nextCursor).toBe("1");
+    const s2 = await model.commands.show.run({ id: c1.data.id, limit: 1, cursor: s1.data.nextCursor ?? "" });
+    expect(s2.ok).toBe(true);
+    if (s2.ok) {
+      expect(s2.data.chapters).toHaveLength(1);
+      expect(s2.data.nextCursor).toBeUndefined();
+    }
+  }
+  const snap = model.sources.studio.getSnapshot();
+  dev.dispose();
+
+  const stub = podcastCommands({
+    readStudio: async () => snap,
+    createDraft: async () => "d1",
+    setFields: async () => {},
+    edit: async () => {},
+    undo: async () => {},
+    redo: async () => {},
+    bin: async () => {},
+    unbin: async () => {},
+    deleteDraft: async () => {},
+    addSounds: async () => {},
+    importTapeTake: async () => {},
+    createEventDraft: async () => "d1",
+    recordExport: async () => {},
+    saveShow: async () => {},
+    saveSoundKit: async () => {},
+    storeAsset: async () => ({ cid: "c", hash: "h", mime: "audio/mp3", size: 1, path: "p" }),
+    loadTapeQuotes: async () => [
+      { timeMs: 0, timeLabel: "00:00", speaker: "Ada", text: "One", marked: false },
+      { timeMs: 1000, timeLabel: "00:01", speaker: "Bob", text: "Two", marked: true },
+      { timeMs: 2000, timeLabel: "00:02", speaker: "Ada", text: "Three", marked: false },
+    ],
+  });
+  const q1 = await stub.loadTapeQuotes.run({ itemId: "item-1", limit: 2 });
+  expect(q1.ok).toBe(true);
+  if (q1.ok) {
+    expect(q1.data.quotes.map((q) => q.text)).toEqual(["One", "Two"]);
+    expect(q1.data.nextCursor).toBe("2");
+    const q2 = await stub.loadTapeQuotes.run({ itemId: "item-1", limit: 2, cursor: q1.data.nextCursor ?? "" });
+    expect(q2.ok).toBe(true);
+    if (q2.ok) {
+      expect(q2.data.quotes.map((q) => q.text)).toEqual(["Three"]);
+      expect(q2.data.nextCursor).toBeUndefined();
+    }
+  }
 });

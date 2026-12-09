@@ -408,4 +408,112 @@ describe("sola headless commands", () => {
     if (remote.ok) expect(remote.data.events.map((e) => e.id)).toEqual(["s1"]);
     device.dispose();
   });
+
+  test("sola list, searchGroups, accountGroups, and remoteEvents support limit and cursor pagination", async () => {
+    const mkGroup = (id: string) => ({
+      id,
+      name: `grp-${id}`,
+      nickname: `Group ${id}`,
+      image: "",
+      publish: "everyone",
+      approval: false,
+      timezone: "UTC",
+      venues: [],
+      tags: [],
+    });
+    const device = start(sola, {
+      me: ADA,
+      roles: ["coordinator"],
+      residents: [ADA, BOB],
+      now: NOW,
+      services: {
+        sola: async (call) => {
+          if (call === "state") return { on: true, broken: false };
+          if (call === "search-groups") return { groups: [mkGroup("1"), mkGroup("2"), mkGroup("3")] };
+          if (call === "user-groups") {
+            return {
+              groups: [
+                { ...mkGroup("10"), role: "owner" },
+                { ...mkGroup("20"), role: "member" },
+              ],
+            };
+          }
+          if (call === "pull") {
+            return {
+              events: [
+                { id: "r1", title: "R1", about: "", start: START, tz: "UTC", place: "A", url: "https://sola.day/e/1", image: "" },
+                { id: "r2", title: "R2", about: "", start: START + DAY, tz: "UTC", place: "B", url: "https://sola.day/e/2", image: "" },
+              ],
+            };
+          }
+          return {};
+        },
+      },
+    });
+    for (const key of ["e1", "e2", "e3"]) {
+      device.seed(BOB, {
+        type: "ev/event",
+        key,
+        to: CITY,
+        at: NOW - 1000,
+        body: { title: `Event ${key}`, start: START, end: END, place: "Hall", about: "", tz: "UTC" },
+      });
+    }
+    const model = device.model<SolaModel>("sola");
+    await device.settle();
+
+    const l1 = await model.commands.list.run({ limit: 2 });
+    expect(l1.ok).toBe(true);
+    if (l1.ok) {
+      expect(l1.data.total).toBe(3);
+      expect(l1.data.events).toHaveLength(2);
+      expect(l1.data.nextCursor).toBeTruthy();
+      const l2 = await model.commands.list.run({ limit: 2, cursor: l1.data.nextCursor ?? "" });
+      expect(l2.ok).toBe(true);
+      if (l2.ok) {
+        expect(l2.data.events).toHaveLength(1);
+        expect(l2.data.nextCursor).toBeUndefined();
+      }
+    }
+
+    const sg1 = await model.commands.searchGroups.run({ query: "grp", limit: 2 });
+    expect(sg1.ok).toBe(true);
+    if (sg1.ok) {
+      expect(sg1.data.groups.map((g) => g.id)).toEqual(["1", "2"]);
+      expect(sg1.data.nextCursor).toBe("2");
+      const sg2 = await model.commands.searchGroups.run({ query: "grp", limit: 2, cursor: sg1.data.nextCursor ?? "" });
+      expect(sg2.ok).toBe(true);
+      if (sg2.ok) {
+        expect(sg2.data.groups.map((g) => g.id)).toEqual(["3"]);
+        expect(sg2.data.nextCursor).toBeUndefined();
+      }
+    }
+
+    const ag1 = await model.commands.accountGroups.run({ id: "9", limit: 1 });
+    expect(ag1.ok).toBe(true);
+    if (ag1.ok) {
+      expect(ag1.data.groups.map((g) => g.id)).toEqual(["10"]);
+      expect(ag1.data.nextCursor).toBe("10");
+      const ag2 = await model.commands.accountGroups.run({ id: "9", limit: 1, cursor: ag1.data.nextCursor ?? "" });
+      expect(ag2.ok).toBe(true);
+      if (ag2.ok) {
+        expect(ag2.data.groups.map((g) => g.id)).toEqual(["20"]);
+        expect(ag2.data.nextCursor).toBeUndefined();
+      }
+    }
+
+    const re1 = await model.commands.remoteEvents.run({ group: "1", limit: 1 });
+    expect(re1.ok).toBe(true);
+    if (re1.ok) {
+      expect(re1.data.events.map((e) => e.id)).toEqual(["r1"]);
+      expect(re1.data.nextCursor).toBe("r1");
+      const re2 = await model.commands.remoteEvents.run({ group: "1", limit: 1, cursor: re1.data.nextCursor ?? "" });
+      expect(re2.ok).toBe(true);
+      if (re2.ok) {
+        expect(re2.data.events.map((e) => e.id)).toEqual(["r2"]);
+        expect(re2.data.nextCursor).toBeUndefined();
+      }
+    }
+    device.dispose();
+  });
 });

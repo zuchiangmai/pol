@@ -226,8 +226,54 @@ function resolvePersonTarget(target: string, board: WhoBoard): string | undefine
   return direct ?? didByHandle.get(raw.toLowerCase());
 }
 
-function sliceLimit<T>(items: readonly T[], limit: number | undefined): readonly T[] {
-  return limit === undefined ? items : items.slice(0, Math.max(0, Math.trunc(limit)));
+const CURSOR_ARG = s.optional(s.doc(s.string(256), "Pagination cursor from a previous call"));
+
+function paginateItems<T>(
+  all: readonly T[],
+  limit: number | undefined,
+  cursor: string | undefined,
+  keyOf: (item: T) => string,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  if (limit === undefined && trimmed === "") return { items: all };
+  let start = 0;
+  if (trimmed !== "") {
+    const byKey = all.findIndex((item) => keyOf(item) === trimmed);
+    if (byKey >= 0) {
+      start = byKey + 1;
+    } else {
+      const m = /^(?:offset:)?(\d+)$/.exec(trimmed);
+      start = m ? Math.min(all.length, Number.parseInt(m[1] ?? "0", 10)) : all.length;
+    }
+  }
+  const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
+  const items = cap !== undefined ? all.slice(start, start + cap) : all.slice(start);
+  const end = start + items.length;
+  if (end >= all.length || items.length === 0) return { items };
+  const last = items.at(-1);
+  const token = last !== undefined ? keyOf(last) : String(end);
+  return { items, nextCursor: token !== "" ? token : String(end) };
+}
+
+function multiPageWindow(
+  lengths: readonly number[],
+  limit: number | undefined,
+  cursor: string | undefined,
+): { readonly active: boolean; readonly start: number; readonly end?: number; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  if (limit === undefined && trimmed === "") return { active: false, start: 0 };
+  const maxLen = lengths.reduce((m, n) => Math.max(m, n), 0);
+  const m = trimmed === "" ? undefined : /^(?:offset:)?(\d+)$/.exec(trimmed);
+  const start = trimmed === "" ? 0 : m ? Math.min(maxLen, Number.parseInt(m[1] ?? "0", 10)) : maxLen;
+  const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
+  const end = cap !== undefined ? start + cap : undefined;
+  const nextCursor = end !== undefined && end < maxLen ? String(end) : undefined;
+  return {
+    active: true,
+    start,
+    ...(end !== undefined ? { end } : {}),
+    ...(nextCursor !== undefined ? { nextCursor } : {}),
+  };
 }
 
 function resolveSeatRef(seat: string, board: WhoBoard): { readonly cid: string; readonly name: string } {
@@ -259,6 +305,7 @@ export function whoCommands(ops: WhoCommandOps) {
       args: s.object({
         kind: s.optional(s.doc(s.oneOf("all", "residents", "guests", "seats", "old"), "Category filter (default all)")),
         limit: s.optional(s.doc(s.int(), "Maximum items per category")),
+        cursor: CURSOR_ARG,
       }),
       ret: s.object({
         can: s.boolean(),
@@ -268,6 +315,7 @@ export function whoCommands(ops: WhoCommandOps) {
         guests: s.array(guestSchema),
         seats: s.array(seatSchema),
         old: s.array(oldSchema),
+        nextCursor: s.optional(s.string()),
       }),
       nextStep: "Check local device storage and retry who.list.",
       async run(args) {
@@ -276,42 +324,23 @@ export function whoCommands(ops: WhoCommandOps) {
         const peers = allPeopleDids(board);
         const seatCodes = recordCodeMap(board.seats.map((seat) => seat.cid));
         const kind = args.kind ?? "all";
-        const residents =
-          kind === "all" || kind === "residents"
-            ? sliceLimit(
-                board.residents.map((r) => serializeResident(r, peers, names)),
-                args.limit,
-              )
-            : [];
-        const guests =
-          kind === "all" || kind === "guests"
-            ? sliceLimit(
-                board.guests.map((g) => serializeGuest(g, peers, names)),
-                args.limit,
-              )
-            : [];
+        const allResidents = kind === "all" || kind === "residents" ? board.residents.map((r) => serializeResident(r, peers, names)) : [];
+        const allGuests = kind === "all" || kind === "guests" ? board.guests.map((g) => serializeGuest(g, peers, names)) : [];
         const rawSeats = kind === "all" ? board.seats.filter((seat) => seat.state !== "claimed") : kind === "seats" ? board.seats : [];
-        const seats = sliceLimit(
-          rawSeats.map((seat) => serializeSeat(seat, seatCodes)),
-          args.limit,
-        );
-        const old =
-          kind === "all" || kind === "old"
-            ? sliceLimit(
-                board.old.map((o) => serializeOld(o, peers, names)),
-                args.limit,
-              )
-            : [];
+        const allSeats = rawSeats.map((seat) => serializeSeat(seat, seatCodes));
+        const allOld = kind === "all" || kind === "old" ? board.old.map((o) => serializeOld(o, peers, names)) : [];
+        const win = multiPageWindow([allResidents.length, allGuests.length, allSeats.length, allOld.length], args.limit, args.cursor);
         return {
           ok: true,
           data: {
             can: board.can,
             closed: board.closed,
             me: board.me,
-            residents,
-            guests,
-            seats,
-            old,
+            residents: win.active ? allResidents.slice(win.start, win.end) : allResidents,
+            guests: win.active ? allGuests.slice(win.start, win.end) : allGuests,
+            seats: win.active ? allSeats.slice(win.start, win.end) : allSeats,
+            old: win.active ? allOld.slice(win.start, win.end) : allOld,
+            ...(win.nextCursor !== undefined ? { nextCursor: win.nextCursor } : {}),
           },
         };
       },
@@ -323,11 +352,13 @@ export function whoCommands(ops: WhoCommandOps) {
         query: s.doc(s.text(256), "Name, @handle, DID, or reserved visa code to match"),
         kind: s.optional(s.doc(s.oneOf("all", "residents", "guests", "seats", "old"), "Category filter (default all)")),
         limit: s.optional(s.doc(s.int(), "Maximum matches to return")),
+        cursor: CURSOR_ARG,
       }),
       ret: s.object({
         query: s.string(),
         count: s.int(),
         matches: s.array(matchSchema),
+        nextCursor: s.optional(s.string()),
       }),
       nextStep: "Check local device storage and retry who.search.",
       async run(args) {
@@ -392,12 +423,14 @@ export function whoCommands(ops: WhoCommandOps) {
             }
           }
         }
+        const page = paginateItems(all, args.limit, args.cursor, (m) => m.id);
         return {
           ok: true,
           data: {
             query: args.query.trim(),
             count: all.length,
-            matches: sliceLimit(all, args.limit),
+            matches: page.items,
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
           },
         };
       },

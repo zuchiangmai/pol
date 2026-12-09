@@ -182,4 +182,54 @@ describe("plaza commands", () => {
     expect(device.records("plaza/show")).toHaveLength(0);
     device.dispose();
   });
+
+  test("list, show, and rules support cursor pagination and omit nextCursor when exhausted", async () => {
+    const { device, model } = setup();
+    device.seed(HOST, {
+      type: "arc/item",
+      key: "n3",
+      to: CITY,
+      body: { kind: "link", title: "Slides link", url: "https://zuchiangmai.com/slides", event: `${HOST}~stars` },
+    });
+    await device.settle();
+
+    const list1 = await model.commands.list.run({ limit: 1 });
+    expect(list1.ok).toBe(true);
+    if (list1.ok) {
+      expect(list1.data.events).toHaveLength(1);
+      expect(list1.data.nextCursor).toBe("1");
+      const list2 = await model.commands.list.run({ limit: 2, cursor: list1.data.nextCursor ?? "" });
+      expect(list2.ok).toBe(true);
+      if (list2.ok) {
+        expect(list2.data.events).toHaveLength(1);
+        expect(list2.data.nextCursor).toBeUndefined();
+      }
+    }
+
+    const show1 = await model.commands.show.run({ id: `${HOST}~stars`, limit: 1 });
+    expect(show1.ok).toBe(true);
+    if (show1.ok) {
+      expect(show1.data.materials).toHaveLength(1);
+      expect(show1.data.nextCursor).toBe("1");
+      const show2 = await model.commands.show.run({ id: `${HOST}~stars`, limit: 1, cursor: show1.data.nextCursor ?? "" });
+      expect(show2.ok).toBe(true);
+      if (show2.ok) {
+        expect(show2.data.materials).toHaveLength(1);
+        expect(show2.data.nextCursor).toBeUndefined();
+      }
+    }
+
+    const rulesAll = await model.commands.rules.run({});
+    expect(rulesAll.ok).toBe(true);
+    if (rulesAll.ok && rulesAll.data.rules.length >= 2) {
+      expect(rulesAll.data.nextCursor).toBeUndefined();
+      const rules1 = await model.commands.rules.run({ limit: 1 });
+      expect(rules1.ok).toBe(true);
+      if (rules1.ok) {
+        expect(rules1.data.rules).toHaveLength(1);
+        expect(rules1.data.nextCursor).toBe("1");
+      }
+    }
+    device.dispose();
+  });
 });

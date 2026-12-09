@@ -145,6 +145,30 @@ type RetOf<D> = {
   readonly [K in keyof D]: D[K] extends { readonly run: (...args: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
 };
 
+const LIMIT_ARG = s.optional(s.doc(s.int(), "Maximum number of items to return"));
+const CURSOR_ARG = s.optional(s.doc(s.string(256), "Pagination cursor from a previous call"));
+
+function multiPageWindow(
+  lengths: readonly number[],
+  limit: number | undefined,
+  cursor: string | undefined,
+): { readonly active: boolean; readonly start: number; readonly end?: number; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  if (limit === undefined && trimmed === "") return { active: false, start: 0 };
+  const maxLen = lengths.reduce((m, n) => Math.max(m, n), 0);
+  const m = trimmed === "" ? undefined : /^(?:offset:)?(\d+)$/.exec(trimmed);
+  const start = trimmed === "" ? 0 : m ? Math.min(maxLen, Number.parseInt(m[1] ?? "0", 10)) : maxLen;
+  const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
+  const end = cap !== undefined ? start + cap : undefined;
+  const nextCursor = end !== undefined && end < maxLen ? String(end) : undefined;
+  return {
+    active: true,
+    start,
+    ...(end !== undefined ? { end } : {}),
+    ...(nextCursor !== undefined ? { nextCursor } : {}),
+  };
+}
+
 export function roleCommands(ops: RoleCommandOps) {
   const defs = {
     list: cmd({
@@ -152,6 +176,8 @@ export function roleCommands(ops: RoleCommandOps) {
       effect: "read",
       args: s.object({
         kind: s.optional(s.doc(s.oneOf("all", "badges", "cohorts"), "Filter output to badges, cohorts, or all")),
+        limit: LIMIT_ARG,
+        cursor: CURSOR_ARG,
       }),
       ret: s.object({
         city: s.optional(citySchema),
@@ -160,13 +186,16 @@ export function roleCommands(ops: RoleCommandOps) {
         canIssueAny: s.boolean(),
         badges: s.array(badgeSchema),
         cohorts: s.array(cohortSchema),
+        nextCursor: s.optional(s.string()),
       }),
       nextStep: "Check local device storage and retry role.list.",
       async run(args) {
         const board = await ops.readBoard();
         const kind = args.kind ?? "all";
-        const badges = kind === "all" || kind === "badges" ? (board.cohorts?.badges ?? []).map(serializeBadge) : [];
-        const cohorts = kind === "all" || kind === "cohorts" ? (board.cohorts?.cohortList ?? []).map((c) => serializeCohort(c, board)) : [];
+        const allBadges = kind === "all" || kind === "badges" ? (board.cohorts?.badges ?? []).map(serializeBadge) : [];
+        const allCohorts =
+          kind === "all" || kind === "cohorts" ? (board.cohorts?.cohortList ?? []).map((c) => serializeCohort(c, board)) : [];
+        const win = multiPageWindow([allBadges.length, allCohorts.length], args.limit, args.cursor);
         return {
           ok: true,
           data: {
@@ -174,8 +203,9 @@ export function roleCommands(ops: RoleCommandOps) {
             me: board.me,
             canManage: board.canManage,
             canIssueAny: board.canIssueAny,
-            badges,
-            cohorts,
+            badges: win.active ? allBadges.slice(win.start, win.end) : allBadges,
+            cohorts: win.active ? allCohorts.slice(win.start, win.end) : allCohorts,
+            ...(win.nextCursor !== undefined ? { nextCursor: win.nextCursor } : {}),
           },
         };
       },

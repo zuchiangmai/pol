@@ -308,6 +308,57 @@ type RetOf<D> = {
   readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
 };
 
+const LIMIT_ARG = s.optional(s.doc(s.int(), "Maximum number of items to return"));
+const CURSOR_ARG = s.optional(s.doc(s.string(256), "Pagination cursor from a previous call"));
+
+function paginateItems<T>(
+  all: readonly T[],
+  limit: number | undefined,
+  cursor: string | undefined,
+  keyOf?: (item: T) => string,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  if (limit === undefined && trimmed === "") return { items: all };
+  let start = 0;
+  if (trimmed !== "") {
+    const byKey = keyOf ? all.findIndex((item) => keyOf(item) === trimmed) : -1;
+    if (byKey >= 0) {
+      start = byKey + 1;
+    } else {
+      const m = /^(?:offset:)?(\d+)$/.exec(trimmed);
+      start = m ? Math.min(all.length, Number.parseInt(m[1] ?? "0", 10)) : all.length;
+    }
+  }
+  const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
+  const items = cap !== undefined ? all.slice(start, start + cap) : all.slice(start);
+  const end = start + items.length;
+  if (end >= all.length || items.length === 0) return { items };
+  const last = items.at(-1);
+  const token = keyOf && last !== undefined ? keyOf(last) : String(end);
+  return { items, nextCursor: token !== "" ? token : String(end) };
+}
+
+function multiPageWindow(
+  lengths: readonly number[],
+  limit: number | undefined,
+  cursor: string | undefined,
+): { readonly active: boolean; readonly start: number; readonly end?: number; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  if (limit === undefined && trimmed === "") return { active: false, start: 0 };
+  const maxLen = lengths.reduce((m, n) => Math.max(m, n), 0);
+  const m = trimmed === "" ? undefined : /^(?:offset:)?(\d+)$/.exec(trimmed);
+  const start = trimmed === "" ? 0 : m ? Math.min(maxLen, Number.parseInt(m[1] ?? "0", 10)) : maxLen;
+  const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
+  const end = cap !== undefined ? start + cap : undefined;
+  const nextCursor = end !== undefined && end < maxLen ? String(end) : undefined;
+  return {
+    active: true,
+    start,
+    ...(end !== undefined ? { end } : {}),
+    ...(nextCursor !== undefined ? { nextCursor } : {}),
+  };
+}
+
 export function podcastCommands(ops: PodcastCommandOps) {
   const withDraft = async <T>(
     rawId: string,
@@ -350,27 +401,30 @@ export function podcastCommands(ops: PodcastCommandOps) {
       args: s.object({
         includeBinned: s.optional(s.doc(s.boolean(), "Include binned drafts")),
         limit: s.optional(s.doc(s.int(), "Maximum number of drafts to return")),
+        cursor: CURSOR_ARG,
       }),
       ret: s.object({
         show: s.optional(showSummarySchema),
         sttAvailable: s.boolean(),
         drafts: s.array(draftSummarySchema),
         episodeCount: s.int(),
+        nextCursor: s.optional(s.string()),
       }),
       nextStep: "Check local device storage and retry podcast.list.",
       async run(args) {
         const snap = await ops.readStudio();
         const all = allDraftsOf(snap);
         const codes = recordCodeMap(all.map((d) => d.id));
-        let list = args.includeBinned ? all : snap.drafts;
-        if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
+        const list = args.includeBinned ? all : snap.drafts;
+        const page = paginateItems(list, args.limit, args.cursor, (d) => d.id);
         return {
           ok: true,
           data: {
             ...(snap.show ? { show: summarizeShow(snap.show) } : {}),
             sttAvailable: snap.sttAvailable,
-            drafts: list.map((d) => summarizeDraft(d, codes)),
+            drafts: page.items.map((d) => summarizeDraft(d, codes)),
             episodeCount: snap.episodes.length,
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
           },
         };
       },
@@ -378,7 +432,11 @@ export function podcastCommands(ops: PodcastCommandOps) {
     show: cmd({
       doc: "Inspect one podcast episode draft by short code or ID.",
       effect: "read",
-      args: s.object({ id: s.doc(s.text(128), "Episode draft short code or ID") }),
+      args: s.object({
+        id: s.doc(s.text(128), "Episode draft short code or ID"),
+        limit: LIMIT_ARG,
+        cursor: CURSOR_ARG,
+      }),
       ret: s.object({
         id: s.string(),
         code: s.string(),
@@ -411,37 +469,44 @@ export function podcastCommands(ops: PodcastCommandOps) {
         exportLufs: s.int(),
         transcriptCount: s.int(),
         updatedAt: s.int(),
+        nextCursor: s.optional(s.string()),
       }),
       errs: { not_found: "Couldn’t find this episode." },
       nextStep: "Run podcast.list to inspect draft IDs, then retry podcast.show.",
-      run: ({ id }) =>
-        withDraft(id, async (draft, code) => ({
-          ok: true,
-          data: {
-            id: draft.id,
-            code,
-            title: draft.title,
-            about: draft.about,
-            episodeNumber: draft.episodeNumber,
-            binned: draft.binnedAt !== undefined,
-            durationMs: episodeLength(draft.clips),
-            assets: draft.assets.map((a) => ({
-              id: a.id,
-              name: a.name,
-              kind: a.kind,
-              speaker: a.speaker,
-              cid: a.cid,
-              mime: a.mime,
-              durationMs: a.durationMs,
-              muted: a.muted,
-            })),
-            chapters: draft.chapters.map((c) => ({ id: c.id, session: c.session, atMs: c.atMs, title: c.title })),
-            exportFormat: draft.export.format,
-            exportLufs: draft.export.lufs,
-            transcriptCount: draft.transcript?.segs.length ?? 0,
-            updatedAt: draft.updatedAt,
-          },
-        })),
+      run: ({ id, limit, cursor }) =>
+        withDraft(id, async (draft, code) => {
+          const allAssets = draft.assets.map((a) => ({
+            id: a.id,
+            name: a.name,
+            kind: a.kind,
+            speaker: a.speaker,
+            cid: a.cid,
+            mime: a.mime,
+            durationMs: a.durationMs,
+            muted: a.muted,
+          }));
+          const allChapters = draft.chapters.map((c) => ({ id: c.id, session: c.session, atMs: c.atMs, title: c.title }));
+          const win = multiPageWindow([allAssets.length, allChapters.length], limit, cursor);
+          return {
+            ok: true,
+            data: {
+              id: draft.id,
+              code,
+              title: draft.title,
+              about: draft.about,
+              episodeNumber: draft.episodeNumber,
+              binned: draft.binnedAt !== undefined,
+              durationMs: episodeLength(draft.clips),
+              assets: win.active ? allAssets.slice(win.start, win.end) : allAssets,
+              chapters: win.active ? allChapters.slice(win.start, win.end) : allChapters,
+              exportFormat: draft.export.format,
+              exportLufs: draft.export.lufs,
+              transcriptCount: draft.transcript?.segs.length ?? 0,
+              updatedAt: draft.updatedAt,
+              ...(win.nextCursor !== undefined ? { nextCursor: win.nextCursor } : {}),
+            },
+          };
+        }),
     }),
     create: cmd({
       doc: "Create a new local podcast episode draft.",
@@ -961,7 +1026,11 @@ export function podcastCommands(ops: PodcastCommandOps) {
     loadTapeQuotes: cmd({
       doc: "Extract timestamped transcript quotes from an archived recording item.",
       effect: "read",
-      args: s.object({ itemId: s.doc(s.text(200), "Archive material item ID") }),
+      args: s.object({
+        itemId: s.doc(s.text(200), "Archive material item ID"),
+        limit: LIMIT_ARG,
+        cursor: CURSOR_ARG,
+      }),
       ret: s.object({
         itemId: s.string(),
         quotes: s.array(
@@ -973,11 +1042,21 @@ export function podcastCommands(ops: PodcastCommandOps) {
             marked: s.boolean(),
           }),
         ),
+        nextCursor: s.optional(s.string()),
       }),
       nextStep: "Verify the archive item ID and retry podcast.loadTapeQuotes.",
-      async run({ itemId }) {
+      async run({ itemId, limit, cursor }) {
         await ops.readStudio();
-        return { ok: true, data: { itemId, quotes: ops.loadTapeQuotes ? await ops.loadTapeQuotes(itemId) : [] } };
+        const allQuotes = ops.loadTapeQuotes ? await ops.loadTapeQuotes(itemId) : [];
+        const page = paginateItems(allQuotes, limit, cursor);
+        return {
+          ok: true,
+          data: {
+            itemId,
+            quotes: page.items,
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
       },
     }),
     startTranscript: cmd({

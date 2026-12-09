@@ -473,3 +473,46 @@ test("cold-start zutalk.revoke settles local projections before removing a seede
   expect(device.records("talk/grant")).toHaveLength(0);
   device.dispose();
 });
+
+test("zutalk.grants and zutalk.accounts paginate cleanly with limit and cursor", async () => {
+  const device = start(zutalk, {
+    me: "did:zu:ada",
+    roles: ["coordinator"],
+    residents: ["did:zu:ada", "did:zu:bob", "did:zu:carol"],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  const model = device.model<ZutalkModel>("zutalk");
+  await device.settle();
+  await model.commands.grant.run({ to: "did:zu:bob", cents: 500, days: 30 });
+  await model.commands.grant.run({ to: "did:zu:carol", cents: 600, days: 30 });
+  await model.commands.grant.run({ to: "did:zu:ada", cents: 700, days: 30 });
+
+  const g1 = await model.commands.grants.run({ limit: 2 });
+  expect(g1.ok).toBe(true);
+  if (g1.ok) {
+    expect(g1.data.grants).toHaveLength(2);
+    expect(g1.data.nextCursor).toBeTruthy();
+    const g2 = await model.commands.grants.run({ limit: 2, cursor: g1.data.nextCursor ?? "" });
+    expect(g2.ok).toBe(true);
+    if (g2.ok) {
+      expect(g2.data.grants).toHaveLength(1);
+      expect(g2.data.nextCursor).toBeUndefined();
+    }
+  }
+
+  const a1 = await model.commands.accounts.run({ filter: "all", limit: 2 });
+  expect(a1.ok).toBe(true);
+  if (a1.ok) {
+    expect(a1.data.accounts).toHaveLength(2);
+    expect(a1.data.nextCursor).toBeTruthy();
+    const a2 = await model.commands.accounts.run({ filter: "all", limit: 2, cursor: a1.data.nextCursor ?? "" });
+    expect(a2.ok).toBe(true);
+    if (a2.ok) {
+      expect(a2.data.accounts).toHaveLength(1);
+      expect(a2.data.nextCursor).toBeUndefined();
+    }
+  }
+  device.dispose();
+});

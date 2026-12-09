@@ -4,6 +4,7 @@ import { KeyService, ProjectionService, RecordClient } from "@pol/device";
 import { bodyCid, fromHex, type RecordInput, ROLE_TYPE, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, expect, test } from "vitest";
+import { pushCommands } from "../src/commands.ts";
 import * as push from "../src/index.ts";
 import type { PushModel } from "../src/model.ts";
 
@@ -227,4 +228,86 @@ test("cold headless push commands hydrate locally with a dead host and no UI sub
   const withdrawn = await (await setupColdSeeded()).commands.unpublish.run({ app: "minutes" });
   expect(withdrawn.ok).toBe(true);
   if (withdrawn.ok) expect(withdrawn.data.withdrawn).toBe(true);
+});
+
+test("push commands declare runtime-validated ret schemas and paginate list and inspect via limit and cursor", async () => {
+  const { model } = await setup(true);
+  for (const name of ["list", "inspect", "publish", "release", "unpublish"] as const) {
+    expect(model.commands[name].ret).toBeDefined();
+  }
+
+  const multiBundle = `(require) => ({
+    inject: ["views", "svc.ai", "svc.stt", "svc.art"],
+    grants: { data: { read: ["minutes/note"], write: ["minutes/note"] } },
+    types: [
+      { type: "minutes/a", word: "A", reach: "public", growth: "event" },
+      { type: "minutes/b", word: "B", reach: "public", growth: "state" }
+    ],
+    apply(ctx) {}
+  })`;
+
+  const insp1 = await model.commands.inspect.run({ name: "multi.js", code: multiBundle, limit: 2 });
+  expect(insp1.ok).toBe(true);
+  if (insp1.ok) {
+    expect(insp1.data.services).toEqual(["ai", "stt"]);
+    expect(insp1.data.types).toEqual(["minutes/a", "minutes/b"]);
+    expect(insp1.data.nextCursor).toBe("2");
+    const insp2 = await model.commands.inspect.run({
+      name: "multi.js",
+      code: multiBundle,
+      limit: 2,
+      cursor: insp1.data.nextCursor ?? "",
+    });
+    expect(insp2.ok).toBe(true);
+    if (insp2.ok) {
+      expect(insp2.data.services).toEqual(["art"]);
+      expect(insp2.data.types).toEqual([]);
+      expect(insp2.data.nextCursor).toBeUndefined();
+    }
+  }
+
+  for (const slug of ["alpha", "beta", "gamma"]) {
+    const pub = await model.commands.publish.run({
+      name: slug,
+      title: slug.toUpperCase(),
+      version: "1.0.0",
+      code: BUNDLE,
+    });
+    expect(pub.ok).toBe(true);
+  }
+
+  const page1 = await model.commands.list.run({ limit: 2 });
+  expect(page1.ok).toBe(true);
+  if (page1.ok) {
+    expect(page1.data.apps).toHaveLength(2);
+    expect(page1.data.nextCursor).toBe(page1.data.apps[1]?.id);
+    const page2 = await model.commands.list.run({ limit: 2, cursor: page1.data.nextCursor ?? "" });
+    expect(page2.ok).toBe(true);
+    if (page2.ok) {
+      expect(page2.data.apps).toHaveLength(1);
+      expect(page2.data.nextCursor).toBeUndefined();
+      expect([...page1.data.apps, ...page2.data.apps].map((a) => a.name).sort()).toEqual(["alpha", "beta", "gamma"]);
+    }
+  }
+
+  const brokenId: string = JSON.parse("123");
+  const broken = pushCommands({
+    snapshot: () => ({
+      city: CITY,
+      label: "ZuChiangMai",
+      loaded: true,
+      resident: true,
+      myName: "",
+      apps: [],
+      services: [],
+      error: undefined,
+    }),
+    inspect: async () => ({ file: "x.js", size: 1, text: "", manifest: undefined }),
+    publish: async () => brokenId,
+    release: async () => {},
+    withdraw: async () => {},
+  });
+  const badOut = await broken.publish.run({ name: "bad", title: "Bad", version: "1.0.0", code: BUNDLE });
+  expect(badOut.ok).toBe(false);
+  if (!badOut.ok) expect(badOut.error.code).toBe("invalid");
 });

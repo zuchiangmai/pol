@@ -329,6 +329,57 @@ type RetOf<D> = {
   readonly [K in keyof D]: D[K] extends { readonly run: (...args: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
 };
 
+const LIMIT_ARG = s.optional(s.doc(s.int(), "Maximum number of items to return"));
+const CURSOR_ARG = s.optional(s.doc(s.string(256), "Pagination cursor from a previous call"));
+
+function paginateItems<T>(
+  all: readonly T[],
+  limit: number | undefined,
+  cursor: string | undefined,
+  keyOf: (item: T) => string,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  if (limit === undefined && trimmed === "") return { items: all };
+  let start = 0;
+  if (trimmed !== "") {
+    const byKey = all.findIndex((item) => keyOf(item) === trimmed);
+    if (byKey >= 0) {
+      start = byKey + 1;
+    } else {
+      const m = /^(?:offset:)?(\d+)$/.exec(trimmed);
+      start = m ? Math.min(all.length, Number.parseInt(m[1] ?? "0", 10)) : all.length;
+    }
+  }
+  const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
+  const items = cap !== undefined ? all.slice(start, start + cap) : all.slice(start);
+  const end = start + items.length;
+  if (end >= all.length || items.length === 0) return { items };
+  const last = items.at(-1);
+  const token = last !== undefined ? keyOf(last) : String(end);
+  return { items, nextCursor: token !== "" ? token : String(end) };
+}
+
+function multiPageWindow(
+  lengths: readonly number[],
+  limit: number | undefined,
+  cursor: string | undefined,
+): { readonly active: boolean; readonly start: number; readonly end?: number; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  if (limit === undefined && trimmed === "") return { active: false, start: 0 };
+  const maxLen = lengths.reduce((m, n) => Math.max(m, n), 0);
+  const m = trimmed === "" ? undefined : /^(?:offset:)?(\d+)$/.exec(trimmed);
+  const start = trimmed === "" ? 0 : m ? Math.min(maxLen, Number.parseInt(m[1] ?? "0", 10)) : maxLen;
+  const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
+  const end = cap !== undefined ? start + cap : undefined;
+  const nextCursor = end !== undefined && end < maxLen ? String(end) : undefined;
+  return {
+    active: true,
+    start,
+    ...(end !== undefined ? { end } : {}),
+    ...(nextCursor !== undefined ? { nextCursor } : {}),
+  };
+}
+
 export function spacesCommands(ops: SpacesCommandOps) {
   const defs = {
     list: cmd({
@@ -342,6 +393,7 @@ export function spacesCommands(ops: SpacesCommandOps) {
         space: s.optional(s.doc(s.string(256), "Filter bookings by space short code, slug, or ID")),
         includeHolds: s.optional(s.doc(s.boolean(), "Include bookings in output (default true)")),
         limit: s.optional(s.doc(s.int(), "Maximum number of spaces and bookings to return")),
+        cursor: CURSOR_ARG,
       }),
       ret: s.object({
         city: s.optional(s.object({ id: s.string(), name: s.string() })),
@@ -350,6 +402,7 @@ export function spacesCommands(ops: SpacesCommandOps) {
         spaces: s.array(spaceSummarySchema),
         holds: s.array(holdSummarySchema),
         badges: s.array(badgeSummarySchema),
+        nextCursor: s.optional(s.string()),
       }),
       nextStep: "Check local device storage and retry spaces.list.",
       async run(args) {
@@ -379,12 +432,9 @@ export function spacesCommands(ops: SpacesCommandOps) {
             return h.title.toLowerCase().includes(needle) || spName.toLowerCase().includes(needle);
           });
         }
-        if (args.limit !== undefined) {
-          const lim = Math.max(0, Math.trunc(args.limit));
-          spaces = spaces.slice(0, lim);
-          holds = holds.slice(0, lim);
-        }
-        const badges = (snap.cohorts?.badges ?? []).map((b) => {
+        const allSpaces = spaces.map((sp) => serializeSpace(sp, snap, spaceCodes));
+        const allHolds = holds.map((h) => serializeHold(h, spaceById, spaceCodes, holdCodes));
+        const allBadges = (snap.cohorts?.badges ?? []).map((b) => {
           const atom = `badge:${b.slug}`;
           const holders: string[] = [];
           for (const [did, atoms] of snap.cohorts?.atomsByPerson ?? []) {
@@ -392,15 +442,17 @@ export function spacesCommands(ops: SpacesCommandOps) {
           }
           return { slug: b.slug, title: b.title, about: b.about ?? "", holders };
         });
+        const win = multiPageWindow([allSpaces.length, allHolds.length, allBadges.length], args.limit, args.cursor);
         return {
           ok: true,
           data: {
             ...(snap.city ? { city: snap.city } : {}),
             me: snap.me,
             canManage: snap.canManage,
-            spaces: spaces.map((sp) => serializeSpace(sp, snap, spaceCodes)),
-            holds: holds.map((h) => serializeHold(h, spaceById, spaceCodes, holdCodes)),
-            badges,
+            spaces: win.active ? allSpaces.slice(win.start, win.end) : allSpaces,
+            holds: win.active ? allHolds.slice(win.start, win.end) : allHolds,
+            badges: win.active ? allBadges.slice(win.start, win.end) : allBadges,
+            ...(win.nextCursor !== undefined ? { nextCursor: win.nextCursor } : {}),
           },
         };
       },
@@ -408,7 +460,11 @@ export function spacesCommands(ops: SpacesCommandOps) {
     show: cmd({
       doc: "Inspect a space or booking by short code, slug, or ID.",
       effect: "read",
-      args: s.object({ id: s.doc(s.text(256), "Space or booking short code, slug, or ID") }),
+      args: s.object({
+        id: s.doc(s.text(256), "Space or booking short code, slug, or ID"),
+        limit: LIMIT_ARG,
+        cursor: CURSOR_ARG,
+      }),
       ret: s.object({
         kind: s.oneOf("space", "hold"),
         id: s.string(),
@@ -417,10 +473,11 @@ export function spacesCommands(ops: SpacesCommandOps) {
         hold: s.optional(holdSummarySchema),
         holds: s.array(holdSummarySchema),
         nextFreeStart: s.optional(s.int()),
+        nextCursor: s.optional(s.string()),
       }),
       errs: { not_found: "No space or booking matches the given code or ID." },
       nextStep: "Run spaces.list to inspect valid IDs and retry spaces.show.",
-      async run({ id }) {
+      async run({ id, limit, cursor }) {
         const snap = await ops.readBoard();
         const spaceCodes = recordCodeMap(snap.spaces.map((sp) => sp.id));
         const holdCodes = recordCodeMap(snap.holds.map((h) => h.id));
@@ -442,6 +499,8 @@ export function spacesCommands(ops: SpacesCommandOps) {
         const code = sp
           ? (spaceCodes.get(sp.id) ?? shortCodeOfId(sp.id, spaceCodes))
           : (holdCodes.get(itemId) ?? shortCodeOfId(itemId, holdCodes));
+        const allHolds = spHolds.map((h) => serializeHold(h, spaceById, spaceCodes, holdCodes));
+        const page = paginateItems(allHolds, limit, cursor, (h) => h.id);
         return {
           ok: true,
           data: {
@@ -450,8 +509,9 @@ export function spacesCommands(ops: SpacesCommandOps) {
             code,
             ...(spaceOut ? { space: spaceOut } : {}),
             ...(holdOut ? { hold: holdOut } : {}),
-            holds: spHolds.map((h) => serializeHold(h, spaceById, spaceCodes, holdCodes)),
+            holds: page.items,
             ...(nextFreeStart !== undefined ? { nextFreeStart } : {}),
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
           },
         };
       },

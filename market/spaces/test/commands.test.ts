@@ -306,4 +306,50 @@ describe("spaces commands", () => {
     expect(device.records().length).toBe(initialCount);
     device.dispose();
   });
+
+  test("spaces.list and spaces.show support deterministic limit and cursor pagination", async () => {
+    const { device, model } = setup();
+    await device.settle();
+    const s1 = await model.commands.saveSpace.run({ name: "Room One", kind: "room", rule: "direct" });
+    device.tick(1000);
+    const s2 = await model.commands.saveSpace.run({ name: "Room Two", kind: "room", rule: "direct" });
+    device.tick(1000);
+    const s3 = await model.commands.saveSpace.run({ name: "Room Three", kind: "room", rule: "direct" });
+    expect(s1.ok && s2.ok && s3.ok).toBe(true);
+    if (!s1.ok) return;
+    await device.settle();
+
+    device.tick(1000);
+    await model.commands.book.run({ space: s1.data.id, start: NOW + HOUR, end: NOW + 2 * HOUR, title: "Slot 1" });
+    device.tick(1000);
+    await model.commands.book.run({ space: s1.data.id, start: NOW + 3 * HOUR, end: NOW + 4 * HOUR, title: "Slot 2" });
+    await device.settle();
+
+    const list1 = await model.commands.list.run({ limit: 2 });
+    expect(list1.ok).toBe(true);
+    if (list1.ok) {
+      expect(list1.data.spaces).toHaveLength(2);
+      expect(list1.data.nextCursor).toBe("2");
+      const list2 = await model.commands.list.run({ limit: 2, cursor: list1.data.nextCursor ?? "" });
+      expect(list2.ok).toBe(true);
+      if (list2.ok) {
+        expect(list2.data.spaces).toHaveLength(1);
+        expect(list2.data.nextCursor).toBeUndefined();
+      }
+    }
+
+    const show1 = await model.commands.show.run({ id: s1.data.id, limit: 1 });
+    expect(show1.ok).toBe(true);
+    if (show1.ok) {
+      expect(show1.data.holds).toHaveLength(1);
+      expect(show1.data.nextCursor).toBeTruthy();
+      const show2 = await model.commands.show.run({ id: s1.data.id, limit: 1, cursor: show1.data.nextCursor ?? "" });
+      expect(show2.ok).toBe(true);
+      if (show2.ok) {
+        expect(show2.data.holds).toHaveLength(1);
+        expect(show2.data.nextCursor).toBeUndefined();
+      }
+    }
+    device.dispose();
+  });
 });
