@@ -676,7 +676,8 @@ export async function createSimCluster(options: CreateSimClusterOptions): Promis
                   live: false,
                   liveJitterMs: 0,
                   liveSpreadMs: 0,
-                  liveRetryMs: 5_000,
+                  liveRetryMs: 30_000,
+                  liveRetryMaxMs: 30_000,
                 },
               },
             },
@@ -786,21 +787,21 @@ export async function createSimCluster(options: CreateSimClusterOptions): Promis
 
     const syncNow = async (): Promise<void> => {
       trace.push(`op:sync peer=${peerIdx}`);
-      transport.setProbeAllowed(peerIdx, true);
-      try {
-        if (ctx.link.state !== "up") {
+      if (ctx.link.state !== "up") {
+        transport.setProbeAllowed(peerIdx, true);
+        try {
           await ctx.link.fetch(new URL("/.well-known/zu-svc", origin), { cache: "no-store" }).catch(() => undefined);
+        } finally {
+          transport.setProbeAllowed(peerIdx, false);
         }
+      }
+      await ctx.sync.flushOutbox({ timeoutMs: 1_500 });
+      await ctx.sync.settleReads({ timeoutMs: 1_500, queries: watchedQueries });
+      await transport.waitForPeerIdle(peerIdx);
+      if (ctx.link.state === "up" && (ctx.sync.status().pending > 0 || ctx.sync.status().syncing)) {
         await ctx.sync.flushOutbox({ timeoutMs: 1_500 });
         await ctx.sync.settleReads({ timeoutMs: 1_500, queries: watchedQueries });
         await transport.waitForPeerIdle(peerIdx);
-        if (ctx.link.state === "up" && (ctx.sync.status().pending > 0 || ctx.sync.status().syncing)) {
-          await ctx.sync.flushOutbox({ timeoutMs: 1_500 });
-          await ctx.sync.settleReads({ timeoutMs: 1_500, queries: watchedQueries });
-          await transport.waitForPeerIdle(peerIdx);
-        }
-      } finally {
-        transport.setProbeAllowed(peerIdx, false);
       }
       await ctx.projections.drainPendingFolds();
     };
