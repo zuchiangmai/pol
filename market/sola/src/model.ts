@@ -36,6 +36,49 @@ export const KINDS = [
   "wellness",
 ] as const;
 
+const KIND_PATTERNS: readonly (readonly [(typeof KINDS)[number], RegExp])[] = [
+  ["hackathon", /\bhackathons?\b|黑客松/i],
+  ["demoday", /\bdemo\s*days?\b|路演/i],
+  ["openmic", /\bopen\s*mics?\b|开放麦/i],
+  ["conference", /\bconferences?\b|\bsummits?\b|\bsymposiums?\b|峰会|大会/i],
+  ["exhibition", /\bexhibitions?\b|\bexpos?\b|\bshowcases?\b|\bgallery\b|展览|画展/i],
+  ["panel", /\bpanels?\b|\broundtables?\b|\bfiresides?\b|\bdebates?\b|圆桌|对谈|辩论/i],
+  ["seminar", /\bseminars?\b|\bcolloquiums?\b|研讨会/i],
+  ["training", /\btrainings?\b|\bbootcamps?\b|\bcourses?\b|训练营|培训/i],
+  ["workshop", /\bworkshops?\b|\bhands[- ]on\b|\bbuild\s+with\b|\blessons?\b|\brehearsals?\b|工作坊|实操|手作/i],
+  ["talk", /\btalks?\b|\blectures?\b|\bkeynotes?\b|讲座|演讲|分享会/i],
+  [
+    "wellness",
+    /\byoga\b|\bmeditat\w*\b|\bzen\b|\bbreathwork\b|\bhealing\b|\bmindfulness\b|\bwellness\b|\bsound\s+bath\b|冥想|瑜伽|正念|疗愈|八段锦|太极/i,
+  ],
+  ["networking", /\bnetworking\b|\bmixers?\b|\bspeed\s+friending\b|破冰|社交酒会/i],
+  [
+    "activity",
+    /\bworkouts?\b|\bmobility\b|\bstrength\b|\bfitness\b|\brunning\b|\bhikes?\b|\bhiking\b|\bclimb\w*\b|\bbadminton\b|\btennis\b|\bpaddle\b|徒步|夜跑|晨跑|健身|球局|运动/i,
+  ],
+  [
+    "social",
+    /\blunch\b|\bdinner\b|\bbrunch\b|\bbreakfast\b|\bparty\b|\bopen\s+jam\b|\bconcert\b|\bgame\s+night\b|\bhappy\s+hour\b|\bpotluck\b|聚餐|晚餐|午餐|早午餐|派对|茶叙|桌游|音乐会/i,
+  ],
+  ["meetup", /\bmeetups?\b|\breading\s+(?:club|group)\b|\bbook\s+club\b|\bsalons?\b|\boffice\s+hours?\b|读书会|共读|聚会|沙龙/i],
+];
+
+export function inferSolaKind(title: string, tags: readonly string[] = []): string {
+  for (const raw of tags) {
+    const slug = raw
+      .trim()
+      .toLowerCase()
+      .replace(/[\s_-]+/g, "");
+    const direct = KINDS.find((k) => k === slug);
+    if (direct) return direct;
+  }
+  const haystack = [...tags, title].join(" ");
+  for (const [kind, pattern] of KIND_PATTERNS) {
+    if (pattern.test(haystack)) return kind;
+  }
+  return "";
+}
+
 type SolaPolicy = "auto" | "pick" | "off";
 
 export interface SolaCity {
@@ -131,6 +174,7 @@ export interface SolaEvent {
   readonly trash: boolean;
   readonly plan: number | null;
   readonly image: string;
+  readonly tags?: readonly string[];
   readonly pending: boolean;
   readonly space: SolaSpace | null;
 }
@@ -211,6 +255,7 @@ export interface SolaRemote {
   readonly image: string;
   readonly plan: number | null;
   readonly hosts: readonly SolaHost[];
+  readonly tags?: readonly string[];
   readonly full: boolean;
 }
 

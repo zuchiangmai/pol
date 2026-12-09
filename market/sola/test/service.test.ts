@@ -459,3 +459,116 @@ test("connectWallet switches a bound city onto a dedicated SIWE machine account,
   device.as(CY, ["curator"]);
   await expect(unwrapOutcome(api.commands.connectWallet.run({}))).rejects.toThrow("Only coordinators can connect Social Layer.");
 });
+
+test("outgoing events auto-infer kind from tags or title, omit kind instead of stamping other, forward tags, and import remote tags", async () => {
+  const sl = service();
+  const device = start(sola, { me: CY, roles: ["curator"], residents: [ADA, CY, BOB], now: NOW, services: { sola: sl.fake } });
+  device.office("coordinator", [ADA]);
+  device.office("curator", [CY]);
+  device.seed(ADA, {
+    type: "sola/bind",
+    key: "bind",
+    to: CITY,
+    at: NOW - DAY,
+    body: { group: "42", on: true, name: "4seas", nickname: "4Seas Community" },
+  });
+  for (const key of ["ws", "zen", "mystery"]) {
+    const evRef = `${BOB}~${key}`;
+    device.seed(BOB, {
+      type: "ev/capability",
+      key: `${evRef}~sola`,
+      to: CITY,
+      at: NOW - DAY,
+      body: { event: evRef, capability: "sola", enabled: true },
+    });
+  }
+  device.seed(BOB, {
+    type: "ev/event",
+    key: "ws",
+    to: CITY,
+    at: NOW - 3000,
+    body: {
+      title: "Build with Agents 工作坊",
+      start: NOW + DAY,
+      end: NOW + DAY + 3_600_000,
+      place: "Hall A",
+      about: "",
+      tz: "Asia/Bangkok",
+      tags: ["AI", "Builders"],
+    },
+  });
+  device.seed(BOB, {
+    type: "ev/event",
+    key: "zen",
+    to: CITY,
+    at: NOW - 3000,
+    body: {
+      title: "Morning Zen Meditation",
+      start: NOW + 2 * DAY,
+      end: NOW + 2 * DAY + 3_600_000,
+      place: "Garden",
+      about: "",
+      tz: "Asia/Bangkok",
+      tags: ["Longevity"],
+    },
+  });
+  device.seed(BOB, {
+    type: "ev/event",
+    key: "mystery",
+    to: CITY,
+    at: NOW - 3000,
+    body: {
+      title: "Nomad Market vol.2",
+      start: NOW + 3 * DAY,
+      end: NOW + 3 * DAY + 3_600_000,
+      place: "Courtyard",
+      about: "",
+      tz: "Asia/Bangkok",
+    },
+  });
+  for (const key of ["ws", "zen", "mystery"]) {
+    device.seed(CY, { type: "ev/review", key: `${BOB}~${key}`, to: CITY, at: NOW - 2000, body: { ok: true } });
+  }
+
+  const api = await layerOn(device);
+
+  const byTitle = new Map(sl.pushed.map((p) => [String((p.event as ValueMap).title), p.event as ValueMap]));
+  expect(byTitle.get("Build with Agents 工作坊")).toMatchObject({ kind: "workshop", tags: ["AI", "Builders"] });
+  expect(byTitle.get("Morning Zen Meditation")).toMatchObject({ kind: "wellness", tags: ["Longevity"] });
+  expect(byTitle.get("Nomad Market vol.2")?.kind).toBeUndefined();
+  expect(byTitle.get("Nomad Market vol.2")?.tags).toBeUndefined();
+
+  await unwrapOutcome(api.commands.pick.run({ event: `${BOB}~mystery`, send: true, kind: "exhibition" }));
+  await settle();
+  expect((sl.pushed.at(-1)?.event as ValueMap)?.kind).toBe("exhibition");
+
+  await unwrapOutcome(
+    api.commands.take.run({
+      events: [
+        {
+          id: "909",
+          title: "Sleep Science Talk",
+          about: "Deep sleep",
+          start: NOW + 4 * DAY,
+          end: NOW + 4 * DAY + 3_600_000,
+          tz: "Asia/Bangkok",
+          place: "Library",
+          url: "https://sola.day/event/detail/909",
+          external: "",
+          host: "Alice",
+          groupId: "42",
+          groupName: "4seas",
+          groupNickname: "4Seas",
+          series: "",
+          cancelled: false,
+          image: "",
+          hosts: [],
+          tags: ["Longevity", "Sleep", "Wellness", "Extra"],
+          full: true,
+        },
+      ],
+    }),
+  );
+  const taken = device.records("ev/event").find((r) => r.header.key === "sola-909")?.body as ValueMap;
+  expect(taken.tags).toEqual(["Longevity", "Sleep", "Wellness"]);
+});

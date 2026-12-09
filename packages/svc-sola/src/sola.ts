@@ -114,6 +114,7 @@ export interface SolaEvent {
   image: string;
   plan?: number;
   hosts?: SolaHostOut[];
+  tags?: string[];
   full?: boolean;
   status?: string;
 }
@@ -250,6 +251,16 @@ export function eventOf(v: unknown, web: string): SolaEvent | undefined {
   const external = typeof e.external_url === "string" ? e.external_url : "";
   const series = e.recurring_id ? str(e.recurring_id) : "";
   const hosts = hostsOf(e, web, groupNickname);
+  const tags = Array.isArray(e.tags)
+    ? [
+        ...new Set(
+          e.tags
+            .filter((x): x is string => typeof x === "string")
+            .map((x) => x.trim())
+            .filter((x) => x.length >= 1 && x.length <= 60),
+        ),
+      ].slice(0, 8)
+    : [];
   const full = Array.isArray(e.event_roles);
   return {
     id,
@@ -270,6 +281,7 @@ export function eventOf(v: unknown, web: string): SolaEvent | undefined {
     image: str(e.image_url),
     ...(typeof max === "number" && Number.isSafeInteger(max) && max >= 1 ? { plan: max } : {}),
     ...(hosts.length > 0 ? { hosts } : {}),
+    ...(tags.length > 0 ? { tags } : {}),
     ...(full ? { full: true } : {}),
     ...(e.status ? { status: str(e.status) } : {}),
   };
@@ -494,24 +506,70 @@ function failure(err: unknown, onRefusedToken?: () => void): SvcFailure {
 }
 
 const placeKey = (name: string): string => name.trim().replace(/\s+/g, " ").toLowerCase();
+const GROUP_TAG_TTL_MS = 10 * 60_000;
 
-export function solaEvent(input: ValueMap, group: string | undefined, placeId?: string): Record<string, unknown> {
+function escapePattern(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function alignGroupTags(rawTags: unknown, title: string, groupTags: readonly string[]): string[] {
+  const canon = new Map<string, string>();
+  for (const gt of groupTags) {
+    const trimmed = gt.trim();
+    if (trimmed.length >= 1 && trimmed.length <= 60 && !canon.has(trimmed.toLowerCase())) {
+      canon.set(trimmed.toLowerCase(), trimmed);
+    }
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (tag: string): void => {
+    const trimmed = tag.trim();
+    if (trimmed.length < 1 || trimmed.length > 60 || out.length >= 8) return;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(canon.get(key) ?? trimmed);
+  };
+  if (Array.isArray(rawTags)) {
+    for (const item of rawTags) {
+      if (typeof item === "string") push(item);
+    }
+  }
+  if (title.trim() !== "") {
+    for (const gt of canon.values()) {
+      if (out.length >= 8) break;
+      const re = new RegExp(`(?<![a-z0-9])${escapePattern(gt)}(?![a-z0-9])`, "i");
+      if (re.test(title)) push(gt);
+    }
+  }
+  return out;
+}
+
+export function solaEvent(
+  input: ValueMap,
+  group: string | undefined,
+  placeId?: string,
+  groupTags: readonly string[] = [],
+): Record<string, unknown> {
   const start = Number(input.start);
   const end = input.end === undefined ? start + 3 * 3_600_000 : Number(input.end);
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end <= start)
     throw new SvcFailure("bad", "the event ends after it starts");
-  const kind = typeof input.kind === "string" && KINDS.includes(input.kind) ? input.kind : "other";
+  const kind = typeof input.kind === "string" && KINDS.includes(input.kind) ? input.kind : "";
+  const title = (typeof input.title === "string" && input.title.trim()) || "Untitled";
+  const tags = alignGroupTags(input.tags, typeof input.title === "string" ? input.title : "", groupTags);
   const venue = typeof input.venue === "string" && input.venue ? input.venue : "";
   const place = typeof input.place === "string" ? input.place.trim().slice(0, 120) : "";
   const about = typeof input.about === "string" ? input.about : "";
   const content = !venue && !placeId && place ? (about ? `📍 ${place}\n\n${about}` : `📍 ${place}`) : about;
   const out: Record<string, unknown> = {
-    title: (typeof input.title === "string" && input.title.trim()) || "Untitled",
+    title,
     content,
     start_time: iso(start),
     end_time: iso(end),
     timezone: typeof input.tz === "string" && input.tz ? input.tz : "UTC",
-    kind,
+    ...(kind ? { kind } : {}),
+    ...(tags.length > 0 ? { tags } : {}),
     status: "published",
   };
   if (typeof input.url === "string" && /^https?:\/\//.test(input.url)) out.external_url = input.url;
@@ -527,7 +585,23 @@ export function solaProvider(opts: SolaOptions): Provider & { readonly renewIfDu
   const now = opts.now ?? Date.now;
   const makeKey = opts.generateKey ?? generateWalletKey;
   const placeIds = new Map<string, string>();
+  const cachedGroupTags = new Map<string, { readonly tags: readonly string[]; readonly at: number }>();
   let renewing: Promise<Credentials> | undefined;
+
+  const readGroupTags = async (groupId: string): Promise<readonly string[]> => {
+    if (!api.group) return [];
+    const tNow = now();
+    const hit = cachedGroupTags.get(groupId);
+    if (hit && tNow - hit.at < GROUP_TAG_TTL_MS) return hit.tags;
+    try {
+      const got = await api.group(groupId);
+      const tags = got ? [...got.tags] : [];
+      cachedGroupTags.set(groupId, { tags, at: tNow });
+      return tags;
+    } catch {
+      return hit?.tags ?? [];
+    }
+  };
 
   const signInWallet = (walletKey: string): Promise<Credentials> => {
     if (renewing) return renewing;
@@ -658,7 +732,8 @@ export function solaProvider(opts: SolaOptions): Provider & { readonly renewIfDu
               if (placeId) placeIds.set(key, placeId);
             }
           }
-          const event = solaEvent(input.event, id === undefined ? group : undefined, placeId || undefined);
+          const gTags = await readGroupTags(group);
+          const event = solaEvent(input.event, id === undefined ? group : undefined, placeId || undefined, gTags);
           const host = typeof input.event.host === "string" ? input.event.host.trim().slice(0, 120) : "";
           const roles = id === undefined && host ? [{ role: "custom_host", item_type: "User", display_name: host }] : undefined;
           return id === undefined ? await api.create(t, event, roles) : await api.update(t, id, event);
@@ -689,6 +764,7 @@ export function solaProvider(opts: SolaOptions): Provider & { readonly renewIfDu
           events: events.map((e) => ({
             ...e,
             ...(e.hosts ? { hosts: e.hosts.map((h) => ({ ...h })) } : {}),
+            ...(e.tags ? { tags: [...e.tags] } : {}),
           })),
         };
       },
@@ -702,6 +778,7 @@ export function solaProvider(opts: SolaOptions): Provider & { readonly renewIfDu
                 event: {
                   ...got.event,
                   ...(got.event.hosts ? { hosts: got.event.hosts.map((h) => ({ ...h })) } : {}),
+                  ...(got.event.tags ? { tags: [...got.event.tags] } : {}),
                 },
               }
             : {}),

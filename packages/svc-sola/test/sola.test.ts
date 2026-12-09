@@ -173,10 +173,12 @@ test("a refused token breaks the account until a coordinator signs in again; Soc
   expect(await words(p.call("push", { group: "1", event }, { asker: COORD, to: CITY }))).toBe("ok");
 });
 
-test("an event's shape: ends after it starts, a kind Social Layer knows, a cover only from its datastore", () => {
+test("an event's shape: ends after it starts, omits unknown or unset kinds, and keeps a cover only from its datastore", () => {
   expect(() => solaEvent({ ...event, end: START }, "1")).toThrow(SvcFailure);
   const e = solaEvent({ ...event, kind: "party", image: "https://evil.example/x.png" }, undefined);
-  expect(e.kind).toBe("other");
+  expect(e.kind).toBeUndefined();
+  expect(solaEvent({ title: "Open Day", start: START }, undefined).kind).toBeUndefined();
+  expect(solaEvent({ title: "Open Day", start: START, kind: "other" }, undefined).kind).toBe("other");
   expect(e.image_url).toBeUndefined();
   expect(solaEvent({ ...event, image: "https://datastore.sola.day/a.png" }, undefined).image_url).toBe("https://datastore.sola.day/a.png");
 });
@@ -540,8 +542,65 @@ test("svc.sola event, group, search-groups, user-groups, and tagged pull proxy S
   expect(gone).toEqual({ gone: true });
 
   const pulled = (await p.call("pull", { group: "42", tags: ["ai"] }, { asker: ANA, to: CITY })) as {
-    events: { id: string }[];
+    events: { id: string; tags?: string[] }[];
   };
   expect(pulled.events.map((e) => e.id)).toEqual(["s1"]);
   expect(seen.some((url) => url.includes("tags%5B%5D=ai"))).toBe(true);
+});
+
+test("push aligns outgoing event tags and title matches against the bound group's event_tag_list", async () => {
+  const api = fakeApi();
+  let groupReads = 0;
+  api.group = async (id) => {
+    groupReads += 1;
+    return {
+      id,
+      name: "4seas",
+      nickname: "4Seas Community",
+      image: "",
+      publish: "everyone",
+      approval: false,
+      timezone: "Asia/Bangkok",
+      venues: [],
+      tags: ["AI", "Longevity", "Wellness", "Sleep"],
+    };
+  };
+  const credentials = memory();
+  credentials.write({ token: "tok", account: { id: "1", name: "c" }, at: 0, broken: false });
+  const p = provider({ api, credentials, now: () => 1_000 });
+
+  await p.call(
+    "push",
+    {
+      group: "42",
+      event: {
+        title: "宏观制度与AI治理 · Sleep Week in Chiang Mai",
+        start: START,
+        tz: "Asia/Bangkok",
+        tags: ["longevity", "custom"],
+      },
+    },
+    { asker: CURATOR, to: CITY },
+  );
+  const created = (api.sent.at(-1) as unknown[])[2] as Record<string, unknown>;
+  expect(created.kind).toBeUndefined();
+  expect(created.tags).toEqual(["Longevity", "custom", "AI", "Sleep"]);
+  expect(groupReads).toBe(1);
+
+  await p.call(
+    "push",
+    {
+      group: "42",
+      id: "901",
+      event: {
+        title: "Chiang Mai Thai Tea",
+        start: START,
+        tz: "Asia/Bangkok",
+      },
+    },
+    { asker: CURATOR, to: CITY },
+  );
+  const updated = (api.sent.at(-1) as unknown[])[3] as Record<string, unknown>;
+  expect(updated.tags).toBeUndefined();
+  expect(groupReads).toBe(1);
 });

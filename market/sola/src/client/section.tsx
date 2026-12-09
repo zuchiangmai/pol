@@ -1,7 +1,7 @@
 import { recordCodeMap, recordSlug } from "@pol/app-kit";
 import { Sigil } from "@pol/ui-kit/figures";
 import { type ReactNode, useState } from "react";
-import { KINDS, type SolaAccountRow, type SolaEvent } from "../model.ts";
+import type { SolaAccountRow, SolaEvent } from "../model.ts";
 import { bindOf, here, Mark, manages, Open, reviews, ruleOf, type Standing, statusAt, statusOf, useRun } from "./common.tsx";
 import { clock, dayLabel, over, wall, wallFmt } from "./lib/ev.ts";
 import type { SolaPageProps, SolaProps } from "./page.tsx";
@@ -15,8 +15,6 @@ export interface SectionOwner {
   readonly base: string;
   readonly item?: string;
 }
-
-const KIND = (k: string): string => k.charAt(0).toUpperCase() + k.slice(1);
 
 export function Section(props: SolaPageProps & SectionOwner): ReactNode {
   const { sub, place, city, base, useLayer } = props;
@@ -184,26 +182,6 @@ function Pane(props: SolaPageProps & SectionOwner): ReactNode {
                   </button>
                 ))}
               </div>
-            )}
-          </div>
-          <div className="sl-row">
-            <span className="cu-quiet">{t("Default Kind")}</span>
-            {closed ? (
-              <b>{KIND(r.kind)}</b>
-            ) : (
-              <select
-                className="sl-select"
-                aria-label={t("Default Kind")}
-                value={r.kind}
-                disabled={busy || !reviewer}
-                onChange={(ev) => void run(() => setRule(c, { kind: ev.target.value }))()}
-              >
-                {KINDS.map((k) => (
-                  <option key={k} value={k}>
-                    {KIND(k)}
-                  </option>
-                ))}
-              </select>
             )}
           </div>
           {closed ? (

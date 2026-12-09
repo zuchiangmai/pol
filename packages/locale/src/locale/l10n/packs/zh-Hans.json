@@ -4226,7 +4226,6 @@
   "1qxgg4u9tqz": "已在其他服务器上连接",
   "27esrvo1oyl": "已连接",
   "1iz2t9edm1k": "发送范围",
-  "1dqkrdod6f8": "默认类型",
   "0ca0oeyig4t": "标题、时间、地点、介绍、议程、封面和发起人名称将发送至 Social Layer",
   "1o6mzlec3mj": "已发送的活动",
   "1m6qpzyi6b0": "收入",
@@ -4290,7 +4289,8 @@
   "08hm06dovrd": "失败",
   "0gsjgemvudl": "重试",
   "0svtrdwx29w": "账号设置",
-  "1blsdmw7qr3": "打开 Social Layer ↗"
+  "1blsdmw7qr3": "打开 Social Layer ↗",
+  "0omqxcrm29i": "自动"
  },
  "zutalk": {
   "07mbtve0dyd": "{h}h",

@@ -1,7 +1,7 @@
 import { fmt } from "@pol/ui/helpers";
 import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useEffect, useState } from "react";
-import { KINDS, type SolaBind } from "../model.ts";
+import { inferSolaKind, KINDS, type SolaBind } from "../model.ts";
 import type { Group } from "../pull.ts";
 import { bindOf, Mark, picksOf, reviews, ruleOf, statusAt, statusOf, useRun } from "./common.tsx";
 import { placeKey } from "./lib/ev.ts";
@@ -77,8 +77,12 @@ export function ReviewRows({ sub, city, useLayer, useCity, group, pick, retry, t
   const cityOn = p.city ?? r.policy === "auto";
   const on = !hostOff && cityOn && r.policy !== "off";
   const venue = p.venue ?? (r.venues[placeKey(e.place)] || "");
-  const kind = p.kind || r.kind;
-  const keep = { ...(p.venue != null ? { venue: p.venue } : {}), ...(p.kind ? { kind: p.kind } : {}) };
+  const autoKind = inferSolaKind(e.title, e.tags ?? []);
+  const fallbackKind = r.kind && r.kind !== "other" ? r.kind : "";
+  const resolvedKind = p.kind || autoKind || fallbackKind;
+  const kindValue = p.kind ?? "";
+  const autoLabel = autoKind || fallbackKind ? `${t("Automatic")} (${KIND(autoKind || fallbackKind)})` : t("Automatic");
+  const keep = { ...(p.venue != null ? { venue: p.venue } : {}), ...(p.kind != null ? { kind: p.kind } : {}) };
   const set = (extra: { venue?: string; kind?: string }) => run(() => pick(e, cityOn, { ...keep, ...extra }));
   const again = (novenue?: boolean) => async (): Promise<void> => {
     await retry(e, novenue);
@@ -95,7 +99,7 @@ export function ReviewRows({ sub, city, useLayer, useCity, group, pick, retry, t
         group={b.group.nickname}
         tag={tag}
         venue={on ? venueName(venue, venues, r.names, t) : ""}
-        kind={on ? KIND(kind) : ""}
+        kind={on ? (resolvedKind ? KIND(resolvedKind) : t("Automatic")) : ""}
         t={t}
       />
     );
@@ -155,10 +159,11 @@ export function ReviewRows({ sub, city, useLayer, useCity, group, pick, retry, t
               <select
                 className="sl-select"
                 aria-label={t("Type on Social Layer")}
-                value={kind}
+                value={kindValue}
                 disabled={busy}
                 onChange={(ev) => set({ kind: ev.target.value })()}
               >
+                <option value="">{autoLabel}</option>
                 {KINDS.map((k) => (
                   <option key={k} value={k}>
                     {KIND(k)}
