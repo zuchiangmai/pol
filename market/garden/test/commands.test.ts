@@ -1,5 +1,6 @@
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
+import { gardenCommands } from "../src/commands.ts";
 import * as garden from "../src/index.ts";
 import type { GardenModel } from "../src/model.ts";
 import { writeZip } from "../src/zip-archive.ts";
@@ -276,6 +277,149 @@ test("malformed garden handles and import payloads return invalid with retryable
     }),
     "invalid",
   );
+
+  device.dispose();
+});
+
+test("garden open, loadTapeQuotes, list, and show enforce ret schemas and cursor pagination", async () => {
+  const THIRD = "did:zu:carol";
+  const FOURTH = "did:zu:dave";
+  const device = start(garden, {
+    me: ME,
+    city: CITY,
+    residents: [ME, OTHER, THIRD, FOURTH],
+    roles: ["coordinator"],
+    offline: true,
+    hangHost: true,
+  });
+  for (const [did, handle, name] of [
+    [OTHER, "bob", "Bob"],
+    [THIRD, "carol", "Carol"],
+    [FOURTH, "dave", "Dave"],
+  ] as const) {
+    device.seed(did, { type: "garden/name", key: handle, to: CITY, body: {} });
+    device.seed(did, { type: "site/card", key: "card", to: CITY, body: { name, bio: `${name} bio`, links: [] } });
+    device.seed(did, {
+      type: "site/page",
+      key: "home",
+      to: CITY,
+      body: {
+        title: name,
+        pageTitle: `${name} Home`,
+        text: `Hello from ${name}`,
+        order: 0,
+        home: true,
+        blocks: [{ id: "b1", type: "paragraph", content: [{ text: `Hello from ${name}` }] }],
+      },
+    });
+    device.seed(did, {
+      type: "site/index",
+      key: "site",
+      to: CITY,
+      body: { kind: "garden", root: "home", pages: ["home"], cids: [], style: {}, files: {} },
+    });
+  }
+
+  const model = device.model<GardenModel>("garden");
+
+  for (const spec of Object.values(model.commands)) {
+    expect(spec.ret).toBeDefined();
+  }
+
+  const openedBob = await model.commands.open.run({ name: "@bob" });
+  expect(openedBob.ok).toBe(true);
+  if (openedBob.ok) {
+    expect(openedBob.data.owner).toBe(OTHER);
+    expect(openedBob.data.site).not.toBeNull();
+  }
+
+  const openedInvalid = await model.commands.open.run({ name: "bad handle!" });
+  expect(openedInvalid.ok).toBe(true);
+  if (openedInvalid.ok) {
+    expect(openedInvalid.data.owner).toBeUndefined();
+    expect(openedInvalid.data.site).toBeNull();
+  }
+
+  const quotesRes = await model.commands.loadTapeQuotes.run({ itemId: "missing-tape", limit: 2 });
+  expect(quotesRes.ok).toBe(true);
+  if (quotesRes.ok) {
+    expect(quotesRes.data.quotes).toEqual([]);
+    expect(quotesRes.data.nextCursor).toBeUndefined();
+  }
+
+  const ls1 = await model.commands.list.run({ limit: 2 });
+  expect(ls1.ok).toBe(true);
+  if (!ls1.ok) return;
+  expect(ls1.data.exhibits).toHaveLength(2);
+  expect(ls1.data.nextCursor).toBeTruthy();
+  const ls2 = await model.commands.list.run({ limit: 2, cursor: ls1.data.nextCursor ?? "" });
+  expect(ls2.ok).toBe(true);
+  if (!ls2.ok) return;
+  expect(ls2.data.exhibits).toHaveLength(1);
+  expect(ls2.data.nextCursor).toBeUndefined();
+
+  await model.commands.setPage.run({ pageId: "p1", title: "One", markdown: "# One" });
+  await model.commands.setPage.run({ pageId: "p2", title: "Two", markdown: "# Two" });
+  const sh1 = await model.commands.show.run({ limit: 2 });
+  expect(sh1.ok).toBe(true);
+  if (!sh1.ok) return;
+  expect(sh1.data.pages).toHaveLength(2);
+  expect(sh1.data.nextCursor).toBe("2");
+  const sh2 = await model.commands.show.run({ limit: 2, cursor: sh1.data.nextCursor ?? "" });
+  expect(sh2.ok).toBe(true);
+  if (!sh2.ok) return;
+  expect(sh2.data.pages.length).toBeGreaterThanOrEqual(1);
+  expect(sh2.data.nextCursor).toBeUndefined();
+
+  const stubOps: Parameters<typeof gardenCommands>[0] = {
+    readState: async () => ({
+      garden: model.sources.garden.getSnapshot(),
+      draft: model.sources.draft.getSnapshot(),
+    }),
+    newId: () => "id1",
+    setDraftPage: async () => ({ pageId: "home", title: "Home", blockCount: 0, rev: 1 }),
+    swapDraft: async () => {},
+    setCard: async () => ({ owner: ME, name: "Ada", bio: "", linksCount: 0 }),
+    takeName: async () => {},
+    publish: async () => ({ status: "done" }),
+    unpublish: async () => ({ unpublished: true }),
+    reshow: async () => {},
+    showForm: async () => {},
+    uploadSite: async () => {},
+    seatSite: async () => {},
+    importStudioFiles: async () => {},
+    setFeatured: async () => {},
+    keepFile: async () => ({ cid: "bafy", size: 1, mime: "image/png" }),
+    readFile: async () => undefined,
+    open: async () => JSON.parse('{"owner":"did:zu:ada","site":"broken"}'),
+    resolve: async () => ({ kind: "", id: "" }),
+    fillCard: async () => {},
+    generateStudioSite: async () => {},
+    loadTapeQuotes: async () => [
+      { timeMs: 1_000, timeLabel: "0:01", speaker: "Ada", text: "Quote 1", marked: true },
+      { timeMs: 2_000, timeLabel: "0:02", speaker: "Bob", text: "Quote 2", marked: false },
+      { timeMs: 3_000, timeLabel: "0:03", speaker: "Ada", text: "Quote 3", marked: true },
+    ],
+  };
+  const custom = gardenCommands(stubOps);
+  const tq1 = await custom.loadTapeQuotes.run({ itemId: "item-1", limit: 2 });
+  expect(tq1.ok).toBe(true);
+  if (tq1.ok) {
+    expect(tq1.data.quotes.map((q) => q.text)).toEqual(["Quote 1", "Quote 2"]);
+    expect(tq1.data.nextCursor).toBe("2");
+    const tq2 = await custom.loadTapeQuotes.run({ itemId: "item-1", limit: 2, cursor: tq1.data.nextCursor ?? "" });
+    expect(tq2.ok).toBe(true);
+    if (tq2.ok) {
+      expect(tq2.data.quotes.map((q) => q.text)).toEqual(["Quote 3"]);
+      expect(tq2.data.nextCursor).toBeUndefined();
+    }
+  }
+  const badOpen = await custom.open.run({ name: "@ada" });
+  expect(badOpen.ok).toBe(false);
+  if (!badOpen.ok) {
+    expect(badOpen.error.code).toBe("invalid");
+    expect(badOpen.error.field).toBe("site");
+  }
 
   device.dispose();
 });

@@ -112,6 +112,66 @@ const packViewSchema = s.object({
   quoteIds: s.array(s.string()),
 });
 
+function parseCursorOffset(cursor: string | undefined, totalLen: number): number {
+  const trimmed = cursor?.trim() ?? "";
+  if (trimmed === "") return 0;
+  const match = /^(?:offset:)?(\d+)$/.exec(trimmed);
+  return match ? Math.min(totalLen, Number.parseInt(match[1] ?? "0", 10)) : totalLen;
+}
+
+function paginateItems<T>(
+  all: readonly T[],
+  limit: number | undefined,
+  cursor: string | undefined,
+  keyOf?: (item: T) => string,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  let start = 0;
+  if (trimmed !== "") {
+    const matched = keyOf ? all.findIndex((item) => keyOf(item) === trimmed) : -1;
+    start = matched >= 0 ? matched + 1 : parseCursorOffset(trimmed, all.length);
+  }
+  if (limit === undefined && trimmed === "") {
+    return { items: all };
+  }
+  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : all.length;
+  const page = cap === 0 ? [] : all.slice(start, start + cap);
+  if (cap === 0 || start + page.length >= all.length) {
+    return { items: page };
+  }
+  const last = page.at(-1);
+  const lastKey = last !== undefined && keyOf ? keyOf(last) : "";
+  return { items: page, nextCursor: lastKey !== "" ? lastKey : String(start + page.length) };
+}
+
+function paginateTriple<A, B, C>(
+  firstAll: readonly A[],
+  secondAll: readonly B[],
+  thirdAll: readonly C[],
+  limit: number | undefined,
+  cursor: string | undefined,
+): { readonly first: readonly A[]; readonly second: readonly B[]; readonly third: readonly C[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  if (limit === undefined && trimmed === "") {
+    return { first: firstAll, second: secondAll, third: thirdAll };
+  }
+  const maxLen = Math.max(firstAll.length, secondAll.length, thirdAll.length);
+  const start = parseCursorOffset(trimmed, maxLen);
+  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : maxLen;
+  const first = cap === 0 ? [] : firstAll.slice(start, start + cap);
+  const second = cap === 0 ? [] : secondAll.slice(start, start + cap);
+  const third = cap === 0 ? [] : thirdAll.slice(start, start + cap);
+  const hasMore =
+    cap > 0 &&
+    (start + first.length < firstAll.length || start + second.length < secondAll.length || start + third.length < thirdAll.length);
+  return {
+    first,
+    second,
+    third,
+    ...(hasMore ? { nextCursor: String(start + cap) } : {}),
+  };
+}
+
 function eventCodeMap(snap: Live): ReadonlyMap<string, string> {
   return recordCodeMap(snap.events.keys());
 }
@@ -300,12 +360,14 @@ export function liveCommands(ops: LiveCommandOps) {
       args: s.object({
         all: s.optional(s.doc(s.boolean(), "Include events without Live enabled (default false)")),
         limit: s.optional(s.doc(s.int(), "Maximum number of events to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         city: s.object({ id: s.string(), name: s.string(), resident: s.boolean(), manage: s.boolean() }),
         ai: s.boolean(),
         anon: s.boolean(),
         events: s.array(eventSummarySchema),
+        nextCursor: s.optional(s.string()),
       }),
       nextStep: "Check local device storage and retry live.list.",
       async run(args) {
@@ -314,14 +376,14 @@ export function liveCommands(ops: LiveCommandOps) {
         let list = [...snap.events.values()];
         if (args.all !== true) list = list.filter((e) => e.live === true);
         list.sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : 1));
-        if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
+        const page = paginateItems(list, args.limit, args.cursor, (e) => e.id);
         return {
           ok: true,
           data: {
             city: snap.city,
             ai: snap.ai,
             anon: snap.anon === true,
-            events: list.map((e) => {
+            events: page.items.map((e) => {
               const room = snap.rooms.get(e.id);
               return {
                 id: e.id,
@@ -339,6 +401,7 @@ export function liveCommands(ops: LiveCommandOps) {
                 sealed: room?.report !== null && room?.report !== undefined,
               };
             }),
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
           },
         };
       },
@@ -349,6 +412,8 @@ export function liveCommands(ops: LiveCommandOps) {
       args: s.object({
         event: s.doc(s.text(600), "Event ID, slug, or short code"),
         includeHidden: s.optional(s.doc(s.boolean(), "Include moderator-hidden thoughts (default false)")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of thoughts and viewpoint clusters to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         event: s.object({
@@ -390,6 +455,7 @@ export function liveCommands(ops: LiveCommandOps) {
         ),
         thoughts: s.array(thoughtSchema),
         hidden: s.array(thoughtSchema),
+        nextCursor: s.optional(s.string()),
       }),
       errs: {
         not_found: "Couldn't find the event.",
@@ -402,6 +468,17 @@ export function liveCommands(ops: LiveCommandOps) {
         const room = snap.rooms.get(e.id);
         const evCodes = eventCodeMap(snap);
         const tCodes = recordCodeMap(allThoughtsOf(room).map((x) => x.id));
+        const allViews = (room?.views ?? []).map((v) => ({
+          id: v.id,
+          slot: v.slot,
+          name: v.name,
+          say: v.say,
+          n: v.n,
+          thoughtIds: v.says.map((x) => x.id),
+        }));
+        const allThoughts = (room?.flow ?? []).map((x) => serializeThought(x, tCodes));
+        const allHidden = args.includeHidden === true ? (room?.hidden ?? []).map((x) => serializeThought(x, tCodes)) : [];
+        const paged = paginateTriple(allViews, allThoughts, allHidden, args.limit, args.cursor);
         return {
           ok: true,
           data: {
@@ -423,16 +500,10 @@ export function liveCommands(ops: LiveCommandOps) {
             pending: room?.pending ?? 0,
             ...(room?.agree ? { agree: serializeThought(room.agree, tCodes) } : {}),
             ...(room?.report ? { report: room.report } : {}),
-            views: (room?.views ?? []).map((v) => ({
-              id: v.id,
-              slot: v.slot,
-              name: v.name,
-              say: v.say,
-              n: v.n,
-              thoughtIds: v.says.map((x) => x.id),
-            })),
-            thoughts: (room?.flow ?? []).map((x) => serializeThought(x, tCodes)),
-            hidden: args.includeHidden === true ? (room?.hidden ?? []).map((x) => serializeThought(x, tCodes)) : [],
+            views: paged.first,
+            thoughts: paged.second,
+            hidden: paged.third,
+            ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
           },
         };
       },

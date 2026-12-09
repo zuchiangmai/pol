@@ -165,7 +165,7 @@ const ledgerItemSchema = s.object({
   archived: s.boolean(),
 });
 
-const quotaOutputSchema = s.object({
+const quotaOutputFields = {
   available: s.boolean(),
   caps: s.optional(s.object({ run: s.int(), month: s.int() })),
   usage: s.optional(s.object({ month: s.string(), calls: s.int() })),
@@ -179,7 +179,62 @@ const quotaOutputSchema = s.object({
       provider: s.optional(s.string()),
     }),
   ),
+};
+
+const quotaOutputSchema = s.object(quotaOutputFields);
+
+const quotaReadRetSchema = s.object({
+  ...quotaOutputFields,
+  nextCursor: s.optional(s.string()),
 });
+
+function parseCursorOffset(cursor: string | undefined, totalLen: number): number {
+  const trimmed = cursor?.trim() ?? "";
+  if (trimmed === "") return 0;
+  const match = /^(?:offset:)?(\d+)$/.exec(trimmed);
+  return match ? Math.min(totalLen, Number.parseInt(match[1] ?? "0", 10)) : totalLen;
+}
+
+function paginateItems<T>(
+  all: readonly T[],
+  limit: number | undefined,
+  cursor: string | undefined,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  if (limit === undefined && trimmed === "") {
+    return { items: all };
+  }
+  const start = parseCursorOffset(trimmed, all.length);
+  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : all.length;
+  const page = cap === 0 ? [] : all.slice(start, start + cap);
+  if (cap === 0 || start + page.length >= all.length) {
+    return { items: page };
+  }
+  return { items: page, nextCursor: String(start + page.length) };
+}
+
+function paginatePair<A, B>(
+  firstAll: readonly A[],
+  secondAll: readonly B[],
+  limit: number | undefined,
+  cursor: string | undefined,
+): { readonly first: readonly A[]; readonly second: readonly B[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  if (limit === undefined && trimmed === "") {
+    return { first: firstAll, second: secondAll };
+  }
+  const maxLen = Math.max(firstAll.length, secondAll.length);
+  const start = parseCursorOffset(trimmed, maxLen);
+  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : maxLen;
+  const first = cap === 0 ? [] : firstAll.slice(start, start + cap);
+  const second = cap === 0 ? [] : secondAll.slice(start, start + cap);
+  const hasMore = cap > 0 && (start + first.length < firstAll.length || start + second.length < secondAll.length);
+  return {
+    first,
+    second,
+    ...(hasMore ? { nextCursor: String(start + cap) } : {}),
+  };
+}
 
 function codeMapOf(snap: Echo): ReadonlyMap<string, string> {
   return recordCodeMap([...snap.watches.map((w) => w.id), ...snap.reports.keys(), ...snap.watchReports.keys()]);
@@ -373,6 +428,8 @@ export function echoCommands(ops: EchoCommandOps) {
         period: s.optional(s.doc(s.oneOf("30d", "90d", "all"), "Aggregation period window (default 30d)")),
         category: s.optional(s.doc(s.string(CAT_MAX), "Filter event summaries by category")),
         sort: s.optional(s.doc(s.oneOf("start", "came", "city", "out"), "Sort order for event summaries")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of watches and events to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         city: s.optional(s.object({ id: s.string(), name: s.string() })),
@@ -398,6 +455,7 @@ export function echoCommands(ops: EchoCommandOps) {
         events: s.array(summaryEventSchema),
         caps: s.optional(s.object({ run: s.int(), month: s.int() })),
         usage: s.optional(s.object({ month: s.string(), calls: s.int() })),
+        nextCursor: s.optional(s.string()),
       }),
       nextStep: "Check local device storage and retry echo.summary.",
       async run(args) {
@@ -418,6 +476,36 @@ export function echoCommands(ops: EchoCommandOps) {
             return b.event.start - a.event.start;
           });
 
+        const allWatches = snap.watches.map((w) => ({
+          id: w.id,
+          code: codes.get(w.id) ?? shortCodeOfId(w.id, codes),
+          kind: w.kind,
+          title: w.title,
+          sub: w.sub,
+          count: w.count,
+          unsure: w.unsure,
+          sortAt: w.sortAt,
+          ...(w.eventRef !== undefined ? { eventRef: w.eventRef } : {}),
+          ...(w.did !== undefined ? { did: w.did } : {}),
+        }));
+        const allEvents = reports.map((r) => ({
+          id: r.event.id,
+          code: codes.get(r.event.id) ?? shortCodeOfId(r.event.id, codes),
+          title: r.event.title,
+          start: r.event.start,
+          category: r.seed.cat,
+          selfHosted: r.event.selfHosted,
+          came: r.turnout.came,
+          registered: r.turnout.registered,
+          inCity: r.city.total,
+          retained: r.city.retained,
+          mentions7d: r.outward.mentions7d,
+          mentions: r.outward.mentions,
+          unsure: r.outward.unsure,
+          engagement: r.outward.eng,
+        }));
+        const paged = paginatePair(allWatches, allEvents, args.limit, args.cursor);
+
         return {
           ok: true,
           data: {
@@ -429,36 +517,11 @@ export function echoCommands(ops: EchoCommandOps) {
             period,
             metrics: metricsOf(snap.periods[period]),
             categories: [...snap.categories],
-            watches: snap.watches.map((w) => ({
-              id: w.id,
-              code: codes.get(w.id) ?? shortCodeOfId(w.id, codes),
-              kind: w.kind,
-              title: w.title,
-              sub: w.sub,
-              count: w.count,
-              unsure: w.unsure,
-              sortAt: w.sortAt,
-              ...(w.eventRef !== undefined ? { eventRef: w.eventRef } : {}),
-              ...(w.did !== undefined ? { did: w.did } : {}),
-            })),
-            events: reports.map((r) => ({
-              id: r.event.id,
-              code: codes.get(r.event.id) ?? shortCodeOfId(r.event.id, codes),
-              title: r.event.title,
-              start: r.event.start,
-              category: r.seed.cat,
-              selfHosted: r.event.selfHosted,
-              came: r.turnout.came,
-              registered: r.turnout.registered,
-              inCity: r.city.total,
-              retained: r.city.retained,
-              mentions7d: r.outward.mentions7d,
-              mentions: r.outward.mentions,
-              unsure: r.outward.unsure,
-              engagement: r.outward.eng,
-            })),
+            watches: paged.first,
+            events: paged.second,
             ...(snap.service ? { caps: { run: snap.service.caps.run, month: snap.service.caps.month } } : {}),
             ...(snap.service ? { usage: { month: snap.service.usage.month, calls: snap.service.usage.calls } } : {}),
+            ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
           },
         };
       },
@@ -474,12 +537,14 @@ export function echoCommands(ops: EchoCommandOps) {
         search: s.optional(s.doc(s.string(256), "Filter mentions matching text in title, quote, or author")),
         sort: s.optional(s.doc(s.oneOf("eng", "time"), "Sort by engagement (eng) or publish time (time)")),
         limit: s.optional(s.doc(s.int(), "Maximum number of ledger entries to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         targetId: s.optional(s.string()),
         targetCode: s.optional(s.string()),
         total: s.int(),
         items: s.array(ledgerItemSchema),
+        nextCursor: s.optional(s.string()),
       }),
       errs: {
         not_found: "No tracked watch or event matches the given code or ID.",
@@ -549,7 +614,7 @@ export function echoCommands(ops: EchoCommandOps) {
         items.sort((a, b) => (sortBy === "time" ? (b.at ?? 0) - (a.at ?? 0) || b.eng - a.eng : b.eng - a.eng || (b.at ?? 0) - (a.at ?? 0)));
 
         const total = items.length;
-        if (args.limit !== undefined) items = items.slice(0, Math.max(0, Math.trunc(args.limit)));
+        const page = paginateItems(items, args.limit, args.cursor);
 
         return {
           ok: true,
@@ -557,7 +622,8 @@ export function echoCommands(ops: EchoCommandOps) {
             ...(resolvedId !== undefined ? { targetId: resolvedId } : {}),
             ...(resolvedCode !== undefined ? { targetCode: resolvedCode } : {}),
             total,
-            items,
+            items: page.items,
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
           },
         };
       },
@@ -567,13 +633,25 @@ export function echoCommands(ops: EchoCommandOps) {
       effect: "read",
       args: s.object({
         refresh: s.optional(s.doc(s.boolean(), "When true, refresh service quota state from the city host")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of providers and channels to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
-      ret: quotaOutputSchema,
+      ret: quotaReadRetSchema,
       run: (args) =>
         guard("Retry echo.quota without --refresh to inspect cached quota limits.", async () => {
           if (args.refresh === true) await ops.refreshService();
           const snap = await ops.readEcho();
-          return { ok: true, data: quotaOf(snap.echoServiceAvailable, snap.service) };
+          const raw = quotaOf(snap.echoServiceAvailable, snap.service);
+          const paged = paginatePair(raw.providers, raw.channels, args.limit, args.cursor);
+          return {
+            ok: true,
+            data: {
+              ...raw,
+              providers: paged.first,
+              channels: paged.second,
+              ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
+            },
+          };
         }),
     }),
     setPref: cmd({

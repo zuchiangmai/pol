@@ -49,6 +49,61 @@ const eventSchema = s.object({
   tz: s.optional(s.doc(s.string(), "Event timezone identifier")),
 });
 
+function parseCursorOffset(cursor: string | undefined, totalLen: number): number {
+  const trimmed = cursor?.trim() ?? "";
+  if (trimmed === "") return 0;
+  const match = /^(?:offset:)?(\d+)$/.exec(trimmed);
+  return match ? Math.min(totalLen, Number.parseInt(match[1] ?? "0", 10)) : totalLen;
+}
+
+function paginateItems<T>(
+  all: readonly T[],
+  limit: number | undefined,
+  cursor: string | undefined,
+  keyOf?: (item: T) => string,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  let start = 0;
+  if (trimmed !== "") {
+    const matched = keyOf ? all.findIndex((item) => keyOf(item) === trimmed) : -1;
+    start = matched >= 0 ? matched + 1 : parseCursorOffset(trimmed, all.length);
+  }
+  if (limit === undefined && trimmed === "") {
+    return { items: all };
+  }
+  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : all.length;
+  const page = cap === 0 ? [] : all.slice(start, start + cap);
+  if (cap === 0 || start + page.length >= all.length) {
+    return { items: page };
+  }
+  const last = page.at(-1);
+  const lastKey = last !== undefined && keyOf ? keyOf(last) : "";
+  return { items: page, nextCursor: lastKey !== "" ? lastKey : String(start + page.length) };
+}
+
+function paginatePair<A, B>(
+  firstAll: readonly A[],
+  secondAll: readonly B[],
+  limit: number | undefined,
+  cursor: string | undefined,
+): { readonly first: readonly A[]; readonly second: readonly B[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  if (limit === undefined && trimmed === "") {
+    return { first: firstAll, second: secondAll };
+  }
+  const maxLen = Math.max(firstAll.length, secondAll.length);
+  const start = parseCursorOffset(trimmed, maxLen);
+  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : maxLen;
+  const first = cap === 0 ? [] : firstAll.slice(start, start + cap);
+  const second = cap === 0 ? [] : secondAll.slice(start, start + cap);
+  const hasMore = cap > 0 && (start + first.length < firstAll.length || start + second.length < secondAll.length);
+  return {
+    first,
+    second,
+    ...(hasMore ? { nextCursor: String(start + cap) } : {}),
+  };
+}
+
 function serializeNotice(notice: BoardNotice, codes: ReadonlyMap<string, string>) {
   const code = codes.get(notice.id) ?? shortCodeOfId(notice.id, codes);
   return {
@@ -103,6 +158,7 @@ export function bulletinCommands(ops: BulletinCommandOps) {
       effect: "read",
       args: s.object({
         limit: s.optional(s.doc(s.int(), "Maximum number of notices to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
         by: s.optional(s.doc(s.string(128), "Filter notices by author DID")),
         search: s.optional(s.doc(s.string(256), "Filter notices containing this text")),
         includeArchived: s.optional(s.doc(s.boolean(), "Include archived notices (default true)")),
@@ -112,6 +168,7 @@ export function bulletinCommands(ops: BulletinCommandOps) {
         canPost: s.boolean(),
         residents: s.int(),
         notices: s.array(noticeSchema),
+        nextCursor: s.optional(s.string()),
       }),
       nextStep: "Check local device storage and retry bulletin.list.",
       async run(args) {
@@ -129,16 +186,15 @@ export function bulletinCommands(ops: BulletinCommandOps) {
           const needle = args.search.trim().toLowerCase();
           list = list.filter((n) => n.body.text.toLowerCase().includes(needle));
         }
-        if (args.limit !== undefined) {
-          list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
-        }
+        const page = paginateItems(list, args.limit, args.cursor, (n) => n.id);
         return {
           ok: true,
           data: {
             ...(snap.city ? { city: snap.city } : {}),
             canPost: snap.can,
             residents: snap.residents,
-            notices: list.map((n) => serializeNotice(n, codes)),
+            notices: page.items.map((n) => serializeNotice(n, codes)),
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
           },
         };
       },
@@ -146,7 +202,10 @@ export function bulletinCommands(ops: BulletinCommandOps) {
     today: cmd({
       doc: "Return today's notices, events, and newly admitted resident count from local city state.",
       effect: "read",
-      args: s.object({}),
+      args: s.object({
+        limit: s.optional(s.doc(s.int(), "Maximum number of notices and events to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+      }),
       ret: s.object({
         city: s.optional(citySchema),
         from: s.int(),
@@ -156,12 +215,20 @@ export function bulletinCommands(ops: BulletinCommandOps) {
         posted: s.int(),
         notices: s.array(noticeSchema),
         events: s.array(eventSchema),
+        nextCursor: s.optional(s.string()),
       }),
       nextStep: "Check local device storage and retry bulletin.today.",
-      async run() {
+      async run(args) {
         const snap = await ops.readBoard();
         const codes = recordCodeMap(snap.notices.map((n) => n.id));
         const todays = snap.notices.filter((n) => n.at >= snap.today.from && n.at < snap.today.to).map((n) => serializeNotice(n, codes));
+        const todayEvents = snap.today.events.map((e) => ({
+          id: e.id,
+          start: e.start,
+          title: e.title,
+          ...(e.tz !== undefined ? { tz: e.tz } : {}),
+        }));
+        const paged = paginatePair(todays, todayEvents, args.limit, args.cursor);
         return {
           ok: true,
           data: {
@@ -171,13 +238,9 @@ export function bulletinCommands(ops: BulletinCommandOps) {
             residents: snap.residents,
             joined: snap.today.joined,
             posted: snap.today.posted,
-            notices: todays,
-            events: snap.today.events.map((e) => ({
-              id: e.id,
-              start: e.start,
-              title: e.title,
-              ...(e.tz !== undefined ? { tz: e.tz } : {}),
-            })),
+            notices: paged.first,
+            events: paged.second,
+            ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
           },
         };
       },

@@ -45,6 +45,34 @@ const jobItemSchema = s.object({
   updatedAt: s.doc(s.int(), "Last update timestamp in milliseconds"),
 });
 
+function paginateJobs<T extends { readonly job: string }>(
+  all: readonly T[],
+  limit: number | undefined,
+  cursor: string | undefined,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  let start = 0;
+  if (trimmed !== "") {
+    const matched = all.findIndex((item) => item.job === trimmed);
+    if (matched >= 0) {
+      start = matched + 1;
+    } else {
+      const match = /^(?:offset:)?(\d+)$/.exec(trimmed);
+      start = match ? Math.min(all.length, Number.parseInt(match[1] ?? "0", 10)) : all.length;
+    }
+  }
+  if (limit === undefined && trimmed === "") {
+    return { items: all };
+  }
+  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : all.length;
+  const page = cap === 0 ? [] : all.slice(start, start + cap);
+  if (cap === 0 || start + page.length >= all.length) {
+    return { items: page };
+  }
+  const lastJob = page.at(-1)?.job ?? "";
+  return { items: page, nextCursor: lastJob !== "" ? lastJob : String(start + page.length) };
+}
+
 export function agentCommands(ops: AgentCommandOps) {
   const defs = {
     status: cmd({
@@ -77,15 +105,24 @@ export function agentCommands(ops: AgentCommandOps) {
       effect: "read",
       args: s.object({
         limit: s.optional(s.doc(s.int(), "Maximum number of newest jobs to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         total: s.int(),
         jobs: s.array(jobItemSchema),
+        nextCursor: s.optional(s.string()),
       }),
       async run(args) {
         const all = ops.snapshot().jobs;
-        const cap = args.limit !== undefined ? Math.max(0, Math.trunc(args.limit)) : all.length;
-        return { ok: true, data: { total: all.length, jobs: all.slice(0, cap) } };
+        const page = paginateJobs(all, args.limit, args.cursor);
+        return {
+          ok: true,
+          data: {
+            total: all.length,
+            jobs: page.items,
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
       },
     }),
     open: cmd({

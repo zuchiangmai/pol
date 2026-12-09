@@ -81,6 +81,36 @@ const applicationSummarySchema = s.object({
   ref: s.optional(s.string()),
 });
 
+function paginateItems<T>(
+  all: readonly T[],
+  limit: number | undefined,
+  cursor: string | undefined,
+  keyOf?: (item: T) => string,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  let start = 0;
+  if (trimmed !== "") {
+    const matched = keyOf ? all.findIndex((item) => keyOf(item) === trimmed) : -1;
+    if (matched >= 0) {
+      start = matched + 1;
+    } else {
+      const match = /^(?:offset:)?(\d+)$/.exec(trimmed);
+      start = match ? Math.min(all.length, Number.parseInt(match[1] ?? "0", 10)) : all.length;
+    }
+  }
+  if (limit === undefined && trimmed === "") {
+    return { items: all };
+  }
+  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : all.length;
+  const page = cap === 0 ? [] : all.slice(start, start + cap);
+  if (cap === 0 || start + page.length >= all.length) {
+    return { items: page };
+  }
+  const last = page.at(-1);
+  const lastKey = last !== undefined && keyOf ? keyOf(last) : "";
+  return { items: page, nextCursor: lastKey !== "" ? lastKey : String(start + page.length) };
+}
+
 const forbiddenOffice = () =>
   refused(
     "forbidden",
@@ -221,6 +251,7 @@ export function curateCommands(ops: CurateCommandOps) {
       args: s.object({
         q: s.optional(s.doc(s.string(160), "Filter inbox events by title, place, or host")),
         limit: s.optional(s.doc(s.int(), "Maximum number of events to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         city: s.optional(s.object({ id: s.string(), name: s.string() })),
@@ -228,6 +259,7 @@ export function curateCommands(ops: CurateCommandOps) {
         waiting: s.int(),
         pendingApplications: s.int(),
         events: s.array(eventSummarySchema),
+        nextCursor: s.optional(s.string()),
       }),
       nextStep: "Check local device storage and retry curate.inbox.",
       async run(args) {
@@ -236,8 +268,8 @@ export function curateCommands(ops: CurateCommandOps) {
         const pending = [...snap.world.values()]
           .filter((e) => e.trash === null && e.scope !== "link" && e.review === "wait")
           .sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : 1));
-        let list = args.q ? pending.filter((e) => matchesQuery(e, args.q ?? "")) : pending;
-        if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
+        const filtered = args.q ? pending.filter((e) => matchesQuery(e, args.q ?? "")) : pending;
+        const page = paginateItems(filtered, args.limit, args.cursor, (e) => e.id);
         return {
           ok: true,
           data: {
@@ -245,7 +277,8 @@ export function curateCommands(ops: CurateCommandOps) {
             office: snap.office,
             waiting: pending.length,
             pendingApplications: forms.applications.filter((a) => a.status === "wait").length,
-            events: list.map((e) => serializeEvent(e, codes)),
+            events: page.items.map((e) => serializeEvent(e, codes)),
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
           },
         };
       },
@@ -258,6 +291,7 @@ export function curateCommands(ops: CurateCommandOps) {
         status: s.optional(s.doc(s.oneOf("all", "wait", "ok", "no", "trash"), "Review status filter (default all)")),
         scope: s.optional(s.doc(s.oneOf("public", "polis", "link"), "Visibility scope filter")),
         limit: s.optional(s.doc(s.int(), "Maximum number of events to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         city: s.optional(s.object({ id: s.string(), name: s.string() })),
@@ -266,6 +300,7 @@ export function curateCommands(ops: CurateCommandOps) {
         places: s.array(s.string()),
         allowVisitors: s.boolean(),
         events: s.array(eventSummarySchema),
+        nextCursor: s.optional(s.string()),
       }),
       nextStep: "Check local device storage and retry curate.list.",
       async run(args) {
@@ -294,7 +329,7 @@ export function curateCommands(ops: CurateCommandOps) {
         }
         if (args.q !== undefined && args.q.trim() !== "") list = list.filter((e) => matchesQuery(e, args.q ?? ""));
         if (status !== "trash") list = [...list].sort((a, b) => b.start - a.start || (a.id < b.id ? -1 : 1));
-        if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
+        const page = paginateItems(list, args.limit, args.cursor, (e) => e.id);
         return {
           ok: true,
           data: {
@@ -303,7 +338,8 @@ export function curateCommands(ops: CurateCommandOps) {
             counts,
             places: snap.city?.places ?? [],
             allowVisitors: snap.city?.allowVisitors ?? false,
-            events: list.map((e) => serializeEvent(e, codes)),
+            events: page.items.map((e) => serializeEvent(e, codes)),
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
           },
         };
       },
@@ -352,8 +388,13 @@ export function curateCommands(ops: CurateCommandOps) {
       args: s.object({
         status: s.optional(s.doc(s.oneOf("all", ...FORM_REVIEW_STATUSES), "Application status filter (default all)")),
         limit: s.optional(s.doc(s.int(), "Maximum number of applications to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
-      ret: s.object({ waiting: s.int(), applications: s.array(applicationSummarySchema) }),
+      ret: s.object({
+        waiting: s.int(),
+        applications: s.array(applicationSummarySchema),
+        nextCursor: s.optional(s.string()),
+      }),
       nextStep: "Check local device storage and retry curate.applications.",
       async run(args) {
         const forms = await ops.readForms();
@@ -361,8 +402,15 @@ export function curateCommands(ops: CurateCommandOps) {
         const waiting = forms.applications.filter((a) => a.status === "wait").length;
         let list = forms.applications;
         if (args.status !== undefined && args.status !== "all") list = list.filter((a) => a.status === args.status);
-        if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
-        return { ok: true, data: { waiting, applications: list.map((a) => serializeApp(a, codes)) } };
+        const page = paginateItems(list, args.limit, args.cursor, (a) => a.id);
+        return {
+          ok: true,
+          data: {
+            waiting,
+            applications: page.items.map((a) => serializeApp(a, codes)),
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
       },
     }),
     review: cmd({

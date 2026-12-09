@@ -331,3 +331,112 @@ test("malformed archive inputs return invalid with retryable false and nextStep"
 
   device.dispose();
 });
+
+test("archive show, design, channels, list, search, and parseIntake enforce ret schemas and cursor pagination", async () => {
+  const device = start(archive, { me: ME, city: CITY, residents: [ME], roles: ["coordinator"] });
+  device.serve("ai", async (call) => {
+    if (call === "chat") return { text: '{"summary":"Tidied"}', model: "deepseek", tokens: 12, cut: false };
+    return {};
+  });
+  const model = device.model<ArchiveModel>("archive");
+
+  for (const spec of Object.values(model.commands)) {
+    expect(spec.ret).toBeDefined();
+  }
+
+  const c1 = await model.commands.newChannel.run({ title: "Chan One" });
+  const c2 = await model.commands.newChannel.run({ title: "Chan Two" });
+  const c3 = await model.commands.newChannel.run({ title: "Chan Three" });
+  expect(c1.ok && c2.ok && c3.ok).toBe(true);
+  if (!c1.ok || !c2.ok || !c3.ok) return;
+
+  const chPage1 = await model.commands.channels.run({ limit: 2 });
+  expect(chPage1.ok).toBe(true);
+  if (!chPage1.ok) return;
+  expect(chPage1.data.channels).toHaveLength(2);
+  expect(chPage1.data.nextCursor).toBeTruthy();
+  const chPage2 = await model.commands.channels.run({ limit: 2, cursor: chPage1.data.nextCursor ?? "" });
+  expect(chPage2.ok).toBe(true);
+  if (!chPage2.ok) return;
+  expect(chPage2.data.channels).toHaveLength(1);
+  expect(chPage2.data.nextCursor).toBeUndefined();
+
+  const b1 = await model.commands.addItem.run({ channel: c1.data.code, kind: "text", title: "Topic A", body: "Alpha match" });
+  const b2 = await model.commands.addItem.run({ channel: c1.data.code, kind: "text", title: "Topic B", body: "Beta match" });
+  const b3 = await model.commands.addItem.run({ channel: c1.data.code, kind: "text", title: "Topic C", body: "Gamma match" });
+  expect(b1.ok && b2.ok && b3.ok).toBe(true);
+  if (!b1.ok || !b2.ok || !b3.ok) return;
+
+  const listPage1 = await model.commands.list.run({ channel: c1.data.code, limit: 2 });
+  expect(listPage1.ok).toBe(true);
+  if (!listPage1.ok) return;
+  expect(listPage1.data.blocks).toHaveLength(2);
+  expect(listPage1.data.nextCursor).toBeTruthy();
+  const listPage2 = await model.commands.list.run({ channel: c1.data.code, limit: 2, cursor: listPage1.data.nextCursor ?? "" });
+  expect(listPage2.ok).toBe(true);
+  if (!listPage2.ok) return;
+  expect(listPage2.data.blocks).toHaveLength(1);
+  expect(listPage2.data.nextCursor).toBeUndefined();
+
+  const searchPage1 = await model.commands.search.run({ query: "match", limit: 2 });
+  expect(searchPage1.ok).toBe(true);
+  if (!searchPage1.ok) return;
+  expect(searchPage1.data.items).toHaveLength(2);
+  expect(searchPage1.data.nextCursor).toBe("2");
+  const searchPage2 = await model.commands.search.run({ query: "match", limit: 2, cursor: searchPage1.data.nextCursor ?? "" });
+  expect(searchPage2.ok).toBe(true);
+  if (!searchPage2.ok) return;
+  expect(searchPage2.data.items).toHaveLength(1);
+  expect(searchPage2.data.nextCursor).toBeUndefined();
+
+  const chanShow1 = await model.commands.show.run({ id: c1.data.code, limit: 2 });
+  expect(chanShow1.ok).toBe(true);
+  if (!chanShow1.ok) return;
+  expect(chanShow1.data.entity).toBe("channel");
+  expect(chanShow1.data.items).toHaveLength(2);
+  expect(chanShow1.data.nextCursor).toBeTruthy();
+  const chanShow2 = await model.commands.show.run({ id: c1.data.code, limit: 2, cursor: chanShow1.data.nextCursor ?? "" });
+  expect(chanShow2.ok).toBe(true);
+  if (!chanShow2.ok) return;
+  expect(chanShow2.data.items).toHaveLength(1);
+  expect(chanShow2.data.nextCursor).toBeUndefined();
+
+  await model.commands.comment.run({ id: b1.data.code, text: "First comment" });
+  await model.commands.comment.run({ id: b1.data.code, text: "Second comment" });
+  await model.commands.comment.run({ id: b1.data.code, text: "Third comment" });
+  const blockShow1 = await model.commands.show.run({ id: b1.data.code, limit: 2 });
+  expect(blockShow1.ok).toBe(true);
+  if (!blockShow1.ok) return;
+  expect(blockShow1.data.entity).toBe("block");
+  expect(blockShow1.data.comments).toHaveLength(2);
+  expect(blockShow1.data.nextCursor).toBeTruthy();
+  const blockShow2 = await model.commands.show.run({ id: b1.data.code, limit: 2, cursor: blockShow1.data.nextCursor ?? "" });
+  expect(blockShow2.ok).toBe(true);
+  if (!blockShow2.ok) return;
+  expect(blockShow2.data.comments).toHaveLength(1);
+  expect(blockShow2.data.nextCursor).toBeUndefined();
+
+  const intake1 = await model.commands.parseIntake.run({
+    text: "https://example.org/a\nhttps://example.org/b\nhttps://example.org/c",
+    limit: 2,
+  });
+  expect(intake1.ok).toBe(true);
+  if (!intake1.ok) return;
+  expect(intake1.data.items).toHaveLength(2);
+  expect(intake1.data.nextCursor).toBe("2");
+  const intake2 = await model.commands.parseIntake.run({
+    text: "https://example.org/a\nhttps://example.org/b\nhttps://example.org/c",
+    limit: 2,
+    cursor: intake1.data.nextCursor ?? "",
+  });
+  expect(intake2.ok).toBe(true);
+  if (!intake2.ok) return;
+  expect(intake2.data.items).toHaveLength(1);
+  expect(intake2.data.nextCursor).toBeUndefined();
+
+  const designed = await model.commands.design.run({ payload: { mode: "minutes", title: "Notes", text: "Hello" } });
+  expect(designed.ok).toBe(true);
+  if (designed.ok) expect(designed.data.result).toEqual({ summary: "Tidied" });
+
+  device.dispose();
+});

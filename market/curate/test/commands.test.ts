@@ -206,4 +206,82 @@ describe("curate commands", () => {
     expect(reviewedApp.ok).toBe(true);
     device.dispose();
   });
+
+  test("curate inbox, list, and applications paginate via limit and cursor", async () => {
+    const { device, model } = setup();
+    device.seed(VIS, {
+      type: "ev/event",
+      key: "workshop",
+      to: CITY,
+      at: NOW - 40_000,
+      body: { title: "ZK Workshop", start: NOW + 8 * HOUR, end: NOW + 10 * HOUR, place: "Lab", about: "Circuits" },
+    });
+    device.seed(CUR, {
+      type: "form/def",
+      key: `host-apply:${CITY}`,
+      to: CITY,
+      at: NOW - 80_000,
+      body: {
+        scope: "host-apply",
+        target: CITY,
+        title: "Host application",
+        open: true,
+        fields: [{ id: "bio", kind: "text", label: "About you", required: true }],
+      },
+    });
+    for (let i = 0; i < 3; i++) {
+      device.seed(`did:zu:applicant${i}`, {
+        type: "form/entry",
+        key: `app-${i}`,
+        to: CITY,
+        at: NOW - 30_000 + i * 1_000,
+        body: {
+          form: `host-apply:${CITY}`,
+          target: CITY,
+          answers: { bio: `Applicant ${i}` },
+          at: NOW - 30_000 + i * 1_000,
+        },
+      });
+    }
+    await device.settle();
+
+    for (const spec of Object.values(model.commands)) {
+      expect(spec.ret).toBeDefined();
+    }
+
+    const in1 = await model.commands.inbox.run({ limit: 2 });
+    expect(in1.ok).toBe(true);
+    if (!in1.ok) return;
+    expect(in1.data.events).toHaveLength(2);
+    expect(in1.data.nextCursor).toBeTruthy();
+    const in2 = await model.commands.inbox.run({ limit: 2, cursor: in1.data.nextCursor ?? "" });
+    expect(in2.ok).toBe(true);
+    if (!in2.ok) return;
+    expect(in2.data.events).toHaveLength(1);
+    expect(in2.data.nextCursor).toBeUndefined();
+
+    const ls1 = await model.commands.list.run({ limit: 2 });
+    expect(ls1.ok).toBe(true);
+    if (!ls1.ok) return;
+    expect(ls1.data.events).toHaveLength(2);
+    expect(ls1.data.nextCursor).toBeTruthy();
+    const ls2 = await model.commands.list.run({ limit: 2, cursor: ls1.data.nextCursor ?? "" });
+    expect(ls2.ok).toBe(true);
+    if (!ls2.ok) return;
+    expect(ls2.data.events).toHaveLength(1);
+    expect(ls2.data.nextCursor).toBeUndefined();
+
+    const ap1 = await model.commands.applications.run({ limit: 2 });
+    expect(ap1.ok).toBe(true);
+    if (!ap1.ok) return;
+    expect(ap1.data.applications).toHaveLength(2);
+    expect(ap1.data.nextCursor).toBeTruthy();
+    const ap2 = await model.commands.applications.run({ limit: 2, cursor: ap1.data.nextCursor ?? "" });
+    expect(ap2.ok).toBe(true);
+    if (!ap2.ok) return;
+    expect(ap2.data.applications).toHaveLength(1);
+    expect(ap2.data.nextCursor).toBeUndefined();
+
+    device.dispose();
+  });
 });

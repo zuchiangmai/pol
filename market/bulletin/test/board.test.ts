@@ -232,3 +232,42 @@ test("bulletinUnit is order-invariant and ignores unrelated records without real
   expect(view.notices.map((n) => n.body.text)).toEqual(["新版本"]);
   expect(view.admittedAt.get("did:zu:bob")).toBe(NOW - 1_000);
 });
+
+test("bulletin.list and bulletin.today paginate deterministically with limit and cursor", async () => {
+  const device = start(bulletin, { me: "did:zu:ada", roles: ["coordinator"], now: NOW, offline: true, hangHost: true });
+  device.seed("did:zu:ada", { type: "notice/post", key: "n1", to: "did:zu:city", at: NOW - 3_000, body: { text: "Notice 1" } });
+  device.seed("did:zu:ada", { type: "notice/post", key: "n2", to: "did:zu:city", at: NOW - 2_000, body: { text: "Notice 2" } });
+  device.seed("did:zu:ada", { type: "notice/post", key: "n3", to: "did:zu:city", at: NOW - 1_000, body: { text: "Notice 3" } });
+  const model = device.model<BulletinModel>("bulletin");
+
+  for (const spec of Object.values(model.commands)) {
+    expect(spec.ret).toBeDefined();
+  }
+
+  const p1 = await model.commands.list.run({ limit: 2 });
+  expect(p1.ok).toBe(true);
+  if (!p1.ok) return;
+  expect(p1.data.notices).toHaveLength(2);
+  expect(p1.data.nextCursor).toBeTruthy();
+
+  const p2 = await model.commands.list.run({ limit: 2, cursor: p1.data.nextCursor ?? "" });
+  expect(p2.ok).toBe(true);
+  if (!p2.ok) return;
+  expect(p2.data.notices).toHaveLength(1);
+  expect(p2.data.nextCursor).toBeUndefined();
+  expect([...p1.data.notices, ...p2.data.notices].map((n) => n.text)).toEqual(["Notice 3", "Notice 2", "Notice 1"]);
+
+  const t1 = await model.commands.today.run({ limit: 2 });
+  expect(t1.ok).toBe(true);
+  if (!t1.ok) return;
+  expect(t1.data.notices).toHaveLength(2);
+  expect(t1.data.nextCursor).toBe("2");
+
+  const t2 = await model.commands.today.run({ limit: 2, cursor: t1.data.nextCursor ?? "" });
+  expect(t2.ok).toBe(true);
+  if (!t2.ok) return;
+  expect(t2.data.notices).toHaveLength(1);
+  expect(t2.data.nextCursor).toBeUndefined();
+
+  device.dispose();
+});

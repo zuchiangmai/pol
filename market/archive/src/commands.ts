@@ -76,6 +76,43 @@ interface ArchiveCommandOps {
 
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
+const anyDefinedSchema: Schema<unknown> = {
+  is: (value: unknown): value is unknown => value !== undefined,
+  field: { type: "any" },
+};
+
+function parseCursorOffset(cursor: string | undefined, totalLen: number): number {
+  const trimmed = cursor?.trim() ?? "";
+  if (trimmed === "") return 0;
+  const match = /^(?:offset:)?(\d+)$/.exec(trimmed);
+  return match ? Math.min(totalLen, Number.parseInt(match[1] ?? "0", 10)) : totalLen;
+}
+
+function paginateItems<T>(
+  all: readonly T[],
+  limit: number | undefined,
+  cursor: string | undefined,
+  keyOf?: (item: T) => string,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  let start = 0;
+  if (trimmed !== "") {
+    const matched = keyOf ? all.findIndex((item) => keyOf(item) === trimmed) : -1;
+    start = matched >= 0 ? matched + 1 : parseCursorOffset(trimmed, all.length);
+  }
+  if (limit === undefined && trimmed === "") {
+    return { items: all };
+  }
+  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : all.length;
+  const page = cap === 0 ? [] : all.slice(start, start + cap);
+  if (cap === 0 || start + page.length >= all.length) {
+    return { items: page };
+  }
+  const last = page.at(-1);
+  const lastKey = last !== undefined && keyOf ? keyOf(last) : "";
+  return { items: page, nextCursor: lastKey !== "" ? lastKey : String(start + page.length) };
+}
+
 const pictureSchema = s.object({
   bytes: s.doc(s.bytes(MAX_FILE_BYTES), "Image bytes"),
   type: s.doc(s.text(120), "Image MIME type"),
@@ -404,10 +441,12 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         query: s.optional(s.doc(s.string(256), "Filter channels by title or description")),
         by: s.optional(s.doc(s.string(128), "Filter channels by creator DID")),
         limit: s.optional(s.doc(s.int(), "Maximum number of channels to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         count: s.int(),
         channels: s.array(channelSummarySchema),
+        nextCursor: s.optional(s.string()),
       }),
       run: (args) =>
         guard("Check local device storage and retry archive.channels.", async () => {
@@ -424,12 +463,13 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             list = list.filter((c) => c.title.toLowerCase().includes(needle) || c.about.toLowerCase().includes(needle));
           }
           list.sort((a, b) => b.updated - a.updated || (a.id < b.id ? -1 : 1));
-          if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
+          const page = paginateItems(list, args.limit, args.cursor, (c) => c.id);
           return {
             ok: true,
             data: {
-              count: list.length,
-              channels: list.map((c) => serializeChannel(c, snap, codes)),
+              count: page.items.length,
+              channels: page.items.map((c) => serializeChannel(c, snap, codes)),
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
             },
           };
         }),
@@ -446,11 +486,13 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         query: s.optional(s.doc(s.string(256), "Filter by title, body, URL, or site")),
         includeHidden: s.optional(s.doc(s.boolean(), "Include hidden blocks visible to you")),
         limit: s.optional(s.doc(s.int(), "Maximum number of blocks to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         count: s.int(),
         channelId: s.optional(s.string()),
         blocks: s.array(blockSummarySchema),
+        nextCursor: s.optional(s.string()),
       }),
       errs: {
         not_found: "Channel not found.",
@@ -482,13 +524,14 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             const needle = args.query.trim().toLowerCase();
             blocks = blocks.filter((b) => [b.title, b.body, b.url, b.desc, b.site].some((text) => text.toLowerCase().includes(needle)));
           }
-          if (args.limit !== undefined) blocks = blocks.slice(0, Math.max(0, Math.trunc(args.limit)));
+          const page = paginateItems(blocks, args.limit, args.cursor, (b) => b.id);
           return {
             ok: true,
             data: {
-              count: blocks.length,
+              count: page.items.length,
               ...(channelId !== undefined ? { channelId } : {}),
-              blocks: blocks.map((b) => serializeBlock(b, codes)),
+              blocks: page.items.map((b) => serializeBlock(b, codes)),
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
             },
           };
         }),
@@ -500,6 +543,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         query: s.optional(s.doc(s.string(256), "Search query string")),
         channel: s.optional(s.doc(s.string(256), "Optional channel ID, short code, or slug to narrow search")),
         limit: s.optional(s.doc(s.int(), "Maximum hits per section")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         query: s.string(),
@@ -523,12 +567,13 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             text: s.string(),
           }),
         ),
+        nextCursor: s.optional(s.string()),
       }),
       run: (args) =>
         guard("Check local storage and retry archive.search.", async () => {
           const snap = await ops.readArchive();
           const q = (args.query ?? "").trim();
-          const items: {
+          const allItems: {
             readonly id: string;
             readonly code: string;
             readonly kind: ArcKind;
@@ -537,14 +582,14 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             readonly channelTitle?: string;
             readonly snippet?: string;
           }[] = [];
-          const lines: {
+          const allLines: {
             readonly id: string;
             readonly code: string;
             readonly title: string;
             readonly t: number;
             readonly text: string;
           }[] = [];
-          if (q === "") return { ok: true, data: { query: "", items, lines } };
+          if (q === "") return { ok: true, data: { query: "", items: allItems, lines: allLines } };
           const needle = q.toLowerCase();
           const codes = blockCodeMap(snap);
           let pool: Block[];
@@ -555,15 +600,14 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           } else {
             pool = [...snap.blocks.values()].filter((b) => b.may.see).sort((a, b) => b.at - a.at);
           }
-          const cap = args.limit !== undefined ? Math.max(0, Math.trunc(args.limit)) : 100;
           for (const b of pool) {
             const code = codes.get(b.id) ?? shortCodeOfId(b.id, codes);
             const firstChanId = b.in[0]?.chan;
             const firstChan = firstChanId ? snap.chans.get(firstChanId) : undefined;
             const fields = [b.title, b.body, b.desc, b.site, firstChan?.title ?? ""];
-            if (items.length < cap && fields.some((f) => f.toLowerCase().includes(needle))) {
+            if (fields.some((f) => f.toLowerCase().includes(needle))) {
               const snippetSrc = b.body.toLowerCase().includes(needle) ? b.body : b.desc.toLowerCase().includes(needle) ? b.desc : "";
-              items.push({
+              allItems.push({
                 id: b.id,
                 code,
                 kind: b.kind,
@@ -572,13 +616,12 @@ export function archiveCommands(ops: ArchiveCommandOps) {
                 ...(snippetSrc ? { snippet: snippetSrc.slice(0, 160) } : {}),
               });
             }
-            if ((b.kind === "audio" || b.kind === "deck") && b.take && lines.length < cap) {
+            if ((b.kind === "audio" || b.kind === "deck") && b.take) {
               const tape = snap.tapes.get(b.take);
               if (tape) {
                 for (const seg of tape.segs) {
-                  if (lines.length >= cap) break;
                   if (seg.text.toLowerCase().includes(needle)) {
-                    lines.push({
+                    allLines.push({
                       id: b.id,
                       code,
                       title: b.title,
@@ -590,7 +633,21 @@ export function archiveCommands(ops: ArchiveCommandOps) {
               }
             }
           }
-          return { ok: true, data: { query: q, items, lines } };
+          const maxLen = Math.max(allItems.length, allLines.length);
+          const start = parseCursorOffset(args.cursor, maxLen);
+          const cap = args.limit !== undefined ? Math.max(0, Math.trunc(args.limit)) : 100;
+          const items = cap === 0 ? [] : allItems.slice(start, start + cap);
+          const lines = cap === 0 ? [] : allLines.slice(start, start + cap);
+          const hasMore = cap > 0 && (start + items.length < allItems.length || start + lines.length < allLines.length);
+          return {
+            ok: true,
+            data: {
+              query: q,
+              items,
+              lines,
+              ...(hasMore ? { nextCursor: String(start + cap) } : {}),
+            },
+          };
         }),
     }),
     show: cmd({
@@ -598,11 +655,43 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       effect: "read",
       args: s.object({
         id: s.doc(s.text(256), "Block or channel ID, ref, short code, or slug"),
+        limit: s.optional(s.doc(s.int(), "Maximum number of items or comments to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+      }),
+      ret: s.object({
+        entity: s.oneOf("block", "channel"),
+        block: s.optional(blockSummarySchema),
+        channel: s.optional(channelSummarySchema),
+        comments: s.optional(
+          s.array(
+            s.object({
+              id: s.string(),
+              by: s.string(),
+              at: s.int(),
+              text: s.string(),
+            }),
+            10_000,
+          ),
+        ),
+        files: s.optional(
+          s.array(
+            s.object({
+              file: s.string(),
+              size: s.int(),
+              type: s.string(),
+              name: s.string(),
+            }),
+            1_000,
+          ),
+        ),
+        items: s.optional(s.array(blockSummarySchema, 10_000)),
+        tapeSegments: s.optional(s.int()),
+        nextCursor: s.optional(s.string()),
       }),
       errs: {
         not_found: "Item not found",
       },
-      run: ({ id }) =>
+      run: ({ id, limit, cursor }) =>
         guard<{
           readonly entity: "block" | "channel";
           readonly block?: ReturnType<typeof serializeBlock>;
@@ -616,26 +705,29 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           readonly files?: Block["files"];
           readonly items?: readonly ReturnType<typeof serializeBlock>[];
           readonly tapeSegments?: number;
+          readonly nextCursor?: string;
         }>("Run archive.list to verify IDs and retry archive.show.", async () => {
           const snap = await ops.readArchive();
           const b = resolveBlock(id, snap);
           if (b) {
             const codes = blockCodeMap(snap);
-            const comments = (snap.comments.get(b.id) ?? []).map((c) => ({
+            const allComments = (snap.comments.get(b.id) ?? []).map((c) => ({
               id: c.id,
               by: c.by,
               at: c.at,
               text: c.body.text,
             }));
+            const page = paginateItems(allComments, limit, cursor, (c) => c.id);
             const tape = b.take ? snap.tapes.get(b.take) : undefined;
             return {
               ok: true,
               data: {
                 entity: "block" as const,
                 block: serializeBlock(b, codes),
-                comments,
+                comments: page.items,
                 ...(b.files ? { files: b.files } : {}),
                 ...(tape ? { tapeSegments: tape.segs.length } : {}),
+                ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
               },
             };
           }
@@ -643,12 +735,15 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           if (c) {
             const cCodes = channelCodeMap(snap);
             const bCodes = blockCodeMap(snap);
+            const allItems = orderedChannelBlocks(snap, c);
+            const page = paginateItems(allItems, limit, cursor, (x) => x.id);
             return {
               ok: true,
               data: {
                 entity: "channel" as const,
                 channel: serializeChannel(c, snap, cCodes),
-                items: orderedChannelBlocks(snap, c).map((item) => serializeBlock(item, bCodes)),
+                items: page.items.map((item) => serializeBlock(item, bCodes)),
+                ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
               },
             };
           }
@@ -661,6 +756,8 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       args: s.object({
         text: s.doc(s.string(100_000), "Raw pasted text containing URLs and/or notes"),
         channel: s.optional(s.doc(s.string(256), "Optional channel ID or short code to check existing URLs against")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of parsed items to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         items: s.array(
@@ -672,11 +769,12 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             duplicate: s.boolean(),
           }),
         ),
+        nextCursor: s.optional(s.string()),
       }),
       errs: {
         not_found: "Channel not found.",
       },
-      run: ({ text, channel }) =>
+      run: ({ text, channel, limit, cursor }) =>
         guard("Pass text to parse and retry archive.parseIntake.", async () => {
           const snap = await ops.readArchive();
           const existingUrls: string[] = [];
@@ -687,9 +785,13 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           } else {
             for (const b of snap.blocks.values()) if (b.may.see && b.url) existingUrls.push(b.url);
           }
+          const page = paginateItems(parseIntakeText(text, existingUrls), limit, cursor);
           return {
             ok: true,
-            data: { items: parseIntakeText(text, existingUrls) },
+            data: {
+              items: page.items,
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+            },
           };
         }),
     }),
@@ -1593,6 +1695,9 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       effect: "write",
       args: s.object({
         payload: s.doc(s.object({}), "Structured design assistant request payload"),
+      }),
+      ret: s.object({
+        result: s.optional(s.doc(anyDefinedSchema, "Structured or text AI design output")),
       }),
       run: ({ payload }) =>
         guard("Check city AI service availability and retry archive.design.", async () => {

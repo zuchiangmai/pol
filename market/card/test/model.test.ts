@@ -151,3 +151,62 @@ test("cold-start saveCard resolves seeded garden handle before writing fallback 
   });
   device.dispose();
 });
+
+test("card.list and card.get paginate with limit and cursor", async () => {
+  const device = start(app, {
+    me: ADA,
+    city: CITY,
+    roles: ["coordinator"],
+    residents: [ADA, BOB, CHARLIE],
+    offline: true,
+    hangHost: true,
+  });
+  device.seed(ADA, {
+    type: "site/card",
+    key: "card",
+    to: CITY,
+    body: {
+      name: "Ada",
+      bio: "Bio A",
+      links: [
+        { kind: "telegram", label: "TG", url: "", value: "@ada" },
+        { kind: "github", label: "GH", url: "", value: "ada" },
+        { kind: "email", label: "Email", url: "", value: "ada@zuzalu.org" },
+      ],
+    },
+  });
+  device.seed(BOB, { type: "site/card", key: "card", to: CITY, body: { name: "Bob", bio: "Bio B", links: [] } });
+  device.seed(CHARLIE, { type: "site/card", key: "card", to: CITY, body: { name: "Charlie", bio: "Bio C", links: [] } });
+  const handed = device.allShown().find((s) => s.view === "card");
+  const model = handed?.api as CardModel;
+
+  for (const spec of Object.values(model.commands)) {
+    expect(spec.ret).toBeDefined();
+  }
+
+  const list1 = await model.commands.list.run({ limit: 2 });
+  expect(list1.ok).toBe(true);
+  if (!list1.ok) return;
+  expect(list1.data.cards).toHaveLength(2);
+  expect(list1.data.nextCursor).toBeTruthy();
+
+  const list2 = await model.commands.list.run({ limit: 2, cursor: list1.data.nextCursor ?? "" });
+  expect(list2.ok).toBe(true);
+  if (!list2.ok) return;
+  expect(list2.data.cards).toHaveLength(1);
+  expect(list2.data.nextCursor).toBeUndefined();
+
+  const get1 = await model.commands.get.run({ limit: 2 });
+  expect(get1.ok).toBe(true);
+  if (!get1.ok) return;
+  expect(get1.data.contacts).toHaveLength(2);
+  expect(get1.data.nextCursor).toBe("2");
+
+  const get2 = await model.commands.get.run({ limit: 2, cursor: get1.data.nextCursor ?? "" });
+  expect(get2.ok).toBe(true);
+  if (!get2.ok) return;
+  expect(get2.data.contacts).toHaveLength(1);
+  expect(get2.data.nextCursor).toBeUndefined();
+
+  device.dispose();
+});

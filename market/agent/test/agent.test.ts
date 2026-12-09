@@ -127,3 +127,40 @@ test("assistant falls back cleanly to single-turn svc.ai when svc.agent is absen
   expect(listed.ok).toBe(true);
   if (listed.ok) expect(listed.data.jobs).toHaveLength(1);
 });
+
+test("agent.list supports multi-page cursor traversal and omits nextCursor on final page", async () => {
+  const device = start(agentApp, { me: "did:zu:ada" });
+  device.serve("agent", async (call) => {
+    if (call === "list") {
+      return {
+        jobs: [
+          { job: "ag_3", state: "done", ask: "Third", steps: 1, tokens: 30, createdAt: 300, updatedAt: 310 },
+          { job: "ag_2", state: "done", ask: "Second", steps: 1, tokens: 20, createdAt: 200, updatedAt: 210 },
+          { job: "ag_1", state: "done", ask: "First", steps: 1, tokens: 10, createdAt: 100, updatedAt: 110 },
+        ],
+      };
+    }
+    return {};
+  });
+  await settle();
+  const model = device.model<AgentModel>("agent");
+
+  for (const spec of Object.values(model.commands)) {
+    expect(spec.ret).toBeDefined();
+  }
+
+  const page1 = await model.commands.list.run({ limit: 2 });
+  expect(page1.ok).toBe(true);
+  if (!page1.ok) return;
+  expect(page1.data.total).toBe(3);
+  expect(page1.data.jobs.map((j) => j.job)).toEqual(["ag_3", "ag_2"]);
+  expect(page1.data.nextCursor).toBe("ag_2");
+
+  const page2 = await model.commands.list.run({ limit: 2, cursor: page1.data.nextCursor ?? "" });
+  expect(page2.ok).toBe(true);
+  if (!page2.ok) return;
+  expect(page2.data.jobs.map((j) => j.job)).toEqual(["ag_1"]);
+  expect(page2.data.nextCursor).toBeUndefined();
+
+  device.dispose();
+});

@@ -568,6 +568,36 @@ type RetOf<D> = {
   readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
 };
 
+function paginateEventItems<T>(
+  all: readonly T[],
+  limit: number | undefined,
+  cursor: string | undefined,
+  keyOf?: (item: T) => string,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  let start = 0;
+  if (trimmed !== "") {
+    const matched = keyOf ? all.findIndex((item) => keyOf(item) === trimmed) : -1;
+    if (matched >= 0) {
+      start = matched + 1;
+    } else {
+      const match = /^(?:offset:)?(\d+)$/.exec(trimmed);
+      start = match ? Math.min(all.length, Number.parseInt(match[1] ?? "0", 10)) : all.length;
+    }
+  }
+  if (limit === undefined && trimmed === "") {
+    return { items: all };
+  }
+  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : all.length;
+  const page = cap === 0 ? [] : all.slice(start, start + cap);
+  if (cap === 0 || start + page.length >= all.length) {
+    return { items: page };
+  }
+  const last = page.at(-1);
+  const lastKey = last !== undefined && keyOf ? keyOf(last) : "";
+  return { items: page, nextCursor: lastKey !== "" ? lastKey : String(start + page.length) };
+}
+
 export function eventsCommands(ops: EventsCommandOps) {
   const guard = async <T>(nextStep: string, fn: () => Promise<ActionOutcome<T>>): Promise<ActionOutcome<T>> => {
     try {
@@ -603,10 +633,12 @@ export function eventsCommands(ops: EventsCommandOps) {
         season: s.optional(s.doc(s.string(256), "Filter events belonging to this Season short code, slug, or ID")),
         includeSeasons: s.optional(s.doc(s.boolean(), "Include Season container records (default false)")),
         limit: s.optional(s.doc(s.int(), "Maximum number of events to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         total: s.int(),
         items: s.array(summarySchema),
+        nextCursor: s.optional(s.string()),
       }),
       run: (args) =>
         guard("Check local device storage and retry events.list.", async () => {
@@ -620,8 +652,9 @@ export function eventsCommands(ops: EventsCommandOps) {
             args.tag === undefined &&
             args.season === undefined &&
             args.includeSeasons === true;
-          if (simpleRange) {
-            const ranged = await ops.queryRange(args.from as number, args.until as number, args.limit);
+          const trimmedCursor = args.cursor?.trim() ?? "";
+          if (simpleRange && args.limit === undefined && trimmedCursor === "") {
+            const ranged = await ops.queryRange(args.from as number, args.until as number);
             return { ok: true, data: { total: ranged.length, items: ranged.map((e) => serializeSummary(e, codes, now)) } };
           }
           let list: readonly Ev[] = hasRange
@@ -652,8 +685,15 @@ export function eventsCommands(ops: EventsCommandOps) {
             list = list.filter((e) => e.title.toLowerCase().includes(needle) || e.place.toLowerCase().includes(needle));
           }
           const total = list.length;
-          if (args.limit !== undefined) list = list.slice(0, Math.max(0, Math.trunc(args.limit)));
-          return { ok: true, data: { total, items: list.map((e) => serializeSummary(e, codes, now)) } };
+          const page = paginateEventItems(list, args.limit, args.cursor, (e) => e.id);
+          return {
+            ok: true,
+            data: {
+              total,
+              items: page.items.map((e) => serializeSummary(e, codes, now)),
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+            },
+          };
         }),
     }),
     show: cmd({
@@ -661,6 +701,8 @@ export function eventsCommands(ops: EventsCommandOps) {
       effect: "read",
       args: s.object({
         event: s.doc(s.text(256), "Event short code, slug, record key, or full did~key ID"),
+        limit: s.optional(s.doc(s.int(), "Maximum number of host faces to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         id: s.string(),
@@ -683,13 +725,15 @@ export function eventsCommands(ops: EventsCommandOps) {
             rate: s.optional(s.number()),
           }),
         ),
+        nextCursor: s.optional(s.string()),
       }),
       errs: { not_found: "Event not found." },
-      run: ({ event }) =>
+      run: ({ event, limit, cursor }) =>
         withEvent(event, "Run events.list to inspect valid event short codes and IDs.", async (e, { snap, now, codes }) => {
           const view = publicEventOf(snap, eventKeyOf(e), now);
           if (!view) return notFoundEvent();
           const sp = spaceStatusOf(snap, e.id);
+          const facePage = paginateEventItems(hostFaces(e), limit, cursor);
           return {
             ok: true,
             data: {
@@ -697,9 +741,10 @@ export function eventsCommands(ops: EventsCommandOps) {
               code: codes.get(e.id) ?? shortCodeOfId(e.id, codes),
               slug: recordSlug(e.id, e.title, codes),
               view,
-              hostFaces: hostFaces(e),
+              hostFaces: facePage.items,
               ...(sp ? { space: { id: sp.spaceId, name: sp.spaceName, state: sp.standing } } : {}),
               ...(view.access.canManageGuests ? { counts: serializeCounts(attendanceCounts(e)) } : {}),
+              ...(facePage.nextCursor !== undefined ? { nextCursor: facePage.nextCursor } : {}),
             },
           };
         }),
@@ -709,6 +754,8 @@ export function eventsCommands(ops: EventsCommandOps) {
       effect: "read",
       args: s.object({
         includeEvents: s.optional(s.doc(s.boolean(), "Include the events belonging to each Season")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of Seasons to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         total: s.int(),
@@ -725,16 +772,18 @@ export function eventsCommands(ops: EventsCommandOps) {
             events: s.optional(s.array(summarySchema)),
           }),
         ),
+        nextCursor: s.optional(s.string()),
       }),
       run: (args) =>
         guard("Check local device storage and retry events.seasons.", async () => {
           const { snap, now, codes } = await ops.readState();
           const list = seasonsOf(snap);
+          const page = paginateEventItems(list, args.limit, args.cursor, (season) => season.id);
           return {
             ok: true,
             data: {
               total: list.length,
-              seasons: list.map((season) => {
+              seasons: page.items.map((season) => {
                 const members = eventsIn(snap, season.id);
                 return {
                   id: season.id,
@@ -748,6 +797,7 @@ export function eventsCommands(ops: EventsCommandOps) {
                   ...(args.includeEvents === true ? { events: members.map((m) => serializeSummary(m, codes, now)) } : {}),
                 };
               }),
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
             },
           };
         }),
@@ -755,7 +805,10 @@ export function eventsCommands(ops: EventsCommandOps) {
     spaces: cmd({
       doc: "List city spaces and active space hold counts known locally.",
       effect: "read",
-      args: s.object({}),
+      args: s.object({
+        limit: s.optional(s.doc(s.int(), "Maximum number of spaces to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+      }),
       ret: s.object({
         spaces: s.array(
           s.object({
@@ -765,18 +818,26 @@ export function eventsCommands(ops: EventsCommandOps) {
             holds: s.int(),
           }),
         ),
+        nextCursor: s.optional(s.string()),
       }),
-      run: () =>
+      run: (args) =>
         guard("Check local device storage and retry events.spaces.", async () => {
           const { snap } = await ops.readState();
           const holds = snap.city?.spaceHolds ?? [];
-          const spaces = (snap.city?.spaces ?? []).map((sp) => ({
+          const allSpaces = (snap.city?.spaces ?? []).map((sp) => ({
             id: sp.id,
             name: sp.name,
             rule: sp.rule,
             holds: holds.filter((h) => h.space === sp.id && h.standing !== "no").length,
           }));
-          return { ok: true, data: { spaces } };
+          const page = paginateEventItems(allSpaces, args.limit, args.cursor, (sp) => sp.id);
+          return {
+            ok: true,
+            data: {
+              spaces: page.items,
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+            },
+          };
         }),
     }),
     guests: cmd({
@@ -810,6 +871,7 @@ export function eventsCommands(ops: EventsCommandOps) {
           ),
           nextCursor: s.optional(s.string()),
         }),
+        nextCursor: s.optional(s.string()),
       }),
       run: (args) =>
         withEvent(args.event, "Verify host permissions and event ID via events.list, then retry.", async (e, { snap }) => {
@@ -832,7 +894,14 @@ export function eventsCommands(ops: EventsCommandOps) {
             (who) => handles.get(who) ?? who,
           );
           if (!out.ok) return failWithNextStep(out, "Verify host permissions and filter parameters, then retry events.guests.");
-          return { ok: true, data: { counts: serializeCounts(out.data.counts), recent: out.data.recent } };
+          return {
+            ok: true,
+            data: {
+              counts: serializeCounts(out.data.counts),
+              recent: out.data.recent,
+              ...(out.data.recent.nextCursor !== undefined ? { nextCursor: out.data.recent.nextCursor } : {}),
+            },
+          };
         }),
     }),
     exportGuests: cmd({
@@ -840,6 +909,8 @@ export function eventsCommands(ops: EventsCommandOps) {
       effect: "read",
       args: s.object({
         event: s.doc(s.text(256), "Event short code, slug, key, or ID"),
+        limit: s.optional(s.doc(s.int(), "Maximum number of guest rows to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         eventId: s.string(),
@@ -859,16 +930,18 @@ export function eventsCommands(ops: EventsCommandOps) {
             source: s.optional(s.oneOf("self", "host", "door")),
           }),
         ),
+        nextCursor: s.optional(s.string()),
       }),
       errs: {
         not_found: "Event not found.",
         forbidden: "Only hosts can export the guest list.",
       },
-      run: ({ event }) =>
+      run: ({ event, limit, cursor }) =>
         withEvent(event, "Verify host permissions and retry events.exportGuests.", async (e, { snap, codes }) => {
           const handles = await ops.handles();
           const out = exportGuestsData(snap, eventKeyOf(e), (who) => handles.get(who) ?? who);
           if (!out.ok) return failWithNextStep(out, "Sign in as a host or coordinator of this event before exporting guests.");
+          const page = paginateEventItems(out.data.guests, limit, cursor, (g) => g.who);
           return {
             ok: true,
             data: {
@@ -876,7 +949,8 @@ export function eventsCommands(ops: EventsCommandOps) {
               code: codes.get(e.id) ?? shortCodeOfId(e.id, codes),
               filename: out.data.name,
               csv: out.data.text,
-              guests: out.data.guests,
+              guests: page.items,
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
             },
           };
         }),
@@ -1282,15 +1356,24 @@ export function eventsCommands(ops: EventsCommandOps) {
       effect: "read",
       args: s.object({
         event: s.doc(s.text(256), "Event short code, slug, key, or ID"),
+        limit: s.optional(s.doc(s.int(), "Maximum number of cover items to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         items: s.array(s.object({ id: s.string(), type: s.string(), title: s.string() })),
+        nextCursor: s.optional(s.string()),
       }),
-      run: ({ event }) =>
-        withEvent(event, "Verify event ID via events.list and retry events.covers.", async (e) => ({
-          ok: true,
-          data: { items: await ops.covers(e.id) },
-        })),
+      run: ({ event, limit, cursor }) =>
+        withEvent(event, "Verify event ID via events.list and retry events.covers.", async (e) => {
+          const page = paginateEventItems(await ops.covers(e.id), limit, cursor, (item) => item.id);
+          return {
+            ok: true,
+            data: {
+              items: page.items,
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+            },
+          };
+        }),
     }),
     linkCard: cmd({
       doc: "Fetch OpenGraph link preview metadata for a URL via the city link service.",
@@ -1315,15 +1398,24 @@ export function eventsCommands(ops: EventsCommandOps) {
       args: s.object({
         query: s.doc(s.string(120), "Place search query"),
         lang: s.optional(s.doc(s.string(16), "Preferred language code (en, de, fr)")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of place suggestions to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         items: s.array(s.object({ label: s.string(), place: s.string() })),
+        nextCursor: s.optional(s.string()),
       }),
-      run: ({ query, lang }) =>
-        guard("Ensure the city geo service is enabled and retry events.places.", async () => ({
-          ok: true,
-          data: { items: await ops.places(query, lang ?? "en") },
-        })),
+      run: ({ query, lang, limit, cursor }) =>
+        guard("Ensure the city geo service is enabled and retry events.places.", async () => {
+          const page = paginateEventItems(await ops.places(query, lang ?? "en"), limit, cursor);
+          return {
+            ok: true,
+            data: {
+              items: page.items,
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+            },
+          };
+        }),
     }),
     importFrom: cmd({
       doc: "Import events from an external Social Layer group URL into this city.",
