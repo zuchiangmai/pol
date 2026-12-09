@@ -69,6 +69,7 @@ export interface AgentRunnerOptions {
   readonly hub?: CityServiceHub;
   readonly meter: Meter;
   readonly getSandbox: () => SandboxBackend | undefined;
+  readonly onJobClosed?: (jobId: string) => void;
   readonly now?: () => number;
 }
 
@@ -154,6 +155,7 @@ export class AgentRunner {
   private readonly hub?: CityServiceHub;
   private readonly meter: Meter;
   private readonly getSandbox: () => SandboxBackend | undefined;
+  private readonly onJobClosed?: (jobId: string) => void;
   private readonly now: () => number;
   private readonly active = new Map<string, ActiveRun>();
   private disposed = false;
@@ -168,6 +170,7 @@ export class AgentRunner {
     if (opts.hub) this.hub = opts.hub;
     this.meter = opts.meter;
     this.getSandbox = opts.getSandbox;
+    if (opts.onJobClosed) this.onJobClosed = opts.onJobClosed;
     this.now = opts.now ?? Date.now;
   }
 
@@ -300,6 +303,7 @@ export class AgentRunner {
       active.stopped = true;
       active.controller.abort(new Error("stopped by user"));
     }
+    this.releaseJobSession(job.id);
     if (job.state === "done" || job.state === "stopped" || job.state === "failed") {
       return { job: job.id, state: job.state };
     }
@@ -319,6 +323,18 @@ export class AgentRunner {
       run.stopped = true;
       run.controller.abort(new Error("host shutting down"));
     }
+    const sandbox = this.getSandbox();
+    if (sandbox?.dispose) {
+      void sandbox.dispose().catch(() => undefined);
+    }
+  }
+
+  private releaseJobSession(jobId: string): void {
+    const sandbox = this.getSandbox();
+    if (sandbox?.closeSession) {
+      void sandbox.closeSession(jobId).catch(() => undefined);
+    }
+    this.onJobClosed?.(jobId);
   }
 
   private assertEnabled(): void {
@@ -540,6 +556,7 @@ export class AgentRunner {
         updatedAt: now,
       });
       this.store.appendEvent(jobId, "error", { word: failure.word, error: failure.message }, now);
+      this.releaseJobSession(jobId);
     }
   }
 
@@ -550,11 +567,13 @@ export class AgentRunner {
     calls: readonly ToolCallItem[],
     preApproved?: { readonly callId: string; readonly allow: boolean },
   ): Promise<PendingApproval | undefined> {
+    const includeSandbox = job.sandboxAllowed && readLive(this.limits.sandboxEnabled) && this.getSandbox() !== undefined;
     const toolCtx: ToolRunContext = {
       city: this.city,
       asker: job.asker,
       jobId: job.id,
       signal: run.controller.signal,
+      includeSandbox,
     };
 
     for (let i = 0; i < calls.length; i++) {
@@ -579,8 +598,8 @@ export class AgentRunner {
         continue;
       }
 
-      if (call.name === "sandbox_exec" && (!job.sandboxAllowed || !readLive(this.limits.sandboxEnabled))) {
-        const result = { error: "sandbox_exec is disabled for this job" };
+      if ((tool.requiresSandbox === true || call.name === "sandbox_exec") && !includeSandbox) {
+        const result = { error: `${call.name} is disabled for this job` };
         this.store.appendEvent(job.id, "tool_result", { callId: call.id, tool: call.name, result }, this.now());
         messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(result) });
         continue;
@@ -611,7 +630,17 @@ export class AgentRunner {
           input: JSON.stringify(parsedArgs),
           remainingCalls: calls.slice(i + 1),
         };
-        this.store.appendEvent(job.id, "approval_req", { callId: pending.callId, tool: pending.tool, input: pending.input }, this.now());
+        this.store.appendEvent(
+          job.id,
+          "approval_req",
+          {
+            callId: pending.callId,
+            tool: pending.tool,
+            input: pending.input,
+            ...(pending.tool === "propose_draft" ? { draft: parsedArgs } : {}),
+          },
+          this.now(),
+        );
         return pending;
       }
 
@@ -649,6 +678,7 @@ export class AgentRunner {
       updatedAt: now,
     });
     this.store.appendEvent(jobId, "stopped", { reason }, now);
+    this.releaseJobSession(jobId);
   }
 
   private useHub(): boolean {

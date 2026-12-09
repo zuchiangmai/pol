@@ -1,6 +1,6 @@
 import { field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/agent";
-import type { Storage } from "@pol/host";
+import type { Services, Storage } from "@pol/host";
 import type {} from "@pol/host/quota";
 import {
   asArray,
@@ -30,10 +30,11 @@ import {
 } from "@pol/svc-kit";
 import type { ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import { CodemodeScratchpad } from "./codemode.ts";
 import { type AgentCompleter, AgentRunner } from "./loop.ts";
 import { type ExeEgressPolicy, exeDevSandbox, type IronProxyConfig, parseProxyTokens, type SandboxBackend } from "./sandbox.ts";
 import { AgentStore, agentDbPath } from "./store.ts";
-import { type AgentTool, createBuiltinTools, ToolRegistry } from "./tools.ts";
+import { type AgentTool, createBuiltinTools, type ServiceCallSummary, type ServiceSummary, ToolRegistry } from "./tools.ts";
 
 declare module "cordis" {
   interface Context {
@@ -83,6 +84,7 @@ export interface Config {
   readonly sandboxEnabled: Volatile<boolean>;
   readonly sandboxEgress: Volatile<ExeEgressPolicy>;
   readonly sandboxTimeoutMs: Volatile<number>;
+  readonly sandboxIdleTtlMs: Volatile<number>;
   readonly sandboxAutoApprove: Volatile<boolean>;
   readonly exeStandalone: Volatile<boolean>;
   readonly exeIntegrations: Volatile<string>;
@@ -117,6 +119,7 @@ export const Config = fields<Config>({
   sandboxEnabled: field.volatile(field.boolean(false)),
   sandboxEgress: field.volatile(egressField("integrations")),
   sandboxTimeoutMs: field.volatile(field.integer(1_000, 300_000, 30_000)),
+  sandboxIdleTtlMs: field.volatile(field.integer(5_000, 3_600_000, 600_000)),
   sandboxAutoApprove: field.volatile(field.boolean(false)),
   exeStandalone: field.volatile(field.boolean(true)),
   exeIntegrations: field.volatile(field.string("")),
@@ -210,6 +213,7 @@ export interface AgentProviderOptions {
   readonly hub?: CityServiceHub;
   readonly meter: Meter;
   readonly getSandbox: () => SandboxBackend | undefined;
+  readonly onJobClosed?: (jobId: string) => void;
   readonly is: (asker: string | undefined, who: Who) => boolean;
   readonly storeKey?: KeyStore;
   readonly probe?: () => Promise<void>;
@@ -240,6 +244,7 @@ export function agentProvider(opts: AgentProviderOptions): { readonly provider: 
     ...(opts.hub ? { hub: opts.hub } : {}),
     meter: opts.meter,
     getSandbox: opts.getSandbox,
+    ...(opts.onJobClosed ? { onJobClosed: opts.onJobClosed } : {}),
     ...(opts.now ? { now: opts.now } : {}),
   });
 
@@ -315,7 +320,9 @@ export function agentProvider(opts: AgentProviderOptions): { readonly provider: 
       },
       async stop(input, ctx) {
         const asker = requireAsker(ctx.asker);
-        return runner.stop(asker, input.job);
+        const res = runner.stop(asker, input.job);
+        await opts.getSandbox()?.closeSession?.(input.job);
+        return res;
       },
       async list(input, ctx) {
         const asker = requireAsker(ctx.asker);
@@ -341,6 +348,42 @@ export function agentProvider(opts: AgentProviderOptions): { readonly provider: 
   return { provider: svc, runner };
 }
 
+export function summarizeCityServices(services: Services | undefined, city: string, asker: string): readonly ServiceSummary[] {
+  if (!services) return [];
+  const out: ServiceSummary[] = [];
+  for (const p of services.of(city)) {
+    if (p.description.name === name) continue;
+    if (p.allows && !p.allows(asker)) continue;
+    const calls: ServiceCallSummary[] = [];
+    for (const [callName, callDesc] of Object.entries(p.description.calls)) {
+      const ward = p.wards?.[callName];
+      if (ward && !ward.allows(asker)) continue;
+      const errsObj = asObject(callDesc.errs);
+      const errs: Record<string, string> = {};
+      if (errsObj) {
+        for (const [ew, et] of Object.entries(errsObj)) {
+          if (typeof et === "string") errs[ew] = et;
+        }
+      }
+      calls.push({
+        name: callName,
+        ...(typeof callDesc.doc === "string" ? { doc: callDesc.doc } : {}),
+        ...(callDesc.args !== undefined ? { args: callDesc.args } : {}),
+        ...(callDesc.ret !== undefined ? { ret: callDesc.ret } : {}),
+        ...(Object.keys(errs).length > 0 ? { errs } : {}),
+      });
+    }
+    calls.sort((a, b) => a.name.localeCompare(b.name));
+    out.push({
+      name: p.description.name,
+      ...(typeof p.description.doc === "string" ? { doc: p.description.doc } : {}),
+      calls,
+    });
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name));
+  return out;
+}
+
 export class AgentHostService extends Service {
   private readonly tools: ToolRegistry;
   private sandbox: SandboxBackend | undefined;
@@ -364,6 +407,9 @@ export class AgentHostService extends Service {
     this.sandbox = backend;
     const restore = (): void => {
       if (this.sandbox === backend) this.sandbox = prev ?? this.fallbackSandbox;
+      if (backend !== this.fallbackSandbox) {
+        void backend.dispose?.().catch(() => undefined);
+      }
     };
     this.ctx.effect(() => restore, `agent.sandbox(${backend.name})`);
     return restore;
@@ -371,6 +417,10 @@ export class AgentHostService extends Service {
 
   getSandbox(): SandboxBackend | undefined {
     return this.sandbox;
+  }
+
+  listServices(city: string, asker: string): readonly ServiceSummary[] {
+    return summarizeCityServices(this.ctx.get("svc")?.services, city, asker);
   }
 }
 
@@ -395,7 +445,7 @@ function parseIntegrationList(raw: string | undefined): string[] {
     .filter((s) => s.length > 0);
 }
 
-function createHostSandbox(config: LiveFields<Config>): SandboxBackend {
+function createHostSandbox(config: LiveFields<Config>, onCleanupError?: (vmName: string, err: unknown) => void): SandboxBackend {
   return exeDevSandbox({
     baseUrl: config.exeBase,
     token: () => {
@@ -404,6 +454,8 @@ function createHostSandbox(config: LiveFields<Config>): SandboxBackend {
     },
     image: config.exeImage,
     egress: config.sandboxEgress,
+    sessionIdleTtlMs: config.sandboxIdleTtlMs,
+    ...(onCleanupError ? { onCleanupError } : {}),
     standalone: () => {
       const envVal = process.env.EXE_STANDALONE?.trim().toLowerCase();
       if (envVal === "0" || envVal === "false") return false;
@@ -425,6 +477,7 @@ export function apply(ctx: Context, config: Config): void {
   const root = storage.root;
   const store = new AgentStore(agentDbPath(root));
   store.recoverRunning(city, storage.now());
+  const log = ctx.logger(name);
 
   const {
     keys,
@@ -441,7 +494,10 @@ export function apply(ctx: Context, config: Config): void {
   hub.bindContext(ctx);
   const meter = ctx.quota.meter(agentMeter(config));
 
-  const defaultSandbox = createHostSandbox(config);
+  const defaultSandbox = createHostSandbox(config, (vmName, err) => {
+    log.warn("sandbox cleanup failed for %s: %s", vmName, err instanceof Error ? err.message : String(err));
+  });
+  const scratchpad = new CodemodeScratchpad();
   let hostSvc: AgentHostService | undefined;
   const getSandbox = (): SandboxBackend | undefined => hostSvc?.getSandbox() ?? defaultSandbox;
   const tools = new ToolRegistry(
@@ -450,6 +506,8 @@ export function apply(ctx: Context, config: Config): void {
       getSandbox,
       sandboxTimeoutMs: config.sandboxTimeoutMs,
       sandboxAutoApprove: config.sandboxAutoApprove,
+      listServices: (asker) => (hostSvc ? hostSvc.listServices(city, asker) : summarizeCityServices(ctx.svc.services, city, asker)),
+      scratchpad,
     }),
   );
 
@@ -467,6 +525,7 @@ export function apply(ctx: Context, config: Config): void {
     meter,
     completer: openAiCompleter(config.base, config.model, config.timeoutMs),
     getSandbox,
+    onJobClosed: (jobId) => scratchpad.deleteJob(jobId),
     is: (asker, who) => isWho(ctx, city, asker, who),
     storeKey: keyStore,
     probe: () => probe.now(),
@@ -478,6 +537,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.effect(
     () => () => {
       runner.dispose();
+      void defaultSandbox.dispose?.().catch(() => undefined);
       store.close();
     },
     "agent store and runner",
