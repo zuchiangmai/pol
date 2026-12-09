@@ -967,6 +967,18 @@ test("a key that passed verification but couldn't be stored says so and the form
   expect(box.querySelector('[role="status"]')).toBeNull();
 });
 
+test("More lists the data sources as Manage Data, Apple Health, WHOOP, Oura, Withings, Polar, Wahoo and the testing room", async () => {
+  const { box } = await open("more");
+  const rows = [...box.querySelectorAll('[aria-labelledby="h-more-src"] > li')].map((li) => li.textContent ?? "");
+  const at = (name: string) => rows.findIndex((r) => r.includes(name));
+  const brands = ["Apple", "WHOOP", "Oura", "Withings", "Polar", "Wahoo"].map(at);
+  expect(brands.every((i) => i > 0)).toBe(true);
+  expect([...brands].sort((a, b) => a - b)).toEqual(brands);
+  expect(rows).toHaveLength(8);
+  expect(brands[0]).toBe(1);
+  expect(brands.at(-1)).toBe(6);
+});
+
 test("the dashboard, the Health Assistant and More each keep their own scroll position when switching between them", async () => {
   const { box, draw } = await open("more");
   const pane = box.querySelector<HTMLElement>(".h-shell");
