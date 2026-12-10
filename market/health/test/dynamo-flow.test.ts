@@ -268,10 +268,10 @@ describe("handheld dynamometer page", () => {
 });
 
 describe("movement list", () => {
-  it("shows only verified movements outside trial mode, each with one mode and a pose", async () => {
+  it("shows all seven movements in production too, grip first, each with one mode and a pose", async () => {
     const { movementsFor } = await import("../src/client/dynamo-movements.ts");
-    expect(movementsFor(false).map((m) => m.id)).toEqual(["shoulder_flexion"]);
-    const all = movementsFor(true);
+    const all = movementsFor(false);
+    expect(movementsFor(true).map((m) => m.id)).toEqual(all.map((m) => m.id));
     expect(all.map((m) => m.id)).toEqual([
       "grip",
       "shoulder_flexion",
