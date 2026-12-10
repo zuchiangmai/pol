@@ -1,4 +1,5 @@
 import { type DeckArticleContent, readDeckArticle } from "@pol/app-kit";
+import { useEffect, useState } from "react";
 import type {
   MaterialItem,
   PostDraft,
@@ -210,7 +211,7 @@ function mapMaterialForZuPost(item: MaterialItem, pool: "archive" | "private"): 
   };
 }
 
-function mapDraftForZuPost(draft: PostDraft): CityDraftSummary {
+export function mapDraftForZuPost(draft: PostDraft): CityDraftSummary {
   const segText = draft.segments
     .map((s) => s.text.trim())
     .filter(Boolean)
@@ -221,15 +222,31 @@ function mapDraftForZuPost(draft: PostDraft): CityDraftSummary {
     .join("\n\n");
   const plainText = draft.format === "article" ? blockText || segText : segText || blockText;
   const title = draft.title?.trim() || plainText.split("\n")[0]?.slice(0, 80) || "";
-  const cids = new Set<string>();
+  const seenCids = new Set<string>();
+  const assets: CityAssetSummary[] = [];
+  const pushMedia = (cid: string | undefined, mime: string | undefined, name: string | undefined, fromRef?: string): void => {
+    if (!cid || seenCids.has(cid)) return;
+    seenCids.add(cid);
+    const resolvedMime = mime ?? "image/jpeg";
+    const ext = mimeExtension(resolvedMime);
+    assets.push({
+      cid,
+      name: `${name || "media"}.${ext}`,
+      mime: resolvedMime,
+      size: 0,
+      origin: "archive",
+      ...(fromRef ? { fromRef } : {}),
+      source: { kind: "url", url: `/.well-known/pol-social/media/${cid}.${ext}` },
+    });
+  };
   for (const b of draft.blocks ?? []) {
-    if (b.media?.cid) cids.add(b.media.cid);
-    for (const g of b.gallery ?? []) if (g.cid) cids.add(g.cid);
+    pushMedia(b.media?.cid, b.media?.mime, b.caption || title, draft.from?.[0]);
+    for (const g of b.gallery ?? []) pushMedia(g.cid, g.mime, title, draft.from?.[0]);
   }
   for (const s of draft.segments) {
-    for (const m of s.media) if (m.cid) cids.add(m.cid);
+    for (const m of s.media) pushMedia(m.cid, m.mime, title, draft.from?.[0]);
   }
-  const assetCids = [...cids];
+  const assetCids = assets.map((a) => a.cid);
   return {
     id: draft.id,
     format: draft.format === "article" ? "article" : "short",
@@ -240,8 +257,49 @@ function mapDraftForZuPost(draft: PostDraft): CityDraftSummary {
     ...(draft.from && draft.from.length > 0 ? { fromRefs: draft.from } : {}),
     mediaCount: assetCids.length,
     updatedAt: draft.updatedAt,
-    ...(assetCids.length > 0 ? { assetCids } : {}),
+    ...(assetCids.length > 0 ? { assetCids, assets } : {}),
   };
+}
+
+function hasZuPostExtension(): boolean {
+  if (typeof document === "undefined") return false;
+  return Boolean(document.documentElement?.dataset?.zupostExtension);
+}
+
+export function useZuPostExtension(): boolean {
+  const [present, setPresent] = useState<boolean>(() => hasZuPostExtension());
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return undefined;
+    const sync = (): void => setPresent(hasZuPostExtension());
+    sync();
+    window.addEventListener("zupost:ready", sync);
+    const root = document.documentElement;
+    const observer = typeof MutationObserver !== "undefined" && root ? new MutationObserver(() => sync()) : undefined;
+    observer?.observe(root, { attributes: true, attributeFilter: ["data-zupost-extension"] });
+    return () => {
+      window.removeEventListener("zupost:ready", sync);
+      observer?.disconnect();
+    };
+  }, []);
+
+  return present;
+}
+
+export function openDraftInZuPost(draft: PostDraft): void {
+  if (typeof window === "undefined" || typeof window.postMessage !== "function") return;
+  const mapped = mapDraftForZuPost(draft);
+  window.postMessage(
+    {
+      channel: BRIDGE_CHANNEL,
+      direction: "from-city",
+      type: "ZUPOST_OPEN_STUDIO",
+      draftId: draft.id,
+      ...(draft.event ? { eventId: draft.event } : {}),
+      draft: mapped,
+    },
+    window.location.origin,
+  );
 }
 
 function mapPostedForZuPost(note: PublishedNote): Readonly<Record<string, unknown>> {
@@ -391,7 +449,8 @@ export function buildZuPostCityPayload(
   deckArticles?: ReadonlyMap<string, DeckArticleContent>,
 ): Readonly<Record<string, unknown>> {
   const allAccounts = snap.platforms.flatMap((p) => p.accounts);
-  const cityHandles = handlesForAccounts(allAccounts.filter((a) => a.owner === "city"));
+  const cityHandles = handlesForAccounts(allAccounts.filter((a) => a.owner === "city" || a.owner === "delegated"));
+  const delegatedHandles = handlesForAccounts(allAccounts.filter((a) => a.owner === "delegated"));
   const meHandles = handlesForAccounts(allAccounts.filter((a) => a.owner === "me"));
   const fallbackHandles = handlesForAccounts(allAccounts);
 
@@ -434,6 +493,18 @@ export function buildZuPostCityPayload(
       name: "ZuChiangMai",
       expectedHandles: Object.keys(cityHandles).length > 0 ? cityHandles : fallbackHandles,
     });
+  }
+
+  if (Object.keys(delegatedHandles).length > 0 && entitiesList.every((e) => e.kind !== "delegated")) {
+    const firstDelegated = allAccounts.find((a) => !a.broken && a.owner === "delegated" && a.handle);
+    if (firstDelegated?.handle) {
+      entitiesList.push({
+        id: `delegated:${firstDelegated.holder ?? firstDelegated.id}`,
+        kind: "delegated",
+        name: `@${firstDelegated.handle.replace(/^@/, "")}`,
+        expectedHandles: delegatedHandles,
+      });
+    }
   }
 
   const defaultEntity =
