@@ -1,4 +1,4 @@
-import type { CityView } from "@pol/contract/city";
+import { type CityView, resolveCityDid } from "@pol/contract/city";
 import type { HeldRecord } from "@pol/contract/records";
 import type { BlobRef } from "@pol/zu";
 import type { AppServices } from "../context.ts";
@@ -116,6 +116,17 @@ export const DeckArticles = record("arc/article", ArticleBody);
 /** How an item stands: open, hidden, deleted, or only for its author and the coordinators (mine). */
 export const Marks = record("arc/mark", s.object({ to: s.oneOf("open", "hide", "drop", "mine") }));
 
+const withResolvedSharer = <T extends { readonly sharer?: { readonly by?: string; readonly who?: string; readonly url?: string } }>(
+  item: Item<T>,
+  city: CityView,
+): Item<T> => {
+  const by = item.body.sharer?.by;
+  if (!by) return item;
+  const resolved = resolveCityDid(city, by);
+  if (resolved === by) return item;
+  return { ...item, body: { ...item.body, sharer: { ...item.body.sharer, by: resolved } } };
+};
+
 /** Fold the visible archive items synchronously from a held record slice (pure, no store queries). */
 export function archiveFromHeld(held: readonly HeldRecord[], city: CityView, v02?: V02Archive): Item<Material>[] {
   const old = v02 ?? v02FromHeld(held, city.did);
@@ -125,7 +136,8 @@ export function archiveFromHeld(held: readonly HeldRecord[], city: CityView, v02
   const items = old.with(Materials, real).map((item): Item<Material> => {
     const was = item.body.event;
     const event = was === undefined ? was : old.here(was);
-    return event === undefined || event === was ? item : { ...item, body: { ...item.body, event } };
+    const updated = event === undefined || event === was ? item : { ...item, body: { ...item.body, event } };
+    return withResolvedSharer(updated, city);
   });
   const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
   const coordinators = new Set(city.holders.coordinator);
@@ -149,7 +161,8 @@ export function archiveFilesFromHeld(held: readonly HeldRecord[], city: CityView
   const files = old.with(FileMaterials, real).map((f): Item<FileMaterial> => {
     const was = f.body.event;
     const event = was === undefined ? was : old.here(was);
-    return event === undefined || event === was ? f : { ...f, body: { ...f.body, event } };
+    const updated = event === undefined || event === was ? f : { ...f, body: { ...f.body, event } };
+    return withResolvedSharer(updated, city);
   });
   const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
   const coordinators = new Set(city.holders.coordinator);
@@ -173,15 +186,18 @@ export function archiveDecksFromHeld(held: readonly HeldRecord[], city: CityView
     const event = wasEvent === undefined ? wasEvent : old.here(wasEvent);
     const wasTake = d.body.take;
     const take = wasTake === undefined ? wasTake : old.here(wasTake);
-    if ((event === undefined || event === wasEvent) && (take === undefined || take === wasTake)) return d;
-    return {
-      ...d,
-      body: {
-        ...d.body,
-        ...(event !== undefined ? { event } : {}),
-        ...(take !== undefined ? { take } : {}),
-      },
-    };
+    const updated =
+      (event === undefined || event === wasEvent) && (take === undefined || take === wasTake)
+        ? d
+        : {
+            ...d,
+            body: {
+              ...d.body,
+              ...(event !== undefined ? { event } : {}),
+              ...(take !== undefined ? { take } : {}),
+            },
+          };
+    return withResolvedSharer(updated, city);
   });
   const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
   const coordinators = new Set(city.holders.coordinator);
@@ -224,7 +240,8 @@ export async function readArchive(store: AppServices["store"], city: CityView, v
   const items = old.with(Materials, real).map((item): Item<Material> => {
     const was = item.body.event;
     const event = was === undefined ? was : old.here(was);
-    return event === undefined || event === was ? item : { ...item, body: { ...item.body, event } };
+    const updated = event === undefined || event === was ? item : { ...item, body: { ...item.body, event } };
+    return withResolvedSharer(updated, city);
   });
   const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
   const coordinators = new Set(city.holders.coordinator);

@@ -37,9 +37,12 @@ import {
   type OfficeTerm,
   officeTerms,
   orderChain,
+  parseInvitation,
   parseInviteBody,
   parseRoleBody,
   ROLE_TYPE,
+  type SeatStep,
+  seatDid,
   toHex,
 } from "@pol/zu";
 
@@ -120,6 +123,7 @@ function computeCityFold(
   city: string,
   roleRecords: readonly HeldRecord[],
   inviteRecords: readonly HeldRecord[],
+  seatStepRecords: readonly HeldRecord[],
   card: PassportCityCard | undefined,
 ): PassportCityFold {
   const governance: GovernanceRecord[] = roleRecords.map((r) => ({
@@ -129,21 +133,35 @@ function computeCityFold(
   }));
   const invitations: CityInvitation[] = [];
   for (const r of inviteRecords) {
-    const hash = r.body && parseInviteBody(r.body);
-    if (hash) invitations.push({ cid: r.cid, header: r.header, hash });
+    const parsed = parseInvitation(r.cid, r.header, r.body);
+    if (parsed) invitations.push(parsed);
   }
+  const seatSteps: SeatStep[] = seatStepRecords.map((r) => ({
+    cid: r.cid,
+    header: r.header,
+    body: r.body,
+  }));
   const { chain } = orderChain(governance);
-  const state = cityState(city, chain, invitations);
-  const terms = officeTerms(city, chain, invitations);
+  const state = cityState(city, chain, invitations, seatSteps);
+  const terms = officeTerms(city, chain, invitations, seatSteps);
   const residents = new Set(state.residents);
   const coordinators = new Set<string>();
   for (const did of residents) {
     if (hasRole(state, did, "coordinator")) coordinators.add(did);
   }
-  const candidates = new Set<string>();
+  const candidates = new Set<string>(residents);
   for (const { body } of chain) {
     if (body?.kind === "resident") candidates.add(body.who);
   }
+  for (const inv of invitations) {
+    candidates.add(seatDid(inv.cid.toString()));
+  }
+  for (const step of seatSteps) {
+    candidates.add(step.header.by);
+    const who = step.body?.who;
+    if (typeof who === "string" && who !== "") candidates.add(who);
+  }
+  for (const settled of state.seatDids.values()) candidates.add(settled);
   const waiting = new Set(state.waiting.keys());
 
   const stays = new Map<string, PassportStay>();
@@ -152,9 +170,8 @@ function computeCityFold(
     let at = Number.NEGATIVE_INFINITY;
     const tracker = new Map<string, { was: boolean; from: number | undefined; until: number | undefined }>();
     for (const did of candidates) tracker.set(did, { was: false, from: undefined, until: undefined });
-    for (const record of chain) {
-      fold.apply(record, invitations);
-      at = Math.max(at, Number(record.header.at));
+    const syncTracker = (stepAt: number): void => {
+      at = Math.max(at, Number.isFinite(stepAt) ? stepAt : 0);
       for (const [did, item] of tracker) {
         const is = fold.residents.has(did);
         if (is && !item.was) {
@@ -165,7 +182,12 @@ function computeCityFold(
         }
         item.was = is;
       }
+    };
+    for (const record of chain) {
+      fold.apply(record, invitations, seatSteps, syncTracker);
+      syncTracker(Number(record.header.at));
     }
+    fold.finish(invitations, seatSteps, syncTracker);
     for (const [did, item] of tracker) {
       if (item.from !== undefined) {
         stays.set(did, item.until === undefined ? { from: item.from } : { from: item.from, until: item.until });
@@ -281,8 +303,6 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
       for (const list of rolesByCity.values()) {
         list.sort((a, b) => Number(a.header.at) - Number(b.header.at) || compareCid(a.cid, b.cid));
       }
-      const joinedByDid = new Map<string, readonly string[]>();
-      for (const [did, set] of joinedSets) joinedByDid.set(did, [...set].sort());
 
       const invitesByCity = new Map<string, HeldRecord[]>();
       for (const entry of entriesOf(state.invitesLatest)) {
@@ -326,17 +346,39 @@ export function passportBookletUnit(): Unit<PassportFoldState, PassportFoldView>
         }
       }
 
-      const allCities = new Set<string>([...rolesByCity.keys(), ...invitesByCity.keys(), ...cardsByCity.keys()]);
-      const cities = new Map<string, PassportCityFold>();
-      for (const city of [...allCities].sort()) {
-        cities.set(city, computeCityFold(city, rolesByCity.get(city) ?? [], invitesByCity.get(city) ?? [], cardsByCity.get(city)));
-      }
-
       const claimsByCity = new Map<string, HeldRecord[]>();
       for (const entry of entriesOf(state.seatClaims)) {
         const city = entry.value.header.to;
         if (city) claimsByCity.set(city, [...(claimsByCity.get(city) ?? []), entry.value]);
       }
+
+      const allCities = new Set<string>([...rolesByCity.keys(), ...invitesByCity.keys(), ...cardsByCity.keys(), ...claimsByCity.keys()]);
+      const cities = new Map<string, PassportCityFold>();
+      for (const city of [...allCities].sort()) {
+        cities.set(
+          city,
+          computeCityFold(
+            city,
+            rolesByCity.get(city) ?? [],
+            invitesByCity.get(city) ?? [],
+            claimsByCity.get(city) ?? [],
+            cardsByCity.get(city),
+          ),
+        );
+      }
+      for (const [city, fold] of cities) {
+        for (const did of fold.residents) {
+          if (seatOfDid(did) !== undefined) continue;
+          let set = joinedSets.get(did);
+          if (!set) {
+            set = new Set();
+            joinedSets.set(did, set);
+          }
+          set.add(city);
+        }
+      }
+      const joinedByDid = new Map<string, readonly string[]>();
+      for (const [did, set] of joinedSets) joinedByDid.set(did, [...set].sort());
       const seats = new Map<string, Seats>();
       for (const [city, invites] of invitesByCity) {
         const terms = cities.get(city)?.terms ?? [];

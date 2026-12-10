@@ -24,11 +24,18 @@ import {
   descriptionProblem,
   type FieldDescription,
   type Header,
+  heldAt,
+  INVITE_TYPE,
   type OfficeTerm,
   type RecordInput,
+  ROLE_TYPE,
   type Role,
   randomSecretKey,
+  reservedNameOf,
+  SEAT_STEP_TYPES,
   type Signer,
+  seatDid,
+  seatLinkOf,
   secretKeySigner,
   signRecord,
   type Value,
@@ -37,7 +44,10 @@ import {
 } from "@pol/zu";
 import type { AppContext, AppServices, Grants, Inject, ServiceBridge, ServiceFailure, Space } from "./context.ts";
 import { keepSame } from "./keep.ts";
+import { seatsOf } from "./kinds/seat.ts";
 import type { Model } from "./source.ts";
+
+const SEAT_STEP_SET: ReadonlySet<string> = new Set(SEAT_STEP_TYPES);
 
 /** A city service as a test fakes it: the output, or a rejection (see `failure`). */
 export type FakeService = (call: string, input: ValueMap) => Promise<ValueMap>;
@@ -344,20 +354,85 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     return [from, from + DAY];
   };
   let cityLoaded = options.cityLoaded ?? true;
-  const view = (): CityView => ({
-    did: city,
-    label: "本城",
-    me,
-    resident,
-    roles,
-    residents: options.residents ?? (me === "" ? [] : [me]),
-    holders: { coordinator: holding("coordinator"), curator: holding("curator"), inviter: holding("inviter") },
-    ...(terms ? { terms } : {}),
-    loaded: cityLoaded,
-  });
+  const current = (): HeldRecord[] =>
+    [...paths.values()]
+      .map((versions) => versions.at(-1) as Kept)
+      .filter((k) => !k.removed)
+      .map((k) => k.held);
+  const view = (): CityView => {
+    const baseResidents = options.residents ?? (me === "" ? [] : [me]);
+    const heldNow = current();
+    const hasSeatRecords = heldNow.some(
+      (r) =>
+        r.header.to === city &&
+        (SEAT_STEP_SET.has(r.header.type) ||
+          (r.header.type === INVITE_TYPE && (reservedNameOf(r.header.key) !== undefined || seatLinkOf(r.header.key) !== undefined))),
+    );
+    if (!hasSeatRecords) {
+      return {
+        did: city,
+        label: "本城",
+        me,
+        resident,
+        roles,
+        residents: baseResidents,
+        holders: { coordinator: holding("coordinator"), curator: holding("curator"), inviter: holding("inviter") },
+        ...(terms ? { terms } : {}),
+        loaded: cityLoaded,
+      };
+    }
+    const coordNow = holding("coordinator");
+    const foldedSeats = seatsOf(
+      heldNow,
+      city,
+      (did, at) => (terms ? heldAt(terms, did, "coordinator", at) : coordNow.includes(did)) || did === city,
+    );
+    const openSeats: Record<string, string> = {};
+    const seatDids: Record<string, string> = {};
+    const residentsSet = new Set<string>(baseResidents);
+    for (const s of foldedSeats.list) {
+      const standIn = seatDid(s.cid);
+      if (s.claim) {
+        seatDids[standIn] = s.claim.by;
+        residentsSet.add(s.claim.by);
+      } else {
+        openSeats[standIn] = s.name;
+        residentsSet.add(standIn);
+      }
+    }
+    const mapHolder = (d: string): string => seatDids[d] ?? d;
+    const holders = {
+      coordinator: [...new Set(holding("coordinator").map(mapHolder))],
+      curator: [...new Set(holding("curator").map(mapHolder))],
+      inviter: [...new Set(holding("inviter").map(mapHolder))],
+    };
+    const myRoles =
+      me === ""
+        ? roles
+        : [...new Set([...roles, ...(["coordinator", "curator", "inviter"] as const).filter((r) => holders[r].includes(me))])];
+    const isMeResident = resident || (me !== "" && Object.values(seatDids).includes(me));
+    return {
+      did: city,
+      label: "本城",
+      me,
+      resident: isMeResident,
+      roles: myRoles,
+      residents: [...residentsSet],
+      holders,
+      ...(terms ? { terms } : {}),
+      ...(Object.keys(seatDids).length > 0 ? { seatDids } : {}),
+      ...(Object.keys(openSeats).length > 0 ? { openSeats } : {}),
+      loaded: cityLoaded,
+    };
+  };
   const cityCell = cell<CityView>(view());
   const dayCell = cell<readonly [number, number]>(dayBounds());
-  const syncCity = (): void => cityCell.set(view());
+  const syncCity = (): void => {
+    const prev = cityCell.getSnapshot();
+    const next = view();
+    if (JSON.stringify(prev) === JSON.stringify(next)) return;
+    cityCell.set(next);
+  };
   const syncDay = (): void => {
     const prev = dayCell.getSnapshot();
     const next = dayBounds();
@@ -496,8 +571,8 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     };
     const path = `${by}\u0000${input.type}\u0000${input.key}`;
     paths.set(path, [...(paths.get(path) ?? []), { held, removed: body === undefined }]);
-    if (!cityLoaded && input.to === city && (input.type === "city/role" || input.type === "city/invite")) {
-      cityLoaded = true;
+    if (input.to === city && (input.type === ROLE_TYPE || input.type === INVITE_TYPE || SEAT_STEP_SET.has(input.type))) {
+      if (!cityLoaded && (input.type === ROLE_TYPE || input.type === INVITE_TYPE)) cityLoaded = true;
       syncCity();
     }
     foldMatching(header);
@@ -535,11 +610,6 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     }
     return fromFiltered;
   };
-  const current = (): HeldRecord[] =>
-    [...paths.values()]
-      .map((versions) => versions.at(-1) as Kept)
-      .filter((k) => !k.removed)
-      .map((k) => k.held);
   let asked = 0;
   const mayWrite = (type: string): void => {
     if (!types.has(type)) throw new Error(`the app may not sign ${type}: it is not in its grants`);

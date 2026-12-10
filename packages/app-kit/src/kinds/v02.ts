@@ -453,7 +453,7 @@ export function parseHeld<T>(held: readonly HeldRecord[], kind: RecordType<T>, c
     const item = kind.parse(h);
     if (item) out.push({ item, cid: h.cid });
   }
-  return out.sort((a, b) => b.item.at - a.item.at || a.cid.compare(b.cid)).map((x) => x.item);
+  return out.sort((a, b) => b.item.at - a.item.at || compareCid(a.cid, b.cid)).map((x) => x.item);
 }
 
 /** Build a `V02Archive` synchronously from a held record slice (pure, no store queries). */

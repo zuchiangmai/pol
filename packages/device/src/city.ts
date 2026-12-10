@@ -7,20 +7,34 @@ import {
   type City,
   type CityView,
   cardOf,
+  citySeatMaps,
   type RefreshOptions,
   readCity,
   readCityLocal,
   readCityName,
+  resolveCityDid,
+  resolveCityRef,
 } from "@pol/contract/city";
 import { type Cell, cell, type Source } from "@pol/contract/source";
-import { Governance, type Header, INVITE_TYPE, ROLE_TYPE, type Role, recordCid } from "@pol/zu";
+import { Governance, type Header, INVITE_TYPE, ROLE_TYPE, type Role, recordCid, SEAT_STEP_TYPES } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import type { CityCheckpoint } from "./checkpoint-opfs.ts";
 import { deviceClockNow } from "./now.ts";
 import type { HeldRecord } from "./records.ts";
 import { VERSION } from "./version.ts";
 
-export { CITY_CARD_KEY, CITY_CARD_TYPE, type City, type CityView, type RefreshOptions, readCity, readCityName };
+export {
+  CITY_CARD_KEY,
+  CITY_CARD_TYPE,
+  type City,
+  type CityView,
+  citySeatMaps,
+  type RefreshOptions,
+  readCity,
+  readCityName,
+  resolveCityDid,
+  resolveCityRef,
+};
 
 declare module "cordis" {
   interface Context {
@@ -101,8 +115,9 @@ export class CityService extends Service implements AppFacing, AppCity {
     ctx.on("keys/loaded", () => this.publish());
     ctx.on("keys/unloaded", () => this.publish());
     ctx.on("store/batch", (headers) => {
+      const isSeatStep = (type: string): boolean => (SEAT_STEP_TYPES as readonly string[]).includes(type);
       const governs = (header: Header): boolean =>
-        header.to === this.config.city && (header.type === ROLE_TYPE || header.type === INVITE_TYPE);
+        header.to === this.config.city && (header.type === ROLE_TYPE || header.type === INVITE_TYPE || isSeatStep(header.type));
       if (headers.some((h) => h.to === this.config.city && h.by === this.config.city && h.type === CITY_CARD_TYPE)) {
         void this.readCard().catch(() => undefined);
       }
@@ -164,7 +179,10 @@ export class CityService extends Service implements AppFacing, AppCity {
               this.config.city,
               this.governance,
             );
-            if (local.chain.length === 0 || !chainComplete(roles, invites, this.governance.now())) {
+            if (
+              (local.chain.length === 0 && local.state.openSeats.size === 0 && local.state.seatDids.size === 0) ||
+              !chainComplete(roles, invites, this.governance.now())
+            ) {
               if (local.chain.length === 0 && this.hydrated !== undefined) {
                 const wm = typeof store.currentWatermark === "function" ? store.currentWatermark() : undefined;
                 if (this.hydrated.dbEpoch !== undefined && wm?.epoch !== undefined && wm.epoch !== this.hydrated.dbEpoch) {
@@ -234,6 +252,12 @@ export class CityService extends Service implements AppFacing, AppCity {
           : saved
             ? (Object.keys(NO_HOLDERS) as Role[]).filter((role) => saved.holders[role].includes(me))
             : [];
+    const seatMaps = state
+      ? citySeatMaps(state)
+      : {
+          ...(saved?.seatDids && Object.keys(saved.seatDids).length > 0 ? { seatDids: { ...saved.seatDids } } : {}),
+          ...(saved?.openSeats && Object.keys(saved.openSeats).length > 0 ? { openSeats: { ...saved.openSeats } } : {}),
+        };
     return {
       did: this.config.city,
       label: this.config.label,
@@ -243,6 +267,7 @@ export class CityService extends Service implements AppFacing, AppCity {
       residents,
       holders,
       terms: [...(this.held?.terms ?? saved?.terms ?? [])],
+      ...seatMaps,
       loaded: state !== undefined || saved !== undefined,
       ...(closed === undefined ? {} : { closed }),
     };
@@ -262,6 +287,8 @@ export class CityService extends Service implements AppFacing, AppCity {
         residents: snap.residents,
         holders: snap.holders,
         terms: snap.terms ?? [],
+        ...(snap.seatDids === undefined ? {} : { seatDids: snap.seatDids }),
+        ...(snap.openSeats === undefined ? {} : { openSeats: snap.openSeats }),
         ...(snap.closed === undefined ? {} : { closed: snap.closed }),
         ...(wm?.epoch === undefined ? {} : { dbEpoch: wm.epoch }),
         updatedAt: deviceClockNow(this.home),
@@ -306,9 +333,10 @@ export class CityService extends Service implements AppFacing, AppCity {
               await Promise.all([
                 store.want({ to: this.config.city, type: ROLE_TYPE }).catch(() => undefined),
                 store.want({ to: this.config.city, type: INVITE_TYPE }).catch(() => undefined),
+                store.want({ to: this.config.city, type: "seat/*" }).catch(() => undefined),
               ]);
             }
-            await sync.now({ to: this.config.city, type: "city/*" });
+            await Promise.all([sync.now({ to: this.config.city, type: "city/*" }), sync.now({ to: this.config.city, type: "seat/*" })]);
           })().finally(() => {
             this.syncing = undefined;
             this.alignedAt = deviceClockNow(this.home);

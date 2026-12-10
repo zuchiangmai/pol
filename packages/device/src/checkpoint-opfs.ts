@@ -15,6 +15,8 @@ export interface CityCheckpoint {
   readonly residents: readonly string[];
   readonly holders: Readonly<Record<Role, readonly string[]>>;
   readonly terms: readonly OfficeTerm[];
+  readonly seatDids?: Readonly<Record<string, string>>;
+  readonly openSeats?: Readonly<Record<string, string>>;
   readonly closed?: number;
   readonly dbEpoch?: string;
   readonly updatedAt: number;
@@ -97,6 +99,7 @@ self.onmessage = async (event) => {
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 const isStrings = (v: unknown): v is readonly string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
+const isStringMap = (v: unknown): v is Readonly<Record<string, string>> => isObj(v) && Object.values(v).every((x) => typeof x === "string");
 const isRole = (v: unknown): v is Role => v === "coordinator" || v === "curator" || v === "inviter";
 const isSafeInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v);
 
@@ -161,7 +164,7 @@ function encodeUnitRow(row: UnitSnapshotRow): Uint8Array | undefined {
 
 function parseCityRow(raw: unknown): CityCheckpoint | undefined {
   if (!isObj(raw) || raw.v !== CHECKPOINT_FORMAT_VERSION || !isObj(raw.holders) || !Array.isArray(raw.terms)) return undefined;
-  const { did, residents, updatedAt, closed, dbEpoch } = raw;
+  const { did, residents, updatedAt, closed, dbEpoch, seatDids, openSeats } = raw;
   const { coordinator, curator, inviter } = raw.holders;
   if (
     typeof did !== "string" ||
@@ -171,6 +174,8 @@ function parseCityRow(raw: unknown): CityCheckpoint | undefined {
     !isStrings(coordinator) ||
     !isStrings(curator) ||
     !isStrings(inviter) ||
+    (seatDids !== undefined && !isStringMap(seatDids)) ||
+    (openSeats !== undefined && !isStringMap(openSeats)) ||
     (closed !== undefined && !isSafeInt(closed)) ||
     (dbEpoch !== undefined && typeof dbEpoch !== "string")
   ) {
@@ -187,6 +192,8 @@ function parseCityRow(raw: unknown): CityCheckpoint | undefined {
     residents: [...residents],
     holders: { coordinator: [...coordinator], curator: [...curator], inviter: [...inviter] },
     terms,
+    ...(seatDids === undefined ? {} : { seatDids: { ...seatDids } }),
+    ...(openSeats === undefined ? {} : { openSeats: { ...openSeats } }),
     ...(closed === undefined ? {} : { closed }),
     ...(dbEpoch === undefined ? {} : { dbEpoch }),
     updatedAt,
@@ -204,6 +211,8 @@ function encodeCityRow(row: CityCheckpoint): Uint8Array | undefined {
     !isStrings(row.holders.curator) ||
     !isStrings(row.holders.inviter) ||
     !Array.isArray(row.terms) ||
+    (row.seatDids !== undefined && !isStringMap(row.seatDids)) ||
+    (row.openSeats !== undefined && !isStringMap(row.openSeats)) ||
     (row.closed !== undefined && !Number.isFinite(row.closed)) ||
     (row.dbEpoch !== undefined && typeof row.dbEpoch !== "string")
   ) {
@@ -235,6 +244,8 @@ function encodeCityRow(row: CityCheckpoint): Uint8Array | undefined {
       inviter: [...row.holders.inviter],
     },
     terms,
+    ...(row.seatDids === undefined ? {} : { seatDids: { ...row.seatDids } }),
+    ...(row.openSeats === undefined ? {} : { openSeats: { ...row.openSeats } }),
     ...(closed === undefined ? {} : { closed }),
     ...(row.dbEpoch === undefined ? {} : { dbEpoch: row.dbEpoch }),
     updatedAt,

@@ -1,45 +1,51 @@
 import type { CityView } from "@pol/contract/city";
 import { compareCid } from "@pol/contract/projection";
-import { base64urlDecode, base64urlEncode, concat, equalBytes, fromHex, heldAt, INVITE_TYPE, sha256, utf8 } from "@pol/zu";
+import {
+  base64urlDecode,
+  base64urlEncode,
+  claimCode,
+  equalBytes,
+  fromHex,
+  heldAt,
+  INVITE_TYPE,
+  isSeatDid,
+  reservedNameOf,
+  SEAT_ASSIGN_TYPE,
+  SEAT_CLAIM_TYPE,
+  SEAT_RELEASE_TYPE,
+  SEAT_STEP_TYPES,
+  SEAT_WITHDRAW_TYPE,
+  seatDid,
+  seatInviteKey,
+  seatLinkKey,
+  seatLinkOf,
+  seatLock,
+  seatOfDid,
+  sha256,
+} from "@pol/zu";
 import type { Item } from "../record.ts";
 import type { V02Held } from "./v02.ts";
 
-/** A claim of a reserved visa: its signer takes the visa's handle and garden. Key: the visa's invitation CID; body `{ code }`. */
-export const SEAT_CLAIM_TYPE = "seat/claim";
-/** A coordinator binds a reserved visa to someone who already has an identity. Key: the visa's invitation CID; body `{ did }`. */
-export const SEAT_ASSIGN_TYPE = "seat/assign";
-/** The person a reserved visa went to lets its handle go and keeps their own. Key: the visa's invitation CID; body `{}`. */
-export const SEAT_RELEASE_TYPE = "seat/release";
-/** A coordinator withdraws a reserved visa: its handle and garden are no longer held. Key: the visa's invitation CID; body `{}`. */
-export const SEAT_WITHDRAW_TYPE = "seat/withdraw";
-/** Every record type that settles a reserved visa after it was issued. */
-export const SEAT_STEP_TYPES = [SEAT_CLAIM_TYPE, SEAT_ASSIGN_TYPE, SEAT_RELEASE_TYPE, SEAT_WITHDRAW_TYPE] as const;
-const NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
-const SEAT_DID = "did:seat:";
-const INVITE_KEY = /^seat:([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9]))$/;
-const SEAT_LINK_KEY = /^seat-link:([a-z0-9]{8,128})$/;
-const SEAT_KEY = /^seat:([a-z0-9]{8,128}):(.+)$/;
-const CLAIM_SALT = utf8("pol/seat-claim:");
+export {
+  claimCode,
+  isSeatDid,
+  reservedNameOf,
+  SEAT_ASSIGN_TYPE,
+  SEAT_CLAIM_TYPE,
+  SEAT_RELEASE_TYPE,
+  SEAT_STEP_TYPES,
+  SEAT_WITHDRAW_TYPE,
+  seatDid,
+  seatInviteKey,
+  seatLinkKey,
+  seatLinkOf,
+  seatLock,
+  seatOfDid,
+};
 
-/** The key of a city/invite that reserves `name` (a reserved visa); its body adds `seat` and `until` to `hash`. */
-export const seatInviteKey = (name: string): string => `seat:${name}`;
-/** The handle a city/invite key reserves; undefined for an invitation that reserves none. */
-export function reservedNameOf(inviteKey: string): string | undefined {
-  return INVITE_KEY.exec(inviteKey)?.[1];
-}
-/** The key of a coordinator-signed city/invite that adds another invite link for an existing reserved visa `cid`. */
-export const seatLinkKey = (cid: string): string => `seat-link:${cid}`;
-/** The reserved visa CID a coordinator invite link points to; undefined for any other invitation key. */
-export function seatLinkOf(inviteKey: string): string | undefined {
-  return SEAT_LINK_KEY.exec(inviteKey)?.[1];
-}
-/** The stand-in a reserved visa's garden is written as until someone claims it. */
-export const seatDid = (cid: string): string => `${SEAT_DID}${cid}`;
-/** The invitation CID a stand-in is written for; undefined for any other DID. */
-export function seatOfDid(did: string): string | undefined {
-  const cid = did.startsWith(SEAT_DID) ? did.slice(SEAT_DID.length) : "";
-  return /^[a-z0-9]{8,128}$/.test(cid) ? cid : undefined;
-}
+const NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
+const SEAT_KEY = /^seat:([a-z0-9]{8,128}):(.+)$/;
+
 /** The key the issuer writes a reserved visa's garden record at, for the record's own `key`. */
 export const seatKey = (cid: string, key: string): string => `seat:${cid}:${key}`;
 /** The visa and the record's own key a seat key names; undefined for any other key. */
@@ -47,10 +53,6 @@ export function seatPathOf(key: string): { readonly seat: string; readonly key: 
   const m = SEAT_KEY.exec(key);
   return m?.[1] && m[2] ? { seat: m[1], key: m[2] } : undefined;
 }
-/** What a claim shows of a visa's secret: a hash of it, so the claim does not give away the secret a join uses. */
-export const claimCode = (secret: Uint8Array): Uint8Array => sha256(concat(CLAIM_SALT, secret));
-/** What a reserved visa's invitation carries in `seat`: the hash of the claim code. */
-export const seatLock = (secret: Uint8Array): Uint8Array => sha256(claimCode(secret));
 
 const HEX_SECRET = /^(?:[0-9a-f]{32}|[0-9a-f]{64})$/i;
 const B64_SECRET = /^(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/;

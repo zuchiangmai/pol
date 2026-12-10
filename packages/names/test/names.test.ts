@@ -1,5 +1,6 @@
-import { standIn } from "@pol/app-kit";
+import { claimCode, SEAT_CLAIM_TYPE, SEAT_WITHDRAW_TYPE, seatDid, seatInviteKey, seatKey, seatLock, standIn } from "@pol/app-kit";
 import { ProjectionService } from "@pol/device";
+import { INVITE_TYPE, sha256 } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { NameService } from "../src/index.ts";
@@ -13,6 +14,7 @@ const C = "did:zu:carded";
 const D = "did:zu:gardened";
 
 interface Row {
+  cid?: string;
   type: string;
   by: string;
   key: string;
@@ -52,7 +54,11 @@ function storeOf(ctx: Context, rows: Row[]) {
             (q.key === undefined || r.key === q.key) &&
             (q.to === undefined || q.to === CITY),
         )
-        .map((r, i) => ({ cid: { toString: () => `cid-${r.type}-${r.key}-${i}` }, header: { ...r, to: CITY }, body: r.body }));
+        .map((r, i) => ({
+          cid: { toString: () => r.cid ?? `cid-${r.type}-${r.key}-${i}` },
+          header: { ...r, to: CITY },
+          body: r.body,
+        }));
     },
   };
 }
@@ -83,7 +89,17 @@ test("a name is the person's own card, then their V0.2 card, then their garden n
   expect(names.of(CITY)).toBe("测试城");
   await vi.waitFor(() => expect(people.map((did) => names.of(did))).toEqual(["老阿", "老贝", "小丙", "garden-ened", undefined]));
   expect([...changed].sort()).toEqual([standIn(A), X, C, D].sort());
-  expect([...new Set(store.asked)].sort()).toEqual(["city/invite", "city/role", "garden/name", "site/card", "v02/link"]);
+  expect([...new Set(store.asked)].sort()).toEqual([
+    "city/invite",
+    "city/role",
+    "garden/name",
+    "seat/assign",
+    "seat/claim",
+    "seat/release",
+    "seat/withdraw",
+    "site/card",
+    "v02/link",
+  ]);
 });
 
 test("a card that arrives is looked up again: the old name stands meanwhile, and only the name that changed is told", async () => {
@@ -186,15 +202,113 @@ test("triggers background store.want once per city for all NAMED_BY types while 
     `${CITY}:city/invite`,
     `${CITY}:city/role`,
     `${CITY}:garden/name`,
+    `${CITY}:seat/assign`,
+    `${CITY}:seat/claim`,
+    `${CITY}:seat/release`,
+    `${CITY}:seat/withdraw`,
     `${CITY}:site/card`,
     `${CITY}:v02/link`,
   ]);
 
   root.names.nickname(C);
   root.names.handle(C);
-  expect(wanted).toHaveLength(5);
+  expect(wanted).toHaveLength(9);
 
   activeCity = "did:zu:city2";
   root.names.of(C);
-  expect(wanted).toHaveLength(10);
+  expect(wanted).toHaveLength(18);
+});
+
+test("NameService resolves open reserved seat nickname, avatar, handle, didOfHandle, and known() before and after seat/claim and seat/withdraw", async () => {
+  const BOB = "did:zu:bob";
+  const secret = new Uint8Array(16).fill(7);
+  const secret2 = new Uint8Array(16).fill(9);
+  const SEAT_CID = "bafyreiseatlin0001";
+  const SEAT2_CID = "bafyreiseattemp002";
+  const linDid = seatDid(SEAT_CID);
+  const tempDid = seatDid(SEAT2_CID);
+  const seatAvatar = { style: "notionists", seed: "LinSeat1" };
+
+  const { store, names } = await device([
+    {
+      cid: SEAT_CID,
+      type: INVITE_TYPE,
+      by: CITY,
+      key: seatInviteKey("lin"),
+      at: 100,
+      body: { hash: sha256(secret), seat: seatLock(secret), until: 50_000 },
+    },
+    {
+      type: "site/card",
+      by: CITY,
+      key: seatKey(SEAT_CID, "card"),
+      at: 110,
+      body: { name: "Dr. Lin", bio: "Speaker", links: [], avatar: seatAvatar },
+    },
+    {
+      cid: SEAT2_CID,
+      type: INVITE_TYPE,
+      by: CITY,
+      key: seatInviteKey("guest2"),
+      at: 120,
+      body: { hash: sha256(secret2), seat: seatLock(secret2), until: 50_000 },
+    },
+  ]);
+
+  names.of(linDid);
+  names.nickname(linDid);
+  names.avatar(linDid);
+  names.handle(linDid);
+  names.didOfHandle("@lin");
+  names.known();
+
+  await vi.waitFor(() => expect(names.of(linDid)).toBe("Dr. Lin"));
+  await vi.waitFor(() => expect(names.nickname(linDid)).toBe("Dr. Lin"));
+  await vi.waitFor(() => expect(names.avatar(linDid)).toEqual(seatAvatar));
+  await vi.waitFor(() => expect(names.handle(linDid)).toBe("lin"));
+  await vi.waitFor(() => expect(names.didOfHandle("@lin")).toBe(linDid));
+  await vi.waitFor(() => expect(names.known()).toEqual([linDid, tempDid].sort()));
+
+  store.add({
+    type: SEAT_WITHDRAW_TYPE,
+    by: CITY,
+    key: SEAT2_CID,
+    at: 150,
+    body: {},
+  });
+  await vi.waitFor(() => expect(names.known()).toEqual([linDid]));
+
+  names.of(BOB);
+  names.nickname(BOB);
+  names.avatar(BOB);
+  names.handle(BOB);
+
+  store.add({
+    type: SEAT_CLAIM_TYPE,
+    by: BOB,
+    key: SEAT_CID,
+    at: 200,
+    body: { code: claimCode(secret) },
+  });
+
+  await vi.waitFor(() => expect(names.didOfHandle("lin")).toBe(BOB));
+  await vi.waitFor(() => expect(names.known()).toEqual([BOB]));
+  await vi.waitFor(() => expect(names.of(BOB)).toBe("Dr. Lin"));
+  await vi.waitFor(() => expect(names.nickname(BOB)).toBe("Dr. Lin"));
+  await vi.waitFor(() => expect(names.avatar(BOB)).toEqual(seatAvatar));
+  await vi.waitFor(() => expect(names.handle(BOB)).toBe("lin"));
+  expect(names.of(linDid)).toBe("Dr. Lin");
+  expect(names.handle(linDid)).toBe("lin");
+
+  const bobAvatar = { style: "notionists", seed: "BobOwn2" };
+  store.add({
+    type: "site/card",
+    by: BOB,
+    key: "card",
+    at: 250,
+    body: { name: "Bob Lin", bio: "", links: [], avatar: bobAvatar },
+  });
+  await vi.waitFor(() => expect(names.nickname(BOB)).toBe("Bob Lin"));
+  await vi.waitFor(() => expect(names.avatar(BOB)).toEqual(bobAvatar));
+  expect(names.of(linDid)).toBe("Bob Lin");
 });

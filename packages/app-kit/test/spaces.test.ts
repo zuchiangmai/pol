@@ -486,3 +486,42 @@ test("spaceCategoryOf classifies event spaces and libraries as venue rather than
   expect(spaceCategoryOf({ name: "4Seas Conference Room - 3rd Floor", kind: "room", about: "" })).toBe("meeting");
   expect(spaceCategoryOf({ name: "Open Coworking Lounge", kind: "public", about: "" })).toBe("commons");
 });
+
+test("foldSpaces matches event-linked holds signed by a settled personDid when event hosts still carry did:seat", () => {
+  const seatDid = "did:seat:visa-space-1";
+  const settledAlice = "did:zu:settled-space-alice";
+  const settledCity: CityView = {
+    ...city,
+    residents: [...city.residents, settledAlice],
+    seatDids: { [seatDid]: settledAlice },
+  };
+  const spaceRec = item<SpaceItemBody>(COORD, "sp-hall", BASE - HOUR, { name: "主厅", kind: "public", rule: "direct" });
+  const ev = calendar(
+    city,
+    [item<EventBody>(ALICE, "e-seat-host", BASE - HOUR, eventBody("Co-hosted Talk", BASE, BASE + HOUR, { space: "sp-hall" }))],
+    [],
+    [],
+    [],
+  )[0];
+  if (!ev) throw new Error("expected calendar event");
+  const evWithSeatHost = { ...ev, hosts: [ALICE, seatDid] };
+  const holdBySettled = item<SpaceHoldBody>(settledAlice, "h-linked", BASE - 30 * MINUTE, {
+    space: "sp-hall",
+    start: BASE,
+    end: BASE + HOUR,
+    title: "Co-hosted Talk",
+    ref: ev.ref,
+  });
+  const folded = foldSpaces(settledCity, {
+    items: [spaceRec],
+    holds: [holdBySettled],
+    reviews: [],
+    events: [evWithSeatHost],
+  });
+  expect(folded.holds).toHaveLength(1);
+  expect(folded.holds[0]).toMatchObject({
+    id: `${settledAlice}~h-linked`,
+    ref: ev.ref,
+    eventHold: false,
+  });
+});

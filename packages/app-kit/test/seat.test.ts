@@ -3,7 +3,10 @@ import { expect, test } from "vitest";
 import {
   claimCode,
   type Item,
+  isSeatDid,
   reservedNameOf,
+  resolveCityDid,
+  resolveCityRef,
   SEAT_ASSIGN_TYPE,
   SEAT_CLAIM_TYPE,
   SEAT_RELEASE_TYPE,
@@ -20,6 +23,7 @@ import {
   seatsOf,
   type V02Held,
 } from "../src/index.ts";
+import { start } from "../src/testing.ts";
 
 const CITY = "did:zu:city";
 const COORD = "did:zu:coord";
@@ -204,4 +208,54 @@ test("any coordinator can add a secondary seat-link invite for an open visa and 
 
   const withdrawn = seatsOf([invite(), linkRec, withdraw(COORD2, 250)], CITY, office);
   expect(withdrawn.seat(LINK)).toBeUndefined();
+});
+
+test("TestDevice reactively folds openSeats, residents, and seatDids onto ctx.city.source on write, seed, and remove", async () => {
+  const device = start(
+    {
+      grants: { keys: { types: [INVITE_TYPE, SEAT_CLAIM_TYPE, SEAT_WITHDRAW_TYPE] } },
+      apply: () => {},
+    },
+    { city: CITY, me: COORD, roles: ["coordinator"], residents: [COORD], now: 1_000 },
+  );
+  let updates = 0;
+  device.ctx.city.source.subscribe(() => {
+    updates += 1;
+  });
+
+  await device.ctx.store.write({
+    type: INVITE_TYPE,
+    key: seatInviteKey("alice"),
+    to: CITY,
+    body: { hash: sha256(SECRET), seat: seatLock(SECRET), until: 10_000 },
+  });
+  const [invRec] = device.records(INVITE_TYPE);
+  const invCid = String(invRec?.cid);
+  const standIn = seatDid(invCid);
+  expect(isSeatDid(standIn)).toBe(true);
+
+  const openView = device.ctx.city.now();
+  expect(updates).toBe(1);
+  expect(openView.openSeats).toEqual({ [standIn]: "alice" });
+  expect(openView.residents).toContain(standIn);
+  expect(resolveCityDid(openView, standIn)).toBe(standIn);
+
+  device.office("curator", [standIn]);
+  device.seed(BOB, {
+    type: SEAT_CLAIM_TYPE,
+    key: invCid,
+    to: CITY,
+    body: { code: claimCode(SECRET) },
+  });
+
+  const claimedView = device.ctx.city.source.getSnapshot();
+  expect(claimedView.openSeats).toBeUndefined();
+  expect(claimedView.seatDids).toEqual({ [standIn]: BOB });
+  expect(claimedView.residents).toContain(BOB);
+  expect(claimedView.holders.curator).toEqual([BOB]);
+  expect(resolveCityDid(claimedView, standIn)).toBe(BOB);
+  expect(resolveCityRef(claimedView, `${standIn}~ev1`)).toBe(`${BOB}~ev1`);
+
+  await device.ctx.store.remove({ type: INVITE_TYPE, key: seatInviteKey("alice"), to: CITY });
+  expect(device.ctx.city.source.getSnapshot().seatDids).toBeUndefined();
 });

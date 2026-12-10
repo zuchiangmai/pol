@@ -5,10 +5,12 @@ import {
   INVITE_TYPE,
   type Invitation,
   type OfficeTerm,
-  parseInviteBody,
+  parseInvitation,
   parseRoleBody,
   ROLE_TYPE,
   type Role,
+  SEAT_STEP_TYPES,
+  type SeatStep,
 } from "@pol/zu";
 import type { HeldRecord, RecordQuery } from "./records.ts";
 
@@ -37,6 +39,10 @@ export interface CityView {
    * leaves it out, and then only `holders`, the offices now, is known.
    */
   readonly terms?: readonly OfficeTerm[];
+  /** Settled reserved invitation stand-ins mapped to real person DIDs (`"did:seat:<cid>" -> personDid`). */
+  readonly seatDids?: Readonly<Record<string, string>>;
+  /** Unsettled reserved invitation stand-ins mapped to reserved handles (`"did:seat:<cid>" -> handle`). */
+  readonly openSeats?: Readonly<Record<string, string>>;
   /** False until the city's chain has been read once. */
   readonly loaded: boolean;
   /**
@@ -44,6 +50,33 @@ export interface CityView {
    * city can be viewed and not changed: apps show what they hold and no way to add, change or send anything.
    */
   readonly closed?: number;
+}
+
+/** Projects plain-object `seatDids` and `openSeats` summaries from `CityState`, omitting empty maps. */
+export function citySeatMaps(state: Pick<CityState, "seatDids" | "openSeats">): {
+  readonly seatDids?: Readonly<Record<string, string>>;
+  readonly openSeats?: Readonly<Record<string, string>>;
+} {
+  const seatDids = state.seatDids.size > 0 ? Object.fromEntries(state.seatDids) : undefined;
+  const openSeats = state.openSeats.size > 0 ? Object.fromEntries([...state.openSeats].map(([did, seat]) => [did, seat.name])) : undefined;
+  return {
+    ...(seatDids === undefined ? {} : { seatDids }),
+    ...(openSeats === undefined ? {} : { openSeats }),
+  };
+}
+
+/** Maps a settled `did:seat:<cid>` stand-in to its bound person DID using `city.seatDids`, or returns `did` unchanged. */
+export function resolveCityDid(city: Pick<CityView, "seatDids"> | null | undefined, did: string): string {
+  return city?.seatDids?.[did] ?? did;
+}
+
+/** Maps the author DID prefix of a `<did>~<key>` record reference through `resolveCityDid`. */
+export function resolveCityRef(city: Pick<CityView, "seatDids"> | null | undefined, refText: string): string {
+  const tilde = refText.indexOf("~");
+  if (tilde <= 0) return refText;
+  const did = refText.slice(0, tilde);
+  const resolved = resolveCityDid(city, did);
+  return resolved === did ? refText : `${resolved}${refText.slice(tilde)}`;
 }
 
 export interface City {
@@ -196,16 +229,26 @@ export async function readCityName(store: CityReader, did: string): Promise<stri
   return name !== undefined && name !== "" ? name : undefined;
 }
 
-function foldCityRecords(did: string, roles: readonly HeldRecord[], invites: readonly HeldRecord[], kept: Governance): City {
+function foldCityRecords(
+  did: string,
+  roles: readonly HeldRecord[],
+  invites: readonly HeldRecord[],
+  seatRecords: readonly HeldRecord[],
+  kept: Governance,
+): City {
   const records: GovernanceRecord[] = roles
     .filter((r) => r.header.type === ROLE_TYPE && r.cid !== undefined)
     .map((r) => ({ cid: r.cid, header: r.header, body: r.body && parseRoleBody(r.body) }));
   const invitations: Invitation[] = [];
   for (const r of invites) {
-    if (r.header.type !== INVITE_TYPE || r.cid === undefined) continue;
-    const hash = r.body && parseInviteBody(r.body);
-    if (hash) invitations.push({ cid: r.cid, header: r.header, hash });
+    if (r.cid === undefined) continue;
+    const inv = parseInvitation(r.cid, r.header, r.body);
+    if (inv) invitations.push(inv);
   }
+  const seatSteps: SeatStep[] = seatRecords
+    .filter((r) => r.cid !== undefined && (SEAT_STEP_TYPES as readonly string[]).includes(r.header.type))
+    .map((r) => ({ cid: r.cid, header: r.header, body: r.body }));
+  kept.seats(seatSteps);
   kept.invite(invitations);
   kept.hold(records);
   const { chain, state, terms } = kept.now();
@@ -218,16 +261,21 @@ function foldCityRecords(did: string, roles: readonly HeldRecord[], invites: rea
  * only what changed since the last one. Without it, everything is worked out for this reading alone.
  */
 export async function readCity(store: CityReader, did: string, kept: Governance = new Governance(did)): Promise<City> {
-  const [roles, invites] = await Promise.all([
+  const [roles, invites, ...seatLists] = await Promise.all([
     store.query({ to: did, type: ROLE_TYPE, all: true }),
     store.query({ to: did, type: INVITE_TYPE }),
+    ...SEAT_STEP_TYPES.map((type) => store.query({ to: did, type })),
   ]);
-  return foldCityRecords(did, roles, invites, kept);
+  return foldCityRecords(did, roles, invites, seatLists.flat(), kept);
 }
 
 /** Local-first variant of `readCity` that reads held governance records without waiting on host sync. */
 export async function readCityLocal(store: CityReader, did: string, kept: Governance = new Governance(did)): Promise<City> {
   const read = localReaderOf(store);
-  const [roles, invites] = await Promise.all([read({ to: did, type: ROLE_TYPE, all: true }), read({ to: did, type: INVITE_TYPE })]);
-  return foldCityRecords(did, roles, invites, kept);
+  const [roles, invites, ...seatLists] = await Promise.all([
+    read({ to: did, type: ROLE_TYPE, all: true }),
+    read({ to: did, type: INVITE_TYPE }),
+    ...SEAT_STEP_TYPES.map((type) => read({ to: did, type })),
+  ]);
+  return foldCityRecords(did, roles, invites, seatLists.flat(), kept);
 }

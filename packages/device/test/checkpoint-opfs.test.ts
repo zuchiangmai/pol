@@ -254,6 +254,8 @@ describe("CheckpointOpfs binary DRISL storage", () => {
         { who: ALICE, role: "coordinator", from: T },
         { who: ALICE, role: "inviter", from: T + 1, until: T + 500 },
       ],
+      seatDids: { "did:seat:bafyreiaaa": ALICE },
+      openSeats: { "did:seat:bafyreibbb": "mentor" },
       closed: T + 999,
       dbEpoch: "epoch-a",
       updatedAt: T + 20,

@@ -2,14 +2,21 @@ import {
   type CardAvatar,
   Cards,
   isReading,
+  isSeatDid,
   isStandIn,
   LINK_TYPE,
   Names,
   NO_LINKS,
+  NO_SEATS,
   oldIdOf,
   parseHeld,
   retractPath,
+  revokedAtOf,
+  type SeatOffice,
+  type Seats,
   sameData,
+  seatDid,
+  seatsOf,
   standIn,
   type V02Links,
   v02FromHeld,
@@ -19,14 +26,17 @@ import type { HeldRecord } from "@pol/contract/records";
 import type { CityService, ProjectionService, RecordClient } from "@pol/device";
 import {
   cityState,
-  type Departure,
   type GovernanceRecord,
+  heldAt,
   INVITE_TYPE,
   type Invitation,
+  officeTerms,
   orderChain,
-  parseInviteBody,
+  parseInvitation,
   parseRoleBody,
   ROLE_TYPE,
+  SEAT_STEP_TYPES,
+  type SeatStep,
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { VERSION } from "./version.ts";
@@ -52,6 +62,7 @@ export interface Cardbook {
   readonly handles: ReadonlyMap<string, string>;
   readonly byHandle: ReadonlyMap<string, string>;
   readonly links: V02Links;
+  readonly seats: Seats;
 }
 const NO_CARDS: Cardbook = {
   own: new Map(),
@@ -61,34 +72,54 @@ const NO_CARDS: Cardbook = {
   handles: new Map(),
   byHandle: new Map(),
   links: NO_LINKS,
+  seats: NO_SEATS,
 };
 
-const NAMED_BY = ["site/card", LINK_TYPE, "garden/name", ROLE_TYPE, INVITE_TYPE];
+const NAMED_BY = ["site/card", LINK_TYPE, "garden/name", ROLE_TYPE, INVITE_TYPE, ...SEAT_STEP_TYPES];
+const SEAT_STEP_SET: ReadonlySet<string> = new Set(SEAT_STEP_TYPES);
 
-function departures(held: readonly HeldRecord[], city: string): ReadonlyMap<string, Departure> {
-  const governance: GovernanceRecord[] = [];
-  const invitations: Invitation[] = [];
-  for (const r of held) {
-    if (r.header.to !== city) continue;
-    if (r.header.type === ROLE_TYPE) governance.push({ cid: r.cid, header: r.header, body: r.body && parseRoleBody(r.body) });
-    const hash = r.header.type === INVITE_TYPE && r.body ? parseInviteBody(r.body) : undefined;
-    if (hash) invitations.push({ cid: r.cid, header: r.header, hash });
-  }
-  if (governance.length === 0) return new Map();
-  return cityState(city, orderChain(governance).chain, invitations).left;
+function resolveBookDid(book: Cardbook, did: string): string {
+  return book.links.did(book.seats.did(book.links.did(did)));
 }
 
 function foldCardbook(held: readonly HeldRecord[], city: string): Cardbook {
-  const real = parseHeld(held, Cards, city).filter((c) => c.key === "card");
+  const governance: GovernanceRecord[] = [];
+  const invitations: Invitation[] = [];
+  const seatSteps: SeatStep[] = [];
+  for (const r of held) {
+    if (r.header.to !== city) continue;
+    if (r.header.type === ROLE_TYPE) {
+      governance.push({ cid: r.cid, header: r.header, body: r.body && parseRoleBody(r.body) });
+    } else if (r.header.type === INVITE_TYPE) {
+      const inv = parseInvitation(r.cid, r.header, r.body);
+      if (inv) invitations.push(inv);
+    } else if (SEAT_STEP_SET.has(r.header.type)) {
+      seatSteps.push({ cid: r.cid, header: r.header, body: r.body });
+    }
+  }
+  const { chain } = orderChain(governance);
+  const state = cityState(city, chain, invitations, seatSteps);
+  const terms = officeTerms(city, chain, invitations, seatSteps);
+  const office: SeatOffice = (did, at) => heldAt(terms, did, "coordinator", at) || did === city;
+  const seats = seatsOf(held, city, office);
+
+  const real = seats
+    .with(parseHeld(held, Cards, city))
+    .filter((c) => c.key === "card")
+    .sort((a, b) => Number(isSeatDid(a.by)) - Number(isSeatDid(b.by)) || b.at - a.at || compareCid(b.cid, a.cid));
   const v02 = v02FromHeld(held, city);
   const own = new Map<string, string>();
   const avatars = new Map<string, CardAvatar>();
   const signed = new Set<string>();
+  const chosen = new Set<string>();
   for (const c of real) {
-    if (isReading(c, city) || signed.has(c.by)) continue;
-    signed.add(c.by);
-    if (c.body.name.trim() !== "") own.set(c.by, c.body.name.trim());
-    if (c.body.avatar) avatars.set(c.by, c.body.avatar);
+    if (isReading(c, city)) continue;
+    const target = seats.did(c.by);
+    if (!isSeatDid(c.by)) signed.add(target);
+    if (chosen.has(target)) continue;
+    chosen.add(target);
+    if (c.body.name.trim() !== "") own.set(target, c.body.name.trim());
+    if (c.body.avatar) avatars.set(target, c.body.avatar);
   }
   const old = new Map<string, string>();
   for (const c of v02.of(Cards).sort((a, b) => b.at - a.at)) {
@@ -99,14 +130,17 @@ function foldCardbook(held: readonly HeldRecord[], city: string): Cardbook {
       if (linked !== c.by) avatars.set(c.by, c.body.avatar);
     }
   }
+  const revoked = revokedAtOf(held, city, office);
   const gardenNames = v02.with(Names, parseHeld(held, Names, city)).sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
-  const left = departures(held, city);
+  const left = state.left;
   const taken = new Map<string, string>();
   const handles = new Map<string, string>();
   for (const n of gardenNames) {
     const key = n.key.trim().toLowerCase();
     if (key === "") continue;
-    const holder = v02.links.did(n.by);
+    const holder = seats.did(v02.links.did(n.by));
+    const rev = revoked.get(holder);
+    if (rev !== undefined && n.at <= rev) continue;
     if (n.at <= (left.get(holder)?.at ?? Number.NEGATIVE_INFINITY)) continue;
     const prev = taken.get(key);
     if (prev !== undefined && prev !== holder) continue;
@@ -115,14 +149,25 @@ function foldCardbook(held: readonly HeldRecord[], city: string): Cardbook {
     taken.set(key, holder);
     handles.set(holder, key);
   }
-  return { own, old, avatars, signed, handles, byHandle: taken, links: v02.links };
+  for (const seat of seats.list) {
+    if (seat.released) continue;
+    const key = seat.name.trim().toLowerCase();
+    if (key === "") continue;
+    const holder = seats.did(v02.links.did(seatDid(seat.cid)));
+    const effectiveAt = seat.claim ? seat.claim.at : seat.at;
+    if (effectiveAt <= (left.get(holder)?.at ?? Number.NEGATIVE_INFINITY)) continue;
+    if (handles.has(holder) || taken.has(key)) continue;
+    taken.set(key, holder);
+    handles.set(holder, key);
+  }
+  return { own, old, avatars, signed, handles, byHandle: taken, links: v02.links, seats };
 }
 
 export function namesUnit(city: string): Unit<Paths<HeldRecord>, Cardbook> {
   return {
     key: "names.cards",
     reads: NAMED_BY.map((type) => ({ type })),
-    version: 3,
+    version: 4,
     localOnly: true,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
@@ -149,16 +194,16 @@ async function readCardbook(store: RecordClient, city: string): Promise<Cardbook
 }
 
 function nicknameFromBook(book: Cardbook, did: string): string | null {
-  const now = book.links.did(did);
+  const now = resolveBookDid(book, did);
   const own = book.own.get(now) ?? book.own.get(did);
   if (own) return own;
   if (book.signed.has(now) || book.signed.has(did)) return null;
-  const old = oldIdOf(did) ?? book.links.old(did);
+  const old = oldIdOf(did) ?? book.links.old(now) ?? book.links.old(did);
   return (old === undefined ? undefined : book.old.get(standIn(old))) ?? null;
 }
 
 function avatarFromBook(book: Cardbook, did: string): CardAvatar | null {
-  const now = book.links.did(did);
+  const now = resolveBookDid(book, did);
   return book.avatars.get(now) ?? book.avatars.get(did) ?? null;
 }
 
@@ -258,7 +303,7 @@ export class NameService extends Service {
     const city = this.city()?.did ?? "";
     if (this.m.unit && this.m.unitCity === city) {
       const snap = this.m.unit.getSnapshot();
-      const now = snap.links.did(did);
+      const now = resolveBookDid(snap, did);
       const sync = snap.handles.get(now) ?? snap.handles.get(did);
       if (sync !== undefined) {
         handles.set(did, sync);
@@ -410,7 +455,7 @@ export class NameService extends Service {
       (book) => {
         if (this.m.settledRound < round) this.m.settledRound = round;
         const { handles } = this.m;
-        const now = book.links.did(did);
+        const now = resolveBookDid(book, did);
         const found = book.handles.get(now) ?? book.handles.get(did) ?? null;
         if (round !== this.m.round || !handles.has(did) || handles.get(did) === found) return;
         handles.set(did, found);
@@ -438,8 +483,10 @@ export class NameService extends Service {
     this.cardbook().then(
       (book) => {
         if (round !== this.m.round) return;
-        const next = [...new Set([...book.own.keys(), ...book.signed, ...book.handles.keys()])]
-          .map((d) => book.links.did(d))
+        const openSeatDids = book.seats.list.filter((s) => !s.claim).map((s) => seatDid(s.cid));
+        const settledSeatDids = book.seats.list.flatMap((s) => (s.claim ? [s.claim.by] : []));
+        const next = [...new Set([...book.own.keys(), ...book.signed, ...book.handles.keys(), ...openSeatDids, ...settledSeatDids])]
+          .map((d) => resolveBookDid(book, d))
           .filter((d) => d.startsWith("did:") && !isStandIn(d))
           .sort();
         if (next.length === this.m.known.length && next.every((d, i) => d === this.m.known[i])) return;
@@ -454,10 +501,11 @@ export class NameService extends Service {
     const book = await this.cardbook();
     const nick = nicknameFromBook(book, did);
     if (nick) return nick;
-    const now = book.links.did(did);
+    const now = resolveBookDid(book, did);
     if (isStandIn(now)) return null;
     const localHandle = book.handles.get(now) ?? book.handles.get(did);
     if (localHandle) return localHandle;
+    if (isSeatDid(now)) return null;
     const spaces = this.home.get("garden") as Spaces | undefined;
     return (await spaces?.of(now))?.name ?? null;
   }
