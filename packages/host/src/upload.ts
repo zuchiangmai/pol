@@ -11,7 +11,9 @@ export function rawCid(text: string): Cid | undefined {
   }
 }
 
-export const upload: Endpoint<Pick<HandlerOptions, "storage" | "keys" | "maxBlobBytes" | "maxBlobTotalBytes">> = {
+export const upload: Endpoint<
+  Pick<HandlerOptions, "storage" | "keys" | "maxBlobBytes" | "maxBlobTotalBytes" | "recorderBlobTotalBytes" | "isRecorder" | "blobStored">
+> = {
   path: "zu-blob/",
   methods: ["PUT"],
   async handle(req, rest, opts) {

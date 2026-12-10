@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { ArcTape, ArcTapePart } from "../../model.ts";
 
 type T = (s: string, v?: Record<string, unknown>) => string;
@@ -28,6 +29,71 @@ function audioExt(mime: string): string {
 
 export function audioFormatLabel(mime: string): string {
   return audioExt(mime).toUpperCase();
+}
+
+export function isOggOpusMime(mime: string | undefined): boolean {
+  if (!mime) return false;
+  const clean = (mime.split(";")[0] ?? "").trim().toLowerCase();
+  return clean === "audio/ogg" || clean === "audio/opus";
+}
+
+export function canPlayOggOpus(): boolean {
+  if (typeof HTMLAudioElement === "undefined" || typeof Audio !== "function") return false;
+  try {
+    return new Audio().canPlayType('audio/ogg; codecs="opus"') !== "";
+  } catch {
+    return false;
+  }
+}
+
+export function usePlayableAudioUrl(rawUrl: string | undefined, mime: string | undefined): string | undefined {
+  const needsFallback = Boolean(rawUrl && isOggOpusMime(mime) && !canPlayOggOpus());
+  const [fallbackUrl, setFallbackUrl] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!needsFallback || !rawUrl) {
+      setFallbackUrl(undefined);
+      return undefined;
+    }
+    let cancelled = false;
+    let objectUrl: string | undefined;
+    const convert = async (): Promise<void> => {
+      if (typeof AudioContext === "undefined" || typeof fetch !== "function" || typeof URL.createObjectURL !== "function") {
+        setFallbackUrl(undefined);
+        return;
+      }
+      const ctx = new AudioContext();
+      try {
+        const res = await fetch(rawUrl);
+        if (!res.ok || cancelled) return;
+        const buf = await res.arrayBuffer();
+        if (cancelled) return;
+        const decoded = await ctx.decodeAudioData(buf);
+        if (cancelled) return;
+        const channels: Float32Array[] = [];
+        for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
+          channels.push(decoded.getChannelData(ch));
+        }
+        const wavBytes = encodeWav16(channels, decoded.sampleRate);
+        objectUrl = URL.createObjectURL(new Blob([wavBytes.slice()], { type: "audio/wav" }));
+        if (!cancelled) setFallbackUrl(objectUrl);
+        else URL.revokeObjectURL(objectUrl);
+      } catch {
+        if (!cancelled) setFallbackUrl(undefined);
+      } finally {
+        void ctx.close().catch(() => undefined);
+      }
+    };
+    void convert();
+    return () => {
+      cancelled = true;
+      if (objectUrl && typeof URL.revokeObjectURL === "function") {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [needsFallback, rawUrl]);
+
+  return needsFallback ? fallbackUrl : rawUrl;
 }
 
 export function cleanDownloadStem(raw: string, fallback: string): string {

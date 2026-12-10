@@ -72,6 +72,7 @@ export const POL_TYPES: readonly TypeDecl[] = declareTypes([
   { type: "near/card", word: "Nearby", reach: "device", growth: "state" },
   { type: "pod/show", word: "Podcasts", reach: "public", growth: "state", key: "podcast" },
   { type: "pod/episode", word: "Podcasts", reach: "public", growth: "state" },
+  { type: "tape/reel", word: "Recording", reach: "public", growth: "state", sign: "office", key: "the reel's key" },
   { type: "form/def", word: "Forms", reach: "public", growth: "state", key: "scope:target" },
   { type: "form/entry", word: "Forms", reach: "public", growth: "state", key: "submission key or form key" },
   { type: "form/review", word: "Forms", reach: "public", growth: "state", sign: "office", key: "the form/entry record's id" },

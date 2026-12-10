@@ -11,6 +11,7 @@ import { LiveBus } from "../live.ts";
 import { personDir } from "../person.ts";
 import { recs } from "../recs.ts";
 import { DEFAULT_MAX_OPEN_STORES, DEFAULT_NEW_PEOPLE_BURST, DEFAULT_NEW_PEOPLE_PER_HOUR, Storage } from "../storage.ts";
+import type {} from "./blobs.ts";
 import { mountEndpoints } from "./http.ts";
 
 declare module "cordis" {
@@ -129,11 +130,21 @@ export default class RecordsService extends Service {
 
   private hostOptions(extra?: Partial<HostOptions>): HostOptions {
     const ctx = this.home;
+    const blobs = ctx.get("blobs");
     return {
       storage: this.storage,
       keys: ctx.did.resolver,
       live: this.live,
       ...(ctx.did.dev ? { dev: true } : {}),
+      ...(blobs
+        ? {
+            maxBlobBytes: blobs.maxBlobBytes,
+            maxBlobTotalBytes: blobs.maxBlobTotalBytes,
+            recorderBlobTotalBytes: blobs.recorderBlobTotalBytes,
+            isRecorder: (did: string) => blobs.isRecorder(did),
+          }
+        : {}),
+      blobStored: (cid, size) => ctx.emit("blobs/stored", cid, size),
       check: (header, cid) => ctx.bail("records/check", header, cid),
       kept: this.emitKept,
       ...extra,

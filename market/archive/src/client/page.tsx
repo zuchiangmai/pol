@@ -30,6 +30,7 @@ import {
 import { spaceOf } from "./lib/shelf.ts";
 import { viewOnly } from "./lib/shut.ts";
 import { countsOf, shownOf, viewOf, wallOf } from "./lib/wall.ts";
+import { openInZuPost, useZuPostExtension } from "./lib/zupost.ts";
 import { Editable, Kv, Meta, PlusIcon } from "./parts.tsx";
 import { SelectBar, SelectButton, useSelecting } from "./select.tsx";
 import { type Ask, type SheetAsk, Sheets } from "./sheets.tsx";
@@ -531,6 +532,7 @@ function Channel({
   const order = useMemo(() => shown.map((x) => x.b.id), [shown]);
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
   const select = useSelecting(order, wide, setPicking, face.keys);
+  const hasZuPost = useZuPostExtension();
   if (!c) return <p className="ar-none">{ID.test(id) ? t("Loading…") : t("Event or collection not found")}</p>;
   const e = c.kind === "event" ? c.ev : undefined;
   const own = c.by === w.me && !e;
@@ -638,6 +640,11 @@ function Channel({
               <a className="btn" href={eventHrefOf(w, e)}>
                 {t("Event page")}
               </a>
+            ) : null}
+            {e && hasZuPost ? (
+              <button type="button" className="btn" onClick={() => openInZuPost({ eventId: c.ref })}>
+                {t("Open in ZuPost")}
+              </button>
             ) : null}
             {c.kind === "channel" && mine ? (
               // biome-ignore lint/a11y/useButtonType: V0.2's markup, kept: no form around it, so a button with no type does nothing more

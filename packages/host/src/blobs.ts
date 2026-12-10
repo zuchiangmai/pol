@@ -9,6 +9,7 @@ import type { Storage } from "./storage.ts";
 
 export const DEFAULT_MAX_BLOB_BYTES = 100 * 1024 * 1024;
 export const DEFAULT_MAX_BLOB_TOTAL_BYTES = 50 * 1024 * 1024 * 1024;
+export const DEFAULT_RECORDER_BLOB_TOTAL_BYTES = 500 * 1024 * 1024 * 1024;
 
 export function blobPath(root: string, cid: Cid): string {
   return join(root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
@@ -75,6 +76,8 @@ export async function putBlob(opts: HostOptions, cid: Cid, body: ReadableStream<
   const { storage } = opts;
   const maxBlob = opts.maxBlobBytes ?? DEFAULT_MAX_BLOB_BYTES;
   const maxTotal = opts.maxBlobTotalBytes ?? DEFAULT_MAX_BLOB_TOTAL_BYTES;
+  const recorderTotal = opts.recorderBlobTotalBytes ?? DEFAULT_RECORDER_BLOB_TOTAL_BYTES;
+  const allowanceOf = (did: string): number => (opts.isRecorder?.(did) === true ? recorderTotal : maxTotal);
 
   let refs = referrers(storage, cid);
   if (refs.length === 0) return "unreferred";
@@ -86,7 +89,7 @@ export async function putBlob(opts: HostOptions, cid: Cid, body: ReadableStream<
   };
   const limit = limitOf(refs);
   if (declared !== undefined && declared > limit) return "big";
-  const hasRoom = (size: number) => refs.some((r) => usage(storage, r.did) + size <= maxTotal);
+  const hasRoom = (size: number) => refs.some((r) => usage(storage, r.did) + size <= allowanceOf(r.did));
   if (!hasRoom(declared ?? 0)) return "full";
 
   const dir = join(storage.root, "blobs", "tmp");
@@ -126,6 +129,7 @@ export async function putBlob(opts: HostOptions, cid: Cid, body: ReadableStream<
     chmodSync(tmp, 0o444);
     renameSync(tmp, path);
     kept = true;
+    opts.blobStored?.(cid, size);
     return "stored";
   } finally {
     if (!kept) rmSync(tmp, { force: true });

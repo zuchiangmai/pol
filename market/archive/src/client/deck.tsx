@@ -42,7 +42,7 @@ import {
   TR_LANGS,
   trLines,
 } from "./lib/flip.ts";
-import { clock, locate, speaker, transcriptFileName } from "./lib/tape.ts";
+import { clock, locate, speaker, transcriptFileName, usePlayableAudioUrl } from "./lib/tape.ts";
 import type { ArchiveFace, ArchiveProps, T } from "./store.ts";
 import { TakeText } from "./take-text.tsx";
 
@@ -340,7 +340,8 @@ export function DeckRead({
   const [composing, setComposing] = useState(false);
 
   const part = tp ? (tp.parts.find((p) => p.n === n) ?? tp.parts[0]) : undefined;
-  const audioUrl = useFile(part?.file ?? "", part?.mime || "audio/webm");
+  const rawAudioUrl = useFile(part?.file ?? "", part?.mime || "audio/webm");
+  const audioUrl = usePlayableAudioUrl(rawAudioUrl, part?.mime);
   const pages = d ? d.count : Math.max(1, b.pages ?? 1);
   const rec = Math.max(tp?.dur ?? 0, b.dur, 1000);
   const total = Math.max(rec, b.flip?.end ?? 0);

@@ -14,8 +14,19 @@ import { trLines } from "./lib/flip.ts";
 import { hostOf, linkParts } from "./lib/link.ts";
 import { nearWatch } from "./lib/near.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf, chanHref, eventMatsHref, personHrefOf } from "./lib/routes.ts";
-import { audioFormatLabel, audioPartFileName, bars, clock, formatTranscriptText, locate, speaker, transcriptFileName } from "./lib/tape.ts";
+import {
+  audioFormatLabel,
+  audioPartFileName,
+  bars,
+  clock,
+  formatTranscriptText,
+  locate,
+  speaker,
+  transcriptFileName,
+  usePlayableAudioUrl,
+} from "./lib/tape.ts";
 import { wallOf } from "./lib/wall.ts";
+import { openInZuPost, useZuPostExtension } from "./lib/zupost.ts";
 import { LiveReportView } from "./live-report.tsx";
 import { ArrowIcon, ago, Editable, Kv, LinkIcon, Mine, PersonMark, Pic, Say } from "./parts.tsx";
 import { docLabel, videoLabel } from "./sections.tsx";
@@ -144,6 +155,7 @@ function minuteSourcesOf(w: Archive, chanId: string, current: Block): string[] {
 
 export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk, closed, face, toast, useFile, t }: BlockProps): ReactNode {
   const b = w.blocks.get(id);
+  const hasZuPost = useZuPostExtension();
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
   const blockCodes = useMemo(() => blockCodesOf(w), [w]);
   const unsaidText = face.useStore((s) => s.unsaid[id] ?? "");
@@ -371,6 +383,15 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             <button className="btn" onClick={() => ask({ kind: "addTo", ids: [b.id] })}>
               {t("Add To…", { $ctx: "Button: add this item to other events or collections" })}
             </button>
+            {(b.kind === "deck" || b.kind === "text" || b.kind === "report") && hasZuPost ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => openInZuPost({ ...(events[0] ? { eventId: events[0].ref } : {}), draftId: b.ref })}
+              >
+                {t("Open in ZuPost")}
+              </button>
+            ) : null}
             {(b.kind === "audio" || b.kind === "report") && minutesIn && minutesOk(minutesIn) ? (
               // biome-ignore lint/a11y/useButtonType: V0.2's markup, kept (see above)
               <button className="btn" onClick={() => ask({ kind: "minutes", chan: minutesIn, ids: minuteSourcesOf(w, minutesIn, b) })}>
@@ -522,6 +543,7 @@ function Player({
   const [savingAudio, setSavingAudio] = useState(false);
   const shown = tp ? (tp.parts.find((p) => p.n === n) ?? tp.parts[0]) : undefined;
   const url = useFile(shown?.file ?? "", shown?.mime || "application/octet-stream");
+  const playableUrl = usePlayableAudioUrl(url, shown?.mime);
   const [missingParts, setMissingParts] = useState<ReadonlySet<number>>(() => new Set());
   const partsList = tp?.parts ?? [];
   useEffect(() => {
@@ -759,7 +781,7 @@ function Player({
         <audio
           ref={audio}
           preload="metadata"
-          src={url || undefined}
+          src={playableUrl || undefined}
           onLoadedMetadata={loaded}
           onEnded={ended}
           onPlay={() => setPlaying(true)}

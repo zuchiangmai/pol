@@ -1179,7 +1179,7 @@ export function archiveMaterialsUnit(
 
           const publicTakeKeys = new Set<string>();
           for (const take of realTakes) {
-            if (!take.archived && !residents.has(take.by)) continue;
+            if (!take.archived && take.by !== cityView.did && !residents.has(take.by)) continue;
             const companionKey = `tape-${take.key}`;
             const companionRef = ref(take.by, companionKey);
             const companionItem = rawItems.find((it) => it.by === take.by && it.key === companionKey);

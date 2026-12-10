@@ -41,6 +41,19 @@ export type Take = Item<TakeBody>;
 export type TakePart = Infer<typeof PartEntry>;
 export type TakeMark = NonNullable<TakeBody["marks"]>[number];
 
+export const ReelBody = s.object({
+  space: s.string(600),
+  spaceName: s.optional(s.text(80)),
+  start: s.int(),
+  end: s.int(),
+  state: s.oneOf("recording", "sealed"),
+  mime: s.oneOf("audio/ogg"),
+  parts: s.array(PartEntry, 64),
+});
+export type ReelBody = Infer<typeof ReelBody>;
+export const Reels = record("tape/reel", ReelBody);
+export type Reel = Item<ReelBody>;
+
 /** The media type of a take's transcript and translations: JSON, as below. */
 export const TAPE_FILE_TYPE = "application/json";
 

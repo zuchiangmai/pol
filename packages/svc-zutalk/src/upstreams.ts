@@ -141,9 +141,14 @@ async function multipartWavFile(filePath: string): Promise<{
   };
   try {
     const size = (await handle.stat()).size;
+    const magic = new Uint8Array(4);
+    const { bytesRead } = await handle.read(magic, 0, 4, 0);
+    const isOgg = bytesRead === 4 && magic[0] === 0x4f && magic[1] === 0x67 && magic[2] === 0x67 && magic[3] === 0x53;
+    const fileName = isOgg ? "recording.ogg" : "recording.wav";
+    const mimeType = isOgg ? "audio/ogg" : "audio/wav";
     const boundary = `zutalk-${randomBytes(12).toString("hex")}`;
     const head = new TextEncoder().encode(
-      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="recording.wav"\r\nContent-Type: audio/wav\r\n\r\n`,
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName}"\r\nContent-Type: ${mimeType}\r\n\r\n`,
     );
     const tail = new TextEncoder().encode(`\r\n--${boundary}--\r\n`);
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;

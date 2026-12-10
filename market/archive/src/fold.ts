@@ -804,7 +804,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       if (b && leads(c, p.by, coordinators)) takenOut.set(c.id, (takenOut.get(c.id) ?? new Set()).add(toId));
       continue;
     }
-    if (!p.kept && !mayPut(c, p.by, residents, coordinators)) continue;
+    if (!p.kept && !mayPut(c, p.by, city.did, residents, coordinators)) continue;
     if (b) takenOut.get(c.id)?.delete(toId);
     if (p.named && b && c.kind === "event") origins.set(b, c.id);
     const had = conns.get(k);
@@ -930,8 +930,9 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   return w;
 }
 
-function mayPut(c: ArcChan, who: string, residents: ReadonlySet<string>, coordinators: ReadonlySet<string>): boolean {
+function mayPut(c: ArcChan, who: string, cityDid: string, residents: ReadonlySet<string>, coordinators: ReadonlySet<string>): boolean {
   if (who === "") return false;
+  if (who === cityDid) return true;
   if (c.kind === "set") return coordinators.has(who);
   if (c.kind === "event") {
     const e = c.ev;
@@ -943,7 +944,7 @@ function mayPut(c: ArcChan, who: string, residents: ReadonlySet<string>, coordin
 }
 
 function submits(w: World, b: ArcBlock): boolean {
-  if (b.archived === true || b.by === "") return false;
+  if (b.archived === true || b.by === "" || b.by === w.city.did) return false;
   const { residents, coordinators } = cityOf(w);
   if (residents.has(b.by) || coordinators.has(b.by)) return false;
   return b.in.some((x) => {
@@ -961,7 +962,7 @@ const cityOf = (w: World): { residents: ReadonlySet<string>; coordinators: Reado
 
 export const canAdd = (w: World, c: ArcChan, who: string): boolean => {
   const { residents, coordinators } = cityOf(w);
-  return mayPut(c, who, residents, coordinators);
+  return mayPut(c, who, w.city.did, residents, coordinators);
 };
 
 export const mayAuto = (w: World, c: ArcChan, who: string): boolean => leads(c, who, cityOf(w).coordinators);
@@ -975,14 +976,15 @@ export function homes(w: World, b: ArcBlock): ArcChan[] {
   const out: ArcChan[] = [];
   for (const x of b.in) {
     const c = x.auto ? undefined : w.chans.get(x.chan);
-    if (c && (x.own || (c.city !== "" && (c.kind !== "event" || c.ev?.review === "ok") && residents.has(b.by)))) out.push(c);
+    if (c && (x.own || (c.city !== "" && (c.kind !== "event" || c.ev?.review === "ok") && (residents.has(b.by) || b.by === w.city.did))))
+      out.push(c);
   }
   return out;
 }
 
 function steers(w: World, b: ArcBlock, who: string): boolean {
   const { coordinators } = cityOf(w);
-  return who !== "" && coordinators.has(who) && homes(w, b).some((c) => c.city !== "" || c.kind === "event");
+  return who !== "" && coordinators.has(who) && (b.by === w.city.did || homes(w, b).some((c) => c.city !== "" || c.kind === "event"));
 }
 
 export function markable(w: World, b: ArcBlock, who: string, what: ArcMarkTo): boolean {
