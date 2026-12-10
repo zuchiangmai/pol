@@ -17,7 +17,6 @@ import {
   retractPath,
   retractRecordsAtPath,
   revokedAtOf,
-  SEAT_CLAIM_TYPE,
   type Seat,
   seatLinkOf,
   seatsOf,
@@ -45,9 +44,12 @@ import {
   INVITE_TYPE,
   type Invitation,
   orderChain,
-  parseInviteBody,
+  parseInvitation,
   parseRoleBody,
   ROLE_TYPE,
+  resolveSeatDid,
+  SEAT_STEP_TYPES,
+  type SeatStep,
 } from "@pol/zu";
 import { ASK_TYPE, type Ask, CARD_KEY, CARD_TYPE, type CardRead, changeOf, type KeyChange, KIND_OF, text } from "./card.ts";
 import type { InviteVersion } from "./city.ts";
@@ -161,6 +163,7 @@ const APP_DEFAULT = APP_TYPES.default;
 const APP_TAKEDOWN = APP_TYPES.takedown;
 const APP_LISTING = "app/listing";
 const TALK_GRANT_TYPE = "talk/grant";
+const SEAT_STEPS: ReadonlySet<string> = new Set(SEAT_STEP_TYPES);
 const VISITOR_TYPES: ReadonlySet<string> = new Set([
   "garden/name",
   GARDEN_REVOKE_TYPE,
@@ -173,7 +176,7 @@ const VISITOR_TYPES: ReadonlySet<string> = new Set([
 function isLatestType(type: string): boolean {
   return (
     type === INVITE_TYPE ||
-    type === SEAT_CLAIM_TYPE ||
+    SEAT_STEPS.has(type) ||
     type === CARD_TYPE ||
     type === ASK_TYPE ||
     type === Events.type ||
@@ -194,7 +197,7 @@ function isRelevant(city: string, record: HeldRecord): boolean {
   if (record.header.to !== city) return false;
   const { type, by, key } = record.header;
   if (type === ROLE_TYPE || type === INVITE_TYPE || type === ASK_TYPE || type === Reviews.type || type === Events.type) return true;
-  if (type === SEAT_CLAIM_TYPE || VISITOR_TYPES.has(type)) return true;
+  if (SEAT_STEPS.has(type) || VISITOR_TYPES.has(type)) return true;
   if (type === APP_DEFAULT || type === APP_TAKEDOWN || type === APP_LISTING) return true;
   if (type === CARD_TYPE && by === city && key === CARD_KEY) return true;
   if (type === "pol/keys" && by === city) return true;
@@ -208,11 +211,9 @@ function decodeLatestRecord(record: HeldRecord, city: string): EmbassyLatestEntr
   const { header, body } = record;
   switch (header.type) {
     case INVITE_TYPE: {
-      const hash = body && parseInviteBody(body);
-      return hash ? { tag: "invite", invitation: { cid: record.cid, header, hash }, record } : undefined;
+      const invitation = parseInvitation(record.cid, header, body);
+      return invitation ? { tag: "invite", invitation, record } : undefined;
     }
-    case SEAT_CLAIM_TYPE:
-      return { tag: "claim", record };
     case CARD_TYPE: {
       if (header.by !== city || header.key !== CARD_KEY) return undefined;
       const cardBody = body as Record<string, unknown> | undefined;
@@ -293,6 +294,7 @@ function decodeLatestRecord(record: HeldRecord, city: string): EmbassyLatestEntr
       };
     }
     default:
+      if (SEAT_STEPS.has(header.type)) return { tag: "claim", record };
       return VISITOR_TYPES.has(header.type) ? { tag: "visitor", record } : undefined;
   }
 }
@@ -418,7 +420,7 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
     reads: [
       { to: city, type: ROLE_TYPE, all: true },
       { to: city, type: INVITE_TYPE, all: true },
-      { to: city, type: SEAT_CLAIM_TYPE },
+      ...SEAT_STEP_TYPES.map((type) => ({ to: city, type })),
       { by: city, to: city, type: CARD_TYPE, key: CARD_KEY },
       { to: city, type: ASK_TYPE },
       { by: city, to: city, type: "pol/keys", all: true },
@@ -437,7 +439,7 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
       { to: city, type: QUOTA_GRANT_TYPE },
       { to: city, type: TALK_GRANT_TYPE },
     ],
-    version: 7,
+    version: 8,
     init: () => EMPTY_STATE,
     apply(state, record, draft) {
       if (!isRelevant(city, record)) return state;
@@ -502,6 +504,7 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
 
       const invitations: Invitation[] = [];
       const seatHeld: HeldRecord[] = [];
+      const seatSteps: SeatStep[] = [];
       let parsedCard: ParsedCard | undefined;
       const asks: Ask[] = [];
       const titles = new Map<string, string>();
@@ -519,6 +522,7 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
             break;
           case "claim":
             seatHeld.push(value.record);
+            seatSteps.push({ cid: value.record.cid, header: value.record.header, body: value.record.body });
             break;
           case "card":
             parsedCard = value.card;
@@ -558,8 +562,9 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
       const town: Town = {
         did: city,
         chain,
-        state: cityState(city, chain, invitations),
+        state: cityState(city, chain, invitations, seatSteps),
         invitations,
+        seatSteps,
         ...(notes.size > 0 ? { notes } : {}),
       };
 
@@ -611,7 +616,11 @@ export function embassyUnit(city: string): Unit<EmbassyState, EmbassySlice> {
         }
       }
       const socialGrants = [...grantWinners.values()]
-        .map((w) => w.entry)
+        .map((w) => {
+          const resolved = w.entry.members.map((did) => resolveSeatDid(town.state, did));
+          const members = resolved.filter((did, i) => resolved.indexOf(did) === i);
+          return members.every((did, i) => did === w.entry.members[i]) ? w.entry : { ...w.entry, members };
+        })
         .filter((g) => g.shared && (g.members.length > 0 || g.roles.length > 0))
         .sort((a, b) => SOCIAL_PLATFORMS.indexOf(a.platform) - SOCIAL_PLATFORMS.indexOf(b.platform) || a.account.localeCompare(b.account));
 

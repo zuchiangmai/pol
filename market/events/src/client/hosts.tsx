@@ -86,9 +86,21 @@ function AddHosts({
   );
   const same = twins(people, (who) => k.nameOf(who));
   const customCandidate = trimmed.startsWith("@") ? trimmed.slice(1).trim() : trimmed;
+  const exactPerson = people.find(
+    (who) =>
+      who.toLowerCase() === customCandidate.toLowerCase() ||
+      k.nameOf(who).toLowerCase() === customCandidate.toLowerCase() ||
+      (handleOf(k, who)?.toLowerCase() ?? "") === customCandidate.toLowerCase(),
+  );
   const canAddCustom =
     customCandidate !== "" &&
-    !e.hosts.some((h) => h.toLowerCase() === customCandidate.toLowerCase() || k.nameOf(h).toLowerCase() === customCandidate.toLowerCase());
+    exactPerson === undefined &&
+    !e.hosts.some(
+      (h) =>
+        h.toLowerCase() === customCandidate.toLowerCase() ||
+        k.nameOf(h).toLowerCase() === customCandidate.toLowerCase() ||
+        (handleOf(k, h)?.toLowerCase() ?? "") === customCandidate.toLowerCase(),
+    );
 
   const addCustom = (): void => {
     if (!canAddCustom) return;
@@ -107,9 +119,15 @@ function AddHosts({
         autoComplete="off"
         onChange={(x) => setQ(x.target.value)}
         onKeyDown={(ev) => {
-          if (ev.key === "Enter" && canAddCustom && people.length === 0) {
-            ev.preventDefault();
-            addCustom();
+          if (ev.key === "Enter") {
+            if (exactPerson !== undefined) {
+              ev.preventDefault();
+              add(exactPerson)();
+              setQ("");
+            } else if (canAddCustom && people.length === 0) {
+              ev.preventDefault();
+              addCustom();
+            }
           }
         }}
       />

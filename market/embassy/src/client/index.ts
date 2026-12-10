@@ -1,4 +1,4 @@
-import { type Cell, cell, derive, notYet } from "@pol/app-kit";
+import { type Cell, cell, derive, notYet, shortName } from "@pol/app-kit";
 import { lens } from "@pol/qr";
 import { bindUnwrappedCommands, namesCell, sayError } from "@pol/ui/helpers";
 import type { Context } from "cordis";
@@ -121,7 +121,11 @@ export function apply(ctx: Context): void {
       if (clean !== "") byHandle.set(clean, did);
     }
     return {
-      of: (did) => base.of(did),
+      of: (did) => {
+        const got = base.of(did);
+        const h = handles[did];
+        return h && !base.handle(did) && got === shortName(did) ? `@${h}` : got;
+      },
       handle: (did) => (did === "" ? undefined : (base.handle(did) ?? handles[did])),
       didOfHandle: (handle) => base.didOfHandle(handle) ?? byHandle.get(handle.trim().replace(/^@+/, "").toLowerCase()),
     };

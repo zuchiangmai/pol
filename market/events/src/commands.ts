@@ -12,6 +12,7 @@ import {
   FORM_SCOPES,
   type NextStepResolver,
   recordSlug,
+  resolveCityDid,
   resolvePersonSlug,
   resolveRecordSlug,
   type Schema,
@@ -362,7 +363,7 @@ function serializeSummary(e: Ev, codes: ReadonlyMap<string, string>, now: number
 function resolvePersonRef(raw: string, snap: EventsSnap, handles: ReadonlyMap<string, string>, e?: Ev): string | undefined {
   const trimmed = raw.trim();
   if (trimmed === "") return undefined;
-  if (trimmed.startsWith("did:")) return trimmed;
+  if (trimmed.startsWith("did:")) return resolveCityDid(snap.city, trimmed);
   const byHandle = new Map<string, string>();
   for (const [did, h] of handles) {
     const clean = h.trim().replace(/^@+/, "").toLowerCase();
@@ -394,7 +395,7 @@ async function resolveMaybePeople(
   const handles = needsLookup ? await ops.handles() : new Map<string, string>();
   return list.map((raw) => {
     const trimmed = raw.trim();
-    if (trimmed.startsWith("did:")) return trimmed;
+    if (trimmed.startsWith("did:")) return resolveCityDid(snap.city, trimmed);
     return resolvePersonRef(trimmed, snap, handles, e) ?? trimmed;
   });
 }
@@ -509,6 +510,21 @@ async function resolveEvFields(
   const crew = await resolveMaybePeople(input.crew, snap, ops, e);
   const mods = await resolveMaybePeople(input.mods, snap, ops, e);
   const guests = await resolveMaybePeople(input.guests, snap, ops, e);
+  let agenda = input.agenda;
+  if (input.agenda?.some((a) => a.by !== undefined && a.by.trim() !== "")) {
+    const needsLookup = input.agenda.some((a) => {
+      const by = a.by?.trim() ?? "";
+      return by !== "" && !by.startsWith("did:");
+    });
+    const handles = needsLookup ? await ops.handles() : new Map<string, string>();
+    agenda = input.agenda.map((a) => {
+      if (a.by === undefined) return a;
+      const by = a.by.trim();
+      if (by === "") return a;
+      const resolved = resolvePersonRef(by, snap, handles, e) ?? by;
+      return resolved === a.by ? a : { ...a, by: resolved };
+    });
+  }
   const season =
     input.season !== undefined && input.season !== "" ? (resolveEventTarget(snap, codes, input.season)?.id ?? input.season) : input.season;
   return {
@@ -525,7 +541,7 @@ async function resolveEvFields(
     ...(input.space !== undefined ? { space: input.space } : {}),
     ...(hosts !== undefined ? { hosts } : {}),
     ...(input.scope !== undefined ? { scope: input.scope } : {}),
-    ...(input.agenda !== undefined ? { agenda: input.agenda } : {}),
+    ...(agenda !== undefined ? { agenda } : {}),
     ...(input.cover !== undefined ? { cover: input.cover } : {}),
     ...(input.tint !== undefined ? { tint: input.tint } : {}),
     ...(input.motif !== undefined ? { motif: input.motif } : {}),

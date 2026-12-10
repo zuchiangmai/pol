@@ -1,6 +1,16 @@
-import { type CityView, checkUnit, type HeldRecord, unwrapOutcome } from "@pol/app-kit";
+import {
+  type CityView,
+  checkUnit,
+  claimCode,
+  type HeldRecord,
+  SEAT_CLAIM_TYPE,
+  seatDid,
+  seatInviteKey,
+  seatLock,
+  unwrapOutcome,
+} from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
-import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
+import { bodyCid, type Header, INVITE_TYPE, recordCid, sha256, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import * as zutalk from "../src/index.ts";
 import {
@@ -514,5 +524,55 @@ test("zutalk.grants and zutalk.accounts paginate cleanly with limit and cursor",
       expect(a2.data.nextCursor).toBeUndefined();
     }
   }
+  device.dispose();
+});
+
+test("talk/grant issued to open did:seat transfers to claimer in desk mine, grants, and activeRecipients on seat/claim", async () => {
+  const secret = new Uint8Array(32).fill(8);
+  const bob = "did:zu:bob";
+  const device = start(zutalk, {
+    me: "did:zu:ada",
+    roles: ["coordinator"],
+    residents: ["did:zu:ada"],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  const model = device.model<ZutalkModel>("zutalk");
+  device.office("coordinator", ["did:zu:ada"]);
+  device.seed("did:zu:ada", {
+    type: INVITE_TYPE,
+    key: seatInviteKey("bob"),
+    to: "did:zu:city",
+    at: NOW,
+    body: { hash: sha256(secret), seat: seatLock(secret), until: NOW + 30 * DAY },
+  });
+  const invCid = String(device.records(INVITE_TYPE)[0]?.cid);
+  const standIn = seatDid(invCid);
+  await device.settle();
+
+  expect(model.sources.desk.getSnapshot().residents).toContain(standIn);
+  const granted = await model.commands.grant.run({ to: standIn, cents: 900, days: 30 });
+  expect(granted.ok).toBe(true);
+  await device.settle();
+
+  const beforeClaim = model.sources.desk.getSnapshot();
+  expect(beforeClaim.activeRecipients).toBe(1);
+  expect(beforeClaim.grants[0]).toMatchObject({ to: standIn, toResident: true, cents: 900, active: true });
+
+  device.seed(bob, {
+    type: SEAT_CLAIM_TYPE,
+    key: invCid,
+    to: "did:zu:city",
+    at: NOW + 1_000,
+    body: { code: claimCode(secret) },
+  });
+  device.as(bob);
+  await device.settle();
+
+  const afterClaim = model.sources.desk.getSnapshot();
+  expect(afterClaim.activeRecipients).toBe(1);
+  expect(afterClaim.grants[0]).toMatchObject({ to: bob, toResident: true, cents: 900, active: true });
+  expect(afterClaim.mine).toMatchObject({ cents: 900, count: 1 });
   device.dispose();
 });

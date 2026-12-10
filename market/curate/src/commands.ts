@@ -7,10 +7,12 @@ import {
   FORM_SCOPES,
   type FormReviewStatus,
   formDefKey,
+  isAccountHost,
   latestHostApplyOf,
   type ResolvedFormDef,
   recordCodeMap,
   refused,
+  resolveCityDid,
   resolvePersonSlug,
   resolveRecordSlug,
   type Schema,
@@ -22,6 +24,7 @@ import { type CurateEvent, type CurateFormsSnap, type CurateSnap, PLACE_MAX, WHY
 export interface CurateCommandOps {
   readSnap(): Promise<CurateSnap>;
   readForms(): Promise<CurateFormsSnap>;
+  handles?(): Promise<ReadonlyMap<string, string>>;
   isClosed?(): boolean;
   pass(list: readonly CurateEvent[], note?: string): Promise<void>;
   decline(list: readonly CurateEvent[], why: string, note?: string): Promise<void>;
@@ -565,9 +568,29 @@ export function curateCommands(ops: CurateCommandOps) {
         if (!ev) return refused("not_found", "This event can’t be found.", "id", "Run curate.list to inspect event codes and IDs.");
         if (ev.archived === true) return archivedEventError("Only non-archived events can update hosts.");
         const members = [...(snap.city?.members ?? [])];
-        const resolvedHosts = [...new Set(args.hosts.map((raw) => resolvePersonSlug(raw.trim(), members) ?? raw.trim()))].filter(
-          (who) => who !== "",
-        );
+        const handles = (await ops.handles?.()) ?? new Map<string, string>();
+        const byHandle = new Map<string, string>();
+        for (const [did, h] of handles) {
+          const clean = h.trim().replace(/^@+/, "").toLowerCase();
+          if (clean !== "") byHandle.set(clean, did);
+        }
+        const candidates = [...new Set([...members, ...handles.keys()])];
+        const resolvedHosts = [
+          ...new Set(
+            args.hosts.map((raw) => {
+              const trimmed = raw.trim();
+              if (trimmed === "") return "";
+              const found =
+                resolvePersonSlug(trimmed, candidates, {
+                  handleOf: (did) => handles.get(did),
+                  didOfHandle: (h) => byHandle.get(h),
+                }) ??
+                byHandle.get(trimmed.replace(/^@+/, "").toLowerCase()) ??
+                trimmed;
+              return isAccountHost(found) ? resolveCityDid(snap.city, found) : found;
+            }),
+          ),
+        ].filter((who) => who !== "");
         if (resolvedHosts.length === 0) {
           return refused("invalid", "Provide at least one host.", "hosts", "Pass one or more host DIDs in --hosts.");
         }

@@ -326,3 +326,39 @@ test("who.list and who.search support cursor pagination and omit nextCursor on f
     }
   }
 });
+
+test("an open reserved visa appointed as curator appears only in board.seats with roles, then moves to board.residents on claim", async () => {
+  const device = start(who, { me: ADA, roles: ["coordinator"], residents: [ADA, BOB] });
+  const api = await modelOf(device);
+  const until = device.ctx.clock.now() + DAY;
+  const opened = await unwrapOutcome(api.commands.issue.run({ name: "lin", until }));
+  const standIn = seatDid(opened.cid);
+
+  device.office("curator", [standIn]);
+  await device.settle();
+
+  expect(api.board().residents.map((r) => r.did)).toEqual([ADA, BOB]);
+  expect(api.board().seats).toEqual([
+    { cid: opened.cid, name: "lin", by: ADA, at: device.ctx.clock.now(), until, state: "open", roles: ["curator"], pending: false },
+  ]);
+
+  const listed = await api.commands.list.run({});
+  expect(listed.ok).toBe(true);
+  if (listed.ok) {
+    expect(listed.data.residents.map((r) => r.did)).toEqual([ADA, BOB]);
+    expect(listed.data.seats[0]?.roles).toEqual(["curator"]);
+  }
+
+  device.tick(1000);
+  device.seed(CY, {
+    type: SEAT_CLAIM_TYPE,
+    key: opened.cid,
+    to: CITY,
+    body: { code: claimCode(fromHex(opened.code.split(".")[1] ?? "")) },
+  });
+  await device.settle();
+
+  expect(api.board().seats[0]).toMatchObject({ cid: opened.cid, state: "claimed", claim: { by: CY } });
+  expect(api.board().seats[0]?.roles).toBeUndefined();
+  expect(api.board().residents.find((r) => r.did === CY)).toMatchObject({ did: CY, roles: ["curator"], handle: "lin" });
+});

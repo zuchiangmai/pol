@@ -1,4 +1,4 @@
-import { type CityView, type FileRef, fileCid, type Happening, ref } from "@pol/app-kit";
+import { type CityView, type FileRef, fileCid, type Happening, ref, resolveCityDid } from "@pol/app-kit";
 import type { PoapDrop, PoapEventOption, PoapFrame, PoapHolder, PoapImage, PoapMark, PoapMode, PoapOrigin, PoapSnap } from "./model.ts";
 import type { PoapSlice } from "./units.ts";
 
@@ -102,16 +102,17 @@ export function foldPoap(
 
     const dropClaims = claimsByDrop.get(id) ?? [];
     for (const c of dropClaims) {
+      const who = resolveCityDid(view, c.by);
       let via: PoapOrigin | null = null;
       if (mode === "checkin") {
-        if (seenSet?.has(c.by) || uncheckedSet?.has(c.by)) via = "checkin";
+        if (seenSet?.has(who) || uncheckedSet?.has(who)) via = "checkin";
       } else if (mode === "secret") {
         if (secret !== "" && normCode(c.body.code ?? "") === normCode(secret)) via = "secret";
       }
       if (!via) continue;
-      const prev = holdersMap.get(c.by);
+      const prev = holdersMap.get(who);
       if (!prev || c.at >= prev.at) {
-        holdersMap.set(c.by, { who: c.by, at: c.at, via, by: c.by, pending: c.pending });
+        holdersMap.set(who, { who, at: c.at, via, by: who, pending: c.pending });
       }
     }
 
@@ -119,7 +120,7 @@ export function foldPoap(
       .filter((g) => canGrant(g.by))
       .sort((a, b) => a.at - b.at || (a.by < b.by ? -1 : 1));
     const latestGrant = new Map<string, (typeof dropGrants)[number]>();
-    for (const g of dropGrants) latestGrant.set(g.body.who, g);
+    for (const g of dropGrants) latestGrant.set(resolveCityDid(view, g.body.who), g);
 
     const revokedSet = new Set<string>();
     for (const [who, g] of latestGrant) {

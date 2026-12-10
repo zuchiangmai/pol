@@ -1,3 +1,4 @@
+import { isSeatDid } from "@pol/zu";
 import type { EmbassyCity, EmbassyRecord } from "./model.ts";
 import { isSteward, linkLive } from "./polis.ts";
 
@@ -116,7 +117,7 @@ export function pipeline(c: EmbassyCity, now: number) {
     .map((inv) => ({ kind: "link" as const, source: "link", id: inv.id, at: inv.at, inv }))
     .sort((a, b) => b.at - a.at);
   const settle = residents(c)
-    .filter((p) => p.via.kind !== "found" && now - p.at < SETTLE * DAY)
+    .filter((p) => p.via.kind !== "found" && !isSeatDid(p.id) && now - p.at < SETTLE * DAY)
     .sort((a, b) => b.at - a.at)
     .map((p) => ({ kind: "settle" as const, source: p.via.kind, id: p.id, who: p.id, at: p.at, p }));
   return { review, claim, settle };

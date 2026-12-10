@@ -16,10 +16,12 @@ import {
   type HostTurn,
   hostsOf,
   type Item,
+  isAccountHost,
   linkedSourceAccounts,
   type OsRecord,
   osRecord,
   ref,
+  resolveCityDid,
   reviewersOf,
   runsAt,
   type SeasonPickBody,
@@ -95,13 +97,13 @@ interface Life {
 
 const RANK: Record<Act["kind"], number> = { add: 0, join: 0, ok: 1, no: 1 };
 
-const cleanAgenda = (list: readonly EvAgendaPart[] | undefined): EvAgendaPart[] =>
+const cleanAgenda = (list: readonly EvAgendaPart[] | undefined, who: (did: string) => string): EvAgendaPart[] =>
   [...(list ?? [])]
     .map((x) => ({
       at: x.at,
       title: x.title,
       who: x.who,
-      ...(x.by === undefined ? {} : { by: x.by }),
+      ...(x.by === undefined ? {} : { by: isAccountHost(x.by) ? who(x.by) : x.by }),
       ...(x.use === undefined ? {} : { use: x.use }),
     }))
     .sort((a, b) => a.at - b.at);
@@ -145,7 +147,7 @@ export function fold(city: CityView, r: Records): Folded {
   const records = new Map<string, Item<EventBody>>();
   const bodies = new Map<string, EventBody>();
   const binned = binnedOf(r.trash ?? [], reviewers);
-  const who = (did: string): string => r.links?.did(did) ?? did;
+  const who = (did: string): string => resolveCityDid(city, r.links?.did(did) ?? did);
   const linked = linkedSourceAccounts(city, r.accounts ?? NONE, r.links);
   const hostsBy = byKey(r.hosts);
   const editsBy = byKey(r.edits);
@@ -161,7 +163,7 @@ export function fold(city: CityView, r: Records): Folded {
     const id = ref(event.by, event.key);
     const archived = event.archived === true;
     if (archived && event.listed !== true) continue;
-    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers, linked, city.did);
+    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers, linked, city.did, city.seatDids);
     turnsOf.set(id, turns);
     records.set(id, event);
     const edits = editsBy.get(id) ?? NONE;
@@ -310,14 +312,15 @@ export function fold(city: CityView, r: Records): Folded {
     for (const x of (seenBy.get(id) ?? NONE)
       .filter((x) => (x.body.event === undefined ? x.by === event.by && x.key.startsWith(`${event.key}~`) : x.body.event === id))
       .filter((x) => ran(x.by, x.at))) {
+      const target = who(x.body.who);
       checkActs.push({
-        who: x.body.who,
+        who: target,
         by: x.by,
         at: x.at,
         cid: x.cid,
         undo: x.body.undo === true,
         how: x.body.how ?? "manual",
-        rec: osRecord("ev/check", x, [id, x.body.who]),
+        rec: osRecord("ev/check", x, [id, target]),
         self: false,
       });
     }
@@ -424,7 +427,7 @@ export function fold(city: CityView, r: Records): Folded {
       stateFrom: body.stateFrom ?? "",
       sequence: Math.floor(bodyAt / 60_000),
       updated: bodyAt,
-      agenda: cleanAgenda(body.agenda),
+      agenda: cleanAgenda(body.agenda, who),
       steps: [],
       cover: body.coverFile ? fileCid(body.coverFile) : (body.cover ?? ""),
       coverType: body.coverFile?.mime ?? "",
@@ -432,9 +435,9 @@ export function fold(city: CityView, r: Records): Folded {
       srcHosts: srcHostsOf(body, linked),
       tint: body.tint ?? "",
       motif: body.motif ?? "",
-      crew: [...new Set(body.crew ?? [])],
-      mods: [...new Set(body.mods ?? [])],
-      guests: (body.guests ?? []).map((g) => g.who),
+      crew: [...new Set((body.crew ?? []).map((x) => (isAccountHost(x) ? who(x) : x)))],
+      mods: [...new Set((body.mods ?? []).map((x) => (isAccountHost(x) ? who(x) : x)))],
+      guests: [...new Set((body.guests ?? []).map((g) => who(g.who)))],
       medal: body.medal ?? "",
       frame: body.frame ?? "stamp",
       going: goingMap,

@@ -1,4 +1,4 @@
-import { shortInviteLink } from "@pol/app-kit";
+import { isSeatDid, shortInviteLink } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { Qr } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
@@ -16,7 +16,7 @@ import type {
   SocialPlatform,
 } from "../model.ts";
 import { peopleOf, personOf } from "../people.ts";
-import { APPROVE_DAYS, isSteward, linkLive, motionsOf, need, REASON_MAX, stewardsOf } from "../polis.ts";
+import { APPROVE_DAYS, isSteward, linkLive, motionsOf, need, REASON_MAX, votersOf } from "../polis.ts";
 import { CustomProviderSheet, ProviderKeySheet, RouteSheet } from "./config-hub.tsx";
 import { APP_KEYS, acct, CITY_SVC, Face, KEYS, motionTitle, roles, SOCIAL_NAMES, SOCIAL_ORDER, viaLine } from "./parts.tsx";
 import { QuotaGrantSheet, QuotaLimitSheet } from "./quota.tsx";
@@ -239,7 +239,7 @@ export function Facts({
   );
 }
 
-const tallyLine = (t: T, c: EmbassyCity, n = stewardsOf(c).length): string => {
+const tallyLine = (t: T, c: EmbassyCity, n = votersOf(c).length): string => {
   const k = need(n);
   return k <= 1
     ? t("Takes effect when you sign")
@@ -617,7 +617,7 @@ function PickSheet(
           ? !c.curators.has(who)
           : s.for === "inviter"
             ? !c.inviters.has(who) && !isSteward(c, who)
-            : who !== s.join?.by;
+            : who !== s.join?.by && !isSeatDid(who);
     const all = peopleOf(c, Date.now());
     return [...c.members]
       .filter((who) => who !== me)
@@ -636,7 +636,16 @@ function PickSheet(
         ].join(" · ")
       : "";
   const needle = q.trim().toLowerCase();
-  const hits = people.filter((x) => !needle || x.name.toLowerCase().includes(needle) || x.who.startsWith(needle)).slice(0, 300);
+  const cleanNeedle = needle.replace(/^@/, "");
+  const hits = people
+    .filter(
+      (x) =>
+        !needle ||
+        x.name.toLowerCase().includes(needle) ||
+        x.who.toLowerCase().includes(needle) ||
+        (cleanNeedle !== "" && (names.handle?.(x.who)?.toLowerCase().includes(cleanNeedle) ?? false)),
+    )
+    .slice(0, 300);
   return (
     <Frame t={t} title={title} close={close}>
       <span className="em-sub" data-n="">
@@ -679,7 +688,7 @@ const WARN = (t: T): string =>
 function NominateSheet(s: SheetProps & { readonly who: string }): ReactNode {
   const { t, close, c, names, who, props } = s;
   const p = personOf(c, who, Date.now());
-  const alone = need(stewardsOf(c).length) <= 1;
+  const alone = need(votersOf(c).length) <= 1;
   const { busy, err, yes } = useYes(close);
   return (
     <Frame t={t} title={t("Nominate {name} as coordinator?", { name: names.of(who) })} close={close} busy={busy} err={err}>
@@ -716,7 +725,7 @@ function RemoveSheet(s: SheetProps & { readonly who: string }): ReactNode {
   const { t, close, c, names, who, me, props } = s;
   const self = who === me;
   const open = motionsOf(c, Date.now()).find((m) => m.kind === "coord" && m.who === who && !m.on);
-  const immediate = self || need(stewardsOf(c).length) <= 1;
+  const immediate = self || need(votersOf(c).length) <= 1;
   const { busy, err, yes } = useYes(close);
   const title = self
     ? t("Step down as coordinator?")
@@ -756,7 +765,7 @@ function RemoveResidentSheet(s: SheetProps & { readonly who: string }): ReactNod
   const { t, close, c, names, who, me, props } = s;
   const name = names.of(who);
   const open = motionsOf(c, Date.now()).find((m) => m.kind === "remove" && m.who === who);
-  const n = stewardsOf(c).filter((d) => d !== who).length;
+  const n = votersOf(c).filter((d) => d !== who).length;
   const immediate = !open && need(n) <= 1;
   const { busy, err, yes } = useYes(close);
   const title = immediate
@@ -1285,7 +1294,14 @@ function GrantForm(
   }, [c, names, members]);
 
   const needle = q.trim().toLowerCase();
-  const visible = candidates.filter((did) => !needle || names.of(did).toLowerCase().includes(needle) || did.toLowerCase().includes(needle));
+  const cleanNeedle = needle.replace(/^@/, "");
+  const visible = candidates.filter(
+    (did) =>
+      !needle ||
+      names.of(did).toLowerCase().includes(needle) ||
+      did.toLowerCase().includes(needle) ||
+      (cleanNeedle !== "" && (names.handle?.(did)?.toLowerCase().includes(cleanNeedle) ?? false)),
+  );
 
   const toggleMember = (did: string): void => {
     setMembers((prev) => (prev.includes(did) ? prev.filter((x) => x !== did) : [...prev, did]));

@@ -10,6 +10,7 @@ import {
   newKey,
   notYet,
   type PAGE_SERVICES,
+  resolveCityDid,
   seatLinkKey,
   seatLock,
   seatPathOf,
@@ -26,7 +27,7 @@ import {
   type SocialPlatform,
 } from "@pol/contract/svc/social";
 import { type CityRoutes, defaultCityRoutes, type ModelTarget } from "@pol/svc-kit/catalog";
-import { fromHex, INVITE_TYPE, ROLE_TYPE, recordCid, sha256, toHex, type ValueMap } from "@pol/zu";
+import { fromHex, INVITE_TYPE, ROLE_TYPE, recordCid, resolveSeatDid, sha256, toHex, type ValueMap } from "@pol/zu";
 import { ASK_TYPE, changeOf } from "./card.ts";
 import { cityOf, type Read } from "./city.ts";
 import { embassyCommands } from "./commands.ts";
@@ -360,11 +361,16 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     return { resident: city.members.has(who), coordinator: city.coords.has(who), inviter: city.inviters.has(who) };
   };
   const inviteKeyOf = (id: string): string | undefined => slice.getSnapshot().keys.get(id);
+  const resolveDid = (did: string): string => {
+    const fromTown = slice.status.getSnapshot().ready ? resolveSeatDid(slice.getSnapshot().town.state, did) : did;
+    return fromTown !== did ? fromTown : resolveCityDid(ctx.city.source.getSnapshot(), did);
+  };
   const quota = quotaOf(
     ctx,
     () => ctx.city.source.getSnapshot().did,
     me,
     () => standing().coordinator,
+    resolveDid,
   );
 
   const bridgeOf = (kind: string): KeyedService => {
@@ -537,7 +543,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
   ): Promise<void> => {
     const members: string[] = [];
     for (const raw of rawMembers) {
-      const d = raw.trim();
+      const d = resolveDid(raw.trim());
       if (DID_REF.test(d) && d.length <= 256 && !members.includes(d)) members.push(d);
     }
     const roles: SocialGrantRole[] = [];

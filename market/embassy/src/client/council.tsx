@@ -1,7 +1,7 @@
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useMemo } from "react";
 import type { EmbassyCity } from "../model.ts";
-import { APPROVE_DAYS, motionsOf, need, stewardsOf } from "../polis.ts";
+import { APPROVE_DAYS, motionsOf, need, stewardsOf, votersOf } from "../polis.ts";
 import { Card, daysLeft, Face, Head, Ico, logText, motionTitle, when } from "./parts.tsx";
 import { Facts } from "./sheets.tsx";
 import { type Desk, personSegment, type T } from "./types.ts";
@@ -13,7 +13,8 @@ export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, names, base, me, open, props, closed } = desk;
   const now = Date.now();
   const motions = motionsOf(c, now);
-  const n = stewardsOf(c).length;
+  const voters = votersOf(c);
+  const n = voters.length;
   const log = props.useEmbassy((s) => s.log);
   const past = useMemo(
     () => log.filter((e) => e.kind === "coord" && !e.pending && !e.approve && e.type === "polis/coord").slice(0, 6),
@@ -59,7 +60,7 @@ export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
                 ) : null}
                 <Facts t={t} names={names} c={c} who={m.who} />
                 <div className="em-voters">
-                  {stewardsOf(c).map((w) => (
+                  {voters.map((w) => (
                     <span key={w} className={`em-voter${m.votes.has(w) ? " yes" : ""}`}>
                       <Face id={w} size={24} />
                       {w === me
@@ -140,11 +141,12 @@ export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
 export function Coords({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, names, base, me, open, closed } = desk;
   const all = stewardsOf(c);
+  const n = votersOf(c).length;
   const motions = motionsOf(c, Date.now());
   const since = (who: string) => (c.coordLog.get(who) ?? []).filter((x) => x.on).pop();
   return (
     <>
-      <Head title={t("Coordinator")} serif sub={t("{n} · {k} votes to appoint or remove", { n: all.length, k: need(all.length) })}>
+      <Head title={t("Coordinator")} serif sub={t("{n} · {k} votes to appoint or remove", { n: all.length, k: need(n) })}>
         {closed ? null : (
           <button type="button" className="em-b primary" onClick={() => open({ kind: "pick", for: "nominate" })}>
             <Ico name="plus" size={18} />
@@ -195,7 +197,7 @@ export function Coords({ desk }: { readonly desk: Desk }): ReactNode {
 
 type Tier = "half" | "one" | "self" | "all";
 function charterOf(t: T, c: EmbassyCity): readonly { readonly tier: Tier; readonly title: string; readonly text: string }[] {
-  const n = stewardsOf(c).length;
+  const n = votersOf(c).length;
   const k = need(n);
   return [
     {

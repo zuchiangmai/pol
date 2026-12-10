@@ -167,3 +167,19 @@ test("issuing or opening a reserved visa link uses /who/@handle and /@handle#<22
   previewBtn?.click();
   await vi.waitFor(() => expect(location.pathname).toBe("/@lin"));
 });
+
+test("open reserved visa rows and detail view render held role badges", async () => {
+  const { model } = modelOf({
+    ...BOARD,
+    seats: [{ cid: "bafyseat", name: "lin", by: ADA, at: AT, until: 8.64e15, state: "open", roles: ["curator"], pending: false }],
+  });
+  const { frame } = await up(model);
+  frame.open("who");
+  await vi.waitFor(() => expect(frame.box.querySelectorAll(".who-rows li")).toHaveLength(3));
+  const rowTags = [...frame.box.querySelectorAll(".who-rows li:first-child .who-tag")].map((t) => t.textContent);
+  expect(rowTags).toEqual(["待领取", "策展人"]);
+
+  frame.open("who", "@lin");
+  await vi.waitFor(() => expect(frame.box.querySelector(".who-person h2")?.textContent).toBe("@lin"));
+  expect(frame.box.querySelector(".who-person .who-facts")?.textContent).toContain("策展人");
+});

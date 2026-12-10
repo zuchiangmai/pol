@@ -11,6 +11,7 @@ import {
   type PAGE_SERVICES,
   ref,
   refusal,
+  resolveCityDid,
 } from "@pol/app-kit";
 import { poapCommands } from "./commands.ts";
 import { type DropPath, foldPoap, normCode } from "./fold.ts";
@@ -209,7 +210,7 @@ export function poapOf(ctx: PoapCtx): PoapModel {
     const drop = snapNow.drops.find((d) => d.id === dropId);
     if (!drop) throw refusal("POAP not found");
     if (!drop.canManage) throw refusal("Only the issuer or a coordinator can airdrop this POAP.");
-    const target = who.trim();
+    const target = resolveCityDid(ctx.city.source.getSnapshot(), who.trim());
     if (!target.startsWith("did:")) throw refusal("Enter a valid identity DID.");
     const trimmedNote = clip(note, 200);
     await Grants.put(ctx.store, {
@@ -226,7 +227,7 @@ export function poapOf(ctx: PoapCtx): PoapModel {
     const drop = snapNow.drops.find((d) => d.id === dropId);
     if (!drop) throw refusal("POAP not found");
     if (!drop.canManage) throw refusal("Only the issuer or a coordinator can revoke this POAP.");
-    const target = who.trim();
+    const target = resolveCityDid(ctx.city.source.getSnapshot(), who.trim());
     if (!target.startsWith("did:")) throw refusal("Enter a valid identity DID.");
     await Grants.put(ctx.store, {
       key: `${drop.id}~${target}`,

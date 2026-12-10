@@ -13,6 +13,7 @@ import {
   type PAGE_SERVICES,
   type RecordType,
   refusal,
+  resolveCityDid,
   v02FromHeld,
 } from "@pol/app-kit";
 import { zutalkCommands } from "./commands.ts";
@@ -302,11 +303,12 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
       const grants = valid.map((item): ZutalkGrant => {
         const id = `${item.by}~${item.key}`;
         nextEntries.set(id, { by: item.by, key: item.key });
+        const to = resolveCityDid(view, item.body.to);
         const active = item.body.until > now;
         if (active) {
           activeCents += item.body.cents;
-          recipients.add(item.body.to);
-          if (me !== "" && item.body.to === me) {
+          recipients.add(to);
+          if (me !== "" && to === me) {
             mineCents += item.body.cents;
             mineCount += 1;
             if (item.body.until > mineUntil) mineUntil = item.body.until;
@@ -316,8 +318,8 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
           id,
           cid: item.cid,
           by: item.by,
-          to: item.body.to,
-          toResident: residentSet.has(item.body.to),
+          to,
+          toResident: residentSet.has(to),
           at: item.at,
           cents: item.body.cents,
           until: item.body.until,
@@ -370,10 +372,11 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
     days: number,
   ): Promise<{ readonly id: string; readonly key: string; readonly until: number }> => {
     const { city, me } = guardCoordinator();
+    const resolvedTarget = resolveCityDid(ctx.city.source.getSnapshot(), target);
     const now = ctx.clock.now();
     const until = now + days * DAY_MS;
-    const key = newKey(now, `${target}:${cents}:${until}`);
-    await Grants.put(ctx.store, { key, to: city, body: { to: target, cents, until } });
+    const key = newKey(now, `${resolvedTarget}:${cents}:${until}`);
+    await Grants.put(ctx.store, { key, to: city, body: { to: resolvedTarget, cents, until } });
     return { id: `${me}~${key}`, key, until };
   };
 

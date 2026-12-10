@@ -1,4 +1,6 @@
+import { seatDid, seatInviteKey, seatLock } from "@pol/app-kit";
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
+import { INVITE_TYPE, sha256 } from "@pol/zu";
 import { expect, test } from "vitest";
 import * as embassy from "../src/index.ts";
 import type { EmbassyModel } from "../src/model.ts";
@@ -307,5 +309,39 @@ test("embassy read commands paginate deterministically via limit and cursor", as
   expect(log2.data.items.length).toBeGreaterThanOrEqual(1);
   expect(log2.data.nextCursor).toBeUndefined();
 
+  device.dispose();
+});
+
+test("embassy.appoint and embassy.vote resolve @reserved-handle and did:seat:<cid> for open reserved visas", async () => {
+  const device = start(embassy, { me: ADA });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB, "coordinator");
+  const secret = new Uint8Array(32).fill(21);
+  const until = device.ctx.clock.now() + 86_400_000;
+  device.seed(ADA, {
+    type: INVITE_TYPE,
+    key: seatInviteKey("reserved-alice"),
+    to: CITY,
+    body: { hash: sha256(secret), seat: seatLock(secret), until },
+  });
+  const aliceCid = device.records(INVITE_TYPE)[0]?.cid.toString() ?? "";
+  const standIn = seatDid(aliceCid);
+  const model = device.model<EmbassyModel>("embassy");
+
+  const appointed = await model.commands.appoint.run({ who: "@reserved-alice", kind: "curator", on: true });
+  expect(appointed).toEqual({ ok: true, data: { updated: true, who: standIn, kind: "curator", on: true } });
+
+  const dismissed = await model.commands.appoint.run({ who: standIn, kind: "curator", on: false });
+  expect(dismissed).toEqual({ ok: true, data: { updated: true, who: standIn, kind: "curator", on: false } });
+
+  const voted = await model.commands.vote.run({ who: "@reserved-alice", on: true });
+  expect(voted).toEqual({ ok: true, data: { recorded: true, who: standIn, on: true } });
+
+  const motions = await model.commands.motions.run({});
+  expect(motions.ok).toBe(true);
+  if (motions.ok) {
+    expect(motions.data.items[0]).toMatchObject({ kind: "coord", who: standIn, handle: "reserved-alice", need: 2 });
+  }
   device.dispose();
 });

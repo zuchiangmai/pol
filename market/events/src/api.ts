@@ -3,6 +3,7 @@ import {
   Marks as ArchiveMarks,
   type CityHold,
   type CitySpace,
+  type CityView,
   capabilityKey,
   cell,
   cleanLine,
@@ -39,13 +40,17 @@ import {
   ref,
   refusal,
   refused,
+  reservedNameOf,
+  resolveCityDid,
   reviewersOf,
   runsAt,
+  SEAT_RELEASE_TYPE,
   SeasonPicks,
   Seen,
   SelfCheckins,
   type Source,
   s,
+  seatDid,
   spaceConflict,
   submitFormEntry,
   type Tile,
@@ -56,6 +61,7 @@ import {
 } from "@pol/app-kit";
 import { checkTicket, mintTicket, readTicketCode, type TicketWhy, verifyTicket } from "@pol/app-kit/ticket";
 import { actionErrorOf } from "@pol/contract/outcome";
+import { INVITE_TYPE } from "@pol/zu";
 import { eventsCommands } from "./commands.ts";
 import { endOf, type Folded } from "./fold.ts";
 import { notYet } from "./later.ts";
@@ -168,13 +174,14 @@ const cleanTags = (list: readonly string[]): string[] => {
 
 const people = (list: readonly string[], max: number): string[] => [...new Set(list.filter((x) => x !== ""))].slice(0, max);
 
-const cleanHostEntries = (list: readonly string[]): string[] => {
+const cleanHostEntries = (list: readonly string[], seatCity?: Pick<CityView, "seatDids">): string[] => {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const raw of list) {
     const trimmed = raw.trim();
     if (trimmed === "" || isStandIn(trimmed)) continue;
-    const entry = isAccountHost(trimmed) ? clip(trimmed, 512) : clip(trimmed, 80);
+    const resolved = isAccountHost(trimmed) ? resolveCityDid(seatCity, trimmed) : trimmed;
+    const entry = isAccountHost(resolved) ? clip(resolved, 512) : clip(resolved, 80);
     const key = isAccountHost(entry) ? entry : entry.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -221,7 +228,13 @@ function resolveSpace(body: EventBody, fields: EvFields, base: EventBody | undef
   return next;
 }
 
-export function bodyFor(fields: EvFields, base: EventBody | undefined, now: number, file?: FileRef): EventBody {
+export function bodyFor(
+  fields: EvFields,
+  base: EventBody | undefined,
+  now: number,
+  file?: FileRef,
+  seatCity?: Pick<CityView, "seatDids">,
+): EventBody {
   const start = fields.start ?? base?.start ?? now;
   const title = clip((fields.title ?? base?.title ?? "").trim(), TITLE_MAX);
   if (title === "") throw new Error("Enter an event name first.");
@@ -265,7 +278,7 @@ export function bodyFor(fields: EvFields, base: EventBody | undefined, now: numb
       at: a.at,
       title: clip(a.title, 120),
       who: clip(a.who, 80),
-      ...(a.by === undefined ? {} : { by: a.by }),
+      ...(a.by === undefined ? {} : { by: isAccountHost(a.by) ? resolveCityDid(seatCity, a.by) : a.by }),
       ...(a.use === undefined ? {} : { use: a.use }),
     }));
   }
@@ -282,11 +295,22 @@ export function bodyFor(fields: EvFields, base: EventBody | undefined, now: numb
       else out[key] = value;
     }
   }
-  if (fields.crew !== undefined) out.crew = people(fields.crew, CREW_MAX);
-  if (fields.mods !== undefined) out.mods = people(fields.mods, MODS_MAX);
+  if (fields.crew !== undefined)
+    out.crew = people(
+      fields.crew.map((x) => (isAccountHost(x) ? resolveCityDid(seatCity, x) : x)),
+      CREW_MAX,
+    );
+  if (fields.mods !== undefined)
+    out.mods = people(
+      fields.mods.map((x) => (isAccountHost(x) ? resolveCityDid(seatCity, x) : x)),
+      MODS_MAX,
+    );
   if (fields.guests !== undefined) {
     const had = new Map((base?.guests ?? []).map((g) => [g.who, g.at]));
-    out.guests = people(fields.guests, GUESTS_MAX).map((who): Guest => ({ who, at: had.get(who) ?? now }));
+    out.guests = people(
+      fields.guests.map((who) => resolveCityDid(seatCity, who)),
+      GUESTS_MAX,
+    ).map((who): Guest => ({ who, at: had.get(who) ?? now }));
   }
   if (fields.plan !== undefined) {
     if (fields.plan === null) delete out.plan;
@@ -610,6 +634,7 @@ export function eventsBundleOf(ctx: Ctx): {
               reviewer: who !== "" && reviewersOf(view).has(who),
               curators: new Set(view.holders.curator),
               coordinators: new Set(view.holders.coordinator),
+              ...(view.seatDids ? { seatDids: view.seatDids } : {}),
               allowVisitors: status.ready ? data.allowVisitors(view) : true,
               ...(foldedSpaces && foldedSpaces.spaces.length > 0 ? { spaces: foldedSpaces.spaces, spaceHolds: foldedSpaces.holds } : {}),
             };
@@ -778,7 +803,7 @@ export function eventsBundleOf(ctx: Ctx): {
     if (Object.keys(fields).length === 0) return;
     const base = read?.bodies.get(x.id);
     if (!base) throw new Error("Event not found");
-    await write(x, bodyFor(fields, base, now()));
+    await write(x, bodyFor(fields, base, now(), undefined, ctx.city.source.getSnapshot()));
   };
   const writeCapability = (x: Pick<Ev, "id" | "polis">, capability: CapabilityId, enabled: boolean): Promise<void> =>
     EventCapabilities.put(ctx.store, {
@@ -834,7 +859,7 @@ export function eventsBundleOf(ctx: Ctx): {
     const base = read?.bodies.get(x.id);
     const file = await coverFile(patch.cover);
     const { spaces, holds } = await spaceState();
-    const body = resolveSpace(bodyFor(patch, base, now(), file), patch, base, spaces);
+    const body = resolveSpace(bodyFor(patch, base, now(), file, ctx.city.source.getSnapshot()), patch, base, spaces);
     checkSpaceSlot(body, spaces, holds, x.id);
     await write(x, body);
   };
@@ -854,7 +879,7 @@ export function eventsBundleOf(ctx: Ctx): {
     const at = now();
     const file = await coverFile(fields.cover);
     const { spaces, holds } = await spaceState();
-    const body = resolveSpace(bodyFor(fields, undefined, at, file), fields, undefined, spaces);
+    const body = resolveSpace(bodyFor(fields, undefined, at, file, ctx.city.source.getSnapshot()), fields, undefined, spaces);
     checkSpaceSlot(body, spaces, holds);
     const key = newKey(at, body.title);
     await EventsTable.put(ctx.pod, { key, to: to(), body });
@@ -885,7 +910,7 @@ export function eventsBundleOf(ctx: Ctx): {
     await load();
     const on = withLive(capabilityIds(capabilities), fields.live);
     const { id } = await make(fields);
-    const clean = fields.hosts === undefined ? [] : cleanHostEntries(fields.hosts);
+    const clean = fields.hosts === undefined ? [] : cleanHostEntries(fields.hosts, ctx.city.source.getSnapshot());
     const desired = reviewer() && clean.length > 0 ? clean : clean.some(isAccountHost) ? clean : [me(), ...clean];
     const hosts = fields.hosts !== undefined && desired.length > 0 && (desired.length !== 1 || desired[0] !== me()) ? desired : null;
     return finish(id, hosts, on);
@@ -968,18 +993,42 @@ export function eventsBundleOf(ctx: Ctx): {
       return limit !== undefined ? out.slice(0, Math.max(0, Math.trunc(limit))) : out;
     },
     async handles() {
-      const city = to();
+      const view = ctx.city.source.getSnapshot();
+      const city = view.did;
       if (city === "") return new Map();
-      const held = await ctx.store.query({ to: city, type: "garden/name" }).catch(() => []);
+      const hasSettledSeats = view.seatDids !== undefined && Object.keys(view.seatDids).length > 0;
+      const [held, invites, releases] = await Promise.all([
+        ctx.store.query({ to: city, type: "garden/name" }).catch(() => []),
+        hasSettledSeats ? ctx.store.query({ to: city, type: INVITE_TYPE }).catch(() => []) : Promise.resolve([]),
+        hasSettledSeats ? ctx.store.query({ to: city, type: SEAT_RELEASE_TYPE }).catch(() => []) : Promise.resolve([]),
+      ]);
       const map = new Map<string, string>();
       const atBy = new Map<string, number>();
       for (const r of held) {
         if (r.header.body === null) continue;
+        const by = resolveCityDid(view, r.header.by);
         const at = Number(r.header.at);
-        const prev = atBy.get(r.header.by);
+        const prev = atBy.get(by);
         if (prev !== undefined && prev >= at) continue;
-        atBy.set(r.header.by, at);
-        map.set(r.header.by, r.header.key);
+        atBy.set(by, at);
+        map.set(by, r.header.key);
+      }
+      for (const [did, name] of Object.entries(view.openSeats ?? {})) {
+        if (![...map.values()].includes(name)) map.set(did, name);
+      }
+      if (hasSettledSeats && view.seatDids) {
+        const released = new Set(releases.map((r) => `${r.header.key}\u0000${r.header.by}`));
+        const sortedInvites = [...invites].sort(
+          (a, b) => Number(a.header.at) - Number(b.header.at) || a.cid.toString().localeCompare(b.cid.toString()),
+        );
+        for (const inv of sortedInvites) {
+          const name = reservedNameOf(inv.header.key);
+          if (!name) continue;
+          const cid = inv.cid.toString();
+          const person = view.seatDids[seatDid(cid)];
+          if (!person || released.has(`${cid}\u0000${person}`)) continue;
+          if (!map.has(person) && ![...map.values()].includes(name)) map.set(person, name);
+        }
       }
       return map;
     },
@@ -1027,8 +1076,11 @@ export function eventsBundleOf(ctx: Ctx): {
         scope: like.scope,
         ...fields,
       });
+      const view = ctx.city.source.getSnapshot();
       const raw =
-        fields.hosts !== undefined ? cleanHostEntries(fields.hosts) : cleanHostEntries([me(), ...like.hosts.filter((x) => x !== me())]);
+        fields.hosts !== undefined
+          ? cleanHostEntries(fields.hosts, view)
+          : cleanHostEntries([me(), ...like.hosts.filter((x) => x !== me())], view);
       const desired = reviewer() && raw.length > 0 ? raw : raw.some(isAccountHost) ? raw : [me(), ...raw];
       return finish(id, desired.length !== 1 || desired[0] !== me() ? desired : null, on);
     },
@@ -1037,7 +1089,7 @@ export function eventsBundleOf(ctx: Ctx): {
       await change(eventId, patch);
       if (patch.hosts !== undefined) {
         const x = freshById(eventId);
-        const clean = cleanHostEntries(patch.hosts);
+        const clean = cleanHostEntries(patch.hosts, ctx.city.source.getSnapshot());
         const desired = reviewer() && clean.length > 0 ? clean : clean.some(isAccountHost) ? clean : [me(), ...clean];
         if (!same(desired, x.hosts)) await HostLists.put(ctx.store, { key: x.id, to: x.polis, body: { hosts: desired } });
       }
@@ -1068,7 +1120,7 @@ export function eventsBundleOf(ctx: Ctx): {
       const x = openById(eventId);
       const byReviewer = reviewer();
       if (!isHost(x) && !byReviewer) throw new Error("Only hosts and this city’s curators and coordinators can change the hosts.");
-      const clean = cleanHostEntries(hosts);
+      const clean = cleanHostEntries(hosts, ctx.city.source.getSnapshot());
       const desired = byReviewer ? clean : clean.some(isAccountHost) ? clean : [me(), ...clean];
       await HostLists.put(ctx.store, { key: x.id, to: x.polis, body: { hosts: desired } });
       await load();
@@ -1134,12 +1186,13 @@ export function eventsBundleOf(ctx: Ctx): {
         });
       const doUncheck = uncheck === true;
       const why = decision === "decline" && typeof reason === "string" ? clip(cleanLine(reason), WHY_MAX) : "";
-      return batch(key, whos, async (x, who) => {
+      return batch(key, whos, async (x, rawWho) => {
+        const who = resolveCityDid(ctx.city.source.getSnapshot(), rawWho);
         const p = x.people.get(who);
-        if (!p) return notOnList(who);
-        if (decision === "approve" && (p.status === "going" || p.status === "checked")) return done(who);
+        if (!p) return notOnList(rawWho);
+        if (decision === "approve" && (p.status === "going" || p.status === "checked")) return done(rawWho);
         if (decision === "decline" && p.status === "checked") {
-          if (!doUncheck) return conflict(who, "Undo this person’s check-in first.");
+          if (!doUncheck) return conflict(rawWho, "Undo this person’s check-in first.");
           await check(x, who, true);
         }
         const ok = decision === "approve";
@@ -1148,12 +1201,13 @@ export function eventsBundleOf(ctx: Ctx): {
           to: x.polis,
           body: { event: x.id, who, ok, ...(why === "" ? {} : { why }) },
         });
-        return done(who);
+        return done(rawWho);
       });
     },
-    async checkin(eventId, who, how = {}) {
+    async checkin(eventId, rawWho, how = {}) {
       await load();
       let x = mustHostById(eventId);
+      const who = resolveCityDid(ctx.city.source.getSnapshot(), rawWho);
       if (how.ticketCode !== undefined) await admitTicket(x, who, how.ticketCode);
       if (how.addWalkin && !x.going.has(who)) {
         if (x.guests.length >= GUESTS_MAX)
@@ -1194,30 +1248,32 @@ export function eventsBundleOf(ctx: Ctx): {
       await load();
       const ev = read?.world.get(eventId);
       const key = { city: ev?.polis ?? to(), event: eventId };
-      return batch(key, whos, async (x, who) => {
+      return batch(key, whos, async (x, rawWho) => {
+        const who = resolveCityDid(ctx.city.source.getSnapshot(), rawWho);
         const p = x.people.get(who);
-        if (!p) return notOnList(who);
-        if (p.status === "checked") return done(who);
-        if (p.status !== "going") return conflict(who, "Host approval is required before checking in.");
+        if (!p) return notOnList(rawWho);
+        if (p.status === "checked") return done(rawWho);
+        if (p.status !== "going") return conflict(rawWho, "Host approval is required before checking in.");
         await check(x, who, false);
-        return done(who);
+        return done(rawWho);
       });
     },
     async uncheck(eventId, who) {
       await load();
-      await check(mustHostById(eventId), who, true);
+      await check(mustHostById(eventId), resolveCityDid(ctx.city.source.getSnapshot(), who), true);
       await load();
     },
     async uncheckMany(eventId, whos) {
       await load();
       const ev = read?.world.get(eventId);
       const key = { city: ev?.polis ?? to(), event: eventId };
-      return batch(key, whos, async (x, who) => {
+      return batch(key, whos, async (x, rawWho) => {
+        const who = resolveCityDid(ctx.city.source.getSnapshot(), rawWho);
         const p = x.people.get(who);
-        if (!p) return notOnList(who);
-        if (p.status !== "checked") return conflict(who, "This person hasn’t checked in.");
+        if (!p) return notOnList(rawWho);
+        if (p.status !== "checked") return conflict(rawWho, "This person hasn’t checked in.");
         await check(x, who, true);
-        return done(who);
+        return done(rawWho);
       });
     },
     async ticket(eventId) {

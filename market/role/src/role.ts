@@ -12,6 +12,7 @@ import {
   localReady,
   type PAGE_SERVICES,
   refusal,
+  resolveCityDid,
   sameData,
 } from "@pol/app-kit";
 import { roleCommands } from "./commands.ts";
@@ -158,7 +159,7 @@ export function roleOf(ctx: RoleCtx): RoleModel {
     const badge = snap.cohorts?.badges.find((b) => b.slug === input.badge.trim());
     if (!badge || !snap.cohorts) throw refusal("Badge not found.");
     if (!canIssueBadge(badge, snap.cohorts, me)) throw refusal("You don’t have permission to issue this badge.");
-    const subject = input.subject.trim();
+    const subject = resolveCityDid(view, input.subject.trim());
     if (!subject) throw refusal("Please select a resident to grant this badge to.");
     const note = clip(input.note, ROLE_GRANT_NOTE_MAX);
     await BadgeGrants.put(ctx.store, {
@@ -182,7 +183,7 @@ export function roleOf(ctx: RoleCtx): RoleModel {
     const badge = snap.cohorts?.badges.find((b) => b.slug === badgeSlug.trim());
     if (!badge || !snap.cohorts) throw refusal("Badge not found.");
     if (!canIssueBadge(badge, snap.cohorts, me)) throw refusal("You don’t have permission to revoke this badge.");
-    const cleanSubj = subject.trim();
+    const cleanSubj = resolveCityDid(view, subject.trim());
     if (!cleanSubj) return;
     await BadgeGrants.put(ctx.store, {
       to: view.did,

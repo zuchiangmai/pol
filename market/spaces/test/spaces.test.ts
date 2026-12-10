@@ -1,6 +1,16 @@
-import { checkUnit, decodePathsSnapshot, encodePathsSnapshot, unwrapOutcome } from "@pol/app-kit";
+import {
+  checkUnit,
+  claimCode,
+  decodePathsSnapshot,
+  encodePathsSnapshot,
+  SEAT_CLAIM_TYPE,
+  seatDid,
+  seatInviteKey,
+  seatLock,
+  unwrapOutcome,
+} from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
-import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
+import { bodyCid, type Header, INVITE_TYPE, recordCid, sha256, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import * as eventsApp from "../../events/src/index.ts";
 import type { EventsModel } from "../../events/src/model.ts";
@@ -870,4 +880,63 @@ test("badge credential unlocks instant booking, door QR verifies check-in proof,
   const afterMiss = calModel.sources.board.getSnapshot();
   expect(afterMiss.accessBySpace?.get(roomId)).toMatchObject({ instant: false, blockedByCooldown: true });
   expect(afterMiss.holds.find((h) => h.id === `did:zu:cal~${holdKey3}`)?.standing).toBe("wait");
+});
+
+test("open did:seat is selectable for space policy badge grants and transfers management and instant access on seat/claim", async () => {
+  const secret = new Uint8Array(32).fill(6);
+  const dev = start(spacesApp, {
+    me: "did:zu:ada",
+    roles: ["coordinator"],
+    residents: ["did:zu:ada"],
+    now: NOW,
+  });
+  const model = dev.model<SpacesModel>("spaces");
+  dev.office("coordinator", ["did:zu:ada"]);
+  dev.seed("did:zu:ada", {
+    type: INVITE_TYPE,
+    key: seatInviteKey("bob"),
+    to: "did:zu:city",
+    at: NOW,
+    body: { hash: sha256(secret), seat: seatLock(secret), until: NOW + 86_400_000 },
+  });
+  const invCid = String(dev.records(INVITE_TYPE)[0]?.cid);
+  const standIn = seatDid(invCid);
+  await dev.settle();
+
+  expect(model.sources.board.getSnapshot().residents).toContain(standIn);
+  const badgeSlug = (await unwrapOutcome(model.commands.saveBadge.run({ title: "Studio Steward", slug: "studio-steward" }))).slug;
+  const spaceId = (
+    await unwrapOutcome(
+      model.commands.saveSpace.run({
+        name: "Podcast Room",
+        kind: "room",
+        rule: "review",
+        stewardBadge: badgeSlug,
+        access: { baseGroup: "resident", needAny: [`badge:${badgeSlug}`], pauseCooldown: false },
+      }),
+    )
+  ).id;
+  await unwrapOutcome(model.commands.grantBadge.run({ badge: badgeSlug, subject: standIn }));
+  await dev.settle();
+
+  expect(
+    model.sources.board
+      .getSnapshot()
+      .cohorts?.badges.find((b) => b.slug === badgeSlug)
+      ?.holders.map((h) => h.subject),
+  ).toEqual([standIn]);
+
+  dev.seed("did:zu:bob", {
+    type: SEAT_CLAIM_TYPE,
+    key: invCid,
+    to: "did:zu:city",
+    at: NOW + 1_000,
+    body: { code: claimCode(secret) },
+  });
+  dev.as("did:zu:bob");
+  await dev.settle();
+
+  const afterClaim = model.sources.board.getSnapshot();
+  expect(afterClaim.accessBySpace?.get(spaceId)).toMatchObject({ canManage: true, instant: true });
+  dev.dispose();
 });

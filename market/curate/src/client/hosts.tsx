@@ -92,9 +92,21 @@ function Picker({
     .sort((a, b) => a.name.localeCompare(b.name))
     .slice(0, 30);
   const customCandidate = trimmed.startsWith("@") ? trimmed.slice(1).trim() : trimmed;
+  const exactPerson = people.find(
+    (p) =>
+      p.who.toLowerCase() === customCandidate.toLowerCase() ||
+      p.name.toLowerCase() === customCandidate.toLowerCase() ||
+      (p.handle?.toLowerCase() ?? "") === customCandidate.toLowerCase(),
+  );
   const canAddCustom =
     customCandidate !== "" &&
-    !e.hosts.some((h) => h.toLowerCase() === customCandidate.toLowerCase() || k.nameOf(h).toLowerCase() === customCandidate.toLowerCase());
+    exactPerson === undefined &&
+    !e.hosts.some(
+      (h) =>
+        h.toLowerCase() === customCandidate.toLowerCase() ||
+        k.nameOf(h).toLowerCase() === customCandidate.toLowerCase() ||
+        (handleOf(k, h)?.toLowerCase() ?? "") === customCandidate.toLowerCase(),
+    );
 
   return (
     <>
@@ -107,10 +119,16 @@ function Picker({
         autoComplete="off"
         onChange={(x) => setQ(x.target.value)}
         onKeyDown={(ev) => {
-          if (ev.key === "Enter" && canAddCustom && people.length === 0) {
-            ev.preventDefault();
-            add(customCandidate);
-            done();
+          if (ev.key === "Enter") {
+            if (exactPerson !== undefined) {
+              ev.preventDefault();
+              add(exactPerson.who);
+              done();
+            } else if (canAddCustom && people.length === 0) {
+              ev.preventDefault();
+              add(customCandidate);
+              done();
+            }
           }
         }}
       />

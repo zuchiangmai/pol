@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { cell } from "@pol/app-kit";
+import { cell, seatDid } from "@pol/app-kit";
 import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
@@ -837,4 +837,73 @@ test("居民列表 includes associated visitors, opens visitor detail with garde
   expect(quotaView.box.querySelectorAll(".em-qpeople li")).toHaveLength(1);
   expect(asked).toEqual([]);
   expect(went).toEqual([]);
+});
+
+test("open did:seat:<cid> appears in Appoint/Nominate/SocialGrant pickers and is excluded from coordinator quorum", async () => {
+  const SEAT = seatDid("bafyreibbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+  const seatCity = () => {
+    const c = data.city();
+    return {
+      ...c,
+      members: new Set([...c.members, SEAT]),
+      coords: new Set([...c.coords, SEAT]),
+    };
+  };
+
+  const council = await draw({
+    sub: `${data.CITY}/council`,
+    city: seatCity,
+  });
+  expect(council.box.querySelector(".em-head .em-sub")?.textContent).toBe("2 位协调者 · 新提议需 2 票");
+
+  await unmount();
+  const removeView = await draw({
+    sub: `${data.CITY}/people/${encodeURIComponent(data.EVE)}`,
+    city: seatCity,
+  });
+  await click(button(removeView.box, ".em-actions button", "移出本城"));
+  const removeSheet = await sheet();
+  expect(removeSheet.textContent).toContain("需 2 / 2 位协调者同意");
+
+  await unmount();
+  const nonCoordSeatCity = () => {
+    const c = data.city();
+    return {
+      ...c,
+      members: new Set([...c.members, SEAT]),
+    };
+  };
+  const handles = { ...data.HANDLES, [SEAT]: "dr-lye" };
+
+  const grantsView = await draw({
+    sub: `${data.CITY}/grants`,
+    city: nonCoordSeatCity,
+    over: {
+      useNames: hookOf({
+        of: (did: string) => (did === SEAT ? "@dr-lye" : data.nameOf(did)),
+        handle: (did: string) => handles[did],
+      }),
+    },
+  });
+  await click(button(grantsView.box, ".em-grant button", "任命策展人"));
+  expect((await sheet()).querySelector(`[data-who="${SEAT}"]`)).not.toBeNull();
+
+  await unmount();
+  const coordsView = await draw({
+    sub: `${data.CITY}/coords`,
+    city: nonCoordSeatCity,
+  });
+  await click(button(coordsView.box, ".em-head button", "提名协调者"));
+  expect((await sheet()).querySelector(`[data-who="${SEAT}"]`)).not.toBeNull();
+
+  await unmount();
+  const socialView = await draw({
+    sub: `${data.CITY}/social`,
+    city: nonCoordSeatCity,
+    services: [...data.SERVICES, "social"],
+    socialAccounts: [{ platform: "x", id: "x-org-1", handle: "zuchiangmai", name: "ZuChiangMai", broken: false }],
+  });
+  await click(socialView.box.querySelector('[data-social-account="x:x-org-1"]'));
+  await click((await sheet()).querySelector('[data-social-grant="x:x-org-1"]'));
+  expect((await sheet()).querySelector(`[data-member="${SEAT}"]`)).not.toBeNull();
 });

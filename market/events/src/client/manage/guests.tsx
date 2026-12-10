@@ -104,11 +104,19 @@ export function Guests({ k, e, run, part = "" }: PageProps & { readonly part?: s
   const tally = useMemo(() => new Map(FILTERS(t).map((f) => [f.k, all.filter(f.has).length])), [all, t]);
   const [q, setQ] = useState("");
   const want = q.trim().toLowerCase();
+  const wantHandle = want.startsWith("@") ? want.slice(1) : want;
   const { nameOf } = k;
   const people = useMemo(() => {
     const keep = (FILTERS(t).find((f) => f.k === on) ?? FILTERS(t)[0])?.has ?? (() => true);
-    return all.filter((p) => keep(p) && (!want || nameOf(p.who).toLowerCase().includes(want) || p.who.startsWith(want)));
-  }, [all, on, want, nameOf, t]);
+    return all.filter(
+      (p) =>
+        keep(p) &&
+        (!want ||
+          nameOf(p.who).toLowerCase().includes(want) ||
+          (wantHandle !== "" && (nameOf.handle?.(p.who)?.toLowerCase().includes(wantHandle) ?? false)) ||
+          p.who.startsWith(want)),
+    );
+  }, [all, on, want, wantHandle, nameOf, t]);
   const [prevOn, setPrevOn] = useState(on);
   const [page0, setPage] = useState(0);
   if (on !== prevOn) {

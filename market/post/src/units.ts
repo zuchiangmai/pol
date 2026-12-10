@@ -10,6 +10,7 @@ import {
   latest,
   type Paths,
   record,
+  resolveCityDid,
   retractPath,
   s,
   type Unit,
@@ -248,7 +249,9 @@ export function resolveSocialGrants(entries: readonly SocialGrantEntry[], city: 
       winners.set(id, entry);
     }
   }
-  return [...winners.values()].filter((g) => g.shared && (g.members.length > 0 || g.roles.length > 0));
+  return [...winners.values()]
+    .filter((g) => g.shared && (g.members.length > 0 || g.roles.length > 0))
+    .map((g) => ({ ...g, members: [...new Set(g.members.map((m) => resolveCityDid(city, m)))] }));
 }
 
 export function postEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {

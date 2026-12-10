@@ -6,7 +6,7 @@ import { SHORT_ID, shortlist, twins } from "../guests.ts";
 import { type CoverChoice, CREW_MAX, type Ev, GUESTS_MAX, MODS_MAX } from "../model.ts";
 import { eventKeyOf, venueQrOf } from "../select.ts";
 import { COPY, OUT } from "./icons.tsx";
-import { cityOf, coverOf, type Dump, errorText, evSlug, type Kit, residents } from "./kit.ts";
+import { cityOf, coverOf, type Dump, errorText, evSlug, handleOf, type Kit, residents } from "./kit.ts";
 import { hueOf, MOTIF_NAMES, MOTIFS, mapLinks, matchNames, motifOf, pickable, TINT_NAMES, TINTS } from "./lib/ev.ts";
 import { snapOfKit } from "./manage/ui.tsx";
 import { Mark } from "./parts.tsx";
@@ -478,6 +478,7 @@ function People({ k, close, id, which }: Props & { readonly id: string; readonly
     want,
     on: (who) => (going ? e.going.has(who) : mine.includes(who)),
     nameOf: (who) => k.nameOf(who),
+    handleOf: (who) => handleOf(k, who),
   });
   const same = twins(people, (who) => k.nameOf(who));
   const flip = async (who: string): Promise<void> => {

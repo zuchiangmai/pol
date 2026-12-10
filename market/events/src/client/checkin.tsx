@@ -113,7 +113,12 @@ function Door({ k, e, run }: PageProps): ReactNode {
   };
   const total = all.filter((p) => p.status === "checked" || p.signup === "going").length;
   const want = q.trim().toLowerCase();
-  const matches = (who: string): boolean => !want || k.nameOf(who).toLowerCase().includes(want) || who.startsWith(want);
+  const wantHandle = want.startsWith("@") ? want.slice(1) : want;
+  const matches = (who: string): boolean =>
+    !want ||
+    k.nameOf(who).toLowerCase().includes(want) ||
+    (wantHandle !== "" && (k.nameOf.handle?.(who)?.toLowerCase().includes(wantHandle) ?? false)) ||
+    who.startsWith(want);
   const byName = (a: string, b: string): number => k.nameOf(a).localeCompare(k.nameOf(b));
   const list = all
     .filter((p) => (f === "todo" ? p.status === "going" : f === "done" ? p.status === "checked" : true))
